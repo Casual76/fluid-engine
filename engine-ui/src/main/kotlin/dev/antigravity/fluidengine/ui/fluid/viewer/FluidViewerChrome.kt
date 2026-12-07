@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -479,16 +481,33 @@ internal fun BoxScope.ViewerChrome(
     }
     SideEffect { chrome?.setBackdropFront(replacement, front) }
     // Una ricerca dichiarata (F6C.2, «trova» del preset testo): la disegna la barra dell'host, o qui fuori da un host.
-    val search = rememberToolbarSearch(rememberOwnedSearch(declaration.search), width, declared = true)
+    val search = key(index) {
+      rememberToolbarSearch(rememberOwnedSearch(declaration.search), width, declared = true)
+    }
     // F9.17: detto mentre il telaio si compone, prima dello slot che lo legge (nessuna lettura di prima da rifare). La
     // capsula conta anche quando le barre sono nascoste: il posto sopra di lei non salta.
     val hasBottomBar = declaration.hasBottomBar && search?.occupiesBottom != true
     if (bottomBar != null && bottomBar.value != hasBottomBar) bottomBar.value = hasBottomBar
-    FluidPageChromeContent(title, Modifier.align(Alignment.TopCenter), onBack, backdrop,
-      barTint = null, toolbar = declaration, actions = {}, minimize = minimize, search = search)
+    if (count > 1 && !anchored) {
+      val veil = rememberGlassBackdrop()
+      ViewerPagerTopVeil(veil, board, minimize)
+      CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+        FluidPageChromeContent(title, Modifier.align(Alignment.TopCenter).glassContainer(veil), onBack, backdrop = null,
+          barTint = null, toolbar = declaration, actions = {}, minimize = minimize, search = search)
+      }
+    } else {
+      FluidPageChromeContent(title, Modifier.align(Alignment.TopCenter), onBack, backdrop,
+        barTint = null, toolbar = declaration, actions = {}, minimize = minimize, search = search)
+    }
     if (!anchored) {
-      if (search?.occupiesBottom != true) FluidBottomBar(declaration, backdrop, minimize, Modifier.align(Alignment.BottomCenter))
-      if (search != null) FluidToolbarSearchOverlay(search, declaration, backdrop, minimize)
+      // Due file non sono due stati della stessa capsula. La memoria della barra anima solo i cambi
+      // interni allo stesso file (per esempio da lettura a ricerca), con il suo vetro e le sue azioni.
+      key(index) {
+        if (search?.occupiesBottom != true && (count <= 1 || hasBottomBar)) {
+          FluidBottomBar(declaration, backdrop, minimize, Modifier.align(Alignment.BottomCenter))
+        }
+        if (search != null) FluidToolbarSearchOverlay(search, declaration, backdrop, minimize)
+      }
     }
     // F8.27: il foglio di condivisione del tasto in alto a destra, con «Apri nell'app predefinita». M1 (28/11): sale dal
     // basso come ogni foglio; il tasto resta al suo posto.
@@ -517,6 +536,24 @@ internal fun BoxScope.ViewerChrome(
         .semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error,
       style = MaterialTheme.typography.bodyMedium)
   }
+}
+
+/**
+ * Nel pager il fondo dietro il titolo può contenere due file alla volta. Il velo prende il colore
+ * dalla stessa pagina che dà titolo e inchiostro, e lo offre anche alle lenti dei controlli.
+ */
+@Composable
+private fun BoxScope.ViewerPagerTopVeil(veil: GlassBackdropState, board: Boolean, minimize: FluidToolbarMinimizeProgress) {
+  val minimum = if (board && LocalViewerSheet.current == null) ViewerBoardTopInset else 0.dp
+  val inset = maxOf(fluidTopChromeInset(), minimum)
+  val height = fluidTopBarChromeHeight(inset, fluidChromeScrollEdge())
+  val rowEnd = (inset + FluidScreenDefaults.ControlRowHeight) / height
+  val color = MaterialTheme.colorScheme.surface
+  Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(height).glassMaterialSource(veil)
+    .drawWithCache {
+      val brush = Brush.verticalGradient(rowEnd to color, 1f to color.copy(alpha = 0f))
+      onDrawBehind { drawRect(brush, alpha = 1f - minimize.progress.coerceIn(0f, 1f)) }
+    })
 }
 
 /** Le etichette dei tasti di [entries], anche dentro i gruppi: la barra in basso le ha già, il menu del file no. */

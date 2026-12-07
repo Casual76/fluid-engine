@@ -55,14 +55,14 @@ class F8p36LiveTransferTest {
   @Test fun `un'operazione dice il suo nome e i file davanti ai numeri`() {
     val update = FluidTransferOverview(listOf(extract)).toLiveUpdate(Controls)
     assertEquals("Vacanze.zip", update.title)
-    assertEquals("Estrazione · 3 di 12 file · 50,4 MB di 120 MB · ancora 17 s", update.text)
+    assertEquals("Estrazione · 3 di 12 file · 50,4\u00A0MB di 120\u00A0MB · ancora 17 s", update.text)
     val trash = FluidTransferItem("cestino", "Foto 2025", FluidTransferDirection.Trash, FluidTransferState.Running,
       filesDone = 40, filesTotal = 120)
     assertEquals("Eliminazione · 40 di 120 file", FluidTransferOverview(listOf(trash)).toLiveUpdate(Controls).text)
     // Lo scaricamento resta com'era.
     val apk = FluidTransferItem("apk", "Pampa Notes 2.4", FluidTransferDirection.Download, FluidTransferState.Running,
       12_400_000L, 48_000_000L, 2_100_000L, 17_000L)
-    assertEquals("12,4 MB di 48 MB · ancora 17 s", FluidTransferOverview(listOf(apk)).toLiveUpdate(Controls).text)
+    assertEquals("12,4\u00A0MB di 48\u00A0MB · ancora 17 s", FluidTransferOverview(listOf(apk)).toLiveUpdate(Controls).text)
   }
 
   @Test fun `l'attesa dice la frase dell'app, se no quella del motivo`() {

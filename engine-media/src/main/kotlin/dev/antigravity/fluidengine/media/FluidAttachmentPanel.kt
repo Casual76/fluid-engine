@@ -545,10 +545,8 @@ private fun AttachmentRecents(
         val phase = rememberFluidMediaThumbnail(source, item, cellPx)
         FluidAsyncImage(phase, contentDescription = null, modifier = Modifier.fillMaxSize())
         if (delivery != null) {
-          // R4: il rumore coi colori della foto che si scioglie in lei, e la barra sul bordo inferiore.
-          FluidDeliveryClock(delivery, reduced) { deliveries.lookDone(item.key, delivery) }
           val photo = remember(phase) { FluidMediaThumbnails.cached(item, cellPx) }
-          Spacer(Modifier.matchParentSize().fluidDeliveryLook(delivery, photo, placeholder))
+          FluidDeliveryThumbnailEffect(delivery, photo, placeholder, reduced) { deliveries.lookDone(item.key, delivery) }
         }
         if (item.kind == FluidMediaKind.Video) {
           // R4 (controllo 3, difetto 4): la durata sta dove passa la barra e sfuma con lei, col colore letto nel disegno.
@@ -556,7 +554,7 @@ private fun AttachmentRecents(
           BasicText(
             fluidMediaDurationText(item.durationMillis ?: 0L),
             style = MaterialTheme.typography.labelSmall,
-            color = { Color.White.copy(alpha = 1f - (delivery?.barAlpha ?: 0f)) },
+            color = { Color.White.copy(alpha = 1f - (delivery?.look?.barAlpha ?: 0f)) },
             modifier = Modifier.align(Alignment.BottomStart).padding(5.dp),
           )
         }
@@ -624,7 +622,7 @@ private fun RecentsUnavailable(sourceLabel: String, labels: FluidMediaLabels, on
 internal class FluidAttachmentDeliveries : ViewModel() {
   var pending: Set<String> by mutableStateOf(emptySet())
     private set
-  val looks: SnapshotStateMap<String, FluidDelivery> = mutableStateMapOf()
+  val looks: SnapshotStateMap<String, FluidDeliveryThumbnailState> = mutableStateMapOf()
   var notice: FluidMediaPickerNotice? by mutableStateOf(null)
   var unlock: PendingIntent? by mutableStateOf(null)
 
@@ -657,16 +655,17 @@ internal class FluidAttachmentDeliveries : ViewModel() {
   fun deliver(source: FluidMediaSource, item: FluidMediaItem, request: FluidMediaRequest) {
     val key = item.key
     if (key in pending) return
-    val look = FluidDelivery()
+    val look = FluidDeliveryThumbnailState()
     looks[key] = look
     pending = pending + key
     jobs[key] = viewModelScope.launch {
+      var delivered = false
       try {
-        when (val result = source.deliver(listOf(item), request) { look.progress = it }) {
+        when (val result = source.deliver(listOf(item), request, onProgress = look::updateProgress)) {
           is FluidMediaDelivery.Ready -> {
             val media = result.media.firstOrNull()
             if (media != null) {
-              look.delivered = true
+              delivered = true
               hand(media)
             } else {
               notice = FluidMediaPickerNotice(FluidMediaRefusal.NothingAvailable, result.skipped)
@@ -683,7 +682,7 @@ internal class FluidAttachmentDeliveries : ViewModel() {
       } catch (_: Exception) {
         notice = FluidMediaPickerNotice(FluidMediaRefusal.Failed, skipped = 0)
       } finally {
-        look.finished = true
+        look.finish(success = delivered)
         pending = pending - key
         jobs.remove(key)
       }
@@ -691,7 +690,7 @@ internal class FluidAttachmentDeliveries : ViewModel() {
   }
 
   /** L'aspetto di [key] ha finito di disegnarsi: si toglie, se è ancora quello ([look]) e non uno nuovo. */
-  fun lookDone(key: String, look: FluidDelivery) {
+  fun lookDone(key: String, look: FluidDeliveryThumbnailState) {
     if (looks[key] === look) looks.remove(key)
   }
 

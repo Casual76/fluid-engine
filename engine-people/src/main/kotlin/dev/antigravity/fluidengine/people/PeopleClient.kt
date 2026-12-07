@@ -68,6 +68,12 @@ class PeopleConfig(
   val minStore: String = OutEnvelope.MIN_STORE,
   val renewalDropsWordsVerification: Boolean = PeoplePolicy.RENEWAL_DROPS_WORDS_VERIFICATION,
   val autoAcceptQr: Boolean = PeoplePolicy.AUTO_ACCEPT_QR,
+  /**
+   * F8.115 · M-41 · Questo Store fa il rito dei sigilli (`PeopleChatSeals`): nelle chat a due le buste `sigillo-*` e
+   * `sigillato` arrivano come [PeopleEvent.Message]. Spento (di serie, finché non c'è il gestore della Chat, M-20)
+   * restano come prima: `sigillo-ok` in silenzio, le altre [PeopleEvent.Unknown].
+   */
+  val chatSeals: Boolean = false,
 )
 
 /** Quando riprovare la coda in uscita: lo Store la collega a WorkManager (`PeopleWork`), le prove a niente. */
@@ -1105,8 +1111,9 @@ class PeopleClient(
    */
   private fun chatEvents(n: Long, from: String, thread: String, group: String?, code: String, content: JsonObject, id: String): List<PeopleEvent> {
     val t = ChatTypes.typeOf(content)
-    if (t != null && t in ChatTypes.PMX1_FIXED) {
-      ChatTypes.problem(content)?.let { return listOf(PeopleEvent.Detected(n, "contenuto non valido: $it")) }
+    val seals = config.chatSeals && group == null
+    if (t != null && (t in ChatTypes.PMX1_FIXED || (seals && t in ChatTypes.SEAL_TYPES))) {
+      ChatTypes.problem(content, seals)?.let { return listOf(PeopleEvent.Detected(n, "contenuto non valido: $it")) }
       return listOf(PeopleEvent.Message(n, code, thread, content, id, group, from))
     }
     return if (ChatTypes.isQuiet(content)) emptyList() else listOf(PeopleEvent.Unknown(n, from, thread, group, t))
@@ -1502,7 +1509,9 @@ class PeopleClient(
       if (signed.writer != me.mailbox || sign == null || !GroupSigned.signedBy(signed, to, sign)) throw PeopleDetected("copia di gruppo con una firma che non è mia")
       runCatching { Json.parseToJsonElement(signed.d) as JsonObject }.getOrNull() ?: throw PeopleDetected("copia illeggibile")
     }
-    ChatTypes.problem(content)?.let { throw PeopleDetected("copia non valida: $it") }
+    // F8.115b · I tipi del rito si controllano solo col rito acceso e nelle chat a due, come per le buste dirette: a
+    // interruttore spento una copia con un nome riservato arriva come prima.
+    ChatTypes.problem(content, seals = config.chatSeals && !group)?.let { throw PeopleDetected("copia non valida: $it") }
     if (ChatTypes.midOf(content) != ChatTypes.midOf(p)) throw PeopleDetected("copia con un mid diverso dal messaggio")
     return PeopleEvent.MyCopy(n, to, content, if (group) to else null)
   }

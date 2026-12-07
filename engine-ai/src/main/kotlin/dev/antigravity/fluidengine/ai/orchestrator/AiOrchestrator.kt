@@ -528,7 +528,55 @@ class AiOrchestrator<C>(
 
   val maxRounds: Int get() = config.maxRounds
 
-  suspend fun ask(input: AskInput<C>, state: MutableStateFlow<AssistantState>): AskResult {
+  /**
+   * Anteprima locale del primo giro, per il contatore del contesto prima dell'invio.
+   * Usa il primo provider e non modifica la conversazione. Può invocare [AskInput.attachmentFallback]
+   * per preparare gli allegati come [ask]. Quando occorrono il router remoto o un nuovo riassunto,
+   * usa i rispettivi ripieghi locali e lo indica nell'esito. Le decisioni successive all'invio
+   * (tool, cambi di provider e riprove) dipendono dalle risposte del servizio.
+   */
+  suspend fun previewRequest(input: AskInput<C>): AiRequestPreview {
+    val conversation = input.conversation.copyForRequestPreview()
+    val ready = providersOf(input).firstOrNull() ?: throw AssistantFailure(FailureKind.NO_KEYS, null)
+    val userTurn = prepareUserTurn(input, ready, initialTier(input))
+    val tier = userTurn.tier
+    val localGroups = localInitialGroups(input, ready)
+    val groups = activateInitialGroups(input, conversation, localGroups ?: routerFallback(input, conversation))
+    val tools = initialTools(input, conversation, groups, deepOffered(ready, tier))
+    val covered = HistoryCompactor.covered(conversation)
+    val fold = if (config.longHistory) historyFoldPoint(input, conversation, ready, tier) else covered
+    if (fold > covered) {
+      val previous = conversation.summary?.takeIf { covered > 0 }?.text
+      conversation.summary = historySummary(previous, conversation.exchanges.subList(covered, fold), fold, input.language)
+    }
+    val mark = FluidUntrusted.current()
+    val frame = mark?.let { historyFrame(it, conversation) }
+    val messages = initialMessages(input, conversation, ready, tier, userTurn, frame, mark)
+    val forceFinal = config.maxRounds == 1 || config.totalBudgetMillis.coerceAtLeast(0) < config.finalReserveMillis
+    return requestPreview(
+      input, ready, ready.model(tier), requestMessages(input, messages, forceFinal), tools, messages.lastIndex,
+      estimatesRouting = localGroups == null, estimatesSummary = fold > covered,
+    )
+  }
+
+  suspend fun ask(input: AskInput<C>, state: MutableStateFlow<AssistantState>): AskResult =
+    askInternal(input, state, onRequestPrepared = null)
+
+  /**
+   * Come [ask], con il primo payload effettivo dopo le decisioni del router e del riassunto.
+   * [onRequestPrepared] lo riceve prima della prima chiamata di risposta, una volta per domanda.
+   */
+  suspend fun askWithRequestPreview(
+    input: AskInput<C>,
+    state: MutableStateFlow<AssistantState>,
+    onRequestPrepared: (AiRequestPreview) -> Unit,
+  ): AskResult = askInternal(input, state, onRequestPrepared)
+
+  private suspend fun askInternal(
+    input: AskInput<C>,
+    state: MutableStateFlow<AssistantState>,
+    onRequestPrepared: ((AiRequestPreview) -> Unit)?,
+  ): AskResult {
     val startedAt = clock()
     val budget = TimeBudget(startedAt, config.totalBudgetMillis, config.finalReserveMillis, clock)
     val question = input.question
@@ -543,7 +591,7 @@ class AiOrchestrator<C>(
     var waitedSeconds = 0
     var routerUsed = false
     var lastRateLimit: RateLimitInfo? = null
-    var tier = if (input.deepRequested && config.deepTierEnabled) ModelTier.DEEP else ModelTier.CHAT
+    var tier = initialTier(input)
     // Gli allegati dell'utente decidono il livello prima di tutto: uno screenshot che vede solo
     // il modello profondo fa partire il giro da li'.
     val userTurn = prepareUserTurn(input, attempt.provider, tier)
@@ -560,19 +608,11 @@ class AiOrchestrator<C>(
     }
     val hierarchical = registry.hierarchical
 
-    // Stadio 1: i gruppi. Il pre-router dell'app, se ha deciso, vince; su OpenRouter il catalogo
-    // piatto va intero (una chiamata in meno sul tetto giornaliero), quello gerarchico no: li'
-    // valgono i gruppi gia' aperti e il suggerimento del pre-router, e il modello apre il resto.
-    val preselected = input.preselectedGroups?.filter { input.actionsEnabled || it != registry.actionGroup }?.toSet()
-    var groups: Set<AiToolGroup> = when {
-      attempt.provider.provider.id == ProviderId.OPENROUTER && !hierarchical -> allGroups(input)
-      !preselected.isNullOrEmpty() -> preselected
-      attempt.provider.provider.id == ProviderId.OPENROUTER || input.skipRouter ->
-        input.routerHint.filter { input.actionsEnabled || it != registry.actionGroup }.toSet()
-      else -> when (val routerModel = serviceModel(attempt.provider, ModelTier.ROUTER, attempt)) {
-        // F9.10j: il modello del router e' sparito in questa sessione e non ha una riserva. Si salta in silenzio, coi
-        // gruppi che dava il ripiego dopo il suo 404: la stessa domanda di prima, senza la chiamata che falliva.
-        null -> resolve(RouterVerdict(router.fallback(conversation.lastGroups + input.routerHint)), input)
+    // Con un pre-router, o dove basta il catalogo locale, non serve un giro in rete.
+    val pickedGroups = localInitialGroups(input, attempt.provider)
+      ?: when (val routerModel = serviceModel(attempt.provider, ModelTier.ROUTER, attempt)) {
+        // F9.10j: un modello sparito senza riserva usa il ripiego del router.
+        null -> routerFallback(input, conversation)
         else -> {
           state.value = AssistantState.Classifying(question, attempt.provider.provider.id)
           routerUsed = true
@@ -582,23 +622,10 @@ class AiOrchestrator<C>(
           resolve(verdict, input)
         }
       }
-    }
-    if (hierarchical) {
-      open(conversation, groups)
-      groups = activeGroups(conversation, input)
-    }
-    conversation.lastGroups = groups
-    // C'e' ancora un livello piu' capace a cui passare: si lavora col modello della chat, e il provider ne ha uno diverso.
-    fun deepAvailable(): Boolean = tier == ModelTier.CHAT && attempt.provider.model(ModelTier.DEEP) != attempt.provider.model(ModelTier.CHAT)
-    // Il tool "modello_avanzato" si offre solo se l'app lo vuole (F9.10f: di serie no, il livello e' deciso prima) e finche'
-    // c'e' qualcosa da guadagnarci.
-    // F9.12: col modello tenuto per tutta la domanda il tool non serve, perche' non cambierebbe il modello.
-    fun deepOffered(): Boolean = config.offerDeepTool && !config.keepTurnModel && deepAvailable()
-    // Il precaricamento (4.0, F9.2): i tool delle altre app che la domanda nomina chiaramente entrano
-    // subito, senza il giro di `cerca_strumenti`.
-    preload(question, groups, input)
-    // F9.10c: gli schemi ripartono nell'ordine in cui la domanda prima li ha lasciati, i nuovi in coda.
-    var tools: List<ToolSpec> = continued(conversation.lastToolNames, specsFor(groups, input, deepOffered()), input)
+    var groups = activateInitialGroups(input, conversation, pickedGroups)
+    fun deepAvailable(): Boolean = deepAvailable(attempt.provider, tier)
+    fun deepOffered(): Boolean = deepOffered(attempt.provider, tier)
+    var tools = initialTools(input, conversation, groups, deepOffered())
     // Il livello per cui l'elenco e' stato fatto: cambiato il modello, l'elenco si puo' ricomporre (F9.10c).
     var toolsTier = tier
     var moreToolsUsed = 0
@@ -609,10 +636,7 @@ class AiOrchestrator<C>(
     var summarized = 0
     if (config.longHistory) {
       val covered = HistoryCompactor.covered(conversation)
-      val fold = HistoryCompactor.foldPoint(
-        conversation, historyBudget(attempt.provider, tier, input.fileTokens), input.language, config.historySummaryTokens,
-        provider = attempt.provider.provider.id, model = attempt.provider.model(tier),
-      )
+      val fold = historyFoldPoint(input, conversation, attempt.provider, tier)
       if (fold > covered) {
         state.value = AssistantState.Working(question, 0, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
         val (summary, usage) = summarize(input, attempt, conversation, covered, fold)
@@ -625,23 +649,11 @@ class AiOrchestrator<C>(
     // F8.123d: e i blocchi degli scambi di prima tornano col sigillo di adesso, il riassunto nel suo blocco.
     val mark = FluidUntrusted.current()
     val frame = mark?.let { historyFrame(it, conversation) }
-    val history = if (config.longHistory) {
-      HistoryCompactor.replay(conversation, input.language, frame)
-    } else {
-      HistoryCompactor.compact(
-        conversation, budgetTokens = legacyHistoryBudget(attempt.provider.provider.id), toolResultChars = config.historyToolResultChars,
-        provider = attempt.provider.provider.id, model = attempt.provider.model(tier), frame = frame,
-      )
-    }
-
-    val system = Message.System(input.systemPrompt)
     val cacheKey = cacheKeyOf(conversation)
-    val messages = mutableListOf<Message>()
-    messages += system
-    messages += fit(history, capabilities(attempt.provider, tier), input.language, mark)
+    val messages = initialMessages(input, conversation, attempt.provider, tier, userTurn, frame, mark)
+    val system = messages.first()
     // Dove finisce la storia e comincia questa domanda: [trimForContext] riscrive solo la prima parte.
-    var historyEnd = messages.size
-    messages += Message.User(userTurn.parts)
+    var historyEnd = messages.lastIndex
 
     /**
      * La richiesta non ci stava (2.8.0, [FailoverDecision.TrimAndRetry]): la storia si ricompatta
@@ -704,7 +716,7 @@ class AiOrchestrator<C>(
         // F9.10c: il giro forzato tiene gli schemi (con tool_choice none) e dice "rispondi ora" come messaggio in coda.
         // Prima toglieva gli schemi e aggiungeva un messaggio di sistema, che Gemini mette nella systemInstruction, in
         // cima alla richiesta: l'ultimo giro rileggeva tutto da capo, senza cache.
-        messages = if (forceFinal) messages + Message.User(input.forceFinalPrompt) else messages,
+        messages = requestMessages(input, messages, forceFinal),
         tools = tools,
         toolChoice = if (forceFinal) ToolChoice.None else ToolChoice.Auto,
         reasoning = reasoning,
@@ -717,6 +729,9 @@ class AiOrchestrator<C>(
         pdfEngine = if (input.nativeDocuments) ChatRequest.PdfEngineNative else null,
       )
       state.value = AssistantState.Working(question, step, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
+      if (step == 1 && onRequestPrepared != null) {
+        onRequestPrepared(requestPreview(input, attempt.provider, request.model, request.messages, request.tools, historyEnd))
+      }
       val outcome = runTurnWithFailover(
         input, attempt, budget, state, request, messages, tier, forceFinal, ::trimForContext,
         routedFrom = routed.takeIf { it != model },
@@ -759,7 +774,10 @@ class AiOrchestrator<C>(
       val assistant = Message.Assistant(outcome.text, outcome.calls, raw = outcome.raw, rawProvider = attempt.provider.provider.id)
       messages += assistant
       toolRound += assistant
-      state.value = AssistantState.Working(question, step, config.maxRounds, statusKeyFor(outcome.calls), outcome.calls.size - 1, attempt.provider.provider.id, tier)
+      state.value = AssistantState.Working.forTool(
+        question, step, config.maxRounds, statusKeyFor(outcome.calls), outcome.calls.size - 1,
+        attempt.provider.provider.id, tier, toolName = outcome.calls.firstOrNull()?.name,
+      )
 
       // Le aperture di categorie e sottocategorie si decidono prima di eseguire: il testo che
       // torna al modello deve dire la verita' su cosa avra' al giro dopo.
@@ -998,6 +1016,101 @@ class AiOrchestrator<C>(
    * li regge; se li regge solo il profondo, si parte dal profondo; se non li regge nessuno, l'app
    * li traduce in testo (o il modello viene avvertito che non li puo' leggere).
    */
+  private fun initialTier(input: AskInput<C>): ModelTier =
+    if (input.deepRequested && config.deepTierEnabled) ModelTier.DEEP else ModelTier.CHAT
+
+  /** Null se serve il verdetto del router; un insieme vuoto può essere una scelta locale valida. */
+  private fun localInitialGroups(input: AskInput<C>, ready: ReadyProvider): Set<AiToolGroup>? {
+    val preselected = input.preselectedGroups?.filter { input.actionsEnabled || it != registry.actionGroup }?.toSet()
+    return when {
+      ready.provider.id == ProviderId.OPENROUTER && !registry.hierarchical -> allGroups(input)
+      !preselected.isNullOrEmpty() -> preselected
+      ready.provider.id == ProviderId.OPENROUTER || input.skipRouter ->
+        input.routerHint.filter { input.actionsEnabled || it != registry.actionGroup }.toSet()
+      else -> null
+    }
+  }
+
+  private fun routerFallback(input: AskInput<C>, conversation: Conversation): Set<AiToolGroup> =
+    resolve(RouterVerdict(router.fallback(conversation.lastGroups + input.routerHint)), input, conversation)
+
+  private fun activateInitialGroups(input: AskInput<C>, conversation: Conversation, picked: Set<AiToolGroup>): Set<AiToolGroup> {
+    val groups = if (registry.hierarchical) {
+      open(conversation, picked)
+      activeGroups(conversation, input)
+    } else picked
+    conversation.lastGroups = groups
+    return groups
+  }
+
+  private fun deepAvailable(ready: ReadyProvider, tier: ModelTier): Boolean =
+    tier == ModelTier.CHAT && ready.model(ModelTier.DEEP) != ready.model(ModelTier.CHAT)
+
+  // Col modello tenuto per tutta la domanda, il tool non cambierebbe il modello.
+  private fun deepOffered(ready: ReadyProvider, tier: ModelTier): Boolean =
+    config.offerDeepTool && !config.keepTurnModel && deepAvailable(ready, tier)
+
+  private fun initialTools(input: AskInput<C>, conversation: Conversation, groups: Set<AiToolGroup>, offerDeep: Boolean): List<ToolSpec> {
+    // Precarica le app nominate chiaramente e comincia dagli schemi che il provider ha già visto.
+    preload(groups, input, conversation)
+    return continued(conversation.lastToolNames, specsFor(groups, input, offerDeep, conversation), input)
+  }
+
+  private fun historyFoldPoint(input: AskInput<C>, conversation: Conversation, ready: ReadyProvider, tier: ModelTier): Int =
+    HistoryCompactor.foldPoint(
+      conversation, historyBudget(ready, tier, input.fileTokens), input.language, config.historySummaryTokens,
+      provider = ready.provider.id, model = ready.model(tier),
+    )
+
+  private fun initialMessages(
+    input: AskInput<C>,
+    conversation: Conversation,
+    ready: ReadyProvider,
+    tier: ModelTier,
+    userTurn: UserTurn,
+    frame: HistoryFrame?,
+    mark: FluidUntrusted?,
+  ): MutableList<Message> {
+    val history = if (config.longHistory) {
+      HistoryCompactor.replay(conversation, input.language, frame)
+    } else {
+      HistoryCompactor.compact(
+        conversation, budgetTokens = legacyHistoryBudget(ready.provider.id), toolResultChars = config.historyToolResultChars,
+        provider = ready.provider.id, model = ready.model(tier), frame = frame,
+      )
+    }
+    return mutableListOf<Message>(Message.System(input.systemPrompt)).apply {
+      addAll(fit(history, capabilities(ready, tier), input.language, mark))
+      add(Message.User(userTurn.parts))
+    }
+  }
+
+  private fun requestMessages(input: AskInput<C>, messages: List<Message>, forceFinal: Boolean): List<Message> =
+    if (forceFinal) messages + Message.User(input.forceFinalPrompt) else messages
+
+  private fun requestPreview(
+    input: AskInput<C>,
+    ready: ReadyProvider,
+    model: String,
+    messages: List<Message>,
+    tools: List<ToolSpec>,
+    questionIndex: Int,
+    estimatesRouting: Boolean = false,
+    estimatesSummary: Boolean = false,
+  ): AiRequestPreview = AiRequestPreview(
+    systemPrompt = input.systemPrompt,
+    messages = messages.toList(),
+    tools = tools.toList(),
+    modelId = model,
+    contextWindow = ready.catalogue?.chat(model)?.contextWindow?.takeIf { it > 0 },
+    breakdown = estimateRequestContext(
+      messages, tools, questionIndex, input.question + AiPrompts.turnContext(input.language, input.turnContext),
+      ready.provider.id, model,
+    ),
+    estimatesRouting = estimatesRouting,
+    estimatesSummary = estimatesSummary,
+  )
+
   private suspend fun prepareUserTurn(input: AskInput<C>, ready: ReadyProvider, startTier: ModelTier): UserTurn {
     val attachments = input.attachments
     // F9.10c: il contesto della domanda in coda al suo messaggio, non nel prompt di sistema.
@@ -1099,12 +1212,14 @@ class AiOrchestrator<C>(
   }
 
   /** Cosa lo stadio 1 ha aperto davvero: i gruppi detti, o quelli di partenza della categoria. */
-  private fun resolve(verdict: RouterVerdict, input: AskInput<C>): Set<AiToolGroup> {
+  private fun resolve(
+    verdict: RouterVerdict, input: AskInput<C>, conversation: Conversation = input.conversation,
+  ): Set<AiToolGroup> {
     if (!registry.hierarchical) return verdict.groups
     val category = verdict.category
     return when {
       verdict.groups.isNotEmpty() -> {
-        category?.let { input.conversation.loadedCategories += it }
+        category?.let { conversation.loadedCategories += it }
         verdict.groups
       }
       category != null -> registry.initialGroupsOf(category).filter { input.actionsEnabled || it != registry.actionGroup }.toSet()
@@ -1141,16 +1256,18 @@ class AiOrchestrator<C>(
 
   private fun allGroups(input: AskInput<C>): Set<AiToolGroup> = registry.visibleGroups(input.actionsEnabled).toSet()
 
-  private fun specsFor(groups: Set<AiToolGroup>, input: AskInput<C>, deep: Boolean = false): List<ToolSpec> {
+  private fun specsFor(
+    groups: Set<AiToolGroup>, input: AskInput<C>, deep: Boolean = false, conversation: Conversation = input.conversation,
+  ): List<ToolSpec> {
     val visible = groups.filter { it != registry.actionGroup || input.actionsEnabled }.toSet()
     // I tool trovati dalla ricerca (4.0, F9.2): dopo quelli dei gruppi, nell'ordine in cui sono arrivati.
-    val searched = input.conversation.loadedTools.mapNotNull { name -> registry.find(name) }
+    val searched = conversation.loadedTools.mapNotNull { name -> registry.find(name) }
       .filter { it.group !in visible && (it.group != registry.actionGroup || input.actionsEnabled) }
       .map { it.spec }
     val specs = registry.specsFor(visible) + searched
     val search = registry.searchTool.takeIf { registry.searchable }
     if (registry.hierarchical) {
-      val loadedCategories = input.conversation.loadedCategories.toSet()
+      val loadedCategories = conversation.loadedCategories.toSet()
       val categoriesMissing = registry.categories.any { it !in loadedCategories }
       return specs + listOfNotNull(
         registry.openCategoryTool.takeIf { categoriesMissing },
@@ -1173,13 +1290,13 @@ class AiOrchestrator<C>(
    * Dalla F9.10f da due app ([AiOrchestratorConfig.searchPreloadApps]), la seconda solo per parole sue; e da un'app che e'
    * gia' nell'elenco solo quelli che la domanda nomina con parole loro ([dev.antigravity.fluidengine.ai.tools.ToolHit.own]).
    */
-  private fun preload(question: String, groups: Set<AiToolGroup>, input: AskInput<C>) {
+  private fun preload(groups: Set<AiToolGroup>, input: AskInput<C>, conversation: Conversation) {
     if (!registry.searchable || config.searchPreload <= 0) return
     // Quello che il modello ha gia': i gruppi di adesso, i tool cercati e (F9.10e) quelli che la domanda prima aveva mandato.
-    val available = registry.tools.filter { it.group in groups }.mapTo(HashSet()) { it.name } + input.conversation.loadedTools + input.conversation.lastToolNames
+    val available = registry.tools.filter { it.group in groups }.mapTo(HashSet()) { it.name } + conversation.loadedTools + conversation.lastToolNames
     val present = available.mapNotNull { name -> registry.find(name)?.group?.categoryOrNull() }.toSet()
     val apps = config.searchPreloadApps.coerceAtLeast(1)
-    val hits = registry.search.find(question, limit = config.searchPreload * 3 * apps, exclude = available)
+    val hits = registry.search.find(input.question, limit = config.searchPreload * 3 * apps, exclude = available)
       // Col router i gruppi di casa li ha gia' scelti lui: si precaricano solo le altre app. Senza router la
       // ricerca fa da router anche per casa.
       .filter { (input.skipRouter || it.tool.group in registry.deferred) && (input.actionsEnabled || it.tool.group != registry.actionGroup) }
@@ -1203,7 +1320,7 @@ class AiOrchestrator<C>(
       loaded.forEach { words += it.matched }
       taken++
     }
-    if (chosen.isNotEmpty()) loadTools(input.conversation, chosen)
+    if (chosen.isNotEmpty()) loadTools(conversation, chosen)
   }
 
   /** Mette in coda (o riporta in coda) dei tool caricati uno per uno, entro il tetto della conversazione. */
@@ -1296,7 +1413,6 @@ class AiOrchestrator<C>(
   private suspend fun summarize(input: AskInput<C>, attempt: Attempt, conversation: Conversation, from: Int, to: Int): Pair<HistorySummary, Usage?> {
     val previous = conversation.summary?.takeIf { from > 0 }?.text
     val folded = conversation.exchanges.subList(from, to).toList()
-    val last = folded.last()
     val ready = attempt.provider
     val tier = config.historySummaryTier
     // F9.10j: il modello del riassunto sparito in questa sessione non si richiama; senza riserva lo scrive l'engine.
@@ -1325,8 +1441,19 @@ class AiOrchestrator<C>(
       if (e is AiError.BadRequest && e.reason == BadReason.MODEL_UNAVAILABLE) modelGone(input, attempt, ready, tier, model)
       null
     }
-    val text = written ?: HistoryCompactor.digest(previous, folded, language = input.language)
-    return HistorySummary(text, to, last.atMillis, last.question, byModel = written != null) to usage
+    return historySummary(previous, folded, to, input.language, written) to usage
+  }
+
+  private fun historySummary(
+    previous: String?,
+    folded: List<Exchange>,
+    to: Int,
+    language: String,
+    written: String? = null,
+  ): HistorySummary {
+    val last = folded.last()
+    val text = written ?: HistoryCompactor.digest(previous, folded, language = language)
+    return HistorySummary(text, to, last.atMillis, last.question, byModel = written != null)
   }
 
   /**
@@ -1927,7 +2054,7 @@ class AiOrchestrator<C>(
           } else {
             val tool = registry.find(call.name)
             if (tool == null) {
-              ToolOutput.error("strumento sconosciuto \"${call.name}\"")
+              registry.refusalFor(call.name) ?: ToolOutput.error("strumento sconosciuto \"${call.name}\"")
             } else if (untrusted != null && !(untrusted.admits(call.name) && admitted(untrusted, tool) && isRead(tool))) {
               // Prima di qualunque cosa dello strumento (la conferma, la chiamata): l'ospite ferma la domanda.
               untrusted.refused(if (isRead(tool)) FluidUntrusted.Use.Tool else FluidUntrusted.Use.Action, call.name)

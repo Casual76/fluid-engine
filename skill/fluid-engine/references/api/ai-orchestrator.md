@@ -50,7 +50,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun readTimeoutFor(tier: ModelTier, reasoning: ReasoningLevel, budgetRemainingMillis: Long): Int` — Il timeout di lettura di un giro (2.8.0): [thinkingChunkTimeoutMillis] se il modello pensa ([reasoning] diverso da NONE) o il livello e' il profondo, [streamChunkTimeoutMillis] altrimenti.
 - `class AiOrchestrator<C>(private val registry: ToolRegistry<C>, private val router: AiRouter, private val diagnostics: AiDiagnosticsLog, private val failover: FailoverPolicy = FailoverPolicy(), private val config: AiOrchestratorConfig = AiOrchestratorConfig(), private val clock: () -> Long = System::currentTimeMillis, private val usageSink: AiUsageSink? = null, private val gate: AiConfirmationGate? = null)` — Il cervello: stadio 1 (gruppi, o il pre-router dell'app) -> giro dei tool in stream con esecuzione parallela, budget di tempo e di giri, cambio di provider sui 429 e sui 5xx, attesa col conto alla rovescia quando non c'e' nessuno a cui passare.
   - `val maxRounds: Int get()`
+  - `suspend fun previewRequest(input: AskInput<C>): AiRequestPreview` — Anteprima locale del primo giro, per il contatore del contesto prima dell'invio. Usa il primo provider e non modifica la conversazione. Può invocare [AskInput.attachmentFallback] per preparare gli allegati come [ask]. Quando occorrono il router remoto o un nuovo riassunto, usa i rispettivi ripieghi locali e lo indica nell'esito.
   - `suspend fun ask(input: AskInput<C>, state: MutableStateFlow<AssistantState>): AskResult`
+  - `suspend fun askWithRequestPreview(input: AskInput<C>, state: MutableStateFlow<AssistantState>, onRequestPrepared: (AiRequestPreview) -> Unit): AskResult` — Come [ask], con il primo payload effettivo dopo le decisioni del router e del riassunto. [onRequestPrepared] lo riceve prima della prima chiamata di risposta, una volta per domanda.
   - `val confirmationWindowMillis: Long get()` — La finestra con cui l'utente puo' rispondere a una conferma: quella del cancello, se l'app l'ha dato.
   - `fun toolTimeoutMillis(tool: AiTool<C>, budgetRemainingMillis: Long, confirmationsInRound: Int = 1): Long` — Quanto aspetta l'orchestratore un tool prima di rispondere al modello "non ha risposto in tempo" (3.0.0). Dipende dal tool, da quanto budget resta nella domanda e da quante conferme stanno nel giro:
 - `class AssistantFailure(val kind: FailureKind, val error: AiError?, val retryAfterSec: Int? = null, val provider: ProviderId? = null, val reason: SwitchReason? = null, val switches: List<ProviderSwitch> = emptyList()) : Exception(error?.message ?: kind.name)` — La fine di una domanda che non ha risposta: la sessione la traduce in [AssistantState.Failed]. Dalla 2.8.0 dice anche chi ha fallito per ultimo ([provider]), cosa gli e' successo ([reason]: un `tool_use_failed`, un modello sparito, una risposta vuota) e i cambi di servizio fatti prima ([switches]), per la frase della card e per il foglio "Dettagli".
@@ -58,6 +60,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun of(error: Throwable, other: FailureKind = FailureKind.UNKNOWN, provider: ProviderId? = null): AssistantFailure` — Il fallimento di un errore qualunque (3.0.0), per chi non passa dall'orchestratore: la trascrizione di una domanda parlata. [FailureKinds.of] sceglie la ragione ([other] per quelle che non sono di chiave, di limite o di rete), l'attesa del 429 diventa secondi interi (per eccesso: aspettare di meno non serve), e un [AssistantFailure] che c'e' gia' resta com'e'.
 - `object ChipParser` — I marcatori `[[id]]` e `[[id:valore]]` in fondo alla risposta diventano chip; il testo mostrato non li ha. Quali id valgono lo decide l'app con [accept]; i chip ammessi sono al massimo tre.
   - `fun extract(text: String, accept: (AnswerChip) -> Boolean = { true }, max: Int = 3): Pair<String, List<AnswerChip>>`
+
+## `engine-ai/ai/orchestrator/AiRequestPreview.kt`
+
+- `data class AiRequestPreview(val systemPrompt: String, val messages: List<Message>, val tools: List<ToolSpec>, val modelId: String, val contextWindow: Int?, val breakdown: AiContextBreakdown, val estimatesRouting: Boolean, val estimatesSummary: Boolean)` — Il primo giro della domanda, con il payload neutro che l'engine passa agli adapter. [estimatesRouting] e [estimatesSummary] indicano quando l'anteprima locale ha usato il ripiego del router o del riassunto. [contextWindow] è null se il catalogo non la dichiara.
+- `data class AiContextBreakdown(val system: Int, val tools: Int, val history: Int, val historyAttachments: Int, val newAttachments: Int, val question: Int)` — I gettoni stimati in ingresso. [history] comprende il riassunto e i risultati degli strumenti riletti. In [question] rientrano il contesto del turno e l'eventuale richiesta di concludere. I ripieghi testuali di nuovi allegati contano in [newAttachments].
+  - `val total: Int get()`
 
 ## `engine-ai/ai/orchestrator/AiRouter.kt`
 
@@ -106,7 +114,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data object Transcribing : AssistantState`
   - `data object HeardNothing : AssistantState` — Nessun parlato: la card lo dice e si chiude da sola.
   - `data class Classifying(val question: String, val provider: ProviderId) : AssistantState`
-  - `data class Working(val question: String, val step: Int, val maxSteps: Int, val statusKey: String, val statusExtra: Int, val provider: ProviderId, val tier: ModelTier = ModelTier.CHAT) : AssistantState` — Il giro dei tool. [statusKey] e' la chiave del testo di stato: lo `statusKey` di un gruppo, "thinking", "more_tools"; [statusExtra] quante chiamate in parallelo; [tier] con quale livello di modello si sta lavorando (la UI puo' dire "puo' volerci un po'" sul profondo).
+  - `data class Working private constructor(val question: String, val step: Int, val maxSteps: Int, val statusKey: String, val statusExtra: Int, val provider: ProviderId, val tier: ModelTier, val toolName: String?) : AssistantState` — Il giro dei tool. [statusKey] e' la chiave del testo di stato: lo `statusKey` di un gruppo, "thinking", "more_tools"; [statusExtra] quante chiamate in parallelo; [tier] con quale livello di modello si sta lavorando (la UI puo' dire "puo' volerci un po'" sul profondo).
+    - `fun copy(question: String = this.question, step: Int = this.step, maxSteps: Int = this.maxSteps, statusKey: String = this.statusKey, statusExtra: Int = this.statusExtra, provider: ProviderId = this.provider, tier: ModelTier = this.tier): Working`
   - `data class WaitingRateLimit(val question: String, val provider: ProviderId, val secondsLeft: Int) : AssistantState`
   - `data class SwitchingProvider(val question: String, val from: ProviderId, val to: ProviderId, val reason: SwitchReason? = null) : AssistantState` — Si passa a un altro servizio; [reason] dice perche' (2.8.0), cosi' la card puo' dirlo ("Groq e' al limite").
   - `data class Answering(val question: String, val partial: String, val provider: ProviderId, val tier: ModelTier = ModelTier.CHAT) : AssistantState`
@@ -117,6 +126,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val isBusy: Boolean`
 - `fun AssistantState.questionOrNull(): String?` — La domanda a cui lo stato si riferisce, se ne ha una (3.0.0): ogni app se ne scriveva una copia per riscrivere lo stato con una conferma o con un errore senza perdere il testo della domanda.
 - `fun AssistantState.providerOrNull(): ProviderId?` — Il provider che lo stato dice di stare usando (3.0.0): quello di arrivo per un cambio di servizio, l'ultimo che ha fallito per un [AssistantState.Failed]; null dove non c'e' un provider (riposo, ascolto, trascrizione).
+
+## `engine-ai/ai/orchestrator/AssistantStateStatusStep.kt`
+
+- `data class AiStatusToolApp(val packageName: String? = null, val name: String? = null)` — Pacchetto per l'icona e nome visibile dello strumento, forniti dall'app che conosce il catalogo.
+- `fun AssistantState.toAiStatusStep(language: String = FluidLanguage.current.tag, thoughtSummary: String? = null, thinkingIndex: Int? = null, resolveToolApp: (String) -> AiStatusToolApp? = { null }): AiStatusStep?` — La riga di stato da mostrare per un assistente attivo, con le stesse frasi fisse del ponte. Gli stati conclusi e il riposo restituiscono null.
 
 ## `engine-ai/ai/orchestrator/Conversation.kt`
 
@@ -224,6 +238,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `interface AiToolWrapper` — F8.123c (P-02 di PampAI, M-15 di Pampa Mail) · Uno strumento che ne avvolge un altro (un tracciamento, una misura, una guardia) dice quale: [wrapped]. Serve alle domande non fidate di Aria (il segno `FluidUntrusted`): l'orchestratore fa girare solo lo strumento **ammesso** dal catalogo filtrato, per identita', e scende negli involucri che lo dicono per trovarlo.
   - `val wrapped: AiTool<*>` — Lo strumento avvolto, quello che fa davvero il lavoro (o un altro involucro).
+- `abstract class DelegatingAiTool<C>(final override val wrapped: AiTool<C>) : AiTool<C> by wrapped, AiToolWrapper` — Base per gli involucri che intercettano `run(args, ctx)`. L'orchestratore può chiamare l'overload con [ToolExecution] e passare comunque dal metodo ridefinito nell'involucro.
 
 ## `engine-ai/ai/tools/ToolArgumentValidator.kt`
 
@@ -291,8 +306,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val group: AiToolGroup`
   - `val description: String`
   - `val parameters: JsonObject`
-  - `suspend fun run(args: JsonObject, ctx: C): ToolOutput` — Il risultato e' testo compatto per il modello: righe `chiave: valore`, mai JSON verboso.
-  - `suspend fun run(args: JsonObject, ctx: C, execution: ToolExecution): ToolOutput` — Additive dispatch hook; legacy tools continue to implement only run(args, ctx).
+  - `suspend fun run(args: JsonObject, ctx: C): ToolOutput` — Esegue lo strumento e restituisce testo compatto per il modello.
+  - `suspend fun run(args: JsonObject, ctx: C, execution: ToolExecution): ToolOutput` — Punto di ingresso dell'orchestratore, con l'identità di esecuzione. Il default chiama `run(args, ctx)` sullo stesso oggetto. La delega Kotlin `by inner` inoltra invece la chiamata completa a `inner`. Un wrapper che deve usare [execution] ridefinisce questo overload e inoltra l'identità ricevuta quando chiama lo strumento avvolto.
   - `val spec: ToolSpec get()`
   - `val needsConfirmation: Boolean get()` — Vero se scrive o costa: chi lo chiama da fuori chiede conferma all'utente prima di [run].
   - `val longRunning: Boolean get()` — Vero se puo' durare piu' di una chiamata (un'installazione, una conversione di file).
@@ -300,7 +315,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun describe(args: JsonObject, ctx: C): ConfirmationText?` — Le parole per la conferma con questi argomenti; null = chi chiama ne inventa di generiche.
   - `val timeoutMillis: Long? get()` — Quanto puo' lavorare questo tool, **senza** l'attesa di una conferma (3.0.0). Di serie e' quello del gruppo ([AiToolGroup.toolTimeoutMillis]); null = il tetto dell'orchestratore.
   - `val awaitsConfirmation: Boolean get()` — Vero se [run] puo' fermarsi ad aspettare il si' dell'utente (3.0.0): di serie [needsConfirmation] oppure il gruppo lo dichiara. Un tool di un gruppo che ne ospita di due tipi (leggere e scrivere) dice di si' anche quando non aspetta: il tetto e' piu' largo, e un tool che finisce prima non lo usa. Un tool che chiede in un gruppo che non lo dichiara scrive `override val awaitsConfirmation = true`.
-- `class ToolRegistry<C>(val tools: List<AiTool<C>>, val groups: List<AiToolGroup>, val actionGroup: AiToolGroup? = null, val deferred: Set<AiToolGroup> = emptySet(), val searchTerms: Map<AiToolGroup, List<String>> = emptyMap())` — Il catalogo: tutti i tool, quelli di un insieme di gruppi, e i tool built-in con cui il modello chiede quello che lo stadio 1 non gli ha dato. [groups] e' l'elenco completo dei gruppi dell'app, nell'ordine in cui il router li legge; [actionGroup] e' quello che sparisce quando le azioni nell'app sono spente.
+- `class ToolRegistry<C>(tools: List<AiTool<C>>, val groups: List<AiToolGroup>, val actionGroup: AiToolGroup? = null, val deferred: Set<AiToolGroup> = emptySet(), val searchTerms: Map<AiToolGroup, List<String>> = emptyMap(), refusedTools: Map<String, String>)` — Il catalogo: tutti i tool, quelli di un insieme di gruppi, e i tool built-in con cui il modello chiede quello che lo stadio 1 non gli ha dato. [groups] e' l'elenco completo dei gruppi dell'app, nell'ordine in cui il router li legge; [actionGroup] e' quello che sparisce quando le azioni nell'app sono spente.
+  - `val tools: List<AiTool<C>>`
   - `val homeGroups: List<AiToolGroup>` — I gruppi di casa (4.0, F9.2): tutti meno i [deferred]. Sono quelli da dare al router (`AiRouter(groups = registry.homeGroups, categories = registry.categories, ...)`).
   - `val categories: List<AiToolCategory>` — Le categorie, nell'ordine in cui compaiono nei gruppi; vuoto se il catalogo e' piatto. Dalla 4.0 solo quelle dei gruppi di casa: una categoria con tutti i gruppi differiti (un'altra app, un connettore) sta in [deferredCategories].
   - `val deferredCategories: List<AiToolCategory>` — Le categorie raggiungibili solo con la ricerca (4.0, F9.2): le altre app, i connettori.

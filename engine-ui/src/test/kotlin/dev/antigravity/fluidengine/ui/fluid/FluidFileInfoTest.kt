@@ -1,10 +1,32 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import dev.antigravity.fluidengine.ui.fluid.icons.Code
+import dev.antigravity.fluidengine.ui.fluid.icons.Description
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Warning
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 
 class FluidFileInfoTest {
+  @Test fun `i file di testo usano l'icona documento`() {
+    for (name in listOf("alfa.txt", "note.text", "app.log", "readme.md")) {
+      val kind = FluidFileKind.from(null, name)
+      assertEquals(name, FluidFileKind.Text, kind)
+      assertEquals(name, FluidIcons.Description, fluidFileGlyph(kind, name, "text/plain"))
+    }
+    assertEquals(FluidIcons.Description, fluidFileGlyph(FluidFileKind.Text))
+    assertEquals(FluidIcons.Code, fluidFileGlyph(FluidFileKind.Text, "main.kt", "text/plain"))
+    assertEquals(FluidIcons.Code, fluidFileGlyph(FluidFileKind.Text, "config", "application/json"))
+    assertEquals(FluidIcons.Warning, fluidFileGlyph(FluidFileKind.Executable, "run.sh", "text/plain"))
+  }
+
+  @Test fun `gli intervalli tengono insieme numero e unità`() {
+    assertEquals("2 → 3\u00A0KB", fluidFormatFileSizeRange(2_000, 3_000, Locale.ITALY))
+    assertEquals("750\u00A0B → 3\u00A0KB", fluidFormatFileSizeRange(750, 3_000, Locale.ITALY))
+    assertEquals("2\u00A0KB", fluidFormatFileSizeRange(2_000, null, Locale.ITALY))
+  }
+
   @Test fun `copre tutte le categorie e MIME normalizzati`() {
     val files = mapOf("a.PNG" to FluidFileKind.Image, "a.pdf" to FluidFileKind.Pdf,
       "a.docx" to FluidFileKind.Document, "a.xlsx" to FluidFileKind.Spreadsheet,
@@ -32,15 +54,15 @@ class FluidFileInfoTest {
     assertEquals(FluidFileKind.Other, FluidFileKind.from(null, "a.apk."))
   }
   @Test fun `dimensioni decimali locali e confini senza overflow`() {
-    assertEquals("0 B", fluidFormatFileSize(0, Locale.ITALIAN))
-    assertEquals("999 B", fluidFormatFileSize(999, Locale.US))
+    assertEquals("0\u00A0B", fluidFormatFileSize(0, Locale.ITALIAN))
+    assertEquals("999\u00A0B", fluidFormatFileSize(999, Locale.US))
     for ((bytes, unit) in listOf(1000L to "KB", 1000000L to "MB", 1000000000L to "GB")) {
-      assertEquals("1 $unit", fluidFormatFileSize(bytes, Locale.US))
-      assertEquals("1,2 $unit", fluidFormatFileSize(bytes * 12 / 10, Locale.ITALIAN))
-      assertEquals("1.2 $unit", fluidFormatFileSize(bytes * 12 / 10, Locale.US))
+      assertEquals("1\u00A0$unit", fluidFormatFileSize(bytes, Locale.US))
+      assertEquals("1,2\u00A0$unit", fluidFormatFileSize(bytes * 12 / 10, Locale.ITALIAN))
+      assertEquals("1.2\u00A0$unit", fluidFormatFileSize(bytes * 12 / 10, Locale.US))
     }
-    assertEquals("1 MB", fluidFormatFileSize(999999, Locale.US))
-    assertTrue(fluidFormatFileSize(Long.MAX_VALUE, Locale.US).endsWith(" EB"))
+    assertEquals("1\u00A0MB", fluidFormatFileSize(999999, Locale.US))
+    assertTrue(fluidFormatFileSize(Long.MAX_VALUE, Locale.US).endsWith("\u00A0EB"))
   }
   @Test(expected = IllegalArgumentException::class) fun `rifiuta dimensioni negative`() { fluidFormatFileSize(-1) }
   @Test fun `troncamento conserva ultima estensione anche con budget minimo`() {

@@ -24,6 +24,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
@@ -36,6 +41,7 @@ import dev.antigravity.fluidengine.sample.material.MaterialFinger
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityHostState
+import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityHost
 import dev.antigravity.fluidengine.ui.fluid.activity.toLiveUpdate
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.DeleteSweep
@@ -48,6 +54,7 @@ import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransferTags
 import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransfersPage
 import dev.antigravity.fluidengine.ui.fluid.transfer.LocalFluidTransferLabels
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.page.FluidPageHost
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.time.Duration
 import java.util.Locale
@@ -153,6 +160,42 @@ class F8p36TransfersPageUiTest {
     assertTrue(review, "Da controllare" in review && "Il NAS non ha confermato" in review)
   }
 
+  @Test fun `Controlla è un pulsante con un proprio bersaglio`() {
+    val item = all.single { it.id == "controlla" }
+    val opened = ArrayList<String>()
+    host { FluidTransfersPage(listOf(item), Controls(), onOpen = { opened += it.id }) }
+    val button = compose.onNode(hasText("Controlla") and hasClickAction())
+    val minimumPx = 48 * view.resources.displayMetrics.density
+    assertTrue(button.fetchSemanticsNode().boundsInRoot.height >= minimumPx)
+    button.performClick()
+    assertEquals(listOf(item.id), opened)
+  }
+
+  @Test
+  @Config(qualifiers = "it-rIT-w900dp-h800dp-mdpi", fontScale = 1f)
+  fun `la pillola lascia il titolo Trasferimenti nella barra`() {
+    val item = all.single { it.id == "controlla" }
+    val activities = FluidActivityHostState()
+    host {
+      FluidActivityHost(activities) {
+        FluidTransferActivity(activities, FluidTransferOverview(listOf(item)), Controls())
+        FluidPageHost(stack = listOf("trasferimenti"), onBack = {}) {
+          FluidTransfersPage(List(20) { item.copy(id = "review-$it") }, Controls(), onBack = {})
+        }
+      }
+    }
+    advance(900)
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+    advance(900)
+    val pill = compose.onNode(hasContentDescription(item.title) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+    val titles = compose.onAllNodes(hasText("Trasferimenti"), useUnmergedTree = true)
+      .fetchSemanticsNodes().map { it.boundsInRoot }
+    // La copia grande può ancora avere dei limiti ritagliati dentro la barra mentre si aggancia.
+    val docked = titles.firstOrNull { it.width > 0f && it.height > 0f && it.center.y in pill.top..pill.bottom && !it.overlaps(pill) }
+    assertTrue("la pillola è a fine barra: $pill", pill.left > view.width / 2f)
+    assertTrue("il titolo è nella barra fuori dalla pillola: $titles, $pill", docked != null)
+  }
+
   @Test fun `Scegli e Controlla aprono il foglio dell'app, anche da TalkBack`() {
     val controls = Controls()
     val opened = ArrayList<String>()
@@ -161,7 +204,7 @@ class F8p36TransfersPageUiTest {
     }
     advance(800)
     assertEquals(listOf("Scegli", "Annulla"), talkBack("conflitto"))
-    assertEquals(listOf("Controlla"), talkBack("controlla"))
+    assertEquals(emptyList<String>(), talkBack("controlla"))
     tap(FluidTransferTags.action("conflitto"))
     tap(FluidTransferTags.action("controlla"))
     assertEquals(listOf("conflitto", "controlla"), opened)

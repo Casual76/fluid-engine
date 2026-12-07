@@ -2401,7 +2401,12 @@ internal fun FluidTopBar(
       if (hidden) return@GlassInkContent
       val controls = remember { FluidTopBarControls() }
       CompositionLocalProvider(LocalFluidToolbarMinimize provides null, LocalFluidToolbarRetraction provides minimize) {
-      FluidTopBarRow(onTapTitle = onTapTitle, modifier = Modifier.fluidToolbarMinimizeLayer(minimize)) {
+      val topSearch = search?.takeUnless { it.atBottom }
+      FluidTopBarRow(
+        onTapTitle = onTapTitle.takeUnless { topSearch?.takesTop == true },
+        modifier = Modifier.fluidToolbarMinimizeLayer(minimize),
+        searchControls = controls.takeIf { topSearch != null },
+      ) {
         if (toolbar != null) {
           FluidToolbarTopRow(
             bar = standaloneBar,
@@ -2899,6 +2904,7 @@ internal fun FluidTopBarRow(
   onTapTitle: (() -> Unit)?,
   modifier: Modifier = Modifier,
   minimumTopInset: Dp = 0.dp,
+  searchControls: FluidTopBarControls? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val statusBar = maxOf(fluidTopChromeInset(), minimumTopInset)
@@ -2926,6 +2932,7 @@ internal fun FluidTopBarRow(
           .then(
             if (onTapTitle != null) {
               Modifier
+                .then(if (searchControls != null) Modifier.fluidScrollToTopSlot(searchControls) else Modifier)
                 .fluidTargetOutset(TopBarRowTarget)
                 .fillMaxSize()
                 .clickable(
@@ -2942,6 +2949,17 @@ internal fun FluidTopBarRow(
       )
       content()
     }
+  }
+}
+
+/** Se c'è una ricerca nella barra, «Torna all'inizio» occupa solo lo spazio libero fra i controlli. */
+private fun Modifier.fluidScrollToTopSlot(controls: FluidTopBarControls): Modifier = layout { measurable, constraints ->
+  val width = constraints.maxWidth
+  val start = controls.startPx.coerceAtMost(width)
+  val end = (width - controls.endPx).coerceAtLeast(start)
+  val target = measurable.measure(constraints.copy(minWidth = end - start, maxWidth = end - start))
+  layout(width, target.height) {
+    if (end > start) target.placeRelative(start, 0)
   }
 }
 

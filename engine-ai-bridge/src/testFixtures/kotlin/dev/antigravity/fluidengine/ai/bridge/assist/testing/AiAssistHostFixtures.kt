@@ -10,6 +10,7 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistTranscript
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistTranscription
 import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistChatStore
 import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistDictationReceipts
+import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistChatImporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -21,6 +22,7 @@ class AiAssistHostFixtures(
   val executor = ScriptedAiAssistExecutor(script)
   val chats = InMemoryAiAssistChatStore()
   val receipts = InMemoryAiAssistDictationReceipts()
+  val importer = InMemoryAiAssistChatImporter()
 }
 
 /** Un esecutore a copione, che ricorda le chiamate e se e' stato cancellato. */

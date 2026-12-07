@@ -45,7 +45,6 @@ class FluidDeliveryLookTest {
   @Test
   fun `senza avanzamento la foto diventa rumore e poi si scioglie piano`() {
     val d = FluidDelivery()
-    d.progress = FluidMediaProgress(0, 1)
     d.runTo(p.GraceMillis - 10)
     assertEquals("nell'attesa la foto resta com'è", 1f, d.reveal)
     d.runTo(p.GraceMillis + p.InMillis + 10, from = p.GraceMillis - 2)
@@ -94,12 +93,12 @@ class FluidDeliveryLookTest {
   @Test
   fun `con l'avanzamento vero barra e foto lo seguono`() {
     val d = FluidDelivery()
-    d.progress = FluidMediaProgress(0, 1, bytesDone = 250, bytesTotal = 1_000)
+    d.progress = 0.25f
     d.runTo(1_000)
     assertTrue(d.segment.isNaN())
     assertEquals(0.25f, d.bar, 0.01f)
     assertEquals(p.ProgressReach * 0.25f, d.reveal, 0.01f)
-    d.progress = FluidMediaProgress(0, 1, bytesDone = 750, bytesTotal = 1_000)
+    d.progress = 0.75f
     d.runTo(1_060, from = 1_001)
     assertTrue("segue senza saltare (${d.bar})", d.bar in 0.4f..0.74f)
     d.runTo(2_000, from = 1_061)

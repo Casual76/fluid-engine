@@ -488,5 +488,12 @@ tornano). Senza catalogo la chat di serie e' `openrouter/free`. **Senza nessun g
 giorno dei gratuiti (`AiError.RateLimited` con `freeModelCap`, l'attesa fino a mezzanotte UTC), quello che l'interruttore promette; con un altro servizio
 verificato l'orchestratore passa a lui come per un 429. F8.122 ricontrolla il modello effettivo sia per la risposta intera sia per quella a flusso:
 se l'app cambia il modello dopo aver costruito il servizio, una richiesta a pagamento viene fermata prima dell'invio.
+
+Con F8.138 la voce usa il modello salvato se il catalogo STT lo dichiara gratuito, altrimenti sceglie il primo gratuito del catalogo.
+`ReadyProvider.sttModel` è `null` se manca una scelta gratuita. `ProviderFactory.ordered(Kind.STT)` salta OpenRouter in quel caso
+e mantiene l'ordine degli altri servizi. I vecchi cataloghi su disco richiedono un aggiornamento per attestare il prezzo della voce.
+Prima della richiesta il provider controlla anche il modello passato direttamente a `transcribe`. Una richiesta con `webSearch = true`
+riceve lo stesso errore `freeModelCap`, con il motivo esplicito, sia per la risposta intera sia per quella a flusso.
+
 `forVerification` resta senza limite (legge catalogo e crediti, non fa domande).
 Prove: `R6c2FreeOnlyTest`.

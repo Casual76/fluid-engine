@@ -46,6 +46,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val TopPadding: Dp` — Sopra la prima riga: il centro della prima icona sta a 56 dp dal bordo alto, quindi 23 dp di margine.
 - `@Composable fun FluidAttachmentMenu(visible: Boolean, onDismissRequest: () -> Unit, source: FluidTransitionSource?, recents: FluidMediaSource?, sources: List<FluidAttachmentSource>, attached: List<String>, onAttach: (FluidPickedMedia) -> Unit, onRemove: (key: String) -> Unit, request: FluidMediaRequest = FluidMediaRequest(), maxAttachments: Int = Int.MAX_VALUE, onAllPhotos: (() -> Unit)? = null, labels: FluidMediaLabels = LocalFluidMediaLabels.current)` — Il pannello degli allegati come in **Messaggi di iOS 26** (F8.14): il «+» diventa una **scheda di vetro** che cresce dal tasto e ci rientra (il viaggio d'oro dei pannelli che nascono da un tasto), con le fonti in righe dalle icone tonde ([FluidAttachmentMenuDefaults]: 320 × 456 dp, righe da 66 dp, icone da 38 dp, le misure di iOS 26).
 
+## `engine-media/media/FluidDeliveryThumbnail.kt`
+
+- `enum class FluidDeliveryThumbnailPhase` — Stato del trasferimento, indipendente dall'animazione di entrata e uscita.
+- `class FluidDeliveryThumbnailState` — La consegna animata di una miniatura. Crea un'istanza per ogni tentativo e tienila finché l'effetto è presente, anche se la cella esce dalla composizione. L'avanzamento può arrivare dalla sorgente in background. [finish] va chiamato sul thread principale.
+  - `var phase: FluidDeliveryThumbnailPhase by mutableStateOf(FluidDeliveryThumbnailPhase.Preparing)` — Fase osservabile in Compose. Senza una frazione, la consegna ha avanzamento indeterminato.
+  - `fun updateProgress(fraction: Float)` — Avanzamento noto fra zero e uno. Un valore non finito riporta all'indeterminato.
+  - `fun finish(success: Boolean)` — Conclude il tentativo. La barra si riempie solo se la miniatura è stata consegnata.
+- `@Composable fun BoxScope.FluidDeliveryThumbnailEffect(state: FluidDeliveryThumbnailState, photo: ImageBitmap?, placeholder: Color, reducedMotion: Boolean = LocalFluidMotionPolicy.current.reducedMotion, onFinished: () -> Unit = {})` — Sovrapponi l'effetto alla miniatura in una Box, dopo la foto e prima di eventuali comandi. La Box decide posizione, proporzioni, clip e descrizione accessibile. Passa la sua bitmap in [photo] per il rumore colorato. Durante il caricamento della bitmap o dove manca lo shader, si usa il velo di [placeholder].
+
 ## `engine-media/media/FluidDeviceMediaSource.kt`
 
 - `class FluidDeviceMediaSource(context: Context, private val kinds: Set<FluidMediaKind> = FluidMediaKind.PhotosAndVideos, override val label: String = FluidLanguage.of(context).pick("Su questo telef…) : FluidMediaSource` — Le foto e i video del telefono, dal MediaStore (F8.14). Coi tre regimi dei permessi delle foto di Android: - **tutto** (`READ_MEDIA_IMAGES` e `READ_MEDIA_VIDEO` da Android 13, `READ_EXTERNAL_STORAGE` prima): la libreria intera;

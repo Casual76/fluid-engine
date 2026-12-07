@@ -381,6 +381,11 @@ sealed interface ChatItem {
     val body: ChatMessageBody,
     /** Il seme del sigillo (§ 3.9): Mail lo salva così com'è, anche nel backup. */
     val seed: Long?,
+    /**
+     * F8.115d · Domanda 33 (confermata da Mail): un messaggio in chiaro arrivato in una chat che sul telefono è sigillata
+     * (o accettata a metà). Mail lo mostra come «arrivato senza sigillo». Sul filo `unsealed: true`, solo quando è vero.
+     */
+    val unsealed: Boolean = false,
   ) : ChatItem {
     val ref: ChatRef get() = ChatRef(cid, from, mid)
   }
@@ -440,7 +445,10 @@ sealed interface ChatItem {
     val until: Long? = null,
   ) : ChatItem
 
-  /** Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup. */
+  /**
+   * Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup. [event] è uno di
+   * [ChatWire.SealEvent]. F8.115d · Una voce `waiting` può arrivare senza `s` (qui vuoto) e senza [sd].
+   */
   data class Seal(
     override val seq: Long,
     override val cid: String,

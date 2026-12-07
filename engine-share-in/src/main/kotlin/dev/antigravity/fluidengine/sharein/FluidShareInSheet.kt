@@ -94,6 +94,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChoiceRow
+import dev.antigravity.fluidengine.ui.fluid.FluidFileStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidFileTile
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
@@ -849,7 +850,12 @@ internal fun statusText(state: FluidShareInState, labels: FluidShareInLabels, fa
     FluidShareInPhase.Copying -> labels.copying.format(((state.progress?.fileIndex ?: 0) + 1), (state.progress?.fileCount ?: 1))
     FluidShareInPhase.Saving -> labels.saving
     FluidShareInPhase.Saved -> labels.saved
-    FluidShareInPhase.Nothing -> (state.incoming as? FluidIncoming.Unsupported)?.let { "${labels.nothing} (${problemText(it.problem, labels)})" } ?: labels.nothing
+    FluidShareInPhase.Nothing -> when (val problem = (state.incoming as? FluidIncoming.Unsupported)?.problem) {
+      // Gli URI scartati prima di leggere i metadati non hanno un nome mostrabile.
+      FluidShareInProblem.UnsafeUri -> labels.rejected.format(labels.unsafe)
+      null -> labels.nothing
+      else -> "${labels.nothing} (${problemText(problem, labels)})"
+    }
     FluidShareInPhase.Ready -> ""
   }
   return listOfNotNull(base.takeIf { it.isNotEmpty() }, rejected?.let { labels.rejected.format(it) }).joinToString("\n")
@@ -903,12 +909,18 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
     ) {
       now.files.forEach { file ->
         val copy = state.copies.firstOrNull { it.source.uri == file.uri }
-        Box(Modifier.width(220.dp).semantics(mergeDescendants = true) { contentDescription = fluidDisplayName(file.name) }) {
+        val name = fluidDisplayName(file.name)
+        Column(Modifier.width(220.dp).semantics(mergeDescendants = true) { contentDescription = name }) {
           FluidFileTile(
-            name = fluidDisplayName(file.name),
+            name = name,
             onClick = {},
             mimeType = file.mimeType,
             sizeBytes = file.sizeBytes,
+            status = when {
+              copy?.ok == true -> FluidFileStatus.Ready
+              copy != null || file.notGranted -> FluidFileStatus.Failed
+              else -> FluidFileStatus.Remote
+            },
             locale = locale,
           )
           if (copy?.ok == false) {
@@ -916,7 +928,7 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
               copyProblemText(state, copy, labels),
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.error,
-              modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+              modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
             )
           }
         }

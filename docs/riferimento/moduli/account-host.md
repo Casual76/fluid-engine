@@ -274,7 +274,10 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
   generiche**: ogni app bussa a ogni metodo del provider (e alle porte di Android) con una persona vera dentro, e in
   nessuna risposta compare una chiave della rubrica, delle conversazioni, dei gruppi o di un'altra app. **Chi aggiunge
   una chiave della Chat la mette li' e la riesegue** (M-25, M-27, M-41, M-46); un metodo nuovo la fa cadere finche'
-  non dice come si bussa.
+  non dice come si bussa. F8.115 (M-41) l'ha rifatta coi sigilli: un sigillo attivo fra la persona e un contatto, con un
+  messaggio sigillato; lo Store passa `chat.seal.*` al rito vero di `engine-people` (`PeopleChatSeals`), sopra il
+  gestore vero per il resto finché M-20 non collega il rito, e Mail bussa anche con la parola giusta e col descrittore. Fra i segreti ci sono le chiavi dei sigilli, la chiave dei descrittori,
+  la parola e la sua `K`, il sale e le prove (Mail li riceve solo chiusi in `sd`).
 - F8.126 (M-20): `VeroBaseTest` e `VeroShapesTest` (Robolectric), il corredo del contratto di
   [account-testing](account-testing.md) sul **gestore vero**: `VeroChatHarness` mette insieme provider, sessione e
   persone vere (su `FakePeopleServer`) e la Mail di prova (`PampaChats` con `CheckingTransport`); gli scenari che il

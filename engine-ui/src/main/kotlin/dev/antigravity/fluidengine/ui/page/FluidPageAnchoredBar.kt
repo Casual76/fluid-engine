@@ -506,10 +506,13 @@ internal fun BoxScope.FluidAnchoredBar(
     ) {
       // F2.3c: il titolo e i tasti prendono il lato dalla stessa decisione della striscia, col tema del lato.
       GlassInkContent(shade.ink, LocalContentColor.current) {
+      val topSearch = barSpec?.search?.takeUnless { it.atBottom }
       FluidTopBarRow(
         minimumTopInset = minimumTopInset,
-        // Con la barra ritirata la riga non prende più tocchi: sotto c'è il campo fissato, che sale fin lì (B1).
-        onTapTitle = if (barHidden) null else ({ state.interactionPage?.let { registry[it]?.spec?.onTapTitle }?.invoke() }),
+        // Una barra ritirata o occupata dall'editor lascia il tocco al campo.
+        onTapTitle = if (barHidden || topSearch?.takesTop == true) null
+        else ({ state.interactionPage?.let { registry[it]?.spec?.onTapTitle }?.invoke() }),
+        searchControls = barControls.takeIf { topSearch != null },
       ) {
         if (moving && !modelMode && !legacyPlane) {
           // Fra il vetro della barra e le icone: i pezzi che viaggiano. Composta per tutto il movimento, disegna

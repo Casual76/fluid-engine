@@ -293,7 +293,7 @@ open class ViewerBoardPhoneTest {
           .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(FontWeight.Bold, layouts.single().layoutInput.style.fontWeight)
         if (scene == "apk") {
-          text("Pacchetto Android · 12,4 MB · oggi 9:41")
+          text("Pacchetto Android · 12,4\u00A0MB · oggi 9:41")
           compose.onNodeWithText("È un'app da installare.", substring = true, useUnmergedTree = true).assertIsDisplayed()
         }
       }

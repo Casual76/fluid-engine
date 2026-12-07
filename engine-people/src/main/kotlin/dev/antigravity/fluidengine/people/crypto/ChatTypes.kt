@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.people.crypto
 
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
+import dev.antigravity.fluidengine.account.crypto.PampaSeals
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -43,8 +44,28 @@ object ChatTypes {
   /** I tipi fissati al passo 1 delle CDXB a me stesso (per gli altri miei dispositivi). */
   val SELF_FIXED: Set<String> = setOf(COPIA, LETTA_MIA)
 
-  /** Nomi presi, forma da fissare (M-26, M-41): finché non c'è, chi li riceve li tratta come sconosciuti. */
+  /**
+   * Nomi presi nel contratto del server (`reserved.pmx1` di `e2e.json`): finché lo Store non li apre, chi li riceve li
+   * tratta come sconosciuti. I quattro del sigillo hanno la forma fissata da M-41 ([SEAL_TYPES], F8.115): la ricezione
+   * arriva col rito nello Store, e il contratto del server li toglie da qui quando prende i vettori del sigillo.
+   */
   val RESERVED: Set<String> = setOf("invito-gruppo", "sigillo-proposta", "sigillo-ok", "sigillo-via", "sigillato")
+
+  const val SIGILLO_PROPOSTA = "sigillo-proposta"
+  const val SIGILLO_OK = "sigillo-ok"
+  const val SIGILLO_VIA = "sigillo-via"
+  const val SIGILLATO = "sigillato"
+
+  /**
+   * F8.115 · M-41 · I tipi del rito della parola e dei messaggi sigillati (§ 2.3, § 3.9), con la forma fissata dai
+   * vettori (`chat-seal/vectors.json`). **Mai la parola**: la proposta porta nome, sale, profilo e la prova.
+   */
+  val SEAL_TYPES: Set<String> = setOf(SIGILLO_PROPOSTA, SIGILLO_OK, SIGILLO_VIA, SIGILLATO)
+
+  /** `k` di un `sigillato`: `testo` (dentro un `messaggio`) o `file` (dentro un `file`). Serve al backup (§ 4.3). */
+  const val SEALED_TEXT = "testo"
+  const val SEALED_FILE = "file"
+  val SEALED_KINDS: Set<String> = setOf(SEALED_TEXT, SEALED_FILE)
 
   /** I sigilli che Mail sa disegnare oggi (`seal.k`). In ricezione un nome nuovo non fa scartare il messaggio. */
   val SEALS: Set<String> = setOf("rune", "roccia", "quadro", "sorpresa")
@@ -182,6 +203,61 @@ object ChatTypes {
     }
   }
 
+  // ── F8.115 · M-41 · I tipi del sigillo ──────────────────────────────────────────────────────────────────────────
+
+  /** «Voglio sigillare questa conversazione»: nome [s], [salt], il profilo [kdf] e la prova [chk] di chi propone. */
+  fun sigilloProposta(id: String, at: Long, s: String, salt: ByteArray, kdf: PampaSeals.SealKdf, chk: ByteArray): JsonObject {
+    require(PampaSeals.isId(s) && salt.size == PampaSeals.SALT_BYTES && chk.size == 32) { "proposta non valida" }
+    return buildJsonObject {
+      common(SIGILLO_PROPOSTA, id, at)
+      put("s", s)
+      put("salt", PampaBase64.encode(salt))
+      put("kdf", kdf.json())
+      put("chk", PampaBase64.encode(chk))
+    }
+  }
+
+  /** «Ho scritto la stessa parola»: silenziosa (`q: 1`), con la **mia** prova per lo stesso sigillo. */
+  fun sigilloOk(id: String, at: Long, s: String, chk: ByteArray): JsonObject {
+    require(PampaSeals.isId(s) && chk.size == 32) { "sì non valido" }
+    return buildJsonObject {
+      common(SIGILLO_OK, id, at)
+      put("q", 1)
+      put("s", s)
+      put("chk", PampaBase64.encode(chk))
+    }
+  }
+
+  /** «Annullo la proposta o tolgo il sigillo». */
+  fun sigilloVia(id: String, at: Long, s: String): JsonObject {
+    require(PampaSeals.isId(s)) { "nome del sigillo non valido" }
+    return buildJsonObject {
+      common(SIGILLO_VIA, id, at)
+      put("s", s)
+    }
+  }
+
+  /**
+   * Un messaggio dentro una conversazione sigillata: [c] è il contenuto vero (un `messaggio` o un `file` con lo stesso
+   * `id`) chiuso con la chiave del sigillo ([PampaSeals.closeContent]), legato a sigillo, autore e `mid`.
+   */
+  fun sigillato(id: String, at: Long, s: String, k: String, c: String): JsonObject {
+    require(PampaSeals.isId(s) && k in SEALED_KINDS && c.isNotEmpty()) { "sigillato non valido" }
+    return buildJsonObject {
+      common(SIGILLATO, id, at)
+      put("s", s)
+      put("k", k)
+      put("c", c)
+    }
+  }
+
+  /** Il `k` che spetta al contenuto vero di un `sigillato`, o `null` se quel tipo non si sigilla. */
+  fun sealedKindOf(inner: JsonObject): String? = when (typeOf(inner)) {
+    MESSAGGIO -> SEALED_TEXT
+    FILE -> SEALED_FILE
+    else -> null
+  }
+
   /** Il tipo di un contenuto (`t`), se c'è. */
   fun typeOf(content: JsonObject): String? = content.str("t")
 
@@ -199,12 +275,20 @@ object ChatTypes {
   /**
    * Cosa non va in un contenuto di un tipo fissato al passo 1, o `null` se va bene. Un tipo che non è fissato (anche
    * riservato) non si controlla qui: è sconosciuto, e lo decide chi riceve (§ 2.2, regola 1). I campi in più si
-   * ignorano (regola 2). `condivisione` e `risposta` restano quelle di prima: niente campi comuni obbligatori.
+   * ignorano (regola 2). `condivisione` e `risposta` restano quelle di prima: niente campi comuni obbligatori. I quattro
+   * tipi del sigillo restano riservati, come prima: si controllano solo con [problem] e `seals` acceso.
    */
-  fun problem(content: JsonObject): String? {
+  fun problem(content: JsonObject): String? = problem(content, seals = false)
+
+  /**
+   * F8.115b · Come [problem]; con [seals] controlla anche la forma dei quattro tipi del sigillo ([SEAL_TYPES]). Lo fa
+   * solo chi ha il rito acceso (`PeopleConfig.chatSeals`), e solo nelle chat a due, anche per le copie dei miei
+   * dispositivi: per tutti gli altri quei nomi sono riservati e la busta resta sconosciuta, come prima di M-41.
+   */
+  fun problem(content: JsonObject, seals: Boolean): String? {
     val t = typeOf(content) ?: return "senza tipo"
     if (t == CONDIVISIONE || t == RISPOSTA) return null
-    if (t !in PMX1_FIXED && t !in SELF_FIXED) return null
+    if (t !in PMX1_FIXED && t !in SELF_FIXED && (!seals || t !in SEAL_TYPES)) return null
     val v = (content["v"] as? JsonPrimitive)?.intOrNull
     if (v == null || v < 1) return "senza versione"
     if (midOf(content) == null) return "senza un mid di 16 byte"
@@ -230,6 +314,27 @@ object ChatTypes {
           refs.any { r -> (r as? JsonObject)?.let { o -> o.str("id")?.let(::isMid) == true && o.str("a")?.let { it == ME || isBoxOrGroup(it) } == true } != true } -> "letture non valide"
           else -> null
         }
+      }
+      SIGILLO_PROPOSTA -> when {
+        content.str("s")?.let(PampaSeals::isId) != true -> "proposta senza nome del sigillo"
+        content.str("salt")?.let(::decodeOrNull)?.size != PampaSeals.SALT_BYTES -> "proposta con un sale non valido"
+        // Il profilo si controlla **prima** di far partire Argon2id: uno che non è dei due si scarta qui.
+        PampaSeals.SealKdf.parse(content["kdf"]) == null -> "proposta con un profilo non ammesso"
+        content.str("chk")?.let(::decodeOrNull)?.size != 32 -> "proposta senza prova"
+        else -> null
+      }
+      SIGILLO_OK -> when {
+        !isQuiet(content) -> "il sì del sigillo è silenzioso"
+        content.str("s")?.let(PampaSeals::isId) != true -> "sì senza nome del sigillo"
+        content.str("chk")?.let(::decodeOrNull)?.size != 32 -> "sì senza prova"
+        else -> null
+      }
+      SIGILLO_VIA -> if (content.str("s")?.let(PampaSeals::isId) == true) null else "via senza nome del sigillo"
+      SIGILLATO -> when {
+        content.str("s")?.let(PampaSeals::isId) != true -> "sigillato senza nome del sigillo"
+        content.str("k") !in SEALED_KINDS -> "sigillato con un k sconosciuto"
+        (content.str("c")?.let(::decodeOrNull)?.size ?: 0) < PampaCrypto.NONCE_BYTES + PampaCrypto.TAG_BYTES -> "sigillato senza forma chiusa"
+        else -> null
       }
       else -> null
     }
@@ -287,6 +392,8 @@ object ChatTypes {
       val a = w as? JsonArray ?: return "onda non valida"
       if (a.size > WAVE_MAX_VALUES || a.any { (it as? JsonPrimitive)?.intOrNull?.takeIf { x -> x in 0..WAVE_MAX } == null }) return "onda non valida"
     }
+    // F8.115b · Un campo facoltativo ha la sua forma: il testo di un file è un testo, non un oggetto da ricopiare.
+    if (o["text"] != null && o.str("text") == null) return "testo del file non valido"
     o.str("text")?.let { textProblem(it)?.let { p -> return p } }
     return refProblem(o) ?: sealProblem(o)
   }

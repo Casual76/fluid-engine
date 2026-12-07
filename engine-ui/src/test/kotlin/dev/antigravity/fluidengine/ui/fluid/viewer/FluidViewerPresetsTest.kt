@@ -248,7 +248,7 @@ class FluidViewerPresetsTest {
     assertEquals(FluidFileKind.Other, FluidFileInfo("dati.bin").kind)
     assertEquals("File · Dimensione sconosciuta", fluidUnknownDetails(FluidFileInfo("dati.bin"), "File", strings))
     assertEquals("File · File vuoto", fluidUnknownDetails(FluidFileInfo("vuoto.bin", sizeBytes = 0), "File", strings))
-    assertEquals("File · 12,4 MB", fluidUnknownDetails(FluidFileInfo("x.bin", sizeBytes = 12_400_000), "File", strings, Locale.ITALY))
+    assertEquals("File · 12,4\u00A0MB", fluidUnknownDetails(FluidFileInfo("x.bin", sizeBytes = 12_400_000), "File", strings, Locale.ITALY))
     assertEquals("File · Dimensione sconosciuta", fluidUnknownDetails(FluidFileInfo("x.bin", sizeBytes = -1), "File", strings))
   }
 

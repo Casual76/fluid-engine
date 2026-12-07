@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ai.orchestrator
 import dev.antigravity.fluidengine.ai.keys.AiSettings
 import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
+import dev.antigravity.fluidengine.ai.provider.AiFileTokens
 import dev.antigravity.fluidengine.ai.provider.ChatDelta
 import dev.antigravity.fluidengine.ai.provider.ChatProvider
 import dev.antigravity.fluidengine.ai.provider.ChatRequest
@@ -11,6 +12,8 @@ import dev.antigravity.fluidengine.ai.provider.ContentPart
 import dev.antigravity.fluidengine.ai.provider.FinishReason
 import dev.antigravity.fluidengine.ai.provider.Message
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
+import dev.antigravity.fluidengine.ai.provider.ModelInfo
+import dev.antigravity.fluidengine.ai.provider.ModelKind
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.ReadyProvider
@@ -18,6 +21,7 @@ import dev.antigravity.fluidengine.ai.provider.ToolChoice
 import dev.antigravity.fluidengine.ai.provider.TranscribeOptions
 import dev.antigravity.fluidengine.ai.provider.Transcript
 import dev.antigravity.fluidengine.ai.tools.AiTool
+import dev.antigravity.fluidengine.ai.tools.AiToolCategory
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.Schema
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
@@ -158,12 +162,16 @@ class AiOrchestratorTest {
     pin: Boolean = false,
     prepareParts: suspend (List<ContentPart>) -> List<ContentPart> = { it },
     strict: Boolean = false,
+    readyProviders: List<ReadyProvider> = providers.map { ready(it) },
+    attachments: List<ContentPart> = emptyList(),
+    turnContext: String = "",
+    fileTokens: Int = 0,
   ) = AskInput(
     question = question,
     mode = AskMode.TEXT,
     language = "it",
     settings = AiSettings(),
-    providers = providers.map { ready(it) },
+    providers = readyProviders,
     toolContext = Ctx(),
     systemPrompt = "sei un assistente",
     conversation = conversation,
@@ -175,7 +183,169 @@ class AiOrchestratorTest {
     pinProvider = pin,
     prepareToolParts = prepareParts,
     strictToolExecution = strict,
+    attachments = attachments,
+    turnContext = turnContext,
+    fileTokens = fileTokens,
   )
+
+  @Test fun `request preview matches the first payload with long and legacy history`() = runBlocking {
+    val deferred = EchoTool("leggi_archivio", G.DOCS)
+    val deferredRegistry = ToolRegistry(listOf(now, sun, deferred), G.entries, deferred = setOf(G.DOCS))
+    val image = ContentPart.Image(byteArrayOf(1, 2), "image/png")
+    val pdf = ContentPart.Document("/Type /Page\n/Type /Page".toByteArray(), "application/pdf", "guida.pdf")
+    for (longHistory in listOf(true, false)) {
+      val provider = FakeProvider(ProviderId.GEMINI, listOf(Scripted.Text("Una risposta")))
+      val ready = ready(provider).let {
+        it.copy(catalogue = ModelCatalogue(listOf(ModelInfo(
+          it.chatModel, "Chat", ModelKind.CHAT, contextWindow = 48_000, supportsVision = true,
+          supportsDocuments = true, visionVerified = true,
+        )), emptyList()))
+      }
+      val conversation = Conversation(99, 0).apply {
+        exchanges += Exchange("Vecchia domanda", "Vecchia risposta", emptyList(), provider.id, 1)
+        exchanges += Exchange("Ultima domanda", "Ultima risposta", emptyList(), provider.id, 2, listOf(image))
+        summary = HistorySummary("Una sintesi salvata", 1, 1, "Vecchia domanda")
+        loadedTools += deferred.name
+        lastToolNames = listOf(deferred.name, now.name)
+      }
+      val orchestrator = AiOrchestrator(deferredRegistry, router, diagnostics, config =
+        AiOrchestratorConfig(longHistory = longHistory, searchPreload = 0))
+      val input = input(
+        "Leggi questi allegati", provider, conversation = conversation, preselected = setOf(G.HOURLY),
+        readyProviders = listOf(ready), turnContext = "contesto corrente", attachments = listOf(pdf, image),
+      )
+      val preview = orchestrator.previewRequest(input)
+      assertTrue(provider.requests.isEmpty())
+      assertTrue(provider.streamed.isEmpty())
+      assertTrue(conversation.lastGroups.isEmpty())
+      assertEquals(listOf(deferred.name), conversation.loadedTools.toList())
+      orchestrator.ask(input, MutableStateFlow(AssistantState.Idle))
+      val sent = provider.streamed.first()
+      assertEquals(sent.messages, preview.messages)
+      assertEquals(sent.tools, preview.tools)
+      assertEquals(sent.model, preview.modelId)
+      assertEquals(48_000, preview.contextWindow)
+      assertEquals(input.systemPrompt, preview.systemPrompt)
+      assertEquals(longHistory, preview.messages.any { it is Message.User && "Una sintesi salvata" in it.text })
+      assertTrue("contesto corrente" in (preview.messages.last() as Message.User).text)
+      assertEquals(deferred.name, preview.tools.first().name)
+      assertTrue(preview.tools.any { it.name == ToolRegistry.SEARCH_TOOLS })
+      assertFalse(preview.tools.any { it.name == sun.name })
+      val photoTokens = AiFileTokens.part(image, provider.id, sent.model)
+      assertEquals(photoTokens, preview.breakdown.historyAttachments)
+      assertEquals(photoTokens + AiFileTokens.part(pdf, provider.id, sent.model), preview.breakdown.newAttachments)
+      assertFalse(preview.estimatesRouting)
+      assertFalse(preview.estimatesSummary)
+    }
+  }
+
+  @Test fun remoteRoutingAndNewSummaryAreEstimatedLocallyThenReportedAsSent() = runBlocking {
+    val provider = FakeProvider(
+      ProviderId.GEMINI, listOf(Scripted.Text("Una risposta")),
+      classifier = """{"gruppi":["cielo"],"profondo":false}""",
+      completes = listOf("Il riassunto scritto dal modello"),
+    )
+    val ready = ready(provider).let {
+      it.copy(catalogue = ModelCatalogue(listOf(ModelInfo(
+        it.chatModel, "Chat", ModelKind.CHAT, contextWindow = 3_000,
+      )), emptyList()))
+    }
+    val conversation = Conversation(100, 0).apply {
+      for (index in 1L..4L) {
+        exchanges += Exchange("Domanda $index", "Risposta lunga ".repeat(120), emptyList(), provider.id, index)
+      }
+    }
+    val input = input(
+      "Ultima domanda", provider, conversation = conversation, readyProviders = listOf(ready), fileTokens = 300,
+    )
+    val orchestrator = AiOrchestrator(registry, router, diagnostics)
+    val preview = orchestrator.previewRequest(input)
+    assertTrue(preview.estimatesRouting)
+    assertTrue(preview.estimatesSummary)
+    assertTrue(preview.tools.any { it.name == now.name })
+    assertFalse(preview.tools.any { it.name == sun.name })
+    assertNull(conversation.summary)
+    assertTrue(provider.requests.isEmpty())
+    assertTrue(provider.streamed.isEmpty())
+
+    val prepared = mutableListOf<AiRequestPreview>()
+    orchestrator.askWithRequestPreview(input, MutableStateFlow(AssistantState.Idle)) {
+      assertTrue(provider.streamed.isEmpty())
+      prepared += it
+    }
+    val actual = prepared.single()
+    val sent = provider.streamed.first()
+    assertEquals(sent.messages, actual.messages)
+    assertEquals(sent.tools, actual.tools)
+    assertEquals(sent.model, actual.modelId)
+    assertTrue(actual.tools.any { it.name == sun.name })
+    assertTrue(actual.messages.any { it is Message.User && "Il riassunto scritto dal modello" in it.text })
+    assertFalse(actual.estimatesRouting)
+    assertFalse(actual.estimatesSummary)
+  }
+
+  @Test fun previewCountsTheTextOfUnsupportedAttachmentsAndTheForcedFinalPrompt() = runBlocking {
+    val provider = FakeProvider(ProviderId.GROQ, listOf(Scripted.Text("Una risposta")))
+    val pdf = ContentPart.Document(byteArrayOf(1), "application/pdf", "appunti.pdf")
+    val orchestrator = AiOrchestrator(registry, router, diagnostics, config = AiOrchestratorConfig(maxRounds = 1))
+    val draft = input(
+      "Leggi gli appunti", provider, preselected = setOf(G.HOURLY),
+      fallback = {
+        assertTrue(it === pdf)
+        "Testo estratto dal documento"
+      },
+      attachments = listOf(pdf), turnContext = "Qui e adesso",
+    )
+    val preview = orchestrator.previewRequest(draft)
+    orchestrator.ask(draft, MutableStateFlow(AssistantState.Idle))
+    val sent = provider.streamed.single()
+    assertEquals(sent.messages, preview.messages)
+    assertEquals(sent.tools, preview.tools)
+    assertEquals(ToolChoice.None, sent.toolChoice)
+    assertEquals(Message.User(draft.forceFinalPrompt), preview.messages.last())
+    assertTrue("Testo estratto dal documento" in (preview.messages[1] as Message.User).text)
+    assertTrue(preview.breakdown.newAttachments > 0)
+    assertEquals(0, preview.breakdown.historyAttachments)
+  }
+
+  @Test fun previewUsesTheSameLoadedGroupLimitWithoutEvictingGroupsFromTheConversation() = runBlocking {
+    val home = object : AiToolCategory {
+      override val id = "casa"
+      override val label = "Casa"
+      override val hint = "Strumenti di casa"
+    }
+    fun group(key: String) = object : AiToolGroup {
+      override val id = key
+      override val statusKey = key
+      override val hint = key
+      override val category = home
+    }
+    val old = group("vecchio")
+    val recent = group("recente")
+    val deferred = group("archivio")
+    val tool = EchoTool("leggi_archivio", deferred)
+    val oldTools = List(40) { EchoTool("vecchio_$it", old) }
+    val recentTools = List(41) { EchoTool("recente_$it", recent) }
+    val registry = ToolRegistry(oldTools + recentTools + tool, listOf(old, recent, deferred), deferred = setOf(deferred))
+    val orchestrator = AiOrchestrator(registry, router, diagnostics, config = AiOrchestratorConfig(searchPreload = 0))
+    val provider = FakeProvider(ProviderId.GEMINI, listOf(Scripted.Text("Una risposta")))
+    val conversation = Conversation(101, 0).apply {
+      loadedGroups += listOf(old, recent)
+      loadedTools += tool.name
+    }
+    val draft = input("Una domanda", provider, conversation = conversation, preselected = setOf(recent))
+    val preview = orchestrator.previewRequest(draft)
+    assertEquals(listOf(old, recent), conversation.loadedGroups.toList())
+    assertTrue(conversation.loadedCategories.isEmpty())
+    orchestrator.ask(draft, MutableStateFlow(AssistantState.Idle))
+    assertEquals(provider.streamed.single().tools, preview.tools)
+    assertEquals(listOf(recent), conversation.loadedGroups.toList())
+    val names = preview.tools.map { it.name }
+    assertTrue(names.containsAll(recentTools.map { it.name }))
+    assertFalse(names.any { it.startsWith("vecchio_") })
+    assertTrue(ToolRegistry.SEARCH_TOOLS in names)
+    assertTrue(tool.name in names)
+  }
 
   private fun args(x: String) = buildJsonObject { put("x", JsonPrimitive(x)) }
 

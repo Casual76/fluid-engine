@@ -163,6 +163,93 @@ persona, l'installazione di Mail, il campanello, l'avviso `chat`).
 - `PeopleChatProbe` mette un guasto prima o dopo il punto d'uscita, e in `chat.send` fra i due archivi
   (`SEND_PREPARED`, `SEND_OUTBOX`): **solo per le prove** del contratto.
 
+**Il rito della parola e i sigilli (F8.115, M-41).** `PeopleChatSeals` (in `store`) è il rito dello Store per le
+conversazioni sigillate (progetto del canale della Chat, § 3.9). `handle(metodo, richiesta)` risponde a
+`chat.seal.begin`, `enter`, `open`, `forget` e `remove` come vuole il § 1.5 (`{ok: true, …}` o `{ok: false, reason}`;
+`g` lo controlla il gestore della Chat, M-20). La parola serve solo ad Argon2id (`PampaSeals`, profilo forte o leggero)
+e non si scrive da nessuna parte. Le chiavi dei sigilli stanno in `persona-sigilli.bin`, chiuso con la cassaforte
+nella classe consegna (`PersonKeyRole.WORK`): non viaggiano fra i dispositivi e Mail non le riceve mai.
+- **Le buste del rito** (`sigillo-proposta`, `sigillo-ok`, `sigillo-via`) vanno all'altra persona con la `copia` ai
+  miei dispositivi: ogni dispositivo sa lo stato (`proposed`, `active`, `cancelled`, `removed`, dalla F8.115d anche
+  `waiting`) e ha il descrittore, senza la chiave. `receive(evento)` le legge, insieme ai messaggi `sigillato`; `notices` dà le voci `seal` per Mail
+  (col descrittore chiuso `sd`), **a ogni cambio di stato** (anche dopo `enter` e `remove`).
+- **I fatti e una macchina sola (F8.115c).** Ogni conversazione tiene i **fatti** di ogni sigillo visto (la proposta,
+  chi dice che è accettato, il via) e lo stato si **calcola dai fatti** con `SealRite` (in `engine-account`, pacchetto
+  `account.chat`), la stessa macchina del finto della Chat: gli stessi fatti danno lo stesso stato in qualunque ordine
+  siano arrivati, anche in ritardo, in disordine, due volte. Gli stati sono `ACTIVE`, `PROPOSED`, `INCOMPLETE` (un «sì»
+  o un messaggio sigillato senza la sua proposta), `HELD` (proposte sostituite che aspettano il loro via) e nessuno. Un
+  sigillo attivo finisce **solo** col suo `sigillo-via` o con un sigillo più nuovo accettato qui: mai per una scadenza,
+  una busta vecchia o un descrittore. La macchina e le sue garanzie sono in
+  `artifacts/liquid-glass/sessioni/mail/f8-115/stati.md`.
+- **Accettato vuol dire che tutte e due hanno scritto la parola.** Su un dispositivo di Bruno una proposta di Ada è
+  accettata solo per un fatto di Bruno (il suo `enter`, la copia del suo «sì» o di un suo messaggio sigillato, il suo
+  descrittore `active`). Un messaggio sigillato di Ada la rende solo «detta accettata»: resta proposta, non scade, ed
+  `enter` la accetta anche dopo i 7 giorni.
+- **Dalla parte di chi propone, il «sì» vale controllato (F8.115d).** Su un dispositivo di Ada il «sì» o un messaggio
+  sigillato di Bruno rendono attiva la proposta di Ada solo se lì c'è la chiave e la prova torna (il contenuto si
+  apre); una prova che non torna si butta. Il dispositivo che l'ha controllata manda **la conferma**, un `sigillo-ok`
+  di Ada con la prova di Ada, che gli altri dispositivi di Ada credono. Un dispositivo senza la chiave (il tablet)
+  tiene da parte le prove di Bruno (al più quattro per sigillo, nel file) e resta proposto, detto accettato, finché
+  arriva la conferma o finché lì si scrive la parola: allora `enter` le controlla. Il dispositivo che ha proposto tiene
+  anche **la prova attesa** del «sì» di Bruno: resta dopo «Richiudi» e un riavvio (non apre e non fa scrivere:
+  `needs_word`), così il «sì» che arriva dopo si controlla ancora e la conferma parte. `enter` controlla la parola solo con
+  la prova di chi ha proposto; un «sì» falso buttato così lascia la proposta detta accettata, e si esce con «Annulla»
+  (F8.115e). Dove la chiave non c'è, la copia di un mio «sì» su una mia proposta vale solo con la mia prova di quella
+  proposta (la conferma): il mio «sì» a una proposta di Bruno con lo stesso nome non la fa accettata, in nessun ordine
+  d'arrivo (F8.115e). La copia vera di una mia proposta (o il mio descrittore) prende il posto di una
+  proposta dell'altra persona con lo stesso nome; il contrario no.
+- **Proposto vuol dire niente in chiaro (D-99).** Mentre un sigillo è proposto, a metà (`INCOMPLETE`) o in attesa
+  (`HELD`), `sendCheck` dice `SendCheck.Waiting` e `chat.send` risponde `not_ready`, per chi propone e per chi riceve.
+- **Il rito non si blocca** (`pump()` e le buste in arrivo; «una volta al giorno» vuol dire almeno 23 ore): la mia
+  proposta si rimanda uguale una volta al giorno finché è proposta, anche dopo «Richiudi»; una mia proposta detta
+  accettata da un «sì» che qui non si controlla, una volta al giorno anche se non è quella mostrata (F8.115d: il «sì»
+  torna così dove c'è la chiave); **l'eco**: dopo
+  l'attivazione la proposta uguale ancora fino a 3 volte, una al giorno, all'altra persona con la copia ai miei; chi ha
+  il «sì» lo rimanda a ogni proposta uguale. **Il richiamo**: dove la chat è attiva, un messaggio in chiaro in arrivo fa
+  rimandare la mia prova (la proposta o il «sì») al più una volta l'ora, un messaggio sigillato in arrivo o mandato al
+  più una volta al giorno. Un `sigillo-via` nasce **solo da un gesto** (Togli, Annulla, Rifiuta, una proposta nuova
+  che sostituisce la mia, il mio «sì» a una proposta che vince sulla mia, una mia proposta superata, dalla F8.115d
+  anche un sigillo accettato superato da uno più nuovo accettato) e si rimanda fino a 3 volte, uno al giorno; a chi
+  parla di un sigillo che qui è tolto torna il via (al più una volta l'ora).
+- **Le ore.** Una proposta scade 7 giorni dopo `min(nascita, prima volta vista qui)`, con l'orologio di qui, se nessuno
+  qui la dice accettata. Gli ordinamenti fra sigilli usano la nascita (l'`at` della busta), uguale su tutti i
+  dispositivi. Due proposte insieme: vale il nome `s` più piccolo. I sigilli visti senza la proposta sono al più otto
+  per conversazione: oltre, esce prima uno già tolto, poi il più vecchio **ad arrivare qui** (mai per l'ora scritta
+  dall'altra persona), e uno uscito così, se torna con la proposta, vale ancora (F8.115d).
+- **Le voci `seal`** nascono dal confronto prima/dopo di ogni cambio (anche dopo `enter` con `sd` e al riavvio). La
+  risposta a `begin` fa da voce `proposed` della mia proposta. Negli stati a metà o in attesa, quando la voce di prima
+  non fa più aspettare, la voce è `waiting` (F8.115d, domanda 34), col sigillo per cui si aspetta e `sd` solo se c'è la
+  proposta (`SealNotice.sd` può essere `null`); quando l'attesa finisce, `removed` o `cancelled`. `receive` restituisce
+  `true` per un messaggio in chiaro arrivato dove la chat è sigillata o a metà: il segno «arrivato senza sigillo», che
+  la Chat scrive nella voce del messaggio (`unsealed: true`, F8.115d, domanda 33).
+- **Per `chat.send`** (M-20): `sendCheck(cid)` dice se la conversazione è sigillata e se qui c'è la chiave (senza:
+  `needs_word`, e non parte niente in chiaro); con un sigillo proposto, a metà o in attesa dice `SendCheck.Waiting`, e
+  `chat.send` risponde `not_ready`. `sealOutgoing(cid, contenuto)` chiude il `messaggio` o il `file` come `sigillato`,
+  legato al sigillo, alla mia casella e al `mid`; le buste del richiamo che ne seguono vanno nella coda, e M-20, dopo
+  aver mandato il messaggio, le fa partire con `flush()` (F8.115d; senza, partono al prossimo `pump()`).
+- **Un telefono nuovo** apre il sigillo con `enter` e il descrittore che Mail tiene (voce `seal` o backup): il
+  descrittore è chiuso con la chiave dei descrittori (dal segreto degli id); uno fatto a mano o di un'altra
+  conversazione non apre niente (`not_ready`, come senza descrittore). Il descrittore porta anche lo stato del rito,
+  chi ha proposto, la nascita e il `pid` dell'altro (F8.115b): `enter` dà la chiave per i messaggi vecchi, e dalla
+  F8.115c il descrittore aggiunge solo **fatti veri e senza tempo** (i dati della proposta; «la mia persona l'ha
+  accettato» se dice `active`; il via se dice `removed`, valore nuovo), poi lo stato si ricalcola dai fatti; dalla
+  F8.115d anche su un sigillo già noto con gli stessi dati della proposta. Una mia proposta ripresa così e ancora
+  proposta si rimanda una volta. L'autore dei messaggi si riconosce dal `pid` tenuto col
+  sigillo, anche se il contatto non è più in rubrica.
+- **Stato e buste insieme (F8.115b)**: `begin` ed `enter` decidono sotto il blocco **dopo** Argon2id, sullo stato di quel
+  momento e con la generazione ricontrollata («Richiudi» o l'uscita durante una derivazione vincono: niente chiave,
+  niente busta, `not_ready`); con la stessa parola della mia proposta in corso, se dopo Argon2id la proposta non c'è
+  più, `begin` esce subito senza un secondo Argon2id (F8.115d), e dalla F8.115e anche con una parola nuova (se intanto
+  «Annulla» ha tolto la proposta: `not_ready`, o `bad_request` se intanto è attivo, senza una proposta nuova); il limite sulla parola (una prova ogni 2 secondi, 10
+  l'ora per conversazione) sta nel file e resta dopo «Richiudi» e un riavvio, si conta solo per un sigillo di cui ci
+  sono i dati (mai per un `cid` sconosciuto), dalla F8.115d solo quando Argon2id parte davvero (non per una parola
+  troppo corta, `bad_request`, né per `Busy` o `NoMemory`), e i tentativi più vecchi di un'ora si tolgono a ogni
+  scrittura; il file è alla versione 3 e legge anche la 2; le buste del rito passano da una coda nel file,
+  scritta insieme allo stato, così un arresto fra le due non le perde. Una derivazione alla volta per tutto lo Store
+  (`SealDerivations.shared`, di serie).
+- **L'interruttore**: le buste del sigillo arrivano come `PeopleEvent.Message` solo con `PeopleConfig(chatSeals = true)`.
+  Di serie è spento, finché M-20 non collega il rito al gestore della Chat: restano sconosciute come prima.
+
 **La coda in uscita (critica M3).** Ogni busta si chiude e si firma quando la prepari e aspetta in
 `PeopleState.outbox`. Senza rete resta, con un 429 o la casella piena aspetta. Quando l'accesso va rinnovato
 (R4), la coda salva le buste dirette e di gruppo ancora da mandare e chiede un nuovo giro. Un rifiuto definitivo
@@ -218,7 +305,9 @@ della Chat di Pampa Mail, § 2.2–§ 2.4). Il server non vede i tipi: stanno ne
   casella del suo autore, senza pezzi di testo; `seal = { k }`), `file` (la forma; la chiave è di M-25), `letta`
   (silenziosa, fino a 100 `mid`), `copia` e `letta-mia` (CDXB a me stesso, con `to`: la casella dell'altro o l'id del
   gruppo, mai il filo). **Riservati** (`ChatTypes.RESERVED`): `invito-gruppo` e i quattro tipi del sigillo, trattati
-  come sconosciuti finché M-26 e M-41 non li fissano. Nelle buste una persona è la sua **casella**, mai `pid`, `cid` o il
+  come sconosciuti finché M-26 non fissa il primo e lo Store non accende il rito (`PeopleConfig.chatSeals`). Dalla
+  F8.115 i quattro tipi del sigillo hanno la forma fissata (`ChatTypes.sigilloProposta`, `sigilloOk`, `sigilloVia`,
+  `sigillato`; `problem` li controlla): una proposta con un profilo diverso dai due si scarta prima di Argon2id. Nelle buste una persona è la sua **casella**, mai `pid`, `cid` o il
   codice `PMP-`.
 - **Gli sconosciuti**: con `q` spariscono in silenzio, senza `q` diventano `PeopleEvent.Unknown` (per Mail una voce
   `unknown`). **Mai più una notifica dello Store per ogni busta.** Un `messaggio`, `file` o `letta` con la forma
@@ -294,6 +383,23 @@ canale che tace).
 `ChatVectorsTest` (F10.16: i vettori di `people.chat` scritti dal server con WebCrypto, rifatti al byte; i casi da
 rifiutare) e `PeopleChatM44Test` (l'involucro firmato, le chiavi dei membri, chi manda lo stato, la rifirma in coda, gli
 sconosciuti, `minStore`, il filtro per mittente, il peso con la copia, `copia` e `letta-mia`).
+`ChatSealTypesTest` (F8.115: i tipi del sigillo contro i vettori di `chat-seal/vectors.json`, le forme storte, il seme
+uguale prima e dopo una richiusura del gruppo) e `PeopleChatSealsTest` (il rito con due persone vere sul server finto e
+Argon2id vero: proposta, parola sbagliata e giusta, stati sul tablet, `needs_word`, il telefono nuovo col descrittore,
+rimandi, scadenza, due proposte insieme, il sigillo tolto, le porte di `chat.seal.*`, l'interruttore spento).
+`PeopleChatSealsSeguitoTest` (F8.115b, 20 prove sul banco `SealBench`, con le buste ritirate e passate dopo, in un altro
+ordine o mai, su telefono e tablet: proposte vecchie, sì prima della proposta, copie perse, ripristini, rubrica senza
+il contatto, scadenza, limite sulla parola, «Richiudi» durante Argon2id, il finto allo specchio, l'interruttore
+spento, la risposta di `open`), `PeopleChatSealsCodaTest` (la coda nel file dopo un arresto, `SendCheck.Waiting`),
+`RiteStoreTest` (F8.115c–d, 8 prove: il banco del rito `RiteBench` sullo Store vero, quattro `PeopleChatSeals` con le
+buste vere, coi copioni brevi di F8.115d e le buste di ogni dispositivo in ordine, ogni caso rifatto sulla macchina con
+gli stessi stati) e
+`F8p115dSigilliTest` (F8.115d, 19 prove: il «sì» sul tablet che aspetta la conferma e il «sì» falso, la prova attesa
+dopo «Richiudi» e il rinvio della proposta detta accettata, la proposta
+presa, le buste senza proposta con l'ora nel futuro, il descrittore su un sigillo noto, «Richiudi» e l'uscita durante
+`begin`, i tentativi, `unsealed` e `waiting`) e
+`F8p115eSigilliTest` (F8.115e, 4 prove: la copia del mio «sì» a una proposta di Marco con lo stesso nome, dopo
+«Richiudi» e arrivata prima della proposta; «Annulla» durante `begin` con una parola nuova, e la stessa senza «Annulla»).
 Il passaggio Store → app col provider vero è `PeopleBridgeTest` in `engine-account-host`.
 `PeopleChatGrantRulesTest` (F8.126): le regole del § 1.2 sul gestore della Chat, una per prova (i controlli in ordine,
 le due eccezioni, `g` in ogni risposta e nuovo a ogni cambio, il sì per account e installazione, la revoca prima e dopo

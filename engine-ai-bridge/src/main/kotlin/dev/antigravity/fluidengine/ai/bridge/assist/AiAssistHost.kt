@@ -200,6 +200,7 @@ class AiAssistHost(
 ) {
   private val lock = Any()
   private val sessions = LinkedHashMap<String, Session>()
+  private val importInbox = AiAssistImportInbox(clock)
   private val starts = HashMap<String, ArrayDeque<Long>>()
 
   /** F9.13: i `sendId` visti, per il nuovo tentativo con lo stesso id (pacchetto|sendId → la domanda). */
@@ -241,7 +242,10 @@ class AiAssistHost(
     // Sotto il lucchetto delle domande (R3-S1): una domanda che sta entrando vede gia' il no, o e' gia' registrata e la
     // ferma [stopAll] qui sotto.
     synchronized(lock) { consents.setAppConsent(packageName, consent) }
-    if (consent == AiAssistConsentState.Denied) stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
+    if (consent == AiAssistConsentState.Denied) {
+      importInbox.forget(packageName)
+      stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
+    }
   }
 
   /** Blocca (il «no» di [setAppConsent]) o sblocca (il sì) un'app. */
@@ -270,6 +274,7 @@ class AiAssistHost(
   /** Dimentica un'app: tutte le scelte tornano «da chiedere»; le sue domande in corso si fermano. */
   fun forget(packageName: String) {
     synchronized(lock) { consents.forget(packageName) }
+    importInbox.forget(packageName)
     stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsApp))) { true }
   }
 
@@ -287,8 +292,27 @@ class AiAssistHost(
 
   // ── per il provider ───────────────────────────────────────────────────────────────────────────────────────
 
-  internal fun negotiate(request: JsonObject?): JsonObject =
-    AiAssistProtocol.negotiate(request, files = files != null, history = texts != null, dictation = dictationParts != null, untrusted = untrustedReady)
+  internal fun negotiate(request: JsonObject?): JsonObject = negotiate(request, supportsImport = false)
+
+  internal fun negotiate(request: JsonObject?, supportsImport: Boolean): JsonObject =
+    AiAssistProtocol.negotiate(
+      request, files = files != null, history = texts != null, dictation = dictationParts != null,
+      untrusted = untrustedReady, imports = supportsImport,
+    )
+
+  /** Migrazione locale dopo il cancello del provider. L'archivio riceve il pacchetto del sistema. */
+  internal fun importChats(packageName: String, raw: String?, importer: AiAssistChatImporter?): JsonObject {
+    if (!policy.allows(packageName, AiAssistPolicy.ScopeImport) || blocked(packageName)) {
+      return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.NotAuthorized))
+    }
+    if (importer == null) return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.ImportUnsupported))
+    if (raw != null && !AiAssistImportProtocol.fits(raw)) {
+      return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.TooLarge))
+    }
+    val chunk = AiAssistProtocol.parse(raw)?.let(AiAssistImportProtocol::chunkOf)
+      ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed, reason = "invalid_chunk"))
+    return importInbox.receive(packageName, chunk, importer)
+  }
 
   /**
    * F8.123b (P-02, M-15): l'esecutore applica il contratto delle domande non fidate

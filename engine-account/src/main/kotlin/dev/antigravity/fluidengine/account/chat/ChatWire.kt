@@ -95,6 +95,21 @@ object ChatWire {
     val ALL = listOf(MESSAGE, STATUS, RECEIPT, READ, GROUP, SEAL, NOTICE, GAP, UNKNOWN)
   }
 
+  /**
+   * F8.115d · Gli eventi della voce `seal` (§ 3.9). [WAITING] (domanda 34, confermata da Mail): la chat aspetta la
+   * conferma di un sigillo e non c'è una proposta da mostrare; Mail mostra «In attesa di conferma del sigillo · Togli».
+   * Nella voce `waiting` `s` e `sd` mancano se lo Store non li conosce ancora.
+   */
+  object SealEvent {
+    const val PROPOSED = "proposed"
+    const val MATCHED = "matched"
+    const val ACTIVE = "active"
+    const val WAITING = "waiting"
+    const val CANCELLED = "cancelled"
+    const val REMOVED = "removed"
+    val ALL = listOf(PROPOSED, MATCHED, ACTIVE, WAITING, CANCELLED, REMOVED)
+  }
+
   /** Gli eventi della voce `group` (§ 1.6; rivisti da F7.1e a F7.1i, M-121). */
   object GroupEvent {
     const val CREATED = "created"

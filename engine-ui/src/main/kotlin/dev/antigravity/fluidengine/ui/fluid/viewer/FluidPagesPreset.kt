@@ -47,7 +47,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
@@ -478,17 +477,21 @@ fun FluidPagesPreset(
         val top = viewerBoardTop(100.dp)
         // F6C.15b: sopra la capsula in basso anche quando l'app ha una tab bar (la capsula sale con il suo inset).
         val bottom = viewerBottomCapsuleTop() + gap
-        PageCounterLayout(top, 16.dp, (maxWidth - column) / 2 + 16.dp, counter = {
+        var displayedPaper by remember(source) { mutableStateOf(false) }
+        val onPaperPlaced = remember(source) { { displayedPaper = true } }
+        PageCounterLayout(top, 16.dp, (maxWidth - column) / 2 + 16.dp,
+          counterReady = { displayedPaper }, counter = {
           // R5 (`review/R5/w2/opus.md` 10, scelta di Alessio: sparisce): un documento di una pagina non ha la capsula
           // «1 di 1», come Quick Look; «1 pagina» resta sotto il nome. Un documento che si sta ancora impaginando la tiene.
           if (chromeVisible && (count > 1 || !source.countFinal)) {
             // F7.25: la pagina si legge solo nel testo del contatore ([ViewerCounterText]): a ogni salto della maniglia e a
             // ogni pagina nuova di un lancio si ricompone il testo, non la capsula di vetro. La descrizione per TalkBack sta
             // sul testo e la capsula, che unisce i discendenti, la prende da lì.
-            Row(Modifier.viewerGlass(backdrop).fluidPressable(onClick = { thumbnails = true }, role = Role.Button)
-              .semantics(mergeDescendants = true) {
-                contentDescription = strings.thumbnails
-              }.heightIn(min = if (info == null) FluidGlassSize.Regular.touchTarget else 34.dp)
+            val capsule = if (displayedPaper) {
+              Modifier.viewerGlass(backdrop).fluidPressable(onClick = { thumbnails = true }, role = Role.Button)
+                .semantics(mergeDescendants = true) { contentDescription = strings.thumbnails }
+            } else Modifier
+            Row(capsule.heightIn(min = if (info == null) FluidGlassSize.Regular.touchTarget else 34.dp)
               .padding(horizontal = 12.dp, vertical = if (info == null) 4.dp else 0.dp),
               verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
               FluidIcon(FluidIcons.GridView, null, modifier = Modifier.size(17.dp))
@@ -528,7 +531,7 @@ fun FluidPagesPreset(
                 match?.takeIf { finding && it.page == index },
                 entrance = if (entrance != null && index == pages.firstVisibleItemIndex) entrance else null,
                 onScreen = onScreen, signals = pageSignals, overlays = cache.overlays, settled = !preview && active,
-                features = features)
+                features = features, onPaperPlaced = onPaperPlaced)
             }
           }
         }
@@ -649,7 +652,10 @@ private fun ViewerCounterText(page: () -> Int, count: Int, strings: FluidPagesPr
  * Its clearance belongs to the start of the scrollable list; only the counter stays pinned.
  */
 @Composable
-private fun PageCounterLayout(top: Dp, gap: Dp, margin: Dp, counter: @Composable () -> Unit, pages: @Composable (firstPageTop: () -> Dp) -> Unit) {
+private fun PageCounterLayout(
+  top: Dp, gap: Dp, margin: Dp, counterReady: () -> Boolean,
+  counter: @Composable () -> Unit, pages: @Composable (firstPageTop: () -> Dp) -> Unit,
+) {
   // F7.22: la colonna si compone con un contenuto che non cambia a ogni misura. Prima ogni misura passava a
   // `subcompose("pages")` una lambda nuova (con dentro la distanza della prima pagina), e la colonna intera, con le pagine in
   // vista, si ricomponeva ogni volta che la capsula cambiava larghezza: a ogni salto della maniglia e a ogni pagina nuova
@@ -671,7 +677,8 @@ private fun PageCounterLayout(top: Dp, gap: Dp, margin: Dp, counter: @Composable
     val list = subcompose("pages", pagesSlot).single().measure(constraints)
     layout(list.width, list.height) {
       list.placeRelative(0, 0)
-      chip?.placeRelative(edge, inset, zIndex = 1f)
+      // La misura riserva già il posto: l'arrivo del contatore non sposta il foglio.
+      if (counterReady()) chip?.placeRelative(edge, inset, zIndex = 1f)
     }
   }
 }
@@ -696,7 +703,7 @@ private fun ViewerPage(
   strings: FluidPagesPresetStrings, description: String?, match: FluidViewerPageMatch? = null,
   entrance: ViewerEntranceClaim? = null, onScreen: Boolean = true, signals: ViewerPageSignals,
   overlays: FluidPageOverlays? = null, settled: Boolean = false,
-  features: ViewerPageFeatures? = null,
+  features: ViewerPageFeatures? = null, onPaperPlaced: (() -> Unit)? = null,
 ) {
   val visible = signals.uiVisible.value && (onScreen || signals.prefetchAllowed.value)
   val owners = remember(cache, index, visible, onScreen) { ViewerPageReaders() }
@@ -748,8 +755,13 @@ private fun ViewerPage(
   val claim = LocalViewerEntrance.current
   val traveling = LocalSharedPage.current?.host?.isMoving == true
   val waiting = claim != null && (!claim.revealed || traveling) && !thumbnail && shown == null && !failed
-  val placed = if (entrance != null && (shown != null || failed)) Modifier.onPlaced { entrance.placed() } else Modifier
-  val backing = if (waiting) Modifier else Modifier.shadow(if (thumbnail) 0.dp else 2.dp).background(paper)
+  val placed = if ((entrance != null || onPaperPlaced != null) && (shown != null || failed)) Modifier.onPlaced {
+    entrance?.placed()
+    onPaperPlaced?.invoke()
+  } else Modifier
+  // L'elevazione del RenderNode può conservare la posizione precedente nella cattura del vetro
+  // mentre la carta viene centrata. Carta e bitmap devono seguire lo stesso disegno del foglio.
+  val backing = if (waiting) Modifier else Modifier.background(paper)
   Box(Modifier.fillMaxWidth().aspectRatio(ratio).then(placed).then(backing), contentAlignment = Alignment.Center) {
     if (shown != null) {
       Image(shown, description, Modifier.fillMaxSize().drawWithContent {

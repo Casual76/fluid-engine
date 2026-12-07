@@ -248,13 +248,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/provider/ProviderFactory.kt`
 
-- `data class ReadyProvider(val provider: ChatProvider, val chatModel: String, val sttModel: String, val classifierModel: String?, val deepModel: String? = null, val catalogue: ModelCatalogue? = null)` — Un provider pronto a rispondere, coi modelli con cui lo si vuole usare adesso, uno per livello: [chatModel] risponde, [classifierModel] fa da router (null = la chat fa anche quello), [deepModel] legge documenti e testi lunghi (null = la chat fa anche quello). Il [catalogue], se c'e', dice cosa ogni modello sa prendere in ingresso.
+- `data class ReadyProvider(val provider: ChatProvider, val chatModel: String, val sttModel: String?, val classifierModel: String?, val deepModel: String? = null, val catalogue: ModelCatalogue? = null)` — Un provider pronto a rispondere, coi modelli con cui lo si vuole usare adesso, uno per livello: [chatModel] risponde, [classifierModel] fa da router (null = la chat fa anche quello), [deepModel] legge documenti e testi lunghi (null = la chat fa anche quello). Il [catalogue], se c'e', dice cosa ogni modello sa prendere in ingresso. [sttModel] è null senza una trascrizione utilizzabile.
   - `fun model(tier: ModelTier): String`
   - `fun capabilities(model: String): ModelCapabilities`
 - `class ProviderFactory(private val http: AiHttp, private val keys: AiKeyStore, private val settings: AiSettingsStore, private val referer: String, private val appTitle: String, private val catalogs: ModelCatalogStore? = null, private val decorate: (ChatProvider) -> ChatProvider = { it }, private val clock: () -> Long = System::currentTimeMillis)` — Costruisce i provider per ogni domanda leggendo le chiavi dal loro deposito: una chiave cambiata nelle impostazioni vale alla domanda dopo, senza riavvii. L'ordine e' quello dell'utente, filtrato sui provider che hanno una chiave verificata.
   - `enum class Kind`
   - `suspend fun build(provider: ProviderId, settings: AiSettings): ReadyProvider?`
-  - `suspend fun ordered(kind: Kind): List<ReadyProvider>` — I provider con chiave verificata, nell'ordine scelto per [kind].
+  - `suspend fun ordered(kind: Kind): List<ReadyProvider>` — I provider con chiave verificata, nell'ordine di [kind]. Per [Kind.STT] servono anche modelli utilizzabili.
   - `suspend fun forVerification(provider: ProviderId): ChatProvider?` — Un provider con chiave anche se non ancora verificata: per verificarla.
 
 ## `engine-ai/ai/provider/ProviderId.kt`

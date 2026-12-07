@@ -291,6 +291,7 @@ internal fun rememberFluidTintedGlassInkOf(classic: Color): (Color) -> Color {
  * @param pressure 0..1: il bagliore del vetro premuto, uniforme.
  * @param shadow falso per un vetro senza l'ombra che stacca: un elemento che stava piatto in una tavola (i tasti dei
  *   visori) resta della sua sagoma e non scurisce i vicini.
+ * @param minimumContrastInk inchiostro del tasto pieno. Se il corpo del vetro non lo fa leggere, si usa l'accento pieno.
  */
 @Composable
 internal fun Modifier.fluidTintedGlassFill(
@@ -299,6 +300,7 @@ internal fun Modifier.fluidTintedGlassFill(
   nested: Boolean = false,
   pressure: () -> Float = { 0f },
   shadow: Boolean = true,
+  minimumContrastInk: Color = Color.Unspecified,
 ): Modifier {
   // La stessa scelta del modello di ogni vetro dipinto (`fluidStaticGlassSurface`): col vetro di prima, l'accento pieno.
   if (!rememberPaintedGlassLiquid(LocalFluidGlassModel.current)) {
@@ -330,6 +332,9 @@ internal fun Modifier.fluidTintedGlassFill(
       tint = tint,
       pressure = pressure,
       preference = preference,
+      opaqueFallback = if (minimumContrastInk == Color.Unspecified) null else { body ->
+        accent.takeIf { fluidContrastRatio(minimumContrastInk, body) < FluidTintedGlassProfile.InkMinContrast }
+      },
     )
 }
 

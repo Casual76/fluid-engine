@@ -26,12 +26,12 @@ class FluidRecordingQualityTest {
   @Test
   fun anHourOfEachOne() {
     val it = Locale.ITALY
-    assertEquals("29,1 MB", FluidFormat.bytes(FluidRecordingQuality.Voice.bytesPerHour, locale = it))
-    assertEquals("43,6 MB", FluidFormat.bytes(FluidRecordingQuality.Standard.bytesPerHour, locale = it))
-    assertEquals("58,2 MB", FluidFormat.bytes(FluidRecordingQuality.High.bytesPerHour, locale = it))
+    assertEquals("29,1\u00A0MB", FluidFormat.bytes(FluidRecordingQuality.Voice.bytesPerHour, locale = it))
+    assertEquals("43,6\u00A0MB", FluidFormat.bytes(FluidRecordingQuality.Standard.bytesPerHour, locale = it))
+    assertEquals("58,2\u00A0MB", FluidFormat.bytes(FluidRecordingQuality.High.bytesPerHour, locale = it))
     // 48 000 campioni da 2 byte al secondo per un'ora.
     assertEquals(345_600_000L, FluidRecordingQuality.Lossless.bytesPerHour)
-    assertEquals("345,6 MB", FluidFormat.bytes(FluidRecordingQuality.Lossless.bytesPerHour, locale = it))
+    assertEquals("345,6\u00A0MB", FluidFormat.bytes(FluidRecordingQuality.Lossless.bytesPerHour, locale = it))
   }
 
   @Test

@@ -498,6 +498,7 @@ fun fluidAvatarStackDescription(
  * 5. Si prendono fino a [maxLetters] iniziali: una per parola, e se le parole sono di piu' la prima
  *    e l'ultima — «Anna Maria Rossi» e' «AR», non «AM». Con piu' di due lettere: le prime
  *    `maxLetters - 1` parole e l'ultima. Con una lettera sola, quella della prima parola.
+ *    Se le iniziali scelte mescolano più scritture, rimane solo la prima. Cifre ed emoji sono neutre.
  * 6. Maiuscole **del primo grafema**: «ß» diventa «S», non «SS» (due lettere in un cerchio da una). Le
  *    scritture senza maiuscole (arabo, ebraico, cinese) restano come sono.
  *
@@ -532,7 +533,11 @@ fun fluidMonogram(name: String, maxLetters: Int = FluidAvatarDefaults.MonogramLe
   } else {
     initials.take(limit - 1) + initials.last()
   }
-  return picked.joinToString("")
+  val scripts = picked.map { Character.UnicodeScript.of(it.codePointAt(0)) }.filterNot {
+    it == Character.UnicodeScript.COMMON || it == Character.UnicodeScript.INHERITED
+  }
+  // Due scritture nello stesso monogramma possono invertire l'ordine visivo. Cifre ed emoji sono neutre.
+  return if (scripts.distinct().size > 1) picked.first() else picked.joinToString("")
 }
 
 private const val FluidMonogramMaxInput = 512

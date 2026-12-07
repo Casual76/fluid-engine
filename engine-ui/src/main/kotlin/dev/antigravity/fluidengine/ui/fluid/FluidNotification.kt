@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
@@ -792,8 +791,9 @@ fun FluidNotificationHost(
       return@CompositionLocalProvider
     }
     // F8.106 (D-90): la card con un'azione in linea sta in basso, vicino al pollice, sopra quello che c'è già
-    // ([fluidNotificationBottomArea]); entra ed esce dal basso. Quella senza azione resta in alto, al pixel di prima.
+    // ([fluidNotificationBottomArea]); entra ed esce dal basso. Entrambe le card rispettano la colonna del contenuto.
     val atBottom = presentation.atBottom
+    val bottomTravelPx = with(LocalDensity.current) { NotificationAvoidGap.roundToPx() - 1 }.coerceAtLeast(0)
     // F8.120 · La forma della card in basso (piena o compatta su una riga), decisa dal posto che resta sopra la tastiera.
     val bottomForm = remember(state) { FluidNotificationBottomForm() }
     // Il layout chiede la forma con un flusso (la misura non scrive stati); qui diventa lo stato che la card compone.
@@ -803,10 +803,7 @@ fun FluidNotificationHost(
       modifier = if (atBottom) {
         modifier.fluidNotificationBottomArea(state, bottomForm)
       } else {
-        modifier
-          .fillMaxWidth()
-          .statusBarsPadding()
-          .padding(horizontal = 12.dp, vertical = 8.dp)
+        modifier.fluidNotificationTopArea(state)
       },
       contentAlignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter,
     ) {
@@ -815,7 +812,10 @@ fun FluidNotificationHost(
         thrownNotificationId != null && thrownNotificationId == presentation.notification?.id
       // Il verso del viaggio: dall'alto per la card in cima, dal basso per quella in fondo (la regola «ciò che sta in basso
       // entra ed esce dal basso»).
-      val edge = if (atBottom) 1 else -1
+      // In basso il margine è anche lo spazio disponibile per il viaggio, sopra i controlli o il campo con il fuoco.
+      // Lasciamo un pixel per l'arrotondamento della posizione del fondo.
+      fun travel(height: Int, divisor: Int): Int =
+        if (atBottom) minOf(height / divisor, bottomTravelPx) else -height / divisor
       val enterFade = if (backdrop == null) {
         fadeIn(animationSpec = FluidMotion.fadeIn(NotificationEnterMillis))
       } else {
@@ -828,7 +828,7 @@ fun FluidNotificationHost(
         // rifrange cio' che non c'e' piu' (`ref/regole.md`, «un ingresso non scala un vetro»). Ora e' la sagoma a
         // nascere piu' piccola e a crescere ([fluidNotificationShapeScale] qui sotto), con la stessa molla.
         enter = if (reducedMotion) EnterTransition.None else slideInVertically(
-          initialOffsetY = { edge * it / 3 },
+          initialOffsetY = { travel(it, 3) },
           animationSpec = FluidMotion.intOffset(
             dampingRatio = FluidMotion.DampingChrome,
             stiffness = FluidMotion.ResponseSnappy,
@@ -838,7 +838,7 @@ fun FluidNotificationHost(
           ExitTransition.None
         } else {
           val slide = slideOutVertically(
-            targetOffsetY = { edge * it / 4 },
+            targetOffsetY = { travel(it, 4) },
             animationSpec = FluidMotion.intOffset(
               dampingRatio = FluidMotion.DampingChrome,
               stiffness = FluidMotion.ResponseSnappy,

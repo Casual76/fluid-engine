@@ -23,13 +23,21 @@ object ChatSchemas {
   private data object Str : Shape
   private data object Num : Shape
   private data object Bool : Shape
+
+  /** F8.115d · Un campo che c'è solo quando è vero (`unsealed: true`). */
+  private data object True : Shape
   private data object Anything : Shape
   private class OneOf(val values: Set<String>) : Shape
   private class Arr(val of: Shape) : Shape
+  /**
+   * F8.115e · [requiredUnless]: un campo che sta fra i facoltativi ma serve, tranne quando un altro campo ha un valore dato
+   * (`s` nella voce `seal`, facoltativo solo con `event: "waiting"`).
+   */
   private class Obj(
     val required: Map<String, Shape>,
     val optional: Map<String, Shape> = emptyMap(),
     val allowOptionalNulls: Boolean = true,
+    val requiredUnless: Map<String, Pair<String, String>> = emptyMap(),
   ) : Shape
   private class ByField(val field: String, val shapes: Map<String, Shape>, val common: Map<String, Shape>, val commonOptional: Map<String, Shape>) : Shape
 
@@ -68,7 +76,8 @@ object ChatSchemas {
   val item: Shape = ByField(
     "kind",
     mapOf(
-      ChatWire.Kind.MESSAGE to obj("cid" to Str, "mid" to Str, "from" to Str, "body" to body, opt = opt("seed" to Num)),
+      // F8.115d · `unsealed` (domanda 33): solo `true`, solo per un messaggio in chiaro arrivato in una chat sigillata.
+      ChatWire.Kind.MESSAGE to obj("cid" to Str, "mid" to Str, "from" to Str, "body" to body, opt = opt("seed" to Num, "unsealed" to True)),
       ChatWire.Kind.STATUS to obj(
         "cid" to Str, "mid" to Str, "state" to deliveryStates,
         opt = opt("reason" to Str, "until" to Num, "to" to obj("total" to Num, "accepted" to Num, "waiting" to Num, "failed" to Num)),
@@ -84,7 +93,13 @@ object ChatSchemas {
           "why" to OneOf(ChatWire.GroupRefused.ALL.toSet()), "what" to OneOf(ChatWire.GroupIntegrity.ALL.toSet()), "until" to Num,
         ),
       ),
-      ChatWire.Kind.SEAL to obj("cid" to Str, "event" to oneOf("proposed", "matched", "active", "cancelled", "removed"), "s" to Str, opt = opt("sd" to Str)),
+      // F8.115d · `waiting` (domanda 34): `s` e `sd` facoltativi se lo Store non li conosce ancora. F8.115e · Solo lì: negli
+      // altri eventi `s` serve.
+      ChatWire.Kind.SEAL to Obj(
+        mapOf("cid" to Str, "event" to OneOf(ChatWire.SealEvent.ALL.toSet())),
+        opt("s" to Str, "sd" to Str),
+        requiredUnless = mapOf("s" to ("event" to ChatWire.SealEvent.WAITING)),
+      ),
       ChatWire.Kind.NOTICE to obj("cid" to Str, "what" to Str),
       ChatWire.Kind.GAP to obj(
         "causes" to Arr(oneOf("expired", "overflow", "no_key", "too_new", "device_stale", "oversize")),
@@ -232,6 +247,7 @@ object ChatSchemas {
       Str -> if (!(e is JsonPrimitive && e.isString)) errors += "$path: atteso un testo"
       Num -> if (!(e is JsonPrimitive && !e.isString && e.longOrNull != null)) errors += "$path: atteso un numero intero"
       Bool -> if (!(e is JsonPrimitive && !e.isString && e.booleanOrNull != null)) errors += "$path: atteso vero o falso"
+      True -> if (!(e is JsonPrimitive && !e.isString && e.booleanOrNull == true)) errors += "$path: atteso vero (se è falso il campo non c'è)"
       is OneOf -> if (!(e is JsonPrimitive && e.isString && e.content in shape.values)) errors += "$path: valore non previsto ${e}"
       is Arr -> if (e !is JsonArray) errors += "$path: attesa una lista" else e.forEachIndexed { i, x -> check(x, shape.of, "$path[$i]", errors, futureKinds) }
       is Obj -> {
@@ -242,7 +258,13 @@ object ChatSchemas {
         for ((k, s) in shape.required) if (e[k] == null || e[k] is JsonNull) errors += "$path.$k: manca" else check(e[k], s, "$path.$k", errors, futureKinds)
         for ((k, s) in shape.optional) {
           val value = e[k] ?: continue
-          if (value !is JsonNull || !shape.allowOptionalNulls) check(value, s, "$path.$k", errors, futureKinds)
+          // F8.115e · Un campo che c'è solo quando è vero (`True`) non è mai `null`.
+          if (value !is JsonNull || !shape.allowOptionalNulls || s == True) check(value, s, "$path.$k", errors, futureKinds)
+        }
+        for ((k, cond) in shape.requiredUnless) {
+          val (field, value) = cond
+          val exempt = (e[field] as? JsonPrimitive)?.takeIf { it.isString }?.content == value
+          if (!exempt && (e[k] == null || e[k] is JsonNull)) errors += "$path.$k: manca"
         }
         for (k in e.keys) if (k !in shape.required && k !in shape.optional) errors += "$path.$k: campo non previsto"
       }
@@ -258,7 +280,10 @@ object ChatSchemas {
           return
         }
         inner as Obj
-        val merged = Obj(inner.required + shape.common + (shape.field to Str), inner.optional + shape.commonOptional)
+        val merged = Obj(
+          inner.required + shape.common + (shape.field to Str), inner.optional + shape.commonOptional,
+          requiredUnless = inner.requiredUnless,
+        )
         check(e, merged, path, errors, futureKinds)
       }
     }

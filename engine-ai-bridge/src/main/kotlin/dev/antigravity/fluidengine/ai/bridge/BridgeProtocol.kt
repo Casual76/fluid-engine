@@ -176,6 +176,7 @@ object BridgeProtocol {
       RemoteCategoryInfo(c["id"].string() ?: return@mapNotNull null, c["label"].string() ?: "", c["hint"].string() ?: "")
     }
     val groups = json["groups"].asArray().mapNotNull { g ->
+      val action = g["action"]
       RemoteGroupInfo(
         id = g["id"].string() ?: return@mapNotNull null,
         statusKey = g["statusKey"].string() ?: "thinking",
@@ -183,19 +184,24 @@ object BridgeProtocol {
         category = g["category"].string(),
         parent = g["parent"].string(),
         loadsWithCategory = g["default"].bool() ?: false,
-        action = g["action"].bool() ?: false,
+        action = action.bool() ?: false,
+        hasActionFlag = action.isBooleanFlag(),
       )
     }
     val tools = json["tools"].asArray().mapNotNull { t ->
+      val confirmation = t["needsConfirmation"]
+      val action = t["action"]
       RemoteToolInfo(
         name = t["name"].string() ?: return@mapNotNull null,
         group = t["group"].string() ?: return@mapNotNull null,
         description = t["description"].string() ?: "",
         parameters = (t["parameters"] as? JsonObject) ?: buildJsonObject { put("type", "object") },
-        needsConfirmation = t["needsConfirmation"].bool() ?: false,
+        needsConfirmation = confirmation.bool() ?: false,
         longRunning = t["longRunning"].bool() ?: false,
-        action = t["action"].bool() ?: false,
+        action = action.bool() ?: false,
         timeoutMillis = (t["timeoutMillis"] as? JsonPrimitive)?.content?.toLongOrNull(),
+        hasActionFlag = action.isBooleanFlag(),
+        hasConfirmationFlag = confirmation.isBooleanFlag(),
       )
     }
     return RemoteCatalog(
@@ -276,6 +282,8 @@ object BridgeProtocol {
   }
 
   private fun JsonElement?.int(): Int? = (this as? JsonPrimitive)?.let { it.doubleOrNull?.toInt() ?: it.contentOrNull?.toIntOrNull() }
+  private fun JsonElement?.isBooleanFlag(): Boolean = this is JsonPrimitive && !isString && booleanOrNull != null
+
   private fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() }
   private fun JsonElement?.double(): Double? = (this as? JsonPrimitive)?.doubleOrNull
   private val JsonPrimitive.contentOrNull: String? get() = if (isString || content.isNotEmpty()) content else null
@@ -283,9 +291,78 @@ object BridgeProtocol {
 
 data class RemoteCategoryInfo(val id: String, val label: String, val hint: String)
 
-data class RemoteGroupInfo(val id: String, val statusKey: String, val hint: String, val category: String?, val parent: String?, val loadsWithCategory: Boolean, val action: Boolean)
+data class RemoteGroupInfo(
+  val id: String,
+  val statusKey: String,
+  val hint: String,
+  val category: String?,
+  val parent: String?,
+  val loadsWithCategory: Boolean,
+  val action: Boolean,
+  /** Il catalogo ha dichiarato [action] con un booleano JSON. */
+  val hasActionFlag: Boolean,
+) {
+  constructor(
+    id: String,
+    statusKey: String,
+    hint: String,
+    category: String?,
+    parent: String?,
+    loadsWithCategory: Boolean,
+    action: Boolean,
+  ) : this(id, statusKey, hint, category, parent, loadsWithCategory, action, hasActionFlag = true)
 
-data class RemoteToolInfo(val name: String, val group: String, val description: String, val parameters: JsonObject, val needsConfirmation: Boolean, val longRunning: Boolean, val action: Boolean, val timeoutMillis: Long? = null)
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id,
+    statusKey: String = this.statusKey,
+    hint: String = this.hint,
+    category: String? = this.category,
+    parent: String? = this.parent,
+    loadsWithCategory: Boolean = this.loadsWithCategory,
+    action: Boolean = this.action,
+  ): RemoteGroupInfo = RemoteGroupInfo(id, statusKey, hint, category, parent, loadsWithCategory, action, hasActionFlag)
+}
+
+data class RemoteToolInfo(
+  val name: String,
+  val group: String,
+  val description: String,
+  val parameters: JsonObject,
+  val needsConfirmation: Boolean,
+  val longRunning: Boolean,
+  val action: Boolean,
+  val timeoutMillis: Long? = null,
+  /** Il catalogo ha dichiarato [action] con un booleano JSON. */
+  val hasActionFlag: Boolean,
+  /** Il catalogo ha dichiarato [needsConfirmation] con un booleano JSON. */
+  val hasConfirmationFlag: Boolean,
+) {
+  constructor(
+    name: String,
+    group: String,
+    description: String,
+    parameters: JsonObject,
+    needsConfirmation: Boolean,
+    longRunning: Boolean,
+    action: Boolean,
+    timeoutMillis: Long? = null,
+  ) : this(name, group, description, parameters, needsConfirmation, longRunning, action, timeoutMillis,
+    hasActionFlag = true, hasConfirmationFlag = true)
+
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    name: String = this.name,
+    group: String = this.group,
+    description: String = this.description,
+    parameters: JsonObject = this.parameters,
+    needsConfirmation: Boolean = this.needsConfirmation,
+    longRunning: Boolean = this.longRunning,
+    action: Boolean = this.action,
+    timeoutMillis: Long? = this.timeoutMillis,
+  ): RemoteToolInfo = RemoteToolInfo(name, group, description, parameters, needsConfirmation, longRunning, action,
+    timeoutMillis, hasActionFlag, hasConfirmationFlag)
+}
 
 /** Il catalogo di un'app ospite, come lo vede il cliente. */
 data class RemoteCatalog(

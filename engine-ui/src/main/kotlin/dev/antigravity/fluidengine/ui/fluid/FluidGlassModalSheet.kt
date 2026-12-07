@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.view.Window
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -57,7 +58,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
@@ -80,6 +85,7 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -90,21 +96,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassLayerProbe
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassFrameMarker
+import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.emptyBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.layerBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.rememberLayerBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.glassOpaquePanel
 import dev.antigravity.fluidengine.ui.glass.quality.android.ObserveGlassMotion
+import dev.antigravity.fluidengine.ui.glass.quality.android.glassWindowFor
 import dev.antigravity.fluidengine.ui.page.displayCornerRadii
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
@@ -184,6 +195,17 @@ internal fun FluidGlassModalSheet(
       content = content,
     )
   } else {
+    val sheetBackdrop = if (!page && backdrop != null) {
+      val view = LocalView.current
+      val configuration = LocalConfiguration.current
+      val window = glassWindowFor(view, activityToo = true)
+      val translucent = remember(window, configuration) { window?.let(::fluidSheetWindowIsTranslucent) == true }
+      backdrop.takeIf {
+        it.supported && !translucent && fluidSheetBackdropHasPage(it.backdrop)
+      }
+    } else {
+      backdrop
+    }
     // M1c2 (scelta di Alessio del 29/11: il foglio di vetro «sale già scuro» sopra un fondo scuro) · La misura dei vetri del
     // foglio, una sola: la riempie la sonda ferma del foglio al suo posto d'arrivo (`FluidSheetPane`), e la usa il suo vetro.
     val probe = dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState(GlassDefaults.isDarkSurface())
@@ -195,7 +217,7 @@ internal fun FluidGlassModalSheet(
         urgentFirstReading = true
       }
     }
-    val glassSheet = backdrop != null && !page
+    val glassSheet = sheetBackdrop != null && !page
     CompositionLocalProvider(
       dev.antigravity.fluidengine.ui.glass.field.LocalGlassProbeShared provides sheetProbe.takeIf { glassSheet },
     ) {
@@ -203,7 +225,7 @@ internal fun FluidGlassModalSheet(
         paneTitle = paneTitle,
         visible = visible,
         paneTint = paneTint,
-        backdrop = backdrop,
+        backdrop = sheetBackdrop,
         slide = slide,
         backProgress = backProgress,
         reducedMotion = reducedMotion,
@@ -215,6 +237,41 @@ internal fun FluidGlassModalSheet(
         sheetProbe = sheetProbe.takeIf { glassSheet },
       )
     }
+  }
+}
+
+private fun fluidSheetWindowIsTranslucent(window: Window): Boolean {
+  if (window.isFloating) return true
+  val attributes = window.context.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent))
+  return try {
+    attributes.getBoolean(0, false)
+  } finally {
+    attributes.recycle()
+  }
+}
+
+/** L'host aggiunge lo scrim in cima. Solo gli strati sotto lo scrim possono portare la pagina nel vetro. */
+internal fun fluidSheetBackdropHasPage(backdrop: Backdrop): Boolean {
+  val layers = backdrop.stackedBackdrops
+  return (0 until layers.lastIndex).any { index ->
+    when (val layer = layers[index]) {
+      // La pagina si registra su richiesta. Il proprietario è già sufficiente prima del primo disegno.
+      is LayerBackdrop -> !layer.graphicsLayer.isReleased &&
+        (layer.ownerNode?.isAttached == true || layer.layerCoordinates?.isAttached == true)
+      else -> layer !== emptyBackdrop() && layer.isReadyToSample()
+    }
+  }
+}
+
+/** Completa i pixel trasparenti nella cattura del foglio con la sua superficie. */
+private class FluidSheetCoveredBackdrop(private val input: Backdrop, private val fill: Color) : Backdrop by input {
+  override fun DrawScope.drawBackdrop(
+    density: Density,
+    coordinates: LayoutCoordinates?,
+    layerBlock: (GraphicsLayerScope.() -> Unit)?,
+  ) {
+    with(input) { drawBackdrop(density, coordinates, layerBlock) }
+    drawRect(fill, blendMode = BlendMode.DstOver)
   }
 }
 
@@ -654,7 +711,7 @@ private fun FluidSheetPane(
   // all'arrivo). Il vetro del foglio usa la stessa misura e sale già del suo lato: scuro sopra il nero, chiaro sopra il
   // bianco. Tornata la prima lettura la sonda ferma esce di scena: una lettura in più all'apertura, non una a fotogramma;
   // poi legge la sonda del vetro, come prima. Se non legge niente resta la riserva di M1b (lo scurimento lento).
-  var sheetProbeLive by remember { mutableStateOf(sheetProbe != null) }
+  var sheetProbeLive by remember(sheetProbe) { mutableStateOf(sheetProbe != null) }
   // M1c3 · Un foglio di vetro che entra non si vede finché non ha il suo lato: vetro e scritte compaiono insieme, già
   // scuri sopra il nero (prima, se la prima lettura arrivava dopo il primo fotogramma visibile, il titolo si vedeva nero
   // per un fotogramma). Si aspetta al più [FluidSheetSideWaitMillis], poi il foglio compare in [FluidSheetSideFadeMillis];
@@ -705,6 +762,13 @@ private fun FluidSheetPane(
   // contenitore, come la notifica senza fondo, perche' il vetro che ci sta dentro sia vetro su vetro e non un
   // tasto che campiona il niente.
   val sheetFill = if (backdrop == null) rememberGlassOpaquePanel() else null
+  val opaqueColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+  val opaqueInk = MaterialTheme.colorScheme.onSurface
+  val capturedBackdrop = if (backdrop != null && !page) {
+    remember(backdrop, opaqueColor) {
+      GlassBackdropState(FluidSheetCoveredBackdrop(backdrop.backdrop, opaqueColor), null, backdrop.blurRadius)
+    }
+  } else null
   val sink = remember { FluidSheetSink() }
   // F8.27b: un foglio pagina ha la sua forma dal primo fotogramma (lo dice il portale, `page`). Se la scrivesse il primo
   // layout, come per gli altri fogli coi detent, il primo fotogramma comporrebbe il contenuto dentro il vetro del foglio e
@@ -716,8 +780,8 @@ private fun FluidSheetPane(
   val sheetMoving by remember(motion) { derivedStateOf { motion.drag != 0f || motion.job != null } }
   ObserveGlassMotion(sheetMoving)
   // F8.27: un foglio pagina non ha vetro, quindi nemmeno la scena a tutto schermo che il vetro campionerebbe.
-  val scene = if (backdrop != null && motion.detentedLook && !motion.pageLook && isRenderEffectSupported()) {
-    rememberSheetScene(backdrop)
+  val scene = if (capturedBackdrop != null && motion.detentedLook && !motion.pageLook) {
+    rememberSheetScene(capturedBackdrop)
   } else null
   val currentOnDismiss by rememberUpdatedState(onDismiss)
   val currentReduced by rememberUpdatedState(reducedMotion)
@@ -1095,7 +1159,12 @@ private fun FluidSheetPane(
               // foglio e quello del visore sfumavano ognuno per conto suo e si sommavano: nei primi 1–2 fotogrammi della
               // salita la striscia in cima era più scura (175 → 130 in chiaro) e la X e il nome più tenui (242 → 163).
               // L'uscita sfuma come prima nell'ultimo quarto.
-              alpha = if (pageSheet && currentVisible) 1f else (travelled * 4f).coerceIn(0f, 1f)
+              // Il foglio pieno resta leggibile finché è in scena. Lo nasconde la traslazione.
+              alpha = if ((pageSheet && currentVisible) || (!pageSheet && backdrop == null && travelled > 0f)) {
+                1f
+              } else {
+                (travelled * 4f).coerceIn(0f, 1f)
+              }
               // M1c3: finché il foglio che entra non ha il suo lato, non si vede (vedi `sideGate`).
               alpha *= sideGate.value
             }
@@ -1111,7 +1180,7 @@ private fun FluidSheetPane(
           }
           .then(
             if (sharedMaterial || pageSheet) Modifier
-            else sheetBaseMaterial(backdrop, sheetFill, sheetGlass, sheetInk, paneTint, shape, motion),
+            else sheetBaseMaterial(capturedBackdrop, sheetFill, sheetGlass, sheetInk, paneTint, shape, motion, opaqueColor),
           )
           .semantics {
             paneTitle?.let { this.paneTitle = it }
@@ -1124,7 +1193,7 @@ private fun FluidSheetPane(
           Box(
             Modifier.matchParentSize()
               .glassMaterialSource(sheetGlass)
-              .then(sheetBaseMaterial(scene?.backdrop ?: backdrop, sheetFill, null, sheetInk, paneTint, shape, motion))
+              .then(sheetBaseMaterial(scene?.backdrop ?: capturedBackdrop, sheetFill, null, sheetInk, paneTint, shape, motion, opaqueColor))
               .drawWithCache {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 onDrawBehind {
@@ -1142,7 +1211,7 @@ private fun FluidSheetPane(
             .fluidClip(shape)
             .drawWithCache {
               onDrawBehind {
-                val glow = motion.glow.value.coerceIn(0f, 1f)
+                val glow = if (backdrop != null) motion.glow.value.coerceIn(0f, 1f) else 0f
                 val touch = motion.touch
                 if (motion.detented && !pageSheet && glow > 0.001f && touch.isSpecified) {
                   val sinkPx = motion.stops?.let { fluidSheetSinkPx(motion.position(it, sink.spec?.selected), it) } ?: 0f
@@ -1211,6 +1280,11 @@ private fun FluidSheetPane(
                   content()
                   footer?.invoke(this)
                 }
+              }
+            } else if (!pageSheet) {
+              CompositionLocalProvider(LocalContentColor provides opaqueInk) {
+                content()
+                footer?.invoke(this)
               }
             } else {
               content()
@@ -1350,8 +1424,9 @@ private fun sheetBaseMaterial(
   paneTint: Color?,
   shape: Shape,
   motion: FluidSheetMotion,
-): Modifier = when {
-  backdrop != null -> Modifier.glassSurfaceInked(
+  opaqueColor: Color,
+): Modifier = if (backdrop != null) {
+  Modifier.glassSurfaceInked(
     ink = ink,
     state = backdrop,
     tint = GlassDefaults.panelTint(paneTint),
@@ -1361,10 +1436,20 @@ private fun sheetBaseMaterial(
     pressed = { if (motion.detented) motion.glow.value.coerceIn(0f, 1f) else 0f },
     exports = exports,
   )
-  sheetFill != null -> Modifier
-    .glassOpaquePanel(sheetFill.layerBackdrop, MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-    .glassContainer(sheetFill)
-  else -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
+} else {
+  val hairline = GlassDefaults.modalTint().hairline
+  Modifier
+    .glassOpaquePanel(sheetFill?.layerBackdrop, opaqueColor, shape)
+    .then(if (sheetFill != null) Modifier.glassContainer(sheetFill) else Modifier)
+    // drawOutline sul Path evita il bitmap pieno a ogni pixel di resize di Modifier.border su Outline.Generic.
+    .drawWithCache {
+      val outline = shape.createOutline(size, layoutDirection, this)
+      val stroke = Stroke(width = 1f)
+      onDrawWithContent {
+        drawContent()
+        drawOutline(outline, hairline, style = stroke)
+      }
+    }
 }
 
 /**

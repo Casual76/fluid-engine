@@ -81,8 +81,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun errorResponse(message: String): JsonObject`
   - `fun resultOf(json: JsonObject?): RemoteResult?` — Un risultato di `run` o `status` letto dal cliente.
 - `data class RemoteCategoryInfo(val id: String, val label: String, val hint: String)`
-- `data class RemoteGroupInfo(val id: String, val statusKey: String, val hint: String, val category: String?, val parent: String?, val loadsWithCategory: Boolean, val action: Boolean)`
-- `data class RemoteToolInfo(val name: String, val group: String, val description: String, val parameters: JsonObject, val needsConfirmation: Boolean, val longRunning: Boolean, val action: Boolean, val timeoutMillis: Long? = null)`
+- `data class RemoteGroupInfo(val id: String, val statusKey: String, val hint: String, val category: String?, val parent: String?, val loadsWithCategory: Boolean, val action: Boolean, val hasActionFlag: Boolean)`
+  - `fun copy(id: String = this.id, statusKey: String = this.statusKey, hint: String = this.hint, category: String? = this.category, parent: String? = this.parent, loadsWithCategory: Boolean = this.loadsWithCategory, action: Boolean = this.action): RemoteGroupInfo` — **DEPRECATO: Retained for binary compatibility**
+- `data class RemoteToolInfo(val name: String, val group: String, val description: String, val parameters: JsonObject, val needsConfirmation: Boolean, val longRunning: Boolean, val action: Boolean, val timeoutMillis: Long? = null, val hasActionFlag: Boolean, val hasConfirmationFlag: Boolean)`
+  - `fun copy(name: String = this.name, group: String = this.group, description: String = this.description, parameters: JsonObject = this.parameters, needsConfirmation: Boolean = this.needsConfirmation, longRunning: Boolean = this.longRunning, action: Boolean = this.action, timeoutMillis: Long? = this.timeoutMillis): RemoteToolInfo` — **DEPRECATO: Retained for binary compatibility**
 - `data class RemoteCatalog(val protocol: Int, val authority: String, val packageName: String, val appId: String, val domain: String, val appLabel: String, val appVersion: String, val hint: String?, val vocabulary: List<String>, val categories: List<RemoteCategoryInfo>, val groups: List<RemoteGroupInfo>, val tools: List<RemoteToolInfo>)` — Il catalogo di un'app ospite, come lo vede il cliente.
 - `data class RemotePart(val kind: String, val uri: String, val mime: String, val name: String?)` — Un file consegnato da un tool ospite: un URI leggibile dal chiamante (grant temporaneo).
   - `fun toJson(): JsonObject`
@@ -228,6 +230,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun observe(ticket: AiAssistTicket): Flow<AiAssistProgress>` — **Osserva** una domanda avviata con [start]: gli stati interi, l'ultimo finito. Smettere di raccogliere **non** ferma la domanda (la X, il visore chiuso): la fermano solo [cancel], la revoca, il blocco o il tempo. Su un biglietto di un altro processo (l'app riaperta) si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la fine);
   - `suspend fun cancel(ticket: AiAssistTicket): Boolean` — **Ferma** la domanda del biglietto (solo Ferma): `assist_cancel` a PampAI, che smette di lavorare; un file non ancora intero si butta con la chat in attesa. Vero se PampAI l'ha fermata.
   - `suspend fun chatInfo(chatId: String): AiAssistChatInfo` — F9.13 · Una chat dei file vista dall'app proprietaria (`assist_chat`): se c'e', la copia del file, l'ultima domanda e la sua risposta. A un'app bloccata o non autorizzata, solo `not_authorized` ([AiAssistChatInfo.error]).
+  - `suspend fun importChats(threads: List<AiAssistImportThread>): AiAssistImportResult` — Importa fotografie complete di conversazioni. Un filo usa una o piu' chiamate, senza troncare i turni. In caso di interruzione si puo' rimandare lo stesso filo con lo stesso id, anche dopo un riavvio dell'ospite. Per liberare la copia originale, usare solo [AiAssistImportResult.confirmedIds].
   - `fun consentIntent(page: Boolean = false, file: Boolean = false): Intent?` — L'Activity di PampAI che chiede il sì: la prima volta per usare PampAI da quest'app, e per la pagina se [page] (**un foglio solo** per le due domande, F9.1b). Da aprire con `ActivityResultContracts.StartActivityForResult` (solo cosi' PampAI sa dal sistema chi chiede); il risultato si legge con [AiAssistConsent.resultOf]. Null se PampAI non c'e'.
   - `fun openChatIntent(chatId: String): Intent?` — F9.13 · «Continua in PampAI» e «Apri PampAI» delle proposte: l'Activity di passaggio di PampAI, che apre la chat [chatId] dentro «Dalle app» se e' di quest'app (§ 9). Da aprire con `StartActivityForResult`, cosi' PampAI sa dal sistema chi chiede. Null se PampAI non c'e'.
   - `fun installIntent(): Intent?` — «Installa PampAI» (F9.1b): Pampa Store alla pagina di PampAI, se lo Store c'e' ed e' firmato come l'app; uno Store che non conosce ancora quella pagina si apre sulla sua prima pagina. Null se lo Store non c'e': l'app mostra [AiAssistTexts.installHint]. Va usato solo per [AiAssistEntry.ActionInstall] e [AiAssistEntry.ActionUpdate], cioe' quando PampAI non c'e' o e' vecchia: mai per un'app non autorizzata.
@@ -503,6 +506,25 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val MemoryTimeoutMillis: Long` — Quanto aspetta al piu' la memoria per un metodo dei ricordi: 10 s, a occhio (27/11/2026; una scrittura cifrata).
 - `class AiAssistContentFileReader(context: android.content.Context) : AiAssistFileReader` — F9.13 · Chi apre gli indirizzi dei file, in PampAI: il proprietario del provider dal sistema (`resolveContentProvider`), e l'indirizzo in sola lettura col descrittore, cosi' alla fine si controlla l'errore del tubo (`checkError`: l'app ha chiuso con un errore, o e' morta a meta').
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistImport.kt`
+
+- `enum class AiAssistImportRole(internal val wire: String)` — Ruolo del turno nella conversazione originale.
+- `data class AiAssistImportTurn(val role: AiAssistImportRole, val text: String, val timestampMillis: Long, val requestId: String? = null, val outcome: String? = null)` — Un turno nell'ordine originale. Il testo viene conservato per intero.
+- `data class AiAssistImportThread(val externalId: String, val title: String, val createdAtMillis: Long, val updatedAtMillis: Long, val turns: List<AiAssistImportTurn>)` — Fotografia completa di un filo. L'id rimane stabile in tutte le esportazioni della stessa app.
+- `enum class AiAssistImportStatus`
+- `data class AiAssistImportThreadResult(val externalId: String, val status: AiAssistImportStatus, val error: AiAssistError? = null)` — [savedComplete] e' l'unica conferma da usare per liberare i dati originali.
+  - `val savedComplete: Boolean get()`
+- `data class AiAssistImportResult(val threads: List<AiAssistImportThreadResult>, val error: AiAssistError? = null)` — Un esito per ogni filo richiesto, nello stesso ordine. [error] indica un rifiuto prima del trasferimento.
+  - `val imported: Int get()`
+  - `val alreadyImported: Int get()`
+  - `val failed: Int get()`
+  - `val confirmedIds: Set<String> get()`
+- `enum class AiAssistImportSave`
+- `fun interface AiAssistChatImporter` — Archivio dell'ospite. [saveComplete] riceve solo fili interi, sul thread della chiamata al provider. La chiave unica e' (callerPackage, externalId). Confronto e scrittura del filo e di tutti i turni devono essere un'unica transazione, anche se arrivano due richieste in parallelo.
+  - `fun saveComplete(callerPackage: String, thread: AiAssistImportThread): AiAssistImportSave`
+- `class InMemoryAiAssistChatImporter : AiAssistChatImporter` — Archivio volatile per le prove. I turni sono una sequenza, percio' due turni uguali in posizioni diverse restano due.
+  - `fun get(callerPackage: String, externalId: String): AiAssistImportThread?`
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistModel.kt`
 
 - `data class AiAssistTask(val kind: String, val text: String, val style: String? = null, val instruction: String? = null, val textLanguage: String? = null, val targetLanguage: String? = null)` — Cosa l'app chiede a PampAI: il tipo ([kind]), il testo (la domanda, o il testo da riscrivere o riassumere) e, per riscrivere e riassumere, lo stile. I valori sono testi e non un enum: un compito nuovo si aggiunge senza rompere chi c'era, e un ospite che non lo conosce risponde `needs_update`.
@@ -593,6 +615,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val Timeout`
     - `const val Interrupted`
     - `const val Failed`
+    - `const val ImportUnsupported`
     - `const val FileUnsupported` — Il tipo non si legge in nessuna forma, o i primi byte sono di un altro tipo.
     - `const val FileTooLarge` — Oltre il tetto della forma ([maxBytes]), anche scoperto durante la lettura.
     - `const val FilePages` — Piu' pagine di quelle che il modello legge ([pages]), anche a una domanda dopo.
@@ -680,6 +703,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ScopeTranslate` — F8.63 (K-02): tradurre un testo (`translate`, protocollo 5).
     - `const val ScopeDictate` — F8.63 (K-03): la dettatura (`dictate`). F8.64 (K-01): il metodo `dictate` del ponte, con la capacita' `assist_dictate`; un PampAI che non la sa risponde `needs_update` (`needs = [dictate]`). Sta nella voce della tastiera da F8.63, cosi' K-01 non ha cambiato la tabella.
     - `const val ScopeChat` — F8.63 (K-05): aprire chat di **testo** senza file (protocollo 5, `history = full`).
+    - `const val ScopeImport` — F8.148: puo' trasferire la propria cronologia di chat. Si concede app per app.
     - `val AllScopes: Set<String>` — Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app (Pampa Archive, ClasseViva Expressive e da F8.123 Pampa Mail).
     - `fun scopeFor(kind: String): String?` — L'ambito che serve per un compito; null se il compito non e' conosciuto.
     - `val DEV_SUFFIXES`

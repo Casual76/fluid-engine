@@ -107,9 +107,10 @@ object FluidShareIn {
    * (che magari può leggere tutto) passandole l'Uri. Prima di chiedere o aprire un Uri si verifica che **chi ha
    * condiviso** lo possa leggere:
    * - se si sa chi è ([callerUid], di serie `Activity.getLaunchedFromUid()` quando [context] è l'attività che riceve, da
-   *   Android 14, e solo se l'altra app condivide la sua identità), con `checkUriPermission` sul suo UID;
-   * - altrimenti (prima di Android 14, o un UID non condiviso) si legge solo una **concessione esplicita**: l'Uri sta nel
-   *   `ClipData` (o è il dato di un «apri con») e l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Android controlla
+   *   Android 14, e solo se l'altra app condivide la sua identità), basta una risposta positiva di `checkUriPermission`
+   *   sul suo UID;
+   * - anche con UID noto vale una **concessione esplicita**: l'Uri sta nel `ClipData` (o è il dato di un «apri con») e
+   *   l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Con UID sconosciuto è l'unico controllo. Android controlla
    *   allora, quando l'altra app lancia l'intent, che lei possa davvero dare quel permesso. È la forma di ogni
    *   condivisione vera: `startActivity` mette da solo `EXTRA_STREAM` nel `ClipData` con la concessione.
    *
@@ -309,17 +310,17 @@ fun fluidLaunchedFromUid(context: Context): Int {
 }
 
 /**
- * F8.88 (E-57) · Gli Uri di [intent] che chi l'ha mandato poteva farci leggere. Con [callerUid] noto decide [check]
- * (`Context.checkUriPermission` sul suo UID); senza, solo le concessioni esplicite ([fluidExplicitGrants]). Pura, a
- * parte [check].
+ * Gli Uri di [intent] che chi l'ha mandato poteva farci leggere. Una concessione esplicita ([fluidExplicitGrants])
+ * vale anche con [callerUid] noto, ad esempio per il mittente che condivide dal proprio provider.
  */
 internal fun fluidCallerGrant(intent: Intent?, callerUid: Int, check: (Uri, Int) -> Int): (Uri) -> Boolean {
   if (intent == null) return { false }
-  if (callerUid >= 0) {
-    return { uri -> runCatching { check(uri, callerUid) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false) }
-  }
   val explicit = fluidExplicitGrants(intent)
-  return { uri -> uri in explicit }
+  return { uri ->
+    val callerHasPermission = callerUid >= 0 &&
+      runCatching { check(uri, callerUid) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
+    callerHasPermission || uri in explicit
+  }
 }
 
 /**

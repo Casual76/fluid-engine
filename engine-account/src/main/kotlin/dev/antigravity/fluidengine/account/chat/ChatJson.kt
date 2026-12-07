@@ -37,7 +37,10 @@ object ChatJson {
     val kind = o.strOrNull("kind") ?: ""
     return try {
       when (kind) {
-        ChatWire.Kind.MESSAGE -> ChatItem.Message(seq, o.str("cid"), o.long("at"), notify, o.str("mid"), o.str("from"), body(o.obj("body")), o.longOrNull("seed"))
+        ChatWire.Kind.MESSAGE -> ChatItem.Message(
+          seq, o.str("cid"), o.long("at"), notify, o.str("mid"), o.str("from"), body(o.obj("body")), o.longOrNull("seed"),
+          unsealed = o.boolOrNull("unsealed") == true,
+        )
         ChatWire.Kind.STATUS -> ChatItem.Status(
           seq, o.str("cid"), at, notify, o.str("mid"),
           ChatDeliveryState.of(o.strOrNull("state")) ?: throw Malformed("state"),
@@ -50,7 +53,11 @@ object ChatJson {
           seq, o.str("cid"), at, notify, o.str("event"), o.strOrNull("who"), o.strOrNull("target"), o.strOrNull("name"), o.longOrNull("rev"),
           o.strOrNull("op"), o.strOrNull("why"), o.strOrNull("what"), o.longOrNull("until"),
         )
-        ChatWire.Kind.SEAL -> ChatItem.Seal(seq, o.str("cid"), at, notify, o.str("event"), o.str("s"), o.strOrNull("sd"))
+        ChatWire.Kind.SEAL -> o.str("event").let { event ->
+          // F8.115d · Solo la voce `waiting` può arrivare senza `s` (lo Store non lo conosce ancora).
+          val s = o.strOrNull("s") ?: if (event == ChatWire.SealEvent.WAITING) "" else throw Malformed("s")
+          ChatItem.Seal(seq, o.str("cid"), at, notify, event, s, o.strOrNull("sd"))
+        }
         ChatWire.Kind.NOTICE -> ChatItem.Notice(seq, o.str("cid"), at, notify, o.str("what"))
         ChatWire.Kind.GAP -> ChatItem.Gap(
           seq, cid, at, notify, o.arr("causes").map { it.asStr() },

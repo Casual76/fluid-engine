@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.account.testing
 import dev.antigravity.fluidengine.account.SharedAppearance
 import dev.antigravity.fluidengine.account.chat.ChatDeliveryState
 import dev.antigravity.fluidengine.account.chat.ChatFileState
+import dev.antigravity.fluidengine.account.chat.SealRite
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Random
@@ -93,9 +94,12 @@ internal class FakePeople(val generation: String) {
   /** Il punto del ritiro dalla casella sul server. */
   var pickupPoint = 0
   val files = LinkedHashMap<String, FakeFile>()
-  val seals = LinkedHashMap<String, FakeSeal>()
+  /** F8.115c · Il rito di ogni conversazione: i fatti di ogni sigillo visto (di adesso e di prima) e l'ultima voce detta. */
+  val rites = LinkedHashMap<String, FakeRite>()
   /** I sigilli aperti su questo telefono (la chiave sta nella custodia). */
   val sealKeys = HashSet<String>()
+  /** F8.115c · I tentativi di `chat.seal.enter` dell'ultima ora per conversazione: restano dopo un riavvio (M6). */
+  val sealTries = HashMap<String, ArrayList<Long>>()
   val backupStaged = HashMap<String, FakeStagedPiece>()
 }
 
@@ -197,11 +201,34 @@ internal class FakeFile(val refKey: String, val cid: String, val from: String, v
   var sealed: String? = null
 }
 
-internal class FakeSeal(var s: String, val cid: String, var proof: String, var state: String, var byMe: Boolean) {
+/** F8.115c · Il rito di una conversazione: i sigilli visti qui e la voce mostrata a Mail ([SealRite.notices]). */
+internal class FakeRite(val cid: String) {
+  val seals = LinkedHashMap<String, FakeSeal>()
+  var shown: SealRite.Shown? = null
+
+  fun facts(): Map<String, SealRite.Facts> = seals.mapValues { it.value.facts }
+}
+
+/**
+ * Un sigillo visto qui: i suoi fatti ([SealRite.Facts]) e i dati che servono al finto. [proof] è vuota per un sigillo
+ * visto solo da un messaggio. [peerMatched]: l'altra persona ha già scritto la parola (a ogni proposta uguale i suoi
+ * dispositivi rimandano il «sì» dell'ora [peerOkAt]); [okAt]: l'ora del mio «sì» (su una mia proposta, la conferma).
+ * F8.115d · [claims]: i «sì» dell'altra persona arrivati senza la chiave, da controllare quando arriva (`true` se la
+ * prova era vera); come le prove tenute dello Store vero, al più quattro diversi. [verifier]: questo finto ha fatto la
+ * proposta e tiene la prova attesa dell'altra persona (resta dopo «Richiudi»): basta a controllare il suo «sì».
+ */
+internal class FakeSeal(val s: String, val cid: String, var proof: String) {
+  var facts = SealRite.Facts()
   var gem = ""
   var sd = ""
-  var lastResend = 0L
   var peerMatched = false
+  var peerOkAt = 0L
+  var okAt = 0L
+
+  /** F8.115d · Il mio «sì» tenuto qui è vero; falso se è la copia di quello di chi mente (si rimanda falso). */
+  var okGenuine = true
+  val claims = LinkedHashSet<Boolean>()
+  var verifier = false
 }
 
 internal class FakeStagedPiece(val attempt: String, val ticket: String, val size: Long, val sha: String) {
@@ -224,6 +251,8 @@ internal class FakeServer {
   val files = HashMap<String, ByteArray>()
   val snapshots = ArrayList<FakeSnapshot>()
   val commits = HashMap<String, String>()
+  /** F8.115 · La chiave dei descrittori di ogni persona: come il segreto degli id, torna con la persona dopo un ripristino. */
+  val sealDescriptorKeys = HashMap<String, ByteArray>()
 }
 
 internal class FakeServerEnvelope(val index: Int, val key: String, val at: Long, val kind: String, val cid: String?, val notify: Boolean, val fields: JsonObject)

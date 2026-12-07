@@ -37,6 +37,10 @@ android {
     unitTests.all {
       // Gli Store bugiardi li fa girare solo `CorredoSmascheraTest`, che si aspetta che cadano.
       exclude '**/*Bugiardo*'
+      // F8.115c · Il banco del rito tiene in memoria gli stati già visti e la pila di quelli da visitare. Col banco lungo
+      // (`-PriteLungo`) ogni caso gira con tutti gli ordini, fino a 12 milioni di stati.
+      maxHeapSize = project.hasProperty('riteLungo') ? '4g' : '1g'
+      systemProperty 'rite.lungo', project.hasProperty('riteLungo')
     }
   }
 }

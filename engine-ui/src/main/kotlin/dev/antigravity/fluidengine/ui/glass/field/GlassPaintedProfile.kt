@@ -585,6 +585,7 @@ internal fun Modifier.glassPainted(
   preference: Float = FluidGlassPreference.Default,
   accessibility: GlassMaterialAccessibility = rememberGlassMaterialAccessibility().value,
   tint: Color = Color.Unspecified,
+  opaqueFallback: ((Color) -> Color?)? = null,
 ): Modifier = this.drawWithCache {
   val top = max(extendTop().let { if (it.isFinite()) it else 0f }, 0f)
   val area = Size(size.width, size.height + top + max(extendBottomPx, 0f))
@@ -604,6 +605,10 @@ internal fun Modifier.glassPainted(
   val corners = glassPaintedCorners(shape, area, this, layoutDirection)
   val plan = glassPaintedPlan(recipe, seen, area.width, area.height, density, corners)
   val bodyOutline = shape.createOutline(area, layoutDirection, this)
+  val opaqueFill = opaqueFallback?.invoke(plan.body)
+  if (opaqueFill != null) {
+    return@drawWithCache onDrawBehind { drawOutline(bodyOutline, opaqueFill) }
+  }
   val outlines = plan.layers.map { paintedOutline(shape, it, area, this, layoutDirection) }
   val brushes = plan.layers.map { layer ->
     val stops = Array(layer.positions.size) { i ->

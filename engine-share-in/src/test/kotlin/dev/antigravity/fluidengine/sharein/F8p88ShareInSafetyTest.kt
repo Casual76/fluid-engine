@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
@@ -137,19 +138,65 @@ class F8p88ShareInSafetyTest {
   @Test fun aKnownCallerIsCheckedOnItsOwnUid() {
     val uri = F8p88PrivateApp.uri("foto.jpg")
     val intent = withGrant(send(uri), uri)
-    // Con l'UID di chi ha condiviso (Android 14, identità condivisa) decide checkUriPermission su di lui, anche se
-    // l'intent porta una concessione.
-    val denied = fluidCallerGrant(intent, 10123) { _, _ -> PackageManager.PERMISSION_DENIED }
+    // Con l'UID di chi ha condiviso (Android 14, identità condivisa) si controlla checkUriPermission su di lui quando
+    // l'intent è privo di concessione esplicita.
+    val denied = fluidCallerGrant(send(uri), 10123) { _, _ -> PackageManager.PERMISSION_DENIED }
     assertFalse(denied(uri))
     val allowed = fluidCallerGrant(send(uri), 10123) { u, uid -> if (u == uri && uid == 10123) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED }
     assertTrue("il suo permesso basta, anche senza ClipData", allowed(uri))
-    val broken = fluidCallerGrant(intent, 10123) { _, _ -> throw SecurityException() }
+    val broken = fluidCallerGrant(send(uri), 10123) { _, _ -> throw SecurityException() }
     assertFalse("un controllo che lancia rifiuta", broken(uri))
     // Senza UID: solo le concessioni esplicite.
     assertTrue(fluidCallerGrant(intent, FluidShareIn.UnknownCaller) { _, _ -> PackageManager.PERMISSION_DENIED }(uri))
     assertFalse(fluidCallerGrant(null, 10123) { _, _ -> PackageManager.PERMISSION_GRANTED }(uri))
     // Fuori da un'attività (e prima di Android 14) chi ha condiviso non si sa.
     assertEquals(FluidShareIn.UnknownCaller, fluidLaunchedFromUid(context))
+  }
+
+  @Test fun aKnownCallerCanUseAnExplicitGrantEvenWhenPermissionCheckDenies() {
+    val uri = F8p88PrivateApp.uri("foto.jpg")
+    val caller = object : ContextWrapper(context) {
+      override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int): Int {
+        assertEquals(-1, pid)
+        assertEquals(10123, uid)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, modeFlags)
+        return PackageManager.PERMISSION_DENIED
+      }
+    }
+    val result = runBlocking {
+      FluidShareIn.read(caller, withGrant(send(uri), uri), callerUid = 10123)
+    }
+    assertTrue("l'arrivo con la concessione esplicita deve essere Files, era ${result::class.simpleName}",
+      result is FluidIncoming.Files)
+    assertEquals("foto.jpg", (result as FluidIncoming.Files).files.single().name)
+    assertEquals(1, F8p88PrivateApp.queries)
+  }
+
+  @Test fun aKnownCallerWithoutPermissionOrAMatchingGrantIsRefused() {
+    val uri = F8p88PrivateApp.uri("estraneo.jpg")
+    val caller = object : ContextWrapper(context) {
+      override fun checkUriPermission(uri: Uri, pid: Int, uid: Int, modeFlags: Int) = PackageManager.PERMISSION_DENIED
+    }
+    val intent = withGrant(send(uri), F8p88PrivateApp.uri("diverso.jpg"))
+    // La concessione appartiene all'altro URI e il solo flag non rende leggibile quello estraneo.
+    val denied = fluidCallerGrant(intent, 10123) { _, _ -> PackageManager.PERMISSION_DENIED }
+    assertFalse(denied(uri))
+    val rejected = runBlocking {
+      FluidShareIn.read(caller, send(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), callerUid = 10123)
+    }
+    assertEquals(FluidShareInProblem.UnsafeUri, (rejected as FluidIncoming.Unsupported).problem)
+    assertEquals("non sicuro", problemText(rejected.problem, FluidShareInLabels()))
+    assertEquals(0, F8p88PrivateApp.queries)
+    assertEquals(0, F8p88PrivateApp.opens)
+  }
+
+  @Test fun whenEveryUriIsUnsafeTheStatusShowsOnlyTheLocalizedRejection() {
+    val state = FluidShareInState(FluidShareInPolicy()).apply {
+      incoming = FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, "content://share.example/private/nota.pdf")
+      phase = FluidShareInPhase.Nothing
+    }
+    assertEquals("Non arrivati: non sicuro", statusText(state, FluidShareInLabels(), failed = false))
+    assertEquals("Not received: not safe", statusText(state, FluidShareInLabels.english(), failed = false))
   }
 
   @Test fun theAuthorityIsNormalizedAndTheRealOwnerDecides() {

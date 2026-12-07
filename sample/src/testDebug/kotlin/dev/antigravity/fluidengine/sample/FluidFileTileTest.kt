@@ -53,7 +53,7 @@ class FluidFileTileTest {
         FluidFileTile("errore.pdf", { open++ }, status = FluidFileStatus.Failed, onRetry = { retry++ }, onRemove = { remove++ })
       }
     }
-    compose.onNodeWithContentDescription("Fattura.pdf, PDF, 1,2 MB, Scaricato").assertExists().performClick()
+    compose.onNodeWithContentDescription("Fattura.pdf, PDF, 1,2\u00A0MB, Scaricato").assertExists().performClick()
     compose.onNodeWithContentDescription("Annulla trasferimento").assertHeightIsAtLeast(48.dp).performClick()
     compose.onNodeWithContentDescription("Riprova").performClick()
     compose.onNodeWithContentDescription("Rimuovi file").performClick()
@@ -127,7 +127,7 @@ class FluidFileTileTest {
     compose.onNodeWithContentDescription("vecchio.pdf, PDF, Da scaricare").performClick()
     assertEquals(1, downloads)
     compose.runOnIdle { ready.value = true }
-    compose.onNodeWithContentDescription("nuovo.apk, Eseguibile o pacchetto, attenzione, 0 B, Scaricato").assertExists()
+    compose.onNodeWithContentDescription("nuovo.apk, Eseguibile o pacchetto, attenzione, 0\u00A0B, Scaricato").assertExists()
     compose.onNodeWithContentDescription("vecchio.pdf, PDF, Da scaricare").assertDoesNotExist()
   }
 

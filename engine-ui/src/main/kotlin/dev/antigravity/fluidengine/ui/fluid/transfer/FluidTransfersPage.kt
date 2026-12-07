@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,6 +73,8 @@ import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivity
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityHostState
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityOutcome
+import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityPlacement
+import dev.antigravity.fluidengine.ui.fluid.activity.activity
 import dev.antigravity.fluidengine.ui.fluid.activity.LocalFluidActivityLabels
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudDownload
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
@@ -609,7 +612,12 @@ fun FluidTransfersPage(
   val review = items.filter { it.state == FluidTransferState.Review }
   val failed = items.filter { it.state == FluidTransferState.Failed }
   val finished = items.filter { it.state.finished }.sortedByDescending { it.finishedAtMillis ?: 0L }
-  FluidScreen(title = title ?: labels.title, modifier = modifier, onBack = onBack) {
+  FluidScreen(
+    title = title ?: labels.title,
+    modifier = modifier,
+    onBack = onBack,
+    toolbar = { activity(placement = FluidActivityPlacement.Trailing) },
+  ) {
     if (items.isEmpty()) {
       item(key = "vuoto") {
         FluidEmptyState(FluidEmptyPreset.Empty, title = labels.empty, detail = labels.emptyDetail)
@@ -712,6 +720,7 @@ private fun FluidTransferRowContent(
   val textMaxLines = if (failureAction == null) 1 else Int.MAX_VALUE
   val accessibility = buildList {
     for (each in fluidTransferAccessibilityActions(item, labels, canOpen = onOpen != null)) {
+      if (item.state == FluidTransferState.Review && each.opens) continue
       add(CustomAccessibilityAction(each.label) { if (each.opens) onOpen?.invoke() else each.run(controls, item.id); true })
     }
     if (failureAction != null) {
@@ -811,7 +820,10 @@ private fun FluidTransferRowContent(
     }
     if (failureAction == null && action != null) {
       Spacer(Modifier.width(8.dp))
-      FluidTransferRowButton(action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id))) {
+      FluidTransferRowButton(
+        action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id)),
+        accessible = item.state == FluidTransferState.Review,
+      ) {
         if (action.opens) onOpen?.invoke() else action.run(controls, item.id)
       }
     }
@@ -824,6 +836,7 @@ private fun FluidTransferRowButton(
   primary: Boolean,
   modifier: Modifier = Modifier,
   textAlign: TextAlign = TextAlign.Center,
+  accessible: Boolean = false,
   onClick: () -> Unit,
 ) {
   FluidButtonWithLabelAlignment(
@@ -832,8 +845,9 @@ private fun FluidTransferRowButton(
     textAlign = textAlign,
     style = if (primary) FluidButtonStyle.Tinted else FluidButtonStyle.Plain,
     size = FluidButtonSize.Small,
-    // TalkBack offre le azioni sulla riga. I tasti visibili servono per il tocco.
-    modifier = Modifier.widthIn(min = 44.dp).then(modifier).clearAndSetSemantics { },
+    // «Controlla» ha un bersaglio suo. Le altre azioni rimangono nel menu di TalkBack della riga.
+    modifier = if (accessible) modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
+    else Modifier.widthIn(min = 44.dp).then(modifier).clearAndSetSemantics { },
   )
 }
 

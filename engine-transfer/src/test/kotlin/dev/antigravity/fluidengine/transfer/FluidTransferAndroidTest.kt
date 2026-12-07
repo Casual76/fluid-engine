@@ -105,7 +105,7 @@ class FluidTransferAndroidTest {
     assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, info.foregroundServiceType)
     val extras = info.notification.extras
     assertEquals("Pampa Notes 2.4", extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
-    assertTrue(extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().startsWith("12,4 MB di 48 MB"))
+    assertTrue(extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString().startsWith("12,4\u00A0MB di 48\u00A0MB"))
     assertEquals(25, extras.getInt(android.app.Notification.EXTRA_PROGRESS))
   }
 
@@ -148,7 +148,7 @@ class FluidTransferAndroidTest {
     assertEquals(FluidLiveKind.Transfer, update.kind)
     assertTrue("chiesto dall'utente: su Android 16 diventa Live Update", update.wantsPromotion)
     assertEquals("Pampa Notes 2.4", update.title)
-    assertEquals("12 MB di 48 MB · ancora 17 s", update.text)
+    assertEquals("12\u00A0MB di 48\u00A0MB · ancora 17 s", update.text)
     assertEquals(0.25f, update.progress!!, 0.001f)
     assertEquals(listOf("Pausa", "Annulla"), update.actions.map { it.label })
     update.actions.forEach { it.onClick() }

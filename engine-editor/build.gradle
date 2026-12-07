@@ -63,4 +63,8 @@ dependencies {
   // Solo per le prove con le bitmap, il Canvas e i file veri di Android, mai in un'app.
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation "androidx.test:core:1.7.0"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

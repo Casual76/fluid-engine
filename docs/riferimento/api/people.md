@@ -14,7 +14,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val PER_CALL` — Buste per chiamata verso una casella, e caselle per chiamata di gruppo (contratto `limits.people`).
   - `const val GROUP_PER_CALL`
   - `const val QR_TTL_MS` — Il QR personale vale 24 ore e una volta (contratto `people.inviteQr`).
-- `class PeopleConfig(val storeVersion: String = OutEnvelope.MIN_STORE, val minStore: String = OutEnvelope.MIN_STORE, val renewalDropsWordsVerification: Boolean = PeoplePolicy.RENEWAL_DROPS_WORDS_VERIFICATION, val autoAcceptQr: Boolean = PeoplePolicy.AUTO_ACCEPT_QR)`
+- `class PeopleConfig(val storeVersion: String = OutEnvelope.MIN_STORE, val minStore: String = OutEnvelope.MIN_STORE, val renewalDropsWordsVerification: Boolean = PeoplePolicy.RENEWAL_DROPS_WORDS_VERIFICATION, val autoAcceptQr: Boolean = PeoplePolicy.AUTO_ACCEPT_QR, val chatSeals: Boolean = false)`
 - `fun interface OutboxScheduler` — Quando riprovare la coda in uscita: lo Store la collega a WorkManager (`PeopleWork`), le prove a niente.
   - `fun requestFlush(delayMillis: Long)`
   - `companion object`
@@ -336,7 +336,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val LETTA_MIA`
   - `val PMX1_FIXED: Set<String>` — I tipi fissati al passo 1 che viaggiano in una PMX1 (in una conversazione o in un gruppo).
   - `val SELF_FIXED: Set<String>` — I tipi fissati al passo 1 delle CDXB a me stesso (per gli altri miei dispositivi).
-  - `val RESERVED: Set<String>` — Nomi presi, forma da fissare (M-26, M-41): finché non c'è, chi li riceve li tratta come sconosciuti.
+  - `val RESERVED: Set<String>` — Nomi presi nel contratto del server (`reserved.pmx1` di `e2e.json`): finché lo Store non li apre, chi li riceve li tratta come sconosciuti. I quattro del sigillo hanno la forma fissata da M-41 ([SEAL_TYPES], F8.115): la ricezione arriva col rito nello Store, e il contratto del server li toglie da qui quando prende i vettori del sigillo.
+  - `const val SIGILLO_PROPOSTA`
+  - `const val SIGILLO_OK`
+  - `const val SIGILLO_VIA`
+  - `const val SIGILLATO`
+  - `val SEAL_TYPES: Set<String>` — F8.115 · M-41 · I tipi del rito della parola e dei messaggi sigillati (§ 2.3, § 3.9), con la forma fissata dai vettori (`chat-seal/vectors.json`). **Mai la parola**: la proposta porta nome, sale, profilo e la prova.
+  - `const val SEALED_TEXT` — `k` di un `sigillato`: `testo` (dentro un `messaggio`) o `file` (dentro un `file`). Serve al backup (§ 4.3).
+  - `const val SEALED_FILE`
+  - `val SEALED_KINDS: Set<String>`
   - `val SEALS: Set<String>` — I sigilli che Mail sa disegnare oggi (`seal.k`). In ricezione un nome nuovo non fa scartare il messaggio.
   - `val FILE_KINDS: Set<String>`
   - `const val ENVELOPE_MAX_BYTES` — Il tetto di **ogni** busta chiusa di un invio, compresa la copia ai miei dispositivi: oltre, `too_large`.
@@ -359,12 +367,18 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun risposta(item: String, app: String, text: String): JsonObject`
   - `fun copia(id: String, at: Long, to: String, m: JsonObject): JsonObject` — La copia di un messaggio che ho mandato, per gli altri miei dispositivi: [to] è la casella dell'altra persona o l'id del gruppo (mai il filo), [m] lo stesso contenuto (nei gruppi l'involucro firmato), [id] e [at] i suoi.
   - `fun lettaMia(id: String, at: Long, to: String, refs: List<ReadRef>): JsonObject` — Ho letto questi messaggi, per gli altri miei dispositivi: da 1 a [READ_MAX] coppie casella (o [ME]) e `mid`.
+  - `fun sigilloProposta(id: String, at: Long, s: String, salt: ByteArray, kdf: PampaSeals.SealKdf, chk: ByteArray): JsonObject` — «Voglio sigillare questa conversazione»: nome [s], [salt], il profilo [kdf] e la prova [chk] di chi propone.
+  - `fun sigilloOk(id: String, at: Long, s: String, chk: ByteArray): JsonObject` — «Ho scritto la stessa parola»: silenziosa (`q: 1`), con la **mia** prova per lo stesso sigillo.
+  - `fun sigilloVia(id: String, at: Long, s: String): JsonObject` — «Annullo la proposta o tolgo il sigillo».
+  - `fun sigillato(id: String, at: Long, s: String, k: String, c: String): JsonObject` — Un messaggio dentro una conversazione sigillata: [c] è il contenuto vero (un `messaggio` o un `file` con lo stesso `id`) chiuso con la chiave del sigillo ([PampaSeals.closeContent]), legato a sigillo, autore e `mid`.
+  - `fun sealedKindOf(inner: JsonObject): String?` — Il `k` che spetta al contenuto vero di un `sigillato`, o `null` se quel tipo non si sigilla.
   - `fun typeOf(content: JsonObject): String?` — Il tipo di un contenuto (`t`), se c'è.
   - `fun isQuiet(content: JsonObject): Boolean` — È una cosa silenziosa (`q: 1`)? Chi non conosce il tipo la butta senza dire niente.
   - `fun midOf(content: JsonObject): String?` — Il `mid` di un contenuto, se è uno di 16 byte.
   - `fun isMid(s: String): Boolean`
   - `fun isBoxOrGroup(s: String): Boolean` — Una casella o l'id di un gruppo: 16 byte in base64url.
   - `fun problem(content: JsonObject): String?` — Cosa non va in un contenuto di un tipo fissato al passo 1, o `null` se va bene. Un tipo che non è fissato (anche riservato) non si controlla qui: è sconosciuto, e lo decide chi riceve (§ 2.2, regola 1). I campi in più si ignorano (regola 2). `condivisione` e `risposta` restano quelle di prima: niente campi comuni obbligatori.
+  - `fun problem(content: JsonObject, seals: Boolean): String?` — F8.115b · Come [problem]; con [seals] controlla anche la forma dei quattro tipi del sigillo ([SEAL_TYPES]). Lo fa solo chi ha il rito acceso (`PeopleConfig.chatSeals`), e solo nelle chat a due, anche per le copie dei miei dispositivi: per tutti gli altri quei nomi sono riservati e la busta resta sconosciuta, come prima di M-41.
   - `fun textProblem(text: String): String?` — Il testo sta nei due tetti (§ 2.3): [TEXT_MAX_CHARS] caratteri **e** [TEXT_MAX_BYTES] in UTF-8.
   - `fun checkWeight(sizes: Collection<Int>)` — Ogni busta chiusa di un invio, compresa la copia, sta sotto [ENVELOPE_MAX_BYTES]? Se no, [ChatTooLarge].
 - `class ChatTooLarge(val bytes: Int) : IllegalArgumentException("busta da $bytes byte, oltre ${ChatTypes.ENVELOPE_MAX_BYTES}")` — Una busta dello stesso invio, copia compresa, supera [ChatTypes.ENVELOPE_MAX_BYTES]: non parte niente (`too_large`).
@@ -601,6 +615,40 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun personForPid(pid: String): Contact?` — Risoluzione interna nella rubrica, fra i contatti accettati e raggiungibili.
   - `fun directCidForChatId(chatId: String): String?` — Converte il filo di trasporto attivo di un contatto esistente nel suo cid stabile.
   - `fun serviceKey(label: String): ByteArray` — Deriva una chiave per un servizio interno allo Store. Non usarla in una risposta del provider.
+
+## `engine-people/people/store/PeopleChatSeals.kt`
+
+- `class PeopleChatSeals(private val people: PeopleClient, private val file: File, private val vault: PersonVault, private val derivations: SealDerivations = SealDerivations.shared, private val profile: () -> SealKdf = { SealKdf.STRONG }, private val clock: () -> Long = System::currentTimeMillis, private val timing: SealRite.Timing = SealRite.Timing.REAL, private val notices: (SealNotice) -> Unit = {})` — F8.115 · M-41 · **Il rito della parola e i sigilli, nello Store** (progetto del canale della Chat, § 3.9, § 1.5, § 1.6).
+  - `data class SealNotice(val cid: String, val event: String, val s: String, val sd: String?, val notify: Boolean)` — Una voce `seal` per Mail: [event] (`proposed`, `active`, `waiting`, `cancelled`, `removed`), il nome, il descrittore chiuso. F8.115d · [sd] manca solo per un sigillo di cui qui non c'è ancora la proposta (una voce `waiting`).
+  - `class Refused(val reason: String) : Exception(reason)` — Un «no» per Mail, col motivo del contratto (§ 1.5).
+  - `sealed interface SendCheck` — Com'è la conversazione per `chat.send`.
+    - `data object Open : SendCheck` — Non è sigillata: il messaggio parte come sempre.
+    - `data class Sealed(val s: String) : SendCheck` — È sigillata e su questo telefono c'è la chiave: il contenuto parte chiuso ([sealOutgoing]).
+    - `data object NeedsWord : SendCheck` — È sigillata e qui la chiave non c'è: `needs_word`, e **non parte niente in chiaro**.
+    - `data object Waiting : SendCheck` — Un sigillo è proposto (D-99), o lo stato è a metà (un «sì» o un messaggio sigillato arrivati senza la proposta, una proposta sostituita che aspetta il suo via): **non parte niente in chiaro**, `chat.send` risponde `not_ready`.
+  - `suspend fun handle(method: String, request: JsonObject?): JsonObject` — `chat.seal.*`: `{ok: true, …}` oppure `{ok: false, reason}`. [request] è quella di Mail; `g` lo controlla M-20.
+  - `suspend fun begin(cid: String, word: String): JsonObject` — «Sigilla questa conversazione» (solo nelle chat a due, D-70). Con la stessa parola della mia proposta in corso ridà lo stesso sigillo; con un'altra ricomincia il rito e la proposta nuova sostituisce la vecchia (che riceve il suo via). Con un sigillo attivo, o accettato a metà, `bad_request`: prima si toglie. La decisione si prende dopo Argon2id, sullo stato di quel momento;
+  - `suspend fun enter(cid: String, s: String, word: String, sd: String?): JsonObject` — La parola per il sigillo [s]. Senza i dati del sigillo su questo telefono serve il descrittore [sd] (dopo un ripristino, o per un sigillo nato prima di questo dispositivo); senza, o con uno che non si apre, `not_ready` **senza scrivere niente**. Al più una prova ogni 2 secondi e 10 l'ora per conversazione (anche dopo «Richiudi» e un riavvio), contata solo quando parte la derivazione, e una derivazione alla volta.
+  - `fun open(cid: String, s: String, items: List<JsonObject>): JsonObject` — Apre forme chiuse di **quel** sigillo, solo se è aperto su questo telefono (altrimenti `needs_word`), al più 20. Ognuna torna col suo riferimento (`cid`, `from`, `mid`, ricostruito) e si apre solo per quello: spostata su un altro messaggio, un altro autore o un altro sigillo resta chiusa e non torna. Ciò che torna è ripulito come § 1.6.
+  - `fun forget(cid: String): JsonObject` — «Richiudi su questo telefono»: questo Store dimentica le chiavi dei sigilli di [cid]. Restano i fatti, il descrittore, il limite sulla parola e i rinvii (le buste sono già pronte). Una derivazione in corso non la riapre. F8.115d · Resta anche la prova attesa delle mie proposte ([Rec.expect]): il «sì» che arriva dopo si controlla ancora e parte la conferma, ma per aprire o scrivere serve di nuovo la parola.
+  - `suspend fun remove(cid: String): JsonObject` — «Togli il sigillo», «Annulla la proposta» o «Rifiuta», per tutti e due: parte `sigillo-via` per il sigillo vivo e per le proposte in attesa, scritto nella coda insieme ai fatti e rimandato per tre giorni. I messaggi vecchi restano sigillati. Una proposta dell'altro che aspettava (il suo via si era perso) si vede.
+  - `fun sendCheck(cid: String): SendCheck` — La conversazione è sigillata? Con la chiave qui il contenuto si chiude; senza, `needs_word`; con un sigillo proposto o lo stato a metà, [SendCheck.Waiting]. In nessuno dei tre casi parte qualcosa in chiaro.
+  - `fun sealOutgoing(cid: String, inner: JsonObject): JsonObject` — Il contenuto vero [inner] (un `messaggio` o un `file`, col suo `id` e la sua ora) chiuso come `sigillato` col sigillo attivo di [cid], legato al sigillo, alla mia casella e al `mid`. [Refused] `needs_word` senza la chiave qui, `not_ready` con un sigillo proposto o lo stato a metà. Un messaggio sigillato fa partire il richiamo (al più una volta al giorno): la mia prova torna a chi l'avesse persa.
+  - `fun stateOf(cid: String): String?` — Lo stato del sigillo mostrato di [cid] su questo dispositivo (`proposed`, `active`, `waiting`, `cancelled`, `removed`), o `null`.
+  - `fun sealOf(cid: String): String?` — Il nome del sigillo mostrato di [cid] su questo dispositivo, in qualunque stato.
+  - `fun isOpenHere(cid: String, s: String): Boolean` — C'è la chiave del sigillo [s] di [cid] su questo telefono?
+  - `fun descriptorOf(cid: String): String?` — Il descrittore chiuso del sigillo mostrato di [cid], come lo porta la voce `seal` (con lo stato di adesso).
+  - `suspend fun flush()` — Manda subito le buste del rito in coda (senza il giro): per M-20 dopo [sealOutgoing] (F8.115d, prima solo per i banchi). Senza rete restano in coda per il prossimo [pump].
+  - `suspend fun receive(event: PeopleEvent): Boolean` — Una busta del rito, un messaggio sigillato o un messaggio in chiaro di una chat a due: dall'altra persona ([PeopleEvent.Message]) o la `copia` di una mia, fatta da un altro mio dispositivo ([PeopleEvent.MyCopy]). Gli altri eventi non la riguardano. Ripetere una busta non cambia l'esito; l'ordine d'arrivo nemmeno.
+  - `suspend fun pump()` — Il giro, da chiamare a ogni giro dello Store: la mia proposta mostrata una volta al giorno fino alla scadenza; l'eco dopo l'attivazione (tre volte, una al giorno); il via dei miei gesti (tre volte, uno al giorno); le voci per lo scadere del tempo; la coda delle buste del rito si svuota.
+  - `fun wipe()` — Uscita o «Ricomincia»: via le chiavi e i fatti dei sigilli da questo dispositivo.
+  - `companion object`
+    - `const val PROPOSED`
+    - `const val ACTIVE`
+    - `const val CANCELLED`
+    - `const val REMOVED`
+    - `const val WAITING`
+    - `const val FILE_NAME` — Il nome del file dei sigilli, accanto agli altri file della persona.
 
 ## `engine-people/people/store/PeopleStore.kt`
 

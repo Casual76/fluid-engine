@@ -421,7 +421,10 @@ fun FluidFileViewer(
       if (outerModal == null) FluidGlassModalHost(modal, backdrop)
     }
   }
-  if (front && !LocalFluidPagePreparing.current) ViewerSystemBars(chromeVisible, photo, sheet = sheet != null, bar = barShade)
+  val pagerOwnsChrome = count > 1 && (coversNavigation || LocalFluidPageBar.current == null)
+  if (front && !LocalFluidPagePreparing.current) {
+    ViewerSystemBars(chromeVisible, photo, sheet = sheet != null, bar = barShade.takeUnless { pagerOwnsChrome })
+  }
 }
 
 /**

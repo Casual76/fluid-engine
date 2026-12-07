@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer.data
 
 import androidx.compose.ui.graphics.ImageBitmap
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoAction
@@ -28,8 +29,8 @@ import java.util.Locale
  *
  * Non sa niente dei tipi della famiglia «data»: vale per i dettagli di ogni famiglia che segue la stessa regola.
  *
- * Il peso sotto il nome si scrive con le parole e la Locale di [settings] (F8.52); `null`: quelle della famiglia «data»
- * installata nel registro, altrimenti quelle di serie.
+ * Il peso sotto il nome usa le unità compatte delle liste, con la Locale di [settings]. Senza impostazioni esplicite
+ * segue quelle della famiglia «data» installata nel registro.
  */
 fun fluidDataViewerInfo(
   document: FluidViewerDocument,
@@ -58,7 +59,8 @@ fun fluidDataViewerInfo(
   }
   // F8.53: senza parole dell'app, quelle della lingua del processo.
   val words = (settings ?: installedDataSettings()).forLanguage(FluidLanguage.current)
-  val size = file.sizeBytes?.let { DataWords.of(words, Locale.getDefault()).size(it) }
+  val locale = words.formatLocaleFor(Locale.getDefault())
+  val size = file.sizeBytes?.takeIf { it >= 0 }?.let { fluidFormatFileSize(it, locale) }
   return FluidViewerInfo(
     file = file,
     subtitle = listOfNotNull(label, size).joinToString(" · ").takeIf { it.isNotEmpty() },

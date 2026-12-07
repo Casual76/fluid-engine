@@ -97,13 +97,13 @@ class F8p36TransferOperationsTest {
     val running = fluidTransferPhrases(item(FluidTransferDirection.Trash, FluidTransferState.Running, 12_000_000L, 48_000_000L,
       30, 120), labels)
     assertEquals("Eliminazione · 25%", running.status)
-    assertEquals("30 di 120 file · 12 MB di 48 MB", running.amount)
+    assertEquals("30 di 120 file · 12\u00A0MB di 48\u00A0MB", running.amount)
     assertEquals("Eliminazione", fluidTransferRunningPrefix(item(FluidTransferDirection.Trash, FluidTransferState.Running), labels))
-    assertEquals("Ripristino completato · 12 file · 48 MB",
+    assertEquals("Ripristino completato · 12 file · 48\u00A0MB",
       line(FluidTransferDirection.Restore, FluidTransferState.Completed, 48_000_000L, 48_000_000L, 12, 12))
     assertEquals("Svuotamento completato · 1 file",
       line(FluidTransferDirection.EmptyTrash, FluidTransferState.Completed, filesDone = 1, filesTotal = 1))
-    assertEquals("Protezione · In pausa · 2 di 5 file · 12,7 MB di 48 MB",
+    assertEquals("Protezione · In pausa · 2 di 5 file · 12,7\u00A0MB di 48\u00A0MB",
       line(FluidTransferDirection.Protect, FluidTransferState.Paused, 12_700_000L, 48_000_000L, 2, 5))
     assertEquals("Pubblicazione · In coda", line(FluidTransferDirection.Publish, FluidTransferState.Queued))
     assertEquals("Taglio non riuscito · Il file è danneggiato",

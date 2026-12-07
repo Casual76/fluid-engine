@@ -273,7 +273,7 @@ class F8p10ShareUiTest {
     waitForTag(FluidShareSheetTags.Problem)
     val text = compose.onAllNodesWithText("troppo grande", substring = true).fetchSemanticsNodes().single()
       .config.getOrNull(SemanticsProperties.Text)!!.joinToString()
-    assertTrue(text, text.contains("4 KB") && text.contains("al massimo 1 KB"))
+    assertTrue(text, text.contains("4\u00A0KB") && text.contains("al massimo 1\u00A0KB"))
     assertTrue("niente copiato", FluidShareFiles.root(context).walkTopDown().none { it.isFile && it.name == "Video.mp4" })
   }
 

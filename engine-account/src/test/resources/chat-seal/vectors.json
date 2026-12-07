@@ -1,0 +1,124 @@
+{
+  "about": "F8.115 · M-41 · Vettori dei sigilli della Chat, fatti con Node v24.15.0 (OpenSSL 3.5.5): sigilli-vettori.mjs nella consegna. Tutti i byte sono di prova.",
+  "rfc9106": {
+    "password": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+    "salt": "AgICAgICAgICAgICAgICAg",
+    "secret": "AwMDAwMDAwM",
+    "ad": "BAQEBAQEBAQEBAQE",
+    "m": 32,
+    "t": 3,
+    "p": 4,
+    "tag": "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+  },
+  "words": [
+    {
+      "raw": "Nuvola, ARANCIONE!",
+      "clean": "nuvola arancione"
+    },
+    {
+      "raw": "  Perché   la luna è così  alta?? ",
+      "clean": "perche la luna e cosi alta"
+    },
+    {
+      "raw": "Ça va très BIEN",
+      "clean": "ca va tres bien"
+    },
+    {
+      "raw": "l'àncora, 42!",
+      "clean": "l ancora 42"
+    },
+    {
+      "raw": "Ünïcödé — ok",
+      "clean": "unicode ok"
+    },
+    {
+      "raw": "ab!",
+      "clean": "ab"
+    },
+    {
+      "raw": "...",
+      "clean": ""
+    }
+  ],
+  "seal": {
+    "word": "Nuvola, ARANCIONE!",
+    "clean": "nuvola arancione",
+    "s": "EBESExQVFhcYGRobHB0eHw",
+    "salt": "ICEiIyQlJicoKSorLC0uLw",
+    "boxes": [
+      "WA9UI88IdFO5AlweUXvA0w",
+      "dmCsVYsJ7bZRZOOqYTAbTw"
+    ],
+    "alessio": "WA9UI88IdFO5AlweUXvA0w",
+    "marco": "dmCsVYsJ7bZRZOOqYTAbTw",
+    "profiles": {
+      "forte": {
+        "kdf": {
+          "alg": "argon2id",
+          "v": 19,
+          "m": 65536,
+          "t": 3,
+          "p": 2
+        },
+        "K": "zUFkXK6IdKnuRjZoNcThsF1h6VFotin4x-B_orJJfng",
+        "sealKey": "OQUFUygMkT8KLuaYCodKnR-CsX8s_dDT0ZL1dNBDer8",
+        "chk": {
+          "WA9UI88IdFO5AlweUXvA0w": "8U3h2rI4H_6Y-aK9_qY73t9iGkq0KmvnOe-sUCsBCGo",
+          "dmCsVYsJ7bZRZOOqYTAbTw": "r8AX15F0mbEfVy5kflk8iSRGzwmDYP7HaKHKv5LW-2M"
+        },
+        "gem": "DOzFIjxUIl4"
+      },
+      "leggero": {
+        "kdf": {
+          "alg": "argon2id",
+          "v": 19,
+          "m": 32768,
+          "t": 3,
+          "p": 2
+        },
+        "K": "gtV31RF8g8-V0gXmyIA_WWkTLSaHibH1pQ9c7e2tKKk",
+        "sealKey": "KCfNB6NyYdEaOcxVpxNk-r3t_Kpc4Cq-F2oFn4u-iAw",
+        "chk": {
+          "WA9UI88IdFO5AlweUXvA0w": "UMHGnQuYt7wloiFn8RiPcnmstexm-ZmL4ahPe3RK-LQ",
+          "dmCsVYsJ7bZRZOOqYTAbTw": "rm2Q4ur2kFrmFPqjQ0b1UdiF5ylBzgB3XYo87e5fGXg"
+        },
+        "gem": "lx-K8Fls4i0"
+      },
+      "altraParola": {
+        "word": "nuvola azzurra",
+        "gem": "tvwMU7y0YNQ",
+        "chkAlessio": "0ZzRabsPjywymkL8jrNpIfkh44eshSSLIqv9UYNLYYU"
+      }
+    }
+  },
+  "contents": {
+    "proposta": "{\"t\":\"sigillo-proposta\",\"v\":1,\"id\":\"0NHS09TV1tfY2drb3N3e3w\",\"at\":1764900000000,\"s\":\"EBESExQVFhcYGRobHB0eHw\",\"salt\":\"ICEiIyQlJicoKSorLC0uLw\",\"kdf\":{\"alg\":\"argon2id\",\"v\":19,\"m\":65536,\"t\":3,\"p\":2},\"chk\":\"8U3h2rI4H_6Y-aK9_qY73t9iGkq0KmvnOe-sUCsBCGo\"}",
+    "ok": "{\"t\":\"sigillo-ok\",\"v\":1,\"id\":\"4OHi4-Tl5ufo6err7O3u7w\",\"at\":1764900060000,\"q\":1,\"s\":\"EBESExQVFhcYGRobHB0eHw\",\"chk\":\"r8AX15F0mbEfVy5kflk8iSRGzwmDYP7HaKHKv5LW-2M\"}",
+    "via": "{\"t\":\"sigillo-via\",\"v\":1,\"id\":\"8PHy8_T19vf4-fr7_P3-_w\",\"at\":1764990000000,\"s\":\"EBESExQVFhcYGRobHB0eHw\"}",
+    "inner": "{\"t\":\"messaggio\",\"v\":1,\"id\":\"MDEyMzQ1Njc4OTo7PD0-Pw\",\"at\":1764900120000,\"text\":\"Solo per noi due.\"}",
+    "contentNonce": "QEFCQ0RFRkdISUpL",
+    "sigillato": "{\"t\":\"sigillato\",\"v\":1,\"id\":\"MDEyMzQ1Njc4OTo7PD0-Pw\",\"at\":1764900120000,\"s\":\"EBESExQVFhcYGRobHB0eHw\",\"k\":\"testo\",\"c\":\"QEFCQ0RFRkdISUpLR59LBOfPaPTmEWajG0QegUEsIlD_x2Os7eBILz-eIo9--OOiNSB_6hvEP5eOtsM5Hsf_SMsCxp6Ne86RoocFP2BG_V9AcSOD_HP0jyb7GiA-dDmE0gZtrUv7SyyjdfAqmBueTxS1GsEh5hp0BuuruHewwA\"}"
+  },
+  "descriptor": {
+    "idSecret": "UFFSU1RVVldYWVpbXF1eX2BhYmNkZWZnaGlqa2xtbm8",
+    "descriptorKey": "TJw4Y1xyYmkx5GRRz9YiAcwwAS_HfCXVOH9vPbjDTeI",
+    "cid": "cHFyc3R1dnd4eXp7fH1-fw",
+    "plain": "{\"v\":1,\"s\":\"EBESExQVFhcYGRobHB0eHw\",\"salt\":\"ICEiIyQlJicoKSorLC0uLw\",\"kdf\":{\"alg\":\"argon2id\",\"v\":19,\"m\":65536,\"t\":3,\"p\":2},\"a\":[\"WA9UI88IdFO5AlweUXvA0w\",\"dmCsVYsJ7bZRZOOqYTAbTw\"],\"chk\":[{\"a\":\"WA9UI88IdFO5AlweUXvA0w\",\"chk\":\"8U3h2rI4H_6Y-aK9_qY73t9iGkq0KmvnOe-sUCsBCGo\"},{\"a\":\"dmCsVYsJ7bZRZOOqYTAbTw\",\"chk\":\"r8AX15F0mbEfVy5kflk8iSRGzwmDYP7HaKHKv5LW-2M\"}]}",
+    "nonce": "gIGCg4SFhoeIiYqL",
+    "sd": "AYCBgoOEhYaHiImKi07CNg8lpNJJzwlyzh6RnDD4_NzpHEmgTy_DJKdGhJwPLpZ9ZhfH9JAPYPMXnNjNavtmODjHY4QpWwhvHvm-cMEozXpbaHE1ZhCh9-Pce-3Ki9gbBLXpuJImBIjpeISZ1rDrasVEl4xJwK7zeMU-yCYzv0lvRktFAtjaDWlCSZuRY07O05n7QdIZmBMzJUB1p_q_F0pVv2zDtss3Vokr6B4Rmj_4leJPlKbzfDJJAOdMICV-nQC50bsKcNbOg8VezbeI0MN21tM1ynp7EIRkGSKeljEmkUrg2gQ8Q_15pjqQeqzNIOX1iHWki9IEp8csARd1Z8rfq1uhUgscmHVsFfGG6D4EHb3viqun_7AC-bcymcNsi_-oohTC-z_MIiZyCbsIANFnw2vFRrCnbmnt6BgBkBfkizihLGPqKWaVreQkEMrCR-piClXvnmrGQMlkpeF7H6QDJ5S8gSQTizZpIpKpXaH8pzI59pWfy6HyD5sD",
+    "halfPlain": "{\"v\":1,\"s\":\"EBESExQVFhcYGRobHB0eHw\",\"salt\":\"ICEiIyQlJicoKSorLC0uLw\",\"kdf\":{\"alg\":\"argon2id\",\"v\":19,\"m\":65536,\"t\":3,\"p\":2},\"a\":[\"WA9UI88IdFO5AlweUXvA0w\",\"dmCsVYsJ7bZRZOOqYTAbTw\"],\"chk\":[{\"a\":\"WA9UI88IdFO5AlweUXvA0w\",\"chk\":\"8U3h2rI4H_6Y-aK9_qY73t9iGkq0KmvnOe-sUCsBCGo\"}]}",
+    "halfNonce": "jI2Oj5CRkpOUlZaX",
+    "half": "AYyNjo-QkZKTlJWWl6jz_mqHr8yIZc1lSB5XrdyqKpn5dd30VinuaN2BaKHNX-BO074jlMtX63JlJQHIyJ5nXZKG5fkLAYOFxsRtEKmI2PodsG2q2U9ayn69aWz-uoRyOT5KnNcjfviTTWd7chp-sBfAr2FufeA8H8xfsiXooI6QXcrakHbVXoncsN6eFC-WUuj26Q8wF2AacRQywuRpymw5gYVgIiLCS4aKo5ttBNqHVkQTD6cTrf3eXH8Rb_A9PrXNl16CtI4Zf4VI11iZXDpuWm3DYris2_G1Yofs9r0UIxof6tWcu4rnBlc6Z2WnLH5E0UgLi7c2z1u7F0lMzxpnFB18nJsrQsTmoJM-Uj4cHfOf2SCt9J-PMD5nuhoUfbAHceX64ObvxQ"
+  },
+  "seeds": {
+    "chatKey": "kJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq8",
+    "mid": "MDEyMzQ1Njc4OTo7PD0-Pw",
+    "direct": "3816090938342102939",
+    "group": "sLGys7S1tre4ubq7vL2-vw",
+    "n": "wMHCw8TFxsc",
+    "groupMid": "YGFiY2RlZmdoaWprbG1ubw",
+    "author": "WA9UI88IdFO5AlweUXvA0w",
+    "groupWithN": "5548524996895643676",
+    "groupWithoutN": "214320054745918930"
+  }
+}

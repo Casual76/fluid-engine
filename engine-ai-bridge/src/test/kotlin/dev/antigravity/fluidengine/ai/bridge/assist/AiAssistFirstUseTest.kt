@@ -113,7 +113,7 @@ class AiAssistFirstUseTest {
 
   @Test fun `Riprova - solo dove la stessa domanda puo' andare, mai per non autorizzata`() {
     val again = setOf(AiAssistError.Timeout, AiAssistError.Interrupted, AiAssistError.Failed, AiAssistError.Busy, AiAssistError.LimitReached, AiAssistError.ConsentRequired)
-    val never = setOf(AiAssistError.NotAuthorized, AiAssistError.NotInstalled, AiAssistError.NeedsUpdate, AiAssistError.NotReady, AiAssistError.TooLarge, AiAssistError.Cancelled)
+    val never = setOf(AiAssistError.NotAuthorized, AiAssistError.NotInstalled, AiAssistError.NeedsUpdate, AiAssistError.NotReady, AiAssistError.TooLarge, AiAssistError.Cancelled, AiAssistError.ImportUnsupported)
     // F9.13: i codici dei file. Si riprova con un indirizzo nuovo solo se il file non si e' aperto o e' cambiato; gli altri
     // chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
     val fileAgain = setOf(AiAssistError.FileUnreadable, AiAssistError.FileChanged)

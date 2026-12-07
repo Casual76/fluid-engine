@@ -3,6 +3,9 @@ package dev.antigravity.fluidengine.account.testing
 import dev.antigravity.fluidengine.account.chat.ChatBackupIndex
 import dev.antigravity.fluidengine.account.chat.ChatBackupPiece
 import dev.antigravity.fluidengine.account.chat.ChatBody
+import dev.antigravity.fluidengine.account.chat.ChatDeliveryState
+import dev.antigravity.fluidengine.account.chat.ChatFileDraft
+import dev.antigravity.fluidengine.account.chat.ChatFileKind
 import dev.antigravity.fluidengine.account.AccountChatCapabilities
 import dev.antigravity.fluidengine.account.chat.ChatGroup
 import dev.antigravity.fluidengine.account.chat.ChatGroupChange
@@ -16,6 +19,7 @@ import dev.antigravity.fluidengine.account.chat.ChatRefusal
 import dev.antigravity.fluidengine.account.chat.ChatSealedItem
 import dev.antigravity.fluidengine.account.chat.ChatSettingsChange
 import dev.antigravity.fluidengine.account.chat.ChatWire
+import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -561,9 +565,13 @@ abstract class ChatSealContract : ChatContractTest() {
   @Test
   fun `S03 su un telefono nuovo col descrittore - si apre con la parola giusta, anche senza il contatto`() = scenario {
     ready()
-    val (_, cid) = contact()
+    val (pid, cid) = contact()
     val s = scene.sealActiveElsewhere(cid, "parola del rito")
-    val sd = drain().filterIsInstance<ChatItem.Seal>().single().sd!!
+    scene.incomingSealed(cid, pid, s, "dal backup")
+    val before = drain()
+    val sd = before.filterIsInstance<ChatItem.Seal>().single().sd!!
+    // F8.115b · Mail tiene nel backup la forma chiusa del messaggio, col suo riferimento.
+    val kept = before.filterIsInstance<ChatItem.Message>().single()
     scene.wipeStoreData()
     scene.signIn()
     scene.grant()
@@ -571,6 +579,9 @@ abstract class ChatSealContract : ChatContractTest() {
     assertFalse(chats.sealEnter(cid, s, "sbagliata", sd).ok().match)
     h.clock.advanceSeconds(2)
     assertTrue(chats.sealEnter(cid, s, "parola del rito", sd).ok().match)
+    // Il contatto qui non c'è, ma il messaggio dell'altra persona si apre lo stesso.
+    val opened = chats.sealOpen(cid, s, listOf(ChatSealedItem(kept.ref, (kept.body as ChatMessageBody.Sealed).c))).ok()
+    assertEquals("dal backup", (opened.items.single().body as ChatMessageBody.Text).text)
   }
 
   @Test
@@ -602,8 +613,14 @@ abstract class ChatSealContract : ChatContractTest() {
     val (_, cid) = contact()
     val winner = scene.bothProposeSeal(cid, "mia parola", "sua parola")
     val events = drain().filterIsInstance<ChatItem.Seal>()
-    assertTrue(events.any { it.event == "cancelled" && it.s != winner })
+    // F8.115c · La mia è partita comunque: se ha vinto la sua, la mia riceve `cancelled` e la sua `proposed`; se ha vinto
+    // la mia, la sua qui non si è mai vista e non riceve voci.
+    val mineWon = scene.sealLog.contains("proposta:$winner")
+    if (!mineWon) assertTrue(events.any { it.event == "cancelled" && it.s != winner })
     assertTrue(events.none { it.event == "cancelled" && it.s == winner })
+    assertTrue(events.filter { it.event == "proposed" }.all { it.s == winner })
+    // C1 (D-99): mentre la proposta aspetta, niente parte in chiaro.
+    assertEquals(ChatRefusal.NOT_READY, chats.send(cid, mid(), ChatBody("in chiaro?")).refusal())
   }
 
   @Test
@@ -646,6 +663,284 @@ abstract class ChatSealContract : ChatContractTest() {
     assertTrue(chats.sealOpen(cid, s, listOf(moved)).ok().items.isEmpty())
     val gcid = scene.addGroup("4F", listOf(pid))
     assertEquals(ChatRefusal.BAD_REQUEST, chats.sealBegin(gcid, "nuvola").refusal())
+  }
+
+  @Test
+  fun `S09 il descrittore e' chiuso - Mail non lo legge e non lo falsifica, e vale solo per la sua conversazione`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val (_, other) = contact()
+    val s = scene.sealActiveElsewhere(cid, "parola del rito")
+    val sd = drain().filterIsInstance<ChatItem.Seal>().single().sd!!
+    // Dentro non si legge niente: né il nome, né la conversazione.
+    val bytes = unb64(sd)!!.toString(Charsets.ISO_8859_1)
+    assertFalse(bytes.contains(s) || bytes.contains(cid))
+    // Un telefono nuovo, senza i dati del sigillo: conta solo il descrittore.
+    scene.wipeStoreData()
+    scene.signIn()
+    scene.grant()
+    chats.hello().ok()
+    // Uno fatto a mano con la prova di una parola scelta da Mail, o quello di un'altra conversazione, non porta i dati
+    // del sigillo: `not_ready`, come senza descrittore, e nessun `match`.
+    val forged = b64("sd1|$s|$cid|${sealProof("mia parola", s)}".toByteArray())
+    assertEquals(ChatRefusal.NOT_READY, chats.sealEnter(cid, s, "mia parola", forged).refusal())
+    h.clock.advanceSeconds(2)
+    assertEquals(ChatRefusal.NOT_READY, chats.sealEnter(other, s, "parola del rito", sd).refusal())
+    h.clock.advanceSeconds(2)
+    assertTrue(chats.sealEnter(cid, s, "parola del rito", sd).ok().match)
+  }
+
+  @Test
+  fun `S10 con un sigillo attivo il rito non ricomincia - prima si toglie`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val s = chats.sealBegin(cid, "nuvola").ok().s
+    scene.peerAcceptsSeal(cid, "nuvola")
+    drain()
+    assertEquals(ChatRefusal.BAD_REQUEST, chats.sealBegin(cid, "un'altra parola").refusal())
+    assertEquals(listOf("proposta:$s"), scene.sealLog.filter { it.startsWith("proposta:") })
+    chats.sealRemove(cid).ok()
+    assertTrue(chats.sealBegin(cid, "un'altra parola").ok().s != s)
+  }
+
+  @Test
+  fun `S11 una proposta che nessuno completa scade dopo 7 giorni, la mia e quella dell'altro`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val (_, other) = contact()
+    val mine = chats.sealBegin(cid, "nuvola").ok().s
+    val theirs = scene.peerProposesSeal(other, "la sua parola")
+    drain()
+    h.clock.advanceDays(6)
+    assertTrue(drain().filterIsInstance<ChatItem.Seal>().none { it.event == "cancelled" })
+    h.clock.advanceDays(1)
+    val ended = drain().filterIsInstance<ChatItem.Seal>().filter { it.event == "cancelled" }
+    assertEquals(setOf(mine, theirs), ended.map { it.s }.toSet())
+  }
+
+  @Test
+  fun `S12 il contenuto chiuso non si legge e non si cambia - un byte diverso no, e il mio da un altro dispositivo si apre come mio`() = scenario {
+    ready()
+    val (pid, cid) = contact()
+    val s = chats.sealBegin(cid, "nuvola").ok().s
+    scene.peerAcceptsSeal(cid, "nuvola")
+    scene.incomingSealed(cid, pid, s, "solo per noi due")
+    scene.incomingSealed(cid, ChatRef.ME, s, "dal mio tablet")
+    val (theirs, mine) = drain().filterIsInstance<ChatItem.Message>()
+    val c = (theirs.body as ChatMessageBody.Sealed).c
+    // Mail vede solo byte chiusi: né il testo, né il sigillo, né il messaggio.
+    val raw = unb64(c)!!.toString(Charsets.ISO_8859_1)
+    assertFalse(raw.contains("solo per noi") || raw.contains(s) || raw.contains(theirs.ref.mid))
+    // Un byte cambiato, in qualunque punto, e il contenuto non torna.
+    val bytes = unb64(c)!!
+    for (i in listOf(0, bytes.size / 2, bytes.size - 1)) {
+      val bad = bytes.copyOf().also { it[i] = (it[i].toInt() xor 1).toByte() }
+      assertTrue("byte $i", chats.sealOpen(cid, s, listOf(ChatSealedItem(theirs.ref, b64(bad)))).ok().items.isEmpty())
+    }
+    // Un mio messaggio scritto da un altro mio dispositivo si apre come mio, e solo come mio.
+    val myC = (mine.body as ChatMessageBody.Sealed).c
+    val opened = chats.sealOpen(cid, s, listOf(ChatSealedItem(mine.ref, myC))).ok().items.single()
+    assertEquals("dal mio tablet", (opened.body as ChatMessageBody.Text).text)
+    assertTrue(chats.sealOpen(cid, s, listOf(ChatSealedItem(mine.ref.copy(from = pid), myC))).ok().items.isEmpty())
+  }
+
+  @Test
+  fun `S13 un sigillo vecchio riaperto per i suoi messaggi non prende il posto di quello attivo`() = scenario {
+    ready()
+    val (pid, cid) = contact()
+    val first = chats.sealBegin(cid, "prima parola").ok()
+    scene.peerAcceptsSeal(cid, "prima parola")
+    scene.incomingSealed(cid, pid, first.s, "dal primo sigillo")
+    val old = drain().filterIsInstance<ChatItem.Message>().single()
+    chats.sealRemove(cid).ok()
+    val second = scene.peerProposesSeal(cid, "seconda parola")
+    h.clock.advanceSeconds(2)
+    assertTrue(chats.sealEnter(cid, second, "seconda parola").ok().match)
+    drain()
+    // «Richiudi»: vanno via le chiavi di tutti e due. Poi Mail riapre il primo, col suo descrittore, per i messaggi di prima.
+    chats.sealForget(cid).ok()
+    h.clock.advanceSeconds(2)
+    assertTrue(chats.sealEnter(cid, first.s, "prima parola", first.sd).ok().match)
+    val opened = chats.sealOpen(cid, first.s, listOf(ChatSealedItem(old.ref, (old.body as ChatMessageBody.Sealed).c))).ok()
+    assertEquals("dal primo sigillo", (opened.items.single().body as ChatMessageBody.Text).text)
+    // Il sigillo di adesso resta il secondo, e qui è richiuso: niente parte in chiaro, e «Togli» toglie quello.
+    assertEquals(ChatRefusal.NEEDS_WORD, chats.send(cid, mid(), ChatBody("in chiaro?")).refusal())
+    chats.sealRemove(cid).ok()
+    assertEquals(listOf("removed"), drain().filterIsInstance<ChatItem.Seal>().filter { it.s == second }.map { it.event })
+  }
+
+  @Test
+  fun `S14 un sigillo tolto, ripristinato col descrittore della sua ultima voce, non torna attivo`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val s = chats.sealBegin(cid, "nuvola").ok().s
+    scene.peerAcceptsSeal(cid, "nuvola")
+    chats.sealRemove(cid).ok()
+    val sd = drain().filterIsInstance<ChatItem.Seal>().last { it.s == s }.sd!!
+    // Un telefono nuovo: la rubrica torna, i dati del sigillo no. Mail ha il descrittore dell'ultima voce.
+    scene.wipeStoreData()
+    ready()
+    assertEquals(cid, contact().second)
+    assertTrue(chats.sealEnter(cid, s, "nuvola", sd).ok().match)
+    // La chiave serve ai messaggi vecchi; il sigillo resta tolto: richiuso qui, i messaggi partono come sempre.
+    chats.sealForget(cid).ok()
+    chats.send(cid, mid(), ChatBody("di nuovo in chiaro")).ok()
+  }
+
+  @Test
+  fun `S15 una proposta in corso - niente parte in chiaro, per chi propone e per chi riceve (D-99)`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val (_, other) = contact()
+    chats.sealBegin(cid, "nuvola").ok()
+    assertEquals(ChatRefusal.NOT_READY, chats.send(cid, mid(), ChatBody("in chiaro?")).refusal())
+    if (AccountChatCapabilities.FILES in h.capabilities) {
+      val draft = ChatFileDraft(cid, mid(), ChatFileKind.FILE, "compiti.pdf", "application/pdf", 4)
+      assertEquals(ChatRefusal.NOT_READY, chats.prepareFile(draft).refusal())
+    }
+    scene.peerProposesSeal(other, "la sua parola")
+    assertEquals(ChatRefusal.NOT_READY, chats.send(other, mid(), ChatBody("in chiaro?")).refusal())
+    // «Annulla»: la proposta finisce e i messaggi tornano a partire in chiaro.
+    chats.sealRemove(cid).ok()
+    chats.send(cid, mid(), ChatBody("di nuovo in chiaro")).ok()
+  }
+
+  @Test
+  fun `S16 un messaggio in chiaro dove la chat e' sigillata - la prova si rimanda, al piu' una volta l'ora`() = scenario {
+    ready()
+    val (pid, cid) = contact()
+    val s = scene.peerProposesSeal(cid, "nuvola")
+    assertTrue(chats.sealEnter(cid, s, "nuvola").ok().match)
+    assertEquals(1, scene.sealLog.count { it == "ok:$s" })
+    scene.incoming(cid, pid, "in chiaro")
+    drain()
+    assertEquals("il richiamo", 2, scene.sealLog.count { it == "ok:$s" })
+    scene.incoming(cid, pid, "ancora in chiaro")
+    drain()
+    assertEquals("non due volte nella stessa ora", 2, scene.sealLog.count { it == "ok:$s" })
+    h.clock.advanceSeconds(3_600)
+    scene.incoming(cid, pid, "dopo un'ora")
+    drain()
+    assertEquals(3, scene.sealLog.count { it == "ok:$s" })
+  }
+
+  @Test
+  fun `S17 dopo l'attivazione la mia proposta si rimanda uguale, fino a 3 volte, una al giorno`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val s = chats.sealBegin(cid, "nuvola").ok().s
+    scene.peerAcceptsSeal(cid, "nuvola")
+    assertEquals("active", drain().filterIsInstance<ChatItem.Seal>().single().event)
+    repeat(5) { h.clock.advanceDays(1) }
+    assertEquals("la proposta e tre echi", 4, scene.sealLog.count { it == "proposta:$s" })
+    assertTrue(drain().filterIsInstance<ChatItem.Seal>().isEmpty())
+  }
+
+  @Test
+  fun `S18 il via di Togli si rimanda fino a 3 volte, uno al giorno`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val s = chats.sealBegin(cid, "nuvola").ok().s
+    scene.peerAcceptsSeal(cid, "nuvola")
+    chats.sealRemove(cid).ok()
+    assertEquals(1, scene.sealLog.count { it == "via:$s" })
+    repeat(5) { h.clock.advanceDays(1) }
+    assertEquals(4, scene.sealLog.count { it == "via:$s" })
+    chats.send(cid, mid(), ChatBody("in chiaro")).ok()
+  }
+
+  @Test
+  fun `S19 un file preparato prima di una proposta non parte in chiaro, e un commit gia' fatto risponde uguale (D-99)`() = scenario {
+    ready()
+    if (AccountChatCapabilities.FILES !in h.capabilities) return@scenario
+    val (_, cid) = contact()
+    val bytes = "compiti".toByteArray()
+    val sha = sha256(bytes)
+    val size = bytes.size.toLong()
+    val sent = chats.prepareFile(ChatFileDraft(cid, mid(), ChatFileKind.FILE, "prima.pdf", "application/pdf", size)).ok()
+    chats.write(sent.ticket) { it.write(bytes) }.ok()
+    assertEquals(ChatDeliveryState.QUEUED, chats.commitFile(sent.ref, sent.attempt, size, sha).ok())
+    val held = chats.prepareFile(ChatFileDraft(cid, mid(), ChatFileKind.FILE, "dopo.pdf", "application/pdf", size)).ok()
+    chats.write(held.ticket) { it.write(bytes) }.ok()
+    chats.sealBegin(cid, "nuvola").ok()
+    assertEquals(ChatRefusal.NOT_READY, chats.commitFile(held.ref, held.attempt, size, sha).refusal())
+    // La risposta del primo `commit` persa: ripetuto, risponde come allora.
+    assertEquals(ChatDeliveryState.QUEUED, chats.commitFile(sent.ref, sent.attempt, size, sha).ok())
+  }
+
+  @Test
+  fun `S20 un messaggio in chiaro dove la chat e' sigillata porta unsealed true, gli altri no`() = scenario {
+    ready()
+    val (pid, cid) = contact()
+    scene.incoming(cid, pid, "prima del sigillo")
+    assertFalse(drain().filterIsInstance<ChatItem.Message>().single().unsealed)
+    val s = scene.peerProposesSeal(cid, "nuvola")
+    assertTrue(chats.sealEnter(cid, s, "nuvola").ok().match)
+    drain()
+    scene.incoming(cid, pid, "in chiaro")
+    assertTrue(drain().filterIsInstance<ChatItem.Message>().single().unsealed)
+    scene.incomingSealed(cid, pid, s, "sigillato")
+    assertFalse(drain().filterIsInstance<ChatItem.Message>().single().unsealed)
+  }
+
+  @Test
+  fun `S21 un messaggio sigillato senza la proposta - voce waiting senza sd, e Togli la chiude`() = scenario {
+    ready()
+    val (pid, cid) = contact()
+    val s = PampaBase64.encode(ByteArray(16) { (it * 7 + 3).toByte() })
+    scene.incomingSealed(cid, pid, s, "prima della proposta")
+    val waiting = drain().filterIsInstance<ChatItem.Seal>().single()
+    assertEquals(ChatWire.SealEvent.WAITING, waiting.event)
+    assertEquals(s, waiting.s)
+    assertNull(waiting.sd)
+    assertEquals(ChatRefusal.NOT_READY, chats.send(cid, mid(), ChatBody("in chiaro?")).refusal())
+    chats.sealRemove(cid).ok()
+    val end = drain().filterIsInstance<ChatItem.Seal>().single()
+    assertEquals(s, end.s)
+    assertTrue(end.event, end.event == ChatWire.SealEvent.REMOVED || end.event == ChatWire.SealEvent.CANCELLED)
+    chats.send(cid, mid(), ChatBody("di nuovo in chiaro")).ok()
+  }
+
+  @Test
+  fun `S22 il descrittore tolto di un sigillo gia' noto qui porta il via`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val s = chats.sealBegin(cid, "nuvola").ok().s
+    scene.peerAcceptsSeal(cid, "nuvola")
+    val active = drain().filterIsInstance<ChatItem.Seal>().single { it.s == s }.sd!!
+    chats.sealRemove(cid).ok()
+    val removed = drain().filterIsInstance<ChatItem.Seal>().last { it.s == s }.sd!!
+    // Un telefono nuovo: Mail ripristina prima col descrittore vecchio (attivo), poi con quello dell'ultima voce.
+    scene.wipeStoreData()
+    ready()
+    assertEquals(cid, contact().second)
+    assertTrue(chats.sealEnter(cid, s, "nuvola", active).ok().match)
+    assertEquals("active", drain().filterIsInstance<ChatItem.Seal>().last { it.s == s }.event)
+    h.clock.advanceSeconds(2)
+    assertTrue(chats.sealEnter(cid, s, "nuvola", removed).ok().match)
+    assertEquals("removed", drain().filterIsInstance<ChatItem.Seal>().last { it.s == s }.event)
+    chats.sealForget(cid).ok()
+    chats.send(cid, mid(), ChatBody("di nuovo in chiaro")).ok()
+  }
+
+  @Test
+  fun `S23 il descrittore attivo di un sigillo gia' noto qui come proposto lo attiva`() = scenario {
+    ready()
+    val (_, cid) = contact()
+    val start = chats.sealBegin(cid, "nuvola").ok()
+    scene.peerAcceptsSeal(cid, "nuvola")
+    val active = drain().filterIsInstance<ChatItem.Seal>().single { it.s == start.s }.sd!!
+    scene.wipeStoreData()
+    ready()
+    assertEquals(cid, contact().second)
+    // Prima col descrittore della risposta a `begin` (proposto): il sigillo qui è noto, e aspetta.
+    assertTrue(chats.sealEnter(cid, start.s, "nuvola", start.sd).ok().match)
+    assertEquals(ChatRefusal.NOT_READY, chats.send(cid, mid(), ChatBody("in chiaro?")).refusal())
+    h.clock.advanceSeconds(2)
+    assertTrue(chats.sealEnter(cid, start.s, "nuvola", active).ok().match)
+    assertEquals("active", drain().filterIsInstance<ChatItem.Seal>().last { it.s == start.s }.event)
+    chats.sealForget(cid).ok()
+    assertEquals(ChatRefusal.NEEDS_WORD, chats.send(cid, mid(), ChatBody("in chiaro?")).refusal())
   }
 }
 

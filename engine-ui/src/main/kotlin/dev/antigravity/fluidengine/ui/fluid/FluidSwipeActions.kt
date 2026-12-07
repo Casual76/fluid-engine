@@ -44,7 +44,7 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.lerp
@@ -54,7 +54,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorPainter
@@ -86,6 +85,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
@@ -96,6 +96,7 @@ import kotlin.math.abs
 import kotlin.math.atanh
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import kotlin.math.sign
 import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
@@ -106,10 +107,7 @@ import kotlinx.coroutines.launch
  * Un'azione che una riga rivela scorrendo di lato: archivia, segna come letta, elimina, fissa.
  *
  * Il colore e l'icona li sceglie chi chiama (l'engine non sa cosa vuol dire «archivia» in un'app), il colore
- * dell'icona no: lo sceglie il contrasto col colore dell'azione, cosi' un giallo chiaro non porta un'icona bianca che
- * non si legge. Sulla capsula di iOS 27 il glifo e' **bianco** dove il bianco fa almeno 3:1 col colore (oggetto
- * grafico, come Apple), e l'inchiostro leggibile a 4,5:1 (lo stesso conto della pillola di stato) altrove; nell'aspetto
- * `Fill` resta sempre quello a 4,5:1.
+ * dell'icona no: la capsula sceglie un inchiostro con almeno 4,5:1 sul riempimento per il glifo e la scritta.
  *
  * @param label il nome dell'azione: e' quello che TalkBack offre fra le azioni della riga, perche' un gesto che
  *   solo chi vede puo' fare non e' un'azione, e' un trucco.
@@ -156,7 +154,7 @@ fun FluidSwipeAction.asContextAction(destructive: Boolean = false): FluidContext
  * - [Capsule], di serie: quello di iOS 27 (R5 L3, misurato in F6.6 sulla sessione 269 a 17:53 e 18:25). Appena il
  *   dito prende la riga, la riga diventa un rettangolo arrotondato (lo stesso raggio della riga sollevata dal menu
  *   contestuale) un poco piu' scuro del gruppo; nello spazio che si apre nasce una **capsula** del colore
- *   dell'azione, col glifo bianco e l'etichetta grigia sotto, che si gonfia con una molla e si allunga a riempire lo
+ *   dell'azione, col glifo e l'etichetta al suo interno, che si gonfia con una molla e si allunga a riempire lo
  *   spazio. Torna con la molla critica che Apple usa per richiuderla.
  * - [Fill]: com'era fino alla 3.x. Il colore dell'azione riempie tutto lo spazio rivelato (grigio quieto fino alla
  *   soglia, pieno oltre), l'icona sul bordo. E' l'altro termine della scelta di gusto del piano («tondo con etichetta
@@ -174,7 +172,7 @@ value class FluidSwipeStyle private constructor(private val id: Int) {
     private const val CapsuleId = 0
     private const val FillId = 1
 
-    /** La capsula col glifo e l'etichetta sotto, la riga che si arrotonda: iOS 27. Di serie. */
+    /** La capsula col glifo e l'etichetta al suo interno, la riga che si arrotonda. Di serie. */
     val Capsule: FluidSwipeStyle = FluidSwipeStyle(CapsuleId)
 
     /** Il colore che riempie lo spazio rivelato: l'aspetto della 3.x. */
@@ -688,15 +686,15 @@ private class FluidSwipeUnmountGuard(private val state: FluidSwipeState) : Remem
  *   dal menu contestuale ([FluidRadius.Group], al piu' meta' altezza), un poco piu' scuro del gruppo, e scorre col
  *   dito; il lato che esce lo taglia la sagoma del gruppo;
  * - **la capsula nasce** nello spazio che si apre: del colore dell'azione, piena (nessun filo, nessun riflesso: e'
- *   cio' che si misura sul rosso di Apple), col glifo nell'inchiostro leggibile e l'etichetta grigia sotto. Riempie lo
+ *   cio' che si misura sul rosso di Apple), col glifo e, quando ci sta, l'etichetta a grandezza di lettura. Riempie lo
  *   spazio fra la riga e il bordo (8 dp da una parte e dall'altra) e si **gonfia** con la molla misurata
  *   ([FluidSwipeAppearDamping], [FluidSwipeResponseSeconds]): dal niente alla sua taglia in ≈200 ms, un superamento
- *   del 4% a ≈300 ms, poi ferma. Glifo ed etichetta crescono con lei. Lo spazio che si allunga la allunga;
+ *   del 4% a ≈300 ms, poi ferma. La sagoma ritaglia il glifo e l'etichetta in ogni posa;
  * - **il ritorno** e' la molla critica di Apple (risposta 0,46 s: meta' strada a ≈130 ms, il 90% a ≈270 ms), che
  *   parte dalla velocita' del dito; l'uscita di una riga tolta usa la stessa molla, e la capsula si allunga fino a
  *   riempire la riga che se ne va.
  *
- * Oltre la soglia l'etichetta prende il colore dell'azione e la capsula cresce di poco: la soglia si vede, oltre che
+ * Oltre la soglia la capsula cresce di poco: la soglia si vede, oltre che
  * sentirsi. Apple non la mostra (la clip non ha uno scorrimento fino in fondo): e' una scelta a occhio.
  *
  * Un rilascio parziale lascia l'azione toccabile. La stessa molla porta la riga alla posa aperta e la richiude
@@ -814,9 +812,6 @@ fun Modifier.fluidSwipeActions(
   val endPainter = endAction?.let { rememberVectorPainter(it.icon) }
   val startInk = startAction?.let { fluidLegibleInk(it.color.compositeOver(scheme.surface)) }
   val endInk = endAction?.let { fluidLegibleInk(it.color.compositeOver(scheme.surface)) }
-  // Il glifo della capsula e' un oggetto grafico, non testo: bianco come in Apple dove si legge (vedi fluidSwipeGlyphInk).
-  val startGlyphInk = startAction?.let { fluidSwipeGlyphInk(it.color.compositeOver(scheme.surface)) }
-  val endGlyphInk = endAction?.let { fluidSwipeGlyphInk(it.color.compositeOver(scheme.surface)) }
   val currentStart by rememberUpdatedState(startAction)
   val currentEnd by rememberUpdatedState(endAction)
   val measurer = if (style.isCapsule) rememberTextMeasurer() else null
@@ -897,14 +892,15 @@ fun Modifier.fluidSwipeActions(
           gapPx = FluidSwipeCapsuleGapDp.dp.toPx(),
           insetPx = FluidSwipeCapsuleInsetDp.dp.toPx(),
           heightPx = fluidSwipeCapsuleHeightPx(size.height, density.density),
-          labelGapPx = FluidSwipeLabelGapDp.dp.toPx(),
+          labelGapPx = 2.dp.toPx(),
+          labelPaddingPx = 2.dp.toPx(),
+          labelGlyphPx = 12.dp.toPx(),
         )
         val glyphPx = fluidSwipeGlyphPx(metrics.heightPx, density.density)
         val rowRadiusPx = min(FluidRadius.Group.toPx(), size.height / 2f)
-        val openPx = fluidSwipeOpenDistancePx(fluidSwipeThresholdPx(size.width, density.density), density.density, style)
-        val labelMaxPx = (openPx - metrics.gapPx - metrics.insetPx).toInt()
-        val startLabel = currentStart?.let { measureSwipeLabel(measurer, it.label, labelStyle, labelMaxPx) }
-        val endLabel = currentEnd?.let { measureSwipeLabel(measurer, it.label, labelStyle, labelMaxPx) }
+        val startLabel = currentStart?.let { measureSwipeLabel(measurer, it.label, labelStyle, size.width.toInt()) }
+        val endLabel = currentEnd?.let { measureSwipeLabel(measurer, it.label, labelStyle, size.width.toInt()) }
+        val pillPath = Path()
         val rowPath = Path()
         onDrawWithContent {
           val logical = state.offset
@@ -923,11 +919,10 @@ fun Modifier.fluidSwipeActions(
           clipPath(clip) {
             if (action != null) {
               drawSwipeCapsule(
-                action = action,
+                fill = action.color.compositeOver(scheme.surface),
                 painter = if (start) startPainter else endPainter,
-                ink = (if (start) startGlyphInk else endGlyphInk) ?: Color.White,
                 label = if (start) startLabel else endLabel,
-                labelInk = lerp(neutralInk, action.color, state.armProgress.value),
+                path = pillPath,
                 physical = physical,
                 metrics = metrics,
                 glyphPx = glyphPx,
@@ -954,33 +949,26 @@ fun Modifier.fluidSwipeActions(
 }
 
 /** Le misure della capsula in px, per la taglia corrente della riga. */
-internal class FluidSwipeCapsuleMetrics(
+private class FluidSwipeCapsuleMetrics(
   val gapPx: Float,
   val insetPx: Float,
   val heightPx: Float,
   val labelGapPx: Float,
+  val labelPaddingPx: Float,
+  val labelGlyphPx: Float,
 )
 
-private fun measureSwipeLabel(measurer: TextMeasurer, text: String, style: TextStyle, maxWidthPx: Int): TextLayoutResult =
-  measurer.measure(
-    text = text,
-    style = style,
-    overflow = TextOverflow.Ellipsis,
-    softWrap = false,
-    maxLines = 1,
-    constraints = Constraints(maxWidth = maxWidthPx.coerceAtLeast(1)),
-  )
+private fun measureSwipeLabel(measurer: TextMeasurer, text: String, style: TextStyle, width: Int): TextLayoutResult? =
+  if (text.isBlank()) null else measurer.measure(
+    text, style, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = width),
+  ).takeUnless { it.hasVisualOverflow }
 
-/**
- * La capsula, il glifo e l'etichetta nello spazio che la riga ha aperto. Tutto cresce insieme ([appear]) attorno al
- * centro del gruppo capsula + etichetta, che sta al centro della riga.
- */
+/** Il glifo e la scritta condividono il ritaglio del riempimento, anche durante il ritorno. */
 private fun DrawScope.drawSwipeCapsule(
-  action: FluidSwipeAction,
+  fill: Color,
   painter: VectorPainter?,
-  ink: Color,
   label: TextLayoutResult?,
-  labelInk: Color,
+  path: Path,
   physical: Float,
   metrics: FluidSwipeCapsuleMetrics,
   glyphPx: Float,
@@ -988,46 +976,72 @@ private fun DrawScope.drawSwipeCapsule(
   armed: Float,
 ) {
   val slot = fluidSwipeCapsuleSlot(physical, size.width, metrics.gapPx, metrics.insetPx) ?: return
-  val labelHeight = label?.size?.height?.toFloat() ?: 0f
-  val geometry = fluidSwipeCapsuleGeometry(
+  val capsule = fluidSwipeCapsuleGeometry(
     slotStart = slot.start,
     slotEnd = slot.endInclusive,
     rowHeight = size.height,
     capsuleHeight = metrics.heightPx,
-    labelBlock = if (label != null) metrics.labelGapPx + labelHeight else 0f,
+    labelBlock = 0f,
     appear = appear,
     armed = armed,
-  ) ?: return
-  val alpha = fluidSwipeAppearAlpha(appear)
-  if (alpha <= 0f) return
-  val capsule = geometry.capsule
-  drawRoundRect(
-    color = action.color,
-    topLeft = capsule.topLeft,
-    size = capsule.size,
-    cornerRadius = CornerRadius(capsule.height / 2f, capsule.height / 2f),
-    alpha = alpha,
-  )
-  val grow = geometry.scale
-  if (painter != null) {
-    val glyph = glyphPx * grow
-    // Il glifo non sta in una capsula piu' stretta di lui: compare quando c'e' posto.
-    val glyphAlpha = alpha * ((capsule.width - glyph) / glyph).coerceIn(0f, 1f)
-    if (glyphAlpha > 0f) {
-      translate(left = capsule.center.x - glyph / 2f, top = capsule.center.y - glyph / 2f) {
-        with(painter) { draw(Size(glyph, glyph), alpha = glyphAlpha, colorFilter = ColorFilter.tint(ink)) }
+  )?.capsule ?: return
+  val fillAlpha = fluidSwipeAppearAlpha(appear)
+  if (fillAlpha <= 0f) return
+  val radius = capsule.height / 2f
+  path.reset()
+  path.addRoundRect(RoundRect(capsule, CornerRadius(radius, radius)))
+  clipRect(left = slot.start, right = slot.endInclusive) {
+    drawPath(path, fill, alpha = fillAlpha)
+    // La scritta mantiene il corpo scelto dal tema. Quando l'altezza o la larghezza utile finiscono,
+    // torna il solo glifo al centro. La larghezza utile tiene conto anche degli angoli della pillola.
+    if (fillAlpha < 1f) return@clipRect
+    val labelSize = label?.size
+    val labelWidth = labelSize?.width?.toFloat() ?: 0f
+    val labelHeight = labelSize?.height?.toFloat() ?: 0f
+    val glyphBlock = if (painter == null) 0f else metrics.labelGlyphPx + metrics.labelGapPx
+    // Se il corpo di sistema è alto, glifo e scritta stanno affiancati quando la pillola è abbastanza larga.
+    val stacked = labelHeight + glyphBlock + 3f * metrics.labelPaddingPx <= metrics.heightPx
+    val contentWidth = if (stacked) max(labelWidth, metrics.labelGlyphPx) else glyphBlock + labelWidth
+    val contentHeight = if (stacked) glyphBlock + labelHeight else max(labelHeight, metrics.labelGlyphPx)
+    val halfHeight = contentHeight / 2f + metrics.labelPaddingPx
+    val cornerInset = radius - sqrt((radius * radius - halfHeight * halfHeight).coerceAtLeast(0f))
+    val room = min(
+      min(capsule.width - 2f * cornerInset, slot.endInclusive - slot.start) - contentWidth - 2f * metrics.labelPaddingPx,
+      capsule.height - 2f * halfHeight,
+    )
+    val labelProgress = if (label == null) 0f else (room / metrics.labelGapPx).coerceIn(0f, 1f)
+    val ink = fluidSwipeGlyphInk(fill, minContrast = FluidInkMinContrast)
+    val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+    clipPath(path) {
+      if (painter != null) {
+        val fullGlyph = glyphPx * (capsule.height / metrics.heightPx)
+        val glyph = lerp(fullGlyph, metrics.labelGlyphPx, labelProgress)
+        val desiredAlpha = ((capsule.width - glyph) / glyph).coerceIn(0f, 1f)
+        val alpha = fluidSwipeReadableAlpha(ink, fill, desiredAlpha)
+        if (alpha > 0f) {
+          val shift = if (stacked) Offset(0f, metrics.labelGapPx + labelHeight)
+            else Offset(direction * (metrics.labelGapPx + labelWidth), 0f)
+          val center = capsule.center - shift * (labelProgress / 2f)
+          translate(left = center.x - glyph / 2f, top = center.y - glyph / 2f) {
+            with(painter) { draw(Size(glyph, glyph), alpha = alpha, colorFilter = ColorFilter.tint(ink)) }
+          }
+        }
+      }
+      val labelAlpha = fluidSwipeReadableAlpha(ink, fill, labelProgress)
+      if (label != null && labelAlpha > 0f) {
+        val shift = if (stacked) Offset(0f, glyphBlock) else Offset(direction * glyphBlock, 0f)
+        val center = capsule.center + shift / 2f
+        drawText(label, color = ink, alpha = labelAlpha, topLeft = center - Offset(labelWidth / 2f, labelHeight / 2f))
       }
     }
   }
-  if (label != null && grow > 0.05f) {
-    val w = label.size.width.toFloat()
-    val top = capsule.bottom + metrics.labelGapPx * grow
-    translate(left = capsule.center.x - w * grow / 2f, top = top) {
-      // L'etichetta cresce con la capsula: una scala attorno al suo angolo, gia' portato al posto giusto.
-      scale(grow, pivot = Offset.Zero) { drawText(label, color = labelInk, alpha = alpha) }
-    }
-  }
 }
+
+/** Durante la dissolvenza si disegna soltanto l'inchiostro che conserva il contrasto minimo sul fondo. */
+private fun fluidSwipeReadableAlpha(ink: Color, fill: Color, alpha: Float): Float =
+  if (alpha == 1f || alpha > 0f &&
+    fluidContrastRatio(ink.copy(alpha = alpha).compositeOver(fill), fill) >= FluidInkMinContrast
+  ) alpha else 0f
 
 private suspend fun AwaitPointerEventScope.awaitSwipeTapUp(
   down: PointerInputChange,
@@ -1364,7 +1378,7 @@ internal fun fluidSwipeGlyphPx(capsuleHeightPx: Float, density: Float): Float =
   (capsuleHeightPx * 0.45f).coerceIn(16f * density, 20f * density)
 
 /**
- * L'inchiostro del glifo sulla capsula piena di colore [background] (gia' composto sulla superficie).
+ * L'inchiostro del glifo sulla capsula piena di colore [background] (già composto sulla superficie).
  *
  * In Apple il glifo e' **bianco** (R5 L3, misurato sul cestino della capsula rossa 251/34/26). Qui la regola di prima,
  * [fluidLegibleInk] a 4,5:1, e' quella del *testo*: sul rosso di sistema (`#FF3B30`, 3,55:1 col bianco) sceglieva il
@@ -1372,10 +1386,10 @@ internal fun fluidSwipeGlyphPx(capsuleHeightPx: Float, density: Float): Float =
  * 1.4.11 vuole a 3:1 ([FluidFillMinContrast]): il bianco regge sul rosso e sul blu di sistema, e solo dove non arriva
  * (un giallo chiaro, un azzurro pallido, un arancione) si torna all'inchiostro leggibile, cosi' un'icona non sparisce.
  * Su un colore chiaro Apple non e' stato misurato (le misure di F6.6 hanno solo il rosso): li' si sceglie la
- * leggibilita'. Chi vuole sempre il bianco sceglie un colore piu' scuro.
+ * leggibilità. La capsula con etichetta passa [FluidInkMinContrast] per usare la soglia del testo anche sul glifo.
  */
-internal fun fluidSwipeGlyphInk(background: Color): Color =
-  if (fluidContrastRatio(Color.White, background) >= FluidFillMinContrast) Color.White else fluidLegibleInk(background)
+internal fun fluidSwipeGlyphInk(background: Color, minContrast: Float = FluidFillMinContrast): Color =
+  if (fluidContrastRatio(Color.White, background) >= minContrast) Color.White else fluidLegibleInk(background)
 
 /**
  * Lo spazio della capsula, da un capo all'altro in px (sinistra, destra): fra la riga spostata di [physicalPx] (meno il

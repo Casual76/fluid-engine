@@ -14,6 +14,7 @@ import dev.antigravity.fluidengine.account.chat.ChatQuote
 import dev.antigravity.fluidengine.account.chat.ChatReceivedQuote
 import dev.antigravity.fluidengine.account.chat.ChatRef
 import dev.antigravity.fluidengine.account.chat.ChatWire
+import dev.antigravity.fluidengine.account.chat.SealRite
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -99,6 +100,21 @@ class FakeChatStore(
   private val _calls = ArrayList<String>()
   private val _sealLog = ArrayList<String>()
   private val _groupActs = ArrayList<String>()
+  /** F8.115c · Le buste del rito che questo finto ha mandato, per i banchi. */
+  internal val riteSent = ArrayList<RiteSent>()
+  /** F8.115c · I tempi del rito: quelli veri, o quelli corti di un banco. */
+  internal var riteTiming: SealRite.Timing = SealRite.Timing.REAL
+  /** F8.115c · L'ora del rito fissata da un banco; `null`: quella di [clock]. */
+  internal var riteClock: (() -> Long)? = null
+  /** F8.115c · Il nome di un sigillo nuovo fissato da un banco; `null`: a caso. */
+  internal var riteNames: (() -> String)? = null
+  /** F8.115c · Ogni voce `seal` data a Mail (sigillo, evento), per i banchi. */
+  internal var riteNotices: ((String, String) -> Unit)? = null
+  /**
+   * F8.115c · Se il giro del rito ([pumpSeals]) parte con il resto del giro, all'inizio di ogni chiamata e di ogni comando
+   * di scena (di serie sì). Un banco lo spegne e fa il giro del rito solo ai suoi scatti, come la macchina e lo Store vero.
+   */
+  internal var riteGiroOnCall = true
   private val _violations = ArrayList<String>()
   private var _dailyNotices = 0
   private var lastDailyNotice = Long.MIN_VALUE / 2
@@ -543,7 +559,7 @@ class FakeChatStore(
     c.how?.let { put("how", it) }
     c.notice?.let { put("notice", it) }
     put("blockedByMe", c.blocked)
-    put("sealed", people().seals[c.cid]?.state == "active")
+    put("sealed", sealState(c.cid) is SealRite.State.Active)
   }
 
   /** Un gruppo della rubrica (§ 1.5, M-22): i membri in ordine d'ingresso, il minerale anche di chi non è un contatto. */
@@ -635,8 +651,7 @@ class FakeChatStore(
     checkMid(mid)
     val conv = conversation(cid)
     checkBody(body, conv)
-    val seal = p.seals[cid]
-    if (seal != null && seal.state == "active" && seal.s !in p.sealKeys) throw Refusal("needs_word")
+    sealSendCheck(cid)
     val hash = sha256("$cid|${canonical(body)}")
     val existing = p.sends[mid]
     if (existing != null) {
@@ -664,6 +679,8 @@ class FakeChatStore(
       throw e
     }
     record.stage = SendStage.QUEUED
+    // F8.115c · Un messaggio sigillato fa partire il richiamo (al più una volta al giorno), come nello Store.
+    if (sealState(cid) is SealRite.State.Active) riteSentSealed(cid)
     return after(ctx, buildJsonObject { put("state", ChatDeliveryState.QUEUED.wire); put("at", record.at) })
   }
 
@@ -790,8 +807,15 @@ class FakeChatStore(
     // Il ritiro dalla casella: in tre passi, con l'identità della busta che ferma i doppioni.
     for (env in disk.server.mailbox.toList()) {
       if (env.index <= p.pickupPoint) continue
-      enqueueRaw(env.kind, env.cid, env.notify, env.fields, env.key, env.at)
+      val fresh = env.key !in q.envelopeKeys
+      // F8.115d · Domanda 33: un messaggio in chiaro arrivato dove la chat qui è sigillata porta `unsealed: true`.
+      val unsealed = fresh && env.kind == ChatWire.Kind.MESSAGE && env.cid != null && arrivedUnsealed(env.cid, env.fields)
+      val fields = if (unsealed) JsonObject(env.fields + ("unsealed" to JsonPrimitive(true))) else env.fields
+      enqueueRaw(env.kind, env.cid, env.notify, fields, env.key, env.at)
       p.pickupPoint = env.index
+      // F8.115c · Un messaggio arrivato muove il rito come nello Store: sigillato porta il fatto «accettato» di chi
+      // l'ha scritto, in chiaro (dove il rito è attivo) fa partire il richiamo.
+      if (fresh && env.kind == ChatWire.Kind.MESSAGE && env.cid != null) riteOnArrival(env.cid, env.fields)
     }
     disk.server.mailbox.removeAll { it.index <= p.pickupPoint }
     pumpGroups()
@@ -845,7 +869,7 @@ class FakeChatStore(
       if (now - ring.createdAt >= FakeChatClock.DAY) q.rings.remove(ring.seq)
     }
     pumpLive()
-    pumpSeals()
+    if (riteGiroOnCall) pumpSeals()
     if (mem.attachedUntil in 1..now) {
       endPresence(leaseExpired = true)
       mem.attachedUntil = 0
@@ -1247,7 +1271,7 @@ class FakeChatStore(
         put("text", text)
         putReceivedQuote(re)
       }
-      put("seed", ids.long())
+      put("seed", sealSeed(cid, from, m))
     })
     m
   }
@@ -1258,7 +1282,7 @@ class FakeChatStore(
       put("mid", m)
       put("from", ChatRef.ME)
       putJsonObject("body") { put("t", ChatWire.Body.TEXT); put("text", text) }
-      put("seed", ids.long())
+      put("seed", sealSeed(cid, ChatRef.ME, m))
     })
     m
   }
@@ -1308,7 +1332,7 @@ class FakeChatStore(
         put("k", "testo")
         put("c", sealBlob(s, mid, from, inner))
       }
-      put("seed", ids.long())
+      put("seed", sealSeed(cid, from, mid))
     })
     mid
   }
@@ -1584,7 +1608,8 @@ class FakeChatStore(
     fresh.groups.putAll(old.groups)
     fresh.version = old.version + 1
     fresh.sealKeys.addAll(old.sealKeys)
-    fresh.seals.putAll(old.seals)
+    fresh.rites.putAll(old.rites)
+    fresh.sealTries.putAll(old.sealTries)
     disk.people = fresh
   }
 
@@ -1745,7 +1770,6 @@ internal class FakeMemory {
   val typing = HashMap<Pair<String, String>, Long>()
   var lastScrive = 0L
   var deriving = false
-  val enterTimes = HashMap<String, ArrayList<Long>>()
 }
 
 internal enum class TicketKind { FILE_WRITE, FILE_READ, BACKUP_WRITE, BACKUP_READ }

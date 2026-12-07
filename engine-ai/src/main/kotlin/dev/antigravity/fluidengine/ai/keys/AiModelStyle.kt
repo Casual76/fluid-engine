@@ -272,7 +272,22 @@ object AiModelStyles {
 object AiFreeOnly {
 
   /** I modelli di una richiesta su OpenRouter con l'interruttore acceso; [chat] null = nessun gratuito utilizzabile. */
-  data class Models(val chat: String?, val deep: String?, val router: String?, val fallbacks: List<String>)
+  data class Models @JvmOverloads constructor(
+    val chat: String?,
+    val deep: String?,
+    val router: String?,
+    val fallbacks: List<String>,
+    /** Null se il catalogo non dichiara una trascrizione gratuita. */
+    val stt: String? = null,
+  ) {
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+      chat: String? = this.chat,
+      deep: String? = this.deep,
+      router: String? = this.router,
+      fallbacks: List<String> = this.fallbacks,
+    ): Models = Models(chat, deep, router, fallbacks, stt)
+  }
 
   /** L'interruttore vale per [provider]: e' acceso, e il servizio ha modelli a pagamento accanto ai gratuiti. */
   fun applies(settings: AiSettings, provider: ProviderId): Boolean = provider == ProviderId.OPENROUTER && settings.modelStyle.freeOnly
@@ -280,6 +295,10 @@ object AiFreeOnly {
   /** [model] non costa: lo dice il nome (`:free`, il router dei gratuiti) o il catalogo (prezzi a zero). */
   fun isFree(model: String, catalogue: ModelCatalogue?): Boolean =
     model.lowercase().endsWith(":free") || model == AiDefaults.OPENROUTER_FREE_ROUTER || catalogue?.chat?.firstOrNull { it.id == model }?.free == true
+
+  /** Per la voce serve un modello STT che il catalogo dichiara gratuito. */
+  internal fun isFreeStt(model: String, catalogue: ModelCatalogue?): Boolean =
+    catalogue?.stt?.any { it.id == model && it.free } == true
 
   /** I modelli di [settings] su OpenRouter, col limite dei gratuiti, dal [catalogue] salvato (null prima della verifica). */
   fun limit(settings: AiSettings, catalogue: ModelCatalogue?): Models {
@@ -291,7 +310,9 @@ object AiFreeOnly {
       ?: AiDefaults.OPENROUTER_FREE_ROUTER.takeIf { router -> catalogue == null || catalogue.chat.any { it.id == router } }
     val deep = settings.deepModel(provider)?.let { saved -> free(saved) ?: free(plan?.deep) }
     val router = settings.classifierModel(provider)?.let { saved -> free(saved) ?: free(plan?.router) }
-    return Models(chat, deep, router, settings.openRouterFallbacks.filter { isFree(it, catalogue) })
+    val stt = settings.sttModel(provider).takeIf { isFreeStt(it, catalogue) }
+      ?: catalogue?.stt?.firstOrNull { it.free }?.id
+    return Models(chat, deep, router, settings.openRouterFallbacks.filter { isFree(it, catalogue) }, stt)
   }
 }
 

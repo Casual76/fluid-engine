@@ -9,6 +9,7 @@ import dev.antigravity.fluidengine.ai.keys.ModelCatalogStore
 import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.AiHttp
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -17,12 +18,12 @@ import kotlinx.coroutines.flow.flow
  * Un provider pronto a rispondere, coi modelli con cui lo si vuole usare adesso, uno per livello:
  * [chatModel] risponde, [classifierModel] fa da router (null = la chat fa anche quello),
  * [deepModel] legge documenti e testi lunghi (null = la chat fa anche quello). Il [catalogue], se
- * c'e', dice cosa ogni modello sa prendere in ingresso.
+ * c'e', dice cosa ogni modello sa prendere in ingresso. [sttModel] è null senza una trascrizione utilizzabile.
  */
 data class ReadyProvider(
   val provider: ChatProvider,
   val chatModel: String,
-  val sttModel: String,
+  val sttModel: String?,
   val classifierModel: String?,
   val deepModel: String? = null,
   val catalogue: ModelCatalogue? = null,
@@ -43,9 +44,10 @@ data class ReadyProvider(
  *
  * **«Solo modelli gratuiti»** (R6-C2) vale qui, a ogni domanda: su OpenRouter con l'interruttore acceso la chat, il modello
  * delle domande difficili, quello dietro le quinte e le riserve sono solo gratuiti ([AiFreeOnly]), anche se le scelte
- * salvate prima dicevano altro. Senza nessun gratuito utilizzabile la domanda non parte e finisce come al tetto del giorno
+ * salvate prima dicevano altro. Per la voce serve un modello STT gratuito nel catalogo. Senza nessun gratuito utilizzabile la domanda non parte e finisce come al tetto del giorno
  * dei gratuiti ([AiError.RateLimited] con `freeModelCap`). F8.122: prima dell'invio si controlla anche il modello effettivo
- * della richiesta, che l'app può aver cambiato dopo la costruzione del provider. La verifica della chiave
+ * della richiesta, che l'app può aver cambiato dopo la costruzione del provider. La ricerca web è a pagamento
+ * anche con un modello gratuito, quindi viene rifiutata. La verifica della chiave
  * ([forVerification]) usa il client vero, senza limite: legge il catalogo e i crediti, non fa domande.
  */
 class ProviderFactory(
@@ -103,19 +105,21 @@ class ProviderFactory(
     return ReadyProvider(
       provider = guarded,
       chatModel = chat,
-      sttModel = settings.sttModel(provider),
+      sttModel = if (free != null) free.stt else settings.sttModel(provider),
       classifierModel = if (free != null) free.router else settings.classifierModel(provider),
       deepModel = if (free != null) free.deep else settings.deepModel(provider),
       catalogue = catalogue,
     )
   }
 
-  /** I provider con chiave verificata, nell'ordine scelto per [kind]. */
+  /** I provider con chiave verificata, nell'ordine di [kind]. Per [Kind.STT] servono anche modelli utilizzabili. */
   suspend fun ordered(kind: Kind): List<ReadyProvider> {
     val current = settings.current()
     val states = keys.currentStates()
     val order = if (kind == Kind.CHAT) current.chatOrder else current.sttOrder
-    return order.filter { states[it]?.verified == true }.mapNotNull { build(it, current) }
+    return order.filter { states[it]?.verified == true }
+      .mapNotNull { build(it, current) }
+      .filter { kind != Kind.STT || it.sttModel != null }
   }
 
   /** Un provider con chiave anche se non ancora verificata: per verificarla. */
@@ -128,7 +132,7 @@ class ProviderFactory(
     create(provider, settings.current(), key, freeLimit = false)?.provider
 }
 
-/** Controlla il modello effettivo prima che il provider o il suo decoratore faccia partire la chat. */
+/** Controlla il modello effettivo prima che il provider o il suo decoratore faccia partire la richiesta. */
 private class FreeOnlyChatProvider(
   private val inner: ChatProvider,
   private val catalogue: ModelCatalogue?,
@@ -146,15 +150,24 @@ private class FreeOnlyChatProvider(
   }
 
   private fun checkModel(request: ChatRequest) {
+    if (request.webSearch) reject("la ricerca web di OpenRouter ha un costo separato")
     if (hasFreeChat && AiFreeOnly.isFree(request.model, catalogue)) return
+    reject(if (hasFreeChat) "il modello richiesto non è gratuito" else "nessun modello gratuito disponibile")
+  }
+
+  override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
+    if (!AiFreeOnly.isFreeStt(options.model, catalogue)) reject("il modello di trascrizione non risulta gratuito")
+    return inner.transcribe(audio, mime, options)
+  }
+
+  private fun reject(reason: String): Nothing {
     val now = clock()
     val day = 86_400_000L
     throw AiError.RateLimited(
       retryAfterSec = ((now / day + 1) * day - now) / 1000.0,
       rateLimit = RateLimitInfo.EMPTY,
       freeModelCap = true,
-      message = if (hasFreeChat) "Solo modelli gratuiti: il modello richiesto non è gratuito"
-      else "Solo modelli gratuiti: nessun modello gratuito disponibile",
+      message = "Solo modelli gratuiti: $reason",
       httpCode = null,
       providerMessage = null,
     )

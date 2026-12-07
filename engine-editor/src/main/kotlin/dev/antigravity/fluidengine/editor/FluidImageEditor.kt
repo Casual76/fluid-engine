@@ -143,6 +143,8 @@ internal object EditorChromeLook {
  * nuovo con [FluidImageEditorState.export] e, se vuole riaprire la modifica, tiene la ricetta ([FluidImageEdit.encode]).
  * [onCancel] arriva dopo la conferma «Annulla modifiche» se c'era qualcosa da perdere.
  *
+ * Per il solo ritaglio passa uno stato da [rememberFluidImageCropperState].
+ *
  * @param aspects le proporzioni offerte in «Ritaglia» (di serie quelle di Foto e il tondo).
  * @param onMarkup «Annota»: l'app salva la foto in PNG nella sua cache ([FluidImageEditorState.export] con
  *   [FluidImageExport.Format.Png]) e apre il disegno (`engine-ink`) su quell'URI: l'accordo con F8.16, un file PNG nella
@@ -203,7 +205,7 @@ internal fun EditorScaffold(
           EditorTopBar(state, strings, onCancel = cancel, onDone = { onDone(state.edit) }, cancelSource = ns)
           Spacer(Modifier.height(EditorChromeLook.RowGap))
         }
-        EditorSecondBar(state, strings, menu, backdrop, onMarkup)
+        EditorSecondBar(state, strings, menu, backdrop, if (state.cropOnly) null else onMarkup)
         Box(Modifier.weight(1f).fillMaxWidth().testTag(FluidImageEditorTags.Photo)) {
           when {
             // R1: una foto che non si apre (il permesso scaduto, il file che arriva) ha «Riprova», come le cartelle dei file.
@@ -240,8 +242,10 @@ internal fun EditorScaffold(
             EditorStraighten(state, strings, Modifier.align(Alignment.BottomCenter))
           }
         }
-        Spacer(Modifier.height(EditorChromeLook.ControlsGap))
-        EditorModeBar(state, strings, Modifier.align(Alignment.CenterHorizontally))
+        if (!state.cropOnly) {
+          Spacer(Modifier.height(EditorChromeLook.ControlsGap))
+          EditorModeBar(state, strings, Modifier.align(Alignment.CenterHorizontally))
+        }
         Spacer(Modifier.height(if (embedded) EditorChromeLook.ViewerBottomRoom else EditorChromeLook.ControlsGap))
       }
     }

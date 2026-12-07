@@ -237,7 +237,7 @@ object FluidFormat {
   /**
    * Un peso: «532 B», «2,4 MB», «1,1 GB», come `ByteCountFormatStyle` di Apple: una cifra decimale al massimo, niente
    * gruppi, e mai «1000 KB» quando l'arrotondamento tocca l'unità dopo. È la stessa regola di `fluidFormatFileSize`
-   * dell'interfaccia, che ora la chiama.
+   * dell'interfaccia, che ora la chiama. Numero e unità sono legati da uno spazio unificatore.
    */
   fun bytes(count: Long, style: FluidByteStyle = FluidByteStyle.File, locale: Locale = Locale.getDefault()): String {
     require(count >= 0) { "Un peso non può essere negativo: $count" }
@@ -248,7 +248,7 @@ object FluidFormat {
       maximumFractionDigits = if (unit == 0) 0 else 1
       isGroupingUsed = false
     }
-    return "${number.format(count / base.pow(unit))} ${ByteUnits[unit]}"
+    return "${number.format(count / base.pow(unit))}\u00A0${ByteUnits[unit]}"
   }
 
   // ------------------------------------------------------------------------------------------------------------------

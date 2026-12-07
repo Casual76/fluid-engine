@@ -103,7 +103,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `enum class FluidFileKind` — Categoria visiva generica; non certifica la sicurezza o il contenuto del file.
   - `companion object`
     - `fun from(mimeType: String?, fileName: String): FluidFileKind` — L'ultima estensione prevale; un MIME eseguibile non viene mai declassato da un nome innocuo.
-- `fun fluidFormatFileSize(bytes: Long, locale: Locale = Locale.getDefault()): String` — Dimensione decimale (1000 byte = 1 KB), una cifra decimale al massimo; ignoto va rappresentato con null dal chiamante. Dalla 4.0 (F8.1) è [FluidFormat.bytes] con lo stile dei file, che ha preso la stessa regola: il testo non cambia.
+- `fun fluidFormatFileSize(bytes: Long, locale: Locale = Locale.getDefault()): String` — Dimensione decimale (1000 byte = 1 KB), una cifra decimale al massimo; ignoto va rappresentato con null dal chiamante. Usa [FluidFormat.bytes] con lo stile dei file: lo spazio unificatore tiene insieme numero e unità.
 - `fun fluidFormatFileSizeRange(before: Long?, after: Long?, locale: Locale = Locale.getDefault()): String?` — The original and expanded sizes share a unit when both values use the same one.
 - `fun fluidFormatFileDate(instant: Instant, locale: Locale = Locale.getDefault(), zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone), includeTime: Boolean = false): String` — A file timestamp in the user's time zone. The current day and its predecessor use the locale's relative names.
 
@@ -117,6 +117,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun FluidFileTile(name: String, onClick: () -> Unit, modifier: Modifier = Modifier, mimeType: String? = null, sizeBytes: Long? = null, status: FluidFileStatus = FluidFileStatus.Ready, onCancel: (() -> Unit)? = null, onRetry: (() -> Unit)? = null, onRemove: (() -> Unit)? = null, thumbnail: (@Composable () -> Unit)? = null, trailingMenu: (@Composable () -> Unit)? = null, locale: Locale = fluidFormatLocale())` — File in un gruppo di contenuto. Nome fino a due righe, estensione finale conservata e nome intero per TalkBack. [thumbnail] e [trailingMenu] sono dell'app: il menu deve usare gli host Fluid, la miniatura non deve sostituire l'avviso sugli eseguibili. [onClick] scarica Remote o apre Ready; durante trasferimento/errore e disabilitato.
 - `@Composable fun FluidFileChip(name: String, onClick: () -> Unit, modifier: Modifier = Modifier, mimeType: String? = null)` — File compatto per righe dense: superficie piu bassa del bersaglio tattile Compose da 48 dp, espanso fuori dal layout tramite ViewConfiguration. Lasciare spazio fra chip per evitare bersagli sovrapposti. Il gesto cede agli scroll degli antenati; l'estensione non viene sostituita da quella dichiarata dal MIME.
 - `fun fluidFileGlyph(kind: FluidFileKind): ImageVector` — L'icona di un tipo di file, la stessa in tutto l'engine: [FluidFileTile], il visore di un file che nessuno legge e lo sfoglia-file di engine-files quando la miniatura non c'è (pubblica dalla F8.56).
+- `fun fluidFileGlyph(kind: FluidFileKind, fileName: String, mimeType: String? = null): ImageVector` — Distingue il codice dal testo semplice quando sono disponibili il nome del file o il MIME.
 
 ## `engine-ui/ui/fluid/FluidGlassGroups.kt`
 
@@ -442,7 +443,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `fun FluidSwipeAction.asContextAction(destructive: Boolean = false): FluidContextAction` — La stessa azione come voce del menu contestuale della riga (4.0, F6.6).
 - `value class FluidSwipeStyle private constructor(private val id: Int)` — L'aspetto delle azioni a scorrimento (4.0, F6.6).
   - `companion object`
-    - `val Capsule: FluidSwipeStyle` — La capsula col glifo e l'etichetta sotto, la riga che si arrotonda: iOS 27. Di serie.
+    - `val Capsule: FluidSwipeStyle` — La capsula col glifo e l'etichetta al suo interno, la riga che si arrotonda. Di serie.
     - `val Fill: FluidSwipeStyle` — Il colore che riempie lo spazio rivelato: l'aspetto della 3.x.
 - `val LocalFluidSwipeStyle: ProvidableCompositionLocal<FluidSwipeStyle>` — L'aspetto di serie delle azioni a scorrimento sotto questo punto: un'app (o la galleria, per mettere a confronto i due aspetti) lo cambia per tutte le righe senza toccarle una per una. Di serie [FluidSwipeStyle.Capsule].
 - `@Composable fun FluidSwipeActionsContainer(modifier: Modifier = Modifier, content: @Composable () -> Unit)` — Tiene una sola riga aperta fra le [fluidSwipeActions] discendenti, anche fra gruppi distinti. Avvolge la lista o l'area della schermata che deve richiudere la riga al tocco o allo scorrimento. I controlli esterni alla riga ricevono il loro tocco normalmente. Senza questo contenitore, un gruppo dell'engine coordina le proprie righe.

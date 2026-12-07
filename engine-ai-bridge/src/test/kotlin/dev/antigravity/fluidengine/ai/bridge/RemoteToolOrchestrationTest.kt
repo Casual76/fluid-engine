@@ -127,8 +127,10 @@ private fun track(id: String) = buildJsonObject { put("track", JsonPrimitive(id)
 
 class RemoteToolOrchestrationTest {
 
-  private fun orchestrator(tools: List<RemoteTool<Unit>>): AiOrchestrator<Unit> {
-    val registry = ToolRegistry(tools, listOf(orchestratedGroup))
+  private fun orchestrator(tools: List<RemoteTool<Unit>>): AiOrchestrator<Unit> =
+    orchestrator(ToolRegistry(tools, listOf(orchestratedGroup)))
+
+  private fun orchestrator(registry: ToolRegistry<Unit>): AiOrchestrator<Unit> {
     val router = AiRouter(listOf(orchestratedGroup), null, "un test", defaultGroups = listOf(orchestratedGroup))
     return AiOrchestrator(registry, router, AiDiagnosticsLog())
   }
@@ -262,6 +264,43 @@ class RemoteToolOrchestrationTest {
     assertEquals(setOf("playlist_add", "track_like"), host.runs.take(2).map { it.name }.toSet())
     assertNotEquals(host.runs[0].requestId, host.runs[2].requestId)
     assertEquals(3, confirm.asked.size)
+  }
+
+  @Test
+  fun hiddenRemoteToolIsRefusedWithoutInvokingItsHost() = runBlocking {
+    val host = OrchestratedHost()
+    val confirm = OrchestratedConfirm()
+    val hidden = RemoteTool(host, orchestratedCatalog, write("playlist_add"), orchestratedGroup, confirm)
+    val visible = RemoteTool(host, orchestratedCatalog, write("track_like"), orchestratedGroup, confirm)
+    val refusal = "strumento disabilitato dal criterio dell'app"
+    val registry = ToolRegistry(
+      tools = listOf(hidden, visible),
+      groups = listOf(orchestratedGroup),
+      deferred = setOf(orchestratedGroup),
+      refusedTools = mapOf(hidden.name to refusal),
+    )
+    assertEquals(listOf(visible.name), registry.allSpecs().map { it.name })
+    assertTrue(registry.search.find("playlist_add", limit = 5).none { it.tool.name == hidden.name })
+    val chat = ScriptedChat(listOf(listOf(
+      hidden.name to track("t1"),
+      visible.name to track("t2"),
+      "fy_unknown" to track("t3"),
+    )))
+    val prepared = Collections.synchronizedList(mutableListOf<String>())
+
+    orchestrator(registry).ask(
+      input(chat, prepare = { call -> ToolExecution("op-${call.name}").also { prepared += call.name } }),
+      MutableStateFlow(AssistantState.Idle),
+    )
+
+    assertTrue(chat.streamed.first().tools.any { it.name == visible.name })
+    assertTrue(chat.streamed.all { request -> request.tools.none { it.name == hidden.name } })
+    assertEquals(listOf(visible.name), prepared)
+    assertEquals(listOf(visible.name), confirm.asked)
+    assertEquals(listOf("track_like"), host.runs.map { it.name })
+    val results = toolResults(chat, 1)
+    assertTrue(results[2].content, results[2].content.contains("strumento sconosciuto"))
+    assertTrue(results[0].content, results[0].content.contains(refusal))
   }
 
   @Test

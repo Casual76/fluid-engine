@@ -296,12 +296,89 @@ vero dei gruppi non c'è ancora (M-20 con M-26): oggi girano sul finto (`FintoGr
 |---|---|
 | `S01` | `needs_word` su `chat.send` e `chat.seal.open` senza il sigillo aperto qui |
 | `S02` | il rito: parola sbagliata no, giusta sì con la gemma, e il sigillo si apre |
-| `S03` | su un telefono nuovo col descrittore: si apre con la parola giusta, anche senza il contatto |
+| `S03` | su un telefono nuovo col descrittore: si apre con la parola giusta, anche senza il contatto, e il messaggio dell'altro tenuto nel backup si apre (F8.115b) |
 | `S04` | una derivazione alla volta, una prova ogni 2 secondi e 10 l'ora |
 | `S05` | due proposte insieme: resta quella col nome più piccolo |
 | `S06` | il `sigillo-ok` perso: la proposta si rimanda e il sigillo diventa attivo |
 | `S07` | «Richiudi su questo telefono»: serve di nuovo la parola |
 | `S08` | un contenuto spostato su un altro messaggio non si apre; i sigilli solo a due |
+| `S09` | il descrittore è chiuso: Mail non lo legge e non lo falsifica, e vale solo per la sua conversazione (F8.115) |
+| `S10` | con un sigillo attivo `chat.seal.begin` è `bad_request`: prima si toglie (F8.115) |
+| `S11` | una proposta che nessuno completa scade dopo 7 giorni, la mia e quella dell'altro (F8.115) |
+| `S12` | il contenuto chiuso non si legge e non si cambia: un byte diverso no, e il mio da un altro dispositivo si apre come mio (F8.115b) |
+| `S13` | un sigillo vecchio riaperto per i suoi messaggi non prende il posto di quello attivo (F8.115b) |
+| `S14` | un sigillo tolto, ripristinato col descrittore della sua ultima voce, non torna attivo (F8.115b) |
+| `S15` | una proposta in corso: niente parte in chiaro, per chi propone e per chi riceve, nemmeno un file (D-99, F8.115c) |
+| `S16` | un messaggio in chiaro dove la chat è sigillata: la prova si rimanda, al più una volta l'ora (F8.115c) |
+| `S17` | dopo l'attivazione la mia proposta si rimanda uguale (l'eco), fino a 3 volte, una al giorno (F8.115c) |
+| `S18` | il via di «Togli» si rimanda fino a 3 volte, uno al giorno (F8.115c) |
+| `S19` | un file preparato prima di una proposta non parte in chiaro, e un `commit` già fatto risponde uguale (D-99, F8.115d) |
+| `S20` | un messaggio in chiaro dove la chat è sigillata porta `unsealed: true`, gli altri no (F8.115d) |
+| `S21` | un messaggio sigillato senza la proposta: voce `waiting` senza `sd`, e «Togli» la chiude (F8.115d) |
+| `S22` | il descrittore tolto di un sigillo già noto qui porta il via (F8.115d) |
+| `S23` | il descrittore attivo di un sigillo già noto qui come proposto lo attiva (F8.115d) |
+
+Dalla F8.115 il finto chiude il descrittore `sd` (AES-GCM con una chiave della persona che torna dopo un ripristino,
+come il segreto degli id nello Store vero; uno che non si apre è `not_ready`) e dà a ogni messaggio un `seed` che dipende solo da conversazione, autore e
+`mid`, uguale a ogni consegna. La parola resta senza Argon2id: la prova è un'impronta della parola ripulita.
+
+Dalla F8.115b il finto segue le regole dello Store anche qui: il contenuto `c` è chiuso davvero (AES-GCM legato a
+sigillo, autore e `mid`: Mail vede solo byte, e un byte cambiato non si apre); il descrittore porta lo stato del rito
+e ogni voce `seal` ha quello di adesso, anche dopo «Togli»; `enter` con `sd` dà la chiave per i messaggi ma lo stato lo
+prende solo una conversazione senza un sigillo di adesso; «Richiudi» toglie le chiavi di tutti i sigilli della
+conversazione; il riferimento che torna da `chat.seal.open` è ricostruito coi tre id.
+
+Dalla F8.115c il finto e lo Store vero usano **la stessa macchina**, `SealRite` (in `engine-account`, pacchetto
+`account.chat`): i fatti di ogni sigillo, lo stato calcolato dai fatti, le voci `seal` dal confronto prima/dopo e i
+rinvii (la proposta, l'eco, il richiamo, il via rimandato). Il finto aggiunge solo la sua finta crittografia. Mentre un
+sigillo è proposto, a metà o in attesa, `chat.send` e `chat.file.prepare` rispondono `not_ready` (D-99). La macchina è
+descritta in `artifacts/liquid-glass/sessioni/mail/f8-115/stati.md`.
+
+Dalla F8.115d il finto segue lo Store anche nelle correzioni finali: `chat.file.commit` chiede al rito prima del primo
+invio (`not_ready` con una proposta in corso; un `commit` già fatto risponde uguale) e, nella chat sigillata, fa
+partire il richiamo; il «sì» dell'altra persona su una mia proposta vale controllato, e il dispositivo che lo
+controlla manda la conferma; la copia della mia proposta prende il posto di una dell'altra con lo stesso nome; un
+descrittore su un sigillo noto porta i suoi fatti; una parola troppo corta è `bad_request`; le voci `unsealed: true` e
+`waiting` (le forme le controllano). Dalla F8.115e, come lo Store, la copia del mio «sì» su una mia proposta si
+controlla anche senza la chiave; e nelle forme `unsealed: null` è fuori forma, e nella voce `seal` `s` è facoltativo
+solo con `event: "waiting"`.
+
+**Il banco del rito (F8.115c).** `RiteBench.explore(backend, scenario)` prova un caso del rito su **quattro
+dispositivi** (Ada e Bruno, due ciascuno) in **tutti gli ordini**: ogni busta in viaggio può arrivare subito, più tardi,
+due volte o mai (fino ai doppioni e alle perdite del caso), mescolata coi gesti del copione e con gli scatti del tempo.
+A ogni passo controlla le garanzie del rito sulle risposte vere (`chat.send`, lo stato, le voci per Mail): G1 mai in
+chiaro sopra un sigillo vivo (contando a parte i due limiti ammessi), G3 solo un via spegne un sigillo, G4 il
+descrittore non riporta indietro lo stato, G5 attivo solo se tutte e due hanno scritto la parola, e la parità fra la
+risposta vera e la macchina. Quando non resta niente in viaggio fa passare il tempo, con e senza messaggi, e controlla
+che nessuno aspetti per sempre (G2) e che tutti siano d'accordo. Ogni ramo riparte dallo stato salvato del dispositivo
+(`RiteDevice.save` e `load`), che è anche la prova del riavvio.
+- `RiteBackend` è il mondo da provare: `MachineRite` (la macchina sola, con `RiteFault` per rimettere un difetto e
+  vedere che il banco lo trova), il finto della Chat (`FintoRite`, nelle prove di questo modulo) e lo Store vero
+  (`StoreRite`, nelle prove di `engine-people`: quattro `PeopleChatSeals` sopra il server finto delle persone, con le
+  buste vere).
+- `RiteScenarios.ALL` sono i casi delle riletture (`stati.md` § 7); `RiteScenarios.REVERSE` le prove al contrario.
+  Dalla F8.115d anche `R3B` (chi accetta manda un «sì» falso, `RiteDevice.lieOk`), `N1_PAROLA` (la parola scritta
+  anche sul tablet), `DUE_ENTER` (due proposte accettate in parallelo) e `DUE_ENTER_STRETTO` (lo stesso con la sola
+  perdita che serve, `RiteScenario.lossy`), con le prove al contrario `RiteFault.CONSENSO_SENZA_PROVA`,
+  `SENZA_VIA_VECCHIO`, `RICHIUDI_SENZA_PROVA` (la prova attesa) e `SENZA_RINVIO_DETTA` (il rinvio della proposta detta
+  accettata). Una busta di chi mente ha `RiteEnvelope.genuine` falso. I copioni brevi (`RITO_BREVE`, `RICHIUDI_BREVE`,
+  `R3_BREVE`, `R3B_BREVE`, `N1_BREVE`, `B5_BREVE`) si fermano dopo i gesti nuovi di N1: sono quelli dello Store vero.
+  `SENZA_ECO` resta fra i difetti ma non fra le prove al contrario: con la conferma il banco non trova più il suo caso.
+  `RiteScenario.with(…)` ne cambia i limiti: scatti, doppioni, perdite e **scavalcamenti** (`skips`). Con gli
+  scavalcamenti limitati ogni dispositivo riceve le sue buste nell'ordine di partenza, salvo al più `skips` sorpassi in
+  tutto il ramo; fra dispositivi diversi gli ordini restano tutti. Di serie (`RiteScenario.ALL_ORDERS`) ogni ordine.
+- Due stati uguali si visitano una volta: l'impronta tiene i fatti di ogni dispositivo con le ore di arrivo contate a
+  giorni (la macchina le confronta solo così), le chiavi, la voce mostrata e le buste in viaggio. Il rito intero (un
+  doppione, una perdita) fa 733 115 stati, come il modello Python.
+- `RiteBench.clean(backend, full, quick, limit)` è un caso che non deve trovare niente: di serie gira `quick`, col
+  **banco lungo** (`gradlew … -PriteLungo`, la proprietà di sistema `rite.lungo`) gira `full` fino a 12 milioni di stati.
+  Le prove di serie scelgono per ogni caso limiti che finiscono in meno di due milioni di stati sulla macchina (dalla
+  F8.115d una perdita senza scavalcamenti, o nessuna perdita per i casi più grandi) e in meno di 350 000 sul finto
+  (`M1-B5` e `R1` sul finto solo col banco lungo); il finto e lo Store rifanno ogni caso sulla macchina e devono
+  visitare gli stessi stati.
+- `FintoRite(giro = false)`: nel banco il finto fa il giro del rito solo agli scatti, come la macchina; fuori dal
+  banco lo fa anche all'inizio di ogni chiamata (`FakeChatStore.riteGiroOnCall`), e una prova lo esplora così.
+- `RiteReport` dice gli stati visitati, le quieti, i limiti contati e la prima violazione con la sua sequenza intera.
 
 **Copia della Chat** (`ChatBackupContract`, capacità `chat.backup`, P16)
 
@@ -408,12 +485,16 @@ voci confermate): le classi «Bugiardo» le fa girare solo lei.
 `FintoContrattoTest` (il corredo intero sul finto: `FintoBaseTest`, `FintoFilesTest`, `FintoGroupsTest`,
 `FintoLiveTest`, `FintoSealTest`, `FintoBackupTest`, `FintoShapesTest`), `CorredoSmascheraTest`, `CatalogoScenariTest`
 (questa pagina elenca tutti gli scenari e tutti i comandi di scena), `F8p125GruppiFintoTest` (le forme dei gruppi lette
-sul filo come le vede Mail). In `engine-account`: `PampaChatsTest`, `F8p125GruppiJsonTest`.
+sul filo come le vede Mail), `RiteMacchinaTest` e `RiteFintoTest` (il banco del rito sulla macchina sola, con le prove
+al contrario, e sul finto; in `engine-people`: `RiteStoreTest`), `F8p115dFormeTest` (le voci `unsealed` e `waiting`
+lette sul filo come le vede Mail), `F8p115eFormeTest` (`unsealed: null`, e `s` che manca fuori da `waiting`). In `engine-account`: `PampaChatsTest`,
+`F8p125GruppiJsonTest`.
 
 ## File
 
 `engine-account-testing/src/main/kotlin/dev/antigravity/fluidengine/account/testing/`: `ChatScene.kt` (scena, orologio,
 guasti), `FakeChatStore.kt` (il motore e la base), `FakeChatFeatures.kt` (file, gruppi, presenza, sigilli, copia),
 `FakeChatState.kt` (il disco), `FakeChatStreams.kt` (la porta dei flussi), `ChatContractHarness.kt`, `ProvaMail.kt`,
-`ChatShapes.kt` (schemi e campi vietati), `ChatExamples.kt`, `ChatContractTest.kt` e le classi del corredo
-(`ChatBaseContract.kt`, `ChatFilesContract.kt`, `ChatMoreContracts.kt`, `ChatShapesContract.kt`).
+`ChatShapes.kt` (schemi e campi vietati), `ChatExamples.kt`, `ChatContractTest.kt`, le classi del corredo
+(`ChatBaseContract.kt`, `ChatFilesContract.kt`, `ChatMoreContracts.kt`, `ChatShapesContract.kt`) e `RiteBench.kt` (il
+banco del rito, la macchina sola e i casi).

@@ -72,6 +72,7 @@ class ModelCatalogStore(private val directory: File) {
   companion object {
     fun encode(catalogue: ModelCatalogue): JsonElement = buildJsonObject {
       put("v", 1)
+      put("sttPricingChecked", true)
       put("chat", buildJsonArray { catalogue.chat.forEach { add(encode(it)) } })
       put("stt", buildJsonArray { catalogue.stt.forEach { add(encode(it)) } })
     }
@@ -117,9 +118,12 @@ class ModelCatalogStore(private val directory: File) {
           priceCompletionPerM = e["pout"].double(),
         )
       }
+      // Il vecchio flag free per STT guardava solo il prezzo dei token di testo.
+      val checked = (json["sttPricingChecked"] as? JsonPrimitive)?.content == "true"
+      val stt = json["stt"].asArray().mapNotNull { model(it) }
       return ModelCatalogue(
         chat = json["chat"].asArray().mapNotNull { model(it) },
-        stt = json["stt"].asArray().mapNotNull { model(it) },
+        stt = if (checked) stt else stt.map { it.copy(free = false) },
       )
     }
   }

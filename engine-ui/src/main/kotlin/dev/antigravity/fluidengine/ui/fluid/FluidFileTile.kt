@@ -95,7 +95,7 @@ fun FluidFileTile(
       ) {
         Box(Modifier.clearAndSetSemantics {}) {
           if (thumbnail != null && kind != FluidFileKind.Executable) Box(Modifier.size(40.dp).clip(ContinuousCornerShape(FluidRadius.Small))) { thumbnail() }
-          else FileIcon(kind, 40)
+          else FileIcon(kind, 40, fluidFileGlyph(kind, name, mimeType))
         }
         Column(Modifier.weight(1f).clearAndSetSemantics {}) {
           FileName(name, 2)
@@ -146,7 +146,7 @@ fun FluidFileChip(
         .padding(horizontal = 8.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Box(Modifier.clearAndSetSemantics {}) { FileIcon(kind, 24) }
+      Box(Modifier.clearAndSetSemantics {}) { FileIcon(kind, 24, fluidFileGlyph(kind, name, mimeType)) }
       Box(Modifier.weight(1f, fill = false).clearAndSetSemantics {}) { FileName(name, 1) }
     }
   }
@@ -195,9 +195,9 @@ private fun FileAction(label: String, icon: ImageVector, action: () -> Unit) {
 }
 
 @Composable
-internal fun FileIcon(kind: FluidFileKind, size: Int) {
+internal fun FileIcon(kind: FluidFileKind, size: Int, glyph: ImageVector = fluidFileGlyph(kind)) {
   FluidToneTile(if (kind == FluidFileKind.Executable) FluidTone.Warning else FluidTone.Primary, size = size.dp) {
-    Icon(fluidFileGlyph(kind), contentDescription = null)
+    Icon(glyph, contentDescription = null)
   }
 }
 
@@ -214,7 +214,11 @@ fun fluidFileGlyph(kind: FluidFileKind): ImageVector = when (kind) {
     FluidFileKind.Archive -> FluidIcons.FolderZip
     FluidFileKind.Audio -> FluidIcons.AudioFile
     FluidFileKind.Video -> FluidIcons.VideoFile
-    FluidFileKind.Text -> FluidIcons.Code
+    FluidFileKind.Text -> FluidIcons.Description
     FluidFileKind.Executable -> FluidIcons.Warning
     FluidFileKind.Other -> FluidIcons.Draft
 }
+
+/** Distingue il codice dal testo semplice quando sono disponibili il nome del file o il MIME. */
+fun fluidFileGlyph(kind: FluidFileKind, fileName: String, mimeType: String? = null): ImageVector =
+  if (kind == FluidFileKind.Text && fluidFileIsCode(fileName, mimeType)) FluidIcons.Code else fluidFileGlyph(kind)

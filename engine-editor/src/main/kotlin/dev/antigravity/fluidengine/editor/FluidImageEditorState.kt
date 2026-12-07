@@ -54,7 +54,12 @@ class FluidImageEditorState internal constructor(
   val initial: FluidImageEdit,
   restored: FluidImageEdit,
   private val appContext: Context,
+  /** Vero per gli stati creati da [rememberFluidImageCropperState]. */
+  val cropOnly: Boolean,
 ) {
+  internal constructor(source: FluidEditorSource, initial: FluidImageEdit, restored: FluidImageEdit, appContext: Context) :
+    this(source, initial, restored, appContext, cropOnly = false)
+
   private val history = FluidEditHistory(restored)
   private var historyVersion by mutableIntStateOf(0)
   private var gestureBase: FluidImageEdit? = null
@@ -63,8 +68,14 @@ class FluidImageEditorState internal constructor(
   var edit: FluidImageEdit by mutableStateOf(restored)
     private set
 
-  /** La scheda di adesso. */
-  var mode: FluidEditorMode by mutableStateOf(FluidEditorMode.Adjust)
+  private var currentMode by mutableStateOf(if (cropOnly) FluidEditorMode.Crop else FluidEditorMode.Adjust)
+
+  /** La scheda di adesso. In uno stato di solo ritaglio resta [FluidEditorMode.Crop]. */
+  var mode: FluidEditorMode
+    get() = currentMode
+    set(value) {
+      if (!cropOnly) currentMode = value
+    }
 
   /** La regolazione sotto il righello (quella al centro della ruota); null se al centro c'e' «Auto». */
   var selected: FluidAdjustment? by mutableStateOf<FluidAdjustment?>(FluidAdjustment.Exposure)
@@ -279,6 +290,26 @@ fun rememberFluidImageEditorState(
   source: FluidEditorSource,
   initial: FluidImageEdit = FluidImageEdit.Original,
   previewMaxSide: Int = 0,
+): FluidImageEditorState = rememberEditorState(source, initial, previewMaxSide, cropOnly = false)
+
+/**
+ * Stato da passare a [FluidImageEditor] per mostrare solo il ritaglio. La ricetta iniziale e
+ * quella restituita seguono lo stesso contratto dell'editor completo, compresa l'esportazione
+ * in un file separato con [FluidImageEditorState.export].
+ */
+@Composable
+fun rememberFluidImageCropperState(
+  source: FluidEditorSource,
+  initial: FluidImageEdit = FluidImageEdit.Original,
+  previewMaxSide: Int = 0,
+): FluidImageEditorState = rememberEditorState(source, initial, previewMaxSide, cropOnly = true)
+
+@Composable
+private fun rememberEditorState(
+  source: FluidEditorSource,
+  initial: FluidImageEdit,
+  previewMaxSide: Int,
+  cropOnly: Boolean,
 ): FluidImageEditorState {
   val context = LocalContext.current.applicationContext
   val config = LocalConfiguration.current
@@ -292,7 +323,7 @@ fun rememberFluidImageEditorState(
   var savedMode by rememberSaveable(source) { mutableStateOf(FluidEditorMode.Adjust.id) }
   var savedSelected by rememberSaveable(source) { mutableStateOf(FluidAdjustment.Exposure.id) }
   val state = remember(source) {
-    FluidImageEditorState(source, initial, FluidImageEdit.decode(saved) ?: initial, context).also {
+    FluidImageEditorState(source, initial, FluidImageEdit.decode(saved) ?: initial, context, cropOnly).also {
       it.restoreUi(savedMode, savedSelected)
     }
   }

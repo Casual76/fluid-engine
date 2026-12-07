@@ -88,6 +88,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.fluidFileExtension
+import dev.antigravity.fluidengine.ui.fluid.fluidFileGlyph
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
@@ -1084,7 +1085,10 @@ private fun ShareThumbnail(item: FluidShareItem, labels: FluidShareLabels, busy:
       } else when {
         item.isLink -> FluidIcon(FluidIcons.Link, contentDescription = null, size = 26.dp, tint = MaterialTheme.colorScheme.primary)
         !item.hasFiles -> FluidIcon(FluidIcons.IosShare, contentDescription = null, size = 26.dp, tint = MaterialTheme.colorScheme.primary)
-        else -> FileIcon(FluidFileKind.from(item.mimeType, item.saveName), 28)
+        else -> {
+          val kind = FluidFileKind.from(item.mimeType, item.saveName)
+          FileIcon(kind, 28, fluidFileGlyph(kind, item.saveName, item.mimeType))
+        }
       }
     }
     // L'attesa della copia sopra la miniatura, dopo un attimo: un file piccolo si copia prima e non lampeggia niente.

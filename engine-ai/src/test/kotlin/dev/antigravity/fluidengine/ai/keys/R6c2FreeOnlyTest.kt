@@ -8,6 +8,7 @@ import dev.antigravity.fluidengine.ai.provider.ChatProvider
 import dev.antigravity.fluidengine.ai.provider.ChatTurn
 import dev.antigravity.fluidengine.ai.provider.ChatRequest
 import dev.antigravity.fluidengine.ai.provider.Message
+import dev.antigravity.fluidengine.ai.provider.ModelCatalog
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
 import dev.antigravity.fluidengine.ai.provider.ModelInfo
 import dev.antigravity.fluidengine.ai.provider.ModelKind
@@ -15,16 +16,21 @@ import dev.antigravity.fluidengine.ai.provider.OpenRouterProvider
 import dev.antigravity.fluidengine.ai.provider.ProviderFactory
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.ReadyProvider
+import dev.antigravity.fluidengine.ai.provider.TranscribeOptions
+import dev.antigravity.fluidengine.ai.provider.Transcript
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -192,6 +198,146 @@ class R6c2FreeOnlyTest {
     val settings = f.settings.current()
     assertEquals(paid, settings.chatModels[provider])
     assertTrue(settings.modelStyle.freeOnly)
+  }
+
+  @Test
+  fun paidTranscriptionIsRejectedBeforeReachingTheProvider() = runBlocking {
+    val sent = mutableListOf<String>()
+    val f = fixture { inner ->
+      object : ChatProvider by inner {
+        override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
+          sent += options.model
+          return Transcript("transcribed", options.language)
+        }
+      }
+    }
+    val provider = ProviderId.OPENROUTER
+    f.keys.set(provider, "test")
+    f.catalogs.save(provider, mixed.copy(chat = emptyList()))
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+    val ready = f.factory.build(provider, f.settings.current())!!
+    val error = runCatching {
+      ready.provider.transcribe(File("unused.wav"), "audio/wav", TranscribeOptions(AiDefaults.OPENROUTER_STT, "it", null))
+    }.exceptionOrNull()
+    assertEquals(emptyList<String>(), sent)
+    assertTrue((error as? AiError.RateLimited)?.freeModelCap == true)
+  }
+
+  @Test
+  fun sttOrderSkipsOpenRouterWithoutFreeTranscription() = runBlocking {
+    val f = fixture()
+    val order = listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI)
+    for (provider in order) {
+      f.keys.set(provider, "test")
+      f.keys.markVerified(provider, 1L)
+    }
+    f.settings.setSttOrder(order)
+    f.catalogs.save(ProviderId.OPENROUTER, mixed.copy(stt = listOf(
+      ModelInfo(AiDefaults.OPENROUTER_STT, "Whisper", ModelKind.STT),
+    )))
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+
+    assertEquals(order.drop(1), f.factory.ordered(ProviderFactory.Kind.STT).map { it.provider.id })
+    assertNull(f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!.sttModel)
+
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = false))
+    assertEquals(order, f.factory.ordered(ProviderFactory.Kind.STT).map { it.provider.id })
+  }
+
+  @Test
+  fun cataloguedFreeSttWorksWithoutFreeChatAndSavedFreeChoiceWins() = runBlocking {
+    val sent = mutableListOf<String>()
+    val f = fixture { inner ->
+      object : ChatProvider by inner {
+        override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
+          sent += options.model
+          return Transcript("transcribed", options.language)
+        }
+      }
+    }
+    val provider = ProviderId.OPENROUTER
+    val fallback = "a/transcribe"
+    val selected = "b/whisper"
+    f.keys.set(provider, "test")
+    f.keys.markVerified(provider, 1L)
+    f.catalogs.save(provider, paidOnly.copy(stt = listOf(
+      ModelInfo(fallback, fallback, ModelKind.STT, free = true),
+      ModelInfo(selected, selected, ModelKind.STT, free = true),
+    )))
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+    assertEquals(fallback, f.factory.ordered(ProviderFactory.Kind.STT).single().sttModel)
+
+    f.settings.setSttModel(provider, selected)
+    val ready = f.factory.ordered(ProviderFactory.Kind.STT).single()
+    assertEquals(selected, ready.sttModel)
+    val audio = File("unused.wav")
+    val options = TranscribeOptions(selected, "it", null)
+    val unlisted = runCatching {
+      ready.provider.transcribe(audio, "audio/wav", options.copy(model = "a/not-transcription:free"))
+    }.exceptionOrNull()
+    assertTrue((unlisted as? AiError.RateLimited)?.freeModelCap == true)
+    assertEquals("transcribed", ready.provider.transcribe(audio, "audio/wav", options).text)
+    assertEquals(listOf(selected), sent)
+  }
+
+  @Test
+  fun catalogChecksAudioPricesAndDiscardsLegacyFreeSttFlags() {
+    val parsed = ModelCatalog.openRouter(Json.parseToJsonElement(
+      """{"data":[
+        {"id":"a/whisper-paid","pricing":{"prompt":"0","completion":"0","audio":"0.001"}},
+        {"id":"a/whisper-free","pricing":{"prompt":"0","completion":"0","audio":"0","request":"0"}},
+        {"id":"a/whisper-unpriced","pricing":{"prompt":"0","completion":"0"}},
+        {"id":"a/whisper-request","pricing":{"prompt":"0","completion":"0","audio":"0","request":"0.001"}}
+      ]}"""
+    ))
+    val freeStt = listOf("a/whisper-free")
+    assertEquals(freeStt, parsed.stt.filter { it.free }.map { it.id })
+    val reloaded = ModelCatalogStore.decode(ModelCatalogStore.encode(parsed))!!
+    assertEquals(freeStt, reloaded.stt.filter { it.free }.map { it.id })
+
+    val legacy = ModelCatalogStore.decode(Json.parseToJsonElement(
+      """{"v":1,
+        "chat":[{"id":"a/chat:free","free":true}],
+        "stt":[{"id":"a/whisper-paid","kind":"STT","free":true,"pin":0,"pout":0}]
+      }"""
+    ))!!
+    assertTrue(legacy.chat.single().free)
+    assertFalse(legacy.stt.single().free)
+  }
+
+  @Test
+  fun webPluginWithFreeChatIsRejectedBeforeCompleteAndStream() = runBlocking {
+    val sent = mutableListOf<String>()
+    val f = fixture { inner ->
+      object : ChatProvider by inner {
+        override suspend fun complete(request: ChatRequest): ChatTurn {
+          sent += "complete"
+          error("unexpected complete")
+        }
+
+        override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
+          sent += "stream"
+        }
+      }
+    }
+    val provider = ProviderId.OPENROUTER
+    f.keys.set(provider, "test")
+    f.catalogs.save(provider, mixed)
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+    val ready = f.factory.build(provider, f.settings.current())!!
+    val request = ChatRequest(
+      model = "nvidia/nemotron-3.5-lightning:free",
+      messages = listOf(Message.User("Domanda di prova")),
+      webSearch = true,
+    )
+
+    val complete = runCatching { ready.provider.complete(request) }.exceptionOrNull()
+    val stream = runCatching { ready.provider.stream(request).collect() }.exceptionOrNull()
+    assertEquals(emptyList<String>(), sent)
+    for (error in listOf(complete, stream)) {
+      assertTrue((error as? AiError.RateLimited)?.freeModelCap == true)
+      assertTrue(error!!.message.orEmpty().contains("web"))
+    }
   }
 
   @Test

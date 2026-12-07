@@ -11,7 +11,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 185 |
 | [Barre di navigazione e di azione](barre.md) | 24 | 342 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 574 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 575 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
@@ -45,14 +45,14 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
 | [engine-share-in](share-in.md) | 3 | 78 |
-| [engine-media](media.md) | 13 | 181 |
+| [engine-media](media.md) | 14 | 187 |
 | [engine-ink](ink.md) | 12 | 180 |
-| [engine-editor](editor.md) | 14 | 146 |
+| [engine-editor](editor.md) | 14 | 147 |
 | [engine-notify](notify.md) | 9 | 67 |
-| [engine-account](account.md) | 32 | 925 |
+| [engine-account](account.md) | 35 | 1148 |
 | [engine-account-host](account-host.md) | 25 | 310 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
-| [engine-people](people.md) | 26 | 523 |
+| [engine-people](people.md) | 27 | 558 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 6 | 57 |
 | [engine-files](files.md) | 6 | 111 |
@@ -67,9 +67,9 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 70 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
-| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 16 | 275 |
+| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 18 | 284 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 183 |
-| [engine-ai-bridge](ai-bridge.md) | 23 | 504 |
+| [engine-ai-bridge](ai-bridge.md) | 24 | 523 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-ui](ai-ui.md) | 46 | 444 |

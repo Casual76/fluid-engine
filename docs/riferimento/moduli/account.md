@@ -204,6 +204,35 @@ senza riempimento. Valgono nell'archivio della Chat di quel profilo, su tutti i 
 `people.row` e dei metodi di condivisione continuano a usare il sale per app. `PampaChatIds` fissa le formule comuni
 al banco JVM. L'app riceve dallo Store le stringhe degli id.
 
+**Le formule dei sigilli (F8.115, M-41).** `PampaSeals` (in `crypto`) tiene le formule comuni del § 3.9 del progetto
+del canale della Chat, coi vettori di Node in `chat-seal/vectors.json`: la parola ripulita (`cleanWord`, almeno 3
+caratteri), Argon2id coi **due soli profili** (`SealKdf.STRONG` 64 MiB e `LIGHT` 32 MiB, 3 passate, parallelismo 2;
+`SealKdf.parse` rifiuta ogni altro oggetto `kdf` prima di partire), la chiave del sigillo dalle due caselle
+(`sealKey`), la prova `chk` (`proof`, `matches`), la gemma, il contenuto sigillato legato a sigillo, autore e `mid`
+(`closeContent`, `openContent`), il descrittore chiuso `sd` (`SealDescriptor`, `closeDescriptor`, `openDescriptor`, con
+la chiave `descriptorKey` dal segreto degli id) e i semi (`directSeed`, `groupSeed`, `groupSeedWithoutN`).
+Dalla F8.115b `SealDescriptor` porta anche, facoltativi, lo stato del rito (`st`: `proposed`, `active`, `ended`; dalla
+F8.115c anche `removed`, un sigillo tolto), chi ha
+proposto (`by`, una delle due caselle), la nascita della proposta (`at`) e il `pid` dell'altra persona (`pid`): un
+descrittore senza questi campi è quello di prima, coi vettori di prima; uno con un campo storto non si apre.
+`SealDerivations` fa partire Argon2id **una volta alla volta** e solo se la memoria libera basta (profilo + 16 MiB);
+`SealDerivations.shared` è quella di tutto lo Store.
+Sul PC (JVM 17, Bouncy Castle) costa ~0,1 s col leggero e ~0,2 s col forte. Le app non lo usano: sta nello Store.
+
+**La macchina del rito (F8.115c).** `SealRite` (in `chat`) è il rito della parola senza buste, chiavi né file: i
+fatti di ogni sigillo (`Facts`: la proposta, chi dice che è accettato, il via), lo stato calcolato dai fatti
+(`state`: `Active`, `Proposed`, `Incomplete`, `Held`, `None`), le voci per Mail dal confronto prima/dopo (`notices`) e
+gli atti che ne seguono (mandare la proposta, il «sì», il via) con i loro tempi (`Timing`: 7 giorni, un giorno, un'ora,
+3 echi). La usano lo Store (`PeopleChatSeals`) e il finto della Chat: la parità fra i due è per costruzione. Le app non
+la usano. La macchina e le sue garanzie sono in `artifacts/liquid-glass/sessioni/mail/f8-115/stati.md`. Dalla F8.115d
+un fatto dell'altra persona su una mia proposta conta solo **controllato** con la chiave (`Facts.checked`; `ok` e
+`sealed` hanno il parametro facoltativo `checked`, `vouch` controlla le prove tenute dopo `enter`), e chi lo controlla
+manda la conferma (dopo «Richiudi» il dispositivo che ha proposto controlla il «sì» con la prova attesa, nello Store);
+una mia proposta detta accettata da un «sì» non controllato si rimanda una volta al giorno (`pump`); un sigillo accettato
+superato da uno più nuovo accettato riceve il via; la voce `waiting`. Dalla F8.115e la conferma non parte per una mia
+proposta già tolta, e `proposal` ha il parametro facoltativo `stray`: la copia della mia proposta che trova un mio «sì»
+arrivato prima con un'altra prova (chi chiama lo controlla) lo toglie.
+
 **Ogni cosa arriva una volta (R2).** Il punto fin dove l'app ha già ricevuto (l'ora più alta e gli id già consegnati a
 quell'ora) sta nella copia locale del cliente (`pampa_account`, voce `peopleDelivered`) e si scrive solo **dopo** che i
 lavori di `onReceived` hanno finito. Un'app uccisa e fatta ripartire dall'avviso non rinotifica la posta di sempre; due
@@ -261,6 +290,11 @@ firma, manda, ritira e apre. Sta sopra `AccountTransport`, quindi il codice di M
   non è un `content://` dello Store si rifiuta (`MALFORMED`). Un flusso rotto è `STREAM_BROKEN`.
 - **Gli avvisi** `chat`, `people`, `chat.live`, `state`, `wiped` arrivano in `signals`: sono suggerimenti, si rilegge
   sempre.
+- **I sigilli nelle voci (F8.115d, domande 33 e 34 di Mail).** `ChatItem.Message.unsealed` (falso di serie; sul filo
+  `unsealed: true` solo quando è vero) è un messaggio in chiaro arrivato dove la chat è sigillata o a metà: Mail lo
+  mostra come «arrivato senza sigillo». `ChatItem.Seal` ha l'evento `waiting` (le parole sono in `ChatWire.SealEvent`):
+  la chat aspetta la conferma di un sigillo, Mail mostra «In attesa di conferma del sigillo · Togli»; `s` può mancare
+  (la facciata lo legge come `""`) e `sd` c'è solo se lo Store ha la proposta.
 
 **Citazioni ricevute (F8.114, M-121).** Testi e file ricevuti espongono `re: ChatReceivedQuote?`. Se c'è la
 citazione ma lo Store omette `from`, Mail riceve `ChatReceivedQuote.WithoutAuthor` col `mid` e `from == null`.

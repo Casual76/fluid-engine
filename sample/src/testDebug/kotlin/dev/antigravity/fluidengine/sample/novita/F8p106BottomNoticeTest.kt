@@ -34,6 +34,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -435,5 +436,47 @@ class F8p106BottomNoticeTest {
     assertEquals("larghezza della card sul tablet in dp (mdpi)", 560f, card.width, 1f)
     assertTrue("card ${card.left}–${card.right} oltre la lista ${list.left}–${list.right}",
       card.left >= list.left && card.right <= list.right)
+
+    compose.runOnIdle { host.dismissCurrent() }
+    frames(900)
+    publish(plain())
+    val banner = cardBounds()
+    assertTrue("il banner resta nella met? alta: $banner", banner.bottom < screen().height / 2f)
+    assertTrue("il banner resta fuori dalla barra laterale: $banner, $column", banner.left >= column.left)
+    assertEquals("centro della colonna", column.center.x, banner.center.x, 1f)
+    assertEquals("larghezza massima del banner", 560f, banner.width, 1f)
+  }
+
+  @Test fun `l'avviso non incontra il mini player in ingresso e in uscita`() {
+    phone()
+    publish(archived(), settle = 0)
+    var visibleFrames = 0
+    repeat(24) {
+      frames(16)
+      cards().firstOrNull()?.let { card ->
+        visibleFrames++
+        val bottom = card.boundsInRoot.bottom
+        assertTrue("fotogramma $it: avviso fino a $bottom, barra da " + bounds(pill).top,
+          bottom <= bounds(pill).top + 0.5f)
+      }
+    }
+    assertTrue("l'arrivo deve essere campionato", visibleFrames > 0)
+    assertAbovePill()
+
+    fun labelBottom() = compose.onAllNodes(hasText("Archiviata"), useUnmergedTree = true)
+      .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.bottom
+    val steady = checkNotNull(labelBottom())
+    val gap = bounds(pill).top - cardBounds().bottom
+    compose.runOnIdle { host.dismissCurrent() }
+    var exitFrames = 0
+    repeat(24) {
+      frames(16)
+      labelBottom()?.let { bottom ->
+        exitFrames++
+        assertTrue("fotogramma d'uscita $it: spostamento " + (bottom - steady) + " px, margine $gap px",
+          bottom - steady <= gap + 0.5f)
+      }
+    }
+    assertTrue("l'uscita deve essere campionata", exitFrames > 0)
   }
 }

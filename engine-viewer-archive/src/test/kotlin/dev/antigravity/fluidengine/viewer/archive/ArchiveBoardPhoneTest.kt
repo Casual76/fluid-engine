@@ -122,7 +122,7 @@ class ArchiveBoardPhoneTest {
   }
 
   private fun assertLayout() {
-    compose.onNodeWithText("4,1 → 12,8 MB", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("4,1 → 12,8\u00A0MB", substring = true).assertIsDisplayed()
     compose.onNodeWithText("Markdown · ieri", useUnmergedTree = true).assertIsDisplayed()
     compose.onNodeWithText("Kotlin script", useUnmergedTree = true).assertIsDisplayed()
     compose.onNodeWithText("Protetto da password", useUnmergedTree = true).assertIsDisplayed()

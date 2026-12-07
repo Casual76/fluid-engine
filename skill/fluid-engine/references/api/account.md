@@ -232,6 +232,51 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `fun `S06 il sigillo-ok perso - la proposta si rimanda e il sigillo diventa attivo`()`
 - `fun `S07 richiudi su questo telefono - serve di nuovo la parola`()`
 - `fun `S08 un contenuto spostato su un altro messaggio non si apre, e i sigilli solo a due`()`
+- `fun `S09 il descrittore e' chiuso - Mail non lo legge e non lo falsifica, e vale solo per la sua conversazione`()`
+- `val (_, cid)`
+- `val (_, other)`
+- `val s`
+- `val sd`
+- `val bytes`
+- `val forged`
+- `fun `S10 con un sigillo attivo il rito non ricomincia - prima si toglie`()`
+- `fun `S11 una proposta che nessuno completa scade dopo 7 giorni, la mia e quella dell'altro`()`
+- `val (_, cid)`
+- `val (_, other)`
+- `val mine`
+- `val theirs`
+- `val ended`
+- `fun `S12 il contenuto chiuso non si legge e non si cambia - un byte diverso no, e il mio da un altro dispositivo si apre come mio`()`
+- `fun `S13 un sigillo vecchio riaperto per i suoi messaggi non prende il posto di quello attivo`()`
+- `fun `S14 un sigillo tolto, ripristinato col descrittore della sua ultima voce, non torna attivo`()`
+- `fun `S15 una proposta in corso - niente parte in chiaro, per chi propone e per chi riceve (D-99)`()`
+- `fun `S16 un messaggio in chiaro dove la chat e' sigillata - la prova si rimanda, al piu' una volta l'ora`()`
+- `val (pid, cid)`
+- `val s`
+- `fun `S17 dopo l'attivazione la mia proposta si rimanda uguale, fino a 3 volte, una al giorno`()`
+- `val (_, cid)`
+- `val s`
+- `fun `S18 il via di Togli si rimanda fino a 3 volte, uno al giorno`()`
+- `fun `S19 un file preparato prima di una proposta non parte in chiaro, e un commit gia' fatto risponde uguale (D-99)`()`
+- `val (_, cid)`
+- `val bytes`
+- `val sha`
+- `val size`
+- `val sent`
+- `val held`
+- `fun `S20 un messaggio in chiaro dove la chat e' sigillata porta unsealed true, gli altri no`()`
+- `val (pid, cid)`
+- `val s`
+- `fun `S21 un messaggio sigillato senza la proposta - voce waiting senza sd, e Togli la chiude`()`
+- `fun `S22 il descrittore tolto di un sigillo gia' noto qui porta il via`()`
+- `val (_, cid)`
+- `val s`
+- `val active`
+- `val removed`
+- `fun `S23 il descrittore attivo di un sigillo gia' noto qui come proposto lo attiva`()`
+- `val (_, cid)`
+- `val start`
+- `val active`
 - `abstract class ChatBackupContract : ChatContractTest()` — **Il corredo del contratto, la copia della Chat** (capacità `chat.backup`, P16 di § 8.1, § 4.3).
   - `fun `K01 un giro intero coi flussi, senza chiavi`()`
   - `fun `K02 due dispositivi - stale_base, poi si fonde e si riprova`()`
@@ -454,6 +499,106 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val NOT_SENT` — «non inviato», con Riprova.
     - `const val SEVEN_DAYS`
     - `fun newMid(): String` — Un `mid`: 16 byte da un generatore crittografico, in base64url (§ 1.4).
+
+## `engine-account-testing/account/testing/RiteBench.kt`
+
+- `data class RiteEnvelope(val kind: Char, val s: String?, val by: Char, val at: Long, val genuine: Boolean = true)` — Una busta del rito nel banco: [kind] `P` proposta (con la nascita in [at]), `K` un «sì» (con la sua ora), `M` un messaggio sigillato, `V` un via, `C` un messaggio in chiaro. [by] è la persona che la manda (`A` o `B`). F8.115d · [genuine]: la prova (o il contenuto) è vera; una busta di chi mente no, e chi ha la chiave la butta.
+- `class RiteItem(val env: RiteEnvelope, val to: String, val payload: Any? = null)` — Una busta per il dispositivo [to]. [payload] è quello che il dispositivo riceve davvero (l'evento delle persone per lo Store vero), ignorato nel confronto fra stati.
+- `enum class RiteSend` — La risposta di un dispositivo a «posso scrivere?» (`chat.send`).
+- `class RiteDescriptor(val s: String, val author: Char, val born: Long, val state: String, val data: Any?)` — Il descrittore che Mail tiene: i fatti che porta (per i controlli di G4) e i suoi byte ([data]).
+  - `val key: String get()`
+- `interface RiteDevice` — Uno dei quattro dispositivi del banco. Ogni gesto lavora all'ora del mondo ([RiteBackend.now]).
+  - `val id: String`
+  - `fun facts(): Map<String, Facts>` — I fatti del rito qui.
+  - `fun keys(): Set<String>` — Le chiavi dei sigilli aperte qui.
+  - `fun check(): RiteSend` — La risposta vera a «posso scrivere?», senza mandare niente.
+  - `fun extra(): String` — Uno stato in parole, per riconoscere gli stati uguali (oltre ai fatti e alle chiavi).
+  - `fun begin(name: String)` — «Proponi» con la parola del sigillo [name] (il banco dà a ogni sigillo la sua).
+  - `fun enter()` — La parola giusta per la proposta mostrata qui, se ce n'è una.
+  - `fun remove()` — «Togli», «Annulla» o «Rifiuta».
+  - `fun forget()` — «Richiudi».
+  - `fun reboot()` — Lo Store riparte dal suo file.
+  - `fun send()` — Scrive un messaggio, se può: sigillato o in chiaro.
+  - `fun lie(s: String)` — Un membro che mente: un messaggio «sigillato» col sigillo [s], senza il rito.
+  - `fun lieOk(s: String)` — F8.115d · Chi deve accettare mente: un «sì» per la proposta [s] con una prova falsa, senza aver scritto la parola.
+  - `fun descriptor(): RiteDescriptor?` — Il descrittore del sigillo mostrato, come lo tiene Mail, o `null`.
+  - `fun wipe()` — Esce e rientra senza backup: niente fatti, niente chiavi.
+  - `fun restore(d: RiteDescriptor)` — `enter` col descrittore [d] e la parola giusta (un ripristino).
+  - `fun receive(item: RiteItem)`
+  - `fun tick()` — Il giro dello Store.
+  - `fun notices(): List<Shown>` — Le voci per Mail dall'ultima chiamata (la risposta a `begin` conta come voce `proposed`).
+  - `fun save(): Any`
+  - `fun load(saved: Any)`
+- `interface RiteBackend` — I quattro dispositivi, l'ora del mondo e le buste mandate.
+  - `val devices: List<RiteDevice>` — A1, A2, B1, B2, in quest'ordine.
+  - `var now: Long`
+  - `fun name(n: Int): String` — Il nome del sigillo numero [n] del copione: i nomi stanno nello stesso ordine dei numeri.
+  - `fun drain(): List<RiteItem>` — Le buste mandate dall'ultima chiamata, una per destinatario.
+  - `val checksParity: Boolean get()` — Le risposte vere confrontate con la macchina (per la macchina sola non serve).
+- `class RiteScenario(val name: String, val script: List<List<String>>, val ticks: Int = 0, val dups: Int = 0, val losses: Int = 1, val liar: Char? = null, val skips: Int = ALL_ORDERS, val lossy: Triple<Char, Int, String>? = null)` — Un copione e i suoi limiti: scatti liberi, doppioni, perdite per sempre; [liar] la persona che mente. [skips]: gli **scavalcamenti**. Ogni dispositivo riceve le sue buste nell'ordine in cui sono partite, salvo al più [skips] volte in tutto il ramo una busta che ne sorpassa altre dirette allo stesso dispositivo; fra dispositivi diversi gli ordini sono tutti.
+  - `fun with(ticks: Int = this.ticks, dups: Int = this.dups, losses: Int = this.losses, skips: Int = this.skips)` — Lo stesso copione con limiti diversi (per uno Store più lento della macchina).
+  - `companion object`
+    - `const val ALL_ORDERS` — Nessun limite agli scavalcamenti: ogni busta può arrivare dopo qualunque altra.
+    - `fun of(name: String, script: String, ticks: Int = 0, dups: Int = 0, losses: Int = 1, liar: Char? = null, skips: Int = ALL_ORDERS, lossy: Triple<Char, Int, String>? = null)` — Un copione scritto come «begin A1 5; enter B1; send A2».
+- `class RiteReport(val scenario: String)` — Che cosa ha trovato una corsa: stati, quieti, violazioni con il primo esempio, limiti contati.
+  - `var states`
+  - `var quiet`
+  - `var millis`
+  - `val violations`
+  - `val examples`
+  - `val limits`
+  - `fun bad(kind: String, trace: List<String>, detail: String)`
+  - `fun limit(kind: String)`
+- `object RiteBench`
+  - `const val HOUR`
+  - `const val DAY`
+  - `const val EXP` — I 7 giorni sono 3 scatti; l'eco e il via rimandato 2 volte (meno della scadenza), come nel modello Python.
+  - `const val ECHOES`
+  - `val TIMING`
+  - `const val HORIZON` — Le continuazioni dalla quiete vanno oltre ogni scadenza e ogni rinvio.
+  - `const val START` — Il 30 novembre 2026 a mezzogiorno UTC, come il finto della Chat.
+  - `val DEVICES`
+  - `fun at(tick: Int, step: Int)` — L'ora del mondo: gli scatti sono giorni, i gesti del copione 10 secondi l'uno dall'altro.
+  - `fun clock(at: Long): String` — Un'ora del banco in parole: «g2+30s».
+  - `fun word(name: String)` — La parola del sigillo [name]: diversa per ogni sigillo, così due proposte dello stesso dispositivo sono due.
+  - `fun person(d: String)`
+  - `fun other(p: Char)`
+  - `fun who(me: Char, p: Char)`
+  - `fun expected(facts: Map<String, Facts>, keys: Set<String>, now: Long): RiteSend` — Lo stato che la macchina dice per [facts], e la risposta che ne viene con le chiavi [keys].
+  - `fun explore(backend: RiteBackend, scenario: RiteScenario, limit: Int = 2_000_000, stopOn: String? = null): RiteReport` — Esplora [scenario] su [backend]. [limit]: oltre quel numero di stati la corsa si ferma con la violazione `limite`.
+  - `val LONG: Boolean get()` — Il banco lungo: `gradlew … -PriteLungo` (la proprietà di sistema `rite.lungo`). Ogni caso gira con i limiti interi, tutti gli ordini di consegna, fino a [LONG_LIMIT] stati; il limite raggiunto si dice e non fa cadere la prova.
+  - `const val LONG_LIMIT` — Gli stati di un caso nel banco lungo, come nel modello Python.
+  - `fun clean(backend: RiteBackend, full: RiteScenario, quick: RiteScenario, limit: Int): RiteReport` — Un caso che non deve trovare niente: [quick] di serie, [full] nel banco lungo ([LONG]). Cade con una violazione (fuori dal banco lungo anche col limite di [limit] stati) o se nessun ramo arriva alla quiete.
+- `enum class RiteFault` — I difetti da rimettere apposta nella macchina sola: le **prove al contrario** (`stati.md` § 9). Il banco li deve trovare tutti, ognuno nel suo caso.
+- `class MachineRite(val faults: Set<RiteFault> = emptySet()) : RiteBackend` — La macchina sola: i quattro dispositivi del banco senza Store (`stati.md` § 2–4), con i difetti [faults].
+- `object RiteScenarios` — I casi di `sol.md`, `sol-2.md` e `opus-3.md` come copioni (gli stessi del modello Python); gli ordini, le perdite e i doppioni li prova tutti il banco.
+  - `val RITO`
+  - `val B1`
+  - `val B2_B4`
+  - `val B3_M3`
+  - `val M7`
+  - `val DUE`
+  - `val M1_B5`
+  - `val B5`
+  - `val R2`
+  - `val SOSTITUZIONE`
+  - `val M4_M8`
+  - `val R1`
+  - `val R3`
+  - `val R4`
+  - `val VIA_RIPETUTO`
+  - `val R3B` — F8.115d · N1 e G5 nell'altro verso: chi deve accettare mente col suo «sì»; il tablet di Ada non ha la chiave.
+  - `val N1_PAROLA` — F8.115d · N1 nel verso buono, sul tablet senza chiave: il «sì» vero di Bruno vi arriva prima o dopo la parola di Ada scritta lì, che lo controlla. (Il «sì» vero che aspetta la conferma del telefono, che può perdersi, è il caso `rito`.)
+  - `val DUE_ENTER` — F8.115d · N2: due proposte di Ada accettate in parallelo da due dispositivi di Bruno.
+  - `val DUE_ENTER_STRETTO` — F8.115d · N2 con la sola perdita che serve alla prova al contrario: la copia della proposta 5 verso A2, che del sigillo 5 sa solo il «sì» di Bruno (come `due-enter-stretto` del modello).
+  - `val ALL`
+  - `val RITO_BREVE` — F8.115d · I copioni brevi per lo Store vero, che costa più di cento millisecondi a stato: le strade nuove di N1 (la conferma, la prova attesa dopo «Richiudi», il «sì» falso nei due ruoli, la parola sul tablet) senza i messaggi dopo. Con le conferme e i rinvii nuovi i copioni interni, anche senza perdite, fanno decine di migliaia di stati.
+  - `val RICHIUDI_BREVE`
+  - `val R3_BREVE`
+  - `val R3B_BREVE`
+  - `val N1_BREVE`
+  - `val B5_BREVE`
+  - `val REVERSE` — Le prove al contrario: il difetto, il caso, che cosa il banco deve trovare. Con gli scavalcamenti limitati il banco le trova in pochi secondi; gli esempi sono quelli del modello Python, che le cerca con tutti gli ordini.
 
 ## `engine-account/account/AccountChat.kt`
 
@@ -866,13 +1011,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val cid: String?`
   - `val at: Long`
   - `val notify: Boolean` — Lo Store dice se merita una notifica: sa di blocchi e silenzi.
-  - `data class Message(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val mid: String, val from: String, val body: ChatMessageBody, val seed: Long?) : ChatItem` — Un messaggio ricevuto, o scritto da me su un altro mio dispositivo (`from: "me"`). [at] è l'ora di chi scrive.
+  - `data class Message(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val mid: String, val from: String, val body: ChatMessageBody, val seed: Long?, val unsealed: Boolean = false) : ChatItem` — Un messaggio ricevuto, o scritto da me su un altro mio dispositivo (`from: "me"`). [at] è l'ora di chi scrive.
     - `val ref: ChatRef get()`
   - `data class Status(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val mid: String, val state: ChatDeliveryState, val reason: String?, val until: Long?, val to: ChatDeliveryCount?) : ChatItem` — Com'è andato un mio invio. Per i gruppi c'è [to]; per `waiting` e `failed` il motivo.
   - `data class Receipt(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val by: String, val mids: List<String>) : ChatItem` — Qualcuno ha letto: [mids] sono **miei** messaggi.
   - `data class Read(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val refs: List<ChatRef>) : ChatItem` — Ho letto io su un altro dispositivo: toglie solo le notifiche dei messaggi che copre.
   - `data class Group(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val who: String?, val target: String?, val name: String?, val rev: Long?, val op: String? = null, val why: String? = null, val what: String? = null, val until: Long? = null) : ChatItem` — Un fatto di un gruppo (§ 1.6; § 3.8, M-121). [event] è una parola di [ChatWire.GroupEvent]; [op] c'è quando il fatto viene da un mio gesto; [why] è il motivo di `refused` ([ChatWire.GroupRefused]); [what] dice cosa non torna in `integrity` ([ChatWire.GroupIntegrity]); [until] c'è in `removed` quando sono io il tolto e l'uscita è da confermare.
-  - `data class Seal(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val s: String, val sd: String?) : ChatItem` — Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup.
+  - `data class Seal(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val s: String, val sd: String?) : ChatItem` — Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup. [event] è uno di [ChatWire.SealEvent]. F8.115d · Una voce `waiting` può arrivare senza `s` (qui vuoto) e senza [sd].
   - `data class Notice(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val what: String) : ChatItem` — Una riga di servizio nella conversazione (`readded`: «Vi siete aggiunti di nuovo»).
   - `data class Gap(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val causes: List<String>, val fromSeq: Long?, val toSeq: Long?, val from: Long?, val to: Long?, val cids: List<String>, val lost: Int?) : ChatItem` — Qualcosa è andato perso **davvero** (§ 1.6). [lost] solo se lo Store lo sa: mai un numero inventato.
   - `data class Unknown(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val visible: Boolean, val minStore: String?, val minMail: String?) : ChatItem` — Una cosa che lo Store non sa aprire, o che questa Mail non conosce: si mette da parte e **si conferma**.
@@ -976,6 +1121,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val NOTICE`
     - `const val GAP`
     - `const val UNKNOWN`
+    - `val ALL`
+  - `object SealEvent` — F8.115d · Gli eventi della voce `seal` (§ 3.9). [WAITING] (domanda 34, confermata da Mail): la chat aspetta la conferma di un sigillo e non c'è una proposta da mostrare; Mail mostra «In attesa di conferma del sigillo · Togli». Nella voce `waiting` `s` e `sd` mancano se lo Store non li conosce ancora.
+    - `const val PROPOSED`
+    - `const val MATCHED`
+    - `const val ACTIVE`
+    - `const val WAITING`
+    - `const val CANCELLED`
+    - `const val REMOVED`
     - `val ALL`
   - `object GroupEvent` — Gli eventi della voce `group` (§ 1.6; rivisti da F7.1e a F7.1i, M-121).
     - `const val CREATED`
@@ -1090,6 +1243,65 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun of(context: Context): PampaChats` — La facciata di questo processo, sopra il cliente dell'account ([PampaAccount]) e la porta dei flussi vera.
 
+## `engine-account/account/chat/SealRite.kt`
+
+- `object SealRite` — F8.115c · **La macchina degli stati del rito della parola** (`stati.md` § 2–5 nella cartella di consegna di F8.115), la stessa per lo Store vero (`PeopleChatSeals`) e per il finto della Chat: la parità è per costruzione.
+  - `const val HOUR_MS`
+  - `const val DAY_MS`
+  - `const val WEEK_MS`
+  - `const val PROPOSED` — Le voci `seal` per Mail.
+  - `const val ACTIVE`
+  - `const val CANCELLED`
+  - `const val REMOVED`
+  - `const val WAITING` — F8.115d · La chat aspetta (`not_ready`) e non c'è una proposta viva da mostrare: un sigillo accettato di cui manca la proposta, o una proposta sostituita che aspetta il suo via. Mail mostra «In attesa di conferma del sigillo · Togli» (domanda 34, confermata da Mail).
+  - `enum class Who` — Di chi è un fatto, visto da questo dispositivo: della mia persona o dell'altra.
+    - `val other: Who get()`
+  - `class Timing(val week: Long, val day: Long, val hour: Long, val echoes: Int)` — I tempi del rito: i 7 giorni, i limiti «una volta al giorno» e «una volta l'ora», i rinvii dopo l'attivazione e del via. «Una volta al giorno» lascia un'ora di margine: il giro dello Store non passa sempre alla stessa ora. I banchi usano tempi più corti, con le stesse proporzioni.
+    - `fun daily(last: Long?, now: Long)`
+    - `fun hourly(last: Long?, now: Long)`
+    - `companion object`
+  - `data class Facts(val author: Who? = null, val born: Long? = null, val firstSeen: Long? = null, val said: Set<Who> = emptySet(), val saidAt: Long? = null, val removed: Boolean = false, val hasProposal: Boolean = false, val hasOk: Boolean = false, val lastResend: Long? = null, val echoes: Int = 0, val lastOkResend: Long? = null, val lastHeal: Long? = null, val lastRecall: Long? = null, val lastPlainRecall: Long? = null, val viaLeft: Int = 0, val lastVia: Long? = null, val checked: Boolean = false)` — I fatti di un sigillo su questo dispositivo (§ 2). - [author], [born]: dalla proposta (o dal descrittore). [born] è l'`at` della busta, uguale ovunque: ordina i sigilli. [firstSeen] è l'ora di questo dispositivo quando l'ha vista: la scadenza conta da `min(born, firstSeen)`.
+    - `fun saying(who: Who, at: Long)`
+  - `sealed interface State` — Lo stato di una conversazione su questo dispositivo (§ 3).
+    - `data class Active(val s: String) : State` — Sigillata con [s]: i messaggi partono chiusi (o `needs_word` senza la chiave).
+    - `data object Incomplete : State` — Si sa che è accettato un sigillo di cui manca la proposta, che potrebbe essere il più nuovo: `not_ready`.
+    - `data class Proposed(val s: String) : State` — La proposta [s] aspetta la parola: `not_ready` per tutti e due (C1, deciso: D-99 di Mail).
+    - `data object Held : State` — Ci sono proposte in attesa, ma tutte sostituite: niente da mostrare, `not_ready` fino al via o alla scadenza.
+    - `data object None : State` — Nessun sigillo: i messaggi partono in chiaro.
+  - `sealed interface Act` — Che cosa rimandare (o mandare): la busta la costruisce chi usa la macchina.
+    - `data class SendProposal(val s: String) : Act` — La proposta della mia persona, uguale: all'altra persona con la copia ai miei.
+    - `data class SendOk(val s: String) : Act` — Il «sì» della mia persona, uguale: all'altra persona con la copia ai miei.
+    - `data class SendVia(val s: String) : Act` — Un `sigillo-via` di [s]: all'altra persona con la copia ai miei.
+  - `class Step(val seals: Map<String, Facts>, val acts: List<Act>)` — I fatti dopo un evento, e che cosa mandare.
+  - `data class Shown(val s: String, val event: String)` — Il sigillo che vede Mail e la sua voce: `proposed`, `active` o `waiting`, poi `cancelled` o `removed` quando finisce.
+    - `val live: Boolean get()`
+  - `fun consent(f: Facts): Boolean` — «Accettato» vale **qui** (G5): l'ha detto chi accetta, oppure un dispositivo della mia persona se la proposta è mia. Un messaggio sigillato di chi ha proposto non fa accettato `s` sui dispositivi di chi deve accettare. Un fatto senza la proposta («nudo») non dice chi ha proposto: vale come «a metà».
+  - `fun claimed(f: Facts): Boolean` — Chi ha proposto dice che è accettato, ma qui manca il «sì» di chi accetta: resta proposta e **non scade**.
+  - `fun expired(f: Facts, now: Long, t: Timing = Timing.REAL): Boolean`
+  - `fun finished(seals: Map<String, Facts>, s: String): Boolean` — Finito: un via, o il consenso a un sigillo più nuovo (l'ultimo rito completato vale).
+  - `fun openProposal(f: Facts, now: Long, t: Timing = Timing.REAL): Boolean` — Una proposta in attesa: senza consenso qui, senza via, non scaduta (o detta accettata da chi l'ha fatta).
+  - `fun state(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): State`
+  - `fun waited(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): Set<String>` — I sigilli per cui un dispositivo chiuso aspetta: i vivi e accettati, e le proposte in attesa.
+  - `fun notices(before: Shown?, seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): Pair<Shown?, List<Shown>>` — Il sigillo che Mail deve vedere dopo un cambio, e le voci da mandare (dal confronto con [before], l'ultima voce). INCOMPLETE e HELD tengono la voce di prima se il suo sigillo è ancora vivo; F8.115d · altrimenti la voce è [WAITING], col sigillo per cui si aspetta ([waitedSeal]). Una voce viva che finisce dà `removed` (un sigillo accettato qui) o `cancelled`.
+  - `fun waitedSeal(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): String` — F8.115d · Il sigillo della voce [WAITING]: in INCOMPLETE un sigillo accettato di cui manca la proposta (il nome più piccolo), in HELD la proposta sostituita (il nome più piccolo fra quelle che aspettano).
+  - `fun descriptorState(seals: Map<String, Facts>, s: String, now: Long, t: Timing = Timing.REAL): String` — Il valore di stato nel descrittore: un fatto vero e senza tempo, o solo i dati (`stati.md` § 6).
+  - `const val ENDED` — Nel descrittore: solo i dati della proposta (finita per un giudizio di quel dispositivo, o di formato vecchio).
+  - `fun proposal(seals: Map<String, Facts>, s: String, author: Who, born: Long, now: Long, t: Timing = Timing.REAL, stray: Boolean = false): Step` — Una proposta: dell'altra persona, o la copia della mia ([author]). F8.115d (N3) · La copia vera della mia proposta vince su una proposta dell'altra persona con lo stesso nome ([taken]); il contrario no.
+  - `fun ok(seals: Map<String, Facts>, s: String, by: Who, at: Long, now: Long, t: Timing = Timing.REAL, checked: Boolean = false): Step` — Un «sì»: dell'altra persona ([by] = PEER), o la copia del mio. [checked] (F8.115d): la prova dell'altra persona è stata controllata qui con la chiave. Chi ha la chiave e trova una prova che non torna non chiama la macchina.
+  - `fun sealed(seals: Map<String, Facts>, s: String, by: Who, at: Long, now: Long, t: Timing = Timing.REAL, checked: Boolean = false): Step` — Un messaggio sigillato con [s]: dell'altra persona, o la copia di un mio. Fa partire il richiamo (una volta al giorno). [checked] (F8.115d): il contenuto dell'altra persona si è aperto qui con la chiave.
+  - `fun vouch(seals: Map<String, Facts>, s: String, ok: Boolean, now: Long, t: Timing = Timing.REAL): Step` — F8.115d (N1) · La chiave di [s] è appena arrivata qui (la parola della mia proposta su un altro mio dispositivo, o un ripristino): chi usa la macchina ha controllato le prove tenute dei «sì» dell'altra persona, e [ok] dice se almeno una tornava. Quelle che non tornano si buttano; se una torna, parte la conferma.
+  - `fun via(seals: Map<String, Facts>, s: String, now: Long, t: Timing = Timing.REAL): Step` — Un `sigillo-via`.
+  - `fun plain(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): Step` — Un messaggio in chiaro arrivato (dell'altro, o la copia di un mio) dove la chat è ACTIVE: il richiamo (una volta l'ora).
+  - `fun sent(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): Step` — Ho appena mandato un messaggio sigillato: il richiamo, al più una volta al giorno.
+  - `fun begin(seals: Map<String, Facts>, s: String, now: Long, t: Timing = Timing.REAL): Step?` — `begin`: una mia proposta [s] nata adesso. `null` se lo stato non la permette (ACTIVE o INCOMPLETE: prima si toglie). Se è mostrata una proposta dell'altra persona col nome più piccolo, la mia nasce già persa e non parte (nessuna [Act.SendProposal]); altrimenti partono il via delle mie proposte in attesa e la proposta nuova.
+  - `fun enter(seals: Map<String, Facts>, s: String, now: Long, t: Timing = Timing.REAL): Step` — `enter` con la parola giusta per [s]. Se [s] è la proposta dell'altra persona mostrata qui (entro i 7 giorni, o detta accettata), è il mio «sì»: il via delle mie proposte in attesa e [Act.SendOk]. Altrimenti i fatti non cambiano (la chiave serve per leggere).
+  - `fun restore(seals: Map<String, Facts>, s: String, author: Who, born: Long, state: String?, now: Long, t: Timing = Timing.REAL): Step` — Un sigillo dal descrittore: entrano i fatti veri e senza tempo che il descrittore porta (G4). F8.115d · Anche su un sigillo già noto con gli stessi dati (il punto 5: un `removed` o un `active` arrivato dopo); e un descrittore della mia persona con una mia proposta vince su una proposta dell'altra persona con lo stesso nome (N3).
+  - `fun restarted(seals: Map<String, Facts>, s: String, now: Long, t: Timing = Timing.REAL): Step` — Dopo un ripristino: una mia proposta ripresa dal descrittore riparte subito, così chi ha il via me lo rimanda.
+  - `fun remove(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): Step` — «Togli il sigillo», «Annulla», «Rifiuta»: il via per il sigillo vivo e per le proposte in attesa.
+  - `fun pump(seals: Map<String, Facts>, now: Long, t: Timing = Timing.REAL): Step` — Il giro: la mia proposta mostrata, una volta al giorno fino alla scadenza; dopo l'attivazione di una mia proposta, la stessa proposta fino a [Timing.echoes] volte, una al giorno (i dispositivi dell'altra persona che hanno il «sì» lo rimandano); il via dei miei gesti, fino a [Timing.echoes] volte, uno al giorno.
+  - `fun encode(f: Facts): JsonObject` — I fatti come JSON, per il file dello Store: senza chiavi né prove, solo fatti e conti.
+  - `fun decode(o: JsonObject): Facts` — I fatti da [encode]; un valore che non torna vale come assente (un fatto in meno, mai uno in più).
+
 ## `engine-account/account/crypto/PampaChatIds.kt`
 
 - `object PampaChatIds` — Formule v1 degli identificativi Chat (M-46), condivise con il banco JVM. Lo Store custodisce il segreto e consegna all'app solo gli identificativi. Le etichette e l'ordine dei byte sono fissati dal vettore M-46.
@@ -1161,3 +1373,64 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun fill(template: String, vararg values: Pair<String, Any>): String` — Sostituisce i segnaposto di [template] coi valori di [values]; un segnaposto senza valore è un errore.
   - `fun recordAad(accountId: String, packageName: String, collection: String, recordId: String, version: Long): ByteArray` — I dati associati di una riga sincronizzata: `accountId|pacchetto|raccolta|idRiga|versione` (K4).
   - `fun backupAad(accountId: String, packageName: String, n: Long, epoch: Int): ByteArray` — I dati associati di un pacchetto di backup: `accountId|pacchetto|backup|n|epoca` (`b\chiavi.md` § 7).
+
+## `engine-account/account/crypto/PampaSeals.kt`
+
+- `object PampaSeals` — F8.115 · M-41 · Le formule dei sigilli della Chat (progetto del canale della Chat di Pampa Mail, § 3.9): la parola ripulita, Argon2id coi **due profili soli**, la chiave del sigillo dalle **caselle** delle due persone, la prova `chk`, la gemma, la forma chiusa di un `sigillato`, il descrittore `sd` e il seme per disegnare i sigilli.
+  - `const val WORD_MIN` — La parola ripulita ha almeno 3 caratteri (come nell'alpha).
+  - `const val ID_BYTES` — Il nome del sigillo (`s`), il sale e le caselle: 16 byte in base64url.
+  - `const val SALT_BYTES`
+  - `const val GEM_BYTES`
+  - `const val SEAL_N_BYTES` — `seal.n` dei contenuti di gruppo (§ 3.8 punto 14; il campo lo fissa M-26).
+  - `const val LABEL_KEY`
+  - `const val LABEL_PROOF`
+  - `const val LABEL_GEM`
+  - `const val LABEL_CONTENT`
+  - `const val LABEL_DESCRIPTOR`
+  - `const val LABEL_SEED`
+  - `const val LABEL_SEED_N`
+  - `const val LABEL_SEED_GROUP`
+  - `fun cleanWord(word: String): String` — La parola come la sente lo Store, non come è stata battuta (alpha, `ChatSecret.normalize`): senza accenti, in minuscolo, solo lettere e cifre separate da spazi singoli. «Nuvola, ARANCIONE!» e «nuvola arancione» sono la stessa.
+  - `fun isWordAcceptable(word: String): Boolean` — La parola basta per un sigillo (almeno [WORD_MIN] caratteri, ripulita)?
+  - `enum class SealKdf(val memoryKiB: Int)` — I **due profili soli** di Argon2id (§ 3.9): 64 o 32 MiB, 3 passate, parallelismo 2, versione 0x13, 32 byte. Una proposta con un altro profilo si scarta **prima** di partire ([parse]): una con 4 GiB farebbe cadere lo Store.
+    - `val iterations: Int get()`
+    - `val parallelism: Int get()`
+    - `val memoryBytes: Long get()` — I byte che servono ad Argon2id con questo profilo (un blocco da 1 KiB per KiB).
+    - `fun json(): JsonObject` — La forma di `kdf` nelle buste e nel descrittore: `{"alg":"argon2id","v":19,"m":…,"t":3,"p":2}`.
+    - `companion object`
+  - `fun stretch(word: String, salt: ByteArray, kdf: SealKdf): ByteArray` — Argon2id della parola ripulita (in UTF-8) col [salt] e il profilo [kdf]: `K`, 32 byte. Costa memoria e tempo (misure nel rapporto di F8.115): lo Store lo chiama solo da [SealDerivations], una derivazione alla volta.
+  - `fun argon2id(password: ByteArray, salt: ByteArray, memoryKiB: Int, iterations: Int, parallelism: Int, secret: ByteArray? = null, ad: ByteArray? = null): ByteArray` — Argon2id (RFC 9106) con Bouncy Castle; [secret] e [ad] servono solo ai vettori dell'RFC.
+  - `fun orderedBoxes(a: String, b: String): List<String>` — Le due caselle in ordine (testo base64url, confronto carattere per carattere): uguale sui due telefoni.
+  - `fun sealKey(k: ByteArray, s: String, boxA: String, boxB: String): ByteArray` — La chiave del sigillo [s] fra le caselle [boxA] e [boxB] (in qualunque ordine), da `K`.
+  - `fun proof(sealKey: ByteArray, s: String, box: String): ByteArray` — La prova `chk` della chiave, mandata da [box]: chi la riceve rifà il conto e confronta ([matches]).
+  - `fun matches(sealKey: ByteArray, s: String, box: String, chk: ByteArray): Boolean` — `match`: la prova [chk] che dice di venire da [box] torna con questa chiave? A tempo costante.
+  - `fun gem(sealKey: ByteArray, s: String): String` — Il seme della gemma (`gem`): 8 byte in base64url, uguale sui due telefoni con la stessa parola.
+  - `fun closeContent(sealKey: ByteArray, s: String, author: String, mid: String, inner: ByteArray, nonce: ByteArray = PampaCrypto.random(PampaCrypto.NONCE_BYTES)): String` — La forma chiusa `c` di un `sigillato`: `nonce(12) ‖ AES-256-GCM(chiave del sigillo, contenuto vero)`, in base64url, **legata a sigillo, autore e `mid`** (dati associati `pampa/v1/sigillato|<s>|<casella autore>|<mid>`): spostata su un altro messaggio, a un altro autore o in un altro sigillo non si apre.
+  - `fun openContent(sealKey: ByteArray, s: String, author: String, mid: String, c: String): ByteArray` — Apre ciò che ha chiuso [closeContent]; [PampaCryptoException] se non è di questo sigillo, autore e `mid`.
+  - `class SealDescriptor(val s: String, val salt: ByteArray, val kdf: SealKdf, boxes: List<String>, proofs: Map<String, ByteArray>, val state: String? = null, val by: String? = null, val born: Long? = null, val peerPid: String? = null)` — Ciò che serve per ricavare la chiave su un telefono che non c'era quando il sigillo è nato (§ 3.9, S-V2-B5): il nome, il sale, il profilo, le due caselle in ordine e le prove `chk` che si conoscono (almeno quella di chi ha proposto). Mail lo tiene **chiuso** ([closeDescriptor]): per lei è opaco, e non lo può falsificare.
+    - `val boxes: List<String>`
+    - `val proofs: Map<String, ByteArray>`
+    - `fun withProof(box: String, chk: ByteArray)` — Lo stesso descrittore con la prova di [box] in più (quando arriva `sigillo-ok`).
+    - `fun json(): JsonObject`
+    - `companion object`
+  - `fun descriptorKey(chatIdSecret: ByteArray): ByteArray` — La chiave dei descrittori, dal segreto degli id (M-46, etichetta [PampaChatIds.SEAL_DESCRIPTOR]).
+  - `fun closeDescriptor(descriptorKey: ByteArray, cid: String, d: SealDescriptor, nonce: ByteArray = PampaCrypto.random(PampaCrypto.NONCE_BYTES)): String` — Il descrittore chiuso per Mail: `1 ‖ nonce(12) ‖ AES-256-GCM(chiave dei descrittori, JSON)`, in base64url, legato al sigillo e alla conversazione (`pampa/v1/sigillo-sd|<s>|<cid>`). Lo aprono tutti i dispositivi della stessa persona, anche dopo un ripristino, perché il segreto degli id torna con la radice.
+  - `fun openDescriptor(descriptorKey: ByteArray, cid: String, s: String, sd: String): SealDescriptor` — Apre un descrittore che Mail ridà per il sigillo [s] della conversazione [cid]. [PampaCryptoException] se è toccato, di un altro sigillo o di un'altra conversazione, di un'altra persona, o con un profilo che non è uno dei due.
+  - `fun directSeed(chatKey: ByteArray, mid: String): Long` — Nelle chat a due: dalla chiave della conversazione all'epoca di quel messaggio e dal `mid` (come l'alpha, `MessageEnvelope.sealSeed`). I due telefoni hanno la stessa chiave, quindi lo stesso numero.
+  - `fun groupSeed(n: ByteArray, mid: String): Long` — Nei gruppi, con `seal.n` (8 byte che chi scrive mette nel contenuto firmato): da `seal.n` e dal `mid`. **Mai dalla chiave dell'epoca**: una busta richiusa a un cambio d'epoca deve dare lo stesso seme (§ 3.8 punto 14). Non è un segreto.
+  - `fun groupSeedWithoutN(group: String, author: String, mid: String): Long` — Nei gruppi, senza `seal.n`: dall'id del gruppo, dalla casella di chi scrive e dal `mid`. Mai dalla chiave.
+  - `fun isId(text: String): Boolean` — 16 byte in base64url canonica: il nome del sigillo, una casella, l'id di un gruppo, un `mid`.
+- `class SealDerivations(private val freeBytes: () -> Long = ::freeHeapBytes, private val stretch: (String, ByteArray, PampaSeals.SealKdf) -> ByteArray = PampaSeals::stretch)` — F8.115 · M-41 · **Una derivazione alla volta**, con i controlli **prima** di partire (§ 3.9): il profilo è uno dei due ([PampaSeals.SealKdf.parse]), la parola è abbastanza lunga, e c'è memoria per il profilo. Lo Store ne tiene una sola per processo: un'altra richiesta nel frattempo riceve [Outcome.Busy] (`rate_limited`).
+  - `sealed interface Outcome`
+    - `class Key(val k: ByteArray) : Outcome` — `K`, 32 byte: chi lo riceve lo azzera appena ha ricavato la chiave del sigillo.
+    - `data object Busy : Outcome` — Un'altra derivazione è in corso: `rate_limited`.
+    - `data object BadProfile : Outcome` — Il profilo non è uno dei due: si scarta, Argon2id non parte.
+    - `data object BadInput : Outcome` — La parola ripulita è più corta di [PampaSeals.WORD_MIN], o il sale non è di 16 byte: `bad_request`.
+    - `data object NoMemory : Outcome` — La memoria che resta al processo non basta per il profilo: Argon2id non parte (`unavailable`).
+  - `val running: Boolean get()` — C'è una derivazione in corso adesso?
+  - `fun derive(word: String, salt: ByteArray, kdf: JsonElement?, admit: () -> Unit = {}): Outcome` — Deriva `K` dalla parola, se tutti i controlli passano. Il `kdf` arriva com'è scritto (da una busta o dal descrittore).
+  - `fun derive(word: String, salt: ByteArray, profile: PampaSeals.SealKdf, admit: () -> Unit = {}): Outcome` — F8.115d · [admit] si chiama quando Argon2id sta per partire davvero: dopo il controllo della derivazione in corso e della memoria, con il posto già preso. Lo Store lì conta il tentativo sulla parola, sotto il suo blocco; un'eccezione di [admit] ferma la derivazione e libera il posto.
+  - `companion object`
+    - `val shared: SealDerivations by lazy` — F8.115b · Quella di tutto lo Store: la memoria è una, quindi **una derivazione alla volta per tutto il processo**, qualunque sia la conversazione o la persona. È quella che il rito usa se non gliene si passa un'altra.
+    - `const val MARGIN_BYTES: Long` — Il margine oltre i blocchi di Argon2id: le intestazioni degli oggetti e il resto dello Store.
+    - `fun freeHeapBytes(): Long` — Quanta memoria può ancora prendere il processo: il massimo meno quella occupata adesso.

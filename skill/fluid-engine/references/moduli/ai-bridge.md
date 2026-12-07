@@ -79,6 +79,12 @@ Ogni errore e' `{error: "..."}` e diventa un errore per il modello. Costanti: `P
 `catalogOf` senza il campo `protocol` restituisce `null`. `resultOf` riconosce le forme in quest'ordine: `error` → `RemoteResult.Error`, `jobId` → `RemoteResult.Job`, `state` → `RemoteResult.Status`, `text` → `RemoteResult.Done`; altro → `null`. Il catalogo porta per ogni tool `name`, `group`, `description`,
 `parameters` (lo schema JSON), `needsConfirmation`, `longRunning`, `action`; per ogni gruppo `id`, `statusKey`, `hint`, `category`, `parent`, `default` (`loadsWithCategory`), `action`.
 
+Con F8.138 `RemoteGroupInfo.hasActionFlag` e `RemoteToolInfo.hasActionFlag` indicano che
+`action` è arrivato come booleano JSON. `RemoteToolInfo.hasConfirmationFlag` fa lo stesso per
+`needsConfirmation`. Un valore assente o del tipo sbagliato lascia il rispettivo flag di presenza
+a `false`. Le proprietà esistenti conservano la lettura tollerante. Il cliente può esigere la presenza
+dei tre flag prima di classificare un tool come sola lettura.
+
 **Trappole.** `BridgeProtocol.KEY_PENDING_INTENT` e `AUTHORITY_SUFFIX` sono dichiarate ma **nessun codice le usa** (restano per compatibilita'/uso futuro: non cercare un `PendingIntent` nelle risposte). Un tool senza `parameters` object diventa `{"type":"object"}` lato cliente.
 
 ## L'ospite: `AiToolHostProvider<C>`
@@ -199,6 +205,11 @@ val tools = client.discover().mapNotNull { host ->
 }
 val registry = ToolRegistry(localTools + tools.flatMap { it.tools }, localGroups + tools.flatMap { it.groups })
 ```
+
+Per escludere alcuni strumenti dal catalogo del modello, il cliente può passare `refusedTools` a
+`ToolRegistry`. La mappa associa il nome già prefissato, per esempio `agenda_crea_evento`, al motivo
+da dare al modello. Il registry esclude quei nomi anche dalla ricerca. Se il modello ne invoca uno,
+l'orchestratore restituisce il motivo senza chiedere conferma o chiamare l'app che espone lo strumento.
 
 **Comportamento.**
 - **`discover()`** elenca i provider con il meta-data `TOOL_HOST` valorizzato a `1` (uno per autorita'); se `queryContentProviders` fallisce restituisce lista vuota. **`availability`** controlla prima che il pacchetto sia installato (`NOT_INSTALLED`), poi chiama `ready`:

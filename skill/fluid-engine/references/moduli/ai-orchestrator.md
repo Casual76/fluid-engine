@@ -318,6 +318,13 @@ interface AiTool<C> {
 class ToolRegistry<C>(val tools: List<AiTool<C>>, val groups: List<AiToolGroup>, val actionGroup: AiToolGroup? = null)
 ```
 
+Un involucro Kotlin scritto come `AiTool<C> by inner` inoltra l'overload a tre argomenti
+direttamente a `inner`, anche se ridefinisce `run(args, ctx)`. F8.138 aggiunge `DelegatingAiTool<C>`
+per far passare quella chiamata da `run(args, ctx)` dell'involucro. La classe espone lo strumento
+originale come `AiToolWrapper.wrapped`, che l'orchestratore usa per il controllo d'identità nelle
+domande non fidate. Se lo strumento usa `ToolExecution`, ridefinisci anche l'overload a tre argomenti
+e inoltra la stessa identità a `wrapped.run(args, ctx, execution)`.
+
 **Uso (un gruppo, un tool di lettura, uno di scrittura).**
 
 ```kotlin

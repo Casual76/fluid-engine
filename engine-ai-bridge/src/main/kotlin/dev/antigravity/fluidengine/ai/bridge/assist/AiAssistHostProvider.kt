@@ -50,18 +50,29 @@ abstract class AiAssistHostProvider : ContentProvider() {
   /** L'ospite del processo: lo stesso oggetto per ogni chiamata (le domande in corso vivono li'). */
   abstract fun host(): AiAssistHost
 
+  /**
+   * F8.148: l'archivio durevole delle conversazioni importate. Di serie la migrazione non e' disponibile.
+   * L'implementazione va condivisa fra le chiamate come [host].
+   */
+  protected open fun chatImporter(): AiAssistChatImporter? = null
+
   final override fun onCreate(): Boolean = true
 
   final override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
     // Il cancello sta fuori dal try: la SecurityException arriva all'app com'e'.
     val uid = Binder.getCallingUid()
     val packageName = trustedCaller(uid)
-    val request = AiAssistProtocol.parse(extras?.getString(AiAssistProtocol.KEY_JSON))
+    val raw = extras?.getString(AiAssistProtocol.KEY_JSON)
+    // L'import controlla i limiti prima di analizzare il JSON.
+    val request = if (method == AiAssistProtocol.METHOD_IMPORT || method == AiAssistProtocol.METHOD_NEGOTIATE) {
+      null
+    } else AiAssistProtocol.parse(raw)
     val out = Bundle()
     val response: JsonObject = try {
       val host = host()
       when (method) {
-        AiAssistProtocol.METHOD_NEGOTIATE -> host.negotiate(request)
+        AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.METHOD_IMPORT ->
+          dispatchImportOrNegotiate(method, host, packageName, raw, chatImporter())
         AiAssistProtocol.METHOD_SCOPE -> host.scope(caller(host, packageName, withTools = false), request)
         AiAssistProtocol.METHOD_ASK -> ask(host, caller(host, packageName, withTools = true), request, extras?.getBinder(AiAssistProtocol.KEY_CALLBACK), out)
         AiAssistProtocol.METHOD_POLL -> host.poll(caller(host, packageName, withTools = false), request)
@@ -187,6 +198,19 @@ abstract class AiAssistHostProvider : ContentProvider() {
   }
 
   companion object {
+    /** Smistamento dopo la verifica Android dell'UID. Condiviso con il trasporto JVM delle prove. */
+    internal fun dispatchImportOrNegotiate(
+      method: String,
+      host: AiAssistHost,
+      verifiedPackage: String,
+      raw: String?,
+      importer: AiAssistChatImporter?,
+    ): JsonObject = when (method) {
+      AiAssistProtocol.METHOD_IMPORT -> host.importChats(verifiedPackage, raw, importer)
+      AiAssistProtocol.METHOD_NEGOTIATE -> host.negotiate(AiAssistProtocol.parse(raw), supportsImport = importer != null)
+      else -> error("Metodo di importazione sconosciuto")
+    }
+
     /** Quanto aspetta al piu' la memoria per un metodo dei ricordi: 10 s, a occhio (27/11/2026; una scrittura cifrata). */
     const val MemoryTimeoutMillis: Long = 10_000L
   }

@@ -5,7 +5,10 @@ import dev.antigravity.fluidengine.account.chat.ChatFileState
 import dev.antigravity.fluidengine.account.chat.ChatReceivedQuote
 import dev.antigravity.fluidengine.account.chat.ChatRef
 import dev.antigravity.fluidengine.account.chat.ChatWire
+import dev.antigravity.fluidengine.account.chat.SealRite
+import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.text.Normalizer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -109,8 +112,7 @@ internal fun FakeChatStore.filePrepare(ctx: FakeChatStore.Ctx, r: JsonObject): J
   r.s("thumb")?.let { if ((unb64(it) ?: throw BadRequest("thumb")).size > ChatWire.THUMB_MAX_BYTES) throw Refusal("too_large") }
   conversation(cid)
   r.o("re")?.sReq("from")
-  val seal = p.seals[cid]
-  if (seal != null && seal.state == "active" && seal.s !in p.sealKeys) throw Refusal("needs_word")
+  sealSendCheck(cid)
   if (p.sends[mid] != null && p.files["$cid|me|$mid"] == null) throw Refusal("mid_reused")
   val hash = sha256(canonical(JsonObject(r - "g")))
   val refKey = "$cid|me|$mid"
@@ -166,6 +168,9 @@ internal fun FakeChatStore.fileCommit(ctx: FakeChatStore.Ctx, r: JsonObject): Js
   if (attemptId != file.current || a.state != ChatFileState.RECEIVED || bytes == null) throw Refusal("not_ready")
   if (size != bytes.size.toLong() || sha != sha256(bytes)) throw Refusal("not_ready")
   val conv = conversation(file.cid)
+  // F8.115d (punto 6) · D-99 anche qui: con un sigillo proposto o lo stato a metà `not_ready`, senza la chiave
+  // `needs_word`; il file non parte in chiaro. Un `commit` già fatto risponde uguale (sopra).
+  sealSendCheck(file.cid)
   exit(ctx)
   val result = buildJsonObject { put("state", ChatDeliveryState.QUEUED.wire) }
   a.commit = result
@@ -179,6 +184,8 @@ internal fun FakeChatStore.fileCommit(ctx: FakeChatStore.Ctx, r: JsonObject): Js
     p.outbox += FakeEnvelope(file.mid, pid)
   }
   p.sends[file.mid] = send
+  // Un file sigillato fa partire il richiamo (al più una volta al giorno), come un messaggio.
+  if (sealState(file.cid) is SealRite.State.Active) riteSentSealed(file.cid)
   return after(ctx, result)
 }
 
@@ -369,7 +376,7 @@ internal fun FakeChatStore.arriveFile(
     put("mid", mid)
     put("from", from)
     put("body", body)
-    put("seed", ids.long())
+    put("seed", sealSeed(cid, from, mid))
   })
   return mid
 }
@@ -834,6 +841,11 @@ internal fun FakeChatStore.scenePeerCloses(cid: String, pid: String) {
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // Le conversazioni sigillate (capacità chat.seal) · senza Argon2id: la prova è un'impronta della parola ripulita
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+//
+// F8.115c · Gli stati del rito vengono dalla stessa macchina dello Store vero ([SealRite], `stati.md`): ogni
+// conversazione tiene i fatti di ogni sigillo visto, lo stato si ricalcola da lì, le voci `seal` nascono dal confronto
+// con l'ultima detta. L'altra persona e i miei altri dispositivi sono le scene; le buste che lo Store manderebbe
+// finiscono in [FakeChatStore.sealLog] (`proposta:<s>`, `ok:<s>`, `via:<s>`) e, per i banchi, in [FakeChatStore.riteSent].
 
 /** La parola ripulita come nell'alpha: minuscole, niente accenti né punteggiatura, spazi singoli. */
 internal fun cleanWord(word: String): String =
@@ -844,18 +856,197 @@ internal fun sealProof(word: String, s: String) = sha256("prova|${cleanWord(word
 
 private fun sealGem(word: String, s: String) = sha256("gemma|${cleanWord(word)}|$s").take(11)
 
-/** Il descrittore opaco (§ 3.9): nel finto è solo nascosto in base64; nello Store vero è chiuso col segreto degli id. */
-internal fun sealDescriptor(s: String, cid: String, proof: String) = b64("sd1|$s|$cid|$proof".toByteArray())
+/** I tempi del rito nel finto: quelli veri sull'orologio del finto, o quelli corti di un banco. */
+internal val FakeChatStore.sealTiming: SealRite.Timing get() = riteTiming
 
-private fun openDescriptor(sd: String): Triple<String, String, String>? {
-  val parts = unb64(sd)?.toString(Charsets.UTF_8)?.split("|") ?: return null
-  if (parts.size != 4 || parts[0] != "sd1") return null
-  return Triple(parts[1], parts[2], parts[3])
+/** L'ora del rito: quella dell'orologio del finto, o quella fissata da un banco (che torna indietro fra un ramo e l'altro). */
+internal val FakeChatStore.riteNow: Long get() = riteClock?.invoke() ?: clock.now
+
+/**
+ * Il descrittore opaco (§ 3.9). F8.115 · Chiuso con AES-GCM con una chiave della persona che sta sul server finto e
+ * torna dopo un ripristino (nello Store vero: dal segreto degli id), legato al sigillo e alla conversazione. Mail non lo
+ * legge e non lo falsifica: uno storto, fatto a mano o di un'altra conversazione non apre niente (`not_ready`). Il nonce
+ * viene dal contenuto, così lo stesso scenario dà gli stessi byte a ogni corsa. F8.115c · Come quello dello Store porta
+ * lo stato come un fatto (`active`, `removed`, o solo i dati: `proposed`, `ended`), la nascita della proposta e chi l'ha
+ * fatta: ogni voce `seal` ha quello di adesso.
+ */
+internal fun FakeChatStore.sealDescriptor(rite: FakeRite, seal: FakeSeal): String {
+  val f = seal.facts
+  val state = SealRite.descriptorState(rite.facts(), seal.s, riteNow, sealTiming)
+  val plain = listOf(seal.s, seal.cid, seal.proof, state, (f.born ?: 0L).toString(), if (f.author == SealRite.Who.ME) "me" else "peer").joinToString("|")
+  val nonce = PampaCrypto.sha256("sd-nonce|$plain".toByteArray()).copyOf(12)
+  val c = PampaCrypto.aesGcmSeal(sealDescriptorKey(), nonce, plain.toByteArray(), "fake-sd|${seal.s}|${seal.cid}".toByteArray())
+  return b64(byteArrayOf(1) + nonce + c)
 }
 
-/** La forma chiusa di un contenuto sigillato, legata a sigillo, autore e `mid`. */
-internal fun sealBlob(s: String, mid: String, from: String, body: JsonObject): String =
-  b64(buildJsonObject { put("s", s); put("mid", mid); put("from", from); put("body", body) }.toString().toByteArray())
+/** Ciò che porta un descrittore del finto: la prova, lo stato del rito, la nascita, se la proposta era mia. */
+private class FakeSd(val proof: String, val state: String, val born: Long, val byMe: Boolean)
+
+/** Il descrittore [sd] del sigillo [s] di [cid], o `null` se non è un descrittore suo. */
+private fun FakeChatStore.openDescriptor(sd: String, s: String, cid: String): FakeSd? {
+  val raw = unb64(sd)?.takeIf { it.size > 13 && it[0] == 1.toByte() } ?: return null
+  val plain = runCatching {
+    PampaCrypto.aesGcmOpen(sealDescriptorKey(), raw.copyOfRange(1, 13), raw.copyOfRange(13, raw.size), "fake-sd|$s|$cid".toByteArray())
+  }.getOrNull() ?: return null
+  val parts = plain.toString(Charsets.UTF_8).split("|")
+  if (parts.size != 6 || parts[0] != s || parts[1] != cid) return null
+  return FakeSd(parts[2], parts[3], parts[4].toLongOrNull() ?: return null, parts[5] == "me")
+}
+
+private fun FakeChatStore.sealDescriptorKey(): ByteArray =
+  disk.server.sealDescriptorKeys.getOrPut(disk.session!!.persona) { PampaCrypto.sha256("sd-key|${ids.id16()}".toByteArray()) }
+
+/**
+ * Il seme dei sigilli (§ 3.9). F8.115 · Lo stesso per lo stesso messaggio a ogni consegna, come quello dello Store (che
+ * lo ricava dalla chiave della conversazione, o da `seal.n` nei gruppi). Il numero casuale di prima si consuma lo stesso,
+ * perché gli id che seguono restino quelli di sempre nelle prove.
+ */
+internal fun FakeChatStore.sealSeed(cid: String, from: String, mid: String): Long {
+  ids.long()
+  return ByteBuffer.wrap(PampaCrypto.sha256("seme|$cid|$from|$mid".toByteArray())).long
+}
+
+/**
+ * La forma chiusa di un contenuto sigillato, legata a sigillo, autore e `mid`. F8.115b · Chiusa davvero, come nello
+ * Store: AES-GCM coi tre id nei dati associati, e una chiave che nel finto viene dal nome del sigillo (Mail non la
+ * conosce e non la cerca). Mail vede solo byte; un byte cambiato, un altro autore, un altro `mid` o un altro sigillo e
+ * il contenuto non si apre.
+ */
+internal fun sealBlob(s: String, mid: String, from: String, body: JsonObject): String {
+  val nonce = PampaCrypto.sha256("fake-sealed-nonce|$s|$from|$mid".toByteArray()).copyOf(12)
+  val c = PampaCrypto.aesGcmSeal(sealBlobKey(s), nonce, body.toString().toByteArray(), "fake-sealed|$s|$from|$mid".toByteArray())
+  return b64(byteArrayOf(1) + nonce + c)
+}
+
+/** Il corpo dentro [blob], solo per il sigillo [s], l'autore [from] e il messaggio [mid]; altrimenti `null`. */
+private fun openBlob(s: String, mid: String, from: String, blob: String): JsonObject? {
+  val raw = unb64(blob)?.takeIf { it.size > 13 && it[0] == 1.toByte() } ?: return null
+  val plain = runCatching {
+    PampaCrypto.aesGcmOpen(sealBlobKey(s), raw.copyOfRange(1, 13), raw.copyOfRange(13, raw.size), "fake-sealed|$s|$from|$mid".toByteArray())
+  }.getOrNull() ?: return null
+  return runCatching { Json.parseToJsonElement(plain.toString(Charsets.UTF_8)) as? JsonObject }.getOrNull()
+}
+
+private fun sealBlobKey(s: String) = PampaCrypto.sha256("fake-sealed-key|$s".toByteArray())
+
+/** Il rito di [cid] (lo crea vuoto). */
+internal fun FakePeople.rite(cid: String): FakeRite = rites.getOrPut(cid) { FakeRite(cid) }
+
+/** Il sigillo [s] di [cid], visto qui (di adesso o di prima). */
+private fun FakePeople.sealNamed(cid: String, s: String): FakeSeal? = rites[cid]?.seals?.get(s)
+
+private fun FakePeople.cidOfSeal(s: String): String? = rites.values.firstOrNull { s in it.seals }?.cid
+
+/** Lo stato del rito di [cid] su questo telefono, dai fatti. */
+internal fun FakeChatStore.sealState(cid: String): SealRite.State {
+  val rite = people().rites[cid] ?: return SealRite.State.None
+  return SealRite.state(rite.facts(), riteNow, sealTiming)
+}
+
+/**
+ * `chat.send` e `chat.file.send` in una conversazione col rito: con un sigillo attivo e la chiave qui il contenuto parte
+ * (chiuso, nello Store vero); senza la chiave `needs_word`; con un sigillo proposto o lo stato a metà `not_ready`
+ * (D-99). Mai in chiaro.
+ */
+internal fun FakeChatStore.sealSendCheck(cid: String) {
+  when (val st = sealState(cid)) {
+    is SealRite.State.Active -> if (st.s !in people().sealKeys) throw Refusal("needs_word")
+    SealRite.State.None -> Unit
+    else -> throw Refusal("not_ready")
+  }
+}
+
+/**
+ * I fatti dopo un evento ([step]) e le buste che lo Store manderebbe: nel registro, e quelle che l'altra persona
+ * aspetta hanno la loro risposta (una mia proposta uguale, se l'altra ha già scritto la parola, le fa rimandare il «sì»).
+ * Poi le voci per Mail dal confronto con l'ultima detta; [quiet] è una voce che non va detta (la risposta a `begin`).
+ */
+internal fun FakeChatStore.applySeal(rite: FakeRite, step: SealRite.Step, quiet: SealRite.Shown? = null) {
+  for ((s, f) in step.seals) rite.seals[s]?.facts = f
+  for (act in step.acts) {
+    when (act) {
+      is SealRite.Act.SendProposal -> {
+        val seal = rite.seals[act.s] ?: continue
+        logSeal("proposta:${act.s}")
+        riteSent += RiteSent('P', act.s, seal.facts.born ?: riteNow)
+        if (seal.peerMatched) {
+          // L'altra persona ha già scritto la parola: a ogni proposta uguale i suoi dispositivi rimandano lo stesso «sì».
+          peerOk(rite, seal, seal.peerOkAt, genuine = true)?.let { applySeal(rite, it) }
+        }
+      }
+      is SealRite.Act.SendOk -> {
+        val seal = rite.seals[act.s]
+        // F8.115d · La conferma (il «sì» della mia persona sulla mia proposta) nasce adesso, con la sua ora.
+        if (seal != null && seal.okAt == 0L) {
+          seal.okAt = riteNow
+          seal.okGenuine = true
+        }
+        logSeal("ok:${act.s}")
+        riteSent += RiteSent('K', act.s, seal?.okAt ?: riteNow, seal?.okGenuine ?: true)
+      }
+      is SealRite.Act.SendVia -> {
+        logSeal("via:${act.s}")
+        riteSent += RiteSent('V', act.s, 0)
+      }
+    }
+  }
+  refreshSeal(rite, quiet)
+}
+
+/** Le voci `seal` per Mail: dal confronto fra la voce mostrata e lo stato di adesso. */
+internal fun FakeChatStore.refreshSeal(rite: FakeRite, quiet: SealRite.Shown? = null) {
+  val (shown, out) = SealRite.notices(rite.shown, rite.facts(), riteNow, sealTiming)
+  rite.shown = shown
+  for (n in out) {
+    if (n == quiet) continue
+    val seal = rite.seals[n.s] ?: continue
+    sealItem(rite, seal, n.event)
+  }
+}
+
+/** Un sigillo nuovo nel rito di [cid], con la prova della parola [proof]. */
+private fun FakeRite.add(s: String, proof: String): FakeSeal = seals.getOrPut(s) { FakeSeal(s, cid, proof) }.also { if (it.proof.isEmpty()) it.proof = proof }
+
+/**
+ * F8.115d (N1) · Un «sì» dell'altra persona: con la chiave qui, o la prova attesa della mia proposta ([FakeSeal.verifier],
+ * che resta dopo «Richiudi»), la prova si controlla ([genuine]: era vera; una falsa si butta, `null`); senza resta da
+ * parte fino alla chiave. Su una mia proposta solo il «sì» controllato la fa accettata.
+ */
+private fun FakeChatStore.peerOk(rite: FakeRite, seal: FakeSeal, at: Long, genuine: Boolean): SealRite.Step? {
+  val checkable = seal.s in people().sealKeys || seal.verifier
+  if (checkable && !genuine) return null
+  if (!checkable && seal.facts.author != SealRite.Who.PEER && seal.claims.size < 4) seal.claims += genuine
+  return SealRite.ok(rite.facts(), seal.s, SealRite.Who.PEER, at, riteNow, sealTiming, checked = checkable)
+}
+
+/**
+ * F8.115d (N3) · Una proposta dell'altra persona con lo stesso nome di una mia, quando arriva la copia vera della mia (o
+ * il descrittore della mia persona): la prova diventa quella della mia, e il resto dell'altra se ne va (la chiave, il «sì»
+ * tenuto, le prove da controllare). Mail riceve di nuovo la voce, col descrittore giusto.
+ */
+private fun FakeChatStore.takeOver(rite: FakeRite, seal: FakeSeal, proof: String) {
+  seal.proof = proof
+  seal.gem = ""
+  seal.claims.clear()
+  seal.verifier = false
+  seal.okAt = 0L
+  seal.okGenuine = true
+  seal.peerMatched = false
+  seal.peerOkAt = 0L
+  people().sealKeys -= seal.s
+  if (rite.shown?.s == seal.s) rite.shown = null
+}
+
+/**
+ * N1 · La chiave di [seal] è appena arrivata qui: i «sì» dell'altra persona tenuti da parte si controllano; se uno era
+ * vero parte la conferma ([SealRite.vouch]).
+ */
+private fun FakeChatStore.vouch(rite: FakeRite, seal: FakeSeal) {
+  if (seal.claims.isEmpty()) return
+  val ok = true in seal.claims
+  seal.claims.clear()
+  applySeal(rite, SealRite.vouch(rite.facts(), seal.s, ok, riteNow, sealTiming))
+}
 
 internal fun FakeChatStore.sealBegin(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
   val p = people()
@@ -863,20 +1054,27 @@ internal fun FakeChatStore.sealBegin(ctx: FakeChatStore.Ctx, r: JsonObject): Jso
   val word = r.sReq("word")
   if (conversation(cid).group) throw BadRequest("il primo giorno solo nelle chat a due")
   if (cleanWord(word).length < 3) throw BadRequest("word")
-  val existing = p.seals[cid]
-  val same = existing != null && existing.byMe && existing.state == "proposed" && sealProof(word, existing.s) == existing.proof
+  val rite = p.rite(cid)
+  val st = SealRite.state(rite.facts(), riteNow, sealTiming)
+  // F8.115 · Sopra un sigillo attivo (o accettato a metà) il rito non ricomincia: prima si toglie.
+  if (st is SealRite.State.Active || st == SealRite.State.Incomplete) throw BadRequest("un sigillo attivo")
+  val existing = (st as? SealRite.State.Proposed)?.s?.let { rite.seals[it] }
+  val same = existing != null && existing.facts.author == SealRite.Who.ME && sealProof(word, existing.s) == existing.proof &&
+    existing.s in p.sealKeys
   exit(ctx)
   val seal = if (same) existing!! else {
-    val s = ids.id16()
-    FakeSeal(s, cid, sealProof(word, s), "proposed", byMe = true).also {
-      it.gem = sealGem(word, s)
-      it.sd = sealDescriptor(s, cid, it.proof)
-      it.lastResend = clock.now
-      p.seals[cid] = it
-      p.sealKeys += s
-      logSeal("proposta:$s")
-    }
+    val s = riteNames?.invoke() ?: ids.id16()
+    val seal = rite.add(s, sealProof(word, s))
+    seal.gem = sealGem(word, s)
+    seal.verifier = true
+    val step = SealRite.begin(rite.facts(), s, riteNow, sealTiming)!!
+    p.sealKeys += s
+    // F8.115c · La risposta a `begin` fa da voce `proposed` per la mia proposta; quella di prima riceve `cancelled`.
+    applySeal(rite, step, quiet = SealRite.Shown(s, SealRite.PROPOSED))
+    if (step.acts.none { it is SealRite.Act.SendProposal && it.s == s }) sealItem(rite, seal, SealRite.CANCELLED)
+    seal
   }
+  seal.sd = sealDescriptor(rite, seal)
   return after(ctx, buildJsonObject { put("s", seal.s); put("gem", seal.gem); put("sd", seal.sd) })
 }
 
@@ -885,27 +1083,49 @@ internal fun FakeChatStore.sealEnter(ctx: FakeChatStore.Ctx, r: JsonObject): Jso
   val cid = r.sReq("cid")
   val s = r.sReq("s")
   val word = r.sReq("word")
-  val times = mem.enterTimes.getOrPut(cid) { ArrayList() }
-  times.removeAll { clock.now - it >= 3_600_000 }
-  if (times.isNotEmpty() && clock.now - times.last() < 2_000) throw Refusal("rate_limited")
+  // F8.115d (punto 8) · Una parola troppo corta è `bad_request`, come nello Store, e non consuma un tentativo.
+  if (cleanWord(word).length < 3) throw BadRequest("word")
+  // F8.115b · Un sigillo già visto qui (di adesso o di prima) si riapre coi suoi dati; il descrittore serve solo dove non
+  // c'è. Un descrittore che non è di questo sigillo (fatto a mano, di un'altra conversazione o di un'altra persona) non
+  // porta i dati del sigillo: come senza descrittore, `not_ready`. F8.115c · In quel caso il tentativo non si conta.
+  // F8.115d · Il descrittore della mia persona con una mia proposta vince su una proposta dell'altra persona con lo
+  // stesso nome (N3); con gli stessi dati di un sigillo noto porta i suoi fatti dopo la parola (punto 5).
+  val known = p.sealNamed(cid, s)?.takeIf { it.proof.isNotEmpty() }
+  val fromSd = r.s("sd")?.let { openDescriptor(it, s, cid) }
+  val taken = known != null && fromSd != null && fromSd.byMe && known.facts.author == SealRite.Who.PEER
+  val proof = (if (taken) fromSd?.proof else known?.proof) ?: fromSd?.proof ?: throw Refusal("not_ready")
+  val times = p.sealTries.getOrPut(cid) { ArrayList() }
+  times.removeAll { riteNow - it >= SealRite.HOUR_MS }
+  if (times.isNotEmpty() && riteNow - times.last() < 2_000) throw Refusal("rate_limited")
   if (times.size >= 10) throw Refusal("rate_limited")
-  times += clock.now
-  val known = p.seals[cid]?.takeIf { it.s == s }
-  val proof = known?.proof ?: r.s("sd")?.let(::openDescriptor)?.takeIf { it.first == s && it.second == cid }?.third
-    ?: throw Refusal("not_ready")
+  times += riteNow
   val match = sealProof(word, s) == proof
   exit(ctx)
   if (match) {
+    val rite = p.rite(cid)
+    if (taken) takeOver(rite, known!!, proof)
     p.sealKeys += s
-    val seal = known ?: FakeSeal(s, cid, proof, "active", byMe = false).also {
-      it.sd = sealDescriptor(s, cid, proof)
-      p.seals[cid] = it
-    }
+    val seal = rite.add(s, proof)
     seal.gem = sealGem(word, s)
-    if (seal.state == "proposed" && !seal.byMe) {
-      seal.state = "active"
-      logSeal("ok:$s")
+    var restored = false
+    if ((known == null || taken) && fromSd != null) {
+      val author = if (fromSd.byMe) SealRite.Who.ME else SealRite.Who.PEER
+      applySeal(rite, SealRite.restore(rite.facts(), s, author, fromSd.born, fromSd.state, riteNow, sealTiming))
+      restored = true
+    } else if (known != null && fromSd != null && fromSd.proof == known.proof && known.facts.author != null &&
+      fromSd.byMe == (known.facts.author == SealRite.Who.ME)
+    ) {
+      // Punto 5 · I fatti veri e senza tempo del descrittore (`active`, `removed`) entrano anche su un sigillo noto.
+      applySeal(rite, SealRite.restore(rite.facts(), s, known.facts.author!!, fromSd.born, fromSd.state, riteNow, sealTiming))
     }
+    vouch(rite, seal)
+    val step = SealRite.enter(rite.facts(), s, riteNow, sealTiming)
+    if (step.acts.any { it is SealRite.Act.SendOk }) {
+      seal.okAt = riteNow
+      seal.okGenuine = true
+    }
+    applySeal(rite, step)
+    if (restored) applySeal(rite, SealRite.restarted(rite.facts(), s, riteNow, sealTiming))
   }
   return after(ctx, buildJsonObject {
     put("match", match)
@@ -919,16 +1139,23 @@ internal fun FakeChatStore.sealOpen(ctx: FakeChatStore.Ctx, r: JsonObject): Json
   val s = r.sReq("s")
   val items = r.a("items")?.map { it.obj() } ?: throw BadRequest("items")
   if (items.size > ChatWire.MAX_SEAL_ITEMS) throw BadRequest("items")
-  if (s !in p.sealKeys) throw Refusal("needs_word")
+  if (s !in p.sealKeys || p.cidOfSeal(s) != cid) throw Refusal("needs_word")
   val out = ArrayList<JsonObject>()
   var used = 2_000
   var more = false
   for (item in items) {
     val ref = item.o("ref") ?: throw BadRequest("ref")
-    val inner = unb64(item.sReq("blob"))?.let { runCatching { Json.parseToJsonElement(it.toString(Charsets.UTF_8)) as JsonObject }.getOrNull() } ?: continue
-    // Spostato su un altro messaggio, un altro autore o un altro sigillo, il contenuto non si apre.
-    if (inner.s("s") != s || inner.s("mid") != ref.s("mid") || inner.s("from") != ref.s("from") || ref.s("cid") != cid) continue
-    val opened = buildJsonObject { put("ref", ref); put("body", inner.o("body")!!) }
+    val blob = item.sReq("blob")
+    if (ref.s("cid") != cid) continue
+    val mid = ref.s("mid") ?: continue
+    val from = ref.s("from") ?: continue
+    // Spostato su un altro messaggio, un altro autore o un altro sigillo, o con un byte cambiato, il contenuto non si apre.
+    val body = openBlob(s, mid, from, blob) ?: continue
+    // F8.115b · Il riferimento si ricostruisce coi tre id controllati, come nello Store.
+    val opened = buildJsonObject {
+      put("ref", buildJsonObject { put("cid", cid); put("from", from); put("mid", mid) })
+      put("body", body)
+    }
     val size = ChatWire.itemBytes(opened)
     if (out.isNotEmpty() && used + size > ChatWire.REPLY_LIMIT_BYTES) {
       more = true
@@ -945,7 +1172,8 @@ internal fun FakeChatStore.sealForget(ctx: FakeChatStore.Ctx, r: JsonObject): Js
   val p = people()
   val cid = r.sReq("cid")
   exit(ctx)
-  p.seals[cid]?.let { p.sealKeys -= it.s }
+  // F8.115b · Tutte le chiavi dei sigilli della conversazione, anche quelli di prima riaperti per i messaggi vecchi.
+  p.sealKeys.removeAll { p.cidOfSeal(it) == cid }
   closeFilesOf(cid)
   return after(ctx, JsonObject(emptyMap()))
 }
@@ -954,86 +1182,251 @@ internal fun FakeChatStore.sealRemove(ctx: FakeChatStore.Ctx, r: JsonObject): Js
   val p = people()
   val cid = r.sReq("cid")
   exit(ctx)
-  p.seals[cid]?.let {
-    it.state = if (it.state == "proposed") "cancelled" else "removed"
-    logSeal("via:${it.s}")
-  }
+  val rite = p.rite(cid)
+  applySeal(rite, SealRite.remove(rite.facts(), riteNow, sealTiming))
   return after(ctx, JsonObject(emptyMap()))
 }
 
-/** Il rito non si blocca se una busta si perde: la proposta si rimanda una volta al giorno per 7 giorni. */
+/**
+ * Il giro: la mia proposta una volta al giorno fino alla scadenza, l'eco dopo l'attivazione, il via dei miei gesti, e
+ * le voci per lo scadere del tempo (una proposta che nessuno ha accettato scade dopo 7 giorni, mia o dell'altro).
+ */
 internal fun FakeChatStore.pumpSeals() {
   val p = disk.people ?: return
-  for (seal in p.seals.values) {
-    if (!seal.byMe || seal.state != "proposed") continue
-    if (clock.now - seal.lastResend >= FakeChatClock.DAY) {
-      seal.lastResend = clock.now
-      logSeal("proposta:${seal.s}")
-      if (seal.peerMatched) {
-        // L'altro Store, già attivo, a ogni proposta uguale rimanda lo stesso `sigillo-ok`.
-        seal.state = "active"
-        sealItem(seal, "active")
-      }
-    }
+  for (rite in p.rites.values.toList()) applySeal(rite, SealRite.pump(rite.facts(), riteNow, sealTiming))
+}
+
+/**
+ * Un messaggio dell'altra persona, o una copia di un mio, arrivato in [cid]: sigillato con [sealedWith] porta il fatto
+ * «accettato» di chi l'ha scritto (e il richiamo, una volta al giorno); in chiaro, dove il rito è attivo, il richiamo
+ * (una volta l'ora).
+ */
+internal fun FakeChatStore.riteMessage(cid: String, fromMe: Boolean, sealedWith: String?) {
+  val rite = disk.people?.rites?.get(cid) ?: if (sealedWith != null) people().rite(cid) else return
+  if (sealedWith == null) {
+    applySeal(rite, SealRite.plain(rite.facts(), riteNow, sealTiming))
+    return
+  }
+  rite.add(sealedWith, "")
+  val who = if (fromMe) SealRite.Who.ME else SealRite.Who.PEER
+  // F8.115d (N1) · Con la chiave qui il contenuto dell'altra persona si apre: è un fatto controllato.
+  val checked = !fromMe && sealedWith in people().sealKeys
+  applySeal(rite, SealRite.sealed(rite.facts(), sealedWith, who, riteNow, riteNow, sealTiming, checked = checked))
+}
+
+/**
+ * F8.115d · Domanda 33: un messaggio in chiaro (un testo o un file) arrivato in [cid] dove qui la chat è sigillata, o
+ * accettata a metà: la sua voce porta `unsealed: true`, come la segna lo Store vero ([fields] è quella della voce).
+ */
+internal fun FakeChatStore.arrivedUnsealed(cid: String, fields: JsonObject): Boolean {
+  val p = disk.people ?: return false
+  if (p.contacts.values.any { it.cid == cid && it.blocked }) return false
+  val t = fields.o("body")?.s("t")
+  if (t != ChatWire.Body.TEXT && t != ChatWire.Body.FILE) return false
+  val st = sealState(cid)
+  return st is SealRite.State.Active || st == SealRite.State.Incomplete
+}
+
+/** Un messaggio ritirato dalla casella ([FakeChatStore.pump]): il rito lo vede come lo Store vero. */
+internal fun FakeChatStore.riteOnArrival(cid: String, fields: JsonObject) {
+  val p = disk.people ?: return
+  if (p.contacts.values.any { it.cid == cid && it.blocked }) return
+  val body = fields.o("body") ?: return
+  val fromMe = fields.s("from") == ChatRef.ME
+  when (body.s("t")) {
+    ChatWire.Body.SEALED -> body.s("s")?.let { riteMessage(cid, fromMe, it) }
+    ChatWire.Body.TEXT, ChatWire.Body.FILE -> riteMessage(cid, fromMe, null)
   }
 }
 
-internal fun FakeChatStore.sealItem(seal: FakeSeal, event: String) =
-  enqueue(ChatWire.Kind.SEAL, seal.cid, notify = event == "proposed", fields = buildJsonObject {
+/**
+ * Una voce `seal` per Mail. F8.115c · Col descrittore di adesso, che porta lo stato del rito come un fatto. F8.115d · Un
+ * sigillo di cui qui manca la proposta (visto solo da un «sì» o da un messaggio) non ha descrittore: la sua voce
+ * (`waiting`, o la fine di `waiting`) arriva senza `sd`.
+ */
+internal fun FakeChatStore.sealItem(rite: FakeRite, seal: FakeSeal, event: String) {
+  val known = seal.proof.isNotEmpty() && seal.facts.author != null
+  if (known) seal.sd = sealDescriptor(rite, seal)
+  riteNotices?.invoke(seal.s, event)
+  enqueue(ChatWire.Kind.SEAL, seal.cid, notify = event == SealRite.PROPOSED && seal.facts.author == SealRite.Who.PEER, fields = buildJsonObject {
     put("event", event)
     put("s", seal.s)
-    put("sd", seal.sd)
+    if (known) put("sd", seal.sd)
   })
+}
 
 internal fun FakeChatStore.scenePeerProposes(cid: String, word: String): String {
-  val p = people()
+  val rite = people().rite(cid)
   val s = ids.id16()
-  val seal = FakeSeal(s, cid, sealProof(word, s), "proposed", byMe = false)
-  seal.sd = sealDescriptor(s, cid, seal.proof)
-  p.seals[cid] = seal
-  sealItem(seal, "proposed")
+  // Una proposta nuova dell'altra persona nasce dopo tutto ciò che questo telefono ha già visto (a parità d'ora
+  // deciderebbe il nome, e un sigillo tolto nello stesso istante la farebbe aspettare).
+  val born = maxOf(riteNow, (rite.seals.values.mapNotNull { it.facts.born }.maxOrNull() ?: 0L) + 1)
+  rite.add(s, sealProof(word, s))
+  applySeal(rite, SealRite.proposal(rite.facts(), s, SealRite.Who.PEER, born, riteNow, sealTiming))
   return s
 }
 
+/** L'altra persona scrive la parola giusta per la mia proposta: il suo «sì» arriva, o con [lost] si perde. */
 internal fun FakeChatStore.scenePeerAccepts(cid: String, word: String, lost: Boolean) {
-  val seal = people().seals[cid] ?: return
-  if (!seal.byMe || sealProof(word, seal.s) != seal.proof) return
+  val rite = people().rites[cid] ?: return
+  val st = SealRite.state(rite.facts(), riteNow, sealTiming) as? SealRite.State.Proposed ?: return
+  val seal = rite.seals.getValue(st.s)
+  if (seal.facts.author != SealRite.Who.ME || sealProof(word, seal.s) != seal.proof) return
   seal.peerMatched = true
-  if (!lost) {
-    seal.state = "active"
-    sealItem(seal, "active")
-  }
+  seal.peerOkAt = riteNow
+  if (!lost) peerOk(rite, seal, riteNow, genuine = true)?.let { applySeal(rite, it) }
 }
 
+/**
+ * Le due persone propongono insieme: la mia parte da qui, la sua arriva subito dopo. Resta quella col nome più piccolo
+ * (§ 3.9): se è la sua, la mia riceve `cancelled` e lei `proposed`; se è la mia, la sua qui non si vede.
+ */
 internal fun FakeChatStore.sceneBothPropose(cid: String, myWord: String, peerWord: String): String {
   val p = people()
+  val rite = p.rite(cid)
   val mine = ids.id16()
   val theirs = ids.id16()
+  val seal = rite.add(mine, sealProof(myWord, mine))
+  seal.gem = sealGem(myWord, mine)
+  seal.verifier = true
+  p.sealKeys += mine
+  // Come `chat.seal.begin`: la risposta fa da voce `proposed` della mia, Mail non ne riceve un'altra.
+  applySeal(rite, SealRite.begin(rite.facts(), mine, riteNow, sealTiming)!!, quiet = SealRite.Shown(mine, SealRite.PROPOSED))
+  rite.add(theirs, sealProof(peerWord, theirs))
+  applySeal(rite, SealRite.proposal(rite.facts(), theirs, SealRite.Who.PEER, riteNow, riteNow, sealTiming))
   val winner = minOf(mine, theirs)
-  val word = if (winner == mine) myWord else peerWord
-  val seal = FakeSeal(winner, cid, sealProof(word, winner), "proposed", byMe = winner == mine)
-  seal.sd = sealDescriptor(winner, cid, seal.proof)
-  seal.gem = sealGem(word, winner)
-  seal.lastResend = clock.now
-  p.seals[cid] = seal
-  if (winner == mine) p.sealKeys += mine else p.sealKeys -= mine
-  val loser = FakeSeal(if (winner == mine) theirs else mine, cid, "", "cancelled", byMe = winner != mine)
-  loser.sd = sealDescriptor(loser.s, cid, "")
-  sealItem(loser, "cancelled")
-  if (winner != mine) sealItem(seal, "proposed")
+  if (winner != mine) p.sealKeys -= mine
   return winner
 }
 
+/** Il sigillo è attivo su questa conversazione, ma la chiave **non** è su questo telefono: l'ho accettato da un altro mio dispositivo. */
 internal fun FakeChatStore.sceneSealActiveElsewhere(cid: String, word: String): String {
   val p = people()
+  val rite = p.rite(cid)
   val s = ids.id16()
-  val seal = FakeSeal(s, cid, sealProof(word, s), "active", byMe = false)
-  seal.sd = sealDescriptor(s, cid, seal.proof)
-  p.seals[cid] = seal
+  rite.add(s, sealProof(word, s))
+  val f1 = SealRite.proposal(rite.facts(), s, SealRite.Who.PEER, riteNow, riteNow, sealTiming).seals
+  for ((k, f) in f1) rite.seals[k]?.facts = f
+  val f2 = SealRite.ok(rite.facts(), s, SealRite.Who.ME, riteNow, riteNow, sealTiming)
+  rite.seals.getValue(s).okAt = riteNow
   p.sealKeys -= s
-  sealItem(seal, "active")
+  applySeal(rite, f2)
   return s
 }
+
+// ── Per i banchi (F8.115c): il finto come uno dei quattro dispositivi ────────────────────────────────────────────────
+
+/** Una busta del rito che il finto manderebbe: `P` proposta (con la nascita), `K` il «sì» (con la sua ora), `V` via. */
+internal data class RiteSent(val kind: Char, val s: String, val at: Long, val genuine: Boolean = true)
+
+/**
+ * Una busta del rito arrivata dal banco: [kind] `P` proposta (con [word] per la prova), `K` un «sì», `M` un messaggio
+ * sigillato, `V` un via, `C` un messaggio in chiaro. [fromMe]: la copia di una busta della mia persona. F8.115d ·
+ * [genuine]: la prova (o il contenuto) è vera; con la chiave qui una falsa si butta, senza resta come l'altra (N1).
+ */
+internal fun FakeChatStore.riteArrive(cid: String, kind: Char, s: String, fromMe: Boolean, at: Long, word: String, genuine: Boolean = true) {
+  val rite = people().rite(cid)
+  val who = if (fromMe) SealRite.Who.ME else SealRite.Who.PEER
+  if (kind == 'C') {
+    applySeal(rite, SealRite.plain(rite.facts(), riteNow, sealTiming))
+    return
+  }
+  val seal = rite.add(s, if (kind == 'P') sealProof(word, s) else "")
+  val keyed = s in people().sealKeys
+  // F8.115d · La prova attesa controlla solo il «sì» dell'altra persona: non un messaggio, non la copia del mio.
+  // F8.115e · La copia del mio «sì» su una mia proposta si controlla anche senza la chiave, con la mia prova della proposta.
+  val checkable = keyed || (kind == 'K' && (if (fromMe) seal.facts.author == SealRite.Who.ME else seal.verifier))
+  if (checkable && !genuine && kind in "KM") {
+    // Chi ha la chiave butta la busta falsa; le voci per lo scadere del tempo si ricalcolano come nello Store.
+    refreshSeal(rite)
+    return
+  }
+  val step = when (kind) {
+    'P' -> {
+      if (fromMe && seal.facts.author == SealRite.Who.PEER) takeOver(rite, seal, sealProof(word, s))
+      // F8.115e · Un mio «sì» arrivato prima, con una prova che non è la mia di questa proposta: se ne va.
+      val stray = fromMe && seal.facts.author == null && seal.okAt != 0L && !seal.okGenuine
+      if (stray) {
+        seal.okAt = 0L
+        seal.okGenuine = true
+      }
+      SealRite.proposal(rite.facts(), s, who, at, riteNow, sealTiming, stray = stray)
+    }
+    'K' -> if (fromMe) {
+      if (seal.okAt == 0L) {
+        seal.okAt = at
+        seal.okGenuine = genuine
+      }
+      SealRite.ok(rite.facts(), s, who, at, riteNow, sealTiming)
+    } else {
+      peerOk(rite, seal, at, genuine) ?: return
+    }
+    'M' -> SealRite.sealed(rite.facts(), s, who, at, riteNow, sealTiming, checked = keyed && !fromMe)
+    'V' -> SealRite.via(rite.facts(), s, riteNow, sealTiming)
+    else -> error("busta sconosciuta: $kind")
+  }
+  applySeal(rite, step)
+}
+
+/** Ho mandato un messaggio sigillato in [cid] (il banco lo fa partire): il richiamo, una volta al giorno. */
+internal fun FakeChatStore.riteSentSealed(cid: String) {
+  val rite = people().rites[cid] ?: return
+  applySeal(rite, SealRite.sent(rite.facts(), riteNow, sealTiming))
+}
+
+/** I fatti del rito di [cid] su questo finto (per i banchi). */
+internal fun FakeChatStore.riteFacts(cid: String): Map<String, SealRite.Facts> = people().rites[cid]?.facts().orEmpty()
+
+/** Lo stato del rito di questo finto (fatti, voci mostrate, chiavi, tentativi), per ripartire da lì ramo per ramo. */
+internal fun FakeChatStore.riteSave(): Any = synchronized(this) {
+  val p = people()
+  RiteSaved(
+    p.rites.mapValues { (_, r) -> r.shown to r.seals.values.map { SealSaved(it.s, it.cid, it.proof, it.facts, it.gem, it.sd, it.peerMatched, it.peerOkAt, it.okAt, it.claims.toSet(), it.okGenuine, it.verifier) } },
+    p.sealKeys.toSet(),
+    p.sealTries.mapValues { it.value.toList() },
+  )
+}
+
+/** Rimette lo stato del rito salvato con [riteSave]; `null`: un telefono nuovo, senza niente del rito. */
+internal fun FakeChatStore.riteLoad(saved: Any?) {
+  synchronized(this) { riteLoadLocked(saved) }
+}
+
+private fun FakeChatStore.riteLoadLocked(saved: Any?) {
+  val p = people()
+  p.rites.clear()
+  p.sealKeys.clear()
+  p.sealTries.clear()
+  val s = saved as? RiteSaved ?: return
+  for ((cid, v) in s.rites) {
+    val r = FakeRite(cid)
+    r.shown = v.first
+    for (x in v.second) {
+      r.seals[x.s] = FakeSeal(x.s, x.cid, x.proof).also {
+        it.facts = x.facts
+        it.gem = x.gem
+        it.sd = x.sd
+        it.peerMatched = x.peerMatched
+        it.peerOkAt = x.peerOkAt
+        it.okAt = x.okAt
+        it.okGenuine = x.okGenuine
+        it.claims += x.claims
+        it.verifier = x.verifier
+      }
+    }
+    p.rites[cid] = r
+  }
+  p.sealKeys += s.keys
+  for ((k, v) in s.tries) p.sealTries[k] = ArrayList(v)
+}
+
+private class RiteSaved(val rites: Map<String, Pair<SealRite.Shown?, List<SealSaved>>>, val keys: Set<String>, val tries: Map<String, List<Long>>)
+
+private class SealSaved(
+  val s: String, val cid: String, val proof: String, val facts: SealRite.Facts, val gem: String, val sd: String,
+  val peerMatched: Boolean, val peerOkAt: Long, val okAt: Long, val claims: Set<Boolean>, val okGenuine: Boolean,
+  val verifier: Boolean,
+)
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // La copia della Chat (capacità chat.backup): la chiude lo Store, a fotografie (§ 4.3)

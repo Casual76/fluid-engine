@@ -118,8 +118,16 @@ object ModelCatalog {
       )
       val transcription = "transcription" in outputs || "whisper" in lower || lower.endsWith("-stt") || lower.contains("transcribe")
       when {
-        transcription && "audio" in inputs -> stt += info.copy(kind = ModelKind.STT)
-        transcription -> stt += info.copy(kind = ModelKind.STT)
+        transcription -> {
+          // Il prezzo audio e quello per richiesta sono separati dai token di testo.
+          val audio = pricing["audio"]
+          val freeStt = free &&
+            (pricing["prompt"] == null || prompt == 0.0) &&
+            (pricing["completion"] == null || completion == 0.0) &&
+            (audio?.let { it.double() == 0.0 } ?: lower.endsWith(":free")) &&
+            (pricing["request"] == null || pricing["request"].double() == 0.0)
+          stt += info.copy(kind = ModelKind.STT, free = freeStt)
+        }
         "text" !in outputs && outputs.isNotEmpty() -> Unit
         openRouterNotChat.any { it in lower } -> Unit
         !info.supportsTools && !includeModelsWithoutTools -> Unit

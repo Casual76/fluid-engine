@@ -278,6 +278,34 @@ class F8p56FilesUiTest {
 
   // --- E-38 · La tessera -----------------------------------------------------------------------------------------
 
+  @Test fun `F8p144 - i puntini hanno un bersaglio separato sopra il nome del file`() {
+    val item = FluidFileItem("modello", "cubo.mtl")
+    page {
+      FluidFileTile(item, Modifier.width(40.dp), menuButton = {
+        Box(
+          Modifier.testTag("puntini")
+            .fluidPressable(onClick = { log += "menu" }, role = Role.Button)
+            .semantics { contentDescription = "…" },
+          contentAlignment = Alignment.Center,
+        ) { FluidIcon(FluidIcons.MoreHoriz, null) }
+      }) { log += "file" }
+    }
+    val menu = merged("puntini")
+    val tile = bounds(FluidFileBrowserTags.item(item.id))
+    assertEquals(listOf("…"), menu.config.getOrNull(SemanticsProperties.ContentDescription))
+    assertTrue(SemanticsActions.OnClick in menu.config)
+    assertTrue("il menu ? sopra la didascalia", menu.boundsInRoot.bottom < tile.bottom)
+    val minimum = 48 * compose.activity.resources.displayMetrics.density
+    assertTrue("la miniatura stretta riserva al menu tutta l'altezza del bersaglio: " + menu.boundsInRoot,
+      menu.boundsInRoot.height >= minimum - 0.5f)
+    val description = merged(FluidFileBrowserTags.item(item.id))
+      .config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString()
+    assertTrue(description, description.startsWith("cubo.mtl") && !description.contains("…"))
+    tap(menu.boundsInRoot.center)
+    tap(Offset(tile.center.x, tile.bottom - 12f))
+    assertEquals(listOf("menu", "file"), log)
+  }
+
   @Test fun `E-38 - la tessera sceglie le cartelle e ha il posto del tasto del menu da 48 dp`() {
     val folder = FluidFileItem("c", "Bozze", isFolder = true, childCount = 2)
     var selecting by mutableStateOf(false)

@@ -52,7 +52,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -511,7 +520,7 @@ fun FluidDrawer(
               )
             }
             LazyColumn(
-              modifier = Modifier.weight(1f).fillMaxWidth(),
+              modifier = Modifier.weight(1f).fillMaxWidth().fluidDrawerListEdges(listState),
               state = listState,
               contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
               verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -523,6 +532,30 @@ fun FluidDrawer(
             }
           }
         }
+      }
+    }
+  }
+}
+
+/** Attenua solo il contenuto della lista, lasciando trasparire la superficie del pannello sotto. */
+private fun Modifier.fluidDrawerListEdges(listState: LazyListState): Modifier = drawWithCache {
+  val depth = minOf(16.dp.toPx(), size.height / 2f)
+  val top = Offset(0f, size.height - depth)
+  val strip = Size(size.width, depth)
+  val topMask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = depth)
+  val bottomMask = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = top.y, endY = size.height)
+  val bounds = Rect(Offset.Zero, size)
+  val paint = Paint()
+  onDrawWithContent {
+    val fadesTop = listState.canScrollBackward
+    val fadesBottom = listState.canScrollForward
+    if ((!fadesTop && !fadesBottom) || depth <= 0f) {
+      drawContent()
+    } else {
+      drawContext.canvas.withSaveLayer(bounds, paint) {
+        this@onDrawWithContent.drawContent()
+        if (fadesTop) drawRect(topMask, size = strip, blendMode = BlendMode.DstIn)
+        if (fadesBottom) drawRect(bottomMask, topLeft = top, size = strip, blendMode = BlendMode.DstIn)
       }
     }
   }

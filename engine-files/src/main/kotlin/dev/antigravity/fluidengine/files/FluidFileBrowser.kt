@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -913,7 +914,7 @@ private fun ItemThumbnail(item: FluidFileItem, sizePx: Int, modifier: Modifier, 
         FluidFileThumbnailImage(thumbnail, Modifier.fillMaxSize())
       } else {
         // Muta per TalkBack: il tipo lo dice già la tessera o la riga intorno.
-        FluidIcon(fluidFileGlyph(item.kind), null, icon.testTag(FluidFileBrowserTags.typeIcon(item.id)),
+        FluidIcon(fluidFileGlyph(item.kind, item.name, item.mimeType), null, icon.testTag(FluidFileBrowserTags.typeIcon(item.id)),
           tint = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
@@ -1036,7 +1037,8 @@ fun FluidFileTile(
     animationSpec = FluidMotion.crossFade(),
     label = "fluidFileTileSelection",
   )
-  Column(
+  val menu = menuButton.takeUnless { selecting }
+  Box(
     modifier.testTag(FluidFileBrowserTags.item(item.id))
       .fluidPressable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
       .drawBehind {
@@ -1056,33 +1058,41 @@ fun FluidFileTile(
         contentDescription = description
         if (selecting && selectable) this.selected = selected
       },
-    horizontalAlignment = Alignment.CenterHorizontally,
+    contentAlignment = Alignment.TopEnd,
   ) {
-    Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-      val thumb = if (item.isFolder) Modifier.fillMaxSize()
-        else Modifier.fillMaxSize(0.92f)
-          .then(if (thumbnail != null) Modifier.fluidViewerThumbnail(thumbnail, shape) else Modifier)
-          .shadow(1.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-      // L'icona del tipo cresce con la tessera (le densità del pizzico), come le icone dei file di File di iOS.
-      ItemThumbnail(item, sizePx, thumb, icon = Modifier.fillMaxSize(TileTypeIconFraction))
-      if (selecting && selectable) FluidSelectionMark(selected, Modifier.align(Alignment.BottomEnd).padding(4.dp),
-        contentDescription = null)
-      // Il tasto è un figlio con il suo tocco: la tessera non lo fonde per TalkBack e non riceve il suo gesto.
-      if (menuButton != null && !selecting) {
-        Box(Modifier.align(Alignment.TopEnd).size(MenuButtonTarget), propagateMinConstraints = true) { menuButton() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      Box(
+        Modifier.fillMaxWidth().then(if (menu != null) Modifier.heightIn(min = MenuButtonTarget) else Modifier).aspectRatio(1f),
+        contentAlignment = Alignment.Center,
+      ) {
+        val thumb = if (item.isFolder) Modifier.fillMaxSize()
+          else Modifier.fillMaxSize(0.92f)
+            .then(if (thumbnail != null) Modifier.fluidViewerThumbnail(thumbnail, shape) else Modifier)
+            .shadow(1.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        // L'icona del tipo cresce con la tessera (le densità del pizzico), come le icone dei file di File di iOS.
+        ItemThumbnail(item, sizePx, thumb, icon = Modifier.fillMaxSize(TileTypeIconFraction))
+        if (selecting && selectable) FluidSelectionMark(selected, Modifier.align(Alignment.BottomEnd).padding(4.dp),
+          contentDescription = null)
       }
+      Spacer(Modifier.height(6.dp))
+      Text(item.name, Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
+        textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurface)
+      val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
+      val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
+      for (line in listOfNotNull(date, size)) {
+        Text(line, Modifier.clearAndSetSemantics {}, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+          style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      Spacer(Modifier.height(10.dp))
     }
-    Spacer(Modifier.height(6.dp))
-    Text(item.name, Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
-      textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-      color = MaterialTheme.colorScheme.onSurface)
-    val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
-    val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
-    for (line in listOfNotNull(date, size)) {
-      Text(line, Modifier.clearAndSetSemantics {}, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Il tasto ha un proprio nodo e la didascalia comincia sotto tutto il suo bersaglio.
+    if (menu != null) {
+      Box(
+        Modifier.size(MenuButtonTarget).clipToBounds().testTag(FluidFileBrowserTags.itemMenu(item.id)),
+        propagateMinConstraints = true,
+      ) { menu() }
     }
-    Spacer(Modifier.height(10.dp))
   }
 }
 

@@ -106,16 +106,16 @@ internal object FluidDeliveryLookProfile {
 }
 
 /**
- * Una consegna in corso dal pannello degli allegati: chi consegna scrive [progress] (da qualunque filo: un valore intero
- * che prende il posto del precedente), [delivered] e [finished] (dal principale); la cella la fa avanzare a ogni
+ * Una consegna in corso: chi consegna scrive [progress] (da qualunque filo), [delivered] e [finished]
+ * (dal principale); la cella la fa avanzare a ogni
  * fotogramma ([step]) e il disegno legge [reveal], [bar], [segment], [barAlpha] e [seed]. Sta nel pannello, non nella
  * cella: una cella che esce dalla vista e ci torna riprende dallo stesso punto.
  */
 @Stable
 internal class FluidDelivery {
-  /** L'ultimo avanzamento detto dalla sorgente. Non è uno stato: lo legge solo [step]. */
+  /** L'ultimo avanzamento detto dalla sorgente, NaN quando il totale non si sa. */
   @Volatile
-  var progress: FluidMediaProgress? = null
+  var progress: Float = Float.NaN
 
   /** La consegna è finita (consegnata, rifiutata o caduta). */
   var finished: Boolean by mutableStateOf(false)
@@ -196,10 +196,9 @@ internal class FluidDelivery {
     shown = true
     val u = t - p.GraceMillis
     val enter = FluidMotion.EaseOut.transform((u / p.InMillis).coerceIn(0f, 1f))
-    val current = progress
-    val known = current != null && (current.bytesTotal > 0 || current.done in 1 until current.total)
+    val fraction = progress
+    val known = fraction.isFinite()
     if (known) {
-      val fraction = current?.fraction ?: 0f
       smoothed += (fraction - smoothed) * (1f - exp(-dt / p.ProgressSmoothingSeconds))
     }
     val target = when {

@@ -1582,7 +1582,8 @@ internal data class FluidToolbarExtent(val startPx: Int, val endPx: Int)
  * confluiscono, compaiono per lente e le icone si incrociano sfocandosi, **senza che la pagina scriva altro**.
  *
  * [onExtent] riceve, a ogni stato risolto, quanto occupano i gruppi dal bordo ai due lati: la misura d'**arrivo**, non
- * il vetro in volo, così il titolo agganciato non balla mentre i gruppi cambiano larghezza.
+ * il vetro in volo, così il titolo agganciato non balla mentre i gruppi cambiano larghezza. Il titolo-selettore
+ * conserva anche il posto del sync finché il suo vetro può essere ancora in viaggio.
  */
 @Composable
 internal fun FluidToolbarBar(
@@ -1617,27 +1618,27 @@ internal fun FluidToolbarBar(
     .then(noticeAvoids).fluidToolbarMinimizeLayer(towardsBottom = bar == FluidToolbarBar.Bottom)) {
     val width = if (constraints.hasBoundedWidth) maxWidth.value else FluidToolbarUnboundedWidthDp
     val search = LocalToolbarSearch.current.takeUnless { bar == FluidToolbarBar.Keyboard }
-    if (search != null && search.owns(bar) && search.hasDeclaration) {
-      val pose = search.layout(model, width, metrics)
-      SideEffect {
-        if (bar != FluidToolbarBar.Bottom) declaration.measured(pose.neighbours)
-        onExtent?.invoke(pose.extent(density.density))
-      }
-      if (mayGrow) Spacer(Modifier.fillMaxWidth().height(metrics.heightDp.dp))
-      return@BoxWithConstraints
-    }
+    val pose = search?.takeIf { it.owns(bar) && it.hasDeclaration }?.layout(model, width, metrics)
     // Un campo che a riposo non c'è («trova», F6B.6) non tocca questa barra: i suoi fissati restano dove sono.
     val active = bar != FluidToolbarBar.Keyboard && (fluidToolbarSearchTouchesBar(search?.spec)
       ?: (LocalPrincipalSearchActive.current || fluidToolbarSearchTouchesBar(declaration.search) == true))
-    // F6B.10: un elemento che sa stringersi (la pillola di attività) prende la sua forma stretta quando non ci sta, e
-    // mentre la barra si ritira ([retracting]).
-    val resolved = remember(model, width, placement, active, metrics, retracting) {
+    // F6B.10: un elemento che sa stringersi prende la sua forma stretta quando non ci sta e mentre la barra si ritira.
+    val resolved = pose?.neighbours ?: remember(model, width, placement, active, metrics, retracting) {
       resolveFluidToolbarFitting(model, width, active, metrics, placement, narrow = retracting)
     }
     if (bar != FluidToolbarBar.Bottom) SideEffect { declaration.measured(resolved) }
     if (onExtent != null) {
-      val extent = fluidToolbarExtent(resolved, density.density)
-      SideEffect { onExtent(extent) }
+      val extent = pose?.extent(density.density) ?: fluidToolbarExtent(resolved, density.density)
+      val selector = title != null && declaration.titleSelector != null
+      val hasSyncSlot = selector && resolved.elements.any {
+        it.groupId != null && !it.inOverflow && declaration.buttons[it.item.id]?.sync != null
+      }
+      val titleExtent = fluidToolbarTitleExtent(extent, hasSyncSlot, reducedMotion)
+      SideEffect { onExtent(if (selector) titleExtent else extent) }
+    }
+    if (pose != null) {
+      if (mayGrow) Spacer(Modifier.fillMaxWidth().height(metrics.heightDp.dp))
+      return@BoxWithConstraints
     }
     val groups: @Composable () -> Unit = {
       if (reducedMotion) {
@@ -1963,6 +1964,31 @@ internal fun fluidToolbarModelOf(declaration: FluidToolbarDeclaration, title: St
 
 /** La larghezza su cui si risolve una barra senza limite (stretta ai suoi gruppi in una riga che non la limita). */
 private const val FluidToolbarUnboundedWidthDp = 10_000f
+
+/** Il titolo si misura sul nuovo slot subito all'ingresso del sync e si riallarga quando il vetro precedente è uscito. */
+@Composable
+private fun fluidToolbarTitleExtent(
+  extent: FluidToolbarExtent,
+  hasSyncSlot: Boolean,
+  reducedMotion: Boolean,
+): FluidToolbarExtent {
+  var syncExtent by remember { mutableStateOf<FluidToolbarExtent?>(null) }
+  val previous = syncExtent
+  SideEffect { if (hasSyncSlot) syncExtent = extent }
+  LaunchedEffect(hasSyncSlot, reducedMotion, previous) {
+    if (!hasSyncSlot && previous != null) {
+      // Il piano può pubblicare la partenza al frame dopo la misura. Il sync può anche lasciare il bordo di
+      // un gruppo condiviso col campo o con un altro pulsante: quel gruppo si riassesta durante il rilascio.
+      withFrameNanos { }
+      delay(if (reducedMotion) 200L else FluidMotion.PlaneReleaseMillis.toLong())
+      syncExtent = null
+    }
+  }
+  return if (hasSyncSlot || previous == null) extent else FluidToolbarExtent(
+    startPx = maxOf(extent.startPx, previous.startPx),
+    endPx = maxOf(extent.endPx, previous.endPx),
+  )
+}
 
 /**
  * Quanto occupano i gruppi dal bordo, ai due lati, nello stato [resolved] (in px): fino al bordo interno del gruppo più

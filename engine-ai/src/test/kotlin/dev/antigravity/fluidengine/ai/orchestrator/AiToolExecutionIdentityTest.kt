@@ -16,13 +16,16 @@ import dev.antigravity.fluidengine.ai.provider.TranscribeOptions
 import dev.antigravity.fluidengine.ai.provider.Transcript
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
+import dev.antigravity.fluidengine.ai.tools.DelegatingAiTool
 import dev.antigravity.fluidengine.ai.tools.Schema
 import dev.antigravity.fluidengine.ai.tools.ToolExecution
 import dev.antigravity.fluidengine.ai.tools.ToolOutput
 import dev.antigravity.fluidengine.ai.tools.ToolRegistry
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
@@ -31,6 +34,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,7 +104,12 @@ private class IdChat(turns: List<List<String>>) : ChatProvider {
 
 class AiToolExecutionIdentityTest {
 
-  private fun ask(tools: List<AiTool<Unit>>, chat: IdChat, prepare: (suspend (ToolCall) -> ToolExecution)?) = runBlocking {
+  private fun ask(
+    tools: List<AiTool<Unit>>,
+    chat: IdChat,
+    untrusted: FluidUntrusted? = null,
+    prepare: (suspend (ToolCall) -> ToolExecution)?,
+  ) = runBlocking(untrusted ?: EmptyCoroutineContext) {
     val registry = ToolRegistry(tools, IdGroup.entries)
     val router = AiRouter(IdGroup.entries, null, "un test", defaultGroups = listOf(IdGroup.MAIN))
     val common = AskInput(
@@ -154,6 +163,47 @@ class AiToolExecutionIdentityTest {
     assertEquals(1, legacy.calls)
     val result = chat.streamed[1].messages.filterIsInstance<Message.ToolResult>().single().content
     assertTrue(result, result.contains("vecchio ha risposto"))
+  }
+
+  @Test
+  fun wrapperInterceptsOrchestratorEvenWithOnlyTwoArgumentOverride() {
+    val inner = LegacyTool()
+    val wrapper = object : DelegatingAiTool<Unit>(inner) {
+      override suspend fun run(args: JsonObject, ctx: Unit): ToolOutput {
+        val output = wrapped.run(args, ctx)
+        return output.copy(text = "wrapper: ${output.text}")
+      }
+    }
+    val chat = IdChat(listOf(listOf(inner.name)))
+
+    val untrusted = FluidUntrusted("caller", null, "test-fence", tools = true)
+    untrusted.admit(inner, inner.name)
+    ask(listOf(wrapper), chat, untrusted) { ToolExecution("op-wrapper") }
+
+    assertSame(inner, wrapper.wrapped)
+    assertEquals(1, inner.calls)
+    val result = chat.streamed[1].messages.filterIsInstance<Message.ToolResult>().single().content
+    assertTrue(result, result.contains("wrapper: vecchio ha risposto"))
+  }
+
+  @Test
+  fun wrapperCanInterceptExecutionAndForwardTheSameIdentity() {
+    val inner = IdentityTool("annota")
+    val executions = mutableListOf<ToolExecution>()
+    val wrapper = object : DelegatingAiTool<Unit>(inner) {
+      override suspend fun run(args: JsonObject, ctx: Unit, execution: ToolExecution): ToolOutput {
+        executions += execution
+        return wrapped.run(args, ctx, execution)
+      }
+    }
+    val chat = IdChat(listOf(listOf(inner.name)))
+    val execution = ToolExecution("op-wrapper")
+
+    ask(listOf(wrapper), chat) { execution }
+
+    assertSame(execution, executions.single())
+    assertEquals(listOf(execution.operationId), inner.seen)
+    assertEquals(0, inner.legacyCalls)
   }
 
   @Test

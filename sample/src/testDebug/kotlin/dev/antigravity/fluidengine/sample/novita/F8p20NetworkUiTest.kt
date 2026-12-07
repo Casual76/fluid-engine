@@ -331,8 +331,8 @@ class F8p20NetworkUiTest {
     val controls = Controls()
     host { FluidTransfersPage(transferItems, controls) }
     advance(600)
-    assertTrue(text(FluidTransferTags.row("apk")), "12,4 MB di 48 MB" in text(FluidTransferTags.row("apk")))
-    assertTrue(text(FluidTransferTags.row("apk")), "2,1 MB/s" in text(FluidTransferTags.row("apk")))
+    assertTrue(text(FluidTransferTags.row("apk")), "12,4\u00A0MB di 48\u00A0MB" in text(FluidTransferTags.row("apk")))
+    assertTrue(text(FluidTransferTags.row("apk")), "2,1\u00A0MB/s" in text(FluidTransferTags.row("apk")))
     assertTrue(text(FluidTransferTags.row("mappa")), "Aspetto il Wi-Fi" in text(FluidTransferTags.row("mappa")))
     assertTrue(text(FluidTransferTags.row("video")), "Il server non risponde (503)" in text(FluidTransferTags.row("video")))
     tap(FluidTransferTags.action("apk"))
@@ -406,10 +406,10 @@ class F8p20NetworkUiTest {
       id = "a", title = "Pampa Notes 2.4", direction = FluidTransferDirection.Download, state = FluidTransferState.Paused,
       bytesDone = 12_700_000L, bytesTotal = 48_000_000L,
     )
-    assertEquals("In pausa · 12,7 MB di 48 MB", line(paused))
+    assertEquals("In pausa · 12,7\u00A0MB di 48\u00A0MB", line(paused))
     val waiting = paused.copy(state = FluidTransferState.Waiting, waitingFor = listOf(FluidConditionReason.Metered), canForce = true)
     assertEquals("Aspetto il Wi-Fi · Rete a consumo", line(waiting))
-    assertEquals("Completato · 48 MB", line(paused.copy(state = FluidTransferState.Completed, bytesDone = 48_000_000L)))
+    assertEquals("Completato · 48\u00A0MB", line(paused.copy(state = FluidTransferState.Completed, bytesDone = 48_000_000L)))
     val failed = paused.copy(state = FluidTransferState.Failed, failure = FluidTransferFailure.server(503, null))
     assertTrue(line(failed), line(failed).startsWith("Non riuscito · "))
   }

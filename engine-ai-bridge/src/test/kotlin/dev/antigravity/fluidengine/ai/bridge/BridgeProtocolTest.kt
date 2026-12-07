@@ -67,6 +67,48 @@ class BridgeProtocolTest {
   }
 
   @Test
+  fun writingFlagsDistinguishRealBooleansFromMissingAndMalformedValues() {
+    val json = BridgeProtocol.parse(
+      """{
+        "protocol": 1,
+        "groups": [{"id": "read", "action": false}, {"id": "missing"}, {"id": "malformed", "action": "false"}],
+        "tools": [
+          {"name": "read", "group": "read", "action": false, "needsConfirmation": false},
+          {"name": "missing", "group": "missing"},
+          {"name": "malformed", "group": "malformed", "action": "false", "needsConfirmation": 0},
+          {"name": "write", "group": "read", "action": true, "needsConfirmation": true},
+          {"name": "partial", "group": "read", "action": false}
+        ]
+      }"""
+    )
+    val catalog = BridgeProtocol.catalogOf(json, "auth", "pkg")!!
+    val groups = catalog.groups.associateBy { it.id }
+    val tools = catalog.tools.associateBy { it.name }
+
+    assertTrue(groups.getValue("read").hasActionFlag)
+    assertTrue(tools.getValue("read").hasActionFlag)
+    assertTrue(tools.getValue("read").hasConfirmationFlag)
+    for (name in listOf("missing", "malformed")) {
+      val group = groups.getValue(name)
+      val tool = tools.getValue(name)
+      assertFalse(group.action)
+      assertFalse(tool.action)
+      assertFalse(tool.needsConfirmation)
+      assertFalse(group.hasActionFlag)
+      assertFalse(tool.hasActionFlag)
+      assertFalse(tool.hasConfirmationFlag)
+      assertFalse(group.copy(hint = "altro").hasActionFlag)
+      assertFalse(tool.copy(description = "altro").hasConfirmationFlag)
+    }
+    assertTrue(tools.getValue("write").action)
+    assertTrue(tools.getValue("write").needsConfirmation)
+    assertTrue(tools.getValue("write").hasActionFlag)
+    assertTrue(tools.getValue("write").hasConfirmationFlag)
+    assertTrue(tools.getValue("partial").hasActionFlag)
+    assertFalse(tools.getValue("partial").hasConfirmationFlag)
+  }
+
+  @Test
   fun runResultsParseInEveryShape() {
     val done = BridgeProtocol.resultOf(BridgeProtocol.parse(BridgeProtocol.resultResponse("media: 7.5", false, listOf(RemotePart("image", "content://x/1", "image/jpeg", "a.jpg"))).toString()))
     assertTrue(done is RemoteResult.Done)

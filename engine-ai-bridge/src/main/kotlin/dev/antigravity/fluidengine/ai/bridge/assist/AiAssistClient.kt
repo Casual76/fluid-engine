@@ -21,7 +21,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
@@ -594,6 +596,91 @@ class AiAssistClient internal constructor(
     } finally {
       connection.close()
     }
+  }
+
+  /**
+   * Importa fotografie complete di conversazioni. Un filo usa una o piu' chiamate, senza troncare i turni.
+   * In caso di interruzione si puo' rimandare lo stesso filo con lo stesso id, anche dopo un riavvio dell'ospite.
+   * Per liberare la copia originale, usare solo [AiAssistImportResult.confirmedIds].
+   */
+  suspend fun importChats(threads: List<AiAssistImportThread>): AiAssistImportResult = withContext(io) {
+    if (threads.isEmpty()) return@withContext AiAssistImportResult(emptyList())
+    val host = when (val located = locate()) {
+      is Located.Found -> located.host
+      is Located.Missing -> return@withContext importRefused(threads, located.error)
+    }
+    val first = connector.open(host)
+      ?: return@withContext importRefused(threads, AiAssistError(AiAssistError.NotInstalled))
+    var connection: AiAssistConnection? = first
+    try {
+      val negotiation = first.call(AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.negotiationRequest())
+      if (negotiation !is AiAssistReply.Ok) return@withContext importRefused(threads, negotiation.error())
+      val agreement = AiAssistProtocol.agreement(negotiation.json)
+        ?: return@withContext importRefused(threads, AiAssistError(AiAssistError.NeedsUpdate))
+      if (AiAssistProtocol.CAP_IMPORT !in agreement.capabilities || !AiAssistImportProtocol.supported(negotiation.json)) {
+        return@withContext importRefused(threads, AiAssistError(AiAssistError.ImportUnsupported))
+      }
+      val duplicates = threads.groupingBy { it.externalId }.eachCount().filterValues { it > 1 }.keys
+      AiAssistImportResult(threads.map { thread ->
+        coroutineContext.ensureActive()
+        val id = thread.externalId
+        if (id in duplicates) {
+          return@map AiAssistImportThreadResult(id, AiAssistImportStatus.Rejected, AiAssistError(AiAssistError.Failed, reason = "duplicate_id"))
+        }
+        val chunks = AiAssistImportProtocol.plan(thread)
+          ?: return@map AiAssistImportThreadResult(id, AiAssistImportStatus.Rejected, AiAssistError(AiAssistError.Failed, reason = "invalid_thread"))
+        val active = connection ?: connector.open(host)?.also { connection = it }
+          ?: return@map AiAssistImportThreadResult(id, AiAssistImportStatus.Incomplete, AiAssistError(AiAssistError.NotInstalled))
+        var result = importThreadOn(active, chunks)
+        if (result.error?.code == AiAssistError.Interrupted) {
+          active.close()
+          connection = null
+          // Una risposta puo' perdersi dopo il commit. Si ripete dall'inizio con la stessa impronta.
+          coroutineContext.ensureActive()
+          connector.open(host)?.let { retry ->
+            connection = retry
+            result = importThreadOn(retry, chunks)
+            if (result.error?.code == AiAssistError.Interrupted) {
+              retry.close()
+              connection = null
+            }
+          }
+        }
+        result
+      })
+    } finally {
+      connection?.close()
+    }
+  }
+
+  private fun importRefused(threads: List<AiAssistImportThread>, error: AiAssistError): AiAssistImportResult =
+    AiAssistImportResult(threads.map { AiAssistImportThreadResult(it.externalId, AiAssistImportStatus.Rejected, error) }, error)
+
+  private suspend fun importThreadOn(
+    connection: AiAssistConnection,
+    chunks: List<AiAssistImportProtocol.Chunk>,
+  ): AiAssistImportThreadResult {
+    val id = chunks.first().header.externalId
+    for (chunk in chunks) {
+      currentCoroutineContext().ensureActive()
+      val reply = connection.call(AiAssistProtocol.METHOD_IMPORT, AiAssistImportProtocol.json(chunk))
+      val json = (reply as? AiAssistReply.Ok)?.json
+      val error = if (reply is AiAssistReply.Ok) AiAssistImportProtocol.failureOf(json) else reply.error()
+      val status = AiAssistImportProtocol.statusOf(json, chunk)
+      if (error == null && !chunk.last && status == AiAssistImportProtocol.Status.Pending) continue
+      val result = when {
+        error?.code == AiAssistError.NotAuthorized || error?.code == AiAssistError.ImportUnsupported ||
+          error?.code == AiAssistError.TooLarge || status == AiAssistImportProtocol.Status.Rejected -> AiAssistImportStatus.Rejected
+        error == null && chunk.last && status == AiAssistImportProtocol.Status.Imported -> AiAssistImportStatus.Imported
+        error == null && chunk.last && status == AiAssistImportProtocol.Status.AlreadyImported -> AiAssistImportStatus.AlreadyImported
+        else -> AiAssistImportStatus.Incomplete
+      }
+      val resultError = if (result == AiAssistImportStatus.Incomplete || result == AiAssistImportStatus.Rejected) {
+        error ?: AiAssistError(AiAssistError.Failed, reason = "invalid_response")
+      } else null
+      return AiAssistImportThreadResult(id, result, resultError)
+    }
+    return AiAssistImportThreadResult(id, AiAssistImportStatus.Incomplete, AiAssistError(AiAssistError.Interrupted))
   }
 
   private fun chatInfoOn(connection: AiAssistConnection, chatId: String): AiAssistChatInfo =

@@ -153,9 +153,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `val Adjust` — «Regola»: la ruota delle regolazioni e il righello.
     - `val Crop` — «Ritaglia»: la cornice, le proporzioni, la rotazione e il raddrizzamento.
-- `class FluidImageEditorState internal constructor(val source: FluidEditorSource, val initial: FluidImageEdit, restored: FluidImageEdit, private val appContext: Context)` — Lo stato dell'editor: la ricetta di adesso ([edit]), la cronologia per annulla e ripristina, la scheda, la regolazione scelta, il confronto. Si crea con [rememberFluidImageEditorState]; l'app lo tiene per tutta la modifica (sopravvive alla rotazione dello schermo: la ricetta, la scheda e la regolazione si salvano, la cronologia no).
+- `class FluidImageEditorState internal constructor(val source: FluidEditorSource, val initial: FluidImageEdit, restored: FluidImageEdit, private val appContext: Context, val cropOnly: Boolean)` — Lo stato dell'editor: la ricetta di adesso ([edit]), la cronologia per annulla e ripristina, la scheda, la regolazione scelta, il confronto. Si crea con [rememberFluidImageEditorState]; l'app lo tiene per tutta la modifica (sopravvive alla rotazione dello schermo: la ricetta, la scheda e la regolazione si salvano, la cronologia no).
   - `var edit: FluidImageEdit by mutableStateOf(restored)` — La ricetta di adesso, anche a meta' di un gesto. Letta nel disegno, non ricompone l'editor a ogni fotogramma.
-  - `var mode: FluidEditorMode by mutableStateOf(FluidEditorMode.Adjust)` — La scheda di adesso.
+  - `var mode: FluidEditorMode` — La scheda di adesso. In uno stato di solo ritaglio resta [FluidEditorMode.Crop].
   - `var selected: FluidAdjustment? by mutableStateOf<FluidAdjustment?>(FluidAdjustment.Exposure)` — La regolazione sotto il righello (quella al centro della ruota); null se al centro c'e' «Auto».
   - `var showingOriginal: Boolean by mutableStateOf(false)` — Vero mentre il dito tiene premuta la foto: si vede l'originale.
   - `var splitCompare: Boolean by mutableStateOf(false)` — Il confronto a tendina: a sinistra senza regolazioni, a destra con.
@@ -183,6 +183,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun export(target: File, format: FluidImageExport.Format = FluidImageExport.Format.jpeg(), keepLocation: Boolean = FluidImageExport.KeepLocationByDefault): FluidImageExport.Result` — Salva la foto modificata a piena risoluzione in [target] (un file nuovo: l'originale non si tocca). La posizione GPS dello scatto di serie resta, come Foto di iOS, e `keepLocation = false` la toglie (R3); un salvataggio che non riesce lancia `IOException`.
   - `suspend fun export(target: Uri, format: FluidImageExport.Format = FluidImageExport.Format.jpeg(), keepLocation: Boolean = FluidImageExport.KeepLocationByDefault): FluidImageExport.Result` — Lo stesso in un indirizzo aperto in scrittura (MediaStore, «Salva come»).
 - `@Composable fun rememberFluidImageEditorState(source: FluidEditorSource, initial: FluidImageEdit = FluidImageEdit.Original, previewMaxSide: Int = 0): FluidImageEditorState` — Lo stato di un editor per la foto [source], aperto con la ricetta [initial] (di serie la foto com'e'; una ricetta salvata riapre la modifica). L'anteprima si carica fuori dal thread principale, col lato lungo grande quanto lo schermo (al piu' [previewMaxSide]).
+- `@Composable fun rememberFluidImageCropperState(source: FluidEditorSource, initial: FluidImageEdit = FluidImageEdit.Original, previewMaxSide: Int = 0): FluidImageEditorState` — Stato da passare a [FluidImageEditor] per mostrare solo il ritaglio. La ricetta iniziale e quella restituita seguono lo stesso contratto dell'editor completo, compresa l'esportazione in un file separato con [FluidImageEditorState.export].
 
 ## `engine-editor/editor/FluidImageEditorStrings.kt`
 

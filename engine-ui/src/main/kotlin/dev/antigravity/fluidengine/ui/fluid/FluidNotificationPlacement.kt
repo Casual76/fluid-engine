@@ -2,6 +2,9 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.safeDrawing
@@ -28,6 +31,7 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,7 +78,7 @@ internal enum class FluidNotificationAreaKind {
   /** Un pezzo in basso che la card non deve coprire. */
   Avoid,
 
-  /** La colonna del contenuto (la navigazione adattiva): la card in basso ci sta dentro, in larghezza. */
+  /** La colonna del contenuto (la navigazione adattiva): le card ci stanno dentro, in larghezza. */
   Column,
 
   /** F8.120 · Un campo con il fuoco (si dice solo finché ce l'ha): la card non lo copre mai, dovunque stia. */
@@ -223,7 +227,7 @@ internal fun fluidNotificationColumnSpan(
 @Composable
 fun Modifier.fluidNotificationAvoidance(): Modifier = fluidNotificationArea(FluidNotificationAreaKind.Avoid)
 
-/** F8.106 · La colonna del contenuto (la navigazione adattiva): la card in basso ci sta dentro. */
+/** La colonna del contenuto (la navigazione adattiva): gli avvisi ci stanno dentro. */
 @Composable
 internal fun Modifier.fluidNotificationColumn(): Modifier = fluidNotificationArea(FluidNotificationAreaKind.Column)
 
@@ -408,6 +412,46 @@ internal class FluidNotificationBottomForm {
   }
 }
 
+/** Larghezza e posizione della card nella stessa colonna, indipendentemente dal bordo a cui si appoggia. */
+private fun Density.fluidNotificationCardSpan(
+  areas: Collection<FluidNotificationArea>,
+  hostLeft: Float,
+  width: Int,
+  safe: WindowInsets,
+): Pair<Int, Int> {
+  val (columnStart, columnEnd) = fluidNotificationColumnSpan(
+    areas.filter { it.kind == FluidNotificationAreaKind.Column }.map { it.rect },
+    hostLeft = hostLeft, hostWidth = width, minWidthPx = NotificationMinColumn.roundToPx(),
+  )
+  val margin = NotificationSideMargin.roundToPx()
+  val start = max(columnStart, safe.getLeft(this, LayoutDirection.Ltr)) + margin
+  val end = min(columnEnd, width - safe.getRight(this, LayoutDirection.Ltr)) - margin
+  val innerWidth = (end - start).coerceAtLeast(0)
+  val cardWidth = min(innerWidth, FluidNotificationMaxWidth.roundToPx())
+  return start + (innerWidth - cardWidth) / 2 to cardWidth
+}
+
+@Composable
+internal fun Modifier.fluidNotificationTopArea(state: FluidNotificationHostState): Modifier {
+  val safe = WindowInsets.safeDrawing
+  val origin = remember { FluidNotificationHostOrigin() }
+  return this
+    .fillMaxWidth()
+    .statusBarsPadding()
+    .padding(vertical = NotificationTopMargin)
+    .onGloballyPositioned { origin.offset = it.positionInWindow() }
+    .layout { measurable, constraints ->
+      if (!constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+      }
+      val width = constraints.maxWidth
+      val (start, cardWidth) = fluidNotificationCardSpan(state.reportedAreas, origin.offset.x, width, safe)
+      val placeable = measurable.measure(constraints.copy(minWidth = cardWidth, maxWidth = cardWidth))
+      layout(width, placeable.height) { placeable.place(start, 0) }
+    }
+}
+
 /**
  * F8.106 · Il posto della card in basso: a tutta finestra, e dentro la card nella colonna del contenuto, sopra i pezzi in
  * basso, i tasti di sistema e la tastiera ([fluidNotificationBottomRoom]). Tutto si legge nel layout: una tab bar che si
@@ -435,16 +479,7 @@ internal fun Modifier.fluidNotificationBottomArea(state: FluidNotificationHostSt
       val height = constraints.maxHeight
       val at = origin.offset
       val areas = state.reportedAreas
-      val (columnStart, columnEnd) = fluidNotificationColumnSpan(
-        areas.filter { it.kind == FluidNotificationAreaKind.Column }.map { it.rect },
-        hostLeft = at.x, hostWidth = width, minWidthPx = NotificationMinColumn.roundToPx(),
-      )
-      val margin = NotificationSideMargin.roundToPx()
-      val start = max(columnStart, safe.getLeft(this, LayoutDirection.Ltr)) + margin
-      val end = min(columnEnd, width - safe.getRight(this, LayoutDirection.Ltr)) - margin
-      val innerWidth = (end - start).coerceAtLeast(0)
-      val cardWidth = min(innerWidth, FluidNotificationMaxWidth.roundToPx())
-      val cardStart = start + (innerWidth - cardWidth) / 2
+      val (cardStart, cardWidth) = fluidNotificationCardSpan(areas, at.x, width, safe)
       val cardLeft = at.x + cardStart
       val cardRight = cardLeft + cardWidth
       val systemRoom = max(

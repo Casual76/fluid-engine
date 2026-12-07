@@ -29,6 +29,7 @@ object AiAssistTexts {
     val en = en(language)
     return when (error.code) {
       AiAssistError.NotInstalled -> if (en) "PampAI isn't installed" else "PampAI non c'è"
+      AiAssistError.ImportUnsupported -> if (en) "PampAI can't import conversations" else "PampAI non può importare conversazioni"
       AiAssistError.NeedsUpdate -> when {
         // F9.13: PampAI parla la 3 ma non i file.
         AiAssistError.NeedsFile in error.needs -> if (en) "To read files with Aria, PampAI needs an update" else "Per leggere i file con Aria, PampAI va aggiornata"

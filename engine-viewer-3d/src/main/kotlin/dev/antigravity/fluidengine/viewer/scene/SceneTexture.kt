@@ -10,17 +10,12 @@ import android.view.TextureView
 import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
-import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
-import com.google.android.filament.IndexBuffer
 import com.google.android.filament.LightManager
-import com.google.android.filament.Material
-import com.google.android.filament.RenderableManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
-import com.google.android.filament.VertexBuffer
 import com.google.android.filament.View
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.DisplayHelper
@@ -30,7 +25,6 @@ import com.google.android.filament.utils.Manipulator
 import com.google.android.filament.utils.Utils
 import java.io.Closeable
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.ln
 
@@ -75,7 +69,6 @@ private object OrbitProfile {
   const val ZoomSensitivity = 18f
   const val PinchLimit = 2.6f
   const val PinchEpsilon = 0.0001f
-  const val GroundSize = 6f
 }
 
 /**
@@ -267,7 +260,6 @@ private class OrbitSession private constructor(
   private val display = DisplayHelper(texture.context)
   private val frames = Choreographer.getInstance()
   private val lighting = KTX1Loader.createIndirectLight(engine, texture.assetBuffer(StudioAsset))
-  private val ground: ShadowGround
   private val orbit = Manipulator.Builder().viewport(1, 1).panning(true)
     .targetPosition(0f, 0f, 0f).orbitHomePosition(OrbitProfile.EyeX, OrbitProfile.EyeY, OrbitProfile.EyeZ)
     .fovDegrees(OrbitProfile.Fov.toFloat()).build(Manipulator.Mode.ORBIT)
@@ -331,8 +323,7 @@ private class OrbitSession private constructor(
         -center[0] * scale, -center[1] * scale, -center[2] * scale, 1f,
       ))
     }
-    ground = ShadowGround(engine, texture.assetBuffer(GroundAsset), -half[1] * scale - 0.015f)
-    scene.addEntity(ground.entity)
+    // The orbit viewer has no floor. The directional light still shades the model itself.
     loaded.attach(scene)
     ui.isOpaque = false
     ui.renderCallback = this
@@ -490,8 +481,6 @@ private class OrbitSession private constructor(
     ui.detach()
     onDetachedFromSurface()
     loaded.close()
-    scene.removeEntity(ground.entity)
-    ground.close()
     scene.removeEntity(sun)
     engine.destroyEntity(sun)
     manager.destroy(sun)
@@ -517,37 +506,6 @@ private class OrbitSession private constructor(
         throw t
       }
     }
-  }
-}
-
-private class ShadowGround(private val engine: Engine, materialBytes: ByteBuffer, y: Float) : Closeable {
-  val entity: Int = EntityManager.get().create()
-  private val material = Material.Builder().payload(materialBytes, materialBytes.remaining()).build(engine)
-  private val vertices = VertexBuffer.Builder().vertexCount(4).bufferCount(1)
-    .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12).build(engine)
-  private val indices = IndexBuffer.Builder().indexCount(6).bufferType(IndexBuffer.Builder.IndexType.USHORT).build(engine)
-
-  init {
-    val s = OrbitProfile.GroundSize
-    val vertexBytes = ByteBuffer.allocateDirect(48).order(ByteOrder.nativeOrder()).apply {
-      asFloatBuffer().put(floatArrayOf(-s, y, -s, s, y, -s, s, y, s, -s, y, s))
-    }
-    val indexBytes = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder()).apply {
-      asShortBuffer().put(shortArrayOf(0, 2, 1, 0, 3, 2))
-    }
-    vertices.setBufferAt(engine, 0, vertexBytes)
-    indices.setBuffer(engine, indexBytes)
-    RenderableManager.Builder(1).boundingBox(Box(0f, y, 0f, s, 0.01f, s))
-      .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertices, indices)
-      .material(0, material.defaultInstance).castShadows(false).receiveShadows(true).build(engine, entity)
-  }
-
-  override fun close() {
-    engine.destroyEntity(entity)
-    EntityManager.get().destroy(entity)
-    engine.destroyIndexBuffer(indices)
-    engine.destroyVertexBuffer(vertices)
-    engine.destroyMaterial(material)
   }
 }
 

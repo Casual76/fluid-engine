@@ -179,6 +179,27 @@ class FluidMonogramTest {
   }
 
   @Test
+  fun `monogram uses one initial when the words have different scripts`() {
+    val cases = listOf(
+      "山田 太郎 مرحبا" to "山",
+      "Anna مرحبا" to "A",
+      "Anna 日本" to "A",
+      "Marco Привет" to "M",
+      "«محمد» --- Anna" to "م",
+      "Mario Rossi" to "MR",
+      "山田 太郎" to "山太",
+      "محمد أحمد" to "مأ",
+      "иван петров" to "ИП",
+      "«Anna» 📨" to "A📨",
+    )
+    val failures = cases.mapNotNull { (name, expected) ->
+      val actual = fluidMonogram(name)
+      if (expected == actual) null else "$name: expected $expected, got $actual"
+    }
+    assertTrue(failures.joinToString("\n"), failures.isEmpty())
+  }
+
+  @Test
   fun `arabic and hebrew have no case and keep their logical order`() {
     assertEquals("مع", fluidMonogram("محمد علي"))
     assertEquals("דכ", fluidMonogram("דוד כהן"))

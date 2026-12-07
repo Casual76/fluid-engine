@@ -65,9 +65,9 @@ Un'app che **non può** leggere un file non deve poterlo far leggere a un'app Pa
 un'altra app. Prima di chiedere il nome e il peso di un Uri (`query`) e prima di aprirlo, `FluidShareIn.read` verifica
 che **chi ha condiviso** lo possa leggere:
 
-- **Se si sa chi è** (`callerUid`, di serie `Activity.getLaunchedFromUid()` dell'attività che riceve), decide
-  `checkUriPermission(uri, -1, callerUid, FLAG_GRANT_READ_URI_PERMISSION)` sul **suo** UID, non sul nostro.
-- **Se non si sa**, si legge solo una **concessione esplicita**: l'Uri sta nel `ClipData` (o è il dato di un «apri con»
+- **Se si sa chi è** (`callerUid`, di serie `Activity.getLaunchedFromUid()` dell'attività che riceve), si controlla
+  `checkUriPermission(uri, -1, callerUid, FLAG_GRANT_READ_URI_PERMISSION)` sul **suo** UID. La risposta positiva basta.
+- **Anche con UID noto**, vale una **concessione esplicita**: l'Uri sta nel `ClipData` (o è il dato di un «apri con»
   `VIEW`) e l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Su questi Uri Android ha già controllato, quando l'altra app
   ha chiamato `startActivity`, che lei potesse dare il permesso: se no la sua `startActivity` lancia una
   `SecurityException` e noi non riceviamo niente. È la forma di ogni condivisione vera: per `SEND` e `SEND_MULTIPLE`
@@ -78,7 +78,7 @@ che **chi ha condiviso** lo possa leggere:
 | Android | `getLaunchedFromUid` | cosa succede |
 |---|---|---|
 | 8.0–13 (API 26–33, il minimo dell'engine è 26) | non c'è | solo concessioni esplicite |
-| 14 e oltre (API 34+) | c'è, ma dà l'UID solo se l'altra app ha condiviso la sua identità (`ActivityOptions.setShareIdentityEnabled(true)`) o è la stessa app | con l'UID decide `checkUriPermission` sul chiamante; senza (il caso di quasi tutte le condivisioni) le concessioni esplicite, come prima di Android 14 |
+| 14 e oltre (API 34+) | c'è, ma dà l'UID solo se l'altra app ha condiviso la sua identità (`ActivityOptions.setShareIdentityEnabled(true)`) o è la stessa app | con l'UID vale `checkUriPermission` sul chiamante oppure una concessione esplicita; senza valgono solo le concessioni esplicite, come prima di Android 14 |
 
 Un Uri che non passa **non si interroga e non si apre mai**: resta nella lista con `FluidIncomingFile.notGranted` e la
 copia lo scarta come `UnsafeUri` («non sicuro»), così la persona legge quale non è arrivato; se non passa nessuno,

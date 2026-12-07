@@ -58,15 +58,46 @@ sealed interface AssistantState {
    * "thinking", "more_tools"; [statusExtra] quante chiamate in parallelo; [tier] con quale
    * livello di modello si sta lavorando (la UI puo' dire "puo' volerci un po'" sul profondo).
    */
-  data class Working(
+  @ConsistentCopyVisibility
+  data class Working private constructor(
     val question: String,
     val step: Int,
     val maxSteps: Int,
     val statusKey: String,
     val statusExtra: Int,
     val provider: ProviderId,
-    val tier: ModelTier = ModelTier.CHAT,
-  ) : AssistantState
+    val tier: ModelTier,
+    /** Nome della prima chiamata del giro, se si stanno eseguendo strumenti. */
+    val toolName: String?,
+  ) : AssistantState {
+    constructor(
+      question: String,
+      step: Int,
+      maxSteps: Int,
+      statusKey: String,
+      statusExtra: Int,
+      provider: ProviderId,
+      tier: ModelTier = ModelTier.CHAT,
+    ) : this(question, step, maxSteps, statusKey, statusExtra, provider, tier, null)
+
+    // Conserva copy e copy$default usati dai binari compilati prima di toolName.
+    fun copy(
+      question: String = this.question,
+      step: Int = this.step,
+      maxSteps: Int = this.maxSteps,
+      statusKey: String = this.statusKey,
+      statusExtra: Int = this.statusExtra,
+      provider: ProviderId = this.provider,
+      tier: ModelTier = this.tier,
+    ): Working = Working(question, step, maxSteps, statusKey, statusExtra, provider, tier, toolName)
+
+    internal companion object {
+      fun forTool(
+        question: String, step: Int, maxSteps: Int, statusKey: String, statusExtra: Int,
+        provider: ProviderId, tier: ModelTier, toolName: String?,
+      ): Working = Working(question, step, maxSteps, statusKey, statusExtra, provider, tier, toolName)
+    }
+  }
 
   data class WaitingRateLimit(val question: String, val provider: ProviderId, val secondsLeft: Int) : AssistantState
 

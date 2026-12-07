@@ -114,6 +114,9 @@ class AiAssistPolicy(
     /** F8.63 (K-05): aprire chat di **testo** senza file (protocollo 5, `history = full`). */
     const val ScopeChat = "chat"
 
+    /** F8.148: puo' trasferire la propria cronologia di chat. Si concede app per app. */
+    const val ScopeImport = "import"
+
     /**
      * Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app
      * (Pampa Archive, ClasseViva Expressive e da F8.123 Pampa Mail).
@@ -136,7 +139,7 @@ class AiAssistPolicy(
 
     /** La tabella di partenza (stessi pacchetti dell'Account Pampa). */
     val DEFAULT: Map<String, Entry> = listOf(
-      Entry("dev.antigravity.classevivaexpressive", "ClasseViva Expressive", AllScopes + ScopeFile),
+      Entry("dev.antigravity.classevivaexpressive", "ClasseViva Expressive", AllScopes + ScopeFile + ScopeImport),
       Entry("dev.antigravity.fluidtransit", "Fluid Transit", Answering),
       Entry("dev.pampa.fluidweather", "Fluid Weather", Answering),
       Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes),

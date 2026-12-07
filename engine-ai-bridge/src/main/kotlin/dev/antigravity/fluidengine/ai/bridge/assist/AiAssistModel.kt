@@ -454,7 +454,7 @@ data class AiAssistError(
    */
   val retryable: Boolean
     get() = when (code) {
-      NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled -> false
+      NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled, ImportUnsupported -> false
       // F9.13: questi chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
       FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
       // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).
@@ -481,6 +481,7 @@ data class AiAssistError(
     const val Timeout = "timeout"
     const val Interrupted = "interrupted"
     const val Failed = "failed"
+    const val ImportUnsupported = "unsupported"
 
     // ── F9.13 · i file e le chat (protocollo 4) ──────────────────────────────────────────────────────────────
 
@@ -544,7 +545,7 @@ data class AiAssistError(
     val DictationCodes: Set<String> = setOf(NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong, AudioUnreadable)
 
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed) + FileCodes + DictationCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"

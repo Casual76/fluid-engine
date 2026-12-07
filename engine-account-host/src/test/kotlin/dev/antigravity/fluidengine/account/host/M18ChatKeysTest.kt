@@ -4,12 +4,20 @@ import android.app.Application
 import android.content.pm.PackageInfo
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import dev.antigravity.fluidengine.account.AccountChatCapabilities
+import dev.antigravity.fluidengine.account.AccountChatMethods
 import dev.antigravity.fluidengine.account.AccountProtocol
+import dev.antigravity.fluidengine.account.chat.ChatWire
+import dev.antigravity.fluidengine.account.chat.SealRite
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
+import dev.antigravity.fluidengine.account.crypto.PampaChatIds
+import dev.antigravity.fluidengine.account.crypto.PampaSeals
+import dev.antigravity.fluidengine.account.crypto.PampaSeals.SealKdf
 import dev.antigravity.fluidengine.account.host.custody.AppKeyPurpose
 import dev.antigravity.fluidengine.account.host.custody.KeyCustody
 import dev.antigravity.fluidengine.account.host.custody.RecoveryCode
 import dev.antigravity.fluidengine.people.PeopleClient
+import dev.antigravity.fluidengine.people.PeopleConfig
 import dev.antigravity.fluidengine.people.PeopleEvent
 import dev.antigravity.fluidengine.people.PeopleStateStore
 import dev.antigravity.fluidengine.people.PersonKeyRole
@@ -25,6 +33,7 @@ import dev.antigravity.fluidengine.people.store.AndroidAppNotifier
 import dev.antigravity.fluidengine.people.store.PeopleBell
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
 import dev.antigravity.fluidengine.people.store.PeopleChatIds
+import dev.antigravity.fluidengine.people.store.PeopleChatSeals
 import dev.antigravity.fluidengine.people.store.PeopleDispatcher
 import dev.antigravity.fluidengine.people.store.PeopleProviderMethods
 import dev.antigravity.fluidengine.people.testing.FakePeopleServer
@@ -33,6 +42,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -71,6 +81,12 @@ import org.robolectric.shadows.ShadowBinder
  * F8.126 (M-20) · Rifatta col **gestore vero della Chat** acceso ([PeopleChatMethods]), col sì dato a Mail e una voce in
  * coda: Mail bussa a ogni metodo `chat.*` anche col suo `g` giusto, e le altre app con lo stesso `g` (che per loro è un
  * segreto: è il permesso di Mail).
+ *
+ * F8.115 · M-41 · Rifatta coi sigilli: la mamma e Alessio hanno un sigillo attivo e un messaggio sigillato. Il gestore
+ * vero non fa ancora il rito (lo collega M-20): qui `chat.seal.*` va al rito vero dello Store ([SealChat], sopra il
+ * gestore vero per tutto il resto), e Mail bussa anche con la parola giusta. Fra i segreti entrano le chiavi dei
+ * sigilli, la chiave dei descrittori, la parola e la sua `K`, e ciò che Mail riceve solo chiuso nel descrittore (il sale
+ * e le prove).
  *
  * La prova resta nel corredo. **Chi aggiunge una chiave della Chat la mette in [secretsFor]** (M-27: la chiave della
  * copia della Chat; M-41: le chiavi dei sigilli e dei descrittori; M-25: le chiavi dei file) e la riesegue; ciò che
@@ -146,7 +162,28 @@ class M18ChatKeysTest {
     /** F8.126 · Alessio come lo vede Mail (`pid`), e il `mid` del suo messaggio arrivato, che Mail segna letto. */
     val pid: String,
     val received: String,
+    /** F8.115d · Il sigillo con Alessio come lo vede Mail; [sealChat] e [sealsFile]: il rito della mamma e il suo file. */
+    val seal: SealSeen,
+    val sealChat: SealChat,
+    val sealsFile: File,
+    /** Uno Store dei sigilli nuovo sullo stesso file (un riavvio, o il file rimesso com'era). */
+    val reopen: () -> PeopleChatSeals,
   )
+
+  /** Il sigillo della mamma con Alessio, come lo vede Mail: la conversazione, il nome, il descrittore, un messaggio chiuso. */
+  private class SealSeen(val cid: String, val s: String, val sd: String, val ref: JsonObject, val blob: String)
+
+  /**
+   * F8.115 · Il gestore della Chat come lo vede il provider: `chat.seal.*` al rito vero dello Store ([seals]), il resto
+   * al gestore vero ([chat]), finché M-20 non collega il rito al gestore.
+   */
+  private class SealChat(private val chat: AccountChatMethods, var seals: PeopleChatSeals) : AccountChatMethods {
+    override val capabilities = chat.capabilities + AccountChatCapabilities.SEAL
+
+    override suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject =
+      if (AccountChatCapabilities.forMethod(method) == AccountChatCapabilities.SEAL) seals.handle(method, request)
+      else chat.handle(caller, method, request)
+  }
 
   /** Lo Store visto dal gestore della Chat: l'account si scrive dopo l'ingresso. */
   private class ChatHost(private val me: PeopleClient) : PeopleChatHost {
@@ -161,14 +198,16 @@ class M18ChatKeysTest {
     val device = server.newAccount().devices[0]
     val persona = PersonaStore(dir, vault, clock = { server.now })
     persona.create(name)
-    return PeopleClient(persona, PeopleStateStore(File(dir, "persone.bin"), vault), PeopleApi(device.http, device.auth), clock = { server.now }).also { runBlocking { it.publish() } }
+    return PeopleClient(persona, PeopleStateStore(File(dir, "persone.bin"), vault), PeopleApi(device.http, device.auth), PeopleConfig(chatSeals = true), clock = { server.now })
+      .also { runBlocking { it.publish() } }
   }
 
   /** Lo Store di «Mamma»: account, cifratura, persona con due contatti di cui uno nuovo, un gruppo e cose arrivate. */
   private suspend fun world(): World {
     val server = FakePeopleServer()
     val vault = RecordingVault()
-    val alessio = person(server, "Alessio")
+    val alessioVault = MemoryPersonVault()
+    val alessio = person(server, "Alessio", alessioVault)
     val mamma = person(server, "Mamma", vault)
     alessio.request(alessio.lookup(mamma.identity().code), "ciao mamma")
     mamma.accept(mamma.pickup().filterIsInstance<PeopleEvent.Request>().single().request)
@@ -178,6 +217,25 @@ class M18ChatKeysTest {
     alessio.joinGroup(mamma.groupInvite(group.id))
     mamma.approve(group.id, mamma.pickup().filterIsInstance<PeopleEvent.Join>())
     alessio.pickup()
+    // M-41: la mamma sigilla la conversazione con Alessio, lui scrive la stessa parola e le manda un messaggio sigillato.
+    val tick = AtomicLong(server.now)
+    val clock = { tick.addAndGet(3_000) }
+    val mammaFile = File(tmp.newFolder(), PeopleChatSeals.FILE_NAME)
+    val mammaSeals = PeopleChatSeals(mamma, mammaFile, vault, profile = { SealKdf.LIGHT }, clock = clock)
+    val alessioSeals = PeopleChatSeals(alessio, File(tmp.newFolder(), PeopleChatSeals.FILE_NAME), alessioVault, profile = { SealKdf.LIGHT }, clock = clock)
+    val alessioRoot = mamma.contact(alessio.identity().code)!!.card.root
+    val cid = PeopleChatIds(mamma).directCid(alessioRoot)
+    val s = mammaSeals.handle(ChatWire.SEAL_BEGIN, buildJsonObject { put("cid", cid); put("word", SEAL_WORD) })["s"]!!.jsonPrimitive.content
+    for (e in alessio.pickup()) alessioSeals.receive(e)
+    val toMamma = PeopleChatIds(alessio).directCid(alessio.contact(mamma.identity().code)!!.card.root)
+    alessioSeals.handle(ChatWire.SEAL_ENTER, buildJsonObject { put("cid", toMamma); put("s", s); put("word", SEAL_WORD) })
+    val mid = ChatTypes.newMid()
+    alessio.sendMessage(mamma.identity().code, alessioSeals.sealOutgoing(toMamma, ChatTypes.messaggio(mid, server.now, SEALED_TEXT)))
+    val sealed = mamma.pickup().onEach { mammaSeals.receive(it) }.filterIsInstance<PeopleEvent.Message>()
+      .single { ChatTypes.typeOf(it.payload) == ChatTypes.SIGILLATO }.payload
+    assertEquals(PeopleChatSeals.ACTIVE, mammaSeals.stateOf(cid))
+    val ref = buildJsonObject { put("cid", cid); put("from", PeopleChatIds(mamma).pid(alessioRoot)); put("mid", mid) }
+    val seal = SealSeen(cid, s, mammaSeals.descriptorOf(cid)!!, ref, sealed["c"]!!.jsonPrimitive.content)
     mamma.newQr()
     val luca = person(server, "Luca")
     luca.request(luca.lookup(mamma.identity().code), "sono Luca")
@@ -196,7 +254,8 @@ class M18ChatKeysTest {
     val chat = PeopleChatMethods(chatHost, PeopleChatGrants(File(chatDir, "chat-permessi.json")), PeopleChatArchive(File(chatDir, "chat"), vault))
     // F8.126b · Come lo Store vero: il gestore si collega al cliente delle persone (esiti, guardiano della coda, avviso `people`).
     chat.attach(mamma)
-    val store = M18Store(tmp.root, chat = chat, people = PeopleProviderMethods(mamma)).also { this.store = it }
+    val sealChat = SealChat(chat, mammaSeals)
+    val store = M18Store(tmp.root, chat = sealChat, people = PeopleProviderMethods(mamma)).also { this.store = it }
     store.signIn()
     chatHost.who = ChatSignIn(store.fake.accountId, "ingresso-1")
     val code = RecoveryCode.generate()
@@ -211,11 +270,13 @@ class M18ChatKeysTest {
     // Uno spazio condiviso con la sua chiave, come lo tiene lo stato (dopo l'ultimo ritiro, che rilegge lo stato).
     mamma.state.spaces["lista"] = buildJsonObject { put("key", PampaBase64.encode(ByteArray(32) { (it * 7 + 3).toByte() })) }
     val root = requireNotNull(mamma.contact(alessio.identity().code)).card.root
-    val cid = PeopleChatIds(mamma).directCid(root)
     val hello = store.call(MAIL, "chat.hello", buildJsonObject { putJsonObject("contract") { put("min", 1); put("max", 1) } })
     val g = (hello["grant"] as JsonObject).text("g")!!
     val queue = (hello["queue"] as JsonObject).text("id")!!
-    return World(store, custody, code, mamma, vault, chat, g, queue, cid, ChatTypes.newMid(), alessio, PeopleChatIds(mamma).pid(root), received)
+    return World(
+      store, custody, code, mamma, vault, chat, g, queue, cid, ChatTypes.newMid(), alessio, PeopleChatIds(mamma).pid(root), received,
+      seal, sealChat, mammaFile,
+    ) { PeopleChatSeals(mamma, mammaFile, vault, profile = { SealKdf.LIGHT }, clock = clock) }
   }
 
   /** Tutto ciò che a [caller] non deve arrivare. Le sole chiavi sue sono quelle dell'app e del suo backup. */
@@ -263,8 +324,23 @@ class M18ChatKeysTest {
     for ((id, s) in st.spaces) bytes("chiave dello spazio $id", PampaBase64.decode(s["key"]!!.jsonPrimitive.content))
     // F8.126: il permesso della Chat di Mail è solo di Mail.
     if (caller != MAIL) token("g della Chat di Mail", w.g)
-    // M-27: la chiave della copia della Chat. M-41: le chiavi dei sigilli e dei descrittori. M-25: le chiavi dei file.
-    // Si aggiungono qui, e questa prova si riesegue.
+    // M-41: le chiavi dei sigilli (dal file dei sigilli, com'è passato dalla cassaforte), la chiave dei descrittori, la
+    // parola e la sua chiave K, e ciò che Mail riceve solo chiuso nel descrittore: il sale e le prove.
+    for ((_, plain) in w.vault.plain) {
+      // F8.115b · Il file tiene le conversazioni (`convs`, coi sigilli di ciascuna), le chiavi e la coda delle buste.
+      val file = runCatching { Json.parseToJsonElement(plain.decodeToString()).jsonObject }.getOrNull()?.takeIf { "convs" in it && "keys" in it } ?: continue
+      for (k in file["keys"]!!.jsonArray) bytes("chiave di un sigillo", PampaBase64.decode(k.jsonObject["key"]!!.jsonPrimitive.content))
+      for (r in file["convs"]!!.jsonArray.flatMap { it.jsonObject["seals"]!!.jsonArray }.map { it.jsonObject }) {
+        val salt = PampaBase64.decode(r["salt"]!!.jsonPrimitive.content)
+        bytes("sale del sigillo", salt)
+        bytes("chiave della parola (K)", PampaSeals.stretch(SEAL_WORD, salt, SealKdf.LIGHT))
+        for (p in r["proofs"]!!.jsonArray) bytes("prova del sigillo", PampaBase64.decode(p.jsonObject["chk"]!!.jsonPrimitive.content))
+      }
+    }
+    bytes("chiave dei descrittori", PeopleChatIds(w.me).serviceKey(PampaChatIds.SEAL_DESCRIPTOR))
+    token("parola del sigillo", SEAL_WORD)
+    token("parola del sigillo, ripulita", PampaSeals.cleanWord(SEAL_WORD))
+    // M-27: la chiave della copia della Chat. M-25: le chiavi dei file. Si aggiungono qui, e questa prova si riesegue.
   }
 
   /** Le stringhe di un JSON, ognuna col suo posto (`works.enc`). */
@@ -312,6 +388,27 @@ class M18ChatKeysTest {
       AccountProtocol.METHOD_SHARE_HIDE to listOf(obj("item" to item)),
       AccountProtocol.METHOD_DEVICES_SEND to listOf(obj("address" to "https://esempio.invalid", "title" to "x")),
     )
+  }
+
+  /**
+   * Come si bussa ai metodi della Chat: vuoti e con un `g` qualunque; quelli del sigillo anche come li chiama Mail, con
+   * la parola giusta e con una sbagliata, il descrittore, un messaggio sigillato al suo posto e spostato.
+   */
+  private fun chatKnocks(w: World, method: String): List<JsonObject?> {
+    val usual = listOf<JsonObject?>(null, buildJsonObject { put("g", "x") })
+    val seal = w.seal
+    fun req(vararg p: Pair<String, String>) = buildJsonObject { put("g", "1"); put("cid", seal.cid); for ((k, v) in p) put(k, v) }
+    fun open(ref: JsonObject) = buildJsonObject {
+      put("cid", seal.cid); put("s", seal.s)
+      putJsonArray("items") { add(buildJsonObject { put("ref", ref); put("blob", seal.blob) }) }
+    }
+    return usual + when (method) {
+      ChatWire.SEAL_BEGIN -> listOf(req("word" to SEAL_WORD), req("word" to SEAL_WORD, "cid" to PampaBase64.encode(ByteArray(16))))
+      ChatWire.SEAL_ENTER -> listOf(req("s" to seal.s, "word" to SEAL_WORD), req("s" to seal.s, "word" to SEAL_WORD, "sd" to seal.sd), req("s" to seal.s, "word" to "un'altra parola qualunque"))
+      ChatWire.SEAL_OPEN -> listOf(open(seal.ref), open(JsonObject(seal.ref + ("from" to JsonPrimitive("me")))))
+      ChatWire.SEAL_FORGET, ChatWire.SEAL_REMOVE -> listOf(req())
+      else -> emptyList()
+    }
   }
 
   /**
@@ -364,6 +461,8 @@ class M18ChatKeysTest {
     assertTrue(methods.size >= 19)
     val everyApp = AppPolicy.DEFAULT.keys.toList() + SIGNED_STRANGER
     var answers = 0
+    // Le risposte del sigillo, per la controprova: a Mail il rito risponde davvero, e agli altri no.
+    val sealSeen = mapOf(ChatWire.SEAL_ENTER to ArrayList<String>(), ChatWire.SEAL_OPEN to ArrayList())
     for (caller in everyApp) {
       val secrets = secretsFor(w, caller)
       // La prova non è cieca per distrazione: tutte le famiglie di segreti ci sono.
@@ -371,16 +470,19 @@ class M18ChatKeysTest {
         "chiave dei dati", "codice di recupero", "K_com(rubrica)", "K_com(persona)", "radice della persona", "persona, works.enc",
         "persona, works.sign", "chiave della conversazione", "chiave del gruppo", "gettone mio di un contatto", "gettone di un membro",
         "gettone di una richiesta", "segreto del QR", "chiave dello spazio", "sale degli id delle app",
+        "chiave di un sigillo", "chiave dei descrittori", "parola del sigillo", "chiave della parola (K)", "sale del sigillo",
+        "prova del sigillo",
       )) assertTrue(family, secrets.names.any { it.startsWith(family) })
 
       val knocks = doors(w, caller)
       assertEquals("una porta nuova del protocollo: scrivi qui come si bussa", methods, knocks.keys)
       val chatDoors = chatDoors(w)
-      val all = knocks + EVERY_CHAT_CALL.associateWith { listOf<JsonObject?>(null, buildJsonObject { put("g", "x") }) + chatDoors[it].orEmpty() }
+      val all = knocks + EVERY_CHAT_CALL.associateWith { chatKnocks(w, it) + chatDoors[it].orEmpty() }
       val uid = w.store.uidOf(caller)
       for ((method, requests) in all) for (request in requests) {
         val answer = w.store.rawCall(uid, method, request)
         answers++
+        if (method in sealSeen.keys && request?.get("cid") != null) sealSeen.getValue(method) += "$caller $answer"
         assertEquals("$caller $method $request", emptyList<String>(), secrets.foundIn(answer))
         if (method == AccountProtocol.METHOD_APP_KEY) checkOwnKeysOnly(w, caller, request, answer)
       }
@@ -396,6 +498,10 @@ class M18ChatKeysTest {
       }
     }
     assertTrue("$answers risposte", answers > everyApp.size * 60)
+    // Il rito vero ha risposto a Mail: la parola giusta combacia e il messaggio sigillato si apre (senza chiavi).
+    assertTrue(sealSeen.getValue(ChatWire.SEAL_ENTER).toString(), sealSeen.getValue(ChatWire.SEAL_ENTER).any { it.startsWith("$MAIL ") && "\"match\":true" in it })
+    assertTrue(sealSeen.getValue(ChatWire.SEAL_OPEN).toString(), sealSeen.getValue(ChatWire.SEAL_OPEN).any { it.startsWith("$MAIL ") && SEALED_TEXT in it })
+    assertTrue(sealSeen.values.flatten().filterNot { it.startsWith("$MAIL ") }.none { "\"ok\":true" in it })
 
     // F8.126 · La prova non è cieca: il gestore vero ha risposto a Mail, col suo g, la rubrica e la coda.
     val contacts = w.store.call(MAIL, "chat.contacts", buildJsonObject { put("g", w.g) })
@@ -421,6 +527,30 @@ class M18ChatKeysTest {
     assertEquals(listOf("backup di Mail"), own.foundIn(mine))
   }
 
+  /**
+   * F8.115d (punto 5) · Un ripristino vero, da Mail attraverso il provider: lo Store conosce il sigillo ancora attivo
+   * (il suo file è di prima del «Togli» fatto altrove) e Mail gli dà il descrittore della sua ultima voce, `removed`.
+   * Con la parola giusta il fatto entra: il sigillo è tolto anche qui, e i messaggi partono in chiaro.
+   */
+  @Test
+  fun `punto 5 - il descrittore tolto dato da Mail porta il via su un sigillo noto`() = runBlocking {
+    val w = world()
+    val mail = w.store.uidOf(MAIL)
+    fun req(vararg p: Pair<String, String>) = buildJsonObject { put("g", "1"); put("cid", w.seal.cid); for ((k, v) in p) put(k, v) }
+    val before = w.sealsFile.readBytes()
+    assertTrue(w.store.rawCall(mail, ChatWire.SEAL_REMOVE, req()).contains("\"ok\":true"))
+    val removed = checkNotNull(w.sealChat.seals.descriptorOf(w.seal.cid))
+    assertEquals(SealRite.REMOVED, w.sealChat.seals.stateOf(w.seal.cid))
+    // Un altro telefono della mamma, che del «Togli» non sa niente: il file di prima.
+    w.sealsFile.writeBytes(before)
+    w.sealChat.seals = w.reopen()
+    assertEquals(PeopleChatSeals.ACTIVE, w.sealChat.seals.stateOf(w.seal.cid))
+    val answer = w.store.rawCall(mail, ChatWire.SEAL_ENTER, req("s" to w.seal.s, "word" to SEAL_WORD, "sd" to removed))
+    assertTrue(answer, answer.contains("\"match\":true"))
+    assertEquals(SealRite.REMOVED, w.sealChat.seals.stateOf(w.seal.cid))
+    assertEquals(PeopleChatSeals.SendCheck.Open, w.sealChat.seals.sendCheck(w.seal.cid))
+  }
+
   /** `appKey` dà solo le chiavi del pacchetto di chi chiama, per i soli due scopi, e solo se la tabella le concede. */
   private fun checkOwnKeysOnly(w: World, caller: String, request: JsonObject?, answer: String) {
     val reply = Json.parseToJsonElement(answer).jsonObject
@@ -440,5 +570,7 @@ class M18ChatKeysTest {
     const val NOTES = "dev.pampa.pampanotes"
     /** I campi del file della persona che sono pubblici: la scheda e le firme. */
     val PUBLIC_PERSON_FIELDS = setOf("card", "sig")
+    const val SEAL_WORD = "Nuvola arancione sempre"
+    const val SEALED_TEXT = "solo per la mamma"
   }
 }

@@ -49,6 +49,7 @@ internal object AiAssistProtocol {
   const val PROTOCOL_HISTORY = 5
   const val CAP_ASSIST = "assist"
   const val CAP_STREAM = "assist_stream"
+  const val CAP_IMPORT = "assist_import"
 
   /** F9.13: file, chat tenuta, apertura in PampAI. Solo con la 4 (o piu'). */
   const val CAP_FILES = "assist_files"
@@ -76,7 +77,7 @@ internal object AiAssistProtocol {
   val CAPABILITIES_FILES: Set<String> = CAPABILITIES + CAP_FILES
 
   /** F8.63: tutte le capacita' che questo engine sa chiedere. F8.64: anche la dettatura. F8.123: le domande non fidate. */
-  val CAPABILITIES_ALL: Set<String> = CAPABILITIES_FILES + CAP_HISTORY + CAP_DICTATE + CAP_UNTRUSTED
+  val CAPABILITIES_ALL: Set<String> = CAPABILITIES_FILES + CAP_HISTORY + CAP_DICTATE + CAP_UNTRUSTED + CAP_IMPORT
 
   /** Il meta-data sul `<provider>` dell'ospite, col protocollo come valore. */
   const val META_ASSIST_HOST = "dev.antigravity.fluidengine.ai.ASSIST_HOST"
@@ -95,6 +96,9 @@ internal object AiAssistProtocol {
 
   /** F9.13: una chat dei file, vista dall'app proprietaria. */
   const val METHOD_CHAT = "assist_chat"
+
+  /** F8.148: importa i turni di un filo gia' esistente. */
+  const val METHOD_IMPORT = "assist_import"
 
   /** F8.64 (K-01): una dettatura, a registrazione finita (col canale di ritorno, come `assist_ask`). */
   const val METHOD_DICTATE = "dictate"
@@ -182,6 +186,15 @@ internal object AiAssistProtocol {
     dictation: Boolean = false,
     /** F8.123b: l'esecutore applica il contratto delle domande non fidate ([UNTRUSTED_CONTRACT]). */
     untrusted: Boolean = false,
+  ): JsonObject = negotiate(request, files, history, dictation, untrusted, imports = false)
+
+  fun negotiate(
+    request: JsonObject?,
+    files: Boolean,
+    history: Boolean,
+    dictation: Boolean,
+    untrusted: Boolean,
+    imports: Boolean,
   ): JsonObject = buildJsonObject {
     val versions = (request?.get("versions") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
     val mine = buildList {
@@ -199,6 +212,7 @@ internal object AiAssistProtocol {
         addAll(CAPABILITIES)
         // F8.123: le domande non fidate valgono in ogni protocollo. F8.123b: solo se l'esecutore applica il contratto.
         if (untrusted) add(CAP_UNTRUSTED)
+        if (imports) add(CAP_IMPORT)
         if (files && version >= PROTOCOL_FILES) add(CAP_FILES)
         if (history && version >= PROTOCOL_HISTORY) add(CAP_HISTORY)
         if (history && dictation && version >= PROTOCOL_HISTORY) add(CAP_DICTATE)
@@ -207,6 +221,7 @@ internal object AiAssistProtocol {
       put("capabilities", buildJsonArray { agreed.forEach { add(JsonPrimitive(it)) } })
       if (CAP_FILES in agreed) put("files", buildJsonObject { put("version", AiAssistFileCapabilities.Version) })
       if (CAP_DICTATE in agreed) put("dictate", buildJsonObject { put("version", AiAssistDictationCapabilities.Version) })
+      if (CAP_IMPORT in agreed) put("import", buildJsonObject { put("version", AiAssistImportProtocol.Version) })
     }
   }
 

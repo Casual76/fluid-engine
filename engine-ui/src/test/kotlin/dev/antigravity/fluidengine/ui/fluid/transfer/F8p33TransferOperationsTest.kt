@@ -88,8 +88,8 @@ class F8p33TransferOperationsTest {
     val phrases = fluidTransferPhrases(item(FluidTransferDirection.Extract, FluidTransferState.Running, 50_400_000L,
       120_000_000L, filesDone = 3, filesTotal = 12), labels)
     assertEquals("Estrazione · 42%", phrases.status)
-    assertEquals("3 di 12 file · 50,4 MB di 120 MB", phrases.amount)
-    assertTrue(phrases.pace.orEmpty(), phrases.pace.orEmpty().startsWith("2,1 MB/s"))
+    assertEquals("3 di 12 file · 50,4\u00A0MB di 120\u00A0MB", phrases.amount)
+    assertTrue(phrases.pace.orEmpty(), phrases.pace.orEmpty().startsWith("2,1\u00A0MB/s"))
     assertEquals("Estrazione", fluidTransferRunningPrefix(item(FluidTransferDirection.Extract, FluidTransferState.Running), labels))
   }
 
@@ -98,12 +98,12 @@ class F8p33TransferOperationsTest {
       filesDone: Int = 0, filesTotal: Int = -1, failure: FluidTransferFailure? = null) =
       fluidTransferPhrases(item(direction, state, done, total, filesDone, filesTotal, failure), labels).line
 
-    assertEquals("Copia · In pausa · 2 di 5 file · 12,7 MB di 48 MB",
+    assertEquals("Copia · In pausa · 2 di 5 file · 12,7\u00A0MB di 48\u00A0MB",
       line(FluidTransferDirection.Copy, FluidTransferState.Paused, 12_700_000L, 48_000_000L, 2, 5))
     assertEquals("Copia · In coda", line(FluidTransferDirection.Copy, FluidTransferState.Queued))
-    assertEquals("Compressione completata · 12 file · 48 MB",
+    assertEquals("Compressione completata · 12 file · 48\u00A0MB",
       line(FluidTransferDirection.Compress, FluidTransferState.Completed, 48_000_000L, 48_000_000L, 12, 12))
-    assertEquals("Spostamento completato · 1 file · 3 MB",
+    assertEquals("Spostamento completato · 1 file · 3\u00A0MB",
       line(FluidTransferDirection.Move, FluidTransferState.Completed, 3_000_000L, 3_000_000L, 1, 1))
     assertEquals("Estrazione annullata", line(FluidTransferDirection.Extract, FluidTransferState.Cancelled))
     assertEquals("Spostamento non riuscito · C'è già un elemento con lo stesso nome",
@@ -121,11 +121,11 @@ class F8p33TransferOperationsTest {
     val download = fluidTransferPhrases(item(FluidTransferDirection.Download, FluidTransferState.Running, 12_400_000L,
       48_000_000L), labels)
     assertEquals("26%", download.status)
-    assertEquals("12,4 MB di 48 MB", download.amount)
+    assertEquals("12,4\u00A0MB di 48\u00A0MB", download.amount)
     assertNull(fluidTransferRunningPrefix(item(FluidTransferDirection.Download, FluidTransferState.Running), labels))
-    assertEquals("In pausa · 12,7 MB di 48 MB", fluidTransferPhrases(item(FluidTransferDirection.Download,
+    assertEquals("In pausa · 12,7\u00A0MB di 48\u00A0MB", fluidTransferPhrases(item(FluidTransferDirection.Download,
       FluidTransferState.Paused, 12_700_000L, 48_000_000L), labels).line)
-    assertEquals("Completato · 48 MB", fluidTransferPhrases(item(FluidTransferDirection.Download,
+    assertEquals("Completato · 48\u00A0MB", fluidTransferPhrases(item(FluidTransferDirection.Download,
       FluidTransferState.Completed, 48_000_000L, 48_000_000L), labels).line)
     assertEquals("Non riuscito · Il server non risponde (503)", fluidTransferPhrases(item(FluidTransferDirection.Upload,
       FluidTransferState.Failed, 3_000_000L, 24_000_000L, failure = FluidTransferFailure.server(503)), labels).line)
@@ -164,7 +164,7 @@ class F8p33TransferOperationsTest {
     val english = FluidTransferLabels.english()
     assertEquals("Extraction failed · This file can't be opened here", fluidTransferPhrases(item(FluidTransferDirection.Extract,
       FluidTransferState.Failed, failure = FluidTransferFailure.unsupported()), english).line)
-    assertEquals("Copy complete · 3 files · 48 MB", fluidTransferPhrases(item(FluidTransferDirection.Copy,
+    assertEquals("Copy complete · 3 files · 48\u00A0MB", fluidTransferPhrases(item(FluidTransferDirection.Copy,
       FluidTransferState.Completed, 48_000_000L, 48_000_000L, 3, 3), english).line)
   }
 }

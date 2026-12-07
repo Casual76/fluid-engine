@@ -79,12 +79,12 @@ class F8p1FormatTest {
 
   @Test
   fun `pesi dei file e della memoria`() {
-    assertEquals("2,4 MB", FluidFormat.bytes(2_420_000, FluidByteStyle.File, it))
-    assertEquals("2.4 MB", FluidFormat.bytes(2_420_000, FluidByteStyle.File, en))
-    assertEquals("532 B", FluidFormat.bytes(532, FluidByteStyle.File, it))
+    assertEquals("2,4\u00A0MB", FluidFormat.bytes(2_420_000, FluidByteStyle.File, it))
+    assertEquals("2.4\u00A0MB", FluidFormat.bytes(2_420_000, FluidByteStyle.File, en))
+    assertEquals("532\u00A0B", FluidFormat.bytes(532, FluidByteStyle.File, it))
     // Mai «1000 KB»: l'arrotondamento passa all'unità dopo.
-    assertEquals("1 MB", FluidFormat.bytes(999_960, FluidByteStyle.File, it))
-    assertEquals("3 GB", FluidFormat.bytes(3L * 1024 * 1024 * 1024, FluidByteStyle.Memory, it))
+    assertEquals("1\u00A0MB", FluidFormat.bytes(999_960, FluidByteStyle.File, it))
+    assertEquals("3\u00A0GB", FluidFormat.bytes(3L * 1024 * 1024 * 1024, FluidByteStyle.Memory, it))
     // `fluidFormatFileSize` dell'interfaccia è la stessa regola, col testo di prima.
     assertEquals(FluidFormat.bytes(123_456_789, FluidByteStyle.File, it), fluidFormatFileSize(123_456_789, it))
   }

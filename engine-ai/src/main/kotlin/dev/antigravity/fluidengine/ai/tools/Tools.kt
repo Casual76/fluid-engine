@@ -112,10 +112,21 @@ interface AiTool<C> {
   val description: String
   val parameters: JsonObject
 
-  /** Il risultato e' testo compatto per il modello: righe `chiave: valore`, mai JSON verboso. */
+  /**
+   * Esegue lo strumento e restituisce testo compatto per il modello.
+   *
+   * In un wrapper Kotlin scritto come `AiTool<C> by inner`, ridefinire solo questo overload lascia
+   * che la chiamata dell'orchestratore a tre argomenti vada direttamente a `inner`. Usa
+   * [DelegatingAiTool] per intercettarla con questo metodo, oppure ridefinisci entrambi gli overload.
+   */
   suspend fun run(args: JsonObject, ctx: C): ToolOutput
 
-  /** Additive dispatch hook; legacy tools continue to implement only run(args, ctx). */
+  /**
+   * Punto di ingresso dell'orchestratore, con l'identità di esecuzione. Il default chiama
+   * `run(args, ctx)` sullo stesso oggetto. La delega Kotlin `by inner` inoltra invece la chiamata
+   * completa a `inner`. Un wrapper che deve usare [execution] ridefinisce questo overload e
+   * inoltra l'identità ricevuta quando chiama lo strumento avvolto.
+   */
   suspend fun run(args: JsonObject, ctx: C, execution: ToolExecution): ToolOutput = run(args, ctx)
 
   val spec: ToolSpec get() = ToolSpec(name, description, parameters)
@@ -168,21 +179,34 @@ interface AiTool<C> {
  * un'app collegata (materie, fermate, localita'), le parole del mestiere.
  */
 class ToolRegistry<C>(
-  val tools: List<AiTool<C>>,
+  tools: List<AiTool<C>>,
   val groups: List<AiToolGroup>,
   val actionGroup: AiToolGroup? = null,
   /** I gruppi raggiungibili solo con la ricerca o dall'app (4.0, F9.2); vuoto = tutto come prima. */
   val deferred: Set<AiToolGroup> = emptySet(),
   /** Parole in piu' per la ricerca dei tool, per gruppo (4.0, F9.2). */
   val searchTerms: Map<AiToolGroup, List<String>> = emptyMap(),
+  /** Nomi degli strumenti dell'app da escludere dal catalogo, con il motivo da dare se vengono chiamati. */
+  refusedTools: Map<String, String>,
 ) {
+  constructor(
+    tools: List<AiTool<C>>,
+    groups: List<AiToolGroup>,
+    actionGroup: AiToolGroup? = null,
+    deferred: Set<AiToolGroup> = emptySet(),
+    searchTerms: Map<AiToolGroup, List<String>> = emptyMap(),
+  ) : this(tools, groups, actionGroup, deferred, searchTerms, emptyMap())
+
+  private val refusals = refusedTools.toMap()
+  val tools: List<AiTool<C>> = if (refusals.isEmpty()) tools else tools.filterNot { it.name in refusals }
 
   init {
-    val duplicates = tools.groupBy { it.name }.filterValues { it.size > 1 }.keys
+    require(refusals.keys.none { it in BUILT_IN }) { "il rifiuto si applica solo agli strumenti dell'app" }
+    val duplicates = this.tools.groupBy { it.name }.filterValues { it.size > 1 }.keys
     require(duplicates.isEmpty()) { "tool duplicati: $duplicates" }
     val duplicateGroups = groups.groupBy { it.id }.filterValues { it.size > 1 }.keys
     require(duplicateGroups.isEmpty()) { "gruppi con lo stesso id: $duplicateGroups" }
-    val unknown = tools.map { it.group }.filter { it !in groups }.map { it.id }.distinct()
+    val unknown = this.tools.map { it.group }.filter { it !in groups }.map { it.id }.distinct()
     require(unknown.isEmpty()) { "tool in gruppi non dichiarati: $unknown" }
     val orphans = groups.filter { it.parent != null && it.parent !in groups }.map { it.id }
     require(orphans.isEmpty()) { "gruppi con un padre non dichiarato: $orphans" }
@@ -211,16 +235,18 @@ class ToolRegistry<C>(
   val hierarchical: Boolean get() = categories.isNotEmpty()
 
   /** Vero se c'e' qualcosa da cercare: almeno un gruppo differito con dei tool (4.0, F9.2). */
-  val searchable: Boolean = tools.any { it.group in deferred }
+  val searchable: Boolean = this.tools.any { it.group in deferred }
 
   /** La ricerca su tutti i tool del catalogo (4.0, F9.2): si costruisce alla prima domanda che la usa. */
-  val search: ToolSearch<C> by lazy { ToolSearch(tools, searchTerms) }
+  val search: ToolSearch<C> by lazy { ToolSearch(this.tools, searchTerms) }
 
   fun specsFor(groups: Set<AiToolGroup>): List<ToolSpec> = tools.filter { it.group in groups }.map { it.spec }
 
   fun allSpecs(): List<ToolSpec> = tools.map { it.spec }
 
   fun find(name: String): AiTool<C>? = tools.firstOrNull { it.name == name }
+
+  internal fun refusalFor(name: String): ToolOutput? = refusals[name]?.let { ToolOutput.error(it) }
 
   fun group(id: String?): AiToolGroup? = groups.firstOrNull { it.id == id?.trim()?.lowercase() }
 

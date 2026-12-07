@@ -41,7 +41,7 @@ class R6c1TransferLineTest {
   @Test fun `un'estrazione che corre - il nome, i file, i byte, la velocita' e il tempo, gli stessi testi di TalkBack`() {
     val pieces = fluidTransferRunningPieces(extraction, labels)
     assertEquals(listOf("name", "files", "bytes", "speed", "left"), pieces.map { it.key })
-    assertEquals(listOf("Estrazione · ", "3 di 12 file", "50,4 MB di 120 MB", "2,1 MB/s"), pieces.take(4).map { it.text })
+    assertEquals(listOf("Estrazione · ", "3 di 12 file", "50,4\u00A0MB di 120\u00A0MB", "2,1\u00A0MB/s"), pieces.take(4).map { it.text })
     assertTrue(pieces[4].text, pieces[4].text.startsWith("ancora "))
     assertEquals("il numero principale sono i file", FluidTransferLinePiece.Main, pieces[1].rank)
     val phrases = fluidTransferPhrases(extraction, labels)

@@ -19,12 +19,12 @@ class Transcriber(private val providers: suspend () -> List<ReadyProvider>) {
 
   suspend fun transcribe(audio: File, language: String, hint: String?): Transcription {
     val ordered = providers()
-    if (ordered.isEmpty()) throw AiError.Unauthorized("nessun provider per la trascrizione")
     var last: Throwable? = null
     for (ready in ordered) {
+      val model = ready.sttModel ?: continue
       try {
-        val transcript = ready.provider.transcribe(audio, "audio/wav", TranscribeOptions(ready.sttModel, language, hint))
-        return Transcription(transcript.text.trim(), ready.provider.id, ready.sttModel)
+        val transcript = ready.provider.transcribe(audio, "audio/wav", TranscribeOptions(model, language, hint))
+        return Transcription(transcript.text.trim(), ready.provider.id, model)
       } catch (e: CancellationException) {
         throw e
       } catch (e: AiError.Unauthorized) {
@@ -33,7 +33,7 @@ class Transcriber(private val providers: suspend () -> List<ReadyProvider>) {
         last = e
       }
     }
-    throw last ?: AiError.Network("trascrizione fallita")
+    throw last ?: AiError.Unauthorized("nessun provider per la trascrizione")
   }
 
   companion object {

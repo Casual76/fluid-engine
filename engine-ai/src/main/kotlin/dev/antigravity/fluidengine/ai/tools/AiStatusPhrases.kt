@@ -72,6 +72,12 @@ object AiStatusPhrases {
   /** F9.13: aspetta che finisca la domanda di prima nella stessa chat. */
   const val StepQueued = "step.queued"
 
+  internal const val StepListen = "step.listen"
+  internal const val StepTranscribe = "step.transcribe"
+  internal const val StepWait = "step.wait"
+  internal const val StepSwitchProvider = "step.switch_provider"
+  internal const val StepConfirm = "step.confirm"
+
   // ── Il ragionamento ─────────────────────────────────────────────────────────────────────────────────────────
 
   private val ThinkingIt = listOf(
@@ -331,6 +337,11 @@ object AiStatusPhrases {
     Domain(StepFilePhoto, "image", emptyList(), Lines("Guardo la foto"), Lines("Looking at the photo")),
     Domain(StepFileText, "page", emptyList(), Lines("Leggo il testo del documento"), Lines("Reading the document's text")),
     Domain(StepQueued, "time", emptyList(), Lines("Aspetto la domanda di prima"), Lines("Waiting for the previous question")),
+    Domain(StepListen, "mic", emptyList(), Lines("Ascolto"), Lines("Listening")),
+    Domain(StepTranscribe, "write", emptyList(), Lines("Trascrivo la domanda"), Lines("Transcribing the question")),
+    Domain(StepWait, "time", emptyList(), Lines("Aspetto di poter riprovare"), Lines("Waiting to retry")),
+    Domain(StepSwitchProvider, "convert", emptyList(), Lines("Passo a un altro servizio"), Lines("Switching services")),
+    Domain(StepConfirm, "tasks", emptyList(), Lines("Aspetto la conferma"), Lines("Waiting for confirmation")),
   ).associateBy { it.id }
 
   /**

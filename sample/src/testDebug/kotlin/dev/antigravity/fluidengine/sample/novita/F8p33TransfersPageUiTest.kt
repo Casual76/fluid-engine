@@ -108,15 +108,15 @@ class F8p33TransfersPageUiTest {
     advance(600)
     // Una riga è un nodo solo per TalkBack: il nome, l'operazione con lo stato, i file e i byte, il passo.
     val extract = spoken("estrai")
-    assertTrue(extract, "Vacanze.zip, Estrazione · 42%, 3 di 12 file · 50,4 MB di 120 MB" in extract)
+    assertTrue(extract, "Vacanze.zip, Estrazione · 42%, 3 di 12 file · 50,4\u00A0MB di 120\u00A0MB" in extract)
     val copy = spoken("copia")
-    assertTrue(copy, "Documenti, Copia, In pausa, 2 di 5 file · 12,7 MB di 48 MB" in copy)
+    assertTrue(copy, "Documenti, Copia, In pausa, 2 di 5 file · 12,7\u00A0MB di 48\u00A0MB" in copy)
     val compress = spoken("comprimi")
     assertTrue(compress, "Compressione non riuscita" in compress)
     assertTrue(compress, "C'è già un elemento con lo stesso nome" in compress)
     // La riga di prima non cambia: niente nome davanti ai numeri.
     val download = text(FluidTransferTags.row("apk"))
-    assertTrue(download, "12,4 MB di 48 MB" in download)
+    assertTrue(download, "12,4\u00A0MB di 48\u00A0MB" in download)
     assertTrue(download, "Scaricamento" !in download)
 
     tap(FluidTransferTags.action("sposta"))

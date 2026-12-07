@@ -395,22 +395,19 @@ internal fun FluidButtonWithLabelAlignment(
   val labelStyle = fluidButtonLabelStyle(size)
   val density = LocalDensity.current
   val container = when (style) {
-    FluidButtonStyle.Filled -> scheme.primary
+    FluidButtonStyle.Filled -> scheme.primary.copy(alpha = 1f)
     FluidButtonStyle.Tinted -> scheme.primaryContainer
     FluidButtonStyle.Destructive -> scheme.errorContainer
     FluidButtonStyle.Plain -> Color.Transparent
   }
-  val plainContent = when (style) {
-    FluidButtonStyle.Filled -> scheme.onPrimary
+  val content = when (style) {
+    FluidButtonStyle.Filled -> fluidProminentInk(container)
     FluidButtonStyle.Tinted -> scheme.onPrimaryContainer
     FluidButtonStyle.Destructive -> scheme.onErrorContainer
     FluidButtonStyle.Plain -> scheme.primary
   }
   val shape = FluidButtonDefaults.shape(size)
-  // F6B.16: il pulsante pieno è vetro tinto dipinto, con l'inchiostro adattivo del vetro tinto.
   val tinted = style == FluidButtonStyle.Filled && rememberFluidTintedGlassActive()
-  val tintedInk = if (tinted) rememberFluidTintedGlassInk(scheme.primary) else Color.Unspecified
-  val content = if (tinted) tintedInk else plainContent
 
   Box(
     modifier = modifier
@@ -425,7 +422,10 @@ internal fun FluidButtonWithLabelAlignment(
         grip = grip,
       )
       // F7.37: il ritaglio sulla GPU, la sagoma continua dal fondo (un tasto largo supera i 256 px ed era un path).
-      .then(if (tinted) Modifier.fluidTintedGlassFill(shape, scheme.primary) else Modifier.background(container, shape).fluidClip(shape))
+      .then(
+        if (tinted) Modifier.fluidTintedGlassFill(shape, container, minimumContrastInk = content)
+        else Modifier.background(container, shape).fluidClip(shape),
+      )
       // R10-A: il margine laterale si conta dalla curva della capsula (`fluidCapsuleLabelPadding`): quello di serie quando
       // c'e' posto, quello che tiene la riga del testo fuori dalla curva quando l'etichetta non ci sta o sta in basso.
       .fluidCapsuleLabelPadding(

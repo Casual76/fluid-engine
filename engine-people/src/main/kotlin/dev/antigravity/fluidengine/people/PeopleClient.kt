@@ -125,6 +125,48 @@ sealed interface PeopleEvent {
 /** Com'è andata la coda: quante buste sono partite, quante restano, e quelle che non arriveranno mai. */
 data class FlushReport(val sent: Int, val kept: Int, val undeliverable: List<String>, val offline: Boolean)
 
+/**
+ * F8.126 (M-20) · L'esito di una consegna di una busta della Chat ([OutboxItem.mid]). Il gestore della Chat lo scrive nel
+ * suo archivio **prima** che la busta lasci la coda in uscita (§ 3.1). [to] è la casella di chi riceve; [reason] e
+ * [until] come nella voce `status` di Mail (§ 1.6): `daily_limit` (con [until]), `recipient_full`, `offline` per chi
+ * aspetta; `gone`, `suspended`, `refused`, `expired` per chi non partirà più.
+ */
+data class ChatDeliveryOutcome(val mid: String, val to: String, val state: State, val reason: String? = null, val until: Long? = null) {
+  enum class State { SENT, WAITING, FAILED }
+}
+
+/** F8.126 · Chi ascolta gli esiti delle consegne della Chat. Si chiama dentro la coda in uscita, prima del salvataggio. */
+fun interface ChatDeliveryListener {
+  fun onDeliveries(outcomes: List<ChatDeliveryOutcome>)
+}
+
+/**
+ * F8.126b · **Il guardiano della coda in uscita della Chat**: lo Store lo mette in [PeopleClient.chatGuard] (il gestore
+ * della Chat, con `attach`). Il cliente lo chiama da sé **prima del primo svuotamento** di ogni avvio, anche quando lo
+ * sveglia WorkManager prima che Mail chiami qualcosa: rimette d'accordo l'archivio della Chat e la coda in uscita (§ 3.1)
+ * e toglie le buste che non devono partire (provvisorie, o con l'esito già scritto). Finché non ridà `true` le buste
+ * della Chat aspettano ([OutboxItem.forChat]: F8.126c, anche le spunte); le altre partono come sempre. F8.126c: il cliente
+ * lo richiama anche dopo una scrittura dello stato che non è riuscita (la memoria torna al disco, e sul disco può
+ * esserci una busta già data per partita).
+ */
+fun interface ChatOutboxGuard {
+  suspend fun beforeFlush(people: PeopleClient): Boolean
+}
+
+/**
+ * F8.126b · **Una fotografia ferma della rubrica**: i contatti, le richieste e i bloccati come erano all'ultimo
+ * salvataggio. Si legge senza serrature, anche mentre un ritiro o lo svuotamento aspettano la rete: il gestore della
+ * Chat la usa per la rubrica di Mail e per le conversazioni, senza mai vedere una mappa cambiata a metà.
+ */
+class PeopleSnapshot internal constructor(
+  val contacts: Map<String, Contact>,
+  val requests: Map<Long, IncomingRequest>,
+  val blocked: Set<String>,
+) {
+  /** Il contatto accettato e non bloccato con la casella [mailbox]. */
+  fun reachable(mailbox: String): Contact? = contacts.values.firstOrNull { it.accepted && it.card.mailbox == mailbox && mailbox !in blocked }
+}
+
 /** Le parole di una coppia, come le mostra la conversazione. */
 data class WordsView(val words: List<String>, val gem: ByteArray, val verified: Boolean, val notice: ContactNotice?)
 
@@ -154,18 +196,120 @@ class PeopleClient(
   private val clock: () -> Long = System::currentTimeMillis,
   private val scheduler: OutboxScheduler = OutboxScheduler.None,
 ) {
+  /**
+   * La serratura dei lavori del cliente (ritiro, svuotamento, richieste, gruppi): uno alla volta, come sempre. Chi la
+   * tiene può aspettare la rete.
+   */
   private val mutex = Mutex()
+
+  /**
+   * F8.126b · **La serratura breve dello stato** ([PeopleState] e il suo file): ogni cambio dello stato e ogni
+   * salvataggio la tengono, e dentro non si aspetta mai la rete (le chiamate al server stanno fuori). Così la coda della
+   * Chat ([stageChat], [commitStaged], [chatOutbox]) e la [snapshot] non aspettano mai un ritiro o uno svuotamento
+   * fermi su una rete lenta (§ 3.1). Non si chiama nessun ascoltatore tenendola.
+   */
+  private val local = Any()
+
+  /** F8.126b · La fotografia della rubrica dall'ultimo salvataggio; `null` quando lo stato è cambiato. */
+  @Volatile private var snap: PeopleSnapshot? = null
+
+  /**
+   * F8.126 (M-20) · Il gestore della Chat dello Store ([dev.antigravity.fluidengine.people.chat.PeopleChatMethods]): riceve
+   * gli esiti delle buste che hanno un `mid`, prima che escano dalla coda in uscita. Lo collega lo Store.
+   */
+  @Volatile var chatDeliveries: ChatDeliveryListener? = null
+
+  /**
+   * F8.126b · Il guardiano della coda della Chat, chiamato prima del primo svuotamento di ogni avvio ([ChatOutboxGuard]).
+   * Lo Store lo mette **quando crea il cliente**, prima di ogni svuotamento (anche in un processo svegliato da
+   * WorkManager: `PeopleWorkHost.peopleClient`). Senza guardiano le buste della Chat non partono (F8.126c: nemmeno le
+   * spunte): meglio ferme che mandate due volte. Mettendolo, il guardiano rigira al primo svuotamento dopo.
+   *
+   * F8.126c · Mettendolo **non** si chiede un giro a WorkManager, tranne quando uno svuotamento ha già trattenuto buste
+   * della Chat perché il guardiano mancava: una richiesta sostituisce il lavoro in attesa (`REPLACE`), e annullerebbe
+   * il lavoro appena partito che ha creato il cliente.
+   */
+  @Volatile var chatGuard: ChatOutboxGuard? = null
+    set(value) {
+      field = value
+      chatReady = false
+      if (value != null && heldChat) {
+        heldChat = false
+        scheduler.requestFlush(0)
+      }
+    }
+
+  /** F8.126b · Il guardiano ha già rimesso d'accordo la Chat e la coda in questo avvio. */
+  @Volatile private var chatReady = false
+
+  /** F8.126c · Uno svuotamento ha trattenuto buste della Chat perché il guardiano mancava: mettendolo si riprova subito. */
+  @Volatile private var heldChat = false
+
+  /**
+   * F8.126b · Chi vuole sapere che la rubrica è cambiata (un contatto aggiunto, tolto o bloccato, una richiesta, una
+   * verifica): il gestore della Chat manda a Mail l'avviso `people`, e Mail rilegge `chat.contacts`. Si chiama fuori
+   * dalle serrature.
+   */
+  @Volatile var peopleChanged: (() -> Unit)? = null
 
   /** Lo stato di adesso (rubrica, richieste, posta). Per leggere; si cambia solo dai metodi del client. */
   val state: PeopleState get() = stateStore.load()
 
   fun identity(): PersonIdentity = requireNotNull(persona.identity()) { "la persona non c'è ancora: prima crea la persona" }
 
-  fun contact(code: String): Contact? = state.contacts[code]
+  /** F8.126b · Dalla fotografia ([snapshot]): si legge anche mentre il cliente aspetta la rete. */
+  fun contact(code: String): Contact? = snapshot().contacts[code]
+
+  /**
+   * F8.126b · La fotografia ferma della rubrica ([PeopleSnapshot]): contatti, richieste e bloccati dell'ultimo
+   * salvataggio. Non aspetta mai la rete; si rifà solo dopo un cambio.
+   */
+  fun snapshot(): PeopleSnapshot = snap ?: synchronized(local) {
+    snap ?: state.let { st -> PeopleSnapshot(LinkedHashMap(st.contacts), LinkedHashMap(st.requests), LinkedHashSet(st.blocked)) }.also { snap = it }
+  }
+
+  /**
+   * F8.126b · Lo stato si salva sempre qui, dentro la serratura breve: la fotografia di prima non vale più. F8.126c: se
+   * la scrittura non riesce la memoria torna al disco ([PeopleStateStore.save]), dove può esserci una busta della Chat
+   * già data per partita o una busta provvisoria già confermata in memoria: il guardiano rigira prima del prossimo
+   * svuotamento.
+   */
+  private fun save(st: PeopleState) {
+    try {
+      stateStore.save(st)
+    } catch (x: Throwable) {
+      chatReady = false
+      throw x
+    } finally {
+      snap = null
+    }
+  }
+
+  /** F8.126b · Un lavoro sullo stato dentro la serratura breve. Dentro, niente rete. */
+  private inline fun <T> local(block: (PeopleState) -> T): T = synchronized(local) { block(state) }
+
+  /**
+   * F8.126b · Una lettura dello stato da fuori (lo smistamento), dentro la serratura breve: senza salvare e senza
+   * aspettare un ritiro o uno svuotamento. [block] non cambia lo stato e non chiama nessuno.
+   */
+  internal fun <T> view(block: (PeopleState) -> T): T = local(block)
+
+  /**
+   * F8.126c · Lo stato fermo mentre si scrive **altrove**: [block] gira dentro la serratura breve, così chi blocca un
+   * contatto o sceglie «Non mostrare più» passa prima o dopo, mai a metà. Il gestore della Chat ricontrolla qui il blocco
+   * e il silenzio e scrive la voce nel suo archivio. [block] non cambia lo stato, non aspetta la rete e non chiama il
+   * cliente.
+   */
+  internal fun <T> holding(block: (PeopleState) -> T): T = local(block)
+
+  /** F8.126b · La rubrica è cambiata: lo dice a chi ascolta ([peopleChanged]), fuori dalle serrature. */
+  private fun changed() {
+    peopleChanged?.invoke()
+  }
 
   /** Il contatto è verificato **adesso**? Di persona sì sempre; a distanza solo con le parole delle chiavi di oggi. */
   fun isVerified(code: String): Boolean {
-    val c = state.contacts[code] ?: return false
+    val c = snapshot().contacts[code] ?: return false
     val v = c.verification ?: return false
     if (v.method != VerifyMethod.WORDS || !config.renewalDropsWordsVerification) return true
     return v.theirEpoch == c.card.work.epoch && v.myEpoch == identity().card.work.epoch
@@ -189,7 +333,13 @@ class PeopleClient(
     require(greeting.codePointCount(0, greeting.length) <= PeoplePolicy.GREETING_MAX) { "il saluto va fino a ${PeoplePolicy.GREETING_MAX} caratteri" }
     val me = identity()
     require(card.code != me.code) { "non ci si aggiunge da soli" }
-    val st = state
+    val contact = local { st -> requestState(st, me, card, greeting, via, invite, qrProof) ?: return@withLock st.contacts.getValue(card.code) }
+    flushLocked()
+    contact
+  }.also { changed() }
+
+  /** La richiesta nello stato, dentro la serratura breve; `null` se il contatto c'era già (e resta com'è). */
+  private fun requestState(st: PeopleState, me: PersonIdentity, card: PersonCard, greeting: String, via: ContactVia, invite: String?, qrProof: String?): Contact? {
     // R2 · Un codice già in rubrica non si sostituisce: con un'altra radice è una scheda falsa (critica S5), con la
     // stessa è lo stesso contatto, che resta com'è (conversazione, gettoni e verifica compresi).
     st.contacts[card.code]?.let { old ->
@@ -197,9 +347,9 @@ class PeopleClient(
       val kept = old.copy(card = fresherCard(old.card, card))
       if (kept != old) {
         st.contacts[card.code] = kept
-        stateStore.save(st)
+        save(st)
       }
-      return@withLock kept
+      return null
     }
     val myToken = newDeliveryToken(st)
     val chatKey = PampaCrypto.random(32)
@@ -230,9 +380,8 @@ class PeopleClient(
     st.contacts[card.code] = contact
     enqueue(st, OutEnvelope(card.mailbox, seal(me, card, payload), invite = invite), "richiesta a ${card.code}")
     queueRubricaSync(st, me, contact)
-    stateStore.save(st)
-    flushLocked()
-    contact
+    save(st)
+    return contact
   }
 
   /** Il mio QR personale: la scheda intera, un invito da 24 ore e un uso, e un segreto che resta qui. */
@@ -241,9 +390,10 @@ class PeopleClient(
     val token = PeoplePrints.newToken()
     api.addPrint("invite.qr", PeoplePrints.invite(PampaBase64.decode(token)))
     val qr = PersonQr.create(me.card, token)
-    val st = state
-    st.invites[token] = GivenInvite(token, "qr", qrSecret = qr.secret, expiresAt = clock() + PeoplePolicy.QR_TTL_MS)
-    stateStore.save(st)
+    local { st ->
+      st.invites[token] = GivenInvite(token, "qr", qrSecret = qr.secret, expiresAt = clock() + PeoplePolicy.QR_TTL_MS)
+      save(st)
+    }
     qr
   }
 
@@ -255,9 +405,14 @@ class PeopleClient(
     request(qr.card, greeting, ContactVia.QR, invite = qr.invite, qrProof = qr.proof(identity().card.raw))
 
   /** Accetta una richiesta: il mio gettone per lui, e il mio nonce delle parole. */
-  suspend fun accept(req: IncomingRequest): Contact = mutex.withLock { acceptLocked(state, req) }
+  suspend fun accept(req: IncomingRequest): Contact = mutex.withLock {
+    val contact = local { st -> acceptState(st, req).also { save(st) } }
+    flushLocked()
+    contact
+  }.also { changed() }
 
-  private suspend fun acceptLocked(st: PeopleState, req: IncomingRequest): Contact {
+  /** L'accettazione nello stato, dentro la serratura breve; chi chiama salva e svuota la coda. */
+  private fun acceptState(st: PeopleState, req: IncomingRequest): Contact {
     val me = identity()
     val old = st.contacts[req.card.code]
     if (old != null && !old.card.root.contentEquals(req.card.root)) throw PeopleDetected("radice cambiata: il codice è di un contatto che ho già")
@@ -296,24 +451,33 @@ class PeopleClient(
     }
     enqueue(st, OutEnvelope(req.card.mailbox, seal(me, req.card, payload), token = req.token), "accetto ${req.card.code}")
     queueRubricaSync(st, me, contact)
-    stateStore.save(st)
-    flushLocked()
     return contact
   }
 
   /** Ignora una richiesta: sparisce e basta, chi l'ha mandata non lo sa. */
-  suspend fun ignore(req: IncomingRequest) = mutex.withLock {
-    val st = state
-    st.requests.remove(req.n)
-    stateStore.save(st)
+  suspend fun ignore(req: IncomingRequest) {
+    mutex.withLock {
+      local { st ->
+        st.requests.remove(req.n)
+        save(st)
+      }
+    }
+    changed()
   }
 
   /**
    * Blocca: come togliere, più l'impronta della sua casella fra i bloccati. Lo scarto è silenzioso. Vale **subito** sul
    * telefono, anche senza rete (R2, regola R6): le sue buste si scartano qui, e le impronte partono con la coda.
    */
-  suspend fun block(mailbox: String) = mutex.withLock {
-    val st = state
+  suspend fun block(mailbox: String) {
+    mutex.withLock {
+      local { st -> blockState(st, mailbox) }
+      flushLocked()
+    }
+    changed()
+  }
+
+  private fun blockState(st: PeopleState, mailbox: String) {
     val contact = st.contacts.values.firstOrNull { it.card.mailbox == mailbox }
     contact?.let { removeLocked(st, it) }
     st.requests.entries.removeIf { it.value.card.mailbox == mailbox }
@@ -324,24 +488,31 @@ class PeopleClient(
     }
     st.pendingPrints += PrintOp(add = true, kind = "blocked", print = PeoplePrints.blocked(mailbox))
     st.blocked += mailbox
-    stateStore.save(st)
-    flushLocked()
+    save(st)
   }
 
-  suspend fun unblock(mailbox: String) = mutex.withLock {
-    val st = state
-    st.pendingPrints += PrintOp(add = false, kind = "blocked", print = PeoplePrints.blocked(mailbox))
-    st.blocked -= mailbox
-    stateStore.save(st)
-    flushLocked()
+  suspend fun unblock(mailbox: String) {
+    mutex.withLock {
+      local { st ->
+        st.pendingPrints += PrintOp(add = false, kind = "blocked", print = PeoplePrints.blocked(mailbox))
+        st.blocked -= mailbox
+        save(st)
+      }
+      flushLocked()
+    }
+    changed()
   }
 
   /** Togli: la mia casella dimentica il gettone che gli avevo dato. Lui tiene quello che ha già. Vale subito (R2). */
-  suspend fun remove(code: String) = mutex.withLock {
-    val st = state
-    st.contacts[code]?.let { removeLocked(st, it) }
-    stateStore.save(st)
-    flushLocked()
+  suspend fun remove(code: String) {
+    mutex.withLock {
+      local { st ->
+        st.contacts[code]?.let { removeLocked(st, it) }
+        save(st)
+      }
+      flushLocked()
+    }
+    changed()
   }
 
   private fun removeLocked(st: PeopleState, c: Contact) {
@@ -369,7 +540,7 @@ class PeopleClient(
 
   /** Le parole con [code], se lo scambio con l'impegno è finito; altrimenti `null` («le parole arrivano fra poco»). */
   fun words(code: String): WordsView? {
-    val c = state.contacts[code] ?: return null
+    val c = snapshot().contacts[code] ?: return null
     val w = c.words?.takeIf { it.ready } ?: return null
     val me = identity()
     val myWork = me.works[w.myEpoch] ?: return null
@@ -380,21 +551,26 @@ class PeopleClient(
   }
 
   /** Le parole tornavano al telefono: [code] è verificato a distanza, per le chiavi di oggi. */
-  suspend fun markWordsVerified(code: String) = mutex.withLock {
-    val st = state
-    val c = st.contacts[code] ?: return@withLock
-    val w = checkNotNull(c.words?.takeIf { it.ready }) { "le parole non sono ancora pronte" }
-    val updated = c.copy(verification = Verification(VerifyMethod.WORDS, w.myEpoch, w.theirEpoch, clock()), notice = null)
-    st.contacts[code] = updated
-    queueRubricaSync(st, identity(), updated)
-    stateStore.save(st)
+  suspend fun markWordsVerified(code: String) {
+    mutex.withLock {
+      local { st ->
+        val c = st.contacts[code] ?: return@withLock
+        val w = checkNotNull(c.words?.takeIf { it.ready }) { "le parole non sono ancora pronte" }
+        val updated = c.copy(verification = Verification(VerifyMethod.WORDS, w.myEpoch, w.theirEpoch, clock()), notice = null)
+        st.contacts[code] = updated
+        queueRubricaSync(st, identity(), updated)
+        save(st)
+      }
+    }
+    changed()
   }
 
   /** L'utente ha visto l'avviso delle parole cambiate. */
   suspend fun dismissNotice(code: String) = mutex.withLock {
-    val st = state
-    st.contacts[code]?.let { st.contacts[code] = it.copy(notice = null) }
-    stateStore.save(st)
+    local { st ->
+      st.contacts[code]?.let { st.contacts[code] = it.copy(notice = null) }
+      save(st)
+    }
   }
 
   // --- Scrivere ---------------------------------------------------------------------------------------------------
@@ -409,27 +585,140 @@ class PeopleClient(
    * e non parte niente.
    */
   suspend fun sendMessage(code: String, payload: JsonObject, priority: EnvelopePriority = EnvelopePriority.HIGH, copyToMyDevices: Boolean = false): String = mutex.withLock {
-    val st = state
-    val c = checkNotNull(st.contacts[code]?.takeIf { it.accepted }) { "$code non è (ancora) un contatto" }
-    val me = identity()
-    val data = Pmx1.seal(c.chatKeys.getValue(c.chatEpoch), c.chatEpoch, me.mailbox, c.card.mailbox, c.chatId, payload.toString().toByteArray())
-    val copy = if (copyToMyDevices) selfEnvelope(st, me, copyOf(payload, c.card.mailbox, payload), EnvelopePriority.NORMAL) else null
-    ChatTypes.checkWeight(listOfNotNull(data.size, copy?.second))
-    st.contacts[code] = c.copy(lastActivity = clock())
-    st.seenMessages += seenKey(me.mailbox, c.chatId, Pmx1.messageIdOf(data))
-    enqueue(st, OutEnvelope(c.card.mailbox, PampaBase64.encode(data), token = c.theirToken, priority = priority), "messaggio a $code")
-    copy?.let { enqueue(st, it.first, "copia ai miei dispositivi") }
-    stateStore.save(st)
+    val id = local { st ->
+      val c = checkNotNull(st.contacts[code]?.takeIf { it.accepted }) { "$code non è (ancora) un contatto" }
+      val me = identity()
+      val data = Pmx1.seal(c.chatKeys.getValue(c.chatEpoch), c.chatEpoch, me.mailbox, c.card.mailbox, c.chatId, payload.toString().toByteArray())
+      val copy = if (copyToMyDevices) selfEnvelope(st, me, copyOf(payload, c.card.mailbox, payload), EnvelopePriority.NORMAL) else null
+      ChatTypes.checkWeight(listOfNotNull(data.size, copy?.second))
+      st.contacts[code] = c.copy(lastActivity = clock())
+      st.seenMessages += seenKey(me.mailbox, c.chatId, Pmx1.messageIdOf(data))
+      enqueue(st, OutEnvelope(c.card.mailbox, PampaBase64.encode(data), token = c.theirToken, priority = priority), "messaggio a $code")
+      copy?.let { enqueue(st, it.first, "copia ai miei dispositivi") }
+      save(st)
+      Pmx1.messageIdOf(data)
+    }
     flushLocked()
-    Pmx1.messageIdOf(data)
+    id
   }
 
   /** «I tuoi dispositivi» (scelta Q1): una CDXB a me stesso, che apre ogni mio dispositivo. Il server non tiene cronologie. */
   suspend fun sendToMyDevices(payload: JsonObject) = mutex.withLock {
-    val st = state
-    queueSelf(st, identity(), JsonObject(payload + mapOf("t" to JsonPrimitive("dispositivi"))), EnvelopePriority.HIGH)
-    stateStore.save(st)
+    local { st ->
+      queueSelf(st, identity(), JsonObject(payload + mapOf("t" to JsonPrimitive("dispositivi"))), EnvelopePriority.HIGH)
+      save(st)
+    }
     flushLocked()
+  }
+
+  // --- La coda della Chat (F8.126b) -------------------------------------------------------------------------------
+
+  /**
+   * F8.126 (M-20), F8.126b · Una busta della Chat per [code], **provvisoria** (§ 3.1, § 1.2): si chiude adesso, entra
+   * nella coda in uscita col suo [mid] scritto accanto e si salva, ma **lo svuotamento non la vede** finché il gestore
+   * della Chat non passa il punto d'uscita e non la conferma ([commitStaged]); se il lavoro si butta se ne va
+   * ([dropStaged]). Non aspetta mai la rete: tiene solo la serratura breve. Una busta oltre
+   * [ChatTypes.ENVELOPE_MAX_BYTES] lancia [dev.antigravity.fluidengine.people.crypto.ChatTooLarge] e non entra niente.
+   * Senza [mid] (una `letta`) la busta non ha esiti per il gestore. Ridà l'id della busta nella coda in uscita.
+   */
+  fun stageChat(code: String, payload: JsonObject, mid: String?, priority: EnvelopePriority = EnvelopePriority.HIGH, read: Boolean = false): String = local { st ->
+    val c = checkNotNull(st.contacts[code]?.takeIf { it.accepted }) { "$code non è (ancora) un contatto" }
+    val me = identity()
+    val data = Pmx1.seal(c.chatKeys.getValue(c.chatEpoch), c.chatEpoch, me.mailbox, c.card.mailbox, c.chatId, payload.toString().toByteArray())
+    ChatTypes.checkWeight(listOf(data.size))
+    st.contacts[code] = c.copy(lastActivity = clock())
+    st.seenMessages += seenKey(me.mailbox, c.chatId, Pmx1.messageIdOf(data))
+    val envelope = OutEnvelope(c.card.mailbox, PampaBase64.encode(data), token = c.theirToken, priority = priority)
+    val label = if (read) READ_LABEL else if (mid != null) "messaggio della Chat" else "busta della Chat"
+    val item = OutboxItem(PampaBase64.encode(PampaCrypto.random(9)), envelope, false, 0, 0, clock(), label, mid, staged = true, chat = true)
+    st.outbox += item
+    save(st)
+    item.id
+  }
+
+  /**
+   * F8.126b · Un contenuto della Chat per i miei altri dispositivi (`copia`, `letta-mia`: § 3.3), **provvisorio** come
+   * [stageChat]: una CDXB a me stesso, a priorità normale. Ridà l'id della busta nella coda in uscita. [read]: è una
+   * `letta-mia` (conta nel tetto di [trimReadEnvelopes]).
+   */
+  fun stageToMyDevices(payload: JsonObject, read: Boolean = false): String = toMyDevices(payload, read, staged = true)
+
+  private fun toMyDevices(payload: JsonObject, read: Boolean, staged: Boolean): String = local { st ->
+    require(ChatTypes.typeOf(payload) in ChatTypes.SELF_FIXED) { "ai miei dispositivi vanno solo copia e letta-mia" }
+    val (envelope, size) = selfEnvelope(st, identity(), payload, EnvelopePriority.NORMAL)
+    ChatTypes.checkWeight(listOf(size))
+    // F8.126c · Le provvisorie sono del gestore della Chat: aspettano il guardiano come le altre buste della Chat.
+    val item = OutboxItem(PampaBase64.encode(PampaCrypto.random(9)), envelope, false, 0, 0, clock(), if (read) READ_LABEL else "ai miei dispositivi", staged = staged, chat = staged)
+    st.outbox += item
+    save(st)
+    item.id
+  }
+
+  /**
+   * F8.126b · Le buste provvisorie [ids] diventano spedibili (il gestore ha passato il punto d'uscita e ha scritto il suo
+   * archivio): da qui lo svuotamento le vede, e il primo tentativo parte fuori dalla chiamata
+   * ([OutboxScheduler.requestFlush]).
+   */
+  fun commitStaged(ids: Collection<String>) {
+    if (ids.isEmpty()) return
+    local { st ->
+      var changed = false
+      for (i in st.outbox.indices) {
+        val item = st.outbox[i]
+        if (item.staged && item.id in ids) {
+          st.outbox[i] = item.copy(staged = false)
+          changed = true
+        }
+      }
+      if (changed) save(st)
+    }
+    scheduler.requestFlush(0)
+  }
+
+  /** F8.126b · Toglie le buste **provvisorie** [ids] (un lavoro buttato prima del punto d'uscita). Quelle già confermate restano. */
+  fun dropStaged(ids: Collection<String>): Int = local { st ->
+    val gone = st.outbox.filter { it.staged && it.id in ids }
+    if (gone.isNotEmpty()) {
+      st.outbox.removeAll(gone.toSet())
+      save(st)
+    }
+    gone.size
+  }
+
+  /** F8.126b · Gli id di tutte le buste provvisorie (la riconciliazione all'avvio le toglie: nessuna ha passato il punto d'uscita). */
+  fun stagedChat(): Set<String> = local { st -> st.outbox.filter { it.staged }.mapTo(HashSet()) { it.id } }
+
+  /**
+   * Un contenuto della Chat per i miei altri dispositivi, **subito spedibile** (mai provvisorio: la riconciliazione non
+   * lo tocca). Per gli altri miei dispositivi delle prove; il gestore della Chat passa dal punto d'uscita.
+   */
+  suspend fun queueToMyDevices(payload: JsonObject): String = toMyDevices(payload, read = false, staged = false).also { scheduler.requestFlush(0) }
+
+  /** F8.126 · I `mid` della Chat che hanno buste **spedibili** nella coda in uscita (la riconciliazione all'avvio, § 3.1). */
+  fun chatOutbox(): Set<String> = local { st -> st.outbox.filter { !it.staged }.mapNotNullTo(HashSet()) { it.mid } }
+
+  /** F8.126 · Toglie dalla coda in uscita le buste di [mid] non ancora partite (spedibili o provvisorie). */
+  fun dropChat(mid: String): Int = local { st ->
+    val gone = st.outbox.filter { it.mid == mid }
+    if (gone.isNotEmpty()) {
+      st.outbox.removeAll(gone.toSet())
+      save(st)
+    }
+    gone.size
+  }
+
+  /**
+   * F8.126b · Le buste delle letture (`letta` all'altro, `letta-mia` ai miei dispositivi) ancora in coda: oltre
+   * [keep] si tolgono le più vecchie (senza rete si accumulerebbero; una `letta` più nuova dice comunque l'ultima).
+   */
+  fun trimReadEnvelopes(keep: Int): Int = local { st ->
+    val reads = st.outbox.filter { it.label == READ_LABEL }
+    val drop = reads.take((reads.size - keep).coerceAtLeast(0))
+    if (drop.isNotEmpty()) {
+      st.outbox.removeAll(drop.toSet())
+      save(st)
+    }
+    drop.size
   }
 
   // --- La coda in uscita ------------------------------------------------------------------------------------------
@@ -437,53 +726,98 @@ class PeopleClient(
   /** Riprova le buste in coda. Senza rete o con l'accesso da rinnovare, le buste aspettano. Un rifiuto definitivo le toglie. */
   suspend fun flush(): FlushReport = mutex.withLock { flushLocked() }
 
-  private suspend fun flushLocked(): FlushReport {
-    val st = state
+  /**
+   * F8.126b · Le chiamate al server stanno **fuori** dalla serratura breve: lo stato si legge e si cambia dentro, a pezzi
+   * (le buste da mandare, poi ogni esito). Le buste provvisorie della Chat non si vedono; le altre buste della Chat
+   * ([OutboxItem.forChat]) aspettano finché il guardiano ([chatGuard]) non ha rimesso d'accordo la Chat e la coda.
+   *
+   * F8.126c · Uno svuotamento che esce a metà (un errore, una chiamata interrotta) scrive subito quello che la memoria
+   * sa dalla rete: così un ritiro, che rilegge il disco, non fa tornare buste già partite. Se nemmeno questa scrittura
+   * riesce, la memoria torna al disco e il guardiano rigira prima del prossimo svuotamento ([save]).
+   */
+  private suspend fun flushLocked(): FlushReport = try {
+    flushOnce()
+  } catch (t: Throwable) {
+    runCatching { local { save(it) } }
+    throw t
+  }
+
+  private suspend fun flushOnce(): FlushReport {
+    val guard = chatGuard
+    if (guard != null && !chatReady) {
+      chatReady = try {
+        guard.beforeFlush(this)
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Exception) {
+        false
+      }
+    }
+    // Senza guardiano, o finché non ha detto sì, le buste della Chat restano ferme (§ 3.1); F8.126c: anche le spunte.
+    val holdChat = !chatReady
+    // F8.126c · Trattenute perché il guardiano manca: chi lo mette chiede subito un giro (il setter di [chatGuard]).
+    if (holdChat && guard == null && local { s -> s.outbox.any { !it.staged && it.forChat } }) heldChat = true
     val now = clock()
     var sent = 0
     val undeliverable = ArrayList<String>()
-    val due = st.outbox.filter { it.notBefore <= now }
+    // Le buste da mandare si scelgono dopo le scadute (sotto): una busta già data per `expired` non riparte.
+    var due: List<OutboxItem> = emptyList()
 
     fun deferFlush(retryAfterSeconds: Long?): FlushReport {
-      stateStore.save(st)
+      local { save(it) }
       scheduler.requestFlush(retryAfterSeconds?.times(1000) ?: RETRY_BASE_MS)
-      return FlushReport(sent, st.outbox.size, undeliverable, offline = false)
+      return FlushReport(sent, local { it.outbox.size }, undeliverable, offline = false)
     }
 
     // Le buste di gruppo partono con le consegne a pezzi; le altre casella per casella, al massimo 45 per chiamata.
     try {
+      // F8.126 · Una consegna della Chat che aspetta da 7 giorni fallisce (`expired`) ed esce dalla coda (§ 1.6): l'esito
+      // va al gestore prima che la busta esca.
+      val expired = if (holdChat) emptyList() else local { s -> s.outbox.filter { !it.staged && it.mid != null && now - it.createdAt >= CHAT_EXPIRY_MS } }
+      if (expired.isNotEmpty()) {
+        reportChat(expired, ChatDeliveryOutcome.State.FAILED, "expired")
+        local { s ->
+          s.outbox.removeAll(expired.toSet())
+          save(s)
+        }
+      }
+      due = local { s -> s.outbox.filter { !it.staged && it.notBefore <= now && !(holdChat && it.forChat) } }
       // R2 · Prima le impronte della mia casella, nell'ordine: un gettone nuovo c'è già quando l'altro lo usa, e un
       // blocco fatto senza rete arriva al server. Se una non passa per ora, le buste aspettano con lei.
-      while (st.pendingPrints.isNotEmpty()) {
-        val op = st.pendingPrints.first()
+      while (true) {
+        val op = local { it.pendingPrints.firstOrNull() } ?: break
         try {
           if (op.add) api.addPrint(op.kind, op.print) else api.removePrint(op.print)
         } catch (e: PeopleServerException) {
           if (e.retryable || e.status in 401..403) return deferFlush(e.retryAfterSeconds)
           // Un rifiuto definitivo (una richiesta sbagliata): riprovarla non cambia niente.
         }
-        st.pendingPrints.removeAt(0)
-        stateStore.save(st)
+        local { s ->
+          s.pendingPrints.remove(op)
+          save(s)
+        }
       }
       for (chunk in due.filter { it.group }.chunked(PeoplePolicy.GROUP_PER_CALL)) {
         val results = try {
           api.sendMany(chunk.map { it.envelope })
         } catch (e: PeopleServerException) {
           if (e.waitsForRenewedAccess()) return deferFlush(e.retryAfterSeconds)
-          if (e.retryable) { postpone(st, chunk, e, now); continue }
+          if (e.retryable) { local { s -> postpone(s, chunk, e, now) }; continue }
           chunk.forEach { undeliverable += it.label }
-          st.outbox.removeAll(chunk.toSet())
+          local { s -> s.outbox.removeAll(chunk.toSet()) }
           continue
         }
-        chunk.zip(results).forEach { (item, r) ->
-          when (r) {
-            "accepted" -> { st.outbox.remove(item); sent++ }
-            "gone", "not_found" -> { st.outbox.remove(item); undeliverable += item.label }
-            else -> postpone(st, listOf(item), null, now)
+        local { s ->
+          chunk.zip(results).forEach { (item, r) ->
+            when (r) {
+              "accepted" -> { s.outbox.remove(item); sent++ }
+              "gone", "not_found" -> { s.outbox.remove(item); undeliverable += item.label }
+              else -> postpone(s, listOf(item), null, now)
+            }
           }
+          // R2 · Salvato dopo ogni chiamata: un lavoro fermato a metà (WorkManager, una schermata chiusa) non rimanda doppioni.
+          save(s)
         }
-        // R2 · Salvato dopo ogni chiamata: un lavoro fermato a metà (WorkManager, una schermata chiusa) non rimanda doppioni.
-        stateStore.save(st)
       }
       for ((to, items) in due.filter { !it.group }.groupBy { it.envelope.to }) {
         var rest = items
@@ -492,33 +826,87 @@ class PeopleClient(
           val batch = if (isRequest(rest.first())) rest.take(1) else rest.takeWhile { !isRequest(it) }.take(PeoplePolicy.PER_CALL)
           try {
             api.send(to, batch.map { it.envelope })
-            st.outbox.removeAll(batch.toSet())
-            sent += batch.size
-            stateStore.save(st)
+            reportChat(batch, ChatDeliveryOutcome.State.SENT)
+            local { s ->
+              s.outbox.removeAll(batch.toSet())
+              sent += batch.size
+              save(s)
+            }
           } catch (e: PeopleServerException) {
             val ok = (e.accepted ?: 0).coerceIn(0, batch.size)
-            st.outbox.removeAll(batch.take(ok).toSet())
+            reportChat(batch.take(ok), ChatDeliveryOutcome.State.SENT)
+            local { s -> s.outbox.removeAll(batch.take(ok).toSet()) }
             sent += ok
             if (e.waitsForRenewedAccess()) return deferFlush(e.retryAfterSeconds)
             if (e.retryable) {
-              postpone(st, rest.drop(ok), e, now)
+              val waiting = when (e.code) {
+                "rate_limited" -> "daily_limit"
+                "mailbox_full" -> "recipient_full"
+                else -> "offline"
+              }
+              val until = if (waiting == "daily_limit") e.retryAfterSeconds?.let { now + it * 1000 } else null
+              reportChat(rest.drop(ok), ChatDeliveryOutcome.State.WAITING, waiting, until)
+              local { s -> postpone(s, rest.drop(ok), e, now) }
               break
             }
+            val failed = when (e.code) {
+              "gone", "not_found" -> "gone"
+              "suspended" -> "suspended"
+              else -> "refused"
+            }
+            reportChat(batch.drop(ok), ChatDeliveryOutcome.State.FAILED, failed)
             undeliverable += batch.drop(ok).map { it.label }
-            st.outbox.removeAll(batch.drop(ok).toSet())
+            local { s -> s.outbox.removeAll(batch.drop(ok).toSet()) }
           }
           rest = rest.drop(batch.size)
         }
       }
-    } catch (_: IOException) {
-      stateStore.save(st)
+    } catch (x: IOException) {
+      // F8.126 · Senza rete le buste della Chat aspettano: Mail lo sa (`waiting`, `offline`). F8.126b: un esito che il
+      // gestore non ha potuto scrivere fa fermare la coda allo stesso modo, con la busta ancora al suo posto (chi la
+      // riceve due volte la riconosce dal suo id).
+      if (x !is ChatOutcomeNotSaved) runCatching { reportChat(local { s -> s.outbox.filter { it in due } }, ChatDeliveryOutcome.State.WAITING, "offline") }
+      local { save(it) }
       scheduler.requestFlush(RETRY_OFFLINE_MS)
-      return FlushReport(sent, st.outbox.size, undeliverable, offline = true)
+      return FlushReport(sent, local { it.outbox.size }, undeliverable, offline = true)
     }
-    stateStore.save(st)
-    st.outbox.minOfOrNull { it.notBefore }?.let { scheduler.requestFlush((it - now).coerceAtLeast(1_000)) }
-    return FlushReport(sent, st.outbox.size, undeliverable, offline = false)
+    // F8.126c · Il giro dopo si chiede **una volta**, fuori dalla serratura breve: all'ora della prima busta che può
+    // partire. Le buste della Chat trattenute non contano: senza guardiano aspettano che lo Store lo metta (niente giri
+    // ogni secondo); col guardiano non ancora pronto (il telefono bloccato) si riprova al più tardi fra [RETRY_OFFLINE_MS].
+    val (report, next, held) = local { s ->
+      save(s)
+      val waiting = s.outbox.filter { !it.staged }
+      Triple(
+        FlushReport(sent, s.outbox.size, undeliverable, offline = false),
+        waiting.filter { !(holdChat && it.forChat) }.minOfOrNull { it.notBefore },
+        holdChat && waiting.any { it.forChat },
+      )
+    }
+    val retry = next?.let { (it - now).coerceAtLeast(1_000) }
+    val delay = if (held && guard != null) minOf(retry ?: RETRY_OFFLINE_MS, RETRY_OFFLINE_MS) else retry
+    delay?.let { scheduler.requestFlush(it) }
+    return report
   }
+
+  /**
+   * F8.126 · Gli esiti delle buste della Chat fra [items], al gestore della Chat, prima che la coda cambi sul disco.
+   * F8.126b: se il gestore non riesce a scriverli, [ChatOutcomeNotSaved] ferma lo svuotamento prima che le buste escano.
+   */
+  private fun reportChat(items: List<OutboxItem>, state: ChatDeliveryOutcome.State, reason: String? = null, until: Long? = null) {
+    val listener = chatDeliveries ?: return
+    val outcomes = items.mapNotNull { i -> i.mid?.let { ChatDeliveryOutcome(it, i.envelope.to, state, reason, until) } }
+    if (outcomes.isEmpty()) return
+    try {
+      listener.onDeliveries(outcomes)
+    } catch (c: CancellationException) {
+      throw c
+    } catch (x: Exception) {
+      throw ChatOutcomeNotSaved(x)
+    }
+  }
+
+  /** F8.126b · Il gestore della Chat non ha scritto un esito: la coda si ferma come senza rete e riprova più tardi. */
+  private class ChatOutcomeNotSaved(cause: Exception) : IOException("esito della Chat non scritto", cause)
 
   private fun PeopleServerException.waitsForRenewedAccess(): Boolean =
     (status == 401 || status == 403) && code != "suspended" && code != "app_disconnected"
@@ -554,32 +942,44 @@ class PeopleClient(
    * dopo (R1).
    */
   suspend fun pickup(): List<PeopleEvent> = mutex.withLock {
-    val st = stateStore.reload()
     val events = ArrayList<PeopleEvent>()
-    // R2 · Le PMX1 rimaste ad aspettare la chiave: un altro mio dispositivo (o una copia) può averla portata.
-    retryWaiting(st).let { events += it; it.filterTo(st.undispatched) { e -> e.forApps } }
-    // M-44 · Le buste per uno Store più nuovo, rimaste chiuse: se lo Store si è aggiornato, si aprono adesso.
-    retryTooNew(st).let { events += it; it.filterTo(st.undispatched) { e -> e.forApps } }
+    // F8.126b · Lo stato si cambia dentro la serratura breve, una pagina alla volta; le chiamate al server stanno fuori.
+    val st = synchronized(local) {
+      val st = stateStore.reload()
+      snap = null
+      // R2 · Le PMX1 rimaste ad aspettare la chiave: un altro mio dispositivo (o una copia) può averla portata.
+      retryWaiting(st).let { events += it; it.filterTo(st.undispatched) { e -> e.forApps } }
+      // M-44 · Le buste per uno Store più nuovo, rimaste chiuse: se lo Store si è aggiornato, si aprono adesso.
+      retryTooNew(st).let { events += it; it.filterTo(st.undispatched) { e -> e.forApps } }
+      st
+    }
     var guard = 0
     while (guard++ < MAX_PAGES) {
-      val page = api.pickup(st.cursor)
-      for (e in page.envelopes) {
-        val opened = openEnvelope(st, e) + retryWaiting(st)
-        events += opened
-        opened.filterTo(st.undispatched) { it.forApps }
+      val page = api.pickup(local { st.cursor })
+      local {
+        for (e in page.envelopes) {
+          val opened = openEnvelope(st, e) + retryWaiting(st)
+          events += opened
+          opened.filterTo(st.undispatched) { it.forApps }
+        }
+        st.cursor = maxOf(st.cursor, page.last)
+        save(st)
       }
-      st.cursor = maxOf(st.cursor, page.last)
-      stateStore.save(st)
       if (!page.more) break
     }
-    runCatching { api.pickup(st.cursor, limit = 1) }
-    stateStore.save(st)
-    // Le risposte nate dal ritiro (la rivelazione delle parole, i nonce dopo un rinnovo) partono subito.
+    runCatching { api.pickup(local { st.cursor }, limit = 1) }
+    local { save(st) }
+    // Le risposte nate dal ritiro (la rivelazione delle parole, i nonce dopo un rinnovo, un'accettazione) partono subito.
     flushLocked()
     events
-  }
+  }.also { events -> if (events.any { it.changesPeople }) changed() }
 
-  private suspend fun openEnvelope(st: PeopleState, e: PickedEnvelope): List<PeopleEvent> {
+  /** F8.126b · Un evento del ritiro che cambia la rubrica di Mail (contatti, richieste, verifiche). */
+  private val PeopleEvent.changesPeople: Boolean
+    get() = this is PeopleEvent.Request || this is PeopleEvent.Accepted || this is PeopleEvent.WordsChanged ||
+      this is PeopleEvent.WordsReady || this is PeopleEvent.RubricaSynced
+
+  private fun openEnvelope(st: PeopleState, e: PickedEnvelope): List<PeopleEvent> {
     if (e.from in st.blocked) return emptyList()
     if (newer(e.minStore, config.storeVersion)) return holdTooNew(st, e)
     val bytes = runCatching { PampaBase64.decode(e.data) }.getOrNull() ?: return listOf(PeopleEvent.Detected(e.n, "busta illeggibile"))
@@ -822,7 +1222,7 @@ class PeopleClient(
   }
 
   /** Le buste per uno Store più nuovo che questo Store, aggiornato, ora sa aprire: si ritirano come appena arrivate. */
-  private suspend fun retryTooNew(st: PeopleState): List<PeopleEvent> {
+  private fun retryTooNew(st: PeopleState): List<PeopleEvent> {
     val ready = st.waitingMessages.filter { it.minStore != null && !newer(it.minStore, config.storeVersion) }
     if (ready.isEmpty()) return emptyList()
     val out = ArrayList<PeopleEvent>()
@@ -849,7 +1249,7 @@ class PeopleClient(
     }
   }
 
-  private suspend fun onCdxb(st: PeopleState, e: PickedEnvelope, opened: Cdxb.Opened): List<PeopleEvent> {
+  private fun onCdxb(st: PeopleState, e: PickedEnvelope, opened: Cdxb.Opened): List<PeopleEvent> {
     val me = identity()
     val p = opened.payload
     val card = opened.card
@@ -872,7 +1272,8 @@ class PeopleClient(
         if (config.autoAcceptQr && mine?.kind == "qr" && mine.expiresAt >= clock() && req.qrProof != null &&
           PersonQr(me.card, mine.token, mine.qrSecret!!).checkProof(card.raw, req.qrProof)
         ) {
-          acceptLocked(st, req)
+          // F8.126b · Nello stato del ritiro: lo salva la pagina, e l'accettazione parte con lo svuotamento in fondo al ritiro.
+          acceptState(st, req)
           return listOf(PeopleEvent.Accepted(e.n, code))
         }
         st.requests[e.n] = req
@@ -1144,7 +1545,12 @@ class PeopleClient(
   suspend fun rotateWork(): PersonIdentity = mutex.withLock {
     val me = persona.rotateWork()
     api.putCard(me.card)
-    val st = state
+    local { st -> rotateState(st, me) }
+    flushLocked()
+    me
+  }.also { changed() }
+
+  private fun rotateState(st: PeopleState, me: PersonIdentity) {
     resignQueued(st, me)
     for (c in st.contacts.values.toList()) {
       if (!c.accepted) continue
@@ -1168,9 +1574,7 @@ class PeopleClient(
       st.contacts[c.code] = updated
       enqueue(st, OutEnvelope(c.card.mailbox, seal(me, c.card, payload), token = c.theirToken, priority = EnvelopePriority.NORMAL), "chiavi nuove a ${c.code}")
     }
-    stateStore.save(st)
-    flushLocked()
-    me
+    save(st)
   }
 
   // --- I gruppi ---------------------------------------------------------------------------------------------------
@@ -1178,45 +1582,49 @@ class PeopleClient(
   /** Un gruppo nuovo, di cui sono l'amministratore. Il nome viaggia solo cifrato, dentro le buste. */
   suspend fun createGroup(name: String): PeopleGroup = mutex.withLock {
     val me = identity()
-    val st = state
-    val myToken = newDeliveryToken(st)
-    val id = PampaBase64.encode(PampaCrypto.random(16))
-    val g = PeopleGroup(id, name, me.code, 1, mapOf(1 to PampaCrypto.random(32)), mapOf(me.code to selfMember(me, myToken)), myToken)
-    st.groups[id] = g
-    stateStore.save(st)
-    g
+    local { st ->
+      val myToken = newDeliveryToken(st)
+      val id = PampaBase64.encode(PampaCrypto.random(16))
+      val g = PeopleGroup(id, name, me.code, 1, mapOf(1 to PampaCrypto.random(32)), mapOf(me.code to selfMember(me, myToken)), myToken)
+      st.groups[id] = g
+      save(st)
+      g
+    }
   }
 
   /** Il QR del gruppo: 24 ore, 100 ingressi. Chi lo inquadra chiede di entrare, e io approvo. */
   suspend fun groupInvite(groupId: String): GroupInvite = mutex.withLock {
     val token = PeoplePrints.newToken()
     api.addPrint("invite.group", PeoplePrints.invite(PampaBase64.decode(token)))
-    val st = state
-    st.invites[token] = GivenInvite(token, "group", group = groupId, expiresAt = clock() + PeoplePolicy.QR_TTL_MS)
-    stateStore.save(st)
+    local { st ->
+      st.invites[token] = GivenInvite(token, "group", group = groupId, expiresAt = clock() + PeoplePolicy.QR_TTL_MS)
+      save(st)
+    }
     GroupInvite(groupId, token, identity().card)
   }
 
   /** Ho inquadrato il QR di un gruppo: chiedo di entrare all'amministratore, col mio gettone per il gruppo. */
   suspend fun joinGroup(invite: GroupInvite) = mutex.withLock {
     val me = identity()
-    val st = state
-    val token = newDeliveryToken(st)
-    st.pendingGroupTokens[invite.group] = token
-    val payload = buildJsonObject { put("t", "ingresso"); put("group", invite.group); put("token", token); put("invite", invite.token) }
-    enqueue(st, OutEnvelope(invite.admin.mailbox, seal(me, invite.admin, payload), invite = invite.token, priority = EnvelopePriority.NORMAL), "ingresso nel gruppo")
-    stateStore.save(st)
+    local { st ->
+      val token = newDeliveryToken(st)
+      st.pendingGroupTokens[invite.group] = token
+      val payload = buildJsonObject { put("t", "ingresso"); put("group", invite.group); put("token", token); put("invite", invite.token) }
+      enqueue(st, OutEnvelope(invite.admin.mailbox, seal(me, invite.admin, payload), invite = invite.token, priority = EnvelopePriority.NORMAL), "ingresso nel gruppo")
+      save(st)
+    }
     flushLocked()
   }
 
   /** Approvo chi ha chiesto di entrare, e mando a tutti lo stato del gruppo: chiavi, membri, gettoni. */
   suspend fun approve(groupId: String, joins: List<PeopleEvent.Join>) = mutex.withLock {
-    val st = state
-    val g = st.groups.getValue(groupId)
-    val updated = g.copy(members = g.members + joins.associate { it.member.code to it.member })
-    st.groups[groupId] = updated
-    broadcastGroup(st, updated, updated.members.values.toList(), emptyList())
-    stateStore.save(st)
+    local { st ->
+      val g = st.groups.getValue(groupId)
+      val updated = g.copy(members = g.members + joins.associate { it.member.code to it.member })
+      st.groups[groupId] = updated
+      broadcastGroup(st, updated, updated.members.values.toList(), emptyList())
+      save(st)
+    }
     flushLocked()
   }
 
@@ -1229,7 +1637,12 @@ class PeopleClient(
    * l'id del gruppo e dentro l'involucro firmato. Ogni busta sta sotto [ChatTypes.ENVELOPE_MAX_BYTES], o non parte niente.
    */
   suspend fun groupMessage(groupId: String, payload: JsonObject, copyToMyDevices: Boolean = false): String = mutex.withLock {
-    val st = state
+    local { st -> groupMessageState(st, groupId, payload, copyToMyDevices) }
+    flushLocked()
+    (payload["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+  }
+
+  private fun groupMessageState(st: PeopleState, groupId: String, payload: JsonObject, copyToMyDevices: Boolean) {
     val me = identity()
     val g = st.groups.getValue(groupId)
     val mine = g.members.values.firstOrNull { it.mailbox == me.mailbox }
@@ -1240,9 +1653,7 @@ class PeopleClient(
     ChatTypes.checkWeight(sealed.map { it.second.size } + listOfNotNull(copy?.second))
     for ((m, data) in sealed) enqueue(st, OutEnvelope(m.mailbox, PampaBase64.encode(data), token = m.token), "gruppo ${g.id}", group = true)
     copy?.let { enqueue(st, it.first, "copia ai miei dispositivi") }
-    stateStore.save(st)
-    flushLocked()
-    (payload["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+    save(st)
   }
 
   /**
@@ -1277,7 +1688,11 @@ class PeopleClient(
    * resta. Lo stato nuovo parte coi gettoni **vecchi**, gli unici che le caselle accettano ancora; chi esce riceve «fuori».
    */
   suspend fun removeFromGroup(groupId: String, codes: List<String>) = mutex.withLock {
-    val st = state
+    local { st -> removeFromGroupState(st, groupId, codes) }
+    flushLocked()
+  }
+
+  private fun removeFromGroupState(st: PeopleState, groupId: String, codes: List<String>) {
     val me = identity()
     val g = st.groups.getValue(groupId)
     val oldTokens = g.members.mapValues { it.value.token }
@@ -1290,8 +1705,7 @@ class PeopleClient(
     val updated = g.copy(epoch = epoch, keys = g.keys + (epoch to PampaCrypto.random(32)), members = stay, myToken = myToken)
     st.groups[groupId] = updated
     broadcastGroup(st, updated, stay.values.map { it.copy(token = oldTokens.getValue(it.code)) }, gone)
-    stateStore.save(st)
-    flushLocked()
+    save(st)
   }
 
   private fun broadcastGroup(st: PeopleState, g: PeopleGroup, to: List<GroupMember>, gone: List<GroupMember>) {
@@ -1320,7 +1734,7 @@ class PeopleClient(
    * `accountId|com.pampa.store|rubrica|contatti|<versione>`.
    */
   fun exportRubrica(accountId: String, epoch: Int, kRubrica: ByteArray, version: Long): String {
-    val all = state.toJson()
+    val all = local { it.toJson() }
     val plain = JsonObject(all.filterKeys { it in RUBRICA_KEYS })
     return dev.antigravity.fluidengine.account.crypto.PampaEnvelope.seal(kRubrica, epoch, plain.toString().toByteArray(), rubricaAad(accountId, version)).toField()
   }
@@ -1333,11 +1747,15 @@ class PeopleClient(
    * stato aggiunto (le lapidi, anche quelle della copia) non torna; e la scheda di un contatto non scende mai a
    * un'epoca di lavoro più vecchia di quella che ho.
    */
-  suspend fun importRubrica(accountId: String, field: String, version: Long, keyFor: (Int) -> ByteArray?) = mutex.withLock {
+  suspend fun importRubrica(accountId: String, field: String, version: Long, keyFor: (Int) -> ByteArray?) {
+    mutex.withLock { local { st -> importState(st, accountId, field, version, keyFor) } }
+    changed()
+  }
+
+  private fun importState(st: PeopleState, accountId: String, field: String, version: Long, keyFor: (Int) -> ByteArray?) {
     val envelope = dev.antigravity.fluidengine.account.crypto.PampaEnvelope.parseField(field)
     val key = keyFor(envelope.epoch) ?: throw dev.antigravity.fluidengine.account.crypto.PampaCryptoException("manca K_com(rubrica) dell'epoca ${envelope.epoch}")
     val copy = PeopleState.fromJson(Json.parseToJsonElement(envelope.open(key, rubricaAad(accountId, version)).decodeToString()).jsonObject)
-    val st = state
     if (version < st.importedRubrica) {
       throw dev.antigravity.fluidengine.account.crypto.PampaCryptoException("copia della rubrica più vecchia di quella già ripresa ($version < ${st.importedRubrica})")
     }
@@ -1355,7 +1773,7 @@ class PeopleClient(
     for ((k, g) in copy.groups) st.groups.putIfAbsent(k, g)
     for ((k, sp) in copy.spaces) st.spaces.putIfAbsent(k, sp)
     st.importedRubrica = version
-    stateStore.save(st)
+    save(st)
   }
 
   private fun rubricaAad(accountId: String, version: Long) =
@@ -1365,28 +1783,38 @@ class PeopleClient(
 
   /** Una CDXB di [payload] per il contatto [code], in coda: per le chiavi degli spazi (`SharedSpaces`). */
   internal suspend fun sendCdxb(code: String, payload: JsonObject, priority: EnvelopePriority = EnvelopePriority.NORMAL) = mutex.withLock {
-    val st = state
-    val c = checkNotNull(st.contacts[code]?.takeIf { it.accepted }) { "$code non è un contatto" }
-    enqueue(st, OutEnvelope(c.card.mailbox, seal(identity(), c.card, payload), token = c.theirToken, priority = priority), "busta a $code")
-    stateStore.save(st)
+    local { st ->
+      val c = checkNotNull(st.contacts[code]?.takeIf { it.accepted }) { "$code non è un contatto" }
+      enqueue(st, OutEnvelope(c.card.mailbox, seal(identity(), c.card, payload), token = c.theirToken, priority = priority), "busta a $code")
+      save(st)
+    }
     flushLocked()
   }
 
-  internal suspend fun <T> edit(block: suspend (PeopleState) -> T): T = mutex.withLock {
-    val st = state
-    val r = block(st)
-    stateStore.save(st)
-    r
+  /**
+   * Un cambio dello stato fatto da fuori (lo smistamento, gli spazi, la vicinanza), salvato. F8.126b: [block] gira
+   * dentro la serratura breve e non può aspettare (né la rete né un'altra serratura): niente ascoltatori lì dentro.
+   */
+  internal suspend fun <T> edit(block: (PeopleState) -> T): T = mutex.withLock {
+    local { st ->
+      val r = block(st)
+      save(st)
+      r
+    }
   }
 
   internal val peopleApi: PeopleApi get() = api
 
   /** La rubrica di [code] va agli altri miei dispositivi (dopo un'aggiunta di persona, per esempio). */
-  internal suspend fun syncContact(code: String) = mutex.withLock {
-    val st = state
-    st.contacts[code]?.let { queueRubricaSync(st, identity(), it) }
-    stateStore.save(st)
-    flushLocked()
+  internal suspend fun syncContact(code: String) {
+    mutex.withLock {
+      local { st ->
+        st.contacts[code]?.let { queueRubricaSync(st, identity(), it) }
+        save(st)
+      }
+      flushLocked()
+    }
+    changed()
   }
 
   // --- Gli attrezzi -----------------------------------------------------------------------------------------------
@@ -1456,6 +1884,11 @@ class PeopleClient(
     private const val OLDER_KEYS = 4
     private const val RETRY_OFFLINE_MS = 60_000L
     private const val RETRY_BASE_MS = 5_000L
+    /** F8.126 · Dopo 7 giorni una consegna della Chat che aspetta fallisce con `expired` (§ 1.6). */
+    private const val CHAT_EXPIRY_MS = 7 * 86_400_000L
+
+    /** F8.126b · Il segno delle buste delle letture della Chat (`letta`, `letta-mia`) nella coda in uscita. */
+    internal const val READ_LABEL = "lettura della Chat"
 
     /** [a] è una versione più nuova di [b]? `1.2.0` contro `1.10.0`, numero per numero. */
     fun newer(a: String, b: String): Boolean {

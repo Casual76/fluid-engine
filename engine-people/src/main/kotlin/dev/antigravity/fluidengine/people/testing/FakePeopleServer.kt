@@ -107,6 +107,11 @@ class FakePeopleServer(var now: Long = 1_764_000_000_000) {
 
   fun newAccount(devices: Int = 1): Account = Account("acc_${accounts.size + 1}").also { a -> accounts += a; repeat(devices) { a.addDevice() } }
 
+  /** F8.126 · La persona di [mailbox] ha lasciato Pampa: da qui ogni busta per lei è `gone` (le prove della Chat). */
+  fun closeMailbox(mailbox: String) {
+    mailboxes[mailbox]?.closed = true
+  }
+
   /** «Fai uscire» un dispositivo: il suo token non vale più, e non trattiene più le buste. */
   fun revoke(device: Device) {
     device.revoked = true
@@ -134,6 +139,15 @@ class FakePeopleServer(var now: Long = 1_764_000_000_000) {
   }
 
   private class Fail(val status: Int, val code: String, override val message: String, val reason: String? = null, val retryAfter: Long? = null, val accepted: Int? = null) : Exception(message)
+
+  /**
+   * F8.126 · Il tetto del giorno di chi manda, a comando (le prove della Chat): per l'account ([Account.id]) fino a
+   * quest'ora ogni busta verso un altro è `rate_limited`, con `retryAfter` fino a quell'ora.
+   */
+  val sendLimits: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap()
+
+  /** F8.126 · Le caselle piene a comando: ogni busta per loro risponde `mailbox_full`. */
+  val fullMailboxes: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
   private fun day() = now / 86_400_000L
   private fun count(key: String, by: Int, max: Int, message: String, reason: String) {
@@ -250,6 +264,7 @@ class FakePeopleServer(var now: Long = 1_764_000_000_000) {
     val mine = me(d)
     val self = to == mine.id
     val items = parse(b, batch = false, self = self)
+    sendLimits[d.account.id]?.takeIf { now < it && !self }?.let { throw Fail(429, "rate_limited", "Per oggi hai mandato troppe buste.", "envelopes", (it - now + 999) / 1000) }
     if (items.first().token == null && !self) count("${d.account.id}|requests", 1, 10, "Per oggi hai mandato abbastanza richieste.", "requests")
     count("${d.account.id}|envelopes", items.size, 2000, "Per oggi hai mandato troppe buste.", "envelopes")
     val results = deliver(mine.id, to, items)
@@ -285,6 +300,7 @@ class FakePeopleServer(var now: Long = 1_764_000_000_000) {
   private fun deliver(from: String, to: String, items: List<Item>): List<String> {
     val box = mailboxes[to] ?: return items.map { "not_found" }
     if (box.closed) return items.map { "gone" }
+    if (to in fullMailboxes) return items.map { "full" }
     val blocked = box.prints[PeoplePrints.blocked(from)] == "blocked"
     val own = from == box.id
     val out = ArrayList<String>()

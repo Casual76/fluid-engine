@@ -1,9 +1,10 @@
 {
   "method": "chat.group.leave",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "request": {
     "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+    "successor": "Nlq584O-hAcmEGeFPrDmJQ",
     "g": "e1gCaUJz89Q0naG4bmGAlA"
   },
   "reply": {

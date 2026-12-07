@@ -8,7 +8,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -487,6 +489,9 @@ fun FluidGlassModalHost(
   modifier: Modifier = Modifier,
 ) {
   // F8.29: lo stato salvato dentro i modali, uno per voce ([FluidModalSavedState]). Prima del ritorno qui sotto: anche
+  // F8.129 (M-124): aggancia subito il listener degli inset sulla finestra anche prima che si apra il primo
+  // menu, cosi' `WindowInsets.safeDrawing` ha gia' barra di stato e barra di navigazione al primo fotogramma.
+  WindowInsets.safeDrawing
   // l'ultima voce che se ne va lascia il suo stato da buttare.
   val saved = rememberSaveableStateHolder()
   SideEffect { state.dropOrphans(saved) }

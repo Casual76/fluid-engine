@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.mcp
 
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -112,17 +113,24 @@ class McpClient(
   }
 
   /** Chiude la sessione: un DELETE al server (che puo' rifiutarlo: va bene lo stesso) e si dimentica tutto. */
-  suspend fun close() = lock.withLock {
-    val current = sessionState.value ?: return@withLock
-    withContext(NonCancellable) {
-      if (current.sessionId != null) {
-        runCatching { transport.send(McpHttpRequest("DELETE", null, headers(current, credentials?.bearer())), { false }) }
+  suspend fun close() {
+    // F8.123c: in una domanda non fidata di Aria (FluidUntrusted) nemmeno la chiusura: niente richiesta al server e la
+    // sessione resta com'e'.
+    FluidUntrusted.deny(FluidUntrusted.Use.Connector, "connettore")
+    lock.withLock {
+      val current = sessionState.value ?: return@withLock
+      withContext(NonCancellable) {
+        if (current.sessionId != null) {
+          runCatching { transport.send(McpHttpRequest("DELETE", null, headers(current, credentials?.bearer())), { false }) }
+        }
       }
+      sessionState.value = null
     }
-    sessionState.value = null
   }
 
   private suspend fun ensureSession(): McpSession {
+    // F8.123b: niente connettori per una domanda non fidata di Aria (FluidUntrusted), nemmeno per aprire la sessione.
+    FluidUntrusted.deny(FluidUntrusted.Use.Connector, "connettore")
     sessionState.value?.let { return it }
     val id = ids.getAndIncrement()
     val params = buildJsonObject {
@@ -170,6 +178,7 @@ class McpClient(
 
   /** Una richiesta con la sua risposta, dentro la sessione di adesso; una sessione scaduta si riapre una volta. */
   private suspend fun call(method: String, params: JsonObject?, beforeSend: (suspend () -> Unit)? = null): JsonObject {
+    FluidUntrusted.deny(FluidUntrusted.Use.Connector, "connettore")
     repeat(2) { attempt ->
       val session = sessionState.value ?: ensureSession()
       val id = ids.getAndIncrement()

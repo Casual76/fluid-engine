@@ -1,7 +1,7 @@
 {
   "kind": "group",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "items": [
     {
       "seq": 51,
@@ -24,6 +24,111 @@
       "who": "gYRq4HPvuFYz7UdSzSSZmg",
       "name": "4F · gita",
       "rev": 14
+    },
+    {
+      "seq": 53,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "pending",
+      "rev": 14,
+      "op": "BPd7oGYPZdRP4EEJmxIV5Q"
+    },
+    {
+      "seq": 54,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "admin",
+      "who": "gYRq4HPvuFYz7UdSzSSZmg",
+      "target": "Nlq584O-hAcmEGeFPrDmJQ",
+      "rev": 15,
+      "op": "BPd7oGYPZdRP4EEJmxIV5Q"
+    },
+    {
+      "seq": 55,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "done",
+      "rev": 15,
+      "op": "BPd7oGYPZdRP4EEJmxIV5Q"
+    },
+    {
+      "seq": 56,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "refused",
+      "rev": 15,
+      "op": "kq2Zs8VfY0dLr1-HwB7nTg",
+      "why": "protected"
+    },
+    {
+      "seq": 57,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "protected",
+      "who": "gYRq4HPvuFYz7UdSzSSZmg",
+      "target": "Nlq584O-hAcmEGeFPrDmJQ",
+      "rev": 16
+    },
+    {
+      "seq": 58,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "removed",
+      "who": "Nlq584O-hAcmEGeFPrDmJQ",
+      "target": "gYRq4HPvuFYz7UdSzSSZmg",
+      "rev": 17,
+      "until": 1796644800000
+    },
+    {
+      "seq": 59,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "restored",
+      "target": "gYRq4HPvuFYz7UdSzSSZmg",
+      "rev": 18
+    },
+    {
+      "seq": 60,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "integrity",
+      "who": "Nlq584O-hAcmEGeFPrDmJQ",
+      "rev": 18,
+      "what": "token"
+    },
+    {
+      "seq": 61,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "changed",
+      "rev": 18
+    },
+    {
+      "seq": 62,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "resumed",
+      "rev": 18
     }
   ]
 }

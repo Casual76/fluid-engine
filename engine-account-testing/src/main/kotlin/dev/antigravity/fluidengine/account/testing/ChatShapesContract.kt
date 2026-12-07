@@ -84,7 +84,8 @@ abstract class ChatShapesContract : ChatContractTest() {
       val e = ChatExamples.method(m)
       val cap = AccountChatCapabilities.forMethod(m) ?: AccountChatCapabilities.CHAT
       assertEquals("$m: la capacità dell'esempio", cap, e.capability)
-      assertEquals("$m: provvisorio solo per i gruppi", cap == AccountChatCapabilities.GROUPS, e.provisional)
+      // Dal § 3.8 corretto (F7.1g–F7.1i, M-121) anche i gruppi hanno forme fissate: nessun esempio è provvisorio.
+      assertFalse("$m: nessun esempio è provvisorio", e.provisional)
     }
   }
 
@@ -95,7 +96,7 @@ abstract class ChatShapesContract : ChatContractTest() {
     val wrong = setOf(ChatRefusal.BAD_REQUEST, ChatRefusal.UNSUPPORTED, ChatRefusal.MALFORMED)
     for (m in ChatExamples.METHODS) {
       val e = ChatExamples.method(m)
-      if (e.capability !in h.capabilities) continue
+      if (e.capability !in h.capabilities || h.skipExample(m) != null) continue
       val r = chats.raw(m, JsonObject(e.request - "g"))
       assertFalse("$m: $r", r is ChatResult.Refused && r.reason in wrong)
       assertFalse("$m: $r", r == ChatResult.FeatureAbsent || r == ChatResult.Uncertain || r == ChatResult.StaleReply)

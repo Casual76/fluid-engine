@@ -75,11 +75,14 @@ object ChatSchemas {
       ),
       ChatWire.Kind.RECEIPT to obj("cid" to Str, "by" to Str, "mids" to Arr(Str)),
       ChatWire.Kind.READ to obj("cid" to Str, "refs" to Arr(ref)),
-      // Provvisorio (D-75): gli eventi dei gruppi seguono il § 3.8 della v3.
+      // I gruppi del § 3.8 corretto (F7.1e–F7.1i, M-121): niente `holder` né `proposed`.
       ChatWire.Kind.GROUP to obj(
         "cid" to Str,
-        "event" to oneOf("created", "joined", "added", "removed", "left", "renamed", "admin", "holder", "proposed", "refused", "paused", "integrity"),
-        opt = opt("who" to Str, "target" to Str, "name" to Str, "rev" to Num),
+        "event" to OneOf(ChatWire.GroupEvent.ALL.toSet()),
+        opt = opt(
+          "who" to Str, "target" to Str, "name" to Str, "rev" to Num, "op" to Str,
+          "why" to OneOf(ChatWire.GroupRefused.ALL.toSet()), "what" to OneOf(ChatWire.GroupIntegrity.ALL.toSet()), "until" to Num,
+        ),
       ),
       ChatWire.Kind.SEAL to obj("cid" to Str, "event" to oneOf("proposed", "matched", "active", "cancelled", "removed"), "s" to Str, opt = opt("sd" to Str)),
       ChatWire.Kind.NOTICE to obj("cid" to Str, "what" to Str),
@@ -97,10 +100,19 @@ object ChatSchemas {
     "pid" to Str, "name" to Str, "initials" to Str, "verified" to Bool, "blockedByMe" to Bool, "sealed" to Bool,
     opt = opt("mineral" to Str, "how" to Str, "notice" to Str),
   )
-  private val group = obj(
-    "cid" to Str, "name" to Str, "admins" to Arr(Str), "rev" to Num, "managing" to Bool,
-    "members" to Arr(obj("pid" to Str, "name" to Str, "since" to Num, opt = opt("mineral" to Str))),
-    opt = opt("holder" to Str),
+  private val managing = Obj(
+    mapOf("state" to oneOf("ok", "waiting", "stopped")),
+    opt("since" to Num, "why" to oneOf("admins", "server", "rotation", "integrity", "confirm")),
+    allowOptionalNulls = false,
+  )
+  private val group = Obj(
+    mapOf(
+      "cid" to Str, "name" to Str, "admins" to Arr(Str), "rev" to Num, "iAdmin" to Bool, "managing" to managing,
+      "members" to Arr(obj("pid" to Str, "name" to Str, "since" to Num, opt = opt("mineral" to Str))),
+    ),
+    // `protected` manca quando la protezione è spenta; `removed` solo con l'uscita da confermare.
+    opt("protected" to Str, "removed" to obj("until" to Num)),
+    allowOptionalNulls = false,
   )
   private val liveEntry = obj("cid" to Str, "pid" to Str, "until" to Num)
   private val empty = obj()
@@ -152,11 +164,11 @@ object ChatSchemas {
     ChatWire.GROUP_QR to obj("qr" to Str),
     ChatWire.GROUP_JOIN to obj("state" to oneOf("asked")),
     ChatWire.GROUP_PENDING to obj("joins" to Arr(obj("joinId" to Str, "name" to Str, "at" to Num, opt = opt("mineral" to Str))), "more" to Bool, opt = opt("after" to Str)),
-    ChatWire.GROUP_APPROVE to obj("state" to oneOf("proposed", "done")),
-    ChatWire.GROUP_REMOVE to obj("state" to oneOf("proposed", "done")),
-    ChatWire.GROUP_ADMIN to obj("state" to oneOf("proposed", "done")),
-    ChatWire.GROUP_HOLDER to obj("state" to oneOf("proposed", "done")),
-    ChatWire.GROUP_RENAME to obj("state" to oneOf("proposed", "done")),
+    ChatWire.GROUP_APPROVE to obj("state" to oneOf("pending", "done")),
+    ChatWire.GROUP_REMOVE to obj("state" to oneOf("pending", "done")),
+    ChatWire.GROUP_ADMIN to obj("state" to oneOf("pending", "done")),
+    ChatWire.GROUP_PROTECT to obj("state" to oneOf("pending", "done")),
+    ChatWire.GROUP_RENAME to obj("state" to oneOf("pending", "done")),
     ChatWire.GROUP_LEAVE to empty,
     ChatWire.TYPING to empty,
     ChatWire.LIVE to obj("typing" to Arr(liveEntry), "online" to Arr(liveEntry)),
@@ -175,6 +187,8 @@ object ChatSchemas {
     "not_allowed", "not_granted", "stale_grant", "stale_queue", "signed_out", "no_people", "locked", "unavailable", "client_too_old",
     "mid_reused", "unsupported", "needs_word", "bad_request", "too_large", "rate_limited", "unknown_conversation", "not_ready",
     "unknown_method", "stale_base", "expired",
+    // I «no» subito dei gesti dei gruppi (§ 1.5, M-121).
+    "not_admin", "last_admin", "too_many", "protected",
   )
 
   /** I metodi che hanno uno schema. */

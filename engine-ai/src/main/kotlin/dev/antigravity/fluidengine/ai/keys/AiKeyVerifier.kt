@@ -176,26 +176,26 @@ class AiKeyVerifier(
   private fun isUnavailable(provider: ProviderId, model: String?): Boolean = model != null && model in gone.value[provider].orEmpty()
 
   suspend fun verify(provider: ProviderId): VerifyResult {
-    val client = providers.forVerification(provider) ?: return VerifyResult.Invalid
+    val key = keys.key(provider) ?: return VerifyResult.Invalid
+    val client = providers.forVerification(provider, key) ?: return VerifyResult.Invalid
     return try {
       val catalogue = client.listModels()
       if (catalogue.chat.isEmpty() && catalogue.stt.isEmpty()) return VerifyResult.Failed(null)
-      catalogs.save(provider, catalogue)
-      settings.markModelsRefreshed(provider, clock())
-      keys.markVerified(provider, clock())
-      var keyInfo: OpenRouterKeyInfo? = null
-      if (provider == ProviderId.OPENROUTER) {
-        keyInfo = runCatching { (client as? OpenRouterProvider)?.keyInfo() }.getOrNull()
+      val keyInfo = if (provider == ProviderId.OPENROUTER) {
+        runCatching { (client as? OpenRouterProvider)?.keyInfo() }
+          .onFailure { if (it is CancellationException) throw it }
+          .getOrNull()
+      } else null
+      val atMillis = clock()
+      keys.markVerified(provider, key, atMillis) {
+        catalogs.save(provider, catalogue)
+        settings.markModelsRefreshed(provider, atMillis)
         keyInfo?.let { info.value = info.value + (provider to it) }
-      }
-      reconcile(provider, catalogue)
-      var chosen: String? = null
-      var chosenIsFree = false
-      if (provider == ProviderId.OPENROUTER) {
-        chosen = settings.current().chatModels[ProviderId.OPENROUTER]
-        chosenIsFree = catalogue.chat.firstOrNull { it.id == chosen }?.free == true
-      }
-      VerifyResult.Ok(catalogue, keyInfo, chosen, chosenIsFree)
+        reconcile(provider, catalogue)
+        val chosen = if (provider == ProviderId.OPENROUTER) settings.current().chatModels[provider] else null
+        val chosenIsFree = catalogue.chat.firstOrNull { it.id == chosen }?.free == true
+        VerifyResult.Ok(catalogue, keyInfo, chosen, chosenIsFree)
+      } ?: VerifyResult.Failed(null)
     } catch (e: CancellationException) {
       throw e
     } catch (e: AiError.Unauthorized) {
@@ -224,6 +224,7 @@ class AiKeyVerifier(
   suspend fun reconcile(provider: ProviderId, catalogue: ModelCatalogue) {
     val usable = catalogue.copy(chat = catalogue.chat.filterNot { isUnavailable(provider, it.id) })
     if (provider == ProviderId.OPENROUTER) {
+      settings.keepOpenRouterFreeOnlyDefault()
       ensureChat(ProviderId.OPENROUTER, usable) { _ ->
         val preferred = AiDefaults.OPENROUTER_CHAT_PREFERRED.firstNotNullOfOrNull { id -> usable.chat.firstOrNull { it.id == id && it.free && it.supportsTools } }
         (preferred ?: OpenRouterCatalog.pickDefaultFree(usable))?.id

@@ -246,6 +246,7 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
     arrived = false
     val pass = ++generation
     scope.launch {
+      if (pass != generation) return@launch
       animatable.updateBounds(upperBound = null)
       animatable.animateTo(1f, pressSpec) {
         if (value >= ArrivalFraction) arrive(pass)
@@ -263,6 +264,22 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
     // Altrimenti ci pensa la corsa d'ingresso, nel fotogramma in cui arriva.
   }
 
+  /**
+   * F8.129 (M-126): il dito e' passato a uno scorrimento o a un altro gesto: la pressione si ferma
+   * subito a zero senza aspettare l'arrivo ne' fare la coda del ritorno.
+   */
+  fun cancel() {
+    val active = held || animatable.isRunning || animatable.value != 0f
+    held = false
+    arrived = true
+    generation++
+    if (!active) return
+    scope.launch {
+      animatable.updateBounds(upperBound = null)
+      animatable.snapTo(0f)
+    }
+  }
+
   private fun arrive(pass: Int) {
     if (pass != generation || arrived) return
     arrived = true
@@ -270,7 +287,9 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
   }
 
   private fun relax() {
+    val pass = generation
     scope.launch {
+      if (pass != generation) return@launch
       animatable.animateTo(0f, releaseSpec) {
         // Conserva velocità e primo sottopasso. Al successivo zero la corsa è finita.
         if (singleRebound && value < 0f && upperBound == null) updateBounds(upperBound = 0f)

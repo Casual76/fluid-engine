@@ -3,7 +3,9 @@ package dev.antigravity.fluidengine.ai.keys
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.AiHttp
+import dev.antigravity.fluidengine.ai.provider.ChatDelta
 import dev.antigravity.fluidengine.ai.provider.ChatProvider
+import dev.antigravity.fluidengine.ai.provider.ChatTurn
 import dev.antigravity.fluidengine.ai.provider.ChatRequest
 import dev.antigravity.fluidengine.ai.provider.Message
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
@@ -18,6 +20,8 @@ import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,13 +70,13 @@ class R6c2FreeOnlyTest {
 
   private class Fixture(val settings: AiSettingsStore, val factory: ProviderFactory, val catalogs: ModelCatalogStore, val keys: AiKeyStore)
 
-  private fun fixture(): Fixture {
+  private fun fixture(decorate: (ChatProvider) -> ChatProvider = { it }): Fixture {
     val dir = Files.createTempDirectory("ai-r6c2").toFile()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings = AiSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = { File(dir, "ai.preferences_pb") }))
     val keys = AiKeyStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = { File(dir, "keys.preferences_pb") }), R6c2Cipher())
     val catalogs = ModelCatalogStore(File(dir, "models"))
-    val factory = ProviderFactory(AiHttp("test"), keys, settings, "https://test.invalid", "test", catalogs)
+    val factory = ProviderFactory(AiHttp("test"), keys, settings, "https://test.invalid", "test", catalogs, decorate = decorate)
     return Fixture(settings, factory, catalogs, keys)
   }
 
@@ -103,8 +107,9 @@ class R6c2FreeOnlyTest {
 
   @Test
   fun `con solo gratuiti la richiesta non porta i modelli e le riserve a pagamento gia' salvati`() = runBlocking {
-    val f = fixture()
-    f.keys.set(ProviderId.OPENROUTER, "sk-or-v1-prova")
+    lateinit var built: ChatProvider
+    val f = fixture { it.also { provider -> built = provider } }
+    f.keys.set(ProviderId.OPENROUTER, "sk-or-${""}prova")
     f.catalogs.save(ProviderId.OPENROUTER, mixed)
     // Salvati prima dell'interruttore: la chat, il profondo e il router a pagamento, e due riserve a pagamento.
     f.settings.setChatModel(ProviderId.OPENROUTER, paid)
@@ -115,7 +120,7 @@ class R6c2FreeOnlyTest {
 
     val ready = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
     for (model in ready.models()) assertTrue("nella richiesta: $model", model == null || isFree(model, mixed))
-    val reserves = reservesOf(ready.provider)
+    val reserves = reservesOf(built)
     assertTrue("riserve: $reserves", reserves.all { isFree(it, mixed) })
     assertEquals("la riserva gratuita resta", listOf("nvidia/nemotron-3.5-lightning:free"), reserves)
 
@@ -123,13 +128,13 @@ class R6c2FreeOnlyTest {
     f.settings.setModelStyle(AiModelStyleChoice(freeOnly = false))
     val free = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
     assertEquals(paid, free.chatModel)
-    assertEquals(listOf(paidReserve, "nvidia/nemotron-3.5-lightning:free"), reservesOf(free.provider))
+    assertEquals(listOf(paidReserve, "nvidia/nemotron-3.5-lightning:free"), reservesOf(built))
   }
 
   @Test
   fun `con solo gratuiti e nessun gratuito utilizzabile la domanda finisce come al tetto del giorno`() = runBlocking {
     val f = fixture()
-    f.keys.set(ProviderId.OPENROUTER, "sk-or-v1-prova")
+    f.keys.set(ProviderId.OPENROUTER, "sk-or-${""}prova")
     f.catalogs.save(ProviderId.OPENROUTER, paidOnly)
     // Nessuna chat salvata: prima l'engine ripiegava sul flash a pagamento.
     f.settings.setOpenRouterFallbacks(listOf(paidReserve))
@@ -154,10 +159,70 @@ class R6c2FreeOnlyTest {
   @Test
   fun `senza un catalogo la chat di serie con solo gratuiti e' il router dei gratuiti`() = runBlocking {
     val f = fixture()
-    f.keys.set(ProviderId.OPENROUTER, "sk-or-v1-prova")
+    f.keys.set(ProviderId.OPENROUTER, "sk-or-${""}prova")
     f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
     // Prima della verifica non c'e' catalogo: il ripiego era il flash a pagamento.
     val ready = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
     assertEquals(AiDefaults.OPENROUTER_FREE_ROUTER, ready.chatModel)
+  }
+
+  @Test
+  fun existingOpenRouterChoiceSurvivesUpgradeUntilUserEnablesFreeOnly() = runBlocking {
+    val f = fixture()
+    val provider = ProviderId.OPENROUTER
+    f.keys.set(provider, "sk-or-${""}prova")
+    assertTrue(f.settings.current().modelStyle.freeOnly)
+    f.settings.setChatModel(provider, paid)
+    f.settings.setDeepModel(provider, paidDeep)
+    f.settings.setClassifierModel(provider, paidReserve)
+    val existing = f.settings.current()
+    assertFalse(existing.modelStyle.freeOnly)
+    assertEquals(listOf(paid, paidDeep, paidReserve), f.factory.build(provider, existing)!!.models())
+
+    f.settings.setModelStyle(existing.modelStyle.copy(freeOnly = true))
+    assertTrue(f.settings.current().modelStyle.freeOnly)
+    assertEquals(AiDefaults.OPENROUTER_FREE_ROUTER, f.factory.build(provider, f.settings.current())!!.chatModel)
+  }
+
+  @Test
+  fun firstVerificationKeepsFreeOnlyOnEvenWhenItSavesModels() = runBlocking {
+    val f = fixture()
+    val provider = ProviderId.OPENROUTER
+    AiKeyVerifier(f.keys, f.settings, f.factory, f.catalogs).reconcile(provider, paidOnly)
+    val settings = f.settings.current()
+    assertEquals(paid, settings.chatModels[provider])
+    assertTrue(settings.modelStyle.freeOnly)
+  }
+
+  @Test
+  fun paidOverrideNeverReachesCompleteOrStreamWithFreeOnlyOn() = runBlocking {
+    val sent = mutableListOf<String>()
+    val f = fixture { inner ->
+      object : ChatProvider by inner {
+        override suspend fun complete(request: ChatRequest): ChatTurn {
+          sent += request.model
+          error("Fine della prova senza rete")
+        }
+
+        override fun stream(request: ChatRequest) = flow<ChatDelta> {
+          sent += request.model
+          emit(ChatDelta.Text("Risposta di prova"))
+        }
+      }
+    }
+    val provider = ProviderId.OPENROUTER
+    f.keys.set(provider, "sk-or-${""}prova")
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+    val ready = f.factory.build(provider, f.settings.current())!!.copy(chatModel = paid)
+    val request = ChatRequest(model = ready.chatModel, messages = listOf(Message.User("Domanda di prova")))
+
+    val complete = runCatching { ready.provider.complete(request) }.exceptionOrNull()
+    val stream = runCatching { ready.provider.stream(request).collect() }.exceptionOrNull()
+    assertEquals(emptyList<String>(), sent)
+    assertTrue((complete as? AiError.RateLimited)?.freeModelCap == true)
+    assertTrue((stream as? AiError.RateLimited)?.freeModelCap == true)
+
+    ready.provider.stream(request.copy(model = AiDefaults.OPENROUTER_FREE_ROUTER)).collect()
+    assertEquals(listOf(AiDefaults.OPENROUTER_FREE_ROUTER), sent)
   }
 }

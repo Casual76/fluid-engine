@@ -4,6 +4,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.absoluteOffset
@@ -39,7 +41,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +109,7 @@ import dev.antigravity.fluidengine.ui.fluid.fluidMenuReverses
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuSnapshot
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuStructure
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuSubmenuEntries
+import dev.antigravity.fluidengine.ui.fluid.fluidMenuHostSafeArea
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuSubmenuPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuViewportHeight
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuPointerRelay
@@ -206,6 +212,7 @@ class FluidMorphMenuState internal constructor() {
    */
   internal var hostOrigin: Offset? = null
   internal var hostSize: Size? = null
+  internal var hostSafeArea: Rect? = null
   internal var metrics: FluidMenuPanelMetrics? = null
 
   /** La larghezza di un'etichetta nel tipo delle voci, e la densita': il pannello si allarga per le voci lunghe (3.0.1). */
@@ -294,20 +301,21 @@ class FluidMorphMenuState internal constructor() {
     val m = metrics ?: return null
     val origin = hostOrigin ?: return null
     val host = hostSize ?: return null
+    val safeArea = hostSafeArea ?: Rect(Offset.Zero, host)
     val elementSize = fluidMenuElementSizeOf(items)
     val sm = structureMetrics?.invoke(elementSize) ?: return null
     val source = anchor.restBounds.translate(-origin.x, -origin.y)
     fun width(entries: List<FluidMenuEntry>): Float = fluidMenuLevelWidth(
-      entries, m, labelWidth ?: { 0f }, subtitleWidth ?: { 0f }, density, host.width,
+      entries, m, labelWidth ?: { 0f }, subtitleWidth ?: { 0f }, density, safeArea.width,
     )
     // F8.71 (M-80): prima la larghezza, poi le righe che vanno a capo a quella larghezza, poi l'altezza.
     fun cells(entries: List<FluidMenuEntry>): FluidMenuStructure =
       fluidMenuStructure(entries, sm, textWrap?.lines(entries, width(entries)))
     val written = cells(fluidMenuEntries(list, elementSize, reversed = false))
     val rootFrame = solveFluidMenuPanel(
-      // F8.71b (M-98): mai piu' alto della finestra fra i margini; oltre, il pannello scorre.
-      source, host, width(written.entries), fluidMenuViewportHeight(written.height, host.height, m.marginPx), m.gapPx, m.marginPx,
-      FluidMenuPlacement.AboveOrBelow,
+      // F8.71b (M-98) / F8.129 (M-124): mai piu' alto dell'area sicura fra i margini; oltre, il pannello scorre.
+      source, host, width(written.entries), fluidMenuViewportHeight(written.height, safeArea.height, m.marginPx), m.gapPx, m.marginPx,
+      FluidMenuPlacement.AboveOrBelow, safeArea = safeArea,
     )
     val up = fluidMenuOpensUpward(source, rootFrame)
     val reverse = fluidMenuReverses(fluidMenuOrderOf(items), up, fromButton = true)
@@ -315,8 +323,8 @@ class FluidMorphMenuState internal constructor() {
     fun level(index: Int): MorphMenuLevel {
       val action = list.getOrNull(index)?.takeIf { it.children.isNotEmpty() } ?: return MorphMenuLevel(root, rootFrame)
       val sub = cells(fluidMenuSubmenuEntries(action, reverse))
-      val height = fluidMenuViewportHeight(sub.height, host.height, m.marginPx)
-      return MorphMenuLevel(sub, fluidMenuSubmenuPanel(rootFrame, width(sub.entries), height, host, m.marginPx, up))
+      val height = fluidMenuViewportHeight(sub.height, safeArea.height, m.marginPx)
+      return MorphMenuLevel(sub, fluidMenuSubmenuPanel(rootFrame, width(sub.entries), height, host, m.marginPx, up, safeArea = safeArea))
     }
     return MorphMenuPlacement(level(parent), if (swapping) level(previous) else null, elementSize, reversed = reverse)
   }
@@ -559,6 +567,14 @@ fun FluidMorphMenuHost(
   val pointOfLight = LocalFluidMenuPointOfLight.current
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val density = LocalDensity.current
+  val direction = LocalLayoutDirection.current
+  val view = LocalView.current
+  val safeInsets = WindowInsets.safeDrawing
+  val safeLeft = safeInsets.getLeft(density, direction).toFloat()
+  val safeTop = safeInsets.getTop(density).toFloat()
+  val safeRight = safeInsets.getRight(density, direction).toFloat()
+  val safeBottom = safeInsets.getBottom(density).toFloat()
+  val hostInWindow = remember { mutableStateOf(Offset.Zero) }
   val haptics = LocalFluidHaptics.current
   val touchSlop = LocalViewConfiguration.current.touchSlop
   val metrics = rememberFluidMenuPanelMetrics()
@@ -573,7 +589,12 @@ fun FluidMorphMenuHost(
   state.physics.reducedMotion = reducedMotion
   state.physics.density = density.density
 
+  val currentSafeArea = state.hostSize?.let { size ->
+    val winSize = Size(view.width.toFloat(), view.height.toFloat())
+    fluidMenuHostSafeArea(size, hostInWindow.value, winSize, safeLeft, safeTop, safeRight, safeBottom)
+  }
   SideEffect {
+    if (currentSafeArea != null) state.hostSafeArea = currentSafeArea
     state.metrics = metrics
     state.labelWidth = labelWidth
     state.subtitleWidth = subtitleWidth
@@ -592,7 +613,8 @@ fun FluidMorphMenuHost(
     val previous = levels.previousParent
     val swapping = levels.swapping
     val morphing = levels.morphing
-    val placed = remember(state, currentAnchor, source, list, parent, previous, swapping, morphing) {
+    val placed = remember(state, currentAnchor, source, list, parent, previous, swapping, morphing, currentSafeArea) {
+      if (currentSafeArea != null) state.hostSafeArea = currentSafeArea
       state.resolve(currentAnchor, source, list, parent, previous, swapping)
     }
     SideEffect {
@@ -661,8 +683,13 @@ fun FluidMorphMenuHost(
       modifier = modifier
         .fillMaxSize()
         .onGloballyPositioned {
+          val size = it.size.toSize()
+          val winPos = it.positionInWindow()
+          hostInWindow.value = winPos
           state.hostOrigin = it.localToRoot(Offset.Zero)
-          state.hostSize = it.size.toSize()
+          state.hostSize = size
+          val winSize = Size(view.width.toFloat(), view.height.toFloat())
+          state.hostSafeArea = fluidMenuHostSafeArea(size, winPos, winSize, safeLeft, safeTop, safeRight, safeBottom)
         },
       // Le cornici ([frame]) sono in pixel dell'host, come il vetro: in RTL l'allineamento d'inizio le spostava a destra (S4c).
       contentAlignment = AbsoluteAlignment.TopLeft,

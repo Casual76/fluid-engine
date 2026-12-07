@@ -25,10 +25,10 @@
       {
         "cid": "7Vl0RZfh301tCZwYb1-WfQ",
         "name": "4F",
-        "holder": "gYRq4HPvuFYz7UdSzSSZmg",
         "admins": [
           "gYRq4HPvuFYz7UdSzSSZmg"
         ],
+        "protected": "gYRq4HPvuFYz7UdSzSSZmg",
         "members": [
           {
             "pid": "Nlq584O-hAcmEGeFPrDmJQ",
@@ -38,7 +38,41 @@
           }
         ],
         "rev": 12,
-        "managing": true
+        "iAdmin": true,
+        "managing": {
+          "state": "waiting",
+          "since": 1796040000000,
+          "why": "confirm"
+        }
+      },
+      {
+        "cid": "Xw3hTf0aZ2-LkQe8VbM1sA",
+        "name": "Calcetto",
+        "admins": [
+          "Nlq584O-hAcmEGeFPrDmJQ"
+        ],
+        "members": [
+          {
+            "pid": "Nlq584O-hAcmEGeFPrDmJQ",
+            "name": "Marco Rossi",
+            "mineral": "CuDOPaWHOtac3gko_y6y1Q",
+            "since": 1795176000000
+          },
+          {
+            "pid": "83EdFUXcoXxJ5u6q8Z2_jw",
+            "name": "Membro",
+            "mineral": "p0J5hW2qS8uYc3tVx1KdNg",
+            "since": 1795262400000
+          }
+        ],
+        "rev": 4,
+        "iAdmin": false,
+        "managing": {
+          "state": "ok"
+        },
+        "removed": {
+          "until": 1796644800000
+        }
       }
     ],
     "requests": {

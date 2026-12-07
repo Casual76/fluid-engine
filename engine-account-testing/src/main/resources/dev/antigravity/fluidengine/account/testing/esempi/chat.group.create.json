@@ -1,7 +1,7 @@
 {
   "method": "chat.group.create",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "request": {
     "op": "pdZE8zqszuzgJiJ_7dwhCA",
     "name": "4F",

@@ -20,6 +20,9 @@ import dev.antigravity.fluidengine.people.PeopleState
 import dev.antigravity.fluidengine.people.client.EnvelopePriority
 import dev.antigravity.fluidengine.people.crypto.ChatTooLarge
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -76,49 +79,158 @@ class AndroidAppNotifier(private val context: Context) : AppNotifier {
 }
 
 /**
+ * F8.126b · **Com'è andata una cosa passata al gestore della Chat** ([PeopleChatSink]): lo smistamento decide da qui la
+ * notifica dello Store e se la cosa resta da smistare.
+ */
+enum class ChatSinkResult {
+  /** Scritta nella coda di Mail (o già scritta a un giro prima), e c'è un'app col sì che l'ha saputo: niente notifica dello Store. */
+  MAIL,
+
+  /** Scritta (o già scritta), ma nessuna app ha il sì: per un `messaggio` lo Store fa la sua notifica, generica. */
+  STORE,
+
+  /** Non è per la coda di Mail (un gruppo, uno sconosciuto, le conferme di lettura spente, un contenuto storto). */
+  SKIPPED,
+
+  /**
+   * Il gestore adesso non può scrivere (telefono mai sbloccato, account o persona non pronti, archivio che non si salva):
+   * la cosa **resta da smistare** ([PeopleState.undispatched]) e si riprova al giro dopo, anche col server vuoto
+   * ([PeopleDispatcher.dispatchPending]).
+   */
+  NOT_READY,
+}
+
+/**
+ * F8.126 (M-20) · Dove lo smistamento passa i messaggi della Chat: il gestore della Chat li scrive, ripuliti, nella coda di
+ * Mail **prima** che lo stato del ritiro si salvi (§ 3.2). F8.126b: ogni cosa ridà com'è andata ([ChatSinkResult]); si
+ * chiama fuori dalle serrature delle persone.
+ */
+fun interface PeopleChatSink {
+  /** Un contenuto di un contatto: `messaggio`, `letta`, e la card di una `condivisione` o di una `risposta` (che vanno anche all'app, come sempre). */
+  fun message(event: PeopleEvent.Message): ChatSinkResult
+
+  /**
+   * F8.126 · Le copie ([PeopleEvent.MyCopy]) e le letture ([PeopleEvent.MyRead]) dei miei altri dispositivi, le buste che
+   * lo Store non sa aprire ([PeopleEvent.Unknown]) e, da F8.126b, quelle per uno Store più nuovo ([PeopleEvent.TooNew]).
+   */
+  fun mine(event: PeopleEvent): ChatSinkResult = ChatSinkResult.SKIPPED
+}
+
+/**
  * Quello che il ritiro ha portato, passato alle app (`d\server-e-chiavi.md` § 6, punto 3): una cosa condivisa va nella
  * posta in arrivo dell'app giusta, e l'app riceve l'avviso esplicito `CHANGED` con `share`; una risposta torna all'app
  * che aveva mandato; «I tuoi dispositivi» e le richieste diventano notifiche dello Store. Rispetta blocchi (già fatti
  * dal ritiro) e gli interruttori «Non mostrare più da X in questa app».
  */
-class PeopleDispatcher(private val people: PeopleClient, private val notifier: AppNotifier, private val clock: () -> Long = System::currentTimeMillis) {
+class PeopleDispatcher(
+  private val people: PeopleClient,
+  private val notifier: AppNotifier,
+  private val clock: () -> Long = System::currentTimeMillis,
+  /** F8.126 · Il gestore della Chat, se lo Store ce l'ha: i `messaggio` vanno nella coda di Mail. */
+  private val chat: PeopleChatSink? = null,
+  /**
+   * F8.126c · La notifica di riserva per un messaggio della Chat, **generica**: lo Store può darla nella sua lingua
+   * (D-77, con M-29), sempre senza chi scrive né il testo. Di serie [GENERIC].
+   */
+  private val genericNotice: () -> StoreNotice = { GENERIC },
+) {
+  /** F8.126b · Uno smistamento alla volta: due giri insieme non devono fare due volte la posta delle app. */
+  private val turn = Mutex()
 
   /**
    * Smista le consegne che il ritiro ha lasciato da smistare ([PeopleState.undispatched]), comprese quelle di un giro
    * caduto a metà (un errore alla pagina dopo, la scadenza del campanello, un riavvio dello Store): la posta delle app e
    * la coda si scrivono nello stesso salvataggio (R1). Le consegne di [events] che vengono dal ritiro sono già nella
    * coda, o già smistate da un altro giro: di [events] contano solo quelle oltre il cursore, fatte a mano.
+   *
+   * F8.126b · In tre tempi: (1) cosa c'è da smistare, dallo stato; (2) la Chat, **fuori** dalle serrature delle persone
+   * (il gestore prende la serratura del permesso); (3) la posta delle app e le notifiche, in un salvataggio solo. Una cosa
+   * che il gestore non può ancora scrivere ([ChatSinkResult.NOT_READY]) resta da smistare, tutta (anche la sua parte per
+   * le app), e passa al giro dopo.
    */
-  suspend fun dispatch(events: List<PeopleEvent>): Set<String> {
+  suspend fun dispatch(events: List<PeopleEvent>): Set<String> = turn.withLock {
     val apps = LinkedHashSet<String>()
     val notices = ArrayList<StoreNotice>()
+    val plan = people.view { st ->
+      val todo = st.undispatched.toList() + events.filter { it.n > st.cursor && it !in st.undispatched }
+      Plan(todo, todo.filter { it is PeopleEvent.Message && chatFor(st, it) }.toSet())
+    }
+    // Niente da smistare: nessun salvataggio (con una rubrica grande ogni giro a vuoto riscriverebbe lo stato intero).
+    if (plan.todo.isEmpty()) return@withLock emptySet()
+    val results = HashMap<PeopleEvent, ChatSinkResult>()
+    val sink = chat
+    if (sink != null) for (e in plan.todo) {
+      val r = try {
+        when (e) {
+          is PeopleEvent.Message -> if (e in plan.chat) sink.message(e) else null
+          is PeopleEvent.MyCopy, is PeopleEvent.MyRead, is PeopleEvent.Unknown, is PeopleEvent.TooNew -> sink.mine(e)
+          else -> null
+        }
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Exception) {
+        ChatSinkResult.NOT_READY
+      }
+      if (r != null) results[e] = r
+    }
     people.edit { st ->
-      val todo = st.undispatched.toList() + events.filter { it.n > st.cursor }
-      st.undispatched.clear()
-      for (e in todo) when (e) {
-        is PeopleEvent.Message -> handleMessage(st, e, apps, notices)
-        is PeopleEvent.FromMyDevices -> {
-          val address = (e.payload["address"] as? JsonPrimitive)?.content
-          val title = (e.payload["title"] as? JsonPrimitive)?.content?.takeIf { it.isNotEmpty() } ?: "Una pagina dal tuo dispositivo"
-          notices += StoreNotice(title, address ?: "Tocca per aprire", address)
+      for (e in plan.todo) {
+        if (results[e] == ChatSinkResult.NOT_READY) {
+          if (e !in st.undispatched) st.undispatched += e
+          continue
         }
-        // Una richiesta già accettata, ignorata o bloccata nel frattempo non si annuncia più.
-        is PeopleEvent.Request -> if (st.requests.containsKey(e.n)) {
-          notices += StoreNotice("${e.request.card.name} vuole aggiungerti", e.request.greeting.ifEmpty { "Apri Persone per accettare" })
+        // Già smistata da un altro giro (un altro smistatore sullo stesso cliente): non si rifà.
+        if (!st.undispatched.remove(e) && e.n <= st.cursor) continue
+        when (e) {
+          is PeopleEvent.Message -> handleMessage(st, e, results[e], apps, notices)
+          is PeopleEvent.FromMyDevices -> {
+            val address = (e.payload["address"] as? JsonPrimitive)?.content
+            val title = (e.payload["title"] as? JsonPrimitive)?.content?.takeIf { it.isNotEmpty() } ?: "Una pagina dal tuo dispositivo"
+            notices += StoreNotice(title, address ?: "Tocca per aprire", address)
+          }
+          // Una richiesta già accettata, ignorata o bloccata nel frattempo non si annuncia più.
+          is PeopleEvent.Request -> if (st.requests.containsKey(e.n)) {
+            notices += StoreNotice("${e.request.card.name} vuole aggiungerti", e.request.greeting.ifEmpty { "Apri Persone per accettare" })
+          }
+          is PeopleEvent.TooNew -> notices += StoreNotice("Ti hanno mandato qualcosa", "Aggiorna Pampa Store per vederlo")
+          else -> Unit
         }
-        is PeopleEvent.TooNew -> notices += StoreNotice("Ti hanno mandato qualcosa", "Aggiorna Pampa Store per vederlo")
-        else -> Unit
       }
     }
     for (app in apps) if (!notifier.notifyApp(app, AccountProtocol.What.SHARE)) {
       // L'app non c'è: la notifica la fa lo Store, con lo stesso testo (T21), e «Installa e apri» sta nella card.
       notices += StoreNotice("Hai ricevuto qualcosa", "Si apre con un'app che non hai ancora: aprila dallo Store", app = app)
     }
-    for (n in notices) notifier.show(n)
-    return apps
+    for (n in notices.distinct()) notifier.show(n)
+    apps
   }
 
-  private fun handleMessage(st: PeopleState, e: PeopleEvent.Message, apps: MutableSet<String>, notices: MutableList<StoreNotice>) {
+  /**
+   * F8.126b · Smista solo ciò che è rimasto da smistare, senza un ritiro: allo sblocco, a un avvio, quando la persona o
+   * l'account tornano pronti. Serve anche col server vuoto.
+   */
+  suspend fun dispatchPending(): Set<String> = dispatch(emptyList())
+
+  private class Plan(val todo: List<PeopleEvent>, val chat: Set<PeopleEvent>)
+
+  /** Il messaggio [e] va anche alla Chat? Non da chi è bloccato, e non una cosa nascosta con «Non mostrare più». */
+  private fun chatFor(st: PeopleState, e: PeopleEvent.Message): Boolean {
+    val p = e.payload
+    val contact = st.contacts[e.code]
+    val member = e.group?.let { st.groups[it]?.members?.get(e.code) }
+    val mailbox = member?.mailbox ?: contact?.card?.mailbox
+    if (mailbox != null && mailbox in st.blocked) return false
+    return when ((p["t"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content) {
+      "messaggio", "letta" -> true
+      "condivisione", "risposta" -> {
+        val app = (p["app"] as? JsonPrimitive)?.content ?: return false
+        "$app|${e.code}" !in st.mutedInApps
+      }
+      else -> false
+    }
+  }
+
+  private fun handleMessage(st: PeopleState, e: PeopleEvent.Message, result: ChatSinkResult?, apps: MutableSet<String>, notices: MutableList<StoreNotice>) {
     val p = e.payload
     fun s(k: String) = (p[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
     val contact = st.contacts[e.code]
@@ -132,6 +244,7 @@ class PeopleDispatcher(private val people: PeopleClient, private val notifier: A
         val id = s("id") ?: e.messageId
         if (st.inbox.any { it.id == id && it.from == e.code }) return
         st.inbox += InboxItem(id, app, e.code, s("kind") ?: "copy", s("title").orEmpty(), wrap(s("payload")), clock(), e.thread)
+        // F8.126 · Una cosa nascosta con «Non mostrare più» non compare nemmeno in Chat (la card l'ha già scritta il gestore).
         if ("$app|${e.code}" !in st.mutedInApps) apps += app
       }
       "risposta" -> {
@@ -140,7 +253,12 @@ class PeopleDispatcher(private val people: PeopleClient, private val notifier: A
         st.inbox += InboxItem(e.messageId, app, e.code, "reply", "", wrap(s("text")?.let { buildJsonObject { put("text", it) }.toString() }), clock(), e.thread, inReplyTo = item)
         apps += app
       }
-      "messaggio" -> notices += StoreNotice(sender, s("text") ?: "Ti ha scritto", app = "dev.pampa.mail")
+      // F8.126b · Con la Chat nello Store la notifica di riserva è **sempre generica**: né chi scrive né il testo, che
+      // siano o no dati il sì, il telefono bloccato o un gruppo (§ 5.2). Senza la Chat, quella di sempre.
+      "messaggio" -> when {
+        chat == null -> notices += StoreNotice(sender, s("text") ?: "Ti ha scritto", app = MAIL)
+        result != ChatSinkResult.MAIL -> notices += genericNotice()
+      }
       // M-44 · `file` e `letta` li prende Mail (M-21); i tipi sconosciuti arrivano come `PeopleEvent.Unknown`. Mai più
       // una notifica dello Store per ogni busta.
       else -> Unit
@@ -148,6 +266,13 @@ class PeopleDispatcher(private val people: PeopleClient, private val notifier: A
   }
 
   private fun wrap(payload: String?): JsonObject = buildJsonObject { put("json", payload ?: "{}") }
+
+  companion object {
+    private const val MAIL = "dev.pampa.mail"
+
+    /** F8.126b · La notifica di riserva dello Store per un messaggio della Chat: generica, senza nome e senza testo. */
+    val GENERIC: StoreNotice = StoreNotice("Hai un messaggio nuovo", "Apri Pampa Mail per leggerlo", app = MAIL)
+  }
 }
 
 /**

@@ -803,8 +803,62 @@ internal enum class FluidMenuPlacement {
 }
 
 /**
- * Il rettangolo del pannello, puro: largo [width] (mai oltre lo spazio fra i margini), alto [height],
- * col centro orizzontale il piu' vicino possibile all'ancora e sempre dentro i margini dell'host.
+ * L'area sicura dell'host (F8.129, M-124): la finestra tolte barra di stato, barra di navigazione e ritagli
+ * (`WindowInsets.safeDrawing`), sempre tenuta dentro `[0, host.width] × [0, host.height]` e mai invertita.
+ * Senza inset (tutti zero) coincide al bit con `Rect(Offset.Zero, host)`. Pura.
+ */
+internal fun fluidMenuSafeArea(
+  host: Size,
+  left: Float,
+  top: Float,
+  right: Float,
+  bottom: Float,
+): Rect {
+  val l = left.coerceIn(0f, host.width)
+  val r = (host.width - right.coerceAtLeast(0f)).coerceIn(l, host.width)
+  val t = top.coerceIn(0f, host.height)
+  val b = (host.height - bottom.coerceAtLeast(0f)).coerceIn(t, host.height)
+  return Rect(l, t, r, b)
+}
+
+/**
+ * L'area sicura di un host che puo' coprire solo una parte della finestra (es. un palco della galleria per
+ * `FluidMorphMenuHost`): riporta gli inset della finestra nelle coordinate locali dell'host. Pura.
+ */
+internal fun fluidMenuHostSafeArea(
+  host: Size,
+  hostInWindow: Offset,
+  windowSize: Size,
+  left: Float,
+  top: Float,
+  right: Float,
+  bottom: Float,
+): Rect {
+  val localLeft = (left - hostInWindow.x).coerceAtLeast(0f)
+  val localTop = (top - hostInWindow.y).coerceAtLeast(0f)
+  val localRight = if (windowSize.width > 0f) {
+    (hostInWindow.x + host.width - (windowSize.width - right)).coerceAtLeast(0f)
+  } else {
+    right.coerceAtLeast(0f)
+  }
+  val localBottom = if (windowSize.height > 0f) {
+    (hostInWindow.y + host.height - (windowSize.height - bottom)).coerceAtLeast(0f)
+  } else {
+    bottom.coerceAtLeast(0f)
+  }
+  return fluidMenuSafeArea(host, localLeft, localTop, localRight, localBottom)
+}
+
+/**
+ * Il rettangolo del pannello, puro: largo [width] (mai oltre lo spazio fra i margini dell'area sicura), alto al piu'
+ * [height], col centro orizzontale il piu' vicino possibile all'ancora e sempre dentro i margini di [safeArea].
+ *
+ * F8.129 (M-124, M-133):
+ * - [safeArea] di serie e' l'intero [host] (al bit come prima senza inset); con `WindowInsets.safeDrawing` il pannello
+ *   non entra mai nella barra di stato ne' in quella di navigazione;
+ * - per [FluidMenuPlacement.BesideAnchor], quando il pannello intero non ci sta ne' sotto ne' sopra l'ancora (telefono
+ *   in orizzontale, o riga molto alta al 200%), prova prima di lato (destra o sinistra se c'e' spazio libero) e poi si
+ *   restringe nello spazio libero sopra o sotto se ospita almeno [minScrollHeightPx] (scorrendo dentro).
  */
 internal fun solveFluidMenuPanel(
   anchor: Rect,
@@ -814,31 +868,75 @@ internal fun solveFluidMenuPanel(
   gapPx: Float,
   marginPx: Float,
   placement: FluidMenuPlacement,
+  safeArea: Rect = Rect(Offset.Zero, host),
+  minScrollHeightPx: Float = 0f,
 ): Rect {
-  val w = width.coerceAtMost((host.width - marginPx * 2f).coerceAtLeast(1f))
-  val left = (anchor.center.x - w / 2f).coerceIn(marginPx, (host.width - marginPx - w).coerceAtLeast(marginPx))
-  val maxTop = (host.height - marginPx - height).coerceAtLeast(marginPx)
-  val top = when (placement) {
+  val minLeft = safeArea.left + marginPx
+  val maxRight = (safeArea.right - marginPx).coerceAtLeast(minLeft + 1f)
+  val minTop = safeArea.top + marginPx
+  val maxBottom = (safeArea.bottom - marginPx).coerceAtLeast(minTop + 1f)
+  val w = width.coerceAtMost((maxRight - minLeft).coerceAtLeast(1f))
+  val maxLeft = (maxRight - w).coerceAtLeast(minLeft)
+  val left = (anchor.center.x - w / 2f).coerceIn(minLeft, maxLeft)
+  val h = height.coerceAtMost((maxBottom - minTop).coerceAtLeast(1f))
+  val maxTop = (maxBottom - h).coerceAtLeast(minTop)
+  return when (placement) {
     FluidMenuPlacement.AboveOrBelow -> {
-      val fitsAbove = anchor.top - gapPx - height >= marginPx
-      if (fitsAbove) anchor.top - gapPx - height else (anchor.bottom + gapPx).coerceAtMost(maxTop)
+      val fitsAbove = anchor.top - gapPx - h >= minTop
+      val top = if (fitsAbove) anchor.top - gapPx - h else (anchor.bottom + gapPx).coerceIn(minTop, maxTop)
+      Rect(left, top, left + w, top + h)
     }
 
     FluidMenuPlacement.OverAnchor -> {
       // Il bordo da cui il pannello si allontana resta fermo: il tasto non salta nel fotogramma in
       // cui si apre. Verso il basso se ci sta, se no verso l'alto dal bordo basso dell'ancora.
-      val fitsDown = anchor.top + height <= host.height - marginPx
-      if (fitsDown) anchor.top.coerceAtLeast(marginPx) else (anchor.bottom - height).coerceIn(marginPx, maxTop)
+      // Se l'ancora e' una barra vicina alla barra di stato (oltre `safeArea.top` ma entro `marginPx`)
+      // resta ancorata al proprio bordo finche' non invade la barra di stato o di navigazione.
+      val topFloor = maxOf(marginPx, safeArea.top)
+      val bottomCeiling = minOf(host.height - marginPx, safeArea.bottom)
+      val fitsDown = anchor.top >= topFloor && anchor.top + h <= maxBottom
+      val top = when {
+        fitsDown -> anchor.top
+        anchor.bottom <= bottomCeiling && anchor.bottom - h >= minTop -> anchor.bottom - h
+        anchor.top + h <= maxBottom -> anchor.top.coerceIn(minTop, maxTop)
+        else -> (anchor.bottom - h).coerceIn(minTop, maxTop)
+      }
+      Rect(left, top, left + w, top + h)
     }
 
     FluidMenuPlacement.BesideAnchor -> {
-      val spaceBelow = host.height - anchor.bottom - gapPx - marginPx
-      val spaceAbove = anchor.top - gapPx - marginPx
-      val below = height <= spaceBelow || spaceBelow >= spaceAbove
-      if (below) (anchor.bottom + gapPx).coerceAtMost(maxTop) else (anchor.top - gapPx - height).coerceAtLeast(marginPx)
+      val spaceBelow = maxBottom - anchor.bottom - gapPx
+      val spaceAbove = anchor.top - gapPx - minTop
+      if (h <= spaceBelow || h <= spaceAbove) {
+        val below = h <= spaceBelow || spaceBelow >= spaceAbove
+        val top = if (below) (anchor.bottom + gapPx).coerceIn(minTop, maxTop) else (anchor.top - gapPx - h).coerceIn(minTop, maxTop)
+        Rect(left, top, left + w, top + h)
+      } else {
+        val spaceRight = maxRight - anchor.right - gapPx
+        val spaceLeft = anchor.left - gapPx - minLeft
+        if (w <= spaceRight || w <= spaceLeft) {
+          val sideLeft = if (w <= spaceRight && (spaceRight >= spaceLeft || w > spaceLeft)) {
+            (anchor.right + gapPx).coerceIn(minLeft, maxLeft)
+          } else {
+            (anchor.left - gapPx - w).coerceIn(minLeft, maxLeft)
+          }
+          val sideTop = (anchor.center.y - h / 2f).coerceIn(minTop, maxTop)
+          Rect(sideLeft, sideTop, sideLeft + w, sideTop + h)
+        } else {
+          val bestVertical = maxOf(spaceBelow, spaceAbove)
+          if (minScrollHeightPx > 0f && bestVertical >= minScrollHeightPx) {
+            val clippedH = bestVertical.coerceAtMost(h)
+            val top = if (spaceBelow >= spaceAbove) anchor.bottom + gapPx else anchor.top - gapPx - clippedH
+            Rect(left, top, left + w, top + clippedH)
+          } else {
+            val below = spaceBelow >= spaceAbove
+            val top = if (below) (anchor.bottom + gapPx).coerceIn(minTop, maxTop) else (anchor.top - gapPx - h).coerceIn(minTop, maxTop)
+            Rect(left, top, left + w, top + h)
+          }
+        }
+      }
     }
   }
-  return Rect(left, top, left + w, top + height)
 }
 
 /**
@@ -871,6 +969,14 @@ internal fun fluidMenuDropSeed(
 ): Rect {
   val d = diameterPx.coerceAtMost(row.minDimension.coerceAtLeast(1f))
   val r = d / 2f
+  val sharesVertical = panel.top < row.bottom && panel.bottom > row.top
+  if (sharesVertical && (panel.left >= row.right - 0.5f || panel.right <= row.left + 0.5f)) {
+    val minY = row.top + r
+    val maxY = (row.bottom - r).coerceAtLeast(minY)
+    val y = row.center.y.coerceIn(minY, maxY)
+    val left = if (panel.left >= row.right - 0.5f) row.right - overlapPx else row.left + overlapPx - d
+    return Rect(left, y - r, left + d, y + r)
+  }
   val minX = row.left + r
   val maxX = (row.right - r).coerceAtLeast(minX)
   val x = (touchX ?: row.center.x).coerceIn(minX, maxX)
@@ -901,10 +1007,17 @@ private fun fluidMenuScaledFrame(panel: Rect, pivot: Offset, scale: Float): Rect
   )
 
 /** Il punto del pannello piu' vicino all'ancora: il perno della crescita del menu contestuale. */
-internal fun fluidMenuPivot(panel: Rect, anchor: Rect): Offset = Offset(
-  anchor.center.x.coerceIn(panel.left, panel.right),
-  if (panel.center.y >= anchor.center.y) panel.top else panel.bottom,
-)
+internal fun fluidMenuPivot(panel: Rect, anchor: Rect): Offset {
+  val sharesVertical = panel.top < anchor.bottom && panel.bottom > anchor.top
+  return when {
+    sharesVertical && panel.left >= anchor.right - 0.5f -> Offset(panel.left, anchor.center.y.coerceIn(panel.top, panel.bottom))
+    sharesVertical && panel.right <= anchor.left + 0.5f -> Offset(panel.right, anchor.center.y.coerceIn(panel.top, panel.bottom))
+    else -> Offset(
+      anchor.center.x.coerceIn(panel.left, panel.right),
+      if (panel.center.y >= anchor.center.y) panel.top else panel.bottom,
+    )
+  }
+}
 
 internal val FluidMenuPanelWidth = 252.dp
 

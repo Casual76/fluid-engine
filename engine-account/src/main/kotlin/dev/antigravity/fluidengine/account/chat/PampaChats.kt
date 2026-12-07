@@ -251,28 +251,33 @@ class PampaChats(
     }
   }
 
-  // ── I gruppi (capacità chat.groups) · PROVVISORI, D-75 ─────────────────────────────────────────────────────────
+  // ── I gruppi (capacità chat.groups) · § 3.8, M-121 ─────────────────────────────────────────────────────────────
 
-  /** **Provvisorio** (D-75). Crea un gruppo; [op] è il nome del gesto, scelto da Mail: ripetuto, non crea un secondo gruppo. */
+  /** Crea un gruppo; [op] è il nome del gesto, scelto da Mail: ripetuto, non crea un secondo gruppo. */
   suspend fun groupCreate(op: String, name: String): ChatResult<String> =
     call(ChatWire.GROUP_CREATE, buildJsonObject { put("op", op); put("name", name) }) { it.str("cid") }
 
-  /** **Provvisorio**. Invita dei contatti: parte un invito nella conversazione a due con ciascuno. */
+  /** Invita dei contatti: parte un invito nella conversazione a due con ciascuno. */
   suspend fun groupInvite(cid: String, pids: List<String>): ChatResult<Unit> =
     call(ChatWire.GROUP_INVITE, buildJsonObject { put("cid", cid); putJsonArray("pids") { pids.forEach { add(JsonPrimitive(it)) } } }) { }
 
-  /** **Provvisorio**. Il testo del QR del gruppo, valido 24 ore. */
+  /** Il testo del QR del gruppo, valido 24 ore. */
   suspend fun groupQr(cid: String): ChatResult<String> = call(ChatWire.GROUP_QR, buildJsonObject { put("cid", cid) }) { it.str("qr") }
 
-  /** **Provvisorio**. Chiede di entrare, col testo di un QR o con l'[invite] opaco di un invito ricevuto. */
+  /** Chiede di entrare, col testo di un QR o con l'[invite] opaco di un invito ricevuto. */
   suspend fun groupJoin(qr: String? = null, invite: String? = null): ChatResult<Unit> =
     call(ChatWire.GROUP_JOIN, buildJsonObject { qr?.let { put("qr", it) }; invite?.let { put("invite", it) } }) { }
 
-  /** **Provvisorio**. Chi ha chiesto di entrare, a pagine. */
+  /** Chi ha chiesto di entrare, a pagine (anche le richieste inoltrate dagli altri amministratori). */
   suspend fun groupPending(cid: String, after: String? = null): ChatResult<ChatJoinPage> =
     call(ChatWire.GROUP_PENDING, buildJsonObject { put("cid", cid); after?.let { put("after", it) } }, ChatJson::joins)
 
-  /** **Provvisorio**. Ogni gesto di gestione è una proposta con un nome [op]: ripetuta, non si fa due volte. */
+  /**
+   * I gesti di gestione (§ 1.5): **ogni amministratore** li fa da sé, col nome [op] scelto da Mail (ripetuto con lo
+   * stesso corpo, non si fa due volte). Rispondono [ChatGroupChange.PENDING] (l'esito arriva con le voci `done` o
+   * `refused` dello stesso `op`) o [ChatGroupChange.DONE]; i «no» subito sono [ChatRefusal.NOT_ADMIN],
+   * [ChatRefusal.PROTECTED], [ChatRefusal.TOO_MANY], [ChatRefusal.LAST_ADMIN].
+   */
   suspend fun groupApprove(cid: String, op: String, joinIds: List<String>): ChatResult<ChatGroupChange> =
     groupChange(ChatWire.GROUP_APPROVE, cid, op) { putJsonArray("joinIds") { joinIds.forEach { add(JsonPrimitive(it)) } } }
 
@@ -282,13 +287,23 @@ class PampaChats(
   suspend fun groupAdmin(cid: String, op: String, pid: String, on: Boolean): ChatResult<ChatGroupChange> =
     groupChange(ChatWire.GROUP_ADMIN, cid, op) { put("pid", pid); put("on", on) }
 
-  suspend fun groupHolder(cid: String, op: String, pid: String): ChatResult<ChatGroupChange> =
-    groupChange(ChatWire.GROUP_HOLDER, cid, op) { put("pid", pid) }
+  /**
+   * Passa la protezione all'amministratore [pid], o la spegne con `null` (F7.1f). Solo il protetto: altrimenti, o con la
+   * protezione già spenta, [ChatRefusal.PROTECTED]; un [pid] che non è amministratore è [ChatRefusal.BAD_REQUEST].
+   */
+  suspend fun groupProtect(cid: String, op: String, pid: String?): ChatResult<ChatGroupChange> =
+    groupChange(ChatWire.GROUP_PROTECT, cid, op) { put("pid", pid) }
 
   suspend fun groupRename(cid: String, op: String, name: String): ChatResult<ChatGroupChange> =
     groupChange(ChatWire.GROUP_RENAME, cid, op) { put("name", name) }
 
-  suspend fun groupLeave(cid: String): ChatResult<Unit> = call(ChatWire.GROUP_LEAVE, buildJsonObject { put("cid", cid) }) { }
+  /**
+   * Esce dal gruppo: da subito fuori su questo telefono. [successor] è il successore scelto (F7.1g): se chi esce è
+   * l'ultimo amministratore (o restano solo amministratori `gone`), l'atto lo nomina; se chi esce è il protetto, col
+   * [successor] nomina, passaggio della protezione e uscita stanno in un atto solo («Nomina e passa», § 3.8 punto 4 bis).
+   */
+  suspend fun groupLeave(cid: String, successor: String? = null): ChatResult<Unit> =
+    call(ChatWire.GROUP_LEAVE, buildJsonObject { put("cid", cid); successor?.let { put("successor", it) } }) { }
 
   private suspend fun groupChange(method: String, cid: String, op: String, extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
     call(method, buildJsonObject { put("cid", cid); put("op", op); extra() }) { ChatGroupChange.of(it.strOrNull("state")) ?: throw ChatJson.Malformed("state") }

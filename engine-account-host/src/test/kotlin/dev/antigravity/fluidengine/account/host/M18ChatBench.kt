@@ -38,7 +38,7 @@ internal const val SIGNED_STRANGER = "dev.pampa.nuova"
 internal val CHAT_METHODS: Map<String, List<String>> = mapOf(
   AccountChatCapabilities.CHAT to listOf("hello", "settings", "contacts", "pull", "ack", "alert", "send", "read", "attach", "detach", "wipe.done").map { "chat.$it" },
   AccountChatCapabilities.FILES to listOf("prepare", "commit", "cancel", "fetch", "open", "done", "status").map { "chat.file.$it" },
-  AccountChatCapabilities.GROUPS to listOf("create", "invite", "qr", "join", "pending", "approve", "remove", "admin", "holder", "rename", "leave").map { "chat.group.$it" },
+  AccountChatCapabilities.GROUPS to listOf("create", "invite", "qr", "join", "pending", "approve", "remove", "admin", "protect", "rename", "leave").map { "chat.group.$it" },
   AccountChatCapabilities.LIVE to listOf("chat.typing", "chat.live"),
   AccountChatCapabilities.SEAL to listOf("begin", "enter", "open", "forget", "remove").map { "chat.seal.$it" },
   AccountChatCapabilities.BACKUP to listOf("put", "commit", "list", "get").map { "chat.backup.$it" },

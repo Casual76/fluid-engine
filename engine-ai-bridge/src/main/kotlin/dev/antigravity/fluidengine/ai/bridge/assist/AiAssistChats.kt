@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -59,11 +60,17 @@ data class AiAssistChatRecord(
    * un file, e un file non ci entra. E' pronta quando PampAI ha dato la prima domanda al modello.
    */
   val text: Boolean = false,
+  /**
+   * F8.123b (M-15): la chat ha avuto una domanda **non fidata** (un allegato o un testo di una mail ricevuta). Il segno
+   * resta: ogni domanda dopo, nella stessa chat, e' non fidata anche se l'app non lo dice, anche dopo un riavvio. PampAI lo
+   * salva nel suo registro (fa parte di `AiAssistExecutor.untrustedContract`).
+   */
+  val untrusted: Boolean = false,
 ) {
   /** La copia c'era ed e' stata tolta (i 30 giorni dall'ultima domanda). */
   val fileExpired: Boolean get() = ready && file == null && fileRemovedAtMillis != null
 
-  override fun toString(): String = "AiAssistChatRecord(ready=$ready, text=$text, file=$file, questions=$questions)"
+  override fun toString(): String = "AiAssistChatRecord(ready=$ready, text=$text, untrusted=$untrusted, file=$file, questions=$questions)"
 }
 
 /**
@@ -108,6 +115,7 @@ interface AiAssistFileStorage {
   fun newTemp(): File
   /** Sposta [temp] fra le copie tenute e ne da' il percorso. */
   fun keep(temp: File): File
+  /** Toglie la copia; se esiste ancora, deve lanciare, così l'ospite conserva il percorso e riprova. */
   fun delete(path: String)
   /** Toglie tutti i temporanei rimasti (all'avvio di PampAI). */
   fun cleanTemps()
@@ -138,8 +146,9 @@ class DirectoryAiAssistFileStorage(private val root: File) : AiAssistFileStorage
 
   override fun delete(path: String) {
     val f = File(path)
-    // Solo dentro lo spazio delle copie.
-    if (f.canonicalPath.startsWith(root.canonicalPath + File.separator)) f.delete()
+    // Solo dentro lo spazio delle copie. Un file già assente conta come cancellato.
+    if (!f.canonicalPath.startsWith(root.canonicalPath + File.separator)) throw IOException("Copia fuori dalla cartella")
+    Files.deleteIfExists(f.toPath())
   }
 
   override fun cleanTemps() {
@@ -240,6 +249,17 @@ class AiAssistChatQueue {
       onQueued()
       mutex.lock()
     }
+    try {
+      return block()
+    } finally {
+      mutex.unlock()
+    }
+  }
+
+  /** La pulizia può aspettare il prossimo passaggio se la chat è occupata. */
+  internal fun <T> tryWithChat(chatId: String, block: () -> T): T? {
+    val mutex = locks.getOrPut(chatId) { Mutex() }
+    if (!mutex.tryLock()) return null
     try {
       return block()
     } finally {

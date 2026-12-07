@@ -1609,7 +1609,7 @@ private class DrawBackdropNode(
             return settled
         }
         if (commit) nativeRoleCeiling = 1f
-        // Il bordo di scroll mantiene la risoluzione scelta da F7.4. Si alleggerisce la passata.
+        // Il bordo di scroll mantiene la risoluzione scelta da F7.4 e, da F8.127, le due passate.
         if ((effects as? ScrollEdgeBackdropEffects)?.preservesRoleScale == true || !large(width, height)) return local
         val level = renderState.optics
         if (level == GlassOptics.Full && recordedOptics == level) return local

@@ -27,7 +27,8 @@ class FakeChatClock(start: Long = START) {
   fun advanceHours(h: Long) = advance(h * 3_600_000)
   fun advanceDays(d: Long) = advance(d * DAY)
 
-  internal fun onTick(listener: () -> Unit) {
+  /** Chi vuole sapere quando l'orologio va avanti (lo Store sotto prova fa scadere quello che deve). */
+  fun onTick(listener: () -> Unit) {
     listeners += listener
   }
 
@@ -48,7 +49,11 @@ class ChatGate {
   /** Aspetta che una chiamata sia arrivata al cancello (al più [seconds]). */
   fun awaitEntered(seconds: Long = 5): Boolean = entered.await(seconds, TimeUnit.SECONDS)
 
-  internal fun pass() {
+  /**
+   * La chiamata arriva al cancello e aspetta che la prova lo apra. La chiama lo Store sotto prova nel punto del guasto
+   * (F8.126: pubblica, perché anche il gestore vero di un altro modulo ci passa).
+   */
+  fun pass() {
     entered.countDown()
     check(latch.await(20, TimeUnit.SECONDS)) { "il cancello non si è aperto" }
   }
@@ -151,8 +156,19 @@ interface ChatScene {
   fun addContact(name: String, verified: Boolean = false): String
   /** La conversazione a due con [pid]. */
   fun cidOf(pid: String): String
-  /** Un gruppo coi miei contatti [members] (provvisorio): ridà il `cid`. [holderIsMe]: il titolare sono io. */
-  fun addGroup(name: String, members: List<String>, holderIsMe: Boolean = true): String
+  /**
+   * Un gruppo coi miei contatti [members] (§ 3.8): ridà il `cid`. [iAmAdmin]: sono amministratore; [otherAdmins]: gli
+   * altri amministratori (fra i [members]). [protectedPid] è il protetto: [ChatRef.ME] (di serie) vuol dire il creatore,
+   * cioè io se sono amministratore, altrimenti il primo degli altri; `null` = protezione spenta. Senza me né altri
+   * amministratori, il primo dei [members] lo è.
+   */
+  fun addGroup(
+    name: String,
+    members: List<String>,
+    iAmAdmin: Boolean = true,
+    otherAdmins: List<String> = emptyList(),
+    protectedPid: String? = ChatRef.ME,
+  ): String
 
   // ── Gli arrivi ──────────────────────────────────────────────────────────────────────────────────────────────────
   /** Un messaggio in arrivo da [from] in [cid]: ridà il `mid`. [at] è l'ora di chi scrive. */
@@ -217,19 +233,50 @@ interface ChatScene {
   /** Lo Store perde le buste della coda in uscita (ucciso dopo «in coda»). */
   fun loseOutbox()
 
-  // ── I gruppi · PROVVISORI (D-75) ────────────────────────────────────────────────────────────────────────────────
+  // ── I gruppi (§ 3.8, M-121) ─────────────────────────────────────────────────────────────────────────────────────
   /** Un fatto del gruppo con la revisione [rev]: uno stato più vecchio di quello che c'è si ignora. */
   fun groupEvent(cid: String, event: String, rev: Long, who: String? = null, target: String? = null, name: String? = null)
-  /** Mi tolgono dal gruppo: dopo, più niente da quel gruppo. */
+  /**
+   * Mi tolgono dal gruppo (un altro amministratore): voce `removed` con `until`, l'uscita è da confermare per 7 giorni
+   * e le voci del gruppo stanno da parte. Alla scadenza un secondo `removed` senza `until`: fuori per sempre.
+   */
   fun removedFromGroup(cid: String)
-  /** Il titolare decide una proposta [op]. */
-  fun holderDecides(cid: String, op: String, accept: Boolean)
-  /** La gestione del gruppo si ferma (decisione 5) o riparte. */
+  /** L'atto che mi toglieva non vale: voce `restored`, il gruppo torna coi messaggi tenuti da parte. Dopo la scadenza, niente. */
+  fun restoredToGroup(cid: String)
+  /** La gestione aspetta un amministratore (`paused`, `managing.why: "admins"`) o riparte (`resumed`). */
   fun groupPaused(cid: String, paused: Boolean)
   /** Un membro viene tolto (da un altro amministratore). */
   fun removeMember(cid: String, pid: String)
   /** Qualcuno chiede di entrare: ridà il `joinId`. */
   fun joinRequest(cid: String, name: String): String
+  /** Un altro amministratore nomina o toglie [pid] ([ChatRef.ME] per me). Al protetto il ruolo lo toglie solo lui. */
+  fun setAdmin(cid: String, pid: String, on: Boolean)
+  /** Il protetto passa la protezione a [to] (che diventa amministratore), o la spegne con `null`. */
+  fun passProtection(cid: String, to: String?)
+  /** Il server mi vede amministratore, o no (§ 3.8 punto 3 bis): `integrity` `server`, i gesti aspettano. */
+  fun serverSeesMeAdmin(cid: String, on: Boolean)
+  /** I prossimi [times] tentativi di scrivere nella fila trovano un conflitto: a 5 di fila il gesto è `refused` `conflict`. */
+  fun groupConflicts(cid: String, times: Int)
+  /** [by] rifà la riga di gettone di [row] ([ChatRef.ME] = la mia): solo io, per la mia riga, ho la voce con `who`. */
+  fun tokenSpoiled(cid: String, by: String, row: String)
+  /** Un atto di [by] che non torna, visto da tutti: `integrity` `act` con `who`. */
+  fun actRejected(cid: String, by: String)
+  /** Due file: [proven] le prova (`forked`, la gestione si ferma), altrimenti la fila non si aggiorna (`stuck`). */
+  fun groupSplit(cid: String, proven: Boolean)
+  /** La chiave aspetta di essere cambiata dopo l'uscita di un amministratore (`managing.why: "rotation"`). */
+  fun rotationPending(cid: String, on: Boolean)
+  /** La ripresa dopo una lunga assenza (via (B), § 3.8 punto 17 bis): `changed`, lo stato è da confermare. */
+  fun groupChanged(cid: String)
+  /** Lo stato da confermare è confermato: la gestione riparte (`resumed`), i gesti partono. */
+  fun groupConfirmed(cid: String)
+  /** La base della ripresa si butta: `integrity` `act`, di nuovo `changed`, e lo stato riletto dalla fila. */
+  fun groupBaseDiscarded(cid: String)
+  /** Sono entrato in un gruppo di [admins] (fra i [members]): voce `joined`; con [confirm] lo stato è da confermare. Ridà il `cid`. */
+  fun joinedGroup(name: String, members: List<String>, admins: List<String>, confirm: Boolean): String
+  /** Il mio ingresso non è valido (§ 3.8 punto 8): `integrity` `join`, il gruppo esce dalla rubrica. */
+  fun joinRefused(cid: String)
+  /** La fila del gruppo non si legge più: un gesto che aspetta finirà `refused` con `unknown`. */
+  fun filaLost(cid: String)
 
   // ── I sigilli ───────────────────────────────────────────────────────────────────────────────────────────────────
   /** L'altra persona propone il sigillo con [word]: ridà `s`. */
@@ -277,4 +324,9 @@ interface ChatScene {
   val pending: Int
   /** I `sigillo-ok` mandati e le proposte rimandate (`ok:<s>`, `proposta:<s>`). */
   val sealLog: List<String>
+  /**
+   * Gli atti di gruppo scritti nella fila, uno per riga: `<cid>|<cosa>` (`renamed:`, `admin:<pid>`, `nomina:<pid>,
+   * protezione:<pid>,esce` per «Nomina e passa», `gettone:<pid>` per la riga rifatta).
+   */
+  val groupActs: List<String>
 }

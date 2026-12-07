@@ -102,8 +102,12 @@ class FluidScrollEdgeLeversTest {
     assertTrue(withoutHold >= 55)
   }
 
+  /**
+   * F8.127: la sola verticale (velo intero, sfocatura in una direzione sola) resta per la leva di misura e basta. La resa
+   * della striscia, ferma e in moto con ogni ottica, la guarda `F8p127ScrollEdgeBlurTest` nel sample.
+   */
   @Test
-  fun duranteIlMotoRidottoIlBordoMantieneIlVeloConUnaPassata() {
+  fun laSolaVerticaleRestaPerLaLevaDiMisura() {
     assertEquals(2, glassScrollEdgePasses(1f, null, 1f))
     assertEquals(1, glassScrollEdgePasses(1f, null, 1f, singleAxis = true))
     assertEquals(0, glassScrollEdgePasses(0f, null, 1f, singleAxis = true))
@@ -128,6 +132,7 @@ class FluidScrollEdgeLeversTest {
     assertTrue(GlassFieldLevers.edgeHold)
     assertTrue(GlassFieldLevers.edgeLean)
     assertFalse("la metà risoluzione cambia la resa: la sceglie Alessio", GlassFieldLevers.edgeHalf)
+    assertFalse("F8.127: la sola passata verticale in moto è il difetto, solo per misurare", GlassFieldLevers.edgeOneAxis)
     assertEquals(1f, GlassScrollEdgeCaptureScale, 0f)
   }
 

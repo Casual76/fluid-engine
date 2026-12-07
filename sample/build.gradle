@@ -282,6 +282,7 @@ dependencies {
   // Il cancello dell'ospite di engine-ai-bridge (la firma di chi chiama) ha bisogno di Binder e di un
   // PackageManager: lo si prova qui, con Robolectric, e solo nei test (mai nell'APK della galleria).
   testDebugImplementation project(':engine-ai-bridge')
+  testDebugImplementation testFixtures(project(':engine-ai-bridge'))
   // F10.8: due app finte e uno Store finto nello stesso processo, col FluidTheme vero (F10p8SharedThemeTest). Solo nei
   // test: la galleria non usa l'account.
   testDebugImplementation project(':engine-account-host')

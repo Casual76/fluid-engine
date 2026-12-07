@@ -542,17 +542,25 @@ internal fun BackdropEffectScope.glassScrollEdge(
   lean: Boolean = false,
 ) {
   if (!isRuntimeShaderSupported()) return
-  // Per le sessioni sul dispositivo (F6B.15): il colore in cui il bordo scioglie il contenuto, lo scurimento e l'intensità.
-  dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("scrollEdge", state) {
-    "top=$top veil=#${Integer.toHexString(veil.toArgb())} dark=$darkContent amount=$amount size=${size.width}x${size.height}"
-  }
   padding = 0f
   // F7.4: senza niente da mostrare (intensità zero, da una parte e dall'altra del taglio) la striscia esce trasparente
   // comunque; qui lo fa un filtro di colore invece di due passate da 41 letture. Conta per il materiale esportato, che i
   // tasti della barra continuano a campionare anche quando il cancello non disegna il nodo.
+  //
+  // F8.127: la qualità del vetro non tocca la striscia. Da F7.12, mentre la pagina si muoveva con l'ottica ridotta o
+  // protetta (caldo, risparmio energetico, segnali mancanti, fotogrammi lenti), qui si faceva la sola passata verticale:
+  // velo e dissolvenza restavano interi, la sfocatura diventava solo verticale e sul testo e sulle righe, che corrono in
+  // orizzontale, spariva. Le due passate restano anche allora; la sola verticale torna solo con la leva di misura
+  // `FluidF8127EdgeOneAxis` ([GlassFieldLevers.edgeOneAxis]), spenta di serie.
   val quality = this as? GlassRenderQuality
-  val singleAxis = quality?.limitDecorations == true
+  val singleAxis = GlassFieldLevers.edgeOneAxis && quality?.limitDecorations == true
   val passes = if (lean || singleAxis) glassScrollEdgePasses(amount, split, profile.blurShare, singleAxis) else 2
+  // Per le sessioni sul dispositivo (F6B.15): il colore in cui il bordo scioglie il contenuto, lo scurimento e l'intensità;
+  // da F8.127 anche le passate e la qualità del vetro, per vedere che in moto a ottica ridotta restano due.
+  dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("scrollEdge", state) {
+    "top=$top veil=#${Integer.toHexString(veil.toArgb())} dark=$darkContent amount=$amount size=${size.width}x${size.height}" +
+      " passes=$passes moving=${quality?.inMotion} optics=${quality?.optics}"
+  }
   if (passes == 0) {
     renderEffect = scrollEdgeSilentEffect ?: android.graphics.RenderEffect.createColorFilterEffect(
       android.graphics.PorterDuffColorFilter(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.SRC),
@@ -576,7 +584,6 @@ internal fun BackdropEffectScope.glassScrollEdge(
   )
   val shader = obtainEngineShader("GlassEdgeBlur", GlassEdgeBlurSource) ?: return
   if (passes == 1) {
-    // Durante il moto a costo ridotto la verticale conserva sfocatura, velo e dissolvenza.
     // F7.4: un profilo che non sfoca (il bordo in basso, `FadeOnly`) fa la sola seconda passata. La prima, con
     // `blurShare` zero, rende ogni pixel com'era (legge il centro e basta): toglierla non cambia un bit, e risparmia una
     // superficie offscreen larga quanto lo schermo a ogni fotogramma.
@@ -599,6 +606,8 @@ internal fun BackdropEffectScope.glassScrollEdge(
  *   scelgono fra `amount` e il taglio): lo shader darebbe trasparente ovunque (moltiplica l'uscita per `4·a` limitato a
  *   uno), e lo dà un filtro di colore che non legge niente intorno;
  * - **1**: il profilo non sfoca ([blurShare] zero): la sola passata del velo, che con `blurShare` zero legge il centro;
+ *   oppure [singleAxis], che da F8.127 chiede solo la leva di misura `FluidF8127EdgeOneAxis`: la sola verticale, con velo
+ *   e dissolvenza interi e la sfocatura in una direzione sola (è il difetto di F8.127, tenuto per l'A/B sul dispositivo);
  * - **2**: sfocatura orizzontale, poi verticale con velo e dissolvenza, come sempre.
  *
  * Zero è «esattamente zero»: sotto la soglia del cancello ([GlassScrollEdgeOffBelow]) e sopra lo zero la striscia esportata

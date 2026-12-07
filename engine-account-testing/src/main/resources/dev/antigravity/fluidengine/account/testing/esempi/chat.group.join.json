@@ -1,7 +1,7 @@
 {
   "method": "chat.group.join",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "request": {
     "invite": "1u_7Mj76_9jrT8nkw2xiJQ",
     "g": "e1gCaUJz89Q0naG4bmGAlA"

@@ -3,7 +3,7 @@ package dev.antigravity.fluidengine.people.store
 import dev.antigravity.fluidengine.account.crypto.PampaChatIds
 import dev.antigravity.fluidengine.people.Contact
 import dev.antigravity.fluidengine.people.PeopleClient
-import dev.antigravity.fluidengine.people.PeopleState
+import dev.antigravity.fluidengine.people.PeopleSnapshot
 import dev.antigravity.fluidengine.people.PersonLockedException
 
 /**
@@ -28,12 +28,12 @@ class PeopleChatIds(private val people: PeopleClient) {
 
   /** Risoluzione interna nella rubrica, fra i contatti accettati e raggiungibili. */
   fun personForPid(pid: String): Contact? = people.persona.withChatIdSecret { secret ->
-    people.state.chatContacts().firstOrNull { PampaChatIds.pid(secret, it.card.root) == pid }
+    people.snapshot().chatContacts().firstOrNull { PampaChatIds.pid(secret, it.card.root) == pid }
   }
 
   /** Converte il filo di trasporto attivo di un contatto esistente nel suo cid stabile. */
   fun directCidForChatId(chatId: String): String? = people.persona.withChatIdSecret { secret ->
-    val contact = people.state.chatContacts().firstOrNull { it.chatId == chatId }
+    val contact = people.snapshot().chatContacts().firstOrNull { it.chatId == chatId }
     contact?.let { PampaChatIds.directCid(secret, it.card.root) }
   }
 
@@ -41,6 +41,7 @@ class PeopleChatIds(private val people: PeopleClient) {
   fun serviceKey(label: String): ByteArray =
     people.persona.withChatIdSecret { PampaChatIds.serviceKey(it, label) }
 
-  private fun PeopleState.chatContacts(): Sequence<Contact> =
+  /** F8.126b · Dalla fotografia della rubrica: si legge senza aspettare un ritiro sulla rete. */
+  private fun PeopleSnapshot.chatContacts(): Sequence<Contact> =
     contacts.values.asSequence().filter { it.accepted && it.card.mailbox !in blocked }
 }

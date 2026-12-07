@@ -98,6 +98,7 @@ data class FluidNotificationAction(val label: String, val onClick: () -> Unit)
   Il tono non tinge la card di vetro; sul ripiego opaco la card prende una velatura dell'accento (9% sul tema scuro, 4,5% sul chiaro).
 - **Il messaggio è di due righe a card chiusa**, tutto a card aperta (prima della 2.12 non c'era un limite): la prima riga serve a
   capire, il resto si legge tirando. Il titolo è uno solo, su `titleSmall` semibold.
+  Senza titolo il messaggio usa il colore del testo principale.
 - **`actions`**: «una o due, con etichetta corta»: stanno in una riga sotto il testo (allineate al testo, non all'icona: sono cose che si
   fanno *su* quel testo) e **una terza non avrebbe dove andare** — l'engine non la rifiuta, la card cresce. Compaiono **solo a card aperta**
   (tirata giù o con l'azione «Espandi» di TalkBack): chi non scopre il gesto non le vede mai, quindi la notifica non deve avere come
@@ -181,12 +182,13 @@ fun FluidNotificationHost(
   angoli da 20 dp, larga al più 560 dp. **Senza `backdrop` non è vetro**: una velatura opaca con un bordo da 0,5 dp dell'accento e l'ombra di
   piattaforma da 12 dp. (Con il vetro l'ombra la disegna il vetro: quella di piattaforma, su una superficie trasparente, trapela dentro la sagoma
   e si vedeva una fascia scura attorno a un rettangolo chiaro.)
-- **Arrivo e uscita.** Scende con slide (un terzo della sua altezza), dissolvenza di 150 ms e cresce da 0,97 dall'alto; se ne va con slide di un quarto,
-  dissolvenza di 180 ms e cala a 0,985. Dalla 4.0 la crescita e il calo sono **la sagoma della card che cambia misura** (con la stessa molla), non un
+- **Arrivo e uscita.** Scende con slide (un terzo della sua altezza) e cresce da 0,97 dall'alto. Se ne va con slide di un quarto,
+  dissolvenza di 180 ms e cala a 0,985. Su una card di vetro il contenuto compare in 150 ms e sfuma in uscita. Il vetro mantiene
+  la sfocatura finché il contenuto si vede. Dalla 4.0 la crescita e il calo sono **la sagoma della card che cambia misura** (con la stessa molla), non un
   `scaleIn`/`scaleOut` su un antenato del vetro: il contenuto resta della sua misura e il fondale che il vetro campiona non si ingrandisce
   (`FluidNotificationShapeTest`; regola in [../regole.md](../regole.md), «Un ingresso non scala un vetro»). Una card **lanciata via** non ripete l'uscita (`ExitTransition.None`): si è già dissolta, e un'uscita di
   ordinanza sarebbe una scena vuota che tiene in coda la notifica dopo.
-- **Il vetro che si muove.** Spostamento e opacità stanno su un `graphicsLayer` *fuori* dal vetro: il vetro li vede come una pagina intera che scorre. La
+- **Il vetro che si muove.** Lo spostamento sta su un `graphicsLayer` *fuori* dal vetro: il vetro lo vede come una pagina intera che scorre. La
   card si muove, il fondale che campiona no. **Mai scala** (scalare un vetro scala il fondale campionato, «la pagina dietro sembra muoversi»);
   l'allungamento del dito è un cambio di *layout*, non di layer. Il contenuto non si disegna sotto un'opacità di 0,004: il primo e l'ultimo
   fotogramma di vita di un nodo possono uscire con le proprietà di default, cioè opachi e al loro posto.
@@ -308,7 +310,8 @@ fun Modifier.fluidNotificationAvoidance(): Modifier                       // un 
 
 **Dove si posa in basso.** Il fondo della card sta **8 dp sopra il pezzo più alto** fra quelli in basso che le stanno sotto in
 larghezza; senza niente in basso, **16 dp sopra i tasti di sistema** (dove si posa una capsula), e mai meno di **8 dp sopra la
-tastiera** o un bordo sicuro. Ai lati 12 dp oltre i bordi sicuri, larga al più 560 dp e centrata, come in alto.
+tastiera** o un bordo sicuro. Ai lati 12 dp oltre i bordi sicuri. La card è larga al più 560 dp e centrata. Lo stesso riquadro
+serve per disegnarla e per stabilire quali pezzi deve evitare.
 
 | caso | la card |
 |---|---|
@@ -318,7 +321,7 @@ tastiera** o un bordo sicuro. Ai lati 12 dp oltre i bordi sicuri, larga al più 
 | tastiera aperta (la barra sopra la tastiera, il campo di ricerca in basso) | 8 dp sopra la barra che sta sulla tastiera, o 8 dp sopra la tastiera se non c'è niente |
 | tasti di sistema a tre tasti, bordi sicuri | sopra di loro (16 dp sopra la barra dei tasti) |
 | telefono in orizzontale | come in verticale; con la tastiera aperta vedi «Con la tastiera» qui sotto (F8.120): mai sopra il campo, compatta su una riga, o in attesa |
-| tablet con la barra laterale (`FluidAdaptiveNavigation`) | in basso **nella colonna del contenuto**, centrata lì; una colonna più stretta di 280 dp non vale e la card usa la finestra |
+| tablet con la barra laterale (`FluidAdaptiveNavigation`) | in basso **nella colonna del contenuto**, centrata e larga al massimo 560 dp. Sotto i 280 dp di colonna si usa la finestra |
 | un tasto flottante dell'app | solo se l'app mette `Modifier.fluidNotificationAvoidance()` sul tasto; e conta solo se sta sotto la card in larghezza |
 
 **Come lo sa.** L'host sta alla radice e non vede la pagina. Sono i pezzi a dirgli dove stanno, nelle coordinate della finestra, sullo

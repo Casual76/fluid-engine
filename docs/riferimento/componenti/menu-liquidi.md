@@ -147,15 +147,18 @@ private fun demoActions(pick: (String) -> Unit): List<FluidContextAction> = list
   prove e i bilanci non cambiano. Il menu che cambia testo col pannello aperto (`FluidMenuActions`) si rimisura come
   prima; le tessere della fila non vanno a capo.
 
-- **Il pannello che scorre** (F8.71b, M-98). Un menu più alto della finestra (testo molto grande, tante voci) non esce
-  più dallo schermo: il pannello è alto al più la finestra meno i margini (`fluidMenuViewportHeight`) e le voci scorrono
-  dentro di lui, ritagliate sul suo bordo. Si scorre in due modi: il **dito che sceglie**, tenuto nei 56 dp vicino al
-  bordo alto o basso, fa scorrere il menu (più veloce più è vicino, fino a ~900 dp al secondo; la goccia e il tick
-  seguono la voce che passa sotto il dito fermo, e al rilascio si sceglie quella), e **TalkBack** (il pannello ha
-  l'azione di scorrimento e la sua misura). Un menu capovolto (aperto verso l'alto, la prima voce accanto al dito) parte
-  dalla fine. Il dito sceglie solo le voci che si vedono. Un menu che ci sta resta com'era, al bit: stesso pannello,
-  stesse celle, nessun ritaglio. Non c'è (ancora) lo scorrimento a trascinamento libero, perché sul pannello il
-  trascinamento è la scelta con la goccia.
+- **Il pannello che scorre e l'area sicura** (F8.71b, M-98; F8.129, M-124 e M-133). Ogni menu (`FluidMenuLayer`,
+  sottomenu e `FluidMorphMenuHost`) legge `WindowInsets.safeDrawing` (barra di stato, barra di navigazione e ritagli;
+  senza inset coincide al bit con l'intera finestra): il pannello non entra mai nella barra di stato né in quella di
+  navigazione, nemmeno col testo al 200% su una riga alta. Un menu più alto dell'area sicura (testo molto grande, tante
+  voci) non esce più dallo schermo: il pannello è alto al più l'area sicura meno i margini (`fluidMenuViewportHeight`) e
+  le voci scorrono dentro di lui, ritagliate sul suo bordo. Si scorre in due modi: il **dito che sceglie**, tenuto nei
+  56 dp vicino al bordo alto o basso (ridotti al 35% dell'altezza sui pannelli bassi in orizzontale, fino a 112 dp), fa
+  scorrere il menu (più veloce più è vicino, fino a ~900 dp al secondo; la goccia e il tick seguono la voce che passa
+  sotto il dito fermo, e al rilascio si sceglie quella), e **TalkBack** (il pannello ha l'azione di scorrimento e la sua
+  misura). Un menu capovolto (aperto verso l'alto, la prima voce accanto al dito) parte dalla fine. Il dito sceglie solo
+  le voci che si vedono. Un menu che ci sta resta com'era, al bit: stesso pannello, stesse celle, nessun ritaglio. Non
+  c'è (ancora) lo scorrimento a trascinamento libero, perché sul pannello il trascinamento è la scelta con la goccia.
 
   **Provarlo in Robolectric**: il testo che va a capo ha bisogno della grafica vera, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`
   sulla classe di prova; senza, il testo non ha misure vere e una frase lunga «sta» su una riga. Il testo grande si dà
@@ -687,12 +690,18 @@ Box(
   (il tocco su un elemento della barra che sta sopra il contenuto, un tasto accanto) o da TalkBack, niente è stato registrato
   durante la pressione, e l'ancora registra la sua faccia **una volta al sollevamento**. Prima la card sollevata era vuota
   (il cerchio bianco dell'avatar di Mail nella barra dell'host). Aperto dal click lungo sull'ancora, niente cambia.
-- **Il gesto preso da un antenato spegne la luce** (4.0, F8.39, richiesta M-03 di Pampa Mail). Quando la lista attorno prende il
-  dito per scorrere (o un gesto di lato, o un secondo dito) prima che il menu si apra, l'ancora lo vede nel passaggio *Final* e
-  luce e gonfiore si spengono subito, col dito ancora giù; fino al rilascio l'elemento non si registra più. Vale per ogni ancora:
-  dentro `FluidListGroup`, dentro `fluidGroupedItems` (la riga di Mail) e da sola. Prima la luce guardava il consumo solo nel
-  passaggio *Main*, dove la riga arriva prima della lista, e restava accesa con la riga gonfia finché il dito era giù (il gruppo
-  liberava solo il ritaglio dei suoi angoli). A menu aperto il dito è del menu e niente cambia.- **Il sollevamento è continuo.** Al click lungo la card parte dalla scala che l'elemento ha **sotto il dito** (`fluidLiftStartFraction`:
+- **Il gesto preso da un antenato spegne la luce; su una riga di lista bagliore e gonfiore aspettano il dito fermo**
+  (4.0, F8.39 M-03; F8.129 M-126 e M-138 di Pampa Mail). Su una riga di lista (`listRow = true`, `FluidListRow` con
+  `contextActions`) bagliore e gonfiore del click lungo (`1,02×`) non partono più al contatto: aspettano
+  `FluidContextRowHighlightDelayMillis` (80 ms) con il dito fermo entro il 20% dello slop (`FluidRowStillSlopFraction`) e
+  usano `waitsForArrival = false`, così un tocco breve non accende il bagliore né gonfia la riga oltre i lati della card
+  (M-138 sul tablet scuro) e uno scorrimento a 120 Hz che parte subito non la accende affatto (M-126). Quando invece un
+  dito tenuto fermo ha già acceso la luce e poi la lista attorno prende il gesto per scorrere (o un gesto di lato, o un
+  secondo dito, o supera lo slop) prima che il menu si apra, l'ancora lo vede nel passaggio *Final* e `cancel()` porta
+  subito a zero luce e gonfiore senza aspettare l'arrivo della molla né fare la coda del ritorno; fino al rilascio
+  l'elemento non si registra più. Vale per ogni ancora: dentro `FluidListGroup`, dentro `fluidGroupedItems` (la riga di
+  Mail) e da sola. A menu aperto il dito è del menu e niente cambia.
+- **Il sollevamento è continuo.** Al click lungo la card parte dalla scala che l'elemento ha **sotto il dito** (`fluidLiftStartFraction`:
   la riga gonfiata e la card sono lo stesso rettangolo) e cresce al 3% **attorno al centro** (`fluidLiftedFrame`) con la molla del
   menu, oltrepasso compreso. La partenza resta ferma per tutta l'andata e torna viva al ritorno: a dito alzato la card finisce
   esattamente sull'elemento a riposo, che ricompare nella pagina nello stesso fotogramma. L'immagine **segue la sagoma del vetro**
@@ -742,8 +751,13 @@ Box(
 - **Il menu nasce da una goccia** di 28 dp appesa al bordo della card che guarda il pannello, sotto il dito (o al centro), che entra
   nella card di 4 dp; il punto d'origine è fermato all'apertura. Sotto il dito anche fuori dalla colonna del pannello (dentro la card:
   fino a S4b era tenuta sopra il pannello, e col dito sul bordo della riga nasceva spostata): il corpo va verso il pannello
-  inclinandosi, con la coda verso il dito. Il pannello sta **accanto, mai sopra** (`BesideAnchor`): sotto la card
-  se ci sta o se sotto c'è più spazio, altrimenti sopra, a 12 dp, centrato e dentro i margini.
+  inclinandosi, con la coda verso il dito. Il pannello sta **accanto, mai sopra** (`BesideAnchor`, sempre dentro
+  `safeArea` di `WindowInsets.safeDrawing`): sotto la card se ci sta, altrimenti sopra, a 12 dp, centrato e dentro i
+  margini. Dalla F8.129 (M-133), se il pannello intero non ci sta né sotto né sopra (telefono in orizzontale, schermo
+  basso), prova prima di lato (a destra o a sinistra quando c'è spazio libero, per esempio accanto a una barra laterale,
+  con la goccia sul bordo verticale della riga); se la riga è a tutta larghezza e lo spazio libero sopra o sotto ospita
+  almeno due righe (`minScrollHeightPx`), il pannello si restringe lì e scorre senza coprire la riga sollevata. Solo se
+  non resta spazio utile ripiega dentro l'area sicura.
 - **La nascita è quella di Apple sulla foto** (WWDC25 219 a 7:15, il tasto graffetta che diventa menu: la clip che Alessio ha scelto
   come modello, letta fotogramma per fotogramma), con il campo Liquid. Un orologio in millisecondi suo (`FluidContextBirth`) guida
   la sagoma con i profili misurati (`FluidContextBirthProfile`, interpolati senza rimbalzi inventati): la goccia esce dalla card in 50
@@ -769,7 +783,13 @@ Box(
   menu fa il viaggio dei menu di sempre.
 - **Il congedo** è il ritorno del menu dal tasto (sul contorno, 233 ms: il corpo che crolla nella goccia e la goccia che rientra
   nella card) con l'inchiostro di Apple (B1 a, scelta di Alessio del 2026-11-19): le voci si sfocano subito ma restano piene dentro
-  il vetro fino a ~67 ms e se ne vanno entro ~167 ms (`fluidContextExitInkSpec`), senza mai un vetro vuoto che si stringe. I menu
+  il vetro fino a ~67 ms e se ne vanno entro ~167 ms (`fluidContextExitInkSpec`), senza mai un vetro vuoto che si stringe. Dalla
+  F8.128 (M-123 di Pampa Mail) **anche il vetro** se ne va con le voci: la sagoma crolla verso la riga e si spegne con il loro
+  inchiostro, e a ~167 ms non resta niente. Fino ad allora il ritorno teneva il vetro acceso fino alla fine (233 ms): dopo
+  l'inchiostro, un riquadro sfocato e vuoto sopra le righe già nitide e poi un disco scuro sopra il testo della riga accanto
+  (la goccia che rientrava nel bordo della riga, sull'emulatore di Mail); sul Samsung S25, con la riga tolta ~150 ms dopo
+  «Archivia», un pezzo di vetro fermo sopra la riga che sale. Una riga non è vetro: la goccia non ha dove posarsi. Il menu
+  dal tasto e dal gruppo non cambiano (lì la goccia rientra nel vetro del tasto). I menu
   dal tasto e dal gruppo tengono i ~90 ms. Un congedo a nascita in corso parte dalla sagoma che c'era, senza salti.
   Al ritorno il materiale dell'anteprima cede il bordo all'elemento registrato durante lo scambio dei contenuti.
 - **Il colore** di chi ha alzato il menu (`tint`, che `FluidVividCard` passa da sola) va sulla card sollevata, **non** sul pannello: il
@@ -1011,7 +1031,7 @@ I numeri del viaggio in tre tempi (raccolta, risalita, espansione, lente, punto 
 | voci in entrata | da 67 a 117 ms (`fluidContextBirthInk`) |
 | voci | messa a fuoco in 270 ms (`FluidContextFocusMillis`), lineare come tutti i menu (M6: era 334 ms con l'andamento 1 − √(1 − f)); anche i popover dalla sorgente e la loro dissolvenza leggono questi token |
 | card sollevata | la sua molla, `dropOpen` all'andata e le molle del viaggio al ritorno (le stesse di prima) |
-| congedo | `FluidMenuJourney.run` senza la sua lente, **sempre sul contorno** con la goccia spenta (`retarget(0f, onContour = true)`): in 233 ms da fermo, con la molla 900 a metà nascita. Fino a S4c a metà nascita il ritorno era liquido, e la goccia oscillava mentre si stringeva: la sagoma ricresceva di un decimo del pannello (sul Tab S9 la goccia piccola e poi il pannello all'80% con le voci sfocate). Parte dalla sagoma **disegnata** al congedo, letta dall'host prima di cambiare verso (`FluidContextBirth.noteDrawnAtDismiss`), già al primo fotogramma in chiusura (`FluidContextBirth.freeze`; fino a S4b un fotogramma dopo, dal pannello pieno; fino a S4c dalla sagoma calcolata della nascita, più grande della goccia che la seguiva); fuoco in 100 ms come i menu, inchiostro di B1 a (pieno fino a 67 ms, via entro 167 ms, `fluidContextExitInkSpec`) |
+| congedo | `FluidMenuJourney.run` senza la sua lente, **sempre sul contorno** con la goccia spenta (`retarget(0f, onContour = true)`): in 233 ms da fermo, con la molla 900 a metà nascita. Fino a S4c a metà nascita il ritorno era liquido, e la goccia oscillava mentre si stringeva: la sagoma ricresceva di un decimo del pannello (sul Tab S9 la goccia piccola e poi il pannello all'80% con le voci sfocate). Parte dalla sagoma **disegnata** al congedo, letta dall'host prima di cambiare verso (`FluidContextBirth.noteDrawnAtDismiss`), già al primo fotogramma in chiusura (`FluidContextBirth.freeze`; fino a S4b un fotogramma dopo, dal pannello pieno; fino a S4c dalla sagoma calcolata della nascita, più grande della goccia che la seguiva); fuoco in 100 ms come i menu, inchiostro di B1 a (pieno fino a 67 ms, via entro 167 ms, `fluidContextExitInkSpec`); dalla F8.128 il vetro si spegne con l'inchiostro (`closingGlass` in `FluidMenuLayer`) |
 
 ## Cosa è verificato
 
@@ -1057,6 +1077,11 @@ Puri, in `engine-ui` (JVM):
 - `F8p109GroupedExitTest` (galleria, F8.109, M-115): una riga col segno rosso tolta da `fluidGroupedItems`, fotogramma per
   fotogramma, contando i pixel rossi dentro la riga che sale: senza menu, con «Archivia» nel momento della scelta e con la
   card ancora a casa a menu chiuso. Devono essere zero; sulla base, nel terzo caso, fino a 361 pixel per 8 fotogrammi.
+- `F8p128MenuOrphanGlassTest` (galleria, F8.128, M-123): «Archivia» dal contestuale col vetro liquido, la sonda del layer
+  del menu fotogramma per fotogramma (`window` il vetro, `inkAlpha` le voci). Con la riga tolta 144 ms dopo la scelta (i
+  tempi di Mail sul telefono) e con la riga che resta, nessun fotogramma ha il vetro acceso (> 0,02) dopo quello in cui le
+  voci se ne sono andate; con la riga che resta il vetro c'è finché le voci sono ferme. Sulla base le voci erano via a
+  192 ms dalla scelta e il vetro restava acceso fino a 256 ms (0,53 a 208 ms); con F8.128 è spento a 208 ms.
 - Le correzioni dopo S4f: `AltroNascitaPassoLungoTest` (la nascita vera di «Altro» sui fotogrammi del Tab S9, col passo lungo
   iniziale: prima e dopo l'orologio costante), `GruppoRitornoIconeTest` (le icone del gruppo al ritorno da fermo e nell'annullo:
   mai fuori dal vetro), `IndietroPredittivoMenuTest` (il vetro che segue il gesto, il congedo dalla sagoma tirata, il gesto

@@ -7,6 +7,62 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- F8.133 — **L'avatar accanto al mittente in `FluidListRow`** (M-139 di Pampa Mail, scelta D-105; scheda
+  `componenti/contenuto-righe-liste.md`). Tutte e tre le firme di `FluidListRow` accettano il parametro facoltativo
+  `leadingAlignment: Alignment.Vertical = Alignment.CenterVertically`. Con `Alignment.Top` il bordo alto dell'avatar
+  segue il titolo della riga anche al 200%; di serie resta centrato come prima. Compatibile al bytecode con le firme
+  precedenti.
+- F8.131 — **Avviso `FluidNotification`: vetro pieno durante entrata/uscita, testo principale senza titolo e larghezza
+  massima sul tablet** (M-128, V17 e M-135 di Pampa Mail; scheda `componenti/notifiche.md`). Durante la dissolvenza
+  dell'avviso sfuma il contenuto mentre il vetro resta opaco dietro (anche scacciandolo col dito); senza titolo il
+  messaggio usa l'inchiostro primario; sul tablet la card è centrata nella colonna del contenuto e limitata a 560 dp.
+  Nessuna API rotta.
+- F8.130 — **La verifica della chiave IA controlla che la chiave non sia cambiata durante la richiesta** (PampAI;
+  scheda `moduli/ai.md`). `AiKeyVerifier.verify` fissa la chiave all'avvio della richiesta e la confronta al ritorno: se
+  nel frattempo è stata salvata una chiave diversa, scarta il catalogo appena ricevuto e conserva catalogo e modelli
+  precedenti. Nuova firma `markVerified(provider, key, atMillis): Boolean`; firma precedente conservata per compatibilità.
+- F8.129 — **Menu nell'area sicura e in orizzontale, niente lampo allo scorrimento né sbordo al tocco** (M-124, M-126,
+  M-133 e M-138 di Pampa Mail; schede `componenti/menu-liquidi.md` e `componenti/movimento.md`). I menu contestuali, i
+  sottomenu e i menu da tasto restano dentro `WindowInsets.safeDrawing` (sotto la barra di stato e sopra quella di
+  navigazione) e scorrono se non ci stanno; in orizzontale il menu contestuale si posa di fianco alla riga se c'è spazio
+  libero oppure scorre nello spazio verticale libero senza coprire la riga. Sulle righe di lista il bagliore e il
+  gonfiore della pressione lunga partono solo dopo 80 ms col dito fermo e si azzerano subito allo scorrimento. Nessuna
+  API pubblica cambiata.
+- F8.128 — **Barra in alto per-pagina sul telefono, vetro del menu contestuale che sfuma con le voci e sfocatura del
+  pannello Cartelle proporzionata al testo** (M-122, M-123 e M-125 di Pampa Mail; schede `componenti/toolbar.md`,
+  `componenti/menu-liquidi.md` e `componenti/schermata.md`). Ogni pagina mantiene il proprio campo di ricerca e i propri
+  controlli in barra durante le transizioni sul telefono (niente barra vuota al ritorno); il vetro del menu contestuale
+  si dissolve insieme alle voci senza lasciare riquadri vuoti dopo la rimozione della riga; la sfocatura di `FluidDrawer`
+  scala con la dimensione del testo fino a 2× (invariata al 100%). Nessuna API pubblica cambiata.
+- F8.127 — **Il bordo dello scorrimento mantiene sempre le due passate di sfocatura** (M-127 e V20 di Pampa Mail).
+  `FluidScrollEdge` esegue sempre sia la passata orizzontale sia quella verticale anche in movimento e a qualità ridotta,
+  eliminando la perdita intermittente di sfocatura («strisce verticali») durante lo scorrimento. Aspetto invariato a
+  qualità piena; banco del vetro invariato.
+- F8.126 — **Il gestore della Chat di Pampa Mail nello Store (`engine-people` · M-20)** (schede `moduli/persone.md`,
+  `moduli/account.md`, `moduli/account-host.md` e `moduli/account-testing.md`). Nuovo pacchetto
+  `dev.antigravity.fluidengine.people.chat` (`PeopleChatMethods`, `PeopleChatHost`, `PeopleChatGrants`, `PeopleChatArchive`,
+  `PeopleChatSink`) collegato ad `AccountProtocolHandler`: permessi per account/installazione con gettone `g`, invio
+  offline con buste provvisorie (`stageChat`/`commitStaged`) e riconciliazione al riavvio/WorkManager (`OutboxItem.chat`),
+  ricezione con notifica di riserva generica (`PeopleDispatcher.genericNotice`), letture, `chat.contacts`, `chat.pull`,
+  `chat.ack`, `chat.settings` e `personaChanged()`.
+- F8.125 — **Gruppi della Chat (M-121) e rubrica dei gruppi (M-22) nel motore finto** (`engine-account` ed
+  `engine-account-testing`; schede `moduli/account.md` e `moduli/account-testing.md`). Allineati al contratto § 3.8:
+  gesti autonomi degli amministratori (`pending`/`done`/`refused`), creatore protetto con «Nomina e passa», finestra di
+  7 giorni per la rimozione con ripristino, stati di gestione con motivo, controlli di integrità e comandi di scena.
+- F8.124 — **Schede strutturate di Aria per i risultati degli strumenti** (PampAI; scheda `moduli/ai-tool-cards.md`).
+  `engine-ai-bridge` ed `engine-ai` supportano l'allegato di una scheda tipizzata v1 accanto al testo del risultato dello
+  strumento (9 viste di dominio: meteo, voto, fermata bus con apertura canonica F8.12, calendario, sveglia, brano, luogo,
+  file convertito, app dello Store), con validazione dei limiti e ripiego automatico sul solo testo.
+- F8.123 — **Domande «non fidate» e cornice «è un dato» in «Chiedi ad Aria»** (P-02 di PampAI e M-15 di Pampa Mail;
+  scheda `moduli/ai-bridge.md`). Le richieste marcate non fidate limitano Aria alle sole letture dell'app richiedente
+  su tre livelli (ospite, catalogo strumenti e prompt, con blocco su un PampAI vecchio che non conosce il campo); la
+  cornice anti-iniezione con recinto casuale copre anche il protocollo 3 (`call.prompt`), e `dev.pampa.mail` riceve
+  `ScopeFile`.
+- F8.122 — **Sei richieste per «Chiedi ad Aria»** (P-01, P-08, P-14 e supporto allegati per ClasseViva; schede
+  `moduli/ai-bridge.md` e `moduli/ai.md`). `engine-ai-bridge` espone `AiAssistHostFixtures` tramite `testFixtures`;
+  l'interruttore «Solo modelli gratuiti» preserva i modelli OpenRouter già salvati e ferma i modelli a pagamento prima
+  dell'invio; `AiAssistPage.address` e `AiAssistHistoryEntry.pageAddress` trasportano l'indirizzo della pagina; l'ospite
+  ritenta la rimozione delle copie scadute; ClasseViva (`dev.antigravity.classevivaexpressive`) riceve `ScopeFile`.
 - F8.121 — **Un'azione dell'app accanto a «Riprova» nella riga «Non riuscito»** (E-84 di Pampa Archive, scheda
   `componenti/elementi-dinamici.md`). `FluidTransfersPage` accetta `failureAction` per scegliere, riga per riga, un
   `FluidTransferFailureAction` con etichetta e comando, per esempio «Dai l’accesso». TalkBack offre entrambe le azioni e

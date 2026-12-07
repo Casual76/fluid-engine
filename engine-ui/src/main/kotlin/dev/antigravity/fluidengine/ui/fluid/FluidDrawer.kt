@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -492,7 +493,8 @@ fun FluidDrawer(
                   tint = GlassDefaults.panelTint(),
                   shape = shape,
                   role = GlassRole.Modal,
-                  optics = GlassDefaults.panelOptics(overSharpPage = true),
+                  // F8.128 (M-125): col testo di sistema più grande la smerigliatura cresce con lui, fino al doppio.
+                  optics = glassPanelOpticsForText(GlassDefaults.panelOptics(overSharpPage = true), LocalDensity.current.fontScale),
                 )
               } else {
                 Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)

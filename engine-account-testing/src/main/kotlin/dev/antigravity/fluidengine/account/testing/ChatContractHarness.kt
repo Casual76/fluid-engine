@@ -36,6 +36,20 @@ interface ChatContractHarness {
 
   /** Una voce con questo `kind` inventato entrerà apposta nella coda: lo schema chiuso la lascia passare. */
   fun expectFutureKind(kind: String)
+
+  /**
+   * F8.126 · Il motivo per cui lo Store sotto prova **salta** lo scenario [code] (`B07`, `E04`, …), o `null` se lo fa
+   * girare. Serve al gestore vero (M-20), che arriva a passi: ogni scenario saltato ha il suo motivo scritto, e l'elenco
+   * si accorcia a ogni passo. Il motore finto non ne salta nessuno.
+   */
+  fun skip(code: String): String? = null
+
+  /**
+   * F8.126b · Il motivo per cui lo Store sotto prova salta l'**esempio** del metodo [method] in `E04` (che prova tutti gli
+   * altri), o `null` se lo prova. Così uno scenario non si salta intero per un metodo solo. Il motore finto non ne salta
+   * nessuno.
+   */
+  fun skipExample(method: String): String? = null
 }
 
 /**

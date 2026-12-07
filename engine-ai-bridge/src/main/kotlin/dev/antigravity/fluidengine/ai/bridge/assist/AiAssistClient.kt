@@ -170,6 +170,15 @@ internal const val ReattachPollMillis = 250L
  * pampai.start(AiAssistRequest(AiAssistTask.answer(domanda), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull,
  *   field = AiAssistField.ofThisQuestion(campo, yesForThisQuestion = chipAcceso)))
  * ```
+ *
+ * **F8.123 · le domande non fidate (M-15).** Una domanda con testo arrivato da fuori (una mail ricevuta) porta
+ * `untrusted = true`, e parte **solo** verso un PampAI che ha concordato `assist_untrusted`; a uno di prima non arriva
+ * niente (`needs_update`, `needs = [untrusted]`). Quando PampAI aspetta il sì per uno strumento
+ * ([AiAssistProgress.awaitingConfirmation]) anche il tempo massimo dell'app si ferma, e riprende col rimasto.
+ *
+ * ```kotlin
+ * pampai.ask(AiAssistRequest(AiAssistTask.summarize(corpoDellaMail), untrusted = true))
+ * ```
  */
 class AiAssistClient internal constructor(
   val config: AiAssistClientConfig,
@@ -179,6 +188,8 @@ class AiAssistClient internal constructor(
   private val install: () -> Intent? = { null },
   private val launch: (String) -> Intent? = { null },
   private val attacher: AiAssistAttacher = AiAssistAttacher { _, _ -> throw IllegalStateException("nessun provider dei file") },
+  /** F8.123: l'orologio del tempo massimo dell'app, che si ferma durante un'attesa del sì (le prove passano il loro). */
+  private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
   constructor(context: Context, config: AiAssistClientConfig = AiAssistClientConfig()) : this(
     config = config,
@@ -260,6 +271,8 @@ class AiAssistClient internal constructor(
         }
         // F8.63: una domanda con `history` non parte verso un PampAI che non parla il 5 (salverebbe tutto).
         if (request.v5 && !agreement.history) { assembler.fail(needsHistory()); send(assembler.progress); return@channelFlow }
+        // F8.123 (M-15): una domanda non fidata non parte verso un PampAI che la farebbe come fidata.
+        if (request.untrusted && !agreement.untrusted) { assembler.fail(needsUntrusted()); send(assembler.progress); return@channelFlow }
         val inbox = Channel<String>(Channel.UNLIMITED)
         val hostDied = CompletableDeferred<Unit>()
         val polled = config.pollIntervalMillis > 0
@@ -309,11 +322,16 @@ class AiAssistClient internal constructor(
       return true
     }
 
-    val inTime = withTimeoutOrNull(limit) {
+    /**
+     * Segue gli eventi finche' la domanda finisce (vero), si ferma (PampAI morta o muta: falso), o (F8.123b) arriva un
+     * evento `confirm` dopo i [seen] gia' visti (null: il tempo va rifatto sui numeri dell'ultimo).
+     */
+    suspend fun pump(seen: Int): Boolean? {
       while (!assembler.finished) {
+        if (assembler.confirmations != seen) return null
         if (polled) {
           delay(config.pollIntervalMillis)
-          if (!poll(assembler.last)) break
+          if (!poll(assembler.last)) return false
           continue
         }
         val next: Any = withTimeoutOrNull(IdlePollMillis) {
@@ -324,7 +342,7 @@ class AiAssistClient internal constructor(
         } ?: Idle
         if (next === Idle) {
           // PampAI tace da un po' (un tool lungo, o un invio perso): si controlla.
-          if (!poll(assembler.last)) break
+          if (!poll(assembler.last)) return false
           continue
         }
         if (next === HostDied) {
@@ -333,17 +351,42 @@ class AiAssistClient internal constructor(
           while (true) { val rest = inbox.tryReceive().getOrNull() ?: break; if (handle(assembler, rest)) changed = true }
           if (assembler.fail(AiAssistError(AiAssistError.Interrupted))) { endedHere = true; emit(assembler.progress) }
           else if (changed) emit(assembler.progress)
-          break
+          return false
         }
         val batch = next as String
         if (handle(assembler, batch)) emit(assembler.progress)
         // Un invio perso (un buco nei numeri): lo si chiede.
         val gap = assembler.missingAfter
-        if (gap != null && !poll(gap)) break
+        if (gap != null && !poll(gap)) return false
       }
-      true
+      return true
     }
-    if (inTime == null && assembler.fail(AiAssistError(AiAssistError.Timeout))) { endedHere = true; emit(assembler.progress) }
+
+    // F8.123 (P-02 d): il tempo [limit] corre solo fuori dalle attese del sì. F8.123b: a ogni evento `confirm` (anche
+    // piu' d'uno nello stesso invio o nello stesso `assist_poll`) la guardia si rifa' sui numeri dell'ospite
+    // nell'ultimo: durante un'attesa l'attesa che resta (il tetto e' di tutte le attese insieme), fuori il tempo di lavoro
+    // che resta; sempre con la grazia. Senza numeri (un ospite di F8.123) si conta da se', come prima.
+    var budget = limit
+    var paused = assembler.awaitingConfirmation
+    var seen = assembler.confirmations
+    var window = limit
+    while (true) {
+      val started = clock()
+      val outcome = withTimeoutOrNull(window) { pump(seen) ?: Toggled }
+      if (outcome == null) {
+        if (assembler.fail(AiAssistError(AiAssistError.Timeout))) { endedHere = true; emit(assembler.progress) }
+        break
+      }
+      if (!paused) budget = (budget - (clock() - started)).coerceAtLeast(0L)
+      if (outcome !== Toggled) break
+      seen = assembler.confirmations
+      paused = assembler.awaitingConfirmation
+      window = if (paused) {
+        (assembler.confirmPauseMillis ?: config.limits.confirmMillis) + config.graceMillis
+      } else {
+        assembler.confirmRemainingMillis?.let { (it + config.graceMillis).also { b -> budget = b } } ?: budget
+      }
+    }
     return endedHere
   }
 
@@ -398,6 +441,11 @@ class AiAssistClient internal constructor(
       // Il rifiuto verso un ospite 3: niente indirizzo, niente assist_ask (§ 3). È una regola dell'engine, provata.
       connection.close()
       return@withContext refused(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
+    }
+    if (request.untrusted && !agreement.untrusted) {
+      // F8.123 (M-15): un PampAI che non capisce `untrusted` la farebbe come fidata: niente indirizzo, niente assist_ask.
+      connection.close()
+      return@withContext refused(needsUntrusted())
     }
     val handle = try {
       file?.let { attacher.offer(it.source, host) }
@@ -864,6 +912,8 @@ class AiAssistClient internal constructor(
   /** F8.63: «PampAI va aggiornata» per il 5. */
   private fun needsHistory() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsHistory))
 
+  private fun needsUntrusted() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsUntrusted))
+
   private sealed interface Negotiated {
     class Agreed(val agreement: AiAssistProtocol.Agreement) : Negotiated
     class Refused(val error: AiAssistError) : Negotiated
@@ -900,6 +950,9 @@ class AiAssistClient internal constructor(
 
   private object HostDied
   private object Idle
+
+  /** F8.123: l'attesa del sì e' cominciata o finita: il tempo si conta in un altro modo. */
+  private object Toggled
 
   internal sealed interface Located {
     data class Found(val host: AiAssistHostInfo) : Located

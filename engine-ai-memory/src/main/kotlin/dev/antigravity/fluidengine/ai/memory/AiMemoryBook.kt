@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ai.memory
 
 import android.content.Context
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import dev.antigravity.fluidengine.search.FluidTextEmbedder
 import dev.antigravity.fluidengine.vault.FluidVault
 import dev.antigravity.fluidengine.vault.VaultAccess
@@ -228,7 +229,11 @@ class AiMemoryBook private constructor(
     turn: AiMemoryTurn? = null,
     confirmed: Boolean = false,
     automatic: Boolean = false,
-  ): AiMemoryOutcome = mutex.withLock { rememberLocked(proposal, source, turn, confirmed, automatic) }
+  ): AiMemoryOutcome {
+    // F8.123b: una domanda non fidata di Aria (FluidUntrusted) non salva ricordi, nemmeno chiesti: si ferma.
+    FluidUntrusted.deny(FluidUntrusted.Use.Memory, "ricordi")
+    return mutex.withLock { rememberLocked(proposal, source, turn, confirmed, automatic) }
+  }
 
   private suspend fun rememberLocked(
     proposal: AiMemoryProposal,
@@ -432,6 +437,8 @@ class AiMemoryBook private constructor(
    * zero. Un «ricordati che…» nel messaggio entra subito; il resto, di serie, chiede.
    */
   suspend fun afterTurn(turn: AiMemoryTurn, extractor: AiMemoryExtractor): AiMemoryAfterTurn {
+    // F8.123b: dopo una domanda non fidata di Aria niente ricordi automatici (e nessuna chiamata all'estrattore).
+    if (FluidUntrusted.current() != null) return AiMemoryAfterTurn(AiMemoryExtraction(emptyList(), skipped = AiMemoryPolicy.SkipUntrusted), emptyList())
     val skip = AiMemoryPolicy.automaticSkip(turn)
       ?: turn.app?.let { if (config.apps.entryFor(it) == null) AiMemoryPolicy.SkipApp else null }
       ?: if (!AiMemorySignals.mayCarryFacts(turn.userText)) AiMemoryPolicy.SkipNoSignal else null
@@ -610,6 +617,8 @@ class AiMemoryBook private constructor(
    * ([AiMemoryConfig.onDevice]) la domanda si allarga con le parole del suo argomento, entro il suo tempo massimo.
    */
   suspend fun relevant(question: String, limit: Int = 8, language: String = "it"): List<AiMemoryMatch> {
+    // F8.123b: una domanda non fidata di Aria non legge i ricordi.
+    if (FluidUntrusted.current() != null) return emptyList()
     val extra = config.onDevice?.let { AiMemoryQueryExpansion.expand(it, question, language, config.onDeviceTimeoutMillis) }.orEmpty()
     val hits = index.search(question, limit * 2, extra)
     // Dopo l'attesa (il modello del telefono, l'indice) valgono i ricordi e l'ora di adesso: uno tolto o scaduto nel
@@ -626,6 +635,8 @@ class AiMemoryBook private constructor(
    * Gli scaduti e quelli che sembrano un segreto non entrano mai; le domande in attesa nemmeno.
    */
   suspend fun prompt(question: String, budget: AiMemoryPromptBudget = config.prompt, language: String = "it"): AiMemoryPrompt {
+    // F8.123b: una domanda non fidata di Aria non riceve ricordi (nemmeno i fissati).
+    if (FluidUntrusted.current() != null) return AiMemoryPrompt.build(emptyList(), budget, language, config.zone)
     val found = relevant(question, budget.maxItems, language).map { it.memory.id }
     // Tutto si legge dopo l'attesa, senza piu' sospendere fino al blocco: un ricordo tolto, sfissato o scaduto mentre il
     // modello del telefono pensava non entra (R3-S1).

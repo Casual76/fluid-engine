@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.people
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.people.client.OutEnvelope
+import dev.antigravity.fluidengine.people.crypto.ChatTypes
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import java.io.File
 import java.security.UnrecoverableKeyException
@@ -136,8 +137,22 @@ data class PeopleGroup(
 /** Un invito che ho dato io (QR, link, gruppo): solo io so che è mio. Il segreto del QR non va mai al server. */
 data class GivenInvite(val token: String, val kind: String, val group: String? = null, val qrSecret: ByteArray? = null, val expiresAt: Long = 0)
 
-/** Una busta già chiusa e firmata nella coda in uscita (critica M3): si riprova da sola, senza chiavi. */
-data class OutboxItem(val id: String, val envelope: OutEnvelope, val group: Boolean, val attempts: Int, val notBefore: Long, val createdAt: Long, val label: String)
+/**
+ * Una busta già chiusa e firmata nella coda in uscita (critica M3): si riprova da sola, senza chiavi.
+ *
+ * F8.126 (M-20) · [mid]: il messaggio della Chat a cui appartiene la busta, scritto accanto (§ 3.1). Serve a rimettere
+ * d'accordo l'archivio della Chat e la coda all'avvio, e a dire a Mail com'è andata la consegna.
+ *
+ * F8.126b · [staged]: una busta della Chat **provvisoria**, che lo svuotamento non vede finché il gestore della Chat non
+ * passa il punto d'uscita (§ 1.2) e non la conferma; all'avvio la riconciliazione toglie quelle rimaste.
+ *
+ * F8.126c · [chat]: una busta **del gestore della Chat** (il messaggio, la `letta`, la `letta-mia`), anche senza `mid`.
+ * Senza il guardiano della coda nessuna parte. Le buste scritte prima di F8.126c non lo hanno: per loro vale il `mid`.
+ */
+data class OutboxItem(val id: String, val envelope: OutEnvelope, val group: Boolean, val attempts: Int, val notBefore: Long, val createdAt: Long, val label: String, val mid: String? = null, val staged: Boolean = false, val chat: Boolean = false) {
+  /** F8.126c · Una busta della Chat: col `mid` (anche quelle di prima di F8.126c) o segnata [chat]. */
+  val forChat: Boolean get() = mid != null || chat
+}
 
 /**
  * Un'impronta da aggiungere ([add]) o togliere nella mia casella, in coda come le buste (R2, regola R6 «prima
@@ -258,7 +273,7 @@ class PeopleState {
     putJsonObject("pendingGroupTokens") { pendingGroupTokens.forEach { (k, v) -> put(k, v) } }
     putJsonArray("invites") { invites.values.forEach { i -> add(buildJsonObject { put("token", i.token); put("kind", i.kind); i.group?.let { put("group", it) }; i.qrSecret?.let { put("secret", b(it)) }; put("expiresAt", i.expiresAt) }) } }
     putJsonArray("outbox") {
-      outbox.forEach { o -> add(buildJsonObject { put("id", o.id); put("e", o.envelope.toJson(withTo = true)); put("group", o.group); put("attempts", o.attempts); put("notBefore", o.notBefore); put("createdAt", o.createdAt); put("label", o.label) }) }
+      outbox.forEach { o -> add(buildJsonObject { put("id", o.id); put("e", o.envelope.toJson(withTo = true)); put("group", o.group); put("attempts", o.attempts); put("notBefore", o.notBefore); put("createdAt", o.createdAt); put("label", o.label); o.mid?.let { put("mid", it) }; if (o.staged) put("staged", true); if (o.chat) put("chat", true) }) }
     }
     putJsonArray("inbox") { inbox.forEach { add(inboxJson(it)) } }
     putJsonArray("seen") { seenMessages.toList().takeLast(SEEN_KEEP).forEach { add(JsonPrimitive(it)) } }
@@ -312,7 +327,7 @@ class PeopleState {
       o.arr("invites").forEach { val i = it.jsonObject; invites[i.str("token")] = GivenInvite(i.str("token"), i.str("kind"), i.opt("group"), i.opt("secret")?.let(::d), i.long("expiresAt")) }
       o.arr("outbox").forEach {
         val i = it.jsonObject
-        outbox += OutboxItem(i.str("id"), OutEnvelope.fromJson(i["e"]!!.jsonObject), i.bool("group"), i.long("attempts").toInt(), i.long("notBefore"), i.long("createdAt"), i.opt("label") ?: "")
+        outbox += OutboxItem(i.str("id"), OutEnvelope.fromJson(i["e"]!!.jsonObject), i.bool("group"), i.long("attempts").toInt(), i.long("notBefore"), i.long("createdAt"), i.opt("label") ?: "", i.opt("mid"), i.bool("staged"), i.bool("chat"))
       }
       o.arr("inbox").forEach { inbox += inboxItem(it.jsonObject) }
       o.arr("seen").forEach { seenMessages += (it as JsonPrimitive).content }
@@ -343,6 +358,20 @@ class PeopleState {
       // La richiesta intera sta già in [requests].
       is PeopleEvent.Request -> buildJsonObject { put("k", "r"); put("n", e.n) }
       is PeopleEvent.TooNew -> buildJsonObject { put("k", "t"); put("n", e.n); put("minStore", e.minStore) }
+      // F8.126 · Per il gestore della Chat: le copie e le letture dei miei dispositivi, le buste che lo Store non sa aprire.
+      is PeopleEvent.MyCopy -> buildJsonObject {
+        put("k", "c"); put("n", e.n); put("to", e.to); put("payload", e.payload)
+        e.group?.let { put("group", it) }
+      }
+      is PeopleEvent.MyRead -> buildJsonObject {
+        put("k", "l"); put("n", e.n); put("to", e.to)
+        putJsonArray("refs") { e.refs.forEach { r -> add(buildJsonObject { put("a", r.a); put("id", r.id) }) } }
+      }
+      is PeopleEvent.Unknown -> buildJsonObject {
+        put("k", "u"); put("n", e.n); put("from", e.from); put("thread", e.thread)
+        e.group?.let { put("group", it) }
+        e.type?.let { put("type", it) }
+      }
       else -> null
     }
 
@@ -351,6 +380,9 @@ class PeopleState {
       "d" -> PeopleEvent.FromMyDevices(o.long("n"), o["payload"]!!.jsonObject)
       "r" -> st.requests[o.long("n")]?.let { PeopleEvent.Request(it.n, it) }
       "t" -> PeopleEvent.TooNew(o.long("n"), o.str("minStore"))
+      "c" -> PeopleEvent.MyCopy(o.long("n"), o.str("to"), o["payload"]!!.jsonObject, o.opt("group"))
+      "l" -> PeopleEvent.MyRead(o.long("n"), o.str("to"), o.arr("refs").map { r -> r.jsonObject.let { ChatTypes.ReadRef(it.str("a"), it.str("id")) } })
+      "u" -> PeopleEvent.Unknown(o.long("n"), o.str("from"), o.str("thread"), o.opt("group"), o.opt("type"))
       else -> null
     }
 
@@ -458,9 +490,13 @@ class PeopleState {
   }
 }
 
-/** Una consegna che `PeopleDispatcher` passa alle app o mostra come notifica: il ritiro la tiene finché non è smistata. */
+/**
+ * Una consegna che `PeopleDispatcher` passa alle app o mostra come notifica: il ritiro la tiene finché non è smistata.
+ * F8.126 · Anche le copie e le letture dei miei dispositivi e le buste sconosciute, per il gestore della Chat (§ 3.2).
+ */
 internal val PeopleEvent.forApps: Boolean
-  get() = this is PeopleEvent.Message || this is PeopleEvent.FromMyDevices || this is PeopleEvent.Request || this is PeopleEvent.TooNew
+  get() = this is PeopleEvent.Message || this is PeopleEvent.FromMyDevices || this is PeopleEvent.Request || this is PeopleEvent.TooNew ||
+    this is PeopleEvent.MyCopy || this is PeopleEvent.MyRead || this is PeopleEvent.Unknown
 
 private fun JsonObject.str(k: String): String = (this[k] as JsonPrimitive).content
 private fun JsonObject.opt(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
@@ -518,16 +554,28 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
     return PeopleState()
   }
 
+  /**
+   * Scrive [state] in un colpo solo (file nuovo, poi rinomina). F8.126c: se non riesce, la memoria torna a quella del
+   * disco (alla lettura dopo): un cambio non scritto non vale, come nell'archivio della Chat. Chi aveva cambiato lo
+   * stato in memoria riceve l'errore.
+   */
   @Synchronized
   fun save(state: PeopleState) {
-    file.parentFile?.mkdirs()
-    val tmp = File(file.parentFile, file.name + ".nuovo")
-    tmp.writeBytes(vault.seal(PersonKeyRole.WORK, state.toJson().toString().toByteArray(), AAD))
-    if (!tmp.renameTo(file)) {
-      file.delete()
-      check(tmp.renameTo(file)) { "non riesco a scrivere ${file.name}" }
+    try {
+      file.parentFile?.mkdirs()
+      val tmp = File(file.parentFile, file.name + ".nuovo")
+      tmp.writeBytes(vault.seal(PersonKeyRole.WORK, state.toJson().toString().toByteArray(), AAD))
+      if (!tmp.renameTo(file)) {
+        file.delete()
+        check(tmp.renameTo(file)) { "non riesco a scrivere ${file.name}" }
+      }
+      cached = state
+    } catch (x: Throwable) {
+      // Il file di prima c'è: la memoria torna a lui. Senza (solo dove la rinomina non sostituisce, e il vecchio è già
+      // tolto) la memoria resta com'è: è l'unica copia.
+      if (file.exists()) cached = null
+      throw x
     }
-    cached = state
   }
 
   /** Rilegge dal disco: un altro processo (il campanello in sottofondo) può averlo cambiato. */

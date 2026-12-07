@@ -567,9 +567,21 @@ private fun FluidMenuLayerContent(
       // Le celle del primo livello nell'ordine scritto: l'altezza non dipende dal capovolgimento, quindi il pannello si
       // risolve con queste e l'ordine si sceglie dopo, sapendo da che parte si apre.
       val writtenEntries = remember(list, elementSize) { fluidMenuEntries(list, elementSize, reversed = false) }
+      // F8.129 (M-124): l'area sicura dell'host (barra di stato, barra di navigazione e ritagli) vale per ogni menu,
+      // non solo per le anteprime personalizzate: al 200% di testo il pannello non entra mai nella barra di stato ne' in
+      // quella di navigazione, e oltre l'area sicura scorre. Senza inset coincide al bit con `Rect(Offset.Zero, host)`.
+      val safeInsets = WindowInsets.safeDrawing
+      val direction = LocalLayoutDirection.current
+      val safeArea = fluidMenuSafeArea(
+        host = host,
+        left = safeInsets.getLeft(density, direction).toFloat(),
+        top = safeInsets.getTop(density).toFloat(),
+        right = safeInsets.getRight(density, direction).toFloat(),
+        bottom = safeInsets.getBottom(density).toFloat(),
+      )
       // Largo quanto serve alla voce piu' lunga, fino a un tetto (3.0.1): vedi [fluidMenuPanelWidth].
-      val panelWidth = remember(writtenEntries, metrics, labelWidth, subtitleWidth, host.width) {
-        fluidMenuLevelWidth(writtenEntries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
+      val panelWidth = remember(writtenEntries, metrics, labelWidth, subtitleWidth, safeArea.width) {
+        fluidMenuLevelWidth(writtenEntries, metrics, labelWidth, subtitleWidth, densityValue, safeArea.width)
       }
       // F8.71 (M-80): l'altezza viene dopo la larghezza, perche' un testo che non ci sta va a capo e alza la sua riga.
       val written = remember(writtenEntries, structureMetrics, panelWidth, textWrap) {
@@ -579,13 +591,7 @@ private fun FluidMenuLayerContent(
       // taglia misurata), non accanto alla riga a riposo: la card cresce attorno al centro, e un'anteprima
       // piu' grande dell'elemento lo coprirebbe.
       val customPreview = lift?.preview
-      val viewport = if (customPreview != null) {
-        val insets = WindowInsets.safeDrawing
-        val direction = LocalLayoutDirection.current
-        Rect(insets.getLeft(density, direction).toFloat(), insets.getTop(density).toFloat(),
-          host.width - insets.getRight(density, direction), host.height - insets.getBottom(density))
-      } else Rect(Offset.Zero, host)
-      val previewMargins = fluidPreviewMargins(viewport, metrics.marginPx)
+      val previewMargins = fluidPreviewMargins(safeArea, metrics.marginPx)
       val liftTarget = if (anchor == null && origin != null) {
         val measured = lift?.previewSize
         if (customPreview != null && measured != null) {
@@ -593,15 +599,20 @@ private fun FluidMenuLayerContent(
         } else fluidLiftedFrame(origin)
       } else null
       val anchorRect = anchor?.restBounds ?: liftTarget ?: origin ?: Rect(host.width / 2f, host.height / 2f, host.width / 2f, host.height / 2f)
+      // F8.129 (M-133): se in orizzontale lo spazio libero sopra o sotto tiene almeno due righe, il contestuale si
+      // restringe li' e scorre invece di sovrapporsi alla riga sollevata.
+      val minScrollHeightPx = if (anchor == null) structureMetrics.rowHeightPx * 2f + metrics.paddingPx * 2f else 0f
       val rootPanel = solveFluidMenuPanel(
         anchor = anchorRect,
         host = host,
         width = panelWidth,
-        // F8.71b (M-98): mai piu' alto della finestra fra i margini; oltre, il pannello scorre.
-        height = fluidMenuViewportHeight(written.height, host.height, metrics.marginPx),
+        // F8.71b (M-98) / F8.129 (M-124): mai piu' alto dell'area sicura fra i margini; oltre, il pannello scorre.
+        height = fluidMenuViewportHeight(written.height, safeArea.height, metrics.marginPx),
         gapPx = metrics.gapPx,
         marginPx = metrics.marginPx,
         placement = if (anchor != null) FluidMenuPlacement.OverAnchor else FluidMenuPlacement.BesideAnchor,
+        safeArea = safeArea,
+        minScrollHeightPx = minScrollHeightPx,
       )
       // L'ancora distingue il menu dal tasto dal contestuale. Se si apre verso l'alto, la priorità mette
       // le prime voci vicino al tasto che ha aperto il menu.
@@ -619,10 +630,10 @@ private fun FluidMenuLayerContent(
       fun submenuLevel(parentIndex: Int): Pair<FluidMenuStructure, Rect>? {
         val parent = list.getOrNull(parentIndex)?.takeIf { it.children.isNotEmpty() } ?: return null
         val entries = fluidMenuSubmenuEntries(parent, reversed)
-        val width = fluidMenuLevelWidth(entries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
+        val width = fluidMenuLevelWidth(entries, metrics, labelWidth, subtitleWidth, densityValue, safeArea.width)
         val cells = fluidMenuStructure(entries, structureMetrics, textWrap.lines(entries, width))
-        val height = fluidMenuViewportHeight(cells.height, host.height, metrics.marginPx)
-        return cells to fluidMenuSubmenuPanel(rootPanel, width, height, host, metrics.marginPx, upward)
+        val height = fluidMenuViewportHeight(cells.height, safeArea.height, metrics.marginPx)
+        return cells to fluidMenuSubmenuPanel(rootPanel, width, height, host, metrics.marginPx, upward, safeArea = safeArea)
       }
       // Il pannello disegna il livello verso cui si va da subito; finche' il contenuto cambia, anche quello che se ne va.
       val target = submenuLevel(levels.openParent) ?: (root to rootPanel)
@@ -712,7 +723,7 @@ private fun FluidMenuLayerContent(
       } else if (anchor == null && customPreview != null && previewBounds != null) {
         FluidCustomLiftedPreview(
           source = previewBounds, recording = preview, custom = customPreview, shape = lift.previewShape,
-          viewport = viewport, margins = previewMargins,
+          viewport = safeArea, margins = previewMargins,
           progress = if (birth != null) ({ birth.card.value }) else progress,
           anchorScale = lift.anchorScale, presence = fade, paneTint = paneTint, backdrop = backdrop,
           onMeasured = { if (lift.previewSize != it) lift.previewSize = it },
@@ -741,10 +752,22 @@ private fun FluidMenuLayerContent(
       // nascosto). Contestuale: la goccia esce dalla riga mentre si accende e, al ritorno, si spegne
       // mentre la riga la riassorbe — mai un seme fermo che sfuma da solo (era il rettangolo pallido
       // che restava a mezz'aria dopo la chiusura).
+      // F8.128 (M-123 di Pampa Mail): **il vetro del contestuale che si chiude vive quanto le sue voci**, e se ne va con il
+      // loro inchiostro (fermo ~67 ms, via entro ~167 ms dalla scelta) mentre la sagoma crolla verso la riga. Una riga non è
+      // vetro: la goccia che rientrava nella card fino alla fine del ritorno (233 ms) era, dopo l'inchiostro, un riquadro
+      // sfocato e vuoto sopra le righe già nitide, poi un disco scuro sopra il testo della riga accanto (l'emulatore di Mail,
+      // V10); sul Samsung S25 Mail toglie la riga ~150 ms dopo «Archivia», e lo stesso pezzo di vetro restava fermo sopra la
+      // riga che sale. Il menu dal tasto resta com'era: lì la goccia rientra nel vetro del tasto (B1 a).
+      // Senza la nascita liquida (il vetro di prima, le animazioni ridotte) vale solo per la riga uscita.
+      val closingGlass: () -> Float = when {
+        anchor != null -> ({ 1f })
+        birth != null -> ({ if (!entry.visible) journey.contentVisibility.value else 1f })
+        else -> ({ if (entry.retiring && !entry.visible) fluidMenuContentAlpha(progress(), closing = true) else 1f })
+      }
       val windowAmount: () -> Float = when {
         anchor != null -> ({ 1f })
-        birth != null -> ({ fade() * birth.presence(journey) })
-        else -> ({ fade() * fluidMenuDropPresence(progress()) })
+        birth != null -> ({ fade() * birth.presence(journey) * closingGlass() })
+        else -> ({ fade() * fluidMenuDropPresence(progress()) * closingGlass() })
       }
       // F2.3b: il menu possiede le sue voci e scurisce in continuo (un grande, `Modal`); le voci lo seguono. F7.30: nasce con
       // ogni apertura, come la superficie che lo lega.

@@ -98,6 +98,7 @@ class FakeChatStore(
   private val _receipts = ArrayList<String>()
   private val _calls = ArrayList<String>()
   private val _sealLog = ArrayList<String>()
+  private val _groupActs = ArrayList<String>()
   private val _violations = ArrayList<String>()
   private var _dailyNotices = 0
   private var lastDailyNotice = Long.MIN_VALUE / 2
@@ -310,7 +311,7 @@ class FakeChatStore(
     ChatWire.GROUP_QR -> groupQr(ctx, r)
     ChatWire.GROUP_JOIN -> groupJoin(ctx, r)
     ChatWire.GROUP_PENDING -> groupPending(ctx, r)
-    ChatWire.GROUP_APPROVE, ChatWire.GROUP_REMOVE, ChatWire.GROUP_ADMIN, ChatWire.GROUP_HOLDER, ChatWire.GROUP_RENAME -> groupChange(ctx, r)
+    ChatWire.GROUP_APPROVE, ChatWire.GROUP_REMOVE, ChatWire.GROUP_ADMIN, ChatWire.GROUP_PROTECT, ChatWire.GROUP_RENAME -> groupChange(ctx, r)
     ChatWire.GROUP_LEAVE -> groupLeave(ctx, r)
     ChatWire.TYPING -> typing(ctx, r)
     ChatWire.LIVE -> live(ctx)
@@ -509,7 +510,7 @@ class FakeChatStore(
     }
     val offset = r.s("after")?.let { unb64(it)?.toString(Charsets.UTF_8)?.removePrefix("rubrica|")?.toIntOrNull() ?: throw BadRequest("after") } ?: 0
     val entries: List<Pair<Boolean, JsonObject>> = p.contacts.values.map { true to personJson(it) } +
-      p.groups.values.filter { it.meInside }.map { false to groupJson(it) }
+      p.groups.values.filter { !it.definitive }.map { false to groupJson(it) }
     val people = ArrayList<JsonObject>()
     val groups = ArrayList<JsonObject>()
     var used = 2_000
@@ -545,11 +546,12 @@ class FakeChatStore(
     put("sealed", people().seals[c.cid]?.state == "active")
   }
 
+  /** Un gruppo della rubrica (§ 1.5, M-22): i membri in ordine d'ingresso, il minerale anche di chi non è un contatto. */
   internal fun groupJson(g: FakeGroup) = buildJsonObject {
     put("cid", g.cid)
     put("name", g.name)
-    put("holder", if (g.holder == "me") meId() else g.holder)
-    putJsonArray("admins") { g.admins.forEach { add(JsonPrimitive(if (it == "me") meId() else it)) } }
+    putJsonArray("admins") { g.admins.forEach { add(JsonPrimitive(wirePid(it))) } }
+    g.protectedPid?.let { put("protected", wirePid(it)) }
     putJsonArray("members") {
       for ((pid, since) in g.members) add(buildJsonObject {
         put("pid", pid)
@@ -559,7 +561,9 @@ class FakeChatStore(
       })
     }
     put("rev", g.rev)
-    put("managing", g.managing)
+    put("iAdmin", "me" in g.admins)
+    put("managing", g.managingJson())
+    g.removedUntil?.let { until -> putJsonObject("removed") { put("until", until) } }
   }
 
   private fun pull(ctx: Ctx, r: JsonObject): JsonObject {
@@ -790,6 +794,7 @@ class FakeChatStore(
       p.pickupPoint = env.index
     }
     disk.server.mailbox.removeAll { it.index <= p.pickupPoint }
+    pumpGroups()
     pumpFiles()
     // Le consegne della coda in uscita.
     for (env in p.outbox.toList()) {
@@ -897,9 +902,17 @@ class FakeChatStore(
       if (envelopeKey in q.envelopeKeys) return
       q.envelopeKeys[envelopeKey] = clock.now
     }
-    // Una conversazione da cui sono uscito, o un contatto bloccato: non arriva niente.
+    // Una conversazione da cui sono uscito, o un contatto bloccato: non arriva niente. Con l'uscita da confermare le
+    // voci del gruppo stanno da parte (§ 3.8 punto 9): tornano con `restored`, si buttano alla scadenza.
     if (cid != null && kind != ChatWire.Kind.GAP && kind != ChatWire.Kind.STATUS) {
-      p.groups[cid]?.let { if (!it.meInside && !(kind == ChatWire.Kind.GROUP && fields.s("event") in setOf("removed", "left"))) return }
+      p.groups[cid]?.let { g ->
+        val event = if (kind == ChatWire.Kind.GROUP) fields.s("event") else null
+        if (g.definitive && event !in setOf("removed", "left")) return
+        if (g.removedUntil != null && event !in setOf("removed", "restored")) {
+          g.held += FakeHeldItem(kind, notify, fields, at)
+          return
+        }
+      }
       p.contacts.values.firstOrNull { it.cid == cid }?.let { if (it.blocked) return }
     }
     val shouldNotify = notify && (cid == null || cid !in p.quiet)
@@ -1189,15 +1202,22 @@ class FakeChatStore(
 
   override fun cidOf(pid: String): String = synchronized(this) { people().contacts[pid]?.cid ?: error("$pid non è un contatto") }
 
-  override fun addGroup(name: String, members: List<String>, holderIsMe: Boolean): String = scene {
+  override fun addGroup(name: String, members: List<String>, iAmAdmin: Boolean, otherAdmins: List<String>, protectedPid: String?): String = scene {
     val p = people()
     val cid = idFrom("gruppo", disk.session!!.persona, name, p.groups.size.toString())
     val g = FakeGroup(cid, name)
-    g.holder = if (holderIsMe) "me" else members.first()
-    g.admins += g.holder
-    // Senza essere il titolare sono comunque amministratore: i miei gesti sono proposte (provvisorio, D-75).
-    if (!holderIsMe) g.admins += "me"
     for (m in members) g.members[m] = clock.now
+    if (iAmAdmin) g.admins += "me"
+    for (a in otherAdmins) {
+      require(a in g.members) { "un amministratore sta fra i membri" }
+      g.admins += a
+    }
+    if (g.admins.isEmpty()) g.admins += members.first()
+    g.protectedPid = when (protectedPid) {
+      null -> null
+      ChatRef.ME -> g.admins.first()
+      else -> localPid(protectedPid).also { g.admins += it }
+    }
     p.groups[cid] = g
     p.version++
     notice(AccountProtocol.What.PEOPLE)
@@ -1296,32 +1316,166 @@ class FakeChatStore(
   override fun groupEvent(cid: String, event: String, rev: Long, who: String?, target: String?, name: String?) =
     scene { sceneGroupEvent(cid, event, rev, who, target, name) }
 
+  /** Chi fa i gesti della scena: un altro amministratore, se c'è (altrimenti io). */
+  private fun otherAdmin(g: FakeGroup): String = g.admins.firstOrNull { it != "me" } ?: meId()
+
   override fun removedFromGroup(cid: String) = scene {
-    val g = people().groups[cid] ?: return@scene
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
     g.rev++
-    groupItem(g, "removed", who = g.holder.takeIf { it != "me" }, target = meId(), name = null)
-    g.meInside = false
-    people().version += 1
-  }
-
-  override fun holderDecides(cid: String, op: String, accept: Boolean) = scene { sceneHolderDecides(cid, op, accept) }
-
-  override fun groupPaused(cid: String, paused: Boolean) = scene {
-    val g = people().groups[cid] ?: return@scene
-    if (g.managing == !paused) return@scene
-    g.managing = !paused
-    g.rev++
-    // Il contratto ha solo `paused`: quando la gestione riparte lo dice la rubrica (`managing`), all'avviso `people`.
-    if (paused) groupItem(g, "paused", who = null, target = null, name = null)
+    g.removedUntil = clock.now + GROUP_EXIT_DAYS * FakeChatClock.DAY
+    groupItem(g, "removed", who = otherAdmin(g), target = meId(), name = null, until = g.removedUntil)
     people().version += 1
     notice(AccountProtocol.What.PEOPLE)
+  }
+
+  override fun restoredToGroup(cid: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.removedUntil != null } ?: return@scene
+    g.removedUntil = null
+    g.rev++
+    groupItem(g, "restored", who = null, target = meId(), name = null)
+    val held = g.held.toList()
+    g.held.clear()
+    for (h in held) enqueueRaw(h.kind, cid, h.notify, h.fields, envelopeKey = null, at = h.at)
+    people().version += 1
+    notice(AccountProtocol.What.PEOPLE)
+  }
+
+  override fun groupPaused(cid: String, paused: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    if ((g.pausedSince != null) == paused) return@scene
+    g.rev++
+    managingChange(g) {
+      g.pausedSince = if (paused) clock.now else null
+      if (paused) groupItem(g, "paused", who = null, target = null, name = null)
+    }
   }
 
   override fun removeMember(cid: String, pid: String) = scene {
     val g = people().groups[cid] ?: return@scene
     g.rev++
     dropMember(g, pid)
-    groupItem(g, "removed", who = g.holder.takeIf { it != "me" } ?: meId(), target = pid, name = null)
+    groupItem(g, "removed", who = otherAdmin(g), target = pid, name = null)
+  }
+
+  override fun setAdmin(cid: String, pid: String, on: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    val who = localPid(pid)
+    if ((who in g.admins) == on) return@scene
+    g.rev++
+    if (on) g.admins += who else g.admins -= who
+    groupItem(g, "admin", who = otherAdmin(g), target = wirePid(who), name = null)
+    if (!on && g.protectedPid == who) {
+      g.protectedPid = null
+      groupItem(g, "protected", who = wirePid(who), target = null, name = null)
+    }
+    people().version += 1
+    notice(AccountProtocol.What.PEOPLE)
+  }
+
+  override fun passProtection(cid: String, to: String?) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    val by = g.protectedPid ?: return@scene
+    val next = to?.let { localPid(it) }
+    g.rev++
+    next?.let { g.admins += it }
+    g.protectedPid = next
+    groupItem(g, "protected", who = wirePid(by), target = next?.let { wirePid(it) }, name = null)
+    people().version += 1
+    notice(AccountProtocol.What.PEOPLE)
+  }
+
+  override fun serverSeesMeAdmin(cid: String, on: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    if (g.serverSeesMe == on) return@scene
+    managingChange(g) {
+      g.serverSeesMe = on
+      if (!on) groupItem(g, "integrity", who = null, target = null, name = null, what = "server")
+    }
+  }
+
+  override fun groupConflicts(cid: String, times: Int) = scene {
+    people().groups[cid]?.conflicts = times
+  }
+
+  override fun tokenSpoiled(cid: String, by: String, row: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    // La prova è di chi ha la riga: sul mio telefono arriva solo per la mia, e il mio Store la rifà (l'atto `gettone`).
+    if (localPid(row) != "me") return@scene
+    groupItem(g, "integrity", who = by, target = null, name = null, what = "token")
+    logGroupAct(g, "gettone:$by")
+  }
+
+  override fun actRejected(cid: String, by: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    groupItem(g, "integrity", who = by, target = null, name = null, what = "act")
+  }
+
+  override fun groupSplit(cid: String, proven: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    if (!proven) {
+      groupItem(g, "integrity", who = null, target = null, name = null, what = "stuck")
+      return@scene
+    }
+    managingChange(g) {
+      g.forked = true
+      groupItem(g, "integrity", who = null, target = null, name = null, what = "forked")
+    }
+  }
+
+  override fun rotationPending(cid: String, on: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    managingChange(g) { g.rotation = on }
+  }
+
+  override fun groupChanged(cid: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    managingChange(g) {
+      g.confirm = true
+      groupItem(g, "changed", who = null, target = null, name = null)
+    }
+  }
+
+  override fun groupConfirmed(cid: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    managingChange(g) { g.confirm = false }
+  }
+
+  override fun groupBaseDiscarded(cid: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    // La base della ripresa non torna: si butta, e lo stato si rilegge dalla fila (scelta del finto: confermato).
+    managingChange(g) {
+      groupItem(g, "integrity", who = null, target = null, name = null, what = "act")
+      groupItem(g, "changed", who = null, target = null, name = null)
+      g.confirm = false
+    }
+  }
+
+  override fun joinedGroup(name: String, members: List<String>, admins: List<String>, confirm: Boolean): String = scene {
+    val p = people()
+    val cid = idFrom("gruppo", "entrato", name, p.groups.size.toString())
+    val g = FakeGroup(cid, name)
+    for (m in members) g.members[m] = clock.now
+    for (a in admins) g.admins += a
+    if (g.admins.isEmpty()) g.admins += members.first()
+    g.protectedPid = g.admins.first()
+    g.confirm = confirm
+    p.groups[cid] = g
+    groupItem(g, "joined", who = wirePid(g.admins.first()), target = meId(), name = name)
+    p.version++
+    notice(AccountProtocol.What.PEOPLE)
+    cid
+  }
+
+  override fun joinRefused(cid: String) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    groupItem(g, "integrity", who = null, target = null, name = null, what = "join")
+    g.definitive = true
+    people().version += 1
+    notice(AccountProtocol.What.PEOPLE)
+  }
+
+  override fun filaLost(cid: String) = scene {
+    people().groups[cid]?.filaLost = true
   }
 
   override fun joinRequest(cid: String, name: String): String = scene {
@@ -1492,7 +1646,11 @@ class FakeChatStore(
     Unit
   }
 
-  override fun gone(pid: String) = scene { disk.server.gone += pid }
+  override fun gone(pid: String) = scene {
+    disk.server.gone += pid
+    disk.server.goneSince.putIfAbsent(pid, clock.now)
+    Unit
+  }
 
   override fun loseOutbox() {
     synchronized(this) { disk.people?.outbox?.clear() }
@@ -1536,6 +1694,7 @@ class FakeChatStore(
   override val wipeOrders: List<String> get() = synchronized(this) { disk.wipes.map { it.id } }
   override val pending: Int get() = synchronized(this) { disk.queue?.items?.size ?: 0 }
   override val sealLog: List<String> get() = synchronized(this) { _sealLog.toList() }
+  override val groupActs: List<String> get() = synchronized(this) { _groupActs.toList() }
 
   /** Le risposte sopra il tetto che il trasporto ha rifiutato senza che un guasto lo chiedesse: devono essere zero. */
   val violations: List<String> get() = synchronized(this) { _violations.toList() }
@@ -1546,6 +1705,10 @@ class FakeChatStore(
 
   internal fun logSeal(line: String) {
     _sealLog += line
+  }
+
+  internal fun logGroupAct(g: FakeGroup, line: String) {
+    _groupActs += "${g.cid}|$line"
   }
 
   internal fun queueArrive(kind: String, cid: String, notify: Boolean, fields: JsonObject) =

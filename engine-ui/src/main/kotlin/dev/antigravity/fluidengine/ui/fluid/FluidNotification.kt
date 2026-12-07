@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -815,9 +816,14 @@ fun FluidNotificationHost(
       // Il verso del viaggio: dall'alto per la card in cima, dal basso per quella in fondo (la regola «ciò che sta in basso
       // entra ed esce dal basso»).
       val edge = if (atBottom) 1 else -1
+      val enterFade = if (backdrop == null) {
+        fadeIn(animationSpec = FluidMotion.fadeIn(NotificationEnterMillis))
+      } else {
+        EnterTransition.None
+      }
       AnimatedVisibility(
         visibleState = visibilityState,
-        // Spostamento e opacita' sono un layer *fuori* dal vetro (il vetro li vede come una pagina che scorre). La
+        // Lo spostamento sta su un layer *fuori* dal vetro (il vetro lo vede come una pagina che scorre). La
         // crescita no: fino alla 4.0 era uno `scaleIn` da 0,97, cioe' un layer scalato **antenato del vetro**, che
         // rifrange cio' che non c'e' piu' (`ref/regole.md`, «un ingresso non scala un vetro»). Ora e' la sagoma a
         // nascere piu' piccola e a crescere ([fluidNotificationShapeScale] qui sotto), con la stessa molla.
@@ -827,17 +833,18 @@ fun FluidNotificationHost(
             dampingRatio = FluidMotion.DampingChrome,
             stiffness = FluidMotion.ResponseSnappy,
           ),
-        ) + fadeIn(animationSpec = FluidMotion.fadeIn(150)),
+        ) + enterFade,
         exit = if (exitNone) {
           ExitTransition.None
         } else {
-          slideOutVertically(
+          val slide = slideOutVertically(
             targetOffsetY = { edge * it / 4 },
             animationSpec = FluidMotion.intOffset(
               dampingRatio = FluidMotion.DampingChrome,
               stiffness = FluidMotion.ResponseSnappy,
             ),
-          ) + fadeOut(animationSpec = FluidMotion.fadeOut(NotificationExitMillis))
+          )
+          if (backdrop == null) slide + fadeOut(animationSpec = FluidMotion.fadeOut(NotificationExitMillis)) else slide
         },
       ) {
         // La taglia della sagoma: 0,97 all'arrivo e 0,985 all'uscita, ancorata in alto al centro, con la molla che
@@ -848,10 +855,28 @@ fun FluidNotificationHost(
         ) { state ->
           fluidNotificationShapeScale(state, reducedMotion = reducedMotion, exitNone = exitNone)
         }
+        // F8.131 · Il vetro copre la pagina per tutta la dissolvenza del contenuto. A riposo non c'è un layer in più.
+        val moving = transition.currentState != EnterExitState.Visible || transition.targetState != EnterExitState.Visible
+        val contentAlpha = if (backdrop != null && !reducedMotion && moving) {
+          transition.animateFloat(
+            transitionSpec = {
+              when {
+                targetState == EnterExitState.Visible -> FluidMotion.fadeIn(NotificationEnterMillis)
+                exitNone -> snap()
+                else -> FluidMotion.fadeOut(NotificationExitMillis)
+              }
+            },
+            label = "notification content opacity",
+          ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+        } else {
+          null
+        }
         presentation.notification?.let { notification ->
           FluidNotificationCard(
             notification = notification,
             shapeScale = { shapeScale.value },
+            visibilityAlpha = contentAlpha,
+            dismissing = !presentation.visible,
             atBottom = atBottom,
             bottomForm = if (atBottom) bottomForm else null,
             compactWanted = compactWanted,
@@ -1398,6 +1423,8 @@ internal fun FluidNotificationCard(
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
   shapeScale: () -> Float = { 1f },
+  visibilityAlpha: State<Float>? = null,
+  dismissing: Boolean = false,
   backdrop: GlassBackdropState? = null,
   onTouchChanged: (Boolean) -> Unit = {},
   onExpandedChanged: (Boolean) -> Unit = {},
@@ -1442,10 +1469,11 @@ internal fun FluidNotificationCard(
   }
   // F2.3b: la notifica possiede il suo testo e scurisce in continuo (un grande, `Modal`); il testo la segue.
   val notificationInk = flight?.ink ?: rememberGlassInk()
-  val glassModifier = if (backdrop != null && flight == null) {
+  val glassBackdrop = if (flight == null) backdrop else null
+  val glassModifier = if (glassBackdrop != null) {
     Modifier.glassSurfaceInked(
       ink = notificationInk,
-      state = backdrop,
+      state = glassBackdrop,
       tint = GlassDefaults.panelTint(),
       shape = shape,
       role = GlassRole.Modal,
@@ -1482,6 +1510,12 @@ internal fun FluidNotificationCard(
   val compact = bottomForm != null && compactWanted && !expanded && flight == null &&
     notification.inlineActions.isNotEmpty()
 
+  val contentFade = if (glassBackdrop != null && (visibilityAlpha != null || drag.thrown)) {
+    Modifier.glassContentFade { drag.alpha * (visibilityAlpha?.value ?: 1f) }
+  } else {
+    Modifier
+  }
+
   val cardModifier = modifier
     .fillMaxWidth()
     .widthIn(max = FluidNotificationMaxWidth)
@@ -1495,15 +1529,21 @@ internal fun FluidNotificationCard(
       onDragStarted = { drag.onDragStarted() },
       onDragStopped = { velocity -> drag.onDragStopped(velocity) },
     )
-    // Traslazione e opacita', mai scala: vedi "tre trappole del vetro in movimento".
+    // Traslazione del blocco. Sul vetro anche il lancio dissolve il solo contenuto.
     .graphicsLayer {
       translationY = drag.translationPx
-      alpha = drag.alpha
+      alpha = if (glassBackdrop == null) drag.alpha else 1f
     }
-    // Il primo e l'ultimo fotogramma di vita di un nodo possono uscire con le proprieta' di
-    // default, cioe' opaco e al suo posto: una card lanciata via e appena tolta ricomparirebbe
-    // un istante, intera, dov'era. A opacita' quasi zero non si registra niente.
-    .drawWithContent { if (drag.alpha > NotificationGateAlpha) drawContent() }
+    // Il vetro può disegnarsi prima del contenuto. In uscita sparisce col contenuto anche se la molla sta ancora girando.
+    .drawWithContent {
+      val exitAlpha = if (dismissing) visibilityAlpha?.value ?: 1f else 1f
+      if (drag.alpha * exitAlpha > NotificationGateAlpha) drawContent()
+    }
+    // Nel lancio la cattura può uscire dalla finestra prima dell'ultimo pezzo di card.
+    .then(
+      if (glassBackdrop != null && drag.thrown) Modifier.background(GlassDefaults.panelTint().fallback, shape)
+      else Modifier,
+    )
     .then(glassModifier)
     .then(if (interactive) Modifier.semantics {
       paneTitle = labels.notification
@@ -1522,6 +1562,7 @@ internal fun FluidNotificationCard(
       GlassInkContent(notificationInk, LocalContentColor.current) {
         Column(
           modifier = (flight?.contentModifier ?: Modifier)
+            .then(contentFade)
             // La comparsa: la sagoma di questo fotogramma, per la colonna e quindi per la `Surface`, il vetro, il
             // ritaglio e l'ombra; il contenuto alla sua misura, ritagliato dalla stessa sagoma.
             .fluidNotificationShape(shape, shapeScale, atBottom)
@@ -1606,7 +1647,7 @@ internal fun FluidNotificationCard(
                 Text(
                   text = message,
                   style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  color = if (title.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
                   // Chiusa: due righe, e il resto si apre tirando. Aperta: tutto.
                   maxLines = if (expanded) Int.MAX_VALUE else NotificationCollapsedLines,
                   overflow = TextOverflow.Ellipsis,
@@ -1712,7 +1753,7 @@ private fun FluidNotificationCompactRow(
       Text(
         text = notification.message,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (notification.title.isEmpty()) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -1763,6 +1804,7 @@ private fun highestContrastNotificationContent(background: Color): Color {
   return if (ratio(dark) >= ratio(light)) dark else light
 }
 
+private const val NotificationEnterMillis = 150
 internal const val NotificationExitMillis = 180
 
 /** Le righe del messaggio a card chiusa. */

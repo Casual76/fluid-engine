@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.net
 
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -34,6 +35,8 @@ open class EngineHttp(
    */
   open suspend fun readText(url: String, headers: Map<String, String> = emptyMap()): String =
     withContext(Dispatchers.IO) {
+      // F8.123b: niente rete per una domanda non fidata di Aria (FluidUntrusted), prima di aprire qualunque cosa.
+      FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
       val connection = open(url, headers + ("Accept" to "application/json"))
       try {
         val code = connection.responseCode
@@ -71,6 +74,7 @@ open class EngineHttp(
     headers: Map<String, String> = emptyMap(),
     onProgress: (progress: Float, downloaded: Long, total: Long) -> Unit = { _, _, _ -> },
   ): File = withContext(Dispatchers.IO) {
+    FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
     val destination = target.toPath().toAbsolutePath()
     val parent = requireNotNull(destination.parent) { "La destinazione deve essere un file." }
     Files.createDirectories(parent)

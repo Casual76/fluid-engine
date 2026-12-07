@@ -10,6 +10,7 @@ import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.AiHttp
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
 /**
@@ -43,7 +44,8 @@ data class ReadyProvider(
  * **«Solo modelli gratuiti»** (R6-C2) vale qui, a ogni domanda: su OpenRouter con l'interruttore acceso la chat, il modello
  * delle domande difficili, quello dietro le quinte e le riserve sono solo gratuiti ([AiFreeOnly]), anche se le scelte
  * salvate prima dicevano altro. Senza nessun gratuito utilizzabile la domanda non parte e finisce come al tetto del giorno
- * dei gratuiti ([AiError.RateLimited] con `freeModelCap`), mai su un modello a pagamento. La verifica della chiave
+ * dei gratuiti ([AiError.RateLimited] con `freeModelCap`). F8.122: prima dell'invio si controlla anche il modello effettivo
+ * della richiesta, che l'app può aver cambiato dopo la costruzione del provider. La verifica della chiave
  * ([forVerification]) usa il client vero, senza limite: legge il catalogo e i crediti, non fa domande.
  */
 class ProviderFactory(
@@ -55,8 +57,8 @@ class ProviderFactory(
   /** I cataloghi salvati, per sapere cosa vede e cosa legge ogni modello; opzionale. */
   private val catalogs: ModelCatalogStore? = null,
   /**
-   * Un involucro attorno a ogni client costruito qui (2.8.0), per la chat come per la verifica:
-   * [ReadyProvider.provider] e' quello che torna da qui. Esiste per le build di debug, che ci
+   * Un involucro attorno a ogni client costruito qui (2.8.0), per la chat come per la verifica.
+   * Nella chat il limite dei gratuiti si controlla prima di passare all'involucro. Esiste per le build di debug, che ci
    * mettono un iniettore di guasti (un 400 `tool_use_failed`, un 404 da modello ritirato, un 413,
    * un 429, uno stream che tace) per vedere sul telefono vero il failover e il foglio "Dettagli"
    * senza aspettare che un provider sbagli davvero. Il default non cambia niente. Un involucro
@@ -70,10 +72,12 @@ class ProviderFactory(
 
   enum class Kind { CHAT, STT }
 
-  suspend fun build(provider: ProviderId, settings: AiSettings): ReadyProvider? = create(provider, settings, freeLimit = true)
-
-  private suspend fun create(provider: ProviderId, settings: AiSettings, freeLimit: Boolean): ReadyProvider? {
+  suspend fun build(provider: ProviderId, settings: AiSettings): ReadyProvider? {
     val key = keys.key(provider) ?: return null
+    return create(provider, settings, key, freeLimit = true)
+  }
+
+  private suspend fun create(provider: ProviderId, settings: AiSettings, key: String, freeLimit: Boolean): ReadyProvider? {
     val catalogue = catalogs?.load(provider)
     // R6-C2: «Solo modelli gratuiti» nella richiesta, non solo nel piano dello stile.
     val free = if (freeLimit && AiFreeOnly.applies(settings, provider)) AiFreeOnly.limit(settings, catalogue) else null
@@ -94,9 +98,10 @@ class ProviderFactory(
         routing = settings.openRouterRouting,
       )
     }
-    val client = decorate(built).let { if (free != null && free.chat == null) NoFreeModels(it, clock) else it }
+    val client = decorate(built)
+    val guarded = if (free != null) FreeOnlyChatProvider(client, catalogue, free.chat != null, clock) else client
     return ReadyProvider(
-      provider = client,
+      provider = guarded,
       chatModel = chat,
       sttModel = settings.sttModel(provider),
       classifierModel = if (free != null) free.router else settings.classifierModel(provider),
@@ -114,28 +119,42 @@ class ProviderFactory(
   }
 
   /** Un provider con chiave anche se non ancora verificata: per verificarla. */
-  suspend fun forVerification(provider: ProviderId): ChatProvider? = create(provider, settings.current(), freeLimit = false)?.provider
+  suspend fun forVerification(provider: ProviderId): ChatProvider? {
+    val key = keys.key(provider) ?: return null
+    return forVerification(provider, key)
+  }
+
+  internal suspend fun forVerification(provider: ProviderId, key: String): ChatProvider? =
+    create(provider, settings.current(), key, freeLimit = false)?.provider
 }
 
-/**
- * R6-C2 · «Solo modelli gratuiti» acceso e nessun gratuito utilizzabile nel catalogo: la domanda non parte. Finisce come al
- * tetto del giorno dei gratuiti ([AiError.RateLimited] con `freeModelCap`), con l'attesa fino a mezzanotte UTC, quando
- * OpenRouter rimette il tetto; con un altro servizio verificato l'orchestratore passa a lui, come per un 429. Il catalogo
- * e la trascrizione restano quelli del client vero.
- */
-internal class NoFreeModels(private val inner: ChatProvider, private val clock: () -> Long) : ChatProvider by inner {
-  override suspend fun complete(request: ChatRequest): ChatTurn = throw capReached()
+/** Controlla il modello effettivo prima che il provider o il suo decoratore faccia partire la chat. */
+private class FreeOnlyChatProvider(
+  private val inner: ChatProvider,
+  private val catalogue: ModelCatalogue?,
+  private val hasFreeChat: Boolean,
+  private val clock: () -> Long,
+) : ChatProvider by inner {
+  override suspend fun complete(request: ChatRequest): ChatTurn {
+    checkModel(request)
+    return inner.complete(request)
+  }
 
-  override fun stream(request: ChatRequest): Flow<ChatDelta> = flow { throw capReached() }
+  override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
+    checkModel(request)
+    emitAll(inner.stream(request))
+  }
 
-  private fun capReached(): AiError.RateLimited {
+  private fun checkModel(request: ChatRequest) {
+    if (hasFreeChat && AiFreeOnly.isFree(request.model, catalogue)) return
     val now = clock()
     val day = 86_400_000L
-    return AiError.RateLimited(
+    throw AiError.RateLimited(
       retryAfterSec = ((now / day + 1) * day - now) / 1000.0,
       rateLimit = RateLimitInfo.EMPTY,
       freeModelCap = true,
-      message = "Solo modelli gratuiti: nessun modello gratuito disponibile",
+      message = if (hasFreeChat) "Solo modelli gratuiti: il modello richiesto non è gratuito"
+      else "Solo modelli gratuiti: nessun modello gratuito disponibile",
       httpCode = null,
       providerMessage = null,
     )

@@ -4,7 +4,7 @@ Il corredo della Chat per le prove (M-47, contratto della Chat di Pampa Mail `do
 commit `fb39f3d`, § 7.2 e § 8): **il motore finto** della Chat, che si attacca alla facciata `PampaChats` di
 [account](account.md) come uno Store vero; **i comandi di scena** per provocare ogni caso; **la piccola Mail di prova**;
 **gli esempi JSON** già ripuliti con gli **schemi chiusi** e la prova dei campi vietati; **il corredo del contratto**,
-una classe per capacità, che gira uguale sul finto e, dal passo 2, sul gestore vero. Pacchetto
+una classe per capacità, che gira uguale sul finto e sul gestore vero (F8.126). Pacchetto
 `dev.antigravity.fluidengine.account.testing`. **Solo per le prove**: non entra mai in un APK.
 
 Gira sulla JVM, senza Android e senza Robolectric: il codice del modulo non tocca Android.
@@ -110,7 +110,7 @@ capacità per capacità.
 | `remoteWipe()` | l'uscita da remoto: un ordine di cancellazione durevole per la Chat e l'ora di uscita nello stato dell'account | `chat` |
 | `newPersona()`, `reinstallMail()` | «Ricomincia» (id nuovi), Mail reinstallata (il sì va ridato) | `chat` |
 | `locked(on)`, `notAllowed(on)` | telefono mai sbloccato (`locked`), pacchetto senza capacità (`not_allowed`) | `chat` |
-| `addContact(name)`, `cidOf(pid)`, `addGroup(name, members, holderIsMe)` | la rubrica; un gruppo (provvisorio) | `chat` |
+| `addContact(name)`, `cidOf(pid)`, `addGroup(name, members, iAmAdmin, otherAdmins, protectedPid)` | la rubrica; un gruppo (§ 3.8: io amministratore e protetto di serie) | `chat` |
 | `incoming(…)`, `incomingFromMe(…)`, `incomingShare(…)` | un messaggio, un mio messaggio da un altro dispositivo, una card condivisa | `chat` |
 | `receipt(…)`, `readElsewhere(…)`, `notice(cid, what)` | una spunta, una lettura sull'altro dispositivo, una riga di servizio | `chat` |
 | `unknownEnvelope(cid)`, `inventedItem(kind)`, `gap(cause, …)` | una voce `unknown`, un `kind` che nessuna Mail conosce, un `gap` dello Store | `chat` |
@@ -121,7 +121,12 @@ capacità per capacità.
 | `advance(millis)` | il tempo che passa (riserva, scadenze, aggancio, sessioni) | `chat` |
 | `serverDown(on)`, `dailyLimit(until)`, `mailboxFull(pid, on)`, `gone(pid)`, `loseOutbox()` | server spento, tetto del giorno, casella piena, persona che ha lasciato Pampa, buste perse | `chat` |
 | `incomingFile(…)` | un file in arrivo, da scaricare | `chat.files` |
-| `incomingGroupInvite(…)`, `groupEvent(…)`, `removedFromGroup(cid)`, `holderDecides(…)`, `groupPaused(…)`, `removeMember(…)`, `joinRequest(…)` | i fatti dei gruppi (**provvisori**, D-75) | `chat.groups` |
+| `incomingGroupInvite(…)`, `groupEvent(…)`, `removeMember(…)`, `joinRequest(…)`, `setAdmin(cid, pid, on)`, `passProtection(cid, to)` | i fatti dei gruppi fatti dagli altri (`ChatRef.ME` = io) | `chat.groups` |
+| `removedFromGroup(cid)`, `restoredToGroup(cid)` | tolto con l'uscita da confermare (7 giorni, voci tenute da parte), poi rimesso; la scadenza la fa l'orologio | `chat.groups` |
+| `groupPaused(cid, paused)`, `serverSeesMeAdmin(cid, on)`, `rotationPending(cid, on)`, `groupSplit(cid, proven)` | la gestione che aspetta o si ferma (`managing.why`: `admins`, `server`, `rotation`, `integrity`) | `chat.groups` |
+| `groupChanged(cid)`, `groupConfirmed(cid)`, `groupBaseDiscarded(cid)` | la ripresa via (B): `changed`, stato da confermare (`confirm`), conferma o base buttata | `chat.groups` |
+| `joinedGroup(name, members, admins, confirm)`, `joinRefused(cid)` | sono entrato (anche da confermare); il mio ingresso non vale (`integrity` `join`) | `chat.groups` |
+| `groupConflicts(cid, times)`, `filaLost(cid)`, `actRejected(cid, by)`, `tokenSpoiled(cid, by, row)` | conflitti nella fila, la fila che non si legge più, un atto che non torna, la riga di gettone rifatta | `chat.groups` |
 | `peerOpens(…)`, `peerTyping(…)`, `peerCloses(…)` | l'altra persona che apre, scrive, chiude | `chat.live` |
 | `peerProposesSeal(…)`, `peerAcceptsSeal(…)`, `bothProposeSeal(…)`, `sealActiveElsewhere(…)`, `incomingSealed(…)` | il rito della parola, dalle due parti | `chat.seal` |
 | `fault(method, point, action, times)`, `streamFault(fault)`, `notices(mode)`, `flushNotices()` | i guasti e gli avvisi | tutte |
@@ -132,7 +137,20 @@ Il finto manda `re` con il solo `mid` e la facciata legge il messaggio intero.
 
 Cosa si guarda: `fallbackLog` e `fallbackVisible` (la riserva dello Store), `dailyNotices` (l'avviso al giorno),
 `deliveries(mid)` (quante buste ha avuto ogni destinatario: mai più di una), `channelLog` (`ci-sei`, `ci-sono`,
-`scrive`, `fine`), `receiptsSent`, `calls` (per contare le chiamate di Mail), `wipeOrders`, `pending`, `sealLog`.
+`scrive`, `fine`), `receiptsSent`, `calls` (per contare le chiamate di Mail), `wipeOrders`, `pending`, `sealLog`,
+`groupActs` (gli atti di gruppo scritti nella fila: `<cid>|nomina:<pid>,protezione:<pid>,esce` per «Nomina e passa»,
+`gettone:<pid>` per la riga rifatta).
+
+**I gruppi del finto** (F8.125, M-121, § 3.8 corretto fino a F7.1i). Ogni amministratore fa i gesti da sé: un gesto
+risponde `pending` con la voce `pending`, poi parte nel giro di fondo quando il server c'è, il server mi vede
+amministratore e lo stato è confermato (`managing.state: "ok"`), si ricontrolla e dà il fatto con `op` e `done`, oppure
+`refused` col motivo. I «no» che lo Store sa già arrivano subito (`not_admin`, `protected`, `too_many`, `last_admin`).
+Il protetto non lo toglie nessuno; la protezione si passa con `chat.group.protect` o si spegne, e non si riaccende.
+L'uscita da confermare (`removedFromGroup`) tiene il gruppo in rubrica con `removed: {until}` e le voci da parte;
+`restoredToGroup` le rimette, la scadenza dà il `removed` senza `until`. Il segno dura nel disco del finto, quindi
+anche dopo `restartStore()` e `losePeopleState()`. Tre scelte del finto, che il contratto lascia aperte: ogni ritorno di
+`managing` a `ok` manda `resumed` (non solo dopo `paused`); `gone(pid)` conta per i gruppi dopo un giorno («due giorni
+diversi»); dopo `groupBaseDiscarded` lo stato riletto dalla fila è confermato.
 
 ## Gli scenari del corredo
 
@@ -231,18 +249,36 @@ In fondo a ogni scenario nessuna risposta deve essere uscita fuori schema, con u
 | `F12` | un file scaduto sul server: non è più disponibile |
 | `F13` | lo stato dei file: al più 100 riferimenti |
 
-**Gruppi** (`ChatGroupsContract`, capacità `chat.groups`, P13) — **PROVVISORI** (D-75): seguono il § 3.8 della v3, che
-si riscrive con la fila dei cambiamenti sul server. Mail non costruisce le pagine dei gruppi prima della rilettura.
+**Gruppi** (`ChatGroupsContract`, capacità `chat.groups`, P13; § 3.8 corretto fino a F7.1i, M-121, F8.125). Il gestore
+vero dei gruppi non c'è ancora (M-20 con M-26): oggi girano sul finto (`FintoGroupsTest`).
 
 | codice | scenario |
 |---|---|
-| `G01` | eventi in ordine di `rev`, uno stato vecchio si ignora (provvisorio) |
-| `G02` | una proposta col suo esito: proposta, poi fatta o rifiutata (provvisorio) |
-| `G03` | dopo `removed` più niente da quel gruppo (provvisorio) |
-| `G04` | gestione ferma: `paused`, e i gesti restano proposte (provvisorio) |
-| `G05` | un gesto ripetuto sul suo `op` non si fa due volte (provvisorio) |
-| `G06` | chi chiede di entrare, a pagine, e l'ammissione (provvisorio) |
-| `G07` | inviti, QR e uscita (provvisorio) |
+| `G01` | eventi in ordine di `rev`, uno stato vecchio si ignora |
+| `G02` | ogni gesto ha il suo esito: `pending`, il fatto con `op`, `done`; lo stesso `op` con un altro corpo è `bad_request` |
+| `G03` | tolto: `removed` con `until`, fuori dall'elenco attivo, poi `restored` coi messaggi tenuti da parte |
+| `G04` | alla scadenza `removed` senza `until`, poi più niente e mai `restored` |
+| `G05` | un gesto ripetuto sul suo `op` non si fa due volte |
+| `G06` | chi chiede di entrare, a pagine, e l'ammissione |
+| `G07` | inviti, QR e uscita, poi più niente da quel gruppo |
+| `G08` | la rubrica dei gruppi (M-22): `iAdmin`, `managing`, il protetto, i membri in ordine d'ingresso, il minerale di chi non è un contatto |
+| `G09` | il protetto non si toglie (`protected`), e la protezione la passa solo lui |
+| `G10` | io protetto passo la protezione (`chat.group.protect`), e spenta non si riaccende |
+| `G11` | l'undicesimo amministratore: `too_many` |
+| `G12` | la rinuncia con soli amministratori `gone`: `last_admin` |
+| `G13` | il passaggio della protezione mentre un altro agisce: `stale` e `protected` |
+| `G14` | il ruolo tolto mentre il gesto aspetta: `refused` con `not_admin` |
+| `G15` | `conflict`: fino a 5 volte si rifà, poi `refused` |
+| `G16` | l'esito che non si sa (`unknown`), e senza rete per 7 giorni `expired` |
+| `G17` | l'uscita provvisoria resta provvisoria dopo un riavvio e un ripristino della rubrica |
+| `G18` | chi entra e riceve il no: `integrity` con `join` toglie il gruppo |
+| `G19` | il protetto rifà la sua riga e sa chi l'ha guastata (`who` in `token` solo a chi ha la riga) |
+| `G20` | il server non mi vede amministratore: `why: "server"`, i gesti aspettano |
+| `G21` | la ripresa dopo una lunga assenza: `changed` e `confirm`, la conferma, o la base buttata |
+| `G22` | «Nomina e passa»: il protetto unico amministratore esce con un atto solo |
+| `G23` | `paused` e `resumed`, `managing` coerente con l'ultimo evento |
+| `G24` | `integrity`: `act` con `who`, `stuck` non ferma, `forked` sì |
+| `G25` | la chiave da cambiare: `why: "rotation"` |
 
 **«Sta scrivendo» e «in linea»** (`ChatLiveContract`, capacità `chat.live`, P15)
 
@@ -307,7 +343,8 @@ di Android) li chiude Mail in F7.3 con le sue prove sopra il finto; qui c'è il 
 | Telefono mai sbloccato; voce sconosciuta; Mail vecchia e Store nuovo | `B55`; `B44`; `B56` |
 | Stesso `mid` da due autori; stesso riferimento con un altro contenuto; `mid` riusato da Mail | `B58`; `B59`; `B17` |
 | Citazione falsa; citazione di un messaggio non ancora arrivato; spunta prima del messaggio; lettura parziale su un altro dispositivo | solo Mail: `incoming(…, re = …)`, `receipt(…)`, `readElsewhere(…)` |
-| Stato del gruppo vecchio rimandato (provvisorio) | `G01` |
+| Stato del gruppo vecchio rimandato | `G01` |
+| Tolto e rimesso; uscita che scade; riavvio e ripristino con l'uscita da confermare | `G03`; `G04`; `G17` |
 | Rito: parola sbagliata; due proposte insieme; sigillo dopo un ripristino; «Richiudi su questo telefono» | `S02`; `S05`; `S03`; `S07` |
 | Ripristino mentre arrivano messaggi | solo Mail (la fusione): `incoming(…)` durante `backupGet` |
 | Mail in tempo; Mail in ritardo; Mail cade fra conferma e notifica (e dopo aver mostrato); riserva con altro in arrivo | `B28`; `B29`; `B31`; `B33` |
@@ -338,19 +375,27 @@ di Android) li chiude Mail in F7.3 con le sue prove sopra il finto; qui c'è il 
 - **I campi vietati** (`ChatForbidden`): `key`, `card`, `chk`, `salt`, `kdf`, `mailbox`, `chatId`, `token`, `admin`,
   `root`, `word` e gli altri, ovunque; un `invite` che non è un nome opaco; ogni testo con `PMP-`.
 
-## Per il gestore vero (M-20, passo 2)
+## Sul gestore vero (F8.126, M-20)
 
 Il corredo è fatto di classi astratte JUnit 4 (`ChatBaseContract`, `ChatFilesContract`, …). Le prove dello Store le
 estendono e danno un `ChatContractHarness`: una `PampaChats` sopra il provider vero, una `ChatScene` sopra lo Store di
 prova, e le capacità che il gestore sa già fare (gli scenari delle altre si saltano). Il controllo delle risposte si
 mette con `CheckingTransport`. Il conto dei byte è `ChatWire.replyBytes`, in `engine-account`: la stessa funzione.
 
+Uno Store che non fa ancora uno scenario lo dice con `ChatContractHarness.skip(codice)`: il motivo scritto, e lo
+scenario risulta saltato (non verde). F8.126b: con `skipExample(metodo)` salta solo l'esempio di quel metodo in `E04`
+(che prova tutti gli altri). Un harness che è `AutoCloseable` si chiude a fine scenario. Il primo Store vero è
+`VeroChatHarness` in `engine-account-host` (`VeroBaseTest`, `VeroShapesTest`), sopra il gestore `PeopleChatMethods`
+di [persone](persone.md); `FakeChatClock.onTick` lascia che la scena muova anche l'orologio dello Store.
+
 `CorredoSmascheraTest` prova che il corredo prende un finto che sbaglia (non ripete `g`, fa uscire una chiave, ridà
 voci confermate): le classi «Bugiardo» le fa girare solo lei.
 
 ## I limiti, scritti
 
-- **I gruppi sono provvisori** (D-75): metodi, eventi, scena e scenari `G` si riscrivono col § 3.8.
+- **I gruppi girano solo sul finto**: il gestore vero (M-20 con M-26) non c'è ancora. Il finto non ha una fila vera
+  né firme: i conflitti, le file diverse, le righe di gettone e la ripresa sono comandi di scena che danno le voci e
+  lo stato giusti.
 - **Il motore finto non è crittografia**: il descrittore `sd` e le forme chiuse dei sigilli sono solo nascosti in
   base64; il rito confronta un'impronta della parola ripulita, senza Argon2id.
 - **I numeri** (8 secondi della riserva, 7 giorni, 30 giorni, 10 minuti dei biglietti, 60 secondi delle sessioni) sono
@@ -362,7 +407,8 @@ voci confermate): le classi «Bugiardo» le fa girare solo lei.
 
 `FintoContrattoTest` (il corredo intero sul finto: `FintoBaseTest`, `FintoFilesTest`, `FintoGroupsTest`,
 `FintoLiveTest`, `FintoSealTest`, `FintoBackupTest`, `FintoShapesTest`), `CorredoSmascheraTest`, `CatalogoScenariTest`
-(questa pagina elenca tutti gli scenari e tutti i comandi di scena). In `engine-account`: `PampaChatsTest`.
+(questa pagina elenca tutti gli scenari e tutti i comandi di scena), `F8p125GruppiFintoTest` (le forme dei gruppi lette
+sul filo come le vede Mail). In `engine-account`: `PampaChatsTest`, `F8p125GruppiJsonTest`.
 
 ## File
 

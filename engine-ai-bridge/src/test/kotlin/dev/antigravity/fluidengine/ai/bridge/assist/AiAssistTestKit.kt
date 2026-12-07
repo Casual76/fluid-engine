@@ -23,23 +23,7 @@ internal object Apps {
   val stranger = AiAssistCaller(Stranger, "Estranea")
 }
 
-/** Un esecutore a copione, che ricorda le chiamate e se e' stato cancellato. */
-internal class ScriptedExecutor(private val script: suspend (AiAssistCall, AiAssistSink) -> Unit) : AiAssistExecutor {
-  val calls = ArrayList<AiAssistCall>()
-  var cancelled = 0
-  var finished = 0
-
-  override suspend fun execute(call: AiAssistCall, sink: AiAssistSink) {
-    calls += call
-    try {
-      script(call, sink)
-      finished++
-    } catch (e: kotlinx.coroutines.CancellationException) {
-      cancelled++
-      throw e
-    }
-  }
-}
+internal typealias ScriptedExecutor = dev.antigravity.fluidengine.ai.bridge.assist.testing.ScriptedAiAssistExecutor
 
 /** Un canale di ritorno finto: ricorda gli invii e quando sono arrivati. */
 internal class RecordingListener(private val clock: () -> Long, var alive: Boolean = true) : AiAssistListener {

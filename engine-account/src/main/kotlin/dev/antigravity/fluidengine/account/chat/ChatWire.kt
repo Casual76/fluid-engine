@@ -33,7 +33,7 @@ object ChatWire {
   const val FILE_DONE = "chat.file.done"
   const val FILE_STATUS = "chat.file.status"
 
-  /** I gruppi sono **provvisori** (D-75): si rivedono con la riscrittura del § 3.8. */
+  /** I gruppi (§ 3.8, forme fissate da F7.1g a F7.1i; M-121, F8.125). Niente più titolare: via `chat.group.holder`. */
   const val GROUP_CREATE = "chat.group.create"
   const val GROUP_INVITE = "chat.group.invite"
   const val GROUP_QR = "chat.group.qr"
@@ -42,7 +42,8 @@ object ChatWire {
   const val GROUP_APPROVE = "chat.group.approve"
   const val GROUP_REMOVE = "chat.group.remove"
   const val GROUP_ADMIN = "chat.group.admin"
-  const val GROUP_HOLDER = "chat.group.holder"
+  /** Passa la protezione a un altro amministratore, o la spegne (`pid: null`): solo il protetto (F7.1f). */
+  const val GROUP_PROTECT = "chat.group.protect"
   const val GROUP_RENAME = "chat.group.rename"
   const val GROUP_LEAVE = "chat.group.leave"
 
@@ -67,7 +68,7 @@ object ChatWire {
   val METHODS: Set<String> = setOf(
     HELLO, SETTINGS, CONTACTS, PULL, ACK, ALERT, SEND, READ, ATTACH, DETACH, CHAT_WIPE_DONE,
     FILE_PREPARE, FILE_COMMIT, FILE_CANCEL, FILE_FETCH, FILE_OPEN, FILE_DONE, FILE_STATUS,
-    GROUP_CREATE, GROUP_INVITE, GROUP_QR, GROUP_JOIN, GROUP_PENDING, GROUP_APPROVE, GROUP_REMOVE, GROUP_ADMIN, GROUP_HOLDER,
+    GROUP_CREATE, GROUP_INVITE, GROUP_QR, GROUP_JOIN, GROUP_PENDING, GROUP_APPROVE, GROUP_REMOVE, GROUP_ADMIN, GROUP_PROTECT,
     GROUP_RENAME, GROUP_LEAVE,
     TYPING, LIVE,
     SEAL_BEGIN, SEAL_ENTER, SEAL_OPEN, SEAL_FORGET, SEAL_REMOVE,
@@ -92,6 +93,70 @@ object ChatWire {
     const val GAP = "gap"
     const val UNKNOWN = "unknown"
     val ALL = listOf(MESSAGE, STATUS, RECEIPT, READ, GROUP, SEAL, NOTICE, GAP, UNKNOWN)
+  }
+
+  /** Gli eventi della voce `group` (§ 1.6; rivisti da F7.1e a F7.1i, M-121). */
+  object GroupEvent {
+    const val CREATED = "created"
+    const val JOINED = "joined"
+    const val ADDED = "added"
+    /** Quando sono io il tolto, porta `until` finché l'uscita è da confermare; alla scadenza ne arriva un secondo senza. */
+    const val REMOVED = "removed"
+    const val LEFT = "left"
+    const val RENAMED = "renamed"
+    const val ADMIN = "admin"
+    /** La protezione è passata a `target`, o si è spenta se `target` manca. */
+    const val PROTECTED = "protected"
+    /** Ero stato tolto, ma l'atto non vale: il gruppo torna coi messaggi tenuti da parte. Solo dopo un `removed` con `until`. */
+    const val RESTORED = "restored"
+    /** I miei gesti, con `op`. */
+    const val PENDING = "pending"
+    const val DONE = "done"
+    const val REFUSED = "refused"
+    /** La gestione aspetta un amministratore, o riparte. */
+    const val PAUSED = "paused"
+    const val RESUMED = "resumed"
+    const val INTEGRITY = "integrity"
+    /** «Questo gruppo è cambiato mentre eri via»: lo stato è da confermare (`managing.why: "confirm"`). */
+    const val CHANGED = "changed"
+    val ALL = listOf(
+      CREATED, JOINED, ADDED, REMOVED, LEFT, RENAMED, ADMIN, PROTECTED, RESTORED, PENDING, DONE, REFUSED, PAUSED, RESUMED,
+      INTEGRITY, CHANGED,
+    )
+  }
+
+  /** I motivi di `refused` (il campo `why` della voce `group`). */
+  object GroupRefused {
+    const val NOT_ADMIN = "not_admin"
+    const val LAST_ADMIN = "last_admin"
+    const val PROTECTED = "protected"
+    /** Dopo 7 giorni senza che il gesto potesse partire. */
+    const val EXPIRED = "expired"
+    /** Cinque conflitti di fila. */
+    const val CONFLICT = "conflict"
+    /** Il gruppo, nel frattempo, ha reso il gesto senza senso: niente «Riprova». */
+    const val STALE = "stale"
+    const val BAD_REQUEST = "bad_request"
+    /** L'esito non si può più sapere: «Non so se la modifica è stata fatta: guarda il gruppo». */
+    const val UNKNOWN = "unknown"
+    val ALL = listOf(NOT_ADMIN, LAST_ADMIN, PROTECTED, EXPIRED, CONFLICT, STALE, BAD_REQUEST, UNKNOWN)
+  }
+
+  /** Cosa non torna in `integrity` (il campo `what` della voce `group`). */
+  object GroupIntegrity {
+    /** Un atto che non torna (con `who`: la prova la vedono tutti). */
+    const val ACT = "act"
+    /** La mia riga di gettone rifatta (con `who` solo nella voce di chi ha la riga). */
+    const val TOKEN = "token"
+    /** Due file provate: la gestione si ferma. */
+    const val FORKED = "forked"
+    /** La fila non si aggiorna. */
+    const val STUCK = "stuck"
+    /** Il server non mi fa gestire. */
+    const val SERVER = "server"
+    /** Il mio ingresso non è valido: il gruppo si toglie, e lo chiedo di nuovo. */
+    const val JOIN = "join"
+    val ALL = listOf(ACT, TOKEN, FORKED, STUCK, SERVER, JOIN)
   }
 
   /** I tipi del corpo di un messaggio per Mail (la colonna «Mail riceve» di § 1.6), nel campo `t` di `body`. */

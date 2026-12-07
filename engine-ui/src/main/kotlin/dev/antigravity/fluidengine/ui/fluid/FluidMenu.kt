@@ -1337,12 +1337,18 @@ internal fun fluidMenuSubmenuPanel(
   host: Size,
   marginPx: Float,
   upward: Boolean,
+  safeArea: Rect = Rect(Offset.Zero, host),
 ): Rect {
-  val w = width.coerceAtMost((host.width - marginPx * 2f).coerceAtLeast(1f))
-  val left = (parent.center.x - w / 2f).coerceIn(marginPx, (host.width - marginPx - w).coerceAtLeast(marginPx))
-  val maxTop = (host.height - marginPx - height).coerceAtLeast(marginPx)
-  val top = if (upward) (parent.bottom - height).coerceIn(marginPx, maxTop) else parent.top.coerceIn(marginPx, maxTop)
-  return Rect(left, top, left + w, top + height)
+  val minLeft = safeArea.left + marginPx
+  val maxRight = (safeArea.right - marginPx).coerceAtLeast(minLeft + 1f)
+  val minTop = safeArea.top + marginPx
+  val maxBottom = (safeArea.bottom - marginPx).coerceAtLeast(minTop + 1f)
+  val w = width.coerceAtMost((maxRight - minLeft).coerceAtLeast(1f))
+  val left = (parent.center.x - w / 2f).coerceIn(minLeft, (maxRight - w).coerceAtLeast(minLeft))
+  val h = height.coerceAtMost((maxBottom - minTop).coerceAtLeast(1f))
+  val maxTop = (maxBottom - h).coerceAtLeast(minTop)
+  val top = if (upward) (parent.bottom - h).coerceIn(minTop, maxTop) else parent.top.coerceIn(minTop, maxTop)
+  return Rect(left, top, left + w, top + h)
 }
 
 /*

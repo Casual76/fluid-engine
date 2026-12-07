@@ -220,7 +220,15 @@ class AccountProtocolHandler(
 
   private fun fail(reason: String) = buildJsonObject { put("ok", false); put("reason", reason) }
 
-  private fun unknownMethod(method: String) = buildJsonObject { put("error", "metodo sconosciuto: $method") }
+  /**
+   * Un metodo che questo Store non conosce. F8.126 (M-20, § 1.5) · Anche al primo livello `ok: false` e
+   * `reason: "unknown_method"`, come i metodi della Chat; `error` resta per i clienti di prima, che leggono solo quello.
+   */
+  private fun unknownMethod(method: String) = buildJsonObject {
+    put("ok", false)
+    put("reason", "unknown_method")
+    put("error", "metodo sconosciuto: $method")
+  }
 
   private companion object {
     val PEOPLE_METHODS = setOf(

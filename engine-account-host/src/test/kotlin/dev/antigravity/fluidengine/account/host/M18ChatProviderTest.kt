@@ -152,9 +152,11 @@ class M18ChatProviderTest {
     store.signIn()
     for (method in EVERY_CHAT_CALL) {
       val mine = store.call(MAIL, method)
-      // La forma di «metodo sconosciuto» di oggi: Mail la legge come «funzione assente».
+      // La forma di «metodo sconosciuto»: Mail la legge come «funzione assente». Da F8.126 (M-20) anche al primo
+      // livello `ok: false` e `unknown_method`, con `error` per i clienti di prima.
       assertEquals("metodo sconosciuto: $method", mine.text("error"))
-      assertEquals(null, mine.text("ok"))
+      assertEquals("false", mine.text("ok"))
+      assertEquals("unknown_method", mine.text("reason"))
       assertEquals(usual, mine.capabilityList())
       assertEquals("not_allowed", store.call("dev.pampa.pampai", method).text("reason"))
     }
@@ -168,7 +170,10 @@ class M18ChatProviderTest {
     for ((capability, methods) in CHAT_METHODS) for (method in methods) {
       val r = one.call(MAIL, method)
       if (capability == AccountChatCapabilities.CHAT) assertEquals(method, "chat", r.text("from"))
-      else assertEquals(method, "metodo sconosciuto: $method", r.text("error"))
+      else {
+        assertEquals(method, "metodo sconosciuto: $method", r.text("error"))
+        assertEquals(method, "unknown_method", r.text("reason"))
+      }
     }
     assertEquals(CHAT_METHODS.getValue("chat").map { MAIL to it }, base.calls.drop(1))
 

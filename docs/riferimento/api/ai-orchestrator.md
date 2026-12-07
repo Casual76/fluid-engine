@@ -123,7 +123,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/orchestrator/Conversation.kt`
 
-- `data class Exchange(val question: String, val answer: String, val chips: List<AnswerChip>, val provider: ProviderId, val atMillis: Long, val attachments: List<ContentPart> = emptyList(), val messages: List<Message> = emptyList())` — Uno scambio finito, per la card: la domanda, la risposta, i chip. [attachments] sono le parti (immagini, documenti) che l'utente aveva messo nella domanda: il compattatore le ripropone solo per l'ultimo scambio, cosi' "e a destra cosa c'e'?" trova ancora lo screenshot.
+- `data class Exchange(val question: String, val answer: String, val chips: List<AnswerChip>, val provider: ProviderId, val atMillis: Long, val attachments: List<ContentPart> = emptyList(), val messages: List<Message> = emptyList(), val fence: String? = null)` — Uno scambio finito, per la card: la domanda, la risposta, i chip. [attachments] sono le parti (immagini, documenti) che l'utente aveva messo nella domanda: il compattatore le ripropone solo per l'ultimo scambio, cosi' "e a destra cosa c'e'?" trova ancora lo screenshot.
 - `data class HistorySummary(val text: String, val exchanges: Int, val lastAtMillis: Long, val lastQuestion: String, val byModel: Boolean = true)` — Il riassunto dei turni vecchi di una conversazione (4.0, F9.10e; scelta di Alessio del 27/11): quando la storia non sta piu' nella sua parte della finestra del modello, gli scambi piu' vecchi diventano questo testo, **scritto una volta** e poi ripetuto identico a ogni domanda, finche' non serve riassumere ancora. [exchanges] sono gli scambi coperti, dal primo;
 - `class Conversation(val id: Long, val startedAtMillis: Long)` — La conversazione in memoria: gli scambi conclusi, il traffico tool dell'ultima domanda (per i "e domani?"), i gruppi gia' aperti, il provider su cui si e' finiti. L'engine la tiene solo in memoria; un'app che vuole conservarla la ricostruisce da cio' che ha salvato ([exchanges] basta, il traffico tool si perde e va bene cosi';
   - `val exchanges`
@@ -223,10 +223,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun continues(last: AiStatusStep, next: AiStatusStep): Boolean` — Vero se [next] continua [last] invece di aggiungersi: lo stesso ragionamento (la stessa frase) senza un riassunto nuovo, o col riassunto di prima che cresce (comincia come il precedente, con lo stesso titolo).
     - `fun append(steps: List<AiStatusStep>, next: AiStatusStep): List<AiStatusStep>` — [steps] con [next] in coda: un ragionamento che continua prende il posto dell'ultimo passo (tenendo il riassunto se il nuovo non ne ha), e oltre [MaxSteps] i piu' vecchi lasciano il posto.
 
+## `engine-ai/ai/tools/AiToolWrapper.kt`
+
+- `interface AiToolWrapper` — F8.123c (P-02 di PampAI, M-15 di Pampa Mail) · Uno strumento che ne avvolge un altro (un tracciamento, una misura, una guardia) dice quale: [wrapped]. Serve alle domande non fidate di Aria (il segno `FluidUntrusted`): l'orchestratore fa girare solo lo strumento **ammesso** dal catalogo filtrato, per identita', e scende negli involucri che lo dicono per trovarlo.
+  - `val wrapped: AiTool<*>` — Lo strumento avvolto, quello che fa davvero il lavoro (o un altro involucro).
+
 ## `engine-ai/ai/tools/ToolArgumentValidator.kt`
 
 - `object ToolArgumentValidator` — Validates the structural JSON Schema subset used by tools. Unknown annotations are ignored; numeric/boolean strings accepted by Args remain accepted. Never substitutes missing arguments.
   - `fun error(args: JsonObject, schema: JsonObject): String?`
+
+## `engine-ai/ai/tools/ToolCard.kt`
+
+- `data class ToolCard(val domain: String, val view: String, val version: Int, val fields: JsonObject, val open: String? = null)` — Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version]. [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista.
+  - `fun validate(): Boolean` — Controlla forma, limiti e destinazione prima di mostrare la scheda.
+  - `fun validated(): ToolCard?` — Restituisce la scheda valida da mostrare, con l'eventuale copertina fuori regola omessa.
 
 ## `engine-ai/ai/tools/ToolResults.kt`
 
@@ -238,7 +249,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class ToolFreshness(val observedAtMillis: Long? = null, val syncedAtMillis: Long? = null, val stale: Boolean? = null)`
 - `data class ToolPagination(val nextCursor: String? = null, val hasMore: Boolean? = null, val total: Long? = null)`
 - `data class ToolError(val code: String, val message: String, val retryable: Boolean = false)`
-- `data class ToolResultDetails(val outcome: ToolOutcome, val data: JsonObject? = null, val entities: List<ToolEntityRef> = emptyList(), val operation: ToolOperationRef? = null, val sources: List<ToolSourceRef> = emptyList(), val coverage: ToolCoverage? = null, val freshness: ToolFreshness? = null, val pagination: ToolPagination? = null, val error: ToolError? = null)`
+- `data class ToolResultDetails(val outcome: ToolOutcome, val data: JsonObject? = null, val entities: List<ToolEntityRef> = emptyList(), val operation: ToolOperationRef? = null, val sources: List<ToolSourceRef> = emptyList(), val coverage: ToolCoverage? = null, val freshness: ToolFreshness? = null, val pagination: ToolPagination? = null, val error: ToolError? = null, val card: ToolCard? = null)`
 - `data class ToolExecution(val operationId: String)` — Caller persists this identity before dispatch and reuses it on reconciliation/retry. Identity alone provides no deduplication or durable execution guarantee.
 - `fun ToolOutput.modelText(maxChars: Int, write: Boolean = true): String` — Il risultato di uno strumento come lo legge il modello, entro [maxChars] (4.0, F9.10b; scelta di Alessio del 27/11).
 - `object ToolResultLines` — Le righe d'esito di [modelText] (4.0, F9.10b), in italiano: una sola prima del testo, una sola in coda.

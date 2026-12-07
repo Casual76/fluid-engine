@@ -572,19 +572,38 @@ class GlassTouchHighlight(
     drawContent()
   }
 
+  /**
+   * F8.129 (M-126 / M-138): se vero (di serie, per i controlli con [gestureModifier]), un rilascio prima dell'arrivo
+   * aspetta il picco; se falso (le righe di lista col menu contestuale), il rilascio inverte subito.
+   */
+  internal var waitsForArrival: Boolean
+    get() = pressMotion.waitsForArrival
+    set(value) { pressMotion.waitsForArrival = value }
+
   val gestureModifier: Modifier = Modifier.pointerInput(animationScope) {
     inspectDragGestures(
-      onDragStart = { down ->
-        startPosition = down.position
-        pressMotion.press()
-        animationScope.launch { positionAnimation.snapTo(startPosition) }
-      },
-      onDragEnd = { relax() },
-      onDragCancel = { relax() },
+      onDragStart = { down -> startPress(down.position) },
+      onDragEnd = { endPress() },
+      onDragCancel = { endPress() },
     ) { change, _ ->
-      animationScope.launch { positionAnimation.snapTo(change.position) }
+      movePress(change.position)
     }
   }
+
+  /** Avvia luce e pressione al punto [position] (F8.129: per le righe che ritardano l'accensione del click lungo). */
+  internal fun startPress(position: Offset) {
+    startPosition = position
+    pressMotion.press()
+    animationScope.launch { positionAnimation.snapTo(startPosition) }
+  }
+
+  /** Aggiorna il punto luce mentre il dito resta giu'. */
+  internal fun movePress(position: Offset) {
+    animationScope.launch { positionAnimation.snapTo(position) }
+  }
+
+  /** Rilascia il dito in modo ordinario (ritorno con la molla). */
+  internal fun endPress() = relax()
 
   private fun relax() {
     pressMotion.release()
@@ -592,13 +611,16 @@ class GlassTouchHighlight(
   }
 
   /**
-   * Fluid Engine (4.0, F8.39): il dito e' passato a qualcun altro — lo scorrimento della lista attorno, un gesto di lato —
-   * e la luce si spegne adesso, col dito ancora giu'. [gestureModifier] guarda il consumo solo nel passaggio `Main`, dove
-   * chi sta sotto (la riga) arriva prima dell'antenato che scorre: da solo non lo vedeva mai, e la luce restava accesa
-   * fino al rilascio. Lo chiama chi guarda il passaggio `Final` (l'ancora del menu contestuale). Il rilascio del dito,
-   * dopo, non cambia niente.
+   * Fluid Engine (4.0, F8.39 / F8.129): il dito e' passato a qualcun altro — lo scorrimento della lista attorno, un
+   * gesto di lato — e la luce si spegne subito, col dito ancora giu', senza aspettare l'arrivo della molla ne' fare
+   * la coda del ritorno.
    */
-  internal fun cancel() = relax()
+  internal fun cancel() {
+    pressMotion.cancel()
+    if (positionAnimation.isRunning || positionAnimation.value != startPosition) {
+      animationScope.launch { positionAnimation.snapTo(startPosition) }
+    }
+  }
 }
 
 /** Le tre grandezze hanno orologi distinti. La coda conserva il raggio raggiunto al distacco. */

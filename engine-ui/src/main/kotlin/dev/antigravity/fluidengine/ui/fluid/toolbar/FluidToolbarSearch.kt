@@ -82,6 +82,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -589,16 +590,20 @@ internal fun toolbarSearchTopInset(declaration: FluidToolbarDeclaration?): Dp {
  *
  * Con [hidden] (F8.103b) il campo resta composto per la sua scheda, che non è in vista: misurato e non posato, quindi non
  * si disegna e non prende tocchi, e fuori da TalkBack ([toolbarSearchHidden]); non tiene la finestra.
+ *
+ * Con [outgoing] (F8.128) il campo è della pagina che esce dalla barra dell'host: si disegna con l'opacità che dice [outgoing]
+ * (il tempo della barra) e si posa solo finché si vede; non prende tocchi (la sua riga li ferma, come i tasti della pagina
+ * che esce), TalkBack non lo legge e non tiene la finestra.
  */
 @Composable
 internal fun FluidToolbarSearchOverlay(
   search: ToolbarSearch, declaration: FluidToolbarDeclaration?, backdrop: GlassBackdropState,
-  minimize: FluidToolbarMinimizeProgress?, hidden: Boolean = false,
+  minimize: FluidToolbarMinimizeProgress?, hidden: Boolean = false, outgoing: (() -> Float)? = null,
 ) {
   val active = search.spec.active
   // F6B.15: con un campo nella barra la finestra non si sposta mai sopra la barra in alto (niente `adjustPan`). Un campo
-  // nascosto non la tiene: la pagina in vista non ha un campo nella barra.
-  if (!hidden) FluidFieldKeepsWindow()
+  // nascosto non la tiene: la pagina in vista non ha un campo nella barra. Nemmeno quello della pagina che esce (F8.128).
+  if (!hidden && outgoing == null) FluidFieldKeepsWindow()
   val bottom = search.occupiesBottom
   val keyboardDock = LocalFluidKeyboardDock.current?.takeIf { it.visible && bottom }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
@@ -624,7 +629,8 @@ internal fun FluidToolbarSearchOverlay(
       else Modifier.windowInsetsPadding(keyboardDock.insets).padding(bottom = FluidKeyboardSearchClearance)
     // F8.62 (E-47 di Pampa Archive): la riga del campo comincia dove comincia la riga dei tasti della barra, non dove
     // finisce la barra di stato ancora da consumare. Vedi [toolbarSearchTopInset].
-    BoxWithConstraints(Modifier.toolbarSearchHidden(hidden).fillMaxSize().padding(top = toolbarSearchTopInset(declaration))
+    BoxWithConstraints(Modifier.toolbarSearchHidden(hidden).toolbarSearchLeaving(outgoing).fillMaxSize()
+      .padding(top = toolbarSearchTopInset(declaration))
       .navigationBarsPadding().then(viewport)
       .onPlaced { tokens.root = it }) {
       val available = constraints.maxHeight
@@ -663,7 +669,7 @@ internal fun FluidToolbarSearchOverlay(
       // F8.106 · Il campo in basso si fa conoscere dall'avviso in basso, che gli si posa sopra (anche sopra la tastiera).
       val noticeAvoids = if (bottom && !hidden) Modifier.fluidNotificationAvoidance() else Modifier
       Box(Modifier.fillMaxWidth().offset { IntOffset(0, toolbarSearchOffset(available, rowHeight.roundToPx(), position.value)) }
-        .height(rowHeight).then(noticeAvoids)
+        .height(rowHeight).then(noticeAvoids).then(if (outgoing != null) Modifier.toolbarSearchHoldsTouches() else Modifier)
         .then(if (active) Modifier else Modifier.fluidToolbarMinimizeLayer(minimize, towardsBottom = search.atBottom))) {
         // L'alone del composer (F6B.7): dietro al vetro e sopra il suo bordo, fuori dal piano e fuori dalla sua cattura.
         if (halo != null) ToolbarSearchHaloLayer(halo, frame, behind = true)
@@ -730,6 +736,29 @@ private fun Modifier.toolbarSearchHidden(hidden: Boolean): Modifier =
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height) { if (!hidden) placeable.place(0, 0) }
   }
+
+/**
+ * F8.128 · Il campo della pagina che esce dalla barra dell'host ([FluidToolbarSearchOverlay] con `outgoing`): con l'opacità
+ * di [opacity], letta al posizionamento, e posato solo finché si vede; fuori da TalkBack. Null: com'è.
+ */
+private fun Modifier.toolbarSearchLeaving(opacity: (() -> Float)?): Modifier =
+  if (opacity == null) this else clearAndSetSemantics { }.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+      val amount = opacity().coerceIn(0f, 1f)
+      if (amount > 0f) placeable.placeWithLayer(0, 0) { alpha = amount }
+    }
+  }
+
+/**
+ * F8.128 · La riga del campo della pagina che esce ferma i tocchi che cadono su di lei (come i tasti della pagina che esce,
+ * `BarActions`): i suoi tasti e il suo campo non sono più della pagina in vista.
+ */
+private fun Modifier.toolbarSearchHoldsTouches(): Modifier = pointerInput(Unit) {
+  awaitPointerEventScope {
+    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+  }
+}
 
 /**
  * La fila delle pillole che entra ed esce col campo (F6B.15): l'aspetto di chi nasce senza predecessore (R7 A6:

@@ -100,7 +100,10 @@ object BridgeProtocol {
 
   val json: Json = Json { ignoreUnknownKeys = true; isLenient = false }
 
-  fun parse(text: String?): JsonObject? = text?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+  fun parse(text: String?): JsonObject? = text?.let { wire ->
+    val envelope = runCatching { json.parseToJsonElement(wire) as? JsonObject }.getOrNull()
+    envelope?.let { TypedResultCodec.keepUniqueCard(wire, it) }
+  }
 
   /** Il catalogo di un'app: dal suo registry, nel formato che il cliente ricostruisce in [RemoteCatalog]. */
   fun <C> catalogJson(

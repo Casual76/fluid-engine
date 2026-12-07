@@ -27,6 +27,7 @@ import dev.antigravity.fluidengine.ai.provider.displayName
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolCategory
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
+import dev.antigravity.fluidengine.ai.tools.AiToolWrapper
 import dev.antigravity.fluidengine.ai.tools.ToolExecution
 import dev.antigravity.fluidengine.ai.tools.ToolArgumentValidator
 import dev.antigravity.fluidengine.ai.tools.ToolOutcome
@@ -35,6 +36,7 @@ import dev.antigravity.fluidengine.ai.tools.ToolOutput
 import dev.antigravity.fluidengine.ai.tools.ToolRegistry
 import dev.antigravity.fluidengine.ai.tools.ToolText
 import dev.antigravity.fluidengine.ai.tools.ToolSearch
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.util.UUID
 import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
@@ -619,12 +621,16 @@ class AiOrchestrator<C>(
         usage?.let { usageTotal = usageTotal?.plus(it) ?: it }
       }
     }
+    // F8.123c (AI-50): in una domanda non fidata il nome di un allegato di prima resta nel suo blocco di dati.
+    // F8.123d: e i blocchi degli scambi di prima tornano col sigillo di adesso, il riassunto nel suo blocco.
+    val mark = FluidUntrusted.current()
+    val frame = mark?.let { historyFrame(it, conversation) }
     val history = if (config.longHistory) {
-      HistoryCompactor.replay(conversation, input.language)
+      HistoryCompactor.replay(conversation, input.language, frame)
     } else {
       HistoryCompactor.compact(
         conversation, budgetTokens = legacyHistoryBudget(attempt.provider.provider.id), toolResultChars = config.historyToolResultChars,
-        provider = attempt.provider.provider.id, model = attempt.provider.model(tier),
+        provider = attempt.provider.provider.id, model = attempt.provider.model(tier), frame = frame,
       )
     }
 
@@ -632,7 +638,7 @@ class AiOrchestrator<C>(
     val cacheKey = cacheKeyOf(conversation)
     val messages = mutableListOf<Message>()
     messages += system
-    messages += fit(history, capabilities(attempt.provider, tier), input.language)
+    messages += fit(history, capabilities(attempt.provider, tier), input.language, mark)
     // Dove finisce la storia e comincia questa domanda: [trimForContext] riscrive solo la prima parte.
     var historyEnd = messages.size
     messages += Message.User(userTurn.parts)
@@ -647,13 +653,16 @@ class AiOrchestrator<C>(
     fun trimForContext() {
       // F9.10e: con la storia lunga, il riassunto e le coppie piu' recenti che stanno a meta' del budget.
       val shorter = if (config.longHistory) {
-        HistoryCompactor.shortened(conversation, historyBudget(attempt.provider, tier, input.fileTokens) / 2, input.language)
+        HistoryCompactor.shortened(conversation, historyBudget(attempt.provider, tier, input.fileTokens) / 2, input.language, frame)
       } else {
         HistoryCompactor.compact(
           conversation,
           budgetTokens = legacyHistoryBudget(attempt.provider.provider.id) / 2,
           includeToolRound = false,
           includeAttachments = false,
+          provider = null,
+          model = null,
+          frame = frame,
         )
       }
       val limit = (config.toolTextChars / 3).coerceAtLeast(TRIMMED_TOOL_TEXT_MIN)
@@ -831,10 +840,14 @@ class AiOrchestrator<C>(
 
       val runs = executeParallel(outcome.calls, input.toolContext, budget, toolTraces, opened, input, reads)
       val parts = mutableListOf<ContentPart>()
+      // F8.123b (P-02, M-15): in una domanda non fidata di Aria le risposte degli strumenti arrivano al modello chiuse in
+      // `<tool-…>`, col sigillo delle regole: sono dati. Il blocco va attorno al testo gia' tagliato, cosi' si chiude sempre.
+      val untrusted = FluidUntrusted.current()
       runs.forEach { run ->
         // F9.10b: una lettura riuscita arriva senza intestazione; una scrittura con la sua riga d'esito.
         val write = registry.find(run.call.name)?.let { it.isAction || it.needsConfirmation } ?: false
-        val message = Message.ToolResult(run.call.id, run.call.name, run.output.modelText(config.toolTextChars, write))
+        val text = run.output.modelText(config.toolTextChars, write)
+        val message = Message.ToolResult(run.call.id, run.call.name, untrusted?.frame(run.call.name, text) ?: text)
         messages += message
         toolRound += message
         toolChars += run.output.text.length
@@ -850,7 +863,34 @@ class AiOrchestrator<C>(
 
       // Un allegato: va al modello come parte di un messaggio se il livello profondo lo regge,
       // altrimenti l'app lo traduce in testo. In entrambi i casi la storia lo ricorda a parole.
-      if (parts.isNotEmpty()) {
+      // F8.123c (AI-50): in una domanda non fidata nome e testo stanno in un blocco `<file-…>` col sigillo del turno, e la
+      // parte accettata segue subito il suo blocco: niente del file arriva al modello fuori dalla cornice.
+      if (parts.isNotEmpty() && untrusted != null) {
+        val reader = if (config.keepTurnModel) tier else ModelTier.DEEP
+        val capabilities = attempt.provider.capabilities(attempt.provider.model(reader))
+        val accepted = parts.filter { capabilities.accepts(it) }
+        val rejected = parts.filter { !capabilities.accepts(it) }
+        if (accepted.isNotEmpty()) {
+          if (config.deepTierEnabled && !config.keepTurnModel && tier != ModelTier.DEEP) {
+            tier = ModelTier.DEEP
+            neutralize(messages)
+          }
+          messages += Message.User(accepted.flatMap { listOf(ContentPart.Text(untrusted.file(it.displayName, null)), anonymous(it)) })
+          toolRound += Message.User(accepted.joinToString("\n") { untrusted.file(it.displayName, null, FluidUntrusted.FileRead) })
+        }
+        rejected.forEach { part ->
+          val translated = input.attachmentFallback(part)?.takeIf { it.isNotBlank() }
+          val content = if (translated != null) {
+            untrusted.file(part.displayName, ToolText.limit(translated, config.attachmentTextChars))
+          } else {
+            untrusted.file(part.displayName, null, FluidUntrusted.FileUnreadable)
+          }
+          val user = Message.User(content)
+          messages += user
+          toolRound += user
+          toolChars += content.length
+        }
+      } else if (parts.isNotEmpty()) {
         // F9.12: col modello tenuto per tutta la domanda l'allegato lo legge il modello di adesso, o diventa testo.
         val reader = if (config.keepTurnModel) tier else ModelTier.DEEP
         val capabilities = attempt.provider.capabilities(attempt.provider.model(reader))
@@ -908,7 +948,12 @@ class AiOrchestrator<C>(
     }
     val finalAnswer = answer ?: throw AssistantFailure(FailureKind.TIMEOUT, null, provider = attempt.provider.provider.id, switches = attempt.switches.toList())
     val (cleanText, chips) = ChipParser.extract(finalAnswer, input.chipFilter)
-    conversation.exchanges += Exchange(question, cleanText, chips, answerProvider, clock(), attachments = input.attachments, messages = sentTurn(messages.drop(historyEnd), userTurn, finalAnswer))
+    conversation.exchanges += Exchange(
+      question, cleanText, chips, answerProvider, clock(), attachments = input.attachments,
+      messages = sentTurn(messages.drop(historyEnd), userTurn, finalAnswer, mark),
+      // F8.123d: il sigillo di questo turno, per rifare i suoi blocchi quando lo si rilegge.
+      fence = mark?.fence,
+    )
     conversation.lastToolRound = toolRound.toList()
     conversation.lastToolNames = tools.map { it.name }
     conversation.lastActivityMillis = clock()
@@ -968,13 +1013,20 @@ class AiOrchestrator<C>(
     val capabilities = if (tier == ModelTier.DEEP) deepCapabilities else chatCapabilities
     val parts = mutableListOf<ContentPart>()
     val notes = StringBuilder()
+    // F8.123c (AI-50): in una domanda non fidata il ripiego di un allegato (nome e testo) sta nel suo blocco di dati.
+    val untrusted = FluidUntrusted.current()
     attachments.forEach { part ->
       if (capabilities.accepts(part)) {
-        parts += part
+        // F8.123c: anche la foto o il PDF che il modello legge da se' arriva subito dopo il suo blocco, col nome dentro.
+        if (untrusted != null) parts += ContentPart.Text(untrusted.file(part.displayName, null))
+        parts += if (untrusted != null) anonymous(part) else part
       } else {
         val translated = input.attachmentFallback(part)?.takeIf { it.isNotBlank() }
         notes.append("\n\n").append(
-          if (translated != null) {
+          if (untrusted != null) {
+            if (translated != null) untrusted.file(part.displayName, ToolText.limit(translated, config.attachmentTextChars))
+            else untrusted.file(part.displayName, null, FluidUntrusted.FileUnreadable)
+          } else if (translated != null) {
             AiPrompts.userAttachmentText(input.language, part.displayName) + "\n" + ToolText.limit(translated, config.attachmentTextChars)
           } else {
             AiPrompts.attachmentUnreadable(input.language, part.displayName)
@@ -991,11 +1043,59 @@ class AiOrchestrator<C>(
    * La storia riletta per il modello di adesso: le parti che non regge (lo screenshot di prima,
    * dopo un cambio di provider) diventano una riga che dice che c'erano. Meglio di un 400.
    */
-  private fun fit(messages: List<Message>, capabilities: ModelCapabilities, language: String): List<Message> = messages.map { message ->
-    if (message !is Message.User || !message.hasBinaryParts || message.parts.all { capabilities.accepts(it) }) return@map message
-    val kept = message.parts.filter { capabilities.accepts(it) }
+  private fun fit(messages: List<Message>, capabilities: ModelCapabilities, language: String, untrusted: FluidUntrusted? = null): List<Message> = messages.map { message ->
+    if (message !is Message.User || !message.hasBinaryParts) return@map message
+    if (message.parts.all { capabilities.accepts(it) }) return@map if (untrusted != null) blocked(message, untrusted) else message
+    val kept = message.parts.filter { capabilities.accepts(it) }.let { if (untrusted != null) blocked(Message.User(it), untrusted).parts else it }
     val dropped = message.parts.filter { !capabilities.accepts(it) }
-    Message.User(kept + ContentPart.Text(dropped.joinToString("\n") { AiPrompts.attachmentDropped(language, it.displayName) }))
+    // F8.123c (AI-50): in una domanda non fidata il nome del file tolto resta nel suo blocco di dati.
+    val line: (ContentPart) -> String = if (untrusted != null) {
+      { untrusted.file(it.displayName, null, FluidUntrusted.FileDropped) }
+    } else {
+      { AiPrompts.attachmentDropped(language, it.displayName) }
+    }
+    Message.User(kept + ContentPart.Text(dropped.joinToString("\n", transform = line)))
+  }
+
+  /**
+   * F8.123d · In una domanda non fidata un PDF va al modello col nome neutro ([AnonymousPdf], [AnonymousFile]): il nome
+   * vero (dato, scritto da chi ha mandato il file) sta solo nel suo blocco `<file-…>`, e non viaggia nei campi del
+   * fornitore (il `filename` di OpenRouter, la riga di un modello che non legge i documenti).
+   */
+  private fun anonymous(part: ContentPart): ContentPart = when (part) {
+    is ContentPart.Document -> ContentPart.Document(part.bytes, part.mime, if (part.mime == PdfMime) AnonymousPdf else AnonymousFile)
+    else -> part
+  }
+
+  /**
+   * F8.123d · Come rileggere la storia di [conversation] in una domanda non fidata ([HistoryFrame]). Il riassunto copre
+   * piu' scambi, ognuno col suo sigillo: i sigilli di prima si tolgono (i loro tag non aprono ne' chiudono piu' niente) e
+   * tutto il testo sta nel blocco `<history-…>` del sigillo di adesso.
+   */
+  private fun historyFrame(untrusted: FluidUntrusted, conversation: Conversation): HistoryFrame {
+    val old = conversation.exchanges.mapNotNull { it.fence }.filter { it.isNotEmpty() && it != untrusted.fence }.toSet()
+    return HistoryFrame(
+      fence = untrusted.fence,
+      earlier = { part -> untrusted.file(part.displayName, null, FluidUntrusted.FileEarlier) },
+      summary = { text -> untrusted.history(old.fold(text) { acc, fence -> acc.replace(fence, "") }) },
+    )
+  }
+
+  /**
+   * F8.123c (AI-50): [message] con ogni parte binaria subito dopo un blocco `<file-…>` del sigillo di [untrusted]. Una
+   * parte rimessa dalla storia senza il suo blocco (uno scambio ricostruito dall'app) lo riceve qui.
+   */
+  private fun blocked(message: Message.User, untrusted: FluidUntrusted): Message.User {
+    val open = "<file-${untrusted.fence}>"
+    val out = ArrayList<ContentPart>(message.parts.size + 2)
+    message.parts.forEach { part ->
+      val before = out.lastOrNull()
+      if (!part.isText && !(before is ContentPart.Text && before.text.trimStart().startsWith(open))) {
+        out += ContentPart.Text(untrusted.file(part.displayName, null))
+      }
+      out += if (part.isText) part else anonymous(part)
+    }
+    return Message.User(out)
   }
 
   /** Cosa lo stadio 1 ha aperto davvero: i gruppi detti, o quelli di partenza della categoria. */
@@ -1235,12 +1335,14 @@ class AiOrchestrator<C>(
    * ridotti alla loro riga (come nel traffico tool di sempre), e la risposta come l'ha scritta il modello. La frase del giro
    * forzato non c'e': non era una domanda dell'utente.
    */
-  private fun sentTurn(sent: List<Message>, userTurn: UserTurn, answer: String): List<Message> = buildList {
+  private fun sentTurn(sent: List<Message>, userTurn: UserTurn, answer: String, untrusted: FluidUntrusted? = null): List<Message> = buildList {
     sent.forEachIndexed { index, message ->
       add(
         when {
           index == 0 && !config.historyKeepsTurnContext -> Message.User(userTurn.bare)
-          index > 0 && message is Message.User && message.hasBinaryParts -> Message.User("${message.text} (contenuto gia' letto)")
+          // F8.123d: nel blocco di un file gia' letto la nota dice "gia' letto", non "segue".
+          index > 0 && message is Message.User && message.hasBinaryParts ->
+            Message.User("${untrusted?.let { message.text.replace(FluidUntrusted.FileFollows, FluidUntrusted.FileRead) } ?: message.text} (contenuto gia' letto)")
           else -> message
         },
       )
@@ -1459,6 +1561,8 @@ class AiOrchestrator<C>(
     var current = request
     var tier = startTier
     var backToRouter = routedFrom
+    // F8.123c: con il segno di una domanda non fidata, i file tolti dalla storia restano nel loro blocco.
+    val mark = FluidUntrusted.current()
     // Quanti messaggi di [current] vengono da [messages]: il resto (il prompt del giro forzato) si
     // riattacca in coda a ogni riscrittura.
     var baseSize = messages.size
@@ -1474,7 +1578,7 @@ class AiOrchestrator<C>(
       val own = attempt.provider.provider.id
       val capabilities = capabilities(attempt.provider, tier)
       val neutral = messages.map { if (it is Message.Assistant && it.rawProvider != null && it.rawProvider != own) it.copy(raw = null, rawProvider = null) else it }
-      return fit(neutral, capabilities, input.language) + fit(extra, capabilities, input.language)
+      return fit(neutral, capabilities, input.language, mark) + fit(extra, capabilities, input.language, mark)
     }
 
     fun switchProvider(to: ProviderId, reason: SwitchReason) {
@@ -1787,6 +1891,9 @@ class AiOrchestrator<C>(
     reads: MutableMap<ReadKey, ToolOutput> = HashMap(),
   ): List<ToolRun> = coroutineScope {
     val semaphore = Semaphore(config.parallelTools)
+    // F8.123b (P-02, M-15): una domanda non fidata di Aria. Passano solo gli strumenti che l'ospite ha ammesso per nome
+    // (le letture dell'app che chiede, dal catalogo filtrato) e che leggono.
+    val untrusted = FluidUntrusted.current()
     // Le conferme dello stesso giro si mettono in fila nel cancello, una finestra per volta: chi e'
     // l'ultimo aspetta tante finestre quante sono le conferme che stanno insieme a lui. Ne
     // contano al piu' [AiOrchestratorConfig.parallelTools], perche' gli altri tool non sono ancora
@@ -1821,6 +1928,10 @@ class AiOrchestrator<C>(
             val tool = registry.find(call.name)
             if (tool == null) {
               ToolOutput.error("strumento sconosciuto \"${call.name}\"")
+            } else if (untrusted != null && !(untrusted.admits(call.name) && admitted(untrusted, tool) && isRead(tool))) {
+              // Prima di qualunque cosa dello strumento (la conferma, la chiamata): l'ospite ferma la domanda.
+              untrusted.refused(if (isRead(tool)) FluidUntrusted.Use.Tool else FluidUntrusted.Use.Action, call.name)
+              ToolOutput.error(UntrustedToolText)
             } else if (input.strictToolExecution && ToolArgumentValidator.error(call.arguments, tool.parameters) != null) {
               ToolOutput.error(ToolArgumentValidator.error(call.arguments, tool.parameters)!!)
             } else {
@@ -1879,6 +1990,20 @@ class AiOrchestrator<C>(
   /** Uno strumento che legge e basta (4.0, F9.10f): la sua lettura identica si puo' servire dalla memoria della domanda. */
   private fun isRead(tool: AiTool<C>): Boolean = !tool.isAction && !tool.needsConfirmation && !tool.longRunning && tool.group != registry.actionGroup
 
+  /**
+   * F8.123c: [tool] e' proprio lo strumento ammesso dall'ospite (per identita'), o un involucro che lo dice
+   * ([AiToolWrapper]), anche a piu' strati. Un involucro muto non passa.
+   */
+  private fun admitted(untrusted: FluidUntrusted, tool: AiTool<*>): Boolean {
+    var current: AiTool<*>? = tool
+    repeat(MaxWrapperDepth) {
+      val t = current ?: return false
+      if (untrusted.admitsTool(t)) return true
+      current = (t as? AiToolWrapper)?.wrapped
+    }
+    return false
+  }
+
   /** Un risultato che si puo' ridare uguale (4.0, F9.10f): riuscito, solo testo, senza escalation. */
   private fun reusable(output: ToolOutput): Boolean =
     output.parts.isEmpty() && !output.escalate && !output.text.startsWith("errore") && output.result?.outcome != ToolOutcome.ERROR
@@ -1903,6 +2028,17 @@ private fun unreadableArguments(name: String, raw: String): ToolOutput {
     ),
   )
 }
+
+/** F8.123b: cosa riceve il modello da uno strumento fermato in una domanda non fidata. */
+private const val UntrustedToolText = "strumento non consentito in questa domanda"
+
+/** F8.123c: quanti involucri ([AiToolWrapper]) si attraversano al piu' per trovare lo strumento ammesso. */
+private const val MaxWrapperDepth = 8
+
+/** F8.123d: il nome neutro di un PDF, e di un altro documento, in una domanda non fidata. */
+private const val AnonymousPdf = "attachment.pdf"
+private const val AnonymousFile = "attachment"
+private const val PdfMime = "application/pdf"
 
 /**
  * La risposta di un tool built-in (aperture, ricerca, modello avanzato): un esito completato (4.0, F9.2).

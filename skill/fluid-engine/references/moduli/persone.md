@@ -26,8 +26,11 @@ Catalogo completo delle firme: [`../api/people.md`](../api/people.md).
 | un gruppo | `createGroup`, `groupInvite` (il QR da 24 ore), `joinGroup`, `approve`, `groupMessage` (firmato, rende il `mid`), `removeFromGroup` |
 | una lista condivisa | `SharedSpaces(client)`: `create`, `share`, `removeMembers`; `open(id, FluidSync(store, spaces.relay, spaces.sealer, nodo), SharedListItem.Codec)` |
 | i metodi `people.*`, `share.*`, `devices.send` del provider | `AccountProtocolHandler(…, people = PeopleProviderMethods(client))` di [account-host](account-host.md) |
+| i metodi `chat.*` per Pampa Mail (F8.126, M-20) | `PeopleChatMethods(host, PeopleChatGrants(file, seal = …), PeopleChatArchive(dir, vault))` passato come `chat` ad `AccountProtocolHandler`; lo Store scrive il suo `PeopleChatHost` (con `session()` da una lettura sola) e tiene `file` in `noBackupFilesDir` |
+| il sì dell'utente alla Chat di Mail (la pagina è di M-45) | `chat.grant(pacchetto)`, `deny`, `revoke`; all'uscita dall'account `signedOut(account)`; dopo «Ricomincia» `personaChanged()` |
+| i messaggi della Chat di Mail (F8.126) | `chat.attach(client)` appena lo Store crea il cliente delle persone, anche nel lavoro di WorkManager; `PeopleDispatcher(client, notifier, chat = chat.sink(client))`, e `dispatchPending()` allo sblocco e all'avvio; il nome delle app nelle card con `PeopleChatHost.appName` |
 | la coda in uscita in sottofondo | `PeopleClient(…, scheduler = PeopleWork.scheduler(context))`, e la `Application` dello Store come `PeopleWorkHost` |
-| le prove senza rete | `testing.FakePeopleServer` (le regole del Worker vero), `testing.MemoryPersonVault`, `nearby.FakeNearbyLink` |
+| le prove senza rete | `testing.FakePeopleServer` (le regole del Worker vero; il tetto del giorno `sendLimits`, le caselle piene `fullMailboxes`, `closeMailbox`), `testing.MemoryPersonVault`, `nearby.FakeNearbyLink` |
 
 ## Come funziona
 
@@ -77,6 +80,88 @@ Si calcola alla creazione, all'importazione della persona e alla prima lettura s
 La copia della persona porta la radice e il dispositivo ricalcola il segreto. Nome nuovo, rotazione delle chiavi di
 lavoro e ripristino della rubrica conservano gli id. `serviceKey` deriva una chiave diversa per ogni etichetta di
 servizio. La prima, `PampaChatIds.SEAL_DESCRIPTOR`, è riservata ai descrittori dei sigilli.
+
+**Il gestore della Chat per Pampa Mail (F8.126, M-20).** Il pacchetto `dev.antigravity.fluidengine.people.chat` risponde
+ai metodi `chat.*` con le stesse forme del motore finto di [account-testing](account-testing.md) (contratto della Chat
+di Pampa Mail, § 1). `PeopleChatMethods` è il gestore; `PeopleChatHost` è la porta verso lo Store (chi è dentro, la
+persona, l'installazione di Mail, il campanello, l'avviso `chat`).
+
+- **I controlli 4–6 del § 1.2**, nell'ordine: `locked` (telefono mai sbloccato), `signed_out`, `no_people`,
+  `not_granted`, `stale_grant`. `chat.hello` risponde anche senza account; `chat.wipe.done` non chiede `g`.
+- **Il sì e `g`** (`PeopleChatGrants`): il sì vale per account e installazione di Mail (`firstInstallTime`), e sta
+  fuori dallo stato delle persone. Chi esce e rientra lo ritrova con un `g` nuovo; con Mail reinstallata, un altro
+  account o i dati dello Store cancellati va ridato. `g` sono 16 byte a caso, nuovi a ogni sì, ingresso o persona.
+  Ogni risposta riuscita ripete `g`; un no lo ripete solo se il `g` della richiesta era giusto.
+- **Il punto d'uscita**: prima di scrivere o consegnare, il gestore riprende la serratura del permesso
+  (`PeopleChatGrants.lock`) e ricontrolla account, ingresso, persona e `g`; se sono cambiati risponde `stale_grant` e
+  butta il lavoro. La revoca, l'uscita e il cambio di account passano dalla stessa serratura.
+- **L'archivio** (`PeopleChatArchive`): la coda di Mail (`queue`, `seq` mai riusati, le voci uguali finché Mail non
+  conferma, i `gap` col posto riservato), le conversazioni in silenzio (`quiet`) e la versione della rubrica, chiusi
+  con la cassaforte della persona (ruolo `WORK`) e legati ad account, persona e ingresso. Tetti in `PeopleChatLimits`:
+  10 000 voci, 20 MB, 30 giorni. F8.126b: se un salvataggio non riesce, l'archivio in memoria si butta e sul disco
+  resta l'ultima copia buona; la chiamata dopo lo rilegge.
+- **Le scelte dell'account** (F8.126b, `ChatPrefs` in `PeopleChatGrants`): conferme di lettura, «sta scrivendo»,
+  presenza e notifiche di Mail stanno coi permessi e restano a «Ricomincia» e a un nuovo ingresso. Il file si chiude
+  col sigillo che passa lo Store (`ChatGrantsSeal`, di serie in chiaro) e va tenuto fuori dal backup di Android; un errore
+  del disco o del telefono bloccato non lo azzera mai (F8.126c).
+- **Il tetto delle risposte** è `ChatWire.replyBytes` (256 kB, contati come Android): rubrica e coda vanno a pagine, di al più 100 voci.
+- **Dal passo 3** annuncia la capacità `chat` e risponde a `hello`, `settings`, `contacts`, `pull`, `ack`, `alert`,
+  `send`, `read`, `attach`, `detach` e `chat.wipe.done`. In `chat.contacts` niente `how` e `notice` (i valori non
+  sono fissati) e la lista dei gruppi è vuota.
+- **L'invio** (`chat.send`, § 3.1) **non aspetta la rete**: la riga del `mid` *in preparazione* nell'archivio, la
+  busta **provvisoria** nella coda in uscita col `mid` accanto (`PeopleClient.stageChat`, `OutboxItem.mid` e
+  `staged`), al punto d'uscita la riga *in coda*, salvata, e solo allora la busta spedibile (`commitStaged`) e la
+  risposta `queued`. Una revoca, un salvataggio che non riesce o una chiamata interrotta prima tolgono la busta
+  provvisoria, anche con uno svuotamento che corre insieme. Gli invii passano uno alla volta e non aspettano mai un
+  ritiro: la rubrica si legge dalla fotografia (`PeopleClient.snapshot()`). Lo stesso `mid` con lo stesso contenuto
+  (l'impronta di `cid` e `body`, coi campi in qualsiasi ordine) ridà lo stato registrato, anche se il contatto è stato
+  tolto; dopo `failed` è Riprova (la busta si richiude); un contenuto diverso è `mid_reused`. Un `mid` si ricorda 30
+  giorni dopo il suo esito finale.
+  `re` e `seal` passano nella forma della busta: `re.from` (`"me"` o il `pid`) diventa la casella dell'autore.
+- **La riconciliazione** la fa il guardiano della coda (`PeopleClient.chatGuard`, collegato da `attach`) prima del
+  primo svuotamento di ogni avvio, anche in un processo svegliato da WorkManager; il gestore la fa anche alla prima
+  chiamata. Senza guardiano non parte niente della Chat, nemmeno le spunte (`OutboxItem.chat`); `attach` non sveglia
+  WorkManager, tranne se c'erano buste trattenute; dopo una scrittura dello stato non riuscita la riconciliazione si
+  rifà (F8.126c). Le buste provvisorie se ne vanno; un `mid` in preparazione senza buste spedibili si cancella, con le buste
+  va in coda; un `mid` con l'esito finale già scritto e la busta ancora in coda: la busta se ne va, non riparte; in
+  coda senza buste e senza esito finale è `failed` `lost`; una busta con un `mid` sconosciuto esce dalla coda.
+- **Gli esiti** arrivano da `PeopleClient.chatDeliveries` (`ChatDeliveryListener`): ogni esito di una busta col `mid`
+  si scrive nell'archivio **prima** che la busta esca o venga rimandata, e diventa una voce `status` per Mail (una per
+  ogni cambio di stato, motivo o `until`). Se l'archivio non si salva, lo svuotamento si ferma come senza rete e la
+  busta resta in coda. 429 → `waiting` `daily_limit` con `until`; casella piena → `recipient_full`; senza rete o un altro
+  errore da riprovare → `offline`; `gone`/`not_found` → `failed` `gone`; `suspended`; il resto `refused`; 7 giorni in
+  coda → `failed` `expired`. Da un esito finale non si torna indietro.
+- **La ricezione** (`sink(client)`, `PeopleChatSink`): `PeopleDispatcher` passa al gestore ogni `messaggio` a due,
+  fuori dalle serrature delle persone; entra nella coda di Mail come voce `message` **ripulita** (`mid`, `from` = il
+  `pid`, `body` con `text`, `re` con `from` = `"me"` o il `pid`, o col solo `mid` per un autore estraneo, `seal` col
+  solo `k`), una volta sola per busta, prima che il ritiro si salvi. L'avviso `chat` va solo ai pacchetti col sì;
+  senza nessun sì la voce aspetta e lo Store mostra una notifica **generica** (`PeopleDispatcher.GENERIC`,
+  personalizzabile con `PeopleDispatcher.genericNotice`: niente nome, niente testo), come per i gruppi. Ogni cosa ridà `ChatSinkResult`: con `NOT_READY` (telefono bloccato, account o
+  persona non pronti, archivio che non si salva) resta da smistare e arriva al giro dopo, anche col server vuoto
+  (`PeopleDispatcher.dispatchPending`).
+- **Le letture** (`chat.read`, § 3.4): al più 100 riferimenti `{cid, from, mid}` della conversazione (il `cid` è
+  obbligatorio in ognuno), con `from` = `"me"` o il `pid`. Una busta `letta` all'altra persona coi `mid` suoi, solo
+  con le conferme di lettura accese (`receipts` di `chat.settings`), e una `letta-mia` ai miei altri dispositivi con
+  tutti, sempre (`PeopleClient.stageToMyDevices`). Le buste sono provvisorie fino al punto d'uscita, come
+  nell'invio; le letture prese si ricordano con lo stato delle conferme, e una chiamata ripetuta non manda niente di
+  nuovo (dopo un cambio delle conferme la `letta-mia` riparte). Al più 200 buste di letture aspettano la rete. Una busta di ogni tipo per chiamata: il raggruppamento e le copie trattenute sono di M-23
+  e M-24.
+- **Dal ritiro, oltre ai messaggi**, ognuno una volta sola (30 giorni): una `letta` → voce `receipt` (`by`, `mids`),
+  solo con le conferme accese; una `condivisione` o una `risposta` non nascoste → voce `message` in silenzio con la card minima
+  (`body.t` = `condivisione` o `risposta`, `app`, `label` «Una cosa condivisa da …» o «Una risposta da …» col nome di
+  `PeopleChatHost.appName`, `link` opaco), e senza il nome nessuna card (la cosa va all'app come sempre); dai miei
+  altri dispositivi (`PeopleChatSink.mine`) una `copia` → `message` con `from: "me"`, in silenzio, e una `letta-mia` →
+  `read`; una busta che lo Store non sa aprire, da un contatto o da me → `unknown` con `visible: true`; una busta per
+  uno Store più nuovo (`PeopleEvent.TooNew`) → `unknown` con `cid` nullo, `minStore` e `notify: false` (la notifica
+  «Aggiorna» resta dello Store).
+- **«Ricomincia»** (`personaChanged()`, § 1.4): lo Store la chiama quando la persona nuova è già quella di
+  `PeopleChatHost.people`. Si chiude la zona agganciata e va l'avviso `chat` a chi ha il sì; alla chiamata dopo `g` è
+  nuovo e la coda è quella della persona nuova, vuota: l'archivio è uno per account, e le voci di prima non ritirate
+  se ne vanno. Mail vede la `persona` nuova in `chat.hello`. Le scelte dell'account restano; `quiet` riparte.
+- **L'avviso `people`** (F8.126b): con `attach`, ogni cambio della rubrica (un contatto aggiunto, tolto o bloccato,
+  anche da un'altra app) avvisa chi ha il sì, e Mail rilegge `chat.contacts`.
+- `PeopleChatProbe` mette un guasto prima o dopo il punto d'uscita, e in `chat.send` fra i due archivi
+  (`SEND_PREPARED`, `SEND_OUTBOX`): **solo per le prove** del contratto.
 
 **La coda in uscita (critica M3).** Ogni busta si chiude e si firma quando la prepari e aspetta in
 `PeopleState.outbox`. Senza rete resta, con un 429 o la casella piena aspetta. Quando l'accesso va rinnovato
@@ -210,3 +295,9 @@ canale che tace).
 rifiutare) e `PeopleChatM44Test` (l'involucro firmato, le chiavi dei membri, chi manda lo stato, la rifirma in coda, gli
 sconosciuti, `minStore`, il filtro per mittente, il peso con la copia, `copia` e `letta-mia`).
 Il passaggio Store → app col provider vero è `PeopleBridgeTest` in `engine-account-host`.
+`PeopleChatGrantRulesTest` (F8.126): le regole del § 1.2 sul gestore della Chat, una per prova (i controlli in ordine,
+le due eccezioni, `g` in ogni risposta e nuovo a ogni cambio, il sì per account e installazione, la revoca prima e dopo
+il punto d'uscita, lo Store che riparte, «Ricomincia»). `PeopleChatSendRulesTest`: le regole del § 3.1 e della ricezione a due, una
+per prova, con le persone vere sul server finto. `PeopleChatReceiveRulesTest`: le letture (§ 3.4) e la ricezione
+dai miei dispositivi, delle `letta`, delle cose condivise e delle buste sconosciute, con Ada su due dispositivi. Il
+corredo del contratto sul gestore vero è `VeroBaseTest` in `engine-account-host`.

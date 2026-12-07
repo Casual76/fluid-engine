@@ -23,6 +23,7 @@ data class ToolResultDetails(
   val freshness: ToolFreshness? = null,
   val pagination: ToolPagination? = null,
   val error: ToolError? = null,
+  val card: ToolCard? = null,
 )
 
 /** Caller persists this identity before dispatch and reuses it on reconciliation/retry.

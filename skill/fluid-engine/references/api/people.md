@@ -38,12 +38,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class MyRead(override val n: Long, val to: String, val refs: List<ChatTypes.ReadRef>) : PeopleEvent` — F10.16 · M-44 · `letta-mia`: ho letto questi messaggi su un altro mio dispositivo.
   - `data class GroupIntegrity(override val n: Long, val group: String) : PeopleEvent` — F10.16 · M-44 · In questo gruppo 3 buste o stati scartati in un giorno: qualcuno prova a scrivere a nome di altri.
 - `data class FlushReport(val sent: Int, val kept: Int, val undeliverable: List<String>, val offline: Boolean)` — Com'è andata la coda: quante buste sono partite, quante restano, e quelle che non arriveranno mai.
+- `data class ChatDeliveryOutcome(val mid: String, val to: String, val state: State, val reason: String? = null, val until: Long? = null)` — F8.126 (M-20) · L'esito di una consegna di una busta della Chat ([OutboxItem.mid]). Il gestore della Chat lo scrive nel suo archivio **prima** che la busta lasci la coda in uscita (§ 3.1). [to] è la casella di chi riceve; [reason] e [until] come nella voce `status` di Mail (§ 1.6): `daily_limit` (con [until]), `recipient_full`, `offline` per chi aspetta;
+  - `enum class State`
+- `fun interface ChatDeliveryListener` — F8.126 · Chi ascolta gli esiti delle consegne della Chat. Si chiama dentro la coda in uscita, prima del salvataggio.
+  - `fun onDeliveries(outcomes: List<ChatDeliveryOutcome>)`
+- `fun interface ChatOutboxGuard` — F8.126b · **Il guardiano della coda in uscita della Chat**: lo Store lo mette in [PeopleClient.chatGuard] (il gestore della Chat, con `attach`). Il cliente lo chiama da sé **prima del primo svuotamento** di ogni avvio, anche quando lo sveglia WorkManager prima che Mail chiami qualcosa: rimette d'accordo l'archivio della Chat e la coda in uscita (§ 3.1) e toglie le buste che non devono partire (provvisorie, o con l'es…
+  - `suspend fun beforeFlush(people: PeopleClient): Boolean`
+- `class PeopleSnapshot internal constructor(val contacts: Map<String, Contact>, val requests: Map<Long, IncomingRequest>, val blocked: Set<String>)` — F8.126b · **Una fotografia ferma della rubrica**: i contatti, le richieste e i bloccati come erano all'ultimo salvataggio. Si legge senza serrature, anche mentre un ritiro o lo svuotamento aspettano la rete: il gestore della Chat la usa per la rubrica di Mail e per le conversazioni, senza mai vedere una mappa cambiata a metà.
+  - `fun reachable(mailbox: String): Contact?` — Il contatto accettato e non bloccato con la casella [mailbox].
 - `data class WordsView(val words: List<String>, val gem: ByteArray, val verified: Boolean, val notice: ContactNotice?)` — Le parole di una coppia, come le mostra la conversazione.
 - `data class GroupInvite(val group: String, val token: String, val admin: PersonCard)` — Il QR di un gruppo, da proiettare in classe: 24 ore, 100 ingressi, un amministratore approva.
 - `class PeopleClient(val persona: PersonaStore, private val stateStore: PeopleStateStore, private val api: PeopleApi, val config: PeopleConfig = PeopleConfig(), private val clock: () -> Long = System::currentTimeMillis, private val scheduler: OutboxScheduler = OutboxScheduler.None)` — Le persone sul telefono (`d\server-e-chiavi.md` § 4–5 e § 10; `progetto.md` § 3.6–3.10). È lo Store che lo usa: tiene la persona, la rubrica e la casella, e parla col server con [api].
   - `val state: PeopleState get()` — Lo stato di adesso (rubrica, richieste, posta). Per leggere; si cambia solo dai metodi del client.
   - `fun identity(): PersonIdentity`
-  - `fun contact(code: String): Contact?`
+  - `fun contact(code: String): Contact?` — F8.126b · Dalla fotografia ([snapshot]): si legge anche mentre il cliente aspetta la rete.
+  - `fun snapshot(): PeopleSnapshot` — F8.126b · La fotografia ferma della rubrica ([PeopleSnapshot]): contatti, richieste e bloccati dell'ultimo salvataggio. Non aspetta mai la rete; si rifà solo dopo un cambio.
   - `fun isVerified(code: String): Boolean` — Il contatto è verificato **adesso**? Di persona sì sempre; a distanza solo con le parole delle chiavi di oggi.
   - `suspend fun publish(findable: Boolean? = null)` — Pubblica (o aggiorna) la scheda. La prima volta apre la casella.
   - `suspend fun lookup(code: String, invite: String? = null): PersonCard` — La scheda di [code], controllata sul telefono: resta «da verificare» (critica S5).
@@ -60,6 +69,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun dismissNotice(code: String)` — L'utente ha visto l'avviso delle parole cambiate.
   - `suspend fun sendMessage(code: String, payload: JsonObject, priority: EnvelopePriority = EnvelopePriority.HIGH, copyToMyDevices: Boolean = false): String` — Un messaggio (o una cosa condivisa) nella conversazione con [code]: una PMX1, chiusa adesso, in coda. Rende l'id della busta; il `mid` è dentro il contenuto ([ChatTypes]).
   - `suspend fun sendToMyDevices(payload: JsonObject)` — «I tuoi dispositivi» (scelta Q1): una CDXB a me stesso, che apre ogni mio dispositivo. Il server non tiene cronologie.
+  - `fun stageChat(code: String, payload: JsonObject, mid: String?, priority: EnvelopePriority = EnvelopePriority.HIGH, read: Boolean = false): String` — F8.126 (M-20), F8.126b · Una busta della Chat per [code], **provvisoria** (§ 3.1, § 1.2): si chiude adesso, entra nella coda in uscita col suo [mid] scritto accanto e si salva, ma **lo svuotamento non la vede** finché il gestore della Chat non passa il punto d'uscita e non la conferma ([commitStaged]); se il lavoro si butta se ne va ([dropStaged]). Non aspetta mai la rete: tiene solo la serratura breve.
+  - `fun stageToMyDevices(payload: JsonObject, read: Boolean = false): String` — F8.126b · Un contenuto della Chat per i miei altri dispositivi (`copia`, `letta-mia`: § 3.3), **provvisorio** come [stageChat]: una CDXB a me stesso, a priorità normale. Ridà l'id della busta nella coda in uscita. [read]: è una `letta-mia` (conta nel tetto di [trimReadEnvelopes]).
+  - `fun commitStaged(ids: Collection<String>)` — F8.126b · Le buste provvisorie [ids] diventano spedibili (il gestore ha passato il punto d'uscita e ha scritto il suo archivio): da qui lo svuotamento le vede, e il primo tentativo parte fuori dalla chiamata ([OutboxScheduler.requestFlush]).
+  - `fun dropStaged(ids: Collection<String>): Int` — F8.126b · Toglie le buste **provvisorie** [ids] (un lavoro buttato prima del punto d'uscita). Quelle già confermate restano.
+  - `fun stagedChat(): Set<String>` — F8.126b · Gli id di tutte le buste provvisorie (la riconciliazione all'avvio le toglie: nessuna ha passato il punto d'uscita).
+  - `suspend fun queueToMyDevices(payload: JsonObject): String` — Un contenuto della Chat per i miei altri dispositivi, **subito spedibile** (mai provvisorio: la riconciliazione non lo tocca). Per gli altri miei dispositivi delle prove; il gestore della Chat passa dal punto d'uscita.
+  - `fun chatOutbox(): Set<String>` — F8.126 · I `mid` della Chat che hanno buste **spedibili** nella coda in uscita (la riconciliazione all'avvio, § 3.1).
+  - `fun dropChat(mid: String): Int` — F8.126 · Toglie dalla coda in uscita le buste di [mid] non ancora partite (spedibili o provvisorie).
+  - `fun trimReadEnvelopes(keep: Int): Int` — F8.126b · Le buste delle letture (`letta` all'altro, `letta-mia` ai miei dispositivi) ancora in coda: oltre [keep] si tolgono le più vecchie (senza rete si accumulerebbero; una `letta` più nuova dice comunque l'ultima).
   - `suspend fun flush(): FlushReport` — Riprova le buste in coda. Senza rete o con l'accesso da rinnovare, le buste aspettano. Un rifiuto definitivo le toglie.
   - `suspend fun onBell(): List<PeopleEvent>` — Il campanello (o il canale aperto) ha suonato: ritira, apre, e riprova la coda.
   - `suspend fun pickup(): List<PeopleEvent>` — Il ritiro di questo dispositivo: prende tutto dopo il suo punto, lo apre e lo controlla, poi conferma fin dove è arrivato, così la casella può cancellare ciò che tutti i dispositivi hanno preso. Ogni cosa che non torna è un [PeopleEvent.Detected]: il telefono non la usa.
@@ -91,7 +109,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class GroupMember(val name: String, val code: String, val mailbox: String, val root: String, val enc: String, val sign: String, val workEpoch: Int, val token: String, val sig: String? = null, val keysAt: Int = 0, val older: Map<Int, String> = emptyMap())` — Un membro di un gruppo come lo conosce l'amministratore: niente codice da mostrare agli altri (P3).
 - `data class PeopleGroup(val id: String, val name: String, val admin: String, val epoch: Int, val keys: Map<Int, ByteArray>, val members: Map<String, GroupMember>, val myToken: String)`
 - `data class GivenInvite(val token: String, val kind: String, val group: String? = null, val qrSecret: ByteArray? = null, val expiresAt: Long = 0)` — Un invito che ho dato io (QR, link, gruppo): solo io so che è mio. Il segreto del QR non va mai al server.
-- `data class OutboxItem(val id: String, val envelope: OutEnvelope, val group: Boolean, val attempts: Int, val notBefore: Long, val createdAt: Long, val label: String)` — Una busta già chiusa e firmata nella coda in uscita (critica M3): si riprova da sola, senza chiavi.
+- `data class OutboxItem(val id: String, val envelope: OutEnvelope, val group: Boolean, val attempts: Int, val notBefore: Long, val createdAt: Long, val label: String, val mid: String? = null, val staged: Boolean = false, val chat: Boolean = false)` — Una busta già chiusa e firmata nella coda in uscita (critica M3): si riprova da sola, senza chiavi.
+  - `val forChat: Boolean get()` — F8.126c · Una busta della Chat: col `mid` (anche quelle di prima di F8.126c) o segnata [chat].
 - `data class InboxItem(val id: String, val app: String, val from: String, val kind: String, val title: String, val payload: JsonObject, val at: Long, val thread: String, val notified: Boolean = false, val hidden: Boolean = false, val replies: List<JsonObject> = emptyList(), val inReplyTo: String? = null)` — Una cosa arrivata per un'app (`share.received`): già aperta dallo Store, con chi la manda e quando. [app] è il pacchetto che la deve mostrare; [payload] è quello che l'app ha preparato (link, copia, oggetto vivo).
 - `class PeopleState` — Tutto quello che lo Store sa delle persone, tranne la persona (che sta in [PersonaStore]): la rubrica, le richieste, i bloccati, i gruppi, gli inviti, la coda in uscita, il punto di ritiro di questo dispositivo, le cose arrivate per le app. Un file solo, chiuso in classe consegna.
   - `val contacts`
@@ -120,7 +139,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun groupStateJson(g: PeopleGroup): JsonObject` — Lo stato `gruppo` che l'amministratore manda a tutti: oggi `group`, `name`, `epoch`, `keys`, `members` (con `sig`).
 - `class PeopleStateStore(private val file: File, private val vault: PersonVault)` — Il file dello stato delle persone, chiuso in classe consegna ([PersonKeyRole.WORK]).
   - `fun load(): PeopleState`
-  - `fun save(state: PeopleState)`
+  - `fun save(state: PeopleState)` — Scrive [state] in un colpo solo (file nuovo, poi rinomina). F8.126c: se non riesce, la memoria torna a quella del disco (alla lettura dopo): un cambio non scritto non vale, come nell'archivio della Chat. Chi aveva cambiato lo stato in memoria riceve l'errore.
   - `fun reload(): PeopleState` — Rilegge dal disco: un altro processo (il campanello in sottofondo) può averlo cambiato.
   - `fun wipe()`
 
@@ -158,6 +177,80 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun importSealed(accountId: String, field: String, version: Long, keyFor: (Int) -> ByteArray?): PersonIdentity` — Ritrova la persona dalla copia del server (telefono nuovo, o un altro dispositivo dopo un «perso o rubato»).
   - `companion object`
     - `const val STORE_PACKAGE` — Il pacchetto dello Store nei dati associati delle copie della persona e della rubrica.
+
+## `engine-people/people/chat/PeopleChatArchive.kt`
+
+- `data class PeopleChatLimits(val queueItems: Int = 10_000, val queueBytes: Long = 20_000_000, val queueDays: Int = 30, val maxGaps: Int = 100)` — I tetti della coda di Mail nello Store (§ 3.2). Si cambiano solo nelle prove.
+- `class PeopleChatArchive(private val dir: File, private val vault: PersonVault, private val newId: () -> String = { PampaBase64.encode(PampaCrypto.random(16)) })` — F8.126 (M-20) · **L'archivio della Chat nello Store** (§ 3.2): un file per account, fuori dallo stato delle persone (che si riscrive tutto a ogni salvataggio), chiuso con la cassaforte della persona come quello ([PersonKeyRole.WORK]): dentro ci sono i messaggi che aspettano Mail.
+  - `fun forgetMemory()` — Lo Store riparte: la memoria si perde, il disco resta.
+  - `fun wipe(accountId: String)` — Uscita dall'account (o dati cancellati): la coda e le impostazioni di quell'account se ne vanno. F8.126b: anche la copia di passaggio (`.vecchio`) e i file messi da parte (`.rotto-*`).
+
+## `engine-people/people/chat/PeopleChatGrants.kt`
+
+- `enum class ChatGrantWire(val wire: String)` — Lo stato del sì dell'utente alla Chat, come lo vede Mail in `chat.hello` (§ 1.2).
+- `interface ChatGrantsSeal` — F8.126b · **Come si chiude il file dei permessi sul disco** (`chat-permessi.json`). Lo Store vero lo chiude con la **sua** cassaforte (una chiave del Keystore dello Store), **non** con quella della persona: il sì deve restare anche a «Ricomincia» e a un'uscita dall'account, quando la persona cambia o si chiude. Di serie, per le prove, il file è in chiaro ([Plain]).
+  - `fun seal(plain: ByteArray): ByteArray`
+  - `fun open(sealed: ByteArray): ByteArray`
+  - `companion object`
+    - `val Plain: ChatGrantsSeal` — In chiaro: solo per le prove.
+- `data class ChatPrefs(val receipts: Boolean = true, val typing: Boolean = true, val presence: Boolean = true, val mailAlerts: Boolean? = null)` — F8.126b · **Le scelte della Chat che valgono per l'account** (§ 1.4): le conferme di lettura, «sta scrivendo», la presenza e la riserva delle notifiche di Mail. Stanno accanto al sì, fuori dalla coda: restano a «Ricomincia» e a un'uscita e un rientro con lo stesso account. Le conversazioni in silenzio (`quiet`) invece sono della coda, e ripartono con lei.
+- `class PeopleChatGrants(private val file: File, private val newG: () -> String = { PampaBase64.encode(PampaCrypto.random(16)) }, private val seal: ChatGrantsSeal = ChatGrantsSeal.Plain)` — F8.126 (M-20, parte dell'engine di M-45) · **Il sì dell'utente alla Chat e il numero del permesso `g`** (§ 1.2).
+  - `val lock` — La serratura unica del permesso (§ 1.2, punto 1). Rientrante: un punto d'uscita può chiamare un cambio.
+  - `data class Grant(val state: ChatGrantWire, val g: String?)` — Il permesso di adesso per Mail: lo stato e, solo se il sì vale, `g`.
+    - `val granted: Boolean get()`
+  - `fun current(who: ChatSignIn, pkg: String, installedAt: Long?, persona: String?): Grant` — Il permesso di [pkg] per l'account [who], alla sua installazione [installedAt]. Se dall'ultima volta l'ingresso o la persona sono cambiati, `g` cambia qui (dentro la serratura) e il cambio si scrive.
+  - `fun granted(accountId: String): Map<String, Long>` — F8.126 · I pacchetti che hanno il sì per [accountId], con l'installazione in cui l'hanno avuto: l'avviso `chat` di una voce nuova va solo a loro (§ 1.7).
+  - `fun give(who: ChatSignIn, pkg: String, installedAt: Long, persona: String? = null): Unit` — L'utente ha detto sì (pagina `chat.request`, M-45): `g` nuovo.
+  - `fun deny(who: ChatSignIn, pkg: String, installedAt: Long): Unit` — L'utente ha detto no: nessun `g`. Mail non richiede da sola.
+  - `fun revoke(accountId: String, pkg: String): Unit` — Il sì tolto dalla pagina dell'account nello Store: da qui `not_granted`, e Mail vede `denied`.
+  - `fun forgetG(accountId: String): Unit` — F8.126b · Uscita dall'account [accountId]: ogni `g` di quell'account non vale più, subito (il sì resta, e al rientro il `g` è nuovo).
+  - `fun prefs(accountId: String): ChatPrefs` — F8.126b · Le scelte della Chat di [accountId] (di serie, se Mail non ne ha mai dette).
+  - `fun setPrefs(accountId: String, value: ChatPrefs): Unit` — F8.126b · Le scelte nuove di [accountId], scritte subito.
+  - `fun wipe(): Unit` — Dati dello Store cancellati: ogni sì se ne va, con le scelte.
+
+## `engine-people/people/chat/PeopleChatHost.kt`
+
+- `data class ChatSignIn(val accountId: String, val signIn: String)` — F8.126 (M-20) · Chi è dentro lo Store adesso, per il gestore della Chat.
+- `class ChatSession(val who: ChatSignIn, val people: PeopleClient?)` — F8.126b · **Chi è dentro adesso, letto in una volta sola** (§ 1.2): l'account col segno dell'ingresso ([who]) e il cliente della sua persona ([people], `null` se la persona non c'è ancora). Il gestore non legge mai l'account e la persona in due momenti diversi: un'uscita o un cambio di account fra le due letture darebbe una coppia che non c'è mai stata.
+- `data class ChatPush(val state: ChatPushState, val why: String? = null)` — Il campanello dello Store per `chat.hello` (§ 1.8): `fcm`, `polling`, `degraded` col motivo, o `off`.
+- `interface PeopleChatHost` — F8.126 (M-20) · **La porta del gestore della Chat verso lo Store**: quello che il gestore non sa da solo. Lo Store vero la scrive sopra la sua sessione (`AccountSession`), il suo `PeopleClient` e Android; le prove sopra il banco.
+  - `fun signedIn(): ChatSignIn?` — L'account dentro adesso, o `null` (controllo 4 del § 1.2: `signed_out`).
+  - `fun people(): PeopleClient?` — Il cliente delle persone dell'account di adesso, o `null` se la persona non è ancora stata creata (`no_people`).
+  - `fun session(): ChatSession?` — F8.126b · L'account, l'ingresso e la persona di adesso **in una lettura sola** ([ChatSession]). Lo Store vero la scrive sopra un'unica lettura della sua sessione (lo stato dell'account e il cliente delle persone presi insieme). Di serie legge [signedIn] e poi [people]: va bene solo dove i due non cambiano fra una lettura e l'altra (le prove).
+  - `fun installedAt(packageName: String): Long?` — L'ora d'installazione di [packageName] che dà Android (`PackageInfo.firstInstallTime`), o `null` se non c'è. Il sì dell'utente vale solo per l'installazione in cui è stato dato (§ 1.2).
+  - `fun locked(): Boolean` — Il telefono non è ancora stato sbloccato dall'accensione: le chiavi di consegna sono chiuse (`locked`).
+  - `fun push(): ChatPush` — Il campanello dello Store (M-49). Senza il suo stato vero, `fcm`.
+  - `fun storeAlerts(): Boolean` — Lo Store ha il permesso di notifica di Android (la riserva del § 5.2).
+  - `fun otherDevices(): Int` — Quanti altri miei dispositivi ha l'account.
+  - `fun live(): Boolean` — C'è adesso il canale aperto col server (`chat.attach` → `live`).
+  - `fun appName(packageName: String): String?` — F8.126 · Il nome di [packageName] da mostrare nella card di una cosa condivisa («Una cosa condivisa da Pampa Notes», § 1.6): quello della tabella delle app dello Store. Senza nome la card non entra nella Chat (la cosa arriva all'app come sempre).
+  - `fun notify(packageName: String, what: String)` — L'avviso `CHANGED` col solo [what] (`chat`), **solo** a [packageName] (§ 1.7): mai col giro della sessione. Lo Store vero usa `AppNotifier.notifyApp`. Si chiama fuori dalla serratura del permesso.
+  - `fun now(): Long` — L'ora di adesso.
+
+## `engine-people/people/chat/PeopleChatMethods.kt`
+
+- `enum class PeopleChatPoint` — I punti di una chiamata dove le prove del contratto mettono un guasto (M-47, punto 4). Lo Store vero non li usa.
+- `fun interface PeopleChatProbe` — F8.126 · Una sonda nei punti di una chiamata, solo per le prove del contratto (i guasti di M-47).
+  - `fun at(method: String, point: PeopleChatPoint)`
+  - `companion object`
+    - `val None`
+- `data class PeopleChatOptions(val contract: IntRange = 1..1, val types: IntRange = 1..1, val limits: PeopleChatLimits = PeopleChatLimits())` — Quello che lo Store dice di sé in `chat.hello` e che le prove possono cambiare (uno Store più nuovo o più vecchio).
+- `class PeopleChatMethods(private val host: PeopleChatHost, private val grants: PeopleChatGrants, private val archive: PeopleChatArchive, private val options: PeopleChatOptions = PeopleChatOptions(), private val probe: PeopleChatProbe = PeopleChatProbe.None) : AccountChatMethods` — F8.126 (M-20) · **Il gestore vero della Chat nello Store**: risponde ai metodi `chat.*` che il provider gli passa, con le stesse forme del motore finto di `engine-account-testing` (M-47) e le regole del contratto (`progetto-canale-chat.md` di Pampa Mail, § 1).
+  - `fun attach(people: PeopleClient)` — F8.126b · **Collega il gestore al cliente delle persone** [people], quando lo Store lo crea (anche in un processo svegliato da WorkManager, prima di ogni svuotamento): - gli esiti delle consegne ([deliveries]) in `PeopleClient.chatDeliveries`;
+  - `suspend fun reconcile()` — **La riconciliazione dei due archivi** (§ 3.1) per l'account e la persona di adesso. La fa il guardiano della coda prima del primo svuotamento ([attach]), e il gestore alla prima chiamata con un archivio nuovo; lo Store può chiamarla anche da sé. - F8.126b: ogni busta **provvisoria** se ne va (nessuna ha passato il punto d'uscita);
+  - `fun deliveries(people: PeopleClient): ChatDeliveryListener` — F8.126 · **Gli esiti delle consegne** di [people] (in `PeopleClient.chatDeliveries`, da [attach]). Ogni esito si scrive nell'archivio della Chat **prima** che la busta esca dalla coda in uscita (§ 3.1), con la voce `status` per Mail. Da un esito finale non si torna indietro. Se l'archivio non si salva, l'errore sale e la busta resta in coda.
+  - `fun sink(people: PeopleClient): PeopleChatSink` — F8.126 · **Ciò che il ritiro porta per la Chat**, per il `PeopleDispatcher` dello Store. Ogni cosa entra nella coda di Mail **ripulita** (§ 1.6), una volta sola (la sua identità, 30 giorni), prima che lo stato del ritiro si salvi (§ 3.2); l'avviso `chat` va a chi ha il sì: - un `messaggio` di un contatto → `message`; senza nessun sì la voce aspetta nella coda e lo Store fa la sua notifica, **generica** (F8.126b);
+  - `fun grant(packageName: String): Boolean` — L'utente ha detto sì alla Chat per [packageName] (la pagina `chat.request`, M-45), con l'account di adesso: `g` nuovo, e l'avviso `chat` solo a lui. `false` se non c'è un account o il pacchetto non è installato.
+  - `fun deny(packageName: String): Boolean` — L'utente ha detto no: Mail non richiede da sola.
+  - `fun revoke(packageName: String)` — Il sì tolto dalla pagina dell'account nello Store (§ 1.2): nello stesso passo della serratura si chiudono l'aggancio e ciò che stava in memoria. Le voci restano nella coda (30 giorni).
+  - `fun signedOut(accountId: String)` — Uscita dall'account (anche da remoto) o cambio di account: dentro la serratura si chiude ciò che stava in memoria e se ne va la coda di Mail di quell'account. Il sì resta (si ritrova al rientro); F8.126b: il suo `g` no, da subito ([PeopleChatGrants.forgetG]), e le scelte della Chat dell'account restano.
+  - `fun personaChanged()` — F8.126 · **«Ricomincia»** (§ 1.4): lo Store ha fatto una persona nuova sullo stesso account e [PeopleChatHost.people] dà già il suo cliente (collegato con [attach]). Dentro la serratura si chiude la zona agganciata; poi l'avviso `chat` a chi ha il sì.
+  - `fun recordGap(causes: List<String>, cids: List<String> = emptyList(), from: Long? = null, to: Long? = null, lost: Int? = null): Boolean` — Un `gap` scritto dallo Store per una causa sua (§ 1.6: `no_key`, `too_new`, `device_stale`), nella coda dell'account di adesso, con l'avviso `chat` a chi ha il sì (F8.126b: solo a loro). Non fa niente col telefono bloccato, senza account, persona o archivio: ridà `false`.
+  - `fun queued(): Int` — Quante voci aspettano Mail nella coda dell'account di adesso (per la pagina dello Store e per le prove).
+  - `companion object`
+    - `const val FILE_LIMIT` — Il tetto di un file per Mail: 25 MB del server meno ciò che aggiunge la cifratura a blocchi (§ 3.7, come il finto).
+    - `const val GROUP_MEMBERS` — I membri di un gruppo (§ 3.8).
+    - `const val READ_ENVELOPES_MAX` — F8.126b · Al più quante buste di letture (`letta`, `letta-mia`) aspettano la rete nella coda in uscita: oltre, le più vecchie se ne vanno (una lettura più nuova le copre).
 
 ## `engine-people/people/client/PeopleApi.kt`
 
@@ -515,8 +608,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class AndroidAppNotifier(private val context: Context) : AppNotifier` — L'avviso vero: `sendBroadcast` con `setPackage`, e il canale «Persone» dello Store per le notifiche sue.
   - `companion object`
     - `const val CHANNEL`
-- `class PeopleDispatcher(private val people: PeopleClient, private val notifier: AppNotifier, private val clock: () -> Long = System::currentTimeMillis)` — Quello che il ritiro ha portato, passato alle app (`d\server-e-chiavi.md` § 6, punto 3): una cosa condivisa va nella posta in arrivo dell'app giusta, e l'app riceve l'avviso esplicito `CHANGED` con `share`; una risposta torna all'app che aveva mandato; «I tuoi dispositivi» e le richieste diventano notifiche dello Store. Rispetta blocchi (già fatti dal ritiro) e gli interruttori «Non mostrare più da X in questa app».
+- `enum class ChatSinkResult` — F8.126b · **Com'è andata una cosa passata al gestore della Chat** ([PeopleChatSink]): lo smistamento decide da qui la notifica dello Store e se la cosa resta da smistare.
+- `fun interface PeopleChatSink` — F8.126 (M-20) · Dove lo smistamento passa i messaggi della Chat: il gestore della Chat li scrive, ripuliti, nella coda di Mail **prima** che lo stato del ritiro si salvi (§ 3.2). F8.126b: ogni cosa ridà com'è andata ([ChatSinkResult]); si chiama fuori dalle serrature delle persone.
+  - `fun message(event: PeopleEvent.Message): ChatSinkResult` — Un contenuto di un contatto: `messaggio`, `letta`, e la card di una `condivisione` o di una `risposta` (che vanno anche all'app, come sempre).
+  - `fun mine(event: PeopleEvent): ChatSinkResult` — F8.126 · Le copie ([PeopleEvent.MyCopy]) e le letture ([PeopleEvent.MyRead]) dei miei altri dispositivi, le buste che lo Store non sa aprire ([PeopleEvent.Unknown]) e, da F8.126b, quelle per uno Store più nuovo ([PeopleEvent.TooNew]).
+- `class PeopleDispatcher(private val people: PeopleClient, private val notifier: AppNotifier, private val clock: () -> Long = System::currentTimeMillis, private val chat: PeopleChatSink? = null, private val genericNotice: () -> StoreNotice = { GENERIC })` — Quello che il ritiro ha portato, passato alle app (`d\server-e-chiavi.md` § 6, punto 3): una cosa condivisa va nella posta in arrivo dell'app giusta, e l'app riceve l'avviso esplicito `CHANGED` con `share`; una risposta torna all'app che aveva mandato; «I tuoi dispositivi» e le richieste diventano notifiche dello Store. Rispetta blocchi (già fatti dal ritiro) e gli interruttori «Non mostrare più da X in questa app».
   - `suspend fun dispatch(events: List<PeopleEvent>): Set<String>` — Smista le consegne che il ritiro ha lasciato da smistare ([PeopleState.undispatched]), comprese quelle di un giro caduto a metà (un errore alla pagina dopo, la scadenza del campanello, un riavvio dello Store): la posta delle app e la coda si scrivono nello stesso salvataggio (R1).
+  - `suspend fun dispatchPending(): Set<String>` — F8.126b · Smista solo ciò che è rimasto da smistare, senza un ritiro: allo sblocco, a un avvio, quando la persona o l'account tornano pronti. Serve anche col server vuoto.
+  - `companion object`
+    - `val GENERIC: StoreNotice` — F8.126b · La notifica di riserva dello Store per un messaggio della Chat: generica, senza nome e senza testo.
 - `class PeopleBell(private val people: PeopleClient, private val dispatcher: PeopleDispatcher)` — Il campanello (`d\server-e-chiavi.md` § 6): una notifica FCM **vuota**, data-only con il solo `k`, sveglia lo Store. Con `k = posta` lo Store ritira, apre e passa le cose alle app. Niente nome, niente tipo, niente anteprima: tutto quello che si vede lo scrive il telefono dopo aver aperto le buste.
   - `suspend fun ring(data: Map<String, String>): Set<String>` — [data] è il contenuto del messaggio FCM (o del campanello finto). Torna le app avvisate.
 - `class PeopleProviderMethods(private val people: PeopleClient, private val hasOtherDevices: () -> Boolean = { true }, private val deviceName: () -> String = { "Telefono" }) : AccountPeopleMethods` — I metodi delle persone del provider dello Store (`b\api.md` § 5.3), per `AccountProtocolHandler`: la fila, mandare, ricevere, rispondere, nascondere e «I tuoi dispositivi». Ogni app vede **id suoi** (un HMAC col sale dello Store e il suo pacchetto): un id di Notes non vale in Transit, e nessuna app vede codici, caselle o chiavi.
@@ -547,9 +647,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val bells`
   - `val requestLog` — Tutte le richieste arrivate, per controllare che nessuna porti un segreto (critica S1, voce 9 del banco).
   - `fun newAccount(devices: Int = 1): Account` — Senza rete: ogni chiamata è [IOException], come un telefono in galleria.
+  - `fun closeMailbox(mailbox: String)` — F8.126 · La persona di [mailbox] ha lasciato Pampa: da qui ogni busta per lei è `gone` (le prove della Chat).
   - `fun revoke(device: Device)` — «Fai uscire» un dispositivo: il suo token non vale più, e non trattiene più le buste.
   - `fun ringsFor(device: Device): List<Bell>`
   - `val http: PeopleHttp`
+  - `val sendLimits: MutableMap<String, Long>` — F8.126 · Il tetto del giorno di chi manda, a comando (le prove della Chat): per l'account ([Account.id]) fino a quest'ora ogni busta verso un altro è `rate_limited`, con `retryAfter` fino a quell'ora.
+  - `val fullMailboxes: MutableSet<String>` — F8.126 · Le caselle piene a comando: ogni busta per loro risponde `mailbox_full`.
 
 ## `engine-people/people/testing/MemoryPersonVault.kt`
 

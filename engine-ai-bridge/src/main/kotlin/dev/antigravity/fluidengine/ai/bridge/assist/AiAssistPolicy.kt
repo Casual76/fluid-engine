@@ -7,7 +7,8 @@ package dev.antigravity.fluidengine.ai.bridge.assist
  * una build di sviluppo ([devBuild]).
  *
  * La tabella di serie ([DEFAULT]) e' una scelta di prodotto (domanda 2 di F9.1): le app con testo dell'utente
- * (ClasseViva, Pampa Notes, Pampa Mail) hanno tutti gli ambiti, le altre rispondono e usano i loro tool.
+ * (ClasseViva, Pampa Notes, Pampa Mail) hanno tutti gli ambiti, le altre rispondono e usano i loro tool. F8.123 (M-15):
+ * Pampa Mail anche [ScopeFile].
  *
  * F8.63 (K-03): **Fluid Keyboard** ([KeyboardPackage]) con gli ambiti della tastiera: domande, strumenti di scrittura,
  * traduzione, dettatura (per K-01) e chat di testo; niente strumenti delle app, niente pagina, niente file. E' la prima
@@ -67,6 +68,9 @@ class AiAssistPolicy(
     /** F10.13: la build di sviluppo di Pampa Archive, firmata con `pampa.jks`. */
     const val ArchiveDevPackage = "dev.pampa.archive.debug"
 
+    /** F8.123 (M-15): Pampa Mail. */
+    const val MailPackage = "dev.pampa.mail"
+
     /** F8.63 (K-03): Fluid Keyboard. */
     const val KeyboardPackage = "dev.pampa.keyboard"
 
@@ -112,7 +116,7 @@ class AiAssistPolicy(
 
     /**
      * Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app
-     * (oggi solo Pampa Archive).
+     * (Pampa Archive, ClasseViva Expressive e da F8.123 Pampa Mail).
      */
     val AllScopes: Set<String> = setOf(ScopeAnswer, ScopeRewrite, ScopeSummarize, ScopeTools, ScopePage)
 
@@ -132,11 +136,12 @@ class AiAssistPolicy(
 
     /** La tabella di partenza (stessi pacchetti dell'Account Pampa). */
     val DEFAULT: Map<String, Entry> = listOf(
-      Entry("dev.antigravity.classevivaexpressive", "ClasseViva Expressive", AllScopes),
+      Entry("dev.antigravity.classevivaexpressive", "ClasseViva Expressive", AllScopes + ScopeFile),
       Entry("dev.antigravity.fluidtransit", "Fluid Transit", Answering),
       Entry("dev.pampa.fluidweather", "Fluid Weather", Answering),
       Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes),
-      Entry("dev.pampa.mail", "Pampa Mail", AllScopes),
+      // F8.123 (M-15 c): Mail manda ad Aria anche il file aperto (un allegato, una mail come `message/rfc822`).
+      Entry(MailPackage, "Pampa Mail", AllScopes + ScopeFile),
       Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering),
       Entry("com.p2r3.convert", "Universal Converter", Answering),
       // F10.13 (E-01 del piano dell'archivio): risponde e manda il file aperto, senza strumenti ne' pagina. La `.debug`

@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ai.orchestrator
 
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,6 +111,9 @@ class AiConfirmationGate(
   }
 
   suspend fun ask(title: String, detail: String?): ConfirmationOutcome {
+    // F8.123b: in una domanda non fidata di Aria (FluidUntrusted) non si chiede niente alla persona: e' un no, e la
+    // domanda si ferma. Il titolo non va nell'avviso (puo' contenere testo della mail).
+    FluidUntrusted.current()?.let { it.refused(FluidUntrusted.Use.Confirmation, "conferma"); return ConfirmationOutcome.REJECTED }
     val turn = epoch.get()
     behind.update { it + 1 }
     var counted = true

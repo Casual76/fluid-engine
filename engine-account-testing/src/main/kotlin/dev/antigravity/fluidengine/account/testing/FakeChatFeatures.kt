@@ -375,8 +375,20 @@ internal fun FakeChatStore.arriveFile(
 }
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-// I gruppi (capacità chat.groups) · PROVVISORI, D-75: seguono il § 3.8 della v3, che si riscrive
+// I gruppi (capacità chat.groups) · § 3.8 corretto (forme fissate da F7.1g a F7.1i), M-121
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** Il tetto degli amministratori, il protetto compreso (§ 1.5). */
+internal const val GROUP_MAX_ADMINS = 10
+
+/** Un gesto aspetta al più 7 giorni (`expired`, o `unknown` se la fila non si legge più). */
+internal const val GROUP_ACT_DAYS = 7L
+
+/** Un'uscita da confermare dura 7 giorni (§ 3.8 punto 9). */
+internal const val GROUP_EXIT_DAYS = 7L
+
+/** Cinque conflitti di fila: il gesto finisce `refused` con `conflict`. */
+internal const val GROUP_MAX_CONFLICTS = 5
 
 internal fun FakeChatStore.groupCreate(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
   val p = people()
@@ -398,6 +410,19 @@ internal fun FakeChatStore.groupCreate(ctx: FakeChatStore.Ctx, r: JsonObject): J
 }
 
 private fun FakeChatStore.group(cid: String): FakeGroup = people().groups[cid]?.takeIf { it.meInside } ?: throw Refusal("unknown_conversation")
+
+/** Un `pid` del filo come lo tiene il finto: il mio diventa «me». */
+internal fun FakeChatStore.localPid(pid: String): String = if (pid == meId() || pid == ChatRef.ME) "me" else pid
+
+/** Un `pid` del finto come va sul filo: «me» diventa il mio `pid`. */
+internal fun FakeChatStore.wirePid(pid: String): String = if (pid == "me") meId() else pid
+
+/** `gone` per i gruppi: visto da almeno un giorno («due giorni diversi», § 3.8 punto 10). */
+internal fun FakeChatStore.goneForGroups(pid: String): Boolean =
+  pid != "me" && disk.server.goneSince[pid]?.let { clock.now - it >= FakeChatClock.DAY } == true
+
+/** Gli amministratori che contano (non `gone`). */
+private fun FakeChatStore.activeAdmins(g: FakeGroup) = g.admins.filter { !goneForGroups(it) }
 
 internal fun FakeChatStore.groupInvite(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
   val g = group(r.sReq("cid"))
@@ -436,57 +461,214 @@ internal fun FakeChatStore.groupPending(ctx: FakeChatStore.Ctx, r: JsonObject): 
   })
 }
 
-/** Ogni gesto è una proposta col nome [op] (provvisorio): il titolare la fa subito, un altro amministratore la propone. */
+/** Un cambio dello stato del gruppo: l'evento della voce, i bersagli (`pid` del finto), il resto (nome, «on»/«off»). */
+internal class GroupChange(val event: String, val targets: List<String?>, val extra: String?)
+
+/**
+ * I gesti di gestione (§ 1.5): **ogni amministratore** li fa da sé. Il finto controlla subito quello che sa già
+ * (`not_admin`, `protected`, `too_many`, `last_admin`), poi mette il gesto nella coda della fila e risponde `pending`
+ * con la voce `pending`; il gesto parte in [pumpGroups]. Lo stesso `op` col corpo uguale ridà l'esito, con un corpo
+ * diverso è `bad_request`; un gesto che non cambia niente risponde subito `done`.
+ */
 internal fun FakeChatStore.groupChange(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
   val g = group(r.sReq("cid"))
   val op = r.sReq("op")
-  g.ops[op]?.let {
+  val body = JsonObject(r - "g" - "op").toString()
+  g.acts[op]?.let {
+    if (it.method != ctx.method || it.body != body) throw BadRequest("op")
     exit(ctx)
-    return after(ctx, buildJsonObject { put("state", it) })
+    return after(ctx, buildJsonObject { put("state", if (it.state == "done") "done" else "pending") })
   }
-  if ("me" !in g.admins) throw BadRequest("non sono amministratore")
-  val holderOnly = ctx.method == ChatWire.GROUP_ADMIN || ctx.method == ChatWire.GROUP_HOLDER
-  if (holderOnly && g.holder != "me") throw BadRequest("solo il titolare")
   val change = when (ctx.method) {
     ChatWire.GROUP_APPROVE -> GroupChange("joined", r.a("joinIds")?.map { it.str() } ?: throw BadRequest("joinIds"), null)
-    ChatWire.GROUP_REMOVE -> GroupChange("removed", r.a("pids")?.map { it.str() } ?: throw BadRequest("pids"), null)
-    ChatWire.GROUP_ADMIN -> GroupChange("admin", listOf(r.sReq("pid")), if (r.b("on") ?: throw BadRequest("on")) "on" else "off")
-    ChatWire.GROUP_HOLDER -> GroupChange("holder", listOf(r.sReq("pid")), null)
-    else -> GroupChange("renamed", emptyList(), r.sReq("name"))
+    ChatWire.GROUP_REMOVE -> GroupChange("removed", (r.a("pids")?.map { it.str() } ?: throw BadRequest("pids")).map { localPid(it) }, null)
+    ChatWire.GROUP_ADMIN -> GroupChange("admin", listOf(localPid(r.sReq("pid"))), if (r.b("on") ?: throw BadRequest("on")) "on" else "off")
+    ChatWire.GROUP_PROTECT -> {
+      if ("pid" !in r) throw BadRequest("pid")
+      GroupChange("protected", listOf(r.s("pid")?.let { localPid(it) }), null)
+    }
+    else -> GroupChange("renamed", emptyList(), r.sReq("name").also { if (it.isBlank()) throw BadRequest("name") })
   }
+  if ("me" !in g.admins) throw Refusal("not_admin")
+  checkNow(g, change)
   exit(ctx)
-  val state = if (g.holder == "me" && g.managing) {
-    applyGroupChange(g, change)
-    "done"
-  } else {
-    g.proposals[op] = encodeChange(change)
-    groupItem(g, "proposed", who = meId(), target = change.targets.firstOrNull(), name = change.extra)
-    "proposed"
+  val act = FakeGroupAct(op, ctx.method, body, change, clock.now)
+  g.acts[op] = act
+  if (nothingToDo(g, change)) {
+    act.state = "done"
+    return after(ctx, buildJsonObject { put("state", "done") })
   }
-  g.ops[op] = state
-  return after(ctx, buildJsonObject { put("state", state) })
+  groupItem(g, "pending", who = null, target = null, name = null, op = op)
+  return after(ctx, buildJsonObject { put("state", "pending") })
 }
 
-internal class GroupChange(val event: String, val targets: List<String>, val extra: String?)
-
-private fun encodeChange(c: GroupChange) = "${c.event}|${c.targets.joinToString(",")}|${c.extra ?: ""}"
-
-private fun decodeChange(s: String): GroupChange {
-  val (e, t, x) = s.split("|")
-  return GroupChange(e, t.split(",").filter { it.isNotEmpty() }, x.ifEmpty { null })
+/** I «no» subito (§ 1.5): lo Store sa già chi è il protetto e quanti sono gli amministratori. */
+private fun FakeChatStore.checkNow(g: FakeGroup, c: GroupChange) {
+  when (c.event) {
+    "removed" -> if (g.protectedPid != null && g.protectedPid in c.targets) throw Refusal("protected")
+    "admin" -> {
+      val pid = c.targets.single()!!
+      if (pid != "me" && pid !in g.members) throw BadRequest("pid")
+      if (c.extra == "on") {
+        if (pid !in g.admins && g.admins.size >= GROUP_MAX_ADMINS) throw Refusal("too_many")
+      } else if (pid in g.admins) {
+        if (pid == g.protectedPid && pid != "me") throw Refusal("protected")
+        if (activeAdmins(g).none { it != pid }) throw Refusal("last_admin")
+      }
+    }
+    "protected" -> {
+      if (g.protectedPid != "me") throw Refusal("protected")
+      val to = c.targets.single()
+      if (to != null && to !in g.admins) throw BadRequest("pid")
+    }
+  }
 }
 
-private fun FakeChatStore.applyGroupChange(g: FakeGroup, c: GroupChange) {
+private fun FakeChatStore.nothingToDo(g: FakeGroup, c: GroupChange): Boolean = when (c.event) {
+  "joined" -> c.targets.none { it in g.joins }
+  "removed" -> c.targets.none { it in g.members }
+  "admin" -> (c.targets.single() in g.admins) == (c.extra == "on")
+  "protected" -> c.targets.single() == g.protectedPid
+  else -> c.extra == g.name
+}
+
+/** Lo stato della gestione, come lo vede Mail (`managing`, § 1.5). */
+internal fun FakeGroup.managingJson(): JsonObject = buildJsonObject {
+  when {
+    forked -> { put("state", "stopped"); put("why", "integrity") }
+    !serverSeesMe && "me" in admins -> { put("state", "stopped"); put("why", "server") }
+    confirm -> { put("state", "waiting"); put("why", "confirm") }
+    pausedSince != null -> { put("state", "waiting"); put("since", pausedSince!!); put("why", "admins") }
+    rotation -> { put("state", "waiting"); put("why", "rotation") }
+    else -> put("state", "ok")
+  }
+}
+
+internal fun FakeGroup.managingOk(): Boolean = managingJson().s("state") == "ok"
+
+/**
+ * Un cambio della gestione fatto da una scena: se torna `ok`, la voce `resumed` (la gestione riparte). È una scelta
+ * del finto: il contratto lega `resumed` a `paused`; qui la manda a ogni ritorno a `ok`, così Mail ha sempre un fatto.
+ */
+internal fun FakeChatStore.managingChange(g: FakeGroup, block: () -> Unit) {
+  val wasOk = g.managingOk()
+  block()
+  if (!wasOk && g.managingOk()) groupItem(g, "resumed", who = null, target = null, name = null)
+  people().version++
+  notice(dev.antigravity.fluidengine.account.AccountProtocol.What.PEOPLE)
+}
+
+/**
+ * La coda della fila (in [FakeChatStore.pump]): i gesti che aspettano partono quando il server c'è, mi vede
+ * amministratore e lo stato è confermato; si ricontrollano quando partono. Poi le scadenze: 7 giorni per un gesto, 7
+ * giorni per un'uscita da confermare.
+ */
+internal fun FakeChatStore.pumpGroups() {
+  val p = disk.people ?: return
+  val now = clock.now
+  for (g in p.groups.values.toList()) {
+    g.removedUntil?.let { until ->
+      if (now >= until) {
+        g.removedUntil = null
+        g.definitive = true
+        g.held.clear()
+        g.rev++
+        groupItem(g, "removed", who = null, target = meId(), name = null)
+        p.version++
+        notice(dev.antigravity.fluidengine.account.AccountProtocol.What.PEOPLE)
+      }
+    }
+    if (!g.meInside) continue
+    for (act in g.acts.values.toList()) {
+      if (act.state != "pending") continue
+      if (now - act.at >= GROUP_ACT_DAYS * FakeChatClock.DAY) {
+        refuseAct(g, act, if (g.filaLost) "unknown" else "expired")
+        continue
+      }
+      if (disk.server.down || g.filaLost || !g.managingOk()) continue
+      if (g.conflicts > 0) {
+        val used = minOf(g.conflicts, GROUP_MAX_CONFLICTS)
+        g.conflicts -= used
+        if (used >= GROUP_MAX_CONFLICTS) {
+          refuseAct(g, act, "conflict")
+          continue
+        }
+      }
+      val why = recheck(g, act.change)
+      if (why != null) refuseAct(g, act, why) else runAct(g, act)
+    }
+  }
+}
+
+/** Il ricontrollo quando il gesto parte: il gruppo, intanto, può essere cambiato. */
+private fun FakeChatStore.recheck(g: FakeGroup, c: GroupChange): String? {
+  if ("me" !in g.admins) return "not_admin"
+  return when (c.event) {
+    "removed" -> if (g.protectedPid != null && g.protectedPid in c.targets) "protected" else null
+    "admin" -> {
+      val pid = c.targets.single()!!
+      when {
+        pid != "me" && pid !in g.members -> "stale"
+        c.extra == "on" && pid !in g.admins && g.admins.size >= GROUP_MAX_ADMINS -> "stale"
+        c.extra == "off" && pid in g.admins && pid == g.protectedPid && pid != "me" -> "protected"
+        c.extra == "off" && pid in g.admins && activeAdmins(g).none { it != pid } -> "last_admin"
+        else -> null
+      }
+    }
+    "protected" -> when {
+      g.protectedPid != "me" -> "protected"
+      c.targets.single()?.let { it !in g.admins } == true -> "stale"
+      else -> null
+    }
+    else -> null
+  }
+}
+
+private fun FakeChatStore.refuseAct(g: FakeGroup, act: FakeGroupAct, why: String) {
+  act.state = "refused"
+  act.why = why
+  groupItem(g, "refused", who = null, target = null, name = null, op = act.op, why = why)
+}
+
+/** Il gesto scritto nella fila: il fatto (con `op`), poi `done`. */
+private fun FakeChatStore.runAct(g: FakeGroup, act: FakeGroupAct) {
+  val c = act.change
+  val me = meId()
   g.rev++
   when (c.event) {
-    "joined" -> for (j in c.targets) g.joins.remove(j)?.let { g.members[idFrom("pid", j)] = clock.now }
-    "removed" -> for (pid in c.targets) dropMember(g, pid)
-    "admin" -> for (pid in c.targets) if (c.extra == "on") g.admins += pid else g.admins -= pid
-    "holder" -> c.targets.firstOrNull()?.let { g.holder = it; g.admins += it }
-    "renamed" -> c.extra?.let { g.name = it }
+    "joined" -> for (j in c.targets.filterNotNull()) g.joins.remove(j)?.let {
+      val pid = idFrom("pid", j)
+      g.members[pid] = clock.now
+      groupItem(g, "joined", who = me, target = pid, name = null, op = act.op)
+    }
+    "removed" -> for (pid in c.targets) if (pid != null && pid in g.members) {
+      dropMember(g, pid)
+      groupItem(g, "removed", who = me, target = pid, name = null, op = act.op)
+    }
+    "admin" -> {
+      val pid = c.targets.single()!!
+      if (c.extra == "on") g.admins += pid else g.admins -= pid
+      groupItem(g, "admin", who = me, target = wirePid(pid), name = null, op = act.op)
+      // Il protetto che si toglie il ruolo da sé: la protezione si spegne.
+      if (c.extra == "off" && pid == g.protectedPid) {
+        g.protectedPid = null
+        groupItem(g, "protected", who = me, target = null, name = null, op = act.op)
+      }
+    }
+    "protected" -> {
+      g.protectedPid = c.targets.single()
+      groupItem(g, "protected", who = me, target = g.protectedPid?.let { wirePid(it) }, name = null, op = act.op)
+    }
+    else -> {
+      g.name = c.extra!!
+      groupItem(g, "renamed", who = me, target = null, name = g.name, op = act.op)
+    }
   }
+  act.state = "done"
+  groupItem(g, "done", who = null, target = null, name = null, op = act.op)
+  logGroupAct(g, "${c.event}:${c.targets.joinToString("+") { it ?: "spenta" }}")
   people().version++
-  groupItem(g, c.event, who = meId(), target = c.targets.firstOrNull(), name = c.extra)
+  notice(dev.antigravity.fluidengine.account.AccountProtocol.What.PEOPLE)
 }
 
 /** Un membro tolto: le sue consegne in attesa si annullano e non contano più nei numeri (§ 1.6). */
@@ -494,6 +676,7 @@ internal fun FakeChatStore.dropMember(g: FakeGroup, pid: String) {
   val p = people()
   g.members.remove(pid)
   g.admins.remove(pid)
+  if (g.protectedPid == pid) g.protectedPid = null
   for (send in p.sends.values) {
     if (send.cid != g.cid) continue
     val d = send.deliveries[pid] ?: continue
@@ -504,24 +687,59 @@ internal fun FakeChatStore.dropMember(g: FakeGroup, pid: String) {
   }
 }
 
+/**
+ * L'uscita (§ 3.8 punti 9 e 10): da subito fuori. Se ero l'ultimo amministratore che non è `gone`, l'atto nomina il
+ * successore (scelto, o il membro più vecchio che non è `gone`); se ero il protetto, la protezione passa al
+ * successore scelto quando è amministratore («Nomina e passa»: un atto solo), altrimenti si spegne.
+ */
 internal fun FakeChatStore.groupLeave(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
   val g = group(r.sReq("cid"))
+  val successor = r.s("successor")?.let { localPid(it) }
+  if (successor != null && successor !in g.members) throw BadRequest("successor")
   exit(ctx)
+  val parts = ArrayList<String>()
+  if ("me" in g.admins && activeAdmins(g).none { it != "me" }) {
+    val chosen = successor ?: g.members.keys.firstOrNull { !goneForGroups(it) }
+    if (chosen != null) {
+      g.admins += chosen
+      parts += "nomina:$chosen"
+    }
+  }
+  if (g.protectedPid == "me") {
+    g.protectedPid = successor?.takeIf { it in g.admins }
+    parts += "protezione:${g.protectedPid ?: "spenta"}"
+  }
+  parts += "esce"
+  g.admins -= "me"
   g.rev++
   groupItem(g, "left", who = meId(), target = meId(), name = null)
-  g.meInside = false
+  g.definitive = true
+  logGroupAct(g, parts.joinToString(","))
   people().version++
   return after(ctx, JsonObject(emptyMap()))
 }
 
-internal fun FakeChatStore.groupItem(g: FakeGroup, event: String, who: String?, target: String?, name: String?) =
-  enqueue(ChatWire.Kind.GROUP, g.cid, notify = false, fields = buildJsonObject {
-    put("event", event)
-    who?.let { put("who", it) }
-    target?.let { put("target", it) }
-    name?.let { put("name", it) }
-    put("rev", g.rev)
-  })
+internal fun FakeChatStore.groupItem(
+  g: FakeGroup,
+  event: String,
+  who: String?,
+  target: String?,
+  name: String?,
+  op: String? = null,
+  why: String? = null,
+  what: String? = null,
+  until: Long? = null,
+) = enqueue(ChatWire.Kind.GROUP, g.cid, notify = false, fields = buildJsonObject {
+  put("event", event)
+  who?.let { put("who", it) }
+  target?.let { put("target", it) }
+  name?.let { put("name", it) }
+  put("rev", g.rev)
+  op?.let { put("op", it) }
+  why?.let { put("why", it) }
+  what?.let { put("what", it) }
+  until?.let { put("until", it) }
+})
 
 internal fun FakeChatStore.sceneGroupEvent(cid: String, event: String, rev: Long, who: String?, target: String?, name: String?) {
   val g = people().groups[cid] ?: return
@@ -536,18 +754,6 @@ internal fun FakeChatStore.sceneGroupEvent(cid: String, event: String, rev: Long
     name?.let { put("name", it) }
     put("rev", rev)
   })
-}
-
-internal fun FakeChatStore.sceneHolderDecides(cid: String, op: String, accept: Boolean) {
-  val g = people().groups[cid] ?: return
-  val change = g.proposals.remove(op)?.let(::decodeChange) ?: return
-  if (accept) {
-    applyGroupChange(g, change)
-    g.ops[op] = "done"
-  } else {
-    g.rev++
-    groupItem(g, "refused", who = null, target = change.targets.firstOrNull(), name = change.extra)
-  }
 }
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════

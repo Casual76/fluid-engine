@@ -80,6 +80,16 @@ enum class ChatRefusal(val wire: String) {
   MALFORMED("malformed"),
   /** Un motivo che questa facciata non conosce: lo Store è più nuovo. Errore sulla singola azione. */
   OTHER("other"),
+
+  // F8.125 (M-121) · I «no» subito dei gesti dei gruppi (§ 1.5). Se lo Store lo scopre dopo, arriva la voce `refused`.
+  /** Non sono (più) amministratore del gruppo. */
+  NOT_ADMIN("not_admin"),
+  /** Toglierebbe l'ultimo amministratore, o l'ultimo che non è `gone`: «Nomina prima un amministratore». */
+  LAST_ADMIN("last_admin"),
+  /** Più di 10 amministratori, il protetto compreso. */
+  TOO_MANY("too_many"),
+  /** Tocca il protetto, o la protezione che non è mia (o è già spenta): «Pia è protetta in questo gruppo». */
+  PROTECTED("protected"),
   ;
 
   companion object {
@@ -218,7 +228,7 @@ data class ChatContactsPage(
   /** La rubrica non è cambiata dalla versione `since`: niente persone né gruppi. */
   val notModified: Boolean,
   val people: List<ChatPerson>,
-  /** **Provvisorio** (D-75): `holder`, `managing` e `rev` si rivedono con la riscrittura del § 3.8. */
+  /** I gruppi in cui sono, e quelli da cui sono stato tolto con l'uscita ancora da confermare ([ChatGroup.removedUntil]). */
   val groups: List<ChatGroup>,
   val requests: Int,
   val after: String?,
@@ -241,17 +251,69 @@ data class ChatPerson(
   val sealed: Boolean,
 )
 
-/** Un gruppo per Mail. **Provvisorio** (D-75). */
+/**
+ * Un gruppo per Mail (§ 1.5, `chat.contacts`; § 3.8, forme fissate da F7.1g a F7.1i, M-121). [members] sono in ordine
+ * d'ingresso, il più vecchio prima. Niente titolare: ogni amministratore fa i gesti da sé.
+ */
 data class ChatGroup(
   val cid: String,
   val name: String,
-  val holder: String?,
   val admins: List<String>,
   val members: List<ChatMember>,
   val rev: Long,
-  /** La gestione del gruppo è ferma (decisione 5): le proposte aspettano. */
-  val managing: Boolean,
+  /** Sono amministratore nello stato valido del gruppo. */
+  val iAdmin: Boolean,
+  /** Lo stato della gestione: se i gesti partono, o aspettano, e perché. */
+  val managing: ChatManaging,
+  /** Il `pid` dell'amministratore protetto; `null` se la protezione è spenta (non si riaccende). */
+  val protectedPid: String? = null,
+  /**
+   * Sono stato tolto e l'uscita è **da confermare** fino a quest'ora: Mail tiene il gruppo fuori dalla lista attiva e
+   * lo rimette con la voce `restored`. Dopo, o con un'uscita definitiva, il gruppo non è più in rubrica.
+   */
+  val removedUntil: Long? = null,
 )
+
+/** Lo stato della gestione di un gruppo (`managing`, § 1.5; fissato in F7.1g, `confirm` da F7.1i). */
+data class ChatManaging(val state: ChatManagingState, val since: Long? = null, val why: ChatManagingWhy? = null) {
+  companion object {
+    val OK = ChatManaging(ChatManagingState.OK)
+  }
+}
+
+enum class ChatManagingState(val wire: String) {
+  /** I gesti partono. */
+  OK("ok"),
+  /** I gesti aspettano: un amministratore, il cambio di chiave, la conferma dello stato. */
+  WAITING("waiting"),
+  /** La gestione è ferma: il server non mi fa gestire, o due file diverse. */
+  STOPPED("stopped"),
+  ;
+
+  companion object {
+    fun of(wire: String?): ChatManagingState? = entries.firstOrNull { it.wire == wire }
+  }
+}
+
+enum class ChatManagingWhy(val wire: String) {
+  /** Aspetta un amministratore (`paused`). */
+  ADMINS("admins"),
+  /** Il server non mi fa gestire, anche se nello stato sono amministratore (§ 3.8 punto 3 bis). */
+  SERVER("server"),
+  /** La chiave aspetta di essere cambiata dopo l'uscita di un amministratore. */
+  ROTATION("rotation"),
+  /** Due file diverse: la gestione è ferma. */
+  INTEGRITY("integrity"),
+  /** Lo stato del gruppo è «da confermare» (§ 3.8 punti 8 e 17 bis): i gesti aspettano. */
+  CONFIRM("confirm"),
+  /** Un motivo che questa facciata non conosce: la pagina della rubrica resta buona. */
+  OTHER("other"),
+  ;
+
+  companion object {
+    fun of(wire: String): ChatManagingWhy = entries.firstOrNull { it.wire == wire && it != OTHER } ?: OTHER
+  }
+}
 
 data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long)
 
@@ -356,7 +418,12 @@ sealed interface ChatItem {
     val refs: List<ChatRef>,
   ) : ChatItem
 
-  /** Un fatto di un gruppo. **Provvisorio** (D-75): gli eventi si rivedono con la riscrittura del § 3.8. */
+  /**
+   * Un fatto di un gruppo (§ 1.6; § 3.8, M-121). [event] è una parola di [ChatWire.GroupEvent]; [op] c'è quando il fatto
+   * viene da un mio gesto; [why] è il motivo di `refused` ([ChatWire.GroupRefused]); [what] dice cosa non torna in
+   * `integrity` ([ChatWire.GroupIntegrity]); [until] c'è in `removed` quando sono io il tolto e l'uscita è da confermare.
+   * [who] in `integrity` c'è solo quando la prova la vedono tutti (`act`) o, in `token`, solo a chi ha la riga.
+   */
   data class Group(
     override val seq: Long,
     override val cid: String,
@@ -367,6 +434,10 @@ sealed interface ChatItem {
     val target: String?,
     val name: String?,
     val rev: Long?,
+    val op: String? = null,
+    val why: String? = null,
+    val what: String? = null,
+    val until: Long? = null,
   ) : ChatItem
 
   /** Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup. */
@@ -577,11 +648,14 @@ enum class ChatFileCancel(val wire: String) {
 
 data class ChatFileProgress(val ref: ChatRef, val state: ChatFileState, val done: Long, val total: Long)
 
-// ── I gruppi (capacità chat.groups, provvisoria) ───────────────────────────────────────────────────────────────
+// ── I gruppi (capacità chat.groups; § 3.8, M-121) ──────────────────────────────────────────────────────────────
 
-/** L'esito di un gesto di gestione (**provvisorio**, D-75): proposto al titolare, o già fatto. */
+/**
+ * L'esito di un gesto di gestione (§ 1.5): [PENDING] è nella coda della fila e l'esito arriva con le voci `done` o
+ * `refused` dello stesso `op`; [DONE] è già fatto (o non c'era niente da fare).
+ */
 enum class ChatGroupChange(val wire: String) {
-  PROPOSED("proposed"),
+  PENDING("pending"),
   DONE("done"),
   ;
 

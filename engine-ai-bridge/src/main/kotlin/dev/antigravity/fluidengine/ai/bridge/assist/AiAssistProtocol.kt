@@ -58,13 +58,25 @@ internal object AiAssistProtocol {
 
   /** F8.64 (K-01): la dettatura (`dictate`, `dictate_status`, `dictate_cancel`). Solo col 5. */
   const val CAP_DICTATE = "assist_dictate"
+
+  /**
+   * F8.123 (M-15): l'ospite capisce il campo `untrusted` (le domande non fidate) e l'evento `confirm`. In ogni protocollo
+   * (3, 4, 5): l'ospite lo offre a chi lo chiede. Senza, il cliente non manda una domanda non fidata.
+   */
+  const val CAP_UNTRUSTED = "assist_untrusted"
+
+  /**
+   * F8.123b · La versione del contratto delle domande non fidate (`AiAssistExecutor.untrustedContract`): l'ospite offre
+   * [CAP_UNTRUSTED] solo con un esecutore che dichiara almeno questa.
+   */
+  const val UNTRUSTED_CONTRACT = 1
   val CAPABILITIES: Set<String> = setOf(CAP_ASSIST, CAP_STREAM)
 
   /** Le capacita' della 4 (col blocco dei file). */
   val CAPABILITIES_FILES: Set<String> = CAPABILITIES + CAP_FILES
 
-  /** F8.63: tutte le capacita' che questo engine sa chiedere. F8.64: anche la dettatura. */
-  val CAPABILITIES_ALL: Set<String> = CAPABILITIES_FILES + CAP_HISTORY + CAP_DICTATE
+  /** F8.63: tutte le capacita' che questo engine sa chiedere. F8.64: anche la dettatura. F8.123: le domande non fidate. */
+  val CAPABILITIES_ALL: Set<String> = CAPABILITIES_FILES + CAP_HISTORY + CAP_DICTATE + CAP_UNTRUSTED
 
   /** Il meta-data sul `<provider>` dell'ospite, col protocollo come valore. */
   const val META_ASSIST_HOST = "dev.antigravity.fluidengine.ai.ASSIST_HOST"
@@ -123,6 +135,14 @@ internal object AiAssistProtocol {
   const val AUDIO_RECEIVED = "received"
   const val AUDIO_DELETED = "deleted"
 
+  /**
+   * F8.123 (P-02 d): PampAI aspetta il sì dell'utente per uno strumento (`state`: `waiting`), o ha smesso di aspettarlo
+   * (`done`). Nell'attesa il tempo massimo della domanda e' fermo.
+   */
+  const val TYPE_CONFIRM = "confirm"
+  const val CONFIRM_WAITING = "waiting"
+  const val CONFIRM_DONE = "done"
+
   val json: Json = Json { ignoreUnknownKeys = true; isLenient = false }
 
   fun parse(text: String?): JsonObject? = text?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
@@ -155,7 +175,14 @@ internal object AiAssistProtocol {
    * F8.63: con [history] l'ospite parla anche il 5 e offre [CAP_HISTORY]; con il 5 offre [CAP_FILES] solo se ha i file.
    * F8.64: con [dictation] (e il 5) offre anche [CAP_DICTATE], col blocco `dictate.version`.
    */
-  fun negotiate(request: JsonObject?, files: Boolean = false, history: Boolean = false, dictation: Boolean = false): JsonObject = buildJsonObject {
+  fun negotiate(
+    request: JsonObject?,
+    files: Boolean = false,
+    history: Boolean = false,
+    dictation: Boolean = false,
+    /** F8.123b: l'esecutore applica il contratto delle domande non fidate ([UNTRUSTED_CONTRACT]). */
+    untrusted: Boolean = false,
+  ): JsonObject = buildJsonObject {
     val versions = (request?.get("versions") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
     val mine = buildList {
       if (history) add(PROTOCOL_HISTORY)
@@ -170,6 +197,8 @@ internal object AiAssistProtocol {
       val requested = (request?.get("capabilities") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.toSet()
       val offered = buildSet {
         addAll(CAPABILITIES)
+        // F8.123: le domande non fidate valgono in ogni protocollo. F8.123b: solo se l'esecutore applica il contratto.
+        if (untrusted) add(CAP_UNTRUSTED)
         if (files && version >= PROTOCOL_FILES) add(CAP_FILES)
         if (history && version >= PROTOCOL_HISTORY) add(CAP_HISTORY)
         if (history && dictation && version >= PROTOCOL_HISTORY) add(CAP_DICTATE)
@@ -204,6 +233,10 @@ internal object AiAssistProtocol {
      */
     val dictate: Boolean
       get() = history && CAP_DICTATE in capabilities && dictateVersion != null && dictateVersion in AiAssistDictationCapabilities.KnownVersions
+
+    /** F8.123 (M-15): si puo' mandare una domanda non fidata (`assist_untrusted`). */
+    val untrusted: Boolean
+      get() = CAP_UNTRUSTED in capabilities
 
     /** Il numero da mettere nelle richieste che seguono (`assist_scope`): il piu' alto che si puo' usare. */
     val usable: Int
@@ -373,6 +406,7 @@ internal object AiAssistProtocol {
     put("tools", AiAssistRequest.ToolsNone)
     put("lang", request.language)
     put("timeoutMillis", request.timeoutMillis)
+    if (request.origin == AiAssistOrigin.Background) put("origin", request.origin)
     request.history?.let { put("history", it) }
     when (val chat = request.chat) {
       AiAssistChat.New -> put("chat", buildJsonObject { put("new", true) })
@@ -380,6 +414,7 @@ internal object AiAssistProtocol {
       null -> Unit
     }
     request.field?.let { field -> put("field", buildJsonObject { put("text", field.text); put("yes", FIELD_YES) }) }
+    if (request.untrusted) put("untrusted", true)
   }
 
   /** F8.63: il sì del campo, per questa domanda e basta. */
@@ -398,6 +433,7 @@ internal object AiAssistProtocol {
     put("tools", if (v4) AiAssistRequest.ToolsNone else request.tools)
     put("lang", request.language)
     put("timeoutMillis", request.timeoutMillis)
+    if (request.origin == AiAssistOrigin.Background) put("origin", request.origin)
     when (val chat = request.chat) {
       AiAssistChat.New -> put("chat", buildJsonObject { put("new", true) })
       is AiAssistChat.Existing -> put("chat", buildJsonObject { put("id", chat.chatId) })
@@ -421,6 +457,8 @@ internal object AiAssistProtocol {
         })
       })
     }
+    // F8.123: solo se vero, cosi' la domanda di sempre resta identica sul filo.
+    if (request.untrusted) put("untrusted", true)
   }
 
   fun rangeJson(range: AiAssistPageRange): JsonObject = buildJsonObject {
@@ -442,6 +480,7 @@ internal object AiAssistProtocol {
     page.kind?.let { put("kind", it) }
     put("lines", buildJsonArray { page.lines.forEach { add(JsonPrimitive(it)) } })
     page.selection?.let { put("selection", it) }
+    page.address?.let { put("address", it) }
   }
 
   /** Rilegge la pagina e la rifa' passare dai tetti: un'app che manda di piu' non ottiene di piu'. */
@@ -453,6 +492,7 @@ internal object AiAssistProtocol {
       lines = (json["lines"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
       selection = json["selection"].str(),
       kind = json["kind"].str(),
+      address = json["address"].str(),
     )
   }
 
@@ -481,6 +521,12 @@ internal object AiAssistProtocol {
     val fieldSent: Boolean = false,
     val field: String? = null,
     val fieldYes: String? = null,
+    val origin: String = AiAssistOrigin.Foreground,
+    /**
+     * F8.123 (M-15): la domanda e' non fidata. Basta che il campo `untrusted` ci sia e non sia il booleano `false`
+     * (anche `"true"`, `1`, `null`): nel dubbio, non fidata.
+     */
+    val untrusted: Boolean = false,
   ) {
     /** Una domanda della 4 con una chat o un file. */
     val v4: Boolean get() = chatSent || filesSent
@@ -523,6 +569,8 @@ internal object AiAssistProtocol {
       fieldSent = json["field"] != null,
       field = field?.get("text").str(),
       fieldYes = field?.get("yes").str(),
+      origin = AiAssistOrigin.of(json["origin"].str()),
+      untrusted = untrustedOf(json),
       page = pageOf(pageJson),
       pageSent = pageJson != null,
       tools = json["tools"].str() ?: AiAssistRequest.ToolsCaller,
@@ -556,6 +604,15 @@ internal object AiAssistProtocol {
         )
       },
     )
+  }
+
+  /**
+   * F8.123: il campo `untrusted` della domanda, al primo livello del JSON (mai dentro `task`, `page` o il testo, che sono
+   * stringhe). Assente: fidata, come prima. Presente: non fidata, tranne il solo booleano `false`.
+   */
+  fun untrustedOf(json: JsonObject): Boolean {
+    val value = json["untrusted"] ?: return false
+    return !(value is JsonPrimitive && !value.isString && value.booleanOrNull == false)
   }
 
   fun askResponse(requestId: String, chatId: String? = null): JsonObject = buildJsonObject {
@@ -670,7 +727,7 @@ internal object AiAssistProtocol {
     array.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
       .filterTo(LinkedHashSet()) {
         it == AiAssistError.NeedsApp || it == AiAssistError.NeedsPage || it == AiAssistError.NeedsFile || it == AiAssistError.NeedsHistory ||
-          it == AiAssistError.NeedsDictate
+          it == AiAssistError.NeedsDictate || it == AiAssistError.NeedsUntrusted
       }
 
   // ── gli eventi ────────────────────────────────────────────────────────────────────────────────────────────
@@ -762,6 +819,10 @@ internal data class AiAssistWireEvent(
   val accepted: Boolean? = null,
   /** F8.64: per `phase` e `failed` di una dettatura, il servizio e' stato (o sta per essere) chiamato: puo' essere costato. */
   val spent: Boolean? = null,
+  /** F8.123b: per `confirm`, il tempo di lavoro che resta alla domanda (fuori dalle attese del sì). */
+  val remainingMillis: Long? = null,
+  /** F8.123b: per `confirm`, l'attesa del sì che resta alla domanda (il tetto e' di tutte le attese insieme). */
+  val pauseMillis: Long? = null,
 ) {
   /** Una riga di stato come passo della sequenza (R4). */
   fun step(): AiStatusStep = AiStatusStep(
@@ -803,6 +864,8 @@ internal data class AiAssistWireEvent(
     phase?.let { put("phase", it) }
     accepted?.let { put("accepted", it) }
     spent?.let { put("spent", it) }
+    remainingMillis?.let { put("remainingMillis", it) }
+    pauseMillis?.let { put("pauseMillis", it) }
   }
 
   val terminal: Boolean get() = type == AiAssistProtocol.TYPE_DONE || type == AiAssistProtocol.TYPE_FAILED
@@ -843,6 +906,8 @@ internal data class AiAssistWireEvent(
         phase = json["phase"].str()?.take(40),
         accepted = json["accepted"].bool(),
         spent = json["spent"].bool(),
+        remainingMillis = json["remainingMillis"].long()?.takeIf { it >= 0 },
+        pauseMillis = json["pauseMillis"].long()?.takeIf { it >= 0 },
       )
     }
   }
@@ -859,6 +924,18 @@ internal interface AiAssistEventAssembler<P> {
   val finished: Boolean
   fun add(events: List<AiAssistWireEvent>): Boolean
   fun fail(error: AiAssistError): Boolean
+
+  /** F8.123: PampAI aspetta una conferma: il tempo dell'app e' fermo. */
+  val awaitingConfirmation: Boolean get() = false
+
+  /** F8.123b: quanti eventi `confirm` sono stati messi insieme (cresce a ogni attesa che comincia o finisce). */
+  val confirmations: Int get() = 0
+
+  /** F8.123b: dall'ultimo `confirm`, il tempo di lavoro che restava alla domanda; null se l'ospite non l'ha detto. */
+  val confirmRemainingMillis: Long? get() = null
+
+  /** F8.123b: dall'ultimo `confirm`, l'attesa del sì che restava alla domanda; null se l'ospite non l'ha detto. */
+  val confirmPauseMillis: Long? get() = null
 }
 
 /**
@@ -877,6 +954,17 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
     private set
 
   override val finished: Boolean get() = progress.finished
+
+  override val awaitingConfirmation: Boolean get() = progress.awaitingConfirmation && !progress.finished
+
+  override var confirmations: Int = 0
+    private set
+
+  override var confirmRemainingMillis: Long? = null
+    private set
+
+  override var confirmPauseMillis: Long? = null
+    private set
 
   private val waiting = java.util.TreeMap<Long, AiAssistWireEvent>()
   private val startedAt = clock()
@@ -902,7 +990,17 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
     while (true) {
       val next = waiting.remove(last + 1) ?: break
       last = next.seq
-      if (!progress.finished) { progress = apply(progress, next); changed = true }
+      if (!progress.finished) {
+        // F8.123b: ogni `confirm`, in ordine, anche se ne arrivano piu' d'uno insieme: il cliente rifa' la sua guardia
+        // sui tempi dell'ultimo.
+        if (next.type == AiAssistProtocol.TYPE_CONFIRM) {
+          confirmations++
+          confirmRemainingMillis = next.remainingMillis
+          confirmPauseMillis = next.pauseMillis
+        }
+        progress = apply(progress, next)
+        changed = true
+      }
     }
     return changed
   }
@@ -913,7 +1011,7 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
   /** Chiude con un errore del cliente (tempo scaduto, ospite morto), se non e' gia' finito. */
   override fun fail(error: AiAssistError): Boolean {
     if (progress.finished) return false
-    progress = progress.copy(error = error).timed()
+    progress = progress.copy(error = error, awaitingConfirmation = false).timed()
     return true
   }
 
@@ -931,8 +1029,10 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
     } ?: p
     AiAssistProtocol.TYPE_TEXT -> p.copy(text = p.text + (e.delta ?: "")).let { if (e.delta.isNullOrEmpty()) it else it.timed() }
     AiAssistProtocol.TYPE_RECEIPT -> e.line?.let { p.copy(receipts = p.receipts + AiAssistReceipt(it, e.app, e.outcome ?: AiAssistReceipt.OutcomeDone)) } ?: p
-    AiAssistProtocol.TYPE_DONE -> p.copy(text = e.text ?: p.text, status = null, done = true, textLanguage = e.textLanguage, lost = e.lost).timed()
-    AiAssistProtocol.TYPE_FAILED -> p.copy(status = null, error = AiAssistError(
+    AiAssistProtocol.TYPE_DONE -> p.copy(text = e.text ?: p.text, status = null, done = true, textLanguage = e.textLanguage, lost = e.lost, awaitingConfirmation = false).timed()
+    // F8.123: l'attesa del sì comincia (`waiting`) o finisce (`done`, o uno stato sconosciuto).
+    AiAssistProtocol.TYPE_CONFIRM -> p.copy(awaitingConfirmation = e.state == AiAssistProtocol.CONFIRM_WAITING)
+    AiAssistProtocol.TYPE_FAILED -> p.copy(status = null, awaitingConfirmation = false, error = AiAssistError(
       code = e.code?.takeIf { it in AiAssistError.Codes && it != AiAssistError.FileSensitive } ?: AiAssistError.Failed,
       retryAfterMillis = e.retryAfterMillis,
       reason = e.reason?.take(AiAssistProtocol.MaxReasonChars),

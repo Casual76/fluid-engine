@@ -46,7 +46,10 @@ object ChatJson {
         )
         ChatWire.Kind.RECEIPT -> ChatItem.Receipt(seq, o.str("cid"), at, notify, o.str("by"), o.arr("mids").map { it.asStr() })
         ChatWire.Kind.READ -> ChatItem.Read(seq, o.str("cid"), at, notify, o.arr("refs").map { ref(it.asObj()) })
-        ChatWire.Kind.GROUP -> ChatItem.Group(seq, o.str("cid"), at, notify, o.str("event"), o.strOrNull("who"), o.strOrNull("target"), o.strOrNull("name"), o.longOrNull("rev"))
+        ChatWire.Kind.GROUP -> ChatItem.Group(
+          seq, o.str("cid"), at, notify, o.str("event"), o.strOrNull("who"), o.strOrNull("target"), o.strOrNull("name"), o.longOrNull("rev"),
+          o.strOrNull("op"), o.strOrNull("why"), o.strOrNull("what"), o.longOrNull("until"),
+        )
         ChatWire.Kind.SEAL -> ChatItem.Seal(seq, o.str("cid"), at, notify, o.str("event"), o.str("s"), o.strOrNull("sd"))
         ChatWire.Kind.NOTICE -> ChatItem.Notice(seq, o.str("cid"), at, notify, o.str("what"))
         ChatWire.Kind.GAP -> ChatItem.Gap(
@@ -153,9 +156,10 @@ object ChatJson {
       groups = if (notModified) emptyList() else o.arr("groups").map { g ->
         g.asObj().let {
           ChatGroup(
-            it.str("cid"), it.str("name"), it.strOrNull("holder"), it.arr("admins").map { a -> a.asStr() },
+            it.str("cid"), it.str("name"), it.arr("admins").map { a -> a.asStr() },
             it.arr("members").map { m -> m.asObj().let { x -> ChatMember(x.str("pid"), x.str("name"), x.strOrNull("mineral"), x.long("since")) } },
-            it.long("rev"), it.bool("managing"),
+            it.long("rev"), it.bool("iAdmin"), managing(it.obj("managing")), it.strOrNull("protected"),
+            it.objOrNull("removed")?.long("until"),
           )
         }
       },
@@ -163,6 +167,13 @@ object ChatJson {
       after = if (o.boolOrNull("more") == true) o.str("after") else null,
     )
   }
+
+  /** `managing` di un gruppo: lo stato è chiuso; un `why` che la facciata non conosce è [ChatManagingWhy.OTHER]. */
+  fun managing(o: JsonObject): ChatManaging = ChatManaging(
+    ChatManagingState.of(o.strOrNull("state")) ?: throw Malformed("managing.state"),
+    o.longOrNull("since"),
+    o.strOrNull("why")?.let(ChatManagingWhy::of),
+  )
 
   fun page(o: JsonObject): ChatPage = ChatPage(o.str("queue"), o.arr("items").map { item(it.asObj()) }, o.boolOrNull("more") == true)
 

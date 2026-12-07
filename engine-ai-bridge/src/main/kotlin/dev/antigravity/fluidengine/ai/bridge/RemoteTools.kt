@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.ai.tools.AiToolCategory
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.ConfirmationText
 import dev.antigravity.fluidengine.ai.tools.*
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,6 +89,8 @@ class RemoteTool<C>(
 
   override suspend fun describe(args: JsonObject, ctx: C): ConfirmationText? {
     if (!info.needsConfirmation) return null
+    // F8.123b: in una domanda non fidata nemmeno la descrizione di una scrittura (non si chiede il sì).
+    FluidUntrusted.current()?.let { it.refused(FluidUntrusted.Use.Action, name); return null }
     val remote = client.describe(catalog.authority, info.name, args, host.language(ctx))
     return ConfirmationText(remote?.first ?: "${catalog.appLabel}: ${info.name.replace('_', ' ')}?", remote?.second)
   }
@@ -104,6 +107,19 @@ class RemoteTool<C>(
     else run(args, ctx, ToolExecution(UUID.randomUUID().toString()))
 
   override suspend fun run(args: JsonObject, ctx: C, execution: ToolExecution): ToolOutput {
+    // F8.123b (P-02, M-15): in una domanda non fidata di Aria (il segno FluidUntrusted dell'ospite) passa solo una
+    // lettura dell'app che chiede: la sua autorita' **e** il suo pacchetto, dati dal sistema. Una scrittura non parte
+    // nemmeno col sì della persona: si ferma qui, prima della conferma e della chiamata all'ospite. F8.123c: e solo se la
+    // domanda ha gli strumenti accesi e proprio questo oggetto e' stato ammesso dal catalogo filtrato (non un altro
+    // strumento con lo stesso nome).
+    FluidUntrusted.current()?.let { gate ->
+      val owned = catalog.authority == gate.authority && catalog.packageName == gate.caller
+      val reads = !info.action && !info.needsConfirmation && !info.longRunning
+      if (!owned || !reads || !gate.admitsTool(this)) {
+        gate.refused(if (reads) FluidUntrusted.Use.Tool else FluidUntrusted.Use.Action, name)
+        return ToolOutput.error(UntrustedRefusedText)
+      }
+    }
     ToolArgumentValidator.error(args, parameters)?.let { return ToolOutput.error(it) }
     if (info.action && !host.actionsEnabled(ctx)) return ToolOutput(host.actionsOffText)
     if (info.needsConfirmation) {
@@ -210,3 +226,6 @@ class RemoteToolSet<C>(
     }
   }
 }
+
+/** F8.123b: cosa riceve il modello da uno strumento remoto fermato in una domanda non fidata. */
+internal const val UntrustedRefusedText = "strumento non consentito in questa domanda"

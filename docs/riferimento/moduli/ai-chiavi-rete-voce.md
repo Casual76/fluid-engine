@@ -16,7 +16,8 @@ Modello mentale in due frasi. **Una chiave e' un segreto che non esce mai da un 
         |
   AiKeyStore.set(provider, key)        cifra (KeystoreCipher) -> DataStore `ai_keys`; la verifica si azzera
         |
-  AiKeyVerifier.verify(provider)       GET /models vera -> ModelCatalogStore (disco+memoria) -> markVerified
+  AiKeyVerifier.verify(provider)       GET /models vera -> controlla che la chiave coincida con quella usata
+        |                              -> markVerified e ModelCatalogStore (disco+memoria)
         |                              -> reconcile: i tre livelli (router, chat, profondo) seguono il catalogo
         v
   AiKeyStore.states / anyVerified      "c'e' una chiave che funziona" -> si accende l'assistente
@@ -81,6 +82,7 @@ class AiKeyStore(store: DataStore<Preferences>, cipher: SecretCipher) {
   suspend fun key(provider: ProviderId): String?     // in chiaro, adesso
   suspend fun set(provider: ProviderId, key: String?)
   suspend fun markVerified(provider: ProviderId, atMillis: Long)
+  suspend fun markVerified(provider: ProviderId, key: String, atMillis: Long): Boolean
   companion object { fun open(file: File, cipher: SecretCipher = KeystoreCipher(), scope: CoroutineScope = ...): AiKeyStore }
 }
 ```
@@ -98,7 +100,8 @@ keys.anyVerified.collect { enabled -> showAssistantButton(enabled) }
 - `states` espone solo **presenza e data**: la chiave in chiaro non esce mai da un `Flow`. `key(provider)` la legge e la decifra al momento.
 - Se il Keystore **non riesce piu' a decifrare** (telefono ripristinato, chiave invalidata) `key` ritorna `null` **e cancella la voce**: l'utente vede «reinserisci la chiave», meglio di un 401 senza spiegazione.
 - Se il Keystore **non risponde adesso** (un errore passeggero del sistema, o una chiave che chiede un'autenticazione recente) `key` ritorna `null` per questa volta **e la voce resta** (R2 di F8.23: prima l'eccezione usciva da `key` e faceva cadere chi chiamava).
-- `set` con una chiave **azzera la verifica** (`markVerified` solo se la chiave c'e'); con `null`/vuota/spazi toglie chiave e verifica. Il testo si `trim`-a.
+- `set` con una chiave **azzera la verifica**. Con `null`/vuota/spazi toglie chiave e verifica. Il testo si `trim`-a.
+- `markVerified(provider, key, atMillis)` segna la verifica e restituisce `true` solo se il testo della chiave salvata coincide con `key`. La firma senza `key` segna qualunque chiave presente.
 - Un file DataStore **corrotto** si butta (`AiDataStores.corruptionHandler`, dalla 3.0.0): le chiavi vanno reinserite, ma l'app riparte invece di fallire ogni lettura e scrittura per sempre.
 
 **Trappole.**
@@ -222,15 +225,15 @@ val verifier = AiKeyVerifier(keys, settings, factory, catalogs)
 when (val r = verifier.verify(ProviderId.OPENROUTER)) {
   is VerifyResult.Ok -> { settings.enableIfNeverChosen(); showModels(r.catalogue); if (!r.chosenIsFree) warnPaid(r.chosenDefault) }
   VerifyResult.Invalid -> showWrongKey()          // 401/403, o nessuna chiave
-  is VerifyResult.Failed -> showTryAgain(r.error) // rete, 5xx, catalogo vuoto (error == null)
+  is VerifyResult.Failed -> showTryAgain(r.error) // include catalogo vuoto e chiave cambiata (error == null)
 }
 // all'avvio dell'app, in background:
 ProviderId.entries.forEach { launch { verifier.refreshIfStale(it) } }
 ```
 
 **Comportamento.**
-- `verify`: `forVerification(provider)` (senza client, cioe' senza chiave -> `Invalid`); `listModels`; un catalogo **vuoto** (chat e voce) e' `Failed(null)`; poi salva il catalogo, `markModelsRefreshed`, `markVerified`; per OpenRouter anche `keyInfo()` (crediti, limite, `isFreeTier`: se fallisce non fa fallire la verifica); poi `reconcile`.
-  `Unauthorized` -> `Invalid`, qualunque altro `AiError` -> `Failed(e)`, altro -> `Failed(null)`. **Una chiave `Invalid` non viene cancellata**: resta salvata, non verificata.
+- `verify` legge la chiave una volta per costruire il client. Chiama `listModels` e, per OpenRouter, prova a leggere anche `keyInfo()` (crediti, limite, `isFreeTier`). A fine richiesta confronta la chiave usata con quella salvata. Se coincidono, segna la verifica, pubblica il catalogo e i crediti, salva la data del rinfresco e riallinea i modelli con `reconcile`.
+- Una chiave cambiata o rimossa durante la richiesta dà `Failed(null)` e il catalogo appena scaricato viene scartato, come nel caso di un catalogo vuoto. Una chiave mancante all'avvio o una risposta `Unauthorized` dà `Invalid`. Gli altri `AiError` danno `Failed(e)`. Una chiave salvata che riceve `Invalid` resta disponibile per un nuovo tentativo.
 - `refreshIfStale`: **riallinea sempre** (`reconcile`) sul catalogo che ha in cache, anche se fresco: un telefono che ha verificato la chiave ieri non ripassa dalla rete, e senza questo una scelta finita su un modello da evitare ci resterebbe per sempre. Poi, se il catalogo ha piu' di un giorno (`AiKeyVerifier.DAY_MILLIS`) o `force`, lo riscarica (errore di rete -> si tiene la cache) e riallinea di nuovo.
 - **`reconcile`: i tre livelli seguono il catalogo.** Una scelta vale **finche' esiste nel catalogo e non e' da evitare**; altrimenti si riassegna il default di quel livello.
   - **Chat**: OpenRouter -> i gratuiti preferiti con tool (`AiDefaults.OPENROUTER_CHAT_PREFERRED`; dalla 4.0, F9.10j, in testa il router dei gratuiti `openrouter/free`), poi `OpenRouterCatalog.pickDefaultFree`, poi `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento), poi il primo non da evitare. Gemini -> l'ultimo flash (`latestGemini(ids, "flash")`). Groq (dalla 2.9.0) -> il default di codice se c'e'; se non c'e' piu', il modello con tool non piccolo, che ragiona, col contesto piu' grande.
@@ -467,8 +470,10 @@ Altre schede: provider e modelli in [ai-provider.md](ai-provider.md); orchestrat
 
 `AiSettings.modelStyle` (`AiModelStyleChoice`: `style`, `freeOnly`, `mediaOften`, `chosenAtMillis`, `tipShown`) dice lo stile scelto, le due risposte
 della scelta guidata, **se la persona ha mai scelto** (`chosen`) e se il consiglio in chat e' gia' comparso. Le chiavi stanno nel file `ai`
-(`model_style`, `model_style_free_only`, `model_style_media`, `model_style_chosen_at`, `model_tip_shown`); assenti valgono Equilibrata, solo gratuiti,
-mai scelto. `AiSettingsStore.applyModelStyle(choice, catalogues, providers)` scrive per ogni servizio i modelli del piano (`AiModelStyles.plan`): la chat
+(`model_style`, `model_style_free_only`, `model_style_media`, `model_style_chosen_at`, `model_tip_shown`).
+Con la preferenza «Solo modelli gratuiti» assente, chi aggiorna con modelli OpenRouter salvati per chat, domande difficili, router o riserve
+conserva quei modelli. Una nuova configurazione parte coi gratuiti. La verifica della chiave fissa il valore prima di salvare le sue scelte
+automatiche. Una scelta esplicita dell'interruttore ha sempre la precedenza. `AiSettingsStore.applyModelStyle(choice, catalogues, providers)` scrive per ogni servizio i modelli del piano (`AiModelStyles.plan`): la chat
 e il router di serie di Groq non si salvano (come la verifica), il profondo si salva sempre (anche quando e' la chat, perche' il riallineamento non lo
 cambi). Poi il ragionamento dello stile e la scelta. `setModelStyle(choice)` salva solo la scelta. Dopo la verifica di una chiave nuova, se la persona
 aveva gia' scelto, l'app riapplica lo stile: la verifica sceglie i modelli di serie. Prove: `AiModelStylesTest`.
@@ -481,5 +486,7 @@ gratuiti (`AiFreeOnly.isFree`: `:free`, il router dei gratuiti, o i prezzi a zer
 dello stile; il profondo e il router, senza un gratuito, li fa la chat; le riserve a pagamento restano salvate ma non partono (spento l'interruttore
 tornano). Senza catalogo la chat di serie e' `openrouter/free`. **Senza nessun gratuito utilizzabile la domanda non parte**: finisce come al tetto del
 giorno dei gratuiti (`AiError.RateLimited` con `freeModelCap`, l'attesa fino a mezzanotte UTC), quello che l'interruttore promette; con un altro servizio
-verificato l'orchestratore passa a lui come per un 429. `forVerification` resta senza limite (legge catalogo e crediti, non fa domande).
+verificato l'orchestratore passa a lui come per un 429. F8.122 ricontrolla il modello effettivo sia per la risposta intera sia per quella a flusso:
+se l'app cambia il modello dopo aver costruito il servizio, una richiesta a pagamento viene fermata prima dell'invio.
+`forVerification` resta senza limite (legge catalogo e crediti, non fa domande).
 Prove: `R6c2FreeOnlyTest`.

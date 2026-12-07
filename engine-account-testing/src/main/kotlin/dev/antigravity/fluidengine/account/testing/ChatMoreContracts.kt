@@ -4,9 +4,14 @@ import dev.antigravity.fluidengine.account.chat.ChatBackupIndex
 import dev.antigravity.fluidengine.account.chat.ChatBackupPiece
 import dev.antigravity.fluidengine.account.chat.ChatBody
 import dev.antigravity.fluidengine.account.AccountChatCapabilities
+import dev.antigravity.fluidengine.account.chat.ChatGroup
 import dev.antigravity.fluidengine.account.chat.ChatGroupChange
 import dev.antigravity.fluidengine.account.chat.ChatItem
+import dev.antigravity.fluidengine.account.chat.ChatManaging
+import dev.antigravity.fluidengine.account.chat.ChatManagingState
+import dev.antigravity.fluidengine.account.chat.ChatManagingWhy
 import dev.antigravity.fluidengine.account.chat.ChatMessageBody
+import dev.antigravity.fluidengine.account.chat.ChatRef
 import dev.antigravity.fluidengine.account.chat.ChatRefusal
 import dev.antigravity.fluidengine.account.chat.ChatSealedItem
 import dev.antigravity.fluidengine.account.chat.ChatSettingsChange
@@ -18,18 +23,26 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * **Il corredo del contratto, i gruppi** (capacità `chat.groups`, P13). **PROVVISORIO** (D-75): segue il § 3.8 della v3
- * (il titolare sul telefono), che si riscrive con la fila dei cambiamenti sul server. Mail non costruisce le pagine dei
- * gruppi prima della rilettura; questi scenari si riscrivono con lei.
+ * **Il corredo del contratto, i gruppi** (capacità `chat.groups`, P13; § 3.8 corretto fino a F7.1i, M-121). Niente
+ * titolare: ogni amministratore fa i gesti da sé, il creatore è protetto, chi è tolto ha 7 giorni per tornare. Gli
+ * scenari parlano con la facciata e con la scena, così il gestore vero (M-20 con M-26) li fa girare uguali.
  */
 abstract class ChatGroupsContract : ChatContractTest() {
   override val capability = AccountChatCapabilities.GROUPS
 
   private fun groupEvents(items: List<ChatItem>) = items.filterIsInstance<ChatItem.Group>()
+
+  private suspend fun events() = groupEvents(drain())
+
+  private suspend fun group(cid: String): ChatGroup? = chats.contacts().ok().groups.firstOrNull { it.cid == cid }
+
+  /** Il mio `pid`, come sta negli amministratori e nel protetto. */
+  private suspend fun me(): String = chats.hello().ok().me!!.pid
 
   @Test
   fun `G01 eventi in ordine di rev, uno stato vecchio si ignora`() = scenario {
@@ -44,44 +57,65 @@ abstract class ChatGroupsContract : ChatContractTest() {
   }
 
   @Test
-  fun `G02 una proposta con il suo esito - proposta, poi fatta o rifiutata`() = scenario {
+  fun `G02 ogni gesto ha il suo esito - pending, il fatto con op, done`() = scenario {
     ready()
-    val members = listOf(scene.addContact("Marco"), scene.addContact("Luca"))
-    val gcid = scene.addGroup("4F", members, holderIsMe = false)
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco"), scene.addContact("Luca")))
+    drain()
     val op = mid()
-    assertEquals(ChatGroupChange.PROPOSED, chats.groupRename(gcid, op, "Nuovo nome").ok())
-    scene.holderDecides(gcid, op, accept = true)
-    val op2 = mid()
-    chats.groupRename(gcid, op2, "Rifiutato").ok()
-    scene.holderDecides(gcid, op2, accept = false)
-    val events = groupEvents(drain())
-    assertEquals(listOf("proposed", "renamed", "proposed", "refused"), events.map { it.event })
-    val revs = events.map { it.rev!! }
+    assertEquals(ChatGroupChange.PENDING, chats.groupRename(gcid, op, "Nuovo nome").ok())
+    val events = events()
+    assertEquals(listOf("pending", "renamed", "done"), events.map { it.event })
+    assertTrue(events.all { it.op == op })
+    val revs = events.mapNotNull { it.rev }
     assertEquals("in ordine di rev", revs.sorted(), revs)
-    assertEquals(ChatRefusal.BAD_REQUEST, chats.groupAdmin(gcid, mid(), members[1], true).refusal())
+    assertEquals(ChatGroupChange.DONE, chats.groupRename(gcid, op, "Nuovo nome").ok())
+    assertEquals(ChatRefusal.BAD_REQUEST, chats.groupRename(gcid, op, "Un altro corpo").refusal())
+    assertEquals(ChatGroupChange.DONE, chats.groupRename(gcid, mid(), "Nuovo nome").ok())
   }
 
   @Test
-  fun `G03 dopo removed più niente da quel gruppo`() = scenario {
+  fun `G03 tolto - fuori dall'elenco attivo, poi restored coi messaggi tenuti`() = scenario {
+    val me = ready().me!!.pid
+    val marco = scene.addContact("Marco")
+    val gcid = scene.addGroup("4F", listOf(marco))
+    drain()
+    scene.removedFromGroup(gcid)
+    scene.incoming(gcid, marco, "tenuto da parte")
+    val items = drain()
+    val removed = groupEvents(items).single()
+    assertEquals("removed", removed.event)
+    assertEquals(me, removed.target)
+    val until = removed.until!!
+    assertEquals(h.clock.now + 7 * FakeChatClock.DAY, until)
+    assertTrue(items.filterIsInstance<ChatItem.Message>().isEmpty())
+    assertEquals(until, group(gcid)!!.removedUntil)
+    assertEquals(ChatRefusal.UNKNOWN_CONVERSATION, chats.send(gcid, mid(), ChatBody("ciao")).refusal())
+    scene.restoredToGroup(gcid)
+    val back = drain()
+    assertEquals("restored", groupEvents(back).single().event)
+    assertEquals(1, back.filterIsInstance<ChatItem.Message>().size)
+    assertNull(group(gcid)!!.removedUntil)
+  }
+
+  @Test
+  fun `G04 alla scadenza removed senza until, poi più niente e mai restored`() = scenario {
     ready()
     val marco = scene.addContact("Marco")
-    val gcid = scene.addGroup("4F", listOf(marco), holderIsMe = false)
+    val gcid = scene.addGroup("4F", listOf(marco))
+    drain()
     scene.removedFromGroup(gcid)
-    scene.incoming(gcid, marco, "non lo vedi")
+    scene.incoming(gcid, marco, "buttato")
+    h.clock.advanceDays(7)
     val items = drain()
-    assertEquals("removed", groupEvents(items).single().event)
+    val removed = groupEvents(items).filter { it.event == "removed" }
+    assertEquals(2, removed.size)
+    assertNotNull(removed[0].until)
+    assertNull(removed[1].until)
     assertTrue(items.filterIsInstance<ChatItem.Message>().isEmpty())
-    assertEquals(ChatRefusal.UNKNOWN_CONVERSATION, chats.send(gcid, mid(), ChatBody("ciao")).refusal())
-  }
-
-  @Test
-  fun `G04 gestione ferma - paused, e i gesti restano proposte`() = scenario {
-    ready()
-    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco")))
-    scene.groupPaused(gcid, true)
-    assertFalse(chats.contacts().ok().groups.single().managing)
-    assertEquals(ChatGroupChange.PROPOSED, chats.groupRename(gcid, mid(), "Aspetta").ok())
-    assertTrue(groupEvents(drain()).map { it.event }.containsAll(listOf("paused", "proposed")))
+    assertNull(group(gcid))
+    scene.restoredToGroup(gcid)
+    scene.incoming(gcid, marco, "dopo")
+    assertTrue(drain().isEmpty())
   }
 
   @Test
@@ -93,7 +127,7 @@ abstract class ChatGroupsContract : ChatContractTest() {
     val rename = mid()
     chats.groupRename(cid, rename, "Rinominato").ok()
     chats.groupRename(cid, rename, "Rinominato").ok()
-    assertEquals(listOf("created", "renamed"), groupEvents(drain()).map { it.event })
+    assertEquals(listOf("created", "pending", "renamed", "done"), groupEvents(drain()).map { it.event })
   }
 
   @Test
@@ -105,12 +139,12 @@ abstract class ChatGroupsContract : ChatContractTest() {
     assertNotNull(first.after)
     val second = chats.groupPending(gcid, first.after).ok()
     assertEquals(60, first.joins.size + second.joins.size)
-    assertEquals(ChatGroupChange.DONE, chats.groupApprove(gcid, mid(), ids.take(1)).ok())
-    assertEquals("joined", groupEvents(drain()).last().event)
+    assertEquals(ChatGroupChange.PENDING, chats.groupApprove(gcid, mid(), ids.take(1)).ok())
+    assertEquals(listOf("pending", "joined", "done"), groupEvents(drain()).map { it.event })
   }
 
   @Test
-  fun `G07 inviti, QR e uscita`() = scenario {
+  fun `G07 inviti, QR e uscita, poi più niente`() = scenario {
     ready()
     val marco = scene.addContact("Marco")
     val gcid = scene.addGroup("4F", listOf(marco))
@@ -118,11 +152,300 @@ abstract class ChatGroupsContract : ChatContractTest() {
     chats.groupInvite(gcid, listOf(marco)).ok()
     assertFalse(chats.groupQr(gcid).ok().contains("PMP-"))
     chats.groupJoin(qr = "pampa-gruppo:altro").ok()
+    drain()
     chats.groupLeave(gcid).ok()
     scene.incoming(gcid, marco, "dopo l'uscita")
     val items = drain()
     assertEquals("left", groupEvents(items).single().event)
     assertTrue(items.filterIsInstance<ChatItem.Message>().isEmpty())
+    assertNull(group(gcid))
+  }
+
+  @Test
+  fun `G08 la rubrica dei gruppi - iAdmin, managing, protetto, membri in ordine d'ingresso`() = scenario {
+    val me = ready().me!!.pid
+    val marco = scene.addContact("Marco")
+    val luca = scene.addContact("Luca")
+    val gcid = scene.addGroup("4F", listOf(marco, luca))
+    val join = scene.joinRequest(gcid, "Ospite")
+    chats.groupApprove(gcid, mid(), listOf(join)).ok()
+    drain()
+    val g = group(gcid)!!
+    assertTrue(g.iAdmin)
+    assertEquals(ChatManaging.OK, g.managing)
+    assertEquals(me, g.protectedPid)
+    assertEquals(listOf(me), g.admins)
+    assertEquals(listOf(marco, luca), g.members.take(2).map { it.pid })
+    // Chi non è un mio contatto ha comunque il suo minerale.
+    val guest = g.members.last()
+    assertFalse(guest.pid in listOf(marco, luca))
+    assertNotNull(guest.mineral)
+  }
+
+  @Test
+  fun `G09 il protetto non si toglie, e la protezione si passa solo da lui`() = scenario {
+    ready()
+    val pia = scene.addContact("Pia")
+    val bruno = scene.addContact("Bruno")
+    val gcid = scene.addGroup("4F", listOf(pia, bruno), otherAdmins = listOf(bruno), protectedPid = pia)
+    assertEquals(ChatRefusal.PROTECTED, chats.groupRemove(gcid, mid(), listOf(pia)).refusal())
+    assertEquals(ChatRefusal.PROTECTED, chats.groupAdmin(gcid, mid(), pia, false).refusal())
+    assertEquals(ChatRefusal.PROTECTED, chats.groupProtect(gcid, mid(), bruno).refusal())
+    drain()
+    scene.passProtection(gcid, bruno)
+    val passed = events().single()
+    assertEquals("protected", passed.event)
+    assertEquals(bruno, passed.target)
+    assertEquals(bruno, group(gcid)!!.protectedPid)
+    scene.passProtection(gcid, null)
+    assertNull(events().single().target)
+    assertNull(group(gcid)!!.protectedPid)
+  }
+
+  @Test
+  fun `G10 io protetto passo la protezione, e spenta non si riaccende`() = scenario {
+    val me = ready().me!!.pid
+    val bruno = scene.addContact("Bruno")
+    val luca = scene.addContact("Luca")
+    val gcid = scene.addGroup("4F", listOf(bruno, luca), otherAdmins = listOf(bruno))
+    assertEquals(ChatRefusal.BAD_REQUEST, chats.groupProtect(gcid, mid(), luca).refusal())
+    drain()
+    assertEquals(ChatGroupChange.PENDING, chats.groupProtect(gcid, mid(), bruno).ok())
+    assertEquals(listOf("pending", "protected", "done"), events().map { it.event })
+    assertEquals(bruno, group(gcid)!!.protectedPid)
+    assertEquals(ChatRefusal.PROTECTED, chats.groupProtect(gcid, mid(), me).refusal())
+  }
+
+  @Test
+  fun `G11 l'undicesimo amministratore - too_many`() = scenario {
+    ready()
+    val nine = (1..9).map { scene.addContact("Admin $it") }
+    val other = scene.addContact("Undici")
+    val gcid = scene.addGroup("4F", nine + other, otherAdmins = nine)
+    assertEquals(ChatRefusal.TOO_MANY, chats.groupAdmin(gcid, mid(), other, true).refusal())
+  }
+
+  @Test
+  fun `G12 la rinuncia con soli amministratori gone - last_admin`() = scenario {
+    val me = ready().me!!.pid
+    val pia = scene.addContact("Pia")
+    val gcid = scene.addGroup("4F", listOf(pia, scene.addContact("Marco")), otherAdmins = listOf(pia), protectedPid = pia)
+    scene.gone(pia)
+    h.clock.advanceDays(2)
+    assertEquals(ChatRefusal.LAST_ADMIN, chats.groupAdmin(gcid, mid(), me, false).refusal())
+  }
+
+  @Test
+  fun `G13 il passaggio della protezione mentre un altro agisce - stale e protected`() = scenario {
+    ready()
+    val x = scene.addContact("Ics")
+    val y = scene.addContact("Ipsilon")
+    val pia = scene.addContact("Pia")
+    val gcid = scene.addGroup("4F", listOf(x, y, pia), otherAdmins = listOf(pia), protectedPid = pia)
+    drain()
+    scene.serverDown(true)
+    val toX = mid()
+    assertEquals(ChatGroupChange.PENDING, chats.groupAdmin(gcid, toX, x, true).ok())
+    val removeY = mid()
+    assertEquals(ChatGroupChange.PENDING, chats.groupRemove(gcid, removeY, listOf(y)).ok())
+    scene.removeMember(gcid, x)
+    scene.setAdmin(gcid, y, true)
+    scene.passProtection(gcid, y)
+    scene.serverDown(false)
+    val refused = events().filter { it.event == "refused" }.associateBy { it.op }
+    assertEquals("stale", refused[toX]?.why)
+    assertEquals("protected", refused[removeY]?.why)
+  }
+
+  @Test
+  fun `G14 il ruolo tolto mentre il gesto aspetta - refused con not_admin`() = scenario {
+    ready()
+    val bruno = scene.addContact("Bruno")
+    val gcid = scene.addGroup("4F", listOf(bruno), otherAdmins = listOf(bruno), protectedPid = bruno)
+    drain()
+    scene.serverDown(true)
+    chats.groupRename(gcid, mid(), "Nuovo").ok()
+    scene.setAdmin(gcid, ChatRef.ME, false)
+    scene.serverDown(false)
+    assertEquals("not_admin", events().single { it.event == "refused" }.why)
+    assertFalse(group(gcid)!!.iAdmin)
+    assertEquals(ChatRefusal.NOT_ADMIN, chats.groupRename(gcid, mid(), "Ancora").refusal())
+  }
+
+  @Test
+  fun `G15 conflict - fino a 5 volte si rifà, poi refused`() = scenario {
+    ready()
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco")))
+    drain()
+    scene.groupConflicts(gcid, 4)
+    val passes = mid()
+    chats.groupRename(gcid, passes, "Quattro").ok()
+    assertTrue(events().any { it.event == "done" && it.op == passes })
+    scene.groupConflicts(gcid, 5)
+    val fails = mid()
+    chats.groupRename(gcid, fails, "Cinque").ok()
+    val refused = events().single { it.event == "refused" }
+    assertEquals(fails, refused.op)
+    assertEquals("conflict", refused.why)
+  }
+
+  @Test
+  fun `G16 l'esito che non si sa - unknown, e senza rete per 7 giorni expired`() = scenario {
+    ready()
+    val a = scene.addGroup("A", listOf(scene.addContact("Marco")))
+    val b = scene.addGroup("B", listOf(scene.addContact("Luca")))
+    drain()
+    scene.serverDown(true)
+    val lost = mid()
+    chats.groupRename(a, lost, "Persa").ok()
+    val late = mid()
+    chats.groupRename(b, late, "Tardi").ok()
+    scene.filaLost(a)
+    h.clock.advanceDays(8)
+    val refused = events().filter { it.event == "refused" }.associateBy { it.op }
+    assertEquals("unknown", refused[lost]?.why)
+    assertEquals("expired", refused[late]?.why)
+  }
+
+  @Test
+  fun `G17 l'uscita provvisoria resta provvisoria dopo un riavvio e un ripristino della rubrica`() = scenario {
+    ready()
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco")))
+    scene.removedFromGroup(gcid)
+    val until = group(gcid)!!.removedUntil!!
+    scene.restartStore()
+    assertEquals(until, group(gcid)?.removedUntil)
+    scene.losePeopleState()
+    assertEquals(until, group(gcid)?.removedUntil)
+    h.clock.advanceDays(7)
+    scene.losePeopleState()
+    assertNull("un'uscita definitiva non torna", group(gcid))
+  }
+
+  @Test
+  fun `G18 chi entra e riceve il no - integrity con join toglie il gruppo`() = scenario {
+    ready()
+    val ada = scene.addContact("Ada")
+    val gcid = scene.joinedGroup("Classe", listOf(ada), listOf(ada), confirm = true)
+    val g = group(gcid)!!
+    assertEquals(ChatManagingState.WAITING, g.managing.state)
+    assertEquals(ChatManagingWhy.CONFIRM, g.managing.why)
+    assertFalse(g.iAdmin)
+    drain()
+    scene.joinRefused(gcid)
+    val integrity = events().single()
+    assertEquals("integrity", integrity.event)
+    assertEquals("join", integrity.what)
+    assertNull(group(gcid))
+  }
+
+  @Test
+  fun `G19 il protetto rifà la sua riga e sa chi l'ha guastata`() = scenario {
+    ready()
+    val mara = scene.addContact("Mara")
+    val bea = scene.addContact("Bea")
+    val gcid = scene.addGroup("4F", listOf(mara, bea), otherAdmins = listOf(mara))
+    drain()
+    scene.tokenSpoiled(gcid, mara, bea)
+    assertTrue("la riga di Bea la controlla solo Bea", events().isEmpty())
+    scene.tokenSpoiled(gcid, mara, ChatRef.ME)
+    val token = events().single()
+    assertEquals("integrity", token.event)
+    assertEquals("token", token.what)
+    assertEquals(mara, token.who)
+    assertTrue(scene.groupActs.last().let { it.startsWith(gcid) && "gettone" in it })
+  }
+
+  @Test
+  fun `G20 il server non mi vede amministratore - why server, i gesti aspettano`() = scenario {
+    ready()
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco")))
+    drain()
+    scene.serverSeesMeAdmin(gcid, false)
+    assertEquals("server", events().single().what)
+    assertEquals(ChatManaging(ChatManagingState.STOPPED, why = ChatManagingWhy.SERVER), group(gcid)!!.managing)
+    assertEquals(ChatGroupChange.PENDING, chats.groupRename(gcid, mid(), "Aspetta").ok())
+    assertEquals(listOf("pending"), events().map { it.event })
+    scene.serverSeesMeAdmin(gcid, true)
+    assertEquals(listOf("resumed", "renamed", "done"), events().map { it.event })
+    assertEquals(ChatManaging.OK, group(gcid)!!.managing)
+  }
+
+  @Test
+  fun `G21 la ripresa dopo una lunga assenza - changed, conferma, o la base buttata`() = scenario {
+    ready()
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco")))
+    drain()
+    scene.groupChanged(gcid)
+    assertEquals(listOf("changed"), events().map { it.event })
+    assertEquals(ChatManaging(ChatManagingState.WAITING, why = ChatManagingWhy.CONFIRM), group(gcid)!!.managing)
+    chats.groupRename(gcid, mid(), "Dopo").ok()
+    assertEquals(listOf("pending"), events().map { it.event })
+    scene.groupConfirmed(gcid)
+    assertEquals(listOf("resumed", "renamed", "done"), events().map { it.event })
+    scene.groupChanged(gcid)
+    scene.groupBaseDiscarded(gcid)
+    val again = events()
+    assertEquals(listOf("changed", "integrity", "changed", "resumed"), again.map { it.event })
+    assertEquals("act", again[1].what)
+  }
+
+  @Test
+  fun `G22 Nomina e passa - il protetto unico amministratore esce con un atto solo`() = scenario {
+    ready()
+    val marco = scene.addContact("Marco")
+    val gcid = scene.addGroup("4F", listOf(marco, scene.addContact("Luca")))
+    drain()
+    assertEquals(ChatRefusal.BAD_REQUEST, chats.groupLeave(gcid, successor = "nessuno").refusal())
+    chats.groupLeave(gcid, successor = marco).ok()
+    assertEquals(listOf("left"), events().map { it.event })
+    val act = scene.groupActs.last()
+    assertTrue(act, act.startsWith(gcid) && "nomina:$marco" in act && "protezione:$marco" in act && "esce" in act)
+    assertNull(group(gcid))
+  }
+
+  @Test
+  fun `G23 paused e resumed, managing coerente con l'ultimo evento`() = scenario {
+    ready()
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Ada")), iAmAdmin = false)
+    drain()
+    scene.groupPaused(gcid, true)
+    assertEquals(listOf("paused"), events().map { it.event })
+    val managing = group(gcid)!!.managing
+    assertEquals(ChatManagingState.WAITING, managing.state)
+    assertEquals(ChatManagingWhy.ADMINS, managing.why)
+    assertNotNull(managing.since)
+    scene.groupPaused(gcid, false)
+    assertEquals(listOf("resumed"), events().map { it.event })
+    assertEquals(ChatManaging.OK, group(gcid)!!.managing)
+  }
+
+  @Test
+  fun `G24 integrity - act con who, stuck non ferma, forked sì`() = scenario {
+    ready()
+    val mara = scene.addContact("Mara")
+    val gcid = scene.addGroup("4F", listOf(mara), otherAdmins = listOf(mara))
+    drain()
+    scene.actRejected(gcid, mara)
+    val act = events().single()
+    assertEquals("act", act.what)
+    assertEquals(mara, act.who)
+    scene.groupSplit(gcid, proven = false)
+    assertEquals("stuck", events().single().what)
+    assertEquals(ChatManaging.OK, group(gcid)!!.managing)
+    scene.groupSplit(gcid, proven = true)
+    assertEquals("forked", events().single().what)
+    assertEquals(ChatManaging(ChatManagingState.STOPPED, why = ChatManagingWhy.INTEGRITY), group(gcid)!!.managing)
+  }
+
+  @Test
+  fun `G25 la chiave da cambiare - why rotation`() = scenario {
+    ready()
+    val gcid = scene.addGroup("4F", listOf(scene.addContact("Marco")))
+    scene.rotationPending(gcid, true)
+    assertEquals(ChatManagingWhy.ROTATION, group(gcid)!!.managing.why)
+    scene.rotationPending(gcid, false)
+    assertEquals(ChatManaging.OK, group(gcid)!!.managing)
   }
 }
 

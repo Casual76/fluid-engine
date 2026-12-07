@@ -21,13 +21,13 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Pressione, gesto e movimento](movimento.md) | 8 | 231 |
 | [Vetro](vetro.md) | 35 | 286 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 124 |
-| [Tema, forma, tipo](tema.md) | 12 | 162 |
+| [Tema, forma, tipo](tema.md) | 12 | 165 |
 | [Icone (FluidIcons)](icone.md) | 5 | 231 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 34 | 477 |
+| [engine-foundation](foundation.md) | 35 | 489 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 32 |
 | [engine-config](config.md) | 2 | 11 |
@@ -49,10 +49,10 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ink](ink.md) | 12 | 180 |
 | [engine-editor](editor.md) | 14 | 146 |
 | [engine-notify](notify.md) | 9 | 67 |
-| [engine-account](account.md) | 32 | 848 |
+| [engine-account](account.md) | 32 | 925 |
 | [engine-account-host](account-host.md) | 25 | 310 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
-| [engine-people](people.md) | 22 | 439 |
+| [engine-people](people.md) | 26 | 523 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 6 | 57 |
 | [engine-files](files.md) | 6 | 111 |
@@ -67,9 +67,9 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 70 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
-| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |
-| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 182 |
-| [engine-ai-bridge](ai-bridge.md) | 22 | 477 |
+| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 16 | 275 |
+| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 183 |
+| [engine-ai-bridge](ai-bridge.md) | 23 | 504 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-ui](ai-ui.md) | 46 | 444 |

@@ -33,6 +33,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.semantics.onLongClick as semanticsOnLongClick
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -351,15 +360,18 @@ fun Modifier.fluidRowPressable(
     animationSpec = if (hovered) FluidMotion.instant() else FluidMotion.fadeOut(FluidRowHighlightFadeMillis),
     label = "fluid row hover",
   )
-  // La tinta del dito (F8.109, M-116 di Pampa Mail), dalle pressioni e non dallo stato «premuto»: vedi
-  // [fluidRowPressTint]. Letta solo nel disegno: un tocco non ricompone la riga.
+  // La tinta del dito (F8.109, M-116 / F8.129, M-126 di Pampa Mail), dalle pressioni e non dallo stato «premuto»:
+  // vedi [fluidRowPressTint]. Letta solo nel disegno: un tocco non ricompone la riga.
   val press = remember { Animatable(0f) }
+  // Vero finche' il dito non si e' mosso oltre [FluidRowStillSlopFraction] dello slop: evita il lampo grigio se lo
+  // scorrimento parte piano a 120 Hz e non supera ancora lo slop pieno prima dei 150 ms.
+  val fingerStill = remember { booleanArrayOf(true) }
   LaunchedEffect(interactionSource, animateFeedback) {
     if (!animateFeedback) {
       press.snapTo(0f)
       return@LaunchedEffect
     }
-    fluidRowPressTint(interactionSource, press)
+    fluidRowPressTint(interactionSource, press, isStill = { fingerStill[0] })
   }
 
   return this
@@ -389,6 +401,7 @@ fun Modifier.fluidRowPressable(
         drawOutline(shape.createOutline(size, layoutDirection, this), color)
       }
     }
+    .then(if (animateFeedback) RowStillPointerElement(fingerStill) else Modifier)
     .combinedClickable(
       interactionSource = interactionSource,
       indication = null,
@@ -427,7 +440,11 @@ fun Modifier.fluidRowPressable(
  *
  * Un dito tenuto fermo accende la riga e la tiene accesa finche' resta giu' (e il click lungo, se c'e', la trova accesa).
  */
-internal suspend fun fluidRowPressTint(interactions: InteractionSource, tint: Animatable<Float, AnimationVector1D>) =
+internal suspend fun fluidRowPressTint(
+  interactions: InteractionSource,
+  tint: Animatable<Float, AnimationVector1D>,
+  isStill: () -> Boolean = { true },
+) =
   coroutineScope {
     val down = ArrayList<PressInteraction.Press>()
     var lighting: Job? = null
@@ -440,7 +457,7 @@ internal suspend fun fluidRowPressTint(interactions: InteractionSource, tint: An
           lighting?.cancel()
           lighting = launch {
             delay(FluidRowHighlightDelayMillis)
-            tint.snapTo(1f)
+            if (isStill()) tint.snapTo(1f)
           }
         }
         is PressInteraction.Release -> {
@@ -465,6 +482,65 @@ internal suspend fun fluidRowPressTint(interactions: InteractionSource, tint: An
       }
     }
   }
+
+/**
+ * F8.129 (M-126): frazione dello slop entro cui il dito e' ancora considerato fermo sopra una riga prima che scatti
+ * la tinta di pressione o il bagliore del menu contestuale. Un dito che parte gia' scorrendo a 120 Hz supera questa
+ * soglia gia' nei primi fotogrammi, prima dello slop pieno che avvia lo scorrimento della lista.
+ */
+internal const val FluidRowStillSlopFraction = 0.20f
+
+/**
+ * Vero finche' il dito non si e' spostato dal punto di contatto [origin] oltre [FluidRowStillSlopFraction] di
+ * [touchSlop]. Un tocco fermo resta vero; uno scorrimento lento che parte subito diventa falso prima dei 150 ms. Pura.
+ */
+internal fun fluidRowFingerStill(origin: Offset, now: Offset, touchSlop: Float): Boolean {
+  if (touchSlop <= 0f) return true
+  return (now - origin).getDistance() <= touchSlop * FluidRowStillSlopFraction
+}
+
+private class RowStillPointerElement(private val still: BooleanArray) : ModifierNodeElement<RowStillPointerNode>() {
+  override fun create(): RowStillPointerNode = RowStillPointerNode(still)
+  override fun update(node: RowStillPointerNode) { node.still = still }
+  override fun equals(other: Any?): Boolean = other is RowStillPointerElement && other.still === still
+  override fun hashCode(): Int = System.identityHashCode(still)
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidRowStillPointer"
+  }
+}
+
+private class RowStillPointerNode(var still: BooleanArray) :
+  Modifier.Node(), PointerInputModifierNode, CompositionLocalConsumerModifierNode {
+
+  private var origin: Offset? = null
+
+  override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+    if (pass != PointerEventPass.Initial) return
+    val changes = pointerEvent.changes
+    if (changes.size > 1) {
+      still[0] = false
+      return
+    }
+    val change = changes.firstOrNull() ?: return
+    if (!change.pressed) {
+      origin = null
+      still[0] = true
+      return
+    }
+    val start = origin
+    if (start == null) {
+      origin = change.position
+      still[0] = true
+    } else if (still[0] && !fluidRowFingerStill(start, change.position, currentValueOf(LocalViewConfiguration).touchSlop)) {
+      still[0] = false
+    }
+  }
+
+  override fun onCancelPointerInput() {
+    origin = null
+    still[0] = false
+  }
+}
 
 /**
  * Quanto aspetta la tinta di una riga dopo la pressione (F8.109): 50 ms, che dentro una lista si sommano ai 100 del

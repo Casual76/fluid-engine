@@ -1234,6 +1234,13 @@ piena, e una lastra che li campionasse resterebbe scura mentre lo scrim vero sfu
 pannello entra per spostamento di layout, mai scalato. Senza `backdrop` è una lastra opaca (`surfaceContainerHigh`) su un velo quasi pieno. Larghezza: quella chiesta, **mai oltre l'85%** della finestra
 (`FluidDrawerDefaults.MaxWidthFraction`): su 360 dp restano almeno ~50 dp di pagina oscurata, il posto dove toccare per chiudere e la prova che la pagina è ancora lì.
 
+**Col testo grande la smerigliatura cresce** (4.0, F8.128, M-125 di Pampa Mail). La smerigliatura è una misura in dp, tarata sul testo di serie; il testo della pagina dietro no:
+al 200% le lettere sono larghe il doppio e la stessa sfocatura le lascia leggibili (sul Samsung S25, in chiaro, il titolo grande della Posta e i nomi delle righe dietro le voci
+del pannello Cartelle). Ora la smerigliatura del pannello segue la scala del testo (quella di sistema per quella dell'aspetto dell'app, `textScale`), da uno fino al doppio
+(`glassPanelOpticsForText`, interna): al 130% 1,3 volte, dal 200% il doppio. Il velo resta quello di sempre, e al 100% (o sotto) il pannello è quello di prima. Una sfocatura
+più larga si cattura a risoluzione più bassa (la regola di sempre): nessun costo in più. Prove: `F8p128PanelTextFrostTest` (la smerigliatura che il corpo del vetro del
+pannello riceve davvero, al 100, 85, 130, 200 e 240%) e `F8p128PanelOpticsTest` (i numeri della ricetta).
+
 **Movimento.** La molla è `FluidMotion.DrawerTravel` (quella delle pagine, criticamente smorzata: non rimbalza). Col movimento ridotto il pannello c'è o non c'è, in un fotogramma; il dito lo segue lo stesso. **Nessuna
 vibrazione**: il momento è il tocco sul ☰, che ha il suo colpo.
 

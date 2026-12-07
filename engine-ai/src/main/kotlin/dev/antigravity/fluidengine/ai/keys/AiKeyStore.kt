@@ -113,10 +113,39 @@ class AiKeyStore(
     }
   }
 
+  /** Segna verificata la chiave presente senza confrontarla con quella usata per la verifica. */
   suspend fun markVerified(provider: ProviderId, atMillis: Long) {
     store.edit { preferences ->
       if (!preferences[keyOf(provider)].isNullOrBlank()) preferences[verifiedOf(provider)] = atMillis
     }
+  }
+
+  /** Segna la verifica solo se [key] corrisponde alla chiave salvata. Restituisce `true` se accettata. */
+  suspend fun markVerified(provider: ProviderId, key: String, atMillis: Long): Boolean =
+    markVerified(provider, key, atMillis) {} != null
+
+  /** Serializza le scritture locali di [onMatch] con [set]. Le chiamate di rete vanno fatte prima. */
+  internal suspend fun <T : Any> markVerified(
+    provider: ProviderId,
+    key: String,
+    atMillis: Long,
+    onMatch: suspend () -> T,
+  ): T? {
+    var result: T? = null
+    store.edit { preferences ->
+      val blob = preferences[keyOf(provider)] ?: return@edit
+      val matches = try {
+        withContext(Dispatchers.IO) { cipher.decrypt(blob) == key }
+      } catch (_: VaultException.Unavailable) {
+        false
+      } catch (_: VaultException.NeedsAuthentication) {
+        false
+      }
+      if (!matches) return@edit
+      result = onMatch()
+      preferences[verifiedOf(provider)] = atMillis
+    }
+    return result
   }
 
   private fun keyOf(provider: ProviderId) = stringPreferencesKey("key_${provider.id}")

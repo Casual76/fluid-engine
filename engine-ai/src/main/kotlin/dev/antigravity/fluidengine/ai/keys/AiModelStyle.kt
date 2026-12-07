@@ -320,7 +320,7 @@ suspend fun AiSettingsStore.applyModelStyle(
   setModelStyle(choice)
 }
 
-/** Le chiavi della scelta nel file `ai` (4.0, F9.12). Una chiave assente vale il default di [AiModelStyleChoice]. */
+/** Le chiavi della scelta nel file `ai` (4.0, F9.12). F8.122: una scelta di modello salvata precede il nuovo default. */
 internal object AiModelStylePrefs {
   private val Style = stringPreferencesKey("model_style")
   private val FreeOnly = booleanPreferencesKey("model_style_free_only")
@@ -328,15 +328,19 @@ internal object AiModelStylePrefs {
   private val ChosenAt = longPreferencesKey("model_style_chosen_at")
   private val TipShown = booleanPreferencesKey("model_tip_shown")
 
-  fun read(prefs: Preferences): AiModelStyleChoice {
+  fun read(prefs: Preferences, hasSavedOpenRouterModel: Boolean): AiModelStyleChoice {
     val defaults = AiModelStyleChoice()
     return AiModelStyleChoice(
       style = prefs[Style]?.let { name -> AiModelStyle.entries.firstOrNull { it.name == name } } ?: defaults.style,
-      freeOnly = prefs[FreeOnly] ?: defaults.freeOnly,
+      freeOnly = prefs[FreeOnly] ?: !hasSavedOpenRouterModel,
       mediaOften = prefs[MediaOften] ?: defaults.mediaOften,
       chosenAtMillis = prefs[ChosenAt],
       tipShown = prefs[TipShown] ?: defaults.tipShown,
     )
+  }
+
+  fun keepFreeOnlyDefault(prefs: MutablePreferences, hasSavedOpenRouterModel: Boolean) {
+    if (FreeOnly !in prefs) prefs[FreeOnly] = !hasSavedOpenRouterModel
   }
 
   fun write(prefs: MutablePreferences, choice: AiModelStyleChoice) {

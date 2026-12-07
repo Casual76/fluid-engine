@@ -34,7 +34,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun currentStates(): Map<ProviderId, KeyState>`
   - `suspend fun key(provider: ProviderId): String?` — La chiave in chiaro, adesso. Null se manca o se il Keystore non la legge piu' (e allora la toglie), e null anche se il Keystore non risponde adesso (e allora la lascia: si riprova alla prossima richiesta).
   - `suspend fun set(provider: ProviderId, key: String?)` — Salva (cifrata) o rimuove; una chiave nuova parte non verificata.
-  - `suspend fun markVerified(provider: ProviderId, atMillis: Long)`
+  - `suspend fun markVerified(provider: ProviderId, atMillis: Long)` — Segna verificata la chiave presente senza confrontarla con quella usata per la verifica.
+  - `suspend fun markVerified(provider: ProviderId, key: String, atMillis: Long): Boolean` — Segna la verifica solo se [key] corrisponde alla chiave salvata. Restituisce `true` se accettata.
 
 ## `engine-ai/ai/keys/AiKeyVerifier.kt`
 

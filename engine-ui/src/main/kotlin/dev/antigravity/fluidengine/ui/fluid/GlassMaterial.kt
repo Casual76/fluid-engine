@@ -2261,7 +2261,7 @@ private fun Modifier.glassPresence(intensity: () -> Float): Modifier =
  *
  * Sta **dopo** il nodo del vetro, quindi avvolge cio' che il nodo chiama contenuto e non il materiale.
  */
-private fun Modifier.glassContentFade(intensity: () -> Float): Modifier = this.drawWithCache {
+internal fun Modifier.glassContentFade(intensity: () -> Float): Modifier = this.drawWithCache {
   val paint = Paint()
   val bounds = Rect(0f, 0f, size.width, size.height)
   // F8.10, diagnostica: la dissolvenza per la fotografia a riposo, solo in un'app debuggable ([GlassStateDump]).
@@ -2465,6 +2465,30 @@ internal const val GlassFullQualityBlurDp = 10f
  * potrebbe raddoppiare oltre la rete. Con i ruoli di serie (il piu' alto e' 5) non scatta mai.
  */
 internal const val GlassMaxBlurScale = 16f
+
+/**
+ * F8.128 (M-125 di Pampa Mail) · La smerigliatura di un pannello che sta sopra una pagina nitida **cresce col testo di
+ * sistema**: [optics] con il `blurScale` moltiplicato per [fontScale], da uno fino a [GlassPanelTextFrostMax].
+ *
+ * La smerigliatura è una misura assoluta (dp), il testo che sta sotto no: è tarata perché il testo di serie dietro un
+ * pannello diventi una macchia, e col testo al 200% le lettere sono larghe il doppio e la stessa sfocatura le lascia
+ * leggibili. Sul Samsung S25, al 200% e in chiaro, dietro il pannello Cartelle di Pampa Mail si leggevano il titolo
+ * grande della Posta e i nomi delle righe, in concorrenza con le voci del pannello. Su iOS il testo sotto un pannello di
+ * vetro si vede appena. Così la sfocatura resta in proporzione alle lettere: al 200% il doppio, come se il testo fosse
+ * quello di serie. Il velo no: cambierebbe il pannello a ogni taglia, anche al 100%.
+ *
+ * A testo di serie (o più piccolo) è [optics] stessa: niente cambia. Col modello `Liquid` il `blurScale` sopra quello di
+ * serie del ruolo fa crescere la smerigliatura del profilo nella stessa proporzione (`glassOpticsFrost`, fino a tre
+ * volte); col vetro di prima moltiplica il raggio di partenza, e la regola della taglia ([glassSizedOptics]) lo allarga
+ * poi solo fin dove la lente lo copre, come sempre.
+ */
+internal fun glassPanelOpticsForText(optics: GlassOptics, fontScale: Float): GlassOptics {
+  val grow = if (fontScale.isFinite()) fontScale.coerceIn(1f, GlassPanelTextFrostMax) else 1f
+  return if (grow <= 1f) optics else optics.copy(blurScale = optics.blurScale * grow)
+}
+
+/** F8.128 · Fin dove la smerigliatura di un pannello segue il testo di sistema: due volte, il testo al 200%. */
+internal const val GlassPanelTextFrostMax = 2f
 
 // ---------------------------------------------------------------------------------------------
 // La regola della taglia

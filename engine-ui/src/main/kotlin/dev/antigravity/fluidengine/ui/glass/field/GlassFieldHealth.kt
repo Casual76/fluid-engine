@@ -431,7 +431,16 @@ internal object GlassFieldLevers {
   @Volatile
   var edgeHalf: Boolean = flag("FluidF74EdgeHalf")
 
-  /** Solo per i test: le leve come le dà un dispositivo senza proprietà (sonda e bordo accesi, avvio e metà spenti). */
+  /**
+   * F8.127, **solo per misurare**: rimette la sola passata verticale della striscia mentre la pagina si muove a ottica
+   * ridotta o protetta, com'era da F7.12 a F8.127. È il difetto (velo intero, sfocatura solo in verticale, che su testo e
+   * righe non si vede): serve per l'A/B dei tempi sul dispositivo e basta. Spenta di serie; si accende con
+   * `log.tag.FluidF8127EdgeOneAxis`.
+   */
+  @Volatile
+  var edgeOneAxis: Boolean = flag("FluidF8127EdgeOneAxis")
+
+  /** Solo per i test: le leve come le dà un dispositivo senza proprietà (sonda e bordo accesi; avvio, metà e una passata spenti). */
   fun resetForTesting() {
     earlyWarmUp = false
     probeRest = true
@@ -439,5 +448,6 @@ internal object GlassFieldLevers {
     edgeHold = true
     edgeLean = true
     edgeHalf = false
+    edgeOneAxis = false
   }
 }

@@ -18,6 +18,10 @@ android {
     targetCompatibility engine.javaVersion
   }
 
+  testFixtures {
+    enable = providers.gradleProperty('android.experimental.enableTestFixturesKotlinSupport').orNull == 'true'
+  }
+
   sourceSets.test.java.srcDir '../engine-ai/src/sharedTest/kotlin'
 
   kotlinOptions {

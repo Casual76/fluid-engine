@@ -96,9 +96,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -397,16 +399,25 @@ internal fun BoxScope.FluidAnchoredBar(
   val stepPx = with(density) { FluidPageMotion.BarTitleStepDp.dp.toPx() }
   // Quanto occupano il tasto indietro e le azioni: il titolo agganciato si ferma prima (3.0.1). Col modello lo dice la
   // misura d'arrivo dei gruppi (F4A.3): il titolo segue il bersaglio, non il vetro in volo.
-  val controls = remember { FluidTopBarControls() }
-  val insets = remember(controls) { FluidBarInsets(controls) }
+  // F8.128 (M-122 di Pampa Mail): i controlli sono **della pagina** ([FluidBarPageControls]). Quelli della pagina della
+  // barra seguono la misura; quelli di una pagina che non lo è più restano com'erano. Sul telefono, aprendo una mail con
+  // la Posta scorsa, il titolo agganciato della Posta (che a riposo non ha posto, il campo largo 320 dp gli prende la
+  // riga) prendeva lo spazio della barra della mail, che ha solo la «‹», e affiorava mentre usciva.
+  val pageControls = remember(state) { FluidBarPageControls() }
+  val barControls = pageControls.ofBar(barPage)
+  val insets = remember(pageControls) { FluidBarInsets(barControls) }
   val legacyRows = hostModel && shown.any { it.second.toolbar == null }
   // Fra una pagina dichiarata e una di sempre il vetro di prima sosteneva quello dei gruppi finché la lente nuova era
   // opaca; sul piano (M3b) i due vetri compaiono e se ne vanno dal centro, ognuno nel suo contenitore, senza sostegno.
   val declaredPage = if (legacyRows && modelMode && !legacyPlane) shown.firstOrNull { it.second.toolbar != null }?.first else null
   SideEffect {
+    // Prima di ogni misura del fotogramma: la misura della barra nuova va ai controlli della sua pagina. Una pagina che torna
+    // a essere della barra ha già i suoi; i numeri in mano sono dell'altra pagina, e la misura nuova arriva col layout.
+    val retargeted = insets.retarget(barControls)
     insets.model = hostModel
     insets.legacyRows = legacyRows
-    insets.push()
+    if (!retargeted) insets.push()
+    pageControls.keep(listOfNotNull(barPage, lowerKey, upperKey))
   }
   // In un pop upper e' la pagina uscente: non deve conservare i callback della barra.
   val activeSpec = state.interactionPage?.let { registry[it]?.spec }
@@ -564,7 +575,7 @@ internal fun BoxScope.FluidAnchoredBar(
               // Una pagina di sempre non dichiara il centro: la pillola che la barra le mette prende comunque il suo titolo.
               activityTakesTitle = hostModel && activityShown && spec.toolbar == null,
               shiftPx = shiftPx,
-              controls = controls,
+              controls = pageControls.of(page),
               shade = shade,
               swap = swap.takeIf { modelMode },
               stepPx = stepPx,
@@ -652,14 +663,46 @@ internal fun BoxScope.FluidAnchoredBar(
   // composizione: tornando a lei il suo contenitore ha già vetro e contenuto, e arrivano con la pagina.
   val keptSpec = if (barSpec?.search == null) barSlot?.kept else null
   val searchSpec = keptSpec ?: barSpec
-  searchSpec?.search?.let { search ->
-    key(barPage) {
-      CompositionLocalProvider(searchSpec.context) {
-        FluidToolbarSearchOverlay(search, searchSpec.toolbar, controlBackdrop, hostMinimize, hidden = keptSpec != null)
+  // F8.128 (M-122 di Pampa Mail) · Il campo in alto è **della sua pagina**, come i tasti del modello. Sul telefono una mail
+  // si apre come pagina sopra le zone, nello stesso host: la pagina della barra cambia nel fotogramma del push e il campo
+  // della Posta (col ☰, l'avatar e il «!» del sync, che disegna lui) spariva lì, con la lista ancora tutta davanti; tornando,
+  // nasceva nel fotogramma del pop e posava il vetro al fotogramma dopo (F8.103b): un fotogramma con la barra vuota. Ora:
+  // - la pagina che esce tiene il suo campo **sul tempo della barra** ([FluidBarTitleSwap], come il suo titolo agganciato:
+  //   pieno al push, via a due terzi dei 300 ms), senza tocchi e fuori da TalkBack. D1: un gesto indietro non confermato non
+  //   cambia la pagina della barra, e il campo della pagina sotto resta spento;
+  // - la pagina sotto, coperta, tiene il suo campo **composto e nascosto** come le schede di F8.103b: tornando ha già vetro
+  //   e contenuto, e c'è dal primo fotogramma del pop.
+  // Solo i campi in alto e chiusi: un campo aperto, nascosto, terrebbe il fuoco e la tastiera (come in F8.103b); uno in basso
+  // sta con la barra in basso, che non è di questo passo.
+  val overlays = ArrayList<FluidBarSearchOverlay>(3)
+  for (page in listOfNotNull(lowerKey, upperKey)) {
+    if (page == barPage || overlays.any { it.page == page }) continue
+    val slot = registry[page] ?: continue
+    val own = slot.spec?.takeIf { it.search?.let(::fluidBarKeepsSearch) == true }
+    val leaving = moving && own != null && state.roleOf(page) != PageRole.Gone
+    val spec = own ?: slot.kept?.takeIf { it.search?.let(::fluidBarKeepsSearch) == true } ?: continue
+    overlays += FluidBarSearchOverlay(page, spec, hidden = !leaving, leaving = leaving)
+  }
+  if (barPage != null && searchSpec?.search != null) {
+    overlays += FluidBarSearchOverlay(barPage, searchSpec, hidden = keptSpec != null, leaving = false)
+  }
+  for (overlay in overlays) {
+    key(overlay.page) {
+      CompositionLocalProvider(overlay.spec.context) {
+        FluidToolbarSearchOverlay(
+          overlay.spec.search!!, overlay.spec.toolbar, controlBackdrop, hostMinimize, hidden = overlay.hidden,
+          outgoing = if (overlay.leaving) remember(swap, overlay.page) { { swap.alpha(overlay.page) } } else null,
+        )
       }
     }
   }
 }
+
+/** F8.128 · Un campo in alto che la barra dell'host compone: di [page], con la barra [spec]. */
+private class FluidBarSearchOverlay(val page: Any, val spec: FluidPageBarSpec, val hidden: Boolean, val leaving: Boolean)
+
+/** F8.128 · Un campo che la barra tiene per una pagina che non è la sua: in alto e chiuso. */
+private fun fluidBarKeepsSearch(search: ToolbarSearch): Boolean = !search.occupiesBottom && !search.spec.active
 
 /**
  * C'è un gesto indietro che il rilascio non ha ancora confermato (D1): il dito o il sistema tengono la pagina in cima, o
@@ -1573,8 +1616,21 @@ internal class FluidBarShadeMemory {
  * modello la misura d'**arrivo** dei gruppi (F4A.3: il titolo segue il bersaglio, non il vetro in volo) e, fra una pagina
  * dichiarata e una di prima, il più largo dei due lati.
  */
-internal class FluidBarInsets(private val controls: FluidTopBarControls) {
+internal class FluidBarInsets(controls: FluidTopBarControls) {
+  /** F8.128: i controlli della pagina della barra, dove va la misura ([retarget]). */
+  var controls: FluidTopBarControls by mutableStateOf(controls, referentialEqualityPolicy())
+    private set
   val trailingWidthPx: Int get() = controls.endPx
+
+  /**
+   * F8.128: la pagina della barra è cambiata e la misura va d'ora in poi a [next]. I controlli di prima restano com'erano
+   * (il titolo della pagina che esce li legge ancora). Vero se cambiano.
+   */
+  fun retarget(next: FluidTopBarControls): Boolean {
+    if (next === controls) return false
+    controls = next
+    return true
+  }
   var model = false
   var legacyRows = false
   private var modelStart = 0
@@ -1607,6 +1663,45 @@ internal class FluidBarInsets(private val controls: FluidTopBarControls) {
       controls.endPx = rowEnd
     }
   }
+}
+
+/**
+ * F8.128 (M-122 di Pampa Mail) · Lo spazio dei controlli della barra ([FluidTopBarControls]) **per pagina**. Il titolo
+ * agganciato di una pagina si fa posto fra i controlli della sua barra; fino a F8.128 i controlli erano uno solo per host, e
+ * quando la pagina della barra cambiava il titolo della pagina che esce prendeva la misura della barra nuova mentre
+ * sfumava. La pagina della barra ([of] di `barPage`) ha i controlli che seguono la misura ([FluidBarInsets.retarget]); una
+ * pagina che non lo è più tiene i suoi com'erano. Una pagina vista per la prima volta parte dalla misura della pagina della
+ * barra di adesso: il titolo che arriva si comporta come prima, finché la sua barra non si misura.
+ */
+internal class FluidBarPageControls {
+  private val byPage = HashMap<Any, FluidTopBarControls>()
+  private var bar: FluidTopBarControls? = null
+
+  /** I controlli di [page]. Letti senza osservarli: copiarli non ricompone la barra. */
+  fun of(page: Any?): FluidTopBarControls {
+    val key = page ?: NoPage
+    byPage[key]?.let { return it }
+    val from = bar
+    val fresh = FluidTopBarControls()
+    if (from != null) {
+      Snapshot.withoutReadObservation {
+        fresh.startPx = from.startPx
+        fresh.endPx = from.endPx
+      }
+    }
+    byPage[key] = fresh
+    return fresh
+  }
+
+  /** I controlli della pagina della barra [page] (i primi di [of]), ricordati come quelli da cui parte una pagina nuova. */
+  fun ofBar(page: Any?): FluidTopBarControls = of(page).also { bar = it }
+
+  /** Solo le pagine che la barra conosce ancora. */
+  fun keep(pages: List<Any>) {
+    byPage.keys.retainAll { it in pages || it === NoPage && bar === byPage[NoPage] }
+  }
+
+  private object NoPage
 }
 
 /**

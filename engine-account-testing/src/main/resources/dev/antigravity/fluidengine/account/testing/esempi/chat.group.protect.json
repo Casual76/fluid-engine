@@ -1,7 +1,7 @@
 {
-  "method": "chat.group.holder",
+  "method": "chat.group.protect",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "request": {
     "cid": "7Vl0RZfh301tCZwYb1-WfQ",
     "op": "BPd7oGYPZdRP4EEJmxIV5Q",
@@ -10,7 +10,7 @@
   },
   "reply": {
     "ok": true,
-    "state": "done",
+    "state": "pending",
     "g": "e1gCaUJz89Q0naG4bmGAlA",
     "protocol": 1,
     "capabilities": [

@@ -343,7 +343,13 @@ internal fun FluidGlassMenuPanel(
     val velocityNow: () -> Float = {
       val panel = scrolledPanel.value
       val finger = selection.finger
-      if (panel == null || finger == null) 0f else fluidMenuEdgeScrollVelocity(finger.y, panel.top, panel.bottom, scrollEdgePx, scrollSpeedPx)
+      if (panel == null || finger == null) {
+        0f
+      } else {
+        // F8.129 (M-133): su pannelli bassi in orizzontale (<= 112 dp) riduce le bande di bordo al 35% per lasciare lo scorrimento vivo.
+        val effectiveEdge = if (panel.height <= scrollEdgePx * 2f) panel.height * 0.35f else scrollEdgePx
+        fluidMenuEdgeScrollVelocity(finger.y, panel.top, panel.bottom, effectiveEdge, scrollSpeedPx)
+      }
     }
     LaunchedEffect(selection, scroll, cells) {
       snapshotFlow { fluidMenuEdgeScrollWanted(selection.held, velocityNow(), scroll.value, scroll.max) }.collectLatest { active ->

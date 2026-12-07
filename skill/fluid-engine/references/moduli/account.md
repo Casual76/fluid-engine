@@ -222,8 +222,10 @@ Le capacità della Chat di Pampa Mail (progetto della Chat, § 1.3; M-18) stanno
 nuove. Lo Store le annuncia **solo a Pampa Mail** e solo se le sa fare; le altre app ricevono l'elenco di sempre. Quale
 capacità serve a un metodo lo dice `AccountChatCapabilities.forMethod(metodo)` (un `chat.*` sconosciuto vuole la base).
 L'`unavailable` che il provider scrive da sé, per un guasto o per il tempo scaduto, **non** porta `capabilities`: chi
-legge le risposte non le deve pretendere. Il gestore nello Store è `AccountChatMethods` (i metodi arrivano con M-20; la
-facciata di Mail con M-47). Con la Chat **Mail non riceve chiavi** e non va in rete: parla solo con lo Store.
+legge le risposte non le deve pretendere. Il gestore nello Store è un `AccountChatMethods`: quello vero è
+`PeopleChatMethods` di [persone](persone.md) (F8.126, M-20; dal passo 3 anche `chat.send` e `chat.read`), la
+facciata di Mail è `PampaChats` (M-47). Un metodo che lo Store non conosce risponde `reason: "unknown_method"` al
+primo livello, accanto al vecchio `error`. Con la Chat **Mail non riceve chiavi** e non va in rete: parla solo con lo Store.
 
 ## La Chat di Pampa Mail: la facciata `PampaChats` (M-47)
 
@@ -234,8 +236,8 @@ firma, manda, ritira e apre. Sta sopra `AccountTransport`, quindi il codice di M
 ([account-testing](account-testing.md)) è lo stesso che girerà sul gestore vero (M-20, passo 2).
 
 - **Ogni metodo del § 1.5**, per le sei capacità (`AccountChatCapabilities`, di M-18): la base (`hello`, `settings`,
-  `contacts`, `pull`, `ack`, `alert`, `send`, `read`, `attach`, `detach`, `wipeDone`), i file, i gruppi (**provvisori**,
-  D-75: Mail non ci costruisce sopra prima della riscrittura del § 3.8), «sta scrivendo» e «in linea», i sigilli, la
+  `contacts`, `pull`, `ack`, `alert`, `send`, `read`, `attach`, `detach`, `wipeDone`), i file, i gruppi (§ 3.8
+  corretto, F8.125: sotto), «sta scrivendo» e «in linea», i sigilli, la
   copia della Chat. Le risposte e le voci della coda sono tipi (`ChatHello`, `ChatPage`, `ChatItem.Message`, …); la
   codifica JSON è `ChatJson`, le parole del contratto e i tetti `ChatWire`.
 - **Il risultato è sempre un valore** (`ChatResult`): `Ok`; `Refused` col motivo dello Store (`ChatRefusal`);
@@ -262,6 +264,22 @@ citazione ma lo Store omette `from`, Mail riceve `ChatReceivedQuote.WithoutAutho
 La risposta si mostra e la citazione è grigia, senza nome, con «Messaggio non disponibile». Quando arriva anche
 l'autore, la citazione è un `ChatQuote` e Mail può risolverla col riferimento completo nel suo archivio. Per mandare una
 citazione in un testo o in un file si costruisce ancora `ChatQuote(mid, from)` con l'autore obbligatorio.
+
+**I gruppi (F8.125, M-121; § 3.8 corretto fino a F7.1i).** Niente titolare: **ogni amministratore** fa i gesti da sé.
+- **La rubrica** (`contacts()`): ogni `ChatGroup` ha `admins`, `members` in ordine d'ingresso, `rev`, `iAdmin`,
+  `managing` (`ChatManaging`: `state` `OK`, `WAITING` o `STOPPED`, `since`, `why` `ADMINS`, `SERVER`, `ROTATION`,
+  `INTEGRITY` o `CONFIRM`; un motivo nuovo è `OTHER` e la pagina resta buona), `protectedPid` (`null` = protezione
+  spenta) e `removedUntil`: sono stato tolto e l'uscita è da confermare fino a quell'ora. Mail tiene quel gruppo fuori
+  dalla lista attiva e lo rimette alla voce `restored`; dopo, il gruppo non è più in rubrica.
+- **I gesti** (`groupApprove`, `groupRemove`, `groupAdmin`, `groupProtect`, `groupRename`) rispondono
+  `ChatGroupChange.PENDING` (l'esito arriva con le voci `done` o `refused` dello stesso `op`) o `DONE`. I «no» subito:
+  `ChatRefusal.NOT_ADMIN`, `PROTECTED`, `TOO_MANY`, `LAST_ADMIN` («Nomina prima un amministratore»).
+  `groupProtect(cid, op, pid)` passa la protezione a un amministratore, o la spegne con `null`; solo il protetto.
+  `groupLeave(cid, successor)`: col successore, il protetto unico amministratore fa «Nomina e passa» in un atto solo.
+- **Le voci** `ChatItem.Group` hanno in più `op`, `why` (di `refused`), `what` (di `integrity`) e `until` (di
+  `removed`). Le parole sono in `ChatWire.GroupEvent`, `ChatWire.GroupRefused` e `ChatWire.GroupIntegrity`.
+- **Via** (rotture di API provvisorie): `ChatGroup.holder`, `chat.group.holder` (`groupHolder`), gli eventi `proposed`
+  e `holder`, `managing` vero/falso, `ChatGroupChange.PROPOSED`.
 
 **Il tetto di una risposta** è 256 kB contati come li conta Android (`ChatWire.replyBytes`: due byte per carattere
 UTF-16, il terminatore, il `Bundle`), una voce della coda al più 136 kB. È **la** funzione che conta: la usano il finto

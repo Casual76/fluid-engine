@@ -647,6 +647,22 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
   teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
   [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
+  Dalla F8.128 (M-122 di Pampa Mail, sul Samsung S25) lo stesso vale **aprendo e chiudendo una pagina sopra le zone**:
+  sul telefono Mail apre la mail come pagina, nello stesso host, e nel fotogramma del push la barra diventa quella della
+  mail. Fino ad allora in quel fotogramma il campo, l'avatar e il segno del sync della lista sparivano con la lista ancora
+  tutta davanti; il titolo piccolo della lista, che prendeva la misura dei pezzi della mail (tutti i titoli leggevano la
+  stessa), trovava posto e affiorava nella barra con la lista scorsa; tornando, il campo della lista nasceva nel
+  fotogramma del pop e la barra restava vuota per un fotogramma. Ora ogni pagina in scena ha la sua misura dei pezzi
+  della barra, e il campo in alto di ogni pagina resta composto finché la pagina è in scena: quello della pagina che se
+  ne va resta posato e sfuma col suo titolo (`FluidBarTitleSwap`, via a due terzi del passaggio), senza prendere tocchi,
+  senza farsi leggere da TalkBack e senza tenere la finestra; quello della pagina coperta resta composto e nascosto come
+  il campo tenuto delle schede, e tornando ha già vetro e contenuto. Vale per un campo in alto e non aperto (come
+  `kept`); un campo in basso o con la ricerca aperta fa come prima. Mail non deve cambiare niente.
+  **Resta uno scambio in un fotogramma, tornando**: la barra del modello passa alla lista nel fotogramma del pop, e la
+  «‹» della pagina che esce se ne va lì (la lista non ha tasti fuori dal campo, e il piano non ha con chi trasformarla);
+  il campo della lista arriva intero nello stesso fotogramma, con il ☰ al posto della «‹», sopra la pagina che esce.
+  Non c'è più il fotogramma vuoto; far entrare il campo col suo titolo senza far uscire anche la «‹» col suo lascerebbe
+  la barra vuota per ~110 ms, quindi va fatto insieme, nella barra del modello.
 - **Premuta, la bolla Liquid diventa lente**: cresce a ×78/56 della cella (circa +39% della larghezza) con le molle della
   goccia (`DropScaleX`, `DropScaleY`, come nella 3.x; dalla F4B.3 alla R16 seguiva la curva della lente, `tabLensScale`,
   che resta alla pillola del pager), e si schiaccia col segno della velocità. Dalla 4.0 (M5) premuta è la **lente
@@ -1477,6 +1493,15 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   fotogramma in cui si vede la Posta il campo e l'avatar hanno vetro e contenuto, e con la ricerca aperta la Chat non
   tiene il campo della Posta. Le diagnosi `F8p103bJourneyDiagTest` e
   `F8p103bBlurDiagTest` girano solo con `F8P103B_DIAGNOSI`.
+- `F8p128PhoneMailBarTest` (sample, F8.128, M-122 di Pampa Mail sul Samsung S25): il guscio di F8.103b su un telefono in
+  verticale (412 × 915 dp) con la mail **come pagina** (`MailJourneyHarness(mailAsPage = true)`). Aprendo, finché la mail
+  copre meno di un quinto della finestra l'avatar della Posta si vede (i pixel del suo disco col vetro di riserva) e
+  TalkBack non legge più il campo; con la lista scorsa il titolo agganciato della Posta non mostra mai una lettera;
+  tornando, col vetro sano, campo e avatar hanno vetro e contenuto dal primo fotogramma, e fermi il tocco sul campo apre
+  la ricerca (la riga che ferma i tocchi è solo del campo della pagina che esce). In più una guardia sul tablet a
+  due colonne coi fotogrammi lenti dell'emulatore di Mail (un fotogramma ogni ~250 ms, i passi del video
+  `v-m103-cambio-zona-tablet-scuro.mp4`): vetro, contenuto e posto dei pezzi stanno insieme in ogni fotogramma. Il residuo
+  che l'emulatore mostra lì (un fotogramma coi vetri staccati) al PC non si riproduce, nemmeno sulla base.
 - R7-C3 (review R7). `R7c3PillTapTest` (sample): due tocchi ravvicinati su due schede consegnano solo l'ultima, 160 ms
   dopo di lei; tornare alla scheda aperta prima della consegna non consegna niente, e nemmeno una scelta dell'app nel
   frattempo; due tocchi sulla stessa scheda la consegnano una volta. `R7c3PillLabelInkTest` (sample, sui pixel): la

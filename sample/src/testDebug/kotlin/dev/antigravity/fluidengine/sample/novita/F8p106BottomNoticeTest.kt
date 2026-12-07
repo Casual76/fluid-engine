@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -412,7 +413,9 @@ class F8p106BottomNoticeTest {
                 ),
               ),
             ) { _ ->
-              Box(Modifier.fillMaxSize().testTag(page))
+              Box(Modifier.fillMaxSize().testTag(page)) {
+                Box(Modifier.align(Alignment.TopCenter).width(760.dp).fillMaxSize().testTag("lista-tablet"))
+              }
             }
             FluidNotificationHost(state = notices, modifier = Modifier.align(Alignment.TopCenter))
           }
@@ -427,5 +430,10 @@ class F8p106BottomNoticeTest {
     assertTrue("la card passa sopra la barra laterale: da ${card.left}, la colonna da ${column.left}", card.left >= column.left)
     assertTrue("la card non è al centro della colonna: ${card.center.x} contro ${column.center.x}",
       abs(card.center.x - column.center.x) <= 2f)
+    val list = bounds("lista-tablet")
+    assertTrue("il pannello deve essere più largo della lista da 760 dp", column.width > list.width)
+    assertEquals("larghezza della card sul tablet in dp (mdpi)", 560f, card.width, 1f)
+    assertTrue("card ${card.left}–${card.right} oltre la lista ${list.left}–${list.right}",
+      card.left >= list.left && card.right <= list.right)
   }
 }

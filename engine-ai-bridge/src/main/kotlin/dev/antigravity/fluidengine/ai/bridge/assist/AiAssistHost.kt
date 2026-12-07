@@ -4,6 +4,7 @@ import dev.antigravity.fluidengine.ai.bridge.ReadyState
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.util.ArrayDeque
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,10 @@ import kotlinx.serialization.json.JsonObject
  * @param dictateTranscribeMillis F8.64: il passo della **trascrizione** (60 s).
  * @param dictateCleanMillis F8.64: il passo della **pulizia** (30 s); oltre, torna il testo grezzo.
  * @param dictateReceiptMillis F8.64: quanto restano le ricevute senza contenuto delle dettature, per i doppioni (24 ore).
+ * @param confirmMillis F8.123 (P-02 d): il tetto delle **attese del sì** di una domanda (120 s, a occhio, 6/12/2026:
+ *   il tempo di leggere una conferma; uguale al tetto delle domande). Durante un'attesa il tempo massimo della domanda e'
+ *   fermo; oltre il tetto, `timeout`. F8.123b: il tetto e' di **tutte** le attese insieme, non di ognuna: due conferme
+ *   da 90 s non stanno nei 120 s, e a tetto finito non se ne concedono altre.
  *
  * I tre passi della dettatura sono **separati** da [maxTimeoutMillis] (120 s, il tetto delle domande): una dettatura
  * lunga puo' arrivare a 150 s senza che un passo sfori il suo. Scelti in F8.64 (01/12/2026) coi numeri del piano della
@@ -67,6 +72,7 @@ data class AiAssistLimits(
   val dictateTranscribeMillis: Long = 60_000L,
   val dictateCleanMillis: Long = 30_000L,
   val dictateReceiptMillis: Long = 86_400_000L,
+  val confirmMillis: Long = 120_000L,
 )
 
 /** Dove l'ospite manda gli invii di una domanda (il canale di ritorno dell'app). Falso: l'app non c'e' piu'. */
@@ -151,6 +157,30 @@ internal fun interface AiAssistListener {
  *
  * @param dictation F8.64: le parti di PampAI per la dettatura (il servizio di trascrizione, chi apre gli indirizzi, lo
  *   spazio dell'audio, le ricevute); null: niente dettatura.
+ *
+ * **F8.123 · le domande non fidate e la conferma (M-15 di Mail, P-02 di PampAI).**
+ * - Nel 3 l'ospite **monta il turno** con la cornice «è un dato» (`AiAssistWriting.promptV3`): il testo da riscrivere o
+ *   riassumere e la pagina stanno fra i sigilli, e l'esecutore lo prende con `AiAssistWriting.turn`, mai due volte.
+ * - Il campo `untrusted` (in ogni protocollo): l'esecutore riceve `AiAssistCall.untrusted` e le regole
+ *   (`AiAssistCall.rules`: solo letture dell'app che chiede); nel 3 `tools` scende a `caller_only`. Se l'esecutore
+ *   scrive una ricevuta, chiede una conferma o dice uno strumento che non e' dell'app che chiede (o la ricerca degli
+ *   strumenti), l'ospite **ferma la domanda** con `failed` e quella cosa non arriva all'app.
+ * - L'attesa del sì (`AiAssistSink.awaitingConfirmation`) ferma il tempo massimo e lo fa ripartire col rimasto
+ *   (`confirm waiting` e `done` all'app), con un tetto per tutte le attese ([AiAssistLimits.confirmMillis]). Solo nel 3,
+ *   fidata, con gli strumenti.
+ *
+ * **F8.123b · il seguito della review.**
+ * - `assist_untrusted` si annuncia solo se l'esecutore applica il contratto (`AiAssistExecutor.untrustedContract`); se
+ *   no una domanda marcata, o in una chat marcata, si rifiuta all'ingresso (`needs_update`, `needs = [untrusted]`).
+ * - L'esecutore di una domanda non fidata gira con il segno `FluidUntrusted` nel contesto: l'orchestratore (solo gli
+ *   strumenti ammessi dal catalogo filtrato, e che leggono), gli strumenti remoti (solo letture dell'app che chiede,
+ *   niente scritture nemmeno col sì), i connettori, la memoria e la rete dell'engine si fermano prima di agire, e la
+ *   domanda finisce con `failed`. Le risposte degli strumenti arrivano al modello in `<tool-…>`.
+ * - Il segno resta con la chat (`AiAssistChatRecord.untrusted`) e con la voce di «Dalle app»: le domande dopo, nel 4 e
+ *   nel 5, sono non fidate anche senza il campo.
+ * - Nel 4 una domanda non fidata ha il suo turno (`AiAssistWriting.promptFile`), e il file si aggiunge con
+ *   `AiAssistPrompt.file`; nel 5 la domanda libera non fidata sta in `<request-…>`.
+ * - Gli eventi `confirm` portano `remainingMillis` e `pauseMillis`.
  */
 class AiAssistHost(
   private val executor: AiAssistExecutor,
@@ -258,7 +288,33 @@ class AiAssistHost(
   // ── per il provider ───────────────────────────────────────────────────────────────────────────────────────
 
   internal fun negotiate(request: JsonObject?): JsonObject =
-    AiAssistProtocol.negotiate(request, files = files != null, history = texts != null, dictation = dictationParts != null)
+    AiAssistProtocol.negotiate(request, files = files != null, history = texts != null, dictation = dictationParts != null, untrusted = untrustedReady)
+
+  /**
+   * F8.123b (P-02, M-15): l'esecutore applica il contratto delle domande non fidate
+   * (`AiAssistExecutor.untrustedContract`). Senza, `assist_untrusted` non si annuncia e una domanda marcata (o in una chat
+   * marcata) si rifiuta all'ingresso: l'esecutore non la riceve.
+   */
+  private val untrustedReady: Boolean get() = executor.untrustedContract >= AiAssistProtocol.UNTRUSTED_CONTRACT
+
+  private fun untrustedRefusal(): AiAssistError = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsUntrusted))
+
+  /**
+   * F8.123b · L'esecutore, con il segno [FluidUntrusted] nel contesto se la domanda e' non fidata: l'orchestratore, gli
+   * strumenti remoti, i connettori, la memoria e la rete dell'engine lo leggono e si fermano prima di agire. Un rifiuto
+   * ferma la domanda ([untrustedStop]).
+   */
+  private suspend fun runExecutor(s: Session, call: AiAssistCall, sink: SessionSink) {
+    if (!call.untrusted) { executor.execute(call, sink); return }
+    // F8.123c: il segno sa se la domanda ha gli strumenti accesi (nel 3 con `caller_only`); con `none`, nel 4 e nel 5 no,
+    // e allora non gira nessuno strumento, nemmeno una lettura dell'app che chiede chiamata direttamente.
+    val tools = call.tools != AiAssistRequest.ToolsNone
+    val gate = FluidUntrusted(call.caller.packageName, call.caller.toolsAuthority, call.prompt?.fence ?: AiAssistWriting.newFence(), tools) { use, what ->
+      untrustedStop(s, "${use.name.lowercase()} $what")
+    }
+    call.gate = gate
+    withContext(gate) { executor.execute(call, sink) }
+  }
 
   internal fun scope(caller: AiAssistCaller, request: JsonObject? = null): JsonObject {
     val entry = policy.entryFor(caller.packageName)
@@ -312,6 +368,11 @@ class AiAssistHost(
   internal fun ask(caller: AiAssistCaller, request: JsonObject?, listener: AiAssistListener?): AskOutcome {
     prune()
     val parsed = AiAssistProtocol.askOf(request)
+    // F8.123b: una domanda marcata non fidata a un esecutore che non applica il contratto non entra (in nessun protocollo).
+    if (parsed?.untrusted == true && !untrustedReady) {
+      note("assist_ask rifiutata: esecutore senza il contratto delle domande non fidate")
+      return AskOutcome(AiAssistProtocol.errorResponse(untrustedRefusal()), null)
+    }
     // F8.63: una domanda con `history` segue la strada del 5.
     parsed?.takeIf { it.v5 }?.let { return askV5(caller, it, listener) }
     // F9.13: una domanda con una chat o un file segue la strada della 4.
@@ -320,8 +381,12 @@ class AiAssistHost(
     val ask = AiAssistProtocol.askOf(request)!!
     val entry = policy.entryFor(caller.packageName)!!
     val writing = ask.task.kind != AiAssistTask.KindAnswer
+    // F8.123 (M-15): una domanda non fidata scende almeno a `caller_only`, cosi' anche un esecutore che non legge
+    // `AiAssistCall.untrusted` resta nell'app che chiede; le regole vere sono in `AiAssistCall.rules`.
+    val untrusted = ask.untrusted
     val tools = when {
       writing || AiAssistPolicy.ScopeTools !in entry.scopes -> AiAssistRequest.ToolsNone
+      untrusted && ask.tools != AiAssistRequest.ToolsNone -> AiAssistRequest.ToolsCallerOnly
       else -> ask.tools
     }
     val timeout = ask.timeoutMillis.coerceIn(limits.minTimeoutMillis, limits.maxTimeoutMillis)
@@ -336,20 +401,23 @@ class AiAssistHost(
       Session(id, caller, ask.page != null, listener).also {
         it.task = ask.task
         it.pageTitle = ask.page?.title
+        it.pageAddress = ask.page?.address
         it.language = ask.language
+        it.origin = ask.origin
+        it.tools = tools
+        it.untrusted = untrusted
         sessions[id] = it
       }
     }
-    val call = AiAssistCall(id, caller, ask.task, ask.page, tools, ask.language, timeout)
-    session.watchdog = scope.launch {
-      delay(timeout)
-      stop(session, AiAssistError(AiAssistError.Timeout))
-    }
+    // F8.123 (P-02 a): anche nel 3 il turno e' montato dall'ospite, col testo e la pagina chiusi come dati.
+    val prompt = AiAssistWriting.promptV3(ask.task, ask.page, untrusted)
+    val call = AiAssistCall(id, caller, ask.task, ask.page, tools, ask.language, timeout, prompt = prompt, origin = ask.origin, untrusted = untrusted)
+    synchronized(lock) { startWatchdogLocked(session, timeout) }
     // Il lavoro parte solo dopo aver avuto il suo Job: una revoca arrivata prima lo trova e lo ferma (R3-S1).
     session.job = scope.launch(start = CoroutineStart.LAZY) {
       val sink = SessionSink(session)
       val error: AiAssistError? = try {
-        executor.execute(call, sink)
+        runExecutor(session, call, sink)
         null
       } catch (e: CancellationException) {
         if (session.overflow) null else AiAssistError(AiAssistError.Cancelled)
@@ -413,12 +481,13 @@ class AiAssistHost(
       ?.takeIf { if (it.text) AiAssistPolicy.ScopeChat in entry.scopes else AiAssistPolicy.ScopeFile in entry.scopes }
       ?: return AiAssistProtocol.chatResponse(AiAssistChatInfo(false))
     val fresh = files?.let { expireIfDue(it, record) } ?: record
+    val current = fresh.file?.takeUnless { it.isDue() }
     return AiAssistProtocol.chatResponse(
       AiAssistChatInfo(
         exists = true,
         text = fresh.text,
-        filePresent = fresh.file != null,
-        fileUntilMillis = fresh.file?.untilMillis,
+        filePresent = current != null,
+        fileUntilMillis = current?.untilMillis,
         questions = fresh.questions,
         lastAtMillis = fresh.lastAtMillis,
         last = fresh.last,
@@ -471,15 +540,27 @@ class AiAssistHost(
     }
   }
 
+  private fun AiAssistChatFile.isDue(): Boolean = untilMillis <= wallClock()
+
   private fun expireIfDue(f: AiAssistFileHost, record: AiAssistChatRecord): AiAssistChatRecord {
-    val file = record.file ?: return record
+    if (record.file?.isDue() != true) return record
+    return chatQueue.tryWithChat(record.chatId) { expireStoredFile(f, record.chatId) } ?: record
+  }
+
+  /** Sotto la fila di questa chat. Rileggere la voce evita di cancellare una copia nel frattempo rinnovata. */
+  private fun expireStoredFile(f: AiAssistFileHost, chatId: String): AiAssistChatRecord? = synchronized(f.chats) {
+    val record = f.chats.get(chatId) ?: return@synchronized null
+    val file = record.file ?: return@synchronized record
     val now = wallClock()
-    if (now < file.untilMillis) return record
-    runCatching { f.storage.delete(file.path) }
+    if (now < file.untilMillis) return@synchronized record
+    if (runCatching { f.storage.delete(file.path) }.isFailure) {
+      note("copia scaduta: cancellazione da riprovare")
+      return@synchronized record
+    }
     val expired = record.copy(file = null, fileRemovedAtMillis = now)
     f.chats.put(expired)
     note("copia scaduta tolta")
-    return expired
+    expired
   }
 
   /** Il registro dell'ospite: solo codici e conteggi (SEC-35). */
@@ -508,7 +589,8 @@ class AiAssistHost(
   )
 
   private sealed interface ChatCheck {
-    class Ok(val chatId: String?, val file: IncomingFile?) : ChatCheck
+    /** F8.123b: [untrusted] la chat che si riprende ha gia' avuto una domanda non fidata. */
+    class Ok(val chatId: String?, val file: IncomingFile?, val untrusted: Boolean = false) : ChatCheck
     class Refused(val error: AiAssistError) : ChatCheck
   }
 
@@ -537,8 +619,11 @@ class AiAssistHost(
       Session(id, caller, false, listener).also {
         it.task = ask.task
         it.language = ask.language
+        it.origin = ask.origin
         it.chatId = chatId
         it.newChat = plan.chatId == null
+        // F8.123b: il segno della chat vale anche per questa domanda, se l'app non lo dice.
+        it.untrusted = ask.untrusted || plan.untrusted
         sessions[id] = it
         if (sendKey != null) sent[sendKey] = Sent(id, chatId, clock())
       }
@@ -546,7 +631,7 @@ class AiAssistHost(
     if (session.newChat) {
       // La chat nasce **in attesa**: non si vede e non si riprende finche' il file non e' salvato (§ 8.1).
       val file = plan.file!!
-      f.chats.put(AiAssistChatRecord(chatId, caller.packageName, ready = false, createdAtMillis = wallClock(), fileName = AiAssistFileNames.clean(file.name), fileType = file.type))
+      f.chats.put(AiAssistChatRecord(chatId, caller.packageName, ready = false, createdAtMillis = wallClock(), fileName = AiAssistFileNames.clean(file.name), fileType = file.type, untrusted = session.untrusted))
     }
     val timeout = ask.timeoutMillis.coerceIn(limits.minTimeoutMillis, limits.maxTimeoutMillis)
     session.job = scope.launch(start = CoroutineStart.LAZY) {
@@ -642,6 +727,10 @@ class AiAssistHost(
     }
     // 5. la proprieta' della chat: d'altri, tolta o mai pronta e' come se non ci fosse (F8.63: e una chat di testo, per la 4)
     val record = ask.chatId?.let { id -> (ownedChat(pkg, id)?.takeIf { !it.text } ?: return no(AiAssistError.ChatNotFound)).let { expireIfDue(f, it) } }
+    // Se la rimozione è in attesa, non si usa la copia e non si perde il suo percorso con un rimando.
+    if (record?.file?.isDue() == true) return no(AiAssistError.FileExpired)
+    // F8.123b: una chat marcata resta marcata; con un esecutore senza il contratto non si riprende.
+    if (record?.untrusted == true && !untrustedReady) return ChatCheck.Refused(untrustedRefusal())
     // 6. l'autorita' e il proprietario del provider: solo `<chi chiama>.ai.attach`, e del pacchetto di chi chiama
     if (incoming != null) {
       val authority = pkg + AiAssistProtocol.ATTACH_AUTHORITY_SUFFIX
@@ -667,7 +756,7 @@ class AiAssistHost(
     val state = ready()
     if (!state.ready) return ChatCheck.Refused(AiAssistError(AiAssistError.NotReady, reason = state.reason?.let { AiAssistRedaction.reason(it) }))
     synchronized(lock) { admission(pkg) }?.let { return ChatCheck.Refused(it) }
-    return ChatCheck.Ok(record?.chatId, incoming)
+    return ChatCheck.Ok(record?.chatId, incoming, untrusted = record?.untrusted == true)
   }
 
   /** Il file contro le capacita': tipo, forma, peso dichiarato e pagine; fissa i tetti della lettura. */
@@ -725,6 +814,8 @@ class AiAssistHost(
   private suspend fun runChat(s: Session, plan: ChatCheck.Ok, f: AiAssistFileHost, sink: SessionSink, timeout: Long): AiAssistError? {
     val chatId = s.chatId!!
     return chatQueue.withChat(chatId, onQueued = { sink.tool(AiStatusPhrases.StepQueued) }) {
+      val before = expireStoredFile(f, chatId) ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
+      if (before.file?.isDue() == true) return@withChat AiAssistError(AiAssistError.FileExpired)
       val incoming = plan.file
       if (incoming != null) {
         sink.tool(stepFor(incoming))
@@ -737,8 +828,12 @@ class AiAssistHost(
           }
         }
       }
-      val record = f.chats.get(chatId) ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
-      val current = record.file ?: return@withChat AiAssistError(AiAssistError.FileExpired)
+      val record = (if (incoming == null) before else f.chats.get(chatId))
+        ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
+      // F8.123c: la chat puo' essere stata marcata mentre questa domanda aspettava (una domanda marcata davanti a lei):
+      // il segno si rilegge qui, prima di dare il file, il turno o la cronologia.
+      markFromChat(s, record.untrusted)?.let { return@withChat it }
+      val current = record.file?.takeUnless { it.isDue() } ?: return@withChat AiAssistError(AiAssistError.FileExpired)
       // Il modello puo' essere cambiato mentre la domanda aspettava: si ricontrolla qui, prima di chiamarlo (§ 4.3).
       val caps = fileCapabilities(s.caller, chatId)
       AiAssistFileChecks.formFor(current, caps)?.let { return@withChat it }
@@ -748,7 +843,11 @@ class AiAssistHost(
       // Ogni domanda che da' il file al modello rinnova la scadenza (22 bis.2).
       val now = wallClock()
       val file = current.copy(untilMillis = now + limits.fileKeepDays * DayMillis)
-      f.chats.put(record.copy(file = file))
+      synchronized(f.chats) {
+        val latest = f.chats.get(chatId) ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
+        // F8.123b: il segno resta con la chat, prima che il file vada al modello.
+        f.chats.put(latest.copy(file = file, untrusted = latest.untrusted || s.untrusted))
+      }
       val textChars = if (file.form == AiAssistFileForm.Text) caps?.text?.chars else null
       attachmentEvent(
         s, AiAssistProtocol.ATTACHMENT_USED, file.form,
@@ -772,8 +871,14 @@ class AiAssistHost(
         language = s.language,
         timeoutMillis = timeout,
         chat = AiAssistChatTurn(chatId, s.newChat, file, textChars, AiAssistTexts.fileIntro(file.name, file.pages, s.language)),
+        origin = s.origin,
+        // F8.123b (P-02 a): una domanda non fidata ha il suo turno, con la domanda chiusa e le regole dei dati esterni; il
+        // file lo aggiunge l'esecutore con `AiAssistPrompt.file`, col sigillo del turno.
+        prompt = if (s.untrusted) AiAssistWriting.promptFile(s.task!!, file.name) else null,
+        // F8.123 (M-15): un allegato di una mail ricevuta e' un dato non fidato anche qui.
+        untrusted = s.untrusted,
       )
-      executor.execute(call, sink)
+      runExecutor(s, call, sink)
       null
     }
   }
@@ -821,9 +926,12 @@ class AiAssistHost(
     val now = wallClock()
     val name = AiAssistFileNames.clean(incoming.name)
     val file = AiAssistChatFile(kept.path, name, incoming.type, incoming.form, incoming.mime, r.bytes, r.sha256, r.pages, r.chars, untilMillis = now + limits.fileKeepDays * DayMillis)
-    val previous = f.chats.get(chatId)
-    val base = previous ?: AiAssistChatRecord(chatId, s.caller.packageName, ready = false, createdAtMillis = now)
-    f.chats.put(base.copy(ready = true, file = file, fileRemovedAtMillis = null, fileName = name, fileType = incoming.type, fileTokens = null))
+    val previous = synchronized(f.chats) {
+      val old = f.chats.get(chatId)
+      val base = old ?: AiAssistChatRecord(chatId, s.caller.packageName, ready = false, createdAtMillis = now)
+      f.chats.put(base.copy(ready = true, file = file, fileRemovedAtMillis = null, fileName = name, fileType = incoming.type, fileTokens = null, untrusted = base.untrusted || s.untrusted))
+      old
+    }
     previous?.file?.let { old -> if (old.path != kept.path) runCatching { f.storage.delete(old.path) } }
     synchronized(lock) { s.committed = true }
     note("chat pronta col file: ${r.bytes} byte")
@@ -845,27 +953,29 @@ class AiAssistHost(
   private fun recordChat(s: Session, error: AiAssistError?) {
     val f = files ?: return
     val chatId = s.chatId ?: return
-    val record = runCatching { f.chats.get(chatId) }.getOrNull()
-    if (s.newChat && !s.committed) {
-      // Una chat nata in attesa e mai pronta non resta.
-      if (record != null && !record.ready) runCatching { f.chats.remove(chatId) }
-      return
-    }
-    if (!s.executorStarted || record == null) return
-    val question = AiAssistRedaction.scrub((s.task?.text ?: "").trim())
-    runCatching {
-      f.chats.put(record.copy(
-        questions = record.questions + 1,
-        lastAtMillis = wallClock(),
-        last = AiAssistChatLast(question, s.sent.toString(), error?.code ?: AiAssistHistoryEntry.OutcomeDone, requestId = s.id),
-      ))
+    synchronized(f.chats) {
+      val record = runCatching { f.chats.get(chatId) }.getOrNull()
+      if (s.newChat && !s.committed) {
+        // Una chat nata in attesa e mai pronta non resta.
+        if (record != null && !record.ready) runCatching { f.chats.remove(chatId) }
+        return
+      }
+      if (!s.executorStarted || record == null) return
+      val question = AiAssistRedaction.scrub((s.task?.text ?: "").trim())
+      runCatching {
+        f.chats.put(record.copy(
+          questions = record.questions + 1,
+          lastAtMillis = wallClock(),
+          last = AiAssistChatLast(question, s.sent.toString(), error?.code ?: AiAssistHistoryEntry.OutcomeDone, requestId = s.id),
+        ))
+      }
     }
   }
 
   // ── F8.63 · la strada del 5 ─────────────────────────────────────────────────────────────────────────────────
 
   private sealed interface V5Check {
-    class Ok(val task: AiAssistTask, val chatId: String?, val prompt: AiAssistPrompt) : V5Check
+    class Ok(val task: AiAssistTask, val chatId: String?, val prompt: AiAssistPrompt, val untrusted: Boolean = false, val field: String? = null) : V5Check
     class Refused(val error: AiAssistError) : V5Check
   }
 
@@ -901,11 +1011,13 @@ class AiAssistHost(
       Session(id, caller, false, listener).also {
         it.task = plan.task
         it.language = ask.language
+        it.origin = ask.origin
         it.v5 = true
         it.textLanguage = plan.task.textLanguage
         it.chatId = chatId
         it.textChat = full
         it.newChat = full && plan.chatId == null
+        it.untrusted = plan.untrusted
         sessions[id] = it
         if (sendKey != null) sent[sendKey] = Sent(id, chatId, clock())
       }
@@ -917,7 +1029,7 @@ class AiAssistHost(
       // `failed` di questa domanda sola. Prima la sessione restava aperta senza un lavoro ne' un tempo che la chiudesse:
       // due errori del registro occupavano i due posti, e dopo anche una domanda nuova riceveva `busy`.
       val written = runCatching {
-        texts!!.chats.put(AiAssistChatRecord(chatId!!, pkg, ready = false, createdAtMillis = wallClock(), text = true))
+        texts!!.chats.put(AiAssistChatRecord(chatId!!, pkg, ready = false, createdAtMillis = wallClock(), text = true, untrusted = plan.untrusted))
       }.isSuccess
       if (!written) {
         synchronized(lock) {
@@ -945,6 +1057,8 @@ class AiAssistHost(
       chat = chatId?.let { AiAssistChatTurn(it, session.newChat, file = null, textChars = null, intro = null) },
       history = ask.history,
       prompt = plan.prompt,
+      origin = session.origin,
+      untrusted = plan.untrusted,
     )
     if (!full) {
       session.watchdog = scope.launch {
@@ -955,7 +1069,7 @@ class AiAssistHost(
     session.job = scope.launch(start = CoroutineStart.LAZY) {
       val sink = SessionSink(session)
       val error = guarded(session) {
-        if (full) runTextChat(session, call, sink, timeout) else { executor.execute(call, sink); null }
+        if (full) runTextChat(session, call, sink, timeout, plan.field) else { runExecutor(session, call, sink); null }
       }
       finish(session, error)
     }
@@ -1024,6 +1138,7 @@ class AiAssistHost(
     }
     // 5. history e chat
     var chatId: String? = null
+    var marked = false
     if (history == AiAssistRequest.HistoryNone) {
       // Niente resta: un `none` con una chat (una nuova, o l'identificativo di una chat durevole) si rifiuta.
       if (ask.chatSent) return no(AiAssistError.Failed)
@@ -1035,12 +1150,19 @@ class AiAssistHost(
       if (AiAssistPolicy.ScopeChat !in entry.scopes) return no(AiAssistError.NotAuthorized)
       if (ask.chatId != null) {
         // Una chat d'altri, tolta, mai pronta o dei file e' come se non ci fosse.
-        chatId = (ownedChat(pkg, ask.chatId)?.takeIf { it.text } ?: return no(AiAssistError.ChatNotFound)).chatId
+        val record = ownedChat(pkg, ask.chatId)?.takeIf { it.text } ?: return no(AiAssistError.ChatNotFound)
+        chatId = record.chatId
+        // F8.123b: una chat di testo marcata resta marcata; con un esecutore senza il contratto non si riprende.
+        marked = record.untrusted
+        if (marked && !untrustedReady) return V5Check.Refused(untrustedRefusal())
       }
     }
     // 6. il turno montato (domanda, campo, istruzione, regole) sta sotto i 24.000 caratteri
     val task = raw.copy(instruction = instruction)
-    val prompt = AiAssistWriting.prompt(task, field)
+    // F8.123 (M-15): una domanda non fidata porta anche le sue regole, dentro il tetto. F8.123b: e la domanda libera
+    // chiusa in `<request-…>`; anche quella di una chat marcata prima.
+    val untrusted = ask.untrusted || marked
+    val prompt = if (untrusted) AiAssistWriting.promptUntrusted(task, field) else AiAssistWriting.prompt(task, field)
     if (prompt.length > limits.maxInputChars) return no(AiAssistError.TooLarge)
     // 7. i sì
     consentRefusal(pkg, pageSent = false)?.let { return V5Check.Refused(it) }
@@ -1048,7 +1170,7 @@ class AiAssistHost(
     val state = ready()
     if (!state.ready) return V5Check.Refused(AiAssistError(AiAssistError.NotReady, reason = state.reason?.let { AiAssistRedaction.reason(it) }))
     synchronized(lock) { admission(pkg) }?.let { return V5Check.Refused(it) }
-    return V5Check.Ok(task, chatId, prompt)
+    return V5Check.Ok(task, chatId, prompt, untrusted, field)
   }
 
   /**
@@ -1056,15 +1178,27 @@ class AiAssistHost(
    * l'esecutore. I 120 s della risposta partono dall'uscita dalla fila. **Nessun controllo di file**: una chat di testo
    * non ne ha (prima di F8.63 l'esecutore rispondeva `file_expired`).
    */
-  private suspend fun runTextChat(s: Session, call: AiAssistCall, sink: SessionSink, timeout: Long): AiAssistError? {
+  private suspend fun runTextChat(s: Session, call: AiAssistCall, sink: SessionSink, timeout: Long, field: String?): AiAssistError? {
     val chatId = s.chatId!!
     val store = texts!!.chats
     return chatQueue.withChat(chatId, onQueued = { sink.tool(AiStatusPhrases.StepQueued) }) {
       if (synchronized(lock) { s.finished }) return@withChat AiAssistError(AiAssistError.Cancelled)
       val record = runCatching { store.get(chatId) }.getOrNull()?.takeIf { it.text && it.owner == s.caller.packageName }
         ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
-      // La domanda arriva al modello: la chat nuova diventa pronta.
-      if (!record.ready) store.put(record.copy(ready = true))
+      // F8.123c: la chat marcata mentre questa domanda aspettava: il segno e il turno si rifanno qui, prima della
+      // cronologia e del modello; il turno nuovo (con la domanda in `<request-…>`) sta sotto lo stesso tetto.
+      var turn = call
+      if (record.untrusted && !s.untrusted) {
+        val prompt = AiAssistWriting.promptUntrusted(call.task, field)
+        if (prompt.length > limits.maxInputChars) return@withChat AiAssistError(AiAssistError.TooLarge)
+        markFromChat(s, true)?.let { return@withChat it }
+        turn = AiAssistCall(
+          call.requestId, call.caller, call.task, call.page, call.tools, call.language, call.timeoutMillis,
+          chat = call.chat, history = call.history, prompt = prompt, untrusted = true,
+        )
+      }
+      // La domanda arriva al modello: la chat nuova diventa pronta. F8.123b: e il segno resta con la chat.
+      if (!record.ready || (s.untrusted && !record.untrusted)) store.put(record.copy(ready = true, untrusted = record.untrusted || s.untrusted))
       val go = synchronized(lock) { if (s.finished) false else { s.executorStarted = true; true } }
       if (!go) {
         // Fermata proprio adesso: una chat nata con lei non resta.
@@ -1075,9 +1209,22 @@ class AiAssistHost(
         delay(timeout)
         stop(s, AiAssistError(AiAssistError.Timeout))
       }
-      executor.execute(call, sink)
+      runExecutor(s, turn, sink)
       null
     }
+  }
+
+  /**
+   * F8.123c · Il segno della chat per una domanda che aspettava in coda: se la chat [marked] e la domanda no, la domanda
+   * diventa non fidata da qui in poi (le spie, la cronologia, il turno). Senza un esecutore col contratto non parte:
+   * `needs_update` con `[untrusted]`.
+   */
+  private fun markFromChat(s: Session, marked: Boolean): AiAssistError? {
+    if (!marked || s.untrusted) return null
+    if (!untrustedReady) return untrustedRefusal()
+    synchronized(lock) { s.untrusted = true }
+    note("domanda in coda: la chat e' non fidata")
+    return null
   }
 
   /**
@@ -1738,6 +1885,27 @@ class AiAssistHost(
     list.forEach { stop(it, error) }
   }
 
+  /**
+   * F8.123 · Sotto [lock]: il cane da guardia del tempo massimo, che scade fra [millis] (la scadenza si ricorda, per
+   * fermarla durante una conferma e farla ripartire col tempo rimasto).
+   */
+  private fun startWatchdogLocked(s: Session, millis: Long) {
+    s.deadline = clock() + millis
+    s.watchdog = scope.launch {
+      delay(millis)
+      stop(s, AiAssistError(AiAssistError.Timeout))
+    }
+  }
+
+  /**
+   * F8.123 (M-15) · Una domanda non fidata ha provato a fare quello che non puo' (un'azione, una conferma, uno strumento
+   * fuori dall'app che chiede): si ferma con `failed`. Nel registro solo il motivo, mai il testo.
+   */
+  private fun untrustedStop(s: Session, what: String) {
+    note("domanda non fidata fermata: $what")
+    stop(s, AiAssistError(AiAssistError.Failed))
+  }
+
   /** Chiude [s] con [error] subito, poi ferma l'esecutore. Vero se era ancora aperta. */
   private fun stop(s: Session, error: AiAssistError): Boolean {
     val closed = finish(s, error)
@@ -1785,6 +1953,7 @@ class AiAssistHost(
       entry = if (history != null && s.chatId == null && !s.v5) historyEntry(s, error) else null
     }
     s.watchdog?.cancel()
+    s.confirmWatch?.cancel()
     flush(s, urgent = true)
     entry?.let { e -> runCatching { history?.record(e) } }
     receipt?.let { r -> runCatching { dictation?.receipts?.put(r) } }
@@ -1797,7 +1966,7 @@ class AiAssistHost(
 
   /**
    * Sotto [lock]: la voce della chat «Dalle app» (F9.1c). La domanda, o il testo da riscrivere o riassumere, **intero**;
-   * della pagina **solo il titolo**; la risposta intera, com'e' arrivata all'app; le ricevute.
+   * della pagina titolo e indirizzo, se concesso; la risposta intera, com'e' arrivata all'app; le ricevute.
    */
   private fun historyEntry(s: Session, error: AiAssistError?): AiAssistHistoryEntry {
     val task = s.task ?: AiAssistTask(AiAssistTask.KindAnswer, "")
@@ -1818,6 +1987,9 @@ class AiAssistHost(
       answer = s.sent.toString(),
       receipts = receipts,
       outcome = error?.code ?: AiAssistHistoryEntry.OutcomeDone,
+      pageAddress = s.pageAddress,
+      origin = s.origin,
+      untrusted = s.untrusted,
     )
   }
 
@@ -1886,6 +2058,8 @@ class AiAssistHost(
      */
     @Deprecated("Dalla R4 le righe di stato sono fisse: thinking(riassunto) o tool(nome, app)")
     override fun status(line: String, app: String?) {
+      // F8.123: in una domanda non fidata, nessuna app che non sia quella che chiede.
+      if (s.untrusted && app != null && app != s.caller.packageName) { untrustedStop(s, "strumento di un'altra app"); return }
       val pkg = app?.takeIf { PackageName.matches(it) }
       val phrase = AiStatusPhrases.fromLine(line.replace('\n', ' '), s.language, hasApp = pkg != null, seed = s.id.hashCode(), appName = pkg?.let { knownAppName(it) })
       if (phrase.kind == AiStatusPhrases.KindThinking) thinking(null) else statusEvent(phrase.line, pkg, phrase.kind, phrase.icon, null, null, repeatIsSame = true)
@@ -1909,6 +2083,12 @@ class AiAssistHost(
     }
 
     override fun tool(name: String, app: String?, appName: String?) {
+      // F8.123 (M-15): in una domanda non fidata ogni strumento e' dell'app che chiede, o un passo fisso dell'engine (la
+      // pagina, scrivere, il file…). Uno di un'altra app, uno di PampAI detto senza app, la ricerca degli strumenti: stop.
+      if (s.untrusted && (if (app != null) app != s.caller.packageName else name !in UntrustedSteps)) {
+        untrustedStop(s, "strumento fuori dall'app che chiede")
+        return
+      }
       val pkg = app?.takeIf { PackageName.matches(it) }
       val label = AiAssistRedaction.appName(appName) ?: pkg?.let { knownAppName(it) }
       val phrase = AiStatusPhrases.tool(name, s.language, hasApp = pkg != null, appName = label)
@@ -1969,7 +2149,78 @@ class AiAssistHost(
       synchronized(lock) { if (!s.finished) s.textLanguage = clean }
     }
 
+    /**
+     * F8.123 (P-02 d): l'attesa del sì. Concessa solo a una domanda fidata del 3 con gli strumenti: il cane da guardia si
+     * ferma col tempo rimasto, parte quello dell'attesa, l'app riceve `confirm waiting`. Attese annidate contano una
+     * volta. Una domanda non fidata che chiede una conferma si ferma.
+     *
+     * F8.123b: [AiAssistLimits.confirmMillis] e' il tetto di **tutte** le attese della domanda insieme: ogni attesa
+     * consuma il suo, e a tetto finito non se ne concedono altre (falso). Gli eventi `confirm` portano il tempo di lavoro e
+     * l'attesa che restano, cosi' il cliente rifa' la sua guardia anche se ne riceve piu' d'uno insieme.
+     */
+    override fun awaitingConfirmation(): Boolean {
+      var trip = false
+      val ok = synchronized(lock) {
+        when {
+          s.finished -> false
+          s.untrusted -> { trip = true; false }
+          s.tools == AiAssistRequest.ToolsNone || s.deadline == null -> false
+          s.confirming == 0 && (s.pauseLeft ?: limits.confirmMillis) <= 0L -> false
+          else -> {
+            if (s.confirming++ == 0) {
+              val left = s.pauseLeft ?: limits.confirmMillis
+              s.pauseLeft = left
+              s.pauseStart = clock()
+              s.remaining = (s.deadline!! - s.pauseStart).coerceAtLeast(0L)
+              s.watchdog?.cancel()
+              s.confirmWatch = scope.launch {
+                delay(left)
+                stop(s, AiAssistError(AiAssistError.Timeout))
+              }
+              s.events += AiAssistWireEvent(
+                ++s.seq, AiAssistProtocol.TYPE_CONFIRM, state = AiAssistProtocol.CONFIRM_WAITING,
+                remainingMillis = s.remaining, pauseMillis = left,
+              )
+            }
+            true
+          }
+        }
+      }
+      if (trip) untrustedStop(s, "conferma chiesta")
+      if (ok) flush(s, urgent = true)
+      return ok
+    }
+
+    /** F8.123: l'attesa finita: il tempo massimo riparte da dove si era fermato, e l'app riceve `confirm done`. */
+    override fun confirmationDone() {
+      var expired = false
+      synchronized(lock) {
+        if (s.confirming == 0) return
+        if (--s.confirming > 0) return
+        s.confirmWatch?.cancel()
+        s.confirmWatch = null
+        val left = (s.pauseLeft ?: limits.confirmMillis) - (clock() - s.pauseStart)
+        s.pauseLeft = left.coerceAtLeast(0L)
+        if (s.finished) return
+        // F8.123c: l'attesa ha consumato il tetto (anche se il timer non ha ancora chiuso, nello stesso istante): la
+        // domanda finisce con `timeout` e il tempo non riparte.
+        if (left <= 0L) {
+          expired = true
+        } else {
+          startWatchdogLocked(s, s.remaining)
+          s.events += AiAssistWireEvent(
+            ++s.seq, AiAssistProtocol.TYPE_CONFIRM, state = AiAssistProtocol.CONFIRM_DONE,
+            remainingMillis = s.remaining, pauseMillis = s.pauseLeft,
+          )
+        }
+      }
+      if (expired) { stop(s, AiAssistError(AiAssistError.Timeout)); return }
+      flush(s, urgent = true)
+    }
+
     override fun receipt(receipt: AiAssistReceipt) {
+      // F8.123 (M-15): una ricevuta e' un'azione fatta o tentata: in una domanda non fidata non ce ne sono. Non esce.
+      if (s.untrusted) { untrustedStop(s, "ricevuta di un'azione"); return }
       val clean = AiAssistRedaction.scrub(receipt.line.replace('\n', ' ').trim()).take(MaxLineChars)
       if (clean.isEmpty()) return
       val outcome = receipt.outcome.takeIf { it in Outcomes } ?: AiAssistReceipt.OutcomeUncertain
@@ -1997,9 +2248,11 @@ class AiAssistHost(
     @Volatile var job: Job? = null
     @Volatile var watchdog: Job? = null
 
-    /** Per la cronologia: il compito e il titolo della pagina (solo il titolo). */
+    /** Per la cronologia: il compito, l'origine e i riferimenti della pagina concessa. */
     var task: AiAssistTask? = null
     var pageTitle: String? = null
+    var pageAddress: String? = null
+    var origin: String = AiAssistOrigin.Foreground
 
     /** Il gettone che il provider da' all'app (un `Binder`): vive quanto la domanda. */
     @Volatile var token: Any? = null
@@ -2031,6 +2284,23 @@ class AiAssistHost(
 
     /** F8.64: lo stato di una dettatura (null per una domanda). */
     @Volatile var dictation: DictationState? = null
+
+    /** F8.123: gli strumenti concessi all'esecutore (nel 3), e se la domanda e' non fidata (M-15). */
+    @Volatile var tools: String = AiAssistRequest.ToolsNone
+    @Volatile var untrusted: Boolean = false
+
+    /**
+     * F8.123 (P-02 d), sotto il lucchetto: la scadenza del tempo massimo (null: nessun cane da guardia che si possa
+     * fermare), il tempo rimasto durante un'attesa del sì, quante attese sono aperte e il tetto dell'attesa.
+     */
+    var deadline: Long? = null
+    var remaining: Long = 0L
+    var confirming: Int = 0
+
+    /** F8.123b, sotto il lucchetto: l'attesa del sì che resta alla domanda (null: tutta) e quando e' cominciata l'ultima. */
+    var pauseLeft: Long? = null
+    var pauseStart: Long = 0L
+    @Volatile var confirmWatch: Job? = null
   }
 
   /**
@@ -2075,5 +2345,12 @@ class AiAssistHost(
     /** Le app Pampa che forniscono strumenti ma non chiedono a PampAI (fuori dalla tabella delle domande). */
     val ExtraAppNames = mapOf("dev.pampa.pampai" to "PampAI", "dev.pampa.fluidify" to "Fluidify")
     val Outcomes = setOf(AiAssistReceipt.OutcomeDone, AiAssistReceipt.OutcomeUncertain, AiAssistReceipt.OutcomeFailed)
+
+    /** F8.123: i passi fissi dell'engine che una domanda non fidata puo' dire senza app (non la ricerca degli strumenti). */
+    val UntrustedSteps = setOf(
+      AiStatusPhrases.StepPage, AiStatusPhrases.StepSummarize, AiStatusPhrases.StepRewrite, AiStatusPhrases.StepWrite,
+      AiStatusPhrases.StepDeep, AiStatusPhrases.StepFile, AiStatusPhrases.StepFilePhoto, AiStatusPhrases.StepFileText,
+      AiStatusPhrases.StepQueued,
+    )
   }
 }

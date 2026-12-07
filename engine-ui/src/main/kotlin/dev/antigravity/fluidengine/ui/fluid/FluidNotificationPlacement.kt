@@ -444,7 +444,8 @@ internal fun Modifier.fluidNotificationBottomArea(state: FluidNotificationHostSt
       val end = min(columnEnd, width - safe.getRight(this, LayoutDirection.Ltr)) - margin
       val innerWidth = (end - start).coerceAtLeast(0)
       val cardWidth = min(innerWidth, FluidNotificationMaxWidth.roundToPx())
-      val cardLeft = at.x + start + (innerWidth - cardWidth) / 2f
+      val cardStart = start + (innerWidth - cardWidth) / 2
+      val cardLeft = at.x + cardStart
       val cardRight = cardLeft + cardWidth
       val systemRoom = max(
         navigation.getBottom(this) + NotificationSystemGap.roundToPx(),
@@ -468,7 +469,7 @@ internal fun Modifier.fluidNotificationBottomArea(state: FluidNotificationHostSt
         .map { (it.top - at.y)..(it.bottom - at.y) }
         .toList()
       val maxHeight = (height - top - systemRoom).coerceAtLeast(0)
-      val placeable = measurable.measure(Constraints(minWidth = innerWidth, maxWidth = innerWidth, minHeight = 0, maxHeight = maxHeight))
+      val placeable = measurable.measure(Constraints.fixedWidth(cardWidth).copy(maxHeight = maxHeight))
       val gap = NotificationAvoidGap.toPx()
       val h = placeable.height
       if (form.expanded) {
@@ -478,7 +479,7 @@ internal fun Modifier.fluidNotificationBottomArea(state: FluidNotificationHostSt
         val y = if (opened.form != FluidNotificationForm.Waiting) opened.bottom.roundToInt() - h
         else min(max(floor - h, top), height - systemRoom - h)
         Snapshot.withoutReadObservation { state.presentation.notification?.id }?.let { state.setWaiting(it, false) }
-        return@layout layout(width, height) { placeable.place(start, y) }
+        return@layout layout(width, height) { placeable.place(cardStart, y) }
       }
       val slot = fluidNotificationBottomSlot(
         top.toFloat(), floor.toFloat(), fields, gap,
@@ -496,7 +497,7 @@ internal fun Modifier.fluidNotificationBottomArea(state: FluidNotificationHostSt
         // In attesa la card non si posa: niente da vedere, da toccare o da leggere con TalkBack finché non ha un posto.
         // Mentre cambia forma la molla dell'altezza la porta alla misura giusta col fondo già al suo posto: se per qualche
         // fotogramma è più alta del tratto, esce in cima, mai sopra il campo.
-        if (!waiting) placeable.place(start, slot.bottom.roundToInt() - h)
+        if (!waiting) placeable.place(cardStart, slot.bottom.roundToInt() - h)
       }
     }
 }

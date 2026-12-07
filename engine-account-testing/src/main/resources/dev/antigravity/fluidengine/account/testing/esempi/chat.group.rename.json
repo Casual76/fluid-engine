@@ -1,7 +1,7 @@
 {
   "method": "chat.group.rename",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "request": {
     "cid": "7Vl0RZfh301tCZwYb1-WfQ",
     "op": "gfJTmCyhOkuZV_E_aIR_5w",

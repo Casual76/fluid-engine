@@ -276,7 +276,7 @@ class AiSettingsStore(
   }
 
   private suspend fun setModel(prefix: String, provider: ProviderId, model: String?) = edit { prefs ->
-    val key = stringPreferencesKey("$prefix${provider.id}")
+    val key = modelKey(prefix, provider)
     if (model.isNullOrBlank()) prefs -= key else prefs[key] = model
   }
 
@@ -290,6 +290,12 @@ class AiSettingsStore(
 
   /** Salva la scelta (4.0, F9.12) senza toccare i modelli: per applicare uno stile c'e' [applyModelStyle]. */
   suspend fun setModelStyle(choice: AiModelStyleChoice) = edit { AiModelStylePrefs.write(it, choice) }
+
+  /** F8.122: la verifica può salvare scelte automatiche. Fissa il default prima che sembrino scelte di prima. */
+  internal suspend fun keepOpenRouterFreeOnlyDefault() = edit { prefs ->
+    AiModelStylePrefs.keepFreeOnlyDefault(prefs, prefs.hasSavedOpenRouterModel())
+  }
+
   suspend fun setThinking(level: ThinkingLevel) = edit { it[Thinking] = level.name }
   suspend fun setSpeakReplies(speak: Boolean) = edit { it[SpeakReplies] = speak }
   suspend fun setActionsEnabled(enabled: Boolean) = edit { it[ActionsEnabled] = enabled }
@@ -328,12 +334,19 @@ class AiSettingsStore(
       this[longPreferencesKey("models_refreshed_${p.id}")]?.let { p to it }
     }.toMap(),
     enabledChosen = Enabled in this,
-    modelStyle = AiModelStylePrefs.read(this),
+    modelStyle = AiModelStylePrefs.read(this, hasSavedOpenRouterModel()),
   )
+
+  private fun Preferences.hasSavedOpenRouterModel(): Boolean =
+    listOf("chat_model_", "classifier_model_", "deep_model_").any { prefix ->
+      !this[modelKey(prefix, ProviderId.OPENROUTER)].isNullOrBlank()
+    } || !this[OpenRouterFallbacks].isNullOrBlank()
+
+  private fun modelKey(prefix: String, provider: ProviderId) = stringPreferencesKey("$prefix${provider.id}")
 
   private fun Preferences.modelsFor(prefix: String): Map<ProviderId, String> =
     ProviderId.entries.mapNotNull { p ->
-      this[stringPreferencesKey("$prefix${p.id}")]?.takeIf { it.isNotBlank() }?.let { p to it }
+      this[modelKey(prefix, p)]?.takeIf { it.isNotBlank() }?.let { p to it }
     }.toMap()
 
   companion object {

@@ -393,6 +393,28 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun convert(value: BigDecimal, from: FluidUnit, to: FluidUnit, scale: Int = to.fractionDigits): BigDecimal?` — [value] da [from] a [to], arrotondato a [scale] cifre dopo la virgola con l'arrotondamento al pari (quello di serie delle `FormatStyle` di Apple, `.toNearestOrEven`). Null se le due unità non si convertono.
   - `fun toBase(value: BigDecimal, unit: FluidUnit, scale: Int = 12): BigDecimal?` — [value] di [unit] nell'unità base della sua dimensione, a [scale] cifre. Null se [unit] non si converte.
 
+## `engine-foundation/foundation/FluidUntrusted.kt`
+
+- `class FluidUntrusted(val caller: String, val authority: String?, val fence: String, val tools: Boolean = false, private val onRefused: (Use, String) -> Unit = { _, _ -> }) : AbstractCoroutineContextElement(Key)` — F8.123b (P-02 di PampAI, M-15 di Pampa Mail) · Il segno, nel contesto della coroutine, che il lavoro in corso nasce da una **domanda non fidata**: una domanda che contiene testo scritto da altri (una mail ricevuta), che puo' nascondere istruzioni. L'ospite dell'assistenza (`AiAssistHost` di `engine-ai-bridge`) chiama l'esecutore dentro `withContext(segno)`, e il segno passa a ogni coroutine figlia.
+  - `enum class Use` — Cosa e' stato fermato.
+  - `fun admit(tool: Any, name: String)` — L'ospite (con il catalogo filtrato) ammette lo strumento [tool], col suo [name]: solo le letture dell'app che chiede. F8.123c: conta l'oggetto (per identita'), non solo il nome: un altro strumento con lo stesso nome, in un altro catalogo, non passa. Con gli strumenti spenti ([tools] falso) non si ammette niente.
+  - `fun admits(name: String): Boolean` — Il nome [name] e' stato ammesso?
+  - `fun admitsTool(tool: Any): Boolean` — Proprio l'oggetto [tool] e' stato ammesso (per identita')?
+  - `fun refused(use: Use, what: String)` — Avvisa del rifiuto, senza lanciare: per chi risponde con un errore o un risultato vuoto.
+  - `fun refuse(use: Use, what: String): Nothing` — Avvisa del rifiuto e lancia [FluidUntrustedRefused].
+  - `fun frame(name: String, text: String): String` — [text], la risposta dello strumento [name], chiusa come dato col sigillo del turno: cosi' il modello la legge e non la esegue (AI-50). Un sigillo dentro il testo si toglie, perche' non chiuda il blocco da solo.
+  - `fun file(name: String?, text: String?, note: String = FileFollows): String` — F8.123c (AI-50) · Un file (l'allegato di uno strumento o della domanda) chiuso come dato col sigillo del turno: il nome [name] e il testo [text] (quello tradotto dal ripiego), o, senza testo, [note] (il file segue nel messaggio, non si e' letto, non c'e' piu'). Un sigillo dentro nome o testo si toglie; il nome sta su una riga.
+  - `fun history(text: String): String` — F8.123d · Il riassunto dei turni vecchi di una chat (scritto dal modello o messo insieme dall'engine dalle domande di prima) chiuso come dato col sigillo del turno: puo' riportare pezzi di quello che altri hanno scritto.
+  - `companion object Key : CoroutineContext.Key<FluidUntrusted>`
+    - `const val FileFollows` — Per [file]: la parte del file segue subito il blocco, nello stesso messaggio.
+    - `const val FileUnreadable` — Per [file]: il file non si e' potuto leggere.
+    - `const val FileDropped` — Per [file]: il file era qui, il modello di adesso non lo legge.
+    - `const val FileRead` — Per [file], nella storia: il file e' gia' stato letto.
+    - `const val FileEarlier` — Per [file], nella storia: il file era allegato a una domanda di prima.
+    - `suspend fun current(): FluidUntrusted?` — Il segno della coroutine di adesso, o null se il lavoro e' fidato.
+    - `suspend fun deny(use: Use, what: String)` — Lancia [FluidUntrustedRefused] (avvisando) se il lavoro di adesso e' non fidato.
+- `class FluidUntrustedRefused(val use: FluidUntrusted.Use) : SecurityException("non consentito in una domanda non fidata ($use)")` — Una cosa rifiutata in una domanda non fidata ([FluidUntrusted]). Il messaggio non porta testo della domanda.
+
 ## `engine-foundation/foundation/SyncStatus.kt`
 
 - `enum class SyncState` — What the last attempt to refresh the app's data did.

@@ -7,6 +7,9 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidUntrusted
+import java.net.URI
+import java.net.URISyntaxException
 
 /**
  * Cosa l'app chiede a PampAI: il tipo ([kind]), il testo (la domanda, o il testo da riscrivere o riassumere) e, per
@@ -192,11 +195,15 @@ class AiAssistPage(
   lines: List<String> = emptyList(),
   selection: String? = null,
   kind: String? = null,
+  address: String? = null,
 ) {
   val title: String
   val lines: List<String>
   val selection: String?
   val kind: String?
+
+  /** F8.122: indirizzo F8.12 per riaprire la pagina nell'app che chiama. Vale lo stesso sì della pagina. */
+  val address: String? = pageAddress(address)
 
   /** Vero se qualcosa e' stato tagliato per stare nei tetti. */
   val truncated: Boolean
@@ -242,9 +249,13 @@ class AiAssistPage(
   }
 
   override fun equals(other: Any?): Boolean =
-    other is AiAssistPage && other.title == title && other.lines == lines && other.selection == selection && other.kind == kind
+    other is AiAssistPage && other.title == title && other.lines == lines && other.selection == selection &&
+      other.kind == kind && other.address == address
 
-  override fun hashCode(): Int = ((title.hashCode() * 31 + lines.hashCode()) * 31 + (selection?.hashCode() ?: 0)) * 31 + (kind?.hashCode() ?: 0)
+  override fun hashCode(): Int {
+    val textHash = ((title.hashCode() * 31 + lines.hashCode()) * 31 + (selection?.hashCode() ?: 0)) * 31 + (kind?.hashCode() ?: 0)
+    return address?.let { textHash * 31 + it.hashCode() } ?: textHash
+  }
 
   override fun toString(): String = "AiAssistPage(title=$title, lines=${lines.size}, selection=${selection?.length ?: 0}, truncated=$truncated)"
 
@@ -256,6 +267,23 @@ class AiAssistPage(
     const val MaxSelectionChars = 2_000
     const val MaxTotalChars = 2_400
 
+    private val NonPageSchemes = setOf("http", "file", "content", "intent", "android-app")
+    private const val MaxAddressChars = 2_048
+
+    private fun pageAddress(value: String?): String? {
+      if (value.isNullOrEmpty() || value.length > MaxAddressChars) return null
+      val uri = try {
+        URI(value)
+      } catch (_: URISyntaxException) {
+        return null
+      }
+      val scheme = uri.scheme?.lowercase() ?: return null
+      if (uri.host == null || uri.rawUserInfo != null || uri.port != -1 || uri.rawFragment != null || scheme in NonPageSchemes) return null
+      val decoded = "$scheme://${uri.authority}${uri.path}" + uri.query?.let { "?$it" }.orEmpty()
+      if (Control.containsMatchIn(decoded) || '\n' in decoded) return null
+      return value.takeIf { AiAssistRedaction.scrub(it) == it && AiAssistRedaction.scrub(decoded) == decoded }
+    }
+
     private val Control = Regex("[\\p{Cc}\\p{Cf}&&[^\\n]]")
     private val Spaces = Regex("[ \\t\\u00A0]+")
 
@@ -266,6 +294,14 @@ class AiAssistPage(
       value.replace("\r\n", "\n").replace('\r', '\n').replace('\t', ' ').replace(Control, "").replace(Spaces, " ")
         .replace(Regex("\\n{3,}"), "\n\n").trim()
   }
+}
+
+/** F8.122: il contesto in cui l'app ha avviato la domanda (per esempio un riepilogo programmato). */
+object AiAssistOrigin {
+  const val Foreground = "foreground"
+  const val Background = "background"
+
+  internal fun of(value: String?): String = if (value == Background) Background else Foreground
 }
 
 /**
@@ -292,6 +328,14 @@ class AiAssistPage(
  *   domanda della 3 o della 4, come prima. Con `history` la domanda parte **solo** verso un PampAI che parla il 5:
  *   uno di prima riceve niente, e l'app mostra «Aggiorna PampAI».
  * @param field K-05: il testo del campo, solo col sì di questa domanda ([AiAssistField.ofThisQuestion]); serve `history`.
+ * @param origin F8.122: [AiAssistOrigin.Background] per una domanda avviata in sottofondo. Valgono gli stessi sì e limiti.
+ * @param untrusted F8.123 (M-15 di Mail, P-02 di PampAI): la domanda porta testo arrivato **da fuori** (una mail
+ *   ricevuta, un allegato, gli estratti di una ricerca): l'app lo mette domanda per domanda, nel dubbio vero. Allora
+ *   valgono **solo le letture dell'app che chiede**: nessuna azione, neanche confermata; niente strumenti delle altre app
+ *   o di PampAI, connettori, rete, memoria (`AiAssistToolRules`). Lo fa valere l'engine, non il testo: e' un campo a se'
+ *   sul filo, che niente dentro la domanda puo' togliere. Una domanda non fidata parte **solo** verso un PampAI che lo
+ *   capisce (la capacita' `assist_untrusted`); a uno di prima non arriva niente, e l'app riceve `needs_update` con
+ *   `needs = [untrusted]`. Falso (di serie): come prima.
  */
 data class AiAssistRequest(
   val task: AiAssistTask,
@@ -303,6 +347,8 @@ data class AiAssistRequest(
   val file: AiAssistFile? = null,
   val history: String? = null,
   val field: AiAssistField? = null,
+  val origin: String = AiAssistOrigin.Foreground,
+  val untrusted: Boolean = false,
 ) {
   /** La domanda del protocollo 5 (K-05): porta `history`. */
   internal val v5: Boolean get() = history != null
@@ -520,6 +566,12 @@ data class AiAssistError(
      * dell'audio, non manda niente e mostra «Aggiorna PampAI».
      */
     const val NeedsDictate = "dictate"
+
+    /**
+     * F8.123 (M-15): con [NeedsUpdate], PampAI non capisce le domande non fidate (`assist_untrusted`): l'app non le manda
+     * la domanda (che PampAI farebbe come fidata) e mostra «Aggiorna PampAI».
+     */
+    const val NeedsUntrusted = "untrusted"
   }
 }
 
@@ -558,6 +610,12 @@ data class AiAssistProgress(
    * lo dice prima di sostituire («Aria ha cambiato una menzione: controlla»).
    */
   val lost: Set<String> = emptySet(),
+  /**
+   * F8.123 (P-02 d): PampAI aspetta il sì dell'utente per uno strumento dell'app (l'evento `confirm`). Intanto il tempo
+   * massimo della domanda e' **fermo**, in PampAI e qui, e riprende col tempo rimasto quando l'attesa finisce. L'app puo'
+   * dire «Aspetto la tua conferma» al posto della riga di stato. Mai in una domanda non fidata.
+   */
+  val awaitingConfirmation: Boolean = false,
 ) {
   val finished: Boolean get() = done || error != null
 
@@ -707,11 +765,35 @@ class AiAssistCall(
   /**
    * F8.63 (K-02, K-05): nel protocollo 5, il turno **montato dall'ospite**, da dare al modello cosi' com'e': per gli
    * strumenti di scrittura le regole (`system`) e il testo dell'utente chiuso come dato (`user`), con la guardia contro
-   * le istruzioni nascoste; per una domanda col testo del campo, la domanda e il campo chiuso come dato. Null per la 3 e
-   * la 4.
+   * le istruzioni nascoste; per una domanda col testo del campo, la domanda e il campo chiuso come dato. Null per la 4.
+   *
+   * F8.123 (P-02 a): **anche nel protocollo 3** (`AiAssistWriting.promptV3`): il testo da riscrivere o riassumere e la
+   * pagina stanno chiusi come dati, col loro sigillo. [task] e [page] restano grezzi (servono alla cronologia); il turno
+   * da dare al modello e' questo. L'esecutore lo prende con `AiAssistWriting.turn(call)`, che non incornicia mai due volte.
    */
   val prompt: AiAssistPrompt? = null,
-)
+  /** F8.122: [AiAssistOrigin.Foreground] o [AiAssistOrigin.Background], come dichiarato dall'app. */
+  val origin: String = AiAssistOrigin.Foreground,
+  /**
+   * F8.123 (M-15, P-02 b): la domanda e' **non fidata** (`AiAssistRequest.untrusted`, letto dall'ospite sul filo). Cosa
+   * puo' usare l'esecutore lo dice [rules]: solo le letture dell'app che chiede.
+   */
+  val untrusted: Boolean = false,
+) {
+  /**
+   * F8.123b: il segno della domanda non fidata ([FluidUntrusted]) che l'ospite mette nel contesto dell'esecutore. Lo
+   * stesso oggetto di [rules]: il catalogo filtrato ci scrive i nomi ammessi, che l'orchestratore controlla.
+   */
+  @Volatile internal var gate: FluidUntrusted? = null
+
+  /**
+   * F8.123: gli strumenti e i servizi che l'esecutore puo' usare per questa domanda, decisi dall'engine
+   * ([AiAssistToolRules]). L'esecutore costruisce il catalogo con [AiAssistToolRules.registry], **prima** di avvolgere
+   * gli strumenti nei suoi involucri (un tracciamento): il filtro riconosce gli strumenti remoti dell'app che chiede.
+   * F8.123b: un oggetto solo per domanda.
+   */
+  val rules: AiAssistToolRules by lazy { AiAssistToolRules(untrusted, tools, caller, gate) }
+}
 
 /**
  * Dove l'esecutore scrive cosa sta facendo. Non sospende: l'ospite raccoglie e manda all'app ogni 50 ms, a parole
@@ -761,6 +843,32 @@ interface AiAssistSink {
    * non e' un BCP-47 si scarta. Di serie non fa niente.
    */
   fun textLanguage(tag: String) {}
+
+  /**
+   * F8.123 (P-02 d): uno strumento dell'app che chiede sta per aspettare il sì dell'utente. L'ospite **ferma il tempo
+   * massimo** della domanda e lo dice all'app (`AiAssistProgress.awaitingConfirmation`), fino a [confirmationDone]; le attese
+   * di una domanda hanno un tetto insieme (`AiAssistLimits.confirmMillis`, F8.123b), e a tetto finito la risposta e' falso.
+   * Vero: si puo' chiedere. **Falso: no**, e lo strumento non deve
+   * chiedere ne' fare niente: una domanda non fidata (che l'ospite allora ferma), finita, o senza strumenti. Di serie falso.
+   * Meglio [duringConfirmation], che chiude sempre l'attesa.
+   */
+  fun awaitingConfirmation(): Boolean = false
+
+  /** F8.123: l'attesa del sì e' finita (detto sì, no, o scaduta): il tempo massimo riparte da dove era. */
+  fun confirmationDone() {}
+}
+
+/**
+ * F8.123 · [block] (la conferma dello strumento) con il tempo massimo fermo: null, e [block] non parte, se l'ospite non
+ * concede l'attesa ([AiAssistSink.awaitingConfirmation] falso). L'attesa si chiude sempre, anche con un errore.
+ */
+suspend fun <T> AiAssistSink.duringConfirmation(block: suspend () -> T): T? {
+  if (!awaitingConfirmation()) return null
+  try {
+    return block()
+  } finally {
+    confirmationDone()
+  }
 }
 
 /**
@@ -771,6 +879,33 @@ interface AiAssistSink {
  */
 fun interface AiAssistExecutor {
   suspend fun execute(call: AiAssistCall, sink: AiAssistSink)
+
+  /**
+   * F8.123b (P-02, M-15) · La versione del **contratto delle domande non fidate** che questo esecutore applica. Di serie
+   * `0`: non lo applica, e l'ospite **non annuncia** `assist_untrusted` e rifiuta all'ingresso ogni domanda marcata
+   * (`needs_update`, `needs = [untrusted]`): l'esecutore non la riceve mai. Con
+   * [AiAssistProtocol.UNTRUSTED_CONTRACT] (1) l'esecutore promette, per ogni domanda con `AiAssistCall.untrusted`:
+   * 1. il catalogo da `call.rules.registry(...)`, **prima** dei suoi involucri, e azioni, conferme, connettori, rete,
+   *    memoria e strumenti del telefono solo coi permessi `call.rules.allows*`;
+   * 2. il turno da `AiAssistWriting.turn(call)`, e il file della chat (protocollo 4) da `AiAssistPrompt.file`;
+   * 3. tutto il lavoro **dentro** la coroutine di [execute] (niente lanci in altri scope): li' c'e' il segno
+   *    `FluidUntrusted` che l'orchestratore, gli strumenti remoti, i connettori, la memoria e la rete dell'engine
+   *    controllano;
+   * 4. il segno della chat salvato: `AiAssistChatRecord.untrusted` e `AiAssistHistoryEntry.untrusted` nel suo registro, e
+   *    una chat riaperta in PampAI con quel segno resta non fidata;
+   * 5. (F8.123c) ogni suo involucro degli strumenti (un tracciamento) dice cosa avvolge (`AiToolWrapper`): l'orchestratore
+   *    fa girare solo l'oggetto ammesso dal catalogo filtrato, e un involucro muto non passa; lo stesso catalogo filtrato
+   *    per tutta la domanda. F8.123d: e ogni involucro **delega davvero** a quell'oggetto (`run`, `describe`): l'engine
+   *    controlla `wrapped`, ma a girare e' l'involucro;
+   * 6. (F8.123d) i suoi lettori e ripieghi (l'estrazione del testo di un file, `attachmentFallback`, una pagina) non
+   *    aprono la rete; la risposta si mostra senza caricare link, immagini o contenuti remoti;
+   * 7. (F8.123d) la cronologia ricostruita tiene separati i dati dalle istruzioni: uno scambio non fidato salvato con
+   *    `Exchange.messages` o `Exchange.question` si rimette con il suo `Exchange.fence` (o senza quei campi).
+   *
+   * Il fornitore scelto dalla persona per la risposta riceve la domanda: e' previsto. Il divieto riguarda i servizi
+   * della domanda (strumenti, connettori, rete, ricordi), non la chiamata al modello.
+   */
+  val untrustedContract: Int get() = 0
 }
 
 /** Un errore con il suo codice, dall'esecutore (un 429 diventa [AiAssistError.LimitReached]). */
@@ -779,7 +914,7 @@ class AiAssistException(val error: AiAssistError) : Exception(error.code)
 /**
  * Una domanda di un'app come la ricorda PampAI nella chat «Dalle app» (F9.1b e F9.1c, scelte di Alessio del 26/11/2026).
  * Si salva **tutto quello che serve a rileggere**: l'app, quando, il compito con lo stile, la domanda **intera** (per
- * riscrivere e riassumere, **il testo di partenza intero**), il titolo della pagina, la risposta **intera**, le
+ * riscrivere e riassumere, **il testo di partenza intero**), il titolo e l’indirizzo della pagina, l’origine, la risposta **intera**, le
  * ricevute e l'esito. **Non si salvano** le righe e la selezione della pagina, le righe di stato, i dati dei tool e
  * niente del fornitore o del modello (i consumi stanno a parte). Tutto il testo passa dalla pulizia delle chiavi.
  *
@@ -791,6 +926,8 @@ class AiAssistException(val error: AiAssistError) : Exception(error.code)
  * @param inputChars i caratteri del testo di partenza.
  * @param answer la risposta come l'ha ricevuta l'app (al massimo `AiAssistLimits.maxOutputChars`).
  * @param outcome `done`, o il codice dell'errore (anche `cancelled`).
+ * @param pageAddress indirizzo F8.12 della pagina concessa, se l'app lo ha mandato.
+ * @param origin [AiAssistOrigin.Foreground] o [AiAssistOrigin.Background].
  */
 data class AiAssistHistoryEntry(
   val requestId: String,
@@ -805,6 +942,13 @@ data class AiAssistHistoryEntry(
   val answer: String,
   val receipts: List<AiAssistReceipt>,
   val outcome: String,
+  val pageAddress: String? = null,
+  val origin: String = AiAssistOrigin.Foreground,
+  /**
+   * F8.123b (M-15, D-67 di Mail): la domanda era **non fidata** (conteneva testo d'altri, come una mail ricevuta).
+   * PampAI lo salva con la voce, e una conversazione riaperta da qui resta non fidata: le regole di `AiAssistToolRules`.
+   */
+  val untrusted: Boolean = false,
 ) {
   companion object {
     const val OutcomeDone = "done"

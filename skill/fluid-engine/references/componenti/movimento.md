@@ -306,19 +306,26 @@ Modifier.fluidRowPressable(
 )
 ```
 
-**Comportamento.** Velo `onSurface` a 0,07 (`highlightColor`). Dalla F8.109 (M-116 di Pampa Mail) si comporta come le
-celle di iOS:
-- **aspetta un attimo prima di accendersi**: 50 ms dopo la pressione (`FluidRowHighlightDelayMillis`), che in una lista
-  che scorre si sommano ai 100 ms con cui la lista dice «premuto» (il `tapTimeout` di Android): circa 150 ms, come il
-  `delaysContentTouches` di iOS. Un dito che parte a scorrere prima non la accende;
+**Comportamento.** Velo `onSurface` a 0,07 (`highlightColor`). Dalla F8.109 (M-116 di Pampa Mail) e F8.129 (M-126,
+M-138) si comporta come le celle di iOS:
+- **aspetta un attimo e controlla che il dito sia fermo prima di accendersi**: 50 ms dopo la pressione
+  (`FluidRowHighlightDelayMillis`), che in una lista che scorre si sommano ai 100 ms con cui la lista dice «premuto»
+  (il `tapTimeout` di Android): circa 150 ms, come il `delaysContentTouches` di iOS. In più (F8.129, M-126), un
+  osservatore leggero nel passaggio *Initial* verifica che il dito sia rimasto entro il 20% dello slop
+  (`FluidRowStillSlopFraction`, `fluidRowFingerStill`): anche uno scorrimento lento a 120 Hz che parte subito e non ha
+  ancora superato lo slop pieno a 150 ms non accende la tinta;
 - **si spegne subito se il dito scorre** (la pressione annullata). Prima si accendeva appena la lista diceva «premuto» e,
   se il dito poi scorreva, sfumava in 260 ms sotto la lista che già si muoveva: un lampo grigio all'inizio di ogni
   scorrimento (G0-33 di Mail, il residuo del suo R1, chiuso in F8.39 per la riga gonfia: «la riga non si evidenzia se
-  si scorre»);
-- **un tocco breve la accende comunque**: al rilascio la riga si accende piena e scende con `fadeOut(260)`
-  (`FluidRowHighlightFadeMillis`), anche se il dito è stato giù meno dell'attesa. Così un tap rapido non sembra un lampo:
-  il velo resta visibile almeno quanto la dissolvenza. Prima, a un tocco più corto dei 100 ms della lista, «premuto» e
-  «rilasciato» arrivavano insieme e la riga poteva non accendersi affatto;
+  si scorre»). Su una `FluidListRow` con `contextActions` (F8.129, M-126 e M-138) anche il bagliore e il gonfiore del
+  click lungo (`contextMenuAnchor`) aspettano 80 ms col dito fermo, non aspettano l'arrivo della molla al rilascio
+  (`waitsForArrival = false`) e si azzerano all'istante su `cancel()`: così né lo scorrimento a 120 Hz né un tocco
+  normale su tablet scuro gonfiano la riga fuori dai lati della card;
+- **un tocco breve la accende comunque**: al rilascio (`PressInteraction.Release`, senza filtro di fermezza) la riga si
+  accende piena e scende con `fadeOut(260)` (`FluidRowHighlightFadeMillis`), anche se il dito è stato giù meno
+  dell'attesa. Così un tap rapido non sembra un lampo: il velo resta visibile almeno quanto la dissolvenza. Prima, a un
+  tocco più corto dei 100 ms della lista, «premuto» e «rilasciato» arrivavano insieme e la riga poteva non accendersi
+  affatto;
 - un dito tenuto fermo la accende e la tiene accesa finché resta giù (il click lungo la trova accesa).
 
 Con un mouse o un trackpad la riga

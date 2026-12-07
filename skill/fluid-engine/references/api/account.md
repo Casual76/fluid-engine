@@ -104,6 +104,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun mail(facade: PampaChats = chats, disk: ProvaMail.Disk = ProvaMail.Disk()): ProvaMail` — Una piccola Mail di prova sopra [facade], col suo disco [disk] (che dura quando Mail riparte).
   - `fun violations(): List<String>` — I difetti di forma visti finora: risposte fuori schema, campi vietati, risposte sopra il tetto. Devono essere zero.
   - `fun expectFutureKind(kind: String)` — Una voce con questo `kind` inventato entrerà apposta nella coda: lo schema chiuso la lascia passare.
+  - `fun skip(code: String): String?` — F8.126 · Il motivo per cui lo Store sotto prova **salta** lo scenario [code] (`B07`, `E04`, …), o `null` se lo fa girare. Serve al gestore vero (M-20), che arriva a passi: ogni scenario saltato ha il suo motivo scritto, e l'elenco si accorcia a ogni passo. Il motore finto non ne salta nessuno.
+  - `fun skipExample(method: String): String?` — F8.126b · Il motivo per cui lo Store sotto prova salta l'**esempio** del metodo [method] in `E04` (che prova tutti gli altri), o `null` se lo prova. Così uno scenario non si salta intero per un metodo solo. Il motore finto non ne salta nessuno.
 - `class FakeChatHarness(override val capabilities: Set<String> = AccountChatCapabilities.ALL.toSet(), seed: Long = 47L, wrap: (AccountTransport) -> AccountTransport = { it }) : ChatContractHarness` — Il corredo sopra il **motore finto**: lo Store finto, un cliente dell'account vero ([PampaAccountClient]) col trasporto che controlla ogni risposta (schema chiuso, campi vietati), e la facciata vera. Gli avvisi del finto vanno al cliente (`onChanged`), come quelli dello Store vero.
   - `val store`
 - `class CheckingTransport(private val inner: AccountTransport, private val problems: MutableList<String>, private val futureKinds: Set<String> = emptySet()) : AccountTransport` — Un trasporto che passa le chiamate allo Store e **controlla ogni risposta** dei metodi `chat.*`: lo schema chiuso del metodo e la prova dei campi vietati. Lo stesso controllo, sopra il gestore vero, è la prova F7.C di § 1.6.
@@ -151,18 +153,66 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-account-testing/account/testing/ChatMoreContracts.kt`
 
-- `abstract class ChatGroupsContract : ChatContractTest()` — **Il corredo del contratto, i gruppi** (capacità `chat.groups`, P13). **PROVVISORIO** (D-75): segue il § 3.8 della v3 (il titolare sul telefono), che si riscrive con la fila dei cambiamenti sul server. Mail non costruisce le pagine dei gruppi prima della rilettura; questi scenari si riscrivono con lei.
+- `abstract class ChatGroupsContract : ChatContractTest()` — **Il corredo del contratto, i gruppi** (capacità `chat.groups`, P13; § 3.8 corretto fino a F7.1i, M-121). Niente titolare: ogni amministratore fa i gesti da sé, il creatore è protetto, chi è tolto ha 7 giorni per tornare. Gli scenari parlano con la facciata e con la scena, così il gestore vero (M-20 con M-26) li fa girare uguali.
   - `fun `G01 eventi in ordine di rev, uno stato vecchio si ignora`()`
-  - `fun `G02 una proposta con il suo esito - proposta, poi fatta o rifiutata`()`
-  - `fun `G03 dopo removed più niente da quel gruppo`()`
-  - `fun `G04 gestione ferma - paused, e i gesti restano proposte`()`
-  - `fun `G05 un gesto ripetuto sul suo op non si fa due volte`()`
-  - `fun `G06 chi chiede di entrare, a pagine, e l'ammissione`()`
+  - `fun `G02 ogni gesto ha il suo esito - pending, il fatto con op, done`()`
+  - `fun `G03 tolto - fuori dall'elenco attivo, poi restored coi messaggi tenuti`()`
+  - `val me`
+  - `val marco`
   - `val gcid`
-  - `val ids`
-  - `val first`
-  - `val second`
-- `fun `G07 inviti, QR e uscita`()`
+  - `val items`
+  - `val removed`
+  - `val until`
+  - `val back`
+- `fun `G04 alla scadenza removed senza until, poi più niente e mai restored`()`
+- `fun `G05 un gesto ripetuto sul suo op non si fa due volte`()`
+- `fun `G06 chi chiede di entrare, a pagine, e l'ammissione`()`
+- `val gcid`
+- `val ids`
+- `val first`
+- `val second`
+- `fun `G07 inviti, QR e uscita, poi più niente`()`
+- `fun `G08 la rubrica dei gruppi - iAdmin, managing, protetto, membri in ordine d'ingresso`()`
+- `val me`
+- `val marco`
+- `val luca`
+- `val gcid`
+- `val join`
+- `val g`
+- `val guest`
+- `fun `G09 il protetto non si toglie, e la protezione si passa solo da lui`()`
+- `fun `G10 io protetto passo la protezione, e spenta non si riaccende`()`
+- `fun `G11 l'undicesimo amministratore - too_many`()`
+- `val nine`
+- `val other`
+- `val gcid`
+- `fun `G12 la rinuncia con soli amministratori gone - last_admin`()`
+- `fun `G13 il passaggio della protezione mentre un altro agisce - stale e protected`()`
+- `fun `G14 il ruolo tolto mentre il gesto aspetta - refused con not_admin`()`
+- `fun `G15 conflict - fino a 5 volte si rifà, poi refused`()`
+- `fun `G16 l'esito che non si sa - unknown, e senza rete per 7 giorni expired`()`
+- `val a`
+- `val b`
+- `val lost`
+- `val late`
+- `val refused`
+- `fun `G17 l'uscita provvisoria resta provvisoria dopo un riavvio e un ripristino della rubrica`()`
+- `val gcid`
+- `val until`
+- `fun `G18 chi entra e riceve il no - integrity con join toglie il gruppo`()`
+- `fun `G19 il protetto rifà la sua riga e sa chi l'ha guastata`()`
+- `val mara`
+- `val bea`
+- `val gcid`
+- `val token`
+- `fun `G20 il server non mi vede amministratore - why server, i gesti aspettano`()`
+- `fun `G21 la ripresa dopo una lunga assenza - changed, conferma, o la base buttata`()`
+- `fun `G22 Nomina e passa - il protetto unico amministratore esce con un atto solo`()`
+- `fun `G23 paused e resumed, managing coerente con l'ultimo evento`()`
+- `val gcid`
+- `val managing`
+- `fun `G24 integrity - act con who, stuck non ferma, forked sì`()`
+- `fun `G25 la chiave da cambiare - why rotation`()`
 - `abstract class ChatLiveContract : ChatContractTest()` — **Il corredo del contratto, «sta scrivendo» e «in linea»** (capacità `chat.live`, P15 di § 8.1, § 3.6).
   - `fun `L01 in linea spento - né domande né risposte, e non vedo gli altri`()`
   - `fun `L02 fine toglie subito`()`
@@ -198,12 +248,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun advanceSeconds(s: Long)`
   - `fun advanceHours(h: Long)`
   - `fun advanceDays(d: Long)`
+  - `fun onTick(listener: () -> Unit)` — Chi vuole sapere quando l'orologio va avanti (lo Store sotto prova fa scadere quello che deve).
   - `companion object`
     - `const val START` — Il 30 novembre 2026, a mezzogiorno UTC: un'ora fissa, così ogni corsa dà gli stessi numeri.
     - `const val DAY`
 - `class ChatGate` — Un cancello per tenere ferma una chiamata finché la prova non lo apre (due chiamate insieme, risposte lente).
   - `fun open()`
   - `fun awaitEntered(seconds: Long = 5): Boolean` — Aspetta che una chiamata sia arrivata al cancello (al più [seconds]).
+  - `fun pass()` — La chiamata arriva al cancello e aspetta che la prova lo apra. La chiama lo Store sotto prova nel punto del guasto (F8.126: pubblica, perché anche il gestore vero di un altro modulo ci passa).
 - `enum class FaultPoint` — Dove si mette un guasto in una chiamata (M-47, punto 4).
 - `sealed interface FaultAction` — Che cosa succede nel punto del guasto.
   - `data object Crash : FaultAction` — Lo Store cade: la chiamata finisce senza risposta (`Failed`) e il finto riparte tenendo il disco.
@@ -233,7 +285,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun notAllowed(on: Boolean)` — La tabella delle app non dà la capacità a questo pacchetto: `not_allowed`.
   - `fun addContact(name: String, verified: Boolean = false): String` — Un contatto nuovo: ridà il suo `pid`.
   - `fun cidOf(pid: String): String` — La conversazione a due con [pid].
-  - `fun addGroup(name: String, members: List<String>, holderIsMe: Boolean = true): String` — Un gruppo coi miei contatti [members] (provvisorio): ridà il `cid`. [holderIsMe]: il titolare sono io.
+  - `fun addGroup(name: String, members: List<String>, iAmAdmin: Boolean = true, otherAdmins: List<String> = emptyList(), protectedPid: String? = ChatRef.ME): String` — Un gruppo coi miei contatti [members] (§ 3.8): ridà il `cid`. [iAmAdmin]: sono amministratore; [otherAdmins]: gli altri amministratori (fra i [members]). [protectedPid] è il protetto: [ChatRef.ME] (di serie) vuol dire il creatore, cioè io se sono amministratore, altrimenti il primo degli altri; `null` = protezione spenta. Senza me né altri amministratori, il primo dei [members] lo è.
   - `fun incoming(cid: String, from: String, text: String, at: Long? = null, mid: String? = null, re: ChatQuote? = null): String` — Un messaggio in arrivo da [from] in [cid]: ridà il `mid`. [at] è l'ora di chi scrive.
   - `fun incomingFromMe(cid: String, text: String, mid: String? = null): String` — Un mio messaggio scritto su un altro mio dispositivo (`from: "me"`).
   - `fun incomingFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, sealedWith: String? = null): String` — Un file in arrivo: lo Store lo scaricherà con `chat.file.fetch`. Ridà il `mid`.
@@ -267,11 +319,25 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun gone(pid: String)` — [pid] ha lasciato Pampa: le consegne a lui falliscono per sempre (`gone`).
   - `fun loseOutbox()` — Lo Store perde le buste della coda in uscita (ucciso dopo «in coda»).
   - `fun groupEvent(cid: String, event: String, rev: Long, who: String? = null, target: String? = null, name: String? = null)` — Un fatto del gruppo con la revisione [rev]: uno stato più vecchio di quello che c'è si ignora.
-  - `fun removedFromGroup(cid: String)` — Mi tolgono dal gruppo: dopo, più niente da quel gruppo.
-  - `fun holderDecides(cid: String, op: String, accept: Boolean)` — Il titolare decide una proposta [op].
-  - `fun groupPaused(cid: String, paused: Boolean)` — La gestione del gruppo si ferma (decisione 5) o riparte.
+  - `fun removedFromGroup(cid: String)` — Mi tolgono dal gruppo (un altro amministratore): voce `removed` con `until`, l'uscita è da confermare per 7 giorni e le voci del gruppo stanno da parte. Alla scadenza un secondo `removed` senza `until`: fuori per sempre.
+  - `fun restoredToGroup(cid: String)` — L'atto che mi toglieva non vale: voce `restored`, il gruppo torna coi messaggi tenuti da parte. Dopo la scadenza, niente.
+  - `fun groupPaused(cid: String, paused: Boolean)` — La gestione aspetta un amministratore (`paused`, `managing.why: "admins"`) o riparte (`resumed`).
   - `fun removeMember(cid: String, pid: String)` — Un membro viene tolto (da un altro amministratore).
   - `fun joinRequest(cid: String, name: String): String` — Qualcuno chiede di entrare: ridà il `joinId`.
+  - `fun setAdmin(cid: String, pid: String, on: Boolean)` — Un altro amministratore nomina o toglie [pid] ([ChatRef.ME] per me). Al protetto il ruolo lo toglie solo lui.
+  - `fun passProtection(cid: String, to: String?)` — Il protetto passa la protezione a [to] (che diventa amministratore), o la spegne con `null`.
+  - `fun serverSeesMeAdmin(cid: String, on: Boolean)` — Il server mi vede amministratore, o no (§ 3.8 punto 3 bis): `integrity` `server`, i gesti aspettano.
+  - `fun groupConflicts(cid: String, times: Int)` — I prossimi [times] tentativi di scrivere nella fila trovano un conflitto: a 5 di fila il gesto è `refused` `conflict`.
+  - `fun tokenSpoiled(cid: String, by: String, row: String)` — [by] rifà la riga di gettone di [row] ([ChatRef.ME] = la mia): solo io, per la mia riga, ho la voce con `who`.
+  - `fun actRejected(cid: String, by: String)` — Un atto di [by] che non torna, visto da tutti: `integrity` `act` con `who`.
+  - `fun groupSplit(cid: String, proven: Boolean)` — Due file: [proven] le prova (`forked`, la gestione si ferma), altrimenti la fila non si aggiorna (`stuck`).
+  - `fun rotationPending(cid: String, on: Boolean)` — La chiave aspetta di essere cambiata dopo l'uscita di un amministratore (`managing.why: "rotation"`).
+  - `fun groupChanged(cid: String)` — La ripresa dopo una lunga assenza (via (B), § 3.8 punto 17 bis): `changed`, lo stato è da confermare.
+  - `fun groupConfirmed(cid: String)` — Lo stato da confermare è confermato: la gestione riparte (`resumed`), i gesti partono.
+  - `fun groupBaseDiscarded(cid: String)` — La base della ripresa si butta: `integrity` `act`, di nuovo `changed`, e lo stato riletto dalla fila.
+  - `fun joinedGroup(name: String, members: List<String>, admins: List<String>, confirm: Boolean): String` — Sono entrato in un gruppo di [admins] (fra i [members]): voce `joined`; con [confirm] lo stato è da confermare. Ridà il `cid`.
+  - `fun joinRefused(cid: String)` — Il mio ingresso non è valido (§ 3.8 punto 8): `integrity` `join`, il gruppo esce dalla rubrica.
+  - `fun filaLost(cid: String)` — La fila del gruppo non si legge più: un gesto che aspetta finirà `refused` con `unknown`.
   - `fun peerProposesSeal(cid: String, word: String): String` — L'altra persona propone il sigillo con [word]: ridà `s`.
   - `fun peerAcceptsSeal(cid: String, word: String, lost: Boolean = false)` — L'altra persona scrive la stessa parola della mia proposta; con [lost] il suo `sigillo-ok` si perde.
   - `fun bothProposeSeal(cid: String, myWord: String, peerWord: String): String` — Le due persone propongono insieme: resta quella col nome più piccolo. Ridà il `s` che resta.
@@ -293,6 +359,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val wipeOrders: List<String>` — Gli ordini di cancellazione che lo Store tiene ancora.
   - `val pending: Int` — Le voci nella coda di Mail.
   - `val sealLog: List<String>` — I `sigillo-ok` mandati e le proposte rimandate (`ok:<s>`, `proposta:<s>`).
+  - `val groupActs: List<String>` — Gli atti di gruppo scritti nella fila, uno per riga: `<cid>|<cosa>` (`renamed:`, `admin:<pid>`, `nomina:<pid>, protezione:<pid>,esce` per «Nomina e passa», `gettone:<pid>` per la riga rifatta).
 
 ## `engine-account-testing/account/testing/ChatShapes.kt`
 
@@ -711,6 +778,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun hello(o: JsonObject): ChatHello`
   - `fun settings(o: JsonObject): ChatSettings`
   - `fun contacts(o: JsonObject): ChatContactsPage`
+  - `fun managing(o: JsonObject): ChatManaging` — `managing` di un gruppo: lo stato è chiuso; un `why` che la facciata non conosce è [ChatManagingWhy.OTHER].
   - `fun page(o: JsonObject): ChatPage`
   - `fun ack(o: JsonObject): ChatAck`
   - `fun sendResult(o: JsonObject): ChatSendResult`
@@ -770,7 +838,16 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class ChatContactsPage(val version: Long, val notModified: Boolean, val people: List<ChatPerson>, val groups: List<ChatGroup>, val requests: Int, val after: String?)` — Una pagina della rubrica per Mail (§ 1.5). [after] non nullo vuol dire «c'è un'altra pagina»: si ridà ad `after`.
   - `val more: Boolean get()`
 - `data class ChatPerson(val pid: String, val name: String, val initials: String, val mineral: String?, val verified: Boolean, val how: String?, val notice: String?, val blockedByMe: Boolean, val sealed: Boolean)` — Una persona per Mail: nome, minerale, verifica e blocchi. Niente codice `PMP-`, niente casella, niente chiavi.
-- `data class ChatGroup(val cid: String, val name: String, val holder: String?, val admins: List<String>, val members: List<ChatMember>, val rev: Long, val managing: Boolean)` — Un gruppo per Mail. **Provvisorio** (D-75).
+- `data class ChatGroup(val cid: String, val name: String, val admins: List<String>, val members: List<ChatMember>, val rev: Long, val iAdmin: Boolean, val managing: ChatManaging, val protectedPid: String? = null, val removedUntil: Long? = null)` — Un gruppo per Mail (§ 1.5, `chat.contacts`; § 3.8, forme fissate da F7.1g a F7.1i, M-121). [members] sono in ordine d'ingresso, il più vecchio prima. Niente titolare: ogni amministratore fa i gesti da sé.
+- `data class ChatManaging(val state: ChatManagingState, val since: Long? = null, val why: ChatManagingWhy? = null)` — Lo stato della gestione di un gruppo (`managing`, § 1.5; fissato in F7.1g, `confirm` da F7.1i).
+  - `companion object`
+    - `val OK`
+- `enum class ChatManagingState(val wire: String)`
+  - `companion object`
+    - `fun of(wire: String?): ChatManagingState?`
+- `enum class ChatManagingWhy(val wire: String)`
+  - `companion object`
+    - `fun of(wire: String): ChatManagingWhy`
 - `data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long)`
 - `data class ChatPage(val queue: String, val items: List<ChatItem>, val more: Boolean)` — Una pagina della coda di Mail (§ 1.5): le voci più vecchie non ancora confermate, in ordine di `seq`.
   - `val lastSeq: Long? get()` — Il `seq` più alto della pagina: è quello da confermare con `chat.ack`.
@@ -794,7 +871,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class Status(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val mid: String, val state: ChatDeliveryState, val reason: String?, val until: Long?, val to: ChatDeliveryCount?) : ChatItem` — Com'è andato un mio invio. Per i gruppi c'è [to]; per `waiting` e `failed` il motivo.
   - `data class Receipt(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val by: String, val mids: List<String>) : ChatItem` — Qualcuno ha letto: [mids] sono **miei** messaggi.
   - `data class Read(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val refs: List<ChatRef>) : ChatItem` — Ho letto io su un altro dispositivo: toglie solo le notifiche dei messaggi che copre.
-  - `data class Group(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val who: String?, val target: String?, val name: String?, val rev: Long?) : ChatItem` — Un fatto di un gruppo. **Provvisorio** (D-75): gli eventi si rivedono con la riscrittura del § 3.8.
+  - `data class Group(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val who: String?, val target: String?, val name: String?, val rev: Long?, val op: String? = null, val why: String? = null, val what: String? = null, val until: Long? = null) : ChatItem` — Un fatto di un gruppo (§ 1.6; § 3.8, M-121). [event] è una parola di [ChatWire.GroupEvent]; [op] c'è quando il fatto viene da un mio gesto; [why] è il motivo di `refused` ([ChatWire.GroupRefused]); [what] dice cosa non torna in `integrity` ([ChatWire.GroupIntegrity]); [until] c'è in `removed` quando sono io il tolto e l'uscita è da confermare.
   - `data class Seal(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val s: String, val sd: String?) : ChatItem` — Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup.
   - `data class Notice(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val what: String) : ChatItem` — Una riga di servizio nella conversazione (`readded`: «Vi siete aggiunti di nuovo»).
   - `data class Gap(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val causes: List<String>, val fromSeq: Long?, val toSeq: Long?, val from: Long?, val to: Long?, val cids: List<String>, val lost: Int?) : ChatItem` — Qualcosa è andato perso **davvero** (§ 1.6). [lost] solo se lo Store lo sa: mai un numero inventato.
@@ -825,7 +902,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun of(wire: String?): ChatFileState`
 - `enum class ChatFileCancel(val wire: String)` — La risposta di `chat.file.cancel`.
 - `data class ChatFileProgress(val ref: ChatRef, val state: ChatFileState, val done: Long, val total: Long)`
-- `enum class ChatGroupChange(val wire: String)` — L'esito di un gesto di gestione (**provvisorio**, D-75): proposto al titolare, o già fatto.
+- `enum class ChatGroupChange(val wire: String)` — L'esito di un gesto di gestione (§ 1.5): [PENDING] è nella coda della fila e l'esito arriva con le voci `done` o `refused` dello stesso `op`; [DONE] è già fatto (o non c'era niente da fare).
   - `companion object`
     - `fun of(wire: String?): ChatGroupChange?`
 - `data class ChatJoinRequest(val joinId: String, val name: String, val mineral: String?, val at: Long)`
@@ -864,7 +941,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val FILE_OPEN`
   - `const val FILE_DONE`
   - `const val FILE_STATUS`
-  - `const val GROUP_CREATE` — I gruppi sono **provvisori** (D-75): si rivedono con la riscrittura del § 3.8.
+  - `const val GROUP_CREATE` — I gruppi (§ 3.8, forme fissate da F7.1g a F7.1i; M-121, F8.125). Niente più titolare: via `chat.group.holder`.
   - `const val GROUP_INVITE`
   - `const val GROUP_QR`
   - `const val GROUP_JOIN`
@@ -872,7 +949,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val GROUP_APPROVE`
   - `const val GROUP_REMOVE`
   - `const val GROUP_ADMIN`
-  - `const val GROUP_HOLDER`
+  - `const val GROUP_PROTECT` — Passa la protezione a un altro amministratore, o la spegne (`pid: null`): solo il protetto (F7.1f).
   - `const val GROUP_RENAME`
   - `const val GROUP_LEAVE`
   - `const val TYPING`
@@ -899,6 +976,42 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val NOTICE`
     - `const val GAP`
     - `const val UNKNOWN`
+    - `val ALL`
+  - `object GroupEvent` — Gli eventi della voce `group` (§ 1.6; rivisti da F7.1e a F7.1i, M-121).
+    - `const val CREATED`
+    - `const val JOINED`
+    - `const val ADDED`
+    - `const val REMOVED` — Quando sono io il tolto, porta `until` finché l'uscita è da confermare; alla scadenza ne arriva un secondo senza.
+    - `const val LEFT`
+    - `const val RENAMED`
+    - `const val ADMIN`
+    - `const val PROTECTED` — La protezione è passata a `target`, o si è spenta se `target` manca.
+    - `const val RESTORED` — Ero stato tolto, ma l'atto non vale: il gruppo torna coi messaggi tenuti da parte. Solo dopo un `removed` con `until`.
+    - `const val PENDING` — I miei gesti, con `op`.
+    - `const val DONE`
+    - `const val REFUSED`
+    - `const val PAUSED` — La gestione aspetta un amministratore, o riparte.
+    - `const val RESUMED`
+    - `const val INTEGRITY`
+    - `const val CHANGED` — «Questo gruppo è cambiato mentre eri via»: lo stato è da confermare (`managing.why: "confirm"`).
+    - `val ALL`
+  - `object GroupRefused` — I motivi di `refused` (il campo `why` della voce `group`).
+    - `const val NOT_ADMIN`
+    - `const val LAST_ADMIN`
+    - `const val PROTECTED`
+    - `const val EXPIRED` — Dopo 7 giorni senza che il gesto potesse partire.
+    - `const val CONFLICT` — Cinque conflitti di fila.
+    - `const val STALE` — Il gruppo, nel frattempo, ha reso il gesto senza senso: niente «Riprova».
+    - `const val BAD_REQUEST`
+    - `const val UNKNOWN` — L'esito non si può più sapere: «Non so se la modifica è stata fatta: guarda il gruppo».
+    - `val ALL`
+  - `object GroupIntegrity` — Cosa non torna in `integrity` (il campo `what` della voce `group`).
+    - `const val ACT` — Un atto che non torna (con `who`: la prova la vedono tutti).
+    - `const val TOKEN` — La mia riga di gettone rifatta (con `who` solo nella voce di chi ha la riga).
+    - `const val FORKED` — Due file provate: la gestione si ferma.
+    - `const val STUCK` — La fila non si aggiorna.
+    - `const val SERVER` — Il server non mi fa gestire.
+    - `const val JOIN` — Il mio ingresso non è valido: il gruppo si toglie, e lo chiedo di nuovo.
     - `val ALL`
   - `object Body` — I tipi del corpo di un messaggio per Mail (la colonna «Mail riceve» di § 1.6), nel campo `t` di `body`.
     - `const val TEXT`
@@ -951,17 +1064,17 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun fileStatus(refs: List<ChatRef>): ChatResult<List<ChatFileProgress>>`
   - `suspend fun <R> write(ticket: ChatTicket, block: (OutputStream) -> R): ChatResult<R>` — Scrive nel flusso di un biglietto (un file da mandare, un pezzo della copia della Chat). Chiudere vuol dire «finito». Un flusso rotto (il sì tolto, un biglietto già usato o scaduto, un guasto) è [ChatRefusal.STREAM_BROKEN]: si rifà `prepare` (o `put`) per un tentativo nuovo.
   - `suspend fun <R> read(ticket: ChatTicket, block: (InputStream) -> R): ChatResult<R>` — Legge dal flusso di un biglietto. Un flusso che lo Store chiude per un errore lancia in fondo, e il risultato è [ChatRefusal.STREAM_BROKEN]: il file è incompleto, Mail lo butta e chiede un biglietto nuovo.
-  - `suspend fun groupCreate(op: String, name: String): ChatResult<String>` — **Provvisorio** (D-75). Crea un gruppo; [op] è il nome del gesto, scelto da Mail: ripetuto, non crea un secondo gruppo.
-  - `suspend fun groupInvite(cid: String, pids: List<String>): ChatResult<Unit>` — **Provvisorio**. Invita dei contatti: parte un invito nella conversazione a due con ciascuno.
-  - `suspend fun groupQr(cid: String): ChatResult<String>` — **Provvisorio**. Il testo del QR del gruppo, valido 24 ore.
-  - `suspend fun groupJoin(qr: String? = null, invite: String? = null): ChatResult<Unit>` — **Provvisorio**. Chiede di entrare, col testo di un QR o con l'[invite] opaco di un invito ricevuto.
-  - `suspend fun groupPending(cid: String, after: String? = null): ChatResult<ChatJoinPage>` — **Provvisorio**. Chi ha chiesto di entrare, a pagine.
-  - `suspend fun groupApprove(cid: String, op: String, joinIds: List<String>): ChatResult<ChatGroupChange>` — **Provvisorio**. Ogni gesto di gestione è una proposta con un nome [op]: ripetuta, non si fa due volte.
+  - `suspend fun groupCreate(op: String, name: String): ChatResult<String>` — Crea un gruppo; [op] è il nome del gesto, scelto da Mail: ripetuto, non crea un secondo gruppo.
+  - `suspend fun groupInvite(cid: String, pids: List<String>): ChatResult<Unit>` — Invita dei contatti: parte un invito nella conversazione a due con ciascuno.
+  - `suspend fun groupQr(cid: String): ChatResult<String>` — Il testo del QR del gruppo, valido 24 ore.
+  - `suspend fun groupJoin(qr: String? = null, invite: String? = null): ChatResult<Unit>` — Chiede di entrare, col testo di un QR o con l'[invite] opaco di un invito ricevuto.
+  - `suspend fun groupPending(cid: String, after: String? = null): ChatResult<ChatJoinPage>` — Chi ha chiesto di entrare, a pagine (anche le richieste inoltrate dagli altri amministratori).
+  - `suspend fun groupApprove(cid: String, op: String, joinIds: List<String>): ChatResult<ChatGroupChange>` — I gesti di gestione (§ 1.5): **ogni amministratore** li fa da sé, col nome [op] scelto da Mail (ripetuto con lo stesso corpo, non si fa due volte). Rispondono [ChatGroupChange.PENDING] (l'esito arriva con le voci `done` o `refused` dello stesso `op`) o [ChatGroupChange.DONE]; i «no» subito sono [ChatRefusal.NOT_ADMIN], [ChatRefusal.PROTECTED], [ChatRefusal.TOO_MANY], [ChatRefusal.LAST_ADMIN].
   - `suspend fun groupRemove(cid: String, op: String, pids: List<String>): ChatResult<ChatGroupChange>`
   - `suspend fun groupAdmin(cid: String, op: String, pid: String, on: Boolean): ChatResult<ChatGroupChange>`
-  - `suspend fun groupHolder(cid: String, op: String, pid: String): ChatResult<ChatGroupChange>`
+  - `suspend fun groupProtect(cid: String, op: String, pid: String?): ChatResult<ChatGroupChange>` — Passa la protezione all'amministratore [pid], o la spegne con `null` (F7.1f). Solo il protetto: altrimenti, o con la protezione già spenta, [ChatRefusal.PROTECTED]; un [pid] che non è amministratore è [ChatRefusal.BAD_REQUEST].
   - `suspend fun groupRename(cid: String, op: String, name: String): ChatResult<ChatGroupChange>`
-  - `suspend fun groupLeave(cid: String): ChatResult<Unit>`
+  - `suspend fun groupLeave(cid: String, successor: String? = null): ChatResult<Unit>` — Esce dal gruppo: da subito fuori su questo telefono. [successor] è il successore scelto (F7.1g): se chi esce è l'ultimo amministratore (o restano solo amministratori `gone`), l'atto lo nomina; se chi esce è il protetto, col [successor] nomina, passaggio della protezione e uscita stanno in un atto solo («Nomina e passa», § 3.8 punto 4 bis).
   - `suspend fun typing(cid: String, on: Boolean): ChatResult<Unit>` — Sto scrivendo in [cid] (o ho smesso). Vale solo con la zona agganciata e quella conversazione a fuoco (§ 3.6).
   - `suspend fun live(): ChatResult<ChatLive>` — Chi sta scrivendo e chi è in linea **adesso**: cose che stanno solo in memoria nello Store.
   - `suspend fun sealBegin(cid: String, word: String): ChatResult<ChatSealStart>` — Comincia il rito della parola (§ 3.9). Mail passa la parola allo Store e **la dimentica**: non la scrive in nessun log, e nemmeno la facciata.

@@ -50,7 +50,9 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Il menu contestuale dal lato di chi lo apre: il controller, l'ancora che registra la riga e il
@@ -334,14 +336,18 @@ internal fun Modifier.contextMenuAnchor(
   // was even received — and half a second of nothing is how long it takes to decide a control
   // is broken and lift your finger off it.
   val onDark = GlassDefaults.isDarkSurface()
-  val highlight = remember(scope, reducedMotion, onDark, controller) {
+  val highlight = remember(scope, reducedMotion, onDark, controller, listRow) {
     GlassTouchHighlight(
       animationScope = scope,
       // Il bagliore è esterno alla registrazione: durante lo scambio altrimenti disegna ancora
       // la tessera ferma sotto lo scrim, anche quando il suo drawContent è già nascosto.
       strength = { if (reducedMotion || (controller.entry.lifted && controller.lift.preview != null)) 0f else 1f },
       onDarkSurface = onDark,
-    )
+    ).apply {
+      // F8.129 (M-126 / M-138): su una riga di lista un rilascio prima dell'arrivo inverte subito
+      // invece di salire fino al gonfiore pieno (1,02x) e al punto luce dopo che il dito si e' alzato.
+      if (listRow) waitsForArrival = false
+    }
   }
   // La scala viva per la card (F5A.4): la stessa formula del `graphicsLayer` qui sotto, letta dall'host.
   val anchorScale = remember(highlight, reducedMotion) {
@@ -361,41 +367,81 @@ internal fun Modifier.contextMenuAnchor(
     // scelto al down, l'unico che vede i movimenti dopo che il menu e' comparso sopra. Mentre il menu
     // ha il dito, consuma: la lista attorno resta ferma.
     .fluidMenuPointerRelay(controller.handOff)
-    .pointerInput(controller, group, highlight) {
+    .pointerInput(controller, group, highlight, listRow) {
       try {
-        awaitPointerEventScope {
-          var down: Offset? = null
-          // F8.39 (M-03 di Pampa Mail): il dito e' passato a qualcun altro (lo scorrimento della lista, un gesto di lato,
-          // un secondo dito) prima che il menu si aprisse. Fino al rilascio la riga non si registra piu' e non si gonfia.
-          var taken = false
-          while (true) {
-            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-            val held = changes.any { it.pressed }
-            controller.arm(held && !taken)
-            if (!held) {
-              group?.release(controller)
-              down = null
-              taken = false
-            } else {
-              val change = changes.first()
-              val origin = down
-              if (origin == null) {
-                down = change.position
-                group?.press(controller)
-              }
-              // Alla prima passata consumata dallo scroll la lista riprende la catena ordinaria.
-              val final = awaitPointerEvent(PointerEventPass.Final).changes
-              val takenAway = changes.size > 1 || final.any { it.isConsumed && it.position != it.previousPosition }
-              if (takenAway || (origin != null && (change.position - origin).getDistance() > viewConfiguration.touchSlop)) {
+        coroutineScope {
+          awaitPointerEventScope {
+            var down: Offset? = null
+            var lastPos = Offset.Zero
+            // F8.39 (M-03 di Pampa Mail): il dito e' passato a qualcun altro (lo scorrimento della lista, un gesto di lato,
+            // un secondo dito) prima che il menu si aprisse. Fino al rilascio la riga non si registra piu' e non si gonfia.
+            var taken = false
+            // F8.129 (M-126 / M-138): per una riga di lista il bagliore e il gonfiore del click lungo partono solo se
+            // il dito resta fermo oltre [FluidContextRowHighlightDelayMillis]. Un tocco rapido o uno scorrimento a 120 Hz
+            // non li accendono mai (niente lampo grigio allo scorrimento, niente sbordo fuori dalla card su tablet).
+            var highlightStarted = false
+            var pendingHighlight: Job? = null
+            while (true) {
+              val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+              val held = changes.any { it.pressed }
+              controller.arm(held && !taken)
+              if (!held) {
+                pendingHighlight?.cancel()
+                pendingHighlight = null
+                if (listRow && highlightStarted) {
+                  highlight.endPress()
+                  highlightStarted = false
+                }
                 group?.release(controller)
-              }
-              // La luce e la scala del dito si spengono qui, per ogni ancora: dentro `FluidListGroup`, dentro
-              // `fluidGroupedItems` e da sola. La luce guarda il consumo solo nel passaggio `Main`, dove la riga arriva
-              // prima della lista che la contiene, e da sola restava accesa (e la riga gonfia) finche' il dito era giu'.
-              // Mai a menu aperto: li' il dito e' del menu, che consuma, e la card parte dalla scala di adesso.
-              if (takenAway && !taken && !controller.entry.lifted) {
-                taken = true
-                highlight.cancel()
+                down = null
+                taken = false
+              } else {
+                val change = changes.first()
+                lastPos = change.position
+                val origin = down
+                if (origin == null) {
+                  down = change.position
+                  if (listRow) {
+                    pendingHighlight?.cancel()
+                    highlightStarted = false
+                    pendingHighlight = launch {
+                      delay(FluidContextRowHighlightDelayMillis)
+                      if (!taken && !controller.entry.lifted) {
+                        highlightStarted = true
+                        group?.press(controller)
+                        highlight.startPress(lastPos)
+                      }
+                    }
+                  } else {
+                    group?.press(controller)
+                  }
+                } else if (listRow && highlightStarted && !taken) {
+                  highlight.movePress(change.position)
+                }
+                // Alla prima passata consumata dallo scroll la lista riprende la catena ordinaria.
+                // `isConsumed && pressed && previousPressed` coglie anche lo scroll in cui la riga si muove
+                // col dito (`position == previousPosition`), senza scattare sul `down.consume()` di un tap.
+                val final = awaitPointerEvent(PointerEventPass.Final).changes
+                val takenAway = changes.size > 1 || final.any { it.isConsumed && it.pressed && it.previousPressed }
+                val movedForHighlight = origin != null && !fluidRowFingerStill(origin, change.position, viewConfiguration.touchSlop)
+                val movedPastSlop = origin != null && (change.position - origin).getDistance() > viewConfiguration.touchSlop
+                if (listRow && (takenAway || movedForHighlight)) {
+                  pendingHighlight?.cancel()
+                  pendingHighlight = null
+                }
+                if (takenAway || movedPastSlop) {
+                  group?.release(controller)
+                }
+                // La luce e la scala del dito si spengono qui, per ogni ancora: dentro `FluidListGroup`, dentro
+                // `fluidGroupedItems` e da sola. Mai a menu aperto: li' il dito e' del menu, che consuma, e la
+                // card parte dalla scala di adesso.
+                if ((takenAway || (listRow && movedPastSlop)) && !taken && !controller.entry.lifted) {
+                  taken = true
+                  pendingHighlight?.cancel()
+                  pendingHighlight = null
+                  highlightStarted = false
+                  highlight.cancel()
+                }
               }
             }
           }
@@ -418,9 +464,16 @@ internal fun Modifier.contextMenuAnchor(
     // still: record the glow too and the lifted pane arrives with a bright smear frozen onto it,
     // sitting wherever the finger happened to be on the frame the press was recognised.
     .then(highlight.modifier)
-    .then(highlight.gestureModifier)
+    .then(if (listRow) Modifier else highlight.gestureModifier)
     .then(if (listRow) Modifier.drawListPreview(controller) else Modifier.recordContextPreview(controller, captureOnLift))
 }
+
+/**
+ * F8.129 (M-126 / M-138): attesa prima di accendere bagliore e gonfiore del click lungo su una riga di lista.
+ * Entro 80 ms un tocco normale si e' gia' alzato e uno scorrimento a 120 Hz ha gia' mosso il dito oltre la soglia
+ * [FluidRowStillSlopFraction]; un dito tenuto fermo invece si gonfia gia' bene prima dei 160 ms.
+ */
+internal const val FluidContextRowHighlightDelayMillis = 80L
 
 /** Il dito e le righe ancora sollevate tengono il ritaglio del gruppo per la propria durata. */
 @Stable

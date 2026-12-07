@@ -1305,6 +1305,10 @@ class GlassNodeCountTest {
     // del menu si muove e ricattura per 6 fotogrammi in più (l'ultima cattura al fotogramma 45). Il costo per fotogramma
     // non cambia: una cattura (due in 4 fotogrammi), sempre 652 × 684 px, una finitura; il viaggio è più lungo del 37% e
     // le catture crescono del 15%.
+    // F8.128 (M-123, unione R33): `contestuale/chiude` da 20 a 21 catture nella fase (+1). Il vetro del contestuale si
+    // dissolve insieme alle sue voci (`closingGlass` su `windowAmount`, ~67–167 ms) per non lasciare il riquadro vuoto
+    // sfocato sopra le righe (V10/B4): un cambio in piu' di `materialize` durante la dissolvenza fa una cattura in piu'
+    // nella fase; nodi, layer, catture per fotogramma e dimensioni restano invariati (o minori: altezza 620 contro 1292).
     // F8.58 (01/12): `tab-bar/monta` e `tab-bar/fermo` con la cattura e i layer espliciti più alti di 54 px invece di 52
     // (i layer larghi 264 invece di 263): la tab bar torna al movimento della 3.x, senza il piano, col rientro della pillola
     // della 3.x (4 dp invece di 0,076 dell'altezza). Ombre e nodi come prima: i pannelli non fanno un'ombra loro dentro
@@ -1341,7 +1345,7 @@ class GlassNodeCountTest {
       contestuale/fermo            0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      4/0    0/0
       contestuale/apre             3/5/1   5/5/0/1   4/1     812/1292   1/812/1292/0    64     9/1    800/1280
       contestuale/dopo-apre        3/5/1   5/5/0/1   0/0     0/0        0/0/0/0         0      7/1    800/1280
-      contestuale/chiude           3/5/1   5/5/0/1   3/1     812/1292   2/812/1292/0    20     9/1    800/1280
+      contestuale/chiude           3/5/1   5/5/0/1   3/1     812/1292   2/812/1292/0    21     9/1    800/1280
       contestuale/dopo-chiude      0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      4/0    760/72
       foglio-trascinato/monta      1/2/1   2/2/0/1   2/0     800/486    0/0/0/0         27     6/0    0/0
       foglio-trascinato/fermo      1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    0/0

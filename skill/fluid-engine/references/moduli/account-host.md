@@ -17,7 +17,7 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 |---|---|
 | esporre l'account alle app | una sottoclasse di `AccountHostProvider` che da' un `AccountProtocolHandler` |
 | esporre le persone alle app (F10.6) | `AccountProtocolHandler(…, people = PeopleProviderMethods(peopleClient))` di [persone](persone.md): solo alle app della tabella, solo con qualcuno dentro |
-| esporre la Chat a Pampa Mail (F10.17) | `AccountProtocolHandler(…, chat = …)` con un `AccountChatMethods` (M-20): il provider controlla la capacità e annuncia la Chat solo a lei |
+| esporre la Chat a Pampa Mail (F10.17) | `AccountProtocolHandler(…, chat = PeopleChatMethods(…))`, il gestore vero di [persone](persone.md) (F8.126, M-20): il provider controlla la capacità e annuncia la Chat solo a lei |
 | un'app ha questa capacità? (ogni metodo `chat.*` e la porta dei file) | `AppPolicy.allowsCapability(pacchetto, capacità)`: l'unico controllo, a ogni chiamata |
 | entrare, rinnovare, uscire | `AccountSession`: `adopt(risposta d'ingresso)`, `storeToken()`, `appToken(…)`, `signOut()`, `onRevoked(motivo)` |
 | la sessione di recupero diventata normale (passkey aggiunta, Google collegato) | `AccountSession.promote()`, poi `CustodyService.ensureDeviceDoor()` |
@@ -87,6 +87,18 @@ non l'ha ancora. Le capacita' `chat*` si annunciano solo a chi le ha e solo se c
 risposte restano identiche. Pampa Mail **non ha piu' il pubblico `persone`** (S7: sul server dal ramo `f7-chat-s7`, e un
 token emesso prima viene rifiutato) e le resta il suo backup (`sync.backup`). Le chiavi comuni (`places`, `rubrica`,
 `persona`) sono solo dello Store: nessuna porta del provider le da' a un'app, e `appKey` da' a ognuno solo le chiavi sue.
+
+**Il gestore vero della Chat (F8.126, M-20).** È `PeopleChatMethods` di [persone](persone.md): lo Store lo crea con un
+`PeopleChatHost` scritto sopra la sessione (chi è dentro e il segno dell'ingresso, la persona, l'ora d'installazione di
+Mail, il campanello, l'avviso `chat`) e lo passa come `chat`. Il provider fa i controlli 1–3 del § 1.2 (firma, pacchetto
+dall'UID, capacità), il gestore il resto. **Un metodo che non c'è** risponde `{ok: false, reason: "unknown_method",
+error: …}`: il `reason` al primo livello è nuovo (il contratto della Chat lo vuole per ogni metodo), il vecchio `error`
+resta. Vale anche per un `chat.*` di Mail a uno Store senza gestore.
+
+F8.126b · Il gestore misura le sue risposte contando anche `protocol` e `capabilities`, che il provider aggiunge a ogni
+risposta. Lo Store lo collega al cliente delle persone con `chat.attach(client)` appena lo crea, anche nel lavoro di
+WorkManager. Così prima del primo svuotamento la riconciliazione gira da sola. `PeopleChatHost.session()` legge
+account, ingresso e persona insieme; il segno dell'ingresso sono 16 byte a caso salvati con la sessione.
 
 **Backup e allegati delle raccolte (R4).** Il Worker conserva i byte del primo salvataggio accettato. Un backup
 ripetuto con lo stesso numero riceve ancora `409 backup_order` e si può scaricare la copia accettata. Per un allegato,
@@ -260,6 +272,20 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
   nessuna risposta compare una chiave della rubrica, delle conversazioni, dei gruppi o di un'altra app. **Chi aggiunge
   una chiave della Chat la mette li' e la riesegue** (M-25, M-27, M-41, M-46); un metodo nuovo la fa cadere finche'
   non dice come si bussa.
+- F8.126 (M-20): `VeroBaseTest` e `VeroShapesTest` (Robolectric), il corredo del contratto di
+  [account-testing](account-testing.md) sul **gestore vero**: `VeroChatHarness` mette insieme provider, sessione e
+  persone vere (su `FakePeopleServer`) e la Mail di prova (`PampaChats` con `CheckingTransport`); gli scenari che il
+  gestore non fa ancora si saltano per nome, col motivo (`VeroChatHarness.SKIPS`, che si accorcia a ogni passo). Dal
+  passo 2 l'imbracatura fa girare anche le buste: dopo ogni azione della scena, prima di ogni chiamata e a ogni scatto
+  dell'orologio i telefoni degli altri mandano e ritirano, e lo Store riconcilia, manda e ritira con lo smistamento
+  vero (come il pump del finto). Dal passo 3 ogni telefono dello Store ha anche un tablet, un secondo dispositivo
+  dello stesso account, per le copie e le letture fatte altrove; il nome delle app nelle card viene dalla tabella
+  delle app. «Ricomincia» chiude la casella di prima e fa una persona nuova sullo stesso account. `M18ChatKeysTest`
+  gira col gestore vero acceso, il sì dato a Mail, un messaggio vero ricevuto, un `chat.send` e un `chat.read` veri;
+  il `g` di Mail è un segreto per le altre app.
+- F8.126b: `VeroF8126bTest` (Robolectric), B06 con testi che una busta vera può portare: 60 messaggi da 16 380 byte in
+  UTF-8, a pagine tutte sotto i 256 KB col provider vero. Lo Store dell'imbracatura si collega con `attach`, smista
+  ciò che era rimasto anche col server vuoto, e in `E04` salta solo l'esempio di `wipe.done` (M-48).
 - `AppPolicyTest`: la tabella e' quella di `contract/v1/apps.json`. `F10p14ArchivePolicyTest` (F10.14): la riga di Pampa
   Archive, i due ambiti accettati, gli altri ambiti e pubblici rifiutati, `.debug`/`.dev` solo nello Store di sviluppo,
   le due chiavi di lavoro solo se l'archivio e' installato. `K03KeyboardAccountTest` (F8.63): la riga di Fluid Keyboard,

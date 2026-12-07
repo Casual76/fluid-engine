@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
 /**
  * Lo Store che tiene le persone: di solito la sua `Application`. Il lavoro di WorkManager parte anche a Store chiuso, in
  * un processo nuovo, e chiede qui il client (`null` se la persona non c'è ancora o nessuno è entrato).
+ *
+ * F8.126b · Uno Store con la Chat dà un client **già collegato al gestore della Chat** (`PeopleChatMethods.attach`):
+ * il guardiano rimette d'accordo i due archivi prima del primo svuotamento anche qui, senza che Mail chiami niente.
  */
 interface PeopleWorkHost {
   fun peopleClient(): PeopleClient?

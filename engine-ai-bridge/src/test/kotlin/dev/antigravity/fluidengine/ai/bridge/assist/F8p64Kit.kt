@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 
 import dev.antigravity.fluidengine.ai.bridge.BridgeProtocol
 import dev.antigravity.fluidengine.ai.bridge.ReadyState
+import dev.antigravity.fluidengine.ai.bridge.assist.testing.FakeAiAssistTranscriber
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
@@ -10,7 +11,6 @@ import java.io.InputStream
 import java.nio.file.Files
 import kotlin.math.PI
 import kotlin.math.sin
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -34,7 +34,7 @@ internal object Dict {
   fun consents(): InMemoryAiAssistConsentStore = Kbd.consents().apply { setAppConsent(Second, AiAssistConsentState.Allowed) }
 
   /** Il grezzo del servizio finto, con un riempitivo e una virgola detta. */
-  const val Raw = "ehm ciao Marco virgola ci vediamo domani alle cinque"
+  const val Raw = FakeAiAssistTranscriber.DefaultText
 
   /** Il ripulito dell'esecutore finto. */
   const val Clean = "Ciao Marco, ci vediamo domani alle 5."
@@ -62,30 +62,7 @@ internal fun audioOf(bytes: ByteArray, mime: String = AiAssistDictation.Wav, siz
     override fun open(): InputStream = ByteArrayInputStream(bytes)
   }, mime)
 
-/** Il servizio di trascrizione finto: le capacita' da cambiare, il copione, le chiamate e cosa ha visto. */
-internal class FakeTranscriber(
-  var caps: AiAssistDictationCapabilities? = AiAssistDictationCapabilities(),
-  var script: suspend (AiAssistTranscription) -> AiAssistTranscript = { delay(100); AiAssistTranscript(Dict.Raw, "it") },
-) : AiAssistTranscriber {
-  val calls = ArrayList<AiAssistTranscription>()
-
-  /** Quanti byte c'erano nella copia di PampAI quando il servizio l'ha letta (-1: la copia non c'era). */
-  val sawBytes = ArrayList<Long>()
-  var cancelled = 0
-
-  override fun capabilities(caller: AiAssistCaller): AiAssistDictationCapabilities? = caps
-
-  override suspend fun transcribe(call: AiAssistTranscription): AiAssistTranscript {
-    calls += call
-    sawBytes += if (call.audio.isFile) call.audio.length() else -1L
-    try {
-      return script(call)
-    } catch (e: CancellationException) {
-      cancelled++
-      throw e
-    }
-  }
-}
+internal typealias FakeTranscriber = FakeAiAssistTranscriber
 
 /**
  * La tastiera vista da PampAI: gli indirizzi del suo provider (i byte, un errore del tubo alla fine, un flusso che si

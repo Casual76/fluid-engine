@@ -105,17 +105,53 @@ internal class FakeContact(val pid: String, val cid: String, var name: String, v
   var blocked = false
 }
 
+/**
+ * Un gruppo del finto (§ 3.8, M-121): niente titolare, ogni amministratore fa i gesti da sé. «me» sono io, negli
+ * amministratori e nel protetto; [members] sono gli altri, in ordine d'ingresso.
+ */
 internal class FakeGroup(val cid: String, var name: String) {
-  var holder: String = "me"
   val admins = LinkedHashSet<String>()
   val members = LinkedHashMap<String, Long>()
+  /** L'amministratore protetto; `null` = la protezione è spenta (non si riaccende). */
+  var protectedPid: String? = "me"
   var rev = 1L
-  var managing = true
-  var meInside = true
+  /** Sono stato tolto: l'uscita è da confermare fino a quest'ora (§ 3.8 punto 9). Le voci intanto stanno in [held]. */
+  var removedUntil: Long? = null
+  /** Fuori per sempre: uscito, tolto dopo la scadenza, o l'ingresso non valido. Il gruppo non è più in rubrica. */
+  var definitive = false
+  val meInside: Boolean get() = removedUntil == null && !definitive
+  val held = ArrayList<FakeHeldItem>()
+  /** Gli `op` di `chat.group.create`. */
   val ops = HashMap<String, String>()
-  val proposals = LinkedHashMap<String, String>()
+  /** I miei gesti per `op`, nella coda della fila finché non partono. */
+  val acts = LinkedHashMap<String, FakeGroupAct>()
   val joins = LinkedHashMap<String, Pair<String, Long>>()
   val invited = LinkedHashSet<String>()
+
+  // ── Lo stato della gestione (`managing`) ──
+  /** Da quando la gestione aspetta un amministratore (`paused`). */
+  var pausedSince: Long? = null
+  /** Il server mi fa gestire (§ 3.8 punto 3 bis). */
+  var serverSeesMe = true
+  var rotation = false
+  /** Due file provate: la gestione è ferma. */
+  var forked = false
+  /** Lo stato è da confermare (ripresa via (B), ingresso nuovo). */
+  var confirm = false
+  /** I conflitti che la fila darà ai prossimi gesti (5 di fila: `refused` con `conflict`). */
+  var conflicts = 0
+  /** La fila non si legge più: l'esito di un gesto che aspetta non si potrà sapere. */
+  var filaLost = false
+}
+
+/** Una voce tenuta da parte durante un'uscita da confermare: torna con `restored`, si butta alla scadenza. */
+internal class FakeHeldItem(val kind: String, val notify: Boolean, val fields: JsonObject, val at: Long?)
+
+/** Un mio gesto: il metodo e il corpo (per riconoscere la ripetizione), il cambio, l'esito. */
+internal class FakeGroupAct(val op: String, val method: String, val body: String, val change: GroupChange, val at: Long) {
+  /** `pending`, `done` o `refused`. */
+  var state = "pending"
+  var why: String? = null
 }
 
 internal enum class SendStage { PREPARING, QUEUED }
@@ -180,6 +216,8 @@ internal class FakeServer {
   var dailyLimitUntil = 0L
   val full = HashSet<String>()
   val gone = HashSet<String>()
+  /** Da quando ognuno è `gone`: conta per i gruppi dopo un giorno («due giorni diversi», § 3.8 punto 10). */
+  val goneSince = HashMap<String, Long>()
   /** Quante buste di ogni `mid` sono arrivate a ciascun destinatario. */
   val delivered = HashMap<String, HashMap<String, Int>>()
   val mailbox = ArrayList<FakeServerEnvelope>()

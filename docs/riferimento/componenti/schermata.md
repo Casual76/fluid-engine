@@ -378,7 +378,11 @@ resto. Il profilo e' misurato su Apple in altezze di tasto dal bordo basso dei c
 bordo dello schermo e il velo verso il colore del fondo si spegne in 1,35 `H`, con la dissolvenza dell'alfa d'uscita fra 1,3 e 1,4 `H`. Si disegna
 con **due passate** dello stesso programma (orizzontale, poi verticale con velo e dissolvenza) su una cattura a **piena
 risoluzione**: la meta' resta una leva della fase di ottimizzazione, e alla densita' del tablet uscirebbe dalle tolleranze
-(il 50% a 0,56 `H`). Il nucleo della sfocatura viene da Haze (Apache-2.0, `LICENSES/Haze.md`, con la sua voce in
+(il 50% a 0,56 `H`). **Le due passate restano anche mentre si scorre**, con ogni qualità del vetro (F8.127): da F7.12 a
+F8.127, in moto a ottica Ridotta o Protetta, la striscia faceva la sola verticale, e il velo restava intero con una sfocatura
+solo in su e in giù che sul testo non si vede (il difetto «la sfocatura sparisce, resta il resto», che andava e veniva con
+l'ottica). La sola verticale torna solo con la leva di misura `FluidF8127EdgeOneAxis`, spenta di serie. Il nucleo della
+sfocatura viene da Haze (Apache-2.0, `LICENSES/Haze.md`, con la sua voce in
 `FluidEngineLicenses`). I tasti che stanno sopra rifrangono il contenuto **gia' sciolto**: la striscia lo pubblica con
 `exports` e la barra lo combina con la pagina, come faceva con la fascia.
 
@@ -1066,7 +1070,7 @@ piu' grande non oltre il primo item visibile.
   intero, il campo di almeno 120 dp, niente sovrapposizioni; chiaro, scuro, da destra a sinistra, testo a 1,3 e 2, titolo
   lunghissimo), `F8p107PhoneBarTitleTest` (il telefono in verticale: il campo a 320 dp come prima, nessun titolo accanto),
   `F8p107FingerScrollTitleTest` (lo scorrimento col dito nel guscio di Mail: il titolo agganciato si vede).
-- Il bordo dello scorrimento: `FluidScrollEdgeTest` (la disponibilita' e il ripiego, il profilo di ogni stile, `reach`), `FluidScreenScrollEdgeTest` (17: la taglia del riquadro della barra, i nomi deprecati, l'intensita' in alto e in basso, lo scorrimento che resta, chi sta in fondo e il suo registro, il lato dalla sonda), `FluidAnchoredBarEdgeTest` (3: la barra ancorata pesa la striscia fra due pagine come pesava la fascia), `GlassScrollEdgeTest`, `GlassScrollEdgeSceneTest` e `GlassScrollEdgeTuningTest` (il profilo, il velo e le manopole sul banco). **Non provato dai test**: lo scurimento sul contenuto scuro sul dispositivo (e' provato sul banco), e il costo della striscia doppia in un lancio.
+- Il bordo dello scorrimento: `FluidScrollEdgeTest` (la disponibilita' e il ripiego, il profilo di ogni stile, `reach`), `FluidScreenScrollEdgeTest` (17: la taglia del riquadro della barra, i nomi deprecati, l'intensita' in alto e in basso, lo scorrimento che resta, chi sta in fondo e il suo registro, il lato dalla sonda), `FluidAnchoredBarEdgeTest` (3: la barra ancorata pesa la striscia fra due pagine come pesava la fascia), `GlassScrollEdgeTest`, `GlassScrollEdgeSceneTest` e `GlassScrollEdgeTuningTest` (il profilo, il velo e le manopole sul banco), `FluidScrollEdgeLeversTest` (le passate e le leve) e `F8p127ScrollEdgeBlurTest` (sample: la catena sfoca in tutte e due le direzioni con ogni ottica, ferma e in moto, e una `FluidScreen` a ottica Ridotta sfoca anche col dito che trascina, in verticale e in orizzontale come M-127 di Pampa Mail; la leva di misura rimette il difetto). **Non provato dai test**: lo scurimento sul contenuto scuro sul dispositivo (e' provato sul banco), e il costo della striscia doppia in un lancio.
 - **Non provati da test**: refresh col dito e `FluidEdgeOverscrollState` composto in una pagina vera, `FluidScreen` con `metrics`, tutti i fotogrammi del morph (da guardare sul dispositivo).
 
 ## Dove guardare

@@ -15,9 +15,16 @@ import dev.antigravity.fluidengine.people.PeopleStateStore
 import dev.antigravity.fluidengine.people.PersonKeyRole
 import dev.antigravity.fluidengine.people.PersonVault
 import dev.antigravity.fluidengine.people.PersonaStore
+import dev.antigravity.fluidengine.people.chat.ChatSignIn
+import dev.antigravity.fluidengine.people.chat.PeopleChatArchive
+import dev.antigravity.fluidengine.people.chat.PeopleChatGrants
+import dev.antigravity.fluidengine.people.chat.PeopleChatHost
+import dev.antigravity.fluidengine.people.chat.PeopleChatMethods
 import dev.antigravity.fluidengine.people.client.PeopleApi
 import dev.antigravity.fluidengine.people.store.AndroidAppNotifier
 import dev.antigravity.fluidengine.people.store.PeopleBell
+import dev.antigravity.fluidengine.people.crypto.ChatTypes
+import dev.antigravity.fluidengine.people.store.PeopleChatIds
 import dev.antigravity.fluidengine.people.store.PeopleDispatcher
 import dev.antigravity.fluidengine.people.store.PeopleProviderMethods
 import dev.antigravity.fluidengine.people.testing.FakePeopleServer
@@ -32,12 +39,15 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -57,6 +67,10 @@ import org.robolectric.shadows.ShadowBinder
  * conversazioni, dei gruppi, degli spazi, della persona, e di un'altra app. Lo Store è quello vero, con la cifratura
  * accesa e una persona vera di `engine-people` (contatti, un gruppo, una richiesta, un QR dato, cose condivise); ogni app
  * della tabella bussa a ogni porta, e in nessuna risposta deve comparire un segreto, in nessuna delle sue scritture.
+ *
+ * F8.126 (M-20) · Rifatta col **gestore vero della Chat** acceso ([PeopleChatMethods]), col sì dato a Mail e una voce in
+ * coda: Mail bussa a ogni metodo `chat.*` anche col suo `g` giusto, e le altre app con lo stesso `g` (che per loro è un
+ * segreto: è il permesso di Mail).
  *
  * La prova resta nel corredo. **Chi aggiunge una chiave della Chat la mette in [secretsFor]** (M-27: la chiave della
  * copia della Chat; M-41: le chiavi dei sigilli e dei descrittori; M-25: le chiavi dei file) e la riesegue; ciò che
@@ -115,7 +129,32 @@ class M18ChatKeysTest {
     fun foundIn(answer: String): List<String> = forms.filterValues { v -> v.any { it in answer } }.keys.toList()
   }
 
-  private class World(val store: M18Store, val custody: KeyCustody, val code: RecoveryCode, val me: PeopleClient, val vault: RecordingVault)
+  private class World(
+    val store: M18Store,
+    val custody: KeyCustody,
+    val code: RecoveryCode,
+    val me: PeopleClient,
+    val vault: RecordingVault,
+    val chat: PeopleChatMethods,
+    /** Il `g` di Mail e la sua coda, da `chat.hello`. */
+    val g: String,
+    val queue: String,
+    /** F8.126 · La conversazione con Alessio, e il `mid` dell'invio che Mail fa da una porta. */
+    val cid: String,
+    val mid: String,
+    val alessio: PeopleClient,
+    /** F8.126 · Alessio come lo vede Mail (`pid`), e il `mid` del suo messaggio arrivato, che Mail segna letto. */
+    val pid: String,
+    val received: String,
+  )
+
+  /** Lo Store visto dal gestore della Chat: l'account si scrive dopo l'ingresso. */
+  private class ChatHost(private val me: PeopleClient) : PeopleChatHost {
+    @Volatile var who: ChatSignIn? = null
+    override fun signedIn() = who
+    override fun people() = me
+    override fun installedAt(packageName: String) = 1L
+  }
 
   private fun person(server: FakePeopleServer, name: String, vault: PersonVault = MemoryPersonVault()): PeopleClient {
     val dir = tmp.newFolder()
@@ -151,14 +190,32 @@ class M18ChatKeysTest {
       Shadows.shadowOf(context.packageManager).installPackage(PackageInfo().apply { packageName = app })
     }
     PeopleBell(mamma, PeopleDispatcher(mamma, AndroidAppNotifier(context), clock = { server.now })).ring(mapOf("k" to "posta"))
-    // Uno spazio condiviso con la sua chiave, come lo tiene lo stato.
-    mamma.state.spaces["lista"] = buildJsonObject { put("key", PampaBase64.encode(ByteArray(32) { (it * 7 + 3).toByte() })) }
 
-    val store = M18Store(tmp.root, chat = null, people = PeopleProviderMethods(mamma)).also { this.store = it }
+    val chatHost = ChatHost(mamma)
+    val chatDir = tmp.newFolder()
+    val chat = PeopleChatMethods(chatHost, PeopleChatGrants(File(chatDir, "chat-permessi.json")), PeopleChatArchive(File(chatDir, "chat"), vault))
+    // F8.126b · Come lo Store vero: il gestore si collega al cliente delle persone (esiti, guardiano della coda, avviso `people`).
+    chat.attach(mamma)
+    val store = M18Store(tmp.root, chat = chat, people = PeopleProviderMethods(mamma)).also { this.store = it }
     store.signIn()
+    chatHost.who = ChatSignIn(store.fake.accountId, "ingresso-1")
     val code = RecoveryCode.generate()
     val custody = store.custody.startEncryption(code)
-    return World(store, custody, code, mamma, vault)
+    // Il sì a Mail, e una voce nella sua coda.
+    assertTrue(chat.grant(MAIL))
+    chat.recordGap(listOf("no_key"))
+    // F8.126 · Un messaggio vero di Alessio, ritirato e messo nella coda di Mail dal gestore: la copia ripulita.
+    val received = ChatTypes.newMid()
+    alessio.sendMessage(mamma.identity().code, ChatTypes.messaggio(received, server.now, "ci sei stasera?"))
+    PeopleDispatcher(mamma, AndroidAppNotifier(context), clock = { server.now }, chat = chat.sink(mamma)).dispatch(mamma.pickup())
+    // Uno spazio condiviso con la sua chiave, come lo tiene lo stato (dopo l'ultimo ritiro, che rilegge lo stato).
+    mamma.state.spaces["lista"] = buildJsonObject { put("key", PampaBase64.encode(ByteArray(32) { (it * 7 + 3).toByte() })) }
+    val root = requireNotNull(mamma.contact(alessio.identity().code)).card.root
+    val cid = PeopleChatIds(mamma).directCid(root)
+    val hello = store.call(MAIL, "chat.hello", buildJsonObject { putJsonObject("contract") { put("min", 1); put("max", 1) } })
+    val g = (hello["grant"] as JsonObject).text("g")!!
+    val queue = (hello["queue"] as JsonObject).text("id")!!
+    return World(store, custody, code, mamma, vault, chat, g, queue, cid, ChatTypes.newMid(), alessio, PeopleChatIds(mamma).pid(root), received)
   }
 
   /** Tutto ciò che a [caller] non deve arrivare. Le sole chiavi sue sono quelle dell'app e del suo backup. */
@@ -204,6 +261,8 @@ class M18ChatKeysTest {
     }
     bytes("sale degli id delle app", PampaBase64.decode(st.appSalt))
     for ((id, s) in st.spaces) bytes("chiave dello spazio $id", PampaBase64.decode(s["key"]!!.jsonPrimitive.content))
+    // F8.126: il permesso della Chat di Mail è solo di Mail.
+    if (caller != MAIL) token("g della Chat di Mail", w.g)
     // M-27: la chiave della copia della Chat. M-41: le chiavi dei sigilli e dei descrittori. M-25: le chiavi dei file.
     // Si aggiungono qui, e questa prova si riesegue.
   }
@@ -255,6 +314,43 @@ class M18ChatKeysTest {
     )
   }
 
+  /**
+   * F8.126 · Come si bussa ai metodi `chat.*` col `g` giusto di Mail (le altre app lo provano uguale). Chi aggiunge un
+   * metodo al gestore scrive qui la sua richiesta.
+   */
+  private fun chatDoors(w: World): Map<String, List<JsonObject>> {
+    fun withG(vararg p: Pair<String, JsonElement>) = buildJsonObject {
+      put("g", w.g)
+      for ((k, v) in p) put(k, v)
+    }
+    val queue = JsonPrimitive(w.queue)
+    return mapOf(
+      "chat.hello" to listOf(buildJsonObject { putJsonObject("contract") { put("min", 1); put("max", 1) } }),
+      "chat.settings" to listOf(withG(), withG("typing" to JsonPrimitive(false)), withG("mailAlerts" to JsonPrimitive("on"))),
+      "chat.contacts" to listOf(withG(), withG("since" to JsonPrimitive(0))),
+      "chat.pull" to listOf(withG("max" to JsonPrimitive(100))),
+      "chat.ack" to listOf(withG("queue" to queue, "upTo" to JsonPrimitive(0))),
+      "chat.alert" to listOf(withG("queue" to queue, "results" to JsonArray(emptyList()))),
+      "chat.attach" to listOf(withG("lease" to JsonPrimitive(30))),
+      "chat.detach" to listOf(withG()),
+      "chat.send" to listOf(
+        withG(),
+        withG("cid" to JsonPrimitive(w.cid), "mid" to JsonPrimitive(w.mid), "body" to buildJsonObject { put("text", "a che ora?") }),
+      ),
+      "chat.read" to listOf(
+        withG(),
+        withG(
+          "cid" to JsonPrimitive(w.cid),
+          "refs" to buildJsonArray {
+            addJsonObject { put("cid", w.cid); put("from", w.pid); put("mid", w.received) }
+            addJsonObject { put("cid", w.cid); put("from", "me"); put("mid", w.mid) }
+          },
+        ),
+      ),
+      "chat.wipe.done" to listOf(buildJsonObject { put("id", "ordine") }),
+    )
+  }
+
   /** I nomi dei metodi del protocollo, letti dalla classe: un metodo nuovo non passa inosservato. */
   private fun protocolMethods(): Set<String> = AccountProtocol::class.java.declaredFields
     .filter { it.name.startsWith("METHOD_") }
@@ -279,7 +375,8 @@ class M18ChatKeysTest {
 
       val knocks = doors(w, caller)
       assertEquals("una porta nuova del protocollo: scrivi qui come si bussa", methods, knocks.keys)
-      val all = knocks + EVERY_CHAT_CALL.associateWith { listOf<JsonObject?>(null, buildJsonObject { put("g", "x") }) }
+      val chatDoors = chatDoors(w)
+      val all = knocks + EVERY_CHAT_CALL.associateWith { listOf<JsonObject?>(null, buildJsonObject { put("g", "x") }) + chatDoors[it].orEmpty() }
       val uid = w.store.uidOf(caller)
       for ((method, requests) in all) for (request in requests) {
         val answer = w.store.rawCall(uid, method, request)
@@ -299,6 +396,24 @@ class M18ChatKeysTest {
       }
     }
     assertTrue("$answers risposte", answers > everyApp.size * 60)
+
+    // F8.126 · La prova non è cieca: il gestore vero ha risposto a Mail, col suo g, la rubrica e la coda.
+    val contacts = w.store.call(MAIL, "chat.contacts", buildJsonObject { put("g", w.g) })
+    assertEquals(contacts.toString(), "true", contacts.text("ok"))
+    assertEquals(w.g, contacts.text("g"))
+    assertEquals(1, (contacts["people"] as JsonArray).size)
+    val pull = w.store.call(MAIL, "chat.pull", buildJsonObject { put("g", w.g) })
+    val items = (pull["items"] as JsonArray).map { it.jsonObject }
+    assertEquals(listOf("gap", "message"), items.map { it.text("kind") }.filter { it != "status" })
+    // F8.126b · Col gestore collegato (`attach`), se l'invio di Mail è già partito c'è anche il suo esito.
+    for (st in items.filter { it.text("kind") == "status" }) assertEquals(listOf(w.mid, "sent"), listOf(st.text("mid"), st.text("state")))
+    // L'invio di Mail può essere già partito (le porte `share.*` delle altre app fanno girare la coda in uscita).
+    w.me.flush()
+    val atAlessio = w.alessio.pickup().filterIsInstance<PeopleEvent.Message>().map { it.payload }
+    assertEquals("l'invio di Mail arriva ad Alessio, una volta sola", 1, atAlessio.count { ChatTypes.midOf(it) == w.mid })
+    val receipts = atAlessio.filter { ChatTypes.typeOf(it) == ChatTypes.LETTA }.map { p -> (p["ids"] as JsonArray).map { it.jsonPrimitive.content } }
+    assertEquals("la lettura di Mail arriva ad Alessio, una volta sola, col solo mid suo", listOf(listOf(w.received)), receipts)
+    assertEquals("not_allowed", w.store.call(NOTES, "chat.contacts", buildJsonObject { put("g", w.g) }).text("reason"))
 
     // La controprova: il cercatore una chiave la vede. A Mail arriva solo quella del suo backup, che non è della Chat.
     val mine = w.store.rawCall(w.store.uidOf(MAIL), AccountProtocol.METHOD_APP_KEY, buildJsonObject { put("purpose", "backup") })

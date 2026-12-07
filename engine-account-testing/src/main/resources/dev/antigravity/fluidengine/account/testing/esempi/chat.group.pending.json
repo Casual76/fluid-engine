@@ -1,7 +1,7 @@
 {
   "method": "chat.group.pending",
   "capability": "chat.groups",
-  "provisional": true,
+  "provisional": false,
   "request": {
     "cid": "7Vl0RZfh301tCZwYb1-WfQ",
     "g": "e1gCaUJz89Q0naG4bmGAlA"

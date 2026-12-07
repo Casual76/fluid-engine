@@ -29,7 +29,41 @@ data class Exchange(
    * Vuoto in uno scambio ricostruito dall'app: allora tornano la domanda e la risposta, intere.
    */
   val messages: List<Message> = emptyList(),
+  /**
+   * F8.123d (P-02, M-15) · Il sigillo dei blocchi di dati (`<tool-…>`, `<file-…>`, `<request-…>`) con cui lo scambio e'
+   * partito, se era una domanda non fidata (`FluidUntrusted.fence`); null per uno scambio fidato. Riletto in una domanda
+   * non fidata dopo, l'orchestratore rifa' quei blocchi col sigillo nuovo, perche' le regole di adesso conoscono solo
+   * quello. Un'app che salva [messages] o [question] di uno scambio non fidato salva anche questo.
+   */
+  val fence: String? = null,
 )
+
+/**
+ * F8.123d · Come rileggere la storia in una domanda non fidata: [fence] il sigillo di adesso, [earlier] la riga (nel suo
+ * blocco) di un allegato di uno scambio vecchio, [summary] il riassunto dei turni vecchi nel suo blocco.
+ */
+internal class HistoryFrame(
+  val fence: String,
+  val earlier: (ContentPart) -> String,
+  val summary: (String) -> String,
+) {
+  /**
+   * Il testo di uno scambio partito col sigillo [old]: il sigillo di adesso, se c'e' dentro, si toglie; poi i blocchi di
+   * [old] diventano blocchi di [fence]. Nel testo di uno scambio [old] c'e' solo nei suoi blocchi (l'ospite e
+   * l'orchestratore lo tolgono dai dati), quindi si sostituisce esatto, senza cercare tag che gli somiglino.
+   */
+  fun text(text: String, old: String?): String {
+    val clean = text.replace(fence, "")
+    return if (old.isNullOrEmpty() || old == fence) clean else clean.replace(old, fence)
+  }
+
+  /** Un messaggio dello scambio [old]: la domanda e i risultati degli strumenti; le risposte del modello restano. */
+  fun message(message: Message, old: String?): Message = when (message) {
+    is Message.User -> Message.User(message.parts.map { part -> if (part is ContentPart.Text) ContentPart.Text(text(part.text, old)) else part })
+    is Message.ToolResult -> message.copy(content = text(message.content, old))
+    else -> message
+  }
+}
 
 /**
  * Il riassunto dei turni vecchi di una conversazione (4.0, F9.10e; scelta di Alessio del 27/11): quando la storia non sta
@@ -142,32 +176,48 @@ object HistoryCompactor {
     budgetTokens: Int,
     includeToolRound: Boolean = true,
     includeAttachments: Boolean = true,
+    toolResultChars: Int = Int.MAX_VALUE,
+    provider: ProviderId? = null,
+    model: String? = null,
+  ): List<Message> = compact(conversation, budgetTokens, includeToolRound, includeAttachments, toolResultChars, provider, model, null)
+
+  /** F8.123d · [compact] con [frame] per una domanda non fidata: le domande e il traffico tool col sigillo di adesso. */
+  internal fun compact(
+    conversation: Conversation,
+    budgetTokens: Int,
+    includeToolRound: Boolean = true,
+    includeAttachments: Boolean = true,
     /**
      * Il tetto di ogni risultato di tool riproposto (4.0, F9.2): il traffico tool dell'ultima domanda
      * torna con la testa dei suoi risultati, non per intero. `Int.MAX_VALUE` = intero, come prima.
      */
     toolResultChars: Int = Int.MAX_VALUE,
     /** F9.13: il servizio e il modello, per pesare gli allegati come li legge lui ([AiFileTokens.part]). */
-    provider: ProviderId? = null,
-    model: String? = null,
+    provider: ProviderId?,
+    model: String?,
+    frame: HistoryFrame?,
   ): List<Message> {
     val exchanges = conversation.exchanges.takeLast(MAX_PAIRS)
     if (exchanges.isEmpty()) return emptyList()
-    val toolRound = if (toolResultChars == Int.MAX_VALUE) conversation.lastToolRound else conversation.lastToolRound.map { message ->
-      if (message is Message.ToolResult && message.content.length > toolResultChars) {
-        message.copy(content = ToolText.limit(message.content, toolResultChars.coerceAtLeast(MIN_REPLAY_CHARS)))
-      } else {
-        message
+    val lastFence = exchanges.last().fence
+    val toolRound = (
+      if (toolResultChars == Int.MAX_VALUE) conversation.lastToolRound else conversation.lastToolRound.map { message ->
+        if (message is Message.ToolResult && message.content.length > toolResultChars) {
+          message.copy(content = ToolText.limit(message.content, toolResultChars.coerceAtLeast(MIN_REPLAY_CHARS)))
+        } else {
+          message
+        }
       }
-    }
+      ).map { message -> frame?.message(message, lastFence) ?: message }
     fun build(pairs: List<Exchange>, withToolRound: Boolean, withAttachments: Boolean): List<Message> {
       val out = mutableListOf<Message>()
       pairs.forEachIndexed { index, exchange ->
         val last = index == pairs.lastIndex
+        val question = frame?.text(exchange.question, exchange.fence) ?: exchange.question
         out += if (last && withAttachments && exchange.attachments.isNotEmpty()) {
-          Message.User(listOf(ContentPart.Text(exchange.question)) + exchange.attachments)
+          Message.User(listOf(ContentPart.Text(question)) + exchange.attachments)
         } else {
-          Message.User(exchange.question)
+          Message.User(question)
         }
         if (last && withToolRound) out += toolRound
         out += Message.Assistant(text = if (last) exchange.answer else exchange.answer.take(OLD_ANSWER_CHARS))
@@ -195,13 +245,19 @@ object HistoryCompactor {
    * prima piu' lo scambio nuovo, in coda, e i fornitori riprendono dalla cache tutto quello che c'era gia'. Quanta ne entra lo
    * decide [foldPoint]. Gli allegati dell'utente tornano interi solo con l'ultimo scambio; dopo, una riga dice che c'erano.
    */
-  fun replay(conversation: Conversation, language: String = "it"): List<Message> {
+  fun replay(conversation: Conversation, language: String = "it"): List<Message> = replay(conversation, language, null)
+
+  /**
+   * F8.123c (AI-50) · [replay] con [earlier], la riga che prende il posto di un allegato di uno scambio vecchio: in una
+   * domanda non fidata l'orchestratore la chiude nel blocco `<file-…>`, perche' il nome del file e' dato.
+   */
+  internal fun replay(conversation: Conversation, language: String, frame: HistoryFrame?): List<Message> {
     val covered = covered(conversation)
     val out = mutableListOf<Message>()
-    summaryMessage(conversation, covered, language)?.let { out += it }
+    summaryMessage(conversation, covered, language, frame)?.let { out += it }
     val exchanges = conversation.exchanges
     for (index in covered until exchanges.size) {
-      out += replayOf(exchanges[index], index == exchanges.lastIndex, language, conversation.lastToolRound)
+      out += replayOf(exchanges[index], index == exchanges.lastIndex, language, conversation.lastToolRound, frame)
     }
     return out
   }
@@ -211,19 +267,40 @@ object HistoryCompactor {
    * allegati al posto loro solo se e' l'[last] (il piu' recente); se l'app l'ha ricostruito senza messaggi, la domanda e la
    * risposta intere (e, per l'ultimo, il [toolRound] che l'app avesse rimesso in `Conversation.lastToolRound`).
    */
-  fun replayOf(exchange: Exchange, last: Boolean, language: String = "it", toolRound: List<Message> = emptyList()): List<Message> {
+  fun replayOf(exchange: Exchange, last: Boolean, language: String = "it", toolRound: List<Message> = emptyList()): List<Message> =
+    replayOf(exchange, last, language, toolRound, null)
+
+  /**
+   * F8.123c · [replayOf] con [frame] per una domanda non fidata (vedi [replay]): F8.123d, i blocchi dello scambio col
+   * sigillo di adesso, e la riga di un allegato di prima nel suo blocco.
+   */
+  internal fun replayOf(
+    exchange: Exchange,
+    last: Boolean,
+    language: String,
+    toolRound: List<Message>,
+    frame: HistoryFrame?,
+  ): List<Message> {
+    val fix: (Message) -> Message = { m -> frame?.message(m, exchange.fence) ?: m }
     if (exchange.messages.isEmpty()) {
+      val text = frame?.text(exchange.question, exchange.fence) ?: exchange.question
       val question = if (last && exchange.attachments.isNotEmpty()) {
-        Message.User(listOf(ContentPart.Text(exchange.question)) + exchange.attachments)
+        Message.User(listOf(ContentPart.Text(text)) + exchange.attachments)
       } else {
-        Message.User(exchange.question)
+        Message.User(text)
       }
-      return listOf(question) + (if (last) toolRound else emptyList()) + Message.Assistant(text = exchange.answer)
+      return listOf(question) + (if (last) toolRound.map(fix) else emptyList()) + Message.Assistant(text = exchange.answer)
     }
-    if (last) return exchange.messages
-    return exchange.messages.map { message ->
+    if (last) return exchange.messages.map(fix)
+    val earlier = frame?.earlier
+    // Prima i blocchi col sigillo di adesso, poi le righe nuove degli allegati (gia' col sigillo di adesso).
+    return exchange.messages.map(fix).map { message ->
       if (message is Message.User && message.hasBinaryParts) {
-        Message.User(message.parts.map { part -> if (part.isText) part else ContentPart.Text(AiPrompts.attachmentEarlier(language, part.displayName)) })
+        Message.User(
+          message.parts.map { part ->
+            if (part.isText) part else ContentPart.Text(earlier?.invoke(part) ?: AiPrompts.attachmentEarlier(language, part.displayName))
+          },
+        )
       } else {
         message
       }
@@ -317,10 +394,16 @@ object HistoryCompactor {
    * il riassunto, poi le coppie domanda/risposta piu' recenti che stanno in [budgetTokens], senza contesto, senza traffico
    * tool e senza allegati. Almeno l'ultima.
    */
-  fun shortened(conversation: Conversation, budgetTokens: Int, language: String = "it"): List<Message> {
+  fun shortened(conversation: Conversation, budgetTokens: Int, language: String = "it"): List<Message> =
+    shortened(conversation, budgetTokens, language, null)
+
+  /** F8.123d · [shortened] con [frame] per una domanda non fidata: le domande col sigillo di adesso, il riassunto nel suo blocco. */
+  internal fun shortened(conversation: Conversation, budgetTokens: Int, language: String, frame: HistoryFrame?): List<Message> {
     val covered = covered(conversation)
-    val summary = summaryMessage(conversation, covered, language)
-    val pairs = conversation.exchanges.drop(covered).map { listOf(Message.User(it.question), Message.Assistant(text = it.answer)) }
+    val summary = summaryMessage(conversation, covered, language, frame)
+    val pairs = conversation.exchanges.drop(covered).map {
+      listOf(Message.User(frame?.text(it.question, it.fence) ?: it.question), Message.Assistant(text = it.answer))
+    }
     val kept = ArrayDeque<List<Message>>()
     var tokens = summary?.let { estimateTokens(listOf(it)) } ?: 0
     for (pair in pairs.asReversed()) {
@@ -332,8 +415,9 @@ object HistoryCompactor {
     return listOfNotNull(summary) + kept.flatten()
   }
 
-  private fun summaryMessage(conversation: Conversation, covered: Int, language: String): Message.User? =
-    conversation.summary?.takeIf { covered > 0 }?.let { Message.User(AiPrompts.historySummary(language, it.text, covered)) }
+  /** F8.123d: con [frame] (una domanda non fidata) il testo del riassunto, del modello o dell'engine, sta nel suo blocco. */
+  private fun summaryMessage(conversation: Conversation, covered: Int, language: String, frame: HistoryFrame? = null): Message.User? =
+    conversation.summary?.takeIf { covered > 0 }?.let { Message.User(AiPrompts.historySummary(language, frame?.summary?.invoke(it.text) ?: it.text, covered)) }
 
   private const val TRANSCRIPT_TOOL_CHARS = 600
   private const val DIGEST_QUESTION_CHARS = 200

@@ -42,6 +42,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus
@@ -122,6 +123,12 @@ import org.robolectric.shadows.ShadowLog
 internal class MailJourneyHarness(
   private val mailDetail: Boolean = true,
   private val loadMs: Long = 120L,
+  /**
+   * F8.128: la mail si apre come **pagina** sopra le zone, nello stesso host (`PampaMailShell` a una colonna, il telefono:
+   * `openConversation` scrive la mail aperta e fa `navigate` della conversazione). Si apre con [openAsPage] e si chiude
+   * con [closePage].
+   */
+  private val mailAsPage: Boolean = false,
 ) {
   var zone by mutableStateOf("posta")
   var open by mutableStateOf<String?>(null)
@@ -138,6 +145,21 @@ internal class MailJourneyHarness(
   /** Il posto della barra della lista (la scheda della Posta): dal suo `host` si legge la barra che l'host mostra. */
   var inboxBar: FluidPageBarSlot? = null
 
+  /** F8.128: la pila del guscio, per la mail come pagina. */
+  private var nav: NavHostController? = null
+
+  /** F8.128: apre [thread] come pagina sopra le zone, come Mail sul telefono. */
+  fun openAsPage(thread: String) {
+    open = thread
+    nav?.navigate("mail")
+  }
+
+  /** F8.128: chiude la pagina della mail («‹» o il gesto confermato), e la mail aperta si azzera come in Mail. */
+  fun closePage() {
+    nav?.popBackStack()
+    open = null
+  }
+
   private val zones = listOf(
     FluidTabItem("posta", "Posta", FluidIcons.Inbox),
     FluidTabItem("raccolte", "Raccolte", FluidIcons.Layers),
@@ -152,6 +174,7 @@ internal class MailJourneyHarness(
   @Composable
   fun Content() {
     val controller = rememberFluidNavController()
+    nav = controller
     FluidNavHost(navController = controller, startDestination = "zone", modifier = Modifier.fillMaxSize()) {
       composable("zone") {
         val ambient = remember { FluidAmbient(FluidHeroTone.PrimaryToSecondary, intensity = .8f) }
@@ -168,6 +191,11 @@ internal class MailJourneyHarness(
           FluidTabPages(selected = zone, modifier = Modifier.fillMaxSize()) { key ->
             if (key == "posta") Posta() else Chat()
           }
+        }
+      }
+      if (mailAsPage) composable("mail") {
+        FluidScreen(title = "Offerta sintetica 202", onBack = ::closePage) {
+          items(12) { Text("Riga della mail $it", Modifier.height(48.dp)) }
         }
       }
     }

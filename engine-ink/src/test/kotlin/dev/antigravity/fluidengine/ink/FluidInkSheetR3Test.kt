@@ -29,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 class FluidInkSheetR3Test {
 
   /** Come le pagine vere: [draw] usa le risorse aperte (il renderer, il descrittore); chiuse, il disegno cade. */
-  private class SlowPages : InkPdfPages(List(3) { Size(595f, 842f) }) {
+  private class SlowPages : InkDrawnPdfPages(List(3) { Size(595f, 842f) }) {
     val drawing = CountDownLatch(1)
     val release = CountDownLatch(1)
     @Volatile var open = true

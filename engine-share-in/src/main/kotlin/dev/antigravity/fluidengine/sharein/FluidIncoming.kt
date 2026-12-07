@@ -4,13 +4,18 @@
  */
 package dev.antigravity.fluidengine.sharein
 
+import android.app.Activity
+import android.app.ComponentCaller
 import android.content.ContentResolver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.provider.OpenableColumns
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -103,16 +108,12 @@ object FluidShareIn {
    * Legge [intent]. Chiede al `ContentResolver` dell'altra app il tipo, il nome e il peso di ogni file: va su
    * `Dispatchers.IO`. Dalla [policy] prende solo le autorita' fidate dell'app stessa; i limiti li applica [copy].
    *
-   * F8.88 (E-57) · **Il deputato confuso.** Un'app che non può leggere un file non deve poterlo far leggere a questa app
-   * (che magari può leggere tutto) passandole l'Uri. Prima di chiedere o aprire un Uri si verifica che **chi ha
-   * condiviso** lo possa leggere:
-   * - se si sa chi è ([callerUid], di serie `Activity.getLaunchedFromUid()` quando [context] è l'attività che riceve, da
-   *   Android 14, e solo se l'altra app condivide la sua identità), basta una risposta positiva di `checkUriPermission`
-   *   sul suo UID;
-   * - anche con UID noto vale una **concessione esplicita**: l'Uri sta nel `ClipData` (o è il dato di un «apri con») e
-   *   l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Con UID sconosciuto è l'unico controllo. Android controlla
-   *   allora, quando l'altra app lancia l'intent, che lei possa davvero dare quel permesso. È la forma di ogni
-   *   condivisione vera: `startActivity` mette da solo `EXTRA_STREAM` nel `ClipData` con la concessione.
+   * F8.156 (SEC-33) · Prima di interrogare il provider si verifica il permesso di **chi ha condiviso**:
+   * - su Android 15 e oltre, il ComponentCaller associato all'intent decide. Un errore del controllo rifiuta l'Uri.
+   * - con [callerUid] noto, basta un permesso sul suo UID. Se negato, servono una concessione esplicita e un provider
+   *   dello stesso UID nell'utente corrente.
+   * - con UID sconosciuto e senza ComponentCaller valgono solo le concessioni esplicite nel ClipData o nel dato
+   *   di un «apri con», con FLAG_GRANT_READ_URI_PERMISSION.
    *
    * Un Uri che non passa resta nella lista con [FluidIncomingFile.notGranted] e la copia lo scarta come
    * [FluidShareInProblem.UnsafeUri]; se nessuno passa, [FluidIncoming.Unsupported] con `UnsafeUri`.
@@ -122,17 +123,24 @@ object FluidShareIn {
     intent: Intent?,
     policy: FluidShareInPolicy = FluidShareInPolicy(),
     callerUid: Int = fluidLaunchedFromUid(context),
-  ): FluidIncoming = withContext(Dispatchers.IO) {
-    val unsafe = fluidUnsafeUri(context, policy)
-    val granted = fluidCallerGrant(intent, callerUid) { uri, uid ->
-      context.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  ): FluidIncoming {
+    // Il caller di onNewIntent è disponibile solo durante il callback, prima di passare a Dispatchers.IO.
+    val componentGrant = if (Build.VERSION.SDK_INT >= 35 && intent != null) {
+      context.fluidActivity()?.let { fluidComponentCallerGrant(it, intent) }
+    } else null
+    return withContext(Dispatchers.IO) {
+      val unsafe = fluidUnsafeUri(context, policy)
+      val granted = componentGrant ?: fluidCallerGrant(intent, callerUid, ownsProvider = { uri, uid ->
+        fluidCallerOwnsProvider(context.packageManager, uri, uid)
+      }) { uri, uid ->
+        context.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      val shape = fluidIncomingShape(intent, context.packageName, policy.trustedAuthorities, unsafe, granted)
+      if (shape !is FluidIncoming.Files) return@withContext shape
+      val resolver = context.contentResolver
+      // Gli Uri scartati restano nella lista senza che si chiedano metadati al provider.
+      FluidIncoming.Files(shape.files.map { if (it.notGranted || unsafe(it.uri)) it else describe(resolver, it, intent?.type) }, shape.text, shape.viewed)
     }
-    val shape = fluidIncomingShape(intent, context.packageName, policy.trustedAuthorities, unsafe, granted)
-    if (shape !is FluidIncoming.Files) return@withContext shape
-    val resolver = context.contentResolver
-    // Un Uri insicuro o senza permesso fra quelli buoni resta nella lista per dire che non e' arrivato, ma non si chiede
-    // niente a nessuno.
-    FluidIncoming.Files(shape.files.map { if (it.notGranted || unsafe(it.uri)) it else describe(resolver, it, intent?.type) }, shape.text, shape.viewed)
   }
 
   /** Il tipo, il nome e il peso di [file] chiesti all'app che lo offre; quello che non dice resta nullo. */
@@ -303,31 +311,75 @@ internal fun fluidUnsafeUri(context: Context, policy: FluidShareInPolicy): (Uri)
  */
 fun fluidLaunchedFromUid(context: Context): Int {
   if (Build.VERSION.SDK_INT < 34) return FluidShareIn.UnknownCaller
-  var current: Context? = context
-  while (current != null && current !is android.app.Activity) current = (current as? android.content.ContextWrapper)?.baseContext
-  val activity = current as? android.app.Activity ?: return FluidShareIn.UnknownCaller
+  val activity = context.fluidActivity() ?: return FluidShareIn.UnknownCaller
   return runCatching { activity.launchedFromUid }.getOrDefault(FluidShareIn.UnknownCaller).takeIf { it >= 0 } ?: FluidShareIn.UnknownCaller
 }
 
-/**
- * Gli Uri di [intent] che chi l'ha mandato poteva farci leggere. Una concessione esplicita ([fluidExplicitGrants])
- * vale anche con [callerUid] noto, ad esempio per il mittente che condivide dal proprio provider.
- */
-internal fun fluidCallerGrant(intent: Intent?, callerUid: Int, check: (Uri, Int) -> Int): (Uri) -> Boolean {
+private fun Context.fluidActivity(): Activity? {
+  var current = this
+  while (current is ContextWrapper) {
+    if (current is Activity) return current
+    current = current.baseContext ?: return null
+  }
+  return null
+}
+
+@RequiresApi(35)
+private fun fluidComponentCallerGrant(activity: Activity, intent: Intent): ((Uri) -> Boolean)? {
+  val current = try {
+    activity.currentCaller
+  } catch (_: IllegalStateException) {
+    null // Fuori da onNewIntent/onActivityResult.
+  }
+  // All'avvio getCaller() è getInitialCaller(). setIntent(intent, caller) conserva la nuova coppia.
+  val stored = activity.caller
+  val caller = if (intent === activity.intent) stored ?: current else current
+  if (caller != null) {
+    return { uri ->
+      runCatching {
+        caller.checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+      }.getOrDefault(false)
+    }
+  }
+  // setIntent(intent) azzera getCaller(). Il caller iniziale esiste ancora, ma non autorizza un intent senza coppia.
+  val initial: ComponentCaller? = activity.initialCaller
+  return if (stored != null || initial != null) ({ false }) else null
+}
+
+private fun fluidCallerOwnsProvider(pm: PackageManager, uri: Uri, callerUid: Int): Boolean {
+  val authority = uri.authority ?: return false
+  val separator = authority.lastIndexOf('@')
+  // Android riserva 100.000 UID per utente. Si risolve il provider locale solo per l'utente di questo processo.
+  if (separator >= 0 && authority.substring(0, separator).toIntOrNull() != Process.myUid() / 100_000) return false
+  return runCatching {
+    @Suppress("DEPRECATION")
+    pm.resolveContentProvider(authority.substring(separator + 1), 0)?.applicationInfo?.uid == callerUid
+  }.getOrDefault(false)
+}
+
+/** Il controllo sul mittente quando Android non offre un ComponentCaller. */
+@JvmOverloads
+internal fun fluidCallerGrant(
+  intent: Intent?,
+  callerUid: Int,
+  ownsProvider: (Uri, Int) -> Boolean = { _, _ -> false },
+  check: (Uri, Int) -> Int,
+): (Uri) -> Boolean {
   if (intent == null) return { false }
   val explicit = fluidExplicitGrants(intent)
+  if (callerUid < 0) return { it in explicit }
   return { uri ->
-    val callerHasPermission = callerUid >= 0 &&
-      runCatching { check(uri, callerUid) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
-    callerHasPermission || uri in explicit
+    when (runCatching { check(uri, callerUid) }.getOrNull()) {
+      PackageManager.PERMISSION_GRANTED -> true
+      PackageManager.PERMISSION_DENIED -> uri in explicit && ownsProvider(uri, callerUid)
+      else -> false
+    }
   }
 }
 
 /**
- * F8.88 (E-57) · Le concessioni esplicite di lettura di [intent]: gli Uri del `ClipData` e il dato di un «apri con», se
- * l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Su queste Android ha già controllato, quando l'altra app ha lanciato
- * l'intent, che lei potesse dare il permesso (se no `startActivity` le lancia una `SecurityException`). Un Uri solo in
- * `EXTRA_STREAM`, fuori dal `ClipData`, non è una concessione: nessuno lo ha controllato.
+ * Gli Uri nel ClipData e il dato di un «apri con» quando l'intent porta il flag di lettura. Android può consegnare
+ * flag e ClipData anche se il destinatario aveva già accesso al provider. L'EXTRA_STREAM da solo non conta.
  */
 internal fun fluidExplicitGrants(intent: Intent): Set<Uri> {
   if (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return emptySet()

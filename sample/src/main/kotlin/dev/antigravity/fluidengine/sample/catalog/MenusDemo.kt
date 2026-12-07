@@ -2,10 +2,13 @@ package dev.antigravity.fluidengine.sample.catalog
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,9 +35,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.sample.material.LocalGalleryGlassSwitches
 import dev.antigravity.fluidengine.sample.measure.generateMeasurePhoto
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
@@ -54,6 +60,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPickerRow
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMenuPointOfLight
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
@@ -75,6 +83,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidMorphMenuState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidTheme
 
 /**
  * I menu liquidi come stanno dopo F5A, in quattro capitoli che si leggono in ordine: **il menu che nasce da un tasto o da
@@ -488,58 +497,140 @@ private fun PreviewSection(pick: (String) -> Unit) {
 
 // --- L'avviso --------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlertSection(pick: (String) -> Unit) {
-  FluidSectionHeader(title = "L'avviso", detail = "Nell'host: vetro vero, e i pulsanti con la goccia.")
+  FluidSectionHeader(
+    title = "L'avviso",
+    detail = "Dialogo moderno (F8.136): angoli concentrici 38 dp e capsule a tinta unita con bordicino vetroso, provabile in chiaro o scuro.",
+  )
+  var previewTheme by remember { mutableStateOf("Tema") }
   var twoButtons by remember { mutableStateOf(false) }
   var threeButtons by remember { mutableStateOf(false) }
-  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+  var withCheckbox by remember { mutableStateOf(false) }
+  var dontAskAgain by remember { mutableStateOf(false) }
+
+  FluidSegmentedControl(
+    options = listOf("Tema", "Chiaro", "Scuro"),
+    selected = previewTheme,
+    onSelect = { previewTheme = it },
+    label = { it },
+    modifier = Modifier.testTag("alert-preview-theme"),
+  )
+  FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
     FluidButton(text = "Due pulsanti", onClick = { twoButtons = true }, style = FluidButtonStyle.Tinted)
     FluidButton(text = "Tre pulsanti", onClick = { threeButtons = true }, style = FluidButtonStyle.Tinted)
+    FluidButton(text = "Con spunta", onClick = { withCheckbox = true }, style = FluidButtonStyle.Tinted)
   }
+
+  @Composable
+  fun InPreviewTheme(body: @Composable (inHost: Boolean) -> Unit) {
+    val forcedMode = when (previewTheme) {
+      "Chiaro" -> ThemeMode.LIGHT
+      "Scuro" -> ThemeMode.DARK
+      else -> null
+    }
+    if (forcedMode == null) {
+      body(true)
+    } else {
+      val forcedSettings = remember(forcedMode) { EngineSettings(themeMode = forcedMode) }
+      FluidTheme(settings = forcedSettings, systemBars = false) {
+        body(false)
+      }
+    }
+  }
+
   if (twoButtons) {
-    FluidAlert(
-      onDismissRequest = { twoButtons = false },
-      title = "Eliminare la nota?",
-      message = "Trascina il dito fra i due pulsanti: la goccia lo segue.",
-      actions = listOf(
-        FluidAlertAction(label = "Annulla", onClick = { twoButtons = false }),
-        FluidAlertAction(
-          label = "Elimina",
-          emphasis = FluidAlertAction.Emphasis.Destructive,
-          onClick = {
-            pick("Elimina (avviso)")
-            twoButtons = false
-          },
+    InPreviewTheme { inHost ->
+      FluidAlert(
+        onDismissRequest = { twoButtons = false },
+        title = "Eliminare la nota?",
+        message = "L'operazione rimuove la nota dal dispositivo e non può essere annullata.",
+        inHost = inHost,
+        actions = listOf(
+          FluidAlertAction(label = "Annulla", onClick = { twoButtons = false }),
+          FluidAlertAction(
+            label = "Elimina",
+            emphasis = FluidAlertAction.Emphasis.Destructive,
+            onClick = {
+              pick("Elimina (avviso)")
+              twoButtons = false
+            },
+          ),
         ),
-      ),
-    )
+      )
+    }
   }
   if (threeButtons) {
-    FluidAlert(
-      onDismissRequest = { threeButtons = false },
-      title = "Salvare le modifiche?",
-      message = "Tre pulsanti stanno in pila.",
-      actions = listOf(
-        FluidAlertAction(
-          label = "Salva",
-          emphasis = FluidAlertAction.Emphasis.Preferred,
-          onClick = {
-            pick("Salva")
-            threeButtons = false
-          },
+    InPreviewTheme { inHost ->
+      FluidAlert(
+        onDismissRequest = { threeButtons = false },
+        title = "Salvare le modifiche?",
+        message = "Tre scelte si impilano automaticamente con capsule a piena larghezza.",
+        inHost = inHost,
+        actions = listOf(
+          FluidAlertAction(
+            label = "Salva",
+            emphasis = FluidAlertAction.Emphasis.Preferred,
+            onClick = {
+              pick("Salva")
+              threeButtons = false
+            },
+          ),
+          FluidAlertAction(
+            label = "Non salvare",
+            emphasis = FluidAlertAction.Emphasis.Destructive,
+            onClick = {
+              pick("Non salvare")
+              threeButtons = false
+            },
+          ),
+          FluidAlertAction(label = "Annulla", onClick = { threeButtons = false }),
         ),
-        FluidAlertAction(
-          label = "Non salvare",
-          emphasis = FluidAlertAction.Emphasis.Destructive,
-          onClick = {
-            pick("Non salvare")
-            threeButtons = false
-          },
+      )
+    }
+  }
+  if (withCheckbox) {
+    InPreviewTheme { inHost ->
+      FluidAlert(
+        onDismissRequest = { withCheckbox = false },
+        title = "Svuotare il cestino?",
+        icon = FluidIcons.Delete,
+        message = "I 14 elementi nel cestino verranno eliminati in modo definitivo.",
+        inHost = inHost,
+        actions = listOf(
+          FluidAlertAction(label = "Annulla", onClick = { withCheckbox = false }),
+          FluidAlertAction(
+            label = "Svuota ora",
+            emphasis = FluidAlertAction.Emphasis.Preferred,
+            onClick = {
+              pick(if (dontAskAgain) "Svuota ora (non chiedere)" else "Svuota ora")
+              withCheckbox = false
+            },
+          ),
         ),
-        FluidAlertAction(label = "Annulla", onClick = { threeButtons = false }),
-      ),
-    )
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(ContinuousCornerShape(FluidRadius.Control))
+            .clickable(role = Role.Checkbox) { dontAskAgain = !dontAskAgain }
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          FluidSelectionMark(selected = dontAskAgain)
+          Text(
+            text = "Non chiedere più per 30 giorni",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+      }
+    }
   }
 }
 

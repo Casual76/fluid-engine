@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.ai.net.double
 import dev.antigravity.fluidengine.ai.net.get
 import dev.antigravity.fluidengine.ai.net.string
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Dai cataloghi grezzi dei tre provider agli elenchi che l'utente sfoglia: chat da una parte,
@@ -93,10 +94,11 @@ object ModelCatalog {
       val parameters = entry["supported_parameters"].asArray().mapNotNull { it.string() }
       val inputs = entry["architecture"]["input_modalities"].asArray().mapNotNull { it.string() }
       val outputs = entry["architecture"]["output_modalities"].asArray().mapNotNull { it.string() }
-      val pricing = entry["pricing"]
-      val prompt = pricing["prompt"].string()?.toDoubleOrNull() ?: pricing["prompt"].double()
-      val completion = pricing["completion"].string()?.toDoubleOrNull() ?: pricing["completion"].double()
-      val free = lower.endsWith(":free") || (prompt == 0.0 && completion == 0.0)
+      val pricing = entry["pricing"] as? JsonObject
+      val prompt = pricing?.get("prompt").double()
+      val completion = pricing?.get("completion").double()
+      val hasPositivePrice = pricing?.values?.any { (it.double() ?: 0.0) > 0.0 } == true
+      val free = !hasPositivePrice && (lower.endsWith(":free") || (prompt == 0.0 && completion == 0.0))
       val info = ModelInfo(
         id = id,
         displayName = entry["name"].string() ?: id,
@@ -119,13 +121,14 @@ object ModelCatalog {
       val transcription = "transcription" in outputs || "whisper" in lower || lower.endsWith("-stt") || lower.contains("transcribe")
       when {
         transcription -> {
-          // Il prezzo audio e quello per richiesta sono separati dai token di testo.
-          val audio = pricing["audio"]
+          // In trascrizione il costo audio deve essere noto, salvo il suffisso :free.
+          val audio = pricing?.get("audio")
+          val request = pricing?.get("request")
           val freeStt = free &&
-            (pricing["prompt"] == null || prompt == 0.0) &&
-            (pricing["completion"] == null || completion == 0.0) &&
+            (pricing?.get("prompt") == null || prompt == 0.0) &&
+            (pricing?.get("completion") == null || completion == 0.0) &&
             (audio?.let { it.double() == 0.0 } ?: lower.endsWith(":free")) &&
-            (pricing["request"] == null || pricing["request"].double() == 0.0)
+            (request == null || request.double() == 0.0)
           stt += info.copy(kind = ModelKind.STT, free = freeStt)
         }
         "text" !in outputs && outputs.isNotEmpty() -> Unit

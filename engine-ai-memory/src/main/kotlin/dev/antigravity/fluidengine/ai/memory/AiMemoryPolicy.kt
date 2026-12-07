@@ -91,6 +91,10 @@ object AiMemoryPolicy {
     return digits >= 12
   }
 
+  internal fun looksSecretKeyOrValue(key: String?, value: String?): Boolean =
+    key?.let { looksSecret(it) || looksSecret(it.replace('.', ' ').replace('_', ' ').replace('-', ' ')) } == true ||
+      value?.let(::looksSecret) == true
+
   private val SecretWords = Regex(
     "\\b(password|passwd|passcode|pin|puk|otp|codice (di verifica|segreto|di sblocco|otp|pin|della carta|cvv)|cvv|cvc|" +
       "chiave (api|segreta|privata)|api key|secret key|seed phrase|frase di recupero|codice di recupero|recovery code)\\b",

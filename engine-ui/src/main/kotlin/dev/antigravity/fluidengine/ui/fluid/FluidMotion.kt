@@ -1415,4 +1415,115 @@ object FluidMotion {
 
   /** Quanto il vetro che cambia larghezza va sotto la sua misura, nelle unità di [PlaneResizeBreath]: 0,2 (−3%). */
   const val PlaneResizeBreathUnder: Float = 0.2f
+
+  // --- F8.135 · Selettore a Tab adattivo (`FluidGlassTabs`) e Checkbox vetro calibrata (`FluidSelectionMark`) ---
+  //
+  // Molle tarate in pulsazione naturale ω (k = ω²) e smorzamento ζ, ispirate nei parametri fisici allo studio
+  // `bilalgursen/liquid-glass` (licenza MIT, vedi `LICENSES/LiquidGlassWeb.md`; implementazione nativa Compose).
+
+  /** Corsa in posizione e larghezza della lente di `FluidGlassTabs` al tocco: ω = 14 rad/s (k = 196), ζ = 0,75, soglia mezzo pixel. */
+  val GlassTabsSlide: SpringSpec<Float> = spring(dampingRatio = 0.75f, stiffness = 196f, visibilityThreshold = PixelThreshold)
+
+  /** Inseguimento della lente di `FluidGlassTabs` durante il trascinamento continuo del dito: ω = 40 rad/s (k = 1600), ζ = 0,999. */
+  val GlassTabsDrag: SpringSpec<Float> = spring(dampingRatio = 0.999f, stiffness = 1600f, visibilityThreshold = PixelThreshold)
+
+  /** Apertura/chiusura della lente di `FluidGlassTabs` in viaggio e alla pressione: ω = 16 rad/s (k = 256), ζ = 0,6. */
+  val GlassTabsPress: SpringSpec<Float> = spring(dampingRatio = 0.6f, stiffness = 256f, visibilityThreshold = 0.001f)
+
+  /** Riempimento e disegno progressivo della spunta di `FluidSelectionMark` / `FluidCheckbox`: ω = 18 rad/s (k = 324), ζ = 1,0. */
+  val CheckboxFill: SpringSpec<Float> = spring(dampingRatio = DampingChrome, stiffness = 324f, visibilityThreshold = 0.001f)
+
+  /** Rigonfiamento tattile sobrio del cappuccio di vetro di `FluidSelectionMark` / `FluidCheckbox` alla pressione: ω = 16 rad/s (k = 256), ζ = 0,6. */
+  val CheckboxPress: SpringSpec<Float> = spring(dampingRatio = 0.6f, stiffness = 256f, visibilityThreshold = 0.001f)
+
+  // --- Dialogo moderno (4.0, F8.136 / F8.136d · FluidAlert / FluidConfirmationDialog) --------------------------------
+  //
+  // Allineato ai tempi e alle curve della reference web (`glass-dialog.tsx`):
+  // - ingresso pannello: opacità `200 ms` CSS `ease-out` (`cubic-bezier(0, 0, 0.58, 1)`) + scala `0.92 -> 1.0` su molla
+  //   `omega = 16 rad/s, zeta = 0.6` (`stiffness = 256`, `dampingRatio = 0.6`, durata ~`600 ms`, picco ~`1.0076`);
+  // - ingresso backdrop/scrim: opacità `200 ms` CSS `ease-out` (`cubic-bezier(0, 0, 0.58, 1)`);
+  // - uscita pannello: opacità e scala `1.0 -> 0.97` in `150 ms` `cubic-bezier(0.23, 1, 0.32, 1)`;
+  // - uscita backdrop/scrim: opacità `150 ms` CSS `ease-out` (`cubic-bezier(0, 0, 0.58, 1)`) — separata da
+  //   [dialogExit], così sfondo e sfocatura sfumano in modo graduale senza scatti;
+  // - pressione tasti a capsula: `150 ms` CSS `ease-out`, `scale = 0.97`.
+  // Con «Riduci movimento» la scala resta `1.0` e resta la sola dissolvenza secca (`reducedFade()`, `120 ms`).
+
+  /** Scala iniziale del dialogo in entrata: sale dal centro da 0,92 a 1,0. */
+  const val DialogEnterScale: Float = 0.92f
+
+  /** Scala finale del dialogo in uscita: scende pulito da 1,0 a 0,97. */
+  const val DialogExitScale: Float = 0.97f
+
+  /**
+   * Progresso di geometria corrispondente a [DialogExitScale] (`0,97`) nello spazio continuo `0,92 → 1,0`
+   * (`(0,97 - 0,92) / (1,0 - 0,92) = 0,625`): mantiene fissi gli estremi della superficie fisica così una chiusura
+   * richiesta mentre il dialogo si sta ancora aprendo parte dalla scala corrente senza alcun salto discontinuo.
+   */
+  internal const val DialogExitProgress: Float = (DialogExitScale - DialogEnterScale) / (1f - DialogEnterScale)
+
+  /** Smorzamento della molla d'entrata del dialogo (`zeta = 0.6`). */
+  const val DialogEnterDamping: Float = 0.6f
+
+  /** Rigidezza della molla d'entrata del dialogo (`omega = 16 rad/s -> stiffness = 16² = 256`). */
+  const val DialogEnterStiffness: Float = 256f
+
+  /** Dissolvenza d'entrata del dialogo e dello scrim, in millisecondi (`200 ms`, come `glass-dialog.tsx`). */
+  const val DialogFadeInMillis: Int = 200
+
+  /** Durata d'uscita del dialogo e dello scrim, in millisecondi (`150 ms`, come `glass-dialog.tsx`). */
+  const val DialogExitMillis: Int = 150
+
+  /** Durata della risposta alla pressione dei tasti a capsula del dialogo, in millisecondi (`150 ms`). */
+  const val DialogButtonPressMillis: Int = 150
+
+  /** Scala alla pressione di un tasto a capsula del dialogo (contenuta nel pannello). */
+  const val DialogButtonPressedScale: Float = 0.97f
+
+  /**
+   * Curva CSS `ease-out` (`cubic-bezier(0, 0, 0.58, 1)` = `androidx.compose.animation.core.EaseOut`):
+   * decelerazione vellutata usata dalla reference web per l'opacità del pannello in entrata (`200 ms`),
+   * per lo scrim sia in entrata (`200 ms`) sia in uscita (`150 ms`), e per la pressione dei tasti (`150 ms`).
+   * A differenza di [EaseOut] (`0.16, 1, 0.3, 1`, expo-out molto ripida), evita lo scatto iniziale.
+   */
+  val DialogEaseOut: Easing = androidx.compose.animation.core.EaseOut
+
+  /** Curva d'uscita del pannello del dialogo (`cubic-bezier(0.23, 1, 0.32, 1)`): rapida e pulita, senza coda gommosa. */
+  val DialogExitEasing: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+
+  /** Molla d'entrata del dialogo (`omega = 16, zeta = 0.6`, durata ~`600 ms` fino al posarsi completo). */
+  fun dialogEnter(): SpringSpec<Float> = spring(
+    dampingRatio = DialogEnterDamping,
+    stiffness = DialogEnterStiffness,
+    visibilityThreshold = 0.001f,
+  )
+
+  /** Dissolvenza d'entrata del pannello del dialogo (`200 ms`, CSS `ease-out`). */
+  fun dialogFadeIn(): TweenSpec<Float> = tween(
+    durationMillis = DialogFadeInMillis,
+    easing = DialogEaseOut,
+  )
+
+  /** Dissolvenza d'entrata dello scrim del dialogo (`200 ms`, CSS `ease-out`). */
+  fun dialogScrimEnter(): TweenSpec<Float> = tween(
+    durationMillis = DialogFadeInMillis,
+    easing = DialogEaseOut,
+  )
+
+  /** Curva d'uscita del pannello del dialogo (scala `1,0 → 0,97` e opacità in `150 ms`, `cubic-bezier(0.23, 1, 0.32, 1)`). */
+  fun dialogExit(): TweenSpec<Float> = tween(
+    durationMillis = DialogExitMillis,
+    easing = DialogExitEasing,
+  )
+
+  /** Dissolvenza d'uscita dello scrim del dialogo (`150 ms`, CSS `ease-out`, separata da [dialogExit]). */
+  fun dialogScrimExit(): TweenSpec<Float> = tween(
+    durationMillis = DialogExitMillis,
+    easing = DialogEaseOut,
+  )
+
+  /** Risposta morbida alla pressione dei tasti a capsula del dialogo (`150 ms`, CSS `ease-out`). */
+  fun dialogButtonPress(): TweenSpec<Float> = tween(
+    durationMillis = DialogButtonPressMillis,
+    easing = DialogEaseOut,
+  )
 }

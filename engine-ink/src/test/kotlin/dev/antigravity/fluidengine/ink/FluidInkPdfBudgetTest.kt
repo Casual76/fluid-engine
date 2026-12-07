@@ -25,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 class FluidInkPdfBudgetTest {
   private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()
 
-  private class A4Pages(count: Int) : InkPdfPages(List(count) { Size(595f, 842f) }) {
+  private class A4Pages(count: Int) : InkDrawnPdfPages(List(count) { Size(595f, 842f) }) {
     override fun draw(index: Int, bitmap: Bitmap) {
       bitmap.eraseColor(0xFFF0F0F0.toInt())
     }

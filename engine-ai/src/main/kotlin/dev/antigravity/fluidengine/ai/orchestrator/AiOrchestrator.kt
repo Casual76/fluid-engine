@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.ai.keys.ThinkingLevel
 import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.BadReason
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
+import dev.antigravity.fluidengine.ai.net.UnconfirmedSseEnd
 import dev.antigravity.fluidengine.ai.net.string
 import dev.antigravity.fluidengine.ai.provider.ChatDelta
 import dev.antigravity.fluidengine.ai.provider.ChatRequest
@@ -1943,6 +1944,7 @@ class AiOrchestrator<C>(
     } catch (e: CancellationException) {
       throw e
     } catch (e: AiError) {
+      if (e is AiError.Parse && e.cause is UnconfirmedSseEnd) throw e
       val brokenMidway = (text.isNotEmpty() || !assembler.isEmpty) &&
         (e is AiError.Network || e is AiError.Timeout || e is AiError.Server || e is AiError.Parse)
       if (!brokenMidway) throw e

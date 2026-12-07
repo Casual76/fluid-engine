@@ -574,12 +574,15 @@ class FakeChatStore(
         put("name", people().contacts.values.firstOrNull { it.pid == pid }?.name ?: "Membro")
         put("mineral", idFrom("minerale", pid))
         put("since", since)
+        // F8.132 · Domanda 1: la casella chiusa vista in due giorni diversi.
+        if (goneForGroups(pid)) put("gone", true)
       })
     }
     put("rev", g.rev)
     put("iAdmin", "me" in g.admins)
     put("managing", g.managingJson())
     g.removedUntil?.let { until -> putJsonObject("removed") { put("until", until) } }
+    writingJson(g)?.let { put("writing", it) }
   }
 
   private fun pull(ctx: Ctx, r: JsonObject): JsonObject {
@@ -651,6 +654,8 @@ class FakeChatStore(
     checkMid(mid)
     val conv = conversation(cid)
     checkBody(body, conv)
+    // F8.132 · Domanda 1: in un gruppo dove lo Store non scrive, Mail tiene il messaggio e mostra la riga.
+    if (conv.group && people().groups[cid]?.let(::writingJson) != null && p.sends[mid] == null) throw Refusal("not_ready")
     sealSendCheck(cid)
     val hash = sha256("$cid|${canonical(body)}")
     val existing = p.sends[mid]
@@ -689,7 +694,8 @@ class FakeChatStore(
   internal fun conversation(cid: String): Conversation {
     val p = people()
     p.contacts.values.firstOrNull { it.cid == cid }?.let { return Conversation(cid, false, listOf(it.pid), setOf(it.pid)) }
-    p.groups[cid]?.takeIf { it.meInside }?.let { g -> return Conversation(cid, true, g.members.keys.toList(), g.members.keys) }
+    // F8.132b · Neon B4 (§ 3.8 punto 4 bis): a chi è `gone` non si manda, come lo Store vero.
+    p.groups[cid]?.takeIf { it.meInside }?.let { g -> return Conversation(cid, true, g.members.keys.filter { !goneForGroups(it) }, g.members.keys) }
     throw Refusal("unknown_conversation")
   }
 
@@ -1301,6 +1307,8 @@ class FakeChatStore(
   }
 
   override fun incomingGroupInvite(cid: String, from: String, groupName: String) = scene {
+    val invite = ids.id16()
+    people().groupInvites += invite
     arrive(ChatWire.Kind.MESSAGE, cid, notify = true, at = clock.now, envelope = "$from|$cid|${ids.id16()}", fields = buildJsonObject {
       put("mid", ids.id16())
       put("from", from)
@@ -1308,7 +1316,7 @@ class FakeChatStore(
         put("t", ChatWire.Body.GROUP_INVITE)
         put("name", groupName)
         put("by", from)
-        put("invite", ids.id16())
+        put("invite", invite)
       }
     })
   }
@@ -1461,7 +1469,24 @@ class FakeChatStore(
 
   override fun groupConfirmed(cid: String) = scene {
     val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
-    managingChange(g) { g.confirm = false }
+    managingChange(g) {
+      g.confirm = false
+      g.joinConfirmBy = null
+    }
+  }
+
+  /** F8.132 · Solo del finto (Domanda 1): il gruppo in sospeso da adesso (`managing` `waiting` con `sync`), o di nuovo a posto. */
+  fun groupSyncing(cid: String, on: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    managingChange(g) { g.syncSince = if (on) clock.now else null }
+  }
+
+  /** F8.132 · Solo del finto (Domanda 1): il gruppo diventa solo da leggere (`writing` `stopped` con `read_only`). */
+  fun groupReadOnly(cid: String, on: Boolean) = scene {
+    val g = people().groups[cid]?.takeIf { it.meInside } ?: return@scene
+    g.readOnly = on
+    people().version++
+    notice(AccountProtocol.What.PEOPLE)
   }
 
   override fun groupBaseDiscarded(cid: String) = scene {
@@ -1483,6 +1508,8 @@ class FakeChatStore(
     if (g.admins.isEmpty()) g.admins += members.first()
     g.protectedPid = g.admins.first()
     g.confirm = confirm
+    // F8.132 · Domanda 1: chi deve confermare il mio ingresso (il primo amministratore, come `who` di `joined`).
+    if (confirm) g.joinConfirmBy = g.admins.first()
     p.groups[cid] = g
     groupItem(g, "joined", who = wirePid(g.admins.first()), target = meId(), name = name)
     p.version++

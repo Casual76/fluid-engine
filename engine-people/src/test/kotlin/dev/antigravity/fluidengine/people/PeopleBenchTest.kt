@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.people.client.PeopleServerException
 import dev.antigravity.fluidengine.people.crypto.Cdxb
 import dev.antigravity.fluidengine.people.crypto.PeopleDetected
 import dev.antigravity.fluidengine.people.crypto.Pmx1
+import dev.antigravity.fluidengine.people.groups.GestureOutcome
 import dev.antigravity.fluidengine.people.testing.FakePeopleServer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -218,35 +219,82 @@ class PeopleBenchTest {
   }
 
   @Test
-  fun `un gruppo di 30 e uno di 100 - QR del gruppo, approvazione, messaggi a tutti, uscite con l'epoca nuova`() = runBlocking {
+  fun `un gruppo di 30 e uno di 100 - QR del gruppo, approvazione, messaggi a tutti, uscite con l'epoca nuova, e il tempo`() = runBlocking {
     for (size in listOf(30, 100)) {
       val server = FakePeopleServer()
       val admin = BenchPerson(server, "Prof", deviceCount = 1)
       val members = (1 until size).map { BenchPerson(server, "Studente $it", deviceCount = 1) }
-      val g = admin.client.createGroup("3ªB · gita a Firenze")
-      val qr = admin.client.groupInvite(g.id)
+      val g = admin.groups.create("3ªB · gita a Firenze")
+      val qr = admin.groups.qr(g)
       // Oltre le 20 richieste al giorno: l'invito del gruppo passa lo stesso.
-      for (m in members) m.client.joinGroup(qr)
-      val joins = admin.client.pickup().filterIsInstance<PeopleEvent.Join>()
-      assertEquals(size - 1, joins.size)
-      admin.client.approve(g.id, joins)
-      for (m in members) assertTrue(m.client.pickup().any { it is PeopleEvent.GroupUpdated })
-      assertEquals("3ªB · gita a Firenze", members[0].client.state.groups[g.id]!!.name)
+      for (m in members) m.groups.join(qr)
+      admin.client.pickup()
+      admin.groups.sync()
+      val asks = admin.groups.requests(g)
+      assertEquals(size - 1, asks.size)
+      // Un atto ogni 20 ingressi; ogni atto cambia epoca, con un pacchetto per membro.
+      val approve = System.nanoTime()
+      val ids = admin.groups.approve(g, asks.map { it.m })
+      val approveMs = (System.nanoTime() - approve) / 1_000_000
+      assertEquals((size - 1 + 19) / 20, ids.size)
+      assertTrue(ids.all { admin.groups.outcome(g, it)?.state == GestureOutcome.DONE })
+      // Chi entra con il primo atto legge anche quelli dopo: è la ripresa più lunga.
+      val first = System.nanoTime()
+      members[0].client.pickup()
+      members[0].groups.sync()
+      val firstMs = (System.nanoTime() - first) / 1_000_000
+      val read = System.nanoTime()
+      for (m in members.drop(1)) {
+        m.client.pickup()
+        m.groups.sync()
+      }
+      val readMs = (System.nanoTime() - read) / 1_000_000
+      admin.client.pickup()
+      admin.groups.sync()
+      // L'oracolo: alla fine tutti hanno lo stesso elenco, e lo stesso nome.
+      val list = admin.groups.view(g)!!.members.map { it.mailbox }
+      assertEquals(size, list.size)
+      for (m in members) assertEquals(list, m.groups.view(g)!!.members.map { it.mailbox })
+      assertEquals("3ªB · gita a Firenze", members[0].client.state.groups[g]!!.name)
 
-      admin.client.groupMessage(g.id, text("partenza alle 7"))
+      admin.client.groupMessage(g, text("partenza alle 7"))
       for (m in members) assertEquals("partenza alle 7", m.client.pickup().filterIsInstance<PeopleEvent.Message>().single().payload["text"]!!.jsonPrimitive.content)
 
-      // Tolgo i primi due: epoca nuova, e loro sentono solo «fuori».
+      // Tolgo i primi due: un atto per uno, ognuno con l'epoca nuova.
+      val e0 = admin.groups.view(g)!!.epoch
       val gone = members.take(2)
-      admin.client.removeFromGroup(g.id, gone.map { it.code })
-      for (m in gone) assertTrue(m.client.pickup().any { it is PeopleEvent.RemovedFromGroup })
-      for (m in members.drop(2)) assertEquals(2, m.client.pickup().filterIsInstance<PeopleEvent.GroupUpdated>().single().epoch)
-      admin.client.groupMessage(g.id, text("chi esce perde il futuro"))
-      for (m in gone) assertTrue(m.client.pickup().none { it is PeopleEvent.Message })
+      val remove = System.nanoTime()
+      for (m in gone) admin.groups.remove(g, m.mailbox)
+      val removeMs = (System.nanoTime() - remove) / 1_000_000
+      val epoch = admin.groups.view(g)!!.epoch
+      assertTrue(epoch > e0)
+      val after = System.nanoTime()
+      for (m in members.drop(2)) {
+        m.client.pickup()
+        m.groups.sync()
+      }
+      val afterMs = (System.nanoTime() - after) / 1_000_000
+      for (m in members.drop(2)) assertEquals(epoch, m.groups.view(g)!!.epoch)
+      admin.client.groupMessage(g, text("chi esce perde il futuro"))
       for (m in members.drop(2)) assertEquals(1, m.client.pickup().filterIsInstance<PeopleEvent.Message>().size)
-      // Chi è uscito scrive col gettone vecchio: le caselle non lo accettano più.
-      gone[0].client.groupMessage(g.id, text("ci sono ancora?"))
+      for (m in gone) assertTrue("a chi è uscito non arriva", m.client.pickup().none { it is PeopleEvent.Message })
+      // Chi è uscito scrive ancora con quello che sapeva: nessuno di quelli dentro lo legge come un messaggio.
+      gone[0].client.groupMessage(g, text("ci sono ancora?"))
       assertTrue(members[2].client.pickup().none { it is PeopleEvent.Message })
+      for (m in gone) {
+        m.client.pickup()
+        m.groups.sync()
+        assertTrue(m.groups.view(g)!!.removed)
+        // F8.132 · Passo 6 · L'uscita è da confermare per 7 giorni (§ 3.8 punto 9).
+        assertNotNull(m.groups.view(g)!!.removedUntil)
+        assertFalse(g in m.groups.groups())
+      }
+      // Rischio 3 del piano: solo numeri, mai il testo dei messaggi.
+      println(
+        "[F8.132 tempo] membri=$size approva=${approveMs}ms (${ids.size} atti) ripresa-primo=${firstMs}ms " +
+          "lettura-altri=${readMs}ms (${readMs / (size - 2)}ms a testa) togli-due=${removeMs}ms " +
+          "lettura-dopo=${afterMs}ms (${afterMs / (size - 3)}ms a testa)",
+      )
     }
   }
 

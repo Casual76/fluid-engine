@@ -86,6 +86,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.icons.Shield
 import dev.antigravity.fluidengine.ui.fluid.icons.Star
 import dev.antigravity.fluidengine.ui.fluid.icons.Sync
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -568,7 +569,7 @@ fun FluidWelcomeContent(
   }
   val largeText = LocalDensity.current.fontScale >= FluidWelcomeDefaults.LargeTextScale
   val privacyInBody = largeText && privacyNote != null
-  val fadeColor = if (background == null) MaterialTheme.colorScheme.background else Color.Unspecified
+  val fadeColor = if (background == null) fluidOpaqueThemeBackground() else Color.Unspecified
   Box(modifier) {
     background?.invoke(this)
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

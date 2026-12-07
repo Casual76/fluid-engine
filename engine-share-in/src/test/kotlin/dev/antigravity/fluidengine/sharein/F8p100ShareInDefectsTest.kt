@@ -39,6 +39,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
@@ -553,6 +554,10 @@ class F8p100ShareInDefectsTest {
   @Test fun aStateRestoredAfterADeathKeepsTheCompleteCopies() {
     val root = File(context.filesDir, "arrivi-f8p100-ripristino").apply { deleteRecursively() }
     val intent = share("a.jpg", "b.jpg")
+    // Gli intent costruiti dalla prova non arrivano da un lancio Android.
+    val activity = compose.activity
+    ReflectionHelpers.setField(activity, "mInitialCaller", null)
+    activity.setIntent(activity.intent)
     val restoration = StateRestorationTester(compose)
     // Il processo: un `ViewModelStore` suo. Dopo la morte ne nasce uno nuovo, e lo stato dell'attività torna salvato.
     var owner: ViewModelStoreOwner = Owner()

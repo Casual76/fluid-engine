@@ -162,8 +162,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun FluidGrabber(modifier: Modifier = Modifier)` — The grabber.
 - `data class FluidAlertAction(val label: String, val onClick: () -> Unit, val emphasis: Emphasis = Emphasis.Normal, val enabled: Boolean = true)` — One button in a [FluidAlert].
   - `enum class Emphasis`
-- `@Composable fun FluidAlert(onDismissRequest: () -> Unit, title: String, modifier: Modifier = Modifier, message: String? = null, actions: List<FluidAlertAction>, inHost: Boolean = true, content: (@Composable ColumnScope.() -> Unit)? = null)` — An alert.
+- `@Composable fun FluidAlert(onDismissRequest: () -> Unit, title: String, modifier: Modifier = Modifier, message: String? = null, actions: List<FluidAlertAction>, inHost: Boolean = true, content: (@Composable ColumnScope.() -> Unit)? = null)` — Dialogo di avviso moderno (4.0, F8.136).
 - `@Composable fun FluidAlert(onDismissRequest: () -> Unit, title: String, modifier: Modifier = Modifier, message: String? = null, actions: List<FluidAlertAction>, inHost: Boolean = true, source: FluidTransitionSource?, content: (@Composable ColumnScope.() -> Unit)? = null)` — Un avviso che prende il posto di [source] mentre chiede una decisione e vi rientra al congedo.
+- `@Composable fun FluidAlert(onDismissRequest: () -> Unit, title: String, icon: ImageVector?, modifier: Modifier = Modifier, message: String? = null, actions: List<FluidAlertAction>, inHost: Boolean = true, source: FluidTransitionSource? = null, content: (@Composable ColumnScope.() -> Unit)? = null)` — Un avviso moderno con icona opzionale in testa (4.0, F8.136).
 - `@Composable fun <T : Any> FluidAlert(item: T?, onDismissRequest: () -> Unit, title: (T) -> String, modifier: Modifier = Modifier, message: ((T) -> String?)? = null, actions: (T) -> List<FluidAlertAction>, inHost: Boolean = true, source: FluidTransitionSource? = null, content: (@Composable ColumnScope.(T) -> Unit)? = null)` — L'avviso compare quando [item] è presente. Il dato mostrato resta disponibile durante l'uscita.
 
 ## `engine-ui/ui/fluid/FluidSheetPages.kt`

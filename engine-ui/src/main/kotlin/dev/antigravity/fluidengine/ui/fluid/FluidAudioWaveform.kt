@@ -60,6 +60,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import dev.antigravity.fluidengine.foundation.audio.FluidAudioEnvelope
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -861,9 +862,11 @@ fun FluidAudioTimeline(
 /** Il rosso della registrazione dal lato del tema. */
 @Composable
 internal fun recordingRed(): Color =
-  if (MaterialTheme.colorScheme.isDarkScheme()) FluidAudioTimelineDefaults.RecordingRedDark else FluidAudioTimelineDefaults.RecordingRedLight
-
-private fun androidx.compose.material3.ColorScheme.isDarkScheme(): Boolean = background.luminanceApprox() < 0.5f
+  if (fluidOpaqueThemeBackground().luminanceApprox() < 0.5f) {
+    FluidAudioTimelineDefaults.RecordingRedDark
+  } else {
+    FluidAudioTimelineDefaults.RecordingRedLight
+  }
 
 private fun Color.luminanceApprox(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 

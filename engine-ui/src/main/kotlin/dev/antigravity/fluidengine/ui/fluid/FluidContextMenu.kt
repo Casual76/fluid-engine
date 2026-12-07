@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -353,6 +355,7 @@ internal fun Modifier.contextMenuAnchor(
   val anchorScale = remember(highlight, reducedMotion) {
     { if (reducedMotion) 1f else fluidContextAnchorScale(highlight.pressProgress) }
   }
+  val clipPressedRow = if (listRow) remember(anchorScale) { derivedStateOf { anchorScale() > 1f } } else null
   SideEffect {
     controller.lift.anchorScale = anchorScale
     controller.lift.fromButton = fromButton
@@ -451,6 +454,11 @@ internal fun Modifier.contextMenuAnchor(
         controller.arm(false)
       }
     }
+    .then(if (clipPressedRow != null) Modifier.drawWithContent {
+      // Il centro di fluidGroupedItems non ha un clip: limita la posa ingrandita e il suo bagliore
+      // alla cella. I pezzi agli estremi conservano anche il clip arrotondato del gruppo.
+      if (clipPressedRow.value) clipRect { this@drawWithContent.drawContent() } else drawContent()
+    } else Modifier)
     .graphicsLayer {
       // Swells under the finger, the way the navigation pill does, and settles back when it is let
       // go. Rows normally must not scale — shrinking one row of a stack breaks the group's

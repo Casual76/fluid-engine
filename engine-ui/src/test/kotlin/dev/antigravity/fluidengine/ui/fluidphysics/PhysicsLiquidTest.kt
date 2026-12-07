@@ -21,6 +21,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidTravels
 import dev.antigravity.fluidengine.ui.glass.field.GlassRecipe
+import dev.antigravity.fluidengine.ui.glass.field.glassPreferenceFrost
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
 import dev.antigravity.fluidengine.ui.glass.field.glassSlabGeometry
 import dev.antigravity.fluidengine.ui.glass.field.glassSlabIsSmall
@@ -536,10 +537,11 @@ class PhysicsLiquidTest {
         }
         short += 7f
       }
-      // F10.8b: a cursore trasparente le superfici grandi restano sfocate come di serie, e il tetto con loro; F10.8c: il
-      // colorato di prima è di serie. Il margine è sempre quello di serie.
+      // F10.8b / F8.134: di serie (e per i vecchi valori colorati, F10.8c) il margine è quello di serie al bit; a
+      // trasparente segue `frostClear`, restando sempre un tetto per ogni taglia del viaggio.
       val stockPadding = surfaceAt(FluidGlassPreference.Default).paddingDp
-      assertEquals("cursore $preference", stockPadding, padding, 0f)
+      val expectedPadding = stockPadding * glassPreferenceFrost(preference, GlassLiquidProfile.Shipped.preference)
+      assertEquals("cursore $preference", expectedPadding, padding, if (preference >= FluidGlassPreference.Default) 0f else 1e-5f)
     }
   }
 

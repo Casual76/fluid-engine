@@ -65,7 +65,15 @@ abstract class R5C6Base : F8p28SegmentBase() {
   override val reportDir: String = "build/reports/r5-c6"
 
   protected fun page(id: String, dark: Boolean) {
-    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = id !in F8p28Pages.Fallback)
+    if (id !in F8p28Pages.Fallback) {
+      // M1c2 / F8.142c: il compilatore AGSL di Robolectric rifiuta i programmi a 8 lastre («program is too large»).
+      FluidGlassDiagnostics.forceShaderVerdictsForTesting(
+        accept = true,
+        refusing = setOf("GlassBody8ShaderString", "GlassBodyFilms8ShaderString", "GlassLight8ShaderString"),
+      )
+    } else {
+      FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false)
+    }
     if (id.startsWith("galleria:")) mountPage(dark) { F8p28GalleryPage(id) } else mountScene(id, dark)
   }
 

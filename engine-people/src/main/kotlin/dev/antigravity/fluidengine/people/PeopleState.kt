@@ -182,6 +182,14 @@ internal data class WaitingMessage(
   val sentAt: Long? = null,
 )
 
+/**
+ * F8.132 · M-26 · Una busta dei gruppi presa dal ritiro e lasciata a `PeopleGroups` (le forme `CDXB` di § 3.8, l'`invito-gruppo`
+ * di un contatto, o il segno di una busta di gruppo chiusa con un'epoca che non conosco). Si salva insieme al cursore,
+ * come le consegne per le app (R1), e la toglie `PeopleGroups` quando l'ha smistata: il ritiro non chiama mai la rete né
+ * la serratura di un gruppo. [card] è la scheda verificata di chi la manda (`null` per i segni fatti qui).
+ */
+internal data class GroupNote(val key: String, val n: Long, val from: String, val card: PersonCard?, val payload: JsonObject, val at: Long)
+
 /** La scheda più nuova fra due della stessa persona: epoca di lavoro più alta, a pari epoca l'ora più recente (R2). */
 internal fun fresherCard(kept: PersonCard, incoming: PersonCard): PersonCard =
   if (incoming.work.epoch > kept.work.epoch || (incoming.work.epoch == kept.work.epoch && incoming.at > kept.at)) incoming else kept
@@ -216,9 +224,14 @@ class PeopleState {
   val contacts = TreeMap<String, Contact>()
   val requests = TreeMap<Long, IncomingRequest>()
   val blocked = sortedSetOf<String>()
+  /**
+   * I gruppi come li usano i messaggi (chiavi delle epoche, membri coi gettoni). F8.132: li scrive `PeopleGroups`
+   * dall'ultimo atto valido della fila; lo stato del gruppo non viaggia più in una busta.
+   */
   val groups = TreeMap<String, PeopleGroup>()
-  val pendingGroupTokens = TreeMap<String, String>()
   val invites = TreeMap<String, GivenInvite>()
+  /** F8.132 · Le buste dei gruppi prese dal ritiro e non ancora smistate da `PeopleGroups` ([GroupNote]). */
+  internal val groupNotes = ArrayList<GroupNote>()
   val outbox = ArrayList<OutboxItem>()
   val inbox = ArrayList<InboxItem>()
   /** Gli id dei messaggi già presi (PMX1): lo stesso messaggio non entra due volte. */
@@ -250,6 +263,8 @@ class PeopleState {
   /** F10.16 · M-44 · Gli scarti per firma (e gli stati scartati) di ogni gruppo nelle ultime 24 ore, e l'ultimo avviso. */
   internal val groupDiscards = TreeMap<String, MutableList<Long>>()
   internal val integrityAt = TreeMap<String, Long>()
+  /** F8.132 · Passo 6 · I segni d'uscita e gli ex membri dei gruppi (`GroupMarks`): viaggiano nella copia della rubrica. */
+  internal val groupMarks = TreeMap<String, JsonObject>()
   /** La versione dell'ultima copia della rubrica ripresa dal server: una più vecchia non si riprende (R2). */
   internal var importedRubrica: Long = 0
   var cursor: Long = 0
@@ -270,7 +285,13 @@ class PeopleState {
     putJsonArray("requests") { requests.values.forEach { add(requestJson(it)) } }
     putJsonArray("blocked") { blocked.forEach { add(JsonPrimitive(it)) } }
     putJsonArray("groups") { groups.values.forEach { add(groupJson(it)) } }
-    putJsonObject("pendingGroupTokens") { pendingGroupTokens.forEach { (k, v) -> put(k, v) } }
+    putJsonArray("groupNotes") {
+      groupNotes.takeLast(GROUP_NOTES_KEEP).forEach { g ->
+        add(buildJsonObject {
+          put("key", g.key); put("n", g.n); put("from", g.from); g.card?.let { put("card", it.raw); put("sig", it.sig) }; put("payload", g.payload); put("at", g.at)
+        })
+      }
+    }
     putJsonArray("invites") { invites.values.forEach { i -> add(buildJsonObject { put("token", i.token); put("kind", i.kind); i.group?.let { put("group", it) }; i.qrSecret?.let { put("secret", b(it)) }; put("expiresAt", i.expiresAt) }) } }
     putJsonArray("outbox") {
       outbox.forEach { o -> add(buildJsonObject { put("id", o.id); put("e", o.envelope.toJson(withTo = true)); put("group", o.group); put("attempts", o.attempts); put("notBefore", o.notBefore); put("createdAt", o.createdAt); put("label", o.label); o.mid?.let { put("mid", it) }; if (o.staged) put("staged", true); if (o.chat) put("chat", true) }) }
@@ -297,6 +318,7 @@ class PeopleState {
       }
     }
     put("importedRubrica", importedRubrica)
+    if (groupMarks.isNotEmpty()) putJsonObject("groupMarks") { groupMarks.forEach { (k, v) -> put(k, v) } }
   }
 
   companion object {
@@ -304,6 +326,9 @@ class PeopleState {
 
     /** Un tetto per chi ritira senza mai smistare (le prove, un client senza `PeopleDispatcher`). */
     private const val UNDISPATCHED_KEEP = 500
+
+    /** F8.132 · Le buste dei gruppi non smistate che lo stato tiene: oltre, le più vecchie (una lettura della fila le copre). */
+    internal const val GROUP_NOTES_KEEP = 2000
 
     /** Quanto resta la lapide di un contatto tolto: 90 giorni, come le pietre tombali di `engine-sync` e del server. */
     internal const val TOMBSTONE_DAYS = 90L
@@ -323,7 +348,11 @@ class PeopleState {
       o.arr("requests").forEach { val r = request(it.jsonObject); requests[r.n] = r }
       o.arr("blocked").forEach { blocked += (it as JsonPrimitive).content }
       o.arr("groups").forEach { val g = group(it.jsonObject); groups[g.id] = g }
-      (o["pendingGroupTokens"] as? JsonObject)?.forEach { (k, v) -> pendingGroupTokens[k] = (v as JsonPrimitive).content }
+      o.arr("groupNotes").forEach {
+        val g = it.jsonObject
+        val card = g.opt("card")?.let { raw -> PersonCard.verify(raw, g.str("sig")) }
+        groupNotes += GroupNote(g.str("key"), g.long("n"), g.str("from"), card, g["payload"]!!.jsonObject, g.long("at"))
+      }
       o.arr("invites").forEach { val i = it.jsonObject; invites[i.str("token")] = GivenInvite(i.str("token"), i.str("kind"), i.opt("group"), i.opt("secret")?.let(::d), i.long("expiresAt")) }
       o.arr("outbox").forEach {
         val i = it.jsonObject
@@ -346,6 +375,7 @@ class PeopleState {
         (i["said"] as? JsonPrimitive)?.longOrNull?.let { integrityAt[g] = it }
       }
       importedRubrica = o.long("importedRubrica")
+      (o["groupMarks"] as? JsonObject)?.forEach { (k, v) -> (v as? JsonObject)?.let { groupMarks[k] = it } }
     }
 
     private fun eventJson(e: PeopleEvent): JsonObject? = when (e) {
@@ -452,7 +482,10 @@ class PeopleState {
       },
     )
 
-    /** Lo stato `gruppo` che l'amministratore manda a tutti: oggi `group`, `name`, `epoch`, `keys`, `members` (con `sig`). */
+    /**
+     * Lo stato `gruppo` di M-44 (`group`, `name`, `epoch`, `keys`, `members` con `sig`). F8.132: non viaggia più in una
+     * busta (lo stato vero è l'atto della fila); resta per i vettori di M-44, che non cambiano.
+     */
     fun groupStateJson(g: PeopleGroup): JsonObject = buildJsonObject {
       put("t", "gruppo")
       put("group", g.id)

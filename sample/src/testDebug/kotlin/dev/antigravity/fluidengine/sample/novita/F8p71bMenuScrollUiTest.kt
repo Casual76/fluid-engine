@@ -53,7 +53,7 @@ import org.robolectric.annotation.GraphicsMode
  * F8.71b (M-98, Pampa Mail): il menu dell'avatar col testo al 200% nel menu vero dell'host dei modali.
  * - La frase di Mail senza Store («…Tap to install it») va a capo intera: prima si fermava a tre righe, «Tocca per i…».
  * - Un menu piu' alto della finestra non esce piu' dallo schermo: il pannello sta fra i margini e scorre, con TalkBack e
- *   col dito che sceglie tenuto vicino al bordo; le ultime voci si raggiungono e si scelgono.
+ *   col dito dell'ancora tenuto vicino al bordo; una volta raggiunte, le ultime voci si scelgono al tocco.
  *
  * Il testo che va a capo si vede in Robolectric perche' la prova disegna davvero (`@GraphicsMode(NATIVE)`): senza, il
  * testo non ha misure vere e una frase lunga «sta» su una riga. Usa solo l'API che c'era gia', cosi' gira anche sulla base.
@@ -184,7 +184,7 @@ class F8p71bMenuScrollUiTest {
   }
 
   @Test
-  fun `il dito che sceglie, tenuto vicino al bordo basso, fa scorrere il menu fino in fondo`() {
+  fun `il dito passato dall'ancora scorre fino in fondo e il rilascio lascia aperto il menu`() {
     setMenu(longMenu())
     val avatar = compose.onNodeWithTag("avatar").fetchSemanticsNode().boundsInWindow
     pressAndOpen()
@@ -200,6 +200,9 @@ class F8p71bMenuScrollUiTest {
     assertTrue("tenendo il dito in basso l'ultima voce arriva: $shown", shown.height > 20f * density)
     compose.onNodeWithTag("avatar").performTouchInput { up() }
     settle()
-    assertEquals("si sceglie la voce sotto il dito, in fondo", mailboxes.last(), picked)
+    assertEquals("il rilascio dopo lo scorrimento non sceglie una voce", null, picked)
+    compose.onNode(hasText(mailboxes.last()) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+    settle()
+    assertEquals(mailboxes.last(), picked)
   }
 }

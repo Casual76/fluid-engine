@@ -1,7 +1,9 @@
 package dev.antigravity.fluidengine.aiui.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -140,17 +142,20 @@ fun FluidAiKeySetup(
       }
     }
     Spacer(Modifier.height(8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      FluidTextField(
-        value = input,
-        onValueChange = { input = FluidKeyShape.clean(it); outcome = null },
-        placeholder = if (state.present) strings.keyPlaceholderKeep else fluidFormat(strings.keyPlaceholderNew, guide.placeholder),
-        secret = true,
-        isError = outcomeError,
-        modifier = Modifier.weight(1f),
-      )
-      Spacer(Modifier.width(8.dp))
-      if (input.isNotBlank() || state.present) {
+    FluidTextField(
+      value = input,
+      onValueChange = { input = FluidKeyShape.clean(it); outcome = null },
+      placeholder = if (state.present) strings.keyPlaceholderKeep else fluidFormat(strings.keyPlaceholderNew, guide.placeholder),
+      secret = true,
+      isError = outcomeError,
+      modifier = Modifier.fillMaxWidth(),
+    )
+    if (input.isNotBlank() || state.present) {
+      FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         FluidButton(
           text = if (verifying) strings.keyVerifying else strings.keyVerify,
           style = FluidButtonStyle.Tinted,
@@ -195,15 +200,14 @@ fun FluidAiKeySetup(
             }
           },
         )
-      }
-      if (state.present && input.isBlank()) {
-        Spacer(Modifier.width(4.dp))
-        FluidButton(
-          text = strings.keyRemove,
-          style = FluidButtonStyle.Plain,
-          size = FluidButtonSize.Small,
-          onClick = { onRemove(provider); outcome = null },
-        )
+        if (state.present && input.isBlank()) {
+          FluidButton(
+            text = strings.keyRemove,
+            style = FluidButtonStyle.Plain,
+            size = FluidButtonSize.Small,
+            onClick = { onRemove(provider); outcome = null },
+          )
+        }
       }
     }
     // L'avviso di forma sta sotto il campo finche' non c'e' un esito vero: dopo, parla il servizio.

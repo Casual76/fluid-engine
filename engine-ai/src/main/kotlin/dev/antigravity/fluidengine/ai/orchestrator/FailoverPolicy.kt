@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ai.orchestrator
 
 import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.BadReason
+import dev.antigravity.fluidengine.ai.net.UnconfirmedSseEnd
 import dev.antigravity.fluidengine.ai.provider.FinishReason
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import kotlin.math.ceil
@@ -108,7 +109,10 @@ class FailoverPolicy(
       }
       is AiError.Unauthorized -> FailoverDecision.Fail(FailureKind.UNAUTHORIZED, null)
       is AiError.BadRequest -> badRequest(error, next, retriesDone, budgetRemainingMillis, trimsDone)
-      is AiError.Parse -> if (next != null) FailoverDecision.Switch(next) else FailoverDecision.Fail(FailureKind.PROVIDER, null)
+      is AiError.Parse -> when {
+        error.cause is UnconfirmedSseEnd || next == null -> FailoverDecision.Fail(FailureKind.PROVIDER, null)
+        else -> FailoverDecision.Switch(next)
+      }
       else -> FailoverDecision.Fail(FailureKind.UNKNOWN, null)
     }
   }

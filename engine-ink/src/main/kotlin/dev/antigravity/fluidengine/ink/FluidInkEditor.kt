@@ -117,7 +117,7 @@ fun FluidInkEditor(
         labels = labels,
       )
       is FluidInkSheetLoad.Failed -> Text(
-        sheet.error.message ?: sheet.error.javaClass.simpleName,
+        fluidLanguage().pick("Impossibile aprire il foglio.", "Couldn't open the sheet."),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,

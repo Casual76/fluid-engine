@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageRead
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -134,30 +135,47 @@ object FluidInkExport {
       val w = max(1, page.width.roundToInt())
       val h = max(1, page.height.roundToInt())
       maxW = max(maxW, w); maxH = max(maxH, h)
-      val under = sheet.pdf?.let { pdf ->
-        pdf.render(index, (w * renderScale).roundToInt())
-          ?: throw IOException("Pagina ${index + 1} del PDF non leggibile")
-      }
-      try {
-        withContext(Dispatchers.Default) {
-          writer.page(w, h) { canvas ->
-            if (under != null) {
-              canvas.drawBitmap(under, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-            } else {
-              canvas.drawColor((sheet.paper ?: Color.White).toArgb())
+      val pdf = sheet.pdf
+      FluidPageRead().use { reader ->
+        withContext(Dispatchers.Default + reader) {
+          val under = pdf?.let {
+            it.render(index, (w * renderScale).roundToInt())
+              ?: throw IOException("Pagina ${index + 1} del PDF non leggibile")
+          }
+          try {
+            writer.page(w, h) { canvas ->
+              if (under != null) {
+                drawPdfBitmap(canvas, under, w, h)
+              } else {
+                canvas.drawColor((sheet.paper ?: Color.White).toArgb())
+              }
+              canvas.save()
+              canvas.clipRect(0f, 0f, w.toFloat(), h.toFloat())
+              val onPage = strokes.filter { it.bounds.overlaps(page) }
+              drawStrokes(canvas, onPage, Matrix().apply { setTranslate(-page.left, -page.top) }, 1f)
+              canvas.restore()
             }
-            canvas.save()
-            canvas.clipRect(0f, 0f, w.toFloat(), h.toFloat())
-            val onPage = strokes.filter { it.bounds.overlaps(page) }
-            drawStrokes(canvas, onPage, Matrix().apply { setTranslate(-page.left, -page.top) }, 1f)
-            canvas.restore()
+          } finally {
+            if (pdf?.ownsBitmaps == true) under?.recycle()
           }
         }
-      } finally {
-        under?.recycle()
       }
     }
     return FluidInkExportResult(maxW, maxH, "application/pdf", pages.size)
+  }
+
+  private fun drawPdfBitmap(canvas: Canvas, bitmap: Bitmap, width: Int, height: Int) {
+    if (bitmap.isRecycled) throw IOException("Pagina del PDF non leggibile")
+    val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+      bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: throw IOException("Copia della pagina del PDF non riuscita")
+    } else {
+      bitmap
+    }
+    try {
+      canvas.drawBitmap(software, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+    } finally {
+      if (software !== bitmap) software.recycle()
+    }
   }
 
   /** Il disegno in una bitmap (per [drawing] e per le prove). */

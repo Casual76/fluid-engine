@@ -53,6 +53,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -116,6 +117,10 @@ class F8p88ShareInSheetTest {
   private val destinations = listOf(FluidShareInDestination("appunti", "Appunti"), FluidShareInDestination("scuola", "Scuola"))
 
   @Before fun start() {
+    // Gli intent costruiti dalla prova non arrivano da un lancio Android.
+    val activity = compose.activity
+    ReflectionHelpers.setField(activity, "mInitialCaller", null)
+    activity.setIntent(activity.intent)
     Robolectric.setupContentProvider(F8p88FlakyApp::class.java, F8p88FlakyApp.Authority)
     F8p88FlakyApp.broken.clear()
     F8p88FlakyApp.denied.clear()

@@ -39,7 +39,15 @@ fun FluidConfirmationDialog(
   if (host != null) {
     FluidAlertInHost(host, onDismissRequest, spec, source, visible = visible)
   } else if (visible) {
-    FluidAlertDialog(onDismissRequest, spec.title, spec.modifier, null, spec.actions + cancel, null)
+    FluidAlertDialog(
+      onDismissRequest = onDismissRequest,
+      title = spec.title,
+      modifier = spec.modifier,
+      message = null,
+      actions = spec.actions + cancel,
+      content = null,
+      forceStackActions = true,
+    )
   }
 }
 

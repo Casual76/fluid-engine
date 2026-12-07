@@ -123,7 +123,7 @@ class FluidInkExportTest {
 
   @Test fun anExportThatStopsHalfwayClosesThePdf() = runBlocking {
     // R1-C (review R1, Sol): la seconda pagina non si disegna. Il documento gia' aperto si chiude lo stesso.
-    val broken = object : InkPdfPages(listOf(Size(300f, 400f), Size(300f, 400f))) {
+    val broken = object : InkDrawnPdfPages(listOf(Size(300f, 400f), Size(300f, 400f))) {
       override fun draw(index: Int, bitmap: Bitmap) {
         if (index == 1) throw IllegalStateException("pagina rotta")
         bitmap.eraseColor(0xFFC8F064.toInt())
@@ -157,7 +157,7 @@ class FluidInkExportTest {
 
   @Test fun aCancelledExportClosesThePdf() = runBlocking {
     // La seconda pagina e' lenta (un PDF pesante): l'annullo arriva mentre si disegna.
-    val pages = object : InkPdfPages(List(4) { Size(300f, 400f) }) {
+    val pages = object : InkDrawnPdfPages(List(4) { Size(300f, 400f) }) {
       override fun draw(index: Int, bitmap: Bitmap) {
         if (index == 1) Thread.sleep(1_500)
         bitmap.eraseColor(0xFFC8F064.toInt())
@@ -183,14 +183,14 @@ class FluidInkExportTest {
   }
 
   /** Pagine di PDF finte: ognuna verde chiara con un bordo. */
-  private class FakePages(sizes: List<Size>) : InkPdfPages(sizes) {
+  private class FakePages(sizes: List<Size>) : InkDrawnPdfPages(sizes) {
     override fun draw(index: Int, bitmap: Bitmap) {
       bitmap.eraseColor(0xFFC8F064.toInt())
     }
   }
 
   /** Lo scrittore delle prove: ogni pagina e' una bitmap alla misura in punti. */
-  private class RecordingWriter : InkPdfWriter {
+  internal class RecordingWriter : InkPdfWriter {
     val pages = mutableListOf<Bitmap>()
     var finished = false
     /** Come `PdfDocument`: chiuderlo due volte non fa niente. */

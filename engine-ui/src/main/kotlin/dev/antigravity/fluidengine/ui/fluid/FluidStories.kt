@@ -95,6 +95,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.PlayArrow
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.LocalFluidStatusBarSide
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -465,7 +466,7 @@ private fun FluidStoriesBody(
   val index = state.index.coerceIn(0, count - 1)
   val story = stories[index]
 
-  val themeGround = MaterialTheme.colorScheme.background
+  val themeGround = fluidOpaqueThemeBackground()
   val themeAccent = MaterialTheme.colorScheme.primary
   val themeInk = MaterialTheme.colorScheme.onBackground
   fun scopeOf(i: Int, current: Boolean): StoryScope {

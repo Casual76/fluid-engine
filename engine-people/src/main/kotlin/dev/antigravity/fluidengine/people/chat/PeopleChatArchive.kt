@@ -73,7 +73,56 @@ internal class ChatSend(
    * voce non si ripete, ma un `waiting` che cambia motivo o ora (`offline` → `daily_limit`) si dice.
    */
   var emitted: String? = null,
+  /**
+   * F8.132 · Passo 5 · In un gruppo, l'esito per ogni destinatario (casella → [ChatRcpt]); [to] è l'id del gruppo. Lo
+   * stato della riga ([state]) si rifà da qui ([settleGroup]): `partial` quando alcuni l'hanno avuto e altri no.
+   */
+  val rcpt: LinkedHashMap<String, ChatRcpt>? = null,
 ) {
+  val group: Boolean get() = rcpt != null
+
+  /**
+   * F8.132 · Passo 5 · Lo stato della riga di gruppo dagli esiti per destinatario, come il finto: chi è tolto
+   * ([ChatRcpt.CANCELLED]) non conta; uno che aspetta fa `waiting`; uno in coda lascia la riga senza esito; poi `sent`,
+   * `failed` o `partial`. Ridà `true` se lo stato è cambiato.
+   */
+  fun settleGroup(now: Long): Boolean {
+    val all = rcpt?.values?.filter { it.phase != ChatRcpt.CANCELLED } ?: return false
+    val before = statusKey()
+    val waiting = all.firstOrNull { it.phase == ChatRcpt.WAITING }
+    val failed = all.filter { it.phase == ChatRcpt.FAILED }
+    when {
+      all.isEmpty() -> settle(SENT, null, now)
+      waiting != null -> {
+        state = WAITING
+        reason = waiting.reason
+        until = waiting.until
+        finalAt = null
+      }
+      all.any { it.phase == ChatRcpt.PENDING } -> {
+        state = null
+        reason = null
+        until = null
+        finalAt = null
+      }
+      failed.isEmpty() -> settle(SENT, null, now)
+      failed.size == all.size -> settle(FAILED, failed.first().reason, now)
+      else -> settle(PARTIAL, failed.first().reason, now)
+    }
+    return statusKey() != before
+  }
+
+  /** F8.132 · Passo 5 · I numeri di `to` della voce `status` di un gruppo (§ 1.6): chi conta, presi, in attesa, falliti. */
+  fun counts(): IntArray {
+    val all = rcpt?.values?.filter { it.phase != ChatRcpt.CANCELLED }.orEmpty()
+    return intArrayOf(
+      all.size,
+      all.count { it.phase == ChatRcpt.ACCEPTED },
+      all.count { it.phase == ChatRcpt.WAITING || it.phase == ChatRcpt.PENDING },
+      all.count { it.phase == ChatRcpt.FAILED },
+    )
+  }
+
   /** Un esito finale: `sent` o `failed`. Da qui la riga non torna indietro, se non con Riprova. */
   fun settle(state: String, reason: String?, now: Long) {
     this.state = state
@@ -87,7 +136,8 @@ internal class ChatSend(
     val s = state ?: return null
     val reason = if (s == SENT) "" else reason.orEmpty()
     val until = if (s == WAITING) until?.toString().orEmpty() else ""
-    return "$s|$reason|$until"
+    val to = if (group) "|" + counts().joinToString(",") else ""
+    return "$s|$reason|$until$to"
   }
 
   /** Riprova: di nuovo *in preparazione*, senza esito. */
@@ -102,6 +152,7 @@ internal class ChatSend(
 
   /** Per rimettere la riga com'era se Riprova non passa il punto d'uscita. */
   fun snapshot(): () -> Unit {
+    val rcpt0 = rcpt?.mapValues { (_, r) -> Triple(r.phase, r.reason, r.until) }
     val stage0 = stage
     val state0 = state
     val reason0 = reason
@@ -115,6 +166,7 @@ internal class ChatSend(
       until = until0
       finalAt = final0
       emitted = emitted0
+      rcpt0?.forEach { (k, v) -> rcpt?.get(k)?.let { r -> r.phase = v.first; r.reason = v.second; r.until = v.third } }
     }
   }
 
@@ -127,6 +179,20 @@ internal class ChatSend(
     const val WAITING = "waiting"
     const val SENT = "sent"
     const val FAILED = "failed"
+    /** F8.132 · Passo 5 · Un gruppo dove qualcuno l'ha avuto e qualcuno no (`to` dice quanti). */
+    const val PARTIAL = "partial"
+  }
+}
+
+/** F8.132 · Passo 5 · L'esito di un invio di gruppo per un destinatario: la fase, e il motivo (con `until`) di chi aspetta o fallisce. */
+internal class ChatRcpt(val to: String, var phase: String = PENDING, var reason: String? = null, var until: Long? = null) {
+  companion object {
+    const val PENDING = "pending"
+    const val WAITING = "waiting"
+    const val ACCEPTED = "accepted"
+    const val FAILED = "failed"
+    /** Tolto dal gruppo mentre aspettava: la consegna si annulla e non conta più nei numeri. */
+    const val CANCELLED = "cancelled"
   }
 }
 
@@ -175,6 +241,40 @@ internal class ChatBook(val accountId: String, val persona: String, val signIn: 
 
   /** F8.126c · Le buste provvisorie ([envelopes], id della coda in uscita) e le letture ([keys]) di una `chat.read`. */
   class PendingRead(val envelopes: List<String>, val keys: List<String>)
+
+  // F8.132 · Passo 5 · I gruppi.
+  /** I gesti di gestione di Mail per `op`: il metodo, l'impronta del corpo, il gruppo e i gesti del motore. */
+  val groupOps = LinkedHashMap<String, GroupOpRow>()
+  /** Per ogni gruppo, l'ultimo fatto del motore già scritto nella coda di Mail. */
+  val groupFacts = HashMap<String, Long>()
+  /**
+   * F8.132 · Passo 6 · L'uscita provvisoria per Mail (§ 3.8 punto 9): la scadenza nell'ora dello Store (`removed` con
+   * `until`), e le voci dei messaggi del gruppo tenute da parte, che passano a Mail solo con `restored`.
+   */
+  val groupUntil = HashMap<String, Long>()
+  val groupHeld = HashMap<String, ArrayList<Held>>()
+
+  /** Una voce tenuta da parte: quello che [enqueue] avrebbe scritto. */
+  class Held(val kind: String, val cid: String?, val notify: Boolean, val fields: JsonObject, val at: Long?)
+
+  fun hold(group: String, h: Held) {
+    val list = groupHeld.getOrPut(group) { ArrayList() }
+    list += h
+    while (list.size > HELD_MAX) list.removeAt(0)
+  }
+
+  /**
+   * Un gesto di Mail (`op`) sui gruppi: [state] è `pending` finché il motore non ha finito tutti i suoi [gestures]
+   * (un'ammissione di più di 20 persone ne fa più d'uno), poi `done` o `refused`. Per `chat.group.create` [cid] è il
+   * gruppo nuovo e i gesti non ci sono.
+   */
+  class GroupOpRow(val op: String, val method: String, val hash: String, val cid: String, val gestures: List<String>, val at: Long, var state: String = PENDING) {
+    companion object {
+      const val PENDING = "pending"
+      const val DONE = "done"
+      const val REFUSED = "refused"
+    }
+  }
 
   /** F8.126b · Una lettura presa adesso; oltre [READS_MAX] si dimenticano le più vecchie. */
   fun rememberRead(key: String, now: Long) {
@@ -295,6 +395,9 @@ internal class ChatBook(val accountId: String, val persona: String, val signIn: 
 
   companion object {
     const val DAY = 86_400_000L
+
+    /** F8.132 · Passo 6 · Al più quante voci di un gruppo tolto da confermare si tengono da parte: oltre, le più vecchie si perdono. */
+    const val HELD_MAX = 2_000
 
     /** F8.126 · Quanti giorni lo Store ricorda un `mid` dopo l'esito finale, e l'identità di una busta ritirata (§ 3.1, § 3.2). */
     const val MEMORY_DAYS = 30
@@ -517,6 +620,16 @@ class PeopleChatArchive(private val dir: File, private val vault: PersonVault, p
           s.until?.let { put("until", it) }
           s.finalAt?.let { put("finalAt", it) }
           s.emitted?.let { put("emitted", it) }
+          s.rcpt?.let { rc ->
+            putJsonArray("rcpt") {
+              for (r in rc.values) addJsonObject {
+                put("a", r.to)
+                put("p", r.phase)
+                r.reason?.let { put("r", it) }
+                r.until?.let { put("u", it) }
+              }
+            }
+          }
         }
       }
       putJsonArray("seen") {
@@ -529,6 +642,25 @@ class PeopleChatArchive(private val dir: File, private val vault: PersonVault, p
         for ((k, at) in b.reads) addJsonObject {
           put("k", k)
           put("at", at)
+        }
+      }
+      if (b.groupOps.isNotEmpty()) {
+        putJsonArray("groupOps") {
+          for (g in b.groupOps.values) addJsonObject {
+            put("op", g.op); put("method", g.method); put("hash", g.hash); put("cid", g.cid); put("at", g.at); put("state", g.state)
+            putJsonArray("gestures") { g.gestures.forEach { add(JsonPrimitive(it)) } }
+          }
+        }
+      }
+      if (b.groupFacts.isNotEmpty()) putJsonObject("groupFacts") { b.groupFacts.forEach { (k, v) -> put(k, v) } }
+      if (b.groupUntil.isNotEmpty()) putJsonObject("groupUntil") { b.groupUntil.forEach { (k, v) -> put(k, v) } }
+      if (b.groupHeld.isNotEmpty()) {
+        putJsonObject("groupHeld") {
+          for ((g, list) in b.groupHeld) putJsonArray(g) {
+            for (h in list) addJsonObject {
+              put("kind", h.kind); h.cid?.let { put("cid", it) }; put("notify", h.notify); put("fields", h.fields); h.at?.let { put("at", it) }
+            }
+          }
         }
       }
       if (b.pendingReads.isNotEmpty()) {
@@ -568,7 +700,16 @@ class PeopleChatArchive(private val dir: File, private val vault: PersonVault, p
       }
       for (e in (o["sends"] as? JsonArray).orEmpty()) {
         val x = e as JsonObject
-        val s = ChatSend(x.str("mid")!!, x.str("cid")!!, x.str("to")!!, x.str("hash")!!, x.long("at")!!, x.str("stage")!!)
+        val rcpt = (x["rcpt"] as? JsonArray)?.let { arr ->
+          LinkedHashMap<String, ChatRcpt>().apply {
+            for (e2 in arr) {
+              val r = e2 as JsonObject
+              val a = r.str("a")!!
+              put(a, ChatRcpt(a, r.str("p")!!, r.str("r"), r.long("u")))
+            }
+          }
+        }
+        val s = ChatSend(x.str("mid")!!, x.str("cid")!!, x.str("to")!!, x.str("hash")!!, x.long("at")!!, x.str("stage")!!, rcpt = rcpt)
         s.state = x.str("state")
         s.reason = x.str("reason")
         s.until = x.long("until")
@@ -583,6 +724,18 @@ class PeopleChatArchive(private val dir: File, private val vault: PersonVault, p
       for (e in (o["reads"] as? JsonArray).orEmpty()) {
         val x = e as JsonObject
         b.reads[x.str("k")!!] = x.long("at")!!
+      }
+      (o["groupOps"] as? JsonArray)?.forEach { e ->
+        val g = e as JsonObject
+        b.groupOps[g.str("op")!!] = ChatBook.GroupOpRow(g.str("op")!!, g.str("method")!!, g.str("hash")!!, g.str("cid")!!, g.strings("gestures"), g.long("at") ?: 0, g.str("state") ?: ChatBook.GroupOpRow.PENDING)
+      }
+      (o["groupFacts"] as? JsonObject)?.forEach { (k, v) -> b.groupFacts[k] = (v as JsonPrimitive).longOrNull ?: 0 }
+      (o["groupUntil"] as? JsonObject)?.forEach { (k, v) -> (v as JsonPrimitive).longOrNull?.let { b.groupUntil[k] = it } }
+      (o["groupHeld"] as? JsonObject)?.forEach { (k, v) ->
+        b.groupHeld[k] = (v as JsonArray).mapTo(ArrayList()) { e ->
+          val h = e as JsonObject
+          ChatBook.Held(h.str("kind")!!, h.str("cid"), (h["notify"] as? JsonPrimitive)?.booleanOrNull == true, h["fields"] as JsonObject, h.long("at"))
+        }
       }
       (o["pendingReads"] as? JsonArray)?.forEach { e ->
         val p = e as JsonObject

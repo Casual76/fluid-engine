@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
@@ -28,26 +29,39 @@ import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.toAndroidTileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import dev.antigravity.fluidengine.ui.glass.field.GlassEdgeBlurKernel
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /*
@@ -83,6 +97,16 @@ internal data class GlassContentTiming(
   init {
     require(durationMs > 0f && durationMs.isFinite()) { "durata non valida: $durationMs" }
     require(peakBlur >= 0f && peakBlur.isFinite()) { "sfocatura non valida: $peakBlur" }
+  }
+
+  companion object {
+    val Default = GlassContentTiming()
+
+    /**
+     * F8.137 · Tempo rapido (250 ms) e sfocatura leggera (0,11) per lo scambio di etichetta o icona
+     * su un tasto o voce di gruppo: reattivo e pulito senza appesantire il testo breve.
+     */
+    val QuickButton = GlassContentTiming(durationMs = 250f, peakBlur = 0.11f)
   }
 }
 
@@ -1185,12 +1209,17 @@ internal fun <S> FluidGlassContentTransitionWithShape(
   contentAlignment: Alignment = Alignment.Center,
   shapeKey: Any? = null,
   labelAnchor: FluidGlassLabelAnchor? = null,
+  baseTiming: GlassContentTiming = GlassContentTiming.Default,
+  animateWidth: Boolean = false,
   content: @Composable (S) -> Unit,
 ) {
   val policy = LocalFluidMotionPolicy.current
   val blurAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-  val timing = remember(policy.durationScale) {
-    GlassContentTiming(durationMs = GlassContentDefaults.DurationMs * policy.durationScale.coerceAtLeast(0.01f))
+  val timing = remember(baseTiming, policy.durationScale) {
+    GlassContentTiming(
+      durationMs = baseTiming.durationMs * policy.durationScale.coerceAtLeast(0.01f),
+      peakBlur = baseTiming.peakBlur,
+    )
   }
   val targetKey = key(targetState)
   val density = LocalDensity.current
@@ -1270,8 +1299,9 @@ internal fun <S> FluidGlassContentTransitionWithShape(
   }
 
   // Il margine del layer: una gaussiana tagliata al bordo del riquadro darebbe una macchia squadrata.
-  val marginPx = ceil(3f * GlassContentDefaults.PeakBlur * glyphPx).toInt()
+  val marginPx = ceil(3f * timing.peakBlur * glyphPx).toInt()
   val marginDp = with(density) { marginPx.toDp() }
+  val settledRest = journey.settled && labelAnchor == null
 
   val layers: @Composable () -> Unit = {
     for (layer in journey.layers) {
@@ -1286,15 +1316,20 @@ internal fun <S> FluidGlassContentTransitionWithShape(
           mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
         }
         val isTarget = layer.role != GlassContentRole.Exit
+        val hideExitingSemantics = labelAnchor != null || animateWidth
         val labelModifier = when {
-          coordinates == null -> Modifier
+          coordinates == null && (isTarget || !hideExitingSemantics) -> Modifier
+          coordinates == null -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
           isTarget -> Modifier.onPlaced {
             coordinates.value = it
             labelAnchor?.targetCoordinates = it
           }
           else -> Modifier.onPlaced { coordinates.value = it }.clearAndSetSemantics { hideFromAccessibility() }
         }
-        Box(
+        // F8.137: a riposo (nessun cambio in corso e senza labelAnchor) evita layer `graphicsLayer` e margini extra.
+        val layerModifier = if (settledRest) {
+          labelModifier
+        } else {
           labelModifier
             .layout { measurable, constraints ->
               // Il layer è più grande del contenuto di [marginPx] per lato, ma il layout non se ne accorge.
@@ -1314,7 +1349,10 @@ internal fun <S> FluidGlassContentTransitionWithShape(
               // Sotto il mezzo pixel di HWUI la copia sfocata si mescola con la nitida, senza scalino (F6.4).
               renderEffect = if (blurAvailable) glassContentBlurEffect(sigmaPx) else null
             }
-            .padding(marginDp),
+            .padding(marginDp)
+        }
+        Box(
+          layerModifier,
           contentAlignment = contentAlignment,
         ) {
           val colorOf = contentColor
@@ -1330,9 +1368,10 @@ internal fun <S> FluidGlassContentTransitionWithShape(
       }
     }
   }
-  if (labelAnchor == null) {
-    Box(modifier, contentAlignment = contentAlignment, content = { layers() })
-  } else {
+  val widthFlight = if (animateWidth && labelAnchor == null) remember { GlassContentWidthFlight() } else null
+  widthFlight?.sync(journey, states, settledRest)
+
+  if (labelAnchor != null) {
     // La Row riceve solo la misura dell'arrivo. Chi esce mantiene la sua misura ed è centrato nello stesso posto,
     // anche quando è più largo: altrimenti terrebbe aperta la capsula finché non è sparito.
     Layout(content = layers, modifier = modifier) { measurables, constraints ->
@@ -1346,6 +1385,255 @@ internal fun <S> FluidGlassContentTransitionWithShape(
         labelAnchor.recordingPadding = extraRecordingPadding
         children.forEach { it.place((target.width - it.width) / 2, (target.height - it.height) / 2) }
       }
+    }
+  } else if (widthFlight != null) {
+    val widthMeasurePolicy = rememberAnimatedWidthMeasurePolicy(contentAlignment, widthFlight) { nowMs }
+    // F8.137b: a riposo (`settledRest`) zero clip/drawWithContent e via rapida 1-figlio identica al pixel;
+    // durante il cambio etichetta la larghezza interpola in sincronia con lo scambio (senza scatto al frame 0)
+    // e un ritaglio orizzontale con margine di sfocatura `marginPx` evita che testi molto piu' lunghi invadano
+    // l'icona o il bordo del vetro, senza mai tagliare lettere o alone gaussiano nei cambi ordinari.
+    val containerModifier = if (settledRest) {
+      modifier
+    } else {
+      modifier.drawWithContent {
+        val hPad = marginPx.toFloat()
+        val vPad = max(hPad * 2f, size.height)
+        clipRect(
+          left = -hPad,
+          top = -vPad,
+          right = size.width + hPad,
+          bottom = size.height + vPad,
+        ) {
+          this@drawWithContent.drawContent()
+        }
+      }
+    }
+    Layout(content = layers, modifier = containerModifier, measurePolicy = widthMeasurePolicy)
+  } else {
+    Box(modifier, contentAlignment = contentAlignment, content = { layers() })
+  }
+}
+
+/**
+ * F8.137b · Frazione di avanzamento `u` in `[0, 1]` della larghezza durante lo scambio di contenuto.
+ *
+ * Parte sempre da `0` all'istante [GlassContentLayer.startMs] (zero scatti anche su un'interruzione a meta' corsa,
+ * dove [GlassContentLayer.fromU] e' > 0) e arriva a `1` quando il contenuto nuovo torna nitido (`u = 1`)
+ * o, in uscita verso il vuoto, al termine dell'uscita ([GlassContentDefaults.ExitEnd]). Pura.
+ */
+internal fun glassContentWidthFraction(
+  layer: GlassContentLayer,
+  timing: GlassContentTiming,
+  tMs: Double,
+): Float {
+  val endU = when (layer.role) {
+    GlassContentRole.Rest -> return 1f
+    GlassContentRole.Exit -> GlassContentDefaults.ExitEnd
+    GlassContentRole.Enter, GlassContentRole.Born -> 1f
+  }
+  val spanU = (endU - layer.fromU).coerceAtLeast(0.25f)
+  val spanMs = timing.durationMs * spanU
+  if (!(spanMs > 0f)) return 1f
+  return ((tMs - layer.startMs) / spanMs).toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * F8.137b · Curva di interpolazione della larghezza del contenitore di vetro: risposta di molla
+ * criticamente smorzata (`response = T`, `ω = 2π / T`, zero rimbalzi, pendenza nulla alla partenza)
+ * normalizzata esattamente su `[0, 1]`.
+ *
+ * Sincronizzata con `QuickButton` (250 ms):
+ * - a `u = 0` vale esattamente `0` (nessuno scatto al fotogramma 0);
+ * - apre gia' ~67% dello spazio prima che il nuovo testo inizi a comparire (`u = 0,36`);
+ * - arriva esattamente a `1` a `u = 1` (250 ms), in sincronia con la nitidezza del nuovo testo.
+ * Pura.
+ */
+internal fun glassContentWidthProgress(u: Float): Float {
+  if (!u.isFinite() || u <= 0f) return 0f
+  if (u >= 1f) return 1f
+  val ku = GlassContentWidthOmega * u
+  return ((1.0 - (1.0 + ku) * exp(-ku.toDouble())) / GlassContentWidthNorm).toFloat().coerceIn(0f, 1f)
+}
+
+/** F8.137b · Larghezza interpolata fra [fromPx] e [toPx] alla frazione [u] (espansione e contrazione simmetriche). Pura. */
+internal fun glassContentInterpolatedWidth(fromPx: Float, toPx: Float, u: Float): Float =
+  fromPx + (toPx - fromPx) * glassContentWidthProgress(u)
+
+private const val GlassContentWidthOmega: Float = 6.2831855f // 2π: molla criticamente smorzata con response = T
+private val GlassContentWidthNorm: Double = 1.0 - (1.0 + GlassContentWidthOmega) * exp(-GlassContentWidthOmega.toDouble())
+
+/**
+ * F8.137b · Stato non-snapshot della corsa in larghezza per [FluidGlassContentTransitionWithShape]
+ * con `animateWidth = true`. Zero allocazioni per fotogramma a riposo; gestisce in modo continuo
+ * espansione, contrazione, pruning dello strato uscente e interruzioni a meta' corsa senza scatti.
+ */
+internal class GlassContentWidthFlight {
+  var journey: GlassContentJourney? = null
+  var settled: Boolean = true
+  val activeLayers: ArrayList<GlassContentLayer> = ArrayList(2)
+
+  var active: Boolean = false
+  var transitionId: Long = Long.MIN_VALUE
+  var fromWidth: Float = 0f
+  var fromHeight: Float = 0f
+  var lastRenderedWidth: Float = 0f
+  var lastRenderedHeight: Float = 0f
+
+  fun sync(journey: GlassContentJourney, states: Map<Any?, *>, settled: Boolean) {
+    this.journey = journey
+    this.settled = settled
+    activeLayers.clear()
+    for (i in journey.layers.indices) {
+      val layer = journey.layers[i]
+      if (layer.key != null && states.containsKey(layer.key)) {
+        activeLayers.add(layer)
+      }
+    }
+    if (settled) {
+      active = false
+      transitionId = Long.MIN_VALUE
+    }
+  }
+}
+
+@Composable
+private fun rememberAnimatedWidthMeasurePolicy(
+  contentAlignment: Alignment,
+  flight: GlassContentWidthFlight,
+  readNowMs: () -> Double,
+): MeasurePolicy = remember(contentAlignment, flight) {
+  object : MeasurePolicy {
+    override fun MeasureScope.measure(
+      measurables: List<Measurable>,
+      constraints: Constraints,
+    ): MeasureResult {
+      val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+      if (measurables.isEmpty()) {
+        flight.lastRenderedWidth = 0f
+        flight.lastRenderedHeight = 0f
+        return layout(constraints.minWidth, constraints.minHeight) {}
+      }
+      if (flight.settled && measurables.size == 1) {
+        val placeable = measurables[0].measure(childConstraints)
+        flight.lastRenderedWidth = placeable.width.toFloat()
+        flight.lastRenderedHeight = placeable.height.toFloat()
+        val width = constraints.constrainWidth(placeable.width)
+        val height = constraints.constrainHeight(placeable.height)
+        return layout(width, height) {
+          val pos = contentAlignment.align(IntSize(placeable.width, placeable.height), IntSize(width, height), layoutDirection)
+          placeable.place(pos)
+        }
+      }
+      val placeables = ArrayList<Placeable>(measurables.size)
+      for (i in measurables.indices) {
+        placeables.add(measurables[i].measure(childConstraints))
+      }
+      val journey = flight.journey
+      val layers = flight.activeLayers
+      val targetIndex = layers.indexOfLast { it.role != GlassContentRole.Exit }.takeIf { it in placeables.indices } ?: -1
+      val exitIndex = layers.indexOfLast { it.role == GlassContentRole.Exit }.takeIf { it in placeables.indices } ?: -1
+      val timingLayer = when {
+        targetIndex >= 0 -> layers[targetIndex]
+        exitIndex >= 0 -> layers[exitIndex]
+        else -> null
+      }
+      val targetPlaceable = if (targetIndex >= 0) placeables[targetIndex] else null
+      val exitPlaceable = if (exitIndex >= 0) placeables[exitIndex] else null
+      val toW = targetPlaceable?.width?.toFloat() ?: 0f
+      val toH = targetPlaceable?.height?.toFloat() ?: 0f
+      val rawW: Float
+      val rawH: Float
+      if (journey == null || timingLayer == null || timingLayer.role == GlassContentRole.Rest) {
+        rawW = toW
+        rawH = toH
+      } else {
+        val tid = if (targetIndex >= 0) timingLayer.id else -(timingLayer.id + 1L)
+        if (!flight.active || flight.transitionId != tid) {
+          when {
+            flight.active -> {
+              flight.fromWidth = flight.lastRenderedWidth
+              flight.fromHeight = flight.lastRenderedHeight
+            }
+            exitPlaceable != null -> {
+              flight.fromWidth = exitPlaceable.width.toFloat()
+              flight.fromHeight = exitPlaceable.height.toFloat()
+            }
+            timingLayer.role == GlassContentRole.Born -> {
+              flight.fromWidth = 0f
+              flight.fromHeight = toH
+            }
+            else -> {
+              flight.fromWidth = toW
+              flight.fromHeight = toH
+            }
+          }
+          flight.active = true
+          flight.transitionId = tid
+        }
+        val p = glassContentWidthProgress(glassContentWidthFraction(timingLayer, journey.timing, readNowMs()))
+        rawW = flight.fromWidth + (toW - flight.fromWidth) * p
+        rawH = flight.fromHeight + (toH - flight.fromHeight) * p
+      }
+      flight.lastRenderedWidth = rawW
+      flight.lastRenderedHeight = rawH
+      val width = constraints.constrainWidth(rawW.roundToInt().coerceAtLeast(0))
+      val height = constraints.constrainHeight(rawH.roundToInt().coerceAtLeast(0))
+      return layout(width, height) {
+        for (i in placeables.indices) {
+          val child = placeables[i]
+          val pos = contentAlignment.align(IntSize(child.width, child.height), IntSize(width, height), layoutDirection)
+          child.place(pos)
+        }
+      }
+    }
+
+    private fun intrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int, max: Boolean): Int {
+      if (measurables.isEmpty()) return 0
+      fun widthOf(m: IntrinsicMeasurable) = if (max) m.maxIntrinsicWidth(height) else m.minIntrinsicWidth(height)
+      if (flight.settled && measurables.size == 1) return widthOf(measurables[0])
+      val journey = flight.journey ?: return measurables.maxOf(::widthOf)
+      val layers = flight.activeLayers
+      val targetIndex = layers.indexOfLast { it.role != GlassContentRole.Exit }.takeIf { it in measurables.indices } ?: -1
+      val exitIndex = layers.indexOfLast { it.role == GlassContentRole.Exit }.takeIf { it in measurables.indices } ?: -1
+      val timingLayer = when {
+        targetIndex >= 0 -> layers[targetIndex]
+        exitIndex >= 0 -> layers[exitIndex]
+        else -> null
+      } ?: return measurables.maxOf(::widthOf)
+      val toW = if (targetIndex >= 0) widthOf(measurables[targetIndex]).toFloat() else 0f
+      if (timingLayer.role == GlassContentRole.Rest) return toW.roundToInt()
+      val tid = if (targetIndex >= 0) timingLayer.id else -(timingLayer.id + 1L)
+      val fromW = when {
+        max && flight.active && flight.transitionId == tid -> flight.fromWidth
+        max && flight.active -> flight.lastRenderedWidth
+        exitIndex >= 0 -> widthOf(measurables[exitIndex]).toFloat()
+        timingLayer.role == GlassContentRole.Born -> 0f
+        else -> toW
+      }
+      val p = glassContentWidthProgress(glassContentWidthFraction(timingLayer, journey.timing, readNowMs()))
+      return (fromW + (toW - fromW) * p).roundToInt().coerceAtLeast(0)
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+      intrinsicWidth(measurables, height, max = false)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+      intrinsicWidth(measurables, height, max = true)
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+      if (measurables.isEmpty()) return 0
+      if (flight.settled && measurables.size == 1) return measurables[0].minIntrinsicHeight(width)
+      val targetIndex = flight.activeLayers.indexOfLast { it.role != GlassContentRole.Exit }
+        .takeIf { it in measurables.indices } ?: return measurables.maxOf { it.minIntrinsicHeight(width) }
+      return measurables[targetIndex].minIntrinsicHeight(width)
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+      if (measurables.isEmpty()) return 0
+      if (flight.settled && measurables.size == 1) return measurables[0].maxIntrinsicHeight(width)
+      val targetIndex = flight.activeLayers.indexOfLast { it.role != GlassContentRole.Exit }
+        .takeIf { it in measurables.indices } ?: return measurables.maxOf { it.maxIntrinsicHeight(width) }
+      return measurables[targetIndex].maxIntrinsicHeight(width)
     }
   }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -82,7 +83,10 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidIconSize
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.buttonLeading
 import dev.antigravity.fluidengine.ui.fluid.buttonPadding
+import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
 import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.icons.ArrowForward
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarElementType
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarKind
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarKinds
@@ -541,6 +545,69 @@ fun FluidActionButton(
         }
       })
     }
+  }
+}
+
+/**
+ * Overload retrocompatibile di [FluidActionButton] con supporto alla **goccia laterale che si fonde e si separa**
+ * (Ondata C · P7, F8.143).
+ *
+ * Con [droplet] = `true` usa [FluidDropletActionButton] (goccia separata a riposo, ponte liquido smooth-minimum su
+ * `Working` con spinner a zero ricatture, spunta progressiva + leggero respiro del vetro su `Succeeded`, riseparazione
+ * elastica su `Failed` / `resetKey` / `resetAfterMillis`). Con [droplet] = `false` delega al [FluidActionButton]
+ * classico. Tutte le firme preesistenti restano 100% invariate.
+ */
+@Composable
+fun FluidActionButton(
+  preset: FluidActionPreset,
+  state: FluidActionState,
+  onClick: () -> Unit,
+  label: String,
+  droplet: Boolean,
+  modifier: Modifier = Modifier,
+  pendingLabel: String? = null,
+  successLabel: String? = null,
+  errorLabel: String? = null,
+  dropletIcon: ImageVector = FluidIcons.ArrowForward,
+  resetAfterMillis: Long = 0L,
+  resetKey: Any? = null,
+  onReset: (() -> Unit)? = null,
+  enabled: Boolean = true,
+  style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
+  size: FluidGlassSize = LocalFluidGlassSize.current,
+  backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop(),
+) {
+  if (droplet) {
+    FluidDropletActionButton(
+      preset = preset,
+      state = state,
+      onClick = onClick,
+      modifier = modifier,
+      label = label,
+      pendingLabel = pendingLabel,
+      successLabel = successLabel,
+      errorLabel = errorLabel,
+      icon = dropletIcon,
+      resetAfterMillis = resetAfterMillis,
+      resetKey = resetKey,
+      onReset = onReset,
+      enabled = enabled,
+      style = style,
+      size = size,
+      backdrop = backdrop,
+    )
+  } else {
+    FluidActionButton(
+      preset = preset,
+      state = state,
+      onClick = onClick,
+      modifier = modifier,
+      label = label,
+      enabled = enabled,
+      style = style,
+      size = size,
+      backdrop = backdrop,
+    )
   }
 }
 

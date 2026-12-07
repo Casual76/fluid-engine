@@ -34,12 +34,7 @@ class PeopleOutboxAuthR4Test {
     val sender = BenchPerson(server, "Ada", deviceCount = 1)
     val recipients = List(if (group) 2 else 1) { BenchPerson(server, "Persona ${it + 1}", deviceCount = 1) }
     val groupId = if (group) {
-      val thread = sender.client.createGroup("Gita")
-      val invite = sender.client.groupInvite(thread.id)
-      recipients.forEach { it.client.joinGroup(invite) }
-      sender.client.approve(thread.id, sender.client.pickup().filterIsInstance<PeopleEvent.Join>())
-      recipients.forEach { it.client.pickup() }
-      thread.id
+      benchGroup(sender, *recipients.toTypedArray())
     } else {
       val recipient = recipients.single()
       sender.client.request(sender.client.lookup(recipient.code), "Ciao")
@@ -74,8 +69,10 @@ class PeopleOutboxAuthR4Test {
       device.persona, device.stateStore, PeopleApi(http, device.device.auth),
       clock = { server.now }, scheduler = OutboxScheduler { delays += it },
     )
+    // F8.132c · Sol B1: le PMX1 dei gruppi partono solo dallo svuotamento del motore, dopo la rilettura della fila.
+    suspend fun PeopleClient.send() = if (groupId != null) flushGroups(setOf(groupId)) else flush()
 
-    val first = client().flush()
+    val first = client().send()
     assertEquals(1, attempts)
     assertEquals(0, first.sent)
     assertFalse(first.offline)
@@ -96,7 +93,7 @@ class PeopleOutboxAuthR4Test {
 
     blocked = false
     server.now += delays.single()
-    val second = client().flush()
+    val second = client().send()
     assertEquals(2, attempts)
     assertEquals(queued.size, second.sent)
     assertEquals(0, second.kept)

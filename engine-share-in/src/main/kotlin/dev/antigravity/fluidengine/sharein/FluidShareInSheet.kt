@@ -122,6 +122,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -249,12 +250,15 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
   suspend fun receive(context: Context, intent: Intent?) = receive(context, intent, into = null, callerUid = fluidLaunchedFromUid(context))
 
   /**
-   * [receive] nella cartella [into] (quella dell'arrivo prima della rotazione), o in una nuova. [callerUid] è l'UID di
-   * chi ha condiviso, letto dall'attività prima di passare al `Context` dell'applicazione (E-57).
+   * [receive] nella cartella [into] (quella dell'arrivo prima della rotazione), o in una nuova.
+   * Il contesto dell'attività serve per identificare chi ha condiviso durante la lettura.
    */
   internal suspend fun receive(context: Context, intent: Intent?, into: File?, callerUid: Int = FluidShareIn.UnknownCaller) {
     phase = FluidShareInPhase.Reading
-    val read = FluidShareIn.read(context, intent, policy, callerUid)
+    receiveRead(context, FluidShareIn.read(context, intent, policy, callerUid), into)
+  }
+
+  internal suspend fun receiveRead(context: Context, read: FluidIncoming, into: File?) {
     incoming = read
     if (read is FluidIncoming.Files) {
       phase = FluidShareInPhase.Copying
@@ -373,8 +377,6 @@ fun rememberFluidShareInState(
   holder?.cleanOnClose = copiesIn == null
   // E-70 · La chiusura definitiva la dice all'app la funzione dell'ultima composizione.
   holder?.onSessionClosed = onSessionClosed
-  // E-57 · Chi ha condiviso si legge qui, dall'attività: la lettura poi lavora col `Context` dell'applicazione.
-  val caller = remember(context) { fluidLaunchedFromUid(context) }
   val state = remember(holder, intent, policy) {
     holder?.state?.takeIf { it.policy == policy } ?: FluidShareInState(policy).also { fresh ->
       // E-70 · Il percorso della sessione è noto subito, prima della lettura e della copia (la cartella la crea la copia).
@@ -389,10 +391,14 @@ fun rememberFluidShareInState(
     if (state.started) return@LaunchedEffect
     state.started = true
     val work = state.work
+    val into = File(session)
+    val appContext = context.applicationContext
     if (work == null) {
-      state.receive(context.applicationContext, intent, File(session), caller)
+      state.receiveRead(appContext, FluidShareIn.read(context, intent, state.policy), into)
     } else {
-      work.launch { state.receive(context.applicationContext, intent, File(session), caller) }
+      // Solo il lavoro della lettura usa l'attività. La copia sopravvive alla ricreazione col contesto applicativo.
+      val read = work.async { FluidShareIn.read(context, intent, state.policy) }
+      work.launch { state.receiveRead(appContext, read.await(), into) }
     }
   }
   return state

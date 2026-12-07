@@ -28,12 +28,14 @@ class AiAssistChatLink(private val host: AiAssistHost) {
   }
 
   /** Dove portare una richiesta di [callingPackage] (dal sistema, gia' controllato nella firma) per [chatId]. */
-  fun resolve(callingPackage: String?, chatId: String?): Target {
+  fun resolve(callingPackage: String?, chatId: String?): Target = resolveChat(callingPackage) { chatId }
+
+  private inline fun resolveChat(callingPackage: String?, readChatId: () -> String?): Target {
     callingPackage ?: return Target.Home
     val entry = host.policy.entryFor(callingPackage) ?: return Target.Home
     if (AiAssistPolicy.ScopeFile !in entry.scopes && AiAssistPolicy.ScopeChat !in entry.scopes) return Target.Home
     if (host.consents.appConsent(callingPackage) == AiAssistConsentState.Denied) return Target.Home
-    val record = host.ownedChat(callingPackage, chatId)
+    val record = host.ownedChat(callingPackage, readChatId())
       ?.takeIf { if (it.text) AiAssistPolicy.ScopeChat in entry.scopes else AiAssistPolicy.ScopeFile in entry.scopes }
       ?: return Target.Home
     return Target.Chat(record.chatId, callingPackage)
@@ -43,7 +45,14 @@ class AiAssistChatLink(private val host: AiAssistHost) {
   fun resolve(activity: Activity): Target {
     val intent = activity.intent
     if (!isRequest(intent)) return Target.Home
-    return resolve(AiAssistConsent.callerOf(activity, host.policy), intent.getStringExtra(EXTRA_CHAT))
+    return resolveChat(AiAssistConsent.callerOf(activity, host.policy)) {
+      try {
+        intent.getStringExtra(EXTRA_CHAT)
+      } catch (_: RuntimeException) {
+        // Android può lanciare BadParcelableException mentre legge il Bundle degli extra.
+        null
+      }
+    }
   }
 
   companion object {

@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 
 /**
  * Il fondale di una schermata: una lavata di colore, e nient'altro.
@@ -131,9 +132,9 @@ internal data class FluidAmbientColors(
 internal fun fluidAmbientColors(
   scheme: ColorScheme,
   ambient: FluidAmbient,
+  background: Color = scheme.background,
 ): FluidAmbientColors {
   val amount = ambient.intensity.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 1f }
-  val background = scheme.background
   // Il contenitore del tono è già una superficie chiara in tema chiaro e scura in tema scuro, quindi
   // mescolarcelo dentro non può ribaltare la polarità del fondo: `onBackground` resta leggibile
   // sopra il risultato in entrambi i temi.
@@ -151,8 +152,8 @@ fun FluidAmbientCanvas(
   modifier: Modifier = Modifier,
 ) {
   val scheme = MaterialTheme.colorScheme
-  val background = scheme.background
-  val colors = remember(scheme, ambient) { fluidAmbientColors(scheme, ambient) }
+  val background = fluidOpaqueThemeBackground()
+  val colors = remember(scheme, ambient, background) { fluidAmbientColors(scheme, ambient, background) }
   val amount = ambient.intensity.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 1f }
 
   val live = ambient.live

@@ -885,7 +885,7 @@ fun interface AiAssistExecutor {
    * F8.123b (P-02, M-15) · La versione del **contratto delle domande non fidate** che questo esecutore applica. Di serie
    * `0`: non lo applica, e l'ospite **non annuncia** `assist_untrusted` e rifiuta all'ingresso ogni domanda marcata
    * (`needs_update`, `needs = [untrusted]`): l'esecutore non la riceve mai. Con
-   * [AiAssistProtocol.UNTRUSTED_CONTRACT] (1) l'esecutore promette, per ogni domanda con `AiAssistCall.untrusted`:
+   * [UNTRUSTED_CONTRACT] l'esecutore promette, per ogni domanda con `AiAssistCall.untrusted`:
    * 1. il catalogo da `call.rules.registry(...)`, **prima** dei suoi involucri, e azioni, conferme, connettori, rete,
    *    memoria e strumenti del telefono solo coi permessi `call.rules.allows*`;
    * 2. il turno da `AiAssistWriting.turn(call)`, e il file della chat (protocollo 4) da `AiAssistPrompt.file`;
@@ -907,6 +907,11 @@ fun interface AiAssistExecutor {
    * della domanda (strumenti, connettori, rete, ricordi), non la chiamata al modello.
    */
   val untrustedContract: Int get() = 0
+
+  companion object {
+    /** Versione da dichiarare in [untrustedContract] quando l'esecutore applica il contratto delle domande non fidate. */
+    const val UNTRUSTED_CONTRACT: Int = 1
+  }
 }
 
 /** Un errore con il suo codice, dall'esecutore (un 429 diventa [AiAssistError.LimitReached]). */

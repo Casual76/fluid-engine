@@ -1,5 +1,11 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -19,7 +26,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
@@ -28,9 +37,15 @@ import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsState
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsTier
 import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsShadow
 import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurfaceInked
+import dev.antigravity.fluidengine.ui.fluidphysics.inflateSlab
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,6 +53,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -47,10 +63,16 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
+import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.DisposableEffect
@@ -107,6 +129,513 @@ private class FluidPopoverPlacement {
   /** Dove il pannello e' posato (pixel dell'host, all'intero): il ritaglio del contenuto in viaggio. */
   var paneLeft by mutableFloatStateOf(0f)
   var paneTop by mutableFloatStateOf(0f)
+
+  /** Estremi risolti del morph del popover (F8.140), condivisi da vetro, ombra, ritaglio e contenuto. */
+  var startSlab by mutableStateOf<FluidForm.Slab?>(null)
+  var endSlab by mutableStateOf<FluidForm.Slab?>(null)
+  var availWidth by mutableFloatStateOf(0f)
+}
+
+// --- Fisica MORPH dei Popover ancorati (F8.140) ---------------------------------------------------
+//
+// Ispirazione di studio per curve/tempi `MORPH` / tempo `quick` (~250 ms apertura, ~200 ms chiusura
+// calma senza rimbalzo, contenuto via per primo in ~120 ms): `bilalgursen/liquid-glass` (MIT), vedi
+// `LICENSES/LiquidGlassWeb-F8140.md`. Zero codice copiato: implementazione 100% nativa Kotlin /
+// Jetpack Compose / Fluid-physics (GPL-3.0). I token restano locali/internal in questo file così da
+// non creare conflitti con `FluidMotion.kt` né alterare menu contestuali, dropdown o fogli.
+
+/** Costanti e molle interne del viaggio `MORPH` dei soli popover ancorati (F8.140). */
+internal object FluidPopoverMorphDefaults {
+  /** Asse principale (direzione di apertura): criticamente smorzato (ζ = 1,0), rapido e senza rimbalzo. */
+  const val LeadOpenOmega: Float = 44f
+  const val LeadOpenStiffness: Float = LeadOpenOmega * LeadOpenOmega
+  const val LeadOpenDamping: Float = 1f
+
+  /** Asse trasversale: morbido e organico (ζ = 0,62 ∈ [0,58..0,65]), un solo leggero respiro, posato a ~250 ms. */
+  const val CrossOpenOmega: Float = 26f
+  const val CrossOpenStiffness: Float = CrossOpenOmega * CrossOpenOmega
+  const val CrossOpenDamping: Float = 0.62f
+
+  /** Orologio calmo senza rimbalzo (ζ = 1,0) per raggi d'angolo, messa a fuoco e scala uniforme del contenuto. */
+  const val CalmOpenOmega: Float = 32f
+  const val CalmOpenStiffness: Float = CalmOpenOmega * CalmOpenOmega
+  const val CalmOpenDamping: Float = 1f
+
+  /** Chiusura calma unificata (~200 ms, ζ = 1,0): decelerazione morbida verso l'ancora, zero rimbalzo. */
+  const val CloseOmega: Float = 31f
+  const val CloseStiffness: Float = CloseOmega * CloseOmega
+  const val CloseDamping: Float = 1f
+
+  /** Dissolvenza velo/presenza in apertura (ms). */
+  const val OpenFadeInMillis: Int = 140
+
+  /** Dissolvenza velo/presenza in chiusura (ms), sincronizzata con l'atterraggio del vetro. */
+  const val ClosePresenceMillis: Int = 200
+
+  /** Sparizione anticipata del contenuto in chiusura (ms): a 0 entro ~110–120 ms reali, prima che il vetro stringa. */
+  const val CloseContentMillis: Int = 88
+
+  /** Ripresa morbida del contenuto in caso di riapertura a metà chiusura (ms). */
+  const val ReopenContentMillis: Int = 90
+
+  /** Scala uniforme minima del contenuto all'inizio dell'apertura (mai deformato: scaleX == scaleY). */
+  const val ContentStartScale: Float = 0.92f
+
+  /** Limite inferiore della scala uniforme di adattamento alla sagoma viva: zero lettere tagliate, zero distorsioni. */
+  const val ContentMinFitScale: Float = 0.72f
+
+  /** Sfocatura d'ingresso del contenuto su API ≥ 31 (dp), azzerata con `reducedMotion` o sotto API 31. */
+  const val ContentMaxBlurDp: Float = 4.5f
+
+  /** Sotto questa soglia in pixel il `BlurEffect` si spegne per evitare artefatti sul bordo. */
+  const val ContentBlurCutoffPx: Float = 1.5f
+
+  /** Guadagno del respiro trasversale oltre 1,0 e tetto massimo di rigonfiamento. */
+  const val CrossBreathGain: Float = 0.45f
+  const val MaxCrossBreath: Float = 0.05f
+
+  const val OpenVisibilityThreshold: Float = 0.002f
+  const val CloseVisibilityThreshold: Float = 0.005f
+
+  val LeadOpenSpec: SpringSpec<Float> = spring(LeadOpenDamping, LeadOpenStiffness, OpenVisibilityThreshold)
+  val CrossOpenSpec: SpringSpec<Float> = spring(CrossOpenDamping, CrossOpenStiffness, OpenVisibilityThreshold)
+  val CalmOpenSpec: SpringSpec<Float> = spring(CalmOpenDamping, CalmOpenStiffness, OpenVisibilityThreshold)
+  val CloseSpringSpec: SpringSpec<Float> = spring(CloseDamping, CloseStiffness, CloseVisibilityThreshold)
+
+  /** Curva rapida in partenza per lo spegnimento del contenuto in chiusura: `(1 − u)²` su `1 → 0`. */
+  val CloseContentEasing: Easing = Easing { fraction ->
+    val u = 1f - fraction.coerceIn(0f, 1f)
+    1f - u * u
+  }
+}
+
+internal fun fluidPopoverSmoothstep(edge0: Float, edge1: Float, x: Float): Float {
+  if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+  val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+  return t * t * (3f - 2f * t)
+}
+
+/** Vero quando la direzione principale del viaggio è verticale (l'altezza cambia almeno quanto la larghezza). */
+internal fun fluidPopoverMorphVerticalLeads(start: Rect, end: Rect): Boolean =
+  abs(end.height - start.height) >= abs(end.width - start.width)
+
+/**
+ * Sagoma `MORPH` ad assi disaccoppiati (F8.140):
+ * - asse principale guidato da [lead] (criticamente smorzato, zero rimbalzo);
+ * - asse trasversale guidato da [cross] (organico, leggero respiro simmetrico oltre 1,0 tenuto dentro lo schermo);
+ * - raggi d'angolo interpolati morbidamente con [calm] dal raggio dell'ancora al raggio del pannello;
+ * - nessun sottosuperamento sotto l'ancora (`lead`/`cross` mai sotto 0).
+ */
+internal fun fluidPopoverMorphSlab(
+  start: FluidForm.Slab,
+  end: FluidForm.Slab,
+  lead: Float,
+  cross: Float,
+  calm: Float,
+  availWidth: Float,
+  edgeMinPx: Float,
+): FluidForm.Slab {
+  val l = lead.coerceAtLeast(0f)
+  val c = cross.coerceAtLeast(0f)
+  val verticalLeads = fluidPopoverMorphVerticalLeads(start.frame, end.frame)
+  val px = if (verticalLeads) c else l
+  val py = if (verticalLeads) l else c
+  val px01 = px.coerceIn(0f, 1f)
+  val py01 = py.coerceIn(0f, 1f)
+
+  val baseW = lerp(start.frame.width, end.frame.width, px01)
+  val baseH = lerp(start.frame.height, end.frame.height, py01)
+  val breathX = if (px > 1f) {
+    1f + ((px - 1f) * FluidPopoverMorphDefaults.CrossBreathGain)
+      .coerceAtMost(FluidPopoverMorphDefaults.MaxCrossBreath)
+  } else {
+    1f
+  }
+  val breathY = if (py > 1f) {
+    1f + ((py - 1f) * FluidPopoverMorphDefaults.CrossBreathGain)
+      .coerceAtMost(FluidPopoverMorphDefaults.MaxCrossBreath)
+  } else {
+    1f
+  }
+
+  var w = (baseW * breathX).coerceAtLeast(1f)
+  val h = (baseH * breathY).coerceAtLeast(1f)
+  val cx = lerp(start.frame.center.x, end.frame.center.x, px01)
+  val cy = lerp(start.frame.center.y, end.frame.center.y, py01)
+
+  var left = cx - w / 2f
+  var right = cx + w / 2f
+  if (breathX > 1f && availWidth > edgeMinPx * 2f) {
+    val maxLeft = edgeMinPx
+    val maxRight = availWidth - edgeMinPx
+    if (left < maxLeft) left = maxLeft
+    if (right > maxRight) right = maxRight
+    if (right <= left) {
+      left = end.frame.left
+      right = end.frame.right
+    }
+    w = (right - left).coerceAtLeast(1f)
+  }
+  val top = cy - h / 2f
+  val bottom = cy + h / 2f
+
+  val rBlend = calm.coerceIn(0f, 1f)
+  val half = minOf(w, h) / 2f
+  val sr = start.cornerRadii
+  val er = end.cornerRadii
+  val radii = FluidCornerRadii(
+    topLeft = lerp(sr.topLeft, er.topLeft, rBlend).coerceIn(0f, half),
+    topRight = lerp(sr.topRight, er.topRight, rBlend).coerceIn(0f, half),
+    bottomRight = lerp(sr.bottomRight, er.bottomRight, rBlend).coerceIn(0f, half),
+    bottomLeft = lerp(sr.bottomLeft, er.bottomLeft, rBlend).coerceIn(0f, half),
+  )
+  return FluidForm.Slab(
+    frame = Rect(left, top, right, bottom),
+    cornerRadii = radii,
+    smoothing = end.smoothing,
+  )
+}
+
+internal fun fluidPopoverMorphOpenContentAlpha(calm: Float): Float =
+  fluidPopoverSmoothstep(0.30f, 0.84f, calm.coerceIn(0f, 1f))
+
+internal fun fluidPopoverMorphContentAlpha(
+  opening: Boolean,
+  reducedMotion: Boolean,
+  presence: Float,
+  calm: Float,
+  contentFade: Float,
+): Float {
+  if (reducedMotion) return presence.coerceIn(0f, 1f)
+  val openRamp = fluidPopoverMorphOpenContentAlpha(calm)
+  return minOf(openRamp, contentFade).coerceIn(0f, 1f)
+}
+
+/** Scala del contenuto: sempre strettamente uniforme (`scaleX == scaleY`), mai deformata né tagliata dalla sagoma. */
+internal fun fluidPopoverMorphContentScale(
+  reducedMotion: Boolean,
+  calm: Float,
+  retreat: Float,
+  slab: FluidForm.Slab? = null,
+  endSlab: FluidForm.Slab? = null,
+): Float {
+  val shrink = 1f - retreat.coerceIn(0f, 1f) * 0.10f
+  if (reducedMotion) return shrink
+  val calmScale = lerp(FluidPopoverMorphDefaults.ContentStartScale, 1f, calm.coerceIn(0f, 1f))
+  val fitScale = if (slab != null && endSlab != null && endSlab.frame.width > 1f && endSlab.frame.height > 1f) {
+    minOf(
+      slab.frame.width / endSlab.frame.width,
+      slab.frame.height / endSlab.frame.height,
+    ).coerceIn(FluidPopoverMorphDefaults.ContentMinFitScale, 1f)
+  } else {
+    1f
+  }
+  return minOf(calmScale, fitScale) * shrink
+}
+
+/** Sfocatura di messa a fuoco in ingresso su API ≥ 31; sempre 0 sotto API 31, in chiusura o con `reducedMotion`. */
+internal fun fluidPopoverMorphContentBlurDp(
+  opening: Boolean,
+  reducedMotion: Boolean,
+  calm: Float,
+  apiLevel: Int = Build.VERSION.SDK_INT,
+): Float {
+  if (!opening || reducedMotion || apiLevel < Build.VERSION_CODES.S) return 0f
+  return FluidPopoverMorphDefaults.ContentMaxBlurDp *
+    (1f - fluidPopoverSmoothstep(0f, 0.85f, calm.coerceIn(0f, 1f)))
+}
+
+/** Opacità del corpo di vetro e della sua ombra: costante in apertura, atterra pulita sull'ancora in chiusura. */
+internal fun fluidPopoverMorphWindowAlpha(
+  opening: Boolean,
+  reducedMotion: Boolean,
+  anchored: Boolean,
+  presence: Float,
+  lead: Float,
+  cross: Float,
+): Float {
+  if (reducedMotion) return presence.coerceIn(0f, 1f)
+  val travel = maxOf(lead, cross).coerceIn(0f, 1f)
+  if (travel <= 0.002f) return 0f
+  val p = presence.coerceIn(0f, 1f)
+  return if (opening) {
+    if (anchored) fluidPopoverSmoothstep(0f, 0.14f, travel)
+    else fluidPopoverSmoothstep(0f, 0.22f, travel) * p
+  } else {
+    if (anchored) {
+      fluidPopoverSmoothstep(0.02f, 0.20f, travel) * fluidPopoverSmoothstep(0f, 0.15f, p)
+    } else {
+      fluidPopoverSmoothstep(0.02f, 0.35f, travel) * p
+    }
+  }
+}
+
+/** Staffetta pulita dell'immagine dell'ancora: cede prima che compaia il contenuto e rientra solo dopo che è sparito. */
+internal fun fluidPopoverMorphOutgoingAlpha(
+  opening: Boolean,
+  reducedMotion: Boolean,
+  calm: Float,
+  lead: Float,
+  cross: Float,
+): Float {
+  if (reducedMotion) return 0f
+  return if (opening) {
+    (1f - calm.coerceIn(0f, 1f) / 0.28f).coerceIn(0f, 1f)
+  } else {
+    (1f - maxOf(lead, cross).coerceIn(0f, 1f) / 0.22f).coerceIn(0f, 1f)
+  }
+}
+
+private fun FluidForm.Slab.toLocalRoundRect(paneLeft: Float, paneTop: Float): RoundRect = RoundRect(
+  left = frame.left - paneLeft,
+  top = frame.top - paneTop,
+  right = frame.right - paneLeft,
+  bottom = frame.bottom - paneTop,
+  topLeftCornerRadius = CornerRadius(cornerRadii.topLeft),
+  topRightCornerRadius = CornerRadius(cornerRadii.topRight),
+  bottomRightCornerRadius = CornerRadius(cornerRadii.bottomRight),
+  bottomLeftCornerRadius = CornerRadius(cornerRadii.bottomLeft),
+)
+
+private fun popoverSourceCorners(
+  shape: Shape,
+  size: Size,
+  density: Density,
+  direction: LayoutDirection,
+): FluidCornerRadii {
+  if (shape is CornerBasedShape) {
+    val limit = size.minDimension / 2f
+    val tl = shape.topStart.toPx(size, density).coerceIn(0f, limit)
+    val tr = shape.topEnd.toPx(size, density).coerceIn(0f, limit)
+    val br = shape.bottomEnd.toPx(size, density).coerceIn(0f, limit)
+    val bl = shape.bottomStart.toPx(size, density).coerceIn(0f, limit)
+    return if (direction == LayoutDirection.Ltr) FluidCornerRadii(tl, tr, br, bl) else FluidCornerRadii(tr, tl, bl, br)
+  }
+  val round = (shape.createOutline(size, direction, density) as? Outline.Rounded)?.roundRect
+    ?: return FluidCornerRadii.all(0f)
+  return FluidCornerRadii(
+    round.topLeftCornerRadius.x,
+    round.topRightCornerRadius.x,
+    round.bottomRightCornerRadius.x,
+    round.bottomLeftCornerRadius.x,
+  )
+}
+
+/**
+ * Stato delle curve `MORPH` di un popover ancorato (F8.140).
+ *
+ * Mantiene quattro `Animatable` indipendenti (`lead`, `cross`, `calm`, `contentFade`) più `presence` per lo scrim,
+ * così le interruzioni a metà corsa (retargeting in apertura o in chiusura) conservano posizione e velocità reali
+ * senza mai scattare, e `reducedMotion` usa una pura dissolvenza [FluidMotion.reducedFade] senza crescita elastica.
+ */
+@Stable
+internal class FluidPopoverMorphState(restored: Boolean = false) {
+  private val initial = if (restored) 1f else 0f
+  val lead = Animatable(initial).apply { updateBounds(lowerBound = 0f) }
+  val cross = Animatable(initial).apply { updateBounds(lowerBound = 0f) }
+  val calm = Animatable(initial).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
+  val presence = Animatable(initial).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
+  val contentFade = Animatable(initial).apply { updateBounds(lowerBound = 0f, upperBound = 1f) }
+
+  private var closedAtRest: Boolean = !restored
+  var lastReducedMotion by mutableStateOf(false)
+    private set
+
+  val isAtRest: Boolean
+    get() = !lead.isRunning && !cross.isRunning && !calm.isRunning &&
+      abs(lead.value - 1f) < 0.002f &&
+      abs(cross.value - 1f) < 0.002f &&
+      calm.value >= 0.998f
+
+  val exitFinished: Boolean
+    get() = if (lastReducedMotion) {
+      presence.value <= 0.004f && !presence.isRunning
+    } else {
+      presence.value <= 0.004f &&
+        contentFade.value <= 0.004f &&
+        lead.value <= 0.016f &&
+        cross.value <= 0.016f
+    }
+
+  fun markClosedAtRest() {
+    closedAtRest = true
+  }
+
+  suspend fun animate(visible: Boolean, reducedMotion: Boolean) {
+    if (!visible && closedAtRest && presence.value <= 0.001f && lead.value <= 0.016f && cross.value <= 0.016f) {
+      return
+    }
+    if (visible && !closedAtRest && presence.value >= 0.999f && lead.value == 1f && cross.value == 1f &&
+      calm.value == 1f && contentFade.value == 1f
+    ) {
+      return
+    }
+    lastReducedMotion = reducedMotion
+    if (reducedMotion) {
+      if (visible) {
+        closedAtRest = false
+        lead.snapTo(1f)
+        cross.snapTo(1f)
+        calm.snapTo(1f)
+        contentFade.snapTo(1f)
+        presence.animateTo(1f, FluidMotion.reducedFade())
+      } else {
+        presence.animateTo(0f, FluidMotion.reducedFade())
+        lead.snapTo(0f)
+        cross.snapTo(0f)
+        calm.snapTo(0f)
+        contentFade.snapTo(0f)
+        closedAtRest = true
+      }
+      return
+    }
+
+    withContext(fluidSteadyFrames(coroutineContext)) {
+      if (visible) {
+        if (closedAtRest) {
+          lead.snapTo(0f)
+          cross.snapTo(0f)
+          calm.snapTo(0f)
+          presence.snapTo(0f)
+          contentFade.snapTo(1f)
+          closedAtRest = false
+        }
+        val presenceMs = (FluidPopoverMorphDefaults.OpenFadeInMillis * (1f - presence.value))
+          .roundToInt()
+          .coerceAtLeast(1)
+        val recoverContent = contentFade.value < 0.999f
+        val recoverMs = (FluidPopoverMorphDefaults.ReopenContentMillis * (1f - contentFade.value))
+          .roundToInt()
+          .coerceAtLeast(1)
+        coroutineScope {
+          launch { presence.animateTo(1f, tween(presenceMs, easing = FluidMotion.EaseOut)) }
+          launch { lead.animateTo(1f, FluidPopoverMorphDefaults.LeadOpenSpec) }
+          launch { cross.animateTo(1f, FluidPopoverMorphDefaults.CrossOpenSpec) }
+          launch { calm.animateTo(1f, FluidPopoverMorphDefaults.CalmOpenSpec) }
+          if (recoverContent) {
+            launch { contentFade.animateTo(1f, tween(recoverMs, easing = FluidMotion.EaseOut)) }
+          }
+        }
+      } else {
+        val shownContent = minOf(contentFade.value, fluidPopoverMorphOpenContentAlpha(calm.value))
+        if (contentFade.value > shownContent) contentFade.snapTo(shownContent)
+        val contentMs = (FluidPopoverMorphDefaults.CloseContentMillis * contentFade.value)
+          .roundToInt()
+          .coerceAtLeast(1)
+        val presenceMs = (FluidPopoverMorphDefaults.ClosePresenceMillis * presence.value)
+          .roundToInt()
+          .coerceAtLeast(1)
+        coroutineScope {
+          launch {
+            contentFade.animateTo(
+              0f,
+              tween(contentMs, easing = FluidPopoverMorphDefaults.CloseContentEasing),
+            )
+          }
+          launch { presence.animateTo(0f, tween(presenceMs, easing = FluidMotion.EaseInOut)) }
+          launch { lead.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) }
+          launch { cross.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) }
+          launch { calm.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Presa leggera di una [FluidTransitionSource] per i popover `MORPH` (F8.140): tiene nascosta la sorgente per tutto
+ * il viaggio e la restituisce al termine della chiusura, lasciando intatta `FluidSourceJourney` per avvisi e notifiche.
+ */
+@Stable
+internal class FluidPopoverSourceLease(
+  private val source: FluidTransitionSource,
+  initial: FluidTransitionSourceGeometry,
+) {
+  private var lease by mutableStateOf<FluidTransitionSource?>(null)
+  var latest by mutableStateOf(initial)
+    private set
+  var rootOrigin by mutableStateOf(Offset.Zero)
+
+  val bounds: Rect get() = latest.bounds.translate(-rootOrigin.x, -rootOrigin.y)
+
+  fun takeOver(acquired: FluidTransitionSource?) {
+    lease = acquired
+  }
+
+  fun onVisibilityChanged(visible: Boolean) {
+    if (!visible) {
+      source.resolve(includeCoveredPage = true)?.let { latest = it }
+    }
+  }
+
+  fun release() {
+    lease?.releaseFromModal()
+    lease = null
+  }
+
+  @Composable
+  fun SourceFace(
+    opening: () -> Boolean,
+    reducedMotion: Boolean,
+    morph: FluidPopoverMorphState,
+    currentBounds: () -> Rect,
+  ) {
+    val face = rememberGraphicsLayer()
+    Box(
+      Modifier.fillMaxSize().drawWithContent {
+        val snapshot = lease?.snapshot ?: return@drawWithContent
+        val alpha = fluidPopoverMorphOutgoingAlpha(
+          opening = opening(),
+          reducedMotion = reducedMotion,
+          calm = morph.calm.value,
+          lead = morph.lead.value,
+          cross = morph.cross.value,
+        )
+        if (alpha <= 0.004f || snapshot.size.isEmpty()) return@drawWithContent
+        val current = if (!opening()) bounds else currentBounds()
+        if (current.isEmpty) return@drawWithContent
+        val uniformScale = minOf(current.width / snapshot.size.width, current.height / snapshot.size.height)
+          .coerceIn(0.6f, 1.05f)
+        val pivot = Offset(snapshot.size.width / 2f, snapshot.size.height / 2f)
+        runCatching {
+          face.record {
+            translate(current.center.x - pivot.x, current.center.y - pivot.y) {
+              scale(uniformScale, pivot) { drawLayer(snapshot.layer) }
+            }
+          }
+          face.alpha = alpha
+          drawLayer(face)
+        }
+      },
+    )
+  }
+}
+
+@Composable
+internal fun rememberFluidPopoverSourceLease(
+  entry: FluidGlassModalEntry,
+  enabled: Boolean,
+): FluidPopoverSourceLease? {
+  var active by remember(entry) { mutableStateOf<FluidPopoverSourceLease?>(null) }
+  var attempted by remember(entry) { mutableStateOf(false) }
+  if (enabled && entry.visible && !attempted) {
+    val source = entry.source
+    val geometry = source?.resolve()
+    if (source != null && geometry != null) {
+      source.acquireForModal()?.let { acquired ->
+        active = FluidPopoverSourceLease(source, geometry).apply { takeOver(acquired) }
+      }
+    }
+    attempted = true
+  }
+  val lease = active
+  DisposableEffect(lease) { onDispose { lease?.release() } }
+  if (!entry.visible && !entry.lifted) {
+    active = null
+    attempted = false
+    return null
+  }
+  return lease
 }
 
 @Composable
@@ -178,11 +707,15 @@ internal fun FluidAnchoredPopover(
   sourceJourney: FluidSourceJourney? = null,
   modal: Boolean = true,
   parallelHitArea: FluidModalHitArea? = null,
+  popoverMorph: FluidPopoverMorphState? = null,
+  popoverSource: FluidPopoverSourceLease? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val density = LocalDensity.current
+  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val gapPx = with(density) { FluidPopoverGap.toPx() }
   val marginPx = with(density) { FluidPopoverMargin.toPx() }
+  val edgeMinPx = with(density) { FluidPopoverPopEdgeMin.toPx() }
   // La barra di navigazione di sistema (3.0.3): un pannello aperto in basso non ci finisce sotto,
   // come i fogli. Conta solo per il limite basso: l'ancoraggio resta quello di sempre.
   val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
@@ -208,14 +741,44 @@ internal fun FluidAnchoredPopover(
   val popoverInk = rememberGlassInk()
   val windowPhysics = remember { FluidPhysicsState(FluidForm.circle(Offset(1f, 1f), 1f)) }
   val lens = rememberFluidModalLens(sourceJourney != null)
-  if (sourceJourney != null) windowPhysics.density = density.density
+  if (sourceJourney != null || popoverMorph != null) windowPhysics.density = density.density
   val emptyBackdrop = rememberEmptyGlassBackdrop()
   val progress: () -> Float = {
     val p = sourceJourney?.clock?.value ?: growth()
     p * (1f - retreat())
   }
-  val sourceBounds = sourceJourney?.bounds ?: anchor
-  val placeBeside = sourceJourney != null
+  val sourceBounds = popoverSource?.bounds ?: sourceJourney?.bounds ?: anchor
+  val placeBeside = sourceJourney != null || popoverSource != null
+  val hasAnchor = sourceBounds != null
+  val currentMorphSlab: () -> FluidForm.Slab? = {
+    val morph = popoverMorph
+    val startSlab = placement.startSlab
+    val endSlab = placement.endSlab
+    if (morph == null || startSlab == null || endSlab == null) {
+      null
+    } else {
+      val base = if (reducedMotion) {
+        endSlab
+      } else {
+        fluidPopoverMorphSlab(
+          start = startSlab,
+          end = endSlab,
+          lead = morph.lead.value,
+          cross = morph.cross.value,
+          calm = morph.calm.value,
+          availWidth = placement.availWidth,
+          edgeMinPx = edgeMinPx,
+        )
+      }
+      val r = retreat().coerceIn(0f, 1f)
+      if (r > 0f) {
+        val shrink = 1f - r * 0.10f
+        inflateSlab(base, endSlab.frame.center.x, endSlab.frame.center.y, shrink, shrink)
+      } else {
+        base
+      }
+    }
+  }
   // Fluid Engine, 1.9.5: la finestra e' di Fluid-physics. La sagoma viaggia dal rettangolo
   // dell'ancora a quella del pannello con la rifrazione addosso — non un pannello scalato, la
   // silhouette stessa che si trasforma. L'orologio resta quello del modale (molle, dissolvenze, back
@@ -225,7 +788,7 @@ internal fun FluidAnchoredPopover(
   // seme al proprio centro) e quello accanto a una riga (da un seme sul perno piu' vicino). Il
   // pannello classico scalava il layer del proprio vetro — la prima trappola del vetro in movimento,
   // il fondale che si muove dentro la card — e resta solo per il ripiego opaco senza fondale.
-  val useMorphWindow = backdrop != null || sourceJourney != null
+  val useMorphWindow = backdrop != null || sourceJourney != null || popoverSource != null
   // La pellicola della finestra con dentro la quota di scrim: lo stesso nero dello scrim vero,
   // composto sotto la tinta flottante. E' il punto di partenza del lerp tintFrom->tint guidato
   // da (1 - presence): a modale fermo la finestra porta lo scrim intero, lungo le dissolvenze
@@ -253,11 +816,22 @@ internal fun FluidAnchoredPopover(
     // viaggio non c'entra: il materiale e' costante, cosi' quello che si vede attraverso il
     // vetro non pulsa ("il testo dietro non deve muoversi").
     val windowAmount: () -> Float = {
-      sourceJourney?.bodyAlpha(progress(), windowPhysics) ?: run {
-        val travel = minOf(growth(), growthCross()).coerceIn(0f, 1f)
-        // All'inizio del profilo di «Altro» il viaggio resta fermo mentre parte il velo.
-        // Il corpo aspetta il viaggio, così il nodo non cattura prima da fermo e poi in moto.
-        if (travel == 0f) 0f else presence() * (if (open()) 1f else travel)
+      when {
+        popoverMorph != null -> fluidPopoverMorphWindowAlpha(
+          opening = open(),
+          reducedMotion = reducedMotion,
+          anchored = hasAnchor,
+          presence = presence(),
+          lead = popoverMorph.lead.value,
+          cross = popoverMorph.cross.value,
+        )
+        sourceJourney != null -> sourceJourney.bodyAlpha(progress(), windowPhysics)
+        else -> {
+          val travel = minOf(growth(), growthCross()).coerceIn(0f, 1f)
+          // All'inizio del profilo di «Altro» il viaggio resta fermo mentre parte il velo.
+          // Il corpo aspetta il viaggio, così il nodo non cattura prima da fermo e poi in moto.
+          if (travel == 0f) 0f else presence() * (if (open()) 1f else travel)
+        }
       }
     }
     // La finestra: una superficie a tutto schermo la cui silhouette e' il lerp ancora->pannello
@@ -267,7 +841,9 @@ internal fun FluidAnchoredPopover(
     // NIENTE scala sul layer: scalare il nodo scala anche il fondale campionato dentro il vetro
     // — "il testo dietro si muove", ed era vero. L'oltrepasso vive nella GEOMETRIA della
     // silhouette (overshootInflation di driveExternally): un moto solo, su tutti i lati.
-    FluidMenuReturnSurface(sourceJourney?.controlledReturn == true) {
+    // F8.140: per i popover `MORPH` disattiviamo l'anello oscillante `LiquidDrop`, così la sagoma segue
+    // esattamente le molle disaccoppiate (apertura pulita in ~250 ms, chiusura calma senza rimbalzo in ~200 ms).
+    FluidMenuReturnSurface(popoverMorph != null || sourceJourney?.controlledReturn == true) {
       Modifier
         .fillMaxSize()
         .drawWithContent {
@@ -318,8 +894,8 @@ internal fun FluidAnchoredPopover(
           // che in viaggio non si riduce: sul Tab S9 (24 novembre 2026) il popover della capsula della data non disegnava
           // il corpo per tutto il viaggio e poi restava fermo sulla goccia, con la pagina nitida sotto il velo. I pop-up
           // senza sorgente (con `origin` o al centro) restano come prima.
-          menuSource = if (sourceJourney != null) sourceBounds else null,
-          limitMissingJourney = sourceJourney != null && FluidPopoverLimitsCapture,
+          menuSource = if (sourceJourney != null || popoverSource != null) sourceBounds else null,
+          limitMissingJourney = (sourceJourney != null || popoverSource != null) && FluidPopoverLimitsCapture,
           // La pellicola porta anche la quota di scrim che spetta alla finestra, alla forza a
           // cui lo scrim sta DAVVERO in questo fotogramma: piena a modale aperto, a scalare
           // lungo le dissolvenze. Cosi' il vetro non e' mai ne' piu' scuro ne' piu' chiaro
@@ -337,7 +913,16 @@ internal fun FluidAnchoredPopover(
           restingFilmYields = true,
         )
     }
-    sourceJourney?.SourceFace(windowPhysics, progress)
+    if (popoverSource != null && popoverMorph != null) {
+      popoverSource.SourceFace(
+        opening = open,
+        reducedMotion = reducedMotion,
+        morph = popoverMorph,
+        currentBounds = { currentMorphSlab()?.frame ?: popoverSource.bounds },
+      )
+    } else {
+      sourceJourney?.SourceFace(windowPhysics, progress)
+    }
     // L'immagine della riga, in viaggio: parte dalla sua posizione esatta, segue il centro della
     // silhouette e svanisce nel primo terzo — la riga vera ha smesso di disegnarsi nello stesso
     // fotogramma, quindi quello che l'occhio segue e' UNA cosa che si trasforma.
@@ -350,23 +935,41 @@ internal fun FluidAnchoredPopover(
             height = with(density) { anchor.height.toDp() },
           )
           .graphicsLayer {
-            val g = growth()
-            val gc = growthCross()
-            val travel = minOf(g, gc)
-            // MAI moltiplicata per la dissolvenza del modale: al primo fotogramma la riga vera
-            // e' gia' nascosta e la dissolvenza e' a zero — con `presence` qui dentro il vetro
-            // partiva VUOTO. E in chiusura e' questa immagine, riapparendo lungo il ritorno, a
-            // coprire lo scambio con la riga vera: quando il layer si smonta sono gia' identiche.
-            // Vive fino a meta' viaggio: e' il titolo della riga che TRASLA dentro la card,
-            // mentre il testo della card subentra sotto — e all'inverso in chiusura.
-            alpha = (1f - travel / 0.5f).coerceIn(0f, 1f)
-            val paneCenterX = anchor.left - placement.anchorLeft + placement.paneWidth / 2f
-            val paneCenterY = anchor.top - placement.anchorTop + placement.paneHeight / 2f
-            translationX = g.coerceAtMost(1f) * (paneCenterX - anchor.center.x)
-            translationY = gc.coerceAtMost(1f) * (paneCenterY - anchor.center.y)
-            val shrink = 1f - 0.06f * travel.coerceIn(0f, 1f)
-            scaleX = shrink
-            scaleY = shrink
+            if (popoverMorph != null) {
+              alpha = fluidPopoverMorphOutgoingAlpha(
+                opening = open(),
+                reducedMotion = reducedMotion,
+                calm = popoverMorph.calm.value,
+                lead = popoverMorph.lead.value,
+                cross = popoverMorph.cross.value,
+              )
+              val slab = currentMorphSlab()
+              if (slab != null) {
+                translationX = slab.frame.center.x - anchor.center.x
+                translationY = slab.frame.center.y - anchor.center.y
+              }
+              val shrink = 1f - 0.04f * popoverMorph.calm.value.coerceIn(0f, 1f)
+              scaleX = shrink
+              scaleY = shrink
+            } else {
+              val g = growth()
+              val gc = growthCross()
+              val travel = minOf(g, gc)
+              // MAI moltiplicata per la dissolvenza del modale: al primo fotogramma la riga vera
+              // e' gia' nascosta e la dissolvenza e' a zero — con `presence` qui dentro il vetro
+              // partiva VUOTO. E in chiusura e' questa immagine, riapparendo lungo il ritorno, a
+              // coprire lo scambio con la riga vera: quando il layer si smonta sono gia' identiche.
+              // Vive fino a meta' viaggio: e' il titolo della riga che TRASLA dentro la card,
+              // mentre il testo della card subentra sotto — e all'inverso in chiusura.
+              alpha = (1f - travel / 0.5f).coerceIn(0f, 1f)
+              val paneCenterX = anchor.left - placement.anchorLeft + placement.paneWidth / 2f
+              val paneCenterY = anchor.top - placement.anchorTop + placement.paneHeight / 2f
+              translationX = g.coerceAtMost(1f) * (paneCenterX - anchor.center.x)
+              translationY = gc.coerceAtMost(1f) * (paneCenterY - anchor.center.y)
+              val shrink = 1f - 0.06f * travel.coerceIn(0f, 1f)
+              scaleX = shrink
+              scaleY = shrink
+            }
           }
           .drawWithContent {
             // Un layer rilasciato non si ridisegna: se la lista sotto ha smontato la riga, la
@@ -375,6 +978,37 @@ internal fun FluidAnchoredPopover(
           },
       )
     }
+  } else if (popoverMorph != null) {
+    // Ripiego opaco senza fondale di vetro: disegna la stessa sagoma MORPH ad assi disaccoppiati con
+    // angoli continui così il contenitore rientra pulito anche dopo che il testo è sparito in ~120 ms.
+    val fallbackFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val fallbackPath = remember { Path() }
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .drawBehind {
+          val a = fluidPopoverMorphWindowAlpha(
+            opening = open(),
+            reducedMotion = reducedMotion,
+            anchored = hasAnchor,
+            presence = presence(),
+            lead = popoverMorph.lead.value,
+            cross = popoverMorph.cross.value,
+          )
+          if (a <= 0.004f) return@drawBehind
+          val slab = currentMorphSlab() ?: return@drawBehind
+          val r = slab.cornerRadii
+          fallbackPath.rewind()
+          fallbackPath.addContinuousRoundRect(
+            slab.frame,
+            r.topLeft,
+            r.topRight,
+            r.bottomRight,
+            r.bottomLeft,
+          )
+          drawPath(fallbackPath, fallbackFill.copy(alpha = fallbackFill.alpha * a))
+        },
+    )
   }
 
   Layout(
@@ -383,16 +1017,38 @@ internal fun FluidAnchoredPopover(
     // quella dell'host e l'ancora, la finestra e il ritaglio parlano le stesse coordinate; il pannello si
     // posa nello spazio che resta, e se non ci sta sotto l'ancora va sopra, come sempre.
     modifier = Modifier.fillMaxSize()
-      .then(if (sourceJourney == null) Modifier else Modifier.onGloballyPositioned {
-        sourceJourney.rootOrigin = it.positionInRoot()
-      })
+      .then(
+        when {
+          popoverSource != null -> Modifier.onGloballyPositioned { popoverSource.rootOrigin = it.positionInRoot() }
+          sourceJourney != null -> Modifier.onGloballyPositioned { sourceJourney.rootOrigin = it.positionInRoot() }
+          else -> Modifier
+        },
+      )
       .imePadding(),
     content = {
       Column(
         modifier = Modifier
           .then(if (parallelHitArea != null) Modifier.fluidParallelModalPanel() else Modifier)
           .then(
-            if (useMorphWindow) {
+            if (popoverMorph != null) {
+              // Ritaglio vivo sulla sagoma `MORPH` ad assi disaccoppiati: zero spigoli o sbordature
+              // a metà viaggio, spento a riposo e in `reducedMotion`.
+              Modifier.graphicsLayer {
+                if (reducedMotion || (popoverMorph.isAtRest && open() && retreat() == 0f)) {
+                  clip = false
+                } else {
+                  val slab = currentMorphSlab()
+                  if (slab != null) {
+                    this.shape = FluidPopoverTravelClipShape(
+                      slab.toLocalRoundRect(placement.paneLeft, placement.paneTop),
+                    )
+                    clip = true
+                  } else {
+                    clip = false
+                  }
+                }
+              }
+            } else if (useMorphWindow) {
               // Il contenuto non esce mai dal vetro mentre si forma o si ritira (3.0): ritagliato sul
               // corpo della finestra, nelle coordinate del pannello. A riposo niente ritaglio.
               Modifier.graphicsLayer {
@@ -417,7 +1073,48 @@ internal fun FluidAnchoredPopover(
             val g = growth()
             val gc = growthCross()
             val shrink = 1f - retreat() * 0.10f
-            if (sourceJourney != null) {
+            if (popoverMorph != null) {
+              val isOpen = open()
+              alpha = fluidPopoverMorphContentAlpha(
+                opening = isOpen,
+                reducedMotion = reducedMotion,
+                presence = presence(),
+                calm = popoverMorph.calm.value,
+                contentFade = popoverMorph.contentFade.value,
+              )
+              val slab = currentMorphSlab()
+              val endSlab = placement.endSlab
+              if (!reducedMotion && slab != null && endSlab != null) {
+                translationX = slab.frame.center.x - endSlab.frame.center.x
+                translationY = slab.frame.center.y - endSlab.frame.center.y
+              } else {
+                translationX = 0f
+                translationY = 0f
+              }
+              val uniformScale = fluidPopoverMorphContentScale(
+                reducedMotion = reducedMotion,
+                calm = popoverMorph.calm.value,
+                retreat = retreat(),
+                slab = slab,
+                endSlab = endSlab,
+              )
+              scaleX = uniformScale
+              scaleY = uniformScale
+              transformOrigin = TransformOrigin(0.5f, 0.5f)
+              val blurDp = fluidPopoverMorphContentBlurDp(
+                opening = isOpen,
+                reducedMotion = reducedMotion,
+                calm = popoverMorph.calm.value,
+              )
+              val blurPx = blurDp * this.density
+              renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                blurPx >= FluidPopoverMorphDefaults.ContentBlurCutoffPx
+              ) {
+                BlurEffect(blurPx, blurPx, TileMode.Decal)
+              } else {
+                null
+              }
+            } else if (sourceJourney != null) {
               val p = progress()
               val target = Rect(
                 placement.paneLeft, placement.paneTop,
@@ -485,8 +1182,8 @@ internal fun FluidAnchoredPopover(
             alpha *= popoverInk.state?.inkAlpha() ?: 1f
           }
           .then(
-            // Il vetro lo disegna la finestra qui sopra; senza fondale, il ripiego opaco.
-            if (!useMorphWindow) {
+            // Il vetro lo disegna la finestra qui sopra; senza fondale (per non-popover), il ripiego opaco.
+            if (!useMorphWindow && popoverMorph == null) {
               Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
             } else {
               Modifier
@@ -520,7 +1217,7 @@ internal fun FluidAnchoredPopover(
             // un fratello. Vedi `glassContainer`.
             .glassContainer(paneGlass)
             .graphicsLayer {
-              if (sourceJourney != null || !placement.morphFromAnchor) return@graphicsLayer
+              if (popoverMorph != null || sourceJourney != null || !placement.morphFromAnchor) return@graphicsLayer
               // Uniforme, e di pochi punti percentuali. Serve perche' il contenuto *cresca* col bordo
               // invece di stare fermo mentre una tendina lo scopre — ma con un fattore solo per i due
               // assi, che e' l'unica cosa che il testo non perdona.
@@ -620,15 +1317,21 @@ internal fun FluidAnchoredPopover(
     // a 0,42 attorno al perno piu' vicino a cio' che e' stato toccato, o al proprio centro — e cresce
     // per geometria, non per un layer scalato sul vetro (3.0).
     val start = when {
+      popoverSource != null && anchor != null -> anchor
       anchor != null && overAnchor -> anchor
       anchor != null -> fluidMenuSeedFrame(pane, Offset(x + placement.pivotX * paneW, y + placement.pivotY * paneH), FluidPopoverStartScale)
       else -> fluidMenuSeedFrame(pane, pane.center, FluidPopoverStartScale)
     }
-    val startRadius = if (anchor != null && overAnchor) {
-      anchorRadiusPx.coerceAtMost(anchor.minDimension / 2f)
-    } else {
-      paneRadiusPx * FluidPopoverStartScale
+    val startRadii = when {
+      popoverSource != null && anchor != null ->
+        popoverSourceCorners(popoverSource.latest.shape, anchor.size, this, layoutDirection)
+      anchor != null && overAnchor ->
+        FluidCornerRadii.all(anchorRadiusPx.coerceAtMost(anchor.minDimension / 2f))
+      else ->
+        FluidCornerRadii.all(paneRadiusPx * FluidPopoverStartScale)
     }
+    val startSlab = FluidForm.Slab(frame = start, cornerRadii = startRadii)
+    val endSlab = FluidForm.Slab(frame = pane, cornerRadii = FluidCornerRadii.all(paneRadiusPx))
     placement.morphFromAnchor = anchor != null && overAnchor && placeable.width > 0 && placeable.height > 0
     placement.anchorLeft = start.left - x
     placement.anchorTop = start.top - y
@@ -638,12 +1341,30 @@ internal fun FluidAnchoredPopover(
     placement.paneHeight = paneH
     placement.paneLeft = x.roundToInt().toFloat()
     placement.paneTop = y.roundToInt().toFloat()
+    placement.startSlab = startSlab
+    placement.endSlab = endSlab
+    placement.availWidth = width.toFloat()
     placement.startScaleX = FluidPopoverStartScale
     placement.startScaleY = FluidPopoverStartScale
     placement.startOffsetX = 0f
     placement.startOffsetY = 0f
 
-    if (sourceJourney != null && placeable.width > 0 && placeable.height > 0) {
+    if (popoverMorph != null && useMorphWindow && placeable.width > 0 && placeable.height > 0) {
+      windowPhysics.driveExternally(
+        from = startSlab,
+        to = endSlab,
+        progress = {
+          if (popoverMorph.isAtRest && open() && retreat() == 0f) 1f
+          else maxOf(popoverMorph.lead.value, popoverMorph.cross.value).coerceIn(0f, 1f)
+        },
+        overshootInflationX = 0f,
+        overshootInflationY = 0f,
+        startFrame = null,
+        travelSlab = {
+          if (popoverMorph.isAtRest && open() && retreat() == 0f) null else currentMorphSlab()
+        },
+      )
+    } else if (sourceJourney != null && placeable.width > 0 && placeable.height > 0) {
       sourceJourney.drive(windowPhysics, pane, paneRadiusPx, width.toFloat(), this, layoutDirection, progress)
     } else if (useMorphWindow && placeable.width > 0 && placeable.height > 0) {
       // La geometria della finestra si risolve QUI, dove si risolve tutto il resto: l'ancora com'e'
@@ -665,8 +1386,8 @@ internal fun FluidAnchoredPopover(
         peakOvershoot = FluidPopoverPeakOvershoot,
       )
       windowPhysics.driveExternally(
-        from = FluidForm.Slab(frame = start, cornerRadii = FluidCornerRadii.all(startRadius)),
-        to = FluidForm.Slab(frame = pane, cornerRadii = FluidCornerRadii.all(paneRadiusPx)),
+        from = startSlab,
+        to = endSlab,
         progress = growth,
         overshootInflationX = inflation.x,
         overshootInflationY = inflation.y,

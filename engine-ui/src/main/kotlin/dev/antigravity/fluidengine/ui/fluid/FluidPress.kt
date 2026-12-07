@@ -33,6 +33,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VectorConverter
@@ -46,6 +47,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -87,6 +90,7 @@ import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.NoOpFluidHaptics
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -222,21 +226,30 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
 
   /** Vedi la regola sopra. Vero di serie; falso per i pulsanti, che rilasciano subito come LibrePods. */
   var waitsForArrival: Boolean = true
+  /** F8.137 · 0-lag al contatto (impulso di mezzo fotogramma sul down): solo per i pulsanti che crescono. */
+  var immediateImpulse: Boolean = false
   var singleRebound: Boolean = false
 
-  private val animatable = Animatable(0f, VisibilityThreshold)
+  private var valueState by mutableFloatStateOf(0f)
+  private var runningState by mutableStateOf(false)
+  private var velocity: Float = 0f
+  private var animationJob: Job? = null
+  private var animSerial: Int = 0
   private var arrived = true
   private var generation = 0
 
   /** 0 a riposo, 1 a pressione piena; le molle possono uscire di poco da entrambi i lati. */
-  val value: Float get() = animatable.value
+  val value: Float get() = valueState
 
   /** Il dito è a contatto. Anche la sfocatura dell’icona osserva i due cambi di stato. */
   var held: Boolean by mutableStateOf(false)
     private set
 
   /** Vero mentre la corsa si muove: la finestra in cui chi la disegna e' davvero vivo. */
-  val isRunning: Boolean get() = animatable.isRunning
+  val isRunning: Boolean get() = runningState
+
+  private fun durationScale(): Float =
+    scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
 
   fun press() {
     // Un dito che e' gia' giu' (la pressione da tastiera che segue una pressione di puntatore, un
@@ -245,16 +258,40 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
     held = true
     arrived = false
     val pass = ++generation
-    scope.launch {
-      if (pass != generation) return@launch
-      animatable.updateBounds(upperBound = null)
-      animatable.animateTo(1f, pressSpec) {
-        if (value >= ArrivalFraction) arrive(pass)
-      }
-      // Posata senza passare la soglia: succede solo a una molla che si ferma prima, ma la regola
-      // e' che il rilascio parta comunque.
-      arrive(pass)
+    val scale = durationScale()
+    val anim = TargetBasedAnimation(
+      animationSpec = pressSpec,
+      typeConverter = Float.VectorConverter,
+      initialValue = valueState,
+      targetValue = 1f,
+      initialVelocity = velocity,
+    )
+    // F8.137 · 0-lag al contatto: per i pulsanti che crescono (`immediateImpulse`) la molla avanza subito di mezzo
+    // fotogramma a 60 Hz (8 ms) nello stesso evento di `down`, cosi' il fotogramma 0 mostra gia' la risposta visiva
+    // invece di aspettare il dispatch della coroutine + il primo `withFrameNanos` a playTime = 0 (2 fotogrammi persi).
+    val immediateStepNanos = if (immediateImpulse && scale > 0f && valueState < 1f) {
+      (FirstFrameImpulseNanos / scale).toLong().coerceAtLeast(1L)
+    } else {
+      0L
     }
+    if (immediateStepNanos > 0L) {
+      val stepped = anim.getValueFromNanos(immediateStepNanos)
+      velocity = anim.getVelocityVectorFromNanos(immediateStepNanos).value
+      valueState = stepped
+      if (stepped >= ArrivalFraction) {
+        arrive(pass)
+        if (!held) return
+      }
+    }
+    startAnimation(
+      target = 1f,
+      animation = anim,
+      initialPlayTimeNanos = immediateStepNanos,
+      firstFrameAdvanceNanos = if (immediateImpulse && scale > 0f) FirstFrameImpulseNanos else 0L,
+      pass = pass,
+      singleReboundCap = false,
+      checkArrival = true,
+    )
   }
 
   fun release() {
@@ -269,15 +306,17 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
    * subito a zero senza aspettare l'arrivo ne' fare la coda del ritorno.
    */
   fun cancel() {
-    val active = held || animatable.isRunning || animatable.value != 0f
+    val active = held || runningState || valueState != 0f
     held = false
     arrived = true
     generation++
+    animSerial++
+    animationJob?.cancel()
+    animationJob = null
+    runningState = false
     if (!active) return
-    scope.launch {
-      animatable.updateBounds(upperBound = null)
-      animatable.snapTo(0f)
-    }
+    velocity = 0f
+    valueState = 0f
   }
 
   private fun arrive(pass: Int) {
@@ -287,12 +326,91 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
   }
 
   private fun relax() {
-    val pass = generation
-    scope.launch {
-      if (pass != generation) return@launch
-      animatable.animateTo(0f, releaseSpec) {
-        // Conserva velocità e primo sottopasso. Al successivo zero la corsa è finita.
-        if (singleRebound && value < 0f && upperBound == null) updateBounds(upperBound = 0f)
+    val scale = durationScale()
+    val anim = TargetBasedAnimation(
+      animationSpec = releaseSpec,
+      typeConverter = Float.VectorConverter,
+      initialValue = valueState,
+      targetValue = 0f,
+      initialVelocity = velocity,
+    )
+    startAnimation(
+      target = 0f,
+      animation = anim,
+      initialPlayTimeNanos = 0L,
+      firstFrameAdvanceNanos = if (immediateImpulse && scale > 0f) FirstFrameImpulseNanos else 0L,
+      pass = generation,
+      singleReboundCap = singleRebound,
+      checkArrival = false,
+    )
+  }
+
+  private fun startAnimation(
+    target: Float,
+    animation: TargetBasedAnimation<Float, AnimationVector1D>,
+    initialPlayTimeNanos: Long,
+    firstFrameAdvanceNanos: Long,
+    pass: Int,
+    singleReboundCap: Boolean,
+    checkArrival: Boolean,
+  ) {
+    animationJob?.cancel()
+    val mySerial = ++animSerial
+    runningState = true
+    animationJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      try {
+        val scale = durationScale()
+        if (scale <= 0f) {
+          withFrameNanos { }
+          if (animSerial != mySerial || pass != generation) return@launch
+          valueState = target
+          velocity = 0f
+          if (checkArrival) {
+            arrive(pass)
+            if (animSerial != mySerial) return@launch
+          }
+          return@launch
+        }
+        var startNanos = Long.MIN_VALUE
+        var passedZero = singleReboundCap && valueState < 0f
+        while (true) {
+          val frameTimeNanos = withFrameNanos { it }
+          if (animSerial != mySerial || pass != generation) return@launch
+          if (startNanos == Long.MIN_VALUE) {
+            // Al primo VSync dopo il tocco/rilascio la molla avanza subito invece di ripetere playTime = 0.
+            val seedRealNanos = ((initialPlayTimeNanos * scale).toLong() + firstFrameAdvanceNanos)
+            startNanos = frameTimeNanos - seedRealNanos
+          }
+          val playTimeNanos = ((frameTimeNanos - startNanos) / scale).toLong().coerceAtLeast(initialPlayTimeNanos)
+          if (animation.isFinishedFromNanos(playTimeNanos)) {
+            valueState = target
+            velocity = 0f
+            if (checkArrival) {
+              arrive(pass)
+              if (animSerial != mySerial) return@launch
+            }
+            break
+          }
+          val next = animation.getValueFromNanos(playTimeNanos)
+          // Conserva velocità e primo sottopasso. Al successivo zero la corsa è finita.
+          if (singleReboundCap) {
+            if (!passedZero && next < 0f) {
+              passedZero = true
+            } else if (passedZero && next >= 0f) {
+              valueState = 0f
+              velocity = 0f
+              break
+            }
+          }
+          valueState = next
+          velocity = animation.getVelocityVectorFromNanos(playTimeNanos).value
+          if (checkArrival && !arrived && next >= ArrivalFraction) {
+            arrive(pass)
+            if (animSerial != mySerial) return@launch
+          }
+        }
+      } finally {
+        if (animSerial == mySerial) runningState = false
       }
     }
   }
@@ -304,7 +422,8 @@ internal class FluidPressMotion(private val scope: CoroutineScope) {
      */
     const val ArrivalFraction: Float = 0.96f
 
-    private const val VisibilityThreshold = 0.001f
+    /** Passo iniziale al contatto per eliminare i fotogrammi morti (8 ms = un fotogramma a 120 Hz / mezzo a 60 Hz). */
+    private const val FirstFrameImpulseNanos: Long = 8_000_000L
   }
 }
 
@@ -353,6 +472,7 @@ internal object FluidPressSprings {
     // Il rilascio immediato e' dei pulsanti che si muovono davvero: con le animazioni ridotte la
     // pressione resta intera, come per le superfici.
     motion.waitsForArrival = reducedMotion || !feedback.expands
+    motion.immediateImpulse = !reducedMotion && feedback.expands
   }
 }
 
@@ -392,7 +512,50 @@ class FluidPressState internal constructor(
   private val grain = FluidHapticGrain()
   private var gestures = 0
   private var travel = Offset.Zero
-  private val leanAnimation = Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
+  private var leanState by mutableStateOf(Offset.Zero)
+  private var leanReturnJob: Job? = null
+
+  /**
+   * F8.137 · Osservatore sincrono di contatto/movimento/rilascio (0 coroutine `snapshotFlow`, bagliore acceso al frame 0).
+   * Il caso comune (un solo osservatore, `BindFingerGlow`) non alloca nessuna lista.
+   */
+  internal fun interface PressObserver {
+    fun onPressChanged()
+  }
+
+  private var primaryObserver: PressObserver? = null
+  private var extraObservers: MutableList<PressObserver>? = null
+
+  internal fun addObserver(observer: PressObserver) {
+    val first = primaryObserver
+    if (first == null || first === observer) {
+      primaryObserver = observer
+      return
+    }
+    val extras = extraObservers ?: ArrayList<PressObserver>(2).also { extraObservers = it }
+    if (!extras.contains(observer)) extras.add(observer)
+  }
+
+  internal fun removeObserver(observer: PressObserver) {
+    if (primaryObserver === observer) {
+      val extras = extraObservers
+      if (extras != null && extras.isNotEmpty()) {
+        primaryObserver = extras.removeAt(extras.lastIndex)
+      } else {
+        primaryObserver = null
+      }
+      return
+    }
+    extraObservers?.remove(observer)
+  }
+
+  private fun notifyObservers() {
+    primaryObserver?.onPressChanged()
+    val extras = extraObservers
+    if (extras != null) {
+      for (i in extras.indices) extras[i].onPressChanged()
+    }
+  }
 
   init {
     FluidPressSprings.configure(motion, feedback, reducedMotion = false)
@@ -408,10 +571,11 @@ class FluidPressState internal constructor(
   internal val origin: Offset get() = downInTouchTarget - (visualBounds?.topLeft ?: Offset.Zero)
 
   /**
-   * Quanto si e' mosso il dito dal contatto, in pixel dello schermo. Una molla: lo [touchMove] la
-   * porta dove e' il dito, il [touchEnd] la riporta a zero. Letto solo in disegno e nel layer.
+   * Quanto si e' mosso il dito dal contatto, in pixel dello schermo. Aggiornato in modo sincrono
+   * durante il trascinamento (zero coroutine per evento) e riportato a zero con una molla critica
+   * al rilascio solo se il dito si e' davvero spostato. Letto solo in disegno e nel layer.
    */
-  internal val lean: Offset get() = leanAnimation.value
+  internal val lean: Offset get() = leanState
 
   /**
    * Il centro del bagliore: dove il dito e' sceso piu' la strada che ha fatto. Torna al punto di
@@ -525,9 +689,13 @@ class FluidPressState internal constructor(
     // Anche la pressione da tastiera, senza un contatto: il tasto cresce, e cresce dentro.
     measureRoom()
     motion.press()
+    notifyObservers()
   }
 
-  internal fun release() = motion.release()
+  internal fun release() {
+    motion.release()
+    notifyObservers()
+  }
 
   /** Il dito e' sceso in [position]. Da qui si misura la strada percorsa. */
   internal fun touchDown(position: Offset, uptimeMillis: Long? = null) {
@@ -542,14 +710,14 @@ class FluidPressState internal constructor(
     if (flexSpeed != Offset.Zero) flexSpeed = Offset.Zero
     downInTouchTarget = position
     travel = Offset.Zero
-    scope.launch {
-      leanAnimation.updateBounds(null, null)
-      leanAnimation.snapTo(Offset.Zero)
-    }
+    leanReturnJob?.cancel()
+    leanReturnJob = null
+    if (leanState != Offset.Zero) leanState = Offset.Zero
     // Un seme diverso a ogni gesto: due trascinamenti uguali non suonano lo stesso treno, come due
     // strofinii sulla stessa superficie.
     gestures++
     grain.restart(seed = gestures * 7919 + 1)
+    if (motion.held) notifyObservers()
   }
 
   /**
@@ -583,8 +751,10 @@ class FluidPressState internal constructor(
         }
       }
     }
-    val target = travel
-    scope.launch { leanAnimation.snapTo(target) }
+    leanReturnJob?.cancel()
+    leanReturnJob = null
+    leanState = travel
+    if (motion.held) notifyObservers()
     val intensity = grain.onMove(positionChange.getDistance(), pxPerDp, uptimeMillis)
     if (intensity != null && grainEnabled && motion.held && feedback.dragHaptics) {
       haptics.grain(intensity, grainConfig.style)
@@ -597,17 +767,50 @@ class FluidPressState internal constructor(
     // la flessione dal moto non tiene acceso il vetro dopo che pressione e strada sono tornate.
     flexIdleMs = FluidGel.FlexIdleGraceMs
     flexFresh = false
-    scope.launch {
-      // M2: il tasto da solo torna come nell'engine 3, con la molla critica e senza rimbalzo; la capsula con quella di F7.23.
-      val gel = gelReaders > 0 && !reducedMotion && tracksFlex
-      val initial = leanAnimation.value
-      leanAnimation.animateTo(Offset.Zero, if (gel) FluidGel.PositionOut else FluidPressSprings.LeanReturn) {
-        if (gel && value.x * initial.x + value.y * initial.y < 0f && lowerBound == null) {
-          updateBounds(Offset(if (initial.x < 0f) 0f else -Float.MAX_VALUE, if (initial.y < 0f) 0f else -Float.MAX_VALUE),
-            Offset(if (initial.x > 0f) 0f else Float.MAX_VALUE, if (initial.y > 0f) 0f else Float.MAX_VALUE))
-        }
+    leanReturnJob?.cancel()
+    leanReturnJob = null
+    val initial = leanState
+    // F8.137: su un tap fermo (`lean == Offset.Zero`) non lancia nessuna coroutine di ritorno.
+    if (initial == Offset.Zero) return
+    val gel = gelReaders > 0 && !reducedMotion && tracksFlex
+    val spec = if (gel) FluidGel.PositionOut else FluidPressSprings.LeanReturn
+    val scale = scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    leanReturnJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      if (scale <= 0f) {
+        withFrameNanos { }
+        leanState = Offset.Zero
+        return@launch
       }
-      if (gel && !motion.held) leanAnimation.snapTo(Offset.Zero)
+      val anim = TargetBasedAnimation(
+        animationSpec = spec,
+        typeConverter = Offset.VectorConverter,
+        initialValue = initial,
+        targetValue = Offset.Zero,
+        initialVelocity = Offset.Zero,
+      )
+      var startNanos = Long.MIN_VALUE
+      var passedZero = false
+      while (true) {
+        val frameTimeNanos = withFrameNanos { it }
+        if (startNanos == Long.MIN_VALUE) startNanos = frameTimeNanos
+        val playTimeNanos = ((frameTimeNanos - startNanos) / scale).toLong().coerceAtLeast(0L)
+        if (anim.isFinishedFromNanos(playTimeNanos)) {
+          leanState = Offset.Zero
+          break
+        }
+        val next = anim.getValueFromNanos(playTimeNanos)
+        if (gel) {
+          val dot = next.x * initial.x + next.y * initial.y
+          if (!passedZero && dot < 0f) {
+            passedZero = true
+          } else if (passedZero && dot >= 0f) {
+            leanState = Offset.Zero
+            break
+          }
+        }
+        leanState = next
+      }
+      if (gel && !motion.held) leanState = Offset.Zero
     }
   }
 
@@ -1367,6 +1570,10 @@ internal data class FluidGelPose(
   val contentScaleX get() = scaleX * contentX
   val contentScaleY get() = scaleY * contentY
   val transform get() = FluidPressTransform(scaleX, scaleY, drift.x, drift.y)
+
+  companion object {
+    val Identity = FluidGelPose(1f, 1f, 0f, 1f, Offset.Zero, Offset.Zero)
+  }
 }
 
 /** Incremento uniforme effettivo del campo e del suo margine di cattura. */
@@ -1400,6 +1607,9 @@ internal fun fluidGelPose(
 ): FluidGelPose {
   val short = min(width, height)
   val long = max(width, height)
+  if (progress == 0f && edges == null && (reduced || !feedback.followsFinger || short <= 0f || (lean == Offset.Zero && speed == Offset.Zero))) {
+    return FluidGelPose.Identity
+  }
   val growth = if (short > 0f && !feedback.expands) feedback.pressedScale - 1f else fluidGelGrowth(feedback, width, height, dp)
   val delta = growth * (if (reduced) ReducedAmplitude else 1f) * progress
   // B4: fino al 2,7% sotto riposo. Pendenza continua a zero.

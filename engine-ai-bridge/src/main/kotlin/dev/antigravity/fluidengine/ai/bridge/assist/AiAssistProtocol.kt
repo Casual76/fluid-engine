@@ -3,6 +3,8 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import java.util.IllformedLocaleException
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -70,7 +72,7 @@ internal object AiAssistProtocol {
    * F8.123b · La versione del contratto delle domande non fidate (`AiAssistExecutor.untrustedContract`): l'ospite offre
    * [CAP_UNTRUSTED] solo con un esecutore che dichiara almeno questa.
    */
-  const val UNTRUSTED_CONTRACT = 1
+  const val UNTRUSTED_CONTRACT = AiAssistExecutor.UNTRUSTED_CONTRACT
   val CAPABILITIES: Set<String> = setOf(CAP_ASSIST, CAP_STREAM)
 
   /** Le capacita' della 4 (col blocco dei file). */
@@ -556,6 +558,20 @@ internal object AiAssistProtocol {
   /** Una forma di un file: `as`, l'indirizzo, il MIME, il peso (null: non si sa; [sizeSent] falso: il campo mancava). */
   class FormIn(val form: String?, val uri: String?, val mime: String?, val size: Long?, val sizeSent: Boolean)
 
+  private val LanguageTag = Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*")
+
+  private fun languageTagOf(value: String?): String? {
+    val tag = value?.trim(' ') ?: return null
+    // Il trim toglie solo gli spazi ai bordi: i caratteri di controllo devono far fallire la validazione.
+    if (tag.length > 16 || !LanguageTag.matches(tag)) return null
+    return try {
+      Locale.Builder().setLanguageTag(tag)
+      tag
+    } catch (_: IllformedLocaleException) {
+      null
+    }
+  }
+
   fun askOf(json: JsonObject?): AskIn? {
     json ?: return null
     val task = json["task"] as? JsonObject ?: return null
@@ -589,8 +605,8 @@ internal object AiAssistProtocol {
       page = pageOf(pageJson),
       pageSent = pageJson != null,
       tools = json["tools"].str() ?: AiAssistRequest.ToolsCaller,
-      // F8.86: ogni app dell'engine scrive `lang` dalla prima versione; senza, la lingua del telefono (quella di PampAI).
-      language = json["lang"].str()?.take(16) ?: FluidLanguage.current.tag,
+      // F8.86: senza un tag valido, usa la lingua del telefono (quella di PampAI).
+      language = languageTagOf(json["lang"].str()) ?: FluidLanguage.current.tag,
       timeoutMillis = json["timeoutMillis"].long() ?: AiAssistRequest.DefaultTimeoutMillis,
       protocol = protocol,
       sendId = json["sendId"].str()?.take(MaxIdChars),

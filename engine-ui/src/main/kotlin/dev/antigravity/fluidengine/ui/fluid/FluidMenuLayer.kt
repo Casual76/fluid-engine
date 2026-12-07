@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassFrameMarker
@@ -1356,18 +1357,23 @@ internal data class FluidAlertSpec(
   val content: (@Composable ColumnScope.() -> Unit)?,
   val modifier: Modifier,
   val confirmationCancel: FluidAlertAction? = null,
+  val icon: ImageVector? = null,
 )
 
 /**
- * [FluidAlert] dentro l'host (3.0, fase 7): vetro vero, la pagina rifratta dietro invece del vetro
- * dipinto di una finestra di piattaforma.
+ * [FluidAlert] dentro l'host (3.0+, rivisto in F8.136): vetro vero, la pagina rifratta dietro invece del
+ * vetro dipinto di una finestra di piattaforma, angoli concentrici (`38 dp`) e tasti a capsula tattili 3D.
  *
- * - **Arrivo** come iOS: la sagoma parte dal pannello gonfiato dell'8% attorno al centro e si posa
- *   ([FluidMotion.snappy]), il materiale entra in 140 ms; il contenuto segue la sagoma in scala
- *   uniforme. **Uscita** in 160 ms, la sagoma che scende al 96% mentre tutto si spegne.
- * - **Pulsanti** con la stessa scelta dei menu: la goccia che segue il dito di pulsante in pulsante
- *   (in orizzontale fra due affiancati, in verticale nella pila), un Tick per pulsante, un Tap alla
- *   scelta e poi l'azione.
+ * - **Arrivo**: la sagoma sale da `0,92` a `1,0` con molla morbida ([FluidMotion.dialogEnter], `omega = 16, zeta = 0,6`,
+ *   durata ~`600 ms`, lieve posa), pannello e scrim entrano in `200 ms` CSS `ease-out` ([FluidMotion.dialogFadeIn] /
+ *   [FluidMotion.dialogScrimEnter]); il contenuto segue la sagoma in scala uniforme.
+ * - **Uscita**: il pannello si ritira `1,0 → 0,97` e sfuma in `150 ms` `cubic-bezier(0.23, 1, 0.32, 1)`
+ *   ([FluidMotion.dialogExit]), mentre lo scrim sfuma separato in `150 ms` CSS `ease-out` ([FluidMotion.dialogScrimExit])
+ *   così sfondo e sfocatura rientrano gradualmente senza scatti.
+ * - **Moto ridotto**: `scale = 1,0` fermo e sola dissolvenza secca ([FluidMotion.reducedFade]).
+ * - **Pulsanti**: capsule 3D alte `48 dp`, affiancate per 2 scelte corte e impilate automaticamente per 3+
+ *   scelte, etichette lunghe o testo al 200%, con risposta alla pressione immediata e aptica (`Tick` al
+ *   passaggio del dito, `Tap` alla scelta).
  * - Scrim e back chiamano `onDismissRequest`, come il Dialog; il titolo e' il titolo del pannello per
  *   TalkBack; il fuoco resta dentro.
  * - **Vita**: il chiamante lo toglie dalla composizione e l'avviso esce lo stesso, fino in fondo
@@ -1387,33 +1393,52 @@ internal fun FluidAlertLayer(
   restored: Boolean = false,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-  val geometry = remember { Animatable(if (restored) 1f else 0f, 0.001f) }
+  val geometry = remember { Animatable(if (restored || reducedMotion) 1f else 0f, 0.001f) }
   val fade = remember { Animatable(if (restored) 1f else 0f, 0.001f) }
+  // F8.136d: lo scrim ha il suo orologio separato (`200 ms` CSS `ease-out` in entrata, `150 ms` CSS `ease-out` in
+  // uscita come `glass-dialog.tsx:189`), distinto dalla curva rapida `cubic-bezier(0.23, 1, 0.32, 1)` del pannello.
+  val scrimFade = remember { Animatable(if (restored) 1f else 0f, 0.001f) }
   val exitFinished by remember {
-    derivedStateOf { fade.value <= 0.001f && !fade.isRunning && !geometry.isRunning }
+    derivedStateOf {
+      fade.value <= 0.001f && !fade.isRunning &&
+        scrimFade.value <= 0.001f && !scrimFade.isRunning &&
+        !geometry.isRunning
+    }
   }
 
   LaunchedEffect(entry.visible, reducedMotion) {
     if (entry.visible) {
       if (reducedMotion) {
-        fade.snapTo(1f)
         geometry.snapTo(1f)
+        if (fade.value < 1f) launch { fade.animateTo(1f, FluidMotion.reducedFade()) }
+        if (scrimFade.value < 1f) scrimFade.animateTo(1f, FluidMotion.reducedFade())
         return@LaunchedEffect
       }
       // M1b: già al suo posto (ritrovato dopo la ricreazione), niente da animare.
-      if (fade.value == 1f && geometry.value == 1f) return@LaunchedEffect
-      launch { fade.animateTo(1f, FluidMotion.fadeIn(FluidAlertFadeInMillis)) }
-      geometry.animateTo(1f, FluidMotion.snappy())
+      if (fade.value == 1f && scrimFade.value == 1f && geometry.value == 1f) return@LaunchedEffect
+      // Se si riapre da chiuso (es. overload `item` o `FluidConfirmationDialog(visible)`), riparte da `0,92`.
+      // Se interrompe una chiusura in corso, prosegue dalla scala corrente senza salti discontinui.
+      if (fade.value <= 0.001f && scrimFade.value <= 0.001f) {
+        geometry.snapTo(0f)
+      }
+      launch { fade.animateTo(1f, FluidMotion.dialogFadeIn()) }
+      launch { scrimFade.animateTo(1f, FluidMotion.dialogScrimEnter()) }
+      geometry.animateTo(1f, FluidMotion.dialogEnter())
     } else {
       entry.selection.cancel()
+      // Voce mai aperta (es. `FluidConfirmationDialog(visible = false)`): niente da animare.
+      if (fade.value <= 0.001f && scrimFade.value <= 0.001f) return@LaunchedEffect
       if (reducedMotion) {
-        fade.snapTo(0f)
-        geometry.snapTo(0f)
+        geometry.snapTo(1f)
+        launch { fade.animateTo(0f, FluidMotion.reducedFade()) }
+        scrimFade.animateTo(0f, FluidMotion.reducedFade())
         return@LaunchedEffect
       }
-      launch { fade.animateTo(0f, FluidMotion.fadeOut(FluidAlertExitMillis)) }
-      // La stessa curva e la stessa durata della dissolvenza: l'avviso se ne va in un gesto solo.
-      geometry.animateTo(0f, FluidMotion.fadeOut(FluidAlertExitMillis))
+      launch { fade.animateTo(0f, FluidMotion.dialogExit()) }
+      launch { scrimFade.animateTo(0f, FluidMotion.dialogScrimExit()) }
+      // Stessa curva e stessa durata del pannello (`150 ms`, `cubic-bezier(0.23, 1, 0.32, 1)`):
+      // rientra in modo continuo da qualsiasi scala corrente fino a `0,97` (`DialogExitProgress = 0,625`).
+      geometry.animateTo(FluidMotion.DialogExitProgress, FluidMotion.dialogExit())
     }
   }
 
@@ -1441,6 +1466,7 @@ internal fun FluidAlertLayer(
     backdrop = backdrop,
     geometry = { geometry.value },
     fade = { fade.value },
+    scrimFade = { scrimFade.value },
     sourceJourney = sourceJourney,
     inline = inline,
   )
@@ -1458,6 +1484,7 @@ private fun FluidAlertLayerContent(
   backdrop: GlassBackdropState?,
   geometry: () -> Float,
   fade: () -> Float,
+  scrimFade: () -> Float,
   sourceJourney: FluidSourceJourney?,
   inline: Boolean,
 ) {
@@ -1510,12 +1537,12 @@ private fun FluidAlertLayerContent(
     }
   }
 
-  // La sagoma: gonfiata dell'8% che si posa all'arrivo, al 96% che si spegne all'uscita. Il contenuto
-  // la segue in scala uniforme, come le voci di un menu.
-  val exiting = !entry.visible
-  val radiusPx = with(density) { FluidRadius.Card.toPx() }
-  val marginPx = with(density) { FluidAlertMargin.toPx() }
-  val maxWidthPx = with(density) { FluidAlertWidth.toPx() }
+  // F8.136 / F8.136d: sagoma con angoli concentrici (38 dp); intervallo fisso `0,92 → 1,0` con
+  // oltrepasso continuo (`0,08`) così sia l'entrata (`0 → 1`) sia l'uscita (`current → 0,625 = 0,97`)
+  // non producono mai salti discontinui nemmeno se interrotte a metà apertura.
+  val radiusPx = with(density) { FluidAlertDefaults.OuterCornerRadius.toPx() }
+  val marginPx = with(density) { FluidAlertDefaults.ScreenHorizontalMargin.toPx() }
+  val maxWidthPx = with(density) { fluidAlertMaxWidth(hasContent = spec.content != null).toPx() }
   val contentMap: () -> FluidMenuContentMap = {
     if (sourceJourney != null) fluidModalContentMap(physics, pane.rect, progress(), sourceJourney.focus.value)
     else fluidMenuContentMap(target = pane.rect, current = physics.contentBoundsNow(), minScale = 0.9f, maxScale = 1.1f)
@@ -1531,12 +1558,20 @@ private fun FluidAlertLayerContent(
       .focusGroup(),
   ) {
     if (!inline) {
-      FluidPresentationScrim(entry, backdrop, scrimGlass, fade, plain = sourceJourney != null)
+      FluidPresentationScrim(entry, backdrop, scrimGlass, scrimFade, plain = sourceJourney != null)
     }
     FluidMenuReturnSurface(sourceJourney?.controlledReturn == true) {
       Modifier
         .fillMaxSize()
-        .drawWithContent { if (materialAlpha() > 0.004f) drawContent() }
+        // F8.136c: l'arrivo e la chiusura del dialogo sfumano il pannello di vetro finito in alpha
+        // (come `FluidGlassModalScrim`), tenendo il materiale a intensità piena (`1f`). Ridurre
+        // `intensity` durante la chiusura faceva scendere sfocatura e padding a ogni fotogramma
+        // (forzando ricatture a scala ridotta fino a 0,0625×) ed esponeva opaca la texture
+        // downscalata senza blur sopra la pagina già nitida (in Balanced/Classic e in Liquid).
+        .graphicsLayer {
+          alpha = fluidAlertSurfaceAlpha(materialAlpha())
+        }
+        .drawWithContent { if (fluidAlertSurfaceVisible(materialAlpha())) drawContent() }
         .fluidPhysicsSurfaceInked(
           ink = alertInk,
           state = physics,
@@ -1545,7 +1580,7 @@ private fun FluidAlertLayerContent(
           role = GlassRole.Modal,
           optics = GlassDefaults.panelOptics(),
           tier = if (backdrop == null) FluidPhysicsTier.Lite else null,
-          intensity = materialAlpha,
+          intensity = FluidAlertFullIntensity,
           exports = if (backdrop != null) alertGlass else null,
         )
     }
@@ -1567,7 +1602,6 @@ private fun FluidAlertLayerContent(
             focusRequester = focusRequester,
             pane = pane,
             material = if (backdrop != null) alertGlass else null,
-            backdrop = backdrop,
             // F2.3b: la dissolvenza dell'inchiostro attorno al passaggio di lato.
             fade = {
               val alpha = sourceJourney?.contentAlpha(progress()) ?: fade()
@@ -1591,7 +1625,7 @@ private fun FluidAlertLayerContent(
       },
     ) { measurables, constraints ->
       val w = min(maxWidthPx, constraints.maxWidth - marginPx * 2f).roundToInt().coerceAtLeast(1)
-      val maxH = (constraints.maxHeight * FluidAlertMaxHeightFraction).roundToInt().coerceAtLeast(1)
+      val maxH = (constraints.maxHeight * FluidAlertDefaults.MaxHeightFraction).roundToInt().coerceAtLeast(1)
       val placeable = measurables.first().measure(Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = maxH))
       val anchor = sourceJourney?.bounds?.takeIf { inline }
       val rect = fluidConfirmationFrame(
@@ -1606,12 +1640,15 @@ private fun FluidAlertLayerContent(
       if (sourceJourney != null) {
         sourceJourney.drive(physics, rect, radiusPx, constraints.maxWidth.toFloat(), this, layoutDirection, progress)
       } else {
-        val seedScale = if (exiting) FluidAlertExitScale else FluidAlertEnterScale
+        val seedScale = FluidMotion.DialogEnterScale
+        val overshoot = 1f - FluidMotion.DialogEnterScale
         val seed = fluidMenuSeedFrame(rect, rect.center, seedScale)
         physics.driveExternally(
           from = FluidForm.Slab(seed, FluidCornerRadii.all(radiusPx * seedScale)),
           to = FluidForm.Slab(rect, FluidCornerRadii.all(radiusPx)),
           progress = geometry,
+          overshootInflationX = overshoot,
+          overshootInflationY = overshoot,
         )
       }
       layout(constraints.maxWidth, constraints.maxHeight) {
@@ -1622,10 +1659,10 @@ private fun FluidAlertLayerContent(
 }
 
 /**
- * La card dell'avviso, alla posa finale: la goccia (sorella, con le sue trasformazioni nel proprio
- * layer) e il contenuto (che segue la sagoma nel suo `graphicsLayer`). I pulsanti sono celle di una
- * griglia che arriva ai bordi — due affiancati, tre o piu' in pila, come UIKit — separati da righe
- * sottili.
+ * La card dell'avviso moderno nell'host (F8.136): condivide al bit layout, angoli concentrici (`38 dp`),
+ * disposizione adattiva dei tasti e capsule a tinta unita con bordicino vetroso sottile con
+ * [FluidAlertDialog] tramite [FluidAlertPanelContent], mantenendo la selezione a trascinamento
+ * (`FluidMenuSelection`) e l'aptica.
  */
 @Composable
 private fun FluidAlertCard(
@@ -1634,7 +1671,6 @@ private fun FluidAlertCard(
   focusRequester: FocusRequester,
   pane: FluidAlertPane,
   material: GlassBackdropState?,
-  backdrop: GlassBackdropState?,
   fade: () -> Float,
   contentMap: () -> FluidMenuContentMap,
   contentEffect: (GraphicsLayerScope.(FluidMenuContentMap) -> RenderEffect?)?,
@@ -1642,14 +1678,10 @@ private fun FluidAlertCard(
   travelClip: Modifier,
   inline: Boolean,
 ) {
-  val scheme = MaterialTheme.colorScheme
   val count = spec.actions.size
-  val side = count == 2 && spec.confirmationCancel == null
-  val drop = rememberFluidMenuDropState(selection, count)
   val card = remember { FluidMenuCoordinates() }
   val buttons = remember(count) { arrayOfNulls<LayoutCoordinates>(count) }
   val area = remember { FluidMenuCoordinates() }
-  var dropCell by remember { mutableStateOf(Size.Zero) }
   val enabled = remember(spec.actions) { spec.actions.map { it.enabled } }
 
   // Le celle in pixel della radice alla posa finale: i pulsanti misurati DENTRO la card (quindi senza
@@ -1665,29 +1697,22 @@ private fun FluidAlertCard(
     }
     val g = FluidMenuGeometry(cells, enabled, pane.rect)
     if (selection.geometry != g) selection.geometry = g
-    val size = cells[0].size
-    if (size != dropCell) dropCell = size
   }
 
-  Box(modifier = travelClip
-    .then(if (inline) Modifier.fluidParallelModalPanel() else Modifier)
-    .then(if (material != null) Modifier.glassContainer(material) else Modifier),
+  Box(
+    modifier = travelClip
+      .then(if (inline) Modifier.fluidParallelModalPanel() else Modifier)
+      .then(if (material != null) Modifier.glassContainer(material) else Modifier),
   ) {
-    if (backdrop != null && count > 0) {
-      Box(modifier = Modifier.matchParentSize()) {
-        FluidMenuDrop(
-          state = drop,
-          selection = selection,
-          backdrop = backdrop,
-          cellSize = { dropCell },
-          vertical = !side,
-          contentAlpha = fade,
-          contentMap = contentMap,
-        )
-      }
-    }
-    Column(
+    FluidAlertPanelContent(
+      title = spec.title,
+      message = spec.message,
+      icon = spec.icon,
+      actions = spec.actions,
+      forceStackActions = spec.confirmationCancel != null,
+      showHeader = spec.confirmationCancel == null || spec.title.isNotBlank() || spec.icon != null || !spec.message.isNullOrBlank() || spec.content != null,
       modifier = Modifier
+        .fluidContainerShape(FluidAlertDefaults.PanelShape)
         .graphicsLayer {
           alpha = fade().coerceIn(0f, 1f)
           val map = contentMap()
@@ -1697,8 +1722,7 @@ private fun FluidAlertCard(
           scaleY = map.scale
           renderEffect = contentEffect?.invoke(this, map)
         }
-        // Il fondo lo disegna la superficie sotto (senza fondale, il suo ripiego opaco): qui solo il
-        // contenuto.
+        // Il fondo lo disegna la superficie di vetro sotto (senza fondale, il suo ripiego opaco): qui solo il contenuto.
         .then(spec.modifier)
         .onGloballyPositioned {
           card.value = it
@@ -1707,116 +1731,16 @@ private fun FluidAlertCard(
         .semantics { if (spec.title.isNotBlank()) paneTitle = spec.title }
         .focusRequester(focusRequester)
         .focusGroup(),
-    ) {
-      // Il messaggio scorre nello spazio che i pulsanti lasciano: i pulsanti sono l'unica uscita di
-      // un avviso e non devono mai finire fuori dallo schermo.
-      if (spec.confirmationCancel == null || spec.title.isNotBlank()) Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .weight(1f, fill = false)
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 18.dp)
-          .padding(top = 20.dp, bottom = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Text(
-          text = spec.title,
-          style = MaterialTheme.typography.titleMedium,
-          textAlign = TextAlign.Center,
-          color = scheme.onSurface,
-        )
-        spec.message?.takeIf { it.isNotBlank() }?.let {
-          Text(
-            text = it,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            color = scheme.onSurface,
-          )
-        }
-        spec.content?.invoke(this)
-      }
-
-      val hairline = scheme.onSurface.copy(alpha = 0.12f)
-      val areaModifier = Modifier
-        .fillMaxWidth()
+      actionsAreaModifier = Modifier
         .onGloballyPositioned { area.value = it }
-        .fluidMenuPointerArea(selection, area)
-      if (side) {
-        Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
-        Row(modifier = areaModifier.height(IntrinsicSize.Min)) {
-          FluidAlertButton(spec.actions[0], { drop.weight(0) }, { onPick(0) }, Modifier.weight(1f)) {
-            buttons[0] = it
-            refresh()
-          }
-          Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(hairline))
-          FluidAlertButton(spec.actions[1], { drop.weight(1) }, { onPick(1) }, Modifier.weight(1f)) {
-            buttons[1] = it
-            refresh()
-          }
-        }
-      } else {
-        Column(modifier = areaModifier) {
-          spec.actions.forEachIndexed { index, action ->
-            Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
-            FluidAlertButton(action, { drop.weight(index) }, { onPick(index) }, Modifier.fillMaxWidth()) {
-              buttons[index] = it
-              refresh()
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun FluidAlertButton(
-  action: FluidAlertAction,
-  weight: () -> Float,
-  onClick: () -> Unit,
-  modifier: Modifier,
-  onPlaced: (LayoutCoordinates) -> Unit,
-) {
-  val scheme = MaterialTheme.colorScheme
-  val base = when (action.emphasis) {
-    FluidAlertAction.Emphasis.Destructive -> scheme.error
-    else -> scheme.primary
-  }
-  val color = if (action.enabled) base else base.copy(alpha = base.alpha * 0.35f)
-  Box(
-    modifier = modifier
-      .onGloballyPositioned(onPlaced)
-      // TalkBack e tastiera; dal dito sceglie la selezione (l'area consuma il down prima di lui).
-      .clickable(
-        interactionSource = null,
-        indication = null,
-        enabled = action.enabled,
-        role = Role.Button,
-        onClick = onClick,
-      )
-      .drawWithContent {
-        // Il pulsante sotto la goccia si fa avanti di un 5%, dal centro: e' un'etichetta centrata.
-        val w = weight()
-        if (w > 0.001f) {
-          val s = 1f + 0.05f * w
-          scale(s, s) { this@drawWithContent.drawContent() }
-        } else {
-          drawContent()
-        }
-      }
-      .heightIn(min = 44.dp)
-      .padding(horizontal = 12.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text = action.label,
-      style = MaterialTheme.typography.bodyLarge.copy(
-        fontWeight = if (action.emphasis == FluidAlertAction.Emphasis.Preferred) FontWeight.SemiBold else FontWeight.Normal,
-      ),
-      color = color,
-      textAlign = TextAlign.Center,
-      maxLines = 2,
+        .fluidMenuPointerArea(selection, area),
+      hoveredIndex = { selection.hovered },
+      onActionPlaced = { index, coords ->
+        buttons[index] = coords
+        refresh()
+      },
+      onActionClick = onPick,
+      content = spec.content,
     )
   }
 }
@@ -1837,13 +1761,18 @@ internal const val FluidContextOrphanFadeMillis = 180
 internal fun fluidMenuBirthFade(birthMillis: Float): Float =
   androidx.compose.animation.core.EaseOut.transform((birthMillis / FluidMenuLayerFadeInMillis).coerceIn(0f, 1f))
 
-private const val FluidAlertFadeInMillis = 140
-private const val FluidAlertExitMillis = 160
-private const val FluidAlertEnterScale = 1.08f
-private const val FluidAlertExitScale = 0.96f
-private const val FluidAlertMaxHeightFraction = 0.86f
-private val FluidAlertWidth = 280.dp
-private val FluidAlertMargin = 24.dp
+/** F8.136c: il materiale dell'avviso resta a piena forza mentre il layer sfuma in alpha. */
+internal val FluidAlertFullIntensity: () -> Float = { 1f }
+
+/** F8.136c: opacità composita del pannello di vetro dell'avviso (0..1) durante apertura e chiusura. */
+internal fun fluidAlertSurfaceAlpha(materialAlpha: Float): Float =
+  if (materialAlpha.isFinite()) materialAlpha.coerceIn(0f, 1f) else 0f
+
+/** F8.136c: cancello del fotogramma di confine del pannello di vetro dell'avviso (evita lampi a materiale spento). */
+internal fun fluidAlertSurfaceVisible(materialAlpha: Float): Boolean =
+  materialAlpha.isFinite() && materialAlpha > FluidAlertSurfaceVisibilityThreshold
+
+private const val FluidAlertSurfaceVisibilityThreshold = 0.004f
 
 /**
  * Solo per i test: chi guarda il menu fotogramma per fotogramma (S4c, NO 2: il salto dopo «Condividi» si riproduce al PC

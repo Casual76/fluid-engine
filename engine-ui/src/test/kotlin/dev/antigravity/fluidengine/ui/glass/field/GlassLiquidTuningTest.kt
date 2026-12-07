@@ -124,6 +124,22 @@ class GlassLiquidTuningTest {
     assertEquals(0.25f, shadow.lightNesting.shadow, 0f)
     assertEquals(0.25f, shadow.darkNesting.shadow, 0f)
     assertEquals(shipped.darkNesting.veil, shadow.darkNesting.veil, 0f)
+    // F8.134 / F8.134b: le manopole dell'estremo «Trasparente» e del dinamico su trama.
+    assertSame(GlassLiquidPreferences.Legacy, GlassLiquidTuning.apply(shipped, mapOf("preference" to "legacy")).profile.preference)
+    assertEquals(0.75f, tune("frostclear", "0.75").preference.frostClear, 0f)
+    assertEquals(0.3f, tune("veilclear", "0.3").preference.veilClear, 0f)
+    assertEquals(0.28f, tune("darkveilclear", "0.28").preference.darkVeilClear, 0f)
+    assertEquals(0.85f, tune("largeveilclear", "0.85").preference.largeVeilClear, 0f)
+    assertEquals(0.7f, tune("darklargeveilclear", "0.7").preference.darkLargeVeilClear, 0f)
+    assertEquals(0.06f, tune("mixclear", "0.06").preference.mixClear, 0f)
+    assertEquals(1.3f, tune("bendclear", "1.3").preference.bendClear, 0f)
+    assertEquals(1.15f, tune("rimclear", "1.15").preference.rimClear, 0f)
+    assertEquals(1.15f, tune("rimclear", "1.15").preference.darkRimClear, 0f)
+    assertEquals(1.5f, tune("reflexclear", "1.5").preference.reflexClear, 0f)
+    assertEquals(0.7f, tune("textveilclear", "0.7").preference.textVeilClear, 0f)
+    assertEquals(0.8f, tune("darktextveilclear", "0.8").preference.darkTextVeilClear, 0f)
+    assertEquals(0.4f, tune("textblurclear", "0.4").preference.textBlurClear, 0f)
+    assertEquals(0.3f, tune("darktextshadeclear", "0.3").preference.darkTextShadeClear, 0f)
   }
 
   @Test
@@ -166,6 +182,14 @@ class GlassLiquidTuningTest {
     assertEquals(listOf("on", "off"), knobs["nested"])
     assertEquals(listOf("0..1"), knobs["nestedveil"])
     assertEquals(listOf("0..1"), knobs["darklargealpha"])
+    assertEquals(listOf("shipped", "legacy"), knobs["preference"])
+    assertEquals(listOf("0..1"), knobs["veilclear"])
+    assertEquals(listOf("0..1"), knobs["largeveilclear"])
+    assertEquals(listOf("0..1"), knobs["frostclear"])
+    assertEquals(listOf("0..1"), knobs["textveilclear"])
+    assertEquals(listOf("0..1"), knobs["darktextveilclear"])
+    assertEquals(listOf("0..1"), knobs["textblurclear"])
+    assertEquals(listOf("0..1"), knobs["darktextshadeclear"])
     assertEquals(listOf("0..64"), knobs["blur"])
     // Ogni valore elencato si accetta: l'elenco è quello che la galleria mostra.
     for ((name, values) in knobs) {

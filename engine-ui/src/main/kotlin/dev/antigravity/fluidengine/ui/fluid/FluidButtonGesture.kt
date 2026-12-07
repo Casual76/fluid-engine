@@ -296,6 +296,7 @@ internal fun Modifier.fluidButtonGesture(
   onClick: () -> Unit,
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
   toGlass: ((Offset) -> Offset)? = null,
+  onHeldChange: ((Boolean) -> Unit)? = null,
 ): Modifier = this.pointerInput(state, playsHaptics, onLongClick != null, grip) {
   val longPressMillis =
     if (onLongClick != null) viewConfiguration.longPressTimeoutMillis else FluidPressGesture.NoLongPress
@@ -320,6 +321,7 @@ internal fun Modifier.fluidButtonGesture(
 
     state.touchDown(toGlass?.invoke(down.position) ?: down.position, down.uptimeMillis)
     state.press()
+    onHeldChange?.invoke(true)
     // Per le sessioni sul dispositivo (F6B.15, «Anna» sul Tab S9): inizio, fine e annullo del gesto, spenti di serie
     // (`log.tag.FluidGlassFrame`). L'id è quello della pressione, lo stesso della riga `chip.ink`.
     dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("press.gesture", state) {
@@ -337,6 +339,7 @@ internal fun Modifier.fluidButtonGesture(
       }
       state.touchEnd()
       state.release()
+      onHeldChange?.invoke(false)
       if (haptic && playsHaptics && !gesture.longPressed) state.haptics.play(FluidHapticEvent.PressRelease)
     }
 

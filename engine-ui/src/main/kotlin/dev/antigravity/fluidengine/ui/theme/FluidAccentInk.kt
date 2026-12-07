@@ -56,4 +56,4 @@ internal fun fluidAccentTextHere(): Color {
 /** [color] come superficie opaca: una tinta trasparente si legge sopra il fondo della pagina. */
 @Composable
 internal fun fluidOpaqueSurface(color: Color): Color =
-  if (color.alpha >= 1f) color else color.compositeOver(MaterialTheme.colorScheme.background)
+  if (color.alpha >= 1f) color else color.compositeOver(fluidOpaqueThemeBackground())

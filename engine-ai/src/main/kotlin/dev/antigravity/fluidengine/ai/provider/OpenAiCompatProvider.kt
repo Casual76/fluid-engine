@@ -6,6 +6,8 @@ import dev.antigravity.fluidengine.ai.net.AiErrorMapper
 import dev.antigravity.fluidengine.ai.net.AiHttp
 import dev.antigravity.fluidengine.ai.net.BadReason
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
+import dev.antigravity.fluidengine.ai.net.UnconfirmedSseEnd
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonObject
@@ -150,6 +152,8 @@ abstract class OpenAiCompatProvider(
       val state = OpenAiCompatCodec.StreamState()
       var rateLimit = RateLimitInfo.EMPTY
       var started = false
+      var hasContent = false
+      val sawDone = AtomicBoolean(false)
       try {
         val payloadBody = body(request, stream = true, dropped)
         ProviderWireAttempt.begin(effectiveRequest(request), dispatch(request, payloadBody, dropped), payloadBody, true).execute {
@@ -160,10 +164,24 @@ abstract class OpenAiCompatProvider(
               body = payloadBody,
               chunkTimeoutMillis = request.readTimeoutMillis,
               onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) },
+              onDone = { sawDone.set(true) },
             ).collect { payload ->
               started = true
               partialResponse = true
-              OpenAiCompatCodec.parseStreamChunk(payload, state).forEach { emit(it) }
+              for (delta in OpenAiCompatCodec.parseStreamChunk(payload, state)) {
+                if (!hasContent) {
+                  hasContent = when (delta) {
+                    is ChatDelta.Text -> delta.text.isNotBlank()
+                    is ChatDelta.ToolCallPart -> !delta.id.isNullOrBlank() ||
+                      !delta.name.isNullOrBlank() || !delta.argumentsFragment.isNullOrBlank()
+                    else -> false
+                  }
+                }
+                emit(delta)
+              }
+            }
+            if (!sawDone.get() && !hasContent && state.finish.isNullOrBlank() && state.usage == null) {
+              throw AiError.Parse("stream SSE terminato senza risposta", UnconfirmedSseEnd())
             }
             OpenAiCompatCodec.rawFromStream(state)?.let { emit(ChatDelta.Raw(it)) }
             emit(ChatDelta.Finish(OpenAiCompatCodec.finishReason(state.finish, hasToolCalls = false), state.usage, rateLimit, state.citations.values.toList(), servedModel = state.model))

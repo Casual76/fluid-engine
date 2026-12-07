@@ -443,11 +443,19 @@ internal fun FakeChatStore.groupInvite(ctx: FakeChatStore.Ctx, r: JsonObject): J
 internal fun FakeChatStore.groupQr(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
   group(r.sReq("cid"))
   exit(ctx)
-  return after(ctx, buildJsonObject { put("qr", "pampa-gruppo:${ids.id16()}") })
+  val qr = "pampa-gruppo:${ids.id16()}"
+  people().groupQrs += qr
+  return after(ctx, buildJsonObject { put("qr", qr) })
 }
 
 internal fun FakeChatStore.groupJoin(ctx: FakeChatStore.Ctx, r: JsonObject): JsonObject {
-  if (r.s("qr") == null && r.s("invite") == null) throw BadRequest("qr")
+  val qr = r.s("qr")
+  val invite = r.s("invite")
+  if (qr == null && invite == null) throw BadRequest("qr")
+  // F8.132 · Passo 6 · Come il vero (domande 8.1 e 8.2): un QR che non si legge è `bad_request`, un invito che non c'è
+  // `unknown_conversation`.
+  if (qr != null && qr !in people().groupQrs) throw BadRequest("qr")
+  if (qr == null && invite !in people().groupInvites) throw Refusal("unknown_conversation")
   exit(ctx)
   return after(ctx, buildJsonObject { put("state", "asked") })
 }
@@ -545,6 +553,7 @@ internal fun FakeGroup.managingJson(): JsonObject = buildJsonObject {
     forked -> { put("state", "stopped"); put("why", "integrity") }
     !serverSeesMe && "me" in admins -> { put("state", "stopped"); put("why", "server") }
     confirm -> { put("state", "waiting"); put("why", "confirm") }
+    syncSince != null -> { put("state", "waiting"); put("since", syncSince!!); put("why", "sync") }
     pausedSince != null -> { put("state", "waiting"); put("since", pausedSince!!); put("why", "admins") }
     rotation -> { put("state", "waiting"); put("why", "rotation") }
     else -> put("state", "ok")
@@ -552,6 +561,17 @@ internal fun FakeGroup.managingJson(): JsonObject = buildJsonObject {
 }
 
 internal fun FakeGroup.managingOk(): Boolean = managingJson().s("state") == "ok"
+
+/**
+ * F8.132 · `writing` (Domanda 1): lo Store ha smesso di scrivere nel gruppo. `null` quando scrive. Il mio ingresso da
+ * confermare prima (`join`, con chi conferma), poi lo stato da confermare (`confirm`), poi il gruppo solo da leggere.
+ */
+internal fun FakeChatStore.writingJson(g: FakeGroup): JsonObject? = when {
+  g.readOnly -> buildJsonObject { put("state", "stopped"); put("why", "read_only") }
+  g.joinConfirmBy != null -> buildJsonObject { put("state", "paused"); put("why", "join"); put("who", wirePid(g.joinConfirmBy!!)) }
+  g.confirm -> buildJsonObject { put("state", "paused"); put("why", "confirm") }
+  else -> null
+}
 
 /**
  * Un cambio della gestione fatto da una scena: se torna `ok`, la voce `resumed` (la gestione riparte). È una scelta

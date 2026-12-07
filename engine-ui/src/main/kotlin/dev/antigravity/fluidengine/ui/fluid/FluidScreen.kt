@@ -199,6 +199,7 @@ import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveFilter
 import dev.antigravity.fluidengine.ui.glass.field.GlassBackdropStats
 import dev.antigravity.fluidengine.ui.glass.field.GlassProbeGroupReading
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import androidx.compose.ui.geometry.Rect
 
 /**
@@ -2732,8 +2733,8 @@ internal fun rememberFluidScrollEdgeShade(
   if (!glassProbeAvailable()) return NoScrollEdgeShade
   val darkTheme = GlassDefaults.isDarkSurface()
   // Sul tema scuro la striscia vela verso il fondo scuro a riposo e verso quello del tema chiaro quando la barra gira.
-  val darkVeil = MaterialTheme.colorScheme.background
-  val lightVeil = LocalFluidThemeSides.current?.scheme(false)?.background ?: FluidScrollEdgeLightVeilFallback
+  val darkVeil = fluidOpaqueThemeBackground(darkSide = darkTheme)
+  val lightVeil = fluidOpaqueThemeBackground(darkSide = false, background = Color.Unspecified)
   val probe = rememberGlassProbeState(initialDark = darkTheme)
   // R6-C3c: tornata sul fondale di una pagina già letta, la decisione nasce dalla sua ultima misura, prima di nascere qui
   // sotto (`seedFromProbe`): i tasti ospitati non passano dall'aspetto «senza misura» (il lampo tornando da «Duna»).
@@ -2827,9 +2828,6 @@ private val FluidScrollEdgeStripParts = listOf(
   Rect(1f / 3f, 0f, 2f / 3f, 1f),
   Rect(2f / 3f, 0f, 1f, 1f),
 )
-
-/** Il fondo del tema chiaro quando il tema non dà l'altro lato (`LocalFluidThemeSides`): quello dell'engine. */
-private val FluidScrollEdgeLightVeilFallback = Color(0xFFF2F2F7)
 
 /**
  * Il velo della striscia sul tema scuro per il lato della barra [side] (il corpo del giro: 1 scuro, 0 chiaro; NaN senza

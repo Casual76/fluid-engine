@@ -72,6 +72,10 @@ class UrlPeopleHttp(private val baseUrl: String, private val storeVersion: Strin
  * Un rifiuto del server, col codice del contratto (`errors.json`): `rate_limited` (429, con [retryAfterSeconds]),
  * `mailbox_full` (507), `gone` (410, la persona ha lasciato Pampa), `not_found`, `conflict`, `forbidden`… [accepted] è
  * quante buste della chiamata sono passate prima del primo rifiuto: sono sempre le prime.
+ *
+ * La fila dei gruppi (S16) ha codici suoi: `exists` (409), `op_reused` (409), `not_admin` (403), `protected` (403),
+ * `gone` (410: fila chiusa o cancellata col segno), `deleted` (410, solo leggendo), `conflict` (409) con [last], l'ultimo
+ * `r` della fila.
  */
 class PeopleServerException(
   val status: Int,
@@ -80,6 +84,7 @@ class PeopleServerException(
   val reason: String? = null,
   val retryAfterSeconds: Long? = null,
   val accepted: Int? = null,
+  val last: Long? = null,
 ) : Exception(message) {
   /** Riprovare più tardi ha senso (troppe richieste, casella piena, servizio giù). */
   val retryable: Boolean get() = code in setOf("rate_limited", "mailbox_full", "unavailable", "internal") || status >= 500
@@ -140,6 +145,23 @@ class SpaceRow(val recordId: String, val version: Long, val epoch: Int, val ciph
 
 class SpacePage(val records: List<SpaceRow>, val last: Long, val more: Boolean)
 
+/** F8.132 · La risposta di `POST /v1/people/fila`: l'id [f] calcolato dal server e il numero [r] del primo atto. */
+class QueueCreated(val f: String, val r: Long)
+
+/**
+ * F8.132 · Un atto letto dalla fila (S16), in base64url come lo rende il server: senza `a`, `pa` e chi l'ha scritto. Dei
+ * pacchetti e dei `fuori` ci sono i byte ([pk], [out]) oppure, se il server li ha già buttati, le sole impronte
+ * ([pkHashes], [outHashes]). Si controlla nel pacchetto dei gruppi (`QueueRow.toQueuedAct`).
+ */
+class QueueRow(val r: Long, val c: String, val tk: String, val pk: List<String>?, val out: List<String>?, val pkHashes: List<String>?, val outHashes: List<String>?)
+
+/**
+ * F8.132 · Una pagina della fila: gli atti dopo `since`, l'ultimo numero [last] della fila, se ce ne sono altri
+ * ([more]: si riprende con `since` = l'ultimo `r` della pagina), se è chiusa, e `me` (solo di chi legge): se il server
+ * mi conta fra gli amministratori ([admin]) e come protetto ([protectedHere]).
+ */
+class QueuePage(val acts: List<QueueRow>, val last: Long, val more: Boolean, val closed: Boolean, val admin: Boolean, val protectedHere: Boolean)
+
 /**
  * Le rotte delle persone (`b\api.md` § 4.11 ter; `Pampa-account\src\routes\people.ts`, `casella.ts`, `spazi.ts`), con le
  * forme del contratto. Il codice cercato viaggia nel corpo (`personCode`), mai nell'indirizzo.
@@ -157,6 +179,7 @@ class PeopleApi(private val http: PeopleHttp, private val auth: PeopleAuth) {
       reason = j?.s("reason"),
       retryAfterSeconds = (j?.get("retryAfter") as? JsonPrimitive)?.longOrNull,
       accepted = (j?.get("accepted") as? JsonPrimitive)?.intOrNull,
+      last = (j?.get("last") as? JsonPrimitive)?.longOrNull,
     )
   }
 
@@ -262,6 +285,32 @@ class PeopleApi(private val http: PeopleHttp, private val auth: PeopleAuth) {
   })
 
   suspend fun deleteSpace(spaceId: String): JsonObject = call("DELETE", "/v1/spazi/$spaceId")
+
+  // --- La fila dei gruppi (F8.132, S16; `PeopleClient` non la chiama ancora) -----------------------------------------
+
+  /** Crea una fila, o la sposta (§ 3.8 punto 17): il corpo è `GroupQueueBodies.create` o `move`. `f` lo calcola il server. */
+  suspend fun createQueue(body: JsonObject): QueueCreated {
+    val r = call("POST", "/v1/people/fila", body)
+    return QueueCreated(r.s("f") ?: throw PeopleDetected("risposta senza f"), r.l("r"))
+  }
+
+  /** Scrive un atto (corpo `GroupQueueBodies.act`) e ne restituisce il numero `r`. */
+  suspend fun writeAct(body: JsonObject): Long {
+    val r = call("POST", "/v1/people/fila/atto", body)
+    return (r["r"] as? JsonPrimitive)?.longOrNull ?: throw PeopleDetected("risposta senza r")
+  }
+
+  /** Gli atti della fila [f] dopo [since], una pagina alla volta. */
+  suspend fun readQueue(f: String, since: Long): QueuePage {
+    val r = call("POST", "/v1/people/fila/leggi", buildJsonObject { put("f", f); put("since", since) })
+    fun JsonObject.strings(k: String): List<String>? = (this[k] as? JsonArray)?.map { (it as? JsonPrimitive)?.content ?: throw PeopleDetected("$k illeggibile") }
+    val acts = (r["acts"] as? JsonArray).orEmpty().map { it.jsonObject }.map {
+      QueueRow(it.l("r"), it.s("c") ?: "", it.s("tk") ?: "", it.strings("pk"), it.strings("out"), it.strings("pkh"), it.strings("outh"))
+    }
+    val me = r["me"] as? JsonObject
+    fun JsonObject?.flag(k: String) = (this?.get(k) as? JsonPrimitive)?.booleanOrNull == true
+    return QueuePage(acts, r.l("last"), r.flag("more"), r.flag("closed"), me.flag("admin"), me.flag("protected"))
+  }
 }
 
 internal fun JsonObject.s(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content

@@ -88,4 +88,11 @@ interface PeopleChatHost {
 
   /** L'ora di adesso. */
   fun now(): Long = System.currentTimeMillis()
+
+  /**
+   * F8.132 · Passo 5 · Un gesto dei gruppi di Mail è entrato nel motore dei gruppi, o chiede la rete (un invito, il QR,
+   * un ingresso): lo Store fa girare il motore appena può (`PeopleGroups.sync`), fuori dalla chiamata, e poi chiama
+   * `PeopleChatMethods.groupsChanged`.
+   */
+  fun groupsDue() {}
 }

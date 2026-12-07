@@ -1,5 +1,10 @@
 package dev.antigravity.fluidengine.ai.net
 
+import java.io.EOFException
+
+/** EOF SSE senza segnali di risposta: la richiesta è arrivata al provider e può avere un costo. */
+internal class UnconfirmedSseEnd : EOFException()
+
 /** Cosa gli header di un provider dicono sui limiti: tutto opzionale, Gemini non ne manda nessuno. */
 data class RateLimitInfo(
   val limitRequests: Int? = null,

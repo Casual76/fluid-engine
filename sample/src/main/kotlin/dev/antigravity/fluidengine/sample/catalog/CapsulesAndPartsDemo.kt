@@ -38,6 +38,7 @@ import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
+import dev.antigravity.fluidengine.ui.fluid.FluidCheckbox
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingCapsule
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
@@ -388,6 +389,11 @@ private fun SelectionSection() {
       FluidSelectionMark(selected = rowSelected, size = 20.dp, tint = Color.White)
     }
   }
+  FluidCheckbox(
+    checked = rowSelected,
+    onCheckedChange = { rowSelected = it },
+    label = "Casella ad angoli continui (cappuccio vetro)",
+  )
 }
 
 // --- Punti del pager -------------------------------------------------------------------------------

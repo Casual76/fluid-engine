@@ -102,6 +102,7 @@ import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import dev.antigravity.fluidengine.ui.page.LocalSharedPage
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import androidx.compose.foundation.layout.navigationBars
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -833,7 +834,7 @@ fun FluidAdaptiveNavigation(
       }
     }
     val asked = items.isNotEmpty() && fullScreen.asked()
-    val ground = MaterialTheme.colorScheme.background
+    val ground = fluidOpaqueThemeBackground()
     // La fascia in alto della capsula (F6B.12): si stringe mentre la capsula va di lato verso la barra laterale. Derivata,
     // così la pagina si ricompone solo quando la fascia cambia, non a ogni passo del piano di vetro.
     val band by remember(stage) {

@@ -28,12 +28,18 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ui/ui/fluid/FluidBadge.kt`
 
-- `object FluidBadgeDefaults` — Le misure del [FluidBadge].
+- `object FluidBadgeDefaults` — Le misure del [FluidBadge] e del [FluidGlassBadge].
   - `val DotSize: Dp` — Il diametro del pallino: 8 dp. Non cresce con il testo di sistema: non contiene niente da leggere.
   - `val MinHeight: Dp` — L'altezza minima della capsula col numero: 16 dp. Col testo grande la capsula cresce con il numero.
   - `const val Max: Int` — Il numero oltre il quale la capsula dice «99+».
+  - `val GlassDotSize: Dp` — Il diametro del pallino in variante vetro: 10 dp per ospitare il bordo vetroso dell'engine.
+  - `val GlassMinHeight: Dp` — Altezza minima della capsula numerica in variante vetro (cresce con il testo di sistema).
+  - `val GlassLabelMinHeight: Dp` — Altezza minima della capsula di testo breve ([FluidGlassBadge]), cresce al 200% `fontScale`.
 - `fun fluidBadgeText(count: Int, max: Int = FluidBadgeDefaults.Max): String` — Il testo di una capsula numerica: il numero, o «99+» se supera [max]; vuoto per zero e per i valori negativi (un badge a zero non si disegna).
-- `@Composable fun FluidBadge(count: Int? = null, modifier: Modifier = Modifier, max: Int = FluidBadgeDefaults.Max, color: Color = Color.Unspecified, contentDescription: String? = null)` — Il segno piccolo di «c'e' qualcosa»: un pallino, o una capsula con un numero («3», «99+»).
+- `@Composable fun FluidBadge(count: Int? = null, modifier: Modifier = Modifier, max: Int = FluidBadgeDefaults.Max, color: Color = Color.Unspecified, contentDescription: String? = null)` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — Firma JVM mantenuta per la compatibilita' binaria dei chiamanti compilati prima della variante vetro (`glass = false` di serie).
+- `@Composable fun FluidBadge(count: Int? = null, modifier: Modifier = Modifier, max: Int = FluidBadgeDefaults.Max, color: Color = Color.Unspecified, contentDescription: String? = null, glass: Boolean = false, backdrop: GlassBackdropState? = null)` — Il segno piccolo di «c'e' qualcosa»: un pallino, o una capsula con un numero («3», «99+»).
+- `@Composable fun FluidGlassBadge(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, backdrop: GlassBackdropState? = null, contentDescription: String? = null)` — Badge di testo breve in stile vetro pulito dell'engine (es. `"Nuovo"`, `"Beta"`, `"Pro"`).
+- `@Composable fun FluidGlassBadge(count: Int?, modifier: Modifier = Modifier, max: Int = FluidBadgeDefaults.Max, color: Color = Color.Unspecified, backdrop: GlassBackdropState? = null, contentDescription: String? = null)` — Forma rapida di [FluidGlassBadge] per un contatore numerico o un pallino in stile vetro (`count == null`). Delega a [FluidBadge] con `glass = true`, mantenendo cifre tabulari scorrevoli ([FluidNumericText]) e semantica identica.
 
 ## `engine-ui/ui/fluid/FluidBeforeAfter.kt`
 
@@ -360,13 +366,16 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ui/ui/fluid/FluidSelectionMark.kt`
 
-- `object FluidSelectionMarkDefaults` — Le misure e le parole del [FluidSelectionMark].
+- `enum class FluidSelectionMarkShape` — La sagoma del segno di selezione [FluidSelectionMark] e della casella [FluidCheckbox] (F8.135).
+- `object FluidSelectionMarkDefaults` — Le misure e le parole del [FluidSelectionMark] e di [FluidCheckbox].
   - `val Size: Dp` — Il lato: 24 dp, quanto l'icona di una riga.
   - `val RingWidth: Dp` — Lo spessore dell'anello a [Size]: 1,75 dp, e scala con il lato.
   - `const val PhotoScrimAlpha: Float` — Quanto il velo scuro sotto l'anello di un segno [FluidSelectionMark] sopra una foto: abbastanza da leggere l'anello bianco su un cielo, poco da non far sembrare la foto sporca.
   - `fun description(selected: Boolean): String` — Cosa legge TalkBack, per stato. F8.53 · Nella lingua del telefono ([FluidLanguage.current]): [FluidLabels.selected] e [FluidLabels.notSelected], «Selezionato» e «Non selezionato» in italiano. Un'app in un'altra lingua passa la sua.
   - `fun description(selected: Boolean, number: Int?): String` — Cosa legge TalkBack per un segno col numero d'ordine (F8.14): «Selezionato, numero 2». Senza numero, come [description].
-- `@Composable fun FluidSelectionMark(selected: Boolean, modifier: Modifier = Modifier, size: Dp = FluidSelectionMarkDefaults.Size, onPhoto: Boolean = false, tint: Color = Color.Unspecified, contentDescription: String? = LocalFluidLabels.current.let { if (selected) it…, number: Int? = null)` — Il segno della selezione multipla: un cerchio vuoto quando la riga si puo' scegliere, un disco pieno con la spunta quando e' scelta. Nello spazio `leading` di una `FluidListRow`, o sull'angolo di una miniatura in una griglia.
+- `@Composable fun FluidSelectionMark(selected: Boolean, modifier: Modifier = Modifier, size: Dp = FluidSelectionMarkDefaults.Size, onPhoto: Boolean = false, tint: Color = Color.Unspecified, contentDescription: String? = LocalFluidLabels.current.let { if (selected) it…, number: Int? = null)` — Il segno della selezione multipla: un cerchio vuoto quando la riga si puo' scegliere, un disco pieno con cappuccio di vetro calibrato e spunta disegnata fluida quando e' scelto. Nello spazio `leading` di una `FluidListRow`, o sull'angolo di una miniatura in una griglia.
+- `@Composable fun FluidSelectionMark(selected: Boolean, shape: FluidSelectionMarkShape, modifier: Modifier = Modifier, size: Dp = FluidSelectionMarkDefaults.Size, onPhoto: Boolean = false, tint: Color = Color.Unspecified, contentDescription: String? = LocalFluidLabels.current.let { if (selected) it…, number: Int? = null, pressed: Boolean = false, indeterminate: Boolean = false, enabled: Boolean = true)` — Overload esteso di [FluidSelectionMark] (F8.135): aggiunge la sagoma ([FluidSelectionMarkShape.Circle] o [FluidSelectionMarkShape.Rounded] ad angoli continui morbidi), la pressione tattile ([pressed]), lo stato [indeterminate] (trattino orizzontale centrato) e lo stato disabilitato ([enabled]).
+- `@Composable fun FluidCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, label: String? = null, description: String? = null, enabled: Boolean = true, shape: FluidSelectionMarkShape = FluidSelectionMarkShape.Rounded, size: Dp = FluidSelectionMarkDefaults.Size, tint: Color = Color.Unspecified, indeterminate: Boolean = false, contentDescription: String? = null)` — Casella di spunta interattiva con cappuccio di vetro calibrato e spunta fluida (F8.135).
 
 ## `engine-ui/ui/fluid/FluidSelectionState.kt`
 

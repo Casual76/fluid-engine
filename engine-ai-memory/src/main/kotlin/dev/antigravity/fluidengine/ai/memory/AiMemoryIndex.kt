@@ -40,7 +40,9 @@ internal class AiMemoryIndex private constructor(
 
   /** Mette (o sostituisce) [memories]; torna i vettori nuovi da aggiungere a quelli salvati. */
   suspend fun put(memories: List<AiMemory>, vectors: Map<String, StoredVector>): Map<String, StoredVector> {
-    val (secrets, searchable) = memories.partition { AiMemoryPolicy.looksSecret(it.text) }
+    val (secrets, searchable) = memories.partition {
+      AiMemoryPolicy.looksSecret(it.text) || AiMemoryPolicy.looksSecretKeyOrValue(it.key, it.value)
+    }
     delete(secrets.map { it.id })
     if (searchable.isEmpty()) return emptyMap()
     index.put(searchable.map(::document))

@@ -1023,15 +1023,16 @@ class GlassRecipeTest {
     val clear = at(0f)
     // F10.8c: la metà colorata di prima si legge di serie, al bit.
     val coloured = at(1f)
-    // F10.8b: la barra (56 dp di lato corto) è un pezzo piccolo, e a cursore trasparente non sfoca; un foglio grande sì,
-    // come di serie.
+    // F10.8b / F8.134b: la barra (56 dp di lato corto) è un pezzo piccolo, e a cursore trasparente senza trama non sfoca
+    // e scende al velo base cristallino (`veilClear = 0,32`); un foglio grande resta sfocato (`frostClear = 0,82`).
     assertEquals(0f, clear.blurDp, 0f)
     fun sheetAt(preference: Float) = glassRecipe(
       role = GlassRole.Modal, widthDp = 400f, heightDp = 640f, darkSide = false, preference = preference,
     ).blurDp
-    assertEquals(sheetAt(FluidGlassPreference.Default), sheetAt(0f), 0f)
+    val sheetDefault = sheetAt(FluidGlassPreference.Default)
+    assertEquals(sheetDefault * GlassLiquidPreferences.Shipped.frostClear, sheetAt(0f), 1e-5f)
     assertEquals(fields(middle), fields(coloured))
-    assertEquals(middle.veilColor.alpha * 0.92f, clear.veilColor.alpha, ColourStep)
+    assertEquals(middle.veilColor.alpha * GlassLiquidPreferences.Shipped.veilClear, clear.veilColor.alpha, ColourStep)
     // La risoluzione la fissa l'innesto in composizione: il cursore non la tocca.
     assertEquals(middle.captureScale, clear.captureScale, 0f)
     // Fino a «di serie» sale sempre (da zero, all'estremo trasparente); oltre resta il vetro di serie.

@@ -2072,6 +2072,7 @@ internal fun Modifier.glassLiquidSurface(
    */
   variant: GlassLiquidVariant = LocalGlassLiquidVariant.current,
   gel: FluidGlassPressGeometry? = null,
+  reserveGelMargin: Boolean = false,
 ): Modifier {
   val currentIntensity by rememberUpdatedState(intensity)
   val currentDepth by rememberUpdatedState(opticalDepth)
@@ -2133,7 +2134,7 @@ internal fun Modifier.glassLiquidSurface(
   // questa funzione, che la legge qui sotto per la sonda. Vedi `GlassLiquidSurface.nestedState`.
   val nesting = remember { mutableStateOf(false) }
 
-  val surface = remember(role, optics, shape, darkSide, screenDensity, quality, preference, adaptiveState, variant, gel) {
+  val surface = remember(role, optics, shape, darkSide, screenDensity, quality, preference, adaptiveState, variant, gel, reserveGelMargin) {
     GlassLiquidSurface(
       role = role,
       optics = optics,
@@ -2165,6 +2166,7 @@ internal fun Modifier.glassLiquidSurface(
       variant = variant,
       gel = gel,
       accessibility = { accessibility.value },
+      reserveGelMargin = reserveGelMargin,
     )
   }
 

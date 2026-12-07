@@ -29,6 +29,8 @@ import dev.antigravity.fluidengine.people.chat.PeopleChatGrants
 import dev.antigravity.fluidengine.people.chat.PeopleChatHost
 import dev.antigravity.fluidengine.people.chat.PeopleChatMethods
 import dev.antigravity.fluidengine.people.client.PeopleApi
+import dev.antigravity.fluidengine.people.groups.GroupArchive
+import dev.antigravity.fluidengine.people.groups.PeopleGroups
 import dev.antigravity.fluidengine.people.store.AndroidAppNotifier
 import dev.antigravity.fluidengine.people.store.PeopleBell
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
@@ -37,6 +39,7 @@ import dev.antigravity.fluidengine.people.store.PeopleChatSeals
 import dev.antigravity.fluidengine.people.store.PeopleDispatcher
 import dev.antigravity.fluidengine.people.store.PeopleProviderMethods
 import dev.antigravity.fluidengine.people.testing.FakePeopleServer
+import dev.antigravity.fluidengine.people.testing.GroupMara
 import dev.antigravity.fluidengine.people.testing.MemoryPersonVault
 import java.io.File
 import java.io.FileNotFoundException
@@ -166,6 +169,8 @@ class M18ChatKeysTest {
     val seal: SealSeen,
     val sealChat: SealChat,
     val sealsFile: File,
+    /** F8.132b · Il motore dei gruppi di «Mamma», col suo archivio (chiavi d'epoca, gettoni, inviti). */
+    val groups: PeopleGroups,
     /** Uno Store dei sigilli nuovo sullo stesso file (un riavvio, o il file rimesso com'era). */
     val reopen: () -> PeopleChatSeals,
   )
@@ -213,10 +218,18 @@ class M18ChatKeysTest {
     mamma.accept(mamma.pickup().filterIsInstance<PeopleEvent.Request>().single().request)
     alessio.pickup()
     mamma.pickup()
-    val group = mamma.createGroup("Famiglia")
-    alessio.joinGroup(mamma.groupInvite(group.id))
-    mamma.approve(group.id, mamma.pickup().filterIsInstance<PeopleEvent.Join>())
+    // F8.132 · Il gruppo vero (M-26): la fila, l'invito a un contatto, l'ingresso approvato da solo.
+    val mammaGroups = PeopleGroups(mamma, GroupArchive(null, null), clock = { server.now })
+    val alessioGroups = PeopleGroups(alessio, GroupArchive(null, null), clock = { server.now })
+    val group = mammaGroups.create("Famiglia")
+    mammaGroups.inviteContact(group, alessio.identity().code)
     alessio.pickup()
+    alessioGroups.receive()
+    alessioGroups.acceptInvite(group)
+    mamma.pickup()
+    mammaGroups.sync()
+    alessio.pickup()
+    alessioGroups.sync()
     // M-41: la mamma sigilla la conversazione con Alessio, lui scrive la stessa parola e le manda un messaggio sigillato.
     val tick = AtomicLong(server.now)
     val clock = { tick.addAndGet(3_000) }
@@ -275,7 +288,7 @@ class M18ChatKeysTest {
     val queue = (hello["queue"] as JsonObject).text("id")!!
     return World(
       store, custody, code, mamma, vault, chat, g, queue, cid, ChatTypes.newMid(), alessio, PeopleChatIds(mamma).pid(root), received,
-      seal, sealChat, mammaFile,
+      seal, sealChat, mammaFile, mammaGroups,
     ) { PeopleChatSeals(mamma, mammaFile, vault, profile = { SealKdf.LIGHT }, clock = clock) }
   }
 
@@ -311,6 +324,8 @@ class M18ChatKeysTest {
       token("gettone di una richiesta", r.token)
       bytes("chiave di una richiesta", r.chatKey)
     }
+    // F8.132b · L'archivio dei gruppi veri (M-26), a parte dallo stato delle persone.
+    for ((name, value) in GroupMara.secrets(w.groups)) bytes(name, value)
     for (g in st.groups.values) {
       token("gettone mio del gruppo", g.myToken)
       for ((e, k) in g.keys) bytes("chiave del gruppo, epoca $e", k)

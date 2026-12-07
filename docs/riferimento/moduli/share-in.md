@@ -241,15 +241,19 @@ sicuramente a metà seguono la pulizia di sempre. Un pezzo identificato si togli
 verificata nella stessa sessione, per lo stesso Uri allo stesso posto nella lista. Se manca l'identità, serve una scelta
 della persona, anche dopo aver salvato e verificato quei byte altrove.
 
+F8.154 (E-99) · La pulizia conserva anche il pezzo già verificato per cui manca ancora il file finale.
+Rimane nell'indice come verificato e la copia lo pubblica alla riapertura della sessione.
+
 1. **Alla chiusura.** Pampa Archive conserva i suoi controlli sulle schede e sulle cartelle. In `ShareInSaves.dropNow`
    usa `FluidShareInFiles.dropNow(cartella)` per la cartella validata, al posto della cancellazione ricorsiva. `clean`
    conserva i pezzi anche nella pulizia dei 30 giorni. Se `dropNow` risponde `false`, la sessione è occupata o la
    pulizia ha incontrato un errore. Si può riprovare al prossimo giro.
 2. **Alla riapertura di Archive.** Scorre le cartelle d'arrivo sotto le sue radici di copie, comprese quelle con soli
    file nascosti. Per ogni sessione legge `FluidShareInFiles.copiesToReview(cartella)`. Ogni pezzo espone `file`,
-   `bytes`, `expectedBytes` e `position` (da zero, oppure null se ignota). L'app somma `bytes` allo spazio occupato dagli arrivi
-   senza sommarlo di nuovo se conta già tutti i file della cartella. Per la riga mostra il nome sicuro dalla scheda,
-   se lo conosce, o «Copia da verificare». Il nome interno del pezzo resta nascosto.
+   `bytes`, `expectedBytes`, `position` (da zero, oppure null se ignota), `displayName` e `mimeType`. Gli ultimi due sono
+   ripuliti e sono null se assenti, anche per gli indici precedenti a F8.154. L'app somma `bytes` allo spazio occupato
+   dagli arrivi se ancora non conta tutti i file della cartella. Per la riga usa `displayName` quando disponibile,
+   altrimenti il nome sicuro dalla scheda o «Copia da verificare». Il nome interno del pezzo resta nascosto.
 3. **Alla scelta.** «Controlla e salva» verifica il contenuto col controllo dell'app. Il peso atteso, se presente,
    aiuta il controllo. L'app salva con un nome ripulito e chiama `discardCopyToReview(cartella, file)` solo dopo aver
    verificato il salvataggio. «Scarta» richiama la stessa funzione dopo la scelta esplicita. Un esito `false` richiede

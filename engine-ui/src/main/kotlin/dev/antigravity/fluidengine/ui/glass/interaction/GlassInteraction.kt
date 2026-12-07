@@ -538,6 +538,7 @@ class GlassTouchHighlight(
   // from the process-wide shader cache like the lens's and the highlight's: the probe compiled it there,
   // and sharing it is safe for the same reason (uniforms are set and recorded in the same draw call).
   private val shader = RuntimeShaderCacheImpl().obtainEngineShader("Glow", GlassShaderSources.Glow)
+  private val shaderBrush = shader?.let { ShaderBrush(it.asComposeShader()) }
 
   /** Vero se il bagliore disegna con lo shader; falso nel ramo piatto (sotto API 33, o sorgente rifiutata). */
   internal val glowUsesShader: Boolean get() = shader != null
@@ -546,7 +547,8 @@ class GlassTouchHighlight(
     // Clamped: a driven press comes from a spring that may pass its ends, and light does not.
     val glow = pressProgress.coerceIn(0f, 1f) * strength().coerceIn(0f, 1f)
     if (glow > 0f) {
-      if (shader != null) {
+      val brush = shaderBrush
+      if (shader != null && brush != null) {
         drawRect(glowTone.copy(recipe.veil * glow), blendMode = glowBlend)
         shader.apply {
           val position = position(size, touch?.invoke() ?: positionAnimation.value)
@@ -563,7 +565,7 @@ class GlassTouchHighlight(
             position.y.fastCoerceIn(0f, size.height),
           )
         }
-        drawRect(ShaderBrush(shader.asComposeShader()), blendMode = glowBlend)
+        drawRect(brush, blendMode = glowBlend)
       } else {
         drawRect(glowTone.copy(recipe.flat * glow), blendMode = glowBlend)
       }
@@ -745,7 +747,7 @@ internal class FingerGlow(private val scope: CoroutineScope) {
   private fun animate(duration: Long, sample: (Long) -> FingerGlowLevels) {
     clock?.cancel()
     levels = sample(0L)
-    clock = scope.launch {
+    clock = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
       var first: Long? = null
       var elapsed = 0L
       while (elapsed < duration) withFrameMillis { frame ->
@@ -763,22 +765,31 @@ internal fun rememberFingerGlow(): FingerGlow {
   return remember(scope) { FingerGlow(scope) }
 }
 
-/** Osserva la pressione già arbitrata dal controllo (anche da tastiera o annullata dallo scroll). */
+/**
+ * Osserva la pressione già arbitrata dal controllo (anche da tastiera o annullata dallo scroll).
+ *
+ * F8.137: legato in modo sincrono via [FluidPressState.PressObserver] invece di `LaunchedEffect + snapshotFlow`,
+ * così il bagliore si accende nello stesso fotogramma del contatto (`frame 0`) con zero coroutine persistenti e
+ * zero allocazioni `Pair` / `Rect` durante il trascinamento.
+ */
 @Composable
 internal fun BindFingerGlow(glow: FingerGlow, press: FluidPressState, reduced: Boolean, bounds: () -> Rect) {
   val region by rememberUpdatedState(bounds)
-  LaunchedEffect(glow, press, reduced) {
-    try {
-      snapshotFlow {
-        if (!press.motion.held) null else {
-          val box = region()
-          val local = if (reduced) press.origin else press.glow
-          box to (box.topLeft + local)
-        }
-      }.collect { point ->
-        if (point == null) glow.up(press) else glow.down(press, point.first, point.second, reduced)
+  androidx.compose.runtime.DisposableEffect(glow, press, reduced) {
+    fun sync() {
+      if (!press.motion.held) {
+        glow.up(press)
+      } else {
+        val box = region()
+        val local = if (reduced) press.origin else press.glow
+        glow.down(press, box, box.topLeft + local, reduced)
       }
-    } finally {
+    }
+    val observer = FluidPressState.PressObserver { sync() }
+    press.addObserver(observer)
+    if (press.motion.held) sync()
+    onDispose {
+      press.removeObserver(observer)
       glow.up(press)
     }
   }
@@ -808,20 +819,34 @@ internal class FingerGlowPainter {
     // F7.23: la sorgente della luce si sposta con la lastra. Lo shader spegne la luce di una lastra il cui centro esce dal
     // riquadro della sorgente (la maschera `localMask`): con la deriva di F6.1 (al più 0,25 lati) non succedeva mai, con
     // l'elastico (fino a 0,75 lati) il tasto trascinato lontano si spegneva.
-    field(glow, dark, bounds.translate(drift), one, pose, margin, sourceShift = drift)
+    val shiftedBounds = if (drift == Offset.Zero) bounds else bounds.translate(drift)
+    field(glow, dark, shiftedBounds, one, pose, margin, sourceShift = drift)
   }
 
   fun DrawScope.field(glow: FingerGlow, dark: Boolean, bounds: Rect, plan: GlassFieldPlan,
     pose: FluidGelPose? = null, margin: Float = 0f, presence: Float = 1f, sourceShift: Offset = Offset.Zero) {
     val levels = glow.levels
     if (levels.local <= 0f || plan.count == 0 || presence <= 0f) return
-    val origin = bounds.topLeft
-    val point = glow.center - origin
-    val moved = glow.source.translate(sourceShift)
-    val source = moved.translate(-origin)
+    val left = bounds.left
+    val top = bounds.top
+    val right = bounds.right
+    val bottom = bounds.bottom
+    val pointX = glow.center.x - left
+    val pointY = glow.center.y - top
+    val rawSource = glow.source
+    val movedLeft = rawSource.left + sourceShift.x
+    val movedTop = rawSource.top + sourceShift.y
+    val movedRight = rawSource.right + sourceShift.x
+    val movedBottom = rawSource.bottom + sourceShift.y
     val reach = FingerGlowLevels.ReachDp * density
-    if (!bounds.inflate(margin).overlaps(moved) &&
-      !bounds.inflate(margin).overlaps(Rect(glow.center - Offset(reach, reach), Size(2f * reach, 2f * reach)))) return
+    val infLeft = left - margin
+    val infTop = top - margin
+    val infRight = right + margin
+    val infBottom = bottom + margin
+    val overlapsSource = infRight > movedLeft && movedRight > infLeft && infBottom > movedTop && movedBottom > infTop
+    val overlapsReach = infRight > glow.center.x - reach && glow.center.x + reach > infLeft &&
+      infBottom > glow.center.y - reach && glow.center.y + reach > infTop
+    if (!overlapsSource && !overlapsReach) return
     val paint = if (plan.pieces == 1) singlePaint else groupPaint
     val shader = paint.shader ?: return
     val brush = paint.brush ?: return
@@ -839,21 +864,23 @@ internal class FingerGlowPainter {
     shader.setFloatUniform("lightPart", 2f)
     shader.setFloatUniform("aa", 1.25f)
     shader.setFloatUniform("rimWidth", 1.6f * density)
-    shader.setFloatUniform("glowCenter", point.x, point.y)
+    shader.setFloatUniform("glowCenter", pointX, pointY)
     shader.setFloatUniform("glowRadius", reach)
     shader.setFloatUniform("glowFill", levels.fill)
     shader.setFloatUniform("glow", levels.local)
-    shader.setFloatUniform("reflexDir", source.left, source.top)
-    shader.setFloatUniform("reflexWidths", source.right, source.bottom)
+    shader.setFloatUniform("reflexDir", movedLeft - left, movedTop - top)
+    shader.setFloatUniform("reflexWidths", movedRight - left, movedBottom - top)
     shader.setFloatUniform("reflexStrength", 0.40f * levels.neighbours)
     val peak = FluidPressGlowTuning.level.peak(dark)
     shader.setFloatUniform("materialize", peak * presence * if (glow.reduced) 0.4f else 1f)
-    translate(bounds.left - margin, bounds.top - margin) {
-      drawRect(brush, size = Size(bounds.width + 2f * margin, bounds.height + 2f * margin))
+    translate(left - margin, top - margin) {
+      drawRect(brush, size = Size(right - left + 2f * margin, bottom - top + 2f * margin))
       glow.onFieldDrawForTesting?.invoke(bounds)
     }
   }
 }
+
+private class MutableGlowSize(var size: IntSize = IntSize.Zero)
 
 /** Il tasto autonomo isola il disegno sottostante: un tick della luce ridisegna soltanto la passata finale. */
 @Composable
@@ -861,9 +888,9 @@ internal fun Modifier.fingerGlowAlone(press: FluidPressState, reduced: Boolean, 
   shape: Shape, gel: FluidGlassPressGeometry): Modifier {
   val glow = rememberFingerGlow()
   val painter = remember { FingerGlowPainter() }
-  var size by remember { mutableStateOf(IntSize.Zero) }
-  BindFingerGlow(glow, press, reduced) { Rect(0f, 0f, size.width.toFloat(), size.height.toFloat()) }
-  return onSizeChanged { size = it }.drawWithContent {
+  val box = remember { MutableGlowSize() }
+  BindFingerGlow(glow, press, reduced) { Rect(0f, 0f, box.size.width.toFloat(), box.size.height.toFloat()) }
+  return onSizeChanged { box.size = it }.drawWithContent {
     drawContent()
     if (glow.levels.local > 0f) with(painter) { slab(glow, dark, Rect(Offset.Zero, this@drawWithContent.size), shape, gel) }
   }.graphicsLayer()

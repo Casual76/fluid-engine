@@ -448,47 +448,217 @@ internal const val GlassClearDimDarkBelow: Float = 0.15f
 internal const val GlassClearDimBrightAbove: Float = 0.6f
 
 /**
+ * Quota dell'estremo «Trasparente» del cursore dell'utente (F8.134), 0..1: **zero al bit** da
+ * [FluidGlassPreference.Default] (0,5) in su e per ogni valore non finito ([FluidGlassPreference.effective]), uno a
+ * [FluidGlassPreference.Transparent] (0), in linea nel mezzo.
+ */
+internal fun glassPreferenceClearShare(preference: Float): Float {
+  val p = FluidGlassPreference.effective(preference)
+  if (p == FluidGlassPreference.Default) return 0f
+  return clampGlassUnit(1f - p / FluidGlassPreference.Default)
+}
+
+/**
+ * Peso di taglia per il velo e i ritocchi dell'estremo trasparente (F8.134): zero fino a
+ * [GlassLiquidPreferenceSmallEndDp] (64 dp: tasti, capsule, barre), uno da [GlassLiquidPreferenceLargeStartDp] (96 dp:
+ * card, menu, fogli) o quando chi chiama dichiara esplicitamente un pannello grande (`largeVeil >= 1f`, es. fogli e
+ * avvisi dipinti), in mezzo passo morbido (smoothstep).
+ */
+internal fun glassPreferenceLargeGain(shortDp: Float, largeVeil: Float = Float.NaN): Float {
+  if (largeVeil.isFinite() && largeVeil >= 1f) return 1f
+  if (shortDp == Float.POSITIVE_INFINITY) return 1f
+  if (!shortDp.isFinite()) return 0f
+  val t = clampGlassUnit(
+    (shortDp - GlassLiquidPreferenceSmallEndDp) / (GlassLiquidPreferenceLargeStartDp - GlassLiquidPreferenceSmallEndDp),
+  )
+  return t * t * (3f - 2f * t)
+}
+
+/**
  * Il raggio di sfocatura col cursore dell'utente a [preference], come multiplo di quello del profilo: **uno al bit** di
  * serie, cioè a [FluidGlassPreference.Default], e per ogni valore che si legge di serie (oltre, o non finito: F10.8c,
  * [FluidGlassPreference.effective]; la metà colorata di prima non c'è più).
  *
- * **La metà trasparente dipende dalla taglia** (F10.8b, scelta di Alessio del 25/11/2026: «a trasparente gli elementi
- * piccoli come i tasti non hanno sfocatura; le superfici che prendono più spazio, come menu e fogli, restano sfocate
- * per la leggibilità»). È la regola del vetro di Apple: il vetro limpido per i controlli che stanno sopra il contenuto,
- * quello regolare, che sfoca, per le superfici grandi che portano testo (Apple HIG, Materials › Liquid Glass, varianti
- * `regular` e `clear`, fiducia media), e in iOS 26.1 l'impostazione «Trasparente» lascia sfocati menu e fogli
- * (Impostazioni › Schermo e luminosità › Liquid Glass; fiducia media, dalle riprese di R5). Con [shortDp], il lato corto
- * in dp, e la regola della taglia dell'engine ([glassSizeGain], fra 64 e 320 dp, non una seconda soglia):
- * - un pezzo **piccolo** (lato corto fino a 64 dp: tasti, capsule, barre) va **a zero** a cursore trasparente, in linea
- *   (a occhio, 25/11/2026);
- * - un pezzo **grande** (da 320 dp) segue [GlassLiquidPreference.frostClear], che di serie è 1: **resta sfocato**;
- * - in mezzo, la mescola dei due con il guadagno della taglia (un menu di 250 dp a trasparente tiene l'82% del raggio).
+ * **La metà trasparente dipende dalla taglia e dalla trama dello sfondo** (F10.8b, F8.134, F8.134b):
+ * - un pezzo **piccolo** (lato corto fino a 64 dp: tasti, capsule, barre) va **a zero** su sfondi puliti o foto morbide
+ *   ([texture] = 0), e sale in modo continuo fino a [GlassLiquidPreference.textBlurClear] quando sotto scorre testo
+ *   fitto o trama ad alto contrasto ([texture] → 1);
+ * - un pezzo **grande** (da 320 dp) segue [GlassLiquidPreference.frostClear] (0,82 di serie: resta sfocato per la
+ *   leggibilità del testo, ma più arioso e cristallino);
+ * - in mezzo, la mescola dei due con il guadagno della taglia ([glassSizeGain]).
  *
- * Di serie [shortDp] è infinito, cioè il multiplo più grande a ogni cursore: lo usa chi ne vuole un tetto (il margine
- * della cattura di Fluid-physics). Non passa mai uno: il cursore non sfoca oltre il vetro di serie.
+ * Di serie [shortDp] è infinito, cioè il multiplo più grande a ogni cursore e trama: lo usa chi ne vuole un tetto (il
+ * margine della cattura di Fluid-physics). Non passa mai uno: il cursore non sfoca oltre il vetro di serie.
  */
 internal fun glassPreferenceFrost(
   preference: Float,
   profile: GlassLiquidPreference,
   shortDp: Float = Float.POSITIVE_INFINITY,
+  texture: Float = 0f,
 ): Float {
   val p = FluidGlassPreference.effective(preference)
   if (p == FluidGlassPreference.Default) return 1f
   val t = p / FluidGlassPreference.Default
   val large = max(profile.frostClear, 0f).pow(1f - t)
-  val size = if (shortDp == Float.POSITIVE_INFINITY) 1f else glassSizeGain(shortDp)
-  return t + (large - t) * size
+  val textFloor = clampGlassUnit(profile.textBlurClear)
+  if (shortDp == Float.POSITIVE_INFINITY) {
+    val smallCeil = t + (1f - t) * textFloor
+    return max(large, smallCeil)
+  }
+  val size = glassSizeGain(shortDp)
+  val tex = if (texture.isFinite()) clampGlassUnit(texture) else 0f
+  val smallAtZero = textFloor * tex
+  val small = smallAtZero + (1f - smallAtZero) * t
+  return small + (large - small) * size
 }
 
 /**
- * L'alfa del velo col cursore dell'utente a [preference], come multiplo di quella del profilo: uno al bit di serie (e
- * per ogni valore che si legge di serie, [FluidGlassPreference.effective]), in linea verso
- * [GlassLiquidPreference.veilClear] a cursore trasparente.
+ * L'alfa del velo col cursore dell'utente a [preference], come multiplo di quella del profilo: **uno al bit** di serie
+ * (e per ogni valore che si legge di serie, [FluidGlassPreference.effective]), in linea verso il bersaglio dell'estremo
+ * trasparente per lato ([darkSide]), peso di taglia/scurimento ([largeWeight]: 0 = piccolo, 1 = grande o piccolo scuro
+ * spinto verso il velo dei grandi da `darkDeepen`) e trama dello sfondo ([texture]: sui piccoli, pesato da
+ * `1 - sizeLargeWeight`, rinforza dinamicamente il velo sopra testo/trama fino a `textVeilClear` / `darkTextVeilClear`).
  */
-internal fun glassPreferenceVeil(preference: Float, profile: GlassLiquidPreference): Float {
-  val p = FluidGlassPreference.effective(preference)
-  if (p == FluidGlassPreference.Default) return 1f
-  return profile.veilClear + (1f - profile.veilClear) * (p / FluidGlassPreference.Default)
+internal fun glassPreferenceVeil(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  darkSide: Boolean = false,
+  largeWeight: Float = 0f,
+  texture: Float = 0f,
+  sizeLargeWeight: Float = largeWeight,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val tex = if (texture.isFinite()) clampGlassUnit(texture) else 0f
+  val smallBase = clampGlassUnit(if (darkSide) profile.darkVeilClear else profile.veilClear)
+  val smallText = clampGlassUnit(if (darkSide) profile.darkTextVeilClear else profile.textVeilClear)
+  val small = mixFloat(smallBase, max(smallBase, smallText), tex)
+  val large = clampGlassUnit(if (darkSide) profile.darkLargeVeilClear else profile.largeVeilClear)
+  val baseTarget = mixFloat(small, large, clampGlassUnit(largeWeight))
+  // Sui piccoli (sizeLargeWeight < 1), se `deepen` spinge `largeWeight` a 1 sullo scuro ma `smallText` supera
+  // `darkLargeVeilClear`, il rinforzo dinamico su testo resta pieno sui piccoli e sfuma sui grandi.
+  val sizeSmall = 1f - clampGlassUnit(sizeLargeWeight)
+  val textFloor = mixFloat(baseTarget, max(baseTarget, small), tex * sizeSmall)
+  val target = max(baseTarget, textFloor)
+  return 1f + (target - 1f) * c
+}
+
+/**
+ * Quota (0..1) di oscuramento cromatico del velo sui controlli piccoli del **lato scuro** all'estremo trasparente
+ * sopra testo/trama (F8.134b): **zero al bit** di serie, sul lato chiaro, sui grandi (`sizeLargeWeight >= 1`), su
+ * sfondi puliti/morbidi (`texture <= 0`) o se [GlassLiquidPreference.darkTextShadeClear] è zero.
+ */
+internal fun glassPreferenceDarkTextShade(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  darkSide: Boolean,
+  sizeLargeWeight: Float,
+  texture: Float,
+): Float {
+  if (!darkSide) return 0f
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 0f
+  if (!(profile.darkTextShadeClear > 0f)) return 0f
+  val tex = if (texture.isFinite()) clampGlassUnit(texture) else 0f
+  if (!(tex > 0f)) return 0f
+  return c * tex * (1f - clampGlassUnit(sizeLargeWeight))
+}
+
+/**
+ * Quanto resta dell'ispessimento del velo (`veilAdapt`) col cursore a [preference], come multiplo di quello del profilo:
+ * uno al bit di serie, in linea verso [GlassLiquidPreference.veilAdaptClear] sui piccoli e sempre uno sui grandi
+ * ([largeWeight] = 1).
+ */
+internal fun glassPreferenceVeilAdapt(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  largeWeight: Float = 0f,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val target = mixFloat(clampGlassUnit(profile.veilAdaptClear), 1f, clampGlassUnit(largeWeight))
+  return 1f + (target - 1f) * c
+}
+
+/**
+ * Quota aggiuntiva di nitido (`mix`) sulle superfici grandi all'estremo trasparente: zero al bit di serie e sui piccoli.
+ */
+internal fun glassPreferenceMix(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  shortDp: Float,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 0f
+  val mixClear = clampGlassUnit(profile.mixClear)
+  if (mixClear == 0f) return 0f
+  return mixClear * c * glassSizeGain(shortDp)
+}
+
+/**
+ * Multiplo dello spostamento della lente (`refraction`) col cursore a [preference]: uno al bit di serie e sui grandi,
+ * verso [GlassLiquidPreference.bendClear] sui controlli piccoli all'estremo trasparente.
+ */
+internal fun glassPreferenceBend(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  shortDp: Float,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val target = max(profile.bendClear, 0f)
+  if (target == 1f) return 1f
+  return 1f + (target - 1f) * c * (1f - glassSizeGain(shortDp))
+}
+
+/** Multiplo dell'alfa del filo del bordo col cursore a [preference]: uno al bit di serie. */
+internal fun glassPreferenceRim(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  darkSide: Boolean,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val target = max(if (darkSide) profile.darkRimClear else profile.rimClear, 0f)
+  return 1f + (target - 1f) * c
+}
+
+/** Multiplo della sfumatura interna del filo (`rimFeather`) col cursore a [preference]: uno al bit di serie. */
+internal fun glassPreferenceRimFeather(
+  preference: Float,
+  profile: GlassLiquidPreference,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val target = clampGlassUnit(profile.rimFeatherClear)
+  return 1f + (target - 1f) * c
+}
+
+/**
+ * Multiplo della forza del riflesso speculare (`reflexStrength`) col cursore a [preference]: uno al bit di serie; il
+ * rinforzo all'estremo trasparente è pesato da [tinyWeight] (0 sotto 20 dp, 1 da 44 dp) per non cerchiare i pallini.
+ */
+internal fun glassPreferenceReflex(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  tinyWeight: Float = 1f,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val target = max(profile.reflexClear, 0f)
+  return 1f + (target - 1f) * c * clampGlassUnit(tinyWeight)
+}
+
+/** Multiplo dell'alone del riflesso (`reflexHalo`) col cursore a [preference]: uno al bit di serie e sui grandi. */
+internal fun glassPreferenceReflexHalo(
+  preference: Float,
+  profile: GlassLiquidPreference,
+  largeWeight: Float = 0f,
+): Float {
+  val c = glassPreferenceClearShare(preference)
+  if (c == 0f) return 1f
+  val target = clampGlassUnit(profile.reflexHaloClear)
+  return 1f + (target - 1f) * c * (1f - clampGlassUnit(largeWeight))
 }
 
 /**
@@ -704,14 +874,19 @@ private fun glassRecipeSide(
 
   // ---- La catena ---------------------------------------------------------------------------------------------
   val frost = profile.frost
+  val pref = profile.preference
+  val sensedTexture = sensed?.texture ?: 0f
   // La smerigliatura del ruolo, prima della regola della taglia: è anche quella su cui si decide la
   // risoluzione della cattura (vedi `captureScale`). Il cursore dell'utente non ci entra: la risoluzione la fissa
   // l'innesto in composizione dal ruolo, e la ricetta deve dire lo stesso numero.
   val roleBlur = frost.blur.value * glassOpticsFrost(optics.blurScale, glassLiquidRoleBlurScale(role))
   // A metà corsa il cursore vale uno, e per uno si moltiplica al bit.
-  val fullBlur = roleBlur * (1f + profile.growth.frost * gain) * glassPreferenceFrost(preference, profile.preference, short)
+  val frostScale = glassPreferenceFrost(preference, pref, short, sensedTexture)
+  val fullBlur = roleBlur * (1f + profile.growth.frost * gain) * frostScale
   out.blurDp = fullBlur * (FluidGlassBlurFloor + (1f - FluidGlassBlurFloor) * q)
-  out.mix = 1f - (1f - (if (clear) 1f else clampGlassUnit(frost.mix))) * amount
+  val prefMix = glassPreferenceMix(preference, pref, short)
+  val baseMix = if (clear) 1f else clampGlassUnit(if (prefMix == 0f) frost.mix else frost.mix + prefMix)
+  out.mix = 1f - (1f - baseMix) * amount
   // `vibrancy` 1 resta «nessun filtro»; quella di serie (1,6) dà la saturazione del profilo; in mezzo, in
   // proporzione. Sale con il materiale, come oggi: una barra i cui colori si accendono un fotogramma prima di
   // avere la sfocatura si annuncia come un effetto.
@@ -722,9 +897,11 @@ private fun glassRecipeSide(
   val lens = profile.lens
   val band = min(min(lens.band * short, GlassLiquidLensBandMaxDp), short / 2f) *
     glassOpticsDimmer(optics.refractionHeight.value, GlassLiquidFullRefractionHeightDp)
-  val bend = band * lens.bend *
+  val rawBend = band * lens.bend *
     glassOpticsDimmer(optics.refractionAmount.value, GlassLiquidFullRefractionAmountDp) *
     clampGlassUnit(opticalDepth) * q * (1f + press * optics.pressedDepthBoost)
+  val bendScale = glassPreferenceBend(preference, pref, short)
+  val bend = if (bendScale == 1f) rawBend else rawBend * bendScale
   out.thicknessDp = band
   out.refractionDp = -bend
   out.dome = lens.dome * clampGlassUnit(
@@ -733,7 +910,12 @@ private fun glassRecipeSide(
   // Tre campioni per pixel sono la prima cosa che se ne va: a pagina in movimento la frangia non si distingue.
   out.dispersion = if (optics.dispersion && q > 0.75f) GlassLiquidDispersion else 0f
   out.magnify = 0f
-  out.paddingDp = max(0f, fullBlur - band)
+  // Il margine della cattura usa il tetto della sfocatura su trama (`texture = 1f`): resta invariante al bit di serie
+  // (dove `frostScale == 1f`), zero per ogni controllo standard con lente, e fermo mentre `sensed.texture` scorre
+  // durante lo scorrimento (invariante 1: nessuna ricattura).
+  val paddingFrost = if (frostScale == 1f) 1f else max(frostScale, glassPreferenceFrost(preference, pref, short, texture = 1f))
+  val paddingBlur = if (paddingFrost == frostScale) fullBlur else roleBlur * (1f + profile.growth.frost * gain) * paddingFrost
+  out.paddingDp = max(0f, paddingBlur - band)
   out.captureScale = max(
     glassResolutionScale(roleBlur) * optics.backdropResolution,
     GlassLiquidMinCaptureScale,
@@ -745,9 +927,12 @@ private fun glassRecipeSide(
   val veil = profile.veil(darkSide)
   val bigVeil = profile.largeVeil(darkSide)
   var large = if (largeVeil.isFinite()) clampGlassUnit(largeVeil) else glassLiquidLargeVeilGain(short)
+  val prefLarge = glassPreferenceLargeGain(short, largeVeil)
   // Il velo scuro dei piccoli passa a quello dei grandi sopra uno sfondo che ha una parte chiara (F2.2): sul chiaro
   // `largeVeil` è lo stesso velo dei piccoli, e qui non cambia niente.
-  if (sensed != null && darkSide) large = max(large, glassAdaptiveDeepen(sensed.lightLevel, adapt))
+  val deepen = if (sensed != null && darkSide) glassAdaptiveDeepen(sensed.lightLevel, adapt) else 0f
+  if (sensed != null && darkSide) large = max(large, deepen)
+  val veilLarge = if (sensed != null && darkSide) max(prefLarge, deepen) else prefLarge
   // Annidata: il materiale sotto ha già il suo velo; del velo di questa lastra ne resta la frazione del profilo.
   // Si moltiplica l'alfa e non il colore: il grigio resta quello del velo, scende quanto copre.
   val nesting = if (nested) profile.nesting(darkSide) else null
@@ -758,7 +943,13 @@ private fun glassRecipeSide(
     sharedVeil.copy(alpha = sharedVeil.alpha * clampGlassUnit(nesting.veil))
   }
   // Il cursore dell'utente: a metà corsa vale uno, e il velo non si tocca.
-  val veilScale = glassPreferenceVeil(preference, profile.preference)
+  val darkTextShade = glassPreferenceDarkTextShade(preference, pref, darkSide, prefLarge, sensedTexture)
+  if (darkTextShade > 0f) {
+    val deep = lerpSrgb(bigVeil.color.copy(alpha = 1f), Color.Black, clampGlassUnit(pref.darkTextShadeClear))
+    val shaded = lerpSrgb(veilColor.copy(alpha = 1f), deep, darkTextShade)
+    veilColor = shaded.copy(alpha = veilColor.alpha)
+  }
+  val veilScale = glassPreferenceVeil(preference, pref, darkSide, veilLarge, sensedTexture, prefLarge)
   if (veilScale != 1f) veilColor = veilColor.copy(alpha = clampGlassUnit(veilColor.alpha * veilScale))
   // Il pavimento del velo chiaro (F2.2): il corpo non scende sotto `lightFloor` sopra la parte scura dello sfondo.
   if (sensed != null && !darkSide) {
@@ -789,7 +980,9 @@ private fun glassRecipeSide(
     if (need > film.alpha) filmColor = film.copy(alpha = glassCeilingAlpha(film.alpha, need, ceilingShare))
   }
   out.veilColor = if (fixedFilm || clear) veilColor.copy(alpha = 0f) else veilColor
-  out.veilAdapt = if (fixedFilm || clear) 0f else mixFloat(veil.adapt, bigVeil.adapt, large)
+  val baseAdapt = if (fixedFilm || clear) 0f else mixFloat(veil.adapt, bigVeil.adapt, large)
+  val adaptScale = glassPreferenceVeilAdapt(preference, pref, veilLarge)
+  out.veilAdapt = if (adaptScale == 1f) baseAdapt else clampGlassUnit(baseAdapt * adaptScale)
   when {
     fixedFilm -> {
       out.tintColor = filmColor
@@ -819,9 +1012,12 @@ private fun glassRecipeSide(
   val edgeAmount = glassEdgeDepth(optics.edgeFloor, opticalDepth) * q
   val lightAmount = edgeAmount * glassOpticsDimmer(optics.highlightAlpha, GlassLiquidFullHighlightAlpha)
   val edge = profile.edge(darkSide)
+  val rimScale = glassPreferenceRim(preference, pref, darkSide)
+  val rimFeatherScale = glassPreferenceRimFeather(preference, pref)
+  val baseRimAlpha = edge.rim.alpha * lightAmount
   out.rimWidthDp = edge.rimWidth.value
-  out.rimDark = edge.rim.copy(alpha = edge.rim.alpha * lightAmount)
-  out.rimFeather = edge.rimFeather
+  out.rimDark = edge.rim.copy(alpha = if (rimScale == 1f) baseRimAlpha else clampGlassUnit(baseRimAlpha * rimScale))
+  out.rimFeather = if (rimFeatherScale == 1f) edge.rimFeather else clampGlassUnit(edge.rimFeather * rimFeatherScale)
   out.rimLift = edge.rimLift
   out.reflexDirX = edge.reflexDirX
   out.reflexDirY = edge.reflexDirY
@@ -832,11 +1028,14 @@ private fun glassRecipeSide(
   val tiny = clampGlassUnit(
     (short - GlassLiquidTinyReflexFromDp) / (GlassLiquidTinyBelowDp - GlassLiquidTinyReflexFromDp),
   )
-  out.reflexStrength = edge.reflexStrength * lightAmount *
+  val baseReflex = edge.reflexStrength * lightAmount *
     (GlassLiquidTinyReflexFloor + (1f - GlassLiquidTinyReflexFloor) * tiny)
+  val reflexScale = glassPreferenceReflex(preference, pref, tiny)
+  out.reflexStrength = if (reflexScale == 1f) baseReflex else clampGlassUnit(baseReflex * reflexScale)
   out.reflexDepthDp = min(edge.reflexDepth.value, short * GlassLiquidTinyReflexDepthFraction)
   out.reflexFloor = edge.reflexFloor
-  out.reflexHalo = edge.reflexHalo
+  val haloScale = glassPreferenceReflexHalo(preference, pref, prefLarge)
+  out.reflexHalo = if (haloScale == 1f) edge.reflexHalo else clampGlassUnit(edge.reflexHalo * haloScale)
   out.lightColor = edge.light
   out.glowPeak = GlassLiquidGlowPeak
   out.glowFill = GlassLiquidGlowFill

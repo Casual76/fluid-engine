@@ -10,9 +10,7 @@ import dev.antigravity.fluidengine.people.client.PickedEnvelope
 import dev.antigravity.fluidengine.people.crypto.Cdxb
 import dev.antigravity.fluidengine.people.crypto.CdxbRecipient
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
-import dev.antigravity.fluidengine.people.crypto.GroupMemberKeys
 import dev.antigravity.fluidengine.people.crypto.GroupSigned
-import dev.antigravity.fluidengine.people.crypto.MyKeys
 import dev.antigravity.fluidengine.people.crypto.PairCode
 import dev.antigravity.fluidengine.people.crypto.PeopleDetected
 import dev.antigravity.fluidengine.people.crypto.PeopleLabels
@@ -22,6 +20,9 @@ import dev.antigravity.fluidengine.people.crypto.PersonQr
 import dev.antigravity.fluidengine.people.crypto.Pmx1
 import dev.antigravity.fluidengine.people.crypto.WorkPublic
 import dev.antigravity.fluidengine.people.crypto.X25519Key
+import dev.antigravity.fluidengine.people.groups.GroupMarks
+import dev.antigravity.fluidengine.people.groups.GroupMessages
+import dev.antigravity.fluidengine.people.groups.GroupOut
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -105,9 +106,6 @@ sealed interface PeopleEvent {
   data class WordsReady(override val n: Long, val code: String) : PeopleEvent
   /** Le parole con [code] sono cambiate: [byThem] se ha rinnovato lui, altrimenti ho rinnovato io. */
   data class WordsChanged(override val n: Long, val code: String, val byThem: Boolean) : PeopleEvent
-  data class Join(override val n: Long, val group: String, val member: GroupMember, val card: PersonCard) : PeopleEvent
-  data class GroupUpdated(override val n: Long, val group: String, val epoch: Int) : PeopleEvent
-  data class RemovedFromGroup(override val n: Long, val group: String) : PeopleEvent
   data class SpaceKeys(override val n: Long, val space: String, val owner: String) : PeopleEvent
   data class FromMyDevices(override val n: Long, val payload: JsonObject) : PeopleEvent
   data class RubricaSynced(override val n: Long, val code: String) : PeopleEvent
@@ -176,7 +174,11 @@ class PeopleSnapshot internal constructor(
 /** Le parole di una coppia, come le mostra la conversazione. */
 data class WordsView(val words: List<String>, val gem: ByteArray, val verified: Boolean, val notice: ContactNotice?)
 
-/** Il QR di un gruppo, da proiettare in classe: 24 ore, 100 ingressi, un amministratore approva. */
+/**
+ * Il QR di un gruppo, da proiettare in classe: 24 ore, 100 ingressi, un amministratore approva (F8.132: anche l'invito
+ * di un contatto, con l'`invito-gruppo`, porta questi tre campi). [admin] è la scheda di chi invita: la sua radice
+ * controlla il primo stato di chi entra (§ 3.8 punto 8).
+ */
 data class GroupInvite(val group: String, val token: String, val admin: PersonCard)
 
 /**
@@ -250,6 +252,13 @@ class PeopleClient(
 
   /** F8.126c · Uno svuotamento ha trattenuto buste della Chat perché il guardiano mancava: mettendolo si riprova subito. */
   @Volatile private var heldChat = false
+
+  /**
+   * F8.132 · Passo 6 · Le caselle che il server ha detto chiuse (`gone`) nelle consegne, con l'ora: le prende
+   * `PeopleGroups` ([takeGone]) per la regola dei due giorni diversi (§ 3.8 punto 4 bis). Solo in memoria: un riavvio le
+   * perde, e la prova del giorno dopo le ritrova.
+   */
+  private val goneSeen = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
   /**
    * F8.126b · Chi vuole sapere che la rubrica è cambiata (un contatto aggiunto, tolto o bloccato, una richiesta, una
@@ -643,6 +652,42 @@ class PeopleClient(
   }
 
   /**
+   * F8.132 · Passo 5 · Un messaggio della Chat al gruppo [groupId], **provvisorio** come [stageChat]: l'involucro firmato
+   * una volta sola, poi una PMX1 per ogni membro (io escluso) con la chiave dell'epoca di adesso e il suo gettone, ognuna
+   * col [mid] accanto (gli esiti arrivano per destinatario). [to]: solo queste caselle (Riprova, per chi non l'ha avuto).
+   * Una busta oltre il tetto non fa entrare niente. Ridà gli id delle buste nella coda in uscita (vuoto se non c'è
+   * nessun altro nel gruppo).
+   */
+  fun stageGroupChat(groupId: String, payload: JsonObject, mid: String, to: Set<String>? = null): List<String> = local { st ->
+    val me = identity()
+    val g = checkNotNull(st.groups[groupId]) { "gruppo sconosciuto" }
+    val mine = g.members.values.firstOrNull { it.mailbox == me.mailbox }
+    val wrapper = GroupSigned.seal(g.id, me.mailbox, me.work, payload.toString(), carryKeys = (mine?.workEpoch ?: 0) < me.work.epoch)
+    val plain = wrapper.toString().toByteArray()
+    val key = g.keys.getValue(g.epoch)
+    val sealed = g.members.values.filter { it.mailbox != me.mailbox && (to == null || it.mailbox in to) }
+      .map { m -> m to Pmx1.seal(key, g.epoch, me.mailbox, m.mailbox, g.id, plain) }
+    ChatTypes.checkWeight(sealed.map { it.second.size })
+    val ids = sealed.map { (m, data) ->
+      val item = OutboxItem(PampaBase64.encode(PampaCrypto.random(9)), OutEnvelope(m.mailbox, PampaBase64.encode(data), token = m.token), true, 0, 0, clock(), "$GROUP_LABEL${g.id}", mid, staged = true, chat = true)
+      st.outbox += item
+      item.id
+    }
+    save(st)
+    ids
+  }
+
+  /** F8.132 · Passo 5 · Toglie dalla coda in uscita la busta di [mid] per [to] (un membro tolto: la consegna si annulla). */
+  fun dropChatTo(mid: String, to: String): Int = local { st ->
+    val gone = st.outbox.filter { it.mid == mid && it.envelope.to == to }
+    if (gone.isNotEmpty()) {
+      st.outbox.removeAll(gone.toSet())
+      save(st)
+    }
+    gone.size
+  }
+
+  /**
    * F8.126b · Un contenuto della Chat per i miei altri dispositivi (`copia`, `letta-mia`: § 3.3), **provvisorio** come
    * [stageChat]: una CDXB a me stesso, a priorità normale. Ridà l'id della busta nella coda in uscita. [read]: è una
    * `letta-mia` (conta nel tetto di [trimReadEnvelopes]).
@@ -703,6 +748,29 @@ class PeopleClient(
   /** F8.126 · I `mid` della Chat che hanno buste **spedibili** nella coda in uscita (la riconciliazione all'avvio, § 3.1). */
   fun chatOutbox(): Set<String> = local { st -> st.outbox.filter { !it.staged }.mapNotNullTo(HashSet()) { it.mid } }
 
+  /** F8.132b · Per ogni `mid` della Chat, le caselle che hanno ancora una busta **spedibile** in coda (gli invii di gruppo). */
+  fun chatOutboxTo(): Map<String, Set<String>> = local { st -> outboxTo(st) }
+
+  private fun outboxTo(st: PeopleState): Map<String, Set<String>> {
+    val out = HashMap<String, MutableSet<String>>()
+    for (it in st.outbox) if (!it.staged) it.mid?.let { mid -> out.getOrPut(mid) { HashSet() } += it.envelope.to }
+    return out
+  }
+
+  /**
+   * F8.132e · Sol C3, Neon § 3 · [chatOutboxTo] e gli id delle buste di gruppo date per perse ([lostGroup]) nella stessa
+   * fotografia: la riconciliazione chiude queste ultime e poi le toglie ([dropLostGroup]).
+   */
+  fun chatOutboxAndLost(): Pair<Map<String, Set<String>>, Set<String>> = local { st -> outboxTo(st) to lostGroup.mapTo(HashSet()) { it.id } }
+
+  /** F8.132e · Toglie da [lostGroup] solo le voci [ids] (già chiuse dalla riconciliazione); quelle entrate dopo restano. */
+  fun dropLostGroup(ids: Set<String>) {
+    if (ids.isNotEmpty()) local { lostGroup.removeAll { it.id in ids } }
+  }
+
+  /** F8.132e · Una busta della Chat di [mid] per [to] è nella coda in uscita (anche provvisoria). */
+  fun hasQueuedChat(mid: String, to: String): Boolean = local { st -> st.outbox.any { it.mid == mid && it.envelope.to == to } }
+
   /** F8.126 · Toglie dalla coda in uscita le buste di [mid] non ancora partite (spedibili o provvisorie). */
   fun dropChat(mid: String): Int = local { st ->
     val gone = st.outbox.filter { it.mid == mid }
@@ -729,8 +797,53 @@ class PeopleClient(
 
   // --- La coda in uscita ------------------------------------------------------------------------------------------
 
-  /** Riprova le buste in coda. Senza rete o con l'accesso da rinnovare, le buste aspettano. Un rifiuto definitivo le toglie. */
+  /**
+   * Riprova le buste in coda. Senza rete o con l'accesso da rinnovare, le buste aspettano. Un rifiuto definitivo le toglie.
+   *
+   * F8.132b · Le PMX1 dei gruppi **non partono da qui**: le manda solo [flushGroups], dopo che `PeopleGroups` ha riletto
+   * la fila del loro gruppo (§ 3.8 punto 7). Gli avvisi `CDXB` dei gruppi e le conversazioni a due partono come sempre.
+   * F8.132c · Sol B1: le PMX1 dei gruppi si riconoscono dalla busta in coda ([isGroupPmx1]), non da un motore già
+   * collegato: dopo un riavvio, finché `PeopleGroups` non c'è (il lavoro in sottofondo senza motore), restano in coda.
+   */
   suspend fun flush(): FlushReport = mutex.withLock { flushLocked() }
+
+  /**
+   * F8.132b · Lo svuotamento di `PeopleGroups.flush`: come [flush], e in più le PMX1 dei gruppi [ready], appena riletti e
+   * in regola. Quelle degli altri gruppi restano in coda. F8.132d · Sol C2: il permesso si richiede subito prima della
+   * consegna delle PMX1 (senza sospensioni in mezzo): un segnale arrivato dopo il calcolo di [ready] (lo `st` di un
+   * compagno, che il motore registra senza la serratura del gruppo) tiene la busta in coda. F8.132e · Sol D1:
+   * [allowGroups] riceve tutti i gruppi del lotto e ridà quelli che possono partire, in una sola lettura.
+   */
+  internal suspend fun flushGroups(ready: Set<String>, allowGroups: (Set<String>) -> Set<String> = { it }): FlushReport = mutex.withLock { flushLocked(ready, allowGroups) }
+
+  /**
+   * F8.132c · Sol B1: una PMX1 di un gruppo in coda, dal suo segno (`group` con l'etichetta del gruppo) o dai byte della
+   * busta. Parte solo da [flushGroups], col motore che ha appena riletto la fila; mai da [flush].
+   */
+  private fun isGroupPmx1(item: OutboxItem): Boolean {
+    if (!item.group) return false
+    if (item.label.startsWith(GROUP_LABEL)) return true
+    return runCatching { Pmx1.isPmx1(PampaBase64.decode(item.envelope.data)) }.getOrDefault(false)
+  }
+
+  /**
+   * F8.132c · Sol B3, Neon R3: le buste di gruppo uscite dalla coda perché la base buttata della via (B) non le lascia
+   * richiudere ([resealQueued]). Il prossimo svuotamento dà al gestore della Chat `failed` con `lost` (Mail può fare
+   * Riprova); se il processo cade prima, lo trova la riconciliazione all'avvio. Dentro la serratura breve.
+   */
+  private val lostGroup = ArrayList<OutboxItem>()
+
+  /**
+   * F8.132b · Lo svuotamento del motore dei gruppi (`PeopleGroups.flush`, che rilegge e poi manda): lo usa [groupMessage]
+   * con `flush` acceso. Si chiama fuori dalla serratura breve e senza serrature dei gruppi prese.
+   */
+  @Volatile internal var groupFlush: (suspend () -> Unit)? = null
+
+  /**
+   * F8.132b · Chiamato dopo [rotateWork], fuori dalle serrature del cliente: lo mette `PeopleGroups` per mandare
+   * `chiavi-membro` (§ 3.8 punto 18). Un errore qui non disfa il rinnovo: il motore riprova al suo giro.
+   */
+  @Volatile internal var workRotated: (suspend () -> Unit)? = null
 
   /**
    * F8.126b · Le chiamate al server stanno **fuori** dalla serratura breve: lo stato si legge e si cambia dentro, a pezzi
@@ -741,14 +854,19 @@ class PeopleClient(
    * sa dalla rete: così un ritiro, che rilegge il disco, non fa tornare buste già partite. Se nemmeno questa scrittura
    * riesce, la memoria torna al disco e il guardiano rigira prima del prossimo svuotamento ([save]).
    */
-  private suspend fun flushLocked(): FlushReport = try {
-    flushOnce()
+  private suspend fun flushLocked(ready: Set<String>? = null, allowGroups: (Set<String>) -> Set<String> = { it }): FlushReport = try {
+    flushOnce(ready, allowGroups)
   } catch (t: Throwable) {
     runCatching { local { save(it) } }
     throw t
   }
 
-  private suspend fun flushOnce(): FlushReport {
+  private suspend fun flushOnce(ready: Set<String>? = null, allowGroups: (Set<String>) -> Set<String> = { it }): FlushReport {
+    // F8.132e · Neon § 5: i gruppi fermati dal permesso subito prima della consegna; aspettano come quelli non pronti.
+    val stoppedGroups = HashSet<String>()
+    // F8.132b · Le PMX1 dei gruppi che il motore non ha appena riletto restano in coda (§ 3.8 punto 7). F8.132c · Sol B1:
+    // sempre, anche senza motore collegato.
+    fun heldGroup(it: OutboxItem): Boolean = isGroupPmx1(it) && it.label.removePrefix(GROUP_LABEL).let { g -> ready == null || g !in ready || g in stoppedGroups }
     val guard = chatGuard
     if (guard != null && !chatReady) {
       chatReady = try {
@@ -787,7 +905,23 @@ class PeopleClient(
           save(s)
         }
       }
-      due = local { s -> s.outbox.filter { !it.staged && it.notBefore <= now && !(holdChat && it.forChat) } }
+      // F8.132c · Sol B3, Neon R3: le buste di gruppo tolte perché non si richiudevano sulla catena controllata. F8.132d ·
+      // Sol C3: non quelle che Riprova ha già rimesso in coda per lo stesso messaggio e lo stesso destinatario (la
+      // riconciliazione le aveva già date per perse): l'esito è del tentativo nuovo.
+      val lost = if (holdChat) emptyList() else local { s ->
+        val left = lostGroup.filter { x -> s.outbox.none { it.mid == x.mid && it.envelope.to == x.envelope.to } }
+        lostGroup.clear()
+        left
+      }
+      if (lost.isNotEmpty()) {
+        try {
+          reportChat(lost, ChatDeliveryOutcome.State.FAILED, "lost")
+        } catch (x: IOException) {
+          local { lostGroup.addAll(0, lost) }
+          throw x
+        }
+      }
+      due = local { s -> s.outbox.filter { !it.staged && it.notBefore <= now && !(holdChat && it.forChat) && !heldGroup(it) } }
       // R2 · Prima le impronte della mia casella, nell'ordine: un gettone nuovo c'è già quando l'altro lo usa, e un
       // blocco fatto senza rete arriva al server. Se una non passa per ora, le buste aspettano con lei.
       while (true) {
@@ -803,21 +937,49 @@ class PeopleClient(
           save(s)
         }
       }
-      for (chunk in due.filter { it.group }.chunked(PeoplePolicy.GROUP_PER_CALL)) {
+      for (planned in due.filter { it.group }.chunked(PeoplePolicy.GROUP_PER_CALL)) {
+        // F8.132d · Sol C2: il permesso del gruppo si guarda adesso, subito prima della consegna, non solo quando il
+        // motore ha calcolato [ready]: le PMX1 di un gruppo fermato nel frattempo restano in coda.
+        // F8.132e · Sol D1: tutti i gruppi del lotto in una sola lettura dell'archivio.
+        val asked = planned.filter(::isGroupPmx1).mapTo(HashSet()) { it.label.removePrefix(GROUP_LABEL) }
+        val allowed = if (asked.isEmpty()) emptySet() else allowGroups(asked)
+        stoppedGroups += asked - allowed
+        val chunk = planned.filter { !isGroupPmx1(it) || it.label.removePrefix(GROUP_LABEL) in allowed }
+        if (chunk.isEmpty()) continue
         val results = try {
           api.sendMany(chunk.map { it.envelope })
         } catch (e: PeopleServerException) {
           if (e.waitsForRenewedAccess()) return deferFlush(e.retryAfterSeconds)
-          if (e.retryable) { local { s -> postpone(s, chunk, e, now) }; continue }
+          if (e.retryable) {
+            // F8.132 · Passo 5 · Gli esiti della Chat per destinatario anche nei gruppi. F8.132b · Con `until` per il
+            // tetto del giorno, come nelle conversazioni a due.
+            val limited = e.code == "rate_limited"
+            reportChat(chunk, ChatDeliveryOutcome.State.WAITING, if (limited) "daily_limit" else "offline", if (limited) e.retryAfterSeconds?.let { now + it * 1000 } else null)
+            local { s -> postpone(s, chunk, e, now) }
+            continue
+          }
+          reportChat(chunk, ChatDeliveryOutcome.State.FAILED, "refused")
           chunk.forEach { undeliverable += it.label }
           local { s -> s.outbox.removeAll(chunk.toSet()) }
           continue
+        }
+        // F8.132 · Passo 5 · Gli esiti della Chat per destinatario, prima che le buste escano dalla coda.
+        val byResult = chunk.zip(results).groupBy({ it.second }, { it.first })
+        for ((r, items) in byResult) when (r) {
+          "accepted" -> reportChat(items, ChatDeliveryOutcome.State.SENT)
+          "gone", "not_found" -> reportChat(items, ChatDeliveryOutcome.State.FAILED, "gone")
+          "mailbox_full" -> reportChat(items, ChatDeliveryOutcome.State.WAITING, "recipient_full")
+          else -> reportChat(items, ChatDeliveryOutcome.State.WAITING, "offline")
         }
         local { s ->
           chunk.zip(results).forEach { (item, r) ->
             when (r) {
               "accepted" -> { s.outbox.remove(item); sent++ }
-              "gone", "not_found" -> { s.outbox.remove(item); undeliverable += item.label }
+              "gone", "not_found" -> {
+                s.outbox.remove(item)
+                undeliverable += item.label
+                if (r == "gone") goneSeen[item.envelope.to] = now
+              }
               else -> postpone(s, listOf(item), null, now)
             }
           }
@@ -855,6 +1017,7 @@ class PeopleClient(
               local { s -> postpone(s, rest.drop(ok), e, now) }
               break
             }
+            if (e.code == "gone") goneSeen[to] = now
             val failed = when (e.code) {
               "gone", "not_found" -> "gone"
               "suspended" -> "suspended"
@@ -871,7 +1034,7 @@ class PeopleClient(
       // F8.126 · Senza rete le buste della Chat aspettano: Mail lo sa (`waiting`, `offline`). F8.126b: un esito che il
       // gestore non ha potuto scrivere fa fermare la coda allo stesso modo, con la busta ancora al suo posto (chi la
       // riceve due volte la riconosce dal suo id).
-      if (x !is ChatOutcomeNotSaved) runCatching { reportChat(local { s -> s.outbox.filter { it in due } }, ChatDeliveryOutcome.State.WAITING, "offline") }
+      if (x !is ChatOutcomeNotSaved) runCatching { reportChat(local { s -> s.outbox.filter { it in due && !heldGroup(it) } }, ChatDeliveryOutcome.State.WAITING, "offline") }
       local { save(it) }
       scheduler.requestFlush(RETRY_OFFLINE_MS)
       return FlushReport(sent, local { it.outbox.size }, undeliverable, offline = true)
@@ -882,9 +1045,12 @@ class PeopleClient(
     val (report, next, held) = local { s ->
       save(s)
       val waiting = s.outbox.filter { !it.staged }
+      // F8.132b · Le PMX1 dei gruppi trattenute: il giro dopo (WorkManager passa dal motore dei gruppi) al più tardi fra
+      // [RETRY_OFFLINE_MS], senza giri ogni secondo.
+      val heldNext = if (waiting.any { heldGroup(it) }) now + RETRY_OFFLINE_MS else null
       Triple(
         FlushReport(sent, s.outbox.size, undeliverable, offline = false),
-        waiting.filter { !(holdChat && it.forChat) }.minOfOrNull { it.notBefore },
+        listOfNotNull(waiting.filter { !(holdChat && it.forChat) && !heldGroup(it) }.minOfOrNull { it.notBefore }, heldNext).minOrNull(),
         holdChat && waiting.any { it.forChat },
       )
     }
@@ -1033,8 +1199,12 @@ class PeopleClient(
     // R2 · Di un contatto (o di un membro di un gruppo) ma di un'epoca che non ho ancora: la chiave è in ritardo. La busta
     // resta qui, cifrata, e si riapre quando arriva la chiave.
     val epoch = Pmx1.epochOf(data)
-    val waits = st.contacts.values.any { it.card.mailbox == e.from && epoch > it.chatEpoch && epoch !in it.chatKeys } ||
-      st.groups.values.any { g -> epoch > g.epoch && epoch !in g.keys && g.members.values.any { it.mailbox == e.from } }
+    val groupsWaiting = st.groups.values.filter { g -> epoch > g.epoch && epoch !in g.keys && g.members.values.any { it.mailbox == e.from } }
+    // F8.132 · Una busta di gruppo chiusa con un'epoca che non conosco: `PeopleGroups` legge la fila (§ 3.8 punto 7).
+    for (g in groupsWaiting) {
+      groupNote(st, "epoca|${g.id}|${e.from}|${e.n}", e.n, e.from, null, buildJsonObject { put("t", GROUP_EPOCH_NOTE); put("group", g.id); put("epoch", epoch) }, e.at)
+    }
+    val waits = st.contacts.values.any { it.card.mailbox == e.from && epoch > it.chatEpoch && epoch !in it.chatKeys } || groupsWaiting.isNotEmpty()
     if (waits) {
       hold(st, e.n, e.from, data)
       return emptyList()
@@ -1072,7 +1242,10 @@ class PeopleClient(
     for (c in st.contacts.values.filter { it.card.mailbox == from }) {
       val plain = Pmx1.open(c.chatKeys, from, me.mailbox, c.chatId, data) ?: continue
       if (seen(st, from, c.chatId, id)) return Pmx1Result.Done(emptyList())
-      val events = chatEvents(n, from, c.chatId, null, c.code, json(plain), id)
+      val content = json(plain)
+      val events = chatEvents(n, from, c.chatId, null, c.code, content, id)
+      // F8.132 · L'invito a un gruppo da un contatto va anche a `PeopleGroups`; la voce per la Chat resta quella di oggi.
+      if (ChatTypes.typeOf(content) == GroupMessages.INVITO_GRUPPO) groupNote(st, "$from|$n|invito", n, from, c.card, content, clock())
       st.seenMessages += seenKey(from, c.chatId, id)
       st.contacts[c.code] = c.copy(lastActivity = clock())
       return Pmx1Result.Done(events)
@@ -1261,6 +1434,14 @@ class PeopleClient(
     val p = opened.payload
     val card = opened.card
     val code = card.code
+    // F8.132 · Le forme dei gruppi (§ 3.8) vanno a `PeopleGroups`, salvate col cursore: il ritiro non le applica. Le mie,
+    // mandate da questo dispositivo, no.
+    if (p.s("t") in GroupMessages.CDXB_TYPES) {
+      if (e.from == me.mailbox && p.s("origin") == st.deviceTag) return emptyList()
+      if (e.from != me.mailbox && card.mailbox in st.blocked) return emptyList()
+      groupNote(st, "${e.from}|${e.n}", e.n, e.from, card, JsonObject(p - "origin"), e.at)
+      return emptyList()
+    }
     if (e.from == me.mailbox) return onSelf(st, e, p)
     if (card.mailbox in st.blocked) return emptyList()
     // R2 · La scheda di un contatto non torna mai indietro: una busta vecchia e genuina, rimandata dal server dopo un
@@ -1348,47 +1529,6 @@ class PeopleClient(
         st.contacts[code] = updated
         listOf(PeopleEvent.WordsReady(e.n, code))
       }
-      "ingresso" -> {
-        val group = p.req("group")
-        val g = st.groups[group]
-        val inv = st.invites[p.s("invite")]
-        if (g == null || g.admin != me.code || inv?.kind != "group" || inv.group != group) throw PeopleDetected("ingresso senza il mio QR del gruppo")
-        val member = GroupMember(card.name, code, card.mailbox, card.rootB64, PampaBase64.encode(card.work.enc), PampaBase64.encode(card.work.sign), card.work.epoch, p.req("token"), sig = PampaBase64.encode(card.work.sig))
-        listOf(PeopleEvent.Join(e.n, group, member, card))
-      }
-      "gruppo" -> {
-        val group = p.req("group")
-        val prev = st.groups[group]
-        // M-44 (C8) · Chi manda lo stato si riconosce dalla casella e dalla radice che ho per l'amministratore, non dal codice.
-        if (prev != null && !sentByAdmin(prev, card)) return discard(st, group, e.n, "stato del gruppo da chi non lo amministra")
-        // R2 · Uno stato vecchio rimandato non rimette dentro chi era uscito, né i gettoni di prima.
-        if (prev != null && p.int("epoch") < prev.epoch) throw PeopleDetected("stato del gruppo più vecchio di quello che ho")
-        // M-44 · Ogni membro porta le sue chiavi con la firma della sua radice: uno che non passa fa scartare lo stato intero.
-        // [GroupMember.keysAt] e [GroupMember.older] sono solo di questo telefono: da uno stato non si prendono.
-        val incoming = (p["members"] as JsonArray).map { PeopleState.member(it.jsonObject).copy(keysAt = 0, older = emptyMap()) }
-        checkMembers(st, me, incoming)?.let { return discard(st, group, e.n, "stato del gruppo scartato: $it") }
-        val mineIn = incoming.firstOrNull { it.mailbox == me.mailbox } ?: throw PeopleDetected("gruppo che non mi contiene")
-        val members = incoming.associate { it.code to keepNewestKeys(st, prev, it, p.int("epoch")) }
-        val mine = members.getValue(mineIn.code)
-        val keys = (prev?.keys ?: emptyMap()) + (p["keys"] as JsonObject).entries.associate { it.key.toInt() to PampaBase64.decode(it.value.jsonPrimitive.content) }
-        // Le impronte in coda, come le buste (R2): il ritiro non chiama la rete a metà di una busta.
-        if (prev != null && prev.myToken != mine.token) {
-          st.pendingPrints += PrintOp(add = true, kind = "delivery", print = PeoplePrints.delivery(PampaBase64.decode(mine.token)))
-          st.pendingPrints += PrintOp(add = false, kind = "delivery", print = PeoplePrints.delivery(PampaBase64.decode(prev.myToken)))
-        } else if (prev == null && mine.token != st.pendingGroupTokens[group]) {
-          st.pendingPrints += PrintOp(add = true, kind = "delivery", print = PeoplePrints.delivery(PampaBase64.decode(mine.token)))
-        }
-        st.pendingGroupTokens.remove(group)
-        st.groups[group] = PeopleGroup(group, p.s("name") ?: prev?.name ?: "", code, p.int("epoch"), keys, members, mine.token)
-        listOf(PeopleEvent.GroupUpdated(e.n, group, p.int("epoch")))
-      }
-      "fuori" -> {
-        val group = p.req("group")
-        // M-44 (C8) · Dall'amministratore riconosciuto per casella e radice, non per codice.
-        val g = st.groups[group] ?: throw PeopleDetected("uscita da chi non amministra il gruppo")
-        if (!sentByAdmin(g, card)) return discard(st, group, e.n, "uscita da chi non amministra il gruppo")
-        listOf(PeopleEvent.RemovedFromGroup(e.n, group))
-      }
       "spazio" -> {
         val id = p.req("id")
         val prev = st.spaces[id]
@@ -1404,35 +1544,6 @@ class PeopleClient(
         else -> throw PeopleDetected("tipo di busta sconosciuto")
       }
     }
-  }
-
-  /** C8 · Lo stato e `fuori` li manda l'amministratore: lo riconosco dalla casella e dalla radice che ho per lui. */
-  private fun sentByAdmin(g: PeopleGroup, card: PersonCard): Boolean {
-    val admin = g.members[g.admin] ?: return false
-    return admin.mailbox == card.mailbox && admin.root == card.rootB64
-  }
-
-  /** M-44 · Ogni membro di uno stato passa [GroupMemberKeys.verify]? Il motivo per scartare lo stato intero, o `null`. */
-  private fun checkMembers(st: PeopleState, me: PersonIdentity, members: List<GroupMember>): String? {
-    if (members.map { it.code }.toSet().size != members.size || members.map { it.mailbox }.toSet().size != members.size) return "membri doppi"
-    val mine = MyKeys(me.mailbox, me.code, me.card.root, me.works.mapValues { it.value.public })
-    for (m in members) {
-      try {
-        GroupMemberKeys.verify(m.code, m.mailbox, m.root, m.enc, m.sign, m.workEpoch, m.sig, knownRoots(st, me, m.mailbox, m.code), mine)
-      } catch (d: PeopleDetected) {
-        return d.what
-      }
-    }
-    return null
-  }
-
-  /** Le radici che conosco già per [mailbox] o per [code]: i miei contatti, i membri dei miei gruppi, io. */
-  private fun knownRoots(st: PeopleState, me: PersonIdentity, mailbox: String, code: String): List<ByteArray> = buildList {
-    for (c in st.contacts.values) if (c.card.mailbox == mailbox || c.code == code) add(c.card.root)
-    for (g in st.groups.values) for (m in g.members.values) {
-      if (m.mailbox == mailbox || m.code == code) runCatching { PampaBase64.decode(m.root) }.getOrNull()?.let(::add)
-    }
-    if (me.mailbox == mailbox || me.code == code) add(me.card.root)
   }
 
   /**
@@ -1557,7 +1668,19 @@ class PeopleClient(
     local { st -> rotateState(st, me) }
     flushLocked()
     me
-  }.also { changed() }
+  }.also {
+    changed()
+    // F8.132b · I gruppi: `chiavi-membro` agli amministratori, o l'atto per me (§ 3.8 punto 18).
+    workRotated?.let { hook ->
+      try {
+        hook()
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Exception) {
+        // Il motore dei gruppi riprova al suo giro (vede che le mie chiavi nel gruppo sono vecchie).
+      }
+    }
+  }
 
   private fun rotateState(st: PeopleState, me: PersonIdentity) {
     resignQueued(st, me)
@@ -1588,55 +1711,6 @@ class PeopleClient(
 
   // --- I gruppi ---------------------------------------------------------------------------------------------------
 
-  /** Un gruppo nuovo, di cui sono l'amministratore. Il nome viaggia solo cifrato, dentro le buste. */
-  suspend fun createGroup(name: String): PeopleGroup = mutex.withLock {
-    val me = identity()
-    local { st ->
-      val myToken = newDeliveryToken(st)
-      val id = PampaBase64.encode(PampaCrypto.random(16))
-      val g = PeopleGroup(id, name, me.code, 1, mapOf(1 to PampaCrypto.random(32)), mapOf(me.code to selfMember(me, myToken)), myToken)
-      st.groups[id] = g
-      save(st)
-      g
-    }
-  }
-
-  /** Il QR del gruppo: 24 ore, 100 ingressi. Chi lo inquadra chiede di entrare, e io approvo. */
-  suspend fun groupInvite(groupId: String): GroupInvite = mutex.withLock {
-    val token = PeoplePrints.newToken()
-    api.addPrint("invite.group", PeoplePrints.invite(PampaBase64.decode(token)))
-    local { st ->
-      st.invites[token] = GivenInvite(token, "group", group = groupId, expiresAt = clock() + PeoplePolicy.QR_TTL_MS)
-      save(st)
-    }
-    GroupInvite(groupId, token, identity().card)
-  }
-
-  /** Ho inquadrato il QR di un gruppo: chiedo di entrare all'amministratore, col mio gettone per il gruppo. */
-  suspend fun joinGroup(invite: GroupInvite) = mutex.withLock {
-    val me = identity()
-    local { st ->
-      val token = newDeliveryToken(st)
-      st.pendingGroupTokens[invite.group] = token
-      val payload = buildJsonObject { put("t", "ingresso"); put("group", invite.group); put("token", token); put("invite", invite.token) }
-      enqueue(st, OutEnvelope(invite.admin.mailbox, seal(me, invite.admin, payload), invite = invite.token, priority = EnvelopePriority.NORMAL), "ingresso nel gruppo")
-      save(st)
-    }
-    flushLocked()
-  }
-
-  /** Approvo chi ha chiesto di entrare, e mando a tutti lo stato del gruppo: chiavi, membri, gettoni. */
-  suspend fun approve(groupId: String, joins: List<PeopleEvent.Join>) = mutex.withLock {
-    local { st ->
-      val g = st.groups.getValue(groupId)
-      val updated = g.copy(members = g.members + joins.associate { it.member.code to it.member })
-      st.groups[groupId] = updated
-      broadcastGroup(st, updated, updated.members.values.toList(), emptyList())
-      save(st)
-    }
-    flushLocked()
-  }
-
   /**
    * Un messaggio al gruppo: una PMX1 per ogni membro, ognuna con le due caselle nei dati associati.
    *
@@ -1644,23 +1718,34 @@ class PeopleClient(
    * finché lo stato del gruppo non riporta la mia epoca di lavoro. Rende il `mid` del contenuto (`id`), uguale in tutte
    * le buste dell'invio (vuoto per un contenuto senza `id`). Con [copyToMyDevices] parte anche la `copia` con `to` =
    * l'id del gruppo e dentro l'involucro firmato. Ogni busta sta sotto [ChatTypes.ENVELOPE_MAX_BYTES], o non parte niente.
+   *
+   * F8.132 · Passo 5 · Con [flush] spento le buste restano in coda: le manda `PeopleGroups.flush`, dopo aver riletto la
+   * fila del gruppo (§ 3.8 punto 7). F8.132b · Con il motore collegato anche [flush] acceso passa di là ([groupFlush]),
+   * fuori dalla serratura breve: da qui una PMX1 di gruppo non parte mai senza la rilettura (F8.132c: senza motore resta
+   * in coda). [to] sceglie i destinatari.
    */
-  suspend fun groupMessage(groupId: String, payload: JsonObject, copyToMyDevices: Boolean = false): String = mutex.withLock {
-    local { st -> groupMessageState(st, groupId, payload, copyToMyDevices) }
-    flushLocked()
-    (payload["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+  suspend fun groupMessage(groupId: String, payload: JsonObject, copyToMyDevices: Boolean = false, flush: Boolean = true, to: Set<String>? = null): String {
+    val viaGroups = if (flush) groupFlush else null
+    val id = mutex.withLock {
+      local { st -> groupMessageState(st, groupId, payload, copyToMyDevices, to) }
+      if (flush && viaGroups == null) flushLocked()
+      (payload["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+    }
+    viaGroups?.invoke()
+    return id
   }
 
-  private fun groupMessageState(st: PeopleState, groupId: String, payload: JsonObject, copyToMyDevices: Boolean) {
+  private fun groupMessageState(st: PeopleState, groupId: String, payload: JsonObject, copyToMyDevices: Boolean, to: Set<String>? = null) {
     val me = identity()
     val g = st.groups.getValue(groupId)
     val mine = g.members.values.firstOrNull { it.mailbox == me.mailbox }
     val wrapper = GroupSigned.seal(g.id, me.mailbox, me.work, payload.toString(), carryKeys = (mine?.workEpoch ?: 0) < me.work.epoch)
     val plain = wrapper.toString().toByteArray()
-    val sealed = g.members.values.filter { it.mailbox != me.mailbox }.map { m -> m to Pmx1.seal(g.keys.getValue(g.epoch), g.epoch, me.mailbox, m.mailbox, g.id, plain) }
+    // F8.132b · Neon B4: [to] (chi non è `gone`) sceglie i destinatari.
+    val sealed = g.members.values.filter { it.mailbox != me.mailbox && (to == null || it.mailbox in to) }.map { m -> m to Pmx1.seal(g.keys.getValue(g.epoch), g.epoch, me.mailbox, m.mailbox, g.id, plain) }
     val copy = if (copyToMyDevices) selfEnvelope(st, me, copyOf(payload, g.id, wrapper), EnvelopePriority.NORMAL) else null
     ChatTypes.checkWeight(sealed.map { it.second.size } + listOfNotNull(copy?.second))
-    for ((m, data) in sealed) enqueue(st, OutEnvelope(m.mailbox, PampaBase64.encode(data), token = m.token), "gruppo ${g.id}", group = true)
+    for ((m, data) in sealed) enqueue(st, OutEnvelope(m.mailbox, PampaBase64.encode(data), token = m.token), "$GROUP_LABEL${g.id}", group = true)
     copy?.let { enqueue(st, it.first, "copia ai miei dispositivi") }
     save(st)
   }
@@ -1692,47 +1777,174 @@ class PeopleClient(
     }
   }
 
-  /**
-   * Tolgo dei membri (P6: chi esce tiene il passato e perde il futuro): epoca nuova, chiave nuova, gettoni nuovi per chi
-   * resta. Lo stato nuovo parte coi gettoni **vecchi**, gli unici che le caselle accettano ancora; chi esce riceve «fuori».
-   */
-  suspend fun removeFromGroup(groupId: String, codes: List<String>) = mutex.withLock {
-    local { st -> removeFromGroupState(st, groupId, codes) }
-    flushLocked()
+  // --- Per `PeopleGroups` (F8.132): solo la serratura breve, mai la rete ------------------------------------------
+
+  /** Una nota per `PeopleGroups`, salvata col cursore. Una chiave già in coda non entra due volte. */
+  private fun groupNote(st: PeopleState, key: String, n: Long, from: String, card: PersonCard?, payload: JsonObject, at: Long) {
+    if (st.groupNotes.any { it.key == key }) return
+    st.groupNotes += GroupNote(key, n, from, card, payload, at)
+    while (st.groupNotes.size > PeopleState.GROUP_NOTES_KEEP) st.groupNotes.removeAt(0)
   }
 
-  private fun removeFromGroupState(st: PeopleState, groupId: String, codes: List<String>) {
-    val me = identity()
-    val g = st.groups.getValue(groupId)
-    val oldTokens = g.members.mapValues { it.value.token }
-    val gone = codes.mapNotNull { g.members[it] }
-    val epoch = g.epoch + 1
-    val stay = (g.members - codes.toSet()).mapValues { (_, m) -> m.copy(token = PeoplePrints.newToken()) }
-    val myToken = stay.getValue(me.code).token
-    st.pendingPrints += PrintOp(add = true, kind = "delivery", print = PeoplePrints.delivery(PampaBase64.decode(myToken)))
-    st.pendingPrints += PrintOp(add = false, kind = "delivery", print = PeoplePrints.delivery(PampaBase64.decode(g.myToken)))
-    val updated = g.copy(epoch = epoch, keys = g.keys + (epoch to PampaCrypto.random(32)), members = stay, myToken = myToken)
-    st.groups[groupId] = updated
-    broadcastGroup(st, updated, stay.values.map { it.copy(token = oldTokens.getValue(it.code)) }, gone)
+  /** F8.132 · Le note dei gruppi lasciate dal ritiro, nell'ordine d'arrivo. */
+  internal fun groupNotes(): List<GroupNote> = local { st -> st.groupNotes.toList() }
+
+  /** F8.132 · `PeopleGroups` ha smistato queste note: escono dallo stato. */
+  internal fun dropGroupNotes(keys: Collection<String>) {
+    if (keys.isEmpty()) return
+    val set = keys.toSet()
+    local { st -> if (st.groupNotes.removeAll { it.key in set }) save(st) }
+  }
+
+  /**
+   * F8.132 · Le buste e le impronte preparate da `PeopleGroups`, nella coda in uscita in un colpo solo: prima le impronte
+   * (partono prima delle buste, R2), poi le buste, già chiuse. Chiede un giro della coda, senza aspettarlo.
+   */
+  internal fun queueGroupOut(outs: List<GroupOut>, prints: List<PrintOp> = emptyList()) {
+    if (outs.isEmpty() && prints.isEmpty()) return
+    local { st ->
+      st.pendingPrints += prints
+      for (o in outs) enqueue(st, o.envelope, o.label, group = o.group)
+      save(st)
+    }
+    scheduler.requestFlush(0)
+  }
+
+  /** F8.132 · Una CDXB per i miei altri dispositivi, col segno di questo (chi la manda non la riapplica). */
+  internal fun selfGroupEnvelope(payload: JsonObject): OutEnvelope = local { st -> selfEnvelope(st, identity(), payload, EnvelopePriority.NORMAL).first }
+
+  /**
+   * F8.132 · Il gruppo come lo usano i messaggi, rifatto da `PeopleGroups` dall'ultimo atto valido: le chiavi delle epoche
+   * si sommano a quelle che avevo, e le chiavi di un membro non tornano indietro (§ 2.4 regola 3).
+   */
+  internal fun putGroupView(view: PeopleGroup, replaceKeys: Boolean = false) = local { st ->
+    val prev = st.groups[view.id]
+    val members = view.members.mapValues { (_, m) -> keepNewestKeys(st, prev, m, view.epoch) }
+    // F8.132b · [replaceKeys]: la base della via (B) buttata, le chiavi sono solo quelle della catena controllata.
+    val next = view.copy(keys = if (replaceKeys) view.keys else (prev?.keys ?: emptyMap()) + view.keys, members = members)
+    st.groups[view.id] = next
+    // F8.132c · Sol B3, Neon R3: buttata la base, le buste in coda si richiudono sempre, anche a epoca uguale (la chiave
+    // della base buttata può avere lo stesso numero di quella vera); si riaprono con le chiavi della proiezione di prima,
+    // che quella nuova non ha più.
+    if (prev != null && (next.epoch != prev.epoch || replaceKeys)) {
+      resealQueued(st, next, if (replaceKeys) listOf(prev.keys, next.keys) else listOf(next.keys), force = replaceKeys)
+    }
+    // F8.132b · Chi non è più nel gruppo non riceve le buste in coda, anche senza un'epoca nuova (un amministratore che
+    // esce da sé, § 3.8 punto 5): escono dalla coda, e il gestore della Chat dice la consegna annullata.
+    val inside = next.members.values.mapTo(HashSet()) { it.mailbox }
+    val label = "$GROUP_LABEL${next.id}"
+    st.outbox.removeAll { it.group && it.label == label && it.envelope.to !in inside }
     save(st)
   }
 
-  private fun broadcastGroup(st: PeopleState, g: PeopleGroup, to: List<GroupMember>, gone: List<GroupMember>) {
+  /**
+   * F8.132 · Passo 5 · L'epoca del gruppo è cambiata e ho messaggi ancora in coda (§ 3.8 punto 7): ogni busta si riapre
+   * con la chiave con cui era chiusa e si richiude con quella nuova, **senza rifirmare** (stesso involucro, stesso `id`,
+   * stesso `st` e stesso seme dei sigilli: il seme non viene mai dalla chiave). Chi non è più nel gruppo non la riceve:
+   * la busta esce (il gestore della Chat dice la consegna annullata); il gettone è quello dello stato nuovo.
+   *
+   * F8.132c · Sol B3, Neon R3: [open] sono le chiavi con cui riaprire, in ordine (al rollback della via (B) prima quelle
+   * della proiezione di prima). Con [force] (la base buttata) ogni busta si richiude con chiave, epoca e gettone dello
+   * stato controllato, anche a epoca uguale; una busta che non si riapre esce dalla coda ([lostGroup]): nessuna PMX1
+   * chiusa con una chiave buttata parte.
+   */
+  private fun resealQueued(st: PeopleState, g: PeopleGroup, open: List<Map<Int, ByteArray>>, force: Boolean) {
     val me = identity()
-    // M-44 · Ogni membro porta `sig`, la firma della sua radice sulle sue chiavi di lavoro.
-    val state = PeopleState.groupStateJson(g)
-    for (m in to) {
-      if (m.code == me.code) continue
-      enqueue(st, OutEnvelope(m.mailbox, seal(me, CdxbRecipient(m.mailbox, PampaBase64.decode(m.enc), m.workEpoch), state), token = m.token, priority = EnvelopePriority.NORMAL), "gruppo ${g.id}", group = true)
-    }
-    for (m in gone) {
-      val out = buildJsonObject { put("t", "fuori"); put("group", g.id) }
-      enqueue(st, OutEnvelope(m.mailbox, seal(me, CdxbRecipient(m.mailbox, PampaBase64.decode(m.enc), m.workEpoch), out), token = m.token, priority = EnvelopePriority.NORMAL), "fuori dal gruppo", group = true)
+    val key = g.keys[g.epoch]
+    if (key == null && !force) return
+    val byMailbox = g.members.values.associateBy { it.mailbox }
+    val label = "$GROUP_LABEL${g.id}"
+    val cursor = st.outbox.listIterator()
+    while (cursor.hasNext()) {
+      val item = cursor.next()
+      if (!item.group || item.label != label) continue
+      val bytes = runCatching { PampaBase64.decode(item.envelope.data) }.getOrNull()?.takeIf { Pmx1.isPmx1(it) }
+      if (bytes == null) {
+        if (force) {
+          cursor.remove()
+          lostGroup += item
+        }
+        continue
+      }
+      if (!force && Pmx1.epochOf(bytes) == g.epoch) continue
+      val m = byMailbox[item.envelope.to]
+      if (m == null) {
+        cursor.remove()
+        continue
+      }
+      val plain = if (key == null) null else open.firstNotNullOfOrNull { keys -> Pmx1.open(keys, me.mailbox, item.envelope.to, g.id, bytes) }
+      if (plain == null) {
+        if (force) {
+          cursor.remove()
+          lostGroup += item
+        }
+        continue
+      }
+      val data = Pmx1.seal(key!!, g.epoch, me.mailbox, m.mailbox, g.id, plain)
+      val env = item.envelope
+      cursor.set(item.copy(envelope = OutEnvelope(env.to, PampaBase64.encode(data), token = m.token, invite = env.invite, minStore = env.minStore, priority = env.priority)))
     }
   }
 
-  private fun selfMember(me: PersonIdentity, token: String) =
-    GroupMember(me.card.name, me.code, me.mailbox, me.card.rootB64, PampaBase64.encode(me.card.work.enc), PampaBase64.encode(me.card.work.sign), me.card.work.epoch, token, sig = PampaBase64.encode(me.card.work.sig))
+  /**
+   * F8.132 · Il gruppo non è più mio (tolto, o un ingresso finito con un «no»): i messaggi non lo vedono più. F8.132b · E
+   * le mie buste per quel gruppo ancora in coda non partono più (§ 3.8 punto 9: da subito smetto di mandare).
+   */
+  internal fun dropGroupView(id: String) = local { st ->
+    val label = "$GROUP_LABEL$id"
+    val cut = st.outbox.removeAll { it.group && it.label == label }
+    if (st.groups.remove(id) != null || cut) save(st)
+  }
+
+  /**
+   * F8.132 · Un contenuto nella conversazione a due con [code] (l'`invito-gruppo`): una PMX1 in coda, come
+   * [sendMessage] ma senza aspettare la rete. Rende l'id della busta.
+   */
+  internal fun queueContactPmx1(code: String, payload: JsonObject, label: String): String = local { st ->
+    val c = checkNotNull(st.contacts[code]?.takeIf { it.accepted }) { "$code non è (ancora) un contatto" }
+    val me = identity()
+    val data = Pmx1.seal(c.chatKeys.getValue(c.chatEpoch), c.chatEpoch, me.mailbox, c.card.mailbox, c.chatId, payload.toString().toByteArray())
+    ChatTypes.checkWeight(listOf(data.size))
+    st.seenMessages += seenKey(me.mailbox, c.chatId, Pmx1.messageIdOf(data))
+    enqueue(st, OutEnvelope(c.card.mailbox, PampaBase64.encode(data), token = c.theirToken, priority = EnvelopePriority.HIGH), label)
+    save(st)
+    scheduler.requestFlush(0)
+    Pmx1.messageIdOf(data)
+  }
+
+  /** F8.132 · I gruppi che hanno messaggi in coda: prima di mandarli `PeopleGroups` rilegge la loro fila (§ 3.8 punto 7). */
+  internal fun groupsWithQueuedEnvelopes(): Set<String> = local { st ->
+    st.outbox.filter { it.group && it.label.startsWith(GROUP_LABEL) }.mapTo(LinkedHashSet()) { it.label.removePrefix(GROUP_LABEL) }
+  }
+
+  /** F8.132 · Le impronte ancora da mandare al server (per le prove e per sapere se un gettone è già nella casella). */
+  internal fun pendingPrints(): List<String> = local { st -> st.pendingPrints.map { it.print } }
+
+  /** F8.132 · Passo 6 · C'è ancora in coda una busta con l'etichetta [label] (le uscite prima di «Ricomincia»). */
+  internal fun hasQueued(label: String): Boolean = local { st -> st.outbox.any { it.label == label } }
+
+  /** F8.132b · Le etichette delle buste in coda che cominciano con [prefix] (una per gruppo: le uscite da contare). */
+  internal fun queuedLabels(prefix: String): Set<String> = local { st -> st.outbox.filter { it.label.startsWith(prefix) }.mapTo(HashSet()) { it.label } }
+
+  /** F8.132 · Passo 6 · Le caselle viste `gone` dall'ultima volta; da qui le tiene `PeopleGroups`. */
+  internal fun takeGone(): Map<String, Long> {
+    val out = HashMap<String, Long>()
+    for (k in goneSeen.keys.toList()) goneSeen.remove(k)?.let { out[k] = it }
+    return out
+  }
+
+  /**
+   * F8.132 · Passo 6 · Il segno d'uscita e gli ex membri di un gruppo ([GroupMarks], § 3.8 punto 9), come li scrive
+   * `PeopleGroups`: stanno nello stato e viaggiano nella copia della rubrica.
+   */
+  internal fun putGroupMark(group: String, mark: JsonObject) = local { st ->
+    if (st.groupMarks[group] != mark) {
+      st.groupMarks[group] = mark
+      save(st)
+    }
+  }
+
+  internal fun groupMarks(): Map<String, JsonObject> = local { st -> st.groupMarks.toMap() }
 
   // --- La copia della rubrica sotto K_com(rubrica) ----------------------------------------------------------------
 
@@ -1779,7 +1991,10 @@ class PeopleClient(
       if ((mine?.lastActivity ?: -1) <= c.lastActivity) st.contacts[k] = if (mine == null) c else c.copy(card = fresherCard(mine.card, c.card))
     }
     st.blocked += copy.blocked
-    for ((k, g) in copy.groups) st.groups.putIfAbsent(k, g)
+    // F8.132 · Passo 6 · I segni d'uscita della copia (il più nuovo vince, gli ex membri si sommano): un gruppo con
+    // l'uscita definitiva non torna dalla copia (§ 3.8 punto 9).
+    for ((k, m) in copy.groupMarks) st.groupMarks[k] = GroupMarks.merge(st.groupMarks[k], m)
+    for ((k, g) in copy.groups) if (!GroupMarks.definitive(st.groupMarks[k])) st.groups.putIfAbsent(k, g)
     for ((k, sp) in copy.spaces) st.spaces.putIfAbsent(k, sp)
     st.importedRubrica = version
     save(st)
@@ -1884,9 +2099,13 @@ class PeopleClient(
 
   companion object {
     private const val MAX_PAGES = 50
+    /** F8.132 · Il segno delle buste di gruppo nella coda in uscita: dopo c'è l'id del gruppo. */
+    internal const val GROUP_LABEL = "gruppo "
+    /** F8.132 · La nota per `PeopleGroups` di una busta di gruppo chiusa con un'epoca che non conosco. */
+    internal const val GROUP_EPOCH_NOTE = "epoca-nuova"
     private const val DAY_MS = 86_400_000L
     /** Le lapidi dei contatti tolti viaggiano anche nella copia (R2): un telefono che la riprende non li rimette. */
-    private val RUBRICA_KEYS = setOf("v", "contacts", "blocked", "groups", "spaces", "removed")
+    private val RUBRICA_KEYS = setOf("v", "contacts", "blocked", "groups", "spaces", "removed", "groupMarks")
     /** M-44 · Gli scarti per firma in un giorno, nello stesso gruppo, che fanno scattare `integrity`. */
     private const val INTEGRITY_DISCARDS = 3
     /** M-44 · Le chiavi per firmare di prima che tengo per ogni membro, per i messaggi arrivati tardi. */

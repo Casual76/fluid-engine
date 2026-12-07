@@ -27,6 +27,7 @@ import dev.antigravity.fluidengine.ai.memory.AiMemoryCaller
 import dev.antigravity.fluidengine.ai.memory.AiMemoryConfig
 import dev.antigravity.fluidengine.ai.memory.AiMemoryExclusion
 import dev.antigravity.fluidengine.ai.memory.AiMemoryInbox
+import dev.antigravity.fluidengine.ai.memory.AiMemoryPolicy
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProposalResult
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProtocol
 import dev.antigravity.fluidengine.ai.memory.AiMemorySource
@@ -224,10 +225,10 @@ class F9p3MemoryUiTest {
     waitFor("il ricordati") { exists(F9p3Tags.card(4)) }
     assertEquals("Ho ricordato: si chiama Giulia", label(F9p3Tags.card(4)))
     assertEquals(setOf("è in 5F al liceo Galilei", "si chiama Giulia"), book.memories.value.map { it.text }.toSet())
-    // Il segreto non entra, nemmeno chiesto, e lo dice.
+    // Il segreto viene fermato prima della chiamata all'estrattore.
     send(5)
     assertFalse(exists(F9p3Tags.card(5)))
-    assertTrue(has("scartato 1 (sembra un segreto)"))
+    assertTrue(has("nessuna chiamata (${AiMemoryPolicy.SkipPrivate})"))
     assertEquals(2, book.memories.value.size)
     // Annulla sull'aggiornamento: torna la 4F, e la card lo dice. F8.106b: dopo il turno 5 la lista e' scorsa fino in fondo
     // e la card 3 e' sopra lo schermo (riquadro alto zero): esisteva ancora solo finche' la lista la teneva composta, e

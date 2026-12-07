@@ -10,6 +10,13 @@ import dev.antigravity.fluidengine.people.crypto.ChatTypes
 import dev.antigravity.fluidengine.people.crypto.GroupSigned
 import dev.antigravity.fluidengine.people.crypto.Pmx1
 import dev.antigravity.fluidengine.people.crypto.WorkKeys
+import dev.antigravity.fluidengine.people.crypto.WorkPublic
+import dev.antigravity.fluidengine.people.groups.GroupBuilder
+import dev.antigravity.fluidengine.people.groups.GroupGesture
+import dev.antigravity.fluidengine.people.groups.GroupQueueBodies
+import dev.antigravity.fluidengine.people.groups.GroupStateBody
+import dev.antigravity.fluidengine.people.groups.StateMember
+import dev.antigravity.fluidengine.people.groups.ValidState
 import dev.antigravity.fluidengine.people.store.AppNotifier
 import dev.antigravity.fluidengine.people.store.PeopleDispatcher
 import dev.antigravity.fluidengine.people.store.StoreNotice
@@ -55,14 +62,15 @@ class PeopleChatM44Test {
     a.client.pickup()
   }
 
-  /** Un gruppo di [admin] con [members], col primo stato già ritirato da tutti. */
-  private fun group(admin: BenchPerson, vararg members: BenchPerson): String = runBlocking {
-    val g = admin.client.createGroup("Gita")
-    val qr = admin.client.groupInvite(g.id)
-    for (m in members) m.client.joinGroup(qr)
-    admin.client.approve(g.id, admin.client.pickup().filterIsInstance<PeopleEvent.Join>())
-    for (m in members) assertTrue(m.client.pickup().any { it is PeopleEvent.GroupUpdated })
-    g.id
+  /** Un gruppo vero (F8.132) di [admin] con [members], col primo stato già letto da tutti. */
+  private fun group(admin: BenchPerson, vararg members: BenchPerson): String = benchGroup(admin, *members)
+
+  /** Ritira le buste e fa il giro dei gruppi (le note `fila` portano alla lettura della fila). */
+  private suspend fun sync(vararg people: BenchPerson) {
+    for (p in people) {
+      p.client.pickup()
+      p.groups.sync()
+    }
   }
 
   private fun view(p: BenchPerson, groupId: String) = p.client.state.groups.getValue(groupId)
@@ -73,12 +81,6 @@ class PeopleChatM44Test {
     val g = view(to, groupId)
     val e = epoch ?: g.epoch
     return Pmx1.seal(g.keys.getValue(e), e, from.mailbox, to.mailbox, groupId, plain.toString().toByteArray())
-  }
-
-  /** Una CDXB di [from] per [to], col contenuto che si vuole: un amministratore ostile, o chi finge di esserlo. */
-  private fun cdxb(from: BenchPerson, to: BenchPerson, payload: JsonObject): ByteArray {
-    val me = from.client.identity()
-    return Cdxb.seal(me.work, me.mailbox, me.card, CdxbRecipient.of(to.client.identity().card), payload)
   }
 
   // --- L'involucro firmato ----------------------------------------------------------------------------------------------
@@ -182,23 +184,23 @@ class PeopleChatM44Test {
     val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
     val carla = BenchPerson(server, "Carla", deviceCount = 1)
     val g = group(prof, anna, bruno, carla)
-    // Il gruppo passa all'epoca 2; poi Bruno rinnova le chiavi e Anna le impara nell'epoca 2.
-    prof.client.removeFromGroup(g, listOf(carla.code))
-    anna.client.pickup()
-    bruno.client.pickup()
-    assertEquals(2, view(anna, g).epoch)
+    val e0 = view(anna, g).epoch
+    // Carla esce: il gruppo passa all'epoca dopo; poi Bruno rinnova le chiavi e Anna le impara in quell'epoca.
+    prof.groups.remove(g, carla.mailbox)
+    sync(anna, bruno)
+    assertEquals(e0 + 1, view(anna, g).epoch)
     val oldWork: WorkKeys = bruno.client.identity().work
     bruno.client.rotateWork()
     bruno.client.groupMessage(g, msg("rinnovato"))
     assertEquals(listOf("rinnovato"), texts(anna.client.pickup()))
-    assertEquals(2, memberAt(anna, g, bruno).keysAt)
-    // Partito prima del rinnovo, chiuso con l'epoca 1 del gruppo, arrivato tardi: passa.
+    assertEquals(e0 + 1, memberAt(anna, g, bruno).keysAt)
+    // Partito prima del rinnovo, chiuso con l'epoca di prima del gruppo, arrivato tardi: passa.
     val late = GroupSigned.seal(g, bruno.mailbox, oldWork, msg("partito prima").toString(), carryKeys = false)
-    inject(server, anna, bruno.mailbox, groupPmx1(g, bruno, anna, late, epoch = 1))
+    inject(server, anna, bruno.mailbox, groupPmx1(g, bruno, anna, late, epoch = e0))
     assertEquals(listOf("partito prima"), texts(anna.client.pickup()))
     // La stessa firma vecchia chiusa con l'epoca di adesso: si scarta (il telefono rubato non scrive più).
     val now = GroupSigned.seal(g, bruno.mailbox, oldWork, msg("dal telefono rubato").toString(), carryKeys = false)
-    inject(server, anna, bruno.mailbox, groupPmx1(g, bruno, anna, now, epoch = 2))
+    inject(server, anna, bruno.mailbox, groupPmx1(g, bruno, anna, now, epoch = e0 + 1))
     val events = anna.client.pickup()
     assertTrue(events.none { it is PeopleEvent.Message })
     assertTrue(events.any { it is PeopleEvent.Detected })
@@ -229,59 +231,30 @@ class PeopleChatM44Test {
   // --- Le chiavi dei membri nello stato del gruppo ----------------------------------------------------------------------
 
   @Test
-  fun `uno stato con la chiave di un membro sostituita si scarta, e nessun messaggio di Anna falso passa`() = runBlocking {
+  fun `un atto nella fila con la chiave di un membro sostituita si scarta, e nessun messaggio di Anna falso passa`() = runBlocking {
     val server = FakePeopleServer()
     val prof = BenchPerson(server, "Prof", deviceCount = 1)
     val anna = BenchPerson(server, "Anna", deviceCount = 1)
     val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
     val g = group(prof, anna, bruno)
-    // Prof, d'accordo col server, scrive che la chiave per firmare di Anna è la sua.
-    val profSign = PampaBase64.encode(prof.client.identity().work.sign.publicKey)
-    val forged = view(prof, g).let { v -> v.copy(members = v.members.mapValues { (_, m) -> if (m.mailbox == anna.mailbox) m.copy(sign = profSign) else m }) }
-    inject(server, bruno, prof.mailbox, cdxb(prof, bruno, PeopleState.groupStateJson(forged)))
-    val events = bruno.client.pickup()
-    assertTrue(events.none { it is PeopleEvent.GroupUpdated })
-    assertTrue(events.any { it is PeopleEvent.Detected && it.what.startsWith("stato del gruppo scartato") })
+    // Prof, con uno Store modificato, scrive nella fila una rinomina dove la chiave per firmare di Anna è la sua.
+    val me = prof.client.identity()
+    val (v, f) = prof.first.groupArchive.peek { a -> a.get(g)!!.let { it.valid!! to it.f!! } }
+    val b = v.body
+    val members = b.members.map { x ->
+      if (x.mailbox != anna.mailbox) x else StateMember(x.name, x.code, x.mailbox, x.root, WorkPublic(x.work.epoch, x.work.enc, me.work.sign.publicKey, x.work.sig), x.mineral, x.n, x.m)
+    }
+    val forged = ValidState(GroupStateBody(b.group, b.f, b.r, b.p, b.ops, b.name, b.epoch, b.kc, b.ku, b.th, b.admins, b.pr, members), v.print, v.key, v.rows)
+    val built = GroupBuilder.build(forged, v.r + 1, me.mailbox, me.work, listOf(GroupGesture.Rename("Gita di Prof")))
+    prof.client.peopleApi.writeAct(GroupQueueBodies.act(f, v.r, built.body.ops.first().op, built.admins, built.pa, built.act))
+    bruno.groups.read(g)
+    assertEquals("l'atto si scarta, col suo numero", listOf("${v.r + 1}"), bruno.groups.rejected(g).map { it.substringBefore('|') })
+    assertEquals("Gita", bruno.groups.view(g)!!.name)
     assertEquals(memberAt(anna, g, anna).sign, memberAt(bruno, g, anna).sign)
     // E un messaggio «di Anna» firmato da Prof non passa.
-    val fake = GroupSigned.seal(g, anna.mailbox, prof.client.identity().work, msg("sono Anna").toString(), carryKeys = false)
+    val fake = GroupSigned.seal(g, anna.mailbox, me.work, msg("sono Anna").toString(), carryKeys = false)
     inject(server, bruno, anna.mailbox, groupPmx1(g, anna, bruno, fake))
     assertTrue(bruno.client.pickup().none { it is PeopleEvent.Message })
-  }
-
-  @Test
-  fun `uno stato gruppo senza sig si scarta intero, senza cadere`() = runBlocking {
-    val server = FakePeopleServer()
-    val prof = BenchPerson(server, "Prof", deviceCount = 1)
-    val anna = BenchPerson(server, "Anna", deviceCount = 1)
-    val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
-    val g = group(prof, anna, bruno)
-    val noSig = view(prof, g).let { v -> v.copy(name = "Gita senza firme", members = v.members.mapValues { (_, m) -> m.copy(sig = null) }) }
-    inject(server, anna, prof.mailbox, cdxb(prof, anna, PeopleState.groupStateJson(noSig)))
-    val events = anna.client.pickup()
-    assertTrue(events.none { it is PeopleEvent.GroupUpdated })
-    assertTrue(events.any { it is PeopleEvent.Detected && it.what.contains("senza la firma della radice") })
-    assertEquals("Gita", view(anna, g).name)
-    // Un gruppo nuovo, mai visto, con un membro senza sig: niente gruppo, nessuna eccezione.
-    val other = noSig.copy(id = PampaBase64.encode(ByteArray(16) { 7 }))
-    inject(server, anna, prof.mailbox, cdxb(prof, anna, PeopleState.groupStateJson(other)))
-    assertTrue(anna.client.pickup().any { it is PeopleEvent.Detected })
-    assertNull(anna.client.state.groups[other.id])
-  }
-
-  @Test
-  fun `un membro con la casella di un altro si scarta, e con lui lo stato intero`() = runBlocking {
-    val server = FakePeopleServer()
-    val prof = BenchPerson(server, "Prof", deviceCount = 1)
-    val anna = BenchPerson(server, "Anna", deviceCount = 1)
-    val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
-    val g = group(prof, anna, bruno)
-    val v = view(prof, g)
-    val forged = v.copy(members = v.members.mapValues { (_, m) -> if (m.mailbox == bruno.mailbox) m.copy(mailbox = anna.mailbox) else m })
-    inject(server, anna, prof.mailbox, cdxb(prof, anna, PeopleState.groupStateJson(forged)))
-    val events = anna.client.pickup()
-    assertTrue(events.none { it is PeopleEvent.GroupUpdated })
-    assertTrue(events.any { it is PeopleEvent.Detected })
   }
 
   @Test
@@ -292,11 +265,14 @@ class PeopleChatM44Test {
     val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
     val g = group(prof, anna, bruno)
     bruno.client.rotateWork()
-    // Prof non sa ancora del rinnovo: lo stato porta per Bruno l'epoca 1.
-    prof.client.approve(g, emptyList())
+    // Prof non sa ancora del rinnovo: la rinomina porta per Bruno l'epoca di lavoro 1.
+    prof.groups.rename(g, "Gita a Siena")
     val events = bruno.client.pickup()
+    bruno.groups.sync()
+    bruno.groups.read(g)
     assertTrue(events.none { it is PeopleEvent.Detected })
-    assertEquals(1, events.filterIsInstance<PeopleEvent.GroupUpdated>().size)
+    assertEquals("Gita a Siena", bruno.groups.view(g)!!.name)
+    assertTrue(bruno.groups.rejected(g).isEmpty())
   }
 
   @Test
@@ -306,41 +282,18 @@ class PeopleChatM44Test {
     val anna = BenchPerson(server, "Anna", deviceCount = 1)
     val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
     val g = group(prof, anna, bruno)
-    // Lo stato di Prof prima del rinnovo di Bruno: per lui porta l'epoca 1, firmata dalla sua radice.
-    val stale = view(prof, g)
     bruno.client.rotateWork()
     bruno.client.groupMessage(g, msg("chiavi nuove"))
     anna.client.pickup()
     assertEquals(2, memberAt(anna, g, bruno).workEpoch)
-    inject(server, anna, prof.mailbox, cdxb(prof, anna, PeopleState.groupStateJson(stale.copy(name = "Gita a Siena"))))
+    // Lo stato nella fila porta ancora per Bruno l'epoca 1, firmata dalla sua radice: Prof rinomina sopra quello.
+    prof.groups.rename(g, "Gita a Siena")
     val events = anna.client.pickup()
+    anna.groups.sync()
     assertTrue(events.none { it is PeopleEvent.Detected })
-    assertTrue(events.any { it is PeopleEvent.GroupUpdated })
+    assertTrue(anna.groups.rejected(g).isEmpty())
     assertEquals("il resto dello stato si applica", "Gita a Siena", view(anna, g).name)
     assertEquals("restano le chiavi più nuove", 2, memberAt(anna, g, bruno).workEpoch)
-  }
-
-  @Test
-  fun `uno stato o un fuori da una casella o una radice diverse da quelle dell'amministratore si scarta, anche a codice uguale`() = runBlocking {
-    val server = FakePeopleServer()
-    val prof = BenchPerson(server, "Prof", deviceCount = 1)
-    val anna = BenchPerson(server, "Anna", deviceCount = 1)
-    val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
-    val g = group(prof, anna, bruno)
-    // Il telefono di Anna crede che l'amministratore abbia il codice di Bruno, ma la casella e la radice di Prof: è il
-    // caso di un codice uguale (40 bit si possono cercare) con un'altra radice. Prima bastava il codice.
-    val st = anna.client.state
-    val v = st.groups.getValue(g)
-    val profEntry = v.members.values.single { it.mailbox == prof.mailbox }
-    st.groups[g] = v.copy(admin = bruno.code, members = v.members - profEntry.code + (bruno.code to profEntry.copy(code = bruno.code)))
-    anna.first.stateStore.save(st)
-    val bv = view(bruno, g)
-    inject(server, anna, bruno.mailbox, cdxb(bruno, anna, PeopleState.groupStateJson(bv.copy(name = "Gita di Bruno", epoch = bv.epoch + 1))))
-    inject(server, anna, bruno.mailbox, cdxb(bruno, anna, buildJsonObject { put("t", "fuori"); put("group", g) }))
-    val events = anna.client.pickup()
-    assertTrue(events.none { it is PeopleEvent.GroupUpdated || it is PeopleEvent.RemovedFromGroup })
-    assertEquals(2, events.count { it is PeopleEvent.Detected })
-    assertEquals("Gita", view(anna, g).name)
   }
 
   // --- Gli sconosciuti, minStore e il filtro delle buste ------------------------------------------------------------
@@ -474,6 +427,8 @@ class PeopleChatM44Test {
     // Nei gruppi la copia porta l'involucro firmato, e il tablet ci trova il contenuto vero.
     val g = group(alessio, marco)
     tablet.pickup()
+    alessio.device(1).groups.sync()
+    assertTrue("il tablet ha letto la fila del gruppo", g in alessio.device(1).groups.groups())
     val inGroup = msg("al gruppo")
     alessio.client.groupMessage(g, inGroup, copyToMyDevices = true)
     val gc = tablet.pickup().filterIsInstance<PeopleEvent.MyCopy>().single()

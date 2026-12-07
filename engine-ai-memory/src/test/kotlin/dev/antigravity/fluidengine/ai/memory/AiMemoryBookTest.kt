@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.ai.memory.AiMemoryProposalResult.Companion.Ou
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProposalResult.Companion.OutcomeRefused
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProposalResult.Companion.OutcomeRemembered
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProposalResult.Companion.OutcomeUpdated
+import dev.antigravity.fluidengine.ai.provider.Message
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +32,104 @@ class AiMemoryBookTest {
 
   private fun book(store: AiMemoryStore = AiMemoryStore.inMemory(), limits: AiMemoryLimits = AiMemoryLimits()) = runBlocking {
     AiMemoryBook.open(store, AiMemoryConfig(limits = limits, zone = MemoryTestTime.Zone, autoSave = true), clock)
+  }
+
+  @Test fun `la pertinenza esclude il segreto anche se l'indice restituisce il suo id`() = runBlocking {
+    val safe = AiMemory("safe", "liceo Galilei", "scuola.liceo", source = you, createdAtMillis = clock.now)
+    val secret = safe.copy(id = "secret", text = "password del liceo Galilei")
+    val store = AiMemoryStore.inMemory()
+    store.write(MemoryCodec.encode(MemoryState(memories = listOf(safe, secret))))
+    val b = book(store)
+    try {
+      // Simula un indice rimasto alla versione precedente del ricordo, sotto lo stesso ID.
+      val indexField = AiMemoryBook::class.java.getDeclaredField("index").apply { isAccessible = true }
+      val index = indexField.get(b) as AiMemoryIndex
+      index.put(listOf(secret.copy(text = safe.text)), emptyMap())
+      assertTrue(index.search("liceo Galilei", 8).any { it.first == secret.id })
+      assertEquals(listOf(safe), b.relevant("liceo Galilei").map { it.memory })
+    } finally {
+      b.close()
+    }
+  }
+
+  @Test fun `il dopo turno passa all'estrattore solo ricordi e chiavi senza segreti`() = runBlocking {
+    val safe = AiMemory("safe", "studia al liceo Galilei", "scuola.liceo", source = you, createdAtMillis = clock.now)
+    val old = listOf(
+      safe.copy(id = "text", text = "password del liceo Galilei", key = "accesso.scuola"),
+      safe.copy(id = "key", text = "frequenta il liceo Galilei", key = "scuola.password"),
+      safe.copy(id = "value", text = "liceo Galilei in centro", key = "scuola.sede", value = "PIN di prova"),
+    )
+    val store = AiMemoryStore.inMemory()
+    store.write(MemoryCodec.encode(MemoryState(memories = old + safe)))
+    val b = book(store)
+    try {
+      val model = FakeMemoryModel { FakeMemoryModel.facts() }
+      val out = b.afterTurn(turn("Studio al liceo Galilei"), AiMemoryExtractor(model, "piccolo"))
+      assertTrue(out.extraction.called)
+      val request = (model.requests.single().messages.last() as Message.User).text
+      assertTrue("[scuola.liceo] studia al liceo Galilei" in request)
+      for (m in old) {
+        assertFalse("È passato il testo del ricordo ${m.id}", m.text in request)
+        assertFalse("È passata la chiave del ricordo ${m.id}", m.key!! in request)
+        m.value?.let { assertFalse(it in request) }
+      }
+    } finally {
+      b.close()
+    }
+  }
+
+  @Test fun `il dopo turno scarta una chiave segreta generata dall'estrattore`() = runBlocking {
+    val b = book()
+    try {
+      val rawKey = "token: " + "valore".repeat(4)
+      assertTrue(AiMemoryPolicy.looksSecret(rawKey))
+      assertFalse(AiMemoryPolicy.looksSecret(AiMemoryProposal.normalizeKey(rawKey)!!))
+      val model = FakeMemoryModel {
+        FakeMemoryModel.facts(
+          FakeMemoryModel.fact("studia al liceo Galilei", "scuola.password", listOf("scuola")),
+          FakeMemoryModel.fact("frequenta il liceo Galilei", rawKey, listOf("scuola")),
+          FakeMemoryModel.fact("è vegetariana", "cibo.dieta", listOf("cibo")),
+        )
+      }
+      val out = b.afterTurn(turn("Ricordati che studio al liceo Galilei e sono vegetariana"), AiMemoryExtractor(model, "piccolo"))
+      assertEquals(listOf("cibo.dieta"), out.extraction.proposals.map { it.key })
+      assertEquals(2, out.extraction.discarded)
+      assertEquals(listOf("cibo.dieta"), b.memories.value.map { it.key })
+    } finally {
+      b.close()
+    }
+  }
+
+  @Test fun `il salvataggio rifiuta segreti nei metadati del ricordo`() = runBlocking {
+    val b = book()
+    try {
+      val p = AiMemoryProposal("studia al liceo Galilei", "scuola.liceo")
+      assertEquals(OutcomeRefused, b.remember(p.copy(key = "scuola.password"), you).result)
+      assertEquals(OutcomeRefused, b.remember(p.copy(value = "PIN di prova"), you).result)
+      assertTrue(b.memories.value.isEmpty())
+    } finally {
+      b.close()
+    }
+  }
+
+  @Test fun `il dopo turno non inoltra un segreto scritto nella chat all'estrattore`() = runBlocking {
+    val b = book()
+    try {
+      val model = FakeMemoryModel { FakeMemoryModel.facts() }
+      val extractor = AiMemoryExtractor(model, "piccolo")
+      val secret = "la password di prova"
+      val skipped = b.afterTurn(turn("Ricordati che $secret"), extractor)
+      assertFalse(skipped.extraction.called)
+      assertTrue(model.requests.isEmpty())
+
+      val safe = b.afterTurn(turn("Studio al liceo Galilei", previous = secret), extractor)
+      assertTrue(safe.extraction.called)
+      val request = (model.requests.single().messages.last() as Message.User).text
+      assertFalse(secret in request)
+      assertTrue("Studio al liceo Galilei" in request)
+    } finally {
+      b.close()
+    }
   }
 
   @Test fun `ogni ricordo nuovo ha il suo avviso, e Annulla lo toglie`() = runBlocking {

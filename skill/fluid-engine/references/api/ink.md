@@ -198,7 +198,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `class Ready(val sheet: FluidInkSheet) : FluidInkSheetLoad`
   - `class Failed(val error: Throwable) : FluidInkSheetLoad`
 - `@Composable fun rememberFluidInkImageSheet(uri: Uri, maxDisplaySide: Int = 2560): FluidInkSheetLoad` — Apre la foto [uri] per annotarla: la misura vera (i tratti stanno nei suoi pixel) e una copia ridotta per lo schermo, col verso giusto (EXIF, da Android 9). Fuori dal thread principale. Un indirizzo dato da un'altra app (MyCloud Gallery) si legge finche' il permesso vale: l'annotazione lo apre subito, e la consegna lo rilegge una volta alla fine.
-- `@Composable fun rememberFluidInkPdfSheet(uri: Uri): FluidInkSheetLoad` — Apre il PDF [uri] per annotarlo: le pagine in fila, disegnate quando servono. Si chiude quando esce dalla composizione.
+- `@Composable fun rememberFluidInkPdfSheet(uri: Uri): FluidInkSheetLoad` — Apre il PDF [uri] con il renderer di Android nel processo dell'app. Il foglio si chiude quando esce dalla composizione. Per annotare un PDF gia' aperto dal visore, passa la sua [FluidPageSource] all'altro overload.
+- `@Composable fun rememberFluidInkPdfSheet(source: FluidPageSource): FluidInkSheetLoad` — Annota le pagine della [source] gia' aperta, usando le sue misure e il suo renderer anche per [FluidInkExport.pdf]. Il chiamante tiene aperta la sorgente fino alla fine dell'export e la chiude quando ha finito di usarla. All'uscita dalla composizione il foglio rilascia i propri riferimenti alle pagine. Attende che il numero di pagine sia definitivo.
 
 ## `engine-ink/ink/FluidInkState.kt`
 

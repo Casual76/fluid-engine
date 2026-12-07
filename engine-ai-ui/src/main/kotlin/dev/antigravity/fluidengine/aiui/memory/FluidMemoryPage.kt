@@ -118,7 +118,7 @@ object FluidMemoryPageTags {
  * - **La revoca**: Dimentica sulla riga (e «Dimentica e non imparare più», se c'e' [FluidMemoryActions.forgetAndExclude]);
  *   sotto ogni gruppo di un'app «Dimentica quelli di ClasseViva» (con conferma) e «Non ricordare più da ClasseViva»; in
  *   fondo «Dimentica tutto» (con conferma).
- * - **«Non imparo più»** ([exclusions]): gli argomenti, le app e le fonti esclusi, ognuno con «Impara di nuovo».
+ * - **«Non imparo più»**: le [exclusions] e le app bloccate senza un gruppo di ricordi, con «Impara di nuovo».
  * - I fatti **dedotti** dai dati di un'app (il profilo della ricerca, fuso nella memoria) lo dicono nella riga, coi loro
  *   limiti («dedotto: solo dagli ultimi 30 giorni»).
  * - [memories] null vuol dire «non ancora letti»: la pagina non dice «vuota» prima di saperlo.
@@ -169,6 +169,8 @@ fun FluidMemoryPage(
     ambient = ambient,
   ) {
     val list = memories
+    val groups = FluidMemoryTexts.groups(list.orEmpty(), strings)
+    val blockedWithoutGroup = blockedApps - groups.mapNotNull { it.app }.toSet()
     if (autoSave != null) {
       item(key = "ricorda-da-solo") {
         FluidListGroup(glass = true) {
@@ -203,7 +205,7 @@ fun FluidMemoryPage(
       list.isEmpty() -> item(key = "vuota") {
         FluidInlineMessage(title = strings.emptyTitle, message = strings.emptyMessage, tone = FluidTone.Info, glass = true)
       }
-      else -> FluidMemoryTexts.groups(list, strings).forEach { group ->
+      else -> groups.forEach { group ->
         val groupKey = "gruppo-${group.app ?: group.title}"
         item(key = groupKey) { FluidSectionHeader(title = group.title) }
         // Una riga per elemento, coi pezzi del gruppo: un ricordo dimenticato esce con l'animazione della lista. Il fondo
@@ -244,7 +246,7 @@ fun FluidMemoryPage(
         }
       }
     }
-    if (exclusions.isNotEmpty()) {
+    if (exclusions.isNotEmpty() || blockedWithoutGroup.isNotEmpty()) {
       item(key = "esclusioni") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           FluidSectionHeader(title = strings.sectionExcluded)
@@ -262,6 +264,17 @@ fun FluidMemoryPage(
                 disclosure = false,
                 customActions = a11y,
                 modifier = Modifier.testTag(FluidMemoryPageTags.exclusion(index)),
+              )
+            }
+            blockedWithoutGroup.sorted().forEachIndexed { index, app ->
+              if (exclusions.isNotEmpty() || index > 0) FluidListDivider()
+              FluidListRow(
+                title = appLabel(app) ?: app,
+                subtitle = strings.include,
+                leading = { FluidIcon(FluidIcons.Apps, contentDescription = null) },
+                onClick = { actions.setAppBlocked(app, false) },
+                disclosure = false,
+                modifier = Modifier.testTag(FluidMemoryPageTags.blockApp(app)),
               )
             }
           }

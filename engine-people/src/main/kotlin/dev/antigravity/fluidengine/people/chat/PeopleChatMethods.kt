@@ -12,6 +12,7 @@ import dev.antigravity.fluidengine.people.ChatDeliveryListener
 import dev.antigravity.fluidengine.people.ChatDeliveryOutcome
 import dev.antigravity.fluidengine.people.ChatOutboxGuard
 import dev.antigravity.fluidengine.people.Contact
+import dev.antigravity.fluidengine.people.GroupInvite
 import dev.antigravity.fluidengine.people.PeopleClient
 import dev.antigravity.fluidengine.people.PeopleEvent
 import dev.antigravity.fluidengine.people.PeopleSnapshot
@@ -20,18 +21,28 @@ import dev.antigravity.fluidengine.people.PersonLockedException
 import dev.antigravity.fluidengine.people.client.EnvelopePriority
 import dev.antigravity.fluidengine.people.crypto.ChatTooLarge
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
+import dev.antigravity.fluidengine.people.crypto.PersonCard
+import dev.antigravity.fluidengine.people.groups.GroupContent
+import dev.antigravity.fluidengine.people.groups.GroupFact
+import dev.antigravity.fluidengine.people.groups.GroupLimits
+import dev.antigravity.fluidengine.people.groups.GroupView
+import dev.antigravity.fluidengine.people.groups.PeopleGroups
 import dev.antigravity.fluidengine.people.store.ChatSinkResult
 import dev.antigravity.fluidengine.people.store.PeopleChatIds
 import dev.antigravity.fluidengine.people.store.PeopleChatSink
 import java.io.IOException
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -68,6 +79,12 @@ data class PeopleChatOptions(
   /** Le versioni dei tipi dentro le buste (M-44, `v`). */
   val types: IntRange = 1..1,
   val limits: PeopleChatLimits = PeopleChatLimits(),
+  /**
+   * F8.132 · Passo 5 · **L'interruttore locale dei gruppi** (capacità `chat.groups`, M-26; Domanda 2 di Alessio: nessun
+   * flag remoto). Spento di serie, quindi spento in produzione; le prove lo accendono. Lo Store lo accende insieme a una
+   * sua versione nuova (Passo 8): allora annuncia `chat.groups` e serve i metodi `chat.group.*`.
+   */
+  val groups: Boolean = false,
 )
 
 /**
@@ -87,9 +104,11 @@ data class PeopleChatOptions(
  *   (`protocol`, `capabilities`), misurato **prima** di cambiare l'archivio;
  * - un archivio che non si apre o non si salva è `unavailable` (un esito incerto: Mail riprova).
  *
- * Annuncia solo la capacità `chat` e risponde a `chat.hello`, `chat.settings`, `chat.contacts`, `chat.pull`, `chat.ack`,
- * `chat.alert`, `chat.send`, `chat.read`, `chat.attach`, `chat.detach` e `chat.wipe.done`. Le capacità figlie (file,
- * gruppi, «sta scrivendo», sigilli, copia della Chat) restano spente: sono di altre richieste.
+ * Annuncia la capacità `chat` e risponde a `chat.hello`, `chat.settings`, `chat.contacts`, `chat.pull`, `chat.ack`,
+ * `chat.alert`, `chat.send`, `chat.read`, `chat.attach`, `chat.detach` e `chat.wipe.done`. F8.132 · Passo 5: con
+ * l'interruttore locale acceso ([PeopleChatOptions.groups]) anche `chat.groups`, coi metodi `chat.group.*`, i gruppi in
+ * `chat.contacts`, le voci `group` e i messaggi di gruppo (il motore dei gruppi si collega con [attachGroups]). Le altre
+ * capacità figlie (file, «sta scrivendo», sigilli, copia della Chat) restano spente: sono di altre richieste.
  *
  * F8.126b · **Le serrature**, sempre in quest'ordine: gli invii e le letture ([sendMutex]), poi il permesso
  * ([PeopleChatGrants.lock]), poi la serratura breve dello stato delle persone (dentro `PeopleClient`). Il gestore non
@@ -112,7 +131,8 @@ class PeopleChatMethods(
   private val probe: PeopleChatProbe = PeopleChatProbe.None,
 ) : AccountChatMethods {
 
-  override val capabilities: Set<String> = setOf(AccountChatCapabilities.CHAT)
+  override val capabilities: Set<String> =
+    if (options.groups) setOf(AccountChatCapabilities.CHAT, AccountChatCapabilities.GROUPS) else setOf(AccountChatCapabilities.CHAT)
 
   // ── La memoria: si perde quando lo Store riparte ────────────────────────────────────────────────────────────────
   @Volatile private var attachedUntil = 0L
@@ -124,6 +144,12 @@ class PeopleChatMethods(
    * lo prende anche lei, può buttare tutte le buste provvisorie che trova.
    */
   private val sendMutex = Mutex()
+
+  /**
+   * F8.132 · Passo 5 · Un `chat.group.create` alla volta (lo stesso `op` non crea due gruppi). Non è [sendMutex]: creare
+   * parla con la rete e svuota la coda, e il guardiano della coda prende [sendMutex] prima del primo svuotamento.
+   */
+  private val createMutex = Mutex()
 
   /** L'archivio già rimesso d'accordo con la coda in uscita da questo gestore (una volta per avvio e per archivio). */
   @Volatile private var reconciled: ChatBook? = null
@@ -159,6 +185,7 @@ class PeopleChatMethods(
       }
       ChatWire.WIPE_DONE, ChatWire.CHAT_WIPE_DONE -> wipeDone(r)
       in SERVED -> call(caller, method, r)
+      in GROUP_METHODS -> if (options.groups) call(caller, method, r) else refuse("unknown_method")
       else -> refuse("unknown_method")
     }
   }
@@ -191,6 +218,13 @@ class PeopleChatMethods(
         ChatWire.READ -> read(ctx, r)
         ChatWire.ATTACH -> attach(ctx, r)
         ChatWire.DETACH -> detach(ctx)
+        ChatWire.GROUP_CREATE -> groupCreate(ctx, r)
+        ChatWire.GROUP_INVITE -> groupInvite(ctx, r)
+        ChatWire.GROUP_QR -> groupQr(ctx, r)
+        ChatWire.GROUP_JOIN -> groupJoin(ctx, r)
+        ChatWire.GROUP_PENDING -> groupPending(ctx, r)
+        ChatWire.GROUP_APPROVE, ChatWire.GROUP_REMOVE, ChatWire.GROUP_ADMIN, ChatWire.GROUP_PROTECT, ChatWire.GROUP_RENAME -> groupChange(ctx, method, r)
+        ChatWire.GROUP_LEAVE -> groupLeave(ctx, r)
         else -> throw Refused("unknown_method")
       }
     } catch (x: Refused) {
@@ -423,9 +457,10 @@ class PeopleChatMethods(
    * [ChatWire.PAGE_ITEMS] persone, anche sotto il tetto: meno peso nel buffer di Android, che è diviso fra le chiamate.
    * F8.126b: dalla fotografia della rubrica ([PeopleClient.snapshot]), senza aspettare un ritiro.
    *
-   * Niente codice `PMP-`, casella, scheda o chiave: solo `pid`, nome, iniziali, minerale, verifica e blocco. I gruppi
-   * sono della capacità `chat.groups` (M-26), spenta: la lista è vuota. `how` e `notice` aspettano i valori fissati nel
-   * contratto (`domande.md`).
+   * Niente codice `PMP-`, casella, scheda o chiave: solo `pid`, nome, iniziali, minerale, verifica e blocco. `how` e
+   * `notice` aspettano i valori fissati nel contratto (`domande.md`). F8.132 · Passo 5: con `chat.groups` acceso vengono
+   * dopo le persone i gruppi in cui sono ([groupJson]), in ordine di `cid`, nella stessa fila di pagine; spenti, la lista
+   * è vuota.
    */
   private fun contacts(ctx: Ctx, r: JsonObject): JsonObject {
     val since = r["since"]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.content?.toLongOrNull() ?: throw Refused("bad_request") }
@@ -437,17 +472,25 @@ class PeopleChatMethods(
     val people = ctx.people
     val snap = people.snapshot()
     val ids = PeopleChatIds(people)
-    val entries = snap.contacts.values.filter { it.accepted }
+    val persons = snap.contacts.values.filter { it.accepted }
       .map { personJson(ids, people, snap.blocked, it) }
       .sortedBy { it.str("pid") }
+    val groups = groupsOf(people)?.let { gr -> grants.lock.withLock { groupsJson(gr, ids, people, ctx.book) } }.orEmpty()
+    // Le persone (chiave `p|pid`) e poi i gruppi (`q|cid`): una fila sola, a pagine.
+    val entries = persons.map { "p|" + it.str("pid") to it } + groups.map { "q|" + it.str("cid") to it }
     val requests = snap.requests.size
-    val digest = PampaBase64.encode(PampaCrypto.sha256(JsonArray(entries).toString().toByteArray(), "|$requests".toByteArray()))
-    val start = if (after == null) 0 else entries.indexOfFirst { it.str("pid")!! > after }.let { if (it < 0) entries.size else it }
-    val page = ArrayList<JsonObject>()
+    // Senza gruppi l'impronta è quella di prima di F8.132: `version` non cambia per chi non li usa.
+    val digest = if (groups.isEmpty()) {
+      PampaBase64.encode(PampaCrypto.sha256(JsonArray(persons).toString().toByteArray(), "|$requests".toByteArray()))
+    } else {
+      PampaBase64.encode(PampaCrypto.sha256(JsonArray(persons).toString().toByteArray(), "|$requests".toByteArray(), JsonArray(groups).toString().toByteArray()))
+    }
+    val start = if (after == null) 0 else entries.indexOfFirst { it.first > after }.let { if (it < 0) entries.size else it }
+    val page = ArrayList<Pair<String, JsonObject>>()
     var used = CONTACTS_RESERVED + PROVIDER_EXTRA
     var i = start
     while (i < entries.size && page.size < ChatWire.PAGE_ITEMS) {
-      val size = ChatWire.itemBytes(entries[i])
+      val size = ChatWire.itemBytes(entries[i].second)
       if (page.isNotEmpty() && used + size > ChatWire.REPLY_LIMIT_BYTES) break
       used += size
       page += entries[i]
@@ -468,11 +511,11 @@ class PeopleChatMethods(
       } else {
         buildJsonObject {
           put("version", b.contactsVersion)
-          put("people", JsonArray(page))
-          put("groups", JsonArray(emptyList()))
+          put("people", JsonArray(page.filter { it.first.startsWith("p|") }.map { it.second }))
+          put("groups", JsonArray(page.filter { it.first.startsWith("q|") }.map { it.second }))
           putJsonObject("requests") { put("count", requests) }
           put("more", i < entries.size)
-          if (i < entries.size) put("after", PampaBase64.encode((AFTER_PREFIX + page.last().str("pid")).toByteArray()))
+          if (i < entries.size) put("after", PampaBase64.encode((AFTER_PREFIX + page.last().first).toByteArray()))
         }
       }
     }
@@ -637,20 +680,31 @@ class PeopleChatMethods(
     val found = grants.lock.withLock { b.sends[mid] }
     if (found != null && found.hash != hash) throw Refused("mid_reused")
     val row = if (found != null && found.stage == ChatSend.PREPARING) settlePreparing(ctx, found) else found
-    if (row != null && grants.lock.withLock { row.state } != ChatSend.FAILED) {
+    // F8.132 · Passo 5 · In un gruppo Riprova vale anche dopo `partial`: riparte solo per chi non l'ha avuto.
+    if (row != null && grants.lock.withLock { !(row.state == ChatSend.FAILED || (row.group && row.state == ChatSend.PARTIAL)) }) {
       // Lo stesso invio ripetuto (una risposta persa): lo stato registrato, senza guardare la rubrica.
       return exit(ctx) { sendReply(row.state ?: ChatSend.QUEUED, row.at) }
     }
     // Un invio nuovo o Riprova: adesso la conversazione, dalla fotografia della rubrica.
     val ids = PeopleChatIds(ctx.people)
+    groupsOf(ctx.people)?.let { gr ->
+      findGroup(gr, ids, cid)?.let { (g, v) -> return sendGroup(ctx, gr, ids, g, v, cid, mid, body, hash, row) }
+    }
     val contact = conversation(ctx.people.snapshot(), ids, cid)
     val out = outgoing(ctx.people, ids, contact, body)
+    val stage = { r: ChatSend ->
+      try {
+        listOf(ctx.people.stageChat(contact.code, out.payload(r.mid, r.at), r.mid))
+      } catch (_: ChatTooLarge) {
+        throw Refused("too_large")
+      }
+    }
     return if (row == null) {
       val fresh = ChatSend(mid, cid, contact.card.mailbox, hash, host.now())
-      queue(ctx, fresh, contact, out, prepare = { b.sends[mid] = fresh }, undo = { b.sends.remove(mid) })
+      queue(ctx, fresh, { stage(fresh) }, prepare = { b.sends[mid] = fresh }, undo = { b.sends.remove(mid) })
     } else {
       val undo = grants.lock.withLock { row.snapshot() }
-      queue(ctx, row, contact, out, prepare = { row.reopen() }, undo = undo)
+      queue(ctx, row, { stage(row) }, prepare = { row.reopen() }, undo = undo)
     }
   }
 
@@ -682,7 +736,7 @@ class PeopleChatMethods(
    * vada storta prima (un permesso cambiato, un salvataggio che non riesce, una chiamata interrotta), la pulizia gira
    * comunque ([NonCancellable]): la busta provvisoria se ne va e [undo] rimette la riga com'era.
    */
-  private suspend fun queue(ctx: Ctx, row: ChatSend, contact: Contact, out: Outgoing, prepare: () -> Unit, undo: () -> Unit): JsonObject {
+  private suspend fun queue(ctx: Ctx, row: ChatSend, stage: () -> List<String>, prepare: () -> Unit, undo: () -> Unit): JsonObject {
     val b = ctx.book
     guarded(ctx) {
       prepare()
@@ -693,14 +747,12 @@ class PeopleChatMethods(
     var notify = emptyList<String>()
     val reply = try {
       probe.at(ctx.method, PeopleChatPoint.SEND_PREPARED)
-      staged += try {
-        ctx.people.stageChat(contact.code, out.payload(row.mid, row.at), row.mid)
-      } catch (_: ChatTooLarge) {
-        throw Refused("too_large")
-      }
+      staged += stage()
       probe.at(ctx.method, PeopleChatPoint.SEND_OUTBOX)
       exit(ctx) {
         row.stage = ChatSend.QUEUED
+        // F8.132 · Un gruppo: lo stato si rifà dai destinatari (senza nessun altro nel gruppo è subito `sent`).
+        if (row.group) row.settleGroup(host.now())
         // Un esito arrivato mentre la riga era in preparazione si dice adesso.
         val emitted = emitStatuses(b, listOf(row), host.now())
         archive.save(b)
@@ -734,7 +786,7 @@ class PeopleChatMethods(
           undo()
           archive.save(ctx.book)
         } else if (row.finalAt == null && row.mid !in ctx.people.chatOutbox()) {
-          row.settle(ChatSend.FAILED, "lost", host.now())
+          lose(row, host.now())
           if (emitStatuses(ctx.book, listOf(row), host.now())) notify = notifiable(ctx.who)
           archive.save(ctx.book)
         }
@@ -895,6 +947,11 @@ class PeopleChatMethods(
         put("state", state)
         if (state != ChatSend.SENT) s.reason?.let { put("reason", it) }
         if (state == ChatSend.WAITING) s.until?.let { put("until", it) }
+        // F8.132 · Passo 5 · In un gruppo, i numeri per destinatario (§ 1.6): chi è tolto non conta.
+        if (s.group) {
+          val c = s.counts()
+          putJsonObject("to") { put("total", c[0]); put("accepted", c[1]); put("waiting", c[2]); put("failed", c[3]) }
+        }
       }, null, now, options.limits)
       wrote = true
     }
@@ -967,6 +1024,9 @@ class PeopleChatMethods(
     val staged = people.stagedChat()
     // Solo le buste spedibili: le provvisorie si tolgono dopo l'archivio (F8.126c).
     val outbox = people.chatOutbox()
+    // F8.132b · Neon M6: in un gruppo, per destinatario. F8.132e · Sol C3: con le buste date per perse viste insieme.
+    val (outboxTo, seenLost) = people.chatOutboxAndLost()
+    val gr = groupsOf(people)
     var notify = emptyList<String>()
     val drop = grants.lock.withLock {
       val (who, b) = bookFor(people) ?: return false
@@ -989,13 +1049,36 @@ class PeopleChatMethods(
         }
         if (s.finalAt != null) {
           if (queued) drop += s.mid
-        } else if (!queued) {
-          s.settle(ChatSend.FAILED, "lost", now)
+        } else if (!queued && s.rcpt == null) {
+          lose(s, now)
+        } else {
+          // F8.132b · Neon M6: un destinatario ancora in attesa senza la sua busta: annullato se non è più nel gruppo,
+          // altrimenti `failed` con `lost` (Mail può fare Riprova). F8.132c · Sol M6a: anche quando è sparita l'ultima
+          // busta dell'invio, e con il gruppo tolto (sono uscito, o tolto) tutte le consegne in attesa si annullano.
+          val rc = s.rcpt
+          if (rc != null) {
+            val left = outboxTo[s.mid].orEmpty()
+            val view = gr?.view(s.to)
+            val out = view?.removed == true
+            val inside = view?.takeIf { !it.removed }?.members?.mapTo(HashSet()) { it.mailbox }
+            var cut = false
+            for (x in rc.values) {
+              if ((x.phase != ChatRcpt.PENDING && x.phase != ChatRcpt.WAITING) || x.to in left) continue
+              x.phase = if (out || (inside != null && x.to !in inside)) ChatRcpt.CANCELLED else ChatRcpt.FAILED
+              x.reason = if (x.phase == ChatRcpt.FAILED) "lost" else null
+              x.until = null
+              cut = true
+            }
+            if (cut) s.settleGroup(now)
+          }
         }
       }
       drop += outbox - b.sends.keys
       if (emitStatuses(b, b.sends.values, now)) notify = notifiable(who)
       archive.save(b)
+      // F8.132e · Sol C3, Neon § 3: le buste perse viste qui sono chiuse e salvate; escono prima che Riprova (che aspetta
+      // [sendMutex]) possa riaprire i loro destinatari, così nessun drenaggio dopo le segnala di nuovo.
+      people.dropLostGroup(seenLost)
       drop
     }
     people.dropStaged(staged)
@@ -1018,6 +1101,17 @@ class PeopleChatMethods(
       var changed = b.expire(now, options.limits)
       val touched = ArrayList<ChatSend>()
       for (o in outcomes) {
+        val g = b.sends[o.mid]?.takeIf { it.group }
+        if (g != null) {
+          // F8.132e · Sol C3, Neon § 3: un vecchio `lost` non chiude Riprova, né a metà (la riga in preparazione) né dopo
+          // (la busta nuova già in coda). Serrature nell'ordine solito: il permesso, poi la serratura breve del cliente.
+          if (o.state == ChatDeliveryOutcome.State.FAILED && o.reason == "lost" && (g.stage == ChatSend.PREPARING || people.hasQueuedChat(o.mid, o.to))) continue
+          if (deliveredTo(g, o, now)) {
+            touched += g
+            changed = true
+          }
+          continue
+        }
         val s = b.sends[o.mid]?.takeIf { it.to == o.to && it.finalAt == null } ?: continue
         when (o.state) {
           ChatDeliveryOutcome.State.SENT -> s.settle(ChatSend.SENT, null, now)
@@ -1065,7 +1159,7 @@ class PeopleChatMethods(
   }
 
   private fun receive(people: PeopleClient, e: PeopleEvent.Message): ChatSinkResult {
-    if (e.group != null) return ChatSinkResult.SKIPPED
+    if (e.group != null) return receiveGroup(people, e)
     val contact = people.contact(e.code)?.takeIf { it.accepted } ?: return ChatSinkResult.SKIPPED
     val p = e.payload
     return when (val type = ChatTypes.typeOf(p)) {
@@ -1166,7 +1260,8 @@ class PeopleChatMethods(
     else -> ChatSinkResult.SKIPPED
   }
 
-  private class Arrival(val cid: String?, val kind: String, val notify: Boolean, val fields: JsonObject, val at: Long?)
+  /** [hold]: F8.132 · Passo 6 · il gruppo da cui sono tolto da confermare: la voce si tiene da parte, senza avvisi. */
+  private class Arrival(val cid: String?, val kind: String, val notify: Boolean, val fields: JsonObject, val at: Long?, val hold: String? = null)
 
   /**
    * F8.126c · Il contatto c'è ancora, accettato e non bloccato: l'ultimo controllo prima di scrivere, sullo stato delle
@@ -1212,10 +1307,12 @@ class PeopleChatMethods(
         fun write() {
           b.expire(now, options.limits)
           b.seen[key] = now
-          b.enqueue(a.kind, a.cid, a.notify, a.fields, a.at, now, options.limits)
+          val h = a.hold
+          if (h != null) b.hold(h, ChatBook.Held(a.kind, a.cid, a.notify, a.fields, a.at)) else b.enqueue(a.kind, a.cid, a.notify, a.fields, a.at, now, options.limits)
           archive.save(b)
         }
         if (still == null) write() else if (!people.holding { st -> still(st).also { ok -> if (ok) write() } }) return@withLock ChatSinkResult.SKIPPED
+        if (a.hold != null) return@withLock ChatSinkResult.STORE
         notify = notifiable(who)
         if (notify.isEmpty()) ChatSinkResult.STORE else ChatSinkResult.MAIL
       }
@@ -1397,6 +1494,792 @@ class PeopleChatMethods(
     archive.open(s.who, persona).items.size
   }
 
+  // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+  // I gruppi (capacità `chat.groups`, M-26) · F8.132 Passo 5
+  // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+  /** Il motore dei gruppi di ogni cliente delle persone ([attachGroups]). */
+  private val groupEngines: MutableMap<PeopleClient, PeopleGroups> = Collections.synchronizedMap(WeakHashMap())
+
+  /**
+   * F8.132 · Passo 5 · **Collega il motore dei gruppi** [groups] al cliente [people] (lo Store li crea insieme, e chiama
+   * anche [attach]). Senza, o con l'interruttore spento ([PeopleChatOptions.groups]), i metodi `chat.group.*` sono
+   * `unavailable` e i messaggi di gruppo restano fuori dalla coda di Mail. Dopo ogni giro del motore (le note ritirate,
+   * i gesti, le letture della fila) lo Store chiama [groupsChanged].
+   */
+  fun attachGroups(people: PeopleClient, groups: PeopleGroups) {
+    groupEngines[people] = groups
+  }
+
+  private fun groupsOf(people: PeopleClient): PeopleGroups? = if (options.groups) groupEngines[people] else null
+
+  private fun engine(ctx: Ctx): PeopleGroups = groupsOf(ctx.people) ?: throw Refused("unavailable")
+
+  /** Il `pid` di una radice in base64, come la tengono i membri del gruppo. */
+  private fun pidOf(ids: PeopleChatIds, root: String): String = ids.pid(PampaBase64.decode(root))
+
+  /** Il gruppo di [cid] in cui sono (un atto valido, non tolto): l'id del motore e la sua vista, o `null`. */
+  private fun findGroup(gr: PeopleGroups, ids: PeopleChatIds, cid: String): Pair<String, GroupView>? {
+    for (g in gr.groups()) {
+      if (ids.groupCid(g) != cid) continue
+      val v = gr.view(g)?.takeIf { it.r > 0 && !it.removed } ?: return null
+      return g to v
+    }
+    return null
+  }
+
+  private fun activeGroup(gr: PeopleGroups, ids: PeopleChatIds, cid: String): Pair<String, GroupView> =
+    findGroup(gr, ids, cid) ?: throw Refused("unknown_conversation")
+
+  /** I gruppi della rubrica di Mail (§ 1.5), in ordine di `cid`. Dentro la serratura del permesso. */
+  private fun groupsJson(gr: PeopleGroups, ids: PeopleChatIds, people: PeopleClient, b: ChatBook): List<JsonObject> {
+    val me = people.identity().mailbox
+    val names = people.snapshot().contacts.values.filter { it.accepted }.associate { it.card.mailbox to it.name }
+    val now = host.now()
+    // F8.132 · Passo 6 · Anche i gruppi da cui sono tolto da confermare, con `removed` e `until` (§ 1.5, § 3.8 punto 9).
+    return gr.listed().mapNotNull { g -> gr.view(g)?.takeIf { it.r > 0 && (!it.removed || it.removedUntil != null) }?.let { groupJson(gr, ids, g, it, me, names, b, now) } }
+      .sortedBy { it.str("cid") }
+  }
+
+  /**
+   * Un gruppo per Mail: `cid`, nome, amministratori e protetto (`pid`), i membri io escluso in ordine d'ingresso (nome,
+   * minerale, da quando, `gone`), `rev`, `iAdmin`, `managing` e, quando lo Store ha smesso di scrivere, `writing`.
+   */
+  private fun groupJson(gr: PeopleGroups, ids: PeopleChatIds, g: String, v: GroupView, me: String, names: Map<String, String>, b: ChatBook, now: Long): JsonObject {
+    val pids = v.members.associate { it.mailbox to pidOf(ids, it.root) }
+    return buildJsonObject {
+      put("cid", ids.groupCid(g))
+      put("name", v.name)
+      putJsonArray("admins") { for (a in v.admins) pids[a]?.let { add(JsonPrimitive(it)) } }
+      v.pr?.let { pids[it] }?.let { put("protected", it) }
+      putJsonArray("members") {
+        for (m in v.members.sortedBy { it.n }) {
+          if (m.mailbox == me) continue
+          add(
+            buildJsonObject {
+              put("pid", pids.getValue(m.mailbox))
+              put("name", names[m.mailbox] ?: m.name)
+              if (m.mineral.isNotEmpty()) put("mineral", m.mineral)
+              put("since", m.since)
+              // F8.132 · Passo 6 · `gone`: la casella vista chiusa in due giorni diversi (§ 3.8 punto 4 bis).
+              if (gr.isGone(m.mailbox)) put("gone", true)
+            },
+          )
+        }
+      }
+      put("rev", v.rev)
+      put("iAdmin", me in v.admins)
+      put("managing", managingJson(v))
+      writingJson(v, pids)?.let { put("writing", it) }
+      v.removedUntil?.let { u -> putJsonObject("removed") { put("until", b.groupUntil[g] ?: hostTime(gr, u, now)) } }
+    }
+  }
+
+  /** F8.132 · Passo 6 · Un'ora del motore dei gruppi nell'ora dello Store (le due vanno insieme; nelle prove no). */
+  private fun hostTime(gr: PeopleGroups, t: Long, now: Long): Long = t - gr.now() + now
+
+  /**
+   * `managing` (§ 1.5): il mio ingresso da confermare è `waiting` con `confirm`; `since` solo dove il contratto lo chiede
+   * (`admins`, e `sync` della Domanda 1). Uno stato che il contratto non conosce si dice `ok`.
+   */
+  private fun managingJson(v: GroupView): JsonObject = buildJsonObject {
+    if (v.toConfirm) {
+      put("state", "waiting")
+      put("why", "confirm")
+      return@buildJsonObject
+    }
+    val state = v.managing.takeIf { it in MANAGING_STATES } ?: "ok"
+    put("state", state)
+    if (state == "ok") return@buildJsonObject
+    val why = v.why?.takeIf { it in MANAGING_WHY }
+    val since = v.managingSince
+    if ((why == "sync" || why == "admins") && since != null) put("since", since)
+    why?.let { put("why", it) }
+  }
+
+  /**
+   * F8.132 · Domanda 1 · `writing`: lo Store ha smesso di scrivere nel gruppo. La fila chiusa è `stopped` con
+   * `read_only`; il mio ingresso da confermare è `paused` con `join` e chi conferma (`who`). `null` quando scrive.
+   */
+  private fun writingJson(v: GroupView, pids: Map<String, String>): JsonObject? = when {
+    // F8.132 · Passo 7 · Anche la via (B) che non passa: il gruppo si legge soltanto (§ 3.8 punto 17 bis).
+    v.closed || v.readOnly -> buildJsonObject { put("state", "stopped"); put("why", "read_only") }
+    v.toConfirm -> buildJsonObject {
+      put("state", "paused")
+      put("why", "join")
+      v.confirmBy?.let { pids[it] }?.let { put("who", it) }
+      // F8.132b · Neon M7: da quando aspetta.
+      v.confirmSince?.let { put("since", it) }
+    }
+    // F8.132 · Passo 7 · Da confermare con la via (B), uno `scartato` o lo `st` di un compagno mi hanno fermato. F8.132b ·
+    // Sol B2, Neon B3: anche la ripresa in sospeso (da qui non parte niente finché non arrivano i pacchetti).
+    v.writingPaused || v.syncing -> buildJsonObject { put("state", "paused"); put("why", "confirm") }
+    else -> null
+  }
+
+  /**
+   * `chat.group.create` (§ 1.5): il gruppo nuovo, di cui sono l'unico membro, amministratore e protetto. Lo stesso `op`
+   * col nome uguale ridà lo stesso `cid`, con un nome diverso è `bad_request`. È il solo metodo della Chat che parla con
+   * la rete dentro la chiamata: il motore fa nascere la fila subito, e senza rete il primo atto aspetta nell'archivio e
+   * riparte uguale.
+   */
+  private suspend fun groupCreate(ctx: Ctx, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val op = r.str("op")?.takeIf(ChatTypes::isMid) ?: throw Refused("bad_request")
+    val name = r.str("name")?.takeIf { it.isNotBlank() && it.length <= GROUP_NAME_MAX } ?: throw Refused("bad_request")
+    val hash = opHash(ChatWire.GROUP_CREATE, r)
+    val b = ctx.book
+    return createMutex.withLock {
+      val known = grants.lock.withLock { b.groupOps[op] }
+      if (known != null) {
+        if (known.method != ChatWire.GROUP_CREATE || known.hash != hash) throw Refused("bad_request")
+        if (known.state != ChatBook.GroupOpRow.PENDING) return@withLock exit(ctx) { buildJsonObject { put("cid", known.cid) } }
+        // F8.132b · Sol B5: la creazione salvata e non finita riparte con lo stesso gruppo (il suo id è nella riga).
+        val g = known.gestures.firstOrNull() ?: throw Refused("unavailable")
+        gr.create(name, g)
+        return@withLock exit(ctx) {
+          known.state = ChatBook.GroupOpRow.DONE
+          archive.save(b)
+          buildJsonObject { put("cid", known.cid) }
+        }
+      }
+      // F8.132b · Sol B5: l'id del gruppo si sceglie e si salva con l'`op` **prima** di crearlo: lo stesso `op` ripetuto
+      // dopo una risposta persa, o dopo un errore a metà, ritrova lo stesso gruppo.
+      val g = gr.newGroupId()
+      val cid = PeopleChatIds(ctx.people).groupCid(g)
+      val row = ChatBook.GroupOpRow(op, ChatWire.GROUP_CREATE, hash, cid, listOf(g), host.now(), ChatBook.GroupOpRow.PENDING)
+      gr.withGroup(g) {
+        exit(ctx) {
+          b.groupOps[op] = row
+          trimOps(b)
+          archive.save(b)
+        }
+      }
+      gr.create(name, g)
+      exit(ctx) {
+        row.state = ChatBook.GroupOpRow.DONE
+        archive.save(b)
+        buildJsonObject { put("cid", cid) }
+      }
+    }
+  }
+
+  /** `chat.group.invite`: un `invito-gruppo` a ogni contatto di [r] che non è già nel gruppo. Solo un amministratore. */
+  private suspend fun groupInvite(ctx: Ctx, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val cid = r.str("cid") ?: throw Refused("bad_request")
+    val pids = r.stringList("pids") ?: throw Refused("bad_request")
+    val ids = PeopleChatIds(ctx.people)
+    val (g, v) = activeGroup(gr, ids, cid)
+    val contacts = pids.map { ids.personForPid(it)?.takeIf { c -> c.accepted } ?: throw Refused("bad_request") }
+    if (ctx.people.identity().mailbox !in v.admins) throw Refused("not_admin")
+    // F8.132b · Sol B5, Neon M2: gli inviti si fanno al punto d'uscita, con la serratura del gruppo presa.
+    gr.withGroup(g) {
+      exit(ctx) {
+        for (c in contacts.distinctBy { it.code }) if (v.members.none { it.mailbox == c.card.mailbox }) gr.inviteContactLocked(g, c.code)
+      }
+    }
+    host.groupsDue()
+    return JsonObject(emptyMap())
+  }
+
+  /** `chat.group.qr`: il QR del gruppo (24 ore, 100 ingressi), opaco per Mail. Solo un amministratore. */
+  private suspend fun groupQr(ctx: Ctx, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val cid = r.str("cid") ?: throw Refused("bad_request")
+    val (g, v) = activeGroup(gr, PeopleChatIds(ctx.people), cid)
+    if (ctx.people.identity().mailbox !in v.admins) throw Refused("not_admin")
+    val invite = gr.withGroup(g) { exit(ctx) { gr.qrLocked(g) } }
+    host.groupsDue()
+    return buildJsonObject { put("qr", qrText(invite)) }
+  }
+
+  /**
+   * `chat.group.join`: chiedo di entrare con un QR inquadrato ([qrText]) o con l'invito di un contatto (`invite`, l'id
+   * opaco dell'`invito-gruppo`). Un QR che non si legge è `bad_request`, un invito che non c'è `unknown_conversation`;
+   * in un gruppo dove sono già non succede niente.
+   */
+  private suspend fun groupJoin(ctx: Ctx, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val qr = r.str("qr")
+    val invite = r.str("invite")
+    if (qr == null && invite == null) throw Refused("bad_request")
+    if (qr != null) {
+      val inv = qrInvite(qr) ?: throw Refused("bad_request")
+      gr.withGroup(inv.group) { exit(ctx) { if (inv.group !in gr.groups()) gr.joinLocked(inv) } }
+    } else {
+      val ids = PeopleChatIds(ctx.people)
+      val g = gr.invitations().firstOrNull { inviteId(ids, it.group) == invite }?.group ?: throw Refused("unknown_conversation")
+      gr.withGroup(g) { exit(ctx) { gr.acceptInviteLocked(g) } }
+    }
+    host.groupsDue()
+    return buildJsonObject { put("state", "asked") }
+  }
+
+  /** `chat.group.pending`: chi ha chiesto di entrare col QR, a pagine di [PENDING_PAGE] in ordine d'arrivo. */
+  private fun groupPending(ctx: Ctx, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val cid = r.str("cid") ?: throw Refused("bad_request")
+    val after = r["after"]?.let { a ->
+      val text = (a as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw Refused("bad_request")
+      runCatching { PampaBase64.decode(text).decodeToString() }.getOrNull()?.takeIf { it.startsWith(PENDING_PREFIX) }?.removePrefix(PENDING_PREFIX)
+        ?: throw Refused("bad_request")
+    }
+    val (g, _) = activeGroup(gr, PeopleChatIds(ctx.people), cid)
+    val all = gr.asks(g).map { (q, at) ->
+      at.toString().padStart(20, '0') + "|" + q.m to buildJsonObject {
+        put("joinId", q.m)
+        put("name", q.name)
+        if (q.mineral.isNotEmpty()) put("mineral", q.mineral)
+        put("at", at)
+      }
+    }.sortedBy { it.first }
+    val start = if (after == null) 0 else all.indexOfFirst { it.first > after }.let { if (it < 0) all.size else it }
+    val page = all.drop(start).take(PENDING_PAGE)
+    val more = start + page.size < all.size
+    return exit(ctx) {
+      buildJsonObject {
+        putJsonArray("joins") { page.forEach { add(it.second) } }
+        put("more", more)
+        if (more) put("after", PampaBase64.encode((PENDING_PREFIX + page.last().first).toByteArray()))
+      }
+    }
+  }
+
+  /**
+   * I gesti di gestione (§ 1.5, F8.125): `approve`, `remove`, `admin`, `protect`, `rename`. **Non aspettano la rete**: lo
+   * stesso `op` col corpo uguale ridà lo stato (`done` o `pending`), con un corpo diverso è `bad_request`; poi i «no»
+   * che lo Store sa subito (`not_admin`, `protected`, `too_many`, `last_admin`, `bad_request`); un gesto che non cambia
+   * niente è subito `done`, senza voci; altrimenti i gesti entrano nel motore dei gruppi (che li fa partire al suo
+   * giro) e al punto d'uscita l'`op` si ricorda con la voce `pending`. Il fatto con `op` e poi `done` o `refused` li
+   * scrive [groupsChanged].
+   */
+  private suspend fun groupChange(ctx: Ctx, method: String, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val cid = r.str("cid") ?: throw Refused("bad_request")
+    val op = r.str("op")?.takeIf(ChatTypes::isMid) ?: throw Refused("bad_request")
+    val hash = opHash(method, r)
+    val b = ctx.book
+    val known = grants.lock.withLock { b.groupOps[op] }
+    if (known != null) {
+      if (known.method != method || known.hash != hash) throw Refused("bad_request")
+      return exit(ctx) { changeReply(if (known.state == ChatBook.GroupOpRow.DONE) ChatBook.GroupOpRow.DONE else ChatBook.GroupOpRow.PENDING) }
+    }
+    val ids = PeopleChatIds(ctx.people)
+    val (g, v) = activeGroup(gr, ids, cid)
+    val me = ctx.people.identity()
+    val myPid = ids.pid(me.card.root)
+    val byPid = v.members.associate { pidOf(ids, it.root) to it.mailbox } + mapOf(myPid to me.mailbox, ChatRef.ME to me.mailbox)
+    val admin = me.mailbox in v.admins
+    val intents: List<JsonObject> = when (method) {
+      ChatWire.GROUP_APPROVE -> {
+        val joinIds = r.stringList("joinIds") ?: throw Refused("bad_request")
+        if (!admin) throw Refused("not_admin")
+        val asked = gr.requests(g).mapTo(HashSet()) { it.m }
+        joinIds.distinct().filter { it in asked }.chunked(PeopleGroups.JOIN_BATCH).map { chunk ->
+          buildJsonObject { put("t", PeopleGroups.ENTRA); putJsonArray("ms") { chunk.forEach { add(JsonPrimitive(it)) } } }
+        }
+      }
+      ChatWire.GROUP_REMOVE -> {
+        val pids = r.stringList("pids") ?: throw Refused("bad_request")
+        if (!admin) throw Refused("not_admin")
+        val targets = pids.mapNotNull { byPid[it] }.distinct()
+        if (me.mailbox in targets) throw Refused("bad_request")
+        if (v.pr != null && v.pr in targets) throw Refused("protected")
+        targets.map { gr.target(g, PeopleGroups.TOGLI, it) }
+      }
+      ChatWire.GROUP_ADMIN -> {
+        val pid = r.str("pid") ?: throw Refused("bad_request")
+        val on = r.boolField("on") ?: throw Refused("bad_request")
+        if (!admin) throw Refused("not_admin")
+        val target = byPid[pid] ?: throw Refused("bad_request")
+        if (on) {
+          if (target !in v.admins && v.admins.size >= GroupLimits.ADMINS) throw Refused("too_many")
+        } else if (target in v.admins) {
+          if (target == v.pr && target != me.mailbox) throw Refused("protected")
+          // § 3.8 punto 10: chi rinuncia non lascia solo amministratori `gone` (due giorni diversi).
+          val active = v.admins.filter { it != target && !gr.isGone(it) }
+          if (active.isEmpty()) throw Refused("last_admin")
+        }
+        if ((target in v.admins) == on) emptyList() else listOf(gr.target(g, if (on) PeopleGroups.NOMINA else PeopleGroups.RUOLO_VIA, target))
+      }
+      ChatWire.GROUP_PROTECT -> {
+        val e = r["pid"] ?: throw Refused("bad_request")
+        val pid = if (e is JsonNull) null else (e as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw Refused("bad_request")
+        if (!admin) throw Refused("not_admin")
+        if (v.pr != me.mailbox) throw Refused("protected")
+        val target = pid?.let { byPid[it] ?: throw Refused("bad_request") }
+        if (target != null && target !in v.admins) throw Refused("bad_request")
+        when {
+          target == v.pr -> emptyList()
+          target == null -> listOf(buildJsonObject { put("t", PeopleGroups.PROTEZIONE) })
+          else -> listOf(gr.target(g, PeopleGroups.PROTEZIONE, target))
+        }
+      }
+      else -> {
+        val name = r.str("name")?.takeIf { it.isNotBlank() && it.length <= GROUP_NAME_MAX } ?: throw Refused("bad_request")
+        if (!admin) throw Refused("not_admin")
+        if (name == v.name) emptyList() else listOf(buildJsonObject { put("t", PeopleGroups.NOME); put("name", name) })
+      }
+    }
+    if (intents.isEmpty()) {
+      return exit(ctx) {
+        // F8.132c · Sol B5: un'altra chiamata con lo stesso `op` può aver scritto prima di me (ricontrollo al punto d'uscita).
+        opKnown(b, op, method, hash)?.let { return@exit it }
+        b.groupOps[op] = ChatBook.GroupOpRow(op, method, hash, cid, emptyList(), host.now(), ChatBook.GroupOpRow.DONE)
+        trimOps(b)
+        archive.save(b)
+        changeReply(ChatBook.GroupOpRow.DONE)
+      }
+    }
+    var notify = emptyList<String>()
+    // F8.132b · Sol B5, Neon M2: i gesti entrano fermi **dentro** il punto d'uscita, con la serratura del gruppo presa (il
+    // motore non li può far partire); l'`op` si salva coi loro id, e solo dopo si liberano. Se qualcosa cade prima, i gesti
+    // se ne vanno: Mail ripete lo stesso `op`.
+    val reply = gr.withGroup(g) {
+      exit(ctx) {
+        // F8.132c · Sol B5: lo stesso `op` arrivato due volte insieme (le due chiamate hanno letto «non c'è» prima della
+        // serratura): qui, dove si decide di scrivere, la seconda trova la prima e non registra altri gesti.
+        opKnown(b, op, method, hash)?.let { return@exit it }
+        val gestures = ArrayList<String>()
+        try {
+          gestures += gr.stageGestures(g, intents)
+          val now = host.now()
+          b.groupOps[op] = ChatBook.GroupOpRow(op, method, hash, cid, gestures.toList(), now)
+          trimOps(b)
+          b.enqueue(ChatWire.Kind.GROUP, cid, false, buildJsonObject { put("event", ChatWire.GroupEvent.PENDING); put("rev", v.rev); put("op", op) }, null, now, options.limits)
+          archive.save(b)
+        } catch (x: Throwable) {
+          for (id in gestures) runCatching { gr.dropGesture(g, id) }
+          throw x
+        }
+        gr.release(g, gestures)
+        notify = notifiable(ctx.who)
+        changeReply(ChatBook.GroupOpRow.PENDING)
+      }
+    }
+    host.groupsDue()
+    for (p in notify) host.notify(p, ChatWire.What.CHAT)
+    return reply
+  }
+
+  /**
+   * F8.132c · Sol B5 · Dentro il punto d'uscita (la serratura del permesso presa): l'`op` già scritto da un'altra chiamata.
+   * Con lo stesso metodo e la stessa impronta ridà lo stato (`done` o `pending`), con un corpo diverso è `bad_request`;
+   * `null` se l'`op` non c'è ancora.
+   */
+  private fun opKnown(b: ChatBook, op: String, method: String, hash: String): JsonObject? {
+    val row = b.groupOps[op] ?: return null
+    if (row.method != method || row.hash != hash) throw Refused("bad_request")
+    return changeReply(if (row.state == ChatBook.GroupOpRow.DONE) ChatBook.GroupOpRow.DONE else ChatBook.GroupOpRow.PENDING)
+  }
+
+  /**
+   * F8.132 · Passo 6 · `chat.group.leave` (§ 1.5; § 3.8 punti 9 e 10): esco. Il successore (`successor`, il `pid` di un
+   * membro) vale per «Nomina e passa» e per l'ultimo amministratore; un `pid` che non è nel gruppo è `bad_request`. Il
+   * punto d'uscita è il segno nel motore: da lì la voce `left`, e il gruppo esce dalla rubrica di Mail. L'atto (da
+   * amministratore) parte al giro del motore, come gli altri gesti.
+   */
+  private suspend fun groupLeave(ctx: Ctx, r: JsonObject): JsonObject {
+    val gr = engine(ctx)
+    val cid = r.str("cid") ?: throw Refused("bad_request")
+    val ids = PeopleChatIds(ctx.people)
+    val (g, v) = activeGroup(gr, ids, cid)
+    val me = ctx.people.identity().mailbox
+    val successor = r["successor"]?.let { e ->
+      val pid = (e as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw Refused("bad_request")
+      v.members.firstOrNull { it.mailbox != me && pidOf(ids, it.root) == pid }?.mailbox ?: throw Refused("bad_request")
+    }
+    // F8.132b · Sol B5, Neon M2: il segno d'uscita si scrive al punto d'uscita, con la serratura del gruppo presa.
+    try {
+      gr.withGroup(g) { exit(ctx) { gr.leaveLocked(g, successor) } }
+    } catch (_: IllegalStateException) {
+      throw Refused("unknown_conversation")
+    }
+    host.groupsDue()
+    groupsChanged(ctx.people)
+    return buildJsonObject { }
+  }
+
+  /**
+   * F8.132 · Passo 6 · **Prima dell'eliminazione dell'account e di «Ricomincia»** (§ 3.8 punto 10): lo Store esce da
+   * tutti i gruppi (gli atti dove amministra, `esco` dove è membro) e riprova fino a un minuto. Ridà quanti gruppi restano
+   * da chiudere: 0 vuol dire fatto; altrimenti la conferma dice «Non riesco a uscire adesso dai tuoi N gruppi», con
+   * **Aspetta** ed **Elimina lo stesso**. Le voci `left` vanno nella coda di Mail.
+   */
+  suspend fun leaveAllGroups(people: PeopleClient, timeoutMs: Long = PeopleGroups.LEAVE_ALL_MS): Int {
+    val gr = groupsOf(people) ?: return 0
+    val open = gr.leaveAll(timeoutMs)
+    groupsChanged(people)
+    return open
+  }
+
+  private fun changeReply(state: String): JsonObject = buildJsonObject { put("state", state) }
+
+  /** L'impronta di un gesto di Mail: il metodo e il corpo senza `g` e `op`, in forma canonica. */
+  private fun opHash(method: String, r: JsonObject): String =
+    PampaBase64.encode(PampaCrypto.sha256("$method|${canonical(JsonObject(r - "g" - "op"))}".toByteArray()))
+
+  private fun trimOps(b: ChatBook) {
+    while (b.groupOps.size > GROUP_OPS_MAX) b.groupOps.remove(b.groupOps.keys.first())
+  }
+
+  /** Il testo del QR per Mail: l'invito del motore, in base64 classica (niente codici `PMP-` in chiaro). */
+  private fun qrText(invite: GroupInvite): String {
+    val o = buildJsonObject {
+      put("g", invite.group)
+      put("t", invite.token)
+      put("c", invite.admin.toJson())
+    }
+    return QR_PREFIX + java.util.Base64.getEncoder().encodeToString(o.toString().toByteArray())
+  }
+
+  private fun qrInvite(text: String): GroupInvite? = runCatching {
+    require(text.startsWith(QR_PREFIX))
+    val o = Json.parseToJsonElement(java.util.Base64.getDecoder().decode(text.removePrefix(QR_PREFIX)).decodeToString()) as JsonObject
+    GroupInvite(o.str("g")!!, o.str("t")!!, PersonCard.fromJson(o["c"] as JsonObject))
+  }.getOrNull()
+
+  /** L'id opaco con cui Mail chiama un `invito-gruppo` arrivato da un contatto. */
+  private fun inviteId(ids: PeopleChatIds, group: String): String {
+    val key = ids.serviceKey(INVITE_SERVICE)
+    try {
+      return opaque(key, "invito|$group")
+    } finally {
+      key.fill(0)
+    }
+  }
+
+  /** `seal.n` di un messaggio sigillato di gruppo: dallo Store e dal `mid`, uguale in Riprova (§ 3.8 punto 14). */
+  private fun sealN(ids: PeopleChatIds, g: String, mid: String): ByteArray {
+    val key = ids.serviceKey(SEAL_SERVICE)
+    try {
+      return PampaCrypto.hmacSha256(key, "seal-n|$g|$mid".toByteArray()).copyOf(GroupLimits.SEAL_N_BYTES)
+    } finally {
+      key.fill(0)
+    }
+  }
+
+  /**
+   * F8.132 · Passo 5 · Un invio nel gruppo [g]: lo Store non ci scrive quando ha smesso (`writing`, Domanda 1:
+   * `not_ready`); il corpo come per le conversazioni a due, con `re.from` anche per chi è uscito; nel contenuto firmato
+   * `st` (lo stato di adesso) e, per un sigillo, `seal.n`. Una busta per ogni altro membro, ognuna con l'esito suo
+   * ([ChatRcpt]). Riprova (dopo `failed` o `partial`) richiude le buste solo per chi non l'ha avuto ed è ancora nel gruppo.
+   */
+  private suspend fun sendGroup(
+    ctx: Ctx,
+    gr: PeopleGroups,
+    ids: PeopleChatIds,
+    g: String,
+    v: GroupView,
+    cid: String,
+    mid: String,
+    body: JsonObject,
+    hash: String,
+    row: ChatSend?,
+  ): JsonObject {
+    if (writingJson(v, emptyMap()) != null) throw Refused("not_ready")
+    val me = ctx.people.identity()
+    val roots = gr.former(g) + v.members.associate { it.mailbox to it.root }
+    val out = groupOutgoing(ids, me.mailbox, roots, body)
+    // F8.132b · Neon B4: a chi è `gone` (la casella chiusa in due giorni diversi) non si manda.
+    val members = v.members.map { it.mailbox }.filter { it != me.mailbox && !gr.isGone(it) }
+    val sealN = out.seal?.let { sealN(ids, g, mid) }
+    val b = ctx.book
+    fun stage(at: Long, to: Set<String>?): List<String> = try {
+      ctx.people.stageGroupChat(g, GroupContent.withGroupFields(out.payload(mid, at), gr.st(g), sealN), mid, to)
+    } catch (_: ChatTooLarge) {
+      throw Refused("too_large")
+    }
+    return if (row == null) {
+      val fresh = ChatSend(mid, cid, g, hash, host.now(), rcpt = LinkedHashMap(members.associateWith { ChatRcpt(it) }))
+      queue(ctx, fresh, { if (members.isEmpty()) emptyList() else stage(fresh.at, members.toSet()) }, prepare = { b.sends[mid] = fresh }, undo = { b.sends.remove(mid) })
+    } else {
+      val undo = grants.lock.withLock { row.snapshot() }
+      val again = grants.lock.withLock { row.rcpt?.values?.filter { it.phase == ChatRcpt.FAILED }?.mapTo(HashSet()) { it.to }.orEmpty() }
+      val inside = again.filterTo(HashSet()) { it in members }
+      queue(ctx, row, { if (inside.isEmpty()) emptyList() else stage(row.at, inside) }, prepare = {
+        row.reopen()
+        for (x in row.rcpt?.values.orEmpty()) {
+          if (x.to !in again) continue
+          x.phase = if (x.to in inside) ChatRcpt.PENDING else ChatRcpt.CANCELLED
+          x.reason = null
+          x.until = null
+        }
+      }, undo = undo)
+    }
+  }
+
+  /** Il corpo di un invio di gruppo: come [outgoing], con `re.from` = `"me"`, un membro o chi è uscito ([roots]). */
+  private fun groupOutgoing(ids: PeopleChatIds, me: String, roots: Map<String, String>, body: JsonObject): Outgoing {
+    for (k in body.keys) if (k !in BODY_FIELDS) throw Refused("unsupported")
+    val text = body.str("text") ?: throw Refused("bad_request")
+    if (ChatTypes.textProblem(text) != null) throw Refused("too_large")
+    val re = body["re"]?.let { e ->
+      val q = e as? JsonObject ?: throw Refused("bad_request")
+      for (k in q.keys) if (k !in QUOTE_FIELDS) throw Refused("unsupported")
+      val quoted = q.str("mid")?.takeIf(ChatTypes::isMid) ?: throw Refused("bad_request")
+      val from = q.str("from") ?: throw Refused("bad_request")
+      val author = if (from == ChatRef.ME) me else roots.entries.firstOrNull { pidOf(ids, it.value) == from }?.key ?: throw Refused("bad_request")
+      ChatTypes.Ref(quoted, author)
+    }
+    val seal = body["seal"]?.let { e ->
+      val s = e as? JsonObject ?: throw Refused("bad_request")
+      for (k in s.keys) if (k != "k") throw Refused("unsupported")
+      s.str("k")?.takeIf { it in ChatTypes.SEALS } ?: throw Refused("bad_request")
+    }
+    return Outgoing(text, re, seal)
+  }
+
+  /** Un invio rimasto senza buste (perse): `failed` con `lost`; in un gruppo solo per chi non l'aveva ancora avuto. */
+  private fun lose(s: ChatSend, now: Long) {
+    val rc = s.rcpt
+    if (rc == null) {
+      s.settle(ChatSend.FAILED, "lost", now)
+      return
+    }
+    for (x in rc.values) {
+      if (x.phase != ChatRcpt.PENDING && x.phase != ChatRcpt.WAITING) continue
+      x.phase = ChatRcpt.FAILED
+      x.reason = "lost"
+      x.until = null
+    }
+    s.settleGroup(now)
+  }
+
+  /** L'esito di un destinatario di un invio di gruppo; da un esito finale non si torna indietro. `true` se è cambiato. */
+  private fun deliveredTo(s: ChatSend, o: ChatDeliveryOutcome, now: Long): Boolean {
+    val x = s.rcpt?.get(o.to) ?: return false
+    if (x.phase == ChatRcpt.ACCEPTED || x.phase == ChatRcpt.FAILED || x.phase == ChatRcpt.CANCELLED) return false
+    when (o.state) {
+      ChatDeliveryOutcome.State.SENT -> {
+        x.phase = ChatRcpt.ACCEPTED
+        x.reason = null
+        x.until = null
+      }
+      ChatDeliveryOutcome.State.FAILED -> {
+        x.phase = ChatRcpt.FAILED
+        x.reason = o.reason
+        x.until = null
+      }
+      ChatDeliveryOutcome.State.WAITING -> {
+        if (x.phase == ChatRcpt.WAITING && x.reason == o.reason && x.until == o.until) return false
+        x.phase = ChatRcpt.WAITING
+        x.reason = o.reason
+        x.until = o.until
+      }
+    }
+    s.settleGroup(now)
+    return true
+  }
+
+  /**
+   * F8.132 · Passo 5 · **I gruppi verso Mail**, dopo ogni giro del motore dei gruppi (le note ritirate, i gesti, una
+   * lettura della fila): lo Store lo chiama, e non aspetta la rete. Dentro la serratura del permesso:
+   * - i fatti nuovi di ogni gruppo diventano voci `group`, con `rev` (un contatore per gruppo che cresce sempre), chi e
+   *   su chi (`pid`), e `op` per i gesti di Mail; `done` e `refused` solo per i gesti di Mail (quelli che il motore fa
+   *   da sé, come rifare la mia riga, non hanno voce). Un telefono rimasto fuori più a lungo della casella diventa un
+   *   `gap` con `device_stale` e il gruppo in `cids` (Domanda 1);
+   * - le consegne in attesa a chi non è più nel gruppo si annullano (`cancelled`, fuori dai numeri), e la voce `status`
+   *   si rifà;
+   * - poi l'avviso `chat` e `people` a chi ha il sì.
+   */
+  fun groupsChanged(people: PeopleClient) {
+    val gr = groupsOf(people) ?: return
+    var notify = emptyList<String>()
+    try {
+      grants.lock.withLock {
+        val (who, b) = bookFor(people) ?: return
+        val now = host.now()
+        val ids = PeopleChatIds(people)
+        val me = people.identity().mailbox
+        var changed = b.expire(now, options.limits)
+        var wrote = false
+        val known = gr.known()
+        for (g in known) {
+          val facts = gr.facts(g, b.groupFacts[g] ?: 0L)
+          if (facts.isEmpty()) continue
+          val cid = ids.groupCid(g)
+          for (f in facts) if (factItem(gr, ids, b, g, cid, f, now, me)) wrote = true
+          b.groupFacts[g] = facts.last().seq
+          changed = true
+        }
+        if (b.groupFacts.keys.retainAll(known.toSet())) changed = true
+        // F8.132b · Sol B5: i gesti di un `op` salvato e rimasti fermi (la Chat caduta fra il salvataggio e il via) partono.
+        val pendingOps = b.groupOps.values.filter { it.state == ChatBook.GroupOpRow.PENDING && it.method != ChatWire.GROUP_CREATE && it.gestures.isNotEmpty() }
+        if (pendingOps.isNotEmpty()) {
+          val byCid = known.associateBy { ids.groupCid(it) }
+          for (row in pendingOps) byCid[row.cid]?.let { g -> gr.release(g, row.gestures) }
+        }
+        val touched = ArrayList<ChatSend>()
+        for (s in b.sends.values) {
+          val rc = s.rcpt ?: continue
+          if (s.stage != ChatSend.QUEUED) continue
+          val v = gr.view(s.to)?.takeIf { it.r > 0 } ?: continue
+          // F8.132 · Passo 6 · Uscito o tolto: da subito non mando più nel gruppo (§ 3.8 punto 9).
+          val inside = if (v.removed) emptySet() else v.members.mapTo(HashSet()) { it.mailbox }
+          var cut = false
+          for (x in rc.values) {
+            if ((x.phase != ChatRcpt.PENDING && x.phase != ChatRcpt.WAITING) || x.to in inside) continue
+            x.phase = ChatRcpt.CANCELLED
+            people.dropChatTo(s.mid, x.to)
+            cut = true
+          }
+          if (cut) {
+            s.settleGroup(now)
+            touched += s
+            changed = true
+          }
+        }
+        if (emitStatuses(b, touched, now)) wrote = true
+        if (changed) archive.save(b)
+        if (wrote) notify = notifiable(who)
+      }
+    } catch (c: CancellationException) {
+      throw c
+    } catch (_: Exception) {
+      // Un archivio che adesso non si apre o non si salva: i fatti restano nel motore, si riprova al giro dopo.
+      return
+    }
+    for (p in notify) {
+      host.notify(p, ChatWire.What.CHAT)
+      host.notify(p, AccountProtocol.What.PEOPLE)
+    }
+  }
+
+  /**
+   * F8.132 · Passo 5 · I fatti dei gruppi fin qui non diventano voci: per la prima accensione dei gruppi (lo Store che
+   * passa alla versione coi gruppi non riversa su Mail la loro storia) e per le scene delle prove.
+   */
+  fun skipGroupFacts(people: PeopleClient) {
+    val gr = groupsOf(people) ?: return
+    grants.lock.withLock {
+      val (_, b) = bookFor(people) ?: return
+      var changed = false
+      for (g in gr.known()) {
+        val last = gr.facts(g).lastOrNull()?.seq ?: continue
+        if (b.groupFacts[g] != last) {
+          b.groupFacts[g] = last
+          changed = true
+        }
+      }
+      if (changed) archive.save(b)
+    }
+  }
+
+  /** Un fatto del motore come voce della coda di Mail (o come `gap`). Ridà `true` se ha scritto qualcosa. */
+  private fun factItem(gr: PeopleGroups, ids: PeopleChatIds, b: ChatBook, g: String, cid: String, f: GroupFact, now: Long, me: String): Boolean {
+    if (f.event == PeopleGroups.STALE) {
+      b.addGap(listOf("device_stale"), null, null, null, null, listOf(cid), null, now, options.limits)
+      return true
+    }
+    if (f.event !in ChatWire.GroupEvent.ALL) return false
+    val op = f.gesture?.let { id -> b.groupOps.values.firstOrNull { id in it.gestures } }
+    var why: String? = null
+    if (f.event == ChatWire.GroupEvent.DONE || f.event == ChatWire.GroupEvent.REFUSED) {
+      // Gli esiti dei gesti del motore che Mail non ha chiesto non hanno voce; un `op` di più gesti finisce una volta.
+      if (op == null || op.state != ChatBook.GroupOpRow.PENDING) return false
+      if (f.event == ChatWire.GroupEvent.REFUSED) {
+        op.state = ChatBook.GroupOpRow.REFUSED
+        why = refusedWhy(f.why)
+      } else {
+        if (op.gestures.size > 1) {
+          val done = gr.facts(g).filter { it.seq <= f.seq && it.event == ChatWire.GroupEvent.DONE }.mapNotNullTo(HashSet()) { it.gesture }
+          if (!op.gestures.all { it in done }) return false
+        }
+        op.state = ChatBook.GroupOpRow.DONE
+      }
+    }
+    // F8.132 · Passo 6 · L'uscita provvisoria (§ 3.8 punto 9): `removed` con `until` (nell'ora dello Store), poi
+    // `restored` con le voci tenute da parte, o il `removed` definitivo, che le butta.
+    var until: Long? = null
+    if (f.event == ChatWire.GroupEvent.REMOVED && f.target == me) {
+      val u = f.until
+      if (u != null) {
+        until = hostTime(gr, u, now)
+        b.groupUntil[g] = until
+      } else {
+        b.groupUntil.remove(g)
+        b.groupHeld.remove(g)
+      }
+    }
+    b.enqueue(ChatWire.Kind.GROUP, cid, false, buildJsonObject {
+      put("event", f.event)
+      f.whoRoot?.let { put("who", pidOf(ids, it)) }
+      f.targetRoot?.let { put("target", pidOf(ids, it)) }
+      f.name?.let { put("name", it) }
+      put("rev", f.rev)
+      op?.let { put("op", it.op) }
+      why?.let { put("why", it) }
+      until?.let { put("until", it) }
+      if (f.event == ChatWire.GroupEvent.INTEGRITY) f.what?.takeIf { it in ChatWire.GroupIntegrity.ALL }?.let { put("what", it) }
+    }, null, now, options.limits)
+    if (f.event == ChatWire.GroupEvent.RESTORED) {
+      b.groupUntil.remove(g)
+      b.groupHeld.remove(g)?.forEach { h -> b.enqueue(h.kind, h.cid, h.notify, h.fields, h.at, now, options.limits) }
+    }
+    return true
+  }
+
+  /** Il motivo di un gesto rifiutato, nelle parole del contratto: la fila chiusa è «non so», il resto `bad_request`. */
+  private fun refusedWhy(why: String?): String = when (why) {
+    null -> ChatWire.GroupRefused.BAD_REQUEST
+    in ChatWire.GroupRefused.ALL -> why
+    "not_member" -> ChatWire.GroupRefused.NOT_ADMIN
+    "gone", "not_found", "deleted", "closed" -> ChatWire.GroupRefused.UNKNOWN
+    else -> ChatWire.GroupRefused.BAD_REQUEST
+  }
+
+  /**
+   * F8.132 · Passo 5 · Un `messaggio` di gruppo ritirato (l'involucro firmato l'ha già controllato il cliente): nella coda
+   * di Mail col `cid` del gruppo e il `pid` dell'autore, che può essere anche chi è appena uscito. Una voce per busta:
+   * lo stesso `mid` da due autori sono due messaggi (B58). Il seme del sigillo (`seed`) da `seal.n`.
+   */
+  private fun receiveGroup(people: PeopleClient, e: PeopleEvent.Message): ChatSinkResult {
+    val gr = groupsOf(people) ?: return ChatSinkResult.SKIPPED
+    val g = e.group ?: return ChatSinkResult.SKIPPED
+    val p = e.payload
+    if (ChatTypes.typeOf(p) != ChatTypes.MESSAGGIO || ChatTypes.problem(p) != null) return ChatSinkResult.SKIPPED
+    val v = gr.view(g)?.takeIf { it.r > 0 } ?: return ChatSinkResult.SKIPPED
+    // F8.132 · Passo 6 · Tolto da confermare: le buste si tengono da parte (§ 3.8 punto 9); uscito: niente.
+    val held = v.removed && v.removedUntil != null
+    if (v.removed && !held) return ChatSinkResult.SKIPPED
+    // F8.132b · Sol B2, Neon B3: la ripresa in sospeso: le buste nuove aspettano, e si smistano quando finisce.
+    if (v.syncing) return ChatSinkResult.NOT_READY
+    val roots = gr.former(g) + v.members.associate { it.mailbox to it.root }
+    val root = roots[e.from] ?: return ChatSinkResult.SKIPPED
+    // F8.132b · Neon B4: chi scrive nel gruppo c'è: la sua casella non è `gone`.
+    gr.markAlive(e.from)
+    val me = people.identity().mailbox
+    // F8.132 · Passo 7 · Lo `st` del messaggio va al motore dei gruppi: i segnali `stuck`, `forked`, `scartato` (§ 3.8 punto 13).
+    if (!held) gr.noteSt(g, e.from, p["st"] as? JsonObject)
+    return arrive(people, e.envelope) { ids, _, _ ->
+      Arrival(ids.groupCid(g), ChatWire.Kind.MESSAGE, true, groupCopy(ids, p, pidOf(ids, root), me, roots, g, e.from), p.long("at"), hold = if (held) g else null)
+    }
+  }
+
+  /** La copia ripulita di un `messaggio` di gruppo (§ 1.6): come [copy], con `re.from` dai membri e da chi è uscito. */
+  private fun groupCopy(ids: PeopleChatIds, p: JsonObject, from: String, me: String, roots: Map<String, String>, g: String, writer: String): JsonObject {
+    val k = (p["seal"] as? JsonObject)?.str("k")?.takeIf { it in ChatTypes.SEALS }
+    return buildJsonObject {
+      put("mid", ChatTypes.midOf(p)!!)
+      put("from", from)
+      putJsonObject("body") {
+        put("t", ChatWire.Body.TEXT)
+        put("text", p.str("text")!!)
+        (p["re"] as? JsonObject)?.let { re ->
+          putJsonObject("re") {
+            put("mid", re.str("id")!!)
+            val a = re.str("a")
+            if (a == me) put("from", ChatRef.ME) else a?.let { roots[it] }?.let { put("from", pidOf(ids, it)) }
+          }
+        }
+        k?.let { putJsonObject("seal") { put("k", it) } }
+      }
+      if (k != null) runCatching { GroupContent.sealSeed(p, g, writer) }.getOrNull()?.let { put("seed", it) }
+    }
+  }
+
   companion object {
     /** I metodi che il gestore conosce (oltre a `chat.hello` e `chat.wipe.done`). */
     private val SERVED = setOf(
@@ -1458,6 +2341,26 @@ class PeopleChatMethods(
     private const val ACK_RESERVED = 1_000
     private val ALERT_RESULTS = setOf("shown", "muted", "denied")
     private val GAP_CAUSES = setOf("expired", "overflow", "no_key", "too_new", "device_stale", "oversize")
+
+    /** F8.132 · Passo 5 · I metodi dei gruppi: solo con l'interruttore acceso ([PeopleChatOptions.groups]). */
+    private val GROUP_METHODS = setOf(
+      ChatWire.GROUP_CREATE, ChatWire.GROUP_INVITE, ChatWire.GROUP_QR, ChatWire.GROUP_JOIN, ChatWire.GROUP_PENDING, ChatWire.GROUP_APPROVE,
+      ChatWire.GROUP_REMOVE, ChatWire.GROUP_ADMIN, ChatWire.GROUP_PROTECT, ChatWire.GROUP_RENAME, ChatWire.GROUP_LEAVE,
+    )
+    private const val QR_PREFIX = "pampa-gruppo:"
+    private const val INVITE_SERVICE = "chat-group-invite"
+    private const val SEAL_SERVICE = "chat-group-seal"
+    private const val PENDING_PREFIX = "attesa|"
+    private const val PENDING_PAGE = 50
+    /** I gesti di Mail ricordati per `op` (i più vecchi se ne vanno). */
+    private const val GROUP_OPS_MAX = 500
+    private const val GROUP_NAME_MAX = 100
+    private val MANAGING_STATES = setOf("ok", "waiting", "stopped")
+    private val MANAGING_WHY = setOf("admins", "server", "rotation", "integrity", "confirm", "sync")
+
+    private fun JsonObject.stringList(k: String): List<String>? = (this[k] as? JsonArray)?.map {
+      (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content ?: throw Refused("bad_request")
+    }
 
     private fun JsonObject.boolField(k: String): Boolean? = this[k]?.let {
       (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.booleanOrNull ?: throw Refused("bad_request")

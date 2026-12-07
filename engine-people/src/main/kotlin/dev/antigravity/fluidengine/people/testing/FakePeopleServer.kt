@@ -89,6 +89,8 @@ class FakePeopleServer(var now: Long = 1_764_000_000_000) {
   }
 
   val hostile = Hostile()
+  /** F8.132 · La fila dei gruppi (S16), con le sue manopole ostili e il suo allarme. */
+  val queues = FakeGroupQueues { now }
   val accounts = mutableListOf<Account>()
   private val tokens = HashMap<String, Device>()
   val cards = HashMap<String, Card>()
@@ -178,6 +180,7 @@ class FakePeopleServer(var now: Long = 1_764_000_000_000) {
       r.method == "GET" && parts.size == 3 && parts[1] == "spazi" -> ok(readSpace(parts[2], query["since"]?.toLongOrNull() ?: 0))
       r.method == "POST" && parts.size == 4 && parts[1] == "spazi" && parts[3] == "epoca" -> ok(rotateSpace(parts[2], body))
       r.method == "DELETE" && parts.size == 3 && parts[1] == "spazi" -> ok(deleteSpace(device, parts[2]))
+      r.method == "POST" && path.startsWith("/v1/people/fila") -> queues.route(path, body, device.account.id, mailboxOf(device.account)?.id)
       else -> throw Fail(404, "not_found", "Rotta sconosciuta: ${r.method} $path")
     }
   }

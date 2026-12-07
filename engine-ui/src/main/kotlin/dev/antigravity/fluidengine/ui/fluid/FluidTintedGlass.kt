@@ -52,6 +52,7 @@ import dev.antigravity.fluidengine.ui.glass.field.glassPainted
 import dev.antigravity.fluidengine.ui.glass.field.glassPaintedBody
 import dev.antigravity.fluidengine.ui.glass.field.glassPaintedControlSeen
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -309,11 +310,10 @@ internal fun Modifier.fluidTintedGlassFill(
       .fluidTintedGlassMark(FluidTintedGlassMark(painted = true, liquid = false))
       .drawFluidClassicFill(shape, accent)
   }
-  val scheme = MaterialTheme.colorScheme
   val darkSide = GlassDefaults.isDarkSurface()
   val panel = LocalGlassPaintedPanel.current
   val preference = LocalFluidGlassPreference.current
-  val seen = glassPaintedControlSeen(panel, scheme.background, darkSide)
+  val seen = glassPaintedControlSeen(panel, fluidOpaqueThemeBackground(darkSide), darkSide)
   val tint = remember(accent) { fluidTintedGlassColor(accent) }
   val inside = nested || panel != null
   val shadowOptics = remember(inside, darkSide) {

@@ -9,6 +9,7 @@ package dev.antigravity.fluidengine.ai.bridge.assist
  * La tabella di serie ([DEFAULT]) e' una scelta di prodotto (domanda 2 di F9.1): le app con testo dell'utente
  * (ClasseViva, Pampa Notes, Pampa Mail) hanno tutti gli ambiti, le altre rispondono e usano i loro tool. F8.123 (M-15):
  * Pampa Mail anche [ScopeFile].
+ * La forma canonica per un ospite che usa la tabella e i firmatari di serie e' `AiAssistPolicy(devBuild = ...)`.
  *
  * F8.63 (K-03): **Fluid Keyboard** ([KeyboardPackage]) con gli ambiti della tastiera: domande, strumenti di scrittura,
  * traduzione, dettatura (per K-01) e chat di testo; niente strumenti delle app, niente pagina, niente file. E' la prima

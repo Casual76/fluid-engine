@@ -20,6 +20,8 @@ import dev.antigravity.fluidengine.people.PeopleState
 import dev.antigravity.fluidengine.people.client.EnvelopePriority
 import dev.antigravity.fluidengine.people.crypto.ChatTooLarge
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
+import dev.antigravity.fluidengine.people.groups.GroupContent
+import dev.antigravity.fluidengine.people.groups.PeopleGroups
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -298,6 +300,11 @@ class PeopleProviderMethods(
   /** Ci sono altri miei dispositivi? Lo sa lo Store (`GET /v1/devices`); senza, «I tuoi dispositivi» non compare. */
   private val hasOtherDevices: () -> Boolean = { true },
   private val deviceName: () -> String = { "Telefono" },
+  /**
+   * F8.132 · Passo 5 · Il motore dei gruppi dello Store. Con lui un invio a un gruppo porta nel contenuto firmato lo
+   * stato del gruppo (`st`) e parte dopo la rilettura della fila; senza, come prima.
+   */
+  private val groups: PeopleGroups? = null,
 ) : AccountPeopleMethods {
 
   override suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject {
@@ -372,7 +379,14 @@ class PeopleProviderMethods(
         return ok(id)
       }
       st.groups.values.firstOrNull { appId(st, caller, "g:${it.id}") == to }?.let {
-        people.groupMessage(it.id, payload)
+        if (groups == null) {
+          people.groupMessage(it.id, payload)
+        } else {
+          // F8.132b · Neon B4: non a chi è `gone`.
+          val to = it.members.values.map { m -> m.mailbox }.filterTo(HashSet()) { m -> !groups.isGone(m) }
+          people.groupMessage(it.id, GroupContent.withGroupFields(payload, groups.st(it.id), null), flush = false, to = to)
+          groups.flush()
+        }
         return ok(id)
       }
     } catch (_: ChatTooLarge) {

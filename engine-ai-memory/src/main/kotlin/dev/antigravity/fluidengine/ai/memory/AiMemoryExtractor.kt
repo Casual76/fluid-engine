@@ -131,8 +131,8 @@ class AiMemoryExtractor private constructor(
         null
       }
       val millis = (System.nanoTime() - started) / 1_000_000
-      val parsed = parse(text, turn, zone) ?: return AiMemoryExtraction(emptyList(), estimatedPromptTokens = estimated, millis = millis, failed = true)
-      val kept = parsed.filter { p -> keep(p, turn) }.take(config.maxFacts)
+      val parsed = parseFacts(text, turn, zone) ?: return AiMemoryExtraction(emptyList(), estimatedPromptTokens = estimated, millis = millis, failed = true)
+      val kept = parsed.mapNotNull { keep(it, turn) }.take(config.maxFacts)
       return AiMemoryExtraction(kept, estimatedPromptTokens = estimated, millis = millis, discarded = parsed.size - kept.size)
     }
     val provider = provider ?: return AiMemoryExtraction(emptyList(), failed = true)
@@ -149,9 +149,9 @@ class AiMemoryExtractor private constructor(
     val millis = (System.nanoTime() - started) / 1_000_000
     usageSink?.onTurn(AiUsageEvent(turn.atMillis, turn.conversationId ?: NoConversation, provider.id, model, ModelTier.ROUTER,
       usage = reply.usage, rateLimit = reply.rateLimit, durationMillis = millis))
-    val parsed = parse(reply.message.text, turn, zone) ?: return AiMemoryExtraction(emptyList(), usage = reply.usage,
+    val parsed = parseFacts(reply.message.text, turn, zone) ?: return AiMemoryExtraction(emptyList(), usage = reply.usage,
       estimatedPromptTokens = estimated, millis = millis, failed = true)
-    val kept = parsed.filter { p -> keep(p, turn) }.take(config.maxFacts)
+    val kept = parsed.mapNotNull { keep(it, turn) }.take(config.maxFacts)
     return AiMemoryExtraction(kept, usage = reply.usage, estimatedPromptTokens = estimated, millis = millis, discarded = parsed.size - kept.size)
   }
 
@@ -194,10 +194,16 @@ class AiMemoryExtractor private constructor(
     )
   }
 
-  private fun keep(p: AiMemoryProposal, turn: AiMemoryTurn): Boolean {
-    if (AiMemoryPolicy.looksSecret(p.text)) return false
-    if ((p.expiresAtMillis ?: Long.MAX_VALUE) <= turn.atMillis) return false
-    return grounded(p.text, turn.userText)
+  private data class ParsedFact(val proposal: AiMemoryProposal, val rawKey: String?)
+
+  private fun keep(fact: ParsedFact, turn: AiMemoryTurn): AiMemoryProposal? {
+    val p = fact.proposal
+    if (AiMemoryPolicy.looksSecret(p.text) ||
+      AiMemoryPolicy.looksSecretKeyOrValue(fact.rawKey, p.value) ||
+      AiMemoryPolicy.looksSecretKeyOrValue(p.key, p.value)
+    ) return null
+    if ((p.expiresAtMillis ?: Long.MAX_VALUE) <= turn.atMillis) return null
+    return p.takeIf { grounded(it.text, turn.userText) }
   }
 
   companion object {
@@ -267,7 +273,10 @@ class AiMemoryExtractor private constructor(
      * Le proposte nel JSON del modello, gia' ripulite (null se il JSON non si legge). Tollera i recinti di codice e il nome
      * inglese del campo; la scadenza «AAAA-MM-GG» diventa la mezzanotte del giorno dopo in [zone].
      */
-    fun parse(text: String?, turn: AiMemoryTurn, zone: ZoneId = ZoneId.systemDefault()): List<AiMemoryProposal>? {
+    fun parse(text: String?, turn: AiMemoryTurn, zone: ZoneId = ZoneId.systemDefault()): List<AiMemoryProposal>? =
+      parseFacts(text, turn, zone)?.map { it.proposal }
+
+    private fun parseFacts(text: String?, turn: AiMemoryTurn, zone: ZoneId): List<ParsedFact>? {
       val raw = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
       val body = if ("```" in raw) raw.substringAfter("```").removePrefix("json").substringBefore("```").trim() else raw
       val root = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return null
@@ -275,17 +284,18 @@ class AiMemoryExtractor private constructor(
       return facts.mapNotNull { e ->
         val o = e as? JsonObject ?: return@mapNotNull null
         val testo = o["testo"].string() ?: o["text"].string() ?: return@mapNotNull null
+        val rawKey = (o["chiave"] ?: o["key"]).string()
         val scade = (o["scade"] ?: o["expires"]).string()?.let { d ->
           runCatching { LocalDate.parse(d.trim().take(10)).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() }.getOrNull()
         }
         AiMemoryProposal(
           text = testo,
-          key = (o["chiave"] ?: o["key"]).string(),
+          key = rawKey,
           topics = ((o["argomenti"] ?: o["topics"]) as? JsonArray)?.mapNotNull { it.string() }.orEmpty(),
           expiresAtMillis = scade,
           always = ((o["sempre"] ?: o["always"]) as? JsonPrimitive)?.booleanOrNull ?: false,
           observedAtMillis = turn.atMillis,
-        ).sanitized()
+        ).sanitized()?.let { ParsedFact(it, rawKey) }
       }
     }
 

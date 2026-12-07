@@ -3,7 +3,6 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -45,6 +43,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassScrollEdgeSplit
 import dev.antigravity.fluidengine.ui.glass.field.GlassScrollEdgeUniforms
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmUp
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlin.math.floor
 import kotlin.math.max
 
@@ -198,8 +197,7 @@ internal val FluidScrollEdgeBottomAutomatic: GlassScrollEdgeProfile? = GlassScro
  *   A zero la striscia non disegna niente, **cattura compresa**, come la fascia che sostituisce (F2.5,
  *   [glassScrollEdgeDraws]).
  * @param controlHeight `H`, l'altezza dei tasti dei controlli: l'unità del profilo.
- * @param color il colore in cui il contenuto si scioglie: di serie il fondo del tema (`colorScheme.background`), che è
- *   il colore della pagina di `FluidScreen`.
+ * @param color il colore opaco in cui il contenuto si scioglie. Se manca o è traslucido, vale il fondo opaco del tema.
  * @param darkContent da 0 a 1, quanto il contenuto sotto la striscia è scuro rispetto al fondo chiaro: lì la striscia
  *   scurisce invece di schiarire (R4 B7, fiducia bassa). Letto al disegno; di serie 0. Nelle barre dell'engine lo dà
  *   la sonda dello sfondo (F2.5, `rememberFluidScrollEdgeShade`).
@@ -274,7 +272,7 @@ internal fun FluidScrollEdgeStrip(
   val scale = if (GlassFieldLevers.edgeHalf) GlassScrollEdgeHalfScale else GlassScrollEdgeCaptureScale
   val profile = remember(base, scale) { base.atResolution(scale) }
   val laidOut = remember(base) { base.atResolution(GlassScrollEdgeCaptureScale) }
-  val baseVeil = if (color.isSpecified) color else MaterialTheme.colorScheme.background
+  val baseVeil = if (color.alpha >= 1f) color else fluidOpaqueThemeBackground()
   val currentVeil by rememberUpdatedState(veil)
   val currentIntensity by rememberUpdatedState(intensity)
   val currentDark by rememberUpdatedState(darkContent)
@@ -297,7 +295,8 @@ internal fun FluidScrollEdgeStrip(
         top = top,
         controls = currentHeight,
         unit = currentUnit,
-        veil = currentVeil?.invoke() ?: baseVeil,
+        // Lo shader usa solo RGB: anche il velo letto al disegno deve essere opaco.
+        veil = currentVeil?.invoke()?.takeIf { it.alpha >= 1f } ?: baseVeil,
         darkContent = currentDark(),
         amount = currentIntensity(),
         split = currentSplit(),

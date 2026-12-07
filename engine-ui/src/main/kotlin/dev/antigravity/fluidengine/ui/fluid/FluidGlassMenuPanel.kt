@@ -5,8 +5,11 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
@@ -334,12 +338,25 @@ internal fun FluidGlassMenuPanel(
       selection.refresh()
     }
   }
+  val scrolling = scroll.max > 0f
+  // Il layout delle celle e il loro hit-test condividono già l'offset del pannello. Lo scrollable
+  // verticale guida lo stesso offset e lascia a clickable i tocchi senza trascinamento.
+  val scrollInput = rememberScrollableState { delta ->
+    if (selection.owner == FluidMenuOwner.HandOff) 0f else -scroll.scrollBy(-delta)
+  }
+  DisposableEffect(selection, scroll) {
+    selection.handOffScroll = scroll
+    onDispose { if (selection.handOffScroll === scroll) selection.handOffScroll = null }
+  }
   val scrollEdgePx = with(density) { FluidMenuScrollEdge.toPx() }
   val scrollSpeedPx = with(density) { FluidMenuScrollMaxSpeed.toPx() }
   // Il dito che sceglie, tenuto vicino al bordo di un pannello che scorre, lo fa scorrere (come i menu di iOS): un
   // fotogramma alla volta, e solo finche' il dito sta nella banda e da quella parte c'e' da scorrere. Fermo, niente
   // fotogrammi (prima il ciclo girava finche' un dito teneva il menu, anche senza niente da scorrere).
-  if (interactive && !parked) {
+  if (interactive && !parked && scrolling) {
+    LaunchedEffect(selection, scroll, cells) {
+      snapshotFlow { scroll.offsetPx }.collect { republish() }
+    }
     val velocityNow: () -> Float = {
       val panel = scrolledPanel.value
       val finger = selection.finger
@@ -360,7 +377,7 @@ internal fun FluidGlassMenuPanel(
             val dt = if (last < 0L) 0f else (now - last) / 1_000_000_000f
             last = now
             val velocity = velocityNow()
-            if (velocity != 0f && dt > 0f && scroll.scrollBy(velocity * dt) != 0f) republish()
+            if (velocity != 0f && dt > 0f) scroll.scrollBy(velocity * dt)
           }
         }
       }
@@ -404,8 +421,6 @@ internal fun FluidGlassMenuPanel(
           selection.geometry = cells.geometry(panel, offset)
         }
       }
-      // In chiusura il dito passa sotto, alla pagina e al tasto che l'ha aperto (S4i).
-      .then(if (interactive) Modifier.fluidMenuPointerArea(selection, coordinates) else Modifier)
       .semantics {
         paneTitle?.let { this.paneTitle = it }
         isTraversalGroup = true
@@ -419,6 +434,12 @@ internal fun FluidGlassMenuPanel(
           }
         }
       }
+      // In chiusura il dito passa sotto, alla pagina e al tasto che l'ha aperto (S4i).
+      .then(when {
+        !interactive -> Modifier
+        scrolling -> Modifier.scrollable(scrollInput, Orientation.Vertical)
+        else -> Modifier.fluidMenuPointerArea(selection, coordinates)
+      })
       // Col vetro dell'ancora la sagoma ritaglia ogni figlio per conto suo, e le voci nello shader della lente (S4g, NO 1).
       .then(if (anchored || travelClip == null) Modifier else Modifier.fluidMenuTravelClip(travelClip)),
   ) {
@@ -566,8 +587,11 @@ internal fun FluidGlassMenuPanel(
               drawMenuSeparators(cells, { drop.weight(it) }, separator, band, insetPx, tileInsetPx, hairlinePx)
             },
         ) {
-          FluidMenuCells(cells, plain = plain, tileLabels = tileLabels, weight = { drop.weight(it) }, onPick = onPick, interactive = interactive,
-            hidden = parked)
+          FluidMenuCells(
+            cells, plain = plain, tileLabels = tileLabels, weight = { drop.weight(it) },
+            onPick = { index -> if (selection.owner != FluidMenuOwner.HandOff) onPick(index) },
+            interactive = interactive, hidden = parked,
+          )
         }
       }
     }
@@ -926,8 +950,8 @@ private fun FluidGlassMenuRow(
   val tone = if (action.enabled || header) base else base.copy(alpha = base.alpha * 0.38f)
   Row(
     modifier = modifier
-      // Per TalkBack e tastiera: il ruolo, l'azione, lo stato spento. Dal dito non scatta mai — il
-      // pannello consuma il down prima di lui — e la scelta la fa la selezione. In chiusura niente: il dito passa sotto (S4i).
+      // Nel pannello che scorre gestisce anche il tap. Quando il pannello sta tutto a schermo,
+      // la selezione prende il dito e disegna la goccia. In chiusura il dito passa sotto (S4i).
       .then(if (!interactive) Modifier else Modifier.clickable(
         interactionSource = null,
         indication = null,

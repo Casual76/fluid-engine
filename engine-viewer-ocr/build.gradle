@@ -58,8 +58,14 @@ dependencies {
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation 'androidx.compose.ui:ui-test-junit4'
   debugImplementation 'androidx.compose.ui:ui-test-manifest'
-  // Il Tesseract vero anche nelle prove sul computer: le stesse classi, le librerie native di Windows.
-  testImplementation "org.bytedeco:tesseract:${engine.tesseract}:windows-x86_64"
-  testImplementation "org.bytedeco:leptonica:${engine.leptonica}:windows-x86_64"
-  testImplementation "org.bytedeco:javacpp:${engine.javacpp}:windows-x86_64"
+  // Il Tesseract vero anche nelle prove sul computer: le stesse classi, le librerie native dell'OS ospite.
+  def hostOs = System.getProperty('os.name', '').toLowerCase(Locale.ROOT)
+  def hostArch = System.getProperty('os.arch', '').toLowerCase(Locale.ROOT)
+  def hostIsArm = hostArch.contains('aarch64') || hostArch.contains('arm64')
+  def hostPlatform = hostOs.contains('win') ? 'windows-x86_64'
+    : hostOs.contains('mac') ? (hostIsArm ? 'macosx-arm64' : 'macosx-x86_64')
+    : (hostIsArm ? 'linux-arm64' : 'linux-x86_64')
+  testImplementation "org.bytedeco:tesseract:${engine.tesseract}:${hostPlatform}"
+  testImplementation "org.bytedeco:leptonica:${engine.leptonica}:${hostPlatform}"
+  testImplementation "org.bytedeco:javacpp:${engine.javacpp}:${hostPlatform}"
 }

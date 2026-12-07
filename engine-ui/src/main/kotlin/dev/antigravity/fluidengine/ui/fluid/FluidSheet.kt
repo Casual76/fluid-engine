@@ -1,26 +1,17 @@
 package dev.antigravity.fluidengine.ui.fluid
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -40,19 +31,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -64,6 +54,7 @@ import dev.antigravity.fluidengine.ui.glass.field.LocalGlassPaintedPanel
 import dev.antigravity.fluidengine.ui.glass.field.glassPainted
 import dev.antigravity.fluidengine.ui.glass.field.glassPaintedPanelBody
 import dev.antigravity.fluidengine.ui.glass.field.glassPaintedSeen
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -124,7 +115,7 @@ fun FluidSheet(
   }
   val sheetShape = ContinuousCornerShape(topStart = FluidRadius.Sheet, topEnd = FluidRadius.Sheet)
   val darkSide = GlassDefaults.isDarkSurface()
-  val page = MaterialTheme.colorScheme.background
+  val page = fluidOpaqueThemeBackground(darkSide)
   // Il materiale del dipinto, con la regola di ogni altro vetro: sotto Android 13 e con `Classic` il foglio della 3.x,
   // intero (contenitore al 92%, scrim al 42%, il dipinto di prima, nessuna ombra). Mai un ibrido.
   val liquid = rememberPaintedGlassLiquid(LocalFluidGlassModel.current)
@@ -341,21 +332,20 @@ data class FluidAlertAction(
 }
 
 /**
- * An alert.
+ * Dialogo di avviso moderno (4.0, F8.136).
  *
- * Centred, narrow, and built out of hairlines rather than padding — the buttons are cells in a grid
- * that reaches the edges of the card, not floating pills in a corner. Material puts its buttons at
- * the bottom right; that single difference is enough to place a dialog on the wrong platform.
+ * Pannello in vetro liquido con angoli perfettamente concentrici (`38 dp` esterni = `14 dp` di margine +
+ * `24 dp` di raggio delle capsule alte `48 dp`), testata pulita allineata a inizio riga (RTL-aware) e tasti
+ * a capsula con finitura tattile leggermente tridimensionale e contrasto garantito >= 4,5:1 su `Normal`,
+ * `Preferred` e `Destructive`.
  *
- * Two actions sit side by side, three or more stack, exactly as UIKit does it, because at three the
- * labels stop fitting on one line.
+ * Due scelte corte stanno affiancate a pari larghezza; tre o più scelte, etichette lunghe o testo al 200%
+ * si impilano automaticamente in colonna senza troncature né flicker.
  *
- * **Dentro l'host (3.0, fase 7).** Con un [FluidGlassModalHost] in scope l'avviso non apre piu' una
- * finestra di piattaforma: sta nell'host, e il vetro e' vero — la pagina rifratta dietro, il materiale
- * dei pannelli (`panelOptics`), l'arrivo che si posa come su iOS e l'uscita che si vede anche dopo che
- * il chiamante l'ha tolto dalla composizione. I pulsanti hanno la goccia e l'aptica dei menu (un Tick
- * per pulsante attraversato, un Tap alla scelta). Senza host, o con [inHost] falso, il Dialog di
- * sempre: per un avviso che deve stare sopra le finestre di piattaforma (un foglio, una tastiera).
+ * **Dentro l'host (3.0+).** Con un [FluidGlassModalHost] in scope l'avviso non apre una finestra di
+ * piattaforma: sta nell'host su vetro vero (`panelOptics`), entra con scala `0,92 → 1,0` a molla morbida ed
+ * esce con `1,0 → 0,97` in `150 ms` anche dopo la rimozione dalla composizione. Senza host, o con [inHost]
+ * falso, usa la `Dialog` di piattaforma con lo stesso identico layout e vetro dipinto.
  *
  * @param inHost falso per restare nella finestra di piattaforma anche con l'host. Dalla 3.0.
  */
@@ -383,6 +373,30 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource?,
   content: (@Composable ColumnScope.() -> Unit)? = null,
+) = FluidAlert(
+  onDismissRequest = onDismissRequest,
+  title = title,
+  icon = null,
+  modifier = modifier,
+  message = message,
+  actions = actions,
+  inHost = inHost,
+  source = source,
+  content = content,
+)
+
+/** Un avviso moderno con icona opzionale in testa (4.0, F8.136). */
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  icon: ImageVector?,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
   val host = LocalFluidGlassModalHostState.current
   if (inHost && host != null) {
@@ -395,12 +409,13 @@ fun FluidAlert(
         actions = actions,
         content = content,
         modifier = modifier,
+        icon = icon,
       ),
       source = source,
     )
     return
   }
-  FluidAlertDialog(onDismissRequest, title, modifier, message, actions, content)
+  FluidAlertDialog(onDismissRequest, title, modifier, message, actions, content, icon = icon)
 }
 
 /** L'avviso compare quando [item] è presente. Il dato mostrato resta disponibile durante l'uscita. */
@@ -483,33 +498,43 @@ internal fun FluidAlertDialog(
   message: String?,
   actions: List<FluidAlertAction>,
   content: (@Composable ColumnScope.() -> Unit)?,
+  icon: ImageVector? = null,
+  forceStackActions: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
-  var visible by remember { mutableStateOf(false) }
-  LaunchedEffect(Unit) { visible = true }
-  // The card comes in slightly oversized and settles. iOS scales *down* into place from 1.12; the
-  // effect reads as the alert arriving from in front of the screen rather than growing out of it.
-  val scale by animateFloatAsState(
-    targetValue = if (visible) 1f else 1.12f,
-    animationSpec = FluidMotion.snappy(),
-    label = "alert scale",
-  )
-  val alpha by animateFloatAsState(
-    targetValue = if (visible) 1f else 0f,
-    animationSpec = FluidMotion.fadeIn(140),
-    label = "alert alpha",
-  )
-
-  // The buttons are the only way out of an alert, so they are the one part that may never be
-  // pushed off the screen. An unbounded content column did exactly that: a long enough message —
-  // an app changelog, say — grew the card past the display and left the actions unreachable, which
-  // turns an alert into a trap. The card is now bounded to the window, the message scrolls inside
-  // whatever is left over, and the actions are measured first so they always have their place.
-  val windowHeight = with(LocalDensity.current) {
-    LocalWindowInfo.current.containerSize.height.toDp()
+  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val scaleProgress = remember { Animatable(if (reducedMotion) 1f else 0f, 0.001f) }
+  val alpha = remember { Animatable(0f, 0.001f) }
+  // F8.136 / F8.136d: entrata 0,92 → 1,0 con molla morbida (omega=16, zeta=0,6) e dissolvenza 200 ms CSS ease-out;
+  // con reducedMotion solo fade secco senza scala.
+  LaunchedEffect(reducedMotion) {
+    if (reducedMotion) {
+      scaleProgress.snapTo(1f)
+      alpha.animateTo(1f, FluidMotion.reducedFade())
+    } else {
+      launch { alpha.animateTo(1f, FluidMotion.dialogFadeIn()) }
+      scaleProgress.animateTo(1f, FluidMotion.dialogEnter())
+    }
   }
+
+  // I tasti restano sempre visibili in fondo; se il messaggio o il contenuto è alto, scorre solo il corpo.
+  val density = LocalDensity.current
+  val containerSize = LocalWindowInfo.current.containerSize
+  val windowWidth = with(density) { containerSize.width.toDp() }
+  val windowHeight = with(density) { containerSize.height.toDp() }
+  val dialogWidth = if (containerSize.width > 0) {
+    fluidAlertResolvedWidth(windowWidth, hasContent = content != null)
+  } else {
+    fluidAlertMaxWidth(hasContent = content != null)
+  }
+  val maxHeightModifier = if (containerSize.height > 0) {
+    Modifier.heightIn(max = windowHeight * FluidAlertDefaults.MaxHeightFraction)
+  } else {
+    Modifier
+  }
+
   val darkSide = GlassDefaults.isDarkSurface()
-  val page = scheme.background
+  val page = fluidOpaqueThemeBackground(darkSide)
   // Come il foglio: con `Classic` (e sotto Android 13) l'avviso della 3.x, col velo di piattaforma della `Dialog`.
   val liquid = rememberPaintedGlassLiquid(LocalFluidGlassModel.current)
   // Il cursore dell'utente, come nel foglio.
@@ -534,18 +559,21 @@ internal fun FluidAlertDialog(
       val window = dialogWindow ?: return@SideEffect
       window.setDimAmount(paintedDialogDim(liquid, darkSide, platformDim ?: window.attributes.dimAmount))
     }
-    val alertShape = ContinuousCornerShape(FluidRadius.Card)
+    val alertShape = FluidAlertDefaults.PanelShape
     Column(
       modifier = modifier
         .graphicsLayer {
-          scaleX = scale
-          scaleY = scale
-          this.alpha = alpha
+          val s = fluidAlertEnterScaleAt(scaleProgress.value)
+          scaleX = s
+          scaleY = s
+          this.alpha = alpha.value.coerceIn(0f, 1f)
         }
         // L'ombra del vetro, fuori dal ritaglio. Il layer qui sopra scala un dipinto, non un vetro: si puo'.
         .then(if (liquid) Modifier.glassShadow(alertShape, GlassDefaults.panelOptics()) else Modifier)
-        .widthIn(max = 280.dp)
-        .heightIn(max = windowHeight * AlertMaxHeightFraction)
+        .width(dialogWidth)
+        .then(maxHeightModifier)
+        // F8.136: dichiara la sagoma esterna concentrica (38 dp) ai tasti a capsula (24 dp a 14 dp di margine).
+        .fluidContainerShape(alertShape)
         // F7.35: un tasto premuto e trascinato resta dentro l'avviso.
         .fluidPressClip(alertShape)
         .clip(alertShape)
@@ -569,58 +597,19 @@ internal fun FluidAlertDialog(
           },
         ),
     ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          // `fill = false` is what keeps a short alert the size of its content: it takes the space
-          // the actions left over only if it needs it, rather than always stretching to the cap.
-          .weight(1f, fill = false)
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 18.dp)
-          .padding(top = 20.dp, bottom = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleMedium,
-          textAlign = TextAlign.Center,
-          color = scheme.onSurface,
+      // Il contenuto dell'app sta sulla card, non sulla pagina del chiamante (3.0.1): `FluidAlertPanelContent`
+      // fornisce `LocalContentColor = onSurface`, e qui un vetro dipinto dentro sa di stare sul corpo dell'avviso.
+      CompositionLocalProvider(LocalGlassPaintedPanel provides if (liquid) body else null) {
+        FluidAlertPanelContent(
+          title = title,
+          message = message,
+          icon = icon,
+          actions = actions,
+          forceStackActions = forceStackActions,
+          showHeader = !forceStackActions || title.isNotBlank() || icon != null || !message.isNullOrBlank() || content != null,
+          onActionClick = { index -> actions.getOrNull(index)?.onClick?.invoke() },
+          content = content,
         )
-        message?.takeIf { it.isNotBlank() }?.let {
-          Text(
-            text = it,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            color = scheme.onSurface,
-          )
-        }
-        // Il contenuto dell'app sta sulla card, non sulla pagina del chiamante (3.0.1): la finestra
-        // eredita il suo `LocalContentColor`, che fuori da una `Surface` vale nero. Un vetro dipinto
-        // dentro sa di stare sul corpo dell'avviso (F1B.5).
-        content?.let { slot ->
-          CompositionLocalProvider(
-            LocalContentColor provides scheme.onSurface,
-            LocalGlassPaintedPanel provides if (liquid) body else null,
-          ) { slot(this) }
-        }
-      }
-
-      val hairline = scheme.onSurface.copy(alpha = 0.12f)
-      val onAction: (FluidAlertAction) -> Unit = { action -> action.onClick() }
-
-      if (actions.size == 2) {
-        Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-          AlertButton(actions[0], Modifier.weight(1f)) { onAction(actions[0]) }
-          Box(modifier = Modifier.width(0.5.dp).fillMaxHeight().background(hairline))
-          AlertButton(actions[1], Modifier.weight(1f)) { onAction(actions[1]) }
-        }
-      } else {
-        actions.forEach { action ->
-          Box(modifier = Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
-          AlertButton(action, Modifier.fillMaxWidth()) { onAction(action) }
-        }
       }
     }
   }
@@ -632,41 +621,3 @@ internal fun FluidAlertDialog(
  */
 internal fun paintedDialogDim(liquid: Boolean, darkSide: Boolean, platformDim: Float): Float =
   if (liquid) GlassPaintedScrim.alpha(darkSide) else platformDim
-
-/** How much of the window an alert may occupy before its message starts scrolling instead. */
-private const val AlertMaxHeightFraction = 0.86f
-
-@Composable
-private fun AlertButton(
-  action: FluidAlertAction,
-  modifier: Modifier = Modifier,
-  onClick: () -> Unit,
-) {
-  val scheme = MaterialTheme.colorScheme
-  val color = when (action.emphasis) {
-    FluidAlertAction.Emphasis.Destructive -> scheme.error
-    else -> scheme.primary
-  }
-  Box(
-    modifier = modifier
-      .fluidRowPressable(onClick = onClick, enabled = action.enabled)
-      .alpha(if (action.enabled) 1f else 0.35f)
-      .heightIn(min = 44.dp)
-      .padding(horizontal = 12.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text = action.label,
-      style = MaterialTheme.typography.bodyLarge.copy(
-        fontWeight = if (action.emphasis == FluidAlertAction.Emphasis.Preferred) {
-          FontWeight.SemiBold
-        } else {
-          FontWeight.Normal
-        },
-      ),
-      color = color,
-      textAlign = TextAlign.Center,
-      maxLines = 2,
-    )
-  }
-}

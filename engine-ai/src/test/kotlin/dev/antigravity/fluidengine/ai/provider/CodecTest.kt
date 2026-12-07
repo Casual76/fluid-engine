@@ -18,6 +18,44 @@ import org.junit.Test
 
 class CodecTest {
 
+  @Test
+  fun `OpenRouter marca a pagamento qualsiasi prezzo positivo in chat e trascrizione`() {
+    val prices = mapOf(
+      "prompt" to "0.001",
+      "completion" to "\"0.001\"",
+      "image" to "\"0.002\"",
+      "web_search" to "0.01",
+      "request" to "\"0.001\"",
+      "audio" to "\"0.0001\"",
+      "internal_reasoning" to "0.001",
+      "future_modality" to "2e-6",
+    )
+    for (id in listOf("test/chat", "test/chat:free", "openai/whisper-large-v3")) {
+      for ((key, price) in prices) {
+        val pricing = (mapOf("prompt" to "\"0\"", "completion" to "0", "audio" to "\"0\"") + (key to price))
+          .entries.joinToString { (name, value) -> "\"$name\":$value" }
+        assertFalse("$id: $key", openRouterModel(id, "{$pricing}").free)
+      }
+    }
+  }
+
+  @Test
+  fun `OpenRouter conserva gratuiti a zero e il ripiego dal suffisso`() {
+    val zero = """{"prompt":"0","completion":0,"audio":"0","image":"0","request":"0","web_search":0,"internal_reasoning":0,"future_modality":"n/a","meta":{}}"""
+    assertTrue(openRouterModel("test/chat", zero).free)
+    assertTrue(openRouterModel("openai/whisper-large-v3", zero).free)
+    assertTrue(openRouterModel("test/chat:free", null).free)
+    assertTrue(openRouterModel("openai/whisper-large-v3:free", null).free)
+    assertFalse(openRouterModel("test/chat", null).free)
+  }
+
+  private fun openRouterModel(id: String, pricing: String?): ModelInfo {
+    val priceField = pricing?.let { ""","pricing":$it""" }.orEmpty()
+    val body = Json.parseToJsonElement("""{"data":[{"id":"$id","supported_parameters":["tools"]$priceField}]}""")
+    val catalogue = ModelCatalog.openRouter(body)
+    return (catalogue.chat + catalogue.stt).single()
+  }
+
   private val conversation = listOf(
     Message.System("sei un assistente"),
     Message.User("piove?"),

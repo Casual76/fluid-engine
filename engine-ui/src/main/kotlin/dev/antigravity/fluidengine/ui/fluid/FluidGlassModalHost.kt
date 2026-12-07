@@ -643,11 +643,12 @@ private fun FluidGlassModalLayer(
   val alert = entry.alert
   // F7.30: un menu `Expand` si prepara alla prima pressione della sua ancora, prima di avere le azioni (le da' l'apertura).
   val hasActions = fluidModalShowsActions(entry.presentation, entry.actions.isNotEmpty() || entry.menuReady)
+  val isPopover = alert == null && !hasActions && entry.presentation == FluidGlassModalPresentation.Popover
   if (alert == null && entry.presentation == FluidGlassModalPresentation.Expand) {
     SideEffect { entry.menuHandOff?.onPress = if (FluidMenuReadiness.enabled) entry.readyOnPress else null }
   }
   val sourceJourney = rememberFluidModalSourceJourney(
-    entry, enabled = !hasActions && !fluidModalSlidesUp(entry.presentation) &&
+    entry, enabled = !isPopover && !hasActions && !fluidModalSlidesUp(entry.presentation) &&
       entry.presentation != FluidGlassModalPresentation.ContextMenu,
     motion = when {
       alert?.confirmationCancel != null -> FluidModalSourceMotion.Confirmation
@@ -695,6 +696,9 @@ private fun FluidGlassModalPaneLayer(
   restored: Boolean = false,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val isPopover = entry.presentation == FluidGlassModalPresentation.Popover
+  val popoverMorph = if (isPopover) remember { FluidPopoverMorphState(restored) } else null
+  val popoverSource = rememberFluidPopoverSourceLease(entry, enabled = isPopover)
   // 0 = at the anchor's size, 1 = at its own. What "0" actually means in pixels is solved by the
   // layout below, per axis, from the two rectangles. M1b: a restored entry starts at its own.
   val start = if (restored) 1f else 0f
@@ -721,6 +725,11 @@ private fun FluidGlassModalPaneLayer(
     !fluidModalSlidesUp(entry.presentation)
 
   LaunchedEffect(entry.visible, reducedMotion) {
+    if (popoverMorph != null) {
+      popoverSource?.onVisibilityChanged(entry.visible)
+      popoverMorph.animate(entry.visible, reducedMotion)
+      return@LaunchedEffect
+    }
     // R4 · Una voce mai aperta (o gia' chiusa del tutto) non ha niente da animare. Animare la dissolvenza da 0 a 0 la
     // teneva «in corsa» per tutta la sua durata, e intanto [exitFinished] era falso: il pannello intero (velo, vetro,
     // contenuto) si componeva nascosto per un centinaio di millisecondi a ogni voce nuova, cioe' a ogni `FluidPickerRow`
@@ -798,7 +807,11 @@ private fun FluidGlassModalPaneLayer(
   // every arrival, and recomposing means re-measuring the modal's content: a paragraph-heavy
   // detail re-laid-out sixty times a second is precisely the stutter an entrance cannot have.
   // Composition needs exactly one coarse fact, and it is the boolean below.
-  val presence: () -> Float = { fade.value }
+  val presence: () -> Float = if (popoverMorph != null) {
+    { popoverMorph.presence.value }
+  } else {
+    { fade.value }
+  }
 
   // `derivedStateOf` recomputes on every animation frame but invalidates composition only when
   // the boolean flips — once per exit, instead of once per frame.
@@ -810,9 +823,13 @@ private fun FluidGlassModalPaneLayer(
   // ricompariva di colpo. Il foglio invece *e'* la sua molla: la sua opacita' dipende da quanto ha
   // ancora da viaggiare, quindi li' la coda va aspettata.
   val waitsForSprings = fluidModalSlidesUp(entry.presentation)
-  val exitFinished by remember(waitsForSprings) {
+  val exitFinished by remember(waitsForSprings, popoverMorph) {
     derivedStateOf {
-      fade.value <= 0.001f && !fade.isRunning && (!waitsForSprings || !scaleY.isRunning)
+      if (popoverMorph != null) {
+        popoverMorph.exitFinished
+      } else {
+        fade.value <= 0.001f && !fade.isRunning && (!waitsForSprings || !scaleY.isRunning)
+      }
     }
   }
 
@@ -848,7 +865,7 @@ private fun FluidGlassModalPaneLayer(
   // pannello": la riga smette di disegnarsi nello stesso fotogramma in cui la finestra appare
   // sulla sua sagoma, e la sua immagine registrata parte col viaggio.
   var anchorNode by remember { mutableStateOf<FluidExpandAnchorNode?>(null) }
-  if (entry.visible && sourceJourney == null && journeyMode && entry.presentation != FluidGlassModalPresentation.ContextMenu) {
+  if (entry.visible && popoverSource == null && sourceJourney == null && journeyMode && entry.presentation != FluidGlassModalPresentation.ContextMenu) {
     val origin = lastOrigin
     if (origin != null && anchorNode == null) {
       anchorNode = host.expandAnchors.firstOrNull { node ->
@@ -868,6 +885,8 @@ private fun FluidGlassModalPaneLayer(
   if (!entry.visible && (sourceJourney?.returned ?: exitFinished)) {
     // Whatever was lifted out of the page is handed back to it here, and not one frame earlier.
     SideEffect {
+      popoverMorph?.markClosedAtRest()
+      popoverSource?.release()
       entry.lifted = false
       entry.sheetBackground.undimmed = false
       entry.sheetBackground.dim = 1f
@@ -973,13 +992,17 @@ private fun FluidGlassModalPaneLayer(
 
     val anchorRadiusPx = with(LocalDensity.current) {
       val origin = lastOrigin
-      if (expand && origin != null) {
-        // Il tasto Expand e' una capsula: la finestra parte dalla SUA sagoma, non da un rettangolo
-        // qualsiasi — e' l'intera differenza fra "il tasto diventa il pannello" e "un pannello
-        // compare dov'era il tasto".
-        origin.height / 2f
-      } else {
-        FluidRadius.Control.toPx()
+      when {
+        expand && origin != null ->
+          // Il tasto Expand e' una capsula: la finestra parte dalla SUA sagoma, non da un rettangolo
+          // qualsiasi — e' l'intera differenza fra "il tasto diventa il pannello" e "un pannello
+          // compare dov'era il tasto".
+          origin.height / 2f
+        isPopover && origin != null ->
+          // F8.140: un popover che nasce da un tasto a capsula o da una riga raggruppata parte dal
+          // raggio coerente con la sua ancora (capsula piena per tasti bassi, raggio gruppo per righe).
+          FluidPopoverRadius.toPx().coerceAtMost(origin.minDimension / 2f)
+        else -> FluidRadius.Control.toPx()
       }
     }
     FluidAnchoredPopover(
@@ -1006,6 +1029,8 @@ private fun FluidGlassModalPaneLayer(
       sourceJourney = sourceJourney,
       modal = entry.blocksPage,
       parallelHitArea = entry.outsideTapArea.takeIf { !entry.blocksPage },
+      popoverMorph = popoverMorph,
+      popoverSource = popoverSource,
     ) {
       lastContent()
     }

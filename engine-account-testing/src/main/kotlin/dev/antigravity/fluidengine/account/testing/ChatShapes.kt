@@ -117,16 +117,20 @@ object ChatSchemas {
   )
   private val managing = Obj(
     mapOf("state" to oneOf("ok", "waiting", "stopped")),
-    opt("since" to Num, "why" to oneOf("admins", "server", "rotation", "integrity", "confirm")),
+    opt("since" to Num, "why" to oneOf("admins", "server", "rotation", "integrity", "confirm", "sync")),
     allowOptionalNulls = false,
   )
   private val group = Obj(
     mapOf(
       "cid" to Str, "name" to Str, "admins" to Arr(Str), "rev" to Num, "iAdmin" to Bool, "managing" to managing,
-      "members" to Arr(obj("pid" to Str, "name" to Str, "since" to Num, opt = opt("mineral" to Str))),
+      "members" to Arr(obj("pid" to Str, "name" to Str, "since" to Num, opt = opt("mineral" to Str, "gone" to Bool))),
     ),
-    // `protected` manca quando la protezione è spenta; `removed` solo con l'uscita da confermare.
-    opt("protected" to Str, "removed" to obj("until" to Num)),
+    // `protected` manca quando la protezione è spenta; `removed` solo con l'uscita da confermare. F8.132: `writing` solo
+    // quando lo Store ha smesso di scrivere (Domanda 1).
+    opt(
+      "protected" to Str, "removed" to obj("until" to Num),
+      "writing" to obj("state" to oneOf("paused", "stopped"), "why" to oneOf("join", "confirm", "read_only"), opt = opt("who" to Str, "since" to Num)),
+    ),
     allowOptionalNulls = false,
   )
   private val liveEntry = obj("cid" to Str, "pid" to Str, "until" to Num)

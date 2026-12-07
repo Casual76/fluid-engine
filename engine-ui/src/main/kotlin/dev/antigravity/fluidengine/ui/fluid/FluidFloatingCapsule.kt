@@ -7,9 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,17 +28,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -62,6 +71,18 @@ import dev.antigravity.fluidengine.ui.fluid.action.fluidActionDescribe
 import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionPresentation
 import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionSpokenProgress
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+
+/**
+ * F8.137 · Ponte interno fra [FluidFloatingCapsule] e le sue [FluidCapsuleAction]: le azioni guidano la
+ * pressione condivisa del corpo di vetro unico della capsula (risposta elastica coesa, zero vetro-su-vetro).
+ */
+internal class FluidCapsuleGroupPress(val press: FluidPressState) {
+  var glass: LayoutCoordinates? = null
+}
+
+internal val LocalFluidCapsuleGroupPress = compositionLocalOf<FluidCapsuleGroupPress?> { null }
 
 /**
  * Dove sta una [FluidFloatingCapsule] rispetto alla barra di navigazione flottante.
@@ -290,12 +311,24 @@ fun FluidFloatingCapsule(
       CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, LocalGlassBackdrop provides backdrop) {
         FluidGlassContainer(propagateMinConstraints = true) {
           val plane = currentFluidGlassContainer(FluidCapsuleShape)
+          // F8.137: un'unica pressione condivisa sul corpo di vetro della capsula; ogni FluidCapsuleAction la guida
+          // con le coordinate tradotte sulla capsula per una risposta coesa senza vetro-su-vetro.
+          val capsulePress = rememberFluidPressState(FluidPressFeedback.Expand)
+          SideEffect { capsulePress.follow = FluidPressFollow.Capsule }
+          val capsuleGroupPress = remember(capsulePress) { FluidCapsuleGroupPress(capsulePress) }
           Row(
             modifier = Modifier
               .then(if (plane != null && !fillWidth) Modifier.fluidCapsuleFootprint(plane, panelId) else Modifier)
               .then(if (fillWidth) Modifier.fillMaxWidth().widthIn(max = FluidFloatingCapsuleDefaults.MaxWidth) else Modifier)
               .heightIn(min = minHeight)
-              .onSizeChanged { measuredHeightPx = it.height }
+              .then(
+                if (placement != FluidFloatingCapsulePlacement.Free) {
+                  Modifier.onSizeChanged { if (measuredHeightPx != it.height) measuredHeightPx = it.height }
+                } else {
+                  Modifier
+                },
+              )
+              .onPlaced { capsuleGroupPress.glass = it }
               // F8.106 · La capsula si fa conoscere dall'avviso in basso, che le si posa sopra (se sta in basso).
               .fluidNotificationAvoidance()
               // Tiene i tocchi che nessuna azione ha preso, senza toccare i trascinamenti: una pagina che
@@ -303,7 +336,7 @@ fun FluidFloatingCapsule(
               .pointerInput(Unit) { detectTapGestures { } }
               .fluidGlassId(panelId.id, namespace)
               .fluidGlassContentAnchor(FluidGlassContentAnchor.Start)
-              .fluidGlassPanel(backdrop, panelTint, FluidCapsuleShape)
+              .fluidGlassPanelInteractive(backdrop, panelTint, FluidCapsuleShape, pressState = capsulePress)
               .padding(contentPadding)
               .semantics {
                 isTraversalGroup = true
@@ -317,6 +350,7 @@ fun FluidFloatingCapsule(
                 // La taglia delle icone della capsula: 28 dp, quella delle azioni della barra in alto. La prende
                 // [FluidCapsuleAction] e ogni [FluidIcon] del contenuto senza una taglia sua.
                 LocalFluidIconSize provides FluidMetrics.CapsuleIconSize,
+                LocalFluidCapsuleGroupPress provides capsuleGroupPress,
               ) {
                 leading?.invoke(this@Row)
                 content()
@@ -409,11 +443,45 @@ fun FluidCapsuleAction(
     else -> LocalContentColor.current
   }
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-  val discAlpha by animateFloatAsState(
+  // F8.137: letto solo in fase di disegno (`drawBehind`) per eliminare le ricomposizioni al cambio di `selected`.
+  val discAlphaState = animateFloatAsState(
     targetValue = if (selected == true) CapsuleActionActiveDiscAlpha else 0f,
     animationSpec = if (reducedMotion) snap() else FluidMotion.flick(),
     label = "fluid capsule action selected",
   )
+  val capsuleGroupPress = LocalFluidCapsuleGroupPress.current
+  val contactScope = rememberCoroutineScope()
+  val contactGlow = remember { Animatable(0f) }
+  val onDarkSurface = GlassDefaults.isDarkSurface()
+  val itemCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  val toCapsuleGlass: ((Offset) -> Offset)? = remember(capsuleGroupPress) {
+    if (capsuleGroupPress == null) {
+      null
+    } else {
+      { position ->
+        val glass = capsuleGroupPress.glass
+        val target = itemCoordinates[0]
+        if (glass != null && target != null && glass.isAttached && target.isAttached) {
+          glass.localPositionOf(target, position)
+        } else {
+          position
+        }
+      }
+    }
+  }
+  val onHeldChange: (Boolean) -> Unit = remember(contactScope, contactGlow, reducedMotion) {
+    { held ->
+      contactScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (held) {
+          contactGlow.snapTo(1f)
+        } else if (reducedMotion) {
+          contactGlow.snapTo(0f)
+        } else {
+          contactGlow.animateTo(0f, FluidMotion.fadeOut(140))
+        }
+      }
+    }
+  }
   // Il tasto con esito (F6B.3a): lo stato di resa (avanzamento, scossa, aptica), e le parole sul bersaglio.
   val presentation = if (action != null) rememberFluidActionPresentation(action, state, live = true) else null
   val undoSlot = rememberFluidUndoSlot(undo)
@@ -434,13 +502,15 @@ fun FluidCapsuleAction(
   }
   // F6B.8b: dentro il campo il bersaglio esce dal disegno fino a 48 dp (il posto resta quello di [size]).
   val outset = LocalFluidTargetOutset.current?.takeUnless { it.isZero }
+  val contactColor = if (onDarkSurface) Color.White else scheme.onSurface
   Box(
     modifier = modifier
       .fluidTargetOutset(outset)
       .size(width + (outset?.let { it.start + it.end } ?: 0.dp), size + (outset?.let { it.top + it.bottom } ?: 0.dp))
+      .then(if (capsuleGroupPress != null) Modifier.onPlaced { itemCoordinates[0] = it } else Modifier)
       .fluidDimmed(enabled, CapsuleActionDisabledAlpha)
       // Prima di tutto il resto: la crescita si applica solo a cio' che sta dopo (regola della pressione).
-      .fluidPressable(
+      .fluidPressableCore(
         // Anche il doppio tocco di TalkBack: un tasto con esito che lavora non riparte.
         onClick = if (pending != null) pending::undo
           else if (action == null) onClick else ({ if (state.acceptsTap) onClick() }),
@@ -450,7 +520,10 @@ fun FluidCapsuleAction(
         role = if (selected != null && pending == null) Role.Switch else Role.Button,
         focusShape = FluidCapsuleShape,
         feedback = FluidPressFeedback.Expand,
+        pressState = capsuleGroupPress?.press,
         grip = grip,
+        toGlass = toCapsuleGlass,
+        onHeldChange = if (capsuleGroupPress != null) onHeldChange else null,
       )
       .then(actionSemantics)
       .then(
@@ -462,17 +535,34 @@ fun FluidCapsuleAction(
       )
       // Il disegno al suo posto dentro il bersaglio (F6B.8b): quello di prima, al pixel.
       .fluidTargetInner(outset)
-      .then(
-        // Il disco: dopo la pressione, cosi' cresce con l'icona, e dentro il bersaglio (3 dp d'aria).
-        if (discAlpha > 0f && pending == null) {
-          Modifier
-            .padding(CapsuleActionDiscInset)
-            .clip(FluidCapsuleShape)
-            .background(accent.copy(alpha = discAlpha))
-        } else {
-          Modifier
-        },
-      ),
+      .drawBehind {
+        if (pending != null) return@drawBehind
+        val insetPx = CapsuleActionDiscInset.toPx()
+        val w = (this.size.width - insetPx * 2f).coerceAtLeast(0f)
+        val h = (this.size.height - insetPx * 2f).coerceAtLeast(0f)
+        if (w <= 0f || h <= 0f) return@drawBehind
+        val pillRadius = CornerRadius(minOf(w, h) / 2f)
+        val discAlpha = discAlphaState.value
+        if (discAlpha > 0.001f) {
+          drawRoundRect(
+            color = accent.copy(alpha = discAlpha),
+            topLeft = Offset(insetPx, insetPx),
+            size = Size(w, h),
+            cornerRadius = pillRadius,
+          )
+        }
+        val contact = contactGlow.value
+        if (contact > 0.001f) {
+          val alpha = (if (onDarkSurface) CapsuleActionContactDarkAlpha else CapsuleActionContactLightAlpha) * contact
+          drawRoundRect(
+            color = contactColor.copy(alpha = alpha),
+            topLeft = Offset(insetPx, insetPx),
+            size = Size(w, h),
+            cornerRadius = pillRadius,
+            blendMode = if (onDarkSurface) BlendMode.Plus else BlendMode.SrcOver,
+          )
+        }
+      },
     contentAlignment = Alignment.Center,
   ) {
     // La taglia dal posto: 28 dp nella capsula, 24 fuori (dentro un campo di ricerca, in una riga dell'app).
@@ -509,6 +599,10 @@ fun FluidCapsuleAction(
 
 /** Quanto e' pieno il disco di un'azione accesa: il 16% dell'accento, come il velo di una riga scelta nella barra laterale. */
 private const val CapsuleActionActiveDiscAlpha = 0.16f
+
+/** Illuminazione pulita della singola azione al contatto dentro il corpo di vetro unico (zero vetro-su-vetro). */
+private const val CapsuleActionContactLightAlpha = 0.09f
+private const val CapsuleActionContactDarkAlpha = 0.14f
 
 /** L'aria fra il bordo del bersaglio e il disco di un'azione accesa. */
 private val CapsuleActionDiscInset = 3.dp

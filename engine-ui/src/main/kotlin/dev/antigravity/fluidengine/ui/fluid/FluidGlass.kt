@@ -284,6 +284,58 @@ fun Modifier.fluidGlassPanel(
 }
 
 /**
+ * F8.137 · [fluidGlassPanel] guidato da una [FluidPressState] condivisa (usato da [FluidFloatingCapsule]):
+ * il corpo di vetro unico della capsula risponde in modo coeso al tocco su qualunque azione interna,
+ * senza vetro-su-vetro ridondante. La firma pubblica di [fluidGlassPanel] resta invariata.
+ */
+@Composable
+internal fun Modifier.fluidGlassPanelInteractive(
+  backdrop: GlassBackdropState,
+  tint: GlassTint,
+  shape: Shape,
+  pressState: FluidPressState,
+  role: GlassRole = GlassRole.Floating,
+  optics: GlassOptics = GlassDefaults.optics(role),
+  large: Boolean? = null,
+  exports: GlassBackdropState? = null,
+  resampleIntervalMillis: Long = 0L,
+): Modifier {
+  val attributes = fluidGlassAttributesOf(this)
+  val marked = this.then(FluidGlassMarkerElement)
+  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val container = currentFluidGlassContainer(shape)
+  if (container != null) {
+    val material = exports ?: rememberGlassBackdrop()
+    val touch = remember(pressState, reducedMotion) { fluidGlassTouchLight(pressState, reducedMotion) }
+    val pressGeometry = rememberGelGeometry(pressState, reducedMotion, enabled = true)
+    val layer = remember(pressGeometry) { pressGeometry?.let(::gelTranslation) }
+    val look = remember(backdrop, tint, shape, role, optics, large, material, resampleIntervalMillis, pressState, touch, layer, pressGeometry) {
+      fluidGlassPanelLook(backdrop, tint, shape, role, optics, large, material, resampleIntervalMillis).copy(
+        press = pressState,
+        touch = touch,
+        layerBlock = layer,
+        pressGeometry = pressGeometry,
+      )
+    }
+    return marked
+      .fluidGlassPiece(container, look, attributes)
+      .then(if (pressGeometry != null) Modifier.gelContent(pressGeometry, null, translates = true) else Modifier)
+      .fluidPressPlacement(pressState)
+      .glassContainer(material)
+  }
+  return marked.glassSurface(
+    state = backdrop,
+    tint = tint,
+    shape = shape,
+    role = role,
+    optics = optics,
+    pressed = { pressState.progress.coerceIn(0f, 1f) },
+    exports = exports,
+    resampleIntervalMillis = resampleIntervalMillis,
+  )
+}
+
+/**
  * L'aspetto di un [fluidGlassPanel] nel contenitore: gli stessi ingressi di `glassSurface` (l'ottica passata da
  * `sanitized()`, come fa lui), la variante di serie, e il grande dichiarato o quello del ruolo. Pura.
  */

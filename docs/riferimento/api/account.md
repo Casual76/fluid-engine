@@ -443,6 +443,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val host: dev.antigravity.fluidengine.account.StoreHost?` — Lo Store visto dal cliente: `null` quando è disinstallato.
   - `fun incoming(cid: String, from: String, text: String, re: ChatReceivedQuote.WithoutAuthor, at: Long? = null, mid: String? = null): String` — Un messaggio in arrivo quando lo Store non conosce l'autore citato.
   - `fun incomingFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, re: ChatReceivedQuote): String` — Un file in arrivo con una citazione, anche se manca l'autore citato.
+  - `fun groupSyncing(cid: String, on: Boolean)` — F8.132 · Solo del finto (Domanda 1): il gruppo in sospeso da adesso (`managing` `waiting` con `sync`), o di nuovo a posto.
+  - `fun groupReadOnly(cid: String, on: Boolean)` — F8.132 · Solo del finto (Domanda 1): il gruppo diventa solo da leggere (`writing` `stopped` con `read_only`).
   - `val violations: List<String> get()` — Le risposte sopra il tetto che il trasporto ha rifiutato senza che un guasto lo chiedesse: devono essere zero.
   - `companion object`
     - `const val PACKAGE`
@@ -927,6 +929,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun settings(o: JsonObject): ChatSettings`
   - `fun contacts(o: JsonObject): ChatContactsPage`
   - `fun managing(o: JsonObject): ChatManaging` — `managing` di un gruppo: lo stato è chiuso; un `why` che la facciata non conosce è [ChatManagingWhy.OTHER].
+  - `fun writing(o: JsonObject): ChatWriting` — F8.132 · `writing` di un gruppo (Domanda 1): uno stato che la facciata non conosce è [ChatWritingState.OTHER].
   - `fun page(o: JsonObject): ChatPage`
   - `fun ack(o: JsonObject): ChatAck`
   - `fun sendResult(o: JsonObject): ChatSendResult`
@@ -986,7 +989,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class ChatContactsPage(val version: Long, val notModified: Boolean, val people: List<ChatPerson>, val groups: List<ChatGroup>, val requests: Int, val after: String?)` — Una pagina della rubrica per Mail (§ 1.5). [after] non nullo vuol dire «c'è un'altra pagina»: si ridà ad `after`.
   - `val more: Boolean get()`
 - `data class ChatPerson(val pid: String, val name: String, val initials: String, val mineral: String?, val verified: Boolean, val how: String?, val notice: String?, val blockedByMe: Boolean, val sealed: Boolean)` — Una persona per Mail: nome, minerale, verifica e blocchi. Niente codice `PMP-`, niente casella, niente chiavi.
-- `data class ChatGroup(val cid: String, val name: String, val admins: List<String>, val members: List<ChatMember>, val rev: Long, val iAdmin: Boolean, val managing: ChatManaging, val protectedPid: String? = null, val removedUntil: Long? = null)` — Un gruppo per Mail (§ 1.5, `chat.contacts`; § 3.8, forme fissate da F7.1g a F7.1i, M-121). [members] sono in ordine d'ingresso, il più vecchio prima. Niente titolare: ogni amministratore fa i gesti da sé.
+- `data class ChatGroup(val cid: String, val name: String, val admins: List<String>, val members: List<ChatMember>, val rev: Long, val iAdmin: Boolean, val managing: ChatManaging, val protectedPid: String? = null, val removedUntil: Long? = null, val writing: ChatWriting? = null)` — Un gruppo per Mail (§ 1.5, `chat.contacts`; § 3.8, forme fissate da F7.1g a F7.1i, M-121). [members] sono in ordine d'ingresso, il più vecchio prima. Niente titolare: ogni amministratore fa i gesti da sé.
+- `data class ChatWriting(val state: ChatWritingState, val why: String, val who: String? = null, val since: Long? = null)` — F8.132 · Lo Store che non scrive in un gruppo (`writing`, Domanda 1): [who] è il `pid` di chi deve confermare.
+- `enum class ChatWritingState(val wire: String)`
+  - `companion object`
+    - `fun of(wire: String?): ChatWritingState`
 - `data class ChatManaging(val state: ChatManagingState, val since: Long? = null, val why: ChatManagingWhy? = null)` — Lo stato della gestione di un gruppo (`managing`, § 1.5; fissato in F7.1g, `confirm` da F7.1i).
   - `companion object`
     - `val OK`
@@ -996,7 +1003,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `enum class ChatManagingWhy(val wire: String)`
   - `companion object`
     - `fun of(wire: String): ChatManagingWhy`
-- `data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long)`
+- `data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long, val gone: Boolean = false)` — Un membro di un gruppo. F8.132 · [gone]: la sua casella è chiusa, vista in due giorni diversi (Domanda 1).
 - `data class ChatPage(val queue: String, val items: List<ChatItem>, val more: Boolean)` — Una pagina della coda di Mail (§ 1.5): le voci più vecchie non ancora confermate, in ordine di `seq`.
   - `val lastSeq: Long? get()` — Il `seq` più alto della pagina: è quello da confermare con `chat.ack`.
 - `enum class ChatDeliveryState(val wire: String)` — L'esito di un invio, fino a quello finale (§ 1.6).

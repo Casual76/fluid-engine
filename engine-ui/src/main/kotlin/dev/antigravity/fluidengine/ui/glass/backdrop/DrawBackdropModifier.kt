@@ -1340,6 +1340,10 @@ private class DrawBackdropNode(
         if (isAttached) invalidateDraw()
     }
 
+    // Il bordo inferiore FadeOnly sovrappone una copia della pagina senza sfocarla.
+    // Una cattura ridotta rimette il testo sgranato sopra quello nitido, anche fuori dalla pillola.
+    private val sharpBottomEdge get() = (effects as? BottomEdgeBackdropEffects)?.fromEdgeProfile == true
+
     /** F7.18: la pagina cede ([GlassYieldScale]) se il vetro è grande, non sta davanti e un pannello davanti chiede spazio. */
     private fun yieldCap(width: Float, height: Float): Float =
         if (!front && large(width, height) && resources.frontDemand.intValue > 0) GlassYieldScale else 1f
@@ -1351,7 +1355,11 @@ private class DrawBackdropNode(
      * pre-draw non aggiornava la catena e la sagoma restava quella del viaggio (ondulata e ferma).
      */
     private fun budgetedScale(target: Float, separateSample: Boolean, yieldCap: Float): Float =
-        if (separateSample) minOf(target, outputBudget, target * yieldCap) else minOf(target, budgetScale, target * yieldCap)
+        when {
+            sharpBottomEdge -> target
+            separateSample -> minOf(target, outputBudget, target * yieldCap)
+            else -> minOf(target, budgetScale, target * yieldCap)
+        }
 
     private fun retryDelayMillis(): Long =
         if (front && fastRetries < FrontFastRetries) { fastRetries++; FrontRetryMillis } else 1000L
@@ -1383,6 +1391,12 @@ private class DrawBackdropNode(
             } else MainHandler.postDelayed(this, retryDelayMillis())
         }
     }
+    private fun waitForCaptureBudget() {
+        if (waitForBytes != 0L && nextBytes >= waitForBytes) return
+        if (waitForBytes == 0L) MainHandler.postDelayed(awaitBudget, retryDelayMillis())
+        waitForBytes = nextBytes
+    }
+
     private var budgetTarget = Float.NaN
     private var budgetExtent = Size.Zero
     private var replay = true
@@ -1595,6 +1609,7 @@ private class DrawBackdropNode(
     }
 
     private fun captureScale(width: Float, height: Float, commit: Boolean): Float {
+        if (sharpBottomEdge) return fitToTexture(backdropScale, width, height)
         val local = roleScale(width, height, commit)
         // Il palco fisico include il filo nel corpo. Il campione separato riceve il tetto.
         if (onDrawBackdrop is GlassTravelCapture || onDrawLight === NativeGlassFinish) {
@@ -2050,6 +2065,7 @@ private class DrawBackdropNode(
         // Fluid Engine addition (4.0.0, F2.3c): uno scrittore di riserva arrivato dopo l'attacco (la chrome rifatta).
         adoptFallbacks()
         if (containerDirty) resolveContainer()
+        if (sharpBottomEdge && floor) leaveFloor()
         val target = captureScale(size.width, size.height, commit = true)
         if (target != budgetTarget || size != budgetExtent) {
             if (size != budgetExtent) forgetRejectedUpgrade()
@@ -2071,7 +2087,8 @@ private class DrawBackdropNode(
         // chiederebbe proprio lo spazio che il pannello davanti non trova.
         if (yieldCap < 1f && sampled && residentBytes > 0L && recordedScale > target * yieldCap) discardRecording()
         val previouslyReplayed = replay
-        replay = true
+        // Il bordo cede comunque memoria al pannello davanti. In quel caso si fa da parte interamente.
+        replay = !sharpBottomEdge || yieldCap == 1f
         GlassFrameDiagnostics.event("draw", this@DrawBackdropNode)
         if (GlassStateDump.active) {
             lastDrawAt = System.currentTimeMillis()
@@ -2085,7 +2102,7 @@ private class DrawBackdropNode(
                 return
             }
         }
-        while (true) {
+        while (replay) {
             val previous = effectiveScale
             val travel = sampleFor(size, target)
             val newPipeline = travel !== activeSample
@@ -2100,6 +2117,19 @@ private class DrawBackdropNode(
             lastAdmission = admission
             if (admission == CaptureAdmission.Ready) {
                 if (nativeSampleLayer != null && travel !== nativeSample && !surfaceDirty) releaseNativeSample()
+                break
+            }
+            if (sharpBottomEdge) {
+                if (admission == CaptureAdmission.Denied) {
+                    if (residentBytes > 0L) {
+                        // La vecchia registrazione può trattenere il credito necessario a quella della zona ora in vista.
+                        discardRecording()
+                        continue
+                    }
+                    waitForCaptureBudget()
+                }
+                // Pagina ed export restano nitidi finché il bordo può registrare di nuovo alla scala richiesta.
+                replay = false
                 break
             }
             if (admission == CaptureAdmission.Denied && front && !frontRequested) {
@@ -2135,10 +2165,7 @@ private class DrawBackdropNode(
                 outputBudget = 1f
                 continue
             }
-            if (admission == CaptureAdmission.Denied && !floor && (waitForBytes == 0L || nextBytes < waitForBytes)) {
-                if (waitForBytes == 0L) MainHandler.postDelayed(awaitBudget, retryDelayMillis())
-                waitForBytes = nextBytes
-            }
+            if (admission == CaptureAdmission.Denied && !floor) waitForCaptureBudget()
             // F7.26f: negata anche la cattura minima e niente da rigiocare. Dove Android sa sfocare, il gradino più basso
             // (la cattura minuscola fuori dal registro, sfocata e tinta) al posto del pieno.
             if (admission == CaptureAdmission.Denied && !floor && !sampled && isRenderEffectSupported()) {

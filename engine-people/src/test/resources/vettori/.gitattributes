@@ -1,0 +1,3 @@
+# F8.132: il file dei casi condivisi con S16 resta in LF anche su Windows (core.autocrlf), perché il suo SHA-256
+# si controlla sui byte con gli a capo LF, qui e nelle prove di S16.1 su Pampa-account.
+fila-s16.json text eol=lf

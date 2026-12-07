@@ -67,6 +67,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -137,6 +138,10 @@ class F8p10ShareInTest {
   private val policy = FluidShareInPolicy(maxFileBytes = 5L * 1024 * 1024, maxTotalBytes = 20L * 1024 * 1024, maxFiles = 3)
 
   @Before fun start() {
+    // Gli intent costruiti dalla prova non arrivano da un lancio Android.
+    val activity = compose.activity
+    ReflectionHelpers.setField(activity, "mInitialCaller", null)
+    activity.setIntent(activity.intent)
     Robolectric.setupContentProvider(F8p10OtherApp::class.java, F8p10OtherApp.Authority)
     F8p10OtherApp.reads = 0
     F8p10OtherApp.mainThreadReads = 0

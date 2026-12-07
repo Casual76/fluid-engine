@@ -210,7 +210,7 @@ class F8p108ShareInDefectsTest {
     assertTrue(!folder.exists())
   }
 
-  @Test fun e87ReviewLeavesKnownPartialAndVerifiedPiecesToOrdinaryCleanup() = runBlocking {
+  @Test fun e87ReviewLeavesVerifiedPiecesToPublicationAndKnownPartialPiecesToCleanup() = runBlocking {
     val folder = uncertainAfterDeath()
     val short = pieces(folder).single().apply { writeBytes(byteArrayOf(1)) }
     val verified = File(folder, FluidShareInPartPrefix + "verified").apply { writeBytes(byteArrayOf(1, 2)) }
@@ -221,7 +221,11 @@ class F8p108ShareInDefectsTest {
     assertTrue(!FluidShareInFiles.discardCopyToReview(folder, short))
     assertTrue(!FluidShareInFiles.discardCopyToReview(folder, verified))
     assertTrue(FluidShareInFiles.dropNow(folder))
-    assertTrue(!folder.exists())
+    assertTrue(!short.exists())
+    assertTrue(!File(folder, "a.jpg").exists())
+    assertTrue(verified.isFile)
+    assertEquals(FluidIndexState.Verified, fluidReadIndex(folder).entries.single().state)
+    assertTrue(FluidShareInFiles.copiesToReview(folder).isEmpty())
   }
 
   @Test fun e87ExpiryAndDropNowLeaveACopyInProgressAlone() = runBlocking {

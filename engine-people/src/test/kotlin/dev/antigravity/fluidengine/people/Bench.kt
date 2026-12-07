@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.people
 
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.people.client.PeopleApi
+import dev.antigravity.fluidengine.people.groups.GroupArchive
+import dev.antigravity.fluidengine.people.groups.PeopleGroups
 import dev.antigravity.fluidengine.people.testing.FakePeopleServer
 import dev.antigravity.fluidengine.people.testing.MemoryPersonVault
 import java.io.File
@@ -13,6 +15,14 @@ class BenchDevice(val person: BenchPerson, val device: FakePeopleServer.Device, 
   val persona = PersonaStore(dir, vault, clock = { person.server.now })
   val stateStore = PeopleStateStore(File(dir, "persone.bin"), vault)
   val client = PeopleClient(persona, stateStore, PeopleApi(device.http, device.auth), config, clock = { person.server.now })
+  /** I gruppi di questo dispositivo, nel loro archivio a parte (ruolo `WORK`, come in F8.132). */
+  val groupArchive = GroupArchive(File(dir, "gruppi.bin"), vault)
+  /**
+   * F8.132b · Neon B6: l'aggiornamento della persona dal server (il `refreshPersona` dello Store). Di serie dice «fatto»
+   * senza toccare niente; le prove lo cambiano per far arrivare le epoche nuove della persona.
+   */
+  var personaFresh: suspend () -> Boolean = { true }
+  val groups = PeopleGroups(client, groupArchive, clock = { person.server.now }, refreshPersona = { personaFresh() })
 }
 
 /**
@@ -26,6 +36,7 @@ class BenchPerson(val server: FakePeopleServer, val name: String, deviceCount: I
   val devices: List<BenchDevice> = account.devices.map { BenchDevice(this, it, config = config) }
   val first: BenchDevice get() = devices[0]
   val client: PeopleClient get() = first.client
+  val groups: PeopleGroups get() = first.groups
 
   init {
     first.persona.create(name)
@@ -37,4 +48,29 @@ class BenchPerson(val server: FakePeopleServer, val name: String, deviceCount: I
   val code: String get() = first.persona.identity()!!.code
   val mailbox: String get() = first.persona.identity()!!.mailbox
   fun device(i: Int) = devices[i]
+}
+
+/**
+ * Un gruppo vero (F8.132) di [admin] con [members]: entrano col QR, l'amministratore li approva a mano, e alla fine tutti
+ * hanno letto lo stesso stato. Rende l'id del gruppo.
+ */
+fun benchGroup(admin: BenchPerson, vararg members: BenchPerson, name: String = "Gita"): String = kotlinx.coroutines.runBlocking {
+  val g = admin.groups.create(name)
+  if (members.isNotEmpty()) {
+    val qr = admin.groups.qr(g)
+    for (m in members) m.groups.join(qr)
+    admin.client.pickup()
+    admin.groups.sync()
+    val ms = admin.groups.requests(g).map { it.m }
+    check(ms.size == members.size) { "richieste arrivate: ${ms.size} su ${members.size}" }
+    admin.groups.approve(g, ms)
+    for (m in members) {
+      m.client.pickup()
+      m.groups.sync()
+      check(g in m.groups.groups()) { "${m.name} non è entrato" }
+    }
+    admin.client.pickup()
+    admin.groups.sync()
+  }
+  g
 }

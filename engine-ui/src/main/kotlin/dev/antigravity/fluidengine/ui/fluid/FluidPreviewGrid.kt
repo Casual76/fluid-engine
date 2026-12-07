@@ -78,6 +78,7 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.theme.LocalFluidStatusBarSide
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlinx.coroutines.launch
 
 /**
@@ -536,7 +537,7 @@ fun <T, K : Any> FluidPreviewGrid(
               if (dimmed) {
                 Box(
                   Modifier.fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = FluidPreviewGridDefaults.LimitVeilAlpha)),
+                    .background(fluidOpaqueThemeBackground().copy(alpha = FluidPreviewGridDefaults.LimitVeilAlpha)),
                 )
               }
               val number = if (numbered) {
@@ -649,8 +650,7 @@ private fun FluidPreviewGridChrome(
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val blurs = previewGridDateBlurs(fingerDown, reducedMotion)
-  val page = MaterialTheme.colorScheme.background
-  val veil = if (onPhotos) Color.Black else page
+  val veil = if (onPhotos) Color.Black else fluidOpaqueThemeBackground()
   val top = if (onPhotos) FluidPreviewGridChromeLook.VeilTop else FluidPreviewGridChromeLook.PageVeilTop
   val middle = if (onPhotos) FluidPreviewGridChromeLook.VeilMiddle else FluidPreviewGridChromeLook.PageVeilMiddle
   val ink = if (onPhotos) Color.White else MaterialTheme.colorScheme.onSurface

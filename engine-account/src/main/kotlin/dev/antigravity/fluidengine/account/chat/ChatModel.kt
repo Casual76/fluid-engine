@@ -272,7 +272,29 @@ data class ChatGroup(
    * lo rimette con la voce `restored`. Dopo, o con un'uscita definitiva, il gruppo non è più in rubrica.
    */
   val removedUntil: Long? = null,
+  /**
+   * F8.132 · Lo Store ha smesso di scrivere in questo gruppo (Domanda 1): `paused` con `join` o `confirm` (e chi deve
+   * confermare), `stopped` con `read_only`. Finché c'è, `chat.send` risponde `not_ready`: Mail tiene il messaggio.
+   */
+  val writing: ChatWriting? = null,
 )
+
+/** F8.132 · Lo Store che non scrive in un gruppo (`writing`, Domanda 1): [who] è il `pid` di chi deve confermare. */
+data class ChatWriting(val state: ChatWritingState, val why: String, val who: String? = null, val since: Long? = null)
+
+enum class ChatWritingState(val wire: String) {
+  /** Aspetta una conferma (`join`: il mio ingresso; `confirm`: com'è il gruppo). */
+  PAUSED("paused"),
+  /** Solo da leggere (`read_only`). */
+  STOPPED("stopped"),
+  /** Uno stato che questa facciata non conosce. */
+  OTHER("other"),
+  ;
+
+  companion object {
+    fun of(wire: String?): ChatWritingState = entries.firstOrNull { it.wire == wire && it != OTHER } ?: OTHER
+  }
+}
 
 /** Lo stato della gestione di un gruppo (`managing`, § 1.5; fissato in F7.1g, `confirm` da F7.1i). */
 data class ChatManaging(val state: ChatManagingState, val since: Long? = null, val why: ChatManagingWhy? = null) {
@@ -306,6 +328,8 @@ enum class ChatManagingWhy(val wire: String) {
   INTEGRITY("integrity"),
   /** Lo stato del gruppo è «da confermare» (§ 3.8 punti 8 e 17 bis): i gesti aspettano. */
   CONFIRM("confirm"),
+  /** F8.132 · Il gruppo è in sospeso (un atto da aprire, una ripresa in corso), da `since` (Domanda 1). */
+  SYNC("sync"),
   /** Un motivo che questa facciata non conosce: la pagina della rubrica resta buona. */
   OTHER("other"),
   ;
@@ -315,7 +339,8 @@ enum class ChatManagingWhy(val wire: String) {
   }
 }
 
-data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long)
+/** Un membro di un gruppo. F8.132 · [gone]: la sua casella è chiusa, vista in due giorni diversi (Domanda 1). */
+data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long, val gone: Boolean = false)
 
 // ── chat.pull, chat.ack, chat.alert ────────────────────────────────────────────────────────────────────────────
 

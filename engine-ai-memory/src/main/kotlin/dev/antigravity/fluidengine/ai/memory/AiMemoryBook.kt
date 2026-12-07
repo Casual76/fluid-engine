@@ -252,7 +252,10 @@ class AiMemoryBook private constructor(
       if (AiMemorySignals.asksToRemember(turn.userText)) userAsked = true
     }
     val p = proposal.sanitized() ?: return AiMemoryOutcome(AiMemoryProposalResult.OutcomeInvalid)
-    if (AiMemoryPolicy.looksSecret(p.text)) return AiMemoryOutcome(AiMemoryProposalResult.OutcomeRefused)
+    if (AiMemoryPolicy.looksSecret(p.text) ||
+      AiMemoryPolicy.looksSecretKeyOrValue(proposal.key, proposal.value) ||
+      AiMemoryPolicy.looksSecretKeyOrValue(p.key, p.value)
+    ) return AiMemoryOutcome(AiMemoryProposalResult.OutcomeRefused)
     if ((p.expiresAtMillis ?: Long.MAX_VALUE) <= now) return AiMemoryOutcome(AiMemoryProposalResult.OutcomeRefused)
     if (source.fromApp && source.app in state.blockedApps) return AiMemoryOutcome(AiMemoryProposalResult.OutcomeNotAllowed)
     // L'utente ha chiesto di non imparare piu' questo: vale per tutto cio' che non ha chiesto lui adesso.
@@ -414,6 +417,7 @@ class AiMemoryBook private constructor(
       entry.source.fromApp && entry.source.app in current.blockedApps -> AiMemoryProposalResult.OutcomeNotAllowed
       current.exclusions.any { it.matches(entry.proposal.key, entry.source.app, entry.proposal.evidence) } -> AiMemoryProposalResult.OutcomeExcluded
       AiMemoryPolicy.looksSecret(entry.proposal.text) -> AiMemoryProposalResult.OutcomeRefused
+      AiMemoryPolicy.looksSecretKeyOrValue(entry.proposal.key, entry.proposal.value) -> AiMemoryProposalResult.OutcomeRefused
       (entry.proposal.expiresAtMillis ?: Long.MAX_VALUE) <= now -> AiMemoryProposalResult.OutcomeRefused
       else -> null
     }
@@ -441,14 +445,22 @@ class AiMemoryBook private constructor(
     if (FluidUntrusted.current() != null) return AiMemoryAfterTurn(AiMemoryExtraction(emptyList(), skipped = AiMemoryPolicy.SkipUntrusted), emptyList())
     val skip = AiMemoryPolicy.automaticSkip(turn)
       ?: turn.app?.let { if (config.apps.entryFor(it) == null) AiMemoryPolicy.SkipApp else null }
+      ?: if (AiMemoryPolicy.looksSecret(turn.userText)) AiMemoryPolicy.SkipPrivate else null
       ?: if (!AiMemorySignals.mayCarryFacts(turn.userText)) AiMemoryPolicy.SkipNoSignal else null
     if (skip != null) return AiMemoryAfterTurn(AiMemoryExtraction(emptyList(), skipped = skip), emptyList())
     if (todayCount(state, clock()) { it.kind == AiMemorySource.KindChat } >= config.limits.maxAutomaticPerDay) {
       return AiMemoryAfterTurn(AiMemoryExtraction(emptyList(), skipped = AiMemoryPolicy.SkipDailyCap), emptyList())
     }
     val known = relevant(turn.userText, extractor.config.knownMemories, turn.language).map { it.memory }
-    val keys = state.memories.sortedByDescending { it.observedAtMillis }.mapNotNull { it.key }.distinct()
-    val extraction = extractor.extract(turn, known, keys)
+    val keys = state.memories.asSequence()
+      .filterNot { AiMemoryPolicy.looksSecret(it.text) || AiMemoryPolicy.looksSecretKeyOrValue(it.key, it.value) }
+      .sortedByDescending { it.observedAtMillis }
+      .mapNotNull { it.key }
+      .distinct()
+      .toList()
+    // La risposta precedente serve solo da contesto. Un segreto lì non impedisce di leggere il messaggio nuovo.
+    val safeTurn = if (turn.previousAnswer?.let(AiMemoryPolicy::looksSecret) == true) turn.copy(previousAnswer = null) else turn
+    val extraction = extractor.extract(safeTurn, known, keys)
     val asked = AiMemorySignals.asksToRemember(turn.userText) && AiMemoryPolicy.explicit(turn) == AiMemoryPolicy.VerdictAllowed
     val outcomes = extraction.proposals.map { remember(it, turn.source, confirmed = asked, automatic = true) }
     return AiMemoryAfterTurn(extraction, outcomes)
@@ -613,7 +625,7 @@ class AiMemoryBook private constructor(
   }
 
   /**
-   * I ricordi che c'entrano con [question], dal piu' pertinente, senza gli scaduti. Col modello del telefono
+   * I ricordi che c'entrano con [question], dal piu' pertinente, senza gli scaduti o i segreti. Col modello del telefono
    * ([AiMemoryConfig.onDevice]) la domanda si allarga con le parole del suo argomento, entro il suo tempo massimo.
    */
   suspend fun relevant(question: String, limit: Int = 8, language: String = "it"): List<AiMemoryMatch> {
@@ -625,8 +637,11 @@ class AiMemoryBook private constructor(
     // frattempo non torna (R3-S1).
     val now = clock()
     val byId = state.memories.associateBy { it.id }
-    return hits.mapNotNull { (id, score, meaning) -> byId[id]?.takeIf { !it.expired(now) }?.let { AiMemoryMatch(it, score, meaning) } }
-      .take(limit)
+    return hits.mapNotNull { (id, score, meaning) ->
+      byId[id]?.takeIf {
+        !it.expired(now) && !AiMemoryPolicy.looksSecret(it.text) && !AiMemoryPolicy.looksSecretKeyOrValue(it.key, it.value)
+      }?.let { AiMemoryMatch(it, score, meaning) }
+    }.take(limit)
   }
 
   /**

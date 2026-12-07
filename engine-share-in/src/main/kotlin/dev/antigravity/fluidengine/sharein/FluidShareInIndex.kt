@@ -31,10 +31,10 @@ import java.util.concurrent.ConcurrentHashMap
  * Come è fatto adesso.
  * - Una copia nasce in un **pezzo** nascosto (`.fluid-share-in-part-…`), mai sul nome finale. F8.108 (E-80): prima di
  *   scriverlo, l'indice registra la sua identità (la voce «si scrive»: il posto nella lista, l'Uri, il pezzo, il peso
- *   atteso). Dopo la verifica (il flusso finito senza errori, il peso dichiarato raggiunto, lo spazio ancora sopra il
- *   margine, i byte sul disco con `fsync`) si **pubblica**: (1) l'indice scrive la voce «verificata» col peso e
- *   l'impronta (SHA-256) del pezzo; (2) il pezzo prende il nome finale con una rinomina atomica; (3) l'indice scrive la
- *   voce «completa». Se il tentativo fallisce, si toglie il pezzo e poi la sua voce.
+ *   atteso e i metadati disponibili). Dopo la verifica (il flusso finito senza errori, il peso dichiarato raggiunto,
+ *   lo spazio ancora sopra il margine, i byte sul disco con `fsync`) si **pubblica**: (1) l'indice scrive la voce
+ *   «verificata» col peso e l'impronta (SHA-256) del pezzo; (2) il pezzo prende il nome finale con una rinomina atomica;
+ *   (3) l'indice scrive la voce «completa». Se il tentativo fallisce, si toglie il pezzo e poi la sua voce.
  * - L'indice (`.fluid-share-in-index`) è un file di testo nella cartella, riscritto ogni volta per intero in un
  *   temporaneo, con `fsync`, e messo al suo posto con una rinomina atomica: dopo una morte c'è quello di prima o quello
  *   nuovo, mai uno a metà.
@@ -71,6 +71,9 @@ internal const val FluidShareInPartPrefix: String = ".fluid-share-in-part-"
 /** F8.108 (E-80) · La prima riga dell'indice, con la versione del formato: la 2 ha lo stato della voce e l'impronta. */
 internal const val FluidShareInIndexHeader: String = "fluid-share-in-index 2"
 
+/** F8.154 (E-99) · La versione 3 consente due colonne opzionali per i metadati dei pezzi. */
+private const val FluidShareInIndexHeaderV3: String = "fluid-share-in-index 3"
+
 /** F8.100 (E-74) · La prima riga dell'indice della versione 1 (R28), che si legge ancora: voci complete o «in pubblicazione». */
 internal const val FluidShareInIndexHeaderV1: String = "fluid-share-in-index 1"
 
@@ -91,8 +94,8 @@ internal enum class FluidIndexState(val code: String) {
  * [bytes] byte. Con [part] la voce è «in pubblicazione»: il pezzo [part] è verificato e sta per prendere il nome [name].
  *
  * F8.108 (E-80) · [state] dice a che punto è; [sha256] è l'impronta del pezzo verificato (vuota nelle voci della versione
- * 1). Una voce [FluidIndexState.Writing] non ha nome: è il pezzo [part] che si scrive, di [bytes] byte attesi (-1 se il
- * peso non si sa).
+ * 1). Una voce [FluidIndexState.Writing] non ha un nome finale: è il pezzo [part] che si scrive, di [bytes] byte attesi
+ * (-1 se il peso non si sa). [displayName] e [mimeType] restano disponibili finché il pezzo non è pubblicato.
  */
 internal class FluidIndexEntry(
   val position: Int,
@@ -102,7 +105,12 @@ internal class FluidIndexEntry(
   val part: String? = null,
   val state: FluidIndexState = if (part == null) FluidIndexState.Complete else FluidIndexState.Verified,
   val sha256: String = "",
+  displayName: String? = null,
+  mimeType: String? = null,
 ) {
+  val displayName: String? = fluidReviewDisplayName(displayName)
+  val mimeType: String? = fluidReviewMimeType(mimeType)
+
   fun same(position: Int, uri: String): Boolean = this.position == position && this.uri == uri
 
   /** F8.108 (E-80) · Vero se la voce nomina una copia (completa, o verificata e in pubblicazione), non un pezzo che si scrive. */
@@ -110,20 +118,25 @@ internal class FluidIndexEntry(
 
   fun complete(): FluidIndexEntry = FluidIndexEntry(position, uri, name, bytes, null, FluidIndexState.Complete, sha256)
 
-  fun line(): String =
-    listOf(position.toString(), enc(uri), enc(name), bytes.toString(), part?.let(::enc).orEmpty(), state.code, sha256).joinToString("\t")
+  val hasReviewMetadata: Boolean get() = displayName != null || mimeType != null
+
+  fun line(): String {
+    val base = listOf(position.toString(), enc(uri), enc(name), bytes.toString(), part?.let(::enc).orEmpty(), state.code, sha256)
+    if (!hasReviewMetadata) return base.joinToString("\t")
+    return (base + listOf(enc(displayName.orEmpty()), enc(mimeType.orEmpty()))).joinToString("\t")
+  }
 
   companion object {
     private fun enc(text: String): String = URLEncoder.encode(text, "UTF-8")
     private fun dec(text: String): String = URLDecoder.decode(text, "UTF-8")
 
     /**
-     * Una riga dell'indice della versione [version] (2 di serie; 1 per gli indici della R28); null se non è una riga
-     * valida.
+     * Una riga dell'indice della versione [version]; null se la riga non è valida.
      */
-    fun parse(line: String, version: Int = 2): FluidIndexEntry? {
+    fun parse(line: String, version: Int = 3): FluidIndexEntry? {
       val parts = line.split('\t')
-      if (parts.size != (if (version == 1) 5 else 7)) return null
+      val baseColumns = if (version == 1) 5 else 7
+      if (parts.size != baseColumns && !(version == 3 && parts.size == 9)) return null
       val position = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
       val bytes = parts[3].toLongOrNull() ?: return null
       val name = dec(parts[2])
@@ -141,10 +154,27 @@ internal class FluidIndexEntry(
         FluidIndexState.Verified -> part != null && bytes >= 0 && fluidIsCopyName(name)
         FluidIndexState.Writing -> part != null && bytes >= -1 && name.isEmpty() && sha.isEmpty()
       }
-      return if (valid) FluidIndexEntry(position, dec(parts[1]), name, bytes, part, state, sha) else null
+      if (!valid) return null
+      val displayName = parts.getOrNull(7)?.let(::dec)
+      val mimeType = parts.getOrNull(8)?.let(::dec)
+      return FluidIndexEntry(position, dec(parts[1]), name, bytes, part, state, sha, displayName, mimeType)
     }
   }
 }
+
+private val fluidRepeatedDots = Regex("\\.{2,}")
+private const val fluidMimeTokenPattern = "[A-Za-z0-9][A-Za-z0-9!#\$&^_.+-]{0,126}"
+private val fluidMimePattern = Regex("$fluidMimeTokenPattern/$fluidMimeTokenPattern")
+
+/** Un nome d'origine facoltativo e utilizzabile come singolo nome di file. */
+private fun fluidReviewDisplayName(name: String?): String? =
+  name?.substringAfterLast('/')?.substringAfterLast('\\')
+    ?.trim { it.isWhitespace() || fluidIsHiddenNameChar(it) }?.let(::fluidCleanStem)
+    ?.replace(fluidRepeatedDots, ".")?.takeIf { it.isNotEmpty() }?.let { fluidFitName(it) }
+
+/** Il solo tipo MIME, senza parametri e con una sola barra fra i due token. */
+private fun fluidReviewMimeType(mimeType: String?): String? =
+  mimeType?.substringBefore(';')?.trim()?.takeIf { ".." !in it && fluidMimePattern.matches(it) }
 
 /** F8.100 (E-74) · Vero per un nome che può essere quello di una copia: non vuoto, senza barre, non col punto in testa. */
 internal fun fluidIsCopyName(name: String): Boolean =
@@ -159,7 +189,7 @@ internal class FluidIndexRead(val entries: List<FluidIndexEntry>, val readable: 
 
 /**
  * F8.100 (E-74) · Legge l'indice di [folder]. Un indice rovinato o di un formato sconosciuto è «non si legge». F8.108: si
- * leggono la versione 2 e la 1 (della R28).
+ * leggono anche le versioni 1 e 2, senza metadati dei pezzi.
  */
 internal fun fluidReadIndex(folder: File): FluidIndexRead {
   val file = File(folder, FluidShareInIndexName)
@@ -167,6 +197,7 @@ internal fun fluidReadIndex(folder: File): FluidIndexRead {
   return try {
     val lines = file.readText(Charsets.UTF_8).split('\n').map { it.trimEnd('\r') }
     val version = when (lines.firstOrNull()) {
+      FluidShareInIndexHeaderV3 -> 3
       FluidShareInIndexHeader -> 2
       FluidShareInIndexHeaderV1 -> 1
       else -> return FluidIndexRead(emptyList(), readable = false)
@@ -200,7 +231,7 @@ internal fun fluidWriteIndex(folder: File, entries: List<FluidIndexEntry>, creat
     return
   }
   val text = buildString {
-    append(FluidShareInIndexHeader).append('\n')
+    append(if (entries.any { it.hasReviewMetadata }) FluidShareInIndexHeaderV3 else FluidShareInIndexHeader).append('\n')
     entries.forEach { append(it.line()).append('\n') }
   }
   try {
@@ -320,13 +351,17 @@ private fun fluidValid(folder: File, entry: FluidIndexEntry): Boolean =
 
 /**
  * F8.108 (E-80) · Registra nell'indice di [folder] il pezzo [part] **prima di scriverlo**: è la copia del file al posto
- * [position] con l'Uri [uri], di [expected] byte attesi (null se il peso non si sa). Dopo una morte il pezzo ha così
+ * [position] per [file], di [expected] byte attesi (null se il peso non si sa). Dopo una morte il pezzo ha così
  * un'identità: si distingue da uno a metà e non si cancella per sbaglio. Sotto il lucchetto di [folder]; da chiamare senza
  * cancellazione.
  */
-internal fun fluidRegisterPart(folder: File, part: File, position: Int, uri: String, expected: Long?, create: (File) -> OutputStream) {
+internal fun fluidRegisterPart(folder: File, part: File, position: Int, file: FluidIncomingFile, expected: Long?, create: (File) -> OutputStream) {
   val entries = fluidWritableEntries(folder, fluidReadIndex(folder))
-  fluidWriteIndex(folder, entries + FluidIndexEntry(position, uri, "", expected ?: -1L, part.name, FluidIndexState.Writing), create)
+  val entry = FluidIndexEntry(
+    position, file.uri.toString(), "", expected ?: -1L, part.name, FluidIndexState.Writing,
+    displayName = file.name, mimeType = file.mimeType,
+  )
+  fluidWriteIndex(folder, entries + entry, create)
 }
 
 /**
@@ -392,7 +427,10 @@ internal fun fluidOpenSession(folder: File, create: (File) -> OutputStream) {
           // Più corto di quanto verificato: non è la copia, né lo sarà mai.
           piece.isFile && piece.length() < entry.bytes -> piece.delete()
           // Cambiato dopo la verifica: l'esito non si sa, e il pezzo resta.
-          piece.exists() -> out += FluidIndexEntry(entry.position, entry.uri, "", -1L, partName, FluidIndexState.Writing)
+          piece.exists() -> out += FluidIndexEntry(
+            entry.position, entry.uri, "", -1L, partName, FluidIndexState.Writing,
+            displayName = entry.displayName, mimeType = entry.mimeType,
+          )
           else -> Unit
         }
       }
@@ -464,7 +502,11 @@ internal fun fluidPublish(
   folder.list()?.forEach { used += it.lowercase(Locale.ROOT) }
   others.filter { it.copy }.forEach { used += it.name.lowercase(Locale.ROOT) }
   val name = fluidUniqueName(wanted, used)
-  val entry = FluidIndexEntry(position, uri, name, bytes, part.name, FluidIndexState.Verified, sha256)
+  val writing = base.firstOrNull { it.state == FluidIndexState.Writing && it.part == part.name }
+  val entry = FluidIndexEntry(
+    position, uri, name, bytes, part.name, FluidIndexState.Verified, sha256,
+    displayName = writing?.displayName, mimeType = writing?.mimeType,
+  )
   fluidWriteIndex(folder, others + entry, create)
   val target = File(folder, name)
   try {
@@ -517,22 +559,36 @@ internal fun fluidRelease(folder: File, names: Set<String>, create: (File) -> Ou
   if (drop.isNotEmpty()) fluidWriteIndex(folder, read.entries - drop.toSet(), create)
 }
 
-/** F8.118 (E-87) · Riconosce un pezzo che può essere intero. Da chiamare sotto il lucchetto, senza seguire link. */
-private fun fluidReviewCopy(folder: File, piece: File, entry: FluidIndexEntry?): FluidShareInReviewCopy? {
+/**
+ * Riconosce un pezzo che può essere intero. Solo la pulizia include anche i pezzi verificati con rinomina pendente.
+ * Da chiamare sotto il lucchetto, senza seguire link.
+ */
+private fun fluidReviewCopy(
+  folder: File,
+  piece: File,
+  entry: FluidIndexEntry?,
+  includePendingVerified: Boolean = false,
+): FluidShareInReviewCopy? {
   if (!fluidIsPartName(piece.name) || fluidActive(folder, piece.name) || !Files.isRegularFile(piece.toPath(), NOFOLLOW_LINKS)) return null
   val bytes = piece.length()
   val expected = entry?.bytes?.takeIf { it >= 0 }
   if (expected != null && bytes < expected) return null
   if (entry?.state == FluidIndexState.Verified) {
     val final = File(folder, entry.name)
-    if (fluidMatches(piece, entry) || (Files.isRegularFile(final.toPath(), NOFOLLOW_LINKS) && fluidMatches(final, entry))) return null
+    if ((!includePendingVerified && fluidMatches(piece, entry)) ||
+      (Files.isRegularFile(final.toPath(), NOFOLLOW_LINKS) && fluidMatches(final, entry))) return null
   }
-  return FluidShareInReviewCopy(piece, bytes, expected, entry?.position)
+  return FluidShareInReviewCopy(piece, bytes, expected, entry?.position, entry?.displayName, entry?.mimeType)
 }
 
-private fun fluidReviewCopies(folder: File, children: Array<File>, entries: List<FluidIndexEntry>): List<FluidShareInReviewCopy> {
+private fun fluidReviewCopies(
+  folder: File,
+  children: Array<File>,
+  entries: List<FluidIndexEntry>,
+  includePendingVerified: Boolean = false,
+): List<FluidShareInReviewCopy> {
   val byPiece = entries.filter { it.part != null }.associateBy { it.part }
-  return children.mapNotNull { fluidReviewCopy(folder, it, byPiece[it.name]) }.sortedWith(
+  return children.mapNotNull { fluidReviewCopy(folder, it, byPiece[it.name], includePendingVerified) }.sortedWith(
     compareBy<FluidShareInReviewCopy> { it.position ?: Int.MAX_VALUE }.thenBy { it.file.name },
   )
 }
@@ -574,7 +630,7 @@ private fun fluidDropSessionLocked(folder: File, session: FluidSessionAccess): B
     if (!Files.isDirectory(folder.toPath(), NOFOLLOW_LINKS)) return fluidDeleteTree(folder)
     val children = folder.listFiles() ?: return false
     val read = fluidReadIndex(folder)
-    val retained = fluidReviewCopies(folder, children, read.entries).map { it.file.name }.toSet()
+    val retained = fluidReviewCopies(folder, children, read.entries, includePendingVerified = true).map { it.file.name }.toSet()
     if (retained.isEmpty()) return fluidDeleteTree(folder)
     // L'indice resta finché rimangono i pezzi: conserva la loro identità anche se la pulizia si interrompe.
     val removed = children.filterNot { it.name in retained || it.name == FluidShareInIndexName || it.name == FluidShareInIndexBad }

@@ -198,7 +198,8 @@ class PampaiPagesCostR4Test {
     val id = "connettori-$tools"
     val status = "Collegato · $tools strumenti"
     harness.clearLog()
-    val meter = harness.meter(id)
+    // F8.142c: FluidConnectorsPage include un FluidTextField in vero vetro Fluid-physics (margine ottico 6 px, come vetro.bilancio).
+    val meter = harness.meter(id, margin = 6)
     meter.begin("entrata")
     harness.show { Stage { FluidConnectorsPage(connectors, onOpenUrl = {}) } }
     repeat(40) { harness.frame(meter) }

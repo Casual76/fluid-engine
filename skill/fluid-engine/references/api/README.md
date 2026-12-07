@@ -7,15 +7,15 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | famiglia | file | dichiarazioni |
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 185 |
-| [Barre di navigazione e di azione](barre.md) | 24 | 342 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 575 |
+| [Barre di navigazione e di azione](barre.md) | 27 | 383 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 584 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
-| [Controlli](controlli.md) | 29 | 372 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 189 |
+| [Controlli](controlli.md) | 32 | 405 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 190 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
-| [Pressione, gesto e movimento](movimento.md) | 8 | 231 |
+| [Pressione, gesto e movimento](movimento.md) | 10 | 347 |
 | [Vetro](vetro.md) | 35 | 286 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 124 |
 | [Tema, forma, tipo](tema.md) | 12 | 165 |
@@ -43,13 +43,13 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-qr](qr.md) | 1 | 3 |
 | [engine-share-in](share-in.md) | 3 | 78 |
 | [engine-media](media.md) | 14 | 187 |
-| [engine-ink](ink.md) | 12 | 180 |
+| [engine-ink](ink.md) | 12 | 181 |
 | [engine-editor](editor.md) | 14 | 147 |
 | [engine-notify](notify.md) | 9 | 67 |
-| [engine-account](account.md) | 35 | 1148 |
+| [engine-account](account.md) | 35 | 1154 |
 | [engine-account-host](account-host.md) | 25 | 310 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
-| [engine-people](people.md) | 27 | 558 |
+| [engine-people](people.md) | 40 | 879 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 6 | 57 |
 | [engine-files](files.md) | 6 | 111 |
@@ -66,7 +66,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 18 | 284 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 183 |
-| [engine-ai-bridge](ai-bridge.md) | 24 | 523 |
+| [engine-ai-bridge](ai-bridge.md) | 24 | 524 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-ui](ai-ui.md) | 46 | 444 |

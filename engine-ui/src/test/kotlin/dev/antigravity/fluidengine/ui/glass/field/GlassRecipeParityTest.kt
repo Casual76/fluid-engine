@@ -472,8 +472,10 @@ class GlassRecipeParityTest {
       }
       val panelDefault = blurAt(panel, FluidGlassPreference.Default)
       val panelClear = blurAt(panel, FluidGlassPreference.Transparent)
-      assertEquals("pannello, scuro $dark", panelDefault * glassSizeGain(240f), panelClear, Tolerance + panelDefault * RelativeTolerance)
-      assertEquals("foglio, scuro $dark: resta sfocato", blurAt(sheet, FluidGlassPreference.Default), blurAt(sheet, FluidGlassPreference.Transparent), 0f)
+      val frostClear = GlassLiquidPreferences.Shipped.frostClear
+      assertEquals("pannello, scuro $dark", panelDefault * glassSizeGain(240f) * frostClear, panelClear, Tolerance + panelDefault * RelativeTolerance)
+      val sheetDefault = blurAt(sheet, FluidGlassPreference.Default)
+      assertEquals("foglio, scuro $dark: resta sfocato", sheetDefault * frostClear, blurAt(sheet, FluidGlassPreference.Transparent), Tolerance + sheetDefault * RelativeTolerance)
     }
   }
 
@@ -768,7 +770,7 @@ class GlassRecipeParityTest {
         assertEquals("goccia, $where: resta limpida", 1f, drop.mix, 0f)
         assertEquals(
           "goccia, $where: il tono",
-          dropBefore.veilColor.alpha * glassPreferenceVeil(preference, dropPreference),
+          dropBefore.veilColor.alpha * glassPreferenceVeil(preference, dropPreference, darkSide = dark),
           drop.veilColor.alpha,
           1f / 255f + 1e-4f,
         )

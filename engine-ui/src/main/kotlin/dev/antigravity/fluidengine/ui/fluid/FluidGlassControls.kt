@@ -73,6 +73,7 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.GlassLayerProbe
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassApiLevel
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassFrameMarker
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 
 internal val FluidGlassIconTouchTargetSize: Dp = FluidMetrics.TouchTarget
 
@@ -177,7 +178,8 @@ internal fun Modifier.fluidTouchTarget(press: FluidPressState): Modifier =
     layout(width, height) {
       val x = (width - placeable.width) / 2
       val y = (height - placeable.height) / 2
-      press.visualBounds = Rect(Offset(x.toFloat(), y.toFloat()), Size(placeable.width.toFloat(), placeable.height.toFloat()))
+      val bounds = Rect(Offset(x.toFloat(), y.toFloat()), Size(placeable.width.toFloat(), placeable.height.toFloat()))
+      if (press.visualBounds != bounds) press.visualBounds = bounds
       placeable.place(x, y)
     }
   }
@@ -285,7 +287,6 @@ internal fun Modifier.glassControlSurfaceInked(
   selectionContrast: Float = FluidProminentLabelContrast,
 ): Modifier {
   val accent = MaterialTheme.colorScheme.primary
-  val scope = rememberCoroutineScope()
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val onDark = GlassDefaults.isDarkSurface()
   // Dentro un `FluidGlassContainer` (4.0, F3.2) il tasto è un pezzo del piano flottante, di qualunque forma il campo
@@ -312,31 +313,13 @@ internal fun Modifier.glassControlSurfaceInked(
   val materialSuppressed = pieceSink?.suppressed() == true
   // Senza vetro (lo porta Fluid-physics durante la staffetta) il contenuto non segue nessun lato: quello del tema.
   if (materialSuppressed) ink?.unbind()
-  val ownPress = rememberFluidPressState(FluidPressFeedback.Expand)
-  val press = pressState ?: ownPress
+  // F8.137: evita di allocare un secondo FluidPressState inutilizzato quando il chiamante passa gia' il suo.
+  val press = pressState ?: rememberFluidPressState(FluidPressFeedback.Expand)
   val iconBlur = if (interactive && blurIcon && !materialSuppressed && glassApiLevel() >= 31) {
     val amount = remember(press) { Animatable(if (press.motion.held) 1f else 0f) }
     LaunchedEffect(press) { press.animateIconBlur(amount) }
     amount.asState()
   } else null
-  val highlight = remember(scope, reducedMotion, onDark, press) {
-    GlassTouchHighlight(
-      animationScope = scope,
-      strength = { if (reducedMotion) 0.4f else 1f },
-      onDarkSurface = onDark,
-      // Questo e' vetro, non una riga: sul chiaro il bagliore aggiunge luce invece di stendere
-      // nero. Col nero il pulsante premuto diventava un riempimento grigio-verde (~#A8B3AE) con un
-      // gradiente duro verso il dito, e non rifrangeva piu' niente. Vedi glowRecipe.
-      onGlass = true,
-      // Dalla 3.0 il bagliore di un pulsante e' quello di LibrePods, grande e luminoso, su chiaro e
-      // su scuro: vedi glassButtonGlowRecipe, che dice anche cosa si rischia a luce chiara.
-      button = true,
-      progress = { press.progress },
-      // Dove e' sceso il dito piu' la strada che ha fatto: al rilascio torna al punto di discesa
-      // insieme al tasto, con la stessa molla.
-      touch = { press.glow },
-    )
-  }
   val systemContrast = LocalFluidSystemContrast.current
   // F6B.16: col materiale nuovo il controllo scelto è vetro tinto (la tinta di Apple, schiarita e mescolata al vetro);
   // col vetro di prima resta la pellicola d'accento qui sotto.
@@ -402,8 +385,27 @@ internal fun Modifier.glassControlSurfaceInked(
   val fit = rememberGlassFieldFit(shape)
   val liquid = rememberFluidGlassModel(shape, GlassFalloff.Uniform, resolvedOptics, fit) == FluidGlassModel.Liquid
   val gel = rememberGelGeometry(press, reducedMotion, interactive && liquid)
+  // F8.137: su Liquid il bagliore del dito passa da `fingerGlowAlone`: non allocare CoroutineScope né GlassTouchHighlight.
+  val highlight = if (interactive && !liquid) {
+    val scope = rememberCoroutineScope()
+    remember(scope, reducedMotion, onDark, press) {
+      GlassTouchHighlight(
+        animationScope = scope,
+        strength = { if (reducedMotion) 0.4f else 1f },
+        onDarkSurface = onDark,
+        onGlass = true,
+        button = true,
+        progress = { press.progress },
+        touch = { press.glow },
+      )
+    }
+  } else {
+    null
+  }
   val pressLayer = when {
     !interactive -> null
+    // F8.137: `gelTranslation` usa `geometry.drift(...)`, quindi su un tap fermo non legge `press.progress`
+    // (0 invalidazioni al tap), e al trascinamento aggiorna lo strato reale (preservando F7.35 EdgeGlass/SheetClip).
     gel != null -> remember(gel) { gelTranslation(gel) }
     else -> remember(press, reducedMotion) { fluidGlassPressLayer(press, reducedMotion) }
   }
@@ -428,7 +430,9 @@ internal fun Modifier.glassControlSurfaceInked(
         Modifier
       } else if (liquid) {
         // Gli stessi ingressi che `glassSurface` riceve qui sotto, piu' il bagliore del dito: di una
-        // superficie non interattiva non c'e', come prima.
+        // superficie non interattiva non c'e', come prima. `reserveGelMargin` resta falso di serie
+        // per rispettare il bilancio a riposo (cattura stretta al rettangolo del tasto, zero VRAM extra
+        // su tutti i tasti fermi); la risposta a 0-lag al frame 0 arriva da `immediateImpulse` + `PressObserver`.
         Modifier.glassLiquidSurface(
           state = backdrop,
           tint = selectionTint,
@@ -442,6 +446,7 @@ internal fun Modifier.glassControlSurfaceInked(
           exports = null,
           layerBlock = pressLayer,
           gel = gel,
+          reserveGelMargin = false,
           sampleOnce = false,
           resampleIntervalMillis = 0L,
           frozen = frozen,
@@ -489,11 +494,11 @@ internal fun Modifier.glassControlSurfaceInked(
       else -> Modifier
     })
     // Il bagliore di prima, un disegno sopra il vetro: col materiale nuovo e' nella sua luce.
-    .then(if (interactive && !liquid) highlight.modifier else Modifier)
+    .then(if (highlight != null) highlight.modifier else Modifier)
     // Segue il dito da solo solo quando nessuno lo guida: una pressione condivisa la muove il
     // fluidPressable del controllo, e due inseguitori su una pressione scatterebbero due volte a
     // ogni passo del dito.
-    .then(if (interactive && pressState == null) Modifier.fluidPressTracking(ownPress, ownsPress = true) else Modifier)
+    .then(if (interactive && pressState == null) Modifier.fluidPressTracking(press, ownsPress = true) else Modifier)
 }
 
 /**
@@ -566,7 +571,7 @@ internal fun rememberGelGeometry(press: FluidPressState, reduced: Boolean, enabl
 }
 
 internal fun gelTranslation(geometry: FluidGlassPressGeometry): GraphicsLayerScope.() -> Unit = {
-  val drift = geometry.pose(size.width, size.height, density).drift
+  val drift = geometry.drift(size.width, size.height, density)
   translationX = drift.x
   translationY = drift.y
 }
@@ -584,18 +589,24 @@ private fun Modifier.glassButtonProbe(press: FluidPressState, enabled: Boolean):
   }
 
 /** La posa agisce sul disegno del layer di contenuto. Anche i gesti aggiunti dal chiamante leggono coordinate di riposo. */
-internal fun Modifier.gelContent(geometry: FluidGlassPressGeometry, iconBlur: State<Float>?, translates: Boolean): Modifier =
-  drawWithCache {
+internal fun Modifier.gelContent(geometry: FluidGlassPressGeometry, iconBlur: State<Float>?, translates: Boolean): Modifier {
+  val base = drawWithCache {
     onDrawWithContent {
+      if (!geometry.active) {
+        drawContent()
+        return@onDrawWithContent
+      }
       val pose = geometry.pose(size.width, size.height, density)
       val pivot = center
       withTransform({
-        if (translates) translate(pose.drift.x, pose.drift.y)
+        if (translates && (pose.drift.x != 0f || pose.drift.y != 0f)) translate(pose.drift.x, pose.drift.y)
         // F7.35b: contro un bordo il vetro si schiaccia, l'icona solo per un quarto.
         scale(pose.contentScaleX, pose.contentScaleY, pivot)
       }) { this@onDrawWithContent.drawContent() }
     }
-  }.graphicsLayer {
+  }
+  if (iconBlur == null && !GlassFrameDiagnostics.enabled && !GlassStateDump.active) return base
+  return base.graphicsLayer {
     renderEffect = if (iconBlur != null && iconBlur.value > 0f) {
       val pose = geometry.pose(size.width, size.height, density)
       iconBlurEffect(iconBlur.value * FluidGel.BlurDp * density, pose.contentScaleX, pose.contentScaleY)
@@ -608,6 +619,7 @@ internal fun Modifier.gelContent(geometry: FluidGlassPressGeometry, iconBlur: St
       geometry.dumpLayer.applied("blur=${iconBlur?.value} effect=${renderEffect != null} size=$size")
     }
   }
+}
 
 /**
  * La scala esterna del contenuto porta la sigma locale alla sigma misurata sullo schermo.
@@ -671,7 +683,7 @@ fun Modifier.fluidStaticGlassSurface(
   val panel = LocalGlassPaintedPanel.current
   // Il cursore dell'utente (giro di correzione di F2), come nel pannello dipinto che lo porta.
   val preference = LocalFluidGlassPreference.current
-  val seen = glassPaintedControlSeen(panel, scheme.background, darkSide)
+  val seen = glassPaintedControlSeen(panel, fluidOpaqueThemeBackground(darkSide), darkSide)
   // F6B.16: scelta, la superficie dipinta è vetro tinto (la tinta di Apple della ricetta), non più la pellicola d'accento.
   val tint = if (selected) fluidTintedGlassColor(scheme.primary) else Color.Unspecified
   // L'ombra e' quella del vetro (le maschere della ricetta, o quella di prima dove il materiale e' `Classic`); da
@@ -1074,7 +1086,8 @@ internal fun FluidGlassIconButtonCore(
     val position = Alignment.Center.align(IntSize(glass.width, glass.height), target, layoutDirection)
     layout(target.width, target.height) {
       // Le ancore mantengono la misura del vetro. Il bagliore parte dal contatto nel suo riquadro.
-      press.visualBounds = Rect(Offset(position.x.toFloat(), position.y.toFloat()), Size(glass.width.toFloat(), glass.height.toFloat()))
+      val bounds = Rect(Offset(position.x.toFloat(), position.y.toFloat()), Size(glass.width.toFloat(), glass.height.toFloat()))
+      if (press.visualBounds != bounds) press.visualBounds = bounds
       glass.place(position)
     }
   }
@@ -1150,11 +1163,11 @@ internal fun fluidFilledInk(fill: Color, requested: Color): Color {
 }
 
 /** Il pieno di un tasto [FluidGlassButtonStyle.Filled] nella sua forma, o niente per gli altri stili. */
-private fun Modifier.filledButtonFill(look: FluidGlassButtonLook, shape: Shape): Modifier =
+internal fun Modifier.filledButtonFill(look: FluidGlassButtonLook, shape: Shape): Modifier =
   if (look.fill.isSpecified) this.background(look.fill, shape) else this
 
 @Composable
-private fun rememberFluidGlassButtonLook(style: FluidGlassButtonStyle): FluidGlassButtonLook {
+internal fun rememberFluidGlassButtonLook(style: FluidGlassButtonStyle): FluidGlassButtonLook {
   val base = GlassDefaults.controlTint()
   val accent = MaterialTheme.colorScheme.primary
   val tinted = style.isProminent && rememberFluidTintedGlassActive()
@@ -1168,7 +1181,7 @@ private fun rememberFluidGlassButtonLook(style: FluidGlassButtonStyle): FluidGla
  * patto dell'inchiostro: la sua etichetta ha l'inchiostro della tinta e il vetro non gira.
  */
 @Composable
-private fun Modifier.glassButtonSurface(
+internal fun Modifier.glassButtonSurface(
   look: FluidGlassButtonLook,
   backdrop: GlassBackdropState,
   shape: Shape,
@@ -1218,7 +1231,7 @@ private fun Modifier.glassButtonSurface(
  * ([GlassInkContent]) col tema [themeInk] come prima.
  */
 @Composable
-private fun FluidGlassButtonInk(look: FluidGlassButtonLook, ink: GlassInk, themeInk: Color, content: @Composable () -> Unit) {
+internal fun FluidGlassButtonInk(look: FluidGlassButtonLook, ink: GlassInk, themeInk: Color, content: @Composable () -> Unit) {
   if (look.ink.isSpecified) {
     CompositionLocalProvider(LocalContentColor provides look.ink, content = content)
   } else if (look.tintedAccent.isSpecified) {
@@ -1353,13 +1366,18 @@ fun FluidGlassButton(
           overflow = TextOverflow.Ellipsis,
         )
       }
-      if (labelAnchor == null) label(text) else {
-        val lineHeight = labelStyle.lineHeight
-        val reference = with(LocalDensity.current) {
-          if (lineHeight.isSp) lineHeight.toDp() else GlassContentDefaults.BlurReference
-        }
-        FluidGlassContentTransitionWithShape(text, blurReference = reference, labelAnchor = labelAnchor, content = label)
+      val lineHeight = labelStyle.lineHeight
+      val reference = with(density) {
+        if (lineHeight.isSp) lineHeight.toDp() else GlassContentDefaults.BlurReference
       }
+      FluidGlassContentTransitionWithShape(
+        targetState = text,
+        blurReference = reference,
+        labelAnchor = labelAnchor,
+        baseTiming = if (labelAnchor == null) GlassContentTiming.QuickButton else GlassContentTiming.Default,
+        animateWidth = labelAnchor == null,
+        content = label,
+      )
     }
   }
 }

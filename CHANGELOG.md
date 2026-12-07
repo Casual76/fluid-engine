@@ -7,6 +7,273 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- F8.157 — **Il contratto non fidato come costante pubblica, `lang` ripulito in `assist_ask`, il link alla chat che non
+  legge prima dei controlli e lo stream finito senza risposta** (P-25 e P-26 di PampAI; schede `moduli/ai-bridge.md`,
+  `moduli/ai-orchestrator.md`, `moduli/ai-provider.md`). `AiAssistExecutor.UNTRUSTED_CONTRACT` è una costante pubblica
+  (`public const val`, valore `1`) nel companion, e quella di `AiAssistProtocol` la riprende. Il decoder di `assist_ask`
+  toglie gli spazi ai bordi di `lang` e accetta solo un tag di lingua ben formato di al più 16 caratteri ASCII
+  (controllato con `Locale.Builder`, grafia conservata); un tag vuoto, con spazi interni, caratteri di controllo o testo
+  estraneo vale come assente e usa `FluidLanguage.current.tag`. `AiAssistChatLink` controlla azione, chiamante di
+  sistema, firma, tabella, ambito e consenso prima di leggere l'extra della chat; una `BadParcelableException` o un
+  altro errore in lettura porta a `Target.Home`. Il provider OpenAI-compatibile, se lo stream SSE finisce senza
+  `[DONE]`, testo, tool call, `finish_reason` né `usage`, dà `AiError.Parse`: `FailoverPolicy` lo chiude come
+  `FailureKind.PROVIDER` e `AiOrchestrator` non ripete la richiesta senza streaming. `[DONE]` da solo chiude
+  regolarmente anche senza la riga vuota finale. Solo aggiunte, compatibile al bytecode.
+- F8.156 — **Sicurezza: un Uri condiviso si legge solo se chi l'ha condiviso poteva leggerlo, anche con l'UID noto, e da
+  Android 15 decide il `ComponentCaller`** (E-101 / SEC-33 di Pampa Archive; scheda `moduli/share-in.md`). Prima di
+  interrogare il provider, `FluidShareIn.read` controlla il mittente. Da Android 15, con un `ComponentCaller` associato
+  all'intent, vale il suo `checkContentUriPermission(uri, FLAG_GRANT_READ_URI_PERMISSION)`: un diniego o un errore danno
+  `UnsafeUri`, senza ripiegare sull'UID o sulla concessione esplicita, e un intent che Android non associa al chiamante
+  si rifiuta. Con l'UID noto e senza `ComponentCaller` (Android 14, o 15 fuori da un'attività) un diniego si supera solo
+  con la concessione esplicita **e** un provider dello stesso UID, cercato con l'autorità esatta: un prefisso utente
+  vale solo se è l'utente del processo. Restringe F8.139, che accettava la sola concessione esplicita. Prima di Android
+  14, o con l'UID ignoto, servono il flag di lettura e l'Uri nel `ClipData` o in `ACTION_VIEW`; il solo `EXTRA_STREAM`
+  non basta. `FluidShareInSheet` passa il contesto dell'attività alla lettura (la copia usa quello dell'applicazione) e
+  i due lavori sopravvivono alla ricreazione. Nessuna firma pubblica tolta o cambiata: il descrittore storico di
+  `fluidCallerGrant` resta.
+- F8.155 — **«Segna una copia» disegna dal PDF già aperto nel visore** (E-100 di Pampa Archive; schede `moduli/ink.md` e
+  `componenti/visori.md`). Nuovo `rememberFluidInkPdfSheet(source: FluidPageSource): FluidInkSheetLoad`: il chiamante
+  passa il `FluidPdfDocument` del visore, il foglio aspetta il conteggio definitivo delle pagine, legge le misure con
+  `source.sheet(index)` e disegna anteprima ed export con `source.render(index, target)`. Così passano dalla sessione
+  PDFium isolata anche i PDF sbloccati con la password, i moduli, le annotazioni e i file aperti dal NAS. La sorgente
+  resta del visore: il chiamante la tiene aperta fino alla fine dell'export, e il foglio all'uscita restituisce solo le
+  pagine e i crediti di lettura. `FluidInkExport` dà a `PdfDocument` una copia software ARGB_8888 delle pagine
+  `HARDWARE`, riciclata anche se il disegno fallisce; senza copia termina con `IOException` e lo scrittore chiuso.
+  L'overload per `Uri` usa ancora `PdfRenderer` e ora chiude descrittore e renderer anche quando l'apertura fallisce.
+  L'editor fallito mostra «Impossibile aprire il foglio.» / «Couldn't open the sheet.» senza percorsi; l'eccezione resta
+  in `FluidInkSheetLoad.Failed.error`. Solo aggiunte, compatibile al bytecode.
+- F8.154 — **Nome e tipo delle copie da verificare, e il pezzo già verificato che la pulizia non butta** (E-99 di Pampa
+  Archive; scheda `moduli/share-in.md`). `FluidShareInReviewCopy` ha `displayName` e `mimeType` (`String?`, `null` di
+  serie), scritti nell'indice insieme alla voce `Writing` prima del primo byte: il nome tiene solo il nome base, senza
+  controlli né separatori, entro il limite UTF-8 e con l'estensione; il tipo tiene solo `tipo/sottotipo`, senza
+  parametri. L'indice passa alla versione 3 quando una voce ha i metadati; gli indici 1 e 2 si leggono ancora, con i due
+  campi a `null`. Un pezzo `Verified` a cui manca ancora la rinomina resta nell'indice anche dopo `dropNow`, la chiusura
+  del foglio e la scadenza; non compare in `copiesToReview`, `discardCopyToReview` lo rifiuta ancora, e la copia
+  successiva nella stessa sessione lo ricontrolla e lo pubblica senza riaprire il mittente. Solo aggiunte: il
+  costruttore JVM a quattro argomenti resta, compatibile al bytecode.
+- F8.153 — **PampAI per R35: i modelli a pagamento riconosciuti, la chiave leggibile, i ricordi senza segreti e le app
+  bloccate visibili** (P-19b, P-22, P-23 e P-24 di PampAI; schede `moduli/ai-provider.md`,
+  `moduli/ai-ui-impostazioni.md`, `moduli/ai-memory.md`). In `ModelCatalog` un qualunque prezzo positivo di OpenRouter
+  (anche solo quello delle immagini, numerico o stringa) rende il modello a pagamento anche col suffisso `:free`, in
+  chat e in trascrizione; i modelli a zero e il ripiego dal suffisso restano gratuiti. In `FluidAiKeySetup` il campo
+  della chiave occupa la larghezza della scheda e il testo, in italiano e in inglese, si legge fino all'ultimo carattere
+  senza ellissi a 360 e 411 dp, anche al 200%, con l'occhio, Verifica e Rimuovi visibili. `AiMemoryBook.relevant()`
+  controlla il dato salvato anche quando l'indice propone un ID vecchio; `afterTurn` non manda all'estrattore un
+  messaggio con un segreto, filtra chiavi e valori sensibili e salta i segreti della risposta precedente, e una proposta
+  con metadati sensibili si rifiuta anche al salvataggio. `FluidMemoryPage` mostra in «Non imparo più» anche un'app
+  bloccata senza ricordi, con «Impara di nuovo» (`setAppBlocked(app, false)`). Nessuna API rotta.
+- F8.152 — **La fascia in basso nitida al ritorno, il menu al 200% che scorre e la tinta della pressione lunga dentro la
+  riga del tablet** (M-140, M-141 e M-138 di Pampa Mail; schede `componenti/schermata.md`, `componenti/menu-liquidi.md`,
+  `componenti/contenuto-righe-liste.md`). Il bordo inferiore di `FluidScreen` esportato al vetro della pillola
+  (`FluidScrollEdge`, profilo senza sfocatura) non si ridisegna più come una copia a blocchi a scala ridotta quando il
+  bilancio della memoria del vetro rifiuta la cattura piena: tiene la sua scala, si sospende finché il credito non
+  torna, e la pillola continua a campionare la pagina. Nei menu di `FluidMenuActions` che non ci stanno nella finestra
+  (per esempio il menu dell'avatar in `FluidScreen.toolbar.item` al 200%) il trascinamento scorre il menu e lascia
+  aperto il pannello al rilascio, anche partendo dall'ancora; il tocco sceglie la voce. Quando tutte le voci ci stanno,
+  la scelta col trascinamento resta com'era. Sulle righe di `fluidGroupedItems` con `fluidSwipeActions` e menu
+  contestuale in `FluidListRow`, la crescita a 1,02× e il bagliore della pressione lunga restano dentro la riga, e i
+  pezzi in cima e in fondo al gruppo tengono i loro angoli. Nessuna API rotta.
+- F8.151 — **Veli, vetro dipinto e contrasto con un fondo di pagina trasparente** (FY-56 di Fluidify; schede
+  `componenti/tema.md` e `componenti/schermata.md`). Quando `ColorScheme.background` è traslucido, i calcoli che hanno
+  bisogno di un colore pieno usano il fondo opaco della palette Fluid dello stesso lato (o il neutro dell'engine se
+  manca): il bordo di scorrimento di `FluidScreen` / `FluidScrollEdge`, il vetro dipinto di `FluidSheet` (foglio e
+  avviso), dei controlli di vetro e del vetro tinto, la tinta per il contrasto dell'accento, la forma d'onda dell'audio,
+  la griglia di anteprima, il benvenuto, le storie, la navigazione adattiva e i fondali animati. Il velo del bordo di
+  scorrimento, se il colore dato è traslucido, ripiega sul suo colore base. `FluidScreen`, `FluidNavHost`,
+  `FluidPageHost` e `FluidTheme` lasciano passare il fondo trasparente come prima. Nessuna API rotta.
+- F8.146 — **`FluidSweep` e `FluidFullScreenConfirmation`: l'onda che nasce dal tasto premuto e la conferma a tutto
+  schermo col vetro vero** (salto estetico, Ondata C; schede `componenti/elementi-dinamici.md` e `componenti/vetro.md`).
+  Nuovo `FluidSweepHost` con `FluidSweepController` (`rememberFluidSweepController`, `trigger`, `triggerFromButton`,
+  `sweep`, `sweepFromButton`, `cancel`) e `Modifier.fluidSweepOrigin()`: un tasto marcato fa partire un'onda AGSL ampia
+  e diffusa (nessuna linea netta) dalla sua sagoma, con un piccolo affondo del tasto, la pagina che si inclina verso di
+  lui e una lente che piega e scompone appena i colori del contenuto al passaggio. Origini `FluidSweepOrigin` (`Top`,
+  `Bottom`, `Start`, `End`, `Center`, `FromButton`, `DefaultBottomButton`), palette `FluidSweepPalette` (`Iris`,
+  `Emerald`, `Ocean`, `Sunset`, `Mono`, `Custom`, `fromAccent`), fasi `FluidSweepPhase` e `FluidSweepDefaults`; sotto
+  Android 13 un ripiego disegnato, sempre senza linee nette. Nuovo `FluidFullScreenConfirmation` (dichiarativo o con
+  `FluidConfirmationState` / `rememberFluidConfirmationState`, `show`, `showFromButton`, `dismiss`): dal tasto premuto
+  parte l'onda, dietro il fronte la pagina si sfoca, il medaglione è in vero vetro `GlassBody8` e la spunta si disegna
+  insieme all'aptica; preset `FluidConfirmationPreset` (`Success`, `Sent`, `Saved`, `SignedIn`, `Verified`, `Custom`),
+  `FluidConfirmationColors`, `FluidConfirmationDefaults` e `FluidConfirmationTestTags`. Contrasto ≥ 4,5:1, 200% e
+  `reducedMotion` coperti. Lo shader nuovo è registrato nella salute del vetro e nel riscaldamento
+  (`GlassWarmStep.SweepWave`, fuori dal giro iniziale). Nuovo `LICENSES/LiquidGlassWeb-F8146.md` (nota d'ispirazione,
+  nessun codice copiato). Solo aggiunte.
+- F8.145 — **`FluidSelect` col collo liquido nel vetro vero e `FluidBadge` di vetro** (salto estetico, Ondata C; schede
+  `componenti/controlli.md` e `componenti/contenuto-testo-e-media.md`). Nuovo `FluidSelect` (generico con
+  `FluidSelectOption<T>`, o per stringhe) con `FluidSelectDefaults`: tasto e tendina sono due lastre dello stesso campo
+  `GlassBody8`. Chiuso è una capsula sola senza protuberanze; aprendo (~420 ms), la tendina emerge larga dal tasto che
+  cede verso di lei (`triggerSag`), tira un collo liquido modulato sulla sporgenza che si strozza e si spezza con un
+  contraccolpo elastico bilaterale (`recoil`) prima di posarsi a 12 dp mentre le voci entrano a fuoco (e si ribalta
+  verso l'alto se sotto manca spazio, con freccina continua che ruota intera). Chiudendo (~320 ms), il contenuto
+  sparisce per primo e la lastra riaggancia il collo e rientra pulita nel tasto senza gobbe residue. Funziona da solo
+  (in un `Popup`) o dentro `FluidSelectHost` (`rememberFluidSelectHostState`, `LocalFluidSelectHost`) con la rifrazione
+  della pagina; un solo nodo per TalkBack (`Role.DropdownList`), RTL, 200%, `reducedMotion` e ripiego sotto Android 13
+  o in `Classic`. `FluidBadge` ha l'overload con `glass` e `backdrop`: con `glass = true` usa il materiale di vetro
+  dell'engine, con ripiego senza sfocatura; nuovo `FluidGlassBadge` (testo o contatore). Contrasto ≥ 4,5:1 su testo e
+  cifre. `FluidBadge` di serie (`glass = false`) è invariato e la firma precedente resta come ponte binario nascosto.
+  Nuovo `LICENSES/LiquidGlassWeb-F8145.md`. Solo aggiunte, compatibile al bytecode.
+- F8.143 — **L'Action Button a goccia: la goccia si fonde col tasto mentre lavora e se ne stacca all'errore** (salto
+  estetico, Ondata C; scheda `componenti/elementi-dinamici.md`). Nuovo `FluidDropletActionButton` (con testo o con
+  `FluidActionPreset`) nel pacchetto `ui.fluid.action`, e l'overload `FluidActionButton(…, label, droplet = true)`. A
+  riposo è una capsula con l'etichetta e una goccia staccata con l'icona (`FluidIcons.ArrowForward` di serie), nello
+  stesso campo `GlassBody8`. Al tocco la goccia attraversa il varco con un ponte liquido e si fonde in una capsula sola;
+  l'etichetta passa in 250 ms a `pendingLabel` e nello spazio dell'icona gira lo spinner (o l'arco dell'avanzamento)
+  senza ricatturare il fondale. Riuscito: la spunta si disegna, l'etichetta passa a `successLabel` e il vetro fa un solo
+  respiro leggero; con `resetAfterMillis` o `resetKey` (e `onReset`) torna a riposo. Errore: la goccia si stacca con una
+  molla morbida, l'etichetta mostra `errorLabel` e il tasto accetta subito un nuovo tocco. Un solo nodo `Role.Button`
+  per TalkBack con regione viva, bersaglio ≥ 48 dp, aptica per ogni passaggio, `reducedMotion`, tutti gli stili
+  `FluidGlassButtonStyle` e le taglie `FluidGlassSize`. Nuovo `LICENSES/LiquidGlassWeb-F8143.md`. Solo aggiunte: le
+  firme di `FluidActionButton` già esistenti non cambiano.
+- F8.142 — **Campo di testo con la «×» a goccia, avviso d'errore in vetro e ricerca che si espande, sul vetro vero**
+  (salto estetico, Ondata B; schede `componenti/controlli.md` e `componenti/barre.md`). `FluidTextField` (le firme con
+  `String` e con `TextFieldValue`) ha il parametro `glass` (di serie `true`): campo e tasto «×» sono un solo campo
+  `GlassBody8`, una lastra sola a campo vuoto, e la goccia della «×» si stacca col ponte liquido (con un leggero
+  rimbalzo elastico all'atterraggio) quando compare il testo e si rifonde quando si svuota; RTL, 200% (goccia al più
+  48 dp, bersaglio ≥ 48 dp), tinta rubino nell'errore, scossa di 200 ms senza movimento con `reducedMotion`; con
+  `glass = false` o sopra un altro vetro resta il riempimento piatto. Nuovo `errorStyle: FluidTextFieldErrorStyle`
+  (`Inline` di serie, oppure `Pill`) e nuovo `FluidInputErrorPill` (`FluidInputErrorPillDefaults`): la pillola d'errore
+  in vetro tinto con contrasto ≥ 4,5:1, che entra dal basso ed esce in alto sfocandosi, con `hideAfterMillis` e
+  `trigger`. Nuovo `FluidExpandableSearch` (con contenuto libero, o con `FluidSearchResultItem` e categorie
+  `FluidSearchCategory`) e `FluidExpandableSearchDefaults`: la barra e i risultati sono un solo corpo di vetro che si
+  apre verso il basso in circa 250 ms e si chiude in 200 ms, stacca la goccia «×» nello stesso campo `GlassBody8` con
+  un leggero rimbalzo elastico e anima con un piccolo rimbalzo tattile e aptica `Tick` la selezione dei chip filtro.
+  `FluidSearchField` ha i parametri `resultsExpanded`, `maxResultsHeight`, `resultsChips` e `resultsContent` per la
+  stessa apertura. Le firme precedenti di `FluidTextField` e `FluidSearchField` restano come ponti binari nascosti.
+  Nuovo `LICENSES/LiquidGlassWeb-F8142.md`. Solo aggiunte, compatibile al bytecode.
+- F8.140 — **Il popover ancorato si apre e si chiude in un `MORPH` pulito** (salto estetico, Ondata B; scheda
+  `componenti/menu-modali.md`). Solo i popover di `FluidGlassModalHost` (`FluidGlassModalPresentation.Popover` senza
+  `alert` né azioni) cambiano movimento. In apertura (circa 250 ms) l'asse principale arriva senza rimbalzo e quello
+  trasversale fa un solo piccolo respiro, contenuto dentro i margini dello schermo; gli angoli passano da quelli
+  dell'ancora a quelli del pannello, e il contenuto entra dopo l'ancora, a fuoco, scalato in modo uniforme e ritagliato
+  sulla sagoma, senza lettere deformate o tagliate. In chiusura (circa 200 ms) il contenuto sparisce per primo e il
+  vetro rientra sull'ancora senza rimbalzo. Un'inversione a metà riparte dalla posizione e dalla velocità del momento;
+  con `reducedMotion` è una dissolvenza. Il popover non usa più l'anello oscillante della goccia. Avvisi, notifiche,
+  menu e `FluidMotion` non cambiano. Nuovo `LICENSES/LiquidGlassWeb-F8140.md`. Nessuna API pubblica cambiata.
+- F8.137 — **Tasti di vetro che rispondono al primo fotogramma, gruppi di tasti in un solo vetro e larghezza che si
+  allunga al cambio di etichetta** (salto estetico, Ondata A; schede `componenti/controlli.md`, `componenti/barre.md`).
+  I tasti di vetro rispondono al tocco dal fotogramma del contatto (prima due fotogrammi dopo), con le stesse molle del
+  gel; un tocco non ricompone il contenuto né ricattura durante i fotogrammi dell'animazione, e il trascinamento non
+  crea più una coroutine per evento. Al cambio di etichetta `FluidGlassButton` e le voci dei gruppi fanno uno scambio
+  rapido di 250 ms, e la pillola si allunga o si stringe in modo continuo invece di saltare alla nuova larghezza («Salva»
+  ↔ «Salvato»). Nuovo `FluidGlassButtonGroup` (orizzontale o verticale, `FluidGlassButtonGroupOrientation`) con angoli
+  concentrici continui, un solo nodo di vetro e una sola cattura per tutte le voci; `FluidGlassButtonGroupItem` (icona
+  con `reveal` icona → parola, testo, o contenuto libero), `FluidGlassButtonGroupSeparator`, `FluidGlassButtonGroupText`,
+  `FluidGlassButtonGroups` per più gruppi affiancati senza vetro su vetro e `FluidGlassButtonGroupDefaults`. In
+  `FluidFloatingCapsule` il corpo unico risponde come un pezzo solo al tocco di qualunque `FluidCapsuleAction`, e il
+  disco della voce scelta e il bagliore si disegnano senza ricomposizioni. Nuovo `LICENSES/LiquidGlassWeb-F8137.md`.
+  Solo aggiunte: le firme pubbliche di `fluidPressable`, `fluidGlassPanel` e `FluidGlassContentTransition` non cambiano.
+- F8.136 — **Il dialogo moderno: `FluidAlert` e `FluidConfirmationDialog` con tasti a capsula e angoli concentrici**
+  (salto estetico; schede `componenti/menu-modali.md` e `componenti/movimento.md`). Cambia a vista in tutte le app,
+  senza modifiche. Il pannello ha angoli continui da 38 dp e i tasti a capsula (alti 48 dp) stanno a 14 dp dal bordo,
+  così le curve sono parallele. I tasti sono a tinta unita piatta (il primario pieno; un neutro uguale per Annulla e per
+  le azioni distruttive, che hanno solo il testo rosso) con un filo di vetro sottile sul bordo, contrasto ≥ 4,5:1 su
+  tutti gli accenti e affondo a 0,97 alla pressione. Titolo e messaggio sono allineati all'inizio della riga; due scelte
+  brevi stanno affiancate, e con tre o più scelte, etichette lunghe o testo al 160% e oltre i tasti si impilano a tutta
+  larghezza. Il movimento segue il riferimento web: entrata da 0,92 a 1 sulla molla, dissolvenza di 200 ms, uscita a
+  0,97 in 150 ms, con lo scrim su un orologio suo; la chiusura non pixela più (la lastra resta a intensità piena e sfuma
+  in composizione). Nuovi: l'overload di `FluidAlert` con `icon: ImageVector?` e i token del dialogo in `FluidMotion`
+  (`DialogEnterScale`, `DialogExitScale`, `DialogFadeInMillis`, `DialogExitMillis`, `DialogEaseOut`, `DialogExitEasing`,
+  `dialogEnter()`, `dialogFadeIn()`, `dialogScrimEnter()`, `dialogExit()`, `dialogScrimExit()`, `dialogButtonPress()` e
+  gli altri). Nuovo `LICENSES/OneMoreThinkLiquidGlass.md`. Nessuna API rotta.
+- F8.135 — **Tab adattivi (`FluidGlassTabs`) e caselle di spunta col cappuccio di vetro (`FluidCheckbox`)** (salto
+  estetico, Ondata A; schede `componenti/controlli.md` e `componenti/contenuto-testo-e-media.md`). Nuovo
+  `FluidGlassTabs`: un selettore a schede che si stringe intorno alle parole (e alle icone) invece di prendere tutta la
+  larghezza; tra una parola corta e una lunga la pillola si sposta e cambia larghezza insieme, passando per una lente di
+  vetro che ingrandisce il testo che attraversa. Taglie `FluidGlassTabsSize` (`Compact`, `Regular`, `Large`) e
+  `FluidGlassTabsDefaults`; scorre in orizzontale al 200%, RTL, `reducedMotion` e ripiego nitido sotto Android 13, in
+  `Classic` o con trasparenza ridotta. `FluidSegmentedControl` non cambia. `FluidSelectionMark` ha un pozzetto incassato
+  con un cappuccio di vetro sobrio e la spunta che si disegna, con contrasto ≥ 4,5:1 su tutti gli accenti; la firma
+  storica resta uguale, e c'è un overload con `shape: FluidSelectionMarkShape` (`Circle`, `Rounded`), `pressed`,
+  `indeterminate` ed `enabled`. Nuovo `FluidCheckbox` (`Role.Checkbox`, tre stati, bersaglio ≥ 48 dp, aptica). Nuovi
+  token in `FluidMotion`: `GlassTabsSlide`, `GlassTabsDrag`, `GlassTabsPress`, `CheckboxFill`, `CheckboxPress`. Nuovo
+  `LICENSES/LiquidGlassWeb.md`. Solo aggiunte.
+- F8.134 — **La trasparenza minima del vetro, cristallina e adattiva** (salto estetico; schede `componenti/vetro.md` e
+  `componenti/impostazioni.md`). Cambia solo l'estremo «Trasparente» del cursore del vetro; «Di serie» e ogni valore da
+  metà in su restano identici al bit. Sui controlli piccoli (fino a 64 dp) sopra una pagina pulita o una foto morbida il
+  vetro resta cristallo senza sfocatura, con un velo base leggermente più deciso, lente e filo più incisi e un riflesso
+  più vivo. Sopra testo fitto o una trama contrastata il vetro si adatta da solo, seguendo la trama letta dalla sonda:
+  si schiarisce sul chiaro, si scurisce verso il carbone sullo scuro (mai grigio lavato) e prende una sfocatura leggera
+  fino a 2,25 dp, così le icone si staccano dalle lettere dietro; torna cristallo appena il controllo esce dal testo. Le
+  superfici grandi (da 96 dp: card, menu, fogli, dialoghi) sono più ariose ma restano sopra le soglie di leggibilità.
+  Contrasto di sistema, trasparenza ridotta e i limiti di luminosità agiscono sempre dopo il cursore, e il margine di
+  cattura non cambia durante lo scorrimento. Nessuna API pubblica cambiata.
+- F8.132 — **BREAKING (gruppi di M-44 tolti): i gruppi veri della Chat nello Store** (M-26 e M-121 di Pampa Mail, con la
+  richiesta S16 al server dell'account, § 3.8 di `progetto-canale-chat.md`; schede `moduli/persone.md`,
+  `moduli/account.md`, `moduli/account-host.md` e `moduli/account-testing.md`). **Spenti di serie**:
+  `PeopleChatOptions.groups = false`, nessun flag remoto. Lo Store li accende con una versione nuova, quando sul server
+  ci sono S16, S3, S12, S13 e S15 e l'informativa è pronta.
+  - **Il motore dei gruppi** (`engine-people`, pacchetto nuovo `dev.antigravity.fluidengine.people.groups`).
+    `PeopleGroups(client, GroupArchive(file, vault))` fa quello che il § 3.8 chiede a un telefono:
+    - crea il gruppo e la sua fila sul server, invita un contatto (`inviteContact`) o fa il QR (`qr`, 24 ore), entra
+      (`join`, `acceptInvite`), approva le richieste (`approve`), anche quelle inoltrate da un altro amministratore;
+    - fa i gesti degli amministratori (`rename`, `remove`, `appoint`, `demote`, `passProtection`, `rotate`,
+      `renewToken`), ognuno come un atto della fila con esito (`outcome`: `pending`, `done`, `refused`, `stale`);
+    - giudica ogni atto letto con le stesse regole di chi lo scrive (`GroupChecker`, `GroupRules`, `GroupFault`): un
+      atto storto non conta per nessuno, e chi l'ha firmato si sa solo quando la prova la vedono tutti;
+    - esce (`leave`, da membro con `esco`, da amministratore con l'atto e il successore; l'ultimo chiude la fila) e
+      tiene l'uscita **provvisoria per 7 giorni** quando un atto mi toglie; i segni d'uscita viaggiano nella copia della
+      rubrica;
+    - **sposta una fila sparita** (`not_found`, `deleted`) su una delle candidate da `f'_1` a `f'_10` (va bene anche una
+      candidata già aperta al primo atto, e uno spostamento in volo si ritrova al giro dopo), chiede la **ripresa** ai
+      compagni quando il server ha buttato i pacchetti, e con la **via (B)** riparte da una base da confermare
+      (`riscontro`, `scartato`);
+    - i segnali `stuck`, `forked` e `unknown`.
+
+    L'archivio dei gruppi è un file suo, cifrato in classe consegna (`PersonKeyRole.WORK`), fuori da `PeopleState`. Si
+    sostituisce in un colpo solo, con il recupero delle copie `.nuovo` e `.prima`; un file che non si apre va da parte
+    (`.rotto-*`) e non si scrive mai sopra. Per lo Store: `receive`, `run`, `flush`, `sync`, `start`, `reconcile`,
+    `leaveAll`; le viste `groups`, `listed`, `view` (`GroupView`), `requests`, `invitations`, `facts`.
+  - **I conti fissi del § 3.8** (`GroupKeys`, `GroupPackets`, `GroupTokens`, `GroupTokenTable`, `GroupQueueIds`,
+    `GroupSealSeed`, `GroupRequests`, `GroupContent`, `GroupMessages`): le chiavi delle epoche, i pacchetti, i gettoni,
+    l'id della fila e dello spostamento, le forme delle richieste fra telefoni. Il seme dei sigilli è quello di F8.115.
+    Lo stato di un gruppo da 100 persone sta sotto il tetto di 128 KB.
+  - **La fila del server (S16)**: `PeopleApi.createQueue`, `writeAct` e `readQueue` (`QueueCreated`, `QueuePage`,
+    `QueueRow`) sulle rotte `/v1/people/fila`, `/fila/atto` e `/fila/leggi`; `PeopleServerException.last` (il `last` di
+    `conflict`). Al server non arriva niente di segreto: niente chiavi, gettoni, nomi o elenchi di membri.
+  - **Le buste dei gruppi partono solo dopo la rilettura della fila.** Con il motore collegato, le PMX1 di un gruppo le
+    manda solo `PeopleGroups.flush()`, gruppo per gruppo, dopo una lettura in rete riuscita; `PeopleClient.flush()` non
+    le manda mai, nemmeno dopo un riavvio prima che `PeopleGroups` esista. Anche la coda in sottofondo passa dal motore,
+    con `PeopleWorkHost.peopleGroups()` (nuovo, `null` di serie). I gruppi di un lotto si controllano in una sola
+    lettura subito prima dell'invio: uno `st` di un compagno sulla via (B) ferma subito le buste di quel gruppo, che
+    restano in coda.
+  - **Le chiavi di lavoro rinnovate arrivano nei gruppi.** Dopo `PeopleClient.rotateWork()` un amministratore scrive
+    l'atto per le sue chiavi nuove e un membro manda `chiavi-membro` agli amministratori; il cambio d'epoca dopo va alla
+    chiave nuova e il telefono vecchio non lo apre più.
+  - **Il gestore della Chat** (`PeopleChatMethods`): `PeopleChatOptions.groups` (l'interruttore locale),
+    `attachGroups(client, groups)`, `groupsChanged(client)` dopo ogni giro del motore, `leaveAllGroups(client)` prima di
+    «Ricomincia» e dell'eliminazione dell'account; `PeopleChatHost.groupsDue()`. Con l'interruttore acceso il gestore
+    annuncia `chat.groups` e risponde a `chat.group.create`, `invite`, `qr`, `join`, `pending`, `approve`, `remove`,
+    `admin`, `protect`, `rename` e `leave`; Mail vede i gruppi in `chat.contacts` e riceve la voce `group` con un `rev`
+    che cresce sempre. L'`op` di Mail si salva prima di ogni effetto, sotto la serratura del gruppo: un errore a metà
+    non lascia un gruppo doppio né un gesto partito, e lo stesso `op` mandato due volte insieme fa un gesto solo. I
+    messaggi di gruppo si firmano una volta, si chiudono con la chiave dell'epoca di adesso e, se l'epoca cambia mentre
+    aspettano in coda, si richiudono **senza rifirmare**; quando la via (B) butta la base, le buste in coda si
+    richiudono con la chiave vera, e quelle che non si riaprono escono dalla coda con `failed` e `lost`. Riprova su un
+    messaggio perso arriva a `sent`. Chi è stato tolto non riceve i messaggi, e Mail ha gli esiti per destinatario
+    (`partial`).
+  - **La facciata** (`engine-account`, compatibile): `ChatMember.gone`, `ChatGroup.writing` (`ChatWriting`,
+    `ChatWritingState`: `paused` con `join` o `confirm`, `stopped` con `read_only`; finché c'è, `chat.send` risponde
+    `not_ready`), `ChatManagingWhy.SYNC` con `since`, e il `gap` `device_stale`. Il motore finto
+    (`engine-account-testing`) è allineato.
+  - **Le prove.** Il server finto delle persone ha la fila (`FakePeopleServer.queues`, `FakeGroupQueues`), anche cattiva
+    (file diverse a persone diverse, atti nascosti o cambiati, risposte perse, file cancellate prima del tempo);
+    `GroupMara` fa la parte di uno Store modificato. I vettori `vettori/gruppi-m26.json` vengono da un programma scritto
+    a parte (Node e OpenSSL) e `vettori/fila-s16.json` è lo stesso file delle prove di S16. Sul gestore vero passano
+    tutti gli scenari dei gruppi del contratto. `PeopleGroupsS16LocalMeetTest` è la prova d'incontro col Worker vero in
+    `wrangler dev --local`: gira solo con `PAMPA_S16_LOCAL_URL`, altrimenti si salta.
+  - **Rottura (BREAKING).** I gruppi di M-44, con lo stato mandato in una busta dell'amministratore e senza fila, sono
+    tolti. Spariscono:
+    - in `PeopleClient`: `createGroup`, `groupInvite`, `joinGroup`, `approve` e `removeFromGroup`;
+    - `PeopleEvent.Join`, `PeopleEvent.GroupUpdated` e `PeopleEvent.RemovedFromGroup`;
+    - nel ritiro, le buste vecchie `ingresso`, `gruppo` e `fuori` (le forme nuove del § 3.8 vanno a `PeopleGroups`);
+    - `PeopleState.pendingGroupTokens`.
+
+    Restano `PeopleGroup` e `GroupMember` (li scrive `PeopleGroups` dall'ultimo atto valido), `groupMessage`,
+    `keepNewestKeys`, `PeopleState.groupStateJson` e `GroupInvite` (lo rende `qr()`). **Cosa cambiare**: il gruppo si
+    crea con `PeopleGroups.create(nome)`, il QR con `qr(gruppo)`, si entra con `join(invito)`, si approva con
+    `approve(gruppo, ms)`, si toglie con `remove(gruppo, casella)`; un `when` esaustivo su `PeopleEvent` perde i tre
+    rami. Lo Store non usava l'API tolta; `PeopleStore` (le cose delle altre app verso un gruppo, `g:`) passa da sé
+    all'invio nuovo. Un gruppo vecchio sui telefoni di prova non si converte: si rifà (§ 3.8 punto 20). L'involucro
+    firmato di M-44 e i suoi vettori restano.
 - F8.150 — **`FluidGlassSheet` leggibile nelle finestre trasparenti senza backdrop** (E-91 / V1 di Pampa Archive;
   scheda `componenti/menu-modali.md`). Quando un `FluidGlassSheet` si apre in una finestra traslucida o flottante, senza
   sfocatura disponibile o senza una sorgente di pagina sotto lo scrim, il corpo usa un pannello opaco del tema

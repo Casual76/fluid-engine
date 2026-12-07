@@ -134,7 +134,10 @@ internal enum class GlassWarmStep {
   PearlBody,
 
   /** La lente della goccia a pezzi: il suo programma sopra una sfocatura leggera, come nella catena del suo nodo. */
-  PearlLens;
+  PearlLens,
+
+  /** L'onda rifrattiva e atmosferica AGSL di `FluidSweep` (F8.146b · P9): una singola passata `RenderEffect`. */
+  SweepWave;
 
   /** La sorgente del programma che questo passo compila. */
   val source: GlassShaderSource
@@ -152,6 +155,7 @@ internal enum class GlassWarmStep {
       MenuContentRingOverflow -> GlassShaderSources.MenuContentRingOverflow
       PearlBody -> GlassShaderSources.PearlBody
       PearlLens -> GlassShaderSources.PearlLens
+      SweepWave -> GlassShaderSources.SweepWave
     }
 
   val family: GlassWarmFamily get() = GlassWarmFamily.entries.first { this in it.steps }
@@ -206,7 +210,13 @@ internal enum class GlassWarmFamily(val steps: List<GlassWarmStep>, val earlyEli
    * La lente della goccia. Una famiglia sua, perché serve solo a una goccia da media in su con uno sfondo da piegare:
    * una pagina che ha solo Perle piccole (la pillola di stato, il tasto della barra) non la compila.
    */
-  PearlLens(listOf(GlassWarmStep.PearlLens));
+  PearlLens(listOf(GlassWarmStep.PearlLens)),
+
+  /**
+   * L'onda rifrattiva di `FluidSweep` (F8.146b · P9). Si scalda su richiesta di `FluidSweepHost`, mai
+   * all'avvio di pagine che non usano lo sweep.
+   */
+  Sweep(listOf(GlassWarmStep.SweepWave));
 
   val sources: List<GlassShaderSource> get() = steps.map { it.source }
 }
@@ -1042,6 +1052,35 @@ internal object GlassOffscreenWarmer {
         // La stessa catena del nodo della lente: una sfocatura leggera, poi il programma.
         val blur = android.graphics.RenderEffect.createBlurEffect(1.5f * d, 1.5f * d, android.graphics.Shader.TileMode.DECAL)
         frame.recordBody(android.graphics.RenderEffect.createChainEffect(lens, blur), 0f, 1f)
+      }
+      GlassWarmStep.SweepWave -> {
+        val shader = RuntimeShaderCacheImpl().obtainEngineShader("FluidSweepWave", GlassShaderSources.SweepWave)
+          ?: error("${GlassShaderSources.SweepWave.name} non è disponibile")
+        FluidSweepShaderBridge.applyUniforms(
+          shader = shader,
+          widthPx = side.toFloat(),
+          heightPx = side.toFloat(),
+          progress = 0.45f,
+          intensity = 1f,
+          originKind = 5,
+          originCenterX = 0.5f,
+          originCenterY = 0.88f,
+          originRectLeft = 0.12f,
+          originRectTop = 0.84f,
+          originRectRight = 0.88f,
+          originRectBottom = 0.92f,
+          originRadius = 0.5f,
+          buttonPulse = 0.5f,
+          refractionPx = 18f * d,
+          dispersionPx = 2.5f * d,
+          isDark = false,
+          colorCore = Color.White,
+          colorMid = Color(0xFF4F7CFF),
+          colorAhead = Color(0xFF7DD3FC),
+          colorBehind = Color(0xFF8B5CF6),
+          colorEdge = Color(0xFF38BDF8),
+        )
+        frame.recordBody(RuntimeShaderEffect(shader, "content").asAndroidRenderEffect(), 0f, 1f)
       }
     }
   }

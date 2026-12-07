@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.fastForEach
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /*
  * Il modello puro dei menu liquidi (3.0): cosa sta sotto il dito, chi tiene il dito, cosa succede al
@@ -266,6 +268,10 @@ internal class FluidMenuSelection(
   /** Il dito passato ha gia' superato lo slop: da qui in poi un rilascio puo' scegliere. */
   private var armed = false
 
+  /** Lo stesso scroll delle voci per il dito giù sull'ancora prima che esista il pannello. */
+  var handOffScroll: FluidMenuScroll? = null
+  private var handOffScrollY: Float? = null
+
   /**
    * Dove stava il dito quando ha acceso la voce evidenziata ([hovered]), sullo schermo. Mentre il menu si muove (la nascita:
    * le voci stanno col corpo che cresce) la voce accesa resta quella finche' il dito non si sposta oltre lo slop da qui, e al
@@ -291,6 +297,19 @@ internal class FluidMenuSelection(
 
   override fun hover(root: Offset) {
     if (ownerState != FluidMenuOwner.HandOff) return
+    val scroll = handOffScroll
+    if (handOffScrollY != null || (scroll != null && scroll.max > 0f)) {
+      val dy = root.y - origin.y
+      val previousY = handOffScrollY ?: (origin.y + sign(dy) * touchSlop)
+      if (handOffScrollY != null || abs(dy) > touchSlop) {
+        handOffScrollY = root.y
+        scroll?.scrollBy(previousY - root.y)
+        finger = root
+      }
+      hovered = -1
+      pending = null
+      return
+    }
     if (!armed && fluidMenuHandOffArmed(origin, root, touchSlop)) armed = true
     // Sotto lo slop il dito e' ancora quello che tiene premuto: niente goccia, niente tick.
     if (!armed) return
@@ -299,6 +318,10 @@ internal class FluidMenuSelection(
 
   override fun release(root: Offset) {
     if (ownerState != FluidMenuOwner.HandOff) return
+    if (handOffScrollY != null || (handOffScroll?.max ?: 0f) > 0f) {
+      clear()
+      return
+    }
     // Il rilascio puo' arrivare lontano dall'ultimo movimento (un dito veloce, un evento saltato):
     // armare anche qui, con la posizione di sollevamento.
     if (!armed && fluidMenuHandOffArmed(origin, root, touchSlop)) armed = true
@@ -358,7 +381,7 @@ internal class FluidMenuSelection(
   fun refresh() {
     val g = geometry ?: return
     val at = finger ?: return
-    if (ownerState == FluidMenuOwner.None || !armed) return
+    if (ownerState == FluidMenuOwner.None || !armed || handOffScrollY != null) return
     applyHover(g, at, onDown = false)
   }
 
@@ -410,6 +433,7 @@ internal class FluidMenuSelection(
   }
 
   private fun clear() {
+    handOffScrollY = null
     finger = null
     ownerState = FluidMenuOwner.None
     armed = false

@@ -101,6 +101,9 @@ internal class FakePeople(val generation: String) {
   /** F8.115c · I tentativi di `chat.seal.enter` dell'ultima ora per conversazione: restano dopo un riavvio (M6). */
   val sealTries = HashMap<String, ArrayList<Long>>()
   val backupStaged = HashMap<String, FakeStagedPiece>()
+  /** F8.132 · Passo 6 · I QR dei gruppi dati da `chat.group.qr` e gli inviti arrivati (domande 8.1 e 8.2). */
+  val groupQrs = HashSet<String>()
+  val groupInvites = HashSet<String>()
 }
 
 internal class FakeContact(val pid: String, val cid: String, var name: String, val mineral: String, var verified: Boolean) {
@@ -146,6 +149,14 @@ internal class FakeGroup(val cid: String, var name: String) {
   var conflicts = 0
   /** La fila non si legge più: l'esito di un gesto che aspetta non si potrà sapere. */
   var filaLost = false
+
+  // ── F8.132 · Le aggiunte di Domanda 1 ──
+  /** Da quando il gruppo è in sospeso (`managing` `waiting` con `sync`: un atto da aprire, una ripresa in corso). */
+  var syncSince: Long? = null
+  /** Chi deve confermare il mio ingresso (`writing` `paused` con `join`): lo Store non scrive finché non conferma. */
+  var joinConfirmBy: String? = null
+  /** Il gruppo è solo da leggere (`writing` `stopped` con `read_only`). */
+  var readOnly = false
 }
 
 /** Una voce tenuta da parte durante un'uscita da confermare: torna con `restored`, si butta alla scadenza. */

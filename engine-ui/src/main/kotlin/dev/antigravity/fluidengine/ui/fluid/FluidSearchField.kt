@@ -275,6 +275,13 @@ internal fun fluidSearchContentAlpha(progress: Float): Float = ((progress - 0.2f
  * @param autoFocus il fuoco alla comparsa. Falso per un campo sempre in pagina dove una tastiera che
  *   sale da sola coprirebbe i risultati.
  * @param onPhoto la pellicola di `floatingTintOnPhoto`, sopra una foto a tutta pagina.
+ * @param resultsExpanded (Ondata B · P6 · F8.142b) quando [resultsContent] è passato, estende il campo verso il basso
+ *   in un unico corpo di vetro liquido AGSL (`GlassBody8`) a tempo `quick` (~250 ms apertura, ~200 ms chiusura
+ *   criticamente smorzata).
+ * @param maxResultsHeight altezza massima dell'area risultati interna prima dello scorrimento.
+ * @param resultsChips fila facoltativa di chip filtro/categoria sopra i risultati dentro lo stesso vetro.
+ * @param resultsContent contenuto dei risultati dentro lo stesso corpo di vetro; `null` (di serie) mantiene il campo
+ *   esattamente identico, nodo per nodo.
  */
 @Composable
 fun FluidSearchField(
@@ -294,11 +301,54 @@ fun FluidSearchField(
   tokens: List<FluidToken> = emptyList(),
   onTokensChange: ((List<FluidToken>) -> Unit)? = null,
   filters: FluidFilterSet? = null,
+  resultsExpanded: Boolean = false,
+  maxResultsHeight: Dp = FluidExpandableSearchDefaults.MaxResultsHeight,
+  resultsChips: (@Composable () -> Unit)? = null,
+  resultsContent: (@Composable () -> Unit)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val collapsible = onExpandedChange != null
   val tabSurface = LocalFluidSearchTabSurface.current
   val open = tabSurface || expanded || !collapsible
+  val withTokens = filters != null || tokens.isNotEmpty()
+
+  if (resultsContent != null && !tabSurface && !withTokens && navigation == null && (!collapsible || open)) {
+    FluidBackHandler(enabled = collapsible && open) { onExpandedChange?.invoke(false) }
+    val closeTrailing: (@Composable () -> Unit)? = if (collapsible) {
+      {
+        FluidCapsuleAction(
+          icon = FluidIcons.Close,
+          contentDescription = labels.close,
+          onClick = { onExpandedChange?.invoke(false) },
+          tint = scheme.onSurface,
+          size = FluidSearchFieldDefaults.ActionSize,
+        )
+      }
+    } else {
+      null
+    }
+    FluidExpandableSearchFrame(
+      query = query,
+      onQueryChange = onQueryChange,
+      expanded = resultsExpanded,
+      modifier = modifier,
+      backdrop = backdrop,
+      placeholder = placeholder,
+      labels = labels,
+      onSearch = onSearch,
+      autoFocus = autoFocus,
+      onPhoto = onPhoto,
+      maxResultsHeight = maxResultsHeight,
+      keyboardOptions = keyboardOptions,
+      leadingIcon = FluidIcons.Search,
+      trailing = closeTrailing,
+      clearDroplet = closeTrailing == null,
+      chips = resultsChips,
+      results = resultsContent,
+    )
+    return
+  }
+
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val progress = animateFloatAsState(
     targetValue = if (open) 1f else 0f,
@@ -329,7 +379,6 @@ fun FluidSearchField(
 
   // I gettoni (F6B.15): lo stesso modello e lo stesso viaggio del campo della barra; la fila delle pillole sta sotto il
   // campo. Solo quando l'app li dà: senza, il campo è quello di prima, nodo per nodo.
-  val withTokens = filters != null || tokens.isNotEmpty()
   if (!withTokens) {
     FluidSearchFieldBody(query, onQueryChange, modifier, backdrop, placeholder, labels, onSearch, onExpandedChange, navigation,
       onPhoto, keyboardOptions, collapsible, open, progress, focus, searchInk, null, null)
@@ -343,6 +392,48 @@ fun FluidSearchField(
       onPhoto, keyboardOptions, collapsible, open, progress, focus, searchInk, spec, fieldTokens)
   }
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidSearchField(
+  query: String,
+  onQueryChange: (String) -> Unit,
+  modifier: Modifier = Modifier,
+  backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop(),
+  placeholder: String? = null,
+  labels: FluidSearchLabels = LocalFluidLabels.current.search,
+  onSearch: (() -> Unit)? = null,
+  expanded: Boolean = true,
+  onExpandedChange: ((Boolean) -> Unit)? = null,
+  navigation: FluidSearchNavigation? = null,
+  autoFocus: Boolean = true,
+  onPhoto: Boolean = false,
+  keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+  tokens: List<FluidToken> = emptyList(),
+  onTokensChange: ((List<FluidToken>) -> Unit)? = null,
+  filters: FluidFilterSet? = null,
+) = FluidSearchField(
+  query = query,
+  onQueryChange = onQueryChange,
+  modifier = modifier,
+  backdrop = backdrop,
+  placeholder = placeholder,
+  labels = labels,
+  onSearch = onSearch,
+  expanded = expanded,
+  onExpandedChange = onExpandedChange,
+  navigation = navigation,
+  autoFocus = autoFocus,
+  onPhoto = onPhoto,
+  keyboardOptions = keyboardOptions,
+  tokens = tokens,
+  onTokensChange = onTokensChange,
+  filters = filters,
+  resultsExpanded = false,
+  maxResultsHeight = FluidExpandableSearchDefaults.MaxResultsHeight,
+  resultsChips = null,
+  resultsContent = null,
+)
 
 /** Il corpo di [FluidSearchField]: il campo, con i gettoni prima del testo quando [spec] li porta (F6B.15). */
 @Composable
@@ -462,9 +553,13 @@ private fun FluidSearchFieldBody(
               modifier = Modifier.fillMaxWidth(),
             )
           }
+          val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
           AnimatedVisibility(
             visible = query.isNotEmpty() && open,
-            enter = fadeIn(FluidMotion.fadeIn(140)) + scaleIn(FluidMotion.snappy(), initialScale = 0.6f),
+            enter = fadeIn(FluidMotion.fadeIn(140)) + scaleIn(
+              animationSpec = if (reducedMotion) snap() else FluidInputMotion.DropletSeparateSpring,
+              initialScale = 0.6f,
+            ),
             exit = fadeOut(FluidMotion.fadeOut(120)) + scaleOut(FluidMotion.fadeOut(120), targetScale = 0.6f),
           ) {
             SearchClearButton(label = labels.clear, onClick = { onQueryChange("") })

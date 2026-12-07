@@ -146,7 +146,7 @@ data class FluidAiSettingsStrings(
   val keyOpenConsole: String = "Apri %1\$s",
   val keyPlaceholderNew: String = "Incolla la chiave %1\$s",
   /** Corto apposta (3.0.4): il campo e' stretto, accanto al tasto «Verifica», e una frase lunga andava a capo. */
-  val keyPlaceholderKeep: String = "Incolla per sostituirla",
+  val keyPlaceholderKeep: String = "Nuova chiave",
   val keyVerify: String = "Verifica",
   val keyVerifying: String = "Verifico…",
   val keyRemove: String = "Rimuovi",
@@ -388,7 +388,7 @@ data class FluidAiSettingsStrings(
       keyClose = "Close",
       keyOpenConsole = "Open %1\$s",
       keyPlaceholderNew = "Paste the %1\$s key",
-      keyPlaceholderKeep = "Paste to replace it",
+      keyPlaceholderKeep = "New key",
       keyVerify = "Verify",
       keyVerifying = "Verifying…",
       keyRemove = "Remove",

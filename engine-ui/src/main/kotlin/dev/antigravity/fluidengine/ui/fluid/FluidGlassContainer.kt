@@ -1773,8 +1773,70 @@ internal class FluidGlassPressGeometry(private val press: FluidPressState, priva
 
   private val driftReach: Float get() = if (fused) FluidGel.FusedDriftReach else FluidGel.DriftReach
 
-  fun pose(width: Float, height: Float, density: Float) =
-    press.gelPose(width, height, density, reduced, if (stageTime.isNaN()) press.progress else shown, driftReach)
+  // F8.137 · Cache di una voce per la posa del fotogramma: i 5-6 lettori (corpo, luce, ombra, contenuto, bagliore,
+  // traslazione) calcolano e allocano una sola volta per fotogramma anziché 5-6 volte.
+  private var cachedWidth = Float.NaN
+  private var cachedHeight = Float.NaN
+  private var cachedDensity = Float.NaN
+  private var cachedProgress = Float.NaN
+  private var cachedLean = Offset.Unspecified
+  private var cachedSpeed = Offset.Unspecified
+  private var cachedGlow = Offset.Unspecified
+  private var cachedReduced = false
+  private var cachedReach = Float.NaN
+  private var cachedFollow: FluidPressFollow? = null
+  private var cachedRoom: FluidPressRoom? = null
+  private var cachedPose: FluidGelPose = FluidGelPose.Identity
+
+  fun pose(width: Float, height: Float, density: Float): FluidGelPose {
+    val progress = if (stageTime.isNaN()) press.progress else shown
+    val lean = press.lean
+    val speed = press.fingerSpeed
+    val glow = press.glow
+    val isReduced = reduced
+    val reach = driftReach
+    val follow = press.follow
+    val room = press.room
+    if (
+      cachedWidth == width &&
+      cachedHeight == height &&
+      cachedDensity == density &&
+      cachedProgress == progress &&
+      cachedLean == lean &&
+      cachedSpeed == speed &&
+      cachedGlow == glow &&
+      cachedReduced == isReduced &&
+      cachedReach == reach &&
+      cachedFollow == follow &&
+      cachedRoom == room
+    ) {
+      return cachedPose
+    }
+    val computed = press.gelPose(width, height, density, isReduced, progress, reach)
+    cachedWidth = width
+    cachedHeight = height
+    cachedDensity = density
+    cachedProgress = progress
+    cachedLean = lean
+    cachedSpeed = speed
+    cachedGlow = glow
+    cachedReduced = isReduced
+    cachedReach = reach
+    cachedFollow = follow
+    cachedRoom = room
+    cachedPose = computed
+    return computed
+  }
+
+  /**
+   * F8.137 · Via rapida per la sola deriva ([gelTranslation]): su un tap fermo (`lean == Zero && room == null`)
+   * non legge nemmeno `press.progress`, così il layer della traslazione non si invalida per tutta l'animazione.
+   */
+  fun drift(width: Float, height: Float, density: Float): Offset {
+    if (reduced || !press.feedback.followsFinger) return Offset.Zero
+    if (press.lean == Offset.Zero && press.room == null) return Offset.Zero
+    return pose(width, height, density).drift
+  }
 
   /** Il margine della cattura è fisso lungo il gesto, inclusa la diagonale della capsula. */
   fun margin(width: Float, height: Float, density: Float): Float {

@@ -100,8 +100,9 @@ object FluidShareInFiles {
   /**
    * F8.88 (E-55) · Lo stesso in una cartella delle copie dell'app ([root]): toglie le cartelle d'arrivo più vecchie di
    * [olderThanMillis]. L'engine non la chiama mai da solo: un'app che tiene i file arrivati e non salvati per 30 giorni
-   * la chiama coi suoi 30 giorni, quando vuole (all'avvio, in un lavoro periodico). F8.118 (E-87): lascia i pezzi da
-   * verificare nelle loro sessioni, e salta le sessioni con copie in corso. Fuori dal thread principale.
+   * la chiama coi suoi 30 giorni, quando vuole (all'avvio, in un lavoro periodico). Lascia nelle loro sessioni i pezzi
+   * da verificare e quelli verificati che devono ancora prendere il nome. Salta le sessioni con copie in corso.
+   * Fuori dal thread principale.
    */
   fun clean(root: File, olderThanMillis: Long, now: Long = System.currentTimeMillis()) {
     root.listFiles()?.forEach { folder -> fluidDropSession(folder) { now - folder.lastModified() > olderThanMillis } }
@@ -160,8 +161,8 @@ object FluidShareInFiles {
 
   /**
    * F8.118 (E-87) · Pulizia immediata di una cartella d'arrivo [folder]. Togliere una sessione senza salvarla lascia
-   * i suoi pezzi da verificare in sede (con i nomi nascosti e l'identità nell'indice, quando nota). Usare questa funzione
-   * anche per le cartelle private passate a `copiesIn`, dopo le verifiche di proprietà dell'app e a copia ferma.
+   * in sede i pezzi da verificare e quelli verificati che devono ancora prendere il nome. Usare questa funzione anche per
+   * le cartelle private passate a `copiesIn`, dopo le verifiche di proprietà dell'app e a copia ferma.
    * Vero se la pulizia è riuscita o la cartella era già assente, falso se è occupata o se il disco non l'ha permessa.
    * Fuori dal thread principale.
    */
@@ -503,7 +504,7 @@ private suspend fun fluidCopyOne(
       // F8.108 (E-80) · L'identità del pezzo nell'indice prima di scriverlo, col peso atteso: dopo una morte il pezzo non è
       // un estraneo da togliere, e uno più corto del peso atteso si riconosce come a metà.
       val expected = listOfNotNull(file.sizeBytes, opened.declaredLength).maxOrNull()
-      withContext(NonCancellable) { lock.withLock { fluidRegisterPart(into, part, index, uri, expected, io.create) } }
+      withContext(NonCancellable) { lock.withLock { fluidRegisterPart(into, part, index, file, expected, io.create) } }
       // F8.108 (E-80) · L'impronta dei byte scritti, che la voce «verificata» porta e il recupero ricontrolla.
       val digest = java.security.MessageDigest.getInstance("SHA-256")
       // E-69 · Anche la creazione del file (e l'apertura dell'uscita) può dire «disco pieno».
@@ -758,6 +759,7 @@ internal fun fluidFitName(name: String, maxBytes: Int = FluidShareInNameMaxBytes
  * F8.118 (E-87) · Dati di un pezzo da verificare. [file] ha un nome interno nascosto: usarlo per leggere i byte,
  * non come nome da mostrare o con cui salvare. [bytes] è lo spazio occupato dal contenuto. [expectedBytes] è il peso
  * atteso, se noto, e [position] parte da zero nella condivisione originale, se l'indice conosce il pezzo.
+ * F8.154 (E-99) · [displayName] e [mimeType] sono i metadati ripuliti ricevuti dal mittente, se disponibili nell'indice.
  */
 @Immutable
 class FluidShareInReviewCopy internal constructor(
@@ -765,4 +767,10 @@ class FluidShareInReviewCopy internal constructor(
   val bytes: Long,
   val expectedBytes: Long?,
   val position: Int?,
-)
+  val displayName: String? = null,
+  val mimeType: String? = null,
+) {
+  // Mantiene il costruttore JVM usato prima dell'aggiunta dei metadati.
+  internal constructor(file: File, bytes: Long, expectedBytes: Long?, position: Int?) :
+    this(file, bytes, expectedBytes, position, null, null)
+}

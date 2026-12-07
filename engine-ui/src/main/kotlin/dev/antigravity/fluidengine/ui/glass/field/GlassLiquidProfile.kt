@@ -257,19 +257,81 @@ internal data class GlassLiquidAdaptive(
 }
 
 /**
- * Il **cursore dell'utente** (F2.2, R5 M2): da «trasparente» (0) a «di serie» (0,5), dove il vetro è quello del
- * profilo **al bit**. Muove insieme la diffusione (il raggio di sfocatura) e il velo (la sua alfa), e soprattutto la
- * diffusione: in R5 «il velo cambia poco fra gli estremi». La metà colorata (da 0,5 a 1) c'era fino alla F10.8c: ora
- * quei valori si leggono di serie (`FluidGlassPreference.effective`).
+ * Il **cursore dell'utente** (F2.2, F10.8b, F8.134, F8.134b): da «trasparente» (0) a «di serie» (0,5), dove il vetro è
+ * quello del profilo **al bit**. La metà colorata (da 0,5 a 1) c'era fino alla F10.8c: ora quei valori si leggono di
+ * serie (`FluidGlassPreference.effective`).
  *
- * @param frostClear il raggio di sfocatura all'estremo trasparente delle **superfici grandi**, come multiplo di quello
- *   del profilo. I pezzi piccoli a quell'estremo non sfocano affatto (F10.8b, `glassPreferenceFrost`).
- * @param veilClear l'alfa del velo all'estremo trasparente, come multiplo di quella del profilo.
+ * All'estremo trasparente (0) i **controlli piccoli** (lato corto fino a [GlassLiquidPreferenceSmallEndDp], 64 dp:
+ * tasti, capsule, barre) restano vetro cristallino su pagine pulite e foto morbide (`sensed.texture = 0`) — sfocatura
+ * zero (F10.8b), velo base leggero ([veilClear] / [darkVeilClear]) che separa subito l'icona dal fondo, ispessimento
+ * attenuato ([veilAdaptClear]), rifrazione di bordo più pulita ([bendClear]) e contorno/riflesso più nitidi
+ * ([rimClear], [darkRimClear], [rimFeatherClear], [reflexClear], [reflexHaloClear], col riflesso sempre attenuato sotto
+ * 44 dp per i pallini) — e **si adattano dinamicamente alla Apple** quando sotto scorre testo fitto o trama ad alto
+ * contrasto (`sensed.texture → 1`, già smussato nel tempo da `GlassAdaptiveState`): il velo cresce con continuità verso
+ * [textVeilClear] sul chiaro (schiarimento pulito) e verso [darkTextVeilClear] sullo scuro (con oscuramento cromatico
+ * [darkTextShadeClear] verso il carbone profondo del profilo, mai grigio lavato), affiancato da una micro-smerigliatura
+ * dinamica ([textBlurClear]) che ammorbidisce i tratti sottili delle lettere dietro l'icona restando ben più trasparente
+ * di «Di serie». Le **superfici grandi** (da [GlassLiquidPreferenceLargeStartDp], 96 dp: card, menu, fogli) tengono
+ * sfocatura ([frostClear]) e un velo più snello ma sempre sopra la soglia di leggibilità del testo primario e
+ * secondario ([largeVeilClear] / [darkLargeVeilClear]). Pavimento chiaro (`lightFloor`), soffitto scuro
+ * (`darkCeiling`), scurimento dei piccoli (`darkDeepen`), contrasto di sistema e accessibilità vincono sempre.
+ *
+ * @param frostClear il raggio di sfocatura all'estremo trasparente delle **superfici grandi** (da 320 dp), come
+ *   multiplo di quello del profilo. I pezzi piccoli (fino a 64 dp) a quell'estremo non sfocano su sfondi puliti/morbidi
+ *   (F10.8b, `glassPreferenceFrost`), e su testo/trama fitta salgono fino a [textBlurClear].
+ * @param veilClear l'alfa del velo all'estremo trasparente per i **piccoli sul lato chiaro** su sfondo pulito/morbido,
+ *   come multiplo di quella del profilo.
+ * @param darkVeilClear l'alfa del velo all'estremo trasparente per i **piccoli sul lato scuro** su sfondo pulito/morbido,
+ *   come multiplo di quella del profilo. Di serie uguale a [veilClear].
+ * @param largeVeilClear l'alfa del velo all'estremo trasparente per le **superfici grandi sul lato chiaro**, come
+ *   multiplo di quella del profilo. Di serie uguale a [veilClear].
+ * @param darkLargeVeilClear l'alfa del velo all'estremo trasparente per le **superfici grandi sul lato scuro** (e per i
+ *   piccoli scuri spinti verso il velo dei grandi da `darkDeepen` sopra fondi chiari), come multiplo di quella del
+ *   profilo. Di serie uguale a [darkVeilClear].
+ * @param veilAdaptClear quanto resta dell'ispessimento del velo (`veilAdapt`) sui piccoli all'estremo trasparente, come
+ *   multiplo di quello del profilo (sui grandi resta 1 per tenere la leggibilità dei fogli chiari).
+ * @param mixClear quota aggiuntiva di nitido (`mix`) sulle superfici grandi all'estremo trasparente (0..1, pesata con
+ *   `glassSizeGain`). Zero di serie: evita ogni sdoppiamento su testi fitti.
+ * @param bendClear multiplo dello spostamento della lente (`refraction`) sui pezzi piccoli all'estremo trasparente
+ *   (sfuma a 1 sui grandi con `glassSizeGain`).
+ * @param rimClear multiplo dell'alfa del filo sul lato chiaro all'estremo trasparente.
+ * @param darkRimClear multiplo dell'alfa del filo sul lato scuro all'estremo trasparente. Di serie uguale a [rimClear].
+ * @param rimFeatherClear multiplo della sfumatura interna del filo (`rimFeather`) all'estremo trasparente (sotto uno =
+ *   filo più inciso).
+ * @param reflexClear multiplo della forza del riflesso speculare (`reflexStrength`) all'estremo trasparente (attenuato
+ *   sotto [GlassLiquidTinyBelowDp] perché i pallini piccoli non prendano un anello pesante).
+ * @param reflexHaloClear multiplo dell'alone del riflesso (`reflexHalo`) sui pezzi piccoli all'estremo trasparente
+ *   (sfuma a 1 sui grandi).
+ * @param textVeilClear l'alfa del velo all'estremo trasparente per i **piccoli sul lato chiaro** sopra testo fitto o
+ *   trama (`sensed.texture = 1`), come multiplo di quella del profilo. Di serie uguale a [veilClear].
+ * @param darkTextVeilClear l'alfa del velo all'estremo trasparente per i **piccoli sul lato scuro** sopra testo fitto o
+ *   trama (`sensed.texture = 1`), come multiplo di quella del profilo. Di serie uguale a [darkVeilClear].
+ * @param textBlurClear micro-smerigliatura dinamica sui **piccoli** (≤ 64 dp) all'estremo trasparente quando
+ *   `sensed.texture = 1`, come multiplo del raggio del profilo (0 su sfondi puliti/foto morbide, sale in continuo con
+ *   `sensed.texture`). Zero di serie nelle varianti fisse.
+ * @param darkTextShadeClear quota (0..1) verso il nero applicata al colore scuro dei grandi (`darkLargeVeil`) per il
+ *   velo dinamico dei **piccoli sul lato scuro** sopra testo/trama: evita ogni effetto grigio lavato e fa scurire
+ *   pulito il corpo dietro le icone chiare. Zero di serie nelle varianti fisse.
  */
 @Immutable
 internal data class GlassLiquidPreference(
   val frostClear: Float,
   val veilClear: Float,
+  val darkVeilClear: Float = veilClear,
+  val largeVeilClear: Float = veilClear,
+  val darkLargeVeilClear: Float = darkVeilClear,
+  val veilAdaptClear: Float = 1f,
+  val mixClear: Float = 0f,
+  val bendClear: Float = 1f,
+  val rimClear: Float = 1f,
+  val darkRimClear: Float = rimClear,
+  val rimFeatherClear: Float = 1f,
+  val reflexClear: Float = 1f,
+  val reflexHaloClear: Float = 1f,
+  val textVeilClear: Float = veilClear,
+  val darkTextVeilClear: Float = darkVeilClear,
+  val textBlurClear: Float = 0f,
+  val darkTextShadeClear: Float = 0f,
 )
 
 // ------------------------------------------------------------------------------------------------------------
@@ -372,6 +434,17 @@ internal const val GlassLiquidDarkLargeStartDp: Float = 48f
 
 /** Vedi [GlassLiquidDarkLargeStartDp]. */
 internal const val GlassLiquidDarkLargeEndDp: Float = 96f
+
+/**
+ * La soglia del lato corto entro cui all'estremo trasparente del cursore (F8.134) una lastra prende il velo minimo dei
+ * **piccoli** (tasti, capsule, tab bar): 64 dp, la stessa soglia dei piccoli di F10.8b (`glassSizeGain`). Da
+ * [GlassLiquidPreferenceLargeStartDp] (96 dp: card, menu, fogli, la stessa soglia di [GlassLiquidDarkLargeEndDp]) in su
+ * prende il velo dei **grandi**; in mezzo un passo morbido (smoothstep).
+ */
+internal const val GlassLiquidPreferenceSmallEndDp: Float = 64f
+
+/** Vedi [GlassLiquidPreferenceSmallEndDp]. */
+internal const val GlassLiquidPreferenceLargeStartDp: Float = GlassLiquidDarkLargeEndDp
 
 /**
  * Il tetto della **sfocatura chiesta in più**: un'ottica scritta a mano con un `blurScale` oltre quello di
@@ -1460,19 +1533,57 @@ internal object GlassLiquidAdaptives {
   )
 }
 
-/** Le varianti del **cursore dell'utente** (tavola 2). */
+/** Le varianti del **cursore dell'utente** (tavola 2, F10.8b, F8.134, F8.134b). */
 internal object GlassLiquidPreferences {
 
   /**
-   * **Di serie.** All'estremo trasparente il velo è 0,92 di quello del profilo (R5: ≈0,5; R5 M2 ha fiducia **bassa**,
-   * gli stati non hanno lo stesso fondo; a occhio sul banco, 2026-11-12). I pezzi piccoli non sfocano (F10.8b, scelta
-   * di Alessio del 25/11/2026: prima il raggio scendeva a 0,3 volte per tutti, 1,35 dp), e le superfici grandi
-   * **restano sfocate**: `frostClear` è 1.
+   * **Di serie (F8.134b).** A `preference >= 0,5` («Di serie») non tocca un solo bit della ricetta. All'estremo
+   * trasparente (`0f`, «Trasparente»):
+   * - **controlli piccoli su sfondo pulito o foto morbida** (≤ 64 dp, `sensed.texture = 0`): sfocatura `0 dp` (F10.8b),
+   *   velo base leggero a ×0,32 sui due lati (`#F5F5F7` al ~15% sul chiaro, `#787880` al ~12% sullo scuro — patina
+   *   cristallina che stacca subito l'icona) e `veilAdapt` a ×0,35 sul chiaro; lente +20% più rifrangente
+   *   (`bendClear = 1,20`), filo più inciso (`rimClear = 1,18`, `darkRimClear = 1,24`, `rimFeatherClear = 0,55`) e
+   *   riflesso speculare più brillante (`reflexClear = 1,45`, `reflexHaloClear = 0,85`, attenuato sotto 44 dp);
+   * - **controlli piccoli sopra testo fitto / sfondo ad alta trama** (`sensed.texture → 1`, adattamento dinamico «alla
+   *   Apple» già smussato nel tempo da `GlassAdaptiveState`): il velo cresce con continuità fino a `textVeilClear = 0,72`
+   *   sul chiaro (`~33%` `#F5F5F7`, schiarimento pulito ben più leggero di «Di serie») e `darkTextVeilClear = 0,82` sullo
+   *   scuro con oscuramento cromatico `darkTextShadeClear = 0,35` verso il carbone profondo del profilo (`#232327`, mai
+   *   grigio lavato), e entra una micro-smerigliatura dinamica `textBlurClear = 0,50` (`2,25 dp`, metà di «Di serie») che
+   *   scioglie i tratti delle lettere dietro le icone tornando subito a `0 dp` su sfondi puliti e foto morbide;
+   * - **superfici grandi** (≥ 96 dp: menu, card, fogli): sfocatura alleggerita con misura (`frostClear = 0,82`, senza
+   *   `mixClear` per evitare ogni sdoppiamento sul testo) e velo più arioso ma sopra ogni soglia di leggibilità:
+   *   `largeVeilClear = 0,83` (testo secondario `#68686E` ≥ 4,52:1 anche sui fogli dipinti sopra scrim 12%, 5,04:1 su
+   *   `#F2F2F7`) e `darkLargeVeilClear = 0,73` (testo secondario `#AAAAB2` ≥ 7,0:1 su `#0D0D0F` e ≥ 6,35:1 sul fondo del
+   *   tablet `#1C1C20`, e ≥ 4,54:1 sui piccoli scuri spinti da `darkDeepen` fino alla soglia di giro 0,62).
    *
    * **L'estremo colorato** (raggio 2,67 volte, velo 1,3 volte, tarati sul banco in `bench/f2-2/cursore.md`) l'ha tolto
    * la F10.8c, con un cursore solo da «trasparente» a «di serie», uguale nello Store e nelle app.
    */
-  val Shipped: GlassLiquidPreference = GlassLiquidPreference(frostClear = 1f, veilClear = 0.92f)
+  val Shipped: GlassLiquidPreference = GlassLiquidPreference(
+    frostClear = 0.82f,
+    veilClear = 0.32f,
+    darkVeilClear = 0.32f,
+    largeVeilClear = 0.83f,
+    darkLargeVeilClear = 0.73f,
+    veilAdaptClear = 0.35f,
+    mixClear = 0f,
+    bendClear = 1.20f,
+    rimClear = 1.18f,
+    darkRimClear = 1.24f,
+    rimFeatherClear = 0.55f,
+    reflexClear = 1.45f,
+    reflexHaloClear = 0.85f,
+    textVeilClear = 0.72f,
+    darkTextVeilClear = 0.82f,
+    textBlurClear = 0.50f,
+    darkTextShadeClear = 0.35f,
+  )
+
+  /**
+   * Il cursore di prima di F8.134 (F10.8b): velo quasi fermo (0,92), grandi con sfocatura intera (1), nessuna risposta
+   * di bordo né di lente. Per i confronti prima/dopo e la manopola di debug `preference=legacy`.
+   */
+  val Legacy: GlassLiquidPreference = GlassLiquidPreference(frostClear = 1f, veilClear = 0.92f)
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -1767,6 +1878,11 @@ internal object GlassLiquidTuning {
       "fixed" to { p -> p.copy(adaptive = p.adaptive.copy(clearDimFollow = 0f)) },
       "follow" to { p -> p.copy(adaptive = p.adaptive.copy(clearDimFollow = 1f)) },
     ),
+    // F8.134: il cursore all'estremo trasparente (cristallino di serie, o quello precedente di F10.8b).
+    "preference" to linkedMapOf(
+      "shipped" to { p -> p.copy(preference = GlassLiquidPreferences.Shipped) },
+      "legacy" to { p -> p.copy(preference = GlassLiquidPreferences.Legacy) },
+    ),
   )
 
   private class Knob(val min: Float, val max: Float, val apply: (GlassLiquidProfile, Float) -> GlassLiquidProfile)
@@ -1846,6 +1962,20 @@ internal object GlassLiquidTuning {
     "darklargealpha" to Knob(0f, 1f) { p, v ->
       p.copy(darkLargeVeil = p.darkLargeVeil.copy(color = p.darkLargeVeil.color.copy(alpha = v)))
     },
+    // F8.134 / F8.134b: i numeri dell'estremo «Trasparente» del cursore (`preference = 0f`; a 0,5 non toccano niente).
+    "frostclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(frostClear = v)) },
+    "veilclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(veilClear = v)) },
+    "darkveilclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(darkVeilClear = v)) },
+    "largeveilclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(largeVeilClear = v)) },
+    "darklargeveilclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(darkLargeVeilClear = v)) },
+    "mixclear" to Knob(0f, 0.4f) { p, v -> p.copy(preference = p.preference.copy(mixClear = v)) },
+    "bendclear" to Knob(0.5f, 2f) { p, v -> p.copy(preference = p.preference.copy(bendClear = v)) },
+    "rimclear" to Knob(0.5f, 2f) { p, v -> p.copy(preference = p.preference.copy(rimClear = v, darkRimClear = v)) },
+    "reflexclear" to Knob(0.5f, 2.5f) { p, v -> p.copy(preference = p.preference.copy(reflexClear = v)) },
+    "textveilclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(textVeilClear = v)) },
+    "darktextveilclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(darkTextVeilClear = v)) },
+    "textblurclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(textBlurClear = v)) },
+    "darktextshadeclear" to Knob(0f, 1f) { p, v -> p.copy(preference = p.preference.copy(darkTextShadeClear = v)) },
   )
 
   /** Ogni manopola con i valori che accetta: le varianti per nome, i numeri come `min..max`. */

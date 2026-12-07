@@ -1,0 +1,276 @@
+// F8.132 · M-26 · I vettori dei gruppi veri (progetto della Chat § 3.8 punto 22), fatti **senza** l'engine: Node 24 con
+// le primitive di OpenSSL (SHA-256, HMAC, HKDF, AES-256-GCM, Ed25519, X25519). HPKE (RFC 9180, modo base, DHKEM X25519
+// con HKDF-SHA256, AES-256-GCM) è scritto qui a mano, con la chiave usa-e-getta data. L'engine rifà gli stessi byte con
+// Bouncy Castle (GroupVectorsTest in engine-people). Si porta così com'è nel server (Pampa-account, accanto a
+// test/fake/chat-vectors.ts) quando i tipi dei gruppi entrano in contract/v1/e2e.json con S16.
+//
+// Uso: node genera-vettori-gruppi.mjs <file di uscita.json>
+// Niente chiavi vere: tutti i byte sono di prova, scritti qui sotto.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+const b64 = (b) => Buffer.from(b).toString('base64url');
+const unb64 = (s) => Buffer.from(s, 'base64url');
+const hex = (b) => Buffer.from(b).toString('hex');
+const seq = (from, n) => Buffer.from(Array.from({ length: n }, (_, i) => (from + i) & 0xff));
+const utf8 = (s) => Buffer.from(s, 'utf8');
+const cat = (...parts) => Buffer.concat(parts);
+const sha256 = (...parts) => { const h = crypto.createHash('sha256'); for (const p of parts) h.update(p); return h.digest(); };
+const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
+const hkdf = (ikm, info, len = 32) => Buffer.from(crypto.hkdfSync('sha256', ikm, Buffer.alloc(0), info, len));
+const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32BE(v); return b; };
+const u16 = (v) => { const b = Buffer.alloc(2); b.writeUInt16BE(v); return b; };
+
+function gcm(key, nonce, plain, aad) {
+  const c = crypto.createCipheriv('aes-256-gcm', key, nonce);
+  c.setAAD(aad);
+  return cat(c.update(plain), c.final(), c.getAuthTag());
+}
+
+// ── Ed25519 e X25519 dai 32 byte della privata ──────────────────────────────────────────────────────────────────────
+const edPriv = (seed) => crypto.createPrivateKey({ key: cat(Buffer.from('302e020100300506032b657004220420', 'hex'), seed), format: 'der', type: 'pkcs8' });
+const edPub = (seed) => unb64(crypto.createPublicKey(edPriv(seed)).export({ format: 'jwk' }).x);
+const edSign = (seed, msg) => crypto.sign(null, msg, edPriv(seed));
+const xPriv = (seed) => crypto.createPrivateKey({ key: cat(Buffer.from('302e020100300506032b656e04220420', 'hex'), seed), format: 'der', type: 'pkcs8' });
+const xPub = (seed) => unb64(crypto.createPublicKey(xPriv(seed)).export({ format: 'jwk' }).x);
+const xPubKey = (raw) => crypto.createPublicKey({ key: cat(Buffer.from('302a300506032b656e032100', 'hex'), raw), format: 'der', type: 'spki' });
+const dh = (seed, pubRaw) => crypto.diffieHellman({ privateKey: xPriv(seed), publicKey: xPubKey(pubRaw) });
+
+// ── HPKE base (RFC 9180 § 4 e § 5.1) con la privata usa-e-getta data ──────────────────────────────────────────────────
+const kemSuite = cat(utf8('KEM'), u16(0x0020));
+const hpkeSuite = cat(utf8('HPKE'), u16(0x0020), u16(0x0001), u16(0x0002));
+const extract = (salt, ikm) => hmac(salt.length ? salt : Buffer.alloc(32), ikm);
+function expand(prk, info, len) {
+  let t = Buffer.alloc(0);
+  let out = Buffer.alloc(0);
+  for (let i = 1; out.length < len; i++) { t = hmac(prk, cat(t, info, Buffer.from([i]))); out = cat(out, t); }
+  return out.subarray(0, len);
+}
+const labeledExtract = (suite, salt, label, ikm) => extract(salt, cat(utf8('HPKE-v1'), suite, utf8(label), ikm));
+const labeledExpand = (suite, prk, label, info, len) => expand(prk, cat(u16(len), utf8('HPKE-v1'), suite, utf8(label), info), len);
+function hpkeSealWith(pkR, skE, info, aad, plain) {
+  const enc = xPub(skE);
+  const eaePrk = labeledExtract(kemSuite, Buffer.alloc(0), 'eae_prk', dh(skE, pkR));
+  const shared = labeledExpand(kemSuite, eaePrk, 'shared_secret', cat(enc, pkR), 32);
+  const ksc = cat(Buffer.from([0]), labeledExtract(hpkeSuite, Buffer.alloc(0), 'psk_id_hash', Buffer.alloc(0)), labeledExtract(hpkeSuite, Buffer.alloc(0), 'info_hash', info));
+  const secret = labeledExtract(hpkeSuite, shared, 'secret', Buffer.alloc(0));
+  const key = labeledExpand(hpkeSuite, secret, 'key', ksc, 32);
+  const nonce = labeledExpand(hpkeSuite, secret, 'base_nonce', ksc, 12);
+  return cat(enc, gcm(key, nonce, plain, aad));
+}
+
+// ── Le persone: codice, casella, chiavi di lavoro, scheda (contratto people.formulas) ─────────────────────────────────
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function codeOf(rootPub) {
+  const h = sha256(utf8('pampa/v1/codice|'), rootPub);
+  let v = 0n;
+  for (let i = 0; i < 5; i++) v = (v << 8n) | BigInt(h[i]);
+  let s = '';
+  for (let i = 7; i >= 0; i--) s += CROCKFORD[Number((v >> BigInt(i * 5)) & 31n)];
+  return `PMP-${s.slice(0, 4)}-${s.slice(4)}`;
+}
+const mailboxOf = (rootPub) => b64(sha256(utf8('pampa/v1/casella|'), rootPub).subarray(0, 16));
+const tokenPrint = (token) => b64(sha256(utf8('pampa/v1/gettone|'), token));
+
+function person(name, rootSeed, encSeed, signSeed, epoch, mineral, m, n) {
+  const root = edPub(rootSeed);
+  const enc = xPub(encSeed);
+  const sign = edPub(signSeed);
+  const sig = edSign(rootSeed, cat(utf8(`pampa/v1/chiavi-di-lavoro|${epoch}|`), enc, sign));
+  return { name, rootSeed, encSeed, signSeed, epoch, root, enc, sign, sig, code: codeOf(root), mailbox: mailboxOf(root), mineral, m: b64(m), n };
+}
+const workJson = (p) => ({ epoch: p.epoch, enc: b64(p.enc), sign: b64(p.sign), sig: b64(p.sig) });
+function card(p, at) {
+  const json = JSON.stringify({ v: 1, code: p.code, name: p.name, mineral: b64(p.mineral), root: b64(p.root), mailbox: p.mailbox, work: workJson(p), at });
+  return { card: b64(utf8(json)), sig: b64(edSign(p.rootSeed, cat(utf8('pampa/v1/scheda|'), utf8(json)))) };
+}
+const memberJson = (p) => ({ name: p.name, code: p.code, mailbox: p.mailbox, root: b64(p.root), enc: b64(p.enc), sign: b64(p.sign), workEpoch: p.epoch, sig: b64(p.sig), mineral: b64(p.mineral), n: p.n, m: p.m });
+
+const ada = person('Ada', seq(0x10, 32), seq(0x50, 32), seq(0x90, 32), 1, seq(0xd1, 16), seq(0x0b, 16), 1);
+const bruno = person('Bruno', seq(0x20, 32), seq(0x60, 32), seq(0xa0, 32), 1, seq(0xd2, 16), seq(0x0c, 16), 2);
+const carlo = person('Carlo', seq(0x30, 32), seq(0x70, 32), seq(0xb0, 32), 1, seq(0xd3, 16), seq(0x0d, 16), 3);
+const daria = person('Dària', seq(0x40, 32), seq(0x80, 32), seq(0xc0, 32), 1, seq(0xd4, 16), seq(0x0e, 16), 4);
+const elena = person('Elena', seq(0xe5, 32), seq(0xe6, 32), seq(0xe7, 32), 1, seq(0xd5, 16), seq(0x0f, 16), 5);
+// Le chiavi di lavoro nuove di Dària (epoca 2), per chiavi-membro.
+const daria2 = person('Dària', seq(0x40, 32), seq(0x85, 32), seq(0xc5, 32), 2, seq(0xd4, 16), seq(0x0e, 16), 4);
+const people = [ada, bruno, carlo, daria, elena];
+
+// ── Il gruppo, la fila, le chiavi d'epoca ────────────────────────────────────────────────────────────────────────────
+const group = b64(seq(0x90, 16));
+const n = seq(0x01, 16);
+const f = b64(sha256(utf8('pampa/v1/gruppo-fila-nuova|'), n).subarray(0, 16));
+const K1 = seq(0xc1, 32);
+const K2 = seq(0xc2, 32);
+const K3 = seq(0xc3, 32);
+const kc = (key, epoch) => hmac(key, utf8(`pampa/v1/gruppo-chiave|${group}|${epoch}`));
+const ku = (key) => hmac(key, utf8(`pampa/v1/gruppo-chiave-id|${group}`)).subarray(0, 16);
+
+// ── Lo spostamento (punto 17): x_i e i byte scritti in un modo solo ───────────────────────────────────────────────────
+const moveSecret = (key, fq, r, i) => hkdf(key, utf8(`pampa/v1/gruppo-sposta|${group}|${fq}|${r}|${i}`));
+function moveBytes(x, a, pa) {
+  const parts = [utf8('pampa/v1/gruppo-fila|'), x, Buffer.from([a.length])];
+  for (const box of a) { const b = utf8(box); parts.push(Buffer.from([b.length]), b); }
+  if (pa == null) parts.push(Buffer.from([0]));
+  else { const b = utf8(pa); parts.push(Buffer.from([1, b.length]), b); }
+  return cat(...parts);
+}
+const baseR = 4;
+const x1 = moveSecret(K2, f, baseR, 1);
+const x2 = moveSecret(K2, f, baseR, 2);
+const others = Array.from({ length: 6 }, (_, j) => b64(seq(0x60 + j * 0x10, 16)));
+const ten = [ada.mailbox, bruno.mailbox, daria.mailbox, ...others, carlo.mailbox];
+const moveCase = (name, x, a, pa) => { const bytes = moveBytes(x, a, pa); return { name, x: b64(x), a, pa, bytes: hex(bytes), f: b64(sha256(bytes).subarray(0, 16)) }; };
+const move = {
+  key: b64(K2), f, r: baseR, x1: b64(x1), x2: b64(x2),
+  cases: [
+    moveCase('senza-protetto', x1, [ada.mailbox, bruno.mailbox], null),
+    moveCase('con-protetto', x1, [ada.mailbox, bruno.mailbox], ada.mailbox),
+    moveCase('dieci-amministratori', x2, ten, ada.mailbox),
+  ],
+};
+
+// ── Gettoni, riserve e gettoni di risposta (punto 6) ─────────────────────────────────────────────────────────────────
+const seedOf = (p) => hkdf(cat(p.encSeed, p.signSeed), utf8(`pampa/v1/gruppo-gettoni-seme|${group}|${p.m}`));
+const token = (g, k) => hmac(g, utf8(`gettone|${k}`));
+const reserve = (g, admin, i) => hmac(g, utf8(`riserva|${admin}|${i}`));
+const reply = (g, k) => hmac(g, utf8(`risposta|${k}`));
+const gDaria = seedOf(daria);
+const seeds = {
+  who: daria.mailbox, w: daria.epoch, m: daria.m, g: b64(gDaria),
+  token1: b64(token(gDaria, 1)), token2: b64(token(gDaria, 2)),
+  reserveBruno1: b64(reserve(gDaria, bruno.mailbox, 1)), reply7: b64(reply(gDaria, 7)),
+  token1Print: tokenPrint(token(gDaria, 1)),
+};
+
+// ── Il seme dei sigilli: le formule e i vettori di F8.115 (M-41) ─────────────────────────────────────────────────────
+const longOf = (bytes) => Buffer.from(bytes).readBigInt64BE(0).toString();
+const sealGroup = b64(seq(0xb0, 16));
+const sealN = seq(0xc0, 8);
+const sealMid = b64(seq(0x60, 16));
+const sealAuthor = 'WA9UI88IdFO5AlweUXvA0w';
+const sealSeed = {
+  group: sealGroup, n: b64(sealN), mid: sealMid, author: sealAuthor,
+  withN: longOf(sha256(utf8(`pampa/v1/sigillo-seme-n|${b64(sealN)}|${sealMid}`))),
+  withoutN: longOf(sha256(utf8(`pampa/v1/sigillo-seme-gruppo|${sealGroup}|${sealAuthor}|${sealMid}`))),
+};
+
+// ── La rimozione completa (punto 1, in quest'ordine): Bruno toglie Carlo, atto 5, epoca 3 ────────────────────────────
+const at = 1764000000000;
+const r = 5;
+const epoch = 3;
+const op = b64(seq(0x3f, 16));
+const p = seq(0x44, 32);
+const gAda = seedOf(ada);
+const gBruno = seedOf(bruno);
+const rows = [
+  { a: ada.mailbox, t: b64(reserve(gAda, bruno.mailbox, 1)), w: 1, adm: bruno.mailbox, i: 1 },
+  { a: bruno.mailbox, t: b64(token(gBruno, 2)), w: 1, n: 2 },
+  { a: daria.mailbox, t: b64(reserve(gDaria, bruno.mailbox, 1)), w: 1, adm: bruno.mailbox, i: 1 },
+];
+const tkPlain = JSON.stringify({ rows });
+const tkNonce = seq(0x71, 12);
+const tkKey = hkdf(K3, utf8(`pampa/v1/gruppo-gettoni|${group}|${f}|${r}`));
+const tk = cat(tkNonce, gcm(tkKey, tkNonce, utf8(tkPlain), utf8(`pampa/v1/gruppo-gettoni|${group}|${f}|${r}`)));
+const th = sha256(tk);
+const body = {
+  v: 1, group, f, r, p: b64(p),
+  ops: [{ op, by: bruno.mailbox, do: 'togli', a: carlo.mailbox, m: carlo.m }],
+  name: 'Gita in Val d’Orcia', epoch, kc: b64(kc(K3, epoch)), ku: [b64(ku(K1)), b64(ku(K2)), b64(ku(K3))], th: b64(th),
+  admins: [ada.mailbox, bruno.mailbox], pr: ada.mailbox,
+  members: [memberJson(ada), memberJson(bruno), memberJson(daria)],
+};
+const d = JSON.stringify(body);
+const envelope = (label, writer, d, withKeys) => {
+  const s = edSign(writer.signSeed, cat(utf8(`${label}|${group}|${writer.mailbox}|${writer.epoch}|`), utf8(d)));
+  const o = { d, w: writer.mailbox, e: writer.epoch, s: b64(s) };
+  if (withKeys) o.k = workJson(writer);
+  return JSON.stringify(o);
+};
+const S = envelope('pampa/v1/gruppo-stato', bruno, d, false);
+const stateHash = sha256(utf8(S));
+const members = [ada, bruno, daria];
+const keyContent = JSON.stringify({ t: 'chiave-gruppo', v: 1, group, r, epoch, key: b64(K3) });
+const pk = members.map((y) => {
+  const info = utf8(`pampa/v1/gruppo-pacchetto|${group}|${f}|${r}|${y.mailbox}`);
+  return hpkeSealWith(y.enc, hkdf(K3, info), info, Buffer.alloc(0), utf8(keyContent));
+});
+const outInfo = utf8(`pampa/v1/gruppo-fuori|${group}|${f}|${r}|${carlo.mailbox}`);
+const out = [hpkeSealWith(carlo.enc, hkdf(K3, outInfo), outInfo, Buffer.alloc(0), utf8(S))];
+const listHash = (xs) => sha256(u32(xs.length), ...xs.map((x) => sha256(x)));
+const ph = sha256(u32(pk.length), ...pk.map((x) => sha256(x)), u32(out.length), ...out.map((x) => sha256(x)));
+const fp = edSign(bruno.signSeed, cat(utf8('pampa/v1/gruppo-pacchetti|'), stateHash, ph));
+const cNonce = seq(0x72, 12);
+const sk = hkdf(K3, utf8(`pampa/v1/gruppo-stato|${group}|${f}|${r}`));
+const c = cat(cNonce, gcm(sk, cNonce, cat(u32(utf8(S).length), utf8(S), fp), utf8(`pampa/v1/gruppo-stato|${group}|${f}|${r}`)));
+const print = sha256(u32(r), sha256(c), sha256(tk), listHash(pk), listHash(out));
+const serverBody = JSON.stringify({ f, expect: 4, op, a: [ada.mailbox, bruno.mailbox], pa: ada.mailbox, c: b64(c), tk: b64(tk), pk: pk.map(b64), out: out.map(b64) });
+const removal = {
+  r, epoch, key: b64(K3), op, p: b64(p), writer: bruno.mailbox, removed: carlo.mailbox,
+  tkNonce: b64(tkNonce), cNonce: b64(cNonce),
+  tkPlain, tk: b64(tk), th: b64(th), d, state: S, stateHash: b64(stateHash), keyContent,
+  pk: pk.map(b64), out: out.map(b64), ph: b64(ph), fp: b64(fp), c: b64(c), print: b64(print), short: b64(print.subarray(0, 16)),
+  serverBody,
+};
+
+// ── Le forme nelle CDXB e invito-gruppo (§ 3.8 punto 22) ─────────────────────────────────────────────────────────────
+const mid = (from) => b64(seq(from, 16));
+const head = (t, id) => ({ t, v: 1, id, at, q: 1 });
+const request = (writer, d, withKeys) => JSON.parse(envelope('pampa/v1/gruppo-richiesta', writer, JSON.stringify(d), withKeys));
+const elenaToken = token(seedOf(elena), 1);
+const ingressoReq = request(elena, { t: 'ingresso', v: 1, at, m: elena.m, tp: tokenPrint(elenaToken), w: 1, n: 1 }, false);
+const escoReq = request(daria, { t: 'esco', v: 1, at, f, m: daria.m }, false);
+const gDaria2 = seedOf(daria2);
+const newToken = token(gDaria2, 1);
+const chiaviReq = request(daria2, { t: 'chiavi-membro', v: 1, at, f, m: daria.m, tp: tokenPrint(newToken), w: 2, n: 1 }, true);
+const renewToken = token(gDaria, 3);
+const rinnovaReq = request(daria, { t: 'rinnova', v: 1, at, f, m: daria.m, tp: tokenPrint(renewToken), w: 1, n: 3 }, false);
+const exp = at + 7 * 24 * 60 * 60 * 1000;
+const inoltro = { w: ada.mailbox, e: 1, exp, s: b64(edSign(ada.signSeed, utf8(`pampa/v1/gruppo-inoltro|${group}|${f}|${elena.m}|${elena.mailbox}|${exp}`))) };
+const elenaCard = card(elena, at - 1000);
+const adaCard = card(ada, at - 2000);
+const invite = b64(seq(0x99, 32));
+const riscontroSig = edSign(daria.signSeed, utf8(`pampa/v1/gruppo-riscontro|${group}|${f}|${r}|${b64(print)}|${ada.m}`));
+const forms = {
+  fila: JSON.stringify({ ...head('fila', mid(0x41)), group, f, r }),
+  riserva: JSON.stringify({ ...head('riserva', mid(0x42)), group, m: daria.m, w: 1, i: 1, token: seeds.reserveBruno1 }),
+  esco: JSON.stringify({ ...head('esco', mid(0x43)), group, req: escoReq }),
+  'chiavi-membro': JSON.stringify({ ...head('chiavi-membro', mid(0x44)), group, req: chiaviReq, token: b64(newToken) }),
+  rinnova: JSON.stringify({ ...head('rinnova', mid(0x45)), group, req: rinnovaReq, token: b64(renewToken) }),
+  ingresso: JSON.stringify({ ...head('ingresso', mid(0x46)), group, req: ingressoReq, token: b64(elenaToken), invite }),
+  inoltro: JSON.stringify({ ...head('ingresso', mid(0x47)), group, req: ingressoReq, token: b64(elenaToken), who: elenaCard, inoltro }),
+  'ingresso-mio': JSON.stringify({ ...head('ingresso-mio', mid(0x48)), group, m: elena.m, admin: ada.mailbox, root: b64(ada.root) }),
+  'ingresso-esito': JSON.stringify({ ...head('ingresso-esito', mid(0x49)), group, f, r, h: b64(print), m: elena.m, ok: true }),
+  riallinea: JSON.stringify({ ...head('riallinea', mid(0x4a)), group, f, r }),
+  scartato: JSON.stringify({ ...head('scartato', mid(0x4b)), group, f, r, h: b64(print) }),
+  ripresa: JSON.stringify({ ...head('ripresa', mid(0x4c)), group, f, m: ada.m, since: 2, base: { r, h: b64(print) }, token: seeds.reply7 }),
+  'pacchetti-ripresa': JSON.stringify({ ...head('pacchetti-ripresa', mid(0x4d)), group, f, m: ada.m, pk: [{ r, i: 0, p: b64(pk[0]) }], out: [] }),
+  riscontro: JSON.stringify({ ...head('riscontro', mid(0x4e)), group, f, r, h: b64(print), m: ada.m, e: 1, s: b64(riscontroSig) }),
+  'invito-gruppo': JSON.stringify({ t: 'invito-gruppo', v: 1, id: mid(0x4f), at, group, name: 'Gita in Val d’Orcia', invite, admin: adaCard }),
+};
+
+// ── st e seal.n in un contenuto di gruppo (punti 13 e 14) ────────────────────────────────────────────────────────────
+const msgMid = mid(0x31);
+const msgN = seq(0xc8, 8);
+const messaggio = JSON.stringify({ t: 'messaggio', v: 1, id: msgMid, at, text: 'Ci vediamo alle 9', seal: { k: 'sorpresa', n: b64(msgN) }, st: { r, h: b64(print.subarray(0, 16)) } });
+const content = {
+  messaggio, mid: msgMid, n: b64(msgN), seed: longOf(sha256(utf8(`pampa/v1/sigillo-seme-n|${b64(msgN)}|${msgMid}`))),
+  seedWithoutN: longOf(sha256(utf8(`pampa/v1/sigillo-seme-gruppo|${group}|${bruno.mailbox}|${msgMid}`))),
+  stMoved: JSON.stringify({ r: 1, h: b64(print.subarray(0, 16)), f: move.cases[1].f }),
+};
+
+const out_ = {
+  about: 'F8.132 · M-26 · vettori dei gruppi veri, fatti con Node e OpenSSL; l\'engine rifà gli stessi byte',
+  at,
+  people: people.concat([daria2]).map((x) => ({
+    name: x.name, rootSeed: b64(x.rootSeed), encSeed: b64(x.encSeed), signSeed: b64(x.signSeed), workEpoch: x.epoch,
+    rootPub: b64(x.root), code: x.code, mailbox: x.mailbox, enc: b64(x.enc), sign: b64(x.sign), sig: b64(x.sig),
+    mineral: b64(x.mineral), m: x.m, n: x.n,
+  })),
+  cards: { ada: adaCard, elena: elenaCard },
+  group,
+  creation: { n: b64(n), f },
+  keys: { K1: b64(K1), K2: b64(K2), K3: b64(K3), kc3: b64(kc(K3, epoch)), ku1: b64(ku(K1)), ku2: b64(ku(K2)), ku3: b64(ku(K3)) },
+  move, seeds, sealSeed, removal, forms, content,
+};
+fs.writeFileSync(process.argv[2], JSON.stringify(out_, null, 2) + '\n');

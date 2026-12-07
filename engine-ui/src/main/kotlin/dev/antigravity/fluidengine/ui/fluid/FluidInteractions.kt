@@ -150,12 +150,43 @@ fun Modifier.fluidPressable(
   /** Cosa si sente quando scatta il click lungo; null per un controllo che ha il suo colpo. */
   longClickHaptic: FluidHapticEvent? = FluidHapticEvent.GestureStart,
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
+): Modifier = fluidPressableCore(
+  onClick = onClick,
+  onLongClick = onLongClick,
+  enabled = enabled,
+  pressedScale = pressedScale,
+  role = role,
+  interactionSource = interactionSource,
+  haptic = haptic,
+  focusShape = focusShape,
+  feedback = feedback,
+  pressState = pressState,
+  longClickHaptic = longClickHaptic,
+  grip = grip,
+)
+
+@Composable
+internal fun Modifier.fluidPressableCore(
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  enabled: Boolean = true,
+  pressedScale: Float = FluidPressFeedback.DefaultYieldScale,
+  role: androidx.compose.ui.semantics.Role? = null,
+  interactionSource: MutableInteractionSource? = null,
+  haptic: FluidHapticEvent? = FluidHapticEvent.Tap,
+  focusShape: Shape? = null,
+  feedback: FluidPressFeedback? = null,
+  pressState: FluidPressState? = null,
+  longClickHaptic: FluidHapticEvent? = FluidHapticEvent.GestureStart,
+  grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
+  toGlass: ((Offset) -> Offset)? = null,
+  onHeldChange: ((Boolean) -> Unit)? = null,
 ): Modifier {
   if (onClick == null && onLongClick == null) return this
 
   val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
-  val ownState = rememberFluidPressState(feedback ?: FluidPressFeedback.yielding(pressedScale))
-  val press = pressState ?: ownState
+  // F8.137: evita di allocare un FluidPressState inutilizzato quando il chiamante passa gia' il suo.
+  val press = pressState ?: rememberFluidPressState(feedback ?: FluidPressFeedback.yielding(pressedScale))
   val drawsPress = pressState == null
   // Un pulsante — tutto cio' che cresce sotto il dito — risponde al dito dal contatto e se lo tiene
   // (o lo cede alla pagina, `grip`); una superficie che cede lo lascia alla pagina e a `clickable`,
@@ -170,15 +201,21 @@ fun Modifier.fluidPressable(
   val focusLift = remember { Animatable(1f) }
   val haptics = LocalFluidHaptics.current
 
-  val focusWash by animateFloatAsState(
-    targetValue = if (focused && focusShape != null) 1f else 0f,
-    animationSpec = if (focused) FluidMotion.instant() else FluidMotion.fadeOut(160),
-    label = "fluid focus wash",
-  )
+  // F8.137: letto in fase di disegno (zero ricomposizioni durante l'animazione del fuoco).
+  val focusWashState = if (focusShape != null) {
+    animateFloatAsState(
+      targetValue = if (focused) 1f else 0f,
+      animationSpec = if (focused) FluidMotion.instant() else FluidMotion.fadeOut(160),
+      label = "fluid focus wash",
+    )
+  } else {
+    null
+  }
   val focusColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
 
   LaunchedEffect(focused) {
-    focusLift.animateTo(if (focused) FocusedScale else 1f, FluidMotion.fluid())
+    val target = if (focused) FocusedScale else 1f
+    if (focusLift.value != target) focusLift.animateTo(target, FluidMotion.fluid())
   }
 
   // La pressione di una superficie che cede viene dalle interazioni di `clickable`: sa gia' quando
@@ -189,13 +226,14 @@ fun Modifier.fluidPressable(
   // **Quella di un pulsante no**, ed e' il punto: se la pagina parte a scorrere `clickable` annulla
   // e manda un `Cancel`, e il pulsante si scioglierebbe sotto un dito che e' ancora giu'. Il
   // pulsante la prende dal suo gesto (il puntatore) e da `fluidButtonKeys` (la tastiera).
-  LaunchedEffect(resolvedInteractionSource, press, expands) {
-    if (expands) return@LaunchedEffect
-    resolvedInteractionSource.interactions.collect { interaction ->
-      when (interaction) {
-        is PressInteraction.Press -> press.press()
-        is PressInteraction.Release -> press.release()
-        is PressInteraction.Cancel -> press.release()
+  if (!expands) {
+    LaunchedEffect(resolvedInteractionSource, press) {
+      resolvedInteractionSource.interactions.collect { interaction ->
+        when (interaction) {
+          is PressInteraction.Press -> press.press()
+          is PressInteraction.Release -> press.release()
+          is PressInteraction.Cancel -> press.release()
+        }
       }
     }
   }
@@ -221,6 +259,7 @@ fun Modifier.fluidPressable(
     // F7.35: un pulsante che cresce e disegna la sua pressione dice dove sta, per crescere dentro lo schermo.
     .then(if (drawsPress && expands) Modifier.fluidPressPlacement(press, touchTarget = true) else Modifier)
     .drawWithContent {
+      val focusWash = focusWashState?.value ?: 0f
       if (focusShape != null && focusWash > 0.001f) {
         val bounds = press.visualBounds
         val offset = bounds?.topLeft ?: Offset.Zero
@@ -231,7 +270,8 @@ fun Modifier.fluidPressable(
           )
         }
       }
-      val transform = if (drawsPress) {
+      val lift = focusLift.value
+      val transform = if (drawsPress && (press.progress != 0f || press.lean != Offset.Zero)) {
         // F7.35: tenuta dentro lo schermo; cio' che si disegna premuto e' la lente, se il bersaglio e' piu' grande.
         val lens = press.visualBounds
         press.pressTransform(size.width, size.height, density, press.reducedMotion,
@@ -239,7 +279,6 @@ fun Modifier.fluidPressable(
       } else {
         FluidPressTransform.Identity
       }
-      val lift = focusLift.value
       if (transform.isIdentity && lift == 1f) {
         drawContent()
       } else {
@@ -301,6 +340,8 @@ fun Modifier.fluidPressable(
           // Il click di un dito che ha trascinato: `clickable` ha annullato, e lo fa il gesto.
           onClick = { currentClick() },
           grip = grip,
+          toGlass = toGlass,
+          onHeldChange = onHeldChange,
         )
         enabled && tracksFinger -> Modifier.fluidPressTracking(press, ownsPress = false)
         else -> Modifier

@@ -164,9 +164,10 @@ object ChatJson {
         g.asObj().let {
           ChatGroup(
             it.str("cid"), it.str("name"), it.arr("admins").map { a -> a.asStr() },
-            it.arr("members").map { m -> m.asObj().let { x -> ChatMember(x.str("pid"), x.str("name"), x.strOrNull("mineral"), x.long("since")) } },
+            it.arr("members").map { m -> m.asObj().let { x -> ChatMember(x.str("pid"), x.str("name"), x.strOrNull("mineral"), x.long("since"), x.boolOrNull("gone") == true) } },
             it.long("rev"), it.bool("iAdmin"), managing(it.obj("managing")), it.strOrNull("protected"),
             it.objOrNull("removed")?.long("until"),
+            it.objOrNull("writing")?.let(::writing),
           )
         }
       },
@@ -180,6 +181,14 @@ object ChatJson {
     ChatManagingState.of(o.strOrNull("state")) ?: throw Malformed("managing.state"),
     o.longOrNull("since"),
     o.strOrNull("why")?.let(ChatManagingWhy::of),
+  )
+
+  /** F8.132 · `writing` di un gruppo (Domanda 1): uno stato che la facciata non conosce è [ChatWritingState.OTHER]. */
+  fun writing(o: JsonObject): ChatWriting = ChatWriting(
+    ChatWritingState.of(o.strOrNull("state")),
+    o.strOrNull("why") ?: throw Malformed("writing.why"),
+    o.strOrNull("who"),
+    o.longOrNull("since"),
   )
 
   fun page(o: JsonObject): ChatPage = ChatPage(o.str("queue"), o.arr("items").map { item(it.asObj()) }, o.boolOrNull("more") == true)

@@ -57,6 +57,8 @@ UI_FLUID_FILES = {
         "FluidSendKey",
         # F8.20: la capsula della rete («Offline · 3 modifiche in attesa»), che galleggia come la pillola di attività
         "FluidConnectionCapsule",
+        # F8.137 / F8.142 (salto estetico): gruppi di tasti in un solo vetro e ricerca espandibile in corpo unico
+        "FluidGlassButtonGroup", "FluidExpandableSearch",
         # i bersagli da 48 dp attorno al disegno (F6B.8b): interni, senza dichiarazioni pubbliche
         "FluidTargets",
     ],
@@ -109,6 +111,8 @@ UI_FLUID_FILES = {
         "FluidCalendar", "FluidCalendarModel", "FluidDateCapsule", "FluidRecurrenceSheet",
         # F8.13: l'onda da scorrere (la riga e quella che scorre sotto la testina) e il registratore di Memo Vocali
         "FluidAudioWaveform", "FluidVoiceRecorder",
+        # F8.135 / F8.142 / F8.145 (salto estetico): tab adattivi, pillola errore input e selettore a tendina GOOEY
+        "FluidGlassTabs", "FluidInputErrorPill", "FluidSelect",
     ],
     # pop-up, fogli, menu, avvisi, notifiche
     "menu-modali": [
@@ -126,6 +130,8 @@ UI_FLUID_FILES = {
         "FluidSheetPages", "FluidSheetPageBar", "FluidSheetPagesTags",
         # F8.99: il visore di storie (una voce dell'host, la pagina intera senza la sua pagina)
         "FluidStories",
+        # F8.136 (salto estetico): corpo condiviso e tasti a capsula del dialogo moderno
+        "FluidAlertContent",
     ],
     # F8.11: la prima volta (benvenuto e novità, permessi, sfondi vivi, primo fotogramma pronto)
     "prima-volta": ["FluidWelcome", "FluidPermission", "FluidLiveBackground", "FluidFirstFrame", "FluidFirstUseLabels"],
@@ -135,6 +141,8 @@ UI_FLUID_FILES = {
         "FluidMotionPolicy", "FluidClock", "FluidGooey",
         # F8.5: la festa (i coriandoli di un successo)
         "FluidCelebration",
+        # F8.146 (salto estetico): onda luminosa AGSL dal tasto premuto e conferma a tutto schermo
+        "FluidSweep", "FluidFullScreenConfirmation",
     ],
     # il materiale
     "vetro": [

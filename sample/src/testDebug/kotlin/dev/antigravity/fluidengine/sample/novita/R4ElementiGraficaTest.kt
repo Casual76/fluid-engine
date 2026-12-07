@@ -82,7 +82,11 @@ abstract class R4EgPhoneBase {
 
   @Before fun start() {
     FluidGlassDiagnostics.resetForTesting()
-    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
+    // M1c2 / F8.142c: il compilatore AGSL di Robolectric rifiuta i programmi a 8 lastre («program is too large»).
+    FluidGlassDiagnostics.forceShaderVerdictsForTesting(
+      accept = true,
+      refusing = setOf("GlassBody8ShaderString", "GlassBodyFilms8ShaderString", "GlassLight8ShaderString"),
+    )
     compose.mainClock.autoAdvance = false
   }
 

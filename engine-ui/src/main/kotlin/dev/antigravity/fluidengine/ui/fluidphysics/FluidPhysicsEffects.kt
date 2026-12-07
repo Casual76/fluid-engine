@@ -1249,9 +1249,9 @@ internal class PhysicsLiquidSurface(
 
   /**
    * Il margine della cattura per tutta la vita della superficie: vedi [glassTravelPaddingDp]. Il cursore dell'utente
-   * moltiplica il raggio di sfocatura ([glassPreferenceFrost]), e il margine con lui, perché resti un tetto. Il tetto del
-   * cursore (senza taglia) è uno a ogni valore: le superfici grandi a «trasparente» sfocano come di serie (F10.8b), e la
-   * metà colorata, che lo passava, non c'è più (F10.8c). Il margine è quello di serie al bit.
+   * moltiplica il raggio di sfocatura ([glassPreferenceFrost]), e il margine con lui, perché resti un tetto. Di serie
+   * (e per ogni valore della vecchia metà colorata, F10.8c) il tetto vale uno e il margine è quello di serie al bit;
+   * all'estremo trasparente segue [GlassLiquidPreference.frostClear] (F8.134), restando sempre un tetto per ogni taglia.
    */
   val paddingDp: Float = glassTravelPaddingDp(
     role, material.target, material.origin, profile, journey = if (planeJourney) profile.journey else null,

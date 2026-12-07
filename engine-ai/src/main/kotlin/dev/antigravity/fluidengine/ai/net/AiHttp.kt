@@ -139,6 +139,17 @@ class AiHttp(
     onHeaders: (Map<String, String>) -> Unit = {},
     /** All statuses, including rejections; onHeaders retains its existing 2xx-only contract. */
     onResponse: (Int, Map<String, String>) -> Unit,
+  ): Flow<String> = postJsonStream(url, headers, body, chunkTimeoutMillis, onHeaders, onResponse, onDone = {})
+
+  /** [onDone] segnala il terminatore SSE dal lettore, prima di chiudere il flusso. */
+  internal fun postJsonStream(
+    url: String,
+    headers: Map<String, String>,
+    body: JsonObject,
+    chunkTimeoutMillis: Int?,
+    onHeaders: (Map<String, String>) -> Unit = {},
+    onResponse: (Int, Map<String, String>) -> Unit,
+    onDone: () -> Unit,
   ): Flow<String> = callbackFlow {
     val connection = open(url, "POST", headers, streaming = true, readTimeoutOverride = chunkTimeoutMillis)
     val reader = launch(io) {
@@ -154,12 +165,15 @@ class AiHttp(
         val parser = SseParser()
         connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
           while (isActive) {
-            val line = input.readLine() ?: break
-            val payload = parser.feed(line) ?: continue
-            if (payload == DONE) break
-            send(payload)
+            val line = input.readLine()
+            val payload = if (line == null) parser.flush() else parser.feed(line)
+            if (payload == DONE) {
+              onDone()
+              break
+            }
+            if (payload != null) send(payload)
+            if (line == null) break
           }
-          if (isActive) parser.flush()?.takeIf { it != DONE }?.let { send(it) }
         }
         close()
       } catch (t: Throwable) {

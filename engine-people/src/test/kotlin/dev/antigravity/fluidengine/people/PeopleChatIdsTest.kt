@@ -27,8 +27,8 @@ class PeopleChatIdsTest {
     val bruno = BenchPerson(server, "Bruno", deviceCount = 1)
     val root = befriend(ada, bruno).card.root
     val ids = PeopleChatIds(ada.client)
-    val group = ada.client.createGroup("Amici")
-    val first = snapshot(ids, root, group.id)
+    val group = ada.groups.create("Amici")
+    val first = snapshot(ids, root, group)
     val account = ada.account.id
     val copy = ada.first.persona.exportSealed(account, 1, ada.kPersona, 2)
     val copyPlain = PampaEnvelope.parseField(copy).open(
@@ -46,18 +46,18 @@ class PeopleChatIdsTest {
       device.client.importRubrica(account, rubrica, 1) { kRubrica }
       val otherIds = PeopleChatIds(device.client)
       val restored = requireNotNull(device.client.contact(bruno.code))
-      assertEquals(first, snapshot(otherIds, restored.card.root, group.id))
+      assertEquals(first, snapshot(otherIds, restored.card.root, group))
       assertEquals(restored, otherIds.personForPid(first.pid))
     }
 
     val salt = ada.client.state.appSalt
     ada.first.stateStore.wipe()
     assertNotEquals(salt, ada.client.state.appSalt)
-    assertEquals(first, snapshot(ids, root, group.id))
+    assertEquals(first, snapshot(ids, root, group))
     assertNull(ids.personForPid(first.pid))
     ada.client.importRubrica(account, rubrica, 1) { kRubrica }
     assertEquals(bruno.mailbox, ids.personForPid(first.pid)?.card?.mailbox)
-    assertEquals(first, snapshot(ids, requireNotNull(ada.client.contact(bruno.code)).card.root, group.id))
+    assertEquals(first, snapshot(ids, requireNotNull(ada.client.contact(bruno.code)).card.root, group))
   }
 
   @Test

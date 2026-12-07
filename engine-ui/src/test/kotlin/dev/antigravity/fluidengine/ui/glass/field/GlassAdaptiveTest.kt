@@ -172,25 +172,32 @@ class GlassAdaptiveTest {
   }
 
   /**
-   * F10.8b, la scelta di Alessio del 25/11: a cursore trasparente i pezzi piccoli (fino a 64 dp di lato corto) non
-   * sfocano, quelli grandi (da 320 dp) restano sfocati come di serie, in mezzo la regola della taglia. Il tetto (senza
-   * taglia) è sempre quello dei grandi.
+   * F10.8b / F8.134: a cursore trasparente i pezzi piccoli (fino a 64 dp di lato corto) non sfocano, quelli grandi
+   * (da 320 dp) restano sfocati (alleggeriti con misura da `frostClear = 0,82f` per restare leggibili ma più ariosi),
+   * in mezzo la regola della taglia. Il tetto (senza taglia) è sempre quello dei grandi.
    */
   @Test
   fun atTheTransparentEndSmallPiecesAreClearAndLargeSurfacesStayFrosted() {
     val p = GlassLiquidPreferences.Shipped
-    assertEquals(1f, p.frostClear, 0f)
+    assertEquals(0.82f, p.frostClear, 0f)
     for (small in listOf(0f, 24f, 44f, 64f)) {
       assertEquals("lato corto $small dp", 0f, glassPreferenceFrost(FluidGlassPreference.Transparent, p, small), 0f)
       // In linea fino alla metà: a un quarto della corsa, metà del raggio.
       assertEquals("lato corto $small dp", 0.5f, glassPreferenceFrost(0.25f, p, small), 1e-6f)
     }
     for (large in listOf(320f, 480f, Float.POSITIVE_INFINITY)) {
-      for (step in 0..50) assertEquals("lato corto $large dp", 1f, glassPreferenceFrost(step / 100f, p, large), 1e-6f)
+      assertEquals("lato corto $large dp a 0", p.frostClear, glassPreferenceFrost(FluidGlassPreference.Transparent, p, large), 1e-6f)
+      assertEquals("lato corto $large dp a 0.5", 1f, glassPreferenceFrost(FluidGlassPreference.Default, p, large), 0f)
+      var lastLarge = -1f
+      for (step in 0..50) {
+        val f = glassPreferenceFrost(step / 100f, p, large)
+        assertTrue("lato corto $large dp passo $step: $f >= $lastLarge", f >= lastLarge)
+        assertTrue("lato corto $large dp passo $step: resta sfocato", f >= p.frostClear - 1e-6f)
+        lastLarge = f
+      }
     }
-    // Un menu di 250 dp: la regola della taglia, non una soglia nuova.
-    assertEquals(glassSizeGain(250f), glassPreferenceFrost(FluidGlassPreference.Transparent, p, 250f), 1e-6f)
-    assertEquals(0.8166f, glassPreferenceFrost(FluidGlassPreference.Transparent, p, 250f), 1e-3f)
+    // Un menu di 250 dp: la regola della taglia per `frostClear`, non una soglia nuova.
+    assertEquals(glassSizeGain(250f) * p.frostClear, glassPreferenceFrost(FluidGlassPreference.Transparent, p, 250f), 1e-6f)
     // Più grande, più sfocato.
     var last = -1f
     for (side in 0..400 step 10) {

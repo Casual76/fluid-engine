@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.antigravity.fluidengine.people.groups.PeopleGroups
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.NonCancellable
@@ -23,6 +24,13 @@ import kotlinx.coroutines.withContext
  */
 interface PeopleWorkHost {
   fun peopleClient(): PeopleClient?
+
+  /**
+   * F8.132b · Il motore dei gruppi della persona di [peopleClient] (`null` se lo Store non ha i gruppi accesi). Con il
+   * motore, la coda in sottofondo passa da `PeopleGroups.flush`: le PMX1 di un gruppo partono solo dopo aver riletto la
+   * sua fila (§ 3.8 punto 7). Senza, i messaggi dei gruppi aspettano il giro del motore nello Store.
+   */
+  fun peopleGroups(): PeopleGroups? = null
 }
 
 /**
@@ -33,11 +41,15 @@ interface PeopleWorkHost {
  */
 class PeopleOutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
-    val client = (applicationContext as? PeopleWorkHost)?.peopleClient() ?: return Result.success()
+    val host = applicationContext as? PeopleWorkHost ?: return Result.success()
+    val client = host.peopleClient() ?: return Result.success()
+    val groups = host.peopleGroups()?.takeIf { it.isFor(client) }
     val report = try {
       // R2 · Una richiesta nuova sostituisce questo lavoro (REPLACE, così vale l'ora più vicina): la coda finisce comunque
       // il giro e lo salva, senza fermarsi fra una busta partita e la sua riga tolta (i doppioni di prima).
-      withContext(NonCancellable) { client.flush() }
+      // F8.132b · Con i gruppi, dal motore: rilegge la fila dei gruppi con messaggi in coda prima di mandarli. F8.132c ·
+      // Sol B1: senza motore (non ancora costruito, o di un altro cliente) le PMX1 dei gruppi restano in coda.
+      withContext(NonCancellable) { groups?.flushForWork() ?: client.flush() }
     } catch (_: PersonLockedException) {
       // Prima del primo sblocco la posta non si apre: si riprova dopo.
       return Result.retry()

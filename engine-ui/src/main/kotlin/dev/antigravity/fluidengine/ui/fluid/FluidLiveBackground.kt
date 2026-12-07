@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import dev.antigravity.fluidengine.ui.glass.quality.android.glassWindowFor
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -231,7 +232,8 @@ fun FluidLiveBackgroundCanvas(
   frameRateHz: Int = FluidLiveBackgroundDefaults.FrameRateHz,
 ) {
   val scheme = MaterialTheme.colorScheme
-  val colors = remember(scheme, tone, intensity) { liveColors(scheme, tone, intensity) }
+  val ground = fluidOpaqueThemeBackground()
+  val colors = remember(scheme, tone, intensity, ground) { liveColors(scheme, tone, intensity, ground) }
   LiveClock(state, frameRateHz, glassEvery = 0, glassHeld = NeverHeld)
   LiveCanvas(background, modifier, { colors }, state, glass = false)
 }
@@ -338,7 +340,8 @@ internal fun FluidLiveAmbientLayers(
   state: FluidLiveBackgroundState = rememberFluidLiveBackgroundState(),
 ) {
   val scheme = MaterialTheme.colorScheme
-  val colors = remember(scheme, tone, intensity) { liveColors(scheme, tone, intensity) }
+  val ground = fluidOpaqueThemeBackground()
+  val colors = remember(scheme, tone, intensity, ground) { liveColors(scheme, tone, intensity, ground) }
   LiveClock(state, FluidLiveBackgroundDefaults.FrameRateHz, glassEvery = FluidLiveGlass.Every, glassHeld = held)
   // Quello che il vetro campiona: lo stesso disegno all'istante del vetro. Alfa zero: la finestra non lo compone (Android
   // salta un nodo trasparente), la registrazione della sorgente lo tiene lo stesso, e la tiene opaca.
@@ -479,9 +482,14 @@ private fun LiveCanvas(
 @Immutable
 internal data class LiveColors(val base: Color, val a: Color, val b: Color, val c: Color, val dark: Float)
 
-internal fun liveColors(scheme: androidx.compose.material3.ColorScheme, tone: FluidHeroTone, intensity: Float): LiveColors {
+internal fun liveColors(
+  scheme: androidx.compose.material3.ColorScheme,
+  tone: FluidHeroTone,
+  intensity: Float,
+  ground: Color = scheme.background,
+): LiveColors {
   val hero = fluidHeroColors(scheme, tone, urgent = false)
-  return liveColors(scheme.background, hero.accent, intensity)
+  return liveColors(ground, hero.accent, intensity)
 }
 
 /**

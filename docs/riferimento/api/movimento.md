@@ -23,6 +23,52 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `@Composable fun rememberCurrentDate(): LocalDate` — La data di oggi, che resta oggi.
 
+## `engine-ui/ui/fluid/FluidFullScreenConfirmation.kt`
+
+- `sealed interface FluidConfirmationPreset` — Preset pronti all'uso per [FluidFullScreenConfirmation]. Ogni preset definisce l'icona animata, la palette [FluidSweepPalette], l'origine predefinita dell'onda [FluidSweepOrigin] (predefinita dal tasto premuto [FluidSweepOrigin.DefaultBottomButton]) e il colpo aptico [FluidHapticEvent].
+  - `val defaultPalette: FluidSweepPalette`
+  - `val defaultOrigin: FluidSweepOrigin`
+  - `val defaultHaptic: FluidHapticEvent`
+  - `data object Success : FluidConfirmationPreset` — Conferma generale riuscita: spunta disegnata progressivamente, palette [FluidSweepPalette.Emerald].
+  - `data object Sent : FluidConfirmationPreset` — Messaggio o elemento inviato: aeroplanino animato + onda dal tasto premuto, palette [FluidSweepPalette.Ocean].
+  - `data object Saved : FluidConfirmationPreset` — Contenuto salvato o archiviato: segnalibro + spunta progressiva, palette [FluidSweepPalette.Emerald].
+  - `data object SignedIn : FluidConfirmationPreset` — Accesso effettuato: scudo cristallino con spunta luminosa, palette [FluidSweepPalette.Iris].
+  - `data object Verified : FluidConfirmationPreset` — Identità o sicurezza verificata: scudo verificato con spunta luminosa, palette [FluidSweepPalette.Iris].
+  - `data class Custom(val icon: ImageVector? = null, val palette: FluidSweepPalette = FluidSweepPalette.Iris, val origin: FluidSweepOrigin = FluidSweepOrigin.DefaultBottomButton, val haptic: FluidHapticEvent = FluidHapticEvent.Success, val drawCheckmark: Boolean = icon == null) : FluidConfirmationPreset` — Preset personalizzato per qualsiasi app dell'ecosistema.
+- `data class FluidConfirmationColors(val scrim: Color, val aura: Color, val medallionFill: Color, val medallionRimLight: Color, val medallionRimShade: Color, val iconTint: Color, val title: Color, val subtitle: Color, val actionFill: Color, val actionContent: Color, val actionRim: Color)` — Colori risolti di [FluidFullScreenConfirmation], calibrati per garantire contrasto reale >= 4,5:1 in tema chiaro, scuro e AMOLED.
+- `object FluidConfirmationDefaults` — Costanti, tempi e colori di serie per [FluidFullScreenConfirmation].
+  - `const val DefaultHoldDurationMs: Long` — Sosta di serie dopo l'ingresso prima dell'auto-chiusura (ms); coreografia cinematografica ma rapida.
+  - `const val EnterDurationMs: Long` — Durata dell'ingresso completo (onda dal tasto + messa a fuoco + medaglione vetro + spunta + testo), in ms.
+  - `const val SweepDurationMs: Long` — Durata dell'onda integrata nella conferma (ms).
+  - `const val HapticDelayMs: Long` — Istante di sincronizzazione aptica all'arrivo del medaglione/spunta (ms).
+  - `const val ExitDurationMs: Long` — Durata della chiusura morbida e ariosa che riporta la pagina a fuoco (ms).
+  - `const val ReducedFadeMs: Long` — Durata della dissolvenza con «Riduci movimento» attivo (ms).
+  - `const val MedallionSizeDp: Float` — Diametro del medaglione in vero vetro liquido `GlassBody8` (dp).
+  - `fun colors(preset: FluidConfirmationPreset, isDark: Boolean, paletteOverride: FluidSweepPalette? = null, colorScheme: ColorScheme? = null): FluidConfirmationColors` — Calcola la tavolozza della conferma per [preset] e lato [isDark], con contrasto garantito >= 4,5:1 su titolo, sottotitolo, icona nel medaglione e pulsante azione.
+- `class FluidConfirmationState internal constructor()` — Stato imperativo opzionale per lanciare [FluidFullScreenConfirmation] da una callback senza gestire manualmente i flag booleani nella schermata.
+  - `var visible: Boolean by mutableStateOf(false)`
+  - `val isVisible: Boolean get()` — Alias leggibile di [visible].
+  - `var title: String by mutableStateOf("")`
+  - `var subtitle: String? by mutableStateOf(null)`
+  - `var preset: FluidConfirmationPreset by mutableStateOf(FluidConfirmationPreset.Success)`
+  - `var sweepOrigin: FluidSweepOrigin? by mutableStateOf(null)`
+  - `var palette: FluidSweepPalette? by mutableStateOf(null)`
+  - `var holdDurationMs: Long? by mutableStateOf(FluidConfirmationDefaults.DefaultHoldDurationMs)`
+  - `var actionLabel: String? by mutableStateOf(null)`
+  - `var onAction: (() -> Unit)? by mutableStateOf(null)`
+  - `fun show(title: String, subtitle: String? = null, preset: FluidConfirmationPreset = FluidConfirmationPreset.Success, sweepOrigin: FluidSweepOrigin? = null, palette: FluidSweepPalette? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null, holdDurationMs: Long? = if (actionLabel == null) FluidConfirmationDefau…)`
+  - `fun showFromButton(title: String, subtitle: String? = null, preset: FluidConfirmationPreset = FluidConfirmationPreset.Success, controller: FluidSweepController? = null, buttonKey: Any? = null, palette: FluidSweepPalette? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null, holdDurationMs: Long? = if (actionLabel == null) FluidConfirmationDefau…)` — Avvia la conferma facendo partire l'onda dal tasto [buttonOrigin] (o da quello catturato su [controller]).
+  - `fun dismiss()`
+- `@Composable fun rememberFluidConfirmationState(): FluidConfirmationState` — Ricorda uno stato [FluidConfirmationState] per attivare conferme a tutto schermo in modo imperativo.
+- `@Composable fun FluidFullScreenConfirmation(visible: Boolean, title: String, onDismiss: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, preset: FluidConfirmationPreset = FluidConfirmationPreset.Success, sweepOrigin: FluidSweepOrigin? = null, palette: FluidSweepPalette? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null, holdDurationMs: Long? = if (actionLabel == null) FluidConfirmationDefau…, dismissOnTap: Boolean = true, haptic: Boolean = true, contentDescription: String? = null, sweepController: FluidSweepController? = null, backdrop: GlassBackdropState? = null, iconContent: (@Composable (progress: Float, tint: Color) -> Unit)? = null)` — Conferma a tutto schermo cinematografica, costruita sopra [FluidSweepHost] (onda rifrattiva AGSL nata dal tasto premuto), messa a fuoco vitrea progressiva dello sfondo, medaglione in **vero vetro liquido `GlassBody8`** (`fluidPhysicsSurfaceInked`), spunta/icone disegnate organicamente e aptica sincronizzata (`FluidHaptics`).
+- `@Composable fun FluidFullScreenConfirmation(state: FluidConfirmationState, modifier: Modifier = Modifier, dismissOnTap: Boolean = true, haptic: Boolean = true, sweepController: FluidSweepController? = null, backdrop: GlassBackdropState? = null)` — Sovraccarico ergonomico guidato da [FluidConfirmationState].
+- `object FluidConfirmationTestTags` — Tag di test pubblici per ispezione semantica e prove UI.
+  - `const val Overlay`
+  - `const val Medallion`
+  - `const val Title`
+  - `const val Subtitle`
+  - `const val ActionButton`
+
 ## `engine-ui/ui/fluid/FluidGooey.kt`
 
 - `fun Modifier.gooey(blurRadiusPx: () -> Float): Modifier` — Composites this element into one offscreen layer and gooifies it: blurs by [blurRadiusPx], then snaps the blur back to a crisp edge via an alpha threshold. Offscreen compositing is what makes overlapping shapes' alpha bleed together *before* the threshold — two independently-filtered layers would just look like two blurred blobs with a seam, not a merged one.
@@ -238,6 +284,27 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val PlaneContentBreathUnder: Float` — Quanto il vetro che cambia contenuto va sotto la sua misura dopo il colmo, nelle unità di [PlaneContentBreath]: 0,17.
   - `const val PlaneResizeBreath: Float` — Il **rigonfiamento** di un vetro che cambia larghezza, al colmo, in unità del rigonfiamento del carattere del viaggio: 0,9 (+13,5% di altezza) a ~200 ms, poi un poco sotto la sua misura ([PlaneResizeBreathUnder]) a ~470 e fermo a ~650. È suo, al posto del comune: il comune ha il colmo al 45% del riposo a vista, che qui cadrebbe a ~240 ms.
   - `const val PlaneResizeBreathUnder: Float` — Quanto il vetro che cambia larghezza va sotto la sua misura, nelle unità di [PlaneResizeBreath]: 0,2 (−3%).
+  - `val GlassTabsSlide: SpringSpec<Float>` — Corsa in posizione e larghezza della lente di `FluidGlassTabs` al tocco: ω = 14 rad/s (k = 196), ζ = 0,75, soglia mezzo pixel.
+  - `val GlassTabsDrag: SpringSpec<Float>` — Inseguimento della lente di `FluidGlassTabs` durante il trascinamento continuo del dito: ω = 40 rad/s (k = 1600), ζ = 0,999.
+  - `val GlassTabsPress: SpringSpec<Float>` — Apertura/chiusura della lente di `FluidGlassTabs` in viaggio e alla pressione: ω = 16 rad/s (k = 256), ζ = 0,6.
+  - `val CheckboxFill: SpringSpec<Float>` — Riempimento e disegno progressivo della spunta di `FluidSelectionMark` / `FluidCheckbox`: ω = 18 rad/s (k = 324), ζ = 1,0.
+  - `val CheckboxPress: SpringSpec<Float>` — Rigonfiamento tattile sobrio del cappuccio di vetro di `FluidSelectionMark` / `FluidCheckbox` alla pressione: ω = 16 rad/s (k = 256), ζ = 0,6.
+  - `const val DialogEnterScale: Float` — Scala iniziale del dialogo in entrata: sale dal centro da 0,92 a 1,0.
+  - `const val DialogExitScale: Float` — Scala finale del dialogo in uscita: scende pulito da 1,0 a 0,97.
+  - `const val DialogEnterDamping: Float` — Smorzamento della molla d'entrata del dialogo (`zeta = 0.6`).
+  - `const val DialogEnterStiffness: Float` — Rigidezza della molla d'entrata del dialogo (`omega = 16 rad/s -> stiffness = 16² = 256`).
+  - `const val DialogFadeInMillis: Int` — Dissolvenza d'entrata del dialogo e dello scrim, in millisecondi (`200 ms`, come `glass-dialog.tsx`).
+  - `const val DialogExitMillis: Int` — Durata d'uscita del dialogo e dello scrim, in millisecondi (`150 ms`, come `glass-dialog.tsx`).
+  - `const val DialogButtonPressMillis: Int` — Durata della risposta alla pressione dei tasti a capsula del dialogo, in millisecondi (`150 ms`).
+  - `const val DialogButtonPressedScale: Float` — Scala alla pressione di un tasto a capsula del dialogo (contenuta nel pannello).
+  - `val DialogEaseOut: Easing` — Curva CSS `ease-out` (`cubic-bezier(0, 0, 0.58, 1)` = `androidx.compose.animation.core.EaseOut`): decelerazione vellutata usata dalla reference web per l'opacità del pannello in entrata (`200 ms`), per lo scrim sia in entrata (`200 ms`) sia in uscita (`150 ms`), e per la pressione dei tasti (`150 ms`). A differenza di [EaseOut] (`0.16, 1, 0.3, 1`, expo-out molto ripida), evita lo scatto iniziale.
+  - `val DialogExitEasing: Easing` — Curva d'uscita del pannello del dialogo (`cubic-bezier(0.23, 1, 0.32, 1)`): rapida e pulita, senza coda gommosa.
+  - `fun dialogEnter(): SpringSpec<Float>` — Molla d'entrata del dialogo (`omega = 16, zeta = 0.6`, durata ~`600 ms` fino al posarsi completo).
+  - `fun dialogFadeIn(): TweenSpec<Float>` — Dissolvenza d'entrata del pannello del dialogo (`200 ms`, CSS `ease-out`).
+  - `fun dialogScrimEnter(): TweenSpec<Float>` — Dissolvenza d'entrata dello scrim del dialogo (`200 ms`, CSS `ease-out`).
+  - `fun dialogExit(): TweenSpec<Float>` — Curva d'uscita del pannello del dialogo (scala `1,0 → 0,97` e opacità in `150 ms`, `cubic-bezier(0.23, 1, 0.32, 1)`).
+  - `fun dialogScrimExit(): TweenSpec<Float>` — Dissolvenza d'uscita dello scrim del dialogo (`150 ms`, CSS `ease-out`, separata da [dialogExit]).
+  - `fun dialogButtonPress(): TweenSpec<Float>` — Risposta morbida alla pressione dei tasti a capsula del dialogo (`150 ms`, CSS `ease-out`).
 
 ## `engine-ui/ui/fluid/FluidMotionPolicy.kt`
 
@@ -265,3 +332,64 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val progress: Float get()` — Quanto e' premuto: 0 a riposo, 1 premuto. Le molle possono uscire di poco da entrambi i lati.
 - `@Composable fun rememberFluidPressState(feedback: FluidPressFeedback = FluidPressFeedback.Expand): FluidPressState` — Uno stato di pressione per un controllo, da passare a chi lo guida e a chi lo disegna. Vedi [FluidPressState].
 - `val LocalFluidPressImmediate` — **DEPRECATO: Non ha nessun effetto dalla 3.0: ogni pulsante e' premuto al contatto. Si puo' togliere.** — Non fa piu' niente (3.0). Fino alla 2.13 diceva ai pulsanti sotto di essere "del dito" gia' al tocco invece che dopo 100 ms, per la chrome in cui non scorre niente. Dalla 3.0 ogni pulsante e' premuto **al contatto** e il dito che scende su di lui e' suo fino al sollevamento ([FluidPressGrip.HoldsFinger]), quindi non c'e' piu' un'attesa da azzerare ne' una lista da non attraversare.
+
+## `engine-ui/ui/fluid/FluidSweep.kt`
+
+- `sealed interface FluidSweepOrigin` — Da dove nasce l'onda rifrattiva e atmosferica di [FluidSweepHost].
+  - `data object Top : FluidSweepOrigin`
+  - `data object Bottom : FluidSweepOrigin`
+  - `data object Start : FluidSweepOrigin`
+  - `data object End : FluidSweepOrigin`
+  - `data class Center(val normalizedOffset: Offset = Offset(0.5f, 0.5f)) : FluidSweepOrigin`
+  - `data class FromButton(val normalizedBounds: Rect, val cornerRadiusNormalized: Float = 0.5f) : FluidSweepOrigin` — Origine fisica legata al tasto premuto: [normalizedBounds] descrive il rettangolo del tasto normalizzato in `0..1` rispetto al contenitore [FluidSweepHost], e [cornerRadiusNormalized] indica il raggio d'angolo come frazione del lato corto (`0.5f` = capsula piena, `0.25f` = rettangolo arrotondato).
+    - `val center: Offset get()`
+  - `companion object`
+    - `fun fromOffset(offset: Offset, containerSize: Size): Center` — Converte un punto locale [offset] in un contenitore di taglia [containerSize] in un'origine radiale [Center].
+    - `fun fromButton(boundsInHost: Rect, containerSize: Size, cornerRadiusNormalized: Float = 0.5f): FromButton` — Converte il rettangolo [boundsInHost] di un tasto dentro un host di taglia [containerSize] in [FromButton].
+    - `fun fromButtonInRoot(boundsInRoot: Rect, hostBoundsInRoot: Rect, cornerRadiusNormalized: Float = 0.5f): FromButton` — Converte [boundsInRoot] del tasto rispetto ai limiti [hostBoundsInRoot] di [FluidSweepHost] in [FromButton].
+    - `val DefaultBottomButton: FromButton` — Origine predefinita per un pulsante CTA primario in basso quando non sono ancora stati registrati limiti reali.
+- `data class FluidSweepResolvedPalette(val core: Color, val mid: Color, val trail: Color, val ahead: Color, val behind: Color, val edgeGlow: Color)` — Colori risolti di una [FluidSweepPalette] per un lato del tema (chiaro o scuro).
+- `sealed class FluidSweepPalette` — Palette cromatica di [FluidSweepHost], calibrata sia per tema chiaro sia per tema scuro: toni luminosi, profondi e vellutati per onde atmosferiche che valorizzano il vetro senza sporcare il testo.
+  - `abstract fun resolve(isDark: Boolean): FluidSweepResolvedPalette` — Risolve i colori effettivi per il tema corrente ([isDark]).
+  - `data object Iris : FluidSweepPalette()` — Accento Fluid: blu zaffiro, iride luminosa e ciano cristallino.
+  - `data object Emerald : FluidSweepPalette()` — Smeraldo e menta cristallina: pensata per conferme, salvataggi e completamenti riusciti.
+  - `data object Ocean : FluidSweepPalette()` — Azzurro glaciale e blu oceano profondo: invii, sincronizzazioni e azioni di rete.
+  - `data object Sunset : FluidSweepPalette()` — Ambra solare e corallo caldo: momenti celebrativi, traguardi e novità in evidenza.
+  - `data object Mono : FluidSweepPalette()` — Vetro perla neutro ed elegante: pura luce rifratta senza tinta dominante.
+  - `data class Custom(val colors: List<Color>, val ahead: Color, val behind: Color) : FluidSweepPalette()` — Palette personalizzata per un'app dell'ecosistema.
+  - `companion object`
+    - `fun fromAccent(accent: Color): FluidSweepPalette` — Deriva una palette armonica con diffusione prismatica (`ahead` +26° / `behind` −24° in OKLCH) da qualsiasi colore d'accento dell'app.
+- `enum class FluidSweepPhase` — Fase corrente del ciclo di vita di [FluidSweepController].
+- `object FluidSweepDefaults` — Costanti e durate di serie di [FluidSweepHost].
+  - `const val DurationMs: Int` — Durata della corsa dell'onda (ms): ampia, vellutata e cinematografica ma scattante.
+  - `const val AnticipateMs: Int` — Breve anticipazione dell'impulso sul tasto e del lean radiale prima della partenza dell'onda (ms).
+  - `const val ReducedMotionDurationMs: Int` — Durata della dissolvenza statica con «Riduci movimento» attivo (ms).
+  - `const val MinLeanScale: Float` — Scala minima della pagina durante il lean verso il tasto premuto / origine (riduzione ~2,4%).
+  - `const val MaxLeanShiftDp: Float` — Traslazione massima del lean verso l'origine (dp).
+  - `const val RefractionDp: Float` — Rifrazione ottica di picco della lente liquida ampia sullo shader AGSL (dp).
+  - `const val DispersionDp: Float` — Ampiezza della dispersione cromatica prismatica calibrata sullo shader AGSL (dp).
+- `val LocalFluidSweepController` — Controllore corrente fornito dal [FluidSweepHost] più vicino, così [Modifier.fluidSweepOrigin] e [FluidFullScreenConfirmation] possono agganciarsi al tasto premuto senza passare parametri extra.
+- `class FluidSweepController internal constructor(private val scope: CoroutineScope? = null)` — Controllore di [FluidSweepHost]: lancia un'onda ([trigger], [triggerFromButton], [sweep], [sweepFromButton]), registra la geometria dei tasti tramite [Modifier.fluidSweepOrigin] e ne espone lo stato reattivo (`isRunning`, `progress`, `phase`, `activeOrigin`, `activePalette`, `intensity`).
+  - `var isRunning: Boolean by mutableStateOf(false)` — Vero finché l'onda è in anticipazione, attesa, corsa o rilascio.
+  - `var progress: Float by mutableFloatStateOf(0f)` — Avanzamento normalizzato `0f..1f` della corsa dell'onda (curva già applicata).
+  - `var phase: FluidSweepPhase by mutableStateOf(FluidSweepPhase.Idle)` — Fase corrente del ciclo di vita.
+  - `var origin: FluidSweepOrigin by mutableStateOf(FluidSweepOrigin.DefaultBottomButton)` — Origine dell'onda attiva o dell'ultima lanciata.
+  - `val activeOrigin: FluidSweepOrigin get()` — Alias leggibile dell'origine attiva (compatibile con la documentazione pubblica).
+  - `var palette: FluidSweepPalette by mutableStateOf(FluidSweepPalette.Iris)` — Palette dell'onda attiva o dell'ultima lanciata.
+  - `val activePalette: FluidSweepPalette get()` — Alias leggibile della palette attiva.
+  - `val intensity: Float get()` — Intensità dell'inviluppo master corrente (`0f..1f`).
+  - `var lastButtonOrigin: FluidSweepOrigin.FromButton? by mutableStateOf(null)` — Ultima origine [FluidSweepOrigin.FromButton] catturata da un tasto con [Modifier.fluidSweepOrigin].
+  - `fun registerButtonOrigin(key: Any, boundsInRoot: Rect, cornerRadiusNormalized: Float = 0.5f)` — Registra la geometria di un tasto sorgente (chiamata automaticamente da [Modifier.fluidSweepOrigin]).
+  - `fun unregisterButtonOrigin(key: Any)` — Rimuove la registrazione di un tasto quando esce dalla composizione.
+  - `fun markButtonPressed(key: Any)` — Segna [key] come il tasto appena premuto dall'utente (chiamata dal modificatore [Modifier.fluidSweepOrigin]).
+  - `fun resolveButtonOrigin(key: Any? = null): FluidSweepOrigin.FromButton` — Risolve l'origine [FluidSweepOrigin.FromButton] migliore disponibile per [key] (o per l'ultimo tasto premuto), ripiegando su [FluidSweepOrigin.DefaultBottomButton] se non ci sono ancora limiti misurati.
+  - `fun trigger(origin: FluidSweepOrigin = FluidSweepOrigin.Top, palette: FluidSweepPalette = FluidSweepPalette.Iris, durationMs: Int = FluidSweepDefaults.DurationMs, anticipateMs: Int = FluidSweepDefaults.AnticipateMs, onMidpoint: () -> Unit = {}, onFinished: () -> Unit = {})` — Avvia un'onda in modo asincrono ("fire-and-forget"). Se un'onda è già in corso la sostituisce in modo pulito.
+  - `fun triggerFromButton(key: Any? = null, palette: FluidSweepPalette = FluidSweepPalette.Iris, durationMs: Int = FluidSweepDefaults.DurationMs, anticipateMs: Int = FluidSweepDefaults.AnticipateMs, onMidpoint: () -> Unit = {}, onFinished: () -> Unit = {})` — Avvia un'onda facendola nascere fisicamente dal tasto marcato con [Modifier.fluidSweepOrigin] (l'ultimo premuto o quello identificato da [key]).
+  - `fun triggerFromButton(boundsInRoot: Rect, palette: FluidSweepPalette = FluidSweepPalette.Iris, cornerRadiusNormalized: Float = 0.5f, durationMs: Int = FluidSweepDefaults.DurationMs, anticipateMs: Int = FluidSweepDefaults.AnticipateMs, onMidpoint: () -> Unit = {}, onFinished: () -> Unit = {})` — Avvia un'onda facendola nascere dal rettangolo [boundsInRoot] (es. `layoutCoordinates.boundsInRoot()`) del tasto premuto rispetto al contenitore [FluidSweepHost].
+  - `fun triggerFromButton(boundsInHost: Rect, containerSize: Size, palette: FluidSweepPalette = FluidSweepPalette.Iris, cornerRadiusNormalized: Float = 0.5f, durationMs: Int = FluidSweepDefaults.DurationMs, anticipateMs: Int = FluidSweepDefaults.AnticipateMs, onMidpoint: () -> Unit = {}, onFinished: () -> Unit = {})` — Avvia un'onda facendola nascere da [boundsInHost] dentro un contenitore di taglia [containerSize].
+  - `suspend fun sweepFromButton(key: Any? = null, palette: FluidSweepPalette = FluidSweepPalette.Iris, durationMs: Int = FluidSweepDefaults.DurationMs, anticipateMs: Int = FluidSweepDefaults.AnticipateMs, holdUntil: (suspend () -> Unit)? = null, onMidpoint: () -> Unit = {}, onFinished: () -> Unit = {})` — Versione sospensiva di [triggerFromButton], con supporto opzionale a [holdUntil] mentre un'operazione termina.
+  - `suspend fun sweep(origin: FluidSweepOrigin = FluidSweepOrigin.Top, palette: FluidSweepPalette = FluidSweepPalette.Iris, durationMs: Int = FluidSweepDefaults.DurationMs, anticipateMs: Int = FluidSweepDefaults.AnticipateMs, holdUntil: (suspend () -> Unit)? = null, onMidpoint: () -> Unit = {}, onFinished: () -> Unit = {})` — Esegue l'intera coreografia dell'onda in sospensione: 1. breve anticipazione dell'impulso sul tasto e lean radiale (`anticipateMs`); 2. eventuale attesa [holdUntil] mentre un lavoro breve termina ([FluidSweepPhase.Holding]); 3. rilascio dell'onda rifrattiva diffusa ([FluidSweepPhase.Sweeping], chiama [onMidpoint] al 50%); 4. chiusura pulita e chiamata a [onFinished].
+  - `fun cancel()` — Interrompe immediatamente l'onda in corso e riporta il controllore a [FluidSweepPhase.Idle].
+- `@Composable fun rememberFluidSweepController(): FluidSweepController` — Ricorda un [FluidSweepController] legato allo scope della composizione corrente.
+- `fun Modifier.fluidSweepOrigin(controller: FluidSweepController? = null, key: Any? = null, cornerRadiusNormalized: Float = 0.5f): Modifier` — Collega in **una sola riga** un tasto all'onda di [FluidSweepHost] (e a [FluidFullScreenConfirmation]): misura automaticamente la sagoma del tasto, rileva il tocco senza consumare l'evento e applica un leggero micro-affondo elastico sincronizzato quando l'onda parte da questo tasto.
+- `@Composable fun FluidSweepHost(controller: FluidSweepController, modifier: Modifier = Modifier, enablePageLean: Boolean = true, refractionDp: Dp = FluidSweepDefaults.RefractionDp.dp, dispersionDp: Dp = FluidSweepDefaults.DispersionDp.dp, hostBackground: Color = MaterialTheme.colorScheme.background, content: @Composable BoxScope.() -> Unit)` — Avvolge una schermata o un contenitore per animare l'onda rifrattiva e atmosferica di [controller].

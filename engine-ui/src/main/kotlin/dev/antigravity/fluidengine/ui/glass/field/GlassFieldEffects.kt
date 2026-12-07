@@ -1493,6 +1493,13 @@ internal class GlassLiquidSurface(
   private val variant: GlassLiquidVariant = GlassLiquidVariant.Regular,
   private val gel: FluidGlassPressGeometry? = null,
   private val accessibility: () -> GlassMaterialAccessibility = { GlassMaterialAccessibility.Default },
+  /**
+   * F8.137 · Pre-riserva il margine del gel nella cattura del fondale fin dal riposo per i tasti interattivi:
+   * a riposo `clipShape` ritaglia alla stessa sagoma (0 px di differenza), ma al tocco e al rilascio `paddingPx`
+   * resta invariato e `DrawBackdropNode` non esegue le due ricatture superflue né rialloca la texture.
+   * Falso di serie per le superfici statiche e i test di `F61GelTest`.
+   */
+  private val reserveGelMargin: Boolean = false,
 ) {
 
   /** Vedi [glassLiquidCaptureScale]. */
@@ -1689,9 +1696,11 @@ internal class GlassLiquidSurface(
       if (scale > 0f && scale.isFinite()) (size.maxDimension / scale).roundToInt().toFloat() else size.maxDimension
     inputs.setBody(recipe, shape, size, density, layoutDirection, maxSidePx)
     val pose = gel?.takeIf { it.active }?.pose(size.width / scale, size.height / scale, screenDensity)
-    inputs.bodyGel = pose?.copy(tip = pose.tip * scale)
+    inputs.bodyGel = if (pose == null || scale == 1f || pose.tip == Offset.Zero) pose else pose.copy(tip = pose.tip * scale)
     if (pose != null) {
       growSlab(inputs.body.rects, inputs.body.radii, pose.growth)
+    }
+    if (pose != null || (reserveGelMargin && gel != null)) {
       val margin = kotlin.math.ceil(gel!!.margin(size.width / scale, size.height / scale, screenDensity) * scale)
       inputs.paddingPx += margin
       inputs.bodyOffsetX -= margin

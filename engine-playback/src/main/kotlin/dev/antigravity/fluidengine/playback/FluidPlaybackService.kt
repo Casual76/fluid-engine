@@ -155,9 +155,20 @@ open class FluidPlaybackService : MediaSessionService() {
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveNow(forgetIfEmpty = true, queueChanged = true)
       }
 
+      override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        // PN-01a: con pauseAtEndOfMediaItems = true Media3 ferma un elemento non finale qui senza
+        // onMediaItemTransition(AUTO) ne' STATE_ENDED: il timer a fine elemento deve scattare comunque.
+        if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepAtEndOfItem) {
+          fireSleep()
+        }
+      }
+
       override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) started = true
-        if (playbackState == Player.STATE_ENDED && sleepAtEndOfItem) fireSleep()
+        if (playbackState == Player.STATE_ENDED) {
+          if (sleepAtEndOfItem) fireSleep()
+          saveNow()
+        }
         followClosed()
       }
 
@@ -317,9 +328,11 @@ open class FluidPlaybackService : MediaSessionService() {
       }
       items = now
     }
-    // Un elemento finito si ricorda dall'inizio: riaperto, riparte da capo invece di finire subito.
-    val position = if (exo.playbackState == Player.STATE_ENDED) 0L else exo.currentPosition.coerceAtLeast(0L)
-    store.savePoint(items, exo.currentMediaItemIndex, position)
+    // PN-01b: a coda finita (STATE_ENDED) si ricorda dall'inizio (indice 0, posizione 0L).
+    val ended = exo.playbackState == Player.STATE_ENDED
+    val index = if (ended) 0 else exo.currentMediaItemIndex
+    val position = if (ended) 0L else exo.currentPosition.coerceAtLeast(0L)
+    store.savePoint(items, index, position)
   }
 
   private fun sessionActivity(config: FluidPlaybackConfig): PendingIntent? {

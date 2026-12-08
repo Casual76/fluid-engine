@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.account
 
+import dev.antigravity.fluidengine.account.chat.ChatWire
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -32,6 +33,7 @@ object AccountChatCapabilities {
    * non si conosce vuole la base: chi non ha la Chat non scopre quali metodi esistono.
    */
   fun forMethod(method: String): String? = when {
+    method == ChatWire.WIPE_DONE -> CHAT
     !method.startsWith(METHOD_PREFIX) -> null
     method.startsWith("chat.file.") -> FILES
     method.startsWith("chat.group.") -> GROUPS

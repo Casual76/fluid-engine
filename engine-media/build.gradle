@@ -64,4 +64,7 @@ dependencies {
   // Solo per le prove col provider, i Bundle e le bitmap vere di Android, mai in un'app.
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation "androidx.test:core:1.7.0"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
 }

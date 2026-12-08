@@ -186,21 +186,27 @@ open class OpenRouterProvider(
       mime.contains("mpeg") || mime.contains("mp3") -> "mp3"
       else -> "wav"
     }
+    val audioBytes = audio.readBytes()
     val body = buildJsonObject {
       put("model", options.model)
       put(
         "input_audio",
         buildJsonObject {
-          put("data", Base64.getEncoder().encodeToString(audio.readBytes()))
+          put("data", Base64.getEncoder().encodeToString(audioBytes))
           put("format", format)
         },
       )
       options.language?.let { put("language", it) }
+      // R36: come per Groq, il suggerimento di Whisper al piu' [GroqProvider.PROMPT_MAX_CHARS] caratteri.
+      options.prompt?.takeIf { it.isNotBlank() }?.let { put("prompt", it.take(GroqProvider.PROMPT_MAX_CHARS)) }
       put("temperature", 0)
       put("response_format", "json")
     }
-    val response = http.postJson("$BASE_URL/audio/transcriptions", headers(), body)
-    return Transcript(text = response.body["text"].string()?.trim().orEmpty(), language = options.language)
+    val payload = body.toString().toByteArray(Charsets.UTF_8)
+    return ProviderWireAttempt.beginTranscription(id, options.model, payload.size.toLong(), audioBytes.size.toLong()).execute {
+      val result = http.postJson("$BASE_URL/audio/transcriptions", headers(), payload, onResponse = this::response)
+      Transcript(text = result.body["text"].string()?.trim().orEmpty(), language = options.language)
+    }
   }
 
   companion object {

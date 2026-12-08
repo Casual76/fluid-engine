@@ -64,6 +64,8 @@ class FluidSearchCipherTest {
     assertTrue(outside.hits.isEmpty())
     val other = index.search(FluidSearchQuery("router ", includeSensitive = false)).hits.single()
     assertFalse("secret" in other.fields)
+    assertEquals("girasole autunnale quarantadue", index.get(listOf("wifi")).getValue("wifi")["secret"])
+    assertEquals(other.fields, index.get(listOf("wifi", "assente"), includeSensitive = false).getValue("wifi"))
     index.close()
     val raw = bytesOf("note-cifrate")
     assertFalse("la parola riservata e' nel file", raw.contains("girasol"))

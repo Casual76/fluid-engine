@@ -343,7 +343,7 @@ aggiungono base URL, header e campi extra (`providerFields`) e, se serve, riscri
   Senza niente da chiedere (politica dell'account e piu' affidabile) l'oggetto `provider` non parte.
 - Documenti: parte `file` (`fileParts = true`) + plugin `file-parser` con motore `pdf-text` (gratuito; per le scansioni ci pensa l'app con le immagini). F9.13: con `ChatRequest.pdfEngine = native` (un modello che legge i file cosi' come sono, `ModelInfo.fileInput`) il motore e' `native`: Claude e Gemini leggono anche le immagini dentro il PDF. Ricerca web: plugin `web` con `webSearchMaxResults`. I due plugin possono stare insieme.
 - `OpenRouterProvider.keyInfo()` -> `OpenRouterKeyInfo` (etichetta, limite e residuo in dollari, uso totale e giornaliero, `isFreeTier`): per la scheda delle impostazioni.
-- Le trascrizioni viaggiano in **JSON base64** su `/audio/transcriptions`; il suggerimento di vocabolario (`TranscribeOptions.prompt`) **non viene mandato**.
+- Le trascrizioni viaggiano in **JSON base64** su `/audio/transcriptions`. Il suggerimento di vocabolario (`TranscribeOptions.prompt`) parte come `prompt` solo se non e' bianco e, come su Groq, al piu' `GroqProvider.PROMPT_MAX_CHARS` (800) caratteri (R36).
 
 **`OpenRouterDataPolicy`.** `ACCOUNT` (default): non si dice niente a OpenRouter, vale la politica scelta dall'utente su openrouter.ai. `DENY`: si manda `provider.data_collection = "deny"`.
 Perche' non `DENY` di serie: un'app che lo manda a ogni richiesta **sovrascrive l'account con la piu' stretta**, e su un modello i cui endpoint gratuiti registrano i prompt il conto e' zero endpoint — «No endpoints found matching your data policy»,
@@ -373,7 +373,7 @@ che `AiErrorMapper` legge come `MODEL_UNAVAILABLE`. Il modello smette di funzion
   (`reasoningMaxTokens`) si somma a `maxOutputTokens` quando pensa. Dal 3.6 la temperatura non parte (Google: e' ignorata).
 - Uso: `promptTokenCount` come ingresso, **uscita = candidati + pensieri** (il thinking si paga e conta nel tetto di uscita).
 - `finishReason`: `MAX_TOKENS` -> `LENGTH`; `SAFETY`, `RECITATION`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII` -> `BLOCKED`; un `promptFeedback.blockReason` e' un `AiError.BadRequest` «bloccato: ...» (`BadReason.BLOCKED`).
-- Trascrizione: l'audio va in linea (`inlineData`) con un prompt «Transcribe the speech ... verbatim» e, se c'e', `Context: <hint>`; se il modello scelto dà un 400 si riprova con `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL`.
+- Trascrizione: l'audio va in linea (`inlineData`) con un prompt «Transcribe the speech ... verbatim» e, se c'e', `Context: <hint>`; se il modello scelto dà un 400 si riprova con `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL`. Il ripiego e' un tentativo a parte: se il budget dell'app (`ProviderAttemptLifecycle.beforeAttempt`) non lo ammette, esce `ProviderAdmissionDenied` con il 400 del primo modello fra le eccezioni soppresse (`suppressed`, R36).
 - `listModels` scorre le pagine (200 per pagina, fino a 2000 modelli).
 
 **Trappole.**
@@ -443,7 +443,7 @@ L'unica lista e' `AiDefaults.OPENROUTER_AVOID`.
 | `GeminiProvider.BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | |
 | `OpenRouterProvider.BASE_URL` | `https://openrouter.ai/api/v1` | |
 | `GroqProvider.SEARCH_MODEL` | `groq/compound-mini` | ricerca web su Groq |
-| `GroqProvider.PROMPT_MAX_CHARS` | 800 | prompt di Whisper |
+| `GroqProvider.PROMPT_MAX_CHARS` | 800 | prompt di Whisper, anche per la trascrizione di OpenRouter (R36) |
 | `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL` | `gemini-3.6-flash` | ripiego della trascrizione |
 | `GeminiCodec.SKIP_SIGNATURE` | `skip_thought_signature_validator` | bypass delle thought signature |
 | `AiDefaults.GROQ_CHAT` / `GROQ_CLASSIFIER` / `GROQ_STT` | `qwen/qwen3.8-27b` / `openai/gpt-oss-20b` / `whisper-large-v3` | il router era `llama-3.1-8b-instant` fino alla 4.0 (F9.10j); Qwen 3.8 e' fra i modelli «Preview» di Groq |

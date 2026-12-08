@@ -36,6 +36,10 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import java.util.Locale
 
+/** Spaziatura interna di [FluidFileTile]: 16 dp orizzontali come [FluidListRow] e `FluidCard`, 12 dp verticali. */
+internal val FluidFileTileHorizontalPadding = 16.dp
+internal val FluidFileTileVerticalPadding = 12.dp
+
 /** Stato deciso dall'app: nessun download, accesso URI o caricamento immagini viene avviato dall'engine. */
 @Stable
 sealed interface FluidFileStatus {
@@ -79,7 +83,14 @@ fun FluidFileTile(
     is FluidFileStatus.Transferring -> labels.fileTransferring
   }
   val description = listOfNotNull(name, labels.fileKind(kind), size, stateLabel).joinToString(", ")
-  Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  val hasTrailing = (status is FluidFileStatus.Transferring && onCancel != null) ||
+    (status == FluidFileStatus.Failed && onRetry != null) ||
+    onRemove != null ||
+    trailingMenu != null
+  Column(
+    modifier.padding(horizontal = FluidFileTileHorizontalPadding, vertical = FluidFileTileVerticalPadding),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(
         Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
@@ -102,11 +113,13 @@ fun FluidFileTile(
           Text(listOfNotNull(size, stateLabel).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       }
-      Column {
-        if (status is FluidFileStatus.Transferring && onCancel != null) FileAction(labels.fileCancel, FluidIcons.Close, onCancel)
-        if (status == FluidFileStatus.Failed && onRetry != null) FileAction(labels.fileRetry, FluidIcons.Refresh, onRetry)
-        if (onRemove != null) FileAction(labels.fileRemove, FluidIcons.Delete, onRemove)
-        trailingMenu?.invoke()
+      if (hasTrailing) {
+        Column {
+          if (status is FluidFileStatus.Transferring && onCancel != null) FileAction(labels.fileCancel, FluidIcons.Close, onCancel)
+          if (status == FluidFileStatus.Failed && onRetry != null) FileAction(labels.fileRetry, FluidIcons.Refresh, onRetry)
+          if (onRemove != null) FileAction(labels.fileRemove, FluidIcons.Delete, onRemove)
+          trailingMenu?.invoke()
+        }
       }
     }
     if (status is FluidFileStatus.Transferring) FileProgress(status)

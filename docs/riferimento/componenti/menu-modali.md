@@ -64,6 +64,8 @@ Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md) (e [api/fluid-
 | **non così**: un `FluidAlert` con un modulo dentro | un avviso è stretto (280 dp) e centrato: per i campi un foglio o una pagina intera |
 | **non così**: `Modifier.fluidContextMenu` su un elemento con `clickable` | il click consuma il gesto e il menu non parte mai: serve il controller |
 
+**R36 · Un host dentro un foglio (M-145a).** Un `FluidGlassModalHost` che non parte dall'origine della finestra (dentro un `FluidGlassPageSheet` o il foglio di un visore) è supportato: la scelta delle voci di un menu e dei pulsanti di un avviso lavora in pixel della radice, come il pannello di vetro e il dito, e il tocco sceglie la voce che si vede.
+
 ## Sorgenti delle transizioni
 
 Dichiara il riquadro di partenza nel punto in cui viene misurato. Costruisci il riferimento con la stessa coppia

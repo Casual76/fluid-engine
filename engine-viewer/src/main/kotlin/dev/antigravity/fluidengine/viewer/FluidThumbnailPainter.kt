@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,6 +11,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
+import android.os.Build
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -149,9 +152,14 @@ object FluidThumbnailPainter {
       .setAlignment(Layout.Alignment.ALIGN_NORMAL)
       .setLineSpacing(0f, spacing)
       .setIncludePad(false)
-      .setBreakStrategy(if (wrap) Layout.BREAK_STRATEGY_SIMPLE else Layout.BREAK_STRATEGY_SIMPLE)
+      .applySimpleBreakStrategy()
       .build()
   }
+
+  // Layout.BREAK_STRATEGY_SIMPLE (API 23) e LineBreaker.BREAK_STRATEGY_SIMPLE (API 29) hanno lo stesso valore (0); minSdk 26.
+  @SuppressLint("WrongConstant")
+  private fun StaticLayout.Builder.applySimpleBreakStrategy(): StaticLayout.Builder =
+    setBreakStrategy(if (Build.VERSION.SDK_INT >= 29) LineBreaker.BREAK_STRATEGY_SIMPLE else Layout.BREAK_STRATEGY_SIMPLE)
 
   /** Disegna [layout] con l'angolo in alto a sinistra in ([x], [y]); dà la y sotto l'ultima riga. */
   fun draw(canvas: Canvas, layout: StaticLayout, x: Float, y: Float): Float {

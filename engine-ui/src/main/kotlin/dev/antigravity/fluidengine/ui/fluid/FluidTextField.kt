@@ -466,6 +466,26 @@ fun FluidTextField(
 )
 
 /**
+ * FY-58 · Decide se [FluidTextField] usa il vero vetro liquido AGSL e quale fondale campiona:
+ * - se sta su un pannello gia' di vetro (`onGlass == true`, es. `FluidListGroup(glass = true)`, `FluidCard(glass = true)`,
+ *   foglio modale), resta pozzo opaco (evita vetro-su-vetro e ombra ritagliata);
+ * - se sta in un contenitore opaco (`FluidListGroup(glass = false)` / `FluidCard(glass = false)`), i fondali d'ambiente
+ *   e di chrome in scope sono nulli (`explicitBackdrop == null && canvasBackdrop == null && chromeBackdrop == null`),
+ *   quindi resta pozzo opaco e non campiona mai lo sfondo dietro la card opaca (niente effetto raggi X).
+ */
+internal fun fluidTextFieldResolveGlass(
+  glass: Boolean,
+  onGlass: Boolean,
+  explicitBackdrop: GlassBackdropState?,
+  canvasBackdrop: GlassBackdropState?,
+  chromeBackdrop: GlassBackdropState?,
+): Pair<Boolean, GlassBackdropState?> {
+  val resolved = explicitBackdrop ?: canvasBackdrop ?: chromeBackdrop
+  val useRealGlass = glass && !onGlass && resolved != null
+  return useRealGlass to resolved
+}
+
+/**
  * Il pozzo del campo di testo, del colore che [FluidTextField] si dà dove sta: velato sulla pagina, opaco del colore del
  * pannello sopra il vetro, tinto d'errore con [isError]. Lo usano i campi che disegnano più pozzi (il campo a codice,
  * F8.3), così una casella del codice è lo stesso incavo del campo accanto.
@@ -844,8 +864,14 @@ internal fun FluidTextFieldCore(
   val darkSide = GlassDefaults.isDarkSurface()
   val wellColor = fluidTextFieldWellColor(isError)
   val wellShape = if (oneLine) FluidCapsuleShape else FluidTextFieldMultilineShape
-  val useRealGlass = glass && !onGlass
-  val resolvedBackdrop = backdrop ?: currentCanvasBackdrop() ?: currentGlassBackdrop()
+  val (useRealGlass, availableBackdrop) = fluidTextFieldResolveGlass(
+    glass = glass,
+    onGlass = onGlass,
+    explicitBackdrop = backdrop,
+    canvasBackdrop = currentCanvasBackdrop(),
+    chromeBackdrop = LocalGlassBackdrop.current,
+  )
+  val resolvedBackdrop = availableBackdrop ?: currentGlassBackdrop()
   val neutralTint = GlassDefaults.floatingTint()
   val fieldTint = remember(isError, scheme.error, darkSide, wellColor, neutralTint) {
     if (isError) {

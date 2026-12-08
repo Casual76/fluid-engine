@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -402,6 +403,7 @@ private fun FluidTabItemContent(
   item: FluidTabItem,
   selected: Boolean,
   labelStyle: TextStyle,
+  labelLines: FluidRailLabelLines,
   grip: FluidPressGrip,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -420,7 +422,7 @@ private fun FluidTabItemContent(
       .fluidPressable(onClick = onClick, pressedScale = 0.96f, grip = grip),
     contentAlignment = Alignment.Center,
   ) {
-    FluidTabItemFace(item = item, selected = selected, labelStyle = labelStyle)
+    FluidTabItemFace(item = item, selected = selected, labelStyle = labelStyle, labelLines = labelLines)
   }
 }
 
@@ -437,6 +439,7 @@ private fun FluidTabItemFace(
   item: FluidTabItem,
   selected: Boolean,
   labelStyle: TextStyle,
+  labelLines: FluidRailLabelLines,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   // 4.0 (piano «iOS in Android», F1A.11): l'inchiostro del testo per tutte le schede, scelta o no, come la tab bar in
@@ -484,6 +487,10 @@ private fun FluidTabItemFace(
       text = item.label,
       style = labelStyle,
       color = contentColor,
+      // R36 · PN-02c: a capo a parola intera di serie; una parola sola che non ci sta, una riga coi puntini.
+      maxLines = labelLines.maxLines,
+      softWrap = labelLines.softWrap,
+      overflow = labelLines.overflow,
     )
   }
 }
@@ -655,9 +662,26 @@ private fun FluidTabRailBody(
     val labelStyle = remember(items.map { it.label }, baseLabelStyle, labelWidth, density) {
       fluidFitWordStyle(measurer, items.map { it.label }, baseLabelStyle, labelWidth, density)
     }
+    // R36 · PN-02c (Pampa Notes): una parola sola che non ci sta nemmeno alla taglia del 100% («Registrazioni» al 200%)
+    // resta su una riga coi puntini, invece di spezzarsi a meta' («Registrazio / ni»). Le altre vanno a capo come sempre.
+    val labelLines = remember(items.map { it.label }, labelStyle, labelWidth) {
+      items.map { item ->
+        fluidRailLabelLines(item.label, labelWidth) { word ->
+          measurer.measure(word, labelStyle, softWrap = false, maxLines = 1).size.width.toFloat()
+        }
+      }
+    }
     val itemHeight = with(density) {
-      val labelMaxHeight = items.maxOf { item ->
-        measurer.measure(item.label, labelStyle, constraints = Constraints(maxWidth = labelWidth)).size.height
+      val labelMaxHeight = items.indices.maxOf { index ->
+        val lines = labelLines[index]
+        measurer.measure(
+          items[index].label,
+          labelStyle,
+          overflow = lines.overflow,
+          softWrap = lines.softWrap,
+          maxLines = lines.maxLines,
+          constraints = Constraints(maxWidth = labelWidth),
+        ).size.height
       }
       val faceHeight = labelMaxHeight + FluidTabBarDefaults.RailIconSize.roundToPx() + RailIconLabelSpacing.roundToPx()
       maxOf(FluidTabBarDefaults.Height.roundToPx(), faceHeight + 2 * RailIndicatorInset.roundToPx()).toDp()
@@ -666,11 +690,12 @@ private fun FluidTabRailBody(
     val scrolls = itemHeight * items.size > maxHeight
     val grip = if (scrolls) FluidPressGrip.YieldsToScroll else FluidPressGrip.HoldsFinger
     val tabs: @Composable () -> Unit = {
-      items.forEach { item ->
+      items.forEachIndexed { index, item ->
         FluidTabItemContent(
           item = item,
           selected = item.route == selectedRoute,
           labelStyle = labelStyle,
+          labelLines = labelLines[index],
           grip = grip,
           modifier = Modifier.fillMaxWidth().height(itemHeight),
           onClick = {
@@ -757,7 +782,7 @@ private fun FluidTabRailBody(
           .height(itemHeight),
         contentAlignment = Alignment.Center,
       ) {
-        FluidTabItemFace(item = items[dropIndex], selected = true, labelStyle = labelStyle)
+        FluidTabItemFace(item = items[dropIndex], selected = true, labelStyle = labelStyle, labelLines = labelLines[dropIndex])
       }
     }
   }
@@ -765,6 +790,44 @@ private fun FluidTabRailBody(
 
 private val RailIconLabelSpacing = 2.dp
 private val RailLabelSidePadding = 4.dp
+
+/**
+ * R36 · PN-02c (Pampa Notes) · Come va a capo l'etichetta di una scheda del rail: i tre valori del suo `Text`.
+ *
+ * @property maxLines le righe al più.
+ * @property softWrap se va a capo fra le parole.
+ * @property overflow cosa succede al testo che non ci sta.
+ */
+@Immutable
+internal data class FluidRailLabelLines(val maxLines: Int, val softWrap: Boolean, val overflow: TextOverflow) {
+  companion object {
+    /** A capo a parola intera, quante righe servono: com'è sempre stata un'etichetta del rail. */
+    val Wrapping = FluidRailLabelLines(maxLines = Int.MAX_VALUE, softWrap = true, overflow = TextOverflow.Clip)
+
+    /** Una parola sola più larga della riga: una riga, coi puntini, mai spezzata a metà. */
+    val SingleWordEllipsis = FluidRailLabelLines(maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+  }
+}
+
+/**
+ * R36 · PN-02c (Pampa Notes) · Come va a capo [label] in una riga del rail larga [availablePx]. Pura: [widthOf] dice quanto
+ * è larga una parola, su una riga, **con lo stile che il rail usa davvero** (quello di [fluidFitWordStyle]).
+ *
+ * Col testo grande il rail rimpicciolisce le etichette perché la parola più lunga stia su una riga, ma non sotto la taglia
+ * del 100% (F8.79). Una parola che non ci sta nemmeno lì («Registrazioni» al 200% in un rail da 76 dp) veniva spezzata dal
+ * testo a metà, «Registrazio / ni», che non si legge come una parola. Ora:
+ *
+ *  - **una parola sola** più larga della riga, con lo stile dato (che per la parola più lunga è già la taglia più piccola
+ *    che il rail si concede): [FluidRailLabelLines.SingleWordEllipsis], «Registrazi…». TalkBack legge sempre il nome intero;
+ *  - **una parola sola che ci sta**, e **ogni etichetta di più parole**: [FluidRailLabelLines.Wrapping], come prima. Fra più
+ *    parole il capo cade fra una parola e l'altra; il pavimento del 100% resta quello di [fluidFitWordStyle];
+ *  - un'etichetta vuota o una riga senza larghezza (il primo passaggio di misura) non decidono niente: come prima.
+ */
+internal fun fluidRailLabelLines(label: String, availablePx: Int, widthOf: (word: String) -> Float): FluidRailLabelLines {
+  if (availablePx <= 0) return FluidRailLabelLines.Wrapping
+  val word = fluidWordsOf(label).singleOrNull() ?: return FluidRailLabelLines.Wrapping
+  return if (widthOf(word) > availablePx) FluidRailLabelLines.SingleWordEllipsis else FluidRailLabelLines.Wrapping
+}
 
 /** Il respiro fra il bordo della scheda e la goccia: sopra e sotto. Ai lati sono due dp in piu'. */
 private val RailIndicatorInset = 6.dp

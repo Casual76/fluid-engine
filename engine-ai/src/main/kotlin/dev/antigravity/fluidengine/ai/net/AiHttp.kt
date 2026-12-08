@@ -7,10 +7,14 @@ import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -32,28 +36,35 @@ class AiResponse(
  * non vuole una libreria HTTP: quello che serve in piu' rispetto all'engine (un corpo, un flusso
  * di eventi) sta tutto qui, in un file.
  *
- * Lo streaming e' un `callbackFlow` con un thread di lettura: una coroutine bloccata in
- * `readLine()` non vede la cancellazione, e una socket non si interrompe — l'unico modo affidabile
- * di fermare una lettura e' `disconnect()` da un altro thread, che fa fallire la `readLine()`.
- * `awaitClose` fa esattamente quello quando chi raccoglie il flusso se ne va.
+ * Tutte le richieste chiamano `disconnect()` all'annullamento, anche se il thread di I/O è
+ * bloccato. Nello streaming `awaitClose` annulla il lettore quando il collector lascia il flusso.
  *
  * I timeout di lettura del costruttore sono i default; dalla 2.8.0 una richiesta puo' portare il
  * suo (`readTimeoutMillis` / `chunkTimeoutMillis`), perche' la pazienza giusta dipende da cosa si
  * chiede: un modello che pensa tace anche per un minuto prima del primo pezzo, e con un solo numero
  * per tutti o si aspettava troppo un server morto o si uccideva un pensiero a meta'.
  */
-class AiHttp(
+class AiHttp internal constructor(
   private val userAgent: String,
-  private val connectTimeoutMillis: Int = 10_000,
-  private val readTimeoutMillis: Int = 60_000,
-  /**
-   * Per lettura, in streaming, quando la richiesta non dice altro. 45 secondi (erano 30): il
-   * thinking di Gemini tace anche piu' di mezzo minuto, e chi sa che si pensera' a lungo passa il
-   * suo numero con la richiesta.
-   */
-  private val streamChunkTimeoutMillis: Int = 45_000,
-  private val io: CoroutineDispatcher = Dispatchers.IO,
+  private val connectTimeoutMillis: Int,
+  private val readTimeoutMillis: Int,
+  private val streamChunkTimeoutMillis: Int,
+  private val io: CoroutineDispatcher,
+  private val openConnection: (URL) -> HttpURLConnection,
 ) {
+  constructor(
+    userAgent: String,
+    connectTimeoutMillis: Int = 10_000,
+    readTimeoutMillis: Int = 60_000,
+    /**
+     * Per lettura, in streaming, quando la richiesta non dice altro. 45 secondi (erano 30): il
+     * thinking di Gemini tace anche piu' di mezzo minuto, e chi sa che si pensera' a lungo passa il
+     * suo numero con la richiesta.
+     */
+    streamChunkTimeoutMillis: Int = 45_000,
+    io: CoroutineDispatcher = Dispatchers.IO,
+  ) : this(userAgent, connectTimeoutMillis, readTimeoutMillis, streamChunkTimeoutMillis, io,
+    { it.openConnection() as HttpURLConnection })
 
   /** [readTimeoutMillis]: l'attesa massima della risposta per questa richiesta; null = il default del client. */
   suspend fun postJson(
@@ -63,28 +74,27 @@ class AiHttp(
     readTimeoutMillis: Int? = null,
     /** Observes status/headers before error mapping or JSON decoding, including non-2xx. */
     onResponse: (Int, Map<String, String>) -> Unit = { _, _ -> },
-  ): AiResponse =
-    withContext(io) {
-      val connection = open(url, "POST", headers, streaming = false, readTimeoutOverride = readTimeoutMillis)
-      try {
-        writeJson(connection, body)
-        readResponse(connection, onResponse)
-      } catch (t: Throwable) {
-        throw AiErrorMapper.wrap(t)
-      } finally {
-        connection.disconnect()
-      }
+  ): AiResponse = withContext(io) {
+    postJson(url, headers, body.toString().toByteArray(Charsets.UTF_8), readTimeoutMillis, onResponse)
+  }
+
+  internal suspend fun postJson(
+    url: String,
+    headers: Map<String, String>,
+    body: ByteArray,
+    readTimeoutMillis: Int? = null,
+    onResponse: (Int, Map<String, String>) -> Unit,
+  ): AiResponse = withContext(io) {
+    val connection = open(url, "POST", headers, streaming = false, readTimeoutOverride = readTimeoutMillis)
+    connection.useUntilCancelled {
+      writeJson(this, body)
+      readResponse(this, onResponse)
     }
+  }
 
   suspend fun getJson(url: String, headers: Map<String, String>): AiResponse = withContext(io) {
     val connection = open(url, "GET", headers, streaming = false)
-    try {
-      readResponse(connection)
-    } catch (t: Throwable) {
-      throw AiErrorMapper.wrap(t)
-    } finally {
-      connection.disconnect()
-    }
+    connection.useUntilCancelled { readResponse(this) }
   }
 
   suspend fun postMultipart(
@@ -97,21 +107,28 @@ class AiHttp(
     fileFieldName: String = "file",
   ): AiResponse = withContext(io) {
     val parts = MultipartBody.build(fields, fileFieldName, fileName, fileMime)
+    postMultipart(url, headers, parts, file, file.length())
+  }
+
+  internal suspend fun postMultipart(
+    url: String,
+    headers: Map<String, String>,
+    parts: MultipartBody.Parts,
+    file: File,
+    fileBytes: Long,
+    onResponse: (Int, Map<String, String>) -> Unit = { _, _ -> },
+  ): AiResponse = withContext(io) {
     val connection = open(url, "POST", headers, streaming = false)
-    try {
-      connection.doOutput = true
-      connection.setRequestProperty("Content-Type", parts.contentType)
-      connection.setFixedLengthStreamingMode(parts.contentLength(file.length()))
-      connection.outputStream.use { out ->
+    connection.useUntilCancelled {
+      doOutput = true
+      setRequestProperty("Content-Type", parts.contentType)
+      setFixedLengthStreamingMode(parts.contentLength(fileBytes))
+      outputStream.use { out ->
         out.write(parts.prelude)
         file.inputStream().use { it.copyTo(out) }
         out.write(parts.epilogue)
       }
-      readResponse(connection)
-    } catch (t: Throwable) {
-      throw AiErrorMapper.wrap(t)
-    } finally {
-      connection.disconnect()
+      readResponse(this, onResponse)
     }
   }
 
@@ -154,35 +171,58 @@ class AiHttp(
     val connection = open(url, "POST", headers, streaming = true, readTimeoutOverride = chunkTimeoutMillis)
     val reader = launch(io) {
       try {
-        writeJson(connection, body)
-        val code = connection.responseCode
-        onResponse(code, AiErrorMapper.normalize(connection.headerFields))
-        if (code !in 200..299) {
-          val text = connection.errorStream?.use { it.readUtf8() }.orEmpty()
-          throw AiErrorMapper.map(code, connection.headerFields, text)
-        }
-        onHeaders(AiErrorMapper.normalize(connection.headerFields))
-        val parser = SseParser()
-        connection.inputStream.bufferedReader(Charsets.UTF_8).use { input ->
-          while (isActive) {
-            val line = input.readLine()
-            val payload = if (line == null) parser.flush() else parser.feed(line)
-            if (payload == DONE) {
-              onDone()
-              break
+        connection.useUntilCancelled {
+          writeJson(this, body.toString().toByteArray(Charsets.UTF_8))
+          val code = responseCode
+          val headers = AiErrorMapper.normalize(headerFields)
+          onResponse(code, headers)
+          if (code !in 200..299) {
+            val text = errorStream?.use { it.readUtf8() }.orEmpty()
+            throw AiErrorMapper.map(code, headerFields, text)
+          }
+          onHeaders(headers)
+          val parser = SseParser()
+          inputStream.bufferedReader(Charsets.UTF_8).use { input ->
+            while (isActive) {
+              val line = input.readLine()
+              val payload = if (line == null) parser.flush() else parser.feed(line)
+              if (payload == DONE) {
+                onDone()
+                break
+              }
+              if (payload != null) send(payload)
+              if (line == null) break
             }
-            if (payload != null) send(payload)
-            if (line == null) break
           }
         }
         close()
+      } catch (e: CancellationException) {
+        close(e)
+        throw e
       } catch (t: Throwable) {
-        close(if (t is CancellationException) null else AiErrorMapper.wrap(t))
+        close(AiErrorMapper.wrap(t))
       }
     }
-    awaitClose {
-      connection.disconnect()
-      reader.cancel()
+    awaitClose { reader.cancel() }
+  }
+
+  @OptIn(InternalCoroutinesApi::class)
+  private suspend inline fun <T> HttpURLConnection.useUntilCancelled(block: HttpURLConnection.() -> T): T {
+    val context = currentCoroutineContext()
+    // Il callback di fine job normale aspetterebbe proprio il rientro dell'I/O che deve sbloccare.
+    val handle = context.job.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+      if (cause is CancellationException) runCatching { disconnect() }
+    }
+    try {
+      context.ensureActive()
+      return block().also { context.ensureActive() }
+    } catch (t: Throwable) {
+      if (t is CancellationException) throw t
+      context.ensureActive()
+      throw AiErrorMapper.wrap(t)
+    } finally {
+      handle.dispose()
+      runCatching { disconnect() }
     }
   }
 
@@ -193,7 +233,7 @@ class AiHttp(
     streaming: Boolean,
     readTimeoutOverride: Int? = null,
   ): HttpURLConnection =
-    (URL(url).openConnection() as HttpURLConnection).apply {
+    openConnection(URL(url)).apply {
       requestMethod = method
       connectTimeout = connectTimeoutMillis
       readTimeout = readTimeoutOverride?.takeIf { it > 0 } ?: if (streaming) streamChunkTimeoutMillis else readTimeoutMillis
@@ -207,8 +247,7 @@ class AiHttp(
       headers.forEach { (key, value) -> setRequestProperty(key, value) }
     }
 
-  private fun writeJson(connection: HttpURLConnection, body: JsonObject) {
-    val bytes = body.toString().toByteArray(Charsets.UTF_8)
+  private fun writeJson(connection: HttpURLConnection, bytes: ByteArray) {
     connection.doOutput = true
     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
     connection.setFixedLengthStreamingMode(bytes.size)

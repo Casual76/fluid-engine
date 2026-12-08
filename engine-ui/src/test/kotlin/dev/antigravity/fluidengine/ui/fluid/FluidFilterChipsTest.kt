@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPriority
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -20,6 +21,10 @@ import org.junit.Test
  * schermo meno 2 × 16 dp di margine.
  */
 class FluidFilterChipsTest {
+  /** R36 · Le parole di serie sono quelle della lingua della JVM: la prova le vuole italiane (vedi [ItalianDefaultLocale]). */
+  @get:Rule
+  val italianLocale = ItalianDefaultLocale()
+
 
   private val spacing = FluidFilterChipsDefaults.Spacing.value
 
@@ -108,13 +113,16 @@ class FluidFilterChipsTest {
   // --- Il tasto «Filtri · 2» --------------------------------------------------------------------------------------
 
   private val labels = FluidFilterLabels()
-  private val period = FluidFilterPresets.lastDays()
-  private val filters = listOf(
-    FluidFilter("aperti", "Aperti ora"),
-    FluidFilter("accessibile", "Accessibile"),
-    FluidFilter("parcheggio", "Con parcheggio"),
-    period,
-  )
+  // R36 · Pigri: le parole di serie del periodo si leggono dentro la prova, dopo [italianLocale], non alla costruzione.
+  private val period by lazy { FluidFilterPresets.lastDays() }
+  private val filters by lazy {
+    listOf(
+      FluidFilter("aperti", "Aperti ora"),
+      FluidFilter("accessibile", "Accessibile"),
+      FluidFilter("parcheggio", "Con parcheggio"),
+      period,
+    )
+  }
 
   @Test
   fun `il tasto dice quante pillole accese contiene, e in Single la scelta`() {

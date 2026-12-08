@@ -73,8 +73,7 @@ dependencies {
   // F8.49: le prove col visore vero (il menu del file, il foglio di condivisione), come in engine-viewer-data.
   testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
   testImplementation 'androidx.compose.ui:ui-test-junit4'
-  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
-  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
 
   // Solo per :engine-viewer:connectedDebugAndroidTest, mai in un'app: il player vero alla versione dei test.
   androidTestImplementation 'androidx.test:runner:1.7.0'

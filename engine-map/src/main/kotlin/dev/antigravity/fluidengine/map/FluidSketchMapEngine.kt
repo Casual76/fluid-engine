@@ -16,10 +16,14 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
+import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,6 +41,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -79,8 +84,81 @@ class FluidSketchMapEngine(
 ) : FluidMapEngine {
   override val glassSamplesMap: Boolean get() = true
 
+  /**
+   * FW-02 · Gli strati raster dell'ultima mappa composta con questo motore, per le prove: quali sono montati e in che
+   * ordine nello stile ([FluidMapRasterStats.stack], con [BaseLayer] e [LabelsLayer] al posto degli strati dello stile),
+   * quante volte lo stile e' arrivato e ha ricevuto tutti gli strati, quanti cambi sono stati fatti sul posto, quanti
+   * strati rifatti, spostati o tolti. Il disegno non scarica le tessere e non le disegna: tiene i conti come li terrebbe
+   * MapLibre (`FluidMapLibreEngine` usa lo stesso allineamento), in modo deterministico, alla composizione. Si legge dal
+   * thread principale.
+   */
+  @Volatile
+  var rasters: FluidMapRasterStats = FluidMapRasterStats()
+    private set
+
+  private val styleFailureListeners = ArrayList<(String) -> Boolean>()
+
+  /**
+   * FW-02 · Fa come uno stile che non arriva: ogni mappa composta adesso con questo motore chiama il suo
+   * `onStyleLoadFailed` con [reason], **una volta per caricamento dello stile**, come MapLibre (che ritenta e ripete il
+   * fallimento): una seconda chiamata prima di un cambio di stile o di tema non arriva all'app. Vero se almeno una mappa
+   * l'ha preso come fallimento nuovo. Dal thread principale (in una prova Compose:
+   * `compose.runOnIdle { engine.failStyleLoad("…") }`).
+   */
+  fun failStyleLoad(reason: String): Boolean {
+    var told = false
+    for (listener in styleFailureListeners.toList()) if (listener(reason)) told = true
+    return told
+  }
+
   @Composable
   override fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier) {
+    Surface(state, style, dark, modifier, emptyList(), null)
+  }
+
+  /** FW-02 · Lo stile finto di una superficie: la sessione degli strati e la chiave dello stile caricato. */
+  private inner class SketchStyleHolder {
+    val session = FluidMapStyleSession<FluidSketchRasterStyle>(targetFor = { it }, isLoaded = { true }, onError = { rasterFailed(it) })
+    var key: Pair<FluidMapStyle, Boolean>? = null
+  }
+
+  /**
+   * FW-02 · Il disegno con gli strati raster: li tiene allineati su uno stile finto ([BaseLayer] e [LabelsLayer]) con la
+   * stessa sessione di MapLibre, uno stile nuovo a ogni cambio dello stile **intero** (anche lo stesso id con un altro
+   * indirizzo) o del tema, e scrive i conti in [rasters]. Un [FluidMapState] nuovo tiene lo stile e i suoi strati.
+   * [failStyleLoad] chiama [onStyleLoadFailed] una volta per caricamento.
+   */
+  @Composable
+  override fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onStyleLoadFailed: ((String) -> Unit)?,
+  ) {
+    val holder = remember { SketchStyleHolder() }
+    val styleFailed = rememberUpdatedState(onStyleLoadFailed)
+    DisposableEffect(this) {
+      val listener: (String) -> Boolean = { reason ->
+        holder.session.styleFailed().also { fresh -> if (fresh) styleFailed.value?.invoke(reason) }
+      }
+      styleFailureListeners += listener
+      onDispose { styleFailureListeners -= listener }
+    }
+    SideEffect {
+      val session = holder.session
+      val key = style to dark
+      val reload = holder.key != key
+      // Lo stile nuovo parte prima della lista, cosi' arriva gia' con la lista di adesso (niente lavoro doppio).
+      if (reload) session.styleRequested()
+      session.setLayers(rasterLayers)
+      if (reload) {
+        holder.key = key
+        session.styleLoaded(FluidSketchRasterStyle())
+      }
+      rasters = session.stats.copy(layers = session.mounted, stack = session.loadedStyle?.stack().orEmpty())
+    }
     val colors = palette(dark)
     val scope = rememberCoroutineScope()
     val doubleTapMillis = LocalViewConfiguration.current.doubleTapTimeoutMillis
@@ -190,12 +268,22 @@ class FluidSketchMapEngine(
     return image
   }
 
+  private fun rasterFailed(e: RuntimeException) {
+    Log.w(FluidMapLog, "strati raster del disegno: allineamento fallito, li rimetto da capo; ${FluidLogFailure.describe(e)}")
+  }
+
   companion object {
     /** L'attrito del lancio: quello di `exponentialDecay` a 1,5, che si ferma in circa mezzo secondo come Mappe. A occhio, 26/11/2026. */
     const val FlingFriction: Float = 1.5f
 
     /** Sotto questa velocita' (px/s) il dito si ferma senza lancio. */
     const val MinFlingVelocity: Float = 400f
+
+    /** FW-02 · Lo strato di terra, acqua e strade dello stile finto del disegno, in fondo a [FluidMapRasterStats.stack]. */
+    const val BaseLayer: String = "sketch:base"
+
+    /** FW-02 · Lo strato delle scritte dello stile finto del disegno: gli strati sotto le scritte gli stanno sotto. */
+    const val LabelsLayer: String = "sketch:labels"
   }
 }
 

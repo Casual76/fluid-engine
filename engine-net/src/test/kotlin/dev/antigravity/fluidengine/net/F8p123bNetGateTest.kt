@@ -15,7 +15,8 @@ import org.junit.Test
 
 /**
  * F8.123b (P-02, M-15) · Una domanda non fidata di Aria (il segno `FluidUntrusted` nel contesto) non apre la rete
- * dell'engine: ne' una lettura ne' un download partono, e il server non riceve niente.
+ * dell'engine: ne' una lettura (anche quella con i validatori, FW-10) ne' un download partono, e il server non riceve
+ * niente.
  */
 class F8p123bNetGateTest {
 
@@ -29,10 +30,12 @@ class F8p123bNetGateTest {
       withContext(untrustedMark(refused)) {
         assertTrue(runCatching { EngineHttp().readText(url) }.exceptionOrNull() is SecurityException)
         assertTrue(runCatching { EngineHttp().download(url, target) }.exceptionOrNull() is SecurityException)
+        // FW-10 · anche la lettura con i validatori.
+        assertTrue(runCatching { EngineHttp().get(url, ifNoneMatch = "\"v1\"") }.exceptionOrNull() is SecurityException)
       }
       assertEquals("il server non ha ricevuto niente", 0, server.requestCount)
       assertFalse(target.exists())
-      assertEquals(listOf("Network rete", "Network rete"), refused)
+      assertEquals(listOf("Network rete", "Network rete", "Network rete"), refused)
 
       // Fuori dal segno, come prima.
       assertEquals("""{"ok":true}""", EngineHttp().readText(url))

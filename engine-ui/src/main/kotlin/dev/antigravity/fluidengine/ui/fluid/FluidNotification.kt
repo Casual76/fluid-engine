@@ -26,9 +26,14 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -50,6 +55,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1417,6 +1423,31 @@ private fun Modifier.fluidNotificationShape(shape: Shape, scale: () -> Float, at
       layout(frame.width, height) { placeable.place(0, if (atBottom) height - placeable.height else 0) }
     }
 
+/**
+ * FY-57 · Vero mentre la tastiera (IME) sta salendo o scendendo: sia durante una corsa di piattaforma
+ * (`imeSourceBottomPx != imeTargetBottomPx`), sia sul fotogramma di un salto netto (`imeBottomPx != previousImeBottomPx`).
+ */
+internal fun fluidNotificationImeMoving(
+  imeBottomPx: Int,
+  previousImeBottomPx: Int,
+  imeSourceBottomPx: Int,
+  imeTargetBottomPx: Int,
+): Boolean = imeSourceBottomPx != imeTargetBottomPx || imeBottomPx != previousImeBottomPx
+
+/**
+ * FY-57 · Decide se [FluidNotificationCard] usa la molla lenta `animateContentSize` sulla variazione d'altezza:
+ * durante la salita/discesa IME o il cambio automatico esteso<->compatto (`compactChanged && !expanded`),
+ * l'altezza e la posizione si agganciano al fotogramma dell'IME senza rincorsa di ~0,5 s; quando l'IME e' fermo
+ * (es. apertura manuale della card) l'animazione morbida resta preservata.
+ */
+internal fun fluidNotificationShouldAnimateSize(
+  reducedMotion: Boolean,
+  expanded: Boolean,
+  compactChanged: Boolean,
+  imeMoving: Boolean,
+): Boolean = !reducedMotion && !imeMoving && !(compactChanged && !expanded)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FluidNotificationCard(
   notification: FluidNotification,
@@ -1489,7 +1520,11 @@ internal fun FluidNotificationCard(
   val scope = rememberCoroutineScope()
   val haptics = rememberFluidHaptics()
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-  val density = LocalDensity.current.density
+  val layoutDensity = LocalDensity.current
+  val density = layoutDensity.density
+  val imeBottomPx = WindowInsets.ime.getBottom(layoutDensity)
+  val imeSourceBottomPx = WindowInsets.imeAnimationSource.getBottom(layoutDensity)
+  val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(layoutDensity)
   // Per notifica: un'altra card, un altro dito. Lo stato non passa da una all'altra.
   val drag = flight?.drag ?: remember(notification.id, scope) { FluidNotificationDragState(scope) }
   SideEffect {
@@ -1509,6 +1544,21 @@ internal fun FluidNotificationCard(
   // F8.120 · Compatta su una riga solo una card in basso con un'azione in linea, chiusa: aperta a mano torna piena.
   val compact = bottomForm != null && compactWanted && !expanded && flight == null &&
     notification.inlineActions.isNotEmpty()
+  // FY-57 · Rileva moto IME e cambio automatico esteso<->compatto per agganciare posizione/altezza al frame IME.
+  var lastImeBottomPx by remember(notification.id) { mutableIntStateOf(imeBottomPx) }
+  var lastCompact by remember(notification.id) { mutableStateOf(compact) }
+  val imeMoving = fluidNotificationImeMoving(imeBottomPx, lastImeBottomPx, imeSourceBottomPx, imeTargetBottomPx)
+  val compactChanged = compact != lastCompact
+  SideEffect {
+    lastImeBottomPx = imeBottomPx
+    lastCompact = compact
+  }
+  val animateSize = fluidNotificationShouldAnimateSize(
+    reducedMotion = reducedMotion,
+    expanded = expanded,
+    compactChanged = compactChanged,
+    imeMoving = imeMoving,
+  )
 
   val contentFade = if (glassBackdrop != null && (visibilityAlpha != null || drag.thrown)) {
     Modifier.glassContentFade { drag.alpha * (visibilityAlpha?.value ?: 1f) }
@@ -1579,16 +1629,22 @@ internal fun FluidNotificationCard(
             // passato per una molla seguirebbe con un ritardo che si leggerebbe come elasticita'.
             .fluidNotificationStretch(atBottom) { drag.stretchPx }
             // L'apertura cambia l'altezza del contenitore, e il vetro la segue: e' layout, non scala.
-            // Critica, perche' un contenitore non rimbalza. Il ritaglio comprende i bordi della card,
-            // cosi' la crescita dei tasti non viene tagliata a filo.
-            .animateContentSize(
-              animationSpec = if (reducedMotion) snap() else FluidMotion.intSize(
-                dampingRatio = FluidMotion.DampingChrome,
-                stiffness = FluidMotion.ResponseStandard,
-              ),
-              // F8.106 · In basso la card si apre verso l'alto: il contenuto resta attaccato al bordo di sotto (le azioni in
-              // linea non spariscono dietro il ritaglio mentre cresce).
-              alignment = if (atBottom) Alignment.BottomStart else Alignment.TopStart,
+            // Critica, perche' un contenitore non rimbalza. FY-57: durante la salita/discesa IME o il cambio
+            // automatico esteso<->compatto si aggancia al fotogramma senza rincorsa di ~0,5 s.
+            .then(
+              if (animateSize) {
+                Modifier.animateContentSize(
+                  animationSpec = FluidMotion.intSize(
+                    dampingRatio = FluidMotion.DampingChrome,
+                    stiffness = FluidMotion.ResponseStandard,
+                  ),
+                  // F8.106 · In basso la card si apre verso l'alto: il contenuto resta attaccato al bordo di sotto (le azioni in
+                  // linea non spariscono dietro il ritaglio mentre cresce).
+                  alignment = if (atBottom) Alignment.BottomStart else Alignment.TopStart,
+                )
+              } else {
+                Modifier
+              },
             )
             // F8.120 · L'altezza naturale della forma composta, dentro la molla: all'host serve per decidere la forma.
             .then(

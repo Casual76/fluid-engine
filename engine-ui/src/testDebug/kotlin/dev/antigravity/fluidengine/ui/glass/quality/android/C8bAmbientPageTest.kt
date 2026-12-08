@@ -48,6 +48,11 @@ class C8bAmbientPageTest {
 
   private fun prepare() {
     val am = app.getSystemService(ActivityManager::class.java)!!
+    // R36 · La lettura del vetro usa l'heap vero di questa JVM (`heapFraction`, sopra 0,70 la memoria non e' piu'
+    // «ampia»). Dopo migliaia di prove nella stessa JVM i rifiuti non ancora raccolti la portano oltre, e il dispositivo
+    // finto pareva sotto pressione: la prova partiva gia' da Protetto. Si raccoglie prima di leggere, cosi' conta solo il
+    // vivo, come all'avvio di un processo vero.
+    System.gc()
     shadowOf(am).setIsLowRamDevice(false)
     shadowOf(am).setMemoryClass(512)
     shadowOf(am).setMemoryInfo(ActivityManager.MemoryInfo().apply {

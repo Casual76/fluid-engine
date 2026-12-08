@@ -24,25 +24,51 @@ internal class AiAssistImportInbox(private val clock: () -> Long) {
 
   private val transfers = HashMap<Key, Transfer>()
 
-  fun receive(callerPackage: String, chunk: Chunk, importer: AiAssistChatImporter): JsonObject {
+  /**
+   * R36 · P-30b · Un lucchetto per app (il pacchetto di chi importa): l'accoglienza di un filo intero ([receive]) e il
+   * «no» all'app ([revoke]) passano uno alla volta. Le app sono quelle della tabella: pochi oggetti, mai tolti.
+   */
+  private val owners = HashMap<String, Any>()
+
+  private fun owner(callerPackage: String): Any = synchronized(owners) { owners.getOrPut(callerPackage) { Any() } }
+
+  /**
+   * Un blocco di [callerPackage]. Quando il filo e' intero, R36 · P-30b: sotto il lucchetto dell'app si richiede
+   * [admitted] (la tabella e il «no», riletti adesso) e solo se vale lo si consegna a [importer]. Un «no» arrivato dopo
+   * il cancello dell'ingresso, mentre il filo si ricomponeva, lo lascia fuori (`not_authorized`, come all'ingresso).
+   */
+  fun receive(callerPackage: String, chunk: Chunk, importer: AiAssistChatImporter, admitted: () -> Boolean = { true }): JsonObject {
     val staged = synchronized(transfers) { stage(callerPackage, chunk) }
     if (staged is Staged.Reply) return staged.json
     val turns = (staged as Staged.Complete).turns
     if (!AiAssistImportProtocol.validDigest(chunk, turns)) {
       return response(chunk, Status.Rejected, error(AiAssistError.Failed, "invalid_chunk"))
     }
-    // L'archivio decide l'idempotenza in transazione anche se l'ack precedente si e' perso dopo il commit.
-    return try {
-      when (importer.saveComplete(callerPackage, chunk.header.copy(turns = turns))) {
-        AiAssistImportSave.Imported -> response(chunk, Status.Imported)
-        AiAssistImportSave.AlreadyImported -> response(chunk, Status.AlreadyImported)
-        AiAssistImportSave.Conflict -> response(chunk, Status.Rejected, error(AiAssistError.Failed, "conflict"))
+    return synchronized(owner(callerPackage)) {
+      if (!admitted()) return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.NotAuthorized))
+      // L'archivio decide l'idempotenza in transazione anche se l'ack precedente si e' perso dopo il commit.
+      try {
+        when (importer.saveComplete(callerPackage, chunk.header.copy(turns = turns))) {
+          AiAssistImportSave.Imported -> response(chunk, Status.Imported)
+          AiAssistImportSave.AlreadyImported -> response(chunk, Status.AlreadyImported)
+          AiAssistImportSave.Conflict -> response(chunk, Status.Rejected, error(AiAssistError.Failed, "conflict"))
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        response(chunk, Status.Incomplete, error(AiAssistError.Failed, "save_failed"))
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
-      response(chunk, Status.Incomplete, error(AiAssistError.Failed, "save_failed"))
     }
+  }
+
+  /**
+   * R36 · P-30b · Il «no» a [callerPackage]: [write] lo scrive con l'accoglienza dei suoi fili ferma (un salvataggio gia'
+   * cominciato finisce prima), poi si buttano i suoi blocchi in attesa. Da qui in poi [receive] non consegna piu' niente
+   * di quell'app all'archivio.
+   */
+  fun revoke(callerPackage: String, write: () -> Unit) = synchronized(owner(callerPackage)) {
+    write()
+    forget(callerPackage)
   }
 
   private fun stage(callerPackage: String, chunk: Chunk): Staged {

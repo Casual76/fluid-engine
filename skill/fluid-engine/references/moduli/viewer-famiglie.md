@@ -324,6 +324,24 @@ l'iteratore di Tesseract si liberano a ogni lettura (R1: prima ogni lettura con 
 **arm64-v8a e x86_64**: su un telefono a 32 bit il tasto non compare. Un'app può dare un altro riconoscitore con
 `FluidLiveText.recognizer` (per esempio ML Kit, se lo sceglie: la domanda è nel rapporto di F8.17).
 
+**La memoria nativa (R36 · MG-08).** Il Tesseract è uno per processo, su un filo suo: si carica alla prima lettura
+(circa 100 ms) e tiene in memoria nativa il modello e le sue tabelle, decine di MB fuori dallo heap di Java.
+`FluidTesseractRecognizer` è `AutoCloseable`: `release()` (e `close()`, che fa lo stesso) lo chiude (`TessBaseAPI.End()`)
+e lo libera. Si chiama da qualunque filo, anche dal principale, e non aspetta: la chiusura va in coda sul filo di
+Tesseract **dopo la lettura in corso**, mai a metà. Chiamata più volte o da più fili vale una volta. Il Tesseract è
+condiviso da tutti i riconoscitori, quindi liberarlo da uno vale per tutti, e **ognuno resta utilizzabile**: la lettura
+dopo lo ricarica da sé (altri 100 ms circa). Il posto giusto è l'`onTrimMemory` dell'app, o l'uscita da una pagina che
+leggeva molte immagini. La prova, col Tesseract vero: `Mg08TesseractReleaseTest` (liberato una volta sola anche se
+chiamato due volte, ricaricato alla lettura dopo con le stesse righe, `close()` e `use`, rilasci da tre fili mentre
+quattro letture girano senza romperne nessuna).
+
+```kotlin
+override fun onTrimMemory(level: Int) {
+  super.onTrimMemory(level)
+  if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) FluidTesseractRecognizer(this).release()
+}
+```
+
 **API.** `FluidLiveTextExtension` (trovata da sola); `FluidLiveText` (`recognizer`, `strings`, in inglese
 `FluidLiveTextStrings.english()` dalla F8.49, `enabled`, `straightenSheets`, `lastError` per i log dell'app (in Logcat solo il tipo dell'errore: il messaggio di un file che non si
 apre ha il percorso, R1), la memoria dei risultati; `read(context, key, findSheet = true) { foto }` legge

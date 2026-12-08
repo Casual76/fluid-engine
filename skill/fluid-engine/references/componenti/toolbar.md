@@ -378,6 +378,9 @@ Che cosa dichiara, e che cosa si vede:
 - **Il back della selezione**: con una selezione dichiarata il back esce dalla selezione e non dalla pagina, e l'indietro
   della pagina non c'è. Niente cambia finché il gesto indietro non è confermato (D1); un gesto annullato lascia tutto
   com'era. Dentro un host di pagine l'host tiene ferma la sostituzione della tab bar finché il gesto non è confermato.
+  **Solo la pagina davanti** (E-106, R36): una `FluidScreen` o una `FluidPageChrome` coperta in `FluidNavHost`, o su una
+  scheda non attiva di `FluidTabPages`, tiene la sua selezione ma non il back, che va alla pagina davanti
+  (`LocalFluidRouteFront`); tornata davanti, il back esce di nuovo dalla selezione.
 
 Le regole: una selezione sola per barra; nessuna `primary` o `confirm` fra le azioni in basso; un'azione distruttiva in una
 selezione in basso passa `placement = FluidToolbarPlacement.BottomBar` (il ruolo da solo la metterebbe in alto); un'azione

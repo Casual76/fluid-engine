@@ -181,7 +181,7 @@ object FluidShareInFiles {
   /**
    * F8.118 (E-87) · Scarta il singolo [file] di [copiesToReview] dopo la scelta della persona, o dopo che l'app ha
    * salvato e verificato altrove gli stessi byte. Vero se il pezzo è stato tolto o era già assente, falso se appartiene a
-   * un'altra cartella, è una copia attiva o verificata, o la rimozione non è riuscita. Lascia intatti gli altri file.
+   * un'altra cartella, è una copia attiva o già pubblicata, o la rimozione non è riuscita. Lascia intatti gli altri file.
    * Su `Dispatchers.IO`, senza cancellazione durante lo scarto.
    */
   suspend fun discardCopyToReview(folder: File, file: File): Boolean = withContext(Dispatchers.IO + NonCancellable) {

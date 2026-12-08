@@ -1,5 +1,10 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
@@ -188,6 +193,26 @@ class FluidEdgeOverscrollState(
   private var dimensionPx = 0f
   private var rawDistancePx = 0f
   private var holdingForRefresh = false
+  private var cachedHandler: Handler? = null
+  private var orphanRunnable: Runnable? = null
+  private var orphanToken: Int = 0
+
+  /**
+   * MG-02 · Stato opzionale di scorrimento del contenitore: se presente, il rientro da overscroll orfano
+   * (es. `SemanticsActions.ScrollByOffset` senza `onPostFling`) attende che lo scorrimento si fermi e poi rientra subito.
+   * R36 · `FluidScreen` lo imposta sempre (vedi `FluidScreenPointerGuard.scrollInProgress`): la lista che scorre **o** un
+   * dito ancora giu' sul suo contenitore, anche fermo e anche sopra una WebView. Senza, i ritardi fissi (160 ms, 1,2 s)
+   * facevano rientrare un pull-to-refresh tenuto col dito fermo.
+   */
+  internal var isScrollInProgress: (() -> Boolean)? = null
+
+  /**
+   * M-34 (R36) · Vero solo mentre un figlio annidato che scorre per conto suo (la pagina di `FluidWebContent`, vedi
+   * `ClosedWebView.nestedForwardClaim`) consegna un post-scroll in avanti e ha ancora strada sotto: allora il bordo in
+   * fondo non inghiotte il resto, che torna al figlio. Il bordo in cima (il pull-to-refresh) non cambia. Il figlio lo
+   * alza subito prima della consegna, che e' sincrona, e lo riabbassa subito dopo.
+   */
+  internal var nestedChildClaimsForward: Boolean = false
 
   /** Positive pushes content down (top edge), negative pushes it up (bottom edge). */
   var offsetPx by mutableFloatStateOf(0f)
@@ -220,7 +245,9 @@ class FluidEdgeOverscrollState(
       offset < 0f && available.y > 0f -> min(available.y, -offset)
       else -> return Offset.Zero
     }
+    cancelOrphanSettle()
     applyOffset(offset + consumedY)
+    if (offsetPx != 0f) scheduleOrphanSettle()
     return Offset(0f, consumedY)
   }
 
@@ -235,15 +262,26 @@ class FluidEdgeOverscrollState(
     if (source != NestedScrollSource.UserInput) return Offset.Zero
     val leftover = available.y
     if (leftover == 0f) return Offset.Zero
+    // M-34 (R36) · Il resto in avanti appartiene al figlio che lo rivendica: il bordo in fondo resta fermo.
+    if (leftover < 0f && nestedChildClaimsForward) return Offset.Zero
     // The top edge always gives: it is where a refresh is pulled from, whatever the page holds.
     // The bottom edge only exists once there is a bottom to reach.
     if (leftover < 0f && rawDistancePx <= 0f && !canScroll()) return Offset.Zero
+    cancelOrphanSettle()
     rawDistancePx += leftover
     offsetPx = signedRubberBandTranslation(rawDistancePx, dimensionPx)
+    scheduleOrphanSettle()
     return Offset(0f, leftover)
   }
 
+  override suspend fun onPreFling(available: Velocity): Velocity {
+    // Un fling vero (anche con velocita' zero al rilascio del dito) sta per consegnare il rientro a onPostFling.
+    cancelOrphanSettle()
+    return Velocity.Zero
+  }
+
   override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+    cancelOrphanSettle()
     val leftover = available.y
     if (holdingForRefresh) return Velocity(0f, leftover)
     val refresh = onRefresh
@@ -260,6 +298,7 @@ class FluidEdgeOverscrollState(
   /** Called when the work the gesture started has finished, so the opened space can close. */
   suspend fun endRefresh() {
     if (!holdingForRefresh) return
+    cancelOrphanSettle()
     holdingForRefresh = false
     settleTo(0f, velocityY = 0f)
   }
@@ -271,6 +310,7 @@ class FluidEdgeOverscrollState(
   }
 
   private suspend fun settleTo(target: Float, velocityY: Float) {
+    cancelOrphanSettle()
     if (offsetPx == target && velocityY == 0f) return
     if (reducedMotion || dimensionPx <= 0f) {
       offsetPx = target
@@ -291,5 +331,111 @@ class FluidEdgeOverscrollState(
     }
     offsetPx = target
     rawDistancePx = signedInverseRubberBandTranslation(target, dimensionPx)
+  }
+
+  private fun mainHandler(): Handler? {
+    cachedHandler?.let { return it }
+    val looper = runCatching { Looper.getMainLooper() }.getOrNull() ?: return null
+    return Handler(looper).also { cachedHandler = it }
+  }
+
+  private fun uptimeMillis(): Long =
+    runCatching { SystemClock.uptimeMillis() }.getOrElse { System.nanoTime() / 1_000_000L }
+
+  private fun cancelOrphanSettle() {
+    orphanToken++
+    val pending = orphanRunnable ?: return
+    orphanRunnable = null
+    cachedHandler?.removeCallbacks(pending)
+  }
+
+  /**
+   * MG-02 · Quando lo scorrimento arriva senza una fase di fling (es. `SemanticsActions.ScrollByOffset`,
+   * `performScrollToNode` o un gesto interrotto prima del rilascio), `onPostFling` non viene mai chiamato:
+   * schedula un rientro elastico a 0 dopo la quiete, subito annullato se arriva un nuovo evento di scroll o fling.
+   */
+  private fun scheduleOrphanSettle() {
+    cancelOrphanSettle()
+    if (holdingForRefresh || offsetPx == 0f) return
+    val handler = mainHandler() ?: return
+    val token = ++orphanToken
+    val activeScroll = isScrollInProgress
+    if (activeScroll != null) {
+      val poll = object : Runnable {
+        override fun run() {
+          if (token != orphanToken || holdingForRefresh || offsetPx == 0f) return
+          if (activeScroll()) {
+            orphanRunnable = this
+            handler.postDelayed(this, OrphanFrameMillis)
+          } else {
+            orphanRunnable = null
+            startOrphanSpring()
+          }
+        }
+      }
+      orphanRunnable = poll
+      handler.postDelayed(poll, OrphanFrameMillis)
+      return
+    }
+    val delayMs = if (offsetPx > 0f && onRefresh != null && refreshTriggerPx > 0f) {
+      RefreshOrphanSettleDelayMillis
+    } else {
+      OrphanSettleDelayMillis
+    }
+    val settle = Runnable {
+      if (token != orphanToken || holdingForRefresh || offsetPx == 0f) return@Runnable
+      orphanRunnable = null
+      startOrphanSpring()
+    }
+    orphanRunnable = settle
+    handler.postDelayed(settle, delayMs)
+  }
+
+  private fun startOrphanSpring() {
+    if (holdingForRefresh || offsetPx == 0f) {
+      cancelOrphanSettle()
+      return
+    }
+    if (reducedMotion || dimensionPx <= 0f) {
+      offsetPx = 0f
+      rawDistancePx = 0f
+      return
+    }
+    val handler = mainHandler() ?: return
+    val ceiling = dimensionPx
+    val animation = TargetBasedAnimation(
+      animationSpec = FluidMotion.pixels(FluidMotion.DampingChrome, FluidMotion.ResponseStandard),
+      typeConverter = Float.VectorConverter,
+      initialValue = offsetPx,
+      targetValue = 0f,
+      initialVelocity = 0f,
+    )
+    val startTimeMs = uptimeMillis()
+    val token = ++orphanToken
+    val step = object : Runnable {
+      override fun run() {
+        if (token != orphanToken || holdingForRefresh) return
+        val elapsedNanos = (uptimeMillis() - startTimeMs).coerceAtLeast(0L) * 1_000_000L
+        if (animation.isFinishedFromNanos(elapsedNanos)) {
+          offsetPx = 0f
+          rawDistancePx = 0f
+          orphanRunnable = null
+        } else {
+          val value = animation.getValueFromNanos(elapsedNanos).coerceIn(-ceiling, ceiling)
+          offsetPx = value
+          rawDistancePx = signedInverseRubberBandTranslation(value, dimensionPx)
+          orphanRunnable = this
+          handler.postDelayed(this, OrphanFrameMillis)
+        }
+      }
+    }
+    orphanRunnable = step
+    handler.postDelayed(step, OrphanFrameMillis)
+  }
+
+  private companion object {
+    const val OrphanSettleDelayMillis: Long = 160L
+    const val RefreshOrphanSettleDelayMillis: Long = 1_200L
+    const val OrphanFrameMillis: Long = 16L
   }
 }

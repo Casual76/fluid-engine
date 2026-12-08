@@ -116,6 +116,15 @@ import kotlin.math.roundToInt
 internal enum class AdaptiveForm { Bottom, Rail, Top, Sidebar, Sections }
 
 /**
+ * PS-03 (Pampa Sounds, R36) · La fascia in alto che la navigazione dice alla barra dell'host che la contiene
+ * (`FluidPageBarNavigation.topBand`): [pageBand] solo nella forma «tab bar in alto» ([AdaptiveForm.Top], da 1000 dp), dove la
+ * capsula sta sopra le pagine; zero nelle altre (il rail da 600 a 999 dp, anche col campo della ricerca in cima, e la barra
+ * laterale), dove la barra dell'host resta com'era. Pura.
+ */
+internal fun fluidNavigationBarTopBand(form: AdaptiveForm, pageBand: Dp): Dp =
+  if (form == AdaptiveForm.Top) pageBand.coerceAtLeast(0.dp) else 0.dp
+
+/**
  * La forma per una finestra larga [width]. Sotto i 600 dp sempre la pillola; da 600 dp, con [sections] (l'app ha dichiarato
  * una [FluidNavigationSidebar]), la barra laterale con le sezioni, a ogni larghezza (F8.81); se no il rail, e da 1000 dp la
  * tab bar in alto o la barra laterale in cui si apre.
@@ -777,8 +786,11 @@ fun FluidAdaptiveNavigation(
     // finisce la colonna e quanto copre la barra laterale aperta a mano, perché non ci passi sopra né col vetro né coi tocchi
     // (vedi FluidPageBarNavigation). Sotto i 600 dp (la pillola) niente.
     val pageBar = LocalFluidPageBar.current?.host
+    // PS-03 (R36): la stessa navigazione dice alla barra dell'host anche la sua fascia in alto, più sotto (dopo `pageBand`).
+    var navigationForBar: FluidPageBarNavigation? = null
     if (pageBar != null && items.isNotEmpty() && form != AdaptiveForm.Bottom) {
       val toBar = remember(pageBar) { FluidPageBarNavigation() }
+      navigationForBar = toBar
       toBar.column = remember(start, pxDensity) { { with(pxDensity) { start().toPx() } } }
       toBar.cover = remember(start, pxDensity, sideMotion, sectionsForm, sideKeys) {
         {
@@ -863,6 +875,13 @@ fun FluidAdaptiveNavigation(
     val fieldTop by remember(stage) { derivedStateOf { maxOf(band, edge.dp) } }
     val pageBand by remember(stage, pageField) {
       derivedStateOf { if (pageField) fieldTop + fieldHeight + edge.dp else band }
+    }
+    // PS-03 (Pampa Sounds, R36): le pagine qui dentro contano `pageBand` come la barra di stato (LocalFluidTopChromeBand,
+    // sotto); la loro barra in alto, se la disegna l'host fuori dalla navigazione, la riceve da qui. Scritta in composizione,
+    // come la registrazione della barra: la barra dell'host si compone dopo le pagine e la trova nello stesso fotogramma.
+    navigationForBar?.let {
+      val bandForBar = fluidNavigationBarTopBand(form, pageBand)
+      if (it.topBand != bandForBar) it.topBand = bandForBar
     }
     // F8.57: chi copre, arrivato fermo, allarga il contenuto (vedi AdaptiveFullScreen.settled); si torna stretti quando
     // nessuno copre più, a pagina già uscita.

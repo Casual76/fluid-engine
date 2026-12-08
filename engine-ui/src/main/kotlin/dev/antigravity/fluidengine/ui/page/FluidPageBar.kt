@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.text.TextStyle
@@ -332,6 +334,16 @@ internal class FluidPageBarSlot private constructor(
    */
   internal var navigation: FluidPageBarNavigation? by mutableStateOf(null)
 
+  /**
+   * E-105 (Pampa Archive, R36) · La barra dell'host ha **ceduto il titolo agganciato** di questa pagina: al suo posto, al
+   * centro della barra, c'è altro (la pillola di attività che l'host mette anche in una pagina senza `toolbar { }`, o un
+   * elemento `Principal` della barra dichiarata). Lo scrive la barra dell'host ([fluidBarTitleCeded]), lo legge in disegno
+   * il titolo grande della pagina (`FluidLargeTitle.standsAlone`), che allora resta lui, visibile, invece di lasciare il
+   * posto a una copia della barra che non c'è. Fino alla R36 la pagina lo deduceva dalla sola barra dichiarata: senza
+   * `toolbar { }` le due copie del titolo grande andavano a zero insieme.
+   */
+  internal var titleCeded: Boolean by mutableStateOf(false)
+
   internal fun add(source: FluidPageBarSource) {
     registrations += source
   }
@@ -599,7 +611,25 @@ internal class FluidPageBarNavigation {
    * della pagina. Letto in disegno, a ogni fotogramma della corsa.
    */
   var glass: () -> FluidPageBarGlass? by mutableStateOf({ null })
+
+  /**
+   * PS-03 (Pampa Sounds, R36) · La fascia in alto che la navigazione occupa sopra le pagine sotto la barra di stato
+   * (`LocalFluidTopChromeBand`: nella forma «tab bar in alto», da 1000 dp, la capsula con i suoi margini, 64 dp; col campo
+   * della ricerca in cima anche lui). Le `FluidScreen` dentro la navigazione la contano già (la loro lista comincia sotto la
+   * capsula), ma la loro barra la disegna l'host, che sta fuori dalla navigazione e non la vedeva: la riga dei tasti, il
+   * titolo agganciato e la striscia finivano sopra la pillola delle schede. La scrive la navigazione, in composizione; la
+   * legge la barra dell'host ([fluidPageBarTopBand]). Zero di serie e nelle altre forme.
+   */
+  var topBand: Dp by mutableStateOf(0.dp)
 }
+
+/**
+ * PS-03 · La fascia in alto che la barra dell'host lascia alla navigazione della pagina [page] (la pagina della barra):
+ * [FluidPageBarNavigation.topBand], o zero se la pagina non ha una navigazione dentro. Si somma alla barra di stato come
+ * `LocalFluidTopChromeBand` fa per una `FluidScreen` fuori da un host. Legge stato: va letta in composizione.
+ */
+internal fun fluidPageBarTopBand(registry: FluidPageBarRegistry, page: Any?): Dp =
+  page?.let { registry[it]?.navigation?.topBand }?.coerceAtLeast(0.dp) ?: 0.dp
 
 /**
  * F8.93 (M-104) · Dove sta il vetro della barra laterale aperta a mano, in px nelle coordinate della navigazione: [start] e

@@ -38,6 +38,7 @@ import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidScrollEdgeShade
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.LocalGlassPaintedPanel
 import dev.antigravity.fluidengine.ui.glass.field.glassPaintedPanelBody
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -55,6 +56,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -67,13 +69,24 @@ import org.robolectric.shadows.ShadowLog
 class F8p151TransparentBackgroundTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+  // R36 · Il registro dei fotogrammi si legge una volta per JVM (`GlassFrameDiagnostics.enabled`, pigro): se una classe
+  // prima di questa disegnava un vetro col registro spento, restava spento e la striscia non diceva il suo velo («Required
+  // value was null» secondo l'ordine delle classi). Come `FluidActivityBarStaysTest`, la prova lo accende per sé e poi lo
+  // rimette com'era.
+  private lateinit var frameLog: Lazy<Boolean>
+  private var previousFrameLog: Any? = null
+
   @Before fun start() {
     ShadowLog.setLoggable(FrameTag, Log.VERBOSE)
+    frameLog = ReflectionHelpers.getStaticField(GlassFrameDiagnostics::class.java, "enabled\$delegate")
+    previousFrameLog = ReflectionHelpers.getField(frameLog, "_value")
+    ReflectionHelpers.setField(frameLog, "_value", true)
     FluidGlassDiagnostics.resetForTesting()
     FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
   }
 
   @After fun stop() {
+    ReflectionHelpers.setField(frameLog, "_value", previousFrameLog)
     ShadowLog.setLoggable(FrameTag, Log.INFO)
     FluidGlassDiagnostics.resetForTesting()
   }

@@ -160,6 +160,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -171,6 +177,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import kotlin.math.floor
+import kotlin.math.ceil
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -1263,13 +1273,15 @@ internal fun FluidFloatingTabBarFromItems(
                     },
                     role = item.role,
                     onClick = onClick,
-                    title = { Text(item.label) },
+                    title = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
                 return@forEach
             }
             tab(
                 key = item.route,
-                title = { Text(item.label) },
+                // FT-02a (R36): una riga coi puntini, così una scritta che non ci sta nemmeno rimpicciolita finisce in «…»
+                // (FloatingTabLabelPolicy) invece di perdere una lettera per lato.
+                title = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 // Se è la scheda scelta: lo diceva già FluidTabBar, che adesso passa di qui. Sul glifo
                 // e non sulla scheda, che la barra costruisce da sé e che è un `clickable`: unisce la
                 // semantica dei figli alla propria. Le copie nascoste della riga (quella che la
@@ -1508,7 +1520,8 @@ private fun SharedTransitionScope.InlineBar(
     foldAlignment: Alignment.Horizontal,
     anchoredWidthPx: Int?,
 ) {
-    val inlineTab = scope.getInlineTab(selectedTabKey)
+    // ENG-NEW-03 (Pampa Mail, R36): la pillola ripiegata c'è sempre, anche quando la rotta scelta non è una scheda.
+    val inlineTab = fluidFoldedInlineTab(scope, selectedTabKey)
     val standaloneTab = scope.standaloneTab
     val tabs = scope.tabs
     val liveTabs by rememberUpdatedState(tabs)
@@ -1661,6 +1674,24 @@ private fun SharedTransitionScope.InlineBar(
         }
     }
 }
+
+/**
+ * ENG-NEW-03 (Pampa Mail, R36) · La scheda che la pillola ripiegata mostra: quella scelta ([FluidFloatingTabBarScopeImpl.getInlineTab],
+ * con l'ultima scelta e il ritorno dalla ricerca), e se nessuna regola la trova **la prima scheda** (non la ricerca). Fino
+ * alla R36 il «nessuna» lasciava la barra ripiegata senza la pillola: col tasto azione fermo in fondo (lo «Scrivi» di
+ * Mail) restava il solo tasto, che è esattamente quello che Mail ha visto scorrendo veloce 50.000 righe (la scheda scelta
+ * non riconosciuta, per esempio una rotta con argomenti e nessuna scelta precedente ricordata dalla barra appena
+ * ricomposta). Toccata, la pillola riapre la barra e basta (F8.75b): mostrarne una non sceglie niente. Null solo senza
+ * schede. Pura.
+ */
+internal fun fluidFoldedInlineTab(
+    scope: FluidFloatingTabBarScopeImpl,
+    selectedTabKey: Any?,
+    searching: Boolean = false,
+): FluidFloatingTabBarTab? =
+    scope.getInlineTab(selectedTabKey, searching)
+        ?: scope.tabs.firstOrNull { it.role != FluidTabRole.Search }
+        ?: scope.tabs.firstOrNull()
 
 /** Il centro di una cella è il suo indice intero, anche quando il primo indice è a destra. */
 internal fun tabBarSlot(x: Float, width: Float, start: Float, cell: Float, count: Int, ltr: Boolean): Float {
@@ -1959,7 +1990,9 @@ private fun TabBarFlightInk(
     // dell'arrivo: dieci strati (glifi e titoli) composti o smontati proprio nei due fotogrammi più cari del viaggio. Al
     // PC (`M5FoldTraceTest`) il fotogramma dell'arrivo era il più caro di tutta la piega (12,8 ms contro ~1 ms dei
     // vicini), e sul telefono cade sull'ultimo pezzo del movimento: «ha uno scatto e salta un pezzo».
-    val kept = scope.getInlineTab(selected, searching) ?: return
+    // ENG-NEW-03 (R36, review): lo stesso ripiego della pillola ripiegata, così nella piega l'inchiostro in volo ha sempre
+    // la sua scheda e la pillola non arriva senza icona.
+    val kept = fluidFoldedInlineTab(scope, selected, searching) ?: return
     val tabs = scope.tabs
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val ordinary = floatingBarContentColor(LocalContentColor.current, MaterialTheme.colorScheme)
@@ -2521,6 +2554,11 @@ private fun SharedTransitionScope.ExpandedBar(
     var barWidthPx by remember { mutableIntStateOf(0) }
     var circleWidthPx by remember { mutableIntStateOf(0) }
     val tabsCount = scope.tabs.size
+    // FT-02a (R36): con la scritta grande lo slot di una scheda cresce con lei, dove la barra ha posto ([fluidTabSlotWidth]).
+    val tabLabelStyle = FluidFloatingTabBarDefaults.labelStyle()
+    val tabLabelFontDp = with(density) {
+        if (tabLabelStyle.fontSize.isSp) tabLabelStyle.fontSize.toDp().value else FluidMetrics.TabBarLabelSize.value
+    }
     // The circle is optional, and for a long time this line behaved as though it were not:
     // requiring `circleWidthPx > 0` meant a bar with no standalone tab never fitted its tabs at
     // all. Five tabs at the full 88 dp come to 448 dp, a phone gives the bar about 383 dp, and a
@@ -2536,9 +2574,13 @@ private fun SharedTransitionScope.ExpandedBar(
             inset = sizes.tabBarContentPadding.calculateStartPadding(layoutDirection) +
                 sizes.tabBarContentPadding.calculateEndPadding(layoutDirection),
             tabsCount = tabsCount,
-            preferred = if (standaloneTab != null && standaloneTab.role != FluidTabRole.Standard)
-                maxOf(sizes.tabWidth, (sizes.barHeight * 5.23f - sizes.tabBarContentPadding.calculateStartPadding(layoutDirection) -
-                    sizes.tabBarContentPadding.calculateEndPadding(layoutDirection)) / tabsCount.coerceAtLeast(1)) else sizes.tabWidth,
+            preferred = fluidTabSlotWidth(
+                if (standaloneTab != null && standaloneTab.role != FluidTabRole.Standard)
+                    maxOf(sizes.tabWidth, (sizes.barHeight * 5.23f - sizes.tabBarContentPadding.calculateStartPadding(layoutDirection) -
+                        sizes.tabBarContentPadding.calculateEndPadding(layoutDirection)) / tabsCount.coerceAtLeast(1)) else sizes.tabWidth,
+                tabLabelFontDp,
+                tabWidth = sizes.tabWidth,
+            ),
         )
         if (fitted != sizes.tabWidth) sizes.copy(tabWidth = fitted) else sizes
     }
@@ -4519,19 +4561,46 @@ private fun Tab(
  * scaled down to the width it has. Down to [MinLabelScale]; past that the word is simply too long
  * to be a tab label and it gets cut, which is the honest outcome and the rare one. The height that
  * comes out is always one line's, whatever the text, so nothing here can move the bar.
+ *
+ * FT-02a (Fluid Transit, R36) · Two things that only showed with large text, both fixed in [FloatingTabLabelPolicy]:
+ *  - **the cut is at the end, not in the middle.** Past [MinLabelScale] the label used to be laid out at its full one-line
+ *    width and centred under the tab's clip, so «Impostazioni» lost a letter on each side and read «mpostazio». Now it is
+ *    measured again at the width that, scaled, fills the slot: a label written as the engine writes it (`maxLines = 1`,
+ *    ellipsis) ends in «…», and any other keeps its beginning;
+ *  - **the bar is as tall as the label it shows.** The bar sizes itself with `IntrinsicSize.Max`, and the intrinsic pass
+ *    of the plain `Layout` measured the label with a placeholder width (32767 px), so every label came out at
+ *    [MinLabelScale] there and at full size in the real pass: «Mappa» and «Oggi» at 200% were a quarter taller than the
+ *    pill made room for, and their descenders were cut flat. The intrinsic height now uses the same scale as the measure.
  */
 @Composable
 internal fun FloatingTabLabel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val free = Constraints(maxHeight = constraints.maxHeight)
-        val placeables = measurables.map { it.measure(free) }
-        if (placeables.isEmpty()) return@Layout layout(0, 0) {}
-        val wanted = placeables.maxOf { it.width }
+    Layout(content = content, modifier = modifier, measurePolicy = FloatingTabLabelPolicy)
+}
+
+/** The measure of [FloatingTabLabel]: one line, scaled down to [MinLabelScale], then cut at the end (FT-02a). */
+internal object FloatingTabLabelPolicy : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        if (measurables.isEmpty()) return layout(0, 0) {}
+        // The width the label wants on one line, asked before measuring: a measurable is measured once.
+        val wanted = measurables.maxOf { it.maxIntrinsicWidth(constraints.maxHeight) }
         val room = constraints.maxWidth
         val scale = labelScale(wanted = wanted, room = room)
-        val width = minOf(room, (wanted * scale).fastRoundToInt())
+        // FT-02a (review): the height the cell gives is the label's height *after* the scale (that is what the intrinsic
+        // pass reported). The text is measured before it, so it gets that height divided by the scale: whole, never cut at
+        // the bottom and then shrunk.
+        val unscaled = floatingTabLabelUnscaledMaxHeight(constraints.maxHeight, scale)
+        val fit = floatingTabLabelFitWidth(wanted = wanted, room = room)
+        val childConstraints = if (fit == null) {
+            Constraints(maxHeight = unscaled)
+        } else {
+            // One line's height, so a label that is not written with `maxLines = 1` cannot wrap and grow the bar.
+            val line = measurables.maxOf { it.maxIntrinsicHeight(Constraints.Infinity) }
+            Constraints(maxWidth = fit, maxHeight = minOf(line, unscaled))
+        }
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val width = minOf(room, (placeables.maxOf { it.width } * scale).fastRoundToInt())
         val height = (placeables.maxOf { it.height } * scale).fastRoundToInt()
-        layout(width, height) {
+        return layout(width, height) {
             placeables.forEach { placeable ->
                 placeable.placeWithLayer(
                     x = (width - placeable.width) / 2,
@@ -4543,7 +4612,47 @@ internal fun FloatingTabLabel(modifier: Modifier = Modifier, content: @Composabl
             }
         }
     }
+
+    // FT-02a: the row of the bar asks these (`IntrinsicSize.Max`). Left to the default, the label was measured with a
+    // placeholder width of 32767 px and always came out at [MinLabelScale]: the row was a quarter of a line too short.
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        labelIntrinsicHeight(measurables, width)
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        labelIntrinsicHeight(measurables, width)
+
+    private fun labelIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        if (measurables.isEmpty()) return 0
+        val wanted = measurables.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val natural = measurables.maxOf { it.maxIntrinsicHeight(Constraints.Infinity) }
+        return floatingTabLabelIntrinsicHeight(naturalHeight = natural, wanted = wanted, width = width)
+    }
 }
+
+/**
+ * FT-02a · The width a label is measured at again when it does not fit [room] even at [MinLabelScale]: the width that,
+ * scaled by [MinLabelScale], fills [room] (the label then ends in an ellipsis instead of being cut on both sides). Null
+ * when it fits as it is. Pure.
+ */
+internal fun floatingTabLabelFitWidth(wanted: Int, room: Int): Int? =
+    if (room <= 0 || room >= Constraints.Infinity || wanted * MinLabelScale <= room) null
+    else floor(room / MinLabelScale).toInt().coerceAtLeast(1)
+
+/**
+ * FT-02a (review) · The height a label may take **before** it is scaled by [scale], when the cell gives it [maxHeight]
+ * after the scale: [maxHeight] / [scale], rounded up so a label whose scaled height was rounded down is not cut by a pixel.
+ * Unbounded stays unbounded. Pure.
+ */
+internal fun floatingTabLabelUnscaledMaxHeight(maxHeight: Int, scale: Float): Int =
+    if (maxHeight >= Constraints.Infinity || scale >= 1f || scale <= 0f) maxHeight
+    else ceil(maxHeight / scale).toInt().coerceAtMost(Constraints.Infinity - 1)
+
+/**
+ * FT-02a · The intrinsic height of a label [naturalHeight] high that wants [wanted] px on one line, in a slot [width] px
+ * wide: the same scale the measure takes ([labelScale]), so the bar that sizes itself on it holds the whole label. Pure.
+ */
+internal fun floatingTabLabelIntrinsicHeight(naturalHeight: Int, wanted: Int, width: Int): Int =
+    (naturalHeight * labelScale(wanted = wanted, room = width)).fastRoundToInt()
 
 /**
  * Two reasons to hold a capture, as one lambda the draw phase can ask.
@@ -4558,6 +4667,54 @@ private fun rememberFrozenOr(base: () -> Boolean, extra: State<Boolean>): () -> 
 
 /** How far a label may be shrunk to stay on one line before it is cut instead. */
 internal const val MinLabelScale = 0.75f
+
+/**
+ * FT-02a (R36) · Fin dove la scritta delle schede segue il testo dell'accessibilità: una volta e mezza la sua misura
+ * ([FluidMetrics.TabBarLabelSize], 11 → 16,5 dp). Oltre resta lì, come le scritte di `UITabBar`; il resto della pagina
+ * cresce come vuole l'utente.
+ */
+internal const val FluidTabLabelMaxScale = 1.5f
+
+/** FT-02a · L'interlinea minima della scritta, in taglie: i discendenti di «p» e «g» stanno sempre nella riga. */
+internal const val FluidTabLabelMinLineRatio = 1.25f
+
+/**
+ * FT-02a · La taglia e l'interlinea della scritta delle schede, in dp, da quelle che chiede il testo dell'accessibilità
+ * ([fontDp], [lineDp]): al più [FluidTabLabelMaxScale] volte quelle di serie, e l'interlinea mai sotto
+ * [FluidTabLabelMinLineRatio] volte la taglia. A `fontScale` 1 (11 e 14 dp) le stesse. Pura.
+ */
+internal fun fluidTabLabelSizeDp(fontDp: Float, lineDp: Float): Pair<Float, Float> =
+    minOf(fontDp, FluidMetrics.TabBarLabelSize.value * FluidTabLabelMaxScale).let { font ->
+        font to maxOf(minOf(lineDp, FluidMetrics.TabBarLabelLineHeight.value * FluidTabLabelMaxScale), font * FluidTabLabelMinLineRatio)
+    }
+
+/** FT-02a · [FluidFloatingTabBarDefaults.labelStyle] con [fluidTabLabelSizeDp]: [base] com'è se non cambia niente. Pura. */
+internal fun fluidTabLabelStyle(base: TextStyle, density: Density): TextStyle {
+    if (!base.fontSize.isSp || !base.lineHeight.isSp) return base
+    val fontDp = with(density) { base.fontSize.toDp().value }
+    val lineDp = with(density) { base.lineHeight.toDp().value }
+    val (font, line) = fluidTabLabelSizeDp(fontDp, lineDp)
+    if (font == fontDp && line == lineDp) return base
+    return with(density) { base.copy(fontSize = font.dp.toSp(), lineHeight = line.dp.toSp()) }
+}
+
+/**
+ * FT-02a · La larghezza di una scheda aperta con la scritta grande [labelFontDp] (dp): [preferred] cresce con la scritta,
+ * fino a [FluidTabLabelMaxScale] volte, così su uno schermo largo (il Tab S9 al 200%) «Impostazioni» ci sta intera.
+ * Resta un tetto: [fittedTabWidth] la stringe dove la barra non ha posto. A `fontScale` 1, [preferred]. Pura.
+ *
+ * Il tetto è [tabWidth] (la scheda della barra, 88 dp di serie) per [FluidTabLabelMaxScale], 132 dp, anche quando
+ * [preferred] parte più largo di lei (tre schede col tondo della ricerca, 105 dp): lì la scheda cresce fino al tetto e
+ * non oltre, e non scende mai sotto [preferred].
+ */
+internal fun fluidTabSlotWidth(preferred: Dp, labelFontDp: Float, tabWidth: Dp = preferred): Dp =
+    maxOf(
+        preferred,
+        minOf(
+            preferred * (labelFontDp / FluidMetrics.TabBarLabelSize.value).coerceIn(1f, FluidTabLabelMaxScale),
+            tabWidth * FluidTabLabelMaxScale,
+        ),
+    )
 
 /**
  * Quanto inchiostro hanno le icone delle schede non scelte: tutto, dalla 4.0. Erano al 60%: R6 ha misurato 4,8:1 di
@@ -5252,13 +5409,22 @@ object FluidFloatingTabBarDefaults {
      *
      * Only the size and the weight are imposed. A caller that sets a colour on its own `Text`
      * still wins, because the colour is the one thing a tab bar's owner legitimately varies.
+     *
+     * FT-02a (R36) · Con il testo dell'accessibilità la scritta cresce fino a [FluidTabLabelMaxScale] volte (16,5 dp su
+     * 21 di interlinea) e lì si ferma, come le scritte della tab bar di iOS, che non seguono il testo grande oltre la loro
+     * misura: al 200% «Impostazioni» non ci stava in nessuna scheda e la barra cresceva per una parola tagliata. A
+     * `fontScale` 1 è quella di sempre.
      */
     @Composable
-    fun labelStyle(): TextStyle = MaterialTheme.typography.labelMedium.copy(
-        fontSize = FluidMetrics.TabBarLabelSize,
-        lineHeight = FluidMetrics.TabBarLabelLineHeight,
-        textAlign = TextAlign.Center,
-    )
+    fun labelStyle(): TextStyle {
+        val base = MaterialTheme.typography.labelMedium.copy(
+            fontSize = FluidMetrics.TabBarLabelSize,
+            lineHeight = FluidMetrics.TabBarLabelLineHeight,
+            textAlign = TextAlign.Center,
+        )
+        val density = LocalDensity.current
+        return remember(base, density) { fluidTabLabelStyle(base, density) }
+    }
 
     /**
      * Creates a [FluidFloatingTabBarElevations] that represents the default elevations used in a [FluidFloatingTabBar].

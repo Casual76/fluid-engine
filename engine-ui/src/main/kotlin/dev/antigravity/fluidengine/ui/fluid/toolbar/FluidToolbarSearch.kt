@@ -177,6 +177,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailing
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchIcon
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchImeAction
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchSubmit
+import dev.antigravity.fluidengine.ui.fluid.fluidSearchCloseKey
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchCanSend
 import dev.antigravity.fluidengine.ui.fluid.SearchCounter
 import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowUp
@@ -2006,8 +2007,9 @@ private fun ToolbarSearchTrailingKey(
   val actionSize = FluidSearchFieldDefaults.ActionSize
   val trailing = spec.trailing
   when (face) {
+    // M-144 (R36): la ✕ lo dice all'app (`onCloseClick`) prima di chiudere; la tastiera, Indietro e l'invio no.
     ToolbarSearchKeyFace.Close ->
-      if (active) FluidCapsuleAction(FluidIcons.Close, closeLabel, close, size = actionSize, tint = ink)
+      if (active) FluidCapsuleAction(FluidIcons.Close, closeLabel, { fluidSearchCloseKey(spec, close) }, size = actionSize, tint = ink)
       else Box(Modifier.size(actionSize), contentAlignment = Alignment.Center) {
         FluidIcon(FluidIcons.Close, null, size = FluidSearchFieldDefaults.CommandIconSize, tint = ink)
       }
@@ -2426,7 +2428,8 @@ private fun FluidToolbarPrincipalSearch(
             if (active) {
               if (fluidSearchCanSend(spec)) SearchSendButton(SearchLabels.send, onClick = { fluidSearchSubmit(spec) { close() } })
               else FluidCapsuleAction(
-                icon = FluidIcons.Close, contentDescription = SearchLabels.close, onClick = { close() },
+                // M-144 (R36): la ✕, e solo lei, lo dice all'app prima di chiudere.
+                icon = FluidIcons.Close, contentDescription = SearchLabels.close, onClick = { fluidSearchCloseKey(spec) { close() } },
                 size = FluidSearchFieldDefaults.ActionSize,
               )
             }

@@ -35,6 +35,9 @@ I limiti di testo sono in unità UTF-16. I testi contengono almeno un carattere 
 | `weather/now` | `place` 120, `condition` 80, `conditionCode`, `temperatureC` −100…70 °C, `observedAt` ora | `feelsLikeC` −100…70 °C, `rainProbability` intero 0…100 % | FluidWeather `adesso` |
 | `weather/hours` | `place` 120, `hours` da 2 a 24 con `time` ora, `conditionCode`, `temperatureC` −100…70 °C | Nelle ore, `rainProbability` intero 0…100 % | FluidWeather `previsione_oraria` e il dettaglio di `pioggia_prossime_ore` |
 | `weather/alert` | `place` 120, `event` 160, `severity` fra `minor`, `moderate`, `severe`, `extreme`, `source` 120 | `from` e `to` data e ora con offset, `area` 160 | FluidWeather `allerte_ufficiali` |
+| `weather/window` | `place` 120, `activity` 80, `date` data, `from` e `to` ora. Nello stesso giorno `from` viene prima di `to` | `endDate` data, non prima di `date`, per una finestra che passa la mezzanotte. `condition` 80, `conditionCode`, `temperatureC` −100…70 °C, `rainProbability` intero 0…100 %, `note` 160 | FluidWeather, i «Momenti»: la finestra migliore per un'attività |
+| `weather/trip` | `legs` da 2 a 12 tappe nell'ordine del viaggio, con `place` 120, `time` ora di passaggio, `conditionCode` | `title` 120, `date` data di partenza. Nelle tappe, `condition` 80, `temperatureC` −100…70 °C, `rainProbability` intero 0…100 % | FluidWeather, il meteo lungo un viaggio |
+| `weather/nowcast` | `place` 120, `from` ora del primo valore, `stepMinutes` intero 1…15, `rainMmH` da 2 a 180 intensità 0…500 mm/h. In tutto al più tre ore: `stepMinutes` × (valori − 1) ≤ 180 | `summary` 160 | FluidWeather, la pioggia minuto per minuto di `pioggia_prossime_ore` |
 | `school/grade` | `subject` 120, `date` data, `valueLabel` 24 | `numericValue` 0…10, `description` 240, `kind` fra `written`, `oral`, `practical`, `other`, `countsInAverage` booleano | ClasseViva `registro_dati`, voti numerici e peso effettivo |
 | `school/average` | `subject` 120, `average` 0…10 | `period` 60, `gradesCount` intero 0…20.000 | ClasseViva `registro_dati`, media ponderata delle righe filtrate e conteggio dei voti numerici |
 | `school/agenda` | `date` data, `items` da 1 a 12 con `title` 160, `kind` fra `homework`, `test`, `event`, `other` | Nelle voci, `subject` 120, `time` ora | ClasseViva `registro_dati`, agenda |
@@ -51,6 +54,7 @@ I limiti di testo sono in unità UTF-16. I testi contengono almeno un carattere 
 | `places/place` | `name` 120, `latitude` −90…90, `longitude` −180…180, coordinate in gradi | `region` 120 | FluidWeather `cerca_luogo` e `WeatherPlaceResolver`, valori prima dell'arrotondamento per il testo |
 | `file/converted` | `name` 255, `format` 40 | `sizeBytes` intero 0…2⁵³−1, `operationId` 120 | Converter `converti_file` fornisce nome, formato, dimensione e id conversione |
 | `store/app` | `name` 120, `packageName` fino a 255 con almeno due segmenti Android, `version` 64 | `channel` fra `stable` e `beta`, `status` fra `installed`, `update_available`, `downloading`, `installing`, `failed`, `not_installed`, `progress` 0…100 %, `state` 120 | Pampa Store `app` e `installa`. Il pacchetto identifica l'icona nel catalogo. La percentuale si usa quando il gestore fornisce l'avanzamento |
+| `gallery/media` | `name` 255, `kind` fra `photo` e `video` | `takenAt` data e ora con offset, `width` e `height` interi 1…100.000 px, `durationMs` intero 1…86.400.000 solo con `video`, `place` 120, `album` 160, `favorite` booleano, `sizeBytes` intero 0…2⁵³−1 | MyCloud Gallery, la foto o il video trovati dai suoi strumenti. L'anteprima arriva fra le parti del risultato, mai come indirizzo remoto nella scheda |
 
 Una proposta delle viste precedenti può omettere i campi aggiunti da F8.124b. Per una vista meteo nuova con `conditionCode` obbligatorio, se manca una condizione riconosciuta resta il testo. Vale lo stesso se per la playlist manca il conteggio.
 
@@ -62,6 +66,12 @@ Per estendere l'elenco, aggiungi il nome esatto dell'host di immagini ad `artwor
 
 ## Apertura al tocco
 
-Per `bus/departures` è ammesso `fluidtransit://stop/<hash>`, con hash esadecimale minuscolo da 1 a 16 cifre. È la forma canonica F8.12 della pagina fermata. Per le altre viste della versione 1 si omette `open` in attesa di una destinazione verificata. Quando l'indirizzo è presente e la scheda è valida, l'app che disegna dirige il tocco al pacchetto previsto. L'app che riceve l'indirizzo controlla l'accesso e risolve la pagina come per gli altri ingressi F8.12.
+Per `bus/departures` è ammesso `fluidtransit://stop/<hash>`, con hash esadecimale minuscolo da 1 a 16 cifre. È la forma canonica F8.12 della pagina fermata.
+
+Per tutte le viste `weather/*` (R36) è ammesso l'indirizzo canonico F8.12 di FluidWeather, `fluidweather://open/<id>` con `?placeId=<n>` facoltativo. `<id>` è una di queste pagine, in minuscolo: `home`, `nowcast`, `hourly`, `daily`, `precipitation`, `pressure`, `air-quality`, `sun`, `moon`, `details`, `radar`, `benchmark`, `report`, `settings`, `settings-ai`, `settings-engine`. L'unica interrogazione ammessa è `placeId`, un intero positivo che sta in un `Long`, scritto in cifre senza zeri davanti. Si rifiutano altri schemi e host, percorsi diversi, altre chiavi, frammenti, credenziali, porte, codifiche percentuali e spazi.
+
+Per `gallery/media` (R36) è ammesso `mycloudgallery://media/<id>`. `<id>` ha da 1 a 128 caratteri fra lettere ASCII, cifre, `-` e `_`, con un punto solo fra due di questi: `IMG_2041.jpg` sì, `..`, `.nascosto` e `nome.` no. Niente barre, spazi, codifiche percentuali, interrogazioni o frammenti.
+
+Per le altre viste della versione 1 si omette `open` in attesa di una destinazione verificata. Quando l'indirizzo è presente e la scheda è valida, l'app che disegna dirige il tocco al pacchetto previsto. L'app che riceve l'indirizzo controlla l'accesso e risolve la pagina come per gli altri ingressi F8.12.
 
 I riferimenti alle fonti continuano a stare in `ToolEntityRef` e `ToolSourceRef`. I file si consegnano attraverso le parti del risultato. Per l'icona Store si usa il pacchetto per localizzarla nel catalogo.

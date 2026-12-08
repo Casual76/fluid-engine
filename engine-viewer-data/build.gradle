@@ -66,9 +66,10 @@ dependencies {
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   // F6C.20: le prove di «•••» aprono il menu e scelgono le voci nel visore vero (la versione dal BOM di engine-ui).
   testImplementation 'androidx.compose.ui:ui-test-junit4'
-  // R5 · C1: l'attività delle prove Compose nel manifesto di debug, come in engine-viewer-archive: la prova della mail si
-  // rifà con `ActivityScenario.recreate()`, la ricreazione vera.
-  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+  // R5 · C1: l'attività delle prove Compose nel manifesto delle prove, come in engine-viewer-archive: la prova della mail
+  // si rifà con `ActivityScenario.recreate()`, la ricreazione vera. R36 · MG-03: `testImplementation`, mai nell'APK di
+  // debug di un'app.
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
 
   // Solo per :engine-viewer-data:connectedDebugAndroidTest, mai in un'app.
   androidTestImplementation 'androidx.test:runner:1.7.0'

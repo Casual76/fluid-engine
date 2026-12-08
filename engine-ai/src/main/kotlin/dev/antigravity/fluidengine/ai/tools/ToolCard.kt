@@ -13,7 +13,9 @@ import kotlinx.serialization.json.booleanOrNull
 
 /**
  * Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version].
- * [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista.
+ * [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista: `fluidtransit://stop/<hash>` per le
+ * partenze del bus; R36 (FW-05) `fluidweather://open/<id>[?placeId=<n>]` per le viste meteo; R36 (MG-09)
+ * `mycloudgallery://media/<id>` per la foto di MyCloud Gallery. Solo nella forma esatta, senza altro.
  */
 data class ToolCard(
   val domain: String,
@@ -27,9 +29,7 @@ data class ToolCard(
     if (version != 1) return false
     val key = domain to view
     if (cardFields[key]?.invoke(fields) != true) return false
-    return open == null || (
-      key == busDepartures && open.length <= 36 && transitStop.matches(open)
-    )
+    return open == null || opens(key, open)
   }
 
   /** Restituisce la scheda valida da mostrare, con l'eventuale copertina fuori regola omessa. */
@@ -53,8 +53,41 @@ private typealias FieldCheck = (JsonElement) -> Boolean
 private val busDepartures = "bus" to "departures"
 private val musicTrack = "music" to "track"
 private val musicQueue = "music" to "queue"
+private val galleryMedia = "gallery" to "media"
 private val artworkHosts = setOf("i.scdn.co", "mosaic.scdn.co")
 private val transitStop = Regex("fluidtransit://stop/[0-9a-f]{1,16}")
+
+/**
+ * R36 · FW-05 · L'indirizzo canonico F8.12 di FluidWeather: schema e host fissi, una delle sue pagine in minuscolo, e al
+ * piu' `placeId` con un intero positivo scritto senza zeri davanti (che stia in un `Long` lo controlla [opens]). Niente
+ * altre chiavi, frammenti, credenziali, porte o codifiche: il confronto e' sul testo intero.
+ */
+private val weatherPage = Regex(
+  "fluidweather://open/(?:home|nowcast|hourly|daily|precipitation|pressure|air-quality|sun|moon|details|radar|benchmark" +
+    "|report|settings|settings-ai|settings-engine)(?:\\?placeId=([1-9][0-9]{0,18}))?",
+)
+private const val WEATHER_OPEN_MAX = 64
+
+/**
+ * R36 · MG-09 · L'indirizzo di una foto o di un video di MyCloud Gallery: lettere ASCII, cifre, `-` e `_`, con un punto
+ * solo fra due di questi (niente `.`, `..`, punti in testa o in coda), niente barre, spazi o codifiche percentuali.
+ */
+private val galleryItem = Regex("mycloudgallery://media/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*")
+private const val GALLERY_PREFIX = "mycloudgallery://media/"
+private const val GALLERY_ID_MAX = 128
+
+/** I minuti coperti al piu' dalla pioggia minuto per minuto (`weather/nowcast`): tre ore. */
+private const val NOWCAST_SPAN_MINUTES = 180L
+
+/** L'indirizzo [open] e' ammesso per la vista [key]? Ogni vista ha la sua destinazione, nella sua forma esatta. */
+private fun opens(key: Pair<String, String>, open: String): Boolean = when {
+  key == busDepartures -> open.length <= 36 && transitStop.matches(open)
+  // R36 · FW-05: tutte le viste meteo aprono la pagina di FluidWeather.
+  key.first == "weather" -> open.length <= WEATHER_OPEN_MAX &&
+    weatherPage.matchEntire(open)?.groupValues?.get(1)?.let { place -> place.isEmpty() || place.toLongOrNull() != null } == true
+  key == galleryMedia -> open.length <= GALLERY_PREFIX.length + GALLERY_ID_MAX && galleryItem.matches(open)
+  else -> false
+}
 private val datePattern = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private val timePattern = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 private val timestampPattern =
@@ -148,6 +181,32 @@ private val cardFields: Map<Pair<String, String>, FieldCheck> = mapOf(
       "severity" to oneOf("minor", "moderate", "severe", "extreme"), "source" to text(120)),
     optional = mapOf("from" to timestamp, "to" to timestamp, "area" to text(160)),
   ),
+  // R36 · FW-06 · La finestra per un'attivita' (i «Momenti» di FluidWeather): da `from` a `to` del giorno `date`, o fino a
+  // `endDate` quando passa la mezzanotte.
+  ("weather" to "window") to objectFields(
+    required = mapOf("place" to place, "activity" to text(80), "date" to date, "from" to time, "to" to time),
+    optional = mapOf("endDate" to date, "condition" to condition, "conditionCode" to conditionCode,
+      "temperatureC" to temperature, "rainProbability" to rainProbability, "note" to text(160)),
+    consistent = ::orderedWindow,
+  ),
+  // R36 · FW-06 · Il meteo lungo un viaggio: le tappe nell'ordine del percorso, con l'ora di passaggio e la condizione.
+  ("weather" to "trip") to objectFields(
+    required = mapOf("legs" to items(2..12, objectFields(
+      required = mapOf("place" to place, "time" to time, "conditionCode" to conditionCode),
+      optional = mapOf("condition" to condition, "temperatureC" to temperature, "rainProbability" to rainProbability),
+    ))),
+    optional = mapOf("title" to text(120), "date" to date),
+  ),
+  // R36 · FW-06 · La pioggia minuto per minuto: le intensita' in mm/h ogni `stepMinutes` da `from`, al piu' tre ore.
+  ("weather" to "nowcast") to objectFields(
+    required = mapOf("place" to place, "from" to time, "stepMinutes" to integer(1L..15L),
+      "rainMmH" to items(2..180, decimal(0, 500))),
+    optional = mapOf("summary" to text(160)),
+    consistent = { fields ->
+      val step = fields.getValue("stepMinutes").numberText()!!.toLong()
+      step * ((fields.getValue("rainMmH") as JsonArray).size - 1) <= NOWCAST_SPAN_MINUTES
+    },
+  ),
   ("school" to "grade") to objectFields(
     required = mapOf("subject" to subject, "date" to date, "valueLabel" to text(24)),
     optional = mapOf("numericValue" to gradeValue, "description" to text(240),
@@ -224,6 +283,15 @@ private val cardFields: Map<Pair<String, String>, FieldCheck> = mapOf(
     optional = mapOf("channel" to oneOf("stable", "beta"), "state" to text(120), "progress" to decimal(0, 100),
       "status" to oneOf("installed", "update_available", "downloading", "installing", "failed", "not_installed")),
   ),
+  // R36 · MG-09 · Una foto o un video di MyCloud Gallery. L'anteprima arriva fra le parti del risultato, mai come indirizzo
+  // remoto nella scheda; la durata solo per un video.
+  galleryMedia to objectFields(
+    required = mapOf("name" to text(255), "kind" to oneOf("photo", "video")),
+    optional = mapOf("takenAt" to timestamp, "width" to integer(1L..100_000L), "height" to integer(1L..100_000L),
+      "durationMs" to integer(1L..86_400_000L), "place" to text(120), "album" to text(160), "favorite" to boolean,
+      "sizeBytes" to integer(0L..9_007_199_254_740_991L)),
+    consistent = { fields -> "durationMs" !in fields || fields.getValue("kind").text() == "video" },
+  ),
 )
 
 private fun objectFields(
@@ -244,6 +312,16 @@ private fun orderedTemperatures(fields: JsonObject): Boolean {
   val min = fields["minC"].number()
   val max = fields["maxC"].number()
   return min == null || max == null || min <= max
+}
+
+/** R36 · FW-06 · La finestra finisce dopo l'inizio: nello stesso giorno `from` < `to`, o `endDate` dopo `date`. */
+private fun orderedWindow(fields: JsonObject): Boolean {
+  val start = fields.getValue("date").text() ?: return false
+  val end = fields["endDate"]?.text() ?: start
+  val from = fields.getValue("from").text() ?: return false
+  val to = fields.getValue("to").text() ?: return false
+  // Date `AAAA-MM-GG` e ore `HH:mm` gia' controllate: l'ordine del testo e' quello del tempo.
+  return end > start || (end == start && from < to)
 }
 
 private fun allowedArtworkUrl(raw: String): Boolean {

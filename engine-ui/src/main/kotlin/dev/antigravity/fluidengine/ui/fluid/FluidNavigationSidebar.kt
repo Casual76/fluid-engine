@@ -104,6 +104,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.drawWithCache
+import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Menu
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
@@ -382,7 +385,9 @@ internal fun AdaptiveSectionsSidebar(
         // il tocco non trovava nessuno e arrivava al velo sotto, che richiudeva la barra aperta a mano. Le righe e lo
         // scorrimento li ricevono come prima: qui non si consuma niente.
         .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
-        .sidebarContentLight({ ink.state }) { motion.reveal() },
+        // ENG-NEW-04 (Pampa Mail, R36): la luce del contenuto entra con la misura del vetro, e aperta a mano sopra la pagina
+        // la barra ha un fondo suo (vedi [navigationSidebarLight]).
+        .navigationSidebarLight(ink, motion, GlassDefaults.isDarkSurface()),
     ) {
       Box(Modifier.size(1.dp).focusRequester(focusTarget).focusable())
       GlassInkContent(ink, adaptiveTabsInk()) {
@@ -393,6 +398,63 @@ internal fun AdaptiveSectionsSidebar(
     }
   }
 }
+
+/**
+ * ENG-NEW-04 (Pampa Mail, R36) · Quello che la barra laterale stende sul suo vetro, sotto le righe:
+ *
+ * - **la luce del contenuto** (F8.104, [sidebarContentLightColor]), che **entra con la misura** del vetro
+ *   ([fluidSidebarContentLightAlpha]): fino alla R36 compariva al 12% nel fotogramma della prima lettura della sonda,
+ *   mentre il corpo del vetro ci arrivava in ~300 ms (`measureShare`): un salto di opacità del pannello all'apertura;
+ * - **aperta a mano sopra la pagina, un fondo** del lato del vetro, in proporzione alla corsa ([fluidSidebarOverlayFloorAlpha]):
+ *   il vetro flottante, sottile come quello accanto alla pagina, lasciava leggere sotto le voci gli avatar della lista, e
+ *   la sua lettura adattiva cambiava mentre la lista sotto passava. Accanto alla pagina (la corsa sopra a zero) non c'è.
+ *
+ * In disegno, senza ricomporre niente; dentro la forma del vetro.
+ */
+private fun Modifier.navigationSidebarLight(ink: GlassInk, motion: AdaptiveSidebarMotion, darkTheme: Boolean): Modifier =
+  drawWithCache {
+    val sample = GlassAdaptiveMaterial()
+    val radius = CornerRadius(FluidRadius.Group.toPx())
+    onDrawBehind {
+      val measured = ink.state?.fill(sample)?.measured == true
+      val side = if (measured && sample.darkness.isFinite()) sample.darkness else if (darkTheme) 1f else 0f
+      val floor = fluidSidebarOverlayFloorAlpha(motion.overlay.value)
+      if (floor > 0f) {
+        drawRoundRect(lerp(SidebarFloorLight, SidebarFloorDark, side.coerceIn(0f, 1f)).copy(alpha = floor), cornerRadius = radius)
+      }
+      val light = fluidSidebarContentLightAlpha(measured, sample.measureShare, motion.reveal(), motion.overlay.value)
+      if (light > 0f) {
+        drawRoundRect(sidebarContentLightColor(sample.color, sample.darkness).copy(alpha = light), cornerRadius = radius)
+      }
+    }
+  }
+
+/** ENG-NEW-04 · La luce del contenuto sul vetro della barra laterale, al più (F8.104). */
+internal const val SidebarContentLightAlpha: Float = 0.12f
+
+/**
+ * ENG-NEW-04 · Quanto si vede la luce del contenuto: [SidebarContentLightAlpha] per quanto la barra è aperta ([reveal]),
+ * niente senza misura. **Sul pannello aperto a mano sopra la pagina** ([overlay] > 0) anche per la quota della misura del
+ * vetro ([measureShare], che sale in ~300 ms dopo una prima lettura arrivata tardi): lì la luce entrava di colpo. Sulla
+ * barra accanto alla pagina ([overlay] 0) è quella della R35, al bit. Pura.
+ */
+internal fun fluidSidebarContentLightAlpha(measured: Boolean, measureShare: Float, reveal: Float, overlay: Float): Float =
+  if (!measured) 0f
+  else SidebarContentLightAlpha * reveal.coerceIn(0f, 1f) * (if (overlay > 0f) measureShare.coerceIn(0f, 1f) else 1f)
+
+/** ENG-NEW-04 · Il fondo della barra aperta a mano sopra la pagina, a corsa piena. */
+internal const val SidebarOverlayFloorAlpha: Float = 0.55f
+
+/**
+ * ENG-NEW-04 · Quanto fondo ha la barra aperta a mano sopra la pagina per la corsa [overlay] (0 accanto alla pagina, 1
+ * aperta sopra): [SidebarOverlayFloorAlpha] in proporzione, continuo, mai un salto. Pura.
+ */
+internal fun fluidSidebarOverlayFloorAlpha(overlay: Float): Float =
+  SidebarOverlayFloorAlpha * overlay.coerceIn(0f, 1f)
+
+/** ENG-NEW-04 · Il fondo della barra aperta sopra la pagina, sul lato chiaro e sul lato scuro del vetro. */
+private val SidebarFloorLight = Color(0xFFF2F2F7)
+private val SidebarFloorDark = Color(0xFF1C1C1E)
 
 /**
  * La forma del vetro della barra laterale. F8.93 (M-104): la stessa forma taglia la barra dell'host quando la barra laterale

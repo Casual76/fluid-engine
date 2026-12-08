@@ -11,6 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -22,14 +24,19 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.view.NestedScrollingChild3
+import androidx.core.view.NestedScrollingChildHelper
+import androidx.core.view.ViewCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 // La vista chiusa di FluidWebContent: le impostazioni che chiudono JS, rete, storage e navigazione, il client
 // che consegna ogni richiesta all'app, i tocchi e la misura dell'altezza. Finche' il documento e' aperto la
@@ -41,8 +48,9 @@ import kotlin.math.floor
 // mostra nell'editor dei layout. Questa classe e' interna al modulo e la crea solo la factory di FluidWebContent, con
 // `darkening` che decide il tema del Context prima che WebView lo legga: quei costruttori non avrebbero chiamanti.
 @SuppressLint("ViewConstructor")
-internal class ClosedWebView(context: Context, darkening: Boolean) : WebView(ContextThemeWrapper(context,
-  if (darkening) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)) {
+internal open class ClosedWebView(context: Context, darkening: Boolean) : WebView(ContextThemeWrapper(context,
+  if (darkening) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)),
+  NestedScrollingChild3 {
   var released = false
     private set
   var internalScroll = false
@@ -53,11 +61,95 @@ internal class ClosedWebView(context: Context, darkening: Boolean) : WebView(Con
   private var reportLongLink: (FluidWebLink) -> Unit = {}
   private var touchX = 0f
   private var touchY = 0f
+  private var lastTouchRawY = 0f
+  private var downViewTopY = 0f
+  private var nestedScrollShiftY = 0f
   private var moved = false
   private var pinching = false
+  private var parentScrolledInGesture = false
+  private var webScrolledInGesture = false
   private var pendingHeight = false
   private var darkAppearance: Boolean? = null
   private val main = Handler(Looper.getMainLooper())
+  private var childHelper: NestedScrollingChildHelper? = null
+  private val scrollConsumed = IntArray(2)
+  private val scrollOffset = IntArray(2)
+  private val postConsumed = IntArray(2)
+  private val postOffset = IntArray(2)
+  private var velocityTracker: VelocityTracker? = null
+
+  init {
+    isNestedScrollingEnabled = true
+  }
+
+  private fun nestedHelper(): NestedScrollingChildHelper =
+    childHelper ?: NestedScrollingChildHelper(this).also { childHelper = it }
+
+  override fun setNestedScrollingEnabled(enabled: Boolean) {
+    nestedHelper().isNestedScrollingEnabled = enabled
+  }
+
+  override fun isNestedScrollingEnabled(): Boolean = nestedHelper().isNestedScrollingEnabled
+
+  override fun startNestedScroll(axes: Int): Boolean = nestedHelper().startNestedScroll(axes)
+
+  override fun startNestedScroll(axes: Int, type: Int): Boolean = nestedHelper().startNestedScroll(axes, type)
+
+  override fun stopNestedScroll() = nestedHelper().stopNestedScroll()
+
+  override fun stopNestedScroll(type: Int) = nestedHelper().stopNestedScroll(type)
+
+  override fun hasNestedScrollingParent(): Boolean = nestedHelper().hasNestedScrollingParent()
+
+  override fun hasNestedScrollingParent(type: Int): Boolean = nestedHelper().hasNestedScrollingParent(type)
+
+  override fun dispatchNestedScroll(
+    dxConsumed: Int,
+    dyConsumed: Int,
+    dxUnconsumed: Int,
+    dyUnconsumed: Int,
+    offsetInWindow: IntArray?,
+  ): Boolean = nestedHelper().dispatchNestedScroll(dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, offsetInWindow)
+
+  override fun dispatchNestedScroll(
+    dxConsumed: Int,
+    dyConsumed: Int,
+    dxUnconsumed: Int,
+    dyUnconsumed: Int,
+    offsetInWindow: IntArray?,
+    type: Int,
+  ): Boolean = nestedHelper().dispatchNestedScroll(dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, offsetInWindow, type)
+
+  override fun dispatchNestedScroll(
+    dxConsumed: Int,
+    dyConsumed: Int,
+    dxUnconsumed: Int,
+    dyUnconsumed: Int,
+    offsetInWindow: IntArray?,
+    type: Int,
+    consumed: IntArray,
+  ) = nestedHelper().dispatchNestedScroll(dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, offsetInWindow, type, consumed)
+
+  override fun dispatchNestedPreScroll(
+    dx: Int,
+    dy: Int,
+    consumed: IntArray?,
+    offsetInWindow: IntArray?,
+  ): Boolean = nestedHelper().dispatchNestedPreScroll(dx, dy, consumed, offsetInWindow)
+
+  override fun dispatchNestedPreScroll(
+    dx: Int,
+    dy: Int,
+    consumed: IntArray?,
+    offsetInWindow: IntArray?,
+    type: Int,
+  ): Boolean = nestedHelper().dispatchNestedPreScroll(dx, dy, consumed, offsetInWindow, type)
+
+  override fun dispatchNestedFling(velocityX: Float, velocityY: Float, consumed: Boolean): Boolean =
+    nestedHelper().dispatchNestedFling(velocityX, velocityY, consumed)
+
+  override fun dispatchNestedPreFling(velocityX: Float, velocityY: Float): Boolean =
+    nestedHelper().dispatchNestedPreFling(velocityX, velocityY)
 
   @androidx.annotation.OptIn(markerClass = [WebSettingsCompat.ExperimentalSpeculativeLoading::class])
   fun configure(
@@ -159,6 +251,7 @@ internal class ClosedWebView(context: Context, darkening: Boolean) : WebView(Con
       }
     }
     setOnLongClickListener {
+      if (moved) return@setOnLongClickListener true
       moved = true
       requestLink(null, reportLongLink)
       true // Nessun menu di piattaforma puo' aprire la destinazione autonomamente.
@@ -200,35 +293,229 @@ internal class ClosedWebView(context: Context, darkening: Boolean) : WebView(Con
   }
 
   // ClickableViewAccessibility vuole che la logica di un clic riconosciuto in onTouchEvent stia in performClick.
-  // Qui non si riconosce nessun clic: il metodo guarda il gesto solo per decidere a chi tocca lo scroll
-  // (requestDisallowInterceptTouchEvent) e passa sempre l'evento a WebView, che gestisce da se' i tocchi e le azioni
-  // di accessibilita' sui nodi della pagina. I link arrivano all'app da shouldOverrideUrlLoading, non da qui.
+  // Qui non si riconosce nessun clic: il metodo gestisce il nested scroll verso Compose (M-34) e passa l'evento
+  // a WebView, che gestisce da se' i tocchi e le azioni di accessibilita' sui nodi della pagina. I link arrivano
+  // all'app da shouldOverrideUrlLoading, non da qui.
+  //
+  // M-34 (R36) · Quando il genitore ha preso una parte del gesto, la WebView riceve **ogni** evento successivo dello
+  // stesso gesto (MOVE anche senza delta, UP, CANCEL) spostato dello stesso scarto ([gestureShiftY]): tornare alle
+  // coordinate grezze a meta' gesto la farebbe saltare indietro di quanto ha scorso il genitore.
+  // Il delta del dito si misura sullo schermo (rawY), non nelle coordinate della vista: la lista di Compose sposta la
+  // vista solo al layout che segue la consegna (offsetInWindow resta zero), e nelle coordinate locali l'evento dopo
+  // vedeva il dito fermo e cedeva al genitore un passo si' e uno no: la lista seguiva il dito a meta' velocita'.
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (released) return false
+    if (internalScroll) {
+      val vEvent = MotionEvent.obtain(event)
+      try {
+        vEvent.setLocation(event.rawX, event.rawY)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+          velocityTracker?.clear() ?: run { velocityTracker = VelocityTracker.obtain() }
+        }
+        velocityTracker?.addMovement(vEvent)
+      } finally {
+        vEvent.recycle()
+      }
+    }
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
-        touchX = event.x; touchY = event.y; moved = false; pinching = false
-        // Prima del primo MOVE: una LazyColumn puo' intercettarlo prima che arrivi alla WebView.
-        parent?.requestDisallowInterceptTouchEvent(internalScroll &&
-          (canScrollVertically(1) || canScrollVertically(-1)))
+        touchX = event.x
+        touchY = event.y
+        lastTouchRawY = event.rawY
+        downViewTopY = event.rawY - event.y
+        nestedScrollShiftY = 0f
+        moved = false
+        pinching = false
+        parentScrolledInGesture = false
+        webScrolledInGesture = false
+        if (internalScroll) {
+          val nestedStarted = startNestedScroll(ViewCompat.SCROLL_AXIS_VERTICAL, ViewCompat.TYPE_TOUCH)
+          // Con un genitore nested-scroll (AndroidViewHolder -> LazyColumn di FluidScreen), la WebView tiene
+          // il flusso dei tocchi e cede prima al genitore tramite dispatchNestedPreScroll / dispatchNestedScroll
+          // (M-34), cosi' FluidLargeTitle si compatta e l'intestazione scorre via prima dello scorrimento interno.
+          parent?.requestDisallowInterceptTouchEvent(
+            nestedStarted || canScrollVertically(1) || canScrollVertically(-1),
+          )
+        } else {
+          parent?.requestDisallowInterceptTouchEvent(false)
+        }
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
-        pinching = true; moved = true
+        pinching = true
+        moved = true
+        stopNestedScroll(ViewCompat.TYPE_TOUCH)
         parent?.requestDisallowInterceptTouchEvent(true)
       }
       MotionEvent.ACTION_MOVE -> {
-        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-        if (kotlin.math.abs(event.x - touchX) > slop || kotlin.math.abs(event.y - touchY) > slop) moved = true
-        parent?.requestDisallowInterceptTouchEvent(pinching ||
-          (internalScroll && canScrollVertically(if (event.y < touchY) 1 else -1)))
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        val dxFromDown = event.x - touchX
+        val dyFromDown = event.y - touchY
+        if (abs(dxFromDown) > slop || abs(dyFromDown) > slop) {
+          moved = true
+          cancelLongPress()
+        }
+        if (pinching) {
+          parent?.requestDisallowInterceptTouchEvent(true)
+        } else if (!internalScroll) {
+          parent?.requestDisallowInterceptTouchEvent(false)
+        } else if (hasNestedScrollingParent(ViewCompat.TYPE_TOUCH)) {
+          if (!parentScrolledInGesture && !webScrolledInGesture &&
+            abs(dxFromDown) > slop && abs(dxFromDown) > abs(dyFromDown) &&
+            !canScrollHorizontally(if (dxFromDown < 0f) 1 else -1)
+          ) {
+            stopNestedScroll(ViewCompat.TYPE_TOUCH)
+            parent?.requestDisallowInterceptTouchEvent(false)
+            return deliverShifted(event, gestureShiftY(event))
+          }
+          val dy = (lastTouchRawY - event.rawY).roundToInt()
+          if (dy != 0) {
+            scrollConsumed[0] = 0
+            scrollConsumed[1] = 0
+            scrollOffset[0] = 0
+            scrollOffset[1] = 0
+            dispatchNestedPreScroll(0, dy, scrollConsumed, scrollOffset, ViewCompat.TYPE_TOUCH)
+            var remainingDy = dy - scrollConsumed[1]
+            var parentConsumedY = scrollConsumed[1]
+
+            val step = fluidWebNestedScrollStep(
+              remainingDy = remainingDy,
+              canScrollDown = canScrollVertically(1),
+              canScrollUp = canScrollVertically(-1),
+              webScrollY = scrollY,
+            )
+            if (step.dispatchPostUnconsumedY != 0) {
+              postConsumed[0] = 0
+              postConsumed[1] = 0
+              postOffset[0] = 0
+              postOffset[1] = 0
+              // M-34 (R36) · In discesa il genitore (la lista) scorre per primo; ma se la lista e' gia' in fondo, il
+              // bordo elastico di FluidScreen non deve inghiottire il resto finche' la pagina web ha ancora strada:
+              // lo dice qui, solo per la durata di questa consegna (sincrona).
+              val claimsForward = fluidWebClaimsForward(step.dispatchPostUnconsumedY, canScrollVertically(1))
+              if (claimsForward) nestedForwardClaim(true)
+              try {
+                dispatchNestedScroll(
+                  0,
+                  step.webConsumedBeforePostY,
+                  0,
+                  step.dispatchPostUnconsumedY,
+                  postOffset,
+                  ViewCompat.TYPE_TOUCH,
+                  postConsumed,
+                )
+              } finally {
+                if (claimsForward) nestedForwardClaim(false)
+              }
+              parentConsumedY += postConsumed[1]
+              remainingDy -= postConsumed[1]
+            }
+
+            lastTouchRawY = event.rawY
+            nestedScrollShiftY += parentConsumedY
+            if (parentConsumedY != 0) {
+              parentScrolledInGesture = true
+              moved = true
+              cancelLongPress()
+            }
+            if (remainingDy != 0 && canScrollVertically(if (remainingDy > 0) 1 else -1)) {
+              webScrolledInGesture = true
+            }
+            return deliverShifted(event, gestureShiftY(event))
+          }
+        } else {
+          parent?.requestDisallowInterceptTouchEvent(
+            internalScroll && canScrollVertically(if (event.y < touchY) 1 else -1),
+          )
+        }
       }
-      // Chromium aggiorna l'ancora focalizzata al rilascio. Cancellare ACTION_UP impedisce
-      // sia requestFocusNodeHref sia shouldOverrideUrlLoading. La navigazione resta bloccata
-      // dal client; JS e CSP restano spenti anche per gli href javascript:.
+      MotionEvent.ACTION_UP -> {
+        val hadNested = internalScroll && hasNestedScrollingParent(ViewCompat.TYPE_TOUCH)
+        val tracker = velocityTracker
+        velocityTracker = null
+        try {
+          if (hadNested) {
+            val parentOwnsFling = fluidWebParentOwnsFling(
+              velocityY = if (tracker != null) {
+                tracker.computeCurrentVelocity(1000, ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat())
+                -tracker.yVelocity
+              } else {
+                0f
+              },
+              parentScrolledInGesture = parentScrolledInGesture,
+              webScrolledInGesture = webScrolledInGesture,
+              webScrollY = scrollY,
+            )
+            if (tracker != null && (parentScrolledInGesture || webScrolledInGesture)) {
+              val velocityY = -tracker.yVelocity
+              val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
+              if (abs(velocityY) >= minFling) {
+                if (!dispatchNestedPreFling(0f, velocityY)) {
+                  dispatchNestedFling(0f, velocityY, !parentOwnsFling)
+                }
+              } else if (parentOwnsFling) {
+                if (!dispatchNestedPreFling(0f, 0f)) {
+                  dispatchNestedFling(0f, 0f, false)
+                }
+              }
+            }
+            stopNestedScroll(ViewCompat.TYPE_TOUCH)
+            if (parentScrolledInGesture && !webScrolledInGesture) {
+              // Il gesto era tutto del genitore: la WebView lo chiude senza clic, nelle stesse coordinate spostate.
+              return deliverShifted(event, gestureShiftY(event), overrideAction = MotionEvent.ACTION_CANCEL)
+            }
+          }
+        } finally {
+          tracker?.recycle()
+        }
+      }
+      MotionEvent.ACTION_CANCEL -> {
+        stopNestedScroll(ViewCompat.TYPE_TOUCH)
+        velocityTracker?.recycle()
+        velocityTracker = null
+      }
+      // Chromium aggiorna l'ancora focalizzata al rilascio. Cancellare ACTION_UP quando non c'e' stato
+      // solo scroll del genitore impedirebbe sia requestFocusNodeHref sia shouldOverrideUrlLoading.
     }
-    return super.onTouchEvent(event)
+    return deliverShifted(event, gestureShiftY(event))
   }
+
+  /**
+   * M-34 (R36) · Lo scarto verticale con cui la WebView vede [event]: quanto il genitore ha preso nel gesto
+   * ([nestedScrollShiftY]) e, dopo che il genitore ha scorso, quanto la vista stessa si e' spostata sullo schermo dal DOWN
+   * (letto dall'evento: `rawY - y` e' la sua cima). Chi sposta la vista con lo scorrimento (la lista, dopo il layout) la
+   * porta dietro al dito: quello spostamento e' gia' nelle coordinate locali e non va contato due volte. Cosi' la pagina
+   * vede il dito dove l'ha posato finche' scorre il genitore, comunque e quando la vista si muova. Senza scorrimento del
+   * genitore lo scarto e' zero e l'evento passa com'e'.
+   */
+  private fun gestureShiftY(event: MotionEvent): Float =
+    nestedScrollShiftY + if (parentScrolledInGesture) (event.rawY - event.y) - downViewTopY else 0f
+
+  /**
+   * M-34 (R36) · Consegna [event] a WebView spostato di [shiftY] in verticale (lo scarto accumulato dal genitore nel
+   * gesto), con [overrideAction] se serve chiuderlo come `ACTION_CANCEL`. Senza scarto e senza azione diversa l'evento
+   * passa com'e'.
+   */
+  private fun deliverShifted(event: MotionEvent, shiftY: Float, overrideAction: Int? = null): Boolean {
+    if (shiftY == 0f && overrideAction == null) return deliverToWeb(event)
+    val adjusted = MotionEvent.obtain(event)
+    try {
+      if (overrideAction != null) adjusted.action = overrideAction
+      if (shiftY != 0f) adjusted.offsetLocation(0f, shiftY)
+      return deliverToWeb(adjusted)
+    } finally {
+      adjusted.recycle()
+    }
+  }
+
+  /** Il passaggio dell'evento a WebView: un punto solo, che le prove possono osservare. */
+  internal open fun deliverToWeb(event: MotionEvent): Boolean = super.onTouchEvent(event)
+
+  /**
+   * M-34 (R36) · Chi ascolta la rivendicazione della pagina web durante il post-scroll in discesa (in produzione il
+   * bordo elastico di `FluidScreen`, vedi [FluidEdgeOverscrollState.nestedChildClaimsForward]).
+   */
+  var nestedForwardClaim: (Boolean) -> Unit = {}
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
@@ -253,6 +540,10 @@ internal class ClosedWebView(context: Context, darkening: Boolean) : WebView(Con
   fun release(rendererGone: Boolean = false) {
     if (released) return
     released = true
+    stopNestedScroll(ViewCompat.TYPE_TOUCH)
+    velocityTracker?.recycle()
+    velocityTracker = null
+    nestedForwardClaim = {}
     main.removeCallbacksAndMessages(null)
     reportHeight = {}
     reportLink = {}
@@ -267,6 +558,57 @@ internal class ClosedWebView(context: Context, darkening: Boolean) : WebView(Con
     profileName = null
     WebViewClosing(this, profile, rendererGone).start()
   }
+}
+
+internal data class FluidWebNestedScrollStep(
+  val webConsumedBeforePostY: Int,
+  val dispatchPostUnconsumedY: Int,
+)
+
+/**
+ * M-34 · Ripartizione verticale dello scorrimento interno di [ClosedWebView] rispetto al genitore Compose:
+ * - verso il basso (`remainingDy > 0`): cede prima al genitore (es. `LazyColumn` di `FluidScreen`), cosi'
+ *   `FluidLargeTitle` si compatta e l'intestazione scorre via prima che la WebView scorra il proprio documento;
+ * - verso l'alto (`remainingDy < 0`): consuma prima lo `scrollY` interno della WebView e cede il residuo al
+ *   genitore appena la WebView torna in cima (`scrollY == 0`).
+ */
+internal fun fluidWebNestedScrollStep(
+  remainingDy: Int,
+  canScrollDown: Boolean,
+  canScrollUp: Boolean,
+  webScrollY: Int,
+): FluidWebNestedScrollStep = when {
+  remainingDy > 0 -> FluidWebNestedScrollStep(
+    webConsumedBeforePostY = 0,
+    dispatchPostUnconsumedY = remainingDy,
+  )
+  remainingDy < 0 -> {
+    val upRoom = if (canScrollUp) webScrollY.coerceAtLeast(0) else 0
+    val webConsumed = if (upRoom <= 0) 0 else maxOf(remainingDy, -upRoom)
+    FluidWebNestedScrollStep(
+      webConsumedBeforePostY = webConsumed,
+      dispatchPostUnconsumedY = remainingDy - webConsumed,
+    )
+  }
+  else -> FluidWebNestedScrollStep(webConsumedBeforePostY = 0, dispatchPostUnconsumedY = 0)
+}
+
+/**
+ * M-34 (R36) · Vero quando la pagina web **rivendica** il resto di un post-scroll in discesa ([postDy] > 0, il dito sale)
+ * perche' ha ancora documento sotto ([canScrollDown]): allora il bordo elastico del contenitore non lo prende, la lista
+ * scorre quanto puo' e il resto torna alla WebView. In salita mai: li' la WebView ha gia' preso il suo `scrollY`. Pura.
+ */
+internal fun fluidWebClaimsForward(postDy: Int, canScrollDown: Boolean): Boolean = postDy > 0 && canScrollDown
+
+internal fun fluidWebParentOwnsFling(
+  velocityY: Float,
+  parentScrolledInGesture: Boolean,
+  webScrolledInGesture: Boolean,
+  webScrollY: Int,
+): Boolean = when {
+  parentScrolledInGesture && !webScrolledInGesture -> true
+  velocityY < 0f && webScrollY <= 0 -> true
+  else -> false
 }
 
 internal fun response(mime: String, encoding: String?, stream: InputStream): WebResourceResponse =

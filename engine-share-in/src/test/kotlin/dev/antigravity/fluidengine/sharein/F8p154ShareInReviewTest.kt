@@ -124,15 +124,17 @@ class F8p154ShareInReviewTest {
     fluidWriteIndex(folder, listOf(entry), ::FileOutputStream)
     assertFalse(target.exists())
     assertTrue(FluidShareInFiles.completeCopies(folder).isEmpty())
-    assertTrue(FluidShareInFiles.copiesToReview(folder).isEmpty())
-    assertFalse(FluidShareInFiles.discardCopyToReview(folder, piece))
+    // E-102: a sessione inattiva il pezzo Verified pendente (senza file finale) è esposto in copiesToReview.
+    val beforeClean = FluidShareInFiles.copiesToReview(folder).single()
+    assertEquals(piece, beforeClean.file)
+    assertEquals("contratto.pdf", beforeClean.displayName)
 
     FluidShareInFiles.clean(root, olderThanMillis = 0, now = Long.MAX_VALUE)
     assertTrue("La scadenza conserva l'unico pezzo verificato", piece.isFile)
     assertArrayEquals(payload, piece.readBytes())
     assertEquals(FluidIndexState.Verified, fluidReadIndex(folder).entries.single().state)
     assertFalse(target.exists())
-    assertTrue(FluidShareInFiles.copiesToReview(folder).isEmpty())
+    assertEquals(piece, FluidShareInFiles.copiesToReview(folder).single().file)
 
     val io = FluidCopyIo({ error("Il mittente non deve essere riaperto") }, { Long.MAX_VALUE })
     val file = FluidIncomingFile(uri, "application/pdf", target.name, payload.size.toLong())

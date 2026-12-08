@@ -205,9 +205,14 @@ class F9p13FormatTest {
     assertNotNull(AiAssistPolicy(devBuild = true).entryFor("dev.pampa.archive.debug"))
     val school = AiAssistPolicy().entryFor("dev.antigravity.classevivaexpressive")!!
     assertEquals(AiAssistPolicy.AllScopes + AiAssistPolicy.ScopeFile + AiAssistPolicy.ScopeImport, school.scopes)
-    // F8.122 + F8.123 (M-15 c): ClasseViva Expressive e Pampa Mail mandano il file aperto oltre a Pampa Archive.
-    val withFile = setOf("dev.pampa.archive", "dev.antigravity.classevivaexpressive", AiAssistPolicy.MailPackage)
-    AiAssistPolicy.DEFAULT.values.filter { it.packageName !in withFile }.forEach { assertFalse(it.packageName, AiAssistPolicy.ScopeFile in it.scopes) }
+    // R36 (PN-03): anche Pampa Notes manda ad Aria il file aperto.
+    val withFile = setOf(
+      "dev.pampa.archive", "dev.antigravity.classevivaexpressive", AiAssistPolicy.MailPackage, "dev.pampa.mycloudgallery",
+      "dev.pampa.pampanotes",
+    )
+    assertEquals(AiAssistPolicy.AllScopes + AiAssistPolicy.ScopeFile, AiAssistPolicy().entryFor("dev.pampa.pampanotes")!!.scopes)
+    val actual = AiAssistPolicy.DEFAULT.values.filter { AiAssistPolicy.ScopeFile in it.scopes }.map { it.packageName }.toSet()
+    assertEquals(withFile, actual)
   }
 
   @Test fun `le capacita' per un modello vengono da cosa legge, dal testo e dal costo`() {

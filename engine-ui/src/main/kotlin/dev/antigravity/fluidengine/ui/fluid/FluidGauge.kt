@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.output.LocalFluidPrinting
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -121,18 +122,37 @@ fun fluidGaugeReading(
   thresholds: List<FluidGaugeThreshold> = emptyList(),
 ): FluidGaugeReading {
   val start = range.start
-  val span = range.endInclusive - start
-  fun fractionOf(v: Float): Float = if (span <= 0f || !v.isFinite()) 0f else ((v - start) / span).coerceIn(0f, 1f)
-  val clamped = !value.isFinite() || value < start || value > range.endInclusive
+  val end = range.endInclusive
+  val validRange = start.isFinite() && end.isFinite()
+  val span = if (validRange) end - start else 0f
+  fun fractionOf(v: Float): Float =
+    if (!validRange || !span.isFinite() || span <= 0f || !v.isFinite()) 0f
+    else ((v - start) / span).coerceIn(0f, 1f)
+  val clamped = !validRange || !value.isFinite() || value < start || value > end
   var active = -1
   var best = Float.NEGATIVE_INFINITY
   thresholds.forEachIndexed { i, t ->
-    if (value.isFinite() && value >= t.value && t.value >= best) {
+    if (value.isFinite() && t.value.isFinite() && value >= t.value && t.value >= best) {
       best = t.value
       active = i
     }
   }
   return FluidGaugeReading(fractionOf(value), active, thresholds.map { fractionOf(it.value) }, clamped)
+}
+
+/**
+ * PS-01b · Costruisce il [ProgressBarRangeInfo] di [FluidGauge] senza mai passare `NaN` o estremi non finiti a Compose
+ * (che lancerebbe `IllegalArgumentException` sul costruttore). Un valore non finito vale il minimo, come [fluidGaugeReading].
+ */
+internal fun fluidGaugeRangeInfo(
+  value: Float,
+  range: ClosedFloatingPointRange<Float>,
+): ProgressBarRangeInfo {
+  val start = if (range.start.isFinite()) range.start else 0f
+  val rawEnd = if (range.endInclusive.isFinite()) range.endInclusive else start
+  val end = maxOf(start, rawEnd)
+  val current = if (value.isFinite()) value.coerceIn(start, end) else start
+  return ProgressBarRangeInfo(current, start..end)
 }
 
 /** Le misure e i tempi del quadrante. */
@@ -313,7 +333,7 @@ fun FluidGauge(
   val scheme = MaterialTheme.colorScheme
   val film = GlassDefaults.glassFilm()
   val dark = GlassDefaults.isDarkSurface()
-  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion || LocalFluidPrinting.current
   val muted = rememberFluidChartMuted()
   val currentValue by rememberUpdatedState(value)
   val format by rememberUpdatedState(valueText ?: { v: Float -> fluidFormatNumber(v.toDouble(), locale) })
@@ -354,7 +374,7 @@ fun FluidGauge(
   val semanticsModifier = Modifier.clearAndSetSemantics {
     if (label != null) contentDescription = label
     stateDescription = spokenNow
-    progressBarRangeInfo = ProgressBarRangeInfo(currentValue().coerceIn(range.start, maxOf(range.start, range.endInclusive)), range.start..maxOf(range.start, range.endInclusive))
+    progressBarRangeInfo = fluidGaugeRangeInfo(currentValue(), range)
   }
 
   when (style) {

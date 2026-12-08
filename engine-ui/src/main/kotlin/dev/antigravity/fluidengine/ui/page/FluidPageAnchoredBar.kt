@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.fluidTopChromeInset
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidTopChromeBand
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
@@ -166,6 +167,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidPhysicsState
 import dev.antigravity.fluidengine.ui.glass.field.glassTravelShadowReachDp
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState.PageRole
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassSharedHost
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.fluid.GlassInkContent
 
 /**
@@ -278,7 +280,12 @@ internal fun BoxScope.FluidAnchoredBar(
   }
   val density = LocalDensity.current
   val minimumTopInset = if (registeredDeclaration?.viewerLayout == true) ViewerBoardTopInset else 0.dp
-  val statusBar = maxOf(fluidTopChromeInset(), minimumTopInset)
+  // PS-03 (Pampa Sounds, R36): una `FluidAdaptiveNavigation` dentro la pagina della barra, nella forma «tab bar in alto»,
+  // occupa una fascia sotto la barra di stato (la capsula). La barra dell'host sta fuori dalla navigazione e non la
+  // vedeva: la conta qui, come la conta da sé una FluidScreen fuori da un host. Zero senza navigazione nella pagina.
+  val navigationBand = fluidPageBarTopBand(registry, barPage)
+  val topChromeBand = LocalFluidTopChromeBand.current + navigationBand
+  val statusBar = maxOf(fluidTopChromeInset() + navigationBand, minimumTopInset)
   val hasBar = upperSpec != null || lowerSpec != null
   val barBottomPx = with(density) { (statusBar + FluidScreenDefaults.ControlRowHeight).toPx() }
   SideEffect { state.barBottomPx = if (hasBar) barBottomPx else 0f }
@@ -454,6 +461,9 @@ internal fun BoxScope.FluidAnchoredBar(
   val fingerLayer = followFinger && modelMode && moving && state.kind == FluidPageMove.Back &&
     upperSpec != null && lowerSpec != null && upperSpec.minimize?.hidden != true && lowerSpec.minimize?.hidden != true
 
+  // PS-03 (R36): la striscia, la riga dei tasti e il titolo agganciato stanno sotto la fascia della navigazione della pagina
+  // della barra, come in una FluidScreen fuori dall'host (i campi in alto la trovano già nel contesto della loro pagina).
+  CompositionLocalProvider(LocalFluidTopChromeBand provides topChromeBand) {
   Box(
     modifier = Modifier
       .fillMaxWidth()
@@ -577,6 +587,7 @@ internal fun BoxScope.FluidAnchoredBar(
               spec = spec,
               // Una pagina di sempre non dichiara il centro: la pillola che la barra le mette prende comunque il suo titolo.
               activityTakesTitle = hostModel && activityShown && spec.toolbar == null,
+              slot = registry[page],
               shiftPx = shiftPx,
               controls = pageControls.of(page),
               shade = shade,
@@ -656,6 +667,7 @@ internal fun BoxScope.FluidAnchoredBar(
       }
       }
     }
+  }
   }
   // F8.103b · Il campo nella barra in alto ha un contenitore del vetro suo, che posa vetro e contenuto al suo primo passo
   // d'orologio, cioè dal fotogramma dopo quello in cui nasce. Tornando da una scheda senza campo a una col campo (la Posta
@@ -824,12 +836,22 @@ private fun BoxScope.BarTitle(
   stepPx: Float,
   followsFinger: Boolean,
   activityTakesTitle: Boolean = false,
+  /** E-105 · Il posto della pagina nell'host, dove la barra scrive se ha ceduto il titolo agganciato ([FluidPageBarSlot.titleCeded]). */
+  slot: FluidPageBarSlot? = null,
 ) {
   val toolbar = spec.toolbar
   // F6B.1: quando il centro si occupa (il conteggio di una selezione) il titolo agganciato esce sfocandosi invece di
   // sparire in un fotogramma, e torna allo stesso modo; resta composto finché non è uscito del tutto. F6B.10: così anche
   // per la pillola di attività, che sta al posto del titolo.
-  val principal = toolbar?.hasPrincipal == true || activityTakesTitle
+  val principal = fluidBarTitleCeded(toolbar, activityTakesTitle)
+  // E-105 (R36): la pagina lo sa. Il suo titolo grande resta lui, visibile, finché la barra non ha la copia agganciata:
+  // senza `toolbar { }` la pagina non poteva dedurlo dalla sua dichiarazione (non ne ha una), e con la pillola di attività
+  // al centro le due copie del titolo grande andavano a zero insieme. Dopo la composizione e prima del disegno dello stesso
+  // fotogramma, che è dove il titolo grande lo legge.
+  if (slot != null) {
+    SideEffect { if (slot.titleCeded != principal) slot.titleCeded = principal }
+    DisposableEffect(slot) { onDispose { slot.titleCeded = false } }
+  }
   val handoff = rememberFluidTitleHandoff(hidden = principal)
   val titleGone by remember(handoff) { derivedStateOf { handoff.value >= 1f } }
   // F6B.10, terzo giro: mentre cede il posto il titolo sta sopra i vetri della barra ([rememberFluidTitleAboveBar]).
@@ -885,7 +907,13 @@ private fun BoxScope.BarTitle(
             null
           }
           // Il titolo che lascia il centro al conteggio (F6B.1); a riposo non tocca niente.
-          fluidTitleHandoffLayer(handoff.value, glyphPx)
+          // E-105 (R36, review): finché questa copia è il titolo grande (trasformata sulla sua ancora, non ancora
+          // agganciata) non esce sfocandosi e non rientra: il titolo grande lo disegna la sua copia nella lista
+          // (`FluidLargeTitle.standsAlone`), che compare nello stesso fotogramma in cui questa si toglie, e al ritorno il
+          // contrario. Le due copie stanno sullo stesso punto. Agganciata, lo scambio sfocato di F6B.1. Come la barra a sé
+          // (`FluidToolbarTopRow`).
+          val largeCopy = fluidBarTitleLargeCopyAlpha(principal, spec.morphState != null, spec.collapseProgress.value)
+          if (largeCopy != null) alpha *= largeCopy else fluidTitleHandoffLayer(handoff.value, glyphPx)
         }
         .drawWithContent {
           when (state.roleOf(page)) {
@@ -983,6 +1011,24 @@ private fun BoxScope.BarTitle(
   }
     }
 }
+
+/**
+ * F6B.1, F6B.10, E-105 · Se la barra dell'host **cede il titolo agganciato** di una pagina: al centro c'è un elemento
+ * `Principal` della barra dichiarata [toolbar] (il conteggio di una selezione), o la pillola di attività che l'host mette
+ * al posto del titolo di una pagina senza `toolbar { }` ([activityTakesTitle]). La stessa regola decide il titolo agganciato
+ * che esce ([BarTitle]) e il titolo grande della pagina che resta ([FluidPageBarSlot.titleCeded]). Pura.
+ */
+internal fun fluidBarTitleCeded(toolbar: FluidToolbarDeclaration?, activityTakesTitle: Boolean): Boolean =
+  toolbar?.hasPrincipal == true || activityTakesTitle
+
+/**
+ * E-105 (R36, review) · L'alfa della copia della barra del titolo **mentre è il titolo grande** (c'è la trasformazione,
+ * [morphs], e il titolo non è ancora agganciato, [collapseProgress] < 1): zero se il titolo è ceduto ([ceded]), pieno se
+ * no, nello stesso fotogramma in cui il titolo grande nella lista si mostra o si toglie (`FluidLargeTitle.standsAlone`).
+ * Null quando la copia è agganciata: allora vale lo scambio sfocato di F6B.1 (`fluidTitleHandoffLayer`). Pura.
+ */
+internal fun fluidBarTitleLargeCopyAlpha(ceded: Boolean, morphs: Boolean, collapseProgress: Float): Float? =
+  if (morphs && collapseProgress < 1f) (if (ceded) 0f else 1f) else null
 
 /** La sfocatura c'è da Android 12 (`RenderEffect`); sotto resta la dissolvenza col passo. */
 private val FluidBarTitleBlur: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -1365,8 +1411,11 @@ fun FluidPageChrome(
   // F6B.10: con un'attività in corso la pillola entra nella barra, al posto del titolo.
   val declaration = fluidToolbarWithActivity(toolbar?.let { buildFluidScreenToolbar(onBack, it) })
   val selection = declaration?.selection
+  // E-106 (Pampa Archive, R36): il back della selezione e' della pagina davanti. Una pagina coperta in `FluidNavHost`, o
+  // su una scheda non attiva di `FluidTabPages`, resta composta con la sua selezione e non deve rubare il back.
+  val isRouteFront by LocalFluidRouteFront.current
   if (selection != null && !LocalFluidPagePreparing.current) {
-    FluidSelectionBackEffect(enabled = true, onExit = selection.exit)
+    FluidSelectionBackEffect(enabled = isRouteFront, onExit = selection.exit)
   }
   CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
     FluidPageChromeContent(title, modifier, onBack, backdrop, barTint, declaration, actions)

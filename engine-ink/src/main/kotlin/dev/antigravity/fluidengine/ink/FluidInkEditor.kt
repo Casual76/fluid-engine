@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,6 +93,7 @@ fun FluidInkEditor(
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
   val barRoom = 60.dp
+  val titleRoom = if (title != null) 20.dp else 0.dp
   val paletteRoom = FluidInkPaletteDefaults.Height + FluidInkPaletteDefaults.BottomMargin * 2
   Box(
     modifier
@@ -109,7 +108,7 @@ fun FluidInkEditor(
         modifier = Modifier.fillMaxSize(),
         backdrop = backdrop,
         contentPadding = PaddingValues(
-          top = top + barRoom + if (state.paletteAtTop) paletteRoom else 0.dp,
+          top = top + barRoom + titleRoom + if (state.paletteAtTop) paletteRoom else 0.dp,
           bottom = bottom + if (state.paletteAtTop) 12.dp else paletteRoom,
           start = 12.dp,
           end = 12.dp,
@@ -131,7 +130,7 @@ fun FluidInkEditor(
         Modifier
           .align(Alignment.TopCenter)
           .fillMaxWidth()
-          .statusBarsPadding()
+          .padding(top = top)
           .padding(horizontal = 16.dp, vertical = 6.dp)
           .onGloballyPositioned { state.inkMasks[barKey] = it.boundsInRoot() },
       ) {
@@ -172,7 +171,7 @@ fun FluidInkEditor(
       Box(
         Modifier
           .align(if (state.paletteAtTop) Alignment.TopCenter else Alignment.BottomCenter)
-          .then(if (state.paletteAtTop) Modifier.statusBarsPadding().padding(top = barRoom + (if (title != null) 20.dp else 0.dp)) else Modifier.navigationBarsPadding())
+          .then(if (state.paletteAtTop) Modifier.padding(top = top + barRoom + titleRoom) else Modifier.padding(bottom = bottom))
           .padding(horizontal = FluidInkPaletteDefaults.SideMargin, vertical = FluidInkPaletteDefaults.BottomMargin),
       ) {
         if (sheet is FluidInkSheetLoad.Ready) FluidInkPalette(state, labels = labels)

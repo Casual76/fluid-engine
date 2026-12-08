@@ -161,6 +161,11 @@ class Conversation(val id: Long, val startedAtMillis: Long) {
  * dell'ultima domanda, e una guardia sui token (prima cadono gli allegati, poi il traffico tool, poi le coppie piu' vecchie,
  * mai l'ultima). In tutte e due un `Assistant` con tool call resta sempre insieme ai suoi risultati: i provider rispondono
  * 400 a un risultato orfano.
+ *
+ * R36 · P-30a: nessuna delle due scrive un messaggio vuoto. Un turno orfano (importato con la sola domanda o la sola
+ * risposta) torna con la parte che ha; quando lo scambio ha i suoi [Exchange.messages], [compact] e [shortened] li leggono
+ * come [replayOf]: la domanda o la risposta vuote si prendono da li', e [compact] ci trova il traffico tool dell'ultimo
+ * scambio di una conversazione riletta dal disco (con `Conversation.lastToolRound` vuoto).
  */
 object HistoryCompactor {
 
@@ -200,8 +205,11 @@ object HistoryCompactor {
     val exchanges = conversation.exchanges.takeLast(MAX_PAIRS)
     if (exchanges.isEmpty()) return emptyList()
     val lastFence = exchanges.last().fence
+    // R36 · P-30a: il traffico tool dell'ultimo scambio e' quello in memoria; in una conversazione riletta dal disco
+    // (`lastToolRound` vuoto, sta solo in memoria) e' quello dei suoi messaggi, come lo rilegge [replayOf].
+    val round = conversation.lastToolRound.ifEmpty { toolRoundOf(exchanges.last()) }
     val toolRound = (
-      if (toolResultChars == Int.MAX_VALUE) conversation.lastToolRound else conversation.lastToolRound.map { message ->
+      if (toolResultChars == Int.MAX_VALUE) round else round.map { message ->
         if (message is Message.ToolResult && message.content.length > toolResultChars) {
           message.copy(content = ToolText.limit(message.content, toolResultChars.coerceAtLeast(MIN_REPLAY_CHARS)))
         } else {
@@ -213,19 +221,20 @@ object HistoryCompactor {
       val out = mutableListOf<Message>()
       pairs.forEachIndexed { index, exchange ->
         val last = index == pairs.lastIndex
-        val question = frame?.text(exchange.question, exchange.fence) ?: exchange.question
-        out += if (last && withAttachments && exchange.attachments.isNotEmpty()) {
-          Message.User(listOf(ContentPart.Text(question)) + exchange.attachments)
-        } else {
-          Message.User(question)
+        // R36 · P-30a: un turno orfano torna con la parte che ha; niente `User("")`, niente `Assistant("")`.
+        val question = questionOf(exchange, frame)
+        val attachments = if (last && withAttachments) exchange.attachments else emptyList()
+        when {
+          attachments.isNotEmpty() -> out += Message.User(listOfNotNull(question?.let(ContentPart::Text)) + attachments)
+          question != null -> out += Message.User(question)
         }
         if (last && withToolRound) out += toolRound
-        out += Message.Assistant(text = if (last) exchange.answer else exchange.answer.take(OLD_ANSWER_CHARS))
+        answerOf(exchange)?.let { answer -> out += Message.Assistant(text = if (last) answer else answer.take(OLD_ANSWER_CHARS)) }
       }
       return out
     }
     var pairs = exchanges
-    var withToolRound = includeToolRound && conversation.lastToolRound.isNotEmpty()
+    var withToolRound = includeToolRound && toolRound.isNotEmpty()
     var withAttachments = includeAttachments && exchanges.last().attachments.isNotEmpty()
     while (true) {
       val messages = build(pairs, withToolRound, withAttachments)
@@ -283,13 +292,15 @@ object HistoryCompactor {
   ): List<Message> {
     val fix: (Message) -> Message = { m -> frame?.message(m, exchange.fence) ?: m }
     if (exchange.messages.isEmpty()) {
-      val text = frame?.text(exchange.question, exchange.fence) ?: exchange.question
-      val question = if (last && exchange.attachments.isNotEmpty()) {
-        Message.User(listOf(ContentPart.Text(text)) + exchange.attachments)
-      } else {
-        Message.User(text)
+      // R36 · P-30a: una domanda o una risposta vuote (un turno orfano importato) non diventano messaggi vuoti.
+      val text = questionOf(exchange, frame)
+      val question = when {
+        last && exchange.attachments.isNotEmpty() -> Message.User(listOfNotNull(text?.let(ContentPart::Text)) + exchange.attachments)
+        text != null -> Message.User(text)
+        else -> null
       }
-      return listOf(question) + (if (last) toolRound.map(fix) else emptyList()) + Message.Assistant(text = exchange.answer)
+      return listOfNotNull(question) + (if (last) toolRound.map(fix) else emptyList()) +
+        listOfNotNull(answerOf(exchange)?.let { Message.Assistant(text = it) })
     }
     if (last) return exchange.messages.map(fix)
     val earlier = frame?.earlier
@@ -401,9 +412,10 @@ object HistoryCompactor {
   internal fun shortened(conversation: Conversation, budgetTokens: Int, language: String, frame: HistoryFrame?): List<Message> {
     val covered = covered(conversation)
     val summary = summaryMessage(conversation, covered, language, frame)
-    val pairs = conversation.exchanges.drop(covered).map {
-      listOf(Message.User(frame?.text(it.question, it.fence) ?: it.question), Message.Assistant(text = it.answer))
-    }
+    // R36 · P-30a: la domanda e la risposta che ci sono (anche dai messaggi dello scambio); un turno orfano resta a meta'.
+    val pairs = conversation.exchanges.drop(covered).map { exchange ->
+      listOfNotNull(questionOf(exchange, frame)?.let { Message.User(it) }, answerOf(exchange)?.let { Message.Assistant(text = it) })
+    }.filter { it.isNotEmpty() }
     val kept = ArrayDeque<List<Message>>()
     var tokens = summary?.let { estimateTokens(listOf(it)) } ?: 0
     for (pair in pairs.asReversed()) {
@@ -413,6 +425,49 @@ object HistoryCompactor {
       tokens += cost
     }
     return listOfNotNull(summary) + kept.flatten()
+  }
+
+  /**
+   * R36 · P-30a · La domanda di [exchange] per la storia corta ([compact], [shortened]) e per [replayOf] senza messaggi:
+   * [Exchange.question] quando non e' bianca; se lo e' (un turno orfano importato, una domanda col solo allegato) e lo
+   * scambio ha i suoi [Exchange.messages], il testo del messaggio dell'utente com'e' partito (col sigillo di adesso, con
+   * [frame]); altrimenti null. Mai un `Message.User("")`: i fornitori rispondono 400 a un testo vuoto.
+   */
+  private fun questionOf(exchange: Exchange, frame: HistoryFrame?): String? {
+    if (exchange.question.isNotBlank()) return frame?.text(exchange.question, exchange.fence) ?: exchange.question
+    val sent = exchange.messages.firstOrNull { it is Message.User } ?: return null
+    return ((frame?.message(sent, exchange.fence) ?: sent) as Message.User).text.takeIf { it.isNotBlank() }
+  }
+
+  /**
+   * R36 · P-30a · La risposta di [exchange]: [Exchange.answer] quando non e' bianca; se lo e' (un turno orfano, una
+   * risposta fatta solo di chip) la risposta finale dei suoi [Exchange.messages], com'e' arrivata; altrimenti null. Mai un
+   * `Message.Assistant("")`.
+   */
+  private fun answerOf(exchange: Exchange): String? {
+    if (exchange.answer.isNotBlank()) return exchange.answer
+    val final = exchange.messages.lastOrNull { it is Message.Assistant && it.toolCalls.isEmpty() } as Message.Assistant?
+    return final?.text?.takeIf { it.isNotBlank() }
+  }
+
+  /**
+   * R36 · P-30a · Il traffico tool di [exchange] dai suoi [Exchange.messages]: quello che sta fra il messaggio dell'utente e
+   * la risposta finale (le chiamate coi loro risultati, le righe dei file letti), come l'ha letto il modello. Una parte
+   * binaria rimasta diventa il suo testo; un messaggio dell'utente senza testo cade. Vuoto senza messaggi.
+   */
+  private fun toolRoundOf(exchange: Exchange): List<Message> {
+    val messages = exchange.messages
+    val start = messages.indexOfFirst { it is Message.User }
+    if (start < 0) return emptyList()
+    val final = messages.indexOfLast { it is Message.Assistant && it.toolCalls.isEmpty() }
+    val end = if (final > start) final else messages.size
+    return messages.subList(start + 1, end).mapNotNull { message ->
+      when {
+        message !is Message.User || !message.hasBinaryParts -> message
+        message.text.isNotBlank() -> Message.User(message.text)
+        else -> null
+      }
+    }
   }
 
   /** F8.123d: con [frame] (una domanda non fidata) il testo del riassunto, del modello o dell'engine, sta nel suo blocco. */

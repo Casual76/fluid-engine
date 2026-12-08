@@ -40,10 +40,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -109,7 +111,11 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.io.File
 import java.util.Locale
 import kotlin.math.max
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -247,6 +253,67 @@ class FluidFeedbackState internal constructor(
     info = null
   }
 
+  private val exportLock = Any()
+  private val activeExports = LinkedHashSet<Job>()
+
+  private fun clearStateForWipe(): File? = Snapshot.withMutableSnapshot {
+    val oldScreenshot = draft.screenshot
+    round++
+    phase = FeedbackPhase.Closed
+    info = null
+    infoLanguage = null
+    shareItem = null
+    message = null
+    busy = false
+    opening = false
+    draft = FluidFeedbackDraft()
+    oldScreenshot
+  }
+
+  private fun snapshotAndCancelExports(): List<Job> =
+    synchronized(exportLock) { activeExports.toList() }.also { jobs -> jobs.forEach { it.cancel() } }
+
+  /**
+   * FW-03 · Azzera lo stato su wipe remoto: chiude il foglio, invalida il turno, dimentica bozza, screenshot di lavoro,
+   * info e condivisione, e cancella gli export in volo. Per attendere il completamento della cancellazione prima di
+   * svuotare la cache dell'app, usare [resetAndAwaitExports].
+   */
+  fun resetOnWipe() {
+    val oldScreenshot = clearStateForWipe()
+    snapshotAndCancelExports()
+    if (oldScreenshot != null) {
+      FluidFeedbackFile.deleteWorkFile(oldScreenshot, cacheDir)
+    }
+  }
+
+  /**
+   * FW-03 · Come [resetOnWipe], ma sospende finché tutti gli export in volo hanno terminato cancellazione e pulizia,
+   * ritentando l'eliminazione dello screenshot di lavoro dopo la chiusura dei flussi.
+   *
+   * R36 · Si chiama da qualunque filo: il reset dello stato (che è di Compose) e l'annullamento degli export passano dal
+   * thread principale (`Dispatchers.Main.immediate`: subito, se ci si è già), come ogni altro cambio dello stato; l'attesa
+   * della loro pulizia e la cancellazione del file no. Prima, chiamata dal filo del wipe, scriveva lo stato da lì.
+   */
+  suspend fun resetAndAwaitExports() {
+    val (oldScreenshot, jobs) = withContext(Dispatchers.Main.immediate) {
+      clearStateForWipe() to snapshotAndCancelExports()
+    }
+    jobs.forEach { it.join() }
+    if (oldScreenshot != null) {
+      withContext(Dispatchers.IO) {
+        FluidFeedbackFile.deleteWorkFile(oldScreenshot, cacheDir)
+      }
+    }
+  }
+
+  internal fun launchExport(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit): Job {
+    val job = scope.launch(start = CoroutineStart.LAZY, block = block)
+    synchronized(exportLock) { activeExports += job }
+    job.invokeOnCompletion { synchronized(exportLock) { activeExports -= job } }
+    job.start()
+    return job
+  }
+
   internal fun startCapture() {
     phase = FeedbackPhase.Capturing
   }
@@ -342,14 +409,10 @@ fun rememberFluidFeedbackState(
 }
 
 /**
- * L'ospite di «Segnala un problema» (F8.24): si mette **una volta**, attorno al contenuto dell'app (dentro `FluidTheme`,
- * attorno al `FluidNavHost`), perché la capsula della cattura deve restare sopra mentre l'utente cambia pagina. Porta
- * il foglio, la capsula, la segnatura dello screenshot e il foglio Condividi; fornisce [LocalFluidFeedback].
- *
- * @param labels le parole del foglio; in più lingue, dalle risorse dell'app con [fluidFeedbackLabels] (F8.98).
- * @param shareLabels le parole del foglio Condividi che si apre dopo «Manda un file» (F8.98): un'app in più lingue le dà
- *   con `FluidShareLabels.of(fluidLanguage()).copy(…)`.
+ * [FluidFeedbackHost] senza `onBeforeExternalLaunch`, la firma di prima di R36: nascosta, resta solo per la compatibilità
+ * binaria. La documentazione è sull'overload con `onBeforeExternalLaunch`.
  */
+@Deprecated("Usa l'overload con onBeforeExternalLaunch.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidFeedbackHost(
   state: FluidFeedbackState,
@@ -357,10 +420,34 @@ fun FluidFeedbackHost(
   labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()),
   shareLabels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
   content: @Composable () -> Unit,
+) = FluidFeedbackHost(state, modifier, labels, shareLabels, {}, content)
+
+/**
+ * L'ospite di «Segnala un problema» (F8.24): si mette **una volta**, attorno al contenuto dell'app (dentro `FluidTheme`,
+ * attorno al `FluidNavHost`), perché la capsula della cattura deve restare sopra mentre l'utente cambia pagina. Porta
+ * il foglio, la capsula, la segnatura dello screenshot e il foglio Condividi; fornisce [LocalFluidFeedback].
+ *
+ * @param labels le parole del foglio; in più lingue, dalle risorse dell'app con [fluidFeedbackLabels] (F8.98).
+ * @param shareLabels le parole del foglio Condividi che si apre dopo «Manda un file» (F8.98): un'app in più lingue le dà
+ *   con `FluidShareLabels.of(fluidLanguage()).copy(…)`.
+ * @param onBeforeExternalLaunch R36 · CV-03a e CV-03b · chiamato subito prima di ogni passaggio a un'altra app: il
+ *   selettore di «Dalle foto», il browser della issue, l'azione «WhatsApp» e, nel foglio Condividi dello ZIP, «Altre
+ *   app…», la fila delle app Pampa e «Salva in File». Mai all'apertura del foglio o del foglio Condividi, né per le azioni
+ *   che restano nell'app (Copia, il QR). Un'app con `FluidAppLock` ci chiama `allowLeaving()`; di serie non fa niente.
+ */
+@Composable
+fun FluidFeedbackHost(
+  state: FluidFeedbackState,
+  modifier: Modifier = Modifier,
+  labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()),
+  shareLabels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
+  onBeforeExternalLaunch: () -> Unit = {},
+  content: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val backdrop = rememberGlassBackdrop()
+  val beforeExternalLaunch by rememberUpdatedState(onBeforeExternalLaunch)
   val phase = state.phase
   val capturing = phase == FeedbackPhase.Capturing || phase == FeedbackPhase.Shooting
   CompositionLocalProvider(LocalFluidFeedback provides state) {
@@ -372,13 +459,22 @@ fun FluidFeedbackHost(
       val written = captureStaysWritten(labels)
       val shoot: () -> Unit = shoot@{
         if (state.phase != FeedbackPhase.Capturing) return@shoot
+        val round = state.round
         state.phase = FeedbackPhase.Shooting
-        scope.launch {
+        state.launchExport(scope) {
           // Due fotogrammi: il primo disegna la pagina senza la capsula, il secondo è già sullo schermo.
           withFrameNanos { }
           withFrameNanos { }
+          if (state.round != round || state.phase != FeedbackPhase.Shooting) return@launchExport
           val activity = context.findActivity()
-          val shot = runCatching { activity?.let { FluidFeedbackCapture.window(it) } }.getOrNull()
+          val shot = try {
+            activity?.let { FluidFeedbackCapture.window(it) }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Throwable) {
+            null
+          }
+          if (state.round != round || state.phase != FeedbackPhase.Shooting) return@launchExport
           if (shot != null) state.mark(shot.asImageBitmap()) else state.open()
         }
       }
@@ -432,7 +528,7 @@ fun FluidFeedbackHost(
         FeedbackMarkup(state, phase, labels)
       }
     }
-    FeedbackSheet(state, labels)
+    FeedbackSheet(state, labels, onBeforeExternalLaunch = { beforeExternalLaunch() })
     val item = state.shareItem
     FluidShareSheet(
       item = item,
@@ -440,13 +536,16 @@ fun FluidFeedbackHost(
         state.shareItem = null
         if (state.phase == FeedbackPhase.Closed && state.draft.canSend) state.open()
       },
-      actions = remember(context, labels) { whatsappActions(context, labels) },
+      actions = remember(context, labels) { whatsappActions(context, labels) { beforeExternalLaunch() } },
       labels = shareLabels,
       onShared = {
         // Partito: la bozza si dimentica e il foglio non torna.
         state.discard()
         state.phase = FeedbackPhase.Closed
       },
+      // R36 · CV-03b · Le strade del foglio stesso verso un'altra app («Altre app…», le app Pampa, «Salva in File») avvisano
+      // l'app come quelle del foglio di «Segnala un problema». Per nome: è il parametro che sceglie l'overload con l'hook.
+      onBeforeExternalLaunch = onBeforeExternalLaunch,
     )
   }
 }
@@ -479,9 +578,14 @@ private fun captureStaysWritten(labels: FluidFeedbackLabels): Boolean {
 
 /** Il foglio della segnalazione. */
 @Composable
-private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels) {
+private fun FeedbackSheet(
+  state: FluidFeedbackState,
+  labels: FluidFeedbackLabels,
+  onBeforeExternalLaunch: () -> Unit,
+) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val beforeExternalLaunch by rememberUpdatedState(onBeforeExternalLaunch)
   // F8.53: la data di LEGGIMI.txt nella Locale delle parole della pagina (F8.98: quella delle parole dell'app, se le dà).
   val locale = labels.locale ?: fluidFormatLocale()
   // F8.98: le maiuscole delle testate nella lingua delle parole dell'app (in turco «İ»). Letta qui: il contenuto del foglio
@@ -507,8 +611,18 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
   }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) {
-      scope.launch {
-        val image = withContext(Dispatchers.IO) { runCatching { decodePicked(context, uri) }.getOrNull() }
+      val round = state.round
+      state.launchExport(scope) {
+        val image = withContext(Dispatchers.IO) {
+          try {
+            decodePicked(context, uri)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Throwable) {
+            null
+          }
+        }
+        if (state.round != round) return@launchExport
         if (image != null) state.mark(image)
       }
     }
@@ -534,19 +648,33 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
             state.message = null
             val collects = ready.appSections.any { draft.includesSection(it.key) }
             val round = state.round
-            scope.launch {
-              val result = runCatching {
+            state.launchExport(scope) {
+              var file: File? = null
+              try {
                 // Lo ZIP (F8.24b): LEGGIMI.txt, il JSON, lo screenshot segnato e il registro pulito, nella cartella del
                 // foglio Condividi, che lo manda come documento.
-                val file = FluidFeedbackFile.writeToFile(context, draft, ready, labels, locale)
-                FluidShareItem.file(context, file, FluidFeedbackFile.MimeType)
+                file = FluidFeedbackFile.writeToFile(context, draft, ready, labels, locale)
+                val item = FluidShareItem.file(context, file, FluidFeedbackFile.MimeType)
+                // R7-C4 (W4 4): lo ZIP di un'apertura di prima non salta fuori su quella nuova, né il suo errore, né i suoi tasti.
+                if (state.round != round) {
+                  runCatching { file.delete() }
+                  return@launchExport
+                }
+                // F8.94: se mentre si chiedevano le sezioni il foglio è stato chiuso, il foglio Condividi non salta fuori da solo.
+                if (!collects || state.phase == FeedbackPhase.Composing) {
+                  state.shareItem = item
+                } else {
+                  runCatching { file.delete() }
+                }
+              } catch (e: CancellationException) {
+                file?.let { runCatching { it.delete() } }
+                throw e
+              } catch (_: Throwable) {
+                file?.let { runCatching { it.delete() } }
+                if (state.round == round) state.message = labels.failed
+              } finally {
+                if (state.round == round) state.busy = false
               }
-              // R7-C4 (W4 4): lo ZIP di un'apertura di prima non salta fuori su quella nuova, né il suo errore, né i suoi tasti.
-              if (state.round != round) return@launch
-              state.busy = false
-              // F8.94: se mentre si chiedevano le sezioni il foglio è stato chiuso, il foglio Condividi non salta fuori da solo.
-              result.onSuccess { if (!collects || state.phase == FeedbackPhase.Composing) state.shareItem = it }
-                .onFailure { state.message = labels.failed }
             }
           },
           modifier = Modifier.testTag(FluidFeedbackTags.SendFile),
@@ -566,15 +694,21 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
               val collects = ready.appSections.any { draft.includesSection(it.key) }
               if (collects) state.opening = true
               val round = state.round
-              scope.launch {
+              state.launchExport(scope) {
+                var saved: Uri? = null
                 try {
                   val full = ready.collectAppSections(draft, labels)
                   // Chiuso il foglio mentre si aspettava: il browser non si apre da solo. R7-C4 (W4 4): nemmeno se nel
                   // frattempo il foglio è stato riaperto: quella è un'altra apertura, con la sua bozza, che resta.
-                  if (state.round != round || (collects && state.phase != FeedbackPhase.Composing)) return@launch
+                  if (state.round != round || (collects && state.phase != FeedbackPhase.Composing)) return@launchExport
                   val name = FluidFeedbackText.fileName(full, "png")
-                  val saved = draft.attachedScreenshot?.let { FluidFeedbackFile.saveToDownloads(context, it, name) }
+                  saved = draft.attachedScreenshot?.let { FluidFeedbackFile.saveToDownloads(context, it, name) }
+                  if (state.round != round || (collects && state.phase != FeedbackPhase.Composing)) {
+                    saved?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                    return@launchExport
+                  }
                   val url = FluidFeedbackText.issueUrl(draft, full, github, labels, screenshotName = if (saved != null) name else null)
+                  beforeExternalLaunch()
                   val opened = runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                   }.isSuccess
@@ -584,6 +718,9 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
                   } else {
                     state.message = labels.failed
                   }
+                } catch (e: CancellationException) {
+                  saved?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                  throw e
                 } finally {
                   if (state.round == round) state.opening = false
                 }
@@ -614,6 +751,7 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
           maxLines = 8,
         )
         FeedbackScreenshot(state, labels, headings, onPick = {
+          beforeExternalLaunch()
           picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         })
         FeedbackParts(state, labels, headings)
@@ -833,11 +971,16 @@ fun FluidFeedbackRow(
 internal val WhatsappPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
 
 /** L'azione «WhatsApp» del foglio Condividi, se WhatsApp c'è: lo stesso invio, diretto a lui. */
-private fun whatsappActions(context: Context, labels: FluidFeedbackLabels): List<FluidShareAction> {
+private fun whatsappActions(
+  context: Context,
+  labels: FluidFeedbackLabels,
+  onBeforeExternalLaunch: () -> Unit,
+): List<FluidShareAction> {
   val pm = context.packageManager
   val pkg = WhatsappPackages.firstOrNull { runCatching { pm.getPackageInfo(it, 0) }.isSuccess } ?: return emptyList()
   return listOf(
     FluidShareAction(id = "whatsapp", title = labels.whatsapp, icon = FluidIcons.Forum) { item ->
+      onBeforeExternalLaunch()
       runCatching {
         context.startActivity(FluidShareIntents.send(item).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
       }

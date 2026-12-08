@@ -23,9 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -52,8 +54,12 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.snapshotter.MapSnapshotter
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.RasterSource
+import org.maplibre.android.style.sources.TileSet
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -125,7 +131,30 @@ class FluidMapLibreEngine(
 
   @Composable
   override fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier) {
+    Surface(state, style, dark, modifier, emptyList(), null)
+  }
+
+  /**
+   * FW-02 · La mappa viva con gli strati raster dell'app. Gli strati sono una `RasterSource` con il suo `RasterLayer`
+   * ciascuno (gli id `fluid-raster:<id>`): sotto il primo `SymbolLayer` dello stile o in cima ([FluidMapRasterPlacement]).
+   * Un cambio di sola opacita' o dissolvenza tocca solo `raster-opacity` (con la sua transizione) e `raster-fade-duration`
+   * dello strato montato; uno strato a opacita' 0 resta montato a un'opacita' invisibile ([mapLibreRasterOpacity]), cosi'
+   * MapLibre ne scarica le tessere. Lo stile nuovo (tema, lingua, un altro stile, anche lo stesso id con un altro
+   * indirizzo) arriva senza gli strati dell'app: si rimettono tutti nel richiamo di `setStyle`. Il motore tocca solo gli
+   * strati e le sorgenti che ha creato ([FluidMapOwnedRasterTarget]). `onDidFailLoadingMap` di MapLibre arriva a
+   * [onStyleLoadFailed] una volta per tentativo di caricamento.
+   */
+  @Composable
+  override fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onStyleLoadFailed: ((String) -> Unit)?,
+  ) {
     val context = LocalContext.current
+    val styleFailed by rememberUpdatedState(onStyleLoadFailed)
     var ready by remember { mutableStateOf(MapLibre.hasInstance()) }
     LaunchedEffect(Unit) {
       if (!ready) {
@@ -157,11 +186,23 @@ class FluidMapLibreEngine(
     MapViewLifecycle(view)
     val driver = remember(view) { MapLibreDriver(state) }
     DisposableEffect(view, state) {
+      // FW-02 (review R36): un FluidMapState nuovo sulla stessa vista riusa il conducente, la mappa e lo stile caricato;
+      // da qui la camera la sente il nuovo stato.
+      driver.state = state
       val frames = MapView.OnDidFinishRenderingFrameListener { _, _, renderSeconds ->
         if (Build.VERSION.SDK_INT >= 29) Trace.setCounter("FluidMap.drawUs", (renderSeconds * 1_000_000).toLong())
         state.onRendered?.invoke()
       }
       view.addOnDidFinishRenderingFrameListener(frames)
+      // FW-02: lo stile che MapLibre non carica (la rete, un indirizzo sbagliato) lo sente l'app, una volta per
+      // tentativo: MapLibre ritenta le richieste e lo ripete. Il registro dice il motivo senza indirizzi ne' tessere (R7-C2).
+      val failed = MapView.OnDidFailLoadingMapListener { reason ->
+        if (driver.styleFailed()) {
+          Log.w(FluidMapLog, "stile: MapLibre non lo carica, «${fluidMapLogReason(reason)}»")
+          styleFailed?.invoke(reason ?: "")
+        }
+      }
+      view.addOnDidFailLoadingMapListener(failed)
       view.getMapAsync { map ->
         map.uiSettings.apply {
           isTiltGesturesEnabled = false
@@ -176,16 +217,21 @@ class FluidMapLibreEngine(
       }
       onDispose {
         view.removeOnDidFinishRenderingFrameListener(frames)
+        view.removeOnDidFailLoadingMapListener(failed)
         state.detach(driver)
         driver.unbind()
       }
     }
     // Lo stile arriva scaricato e riscritto nella lingua delle scritte (R4); se la mappa non e' ancora pronta, lo mette
     // lei appena lo e'.
-    LaunchedEffect(driver, style.id, dark, language) {
+    // FW-02 (review R36): la chiave e' lo stile intero, non il suo id: uno stile dell'app con lo stesso id e un altro
+    // indirizzo e' uno stile nuovo.
+    LaunchedEffect(driver, style, dark, language) {
       val builder = styleBuilder(style.uriFor(dark), language)
       driver.applyStyle(builder, minOf(state.maxZoom, style.maxZoom))
     }
+    // FW-02: gli strati raster dopo ogni composizione; se lo stile non c'e' ancora li mette lui appena arriva.
+    SideEffect { driver.setRasterLayers(rasterLayers) }
     AndroidView(factory = { view }, modifier = modifier.fillMaxSize())
   }
 
@@ -369,14 +415,34 @@ class FluidMapLibreEngine(
   }
 }
 
-/** Chi muove la camera di MapLibre per lo stato, e gli dice dove guarda. Tutto sul thread principale. */
-private class MapLibreDriver(private val state: FluidMapState) : FluidMapCameraDriver {
+/**
+ * Chi muove la camera di MapLibre per lo stato, e gli dice dove guarda. Tutto sul thread principale.
+ *
+ * FW-02 (review R36) · Il conducente vive quanto la vista: un [FluidMapState] nuovo sulla stessa vista cambia solo
+ * [state] (la camera la sente lui da subito), gli ascoltatori della mappa si mettono una volta sola, e lo stile gia'
+ * caricato resta con i suoi strati raster, che si riallineano invece di perdersi.
+ */
+private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
+  /** Lo stato che sente la camera: quello della composizione di adesso. */
+  var state: FluidMapState = state
+
   var map: MapLibreMap? = null
     private set
   private var byGesture = false
 
+  /** La mappa a cui sono gia' attaccati gli ascoltatori, e lo stato che l'ha avuta l'ultima volta. */
+  private var listening: MapLibreMap? = null
+  private var boundState: FluidMapState? = null
+
   /** Lo stile arrivato prima della mappa: lo mette [bind]. */
   private var pendingStyle: Style.Builder? = null
+
+  /** FW-02 · Lo stile caricato con gli strati raster dell'app, e la deduplica dei fallimenti per tentativo. */
+  private val session = FluidMapStyleSession<Style>(
+    targetFor = { FluidMapOwnedRasterTarget(MapLibreRasterStyleOps(it)) },
+    isLoaded = { it.isFullyLoaded },
+    onError = { rasterFailed(it) },
+  )
 
   /**
    * Mette lo stile: subito, col limite dello zoom dello stile, se la mappa c'e'; se no quando arriva (con lo zoom di
@@ -389,13 +455,49 @@ private class MapLibreDriver(private val state: FluidMapState) : FluidMapCameraD
       return
     }
     m.setMaxZoomPreference(maxZoom)
-    m.setStyle(builder)
+    setStyle(m, builder)
+  }
+
+  /**
+   * FW-02 · Lo stile nuovo: il vecchio se ne va con gli strati raster dell'app (MapLibre lo svuota), e appena il nuovo e'
+   * caricato si rimettono tutti, nel suo richiamo.
+   */
+  private fun setStyle(map: MapLibreMap, builder: Style.Builder) {
+    session.styleRequested()
+    map.setStyle(builder) { style -> session.styleLoaded(style) }
+  }
+
+  /** FW-02 · La lista degli strati raster dell'app: sullo stile caricato subito, se no quando arriva. */
+  fun setRasterLayers(layers: List<FluidMapRasterLayer>) {
+    session.setLayers(layers)
+  }
+
+  /** FW-02 · MapLibre dice che lo stile non arriva: vero se e' la prima volta per questo tentativo. */
+  fun styleFailed(): Boolean = session.styleFailed()
+
+  private fun rasterFailed(e: RuntimeException) {
+    Log.w(FluidMapLog, "strati raster: MapLibre lancia, li rimetto da capo; ${FluidLogFailure.describe(e)}")
   }
 
   fun bind(map: MapLibreMap) {
     this.map = map
-    pendingStyle?.let { map.setStyle(it) }
+    val pending = pendingStyle
     pendingStyle = null
+    if (pending != null) {
+      setStyle(map, pending)
+    } else {
+      // Lo stesso stile, gia' caricato (un FluidMapState nuovo sulla stessa vista): gli strati raster si riallineano.
+      session.bound(map.style)
+    }
+    val previous = boundState
+    boundState = state
+    if (listening === map) {
+      // Gli ascoltatori ci sono gia' e leggono [state]: uno stato nuovo porta la mappa alla sua camera.
+      if (previous != null && previous !== state) jump(state.camera)
+      state.report(map.cameraPosition.toFluid(state.camera), byGesture = false)
+      return
+    }
+    listening = map
     map.addOnCameraMoveStartedListener { reason ->
       byGesture = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
       if (byGesture) state.reportGesture(true)
@@ -413,6 +515,7 @@ private class MapLibreDriver(private val state: FluidMapState) : FluidMapCameraD
     state.report(map.cameraPosition.toFluid(state.camera), byGesture = false)
   }
 
+  /** La mappa se ne va dalla composizione (o cambia lo stato): lo stile caricato e i suoi strati restano alla vista. */
   fun unbind() {
     map = null
   }
@@ -435,6 +538,71 @@ private class MapLibreDriver(private val state: FluidMapState) : FluidMapCameraD
         },
       )
     }
+  }
+}
+
+/**
+ * FW-02 · L'opacita' di uno strato raster per MapLibre. A 0 esatto MapLibre non disegna lo strato (`RenderPass::None`) e
+ * non ne chiede le tessere: un fotogramma del radar nascosto non si preparerebbe. Allora uno strato a 0 va a
+ * [MapLibreHiddenRasterOpacity], che in un colore a 8 bit non si vede, e le sue tessere arrivano. Pura.
+ */
+internal fun mapLibreRasterOpacity(layer: FluidMapRasterLayer): Float {
+  val opacity = layer.appliedOpacity
+  return if (opacity <= 0f) MapLibreHiddenRasterOpacity else opacity
+}
+
+/** FW-02 · L'opacita' di uno strato raster a 0 per MapLibre: un millesimo, sotto mezzo livello su 255. */
+internal const val MapLibreHiddenRasterOpacity: Float = 0.001f
+
+/** FW-02 · Lo schema delle tessere come lo scrive il `TileSet` di MapLibre (TileJSON `scheme`). Pura. */
+internal fun mapLibreTileScheme(scheme: FluidMapRasterScheme): String = when (scheme) {
+  FluidMapRasterScheme.Xyz -> "xyz"
+  FluidMapRasterScheme.Tms -> "tms"
+}
+
+/**
+ * FW-02 · Le operazioni di uno stile di MapLibre caricato per gli strati raster dell'app: una `RasterSource` col `TileSet`
+ * delle tessere (livelli, schema, crediti) e un `RasterLayer` per strato. Chi decide nomi, posti e proprieta' e' il
+ * [FluidMapOwnedRasterTarget] sopra di lui. Tutto sul thread principale.
+ */
+private class MapLibreRasterStyleOps(private val style: Style) : FluidMapRasterStyleOps {
+  override fun layers(): List<FluidMapStyleLayerInfo> = style.layers.map { FluidMapStyleLayerInfo(it.id, it is SymbolLayer) }
+
+  override fun addSource(sourceId: String, layer: FluidMapRasterLayer) {
+    val tiles = TileSet("2.2.0", *layer.tiles.toTypedArray())
+    tiles.setMinZoom(layer.minZoom.toFloat())
+    tiles.setMaxZoom(layer.maxZoom.toFloat())
+    tiles.scheme = mapLibreTileScheme(layer.scheme)
+    layer.attribution?.let { tiles.attribution = it }
+    style.addSource(RasterSource(sourceId, tiles, layer.tileSize))
+  }
+
+  override fun removeSource(sourceId: String) {
+    style.removeSource(sourceId)
+  }
+
+  override fun addLayer(layerId: String, sourceId: String, layer: FluidMapRasterLayer, belowId: String?) {
+    val raster = RasterLayer(layerId, sourceId)
+    paint(raster, layer)
+    if (belowId == null) style.addLayer(raster) else style.addLayerBelow(raster, belowId)
+  }
+
+  override fun removeLayer(layerId: String) {
+    style.removeLayer(layerId)
+  }
+
+  override fun paint(layerId: String, layer: FluidMapRasterLayer) {
+    val raster = style.getLayerAs<RasterLayer>(layerId) ?: error("Lo strato «$layerId» non c'e'")
+    paint(raster, layer)
+  }
+
+  /** L'opacita' viaggia per la dissolvenza (la transizione va messa prima del valore) e le tessere nuove entrano con lei. */
+  private fun paint(raster: RasterLayer, layer: FluidMapRasterLayer) {
+    raster.rasterOpacityTransition = TransitionOptions(layer.fadeDurationMillis, 0L)
+    raster.setProperties(
+      PropertyFactory.rasterFadeDuration(layer.fadeDurationMillis.toFloat()),
+      PropertyFactory.rasterOpacity(mapLibreRasterOpacity(layer)),
+    )
   }
 }
 

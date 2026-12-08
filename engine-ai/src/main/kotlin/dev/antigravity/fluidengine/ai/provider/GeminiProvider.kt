@@ -199,6 +199,7 @@ class GeminiProvider(
   }
 
   override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
+    val audioBytes = audio.readBytes()
     val prompt = buildString {
       append("Transcribe the speech in this audio verbatim")
       options.language?.let { append(" (language: $it)") }
@@ -221,7 +222,7 @@ class GeminiProvider(
                         "inlineData",
                         buildJsonObject {
                           put("mimeType", mime)
-                          put("data", Base64.getEncoder().encodeToString(audio.readBytes()))
+                          put("data", Base64.getEncoder().encodeToString(audioBytes))
                         },
                       )
                     },
@@ -234,18 +235,32 @@ class GeminiProvider(
       )
       put("generationConfig", buildJsonObject { put("temperature", 0) })
     }
-    val response = try {
-      http.postJson(url(options.model, "generateContent"), headers(), body)
+    val payload = body.toString().toByteArray(Charsets.UTF_8)
+    suspend fun transcribeWith(model: String): Transcript =
+      ProviderWireAttempt.beginTranscription(id, model, payload.size.toLong(), audioBytes.size.toLong()).execute {
+        val result = http.postJson(url(model, "generateContent"), headers(), payload, onResponse = this::response)
+        usage = GeminiCodec.usage(result.body["usageMetadata"])
+        val text = result.body["candidates"].at(0)["content"]["parts"].asArray()
+          .mapNotNull { it["text"].string() }
+          .joinToString("")
+          .trim()
+        Transcript(text = text, language = options.language)
+      }
+
+    val model = options.model.removePrefix("models/")
+    return try {
+      transcribeWith(model)
     } catch (e: AiError.BadRequest) {
       // Il modello di trascrizione puo' non esistere per questa chiave: un flash lo fa lo stesso.
-      if (options.model == FALLBACK_TRANSCRIBE_MODEL) throw e
-      http.postJson(url(FALLBACK_TRANSCRIBE_MODEL, "generateContent"), headers(), body)
+      if (model == FALLBACK_TRANSCRIBE_MODEL) throw e
+      try {
+        transcribeWith(FALLBACK_TRANSCRIBE_MODEL)
+      } catch (denied: ProviderAdmissionDenied) {
+        // R36: il budget dell'app non ammette il ripiego. Il 400 del primo modello resta col no, per chi lo diagnostica.
+        denied.addSuppressed(e)
+        throw denied
+      }
     }
-    val text = response.body["candidates"].at(0)["content"]["parts"].asArray()
-      .mapNotNull { it["text"].string() }
-      .joinToString("")
-      .trim()
-    return Transcript(text = text, language = options.language)
   }
 
   private fun url(model: String, method: String): String = "$baseUrl/models/${model.removePrefix("models/")}:$method"

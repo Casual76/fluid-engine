@@ -25,6 +25,8 @@ l'HTML, decidere quali risorse caricare e verificare dove portano i link sono de
 | testo vero, solo da leggere, senza stili né link | `FluidMarkdown` o un `Text`: **non** una WebView |
 | modificare del testo formattato | `FluidRichTextEditor` ([`../moduli/richtext.md`](../moduli/richtext.md)): non una WebView con `contenteditable` |
 
+**R36 · Dentro `FluidScreen` (M-34, ENG-NEW-05).** Quando `FluidWebContent` scorre dentro di sé, la vista web partecipa allo scorrimento annidato di Compose: andando giù prima scorre la lista (il titolo grande si compatta, l'intestazione esce), poi il documento, e solo alla fine cede il bordo elastico della schermata; andando su prima torna in cima il documento, poi la lista e il tiro per aggiornare. Il contenitore Android della vista ha `isNestedScrollingEnabled` acceso: in Compose 1.10.5 `AndroidViewHolder` lo legge dalla radice della vista, e spento scartava ogni passo. Dentro `FluidScreen` il margine della barra dei gesti non si aggiunge, perché la lista lo mette già nel suo `contentPadding`; fuori, la vista lo tiene da sé se un antenato non l'ha consumato.
+
 ## Firma essenziale
 
 ```kotlin

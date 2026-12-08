@@ -324,6 +324,14 @@ class FluidMapUiTest {
     // L'immagine e' fatta e tenuta: la stessa cartolina non si rifa'.
     val size = node.size
     val key = FluidMapSnapshotRequest(FluidMapCamera(signoria, FluidMapPostcardDefaults.Zoom), size.width, size.height, node.layoutInfo.density.density, FluidMapStyles.Explore, false)
+    // R36 · La cartolina si fa dopo un passo su Dispatchers.IO (la cache su disco), in tempo **vero**: col PC pieno di
+    // build il seguito arrivava dopo i 400 ms finti di settle, e la prova non trovava la cartolina (due corse su due, 8/12).
+    // Si aspetta al piu' 10 s veri, come i segnaposto ([awaitMarkers]).
+    val deadline = System.currentTimeMillis() + 10_000
+    while (FluidMapSnapshots.cached(key) == null && System.currentTimeMillis() < deadline) {
+      settle(48)
+      Thread.sleep(20)
+    }
     assertNotNull(FluidMapSnapshots.cached(key))
   }
 

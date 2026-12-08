@@ -236,15 +236,21 @@ class AiAssistHost(
 
   /**
    * Il sì per usare PampAI da un'app (F9.1b). Il «no» ([AiAssistConsentState.Denied]) e' anche il blocco: da subito
-   * `not_authorized`, e le sue domande in corso si fermano.
+   * `not_authorized`, e le sue domande in corso si fermano. R36 · P-30b: anche le sue importazioni (F8.148). Il no e il
+   * salvataggio di un filo della stessa app (`AiAssistChatImporter.saveComplete`) passano uno alla volta: un filo non
+   * ancora accolto resta fuori, e uno gia' in salvataggio finisce prima che questa chiamata ritorni (che quindi puo'
+   * aspettare quella transazione).
    */
   fun setAppConsent(packageName: String, consent: AiAssistConsentState) {
     // Sotto il lucchetto delle domande (R3-S1): una domanda che sta entrando vede gia' il no, o e' gia' registrata e la
     // ferma [stopAll] qui sotto.
-    synchronized(lock) { consents.setAppConsent(packageName, consent) }
     if (consent == AiAssistConsentState.Denied) {
-      importInbox.forget(packageName)
+      // R36 · P-30b: il no e la fine di un'importazione della stessa app vanno uno dopo l'altro. Un filo gia' ricomposto
+      // dalla casella ma non ancora accolto resta fuori; un salvataggio gia' cominciato finisce prima che il no ritorni.
+      importInbox.revoke(packageName) { synchronized(lock) { consents.setAppConsent(packageName, consent) } }
       stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
+    } else {
+      synchronized(lock) { consents.setAppConsent(packageName, consent) }
     }
   }
 
@@ -311,7 +317,10 @@ class AiAssistHost(
     }
     val chunk = AiAssistProtocol.parse(raw)?.let(AiAssistImportProtocol::chunkOf)
       ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed, reason = "invalid_chunk"))
-    return importInbox.receive(packageName, chunk, importer)
+    // R36 · P-30b: la tabella e il «no» si rileggono anche quando il filo e' intero, sotto il lucchetto dell'app.
+    return importInbox.receive(packageName, chunk, importer) {
+      policy.allows(packageName, AiAssistPolicy.ScopeImport) && !blocked(packageName)
+    }
   }
 
   /**
@@ -847,7 +856,7 @@ class AiAssistHost(
           is AiAssistGateResult.Refused -> return@withChat r.error
           is AiAssistGateResult.Ok -> {
             if (synchronized(lock) { s.finished }) return@withChat AiAssistError(AiAssistError.Cancelled)
-            commit(s, chatId, incoming, r, f)
+            commit(s, chatId, incoming, r, f)?.let { return@withChat it }
             attachmentEvent(s, AiAssistProtocol.ATTACHMENT_RECEIVED, incoming.form, bytes = r.bytes)
           }
         }
@@ -922,7 +931,12 @@ class AiAssistHost(
     } catch (e: Exception) {
       return AiAssistGateResult.Refused(AiAssistError(AiAssistError.FileUnreadable))
     }
-    val stopped = synchronized(lock) { s.incoming = incoming; s.finished }
+    val stopped = synchronized(lock) {
+      if (s.finished) true else {
+        s.incoming = incoming
+        false
+      }
+    }
     if (stopped) { runCatching { incoming.close() }; return AiAssistGateResult.Refused(AiAssistError(AiAssistError.Cancelled)) }
     val deadline = scope.launch {
       delay(limits.fileOpenMillis + limits.fileTransferMillis)
@@ -944,21 +958,30 @@ class AiAssistHost(
   }
 
   /** La copia e i suoi dati si salvano insieme, e la chat diventa pronta (§ 8.1); un rimando sostituisce la copia. */
-  private fun commit(s: Session, chatId: String, incoming: IncomingFile, r: AiAssistGateResult.Ok, f: AiAssistFileHost) {
+  private fun commit(s: Session, chatId: String, incoming: IncomingFile, r: AiAssistGateResult.Ok, f: AiAssistFileHost): AiAssistError? {
     val kept = f.storage.keep(r.temp)
     s.temp = null
-    val now = wallClock()
-    val name = AiAssistFileNames.clean(incoming.name)
-    val file = AiAssistChatFile(kept.path, name, incoming.type, incoming.form, incoming.mime, r.bytes, r.sha256, r.pages, r.chars, untilMillis = now + limits.fileKeepDays * DayMillis)
-    val previous = synchronized(f.chats) {
-      val old = f.chats.get(chatId)
-      val base = old ?: AiAssistChatRecord(chatId, s.caller.packageName, ready = false, createdAtMillis = now)
-      f.chats.put(base.copy(ready = true, file = file, fileRemovedAtMillis = null, fileName = name, fileType = incoming.type, fileTokens = null, untrusted = base.untrusted || s.untrusted))
-      old
+    val previous = try {
+      val now = wallClock()
+      val name = AiAssistFileNames.clean(incoming.name)
+      val file = AiAssistChatFile(kept.path, name, incoming.type, incoming.form, incoming.mime, r.bytes, r.sha256, r.pages, r.chars, untilMillis = now + limits.fileKeepDays * DayMillis)
+      // Consenso e stato della sessione usano lo stesso lucchetto di forget e finish.
+      synchronized(lock) {
+        if (s.finished) return AiAssistError(AiAssistError.Cancelled)
+        chatConsentRefusal(s.caller.packageName)?.let { return it }
+        synchronized(f.chats) {
+          val old = f.chats.get(chatId) ?: return AiAssistError(AiAssistError.ChatNotFound)
+          f.chats.put(old.copy(ready = true, file = file, fileRemovedAtMillis = null, fileName = name, fileType = incoming.type, fileTokens = null, untrusted = old.untrusted || s.untrusted))
+          s.committed = true
+          old.file
+        }
+      }
+    } finally {
+      if (!s.committed) runCatching { f.storage.delete(kept.path) }
     }
-    previous?.file?.let { old -> if (old.path != kept.path) runCatching { f.storage.delete(old.path) } }
-    synchronized(lock) { s.committed = true }
+    previous?.let { old -> if (old.path != kept.path) runCatching { f.storage.delete(old.path) } }
     note("chat pronta col file: ${r.bytes} byte")
+    return null
   }
 
   /** Un evento `attachment` (`received`, `used`): esce subito. */
@@ -1636,20 +1659,45 @@ class AiAssistHost(
     val deadline = scope.launch {
       delay(limits.dictateTransferMillis)
       d.transferTimedOut = true
-      synchronized(lock) { s.incoming }?.let { runCatching { it.close() } }
+      closeIncoming(s)
     }
     try {
       val incoming = try {
-        withContext(io) { dh.reader.open(audio.uri) }
+        withContext(io) {
+          val opened = dh.reader.open(audio.uri)
+          val stopped = synchronized(lock) {
+            if (s.finished || d.transferTimedOut) true else {
+              s.incoming = opened
+              false
+            }
+          }
+          if (stopped) {
+            runCatching { opened.close() }
+            null
+          } else opened
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         return AudioReceive.Refused(AiAssistError(if (d.transferTimedOut) AiAssistError.Timeout else AiAssistError.AudioUnreadable))
       }
-      val stopped = synchronized(lock) { s.incoming = incoming; s.finished }
-      if (stopped) { runCatching { incoming.close() }; return AudioReceive.Refused(AiAssistError(AiAssistError.Cancelled)) }
-      val temp = dh.temps.newTemp()
-      synchronized(lock) { d.audioTemp = temp; d.hadAudio = true }
+      if (incoming == null) return AudioReceive.Refused(AiAssistError(if (d.transferTimedOut) AiAssistError.Timeout else AiAssistError.Cancelled))
+      val temp = try {
+        dh.temps.newTemp()
+      } catch (e: java.io.IOException) {
+        return AudioReceive.Refused(AiAssistError(if (d.transferTimedOut) AiAssistError.Timeout else AiAssistError.AudioUnreadable))
+      }
+      val accepted = synchronized(lock) {
+        if (s.finished || d.transferTimedOut) false else {
+          d.audioTemp = temp
+          d.hadAudio = true
+          true
+        }
+      }
+      if (!accepted) {
+        runCatching { temp.delete() }
+        return AudioReceive.Refused(AiAssistError(if (d.transferTimedOut) AiAssistError.Timeout else AiAssistError.Cancelled))
+      }
       val gate = AiAssistAudioGate(audio.mime, audio.size, audio.maxBytes)
       var failure: AiAssistError? = null
       try {
@@ -1683,10 +1731,7 @@ class AiAssistHost(
         }
         if (failure == null) failure = gate.finish()
       } catch (e: java.io.IOException) {
-        failure = failure ?: AiAssistError(AiAssistError.AudioUnreadable)
-      } finally {
-        runCatching { incoming.close() }
-        synchronized(lock) { s.incoming = null }
+        failure = failure ?: AiAssistError(if (d.transferTimedOut) AiAssistError.Timeout else AiAssistError.AudioUnreadable)
       }
       failure?.let { error ->
         synchronized(lock) { purgeLocked(d) }
@@ -1695,7 +1740,14 @@ class AiAssistHost(
       return AudioReceive.Ok(temp, gate.count, gate.silent)
     } finally {
       deadline.cancel()
+      closeIncoming(s)
     }
+  }
+
+  /** Libera l'indirizzo fuori dal lucchetto, anche se la lettura è ancora bloccata. */
+  private fun closeIncoming(s: Session) {
+    val incoming = synchronized(lock) { s.incoming.also { s.incoming = null } }
+    incoming?.let { runCatching { it.close() } }
   }
 
   /** Un passo nuovo: esce subito. [spent]: il servizio sta per essere chiamato. */
@@ -1933,8 +1985,6 @@ class AiAssistHost(
   /** Chiude [s] con [error] subito, poi ferma l'esecutore. Vero se era ancora aperta. */
   private fun stop(s: Session, error: AiAssistError): Boolean {
     val closed = finish(s, error)
-    // F9.13: un file a meta' si chiude subito, cosi' la lettura bloccata si sblocca (Ferma, la revoca, il tempo).
-    synchronized(lock) { s.incoming }?.let { runCatching { it.close() } }
     s.job?.cancel()
     return closed
   }
@@ -1976,6 +2026,7 @@ class AiAssistHost(
       // F8.63: e una domanda del 5 mai: con `none` non resta niente (anche in errore), con `full` sta nella sua chat.
       entry = if (history != null && s.chatId == null && !s.v5) historyEntry(s, error) else null
     }
+    closeIncoming(s)
     s.watchdog?.cancel()
     s.confirmWatch?.cancel()
     flush(s, urgent = true)

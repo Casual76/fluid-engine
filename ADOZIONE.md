@@ -547,6 +547,26 @@ cosa si toglie, con le tre richieste della Fluid Keyboard (K-07.9, K-07.10, K-07
 
 ---
 
+## Pampa Store sul ramo 4.0: l'Hub dell'ecosistema (R35 → R36, dicembre 2026)
+
+Pampa Store è l'app che fa da **Hub** per le altre: l'Account Pampa, le Persone, la Chat, il campanello FCM e il QR
+passano da lui. Il suo ramo d'adozione è `t3/pampa-store-engine-r35-hub`: si aggancia al ramo 4.0 per commit come
+Pampa Mail e Pampa Archive (sopra: `engine.version=4.0.0-dev` più `engine.commit`), e porta **21 moduli dell'engine più
+un modulo di prova**.
+
+- **Account**: lo Store è il motore dell'Account Pampa con `engine-account-host` (scheda `moduli/account-host.md`); le
+  altre app usano `engine-account`, che chiede a lui (scheda `moduli/account.md`).
+- **Persone e Chat**: `engine-people` (scheda `moduli/persone.md`), con l'interfaccia di `engine-account-ui`.
+- **Il campanello FCM**: `engine-push-fcm` (scheda `moduli/push-fcm.md`); da R36 lo Store può anche avvisare un'app
+  quando il relay scrive in una sua raccolta `sync.data` (FW-11, scheda `moduli/account.md`).
+- **Il QR**: `engine-qr` (scheda `moduli/qr.md`).
+
+La build di prova (QA) si fa con la proprietà Gradle **dell'app** `-Ppampa.qaReleaseAsDebugId=true`: non è una
+proprietà dell'engine, e le regole sotto sulla firma e sull'installare la release restano quelle di ogni app. Le voci
+del `CHANGELOG.md` sotto «4.0.0 - in lavorazione» marcate R36 dicono cosa è cambiato per l'Hub fra R35 e R36.
+
+---
+
 ## Regole che valgono per ogni fase
 
 - **La firma di release è `C:\VibeCoded Projects\pampa.jks`, alias `pampa`**, per tutte le app —

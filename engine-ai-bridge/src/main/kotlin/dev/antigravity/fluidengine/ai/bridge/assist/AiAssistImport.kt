@@ -70,6 +70,10 @@ enum class AiAssistImportSave {
  * commit, [AiAssistImportSave.AlreadyImported] se tutti i dati richiesti sono gia' conservati e
  * [AiAssistImportSave.Conflict] se la versione non si puo' integrare senza perdere dati. Se la scrittura fallisce,
  * lanciare: l'engine lascia il filo senza conferma. In produzione l'archivio deve sopravvivere al processo.
+ *
+ * R36 · P-30b: per una stessa app [saveComplete] non gira mai insieme al «no» all'app (`AiAssistHost.setAppConsent` con
+ * `Denied`), che aspetta la sua fine; dopo il no l'engine non lo chiama piu' per quell'app. Quindi non deve chiamare
+ * `setAppConsent` (ne' `setBlocked`) dall'interno, e deve restare una transazione breve.
  */
 fun interface AiAssistChatImporter {
   fun saveComplete(callerPackage: String, thread: AiAssistImportThread): AiAssistImportSave

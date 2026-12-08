@@ -29,7 +29,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -215,13 +217,24 @@ object FluidFeedbackFile {
    * ha gli stessi byte. Da un filo in sottofondo.
    */
   fun writeZip(out: OutputStream, entries: List<Pair<String, ByteArray>>, timeMillis: Long) {
+    writeZip(out, entries, timeMillis) {}
+  }
+
+  internal fun writeZip(
+    out: OutputStream,
+    entries: List<Pair<String, ByteArray>>,
+    timeMillis: Long,
+    checkActive: () -> Unit,
+  ) {
     ZipOutputStream(out).use { zip ->
       for ((name, bytes) in entries) {
+        checkActive()
         val entry = ZipEntry(name)
         entry.time = timeMillis
         zip.putNextEntry(entry)
         zip.write(bytes)
         zip.closeEntry()
+        checkActive()
       }
     }
   }
@@ -230,6 +243,8 @@ object FluidFeedbackFile {
    * Lo ZIP della segnalazione in un file nuovo della cartella delle uscite di engine-ui (quella del foglio Condividi), col
    * nome chiaro `Segnalazione-<app>-<AAAAMMGG-hhmm>.zip`. Legge lo screenshot segnato dal suo file. Su `Dispatchers.IO`.
    * F8.94 · È un invio: le sezioni dell'app non ancora chieste si chiedono qui ([FluidFeedbackInfo.collectAppSections]).
+   * FW-03 · Controlla la cancellazione prima e durante la scrittura: se annullato, elimina il file parziale e rilancia
+   * [CancellationException].
    */
   suspend fun writeToFile(
     context: Context,
@@ -238,11 +253,24 @@ object FluidFeedbackFile {
     labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.of(context)),
     locale: Locale = labels.locale ?: FluidLanguage.of(context).formatLocale(Locale.getDefault()),
   ): File = withContext(Dispatchers.IO) {
+    coroutineContext.ensureActive()
     val ready = info.collectAppSections(draft, labels)
+    coroutineContext.ensureActive()
     val shot = draft.attachedScreenshot?.readBytes()
+    coroutineContext.ensureActive()
+    val zipEntries = entries(draft, ready, shot, labels, locale)
+    coroutineContext.ensureActive()
     val file = FluidShareFiles.newFile(context, FluidFeedbackText.fileName(ready, "zip"))
-    file.outputStream().buffered().use { writeZip(it, entries(draft, ready, shot, labels, locale), ready.createdAtMillis) }
-    file
+    try {
+      file.outputStream().buffered().use { out ->
+        writeZip(out, zipEntries, ready.createdAtMillis) { coroutineContext.ensureActive() }
+      }
+      coroutineContext.ensureActive()
+      file
+    } catch (e: Throwable) {
+      runCatching { file.delete() }
+      throw e
+    }
   }
 
   /** Lo screenshot di [file] per la miniatura del foglio, ridotto a [maxSide] pixel. Da un filo in sottofondo. */
@@ -271,6 +299,7 @@ object FluidFeedbackFile {
    */
   suspend fun saveToDownloads(context: Context, file: File, name: String): Uri? = withContext(Dispatchers.IO) {
     if (Build.VERSION.SDK_INT < 29) return@withContext null
+    coroutineContext.ensureActive()
     val resolver = context.contentResolver
     val values = ContentValues().apply {
       put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -280,11 +309,27 @@ object FluidFeedbackFile {
     }
     val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@withContext null
     try {
-      resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: throw IOException("Download non scrivibile")
+      coroutineContext.ensureActive()
+      val outStream = resolver.openOutputStream(uri) ?: throw IOException("Download non scrivibile")
+      outStream.use { out ->
+        file.inputStream().use { input ->
+          val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+          while (true) {
+            coroutineContext.ensureActive()
+            val read = input.read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+          }
+        }
+      }
+      coroutineContext.ensureActive()
       resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
       uri
-    } catch (e: Exception) {
-      resolver.delete(uri, null, null)
+    } catch (e: CancellationException) {
+      runCatching { resolver.delete(uri, null, null) }
+      throw e
+    } catch (_: Exception) {
+      runCatching { resolver.delete(uri, null, null) }
       null
     }
   }

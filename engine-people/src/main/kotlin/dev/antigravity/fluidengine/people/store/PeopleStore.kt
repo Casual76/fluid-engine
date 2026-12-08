@@ -118,6 +118,11 @@ fun interface PeopleChatSink {
   fun mine(event: PeopleEvent): ChatSinkResult = ChatSinkResult.SKIPPED
 }
 
+internal interface SealChatSink : PeopleChatSink {
+  val sealsEnabled: Boolean
+  suspend fun flushSeals()
+}
+
 /**
  * Quello che il ritiro ha portato, passato alle app (`d\server-e-chiavi.md` § 6, punto 3): una cosa condivisa va nella
  * posta in arrivo dell'app giusta, e l'app riceve l'avviso esplicito `CHANGED` con `share`; una risposta torna all'app
@@ -204,6 +209,7 @@ class PeopleDispatcher(
       notices += StoreNotice("Hai ricevuto qualcosa", "Si apre con un'app che non hai ancora: aprila dallo Store", app = app)
     }
     for (n in notices.distinct()) notifier.show(n)
+    (sink as? SealChatSink)?.takeIf { it.sealsEnabled }?.flushSeals()
     apps
   }
 
@@ -224,6 +230,7 @@ class PeopleDispatcher(
     if (mailbox != null && mailbox in st.blocked) return false
     return when ((p["t"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content) {
       "messaggio", "letta" -> true
+      "sigillato", "sigillo-proposta", "sigillo-ok", "sigillo-via" -> (chat as? SealChatSink)?.sealsEnabled == true
       "condivisione", "risposta" -> {
         val app = (p["app"] as? JsonPrimitive)?.content ?: return false
         "$app|${e.code}" !in st.mutedInApps
@@ -261,6 +268,7 @@ class PeopleDispatcher(
         chat == null -> notices += StoreNotice(sender, s("text") ?: "Ti ha scritto", app = MAIL)
         result != ChatSinkResult.MAIL -> notices += genericNotice()
       }
+      "sigillato" -> if (result != null && result != ChatSinkResult.MAIL) notices += genericNotice()
       // M-44 · `file` e `letta` li prende Mail (M-21); i tipi sconosciuti arrivano come `PeopleEvent.Unknown`. Mai più
       // una notifica dello Store per ogni busta.
       else -> Unit

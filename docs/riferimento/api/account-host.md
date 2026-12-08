@@ -10,6 +10,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class AccountChangedBroadcaster(private val context: Context)` — F10.8 · L'avviso dello Store alle app quando cambia qualcosa (`b\api.md` § 5.4): `dev.pampa.account.CHANGED`, con dentro solo `what` (`appearance`, `places`, `state`, …). **Esplicito**, uno per app: si mandano solo alle app che hanno il ricevitore di `engine-account` **e la firma dello Store**. Un'app con un'altra firma non sa nemmeno che qualcosa è cambiato.
   - `fun receivers(): List<String>` — I pacchetti che ricevono l'avviso adesso: quelli col ricevitore e la firma dello Store, tranne lo Store.
   - `fun send(what: List<String>): Int` — Manda l'avviso [what] a ogni app ([receivers]); risponde a quante.
+  - `fun sendTo(packageName: String, what: List<String>): Boolean` — R36 · FW-11 · L'avviso [what] a **una sola** app, [packageName], con le stesse regole di [send]: parte solo se l'app ha il ricevitore di `engine-account` e la firma dello Store (mai allo Store stesso), e solo `wiped` sveglia anche un'app ferma. Risponde se è partito.
+  - `fun notifySyncData(packageName: String): Boolean` — R36 · FW-11 · Il campanello FCM ha detto allo Store che il relay ha scritto in una collezione `sync.data` di [packageName]: l'avviso [AccountProtocol.What.SYNC_DATA] va solo a quell'app, **senza dati personali** (dentro c'è solo `what`: né l'account, né la collezione, né il contenuto). L'app risincronizza col suo token. Un'app ferma non si sveglia: la rilettura al prossimo avvio recupera l'avviso perso.
 
 ## `engine-account-host/account/host/AccountHostProvider.kt`
 
@@ -40,6 +42,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun restore()` — Rilegge la sessione dal disco all'avvio dello Store.
   - `fun adopt(response: JsonObject, displayName: String, storePackage: String)` — Una risposta d'ingresso del server (`register/verify`, `login/verify`, `recovery/redeem`, `google/login`): salva la sessione e mette in memoria il token d'accesso dello Store.
   - `fun promote()` — F10.7 · La sessione nata dal codice di recupero è diventata normale sul server: una passkey aggiunta o Google collegato (`b\api.md` § 2). Lo diventa anche qui, e le app lo vedono (`sessionKind`). Dopo, la custodia può scrivere la porta di questo dispositivo (`CustodyService.ensureDeviceDoor`). Una sessione già normale non cambia.
+  - `fun updateDisplayName(displayName: String)` — Salva il nuovo nome del profilo nella sessione corrente e lo pubblica alle app.
   - `fun deviceField(name: String, storePackage: String, osApi: Int?, storeVersion: String): JsonObject` — Il campo `device` delle richieste d'ingresso: nome, pacchetto dello Store, e la pubblica della chiave del dispositivo.
   - `suspend fun storeToken(): String` — Il token d'accesso dello Store (`aud: account`), rinnovato se serve. [IOException] senza rete; [AccountServerException] per il resto. Un `session_revoked` pulisce prima di essere rilanciato.
   - `suspend fun appToken(packageName: String, audience: String, scopes: Set<String>): TokenOutcome` — Un token per l'app [packageName] (`b\architettura.md` § 2.3). Prima la tabella sul telefono (un'app non ammessa non fa partire niente), poi la cache, poi il server. Il pacchetto lo ha già ricavato dal sistema chi chiama.
@@ -125,6 +128,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun createRecoveryCode(): RecoveryCode` — Un codice di recupero nuovo, generato qui (critica S1). Se la cifratura è partita la sua porta va con `auth` nello stesso batch: un codice che non apre i dati non può esistere. Il codice si mostra una volta e basta.
   - `suspend fun addPrfDoor(credentialId: String, prfOutput: ByteArray, synced: Boolean)` — Una passkey col PRF diventa una porta: il telefono, che ha la chiave, la sigilla per tutte le epoche.
   - `suspend fun rotate(kind: EpochKind = EpochKind.NORMAL): KeyCustody` — Un'epoca nuova (`b\chiavi.md` § 6): dopo un «perso o rubato» [kind] è [EpochKind.LOST] e i tag si rifanno.
+  - `suspend fun reset(doors: List<DoorSecret>): KeyCustody` — Ricomincia con una nuova radice e nuove porte. Il server rende inaccessibili i dati delle epoche precedenti. Se la risposta si perde, la chiamata successiva riprende la stessa richiesta già salvata.
   - `suspend fun openWithDoor(door: DoorSecret): KeyCustody` — Apre la chiave dei dati da una porta: il telefono nuovo, il Keystore che l'ha persa (§ 11 punto 7), o il telefono rimasto indietro di un'epoca. Verifica tutto (K8, K9) prima di chiudere il risultato.
   - `suspend fun beginTransfer(): TransferOffer` — Il telefono **nuovo**: chiede un numero al server, a corpo vuoto, e prepara il QR.
   - `suspend fun transferInfo(qr: TransferQr): JsonObject` — Il telefono **vecchio** legge di che dispositivo è il passaggio, per la schermata «Passare i tuoi dati a…?».
@@ -279,7 +283,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val deviceDoorId: String? get()` — La porta di questo dispositivo (`device:<deviceId>`), se l'ha già creata.
   - `val epochs: Set<Int> get()` — Le epoche che questa custodia tiene.
   - `val current: Int get()` — L'epoca con cui si scrive oggi.
-  - `val knownDoors: Set<String> get()` — Le porte che questo telefono ha creato o aperto: se il server ne toglie una, se ne accorge.
+  - `val knownDoors: Set<String> get()` — Le porte che questo telefono ha creato o aperto.
   - `fun appKeys(packageName: String, purpose: AppKeyPurpose, from: Int = rootOfChain()): AppKeySet` — Le chiavi di [packageName] per [purpose], una per epoca della catena di oggi (K3: mai quelle di un'altra app).
   - `fun sharedKeys(name: String, from: Int = rootOfChain()): AppKeySet` — Le chiavi comuni `K_com(name)`: «places», «rubrica», «persona». **Solo lo Store**: nessuna porta del provider le dà a un'app (F10.17).
   - `fun rootOfChain(): Int` — La radice della catena di oggi: 1, o l'epoca dell'ultimo «Ricomincia».
@@ -287,7 +291,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun forgetDoor(doorId: String)` — Una porta tolta da questo telefono (col sì del server): non la si cerca più.
   - `fun verify(view: KeysView): Int` — Verifica tutto lo stato del server prima di usarlo: catena, sigilli d'autenticità, porte conosciute, epoca che non torna indietro. Restituisce l'epoca di riferimento dei tag, ricalcolata dalla catena (non presa dal server).
   - `fun verifyChain(view: KeysView): Int` — K9: ogni epoca dopo la radice è legata alla precedente, col suo tipo. Restituisce la radice.
-  - `fun verifyTags(view: KeysView): Int` — K8: il sigillo d'autenticità di ogni porta è fatto con la chiave dei dati, all'epoca di riferimento giusta: la radice, o l'ultimo «perso o rubato» (S11). Una porta che conoscevo e che manca è scoperta. Restituisce il riferimento.
+  - `fun verifyTags(view: KeysView): Int` — K8: il sigillo d'autenticità di ogni porta è fatto con la chiave dei dati, all'epoca di riferimento giusta: la radice, o l'ultimo «perso o rubato» (S11). Controlla che la porta di questo dispositivo ci sia ancora e, R36, che a cifratura partita resti almeno una porta che non è di un dispositivo (K2).
   - `fun rotate(view: KeysView, kind: EpochKind = EpochKind.NORMAL): Pending<EpochUpload>` — Un'epoca nuova, sigillata per **tutte** le porte del server (K5), dopo averne verificato i tag. Con [kind] = [EpochKind.LOST] rifà anche i sigilli d'autenticità con la chiave nuova (S11). Restituisce il corpo da mandare e la custodia che vale **se il server dice sì**: fino ad allora questa non cambia.
   - `fun reset(doors: List<DoorSecret>): Pending<ResetUpload>` — «Ricomincia» (`b\chiavi.md` § 5): una chiave nuova, un'epoca nuova di tipo `reset` che fa da radice, e le porte nuove. Le epoche vecchie se ne vanno: i dati chiusi con quelle sono persi. Serve almeno una porta esterna (K2).
   - `fun sealTransfer(qr: TransferQr): TransferSeal` — Il telefono **vecchio** ha inquadrato il QR del nuovo e l'utente ha confermato con l'impronta: sigilla tutte le epoche verso `N` e firma il sigillo col segreto `s` del QR. Né `N` né `s` passano dal server.

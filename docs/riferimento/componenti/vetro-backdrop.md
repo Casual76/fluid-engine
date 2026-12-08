@@ -38,6 +38,7 @@ per riferimento.
 | il vetro dentro il vetro | niente da fare ([vetro.md](vetro.md)); questa scheda spiega come funziona sotto |
 | **non così**: aggiornare la libreria a monte sovrascrivendo i file | si fa il diff sui commenti `Fluid Engine change:` (sezione «Cosa abbiamo cambiato») |
 | **non così**: un secondo shader di vetro accanto a `GlassMaterial` | la regola è «nessuno shader di vetro nuovo»; la famiglia SDF di Fluid-physics è la deroga deliberata, nel suo package |
+| uno shader AGSL dell'app con la cache dell'engine | `rememberFluidRuntimeShader(source)` (FW-09, R36): `null` sotto Android 13 o se la sorgente non compila; compilato una volta per processo |
 
 ## `Backdrop`: cos'è il fondale
 

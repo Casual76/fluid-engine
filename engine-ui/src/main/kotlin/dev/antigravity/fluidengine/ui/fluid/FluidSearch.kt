@@ -360,9 +360,13 @@ fun Modifier.fluidComposerTrayScroll(state: ScrollState, enabled: Boolean = true
  *   vetro vola dentro il campo e diventa il gettone, e il suo posto nella fila si richiude; il gettone tolto rifà il
  *   viaggio al contrario e torna pillola. Le pillole che sono già gettoni (stesso id) non stanno nella fila. In
  *   [FluidFilterMode.Single] un gettone della fila prende il posto dell'altro. Il preset è [FluidFilterPresets.tokens].
+ * @property onCloseClick (M-144 di Pampa Mail, R36) il tocco **sul tasto ✕** che chiude il campo aperto, chiamato prima
+ *   di [onActiveChange] `(false)`. Solo lì: la tastiera che scende, Indietro e l'invio chiudono il campo con il solo
+ *   [onActiveChange], così l'app distingue la ✕ («svuota e torna alla lista») da una chiusura qualsiasi. Null (di serie):
+ *   la ✕ chiude e basta, come prima.
  */
 @Immutable
-data class FluidSearchSpec(
+class FluidSearchSpec(
   val query: String,
   val onQueryChange: (String) -> Unit,
   val placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
@@ -385,11 +389,198 @@ data class FluidSearchSpec(
   val tokens: List<FluidToken> = emptyList(),
   val onTokensChange: ((List<FluidToken>) -> Unit)? = null,
   val filters: FluidFilterSet? = null,
+  val onCloseClick: (() -> Unit)? = null,
 ) {
   init {
     require(maxLines >= 1) { "maxLines deve essere almeno 1: $maxLines" }
     require(tokens.map { it.id }.toSet().size == tokens.size) { "FluidSearchSpec: gli id dei gettoni devono essere unici" }
   }
+
+  /** La firma di prima di M-144 (R36), senza [onCloseClick]: mantenuta per la compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
+    behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
+    prompt: String? = null,
+    onSearch: (() -> Unit)? = null,
+    suggestions: (@Composable () -> Unit)? = null,
+    scopes: (@Composable () -> Unit)? = null,
+    purpose: FluidSearchPurpose = FluidSearchPurpose.Search,
+    expansion: FluidSearchExpansion = FluidSearchExpansion.Automatic,
+    active: Boolean = false,
+    onActiveChange: ((Boolean) -> Unit)? = null,
+    navigation: FluidSearchNavigation? = null,
+    onSubmit: FluidSearchSubmit? = null,
+    maxLines: Int = 1,
+    icon: ImageVector? = null,
+    trailing: FluidSearchTrailing = FluidSearchTrailing.Clear,
+    showsAtRest: Boolean = true,
+    composer: FluidComposerSlots? = null,
+    tokens: List<FluidToken> = emptyList(),
+    onTokensChange: ((List<FluidToken>) -> Unit)? = null,
+    filters: FluidFilterSet? = null,
+  ) : this(
+    query, onQueryChange, placement, behavior, prompt, onSearch, suggestions, scopes, purpose, expansion, active,
+    onActiveChange, navigation, onSubmit, maxLines, icon, trailing, showsAtRest, composer, tokens, onTokensChange, filters,
+    onCloseClick = null,
+  )
+
+  // M-144 (R36, review): non più una `data class`. Un campo in coda a una data class cambia le firme JVM di `copy` e
+  // `copy$default`, e un binario della R35 che le chiama cade (NoSuchMethodError). Qui ci sono a mano, come le scriveva
+  // il compilatore, accanto a quelle di prima ([copy] nascosto): uguaglianza, hash, testo e `componentN` sono quelli di allora.
+  operator fun component1(): String = query
+  operator fun component2(): (String) -> Unit = onQueryChange
+  operator fun component3(): FluidSearchPlacement = placement
+  operator fun component4(): FluidSearchBehavior = behavior
+  operator fun component5(): String? = prompt
+  operator fun component6(): (() -> Unit)? = onSearch
+  operator fun component7(): (@Composable () -> Unit)? = suggestions
+  operator fun component8(): (@Composable () -> Unit)? = scopes
+  operator fun component9(): FluidSearchPurpose = purpose
+  operator fun component10(): FluidSearchExpansion = expansion
+  operator fun component11(): Boolean = active
+  operator fun component12(): ((Boolean) -> Unit)? = onActiveChange
+  operator fun component13(): FluidSearchNavigation? = navigation
+  operator fun component14(): FluidSearchSubmit? = onSubmit
+  operator fun component15(): Int = maxLines
+  operator fun component16(): ImageVector? = icon
+  operator fun component17(): FluidSearchTrailing = trailing
+  operator fun component18(): Boolean = showsAtRest
+  operator fun component19(): FluidComposerSlots? = composer
+  operator fun component20(): List<FluidToken> = tokens
+  operator fun component21(): ((List<FluidToken>) -> Unit)? = onTokensChange
+  operator fun component22(): FluidFilterSet? = filters
+  operator fun component23(): (() -> Unit)? = onCloseClick
+
+  /** Una copia con i campi cambiati, come la `copy` di una data class. */
+  fun copy(
+    query: String = this.query,
+    onQueryChange: (String) -> Unit = this.onQueryChange,
+    placement: FluidSearchPlacement = this.placement,
+    behavior: FluidSearchBehavior = this.behavior,
+    prompt: String? = this.prompt,
+    onSearch: (() -> Unit)? = this.onSearch,
+    suggestions: (@Composable () -> Unit)? = this.suggestions,
+    scopes: (@Composable () -> Unit)? = this.scopes,
+    purpose: FluidSearchPurpose = this.purpose,
+    expansion: FluidSearchExpansion = this.expansion,
+    active: Boolean = this.active,
+    onActiveChange: ((Boolean) -> Unit)? = this.onActiveChange,
+    navigation: FluidSearchNavigation? = this.navigation,
+    onSubmit: FluidSearchSubmit? = this.onSubmit,
+    maxLines: Int = this.maxLines,
+    icon: ImageVector? = this.icon,
+    trailing: FluidSearchTrailing = this.trailing,
+    showsAtRest: Boolean = this.showsAtRest,
+    composer: FluidComposerSlots? = this.composer,
+    tokens: List<FluidToken> = this.tokens,
+    onTokensChange: ((List<FluidToken>) -> Unit)? = this.onTokensChange,
+    filters: FluidFilterSet? = this.filters,
+    onCloseClick: (() -> Unit)? = this.onCloseClick,
+  ): FluidSearchSpec = FluidSearchSpec(
+    query = query, onQueryChange = onQueryChange, placement = placement, behavior = behavior, prompt = prompt, onSearch = onSearch,
+    suggestions = suggestions, scopes = scopes, purpose = purpose, expansion = expansion, active = active, onActiveChange = onActiveChange,
+    navigation = navigation, onSubmit = onSubmit, maxLines = maxLines, icon = icon, trailing = trailing, showsAtRest = showsAtRest,
+    composer = composer, tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick,
+  )
+
+  /** La `copy` della R35, senza [onCloseClick] (che resta quello di questa specifica): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    query: String = this.query,
+    onQueryChange: (String) -> Unit = this.onQueryChange,
+    placement: FluidSearchPlacement = this.placement,
+    behavior: FluidSearchBehavior = this.behavior,
+    prompt: String? = this.prompt,
+    onSearch: (() -> Unit)? = this.onSearch,
+    suggestions: (@Composable () -> Unit)? = this.suggestions,
+    scopes: (@Composable () -> Unit)? = this.scopes,
+    purpose: FluidSearchPurpose = this.purpose,
+    expansion: FluidSearchExpansion = this.expansion,
+    active: Boolean = this.active,
+    onActiveChange: ((Boolean) -> Unit)? = this.onActiveChange,
+    navigation: FluidSearchNavigation? = this.navigation,
+    onSubmit: FluidSearchSubmit? = this.onSubmit,
+    maxLines: Int = this.maxLines,
+    icon: ImageVector? = this.icon,
+    trailing: FluidSearchTrailing = this.trailing,
+    showsAtRest: Boolean = this.showsAtRest,
+    composer: FluidComposerSlots? = this.composer,
+    tokens: List<FluidToken> = this.tokens,
+    onTokensChange: ((List<FluidToken>) -> Unit)? = this.onTokensChange,
+    filters: FluidFilterSet? = this.filters,
+  ): FluidSearchSpec = FluidSearchSpec(
+    query = query, onQueryChange = onQueryChange, placement = placement, behavior = behavior, prompt = prompt, onSearch = onSearch,
+    suggestions = suggestions, scopes = scopes, purpose = purpose, expansion = expansion, active = active, onActiveChange = onActiveChange,
+    navigation = navigation, onSubmit = onSubmit, maxLines = maxLines, icon = icon, trailing = trailing, showsAtRest = showsAtRest,
+    composer = composer, tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = this.onCloseClick,
+  )
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is FluidSearchSpec) return false
+    if (query != other.query) return false
+    if (onQueryChange != other.onQueryChange) return false
+    if (placement != other.placement) return false
+    if (behavior != other.behavior) return false
+    if (prompt != other.prompt) return false
+    if (onSearch != other.onSearch) return false
+    if (suggestions != other.suggestions) return false
+    if (scopes != other.scopes) return false
+    if (purpose != other.purpose) return false
+    if (expansion != other.expansion) return false
+    if (active != other.active) return false
+    if (onActiveChange != other.onActiveChange) return false
+    if (navigation != other.navigation) return false
+    if (onSubmit != other.onSubmit) return false
+    if (maxLines != other.maxLines) return false
+    if (icon != other.icon) return false
+    if (trailing != other.trailing) return false
+    if (showsAtRest != other.showsAtRest) return false
+    if (composer != other.composer) return false
+    if (tokens != other.tokens) return false
+    if (onTokensChange != other.onTokensChange) return false
+    if (filters != other.filters) return false
+    if (onCloseClick != other.onCloseClick) return false
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = query.hashCode()
+    result = 31 * result + (onQueryChange.hashCode())
+    result = 31 * result + (placement.hashCode())
+    result = 31 * result + (behavior.hashCode())
+    result = 31 * result + (prompt?.hashCode() ?: 0)
+    result = 31 * result + (onSearch?.hashCode() ?: 0)
+    result = 31 * result + (suggestions?.hashCode() ?: 0)
+    result = 31 * result + (scopes?.hashCode() ?: 0)
+    result = 31 * result + (purpose.hashCode())
+    result = 31 * result + (expansion.hashCode())
+    result = 31 * result + (active.hashCode())
+    result = 31 * result + (onActiveChange?.hashCode() ?: 0)
+    result = 31 * result + (navigation?.hashCode() ?: 0)
+    result = 31 * result + (onSubmit?.hashCode() ?: 0)
+    result = 31 * result + (maxLines.hashCode())
+    result = 31 * result + (icon?.hashCode() ?: 0)
+    result = 31 * result + (trailing.hashCode())
+    result = 31 * result + (showsAtRest.hashCode())
+    result = 31 * result + (composer?.hashCode() ?: 0)
+    result = 31 * result + (tokens.hashCode())
+    result = 31 * result + (onTokensChange?.hashCode() ?: 0)
+    result = 31 * result + (filters?.hashCode() ?: 0)
+    result = 31 * result + (onCloseClick?.hashCode() ?: 0)
+    return result
+  }
+
+  override fun toString(): String =
+    "FluidSearchSpec(query=$query, onQueryChange=$onQueryChange, placement=$placement, behavior=$behavior, " +
+      "prompt=$prompt, onSearch=$onSearch, suggestions=$suggestions, scopes=$scopes, " +
+      "purpose=$purpose, expansion=$expansion, active=$active, onActiveChange=$onActiveChange, " +
+      "navigation=$navigation, onSubmit=$onSubmit, maxLines=$maxLines, icon=$icon, " +
+      "trailing=$trailing, showsAtRest=$showsAtRest, composer=$composer, tokens=$tokens, " +
+      "onTokensChange=$onTokensChange, filters=$filters, onCloseClick=$onCloseClick)"
 
   /**
    * I preset d'uso del campo (F6B.6, piano F6B §5 e §6). Le parole di serie sono quelle italiane di
@@ -428,12 +619,35 @@ data class FluidSearchSpec(
       tokens: List<FluidToken> = emptyList(),
       onTokensChange: ((List<FluidToken>) -> Unit)? = null,
       filters: FluidFilterSet? = null,
+      /** M-144 · Il tocco sulla ✕ che chiude il campo aperto (vedi [FluidSearchSpec.onCloseClick]). */
+      onCloseClick: (() -> Unit)? = null,
     ): FluidSearchSpec = FluidSearchSpec(
       query = query, onQueryChange = onQueryChange, placement = placement, behavior = behavior, prompt = prompt,
       onSearch = onSearch, suggestions = suggestions, scopes = scopes, purpose = FluidSearchPurpose.Search,
       expansion = expansion, active = active, onActiveChange = onActiveChange,
       onSubmit = FluidSearchSubmit.Close, maxLines = 1, icon = FluidIcons.Search, trailing = FluidSearchTrailing.Clear,
-      tokens = tokens, onTokensChange = onTokensChange, filters = filters,
+      tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick,
+    )
+
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    fun search(
+      query: String,
+      onQueryChange: (String) -> Unit,
+      prompt: String? = null,
+      onSearch: (() -> Unit)? = null,
+      placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
+      behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
+      expansion: FluidSearchExpansion = FluidSearchExpansion.Automatic,
+      suggestions: (@Composable () -> Unit)? = null,
+      scopes: (@Composable () -> Unit)? = null,
+      active: Boolean = false,
+      onActiveChange: ((Boolean) -> Unit)? = null,
+      tokens: List<FluidToken> = emptyList(),
+      onTokensChange: ((List<FluidToken>) -> Unit)? = null,
+      filters: FluidFilterSet? = null,
+    ): FluidSearchSpec = search(
+      query, onQueryChange, prompt, onSearch, placement, behavior, expansion, suggestions, scopes, active, onActiveChange,
+      tokens, onTokensChange, filters, onCloseClick = null,
     )
 
     /**
@@ -478,6 +692,8 @@ data class FluidSearchSpec(
       expansion: FluidSearchExpansion = FluidSearchExpansion.AboveKeyboard,
       maxLines: Int = 4,
       active: Boolean = false,
+      // M-144 (review): niente `onCloseClick` qui. In coda avrebbe preso la lambda finale che nella R35 è [onActiveChange]
+      // (`note(t, f) { … }`), e prima di lei avrebbe rotto le chiamate per posizione: una nota lo prende con `copy`.
       onActiveChange: ((Boolean) -> Unit)? = null,
     ): FluidSearchSpec = FluidSearchSpec(
       query = text, onQueryChange = onTextChange, placement = placement, behavior = behavior, prompt = prompt,
@@ -526,14 +742,36 @@ data class FluidSearchSpec(
       active: Boolean,
       onActiveChange: (Boolean) -> Unit,
       prompt: String = DefaultFindInPagePrompt,
+      /** M-144 · Il tocco sulla ✕ che chiude il campo aperto (vedi [FluidSearchSpec.onCloseClick]). */
+      onCloseClick: (() -> Unit)? = null,
     ): FluidSearchSpec = FluidSearchSpec(
       query = query, onQueryChange = onQueryChange, placement = FluidSearchPlacement.BottomBar,
       behavior = FluidSearchBehavior.AlwaysVisible, prompt = prompt, onSearch = navigation.onNext,
       purpose = FluidSearchPurpose.Search, expansion = FluidSearchExpansion.AboveKeyboard, active = active,
       onActiveChange = onActiveChange, navigation = navigation, onSubmit = FluidSearchSubmit.StayOpen, maxLines = 1,
-      icon = FluidIcons.Search, trailing = FluidSearchTrailing.Clear, showsAtRest = false,
+      icon = FluidIcons.Search, trailing = FluidSearchTrailing.Clear, showsAtRest = false, onCloseClick = onCloseClick,
     )
+
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    fun findInPage(
+      query: String,
+      onQueryChange: (String) -> Unit,
+      navigation: FluidSearchNavigation,
+      active: Boolean,
+      onActiveChange: (Boolean) -> Unit,
+      prompt: String = DefaultFindInPagePrompt,
+    ): FluidSearchSpec = findInPage(query, onQueryChange, navigation, active, onActiveChange, prompt, onCloseClick = null)
   }
+}
+
+/**
+ * M-144 (Pampa Mail, R36) · Il tocco **sul tasto ✕** del campo aperto: prima [FluidSearchSpec.onCloseClick], perché l'app
+ * sappia con certezza che è la ✕ (svuota la query e torna alla lista), poi [close], la chiusura di sempre
+ * (`onActiveChange(false)`). Le altre chiusure (la tastiera che scende, Indietro, l'invio) chiamano [close] e basta.
+ */
+internal fun fluidSearchCloseKey(spec: FluidSearchSpec, close: () -> Unit) {
+  spec.onCloseClick?.invoke()
+  close()
 }
 
 /** Una copia di [word] che è un oggetto a sé: [fluidSearchPresetPrompt] la riconosce (F8.52). */

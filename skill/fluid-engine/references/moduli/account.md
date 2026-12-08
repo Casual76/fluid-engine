@@ -19,6 +19,8 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | la stessa riga come voce del menu dell'avatar | [account-ui](account-ui.md), `rememberPampaAccountMenuAction()` |
 | un token per il mio servizio (Notes, `sync`) | `PampaAccount.token(context, "notes", setOf("notes.sync"))` → `TokenResult` (15 minuti, solo in memoria) |
 | le chiavi per `engine-sync` o per il backup | `PampaAccount.appKey(context, KeyPurpose.APP)` / `KeyPurpose.BACKUP` → `AppKeyResult.Ok(current, keys)` |
+| di quale account sono il token e le chiavi (R36, FW-12) | `TokenResult.Ok.accountId` e `AppKeyResult.Ok.accountId` (lo stesso di `AccountProfile.id`; `null` da uno Store di prima) |
+| risincronizzare quando il relay scrive nei miei dati (R36, FW-11) | `PampaAccount.client(context).addChangeListener { if (AccountProtocol.What.SYNC_DATA in it) sync() }` |
 | cifrare una riga sincronizzata | `PampaRecordCipher(accountId, pacchetto).seal(key, epoca, raccolta, id, versione, byte)` e `open(…)` |
 | il backup dei dati piccoli dell'app | un `PampaBackupSource` (la lista dell'app) e `PampaBackupFormat.seal/open` |
 | proporre il ripristino al primo avvio | `PampaAccount.availableBackups(context)` |
@@ -66,6 +68,10 @@ Store tiene il protocollo `1` per sempre; le novita' arrivano come capacita' (`p
 
 **Gli avvisi.** Lo Store manda a ogni app Pampa un broadcast esplicito `dev.pampa.account.CHANGED` con solo `what`
 (`state`, `appearance`, `grants`, `places`, `keys`, `wiped`). L'app **non si fida del contenuto**: rilegge dal provider.
+R36 · FW-11: `sync.data` (`AccountProtocol.What.SYNC_DATA`) arriva **solo** all'app di cui il relay ha appena scritto
+una collezione `sync.data` (lo Store lo sa dal campanello FCM), senza nient'altro dentro: né l'account, né la
+collezione, né il contenuto. L'app risincronizza col suo token; un'app ferma non si sveglia, e la sincronizzazione al
+prossimo avvio recupera l'avviso perso.
 `wiped` (uscita da remoto) chiama i lavori di `onWiped` solo se lo Store conferma: nessuno dentro e un'uscita da remoto
 piu' nuova dell'ultima gestita. Un broadcast falso costa al piu' una lettura (sotto, «Il ricevitore aperto»). L'uscita si segna «gestita» solo **dopo**
 che tutti i lavori sono finiti senza errori (R2): se l'app muore a metà o un lavoro lancia, la prima lettura dallo Store
@@ -172,6 +178,11 @@ rilegge da sé agli avvisi `places`, `state` e `wiped`: un permesso tolto si ved
 Le scadenze dei token si contano con l'orologio monotono (`expiresAtElapsed`).
 
 **Le chiavi dell'app** (K3). `appKey` da' le chiavi **di quest'app** per tutte le epoche, mai quelle di un'altra.
+R36 · FW-12: `AppKeyResult.Ok.accountId` e `TokenResult.Ok.accountId` dicono di quale account sono (lo stesso
+`accountId` di `state`), cosi' l'app non mescola i dati di due account. Sono `null` con uno Store di prima della R36, o
+se l'account e' cambiato mentre lo Store rispondeva: l'app si regola sullo stato. `TokenResult.Ok` non e' piu' una
+`data class` ma ne tiene tutte le firme JVM (costruttore e `copy` a due argomenti nascosti al sorgente, `component1`,
+`component2`, `equals`, `hashCode`, `toString` che non mostra token ne' account): le app gia' compilate non si rompono.
 `Locked` chiede di riprovare più tardi. Succede prima del primo sblocco, quando serve la madre o se il Keystore è
 temporaneamente indisponibile. Con `NoE2e` la cifratura deve ancora partire e l'app lavora in locale. Per i luoghi,
 `PlacesResult.NoStore` e `PlacesAccess.NO_STORE` coprono anche lo Store temporaneamente indisponibile. In quel caso si

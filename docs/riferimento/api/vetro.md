@@ -235,6 +235,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `enum class FluidGlassWarmUpState` — Lo stato del riscaldamento di una famiglia di programmi.
 - `class FluidGlassWarmUpStatus internal constructor(val family: String, val programs: List<String>, val state: FluidGlassWarmUpState, val warmed: List<String>, val detail: String?, val mainThreadMillis: Float)` — Il riscaldamento di una famiglia di programmi, come lo legge chi lo mostra.
 
+## `engine-ui/ui/glass/backdrop/FluidRuntimeShader.kt`
+
+- `@Composable fun rememberFluidRuntimeShader(@Language("AGSL") source: String): RuntimeShader?` — R36 · FW-09 (FluidWeather) · Uno shader AGSL dell'app, **compilato una volta per processo** e ricordato nella composizione: lo stesso posto da cui il vetro dell'engine prende i suoi ([RuntimeShaderCache]).
+
 ## `engine-ui/ui/glass/backdrop/Platform.kt`
 
 - `fun isRenderEffectSupported(): Boolean`

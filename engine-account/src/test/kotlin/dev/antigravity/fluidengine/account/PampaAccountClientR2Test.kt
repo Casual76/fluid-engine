@@ -53,6 +53,66 @@ class PampaAccountClientR2Test {
     elapsed = { 0L },
   )
 
+  @Test fun remoteWipeReportsLiveReadAndDurableCleanup() = runBlocking {
+    val cache = MemoryCache()
+    var live = false
+    var reads = 0
+    var failHandler = true
+    val account = client({ if (!live || ++reads == 2) null else exited }, cache)
+    account.onWiped { if (failHandler) throw IOException("cleanup failed") }
+
+    assertEquals(RemoteWipeSyncResult.Inconclusive, account.syncRemoteWipe())
+    live = true
+    assertEquals(RemoteWipeSyncResult.PendingWipe, account.syncRemoteWipe())
+    assertEquals(null, cache.map["wipedHandledAt"])
+    assertEquals(RemoteWipeSyncResult.PendingWipe, account.syncRemoteWipe())
+    assertEquals(null, cache.map["wipedHandledAt"])
+    failHandler = false
+    assertEquals(RemoteWipeSyncResult.Confirmed(AccountState.SignedOut), account.syncRemoteWipe())
+    assertEquals("1764000000000", cache.map["wipedHandledAt"])
+  }
+
+  @Test fun remoteWipeDoesNotConfirmWhenItsMarkerCannotBeSaved() = runBlocking {
+    val cache = object : AccountCache {
+      override suspend fun read(key: String): String? = null
+      override suspend fun write(key: String, value: String?) {
+        if (key == "wipedHandledAt") throw IOException("marker unavailable")
+      }
+    }
+    val account = client({ exited }, cache)
+    var calls = 0
+    account.onWiped { calls++ }
+
+    assertEquals(RemoteWipeSyncResult.PendingWipe, account.syncRemoteWipe())
+    assertEquals(RemoteWipeSyncResult.PendingWipe, account.syncRemoteWipe())
+    assertEquals(2, calls)
+    val noExit = client({ buildJsonObject { put("signedIn", false) } }, cache)
+    assertEquals(RemoteWipeSyncResult.Confirmed(AccountState.SignedOut), noExit.syncRemoteWipe())
+  }
+
+  @Test fun chatRequestRetainsTheCallingActivity() = runBlocking {
+    val account = client({ exited }, null)
+    assertEquals(null, account.chatRequestIntent())
+    account.refresh()
+    val intent = checkNotNull(account.chatRequestIntent())
+    assertEquals("com.pampa.store", intent.`package`)
+    assertEquals(AccountProtocol.ACTION_OPEN, intent.action)
+    assertEquals("chat.request", intent.getStringExtra(AccountProtocol.EXTRA_SECTION))
+    assertEquals(0, intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+  }
+
+  @Test fun isolatedClientDoesNotAccessTheAndroidContext() = runBlocking {
+    PampaAccount.configure(AccountClientConfig())
+    try {
+      val isolated = PampaAccount.client(android.content.ContextWrapper(null)) { true }
+      assertEquals(AccountState.NoStore, isolated.refresh())
+      assertEquals(RemoteWipeSyncResult.Inconclusive, isolated.syncRemoteWipe())
+      assertEquals(null, isolated.chatRequestIntent())
+    } finally {
+      PampaAccount.configure(AccountClientConfig())
+    }
+  }
+
   private val exited = buildJsonObject {
     put("signedIn", false)
     put("remoteExitAt", 1_764_000_000_000)

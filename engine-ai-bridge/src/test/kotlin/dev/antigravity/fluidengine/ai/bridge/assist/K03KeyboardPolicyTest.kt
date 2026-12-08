@@ -35,7 +35,11 @@ class K03KeyboardPolicyTest {
     }
     // E' l'unica app che vuole sempre history; le altre restano com'erano.
     assertEquals(listOf("dev.pampa.keyboard"), AiAssistPolicy.DEFAULT.values.filter { it.requiresHistory }.map { it.packageName })
-    assertEquals(listOf("dev.pampa.keyboard"), AiAssistPolicy.DEFAULT.values.filter { AiAssistPolicy.ScopeChat in it.scopes }.map { it.packageName })
+    // R36 (FW-07): anche Fluid Weather apre chat di testo, ma senza l'obbligo di history (la sua strada della 3 resta).
+    assertEquals(
+      setOf("dev.pampa.keyboard", "dev.pampa.fluidweather"),
+      AiAssistPolicy.DEFAULT.values.filter { AiAssistPolicy.ScopeChat in it.scopes }.map { it.packageName }.toSet(),
+    )
     assertEquals(AiAssistPolicy.ScopeTranslate, AiAssistPolicy.scopeFor(AiAssistTask.KindTranslate))
     // F8.64: dictate e' arrivato con K-01 (il suo metodo, non assist_ask).
     assertEquals(AiAssistPolicy.ScopeDictate, AiAssistPolicy.scopeFor(AiAssistTask.KindDictate))

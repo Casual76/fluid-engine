@@ -156,6 +156,44 @@ val pagina = index.search(FluidSearchQuery("fattura", limit = 100, offset = 0,
 // pagina.total = tutte le fatture di lavoro dell'ultimo mese; pagina.hasMore = ce ne sono altre dopo queste 100
 ```
 
+## Le API della R36: togliere per filtro, leggere per id, sfogliare senza contare
+
+Per gli indici grandi (200 000 documenti nella prova `FluidSearch200kBenchmark`):
+
+| ho bisogno di… | uso |
+|---|---|
+| togliere tutti i documenti di una sorgente o di un tipo (un NAS scollegato, un account tolto) | `index.deleteMatching(kinds = setOf("pdf"), attributes = mapOf("sorgente" to setOf("nas-casa")))` → quanti ne ha tolti |
+| i campi conservati di alcuni documenti, per id | `index.get(ids)` → `Map<id, campi>`; `index.get(ids, includeSensitive = false)` senza i campi riservati |
+| sfogliare per pagine senza contare tutto (una lista lunga che scorre) | `index.search(query, includeTotal = false)`: `hasMore` esatto, `total` = righe raggiunte |
+
+**`deleteMatching(kinds, attributes)`** toglie in una transazione i documenti che passano i filtri, con le stesse regole
+di `FluidSearchQuery` (un tipo fra `kinds`; per ogni nome di `attributes` con dei valori, almeno uno; un nome con
+l'insieme vuoto non filtra), senza leggere il testo conservato: aggiorna le parole del vocabolario, le lunghezze dei
+campi, i vettori e i metadati. Dà quanti documenti ha tolto. I **segni delle sorgenti restano** quelli di prima.
+- **Serve almeno un filtro** (R36-B): con `kinds` vuoto e nessun metadato con dei valori lancia
+  `IllegalArgumentException` e non tocca niente. Svuotare l'indice per sbaglio lasciando i segni avanti vorrebbe dire
+  che le sorgenti non rimandano più i documenti tolti; per svuotare tutto c'è `deleteAll()`, che fa ripartire anche i
+  segni.
+- **Liste lunghe** di valori (o di tipi) vanno bene: si leggono a blocchi di 500, sotto il tetto di **999 argomenti** di
+  una domanda SQLite sui telefoni da Android 8 ad Android 11 (API 26–30, SQLite prima della 3.32). Ogni domanda di
+  `deleteMatching` è controllata contro quel tetto anche dove SQLite ne accetterebbe di più.
+
+**`get(ids, includeSensitive = true)`** legge i campi conservati (quelli con `stored`) dei documenti chiesti, a blocchi:
+gli id assenti non ci sono nella mappa, i doppi si leggono una volta, un documento senza campi conservati ha la mappa
+vuota. Con la cassaforte apre il testo come la ricerca.
+
+**`search(query, includeTotal)`** con `includeTotal = false`, per lo sfogliare **senza parole** (solo i filtri), non
+conta tutte le righe che passano i filtri: legge la pagina e una riga in più. `hasMore` resta esatto, `total` dice le
+righe raggiunte (`offset` + la pagina, più quella dopo se c'è; zero con la pagina vuota). Le ricerche per parole o per
+significato danno sempre il totale esatto. `search(query)` è sempre il conto intero (R36-B: `includeTotal` non ha un
+valore di serie, che non si usava mai: `search(query)` va all'altra funzione).
+
+**Sotto, senza cambiare le API.** Le ricerche per parole tengono solo i migliori `offset + limit` (un mucchio, non
+tutta la lista ordinata), e il totale resta quello vero; la fusione con il significato usa il rango per parole anche dei
+documenti fuori dalla pagina. I filtri per metadato usano l'indice coprente `attrs(key, value, rid)` (un indice di prima
+si aggiorna all'apertura, senza rifarsi). Il vocabolario per gli errori di battitura resta in memoria fra le scritture e
+si aggiorna solo nelle parole toccate; una domanda con `typos = false` non lo carica.
+
 ## I dati sensibili
 
 Con un [`FluidSearchCipher`](../api/search.md) (di solito `FluidSearchCipher.vault(section)` di una sezione
@@ -331,6 +369,8 @@ volta sul PC (`fluid-search/meaning-embeddinggemma2-270m.tsv`) e il motore si pr
   riapertura). Dopo `close()` ogni chiamata lancia `IllegalStateException` («e' chiuso»). Per cancellare anche il
   file, `destroy()`, che aspetta.
 - **Un campo riservato non si trova con gli errori di battitura** e non da' pezzi alle altre app: e' voluto.
+- **`deleteMatching()` senza filtri lancia** (R36-B): non e' un modo di svuotare l'indice. Per quello `deleteAll()`, che
+  fa ripartire anche i segni delle sorgenti.
 - **`searchTool(index)` senza tipi non mostra niente** alle altre app (R3): elenca `kinds` (o `null` per tutti). Un
   `maxHits` fuori da 1..500 si ferma quando nasce l'esposizione.
 - **Il significato vuole i vettori dello stesso spazio**: `useMeaningSpace` butta quelli di un modello diverso, e
@@ -355,7 +395,13 @@ volta sul PC (`fluid-search/meaning-embeddinggemma2-270m.tsv`) e il motore si pr
   i metadati tornano nei risultati e cambiano col documento; il significato rispetta i filtri; un indice di prima si
   apre senza rifarsi). F8.30b: `F8p30bSearchBrowseTest` (senza parole: tutti i PDF dal più recente col totale vero, i
   PDF di un periodo, i file grandi, le pagine senza doppioni, quelli senza data in fondo, il testo vuoto senza filtri
-  che resta vuoto).
+  che resta vuoto). R36: `FluidSearchScaleTest` (il piano di SQLite con FTS4 in testa e l'indice coprente dopo la
+  migrazione, il vocabolario caldo che segue le scritture e una scrittura fallita che non lo cambia, lo sfogliare senza
+  conteggio, i migliori in cima col totale giusto anche col ripiego, la fusione col rango oltre la pagina, `get` a
+  blocchi, `deleteMatching` che aggiorna vocabolario, filtri e vettori), `R36SearchDeleteMatchingTest` (sul SQLite
+  LEGACY di Robolectric, con il tetto di 999 argomenti come su API 26–30: `deleteMatching` senza filtri lancia e non
+  tocca niente, oltre mille valori e mille tipi a blocchi) e `FluidSearch200kBenchmark` (200 000 documenti, con
+  `-Dfluid.search.benchmark=true`).
 - `sample/src/testDebug/.../novita/F8p22SearchUiTest.kt` (Compose): i gruppi e la parola corretta, TalkBack, il
   significato che arriva sfocato e fermo con «Riduci movimento», «Cerca in Pampa» con le cinque app della galleria.
   `R3m3FilesSearchTest.kt`: la cassaforte chiusa sotto la ricerca non dice «Nessun risultato», non lascia i risultati di

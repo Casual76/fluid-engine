@@ -1,15 +1,19 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidConsumedInsets
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerEntranceLoading
 
+import android.content.Context
 import android.net.Uri
 import android.print.PrintDocumentAdapter
 import android.view.ViewGroup
 import android.view.ViewParent
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -220,6 +224,10 @@ fun FluidWebContent(
   val request by rememberUpdatedState(onRequest)
   val link by rememberUpdatedState(onLinkClick)
   val longLink by rememberUpdatedState(onLinkLongPress)
+  // M-34 (R36) · Il bordo elastico della FluidScreen intorno, se c'e': letto all'atto della rivendicazione.
+  val screenOverscroll by rememberUpdatedState(LocalFluidScreenOverscroll.current)
+  // ENG-NEW-05 (R36) · Dentro la lista di FluidScreen la barra di navigazione e' gia' nel suo contentPadding.
+  val bottomCovered = LocalFluidBottomSafeAreaCovered.current
   key(html, state, state.revision, darkening) {
     val token = remember { Any() }
     var document by remember { mutableStateOf<ByteArray?>(null) }
@@ -263,7 +271,22 @@ fun FluidWebContent(
     val internalScroll by remember(sizing, cap) { derivedStateOf {
       sizing is FluidWebSizing.Viewport || state.contentHeightPx > cap
     } }
-    Box(modifier) {
+    // ENG-NEW-05 · In scorrimento interno riserva il margine inferiore della barra gestuale di sistema se non e'
+    // gia' stato consumato da un antenato, cosi' le ultime righe del documento restano leggibili e cliccabili.
+    // R36: ne' quando il contenitore la copre gia' (la lista di FluidScreen, vedi LocalFluidBottomSafeAreaCovered).
+    var consumedBottomPx by remember { mutableIntStateOf(0) }
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val safeBottomPx = fluidWebSafeBottomInsetPx(
+      internalScroll = internalScroll,
+      navigationBarBottomPx = navBarBottomPx,
+      consumedBottomPx = consumedBottomPx,
+      viewportHeightPx = heightPx,
+      containerCoversBottom = bottomCovered,
+    )
+    // M-34 (R36) · Nessun `rememberNestedScrollInteropConnection` qui: quella connessione serve a una ComposeView dentro
+    // un genitore View. AndroidViewHolder consegna gia' da se' lo scroll annidato di ClosedWebView (NestedScrollingChild3)
+    // alla catena Compose, purche' la radice della vista lo abiliti: vedi [fluidWebContainer].
+    Box(modifier.fluidConsumedInsets { consumed -> consumedBottomPx = consumed.getBottom(density) }) {
       val bytes = document
       if (bytes != null && state.phase != FluidWebPhase.Error) {
         val anchor = remember { ViewFocusAnchor() }
@@ -271,9 +294,12 @@ fun FluidWebContent(
         // dell'AndroidView prima di eseguire il ciclo di vita dei modificatori del suo stesso nodo.
         Box(ReleaseViewFocusElement(anchor)) {
           AndroidView(
-            modifier = Modifier.fillMaxWidth().height(with(density) { heightPx.toDp() }),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(with(density) { heightPx.toDp() }),
             factory = { context ->
-              FrameLayout(context).also { container ->
+              fluidWebContainer(context).also { container ->
+                container.setPadding(0, 0, 0, safeBottomPx)
                 anchor.container = container
                 try {
                   val web = ClosedWebView(context, darkening)
@@ -282,6 +308,9 @@ fun FluidWebContent(
                     onPaint = { state.ready(token) },
                     onFailure = { state.fail(token, it) },
                     onHeight = { state.contentHeightPx = it })
+                  // M-34 (R36) · In fondo alla lista il resto in avanti torna alla pagina finche' ha strada; la vista
+                  // toglie da se' il gancio in release().
+                  web.nestedForwardClaim = { claim -> screenOverscroll?.nestedChildClaimsForward = claim }
                   container.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                   state.bindPrinter(token, web::createPrintDocumentAdapter)
                 } catch (_: IsolationUnavailable) {
@@ -293,7 +322,10 @@ fun FluidWebContent(
                 }
               }
             },
-            update = {
+            update = { container ->
+              if (container.paddingBottom != safeBottomPx) {
+                container.setPadding(0, 0, 0, safeBottomPx)
+              }
               view?.takeUnless { it.released }?.let { web ->
                 web.updateAppearance(zoom, darkening, pinchZoom)
                 web.internalScroll = internalScroll
@@ -311,6 +343,39 @@ fun FluidWebContent(
       }
     }
   }
+}
+
+/**
+ * ENG-NEW-05 · Riserva inferiore sicura per la barra gestuale di sistema quando la WebView scorre internamente
+ * ([internalScroll] = true) e l'inset non e' gia' consumato da un antenato. Limitata sotto [viewportHeightPx]
+ * cosi' la WebView mantiene sempre almeno 1 px utile.
+ *
+ * R36 · Zero anche quando [containerCoversBottom]: il contenitore lascia gia' alla barra il suo spazio senza consumarne
+ * l'inset (la lista di `FluidScreen`, il cui `contentPadding` comprende la barra di navigazione). Contarla anche qui
+ * raddoppiava il margine in fondo.
+ */
+internal fun fluidWebSafeBottomInsetPx(
+  internalScroll: Boolean,
+  navigationBarBottomPx: Int,
+  consumedBottomPx: Int,
+  viewportHeightPx: Int,
+  containerCoversBottom: Boolean = false,
+): Int {
+  if (!internalScroll || containerCoversBottom) return 0
+  val unconsumed = (navigationBarBottomPx - consumedBottomPx).coerceAtLeast(0)
+  return unconsumed.coerceAtMost((viewportHeightPx - 1).coerceAtLeast(0))
+}
+
+/**
+ * M-34 (R36) · La radice Android di [FluidWebContent], che contiene la [ClosedWebView].
+ *
+ * Deve abilitare lo scroll annidato: `AndroidViewHolder` (Compose) risponde a `isNestedScrollingEnabled` con il valore
+ * della **radice** della vista ospitata, e con false scarta in silenzio pre-scroll, post-scroll e fling che la
+ * WebView gli manda. Un `FrameLayout` nasce con false: in produzione la lista intorno non riceveva niente.
+ */
+internal fun fluidWebContainer(context: Context): FrameLayout = FrameLayout(context).apply {
+  clipToPadding = true
+  isNestedScrollingEnabled = true
 }
 
 /** Contenitore Android della vista corrente; nullo prima della factory e dopo il rilascio. */

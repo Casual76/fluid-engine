@@ -44,6 +44,8 @@ Il visore a tutto schermo di un file, **che si adatta a ciò che mostra**: foto 
 | sfogliare le cartelle e aprire i file da lì | `FluidFileBrowser` di `engine-files` ([`../moduli/files.md`](../moduli/files.md)) |
 | il visore di immagini di prima, con la sua firma | `FluidImageViewer` ([`contenuto-testo-e-media.md`](contenuto-testo-e-media.md)): oggi usa le stesse pagine del preset immagine |
 
+**R36 · La stampa annullata (M-145b).** Se lo spooler annulla la stampa a metà di una pagina, l'adattatore del visore finisce la pagina aperta e chiude il documento senza lanciare, e al sistema dice `onWriteCancelled`.
+
 ## Le scelte di Alessio
 
 Non si ridiscutono; il telaio le applica di serie.

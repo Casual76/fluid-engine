@@ -57,7 +57,7 @@ dependencies {
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation 'androidx.compose.ui:ui-test-junit4'
-  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
   // Il Tesseract vero anche nelle prove sul computer: le stesse classi, le librerie native dell'OS ospite.
   def hostOs = System.getProperty('os.name', '').toLowerCase(Locale.ROOT)
   def hostArch = System.getProperty('os.arch', '').toLowerCase(Locale.ROOT)

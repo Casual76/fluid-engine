@@ -3,7 +3,10 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -360,7 +363,7 @@ internal object AiAssistFileGate {
 
     var pages = wanted.pages
     var chars: Int? = null
-    var cut = false
+    var cutSha: String? = null
     if (wanted.form == AiAssistFileForm.Text) {
       val text = decodeUtf8(temp) ?: return refuse(temp, AiAssistError.FileUnsupported)
       if (text.isBlank()) return refuse(temp, AiAssistError.FileNoText)
@@ -384,17 +387,36 @@ internal object AiAssistFileGate {
           is PdfOutcome.Kept -> {
             pages = outcome.pages
             if (outcome.file != temp) {
-              cut = true
-              temp.delete()
-              outcome.file.renameTo(temp)
+              cutSha = try {
+                replacePdf(outcome.file, temp)
+                sha256(temp)
+              } catch (e: IOException) {
+                return refuse(temp, AiAssistError.FileUnreadable)
+              } catch (e: SecurityException) {
+                return refuse(temp, AiAssistError.FileUnreadable)
+              }
             }
           }
         }
       }
     }
     val bytes = temp.length()
-    val sha = if (cut) sha256(temp) else digest.digest().joinToString("") { "%02x".format(it) }
+    val sha = cutSha ?: digest.digest().joinToString("") { "%02x".format(it) }
     return AiAssistGateResult.Ok(temp, bytes, sha, pages, chars)
+  }
+
+  private fun replacePdf(source: File, target: File) {
+    val from = source.toPath()
+    val to = target.toPath()
+    try {
+      Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+      return
+    } catch (e: AtomicMoveNotSupportedException) {
+      // Some providers only support a regular move.
+    } catch (e: FileAlreadyExistsException) {
+      // ATOMIC_MOVE may ignore REPLACE_EXISTING on some providers.
+    }
+    Files.move(from, to, StandardCopyOption.REPLACE_EXISTING)
   }
 
   private sealed interface PdfOutcome {

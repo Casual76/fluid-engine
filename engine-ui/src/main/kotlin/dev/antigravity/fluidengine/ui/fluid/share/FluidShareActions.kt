@@ -33,6 +33,31 @@ object FluidShareActions {
    *
    * F8.53 · Di serie [title] e [noOtherApp] sono quelli del visore (`FluidViewerStrings`) nella lingua di [context]:
    * «Apri nell'app predefinita» in italiano, «Open in Default App» in inglese.
+   *
+   * CV-03b · [onBeforeExternalLaunch] viene invocato esattamente prima di lanciare un'Activity o il selettore esterno (e
+   * mai se nessun'altra app apre il file). Quando l'azione è eseguita dentro [FluidShareSheet], eredita anche il suo
+   * `onBeforeExternalLaunch`. R36 · **Senza valore di serie, di proposito** (come `largeTitleMaxLines` di `FluidScreen`):
+   * nessuna chiamata R35, per nome, per posizione o con la lambda in coda (che resta [onNoOtherApp]), arriva qui; questa
+   * firma si sceglie solo scrivendolo. Sta prima di [noOtherApp], dove una chiamata R35 per posizione passa una `String` e
+   * mai una lambda, così le due firme non si contendono mai la stessa chiamata.
+   */
+  fun openInDefaultApp(
+    context: Context,
+    title: String = FluidLabels.of(FluidLanguage.of(context)).viewer.frame.openInDefaultApp,
+    icon: ImageVector = FluidIcons.OpenInNew,
+    onBeforeExternalLaunch: () -> Unit,
+    noOtherApp: String = fluidNoOtherAppNotice(FluidLanguage.of(context)),
+    onNoOtherApp: ((FluidShareItem) -> Unit)? = null,
+  ): FluidShareAction = FluidShareAction(OpenInDefaultAppId, title, icon) { item ->
+    val notice: () -> Unit = onNoOtherApp?.let { { it(item) } } ?: { FluidOpenWith.showNoOtherApp(context, noOtherApp) }
+    openInDefault(context, item, notice, onBeforeExternalLaunch)
+  }
+
+  /**
+   * [openInDefaultApp] senza l'hook dei lanci esterni: la firma della R35, intera e visibile (anche nel bytecode), per le
+   * chiamate per nome, per posizione e con la lambda in coda, che resta [onNoOtherApp]
+   * (`openInDefaultApp(context) { item -> avviso(item.fileName) }`). Dentro [FluidShareSheet] l'azione eredita comunque
+   * l'`onBeforeExternalLaunch` del foglio.
    */
   fun openInDefaultApp(
     context: Context,
@@ -40,10 +65,14 @@ object FluidShareActions {
     icon: ImageVector = FluidIcons.OpenInNew,
     noOtherApp: String = fluidNoOtherAppNotice(FluidLanguage.of(context)),
     onNoOtherApp: ((FluidShareItem) -> Unit)? = null,
-  ): FluidShareAction = FluidShareAction(OpenInDefaultAppId, title, icon) { item ->
-    val notice: () -> Unit = onNoOtherApp?.let { { it(item) } } ?: { FluidOpenWith.showNoOtherApp(context, noOtherApp) }
-    openInDefault(context, item, notice)
-  }
+  ): FluidShareAction = openInDefaultApp(
+    context = context,
+    title = title,
+    icon = icon,
+    onBeforeExternalLaunch = NoOpExternalLaunch,
+    noOtherApp = noOtherApp,
+    onNoOtherApp = onNoOtherApp,
+  )
 
   /**
    * L'`ACTION_VIEW` di [openInDefaultApp] per [item], così com'è, o null se l'oggetto non ha un file. Puro, per le prove:
@@ -64,12 +93,55 @@ object FluidShareActions {
     return FluidOpenWith.defaultAppIntent(context, view, item.title)
   }
 
-  private fun openInDefault(context: Context, item: FluidShareItem, notice: () -> Unit) {
+  private fun notifyBeforeExternalLaunch(explicit: () -> Unit) {
+    val sheetHook = ActiveSheetExternalLaunchHook.get()
+    if (sheetHook != null && sheetHook !== explicit) {
+      sheetHook()
+    }
+    explicit()
+  }
+
+  /**
+   * R36 · CV-03b · Una risoluzione sola per ogni tentativo: la stessa decide se chiamare l'hook e cosa far partire
+   * ([FluidOpenWith.launchInDefaultApp], poi, se Android rifiuta, [FluidOpenWith.launchChooser]). Prima si risolveva una
+   * volta per l'hook e un'altra per l'avvio.
+   */
+  private fun openInDefault(
+    context: Context,
+    item: FluidShareItem,
+    notice: () -> Unit,
+    onBeforeExternalLaunch: () -> Unit,
+  ) {
     val uri = item.uris.firstOrNull() ?: return
-    val result = FluidOpenWith.openInDefaultApp(context, uri, item.mimeType, item.title, onNoOtherApp = notice)
+    val before = { notifyBeforeExternalLaunch(onBeforeExternalLaunch) }
+    val view = FluidOpenWith.viewIntent(uri, item.mimeType, item.title)
+    val result = FluidOpenWith.launchInDefaultApp(context, view, item.title, onNoOtherApp = notice, onBeforeLaunch = before)
     if (result == FluidOpenResult.Failed) {
       // Un permesso sull'indirizzo che Android rifiuta: il selettore senza questa app, che lo dice con le sue parole.
-      FluidOpenWith.openWith(context, uri, item.mimeType, item.title, onNoOtherApp = notice)
+      val retry = FluidOpenWith.viewIntent(uri, item.mimeType, item.title)
+      FluidOpenWith.launchChooser(context, retry, item.title, onNoOtherApp = notice, onBeforeLaunch = before)
     }
+  }
+}
+
+private val NoOpExternalLaunch: () -> Unit = {}
+
+private val ActiveSheetExternalLaunchHook = ThreadLocal<(() -> Unit)?>()
+
+/**
+ * CV-03b · Rende disponibile l'hook `onBeforeExternalLaunch` del [FluidShareSheet] durante l'esecuzione di
+ * un'azione del foglio (così [FluidShareActions.openInDefaultApp] lo invoca subito prima di lanciare un'altra app,
+ * senza farlo scattare per azioni puramente in-app).
+ */
+internal inline fun <R> withFluidShareExternalLaunchHook(
+  noinline hook: () -> Unit,
+  block: () -> R,
+): R {
+  val previous = ActiveSheetExternalLaunchHook.get()
+  ActiveSheetExternalLaunchHook.set(hook)
+  return try {
+    block()
+  } finally {
+    if (previous == null) ActiveSheetExternalLaunchHook.remove() else ActiveSheetExternalLaunchHook.set(previous)
   }
 }

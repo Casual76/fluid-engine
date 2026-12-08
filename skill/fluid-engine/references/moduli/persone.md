@@ -226,7 +226,10 @@ nella classe consegna (`PersonKeyRole.WORK`): non viaggiano fra i dispositivi e 
   `needs_word`, e non parte niente in chiaro); con un sigillo proposto, a metà o in attesa dice `SendCheck.Waiting`, e
   `chat.send` risponde `not_ready`. `sealOutgoing(cid, contenuto)` chiude il `messaggio` o il `file` come `sigillato`,
   legato al sigillo, alla mia casella e al `mid`; le buste del richiamo che ne seguono vanno nella coda, e M-20, dopo
-  aver mandato il messaggio, le fa partire con `flush()` (F8.115d; senza, partono al prossimo `pump()`).
+  aver mandato il messaggio, le fa partire con `flush()` (F8.115d; senza, partono al prossimo `pump()`). R36: dopo un
+  `chat.send` già in coda, le voci `seal` per Mail sono un di più: se il file del rito non si scrive (la persona chiusa,
+  un disco che non risponde) la voce resta da dire al prossimo `chat.pull`, e l'invio risponde lo stesso il suo stato
+  (`queued`), non un falso `locked`.
 - **Un telefono nuovo** apre il sigillo con `enter` e il descrittore che Mail tiene (voce `seal` o backup): il
   descrittore è chiuso con la chiave dei descrittori (dal segreto degli id); uno fatto a mano o di un'altra
   conversazione non apre niente (`not_ready`, come senza descrittore). Il descrittore porta anche lo stato del rito,

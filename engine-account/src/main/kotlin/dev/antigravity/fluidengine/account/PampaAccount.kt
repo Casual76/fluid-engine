@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.PatternMatcher
+import android.os.Process
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -52,10 +53,23 @@ object PampaAccount {
   }
 
   /** Il cliente di questo processo; alla prima chiamata rimette la copia locale e rilegge dallo Store. */
-  fun client(context: Context): PampaAccountClient {
+  fun client(context: Context): PampaAccountClient = client(context, ::isIsolatedProcess)
+
+  private fun isIsolatedProcess(): Boolean =
+    if (Build.VERSION.SDK_INT >= 28) Process.isIsolated()
+    // On API 26–27 the isolated UID range is 99000–99999 within each Android user.
+    else Process.myUid() % 100_000 in 99_000..99_999
+
+  internal fun client(context: Context, isIsolated: () -> Boolean): PampaAccountClient {
     client?.let { return it }
     synchronized(this) {
       client?.let { return it }
+      if (isIsolated()) {
+        return PampaAccountClient({ null }, { _, _, _ -> CallResult.Missing }).also { created ->
+          client = created
+          scope.launch { created.refresh() }
+        }
+      }
       val app = context.applicationContext
       val cfg = config
       val dev = cfg.devBuild ?: StoreLocator.isDebuggable(app)
@@ -121,6 +135,9 @@ object PampaAccount {
   /** Rilegge dallo Store (una chiamata locale, meno di un millisecondo di lavoro nello Store). */
   suspend fun refresh(context: Context): AccountState = client(context).refresh()
 
+  /** Conferma l'uscita da remoto con lo Store e attende la pulizia locale. */
+  suspend fun syncRemoteWipe(context: Context): RemoteWipeSyncResult = client(context).syncRemoteWipe()
+
   suspend fun token(context: Context, audience: String, scopes: Set<String>): TokenResult = client(context).token(audience, scopes)
 
   suspend fun google(context: Context, service: String): GoogleTokenResult = client(context).google(service)
@@ -148,6 +165,9 @@ object PampaAccount {
    */
   fun placesRequestIntent(context: Context, write: Boolean = false): Intent? = client(context).placesRequestIntent(write)
 
+  /** Apre la richiesta del permesso della Chat con startActivityForResult. */
+  fun chatRequestIntent(context: Context): Intent? = client(context).chatRequestIntent()
+
   /** F10.8 · Le icone dell'app (gli `activity-alias` con `dev.pampa.account.ICON_SET`), per chi vuole sapere lo stato. */
   fun icons(context: Context): PampaAppIcons = PampaAppIcons.of(context.applicationContext)
 
@@ -172,6 +192,10 @@ object PampaAccount {
    * il mittente lo condivide); `null` quando non si sa.
    */
   internal fun onChanged(context: Context, what: List<String>, senderPackage: String? = null, done: () -> Unit) {
+    if (isIsolatedProcess()) {
+      done()
+      return
+    }
     val app = context.applicationContext
     scope.launch {
       try {

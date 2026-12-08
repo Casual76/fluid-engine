@@ -14,7 +14,7 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
  */
 data class FluidNotifyLabels(
   val liveChannel: String = "Attività in corso",
-  val liveChannelDescription: String = "Download, conversioni, timer e viaggi mentre sei fuori dall'app",
+  val liveChannelDescription: String = "Le attività in corso mentre sei fuori dall'app",
   val remindersChannel: String = "Promemoria",
   val remindersChannelDescription: String = "I promemoria che hai chiesto, all'ora giusta",
   val digestChannel: String = "Riepilogo",
@@ -81,7 +81,7 @@ data class FluidNotifyLabels(
     /** Le parole inglesi. */
     fun english(): FluidNotifyLabels = FluidNotifyLabels(
       liveChannel = "Ongoing activities",
-      liveChannelDescription = "Downloads, conversions, timers and trips while you are out of the app",
+      liveChannelDescription = "Ongoing activities while you are out of the app",
       remindersChannel = "Reminders",
       remindersChannelDescription = "The reminders you asked for, on time",
       digestChannel = "Summary",

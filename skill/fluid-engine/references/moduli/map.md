@@ -32,6 +32,8 @@ Catalogo delle firme: [`../api/map.md`](../api/map.md) (generato). Il foglio sot
 | una posizione mia (simulata, o dal mio GPS) | `state.userLocation = FluidMapUserLocation(punto, accuracyMeters = 30f)` |
 | muovere la camera | `state.animateTo(camera)`, `state.show(punti)`, `state.zoomBy(1.0)`, `state.resetNorth()`, `state.centerOnUser()` |
 | un segnaposto disegnato da me (una miniatura della foto) | `FluidMap(…, markerContent = { cluster, scelto -> Miniatura(cluster) })` |
+| il radar della pioggia a fotogrammi, una mappa di calore, tessere XYZ mie sopra la mappa (R36) | `FluidMap(…, rasterLayers = listOf(FluidMapRasterLayer("radar", listOf("https://…/{z}/{x}/{y}.png"), opacity = 0.8f)))` (sezione «Gli strati raster dell'app») |
+| sapere che lo stile non si carica (la rete, un indirizzo sbagliato) | `FluidMap(…, onStyleLoadFailed = { motivo -> … })`: una volta per richiesta di stile |
 | un mio server di mappe (PMTiles sul cloud, un'istanza mia di OpenFreeMap) | `FluidMap(…, styles = listOf(FluidMapStyle("mio", "Mappa", uri = "https://…/style.json", attribution = …)))` |
 | la mappa senza rete, nelle prove o in un'anteprima | `CompositionLocalProvider(LocalFluidMapEngine provides FluidSketchMapEngine()) { … }` |
 | le coordinate scritte come Mappe, e da copiare | `FluidGeoFormat.display(punto)` («43,77310° N, 11,25560° E»), `FluidGeoFormat.copy(punto)` («43.77310, 11.25560») |
@@ -123,6 +125,71 @@ Si sfoca solo ciò che arriva da sé: la cartolina che entra la prima volta.
 grappolo dice «12 luoghi» con l'azione «Avvicina»; la bussola dice i gradi. **Riduci movimento**: i voli della camera
 diventano salti, i grappoli cambiano senza viaggio, la bussola compare senza crescere. Le parole sono in `FluidMapLabels`
 (italiano di serie, `FluidMapLabels.English`).
+
+## Gli strati raster dell'app (R36 · FW-02)
+
+Tessere XYZ dell'app sopra la mappa: il **radar della pioggia a fotogrammi**, una mappa di calore, una carta storica.
+`FluidMap(…, rasterLayers = strati, onStyleLoadFailed = { motivo -> … })`; i due parametri sono nuovi, e una chiamata
+che non li nomina va ancora alla `FluidMap` di R35 (stessa firma, anche per posizione e con `markerContent` come lambda
+finale, e stesso bytecode per le app compilate prima).
+
+```kotlin
+val fotogrammi = tempi.mapIndexed { i, t ->
+  FluidMapRasterLayer(
+    id = "radar-$t",
+    tiles = listOf("https://radar.example.org/$t/{z}/{x}/{y}.png"),
+    opacity = if (i == visibile) 0.8f else 0f,   // tutti montati, uno solo in vista
+    fadeDurationMillis = 180L,
+    attribution = "Radar Tiles",
+  )
+}
+FluidMap(state, rasterLayers = fotogrammi, onStyleLoadFailed = { mostraErrore() })
+```
+
+- **`FluidMapRasterLayer`**: `id` unico (di due uguali vince il primo, come per i segnaposto), `tiles` (uno o più
+  indirizzi con `{z}`, `{x}`, `{y}`), `tileSize` (256 di serie, o 512), `minZoom`/`maxZoom`, `opacity` (fermata fra 0 e
+  1: `appliedOpacity`), `fadeDurationMillis`, `placement`, `attribution`, `scheme`.
+- **Dove sta** (`FluidMapRasterPlacement`): `BelowLabels` (di serie) sotto il primo strato di scritte dello stile, sopra
+  terra, acqua e strade, così i nomi dei luoghi restano leggibili sopra il radar; `Top` in cima allo stile. Segnaposto,
+  posizione, crediti e comandi restano sempre sopra. Nella stessa collocazione l'ordine è quello della lista.
+- **`FluidMapRasterScheme`**: `Xyz` (di serie, la riga 0 in alto) o `Tms` (la riga 0 in basso: server TMS e molte
+  cartelle MBTiles). Uno schema sbagliato mette le tessere allo specchio fra nord e sud.
+- **Un'animazione senza lampi.** Uno strato a opacità 0 **resta montato** e le sue tessere arrivano: cambiare
+  fotogramma cambia due opacità, senza togliere né rifare sorgenti. Con MapLibre lo 0 diventa un'opacità invisibile
+  (0,001), perché a 0 esatto MapLibre non disegna lo strato e non ne scarica le tessere. Uno strato montato costa: per
+  un'animazione lunga si tengono in lista solo i fotogrammi vicini.
+- **Il minimo di lavoro.** Cambiare solo `opacity` o `fadeDurationMillis` ritocca lo strato dov'è; cambiare `tiles`,
+  `tileSize`, i livelli, `attribution` o `scheme` rifà la sua sorgente; cambiare collocazione o ordine lo sposta tenendo
+  la sorgente (fermo resta il gruppo più lungo già in ordine). Il cambio di tema o di stile rimonta tutto da sé.
+- **I controlli alla costruzione** (prima del codice nativo di MapLibre, che non dice di no): uno schema fra
+  `FluidMapRasterLayer.TileSchemes` (`https`, `http`, `asset`, `file`, `mbtiles`, `pmtiles`) seguito da `://` e da un
+  percorso senza spazi; per `http` e `https` **un host non vuoto** e, se c'è, **una porta in cifre da 1 a 65 535**
+  (R36-C v2: `https://?q={z}`, `http://example.org:abc/…`, le porte 0 e 65 536 si rifiutano); `tileSize` in
+  `FluidMapRasterLayer.TileSizes` (1..65 535), i livelli in `FluidMapRasterLayer.ZoomLevels` (0..24) col minimo non
+  sopra il massimo, l'opacità non NaN, la dissolvenza non negativa. Fuori, `IllegalArgumentException`; il messaggio
+  non riporta gli indirizzi (possono portare una chiave).
+- **I crediti** degli strati (`attribution`, una volta per testo) si aggiungono in coda alla scritta dei crediti.
+- **Solo gli strati suoi.** Con MapLibre ogni strato è una `RasterSource` col suo `RasterLayer`, coi nomi
+  `fluid-raster:<id>`; il motore tiene il conto di ciò che ha creato e tocca solo quello, anche se uno stile dell'app
+  avesse un nome che comincia allo stesso modo. Se MapLibre lancia (una sorgente che c'è già, un riferimento che manca)
+  l'errore va nel registro e il motore toglie i suoi strati e li rimonta da capo, una volta. **La pulizia** (R36-C v2)
+  prova a togliere **ogni** strato e poi **ogni** sorgente sua anche se una rimozione lancia, e dimentica un nome solo
+  quando la sua rimozione è riuscita: quello che resta nello stile resta nel conto, e la pulizia dopo lo toglie (niente
+  strati orfani).
+- **`onStyleLoadFailed`**: lo stile che il motore non carica (la rete, un indirizzo sbagliato), col motivo del motore,
+  sul thread principale; la mappa resta col colore dello stile. **Una volta per tentativo di caricamento**: MapLibre
+  ritenta le richieste e ripete il fallimento, e l'app lo sente una volta sola. **Solo una richiesta nuova di stile**
+  (il primo stile, il cambio di stile, di tema o di lingua) riarma l'avviso (R36-C v2): lo stile che arriva, anche dopo
+  i ritentativi, o lo stesso stile riagganciato da un `FluidMapState` nuovo non lo riarmano, perché un fallimento ripetuto
+  dopo è ancora quello del tentativo già detto. Null (di serie): nessuno ascolta.
+- **Un motore dell'app** (`FluidMapEngine`) che non conosce gli strati non cambia: la `Surface` con `rasterLayers` e
+  `onStyleLoadFailed` ha di serie quella senza (gli strati non si vedono e `onStyleLoadFailed` non arriva).
+  `FluidMapLibreEngine` e `FluidSketchMapEngine` li fanno davvero.
+- **Nelle prove** il disegno tiene gli strati su uno stile finto (`FluidSketchMapEngine.BaseLayer`, gli strati sotto le
+  scritte, `FluidSketchMapEngine.LabelsLayer`, quelli in cima) con la stessa logica di MapLibre e scrive i conti in
+  `FluidSketchMapEngine.rasters` (`FluidMapRasterStats`: `layers`, `stack`, `styleLoads`, `reapplied`, `added`,
+  `updatedInPlace`, `recreated`, `moved`, `removed`); `FluidSketchMapEngine.failStyleLoad(motivo)` fa come uno stile che
+  non arriva (`compose.runOnIdle { engine.failStyleLoad("HTTP 503") }`).
 
 ## Lo stato: `FluidMapState`
 
@@ -334,6 +401,13 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
   doppio tocco; la posizione chiesta, raggiunta e seguita finché il dito la sposta; la bussola; i livelli dal pannello; i
   grappoli che si aprono; la scelta di un segnaposto con TalkBack; l'attribuzione sopra il foglio coi crediti; le azioni
   di TalkBack; la cartolina e il luogo del visore; il movimento ridotto.
+- `R36MapRasterLayersTest` (JVM, su uno stile finto severo come MapLibre): il modello e i controlli (anche host e porta
+  di http e https), l'ordine sotto le scritte e in cima, l'opacità sul posto, il radar a sei fotogrammi che gira cento
+  volte senza rifare una sorgente, le tessere nuove, gli spostamenti minimi, mille liste a caso, lo stile nuovo che li
+  riceve tutti, l'errore da cui si riparte, gli strati e le sorgenti solo del motore, la pulizia che prova tutto e
+  dimentica solo ciò che ha tolto, il fallimento dello stile una volta per richiesta (lo stile arrivato non lo riarma).
+  `R36MapRasterUiTest` (Robolectric, sul disegno): gli strati nella mappa vera di Compose, il tema e lo stile che li
+  rimettono, `onStyleLoadFailed` all'app una volta per caricamento, i crediti, un motore scritto prima di R36.
 - `F8p26PlacesHealthUiTest` (galleria, Robolectric): il foglio che torna giù invece di chiudersi, la scheda con «Copia
   coordinate», la posizione simulata, la cartolina che apre la mappa.
 - La galleria: «Elementi nuovi › Luoghi e salute» (`mappa`, `mappa-disegno`, `cartolina`, `cartolina-visore`), con
@@ -352,6 +426,7 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
 | gli stili, l'attribuzione, il motore, le parole | `FluidMapEngine.kt` |
 | MapLibre (superficie, ciclo di vita, cartolina) | `FluidMapLibreEngine.kt` |
 | il disegno e i suoi gesti | `FluidSketchMapEngine.kt` |
+| gli strati raster dell'app: il modello, i controlli, l'allineamento, la vita dello stile (R36) | `FluidMapRaster.kt` |
 | il foglio, l'host dei modali, la scheda del luogo | `FluidMapSheet.kt` |
 | la cartolina, la cache, il luogo del visore | `FluidMapPostcard.kt` |
 | la posizione di sistema, le licenze | `FluidMapLocation.kt` |

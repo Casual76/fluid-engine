@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ai.provider
 
 import dev.antigravity.fluidengine.ai.net.AiHttp
+import dev.antigravity.fluidengine.ai.net.MultipartBody
 import dev.antigravity.fluidengine.ai.net.get
 import dev.antigravity.fluidengine.ai.net.string
 import java.io.File
@@ -50,15 +51,12 @@ open class GroqProvider(http: AiHttp, apiKey: String) : OpenAiCompatProvider(htt
     val fields = linkedMapOf("model" to options.model, "response_format" to "json", "temperature" to "0")
     options.language?.let { fields["language"] = it }
     options.prompt?.takeIf { it.isNotBlank() }?.let { fields["prompt"] = it.take(PROMPT_MAX_CHARS) }
-    val response = http.postMultipart(
-      url = "$BASE_URL/audio/transcriptions",
-      headers = headers(),
-      fields = fields,
-      file = audio,
-      fileMime = mime,
-      fileName = audio.name,
-    )
-    return Transcript(text = response.body["text"].string()?.trim().orEmpty(), language = options.language)
+    val parts = MultipartBody.build(fields, "file", audio.name, mime)
+    val audioBytes = audio.length()
+    return ProviderWireAttempt.beginTranscription(id, options.model, parts.contentLength(audioBytes), audioBytes).execute {
+      val result = http.postMultipart("$BASE_URL/audio/transcriptions", headers(), parts, audio, audioBytes, onResponse = this::response)
+      Transcript(text = result.body["text"].string()?.trim().orEmpty(), language = options.language)
+    }
   }
 
   companion object {

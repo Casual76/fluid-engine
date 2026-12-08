@@ -82,6 +82,13 @@ object AccountProtocol {
     const val SHARE = "share"
     /** F10.6 · È cambiata la fila delle persone (un contatto nuovo, un nome, un blocco). */
     const val PEOPLE = "people"
+    /**
+     * R36 · FW-11 · Il relay ha scritto in una collezione `sync.data` di quest'app (lo Store lo sa dal campanello FCM):
+     * l'app risincronizza col suo token. Arriva **solo** all'app della collezione e senza nient'altro dentro: né
+     * l'account, né la collezione, né il contenuto. Si ascolta con [PampaAccountClient.addChangeListener]; un avviso perso
+     * (app ferma) lo recupera la sincronizzazione al prossimo avvio. Ha il nome del pubblico del token.
+     */
+    const val SYNC_DATA = "sync.data"
   }
 
   /** Il JSON di una richiesta o di una risposta, o `null` se non è un oggetto JSON. */
@@ -112,7 +119,39 @@ data class AccountProfile(
 
 /** La risposta a `token` (`b\api.md` § 5.3). Il token vale per un'app, un servizio e 15 minuti, e sta solo in memoria. */
 sealed interface TokenResult {
-  data class Ok(val token: String, val expiresAtElapsed: Long) : TokenResult {
+  /**
+   * Il token, la sua scadenza sull'orologio di `SystemClock.elapsedRealtime` e, R36 · FW-12, l'account per cui è
+   * ([accountId], lo stesso di [AccountProfile.id]): l'app lega il token e i dati che sincronizza a quell'account.
+   * `null` quando lo Store non lo dice (uno Store di prima della R36, o un account cambiato mentre rispondeva).
+   *
+   * Fino alla R35 era una `data class` a due campi: le sue firme JVM restano tutte (costruttore e `copy` a due
+   * argomenti, nascosti al sorgente; `component1`, `component2`, `equals`, `hashCode`, `toString` uguali), così le app
+   * già compilate non si rompono. [toString] non dice né il token né l'account.
+   */
+  class Ok(val token: String, val expiresAtElapsed: Long, val accountId: String? = null) : TokenResult {
+    @Deprecated("La firma della R35, per i binari già compilati: usa il costruttore con accountId", level = DeprecationLevel.HIDDEN)
+    constructor(token: String, expiresAtElapsed: Long) : this(token, expiresAtElapsed, null)
+
+    operator fun component1(): String = token
+
+    operator fun component2(): Long = expiresAtElapsed
+
+    fun copy(token: String = this.token, expiresAtElapsed: Long = this.expiresAtElapsed, accountId: String? = this.accountId): Ok =
+      Ok(token, expiresAtElapsed, accountId)
+
+    /** La `copy` della R35: tiene [accountId], come farebbe una data class. */
+    @Deprecated("La firma della R35, per i binari già compilati: usa copy con accountId", level = DeprecationLevel.HIDDEN)
+    fun copy(token: String = this.token, expiresAtElapsed: Long = this.expiresAtElapsed): Ok = Ok(token, expiresAtElapsed, accountId)
+
+    override fun equals(other: Any?): Boolean =
+      this === other || other is Ok && token == other.token && expiresAtElapsed == other.expiresAtElapsed && accountId == other.accountId
+
+    /** Senza [accountId] è l'hash della data class della R35. */
+    override fun hashCode(): Int {
+      val r35 = token.hashCode() * 31 + expiresAtElapsed.hashCode()
+      return if (accountId == null) r35 else r35 * 31 + accountId.hashCode()
+    }
+
     override fun toString(): String = "Ok(…, $expiresAtElapsed)"
   }
   data object SignedOut : TokenResult
@@ -127,7 +166,15 @@ enum class KeyPurpose(val wire: String) { APP("app"), BACKUP("backup") }
 
 /** La risposta a `appKey`: le chiavi di quest'app per ogni epoca, mai quelle di un'altra (K3). */
 sealed interface AppKeyResult {
-  class Ok(val current: Int, val keys: Map<Int, ByteArray>) : AppKeyResult {
+  /**
+   * Le chiavi per epoca, l'epoca con cui si scrive e, R36 · FW-12, l'account a cui appartengono ([accountId], lo stesso
+   * di [AccountProfile.id]); `null` quando lo Store non lo dice (uno Store di prima della R36, o un account cambiato
+   * mentre rispondeva). Il costruttore a due argomenti della R35 resta per i binari già compilati.
+   */
+  class Ok(val current: Int, val keys: Map<Int, ByteArray>, val accountId: String? = null) : AppKeyResult {
+    @Deprecated("La firma della R35, per i binari già compilati: usa il costruttore con accountId", level = DeprecationLevel.HIDDEN)
+    constructor(current: Int, keys: Map<Int, ByteArray>) : this(current, keys, null)
+
     /** La chiave con cui si scrive oggi. */
     val currentKey: ByteArray get() = keys.getValue(current)
     override fun toString(): String = "Ok(current=$current, epochs=${keys.keys})"
@@ -226,6 +273,9 @@ object AccountSections {
    * chiede (`callingPackage`). Aperta in un altro modo, lo Store non chiede niente.
    */
   const val PLACES_REQUEST = "places.request"
+
+  /** Si apre con startActivityForResult, così lo Store può verificare chi chiede il permesso della Chat. */
+  const val CHAT_REQUEST = "chat.request"
 }
 
 /** I pezzi del protocollo scritti in JSON, uguali per lo Store e per le app. */

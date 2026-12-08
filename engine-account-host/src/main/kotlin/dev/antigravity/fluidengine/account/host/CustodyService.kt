@@ -26,6 +26,8 @@ import dev.antigravity.fluidengine.account.host.server.AccountServerException
 import dev.antigravity.fluidengine.account.host.server.SessionKind
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -71,6 +73,8 @@ class CustodyService(
 ) {
   suspend fun keysView(): KeysView = KeysView.parse(client.call("GET", "/v1/keys", token = session.storeToken()))
 
+  private val pendingLock = Mutex()
+
   private fun grants() = policy.workKeyGrants(installed())
 
   /**
@@ -84,9 +88,11 @@ class CustodyService(
    * [pendingRecoveryCode], che è il codice che il server ha. Fino alla fine `hasCustody` è falso, e niente di
    * cifrato parte (K2).
    */
-  suspend fun startEncryption(recovery: RecoveryCode?, others: List<DoorSecret> = emptyList()): KeyCustody {
+  suspend fun startEncryption(recovery: RecoveryCode?, others: List<DoorSecret> = emptyList()): KeyCustody = pendingLock.withLock {
     val account = requireNotNull(accountId()) { "nessun account" }
-    val half = pending(account)?.takeIf { it.custody != null }
+    val saved = pending(account)
+    check(saved?.isReset() != true) { "c'è un ripristino delle chiavi da completare" }
+    val half = saved?.takeIf { it.custody != null }
     if (half != null) {
       if (half.code == recovery) return finishStart(half)
       if (serverHasAny(half, keysView())) {
@@ -181,7 +187,7 @@ class CustodyService(
     val view = keysView()
     if (mine.deviceDoorId == DoorSecret.deviceDoorId(id) && view.door(mine.deviceDoorId!!) != null) return mine
     val pending = mine.createDeviceDoor(id, view)
-    client.call("PUT", "/v1/keys/doors/${pending.upload.doorId}", pending.upload.toJson(), session.storeToken())
+    send(listOf(request("PUT", "/v1/keys/doors/${pending.upload.doorId}", pending.upload.toJson())))
     keyring.saveCustody(pending.custody, grants())
     return pending.custody
   }
@@ -209,9 +215,11 @@ class CustodyService(
    * chiamata dopo **rimanda lo stesso** (stessa chiave d'idempotenza) invece di farne un altro. Con l'attesa di
    * sicurezza (`waiting`) l'eccezione esce come prima, e il codice che varrà fra 24 ore è in [pendingRecoveryCode].
    */
-  suspend fun createRecoveryCode(): RecoveryCode {
+  suspend fun createRecoveryCode(): RecoveryCode = pendingLock.withLock {
     val account = requireNotNull(accountId()) { "nessun account" }
-    pending(account)?.takeIf { it.unfinished }?.let { half ->
+    val saved = pending(account)
+    check(saved?.isReset() != true) { "c'è un ripristino delle chiavi da completare" }
+    saved?.takeIf { it.unfinished }?.let { half ->
       if (half.custody != null) {
         // Una prima cifratura a metà: si finisce lei. Se portava un codice, è quello che il server ha.
         finishStart(half)
@@ -266,7 +274,7 @@ class CustodyService(
   suspend fun addPrfDoor(credentialId: String, prfOutput: ByteArray, synced: Boolean) {
     val custody = requireNotNull(keyring.loadCustody()) { "la cifratura non è partita" }
     val door = custody.buildDoor(DoorSecret.prf(credentialId, prfOutput, synced), keysView())
-    client.call("PUT", "/v1/keys/doors/${door.doorId}", door.toJson(), session.storeToken())
+    send(listOf(request("PUT", "/v1/keys/doors/${door.doorId}", door.toJson())))
     keyring.saveCustody(custody, grants())
   }
 
@@ -274,10 +282,37 @@ class CustodyService(
   suspend fun rotate(kind: EpochKind = EpochKind.NORMAL): KeyCustody {
     val custody = requireNotNull(keyring.loadCustody()) { "la cifratura non è partita" }
     val pending = custody.rotate(keysView(), kind)
-    client.call("POST", "/v1/keys/epochs", pending.upload.toJson(), session.storeToken())
+    send(listOf(request("POST", "/v1/keys/epochs", pending.upload.toJson())))
     keyring.saveCustody(pending.custody, grants())
     return pending.custody
   }
+
+  /**
+   * Ricomincia con una nuova radice e nuove porte. Il server rende inaccessibili i dati delle epoche precedenti.
+   * Se la risposta si perde, la chiamata successiva riprende la stessa richiesta già salvata.
+   */
+  suspend fun reset(doors: List<DoorSecret>): KeyCustody = pendingLock.withLock {
+    val account = requireNotNull(accountId()) { "nessun account" }
+    val saved = pending(account)
+    val reset = if (saved?.isReset() == true) {
+      saved
+    } else {
+      check(saved == null) { "c'è un'altra operazione di custodia da completare" }
+      val prepared = KeyCustody.prepareReset(account, keysView().epoch + 1, doors)
+      CustodyPending(
+        account, code = null, shown = true, custody = prepared.custody,
+        requests = listOf(request("POST", "/v1/keys/reset", prepared.upload.toJson())),
+      ).also(keyring::savePending)
+    }
+    send(reset.requests)
+    check(accountId() == account) { "l'account è cambiato durante il ripristino" }
+    val custody = requireNotNull(reset.custody)
+    keyring.saveCustody(custody, grants())
+    settle(reset.sent())
+    custody
+  }
+
+  private fun CustodyPending.isReset(): Boolean = requests.singleOrNull()?.path == "/v1/keys/reset"
 
   /**
    * Apre la chiave dei dati da una porta: il telefono nuovo, il Keystore che l'ha persa (§ 11 punto 7), o il telefono
@@ -303,7 +338,7 @@ class CustodyService(
   /** R2 · La custodia è arrivata per un'altra strada (una porta, il passaggio): una prima cifratura a metà non serve più. */
   private fun dropHalfStart() {
     val p = runCatching { keyring.loadPending() }.getOrNull() ?: return
-    if (p.custody != null) keyring.clearPending()
+    if (p.custody != null && !p.isReset()) keyring.clearPending()
   }
 
   // --- Il passaggio fra telefoni (`b\chiavi.md` § 4.2) ------------------------------------------------------------

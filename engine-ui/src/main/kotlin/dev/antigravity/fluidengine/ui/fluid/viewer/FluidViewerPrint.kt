@@ -49,6 +49,17 @@ internal fun viewerPrintPages(context: Context, name: String, source: FluidPageS
   manager.print(name, ViewerPagesPrintAdapter(context, name, source, scope, fallbackName), null)
 }
 
+/**
+ * M-145b (Pampa Mail, R36) · Chiude il documento di stampa senza lanciare: prima finisce la pagina rimasta aperta
+ * ([finishOpenPage], una stampa annullata a meta' del disegno), poi chiude il documento. La chiusura con una pagina
+ * aperta lancia `IllegalStateException` (era il crash di `ViewerPagesPrintAdapter$onWrite$job$1` sulla stampa annullata);
+ * un errore di chiusura non deve superare l'esito gia' detto al sistema (`onWriteCancelled` / `onWriteFailed`).
+ */
+internal fun viewerPrintCloseQuietly(finishOpenPage: (() -> Unit)?, close: () -> Unit) {
+  if (finishOpenPage != null) runCatching { finishOpenPage() }
+  runCatching { close() }
+}
+
 /** Il nome del documento per la coda di stampa: quello del file (o [fallback]), che finisca con `.pdf`. Pura. */
 internal fun viewerPrintFileName(title: String, fallback: String = "documento"): String =
   title.ifBlank { fallback }.let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
@@ -116,12 +127,17 @@ private class ViewerPagesPrintAdapter(
     }
     val job = scope.launch {
       val document = PrintedPdfDocument(context, printAttributes)
+      // M-145b (Pampa Mail, R36): come finire la pagina aperta e non ancora finita. Una stampa annullata a meta' di
+      // `source.render` la lascia aperta, e la chiusura del documento con una pagina aperta lancia `IllegalStateException`.
+      var finishOpenPage: (() -> Unit)? = null
       try {
         val chosen = viewerPrintPagesIn(pages, source.count)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         for (index in chosen) {
           ensureActive()
+          if (cancellationSignal.isCanceled) throw CancellationException("stampa annullata")
           val page = document.startPage(index)
+          finishOpenPage = { document.finishPage(page) }
           val sheet = source.size(index)
           val target = viewerPrintFit(RectF(page.info.contentRect), sheet.width.toFloat(), sheet.height.toFloat())
           // I punti del foglio sono 1/72 di pollice.
@@ -131,8 +147,11 @@ private class ViewerPagesPrintAdapter(
             (target.height() * scale).roundToInt().coerceAtLeast(1))
           val bitmap = source.render(index, pixels).asAndroidBitmap()
           page.canvas.drawBitmap(bitmap, null, target, paint)
+          finishOpenPage = null
           document.finishPage(page)
         }
+        ensureActive()
+        if (cancellationSignal.isCanceled) throw CancellationException("stampa annullata")
         withContext(Dispatchers.IO) {
           FileOutputStream(destination.fileDescriptor).use { document.writeTo(it) }
         }
@@ -143,7 +162,7 @@ private class ViewerPagesPrintAdapter(
       } catch (failure: Exception) {
         callback.onWriteFailed(failure.message)
       } finally {
-        document.close()
+        viewerPrintCloseQuietly(finishOpenPage, document::close)
       }
     }
     cancellationSignal.setOnCancelListener { job.cancel() }

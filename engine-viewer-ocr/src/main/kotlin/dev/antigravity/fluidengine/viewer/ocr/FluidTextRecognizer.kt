@@ -51,13 +51,18 @@ interface FluidTextRecognizer {
  * perderebbe le righe al buio. Il testo piccolo si ingrandisce fino a [targetLongSide] pixel sul lato lungo.
  *
  * Un solo Tesseract per processo, su un filo suo (non è rientrante); il modello si carica alla prima lettura (circa
- * 100 ms) e resta.
+ * 100 ms) e resta finché non si chiama [release] (o [close]).
+ *
+ * MG-08 · **La memoria nativa quando serve.** Il Tesseract caricato tiene in memoria nativa il modello e le sue tabelle
+ * (decine di MB, fuori dallo heap di Java). Quando Android chiede memoria (`onTrimMemory` dell'app, per esempio da
+ * `TRIM_MEMORY_BACKGROUND` in su) o quando «Leggi testo» non serve più, [release] lo chiude (`TessBaseAPI.End()`) e
+ * libera tutto. Il riconoscitore resta buono: la lettura dopo ricarica il modello da sé (un'altra volta circa 100 ms).
  */
 class FluidTesseractRecognizer(
   context: Context,
   private val languages: String = "ita",
   private val targetLongSide: Int = DefaultTargetLongSide,
-) : FluidTextRecognizer {
+) : FluidTextRecognizer, AutoCloseable {
   private val app = context.applicationContext ?: context
 
   override val available: Boolean
@@ -72,6 +77,24 @@ class FluidTesseractRecognizer(
     image.getPixels(pixels, 0, w, 0, 0, w, h)
     val gray = OcrImage.prepare(pixels, w, h, targetLongSide)
     TesseractHost.read(app, languages, gray)
+  }
+
+  /**
+   * MG-08 · Libera il Tesseract del processo (`TessBaseAPI.End()`, poi l'oggetto nativo): il modello caricato e la sua
+   * memoria nativa. Da qualunque filo, anche il principale, senza aspettare: la chiusura si mette in coda sul filo di
+   * Tesseract e arriva **dopo la lettura in corso** (che finisce intera), mai a metà. Chiamarlo più volte, o da più fili,
+   * è come chiamarlo una: quello che è già libero resta libero.
+   *
+   * Il Tesseract è uno per processo, condiviso da tutti i [FluidTesseractRecognizer]: liberarlo da uno vale per tutti.
+   * Dopo, ogni riconoscitore resta utilizzabile: la prossima [recognize] lo ricarica da sé (circa 100 ms in più).
+   */
+  fun release() {
+    TesseractHost.release()
+  }
+
+  /** MG-08 · Come [release]: il riconoscitore resta utilizzabile, e la lettura dopo ricarica il modello. */
+  override fun close() {
+    release()
   }
 
   companion object {
@@ -227,12 +250,58 @@ internal object OcrAssembler {
   private const val NoiseChars = "|_-—–~.,:;'\"`^°*=+/\\()[]{}<>"
 }
 
-/** Il Tesseract del processo, su un filo suo. */
+/**
+ * Il Tesseract del processo, su un filo suo. [api] e [loaded] si toccano solo da quel filo (le letture, il caricamento
+ * e, MG-08, la chiusura di [release]): niente lock, e una chiusura non cade mai a metà di una lettura.
+ */
 internal object TesseractHost {
-  val dispatcher: CoroutineDispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "fluid-ocr").apply { isDaemon = true } }.asCoroutineDispatcher()
+  private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "fluid-ocr").apply { isDaemon = true } }
+  val dispatcher: CoroutineDispatcher = executor.asCoroutineDispatcher()
   private var api: TessBaseAPI? = null
   private var loaded: String? = null
   @Volatile private var broken: Throwable? = null
+
+  /** MG-08 · Vero se il Tesseract è caricato (per le prove: da leggere sul filo di [dispatcher]). */
+  internal val isLoaded: Boolean get() = api != null
+
+  /** MG-08 · Quante volte un `TessBaseAPI` è stato caricato, e quante chiuso con `End()` (per le prove). */
+  @Volatile internal var loads: Int = 0
+    private set
+
+  @Volatile internal var releases: Int = 0
+    private set
+
+  /**
+   * MG-08 · Chiude e libera il Tesseract caricato, sul filo di [dispatcher]: dopo la lettura in corso e quelle gia' in
+   * coda, mai a metà. Non aspetta (si chiama anche dal filo principale, sotto `onTrimMemory`). Idempotente: con niente
+   * di caricato non fa niente. La lettura dopo lo ricarica ([engine]).
+   */
+  fun release() {
+    executor.execute { releaseNow() }
+  }
+
+  /** Sul filo di [dispatcher]. */
+  private fun releaseNow() {
+    val tess = api ?: return
+    api = null
+    loaded = null
+    try {
+      end(tess)
+    } catch (_: Throwable) {
+      // Un compito di execute() che lancia arriva al gestore del filo, e su Android chiude l'app: qui no. Il Tesseract
+      // e' gia' fuori dal conto, e la lettura dopo ne carica uno nuovo.
+    }
+  }
+
+  /** `End()` libera il modello e le tabelle, `close()` l'oggetto nativo di JavaCPP. Sul filo di [dispatcher]. */
+  private fun end(tess: TessBaseAPI) {
+    try {
+      tess.End()
+    } finally {
+      tess.close()
+      releases++
+    }
+  }
 
   fun available(context: Context, languages: String): Boolean {
     if (broken != null) return false
@@ -297,8 +366,12 @@ internal object TesseractHost {
     broken?.let { throw IllegalStateException("Tesseract non disponibile", it) }
     api?.let { if (loaded == languages) return it }
     try {
-      api?.let { it.End(); it.close() }
-      api = null
+      // Un'altra lingua: il Tesseract di prima si chiude come in [release].
+      api?.let { previous ->
+        api = null
+        loaded = null
+        end(previous)
+      }
       val dir = File(context.noBackupFilesDir, "fluid-ocr/tessdata").apply { mkdirs() }
       for (lang in languages.split('+')) {
         val target = File(dir, "$lang.traineddata")
@@ -319,6 +392,7 @@ internal object TesseractHost {
       tess.SetVariable("debug_file", "/dev/null")
       api = tess
       loaded = languages
+      loads++
       return tess
     } catch (e: Throwable) {
       if (e is UnsatisfiedLinkError || e is NoClassDefFoundError || e is ExceptionInInitializerError) broken = e

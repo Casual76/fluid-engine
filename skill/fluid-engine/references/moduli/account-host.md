@@ -35,6 +35,7 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 | il backup dello Store | `StoreBackupJob`, `BackupScheduler.schedule(context)`, l'`Application` che implementa `AccountHostOwner` |
 | il tema comune (Store → Aspetto) | `AppearanceStore.setGlobal(mapOf("appearance.mode" to "dark", …))`; fra i dispositivi `AppearanceSync.sync()` |
 | avvisare le app di un cambio | `AccountChangedBroadcaster(context).send(listOf("appearance"))` (dal callback dei depositi) |
+| avvisare **una** app che il relay ha scritto nei suoi `sync.data` (R36, FW-11, dal campanello FCM) | `AccountChangedBroadcaster(context).notifySyncData(pacchetto)`; in generale `sendTo(pacchetto, what)` |
 | la richiesta dei luoghi di un'app | `PlacesConsent.begin(PlacesConsent.callerOf(activity), wantsWrite(intent))` → `Ask.question` → `answer(ask, allow)` |
 | «Chi usa i tuoi luoghi» nella pagina dell'account | `PlacesStore.decisions()`, `setAccess(pacchetto, PlaceAccess.NONE)` (revoca), `forget` (chiedi di nuovo) |
 | i luoghi fra i dispositivi | `PlacesSync.sync()` (spazio `places` di `engine-sync`, cifrato con `K_com(places)`) |
@@ -57,7 +58,9 @@ appena trova anche la custodia salvata.
 (`checkSignatures(callingUid, myUid)`, altrimenti `SecurityException`, che l'app legge come «Store assente»), il
 pacchetto da `getPackagesForUid` (dal sistema; un UID condiviso e' rifiutato), poi la tabella delle app (`AppPolicy`,
 uguale a `contract/v1/apps.json`). `negotiate`, `state` e `appearance` rispondono a ogni app con la firma dello Store;
-token, chiavi e luoghi solo a chi e' nella tabella, e solo per cio' che e' suo (K3). Lo Store ha `sync.places`,
+token, chiavi e luoghi solo a chi e' nella tabella, e solo per cio' che e' suo (K3). R36 · FW-12: un `token` o un
+`appKey` riuscito porta anche `accountId`, lo stesso di `state`, letto prima e dopo il lavoro; se nel frattempo l'account
+e' cambiato manca (come da uno Store di prima), e un no non lo porta mai. Lo Store ha `sync.places`,
 `sync.backup` e, da F10.7, `sync.data`, per le copie della persona e della rubrica (raccolte `persona` e `rubrica`).
 Da F10.14 nella tabella c'e' anche **Pampa Archive** (`AppPolicy.ARCHIVE`, `dev.pampa.archive`): pubblico `sync` con
 `sync.data` (preferiti, etichette, elenco dei server) e `sync.backup`, niente luoghi ne' persone; e' la stessa riga di
@@ -144,7 +147,10 @@ sua porta appena ha la chiave (dopo il PRF, il codice o il QR): 32 byte casuali 
 madre. Chi ruota sigilla l'epoca nuova per tutte le porte, quindi anche per gli altri dispositivi, che la aprono in
 silenzio (`catchUp`) con gli stessi controlli di una porta; il dispositivo fatto uscire perde la sua porta sul server
 nello stesso istante. Non contano per K2. Le porte degli altri dispositivi possono sparire (escono): non e' un segnale;
-il codice, le passkey e la porta di questo dispositivo, se spariscono, si'. Senza porta del dispositivo resta
+il codice, le passkey e la porta di questo dispositivo, se spariscono, si'. R36: a cifratura partita uno stato del server
+con le sole porte dei dispositivi e' scoperto (`verifyTags`, «nessuna porta fuori dai dispositivi (K2)»): il server vero
+non toglie mai l'ultima porta vera (`last_door`), e ruotare su quello stato sigillerebbe l'epoca nuova solo per i
+telefoni. Senza porta del dispositivo resta
 `CustodyBehindException`, e ci si rimette in pari con una porta vera o col passaggio.
 
 **Il codice di recupero** (`RecoveryCode`). Lo genera il telefono: 128 bit, base32 in gruppi da cinque. Ne nascono due
@@ -215,6 +221,9 @@ tutte e due.
 
 **Gli avvisi alle app (F10.8)** (`AccountChangedBroadcaster`). Un broadcast esplicito per app, solo a quelle col
 ricevitore di `engine-account` **e la firma dello Store**. Il manifest del modulo porta la `<queries>` per vederle.
+R36 · FW-11: `sendTo(pacchetto, what)` manda l'avviso a una sola app, con le stesse regole (ricevitore, firma, mai allo
+Store, solo `wiped` sveglia le app ferme); `notifySyncData(pacchetto)` e' l'avviso `sync.data` quando il relay scrive
+in una collezione di quell'app, senza dati personali dentro (solo `what`).
 
 **Il Keystore** (`KeystoreCustodyVault`, e `AndroidKeystoreVault` per lo Store). Passa dalla cassaforte dell'engine
 (`engine-vault`, F8.23): una chiave AES-256-GCM per classe, creata con `VaultKeySpec` (`VaultKeyAuth.None`) e usata con
@@ -255,7 +264,8 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
   rotazioni, due porte, PRF diverso, niente segreti, passaggio ostile e il promemoria delle tre parole, PRF dello Store,
   tag dopo un furto).
 - `DeviceDoorBenchTest`: la voce 14, le porte dei dispositivi (il furto, il tablet che si rimette in pari, K2, il server
-  che inventa, cambia o toglie una porta, il segreto che non parte).
+  che inventa, cambia o toglie una porta, il segreto che non parte). `KeyCustodyR36Test`: K2 anche in lettura (lo stato
+  con le sole porte dei dispositivi rifiutato prima di ruotare e nel rimettersi in pari).
 - `ContractFormatsTest`: i tipi di porta, la testa `PBK1` e il QR del passaggio contro `e2e.json`.
 - `CustodyKeyringTest`: le due classi nelle tre risposte a Q7, il Keystore perso, prima del primo sblocco, l'uscita.
 - `KeystoreCustodyVaultTest`: l'adattatore sopra `MemoryVaultKeystore` (le ricette delle classi, bloccato, chiave
@@ -263,7 +273,9 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
 - `AccountSessionTest` (su HTTP con MockWebServer): la prova del dispositivo verificata, i token, le uscite, il
   passaggio fra due telefoni, il server ostile, niente segreti in intestazioni e corpi.
 - `AccountHostProviderTest` (Robolectric): firme diverse a ogni metodo, UID condiviso, K3, luoghi, `wiped`; da F10.14
-  Pampa Archive dallo Store (i token `sync` coi suoi due ambiti, le sue chiavi dell'app e del backup, niente luoghi).
+  Pampa Archive dallo Store (i token `sync` coi suoi due ambiti, le sue chiavi dell'app e del backup, niente luoghi);
+  R36 · FW-12 `accountId` in `token` e `appKey`, andata e ritorno. `SyncDataNoticeFw11Test` (Robolectric): `sync.data`
+  solo all'app della collezione, solo `what` dentro. `AppPolicyTest`: le tre copie di `apps.json` uguali.
 - F10.17 (M-18): `M18ChatPolicyTest` (le capacita' solo a Mail e alle sue varianti di sviluppo, la capacita' di ogni
   metodo, Mail senza `persone`, le altre app come prima); `M18ChatProviderTest` (Robolectric: `not_allowed` a ogni
   altra app su ogni `chat.*`, le capacita' annunciate solo a Mail, il controllo a ogni chiamata, `unavailable` senza

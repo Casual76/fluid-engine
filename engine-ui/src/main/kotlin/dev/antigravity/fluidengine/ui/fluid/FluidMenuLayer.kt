@@ -555,7 +555,19 @@ private fun FluidMenuLayerContent(
     val densityValue = LocalDensity.current.density
     // I figli si posano in coordinate della finestra, come il vetro: l'allineamento d'inizio in RTL li metteva a destra
     // (x = larghezza dell'host - la loro), e `absoluteOffset` ci aggiungeva il loro `left` (S4c sul Tab S9, ripresa 24).
-    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+    // M-145a (Pampa Mail, R36) · Dove sta l'host nella finestra. Il pannello si risolve in coordinate dell'host, ma la
+    // scelta (`FluidMenuSelection`) parla in pixel della radice: il pannello di vetro scrive la sua geometria con
+    // `localToRoot` e il dito arriva con `toRoot`. Con l'host alla radice le due misure coincidono; dentro un foglio
+    // (`ViewerSheet`, `FluidGlassPageSheet`) l'host parte ~110 px piu' in basso, e la geometria scritta qui in coordinate
+    // dell'host spostava il tocco sulla voce sotto («Apri con…» sceglieva «Stampa»).
+    var hostRootOffset by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(
+      modifier = Modifier.fillMaxSize().onGloballyPositioned {
+        val origin = it.localToRoot(Offset.Zero)
+        if (origin != hostRootOffset) hostRootOffset = origin
+      },
+      contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
       val host = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
       // Un'apertura si prepara una volta (la sequenza la distingue dalla riapertura e dalle
       // ricomposizioni); in uscita non si tocca niente: il viaggio torna dove era partito. Un'apertura nuova riparte
@@ -707,10 +719,12 @@ private fun FluidMenuLayerContent(
         }
         val g = selection.geometry
         val enabled = shownStructure.entries.map { it.enabled }
-        if (g == null || g.panel != panel || g.enabled != enabled || g.cells.size != shownStructure.size) {
+        // M-145a: la scelta parla in pixel della radice, come il pannello di vetro e il dito.
+        val panelInRoot = fluidMenuPanelInRoot(panel, hostRootOffset)
+        if (g == null || g.panel != panelInRoot || g.enabled != enabled || g.cells.size != shownStructure.size) {
           // Subito, prima del layout del pannello: il dito passato si muove gia' adesso.
           // F8.71b: un pannello che scorre tiene lo scorrimento di adesso (lo corregge il pannello alla misura).
-          selection.geometry = shownStructure.geometry(panel, g?.scrollPx ?: 0f)
+          selection.geometry = shownStructure.geometry(panelInRoot, g?.scrollPx ?: 0f)
         }
       } else if (levels.driving) {
         // Congedo a meta' di un cambio di livello: il ritorno lo fa il viaggio, dalla sagoma del livello di arrivo.
@@ -922,7 +936,9 @@ private fun FluidMenuLayerContent(
       // Durante un cambio di livello il dito resta sui riquadri del livello che arriva, com'era.
       SideEffect {
         selection.pointerMap = { root ->
-          if (levels.swapping || levels.morphing) root else fluidMenuPointerAtRest(root, panelInLayout, contentMapNow())
+          // M-145a: il punto del dito e' in pixel della radice, quindi anche il centro del pannello a riposo.
+          if (levels.swapping || levels.morphing) root
+          else fluidMenuPointerAtRest(root, fluidMenuPanelInRoot(panelInLayout, hostRootOffset), contentMapNow())
         }
       }
       // F5A.3: il livello che se ne va, posato dov'era e disegnato sotto quello che arriva finche' svanisce.
@@ -1475,6 +1491,16 @@ internal fun FluidAlertLayer(
 /** Il rettangolo dell'avviso, scritto dalla misura e letto dal disegno e dalla geometria dei pulsanti. */
 private class FluidAlertPane {
   var rect: Rect = Rect.Zero
+
+  /** M-145a · Il layout dell'host dell'avviso, per portare [rect] in pixel della radice (dove parla il dito). */
+  var host: LayoutCoordinates? = null
+
+  /** M-145a · Ricalcola la geometria dei pulsanti quando l'host si posa (anche dopo i pulsanti). */
+  var onHostPlaced: () -> Unit = {}
+
+  /** L'origine dell'host nella finestra: `Offset.Zero` alla radice, ~110 px in basso dentro un foglio. */
+  val hostRootOffset: Offset
+    get() = host?.takeIf { it.isAttached }?.localToRoot(Offset.Zero) ?: Offset.Zero
 }
 
 @Composable
@@ -1590,9 +1616,12 @@ private fun FluidAlertLayerContent(
       // Sopra la tastiera: un avviso con un campo (il prompt) non deve finirle sotto. Solo in basso,
       // quindi l'origine resta quella dell'host e la sagoma e la card parlano le stesse coordinate.
       modifier = Modifier.fillMaxSize()
-        .then(if (sourceJourney == null) Modifier else Modifier.onGloballyPositioned {
-          sourceJourney.rootOrigin = it.positionInRoot()
-        })
+        .onGloballyPositioned {
+          sourceJourney?.rootOrigin = it.positionInRoot()
+          // M-145a: l'origine dell'host per la geometria dei pulsanti (in pixel della radice, come il dito).
+          pane.host = it
+          pane.onHostPlaced()
+        }
         .imePadding(),
       content = {
         GlassInkContent(alertInk, LocalContentColor.current) {
@@ -1689,15 +1718,18 @@ private fun FluidAlertCard(
   fun refresh() {
     val c = card.value ?: return
     if (!c.isAttached || count == 0) return
-    val origin = pane.rect.topLeft
+    // M-145a: la posa finale dell'avviso in pixel della radice (l'host puo' non stare alla radice, dentro un foglio).
+    val paneInRoot = fluidMenuPanelInRoot(pane.rect, pane.hostRootOffset)
+    val origin = paneInRoot.topLeft
     val cells = ArrayList<Rect>(count)
     for (b in buttons) {
       if (b == null || !b.isAttached) return
       cells += c.localBoundingBoxOf(b, clipBounds = false).translate(origin)
     }
-    val g = FluidMenuGeometry(cells, enabled, pane.rect)
+    val g = FluidMenuGeometry(cells, enabled, paneInRoot)
     if (selection.geometry != g) selection.geometry = g
   }
+  pane.onHostPlaced = { refresh() }
 
   Box(
     modifier = travelClip
@@ -1813,3 +1845,12 @@ internal data class FluidMenuProbeFrame(
   val items: Rect = Rect.Zero,
   val itemsClipped: Boolean = false,
 )
+
+/**
+ * M-145a (Pampa Mail, R36) · Il pannello [panel], risolto in coordinate dell'host del menu, in pixel della radice: lo
+ * sposta di [hostRootOffset], l'origine dell'host nella finestra (`Offset.Zero` per un host alla radice, ~110 px in
+ * basso dentro un foglio). E' lo spazio in cui `FluidGlassMenuPanel` scrive la geometria della scelta e in cui
+ * `fluidMenuPointerArea` porta il dito. Pura.
+ */
+internal fun fluidMenuPanelInRoot(panel: Rect, hostRootOffset: Offset): Rect =
+  if (hostRootOffset == Offset.Zero) panel else panel.translate(hostRootOffset)

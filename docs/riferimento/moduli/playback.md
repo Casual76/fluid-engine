@@ -78,6 +78,12 @@ blocco. Due comandi dell'engine passano dalla sessione: il **timer** (fra tot mi
 `pauseAtEndOfMediaItems`) e il **salto dei silenzi** (lo `skipSilenceEnabled` di ExoPlayer: il file non si tocca). Il loro
 stato sta negli **extra della sessione**, quindi lo vede ogni controllo collegato.
 
+**Play in fondo all'elemento** (R36, PN-01a). Un elemento fermo alla fine (il timer a fine elemento, la coda ricordata) a
+`play()` passa al **successivo che dice il lettore**: `seekToNextMediaItem` se il lettore lo offre, se no il salto con
+`nextMediaItemIndex`. Così l'ordine casuale e «ripeti tutto» (dopo l'ultimo torna il primo) valgono anche col lettore che
+ha solo il salto con l'indice; «ripeti uno» conta come spento, come per Media3 quando si passa al successivo. Senza un
+successivo (o con un indice che il lettore non sa) l'elemento riparte da capo.
+
 **L'indirizzo attraversa la sessione.** Media3 non porta l'indirizzo locale di un `MediaItem` da un controllo alla sessione:
 `toMediaItem()` lo mette anche nei metadati della richiesta, e il servizio lo rimette al suo posto. Così la coda ricordata e
 la ripresa non hanno bisogno di chiedere all'app «che cos'è questo id».
@@ -173,7 +179,10 @@ che scorre fotogramma per fotogramma. `F8p60PlaybackForTestingTest` (sample, fuo
 lettore finto, e la composizione che si ridisegna quando la coda passa a un altro elemento. `F8p96PlaybackErrorTest` (F8.96, E-73): l'errore del lettore è la frase per una persona per ogni famiglia di codici, in
 italiano e in inglese, e un codice dell'app tiene il suo messaggio. `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
 JSON una volta sola e fuori dal filo principale anche con salti e cambi di elemento, una coda nuova prende il posto della
-vecchia nell'ordine giusto, una coda salvata prima di R4 si riprende. Sul tablet: la notifica, la schermata di blocco, i salti, il timer.
+vecchia nell'ordine giusto, una coda salvata prima di R4 si riprende. `R36PlaybackDefectsTest` (R36): Play dopo il timer a
+fine elemento passa al successivo; a coda finita si ricorda il punto da capo; il controllo rilasciato se l'attesa si annulla;
+Play in fondo all'elemento con il solo salto con l'indice segue l'ordine casuale, «ripeti tutto» e «ripeti uno» come
+`seekToNextMediaItem`, e con l'indice successivo sconosciuto riparte da capo. Sul tablet: la notifica, la schermata di blocco, i salti, il timer.
 
 ## Dove guardare
 

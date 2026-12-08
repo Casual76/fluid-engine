@@ -69,7 +69,8 @@ class M18ChatPolicyTest {
       assertEquals(m, AccountChatCapabilities.CHAT, AccountChatCapabilities.forMethod(m))
     }
     assertEquals(AccountChatCapabilities.FILES, AccountChatCapabilities.forMethod("chat.file.nuovo"))
-    for (m in listOf("wipe.done", "chat", "chatx.send", "people.row", "share.send", "appKey", "token", "Chat.send")) {
+    assertEquals(AccountChatCapabilities.CHAT, AccountChatCapabilities.forMethod("wipe.done"))
+    for (m in listOf("chat", "chatx.send", "people.row", "share.send", "appKey", "token", "Chat.send")) {
       assertNull(m, AccountChatCapabilities.forMethod(m))
     }
   }
@@ -93,7 +94,7 @@ class M18ChatPolicyTest {
     assertEquals(listOf(WorkKeyGrant(MAIL, setOf(AppKeyPurpose.BACKUP))), AppPolicy().workKeyGrants(installed = listOf(MAIL)))
   }
 
-  /** La tabella com'era prima di M-18 (R14 con F10.14), tolta Mail: per le altre app non cambia niente. */
+  /** Le app diverse da Mail conservano la loro policy senza capacità della Chat. */
   @Test
   fun `M-18 - le altre app restano come prima, senza capacita nuove`() {
     data class Row(val name: String, val audiences: Map<String, Set<String>>, val places: AppPolicy.Places, val google: Set<String> = emptySet())
@@ -104,9 +105,10 @@ class M18ChatPolicyTest {
       "com.pampa.store" to Row("Pampa Store", mapOf("sync" to setOf("sync.places", "sync.backup", "sync.data"), "persone" to setOf("persone")), never),
       "dev.pampa.pampanotes" to Row("Pampa Notes", mapOf("notes" to setOf("notes.sync", "notes.share", "notes.relay", "notes.computer")), never),
       "dev.pampa.pampai" to Row("PampAI", sync("sync.data", "sync.backup"), ask, setOf("calendar.events", "calendar.readonly")),
-      "dev.antigravity.classevivaexpressive" to Row("ClasseViva Expressive", sync("sync.backup"), ask),
+      "dev.antigravity.classevivaexpressive" to Row("ClasseViva Expressive", sync("sync.data", "sync.backup"), ask),
       "dev.antigravity.fluidtransit" to Row("Fluid Transit", sync("sync.data", "sync.backup"), ask),
-      "dev.pampa.fluidweather" to Row("Fluid Weather", sync("sync.backup"), ask),
+      "dev.pampa.fluidweather" to Row("Fluid Weather", sync("sync.data", "sync.backup"), ask),
+      "dev.pampa.pampasounds" to Row("Pampa Sounds", sync("sync.data", "sync.backup"), never),
       "com.p2r3.convert" to Row("Universal Converter", emptyMap(), never),
       "dev.pampa.mycloudgallery" to Row("MyCloud Gallery", emptyMap(), never),
       "dev.pampa.fluidify" to Row("Fluidify", sync("sync.backup"), never),

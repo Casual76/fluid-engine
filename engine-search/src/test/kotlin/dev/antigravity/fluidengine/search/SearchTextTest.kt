@@ -141,14 +141,18 @@ class SearchTextTest {
   fun ilTitoloPesaPiuDelCorpo() {
     // Una frase, due colonne (titolo peso 3, corpo 1), 10 righe; la stessa parola una volta.
     val plan = QueryPlan(listOf("riunion"), listOf(PlannedVariant(0, 0, 1f, TermMatch.Stem("riunion"))), 1, null)
-    fun info(titleHits: Int, bodyHits: Int) = MatchInfo.of(
-      intArrayOf(1, 2, 10, 4, 20, 4, 20, titleHits, 5, 3, bodyHits, 9, 6),
-    )
-    val weights = floatArrayOf(3f, 1f)
-    val inTitle = SearchScoring.score(plan, info(1, 0), weights).score
-    val inBody = SearchScoring.score(plan, info(0, 1), weights).score
+    fun info(titleHits: Int, bodyHits: Int): MatchInfo {
+      val ints = intArrayOf(1, 2, 10, 4, 20, titleHits, 5, 3, bodyHits, 9, 6)
+      val data = java.nio.ByteBuffer.allocate(ints.size * Int.SIZE_BYTES).order(java.nio.ByteOrder.nativeOrder())
+      data.asIntBuffer().put(ints)
+      return MatchInfo(data.array())
+    }
+    val scorer = SearchScoring.Scorer(plan, floatArrayOf(3f, 1f), floatArrayOf(4f, 20f))
+    val inTitle = scorer.score(info(1, 0))
+    val inBody = scorer.score(info(0, 1))
     assertTrue("titolo $inTitle corpo $inBody", inTitle > inBody)
-    assertEquals(0, SearchScoring.score(plan, info(0, 0), weights).matchedGroups)
+    assertEquals(0f, scorer.score(info(0, 0)), 0f)
+    assertEquals(0, scorer.matchedGroups)
   }
 
   @Test

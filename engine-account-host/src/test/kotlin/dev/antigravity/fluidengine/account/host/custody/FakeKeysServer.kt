@@ -179,7 +179,7 @@ class FakeKeysServer(val accountId: String = "acc_bancoprova00000000000000") {
     doors[doorId] = change(doors.getValue(doorId))
   }
 
-  private fun parseDoor(o: JsonObject): DoorInfo =
+  internal fun parseDoor(o: JsonObject): DoorInfo =
     KeysView.parse(Json.parseToJsonElement("""{"epoch":0,"root":1,"reference":1,"epochs":[],"doors":[$o]}""") as JsonObject).doors.single()
 
   private fun parseEpoch(o: JsonObject): EpochUpload {

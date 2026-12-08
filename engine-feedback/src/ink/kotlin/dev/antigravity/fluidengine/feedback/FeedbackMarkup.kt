@@ -19,8 +19,9 @@ import dev.antigravity.fluidengine.ink.FluidInkSheetLoad
 import dev.antigravity.fluidengine.ink.FluidInkTool
 import dev.antigravity.fluidengine.ink.rememberFluidInkState
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 // F8.69 (K-07.11) · La versione CON engine-ink nel build (`build.gradle` sceglie questa cartella o `src/noInk`): è il codice
@@ -43,20 +44,32 @@ internal fun BoxScope.FeedbackMarkup(state: FluidFeedbackState, phase: FeedbackP
     onCancel = { state.open() },
     onDone = {
       saving = true
-      scope.launch {
+      val round = state.round
+      state.launchExport(scope) {
         val file = File(FluidFeedbackFile.workDir(context), "screenshot-${System.currentTimeMillis()}.png")
-        val ok = runCatching {
+        try {
           withContext(Dispatchers.IO) {
+            coroutineContext.ensureActive()
             file.outputStream().buffered().use { out ->
               FluidInkExport.image(context, sheet, ink.strokes, out, format = Bitmap.CompressFormat.PNG, quality = 100)
             }
+            coroutineContext.ensureActive()
           }
-        }.isSuccess
-        if (ok) {
+          if (state.round != round) {
+            runCatching { file.delete() }
+            return@launchExport
+          }
           state.update { it.copy(screenshot = file, includeScreenshot = true) }
+          state.open()
+        } catch (e: CancellationException) {
+          runCatching { file.delete() }
+          throw e
+        } catch (_: Throwable) {
+          runCatching { file.delete() }
+          if (state.round == round) state.open()
+        } finally {
+          saving = false
         }
-        saving = false
-        state.open()
       }
     },
     modifier = Modifier.fillMaxSize().testTag(FluidFeedbackTags.Markup),

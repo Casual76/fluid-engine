@@ -34,6 +34,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 
 /**
@@ -152,6 +153,7 @@ class PlacesConsentTest {
   }
 
   @Test
+  @Config(sdk = [33, 35])
   fun `l'avviso va solo alle app col ricevitore e la firma dello Store`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val pm = shadowOf(app.packageManager)
@@ -170,9 +172,22 @@ class PlacesConsentTest {
         activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.R" }
       })
     }
-    val broadcaster = AccountChangedBroadcaster(app)
+    val identityShared = mutableListOf<Boolean>()
+    val recording = object : android.content.ContextWrapper(app) {
+      override fun sendBroadcast(intent: Intent) {
+        identityShared += false
+        super.sendBroadcast(intent)
+      }
+
+      override fun sendBroadcast(intent: Intent, receiverPermission: String?, options: android.os.Bundle?) {
+        identityShared += options?.let { android.app.BroadcastOptions.fromBundle(it).isShareIdentityEnabled } == true
+        super.sendBroadcast(intent, receiverPermission)
+      }
+    }
+    val broadcaster = AccountChangedBroadcaster(recording)
     assertEquals(listOf("app.uno", "app.due"), broadcaster.receivers())
     assertEquals(2, broadcaster.send(listOf("appearance")))
+    assertEquals(List(2) { android.os.Build.VERSION.SDK_INT >= 34 }, identityShared)
     val sent = shadowOf(app).broadcastIntents.filter { it.action == AccountProtocol.ACTION_CHANGED }
     assertEquals(listOf("app.uno", "app.due"), sent.map { it.`package` })
     assertEquals(arrayListOf("appearance"), sent.first().getStringArrayListExtra(AccountProtocol.EXTRA_WHAT))

@@ -222,9 +222,43 @@ class AccountHostProviderTest {
     assertArrayEquals(custody.appKeys("dev.pampa.pampai", AppKeyPurpose.APP).keys.getValue(1), mine.currentKey)
     assertFalse(mine.currentKey.contentEquals(custody.appKeys("dev.antigravity.fluidtransit", AppKeyPurpose.APP).keys.getValue(1)))
     assertFalse(mine.currentKey.contentEquals(custody.appKeys("dev.pampa.pampai", AppKeyPurpose.BACKUP).keys.getValue(1)))
-    assertEquals(AppKeyResult.NotAllowed, store.clientFor(weather).also { it.refresh() }.appKey(KeyPurpose.APP))
-    assertTrue(store.clientFor(weather).also { it.refresh() }.appKey(KeyPurpose.BACKUP) is AppKeyResult.Ok)
+    val weatherClient = store.clientFor(weather).also { it.refresh() }
+    val weatherKey = weatherClient.appKey(KeyPurpose.APP) as AppKeyResult.Ok
+    assertArrayEquals(custody.appKeys("dev.pampa.fluidweather", AppKeyPurpose.APP).keys.getValue(1), weatherKey.currentKey)
+    assertFalse(mine.currentKey.contentEquals(weatherKey.currentKey))
+    assertTrue(weatherClient.appKey(KeyPurpose.BACKUP) is AppKeyResult.Ok)
     assertEquals(AppKeyResult.NotAllowed, store.clientFor(notes).also { it.refresh() }.appKey(KeyPurpose.APP))
+  }
+
+  /**
+   * R36 · FW-12 (richiesta di Fluid Weather) · `token` e `appKey` dicono di quale account sono (`accountId`), lo stesso
+   * di `state`: l'app lega il token e le chiavi all'account e non mescola i dati di due account. Un no non lo porta.
+   */
+  @Test
+  fun `R36 FW-12 - token e appKey col loro account, andata e ritorno`() = runBlocking {
+    val store = Store()
+    store.signIn()
+    val client = store.clientFor(weather)
+    val state = client.refresh() as AccountState.SignedIn
+    assertEquals(store.fake.accountId, state.profile.id)
+    val token = client.token("sync", setOf("sync.data")) as TokenResult.Ok
+    assertEquals(store.fake.accountId, token.accountId)
+    store.custody.startEncryption(RecoveryCode.generate())
+    val key = client.appKey(KeyPurpose.APP) as AppKeyResult.Ok
+    assertEquals(store.fake.accountId, key.accountId)
+    assertEquals(store.fake.accountId, (client.appKey(KeyPurpose.BACKUP) as AppKeyResult.Ok).accountId)
+
+    // Nella risposta del provider, accanto al token e alle chiavi; non in un no.
+    fun raw(method: String, request: String): JsonObject {
+      ShadowBinder.setCallingUid(weather)
+      val b = store.provider.call(method, null, Bundle().apply { putString(AccountProtocol.KEY_JSON, request) })
+      return kotlinx.serialization.json.Json.parseToJsonElement(b.getString(AccountProtocol.KEY_JSON)!!) as JsonObject
+    }
+    val accountId = kotlinx.serialization.json.JsonPrimitive(store.fake.accountId)
+    assertEquals(accountId, raw(AccountProtocol.METHOD_TOKEN, """{"audience":"sync","scopes":["sync.data"]}""")["accountId"])
+    assertEquals(accountId, raw(AccountProtocol.METHOD_APP_KEY, """{"purpose":"app"}""")["accountId"])
+    assertEquals(null, raw(AccountProtocol.METHOD_TOKEN, """{"audience":"notes","scopes":["notes.sync"]}""")["accountId"])
+    assertEquals(null, raw(AccountProtocol.METHOD_APP_KEY, """{"purpose":"altro"}""")["accountId"])
   }
 
   @Test

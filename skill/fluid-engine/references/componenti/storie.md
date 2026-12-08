@@ -23,6 +23,7 @@ tutto il resto: le barre, i gesti, i tempi, Indietro, le barre di sistema, TalkB
 | un numero enorme o un titolo da storia che non esce dallo schermo | `FluidManifestoText(…, style = FluidTextStyles.manifestoNumeric, maxLines = 1)` ([tema.md](tema.md)) |
 | **non così**: un `Dialog` a tutta finestra con i gesti scritti a mano | il ripiego di Fluidify prima di F8.99: niente host, niente Indietro predittivo, niente pagina sotto nascosta a TalkBack |
 | **non così**: `FluidGlassModalPortal(presentation = FullScreen)` | ha la sua barra e un corpo che scorre: è per un compito, non per le storie |
+| sapere quando l'ultima storia è finita senza chiudere il visore (un «Rivedi», un riepilogo dopo) | `FluidStories(…, onFinished = { … })` (MG-06, R36): arriva **una volta sola**, la barra resta piena e il visore aperto; senza, le storie si chiudono con `onDismissRequest`. La firma con `onFinished` non ha valore di serie: si sceglie solo scrivendolo, e le chiamate di prima restano sulla firma della R35 |
 
 ## Uso
 

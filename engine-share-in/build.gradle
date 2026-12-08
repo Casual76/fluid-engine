@@ -52,6 +52,5 @@ dependencies {
   // F8.97 · Il foglio col dito (Indietro, il nome finale) si prova anche qui, in Robolectric, come in engine-ai-ui.
   testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
   testImplementation 'androidx.compose.ui:ui-test-junit4'
-  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
-  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
 }

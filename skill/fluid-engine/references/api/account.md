@@ -661,6 +661,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val WIPED`
     - `const val SHARE` — F10.6 · È arrivato qualcosa per quest'app («Condivisi con te»): l'app rilegge `share.received`.
     - `const val PEOPLE` — F10.6 · È cambiata la fila delle persone (un contatto nuovo, un nome, un blocco).
+    - `const val SYNC_DATA` — R36 · FW-11 · Il relay ha scritto in una collezione `sync.data` di quest'app (lo Store lo sa dal campanello FCM): l'app risincronizza col suo token. Arriva **solo** all'app della collezione e senza nient'altro dentro: né l'account, né la collezione, né il contenuto. Si ascolta con [PampaAccountClient.addChangeListener]; un avviso perso (app ferma) lo recupera la sincronizzazione al prossimo avvio.
   - `fun parse(text: String?): JsonObject?` — Il JSON di una richiesta o di una risposta, o `null` se non è un oggetto JSON.
 - `sealed interface AccountState` — Quello che vede un'app dell'account (`b\architettura.md` § 2.4 e § 9.4).
   - `data object NoStore : AccountState` — Lo Store non c'è, oppure c'è un pacchetto con quel nome ma firmato da altri (M1).
@@ -669,7 +670,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class SignedIn(val profile: AccountProfile) : AccountState`
 - `data class AccountProfile(val id: String, val displayName: String, val initials: String, val recovery: Boolean, val recoverySession: Boolean = false)` — Chi sei, come lo dice lo Store. Niente email, niente dati che il server non ha (R3).
 - `sealed interface TokenResult` — La risposta a `token` (`b\api.md` § 5.3). Il token vale per un'app, un servizio e 15 minuti, e sta solo in memoria.
-  - `data class Ok(val token: String, val expiresAtElapsed: Long) : TokenResult`
+  - `class Ok(val token: String, val expiresAtElapsed: Long, val accountId: String? = null) : TokenResult` — Il token, la sua scadenza sull'orologio di `SystemClock.elapsedRealtime` e, R36 · FW-12, l'account per cui è ([accountId], lo stesso di [AccountProfile.id]): l'app lega il token e i dati che sincronizza a quell'account. `null` quando lo Store non lo dice (uno Store di prima della R36, o un account cambiato mentre rispondeva).
+    - `operator fun component1(): String`
+    - `operator fun component2(): Long`
+    - `fun copy(token: String = this.token, expiresAtElapsed: Long = this.expiresAtElapsed, accountId: String? = this.accountId): Ok`
+    - `fun copy(token: String = this.token, expiresAtElapsed: Long = this.expiresAtElapsed): Ok` — **DEPRECATO: La firma della R35, per i binari già compilati: usa copy con accountId** — La `copy` della R35: tiene [accountId], come farebbe una data class.
   - `data object SignedOut : TokenResult`
   - `data object NotAllowed : TokenResult`
   - `data object Disconnected : TokenResult`
@@ -677,7 +682,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class Unavailable(val reason: String) : TokenResult`
 - `enum class KeyPurpose(val wire: String)` — Le chiavi di un'app: per la sincronizzazione dei suoi dati ([APP]) o per il suo backup ([BACKUP]).
 - `sealed interface AppKeyResult` — La risposta a `appKey`: le chiavi di quest'app per ogni epoca, mai quelle di un'altra (K3).
-  - `class Ok(val current: Int, val keys: Map<Int, ByteArray>) : AppKeyResult`
+  - `class Ok(val current: Int, val keys: Map<Int, ByteArray>, val accountId: String? = null) : AppKeyResult` — Le chiavi per epoca, l'epoca con cui si scrive e, R36 · FW-12, l'account a cui appartengono ([accountId], lo stesso di [AccountProfile.id]); `null` quando lo Store non lo dice (uno Store di prima della R36, o un account cambiato mentre rispondeva). Il costruttore a due argomenti della R35 resta per i binari già compilati.
     - `val currentKey: ByteArray get()` — La chiave con cui si scrive oggi.
   - `data object NoE2e : AppKeyResult` — La cifratura non è partita: l'app lavora in locale (R1).
   - `data object Locked : AppKeyResult` — Il telefono non è stato sbloccato dall'accensione, o serve la chiave madre: si riprova dopo lo sblocco.
@@ -711,6 +716,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val APPEARANCE`
   - `const val PLACES`
   - `const val PLACES_REQUEST` — F10.8 · La richiesta dei luoghi di un'app («Fluid Weather vuole usare i tuoi luoghi. Consenti?»). Si apre **con `startActivityForResult`** (`ActivityResultContracts.StartActivityForResult`): solo così lo Store sa dal sistema chi chiede (`callingPackage`). Aperta in un altro modo, lo Store non chiede niente.
+  - `const val CHAT_REQUEST` — Si apre con startActivityForResult, così lo Store può verificare chi chiede il permesso della Chat.
 - `object AccountJson` — I pezzi del protocollo scritti in JSON, uguali per lo Store e per le app.
   - `fun placeJson(p: Place): JsonObject` — Un luogo come viaggia nel provider: `{ id, name, kind, lat, lon, address? }`.
   - `fun place(o: JsonObject): Place`
@@ -730,6 +736,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun client(context: Context): PampaAccountClient` — Il cliente di questo processo; alla prima chiamata rimette la copia locale e rilegge dallo Store.
   - `fun state(context: Context): StateFlow<AccountState>` — Lo stato dell'account segue gli avvisi e i cambi d'installazione dello Store. Chiama [refresh] quando l'app torna in primo piano.
   - `suspend fun refresh(context: Context): AccountState` — Rilegge dallo Store (una chiamata locale, meno di un millisecondo di lavoro nello Store).
+  - `suspend fun syncRemoteWipe(context: Context): RemoteWipeSyncResult` — Conferma l'uscita da remoto con lo Store e attende la pulizia locale.
   - `suspend fun token(context: Context, audience: String, scopes: Set<String>): TokenResult`
   - `suspend fun google(context: Context, service: String): GoogleTokenResult`
   - `fun grants(context: Context): Flow<Set<String>>`
@@ -739,6 +746,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun places(context: Context): Flow<PlacesResult>` — I luoghi comuni, col permesso dell'utente (scelta B8). Si rilegge a ogni avviso `places` (e `state`, `wiped`).
   - `suspend fun placesAccess(context: Context): PlacesAccess` — F10.8 · Il permesso dei luoghi di quest'app: mai chiesto, negato, dato, mai (Gallery), o niente Store.
   - `fun placesRequestIntent(context: Context, write: Boolean = false): Intent?` — F10.8 · L'intent della richiesta dei luoghi dello Store, la prima volta (scelta B8). Va lanciato **con `startActivityForResult`** (`registerForActivityResult(StartActivityForResult())`): lo Store chiede «… vuole usare i tuoi luoghi. Consenti?» solo se il sistema gli dice chi chiede. Al ritorno, [placesAccess] dice la risposta.
+  - `fun chatRequestIntent(context: Context): Intent?` — Apre la richiesta del permesso della Chat con startActivityForResult.
   - `fun icons(context: Context): PampaAppIcons` — F10.8 · Le icone dell'app (gli `activity-alias` con `dev.pampa.account.ICON_SET`), per chi vuole sapere lo stato.
   - `suspend fun putPlace(context: Context, place: Place): PlacesResult`
   - `suspend fun availableBackups(context: Context): List<BackupInfo>`
@@ -760,6 +768,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `interface AccountCache` — La copia locale dello stato e dell'aspetto, per partire offline e senza aspettare lo Store (`b\architettura.md` § 9.4).
   - `suspend fun read(key: String): String?`
   - `suspend fun write(key: String, value: String?)`
+- `sealed interface RemoteWipeSyncResult` — Esito della verifica dell'uscita da remoto con lo Store.
+  - `data class Confirmed(val state: AccountState) : RemoteWipeSyncResult` — Stato letto dal vivo e, in caso di uscita remota, pulizia completata e registrata.
+  - `data object Inconclusive : RemoteWipeSyncResult` — Lo stato dello Store non è stato confermato.
+  - `data object PendingWipe : RemoteWipeSyncResult` — Lo Store ha indicato un'uscita remota che richiede ancora verifica o pulizia.
 - `sealed interface GoogleTokenResult` — La risposta a `google` (le concessioni Google, scelta N6: si accendono al primo uso vero, non in F10.4).
   - `data class Ok(val accessToken: String, val expiresAtElapsed: Long) : GoogleTokenResult`
   - `data object NotGranted : GoogleTokenResult`
@@ -778,6 +790,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val store: StoreHost? get()` — Lo Store trovato all'ultima lettura, per aprirlo ([storeIntent]).
   - `suspend fun restoreCache()` — Rimette la copia locale (all'avvio, prima che lo Store risponda).
   - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
+  - `suspend fun syncRemoteWipe(): RemoteWipeSyncResult` — Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto.
   - `suspend fun onChanged(what: List<String>)` — Un avviso `CHANGED` dello Store: non ci si fida del contenuto, si rilegge. `wiped` si conferma con lo Store: è la rilettura ([refresh]) a guardare se lo Store dice «uscita da remoto, nessuno dentro» (R2).
   - `val storeCapabilities: Set<String> get()` — Le capacità che lo Store ha annunciato all'ultima lettura.
   - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`. Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo client partita da uno scope indipendente bloccherebbe la pulizia. Se la prima lettura ha già trovato un'uscita, la prima registrazione fa partire una rilettura in sottofondo per confermarla e gestirla.
@@ -786,6 +799,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun places(): PlacesResult` — I luoghi comuni, se l'utente ha dato il permesso a quest'app. Funziona anche senza account.
   - `suspend fun placesAccess(): PlacesAccess` — F10.8 · Il permesso dei luoghi di quest'app (scelta B8): [PlacesAccess.NOT_ASKED] vuol dire che l'app può aprire la richiesta dello Store ([placesRequestIntent]); dopo un «no» è [PlacesAccess.DENIED] e l'app non richiede da sola. Uno Store di F10.4, che non dice il motivo, risponde [PlacesAccess.NOT_ASKED] finché non dà i luoghi.
   - `fun placesRequestIntent(write: Boolean = false): Intent?` — F10.8 · L'intent della richiesta dei luoghi, da lanciare **con `startActivityForResult`** (lo Store legge dal sistema chi chiede). [write]: l'app vuole anche aggiungere luoghi. `null` senza Store. Alla risposta l'app rilegge [placesAccess]: lo Store non mette niente nel risultato, così nessuno deve fidarsi di un risultato.
+  - `fun chatRequestIntent(): Intent?` — Richiesta del permesso della Chat, da lanciare con startActivityForResult.
   - `suspend fun putPlace(place: Place): PlacesResult`
   - `suspend fun deletePlace(id: String): PlacesResult`
   - `suspend fun setAppearanceException(followGlobal: Boolean, override: Map<String, String>?)` — L'eccezione di quest'app all'aspetto comune, dalla sua sezione Aspetto. Scrive solo lo Store.

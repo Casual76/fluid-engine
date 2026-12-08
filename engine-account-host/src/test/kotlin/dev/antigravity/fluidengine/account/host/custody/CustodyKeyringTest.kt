@@ -20,7 +20,7 @@ class CustodyKeyringTest {
   @get:Rule val tmp = TemporaryFolder()
 
   private val pampai = WorkKeyGrant("dev.pampa.pampai", setOf(AppKeyPurpose.APP, AppKeyPurpose.BACKUP))
-  private val weather = WorkKeyGrant("dev.pampa.fluidweather", setOf(AppKeyPurpose.BACKUP))
+  private val weather = WorkKeyGrant("dev.pampa.fluidweather", setOf(AppKeyPurpose.APP, AppKeyPurpose.BACKUP))
 
   private fun started(): Triple<FakeKeysServer, KeyCustody, RecoveryCode> {
     val server = FakeKeysServer()
@@ -63,7 +63,8 @@ class CustodyKeyringTest {
     assertEquals(motherBefore, vault.opened[KeyClass.MOTHER] ?: 0)
     // K3: niente chiavi per chi non è nella tabella, né per uno scopo che non ha.
     assertNull(ring.workKeys("com.p2r3.convert", AppKeyPurpose.APP))
-    assertNull(ring.workKeys("dev.pampa.fluidweather", AppKeyPurpose.APP))
+    assertArrayEquals(custody.appKeys("dev.pampa.fluidweather", AppKeyPurpose.APP).keys.getValue(1),
+      ring.workKeys("dev.pampa.fluidweather", AppKeyPurpose.APP)!!.keys.getValue(1))
     // La madre resta chiusa: le operazioni rare aspettano lo sblocco.
     assertTrue(runCatching { ring.loadCustody() }.exceptionOrNull() is CustodyLockedException)
     vault.locked = false

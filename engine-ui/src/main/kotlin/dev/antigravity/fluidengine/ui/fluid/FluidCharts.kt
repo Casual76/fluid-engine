@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.antigravity.fluidengine.ui.fluid.output.LocalFluidPrinting
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import java.util.Locale
@@ -136,6 +138,12 @@ object FluidChartDefaults {
 
   /** L'altezza minima di un riquadro di stato (vuoto, errore, caricamento). */
   val MessageMinHeight: Dp = 120.dp
+
+  /**
+   * R36 · FW-08 · L'opacità di serie di una fascia di un andamento ([FluidChartBand]): un velo che lascia leggere la linea e
+   * la griglia sotto, più leggero dell'area di una serie (che parte al 28%).
+   */
+  const val BandAlpha: Float = 0.18f
 }
 
 /** Una serie di un grafico: il nome (nella legenda e nelle descrizioni) e il colore (`Unspecified`: dalla palette). */
@@ -158,6 +166,33 @@ data class FluidChartLegendItem(
   val label: String,
   val color: Color = Color.Unspecified,
   val detail: String? = null,
+)
+
+/**
+ * R36 · FW-08 (FluidWeather) · Una fascia di un andamento ([FluidLineChart] con `bands`): fra un bordo basso e uno alto,
+ * casella per casella. La minima e la massima del giorno, l'intervallo P10–P90 di una previsione, una fascia di confidenza.
+ *
+ * **Dati.** Un valore per casella, nell'ordine di `xLabels`, come i punti di una serie. Un valore **non finito** (NaN,
+ * ±infinito) è un buco: la fascia si interrompe lì, come la linea su un `null`. Liste più lunghe delle caselle o di
+ * lunghezze diverse fra loro si fermano alla più corta (le caselle in più non hanno fascia); un basso più alto dell'alto si
+ * legge come l'intervallo fra i due. I valori finiti entrano nella scala, quindi la fascia non esce mai dall'area di disegno.
+ * Una casella sola fra due buchi è un trattino verticale.
+ *
+ * **Aspetto.** Un velo piatto, sotto le linee e le aree delle serie, che segue la stessa curva monotona della linea (non
+ * inventa picchi fra due caselle). Non entra nella legenda né nelle descrizioni per TalkBack: è il contesto di una serie, che
+ * va detto nel suo nome o in `scaleLabel` («minima e massima»).
+ *
+ * @property lower il bordo basso, un valore per casella.
+ * @property upper il bordo alto, un valore per casella.
+ * @property color il colore; `Unspecified` (di serie): quello della prima serie del grafico.
+ * @property alpha l'opacità del velo, da 0 a 1 ([FluidChartDefaults.BandAlpha] di serie); moltiplica quella di [color].
+ */
+@Immutable
+data class FluidChartBand(
+  val lower: List<Float>,
+  val upper: List<Float>,
+  val color: Color = Color.Unspecified,
+  val alpha: Float = FluidChartDefaults.BandAlpha,
 )
 
 /**
@@ -298,22 +333,25 @@ internal fun rememberFluidChartSelection(
   )
 }
 
-/** Da dove parte l'ingresso: gia' intero (1) con il movimento ridotto o se e' gia' avvenuto, altrimenti da zero. */
-internal fun fluidChartEnterStart(reducedMotion: Boolean, alreadyPlayed: Boolean): Float =
-  if (reducedMotion || alreadyPlayed) 1f else 0f
+/** Da dove parte l'ingresso: gia' intero (1) con il movimento ridotto, in stampa/export offscreen o se e' gia' avvenuto, altrimenti da zero. */
+internal fun fluidChartEnterStart(
+  reducedMotion: Boolean,
+  alreadyPlayed: Boolean,
+  printing: Boolean = false,
+): Float = if (reducedMotion || printing || alreadyPlayed) 1f else 0f
 
 /**
  * L'ingresso: una frazione da 0 a 1. **Una volta sola** per grafico (salvata: un grafico in una lista che esce e
- * rientra non ricresce), e con il movimento ridotto il grafico nasce gia' intero, senza un solo fotogramma di
- * crescita.
+ * rientra non ricresce), e con il movimento ridotto o in stampa/export offscreen (`LocalFluidPrinting`) il grafico
+ * nasce gia' intero, senza un solo fotogramma di crescita.
  */
 @Composable
 internal fun rememberFluidChartEnter(): State<Float> {
-  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val staticEnter = LocalFluidMotionPolicy.current.reducedMotion || LocalFluidPrinting.current
   var played by rememberSaveable { mutableStateOf(false) }
-  val progress = remember { Animatable(fluidChartEnterStart(reduced, played)) }
-  LaunchedEffect(reduced) {
-    if (reduced) {
+  val progress = remember { Animatable(fluidChartEnterStart(staticEnter, played)) }
+  LaunchedEffect(staticEnter) {
+    if (staticEnter) {
       progress.snapTo(1f)
       played = true
     } else if (progress.value < 1f) {
@@ -324,20 +362,20 @@ internal fun rememberFluidChartEnter(): State<Float> {
   return progress.asState()
 }
 
-/** L'evidenza di una voce scelta: cresce e torna con [FluidMotion.chartSelect], di colpo con il movimento ridotto. */
+/** L'evidenza di una voce scelta: cresce e torna con [FluidMotion.chartSelect], di colpo con il movimento ridotto o in stampa/export offscreen. */
 @Composable
 internal fun rememberFluidChartEmphasis(selected: Int?): Pair<State<Float>, State<Int>> {
-  val reduced = LocalFluidMotionPolicy.current.reducedMotion
-  val emphasis = remember { Animatable(0f) }
-  val shown = remember { mutableIntStateOf(-1) }
-  LaunchedEffect(selected, reduced) {
+  val staticMotion = LocalFluidMotionPolicy.current.reducedMotion || LocalFluidPrinting.current
+  val emphasis = remember { Animatable(if (staticMotion && selected != null) 1f else 0f) }
+  val shown = remember { mutableIntStateOf(if (staticMotion && selected != null) selected else -1) }
+  LaunchedEffect(selected, staticMotion) {
     if (selected != null) {
       if (shown.intValue != selected) {
         shown.intValue = selected
-        emphasis.snapTo(0f)
+        if (!staticMotion) emphasis.snapTo(0f)
       }
-      if (reduced) emphasis.snapTo(1f) else emphasis.animateTo(1f, FluidMotion.chartSelect())
-    } else if (reduced) {
+      if (staticMotion) emphasis.snapTo(1f) else emphasis.animateTo(1f, FluidMotion.chartSelect())
+    } else if (staticMotion) {
       emphasis.snapTo(0f)
     } else {
       emphasis.animateTo(0f, FluidMotion.chartSelect())
@@ -1826,6 +1864,11 @@ private fun HorizontalBars(
  *   serie il segno, il valore nel formato di [valueText] e la variazione in percentuale.
  * @param rangeHighlight come si legge l'intervallo di due dita (4.0, F8.6b): di serie come Borsa, col segno a colori e il
  *   fuori sbiadito; [FluidChartRangeHighlight.Band] per i grafici in cui salire non e' ne' bene ne' male.
+ * @param bands (R36, FW-08 di FluidWeather) le fasce ([FluidChartBand]) disegnate sotto le linee: minima–massima,
+ *   P10–P90, un intervallo. Entrano nella scala; un valore non finito e' un buco e liste di lunghezze diverse si fermano alla
+ *   piu' corta, mai un grafico «non valido» per colpa di una fascia. In stampa e nelle immagini ([LocalFluidPrinting]) si
+ *   disegnano intere come il resto del grafico, senza ingresso. **Senza valore di serie, di proposito**: le chiamate di
+ *   prima (per nome e per posizione) restano sull'altra firma, quella della R35, e questa si sceglie solo scrivendo `bands`.
  */
 @Composable
 fun FluidLineChart(
@@ -1847,6 +1890,7 @@ fun FluidLineChart(
   onScrub: ((IntRange?) -> Unit)? = null,
   deltaText: ((from: Float, to: Float) -> String)? = null,
   rangeHighlight: FluidChartRangeHighlight = FluidChartRangeHighlight.Signed,
+  bands: List<FluidChartBand>,
 ) {
   val labels = LocalFluidLabels.current
   val locale = fluidChartLocale()
@@ -1862,15 +1906,19 @@ fun FluidLineChart(
     return
   }
 
-  val scale = remember(finiteValues, fill, startAtZero, budget) {
+  // R36 · FW-08: le fasce, una volta per dati. I loro valori finiti allargano la scala (mai oltre le caselle del grafico).
+  val bandRuns = remember(bands, xLabels.size) { bands.map { fluidBandRuns(it.lower, it.upper, xLabels.size) } }
+  val bandValues = remember(bands, xLabels.size) { fluidBandValues(bands, xLabels.size) }
+  val scale = remember(finiteValues, bandValues, fill, startAtZero, budget) {
     fluidNiceScale(
-      dataMin = finiteValues.min().toDouble(),
-      dataMax = finiteValues.max().toDouble(),
+      dataMin = min(finiteValues.min(), bandValues.minOrNull() ?: Float.POSITIVE_INFINITY).toDouble(),
+      dataMax = max(finiteValues.max(), bandValues.maxOrNull() ?: Float.NEGATIVE_INFINITY).toDouble(),
       targetTicks = budget,
       includeZero = fill || startAtZero,
     )
   }
   val colors = rememberFluidChartColors(remember(series) { series.map { it.color } })
+  val bandFills = remember(bands, colors) { bands.map { fluidBandFill(it, colors.firstOrNull() ?: Color.Unspecified) } }
   val format: (Float) -> String = valueText ?: { v -> fluidFormatNumber(v.toDouble(), locale) }
   val texts = remember(points, valueText, locale) { points.map { row -> row.map { v -> v?.let(format) } } }
   val tickLabels = remember(scale, locale, valueText) {
@@ -1924,13 +1972,123 @@ fun FluidLineChart(
       selection = selection,
       labels = labels,
       topInset = { labelHeight, gap -> labelHeight / 2f + gap },
-      artKeys = listOf(points, colors, fill),
+      artKeys = listOf(points, colors, fill, bandRuns, bandFills),
       scrub = scrubModel,
       onScrub = onScrub,
-    ) { plan -> lineArt(plan, points, colors, fill, density) }
+    ) { plan -> lineArt(plan, points, colors, fill, density, bandRuns, bandFills) }
     ChartCaption(readout = selection.index?.let { text.items[it] }, scaleLabel = scaleLabel)
     if (showLegend) FluidChartLegend(series = series, accessible = false)
   }
+}
+
+/**
+ * [FluidLineChart] senza fasce: la firma della R35, intera e visibile, per le chiamate per nome e per posizione. Per le
+ * fasce (minima–massima, P10–P90) l'altra firma, con `bands` (R36, FW-08).
+ */
+@Composable
+fun FluidLineChart(
+  series: List<FluidChartSeries>,
+  points: List<List<Float?>>,
+  xLabels: List<String>,
+  modifier: Modifier = Modifier,
+  fill: Boolean = false,
+  startAtZero: Boolean = true,
+  valueText: ((Float) -> String)? = null,
+  scaleLabel: String? = null,
+  showLegend: Boolean = series.size > 1,
+  height: Dp = FluidChartDefaults.PlotHeight,
+  selectedIndex: Int? = null,
+  onSelectedChange: ((Int?) -> Unit)? = null,
+  contentDescription: String? = null,
+  emptyText: String? = null,
+  scrubbing: Boolean = true,
+  onScrub: ((IntRange?) -> Unit)? = null,
+  deltaText: ((from: Float, to: Float) -> String)? = null,
+  rangeHighlight: FluidChartRangeHighlight = FluidChartRangeHighlight.Signed,
+) = FluidLineChart(
+  series = series, points = points, xLabels = xLabels, modifier = modifier, fill = fill, startAtZero = startAtZero,
+  valueText = valueText, scaleLabel = scaleLabel, showLegend = showLegend, height = height, selectedIndex = selectedIndex,
+  onSelectedChange = onSelectedChange, contentDescription = contentDescription, emptyText = emptyText,
+  scrubbing = scrubbing, onScrub = onScrub, deltaText = deltaText, rangeHighlight = rangeHighlight, bands = emptyList(),
+)
+
+// --- Fasce (R36, FW-08) -------------------------------------------------------------------------------------
+
+/**
+ * R36 · FW-08 · Un tratto continuo di una fascia: le caselle ([indices], crescenti e contigue) e per ognuna il bordo basso e
+ * quello alto, finiti e in ordine (`lower[i] <= upper[i]`).
+ */
+internal class FluidBandRun(val indices: IntArray, val lower: FloatArray, val upper: FloatArray)
+
+/**
+ * R36 · FW-08 · I tratti di una fascia su [count] caselle. Pura: le liste si fermano alla più corta fra [lower], [upper] e
+ * [count] (mai un indice fuori); una casella con un bordo non finito (NaN, ±infinito) è un buco che spezza la fascia; un
+ * basso più alto dell'alto si scambia. Ne escono solo numeri finiti, quindi nessun tracciato con un NaN dentro.
+ */
+internal fun fluidBandRuns(lower: List<Float>, upper: List<Float>, count: Int): List<FluidBandRun> {
+  val n = minOf(count, lower.size, upper.size)
+  if (n <= 0) return emptyList()
+  val runs = mutableListOf<FluidBandRun>()
+  var start = -1
+  fun close(end: Int) {
+    if (start < 0) return
+    val size = end - start
+    runs += FluidBandRun(
+      indices = IntArray(size) { start + it },
+      lower = FloatArray(size) { min(lower[start + it], upper[start + it]) },
+      upper = FloatArray(size) { max(lower[start + it], upper[start + it]) },
+    )
+    start = -1
+  }
+  for (i in 0 until n) {
+    if (lower[i].isFinite() && upper[i].isFinite()) {
+      if (start < 0) start = i
+    } else {
+      close(i)
+    }
+  }
+  close(n)
+  return runs
+}
+
+/** R36 · FW-08 · I valori finiti di [bands] sulle prime [count] caselle (basso e alto, nell'ordine): quelli che la scala comprende. */
+internal fun fluidBandValues(bands: List<FluidChartBand>, count: Int): List<Float> =
+  bands.flatMap { band ->
+    fluidBandRuns(band.lower, band.upper, count).flatMap { run -> run.indices.indices.flatMap { listOf(run.lower[it], run.upper[it]) } }
+  }
+
+/**
+ * R36 · FW-08 · Il colore del velo di [band]: il suo colore, o [seriesColor] (la prima serie) se non ne ha, o un grigio
+ * medio se manca anche quello. L'opacità della fascia, dentro 0..1 (una NaN vale quella di serie), moltiplica quella del
+ * colore.
+ */
+internal fun fluidBandFill(band: FluidChartBand, seriesColor: Color): Color {
+  val base = when {
+    band.color.isSpecified -> band.color
+    seriesColor.isSpecified -> seriesColor
+    else -> Color.Gray
+  }
+  val alpha = if (band.alpha.isNaN()) FluidChartDefaults.BandAlpha else band.alpha.coerceIn(0f, 1f)
+  return base.copy(alpha = base.alpha * alpha)
+}
+
+/** R36 · FW-08 · Aggiunge a [path] il contorno chiuso di un tratto di fascia: l'alto da sinistra, il basso da destra. */
+private fun appendBand(path: Path, xs: FloatArray, upper: FloatArray, lower: FloatArray) {
+  val n = xs.size
+  // La stessa curva monotona della linea: fra due caselle i bordi non superano mai i due valori misurati.
+  val top = fluidMonotoneTangents(xs, upper)
+  val bottom = fluidMonotoneTangents(xs, lower)
+  path.moveTo(xs[0], upper[0])
+  for (i in 0 until n - 1) {
+    val dx = xs[i + 1] - xs[i]
+    path.cubicTo(xs[i] + dx / 3f, upper[i] + top[i] * dx / 3f, xs[i + 1] - dx / 3f, upper[i + 1] - top[i + 1] * dx / 3f, xs[i + 1], upper[i + 1])
+  }
+  path.lineTo(xs[n - 1], lower[n - 1])
+  for (i in n - 1 downTo 1) {
+    val dx = xs[i] - xs[i - 1]
+    path.cubicTo(xs[i] - dx / 3f, lower[i] - bottom[i] * dx / 3f, xs[i - 1] + dx / 3f, lower[i - 1] + bottom[i - 1] * dx / 3f, xs[i - 1], lower[i - 1])
+  }
+  path.close()
 }
 
 /** I tracciati di un andamento, costruiti una volta per misura e dati. */
@@ -1940,7 +2098,23 @@ private fun lineArt(
   colors: List<Color>,
   fill: Boolean,
   density: Density,
+  bandRuns: List<List<FluidBandRun>> = emptyList(),
+  bandFills: List<Color> = emptyList(),
 ): FluidCartesianArt {
+  // R36 · FW-08: le fasce, sotto le linee. Una casella sola fra due buchi e' un trattino verticale dal basso all'alto.
+  class Band(val fill: Color, val area: Path, val ticks: List<Pair<Offset, Offset>>)
+  val bands = bandRuns.mapIndexedNotNull { b, runs ->
+    if (runs.isEmpty()) return@mapIndexedNotNull null
+    val area = Path()
+    val ticks = mutableListOf<Pair<Offset, Offset>>()
+    runs.forEach { run ->
+      val xs = FloatArray(run.indices.size) { plan.centerX(run.indices[it]) }
+      val upper = FloatArray(run.indices.size) { plan.yOf(run.upper[it].toDouble()) }
+      val lower = FloatArray(run.indices.size) { plan.yOf(run.lower[it].toDouble()) }
+      if (xs.size == 1) ticks += Offset(xs[0], upper[0]) to Offset(xs[0], lower[0]) else appendBand(area, xs, upper, lower)
+    }
+    Band(bandFills.getOrElse(b) { Color.Gray.copy(alpha = FluidChartDefaults.BandAlpha) }, area, ticks)
+  }
   val baseline = plan.yOf(if (plan.scale.min <= 0.0 && plan.scale.max >= 0.0) 0.0 else plan.scale.min)
   class Track(val color: Color, val line: Path, val area: Path?, val isolated: List<Offset>, val dots: List<Pair<Int, Offset>>)
   val tracks = points.mapIndexed { s, row ->
@@ -1976,7 +2150,12 @@ private fun lineArt(
       val strokeWidth = 2.5.dp.toPx()
       val dot = 3.dp.toPx()
       // L'ingresso scopre il tracciato da sinistra a destra: una linea che si disegna, mai un valore finto a meta'.
+      // In stampa ([LocalFluidPrinting]) e col movimento ridotto l'ingresso e' gia' intero: fasce comprese.
       clipRect(left = 0f, top = 0f, right = plan.left + (size.width - plan.left) * enter, bottom = size.height) {
+        bands.forEach { band ->
+          drawPath(band.area, band.fill)
+          band.ticks.forEach { (top, bottom) -> drawLine(band.fill, top, bottom, strokeWidth = dot * 2f, cap = StrokeCap.Round) }
+        }
         tracks.forEach { track ->
           track.area?.let { area ->
             drawPath(area, Brush.verticalGradient(listOf(track.color.copy(alpha = 0.28f), track.color.copy(alpha = 0.02f)), startY = plan.top, endY = baseline))

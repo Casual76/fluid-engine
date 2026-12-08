@@ -7,6 +7,447 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R36 — **Il rilascio R36: le richieste di Pampa Store, Pampa Archive, FluidWeather, PampAI, MyCloud Gallery, Fluid
+  Transit, Pampa Notes, Pampa Sounds, ClasseViva Expressive, Fluidify e Pampa Mail, e la chiusura della sua revisione**
+  (le voci «R36 · …» qui sotto, sopra F8.157). Le firme pubbliche toccate restano compatibili al sorgente (chiamate per
+  nome, per posizione e con la lambda in coda) e al bytecode: dove una funzione ha un parametro nuovo, la firma della
+  R35 resta visibile e quella nuova si sceglie solo scrivendolo. Nessuna voce **BREAKING**.
+- R36 · E-106 — **Il back della selezione è della pagina davanti** (E-106 di Pampa Archive; schede `componenti/toolbar.md`
+  e `componenti/pagine-back-e-barra.md`). Una `FluidScreen` o una `FluidPageChrome` con `toolbar = { selection(…) }`
+  coperta in `FluidNavHost`, o su una scheda non attiva di `FluidTabPages`, resta composta con la selezione aperta: il
+  suo gestore del back restava acceso e rubava il back alla pagina davanti. Ora il gestore è acceso solo quando la
+  rotta è davanti (`LocalFluidRouteFront`); tornata davanti, il back esce di nuovo dalla selezione. Prova
+  `R36E106SelectionBackFrontTest` (modulo `sample`). Nessuna API cambiata.
+- R36 · P-30a, P-30b — **La storia senza messaggi vuoti e l'import che si ferma col no** (P-30 di PampAI; schede
+  `moduli/ai-orchestrator.md` e `moduli/ai-bridge.md`). `HistoryCompactor.compact` e `shortened` (e la rilettura senza
+  messaggi di `replayOf`) usano `Exchange.messages` quando c'è e non creano mai `Message.User("")` o
+  `Message.Assistant("")`: un turno orfano importato torna con la sola parte che ha, una domanda con soli allegati
+  senza testo vuoto; se la conversazione è stata riletta dal disco, il giro di strumenti dell'ultimo scambio si prende
+  dai suoi messaggi, col tetto di `toolResultChars`. In `AiAssistHost` ogni app ha un lucchetto nella posta degli
+  import: `setAppConsent(pacchetto, Denied)` scrive il consenso e svuota la posta sotto quel lucchetto, e un filo
+  ricomposto ricontrolla tabella e blocco prima di `saveComplete` sotto lo stesso: revocato nel frattempo, risponde
+  `not_authorized` e non entra. Il «no» aspetta un salvataggio della stessa app già in corso. Nessuna API cambiata.
+- R36 · FW-05, FW-06, MG-09 — **Le schede meteo che aprono FluidWeather, tre viste meteo nuove e la scheda della
+  galleria** (FluidWeather e MyCloud Gallery; scheda `moduli/ai-tool-cards.md`). Per le schede `weather/*`
+  `ToolCard.open` accetta solo l'indirizzo canonico F8.12 `fluidweather://open/<id>` con `<id>` fra le 16 pagine di
+  FluidWeather (`home`, `nowcast`, `hourly`, `daily`, `precipitation`, `pressure`, `air-quality`, `sun`, `moon`,
+  `details`, `radar`, `benchmark`, `report`, `settings`, `settings-ai`, `settings-engine`) e il solo `?placeId=<n>`
+  facoltativo (positivo, senza zeri davanti, dentro un `Long`); ogni altro schema, host, percorso, interrogazione,
+  frammento, utente o porta si rifiuta. Viste nuove: `weather/window` (la finestra di un'attività: `place`,
+  `activity`, `date`, `from`, `to`, con `endDate` oltre la mezzanotte), `weather/trip` (da 2 a 12 tappe con ora e
+  condizione) e `weather/nowcast` (pioggia minuto per minuto: passo da 1 a 15 minuti, da 2 a 180 valori, al più 3 ore),
+  e `gallery/media` (anteprima di foto o video, `name` e `kind`, con apertura sicura `mycloudgallery://media/<id>`: id da
+  1 a 128 caratteri ASCII fra lettere, cifre, `-`, `_` e punti solo in mezzo, mai `..`, barre, spazi o `%`). Solo
+  aggiunte.
+- R36 · FW-07, PN-03 — **Fluid Weather nelle chat di Aria e i file per Pampa Notes** (FluidWeather, Pampa Notes; scheda
+  `moduli/ai-bridge.md`). In `AiAssistPolicy.DEFAULT` Fluid Weather (`dev.pampa.fluidweather`) è `Answering + ScopeChat`
+  (senza `requiresHistory`, che rifiuterebbe le sue domande del protocollo 3) e Pampa Notes (`dev.pampa.pampanotes`)
+  `AllScopes + ScopeFile`, come MyCloud Gallery (MG-01). Cambia solo la tabella di serie.
+- R36 · FW-08 — **La fascia sul grafico a linee: minimo–massimo, P10–P90, un intervallo** (FluidWeather; scheda
+  `componenti/grafici.md`). Nuovo `FluidChartBand(lower, upper, color = Color.Unspecified, alpha =
+  FluidChartDefaults.BandAlpha)` (`BandAlpha` = 0,18) e una firma di `FluidLineChart` con `bands: List<FluidChartBand>`
+  in coda, **senza valore di serie**: la firma della R35 resta visibile e intera e passa una lista vuota. Le fasce si
+  disegnano sotto le linee con la stessa curva, allargano la scala ai loro valori finiti e senza colore prendono quello
+  della prima serie; un valore non finito lascia un buco, liste di lunghezze diverse si tagliano alla più corta, estremi
+  scambiati si rimettono in ordine. Dentro `LocalFluidPrinting` escono intere. Non entrano nella legenda né nel testo di
+  TalkBack. Solo aggiunte, compatibile al bytecode.
+- R36 · FW-09 — **Uno shader AGSL dell'app con la cache dell'engine** (FluidWeather; scheda
+  `componenti/vetro-backdrop.md`). Nuovo `@Composable rememberFluidRuntimeShader(source: String): RuntimeShader?`
+  (`ui/glass/backdrop/FluidRuntimeShader.kt`): sotto Android 13 dà `null` (lo stesso controllo del vetro), sopra lo
+  shader compilato una volta per processo nella cache dell'engine, ricordato sulla sorgente; una sorgente che il
+  compilatore rifiuta dà `null` senza lanciare, si annota una volta (`FluidShader`) e non si ricompila. Solo aggiunte.
+- R36 · FW-10 — **`EngineHttp.get` con `ETag` e `304`** (FluidWeather; scheda `moduli/net.md`). Accanto a `readText()`,
+  che non cambia, nuovo `suspend fun get(url, headers = emptyMap(), ifNoneMatch = null, ifModifiedSince = null):
+  EngineHttpResponse`: manda `If-None-Match` / `If-Modified-Since` quando ci sono, e una risposta `304 Not Modified` non
+  lancia (`body` null, `notModified` vero). `EngineHttpResponse` ha `statusCode`, `headers` (nomi senza maiuscole
+  obbligate, valori ripetuti in ordine), `body`, `etag`, `lastModified` e `notModified`, e il suo `toString()` non
+  stampa corpo né intestazioni. Valgono le regole di `readText`/`download`: il cancello delle richieste non fidate, il
+  tetto di 8 MiB, un'eccezione per gli altri codici non 2xx senza leggere il corpo d'errore, i tempi del costruttore e i
+  rinvii seguiti a mano (credenziali tolte fra origini diverse, mai da `https` a `http`). Solo aggiunte.
+- R36 · FW-11, FW-12 — **Lo Store avvisa un'app dei suoi dati sincronizzati, e il token dice di che account è**
+  (FluidWeather; schede `moduli/account.md` e `moduli/account-host.md`). Nuovo `AccountProtocol.What.SYNC_DATA`
+  (`"sync.data"`) e, nello Store, `AccountChangedBroadcaster.sendTo(packageName, what)` e `notifySyncData(packageName)`:
+  quando il relay scrive in una raccolta `sync.data` di un'app, l'avviso va solo a lei (col ricevitore e la firma dello
+  Store, mai allo Store stesso, senza svegliare un'app ferma) e porta solo `what`, nessun dato personale.
+  `TokenResult.Ok` e `AppKeyResult.Ok` hanno `accountId: String? = null`: lo Store lo mette nelle risposte di token e
+  chiave dell'app (mai in un rifiuto, e lo lascia fuori se l'account è cambiato durante il lavoro) e `PampaAccountClient`
+  lo legge; uno Store vecchio dà `null`. `TokenResult.Ok` non è più una `data class`: `equals`, `hashCode` (identico alla
+  R35 con `accountId` null), `toString` (senza token né account), `component1`/`component2` sono scritti a mano, e il
+  costruttore e la `copy` a due argomenti restano come ponti binari nascosti; lo stesso per il costruttore a due
+  argomenti di `AppKeyResult.Ok`. Compatibile al bytecode.
+- R36 · MG-08 — **Il riconoscimento del testo libera Tesseract quando serve** (MyCloud Gallery; scheda
+  `moduli/viewer-famiglie.md`). `FluidTesseractRecognizer` è `AutoCloseable` e ha `release()` (anche da `close()`):
+  idempotente e sicuro da ogni thread, mette in coda sul thread di Tesseract la chiusura del motore nativo dopo la
+  lettura in corso, mai a metà, senza bloccare chi chiama; il `recognize` dopo ricarica il modello. Il motore è uno per
+  processo: rilasciarlo lo libera per tutti i riconoscitori. Solo aggiunte.
+- R36 · PN-02b, PN-02c — **I tasti di vetro spenti senza alone quadrato e le schede laterali che non spezzano una
+  parola** (Pampa Notes; schede `componenti/controlli.md` e `componenti/barre.md`). In `FluidGlassIconButton` e
+  `FluidGlassButton` spenti l'opacità 0,38 sta dentro la sagoma del tasto, sulla lente, e non più sul rettangolo da
+  48 dp dell'area di tocco: da Android 12 con `RenderEffect` quel livello rettangolare tagliava l'ombra del vetro con
+  uno spigolo quadrato attorno ai tasti tondi. In `FluidTabRail` una scritta di **una parola** che non sta nella sua
+  larghezza nemmeno al pavimento del 100% di `FluidWordFit` («Registrazioni» al 200% in 76 dp) sta su una riga e
+  finisce coi puntini invece di spezzarsi a metà («Registrazio / ni»); le scritte di più parole vanno a capo come prima.
+  Cambia a vista, nessuna API.
+- R36 · M-34, MG-02, ENG-NEW-05 (chiusura della revisione) — **Lo scorrimento annidato della mail arriva davvero a
+  Compose, e il bordo elastico non rientra sotto il dito** (Pampa Mail, MyCloud Gallery; schede
+  `componenti/contenuto-web.md` e `componenti/schermata.md`). In Compose 1.10.5 `AndroidViewHolder` legge
+  `isNestedScrollingEnabled` dalla radice della sua vista, e il `FrameLayout` di `FluidWebContent` lo aveva spento: ogni
+  pre-scorrimento, post-scorrimento e lancio della vista web andava perso. Ora il contenitore lo accende, e non c'è più
+  `rememberNestedScrollInteropConnection` (serve al caso opposto, Compose dentro una vista). Il dito si legge in
+  coordinate dello schermo, così la lista segue il dito uno a uno, e ogni evento dello stesso gesto (anche `MOVE` fermi,
+  `UP` e `CANCEL`) arriva alla pagina spostato dello stesso scarto, mai alle coordinate grezze. In fondo a
+  `FluidScreen` la pagina web che ha ancora strada lo dice al bordo elastico, che non si prende il resto: prima scorre
+  la lista, poi il documento, e solo alla fine il bordo cede. `FluidScreen` collega `isScrollInProgress` del bordo
+  allo scorrimento della lista e al dito appoggiato (osservato senza consumarlo, anche sopra una vista Android): col dito
+  fermo il bordo non rientra mai, e il tiro per aggiornare resta armato anche oltre 1,2 s; senza dito e senza lancio
+  (`ScrollByOffset`, TalkBack, rotella) rientra appena lo scorrimento si ferma. Dentro `FluidScreen` il margine della
+  barra dei gesti non si aggiunge alla vista web, perché la lista lo mette già nel suo `contentPadding`. Nessuna API
+  cambiata.
+- R36 · prove — **Le prove non dipendono più dalla lingua, dalla memoria o dall'ordine della macchina che le esegue**
+  (schede `strumenti-e-qa.md`). Sulla VM Linux (`C.UTF-8`) le prove JUnit che leggono le parole di serie dell'engine
+  (`FluidScrubberTest`, `FluidFilterChipsTest`, `FluidStepProgressTest`, `F8p35cPluralsTest`, `FluidSelectionLimitTest`
+  in `engine-ui`, `GalleryLicensesTest` in `sample`) leggevano l'inglese: ora fissano l'italiano per la loro durata
+  (`ItalianDefaultLocale`). `C8bAmbientPageTest` e `AndroidGlassResourcesTest` raccolgono i rifiuti prima di leggere
+  l'heap vero della JVM, che dopo migliaia di prove faceva sembrare il dispositivo finto sotto pressione.
+  `F8p151TransparentBackgroundTest` accende per sé il registro dei fotogrammi del vetro (letto una volta per JVM), come
+  già `FluidActivityBarStaysTest`: prima passava o no secondo la classe che l'aveva letto per prima. Nessuna API
+  cambiata.
+- R36 · revisione R36-A — **Conferme dei sigilli tolleranti, un solo `apps.json`, K2 in lettura e `PeopleChatOptions`
+  nascosto per davvero** (Pampa Store; schede `moduli/persone.md`, `moduli/account.md` e `moduli/account-host.md`).
+  `deliverSealNotices` non fa più fallire chi chiama (`chat.send` già in coda, un'operazione `seal.*` già salvata, la
+  ricezione) se la conferma di una voce già consegnata a Mail non si scrive (`PersonLockedException`): la voce resta da
+  confermare e si riprova al prossimo pull; l'annullo della coroutine passa sempre. La terza copia del contratto
+  (`engine-auth`, `contract/v1/apps.json`) è uguale alle altre due, con una prova che le confronta. `KeyCustody` rifiuta
+  (`CustodyTamperedException`) una vista del server senza nessuna porta fuori dai dispositivi dopo l'inizio della
+  cifratura (K2). Il costruttore e la `copy` a quattro argomenti di `PeopleChatOptions` sono `@Deprecated(HIDDEN)` invece
+  di `@LowPriorityInOverloadResolution`: spariscono dal sorgente e restano nel bytecode. Corretti due testi rovinati nei
+  KDoc («può», «non è stato»). Compatibile al bytecode.
+- R36 · M-145a — **Il menu dentro un foglio sceglie la voce toccata, non quella sotto** (Pampa Mail, `FluidFileViewerSheet`;
+  schede `componenti/menu-modali.md`). Dentro un `FluidGlassModalHost` che non parte dall'origine della finestra (un
+  `ViewerSheet`, un `FluidGlassPageSheet`: ~110 px più in basso) il pannello del menu si risolve in coordinate dell'host,
+  mentre la scelta parla in pixel della radice (il pannello di vetro scrive la geometria con `localToRoot`, il dito arriva
+  con `toRoot`). La geometria scritta dal livello del menu era quindi spostata di quanto l'host dalla radice, e toccare
+  «Apri con…» sceglieva «Stampa». Ora il livello misura l'origine dell'host nella finestra e porta in pixel della radice il
+  pannello della scelta e il centro usato da `fluidMenuPointerAtRest`; lo stesso per i pulsanti di un avviso
+  (`FluidAlertCard`). Con l'host alla radice nulla cambia. Prova con un tocco vero (`performTouchInput { click() }`) su un
+  host spostato di 110 dp (`R36M145MenuHitTestTest`, modulo `sample`). Nessuna API pubblica cambiata.
+- R36 · M-145b — **La stampa annullata non lancia più in chiusura** (Pampa Mail; scheda `componenti/visori.md`). Se lo
+  spooler annulla la stampa mentre una pagina è aperta (durante `source.render`, prima di `finishPage`), il `finally` di
+  `ViewerPagesPrintAdapter.onWrite` chiamava `PdfDocument.close()` con la pagina aperta, che lancia
+  `IllegalStateException`. Ora la pagina aperta si tiene a parte, si controllano l'annullo del segnale e del lavoro prima
+  di ogni pagina e prima della scrittura, e la chiusura (`viewerPrintCloseQuietly`) finisce prima la pagina rimasta e poi
+  chiude il documento senza lanciare: l'esito detto al sistema resta `onWriteCancelled` / `onWriteFailed`. Nessuna API
+  pubblica cambiata.
+- R36 · ST-01, ST-08, ST-09 — **La Chat dello Store coi sigilli veri, il WebSocket delle persone che controlla il nome
+  del server e i collegamenti della Chat che stanno sul cliente** (ST-01, ST-08 e ST-09 di Pampa Store; schede
+  `moduli/persone.md` e `moduli/account.md`). `PeopleChatOptions` ha `seals` (`Boolean`, `false` di serie): acceso,
+  `PeopleChatMethods` annuncia anche `AccountChatCapabilities.SEAL` e serve `chat.seal.begin`, `chat.seal.enter`,
+  `chat.seal.open`, `chat.seal.forget` e `chat.seal.remove` (spento restano `unknown_method`). Il motore del rito si
+  collega col nuovo `attachSeals(people, seals)`, accanto ad `attachGroups`; il cliente ne riceve le buste con
+  `PeopleConfig.chatSeals`. I metodi `chat.seal.*` passano dagli stessi controlli di `g` e del punto d'uscita degli
+  altri metodi, e all'uscita si ricontrolla che il motore collegato sia ancora quello. In `chat.send`, col rito acceso,
+  il testo parte sigillato quando `PeopleChatSeals.sendCheck` dice `Sealed` (`sealOutgoing`), si rifiuta con
+  `needs_word` o `not_ready` negli altri casi, e se lo stato del sigillo cambia mentre la busta si prepara la riga torna
+  com'era con `not_ready`: niente parte in chiaro. Verso Mail un messaggio aperto dal rito porta `unsealed: true`, uno
+  ancora chiuso arriva col corpo `sealed` (`s`, `k`, `c`), `chat.contacts` dice `sealed` dallo stato vero, e le voci del
+  rito (anche `waiting`) restano nel file dei sigilli finché Mail non le ha ricevute. Un messaggio diretto si accetta
+  solo dalla casella del contatto, e `PeopleDispatcher` passa alla Chat le buste del sigillo solo col rito acceso. I
+  collegamenti (gruppi, sigilli, consegne, `peopleChanged`, guardiano della coda) stanno ora sul `PeopleClient` e non
+  più in una `WeakHashMap` del gestore, così il gestore non tiene vivo un cliente che lo Store ha già sostituito; il
+  nuovo `PeopleChatMethods.detach(people)` toglie quelli messi da `attach`. `PeopleSocket.defaultSocket` con TLS fa la
+  stretta di mano con `endpointIdentificationAlgorithm = "HTTPS"`, controlla il nome con l'`HostnameVerifier` di sistema
+  prima di mandare `Authorization: Bearer`, legge con un tempo massimo di 30 s e chiude il socket se qualcosa fallisce.
+  Solo aggiunte: il costruttore e la `copy` a quattro argomenti di `PeopleChatOptions` restano come ponti binari nascosti
+  (`@Deprecated(HIDDEN)`), compatibile al bytecode.
+- R36 · ST-02, ST-03, ST-04, ST-05, ST-06 — **Lo Store che si fa riconoscere negli avvisi, il «Ricomincia» delle chiavi
+  che riprende da dove si è perso, il nome del profilo e le porte tolte di proposito** (ST-02…ST-06 di Pampa Store;
+  scheda `moduli/account-host.md`). Da Android 14 `AccountChangedBroadcaster` manda gli avvisi `CHANGED` con
+  `BroadcastOptions.setShareIdentityEnabled(true)`, così `engine-account` riconosce il mittente (F8.72). Nuovo `suspend
+  fun CustodyService.reset(doors: List<DoorSecret>): KeyCustody`: il «Ricomincia» (epoca nuova di tipo `reset`, radice e
+  porte nuove) salva la richiesta, con la sua `Idempotency-Key`, prima di mandarla, e se la risposta si perde la
+  chiamata dopo rimanda la stessa; con un ripristino a metà `startEncryption` e `createRecoveryCode` si rifiutano
+  (`IllegalStateException`), un'altra operazione di custodia a metà blocca il ripristino, e le tre passano da un solo
+  `Mutex`. Anche `ensureDeviceDoor`, `addPrfDoor` e `rotate` mandano la loro richiesta con una `Idempotency-Key`. Nuovo
+  `AccountSession.updateDisplayName(displayName)`: salva il nome sotto il lucchetto della sessione, aggiorna lo stato e
+  manda `"state"` alle app. `KeyCustody.verifyTags` non tratta più come manomissione una porta passkey (`prf:*`) o di
+  recupero che il server ha tolto (la rimozione della passkey o del codice la toglie nello stesso lotto): conta solo la
+  porta di questo dispositivo. Solo aggiunte, compatibile al bytecode.
+- R36 · ST-07a, ST-07b, FW-04 — **La Chat che riceve `wipe.done`, la richiesta del permesso della Chat che sa chi la
+  chiede e l'uscita da remoto con un esito** (ST-07 di Pampa Store, FW-04 di FluidWeather; scheda `moduli/account.md`).
+  `AccountChatCapabilities.forMethod` dà `CHAT` anche per `wipe.done` (`ChatWire.WIPE_DONE`): `PampaChats.wipeDone(id)`
+  arriva al gestore della Chat dello Store invece di cadere in `unknown_method`. Nuovi `AccountSections.CHAT_REQUEST`
+  (`"chat.request"`), `PampaAccount.chatRequestIntent(context)` e `PampaAccountClient.chatRequestIntent()`: la richiesta
+  del permesso della Chat senza `FLAG_ACTIVITY_NEW_TASK`, da aprire con `startActivityForResult` perché lo Store veda
+  chi chiede. Nuovi `PampaAccount.syncRemoteWipe(context)` e `PampaAccountClient.syncRemoteWipe()`, che rileggono lo
+  stato dallo Store e aspettano la pulizia durevole di un'uscita da remoto, con `RemoteWipeSyncResult`:
+  `Confirmed(state)` (stato letto dal vivo e, se c'era un'uscita, pulizia finita e registrata), `Inconclusive` (lo Store
+  non ha confermato lo stato) o `PendingWipe` (dentro un gestore della pulizia, nessun gestore ancora registrato, un
+  gestore fallito o il segno della pulizia non salvato; senza `AccountCache` un'uscita non si conferma mai). `refresh()`
+  passa da qui e dà lo stato come prima; un `remoteExitAt` non positivo non vale come uscita, e un errore della cache
+  non esce più come eccezione. Senza codice: in un processo isolato (`Process.isIsolated()`, o l'intervallo di UID
+  isolati su Android 8) `PampaAccount.client` dà un cliente senza Store che non tocca il `Context`, e gli avvisi
+  `CHANGED` finiscono subito. Solo aggiunte, compatibile al bytecode.
+- R36 · FW-01, CV-01, PS-02 — **`sync.data` per Fluid Weather, ClasseViva Expressive e Pampa Sounds** (FW-01 di
+  FluidWeather; CV-01 di ClasseViva Expressive e PS-02 di Pampa Sounds per attribuzione indiretta, vedi Evidenze; scheda
+  `moduli/account-host.md`). In `AppPolicy.DEFAULT` Fluid Weather (`dev.pampa.fluidweather`) e ClasseViva Expressive
+  (`dev.antigravity.classevivaexpressive`) hanno `sync.data` oltre a `sync.backup`, e Pampa Sounds
+  (`dev.pampa.pampasounds`) entra nella tabella con `sync.data` e `sync.backup`, senza luoghi: la custodia tiene pronte
+  per loro la chiave dell'app e quella del backup (`workKeyGrants`). I `contract/apps.json` di prova di `engine-account`
+  ed `engine-account-host` sono allineati; al server serve la stessa riga. Solo aggiunte.
+- R36 · E-103 — **La ricerca locale per 200.000 voci: FTS prima dei documenti, i filtri su un indice coprente, il
+  vocabolario che segue le scritture, solo le righe della pagina in classifica e due API nuove** (E-103 / QLT-06 di
+  Pampa Archive; scheda `moduli/search.md`). In `FluidSearchIndex` la ricerca per parole parte da FTS4 (`fts CROSS JOIN
+  docs`) anche con un filtro sul tipo; un filtro sui metadati è un `d.rid IN (SELECT …)` sull'indice `attrs(key, value,
+  rid)` (`attrs_key_value_rid`), creato all'apertura al posto di `attrs_value` senza toccare i dati; il vocabolario
+  degli errori di battitura si aggiorna a ogni scrittura invece di svuotarsi (una scrittura fallita lo lascia com'era) e
+  si legge solo con `typos`; la classifica tiene in un heap le sole `offset + limit` righe migliori, con gli stessi
+  punteggi, lo stesso ordine e lo stesso totale anche nel ripiego con una parola in meno, e la fusione col semantico usa
+  il rango lessicale anche oltre la pagina; campi e metadati della pagina si leggono a lotti. Nuovi `search(query,
+  includeTotal: Boolean)` (senza valore di serie: `search(query)` resta quella di sempre; con `false` lo sfoglio senza testo salta il `COUNT(*)`: `FluidSearchResults.total`
+  conta le righe raggiunte più l'eventuale successiva, `hasMore` resta esatto; per parole o significato il totale è
+  sempre esatto), `get(ids, includeSensitive = true): Map<String, Map<String, String>>` (i campi conservati per id,
+  saltando assenti e doppi) e `deleteMatching(kinds, attributes): Int` (toglie in una transazione i documenti che
+  passano i filtri, con la semantica di `FluidSearchQuery`, senza leggere il testo; almeno un filtro è obbligatorio,
+  senza lancia `IllegalArgumentException` e non tocca niente, e i valori si leggono a blocchi di 500 per stare sotto i
+  999 argomenti di SQLite di Android 8–11). Prova
+  di scala opzionale su 200.000 voci con `-Dfluid.search.benchmark=true`. Solo aggiunte: `search(query)` resta,
+  compatibile al bytecode.
+- R36 · FW-02 — **Gli strati raster dell'app sulla mappa: il radar a fotogrammi senza lampi, sotto le scritte, e lo
+  stile che non arriva** (FW-02 di FluidWeather; scheda `moduli/map.md`). Nuovo `FluidMapRasterLayer(id, tiles, tileSize
+  = 256, minZoom = 0, maxZoom = 22, opacity = 1f, fadeDurationMillis = 0L, placement =
+  FluidMapRasterPlacement.BelowLabels, attribution = null, scheme = FluidMapRasterScheme.Xyz)` con `appliedOpacity` e i
+  controlli alla costruzione (`TileSchemes` `https`, `http`, `asset`, `file`, `mbtiles`, `pmtiles`; `TileSizes`;
+  `ZoomLevels` 0..24): un valore fuori lancia `IllegalArgumentException` senza l'indirizzo nel messaggio. `FluidMap` ha
+  `rasterLayers` (vuota di serie) e `onStyleLoadFailed: ((String) -> Unit)?`. Gli strati stanno sotto il primo strato di
+  simboli dello stile (`BelowLabels`) o in cima (`Top`), sempre sotto segnaposto, comandi e crediti; nella stessa
+  collocazione vale l'ordine della lista. Uno strato a opacità 0 resta montato (MapLibre lo disegna a 0,001 perché
+  continui a scaricare le tessere), così cambiare fotogramma cambia due opacità; opacità e dissolvenza si aggiornano sul
+  posto, tessere, lato, livelli, crediti o schema rifanno la sorgente, collocazione e ordine la spostano, e un tema o
+  uno stile nuovo li rimettono da sé. Strati e sorgenti si chiamano `fluid-raster:<id>`; i crediti degli strati seguono
+  quelli dello stile. `onStyleLoadFailed` arriva una volta per richiesta dello stile, sul thread principale: lo riarma solo una richiesta
+  nuova, non lo stile arrivato. La pulizia prova a togliere ogni strato e sorgente dell'engine anche se uno lancia, e
+  dimentica solo quelli tolti davvero; l'indirizzo `http`/`https` con l'host vuoto o una porta non numerica o fuori da
+  1..65535 si rifiuta alla costruzione.
+  `FluidMapEngine` ha `Surface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed)` con un corpo di serie che
+  ignora gli strati; `FluidMapLibreEngine` e `FluidSketchMapEngine` la fanno davvero, e il disegno per le prove dà
+  `rasters` (`FluidMapRasterStats`), `failStyleLoad(reason)`, `BaseLayer` e `LabelsLayer`. Un `FluidMapState` nuovo
+  sulla stessa vista tiene stile e strati. Solo aggiunte: la firma R35 di `FluidMap` resta intera (con `markerContent`
+  quindicesimo) e il metodo nuovo dell'interfaccia ha un corpo; compatibile al bytecode.
+- R36 · P-27a, P-27b, P-28d, MG-01 — **Il ponte di Aria: il taglio del PDF che non lascia il file intero, il file che
+  non resuscita una chat dimenticata, l'audio che chiude sempre il suo flusso, e MyCloud Gallery che manda il file**
+  (P-27 e P-28d di PampAI, MG-01 di MyCloud Gallery; scheda `moduli/ai-bridge.md`). In `AiAssistFileGate` il PDF
+  tagliato prende il posto della copia con `Files.move` (atomico con `REPLACE_EXISTING`, o semplice dove il provider non
+  sa farlo atomico) invece di `delete()` e `renameTo()` senza controllo: se non riesce la domanda finisce in
+  `FileUnreadable` e il taglio se ne va, mai il PDF intero al posto del pezzo; l'impronta è quella del file tagliato. In
+  `AiAssistHost` il salvataggio del file di una chat ricontrolla, sotto lo stesso lucchetto di `forget` e della
+  chiusura, che la sessione sia aperta (`Cancelled`), che il consenso alla chat ci sia ancora e che la chat esista
+  (`ChatNotFound`: non la ricrea più); se non si salva, la copia tenuta si cancella. Nella dettatura il flusso
+  dell'audio si registra solo se la sessione è aperta e il tempo non è scaduto, la creazione del temporaneo sta dentro
+  il blocco che chiude il flusso (un errore lo chiude e dà `AudioUnreadable` o `Timeout`), e il flusso si chiude fuori
+  dal lucchetto, anche alla fine della sessione. `AiAssistPolicy.DEFAULT` dà a MyCloud Gallery
+  (`dev.pampa.mycloudgallery`) `Answering + ScopeFile`. Nessuna API cambiata.
+- R36 · P-28a, P-28b, P-28c — **Le richieste IA che si fermano davvero e le trascrizioni contate come le chat** (P-28 di
+  PampAI; schede `moduli/ai-chiavi-rete-voce.md` e `moduli/ai-provider.md`). `AiHttp` chiama `disconnect()` appena la
+  coroutine viene annullata, anche col thread di I/O bloccato in scrittura o in lettura, in `postJson`, `getJson`,
+  `postMultipart` e nello stream (prima solo lo stream, all'uscita del collector); l'annullamento esce come
+  `CancellationException`, non come `AiError`. Le trascrizioni di `GeminiProvider`, `GroqProvider` e
+  `OpenRouterProvider` passano dal tentativo sul filo come le chat: `ProviderExecutionContext.beforeDispatch` e
+  `ProviderAttemptLifecycle` le vedono, con modello, byte della richiesta e dell'audio, stato HTTP e limiti di frequenza
+  dalle intestazioni. Gemini legge l'audio una volta e fa una sola POST per modello (il ripiego su
+  `FALLBACK_TRANSCRIBE_MODEL` dopo `AiError.BadRequest` è un tentativo a sé); OpenRouter manda anche
+  `TranscribeOptions.prompt` quando non è vuoto, tagliato a 800 caratteri come Groq; se il budget nega il ripiego di
+  Gemini, il rifiuto porta l'errore 400 di prima come `suppressed`. Solo aggiunte: il costruttore pubblico di `AiHttp` è quello della R35,
+  compatibile al bytecode.
+- R36 · P-29 — **Il segnaposto del compositore leggibile anche in tema chiaro** (P-29 di PampAI; scheda
+  `moduli/ai-ui-chat.md`). In `FluidComposerField` (e quindi in `FluidComposer`) il segnaposto usa `onSurfaceVariant`
+  pieno invece che al 75%: su `surface`, `surfaceContainer` e `surfaceContainerHigh` il contrasto è almeno 4,5:1 nei due
+  temi (prima circa 3,07:1 nella Home di PampAI in tema chiaro). Cambia a vista, nessuna API.
+- R36 · FW-03, CV-03a — **La segnalazione che si azzera all'uscita da remoto e avvisa l'app prima di lasciarla** (FW-03
+  di FluidWeather, CV-03a di ClasseViva Expressive; schede `moduli/feedback.md` e `moduli/security.md`).
+  `FluidFeedbackState` ha `resetOnWipe()`: chiude il foglio, cambia il turno (un lavoro partito prima non mostra più
+  niente), dimentica bozza, screenshot di lavoro (tolto dalla cartella), informazioni e condivisione, e annulla gli
+  export in volo; `suspend fun resetAndAwaitExports()` fa lo stesso e aspetta che annullamento e pulizia siano finiti
+  prima di riprovare a togliere lo screenshot, così l'app può svuotare la cache subito dopo. Cattura, segnatura con
+  `engine-ink`, foto scelta, ZIP e apertura della issue sono export registrati. `FluidFeedbackFile.writeToFile`
+  controlla l'annullamento prima e durante la scrittura dello ZIP e, annullato o fallito, toglie il file a metà;
+  `saveToDownloads` copia a pezzi controllando l'annullamento e, annullato, toglie la voce `IS_PENDING` di MediaStore e
+  rilancia `CancellationException` (prima la inghiottiva e dava `null`); un altro errore dà ancora `null`.
+  `FluidFeedbackHost` ha `onBeforeExternalLaunch: () -> Unit = {}`, chiamato subito prima di aprire WhatsApp, il
+  selettore delle foto o la issue nel browser, e passato anche al suo foglio Condividi: un'app con `FluidAppLock` vi
+  chiama `allowLeaving()`. `resetAndAwaitExports()` azzera lo stato e annulla gli export sul thread principale anche se
+  chiamata da un altro, e senza `engine-ink` il disegno sullo screenshot (`FeedbackMarkup`) è un export come nella
+  variante con l'inchiostro: annullato, toglie il PNG a metà e non riapre il foglio. Solo aggiunte: la
+  firma di prima di `FluidFeedbackHost` resta come ponte binario nascosto; cambia solo che `saveToDownloads` annullata
+  rilancia l'annullamento.
+- R36 · E-104, PN-02 — **L'editor del disegno sotto la barra di stato anche dentro la navigazione adattiva, e la tela
+  che fa posto al titolo** (E-104 di Pampa Archive, PN-02a di Pampa Notes; scheda `moduli/ink.md`). `FluidInkEditor`
+  mette la riga dei tasti e la tavolozza alle misure lette da `WindowInsets.statusBars` e `WindowInsets.navigationBars`
+  invece di `statusBarsPadding()` e `navigationBarsPadding()`, che dentro `FluidAdaptiveNavigation` (consuma la barra di
+  stato) valevano zero: ✕, Annulla, Ripristina e ✓ non finiscono più sotto la barra di stato. Con un `title` il margine
+  in alto della tela comprende anche i 20 dp del titolo, come già la tavolozza in alto. Nessuna API cambiata.
+- R36 · MG-07 — **L'orologio della consegna che non tiene occupata la pagina né le prove** (MG-07 di MyCloud Gallery;
+  scheda `moduli/media.md`). `FluidDeliveryThumbnailEffect` chiede i fotogrammi con `withInfiniteAnimationFrameNanos`:
+  nelle prove Compose (`InfiniteAnimationPolicy`, `waitForIdle()` con l'orologio automatico) una consegna in corso non
+  blocca più l'attesa; se la politica ferma i fotogrammi, l'orologio aspetta la fine della consegna, salta all'aspetto
+  finale e chiama comunque `onFinished`. Con «Riduci movimento», assestati ingresso e avanzamento, si sospende invece di
+  chiedere fotogrammi a vuoto, e si risveglia quando cambiano avanzamento, fine o la preferenza (il primo passo dopo la
+  pausa non conta il tempo sospeso); il segmento senza totale resta fermo al centro. Nessuna API cambiata.
+- R36 · FT-01, FT-02b, CV-02 — **Le notifiche che si aggiornano senza suonare di nuovo, le parole delle attività in
+  corso senza esempi e il riassunto del riepilogo che non resta orfano** (FT-01 e FT-02b di Fluid Transit, CV-02 di
+  ClasseViva Expressive; schede `moduli/notify.md` e `componenti/impostazioni.md`). `FluidNotifyMessage` ha
+  `onlyAlertOnce` (`false` di serie): vero, la notifica suona o vibra solo alla prima pubblicazione e non agli
+  aggiornamenti con lo stesso `id` (`NotificationCompat.Builder.setOnlyAlertOnce(true)`); il valore si conserva anche
+  nel riepilogo salvato. `FluidNotify.cancelThread` toglie anche il riassunto del riepilogo rimasto a schermo senza
+  figli (quando Android o lo spegnimento di un canale li avevano già tolti). La descrizione del canale «Attività in
+  corso» (`FluidNotifyLabels.liveChannelDescription`) e la riga «Accesi» delle Live Updates
+  (`FluidNotifyPageLabels.liveOn`) non elencano più «download, conversioni, timer e viaggi»: «Le attività in corso
+  mentre sei fuori dall'app» / «Ongoing activities while you are out of the app» e «Accesi: le attività in corso stanno
+  nella barra di stato» / «On: ongoing activities stay in the status bar». Solo aggiunte: il costruttore e la `copy`
+  della R35 di `FluidNotifyMessage` restano come ponti binari nascosti, come quelli di prima, compatibile al bytecode;
+  cambia il testo di serie di due etichette.
+- R36 · PN-01a, PN-01b, PN-01c — **Il timer «a fine elemento» anche a metà coda, la coda finita che riparte dall'inizio
+  e il controller rilasciato se l'attesa viene annullata** (PN-01 di Pampa Notes; scheda `moduli/playback.md`). In
+  `FluidPlaybackService` il timer a fine elemento scatta anche quando Media3 si ferma alla fine di un elemento che non è
+  l'ultimo (`pauseAtEndOfMediaItems`, motivo `PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM`), non solo a coda finita;
+  a coda finita (`STATE_ENDED`) il punto si salva subito, all'inizio della coda (indice 0, posizione 0).
+  `FluidPlaybackController.play()` su un elemento fermo in fondo passa al successivo se c'è (`nextMediaItemIndex`, che
+  segue ordine casuale e ripetizione), altrimenti riparte da capo (il margine di fine è al più un quarto della durata). Se la connessione del `MediaController` viene annullata mentre
+  arriva, il controller arrivato si rilascia sul thread principale, una volta sola, invece di restare aperto. Nessuna
+  API cambiata.
+- R36 · E-102 — **Le copie verificate a cui manca la rinomina si vedono e si scartano a sessione chiusa** (E-102 di
+  Pampa Archive; scheda `moduli/share-in.md`). Quando nella cartella non c'è nessuna copia attiva,
+  `FluidShareInFiles.copiesToReview` elenca anche il pezzo `Verified` con la rinomina in sospeso e senza il file finale,
+  e `discardCopyToReview` lo scarta; con una sessione che copia resta come in F8.154 (fuori dall'elenco, non scartabile,
+  e la copia successiva lo ricontrolla e lo pubblica). `FluidShareInReviewCopy.displayName` ripiega sul nome della voce
+  quando l'indice non ha il nome mostrato. Nessuna API cambiata.
+- R36 · M-142, MG-03 — **I moduli dei visori senza falsi allarmi di lint, e la `ComponentActivity` di prova fuori dai
+  manifest delle app** (M-142 di Pampa Mail, MG-03 di MyCloud Gallery; schede `moduli/viewer-famiglie.md` e
+  `strumenti-e-qa.md`). Spariscono dal sorgente i dieci avvisi di Android Lint che le app escludevano a mano:
+  `WrongConstant` in `FluidThumbnailPainter`, `OfficeDocument`, `OfficePages` e `OfficeThumbnail`
+  (`Typeface.BOLD_ITALIC`, `BOLD`, `ITALIC` e `NORMAL` espliciti; `LineBreaker` da Android 10 e `Layout` prima, con gli
+  stessi valori), `ByteOrderMark` in `FluidSyntax` e `FluidTextDecoder` (il BOM scritto `\uFEFF`), `NonObservableLocale`
+  in `ArchivePage`, che ora formatta numeri, pesi e date con `fluidFormatLocale()`, la lingua dell'app come negli altri
+  visori, invece della prima lingua di sistema. `engine-widget`, `engine-viewer`, `engine-viewer-archive`,
+  `engine-share-in`, `engine-ai-mcp`, `engine-ai-ui`, `engine-editor`, `engine-health`, `engine-map`, `engine-scan`,
+  `engine-viewer-data`, `engine-viewer-ocr` ed `engine-viewer-pdf` (anche `androidTestImplementation`) dichiarano `androidx.compose.ui:ui-test-manifest` con `testImplementation` invece di
+  `debugImplementation`, così la sua attività non entra nel manifest debug delle app; `engine-feedback`, `engine-ink` ed
+  `engine-media` prendono le dipendenze di prova Compose solo per i test. Nessuna API cambiata; le app possono togliere
+  le esclusioni puntuali da `lint.xml` e dal controllo del manifest.
+- R36 · MG-02, MG-04, ENG-NEW-02a, ENG-NEW-02b — **Il bordo elastico che torna anche senza lancio, la striscia di
+  TalkBack dello scorrimento rapido a 48 dp e la maniglia che non compare tirando per aggiornare** (MG-02 e MG-04 di
+  MyCloud Gallery; ENG-NEW-02a ed ENG-NEW-02b, rilievi di Pampa Mail; scheda `componenti/schermata.md`).
+  `FluidEdgeOverscrollState` torna a zero con la sua molla anche quando lo scorrimento arriva senza un lancio e
+  `onPostFling` non viene chiamato (`SemanticsActions.ScrollByOffset`, TalkBack, `performScrollToNode`, un gesto
+  interrotto): dentro `FluidScreen` appena la lista si ferma e il dito è sollevato, altrove dopo 160 ms di quiete (1,2 s col tiro
+  per aggiornare caricato); un nuovo scorrimento o `onPreFling` lo annullano, il tiro tenuto per aggiornare resta
+  com'era, e con «Riduci movimento» torna a zero di colpo.
+  `FluidFastScrollerDefaults.AccessibilityStrip` passa da 24 a 48 dp, e la maniglia si prende col dito su tutta la
+  striscia, all'altezza della goccia (almeno 48 dp), non solo sulla goccia da 28 dp. La maniglia di `FluidFastScroller` compare durante
+  uno scorrimento vero che si è staccato dalla cima o col dito sulla maniglia, non per un tiro per aggiornare fermo
+  all'indice 0; a riposo la goccia ha la faccia del suo lato (`GlassDropFaces.forSurface`, prima sempre chiara) e il
+  ripiego senza vetro è `surfaceContainerHigh` al 90% sul lato scuro (96% su quello chiaro). Nessuna firma cambiata;
+  cambia il valore di `AccessibilityStrip`.
+- R36 · PS-01a, PS-01b — **Grafici e quadrante interi in stampa e mai un `NaN` per TalkBack** (PS-01 di Pampa Sounds;
+  scheda `componenti/grafici.md`). Dentro `LocalFluidPrinting` (stampa ed export fuori schermo) l'ingresso di
+  `FluidLineChart`, `FluidBarChart`, `FluidDonutChart` e degli altri grafici, l'evidenza della voce scelta e l'ago di
+  `FluidGauge` nascono già interi, come con «Riduci movimento», invece di finire nel file al primo fotogramma della
+  crescita. `FluidGauge` non dà più a Compose un `ProgressBarRangeInfo` con `NaN` o estremi infiniti (che lanciava
+  `IllegalArgumentException`): un valore non finito vale il minimo, un intervallo non finito si ferma al suo inizio e
+  una soglia non finita non si sceglie. Nessuna API cambiata.
+- R36 · MG-06 — **Le storie che finiscono senza chiudersi, e senza «Pausa» con TalkBack** (MG-06 di MyCloud Gallery;
+  scheda `componenti/storie.md`). `FluidStories` ha una firma con `onFinished: (() -> Unit)?`, **senza valore di serie** (sta prima di `labels`): se c'è, dopo l'ultima
+  storia la barra resta piena, l'orologio si ferma e l'app riceve la fine col visore aperto; senza, le storie si
+  chiudono con `onDismissRequest` come prima. Con TalkBack l'avanzamento automatico era già spento: ora non compaiono il
+  tasto Pausa/Riprendi né l'azione accessibile, e lo stato letto è sempre la posizione, mai «In pausa». `onFinished`
+  arriva una volta sola anche coi tocchi o con «Successiva» ripetuti sull'ultima storia piena; si riarma solo uscendo
+  dalla fine o a una nuova apertura, e lo ricorda anche dopo una rotazione. Solo aggiunte: la firma della R35 resta
+  **visibile** e intera, così ogni chiamata di prima (anche per posizione con `actions` in fondo, o con la lambda in
+  coda) arriva lì e quella nuova si sceglie solo scrivendo `onFinished`; compatibile al sorgente e al bytecode.
+- R36 · CV-03b — **Il foglio Condividi avvisa l'app un istante prima di uscire verso un'altra app** (CV-03b di
+  ClasseViva Expressive; schede `componenti/condivisione.md` e `moduli/security.md`). `FluidShareSheet` ha
+  una firma con `onBeforeExternalLaunch: () -> Unit` (senza valore di serie, prima di `people`), chiamato subito prima di ogni avvio verso l'esterno: una destinazione
+  diretta, il selettore di sistema, il selettore dei documenti di «Salva» (`CreateDocument` / `OpenDocumentTree`) e la
+  stampa (solo se l'elemento si stampa); mai all'apertura del foglio, per Copia, per il QR o per le opzioni interne.
+  Un'app con `FluidAppLock` vi chiama `allowLeaving()` e al ritorno non trova il blocco.
+  `FluidShareActions.openInDefaultApp` ha una firma con lo stesso `onBeforeExternalLaunch` (senza valore di serie, prima di
+  `noOtherApp`), chiamato solo se un'altra app apre davvero il file; eseguita dentro il foglio, chiama prima anche quello
+  del foglio. L'intent si risolve una volta sola e si avvia proprio quello (anche il selettore di ripiego). Solo
+  aggiunte: le firme della R35 di `FluidShareSheet` e di `openInDefaultApp` restano **visibili** e intere, così le
+  chiamate di prima (per posizione o con la lambda in coda, `people` / `onNoOtherApp`) non cambiano significato;
+  compatibile al sorgente e al bytecode.
+- R36 · FY-57, FY-58 — **L'avviso che segue la tastiera senza rincorrerla, il campo di vetro che non guarda attraverso
+  una scheda opaca, e righe e tessere dei file più ordinate** (FY-57 e FY-58 di Fluidify; `trailingAlignment` e
+  `FluidFileTile` senza codice; schede `componenti/notifiche.md`, `componenti/controlli.md`,
+  `componenti/contenuto-righe-liste.md` e `componenti/contenuto-testo-e-media.md`). La scheda di `FluidNotificationHost`
+  non usa la molla di `animateContentSize` mentre la tastiera sale o scende (una corsa di sistema o un salto netto) né
+  nel passaggio automatico fra esteso e compatto: altezza e posizione stanno col fotogramma della tastiera, senza la
+  rincorsa di ~0,5 s che mostrava mezza scheda vuota sopra il campo; aperta a mano resta morbida. `FluidTextField(glass
+  = true)` usa il vetro vero solo fuori da un pannello di vetro e con un fondale reale (quello dato, quello della tela o
+  il `LocalGlassBackdrop` della chrome); se no resta il pozzo opaco. `FluidCard` e `FluidListGroup` opachi azzerano per
+  il loro contenuto i fondali ereditati (niente effetto «raggi X» sullo sfondo dietro la scheda), quelli di vetro dicono
+  ai controlli che la tela è vetro. `FluidListRow` ha `trailingAlignment: Alignment.Vertical =
+  Alignment.CenterVertically`, simmetrico a `leadingAlignment`: con `Alignment.Top` badge e freccia stanno in alto
+  accanto al titolo (richiesta di Pampa Mail). `FluidFileTile` ha 16 dp di margine orizzontale come `FluidListRow` e
+  `FluidCard` (erano 12), e la colonna dei tasti solo quando ce n'è uno. Solo aggiunte: le firme di prima di
+  `FluidListRow` restano come ponti binari nascosti, compatibile al bytecode.
+- R36 · M-34, ENG-NEW-05 — **Le mail più alte di 4096 px: prima si compatta il titolo, poi scorre il documento, e le
+  ultime righe stanno sopra la barra dei gesti** (M-34 di Pampa Mail, ENG-NEW-05 rilievo di Pampa Mail; scheda
+  `componenti/contenuto-web.md`). Quando `FluidWebContent` scorre dentro di sé (pagina oltre 4096 px fisici) la vista
+  web partecipa allo scorrimento annidato di Compose (`NestedScrollingChild3`, vedi la voce di chiusura sotto): verso il basso cede prima al genitore, la lista di `FluidScreen`, così il
+  titolo grande si compatta e l'intestazione esce prima che scorra il documento; verso l'alto consuma prima il proprio
+  `scrollY` e passa il resto al genitore una volta in cima; il lancio segue lo stesso ordine. Clic e accessibilità dei
+  nodi restano della pagina web. Nello scorrimento interno la vista tiene in basso un margine pari alla barra dei gesti
+  non già consumata da un antenato né già messa da `FluidScreen` nel suo `contentPadding` (al più la sua altezza meno
+  1 px), così le ultime righe si leggono e si toccano.
+  Nessuna API cambiata.
+- R36 · FT-02a, ENG-NEW-03 — **La tab bar al 200% che non taglia le scritte, e la pillola ripiegata che non sparisce**
+  (FT-02a di Fluid Transit, visto anche da Pampa Store e ClasseViva Expressive; ENG-NEW-03, rilievo di Pampa Mail;
+  scheda `componenti/barre.md`). In `FluidFloatingTabBar` la scritta delle schede segue il testo dell'accessibilità fino
+  a 1,5 volte (`FluidFloatingTabBarDefaults.labelStyle()`: da 11 a 16,5, interlinea al più 21 e mai sotto 1,25 volte la
+  taglia, così i discendenti di «p» e «g» stanno nella riga); dove la barra ha posto la scheda cresce con la scritta
+  fino a 1,5 volte `TabWidth` (132 dp, anche accanto al tondo della ricerca); una scritta che non ci sta nemmeno al 75%
+  si misura di nuovo e finisce in «…» invece di perdere una lettera per lato («mpostazio»), e l'altezza intrinseca della
+  pillola usa la stessa scala della misura, così la pillola contiene icona, scritta e margini. Le schede che l'engine
+  costruisce dalle voci scrivono la scritta su una riga coi puntini. A `fontScale` 1 nulla cambia. La pillola ripiegata
+  mostra sempre una scheda: quella scelta o, se la scelta non si riconosce, la prima che non è la ricerca (prima restava
+  il solo tasto azione, lo «Scrivi» di Mail); toccata riapre la barra e non sceglie niente. Nessuna API cambiata; col
+  testo grande cambiano misura della scritta e larghezza delle schede.
+- R36 · ENG-NEW-04 (ENG-NEW-01 ritirato) — **La barra laterale aperta sopra la pagina ha un fondo** (ENG-NEW-04, rilievo
+  di Pampa Mail; scheda `componenti/barre.md`). `FluidNavigationSidebar` aperta a mano sopra la pagina stende un fondo
+  del lato del vetro (`#F2F2F7` / `#1C1C1E`) fino al 55% in proporzione alla corsa, così sotto le voci non si leggono le
+  righe della lista; su quel pannello la luce del contenuto (12%, F8.104) entra con la misura del vetro invece di
+  comparire di colpo. Ancorata accanto alla pagina è quella della R35. **ENG-NEW-01 è ritirato nella chiusura della
+  revisione**: misurare l'elenco di `FluidListDetailScaffold` alla larghezza d'arrivo mentre il dettaglio esce (tornando
+  da tre colonne a due) staccava i tasti della barra della lista dal loro vetro, fino a 257 px a metà corsa
+  (`F8p103bJourneyFollowsTest`, `F8p128PhoneMailBarTest`, `F8p103BarGlassFollowsTest`) e spostava il bordo fra lista e
+  messaggio (`F8p81NavigationSidebarTest`): l'elenco segue di nuovo il bordo a ogni fotogramma come in R35, e il
+  riflusso visto da Pampa Mail va ripensato insieme al vetro della barra. Nessuna API cambiata.
+- R36 · E-105, MG-05, FT-02b, PS-03 — **I titoli delle barre al 200% e dentro gli host: il titolo agganciato che sta
+  nella sua riga, il sottotitolo che gli lascia posto, il titolo grande che non sparisce e la barra dell'host sotto la
+  tab bar in alto** (E-105 di Pampa Archive, MG-05 di MyCloud Gallery, FT-02b di Fluid Transit, PS-03 di Pampa Sounds;
+  schede `componenti/schermata.md` e `componenti/pagine-back-e-barra.md`). Il titolo agganciato di `FluidScreen` e della
+  barra dell'host non cresce oltre la riga della barra (46 dp, `FluidScreenDefaults.ControlRowHeight`, meno 4 dp sopra e
+  sotto): oltre si ferma, come il titolo in linea di `UINavigationBar`, invece di tagliarsi e sfiorare la prima riga
+  della lista; il titolo grande resta della taglia dell'app, e a `fontScale` 1 nulla cambia. Oltre `fontScale` 1,25, o
+  se le due righe non stanno nei 46 dp, la barra compatta mostra il solo titolo centrato e il sottotitolo, anche quello
+  dichiarato nella `toolbar { }`, resta sotto il titolo grande nella lista. Una `FluidScreen` senza `toolbar { }` in un
+  host che mette la pillola di attività al posto del titolo agganciato tiene visibile il suo titolo grande (prima le due
+  copie andavano a zero insieme): la barra dell'host dice alla pagina che ha ceduto il titolo, e copia e titolo grande
+  si scambiano nello stesso fotogramma. Una `FluidAdaptiveNavigation` nella forma «tab bar in alto» (da 1000 dp) dentro
+  una pagina di un host dice alla barra ancorata la fascia che occupa (la capsula, 64 dp): la riga dei tasti, il titolo
+  agganciato e la striscia stanno sotto la pillola delle schede e non sopra; nelle altre forme nulla cambia. Senza
+  codice, chiesta da Pampa Mail: `FluidScreen` ha una firma con `largeTitleMaxLines: Int`, senza valore di serie
+  (`FluidScreenDefaults.LargeTitleMaxLines` = 2), per un titolo grande su più righe. Solo aggiunte: la firma di prima di
+  `FluidScreen` resta visibile e intera, compatibile al bytecode.
+- R36 · M-144 — **La ✕ del campo di ricerca si distingue dalle altre chiusure** (M-144 di Pampa Mail; schede
+  `componenti/barre.md` e `componenti/toolbar.md`). `FluidSearchSpec` ha `onCloseClick: (() -> Unit)?` (null di serie),
+  chiamato solo dal tocco sul tasto ✕ del campo aperto e prima di `onActiveChange(false)`; la tastiera che scende,
+  Indietro e l'invio chiudono col solo `onActiveChange`, così l'app sa quando svuotare la query e tornare alla lista. Lo
+  prendono anche `FluidSearchSpec.search(…)` e `FluidSearchSpec.findInPage(…)`, in coda; `note(…)` no, perché la sua
+  lambda finale resta `onActiveChange`: lì si aggiunge con `copy(onCloseClick = …)`. Per tenere i binari della R35
+  `FluidSearchSpec` non è più una `data class`: `componentN`, `copy`, `equals`, `hashCode` e `toString` sono scritti a
+  mano e si comportano come prima, e il costruttore, la `copy`, `search` e `findInPage` di prima restano come ponti
+  binari nascosti. Compatibile al bytecode e al sorgente.
 - F8.157 — **Il contratto non fidato come costante pubblica, `lang` ripulito in `assist_ask`, il link alla chat che non
   legge prima dei controlli e lo stream finito senza risposta** (P-25 e P-26 di PampAI; schede `moduli/ai-bridge.md`,
   `moduli/ai-orchestrator.md`, `moduli/ai-provider.md`). `AiAssistExecutor.UNTRUSTED_CONTRACT` è una costante pubblica

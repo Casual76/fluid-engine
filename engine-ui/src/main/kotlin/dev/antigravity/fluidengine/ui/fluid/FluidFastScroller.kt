@@ -37,6 +37,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,16 +57,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.UnfoldMore
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDragAnimation
+import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropFaces
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropLens
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropRecipe
 import dev.antigravity.fluidengine.ui.glass.interaction.glassDrop
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -72,6 +77,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 // Lo scorrimento rapido (3.0, fase 12c): la maniglia lungo il bordo di una lista lunga, con la bolla che
 // dice dove si e' ("Marzo 2024", "M"). Due app se l'erano scritta (`GalleryScrubber` di MyCloud,
@@ -232,7 +238,42 @@ object FluidFastScroll {
 
   /** Se il dito ha attraversato un'etichetta: [next] c'e' ed e' diversa da quella di prima. Cio' che suona il tick. */
   fun labelCrossed(previous: String?, next: String?): Boolean = next != null && next != previous
+
+  /**
+   * ENG-NEW-02a · Vero quando la maniglia dello scorrimento rapido deve comparire: durante uno scrub diretto,
+   * oppure durante uno scorrimento reale che si e' spostato dalla cima ([fractionalFirstIndex] > 0 o gia'
+   * allontanato durante lo stesso gesto). Un pull-to-refresh fermo in cima (indice 0, offset 0) non mostra
+   * la maniglia.
+   */
+  internal fun shouldShowThumb(
+    isScrollInProgress: Boolean,
+    scrubbing: Boolean,
+    fractionalFirstIndex: Float,
+    scrolledAwayFromTop: Boolean,
+  ): Boolean = scrubbing || (isScrollInProgress && (fractionalFirstIndex > 0f || scrolledAwayFromTop))
+
+  /**
+   * R36 · MG-04 · Dove il dito prende la maniglia, in pixel nel riquadro dello scorrimento rapido largo [widthPx]: **tutta**
+   * la striscia di [FluidFastScrollerDefaults.AccessibilityStrip] ([stripPx]) dal bordo della fine (a sinistra se [rtl]),
+   * alta quanto la maniglia e mai meno della striscia, centrata sulla maniglia che sta a [thumbTopPx] ed è alta [thumbPx].
+   * Prima lo prendeva solo la goccia che si vede (28 dp, staccata 4 dp dal bordo): un bersaglio sotto i 48 dp, e la
+   * striscia larga c'era solo per TalkBack. Il resto della striscia, sopra e sotto la maniglia, resta della lista.
+   */
+  internal fun grabZone(widthPx: Float, stripPx: Float, thumbTopPx: Float, thumbPx: Float, rtl: Boolean): Rect {
+    val zoneWidth = stripPx.coerceIn(0f, widthPx.coerceAtLeast(0f))
+    val zoneHeight = max(thumbPx, stripPx)
+    val top = thumbTopPx + (thumbPx - zoneHeight) / 2f
+    val left = if (rtl) 0f else widthPx - zoneWidth
+    return Rect(left, top, left + zoneWidth, top + zoneHeight)
+  }
 }
+
+/** ENG-NEW-02b · La faccia a riposo della goccia dello scorrimento rapido: segue il tema come ogni altra goccia. */
+internal fun fluidFastScrollerThumbFace(dark: Boolean): Color = GlassDropFaces.forSurface(dark)
+
+/** ENG-NEW-02b · Il ripiego opaco della maniglia senza vetro: leggibile e proporzionato al tema chiaro e scuro. */
+internal fun fluidFastScrollerFallbackColor(surfaceContainerHigh: Color, dark: Boolean): Color =
+  surfaceContainerHigh.copy(alpha = if (dark) 0.90f else 0.96f)
 
 /** Le misure dello scorrimento rapido. */
 object FluidFastScrollerDefaults {
@@ -253,8 +294,8 @@ object FluidFastScrollerDefaults {
   /** Quanto la maniglia cresce sotto il dito (la goccia: scala e lente dalla ricetta). */
   const val PressedScale: Float = 1.15f
 
-  /** La striscia che lo scorrimento rapido offre a TalkBack, sempre, anche con la maniglia nascosta. */
-  val AccessibilityStrip: Dp = 24.dp
+  /** MG-04 · La striscia che lo scorrimento rapido offre a TalkBack (48 dp min touch/a11y target), sempre, anche con la maniglia nascosta. */
+  val AccessibilityStrip: Dp = 48.dp
 }
 
 /**
@@ -358,12 +399,28 @@ fun FluidFastScroller(
     }
   }
 
-  // Compare quando la lista si muove o la si tiene; sparisce dopo un momento di quiete, mai col dito su.
+  // ENG-NEW-02a · Compare quando la lista scorre davvero (o la si tiene) e mai per un pull-to-refresh fermo a 0;
+  // sparisce dopo un momento di quiete, mai col dito su.
   LaunchedEffect(target, reducedMotion) {
-    snapshotFlow { target.isScrollInProgress || scrubbing }.collectLatest { active ->
+    var scrolledAwayFromTop = false
+    snapshotFlow {
+      val scrolling = target.isScrollInProgress
+      val position = target.fractionalFirstIndex
+      if (!scrolling) {
+        scrolledAwayFromTop = false
+      } else if (position > 0f) {
+        scrolledAwayFromTop = true
+      }
+      FluidFastScroll.shouldShowThumb(
+        isScrollInProgress = scrolling,
+        scrubbing = scrubbing,
+        fractionalFirstIndex = position,
+        scrolledAwayFromTop = scrolledAwayFromTop,
+      )
+    }.distinctUntilChanged().collectLatest { active ->
       if (active) {
         if (reducedMotion) appearance.snapTo(1f) else appearance.animateTo(1f, FluidMotion.fadeIn(160))
-      } else {
+      } else if (appearance.value > 0f) {
         delay(FluidMotion.FastScrollerHideMillis)
         if (reducedMotion) appearance.snapTo(0f) else appearance.animateTo(0f, FluidMotion.fadeOut(300))
       }
@@ -383,6 +440,7 @@ fun FluidFastScroller(
     )
   }
   val glassThumb = backdrop != null && isRenderEffectSupported()
+  val darkSurface = GlassDefaults.isDarkSurface()
 
   // Si prende solo quello che si vede: a maniglia nascosta il bordo e' della lista.
   val grabbable by remember { derivedStateOf { appearance.value > GrabbableFrom } }
@@ -394,6 +452,7 @@ fun FluidFastScroller(
     val thumbPx = with(density) { FluidFastScrollerDefaults.ThumbHeight.toPx() }
     val travel = FluidFastScroll.travel(trackPx, thumbPx)
     val slidePx = with(density) { SlideIn.toPx() }
+    val stripPx = with(density) { FluidFastScrollerDefaults.AccessibilityStrip.toPx() }
 
     // La striscia per TalkBack: sempre li', e senza tocchi (nessun modificatore di puntatore: quelli
     // passano alla lista sotto).
@@ -454,6 +513,7 @@ fun FluidFastScroller(
               backdrop = backdrop!!.backdrop,
               drag = drag,
               lensSize = GlassDropLens.Slider,
+              face = fluidFastScrollerThumbFace(darkSurface),
               squashDivisor = GlassDropRecipe.SquashDivisor,
               squashSigned = false,
               reducedMotion = { reducedMotion },
@@ -467,10 +527,37 @@ fun FluidFastScroller(
                 scaleY = swell
               }
               .clip(FluidCapsuleShape)
-              .background(scheme.surfaceContainerHigh.copy(alpha = 0.96f))
+              .background(fluidFastScrollerFallbackColor(scheme.surfaceContainerHigh, darkSurface))
           },
         )
-        .size(FluidFastScrollerDefaults.ThumbWidth, FluidFastScrollerDefaults.ThumbHeight)
+        .size(FluidFastScrollerDefaults.ThumbWidth, FluidFastScrollerDefaults.ThumbHeight),
+      contentAlignment = Alignment.Center,
+    ) {
+      FluidIcon(
+        imageVector = FluidIcons.UnfoldMore,
+        contentDescription = null,
+        modifier = Modifier.size(ThumbGlyph),
+        tint = scheme.onSurface.copy(alpha = 0.72f),
+      )
+    }
+
+    // R36 · MG-04 · Il posto del dito: tutta la striscia da 48 dp ([FluidFastScroll.grabZone]), alta quanto la maniglia e
+    // dove sta lei, sopra la goccia. La goccia da sola (28 dp, a 4 dp dal bordo) era un bersaglio troppo stretto. La
+    // posizione si legge nel piazzamento, come la traslazione della maniglia nel layer: niente ricomposizioni mentre
+    // scorre. Prende i tocchi alle stesse condizioni di prima ([touchable]): a maniglia nascosta il bordo e' della lista.
+    Box(
+      modifier = Modifier
+        .layout { measurable, constraints ->
+          val rtl = layoutDirection == LayoutDirection.Rtl
+          val width = if (constraints.hasBoundedWidth) constraints.maxWidth else stripPx.roundToInt()
+          val height = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
+          val size = FluidFastScroll.grabZone(width.toFloat(), stripPx, thumbTopPx = 0f, thumbPx = thumbPx, rtl = rtl)
+          val placeable = measurable.measure(Constraints.fixed(size.width.roundToInt(), size.height.roundToInt()))
+          layout(width, height) {
+            val zone = FluidFastScroll.grabZone(width.toFloat(), stripPx, thumbFraction() * travel, thumbPx, rtl)
+            placeable.place(zone.left.roundToInt(), zone.top.roundToInt())
+          }
+        }
         .then(
           if (touchable) {
             Modifier.pointerInput(target, travel) {
@@ -518,15 +605,7 @@ fun FluidFastScroller(
             Modifier
           },
         ),
-      contentAlignment = Alignment.Center,
-    ) {
-      FluidIcon(
-        imageVector = FluidIcons.UnfoldMore,
-        contentDescription = null,
-        modifier = Modifier.size(ThumbGlyph),
-        tint = scheme.onSurface.copy(alpha = 0.72f),
-      )
-    }
+    )
   }
 }
 

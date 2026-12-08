@@ -11,7 +11,10 @@ import dev.antigravity.fluidengine.viewer.pdf.FluidPdfLicenses
 import dev.antigravity.fluidengine.sample.viewer.VisoriLicenses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import java.util.Locale
 
 /**
  * R1 (Sol, minore): la pagina «Licenze e crediti» della galleria porta le librerie di ogni modulo che la galleria
@@ -19,6 +22,22 @@ import org.junit.Test
  * Jetpack Ink, CameraX, Tesseract (da `engine-viewer-all`), Media3, ZXing e LiteRT-LM.
  */
 class GalleryLicensesTest {
+  /**
+   * R36 · I crediti di serie seguono la lingua della JVM (`FluidLanguage.current`, F8.53): la prova li vuole italiani,
+   * come sul PC dove è nata. Su una macchina in `C.UTF-8` leggeva i nomi inglesi («and», «or») e falliva.
+   */
+  @get:Rule
+  val italianLocale = object : ExternalResource() {
+    private var previous: Locale? = null
+    override fun before() {
+      previous = Locale.getDefault()
+      Locale.setDefault(Locale.ITALY)
+    }
+    override fun after() {
+      previous?.let(Locale::setDefault)
+    }
+  }
+
   @Test
   fun `R1 - i crediti della galleria hanno le librerie di ogni modulo incluso`() {
     val modules = mapOf(

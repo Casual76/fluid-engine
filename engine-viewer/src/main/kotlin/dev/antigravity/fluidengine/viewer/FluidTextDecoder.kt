@@ -230,7 +230,7 @@ object FluidTextDecoder {
     // Un U+FFFD scritto nel file non è un errore: si contano solo quelli che il decodificatore ha messo.
     val malformed = replacement.isNotEmpty() && text.contains(replacement) &&
       strictFails(bytes, charset.bomLength, end, charset.charset)
-    val (lines, split) = splitLines(text.removePrefix("﻿"), maxLineChars)
+    val (lines, split) = splitLines(text.removePrefix("\uFEFF"), maxLineChars)
     return FluidTextDocument(
       lines = lines,
       language = language ?: FluidSyntax.guessLanguage(text.take(4096)),

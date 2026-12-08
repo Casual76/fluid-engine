@@ -159,7 +159,7 @@ object FluidSyntax {
    * uno script Python con lo shebang. Prudente: nel dubbio `null`.
    */
   fun guessLanguage(sample: String): String? {
-    val text = sample.trimStart('﻿', ' ', '\t', '\r', '\n')
+    val text = sample.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     val firstLine = text.lineSequence().firstOrNull().orEmpty()
     return when {
       firstLine.startsWith("#!") && "python" in firstLine -> Python

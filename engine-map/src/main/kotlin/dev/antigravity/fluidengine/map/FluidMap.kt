@@ -145,6 +145,13 @@ data class FluidMapControls(
  * @param contentPadding lo spazio delle barre attorno (i comandi stanno dentro).
  * @param backdrop la registrazione della mappa che il vetro rifrange: la stessa da dare all'host dei modali sopra la mappa
  *   ([FluidMapGlassHost]), perche' il foglio e i pannelli rifrangano la mappa e non la pagina sotto.
+ * @param rasterLayers (FW-02) gli strati raster dell'app sopra la mappa ([FluidMapRasterLayer]: un radar a fotogrammi,
+ *   una mappa di calore, tessere XYZ), sotto le scritte o in cima ([FluidMapRasterPlacement]); sempre sotto segnaposto,
+ *   comandi e crediti. Uno strato a opacita' 0 resta montato (i fotogrammi di un'animazione cambiano senza lampi); il
+ *   cambio di tema o di stile li rimette da se'. I loro crediti ([FluidMapRasterLayer.attribution]) si aggiungono alla
+ *   scritta dei crediti. Vuota (di serie): la mappa di sempre.
+ * @param onStyleLoadFailed (FW-02) lo stile che il motore non riesce a caricare (la rete, un indirizzo sbagliato), col
+ *   motivo che dice il motore; null (di serie) nessuno ascolta. La mappa resta col colore dello stile.
  * @param markerContent un segnaposto disegnato dall'app al posto del pallino (una miniatura, in «Luoghi» di Foto):
  *   riceve il grappolo e se e' scelto; il suo centro sta sul punto.
  */
@@ -164,6 +171,8 @@ fun FluidMap(
   contentPadding: PaddingValues = PaddingValues(0.dp),
   labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
   backdrop: GlassBackdropState = rememberGlassBackdrop(),
+  rasterLayers: List<FluidMapRasterLayer> = emptyList(),
+  onStyleLoadFailed: ((String) -> Unit)? = null,
   markerContent: (@Composable (cluster: FluidMapCluster, selected: Boolean) -> Unit)? = null,
 ) {
   val density = LocalDensity.current
@@ -253,7 +262,7 @@ fun FluidMap(
     // restava chiuso li' dentro. La finestra sopra la mappa era piena e la mappa, disegnata sotto, non si vedeva: nera sul
     // Tab S9 (F8.26, 26/11/2026). Dentro la sorgente restano solo la mappa che il vetro rifrange e TalkBack.
     val glassSees = engine.glassSamplesMap
-    if (!glassSees) engine.Surface(state, style, dark, Modifier.matchParentSize())
+    if (!glassSees) engine.Surface(state, style, dark, Modifier.matchParentSize(), rasterLayers, onStyleLoadFailed)
     Box(
       Modifier
         .matchParentSize()
@@ -263,7 +272,7 @@ fun FluidMap(
           customActions = mapActions
         },
     ) {
-      if (glassSees) engine.Surface(state, style, dark, Modifier.fillMaxSize())
+      if (glassSees) engine.Surface(state, style, dark, Modifier.fillMaxSize(), rasterLayers, onStyleLoadFailed)
     }
     val layoutDirection = LocalLayoutDirection.current
     // Il foglio sopra la mappa: i comandi (in Mappe di iOS 26) e l'attribuzione ci stanno appoggiati sopra, e lo seguono
@@ -296,8 +305,10 @@ fun FluidMap(
     val aboveSheet = controls.placement == FluidMapControlsPlacement.AboveSheet
     // I crediti sotto il punto e i segnaposto (F8.26d): il vetro dei crediti non copre un grappolo che gli passa accanto,
     // come le etichette della mappa stanno sotto i segnaposto. I comandi restano sopra tutto.
+    // FW-02: i crediti degli strati raster in coda a quelli dello stile (un fotogramma del radar lo cita come gli altri).
+    val attribution = remember(style.attribution, rasterLayers) { style.attribution.withRasters(rasterLayers) }
     FluidMapAttributionChip(
-      attribution = style.attribution,
+      attribution = attribution,
       backdrop = backdrop,
       labels = labels,
       modifier = Modifier
@@ -366,6 +377,55 @@ fun FluidMap(
       },
     )
   }
+}
+
+/**
+ * FW-02 · La [FluidMap] di R35, senza strati raster, **con la sua firma intera**: i parametri nello stesso ordine, con
+ * `markerContent` ancora quindicesimo. Restano cosi' le chiamate di prima, anche quelle che passano gli argomenti per
+ * posizione o `markerContent` come lambda finale, e il bytecode delle app compilate prima (la firma JVM di una funzione
+ * composable cambia con ogni parametro). Fa la stessa mappa dell'altra con `rasterLayers` vuota e senza
+ * `onStyleLoadFailed`.
+ *
+ * Kotlin sceglie questa per ogni chiamata che non nomina `rasterLayers` ne' `onStyleLoadFailed`: fra due funzioni che
+ * vanno bene vince quella che usa meno valori di serie. Chi vuole gli strati raster li nomina, e va all'altra.
+ */
+@Composable
+fun FluidMap(
+  state: FluidMapState,
+  modifier: Modifier = Modifier,
+  markers: List<FluidMapMarker> = emptyList(),
+  selectedMarkerId: String? = null,
+  onMarkerClick: (FluidMapMarker) -> Unit = {},
+  onClusterClick: ((FluidMapCluster) -> Unit)? = null,
+  onMapClick: ((FluidGeoPoint) -> Unit)? = null,
+  onLocationRequest: (() -> Unit)? = null,
+  styles: List<FluidMapStyle> = FluidMapStyles.OpenFreeMap,
+  engine: FluidMapEngine = rememberFluidMapEngine(),
+  controls: FluidMapControls = FluidMapControls.All,
+  contentPadding: PaddingValues = PaddingValues(0.dp),
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
+  backdrop: GlassBackdropState = rememberGlassBackdrop(),
+  markerContent: (@Composable (cluster: FluidMapCluster, selected: Boolean) -> Unit)? = null,
+) {
+  FluidMap(
+    state = state,
+    modifier = modifier,
+    markers = markers,
+    selectedMarkerId = selectedMarkerId,
+    onMarkerClick = onMarkerClick,
+    onClusterClick = onClusterClick,
+    onMapClick = onMapClick,
+    onLocationRequest = onLocationRequest,
+    styles = styles,
+    engine = engine,
+    controls = controls,
+    contentPadding = contentPadding,
+    labels = labels,
+    backdrop = backdrop,
+    rasterLayers = emptyList(),
+    onStyleLoadFailed = null,
+    markerContent = markerContent,
+  )
 }
 
 /**

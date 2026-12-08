@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -90,6 +89,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidReduceTransparency
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSizeRange
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.rememberCurrentDate
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
@@ -240,7 +240,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   val top = viewer.contentPadding.calculateTopPadding()
   val bottom = viewer.contentPadding.calculateBottomPadding()
   val fontScale = LocalDensity.current.fontScale
-  val locale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+  val locale = fluidFormatLocale()
   val today = rememberCurrentDate()
   val searching = viewer.finding && find.query.isNotBlank()
   val files = if (searching) remember(index, find.query) { find.results } else listedFiles

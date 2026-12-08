@@ -45,7 +45,8 @@ fun interface BackupDirectory {
  * Le regole:
  * - `negotiate`, `state` e `appearance` rispondono a ogni app con la firma dello Store, anche fuori dalla tabella, e
  *   `appearance` anche senza account;
- * - `token`, `appKey` e i luoghi solo a chi è nella tabella ([AppPolicy]) e solo per ciò che è suo (K3, M9);
+ * - `token`, `appKey` e i luoghi solo a chi è nella tabella ([AppPolicy]) e solo per ciò che è suo (K3, M9); R36 ·
+ *   FW-12: un `token` o un `appKey` riuscito dice anche di quale account è (`accountId`, lo stesso di `state`);
  * - `google` risponde «non concesso» finché le concessioni non si accendono (scelta N6);
  * - F10.17 · ogni `chat.*` solo a chi ha la capacità che il metodo chiede ([AppPolicy.allowsCapability], controllata a
  *   ogni chiamata e prima di tutto il resto), e le capacità `chat*` si annunciano solo a lui.
@@ -135,11 +136,28 @@ class AccountProtocolHandler(
     }
   }
 
+  /** L'account di adesso, o `null` senza nessuno dentro. */
+  private fun signedInAccount(): String? = (session.state.value as? HostSession.SignedIn)?.accountId
+
+  /**
+   * R36 · FW-12 · L'account per cui è la risposta: quello letto prima del lavoro ([before]), se dopo è ancora lo stesso.
+   * Se nel frattempo si è entrati con un altro account (o si è usciti), `null`: la risposta non dice di quale account è,
+   * come uno Store di prima, piuttosto che dirne uno forse sbagliato.
+   */
+  private fun sameAccount(before: String?): String? = before?.takeIf { it == signedInAccount() }
+
   private suspend fun token(caller: String, request: JsonObject?): JsonObject {
     val audience = (request?.get("audience") as? JsonPrimitive)?.content ?: return fail("not_allowed")
     val scopes = (request["scopes"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
+    val before = signedInAccount()
     return when (val t = session.appToken(caller, audience, scopes)) {
-      is TokenOutcome.Ok -> buildJsonObject { put("ok", true); put("token", t.token); put("expiresIn", t.expiresInSeconds) }
+      is TokenOutcome.Ok -> buildJsonObject {
+        put("ok", true)
+        put("token", t.token)
+        put("expiresIn", t.expiresInSeconds)
+        // R36 · FW-12 · Di quale account è il token: lo stesso `accountId` di `state`. Mai in un no.
+        sameAccount(before)?.let { put("accountId", it) }
+      }
       TokenOutcome.SignedOut -> fail("signed_out")
       TokenOutcome.NotAllowed -> fail("not_allowed")
       TokenOutcome.Disconnected -> fail("disconnected")
@@ -155,6 +173,7 @@ class AccountProtocolHandler(
       "backup" -> AppKeyPurpose.BACKUP
       else -> return fail("not_allowed")
     }
+    val before = signedInAccount()
     return when (val r = custody.appKey(caller, purpose)) {
       is AppKeyOutcome.Ok -> buildJsonObject {
         put("ok", true)
@@ -162,6 +181,8 @@ class AccountProtocolHandler(
         putJsonArray("keys") {
           for ((e, k) in r.keys.keys) addJsonObject { put("epoch", e); put("key", PampaBase64.encode(k)) }
         }
+        // R36 · FW-12 · Di quale account sono le chiavi: lo stesso `accountId` di `state`. Mai in un no.
+        sameAccount(before)?.let { put("accountId", it) }
       }
       AppKeyOutcome.NoE2e -> fail("no_e2e")
       AppKeyOutcome.Locked -> fail("locked")

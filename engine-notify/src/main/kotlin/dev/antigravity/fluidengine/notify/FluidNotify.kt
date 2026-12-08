@@ -373,7 +373,12 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     // processo nuovo). Se ne vanno anche loro, e il riassunto del riepilogo dice solo ciò che resta.
     val fromDigest = onScreen.filter { it.notification.group == DigestGroup && it.notification.extras.getString(ExtraThread) == thread }
     fromDigest.forEach { poster.cancel(it.tag, it.id) }
-    if (fromDigest.isNotEmpty()) summaryLater(DigestGroup)
+    // CV-02 · Se Android o la disattivazione canale ha già tolto i figli del riepilogo prima di `cancelThread`, `fromDigest`
+    // è vuoto ma il riassunto `DigestTag`/`SummaryNotificationId` resta orfano a schermo: va ripulito via `summaryLater`.
+    val hasOrphanDigestSummary =
+      onScreen.any { it.tag == DigestTag && it.id == SummaryNotificationId } &&
+        onScreen.none { it.notification.group == DigestGroup && (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 }
+    if (fromDigest.isNotEmpty() || hasOrphanDigestSummary) summaryLater(DigestGroup)
     store.update { it.copy(digestQueue = it.digestQueue.filterNot { q -> q.thread == thread }) }
     centerImpl.refreshSettings()
     tidyConversations()
@@ -548,6 +553,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       .setPriority(channel.importance.priority)
       .setContentIntent(openIntent(message.open, "msg:${message.id}"))
       .setCategory(channel.category ?: if (message.person != null) NotificationCompat.CATEGORY_MESSAGE else null)
+    if (message.onlyAlertOnce) builder.setOnlyAlertOnce(true)
     config.color?.let { builder.setColor(it) }
     if (message.person == null || sdk < 28) {
       message.personIcon?.let { builder.setLargeIcon(it.toIcon(context)) }

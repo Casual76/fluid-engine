@@ -67,6 +67,54 @@ class AccountSessionTest {
     fun signIn() = session.adopt(fake.login(deviceKey.publicJwk), "Alessio", "com.pampa.store")
   }
 
+  @Test fun custodyWritesCarryAnIdempotencyKey() = runBlocking {
+    val p = Phone()
+    p.signIn()
+    p.custody.startEncryption(RecoveryCode.generate())
+    p.custody.addPrfDoor("credential", PampaCrypto.random(32), synced = true)
+    p.custody.rotate()
+    val writes = p.fake.recorded.filter { it.method == "PUT" || it.path == "/v1/keys/epochs" }.takeLast(3)
+    assertEquals(3, writes.size)
+    val ids = writes.map { request ->
+      request.headers.lineSequence().firstOrNull { it.startsWith("idempotency-key:", ignoreCase = true) }
+    }
+    assertTrue(ids.all { !it.isNullOrBlank() })
+    assertEquals(3, ids.toSet().size)
+  }
+
+  @Test fun resetPersistsTheRequestBeforeSendingAndRetriesTheSameBody() = runBlocking {
+    val p = Phone()
+    p.signIn()
+    p.custody.startEncryption(RecoveryCode.generate())
+    p.custody.recoveryCodeSeen()
+    val doors = listOf(DoorSecret.prf("credential", PampaCrypto.random(32), synced = true))
+    p.fake.dropping += "POST /v1/keys/reset"
+    assertTrue(runCatching { p.custody.reset(doors) }.isFailure)
+    assertEquals(1, p.keyring.loadCustody()!!.current)
+    val pending = checkNotNull(p.keyring.loadPending()).requests.single()
+    assertEquals(pending.body.keys, setOf("confirm", "epoch", "doors"))
+    assertEquals("ricomincia", pending.body["confirm"]!!.jsonPrimitive.content)
+    assertEquals(2, pending.body["epoch"]!!.jsonPrimitive.content.toInt())
+    p.fake.dropping.clear()
+    assertEquals(2, p.custody.reset(doors).current)
+    assertNull(p.keyring.loadPending())
+    assertEquals(2, p.keyring.loadCustody()!!.current)
+    val resets = p.fake.recorded.filter { it.path == "/v1/keys/reset" }
+    assertTrue(resets.size >= 2)
+    assertTrue(resets.all { pending.idempotencyKey in it.headers && it.body == pending.body.toString() })
+  }
+
+  @Test fun displayNameUpdatesStoredAndPublishedSession() {
+    val p = Phone()
+    p.signIn()
+    p.notified.clear()
+    p.session.updateDisplayName("Nome aggiornato")
+    assertEquals("Nome aggiornato", (p.session.state.value as HostSession.SignedIn).displayName)
+    assertEquals(listOf(listOf("state")), p.notified)
+    p.session.restore()
+    assertEquals("Nome aggiornato", (p.session.state.value as HostSession.SignedIn).displayName)
+  }
+
   @Test
   fun `il rinnovo porta la prova del dispositivo, firmata e senza il token di rinnovo`() = runBlocking {
     val p = Phone()
@@ -155,7 +203,8 @@ class AccountSessionTest {
     a.vault.locked = true
     val keys = a.custody.appKey("dev.pampa.pampai", AppKeyPurpose.APP)
     assertTrue(keys is AppKeyOutcome.Ok)
-    assertEquals(AppKeyOutcome.NotAllowed, a.custody.appKey("dev.pampa.fluidweather", AppKeyPurpose.APP))
+    assertTrue(a.custody.appKey("dev.pampa.fluidweather", AppKeyPurpose.APP) is AppKeyOutcome.Ok)
+    assertTrue(a.custody.appKey("dev.pampa.pampasounds", AppKeyPurpose.APP) is AppKeyOutcome.Ok)
     assertEquals(AppKeyOutcome.NotAllowed, a.custody.appKey("com.p2r3.convert", AppKeyPurpose.BACKUP))
     a.vault.invalidate()
     assertEquals(AppKeyOutcome.NeedsDoor, a.custody.appKey("dev.pampa.pampai", AppKeyPurpose.APP))

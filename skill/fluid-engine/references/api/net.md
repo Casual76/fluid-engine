@@ -15,9 +15,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `open class EngineHttp(private val userAgent: String = DefaultUserAgent, private val connectTimeoutMillis: Int = 15_000, private val readTimeoutMillis: Int = 30_000)` — The two HTTP calls the engine itself makes: read a small document, and download a large file.
   - `open suspend fun readText(url: String, headers: Map<String, String> = emptyMap()): String` — Reads a small document (a manifest, a config) as UTF-8 text. At most 8 MiB: a bigger body is not a manifest, and reading it whole could run the app out of memory. An error's body is not read at all.
+  - `open suspend fun get(url: String, headers: Map<String, String> = emptyMap(), ifNoneMatch: String? = null, ifModifiedSince: String? = null): EngineHttpResponse` — FW-10 · Legge un documento piccolo come [readText], ma con la risposta intera ([EngineHttpResponse]): il codice, le intestazioni, l'`ETag` e il `Last-Modified`, e il **304** senza eccezione. Per una config o un manifest che si rilegge solo se e' cambiato: si salva [EngineHttpResponse.etag] (o [EngineHttpResponse.lastModified]) con la copia, e alla volta dopo si passa in [ifNoneMatch] (o [ifModifiedSince]);
   - `open suspend fun download(url: String, target: File, expectedBytes: Long = 0L, headers: Map<String, String> = emptyMap(), onProgress: (progress: Float, downloaded: Long, total: Long) -> Unit = { _, _, _ -> }): File` — Each download uses its own temporary file beside the target and replaces it atomically on success.
   - `companion object`
     - `const val DefaultUserAgent: String`
+- `class EngineHttpResponse(val statusCode: Int, val headers: Map<String, List<String>>, val body: String?, val etag: String?, val lastModified: String?, val notModified: Boolean)` — FW-10 · La risposta di [EngineHttp.get]: una lettura riuscita (200–299) o `304 Not Modified`. Gli errori non arrivano qui: [EngineHttp.get] lancia.
 
 ## `engine-net/net/EngineNetwork.kt`
 

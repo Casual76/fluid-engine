@@ -220,6 +220,38 @@ private fun contentGlassAvailable(enabled: Boolean): Boolean =
   enabled && LocalFluidCanvasBackdrop.current != null
 
 /**
+ * FY-58 · Stato del fondale esposto al contenuto di un contenitore ([FluidCard], [FluidListGroup]):
+ * - se il contenitore e' di vetro (`onGlass == true`), segnala `canvasIsGlass = true` cosi' i controlli interni
+ *   (come `FluidTextField`) evitano vetro-su-vetro e ombre ritagliate;
+ * - se il contenitore e' opaco (`onGlass == false`), azzera i fondali ereditati (`canvasBackdrop = null`,
+ *   `glassBackdrop = null`, `canvasIsGlass = false`) cosi' un controllo interno non campiona mai il fondale
+ *   dietro la superficie opaca (effetto raggi X).
+ */
+internal data class FluidContainerBackdropScope(
+  val canvasIsGlass: Boolean,
+  val canvasBackdrop: GlassBackdropState?,
+  val glassBackdrop: GlassBackdropState?,
+)
+
+internal fun fluidContainerBackdropScope(
+  onGlass: Boolean,
+  canvasBackdrop: GlassBackdropState?,
+  glassBackdrop: GlassBackdropState?,
+): FluidContainerBackdropScope = if (onGlass) {
+  FluidContainerBackdropScope(
+    canvasIsGlass = true,
+    canvasBackdrop = canvasBackdrop,
+    glassBackdrop = glassBackdrop,
+  )
+} else {
+  FluidContainerBackdropScope(
+    canvasIsGlass = false,
+    canvasBackdrop = null,
+    glassBackdrop = null,
+  )
+}
+
+/**
  * L'intestazione di Material, rimasta nel design system dal tempo in cui non ce n'era un'altra.
  *
  * È una `LargeTopAppBar`: una barra piena, senza vetro, il cui titolo grande si ripiega dentro di
@@ -635,6 +667,11 @@ fun FluidCard(
     highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
     else -> MaterialTheme.colorScheme.surfaceContainerLow
   }
+  val backdropScope = fluidContainerBackdropScope(
+    onGlass = onGlass,
+    canvasBackdrop = LocalFluidCanvasBackdrop.current,
+    glassBackdrop = LocalGlassBackdrop.current,
+  )
   // F7.37 · La `Surface` ritaglia alla sua forma: con la forma continua (una card è sopra i 256 px) era una maschera
   // della CPU per ogni testo e icona della card a ogni fotogramma in cui la pagina si ridisegna. Il fondo resta della
   // forma continua, disegnato qui; la `Surface` ritaglia col rettangolo arrotondato della GPU ([fluidClip]).
@@ -644,14 +681,20 @@ fun FluidCard(
     color = Color.Transparent,
     contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
-    Column(
-      modifier = Modifier
-        .fillMaxWidth()
-        .fluidDimmed(enabled, FluidCardDisabledAlpha)
-        .padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-      content = content,
-    )
+    CompositionLocalProvider(
+      LocalFluidCanvasIsGlass provides backdropScope.canvasIsGlass,
+      LocalFluidCanvasBackdrop provides backdropScope.canvasBackdrop,
+      LocalGlassBackdrop provides backdropScope.glassBackdrop,
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .fluidDimmed(enabled, FluidCardDisabledAlpha)
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content,
+      )
+    }
   }
 }
 
@@ -1385,10 +1428,18 @@ fun FluidListGroup(
   ) {
     // Le righe dicono dove comincia il loro testo, i separatori del gruppo lo leggono (F6.6).
     val textInsets = remember { FluidListTextInsets() }
+    val backdropScope = fluidContainerBackdropScope(
+      onGlass = onGlass,
+      canvasBackdrop = LocalFluidCanvasBackdrop.current,
+      glassBackdrop = LocalGlassBackdrop.current,
+    )
     CompositionLocalProvider(
       LocalListContextPress provides contextPress,
       LocalFluidListTextInsets provides textInsets,
       LocalFluidSwipeGroup provides swipeGroup,
+      LocalFluidCanvasIsGlass provides backdropScope.canvasIsGlass,
+      LocalFluidCanvasBackdrop provides backdropScope.canvasBackdrop,
+      LocalGlassBackdrop provides backdropScope.glassBackdrop,
     ) {
       Column(
         modifier = Modifier.fillMaxWidth().then(
@@ -1489,6 +1540,9 @@ internal const val FluidListDividerInsetDp = 16f
 /** Fra l'icona di una riga e il suo testo: 16 dp (`ListItem` di Material, `LeadingContentEndPadding`). */
 internal const val FluidListLeadingGapDp = 16f
 
+/** Fra il testo di una riga e il suo contenuto finale: 16 dp (`ListItem` di Material, `TrailingContentStartPadding`). */
+internal const val FluidListTrailingGapDp = 16f
+
 /**
  * Dove comincia il testo di una riga, in dp dal suo bordo d'inizio: 16 senza icona, 16 + icona + 16 con l'icona. Nullo
  * se l'icona c'e' ma non e' ancora misurata.
@@ -1548,6 +1602,7 @@ fun FluidListRow(
   subtitleMaxLines: Int = Int.MAX_VALUE,
   customActions: List<CustomAccessibilityAction> = emptyList(),
   leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+  trailingAlignment: Alignment.Vertical = Alignment.CenterVertically,
 ) {
   FluidListRow(
     title = AnnotatedString(title),
@@ -1571,6 +1626,7 @@ fun FluidListRow(
     subtitleMaxLines = subtitleMaxLines,
     customActions = customActions,
     leadingAlignment = leadingAlignment,
+    trailingAlignment = trailingAlignment,
   )
 }
 
@@ -1601,6 +1657,7 @@ fun FluidListRow(
   subtitleMaxLines: Int = Int.MAX_VALUE,
   customActions: List<CustomAccessibilityAction> = emptyList(),
   leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+  trailingAlignment: Alignment.Vertical = Alignment.CenterVertically,
 ) {
   FluidListRow(
     title = title,
@@ -1624,6 +1681,7 @@ fun FluidListRow(
     subtitleMaxLines = subtitleMaxLines,
     customActions = customActions,
     leadingAlignment = leadingAlignment,
+    trailingAlignment = trailingAlignment,
   )
 }
 
@@ -1702,6 +1760,8 @@ fun FluidListRow(
   customActions: List<CustomAccessibilityAction> = emptyList(),
   /** Allinea [leading] in alto accanto al titolo con [Alignment.Top]. Di serie e' al centro della riga. */
   leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+  /** Allinea il contenuto finale ([badge] e freccia) in alto accanto al titolo con [Alignment.Top], simmetrico a [leadingAlignment]. Di serie e' al centro della riga. */
+  trailingAlignment: Alignment.Vertical = Alignment.CenterVertically,
 ) = FluidListRowLayout(
   title = title,
   subtitle = subtitle,
@@ -1724,6 +1784,7 @@ fun FluidListRow(
   subtitleMaxLines = subtitleMaxLines,
   customActions = customActions,
   leadingAlignment = leadingAlignment,
+  trailingAlignment = trailingAlignment,
 )
 
 // Firme JVM delle righe gia' compilate, inclusi i parametri di default.
@@ -1754,6 +1815,7 @@ fun FluidListRow(
   title, subtitle, modifier, eyebrow, meta, tone, badge, labels, titleMaxLines, leading, onClick, onLongClick,
   contextActions, animatePress, animateContent, selected, disclosure, leadingTile, subtitleMaxLines, customActions,
   leadingAlignment = Alignment.CenterVertically,
+  trailingAlignment = Alignment.CenterVertically,
 )
 
 @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
@@ -1783,6 +1845,7 @@ fun FluidListRow(
   title, subtitle, modifier, eyebrow, meta, tone, badge, labels, titleMaxLines, leading, onClick, onLongClick,
   contextActions, animatePress, animateContent, selected, disclosure, leadingTile, subtitleMaxLines, customActions,
   leadingAlignment = Alignment.CenterVertically,
+  trailingAlignment = Alignment.CenterVertically,
 )
 
 @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
@@ -1812,6 +1875,100 @@ fun FluidListRow(
   title, subtitle, modifier, eyebrow, meta, tone, badge, labels, titleMaxLines, leading, onClick, onLongClick,
   contextActions, animatePress, animateContent, selected, disclosure, leadingTile, subtitleMaxLines, customActions,
   leadingAlignment = Alignment.CenterVertically,
+  trailingAlignment = Alignment.CenterVertically,
+)
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidListRow(
+  title: String,
+  subtitle: String,
+  modifier: Modifier = Modifier,
+  eyebrow: String? = null,
+  meta: String? = null,
+  tone: FluidTone = FluidTone.Neutral,
+  badge: (@Composable () -> Unit)? = null,
+  labels: (@Composable () -> Unit)? = null,
+  titleMaxLines: Int = Int.MAX_VALUE,
+  leading: (@Composable () -> Unit)? = null,
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  contextActions: (() -> List<FluidContextAction>)? = null,
+  animatePress: Boolean = true,
+  animateContent: Boolean = false,
+  selected: Boolean = false,
+  disclosure: Boolean = true,
+  leadingTile: Boolean = true,
+  subtitleMaxLines: Int = Int.MAX_VALUE,
+  customActions: List<CustomAccessibilityAction> = emptyList(),
+  leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+) = FluidListRow(
+  title, subtitle, modifier, eyebrow, meta, tone, badge, labels, titleMaxLines, leading, onClick, onLongClick,
+  contextActions, animatePress, animateContent, selected, disclosure, leadingTile, subtitleMaxLines, customActions,
+  leadingAlignment = leadingAlignment,
+  trailingAlignment = Alignment.CenterVertically,
+)
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidListRow(
+  title: AnnotatedString,
+  subtitle: String,
+  modifier: Modifier = Modifier,
+  eyebrow: String? = null,
+  meta: String? = null,
+  tone: FluidTone = FluidTone.Neutral,
+  badge: (@Composable () -> Unit)? = null,
+  labels: (@Composable () -> Unit)? = null,
+  titleMaxLines: Int = Int.MAX_VALUE,
+  leading: (@Composable () -> Unit)? = null,
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  contextActions: (() -> List<FluidContextAction>)? = null,
+  animatePress: Boolean = true,
+  animateContent: Boolean = false,
+  selected: Boolean = false,
+  disclosure: Boolean = true,
+  leadingTile: Boolean = true,
+  subtitleMaxLines: Int = Int.MAX_VALUE,
+  customActions: List<CustomAccessibilityAction> = emptyList(),
+  leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+) = FluidListRow(
+  title, subtitle, modifier, eyebrow, meta, tone, badge, labels, titleMaxLines, leading, onClick, onLongClick,
+  contextActions, animatePress, animateContent, selected, disclosure, leadingTile, subtitleMaxLines, customActions,
+  leadingAlignment = leadingAlignment,
+  trailingAlignment = Alignment.CenterVertically,
+)
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidListRow(
+  title: AnnotatedString,
+  subtitle: AnnotatedString,
+  modifier: Modifier = Modifier,
+  eyebrow: String? = null,
+  meta: String? = null,
+  tone: FluidTone = FluidTone.Neutral,
+  badge: (@Composable () -> Unit)? = null,
+  labels: (@Composable () -> Unit)? = null,
+  titleMaxLines: Int = Int.MAX_VALUE,
+  leading: (@Composable () -> Unit)? = null,
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  contextActions: (() -> List<FluidContextAction>)? = null,
+  animatePress: Boolean = true,
+  animateContent: Boolean = false,
+  selected: Boolean = false,
+  disclosure: Boolean = true,
+  leadingTile: Boolean = true,
+  subtitleMaxLines: Int = Int.MAX_VALUE,
+  customActions: List<CustomAccessibilityAction> = emptyList(),
+  leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+) = FluidListRow(
+  title, subtitle, modifier, eyebrow, meta, tone, badge, labels, titleMaxLines, leading, onClick, onLongClick,
+  contextActions, animatePress, animateContent, selected, disclosure, leadingTile, subtitleMaxLines, customActions,
+  leadingAlignment = leadingAlignment,
+  trailingAlignment = Alignment.CenterVertically,
 )
 
 /**
@@ -1837,6 +1994,8 @@ internal fun FluidListRowTextBlock(
   supporting: (@Composable () -> Unit)?,
   leading: (@Composable () -> Unit)?,
   leadingAlignment: Alignment.Vertical,
+  trailing: (@Composable () -> Unit)? = null,
+  trailingAlignment: Alignment.Vertical = Alignment.CenterVertically,
 ) {
   val supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
   val supportingStyle = MaterialTheme.typography.bodyMedium
@@ -1860,12 +2019,19 @@ internal fun FluidListRowTextBlock(
           Box(Modifier.padding(end = FluidListLeadingGapDp.dp)) { leading() }
         }
       },
+      {
+        if (trailing != null) {
+          Box(Modifier.padding(start = FluidListTrailingGapDp.dp)) { trailing() }
+        }
+      },
     ),
-  ) { (headlineMeasurables, overlineMeasurables, supportingMeasurables, leadingMeasurables), constraints ->
+  ) { (headlineMeasurables, overlineMeasurables, supportingMeasurables, leadingMeasurables, trailingMeasurables), constraints ->
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     val leadingPlaceable = leadingMeasurables.firstOrNull()?.measure(loose)
     val textStart = leadingPlaceable?.width ?: 0
-    val textConstraints = loose.offset(horizontal = -textStart)
+    val trailingPlaceable = trailingMeasurables.firstOrNull()?.measure(loose.offset(horizontal = -textStart))
+    val trailingWidth = trailingPlaceable?.width ?: 0
+    val textConstraints = loose.offset(horizontal = -(textStart + trailingWidth))
     val headlinePlaceable = headlineMeasurables.firstOrNull()?.measure(textConstraints)
     val overlinePlaceable = overlineMeasurables.firstOrNull()?.measure(textConstraints)
     val supportingPlaceable = supportingMeasurables.firstOrNull()?.measure(textConstraints)
@@ -1888,9 +2054,13 @@ internal fun FluidListRowTextBlock(
       overlinePlaceable?.width ?: 0,
       supportingPlaceable?.width ?: 0,
     )
-    val width = (textStart + textWidth).coerceIn(constraints.minWidth, constraints.maxWidth)
+    val width = if (trailingPlaceable != null && constraints.hasBoundedWidth) {
+      constraints.maxWidth
+    } else {
+      (textStart + textWidth + trailingWidth).coerceIn(constraints.minWidth, constraints.maxWidth)
+    }
     val textHeight = layout.height.coerceIn(constraints.minHeight, constraints.maxHeight)
-    val height = maxOf(textHeight, leadingPlaceable?.height ?: 0)
+    val height = maxOf(textHeight, leadingPlaceable?.height ?: 0, trailingPlaceable?.height ?: 0)
     val textTop = layout.textTop + Alignment.CenterVertically.align(textHeight, height)
     val titleTop = textTop + (overlinePlaceable?.height ?: 0)
     layout(width, height) {
@@ -1898,11 +2068,24 @@ internal fun FluidListRowTextBlock(
       headlinePlaceable?.placeRelative(textStart, titleTop)
       supportingPlaceable?.placeRelative(textStart, titleTop + (headlinePlaceable?.height ?: 0))
       leadingPlaceable?.let {
-        val top = titleTop.coerceIn(0, height - it.height)
-        it.placeRelative(0, top + leadingAlignment.align(it.height, height - top))
+        it.placeRelative(0, fluidListRowAlignedSlotY(titleTop, height, it.height, leadingAlignment))
+      }
+      trailingPlaceable?.let {
+        it.placeRelative(width - it.width, fluidListRowAlignedSlotY(titleTop, height, it.height, trailingAlignment))
       }
     }
   }
+}
+
+/** Posizione verticale di uno slot laterale ([leadingAlignment] / [trailingAlignment]) rispetto al titolo e alla riga. */
+internal fun fluidListRowAlignedSlotY(
+  titleTop: Int,
+  rowHeight: Int,
+  slotHeight: Int,
+  alignment: Alignment.Vertical,
+): Int {
+  val top = titleTop.coerceIn(0, (rowHeight - slotHeight).coerceAtLeast(0))
+  return top + alignment.align(slotHeight, (rowHeight - top).coerceAtLeast(0))
 }
 
 /** L'altezza del blocco di testo di una riga e dove comincia il testo dentro di lui (F8.109). */
@@ -1982,6 +2165,7 @@ internal fun FluidListRowLayout(
   subtitleMaxLines: Int = Int.MAX_VALUE,
   customActions: List<CustomAccessibilityAction> = emptyList(),
   leadingAlignment: Alignment.Vertical = Alignment.CenterVertically,
+  trailingAlignment: Alignment.Vertical = Alignment.CenterVertically,
   below: (@Composable () -> Unit)? = null,
 ) {
   val colors = toneColors(tone)
@@ -2034,6 +2218,41 @@ internal fun FluidListRowLayout(
           LocalContentColor provides leadingColor,
           LocalTextStyle provides leadingStyle,
           content = leadingContent,
+        )
+      }
+      alignedContent
+    } else null
+  val trailingContentSlot: (@Composable () -> Unit)? = if (badge != null || (onClick != null && disclosure)) {
+    {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        badge?.invoke()
+        if (onClick != null && disclosure) {
+          // The disclosure chevron is the one affordance that tells a row apart from a label
+          // without needing colour, weight or a border to do it.
+          FluidIcon(
+            imageVector = FluidIcons.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+          )
+        }
+      }
+    }
+  } else {
+    null
+  }
+  val trailingWithText: (@Composable () -> Unit)? =
+    if (trailingAlignment != Alignment.CenterVertically && trailingContentSlot != null) {
+      val trailingColor = MaterialTheme.colorScheme.onSurfaceVariant
+      val trailingStyle = MaterialTheme.typography.labelSmall
+      val alignedContent: @Composable () -> Unit = {
+        CompositionLocalProvider(
+          LocalContentColor provides trailingColor,
+          LocalTextStyle provides trailingStyle,
+          content = trailingContentSlot,
         )
       }
       alignedContent
@@ -2104,6 +2323,8 @@ internal fun FluidListRowLayout(
         headline = { FluidRowHeadline(title = title, maxLines = titleMaxLines, labels = labels) },
         leading = leadingWithText,
         leadingAlignment = leadingAlignment,
+        trailing = trailingWithText,
+        trailingAlignment = trailingAlignment,
         overline = eyebrow?.let {
           {
             Text(
@@ -2142,28 +2363,7 @@ internal fun FluidListRowLayout(
       )
     },
     leadingContent = if (leadingWithText == null) leadingContent else null,
-    trailingContent = if (badge != null || (onClick != null && disclosure)) {
-      {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          badge?.invoke()
-          if (onClick != null && disclosure) {
-            // The disclosure chevron is the one affordance that tells a row apart from a label
-            // without needing colour, weight or a border to do it.
-            FluidIcon(
-              imageVector = FluidIcons.ChevronRight,
-              contentDescription = null,
-              modifier = Modifier.size(18.dp),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            )
-          }
-        }
-      }
-    } else {
-      null
-    },
+    trailingContent = if (trailingWithText == null) trailingContentSlot else null,
   )
 }
 

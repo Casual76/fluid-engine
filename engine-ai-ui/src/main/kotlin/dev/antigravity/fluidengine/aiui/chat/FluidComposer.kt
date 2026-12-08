@@ -446,7 +446,7 @@ fun FluidComposerField(
     decorationBox = { inner ->
       Box {
         if (value.isEmpty()) {
-          Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant.copy(alpha = 0.75f))
+          Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
         }
         inner()
       }

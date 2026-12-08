@@ -43,6 +43,7 @@
       "name": "ClasseViva Expressive",
       "audiences": {
         "sync": [
+          "sync.data",
           "sync.backup"
         ]
       },
@@ -62,6 +63,17 @@
       "name": "Fluid Weather",
       "audiences": {
         "sync": [
+          "sync.data",
+          "sync.backup"
+        ]
+      },
+      "googleServices": []
+    },
+    "dev.pampa.pampasounds": {
+      "name": "Pampa Sounds",
+      "audiences": {
+        "sync": [
+          "sync.data",
           "sync.backup"
         ]
       },

@@ -10,6 +10,9 @@ import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,10 @@ data class ChannelClosed(val code: Int, val reason: String)
  *
  * È un client RFC 6455 minimo, senza librerie: testo, ping/pong e chiusura, i frame del client mascherati. Le prove lo
  * parlano col WebSocket di MockWebServer (OkHttp), il lato server vero di un'altra implementazione.
+ *
+ * R36 · Con `wss://` il socket di serie ([defaultSocket]) fa la stretta di mano TLS **prima** della richiesta, con al più
+ * 30 secondi di attesa, e controlla che il certificato sia proprio dell'host (come HTTPS): il token non parte verso un
+ * server che non lo è. Poi la lettura scade dopo due intervalli e mezzo di ping senza niente.
  */
 class PeopleSocket(
   /** `wss://account.pampa-apps.com/v1/casella/ws` (o `ws://` nelle prove). */
@@ -38,11 +45,19 @@ class PeopleSocket(
   private val auth: PeopleAuth,
   private val storeVersion: String,
   private val pingEveryMillis: Long = 30_000,
+  /**
+   * Apre il socket verso host e porta, già pronto a parlare: con [tls] la stretta di mano è fatta e l'host verificato
+   * ([defaultSocket]). Le prove ne danno uno in chiaro.
+   */
   private val connect: (host: String, port: Int, tls: Boolean) -> Socket = ::defaultSocket,
 ) {
   @Volatile private var socket: Socket? = null
 
-  /** Apre il canale e resta in ascolto finché si chiude; [onMail] riceve il numero dell'ultima busta. */
+  /**
+   * Apre il canale ([connect], poi la richiesta col token) e resta in ascolto finché si chiude; [onMail] riceve il numero
+   * dell'ultima busta. Una rete che cade, una lettura che scade o un server che non apre il canale chiudono con 1006; se
+   * il socket non si apre (anche un certificato che non è dell'host) passa l'eccezione di [connect].
+   */
   suspend fun run(onMail: suspend (Long) -> Unit): ChannelClosed = withContext(Dispatchers.IO) {
     val uri = URI(url)
     val tls = uri.scheme == "wss"
@@ -51,7 +66,8 @@ class PeopleSocket(
     socket = s
     try {
       // R2 · Il server risponde «pong» a ogni «ping»: se per due intervalli e mezzo non arriva niente, la rete è morta in
-      // silenzio. La lettura scade, il canale si chiude (1006) e chi lo usa lo riapre o torna al campanello.
+      // silenzio. La lettura scade, il canale si chiude (1006) e chi lo usa lo riapre o torna al campanello. R36: prende il
+      // posto dei 30 secondi della stretta di mano TLS di [defaultSocket].
       s.soTimeout = (pingEveryMillis * 5 / 2).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
       val input = BufferedInputStream(s.getInputStream())
       val output = s.getOutputStream()
@@ -175,8 +191,29 @@ class PeopleSocket(
     private const val MAX_FRAME = 1L shl 20
     private val random = SecureRandom()
 
-    fun defaultSocket(host: String, port: Int, tls: Boolean): Socket =
-      (if (tls) SSLSocketFactory.getDefault().createSocket(host, port) else Socket(host, port)).apply { tcpNoDelay = true }
+    /**
+     * Il socket di serie. In chiaro (`ws://`, solo le prove) è un `Socket` semplice. R36 · Con [tls] fa subito la stretta
+     * di mano, con al più 30 secondi di attesa, chiede l'identificazione dell'host come HTTPS
+     * (`endpointIdentificationAlgorithm`) e la ricontrolla col verificatore di sistema: un certificato che non è di
+     * [host] è [SSLPeerUnverifiedException], e il socket si chiude prima che parta il token.
+     */
+    fun defaultSocket(host: String, port: Int, tls: Boolean): Socket {
+      if (!tls) return Socket(host, port).apply { tcpNoDelay = true }
+      val socket = SSLSocketFactory.getDefault().createSocket(host, port) as SSLSocket
+      try {
+        socket.tcpNoDelay = true
+        socket.soTimeout = 30_000
+        socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+        socket.startHandshake()
+        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, socket.session)) {
+          throw SSLPeerUnverifiedException("Il certificato TLS non identifica $host")
+        }
+        return socket
+      } catch (e: Exception) {
+        runCatching { socket.close() }
+        throw e
+      }
+    }
 
     /** Un frame del client, sempre mascherato (RFC 6455 § 5.3). */
     internal fun writeFrame(output: OutputStream, op: Int, payload: ByteArray) {

@@ -17,6 +17,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -171,5 +172,169 @@ class EngineHttpTest {
   @Test fun `R2 readText legge un manifest normale`() = runBlocking {
     server.enqueue(MockResponse().setBody("""{"versione":"1.0","nota":"è così"}"""))
     assertEquals("""{"versione":"1.0","nota":"è così"}""", EngineHttp().readText(server.url("/manifest.json").toString()))
+  }
+
+  // --- FW-10 · get: la lettura con i validatori (ETag, Last-Modified) e il 304 ------------------------------------------
+
+  private val lastModified = "Wed, 21 Oct 2026 07:28:00 GMT"
+
+  /** Il server della config: risponde 304 se il client ha gia' la versione «v1» (per ETag o per data), se no la manda. */
+  private fun config() = object : okhttp3.mockwebserver.Dispatcher() {
+    override fun dispatch(request: RecordedRequest): MockResponse {
+      val fresh = request.getHeader("If-None-Match") == "\"v1\"" || request.getHeader("If-Modified-Since") == lastModified
+      return if (fresh) MockResponse().setResponseCode(304).setHeader("ETag", "\"v1\"")
+      else MockResponse().setBody("""{"flag":true}""").setHeader("ETag", "\"v1\"").setHeader("Last-Modified", lastModified)
+        .addHeader("X-Doppia", "a").addHeader("X-Doppia", "b")
+    }
+  }
+
+  @Test fun `FW-10 get legge il corpo con ETag, Last-Modified e le intestazioni`() = runBlocking {
+    server.dispatcher = config()
+    val response = EngineHttp().get(server.url("/config.json").toString())
+    assertEquals(200, response.statusCode)
+    assertEquals("""{"flag":true}""", response.body)
+    assertEquals("\"v1\"", response.etag)
+    assertEquals(lastModified, response.lastModified)
+    assertFalse(response.notModified)
+    // Le intestazioni per nome senza badare alle maiuscole, con tutti i valori, senza la riga di stato.
+    assertEquals(listOf("\"v1\""), response.headers["etag"])
+    assertEquals(listOf("\"v1\""), response.headers["ETag"])
+    assertEquals(listOf("a", "b"), response.headers["x-doppia"])
+    assertTrue(response.headers.keys.none { it.isEmpty() })
+    val request = server.takeRequest(5, TimeUnit.SECONDS)!!
+    assertNull("niente validatori se non li passo", request.getHeader("If-None-Match"))
+    assertNull(request.getHeader("If-Modified-Since"))
+    assertEquals("application/json", request.getHeader("Accept"))
+    assertEquals(EngineHttp.DefaultUserAgent, request.getHeader("User-Agent"))
+    // Il corpo e le intestazioni (un Set-Cookie, un token) non finiscono in un log col toString.
+    assertFalse(response.toString().contains("flag"))
+  }
+
+  @Test fun `FW-10 get manda If-None-Match e If-Modified-Since e un 304 non lancia`() = runBlocking {
+    server.dispatcher = config()
+    val http = EngineHttp()
+    val url = server.url("/config.json").toString()
+    val byEtag = http.get(url, ifNoneMatch = "\"v1\"")
+    assertEquals(304, byEtag.statusCode)
+    assertTrue(byEtag.notModified)
+    assertNull("un 304 non ha corpo", byEtag.body)
+    assertEquals("\"v1\"", byEtag.etag)
+    assertEquals("\"v1\"", server.takeRequest(5, TimeUnit.SECONDS)!!.getHeader("If-None-Match"))
+
+    val byDate = http.get(url, ifModifiedSince = lastModified)
+    assertTrue(byDate.notModified)
+    assertNull(byDate.body)
+    assertEquals(lastModified, server.takeRequest(5, TimeUnit.SECONDS)!!.getHeader("If-Modified-Since"))
+
+    // Una versione vecchia: il server manda quella nuova, intera.
+    val changed = http.get(url, ifNoneMatch = "\"v0\"", ifModifiedSince = "Mon, 01 Jan 2024 00:00:00 GMT")
+    assertEquals(200, changed.statusCode)
+    assertFalse(changed.notModified)
+    assertEquals("""{"flag":true}""", changed.body)
+    val request = server.takeRequest(5, TimeUnit.SECONDS)!!
+    assertEquals("\"v0\"", request.getHeader("If-None-Match"))
+    assertEquals("Mon, 01 Jan 2024 00:00:00 GMT", request.getHeader("If-Modified-Since"))
+  }
+
+  @Test fun `FW-10 get i validatori passati vincono su quelli negli headers, e l'Accept dell'app resta`() = runBlocking {
+    server.dispatcher = config()
+    val headers = mapOf("if-none-match" to "\"vecchio\"", "IF-MODIFIED-SINCE" to "ieri", "Accept" to "text/plain", "X-App" to "1")
+    EngineHttp().get(server.url("/config.json").toString(), headers, ifNoneMatch = "\"v1\"", ifModifiedSince = lastModified)
+    val request = server.takeRequest(5, TimeUnit.SECONDS)!!
+    assertEquals(listOf("\"v1\""), request.headers.values("If-None-Match"))
+    assertEquals(listOf(lastModified), request.headers.values("If-Modified-Since"))
+    assertEquals(listOf("text/plain"), request.headers.values("Accept"))
+    assertEquals("1", request.getHeader("X-App"))
+  }
+
+  @Test fun `FW-10 get un errore lancia senza leggere il corpo, un corpo enorme si rifiuta`() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(404))
+    server.enqueue(
+      MockResponse().setResponseCode(500).setBody(Buffer().write(ByteArray(200 * 1024))).throttleBody(1024, 100, TimeUnit.MILLISECONDS),
+    )
+    server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(9 * 1024 * 1024) { 'a'.code.toByte() })))
+    val http = EngineHttp()
+    val missing = runCatching { http.get(server.url("/a.json").toString()) }.exceptionOrNull()
+    assertTrue("$missing", missing is IllegalStateException && missing.message!!.contains("404"))
+    val started = System.nanoTime()
+    val broken = runCatching { http.get(server.url("/b.json").toString()) }.exceptionOrNull()
+    assertTrue("$broken", broken is IllegalStateException)
+    assertTrue("il corpo dell'errore non si aspetta", (System.nanoTime() - started) / 1_000_000L < 5_000L)
+    val huge = runCatching { http.get(server.url("/c.json").toString()) }.exceptionOrNull()
+    assertTrue("un corpo di 9 MiB e' passato: $huge", huge is IllegalStateException)
+  }
+
+  @Test fun `FW-10 get segue i rinvii come download, e le credenziali non vanno a un altro host`() = runBlocking {
+    val cdn = MockWebServer().apply { start(InetAddress.getByName("127.0.0.1"), 0) }
+    try {
+      cdn.dispatcher = config()
+      server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+          "/vecchio.json" -> MockResponse().setResponseCode(301).setHeader("Location", "/config.json")
+          "/config.json" -> MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${cdn.port}/cdn/config.json")
+          else -> MockResponse().setResponseCode(404)
+        }
+      }
+      val response = EngineHttp().get(server.url("/vecchio.json").toString(), credentials, ifNoneMatch = "\"v1\"")
+      assertTrue("il 304 arriva anche dopo i rinvii", response.notModified)
+      val atCdn = cdn.takeRequest(5, TimeUnit.SECONDS)!!
+      assertNull("il CDN non deve vedere il token", atCdn.getHeader("Authorization"))
+      assertNull(atCdn.getHeader("Cookie"))
+      assertEquals("le altre intestazioni restano", "t1", atCdn.getHeader("X-Traccia"))
+      assertEquals("il validatore segue il rinvio", "\"v1\"", atCdn.getHeader("If-None-Match"))
+      // Sullo stesso server le credenziali restano.
+      assertEquals("token s3gr3to", server.takeRequest(5, TimeUnit.SECONDS)!!.getHeader("Authorization"))
+      assertEquals("token s3gr3to", server.takeRequest(5, TimeUnit.SECONDS)!!.getHeader("Authorization"))
+    } finally {
+      cdn.shutdown()
+    }
+  }
+
+  @Test fun `FW-10 get rifiuta un rinvio da https a http e uno senza Location`() = LocalTls.trusted {
+    runBlocking {
+      val plain = MockWebServer().apply { start(InetAddress.getByName("127.0.0.1"), 0) }
+      val secure = MockWebServer().apply {
+        useHttps(LocalTls.serverSockets, false)
+        start(InetAddress.getByName("localhost"), 0)
+      }
+      try {
+        plain.dispatcher = config()
+        secure.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+          override fun dispatch(request: RecordedRequest): MockResponse =
+            if (request.path == "/senza") MockResponse().setResponseCode(302)
+            else MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1:${plain.port}/config.json")
+        }
+        val downgrade = runCatching { EngineHttp().get("https://localhost:${secure.port}/config.json", credentials) }.exceptionOrNull()
+        assertTrue("il rinvio in chiaro e' stato seguito: $downgrade", downgrade is IllegalStateException)
+        assertEquals("il server in chiaro non va nemmeno toccato", 0, plain.requestCount)
+        val nowhere = runCatching { EngineHttp().get("https://localhost:${secure.port}/senza") }.exceptionOrNull()
+        assertTrue("$nowhere", nowhere is IllegalStateException && nowhere.message!!.contains("302"))
+      } finally {
+        plain.shutdown()
+        secure.shutdown()
+      }
+    }
+  }
+
+  @Test fun `FW-10 get legge un 204 come corpo vuoto, e readText resta com'era`() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(204))
+    server.enqueue(MockResponse().setBody("""{"versione":"1.0"}""").setHeader("ETag", "\"v9\""))
+    val empty = EngineHttp().get(server.url("/vuoto").toString())
+    assertEquals(204, empty.statusCode)
+    assertEquals("", empty.body)
+    assertNull(empty.etag)
+    assertNull(empty.lastModified)
+    assertFalse(empty.notModified)
+    assertEquals("""{"versione":"1.0"}""", EngineHttp().readText(server.url("/manifest.json").toString()))
+  }
+
+  /** FW-10 · Un finto per le prove dell'app: `get` e' `open` come `readText`, e la risposta si costruisce a mano. */
+  @Test fun `FW-10 get si ridefinisce in un finto senza rete`() = runBlocking {
+    val fake = object : EngineHttp() {
+      override suspend fun get(url: String, headers: Map<String, String>, ifNoneMatch: String?, ifModifiedSince: String?): EngineHttpResponse =
+        EngineHttpResponse(304, mapOf("ETag" to listOf("\"v1\"")), null, "\"v1\"", null, notModified = ifNoneMatch == "\"v1\"")
+    }
+    assertTrue(fake.get("https://example.org/config.json", ifNoneMatch = "\"v1\"").notModified)
+    assertEquals(0, server.requestCount)
   }
 }

@@ -134,10 +134,7 @@ object FluidOpenWith {
     mimeType: String?,
     title: CharSequence? = null,
     onNoOtherApp: () -> Unit = { showNoOtherApp(context) },
-  ): FluidOpenResult {
-    val chooser = chooserIntent(context, viewIntent(uri, mimeType, title), title) ?: return noOtherApp(onNoOtherApp)
-    return start(context, chooser, FluidOpenResult.Chooser, onNoOtherApp)
-  }
+  ): FluidOpenResult = launchChooser(context, viewIntent(uri, mimeType, title), title, onNoOtherApp, onBeforeLaunch = {})
 
   /**
    * **«Apri nell'app predefinita»** su [uri] ([defaultAppIntent]): mai questa app. Se nessun'altra app apre il file,
@@ -149,10 +146,40 @@ object FluidOpenWith {
     mimeType: String?,
     title: CharSequence? = null,
     onNoOtherApp: () -> Unit = { showNoOtherApp(context) },
+  ): FluidOpenResult =
+    launchInDefaultApp(context, viewIntent(uri, mimeType, title), title, onNoOtherApp, onBeforeLaunch = {})
+
+  /**
+   * R36 · CV-03b · «Apri nell'app predefinita» su [view] con **una risoluzione sola**: [defaultAppIntent] una volta, e
+   * quell'intent decide tutto. Nessun'altra app: [onNoOtherApp], [FluidOpenResult.NoOtherApp] e mai [onBeforeLaunch].
+   * Se no [onBeforeLaunch] subito prima di `startActivity`, e parte proprio l'intent risolto. Prima chi voleva l'hook
+   * (il foglio di condivisione) risolveva per decidere e poi questa funzione risolveva di nuovo per partire.
+   */
+  internal fun launchInDefaultApp(
+    context: Context,
+    view: Intent,
+    title: CharSequence?,
+    onNoOtherApp: () -> Unit,
+    onBeforeLaunch: () -> Unit,
   ): FluidOpenResult {
-    val intent = defaultAppIntent(context, viewIntent(uri, mimeType, title), title) ?: return noOtherApp(onNoOtherApp)
+    val intent = defaultAppIntent(context, view, title) ?: return noOtherApp(onNoOtherApp)
     val result = if (intent.action == Intent.ACTION_CHOOSER) FluidOpenResult.Chooser else FluidOpenResult.Opened
-    return start(context, intent, result, onNoOtherApp)
+    return start(context, intent, result, onNoOtherApp, onBeforeLaunch)
+  }
+
+  /**
+   * R36 · CV-03b · «Apri con…» su [view] con **una risoluzione sola**: [chooserIntent] una volta; nessun'altra app,
+   * [onNoOtherApp] e mai [onBeforeLaunch]; se no [onBeforeLaunch] subito prima di far partire quel selettore.
+   */
+  internal fun launchChooser(
+    context: Context,
+    view: Intent,
+    title: CharSequence?,
+    onNoOtherApp: () -> Unit,
+    onBeforeLaunch: () -> Unit,
+  ): FluidOpenResult {
+    val chooser = chooserIntent(context, view, title) ?: return noOtherApp(onNoOtherApp)
+    return start(context, chooser, FluidOpenResult.Chooser, onNoOtherApp, onBeforeLaunch)
   }
 
   /**
@@ -180,9 +207,17 @@ object FluidOpenWith {
     return FluidOpenResult.NoOtherApp
   }
 
-  private fun start(context: Context, intent: Intent, result: FluidOpenResult, onNoOtherApp: () -> Unit): FluidOpenResult {
+  private fun start(
+    context: Context,
+    intent: Intent,
+    result: FluidOpenResult,
+    onNoOtherApp: () -> Unit,
+    onBeforeLaunch: () -> Unit,
+  ): FluidOpenResult {
     // Fuori da un'attività (il contesto dell'applicazione) Android vuole un compito nuovo.
     if (context.findActivity() == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // CV-03b · L'hook (`FluidAppLock.allowLeaving()`) un attimo prima del vero passaggio a un'altra app, mai prima.
+    onBeforeLaunch()
     return try {
       context.startActivity(intent)
       result

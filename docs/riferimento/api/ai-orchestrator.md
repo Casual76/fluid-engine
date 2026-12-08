@@ -250,7 +250,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/tools/ToolCard.kt`
 
-- `data class ToolCard(val domain: String, val view: String, val version: Int, val fields: JsonObject, val open: String? = null)` — Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version]. [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista.
+- `data class ToolCard(val domain: String, val view: String, val version: Int, val fields: JsonObject, val open: String? = null)` — Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version]. [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista: `fluidtransit://stop/<hash>` per le partenze del bus; R36 (FW-05) `fluidweather://open/<id>[?placeId=<n>]` per le viste meteo; R36 (MG-09) `mycloudgallery://media/<id>` per la foto di MyCloud Gallery. Solo nella forma esatta, senza altro.
   - `fun validate(): Boolean` — Controlla forma, limiti e destinazione prima di mostrare la scheda.
   - `fun validated(): ToolCard?` — Restituisce la scheda valida da mostrare, con l'eventuale copertina fuori regola omessa.
 

@@ -51,6 +51,7 @@ contratto e il disegno stanno qui. Catalogo delle firme: [../api/condivisione.md
 | ricevere da un'altra app | `engine-share-in` ([../moduli/share-in.md](../moduli/share-in.md)) |
 | **non così**: `startActivity(Intent.createChooser(…))` da solo | niente anteprima, niente app Pampa, e i file di `SEND_MULTIPLE` partono senza permesso se manca il `ClipData` |
 | **non così**: lo screenshot di una vista | prende la barra, il vetro e cio' che c'e' dietro; l'immagine dell'engine e' la vista sola, a 1080 px |
+| sapere un istante prima che il foglio porti fuori dall'app (per `FluidAppLock.allowLeaving()`) | `FluidShareSheet(…, onBeforeExternalLaunch = { … })` e `FluidShareActions.openInDefaultApp(context, onBeforeExternalLaunch = { … })` (CV-03b, R36): solo verso un'altra app (destinazione, selettore, «Salva», stampa), mai per Copia, QR o opzioni. Il parametro non ha valore di serie: le chiamate di prima restano sulla firma della R35 |
 
 ## Il foglio: `FluidShareSheet`
 

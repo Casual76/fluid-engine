@@ -50,6 +50,9 @@ proprio margine.
 | una barra laterale chiamata a mano (anche su telefono) | `FluidSidebar` |
 | «Non così»: la barra dentro `Scaffold(bottomBar = …)` | lo `Scaffold` toglie spazio alla pagina; la barra deve galleggiare **sopra**, perché il contenuto le scorra sotto sfocato |
 | «Non così»: `FluidTabBar`, `FluidFoldingTabBar` + `FluidBarFold` | deprecate: sono `FluidFloatingTabBar` sotto un altro nome |
+| svuotare la query solo col tocco sulla ✕ del campo di ricerca | `FluidSearchSpec(…, onCloseClick = { … })` (M-144, R36): la tastiera che scende, Indietro e l'invio chiudono col solo `onActiveChange` |
+
+**R36 · Le scritte di `FluidTabRail` (PN-02c).** Una scritta di una parola che non sta nella sua larghezza nemmeno al pavimento del 100% di `FluidWordFit` («Registrazioni» al 200% in 76 dp) sta su una riga e finisce coi puntini invece di spezzarsi a metà; quelle di più parole vanno a capo come prima.
 
 ## Regole comuni
 

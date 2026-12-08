@@ -243,7 +243,8 @@ data class FluidSearchHit(
  * @property hits i risultati di questa pagina, dal piu' pertinente: al piu' [FluidSearchQuery.limit], dopo i primi
  *   [offset].
  * @property total quanti documenti corrispondono, filtri compresi (anche oltre [FluidSearchQuery.limit]): tutte le pagine
- *   insieme.
+ *   insieme. Sfogliando con `includeTotal = false`, indica quante righe sono state raggiunte, compresa l'eventuale
+ *   riga della pagina successiva (zero se la pagina e' vuota).
  * @property corrected la domanda corretta quando una parola non c'era e l'indice ne ha trovata una vicina: «riunione» per
  *   «riunone». La riga sopra i risultati dice «Risultati per riunione · cercato anche «riunone»».
  * @property tookMillis quanto e' durata, in millisecondi.

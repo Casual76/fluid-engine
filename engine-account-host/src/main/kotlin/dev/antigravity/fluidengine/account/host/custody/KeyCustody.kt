@@ -119,7 +119,7 @@ class KeyCustody private constructor(
   /** L'epoca con cui si scrive oggi. */
   val current: Int get() = cds.lastKey()
 
-  /** Le porte che questo telefono ha creato o aperto: se il server ne toglie una, se ne accorge. */
+  /** Le porte che questo telefono ha creato o aperto. */
   val knownDoors: Set<String> get() = known.toSet()
 
   internal fun cd(epoch: Int): ByteArray? = cds[epoch]?.copyOf()
@@ -226,7 +226,8 @@ class KeyCustody private constructor(
 
   /**
    * K8: il sigillo d'autenticità di ogni porta è fatto con la chiave dei dati, all'epoca di riferimento giusta: la
-   * radice, o l'ultimo «perso o rubato» (S11). Una porta che conoscevo e che manca è scoperta. Restituisce il riferimento.
+   * radice, o l'ultimo «perso o rubato» (S11). Controlla che la porta di questo dispositivo ci sia ancora e, R36, che a
+   * cifratura partita resti almeno una porta che non è di un dispositivo (K2).
    */
   fun verifyTags(view: KeysView): Int {
     val chain = view.epochs.filter { it.epoch >= root }
@@ -239,11 +240,15 @@ class KeyCustody private constructor(
         throw CustodyTamperedException("porta ${d.doorId}: sigillo d'autenticità falso (K8)")
       }
     }
-    // Le porte degli altri dispositivi se ne vanno da sole quando quel dispositivo esce: non sono un segnale. Il codice,
-    // le passkey e la porta di questo dispositivo, se spariscono, sì.
-    for (id in known) {
-      if (id.startsWith(DEVICE_PREFIX) && id != device?.doorId) continue
-      if (view.doors.none { it.doorId == id }) throw CustodyTamperedException("la porta $id è sparita")
+    // La revoca di un'altra sessione e la rimozione di una passkey o del recupero eliminano anche la relativa porta.
+    val own = device?.doorId
+    if (own != null && own in known && view.door(own) == null) {
+      throw CustodyTamperedException("la porta $own è sparita")
+    }
+    // R36 · K2 anche in lettura: a cifratura partita il server non toglie mai l'ultima porta fuori dai dispositivi
+    // (`last_door`). Senza, ruotare sigillerebbe l'epoca nuova solo per i telefoni e il codice non aprirebbe più niente.
+    if (view.epoch > 0 && view.doors.none { it.kind != DoorKind.DEVICE }) {
+      throw CustodyTamperedException("nessuna porta fuori dai dispositivi (K2)")
     }
     return reference
   }
@@ -276,9 +281,7 @@ class KeyCustody private constructor(
    * «Ricomincia» (`b\chiavi.md` § 5): una chiave nuova, un'epoca nuova di tipo `reset` che fa da radice, e le porte
    * nuove. Le epoche vecchie se ne vanno: i dati chiusi con quelle sono persi. Serve almeno una porta esterna (K2).
    */
-  fun reset(doors: List<DoorSecret>): Pending<ResetUpload> = startChain(accountId, current + 1, EpochKind.RESET, doors).let { (custody, doorsInfo) ->
-    Pending(ResetUpload(current + 1, doorsInfo), custody)
-  }
+  fun reset(doors: List<DoorSecret>): Pending<ResetUpload> = prepareReset(accountId, current + 1, doors)
 
   // --- Il passaggio fra telefoni (`b\chiavi.md` § 4.2) ------------------------------------------------------------
 
@@ -346,6 +349,11 @@ class KeyCustody private constructor(
     fun start(accountId: String, doors: List<DoorSecret>): Pending<FirstUpload> {
       val (custody, infos) = startChain(accountId, 1, EpochKind.FIRST, doors)
       return Pending(FirstUpload(infos, EpochUpload(1, EpochKind.FIRST, link = null, seals = emptyList())), custody)
+    }
+
+    internal fun prepareReset(accountId: String, epoch: Int, doors: List<DoorSecret>): Pending<ResetUpload> {
+      val (custody, infos) = startChain(accountId, epoch, EpochKind.RESET, doors)
+      return Pending(ResetUpload(epoch, infos), custody)
     }
 
     private fun startChain(accountId: String, epoch: Int, kind: EpochKind, doors: List<DoorSecret>): Pair<KeyCustody, List<DoorInfo>> {

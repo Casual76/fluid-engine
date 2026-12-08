@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.people
 
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
+import dev.antigravity.fluidengine.people.chat.PeopleChatMethods
 import dev.antigravity.fluidengine.people.client.EnvelopePriority
 import dev.antigravity.fluidengine.people.client.OutEnvelope
 import dev.antigravity.fluidengine.people.client.PeopleApi
@@ -24,6 +25,7 @@ import dev.antigravity.fluidengine.people.groups.GroupMarks
 import dev.antigravity.fluidengine.people.groups.GroupMessages
 import dev.antigravity.fluidengine.people.groups.GroupOut
 import java.io.IOException
+import java.util.WeakHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -226,6 +228,8 @@ class PeopleClient(
    * gli esiti delle buste che hanno un `mid`, prima che escano dalla coda in uscita. Lo collega lo Store.
    */
   @Volatile var chatDeliveries: ChatDeliveryListener? = null
+
+  internal val chatAttachments = WeakHashMap<PeopleChatMethods, PeopleChatMethods.Attachment>()
 
   /**
    * F8.126b · Il guardiano della coda della Chat, chiamato prima del primo svuotamento di ogni avvio ([ChatOutboxGuard]).

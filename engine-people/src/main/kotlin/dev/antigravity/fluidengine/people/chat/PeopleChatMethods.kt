@@ -29,10 +29,12 @@ import dev.antigravity.fluidengine.people.groups.GroupView
 import dev.antigravity.fluidengine.people.groups.PeopleGroups
 import dev.antigravity.fluidengine.people.store.ChatSinkResult
 import dev.antigravity.fluidengine.people.store.PeopleChatIds
+import dev.antigravity.fluidengine.people.store.PeopleChatSeals
+import dev.antigravity.fluidengine.people.store.PeopleChatSeals.SendCheck
 import dev.antigravity.fluidengine.people.store.PeopleChatSink
+import dev.antigravity.fluidengine.people.store.SealChatSink
 import java.io.IOException
-import java.util.Collections
-import java.util.WeakHashMap
+import java.lang.ref.WeakReference
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -85,7 +87,27 @@ data class PeopleChatOptions(
    * sua versione nuova (Passo 8): allora annuncia `chat.groups` e serve i metodi `chat.group.*`.
    */
   val groups: Boolean = false,
-)
+  val seals: Boolean = false,
+) {
+  // Le firme JVM originali (compresi i ponti dei parametri di default) sono usate dai client già compilati. R36: nascoste
+  // al sorgente con `DeprecationLevel.HIDDEN` invece dell'annotazione interna `LowPriorityInOverloadResolution`: il
+  // sorgente vede solo il costruttore e la `copy` con `seals`, i binari trovano ancora le firme a quattro argomenti.
+  @Deprecated("La firma della R35, per i binari già compilati: usa il costruttore con seals", level = DeprecationLevel.HIDDEN)
+  constructor(
+    contract: IntRange = 1..1,
+    types: IntRange = 1..1,
+    limits: PeopleChatLimits = PeopleChatLimits(),
+    groups: Boolean = false,
+  ) : this(contract, types, limits, groups, false)
+
+  @Deprecated("La firma della R35, per i binari già compilati: usa copy con seals", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    contract: IntRange = this.contract,
+    types: IntRange = this.types,
+    limits: PeopleChatLimits = this.limits,
+    groups: Boolean = this.groups,
+  ): PeopleChatOptions = PeopleChatOptions(contract, types, limits, groups, seals)
+}
 
 /**
  * F8.126 (M-20) · **Il gestore vero della Chat nello Store**: risponde ai metodi `chat.*` che il provider gli passa, con
@@ -107,8 +129,11 @@ data class PeopleChatOptions(
  * Annuncia la capacità `chat` e risponde a `chat.hello`, `chat.settings`, `chat.contacts`, `chat.pull`, `chat.ack`,
  * `chat.alert`, `chat.send`, `chat.read`, `chat.attach`, `chat.detach` e `chat.wipe.done`. F8.132 · Passo 5: con
  * l'interruttore locale acceso ([PeopleChatOptions.groups]) anche `chat.groups`, coi metodi `chat.group.*`, i gruppi in
- * `chat.contacts`, le voci `group` e i messaggi di gruppo (il motore dei gruppi si collega con [attachGroups]). Le altre
- * capacità figlie (file, «sta scrivendo», sigilli, copia della Chat) restano spente: sono di altre richieste.
+ * `chat.contacts`, le voci `group` e i messaggi di gruppo (il motore dei gruppi si collega con [attachGroups]). F8.115
+ * (M-41): con [PeopleChatOptions.seals] acceso anche `chat.seal`, coi metodi `chat.seal.*`, `sealed` in `chat.contacts`,
+ * gli invii chiusi col sigillo attivo (o `needs_word`, `not_ready`) e le voci `seal` nella coda di Mail (il rito della
+ * persona si collega con [attachSeals]). Le altre capacità figlie (file, «sta scrivendo», copia della Chat) restano
+ * spente: sono di altre richieste.
  *
  * F8.126b · **Le serrature**, sempre in quest'ordine: gli invii e le letture ([sendMutex]), poi il permesso
  * ([PeopleChatGrants.lock]), poi la serratura breve dello stato delle persone (dentro `PeopleClient`). Il gestore non
@@ -131,8 +156,11 @@ class PeopleChatMethods(
   private val probe: PeopleChatProbe = PeopleChatProbe.None,
 ) : AccountChatMethods {
 
-  override val capabilities: Set<String> =
-    if (options.groups) setOf(AccountChatCapabilities.CHAT, AccountChatCapabilities.GROUPS) else setOf(AccountChatCapabilities.CHAT)
+  override val capabilities: Set<String> = buildSet {
+    add(AccountChatCapabilities.CHAT)
+    if (options.groups) add(AccountChatCapabilities.GROUPS)
+    if (options.seals) add(AccountChatCapabilities.SEAL)
+  }
 
   // ── La memoria: si perde quando lo Store riparte ────────────────────────────────────────────────────────────────
   @Volatile private var attachedUntil = 0L
@@ -186,6 +214,7 @@ class PeopleChatMethods(
       ChatWire.WIPE_DONE, ChatWire.CHAT_WIPE_DONE -> wipeDone(r)
       in SERVED -> call(caller, method, r)
       in GROUP_METHODS -> if (options.groups) call(caller, method, r) else refuse("unknown_method")
+      in SEAL_METHODS -> if (options.seals) call(caller, method, r) else refuse("unknown_method")
       else -> refuse("unknown_method")
     }
   }
@@ -211,7 +240,10 @@ class PeopleChatMethods(
       when (method) {
         ChatWire.SETTINGS -> settings(ctx, r)
         ChatWire.CONTACTS -> contacts(ctx, r)
-        ChatWire.PULL -> pull(ctx, r)
+        ChatWire.PULL -> {
+          sealsOf(ctx.people)?.let { deliverSealNotices(ctx.people, it) }
+          pull(ctx, r)
+        }
         ChatWire.ACK -> ack(ctx, r)
         ChatWire.ALERT -> alert(ctx, r)
         ChatWire.SEND -> send(ctx, r)
@@ -225,6 +257,7 @@ class PeopleChatMethods(
         ChatWire.GROUP_PENDING -> groupPending(ctx, r)
         ChatWire.GROUP_APPROVE, ChatWire.GROUP_REMOVE, ChatWire.GROUP_ADMIN, ChatWire.GROUP_PROTECT, ChatWire.GROUP_RENAME -> groupChange(ctx, method, r)
         ChatWire.GROUP_LEAVE -> groupLeave(ctx, r)
+        in SEAL_METHODS -> sealCall(ctx, method, r)
         else -> throw Refused("unknown_method")
       }
     } catch (x: Refused) {
@@ -298,7 +331,7 @@ class PeopleChatMethods(
     } catch (_: Exception) {
       throw StaleAtExit()
     }
-    if (persona != ctx.persona) throw StaleAtExit()
+    if (people !== ctx.people || persona != ctx.persona) throw StaleAtExit()
     val grant = grants.current(s.who, ctx.caller, host.installedAt(ctx.caller), persona)
     if (!grant.granted || grant.g != ctx.g) throw StaleAtExit()
     if (!archive.isOpen(ctx.book)) throw StaleAtExit()
@@ -528,8 +561,7 @@ class PeopleChatMethods(
     put("mineral", PampaBase64.encode(c.card.mineral))
     put("verified", people.isVerified(c.code))
     put("blockedByMe", c.card.mailbox in blocked)
-    // I sigilli (M-41) sono spenti: nessuna conversazione è sigillata.
-    put("sealed", false)
+    put("sealed", sealsOf(people)?.stateOf(ids.directCid(c.card.root)) == PeopleChatSeals.ACTIVE)
   }
 
   /**
@@ -672,7 +704,19 @@ class PeopleChatMethods(
     for (k in r.keys) if (k !in SEND_FIELDS) throw Refused("unsupported")
     if (!ChatTypes.isMid(mid)) throw Refused("bad_request")
     val hash = PampaBase64.encode(PampaCrypto.sha256("$cid|${canonical(body)}".toByteArray()))
-    return sendMutex.withLock { sendLocked(ctx, cid, mid, body, hash) }
+    val reply = sendMutex.withLock { sendLocked(ctx, cid, mid, body, hash) }
+    sealsOf(ctx.people)?.let {
+      try {
+        deliverSealNotices(ctx.people, it)
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Exception) {
+        // R36 · L'invio è già in coda: una voce che non si conferma (il file del rito che non si scrive, anche
+        // `PersonLockedException`) non lo fa fallire. La voce resta nel file del rito e si riprova al prossimo pull.
+      }
+      it.flushAfterChat()
+    }
+    return reply
   }
 
   private suspend fun sendLocked(ctx: Ctx, cid: String, mid: String, body: JsonObject, hash: String): JsonObject {
@@ -692,19 +736,38 @@ class PeopleChatMethods(
     }
     val contact = conversation(ctx.people.snapshot(), ids, cid)
     val out = outgoing(ctx.people, ids, contact, body)
+    val seals = if (options.seals) sealsOf(ctx.people) ?: throw Refused("unavailable") else null
+    var preparedFor: SendCheck = SendCheck.Open
     val stage = { r: ChatSend ->
-      try {
-        listOf(ctx.people.stageChat(contact.code, out.payload(r.mid, r.at), r.mid))
-      } catch (_: ChatTooLarge) {
-        throw Refused("too_large")
+      guarded(ctx) {
+        try {
+          preparedFor = seals?.sendCheck(cid) ?: SendCheck.Open
+          val inner = out.payload(r.mid, r.at)
+          val payload = when (preparedFor) {
+            SendCheck.Open -> inner
+            is SendCheck.Sealed -> requireNotNull(seals).sealOutgoing(cid, inner)
+            SendCheck.NeedsWord -> throw Refused("needs_word")
+            SendCheck.Waiting -> throw Refused("not_ready")
+          }
+          listOf(ctx.people.stageChat(contact.code, payload, r.mid))
+        } catch (_: ChatTooLarge) {
+          throw Refused("too_large")
+        } catch (e: PeopleChatSeals.Refused) {
+          throw Refused(e.reason)
+        }
+      }
+    }
+    val validate = {
+      if (seals != null && (sealsOf(ctx.people) !== seals || seals.sendCheck(cid) != preparedFor)) {
+        throw Refused("not_ready")
       }
     }
     return if (row == null) {
       val fresh = ChatSend(mid, cid, contact.card.mailbox, hash, host.now())
-      queue(ctx, fresh, { stage(fresh) }, prepare = { b.sends[mid] = fresh }, undo = { b.sends.remove(mid) })
+      queue(ctx, fresh, { stage(fresh) }, prepare = { b.sends[mid] = fresh }, undo = { b.sends.remove(mid) }, validate = validate)
     } else {
       val undo = grants.lock.withLock { row.snapshot() }
-      queue(ctx, row, { stage(row) }, prepare = { row.reopen() }, undo = undo)
+      queue(ctx, row, { stage(row) }, prepare = { row.reopen() }, undo = undo, validate = validate)
     }
   }
 
@@ -736,7 +799,10 @@ class PeopleChatMethods(
    * vada storta prima (un permesso cambiato, un salvataggio che non riesce, una chiamata interrotta), la pulizia gira
    * comunque ([NonCancellable]): la busta provvisoria se ne va e [undo] rimette la riga com'era.
    */
-  private suspend fun queue(ctx: Ctx, row: ChatSend, stage: () -> List<String>, prepare: () -> Unit, undo: () -> Unit): JsonObject {
+  private suspend fun queue(
+    ctx: Ctx, row: ChatSend, stage: () -> List<String>, prepare: () -> Unit, undo: () -> Unit,
+    validate: () -> Unit = {},
+  ): JsonObject {
     val b = ctx.book
     guarded(ctx) {
       prepare()
@@ -750,6 +816,7 @@ class PeopleChatMethods(
       staged += stage()
       probe.at(ctx.method, PeopleChatPoint.SEND_OUTBOX)
       exit(ctx) {
+        validate()
         row.stage = ChatSend.QUEUED
         // F8.132 · Un gruppo: lo stato si rifà dai destinatari (senza nessun altro nel gruppo è subito `sent`).
         if (row.group) row.settleGroup(host.now())
@@ -974,9 +1041,33 @@ class PeopleChatMethods(
    *   un'altra app; una richiesta; una verifica): Mail rilegge `chat.contacts` col suo `since`.
    */
   fun attach(people: PeopleClient) {
-    people.chatDeliveries = deliveries(people)
-    people.peopleChanged = { peopleChanged(people) }
-    people.chatGuard = ChatOutboxGuard { p -> sendMutex.withLock { reconcileLocked(p, again = true) } }
+    grants.lock.withLock {
+      synchronized(people.chatAttachments) {
+        val attached = people.chatAttachments.getOrPut(this) { Attachment() }
+        val delivery = deliveries(people)
+        val changed = { peopleChanged(people) }
+        val guard = ChatOutboxGuard { p -> sendMutex.withLock { reconcileLocked(p, again = true) } }
+        attached.delivery = delivery
+        attached.changed = changed
+        attached.guard = guard
+        people.chatDeliveries = delivery
+        people.peopleChanged = changed
+        people.chatGuard = guard
+      }
+    }
+  }
+
+  /** Stacca i motori e i callback installati su questo cliente. */
+  fun detach(people: PeopleClient) {
+    grants.lock.withLock {
+      synchronized(people.chatAttachments) {
+        val attached = people.chatAttachments.remove(this) ?: return
+        attached.seals?.archiveNotices = null
+        if (people.chatDeliveries === attached.delivery) people.chatDeliveries = null
+        if (people.peopleChanged === attached.changed) people.peopleChanged = null
+        if (people.chatGuard === attached.guard) people.chatGuard = null
+      }
+    }
   }
 
   private fun peopleChanged(people: PeopleClient) {
@@ -1150,23 +1241,38 @@ class PeopleChatMethods(
    *   visibile con `minStore`, in silenzio (la notifica «Aggiorna» resta dello Store).
    *
    * F8.126b · Ogni cosa ridà com'è andata ([ChatSinkResult]): con il telefono bloccato, l'account o la persona non pronti
-   * o un archivio che non si salva è [ChatSinkResult.NOT_READY], e la cosa resta da smistare. Gruppi (M-26), file (M-25)
-   * e il seme dei sigilli (M-41) restano fuori (`domande.md`).
+   * o un archivio che non si salva è [ChatSinkResult.NOT_READY], e la cosa resta da smistare.
+   *
+   * F8.132 · Con [PeopleChatOptions.groups] entrano anche i `messaggio` dei gruppi (M-26) di cui sono membro: tenuti da
+   * parte se sono tolto da confermare, [ChatSinkResult.NOT_READY] durante una ripresa. F8.115 · Con
+   * [PeopleChatOptions.seals] i `messaggio`, i `sigillato` e le buste del rito passano prima dal rito della persona
+   * (M-41, [attachSeals]): le sue voci `seal` entrano nella coda, un messaggio in chiaro dove la chat è sigillata porta
+   * `unsealed` («arrivato senza sigillo»), un `sigillato` va a Mail chiuso, e dopo lo smistamento le buste del rito
+   * partono ([SealChatSink.flushSeals]). Restano fuori i file (M-25) e il seme dei sigilli (`domande.md`).
    */
-  fun sink(people: PeopleClient): PeopleChatSink = object : PeopleChatSink {
+  fun sink(people: PeopleClient): PeopleChatSink = object : SealChatSink {
+    override val sealsEnabled: Boolean get() = options.seals
     override fun message(event: PeopleEvent.Message): ChatSinkResult = receive(people, event)
     override fun mine(event: PeopleEvent): ChatSinkResult = receiveMine(people, event)
+    override suspend fun flushSeals() {
+      sealsOf(people)?.flushAfterChat()
+    }
   }
 
   private fun receive(people: PeopleClient, e: PeopleEvent.Message): ChatSinkResult {
     if (e.group != null) return receiveGroup(people, e)
-    val contact = people.contact(e.code)?.takeIf { it.accepted } ?: return ChatSinkResult.SKIPPED
+    val contact = people.contact(e.code)?.takeIf { it.accepted && it.card.mailbox == e.from } ?: return ChatSinkResult.SKIPPED
     val p = e.payload
-    return when (val type = ChatTypes.typeOf(p)) {
-      ChatTypes.MESSAGGIO -> {
-        if (ChatTypes.problem(p) != null) return ChatSinkResult.SKIPPED
+    val type = ChatTypes.typeOf(p)
+    val unsealed = if (options.seals && (type == ChatTypes.MESSAGGIO || type in ChatTypes.SEAL_TYPES)) {
+      receiveSeal(people, e) ?: return ChatSinkResult.NOT_READY
+    } else false
+    return when (type) {
+      ChatTypes.MESSAGGIO, ChatTypes.SIGILLATO -> {
+        if (ChatTypes.problem(p, seals = options.seals) != null) return ChatSinkResult.SKIPPED
         arrive(people, e.envelope, still = { st -> stillThere(st, contact) }) { ids, _, _ ->
-          Arrival(ids.directCid(contact.card.root), ChatWire.Kind.MESSAGE, true, copy(people, contact, p, ids.pid(contact.card.root)), p.long("at"))
+          val fields = copy(people, contact, p, ids.pid(contact.card.root), unsealed)
+          Arrival(ids.directCid(contact.card.root), ChatWire.Kind.MESSAGE, true, fields, p.long("at"))
         }
       }
       ChatTypes.LETTA -> {
@@ -1212,11 +1318,18 @@ class PeopleChatMethods(
     is PeopleEvent.MyCopy -> {
       val contact = byMailbox(people, e.to)
       val mid = ChatTypes.midOf(e.payload)
-      if (e.group != null || ChatTypes.typeOf(e.payload) != ChatTypes.MESSAGGIO || ChatTypes.problem(e.payload) != null || contact == null || mid == null) {
+      val type = ChatTypes.typeOf(e.payload)
+      if (e.group != null || contact == null || mid == null || ChatTypes.problem(e.payload, seals = options.seals) != null) {
         ChatSinkResult.SKIPPED
       } else {
-        arrive(people, "copia|${e.to}|$mid") { ids, _, _ ->
-          Arrival(ids.directCid(contact.card.root), ChatWire.Kind.MESSAGE, false, copy(people, contact, e.payload, ChatRef.ME), e.payload.long("at"))
+        val unsealed = if (options.seals && (type == ChatTypes.MESSAGGIO || type in ChatTypes.SEAL_TYPES)) receiveSeal(people, e) else false
+        when {
+          unsealed == null -> ChatSinkResult.NOT_READY
+          type == ChatTypes.MESSAGGIO || type == ChatTypes.SIGILLATO -> arrive(people, "copia|${e.to}|$mid") { ids, _, _ ->
+            val fields = copy(people, contact, e.payload, ChatRef.ME, unsealed)
+            Arrival(ids.directCid(contact.card.root), ChatWire.Kind.MESSAGE, false, fields, e.payload.long("at"))
+          }
+          else -> ChatSinkResult.SKIPPED
         }
       }
     }
@@ -1334,12 +1447,23 @@ class PeopleChatMethods(
    * nessuno dei due resta fuori, col solo `mid`: Mail lo vuole così) e `seal` (solo `k`, e solo un sigillo che Mail sa
    * disegnare). Niente caselle, fili o id di buste. Il seme del sigillo (`seed`) aspetta la sua formula (`domande.md`).
    */
-  private fun copy(people: PeopleClient, contact: Contact, p: JsonObject, from: String): JsonObject {
+  private fun copy(people: PeopleClient, contact: Contact, p: JsonObject, from: String, unsealed: Boolean = false): JsonObject {
+    if (ChatTypes.typeOf(p) == ChatTypes.SIGILLATO) return buildJsonObject {
+      put("mid", ChatTypes.midOf(p)!!)
+      put("from", from)
+      putJsonObject("body") {
+        put("t", ChatWire.Body.SEALED)
+        put("s", p.str("s")!!)
+        put("k", p.str("k")!!)
+        put("c", p.str("c")!!)
+      }
+    }
     val pid = PeopleChatIds(people).pid(contact.card.root)
     val me = people.identity().mailbox
     return buildJsonObject {
       put("mid", ChatTypes.midOf(p)!!)
       put("from", from)
+      if (unsealed) put("unsealed", true)
       putJsonObject("body") {
         put("t", ChatWire.Body.TEXT)
         put("text", p.str("text")!!)
@@ -1498,20 +1622,101 @@ class PeopleChatMethods(
   // I gruppi (capacità `chat.groups`, M-26) · F8.132 Passo 5
   // ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-  /** Il motore dei gruppi di ogni cliente delle persone ([attachGroups]). */
-  private val groupEngines: MutableMap<PeopleClient, PeopleGroups> = Collections.synchronizedMap(WeakHashMap())
+  // L'attachment appartiene al cliente. Il gestore non tiene vivo un cliente che lo Store ha già sostituito.
+  internal class Attachment(
+    var groups: PeopleGroups? = null,
+    var seals: PeopleChatSeals? = null,
+    var delivery: ChatDeliveryListener? = null,
+    var changed: (() -> Unit)? = null,
+    var guard: ChatOutboxGuard? = null,
+  )
 
-  /**
-   * F8.132 · Passo 5 · **Collega il motore dei gruppi** [groups] al cliente [people] (lo Store li crea insieme, e chiama
-   * anche [attach]). Senza, o con l'interruttore spento ([PeopleChatOptions.groups]), i metodi `chat.group.*` sono
-   * `unavailable` e i messaggi di gruppo restano fuori dalla coda di Mail. Dopo ogni giro del motore (le note ritirate,
-   * i gesti, le letture della fila) lo Store chiama [groupsChanged].
-   */
+  /** Collega il motore dei gruppi usato con [PeopleChatOptions.groups]. */
   fun attachGroups(people: PeopleClient, groups: PeopleGroups) {
-    groupEngines[people] = groups
+    synchronized(people.chatAttachments) {
+      people.chatAttachments.getOrPut(this) { Attachment() }.groups = groups
+    }
   }
 
-  private fun groupsOf(people: PeopleClient): PeopleGroups? = if (options.groups) groupEngines[people] else null
+  /** Collega i sigilli della persona. Il cliente deve ricevere queste buste mediante PeopleConfig.chatSeals. */
+  fun attachSeals(people: PeopleClient, seals: PeopleChatSeals) {
+    grants.lock.withLock {
+      synchronized(people.chatAttachments) {
+        val attached = people.chatAttachments.getOrPut(this) { Attachment() }
+        attached.seals?.archiveNotices = null
+        attached.seals = seals
+        if (options.seals) {
+          val handler = WeakReference(this)
+          seals.archiveNotices = { handler.get()?.deliverSealNotices(people, seals) }
+        }
+      }
+    }
+  }
+
+  private fun groupsOf(people: PeopleClient): PeopleGroups? = if (options.groups) {
+    synchronized(people.chatAttachments) { people.chatAttachments[this]?.groups }
+  } else null
+
+  private fun sealsOf(people: PeopleClient): PeopleChatSeals? = if (options.seals) {
+    synchronized(people.chatAttachments) { people.chatAttachments[this]?.seals }
+  } else null
+
+  private suspend fun sealCall(ctx: Ctx, method: String, r: JsonObject): JsonObject {
+    val seals = guarded(ctx) { sealsOf(ctx.people) ?: throw Refused("unavailable") }
+    val access = object : PeopleChatSeals.Access {
+      override fun <T> guarded(atExit: Boolean, block: () -> T): T {
+        val checkAttachment = {
+          if (sealsOf(ctx.people) !== seals) throw StaleAtExit()
+          block()
+        }
+        return if (atExit) exit(ctx, checkAttachment) else this@PeopleChatMethods.guarded(ctx, checkAttachment)
+      }
+    }
+    val response = seals.handle(method, r, access)
+    deliverSealNotices(ctx.people, seals)
+    return access.guarded(false) {
+      if ((response["ok"] as? JsonPrimitive)?.booleanOrNull != true) throw Refused(response.str("reason") ?: "unavailable")
+      JsonObject(response - "ok")
+    }
+  }
+
+  private fun receiveSeal(people: PeopleClient, event: PeopleEvent): Boolean? {
+    val (seals, unsealed) = grants.lock.withLock {
+      if (bookFor(people) == null) return null
+      val engine = sealsOf(people) ?: return null
+      engine to engine.receiveLocally(event)
+    }
+    return unsealed.takeIf { deliverSealNotices(people, seals) }
+  }
+
+  private fun deliverSealNotices(people: PeopleClient, seals: PeopleChatSeals): Boolean {
+    for ((id, n) in seals.pendingNotices()) {
+      val result = arrive(people, "seal|$id") { _, _, _ ->
+        if (sealsOf(people) !== seals) throw IOException("motore dei sigilli staccato")
+        Arrival(n.cid, ChatWire.Kind.SEAL, n.notify, buildJsonObject {
+          put("event", n.event)
+          if (n.s.isNotEmpty()) put("s", n.s)
+          n.sd?.let { put("sd", it) }
+        }, null)
+      }
+      if (result == ChatSinkResult.NOT_READY) return false
+      grants.lock.withLock {
+        if (sealsOf(people) !== seals) return false
+        // R36 · rev-r36-a-opus-01 · La voce è già nella coda di Mail: se la sua conferma non si scrive (il file del rito
+        // con la classe della persona chiusa, `PersonLockedException`) non è un fallimento di chi ha chiamato (`chat.send`,
+        // un'operazione `seal.*` già salvata, la ricezione): la voce resta da confermare e si riprova al prossimo pull,
+        // dove la coda di Mail scarta il doppione. Come `flushAfterChat`, l'annullo della coroutine passa sempre.
+        try {
+          seals.acknowledgeNotice(id)
+        } catch (c: CancellationException) {
+          throw c
+        } catch (_: Exception) {
+          return false
+        }
+      }
+    }
+    return true
+  }
 
   private fun engine(ctx: Ctx): PeopleGroups = groupsOf(ctx.people) ?: throw Refused("unavailable")
 
@@ -2288,6 +2493,8 @@ class PeopleChatMethods(
     )
 
     /** I campi che il contratto elenca per `chat.send`, per il corpo e per la citazione (§ 1.5): altri sono `unsupported`. */
+    private val SEAL_METHODS = setOf(ChatWire.SEAL_BEGIN, ChatWire.SEAL_ENTER, ChatWire.SEAL_OPEN, ChatWire.SEAL_FORGET, ChatWire.SEAL_REMOVE)
+
     private val SEND_FIELDS = setOf("cid", "mid", "body", "g")
     private val BODY_FIELDS = setOf("text", "re", "seal")
     private val QUOTE_FIELDS = setOf("mid", "from")

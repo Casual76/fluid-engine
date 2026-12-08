@@ -6,6 +6,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.util.Log
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -14,7 +15,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,9 +27,15 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
 
 // R4 (review R4, W3 opus difetto 3, R3-M1) · Come appare una foto che si sta consegnando nel pannello degli allegati.
 // Prima: il velo grigio del «tetto raggiunto» sopra la foto appena toccata e una rotella grigia senza fondo, che sulle
@@ -113,12 +119,37 @@ internal object FluidDeliveryLookProfile {
  */
 @Stable
 internal class FluidDelivery {
+  private val changeVersion = AtomicLong(0L)
+  private val wakeup = Channel<Unit>(Channel.CONFLATED)
+  private var steppedVersion = -1L
+
+  private fun signalChange() {
+    changeVersion.incrementAndGet()
+    wakeup.trySend(Unit)
+  }
+
   /** L'ultimo avanzamento detto dalla sorgente, NaN quando il totale non si sa. */
   @Volatile
-  var progress: Float = Float.NaN
+  private var _progress: Float = Float.NaN
+  var progress: Float
+    get() = _progress
+    set(value) {
+      if (_progress.toBits() != value.toBits()) {
+        _progress = value
+        signalChange()
+      }
+    }
 
   /** La consegna è finita (consegnata, rifiutata o caduta). */
-  var finished: Boolean by mutableStateOf(false)
+  private var _finished: Boolean by mutableStateOf(false)
+  var finished: Boolean
+    get() = _finished
+    set(value) {
+      if (_finished != value) {
+        _finished = value
+        signalChange()
+      }
+    }
 
   /** La foto è arrivata fra gli allegati: alla fine la barra si riempie. */
   var delivered: Boolean = false
@@ -153,19 +184,57 @@ internal class FluidDelivery {
   private var barAlphaAtOut = 0f
   private var smoothed = 0f
 
+  /** Vero con «Riduci movimento» quando entrata e avanzamento si sono assestati e non serve girare a vuoto. */
+  @Volatile
+  internal var settled: Boolean = false
+    private set
+
   /** Vero se è cominciato l'aspetto della consegna (passata l'attesa). */
   val visible: Boolean get() = shown
+
+  /** Sveglia il loop sospeso (es. quando «Riduci movimento» viene spento a consegna in corso). */
+  internal fun wake() {
+    settled = false
+    signalChange()
+  }
+
+  /** Sospende finché [progress], [finished] o «Riduci movimento» non cambiano, evitando frame a vuoto a 120 Hz. */
+  internal suspend fun awaitChange() {
+    while (settled && !finished && changeVersion.get() == steppedVersion) {
+      wakeup.receive()
+    }
+    // Dopo la pausa il primo fotogramma non deve avere un dt pari alla durata della sospensione.
+    last = -1L
+  }
+
+  /** Attende la conclusione della consegna senza chiedere fotogrammi (usato quando i test disattivano le animazioni infinite). */
+  internal suspend fun awaitFinished() {
+    while (!finished) {
+      wakeup.receive()
+    }
+  }
+
+  /** Porta lo stato alla fine immediata senza animazione d'uscita. */
+  internal fun finishImmediately() {
+    settled = false
+    reveal = 1f
+    barAlpha = 0f
+    segment = Float.NaN
+    if (delivered) bar = 1f
+  }
 
   /**
    * Un passo dell'orologio, al fotogramma [now] (nanosecondi). Falso quando non c'è più niente da disegnare: la consegna
    * è finita e il rumore se n'è andato (o non è mai cominciato, per una consegna svelta).
    */
   fun step(now: Long, reduced: Boolean): Boolean {
+    steppedVersion = changeVersion.get()
     if (start < 0) start = now
     val dt = if (last < 0) 0f else (now - last) / 1e9f
     last = now
     val p = FluidDeliveryLookProfile
     if (finished && outStart < 0) {
+      settled = false
       if (!shown) return false
       outStart = now
       revealAtOut = reveal
@@ -174,6 +243,7 @@ internal class FluidDelivery {
       barAlphaAtOut = barAlpha
     }
     if (outStart >= 0) {
+      settled = false
       val v = (now - outStart) / 1e6f
       val k = (v / p.OutMillis).coerceIn(0f, 1f)
       reveal = lerp(revealAtOut, 1f, FluidMotion.EaseOut.transform(k))
@@ -185,14 +255,17 @@ internal class FluidDelivery {
         barAlpha = barAlphaAtOut * (1f - FluidMotion.EaseOut.transform(fade))
       } else {
         // Non è arrivata: la barra se ne va com'è.
-        if (!segmentAtOut.isNaN()) segment = travel((now - start) / 1e6f - p.GraceMillis)
+        if (!segmentAtOut.isNaN()) segment = if (reduced) segmentAtOut else travel((now - start) / 1e6f - p.GraceMillis)
         barAlpha = barAlphaAtOut * (1f - FluidMotion.EaseOut.transform(k))
       }
       if (!reduced) seed = floor((now - start) / 1e9f * p.BoilHz)
       return k < 1f
     }
     val t = (now - start) / 1e6f
-    if (t < p.GraceMillis) return true
+    if (t < p.GraceMillis) {
+      settled = false
+      return true
+    }
     shown = true
     val u = t - p.GraceMillis
     val enter = FluidMotion.EaseOut.transform((u / p.InMillis).coerceIn(0f, 1f))
@@ -200,6 +273,10 @@ internal class FluidDelivery {
     val known = fraction.isFinite()
     if (known) {
       smoothed += (fraction - smoothed) * (1f - exp(-dt / p.ProgressSmoothingSeconds))
+    }
+    val settledNow = reduced && !finished && enter >= 1f && (!known || abs(fraction - smoothed) < 0.001f)
+    if (settledNow && known) {
+      smoothed = fraction
     }
     val target = when {
       reduced -> p.ReducedReveal + (1f - p.ReducedReveal) * (if (known) p.ProgressReach * smoothed else 0f)
@@ -212,10 +289,11 @@ internal class FluidDelivery {
       segment = Float.NaN
       bar = smoothed
     } else {
-      segment = travel(u)
+      segment = if (reduced) (1f - p.SegmentShare) / 2f else travel(u)
       bar = 0f
     }
     seed = if (reduced) 0f else floor(u / 1000f * p.BoilHz)
+    settled = settledNow
     return true
   }
 
@@ -238,9 +316,34 @@ internal class FluidDelivery {
 internal fun FluidDeliveryClock(delivery: FluidDelivery, reduced: Boolean, onDone: () -> Unit) {
   val reducedNow by rememberUpdatedState(reduced)
   val done by rememberUpdatedState(onDone)
+  LaunchedEffect(delivery, reduced) {
+    if (!reduced) delivery.wake()
+  }
   LaunchedEffect(delivery) {
-    while (withFrameNanos { now -> delivery.step(now, reducedNow) }) Unit
+    val ranToEnd = try {
+      runDeliveryClockLoop(delivery) { reducedNow }
+      true
+    } catch (e: CancellationException) {
+      // MG-07 · Nei test UI con autoAdvance=true, InfiniteAnimationPolicy cancella withInfiniteAnimationFrameNanos
+      // senza cancellare il Job della composizione: restiamo idle fino a finished e chiamiamo comunque onDone.
+      if (!coroutineContext.isActive) throw e
+      false
+    }
+    if (!ranToEnd) {
+      delivery.awaitFinished()
+      delivery.finishImmediately()
+    }
     done()
+  }
+}
+
+internal suspend fun runDeliveryClockLoop(delivery: FluidDelivery, reduced: () -> Boolean) {
+  while (true) {
+    val more = withInfiniteAnimationFrameNanos { now -> delivery.step(now, reduced()) }
+    if (!more) break
+    if (reduced() && delivery.settled) {
+      delivery.awaitChange()
+    }
   }
 }
 

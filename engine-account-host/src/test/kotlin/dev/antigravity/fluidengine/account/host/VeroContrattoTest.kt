@@ -22,6 +22,12 @@ class VeroBaseTest : ChatBaseContract() {
   @get:Rule val tmp = TemporaryFolder()
 
   override fun harness() = VeroChatHarness(tmp.root)
+
+  @org.junit.Test fun wipeDoneReachesTheRealHandler() = kotlinx.coroutines.runBlocking {
+    harness().use { h ->
+      org.junit.Assert.assertTrue(h.chats.wipeDone("ordine") is dev.antigravity.fluidengine.account.chat.ChatResult.Ok<*>)
+    }
+  }
 }
 
 @RunWith(RobolectricTestRunner::class)

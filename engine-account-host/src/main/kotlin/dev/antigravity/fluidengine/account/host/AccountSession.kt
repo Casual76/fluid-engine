@@ -133,6 +133,17 @@ class AccountSession(
     notify(listOf("state"))
   }
 
+  /** Salva il nuovo nome del profilo nella sessione corrente e lo pubblica alle app. */
+  fun updateDisplayName(displayName: String) {
+    synchronized(lock) {
+      val s = sessions.load() ?: return
+      if (s.displayName == displayName) return
+      sessions.save(StoredSession(s.accountId, s.deviceId, s.refreshToken, s.kind, displayName, s.storePackage))
+      _state.value = HostSession.SignedIn(s.accountId, s.deviceId, displayName, s.kind)
+    }
+    notify(listOf("state"))
+  }
+
   /** Il campo `device` delle richieste d'ingresso: nome, pacchetto dello Store, e la pubblica della chiave del dispositivo. */
   fun deviceField(name: String, storePackage: String, osApi: Int?, storeVersion: String): JsonObject = buildJsonObject {
     put("name", name)

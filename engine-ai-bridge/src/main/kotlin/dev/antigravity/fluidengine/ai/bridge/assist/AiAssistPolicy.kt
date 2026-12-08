@@ -8,7 +8,8 @@ package dev.antigravity.fluidengine.ai.bridge.assist
  *
  * La tabella di serie ([DEFAULT]) e' una scelta di prodotto (domanda 2 di F9.1): le app con testo dell'utente
  * (ClasseViva, Pampa Notes, Pampa Mail) hanno tutti gli ambiti, le altre rispondono e usano i loro tool. F8.123 (M-15):
- * Pampa Mail anche [ScopeFile].
+ * Pampa Mail anche [ScopeFile]. R36: Pampa Notes anche [ScopeFile] (PN-03); Fluid Weather anche [ScopeChat] (FW-07),
+ * senza [Entry.requiresHistory], cosi' le sue domande della 3 restano.
  * La forma canonica per un ospite che usa la tabella e i firmatari di serie e' `AiAssistPolicy(devBuild = ...)`.
  *
  * F8.63 (K-03): **Fluid Keyboard** ([KeyboardPackage]) con gli ambiti della tastiera: domande, strumenti di scrittura,
@@ -112,7 +113,10 @@ class AiAssistPolicy(
      */
     const val ScopeDictate = "dictate"
 
-    /** F8.63 (K-05): aprire chat di **testo** senza file (protocollo 5, `history = full`). */
+    /**
+     * F8.63 (K-05): aprire chat di **testo** senza file (protocollo 5, `history = full`). Nella tabella di serie la
+     * tastiera e, da R36 (FW-07), Fluid Weather.
+     */
     const val ScopeChat = "chat"
 
     /** F8.148: puo' trasferire la propria cronologia di chat. Si concede app per app. */
@@ -120,7 +124,7 @@ class AiAssistPolicy(
 
     /**
      * Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app
-     * (Pampa Archive, ClasseViva Expressive e da F8.123 Pampa Mail).
+     * (Pampa Archive, ClasseViva Expressive, Pampa Mail, MyCloud Gallery e da R36 Pampa Notes).
      */
     val AllScopes: Set<String> = setOf(ScopeAnswer, ScopeRewrite, ScopeSummarize, ScopeTools, ScopePage)
 
@@ -142,11 +146,14 @@ class AiAssistPolicy(
     val DEFAULT: Map<String, Entry> = listOf(
       Entry("dev.antigravity.classevivaexpressive", "ClasseViva Expressive", AllScopes + ScopeFile + ScopeImport),
       Entry("dev.antigravity.fluidtransit", "Fluid Transit", Answering),
-      Entry("dev.pampa.fluidweather", "Fluid Weather", Answering),
-      Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes),
+      // R36 (FW-07): Fluid Weather apre anche chat di testo col 5. Niente `requiresHistory`: le sue domande della 3 (coi suoi
+      // strumenti e la pagina, che restano in «Dalle app») passano come prima.
+      Entry("dev.pampa.fluidweather", "Fluid Weather", Answering + ScopeChat),
+      // R36 (PN-03): Pampa Notes manda ad Aria anche il file aperto (una nota, un allegato), col suo sì per i file.
+      Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes + ScopeFile),
       // F8.123 (M-15 c): Mail manda ad Aria anche il file aperto (un allegato, una mail come `message/rfc822`).
       Entry(MailPackage, "Pampa Mail", AllScopes + ScopeFile),
-      Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering),
+      Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering + ScopeFile),
       Entry("com.p2r3.convert", "Universal Converter", Answering),
       // F10.13 (E-01 del piano dell'archivio): risponde e manda il file aperto, senza strumenti ne' pagina. La `.debug`
       // vale solo con un ospite di sviluppo, come le altre.

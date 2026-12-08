@@ -217,15 +217,19 @@ class F8p108ShareInDefectsTest {
     val entry = FluidIndexEntry(2, F8p100OtherApp.uri("c.jpg").toString(), "c.jpg", verified.length(), verified.name,
       sha256 = fluidSha256(verified))
     fluidWriteIndex(folder, fluidReadIndex(folder).entries + entry, ::FileOutputStream)
-    assertTrue(FluidShareInFiles.copiesToReview(folder).isEmpty())
+    // E-102: a sessione inattiva il pezzo Verified pendente (senza file finale) è esposto in copiesToReview col suo nome.
+    val pendingBefore = FluidShareInFiles.copiesToReview(folder).single()
+    assertEquals(verified, pendingBefore.file)
+    assertEquals("c.jpg", pendingBefore.displayName)
     assertTrue(!FluidShareInFiles.discardCopyToReview(folder, short))
-    assertTrue(!FluidShareInFiles.discardCopyToReview(folder, verified))
     assertTrue(FluidShareInFiles.dropNow(folder))
     assertTrue(!short.exists())
     assertTrue(!File(folder, "a.jpg").exists())
     assertTrue(verified.isFile)
     assertEquals(FluidIndexState.Verified, fluidReadIndex(folder).entries.single().state)
-    assertTrue(FluidShareInFiles.copiesToReview(folder).isEmpty())
+    val pendingAfter = FluidShareInFiles.copiesToReview(folder).single()
+    assertEquals(verified, pendingAfter.file)
+    assertEquals("c.jpg", pendingAfter.displayName)
   }
 
   @Test fun e87ExpiryAndDropNowLeaveACopyInProgressAlone() = runBlocking {

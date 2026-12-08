@@ -66,6 +66,7 @@ dependencies {
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation "androidx.test:core:1.7.0"
   testImplementation "com.squareup.okhttp3:mockwebserver:${engine.mockwebserver}"
+  testImplementation "com.squareup.okhttp3:okhttp-tls:${engine.mockwebserver}"
   testImplementation "androidx.work:work-testing:${engine.work}"
   // F8.115c · Il banco esaustivo del rito della parola (RiteBench), lo stesso della macchina sola e del finto.
   testImplementation project(':engine-account-testing')

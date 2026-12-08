@@ -106,12 +106,13 @@ class F8p122AssistTest {
       val host = host(executor, consents, files = files, policy = policy)
       val request = AiAssistProtocol.scopeRequest(AiAssistProtocol.PROTOCOL_FILES)
       val response = host.scope(caller, request)
-      val notes = host.scope(AiAssistCaller("dev.pampa.pampanotes", "Note"), request)
+      // R36 (PN-03): Pampa Notes ha anche lei il file; l'app senza resta Fluid Transit.
+      val transit = host.scope(AiAssistCaller("dev.antigravity.fluidtransit", "Transit"), request)
       assertNotNull(response["files"])
-      assertNull(notes["files"])
+      assertNull(transit["files"])
       assertTrue(AiAssistPolicy.ScopeFile in policy.entryFor(pkg)!!.scopes)
       assertFalse(AiAssistPolicy.ScopeFile in AiAssistPolicy.AllScopes)
-      assertFalse(AiAssistPolicy.ScopeFile in policy.entryFor("dev.pampa.pampanotes")!!.scopes)
+      assertFalse(AiAssistPolicy.ScopeFile in policy.entryFor("dev.antigravity.fluidtransit")!!.scopes)
       val caps = AiAssistProtocol.filesOf(response["files"] as? JsonObject)
       assertFalse(caps!!.consent == AiAssistConsentState.Allowed)
 

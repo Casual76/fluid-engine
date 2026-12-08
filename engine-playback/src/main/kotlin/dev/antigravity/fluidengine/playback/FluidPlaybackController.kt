@@ -35,7 +35,8 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidAudioSpeed
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaDurationLoader
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaErrorStrings
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaSession
-import kotlin.coroutines.resume
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -172,10 +173,24 @@ class FluidPlaybackController internal constructor(
   }
 
   override fun play() {
-    // Un elemento finito, anche quello della coda ricordata (fermo in fondo), riparte da capo.
-    val atEnd = durationMillis?.let { player.currentPosition >= it - EndSlackMillis } == true
+    // Un elemento finito, anche quello della coda ricordata (fermo in fondo), riparte da capo; se ce n'è uno dopo
+    // (PN-01a: per esempio dopo il timer a fine elemento che ferma in fondo senza avanzare), passa al successivo.
+    val atEnd = durationMillis?.let {
+      it > 0L && player.currentPosition > 0L && player.currentPosition >= it - minOf(EndSlackMillis, it / 4)
+    } == true
     when {
       player.playbackState == Player.STATE_ENDED -> player.seekToDefaultPosition()
+      atEnd && player.hasNextMediaItem() -> when {
+        player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) -> player.seekToNextMediaItem()
+        // R36 · PN-01a · Il successivo lo dice il lettore (`nextMediaItemIndex`), come per `seekToNextMediaItem`: l'ordine
+        // casuale e la ripetizione valgono anche qui. Con `indice + 1` l'ordine casuale si perdeva e con «ripeti tutto»
+        // dopo l'ultimo si saltava a un indice che non c'è. Un indice sconosciuto (un lettore remoto che cambia la coda fra
+        // le due letture) riparte da capo l'elemento, come senza successivo.
+        player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) -> {
+          val next = player.nextMediaItemIndex
+          player.seekTo(if (next != C.INDEX_UNSET) next else player.currentMediaItemIndex, 0L)
+        }
+      }
       atEnd && player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) -> player.seekTo(player.currentMediaItemIndex, 0L)
     }
     if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -346,16 +361,56 @@ class FluidPlaybackController internal constructor(
           }
         })
         .buildAsync()
-      val controller = suspendCancellableCoroutine { continuation ->
-        future.addListener({
-          val result = runCatching { future.get() }
-          result.onSuccess { continuation.resume(it) }.onFailure { continuation.resumeWith(Result.failure(it)) }
-        }, { Handler(Looper.getMainLooper()).post(it) })
-        continuation.invokeOnCancellation { MediaController.releaseFuture(future) }
+      val mainHandler = Handler(Looper.getMainLooper())
+      val runOnMain: (Runnable) -> Unit = { task ->
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run() else mainHandler.post(task)
       }
+      val controller = awaitMediaController(
+        future = future,
+        releaseFuture = { MediaController.releaseFuture(it) },
+        releaseController = { it.release() },
+        runOnMain = runOnMain,
+      )
       return FluidPlaybackController(controller).also {
         holder[0] = it
         it.attach()
+      }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun <T> awaitMediaController(
+      future: com.google.common.util.concurrent.ListenableFuture<T>,
+      releaseFuture: (com.google.common.util.concurrent.ListenableFuture<T>) -> Unit,
+      releaseController: (T) -> Unit,
+      runOnMain: (Runnable) -> Unit,
+    ): T = suspendCancellableCoroutine { continuation ->
+      val released = AtomicBoolean(false)
+      fun releaseOnce(controller: T) {
+        if (released.compareAndSet(false, true)) {
+          runOnMain(Runnable { releaseController(controller) })
+        }
+      }
+      future.addListener({
+        val result = runCatching { future.get() }
+        result.onSuccess { controller ->
+          if (!continuation.isActive) {
+            releaseOnce(controller)
+          } else {
+            continuation.resume(controller) { releaseOnce(controller) }
+          }
+        }.onFailure { error ->
+          if (continuation.isActive) continuation.resumeWith(Result.failure(error))
+        }
+      }, { runOnMain(it) })
+      continuation.invokeOnCancellation {
+        runOnMain(Runnable {
+          if (future.isDone) {
+            if (!future.isCancelled) runCatching { future.get() }.onSuccess(::releaseOnce)
+          } else {
+            released.set(true)
+            releaseFuture(future)
+          }
+        })
       }
     }
   }

@@ -1,7 +1,8 @@
 # engine-net
 
 **Le due chiamate HTTP che l'engine fa da solo**: leggere un documento piccolo (`EngineHttp.readText`, il manifest) e scaricare un file grande
-(`EngineHttp.download`, l'APK dell'aggiornamento), nel pacchetto `dev.antigravity.fluidengine.net`. **Dalla 4.0 (F8.20)** anche l'osservatore della
+(`EngineHttp.download`, l'APK dell'aggiornamento), nel pacchetto `dev.antigravity.fluidengine.net`; dalla R36 (FW-10) la stessa lettura piccola anche con
+i validatori (`EngineHttp.get`: `ETag`, `Last-Modified`, il 304 senza eccezione). **Dalla 4.0 (F8.20)** anche l'osservatore della
 rete che non lampeggia (`EngineNetwork`) e la lettura delle condizioni del telefono (`EngineConditions`: rete a consumo e roaming, risparmio dati ed
 energetico, calore, corrente), con le reti finte per le prove (`testing.FakeNetworks`). La coda dei trasferimenti lunghi, con pausa e ripresa, è un
 modulo a parte sopra questo: [transfer](transfer.md).
@@ -18,6 +19,7 @@ Usato da [config](config.md) (`readText`) e [update](update.md) (`readText` per 
 | ho bisogno di… | uso |
 |---|---|
 | scaricare il testo di un manifest/JSON piccolo | `EngineHttp.readText(url)` |
+| rileggere una config solo se è cambiata (ETag, `Last-Modified`, il 304), col codice e le intestazioni | `EngineHttp.get(url, ifNoneMatch = etagSalvato)` → `EngineHttpResponse` (R36 · FW-10) |
 | scaricare un file grande con avanzamento e **senza lasciare mezzi file** | `EngineHttp.download(url, target, expectedBytes, onProgress = ...)` |
 | provare in un test la logica sopra la rete (manifest, «e' piu' nuova?») | una sottoclasse di `EngineHttp` che ridefinisce `readText` — la classe e' `open` per questo |
 | dare all'engine il nome della mia app nello `User-Agent` | `EngineHttp(userAgent = "MiaApp/1.2.3")` |
@@ -44,6 +46,10 @@ open class EngineHttp(
   private val readTimeoutMillis: Int = 30_000,
 ) {
   open suspend fun readText(url: String, headers: Map<String, String> = emptyMap()): String
+  open suspend fun get(                                       // R36 · FW-10
+    url: String, headers: Map<String, String> = emptyMap(),
+    ifNoneMatch: String? = null, ifModifiedSince: String? = null,
+  ): EngineHttpResponse
   open suspend fun download(
     url: String, target: File, expectedBytes: Long = 0L,
     headers: Map<String, String> = emptyMap(),
@@ -71,10 +77,47 @@ class FakeHttp(private val body: String) : EngineHttp() {
   sbagliato o compromesso non esaurisce la memoria). Per un manifest va bene; non e' fatto per file grandi.
 - **Qualunque codice fuori da 200–299 lancia** `IllegalStateException("Richiesta non riuscita (<codice>).")`; il corpo dell'errore **non si legge** (R2: uno enorme
   o lentissimo non si aspetta).
-  Gli errori di rete (`UnknownHostException`, `SocketTimeoutException`, …) risalgono cosi' come sono. Nessun retry, nessuna cache HTTP, nessun ETag.
+  Gli errori di rete (`UnknownHostException`, `SocketTimeoutException`, …) risalgono cosi' come sono. Nessun retry, nessuna cache HTTP, nessun ETag
+  (per l'ETag e il 304 c'e' `get`, R36 · FW-10).
   I chiamanti dell'engine lo mettono in un `Result` (`runCatching`).
 - Segue i redirect con il meccanismo di `HttpURLConnection` (`instanceFollowRedirects = true`), che **rifiuta quelli che cambiano protocollo**
   (`http` → `https`): un URL `http://` che reindirizza a `https://` finisce in «Richiesta non riuscita (301)». Usa direttamente `https://`.
+
+**Comportamento — `get` (R36 · FW-10).** La lettura di `readText` con la risposta intera, per una config o un manifest
+che si rilegge **solo se è cambiato**. `readText` non cambia.
+
+```kotlin
+class EngineHttpResponse(
+  val statusCode: Int,                      // 200–299, o 304
+  val headers: Map<String, List<String>>,   // per nome senza badare alle maiuscole, tutti i valori in ordine
+  val body: String?,                        // UTF-8 ("" per un 204); null con notModified
+  val etag: String?,                        // l'ETag così com'è, da rimandare in ifNoneMatch
+  val lastModified: String?,                // il Last-Modified così com'è, da rimandare in ifModifiedSince
+  val notModified: Boolean,                 // 304: la copia che hai vale ancora
+)
+
+val salvata = cache.leggi()                 // testo + etag + lastModified della volta prima, o null
+val risposta = http.get(url, ifNoneMatch = salvata?.etag, ifModifiedSince = salvata?.lastModified)
+val testo = if (risposta.notModified) salvata!!.testo
+  else risposta.body!!.also { cache.scrivi(it, risposta.etag, risposta.lastModified) }
+```
+
+- Con `ifNoneMatch` manda `If-None-Match`, con `ifModifiedSince` manda `If-Modified-Since`, così come li ha dati il
+  server (virgolette e `W/` compresi; la data HTTP intera). Prendono il posto di un'intestazione con lo stesso nome in
+  `headers`, maiuscole o minuscole che sia.
+- **Il 304 non lancia**: `notModified` vero, `statusCode` 304, `body` null; `etag` e `lastModified` sono quelli della
+  risposta 304, se il server li ripete.
+- Le regole di `readText`: niente rete in una domanda non fidata (`SecurityException` prima di aprire qualunque
+  cosa, F8.123b); il corpo **al più 8 MiB** («Risposta troppo grande.»); un codice fuori da 200–299 e diverso da 304
+  lancia «Richiesta non riuscita (<codice>).» **senza leggere il corpo dell'errore**; i timeout del costruttore
+  (`connectTimeoutMillis`, `readTimeoutMillis`). `Accept: application/json` di serie, ma qui **un `Accept` tuo vince**.
+- **I rinvii come `download`**, non come `readText`: a mano, fino a 5, anche fra http e https; la `Location` relativa si
+  risolve; le credenziali (`Authorization`, `Proxy-Authorization`, `Cookie`) non vanno a un'altra origine; da https a
+  http (o verso un protocollo che non è http) si rifiuta. `If-None-Match` e `If-Modified-Since` seguono il rinvio, e un
+  304 alla fine dei rinvii è un 304.
+- `EngineHttpResponse.toString()` non dice né il corpo né le intestazioni (un `Set-Cookie`, un token). Il costruttore è
+  pubblico per i finti: una sottoclasse di `EngineHttp` che ridefinisce `get` e risponde senza rete.
+- Niente cache: dove tenere la copia e i validatori lo decide l'app.
 
 **Comportamento — `download`.**
 - **Ogni tentativo scrive in un `.part` distinto nella cartella di destinazione** (R4). A download completo uno
@@ -200,9 +243,10 @@ if (permit.waiting) mostraIlPerche(permit.reasons)          // e «Fallo comunqu
 |---|---|
 | `EngineHttp.DefaultUserAgent` | `"FluidEngine/1.0"` (non e' la versione dell'engine: e' una stringa fissa) |
 | timeout di connessione | 15 000 ms (parametro) |
-| timeout di lettura di `readText` | 30 000 ms (parametro) |
+| timeout di lettura di `readText` e `get` | 30 000 ms (parametro) |
 | timeout di lettura di `download` | 60 000 ms (**fisso**) |
-| redirect massimi in `download` | 5 (privato) |
+| redirect massimi in `download` e `get` | 5 (privato) |
+| corpo massimo di `readText` e `get` | 8 MiB (privato) |
 
 ## Cosa e' verificato dai test
 
@@ -215,13 +259,18 @@ if (permit.waiting) mostraIlPerche(permit.reasons)          // e «Fallo comunqu
 - `EngineHttpTest` (JVM, R2, contro server finti in locale con MockWebServer, mai la rete vera): la `Location` relativa; le
   credenziali che non seguono un redirect verso un altro host e restano su uno allo stesso server; il redirect da https a http
   rifiutato (un server https finto col certificato fatto al volo da `keytool`, `LocalTls`) senza toccare il server in chiaro; un
-  corpo di 9 MiB rifiutato; il corpo di un errore che non si legge; un manifest normale.
+  corpo di 9 MiB rifiutato; il corpo di un errore che non si legge; un manifest normale. R36 · FW-10, `get`: corpo,
+  `ETag`, `Last-Modified` e intestazioni (senza maiuscole, valori ripetuti in ordine, niente nel `toString`); i
+  validatori mandati e il 304 senza eccezione, con e senza rinvii; i validatori passati che vincono su quelli negli
+  `headers` e l'`Accept` dell'app che resta; l'errore che lancia senza leggere il corpo e il corpo enorme; le credenziali
+  che non seguono un rinvio verso un altro host; il rinvio da https a http e quello senza `Location` rifiutati; il 204;
+  un finto senza rete. `F8p123bNetGateTest`: niente rete per `readText`, `download` e `get` in una domanda non fidata.
 - `EngineConditionsFailureTest` (Robolectric, R2): Android che rifiuta il callback della rete predefinita (come con
   `TooManyRequestsException`): niente eccezione al gestore del processo, e la lettura si riprende.
 
 ## Dove guardare
 
-- `engine-net/src/main/kotlin/dev/antigravity/fluidengine/net/EngineHttp.kt` — `readText`, `download`, i redirect a mano (`openFollowingRedirects`), `DefaultUserAgent`.
+- `engine-net/src/main/kotlin/dev/antigravity/fluidengine/net/EngineHttp.kt` — `readText`, `get` ed `EngineHttpResponse` (FW-10), `download`, i redirect a mano (`openFollowingRedirects`), `DefaultUserAgent`.
 - `…/net/EngineNetwork.kt` — la regola (`EngineNetworkRule`), la tenuta (`steady`), i due callback (`rawStates`), `capsOf`.
 - `…/net/EngineConditions.kt` — la lettura dei segnali (`readSignals`, `signals`), `conditionsOf`, `install`.
 - `…/net/testing/FakeNetworks.kt` — le reti finte.

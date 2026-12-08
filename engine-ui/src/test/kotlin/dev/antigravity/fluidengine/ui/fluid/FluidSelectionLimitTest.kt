@@ -4,6 +4,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -11,6 +12,10 @@ import org.junit.Test
  * selettore usa per i numeri: chi entra per primo e' 1, togliendo una scelta le altre scalano, a tetto pieno niente entra.
  */
 class FluidSelectionLimitTest {
+  /** R36 · Le parole di serie sono quelle della lingua della JVM: la prova le vuole italiane (vedi [ItalianDefaultLocale]). */
+  @get:Rule
+  val italianLocale = ItalianDefaultLocale()
+
 
   private fun keys(state: FluidSelectionState<String>): List<String> =
     (state.mode as FluidSelectionMode.Explicit).keys.toList()

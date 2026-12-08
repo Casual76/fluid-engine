@@ -34,6 +34,8 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 | una segnalazione **senza** diagnostica e senza disegno (una tastiera) | non includere `engine-diagnostics` ed `engine-ink` nel `settings.gradle`: funziona, lo screenshot entra com'è; `FluidFeedbackModules` dice cosa c'è |
 | il testo o l'indirizzo della issue lontano dal foglio | `FluidFeedbackText.issueBody(draft, info)`, `FluidFeedbackText.issueUrl(draft, info, github)` |
 | lo ZIP lontano dal foglio | `FluidFeedbackFile.writeToFile(context, draft, info)`; i file senza scrivere niente: `FluidFeedbackFile.entries(draft, info, screenshot)` |
+| un'app col blocco (`FluidAppLock`) che deve lasciar uscire la segnalazione verso un'altra app (R36) | `FluidFeedbackHost(feedback, onBeforeExternalLaunch = { lock.allowLeaving() }) { App() }` (sotto, «Uscire dall'app e wipe») |
+| un wipe remoto: via la bozza, lo screenshot e gli invii in corso (R36) | `feedback.resetOnWipe()`; per aspettare la pulizia prima di svuotare la cache, `feedback.resetAndAwaitExports()` |
 | le parole in inglese | `FluidFeedbackLabels.english()` |
 | le parole del foglio in tutte le lingue dell'app (F8.98) | `fluidFeedbackLabels(FluidFeedbackLabelResources(title = R.string.…, …))`, da passare a `FluidFeedbackHost(labels = …)` **e** a `FluidFeedbackRow(labels = …)` (sotto, «In più lingue») |
 | il nome di una sezione dell'app in tutte le lingue (F8.98) | `FluidReportSections.add("soloist", titleRes = R.string.soloist_log) { … }`, o `FluidDiagnostics.addSection` con gli stessi parametri |
@@ -308,7 +310,25 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
   e `sample/src/testDebug/.../novita/F8p98FeedbackLanguagesUiTest.kt` (il foglio intero in tedesco e turco, quello che sente
   TalkBack, il file, la lingua che l'app non ha, il cambio di lingua a foglio aperto, il testo al doppio; catture
   `segnala-*.png` in `sample/build/f8-98-catture/`).
+- R36: `engine-feedback/src/test/.../R36FeedbackWipeAndLaunchTest.kt` (il wipe che azzera lo stato e aspetta la pulizia,
+  anche chiamato da un altro filo; lo ZIP e la copia in Download annullati senza resti; `onBeforeExternalLaunch` prima di
+  ogni lancio esterno, anche dentro il foglio Condividi; la segnatura senza `engine-ink` interrotta da un wipe, con
+  `-PfluidFeedbackInk=false`).
 - Sul tablet (F8.24): la segnalazione con lo screenshot segnato e il foglio Condividi verso WhatsApp senza inviare.
+
+## Uscire dall'app e wipe (R36)
+
+- **`onBeforeExternalLaunch`** di `FluidFeedbackHost` si chiama **subito prima** di ogni passaggio a un'altra app: il
+  selettore di «Dalle foto», il browser della issue, l'azione «WhatsApp» e (CV-03b) le strade del foglio Condividi dello
+  ZIP: «Altre app…», la fila delle app Pampa e «Salva in File». Mai all'apertura del foglio o del foglio Condividi,
+  né per Copia o il QR. Un'app con `FluidAppLock` ci mette `lock.allowLeaving()`; di serie non fa niente.
+- **`resetOnWipe()`** chiude tutto, cambia l'apertura (un invio dell'apertura di prima non tocca più niente), dimentica
+  bozza, screenshot di lavoro, informazioni e foglio Condividi, e annulla gli invii in corso. **`resetAndAwaitExports()`**
+  fa lo stesso e torna solo quando gli invii annullati hanno finito di pulire (lo ZIP a metà, il PNG della segnatura): è
+  quella da chiamare prima di svuotare la cache. Si chiama da qualunque filo: il reset e l'annullamento passano sempre dal
+  thread principale (`Dispatchers.Main.immediate`), l'attesa no.
+- Il salvataggio dello screenshot (con la segnatura o, senza `engine-ink`, così com'è) è uno di questi invii: un wipe a
+  scrittura in corso lo annulla, il PNG si cancella e il foglio non si riapre.
 
 ## Senza diagnostica e senza disegno (F8.69, K-07.11)
 
@@ -333,6 +353,9 @@ scrive `engine-install.ps1`), come prima; **se non c'è**, `engine-feedback` si 
 - **La prova:** `tools/qa/app-leggera` è un'app finta che usa `engine-feedback` **senza** i due moduli e senza le dichiarazioni
   di condivisione di `engine-ui`; `verifica.ps1` ne controlla il manifest unito e le dipendenze, e `LeggeraTest` gira la
   segnalazione per davvero (le classi dei due moduli non ci sono, lo ZIP si scrive).
+- **Le prove del modulo senza disegno (R36):** `gradlew -PfluidFeedbackInk=false :engine-feedback:testDebugUnitTest` sceglie
+  `src/noInk` anche nel build dell'engine; le prove della segnatura senza `engine-ink` (`fw03_noInkMarkup…` in
+  `R36FeedbackWipeAndLaunchTest`) girano solo così, nel build normale si saltano.
 
 **Trappole.** *Sintomo:* «Segna di nuovo» e la segnatura sono spariti dopo l'aggiornamento. *Causa:* l'app rilanciata
 l'installazione chiedendo il solo `engine-feedback`, e `engine-ink` non è più nel `settings.gradle`: aggiungilo a `-Modules`.

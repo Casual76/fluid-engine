@@ -316,6 +316,12 @@ fun FluidShareSheet(
  * @param people F10.6 · la fila delle persone in cima, sopra le app («I tuoi dispositivi» per primi, scelta Q1): la
  *   disegna `FluidPeopleRow` di `engine-account-ui` coi dati di Pampa Store. Riceve l'oggetto e il modo di chiudere il
  *   foglio dopo l'invio. Null: niente fila, come prima e come senza account (P1).
+ * @param onBeforeExternalLaunch CV-03b · invocato esattamente prima di ogni lancio di Activity, selettore di sistema,
+ *   picker documenti o anteprima di stampa esterna (mai all'apertura del foglio, copia, QR o opzioni in-app), così un'app
+ *   con `FluidAppLock` può chiamare `allowLeaving()` solo al momento del vero passaggio verso l'esterno. R36 · **Senza
+ *   valore di serie, di proposito** (come `largeTitleMaxLines` di `FluidScreen`): nessuna chiamata R35, per nome, per
+ *   posizione o con la lambda in coda, arriva qui, e questa firma si sceglie solo scrivendolo. Sta prima di [people], così
+ *   la lambda in coda resta [people] in tutte e due le firme; senza hook c'è l'altra firma, quella della R35.
  */
 @Composable
 fun FluidShareSheet(
@@ -328,6 +334,7 @@ fun FluidShareSheet(
   labels: FluidShareLabels = LocalFluidLabels.current.viewer.share,
   copyOptions: FluidShareCopyOptions? = null,
   onShared: (FluidShareOutcome) -> Unit = {},
+  onBeforeExternalLaunch: () -> Unit,
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
 ) {
   // Letto qui, dove il foglio e' dichiarato: il corpo lo disegna l'host dei modali, alla radice, che non vede i
@@ -431,6 +438,7 @@ fun FluidShareSheet(
             problem = problem,
             people = people,
             save = save,
+            onBeforeExternalLaunch = onBeforeExternalLaunch,
           )
         }
         SharePage.Options -> if (copyOptions != null) {
@@ -455,6 +463,37 @@ fun FluidShareSheet(
     }
   }
 }
+
+/**
+ * [FluidShareSheet] senza l'hook dei lanci esterni: la firma della R35, intera e visibile (anche nel bytecode), per le
+ * chiamate per nome, per posizione e con la lambda in coda, che resta [people]. Per sapere quando il foglio sta per
+ * lasciare l'app (`FluidAppLock`), l'altra firma con `onBeforeExternalLaunch`.
+ */
+@Composable
+fun FluidShareSheet(
+  item: FluidShareItem?,
+  onDismissRequest: () -> Unit,
+  actions: List<FluidShareAction> = emptyList(),
+  options: FluidShareOptions = FluidShareOptions(),
+  trust: FluidShareTrust = FluidShareTrust.SameSigner,
+  chooserActions: List<FluidShareChooserAction> = emptyList(),
+  labels: FluidShareLabels = LocalFluidLabels.current.viewer.share,
+  copyOptions: FluidShareCopyOptions? = null,
+  onShared: (FluidShareOutcome) -> Unit = {},
+  people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
+) = FluidShareSheet(
+  item = item,
+  onDismissRequest = onDismissRequest,
+  actions = actions,
+  options = options,
+  trust = trust,
+  chooserActions = chooserActions,
+  labels = labels,
+  copyOptions = copyOptions,
+  onShared = onShared,
+  onBeforeExternalLaunch = {},
+  people = people,
+)
 
 /**
  * Cio' che il foglio ricorda dell'oggetto aperto, salvato col foglio (R2): la scelta confermata nelle opzioni e la copia
@@ -730,12 +769,14 @@ private fun ColumnScope.ShareSheetBody(
   header: FluidShareItem = item,
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
   save: FluidShareSave = rememberFluidShareSave(),
+  onBeforeExternalLaunch: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val haptics = rememberFluidHaptics()
   val scope = rememberCoroutineScope()
   val dismiss by rememberUpdatedState(onDismissRequest)
   val report by rememberUpdatedState(onShared)
+  val beforeExternalLaunch by rememberUpdatedState(onBeforeExternalLaunch)
   // R5 (`review/R5/w2/sol.md` W2-S4): il testo del QR mostrato si salva, e dopo la ricreazione dell'attività il foglio
   // torna sul QR (la matrice si rifà in sottofondo, sotto). Prima la pagina e la matrice vivevano in un `remember`: si
   // tornava alle azioni e bisognava toccare di nuovo «Mostra come QR».
@@ -861,7 +902,7 @@ private fun ColumnScope.ShareSheetBody(
               labels = labels,
               onPick = { target ->
                 act {
-                  val sent = runCatching { context.startActivity(FluidShareIntents.sendTo(item, target)) }.isSuccess
+                  val sent = launchShareTarget(context, item, target, onBeforeExternalLaunch = beforeExternalLaunch)
                   if (sent) {
                     FluidShareTargets.remember(context, target)
                     finish(FluidShareOutcome.SentTo(target))
@@ -871,7 +912,16 @@ private fun ColumnScope.ShareSheetBody(
                   }
                 }()
               },
-              onMore = act { openChooser(context, item, labels, chooserActions, onFail = { haptics.play(FluidHapticEvent.Error) }) { finish(FluidShareOutcome.Chooser) } },
+              onMore = act {
+                openChooser(
+                  context = context,
+                  item = item,
+                  labels = labels,
+                  chooserActions = chooserActions,
+                  onFail = { haptics.play(FluidHapticEvent.Error) },
+                  onBeforeExternalLaunch = beforeExternalLaunch,
+                ) { finish(FluidShareOutcome.Chooser) }
+              },
             )
             Spacer(Modifier.height(16.dp))
           }
@@ -894,7 +944,14 @@ private fun ColumnScope.ShareSheetBody(
                 if (save.saving) labels.saving else when (saved) { true -> labels.saved; false -> labels.saveFailed; null -> labels.saveToFiles },
                 when (saved) { true -> FluidIcons.Check; false -> FluidIcons.Warning; null -> FluidIcons.Save },
                 changed = saved != null,
-                onClick = act { runCatching { if (item.uris.size > 1) saveMany.launch(null) else saveOne.launch(fluidSaveName(item)) } },
+                onClick = act {
+                  launchShareSave(
+                    item = item,
+                    onBeforeExternalLaunch = beforeExternalLaunch,
+                    launchMany = { saveMany.launch(null) },
+                    launchOne = { name -> saveOne.launch(name) },
+                  )
+                },
               ),
             )
             if (qrEncoder != null && qrText != null) add(ShareCommand(FluidShareSheetTags.Qr, labels.showQr, FluidIcons.QrCode, onClick = act {
@@ -915,17 +972,30 @@ private fun ColumnScope.ShareSheetBody(
               }
             }))
             if (options.print && fluidCanPrint(item)) add(ShareCommand(FluidShareSheetTags.Print, labels.print, FluidIcons.Print, onClick = act {
-              if (fluidPrintItem(context, item, pdfWriter)) finish(FluidShareOutcome.Printed) else haptics.play(FluidHapticEvent.Error)
+              if (launchSharePrint(context, item, pdfWriter, onBeforeExternalLaunch = beforeExternalLaunch)) {
+                finish(FluidShareOutcome.Printed)
+              } else {
+                haptics.play(FluidHapticEvent.Error)
+              }
             }))
           }
           val appCommands = actions.map { action ->
             ShareCommand(FluidShareSheetTags.action(action.id), action.title, action.icon, onClick = act {
-              action.onClick(item)
+              withFluidShareExternalLaunchHook(beforeExternalLaunch) {
+                action.onClick(item)
+              }
               if (action.dismisses) finish(FluidShareOutcome.Action(action.id)) else report(FluidShareOutcome.Action(action.id))
             })
           }
           val more = ShareCommand(FluidShareSheetTags.MoreApps, labels.moreApps, FluidIcons.MoreHoriz, onClick = act {
-            openChooser(context, item, labels, chooserActions, onFail = { haptics.play(FluidHapticEvent.Error) }) { finish(FluidShareOutcome.Chooser) }
+            openChooser(
+              context = context,
+              item = item,
+              labels = labels,
+              chooserActions = chooserActions,
+              onFail = { haptics.play(FluidHapticEvent.Error) },
+              onBeforeExternalLaunch = beforeExternalLaunch,
+            ) { finish(FluidShareOutcome.Chooser) }
           })
           if (options.actionsAsList) {
             ShareCommandList(appCommands + commands)
@@ -950,16 +1020,66 @@ private fun ColumnScope.ShareSheetBody(
   }
 }
 
-private fun openChooser(
+/** CV-03b · Lancia una destinazione fidata invocando [onBeforeExternalLaunch] esattamente prima di `startActivity`. */
+internal fun launchShareTarget(
+  context: Context,
+  item: FluidShareItem,
+  target: FluidShareTarget,
+  onBeforeExternalLaunch: () -> Unit = {},
+): Boolean = runCatching {
+  val intent = FluidShareIntents.sendTo(item, target)
+  onBeforeExternalLaunch()
+  context.startActivity(intent)
+}.isSuccess
+
+/** CV-03b · Lancia il picker documenti (`CreateDocument`/`OpenDocumentTree`) invocando [onBeforeExternalLaunch] subito prima. */
+internal fun launchShareSave(
+  item: FluidShareItem,
+  onBeforeExternalLaunch: () -> Unit = {},
+  launchMany: () -> Unit,
+  launchOne: (String) -> Unit,
+) {
+  runCatching {
+    if (item.uris.size > 1) {
+      onBeforeExternalLaunch()
+      launchMany()
+    } else {
+      val name = fluidSaveName(item)
+      onBeforeExternalLaunch()
+      launchOne(name)
+    }
+  }
+}
+
+/** CV-03b · Avvia la stampa di sistema invocando [onBeforeExternalLaunch] subito prima, solo se l'elemento è stampabile. */
+internal fun launchSharePrint(
+  context: Context,
+  item: FluidShareItem,
+  writer: FluidPdfWriter? = null,
+  onBeforeExternalLaunch: () -> Unit = {},
+  hasPrintService: (Context) -> Boolean = { it.getSystemService(Context.PRINT_SERVICE) != null },
+  print: (Context, FluidShareItem, FluidPdfWriter?) -> Boolean = ::fluidPrintItem,
+): Boolean {
+  if (!fluidCanPrint(item)) return false
+  if (item.print?.needsCompose == true && writer == null) return false
+  if (!hasPrintService(context)) return false
+  onBeforeExternalLaunch()
+  return print(context, item, writer)
+}
+
+internal fun openChooser(
   context: Context,
   item: FluidShareItem,
   labels: FluidShareLabels,
   chooserActions: List<FluidShareChooserAction>,
   onFail: () -> Unit = {},
+  onBeforeExternalLaunch: () -> Unit = {},
   then: () -> Unit,
 ) {
   try {
-    context.startActivity(FluidShareIntents.chooser(context, item, labels.chooserTitle, chooserActions))
+    val intent = FluidShareIntents.chooser(context, item, labels.chooserTitle, chooserActions)
+    onBeforeExternalLaunch()
+    context.startActivity(intent)
     then()
   } catch (_: ActivityNotFoundException) {
     // Nessun foglio di sistema (un dispositivo senza): il foglio resta aperto.

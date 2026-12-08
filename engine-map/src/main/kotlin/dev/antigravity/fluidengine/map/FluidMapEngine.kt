@@ -160,6 +160,28 @@ interface FluidMapEngine {
   @Composable
   fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier)
 
+  /**
+   * FW-02 · La mappa viva con gli strati raster dell'app ([rasterLayers], dal basso in alto come in
+   * [FluidMapRasterPlacement]) e chi ascolta uno stile che non arriva ([onStyleLoadFailed], col motivo del motore, sul
+   * thread principale). Il motore tiene gli strati allineati alla lista con il minimo di lavoro (opacita' e dissolvenza
+   * sul posto, la sorgente rifatta solo se cambiano le tessere) e li rimette da se' quando lo stile cambia (il tema, un
+   * altro stile). [FluidMap] chiama questa.
+   *
+   * Di serie, per un motore che non conosce gli strati raster, e' [Surface] senza strati: gli strati non si vedono e
+   * [onStyleLoadFailed] non viene mai chiamato. [FluidMapLibreEngine] e [FluidSketchMapEngine] la fanno davvero.
+   */
+  @Composable
+  fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onStyleLoadFailed: ((String) -> Unit)?,
+  ) {
+    Surface(state, style, dark, modifier)
+  }
+
   /** L'immagine ferma per [request], o null se non si puo' fare (niente rete, stile che non arriva). */
   suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap?
 }

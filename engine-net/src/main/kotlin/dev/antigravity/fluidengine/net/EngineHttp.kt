@@ -43,23 +43,102 @@ open class EngineHttp(
         if (code !in 200..299) {
           error("Richiesta non riuscita ($code).")
         }
-        if (connection.contentLengthLong > MaxTextBytes) error("Risposta troppo grande.")
-        val bytes = connection.inputStream.use { input ->
-          val out = java.io.ByteArrayOutputStream()
-          val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-          while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            out.write(buffer, 0, read)
-            if (out.size() > MaxTextBytes) error("Risposta troppo grande.")
-          }
-          out.toByteArray()
-        }
-        String(bytes, Charsets.UTF_8)
+        readSmallBody(connection)
       } finally {
         connection.disconnect()
       }
     }
+
+  /**
+   * FW-10 · Legge un documento piccolo come [readText], ma con la risposta intera ([EngineHttpResponse]): il codice, le
+   * intestazioni, l'`ETag` e il `Last-Modified`, e il **304** senza eccezione. Per una config o un manifest che si
+   * rilegge solo se e' cambiato: si salva [EngineHttpResponse.etag] (o [EngineHttpResponse.lastModified]) con la copia, e
+   * alla volta dopo si passa in [ifNoneMatch] (o [ifModifiedSince]); se il server risponde `304 Not Modified`,
+   * [EngineHttpResponse.notModified] e' vero, [EngineHttpResponse.body] e' null e la copia salvata vale ancora.
+   *
+   * Le stesse regole di [readText] e [download]:
+   * - niente rete in una domanda non fidata (`FluidUntrusted`, `SecurityException` prima di aprire qualunque cosa);
+   * - il corpo al piu' 8 MiB, in UTF-8; oltre lancia `IllegalStateException("Risposta troppo grande.")`;
+   * - un codice fuori da 200–299 (e diverso da 304) lancia `IllegalStateException("Richiesta non riuscita (<codice>).")`
+   *   senza leggere il corpo dell'errore;
+   * - i timeout del costruttore (`connectTimeoutMillis`, `readTimeoutMillis`);
+   * - i rinvii seguiti a mano come in [download], fino a 5, anche fra http e https: la `Location` si risolve contro
+   *   l'indirizzo di adesso, le credenziali (`Authorization`, `Proxy-Authorization`, `Cookie`) non vanno a un'altra
+   *   origine, un rinvio da https a http (o verso un protocollo che non e' http) si rifiuta. `If-None-Match` e
+   *   `If-Modified-Since` seguono il rinvio.
+   *
+   * `Accept: application/json` di serie, come [readText], ma un `Accept` in [headers] vince. [ifNoneMatch] e
+   * [ifModifiedSince], se non sono null, prendono il posto di un'intestazione con lo stesso nome in [headers] (maiuscole o
+   * minuscole che sia).
+   *
+   * @param ifNoneMatch l'`ETag` della copia che si ha (cosi' come l'ha dato il server, virgolette comprese).
+   * @param ifModifiedSince il `Last-Modified` della copia che si ha, cosi' come l'ha dato il server (una data HTTP).
+   */
+  open suspend fun get(
+    url: String,
+    headers: Map<String, String> = emptyMap(),
+    ifNoneMatch: String? = null,
+    ifModifiedSince: String? = null,
+  ): EngineHttpResponse = withContext(Dispatchers.IO) {
+    FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
+    val sent = LinkedHashMap<String, String>()
+    if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) sent["Accept"] = "application/json"
+    fun setHeader(name: String, value: String) {
+      sent.keys.removeAll { it.equals(name, ignoreCase = true) }
+      sent[name] = value
+    }
+    headers.forEach { (name, value) -> setHeader(name, value) }
+    ifNoneMatch?.let { setHeader("If-None-Match", it) }
+    ifModifiedSince?.let { setHeader("If-Modified-Since", it) }
+    val connection = openFollowingRedirects(url, sent, readTimeoutMillis, "Richiesta non riuscita", acceptNotModified = true)
+    try {
+      val code = connection.responseCode
+      // Per indice e non con `headerFields`, che nel JDK da' i valori ripetuti all'incontrario: cosi' l'ordine e' quello del
+      // server dappertutto. L'indice senza nome e' la riga di stato («HTTP/1.1 200 OK»), non un'intestazione.
+      val received = java.util.TreeMap<String, MutableList<String>>(String.CASE_INSENSITIVE_ORDER)
+      var index = 0
+      while (true) {
+        val name = connection.getHeaderFieldKey(index)
+        val value = connection.getHeaderField(index)
+        if (name == null && value == null) break
+        if (!name.isNullOrEmpty() && value != null) received.getOrPut(name) { ArrayList() }.add(value)
+        index++
+      }
+      val notModified = code == HttpURLConnection.HTTP_NOT_MODIFIED
+      val body = if (notModified) null else readSmallBody(connection)
+      EngineHttpResponse(
+        statusCode = code,
+        headers = java.util.Collections.unmodifiableMap(
+          java.util.TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER).apply {
+            for ((name, values) in received) this[name] = java.util.Collections.unmodifiableList(values)
+          },
+        ),
+        body = body,
+        etag = connection.getHeaderField("ETag"),
+        lastModified = connection.getHeaderField("Last-Modified"),
+        notModified = notModified,
+      )
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  /** Il corpo di una risposta riuscita come testo UTF-8, al piu' [MaxTextBytes]. */
+  private fun readSmallBody(connection: HttpURLConnection): String {
+    if (connection.contentLengthLong > MaxTextBytes) error("Risposta troppo grande.")
+    val bytes = connection.inputStream.use { input ->
+      val out = java.io.ByteArrayOutputStream()
+      val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+      while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        out.write(buffer, 0, read)
+        if (out.size() > MaxTextBytes) error("Risposta troppo grande.")
+      }
+      out.toByteArray()
+    }
+    return String(bytes, Charsets.UTF_8)
+  }
 
   /**
    * Each download uses its own temporary file beside the target and replaces it atomically on success.
@@ -133,20 +212,30 @@ open class EngineHttp(
    * (`Authorization`, `Proxy-Authorization`, `Cookie`) stay behind on a hop to another origin (scheme,
    * host or port) and never come back: a release host's token must not reach its CDN. A redirect from
    * https to http, or to anything that is not http, is refused.
+   *
+   * FW-10: [readTimeout] and the [failure] message are the caller's ([download] keeps 60 s and «Download non
+   * riuscito»); with [acceptNotModified] a `304 Not Modified` is returned like a success, neither followed nor refused.
    */
-  private fun openFollowingRedirects(url: String, headers: Map<String, String>): HttpURLConnection {
+  private fun openFollowingRedirects(
+    url: String,
+    headers: Map<String, String>,
+    readTimeout: Int = 60_000,
+    failure: String = "Download non riuscito",
+    acceptNotModified: Boolean = false,
+  ): HttpURLConnection {
     var current = URL(url)
     var sent = headers
     var redirects = 0
     while (true) {
       val connection = (current.openConnection() as HttpURLConnection).apply {
         connectTimeout = connectTimeoutMillis
-        readTimeout = 60_000
+        this.readTimeout = readTimeout
         instanceFollowRedirects = false
         setRequestProperty("User-Agent", userAgent)
         sent.forEach { (name, value) -> setRequestProperty(name, value) }
       }
       val code = connection.responseCode
+      if (acceptNotModified && code == HttpURLConnection.HTTP_NOT_MODIFIED) return connection
       if (code in 300..399 && redirects < MaxRedirects) {
         val location = connection.getHeaderField("Location")
         if (!location.isNullOrBlank()) {
@@ -154,7 +243,7 @@ open class EngineHttp(
           val next = URL(current, location)
           val scheme = next.protocol.lowercase()
           val downgrade = current.protocol.equals("https", ignoreCase = true) && scheme != "https"
-          if (downgrade || (scheme != "http" && scheme != "https")) error("Download non riuscito ($code).")
+          if (downgrade || (scheme != "http" && scheme != "https")) error("$failure ($code).")
           if (!sameOrigin(current, next)) sent = sent.filterKeys { it.lowercase() !in CredentialHeaders }
           current = next
           redirects++
@@ -163,7 +252,7 @@ open class EngineHttp(
       }
       if (code !in 200..299) {
         connection.disconnect()
-        error("Download non riuscito ($code).")
+        error("$failure ($code).")
       }
       return connection
     }
@@ -173,7 +262,7 @@ open class EngineHttp(
     const val DefaultUserAgent: String = "FluidEngine/1.0"
     private const val MaxRedirects = 5
 
-    /** The most [readText] reads: 8 MiB, far above any manifest. */
+    /** The most [readText] (and [get], FW-10) reads: 8 MiB, far above any manifest. */
     private const val MaxTextBytes = 8L * 1024L * 1024L
 
     /** What does not follow a redirect to another origin. */
@@ -184,4 +273,36 @@ open class EngineHttp(
         a.host.equals(b.host, ignoreCase = true) &&
         (if (a.port == -1) a.defaultPort else a.port) == (if (b.port == -1) b.defaultPort else b.port)
   }
+}
+
+/**
+ * FW-10 · La risposta di [EngineHttp.get]: una lettura riuscita (200–299) o `304 Not Modified`. Gli errori non arrivano
+ * qui: [EngineHttp.get] lancia.
+ *
+ * Il costruttore e' pubblico per i finti delle prove (una sottoclasse di [EngineHttp] che ridefinisce `get`).
+ * [toString] non dice ne' il corpo ne' le intestazioni (un `Set-Cookie`, un token): una risposta finita in un log non li
+ * porta con se'.
+ *
+ * @property statusCode il codice HTTP: 200–299, o 304.
+ * @property headers le intestazioni della risposta, ognuna con tutti i suoi valori nell'ordine del server; da
+ *   [EngineHttp.get] si cercano per nome **senza badare alle maiuscole** (`headers["etag"]` e `headers["ETag"]` sono
+ *   la stessa). Senza la riga di stato.
+ * @property body il corpo in UTF-8 (vuoto per un 204), o null con [notModified].
+ * @property etag l'`ETag` della risposta, cosi' come l'ha dato il server (virgolette e `W/` compresi), o null: da
+ *   rimandare in `ifNoneMatch`.
+ * @property lastModified il `Last-Modified` della risposta, cosi' come l'ha dato il server, o null: da rimandare in
+ *   `ifModifiedSince`.
+ * @property notModified vero con `304 Not Modified`: la copia che si ha e' ancora quella giusta, e [body] e' null.
+ */
+class EngineHttpResponse(
+  val statusCode: Int,
+  val headers: Map<String, List<String>>,
+  val body: String?,
+  val etag: String?,
+  val lastModified: String?,
+  val notModified: Boolean,
+) {
+  override fun toString(): String =
+    "EngineHttpResponse(statusCode=$statusCode, notModified=$notModified, etag=${etag != null}, " +
+      "lastModified=${lastModified != null}, body=${body?.length?.let { "$it caratteri" }}, headers=${headers.size})"
 }

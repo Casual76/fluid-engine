@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -222,6 +223,13 @@ class FluidStoriesState internal constructor(val initialIndex: Int, index: Int, 
   /** Le storie sono in scena: lo scrive il visore. */
   internal var shown: Boolean by mutableStateOf(false)
 
+  /**
+   * R36 · MG-06 · `onFinished` è già scattato per questo arrivo in fondo: altri «Successiva» sull'ultima storia ferma a 1f
+   * (il tocco, l'azione di TalkBack, l'orologio) non lo richiamano. Si azzera solo lasciando la fine ([previous], [goTo],
+   * [next] verso un'altra storia) o a una nuova apertura ([restart]); si salva con la storia a una rotazione.
+   */
+  internal var finishedFired: Boolean = false
+
   /** La storia dopo; dopo l'ultima le storie si chiudono. */
   fun next() {
     if (count <= 0) return
@@ -229,6 +237,7 @@ class FluidStoriesState internal constructor(val initialIndex: Int, index: Int, 
       onEnd()
     } else {
       progressState.floatValue = 0f
+      finishedFired = false
       index += 1
     }
   }
@@ -236,12 +245,14 @@ class FluidStoriesState internal constructor(val initialIndex: Int, index: Int, 
   /** La storia prima; sulla prima, la stessa da capo. */
   fun previous() {
     progressState.floatValue = 0f
+    finishedFired = false
     if (index > 0) index -= 1
   }
 
   /** La storia [target] (da 0), da capo. */
   fun goTo(target: Int) {
     progressState.floatValue = 0f
+    finishedFired = false
     index = target.coerceIn(0, (count - 1).coerceAtLeast(0))
   }
 
@@ -266,13 +277,19 @@ class FluidStoriesState internal constructor(val initialIndex: Int, index: Int, 
     paused = false
     held = false
     barsHidden = false
+    finishedFired = false
   }
 
   companion object {
-    /** Salva la storia e la pausa (una rotazione, il tema, la lingua). */
+    /**
+     * Salva la storia e la pausa (una rotazione, il tema, la lingua). R36 · MG-06: anche se `onFinished` è già scattato
+     * in fondo, così dopo una rotazione non scatta una seconda volta (un salvataggio di prima, senza, vale «no»).
+     */
     val Saver: Saver<FluidStoriesState, Any> = listSaver(
-      save = { listOf(it.initialIndex, it.index, if (it.paused) 1 else 0) },
-      restore = { FluidStoriesState(it[0], it[1], it[2] == 1) },
+      save = { listOf(it.initialIndex, it.index, if (it.paused) 1 else 0, if (it.finishedFired) 1 else 0) },
+      restore = { saved ->
+        FluidStoriesState(saved[0], saved[1], saved[2] == 1).also { it.finishedFired = saved.getOrNull(3) == 1 }
+      },
     )
   }
 }
@@ -387,10 +404,12 @@ object FluidStoriesTags {
  *   cede solo un poco. Indietro chiude.
  * - **I tempi**: ogni storia dura [FluidStory.durationMillis], allungata dal «Tempo per agire» di Android
  *   (`getRecommendedTimeoutMillis`). Si ferma in pausa, sotto il dito, coperta (l'app non in primo piano) e mentre la si
- *   trascina; **con TalkBack non va avanti da sola**, e in fondo compaiono «Precedente» e «Successiva». Dopo l'ultima le
- *   storie si chiudono ([onDismissRequest]).
+ *   trascina; **con TalkBack non va avanti da sola**, il tasto e l'azione di pausa non compaiono e in fondo compaiono
+ *   «Precedente» e «Successiva». Dopo l'ultima, se c'è [onFinished] lo chiama **una volta** lasciando aperto il visore
+ *   (sulla storia finale a 100%: altri «Successiva» in fondo non lo richiamano, MG-06); altrimenti le storie si chiudono
+ *   ([onDismissRequest]).
  * - **TalkBack** legge la storia dalla sua [FluidStory.description] (e la rilegge quando la storia cambia), e ha le azioni
- *   «Successiva», «Precedente», «Pausa» o «Riprendi», «Chiudi».
+ *   «Successiva», «Precedente», «Chiudi» (più «Pausa»/«Riprendi» quando l'avanzamento automatico è attivo).
  * - **Il movimento ridotto**: niente scorre, le storie si danno il cambio con una dissolvenza breve.
  * - **Le barre di sistema** prendono il colore che si legge sul fondo della storia, e tornano com'erano alla chiusura.
  * - [hapticOnChange]: un colpo leggero (`Tick`) a ogni cambio di storia. Di serie niente.
@@ -399,7 +418,17 @@ object FluidStoriesTags {
  * val stories = remember(feed) { feed.map { s -> FluidStory(key = s.id, description = s.spoken, ground = s.ground,
  *   accent = s.accent) { StoryWords(s) } } }
  * FluidStories(visible = open, stories = stories, onDismissRequest = { open = false }, title = "Wrapped 2026")
+ * FluidStories(visible = open, stories = stories, onDismissRequest = { open = false }, onFinished = { fine = true })
  * ```
+ *
+ * @param onFinished R36 (MG-06) · cosa fare quando l'ultima storia arriva in fondo, al posto della chiusura: il visore resta
+ *   aperto sulla storia finale piena, l'app mostra il suo seguito (e lo chiude lei con [visible]). Scatta una volta per
+ *   arrivo: torna a valere solo lasciando la fine (indietro, un'altra storia) o a una nuova apertura. Null: dopo l'ultima
+ *   le storie si chiudono, come nell'altra firma. **Senza valore di serie, di proposito** (come `largeTitleMaxLines` di
+ *   `FluidScreen`): nessuna chiamata R35, per nome, per posizione (anche con [actions] fra le parentesi, una lambda senza
+ *   parametri o `null`) o con la lambda in coda, arriva qui; questa firma si sceglie solo scrivendolo. Sta prima di
+ *   [labels], dove una chiamata R35 per posizione passa un [FluidStoriesLabels] e mai una lambda, così le due firme non
+ *   si contendono mai la stessa chiamata; la lambda in coda resta [actions] in tutte e due.
  */
 @Composable
 fun FluidStories(
@@ -411,6 +440,7 @@ fun FluidStories(
   title: String? = null,
   paneTitle: String? = title,
   hapticOnChange: Boolean = false,
+  onFinished: (() -> Unit)?,
   labels: FluidStoriesLabels = FluidStoriesLabels.of(fluidLanguage()),
   actions: (@Composable RowScope.(story: FluidStoryScope) -> Unit)? = null,
 ) {
@@ -440,9 +470,40 @@ fun FluidStories(
     mode = FluidPresentationMode.Modal,
     immersive = true,
   ) {
-    FluidStoriesBody(stories, state, onDismissRequest, modifier, title, labels, hapticOnChange, actions)
+    FluidStoriesBody(stories, state, onDismissRequest, onFinished, modifier, title, labels, hapticOnChange, actions)
   }
 }
+
+/**
+ * [FluidStories] che dopo l'ultima storia si chiude ([onDismissRequest]): la firma della R35, intera e visibile (anche nel
+ * bytecode), per le chiamate per nome, per posizione (anche con [actions] fra le parentesi) e con la lambda in coda, che
+ * resta [actions]. Per restare aperti in fondo, l'altra firma con `onFinished`.
+ */
+@Composable
+fun FluidStories(
+  visible: Boolean,
+  stories: List<FluidStory>,
+  onDismissRequest: () -> Unit,
+  modifier: Modifier = Modifier,
+  state: FluidStoriesState = rememberFluidStoriesState(),
+  title: String? = null,
+  paneTitle: String? = title,
+  hapticOnChange: Boolean = false,
+  labels: FluidStoriesLabels = FluidStoriesLabels.of(fluidLanguage()),
+  actions: (@Composable RowScope.(story: FluidStoryScope) -> Unit)? = null,
+) = FluidStories(
+  visible = visible,
+  stories = stories,
+  onDismissRequest = onDismissRequest,
+  modifier = modifier,
+  state = state,
+  title = title,
+  paneTitle = paneTitle,
+  hapticOnChange = hapticOnChange,
+  onFinished = null,
+  labels = labels,
+  actions = actions,
+)
 
 /** Il visore dentro la voce dell'host: fondo, storie, barre, gesti, tempi. */
 @Composable
@@ -450,6 +511,7 @@ private fun FluidStoriesBody(
   stories: List<FluidStory>,
   state: FluidStoriesState,
   onDismissRequest: () -> Unit,
+  onFinished: (() -> Unit)?,
   modifier: Modifier,
   title: String?,
   labels: FluidStoriesLabels,
@@ -491,7 +553,15 @@ private fun FluidStoriesBody(
       onDismissRequest()
     }
   }
-  SideEffect { state.onEnd = close }
+  val currentOnFinished by rememberUpdatedState(onFinished)
+  val hasOnFinished = onFinished != null
+  SideEffect {
+    state.onEnd = fluidStoriesEndHandler(
+      state = state,
+      onFinished = if (hasOnFinished) ({ currentOnFinished?.invoke() }) else null,
+      close = close,
+    )
+  }
 
   // TalkBack e il «Tempo per agire».
   val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
@@ -509,7 +579,21 @@ private fun FluidStoriesBody(
   val dismissVelocityPx = with(density) { FluidStoriesDefaults.DismissVelocity.toPx() }
   val rubberPx = with(density) { FluidStoriesDefaults.RubberBand.toPx() }
 
-  val running = state.shown && !state.paused && !state.held && !talkBack && resumed && !closing && !dragging
+  // MG-06 · Quando `onFinished` tiene aperto il visore sull'ultima storia gia' arrivata a 1f, l'orologio si ferma
+  // senza ricomporre a ogni fotogramma durante la riproduzione normale (`derivedStateOf`).
+  val atLastEnd by remember(state, index, count) {
+    derivedStateOf { index >= count - 1 && state.progressState.floatValue >= 1f }
+  }
+  val running = fluidStoriesTimerRunning(
+    shown = state.shown,
+    paused = state.paused,
+    held = state.held,
+    talkBack = talkBack,
+    resumed = resumed,
+    closing = closing,
+    dragging = dragging,
+    atLastEnd = atLastEnd,
+  )
   // L'orologio della storia: dai fotogrammi, così una pausa la ferma dov'è e la scala delle animazioni non cambia quanto
   // si legge una storia.
   LaunchedEffect(index, running, duration) {
@@ -541,11 +625,14 @@ private fun FluidStoriesBody(
   StoriesSystemBars(darkGround = fluidStoryInkIsLight(currentScope.ink), active = state.shown && !closing)
 
   val pauseLabel = if (state.paused) labels.resume else labels.pause
-  val storyActions = listOf(
-    CustomAccessibilityAction(labels.next) { state.next(); true },
-    CustomAccessibilityAction(labels.previous) { state.previous(); true },
-    CustomAccessibilityAction(pauseLabel) { state.togglePause(); true },
-    CustomAccessibilityAction(labels.close) { close(); true },
+  val storyActions = fluidStoriesCustomActions(
+    labels = labels,
+    paused = state.paused,
+    talkBack = talkBack,
+    onNext = { state.next() },
+    onPrevious = { state.previous() },
+    onTogglePause = { state.togglePause() },
+    onClose = close,
   )
 
   Box(
@@ -577,7 +664,13 @@ private fun FluidStoriesBody(
         .fillMaxSize()
         .semantics {
           contentDescription = story.description
-          stateDescription = if (state.paused) labels.paused else labels.position(index + 1, count)
+          stateDescription = fluidStoriesStateDescription(
+            paused = state.paused,
+            talkBack = talkBack,
+            index = index,
+            count = count,
+            labels = labels,
+          )
           liveRegion = LiveRegionMode.Polite
           customActions = storyActions
         }
@@ -656,13 +749,15 @@ private fun FluidStoriesBody(
             }
           }
           actions?.invoke(this, currentScope)
-          StoryRoundButton(
-            icon = if (state.paused) FluidIcons.PlayArrow else FluidIcons.Pause,
-            label = pauseLabel,
-            ink = currentScope.ink,
-            tag = FluidStoriesTags.Pause,
-            onClick = { state.togglePause() },
-          )
+          if (fluidStoriesShowsPauseControl(talkBack)) {
+            StoryRoundButton(
+              icon = if (state.paused) FluidIcons.PlayArrow else FluidIcons.Pause,
+              label = pauseLabel,
+              ink = currentScope.ink,
+              tag = FluidStoriesTags.Pause,
+              onClick = { state.togglePause() },
+            )
+          }
           StoryRoundButton(
             icon = FluidIcons.Close,
             label = labels.close,
@@ -965,6 +1060,71 @@ internal fun fluidStoryTapGoesBack(x: Float, width: Float, rtl: Boolean): Boolea
  */
 internal fun fluidStoriesPullOffset(raw: Float, rubberPx: Float): Float =
   if (raw >= 0f || rubberPx <= 0f) raw else -rubberPx * tanh(-raw / rubberPx)
+
+/**
+ * MG-06 · Cosa fa `state.onEnd` dopo l'ultima storia: con [onFinished] ferma la barra a 1f e notifica l'app senza
+ * chiudere il visore; senza, chiude come sempre con [close].
+ *
+ * R36 · MG-06 · La notifica è una per arrivo in fondo ([FluidStoriesState.finishedFired]): tocchi ripetuti, l'azione
+ * «Successiva» di TalkBack o l'orologio sull'ultima storia già a 1f tengono la barra piena e basta.
+ */
+internal fun fluidStoriesEndHandler(
+  state: FluidStoriesState,
+  onFinished: (() -> Unit)?,
+  close: () -> Unit,
+): () -> Unit = if (onFinished != null) {
+  {
+    state.progressState.floatValue = 1f
+    if (!state.finishedFired) {
+      state.finishedFired = true
+      onFinished()
+    }
+  }
+} else {
+  close
+}
+
+/** MG-06 · Vero solo quando l'orologio della storia deve avanzare (mai con TalkBack o a fine corsa dell'ultima storia). */
+internal fun fluidStoriesTimerRunning(
+  shown: Boolean,
+  paused: Boolean,
+  held: Boolean,
+  talkBack: Boolean,
+  resumed: Boolean,
+  closing: Boolean,
+  dragging: Boolean,
+  atLastEnd: Boolean,
+): Boolean = shown && !paused && !held && !talkBack && resumed && !closing && !dragging && !atLastEnd
+
+/** MG-06 · Con TalkBack l'avanzamento automatico è già spento: il controllo di pausa è ridondante e si omette. */
+internal fun fluidStoriesShowsPauseControl(talkBack: Boolean): Boolean = !talkBack
+
+/** MG-06 · Stato vocale coerente: con TalkBack attivo non annuncia «In pausa» (il timer non gira mai). */
+internal fun fluidStoriesStateDescription(
+  paused: Boolean,
+  talkBack: Boolean,
+  index: Int,
+  count: Int,
+  labels: FluidStoriesLabels,
+): String = if (paused && !talkBack) labels.paused else labels.position(index + 1, count)
+
+/** MG-06 · Azioni accessibili sulla storia: con TalkBack attivo omette «Pausa»/«Riprendi». */
+internal fun fluidStoriesCustomActions(
+  labels: FluidStoriesLabels,
+  paused: Boolean,
+  talkBack: Boolean,
+  onNext: () -> Unit,
+  onPrevious: () -> Unit,
+  onTogglePause: () -> Unit,
+  onClose: () -> Unit,
+): List<CustomAccessibilityAction> = buildList {
+  add(CustomAccessibilityAction(labels.next) { onNext(); true })
+  add(CustomAccessibilityAction(labels.previous) { onPrevious(); true })
+  if (fluidStoriesShowsPauseControl(talkBack)) {
+    add(CustomAccessibilityAction(if (paused) labels.resume else labels.pause) { onTogglePause(); true })
+  }
+  add(CustomAccessibilityAction(labels.close) { onClose(); true })
+}
 
 /**
  * F8.99 · Vero se il trascinamento lasciato a [raw] pixel con la velocità [velocity] (pixel al secondo, giù positiva)

@@ -29,7 +29,11 @@ apply from: "${projectDir}/../versions.gradle"
 // sue famiglie). Il codice che li nomina sta in una cartella a parte, scelta qui; con loro assenti c'e' la versione
 // senza, con le stesse firme.
 def hasDiagnostics = rootProject.findProject(':engine-diagnostics') != null
-def hasInk = rootProject.findProject(':engine-ink') != null
+// R36 · FW-03 · `-PfluidFeedbackInk=false` sceglie `src/noInk` anche nel build dell'engine, che include engine-ink: le prove
+// della versione senza disegno (`FeedbackMarkup`) girano con le stesse prove del modulo, come in un'app senza engine-ink.
+// Di serie vale solo cosa c'e' nel build, come prima.
+def hasInk = rootProject.findProject(':engine-ink') != null &&
+  providers.gradleProperty('fluidFeedbackInk').map { it.toBoolean() }.getOrElse(true)
 
 android {
   namespace = 'dev.antigravity.fluidengine.feedback'
@@ -78,4 +82,7 @@ dependencies {
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation "androidx.test:core:1.7.0"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
 }

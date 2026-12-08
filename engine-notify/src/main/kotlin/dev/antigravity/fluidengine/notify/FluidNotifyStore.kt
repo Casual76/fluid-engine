@@ -328,6 +328,7 @@ internal object FluidNotifyCodec {
     put("time", m.timeMillis)
     m.urgent?.let { put("urgent", it) }
     put("sensitive", m.sensitive)
+    if (m.onlyAlertOnce) put("onlyAlertOnce", true)
   }
 
   private fun message(o: JsonObject): FluidNotifyMessage = FluidNotifyMessage(
@@ -350,6 +351,7 @@ internal object FluidNotifyCodec {
     urgent = o.bool("urgent"),
     sensitive = o.bool("sensitive") ?: false,
     conversationKey = o.string("conversationKey")?.takeIf { it.isNotBlank() },
+    onlyAlertOnce = o.bool("onlyAlertOnce") ?: false,
   )
 
   private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull

@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -11,6 +12,10 @@ import org.junit.Test
  * italiano e in inglese.
  */
 class F8p35cPluralsTest {
+  /** R36 · Le parole di serie sono quelle della lingua della JVM: la prova le vuole italiane (vedi [ItalianDefaultLocale]). */
+  @get:Rule
+  val italianLocale = ItalianDefaultLocale()
+
   private val itl = Locale.ITALIAN
   private val en = Locale.US
   private val italian = FluidLabels()

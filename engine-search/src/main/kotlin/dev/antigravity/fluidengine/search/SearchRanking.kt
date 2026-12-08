@@ -158,78 +158,67 @@ internal object SearchPlanner {
 }
 
 /**
- * I numeri di `matchinfo(fts, 'pcnalx')` di una riga: frasi, colonne, righe, lunghezza media e di questa riga per colonna,
- * e per ogni frase e colonna le tre cifre (presenze qui, presenze in tutto l'indice, documenti con almeno una).
+ * I numeri di `matchinfo(fts, 'pcnlx')`: frasi, colonne, righe e lunghezza di questa riga per colonna,
+ * poi le tre cifre per frase e colonna (presenze qui, presenze nell'indice, documenti con almeno una).
  */
-internal class MatchInfo(private val ints: IntArray) {
-  val phrases: Int get() = ints[0]
-  val columns: Int get() = ints[1]
-  val rows: Int get() = ints[2]
-  fun average(column: Int): Int = ints[3 + column]
-  fun length(column: Int): Int = ints[3 + columns + column]
-  private fun x(phrase: Int, column: Int, k: Int): Int = ints[3 + 2 * columns + 3 * (phrase * columns + column) + k]
+internal class MatchInfo(blob: ByteArray) {
+  private val buffer = ByteBuffer.wrap(blob).order(ByteOrder.nativeOrder())
+
+  private fun at(index: Int): Int = buffer.getInt(index * Int.SIZE_BYTES)
+  val phrases: Int get() = at(0)
+  val columns: Int get() = at(1)
+  val rows: Int get() = at(2)
+  fun length(column: Int): Int = at(3 + column)
+  private fun x(phrase: Int, column: Int, k: Int): Int = at(3 + columns + 3 * (phrase * columns + column) + k)
   fun hitsHere(phrase: Int, column: Int): Int = x(phrase, column, 0)
   fun docsWithHits(phrase: Int, column: Int): Int = x(phrase, column, 2)
-
-  companion object {
-    fun of(blob: ByteArray): MatchInfo {
-      val buffer = ByteBuffer.wrap(blob).order(ByteOrder.nativeOrder())
-      return MatchInfo(IntArray(blob.size / 4) { buffer.getInt(it * 4) })
-    }
-
-    /** Per le prove: i numeri gia' fatti. */
-    fun of(ints: IntArray): MatchInfo = MatchInfo(ints)
-  }
 }
 
 /**
  * L'ordine per pertinenza: BM25F (Robertson e Zaragoza, «The Probabilistic Relevance Framework: BM25 and Beyond», 2009),
- * col peso di ogni campo dentro la frequenza; k1 = 1,2 e b = 0,75, i valori di serie di Lucene ed Elasticsearch (fiducia
- * alta come valori d'uso comune). Il punteggio di una parola della domanda e' quello della sua variante migliore per
- * peso (non la somma: «riunion» e «riun*» trovano le stesse parole).
+ * col peso di ogni campo dentro la frequenza e la lunghezza media fra i documenti che hanno il campo. Il punteggio di
+ * ogni parola e' quello della sua variante migliore per peso.
  */
 internal object SearchScoring {
   const val K1 = 1.2f
   const val B = 0.75f
 
-  /** Il punteggio di una riga e quante parole della domanda vi stanno. */
-  class Scored(val score: Float, val matchedGroups: Int)
+  class Scorer(private val plan: QueryPlan, private val fieldWeights: FloatArray, private val averages: FloatArray) {
+    private val groupScores = FloatArray(plan.groups)
+    var matchedGroups: Int = 0
+      private set
 
-  /**
-   * @param averages la lunghezza media di ogni colonna fra i documenti che la hanno; null: quella di FTS4 (che conta
-   *   anche le righe vuote).
-   */
-  fun score(plan: QueryPlan, info: MatchInfo, fieldWeights: FloatArray, averages: FloatArray? = null): Scored {
-    val groupScores = FloatArray(plan.groups)
-    val n = info.rows.toFloat()
-    val columns = info.columns
-    for (variant in plan.variants) {
-      val p = variant.phrase
-      if (p >= info.phrases) continue
-      var df = 0
-      var tf = 0f
-      for (c in 0 until columns) {
-        val here = info.hitsHere(p, c)
-        df = maxOf(df, info.docsWithHits(p, c))
-        if (here == 0) continue
-        val avg = averages?.getOrNull(c) ?: maxOf(1, info.average(c)).toFloat()
-        val norm = (1f - B) + B * (info.length(c) / avg)
-        tf += fieldWeights.getOrElse(c) { 1f } * here / norm
+    fun score(info: MatchInfo): Float {
+      groupScores.fill(0f)
+      val n = info.rows.toFloat()
+      val columns = info.columns
+      for (variant in plan.variants) {
+        val p = variant.phrase
+        if (p >= info.phrases) continue
+        var df = 0
+        var tf = 0f
+        for (c in 0 until columns) {
+          val here = info.hitsHere(p, c)
+          df = maxOf(df, info.docsWithHits(p, c))
+          if (here == 0) continue
+          val norm = (1f - B) + B * (info.length(c) / averages[c])
+          tf += fieldWeights[c] * here / norm
+        }
+        if (tf <= 0f) continue
+        val idf = ln(1.0 + (n - df + 0.5) / (df + 0.5)).toFloat().coerceAtLeast(0.01f)
+        val s = variant.weight * idf * tf * (K1 + 1f) / (K1 + tf)
+        if (s > groupScores[variant.group]) groupScores[variant.group] = s
       }
-      if (tf <= 0f) continue
-      val idf = ln(1.0 + (n - df + 0.5) / (df + 0.5)).toFloat().coerceAtLeast(0.01f)
-      val s = variant.weight * idf * tf * (K1 + 1f) / (K1 + tf)
-      if (s > groupScores[variant.group]) groupScores[variant.group] = s
-    }
-    var total = 0f
-    var matched = 0
-    for (s in groupScores) {
-      if (s > 0f) {
-        matched++
-        total += s
+      var total = 0f
+      matchedGroups = 0
+      for (s in groupScores) {
+        if (s > 0f) {
+          matchedGroups++
+          total += s
+        }
       }
+      return total
     }
-    return Scored(total, matched)
   }
 }
 

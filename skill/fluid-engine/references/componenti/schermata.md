@@ -76,6 +76,9 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 | un'azione nella barra in alto | `FluidBarAction(icon, contentDescription, onClick)` nello slot `actions` |
 | tasti in alto che cambiano con lo stato (sfoglia → seleziona), una conferma tinta, un menu «Altro» | `FluidScreen(toolbar = { … })`, la barra dichiarata — [toolbar.md](toolbar.md) |
 | «Non cosi'»: due `LazyColumn` annidate, una `Surface` attorno a una `FluidScreen`, un `Scaffold` con `bottomBar` per la tab bar | emettere item nella lista della pagina; lo `Scaffold` toglie spazio alla pagina mentre la tab bar deve galleggiare **sopra** (vedi `ADOZIONE.md`, fase 5) |
+| un titolo grande su più righe (l'oggetto lungo di una mail) | `FluidScreen(…, largeTitleMaxLines = 4)` (R36): senza, due righe come sempre (`FluidScreenDefaults.LargeTitleMaxLines`) |
+
+**R36 · Il bordo elastico e il dito.** Dentro `FluidScreen` il bordo che si allunga in cima o in fondo non rientra mai col dito appoggiato, nemmeno fermo (il tiro per aggiornare resta armato anche oltre 1,2 s), e rientra appena la lista si ferma quando lo scorrimento arriva senza dito e senza lancio (TalkBack, `ScrollByOffset`, la rotella; MG-02). Una pagina web che scorre dentro la lista ha la precedenza sul bordo in fondo finché ha strada (M-34, [contenuto-web.md](contenuto-web.md)).
 
 ## Una schermata tipica, dalla shell al contenuto
 

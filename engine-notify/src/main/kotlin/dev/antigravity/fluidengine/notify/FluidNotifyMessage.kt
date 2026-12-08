@@ -69,6 +69,8 @@ class FluidNotifyReply(
  *   conserva l'immagine finché vive il processo.
  * @param conversationKey l'identificatore stabile e non vuoto della conversazione, unico nell'app. Usarlo con [person]
  *   e riusarlo anche quando cambia il nome o riparte l'app. Null conserva l'identità di serie, ricavata dal nome.
+ * @param onlyAlertOnce vero per suonare o vibrare solo alla prima pubblicazione di questa notifica e non sugli
+ *   aggiornamenti con la stessa [id] (`NotificationCompat.Builder.setOnlyAlertOnce(true)`).
  */
 data class FluidNotifyMessage(
   val id: String,
@@ -85,6 +87,7 @@ data class FluidNotifyMessage(
   val sensitive: Boolean = false,
   val personIcon: IconCompat? = null,
   val conversationKey: String? = null,
+  val onlyAlertOnce: Boolean = false,
 ) {
   init {
     require(id.isNotBlank()) { "una notifica ha un id" }
@@ -92,8 +95,8 @@ data class FluidNotifyMessage(
     require(conversationKey == null || conversationKey.isNotBlank()) { "la chiave della conversazione non può essere vuota" }
   }
 
-  // Mantiene le firme JVM già usate dalle app compilate prima dei due campi nuovi.
-  @Deprecated("Usa il costruttore con personIcon e conversationKey.", level = DeprecationLevel.HIDDEN)
+  // Mantiene le firme JVM già usate dalle app compilate prima dei campi nuovi.
+  @Deprecated("Usa il costruttore con personIcon, conversationKey e onlyAlertOnce.", level = DeprecationLevel.HIDDEN)
   constructor(
     id: String,
     channel: String,
@@ -107,9 +110,27 @@ data class FluidNotifyMessage(
     timeMillis: Long = System.currentTimeMillis(),
     urgent: Boolean? = null,
     sensitive: Boolean = false,
-  ) : this(id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, null, null)
+  ) : this(id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, null, null, false)
 
-  @Deprecated("Usa copy con personIcon e conversationKey.", level = DeprecationLevel.HIDDEN)
+  @Deprecated("Usa il costruttore con onlyAlertOnce.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    id: String,
+    channel: String,
+    title: String,
+    text: String? = null,
+    thread: String? = null,
+    open: String? = null,
+    actions: List<FluidNotifyAction> = emptyList(),
+    reply: FluidNotifyReply? = null,
+    person: String? = null,
+    timeMillis: Long = System.currentTimeMillis(),
+    urgent: Boolean? = null,
+    sensitive: Boolean = false,
+    personIcon: IconCompat? = null,
+    conversationKey: String? = null,
+  ) : this(id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, personIcon, conversationKey, false)
+
+  @Deprecated("Usa copy con personIcon, conversationKey e onlyAlertOnce.", level = DeprecationLevel.HIDDEN)
   fun copy(
     id: String = this.id,
     channel: String = this.channel,
@@ -124,7 +145,27 @@ data class FluidNotifyMessage(
     urgent: Boolean? = this.urgent,
     sensitive: Boolean = this.sensitive,
   ): FluidNotifyMessage = FluidNotifyMessage(
-    id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, personIcon, conversationKey,
+    id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, personIcon, conversationKey, onlyAlertOnce,
+  )
+
+  @Deprecated("Usa copy con onlyAlertOnce.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id,
+    channel: String = this.channel,
+    title: String = this.title,
+    text: String? = this.text,
+    thread: String? = this.thread,
+    open: String? = this.open,
+    actions: List<FluidNotifyAction> = this.actions,
+    reply: FluidNotifyReply? = this.reply,
+    person: String? = this.person,
+    timeMillis: Long = this.timeMillis,
+    urgent: Boolean? = this.urgent,
+    sensitive: Boolean = this.sensitive,
+    personIcon: IconCompat? = this.personIcon,
+    conversationKey: String? = this.conversationKey,
+  ): FluidNotifyMessage = FluidNotifyMessage(
+    id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, personIcon, conversationKey, onlyAlertOnce,
   )
 }
 

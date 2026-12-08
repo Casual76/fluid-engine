@@ -175,11 +175,17 @@ class KeyCustodyBenchTest {
   }
 
   @Test
-  fun `2 - il server toglie una porta - il telefono che la conosceva se ne accorge`() {
+  fun acceptsLegitimateRecoveryAndPrfDoorDeletionButRejectsMissingOwnDeviceDoor() {
     val (server, phone, _) = account()
     phone.withDoor(server, DoorSecret.prf("c1", PampaCrypto.random(32), synced = true))
-    server.tamper = { v -> v.copy(doors = v.doors.filter { it.doorId != "recovery" }) }
-    assertEquals("la porta recovery è sparita", runCatching { phone.rotate(server.view()) }.exceptionOrNull()?.message)
+    phone.withDoor(server, DoorSecret.prf("c2", PampaCrypto.random(32), synced = true))
+    val device = phone.createDeviceDoor("dev_local", server.view())
+    server.putDoor(device.upload)
+    server.deleteDoor("recovery")
+    server.deleteDoor("prf:c1")
+    assertEquals(1, device.custody.verify(server.view()))
+    server.dropDevice("dev_local")
+    assertTrue(runCatching { device.custody.verify(server.view()) }.exceptionOrNull() is CustodyTamperedException)
   }
 
   @Test

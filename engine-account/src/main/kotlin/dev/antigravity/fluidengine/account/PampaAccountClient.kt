@@ -9,6 +9,7 @@ import kotlin.coroutines.CoroutineContext
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import java.util.TreeMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -76,6 +77,16 @@ fun interface AccountTransport {
 interface AccountCache {
   suspend fun read(key: String): String?
   suspend fun write(key: String, value: String?)
+}
+
+/** Esito della verifica dell'uscita da remoto con lo Store. */
+sealed interface RemoteWipeSyncResult {
+  /** Stato letto dal vivo e, in caso di uscita remota, pulizia completata e registrata. */
+  data class Confirmed(val state: AccountState) : RemoteWipeSyncResult
+  /** Lo stato dello Store non è stato confermato. */
+  data object Inconclusive : RemoteWipeSyncResult
+  /** Lo Store ha indicato un'uscita remota che richiede ancora verifica o pulizia. */
+  data object PendingWipe : RemoteWipeSyncResult
 }
 
 /** La risposta a `google` (le concessioni Google, scelta N6: si accendono al primo uso vero, non in F10.4). */
@@ -173,14 +184,21 @@ class PampaAccountClient(
    * Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount]
    * all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
    */
-  suspend fun refresh(): AccountState = withContext(Dispatchers.IO) {
-    if (inWipeHandler()) return@withContext _state.value
-    val exit = sessionLock.withLock { refreshStore() }
-    if (exit != null) wipeIfConfirmed(exit)
-    _state.value
+  suspend fun refresh(): AccountState {
+    syncRemoteWipe()
+    return _state.value
   }
 
-  private suspend fun refreshStore(): RemoteExit? {
+  /** Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto. */
+  suspend fun syncRemoteWipe(): RemoteWipeSyncResult = withContext(Dispatchers.IO) {
+    if (inWipeHandler()) return@withContext RemoteWipeSyncResult.PendingWipe
+    val (state, exit) = sessionLock.withLock { refreshStore() }
+      ?: return@withContext RemoteWipeSyncResult.Inconclusive
+    if (exit == null || wipeIfConfirmed(exit)) RemoteWipeSyncResult.Confirmed(state)
+    else RemoteWipeSyncResult.PendingWipe
+  }
+
+  private suspend fun refreshStore(): LiveState? {
     val found = locate()
     host = found
     if (found == null) {
@@ -218,16 +236,11 @@ class PampaAccountClient(
       return null
     }
     cache?.write(CACHE_STATE, s.toString())
-    publish(stateFrom(s))
+    val state = stateFrom(s)
+    publish(state)
     val exit = remoteExitAt(s)?.let { RemoteExit(found, it, signInGeneration) }
-    return synchronized(wipeHandlers) {
-      if (wipeHandlers.isEmpty()) {
-        wipePending = exit != null
-        null
-      } else {
-        exit
-      }
-    }
+    if (exit == null && s["remoteExitAt"]?.let { it !is JsonNull } == true) return null
+    return LiveState(state, exit)
   }
 
   private fun publish(state: AccountState, definitive: Boolean = true) {
@@ -290,14 +303,27 @@ class PampaAccountClient(
    * lettura dallo Store ([refresh], a ogni avvio e a ogni avviso) li rifà tutti. Dopo la lettura del segno su disco
    * si riconferma la stessa uscita. Pubblicazione e accesso alle credenziali aspettano che i lavori siano finiti.
    */
-  private suspend fun wipeIfConfirmed(exit: RemoteExit) {
-    val saved = cache?.read(CACHE_WIPED)?.toLongOrNull() ?: 0L
-    sessionLock.withLock {
-      if (exit.at <= maxOf(wipedHandled, saved) || host != exit.host ||
-        exit.signInGeneration != signInGeneration || _state.value != AccountState.SignedOut
-      ) return
-      val latest = call(AccountProtocol.METHOD_STATE) ?: return
-      if (remoteExitAt(latest) != exit.at) return
+  private suspend fun wipeIfConfirmed(exit: RemoteExit): Boolean {
+    val saved = try {
+      cache?.read(CACHE_WIPED)?.toLongOrNull()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+    return sessionLock.withLock {
+      if (host != exit.host || exit.signInGeneration != signInGeneration || _state.value != AccountState.SignedOut) {
+        return@withLock false
+      }
+      if (saved != null && exit.at <= saved) return@withLock true
+      if (exit.at <= wipedHandled) return@withLock cache != null
+      val waitingForHandler = synchronized(wipeHandlers) {
+        wipeHandlers.isEmpty().also { wipePending = it }
+      }
+      if (waitingForHandler) return@withLock false
+
+      val latest = call(AccountProtocol.METHOD_STATE) ?: return@withLock false
+      if (remoteExitAt(latest) != exit.at) return@withLock false
       wipeGeneration++
       withContext(WipeHandler(this)) { wipeLocked(exit.at) }
     }
@@ -305,10 +331,10 @@ class PampaAccountClient(
 
   private fun remoteExitAt(s: JsonObject): Long? {
     if ((s["signedIn"] as? JsonPrimitive)?.booleanOrNull != false) return null
-    return (s["remoteExitAt"] as? JsonPrimitive)?.longOrNull
+    return (s["remoteExitAt"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
   }
 
-  private suspend fun wipeLocked(at: Long) {
+  private suspend fun wipeLocked(at: Long): Boolean {
     var failed = false
     var completed = 0
     while (true) {
@@ -326,10 +352,19 @@ class PampaAccountClient(
       }
       completed += batch.size
     }
-    if (failed) return
-    cache?.write(CACHE_WIPED, at.toString())
+    if (failed) return false
+    try {
+      cache?.write(CACHE_WIPED, at.toString())
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      return false
+    }
     wipedHandled = at
+    return cache != null
   }
+
+  private data class LiveState(val state: AccountState, val exit: RemoteExit?)
 
   private data class RemoteExit(val host: StoreHost, val at: Long, val signInGeneration: Long)
 
@@ -373,7 +408,7 @@ class PampaAccountClient(
       val expires = (r["expiresIn"] as? JsonPrimitive)?.longOrNull ?: 0
       // R2 · Uno Store che risponde in una forma che non capisco: «non disponibile», non un crash.
       val token = (r["token"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@withContext TokenResult.Unavailable("risposta illeggibile")
-      return@withContext TokenResult.Ok(token, elapsed() + expires * 1000)
+      return@withContext TokenResult.Ok(token, elapsed() + expires * 1000, accountIdOf(r))
     }
     when ((r["reason"] as? JsonPrimitive)?.content) {
       "signed_out" -> TokenResult.SignedOut
@@ -435,6 +470,11 @@ class PampaAccountClient(
   fun placesRequestIntent(write: Boolean = false): Intent? = storeIntent(AccountSections.PLACES_REQUEST)?.apply {
     putExtra(AccountProtocol.EXTRA_PLACES_WRITE, write)
     // Il risultato torna a chi chiama: con NEW_TASK si perderebbe, e con lui il pacchetto di chi chiede.
+    flags = flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
+  }
+
+  /** Richiesta del permesso della Chat, da lanciare con startActivityForResult. */
+  fun chatRequestIntent(): Intent? = storeIntent(AccountSections.CHAT_REQUEST)?.apply {
     flags = flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv()
   }
 
@@ -574,7 +614,14 @@ class PampaAccountClient(
         keys[epoch] = key
       }
       if (current !in keys) return null
-      return AppKeyResult.Ok(current, keys)
+      return AppKeyResult.Ok(current, keys, accountIdOf(r))
     }
+
+    /**
+     * R36 · FW-12 · L'account di una risposta di `token` o `appKey`: una stringa non vuota, o `null` (uno Store di prima
+     * che non lo dice, o un valore storto, che non fa fallire la risposta).
+     */
+    internal fun accountIdOf(r: JsonObject): String? =
+      (r["accountId"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
   }
 }

@@ -279,8 +279,15 @@ private fun drawCell(canvas: Canvas, cell: FluidGridCell, box: RectF, fill: Pain
   edge(look.borders.left, box.left, box.top, box.left, box.bottom)
   edge(look.borders.right, box.right, box.top, box.right, box.bottom)
   if (cell.text.isEmpty()) return
-  text.typeface = Typeface.create(Typeface.SANS_SERIF,
-    (if (look.bold) Typeface.BOLD else 0) or (if (look.italic) Typeface.ITALIC else 0))
+  text.typeface = Typeface.create(
+    Typeface.SANS_SERIF,
+    when {
+      look.bold && look.italic -> Typeface.BOLD_ITALIC
+      look.bold -> Typeface.BOLD
+      look.italic -> Typeface.ITALIC
+      else -> Typeface.NORMAL
+    },
+  )
   text.textSize = SheetTextSize * look.fontScale.coerceIn(0.25f, 8f)
   text.color = if (look.color.isSpecified) look.color.toArgb() else android.graphics.Color.BLACK
   text.isUnderlineText = look.underline

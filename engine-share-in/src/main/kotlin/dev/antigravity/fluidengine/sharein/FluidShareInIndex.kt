@@ -560,8 +560,8 @@ internal fun fluidRelease(folder: File, names: Set<String>, create: (File) -> Ou
 }
 
 /**
- * Riconosce un pezzo che può essere intero. Solo la pulizia include anche i pezzi verificati con rinomina pendente.
- * Da chiamare sotto il lucchetto, senza seguire link.
+ * Riconosce un pezzo che può essere intero. A sessione inattiva (o in pulizia) include anche i pezzi verificati con
+ * rinomina pendente senza file finale (E-102). Da chiamare sotto il lucchetto, senza seguire link.
  */
 private fun fluidReviewCopy(
   folder: File,
@@ -578,7 +578,8 @@ private fun fluidReviewCopy(
     if ((!includePendingVerified && fluidMatches(piece, entry)) ||
       (Files.isRegularFile(final.toPath(), NOFOLLOW_LINKS) && fluidMatches(final, entry))) return null
   }
-  return FluidShareInReviewCopy(piece, bytes, expected, entry?.position, entry?.displayName, entry?.mimeType)
+  val displayName = entry?.displayName ?: entry?.name?.takeIf { it.isNotEmpty() }
+  return FluidShareInReviewCopy(piece, bytes, expected, entry?.position, displayName, entry?.mimeType)
 }
 
 private fun fluidReviewCopies(
@@ -596,7 +597,8 @@ private fun fluidReviewCopies(
 internal fun fluidReviewCopies(folder: File): List<FluidShareInReviewCopy> {
   if (!Files.isDirectory(folder.toPath(), NOFOLLOW_LINKS)) return emptyList()
   val children = folder.listFiles() ?: return emptyList()
-  return fluidReviewCopies(folder, children, fluidReadIndex(folder).entries)
+  val includePendingVerified = fluidSessionAccess(folder).activeCopies == 0
+  return fluidReviewCopies(folder, children, fluidReadIndex(folder).entries, includePendingVerified)
 }
 
 /** F8.118 (E-87) · Toglie solo i figli che la chiusura e la scadenza potevano già togliere, senza seguire link. */
@@ -655,7 +657,8 @@ internal fun fluidDiscardReviewCopy(folder: File, file: File): Boolean {
   if (!Files.exists(piece.toPath(), NOFOLLOW_LINKS)) return true
   val read = fluidReadIndex(folder)
   val entry = read.entries.firstOrNull { it.part == piece.name }
-  if (fluidReviewCopy(folder, piece, entry) == null || !piece.delete()) return false
+  val includePendingVerified = fluidSessionAccess(folder).activeCopies == 0
+  if (fluidReviewCopy(folder, piece, entry, includePendingVerified) == null || !piece.delete()) return false
   fluidSyncFolder(folder)
   if (entry != null) {
     // Anche se il disco rifiuta l'aggiornamento, una voce senza il pezzo non è più visibile e verrà ripulita.

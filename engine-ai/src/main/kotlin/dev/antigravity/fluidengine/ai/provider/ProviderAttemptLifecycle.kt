@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ai.provider
 
 import dev.antigravity.fluidengine.ai.net.AiError
+import dev.antigravity.fluidengine.ai.net.AiErrorMapper
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
 import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -23,7 +24,7 @@ interface ProviderAttemptLifecycle {
   object None : ProviderAttemptLifecycle
 }
 
-/** Inherited by all chat calls in a coroutine, including internally constructed helper/router requests. */
+/** Inherited by chat and transcription calls, including internally constructed helper/router requests. */
 class ProviderExecutionContext(
   val executionId: String,
   val purpose: String,
@@ -85,6 +86,11 @@ internal class ProviderWireAttempt private constructor(
 
   fun response(status: Int = 200) { certainty = ProviderDispatchCertainty.RESPONSE_RECEIVED; httpStatus = status }
 
+  fun response(status: Int, headers: Map<String, String>) {
+    response(status)
+    rateLimit = AiErrorMapper.parseRateLimit(headers)
+  }
+
   suspend fun <T> execute(block: suspend ProviderWireAttempt.() -> T): T {
     var failure: Throwable? = null
     try {
@@ -138,9 +144,43 @@ internal class ProviderWireAttempt private constructor(
         request.tools.size, binary, request.webSearch, webPlugin?.get("max_results")?.jsonPrimitive?.intOrNull?.takeIf { it > 0 },
         request.hasDocuments, payload["response_format"] != null || generation?.get("responseMimeType") != null,
         (listOf(dispatch.model) + models).distinct())
+      return admit(attempt, context, request.lifecycle, request.beforeDispatch)
+    }
+
+    suspend fun beginTranscription(
+      provider: ProviderId,
+      model: String,
+      payloadBytes: Long,
+      audioBytes: Long,
+    ): ProviderWireAttempt {
+      val context = currentCoroutineContext()[ProviderExecutionContext]
+      val attempt = ProviderAttempt(
+        attemptId = UUID.randomUUID().toString(),
+        executionId = context?.executionId,
+        purpose = context?.purpose,
+        dispatch = ProviderDispatch(provider, model, ReasoningLevel.NONE, effective = null, support = "OMITTED"),
+        streaming = false,
+        payloadBytes = payloadBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+        maxOutputTokens = null,
+        toolCount = 0,
+        binaryInputBytes = audioBytes,
+        webSearch = false,
+        webSearchMaxResults = null,
+        documents = false,
+        structuredOutput = false,
+      )
+      return admit(attempt, context)
+    }
+
+    private suspend fun admit(
+      attempt: ProviderAttempt,
+      context: ProviderExecutionContext?,
+      lifecycle: ProviderAttemptLifecycle = ProviderAttemptLifecycle.None,
+      beforeDispatch: (suspend (ProviderDispatch) -> Unit)? = null,
+    ): ProviderWireAttempt {
       try {
-        context?.beforeDispatch?.invoke(dispatch)
-        request.beforeDispatch(dispatch)
+        context?.beforeDispatch?.invoke(attempt.dispatch)
+        beforeDispatch?.invoke(attempt.dispatch)
       } catch (t: Throwable) {
         if (t is CancellationException) throw t
         throw ProviderObserverFailure(attempt.attemptId, t)
@@ -149,7 +189,7 @@ internal class ProviderWireAttempt private constructor(
       val wire = ProviderWireAttempt(attempt, admitted)
       try {
         val inherited = context?.lifecycle
-        listOfNotNull(inherited, request.lifecycle.takeUnless { it === inherited })
+        listOfNotNull(inherited, lifecycle.takeUnless { it === inherited })
           .filter { it !== ProviderAttemptLifecycle.None }.forEach {
           currentCoroutineContext().ensureActive()
           it.beforeAttempt(attempt)

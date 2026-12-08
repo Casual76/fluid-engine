@@ -3,9 +3,14 @@ package dev.antigravity.fluidengine.ui.fluid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class FluidStepProgressTest {
+  /** R36 · Le parole di serie sono quelle della lingua della JVM: la prova le vuole italiane (vedi [ItalianDefaultLocale]). */
+  @get:Rule
+  val italianLocale = ItalianDefaultLocale()
+
 
   @Test
   fun `step two of five is forty percent, not a quarter`() {

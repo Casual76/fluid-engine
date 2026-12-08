@@ -28,6 +28,7 @@ non validi» (mai disegnati), un buco in una serie spezza la linea (mai un valor
 | un valore in un intervallo, a colpo d'occhio («18% di assenze, limite 25%», lo spazio occupato, i decibel) | `FluidGauge(valore, intervallo)` (4.0, F8.6): arco, anello da riga o barra a capacità, con le soglie; sul widget `EngineWidgetGauge` |
 | una sola cifra con una variazione | **non un grafico**: `FluidMetricTile` ([contenuto-righe-liste.md](contenuto-righe-liste.md)) |
 | decine di serie o un asse x continuo con migliaia di punti | **non questi**: campiona **prima** (50.000 record → 30 punti) e passa i punti; l'engine non campiona |
+| una fascia sotto la linea (minimo–massimo, P10–P90, un intervallo) | `FluidLineChart(…, bands = listOf(FluidChartBand(lower, upper)))` (FW-08, R36): stessa curva della linea, buchi ai valori non finiti, intera in stampa; senza colore prende quello della prima serie |
 
 ## Firma essenziale
 

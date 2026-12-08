@@ -37,6 +37,11 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -183,6 +188,52 @@ internal fun Modifier.fluidTouchTarget(press: FluidPressState): Modifier =
       placeable.place(x, y)
     }
   }
+
+/** R36 · PN-02b · L'opacità di un tasto di vetro spento ([FluidGlassIconButton], [FluidGlassButton]): 0,38, quella di sempre. */
+internal const val FluidGlassButtonDisabledAlpha: Float = 0.38f
+
+/**
+ * R36 · PN-02b (Pampa Notes) · [fluidDimmed] per un vetro: la stessa sfumatura da spento, **dentro la sagoma** [shape] del
+ * nodo su cui sta, e non nel suo riquadro.
+ *
+ * Fino alla R36 i tasti di vetro si sbiadivano con `fluidDimmed` sul riquadro esterno, senza ritaglio: il riquadro da 48 dp
+ * del tocco attorno a un tondo da 46 (o il riquadro intero del tasto con il testo). Il `saveLayer` di quella sfumatura è un
+ * rettangolo, e da Android 12 il vetro disegna la sua ombra **fuori** dalla sagoma (la maschera sfocata con
+ * `RenderEffect`): l'ombra si fermava sul bordo dritto del riquadro, e intorno al tasto tondo spento compariva un alone
+ * quadrato. Qui lo strato dell'opacità è grande quanto la sagoma e ritagliato su di lei: dentro, vetro e contenuto si
+ * uniscono e sbiadiscono insieme come prima (il glifo non lascia intravedere il vetro, [fluidDimmed]); fuori non si
+ * disegna niente, quindi il tasto spento non ha l'ombra, ma nemmeno un bordo dritto. Da attivo non c'è niente.
+ *
+ * Va messo **sul nodo della lente, prima del vetro** ([glassButtonSurface], [filledButtonFill]), così che il vetro e il
+ * suo contenuto stiano dentro; la misura del nodo è quella del vetro, non quella del riquadro del tocco.
+ */
+internal fun Modifier.fluidDimmedInShape(enabled: Boolean, disabledAlpha: Float, shape: Shape): Modifier =
+  if (enabled) {
+    this
+  } else {
+    drawWithCache {
+      val outline = shape.createOutline(size, layoutDirection, this)
+      val clip = Path().apply { addOutline(outline) }
+      val bounds = outline.bounds
+      val paint = Paint().apply { alpha = disabledAlpha }
+      onDrawWithContent { drawDimmedInOutline(clip, bounds, paint) { drawContent() } }
+    }
+  }
+
+/**
+ * R36 · PN-02b · Il disegno di [fluidDimmedInShape]: [content] in uno strato con l'opacità di [paint], grande [bounds] e
+ * ritagliato su [clip]. Separato perché si provi su una tela vera (`R36CloseL2GlassDimTest`).
+ */
+internal inline fun DrawScope.drawDimmedInOutline(clip: Path, bounds: Rect, paint: Paint, content: () -> Unit) {
+  drawIntoCanvas { canvas ->
+    canvas.save()
+    canvas.clipPath(clip)
+    canvas.saveLayer(bounds, paint)
+    content()
+    canvas.restore()
+    canvas.restore()
+  }
+}
 
 /**
  * A pane of glass that behaves like a control.
@@ -1015,7 +1066,7 @@ internal fun FluidGlassIconButtonCore(
           Modifier
         },
       )
-      .fluidDimmed(enabled, 0.38f)
+      // R36 · PN-02b: niente sfumatura qui, sul riquadro rettangolare del tocco. Sta sulla lente, nella sua sagoma.
       .size(lensWidth.coerceAtLeast(FluidGlassIconTouchTargetSize),
         lens.coerceAtLeast(FluidGlassIconTouchTargetSize))
       .fluidPressable(
@@ -1038,6 +1089,9 @@ internal fun FluidGlassIconButtonCore(
         .then(lensModifier)
         // F8.10, diagnostica: il tasto intero (vetro e contenuto) che si registra di nuovo, con la sua pressione.
         .then(if (GlassFrameDiagnostics.enabled) Modifier.glassButtonProbe(press, enabled) else Modifier)
+        // R36 · PN-02b (Pampa Notes): spento, il tasto si sbiadisce qui, sulla lente e nella sua sagoma, con il vetro e il
+        // glifo dentro: sul riquadro del tocco lo strato rettangolare tagliava l'ombra del vetro in un alone quadrato.
+        .fluidDimmedInShape(enabled, FluidGlassButtonDisabledAlpha, shape)
       Box(
         modifier = if (look.glassless) {
           lensChain.filledButtonFill(look, shape)
@@ -1308,7 +1362,6 @@ fun FluidGlassButton(
   val pressed = modifier
     // Flessibile: tutta la larghezza data, con l'etichetta al centro (`buttonSizing(.flexible)`).
     .then(if (sizing == FluidButtonSizing.Flexible) Modifier.fillMaxWidth() else Modifier)
-    .fluidDimmed(enabled, 0.38f)
     // Il bersaglio del gesto resta nelle coordinate di riposo anche mentre il contenuto cresce.
     .fluidPressable(
       onClick = onClick,
@@ -1321,6 +1374,9 @@ fun FluidGlassButton(
       grip = grip,
     )
     .fluidTouchTarget(press)
+    // R36 · PN-02b: spento si sbiadisce il vetro, nella sua sagoma (dopo il riquadro del tocco la misura e' la sua), non il
+    // riquadro rettangolare intorno: come per il tasto tondo, lo strato dritto tagliava l'ombra del vetro.
+    .fluidDimmedInShape(enabled, FluidGlassButtonDisabledAlpha, shape)
   val glassed = if (look.glassless) {
     pressed.filledButtonFill(look, shape)
   } else {

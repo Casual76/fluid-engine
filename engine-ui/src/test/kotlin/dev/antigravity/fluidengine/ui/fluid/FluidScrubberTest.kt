@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 /**
  * I conti dello scrubber, senza una composizione: posizione e frazione, passi, testi, e soprattutto *quale
@@ -197,9 +198,17 @@ class FluidScrubberTest {
 
   @Test
   fun `il testo di serie e' quello che TalkBack dice, trascorso di totale`() {
-    assertEquals("1:05 di 3:20", FluidScrubbing.Spoken(65_000f, track))
-    assertEquals("0:00 di 3:20", FluidScrubbing.Spoken(0f, track))
-    assertEquals("3:20 di 3:20", FluidScrubbing.Spoken(200_000f, track))
+    // R36 · Il testo segue la lingua del telefono (`FluidLanguage.current`, F8.53): la prova la fissa all'italiano invece di
+    // dipendere da quella della macchina che la esegue (su una VM `C.UTF-8` diceva «1:05 of 3:20»).
+    val previous = Locale.getDefault()
+    Locale.setDefault(Locale.ITALY)
+    try {
+      assertEquals("1:05 di 3:20", FluidScrubbing.Spoken(65_000f, track))
+      assertEquals("0:00 di 3:20", FluidScrubbing.Spoken(0f, track))
+      assertEquals("3:20 di 3:20", FluidScrubbing.Spoken(200_000f, track))
+    } finally {
+      Locale.setDefault(previous)
+    }
   }
 
   @Test

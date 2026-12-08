@@ -117,6 +117,24 @@ class PeopleChatSeals(
   private val sending = Mutex()
   private var loaded: Disk? = null
 
+  internal interface Access {
+    fun <T> guarded(atExit: Boolean, block: () -> T): T
+  }
+
+  private object LocalAccess : Access {
+    override fun <T> guarded(atExit: Boolean, block: () -> T): T = block()
+  }
+
+  @Volatile internal var archiveNotices: (() -> Unit)? = null
+
+  internal fun pendingNotices(): List<Pair<String, SealNotice>> = synchronized(lock) {
+    disk().chatNotices.toList()
+  }
+
+  internal fun acknowledgeNotice(id: String) {
+    edit { it.chatNotices.removeAll { (key, _) -> key == id } }
+  }
+
   /** Quante volte «Richiudi» ha toccato ogni conversazione, e quante uscite: una derivazione partita prima non rimette la chiave. */
   private val forgets = HashMap<String, Long>()
   private var wipes = 0L
@@ -157,14 +175,18 @@ class PeopleChatSeals(
   // ── I metodi (§ 1.5) ─────────────────────────────────────────────────────────────────────────────────────────────
 
   /** `chat.seal.*`: `{ok: true, …}` oppure `{ok: false, reason}`. [request] è quella di Mail; `g` lo controlla M-20. */
-  suspend fun handle(method: String, request: JsonObject?): JsonObject = try {
+  suspend fun handle(method: String, request: JsonObject?): JsonObject = handle(method, request, LocalAccess)
+
+  internal suspend fun handle(method: String, request: JsonObject?, access: Access): JsonObject = try {
     val r = request ?: throw Refused(BAD)
     val body = when (method) {
-      ChatWire.SEAL_BEGIN -> begin(r.req("cid"), r.req("word"))
-      ChatWire.SEAL_ENTER -> enter(r.req("cid"), r.req("s"), r.req("word"), r.opt("sd"))
-      ChatWire.SEAL_OPEN -> open(r.req("cid"), r.req("s"), (r["items"] as? JsonArray ?: throw Refused(BAD)).map { it as? JsonObject ?: throw Refused(BAD) })
-      ChatWire.SEAL_FORGET -> forget(r.req("cid"))
-      ChatWire.SEAL_REMOVE -> remove(r.req("cid"))
+      ChatWire.SEAL_BEGIN -> begin(r.req("cid"), r.req("word"), access)
+      ChatWire.SEAL_ENTER -> enter(r.req("cid"), r.req("s"), r.req("word"), r.opt("sd"), access)
+      ChatWire.SEAL_OPEN -> access.guarded(true) {
+        open(r.req("cid"), r.req("s"), (r["items"] as? JsonArray ?: throw Refused(BAD)).map { it as? JsonObject ?: throw Refused(BAD) })
+      }
+      ChatWire.SEAL_FORGET -> access.guarded(true) { forget(r.req("cid")) }
+      ChatWire.SEAL_REMOVE -> remove(r.req("cid"), access)
       else -> throw Refused("unknown_method")
     }
     JsonObject(mapOf("ok" to JsonPrimitive(true)) + body)
@@ -180,31 +202,40 @@ class PeopleChatSeals(
    * via). Con un sigillo attivo, o accettato a metà, `bad_request`: prima si toglie. La decisione si prende dopo
    * Argon2id, sullo stato di quel momento; se intanto «Richiudi» o l'uscita, `not_ready` (M8).
    */
-  suspend fun begin(cid: String, word: String): JsonObject {
+  suspend fun begin(cid: String, word: String): JsonObject = begin(cid, word, LocalAccess)
+
+  private suspend fun begin(cid: String, word: String, access: Access): JsonObject {
     val contact = contactFor(cid)
     if (!PampaSeals.isWordAcceptable(word)) throw Refused(BAD)
     val me = people.identity().mailbox
     val peer = contact.card.mailbox
     val peerPid = ids.pid(contact.card.root)
     var gen = 0L
-    val before = change(cid) { conv, _ ->
-      gen = generation(cid)
-      val st = state(conv)
-      if (st is State.Active || st == State.Incomplete) throw Refused(BAD)
-      (st as? State.Proposed)?.s?.let { conv.recs[it] }?.takeIf { it.facts.author == Who.ME && it.salt != null && keyOf(cid, it.s) != null }
+    val before = access.guarded(false) {
+      change(cid) { conv, _ ->
+        gen = generation(cid)
+        val st = state(conv)
+        if (st is State.Active || st == State.Incomplete) throw Refused(BAD)
+        (st as? State.Proposed)?.s?.let { conv.recs[it] }
+          ?.takeIf { it.facts.author == Who.ME && it.salt != null && keyOf(cid, it.s) != null }
+      }
     }
     if (before != null) {
       val again = sealKeyFor(word, before.salt!!, before.kdf!!, before.s, me, peer)
-      val mine = before.proofs[me]
-      val same = mine != null && PampaSeals.matches(again, before.s, me, mine)
-      // Sotto il blocco: è ancora la mia proposta in corso, e nessun «Richiudi» nel frattempo?
-      val (still, reason) = synchronized(lock) { startedFrom(cid, before.s, gen) }
-      if (same && still != null) return startReply(cid, still, again)
-      again.fill(0)
-      // F8.115d (punto 7) · La parola della mia proposta, ma intanto «Richiudi», l'uscita o un altro stato: si esce
-      // subito, senza un secondo Argon2id e senza una proposta nuova. F8.115e · Anche con una parola nuova (se intanto
-      // «Annulla» ha tolto la proposta, niente proposta nuova che nessuno ha chiesto).
-      if (still == null) throw Refused(reason!!)
+      try {
+        val mine = before.proofs[me]
+        val same = mine != null && PampaSeals.matches(again, before.s, me, mine)
+        val reply = access.guarded(same) {
+          synchronized(lock) {
+            val (still, reason) = startedFrom(cid, before.s, gen)
+            if (still == null) throw Refused(reason!!)
+            if (same) startReply(cid, still, again) else null
+          }
+        }
+        if (reply != null) return reply
+      } finally {
+        again.fill(0)
+      }
     }
     val s = newSealName()
     val salt = PampaCrypto.random(PampaSeals.SALT_BYTES)
@@ -213,32 +244,35 @@ class PeopleChatSeals(
     val now = clock()
     val chk = PampaSeals.proof(key, s, me)
     val proposal = ChatTypes.sigilloProposta(ChatTypes.newMid(), now, s, salt, kdf, chk)
-    val outcome: Any = change(cid) { conv, d ->
-      // M8: «Richiudi» o l'uscita durante Argon2id vincono: niente chiave, niente busta.
-      if (generation(cid) != gen) return@change NOT_READY
-      // F8.115e · E la proposta da cui `begin` era partito: se intanto «Annulla» l'ha tolta, niente proposta nuova.
-      if (before != null) startedFrom(cid, before.s, gen).second?.let { return@change it }
-      // Un «sì» arrivato durante il calcolo ha già fatto attivo un sigillo: prima si toglie.
-      val step = SealRite.begin(conv.facts(), s, now, timing) ?: return@change BAD
-      val rec = Rec(s, Facts(), peer, peerPid, salt, kdf, linkedMapOf(me to chk), proposal = proposal, arrived = now)
-      rec.expect = PampaSeals.proof(key, s, peer)
-      conv.recs[s] = rec
-      d.keys.getOrPut(cid) { LinkedHashMap() }[s] = key.copyOf()
-      apply(conv, d, contact, step, now)
-      // La risposta a `begin` fa da voce `proposed` per la mia proposta (come prima): le altre voci partono.
-      refresh(conv, cid, quiet = Shown(s, SealRite.PROPOSED))
-      if (step.acts.none { it is Act.SendProposal && it.s == s }) {
-        // Due proposte insieme e vince la sua: la mia non parte, e Mail riceve subito `cancelled` per la mia.
-        say(SealNotice(cid, SealRite.CANCELLED, s, sd(cid, rec, conv), notify = false))
+    try {
+      val outcome: Any = access.guarded(true) {
+        change(cid) { conv, d ->
+          // M8: «Richiudi» o l'uscita durante Argon2id vincono: niente chiave, niente busta.
+          if (generation(cid) != gen) return@change NOT_READY
+          // F8.115e · E la proposta da cui `begin` era partito: se intanto «Annulla» l'ha tolta, niente proposta nuova.
+          if (before != null) startedFrom(cid, before.s, gen).second?.let { return@change it }
+          // Un «sì» arrivato durante il calcolo ha già fatto attivo un sigillo: prima si toglie.
+          val step = SealRite.begin(conv.facts(), s, now, timing) ?: return@change BAD
+          val rec = Rec(s, Facts(), peer, peerPid, salt, kdf, linkedMapOf(me to chk), proposal = proposal, arrived = now)
+          rec.expect = PampaSeals.proof(key, s, peer)
+          conv.recs[s] = rec
+          d.keys.getOrPut(cid) { LinkedHashMap() }[s] = key.copyOf()
+          apply(conv, d, contact, step, now)
+          // La risposta a `begin` fa da voce `proposed` per la mia proposta (come prima): le altre voci partono.
+          refresh(conv, cid, quiet = Shown(s, SealRite.PROPOSED))
+          if (step.acts.none { it is Act.SendProposal && it.s == s }) {
+            // Due proposte insieme e vince la sua: la mia non parte, e Mail riceve subito `cancelled` per la mia.
+            say(SealNotice(cid, SealRite.CANCELLED, s, sd(cid, rec, conv), notify = false))
+          }
+          rec
+        }
       }
-      rec
-    }
-    if (outcome !is Rec) {
+      if (outcome !is Rec) throw Refused(outcome as String)
+      flushOutbox()
+      return access.guarded(false) { startReply(cid, outcome, key) }
+    } finally {
       key.fill(0)
-      throw Refused(outcome as String)
     }
-    flushOutbox()
-    return startReply(cid, outcome, key)
   }
 
   /**
@@ -271,7 +305,9 @@ class PeopleChatSeals(
    * dati di un sigillo noto porta i suoi fatti (punto 5). Una parola troppo corta è `bad_request` e non consuma un
    * tentativo; un tentativo si conta solo quando Argon2id parte davvero (punto 8).
    */
-  suspend fun enter(cid: String, s: String, word: String, sd: String?): JsonObject {
+  suspend fun enter(cid: String, s: String, word: String, sd: String?): JsonObject = enter(cid, s, word, sd, LocalAccess)
+
+  private suspend fun enter(cid: String, s: String, word: String, sd: String?, access: Access): JsonObject {
     if (!PampaSeals.isId(s)) throw Refused(BAD)
     if (!PampaSeals.isWordAcceptable(word)) throw Refused(BAD)
     val me = people.identity().mailbox
@@ -286,80 +322,82 @@ class PeopleChatSeals(
       }
     }
     var gen = 0L
-    val data = change(cid) { conv, _ ->
-      gen = generation(cid)
-      pick(conv.recs[s]?.let { descriptorFor(it, me, null) }, fromSd, me)
+    val data = access.guarded(false) {
+      change(cid) { conv, _ ->
+        gen = generation(cid)
+        pick(conv.recs[s]?.let { descriptorFor(it, me, null) }, fromSd, me)
+      }
     } ?: throw Refused("not_ready")
     if (me !in data.boxes) throw Refused(BAD)
     val peer = data.boxes.first { it != me }
     // Il tentativo si conta sotto il blocco quando la derivazione parte davvero: non su `rate_limited` per una derivazione
     // in corso, né su `unavailable` per la memoria.
-    val key = sealKeyFor(word, data.salt, data.kdf, s, me, peer) { charge(cid) }
-    // N1 · Solo la prova di chi ha proposto: una prova messa dall'altra persona in un suo «sì» non apre.
-    val proofs = data.by?.let { by -> data.proofs.filterKeys { it == by } } ?: data.proofs
-    if (proofs.none { (box, chk) -> PampaSeals.matches(key, s, box, chk) }) {
-      key.fill(0)
-      return buildJsonObject { put("match", false) }
-    }
-    val contact = contactOrNull(cid)
-    val stale = change(cid) { conv, d ->
-      // «Richiudi» (o un'uscita) mentre Argon2id lavorava: la chiave non torna, Mail ha già cancellato ciò che aveva aperto.
-      if (generation(cid) != gen) return@change true
-      val known = conv.recs[s]
-      // N3 · Il descrittore della mia persona con una mia proposta, su una proposta dell'altra persona con lo stesso nome.
-      val taken = known != null && known.salt != null && known.facts.author == Who.PEER && data.by == me
-      if (taken) takeOver(conv, d, cid, known!!)
-      d.keys.getOrPut(cid) { LinkedHashMap() }[s] = key.copyOf()
-      var restored = false
-      if (known?.salt == null || taken) {
-        // Il sigillo qui non c'era (o c'era solo un suo fatto): i dati vengono dal descrittore.
-        val rec = known ?: Rec(s, Facts(), peer, data.peerPid, arrived = now).also { conv.recs[s] = it }
-        rec.salt = data.salt
-        rec.kdf = data.kdf
-        if (rec.peerPid == null) rec.peerPid = data.peerPid
-        takeProofs(rec, data, me)
-        val by = data.by
-        if (by != null) {
-          val author = if (by == me) Who.ME else Who.PEER
-          val born = data.born ?: now
-          if (author == Who.ME) {
-            data.proofs[me]?.let { rec.proposal = rec.proposal ?: ChatTypes.sigilloProposta(ChatTypes.newMid(), born, s, data.salt, data.kdf, it) }
+    val key = sealKeyFor(word, data.salt, data.kdf, s, me, peer) { access.guarded(false) { charge(cid) } }
+    try {
+      // N1 · Solo la prova di chi ha proposto: una prova messa dall'altra persona in un suo «sì» non apre.
+      val proofs = data.by?.let { by -> data.proofs.filterKeys { it == by } } ?: data.proofs
+      if (proofs.none { (box, chk) -> PampaSeals.matches(key, s, box, chk) }) {
+        return access.guarded(true) { buildJsonObject { put("match", false) } }
+      }
+      val contact = contactOrNull(cid)
+      val stale = access.guarded(true) {
+        change(cid) { conv, d ->
+          // «Richiudi» (o un'uscita) mentre Argon2id lavorava: la chiave non torna, Mail ha già cancellato ciò che aveva aperto.
+          if (generation(cid) != gen) return@change true
+          val known = conv.recs[s]
+          // N3 · Il descrittore della mia persona con una mia proposta, su una proposta dell'altra persona con lo stesso nome.
+          val taken = known != null && known.salt != null && known.facts.author == Who.PEER && data.by == me
+          if (taken) takeOver(conv, d, cid, known!!)
+          d.keys.getOrPut(cid) { LinkedHashMap() }[s] = key.copyOf()
+          var restored = false
+          if (known?.salt == null || taken) {
+            // Il sigillo qui non c'era (o c'era solo un suo fatto): i dati vengono dal descrittore.
+            val rec = known ?: Rec(s, Facts(), peer, data.peerPid, arrived = now).also { conv.recs[s] = it }
+            rec.salt = data.salt
+            rec.kdf = data.kdf
+            if (rec.peerPid == null) rec.peerPid = data.peerPid
+            takeProofs(rec, data, me)
+            val by = data.by
+            if (by != null) {
+              val author = if (by == me) Who.ME else Who.PEER
+              val born = data.born ?: now
+              if (author == Who.ME) {
+                data.proofs[me]?.let { rec.proposal = rec.proposal ?: ChatTypes.sigilloProposta(ChatTypes.newMid(), born, s, data.salt, data.kdf, it) }
+              }
+              apply(conv, d, contact, SealRite.restore(conv.facts(), s, author, born, data.state, now, timing), now)
+              // Senza la mia prova nel descrittore la mia proposta non si può rifare: non la rimando.
+              if (author == Who.ME && rec.proposal == null) rec.facts = rec.facts.copy(hasProposal = false)
+              restored = true
+            }
+          } else if (fromSd != null && fromSd.by != null && sameProposal(data, fromSd)) {
+            // Punto 5 · Un descrittore autentico con gli stessi dati di un sigillo noto: i suoi fatti veri e senza tempo
+            // (`active`, `removed`) entrano anche qui.
+            takeProofs(known, fromSd, me)
+            val author = if (fromSd.by == me) Who.ME else Who.PEER
+            apply(conv, d, contact, SealRite.restore(conv.facts(), s, author, fromSd.born ?: now, fromSd.state, now, timing), now)
+            if (known.proposal == null) known.facts = known.facts.copy(hasProposal = false)
           }
-          apply(conv, d, contact, SealRite.restore(conv.facts(), s, author, born, data.state, now, timing), now)
-          // Senza la mia prova nel descrittore la mia proposta non si può rifare: non la rimando.
-          if (author == Who.ME && rec.proposal == null) rec.facts = rec.facts.copy(hasProposal = false)
-          restored = true
+          vouch(conv, d, contact, conv.recs.getValue(s), key, now)
+          val step = SealRite.enter(conv.facts(), s, now, timing)
+          if (step.acts.any { it is Act.SendOk }) {
+            val rec = conv.recs.getValue(s)
+            val chk = PampaSeals.proof(key, s, me)
+            rec.proofs[me] = chk
+            rec.ok = ChatTypes.sigilloOk(ChatTypes.newMid(), now, s, chk)
+          }
+          apply(conv, d, contact, step, now)
+          // R2: una mia proposta ripresa dal descrittore e ancora proposta riparte subito; chi ha il via me lo rimanda.
+          if (restored) apply(conv, d, contact, SealRite.restarted(conv.facts(), s, now, timing), now)
+          false
         }
-      } else if (fromSd != null && fromSd.by != null && sameProposal(data, fromSd)) {
-        // Punto 5 · Un descrittore autentico con gli stessi dati di un sigillo noto: i suoi fatti veri e senza tempo
-        // (`active`, `removed`) entrano anche qui.
-        takeProofs(known, fromSd, me)
-        val author = if (fromSd.by == me) Who.ME else Who.PEER
-        apply(conv, d, contact, SealRite.restore(conv.facts(), s, author, fromSd.born ?: now, fromSd.state, now, timing), now)
-        if (known.proposal == null) known.facts = known.facts.copy(hasProposal = false)
       }
-      vouch(conv, d, contact, conv.recs.getValue(s), key, now)
-      val step = SealRite.enter(conv.facts(), s, now, timing)
-      if (step.acts.any { it is Act.SendOk }) {
-        val rec = conv.recs.getValue(s)
-        val chk = PampaSeals.proof(key, s, me)
-        rec.proofs[me] = chk
-        rec.ok = ChatTypes.sigilloOk(ChatTypes.newMid(), now, s, chk)
-      }
-      apply(conv, d, contact, step, now)
-      // R2: una mia proposta ripresa dal descrittore e ancora proposta riparte subito; chi ha il via me lo rimanda.
-      if (restored) apply(conv, d, contact, SealRite.restarted(conv.facts(), s, now, timing), now)
-      false
-    }
-    if (stale) {
-      key.fill(0)
-      throw Refused("not_ready")
-    }
-    flushOutbox()
-    return try {
-      buildJsonObject {
-        put("match", true)
-        put("gem", PampaSeals.gem(key, s))
+      if (stale) throw Refused("not_ready")
+      flushOutbox()
+      return access.guarded(false) {
+        buildJsonObject {
+          put("match", true)
+          put("gem", PampaSeals.gem(key, s))
+        }
       }
     } finally {
       key.fill(0)
@@ -444,10 +482,14 @@ class PeopleChatSeals(
    * per le proposte in attesa, scritto nella coda insieme ai fatti e rimandato per tre giorni. I messaggi vecchi restano
    * sigillati. Una proposta dell'altro che aspettava (il suo via si era perso) si vede.
    */
-  suspend fun remove(cid: String): JsonObject {
+  suspend fun remove(cid: String): JsonObject = remove(cid, LocalAccess)
+
+  private suspend fun remove(cid: String, access: Access): JsonObject {
     val contact = contactOrNull(cid)
     val now = clock()
-    change(cid) { conv, d -> apply(conv, d, contact, SealRite.remove(conv.facts(), now, timing), now) }
+    access.guarded(true) {
+      change(cid) { conv, d -> apply(conv, d, contact, SealRite.remove(conv.facts(), now, timing), now) }
+    }
     flushOutbox()
     return JsonObject(emptyMap())
   }
@@ -526,6 +568,16 @@ class PeopleChatSeals(
    */
   suspend fun flush() = flushOutbox()
 
+  internal suspend fun flushAfterChat() {
+    try {
+      flush()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // La busta del rito resta in coda, pronta per il prossimo giro.
+    }
+  }
+
   /** Solo per i banchi: i fatti dei sigilli di [cid] su questo dispositivo, e l'ultima voce detta a Mail. */
   internal fun factsOf(cid: String): Pair<Map<String, Facts>, Shown?> = change(cid) { conv, _ -> conv.facts() to conv.shown }
 
@@ -546,43 +598,49 @@ class PeopleChatSeals(
    * fa anche partire il richiamo (al più una volta l'ora): la prova del sigillo torna a chi scrive in chiaro.
    */
   suspend fun receive(event: PeopleEvent): Boolean {
+    val unsealed = receiveIncoming(event) ?: return false
+    flushOutbox()
+    return unsealed
+  }
+
+  internal fun receiveLocally(event: PeopleEvent): Boolean = receiveIncoming(event) ?: false
+
+  private fun receiveIncoming(event: PeopleEvent): Boolean? {
     val contact: Contact
     val fromMe: Boolean
     val payload: JsonObject
     when (event) {
       is PeopleEvent.Message -> {
-        if (event.group != null) return false
-        contact = people.contact(event.code)?.takeIf { it.accepted && it.card.mailbox == event.from } ?: return false
+        if (event.group != null) return null
+        contact = people.contact(event.code)?.takeIf { it.accepted && it.card.mailbox == event.from } ?: return null
         fromMe = false
         payload = event.payload
       }
       is PeopleEvent.MyCopy -> {
-        if (event.group != null) return false
-        contact = people.state.contacts.values.firstOrNull { it.accepted && it.card.mailbox == event.to } ?: return false
+        if (event.group != null) return null
+        contact = people.state.contacts.values.firstOrNull { it.accepted && it.card.mailbox == event.to } ?: return null
         fromMe = true
         payload = event.payload
       }
-      else -> return false
+      else -> return null
     }
-    val type = ChatTypes.typeOf(payload) ?: return false
+    val type = ChatTypes.typeOf(payload) ?: return null
     if (type in RITE) {
-      if (ChatTypes.problem(payload, seals = true) != null) return false
+      if (ChatTypes.problem(payload, seals = true) != null) return null
       arrived(contact, fromMe, type, payload)
       return false
     }
-    if (ChatTypes.sealedKindOf(payload) == null || ChatTypes.problem(payload) != null) return false
+    if (ChatTypes.sealedKindOf(payload) == null || ChatTypes.problem(payload) != null) return null
     val cid = ids.directCid(contact.card.root)
     val now = clock()
-    val unsealed = change(cid) { conv, d ->
+    return change(cid) { conv, d ->
       val st = state(conv)
       apply(conv, d, contact, SealRite.plain(conv.facts(), now, timing), now)
       st is State.Active || st == State.Incomplete
     }
-    flushOutbox()
-    return unsealed
   }
 
-  private suspend fun arrived(contact: Contact, fromMe: Boolean, type: String, p: JsonObject) {
+  private fun arrived(contact: Contact, fromMe: Boolean, type: String, p: JsonObject) {
     val cid = ids.directCid(contact.card.root)
     val peerPid = ids.pid(contact.card.root)
     val me = people.identity().mailbox
@@ -658,7 +716,6 @@ class PeopleChatSeals(
       }
       apply(conv, d, contact, step, now)
     }
-    flushOutbox()
   }
 
   /**
@@ -673,6 +730,7 @@ class PeopleChatSeals(
       val contact = contactOrNull(cid)
       change(cid) { conv, d -> if (contact != null) apply(conv, d, contact, SealRite.pump(conv.facts(), now, timing), now) }
     }
+    archiveNotices?.invoke()
     flushOutbox()
   }
 
@@ -736,6 +794,7 @@ class PeopleChatSeals(
     val convs: LinkedHashMap<String, Conv>,
     val keys: LinkedHashMap<String, LinkedHashMap<String, ByteArray>>,
     val outbox: ArrayList<Out>,
+    val chatNotices: MutableList<Pair<String, SealNotice>> = ArrayList(),
   )
 
   private fun state(conv: Conv): State = SealRite.state(conv.facts(), clock(), timing)
@@ -759,6 +818,9 @@ class PeopleChatSeals(
           refresh(conv, cid)
           trim(conv)
           if (conv.isEmpty()) d.convs.remove(cid)
+          if (archiveNotices != null) {
+            for (notice in pending) d.chatNotices += java.util.UUID.randomUUID().toString() to notice
+          }
           if (snapshot(d) != before) write(d)
         }
       } catch (e: Throwable) {
@@ -784,8 +846,10 @@ class PeopleChatSeals(
     conv.shown = shown
     for (n in out) {
       if (n == quiet) continue
-      val rec = conv.recs[n.s] ?: continue
-      say(SealNotice(cid, n.event, n.s, sd(cid, rec, conv), notify = n.event == SealRite.PROPOSED && rec.facts.author == Who.PEER))
+      val rec = conv.recs[n.s]
+      if (rec == null && n.event != SealRite.WAITING) continue
+      say(SealNotice(cid, n.event, n.s, rec?.let { sd(cid, it, conv) },
+        notify = n.event == SealRite.PROPOSED && rec?.facts?.author == Who.PEER))
     }
   }
 
@@ -1113,7 +1177,12 @@ class PeopleChatSeals(
     for (e in o["outbox"]!!.jsonArray.map { it.jsonObject }) {
       outbox += Out(e.req("code"), e["payload"]!!.jsonObject, EnvelopePriority.valueOf(e.req("priority")), e.req("id"))
     }
-    return Disk(convs, keys, outbox)
+    val chatNotices = (o["chatNotices"] as? JsonArray)?.map { raw ->
+      val n = raw.jsonObject
+      n.req("id") to SealNotice(n.req("cid"), n.req("event"), n.req("s"), n.opt("sd"),
+        (n["notify"] as? JsonPrimitive)?.content == "true")
+    }.orEmpty().toMutableList()
+    return Disk(convs, keys, outbox, chatNotices)
   }
 
   /** Lo stato senza le chiavi (solo i loro nomi): per sapere se il file va riscritto. */
@@ -1148,6 +1217,16 @@ class PeopleChatSeals(
     }
     putJsonArray("keys") {
       for ((cid, m) in d.keys) for ((s, key) in m) addJsonObject { put("cid", cid); put("s", s); if (withKeys) put("key", PampaBase64.encode(key)) }
+    }
+    if (d.chatNotices.isNotEmpty()) putJsonArray("chatNotices") {
+      for ((id, n) in d.chatNotices) addJsonObject {
+        put("id", id)
+        put("cid", n.cid)
+        put("event", n.event)
+        put("s", n.s)
+        n.sd?.let { put("sd", it) }
+        put("notify", n.notify)
+      }
     }
     putJsonArray("outbox") {
       for (e in d.outbox) addJsonObject {

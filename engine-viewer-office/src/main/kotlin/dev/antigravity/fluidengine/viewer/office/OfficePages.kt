@@ -1,6 +1,9 @@
 package dev.antigravity.fluidengine.viewer.office
 
+import android.annotation.SuppressLint
 import android.graphics.*
+import android.graphics.text.LineBreaker
+import android.os.Build
 import android.text.*
 import android.text.style.*
 import androidx.compose.runtime.*
@@ -66,14 +69,22 @@ internal fun layout(p: Paragraph, width: Float, fonts: OfficeFonts): StaticLayou
     )
     .setAlignment(p.align)
     .setIncludePad(false)
-    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+    .applyOfficeLayoutModes(p.justify)
     .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
-    .setJustificationMode(
-      if (p.justify) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE
-    )
     .setLineSpacing(0f, p.leading.coerceIn(.5f, 4f))
     .build()
 }
+
+// Layout.* (API 23/26) e LineBreaker.* (API 29) condividono gli stessi valori numerici; minSdk 26.
+@SuppressLint("WrongConstant")
+private fun StaticLayout.Builder.applyOfficeLayoutModes(justify: Boolean): StaticLayout.Builder =
+  if (Build.VERSION.SDK_INT >= 29) {
+    setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE)
+      .setJustificationMode(if (justify) LineBreaker.JUSTIFICATION_MODE_INTER_WORD else LineBreaker.JUSTIFICATION_MODE_NONE)
+  } else {
+    setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+      .setJustificationMode(if (justify) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE)
+  }
 
 internal fun interface Mark {
   fun draw(canvas: Canvas)

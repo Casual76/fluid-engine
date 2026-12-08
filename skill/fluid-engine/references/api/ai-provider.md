@@ -237,7 +237,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun beforeAttempt(attempt: ProviderAttempt)`
   - `suspend fun afterAttempt(settlement: ProviderSettlement)`
   - `object None : ProviderAttemptLifecycle`
-- `class ProviderExecutionContext(val executionId: String, val purpose: String, val lifecycle: ProviderAttemptLifecycle, val beforeDispatch: suspend (ProviderDispatch) -> Unit = {}) : AbstractCoroutineContextElement(Key)` — Inherited by all chat calls in a coroutine, including internally constructed helper/router requests.
+- `class ProviderExecutionContext(val executionId: String, val purpose: String, val lifecycle: ProviderAttemptLifecycle, val beforeDispatch: suspend (ProviderDispatch) -> Unit = {}) : AbstractCoroutineContextElement(Key)` — Inherited by chat and transcription calls, including internally constructed helper/router requests.
   - `companion object Key : CoroutineContext.Key<ProviderExecutionContext>`
 - `class ProviderAdmissionDenied(val reason: String) : CancellationException(reason)` — Control signals deliberately cross existing cancellation barriers without failover or replay.
 - `class ProviderObserverFailure(val attemptId: String, cause: Throwable) : CancellationException("Provider observer failed for $attemptId")`

@@ -40,6 +40,7 @@ class FakeAccountHttp(val keys: FakeKeysServer = FakeKeysServer()) : Dispatcher(
   data class Recorded(val method: String, val path: String, val headers: String, val body: String)
 
   val recorded = mutableListOf<Recorded>()
+  private val resets = mutableMapOf<String, JsonObject>()
   var accountId = keys.accountId
   val deviceId = "dev_" + java.util.UUID.randomUUID().toString().replace("-", "").take(26)
   private var refreshToken = PampaBase64.encode(PampaCrypto.random(32))
@@ -138,6 +139,24 @@ class FakeAccountHttp(val keys: FakeKeysServer = FakeKeysServer()) : Dispatcher(
       method == "PUT" && path.startsWith("/v1/keys/doors/") -> {
         keys.putDoor(parseDoor(json!!))
         ok(JsonObject(emptyMap()))
+      }
+      method == "POST" && path == "/v1/keys/reset" -> {
+        val id = request.getHeader("idempotency-key") ?: return error(400, "bad_request")
+        val body = json ?: return error(400, "bad_request")
+        if (body.keys != setOf("confirm", "epoch", "doors") || body["confirm"]?.jsonPrimitive?.content != "ricomincia") {
+          return error(400, "bad_request")
+        }
+        val previous = resets[id]
+        if (previous != null) {
+          if (previous != body) return error(409, "conflict")
+        } else {
+          keys.reset(dev.antigravity.fluidengine.account.host.custody.ResetUpload(
+            body.getValue("epoch").jsonPrimitive.content.toInt(),
+            (body.getValue("doors") as kotlinx.serialization.json.JsonArray).map { keys.parseDoor(it.jsonObject) },
+          ))
+          resets[id] = body
+        }
+        ok(buildJsonObject { put("ok", true) })
       }
       method == "POST" && path == "/v1/keys/epochs" -> {
         val j = json!!

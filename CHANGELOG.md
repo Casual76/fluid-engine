@@ -7,6 +7,30 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R36.1 · PN-05 — **Le schede che salvano e riprendono il loro ramo non chiudono più l'app** (PN-05 di Pampa Notes, P0;
+  scheda `componenti/pagine.md`). Con la ricetta di Material per le schede (`popUpTo(partenza) { saveState = true }` e
+  `restoreState = true`) la voce che `restoreState` ricrea è un oggetto nuovo con l'`id` di quella salvata. Se l'host la
+  teneva ancora (la cartella sotto la nota che esce, dopo il doppio Indietro da un PDF; la pagina in cima quando si tocca
+  la scheda già scelta), componeva vecchia e nuova nello stesso fotogramma con la stessa chiave, e l'app cadeva con
+  `IllegalArgumentException: Key … was used multiple times` in `SaveableStateHolderImpl`. Ora `FluidPageHostState` tratta
+  le pagine con la stessa chiave di composizione come la stessa pagina: la voce ripresa prende il posto della vecchia,
+  con la sua composizione (lo scorrimento resta dov'era) e coi registri della pagina (il fondo del visore, lo zoom), e il
+  movimento in corso finisce com'era cominciato. Se la pagina che si vede è proprio quella che torna, non si muove
+  niente; e l'host non compone mai due pagine con la stessa chiave. Prove `R36p1PN05RestoredTabTest` (modulo `sample`:
+  `FluidNavHost` con tre schede, rossa sulla R36) e `R36p1RestoredPageKeyTest` (`engine-ui`). Nessuna API cambiata.
+- R36.1 · FY-59 — **Il bordo elastico fuori da `FluidScreen` non rientra più sotto il dito fermo** (FY-59 di Fluidify,
+  regressione della R36; scheda `componenti/schermata.md`). Il rientro senza lancio di MG-02 aspettava il dito solo
+  dentro `FluidScreen`: una lista con `rememberFluidEdgeOverscroll` e `fluidOverscrollEdge` (Home, Libreria, Cerca e
+  Impostazioni di Fluidify) aveva solo il ritardo fisso di 160 ms, riarmato dagli eventi di scorrimento. Col dito fermo
+  oltre il bordo per più di 160 ms gli eventi non arrivano: il contenuto tornava a 0 sotto il dito e, alla ripresa,
+  ripartiva da zero con un salto. Ora `fluidOverscrollEdge` guarda da sé il dito appoggiato sul contenitore (nel passo
+  `Initial`, senza consumare niente, come il guardiano di `FluidScreen`): finché resta giù, anche fermo, il bordo non
+  rientra; dopo il rilascio vale la quiete di sempre (160 ms, 1,2 s col tiro per aggiornare caricato), che il lancio
+  del rilascio annulla come prima. Senza dito (TalkBack, `ScrollByOffset`, la rotella) non cambia niente: il bordo
+  rientra da solo dopo la stessa quiete. A schermo fermo non costa niente: il modificatore aspetta un evento del dito.
+  Il rilascio riarma il rientro solo se questo aspettava il dito: un tocco fermo mentre il bordo rientra da un lancio
+  non ne avvia un secondo. Prove `R36p1Fy59EdgeHeldFingerTest` (modulo `sample`, il dito vero su una `LazyColumn`) e
+  `R36p1Fy59HeldEdgeStateTest`. Nessuna firma cambiata.
 - R36 — **Il rilascio R36: le richieste di Pampa Store, Pampa Archive, FluidWeather, PampAI, MyCloud Gallery, Fluid
   Transit, Pampa Notes, Pampa Sounds, ClasseViva Expressive, Fluidify e Pampa Mail, e la chiusura della sua revisione**
   (le voci «R36 · …» qui sotto, sopra F8.157). Le firme pubbliche toccate restano compatibili al sorgente (chiamate per

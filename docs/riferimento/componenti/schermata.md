@@ -83,6 +83,8 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 
 **R36 · Il bordo elastico e il dito.** Dentro `FluidScreen` il bordo che si allunga in cima o in fondo non rientra mai col dito appoggiato, nemmeno fermo (il tiro per aggiornare resta armato anche oltre 1,2 s), e rientra appena la lista si ferma quando lo scorrimento arriva senza dito e senza lancio (TalkBack, `ScrollByOffset`, la rotella; MG-02). Una pagina web che scorre dentro la lista ha la precedenza sul bordo in fondo finché ha strada (M-34, [contenuto-web.md](contenuto-web.md)).
 
+**R36.1 · Anche fuori da `FluidScreen`.** Una lista con `rememberFluidEdgeOverscroll` e `fluidOverscrollEdge` tiene il bordo sotto il dito fermo allo stesso modo: il modificatore guarda da sé il dito appoggiato, senza consumarlo. Dopo il rilascio senza lancio, e senza dito (TalkBack, `ScrollByOffset`, la rotella), rientra dopo 160 ms di quiete (1,2 s col tiro per aggiornare caricato), come nella R36 (FY-59).
+
 ## Una schermata tipica, dalla shell al contenuto
 
 La shell (una volta, alla radice) fornisce il registro della chrome, lo spazio della tab bar e il bus «torna in
@@ -632,7 +634,7 @@ val overscroll = rememberFluidEdgeOverscroll(canScroll = { listState.canScrollFo
 LazyColumn(
   state = listState,
   overscrollEffect = null,                                     // o la piattaforma stira sotto di noi
-  modifier = Modifier.fluidOverscrollEdge(overscroll),         // nestedScroll + misura della vista
+  modifier = Modifier.fluidOverscrollEdge(overscroll),         // nestedScroll + misura della vista + il dito giu'
 )
 Column(Modifier.fluidOverscrollContent(overscroll)) { … }      // SOLO cio' che deve muoversi
 ```
@@ -655,6 +657,10 @@ spazio a lavoro finito.
   `RefreshHold` 56 dp finche' dura il lavoro, e in quel tempo l'apertura non e' piu' dell'utente (la lista scorre
   *sotto* come sotto un inset). Con la pagina corta il bordo alto cede comunque, il basso no.
 - *Solo `NestedScrollSource.UserInput`* viene intercettato; il resto passa.
+- *Il dito fermo* (R36.1 · FY-59): `fluidOverscrollEdge` guarda il dito appoggiato sul contenitore nel passo `Initial`,
+  senza consumarlo. Finché resta giù, anche fermo, il bordo non rientra; dopo il rilascio senza lancio rientra con la
+  quiete solita (160 ms, 1,2 s col tiro per aggiornare caricato). Senza dito (TalkBack, `ScrollByOffset`, la rotella)
+  rientra da solo dopo la stessa quiete. Prima, un dito fermo oltre 160 ms vedeva il contenuto tornare a 0 sotto di sé.
 - *Animazioni ridotte*: nessun elastico (vedi trappola in `FluidScreen`).
 
 **Trappole.** `overscrollEffect = null` obbligatorio. `fluidOverscrollContent` **solo** sul contenuto che si muove e mai sullo

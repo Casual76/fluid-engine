@@ -248,6 +248,8 @@ navController.navigateToPeer("cerca")
 - altrimenti la pila si svuota fino al grafo compreso (`popUpTo(graph.id) { inclusive = true }`) e si apre `route` con `launchSingleTop`.
 - Il `builder` aggiunge opzioni al passo (un'animazione di navigation non conta: le pagine le muove l'host).
 - **Non salva lo stato delle schede lasciate**: una scheda riaperta riparte, come riparte la sua lista. Chi vuole tenere lo stato di ogni scheda tiene **un `FluidNavHost` per scheda**, non una pila sola.
+  Chi usa invece la ricetta di Material (`popUpTo(partenza) { saveState = true }` con `restoreState = true`) dalla R36.1 (PN-05) può toccare una scheda anche a metà di un movimento: la voce ripresa ha l'`id` di quella salvata, e l'host la tratta come la stessa pagina (stessa composizione, stesso scorrimento) invece di comporle tutte e due.
+  **Attenzione al ciclo di vita**: quando torna una scheda già vista, la pagina ripresa tiene la sua composizione ma passa al nuovo `NavBackStackEntry`. Il codice dell'app che ha catturato `LocalLifecycleOwner.current` in un `remember {}`, o in un `LaunchedEffect(Unit) { …repeatOnLifecycle… }` senza chiave, resta attaccato al ciclo di vita vecchio. Si usano quindi `collectAsStateWithLifecycle`, oppure effetti con chiave sul proprietario (`LaunchedEffect(lifecycleOwner) { … }`).
 - L'host vede la cima cambiare: con `peer` e' il passo fra schede, senza `peer` e' un push.
 
 **Non usarlo quando.** Servono schede con stato conservato (un host per scheda). La destinazione non e' una scheda ma una pagina figlia (`navigate`).

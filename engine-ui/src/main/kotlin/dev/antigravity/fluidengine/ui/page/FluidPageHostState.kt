@@ -234,6 +234,12 @@ class FluidPageHostState internal constructor() {
   internal var dismissOf: (Any) -> FluidPageDismiss = { FluidPageDismiss.None }
   internal var peerOf: ((Any, Any) -> Int)? = null
   internal var renderable: (Any) -> Boolean = { true }
+  /**
+   * La chiave con cui una pagina sta in composizione (il `pageKey` dell'host): in `FluidNavHost` l'`id` della voce, che una
+   * voce ripresa con `restoreState` ha uguale a quella salvata. Due pagine con la stessa chiave sono la stessa pagina:
+   * vedi [adoptRestored].
+   */
+  internal var keyOf: (Any) -> Any = { it }
   internal var sourceOf: (Any) -> FluidTransitionSource? = { null }
 
   /** Dove si legge una sorgente: la sua geometria di adesso, anche nella pagina coperta. Sostituibile nei test. */
@@ -568,6 +574,7 @@ class FluidPageHostState internal constructor() {
   /** La pila che l'host ha appena ricevuto. Chiamata dopo ogni composizione dell'host. */
   internal fun onStack(stack: List<Any>) {
     if (stack == processed) return
+    adoptRestored(stack)
     val old = processed
     processed = stack.toList()
     if (old.isEmpty() || width <= 0f || scope == null) {
@@ -592,6 +599,39 @@ class FluidPageHostState internal constructor() {
     }
   }
 
+  /**
+   * R36.1 · PN-05 (Pampa Notes). Una voce ripresa con `restoreState` è un oggetto nuovo con la chiave ([keyOf]) di quella
+   * salvata. Se l'host tiene ancora la vecchia (nella pila che conosce, sopra, sotto, nel movimento in corso), la nuova ne
+   * prende il posto dappertutto: è la stessa pagina, con la stessa composizione e lo stesso stato. Prima la pila sembrava
+   * cambiata (la pagina sostituita da se stessa) e le due si componevano nello stesso fotogramma con la stessa chiave del
+   * `SaveableStateHolder`: «Key … was used multiple times». Il movimento in corso (la nota che esce) continua com'era.
+   */
+  private fun adoptRestored(stack: List<Any>) {
+    val byKey = HashMap<Any, Any>(stack.size)
+    for (page in stack) byKey[keyOf(page)] = page
+    fun adopt(page: Any): Any = byKey[keyOf(page)]?.takeIf { it != page } ?: page
+    fun adopted(page: Any?): Boolean = page != null && adopt(page) !== page
+    if (processed.none(::adopted) && !adopted(upper) && !adopted(lower) && !adopted(from) && !adopted(to) &&
+      !adopted(pendingPlacement)) return
+    processed = processed.map(::adopt)
+    upper = upper?.let(::adopt)
+    lower = lower?.let(::adopt)
+    pendingPlacement = pendingPlacement?.let(::adopt)
+    show(kind, from = from?.let(::adopt), to = to?.let(::adopt))
+    // I registri delle pagine passano alla voce nuova: la composizione che resta li riscrive per lei, e nel frattempo
+    // il fondo del visore, lo zoom e la sua sorgente non spariscono per un fotogramma.
+    fun <V : Any> MutableMap<Any, V>.adoptKeys() {
+      for (page in keys.toList()) {
+        val now = adopt(page)
+        if (now !== page) remove(page)?.let { put(now, it) }
+      }
+    }
+    zoomSources.adoptKeys()
+    ownPageBackground.adoptKeys()
+    zoomFaceOverrides.adoptKeys()
+    verticalDismissRelease.adoptKeys()
+  }
+
   private fun beginPush(from: Any, to: Any, request: OpenRequest? = null) {
     if (phase == Phase.Popping && upper == to && lower == from && canReverseTravel() && renderable(to)) {
       // La stessa voce torna in cima prima di essere uscita: cambia il bersaglio, non il fotogramma.
@@ -603,6 +643,13 @@ class FluidPageHostState internal constructor() {
       return
     }
     val visibleSource = if (pendingPlacement == from) lower ?: from else from
+    if (visibleSource == to) {
+      // R36.1 · PN-05: la pagina che si vede è quella che torna (ripresa con `restoreState` prima che l'altra si posasse,
+      // vedi [adoptRestored]): non c'è niente da muovere.
+      finishNow()
+      settle()
+      return
+    }
     finishNow()
     upperTransition = transitionOf(to)
     upper = to

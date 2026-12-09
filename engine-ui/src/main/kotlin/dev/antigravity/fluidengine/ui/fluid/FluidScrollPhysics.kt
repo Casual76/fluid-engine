@@ -207,6 +207,32 @@ class FluidEdgeOverscrollState(
   internal var isScrollInProgress: (() -> Boolean)? = null
 
   /**
+   * R36.1 · FY-59 · Quanti contenitori con [fluidOverscrollEdge] hanno un dito giu' adesso. Vale solo per il rientro a
+   * tempo (senza [isScrollInProgress], cioe' fuori da `FluidScreen`): un dito fermo non produce eventi di scorrimento, e
+   * senza questo conto il ritardo fisso riportava il contenuto a 0 sotto il dito.
+   */
+  private var heldPointers = 0
+
+  /**
+   * R36.1 · FY-59 · Vero quando un rientro a tempo e' stato rimandato perche' il dito era giu': solo allora il rilascio lo
+   * riarma. Un tocco fermo mentre il bordo rientra da un lancio (`settleTo`, che non passa di qui) non deve armarne un
+   * secondo, che scriverebbe lo stesso offset e lo farebbe risaltare fuori. Lo spegne [cancelOrphanSettle].
+   */
+  private var settleWaitsForRelease = false
+
+  /**
+   * R36.1 · FY-59 · Il dito si appoggia ([down]) o si alza da un contenitore con [fluidOverscrollEdge]. Finche' resta giu'
+   * il rientro a tempo non parte; al rilascio dell'ultimo dito, se un rientro lo aspettava, ricomincia la quiete solita
+   * (160 ms, 1,2 s col tiro per aggiornare), che il lancio del rilascio annulla in `onPreFling` come sempre. Un rientro
+   * gia' in corso non si ferma.
+   */
+  internal fun pointerHeld(down: Boolean) {
+    val wasHeld = heldPointers > 0
+    heldPointers = if (down) heldPointers + 1 else (heldPointers - 1).coerceAtLeast(0)
+    if (wasHeld && heldPointers == 0 && settleWaitsForRelease) scheduleOrphanSettle()
+  }
+
+  /**
    * M-34 (R36) · Vero solo mentre un figlio annidato che scorre per conto suo (la pagina di `FluidWebContent`, vedi
    * `ClosedWebView.nestedForwardClaim`) consegna un post-scroll in avanti e ha ancora strada sotto: allora il bordo in
    * fondo non inghiotte il resto, che torna al figlio. Il bordo in cima (il pull-to-refresh) non cambia. Il figlio lo
@@ -344,6 +370,7 @@ class FluidEdgeOverscrollState(
 
   private fun cancelOrphanSettle() {
     orphanToken++
+    settleWaitsForRelease = false
     val pending = orphanRunnable ?: return
     orphanRunnable = null
     cachedHandler?.removeCallbacks(pending)
@@ -377,14 +404,25 @@ class FluidEdgeOverscrollState(
       handler.postDelayed(poll, OrphanFrameMillis)
       return
     }
+    // R36.1 · FY-59: col dito giu' non si arma niente; la quiete comincia dal rilascio (vedi pointerHeld).
+    if (heldPointers > 0) {
+      settleWaitsForRelease = true
+      return
+    }
     val delayMs = if (offsetPx > 0f && onRefresh != null && refreshTriggerPx > 0f) {
       RefreshOrphanSettleDelayMillis
     } else {
       OrphanSettleDelayMillis
     }
     val settle = Runnable {
-      if (token != orphanToken || holdingForRefresh || offsetPx == 0f) return@Runnable
+      if (token != orphanToken) return@Runnable
       orphanRunnable = null
+      if (holdingForRefresh || offsetPx == 0f) return@Runnable
+      // Un dito arrivato durante la quiete (dopo ScrollByOffset) tiene il bordo: lo riarma il suo rilascio.
+      if (heldPointers > 0) {
+        settleWaitsForRelease = true
+        return@Runnable
+      }
       startOrphanSpring()
     }
     orphanRunnable = settle

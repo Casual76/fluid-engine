@@ -453,6 +453,7 @@ internal fun <K : Any> FluidPageHostImpl(
     state.dismissOf = { page -> dismiss(page as K) }
     state.peerOf = peer?.let { move -> { from: Any, to: Any -> move.direction(from as K, to as K) } }
     state.renderable = { page -> leaving == null || page in stack || page in leaving }
+    state.keyOf = { page -> pageKey(page as K) }
     zoomSources.track(stack) { page -> page == state.upper || page == state.lower }
     state.sourceOf = { page ->
       val key = page as K
@@ -476,7 +477,7 @@ internal fun <K : Any> FluidPageHostImpl(
     entering != null -> state.upper as K?
     state.initialized -> state.lower as K?
     else -> stack.getOrNull(stack.size - 2)
-  }?.takeIf { it != upper }
+  }?.takeIf { upper == null || pageKey(it) != pageKey(upper) } // R36.1 · PN-05: mai due volte la stessa chiave.
 
   Box(
     modifier = modifier

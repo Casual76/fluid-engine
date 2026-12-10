@@ -181,8 +181,8 @@ FluidArchive.open(context, uri, nome, expected = FluidArchiveFingerprint.decode(
   vedono. Il perimetro sta in una riga (`ArchiveSession.selectAllScope`).
 - **Niente a metà.** Tutto ciò che si controlla senza un'uscita si controlla prima della prima (e prima di chiamare la
   callback dell'app, che altrimenti sceglierebbe una destinazione per niente): il RAR protetto, la password che manca
-  (`PasswordNeeded`) o è sbagliata (provata su una voce cifrata sola, la più piccola), i limiti sui pesi dichiarati, le
-  voci che non ci sono più. Una voce che si ferma a metà (un errore, un annullamento) va a `FluidArchiveTarget.abandoned`;
+  (`PasswordNeeded`) o è sbagliata (provata su una voce cifrata sola, la più piccola), i limiti sui pesi dichiarati (per
+  `writeTo` e `FluidArchive`; dalla R38 non per la richiesta all'app, vedi sotto), le voci che non ci sono più. Una voce che si ferma a metà (un errore, un annullamento) va a `FluidArchiveTarget.abandoned`;
   la cartella di serie scrive ogni voce in un file nascosto accanto (`.nome.….fluid-part`) e la rinomina solo intera,
   rimette la data della voce, e alla ripresa toglie i pezzi lasciati da un processo ucciso. **I file a metà sono di un
   lavoro** (R6-C1): ogni `FluidArchiveTarget.directory(…)` li tiene dall'apertura alla pubblicazione (un registro del
@@ -194,9 +194,80 @@ FluidArchive.open(context, uri, nome, expected = FluidArchiveFingerprint.decode(
   cifratura. La pagina e `FluidArchive` lo dicono per intero (`FluidArchiveProblem.RarProtected`) senza aprire un'uscita.
   ZIP cifrati (ZipCrypto e AES, libarchive) e 7z cifrati (Commons Compress) restano quelli provati sul dispositivo.
 
+### L'estrazione dell'app (R38, E-129…E-133 di Pampa Archive)
+
+Un'app di archivi estrae **col suo motore** (durevole, con le sue conferme): la pagina le passa la richiesta e basta.
+
+| ho bisogno di… | uso |
+|---|---|
+| estrarre oltre i limiti del visore (un video da 2 GB, 50.000 voci, un rapporto alto) | niente: con `onExtract` o `onExtractAll` i limiti di `FluidArchiveLimits` (peso per voce, peso totale, rapporto, numero) **non fermano più la richiesta**; li decide l'app (VIS-30/D-40) |
+| la password che la persona ha scritto nella pagina | `richiesta.password()`: una copia nuova a ogni chiamata, da azzerare (`fill('\u0000')`) dopo l'uso; `null` senza password o a richiesta finita |
+| sapere di quale file è la richiesta (due finestre) | `richiesta.file`: il `FluidViewerFile` della pagina, lo stesso che l'app ha aperto |
+| dire «la prendo io» senza `writeTo`, e chiudere la selezione | `richiesta.accepted()`: idempotente, vero se la richiesta è presa; a richiesta finita (o annullata) falso e senza effetto |
+| scrivere con l'engine invece che col proprio motore | `richiesta.writeTo(…)`, come prima: al più una volta, anche dopo `accepted()`, e **coi limiti della famiglia** |
+| sapere prima di chiedere la cartella se `writeTo` ce la farà | `richiesta.fitsWriteTo`: vero se pesi dichiarati, rapporto e numero stanno nei `limits` della famiglia (una voce senza peso dichiarato, o che mente, può fermarlo lo stesso a metà) |
+
+```kotlin
+FluidViewerRegistry.install(FluidArchiveFamily(FluidArchiveStrings(), onExtract = { richiesta ->
+  val finestra = finestre.di(richiesta.file)                                      // E-131: la finestra del file
+  if (finestra != null) {
+    val password = richiesta.password()                                           // E-130: la copia è dell'app
+    finestra.apriFoglioEstrazione(richiesta.files, richiesta.whole, password)     // il foglio la azzera alla fine
+    richiesta.accepted()                                                          // E-133: la selezione si chiude
+  }
+}))
+```
+
+- **Cosa resta, sempre.** Percorsi assoluti o con `..` (zip slip), collegamenti, file speciali, nomi doppi (anche solo
+  per le maiuscole, con `lowercase`) e il nome di una cartella non arrivano mai all'app (`Unsafe`); un RAR protetto non
+  si estrae; una
+  voce cifrata vuole la password, che la pagina chiede e prova **prima** di chiamare l'app (sbagliata, l'app non è
+  chiamata e la pagina la richiede). **Un elenco letto in parte non si estrae** (revisione R38, bloccante 1), né per
+  intero né a voci scelte, come nella R37: i doppioni e i nomi di cartella dopo il punto dove l'elenco si è fermato non
+  si vedrebbero. Resta «Apri con…» della pagina, e il ripiego dell'app («Estrai…» dal suo menu, sul file intero).
+  Avviso: i nomi doppi si confrontano con `lowercase(Locale.ROOT)`, non col *casefold* dei dischi di Android 11 e
+  seguenti: `Straße` e `STRASSE`, o `ﬀ` e `ff`, passano come due nomi diversi. Chi estrae col suo motore su un disco che
+  li confonde deve controllarli da sé.
+- **Dove stavano i limiti.** L'elenco all'apertura (`ArchiveGuard.sanitize`, il lettore nativo e il ripiego 7z quando
+  si sblocca l'elenco, ora tutti e due con `ArchiveListingGuard`), il controllo prima della richiesta
+  (`ArchiveGuard.preflight`), la prova della password e la scrittura dell'engine (`ArchiveExtractor.run` con
+  `GuardedOutput`). Con l'estrazione dell'app i primi tre non hanno più peso, rapporto e numero (`ArchiveGuard.listing`);
+  la scrittura dell'engine (`writeTo`) tiene i limiti della famiglia: Archive non la usa, e un'app che la usa con file
+  grandi alza `limits` (o guarda `fitsWriteTo`).
+- **Il tetto della memoria.** Senza il numero di `FluidArchiveLimits` l'elenco si ferma comunque a **200.000 voci**
+  (o al numero dell'app, se è più alto) **e a 16 milioni di caratteri di nomi**, cartelle implicite comprese (revisione
+  R38, bloccante 2: 200.000 nomi da 1.000 caratteri tenevano 222 MiB, e un `.tar.gz` di ~20 MB faceva cadere l'app).
+  **Ogni voce paga il suo nome**, anche una voce-cartella che ripete un nome già visto (l'elenco tiene una stringa per
+  voce: 200.000 voci-cartella uguali da 1.000 caratteri, in un `.tar.gz` da 1,6 MB, tenevano 207 MiB); il risparmio vale
+  solo per le cartelle implicite, contate una volta. Il budget dei caratteri vale anche senza l'estrazione dell'app.
+  Oltre, la pagina dice che l'elenco è letto in parte, e non si estrae (sopra). L'elenco e il suo albero **a riposo e
+  con nomi ASCII** restano sotto i 96 MiB (`R38E129ListingMemoryTest`: 37 MiB con 200.000 nomi corti, 17 con nomi da
+  1.000 caratteri, 16 con le voci-cartella ripetute, 58 con le cartelle profonde). Con nomi non ASCII in maiuscolo
+  (stringhe UTF-16 e le copie in minuscolo di `sanitize`) il picco grezzo arriva a circa 114 MiB.
+- **L'elenco in flusso** (TAR, `.tar.gz`, `.gz` di un file solo), che per elencare deve decomprimere i dati: con
+  l'estrazione dell'app smette di leggerli oltre **1.000:1** sul compresso (almeno 64 MiB). Un TAR si ferma lì, letto in
+  parte; un `.gz` di un file solo resta intero, col peso «sconosciuto». Niente più caricamento senza fine su una bomba.
+- **La prova della password** prima della richiesta legge al più **32 MiB** decompressi: senza errori fin lì la password
+  vale buona. Quindi **la password può risultare buona anche se è sbagliata, quando la voce provata supera 32 MiB** (un
+  formato che si accorge dell'errore solo alla fine dei dati); il motore dell'app la verifica comunque. La voce provata è la **meno costosa da raggiungere**:
+  in un 7z solid o in un TAR conta anche quello che sta prima (prima era la più piccola, anche dopo 2 GiB di altre voci).
+- **L'anteprima resta coi limiti** del visore, **per la voce scelta**: una voce oltre 128 MiB dichiarati non si apre, e
+  quella che li supera mentre si legge (o supera il rapporto, o mente sul peso) si ferma al primo byte di troppo, anche
+  con un decodificatore che non controlla niente. Le voci saltate per arrivarci non contano più (revisione R38): la nota
+  dopo un video da 200 MiB si apre. Le miniature delle righe restano come prima (archivi fino a 64 MiB). `FluidArchive` (fuori dalla pagina) tiene i suoi
+  `limits` come prima.
+- **La password** non compare mai in `toString` della richiesta (dice solo se c'è) né nei registri. La copia
+  dell'engine per la richiesta si azzera quando la callback finisce, anche se lancia; la pagina tiene la sua finché è
+  sbloccata (come prima), e la copia dell'app è dell'app. Nota: il campo della password della pagina (`ArchivePage`)
+  tiene il testo in una `String` di Compose finché il foglio è aperto, come prima della R38; si svuota all'invio.
+- **La selezione** si chiude dopo «Estrai N voci» se l'app ha scritto con `writeTo` **o** ha chiamato `accepted()`;
+  se la callback finisce senza nessuno dei due (la scelta della cartella annullata) o è annullata, resta. `accepted()` e
+  la fine della richiesta stanno sotto lo stesso lucchetto: un `accepted()` che ha risposto vero chiude sempre la
+  selezione, uno arrivato dopo la fine risponde falso.
+
 **Le parole** (R4) stanno in `FluidArchiveStrings`, italiane di serie: la pagina, «•••», gli avvisi e gli errori, la password, le righe dei file e il pannello, e dalla F8.33 la selezione (`select`, `done`, `selectAll`, `deselectAll`, `selected`, `extractSelected`, `duplicatesDetail`) e i motivi nuovi (`rarProtected`, `conflict`, `changedSinceLeft`). Un'app in un'altra lingua installa `FluidArchiveFamily(strings = FluidArchiveStrings(…), onExtractAll = …)`; in inglese c'è `FluidArchiveStrings.english()` (F8.49, anche `find`, il tasto «Trova» in basso, che prima non si poteva cambiare). Le sigle dei formati, delle compressioni e delle codifiche non si traducono. Le misure del testo vengono dalla scala del tema: nella riga di un file 17 sp il nome, 15 sp la riga sotto e 13 sp la dimensione, come le altre liste.
 
-**Sicurezza e limiti.** Niente percorsi assoluti né con `..` (zip slip); i collegamenti simbolici e gli hard link si vedono ma restano inattivi; anteprima al più 128 MiB per voce, lettura complessiva al più 512 MiB e 10.000 voci, rapporto al più 200:1 sopra 1 MiB, controllato durante la copia (zip bomb); la cache usa nomi casuali. **Dalla F8.33 l'estrazione non si fida del decodificatore** (`ArchiveGuard` e `ArchiveExtractor` in `ArchiveExtractor.kt`, uno per la pagina e per `FluidArchive`): l'elenco si ripulisce di nuovo dai percorsi non sicuri; le voci con lo stesso nome (anche solo per le maiuscole, come su un disco che non le distingue) o col nome di una cartella restano fuori tutte e due e si contano (`skippedDuplicates`, la riga in selezione); prima della prima uscita si rifanno i conti sui pesi dichiarati; mentre si copia, un'uscita sorvegliata (`GuardedOutput`) ferma la voce che supera il peso che dichiara (un archivio che mente è «danneggiato») o i limiti (una bomba senza peso dichiarato); la cartella di serie ricontrolla che il percorso resti dentro anche seguendo i collegamenti che ci sono già. I limiti si cambiano con `FluidArchiveLimits` (`FluidArchiveFamily(…, limits = …)`, `FluidArchive.open(…, limits = …)`). Uno ZIP senza nomi Unicode parte in CP437, e il selettore offre Shift-JIS e UTF-8. **I nomi Unicode** (F8.61, E-43 di Pampa Archive): il binario Android di libarchive non ha iconv, e senza un charset dichiarato ogni nome UTF-8 (ZIP col bit 11, TAR PAX, RAR 5) o UTF-16 (7z, RAR 4) con un carattere fuori dall'ASCII dava un avviso che il JNI trasforma in eccezione, cioè «Archivio danneggiato» con 0 voci. Ora il lettore dichiara UTF-8 (`Archive.setCharset`): accenti, giapponese, emoji fuori dal piano base e nomi del Mac in NFD escono giusti, **in NFC** (`archiveSafePath` normalizza anche i nomi decodificati sul JVM). Un avviso su un nome non ferma più l'elenco (`readNextHeader2` con una voce nostra): un nome coi byte che non si leggono resta fuori e si conta fra i nascosti, come un percorso non sicuro. **Un errore di lettura del file non è un archivio rotto**: un `errno` di lettura (EIO, EACCES, EBADF, ENOENT…) dà `FluidArchiveProblem.Unreadable` («non si legge»), il formato che non torna `Broken`. Prove: `F8p61ArchiveNamesTest` (JVM) e `F8p61ArchiveNamesDeviceTest` (i due archivi del corpus con la libreria vera; `src/androidTest`). La libreria nativa non cambia. Il ripiego 7z decodifica al più 64 MiB, con AES al più 2^24 iterazioni; un 7z cifrato che non si legge nemmeno senza password (tronco, intestazione rovinata) dice «Archivio danneggiato» invece di richiedere la password, mentre un errore dentro i dati cifrati resta «password sbagliata», come in 7-Zip (R2).
+**Sicurezza e limiti.** Niente percorsi assoluti né con `..` (zip slip); i collegamenti simbolici e gli hard link si vedono ma restano inattivi; anteprima al più 128 MiB per voce, lettura complessiva al più 512 MiB e 10.000 voci, rapporto al più 200:1 sopra 1 MiB, controllato durante la copia (zip bomb); la cache usa nomi casuali. **Dalla F8.33 l'estrazione non si fida del decodificatore** (`ArchiveGuard` e `ArchiveExtractor` in `ArchiveExtractor.kt`, uno per la pagina e per `FluidArchive`): l'elenco si ripulisce di nuovo dai percorsi non sicuri; le voci con lo stesso nome (anche solo per le maiuscole, come su un disco che non le distingue) o col nome di una cartella restano fuori tutte e due e si contano (`skippedDuplicates`, la riga in selezione); prima della prima uscita si rifanno i conti sui pesi dichiarati; mentre si copia, un'uscita sorvegliata (`GuardedOutput`) ferma la voce che supera il peso che dichiara (un archivio che mente è «danneggiato») o i limiti (una bomba senza peso dichiarato); la cartella di serie ricontrolla che il percorso resti dentro anche seguendo i collegamenti che ci sono già. I limiti si cambiano con `FluidArchiveLimits` (`FluidArchiveFamily(…, limits = …)`, `FluidArchive.open(…, limits = …)`); dalla R38, con `onExtract`/`onExtractAll`, nella pagina valgono per l'anteprima e per `writeTo`, non per la richiesta all'app (vedi «L'estrazione dell'app»). Uno ZIP senza nomi Unicode parte in CP437, e il selettore offre Shift-JIS e UTF-8. **I nomi Unicode** (F8.61, E-43 di Pampa Archive): il binario Android di libarchive non ha iconv, e senza un charset dichiarato ogni nome UTF-8 (ZIP col bit 11, TAR PAX, RAR 5) o UTF-16 (7z, RAR 4) con un carattere fuori dall'ASCII dava un avviso che il JNI trasforma in eccezione, cioè «Archivio danneggiato» con 0 voci. Ora il lettore dichiara UTF-8 (`Archive.setCharset`): accenti, giapponese, emoji fuori dal piano base e nomi del Mac in NFD escono giusti, **in NFC** (`archiveSafePath` normalizza anche i nomi decodificati sul JVM). Un avviso su un nome non ferma più l'elenco (`readNextHeader2` con una voce nostra): un nome coi byte che non si leggono resta fuori e si conta fra i nascosti, come un percorso non sicuro. **Un errore di lettura del file non è un archivio rotto**: un `errno` di lettura (EIO, EACCES, EBADF, ENOENT…) dà `FluidArchiveProblem.Unreadable` («non si legge»), il formato che non torna `Broken`. Prove: `F8p61ArchiveNamesTest` (JVM) e `F8p61ArchiveNamesDeviceTest` (i due archivi del corpus con la libreria vera; `src/androidTest`). La libreria nativa non cambia. Il ripiego 7z decodifica al più 64 MiB, con AES al più 2^24 iterazioni; un 7z cifrato che non si legge nemmeno senza password (tronco, intestazione rovinata) dice «Archivio danneggiato» invece di richiedere la password, mentre un errore dentro i dati cifrati resta «password sbagliata», come in 7-Zip (R2).
 
 **La dipendenza nativa.** L'AAR Maven dichiara `minCompileSdk=37`, mentre l'engine compila con SDK 36: il modulo verifica l'impronta dell'AAR (`prepareLibarchive`), include i binari JNI intatti e controlla i riferimenti contro `android.jar` 36 (`checkLibarchiveAndroidApi36`). Va tolto quando l'engine compilerà con SDK 37.2.
 

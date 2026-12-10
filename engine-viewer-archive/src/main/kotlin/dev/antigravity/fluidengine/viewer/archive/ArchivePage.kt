@@ -511,7 +511,9 @@ private fun ArchiveStatus(session: ArchiveSession) {
         else incomplete?.let { strings.problem(it) } ?: strings.ignoredPaths
         val note = when {
           locked -> strings.protectedArchiveDetail
-          incomplete == ArchiveProblem.Limit -> strings.limitDetail
+          // R38 · E-129: con l'estrazione dell'app i limiti del visore non fermano l'elenco; un `Limit` è il tetto della
+          // memoria, cioè un elenco letto in parte.
+          incomplete == ArchiveProblem.Limit && !session.appExtracts -> strings.limitDetail
           incomplete != null -> strings.partialDetail
           else -> strings.ignoredPathsDetail(archive.hiddenPaths)
         }

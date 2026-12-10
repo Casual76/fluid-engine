@@ -23,14 +23,15 @@ internal object SevenZipAes {
     limits: FluidArchiveLimits = FluidArchiveLimits(),
   ): ArchiveIndex =
     read(source, password) { archive, compressedSize ->
-      val budget = ArchiveBudget(compressedSize, limits)
+      // R38 · revisione di E-129: gli stessi limiti dell'elenco del lettore nativo ([ArchiveListingGuard]).
+      val guard = ArchiveListingGuard(limits, compressedSize)
       val items = mutableListOf<ArchiveItem>()
       var hidden = 0
       for ((ordinal, entry) in archive.entries.withIndex()) {
         currentCoroutineContext().ensureActive()
-        if (ordinal >= limits.maxEntries) throw ArchiveProblem.Limit.error()
-        if (entry.kind == ArchiveKind.File) budget.addEntry(entry.size)
         val item = entry.item(ordinal)
+        guard.entry(ordinal, item?.path, entry.kind, entry.size.takeIf { entry.kind == ArchiveKind.File })
+        guard.skipped(entry.kind, entry.size)
         if (item == null) hidden++ else items += item
       }
       index.copy(items = items, hiddenPaths = hidden, compressedSize = compressedSize,

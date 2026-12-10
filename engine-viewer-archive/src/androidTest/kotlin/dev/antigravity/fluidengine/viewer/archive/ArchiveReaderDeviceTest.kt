@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -103,6 +104,9 @@ class ArchiveReaderDeviceTest {
     for (fixture in listOf("7z-aes.7z", "7z-intestazioni.7z")) fixture(fixture, ArchiveFormat.SevenZip) { reader, source ->
       val index = reader.index(ArchiveEncoding.Cp437)
       assertTrue(fixture, index.sevenZipFallback)
+      // R38 · secondo ricontrollo: un 7z fermato con `Locked` dopo qualche voce è letto in parte (`Limit`) e non si
+      // estrae. Questi due non devono esserlo: l'elenco in chiaro si salta senza decifrare, quello cifrato si ferma subito.
+      assertNull(fixture, index.problem)
       val decoded = if (fixture == "7z-intestazioni.7z") {
         assertEquals(ArchiveProtection.SevenZipHeaders, index.protection)
         problem(ArchiveProblem.WrongPassword) { SevenZipAes.unlock(source, index, "sbagliata".toCharArray()) }

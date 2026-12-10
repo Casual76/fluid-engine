@@ -18,7 +18,13 @@ private const val SmallArchiveAllowance = 1024L * 1024
  * byte veri, mentre si copiano (un archivio può mentire sul peso di una voce).
  *
  * Un'app che estrae file grandi (un video in uno ZIP) alza [maxEntryBytes] e [maxTotalBytes], per esempio fino allo spazio
- * libero della destinazione; il rapporto resta, perché è quello che ferma una bomba.
+ * libero della destinazione; il rapporto resta, perché è quello che ferma una bomba. [maxRatio] `Long.MAX_VALUE` vuol dire
+ * nessun rapporto.
+ *
+ * R38 · E-129 (VIS-30/D-40) · Nella pagina del visore ([FluidArchiveFamily]) questi limiti valgono per l'**anteprima**
+ * delle voci e per la scrittura dell'engine ([FluidArchiveExtraction.writeTo]). Non fermano più la **richiesta**
+ * all'app (`onExtract`/`onExtractAll`): peso, rapporto e numero li decide l'app, col suo motore. Restano i controlli di
+ * sicurezza (percorsi, collegamenti, file speciali, nomi doppi) e la password. [FluidArchive] li applica come prima.
  */
 data class FluidArchiveLimits(
   val maxEntryBytes: Long = ArchiveEntryLimit,
@@ -33,10 +39,111 @@ data class FluidArchiveLimits(
   }
 }
 
-internal class ArchiveBudget(compressedSize: Long?, private val limits: FluidArchiveLimits = FluidArchiveLimits()) {
-  val totalLimit = compressedSize?.coerceIn(0, limits.maxTotalBytes / limits.maxRatio + 1)
-    ?.times(limits.maxRatio)?.coerceIn(minOf(SmallArchiveAllowance, limits.maxTotalBytes), limits.maxTotalBytes)
-    ?: limits.maxTotalBytes
+/**
+ * R38 · E-129 · Il tetto della **memoria** dell'elenco quando l'estrazione è dell'app: oltre 200.000 voci la pagina (una
+ * riga in memoria per voce, l'albero, la scelta) peserebbe centinaia di MB. Oltre il tetto l'elenco si ferma (`Limit`):
+ * è letto in parte, e (revisione, bloccante 1) **non si estrae**, né per intero né a voci scelte; resta «Apri con…».
+ * Un'app che ha alzato [FluidArchiveLimits.maxEntries] oltre il tetto tiene il suo numero. Accanto c'è il budget dei
+ * caratteri dei nomi ([ArchiveListingChars]).
+ */
+internal const val ArchiveListingCeiling = 200_000
+
+/**
+ * R38 · revisione di E-129 (bloccante 2) · Il budget dei **caratteri** dei nomi dell'elenco, cartelle implicite comprese:
+ * il tetto delle voci da solo non basta (200.000 nomi da 1.000 caratteri tenevano 222 MiB, e un `.tar.gz` di ~20 MB
+ * faceva cadere l'app). 16 milioni di caratteri: l'elenco e il suo albero ne tengono un paio di copie, e la prova
+ * `R38E129ListingMemoryTest` resta sotto i 96 MiB (37 MiB con 200.000 nomi corti, 58 con le cartelle profonde). Oltre,
+ * l'elenco è letto in parte (`Limit`) e non si estrae. Vale con ogni limite: anche i 10.000 nomi del visore potevano
+ * essere da 1.000 caratteri in cartelle tutte diverse.
+ */
+internal const val ArchiveListingChars = 16_000_000L
+
+/**
+ * R38 · revisione (minore 3) · La prova della password prima della richiesta all'app si ferma dopo 32 MiB decompressi
+ * della voce scelta: se fin lì nessun errore, la password vale buona (il motore dell'app la verifica comunque). Prima
+ * si leggeva tutta la voce cifrata più piccola, anche da 2 GiB, prima di chiamare l'app.
+ */
+internal const val ArchivePasswordProbeBytes = 32L * 1024 * 1024
+
+/** R38 · revisione (minore 4) · La guardia larga dell'elenco in flusso dell'app: 1.000:1 sul compresso, almeno 64 MiB. */
+private const val StreamListingRatio = 1_000L
+private const val StreamListingAllowance = 64L * 1024 * 1024
+
+/** L'elenco in flusso (TAR, `.gz`) ha letto abbastanza dati: si smette di leggerli ([ArchiveListingGuard.streamed]). */
+internal class ArchiveStreamStop : RuntimeException("Elenco in flusso oltre 1.000:1")
+
+/**
+ * I caratteri dei nomi di un elenco: il percorso di **ogni** voce (anche una voce-cartella con un nome già visto: l'elenco
+ * tiene una stringa sua per ogni voce) e, una volta sola, quello di ogni cartella **implicita** (che l'albero della pagina
+ * tiene in memoria anche se l'archivio non la dichiara). Falso oltre [maxChars].
+ */
+internal class ArchiveNameBudget(private val maxChars: Long = ArchiveListingChars) {
+  private val folders = HashSet<String>()
+  private var chars = 0L
+
+  fun add(path: String, folder: Boolean): Boolean {
+    // R38 · secondo ricontrollo: prima una voce-cartella ripetuta non pagava (200.000 voci `d` + 999 `x` in un `.tar.gz`
+    // da 1,6 MB tenevano 207 MiB). Ora ogni voce paga il suo nome; la cartella si segna solo per non contarla di nuovo
+    // come implicita.
+    if (folder) folders.add(path)
+    var cost = path.length.toLong()
+    var parent = path.substringBeforeLast('/', "")
+    while (parent.isNotEmpty() && folders.add(parent)) {
+      cost += parent.length
+      parent = parent.substringBeforeLast('/', "")
+    }
+    chars += cost
+    return chars <= maxChars
+  }
+}
+
+/**
+ * R38 · revisione di E-129 · I limiti dell'elenco in un posto solo, per il lettore nativo (`NativeArchive.scan`) e per lo
+ * sblocco dei 7z cifrati (`SevenZipAes.unlock`): il numero delle voci, i caratteri dei nomi ([ArchiveNameBudget]), i
+ * pesi dichiarati e letti ([budget]) e, con l'estrazione dell'app (rapporto `Long.MAX_VALUE`), la guardia larga dei dati
+ * letti per elencare un flusso ([streamed]).
+ */
+internal class ArchiveListingGuard(private val limits: FluidArchiveLimits, compressedSize: Long?) {
+  val budget = ArchiveBudget(compressedSize, limits)
+  private val names = ArchiveNameBudget()
+  private val streamLimit: Long? = if (limits.maxRatio != Long.MAX_VALUE) null
+  else saturatedTimes((compressedSize ?: 0L).coerceAtLeast(0), StreamListingRatio).coerceAtLeast(StreamListingAllowance)
+  private var streamedBytes = 0L
+
+  /** La voce numero [ordinal] dell'archivio ([path] null se nascosta): oltre il numero, i caratteri o i pesi, `Limit`. */
+  fun entry(ordinal: Int, path: String?, kind: ArchiveKind, bytes: Long?) {
+    if (ordinal >= limits.maxEntries) throw ArchiveProblem.Limit.error()
+    if (path != null && !names.add(path, kind == ArchiveKind.Folder)) throw ArchiveProblem.Limit.error()
+    if (kind == ArchiveKind.File && bytes != null) budget.checkRead(bytes)
+  }
+
+  /** Una voce saltata senza leggerla: il suo peso dichiarato conta nel totale. */
+  fun skipped(kind: ArchiveKind, bytes: Long?) {
+    if (kind == ArchiveKind.File && bytes != null) budget.addEntry(bytes)
+  }
+
+  /** [bytes] letti dai dati per elencare un flusso: oltre la guardia, [ArchiveStreamStop]. */
+  fun streamed(bytes: Long) {
+    val limit = streamLimit ?: return
+    streamedBytes += bytes
+    if (streamedBytes > limit) throw ArchiveStreamStop()
+  }
+}
+
+/** R38 · E-129 · Nessun tetto di peso, rapporto e numero: l'estrazione dell'app. */
+internal val ArchiveNoLimits = FluidArchiveLimits(Long.MAX_VALUE, Long.MAX_VALUE, Int.MAX_VALUE, Long.MAX_VALUE)
+
+/**
+ * Il conto dei byte di un elenco o di una copia contro [limits]; `null` ([ArchiveNoLimits]) conta senza tetti, e un peso
+ * negativo o un totale oltre `Long.MAX_VALUE` restano un errore.
+ */
+internal class ArchiveBudget(compressedSize: Long?, given: FluidArchiveLimits? = FluidArchiveLimits()) {
+  private val limits = given ?: ArchiveNoLimits
+  val totalLimit: Long = when {
+    compressedSize == null || limits.maxRatio == Long.MAX_VALUE -> limits.maxTotalBytes
+    else -> saturatedTimes(compressedSize.coerceAtLeast(0), limits.maxRatio)
+      .coerceIn(minOf(SmallArchiveAllowance, limits.maxTotalBytes), limits.maxTotalBytes)
+  }
   private var expanded = 0L
 
   fun addEntry(size: Long) {
@@ -50,6 +157,8 @@ internal class ArchiveBudget(compressedSize: Long?, private val limits: FluidArc
     }
   }
 }
+
+private fun saturatedTimes(a: Long, b: Long): Long = if (a != 0L && b > Long.MAX_VALUE / a) Long.MAX_VALUE else a * b
 
 /** Un problema dell'archivio. Le parole sullo schermo sono quelle di [FluidArchiveStrings]. */
 internal enum class ArchiveProblem {

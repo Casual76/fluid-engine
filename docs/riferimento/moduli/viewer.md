@@ -127,6 +127,8 @@ class FluidViewerLiveDetails(initial: List<FluidViewerDetail> = emptyList()) : L
 
 Campi nuovi, in coda e con un valore di serie (regola 3.11): `FluidViewerType(…, family, label, familyType)`, `FluidViewerOptions(…, sourceMaxCopyBytes)`, `FluidViewerDocument.details`; `FluidViewerPreset.Grid` e `Custom` sono costanti in più.
 
+**Il file nella richiesta** (R38, E-131 di Pampa Archive): `FluidViewerRequest.file` è il `FluidViewerFile` del documento che si apre, lo stesso che l'app ha aperto con `FluidViewerFile.open` (o quello che `FluidViewerRegistry.open` fa da una sorgente, col suo indirizzo), anche dopo la copia di `copyBeforeOpen`. Una famiglia lo rimette nelle richieste che fa all'app, così con due finestre in primo piano ogni richiesta va a quella giusta. Per una miniatura è `null`. Il costruttore della richiesta è `internal`: nessuna rottura.
+
 **La lista ammessa**, `engine-viewer/families.json`: per ogni famiglia il modulo, il pacchetto, le librerie che può portare con la licenza e il peso, e (F6C.15) la voce `apk` con il peso misurato per architettura. La leggono `checkViewerFamilies` (una libreria fuori lista ferma la build), `tools/engine-install.ps1` e la pagina «Pesi» della galleria. **R8** tiene le famiglie senza regole a mano (lo prova `:engine-viewer-prova-app`). I dettagli dei moduli, i pesi e le licenze: [`viewer-famiglie.md`](viewer-famiglie.md).
 
 ## Le estensioni: `FluidViewerExtension` (F8.17)

@@ -188,6 +188,12 @@ class FluidViewerRequest internal constructor(
   val openWith: (() -> Unit)?,
   val share: (() -> Unit)?,
   val media: ((FluidViewerType) -> FluidViewerContent?)?,
+  /**
+   * R38 · E-131 di Pampa Archive: il file del documento che l'app sta aprendo, come lo conosce l'app (il suo `Uri`, il
+   * nome, la revisione). Una famiglia lo rimette nelle richieste che fa all'app (l'estrazione di un archivio), così con
+   * due finestre in primo piano ogni richiesta arriva a quella giusta. `null` per una miniatura.
+   */
+  val file: FluidViewerFile? = null,
 )
 
 /**

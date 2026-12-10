@@ -30,6 +30,18 @@ internal interface ArchiveDecoder {
     password: CharArray?,
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   )
+
+  /**
+   * R38 · E-129 · La copia con altri limiti di quelli del decodificatore: la prova della password per la richiesta
+   * all'app non si ferma sui pesi delle voci prima di quella provata. Di serie la copia di sopra.
+   */
+  suspend fun extract(
+    items: List<ArchiveItem>,
+    encoding: ArchiveEncoding,
+    password: CharArray?,
+    limits: FluidArchiveLimits,
+    write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
+  ) = extract(items, encoding, password, write)
 }
 
 internal class NativeArchive(
@@ -37,6 +49,8 @@ internal class NativeArchive(
   private val hint: ArchiveFormat,
   private val strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.current),
   private val limits: FluidArchiveLimits = FluidArchiveLimits(),
+  /** R38 · E-129: i limiti dell'elenco (con l'estrazione dell'app più larghi di [limits], che valgono per l'anteprima). */
+  private val listing: FluidArchiveLimits = limits,
 ) : ArchiveDecoder {
   override suspend fun index(encoding: ArchiveEncoding): ArchiveIndex {
     val index = scan(encoding, streamedZip = false)
@@ -58,11 +72,13 @@ internal class NativeArchive(
     try {
       read(encoding, streamedZip) { reader ->
         result = result.copy(compressedSize = reader.compressedSize)
-        val budget = ArchiveBudget(reader.compressedSize, limits)
-        for (ordinal in 0..limits.maxEntries) {
+        // R38 · revisione di E-129: il numero, i caratteri dei nomi, i pesi e (con l'estrazione dell'app) la guardia larga
+        // dei dati letti per elencare un flusso, in un posto solo ([ArchiveListingGuard]).
+        val guard = ArchiveListingGuard(listing, reader.compressedSize)
+        for (ordinal in 0..listing.maxEntries) {
           currentCoroutineContext().ensureActive()
           val entry = reader.next() ?: break
-          if (ordinal == limits.maxEntries) throw ArchiveProblem.Limit.error()
+          guard.entry(ordinal, entry.path, entry.kind, entry.bytes)
           if (hint == ArchiveFormat.Zip && entry.kind == ArchiveKind.File) reader.zipMethod?.let(zipMethods::add)
           result = result.copy(format = reader.format, compression = reader.compression,
             protection = when {
@@ -73,16 +89,25 @@ internal class NativeArchive(
           val visible = entry.path != null
           var extractedSize = entry.bytes
           if (visible) items += entry.item(ordinal) else if (!entry.directoryRoot) hidden++
-          if (entry.kind == ArchiveKind.File && entry.bytes != null) budget.checkRead(entry.bytes)
           if (result.protection == ArchiveProtection.Rar) break
+          var stop = false
           if (reader.checkWhileListing && !entry.encrypted && entry.kind == ArchiveKind.File) {
-            extractedSize = reader.copyData(budget, entry.bytes, null)
+            try {
+              extractedSize = reader.copyData(guard.budget, entry.bytes, null, guard::streamed)
+            } catch (_: ArchiveStreamStop) {
+              // R38 · revisione (minore 4): l'elenco in flusso dell'app ha letto oltre 1.000:1. Un `.gz` di un file solo
+              // resta intero, col peso sconosciuto; un TAR si ferma qui, letto in parte (e non si estrae).
+              extractedSize = null
+              stop = true
+              if (!reader.raw) result = result.copy(problem = ArchiveProblem.Limit)
+            }
           } else {
             // Solid 7z and seekable ZIP can skip known data without writing any of it.
             reader.skip()
-            if (entry.kind == ArchiveKind.File && entry.bytes != null) budget.addEntry(entry.bytes)
+            guard.skipped(entry.kind, entry.bytes)
           }
           if (visible && entry.bytes == null) items[items.lastIndex] = entry.item(ordinal, extractedSize)
+          if (stop) break
         }
         result = result.copy(format = reader.format, compression = reader.compression)
       }
@@ -93,6 +118,8 @@ internal class NativeArchive(
         hint == ArchiveFormat.SevenZip && problem == ArchiveProblem.Locked -> result.copy(
           protection = if (items.isEmpty()) ArchiveProtection.SevenZipHeaders else ArchiveProtection.Entries,
           sevenZipFallback = true,
+          // R38 · secondo ricontrollo: fermato dopo qualche voce, l'elenco è letto in parte e non si estrae.
+          problem = if (items.isEmpty()) result.problem else ArchiveProblem.Limit,
         )
         else -> result.copy(problem = problem)
       }
@@ -110,6 +137,14 @@ internal class NativeArchive(
     items: List<ArchiveItem>,
     encoding: ArchiveEncoding,
     password: CharArray?,
+    write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
+  ) = extract(items, encoding, password, limits, write)
+
+  override suspend fun extract(
+    items: List<ArchiveItem>,
+    encoding: ArchiveEncoding,
+    password: CharArray?,
+    limits: FluidArchiveLimits,
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ) {
     if (items.isEmpty()) return
@@ -223,6 +258,8 @@ internal class NativeArchive(
     val zipMethod: String? get() = Archive.formatName(archive)?.toString(Charsets.UTF_8)
       ?.substringAfter('(', "")?.substringBeforeLast(')')?.takeIf { it.isNotBlank() }
     val checkWhileListing get() = streamedZip || formatCode == Archive.FORMAT_RAW || formatCode == Archive.FORMAT_TAR
+    /** Un compresso di un file solo (`.gz`, `.xz` senza TAR). */
+    val raw get() = formatCode == Archive.FORMAT_RAW
     val format: String get() = when (formatCode) {
       Archive.FORMAT_ZIP -> "ZIP"
       Archive.FORMAT_7ZIP -> "7z"
@@ -283,7 +320,7 @@ internal class NativeArchive(
 
     fun skip() = Archive.readDataSkip(archive)
 
-    suspend fun copyData(budget: ArchiveBudget, expected: Long?, output: OutputStream?): Long {
+    suspend fun copyData(budget: ArchiveBudget, expected: Long?, output: OutputStream?, onRead: ((Long) -> Unit)? = null): Long {
       var count = 0L
       while (true) {
         currentCoroutineContext().ensureActive()
@@ -292,6 +329,7 @@ internal class NativeArchive(
         val length = buffer.position()
         if (length == 0) break
         count += length
+        onRead?.invoke(length.toLong())
         budget.checkRead(count)
         if (expected != null && count > expected) throw ArchiveProblem.Broken.error()
         output?.write(buffer.array(), 0, length)

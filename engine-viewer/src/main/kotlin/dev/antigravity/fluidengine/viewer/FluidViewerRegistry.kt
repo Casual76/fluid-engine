@@ -363,7 +363,7 @@ internal suspend fun fluidOpenSource(
   share: (() -> Unit)?,
   media: ((FluidViewerType) -> FluidViewerContent?)?,
 ): FluidViewerDocument {
-  val opening = fluidOpenWithRegistry(context, source, families, options, openWith, share, media, file.info)
+  val opening = fluidOpenWithRegistry(context, source, families, options, openWith, share, media, file.info, file)
   return FluidViewerDocument(file, opening.type, opening.content, opening.failure, opening.resource, opening.details)
 }
 
@@ -381,6 +381,8 @@ internal suspend fun fluidOpenWithRegistry(
   share: (() -> Unit)?,
   media: ((FluidViewerType) -> FluidViewerContent?)?,
   info: FluidFileInfo = FluidFileInfo(source.name, source.mimeType, source.sizeBytes),
+  /** R38 · E-131: il file del documento, che arriva alla famiglia nella richiesta ([FluidViewerRequest.file]). */
+  file: FluidViewerFile? = null,
 ): FluidViewerOpening {
   val unknown = FluidViewerContent.Unknown(info, openWith, share)
   var handed = false
@@ -413,7 +415,8 @@ internal suspend fun fluidOpenWithRegistry(
       failures = failures,
       builtin = { type -> fluidOpenBuiltin(type, source.mimeType, source.name, access, failures, media).attempt },
       family = { candidate ->
-        val request = FluidViewerRequest(context, source, requireNotNull(candidate.familyType), options, openWith, share, media)
+        val request = FluidViewerRequest(context, source, requireNotNull(candidate.familyType), options, openWith, share, media,
+          file)
         requireNotNull(candidate.family).open(request)
       },
     )

@@ -7,6 +7,80 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · E-129, E-130, E-131, E-133 — **L'estrazione di un archivio è dell'app: i limiti del visore non la fermano più, e
+  la richiesta porta la password e il file** (E-129…E-131 ed E-133 di Pampa Archive; schede `moduli/viewer-famiglie.md`,
+  «L'estrazione dell'app», e `moduli/viewer.md`). Le firme non si rompono (i campi nuovi stanno in classi col
+  costruttore `internal`); E-129 cambia il comportamento:
+  - **BREAKING (comportamento) · E-129** · con `onExtract`/`onExtractAll` peso, rapporto e numero non fermano più la richiesta.
+    Fai: se estrai col tuo motore, controlla tu peso, rapporto e numero di voci; se scrivi con `writeTo`, guarda `fitsWriteTo`.
+  - **E-129 (VIS-30/D-40).** Prima la pagina diceva «Superato il limite di estrazione» oltre 128 MiB per voce, 512 MiB in
+    tutto, 200:1 o 10.000 voci (o i limiti dell'app), e il foglio dell'app non si apriva. I limiti stavano in quattro
+    punti più il lettore: l'elenco all'apertura (`ArchiveGuard.sanitize`, il lettore nativo e lo sblocco del 7z cifrato),
+    il controllo prima della richiesta (`ArchiveGuard.preflight`), la prova della password e la scrittura dell'engine
+    (`ArchiveExtractor.run` con `GuardedOutput`). Con l'estrazione dell'app l'elenco si legge senza peso, rapporto e
+    numero (`ArchiveGuard.listing`), fino a un tetto della memoria (sotto); il controllo prima della richiesta e la prova
+    della password non li guardano più. **Restano** i percorsi (zip slip), i collegamenti, i file speciali, i nomi doppi
+    (anche solo per le maiuscole) e i nomi di cartella, il RAR protetto, la password che manca e l'elenco letto in parte.
+    **L'anteprima resta coi limiti** del visore per la voce scelta, e ora li controlla anche la pagina mentre la copia.
+    `writeTo` è la scrittura dell'engine e tiene i limiti della famiglia (Archive usa il suo motore, § 5 del piano);
+    `FluidArchive` non cambia. Senza `onExtract` né `onExtractAll` non cambia niente.
+  - **E-130.** `FluidArchiveExtraction.password()`: la password scritta nella pagina, una copia nuova a ogni chiamata che
+    l'app azzera; la copia della richiesta l'engine la azzera quando la callback finisce (anche se lancia), e dopo dà
+    `null`. Mai in `toString` (dice solo se c'è) né nei registri. Scelta: la password nella richiesta, non `onExtract`
+    prima della password, perché la pagina la prova prima di chiamare l'app (sbagliata, il foglio non si apre) e l'app
+    non deve rifare la domanda.
+  - **E-131.** `FluidArchiveExtraction.file` e `FluidViewerRequest.file`: il `FluidViewerFile` della pagina, lo stesso che
+    l'app ha aperto (o quello che il registro fa da una sorgente). Con due finestre in primo piano la richiesta va a quella
+    giusta. Per una miniatura `FluidViewerRequest.file` è `null`.
+  - **E-133.** `FluidArchiveExtraction.accepted()`: l'app dice «la prendo io» senza `writeTo`, e la selezione della pagina
+    si chiude come dopo `writeTo`. Idempotente; `writeTo` parte al più una volta, prima o dopo; a richiesta finita o
+    annullata dà falso e non fa niente. `accepted()` e la fine della richiesta stanno sotto lo stesso lucchetto.
+  - **Revisione della R38 (due bloccanti e sette minori).**
+    - **Un elenco letto in parte non si estrae** più, né per intero né a voci scelte, come nella R37: oltre il tetto i
+      doppioni e i nomi di cartella dopo il taglio non si vedevano (uno `V7` dopo 200.001 voci arrivava all'app come nome
+      unico accanto a `v7`). Ci si arrivava anche con un peso negativo dichiarato. Resta «Apri con…», e il ripiego
+      dell'app («Estrai…» dal menu).
+    - **Il tetto della memoria conta anche i caratteri dei nomi**: 200.000 voci **e** 16 milioni di caratteri, cartelle
+      implicite comprese (`ArchiveNameBudget`), con ogni limite. Prima 200.000 nomi da 1.000 caratteri tenevano 222 MiB e
+      un `.tar.gz` di ~20 MB faceva cadere l'app; ora l'elenco, a riposo e con nomi ASCII, resta sotto i 96 MiB (37 MiB
+      con 200.000 nomi corti); con nomi non ASCII in maiuscolo il picco grezzo in `sanitize` arriva a circa 114 MiB.
+    - **I limiti dell'elenco in un posto solo**, `ArchiveListingGuard`, per il lettore nativo e per lo sblocco dei 7z
+      cifrati. Con l'estrazione dell'app, l'**elenco in flusso** (TAR, `.gz`) smette di leggere i dati oltre 1.000:1 (almeno
+      64 MiB): un TAR si ferma lì, letto in parte; un `.gz` di un file solo resta intero, col peso sconosciuto.
+    - **La prova della password** si ferma dopo 32 MiB decompressi senza errori (prima leggeva tutta la voce, anche da 2 GiB,
+      prima di chiamare l'app), sulla voce **meno costosa da raggiungere** (in un 7z solid o in un TAR conta quello che sta
+      prima).
+    - **L'anteprima di una voce piccola dopo una grande** si apre: le voci saltate per arrivarci non contano più nei
+      limiti, che valgono solo per la voce scelta.
+    - `FluidArchiveExtraction.fitsWriteTo`: la richiesta sta nei limiti di `writeTo` (pesi dichiarati, rapporto, numero).
+  - **Secondo ricontrollo della R38.**
+    - **Ogni voce paga il suo nome** nel budget dei caratteri, anche una voce-cartella che ripete un nome già visto: prima
+      200.000 voci-cartella `d` + 999 `x` (un `.tar.gz` da 1,6 MB) tenevano 207 MiB senza nessun problema; ora l'elenco
+      si ferma a 16.000 voci con `Limit` (16 MiB). Il risparmio resta solo per le cartelle implicite.
+    - `writeTo` controlla «richiesta viva e non usata» sotto lo stesso lucchetto di `accepted()` e della fine.
+    - Un 7z che il lettore nativo ferma con «protetto» dopo qualche voce è letto in parte (`Limit`) e non si estrae
+      (difesa: oggi l'elenco in chiaro si salta senza decifrare, e quello cifrato si ferma alla prima voce).
+    - Nella scheda: la prova della password a 32 MiB può dire buona una password sbagliata (il motore dell'app la verifica
+      comunque); i nomi doppi si confrontano con `lowercase`, non col *casefold* di Android 11 e seguenti
+      (`Straße`/`STRASSE`).
+  - Prove nuove, rosse sulla R37 con gli stub delle API (commit provvisorio `bdb92663`, poi unito) e verdi:
+    `R38E129AppExtractTest` (14 casi, 9 rossi: 10.001 voci, 3 × 200 MiB dichiarati con `onExtractAll`, 1.000:1 anche
+    scelto a mano, i limiti dati al lettore, il budget senza tetti, il preflight dell'app, il tetto della memoria e due
+    anteprime; reti verdi: senza `onExtract`, `FluidArchive`, zip slip/collegamenti/file speciali, RAR protetto, anteprima
+    oltre 128 MiB), `R38E130ExtractionPasswordTest` (6, 4 rossi), `R38E131ExtractionFileTest` (2, rossi: due finestre e il
+    registro), `R38E133ExtractionAcceptedTest` (6, 3 rossi), `R38ArchiveExtractionSignatureTest` (4, a riflessione: le
+    firme della R37 restano) in `engine-viewer-archive`; `R38E131ViewerRequestFileTest` (4, 2 rossi) in `engine-viewer`.
+    Per la revisione, rosse su `f6560875` con gli stub (commit provvisorio `5abb485d`, poi unito) e verdi:
+    `R38E129ReviewTest` (8 casi, 6 rossi: il doppione oltre il tetto, il peso negativo, la nota dopo la voce grande, la
+    pagina che sblocca un 7z e lo passa all'app con `fitsWriteTo` falso, la prova della password su 2 GiB, `fitsWriteTo`;
+    reti verdi: `SevenZipAes.unlock` coi limiti dell'elenco, la password azzerata quando la callback lancia),
+    `R38E129ListingGuardTest` (7; 3 rossi nel primo giro: i caratteri dei nomi, il flusso a 1.000:1, il campione della
+    password; `sanitize` col budget dei caratteri aggiunto dopo), `R38E129ListingMemoryTest` (3, 2 rossi: 222 MiB e la
+    memoria finita con le cartelle profonde; poi riscritta per misurare l'elenco come lo fa il lettore, voce per voce); il
+    caso del tetto in `R38E129AppExtractTest` ora dice «non si estrae» (rosso). Per il secondo ricontrollo, rosse su
+    `9ded3488` e verdi: le voci-cartella ripetute in `R38E129ListingMemoryTest` (207 MiB, nessun problema) e in
+    `R38E129ListingGuardTest` (il guardiano e `sanitize`). In `ArchiveReaderDeviceTest` un'asserzione in più, da far
+    girare sul dispositivo (qui solo compilata): i due 7z cifrati del corpus non sono letti in parte.
 - R38 · P-31a — **Il provider dei risultati di PampAI: un file vero, il permesso a chi ha chiesto, l'indice durevole**
   (corsia 0 della proposta IA di PampAI; schede `moduli/ai-bridge.md` e catalogo `api/ai-bridge.md`). Un solo modo per
   dare all'app **un file prodotto da PampAI** (la foto modificata di P-32, le immagini e le miniature di P-35, il JSON della

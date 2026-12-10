@@ -20,6 +20,7 @@ import dev.antigravity.fluidengine.viewer.FluidViewerDetail
 import dev.antigravity.fluidengine.viewer.FluidViewerDocument
 import dev.antigravity.fluidengine.viewer.FluidViewerFamily
 import dev.antigravity.fluidengine.viewer.FluidViewerFamilyType
+import dev.antigravity.fluidengine.viewer.FluidViewerFile
 import dev.antigravity.fluidengine.viewer.FluidViewerOpened
 import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
 import dev.antigravity.fluidengine.viewer.FluidViewerRequest
@@ -65,15 +66,58 @@ data class FluidArchiveProgress(
  * F8.33: [whole] is true for «Estrai tutto» and false for the entries chosen in the page; [fingerprint] identifies the
  * file, so the app can save it with the work and reopen the same archive after a resume ([FluidArchive.open] with
  * `expected`). The request itself is valid only inside the callback.
+ *
+ * R38 · E-129: the viewer's [FluidArchiveLimits] (size, ratio, count) no longer stop the request before the callback: an
+ * app that extracts with its own engine decides them. Unsafe paths, links, special files, duplicate names and a missing
+ * password still stop it. [writeTo] is the engine's own writer and still applies the family's limits.
+ *
+ * R38 · E-130: [password] gives the password typed in the page; E-131: [file] says which file the request is about;
+ * E-133: [accepted] tells the page that the app took the request over without [writeTo].
  */
 class FluidArchiveExtraction internal constructor(
   val files: List<FluidArchiveEntry>,
   val whole: Boolean,
   val fingerprint: FluidArchiveFingerprint?,
+  /**
+   * R38 · E-131 · The file of the viewer page that made the request, as the app opened it (`FluidViewerFile.open`, or the
+   * one the registry made from a source). With two windows in the foreground, it tells the app which one the request is
+   * for. Null only if the page was opened without a document (never from the registry).
+   */
+  val file: FluidViewerFile? = null,
+  /** E-130 · The engine's copy of the page's password for this request, zeroed in [finish]. */
+  private val secret: CharArray? = null,
+  /**
+   * R38 · revisione (minore 6) · True if the request fits the family's `limits` (declared sizes, ratio, count), so
+   * [writeTo] will not stop before its first output. An app that writes with [writeTo] checks it before asking for a
+   * destination; an app with its own engine ignores it. An entry without a declared size (or one that lies) can still stop
+   * [writeTo] halfway.
+   */
+  val fitsWriteTo: Boolean = true,
   private val copy: suspend (FluidArchiveTarget) -> FluidArchiveResult,
 ) {
   private val used = AtomicBoolean()
+  private val taken = AtomicBoolean()
   private val active = AtomicBoolean(true)
+  private val lock = Any()
+
+  /**
+   * R38 · E-130 · The password typed in the page for this archive (the page asks for it before calling the app), or
+   * null if the archive needs none. Each call returns a **new copy**: the app owns it and zeroes it (`fill('\u0000')`)
+   * when done, and should copy it into its own job if it extracts later. The engine zeroes its own copy when the
+   * callback returns; after that this returns null. Never logged and never in [toString].
+   */
+  fun password(): CharArray? = synchronized(lock) { if (active.get()) secret?.copyOf() else null }
+
+  /**
+   * R38 · E-133 · The app took the request over (its own extraction, its own sheet) without [writeTo]: when the callback
+   * returns, the page ends the selection as after [writeTo]. Idempotent; [writeTo] still runs at most once, before or
+   * after. True if the request is taken over (by this call, an earlier one or [writeTo]); false, with no effect, once the
+   * request has ended (the callback returned or was cancelled).
+   */
+  fun accepted(): Boolean = synchronized(lock) {
+    if (active.get()) taken.set(true)
+    active.get()
+  }
 
   suspend fun writeFiles(openOutput: suspend (FluidArchiveEntry) -> OutputStream) {
     writeTo(FluidArchiveTarget.streams(openOutput))
@@ -81,14 +125,30 @@ class FluidArchiveExtraction internal constructor(
 
   /** F8.33 · Writes [files] to [target] (for instance [FluidArchiveTarget.directory]) and says how it went. */
   suspend fun writeTo(target: FluidArchiveTarget): FluidArchiveResult {
-    check(active.get() && used.compareAndSet(false, true)) { "Richiesta di estrazione già conclusa o utilizzata" }
+    // R38 · secondo ricontrollo: «viva e non usata» sotto lo stesso lucchetto di accepted() e di finish().
+    synchronized(lock) {
+      check(active.get() && used.compareAndSet(false, true)) { "Richiesta di estrazione già conclusa o utilizzata" }
+    }
     return copy(target)
   }
 
-  /** L'app ha davvero scritto (non ha annullato la scelta della destinazione). */
-  internal val started: Boolean get() = used.get()
+  /** L'app ha davvero scritto (non ha annullato la scelta della destinazione), o ha preso la richiesta (E-133). */
+  internal val started: Boolean get() = used.get() || taken.get()
 
-  internal fun finish() { active.set(false) }
+  /**
+   * La richiesta è finita: niente più scritture né password, e la copia della password è azzerata (E-130). Dice, sotto lo
+   * stesso lucchetto di [accepted], se l'app ha preso la richiesta ([started]): un `accepted()` che ha risposto vero
+   * conta sempre, uno arrivato dopo non conta.
+   */
+  internal fun finish(): Boolean = synchronized(lock) {
+    active.set(false)
+    secret?.fill('\u0000')
+    started
+  }
+
+  /** Mai la password (E-130): solo se c'è. */
+  override fun toString(): String = "FluidArchiveExtraction(files=${files.size}, whole=$whole, file=${file?.name}, " +
+    "password=${if (secret != null) "<nascosta>" else "nessuna"}, fitsWriteTo=$fitsWriteTo)"
 }
 
 /**
@@ -100,6 +160,12 @@ class FluidArchiveExtraction internal constructor(
  * callback receives the chosen entries ([FluidArchiveExtraction.whole] false) and, without `onExtractAll`, «Estrai tutto»
  * too. The selection and the open folder survive a recreated page; if the file changed meanwhile (its
  * [FluidArchiveFingerprint]), the page drops them and says so. `limits` are the safety limits ([FluidArchiveLimits]).
+ *
+ * R38 · E-129: with `onExtract` or `onExtractAll` the page lists the whole archive without the size, ratio and count
+ * limits (up to 200,000 entries and 16 million characters of names, the memory ceiling of the list) and hands it to the
+ * app; `limits` then apply to the preview of an entry and to [FluidArchiveExtraction.writeTo]. A list read only in part
+ * (over the ceiling, or stopped by the decoder) is never extracted, neither whole nor by chosen entries: duplicate names
+ * after the cut could not be seen. Without the callbacks, nothing changes.
  *
  * @property strings the words of the archive pages (R4). Without strings from the app they follow the phone's language
  *   (F8.53): Italian on an Italian phone, English on every other one, read again when a file opens.
@@ -163,15 +229,30 @@ class FluidArchiveFamily private constructor(
         bytes(0x28, 0xb5, 0x2f, 0xfd))),
   )
 
-  override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? = withContext(Dispatchers.IO) {
+  override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? {
     val format = ArchiveFormat.valueOf(request.type.id)
-    if (format == ArchiveFormat.Zip && request.source.name.hasDedicatedViewerWithoutModule()) return@withContext null
+    if (format == ArchiveFormat.Zip && request.source.name.hasDedicatedViewerWithoutModule()) return null
     val strings = stringsFor(request.context)
-    val reader = NativeArchive(request.source, format, strings, limits)
-    val index = ArchiveGuard.sanitize(reader.index(ArchiveEncoding.Cp437), limits)
+    return openSession(request, format) { listing -> NativeArchive(request.source, format, strings, limits, listing) }
+  }
+
+  /**
+   * L'apertura della pagina con un decodificatore dato ([decoder] riceve i limiti dell'elenco): quello nativo nell'app,
+   * uno sul JVM nelle prove. [readRowFile] solo per le prove (le miniature delle righe senza libarchive).
+   */
+  internal suspend fun openSession(
+    request: FluidViewerRequest,
+    format: ArchiveFormat,
+    readRowFile: (suspend (ArchiveItem, java.io.File) -> Unit)? = null,
+    decoder: (listing: FluidArchiveLimits) -> ArchiveDecoder,
+  ): FluidViewerOpened = withContext(Dispatchers.IO) {
+    val strings = stringsFor(request.context)
+    val listing = ArchiveGuard.listing(limits, appManaged = onExtractAll != null || onExtract != null)
+    val reader = decoder(listing)
+    val index = ArchiveGuard.sanitize(reader.index(ArchiveEncoding.Cp437), listing)
     val fingerprint = archiveFingerprint(request.source, index, revision = null)
-    val session = ArchiveSession(request, format, reader, index, onExtractAll = onExtractAll, strings = strings,
-      onExtract = onExtract, fingerprint = fingerprint, limits = limits)
+    val session = ArchiveSession(request, format, reader, index, readRowFile = readRowFile, onExtractAll = onExtractAll,
+      strings = strings, onExtract = onExtract, fingerprint = fingerprint, limits = limits, listing = listing)
     val content = archivePageContent(session)
     ArchivePages[content] = session
     FluidViewerOpened(content, session.details) {
@@ -228,6 +309,9 @@ internal fun archivePageContent(session: ArchiveSession): FluidViewerContent.Cus
 
 private val ArchivePages = Collections.synchronizedMap(WeakHashMap<FluidViewerContent, ArchiveSession>())
 
+/** La sessione della pagina di [content], se è una pagina d'archivio aperta (per le prove). */
+internal fun archiveSessionOf(content: FluidViewerContent): ArchiveSession? = ArchivePages[content]
+
 /** Use in `FluidViewerInfoProvider` to show the archive facts, sections, and available actions. */
 @Composable
 fun FluidViewerDocument.fluidArchiveViewerInfo(): FluidViewerInfo? {
@@ -282,11 +366,21 @@ internal fun ArchiveSession.archiveDetails(): List<FluidViewerDetail> {
     add(FluidViewerDetail(strings.compressedSize, info.compressedSize?.let(::fluidFormatFileSize) ?: strings.unknownSize, archive))
     if (format == ArchiveFormat.Zip) add(FluidViewerDetail(strings.namesWithoutUnicode, encoding.label, archive))
     val reading = strings.readingSection
-    add(FluidViewerDetail(strings.decoder, "libarchive-android 1.1.7 · ${Archive.versionString().toString(Charsets.UTF_8)}", reading))
+    add(FluidViewerDetail(strings.decoder, archiveDecoderVersion(), reading))
     if (info.sevenZipFallback && SevenZipAes.available) {
       add(FluidViewerDetail(strings.encryptedSevenZip, "Apache Commons Compress · XZ", reading))
     }
   }
+}
+
+/**
+ * La riga «Decodificatore» del pannello: la versione di libarchive. R38: senza la libreria nativa (le prove sul JVM, che
+ * aprono la pagina vera con un decodificatore loro) resta il nome del pacchetto.
+ */
+private fun archiveDecoderVersion(): String = try {
+  "libarchive-android 1.1.7 · ${Archive.versionString().toString(Charsets.UTF_8)}"
+} catch (_: LinkageError) {
+  "libarchive-android 1.1.7"
 }
 
 private fun String.hasDedicatedViewerWithoutModule(): Boolean {

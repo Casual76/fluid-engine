@@ -37,15 +37,34 @@ internal object ArchiveGuard {
   fun sanitize(index: ArchiveIndex, limits: FluidArchiveLimits): ArchiveIndex {
     val safe = index.items.filter { archiveSafePath(it.path) == it.path }
     val hidden = index.items.size - safe.size
-    val tooMany = safe.size > limits.maxEntries
-    return if (hidden == 0 && !tooMany) index else index.copy(
-      items = if (tooMany) safe.take(limits.maxEntries) else safe,
+    // R38 · revisione: oltre il numero **o** oltre i caratteri dei nomi ([ArchiveNameBudget]), l'elenco si ferma.
+    val names = ArchiveNameBudget()
+    var kept = 0
+    while (kept < safe.size && kept < limits.maxEntries && names.add(safe[kept].path, safe[kept].kind == ArchiveKind.Folder)) {
+      kept++
+    }
+    val cut = kept < safe.size
+    return if (hidden == 0 && !cut) index else index.copy(
+      items = if (cut) safe.take(kept) else safe,
       hiddenPaths = index.hiddenPaths + hidden,
-      problem = if (tooMany) ArchiveProblem.Limit else index.problem,
+      problem = if (cut) ArchiveProblem.Limit else index.problem,
     )
   }
 
-  /** Si estrae da [index]? Se no, il perché: un RAR protetto, un elenco cifrato, un elenco letto solo in parte. */
+  /**
+   * R38 · E-129 · I limiti dell'elenco della pagina. Con l'estrazione dell'app ([appManaged]: `onExtract` o
+   * `onExtractAll`) nessun tetto di peso e rapporto, e il numero solo fino al tetto della memoria ([ArchiveListingCeiling],
+   * o il numero dell'app se è più alto): un archivio oltre i limiti del visore si elenca per intero e arriva all'app.
+   * Senza, i limiti di [limits], come prima.
+   */
+  fun listing(limits: FluidArchiveLimits, appManaged: Boolean): FluidArchiveLimits =
+    if (!appManaged) limits else ArchiveNoLimits.copy(maxEntries = maxOf(limits.maxEntries, ArchiveListingCeiling))
+
+  /**
+   * Si estrae da [index]? Se no, il perché: un RAR protetto, un elenco cifrato, un elenco letto solo in parte. R38 ·
+   * revisione (bloccante 1): anche un elenco fermato dal tetto della memoria non si estrae, né per intero né a voci
+   * scelte: i controlli sui doppioni e sui nomi di cartella vedrebbero solo la parte letta.
+   */
   fun readable(index: ArchiveIndex) {
     when {
       // Un RAR protetto: libarchive non decifra i RAR, e nessun altro decodificatore qui è verificato per farlo. Si dice
@@ -62,10 +81,13 @@ internal object ArchiveGuard {
    * Tutto ciò che si controlla prima della prima uscita. [items] devono essere voci offerte dall'elenco ([ArchiveTree.extractable]):
    * file regolari, percorsi relativi sicuri, nomi unici anche senza le maiuscole e mai il nome di una cartella di un'altra
    * voce scelta. I pesi dichiarati stanno nei limiti. Una voce cifrata vuole la password.
+   *
+   * R38 · E-129 · [limits] `null` è la richiesta all'app (`onExtract`/`onExtractAll`): niente numero, peso e rapporto
+   * (li decide l'app). Un elenco letto in parte, percorsi, collegamenti, file speciali, nomi doppi e la password restano.
    */
-  fun preflight(index: ArchiveIndex, items: List<ArchiveItem>, password: CharArray?, limits: FluidArchiveLimits) {
+  fun preflight(index: ArchiveIndex, items: List<ArchiveItem>, password: CharArray?, limits: FluidArchiveLimits?) {
     readable(index)
-    if (items.size > limits.maxEntries) throw ArchiveProblem.Limit.error()
+    if (limits != null && items.size > limits.maxEntries) throw ArchiveProblem.Limit.error()
     val offered = index.tree.extractable.associateBy { it.ordinal }
     val names = HashSet<String>()
     for (item in items) {
@@ -81,9 +103,26 @@ internal object ArchiveGuard {
         parent = parent.substringBeforeLast('/', "")
       }
     }
-    val budget = ArchiveBudget(index.compressedSize, limits)
-    for (item in items) item.bytes?.let(budget::addEntry)
+    if (limits != null) {
+      val budget = ArchiveBudget(index.compressedSize, limits)
+      for (item in items) item.bytes?.let(budget::addEntry)
+    }
     if (password == null && (index.sevenZipFallback || items.any { it.encrypted })) throw ArchiveProblem.Locked.error()
+  }
+
+  /**
+   * R38 · revisione (minore 6) · [items] stanno nei limiti di [limits] sui pesi dichiarati e sul numero: la scrittura
+   * dell'engine (`writeTo`) non si fermerà prima della prima uscita. Una voce senza peso, o che mente, può fermarla dopo.
+   */
+  fun fits(index: ArchiveIndex, items: List<ArchiveItem>, limits: FluidArchiveLimits): Boolean {
+    if (items.size > limits.maxEntries) return false
+    val budget = ArchiveBudget(index.compressedSize, limits)
+    return try {
+      for (item in items) item.bytes?.let(budget::addEntry)
+      true
+    } catch (_: ArchiveReadFailure) {
+      false
+    }
   }
 }
 
@@ -136,15 +175,50 @@ internal class ArchiveExtractor(
     return FluidArchiveResult(completed.toList(), skipped.toList(), bytes)
   }
 
-  /** La password su una voce cifrata sola, la più piccola, senza scrivere niente: sbagliata, nessuna uscita si apre. */
-  suspend fun checkPassword(index: ArchiveIndex, items: List<ArchiveItem>, encoding: ArchiveEncoding, password: CharArray) {
-    val sample = items.filter { it.encrypted && (it.bytes ?: 0L) > 0L }.minByOrNull { it.bytes ?: Long.MAX_VALUE }
-      ?: items.filter { it.encrypted || index.sevenZipFallback }.minByOrNull { it.bytes ?: Long.MAX_VALUE }
-      ?: return
+  /**
+   * La password su una voce cifrata sola ([passwordSample]), senza scrivere niente: sbagliata, nessuna uscita si apre.
+   * R38 · revisione (minore 3) · Con [probeLimit] la prova si ferma dopo quei byte decompressi senza errori: la password
+   * vale buona (chi estrae la verifica comunque fino in fondo). [sequential]: il formato legge le voci una dopo l'altra.
+   */
+  suspend fun checkPassword(index: ArchiveIndex, items: List<ArchiveItem>, encoding: ArchiveEncoding, password: CharArray,
+    probeLimit: Long? = null, sequential: Boolean = false) {
+    val sample = passwordSample(index, items, sequential) ?: return
     val budget = ArchiveBudget(index.compressedSize, limits)
-    copy(index, listOf(sample), encoding, password) { item, write ->
-      val discard = GuardedOutput(DiscardOutput, item.bytes, budget)
-      discard.use { write(it) }
+    try {
+      copy(index, listOf(sample), encoding, password) { item, write ->
+        val discard = GuardedOutput(ProbeOutput(probeLimit ?: Long.MAX_VALUE), item.bytes, budget)
+        discard.use { write(it) }
+      }
+    } catch (_: ArchiveProbeEnough) {
+      // Abbastanza: la password ha aperto la voce senza errori.
+    }
+  }
+
+  companion object {
+    /**
+     * La voce su cui provare la password. Di serie la più piccola fra quelle cifrate. R38 · revisione (minore 3): in un
+     * formato che legge le voci in fila ([sequential]: un 7z solid, un TAR) conta anche quello che sta prima, che si
+     * decomprime per arrivarci; si sceglie la voce **meno costosa da raggiungere** (il peso prima più quello che la prova
+     * legge, al più [ArchivePasswordProbeBytes]), a parità la prima.
+     */
+    fun passwordSample(index: ArchiveIndex, items: List<ArchiveItem>, sequential: Boolean): ArchiveItem? {
+      val candidates = items.filter { it.encrypted && (it.bytes ?: 0L) > 0L }
+        .ifEmpty { items.filter { it.encrypted || index.sevenZipFallback } }
+      if (candidates.isEmpty()) return null
+      if (!sequential) return candidates.minByOrNull { it.bytes ?: Long.MAX_VALUE }
+      val before = HashMap<Int, Long>()
+      var sum = 0L
+      for (file in index.items.filter { it.kind == ArchiveKind.File }.sortedBy { it.ordinal }) {
+        before[file.ordinal] = sum
+        val bytes = file.bytes ?: ArchivePasswordProbeBytes
+        sum = if (bytes > Long.MAX_VALUE - sum) Long.MAX_VALUE else sum + bytes
+      }
+      fun cost(item: ArchiveItem): Long {
+        val reach = before[item.ordinal] ?: sum
+        val own = minOf(item.bytes ?: ArchivePasswordProbeBytes, ArchivePasswordProbeBytes)
+        return if (own > Long.MAX_VALUE - reach) Long.MAX_VALUE else reach + own
+      }
+      return candidates.minWithOrNull(compareBy<ArchiveItem>({ cost(it) }, { it.ordinal }))
     }
   }
 
@@ -159,7 +233,7 @@ internal class ArchiveExtractor(
     currentCoroutineContext().ensureActive()
     if (index.sevenZipFallback) {
       SevenZipAes.extract(source, items, password ?: throw ArchiveProblem.Locked.error(), limits, write)
-    } else decoder.extract(items, encoding, password, write)
+    } else decoder.extract(items, encoding, password, limits, write)
   }
 }
 
@@ -206,6 +280,21 @@ internal class GuardedOutput(
 internal object DiscardOutput : OutputStream() {
   override fun write(b: Int) = Unit
   override fun write(b: ByteArray, off: Int, len: Int) = Unit
+}
+
+/** R38 · La prova della password ha letto abbastanza ([ProbeOutput]). */
+internal class ArchiveProbeEnough : RuntimeException("Prova della password conclusa")
+
+/** R38 · L'uscita della prova della password: butta i byte e si ferma dopo [limit] ([ArchiveProbeEnough]). */
+private class ProbeOutput(private val limit: Long) : OutputStream() {
+  private var count = 0L
+
+  override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+  override fun write(b: ByteArray, off: Int, len: Int) {
+    count += len
+    if (count > limit) throw ArchiveProbeEnough()
+  }
 }
 
 /**

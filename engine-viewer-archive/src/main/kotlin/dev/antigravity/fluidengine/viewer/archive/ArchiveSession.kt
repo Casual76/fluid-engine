@@ -35,7 +35,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 
@@ -63,6 +62,8 @@ internal class ArchiveSession(
   /** F8.33 · L'impronta del file aperto: la pagina ricreata la confronta con quella che aveva salvato. */
   val fingerprint: FluidArchiveFingerprint? = null,
   private val limits: FluidArchiveLimits = FluidArchiveLimits(),
+  /** R38 · E-129 · I limiti dell'elenco ([ArchiveGuard.listing]): con l'estrazione dell'app senza peso, rapporto e numero. */
+  private val listing: FluidArchiveLimits = limits,
 ) {
   var index by mutableStateOf(initialIndex)
     private set
@@ -104,6 +105,12 @@ internal class ArchiveSession(
    */
   internal var shownItems: List<ArchiveItem> by mutableStateOf(emptyList(), referentialEqualityPolicy())
   private val extractor = ArchiveExtractor(request.source, reader, limits)
+  /**
+   * R38 · E-129 · Le letture senza i limiti del decodificatore: la prova della password prima della richiesta all'app
+   * (una voce grande prima di quella provata la fermerebbe) e, revisione (minore 5), l'anteprima di una voce, che i
+   * limiti li ha solo per sé ([GuardedOutput]): una foto dopo un video da 200 MiB si apre.
+   */
+  private val unbound = ArchiveExtractor(request.source, reader, ArchiveNoLimits)
   private val operations = Mutex()
   private val resources = FluidGlassResources.get(request.context)
   val uiVisible get() = resources.uiVisible
@@ -126,6 +133,9 @@ internal class ArchiveSession(
   val canExport: Boolean get() = (onExtractAll ?: onExtract) != null && canExtract
   /** F8.33 · Si possono scegliere le voci da estrarre: l'app ha dato `onExtract`. */
   val canSelect: Boolean get() = onExtract != null && canExtract
+  /** R38 · E-129 · L'estrazione è dell'app: l'elenco non ha i limiti del visore ([listing]). */
+  val appExtracts: Boolean get() = onExtractAll != null || onExtract != null
+  /** R38 · revisione (bloccante 1): un elenco letto in parte (anche dal tetto della memoria) non si estrae. */
   private val canExtract: Boolean get() = canRead && index.tree.extractable.isNotEmpty() &&
     runCatching { ArchiveGuard.readable(index) }.isSuccess
   /** F8.33 · Le voci scelte che si possono estrarre, nell'ordine dell'archivio. */
@@ -187,7 +197,7 @@ internal class ArchiveSession(
   fun changeEncoding(value: ArchiveEncoding) {
     if (encoding == value) return
     run {
-      val updated = withContext(Dispatchers.IO) { operations.withLock { ArchiveGuard.sanitize(reader.index(value), limits) } }
+      val updated = withContext(Dispatchers.IO) { operations.withLock { ArchiveGuard.sanitize(reader.index(value), listing) } }
       encoding = value
       index = updated
       // R6-C1 · La scelta resta sulle stesse voci (lo stesso ordinale), ma solo su quelle che il nuovo elenco offre.
@@ -323,7 +333,9 @@ internal class ArchiveSession(
     when (action) {
       ArchiveAction.UnlockHeaders -> {
         val unlockedIndex = withContext(Dispatchers.IO) {
-          operations.withLock { ArchiveGuard.sanitize(SevenZipAes.unlock(request.source, index, checkNotNull(key), limits), limits) }
+          operations.withLock {
+            ArchiveGuard.sanitize(SevenZipAes.unlock(request.source, index, checkNotNull(key), listing), listing)
+          }
         }
         index = unlockedIndex
         choice = choice.within(unlockedIndex.tree)
@@ -346,7 +358,16 @@ internal class ArchiveSession(
         staged = output
         val readEntry = readEntryFile
         if (readEntry != null && key == null) readEntry(item, output)
-        else copy(listOf(item), key) { _, write -> output.outputStream().use { write(it) } }
+        else {
+          // R38 · E-129 · L'anteprima resta coi limiti del visore, anche senza fidarsi del decodificatore: la voce si ferma
+          // al primo byte oltre il peso per voce o il rapporto, come una bomba senza peso dichiarato.
+          val budget = ArchiveBudget(index.compressedSize, limits)
+          locked {
+            unbound.copy(index, listOf(item), encoding, key) { _, write ->
+              output.outputStream().use { write(GuardedOutput(it, item.bytes, budget)) }
+            }
+          }
+        }
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.name.substringAfterLast('.', "").lowercase(Locale.ROOT))
         val source = FluidViewerSource.of(output, name = item.name, mimeType = mime, deleteOnClose = true)
         opened = FluidViewerRegistry.open(request.context, source, request.options,
@@ -442,13 +463,23 @@ internal class ArchiveSession(
     val items = snapshot.tree.extractable.filter { wanted == null || it.path in wanted }
     if (items.isEmpty()) return
     // F8.33 · Tutto ciò che si controlla senza un'uscita, prima di chiamare l'app (che sceglierebbe la destinazione per
-    // niente): un RAR protetto, i limiti, i percorsi, la password che manca. La password si prova su una voce sola.
-    ArchiveGuard.preflight(snapshot, items, key, limits)
+    // niente): un RAR protetto, i percorsi, la password che manca. La password si prova su una voce sola.
+    // R38 · E-129 (VIS-30/D-40): non più i limiti di peso, rapporto e numero, che decide l'app col suo motore.
+    ArchiveGuard.preflight(snapshot, items, key, limits = null)
     if (key != null && !unlocked) {
-      withContext(Dispatchers.IO) { locked { extractor.checkPassword(snapshot, items, encoding, key) } }
+      // R38 · revisione (minore 3): al più 32 MiB decompressi, sulla voce meno costosa da raggiungere.
+      withContext(Dispatchers.IO) {
+        locked {
+          unbound.checkPassword(snapshot, items, encoding, key, probeLimit = ArchivePasswordProbeBytes,
+            sequential = format != ArchiveFormat.Zip)
+        }
+      }
     }
     val files = items.map { it.entry() }
-    val transfer = FluidArchiveExtraction(files, whole, fingerprint) { target ->
+    // R38 · E-130: una copia della password per la richiesta (azzerata da finish), E-131: il file della pagina;
+    // revisione (minore 6): se sta nei limiti di writeTo.
+    val transfer = FluidArchiveExtraction(files, whole, fingerprint, file = request.file, secret = key?.copyOf(),
+      fitsWriteTo = ArchiveGuard.fits(snapshot, items, limits)) { target ->
       progress = FluidArchiveProgress(0, files.size, 0)
       withContext(Dispatchers.IO) {
         locked {
@@ -458,22 +489,19 @@ internal class ArchiveSession(
         }
       }
     }
+    var taken = false
     try {
       callback(transfer)
-      // La selezione si chiude dopo un'estrazione vera; se l'app non ha scritto (la scelta della cartella annullata),
-      // resta com'era.
-      if (!whole && transfer.started) endSelection()
     } finally {
-      transfer.finish()
+      // R38 · revisione (minore 7): «presa» si legge sotto il lucchetto della fine, insieme ad `accepted()`.
+      taken = transfer.finish()
       progress = null
     }
+    // La selezione si chiude dopo un'estrazione vera; se l'app non ha scritto (la scelta della cartella annullata),
+    // resta com'era. R38 · E-133: anche quando l'app ha preso la richiesta col suo motore (`accepted()`). Una callback
+    // annullata o caduta non arriva qui.
+    if (!whole && taken) endSelection()
   }
-
-  private suspend fun copy(
-    items: List<ArchiveItem>,
-    key: CharArray?,
-    write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
-  ) = locked { extractor.copy(index, items, encoding, key, write) }
 
   private suspend fun <T> locked(block: suspend () -> T): T = operations.withLock {
     currentCoroutineContext().ensureActive()

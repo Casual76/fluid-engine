@@ -177,6 +177,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailing
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchIcon
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchImeAction
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchSubmit
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchCloseReason
+import dev.antigravity.fluidengine.ui.fluid.fluidSearchClose
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchCloseKey
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchCanSend
 import dev.antigravity.fluidengine.ui.fluid.SearchCounter
@@ -368,6 +370,12 @@ internal data class ToolbarSearch(
    * nella barra o senza barra dichiarata). Il campo a riposo della barra in alto gli lascia il posto: vedi [layout].
    */
   val titleWidthDp: Float = 0f,
+  /**
+   * R38 · CV-04 · Se il titolo agganciato è, adesso, nella barra (il titolo grande è passato nella barra, o non c'è un titolo
+   * grande). Col titolo grande in vista il campo a riposo prende il suo posto fino a 200 dp: vedi [toolbarSearchFieldFloor]. Di
+   * serie [TitleAlwaysDocked]: chi non lo sa dire (il visore) tiene il posto sempre, come in F8.107.
+   */
+  val titleDocked: State<Boolean> = TitleAlwaysDocked,
 ) {
   val atBottom get() = bar == FluidToolbarBar.Bottom
   val takesTop get() = !atBottom && spec.active
@@ -395,7 +403,7 @@ internal data class ToolbarSearch(
     }
     val neighbours = resolveFluidToolbar(model, width, active, metrics, bar)
     val count = neighbours.elements.count { it.item.id != FluidToolbarOverflowId && !it.item.overflow }
-    val compact = !active && when (spec.behavior) {
+    val restsAsLens = !active && when (spec.behavior) {
       FluidSearchBehavior.CollapseToButton -> true
       FluidSearchBehavior.AlwaysVisible -> false
       FluidSearchBehavior.Automatic -> count > 2
@@ -415,12 +423,26 @@ internal data class ToolbarSearch(
     // [ToolbarSearchTitledFieldMin]: sotto quella misura il campo si ferma e si tronca il titolo (il campo sempre visibile
     // non diventa la lente, D-82 di Mail). Vale anche col titolo grande in vista: la riga non cambia mentre si scorre, e
     // l'ancora del titolo agganciato resta ferma durante il morph.
+    val free = inside - room - gap
+    // R38 · P-56: un campo di ricerca chiuso che ha una parola dentro resta un campo quando è il motore a farne una lente
+    // (`Automatic` con troppi tasti accanto): la parola è la ricerca in corso, e nella lente non si vedrebbe. Se la riga
+    // libera non ha nemmeno [ToolbarSearchTitledFieldMin], resta la lente, com'era. `CollapseToButton` è una scelta
+    // dell'app («la ricerca minimizzata, sempre un tasto a riposo») e resta la lente anche con una parola dentro.
+    val holdsWord = restsAsLens && spec.behavior == FluidSearchBehavior.Automatic && spec.purpose == FluidSearchPurpose.Search &&
+      spec.query.isNotEmpty() && spec.showsAtRest && !fluidSearchGrows(spec) && free >= ToolbarSearchTitledFieldMin.value
+    val compact = restsAsLens && !holdsWord
+    // R38 · CV-04 (D1 a): il campo non scende mai sotto un pavimento, e il pavimento dipende dal titolo. Agganciato (o senza il
+    // segnale del titolo) è quello di F8.107, [ToolbarSearchTitledFieldMin]: il titolo ha la precedenza e il campo si ferma a 120.
+    // Col titolo grande ancora in vista il titolo agganciato non c'è, e il campo prende il suo posto fino a
+    // [ToolbarSearchNarrowFieldMin] (200 dp): non resta il buco che sembrava un tasto mancante, e quando il titolo si aggancia il
+    // campo si accorcia fino a lasciargli il posto. **Continuo in `free`**: sopra i 200 dp D-91 resta com'è, sotto il campo
+    // cresce senza salti (un segno del sync che nasce o se ne va non lo fa saltare). Vedi [toolbarSearchFieldFloor].
     val titleRoom = if (titleWidthDp > 0f && hasDeclaration && !active && !atBottom && !compact) {
       titleWidthDp + 2 * FluidTopBarTitleGap.value
     } else 0f
-    val free = inside - room - gap
+    val floor = if (titleRoom > 0f) toolbarSearchFieldFloor(titleDocked.value) else ToolbarSearchTitledFieldMin.value
     val ideal = if (compact) lens else (free - titleRoom)
-      .coerceAtLeast(minOf(ToolbarSearchTitledFieldMin.value, free)).coerceAtLeast(lens)
+      .coerceAtLeast(minOf(floor, free)).coerceAtLeast(lens)
     val cap = when {
       active || atBottom -> inside
       !hasDeclaration -> FluidSearchFieldDefaults.ExpandedFallbackWidth.value / 2
@@ -463,6 +485,29 @@ internal fun fluidToolbarSwallowed(
  * agganciato: la lente e «Cerca…». Sotto, è il titolo a troncarsi.
  */
 internal val ToolbarSearchTitledFieldMin: Dp = 120.dp
+
+/**
+ * R38 · CV-04 (ClasseViva, la ricerca nella barra) · Il pavimento del campo a riposo della barra in alto **col titolo grande
+ * ancora in vista** (il titolo agganciato non c'è): 200 dp. Il campo prende il posto del titolo fino a questa misura, invece
+ * di restare fermo ai 120 dp di D-91 con un buco accanto (a ~360 dp sembrava un tasto mancante). Scelta di Alessio (D1 a:
+ * «sotto i 200 dp non si riserva il posto del titolo»), **da ritoccare sul Tab S9**. Sopra i 200 dp il campo è quello di
+ * D-91; la formula è continua in `free` (vedi [toolbarSearchFieldFloor]).
+ */
+internal val ToolbarSearchNarrowFieldMin: Dp = 200.dp
+
+/**
+ * R38 · CV-04 · Il pavimento del campo, in dp, per [docked] (il titolo agganciato è nella barra): [ToolbarSearchTitledFieldMin]
+ * (120, F8.107) se lo è, [ToolbarSearchNarrowFieldMin] (200) se no. Il campo vale `max(free − posto del titolo, min(pavimento,
+ * free))`: crescente in `free` e continuo, quindi senza salti quando cambia la riga libera (il segno del sync, la colonna che
+ * si muove). Pura.
+ */
+internal fun toolbarSearchFieldFloor(docked: Boolean): Float =
+  if (docked) ToolbarSearchTitledFieldMin.value else ToolbarSearchNarrowFieldMin.value
+
+/** R38 · CV-04 · Il titolo agganciato c'è sempre: il valore di chi non sa dirlo, che tiene il posto come in F8.107. */
+internal object TitleAlwaysDocked : State<Boolean> {
+  override val value: Boolean get() = true
+}
 
 /** [hidden]: il campo non c'è (F6B.6, un campo che a riposo non si mostra). */
 internal data class ToolbarSearchPose(
@@ -638,7 +683,7 @@ internal fun FluidToolbarSearchOverlay(
       val page = declaration ?: SearchOnly
       val model = fluidToolbarModelOf(page, null)
       val pose = remember(model, maxWidth, search.bar, search.hasDeclaration, active, search.spec.behavior, search.spec.showsAtRest,
-        search.titleWidthDp) {
+        search.titleWidthDp, search.titleDocked.value, search.spec.query.isNotEmpty()) {
         search.layout(model, maxWidth.value, metrics)
       }
       // F8.87: la larghezza della riga, per il campo che la segue senza viaggio (letta qui, nello scope che la conosce).
@@ -1577,6 +1622,8 @@ private fun ToolbarSearchField(
   var wasActive by remember { mutableStateOf(active) }
   val close = { toggle(false) }
   val currentClose by rememberUpdatedState(close)
+  // R38 · P-56: la chiusura dice all'app il suo motivo (vedi [fluidSearchClose]).
+  val currentSpec by rememberUpdatedState(spec)
   // Un campo che a riposo non c'è («trova») resta aperto quando la tastiera scende, e torna in fondo (WWDC25 231).
   val closesWithKeyboard by rememberUpdatedState(spec.showsAtRest)
   val ime = WindowInsets.ime
@@ -1596,12 +1643,14 @@ private fun ToolbarSearchField(
             focus.requestFocus()
             keyboard?.show()
           }
-        } else if (hadIme && !visible && closesWithKeyboard) currentClose()
+        } else if (hadIme && !visible && closesWithKeyboard) {
+          fluidSearchClose(currentSpec, FluidSearchCloseReason.KeyboardDismissed) { currentClose() }
+        }
         hadIme = visible
       }
     }
   }
-  FluidBackHandler(enabled = active && modals?.isOnScreen != true, onBack = close)
+  FluidBackHandler(enabled = active && modals?.isOnScreen != true) { fluidSearchClose(spec, FluidSearchCloseReason.Back, close) }
   LaunchedEffect(active) {
     if (active) {
       focus.requestFocus()
@@ -2323,7 +2372,7 @@ private fun FluidToolbarPrincipalSearch(
     keyboard?.hide()
     toggle(false)
   }
-  FluidBackHandler(enabled = active) { close() }
+  FluidBackHandler(enabled = active) { fluidSearchClose(spec, FluidSearchCloseReason.Back) { close() } }
 
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val expansion = animateFloatAsState(

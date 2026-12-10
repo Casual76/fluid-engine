@@ -54,6 +54,66 @@ enum class FluidSearchSubmit {
   StayOpen,
 }
 
+/**
+ * Perché il campo di ricerca si chiude (R38 · P-56, PampAI, Pampa Mail, Pampa Archive): il motivo che
+ * [FluidSearchSpec.onClose] riceve **prima** di `onActiveChange(false)`. L'app lo usa per decidere che cosa farne: la ✕ svuota
+ * la ricerca e torna alla lista ([Cancel]), l'invio la tiene ([Submit]), la tastiera che scende e Indietro la lasciano
+ * com'è ([KeyboardDismissed], [Back]).
+ *
+ * **Un tipo con i valori nel companion, non un enum** (piano 3.11, come [FluidSearchTrailing]; [FluidSearchSubmit], invece, è un
+ * enum, e un valore nuovo rompe i `when` esaustivi): un motivo nuovo in futuro non rompe un `when` delle app, che da subito
+ * ha il suo `else`:
+ *
+ * ```
+ * onClose = { reason ->
+ *   when (reason) {
+ *     FluidSearchCloseReason.Cancel -> clearQuery()
+ *     else -> Unit
+ *   }
+ * }
+ * ```
+ *
+ * I motivi di oggi, ognuno chiamato **una volta sola** per chiusura:
+ * - [Cancel]: il tocco sul tasto ✕ (prima di lui `onCloseClick`, M-144);
+ * - [Submit]: l'invio dalla tastiera o il tasto «Invia», quando [FluidSearchSubmit.Close] chiude il campo;
+ * - [KeyboardDismissed]: la tastiera scende mentre il campo è aperto (il campo che a riposo non c'è, «trova», resta aperto);
+ * - [Back]: Indietro, o Esc.
+ *
+ * **Quando non arriva.** [FluidSearchSpec.onClose] dice come **il campo** si chiude. Se è l'app a chiuderlo (scrive
+ * `active = false`), non arriva niente: l'app sa già perché. E nella ricerca principale ([FluidSearchPlacement.Principal])
+ * non c'è mai [KeyboardDismissed]: la tastiera che scende non la chiude.
+ *
+ * È [java.io.Serializable] e torna lo stesso valore da una copia deserializzata (`readResolve`): passa in un `Bundle` e in un
+ * `SavedStateHandle` come `Serializable`, e il confronto con `==` regge.
+ */
+@Immutable
+class FluidSearchCloseReason private constructor(private val name: String) : java.io.Serializable {
+  override fun toString(): String = "FluidSearchCloseReason.$name"
+
+  /** Una copia deserializzata è il valore del companion: il confronto per identità regge. */
+  private fun readResolve(): Any = when (name) {
+    "Cancel" -> Cancel
+    "Submit" -> Submit
+    "KeyboardDismissed" -> KeyboardDismissed
+    "Back" -> Back
+    else -> this
+  }
+
+  companion object {
+    /** Il tocco sul tasto ✕. */
+    val Cancel: FluidSearchCloseReason = FluidSearchCloseReason("Cancel")
+
+    /** L'invio, dalla tastiera o dal tasto «Invia», con un campo che si chiude dopo l'invio. */
+    val Submit: FluidSearchCloseReason = FluidSearchCloseReason("Submit")
+
+    /** La tastiera che scende mentre il campo è aperto. */
+    val KeyboardDismissed: FluidSearchCloseReason = FluidSearchCloseReason("KeyboardDismissed")
+
+    /** Indietro (il gesto, il tasto di sistema, Esc). */
+    val Back: FluidSearchCloseReason = FluidSearchCloseReason("Back")
+  }
+}
+
 /** Che cosa fa il tasto a destra: interno, così una faccia nuova non rompe i `when` delle app (piano 3.11). */
 internal enum class FluidSearchTrailingKind { Clear, Send, Voice, Stop }
 
@@ -364,6 +424,11 @@ fun Modifier.fluidComposerTrayScroll(state: ScrollState, enabled: Boolean = true
  *   di [onActiveChange] `(false)`. Solo lì: la tastiera che scende, Indietro e l'invio chiudono il campo con il solo
  *   [onActiveChange], così l'app distingue la ✕ («svuota e torna alla lista») da una chiusura qualsiasi. Null (di serie):
  *   la ✕ chiude e basta, come prima.
+ * @property onClose (R38 · P-56) il **motivo** di ogni chiusura ([FluidSearchCloseReason]: [FluidSearchCloseReason.Cancel] la
+ *   ✕, [FluidSearchCloseReason.Submit] l'invio, [FluidSearchCloseReason.KeyboardDismissed] la tastiera che scende,
+ *   [FluidSearchCloseReason.Back] Indietro), chiamato prima di [onActiveChange] `(false)`. Per la ✕ viene dopo [onCloseClick].
+ *   Null (di serie): le chiusure sono quelle di sempre. Non arriva quando è l'app a chiudere il campo (`active = false`), e
+ *   nella ricerca principale non c'è mai [FluidSearchCloseReason.KeyboardDismissed].
  */
 @Immutable
 class FluidSearchSpec(
@@ -390,6 +455,7 @@ class FluidSearchSpec(
   val onTokensChange: ((List<FluidToken>) -> Unit)? = null,
   val filters: FluidFilterSet? = null,
   val onCloseClick: (() -> Unit)? = null,
+  val onClose: ((FluidSearchCloseReason) -> Unit)? = null,
 ) {
   init {
     require(maxLines >= 1) { "maxLines deve essere almeno 1: $maxLines" }
@@ -424,7 +490,39 @@ class FluidSearchSpec(
   ) : this(
     query, onQueryChange, placement, behavior, prompt, onSearch, suggestions, scopes, purpose, expansion, active,
     onActiveChange, navigation, onSubmit, maxLines, icon, trailing, showsAtRest, composer, tokens, onTokensChange, filters,
-    onCloseClick = null,
+    onCloseClick = null, onClose = null,
+  )
+
+  /** La firma della R36 (M-144) con [onCloseClick] e senza [onClose]: mantenuta per la compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
+    behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
+    prompt: String? = null,
+    onSearch: (() -> Unit)? = null,
+    suggestions: (@Composable () -> Unit)? = null,
+    scopes: (@Composable () -> Unit)? = null,
+    purpose: FluidSearchPurpose = FluidSearchPurpose.Search,
+    expansion: FluidSearchExpansion = FluidSearchExpansion.Automatic,
+    active: Boolean = false,
+    onActiveChange: ((Boolean) -> Unit)? = null,
+    navigation: FluidSearchNavigation? = null,
+    onSubmit: FluidSearchSubmit? = null,
+    maxLines: Int = 1,
+    icon: ImageVector? = null,
+    trailing: FluidSearchTrailing = FluidSearchTrailing.Clear,
+    showsAtRest: Boolean = true,
+    composer: FluidComposerSlots? = null,
+    tokens: List<FluidToken> = emptyList(),
+    onTokensChange: ((List<FluidToken>) -> Unit)? = null,
+    filters: FluidFilterSet? = null,
+    onCloseClick: (() -> Unit)? = null,
+  ) : this(
+    query, onQueryChange, placement, behavior, prompt, onSearch, suggestions, scopes, purpose, expansion, active,
+    onActiveChange, navigation, onSubmit, maxLines, icon, trailing, showsAtRest, composer, tokens, onTokensChange, filters,
+    onCloseClick = onCloseClick, onClose = null,
   )
 
   // M-144 (R36, review): non più una `data class`. Un campo in coda a una data class cambia le firme JVM di `copy` e
@@ -453,8 +551,44 @@ class FluidSearchSpec(
   operator fun component21(): ((List<FluidToken>) -> Unit)? = onTokensChange
   operator fun component22(): FluidFilterSet? = filters
   operator fun component23(): (() -> Unit)? = onCloseClick
+  operator fun component24(): ((FluidSearchCloseReason) -> Unit)? = onClose
 
   /** Una copia con i campi cambiati, come la `copy` di una data class. */
+  fun copy(
+    query: String = this.query,
+    onQueryChange: (String) -> Unit = this.onQueryChange,
+    placement: FluidSearchPlacement = this.placement,
+    behavior: FluidSearchBehavior = this.behavior,
+    prompt: String? = this.prompt,
+    onSearch: (() -> Unit)? = this.onSearch,
+    suggestions: (@Composable () -> Unit)? = this.suggestions,
+    scopes: (@Composable () -> Unit)? = this.scopes,
+    purpose: FluidSearchPurpose = this.purpose,
+    expansion: FluidSearchExpansion = this.expansion,
+    active: Boolean = this.active,
+    onActiveChange: ((Boolean) -> Unit)? = this.onActiveChange,
+    navigation: FluidSearchNavigation? = this.navigation,
+    onSubmit: FluidSearchSubmit? = this.onSubmit,
+    maxLines: Int = this.maxLines,
+    icon: ImageVector? = this.icon,
+    trailing: FluidSearchTrailing = this.trailing,
+    showsAtRest: Boolean = this.showsAtRest,
+    composer: FluidComposerSlots? = this.composer,
+    tokens: List<FluidToken> = this.tokens,
+    onTokensChange: ((List<FluidToken>) -> Unit)? = this.onTokensChange,
+    filters: FluidFilterSet? = this.filters,
+    onCloseClick: (() -> Unit)? = this.onCloseClick,
+    onClose: ((FluidSearchCloseReason) -> Unit)? = this.onClose,
+  ): FluidSearchSpec = FluidSearchSpec(
+    query = query, onQueryChange = onQueryChange, placement = placement, behavior = behavior, prompt = prompt, onSearch = onSearch,
+    suggestions = suggestions, scopes = scopes, purpose = purpose, expansion = expansion, active = active, onActiveChange = onActiveChange,
+    navigation = navigation, onSubmit = onSubmit, maxLines = maxLines, icon = icon, trailing = trailing, showsAtRest = showsAtRest,
+    composer = composer, tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick,
+    onClose = onClose,
+  )
+
+  /** La `copy` della R36, con [onCloseClick] e senza [onClose] (che resta quello di questa specifica): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
   fun copy(
     query: String = this.query,
     onQueryChange: (String) -> Unit = this.onQueryChange,
@@ -484,6 +618,7 @@ class FluidSearchSpec(
     suggestions = suggestions, scopes = scopes, purpose = purpose, expansion = expansion, active = active, onActiveChange = onActiveChange,
     navigation = navigation, onSubmit = onSubmit, maxLines = maxLines, icon = icon, trailing = trailing, showsAtRest = showsAtRest,
     composer = composer, tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick,
+    onClose = this.onClose,
   )
 
   /** La `copy` della R35, senza [onCloseClick] (che resta quello di questa specifica): firma JVM mantenuta. */
@@ -516,6 +651,7 @@ class FluidSearchSpec(
     suggestions = suggestions, scopes = scopes, purpose = purpose, expansion = expansion, active = active, onActiveChange = onActiveChange,
     navigation = navigation, onSubmit = onSubmit, maxLines = maxLines, icon = icon, trailing = trailing, showsAtRest = showsAtRest,
     composer = composer, tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = this.onCloseClick,
+    onClose = this.onClose,
   )
 
   override fun equals(other: Any?): Boolean {
@@ -544,6 +680,7 @@ class FluidSearchSpec(
     if (onTokensChange != other.onTokensChange) return false
     if (filters != other.filters) return false
     if (onCloseClick != other.onCloseClick) return false
+    if (onClose != other.onClose) return false
     return true
   }
 
@@ -571,6 +708,7 @@ class FluidSearchSpec(
     result = 31 * result + (onTokensChange?.hashCode() ?: 0)
     result = 31 * result + (filters?.hashCode() ?: 0)
     result = 31 * result + (onCloseClick?.hashCode() ?: 0)
+    result = 31 * result + (onClose?.hashCode() ?: 0)
     return result
   }
 
@@ -580,7 +718,7 @@ class FluidSearchSpec(
       "purpose=$purpose, expansion=$expansion, active=$active, onActiveChange=$onActiveChange, " +
       "navigation=$navigation, onSubmit=$onSubmit, maxLines=$maxLines, icon=$icon, " +
       "trailing=$trailing, showsAtRest=$showsAtRest, composer=$composer, tokens=$tokens, " +
-      "onTokensChange=$onTokensChange, filters=$filters, onCloseClick=$onCloseClick)"
+      "onTokensChange=$onTokensChange, filters=$filters, onCloseClick=$onCloseClick, onClose=$onClose)"
 
   /**
    * I preset d'uso del campo (F6B.6, piano F6B §5 e §6). Le parole di serie sono quelle italiane di
@@ -621,12 +759,37 @@ class FluidSearchSpec(
       filters: FluidFilterSet? = null,
       /** M-144 · Il tocco sulla ✕ che chiude il campo aperto (vedi [FluidSearchSpec.onCloseClick]). */
       onCloseClick: (() -> Unit)? = null,
+      /** R38 · P-56 · Il motivo di ogni chiusura (vedi [FluidSearchSpec.onClose]). */
+      onClose: ((FluidSearchCloseReason) -> Unit)? = null,
     ): FluidSearchSpec = FluidSearchSpec(
       query = query, onQueryChange = onQueryChange, placement = placement, behavior = behavior, prompt = prompt,
       onSearch = onSearch, suggestions = suggestions, scopes = scopes, purpose = FluidSearchPurpose.Search,
       expansion = expansion, active = active, onActiveChange = onActiveChange,
       onSubmit = FluidSearchSubmit.Close, maxLines = 1, icon = FluidIcons.Search, trailing = FluidSearchTrailing.Clear,
-      tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick,
+      tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick, onClose = onClose,
+    )
+
+    /** La firma della R36 (M-144), con [onCloseClick] e senza [onClose]: mantenuta per la compatibilità binaria. */
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    fun search(
+      query: String,
+      onQueryChange: (String) -> Unit,
+      prompt: String? = null,
+      onSearch: (() -> Unit)? = null,
+      placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
+      behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
+      expansion: FluidSearchExpansion = FluidSearchExpansion.Automatic,
+      suggestions: (@Composable () -> Unit)? = null,
+      scopes: (@Composable () -> Unit)? = null,
+      active: Boolean = false,
+      onActiveChange: ((Boolean) -> Unit)? = null,
+      tokens: List<FluidToken> = emptyList(),
+      onTokensChange: ((List<FluidToken>) -> Unit)? = null,
+      filters: FluidFilterSet? = null,
+      onCloseClick: (() -> Unit)? = null,
+    ): FluidSearchSpec = search(
+      query, onQueryChange, prompt, onSearch, placement, behavior, expansion, suggestions, scopes, active, onActiveChange,
+      tokens, onTokensChange, filters, onCloseClick, onClose = null,
     )
 
     @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
@@ -647,7 +810,7 @@ class FluidSearchSpec(
       filters: FluidFilterSet? = null,
     ): FluidSearchSpec = search(
       query, onQueryChange, prompt, onSearch, placement, behavior, expansion, suggestions, scopes, active, onActiveChange,
-      tokens, onTokensChange, filters, onCloseClick = null,
+      tokens, onTokensChange, filters, onCloseClick = null, onClose = null,
     )
 
     /**
@@ -744,13 +907,28 @@ class FluidSearchSpec(
       prompt: String = DefaultFindInPagePrompt,
       /** M-144 · Il tocco sulla ✕ che chiude il campo aperto (vedi [FluidSearchSpec.onCloseClick]). */
       onCloseClick: (() -> Unit)? = null,
+      /** R38 · P-56 · Il motivo di ogni chiusura (vedi [FluidSearchSpec.onClose]). */
+      onClose: ((FluidSearchCloseReason) -> Unit)? = null,
     ): FluidSearchSpec = FluidSearchSpec(
       query = query, onQueryChange = onQueryChange, placement = FluidSearchPlacement.BottomBar,
       behavior = FluidSearchBehavior.AlwaysVisible, prompt = prompt, onSearch = navigation.onNext,
       purpose = FluidSearchPurpose.Search, expansion = FluidSearchExpansion.AboveKeyboard, active = active,
       onActiveChange = onActiveChange, navigation = navigation, onSubmit = FluidSearchSubmit.StayOpen, maxLines = 1,
       icon = FluidIcons.Search, trailing = FluidSearchTrailing.Clear, showsAtRest = false, onCloseClick = onCloseClick,
+      onClose = onClose,
     )
+
+    /** La firma della R36 (M-144), con [onCloseClick] e senza [onClose]: mantenuta per la compatibilità binaria. */
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    fun findInPage(
+      query: String,
+      onQueryChange: (String) -> Unit,
+      navigation: FluidSearchNavigation,
+      active: Boolean,
+      onActiveChange: (Boolean) -> Unit,
+      prompt: String = DefaultFindInPagePrompt,
+      onCloseClick: (() -> Unit)? = null,
+    ): FluidSearchSpec = findInPage(query, onQueryChange, navigation, active, onActiveChange, prompt, onCloseClick, onClose = null)
 
     @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
     fun findInPage(
@@ -760,7 +938,7 @@ class FluidSearchSpec(
       active: Boolean,
       onActiveChange: (Boolean) -> Unit,
       prompt: String = DefaultFindInPagePrompt,
-    ): FluidSearchSpec = findInPage(query, onQueryChange, navigation, active, onActiveChange, prompt, onCloseClick = null)
+    ): FluidSearchSpec = findInPage(query, onQueryChange, navigation, active, onActiveChange, prompt, onCloseClick = null, onClose = null)
   }
 }
 
@@ -771,6 +949,16 @@ class FluidSearchSpec(
  */
 internal fun fluidSearchCloseKey(spec: FluidSearchSpec, close: () -> Unit) {
   spec.onCloseClick?.invoke()
+  fluidSearchClose(spec, FluidSearchCloseReason.Cancel, close)
+}
+
+/**
+ * R38 · P-56 · Ogni chiusura del campo passa da qui: dice il motivo all'app ([FluidSearchSpec.onClose], se c'è) e poi
+ * chiude con [close] (`onActiveChange(false)`). Il motivo viene **prima** della chiusura, così l'app lo legge mentre lo stato
+ * di prima (la parola, il campo aperto) c'è ancora.
+ */
+internal fun fluidSearchClose(spec: FluidSearchSpec, reason: FluidSearchCloseReason, close: () -> Unit) {
+  spec.onClose?.invoke(reason)
   close()
 }
 
@@ -865,7 +1053,7 @@ internal fun fluidSearchSubmittable(spec: FluidSearchSpec): Boolean =
 internal fun fluidSearchSubmit(spec: FluidSearchSpec, close: () -> Unit) {
   if (!fluidSearchSubmittable(spec)) return
   spec.onSearch?.invoke()
-  if (fluidSearchClosesOnSubmit(spec)) close()
+  if (fluidSearchClosesOnSubmit(spec)) fluidSearchClose(spec, FluidSearchCloseReason.Submit, close)
 }
 
 /**

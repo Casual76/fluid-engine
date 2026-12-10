@@ -21,13 +21,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import android.view.View
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
@@ -35,7 +39,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -102,8 +108,26 @@ private fun fluidPasswordCharsetText(set: FluidPasswordCharset, labels: FluidSpe
  *   nel campo e la mostra in chiaro, come iOS. Nasce sul dispositivo, da `SecureRandom`.
  * - **L'autocompilazione** del sistema: il campo è una password nuova ([ContentType.NewPassword]) se [newPassword], quella
  *   di un accesso ([ContentType.Password]) se no; un gestore di password propone di salvarla o la compila.
+ * - **L'autocompilazione spenta** (R38 · E-132, Pampa Archive, SEC-10): con `autofill = false` la password di un **archivio**
+ *   (o di qualunque cosa che non è un accesso) non viene proposta né salvata da un gestore di password. Tre cose, insieme:
+ *   1. **il testo non esce dall'app**: il nodo ha `ContentDataType.None`, quindi Compose non manda al sistema quello che si
+ *      scrive e il campo non si compila. È lo spegnimento **per nodo**, e non tocca gli altri campi;
+ *   2. il nodo non porta né [ContentType.Password] né [ContentType.NewPassword] (Compose mette da sé `Password` a ogni campo
+ *      con la tastiera delle password, e un tipo vuoto non si può dare: al suo posto un segno neutro,
+ *      `ContentType("fluid-no-autofill")`, che nessun gestore conosce);
+ *   3. **seconda difesa**, finché il campo è in scena: il **genitore** della vista Compose (`ComposeView`) è
+ *      `importantForAutofill = noExcludeDescendants`, poi torna com'era. Si lavora sul genitore perché `AndroidComposeView`
+ *      risponde sempre «sì» a `importantForAutofill`. Compose dice l'importanza per vista, non per nodo: **tutta la finestra
+ *      di quella vista** (la schermata, o il dialogo se il campo è in un dialogo) resta senza autocompilazione mentre il
+ *      campo c'è. Se l'app scrive `importantForAutofill` sul genitore mentre il campo c'è, il campo rimette l'esclusione alla
+ *      ricomposizione dopo e, uscendo, lascia il valore dell'app.
+ *
+ *   Una richiesta **manuale** dell'utente al gestore arriva anche alle viste non importanti, e un nodo password porta comunque
+ *   `inputType` 129 nella struttura: per questo il punto 1 è quello che conta. Di serie `true`: il campo è quello di sempre.
  *
  * Con [rules] null è il campo di un accesso: niente regole, niente forza, niente proposta.
+ *
+ * @param autofill `false`: niente proposta né salvataggio da un gestore di password, vedi sopra. Di serie `true`.
  */
 @Composable
 fun FluidPasswordField(
@@ -122,10 +146,13 @@ fun FluidPasswordField(
   imeAction: ImeAction = if (newPassword) ImeAction.Next else ImeAction.Done,
   keyboardActions: KeyboardActions = KeyboardActions.Default,
   labels: FluidSpecialFieldLabels = LocalFluidSpecialFieldLabels.current,
+  autofill: Boolean = true,
 ) {
   val revealed = remember { mutableStateOf(false) }
   var focused by remember { mutableStateOf(false) }
   var dismissed by remember { mutableStateOf(false) }
+  // Il testo e il fuoco fanno ricomporre anche lui: l'esclusione si rimette se l'app ha riscritto il valore (vedi sotto).
+  if (!autofill) FluidAutofillOff(value, focused)
   val suggestion = remember(rules) { rules?.takeIf { suggestStrong }?.let { runCatching { it.generate() }.getOrNull() } }
   val checks = remember(rules, value) { rules?.check(value).orEmpty() }
   val strength = remember(value) { FluidPasswordStrength.estimate(value) }
@@ -162,9 +189,11 @@ fun FluidPasswordField(
     leading = null,
     trailing = null,
     extras = FluidTextFieldExtras(
-      contentType = if (newPassword) ContentType.NewPassword else ContentType.Password,
+      contentType = if (!autofill) FluidNoAutofillContentType else if (newPassword) ContentType.NewPassword else ContentType.Password,
       revealed = revealed,
-      fieldModifier = Modifier.onFocusChanged { focused = it.isFocused },
+      fieldModifier = Modifier.onFocusChanged { focused = it.isFocused }
+        // E-132: il testo non va al sistema (il nodo esterno vince su quello che Compose mette da sé: `Text`).
+        .then(if (autofill) Modifier else Modifier.semantics { contentDataType = ContentDataType.None }),
       supporting = {
         AnimatedVisibility(
           visible = offerSuggestion,
@@ -186,6 +215,101 @@ fun FluidPasswordField(
       },
     ),
   )
+}
+
+/**
+ * La firma di prima della R38 (E-132), senza [autofill]: mantenuta per la compatibilità binaria. Il campo è quello di sempre.
+ */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidPasswordField(
+  value: String,
+  onValueChange: (String) -> Unit,
+  modifier: Modifier = Modifier,
+  rules: FluidPasswordRules? = FluidPasswordRules.Default,
+  newPassword: Boolean = rules != null,
+  showStrength: Boolean = newPassword,
+  suggestStrong: Boolean = newPassword && rules != null,
+  label: String? = null,
+  placeholder: String? = null,
+  enabled: Boolean = true,
+  isError: Boolean = false,
+  supportingText: String? = null,
+  imeAction: ImeAction = if (newPassword) ImeAction.Next else ImeAction.Done,
+  keyboardActions: KeyboardActions = KeyboardActions.Default,
+  labels: FluidSpecialFieldLabels = LocalFluidSpecialFieldLabels.current,
+) {
+  FluidPasswordField(
+    value = value, onValueChange = onValueChange, modifier = modifier, rules = rules, newPassword = newPassword,
+    showStrength = showStrength, suggestStrong = suggestStrong, label = label, placeholder = placeholder, enabled = enabled,
+    isError = isError, supportingText = supportingText, imeAction = imeAction, keyboardActions = keyboardActions, labels = labels,
+    autofill = true,
+  )
+}
+
+/**
+ * E-132 · Il segno di un campo che non vuole l'autocompilazione: un `ContentType` che nessun gestore di password conosce. Al
+ * suo posto Compose metterebbe `Password` (lo fa da sé con la tastiera delle password).
+ */
+private val FluidNoAutofillContentType: ContentType by lazy { ContentType("fluid-no-autofill") }
+
+/**
+ * E-132 · Finché c'è, la vista Compose che contiene il campo è fuori dall'autocompilazione: il suo genitore è
+ * `importantForAutofill = noExcludeDescendants`, e il gestore di password non vede il campo e non propone di salvarne il
+ * contenuto. Sul genitore e non sulla vista Compose, che risponde sempre «sì» (`AndroidComposeView.getImportantForAutofill`
+ * torna 1). Contata per genitore (due campi password nella stessa schermata se lo tengono in due, e solo l'ultimo che esce lo
+ * rimette com'era). Se l'app scrive un altro valore mentre il campo c'è, a ogni ricomposizione il campo lo registra come il
+ * valore da rimettere e rimette l'esclusione; uscendo, se il valore non è più il suo, non lo tocca.
+ */
+@Composable
+private fun FluidAutofillOff(value: String, focused: Boolean) {
+  val view = LocalView.current
+  val owner = view.parent as? View
+  DisposableEffect(owner) {
+    if (owner != null) FluidAutofillHold.acquire(owner)
+    onDispose { if (owner != null) FluidAutofillHold.release(owner) }
+  }
+  // Alla ricomposizione (il fuoco, il testo): se l'app ha riscritto il valore, l'esclusione torna. Il testo e il fuoco
+  // entrano nell'effetto: un parametro che il corpo non legge, Compose lo toglie dal controllo che salta la ricomposizione.
+  val tick = value.length * 2 + if (focused) 1 else 0
+  SideEffect { if (owner != null) FluidAutofillHold.reassert(owner, tick) }
+}
+
+/** I campi senza autocompilazione in scena sotto una vista, e il valore che la vista aveva prima (E-132). Solo dal filo principale. */
+private object FluidAutofillHold {
+  private class Hold(var previous: Int, var count: Int, var tick: Int = 0)
+
+  private const val Ours = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+
+  private val holds = java.util.WeakHashMap<View, Hold>()
+
+  fun acquire(owner: View) {
+    val hold = holds[owner]
+    if (hold != null) {
+      hold.count++
+      return
+    }
+    holds[owner] = Hold(owner.importantForAutofill, 1)
+    owner.importantForAutofill = Ours
+  }
+
+  /** Se la vista non ha più il nostro valore l'ha scritto l'app: quello è il valore da rimettere, e l'esclusione torna. */
+  fun reassert(owner: View, tick: Int) {
+    val hold = holds[owner] ?: return
+    hold.tick = tick
+    val now = owner.importantForAutofill
+    if (now == Ours) return
+    hold.previous = now
+    owner.importantForAutofill = Ours
+  }
+
+  fun release(owner: View) {
+    val hold = holds[owner] ?: return
+    if (--hold.count > 0) return
+    holds.remove(owner)
+    // Se la vista ha ancora il nostro valore, torna quello di prima; se l'app ne ha scritto un altro, è dell'app.
+    if (owner.importantForAutofill == Ours) owner.importantForAutofill = hold.previous
+  }
 }
 
 /** I quattro segmenti della forza e la parola, con «Stima indicativa». */

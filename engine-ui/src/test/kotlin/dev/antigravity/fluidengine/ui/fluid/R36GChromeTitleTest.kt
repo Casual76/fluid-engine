@@ -315,6 +315,9 @@ class R36GChromeTitleTest {
    * Review R36-G, punto 3: i binari compilati sulla R35 chiamano `copy`, `copy$default`, il costruttore e `component22`
    * con le firme di allora. Un campo in coda a una data class le cambia (NoSuchMethodError); qui ci sono tutte, accanto a
    * quelle nuove con [FluidSearchSpec.onCloseClick].
+   *
+   * R38 · P-56: con [FluidSearchSpec.onClose] il costruttore pieno ha ventiquattro campi; le firme a 22 (R35) e a 23 (R36)
+   * restano tutte, come `copy`, `copy$default` e `componentN`. Le firme della R38 le controlla `R38InterfacciaSignatureTest`.
    */
   @Test fun `M-144 FluidSearchSpec tiene le firme JVM della R35`() {
     val type = FluidSearchSpec::class.java
@@ -322,17 +325,21 @@ class R36GChromeTitleTest {
     val primary = type.constructors
       .filter { c -> c.parameterTypes.none { it.name.endsWith("DefaultConstructorMarker") } }
       .maxBy { it.parameterCount }
-    assertEquals("i ventitré campi", 23, primary.parameterCount)
+    assertEquals("i ventiquattro campi", 24, primary.parameterCount)
     val before = primary.parameterTypes.take(22)
+    val r36 = primary.parameterTypes.take(23)
     assertTrue("il costruttore di prima", type.constructors.any { it.parameterTypes.toList() == before })
+    assertTrue("il costruttore della R36", type.constructors.any { it.parameterTypes.toList() == r36 })
     val copies = type.methods.filter { it.name == "copy" }
     assertTrue("copy della R35 (22 campi): ${copies.map { it.parameterCount }}", copies.any { it.parameterTypes.toList() == before })
-    assertTrue("copy nuovo (23 campi)", copies.any { it.parameterTypes.toList() == primary.parameterTypes.toList() })
+    assertTrue("copy della R36 (23 campi)", copies.any { it.parameterTypes.toList() == r36 })
+    assertTrue("copy nuovo (24 campi)", copies.any { it.parameterTypes.toList() == primary.parameterTypes.toList() })
     val defaults = type.declaredMethods.filter { it.name == "copy\$default" }.map { it.parameterTypes.toList() }
     val marker = listOf(Int::class.javaPrimitiveType, Any::class.java)
     assertTrue("copy\$default della R35: ${defaults.map { it.size }}", defaults.any { it == listOf(type) + before + marker })
+    assertTrue("copy\$default della R36", defaults.any { it == listOf(type) + r36 + marker })
     assertTrue("copy\$default nuovo", defaults.any { it == listOf(type) + primary.parameterTypes.toList() + marker })
-    for (n in 1..23) assertTrue("component$n", type.methods.any { it.name == "component$n" && it.parameterCount == 0 })
+    for (n in 1..24) assertTrue("component$n", type.methods.any { it.name == "component$n" && it.parameterCount == 0 })
     // Uguaglianza, hash e testo come una data class.
     val a = FluidSearchSpec("lago", {}, active = true)
     val b = a.copy()

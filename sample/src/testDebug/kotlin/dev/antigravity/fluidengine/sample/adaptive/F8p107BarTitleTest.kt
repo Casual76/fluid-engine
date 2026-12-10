@@ -179,7 +179,10 @@ class F8p107TabletBarTitleTest : F8p107MailBarTest() {
     assertTrue("$case: il titolo agganciato si tronca ($scrolled)", scrolled.whole)
     assertTrue("$case: qualcosa copre il titolo ($scrolled)", scrolled.overlaps.isEmpty())
     assertTrue("$case: il campo è più stretto di 120 dp ($scrolled)", scrolled.field >= 119f)
-    assertEquals("$case: il campo cambia misura mentre si scorre", top.field, scrolled.field, 1f)
+    // R38 · CV-04 (D1 a, resa continua): col titolo grande in vista il campo prende il posto del titolo fino a 200 dp, e
+    // quando il titolo si aggancia si accorcia fino a lasciargli il posto (147 dp qui): prima restava 147 anche in cima.
+    assertTrue("$case: col titolo grande in vista il campo arriva ad almeno 200 dp (${top.field})", top.field >= 199f)
+    assertTrue("$case: scorrendo il campo non cresce ($top, $scrolled)", scrolled.field <= top.field + 1f)
   }
 
   @Test fun `mail aperta in chiaro, il titolo agganciato e' intero e il campo e' piu' corto`() {

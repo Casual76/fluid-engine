@@ -51,6 +51,7 @@ proprio margine.
 | «Non così»: la barra dentro `Scaffold(bottomBar = …)` | lo `Scaffold` toglie spazio alla pagina; la barra deve galleggiare **sopra**, perché il contenuto le scorra sotto sfocato |
 | «Non così»: `FluidTabBar`, `FluidFoldingTabBar` + `FluidBarFold` | deprecate: sono `FluidFloatingTabBar` sotto un altro nome |
 | svuotare la query solo col tocco sulla ✕ del campo di ricerca | `FluidSearchSpec(…, onCloseClick = { … })` (M-144, R36): la tastiera che scende, Indietro e l'invio chiudono col solo `onActiveChange` |
+| sapere **perché** la ricerca si è chiusa (la ✕, l'invio, la tastiera che scende, Indietro) | `FluidSearchSpec(…, onClose = { reason -> … })` (P-56, R38): `FluidSearchCloseReason.Cancel`, `.Submit`, `.KeyboardDismissed`, `.Back`, chiamato prima di `onActiveChange(false)` e una volta sola; scrivi un `else`, i motivi non sono un enum (e sono `Serializable`, tornano lo stesso valore). **Non arriva** se è l'app a chiudere il campo (`active = false`), e nella ricerca principale (`FluidSearchPlacement.Principal`) non c'è mai `KeyboardDismissed` |
 
 **R36 · Le scritte di `FluidTabRail` (PN-02c).** Una scritta di una parola che non sta nella sua larghezza nemmeno al pavimento del 100% di `FluidWordFit` («Registrazioni» al 200% in 76 dp) sta su una riga e finisce coi puntini invece di spezzarsi a metà; quelle di più parole vanno a capo come prima.
 

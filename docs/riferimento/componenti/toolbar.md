@@ -233,6 +233,27 @@ posto fermo. Aperto il campo prende la riga come prima; la barra non dichiarata 
 cambiano. Sul Tab S9, nella lista di Pampa Mail accanto a una mail aperta, «Posta in arrivo» si legge intero e il campo
 passa da 320 a circa 147 dp; sul telefono in verticale resta 320 dp.
 
+**Il campo a riposo prende il posto del titolo fino a 200 dp, col titolo grande in vista** (R38, CV-04 di ClasseViva; la coda R38 la chiamava «CV-02», numero già usato in R36 per le notifiche; scelta
+di Alessio, D1 a, resa continua). In un pannello da ~360 dp (la lista accanto a un dettaglio, in una finestra larga) il posto del titolo agganciato, tenuto anche col titolo grande in vista, lasciava un buco
+che sembrava un tasto mancante: il campo era fermo al pavimento di 120 dp. La regola è una formula sola, **continua nella riga libera `free`**:
+
+> campo = `max(free − posto del titolo, min(pavimento, free))`, col **pavimento di 120 dp agganciato** (F8.107) e di **200 dp col titolo grande ancora in vista**
+
+Il posto del titolo è la sua scritta intera col suo respiro (come in F8.107). **Sopra i 200 dp D-91 resta com'è** (il campo è quello che il titolo lascia, agganciato o no). Sotto, col titolo grande in vista il campo
+prende il posto del titolo fino a 200 dp; quando il titolo si aggancia si accorcia fino a lasciargli il posto, mai sotto 120 dp. Niente soglia sulla larghezza della barra: la misura del campo non salta mai, quindi
+neanche quando un segno del sync nasce o se ne va (la riga libera cambia di 58 dp e il campo si accorcia di quanto serve, mai di più, mai al contrario). Il campo non diventa mai la lente (D-82 di Mail). Senza il
+segnale del titolo (il visore) il pavimento è sempre 120, come prima. **Il titolo si aggancia a 0,5 e si stacca a 0,4** della corsa del titolo grande (isteresi): col dito fermo a metà il campo non va avanti e indietro.
+Misure a 360 dp con un titolo da 100 dp: in cima 200 dp (prima 154), agganciato 154; con un titolo da 180: in cima 200, agganciato 120. Mail sul Tab S9 (~426 dp): in cima 200 dp (prima 147), agganciato 140.
+**200 dp è una prima misura, da ritoccare sul Tab S9.** **Cambia a vista:** nelle liste strette e in Mail sul Tab S9 il campo cambia misura una volta, quando il titolo si aggancia (prima era fermo). Prove:
+`R38CV04NarrowTitleRoomTest` (la formula, la continuità, il sync, i titoli corto, medio e lungo a 320, 360, 399, 400 e 426 dp, l'isteresi), `R38CV04NarrowPaneSearchTest` (360 e 600 dp in una finestra da 1205 dp)
+e `M147BarSwapTest` (il vetro del campo che segue l'aggancio in una barra da 360 dp, senza contenuto staccato).
+
+**La parola nel campo chiuso** (R38, P-56). Un campo di **ricerca** (`FluidSearchPurpose.Search`) chiuso, con una parola dentro, **resta un campo** quando è il motore a farne la lente
+(`behavior = Automatic` con più di due comandi accanto): la parola è la ricerca in corso, e nella lente non si vedeva. Se la riga libera non arriva a 120 dp resta la lente, come prima.
+`AlwaysVisible` mostrava già la parola; **`CollapseToButton` resta la lente anche con una parola dentro** (è «la ricerca minimizzata, sempre un tasto a riposo», una scelta dell'app;
+`FluidToolbarSearchHostTest`): se Mail o Archive la vogliono anche lì, è una condizione sola da cambiare. **Cambia a vista:** una ricerca `Automatic` con una parola dentro non è più la lente, e i
+comandi accanto passano in «Altro» se non ci stanno. Prova: `R38P56ClosedFieldWordTest`.
+
 **I preset d'uso** (F6B.6): `FluidSearchSpec.search`, `.message`, `.note`, `.assistant` e `.findInPage` scelgono icona,
 segnaposto, tasto a destra, invio che chiude o resta aperto e righe; la tabella è in
 [elementi-dinamici.md](elementi-dinamici.md), «Il campo: i preset d'uso». **«Trova nella pagina» non tocca la barra in

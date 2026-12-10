@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -108,12 +109,29 @@ internal fun FluidWrappedLabel(
   fontWeight: FontWeight? = null,
   maxLines: Int = FluidSidebarWrapLines,
 ) {
+  FluidWrappedLabel(AnnotatedString(text), style, color, modifier, fontWeight, maxLines)
+}
+
+/**
+ * R38 · P-57 · [FluidWrappedLabel] col testo che porta i suoi stili (le parole evidenziate di `FluidSidebarRow(label:
+ * AnnotatedString)`). La taglia si adatta sul testo semplice: gli stili non cambiano le parole né dove vanno a capo, e
+ * senza stili è la stessa etichetta di quella con `String`, pixel per pixel.
+ */
+@Composable
+internal fun FluidWrappedLabel(
+  text: AnnotatedString,
+  style: TextStyle,
+  color: Color,
+  modifier: Modifier = Modifier,
+  fontWeight: FontWeight? = null,
+  maxLines: Int = FluidSidebarWrapLines,
+) {
   val measurer = rememberTextMeasurer(cacheSize = 4)
   val density = LocalDensity.current
   BoxWithConstraints(modifier = modifier) {
     val base = if (fontWeight != null) style.copy(fontWeight = fontWeight) else style
     val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
-    val fitted = remember(text, base, width, density) { fluidFitWordStyle(measurer, listOf(text), base, width, density) }
+    val fitted = remember(text.text, base, width, density) { fluidFitWordStyle(measurer, listOf(text.text), base, width, density) }
     Text(text = text, style = fitted, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
   }
 }

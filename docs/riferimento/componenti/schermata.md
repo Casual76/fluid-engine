@@ -268,6 +268,11 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
 - *Tocco sulla riga dei controlli* (46 dp, sotto la barra di stato): torna in cima (`animateScrollToItem(0)`), con
   nome accessibile `FluidLabels.scrollToTop`. `FluidScrollToTopBus.request()` fa lo stesso su ogni schermata
   **davanti**: e' il «riseleziona la scheda» della tab bar.
+- *L'area di tocco dei controlli della barra non dichiarata* (R38, MG-10 di MyCloud Gallery). La riga è alta 46 dp (`FluidScreenDefaults.ControlRowHeight`, e non cambia), e i tasti di vetro
+  hanno un'area di tocco di 48 dp: dentro la riga si fermava a 46, e l'accessibilità (ATF) misurava 92 px a 2 px/dp invece di almeno 95 per **Indietro** e per ogni `FluidBarAction`
+  di `actions` (la barra dichiarata con `toolbar { }` aveva già i suoi 48 dp da F6B.8b). Ora la riga dei controlli lascia al tasto la sua altezza e lo centra nella riga da 46: l'area di tocco
+  esce di 1 dp sopra e di 1 dp sotto, come quella dei tasti della barra dichiarata; il disegno e il centro dei tasti non si muovono. **Con un tetto di 48 dp**: un'azione alta (un testo al 200%) non fa crescere la riga. Prova: `R38MG10TouchTargetTest` (a 100% e a 200%,
+  scuro, da destra a sinistra, barra libera e barra dichiarata).
 - *Titoli e controlli*: a titolo agganciato il margine laterale e' `CompactTitleInset` (86 dp: 16 fino al vetro, 46 di vetro e 24 di respiro) o, se i controlli di
   un lato sono piu' larghi, la loro misura + 8 dp, **uguale sui due lati** perche' il titolo resta al centro (3.0.1:
   prima con tre azioni un titolo lungo correva sotto i tasti).
@@ -972,6 +977,11 @@ visibili in una volta). L'elenco+dettaglio **affiancati** sono `FluidListDetailS
     livelli non deve lasciare al nome tre lettere). Per le cartelle dentro le cartelle. Il velo della selezione resta largo quanto la riga: è la riga a essere scelta, non il rientro. Negativo vale 0.
   - **`leading`** è un contenuto **al posto** della piastrella (un avatar, un pallino di colore, la freccia che apre un gruppo): se c'è, `icon` e `tint` non si disegnano. **`trailing`** è un contenuto **dopo** `detail` e `badge`
     (un `FluidBadge` coi non letti); non cambia la semantica della riga: **se porta un numero, la riga lo dice una volta sola** (nel nome, non anche nel badge).
+  - **`label: AnnotatedString`** (R38, P-57 di PampAI): una **terza** firma, uguale a quella della 3.1.0 ma con l'etichetta che porta i suoi stili (le parole trovate di una ricerca, quelle cambiate), come
+    `FluidListRow(title: AnnotatedString, …)`: `FluidSidebarRow(label = buildAnnotatedString { … withStyle(SpanStyle(background = …)) { append("in") } … }, selected, onClick)`. Gli stili si
+    sommano a quelli della riga (la riga scelta è più marcata, il colore è quello del lato del vetro): uno stile con la stessa proprietà vince. TalkBack legge il testo intero. Col testo grande (la voce
+    va a capo) gli stili restano. Senza stili la riga è quella con `String`, pixel per pixel; le due firme con `String` sono quelle di prima. `contextActions` resta l'ultimo parametro: la lambda finale è il menu.
+    Prova: `R38P57SidebarHighlightTest`.
   - **`minHeight`**: di serie 44 dp (`RowHeight`); una riga che è il bersaglio principale di una barra usata col dito passa `FluidSidebarDefaults.ComfortableRowHeight` (48 dp, QLT-21); col testo grande la riga cresce comunque.
     `RowHeight` resta a 44 perché cambiarla sposterebbe tutte le barre che esistono. Il pannello `FluidDrawer` ([`menu-modali.md`](menu-modali.md)) usa le stesse righe.
   - **Testo grande (F8.79, M-94 di Pampa Mail)**: da 130% in su (`fontScale ≥ 1,3`, la soglia dei menu) il nome della riga va a capo **a parola intera**, fino a tre righe, come una lista di iOS, e la riga si alza; prima era `maxLines = 1`

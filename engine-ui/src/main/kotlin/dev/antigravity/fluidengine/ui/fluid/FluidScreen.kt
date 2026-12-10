@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -90,6 +91,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.TextStyle
@@ -1701,6 +1703,14 @@ private fun FluidScreenLayout(
     else -> scrollProgress
   }
   val activeFacet = rememberTitleFacet(titleFacets, collapseProgress)
+  // R38 · CV-04: il titolo agganciato è nella barra quando il titolo grande ci è passato (la stessa soglia che accende il
+  // selettore del titolo): il campo di ricerca a riposo, in un pannello stretto, gli lascia il posto solo da allora.
+  // Con isteresi ([fluidSearchTitleDocked]): col dito fermo a metà non va avanti e indietro.
+  val titleDockedHold = remember { BooleanArray(1) }
+  val titleDocked = remember(collapseProgress) {
+    derivedStateOf { fluidSearchTitleDocked(collapseProgress.value, titleDockedHold[0]).also { titleDockedHold[0] = it } }
+  }
+  val dockingSearch = remember(floatingSearch, titleDocked) { floatingSearch?.copy(titleDocked = titleDocked) }
 
   // The title has two homes and no address in between. Letting a gesture stop halfway leaves the
   // type frozen at an arbitrary size over the bar, which is the most obviously unfinished state the
@@ -1942,7 +1952,7 @@ private fun FluidScreenLayout(
     if (bottomExtra > 0.dp) RegisterFluidScreenBottomEdge(
       if (minimize?.hidden == true) null else FluidScreenBottomEdge(LocalFluidBottomInset.current + bottomExtra, bottomBarHeight),
     )
-    if (LocalFluidPageBar.current == null && floatingSearch?.occupiesBottom != true) {
+    if (LocalFluidPageBar.current == null && dockingSearch?.occupiesBottom != true) {
       FluidBottomBar(toolbar, chromeBackdrop, minimize, Modifier.align(Alignment.BottomCenter))
     }
     val topBar: @Composable () -> Unit = {
@@ -1958,14 +1968,14 @@ private fun FluidScreenLayout(
         contentTranslation = contentTranslation,
         fontScale = density.fontScale,
         reducedMotion = reducedMotion,
-        onBack = onBack.takeUnless { toolbar == null && floatingSearch?.takesTop == true },
-        actions = fluidSearchLegacyActions(floatingSearch, toolbar, actions),
+        onBack = onBack.takeUnless { toolbar == null && dockingSearch?.takesTop == true },
+        actions = fluidSearchLegacyActions(dockingSearch, toolbar, actions),
         glassIntensity = glassIntensity,
         onTapTitle = {
           scope.launch { listState.animateScrollToItem(0) }
         },
         toolbar = toolbar,
-        search = floatingSearch,
+        search = dockingSearch,
         subtitle = if (toolbar != null) toolbar.subtitle ?: subtitle else null,
         titleSelector = titleSelector,
       )
@@ -1974,8 +1984,8 @@ private fun FluidScreenLayout(
     if (search == null) {
       CompositionLocalProvider(LocalFluidToolbarMinimize provides minimize, content = topBar)
     } else {
-      CompositionLocalProvider(LocalFluidToolbarMinimize provides minimize, LocalToolbarSearch provides floatingSearch,
-        LocalPrincipalSearchActive provides (search.active && floatingSearch == null), content = topBar)
+      CompositionLocalProvider(LocalFluidToolbarMinimize provides minimize, LocalToolbarSearch provides dockingSearch,
+        LocalPrincipalSearchActive provides (search.active && dockingSearch == null), content = topBar)
     }
 
     // Il conteggio della selezione per TalkBack (F6B.1): un'area viva al centro della barra, dove la barra lo mostra.
@@ -2051,8 +2061,8 @@ private fun FluidScreenLayout(
     if (keyboard != null && keyboardDock != null) {
       FluidKeyboardBarContent(keyboard, keyboardDock, chromeBackdrop, Modifier.align(Alignment.BottomCenter))
     }
-    if (floatingSearch != null && LocalFluidPageBar.current == null) {
-      FluidToolbarSearchOverlay(floatingSearch, toolbar, chromeBackdrop, minimize)
+    if (dockingSearch != null && LocalFluidPageBar.current == null) {
+      FluidToolbarSearchOverlay(dockingSearch, toolbar, chromeBackdrop, minimize)
     }
     CompositionLocalProvider(LocalFluidPageBar provides null) { overlay(chromeBackdrop) }
   }
@@ -2729,7 +2739,14 @@ internal fun FluidTopBar(
           )
         }
         Row(
-          modifier = Modifier.fillMaxWidth(),
+          // R38 · MG-10 (MyCloud Gallery): la riga è alta 46 dp ([FluidScreenDefaults.ControlRowHeight]) e i tasti di vetro
+          // hanno un'area di tocco di 48 (`FluidGlassIconTouchTargetSize`), che dentro la riga si fermava a 46: l'accessibilità
+          // misurava 92 px a 2 px/dp (almeno 48 dp, 95 px). I vincoli d'altezza qui si aprono, la riga è alta quanto il suo
+          // tasto più alto e si centra nella riga da 46 (1 dp fuori sopra e 1 sotto, come i bersagli della barra dichiarata,
+          // F6B.8b): la riga disegnata e il centro dei tasti non si muovono.
+          modifier = Modifier.fillMaxWidth().wrapContentHeight(Alignment.CenterVertically, unbounded = true)
+            // Un tetto: un'azione alta (un testo al 200%) non fa crescere la riga oltre l'area di tocco di 48 dp.
+            .heightIn(max = FluidTargetMin),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Box(modifier = Modifier.onSizeChanged { controls.startPx = it.width }) {
@@ -3303,6 +3320,20 @@ internal fun fluidTopBarTitleLeft(width: Int, slot: Int, start: Int, end: Int): 
 
 /** Il respiro fra il titolo agganciato e il controllo piu' vicino. */
 internal val FluidTopBarTitleGap = 8.dp
+
+/** R38 · CV-04 · Il titolo grande è passato nella barra: da qui il titolo agganciato c'è per il campo di ricerca (0,5, come il selettore del titolo). */
+private const val FluidSearchTitleDockedOn: Float = 0.5f
+
+/** R38 · CV-04 · Il titolo agganciato si stacca (il titolo grande torna) sotto 0,4: l'isteresi tiene il campo fermo col dito fermo a metà. */
+private const val FluidSearchTitleDockedOff: Float = 0.4f
+
+/**
+ * R38 · CV-04 · Se il titolo agganciato è nella barra, per il campo di ricerca: si aggancia a [FluidSearchTitleDockedOn] (0,5) e
+ * si stacca a [FluidSearchTitleDockedOff] (0,4), così col dito fermo a metà del passaggio il campo non va avanti e indietro.
+ * [wasDocked] è la risposta di prima. Pura.
+ */
+internal fun fluidSearchTitleDocked(progress: Float, wasDocked: Boolean): Boolean =
+  if (wasDocked) progress >= FluidSearchTitleDockedOff else progress >= FluidSearchTitleDockedOn
 
 /**
  * Le azioni di una barra, a destra: [FluidMetrics.GlassSpacing] (8 dp) fra un vetro e l'altro, cioe' 4 dp fra i

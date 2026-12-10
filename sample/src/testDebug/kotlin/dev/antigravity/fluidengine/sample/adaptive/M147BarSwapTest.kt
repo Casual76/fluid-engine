@@ -8,12 +8,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -802,6 +805,72 @@ class M147BarSwapTest {
 
   @Test fun `caso 4 - col movimento ridotto la mail che carica non lascia la barra senza la sua freccia (Tab S9)`() =
     reducedMotion("ridotto-carica-tabs9", 200L)
+
+  /**
+   * R38 · CV-04 · **Il viaggio del vetro in una barra stretta mentre il titolo si aggancia.** Una lista da 360 dp nel Tab S9
+   * (la finestra è larga, quindi il titolo agganciato ha la precedenza): scorrendo, il titolo grande passa nella barra e il
+   * campo si accorcia da 200 dp fino a 120; risalendo torna. In ogni fotogramma, come per il passaggio lista ↔ mail: ogni
+   * pezzo ha vetro e contenuto, il contenuto sta nel suo vetro, un campo e un avatar soli. E il campo si accorcia davvero,
+   * senza un salto fra due fotogrammi (a ~360 dp la regola di prima non c'era e il campo restava fermo a 120).
+   */
+  private fun narrowBarDocking(test: String, title: String) {
+    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
+    var list: LazyListState? = null
+    compose.mainClock.autoAdvance = false
+    compose.setContent {
+      FluidTheme(settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
+        val state = rememberLazyListState().also { list = it }
+        Box(Modifier.width(360.dp).fillMaxHeight()) {
+          FluidScreen(title = title, onBack = {}, listState = state, toolbar = {
+            search(FluidSearchSpec.search("", {}, prompt = M147Prompt, placement = FluidSearchPlacement.TopBar,
+              behavior = FluidSearchBehavior.AlwaysVisible))
+            item(id = "account", label = M147Avatar, placement = FluidToolbarPlacement.PinnedTrailing, onClick = {}) {}
+          }) { items(40) { Box(Modifier.height(64.dp)) } }
+        }
+      }
+    }
+    settle(1_500)
+    val density = compose.activity.resources.displayMetrics.density
+    fun fieldDp(pieces: List<M147Piece>): Float = (pieces.firstOrNull { it.what == "campo" }?.layout?.width ?: -density) / density
+    fun glassDp(pieces: List<M147Piece>): Float = (pieces.firstOrNull { it.what == "campo" }?.glass?.width ?: -density) / density
+    // Il contenuto del campo che cresce, mentre il vetro lo raggiunge, e' piu' largo del vetro: il contenitore lo ritaglia sul
+    // vetro in volo (`FluidGlassContentFlight.clip`), e il rettangolo non ritagliato che `look()` misura arriva sull'avatar.
+    // Non e' un difetto: si tolgono solo quelle righe, e solo se il contenuto supera la fine del vetro.
+    val clipped = Regex("""campo@\w+\[layout \d+\.\.\d+ vetro \d+\.\.(\d+) contenuto \d+\.\.(\d+)""")
+    fun notClipped(line: String): Boolean {
+      if (!line.contains("il contenuto di avatar dentro quello di campo")) return true
+      val m = clipped.find(line) ?: return true
+      return m.groupValues[2].toInt() <= m.groupValues[1].toInt() + 1
+    }
+    val log = StringBuilder()
+    val wrong = ArrayList<String>()
+    val topWidth = fieldDp(look())
+    val down = pass("scorre", {}, frames = 90, during = { list!!.dispatchRawDelta(10f) })
+    wrong += judge(down, log).filter(::notClipped)
+    val docked = fieldDp(down.rest)
+    val up = pass("risale", {}, frames = 90, during = { list!!.dispatchRawDelta(-10f) })
+    wrong += judge(up, log).filter(::notClipped)
+    val back = fieldDp(up.rest)
+    log.appendLine("campo: in cima %.1f dp, agganciato %.1f dp, di nuovo in cima %.1f dp".format(topWidth, docked, back))
+    // Nessun salto: fra due fotogrammi il campo non cambia di piu' di quanto il vetro puo' seguire (il campo si accorcia a poco a poco).
+    for (run in listOf(down, up)) {
+      // Il vetro del campo viaggia da una misura all'altra: fra due fotogrammi non salta (il posto invece cambia di colpo, e il vetro lo segue).
+      val widths = run.frames.map { glassDp(it.second) }
+      for ((i, pair) in widths.zipWithNext().withIndex()) {
+        if (abs(pair.second - pair.first) > 12f) wrong += "${run.name} f%02d: il vetro del campo salta da %.1f a %.1f dp".format(i + 1, pair.first, pair.second)
+      }
+    }
+    if (topWidth < 199f) wrong += "in cima il campo e' %.1f dp, almeno 200".format(topWidth)
+    if (docked > topWidth - 20f) wrong += "agganciato il campo e' %.1f dp: non si e' accorciato (in cima %.1f)".format(docked, topWidth)
+    if (abs(back - topWidth) > 1f) wrong += "risalendo il campo e' %.1f dp, in cima era %.1f".format(back, topWidth)
+    report(test, wrong, log)
+  }
+
+  @Test fun `R38 CV-04 - barra stretta da 360 dp, il titolo lungo si aggancia scorrendo e il vetro del campo lo segue (Tab S9)`() =
+    narrowBarDocking("cv04-stretta-lungo-tabs9", "Posta in arrivo - Account personale")
+
+  @Test fun `R38 CV-04 - barra stretta da 360 dp, il titolo medio si aggancia scorrendo e il vetro del campo lo segue (Tab S9)`() =
+    narrowBarDocking("cv04-stretta-medio-tabs9", "Posta in arrivo")
 
   private companion object {
     /** Il mezzo pixel del posto delle superfici, arrotondato, e il pixel intero del loro nodo (come F8.103b). */

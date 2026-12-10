@@ -1236,6 +1236,16 @@ piena, e una lastra che li campionasse resterebbe scura mentre lo scrim vero sfu
 pannello entra per spostamento di layout, mai scalato. Senza `backdrop` è una lastra opaca (`surfaceContainerHigh`) su un velo quasi pieno. Larghezza: quella chiesta, **mai oltre l'85%** della finestra
 (`FluidDrawerDefaults.MaxWidthFraction`): su 360 dp restano almeno ~50 dp di pagina oscurata, il posto dove toccare per chiudere e la prova che la pagina è ancora lì.
 
+**Il fondo e le distanze** (R38, P-55 di PampAI). Sopra una pagina nitida il vetro sottile del pannello lasciava leggere le righe della pagina sotto il
+testo, e la testa teneva 20 dp ai lati (16 sopra e sotto) contro gli 8 della lista e del piede: un campo o un tasto in testa era più stretto del velo
+delle righe sotto. Ora il pannello stende sul suo vetro un **fondo** del lato del vetro (`#F2F2F7` o `#1C1C1E`, il lato lo decide la misura del vetro o,
+prima che ci sia, il tema) al **55%**, dentro la sagoma, sopra il corpo del vetro e sotto le righe: lo stesso della barra laterale aperta a mano
+(ENG-NEW-04), e come lei **non è un nodo di vetro** e non scala niente (la regola «mai scalare un nodo di vetro da un antenato»). Sta dentro il pannello e non
+in `panelOptics`, che usano anche notifica, scorrimento veloce, tendina, spiegazione e altri. La testa sta ora a 8 dp dal bordo, come la lista e il piede
+(`FluidDrawerContentInset`, interna), con 16 dp sopra e sotto come prima. **Cambia a vista:** il vetro del pannello è più denso, e il contenuto della testa si
+allarga di 12 dp per lato (un'app che l'aveva centrato a mano per i 20 dp lo ritocca). Senza `backdrop` il pannello è la lastra opaca di sempre, senza fondo in più.
+Prove: `R38P55DrawerGlassTest`; il vetro vero e il lato chiaro e scuro vanno guardati sul Tab S9.
+
 **Col testo grande la smerigliatura cresce** (4.0, F8.128, M-125 di Pampa Mail). La smerigliatura è una misura in dp, tarata sul testo di serie; il testo della pagina dietro no:
 al 200% le lettere sono larghe il doppio e la stessa sfocatura le lascia leggibili (sul Samsung S25, in chiaro, il titolo grande della Posta e i nomi delle righe dietro le voci
 del pannello Cartelle). Ora la smerigliatura del pannello segue la scala del testo (quella di sistema per quella dell'aspetto dell'app, `textScale`), da uno fino al doppio

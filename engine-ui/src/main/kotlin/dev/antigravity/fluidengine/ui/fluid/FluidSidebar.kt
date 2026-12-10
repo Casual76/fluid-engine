@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -316,21 +317,18 @@ fun FluidSidebarRow(
 }
 
 /**
- * La riga della barra laterale con le aggiunte della 3.1.0 (pm-f1): annidata ([level]), con un
- * contenuto proprio prima del testo ([leading]) o in coda ([trailing]), e piu' alta ([minHeight]).
- * Con i valori di serie e' la riga dell'altro [FluidSidebarRow], pixel per pixel.
+ * La riga della barra laterale con il **testo evidenziato** (R38 · P-57, PampAI): [label] porta i suoi stili (le parole
+ * trovate di una ricerca, quelle cambiate), come il titolo di `FluidListRow(title: AnnotatedString, …)`. Gli stili si
+ * aggiungono a quelli della riga (corsivo e peso della riga scelta, colore del lato del vetro): uno stile della sua
+ * stessa proprietà (un colore, un peso) vince. TalkBack legge il testo intero, senza gli stili.
  *
- * **Perche' un overload e non parametri in coda.** L'ultimo parametro della firma della 3.0 e' una
- * lambda ([contextActions]): parametri aggiunti dopo di lei toglievano la lambda finale a chi la usava,
- * e inserirli prima spostava le chiamate posizionali. Qui i nuovi stanno fra [badge] e [contextActions],
- * che resta **l'ultimo**: la lambda finale e' il menu anche qui (`FluidSidebarRow(…, level = 1) { … }`).
- * Una chiamata scritta per la 3.0 sceglie sempre l'altra firma: con nove argomenti posizionali il nono
- * qui sarebbe [level], un `Int`; con meno, Kotlin preferisce la funzione che lascia meno parametri al
- * valore di serie. Le due, coi valori di serie, disegnano la stessa riga.
+ * Per il resto è la riga della 3.1.0 (annidata, con [leading], [trailing] e [minHeight]), e [contextActions] resta
+ * **l'ultimo** parametro: la lambda finale è il menu. Senza stili, e con gli stessi argomenti, disegna la stessa riga
+ * dell'altro [FluidSidebarRow] con `String`, pixel per pixel.
  */
 @Composable
 fun FluidSidebarRow(
-  label: String,
+  label: AnnotatedString,
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -464,4 +462,72 @@ fun FluidSidebarRow(
     }
     trailing?.invoke()
   }
+}
+
+/**
+ * La riga della barra laterale con le aggiunte della 3.1.0 (pm-f1): annidata ([level]), con un
+ * contenuto proprio prima del testo ([leading]) o in coda ([trailing]), e piu' alta ([minHeight]).
+ * Con i valori di serie e' la riga dell'altro [FluidSidebarRow], pixel per pixel.
+ *
+ * **Perche' un overload e non parametri in coda.** L'ultimo parametro della firma della 3.0 e' una
+ * lambda ([contextActions]): parametri aggiunti dopo di lei toglievano la lambda finale a chi la usava,
+ * e inserirli prima spostava le chiamate posizionali. Qui i nuovi stanno fra [badge] e [contextActions],
+ * che resta **l'ultimo**: la lambda finale e' il menu anche qui (`FluidSidebarRow(…, level = 1) { … }`).
+ * Una chiamata scritta per la 3.0 sceglie sempre l'altra firma: con nove argomenti posizionali il nono
+ * qui sarebbe [level], un `Int`; con meno, Kotlin preferisce la funzione che lascia meno parametri al
+ * valore di serie. Le due, coi valori di serie, disegnano la stessa riga.
+ */
+@Composable
+fun FluidSidebarRow(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  icon: ImageVector? = null,
+  /** Il colore della piastrella dell'icona: quello della materia. Senza, l'accento. */
+  tint: Color? = null,
+  /** Un numero o una parola a destra: «12», «oggi». */
+  detail: String? = null,
+  badge: String? = null,
+  /**
+   * Il livello di annidamento: 0 e' la riga di sempre, ogni livello in piu' la sposta di
+   * [FluidSidebarDefaults.IndentPerLevel] (fino a [FluidSidebarDefaults.MaxIndentLevels]). Per le
+   * cartelle dentro le cartelle. Il velo della selezione resta largo quanto la riga: e' la riga ad
+   * essere scelta, non il rientro. Fuori scala (negativo) vale 0.
+   */
+  level: Int = 0,
+  /**
+   * Il contenuto prima del testo, **al posto** della piastrella di [icon]: un avatar, un pallino
+   * di colore, la freccia che apre un gruppo. Se c'e', [icon] e [tint] non si disegnano.
+   */
+  leading: (@Composable () -> Unit)? = null,
+  /**
+   * Un contenuto in coda (un `FluidBadge` coi non letti), dopo [detail] e [badge]. Non cambia la
+   * semantica della riga: se porta un numero, la riga lo dice una volta sola.
+   */
+  trailing: (@Composable () -> Unit)? = null,
+  /**
+   * L'altezza minima della riga; di serie [FluidSidebarDefaults.RowHeight] (44 dp). Una riga che e' il
+   * bersaglio principale di una barra usabile col dito passa [FluidSidebarDefaults.ComfortableRowHeight]
+   * (48 dp); col testo grande la riga cresce comunque.
+   */
+  minHeight: Dp = FluidSidebarDefaults.RowHeight,
+  /** Il menu della riga tenuta premuta, come nell'altra firma. Ultimo, per la lambda finale. */
+  contextActions: (() -> List<FluidContextAction>)? = null,
+) {
+  FluidSidebarRow(
+    label = AnnotatedString(label),
+    selected = selected,
+    onClick = onClick,
+    modifier = modifier,
+    icon = icon,
+    tint = tint,
+    detail = detail,
+    badge = badge,
+    level = level,
+    leading = leading,
+    trailing = trailing,
+    minHeight = minHeight,
+    contextActions = contextActions,
+  )
 }

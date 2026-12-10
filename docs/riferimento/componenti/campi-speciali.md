@@ -31,6 +31,7 @@ dell'engine. Catalogo delle firme: [../api/controlli.md](../api/controlli.md) e 
 | la password nuova con le regole che si spuntano, la forza e la proposta | `FluidPasswordField(value, onValueChange, rules = FluidPasswordRules.Default)` |
 | le regole del servizio scritte come quelle di Apple | `FluidPasswordRules.parse("minlength: 10; required: lower; required: upper; required: digit")` |
 | la password di un accesso (niente regole) | `FluidPasswordField(…, rules = null)` |
+| la password di un archivio, che un gestore di password non deve proporre né salvare (E-132, R38) | `FluidPasswordField(…, autofill = false)` |
 | una chiave, un saldo, un voto coperto finché non lo tocchi | `Modifier.fluidPrivate(rememberFluidPrivateState())` |
 | i voti velati tutti insieme in classe | `Modifier.fluidPrivate(state, discreetOnly = true)` e `LocalFluidDiscreetMode provides acceso` |
 | un'anteprima nascosta (l'album privato) | `Modifier.fluidPrivate(state, veil = FluidPrivateVeil.Blur)` |
@@ -123,6 +124,19 @@ password forte» e «Scegli la mia password», come le schermate di registrazion
   (20 caratteri, tre gruppi da sei, una maiuscola e una cifra: «dixtuf-nezKun-zigvy6»), altrimenti è casuale dentro le
   regole. Usata, si scrive nel campo e si mostra in chiaro, come iOS.
 - **L'autocompilazione**: `ContentType.NewPassword` per una password nuova, `ContentType.Password` per un accesso.
+- **L'autocompilazione spenta** (R38, E-132 di Pampa Archive, SEC-10): `FluidPasswordField(…, autofill = false)`. La password di un **archivio** (di qualunque cosa che non è un accesso) non
+  deve essere proposta né salvata da un gestore di password (Google Password Manager: «Salva password»). Tre cose insieme.
+  1. **Il testo non esce dall'app**: il nodo ha `ContentDataType.None` (un `semantics` esterno vince su quello che Compose mette da sé, `Text`), quindi Compose non manda al sistema quello che si scrive e il campo
+     non si compila. È lo spegnimento **per nodo**: gli altri campi non cambiano. È la difesa che conta: una richiesta **manuale** dell'utente al gestore («Compila automaticamente») arriva anche alle viste non
+     importanti, e un nodo password porta comunque `inputType` 129 e «dato sensibile» nella struttura.
+  2. Il nodo non porta né `ContentType.Password` né `NewPassword`: Compose mette da sé `Password` a ogni campo con la tastiera delle password (lo fa `CoreTextFieldSemanticsModifierNode`), e un tipo vuoto non si
+     può dare, quindi al suo posto un segno neutro, `ContentType("fluid-no-autofill")`, che nessun gestore conosce.
+  3. **Seconda difesa, finché il campo è in scena:** il **genitore** della vista Compose (`ComposeView`) è `importantForAutofill = noExcludeDescendants` (poi torna com'era). Si scrive sul genitore perché
+     `AndroidComposeView.getImportantForAutofill()` torna sempre 1. Compose dice l'importanza per vista, non per nodo: **tutta la finestra di quella vista** (la schermata, o il dialogo se il campo è in un dialogo)
+     resta senza autocompilazione mentre il campo c'è: nessun altro campo si compila da sé. Due campi così sotto la stessa vista se lo tengono in due. Se l'app scrive `importantForAutofill` sul genitore mentre il
+     campo c'è, il campo rimette l'esclusione alla ricomposizione dopo (il fuoco, il testo) e, uscendo, lascia il valore che l'app ha scritto; se l'app scrive e il campo esce senza ricomporsi, il valore dell'app resta.
+  `autofill` è l'ultimo parametro, di serie `true`: il campo è quello di sempre, e la firma di prima della R38 resta. Prove: `R38E132PasswordAutofillTest`; **si guarda anche sul tablet, col gestore di password vero**
+  (Google Password Manager e Samsung Pass), per decidere se la seconda difesa serve ancora.
 
 ## Il valore riservato
 

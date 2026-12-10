@@ -54,6 +54,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -84,6 +86,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import dev.antigravity.fluidengine.ui.page.FluidPageMotion
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
@@ -287,6 +290,11 @@ internal fun fluidDrawerReleaseCloses(closedPx: Float, velocityPx: Float, travel
  * 320 dp che scorre fuori non si disegna sopra il rail); il rail resta scoperto, nitido, e si tocca (l'app, cambiando
  * zona dal rail, chiude il pannello). Il tetto dell'85% vale sulla finestra che resta dopo il rail, quindi la pagina
  * oscurata a destra si vede sempre. Con [startInset] zero (di serie) niente cambia.
+ *
+ * **Il fondo e le distanze** (R38, P-55). Sopra una pagina nitida il vetro sottile lasciava leggere la pagina sotto il testo:
+ * il pannello stende ora un fondo del lato del vetro al 55% (`FluidDrawerFloorAlpha`), come la barra laterale aperta a mano
+ * (ENG-NEW-04), dentro la sagoma e sotto le righe. Non è un nodo di vetro e non scala niente. La testa sta a 8 dp dal bordo
+ * come la lista e il piede (`FluidDrawerContentInset`; prima 20 dp contro 8).
  *
  * **Dove si rompe.** Composto solo mentre e' aperto (`if (open) FluidDrawer(…)`) non ha un'uscita: va
  * composto sempre. Un'app che lo toglie dalla composizione col pannello aperto (la finestra diventa larga
@@ -510,30 +518,64 @@ fun FluidDrawer(
               },
             )
             // F7.37: il ritaglio sulla GPU; la sagoma continua la disegnano il vetro o il fondo qui sopra.
-            .fluidClip(shape),
+            .fluidClip(shape)
+            // R38 · P-55: un fondo del lato del vetro sotto le righe, come quello della barra laterale aperta a mano
+            // (ENG-NEW-04): il vetro sottile lasciava leggere la pagina nitida sotto il testo. Non è un nodo di vetro e non
+            // scala niente: si disegna dentro la sagoma, sopra il corpo del vetro e sotto il contenuto. Senza vetro
+            // (`backdrop` nullo) il pannello ha già il suo fondo pieno.
+            .then(if (backdrop != null) Modifier.drawerFloor(drawerInk, GlassDefaults.isDarkSurface()) else Modifier),
         ) {
           GlassInkContent(drawerInk, LocalContentColor.current) {
             if (header != null) {
               Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                // R38 · P-55: la testa sta a filo con la lista e col piede ([FluidDrawerContentInset]); prima 20 dp contro 8.
+                modifier = Modifier.fillMaxWidth().padding(horizontal = FluidDrawerContentInset, vertical = 16.dp),
                 content = header,
               )
             }
             LazyColumn(
               modifier = Modifier.weight(1f).fillMaxWidth().fluidDrawerListEdges(listState),
               state = listState,
-              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+              contentPadding = PaddingValues(horizontal = FluidDrawerContentInset, vertical = 6.dp),
               verticalArrangement = Arrangement.spacedBy(2.dp),
               content = content,
             )
             if (footer != null) {
               FluidHairline()
-              Column(modifier = Modifier.fillMaxWidth().padding(8.dp), content = footer)
+              Column(modifier = Modifier.fillMaxWidth().padding(FluidDrawerContentInset), content = footer)
             }
           }
         }
       }
     }
+  }
+}
+
+/**
+ * R38 · P-55 · La distanza dal bordo del pannello a cui stanno la testa, la lista e il piede: 8 dp per tutti. Prima la testa
+ * ne teneva 20 (e 16 sopra e sotto), la lista 8: un campo o un tasto in testa era più stretto del velo delle righe sotto.
+ */
+private val FluidDrawerContentInset: Dp = 8.dp
+
+/** R38 · P-55 · Quanto fondo ha il cassetto sopra una pagina nitida: il 55% di quello della barra laterale aperta a mano (ENG-NEW-04). */
+private const val FluidDrawerFloorAlpha: Float = 0.55f
+
+/** R38 · P-55 · Il fondo del cassetto, sul lato chiaro e sul lato scuro del vetro (gli stessi della barra laterale, ENG-NEW-04). */
+private val DrawerFloorLight = Color(0xFFF2F2F7)
+private val DrawerFloorDark = Color(0xFF1C1C1E)
+
+/**
+ * R38 · P-55 · Stende sul vetro del cassetto un fondo del lato del vetro ([FluidDrawerFloorAlpha]), dentro la sagoma e sotto
+ * le righe. Il lato segue la misura del vetro ([GlassAdaptiveMaterial.darkness]), o il tema se il vetro non è ancora misurato:
+ * continuo, mai un salto. In disegno, senza ricomporre niente.
+ */
+private fun Modifier.drawerFloor(ink: GlassInk, darkTheme: Boolean): Modifier = drawWithCache {
+  val sample = GlassAdaptiveMaterial()
+  val radius = CornerRadius(FluidRadius.Group.toPx())
+  onDrawBehind {
+    val measured = ink.state?.fill(sample)?.measured == true
+    val side = if (measured && sample.darkness.isFinite()) sample.darkness else if (darkTheme) 1f else 0f
+    drawRoundRect(lerp(DrawerFloorLight, DrawerFloorDark, side.coerceIn(0f, 1f)).copy(alpha = FluidDrawerFloorAlpha), cornerRadius = radius)
   }
 }
 

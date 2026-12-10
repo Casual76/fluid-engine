@@ -7,6 +7,118 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · P-31a — **Il provider dei risultati di PampAI: un file vero, il permesso a chi ha chiesto, l'indice durevole**
+  (corsia 0 della proposta IA di PampAI; schede `moduli/ai-bridge.md` e catalogo `api/ai-bridge.md`). Un solo modo per
+  dare all'app **un file prodotto da PampAI** (la foto modificata di P-32, le immagini e le miniature di P-35, il JSON della
+  trascrizione di P-36): il provider `<pampai>.ai.result` (`AiAssistResultProvider`, astratto, lo dichiara PampAI: non
+  esportato, `grantUriPermissions`), col registro in Kotlin puro `AiAssistResultRegistry` (gettone a caso, pacchetto e uid,
+  file in `noBackupFilesDir/results/<tipo>/`, MIME, byte, SHA-256, modo, scadenza) e l'indice **durevole** delle modifiche e
+  delle trascrizioni `AiAssistResultIndex` (PampAI lo fa con Room; `AiAssistResultRecord`). Il permesso di sola lettura va
+  **solo** al pacchetto che ha chiesto, e `openFile` ricontrolla l'uid; `once` solo per l'immagine intera trovata, `ttl`
+  (aperture ripetute fino al rilascio o alla scadenza) per il resto; la morte dell'app cancella solo le immagini trovate;
+  all'avvio restano le modifiche nella loro ora e le trascrizioni dei lavori vivi; i tetti (64 voci, 200 MiB per app, 512 MiB
+  in tutto) tolgono le immagini più vecchie e rifiutano un lavoro nuovo **prima di spendere** (`admit`: `no_space`,
+  `queue_full`). Dalla parte dell'app `AiAssistResultRef` e `AiAssistResultReader` (tetto di byte, SHA-256 ricalcolato,
+  `file_changed`, scrittura solo se tutto torna) e `AiAssistClient.releaseResults(ids)`: il metodo nuovo `result_release`
+  esiste solo con una capacità concordata che porta risultati (R-13), e un PampAI di prima non lo riceve mai. Errori nuovi
+  `result_gone`, `no_space`, `queue_full`, e `file_changed` col motivo `result`, con le frasi in `AiAssistTexts`. **I punti
+  d'aggancio** per i pacchetti dopo: la tabella delle capacità del 5 (`AiAssistFeature`, `AiAssistFeatures.Known`,
+  `Agreement.has`) e i pezzi dell'ospite (`AiAssistHostPart`, `AiAssistHost(…, results, parts)`, i metodi smistati da
+  `AiAssistHostProvider` dopo lo stesso cancello). **Il protocollo resta il 5**: la negoziazione con un cliente di prima è
+  quella di prima, byte per byte. Nessuna rottura per le app: `AiAssistHost` ha due parametri in coda, e il costruttore della
+  R37 resta nel bytecode (`@Deprecated(level = HIDDEN)`). Cambiata la rete `AiAssistFirstUseTest` (i tre codici nuovi
+  nell'elenco di «Riprova»: si riprova solo `queue_full`). Prove nuove `R38P31aResultProviderTest` (18) e
+  `R38P31aCompatTest` (10), rosse su `a413d2cb` (le sole prove sopra `c88891c6`: non compilavano) e verdi dopo.
+- R38 · P-31c — **Il sì per bisogno e lo stato delle chiavi** (corsia 0 della proposta IA; schede `moduli/ai-bridge.md`,
+  `moduli/ai-chiavi-rete-voce.md` e catalogo `api/ai-bridge.md`, `api/ai-chiavi-rete-voce.md`, `api/ai-provider.md`).
+  **Il consenso generalizzato:** `AiAssistClient.consentIntent(needs: Set<String>)`, con una sola strada per le risposte di
+  prima e per le sei nuove `image_edit`, `images`, `web`, `gallery`, `transcribe`, `correct` (`AiAssistError.Needs…`, la
+  tabella `AiAssistConsentNeeds`, gli ambiti nuovi `ScopeImageEdit`, `ScopeImages`, `ScopeWeb`, `ScopeTranscribe`,
+  `ScopeCorrect` fuori da `AllScopes` e ancora a nessuna app): `AiAssistConsent.needsOf(intent)`, `begin(pkg, needs)`,
+  `Step.Ask.needs`/`optional`/`asked`, `answer(ask, allowed)`, `Choice.allows`, `Step.Decided.needs`/`state`,
+  `AiAssistConsentAnswer.needs`/`state`, gli extra `EXTRA_NEEDS` e `EXTRA_NEEDS_CONSENT`, il registro
+  `needConsent`/`setNeedConsent`, e nell'ospite `setNeedConsent` (la revoca toglie i risultati del bisogno),
+  `consentsOf` («App che usano PampAI») e `consentRefusal(pkg, needs)`. **Un'app non allarga il consenso da sola**: il
+  foglio chiede solo i bisogni col loro ambito nella tabella di PampAI, e la risposta scrive solo quelli chiesti.
+  `consentIntent(page, file)` resta come involucro e dà **lo stesso Intent della R37**; senza bisogni nuovi la domanda e i
+  tasti sono quelli di prima, parola per parola. Un `AiAssistConsentStore` scritto prima della R38 continua per app, pagina
+  e file, e per i bisogni nuovi risponde «non concesso» senza mai lanciare (voce della revisione qui sotto). **Lo stato delle chiavi:**
+  `AiKeyBilling { Unknown, Free, Billing, BillingAssumed }` per ogni chiave Gemini e Groq, salvato in `AiKeyStore` accanto
+  alla chiave (`billing`, `billings`, `setBilling`) e azzerato da una chiave **diversa**; letto con una regola sola,
+  `AiFreeOnly.countsAsPaid`, `AiFreeOnly.cost(provider, billing, AiKeyUse, modelFree)` → `AiKeyCost` e
+  `AiFreeOnly.admits(settings, …)`, che la trascrizione e le immagini dei pacchetti dopo useranno tutte e due («Non lo so»
+  conta a pagamento, H5); `ReadyProvider.billing` lo porta a chi sceglie il servizio. Le domande di Aria non cambiano.
+  Nessuna rottura per le app: i campi nuovi di `AiAssistConsentAnswer`, `Choice`, `Step.Ask`, `Step.Decided` e
+  `ReadyProvider` sono in coda coi valori di serie, e costruttori e `copy` della R37 restano nel bytecode
+  (`@Deprecated(level = HIDDEN)`); `Step` non ha casi nuovi; `AiKeyBilling`, `AiKeyUse` e `AiKeyCost` sono enum nuovi.
+  Prove nuove `R38P31cConsentNeedsTest` (11) e `R38P31cKeyBillingTest` (7), rosse su `a413d2cb` e verdi dopo.
+- R38 · FW-16 (2) e (4) — **Risposta scritta a FluidWeather, solo documenti** (KDoc di `AiAssistClient.importChats`,
+  `AiAssistClient.openChatIntent` e `AiAssistChat`; scheda `moduli/ai-bridge.md`). Un filo importato con `importChats`
+  **non si apre** con `openChatIntent`: l'esito non porta un `chatId` (solo l'`externalId` dell'app), i fili importati stanno
+  nell'archivio delle importazioni di PampAI e `openChatIntent` apre solo le chat del ponte, pronte e dell'app, con l'ambito
+  `file` o `chat`. Il turno già fatto senza chiamare il modello resta fuori dalla R38. Il titolo in «Dalle app» lo sceglie
+  PampAI: il ponte non ne porta uno (il nome dell'app dalla tabella, il nome del file, il titolo della pagina; un filo
+  importato ha il suo `title`). Nessuna rottura per le app.
+- R38 · P-31a, P-31c · revisione — **Il registro dei risultati regge l'indice che non risponde, il lavoro vivo e i lavori
+  insieme; gli agganci per i pacchetti dopo** (revisione indipendente di `04fa7f85`; schede `moduli/ai-bridge.md`,
+  `moduli/ai-chiavi-rete-voce.md` e catalogo). **Il bloccante:** con l'indice illeggibile all'avvio (Room occupato, una
+  migrazione) la pulizia cancellava tutti i file pagati come «senza voce». Ora, se `index.all()` fallisce, si toglie solo il
+  gratuito (immagini trovate, temporanei di un processo morto) e la lettura si riprova a ogni `sweep`. **La robustezza:**
+  l'indice si scrive **prima** che la voce si veda, e se non scrive (il disco pieno) il risultato pagato si consegna solo in
+  memoria, col codice nel registro (perderlo adesso sarebbe peggio); la pulizia d'avvio si fa **una volta** per registro e
+  non tocca mai i temporanei nati in questo processo; i tre tetti si applicano fino in fondo (quello in tutto anche col tetto
+  per app pieno di voci pagate); `admit(pkg, kind, bytes)` ha il peso obbligatorio e **prenota** il posto
+  (`AiAssistResultAdmission`, `AiAssistResultReservation`, consumata da `publish` o annullata); i tempi stanno sotto il
+  lucchetto (`regrant` annulla il tempo di prima, `drop` fa ogni passo per conto suo, un rinnovo non rimette nell'indice una
+  voce rilasciata); un'app reinstallata (uid nuovo) perde i risultati di prima; il nome del file non dipende dal gettone; un
+  file sparito fra il controllo e l'apertura dà `result_gone`; `AiAssistResults.registry` chiama `requireDeclared`. **Gli
+  agganci:** il bisogno nella voce (`AiAssistResultRecord.need`) e la revoca per bisogno (`revokeNeed`,
+  `AiAssistConsentNeeds.covered`: anche `gallery` e `web` tolgono i loro risultati), `consentChanged` ai pezzi **prima**
+  della revoca dei risultati, `AiAssistHost.publishResult` (pubblica solo se il sì c'è ancora, anche con una revoca durante),
+  la morte dell'app che arriva ai pezzi (`AiAssistHostPart.callerGone(pkg, sessionId)`, e `AiAssistHost.inFlight` e
+  `cancelAll` coi lavori dei pezzi), i blocchi delle capacità di `assist_scope` in `AiAssistStatus.blocks`
+  (`AiAssistCapabilityBlock`; il costruttore e la `copy` della R37 restano nel bytecode, `@Deprecated(level = HIDDEN)`), il
+  tetto fisso del lettore per tipo (`AiAssistResultReader.maxBytesOf`, mai il peso che dice PampAI). **Il consenso:** un
+  `AiAssistConsentStore` scritto prima della R38 dice per un bisogno che non sa tenere **«non concesso»**
+  (`supportsNeed`, fail-closed) e non lancia mai; il foglio non lo chiede (niente foglio riaperto all'infinito), «App che
+  usano PampAI» non ne mostra la riga, e `answer` rilegge ogni sì prima di scriverlo (un foglio vecchio non blocca l'app
+  che intanto ha detto sì). **Le chiavi:** la fatturazione è legata all'**impronta** della chiave
+  (`AiKeyStore.fingerprint`, `setBilling(provider, billing, fingerprint)`): una risposta data per una chiave non si scrive
+  su quella nuova, e il confronto non passa dal Keystore (che può non rispondere). Nessuna rottura per le app: sono API
+  nuove della R38, e le firme della R37 restano. Prove nuove, sopra `04fa7f85`: `R38P31aRobustnessTest` (12: **10 rosse** e
+  due guardie) e `R38P31cRobustnessTest` (3, **tutte rosse**), che compilano sulla base; `R38P31aHooksTest` (10) e le prove
+  nuove di `R38P31cKeyBillingTest` (9 in tutto), rosse perché le API mancavano; `R38P31aRecordedR37Test` (2), la
+  negoziazione e la lettura degli errori registrate dalla R37, verde **anche su `c88891c6`**. Tutte verdi dopo.
+- R38 · P-31a · revisione 2 — **Niente Room sotto i lucchetti, e la pulizia non tocca un risultato in pubblicazione**
+  (ricontrollo di `3b4111c6`; scheda `moduli/ai-bridge.md` e catalogo). **La pulizia durante la pubblicazione:** il file
+  col suo nome finale entrava fra i «nati qui» solo dopo, e una pulizia (la rilettura dell'indice riprovata a ogni `sweep`)
+  poteva cancellarlo prima che la voce si vedesse; ora vi entra prima dello spostamento e ne esce quando la voce si vede o
+  si scarta. **Il lucchetto e Room:** la scrittura dell'indice non avviene più sotto il lucchetto dell'ospite né del
+  registro: la pubblicazione è in tre tempi (`prepare`, la riga dell'indice fuori dai lucchetti, la voce visibile solo in
+  memoria); `AiAssistHost.publishResult` conta le revoche per pacchetto (il «no» all'app o a un sì, «Dimentica») e le
+  ricontrolla col sì prima di rendere visibile la voce; il registro ricorda le revoche arrivate mentre una pubblicazione
+  scriveva, e la rifiuta (riga e file se ne vanno). Un indice lento non ferma più `getType`, `query` né le chiamate
+  dell'ospite. **I ritocchi:** una voce rilasciata mentre l'indice si rilegge non torna come fantasma; le prenotazioni dicono
+  il loro bisogno (`admit(…, need)`) e se ne vanno col suo «no», con `cancelAll` e con la morte dell'app (le immagini), e
+  hanno una scadenza di sicurezza (`AiAssistResultLimits.reservationMillis`, 36 ore); `prepare` che rifiuta i suoi argomenti
+  non lascia prenotazione né temporaneo; la pulizia ridà il permesso se un rinnovo arriva mentre lo toglie; `regrant` non
+  lancia se `schedule` lancia, e la sua riga dell'indice si scrive fuori dal lucchetto. La scheda dice anche che la morte
+  dell'app vale per tutti i suoi processi, che un risultato solo in memoria si perde a un riavvio, e (in
+  `moduli/ai-chiavi-rete-voce.md`) che rimettendo la chiave di prima torna la risposta di prima. Nessuna rottura per le app.
+  Prove nuove, sopra `3b4111c6`: `R38P31aRaceTest` (10: **9 rosse** e una guardia, la revoca in parallelo con fili veri) e
+  `R38P31aReservationTest` (4, rosse perché la prenotazione non aveva il bisogno). Tutte verdi dopo.
+- R38 · P-31a · revisione 3 — **La pubblicazione a tre tempi nei casi rari** (terzo controllo di `e226c84e`; scheda
+  `moduli/ai-bridge.md` e catalogo). Una voce scaduta tolta mentre si pubblica non fa più scrivere Room sotto il lucchetto
+  dell'ospite: `reveal` lavora solo in memoria e le voci da togliere si sistemano dopo, fuori dai lucchetti. Un registro del
+  consenso che lancia (o qualunque errore fra la riga dell'indice e la voce) chiude la pubblicazione: riga, file e
+  prenotazione se ne vanno, e al riavvio non si vede niente senza il sì. La rilettura dell'indice non riprende ne' toglie una
+  riga in pubblicazione (gli id in pubblicazione e il file fra i «nati qui»), ne' una voce tolta ma non ancora sistemata (il
+  permesso, il file, la riga). Il conto delle revoche è per pacchetto **e bisogno**: il «no» a un altro bisogno (la pagina)
+  non fa più perdere un risultato pagato; il «no» all'app e «Dimentica» valgono per tutti. Le prenotazioni scadono su un
+  orologio monotono (`elapsedRealtime` in Android, iniettabile nel registro): un cambio d'ora non le fa scadere. Controllate a
+  mano: nessuna chiamata all'indice, `revokeUriPermission` o cancellazione di file sotto un lucchetto del registro o
+  dell'ospite. Nessuna rottura per le app. Prove nuove, sopra `e226c84e`: `R38P31aStagingTest` (7: **tutte rosse**, le
+  sonde P1–P6 del revisore), e `R38P31aReservationTest` con l'orologio monotono (non compilava). Tutte verdi dopo.
 - R38 · P-60 — **I marcatori `[[…]]` dei chip non si cercano più dentro il codice, e un chip è solo un marcatore con un tipo
   conosciuto** (richiesta di PampAI e decisione di Alessio; schede `ai.md`, `moduli/ai-orchestrator.md`, `moduli/ai-ui-chat.md` e
   `componenti/contenuto-testo-e-media.md`). Era un difetto di oggi: `ChipParser.extract` cercava `[[id]]` e `[[id:valore]]` in tutto

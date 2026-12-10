@@ -96,7 +96,11 @@ class AiKeyStore(
     return plain.takeIf { it.isNotBlank() }
   }
 
-  /** Salva (cifrata) o rimuove; una chiave nuova parte non verificata. */
+  /**
+   * Salva (cifrata) o rimuove; una chiave nuova parte non verificata. R38 · P-31c: salva anche l'**impronta** della chiave
+   * ([fingerprint]); una chiave **diversa** (o tolta) riparte da [AiKeyBilling.Unknown] (V3-10), la stessa chiave salvata di
+   * nuovo tiene la risposta dell'utente. Il confronto e' fra impronte: niente Keystore, quindi niente errori se non risponde.
+   */
   suspend fun set(provider: ProviderId, key: String?) {
     val trimmed = key?.trim()
     store.edit { preferences ->
@@ -106,12 +110,79 @@ class AiKeyStore(
       if (trimmed.isNullOrEmpty()) {
         preferences -= keyOf(provider)
         preferences -= verifiedOf(provider)
+        preferences -= keyPrintOf(provider)
+        preferences -= billingOf(provider)
+        preferences -= billingPrintOf(provider)
       } else {
         preferences[keyOf(provider)] = cipher.encrypt(trimmed)
         preferences -= verifiedOf(provider)
+        // R38 · P-31c: la risposta vale per l'impronta a cui e' stata data: una chiave diversa la fa decadere da sola.
+        preferences[keyPrintOf(provider)] = fingerprintOf(provider, trimmed)
       }
     }
   }
+
+  /**
+   * R38 · P-31c · L'**impronta** della chiave salvata di [provider]: un riassunto a senso unico (SHA-256 con un prefisso del
+   * servizio, i primi 32 caratteri), che non dice niente della chiave e non serve a ricostruirla. «Chiavi» la prende quando
+   * fa la domanda della fatturazione e la passa a [setBilling]: se intanto la chiave e' cambiata, la risposta non si scrive
+   * sulla chiave nuova. Null senza chiave. Per una chiave salvata prima della R38 (senza impronta) la calcola una volta.
+   */
+  suspend fun fingerprint(provider: ProviderId): String? {
+    val preferences = store.data.first()
+    if (preferences[keyOf(provider)].isNullOrBlank()) return null
+    preferences[keyPrintOf(provider)]?.let { return it }
+    val plain = key(provider) ?: return null
+    val print = fingerprintOf(provider, plain)
+    store.edit { p -> if (!p[keyOf(provider)].isNullOrBlank() && p[keyPrintOf(provider)] == null) p[keyPrintOf(provider)] = print }
+    return store.data.first()[keyPrintOf(provider)]
+  }
+
+  /**
+   * R38 · P-31c · Lo stato della fatturazione di ogni chiave ([AiKeyBilling]), senza leggere la chiave: vale solo se e' stato
+   * dato per la chiave di adesso (le due impronte coincidono). Un servizio senza chiave, senza una risposta, e OpenRouter (il
+   * prezzo e' del modello) valgono [AiKeyBilling.Unknown].
+   */
+  val billings: Flow<Map<ProviderId, AiKeyBilling>> = store.data.map { preferences ->
+    ProviderId.entries.associateWith { provider ->
+      val current = preferences[keyPrintOf(provider)]
+      if (!AiKeyBilling.applies(provider) || preferences[keyOf(provider)].isNullOrBlank() || current == null || preferences[billingPrintOf(provider)] != current) {
+        AiKeyBilling.Unknown
+      } else {
+        AiKeyBilling.of(preferences[billingOf(provider)])
+      }
+    }
+  }
+
+  /** R38 · P-31c · Lo stato della fatturazione della chiave di [provider], adesso. */
+  suspend fun billing(provider: ProviderId): AiKeyBilling = billings.first()[provider] ?: AiKeyBilling.Unknown
+
+  /**
+   * R38 · P-31c · Salva la risposta dell'utente in «Chiavi» per la chiave di [provider] (Gemini o Groq) **la cui impronta e'
+   * [fingerprint]** (presa con [fingerprint] quando si e' fatta la domanda). Vero se scritta; falso senza una chiave, per
+   * OpenRouter (lo stato non vale) o se la chiave nel frattempo e' cambiata. [AiKeyBilling.Unknown] cancella la risposta.
+   */
+  suspend fun setBilling(provider: ProviderId, billing: AiKeyBilling, fingerprint: String): Boolean {
+    if (!AiKeyBilling.applies(provider)) return false
+    var written = false
+    store.edit { preferences ->
+      if (preferences[keyOf(provider)].isNullOrBlank() || preferences[keyPrintOf(provider)] != fingerprint) return@edit
+      if (billing == AiKeyBilling.Unknown) {
+        preferences -= billingOf(provider)
+        preferences -= billingPrintOf(provider)
+      } else {
+        preferences[billingOf(provider)] = billing.id
+        preferences[billingPrintOf(provider)] = fingerprint
+      }
+      written = true
+    }
+    return written
+  }
+
+  /** L'impronta di [key] per [provider]: SHA-256 di «fluidengine.ai.key|servizio|chiave», i primi 32 caratteri esadecimali. */
+  private fun fingerprintOf(provider: ProviderId, key: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest("fluidengine.ai.key|${provider.id}|$key".toByteArray(Charsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }.take(32)
 
   /** Segna verificata la chiave presente senza confrontarla con quella usata per la verifica. */
   suspend fun markVerified(provider: ProviderId, atMillis: Long) {
@@ -150,4 +221,7 @@ class AiKeyStore(
 
   private fun keyOf(provider: ProviderId) = stringPreferencesKey("key_${provider.id}")
   private fun verifiedOf(provider: ProviderId) = longPreferencesKey("verified_${provider.id}")
+  private fun billingOf(provider: ProviderId) = stringPreferencesKey("billing_${provider.id}")
+  private fun billingPrintOf(provider: ProviderId) = stringPreferencesKey("billing_key_${provider.id}")
+  private fun keyPrintOf(provider: ProviderId) = stringPreferencesKey("key_print_${provider.id}")
 }

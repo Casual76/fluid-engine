@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.ai.bridge.BridgeProtocol
 import dev.antigravity.fluidengine.ai.bridge.ReadyState
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
@@ -181,6 +182,17 @@ internal fun interface AiAssistListener {
  * - Nel 4 una domanda non fidata ha il suo turno (`AiAssistWriting.promptFile`), e il file si aggiunge con
  *   `AiAssistPrompt.file`; nel 5 la domanda libera non fidata sta in `<request-…>`.
  * - Gli eventi `confirm` portano `remainingMillis` e `pauseMillis`.
+ *
+ * **R38 · P-31a e P-31c · i pezzi comuni.**
+ * - [results]: il registro dei risultati di PampAI (`<pampai>.ai.result`, [AiAssistResultRegistry]); l'ospite risponde a
+ *   `result_release` (solo col cancello di sempre, solo i risultati dell'app che chiama) quando c'e' almeno un pezzo che
+ *   porta risultati, e toglie i risultati di un'app col «no» all'app, con «Dimentica» e con la revoca del bisogno.
+ * - [parts]: i pezzi che portano le capacita' nuove del 5 ([AiAssistHostPart]), coi loro metodi e i loro blocchi.
+ * - I sì per bisogno ([setNeedConsent], [needConsent], [consentsOf], [consentRefusal]): una sola strada per `image_edit`,
+ *   `images`, `web`, `gallery`, `transcribe`, `correct` e quelli di prima.
+ *
+ * @param results R38 · P-31a: il registro dei risultati; null: niente `result_release`.
+ * @param parts R38 · P-31a: i pezzi delle capacita' nuove; vuoto: l'ospite di prima.
  */
 class AiAssistHost(
   private val executor: AiAssistExecutor,
@@ -197,8 +209,36 @@ class AiAssistHost(
   private val io: CoroutineDispatcher = Dispatchers.IO,
   val texts: AiAssistTextChats? = null,
   val dictation: AiAssistDictationHost? = null,
+  val results: AiAssistResultRegistry? = null,
+  val parts: List<AiAssistHostPart> = emptyList(),
 ) {
+  /** La firma della R37, senza [results] e [parts]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    executor: AiAssistExecutor,
+    consents: AiAssistConsentStore,
+    policy: AiAssistPolicy = AiAssistPolicy(),
+    limits: AiAssistLimits = AiAssistLimits(),
+    ready: () -> ReadyState = { ReadyState(true) },
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    history: AiAssistHistory? = null,
+    wallClock: () -> Long = { System.currentTimeMillis() },
+    files: AiAssistFileHost? = null,
+    log: ((String) -> Unit)? = null,
+    io: CoroutineDispatcher = Dispatchers.IO,
+    texts: AiAssistTextChats? = null,
+    dictation: AiAssistDictationHost? = null,
+  ) : this(executor, consents, policy, limits, ready, scope, clock, history, wallClock, files, log, io, texts, dictation, null, emptyList())
+
   private val lock = Any()
+  /**
+   * R38 · P-31a · Le revoche per pacchetto **e bisogno** («pacchetto|bisogno»), contate sotto il lucchetto: il «no» a un sì
+   * alza il suo conto, il «no» all'app e «Dimentica» il conto dell'app (che vale per tutti). Una pubblicazione che ha scritto
+   * l'indice fuori dal lucchetto ([publishResult]) non si vede se nel frattempo e' cambiato il conto dell'app o quello di un
+   * bisogno che copre il suo ([AiAssistConsentNeeds.coveredBy]); il «no» a un altro bisogno non la tocca.
+   */
+  private val revokedCount = HashMap<String, Long>()
   private val sessions = LinkedHashMap<String, Session>()
   private val importInbox = AiAssistImportInbox(clock)
   private val starts = HashMap<String, ArrayDeque<Long>>()
@@ -217,7 +257,19 @@ class AiAssistHost(
   /** F9.13: i giorni della copia di un file dall'ultima domanda (per il foglio del sì). */
   val fileKeepDays: Int get() = limits.fileKeepDays
 
+  /** R38 · P-31a: i metodi dei pezzi (nome → chi risponde), controllati alla nascita. */
+  private val partMethods: Map<String, AiAssistPartMethod> = buildMap {
+    for (part in parts) {
+      for ((name, method) in part.methods) {
+        require(name !in CoreMethods && name !in this) { "metodo del ponte gia' usato: $name" }
+        put(name, method)
+      }
+    }
+  }
+
   init {
+    require(parts.map { it.feature.capability }.distinct().size == parts.size) { "due pezzi con la stessa capacita'" }
+    parts.forEach { it.attach(this) }
     // All'avvio di PampAI si puliscono le chat in attesa e i temporanei rimasti, e si tolgono le copie scadute (§ 8.1).
     // F8.63: anche le chat di testo mai partite.
     if (files != null || texts != null) runCatching { sweepFiles(startup = true) }
@@ -247,10 +299,14 @@ class AiAssistHost(
     if (consent == AiAssistConsentState.Denied) {
       // R36 · P-30b: il no e la fine di un'importazione della stessa app vanno uno dopo l'altro. Un filo gia' ricomposto
       // dalla casella ma non ancora accolto resta fuori; un salvataggio gia' cominciato finisce prima che il no ritorni.
-      importInbox.revoke(packageName) { synchronized(lock) { consents.setAppConsent(packageName, consent) } }
+      importInbox.revoke(packageName) { synchronized(lock) { consents.setAppConsent(packageName, consent); revokedLocked(packageName) } }
       stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
+      // R38 · P-31a: prima i pezzi fermano il lavoro in corso, poi spariscono i risultati (i permessi e i file), pagati compresi.
+      parts.forEach { runCatching { it.consentChanged(packageName, AiAssistError.NeedsApp, consent) } }
+      results?.revokeAll(packageName)
     } else {
       synchronized(lock) { consents.setAppConsent(packageName, consent) }
+      parts.forEach { runCatching { it.consentChanged(packageName, AiAssistError.NeedsApp, consent) } }
     }
   }
 
@@ -260,7 +316,7 @@ class AiAssistHost(
 
   /** Il sì per la pagina di un'app. Toglierlo ferma le sue domande in corso che hanno una pagina. */
   fun setPageConsent(packageName: String, consent: AiAssistConsentState) {
-    synchronized(lock) { consents.setPageConsent(packageName, consent) }
+    synchronized(lock) { consents.setPageConsent(packageName, consent); if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsPage) }
     if (consent != AiAssistConsentState.Allowed) stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired)) { it.hasPage }
   }
 
@@ -270,7 +326,7 @@ class AiAssistHost(
    * continua come vuole.
    */
   fun setFileConsent(packageName: String, consent: AiAssistConsentState) {
-    synchronized(lock) { consents.setFileConsent(packageName, consent) }
+    synchronized(lock) { consents.setFileConsent(packageName, consent); if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsFile) }
     if (consent != AiAssistConsentState.Allowed) {
       // F8.63: le chat di testo non hanno file: il sì per i file non le tocca.
       stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsFile))) { it.chatId != null && !it.textChat }
@@ -279,13 +335,141 @@ class AiAssistHost(
 
   /** Dimentica un'app: tutte le scelte tornano «da chiedere»; le sue domande in corso si fermano. */
   fun forget(packageName: String) {
-    synchronized(lock) { consents.forget(packageName) }
+    synchronized(lock) { consents.forget(packageName); revokedLocked(packageName) }
     importInbox.forget(packageName)
     stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsApp))) { true }
+    // R38 · P-31a: prima i pezzi, poi i suoi risultati.
+    parts.forEach { runCatching { it.consentChanged(packageName, AiAssistError.NeedsApp, AiAssistConsentState.NotAsked) } }
+    results?.revokeAll(packageName)
   }
 
-  /** Le domande in corso di [packageName]. */
-  fun inFlight(packageName: String): Int = synchronized(lock) { sessions.values.count { it.caller.packageName == packageName && !it.finished } }
+  /**
+   * R38 · P-31c · Il sì di [packageName] per [need] ([AiAssistConsentNeeds]): una sola strada per tutti i bisogni. `app`,
+   * `page` e `file` passano dai loro metodi di sempre (con le loro revoche); per i bisogni nuovi una revoca toglie subito i
+   * risultati di quel bisogno ([AiAssistConsentNeeds.resultKinds]) e lo dice ai pezzi, che fermano il lavoro in corso. Lo
+   * scrivono il foglio del sì ([AiAssistConsent.answer]) e «App che usano PampAI».
+   */
+  fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
+    when (need) {
+      AiAssistError.NeedsApp -> return setAppConsent(packageName, consent)
+      AiAssistError.NeedsPage -> setPageConsent(packageName, consent)
+      AiAssistError.NeedsFile -> setFileConsent(packageName, consent)
+      else -> {
+        require(AiAssistConsentNeeds.known(need)) { "bisogno sconosciuto: $need" }
+        // Un registro che non sa tenere il bisogno non lo scrive e non lancia: resta «non concesso».
+        synchronized(lock) {
+          runCatching { consents.setNeedConsent(packageName, need, consent) }
+          if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, need)
+        }
+      }
+    }
+    // Prima i pezzi fermano il lavoro in corso di quel bisogno, poi se ne vanno i suoi risultati.
+    parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
+    if (consent != AiAssistConsentState.Allowed && need !in AiAssistConsentNeeds.Legacy) results?.revokeNeed(packageName, need)
+  }
+
+  /** R38 · P-31c · Il sì di [packageName] per [need], dal registro di PampAI. */
+  fun needConsent(packageName: String, need: String): AiAssistConsentState = consents.needConsent(packageName, need)
+
+  /**
+   * R38 · P-31c · Le righe di «App che usano PampAI» per [packageName]: un bisogno per ogni ambito dell'app nella tabella
+   * (l'app per prima), col suo stato. Vuoto per un'app fuori tabella.
+   */
+  fun consentsOf(packageName: String): Map<String, AiAssistConsentState> {
+    val entry = policy.entryFor(packageName) ?: return emptyMap()
+    return AiAssistConsentNeeds.forApp(entry).filter { consents.supportsNeed(it) }
+      .associateWithTo(LinkedHashMap()) { consents.needConsent(packageName, it) }
+  }
+
+  /**
+   * R38 · P-31a e P-31c · **Pubblica un risultato solo se il sì c'e' ancora**: prepara [file] (lo sposta, ne calcola peso e
+   * impronta), scrive la riga dell'indice **fuori da ogni lucchetto** e poi, sotto il lucchetto delle revoche, ricontrolla
+   * il sì di [packageName] per [need] ([consentRefusal]) e il conto delle revoche prima di renderlo visibile (solo in
+   * memoria). Una revoca arrivata durante il lavoro (o mentre il file si prepara) lo ferma: il file se ne va,
+   * nessun permesso, e l'errore esce come [AiAssistException] (`consent_required`, `not_authorized`). Una revoca arrivata
+   * dopo lo toglie come gli altri risultati. E' la strada dei pezzi (P-32, P-35, P-36) per consegnare.
+   *
+   * @throws IllegalStateException senza [results].
+   */
+  fun publishResult(
+    packageName: String,
+    need: String,
+    kind: String,
+    mime: String,
+    file: java.io.File,
+    mode: String = AiAssistResult.defaultMode(kind),
+    ttlMillis: Long? = null,
+    grantMillis: Long? = null,
+    opId: String? = null,
+    reservation: AiAssistResultReservation? = null,
+  ): AiAssistResult {
+    val registry = checkNotNull(results) { "AiAssistHost senza il registro dei risultati" }
+    val before = synchronized(lock) { revokedSnapshotLocked(packageName, need) }
+    val prepared = registry.prepare(
+      packageName, kind, mime, file, mode, ttlMillis ?: registry.limits.ttlOf(kind), grantMillis ?: registry.limits.grantOf(kind), opId, need, reservation,
+    )
+    // La riga dell'indice fuori da ogni lucchetto: una scrittura lenta di Room non ferma le domande ne' getType.
+    val staged = registry.stage(prepared)
+    // Poi, sotto il lucchetto delle revoche, il sì di adesso e i conti delle revoche: la voce si vede solo in memoria.
+    // Qualunque cosa vada storta qui (anche un registro del consenso che lancia), la pubblicazione si chiude.
+    val outcome: Any = try {
+      synchronized(lock) {
+        val refusal = consentRefusal(packageName, setOf(need))
+          ?: AiAssistError(AiAssistError.ConsentRequired, needs = setOf(need)).takeIf { revokedSnapshotLocked(packageName, need) != before }
+        refusal ?: registry.reveal(staged)
+      }
+    } catch (t: Throwable) {
+      registry.abandon(staged)
+      throw t
+    }
+    // Fuori dal lucchetto: le voci tolte da reveal (scadute, per fare posto) si sistemano qui (permessi, file, righe).
+    if (outcome is AiAssistResultRegistry.Revealed) registry.finish(outcome)
+    return when (outcome) {
+      is AiAssistResultRegistry.Revealed.Ok -> outcome.result
+      is AiAssistResultRegistry.Revealed.Rejected -> {
+        registry.abandon(staged)
+        throw AiAssistException(outcome.error)
+      }
+      is AiAssistError -> {
+        registry.abandon(staged)
+        throw AiAssistException(outcome)
+      }
+      else -> {
+        registry.abandon(staged)
+        error("esito sconosciuto")
+      }
+    }
+  }
+
+  /**
+   * R38 · P-31c · Il controllo del sì per un lavoro di [packageName] che ha bisogno di [needs] (lo usano i pezzi prima di
+   * leggere qualunque cosa): `not_authorized` per un'app fuori tabella, bloccata, o senza l'ambito di un bisogno (un'app
+   * non allarga il consenso da sola); `consent_required` coi sì che mancano (l'app compresa la prima volta: un foglio solo);
+   * null se ci sono tutti. Si decide **sempre** dal registro di PampAI.
+   */
+  fun consentRefusal(packageName: String, needs: Set<String>): AiAssistError? {
+    val entry = policy.entryFor(packageName) ?: return AiAssistError(AiAssistError.NotAuthorized)
+    if (blocked(packageName)) return AiAssistError(AiAssistError.NotAuthorized)
+    if (needs.any { !AiAssistConsentNeeds.applies(entry, it) }) return AiAssistError(AiAssistError.NotAuthorized)
+    val missing = LinkedHashSet<String>()
+    if (consents.appConsent(packageName) != AiAssistConsentState.Allowed) missing += AiAssistError.NeedsApp
+    needs.filter { it != AiAssistError.NeedsApp && consents.needConsent(packageName, it) != AiAssistConsentState.Allowed }.forEach { missing += it }
+    return if (missing.isEmpty()) null else AiAssistError(AiAssistError.ConsentRequired, needs = missing)
+  }
+
+  private fun revokedLocked(packageName: String, need: String = AiAssistError.NeedsApp) {
+    val key = "$packageName|$need"
+    revokedCount[key] = (revokedCount[key] ?: 0L) + 1
+  }
+
+  /** I conti che una pubblicazione per [need] guarda: quello dell'app e quelli dei bisogni che coprono [need]. */
+  private fun revokedSnapshotLocked(packageName: String, need: String): List<Long> =
+    (listOf(AiAssistError.NeedsApp) + AiAssistConsentNeeds.coveredBy(need)).map { revokedCount["$packageName|$it"] ?: 0L }
+
+  /** Le domande in corso di [packageName]. R38 · P-31a: anche i lavori dei pezzi (una modifica, una trascrizione). */
+  fun inFlight(packageName: String): Int =
+    synchronized(lock) { sessions.values.count { it.caller.packageName == packageName && !it.finished } } +
+      parts.sumOf { runCatching { it.inFlight(packageName) }.getOrDefault(0) }
 
   /** Le domande che l'ospite tiene ancora: in corso, o finite da meno di `keepMillis` (per `assist_poll`). Per le prove. */
   internal fun retained(): Int = synchronized(lock) { sessions.size }
@@ -294,6 +478,9 @@ class AiAssistHost(
   fun cancelAll() {
     val all = synchronized(lock) { sessions.values.filter { !it.finished } }
     all.forEach { stop(it, AiAssistError(AiAssistError.Cancelled)) }
+    // R38 · P-31a: anche i lavori dei pezzi, e le loro prenotazioni.
+    parts.forEach { runCatching { it.cancelAll() } }
+    results?.cancelReservations()
   }
 
   // ── per il provider ───────────────────────────────────────────────────────────────────────────────────────
@@ -304,7 +491,27 @@ class AiAssistHost(
     AiAssistProtocol.negotiate(
       request, files = files != null, history = texts != null, dictation = dictationParts != null,
       untrusted = untrustedReady, imports = supportsImport,
+      // R38 · P-31a: le capacita' dei pezzi, solo col 5 (e solo se il cliente le chiede).
+      features = parts.map { it.feature },
     )
+
+  /**
+   * R38 · P-31a · `result_release` (`{"ids": […]}`): toglie il permesso e cancella i risultati dell'app che chiama, dopo
+   * il cancello del provider. Un'app fuori tabella o bloccata: `not_authorized`. I gettoni d'altri o che non ci sono si
+   * ignorano; si puo' ripetere. **Senza un pezzo che porta risultati** (R-13) l'ospite risponde come uno di prima:
+   * «metodo sconosciuto».
+   */
+  internal fun releaseResults(caller: AiAssistCaller, request: JsonObject?): JsonObject {
+    val registry = results?.takeIf { parts.any { it.feature.results } }
+      ?: return BridgeProtocol.errorResponse("metodo sconosciuto: ${AiAssistProtocol.METHOD_RESULT_RELEASE}")
+    if (policy.entryFor(caller.packageName) == null || blocked(caller.packageName)) {
+      return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.NotAuthorized))
+    }
+    return AiAssistResultProtocol.releaseResponse(registry.release(caller.packageName, AiAssistResultProtocol.idsOf(request)))
+  }
+
+  /** R38 · P-31a · Il metodo [method] di un pezzo, se c'e'. */
+  internal fun partMethod(method: String): AiAssistPartMethod? = partMethods[method]
 
   /** Migrazione locale dopo il cancello del provider. L'archivio riceve il pacchetto del sistema. */
   internal fun importChats(packageName: String, raw: String?, importer: AiAssistChatImporter?): JsonObject {
@@ -365,7 +572,7 @@ class AiAssistHost(
     // F8.64: la dettatura, col 5 e l'ambito `dictate`, per il servizio scelto adesso in PampAI.
     val dictationCaps = if (v5 && AiAssistPolicy.ScopeDictate in entry.scopes) dictationParts?.let { dictationCapabilities(it, caller) } else null
     if (dictationCaps != null) tasks += AiAssistTask.KindDictate
-    return AiAssistProtocol.scopeResponse(
+    val response = AiAssistProtocol.scopeResponse(
       tasks = tasks,
       tools = AiAssistPolicy.ScopeTools in entry.scopes,
       page = AiAssistPolicy.ScopePage in entry.scopes,
@@ -383,6 +590,10 @@ class AiAssistHost(
       chats = v5 && AiAssistPolicy.ScopeChat in entry.scopes,
       dictation = dictationCaps,
     )
+    // R38 · P-31a: i blocchi dei pezzi (`imageEdit`, `transcribe`, …), solo col 5. Un cliente di prima li ignora.
+    if (!v5 || parts.isEmpty()) return response
+    val blocks = parts.mapNotNull { part -> runCatching { part.scopeBlock(caller, entry) }.getOrNull()?.let { part.feature.block to it } }
+    return if (blocks.isEmpty()) response else JsonObject(response + blocks)
   }
 
   /** Le capacita' annunciate: quelle del modello (o le prudenti), col sì, `open` e i giorni dell'ospite. */
@@ -492,6 +703,22 @@ class AiAssistHost(
    */
   internal fun callerGone(requestId: String) {
     val s = synchronized(lock) { sessions[requestId] } ?: return
+    callerGone(requestId, s.caller.packageName)
+  }
+
+  /**
+   * R38 · P-31a · L'app [packageName] e' morta (il canale di ritorno della richiesta [requestId]). Se la richiesta e'
+   * dell'ospite (una domanda, una dettatura) vale quello che c'era; altrimenti e' di un pezzo, che riceve la notizia
+   * ([AiAssistHostPart.callerGone]). In tutti e due i casi le immagini trovate dell'app se ne vanno (si rifanno), mentre
+   * le modifiche e le trascrizioni restano ([AiAssistResultRegistry.callerGone]).
+   */
+  internal fun callerGone(requestId: String, packageName: String) {
+    results?.callerGone(packageName)
+    val s = synchronized(lock) { sessions[requestId] }
+    if (s == null) {
+      parts.forEach { runCatching { it.callerGone(packageName, requestId) } }
+      return
+    }
     synchronized(lock) { s.listener = null }
     if (s.chatId != null) { note("chiamante sparito: la chat continua"); return }
     // F8.64: una dettatura presa continua (si riprende con dictate_status); la fermano solo l'annullamento, la revoca, il tempo.
@@ -2404,6 +2631,12 @@ class AiAssistHost(
   }
 
   private companion object {
+    /** R38 · P-31a · I metodi dell'ospite e della memoria: un pezzo non li puo' prendere. */
+    val CoreMethods: Set<String> = setOf(
+      AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.METHOD_SCOPE, AiAssistProtocol.METHOD_ASK, AiAssistProtocol.METHOD_POLL,
+      AiAssistProtocol.METHOD_CANCEL, AiAssistProtocol.METHOD_CHAT, AiAssistProtocol.METHOD_IMPORT, AiAssistProtocol.METHOD_DICTATE,
+      AiAssistProtocol.METHOD_DICTATE_STATUS, AiAssistProtocol.METHOD_DICTATE_CANCEL, AiAssistProtocol.METHOD_RESULT_RELEASE,
+    ) + dev.antigravity.fluidengine.ai.memory.AiMemoryProtocol.Methods
     const val MaxLineChars = 160
     const val DayMillis = 24L * 60L * 60L * 1000L
 

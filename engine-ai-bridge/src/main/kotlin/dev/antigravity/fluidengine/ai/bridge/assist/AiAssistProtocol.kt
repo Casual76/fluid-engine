@@ -39,6 +39,13 @@ import kotlinx.serialization.json.put
  * [AiAssistDictationCapabilities.Version]: i metodi [METHOD_DICTATE], [METHOD_DICTATE_STATUS], [METHOD_DICTATE_CANCEL]
  * (il formato: `AiAssistDictationProtocol`). Un ospite la offre solo col 5; senza, il cliente non crea l'indirizzo
  * dell'audio e non manda niente.
+ *
+ * **R38 · P-31a · la tabella delle capacita'** ([AiAssistFeature], [AiAssistFeatures]): **il protocollo resta il 5**, e
+ * ogni aggiunta e' una capacita' negoziata col suo blocco `{"version": n}`, come `assist_dictate`. L'ospite la offre solo
+ * col 5 e `assist_history` (i pezzi dell'ospite, `AiAssistHostPart`); il cliente la usa solo se ne conosce la versione.
+ * Un ospite di prima non la offre (il cliente non manda niente di nuovo), un cliente di prima non la chiede (l'ospite non
+ * aggiunge niente alla risposta). [METHOD_RESULT_RELEASE] non ha una capacita' sua: esiste quando ne e' concordata
+ * almeno una che porta risultati ([AiAssistFeature.results], rilievo R-13).
  */
 internal object AiAssistProtocol {
   /** Il protocollo delle domande di testo (F9.1). */
@@ -111,6 +118,12 @@ internal object AiAssistProtocol {
   /** F8.64: l'annullamento di una dettatura, anche prima che PampAI l'abbia presa. */
   const val METHOD_DICTATE_CANCEL = "dictate_cancel"
 
+  /**
+   * R38 · P-31a: `{"ids": [...]}` toglie il permesso e cancella i risultati dell'app (`<pampai>.ai.result`). Si puo'
+   * ripetere. Solo con una capacita' concordata che porta risultati ([Agreement.results]).
+   */
+  const val METHOD_RESULT_RELEASE = "result_release"
+
   const val KEY_JSON = "json"
   const val KEY_CALLBACK = "callback"
   const val KEY_TOKEN = "token"
@@ -155,10 +168,13 @@ internal object AiAssistProtocol {
 
   // ── negoziazione ──────────────────────────────────────────────────────────────────────────────────────────
 
-  /** F8.63: il cliente chiede `[5, 4, 3]` e le quattro capacita'. */
-  fun negotiationRequest(): JsonObject = buildJsonObject {
+  /**
+   * F8.63: il cliente chiede `[5, 4, 3]` e le quattro capacita'. R38 · P-31a: e quelle della tabella che conosce
+   * ([features], di serie [AiAssistFeatures.Known]).
+   */
+  fun negotiationRequest(features: Collection<AiAssistFeature> = AiAssistFeatures.Known): JsonObject = buildJsonObject {
     put("versions", buildJsonArray { add(JsonPrimitive(PROTOCOL_HISTORY)); add(JsonPrimitive(PROTOCOL_FILES)); add(JsonPrimitive(PROTOCOL)) })
-    put("capabilities", buildJsonArray { CAPABILITIES_ALL.forEach { add(JsonPrimitive(it)) } })
+    put("capabilities", buildJsonArray { (CAPABILITIES_ALL + features.map { it.capability }).forEach { add(JsonPrimitive(it)) } })
   }
 
   /** Un cliente di F9.13: chiede `[4, 3]` e le tre capacita'. Per le prove della compatibilita'. */
@@ -197,6 +213,21 @@ internal object AiAssistProtocol {
     dictation: Boolean,
     untrusted: Boolean,
     imports: Boolean,
+  ): JsonObject = negotiate(request, files, history, dictation, untrusted, imports, features = emptyList())
+
+  /**
+   * R38 · P-31a: come la forma di prima, e in piu' le capacita' della tabella che l'ospite sa ([features]): offerte solo
+   * col 5 e [history], ognuna col suo blocco `{"version": n}` se il cliente l'ha chiesta. Senza capacita' nuove, la
+   * risposta e' quella di prima byte per byte.
+   */
+  fun negotiate(
+    request: JsonObject?,
+    files: Boolean,
+    history: Boolean,
+    dictation: Boolean,
+    untrusted: Boolean,
+    imports: Boolean,
+    features: Collection<AiAssistFeature>,
   ): JsonObject = buildJsonObject {
     val versions = (request?.get("versions") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
     val mine = buildList {
@@ -218,12 +249,15 @@ internal object AiAssistProtocol {
         if (files && version >= PROTOCOL_FILES) add(CAP_FILES)
         if (history && version >= PROTOCOL_HISTORY) add(CAP_HISTORY)
         if (history && dictation && version >= PROTOCOL_HISTORY) add(CAP_DICTATE)
+        // R38 · P-31a: la tabella delle capacita' nuove, solo col 5 e `assist_history`.
+        if (history && version >= PROTOCOL_HISTORY) features.forEach { add(it.capability) }
       }
       val agreed = offered.intersect(requested)
       put("capabilities", buildJsonArray { agreed.forEach { add(JsonPrimitive(it)) } })
       if (CAP_FILES in agreed) put("files", buildJsonObject { put("version", AiAssistFileCapabilities.Version) })
       if (CAP_DICTATE in agreed) put("dictate", buildJsonObject { put("version", AiAssistDictationCapabilities.Version) })
       if (CAP_IMPORT in agreed) put("import", buildJsonObject { put("version", AiAssistImportProtocol.Version) })
+      features.filter { it.capability in agreed }.forEach { f -> put(f.block, buildJsonObject { put("version", f.version) }) }
     }
   }
 
@@ -231,7 +265,23 @@ internal object AiAssistProtocol {
    * Cosa si e' concordato: il protocollo, le capacita' e la versione del blocco dei file (null se non c'e'). F8.64: e
    * quella del blocco della dettatura ([dictateVersion]).
    */
-  data class Agreement(val protocol: Int, val capabilities: Set<String>, val filesVersion: Int?, val dictateVersion: Int? = null) {
+  data class Agreement(
+    val protocol: Int,
+    val capabilities: Set<String>,
+    val filesVersion: Int?,
+    val dictateVersion: Int? = null,
+    /** R38 · P-31a: le capacita' della tabella concordate **con una versione che il cliente conosce** (nome → versione). */
+    val features: Map<String, Int> = emptyMap(),
+    /** R38 · P-31a: di quelle, le capacita' che portano risultati ([AiAssistFeature.results]). */
+    val resultFeatures: Set<String> = emptySet(),
+  ) {
+    /** R38 · P-31a: [feature] si puo' usare: il 5 con `assist_history`, la capacita' concordata, il blocco conosciuto. */
+    fun has(feature: AiAssistFeature): Boolean = history && feature.capability in features
+
+    /** R38 · P-31a: c'e' almeno una capacita' concordata che porta risultati: si puo' mandare `result_release` (R-13). */
+    val results: Boolean
+      get() = history && features.keys.any { it in resultFeatures }
+
     /** Si possono mandare file e chat: la 4, `assist_files` e una `files.version` conosciuta (§ 3). */
     val files: Boolean
       get() = protocol >= PROTOCOL_FILES && CAP_FILES in capabilities && filesVersion != null && filesVersion in AiAssistFileCapabilities.KnownVersions
@@ -264,8 +314,12 @@ internal object AiAssistProtocol {
       }
   }
 
-  /** Il cliente legge la negoziazione: null se l'ospite non parla l'assistenza (la 3, la 4 o il 5 con `assist`). */
-  fun agreement(response: JsonObject?): Agreement? {
+  /**
+   * Il cliente legge la negoziazione: null se l'ospite non parla l'assistenza (la 3, la 4 o il 5 con `assist`). R38 ·
+   * P-31a: delle capacita' della tabella ([features]) tiene solo quelle concordate col blocco di una versione conosciuta;
+   * una versione sconosciuta vale come capacita' assente.
+   */
+  fun agreement(response: JsonObject?, features: Collection<AiAssistFeature> = AiAssistFeatures.Known): Agreement? {
     if (response == null || response["error"] != null) return null
     val protocol = response["protocol"].long()?.toInt() ?: return null
     if (protocol != PROTOCOL && protocol != PROTOCOL_FILES && protocol != PROTOCOL_HISTORY) return null
@@ -273,7 +327,15 @@ internal object AiAssistProtocol {
     if (CAP_ASSIST !in caps) return null
     val filesVersion = (response["files"] as? JsonObject)?.get("version").long()?.toInt()
     val dictateVersion = (response["dictate"] as? JsonObject)?.get("version").long()?.toInt()
-    return Agreement(protocol, caps, filesVersion, dictateVersion)
+    val agreed = features.filter { f -> f.capability in caps }.mapNotNull { f ->
+      val v = (response[f.block] as? JsonObject)?.get("version").long()?.toInt()
+      if (v != null && v in f.knownVersions) f to v else null
+    }
+    return Agreement(
+      protocol, caps, filesVersion, dictateVersion,
+      features = agreed.associate { (f, v) -> f.capability to v },
+      resultFeatures = agreed.filter { it.first.results }.mapTo(HashSet()) { it.first.capability },
+    )
   }
 
   /** Il cliente legge la negoziazione: l'ospite parla l'assistenza? */
@@ -365,7 +427,7 @@ internal object AiAssistProtocol {
     )
   }
 
-  fun statusOf(response: JsonObject?, hostPackage: String?, agreement: Agreement? = null): AiAssistStatus {
+  fun statusOf(response: JsonObject?, hostPackage: String?, agreement: Agreement? = null, features: Collection<AiAssistFeature> = AiAssistFeatures.Known): AiAssistStatus {
     response ?: return AiAssistStatus(false, error = AiAssistError(AiAssistError.Failed), hostPackage = hostPackage, protocol = agreement?.protocol)
     errorOf(response)?.let { return AiAssistStatus(false, error = it, hostPackage = hostPackage, protocol = agreement?.protocol) }
     val ready = response["ready"].bool() ?: false
@@ -388,7 +450,21 @@ internal object AiAssistProtocol {
       history = agreement?.history == true && response["history"].bool() == true,
       chats = agreement?.history == true && response["chats"].bool() == true,
       dictation = if (agreement?.dictate == true) AiAssistDictationProtocol.capabilitiesOf(response["dictate"] as? JsonObject) else null,
+      blocks = blocksOf(response, agreement, features),
     )
+  }
+
+  /**
+   * R38 · P-31a · I blocchi delle capacita' della tabella in `assist_scope`: solo quelle concordate ([Agreement.has]), col
+   * blocco di una versione conosciuta. Un blocco storto si scarta.
+   */
+  fun blocksOf(response: JsonObject, agreement: Agreement?, features: Collection<AiAssistFeature>): Map<String, AiAssistCapabilityBlock> {
+    agreement ?: return emptyMap()
+    return features.filter { agreement.has(it) }.mapNotNull { f ->
+      val block = response[f.block] as? JsonObject ?: return@mapNotNull null
+      val version = block["version"].long()?.toInt()?.takeIf { it in f.knownVersions } ?: return@mapNotNull null
+      f.block to AiAssistCapabilityBlock(f.block, version, block["ready"].bool() ?: false, block["reason"].str()?.take(MaxReasonChars), block)
+    }.toMap()
   }
 
   // ── assist_ask ────────────────────────────────────────────────────────────────────────────────────────────
@@ -753,12 +829,11 @@ internal object AiAssistProtocol {
     )
   }
 
-  /** I sì che mancano: solo quelli conosciuti. */
+  /** I sì che mancano: solo quelli conosciuti. R38 · P-31c: anche i bisogni nuovi ([AiAssistConsentNeeds.Extended]). */
   fun needsOf(array: JsonArray?): Set<String> =
     array.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
       .filterTo(LinkedHashSet()) {
-        it == AiAssistError.NeedsApp || it == AiAssistError.NeedsPage || it == AiAssistError.NeedsFile || it == AiAssistError.NeedsHistory ||
-          it == AiAssistError.NeedsDictate || it == AiAssistError.NeedsUntrusted
+        AiAssistConsentNeeds.known(it) || it == AiAssistError.NeedsHistory || it == AiAssistError.NeedsDictate || it == AiAssistError.NeedsUntrusted
       }
 
   // ── gli eventi ────────────────────────────────────────────────────────────────────────────────────────────
@@ -800,6 +875,36 @@ internal object AiAssistProtocol {
   internal fun JsonElement?.long(): Long? = (this as? JsonPrimitive)?.let { it.longOrNull ?: it.content.toDoubleOrNull()?.toLong() }
 
   internal fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
+}
+
+/**
+ * R38 · P-31a · **Una riga della tabella delle capacita'** del protocollo 5 (il punto d'aggancio dei pacchetti dopo):
+ *
+ * - [capability] il nome negoziato (`assist_image_edit`, `assist_transcribe`, `assist_images`, `assist_web`,
+ *   `assist_correct`, `assist_dictate_chunks`, …);
+ * - [block] la chiave del blocco nella risposta di `negotiate` (`imageEdit`, `transcribe`, …) con `{"version": [version]}`;
+ * - [knownVersions] le versioni del blocco che il cliente sa usare: con un'altra, la capacita' vale assente;
+ * - [needs] il bisogno di `needs_update` quando manca (`image_edit`, `transcribe`, …): «Aggiorna PampAI»;
+ * - [results] la capacita' consegna file col provider dei risultati: con lei esiste `result_release` (R-13).
+ *
+ * Il cliente la conosce se sta in [AiAssistFeatures.Known]; l'ospite la offre se ha il suo pezzo (`AiAssistHostPart`).
+ */
+internal data class AiAssistFeature(
+  val capability: String,
+  val block: String,
+  val version: Int,
+  val knownVersions: Set<Int>,
+  val needs: String,
+  val results: Boolean = false,
+)
+
+/**
+ * R38 · P-31a · Le capacita' della tabella che questo engine conosce dalla parte del cliente. Vuota in P-31a: la riempiono
+ * i pacchetti dopo, una riga ciascuno (P-32 `assist_image_edit`, P-36a `assist_transcribe`, P-40 `assist_correct`, P-35
+ * `assist_images` e `assist_web`, P-39 `assist_dictate_chunks`), senza toccare `negotiate` ne' [AiAssistProtocol.Agreement].
+ */
+internal object AiAssistFeatures {
+  val Known: List<AiAssistFeature> = emptyList()
 }
 
 /**

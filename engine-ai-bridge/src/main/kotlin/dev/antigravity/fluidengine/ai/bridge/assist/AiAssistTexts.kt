@@ -42,13 +42,17 @@ object AiAssistTexts {
         AiAssistError.NeedsHistory in error.needs -> if (en) "To use Aria from this app, PampAI needs an update" else "Per usare Aria da quest'app, PampAI va aggiornata"
         // F8.64: PampAI parla il 5 ma non sa la dettatura (`assist_dictate`).
         AiAssistError.NeedsDictate in error.needs -> if (en) "To dictate with Aria, PampAI needs an update" else "Per dettare con Aria, PampAI va aggiornata"
-        else -> if (en) "PampAI needs an update" else "PampAI va aggiornata"
+        // R38 · P-31c: una capacita' nuova che PampAI non sa ancora.
+        else -> AiAssistConsentNeeds.Extended.firstOrNull { it in error.needs }?.let { AiAssistConsentNeeds.updateText(it, en) }
+          ?: if (en) "PampAI needs an update" else "PampAI va aggiornata"
       }
       AiAssistError.NotAuthorized -> if (en) "Aria isn't authorized for this app" else "Aria non è autorizzata per quest'app"
       AiAssistError.ConsentRequired -> when {
         AiAssistError.NeedsApp in error.needs -> if (en) "Using Aria from this app needs your OK" else "Per usare Aria da quest'app serve il tuo sì"
         AiAssistError.NeedsFile in error.needs -> if (en) "Sending the file to Aria needs your OK" else "Per mandare il file ad Aria serve il tuo sì"
-        else -> if (en) "Sending this page to Aria needs your OK" else "Per mandare la pagina ad Aria serve il tuo sì"
+        // R38 · P-31c: i sì nuovi, uno per bisogno.
+        else -> AiAssistConsentNeeds.Extended.firstOrNull { it in error.needs }?.let { AiAssistConsentNeeds.consentText(it, en) }
+          ?: if (en) "Sending this page to Aria needs your OK" else "Per mandare la pagina ad Aria serve il tuo sì"
       }
       // ── F9.13 · i file: i numeri vengono dall'errore (cioe' dalle capacita' annunciate), mai scritti a mano. ──
       AiAssistError.FileUnsupported -> if (en) "Aria can't read this type of file" else "Aria non può leggere questo tipo di file"
@@ -63,7 +67,17 @@ object AiAssistTexts {
       AiAssistError.FileNoReader -> if (en) "The model chosen in PampAI doesn't look at photos" else "Il modello scelto in PampAI non guarda le foto"
       AiAssistError.FileNoText -> if (en) "The PDF has no text to read with the chosen model" else "Il PDF non ha testo da leggere con il modello scelto"
       AiAssistError.FileUnreadable -> if (en) "Aria couldn't open the file" else "Aria non è riuscita ad aprire il file"
-      AiAssistError.FileChanged -> if (en) "The file changed while you were sending it: try again" else "Il file è cambiato mentre lo mandavi: riprova"
+      AiAssistError.FileChanged -> when (error.reason) {
+        // R38 · P-31a: l'impronta di un risultato di PampAI non torna (letto dall'app).
+        AiAssistError.ReasonResult -> if (en) "Aria's result arrived damaged: try again" else "Il risultato di Aria è arrivato rovinato: riprova"
+        else -> if (en) "The file changed while you were sending it: try again" else "Il file è cambiato mentre lo mandavi: riprova"
+      }
+      // ── R38 · P-31a · i risultati ──
+      AiAssistError.ResultGone -> if (en) "The result is no longer in PampAI: ask for it again" else "Il risultato non c'è più in PampAI: chiedilo di nuovo"
+      AiAssistError.NoSpace -> error.maxBytes?.takeIf { it > 0 }?.let { b ->
+        if (en) "Free up ${megabytes(b)} MB and try again" else "Libera ${megabytes(b)} MB e riprova"
+      } ?: if (en) "There's no room left in PampAI for Aria's results: try again later" else "In PampAI non c'è più posto per i risultati di Aria: riprova più tardi"
+      AiAssistError.QueueFull -> if (en) "Wait for another transcription to finish" else "Aspetta che finisca un'altra trascrizione"
       AiAssistError.FileExpired -> if (en) "The file is no longer in PampAI: send it again with your question" else "Il file non è più in PampAI: rimandalo con la domanda"
       AiAssistError.ChatNotFound -> if (en) "The conversation is no longer in PampAI" else "La conversazione non c'è più in PampAI"
       AiAssistError.FileSensitive -> if (en) "Aria doesn't read files in the secure folder" else "Aria non legge i file della cartella sicura"
@@ -236,6 +250,9 @@ object AiAssistTexts {
       else -> if (en) "Open PampAI" else "Apri PampAI"
     }
   }
+
+  /** R38 · P-31a · I MB interi da liberare, arrotondati in su (1 MB = 1024 × 1024 byte). */
+  internal fun megabytes(bytes: Long): Long = (bytes + 1024L * 1024L - 1) / (1024L * 1024L)
 
   /** «120.000» («120,000» in inglese). */
   internal fun number(n: Int, en: Boolean): String = String.format(if (en) java.util.Locale.ENGLISH else java.util.Locale.ITALIAN, "%,d", n)

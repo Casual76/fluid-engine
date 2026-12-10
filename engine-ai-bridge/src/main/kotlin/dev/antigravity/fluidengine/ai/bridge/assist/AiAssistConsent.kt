@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.os.Bundle
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 
 /**
@@ -37,6 +38,39 @@ interface AiAssistConsentStore {
   fun setFileConsent(packageName: String, consent: AiAssistConsentState) {
     throw UnsupportedOperationException("questo registro non tiene il sì per i file (F9.13)")
   }
+
+  /**
+   * R38 · P-31c · I bisogni che questo registro sa tenere: di serie solo `app`, `page` e `file`, come un registro scritto
+   * prima della R38. Il foglio del sì non chiede un bisogno che il registro non sa tenere (niente foglio riaperto
+   * all'infinito), e «App che usano PampAI» non ne mostra la riga. I due registri dell'engine li tengono tutti.
+   */
+  fun supportsNeed(need: String): Boolean = need in AiAssistConsentNeeds.Legacy
+
+  /**
+   * R38 · P-31c · Il sì di [packageName] per [need] ([AiAssistConsentNeeds]): `app`, `page` e `file` passano dai metodi di
+   * sempre. Per un bisogno che il registro non sa tenere ([supportsNeed]) la risposta e' **«non concesso»**
+   * ([AiAssistConsentState.Denied], fail-closed): niente parte, e niente si chiede.
+   */
+  fun needConsent(packageName: String, need: String): AiAssistConsentState = when (need) {
+    AiAssistError.NeedsApp -> appConsent(packageName)
+    AiAssistError.NeedsPage -> pageConsent(packageName)
+    AiAssistError.NeedsFile -> fileConsent(packageName)
+    else -> AiAssistConsentState.Denied
+  }
+
+  /**
+   * R38 · P-31c · Scrive il sì per [need]. Un bisogno che il registro non sa tenere ([supportsNeed]) non si scrive e **non
+   * lancia**: resta «non concesso». (La forma di prima `setFileConsent` di un registro che non tiene i file lancia ancora,
+   * come nella R37.)
+   */
+  fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
+    when (need) {
+      AiAssistError.NeedsApp -> setAppConsent(packageName, consent)
+      AiAssistError.NeedsPage -> setPageConsent(packageName, consent)
+      AiAssistError.NeedsFile -> setFileConsent(packageName, consent)
+      else -> Unit
+    }
+  }
 }
 
 /** Il registro in memoria: per le prove e per un ospite che non deve ricordare. */
@@ -45,14 +79,37 @@ class InMemoryAiAssistConsentStore : AiAssistConsentStore {
   private val pages = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
   private val files = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
 
+  /** R38 · P-31c: i sì nuovi, per «bisogno|pacchetto». */
+  private val needs = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
+
   override fun appConsent(packageName: String): AiAssistConsentState = apps[packageName] ?: AiAssistConsentState.NotAsked
   override fun setAppConsent(packageName: String, consent: AiAssistConsentState) { apps[packageName] = consent }
   override fun pageConsent(packageName: String): AiAssistConsentState = pages[packageName] ?: AiAssistConsentState.NotAsked
   override fun setPageConsent(packageName: String, consent: AiAssistConsentState) { pages[packageName] = consent }
   override fun fileConsent(packageName: String): AiAssistConsentState = files[packageName] ?: AiAssistConsentState.NotAsked
   override fun setFileConsent(packageName: String, consent: AiAssistConsentState) { files[packageName] = consent }
-  override fun forget(packageName: String) { apps.remove(packageName); pages.remove(packageName); files.remove(packageName) }
-  override fun known(): Set<String> = apps.keys + pages.keys + files.keys
+
+  override fun supportsNeed(need: String): Boolean = AiAssistConsentNeeds.known(need)
+
+  override fun needConsent(packageName: String, need: String): AiAssistConsentState = when {
+    need in AiAssistConsentNeeds.Legacy -> super.needConsent(packageName, need)
+    !supportsNeed(need) -> AiAssistConsentState.Denied
+    else -> needs["$need|$packageName"] ?: AiAssistConsentState.NotAsked
+  }
+
+  override fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
+    when {
+      need in AiAssistConsentNeeds.Legacy -> super.setNeedConsent(packageName, need, consent)
+      supportsNeed(need) -> needs["$need|$packageName"] = consent
+    }
+  }
+
+  override fun forget(packageName: String) {
+    apps.remove(packageName); pages.remove(packageName); files.remove(packageName)
+    needs.keys.removeAll { it.substringAfter('|') == packageName }
+  }
+
+  override fun known(): Set<String> = apps.keys + pages.keys + files.keys + needs.keys.map { it.substringAfter('|') }
 }
 
 /**
@@ -68,20 +125,45 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
   override fun setPageConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(PAGE + packageName, AiAssistProtocol.consentId(consent)).apply() }
   override fun fileConsent(packageName: String): AiAssistConsentState = AiAssistProtocol.consentOf(prefs.getString(FILE + packageName, null))
   override fun setFileConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(FILE + packageName, AiAssistProtocol.consentId(consent)).apply() }
-  override fun forget(packageName: String) { prefs.edit().remove(APP + packageName).remove(PAGE + packageName).remove(FILE + packageName).apply() }
+  // R38 · P-31c: i sì nuovi con la chiave «need:<bisogno>:<pacchetto>»; app, pagina e file restano dove erano.
+  override fun supportsNeed(need: String): Boolean = AiAssistConsentNeeds.known(need)
+
+  override fun needConsent(packageName: String, need: String): AiAssistConsentState = when {
+    need in AiAssistConsentNeeds.Legacy -> super.needConsent(packageName, need)
+    !supportsNeed(need) -> AiAssistConsentState.Denied
+    else -> AiAssistProtocol.consentOf(prefs.getString(needKey(need, packageName), null))
+  }
+
+  override fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
+    when {
+      need in AiAssistConsentNeeds.Legacy -> super.setNeedConsent(packageName, need, consent)
+      supportsNeed(need) -> prefs.edit().putString(needKey(need, packageName), AiAssistProtocol.consentId(consent)).apply()
+    }
+  }
+
+  override fun forget(packageName: String) {
+    val edit = prefs.edit().remove(APP + packageName).remove(PAGE + packageName).remove(FILE + packageName)
+    prefs.all.keys.filter { it.startsWith(NEED) && it.substringAfter(NEED).substringAfter(':') == packageName }.forEach { edit.remove(it) }
+    edit.apply()
+  }
+
   override fun known(): Set<String> = prefs.all.keys.mapNotNull { key ->
     when {
       key.startsWith(APP) -> key.removePrefix(APP)
       key.startsWith(PAGE) -> key.removePrefix(PAGE)
       key.startsWith(FILE) -> key.removePrefix(FILE)
+      key.startsWith(NEED) -> key.removePrefix(NEED).substringAfter(':')
       else -> null
     }
   }.toSet()
+
+  private fun needKey(need: String, packageName: String) = "$NEED$need:$packageName"
 
   private companion object {
     const val APP = "app:"
     const val PAGE = "page:"
     const val FILE = "file:"
+    const val NEED = "need:"
   }
 }
 
@@ -89,7 +171,34 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
  * Cio' che l'utente ha scelto nel foglio di PampAI, come lo legge l'app ([AiAssistConsent.resultOf]). F9.13: [file],
  * il sì per i file («non chiesto» da un PampAI di prima).
  */
-data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked)
+data class AiAssistConsentAnswer(
+  val app: AiAssistConsentState,
+  val page: AiAssistConsentState,
+  val file: AiAssistConsentState = AiAssistConsentState.NotAsked,
+  /**
+   * R38 · P-31c: le risposte per i bisogni nuovi chiesti con `consentIntent(needs)` ([AiAssistConsentNeeds.Extended]).
+   * Vuota da una PampAI di prima: allora quei bisogni valgono «non chiesto» ([state]).
+   */
+  val needs: Map<String, AiAssistConsentState> = emptyMap(),
+) {
+  /** La firma della R37, senza [needs]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(app: AiAssistConsentState, page: AiAssistConsentState, file: AiAssistConsentState = AiAssistConsentState.NotAsked) :
+    this(app, page, file, emptyMap())
+
+  /** La `copy` della R37, senza [needs] (che restano quelli di questa risposta). */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(app: AiAssistConsentState = this.app, page: AiAssistConsentState = this.page, file: AiAssistConsentState = this.file): AiAssistConsentAnswer =
+    AiAssistConsentAnswer(app, page, file, needs)
+
+  /** R38 · P-31c · La risposta per [need], uno qualunque di [AiAssistConsentNeeds.All]. */
+  fun state(need: String): AiAssistConsentState = when (need) {
+    AiAssistError.NeedsApp -> app
+    AiAssistError.NeedsPage -> page
+    AiAssistError.NeedsFile -> file
+    else -> needs[need] ?: AiAssistConsentState.NotAsked
+  }
+}
 
 /**
  * Le domande del consenso, nell'Activity di PampAI (come i luoghi dell'Account Pampa, F10.8). La domanda e' di PampAI,
@@ -110,8 +219,28 @@ data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssi
  */
 class AiAssistConsent(private val host: AiAssistHost) {
 
-  /** Un tasto del foglio: cosa vuol dire per l'app, per la pagina e (F9.13) per i file. */
-  data class Choice(val label: String, val allowApp: Boolean, val allowPage: Boolean, val allowFile: Boolean = false)
+  /**
+   * Un tasto del foglio: cosa vuol dire per l'app, per la pagina e (F9.13) per i file. R38 · P-31c: [allows] e' l'insieme
+   * dei sì che il tasto da' ([AiAssistConsentNeeds.All]); di serie quello dei tre flag di prima. La risposta scrive solo i
+   * bisogni che il foglio ha chiesto: un tasto che consente di piu' non allarga niente.
+   */
+  data class Choice(
+    val label: String,
+    val allowApp: Boolean,
+    val allowPage: Boolean,
+    val allowFile: Boolean = false,
+    val allows: Set<String> = legacyAllows(allowApp, allowPage, allowFile),
+  ) {
+    /** La firma della R37, senza [allows]: mantenuta per la compatibilita' binaria. */
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    constructor(label: String, allowApp: Boolean, allowPage: Boolean, allowFile: Boolean = false) :
+      this(label, allowApp, allowPage, allowFile, legacyAllows(allowApp, allowPage, allowFile))
+
+    /** La `copy` della R37: i tre flag nuovi cambiano anche [allows], i bisogni nuovi restano quelli di questo tasto. */
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    fun copy(label: String = this.label, allowApp: Boolean = this.allowApp, allowPage: Boolean = this.allowPage, allowFile: Boolean = this.allowFile): Choice =
+      Choice(label, allowApp, allowPage, allowFile, allows - AiAssistConsentNeeds.Legacy.toSet() + legacyAllows(allowApp, allowPage, allowFile))
+  }
 
   sealed interface Step {
     /**
@@ -136,7 +265,57 @@ class AiAssistConsent(private val host: AiAssistHost) {
        * trascritto) e le regole di conservazione del servizio.
        */
       val dictation: Boolean = false,
+      /**
+       * R38 · P-31c: i bisogni nuovi da chiedere in questo foglio ([AiAssistConsentNeeds.Extended]), gia' filtrati sugli
+       * ambiti dell'app nella tabella di PampAI. Vuoto: il foglio di prima, con le domande di prima parola per parola.
+       */
+      val needs: Set<String> = emptySet(),
+      /**
+       * R38 · P-31c: quelli di [needs] che il foglio mostra come un interruttore dentro «Consenti» (la galleria della
+       * tastiera, E6). Spento, PampAI risponde con [answer] passando i sì di [Choice.allows] senza quel bisogno.
+       */
+      val optional: Set<String> = emptySet(),
+      /**
+       * R38 · P-31c: tutti i bisogni nuovi della richiesta che l'app puo' avere (col loro ambito), anche quelli gia' decisi o
+       * che il registro non sa tenere: la risposta ([AiAssistConsent.answer]) ne da' lo stato all'app.
+       */
+      val requested: Set<String> = needs,
     ) : Step {
+      /** La firma della R37, senza [needs] e [optional]: mantenuta per la compatibilita' binaria. */
+      @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+      constructor(
+        packageName: String,
+        appName: String,
+        askApp: Boolean,
+        askPage: Boolean,
+        askFile: Boolean = false,
+        keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays,
+        history: Boolean = false,
+        dictation: Boolean = false,
+      ) : this(packageName, appName, askApp, askPage, askFile, keepDays, history, dictation, emptySet(), emptySet(), emptySet())
+
+      /** La `copy` della R37: [needs] e [optional] restano quelli di questo foglio. */
+      @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+      fun copy(
+        packageName: String = this.packageName,
+        appName: String = this.appName,
+        askApp: Boolean = this.askApp,
+        askPage: Boolean = this.askPage,
+        askFile: Boolean = this.askFile,
+        keepDays: Int = this.keepDays,
+        history: Boolean = this.history,
+        dictation: Boolean = this.dictation,
+      ): Ask = Ask(packageName, appName, askApp, askPage, askFile, keepDays, history, dictation, needs, optional, requested)
+
+      /** R38 · P-31c · Tutti i sì che questo foglio chiede, quelli di prima compresi. */
+      val asked: Set<String>
+        get() = buildSet {
+          if (askApp) add(AiAssistError.NeedsApp)
+          if (askPage) add(AiAssistError.NeedsPage)
+          if (askFile) add(AiAssistError.NeedsFile)
+          addAll(needs)
+        }
+
       /**
        * La domanda nella lingua del processo ([FluidLanguage.current]): l'italiano su un telefono in italiano, l'inglese
        * negli altri casi (F8.70; prima era sempre italiana). Per una lingua data, [question] con la lingua.
@@ -144,8 +323,58 @@ class AiAssistConsent(private val host: AiAssistHost) {
       val question: String
         get() = question(FluidLanguage.current)
 
-      /** F8.70 · La domanda in [language]: l'italiano di sempre, o l'inglese. */
-      fun question(language: FluidLanguage): String = if (language == FluidLanguage.Italian) italianQuestion() else englishQuestion()
+      /**
+       * F8.70 · La domanda in [language]: l'italiano di sempre, o l'inglese. R38 · P-31c: con dei bisogni nuovi ([needs]) la
+       * domanda si compone frase per frase ([AiAssistConsentNeeds]); senza, e' quella di prima, parola per parola.
+       */
+      fun question(language: FluidLanguage): String = when {
+        needs.isNotEmpty() -> composedQuestion(language)
+        language == FluidLanguage.Italian -> italianQuestion()
+        else -> englishQuestion()
+      }
+
+      /** R38 · P-31c · Il foglio unico con i bisogni nuovi: chi chiede, cosa resta, una frase per bisogno, «Consenti?». */
+      private fun composedQuestion(language: FluidLanguage): String {
+        val en = language == FluidLanguage.English
+        val parts = ArrayList<String>()
+        parts += when {
+          askApp && history && dictation -> if (en) {
+            "$appName wants to use Aria. The text you send to Aria, the audio of your dictations and the words you use for " +
+              "dictation go to the AI service chosen in PampAI, with your key, and that service may have its own retention " +
+              "rules. PampAI deletes the audio as soon as it's transcribed. Only your “Ask Aria” chats stay in PampAI."
+          } else {
+            "$appName vuole usare Aria. Il testo che le mandi, l'audio delle dettature e le parole che usi per dettare vanno " +
+              "al servizio di IA scelto in PampAI, con la tua chiave, e quel servizio può avere regole sue di conservazione. " +
+              "PampAI cancella l'audio appena l'ha trascritto. In PampAI restano solo le chat di «Chiedi ad Aria»."
+          }
+          askApp && history -> if (en) {
+            "$appName wants to use Aria. The text you send to Aria goes to the AI service chosen in PampAI, with your key, " +
+              "and that service may have its own retention rules. Only your “Ask Aria” chats stay in PampAI."
+          } else {
+            "$appName vuole usare Aria. Il testo che le mandi va al servizio di IA scelto in PampAI, con la tua chiave, e " +
+              "quel servizio può avere regole sue di conservazione. In PampAI restano solo le chat di «Chiedi ad Aria»."
+          }
+          askApp -> if (en) "$appName wants to use Aria." else "$appName vuole usare Aria."
+          else -> if (en) "$appName wants to use Aria for something more." else "$appName vuole usare Aria per qualcosa in più."
+        }
+        if (askPage) {
+          parts += if (en) "It can send Aria the page you're viewing when you ask something, and the page goes to your AI provider."
+          else "Può mandarle la pagina che hai davanti quando le chiedi qualcosa, e la pagina va al tuo fornitore di IA."
+        }
+        if (askFile) {
+          val days = if (en) "$keepDays ${if (keepDays == 1) "day" else "days"}" else "$keepDays ${if (keepDays == 1) "giorno" else "giorni"}"
+          parts += if (en) {
+            "It can send Aria the file you have open: the file goes to your AI provider, with your key, and in PampAI the chat " +
+              "stays in “From apps” until you remove it, the copy of the file for up to $days after the last question."
+          } else {
+            "Può mandarle il file che hai aperto: il file va al tuo fornitore di IA, con la tua chiave, e in PampAI la chat " +
+              "resta in «Dalle app» finché non la togli, la copia del file fino a $days dopo l'ultima domanda."
+          }
+        }
+        AiAssistConsentNeeds.Extended.filter { it in needs }.forEach { parts += AiAssistConsentNeeds.sentence(it, language) }
+        parts += if (en) "Allow?" else "Consenti?"
+        return parts.joinToString(" ")
+      }
 
       private fun englishQuestion(): String = when {
         askApp && history && dictation -> "$appName wants to use Aria. The text you send to Aria, the audio of your dictations " +
@@ -200,16 +429,47 @@ class AiAssistConsent(private val host: AiAssistHost) {
       fun choices(language: FluidLanguage): List<Choice> {
         val allow = language.pick("Consenti", "Allow")
         val deny = language.pick("Non consentire", "Don't Allow")
+        // R38 · P-31c: i tasti che consentono danno anche i bisogni nuovi del foglio; quello che nega non da' niente.
         return if (askApp && askPage && !askFile) {
-          listOf(Choice(allow, true, true), Choice(language.pick("Senza la pagina", "Without the Page"), true, false), Choice(deny, false, false))
+          listOf(
+            Choice(allow, true, true, allows = legacyAllows(true, true, false) + needs),
+            Choice(language.pick("Senza la pagina", "Without the Page"), true, false, allows = legacyAllows(true, false, false) + needs),
+            Choice(deny, false, false),
+          )
         } else {
-          listOf(Choice(allow, true, true, allowFile = askFile), Choice(deny, false, false))
+          listOf(Choice(allow, true, true, allowFile = askFile, allows = legacyAllows(true, true, askFile) + needs), Choice(deny, false, false))
         }
       }
     }
 
-    /** Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file. */
-    data class Decided(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked) : Step
+    /**
+     * Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file. R38 · P-31c: [needs], le risposte per i
+     * bisogni nuovi chiesti ([AiAssistConsentNeeds.Extended]); vuoto per una richiesta della forma di prima.
+     */
+    data class Decided(
+      val app: AiAssistConsentState,
+      val page: AiAssistConsentState,
+      val file: AiAssistConsentState = AiAssistConsentState.NotAsked,
+      val needs: Map<String, AiAssistConsentState> = emptyMap(),
+    ) : Step {
+      /** La firma della R37, senza [needs]: mantenuta per la compatibilita' binaria. */
+      @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+      constructor(app: AiAssistConsentState, page: AiAssistConsentState, file: AiAssistConsentState = AiAssistConsentState.NotAsked) :
+        this(app, page, file, emptyMap())
+
+      /** La `copy` della R37: [needs] restano quelli di questa decisione. */
+      @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+      fun copy(app: AiAssistConsentState = this.app, page: AiAssistConsentState = this.page, file: AiAssistConsentState = this.file): Decided =
+        Decided(app, page, file, needs)
+
+      /** R38 · P-31c · La risposta per [need], uno qualunque di [AiAssistConsentNeeds.All]. */
+      fun state(need: String): AiAssistConsentState = when (need) {
+        AiAssistError.NeedsApp -> app
+        AiAssistError.NeedsPage -> page
+        AiAssistError.NeedsFile -> file
+        else -> needs[need] ?: AiAssistConsentState.NotAsked
+      }
+    }
 
     /** Non si chiede: chi chiama non si sa o non e' in tabella. */
     data object Refused : Step
@@ -217,26 +477,47 @@ class AiAssistConsent(private val host: AiAssistHost) {
 
   /**
    * Cosa fare per una richiesta di [callingPackage] (dal sistema) che vuole anche la pagina se [withPage]. Un'app gia'
-   * rifiutata non viene richiesta ([Step.Decided] col «no»).
+   * rifiutata non viene richiesta ([Step.Decided] col «no»). R38 · P-31c: e' la forma di prima di [begin] coi bisogni.
    */
-  fun begin(callingPackage: String?, withPage: Boolean = false, withFile: Boolean = false): Step {
+  fun begin(callingPackage: String?, withPage: Boolean = false, withFile: Boolean = false): Step =
+    begin(callingPackage, legacyNeeds(withPage, withFile))
+
+  /**
+   * R38 · P-31c · Cosa fare per una richiesta di [callingPackage] (dal sistema) che vuole i sì di [needs] (dall'Intent:
+   * [needsOf]). Una sola strada per tutti i bisogni:
+   *
+   * - un bisogno sconosciuto, o senza il suo ambito nella tabella di PampAI ([AiAssistConsentNeeds.applies]), si scarta:
+   *   **un'app non allarga il consenso da sola**;
+   * - il sì per l'app si chiede sempre la prima volta, nello stesso foglio (un foglio solo, F9.1b);
+   * - la pagina non va insieme al file (versione 1 dei file), come prima;
+   * - un bisogno gia' deciso (sì o no) non si richiede: il no si ricorda, e si cambia da «App che usano PampAI».
+   */
+  fun begin(callingPackage: String?, needs: Set<String>): Step {
     callingPackage ?: return Step.Refused
     val entry = host.policy.entryFor(callingPackage) ?: return Step.Refused
+    val requested = needs.filterTo(HashSet()) { it != AiAssistError.NeedsApp && AiAssistConsentNeeds.applies(entry, it) }
+    val extended = AiAssistConsentNeeds.Extended.filter { it in requested }
     val app = host.consents.appConsent(callingPackage)
     val page = host.consents.pageConsent(callingPackage)
     val file = host.consents.fileConsent(callingPackage)
-    if (app == AiAssistConsentState.Denied) return Step.Decided(app, page, file)
+    val states = extended.associateWith { host.consents.needConsent(callingPackage, it) }
+    if (app == AiAssistConsentState.Denied) return Step.Decided(app, page, file, states)
     val askApp = app == AiAssistConsentState.NotAsked
     // Nella versione 1 la pagina non va insieme al file: una domanda col file non chiede la pagina.
-    val askFile = withFile && file == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopeFile in entry.scopes
-    val askPage = !askFile && withPage && page == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopePage in entry.scopes
-    return if (askApp || askPage || askFile) {
+    val askFile = AiAssistError.NeedsFile in requested && file == AiAssistConsentState.NotAsked
+    val askPage = !askFile && AiAssistError.NeedsPage in requested && page == AiAssistConsentState.NotAsked
+    // Un bisogno che il registro non sa tenere non si chiede: resterebbe «non concesso» e il foglio tornerebbe all'infinito.
+    val askNeeds = extended.filterTo(LinkedHashSet()) { states[it] == AiAssistConsentState.NotAsked && host.consents.supportsNeed(it) }
+    return if (askApp || askPage || askFile || askNeeds.isNotEmpty()) {
       Step.Ask(
         callingPackage, entry.name, askApp, askPage, askFile, host.fileKeepDays, history = entry.requiresHistory,
         dictation = entry.requiresHistory && AiAssistPolicy.ScopeDictate in entry.scopes,
+        needs = askNeeds,
+        optional = askNeeds.filterTo(LinkedHashSet()) { it in AiAssistConsentNeeds.Optional },
+        requested = extended.toCollection(LinkedHashSet()),
       )
     } else {
-      Step.Decided(app, page, file)
+      Step.Decided(app, page, file, states)
     }
   }
 
@@ -244,13 +525,32 @@ class AiAssistConsent(private val host: AiAssistHost) {
    * La risposta dell'utente a [ask] con [choice]. Con «Non consentire» la prima volta, l'app e' rifiutata e la pagina
    * resta da chiedere (non serve piu'); con «Senza la pagina» l'app puo' chiedere e la pagina e' negata. F9.13: col file,
    * «Non consentire» la prima volta rifiuta l'app; con l'app gia' consentita rifiuta solo i file, e il «no» si ricorda.
+   * R38 · P-31c: e' [answer] coi sì del tasto ([Choice.allows]).
    */
-  fun answer(ask: Step.Ask, choice: Choice): Step.Decided {
-    if (ask.askApp) host.setAppConsent(ask.packageName, if (choice.allowApp) AiAssistConsentState.Allowed else AiAssistConsentState.Denied)
-    val appAllowed = host.consents.appConsent(ask.packageName) == AiAssistConsentState.Allowed
-    if (ask.askPage && appAllowed) host.setPageConsent(ask.packageName, if (choice.allowPage) AiAssistConsentState.Allowed else AiAssistConsentState.Denied)
-    if (ask.askFile && appAllowed) host.setFileConsent(ask.packageName, if (choice.allowFile) AiAssistConsentState.Allowed else AiAssistConsentState.Denied)
-    return Step.Decided(host.consents.appConsent(ask.packageName), host.consents.pageConsent(ask.packageName), host.consents.fileConsent(ask.packageName))
+  fun answer(ask: Step.Ask, choice: Choice): Step.Decided = answer(ask, choice.allows)
+
+  /**
+   * R38 · P-31c · La risposta dell'utente a [ask]: [allowed] sono i sì dati (per esempio quelli di [Choice.allows], meno un
+   * interruttore di [Step.Ask.optional] lasciato spento). Si scrivono **solo** i bisogni che il foglio ha chiesto
+   * ([Step.Ask.asked]); col «no» all'app la prima volta gli altri restano da chiedere. Passa dall'ospite, cosi' un no ferma
+   * subito il lavoro in corso e toglie i risultati di quel bisogno.
+   */
+  fun answer(ask: Step.Ask, allowed: Set<String>): Step.Decided {
+    val pkg = ask.packageName
+    fun state(yes: Boolean) = if (yes) AiAssistConsentState.Allowed else AiAssistConsentState.Denied
+    // R38 · P-31c: ogni sì si rilegge prima di scriverlo. Un foglio rimasto aperto (o due fogli insieme) non cambia una
+    // scelta gia' fatta altrove: il «Non consentire» di un foglio vecchio non blocca l'app che intanto ha detto sì.
+    fun stillOpen(need: String) = host.consents.needConsent(pkg, need) == AiAssistConsentState.NotAsked
+    if (ask.askApp && stillOpen(AiAssistError.NeedsApp)) host.setAppConsent(pkg, state(AiAssistError.NeedsApp in allowed))
+    val appAllowed = host.consents.appConsent(pkg) == AiAssistConsentState.Allowed
+    if (ask.askPage && appAllowed && stillOpen(AiAssistError.NeedsPage)) host.setPageConsent(pkg, state(AiAssistError.NeedsPage in allowed))
+    if (ask.askFile && appAllowed && stillOpen(AiAssistError.NeedsFile)) host.setFileConsent(pkg, state(AiAssistError.NeedsFile in allowed))
+    if (appAllowed) {
+      ask.needs.filter { host.consents.supportsNeed(it) && stillOpen(it) }.forEach { host.setNeedConsent(pkg, it, state(it in allowed)) }
+    }
+    val asked = ask.requested + ask.needs
+    val needs = if (asked.isEmpty()) emptyMap() else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { host.consents.needConsent(pkg, it) }
+    return Step.Decided(host.consents.appConsent(pkg), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
   }
 
   companion object {
@@ -271,6 +571,40 @@ class AiAssistConsent(private val host: AiAssistHost) {
 
     /** F9.13: l'extra del risultato per i file. */
     const val EXTRA_FILE_CONSENT = "dev.antigravity.fluidengine.ai.extra.ASSIST_FILE_CONSENT"
+
+    /**
+     * R38 · P-31c: l'extra della richiesta coi bisogni (`String[]`, [AiAssistConsentNeeds.All]). C'e' solo quando l'app
+     * chiede un bisogno nuovo; la pagina e il file restano anche in [EXTRA_WITH_PAGE] e [EXTRA_WITH_FILE], cosi' una PampAI
+     * di prima chiede quello che sa.
+     */
+    const val EXTRA_NEEDS = "dev.antigravity.fluidengine.ai.extra.ASSIST_NEEDS"
+
+    /** R38 · P-31c: l'extra del risultato per i bisogni nuovi: un `Bundle` bisogno → `allowed`, `denied` o `not_asked`. */
+    const val EXTRA_NEEDS_CONSENT = "dev.antigravity.fluidengine.ai.extra.ASSIST_NEEDS_CONSENT"
+
+    /** I sì dei tre flag della forma di prima. */
+    internal fun legacyAllows(app: Boolean, page: Boolean, file: Boolean): Set<String> = buildSet {
+      if (app) add(AiAssistError.NeedsApp)
+      if (page) add(AiAssistError.NeedsPage)
+      if (file) add(AiAssistError.NeedsFile)
+    }
+
+    /** I bisogni della forma di prima della richiesta (`consentIntent(page, file)`). */
+    internal fun legacyNeeds(page: Boolean, file: Boolean): Set<String> = legacyAllows(app = false, page = page, file = file)
+
+    /**
+     * R38 · P-31c · I bisogni che la richiesta chiede, letti dall'Intent: quelli di [EXTRA_NEEDS] che questo engine conosce,
+     * piu' la pagina e il file degli extra di prima. Il sì per l'app si chiede comunque la prima volta: non serve dirlo.
+     * Cosa si chiede davvero lo decide [begin] con la tabella di PampAI.
+     */
+    fun needsOf(intent: Intent?): Set<String> {
+      intent ?: return emptySet()
+      return buildSet {
+        intent.getStringArrayExtra(EXTRA_NEEDS)?.filterTo(this) { AiAssistConsentNeeds.known(it) && it != AiAssistError.NeedsApp }
+        if (wantsPage(intent)) add(AiAssistError.NeedsPage)
+        if (wantsFile(intent)) add(AiAssistError.NeedsFile)
+      }
+    }
 
     /** E' una richiesta di consenso? */
     fun isRequest(intent: Intent?): Boolean = intent?.action == ACTION
@@ -301,6 +635,12 @@ class AiAssistConsent(private val host: AiAssistHost) {
       .putExtra(EXTRA_APP_CONSENT, AiAssistProtocol.consentId(decided.app))
       .putExtra(EXTRA_CONSENT, AiAssistProtocol.consentId(decided.page))
       .putExtra(EXTRA_FILE_CONSENT, AiAssistProtocol.consentId(decided.file))
+      .also { out ->
+        // R38 · P-31c: i bisogni nuovi, solo se ce ne sono (il risultato della forma di prima resta identico).
+        if (decided.needs.isNotEmpty()) {
+          out.putExtra(EXTRA_NEEDS_CONSENT, Bundle().apply { decided.needs.forEach { (need, state) -> putString(need, AiAssistProtocol.consentId(state)) } })
+        }
+      }
 
     /**
      * La scelta letta dall'app, dal risultato dell'Activity di PampAI (aperta con `AiAssistClient.consentIntent()` e
@@ -311,7 +651,11 @@ class AiAssistConsent(private val host: AiAssistHost) {
       val page = intent.getStringExtra(EXTRA_CONSENT) ?: return null
       val app = intent.getStringExtra(EXTRA_APP_CONSENT)?.let { AiAssistProtocol.consentOf(it) } ?: AiAssistConsentState.Allowed
       val file = AiAssistProtocol.consentOf(intent.getStringExtra(EXTRA_FILE_CONSENT))
-      return AiAssistConsentAnswer(app, AiAssistProtocol.consentOf(page), file)
+      // R38 · P-31c: i bisogni nuovi; da una PampAI di prima non ci sono, e valgono «non chiesto».
+      val needs = intent.getBundleExtra(EXTRA_NEEDS_CONSENT)?.let { b ->
+        AiAssistConsentNeeds.Extended.filter { b.containsKey(it) }.associateWith { AiAssistProtocol.consentOf(b.getString(it)) }
+      }.orEmpty()
+      return AiAssistConsentAnswer(app, AiAssistProtocol.consentOf(page), file, needs)
     }
   }
 }

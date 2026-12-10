@@ -192,6 +192,8 @@ class AiAssistClient internal constructor(
   private val attacher: AiAssistAttacher = AiAssistAttacher { _, _ -> throw IllegalStateException("nessun provider dei file") },
   /** F8.123: l'orologio del tempo massimo dell'app, che si ferma durante un'attesa del sì (le prove passano il loro). */
   private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
+  /** R38 · P-31a: le capacita' della tabella che questo cliente conosce (le prove passano le loro). */
+  private val features: List<AiAssistFeature> = AiAssistFeatures.Known,
 ) {
   constructor(context: Context, config: AiAssistClientConfig = AiAssistClientConfig()) : this(
     config = config,
@@ -237,7 +239,7 @@ class AiAssistClient internal constructor(
         return@withContext AiAssistStatus(false, error = needsHistory(), hostPackage = host.packageName, protocol = agreement.protocol)
       }
       when (val reply = connection.call(AiAssistProtocol.METHOD_SCOPE, AiAssistProtocol.scopeRequest(agreement.usable))) {
-        is AiAssistReply.Ok -> AiAssistProtocol.statusOf(reply.json, host.packageName, agreement)
+        is AiAssistReply.Ok -> AiAssistProtocol.statusOf(reply.json, host.packageName, agreement, features)
         else -> AiAssistStatus(false, error = reply.error(), hostPackage = host.packageName, protocol = agreement.protocol)
       }
     } finally {
@@ -602,6 +604,15 @@ class AiAssistClient internal constructor(
    * Importa fotografie complete di conversazioni. Un filo usa una o piu' chiamate, senza troncare i turni.
    * In caso di interruzione si puo' rimandare lo stesso filo con lo stesso id, anche dopo un riavvio dell'ospite.
    * Per liberare la copia originale, usare solo [AiAssistImportResult.confirmedIds].
+   *
+   * **R38 · FW-16 (2) · un filo importato non si apre con [openChatIntent].** L'esito dice solo lo stato di ogni filo, per
+   * il suo [AiAssistImportThread.externalId] (l'id dell'app): **non** porta il nome segreto di una chat (`chatId`). Il filo
+   * finisce nell'archivio delle conversazioni importate di PampAI (`AiAssistChatImporter`), che non e' il registro delle
+   * chat del ponte; e [openChatIntent] apre solo una chat **del ponte**, pronta e di quest'app, con l'ambito `file` (chat
+   * dei file) o `chat` (chat di testo del 5): PampAI controlla tutto in `AiAssistChatLink.resolve`, e con un id che non e'
+   * una sua chat apre PampAI senza la chat. Un'app che importa i suoi fili (ambito `import`) li ritrova in PampAI, ma il
+   * ponte oggi non ha un modo per aprirne uno da fuori, ne' per creare una chat con un turno gia' fatto senza chiamare il
+   * modello: e' fuori dalla R38 (piano R38, § 4).
    */
   suspend fun importChats(threads: List<AiAssistImportThread>): AiAssistImportResult = withContext(io) {
     if (threads.isEmpty()) return@withContext AiAssistImportResult(emptyList())
@@ -706,18 +717,67 @@ class AiAssistClient internal constructor(
    * (**un foglio solo** per le due domande, F9.1b). Da aprire con `ActivityResultContracts.StartActivityForResult`
    * (solo cosi' PampAI sa dal sistema chi chiede); il risultato si legge con [AiAssistConsent.resultOf]. Null se
    * PampAI non c'e'. Un'app gia' rifiutata non viene richiesta: il foglio si chiude subito col «no». F9.13: con [file],
-   * il sì per mandare il file aperto (il terzo).
+   * il sì per mandare il file aperto (il terzo). R38 · P-31c: e' un involucro di [consentIntent] coi bisogni, e da' lo
+   * stesso Intent della R37.
    */
-  fun consentIntent(page: Boolean = false, file: Boolean = false): Intent? = host()?.let {
-    Intent(AiAssistConsent.ACTION).setPackage(it.packageName)
-      .putExtra(AiAssistConsent.EXTRA_WITH_PAGE, page)
-      .putExtra(AiAssistConsent.EXTRA_WITH_FILE, file)
+  fun consentIntent(page: Boolean = false, file: Boolean = false): Intent? =
+    consentIntent(AiAssistConsent.legacyNeeds(page, file))
+
+  /**
+   * R38 · P-31c · L'Activity di PampAI che chiede i sì di [needs] in **un foglio solo** ([AiAssistConsentNeeds]: `page`,
+   * `file`, `image_edit`, `images`, `web`, `gallery`, `transcribe`, `correct`); il sì per usare PampAI da quest'app si
+   * chiede comunque la prima volta, senza dirlo. Per esempio, dopo `consent_required`: `consentIntent(error.needs)`.
+   *
+   * - Si apre con `StartActivityForResult`; la risposta si legge con [AiAssistConsent.resultOf] e
+   *   [AiAssistConsentAnswer.state]. Null se PampAI non c'e'.
+   * - **Chiedere non basta per avere**: PampAI chiede solo i bisogni per cui quest'app ha l'ambito nella sua tabella, e
+   *   decide sempre dal suo registro. Un bisogno sconosciuto si ignora.
+   * - Con un PampAI di prima: la pagina e il file restano negli extra di sempre, e i bisogni nuovi valgono «non chiesto»;
+   *   la capacita' che li usa, li', non e' comunque concordata («Aggiorna PampAI»).
+   * - Coi soli `page` e `file` l'Intent e' identico a quello di [consentIntent] della R37.
+   */
+  fun consentIntent(needs: Set<String>): Intent? = host()?.let {
+    val intent = Intent(AiAssistConsent.ACTION).setPackage(it.packageName)
+      .putExtra(AiAssistConsent.EXTRA_WITH_PAGE, AiAssistError.NeedsPage in needs)
+      .putExtra(AiAssistConsent.EXTRA_WITH_FILE, AiAssistError.NeedsFile in needs)
+    val extended = AiAssistConsentNeeds.Extended.filter { n -> n in needs }
+    if (extended.isNotEmpty()) {
+      val all = AiAssistConsentNeeds.All.filter { n -> n in needs && n != AiAssistError.NeedsApp }
+      intent.putExtra(AiAssistConsent.EXTRA_NEEDS, all.toTypedArray())
+    }
+    intent
+  }
+
+  /**
+   * R38 · P-31a · `result_release`: l'app ha copiato i risultati [ids] (col lettore, [AiAssistResultReader]) e PampAI
+   * toglie il permesso e cancella i file. Si puo' ripetere. Vero se PampAI ha risposto; **falso senza chiamare** se PampAI
+   * non ha concordato una capacita' che porta risultati (un PampAI di prima non riceve mai questo metodo: R-13), o se non
+   * c'e'.
+   */
+  suspend fun releaseResults(ids: Collection<String>): Boolean = withContext(io) {
+    if (ids.isEmpty()) return@withContext true
+    val host = (locate() as? Located.Found)?.host ?: return@withContext false
+    val connection = connector.open(host) ?: return@withContext false
+    try {
+      val agreement = (negotiateAgreement(connection) as? Negotiated.Agreed)?.agreement ?: return@withContext false
+      if (!agreement.results) return@withContext false
+      val reply = connection.call(AiAssistProtocol.METHOD_RESULT_RELEASE, AiAssistResultProtocol.releaseRequest(ids))
+      reply is AiAssistReply.Ok && AiAssistProtocol.errorOf(reply.json) == null
+    } finally {
+      connection.close()
+    }
   }
 
   /**
    * F9.13 · «Continua in PampAI» e «Apri PampAI» delle proposte: l'Activity di passaggio di PampAI, che apre la chat
    * [chatId] dentro «Dalle app» se e' di quest'app (§ 9). Da aprire con `StartActivityForResult`, cosi' PampAI sa dal
    * sistema chi chiede. Null se PampAI non c'e'.
+   *
+   * **R38 · FW-16 (2):** [chatId] e' il nome segreto di una chat **del ponte** (`AiAssistProgress.chatId`, `AiAssistTicket`),
+   * pronta e di quest'app, con l'ambito `file` (chat dei file) o `chat` (chat di testo del 5). **Un filo importato con
+   * [importChats] non si apre da qui**: l'importazione non da' un `chatId` (solo l'id dell'app,
+   * [AiAssistImportThread.externalId]) e i fili importati stanno nell'archivio delle importazioni di PampAI, non fra le
+   * chat del ponte. Con un id che non e' una chat del ponte di quest'app PampAI si apre senza la chat, senza dire altro.
    */
   fun openChatIntent(chatId: String): Intent? = host()?.let {
     Intent(AiAssistChatLink.ACTION).setPackage(it.packageName).putExtra(AiAssistChatLink.EXTRA_CHAT, chatId)
@@ -1006,10 +1066,10 @@ class AiAssistClient internal constructor(
     class Refused(val error: AiAssistError) : Negotiated
   }
 
-  /** La negoziazione `[4, 3]`: cosa si e' concordato, o l'errore da dare all'app. */
+  /** La negoziazione `[5, 4, 3]` (R38: con le capacita' della tabella che conosce): cosa si e' concordato, o l'errore. */
   private fun negotiateAgreement(connection: AiAssistConnection): Negotiated =
-    when (val reply = connection.call(AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.negotiationRequest())) {
-      is AiAssistReply.Ok -> AiAssistProtocol.agreement(reply.json)?.let { Negotiated.Agreed(it) } ?: Negotiated.Refused(AiAssistError(AiAssistError.NeedsUpdate))
+    when (val reply = connection.call(AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.negotiationRequest(features))) {
+      is AiAssistReply.Ok -> AiAssistProtocol.agreement(reply.json, features)?.let { Negotiated.Agreed(it) } ?: Negotiated.Refused(AiAssistError(AiAssistError.NeedsUpdate))
       else -> Negotiated.Refused(reply.error())
     }
 

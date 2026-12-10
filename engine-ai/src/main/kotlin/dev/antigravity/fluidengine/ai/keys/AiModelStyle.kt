@@ -268,6 +268,9 @@ object AiModelStyles {
  *   del giorno dei gratuiti, quello che l'interruttore dice («Aria lo dice e aspetta domani»).
  *
  * Solo OpenRouter: Groq e Gemini sono gratuiti fino al tetto del giorno della chiave, e l'interruttore non li cambia.
+ *
+ * R38 · P-31c: per i lavori lunghi e le immagini conta anche **lo stato della chiave** Gemini o Groq ([AiKeyBilling], in
+ * «Chiavi»), letto con una regola sola: [countsAsPaid], [cost] e [admits]. Le domande di Aria seguono la regola di prima.
  */
 object AiFreeOnly {
 
@@ -299,6 +302,62 @@ object AiFreeOnly {
   /** Per la voce serve un modello STT che il catalogo dichiara gratuito. */
   internal fun isFreeStt(model: String, catalogue: ModelCatalogue?): Boolean =
     catalogue?.stt?.any { it.id == model && it.free } == true
+
+  /**
+   * R38 · P-31c · **La regola sola** dello stato delle chiavi: una chiave Gemini o Groq conta a pagamento ([AiKeyBilling.Billing]
+   * e, per H5, [AiKeyBilling.BillingAssumed]), e' gratuita ([AiKeyBilling.Free]), o non si sa ([AiKeyBilling.Unknown]:
+   * null). Su OpenRouter null: il prezzo e' del modello. [cost] e [admits] la usano per ogni uso, cosi' la trascrizione
+   * (P-37, P-36) e le immagini (P-33, P-32) danno la stessa risposta per la stessa chiave.
+   */
+  fun countsAsPaid(provider: ProviderId, billing: AiKeyBilling): Boolean? = when {
+    !AiKeyBilling.applies(provider) -> null
+    billing == AiKeyBilling.Billing || billing == AiKeyBilling.BillingAssumed -> true
+    billing == AiKeyBilling.Free -> false
+    else -> null
+  }
+
+  /**
+   * R38 · P-31c · Cosa costa [use] con una chiave di [provider] nello stato [billing] (la tabella di P-31c):
+   *
+   * | Stato | [AiKeyUse.LongJob] | [AiKeyUse.Image] | [AiKeyUse.Chat] |
+   * |---|---|---|---|
+   * | `unknown` | [AiKeyCost.Ask]: la domanda la prima volta | [AiKeyCost.Paid] (la regola di oggi) | la regola di oggi |
+   * | `free` | [AiKeyCost.Free] | [AiKeyCost.Unavailable] (Gemini non ha un livello gratuito per le immagini) | la regola di oggi |
+   * | `billing` | [AiKeyCost.Paid] | [AiKeyCost.Paid] | la regola di oggi |
+   * | `billing_assumed` | [AiKeyCost.Paid] (H5) | [AiKeyCost.Paid] | la regola di oggi |
+   *
+   * «La regola di oggi» per Gemini e Groq e' [AiKeyCost.Free]: gratuite fino al tetto del giorno. [modelFree] e' il prezzo
+   * del modello quando lo si sa: su OpenRouter decide da solo ([AiKeyCost.Free] solo se vero: un prezzo non detto si
+   * paga); su Gemini fa gratuita un'immagine con una chiave `free` solo per un modello dell'elenco esplicito dei gratuiti
+   * (oggi vuoto, Allegato A § 5.2).
+   */
+  fun cost(provider: ProviderId, billing: AiKeyBilling, use: AiKeyUse, modelFree: Boolean? = null): AiKeyCost {
+    if (!AiKeyBilling.applies(provider)) return if (modelFree == true) AiKeyCost.Free else AiKeyCost.Paid
+    val paid = countsAsPaid(provider, billing)
+    return when (use) {
+      AiKeyUse.Chat -> AiKeyCost.Free
+      AiKeyUse.LongJob -> when (paid) {
+        true -> AiKeyCost.Paid
+        false -> AiKeyCost.Free
+        null -> AiKeyCost.Ask
+      }
+      AiKeyUse.Image -> when (paid) {
+        true -> AiKeyCost.Paid
+        false -> if (modelFree == true) AiKeyCost.Free else AiKeyCost.Unavailable
+        null -> AiKeyCost.Paid
+      }
+    }
+  }
+
+  /**
+   * R38 · P-31c · [use] con questa chiave si puo' fare adesso? Con «Solo modelli gratuiti» acceso ([AiModelStyleChoice.freeOnly])
+   * passano il gratuito e la domanda della prima volta ([AiKeyCost.Ask]: la risposta decide prima di spendere); una chiave
+   * che conta a pagamento no (PampAI usa altri servizi gratuiti, H5). Spento passa tutto tranne [AiKeyCost.Unavailable].
+   */
+  fun admits(settings: AiSettings, provider: ProviderId, billing: AiKeyBilling, use: AiKeyUse, modelFree: Boolean? = null): Boolean {
+    val cost = cost(provider, billing, use, modelFree)
+    return if (settings.modelStyle.freeOnly) cost == AiKeyCost.Free || cost == AiKeyCost.Ask else cost != AiKeyCost.Unavailable
+  }
 
   /** I modelli di [settings] su OpenRouter, col limite dei gratuiti, dal [catalogue] salvato (null prima della verifica). */
   fun limit(settings: AiSettings, catalogue: ModelCatalogue?): Models {

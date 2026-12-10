@@ -201,6 +201,19 @@ object AiAssistFileForm {
 /**
  * La chat di una domanda (protocollo 4): una nuova, che nasce col file, o una che c'e' gia', dal suo nome segreto.
  * F8.63 (K-05, protocollo 5): con `history = full` anche una chat di **testo**, che nasce senza file.
+ *
+ * **R38 · FW-16 (4) · il titolo in «Dalle app».** Il ponte **non porta un titolo di chat**: l'app non lo manda e non lo
+ * riceve, e lo sceglie PampAI quando mostra la chat. Dal ponte PampAI ha soltanto:
+ * - il **nome dell'app**, dalla sua tabella ([AiAssistPolicy.Entry.name]), mai da quello che dice l'app;
+ * - per una **chat dei file**, il nome del file della domanda ([AiAssistFile.name], gia' ripulito di cartelle e
+ *   caratteri di controllo e salvato in `AiAssistChatRecord.fileName`), che resta anche dopo la scadenza della copia;
+ * - per una **domanda della 3** con la pagina, il titolo della pagina ([AiAssistPage.title], in
+ *   `AiAssistHistoryEntry.pageTitle`);
+ * - per una **chat di testo** del 5, nessun titolo: solo le domande e le risposte.
+ *
+ * Un filo importato ([AiAssistClient.importChats]) e' diverso: il suo titolo e' quello dell'app,
+ * [AiAssistImportThread.title], e sta nell'archivio delle importazioni. Un'app che volesse dare un titolo a una chat del
+ * ponte oggi non ha un campo per farlo: sarebbe una capacita' nuova del 5.
  */
 sealed interface AiAssistChat {
   /** Una chat nuova: nasce col file della domanda, o (protocollo 5, `history = full`) senza file. */

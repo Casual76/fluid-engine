@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ai.provider
 
 import dev.antigravity.fluidengine.ai.keys.AiDefaults
 import dev.antigravity.fluidengine.ai.keys.AiFreeOnly
+import dev.antigravity.fluidengine.ai.keys.AiKeyBilling
 import dev.antigravity.fluidengine.ai.keys.AiKeyStore
 import dev.antigravity.fluidengine.ai.keys.AiSettings
 import dev.antigravity.fluidengine.ai.keys.AiSettingsStore
@@ -19,6 +20,9 @@ import kotlinx.coroutines.flow.flow
  * [chatModel] risponde, [classifierModel] fa da router (null = la chat fa anche quello),
  * [deepModel] legge documenti e testi lunghi (null = la chat fa anche quello). Il [catalogue], se
  * c'e', dice cosa ogni modello sa prendere in ingresso. [sttModel] è null senza una trascrizione utilizzabile.
+ *
+ * R38 · P-31c: [billing] e' lo stato della fatturazione della chiave ([AiKeyBilling], detto in «Chiavi»), che chi sceglie il
+ * servizio di un lavoro lungo o di un'immagine passa ad [AiFreeOnly.cost]. Di serie [AiKeyBilling.Unknown].
  */
 data class ReadyProvider(
   val provider: ChatProvider,
@@ -27,7 +31,30 @@ data class ReadyProvider(
   val classifierModel: String?,
   val deepModel: String? = null,
   val catalogue: ModelCatalogue? = null,
+  val billing: AiKeyBilling = AiKeyBilling.Unknown,
 ) {
+  /** La firma della R37, senza [billing]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    provider: ChatProvider,
+    chatModel: String,
+    sttModel: String?,
+    classifierModel: String?,
+    deepModel: String? = null,
+    catalogue: ModelCatalogue? = null,
+  ) : this(provider, chatModel, sttModel, classifierModel, deepModel, catalogue, AiKeyBilling.Unknown)
+
+  /** La `copy` della R37, senza [billing] (che resta quello di questo provider): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    provider: ChatProvider = this.provider,
+    chatModel: String = this.chatModel,
+    sttModel: String? = this.sttModel,
+    classifierModel: String? = this.classifierModel,
+    deepModel: String? = this.deepModel,
+    catalogue: ModelCatalogue? = this.catalogue,
+  ): ReadyProvider = ReadyProvider(provider, chatModel, sttModel, classifierModel, deepModel, catalogue, billing)
+
   fun model(tier: ModelTier): String = when (tier) {
     ModelTier.ROUTER -> classifierModel ?: chatModel
     ModelTier.CHAT -> chatModel
@@ -109,6 +136,8 @@ class ProviderFactory(
       classifierModel = if (free != null) free.router else settings.classifierModel(provider),
       deepModel = if (free != null) free.deep else settings.deepModel(provider),
       catalogue = catalogue,
+      // R38 · P-31c: lo stato della chiave, per la regola di AiFreeOnly.cost sui lavori lunghi e sulle immagini.
+      billing = keys.billing(provider),
     )
   }
 

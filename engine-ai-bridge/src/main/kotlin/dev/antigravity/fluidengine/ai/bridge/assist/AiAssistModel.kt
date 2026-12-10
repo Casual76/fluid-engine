@@ -459,6 +459,8 @@ data class AiAssistError(
       FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
       // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).
       NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong -> false
+      // R38 · P-31a: un risultato che non c'e' piu' si richiede (non si rifa' la stessa lettura); lo spazio va liberato prima.
+      ResultGone, NoSpace -> false
       else -> true
     }
 
@@ -544,6 +546,32 @@ data class AiAssistError(
     /** I codici della dettatura (F8.64). */
     val DictationCodes: Set<String> = setOf(NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong, AudioUnreadable)
 
+    // ── R38 · P-31a · i risultati di PampAI (`<pampai>.ai.result`) ───────────────────────────────────────────
+
+    /**
+     * Il risultato non c'e' piu': il gettone e' scaduto, rilasciato, gia' letto (modo `once`), o non e' mai esistito.
+     * L'app lo richiede (un'immagine trovata si rifa'; una modifica o una trascrizione si rileggono dal loro stato).
+     */
+    const val ResultGone = "result_gone"
+
+    /**
+     * Non c'e' spazio per un risultato nuovo: il telefono (con [maxBytes] i byte da liberare: «Libera 300 MB e riprova»)
+     * o i tetti di PampAI per i risultati, pieni di modifiche e trascrizioni che non si tolgono mai da sole.
+     */
+    const val NoSpace = "no_space"
+
+    /** Le voci dei risultati dell'app sono tutte trascrizioni ancora vive: un lavoro nuovo aspetta che ne finisca una. */
+    const val QueueFull = "queue_full"
+
+    /**
+     * R38 · P-31a · Il motivo di un [FileChanged] scoperto dall'app leggendo **un risultato di PampAI** (l'impronta o il
+     * peso non tornano), non mandando un file: le parole cambiano.
+     */
+    const val ReasonResult = "result"
+
+    /** I codici dei risultati (R38, P-31a). */
+    val ResultCodes: Set<String> = setOf(ResultGone, NoSpace, QueueFull)
+
     /**
      * R37 · PN-06 · Il motivo di un [NotInstalled] in una **build di sviluppo** dell'app: PampAI c'e' sul telefono ma ha una
      * firma diversa da quella dell'app (e non e' una firma di sviluppo di [AiAssistClientConfig.devHostSigners]), quindi
@@ -554,7 +582,7 @@ data class AiAssistError(
     const val ReasonSignatureMismatch = "signature_mismatch"
 
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"
@@ -582,6 +610,26 @@ data class AiAssistError(
      * la domanda (che PampAI farebbe come fidata) e mostra «Aggiorna PampAI».
      */
     const val NeedsUntrusted = "untrusted"
+
+    // ── R38 · P-31c · i sì nuovi, per bisogno (`AiAssistClient.consentIntent(needs)`, [AiAssistConsentNeeds]) ──
+
+    /** Il sì per modificare le foto con Aria (P-32). Con [NeedsUpdate]: PampAI non sa `assist_image_edit`. */
+    const val NeedsImageEdit = "image_edit"
+
+    /** Il sì perche' Aria cerchi immagini per l'app (P-35). */
+    const val NeedsImages = "images"
+
+    /** Il sì perche' Aria cerchi sul web per l'app (P-35, H3). */
+    const val NeedsWeb = "web"
+
+    /** Il sì perche' Aria cerchi anche nelle foto di MyCloud Gallery (P-35 § 4, E6): l'interruttore del foglio unico. */
+    const val NeedsGallery = "gallery"
+
+    /** Il sì per la trascrizione lunga (P-36). */
+    const val NeedsTranscribe = "transcribe"
+
+    /** Il sì per la correzione delle trascrizioni col Vocabolario (P-40). */
+    const val NeedsCorrect = "correct"
   }
 }
 
@@ -682,7 +730,79 @@ data class AiAssistStatus(
    * l'app ha l'ambito `dictate`; null altrimenti (il tasto del microfono: [AiAssistEntry.forDictation]).
    */
   val dictation: AiAssistDictationCapabilities? = null,
-)
+  /**
+   * R38 · P-31a: i blocchi delle **capacita' nuove del 5** in `assist_scope` (`imageEdit`, `transcribe`, `images`, …),
+   * per nome del blocco, solo per le capacita' concordate che questo engine conosce ([AiAssistFeatures.Known]) e con una
+   * versione che sa leggere. Ognuna ha la sua lettura tipizzata nel suo pacchetto; qui ci sono versione, pronto e motivo.
+   * Vuoto con un PampAI di prima.
+   */
+  val blocks: Map<String, AiAssistCapabilityBlock> = emptyMap(),
+) {
+  /** La firma della R37, senza [blocks]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    ready: Boolean,
+    tasks: Set<String> = emptySet(),
+    tools: Boolean = false,
+    page: Boolean = false,
+    pageConsent: AiAssistConsentState = AiAssistConsentState.NotAsked,
+    error: AiAssistError? = null,
+    hostPackage: String? = null,
+    appConsent: AiAssistConsentState = AiAssistConsentState.NotAsked,
+    protocol: Int? = null,
+    files: AiAssistFileCapabilities? = null,
+    filesVersionUnknown: Boolean = false,
+    history: Boolean = false,
+    chats: Boolean = false,
+    dictation: AiAssistDictationCapabilities? = null,
+  ) : this(ready, tasks, tools, page, pageConsent, error, hostPackage, appConsent, protocol, files, filesVersionUnknown, history, chats, dictation, emptyMap())
+
+  /** La `copy` della R37, senza [blocks] (che restano quelli di questo stato): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    ready: Boolean = this.ready,
+    tasks: Set<String> = this.tasks,
+    tools: Boolean = this.tools,
+    page: Boolean = this.page,
+    pageConsent: AiAssistConsentState = this.pageConsent,
+    error: AiAssistError? = this.error,
+    hostPackage: String? = this.hostPackage,
+    appConsent: AiAssistConsentState = this.appConsent,
+    protocol: Int? = this.protocol,
+    files: AiAssistFileCapabilities? = this.files,
+    filesVersionUnknown: Boolean = this.filesVersionUnknown,
+    history: Boolean = this.history,
+    chats: Boolean = this.chats,
+    dictation: AiAssistDictationCapabilities? = this.dictation,
+  ): AiAssistStatus = AiAssistStatus(ready, tasks, tools, page, pageConsent, error, hostPackage, appConsent, protocol, files, filesVersionUnknown, history, chats, dictation, blocks)
+}
+
+/**
+ * R38 · P-31a · Il blocco di una capacita' nuova del 5 in `assist_scope`, come l'ha mandato PampAI: il nome ([name], come
+ * `imageEdit`), la versione, se e' pronta e il motivo (gia' nella lingua della domanda). Il resto lo legge il pacchetto
+ * della capacita' (P-32, P-35, P-36…), senza cambiare [AiAssistStatus]. Uguale se nome, versione, pronto, motivo e
+ * contenuto sono uguali.
+ */
+class AiAssistCapabilityBlock internal constructor(
+  val name: String,
+  val version: Int,
+  val ready: Boolean,
+  val reason: String?,
+  internal val content: kotlinx.serialization.json.JsonObject,
+) {
+  /** Un campo numerico del blocco (per la lettura tipizzata del pacchetto della capacita'). */
+  internal fun long(key: String): Long? = with(AiAssistProtocol) { content[key].long() }
+
+  /** Un campo di testo del blocco. */
+  internal fun string(key: String): String? = with(AiAssistProtocol) { content[key].str() }
+
+  /** Un campo booleano del blocco. */
+  internal fun bool(key: String): Boolean? = with(AiAssistProtocol) { content[key].bool() }
+
+  override fun equals(other: Any?): Boolean = other is AiAssistCapabilityBlock && other.name == name && other.content == content
+  override fun hashCode(): Int = name.hashCode() * 31 + content.hashCode()
+  override fun toString(): String = "AiAssistCapabilityBlock(name=$name, version=$version, ready=$ready)"
+}
 
 /**
  * Come si mostra il tasto «Chiedi ad Aria» (F9.1b, scelta di Alessio del 26/11/2026: **spento, non nascosto**, quando

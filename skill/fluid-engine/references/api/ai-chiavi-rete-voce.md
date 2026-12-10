@@ -19,6 +19,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun corruptionHandler(): ReplaceFileCorruptionHandler<Preferences>` — Un file illeggibile riparte da vuoto: le preferenze tornano ai default, le chiavi vanno reinserite.
   - `fun open(file: File, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)): DataStore<Preferences>` — Apre [file] (che deve finire in `.preferences_pb`) come [DataStore] di preferenze, col gestore della corruzione. [scope] e' quello in cui gira l'I/O: di serie uno proprio, su `Dispatchers.IO`.
 
+## `engine-ai/ai/keys/AiKeyBilling.kt`
+
+- `enum class AiKeyBilling(val id: String)` — R38 · P-31c · **La fatturazione di una chiave** Gemini o Groq, come l'ha detta l'utente in «Chiavi» di PampAI (decisioni G3 e H5 del 9/12/2026). Si chiede **una volta per chiave**, non a ogni lavoro; una chiave nuova riparte da [Unknown] (V3-10): lo stato sta in [AiKeyStore] accanto alla chiave, e [AiKeyStore.set] lo azzera quando la chiave cambia.
+  - `companion object`
+    - `fun of(id: String?): AiKeyBilling` — Lo stato da [id]; un valore sconosciuto (o null) vale [Unknown]: nel dubbio, si richiede.
+    - `fun applies(provider: ProviderId): Boolean` — Le chiavi che hanno uno stato: Gemini e Groq. Su OpenRouter il prezzo e' del modello.
+- `enum class AiKeyUse` — R38 · P-31c · Per cosa si usa una chiave, nella regola di [AiFreeOnly.cost] (le colonne della tabella di P-31c): [Chat] le domande di Aria, [LongJob] i lavori lunghi (la trascrizione di P-36 e P-37), [Image] le immagini (P-33, P-32).
+- `enum class AiKeyCost` — R38 · P-31c · Cosa costa un uso con una chiave ([AiFreeOnly.cost]): [Free] gratuito (fino al tetto del giorno), [Paid] a pagamento (stima, tetto, conferma), [Ask] la domanda della prima volta in «Chiavi» prima di spendere (un lavoro lungo si ferma in `key_billing`, P-36 § 6), [Unavailable] non si puo' fare con questa chiave (una modifica di foto con una chiave Gemini gratuita: `image_no_model`).
+
 ## `engine-ai/ai/keys/AiKeyStore.kt`
 
 - `data class KeyState(val present: Boolean, val verifiedAtMillis: Long?)` — Cosa si sa di una chiave senza leggerla: c'e', e quando e' stata verificata l'ultima volta.
@@ -30,7 +39,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val anyVerified: Flow<Boolean>` — Vero se almeno un provider ha una chiave verificata: la condizione per accendere l'assistente.
   - `suspend fun currentStates(): Map<ProviderId, KeyState>`
   - `suspend fun key(provider: ProviderId): String?` — La chiave in chiaro, adesso. Null se manca o se il Keystore non la legge piu' (e allora la toglie), e null anche se il Keystore non risponde adesso (e allora la lascia: si riprova alla prossima richiesta).
-  - `suspend fun set(provider: ProviderId, key: String?)` — Salva (cifrata) o rimuove; una chiave nuova parte non verificata.
+  - `suspend fun set(provider: ProviderId, key: String?)` — Salva (cifrata) o rimuove; una chiave nuova parte non verificata. R38 · P-31c: salva anche l'**impronta** della chiave ([fingerprint]); una chiave **diversa** (o tolta) riparte da [AiKeyBilling.Unknown] (V3-10), la stessa chiave salvata di nuovo tiene la risposta dell'utente. Il confronto e' fra impronte: niente Keystore, quindi niente errori se non risponde.
+  - `suspend fun fingerprint(provider: ProviderId): String?` — R38 · P-31c · L'**impronta** della chiave salvata di [provider]: un riassunto a senso unico (SHA-256 con un prefisso del servizio, i primi 32 caratteri), che non dice niente della chiave e non serve a ricostruirla. «Chiavi» la prende quando fa la domanda della fatturazione e la passa a [setBilling]: se intanto la chiave e' cambiata, la risposta non si scrive sulla chiave nuova. Null senza chiave.
+  - `val billings: Flow<Map<ProviderId, AiKeyBilling>>` — R38 · P-31c · Lo stato della fatturazione di ogni chiave ([AiKeyBilling]), senza leggere la chiave: vale solo se e' stato dato per la chiave di adesso (le due impronte coincidono). Un servizio senza chiave, senza una risposta, e OpenRouter (il prezzo e' del modello) valgono [AiKeyBilling.Unknown].
+  - `suspend fun billing(provider: ProviderId): AiKeyBilling` — R38 · P-31c · Lo stato della fatturazione della chiave di [provider], adesso.
+  - `suspend fun setBilling(provider: ProviderId, billing: AiKeyBilling, fingerprint: String): Boolean` — R38 · P-31c · Salva la risposta dell'utente in «Chiavi» per la chiave di [provider] (Gemini o Groq) **la cui impronta e' [fingerprint]** (presa con [fingerprint] quando si e' fatta la domanda). Vero se scritta; falso senza una chiave, per OpenRouter (lo stato non vale) o se la chiave nel frattempo e' cambiata. [AiKeyBilling.Unknown] cancella la risposta.
   - `suspend fun markVerified(provider: ProviderId, atMillis: Long)` — Segna verificata la chiave presente senza confrontarla con quella usata per la verifica.
   - `suspend fun markVerified(provider: ProviderId, key: String, atMillis: Long): Boolean` — Segna la verifica solo se [key] corrisponde alla chiave salvata. Restituisce `true` se accettata.
 
@@ -82,6 +95,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun copy(chat: String? = this.chat, deep: String? = this.deep, router: String? = this.router, fallbacks: List<String> = this.fallbacks): Models` — **DEPRECATO: Retained for binary compatibility**
   - `fun applies(settings: AiSettings, provider: ProviderId): Boolean` — L'interruttore vale per [provider]: e' acceso, e il servizio ha modelli a pagamento accanto ai gratuiti.
   - `fun isFree(model: String, catalogue: ModelCatalogue?): Boolean` — [model] non costa: lo dice il nome (`:free`, il router dei gratuiti) o il catalogo (prezzi a zero).
+  - `fun countsAsPaid(provider: ProviderId, billing: AiKeyBilling): Boolean?` — R38 · P-31c · **La regola sola** dello stato delle chiavi: una chiave Gemini o Groq conta a pagamento ([AiKeyBilling.Billing] e, per H5, [AiKeyBilling.BillingAssumed]), e' gratuita ([AiKeyBilling.Free]), o non si sa ([AiKeyBilling.Unknown]: null). Su OpenRouter null: il prezzo e' del modello.
+  - `fun cost(provider: ProviderId, billing: AiKeyBilling, use: AiKeyUse, modelFree: Boolean? = null): AiKeyCost` — R38 · P-31c · Cosa costa [use] con una chiave di [provider] nello stato [billing] (la tabella di P-31c):
+  - `fun admits(settings: AiSettings, provider: ProviderId, billing: AiKeyBilling, use: AiKeyUse, modelFree: Boolean? = null): Boolean` — R38 · P-31c · [use] con questa chiave si puo' fare adesso? Con «Solo modelli gratuiti» acceso ([AiModelStyleChoice.freeOnly]) passano il gratuito e la domanda della prima volta ([AiKeyCost.Ask]: la risposta decide prima di spendere); una chiave che conta a pagamento no (PampAI usa altri servizi gratuiti, H5). Spento passa tutto tranne [AiKeyCost.Unavailable].
   - `fun limit(settings: AiSettings, catalogue: ModelCatalogue?): Models` — I modelli di [settings] su OpenRouter, col limite dei gratuiti, dal [catalogue] salvato (null prima della verifica).
 - `suspend fun AiSettingsStore.applyModelStyle(choice: AiModelStyleChoice, catalogues: Map<ProviderId, ModelCatalogue>, providers: Collection<ProviderId>)` — Applica uno stile (4.0, F9.12): per ogni servizio di [providers] scrive i modelli del suo piano (chat, domande difficili, dietro le quinte), poi il ragionamento dello stile e la scelta. La chat e il router di serie di Groq non si scrivono (restano quelli del codice, come fa la verifica della chiave); il profondo si scrive sempre, anche quando e' la chat, perche' il riallineamento del catalogo non lo cambi.
 

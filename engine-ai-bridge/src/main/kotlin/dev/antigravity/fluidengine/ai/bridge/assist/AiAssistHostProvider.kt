@@ -44,6 +44,11 @@ import kotlinx.serialization.json.JsonObject
  *
  * **I ricordi delle altre app** (F9.3, R3-S1b): i metodi di `AiMemoryProtocol` passano dalla stessa porta, dopo lo stesso
  * cancello, se la sottoclasse da' la memoria ([memory]).
+ *
+ * **R38 · P-31a · la tabella dei metodi.** Dopo i metodi di sempre, [dispatchExtension]: `result_release` (il provider dei
+ * risultati) e i metodi dei pezzi dell'ospite ([AiAssistHostPart.methods]: `image_edit`, `transcribe_*`, …), **dopo lo
+ * stesso cancello**, col canale di ritorno e il gettone come `dictate`. Un metodo che nessuno sa resta «metodo sconosciuto».
+ * Il meta-data resta `5`: le capacita' nuove si negoziano dentro il 5.
  */
 abstract class AiAssistHostProvider : ContentProvider() {
 
@@ -83,7 +88,8 @@ abstract class AiAssistHostProvider : ContentProvider() {
         AiAssistProtocol.METHOD_DICTATE_STATUS -> host.dictationStatus(caller(host, packageName, withTools = false), request)
         AiAssistProtocol.METHOD_DICTATE_CANCEL -> host.cancelDictation(caller(host, packageName, withTools = false), request)
         in AiMemoryProtocol.Methods -> memoryCall(host, method, extras?.getString(AiAssistProtocol.KEY_JSON), packageName)
-        else -> BridgeProtocol.errorResponse("metodo sconosciuto: $method")
+        // R38 · P-31a: result_release e i metodi dei pezzi, dopo lo stesso cancello.
+        else -> extension(host, method, caller(host, packageName, withTools = false), request, extras?.getBinder(AiAssistProtocol.KEY_CALLBACK), out)
       }
     } catch (e: CancellationException) {
       throw e
@@ -122,6 +128,12 @@ abstract class AiAssistHostProvider : ContentProvider() {
     return attach(host, host.dictate(caller, request, listener), listener, out)
   }
 
+  /** R38 · P-31a: un metodo della tabella, col canale di ritorno e il gettone se il pezzo apre un lavoro. */
+  private fun extension(host: AiAssistHost, method: String, caller: AiAssistCaller, request: JsonObject?, callback: IBinder?, out: Bundle): JsonObject {
+    val listener = callback?.let { BinderListener(it) }
+    return attach(host, dispatchExtension(method, host, caller, request, listener), listener, out)
+  }
+
   /** Il gettone dell'ospite per l'app e la morte dell'app osservata (una domanda o una dettatura accettata). */
   private fun attach(host: AiAssistHost, outcome: AiAssistHost.AskOutcome, listener: BinderListener?, out: Bundle): JsonObject {
     val session = outcome.session ?: return outcome.response
@@ -129,8 +141,10 @@ abstract class AiAssistHostProvider : ContentProvider() {
     session.token = token
     out.putBinder(AiAssistProtocol.KEY_TOKEN, token)
     if (listener != null) {
-      val alive = listener.watch { host.callerGone(session.id) }
-      if (!alive) host.callerGone(session.id)
+      // R38 · P-31a: col pacchetto, cosi' la notizia arriva anche ai pezzi (una richiesta che non e' dell'ospite).
+      val pkg = session.caller.packageName
+      val alive = listener.watch { host.callerGone(session.id, pkg) }
+      if (!alive) host.callerGone(session.id, pkg)
     }
     return outcome.response
   }
@@ -209,6 +223,23 @@ abstract class AiAssistHostProvider : ContentProvider() {
       AiAssistProtocol.METHOD_IMPORT -> host.importChats(verifiedPackage, raw, importer)
       AiAssistProtocol.METHOD_NEGOTIATE -> host.negotiate(AiAssistProtocol.parse(raw), supportsImport = importer != null)
       else -> error("Metodo di importazione sconosciuto")
+    }
+
+    /**
+     * R38 · P-31a · I metodi della tabella, dopo il cancello: `result_release` ([AiAssistHost.releaseResults]) e quelli dei
+     * pezzi ([AiAssistHost.partMethod]); un metodo che nessuno sa risponde «metodo sconosciuto», come prima. Condiviso con
+     * il trasporto JVM delle prove.
+     */
+    internal fun dispatchExtension(
+      method: String,
+      host: AiAssistHost,
+      caller: AiAssistCaller,
+      request: JsonObject?,
+      listener: AiAssistListener?,
+    ): AiAssistHost.AskOutcome = when (method) {
+      AiAssistProtocol.METHOD_RESULT_RELEASE -> AiAssistHost.AskOutcome(host.releaseResults(caller, request), null)
+      else -> host.partMethod(method)?.call(caller, request, listener)
+        ?: AiAssistHost.AskOutcome(BridgeProtocol.errorResponse("metodo sconosciuto: $method"), null)
     }
 
     /** Quanto aspetta al piu' la memoria per un metodo dei ricordi: 10 s, a occhio (27/11/2026; una scrittura cifrata). */

@@ -122,6 +122,26 @@ class AiAssistPolicy(
     /** F8.148: puo' trasferire la propria cronologia di chat. Si concede app per app. */
     const val ScopeImport = "import"
 
+    // R38 · P-31c · Gli ambiti dei sì nuovi ([AiAssistConsentNeeds]). Sono tutti **fuori da [AllScopes]** e nella tabella
+    // di serie non li ha ancora nessuna app: li concedono, app per app, i pacchetti che portano la capacita' (P-32 la
+    // modifica delle foto, P-35 immagini e web, P-36 la trascrizione, P-40 la correzione). Senza l'ambito il foglio del sì
+    // non chiede quel bisogno: un'app non allarga il consenso da sola.
+
+    /** R38 · P-31c: modificare le foto con Aria (`assist_image_edit`, P-32). */
+    const val ScopeImageEdit = "image_edit"
+
+    /** R38 · P-31c: Aria restituisce immagini all'app (`assist_images`, P-35); vale anche per la ricerca nella galleria. */
+    const val ScopeImages = "images"
+
+    /** R38 · P-31c: Aria cerca sul web per l'app (`assist_web`, P-35, H3). */
+    const val ScopeWeb = "web"
+
+    /** R38 · P-31c: la trascrizione lunga (`assist_transcribe`, P-36). */
+    const val ScopeTranscribe = "transcribe"
+
+    /** R38 · P-31c: la correzione delle trascrizioni (`assist_correct`, P-40). */
+    const val ScopeCorrect = "correct"
+
     /**
      * Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app
      * (Pampa Archive, ClasseViva Expressive, Pampa Mail, MyCloud Gallery e da R36 Pampa Notes).

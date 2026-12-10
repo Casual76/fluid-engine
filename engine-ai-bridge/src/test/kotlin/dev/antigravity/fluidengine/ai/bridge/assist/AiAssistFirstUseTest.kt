@@ -125,7 +125,13 @@ class AiAssistFirstUseTest {
     // darebbero lo stesso esito (si detta di nuovo, si cambia lingua o formato).
     val dictationAgain = setOf(AiAssistError.AudioUnreadable)
     val dictationNever = setOf(AiAssistError.NoSpeech, AiAssistError.LanguageUnsupported, AiAssistError.AudioUnsupported, AiAssistError.AudioTooLong)
-    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever)
+    // R38 · P-31a: i codici dei risultati. Si riprova solo quando un'altra trascrizione finisce; un risultato che non c'e' piu'
+    // si richiede (non si rilegge), e lo spazio va liberato prima.
+    val resultAgain = setOf(AiAssistError.QueueFull)
+    val resultNever = setOf(AiAssistError.ResultGone, AiAssistError.NoSpace)
+    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever)
+    resultAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    resultNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     fileAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     fileNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     dictationAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }

@@ -49,6 +49,8 @@ anche incompleta, oppure `-1`. Nel ponte lo stesso controllo è disponibile come
 | ho bisogno di... | uso |
 |---|---|
 | salvare / togliere la chiave di un provider | `AiKeyStore.set(provider, key)` (`null` o vuota = togliere) |
+| dire se una chiave Gemini o Groq ha la fatturazione («Chiavi», R38 · P-31c) | `val fp = keys.fingerprint(provider)` quando si fa la domanda, poi `keys.setBilling(provider, AiKeyBilling.Billing, fp)`; si legge con `billing(provider)` / `billings` |
+| sapere quanto costa un lavoro lungo o un'immagine con una chiave | `AiFreeOnly.cost(provider, billing, AiKeyUse.LongJob / Image, modelFree)` → `AiKeyCost`; `AiFreeOnly.admits(settings, …)` |
 | sapere se c'e' una chiave che funziona (accendere l'assistente) | `AiKeyStore.anyVerified` |
 | verificare una chiave appena incollata | `AiKeyVerifier.verify(provider)` -> `VerifyResult` |
 | accendere l'assistente dopo la **prima** chiave verificata, senza pestare una scelta dell'utente | `AiSettingsStore.enableIfNeverChosen()` |
@@ -83,6 +85,11 @@ class AiKeyStore(store: DataStore<Preferences>, cipher: SecretCipher) {
   suspend fun set(provider: ProviderId, key: String?)
   suspend fun markVerified(provider: ProviderId, atMillis: Long)
   suspend fun markVerified(provider: ProviderId, key: String, atMillis: Long): Boolean
+  // R38 · P-31c: la fatturazione della chiave, detta in «Chiavi», legata all'impronta della chiave
+  val billings: Flow<Map<ProviderId, AiKeyBilling>>
+  suspend fun billing(provider: ProviderId): AiKeyBilling
+  suspend fun fingerprint(provider: ProviderId): String?
+  suspend fun setBilling(provider: ProviderId, billing: AiKeyBilling, fingerprint: String): Boolean
   companion object { fun open(file: File, cipher: SecretCipher = KeystoreCipher(), scope: CoroutineScope = ...): AiKeyStore }
 }
 ```
@@ -101,6 +108,16 @@ keys.anyVerified.collect { enabled -> showAssistantButton(enabled) }
 - Se il Keystore **non riesce piu' a decifrare** (telefono ripristinato, chiave invalidata) `key` ritorna `null` **e cancella la voce**: l'utente vede «reinserisci la chiave», meglio di un 401 senza spiegazione.
 - Se il Keystore **non risponde adesso** (un errore passeggero del sistema, o una chiave che chiede un'autenticazione recente) `key` ritorna `null` per questa volta **e la voce resta** (R2 di F8.23: prima l'eccezione usciva da `key` e faceva cadere chi chiamava).
 - `set` con una chiave **azzera la verifica**. Con `null`/vuota/spazi toglie chiave e verifica. Il testo si `trim`-a.
+- R38 · P-31c: `set` salva anche l'**impronta** della chiave (`fingerprint`: SHA-256 con un prefisso del servizio, i primi
+  32 caratteri; non dice niente della chiave). La risposta di «Chiavi» vale solo per l'impronta a cui è stata data: una
+  chiave **diversa** (o tolta) la fa tornare `AiKeyBilling.Unknown` (V3-10), la **stessa** chiave salvata di nuovo la
+  tiene. Il confronto è fra impronte, senza Keystore: anche col Keystore che non risponde `set` non lancia e non perde la
+  risposta. `setBilling(provider, billing, fingerprint)` scrive solo se `fingerprint` è quella della chiave di adesso (presa
+  con `fingerprint` quando si è fatta la domanda): se intanto la chiave è cambiata torna `false`. Vale solo per Gemini e
+  Groq; `Unknown` cancella la risposta. Per una chiave salvata prima della R38 `fingerprint` la calcola una volta.
+  **Rimettendo la chiave di prima torna la risposta di prima** (A → B → A): la risposta resta legata all'impronta di A, e
+  vale di nuovo quando A torna (l'utente aveva già risposto per quella chiave). L'impronta non è un segreto da proteggere
+  con una chiave (un HMAC): non serve a ricostruire la chiave, e chi ha già la chiave non ne ricava niente di nuovo.
 - `markVerified(provider, key, atMillis)` segna la verifica e restituisce `true` solo se il testo della chiave salvata coincide con `key`. La firma senza `key` segna qualunque chiave presente.
 - Un file DataStore **corrotto** si butta (`AiDataStores.corruptionHandler`, dalla 3.0.0): le chiavi vanno reinserite, ma l'app riparte invece di fallire ogni lettura e scrittura per sempre.
 
@@ -454,6 +471,7 @@ Radice: `engine-ai/src/main/kotlin/dev/antigravity/fluidengine/ai/`.
 | file | cosa c'e' dentro |
 |---|---|
 | `keys/AiKeyStore.kt`, `keys/SecretCipher.kt` | `AiKeyStore`, `KeyState`; `SecretCipher`, `KeystoreCipher` |
+| `keys/AiKeyBilling.kt` | R38 · P-31c: `AiKeyBilling`, `AiKeyUse`, `AiKeyCost` (la regola sta in `AiFreeOnly`, `keys/AiModelStyle.kt`) |
 | `keys/AiSettingsStore.kt` | `AiSettingsStore`, `AiSettings`, `AiSettingsDefaults`, `AiDefaults`, `ThinkingLevel` |
 | `keys/AiDataStores.kt` | apertura dei DataStore con la corruzione gestita |
 | `keys/AiKeyVerifier.kt` | `AiKeyVerifier` (verify, reconcile, refreshIfStale, markUnavailable), `ModelCatalogStore`, `VerifyResult` |
@@ -496,4 +514,33 @@ Prima della richiesta il provider controlla anche il modello passato direttament
 riceve lo stesso errore `freeModelCap`, con il motivo esplicito, sia per la risposta intera sia per quella a flusso.
 
 `forVerification` resta senza limite (legge catalogo e crediti, non fa domande).
+
+## La fatturazione delle chiavi: `AiKeyBilling` (R38 · P-31c)
+
+Per ogni chiave **Gemini e Groq** l'utente dice **una volta**, in «Chiavi» di PampAI, se ha la fatturazione attiva
+(decisioni G3 e H5 del 9/12/2026). Quattro stati (`AiKeyBilling`, con l'`id` sul filo e nel deposito):
+
+| stato | come ci si arriva | lavori lunghi (`AiKeyUse.LongJob`: trascrizione, P-36/P-37) | immagini (`AiKeyUse.Image`: P-33/P-32) | domande di Aria (`AiKeyUse.Chat`) |
+|---|---|---|---|---|
+| `Unknown` (`unknown`) | di serie, o una chiave nuova | `Ask`: la domanda la prima volta, prima di spendere (`key_billing`) | `Paid` (la regola di oggi) | `Free` (la regola di oggi) |
+| `Free` (`free`) | «no» | `Free`, fino al tetto del giorno | `Unavailable` (Gemini non ha un livello gratuito per le immagini) | `Free` |
+| `Billing` (`billing`) | «sì» | `Paid`: stima, tetto, conferma | `Paid` | `Free` |
+| `BillingAssumed` (`billing_assumed`) | «Non lo so» (H5) | `Paid`, finché l'utente non lo dice | `Paid` | `Free` |
+
+**Una regola sola.** `AiFreeOnly.countsAsPaid(provider, billing)` (vero, falso, o null se non si sa o su OpenRouter) e,
+sopra, `AiFreeOnly.cost(provider, billing, use, modelFree = null)` → `AiKeyCost` (`Free`, `Paid`, `Ask`, `Unavailable`) e
+`AiFreeOnly.admits(settings, provider, billing, use, modelFree = null)`: con «Solo modelli gratuiti» acceso passano `Free`
+e `Ask` (la risposta decide prima di spendere; una chiave che conta a pagamento lascia il posto ad altri servizi gratuiti),
+spento passa tutto tranne `Unavailable`. La trascrizione (P-37, P-36) e le immagini (P-33, P-32) usano queste, così la stessa
+chiave ha la stessa risposta. Su **OpenRouter** il prezzo è del modello: lo stato non conta, e `modelFree` decide (`true` →
+`Free`; falso o non detto → `Paid`). Su Gemini `modelFree = true` fa gratuita un'immagine con una chiave `free` solo per un
+modello dell'elenco esplicito dei gratuiti (oggi vuoto).
+
+**Dove sta.** Nel deposito delle chiavi (`AiKeyStore`, accanto alla chiave cifrata: `billing_<servizio>` con l'impronta della
+chiave a cui è stata data), così una chiave nuova lo fa decadere da sé. `ReadyProvider.billing` lo porta a chi sceglie il servizio (`ProviderFactory.build`). Le domande di
+Aria non cambiano: lo stato serve ai lavori lunghi e alle immagini dei pacchetti dopo.
+
+**Compatibilità.** `ReadyProvider` ha un campo in coda (`billing = AiKeyBilling.Unknown`); il costruttore e la `copy` della
+R37 restano nel bytecode (`@Deprecated(level = HIDDEN)`). `AiKeyBilling`, `AiKeyUse` e `AiKeyCost` sono nuovi. Prove:
+`R38P31cKeyBillingTest` (con le reti `R6c2FreeOnlyTest` e `OpenRouterFreeRouterTest`).
 Prove: `R6c2FreeOnlyTest`.

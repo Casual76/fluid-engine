@@ -41,6 +41,10 @@ Modello mentale: **il cliente decide e conferma, l'ospite esegue e si difende**.
 | **dettare** con Aria dalla tastiera (l'audio a registrazione finita, o il testo del riconoscitore), senza che resti niente in PampAI | `AiAssistClient.dictate(AiAssistDictationRequest(…))`, `observeDictation(opId)`, `dictationStatus(opId)`, `cancelDictation(opId)` (sezione «La dettatura») |
 | essere PampAI per la dettatura | `AiAssistHost(…, texts = …, dictation = AiAssistDictationHost(transcriber, reader, temps, receipts))` |
 | provare la tastiera (o un'app del 5) con un PampAI **fra due processi** prima di PampAI 4.0 | il PampAI finto della galleria di debug: `AiAssistClientConfig.galleryHost()` (sezione «Provare con il PampAI finto») |
+| chiedere il sì per un **bisogno** (modificare le foto, cercare immagini o sul web, la galleria, trascrivere, correggere) | `AiAssistClient.consentIntent(needs)`, poi `AiAssistConsent.resultOf(…).state(need)` (sezione «I pezzi comuni della R38») |
+| leggere un **file prodotto da PampAI** (una foto modificata, un'immagine trovata, il JSON di una trascrizione) e liberarlo | `AiAssistResultReader(context, host.packageName).copyTo(ref, file)`, poi `AiAssistClient.releaseResults(ids)` |
+| essere PampAI coi risultati | `AiAssistResults.registry(context, indiceRoom)`, una sottoclasse di `AiAssistResultProvider`, `AiAssistHost(…, results = registro)` |
+| aprire in PampAI un filo importato con `importChats` | non si può: `openChatIntent` apre solo le chat del ponte (sezione «I pezzi comuni della R38», FW-16) |
 | un permesso `AI_TOOLS` | non esiste piu' (dalla 3.0.0): vedi sicurezza |
 
 ## Sicurezza e fiducia (la regola trasversale)
@@ -713,6 +717,233 @@ TranscribeOptions(sttModel, call.language, prompt = call.hint))` di `engine-ai`)
 registri col testo; `countTokens` puo' contare coi gettoni veri. L'esecutore riceve la pulizia come una domanda
 `history = none` e da' al modello `AiAssistCall.prompt` cosi' com'e'.
 
+## I pezzi comuni della R38: i risultati, il sì per bisogno, la tabella delle capacità (P-31a, P-31c)
+
+La corsia 0 della proposta IA di PampAI: tre pezzi che usano la trascrizione (P-31b, P-36, P-40), la modifica delle foto
+(P-32) e le immagini della tastiera (P-35), fatti una volta e da usare **senza cambiarli**. **Il protocollo resta il 5**:
+niente versione nuova, e ogni cosa nuova è una **capacità negoziata** col suo blocco `{"version": n}`, come
+`assist_dictate`. In P-31a e P-31c nessuna capacità nuova è ancora offerta: le portano i pacchetti dopo.
+
+### La tabella delle capacità e dei metodi (i punti d'aggancio)
+
+| pezzo | dove | cosa fa un pacchetto dopo |
+|---|---|---|
+| `AiAssistFeature` (interno) | `AiAssistProtocol.kt` | una riga: `capability` (`assist_image_edit`…), `block` (`imageEdit`…), `version`, `knownVersions`, `needs` (per `needs_update`), `results` |
+| `AiAssistFeatures.Known` (interno) | `AiAssistProtocol.kt` | il cliente impara la capacità: una riga in questa lista. `negotiationRequest()` la chiede, `Agreement.has(feature)` dice se si può usare |
+| `AiAssistHostPart` | `AiAssistHostParts.kt` | l'ospite la offre: un pezzo con `feature`, `methods` (nome → `AiAssistPartMethod`), `scopeBlock` (il blocco di `assist_scope`), `consentChanged` (la revoca ferma il lavoro, **prima** che i risultati se ne vadano), `callerGone(pkg, sessionId)` (la morte dell'app di una sua richiesta), `inFlight` e `cancelAll` (i suoi lavori in `AiAssistHost.inFlight` e `cancelAll`). PampAI lo passa con `AiAssistHost(…, parts = listOf(…))` |
+| `AiAssistHostProvider.dispatchExtension` | `AiAssistHostProvider.kt` | i metodi dei pezzi passano **dopo lo stesso cancello** (firma, pacchetto dal sistema), col canale di ritorno e il gettone come `dictate`; nessun `when` da toccare |
+| `AiAssistHost.consentRefusal(pkg, needs)` | `AiAssistHost.kt` | il controllo del sì prima di leggere: `not_authorized` (fuori tabella, bloccata, senza l'ambito) o `consent_required` coi sì che mancano |
+| `AiAssistHost.publishResult(pkg, need, kind, …)` | `AiAssistHost.kt` | consegna un file **solo se il sì c'è ancora**: lo prepara, scrive la riga dell'indice **fuori da ogni lucchetto**, poi sotto il lucchetto delle revoche ricontrolla il sì e il **conto delle revoche** (quello dell'app e quelli dei bisogni che coprono il suo, `AiAssistConsentNeeds.coveredBy`) e rende visibile la voce (solo in memoria); una revoca arrivata durante lo ferma (riga, file e prenotazione se ne vanno, nessun permesso), il «no» a un altro bisogno no. Qualunque errore in mezzo (anche un registro del consenso che lancia) chiude la pubblicazione |
+| `AiAssistResultRegistry.admit(pkg, kind, bytes, need)` | `AiAssistResults.kt` | prima di spendere: `AiAssistResultAdmission.Admitted` con una **prenotazione** (`AiAssistResultReservation`, col bisogno e una scadenza di sicurezza; **sempre in un `use {}`**, da passare a `publishResult`) o `Refused` (`no_space`, `queue_full`). Il peso è obbligatorio |
+| `AiAssistStatus.blocks` | `AiAssistModel.kt` | il blocco della capacità in `assist_scope` arriva all'app (`AiAssistCapabilityBlock`: versione, pronto, motivo; il resto lo legge il pacchetto della capacità): nessun campo nuovo da aggiungere ad `AiAssistStatus` |
+| `AiAssistConsentNeeds` | `AiAssistConsentNeeds.kt` | il sì nuovo: la costante (`AiAssistError.Needs…`), l'ambito, le frasi del foglio, `covered` (quali risultati toglie la sua revoca), i tipi di risultato per le voci senza bisogno |
+
+Le regole del negoziato restano quelle della dettatura: l'ospite offre una capacità della tabella **solo col 5 e
+`assist_history`**, e solo se il cliente la chiede (un cliente di prima riceve la risposta di prima, byte per byte); il
+cliente la usa solo se il blocco ha una versione che conosce (una versione sconosciuta vale come capacità assente). Un
+pezzo non può prendere il nome di un metodo dell'ospite o della memoria (`AiAssistHost` lo rifiuta alla nascita).
+
+### P-31a · il provider dei risultati (`<pampai>.ai.result`)
+
+Un solo modo per dare **un file prodotto da PampAI** all'app che l'ha chiesto. Non è il registro degli allegati girato
+al contrario (quello copia su una pipe, una volta, coi gettoni in memoria): qui c'è un **file vero** che si riapre e in cui
+si salta, gettoni che sopravvivono a un riavvio, `getType` e `query`.
+
+| pezzo | chi | cosa |
+|---|---|---|
+| `AiAssistResultRegistry` (Kotlin puro) | PampAI | le voci (gettone a caso, pacchetto e uid, file, MIME, byte, SHA-256, modo, scadenza, tipo, `opId`, **bisogno**); `newFile`, `admit` (prenota), `publish`, `get`, `forOp`, `regrant`, `release`, `revokeNeed`, `revoke`, `revokeAll`, `callerGone`, `sweep` |
+| `AiAssistResultIndex` (+ `InMemoryAiAssistResultIndex`) | PampAI, con Room | l'indice **durevole** delle voci `edit` e `transcript` (`AiAssistResultRecord`) |
+| `AiAssistResultProvider` (astratto) | PampAI | il provider: `openFile` in sola lettura sul file vero, `getType`, `query` con `OpenableColumns` (un nome come `aria-1.jpg` e il peso), solo per l'uid della voce |
+| `AiAssistResults` | PampAI | `authority`, `directory` (`noBackupFilesDir/results/<tipo>/`), `registry(context, index)` col sistema, `requireDeclared` |
+| `AiAssistResult` | chi produce | il risultato pubblicato; `json(now)` è il riferimento sul filo |
+| `AiAssistResultRef` + `AiAssistResultReader` | l'app | il riferimento letto dal filo (`of`), e la copia: un **tetto fisso per tipo deciso dall'app** (`maxBytesOf`: 20 MiB per foto e immagini, 2 MiB per le miniature, 64 MiB per le trascrizioni; mai il peso che dice PampAI), SHA-256 ricalcolato, `file_changed`, scrittura solo se tutto torna |
+| `result_release` | l'app → PampAI | `{"ids": […]}`: toglie il permesso e cancella. Si può ripetere. `AiAssistClient.releaseResults(ids)` |
+
+```xml
+<!-- In PampAI: il provider dei risultati, non esportato -->
+<provider android:name=".assist.PampaiResultProvider"
+    android:authorities="${applicationId}.ai.result" android:exported="false" android:grantUriPermissions="true" />
+```
+
+```kotlin
+// PampAI, nel grafo (una volta per processo)
+val results = AiAssistResults.registry(context, roomResultIndex).also { it.sweep(startup = true) { rec -> jobs.alive(rec.opId) } }
+val host = AiAssistHost(executor, consents, …, results = results, parts = listOf(/* P-32, P-36a, … */))
+class PampaiResultProvider : AiAssistResultProvider() { override fun registry() = graph().results }
+
+// Chi produce (un pezzo dell'ospite): prima di spendere prenota il posto, poi a lavoro finito consegna
+val reservation = when (val a = results.admit(pkg, AiAssistResult.KindEdit, bytesAttesi)) {
+  is AiAssistResultAdmission.Refused -> return rifiuta(a.error)            // no_space, queue_full: niente speso
+  is AiAssistResultAdmission.Admitted -> a.reservation
+}
+reservation.use {                                                          // annullata se il lavoro finisce male
+  val out = results.newFile(AiAssistResult.KindEdit).apply { writeBytes(png) }
+  val result = host.publishResult(pkg, AiAssistError.NeedsImageEdit, AiAssistResult.KindEdit, "image/png", out,
+    opId = opId, reservation = reservation)                                 // solo se il sì c'e' ancora; permesso solo a pkg
+  evento("done", "result" to result.json(now))
+}
+
+// L'app: legge, controlla, copia, rilascia
+val ref = AiAssistResultRef.of(json["result"] as JsonObject) ?: return
+val error = AiAssistResultReader(context, pampai.host()!!.packageName).copyTo(ref, File(cacheDir, "aria/foto.png"))
+if (error == null) pampai.releaseResults(listOf(ref.id))
+```
+
+**Le regole.**
+- **Il permesso va solo al pacchetto che ha chiesto** (`grantUriPermission`, sola lettura), e `openFile` ricontrolla l'uid
+  della voce (la seconda cintura): un altro uid non apre anche se indovina il gettone (`not_authorized`).
+- **Due modi.** `once` solo per l'**immagine intera trovata** (gratuita, si rifà): dopo l'apertura il gettone non vale più
+  (`result_gone`), il permesso si toglie e il file sparisce 30 s dopo (il descrittore già aperto resta valido). `ttl` per
+  le miniature, la **foto modificata** e il **JSON della trascrizione**: aperture ripetute dello stesso pacchetto fino al
+  rilascio o alla scadenza, anche dopo una lettura finita male; lo SHA-256 è il controllo. Una modifica o una trascrizione
+  non si pubblicano mai `once`.
+- **Quando sparisce, per tipo.** `transcript`: rilascio, 7 giorni, la revoca; il permesso dura 10 minuti e lo stato ne dà
+  uno nuovo (`regrant`). `edit`: rilascio, 1 ora, la revoca. `image`, `thumb`: rilascio, al più 1 ora, la revoca, **e la
+  morte dell'app** (`callerGone`). La morte dell'app **non** cancella una modifica o una trascrizione (sono pagate).
+- **All'avvio** (`sweep(startup = true, keep)`, **una volta sola** per registro: le chiamate dopo fanno solo la pulizia di
+  sempre): restano le modifiche nella loro ora e le trascrizioni per cui `keep` è vero (i lavori vivi: lo decide chi tiene i
+  lavori); si tolgono le voci scadute, quelle senza file, i file senza voce e i temporanei di un processo morto; le immagini
+  trovate di un processo morto (stavano in memoria) se ne vanno. I temporanei nati in questo processo (`newFile`) e le voci
+  vive non si toccano mai. Dopo un riavvio del telefono il permesso non c'è più: lo ridà lo stato (`regrant`).
+- **Se l'indice non si legge all'avvio** (Room occupato, una migrazione), **i file pagati restano** dove sono: si tolgono
+  solo le immagini trovate e i temporanei, e la lettura si riprova a ogni `sweep` dopo, con lo stesso `keep`.
+- **Se l'indice non scrive** in `publish` (il disco pieno): l'indice si scrive **prima** che la voce si veda; se non
+  riesce, il risultato pagato si consegna lo stesso, **solo in memoria**, e il registro lo dice («indice non scritto»):
+  perdere una cosa pagata adesso è peggio che perderla a un riavvio. Si riprova a scriverlo a ogni `regrant`.
+- **I tetti** (`AiAssistResultLimits`): 64 voci e 200 MiB per app, 512 MiB in tutto. Oltre, si tolgono le immagini trovate
+  più vecchie, fino in fondo a **tutti e tre** i tetti (anche quando quello per app è pieno di voci pagate); una modifica o
+  una trascrizione mai. Un lavoro nuovo che non ci starebbe si rifiuta **prima di spendere** (`admit`: `queue_full` per una
+  trascrizione senza voci libere, o `no_space`), e uno ammesso **prenota** il suo posto fino a `publish` o all'annullamento:
+  due lavori insieme non passano tutti e due dall'ultimo posto.
+- **I tempi** (la scadenza e il permesso di ogni voce) stanno sotto il lucchetto: `regrant` annulla il tempo di prima (mille
+  rinnovi non lasciano mille tempi; un `schedule` che lancia non fa lanciare `regrant`), il rilascio li toglie, e un
+  rinnovo non rimette nell'indice una voce appena rilasciata (la riga si scrive fuori dal lucchetto e si ritoglie se la voce
+  intanto non c'è più). Se un rinnovo arriva mentre la pulizia toglie un permesso scaduto, la pulizia lo ridà: l'ultima
+  parola sul sistema è il permesso.
+- **Niente Room sotto un lucchetto.** Ogni chiamata all'indice (scrittura, cancellazione, lettura all'avvio), ogni
+  `revokeUriPermission` e ogni cancellazione di file avvengono fuori dai lucchetti del registro e dell'ospite: un indice
+  lento non ferma `getType`, `query` né le chiamate dell'ospite. Sotto il lucchetto restano la tabella in memoria, i tempi e
+  `grantUriPermission` (così un permesso non arriva mai dopo il `revoke` di un rilascio). Le voci che la pubblicazione
+  toglie (scadute, per fare posto) si sistemano dopo, fuori dai lucchetti.
+  La pubblicazione è in tre tempi: `prepare` (file, peso, impronta), la riga dell'indice, poi la voce visibile sotto il
+  lucchetto. Le revoche (il «no» all'app o a un bisogno, la morte dell'app) arrivate fra la riga e la voce la rifiutano: la
+  riga e il file se ne vanno.
+- **La pulizia non tocca un risultato in pubblicazione**: dal momento in cui il file prende il suo nome finale fino a quando
+  la voce si vede, è fra i «nati qui», e la sua riga (scritta prima che la voce si veda) la rilettura dell'indice non la
+  riprende né la toglie. E una voce rilasciata o revocata non torna come fantasma, nemmeno se la rilettura arriva fra la
+  sua rimozione e la sua sistemazione (permesso, file, riga).
+- **Le prenotazioni** dicono il loro bisogno: il «no» a quel bisogno (e a quelli che lo contengono), `AiAssistHost.cancelAll`
+  e la morte dell'app (solo per le immagini trovate) le tolgono; una dimenticata scade da sola
+  (`AiAssistResultLimits.reservationMillis`, 36 ore, contate su un **orologio monotono**: in Android `elapsedRealtime`, così
+  un cambio d'ora non le fa scadere prima). Si usano **sempre in un `use {}`**. `prepare` che rifiuta i suoi
+  argomenti non lascia né la prenotazione né il temporaneo.
+- **Un'app reinstallata** (un uid nuovo per lo stesso pacchetto) non riceve un permesso per i risultati di prima: `regrant`
+  toglie la voce.
+- **Il file** ha un nome a caso che non dice niente del gettone; se sparisce (o non si legge più) fra il controllo e
+  l'apertura, il provider dà `result_gone`.
+- **Gli errori**: `result_gone` (nuovo), `file_changed` col motivo `AiAssistError.ReasonResult` («Il risultato di Aria è
+  arrivato rovinato: riprova»), `not_authorized`; per l'ammissione `no_space` («Libera 300 MB e riprova» coi MB veri in
+  `maxBytes`, o «In PampAI non c'è più posto per i risultati di Aria») e `queue_full` («Aspetta che finisca un'altra
+  trascrizione»). Un'app di prima li legge come `failed`.
+- **La revoca**: il «no» all'app e «Dimentica» tolgono tutti i risultati dell'app (e le sue prenotazioni); il «no» a un
+  bisogno toglie i risultati **prodotti con quel bisogno** (`AiAssistResultRecord.need`, `revokeNeed`) e con quelli che ci
+  stanno dentro (`AiAssistConsentNeeds.covered`: il «no» alle immagini toglie anche quelle della galleria), così anche
+  `gallery` e `web` tolgono i loro. Una voce senza bisogno segue il tipo (`image_edit` → `edit`, `images` → `image` e
+  `thumb`, `transcribe` → `transcript`). I pezzi ricevono `consentChanged` **prima**, e fermano il lavoro in corso.
+- **La morte dell'app** (il suo canale di ritorno) arriva all'ospite col pacchetto: le immagini trovate se ne vanno, e se la
+  richiesta è di un pezzo, il pezzo riceve `callerGone(pkg, sessionId)` (P-35, P-39). Vale per **tutto il pacchetto**: se
+  l'app ha più processi, la morte di uno toglie anche le immagini trovate degli altri (si rifanno).
+- **Un risultato consegnato solo in memoria** (l'indice non scriveva) si perde a un riavvio di PampAI, e dopo un riavvio con
+  l'indice illeggibile il suo file non conta nei tetti finché l'indice non si rilegge (allora, senza riga, se ne va).
+- **`result_release` non ha una capacità sua** (R-13): esiste quando è concordata almeno una capacità con `results`.
+  Senza, il cliente non lo manda (`releaseResults` torna falso senza chiamare) e l'ospite risponde «metodo sconosciuto»,
+  come uno di prima.
+- **Niente indirizzi, gettoni o percorsi nei registri** e nei `toString` (come SEC-35).
+- **Chi tiene vivo PampAI** durante un lavoro pagato è il lavoro accelerato di WorkManager di PampAI, con la ricevuta
+  durevole scritta **prima** della rete (P-32); il registro regge la morte dell'app e quella di PampAI (le prove 5–5f con un
+  lavoratore finto).
+
+### P-31c · il sì per bisogno
+
+Le risposte per app erano tre (`app`, `page`, `file`). Ora c'è **una sola strada** per tutte, con sei risposte nuove:
+`image_edit` (P-32), `images` e `web` (P-35), `gallery` (P-35 § 4: l'interruttore «Cercare anche nelle tue foto di
+MyCloud Gallery»), `transcribe` (P-36), `correct` (P-40). Costanti in `AiAssistError.Needs…`, ambiti nuovi in
+`AiAssistPolicy` (`ScopeImageEdit`, `ScopeImages`, `ScopeWeb`, `ScopeTranscribe`, `ScopeCorrect`: fuori da `AllScopes`, e
+nella tabella di serie ancora a nessuna app), la tabella in `AiAssistConsentNeeds`.
+
+| lato | prima | ora |
+|---|---|---|
+| l'app chiede | `consentIntent(page, file)` | `consentIntent(needs: Set<String>)`; la forma di prima è un involucro e dà **lo stesso Intent della R37** |
+| PampAI legge la richiesta | `wantsPage`, `wantsFile` | `AiAssistConsent.needsOf(intent)` (l'extra `EXTRA_NEEDS` più pagina e file di sempre) |
+| il foglio | `begin(pkg, withPage, withFile)` | `begin(pkg, needs)`: `Step.Ask.needs` (i bisogni nuovi da chiedere), `optional` (gli interruttori), `requested` (tutti quelli della richiesta, per la risposta), `asked`; la domanda si compone frase per frase |
+| la risposta | `answer(ask, choice)` | `answer(ask, choice)` o `answer(ask, allowed)`: `Choice.allows` dice i sì del tasto |
+| il registro | `appConsent`, `pageConsent`, `fileConsent` | `supportsNeed(need)`, `needConsent(pkg, need)`, `setNeedConsent(pkg, need, state)` (di serie: i tre di prima; per i nuovi «non concesso», senza eccezioni) |
+| il risultato all'app | `AiAssistConsentAnswer(app, page, file)` | `+ needs` (dall'extra `EXTRA_NEEDS_CONSENT`), `state(need)` |
+| «App che usano PampAI» | `setAppConsent`, `setPageConsent`, `setFileConsent` | `host.consentsOf(pkg)` (le righe dell'app: una per ambito), `host.setNeedConsent(pkg, need, state)` |
+| il controllo dell'ospite | `consent_required` con `app`, `page`, `file` | `host.consentRefusal(pkg, needs)` |
+
+```kotlin
+// L'app, dopo `consent_required` con needs = [app, image_edit]
+launcher.launch(pampai.consentIntent(error.needs))
+// … nel risultato
+val answer = AiAssistConsent.resultOf(resultCode, data)
+if (answer?.state(AiAssistError.NeedsImageEdit) == AiAssistConsentState.Allowed) riprova()
+
+// PampAI, nell'Activity del consenso
+val step = AiAssistConsent(host).begin(AiAssistConsent.callerOf(this, host.policy), AiAssistConsent.needsOf(intent))
+// Step.Ask: question, choices; per la tastiera `optional = [gallery]` è un interruttore dentro «Consenti»
+val decided = consent.answer(ask, ask.choices.first().allows - (if (galleriaSpenta) setOf(AiAssistError.NeedsGallery) else emptySet()))
+setResult(RESULT_OK, AiAssistConsent.resultIntent(decided))
+```
+
+**Un'app non allarga il consenso da sola.** Il foglio chiede un bisogno solo se l'app ha il suo ambito nella tabella di
+PampAI; un bisogno sconosciuto o senza ambito si scarta; la risposta scrive **solo** i bisogni che il foglio ha chiesto
+(un tasto che «consente di più» non allarga niente); l'ospite decide sempre dal suo registro, mai dagli extra. Il sì per
+l'app si chiede comunque la prima volta, nello stesso foglio; col «no» all'app gli altri restano da chiedere. Il «no» a un
+bisogno si ricorda (non si richiede) e si cambia da «App che usano PampAI».
+
+**Le parole.** Senza bisogni nuovi la domanda e i tasti sono quelli di prima, parola per parola (F8.70). Con dei bisogni
+nuovi: chi chiede, cosa resta (per la tastiera le frasi di sempre su `history` e dettatura), una frase per bisogno (cosa va
+dove, se può costare, cosa PampAI non tiene), «Consenti?»; in italiano e in inglese. `consent_required` e `needs_update` hanno
+una frase per ogni bisogno nuovo («Per modificare le foto con Aria serve il tuo sì», «Per trascrivere con Aria, PampAI va
+aggiornata»).
+
+**Un registro di prima.** Un `AiAssistConsentStore` scritto da PampAI prima della R38 continua a funzionare per `app`,
+`page` e `file`. Per un bisogno che non sa tenere (`supportsNeed`, di serie solo i tre di prima) risponde **«non
+concesso»** (`Denied`, fail-closed) e `setNeedConsent` non scrive e **non lancia** mai. Il foglio non chiede un bisogno che
+il registro non sa tenere (niente foglio riaperto all'infinito: l'app riceve lo stato «non concesso»), `answer` non scrive a
+metà, e «App che usano PampAI» (`consentsOf`) non ne mostra la riga; la revoca dalle impostazioni non lancia. I due registri
+dell'engine (`InMemory…`, `SharedPreferences…`) li tengono tutti, anche in `forget` e `known`.
+
+**Un foglio vecchio.** `answer` rilegge ogni sì prima di scriverlo, e scrive solo quelli ancora «non chiesti»: un foglio
+rimasto aperto (o due fogli aperti insieme) non cambia una scelta fatta altrove. Il «Non consentire» di un foglio vecchio
+non blocca l'app che intanto ha detto sì.
+
+**La compatibilità.** `AiAssistConsentAnswer`, `Choice`, `Step.Ask` e `Step.Decided` hanno campi in coda coi valori di
+serie; costruttori e `copy` della R37 restano nel bytecode (`@Deprecated(level = HIDDEN)`), e i `componentN` di prima pure.
+`Step` resta con le sue tre forme (nessun caso nuovo nei `when` delle app). Lo stato delle chiavi (`AiKeyBilling`, l'altra
+metà di P-31c) è in [`ai-chiavi-rete-voce.md`](ai-chiavi-rete-voce.md).
+
+### Le versioni: ospite di prima e cliente nuovo, e viceversa
+
+| ospite | cliente | cosa succede |
+|---|---|---|
+| R37 | R38 | il cliente chiede anche le capacità che conosce; l'ospite non le offre; niente `result_release`. `consentIntent(needs)` porta pagina e file negli extra di sempre: il foglio di prima chiede quello che sa; i bisogni nuovi tornano «non chiesto» |
+| R38 | R37 | la negoziazione è quella di prima, byte per byte (i blocchi nuovi solo a chi li chiede); `assist_scope` del 3 e del 4 non cambia; il foglio legge la richiesta di prima come prima (`needsOf`), e il risultato ha i tre extra di sempre |
+| R38 | R38 | le capacità della tabella si concordano col loro blocco; `result_release` solo con una capacità che porta risultati; una versione del blocco sconosciuta vale come assente |
+
+### FW-16 (2) e (4): le chat importate e il titolo in «Dalle app»
+
+- **Un filo importato con `importChats` non si apre con `openChatIntent`.** L'esito dell'importazione porta solo lo stato
+  di ogni filo, per il suo `externalId` (l'id dell'app): nessun `chatId`. I fili importati stanno nell'archivio delle
+  importazioni di PampAI (`AiAssistChatImporter`), non fra le chat del ponte; `openChatIntent` apre solo una chat del ponte,
+  pronta e di quell'app, con l'ambito `file` o `chat` (`AiAssistChatLink.resolve`), e con un altro id apre PampAI senza la
+  chat. Una chat con un turno già fatto senza chiamare il modello resta fuori dalla R38.
+- **Il titolo in «Dalle app» lo sceglie PampAI**: il ponte non porta un titolo. PampAI ha il nome dell'app dalla sua tabella
+  (mai quello che dice l'app), il nome del file per una chat dei file, il titolo della pagina per una domanda della 3, e per
+  una chat di testo niente. Un filo importato ha il titolo dell'app (`AiAssistImportThread.title`). Scritto nel KDoc di
+  `AiAssistChat`, `importChats` e `openChatIntent`.
+
 ## Provare un ospite con il kit (F8.122)
 
 Il bridge espone la variante `testFixtures` solo quando il progetto attiva il supporto Kotlin del kit (F8.122b).
@@ -980,7 +1211,8 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - **Il seguito della review (F8.123b).** `F8p123bFollowUpTest` (JVM col tempo virtuale): un esecutore senza contratto che non riceve niente nel 3, 4 e 5 (e il cliente che non manda); il catalogo montato come in PampAI, filtrato e poi tracciato (la lettura di Mail arriva al modello in `<tool-…>`), intero e tracciato (zero chiamate, nemmeno la scrittura col sì), o chiamato fuori dall'orchestratore; il segno della chat nel 4 e nel 5, anche riaperta, e nella cronologia; il turno incorniciato del 4 (il file come dato, il sigillo tolto dal testo) e del 5; due conferme da 90 s nel tetto di 120 s; il cliente che recupera più conferme insieme; l'insieme che le conta. Con `F8p123bUntrustedGatesTest`, `F8p123bMemoryGateTest`, `F8p123bMcpGateTest` e `F8p123bNetGateTest` per i controlli nei moduli.
 - **Il secondo seguito (F8.123c).** `F8p123cFollowUpTest` (JVM col tempo virtuale): la domanda in coda dietro una marcata, nel 4 e nel 5, col segno e il turno protetto; il turno rifatto del 5 sotto lo stesso tetto (`too_large`); gli strumenti spenti nel 3 (`none`, un riassunto), nel 4 e nel 5 con la lettura dell'app chiamata da sé (zero chiamate, `failed`); la conferma che finisce quando il tetto è consumato (`timeout` a 120,5 s); il segno nella voce di «Dalle app» del 3. `F8p123cUntrustedFilesTest` (`engine-ai`): gli allegati di uno strumento, della domanda e della storia solo nei blocchi `<file-…>`, ogni foto dopo il suo blocco; uno strumento con lo stesso nome e un involucro muto che non girano. `F8p123cMcpCloseTest` (`engine-ai-mcp`): `close()` col segno non manda niente e la sessione resta.
 - **Il terzo seguito (F8.123d).** `F8p123dHistoryFenceTest` (`engine-ai`): due turni veri dello stesso orchestratore con due sigilli; al secondo la domanda, il risultato dello strumento e il file di riserva del primo tornano nei blocchi del sigillo nuovo, e il sigillo vecchio non c'è più; il riassunto messo insieme dall'engine nel suo blocco `<history-…>`; il PDF letto dal modello col nome neutro e il nome vero solo nel blocco.
-- **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo.
+- **I pezzi comuni della R38 (P-31a, P-31c).** `R38P31aResultProviderTest` (18, Robolectric nel modulo): il permesso solo a chi ha chiesto (anche nel provider, con l'uid di Binder finto: sola lettura, `getType` e `query` solo a lui, il salto nel file vero); `once` e la seconda apertura; `ttl` con la lettura a metà; il rilascio ripetuto; col lavoratore finto la galleria che muore, PampAI in cache, PampAI chiusa dopo la consegna, uccisa durante `editing` col rilancio (una sola chiamata) e la quota finita; Notes che rinasce col permesso nuovo; la morte della tastiera; l'impronta nel cliente; l'avvio; i tetti; la revoca; niente indirizzi nei registri. `R38P31aCompatTest` (10): le quattro combinazioni di versioni, il blocco sconosciuto, solo nel 5, `result_release` dopo il cancello, la revoca, le firme della R37 di `AiAssistHost`, le parole nuove. `R38P31cConsentNeedsTest` (11, Robolectric): le sei risposte con una sola strada, il foglio unico, l'app che non allarga, la galleria come interruttore, l'inglese, gli Intent della R37 identici, la lettura della richiesta di prima, gli extra del risultato, i due registri, le firme della R37. Dopo la revisione di `04fa7f85`: `R38P31aRobustnessTest` (12, Robolectric: l'indice illeggibile all'avvio che non fa cancellare i file pagati e si riprova, l'indice che non scrive in `publish`, la seconda pulizia d'avvio, i tre tetti fino in fondo, i tempi che non crescono, il percorso fuori, l'app reinstallata, il nome del file, il file sparito prima dell'apertura, `once` dal provider, aperture, rinnovi e rilasci in parallelo); `R38P31cRobustnessTest` (3: il registro della R37 fail-closed, il foglio che non chiede quello che non si tiene, il foglio vecchio); `R38P31aHooksTest` (10: la prenotazione, i 200 MiB per byte, la revoca per bisogno, `consentChanged` prima della revoca, `publishResult` con la revoca durante, la morte dell'app ai pezzi, `inFlight` e `cancelAll`, i blocchi in `AiAssistStatus` con le firme della R37, il tetto del lettore, `supportsNeed`); `R38P31aRecordedR37Test` (2: la negoziazione registrata della R37 e la lettura dei codici nuovi come `failed`, provata **anche sulla R37**).
+- **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo. R38: `AiAssistResultReader.copyTo` con un `ContentResolver` vero fra due app (la copia e il controllo dell'indirizzo sono provati da soli) e `AiAssistResults.registry` col `PackageManager` vero.
 
 ## Dove guardare
 
@@ -994,6 +1226,9 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - `.../assist/AiAssistSigners.kt` — F10.13: le impronte dei certificati.
 - `.../assist/AiAssistWriting.kt` — F8.63: il turno montato (`AiAssistPrompt`), la guardia, le lingue BCP-47, il controllo di cosa resta intatto. F8.123: `promptV3`, `turn` e le regole della domanda non fidata.
 - `.../assist/AiAssistToolRules.kt` — F8.123: cosa può usare una domanda (`call.rules`), il catalogo filtrato e la guardia degli strumenti.
+- `.../assist/AiAssistResults.kt`, `AiAssistResultReader.kt` — R38 · P-31a: il registro dei risultati, l'indice durevole, il provider, il lettore dell'app.
+- `.../assist/AiAssistConsentNeeds.kt`, `AiAssistConsent.kt` — R38 · P-31c: la tabella dei sì per bisogno e il foglio.
+- `.../assist/AiAssistHostParts.kt` — R38 · P-31a: i pezzi dell'ospite (le capacità nuove dei pacchetti dopo); la tabella delle capacità del cliente è in `AiAssistProtocol.kt` (`AiAssistFeature`, `AiAssistFeatures`).
 - `.../assist/AiAssistDictation.kt`, `AiAssistDictationWire.kt` — F8.64: la dettatura (gli stili, i passi, gli esiti, il WAV canonico e il cancello dell'audio, le regole della pulizia, il vocabolario, le parti di PampAI, le ricevute; il filo e l'assemblatore). La strada nell'ospite sta in `AiAssistHost.kt` («la dettatura»), il cliente in `AiAssistClient.kt`.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.
 - `sample/src/main/kotlin/.../novita/F8p65KeyboardPampai.kt` — F8.65: il PampAI finto per la tastiera (le simulazioni, le risposte prevedibili, il servizio di trascrizione finto, le ricevute nel file, cosa ha salvato, i comandi di scena, il pannello); l'ospite si costruisce in `F9p1Scenes.kt` (`F9p1FakePampai`), il ricevitore sta in `sample/src/debug/AndroidManifest.xml`.

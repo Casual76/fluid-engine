@@ -334,7 +334,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai-ui/aiui/markdown/FluidAssistantMarkdown.kt`
 
-- `val FluidAssistantMarkdownOptions` — Come si legge il testo di una risposta dell'assistente: i marcatori `[[chip]]` che il modello scrive per i chip sotto la risposta spariscono dal testo (a fine risposta diventano chip, e mostrarli mentre arrivano non dice niente).
+- `val FluidAssistantMarkdownOptions` — Come si legge il testo di una risposta dell'assistente: i marcatori `[[tipo:valore]]` che il modello scrive per i chip sotto la risposta (`apri`, `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria`, `segue`: i tipi di serie, `FluidMarkdownOptions.DefaultChipTypes`) spariscono dal testo (a fine risposta diventano chip, e mostrarli mentre arrivano non dice niente), **ma non dentro il codice** e non quelli che…
 
 ## `engine-ai-ui/aiui/memory/FluidMemoryNoticeCard.kt`
 

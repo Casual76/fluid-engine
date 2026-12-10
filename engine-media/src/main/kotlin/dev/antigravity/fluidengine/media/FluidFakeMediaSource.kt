@@ -35,7 +35,7 @@ class FluidFakeMediaSource(
   entries: List<Entry>,
   private val albumList: List<Album> = emptyList(),
   override val capabilities: FluidMediaSourceCapabilities = FluidMediaSourceCapabilities(
-    search = true, semanticSearch = true, albums = true, backupOnly = entries.any { it.item.backupOnly },
+    search = true, semanticSearch = true, albums = true, backupOnly = entries.any { it.item.backupOnly }, withoutLocation = true,
   ),
   initialAccess: FluidMediaAccess = FluidMediaAccess.Full,
   private val thumbnails: ((FluidMediaItem, Int) -> Bitmap?)? = null,
@@ -79,6 +79,10 @@ class FluidFakeMediaSource(
   /** Le domande ricevute (per le prove). */
   val queries: List<FluidMediaQuery> get() = askedQueries.toList()
   private val askedQueries = ArrayList<FluidMediaQuery>()
+
+  /** Le richieste di consegna ricevute, nell'ordine (per le prove: `withoutLocation` arriva fino a qui). */
+  val requests: List<FluidMediaRequest> get() = deliveryRequests.toList()
+  private val deliveryRequests = ArrayList<FluidMediaRequest>()
 
   /** Quante volte e' stato riletto l'accesso. */
   var refreshCount: Int = 0
@@ -152,6 +156,7 @@ class FluidFakeMediaSource(
     request: FluidMediaRequest,
     onProgress: (FluidMediaProgress) -> Unit,
   ): FluidMediaDelivery {
+    deliveryRequests += request
     wait()
     when (val a = access) {
       is FluidMediaAccess.Locked -> return FluidMediaDelivery.NeedsUnlock(a.unlock)

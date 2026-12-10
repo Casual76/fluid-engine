@@ -121,6 +121,8 @@ solo nel backup, tetto della consegna), `access` (stato di Compose) e `refresh()
 limit)` (le pagine dal più recente o dal più pertinente, con `interpretation` per una ricerca), `thumbnail(item, sizePx)`
 e `deliver(items, request, onProgress)` (gli indirizzi nell'ordine chiesto, o `Refused` col motivo, o `NeedsUnlock`).
 
+**`FluidMediaRequest.withoutLocation`** (R38, di serie falso): la posizione della foto **non deve uscire**. Chi serve la toglie dalla copia che consegna, o rifiuta con `FluidMediaRefusal.LocationNotRemoved`. Riguarda solo la consegna (le ricerche, le pagine e le miniature non cambiano). La chiede chi manda le foto fuori dal telefono (PampAI, verso il servizio di modifica delle immagini). E' una chiave in piu' del contratto fra app, e **il fornitore che la conosce lo annuncia** in `METHOD_INFO` (`FluidMediaSourceCapabilities.withoutLocation`, di serie falso). **Il provider di una sorgente che non la annuncia rifiuta** la richiesta con `LocationNotRemoved`, senza passarla alla sorgente: niente esce. **Un fornitore vecchio** (di prima di R38) non annuncia niente e il suo provider ignora la chiave, quindi la foto arriva con la posizione dentro: chi la chiede controlla `FluidRemoteMediaSource.capabilities.withoutLocation` e, se e' falso, **ripulisce la foto da se'** (la ricodifica senza metadati) prima di usarla o di mandarla fuori. La sorgente del telefono (`FluidDeviceMediaSource`) la tiene fuori **da Android 10** (il MediaStore nasconde la posizione a chi non ha `ACCESS_MEDIA_LOCATION`, che l'engine non chiede) e lo annuncia, **ma non se l'app ha quel permesso**: con quel permesso Android non la nasconde a chi apre il file, la sorgente non puo' promettere niente, quindi non annuncia e rifiuta (la capacita' si rilegge a ogni lettura, perche' il permesso puo' cambiare); **sulle API 26-28 rifiuta con `LocationNotRemoved`** (la posizione e' nel file e la sorgente non lo tocca) e non annuncia la capacita'.
+
 **Le regole di chi implementa** (le stesse del selettore di MyCloud Gallery, `PickerDelivery.kt`):
 - **la vista di adesso decide**: si elenca e si consegna solo ciò che la persona vedrebbe adesso nella sorgente (mai i
   nascosti, mai un album chiuso, mai ciò che il permesso non concede); un elemento sparito dopo che la griglia l'aveva
@@ -165,10 +167,10 @@ per chi conosce già l'autorità.
 
 | metodo (`ContentProvider.call`) | cosa chiede | cosa risponde |
 |---|---|---|
-| `METHOD_INFO` | — | versione, id, nome, cosa sa fare, l'accesso (con lo sblocco) |
+| `METHOD_INFO` | — | versione, id, nome, cosa sa fare (anche, da R38, se conosce `withoutLocation`), l'accesso (con lo sblocco) |
 | `METHOD_ALBUMS` | — | gli album con la copertina |
 | `METHOD_PAGE` | album, testo, tipi, solo locali, segno di pagina, quanti (al più `MAX_PAGE`, 300) | gli elementi in colonne, il segno dopo, il totale, come ha capito la ricerca |
-| `METHOD_DELIVER` | gli elementi nell'ordine della scelta, i tipi ammessi, il tetto (al più `MAX_DELIVERY`, 100) | gli indirizzi col permesso di **sola lettura** dato a chi chiede, o il rifiuto col motivo, o lo sblocco |
+| `METHOD_DELIVER` | gli elementi nell'ordine della scelta, i tipi ammessi, il tetto (al più `MAX_DELIVERY`, 100), se togliere la posizione (`withoutLocation`, R38) | gli indirizzi col permesso di **sola lettura** dato a chi chiede, o il rifiuto col motivo, o lo sblocco |
 | miniatura (`openTypedAssetFile`) | `content://<autorità>/thumbnail?id=…&kind=…`, il lato in `ContentResolver.EXTRA_SIZE` | un JPEG su un tubo, mai il file intero |
 
 Cosa fa da solo `FluidMediaSourceProvider`: il **controllo di chi chiede** a ogni chiamata, miniature comprese
@@ -188,7 +190,7 @@ Chi legge ignora le chiavi che non conosce; una versione nuova aggiunge chiavi, 
 adesso con l'accesso parziale, i nascosti, il blocco dell'app come `Locked` con il suo `unlockPendingIntent`, la versione
 fermata come `Unavailable(UNAVAILABLE_STOPPED)`), la ricerca semantica come `page(query.text)` con le sue parole in
 `interpretation`, la consegna dei solo-NAS coi suoi tetti e il NAS provato prima di creare gli id, «Rimuovi la posizione»
-(`FluidMediaRefusal.LocationNotRemoved` se non si può).
+(`FluidMediaRefusal.LocationNotRemoved` se non si può) e **`withoutLocation` rispettato sempre**, anche con «Rimuovi la posizione» spento (R38: F12.gallery.7), e annunciato in `METHOD_INFO` (`capabilities.withoutLocation = true`).
 
 ## Il pannello degli allegati
 
@@ -255,7 +257,7 @@ suo per `ACTION_IMAGE_CAPTURE`, i file `OpenMultipleDocuments`, la posizione il 
 
 ## Come si prova
 
-- `engine-media`: `FluidMediaSourceContractTest` (il contratto **dal vero**: un provider in Robolectric con la sorgente
+- `engine-media`: `R38WithoutLocationTest` (la chiave `withoutLocation` nella consegna e nell'annuncio, da un chiamante e da un fornitore vecchi senza la chiave, fino alla sorgente finta, e le firme di R37) e `R38WithoutLocationDeviceTest` (la sorgente del telefono: da Android 10 consegna e annuncia, sulle API 26-28 rifiuta), `FluidMediaSourceContractTest` (il contratto **dal vero**: un provider in Robolectric con la sorgente
   finta, il lettore attraverso il `ContentResolver`: album, pagine, ricerca, miniature sul tubo, ordine della consegna,
   blocco, NAS spento, tetto, chi non può chiedere, le traduzioni dei `Bundle`), `FluidDeviceMediaSourceTest` (i tre regimi,
   le pagine e gli album contro un MediaStore finto, la consegna riletta, la ricerca come argomento),

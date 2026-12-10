@@ -261,7 +261,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class Table(val header: List<List<FluidMdInline>>, val aligns: List<FluidMdAlign>, val rows: List<List<List<FluidMdInline>>>) : FluidMdBlock`
     - `val columns: Int get()`
   - `data object Rule : FluidMdBlock`
-- `data class FluidMarkdownOptions(val hideChipMarkers: Boolean = false, val softBreak: String = " ")`
+- `data class FluidMarkdownOptions(val hideChipMarkers: Boolean = false, val softBreak: String = " ", val chipTypes: Set<String> = DefaultChipTypes)`
+  - `fun copy(hideChipMarkers: Boolean = this.hideChipMarkers, softBreak: String = this.softBreak): FluidMarkdownOptions` — **DEPRECATO: Retained for binary compatibility** — La `copy` di R37, senza [chipTypes] (R38): i tipi delle opzioni di partenza restano com'erano.
+  - `companion object`
+    - `val DefaultChipTypes: Set<String>` — I tipi di marcatore di serie (R38): quelli che il prompt di PampAI chiede al modello e `segue`. Gli stessi di `ChipParser.KnownTypes`.
+    - `val DefaultValuelessChipTypes: Set<String>` — I tipi di serie senza valore, che valgono anche senza i due punti (`[[promemoria]]`). Come `ChipParser.ValuelessTypes`.
 - `object FluidMarkdownParser`
   - `fun parse(markdown: String, options: FluidMarkdownOptions = FluidMarkdownOptions()): List<FluidMdBlock>`
   - `fun inlines(text: String, options: FluidMarkdownOptions = FluidMarkdownOptions()): List<FluidMdInline>` — Grassetto, corsivo, barrato, codice e link in una riga; un segno aperto e mai chiuso resta testo.

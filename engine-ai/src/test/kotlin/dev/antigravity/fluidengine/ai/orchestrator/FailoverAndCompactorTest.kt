@@ -134,13 +134,14 @@ class FailoverAndCompactorTest {
 
   @Test
   fun `i chip si estraggono con id e valore, quelli che l'app non riconosce spariscono e basta`() {
-    val known = setOf("radar", "luogo", "nowcast")
+    // R38: un chip e' un marcatore che comincia con un tipo conosciuto e i due punti (`ChipParser.KnownTypes`); gli altri `[[…]]` sono testo.
+    val known = setOf("apri", "conversazione", "impostazioni")
     val (text, chips) = ChipParser.extract(
-      "Pioverà alle 18, dice il radar.\n\n[[radar]] [[luogo:Bologna]] [[sconosciuto]] [[nowcast]] [[orario]]",
+      "Pioverà alle 18, dice il radar.\n\n[[apri:Radar]] [[conversazione:Bologna]] [[segue:Altro]] [[impostazioni:Luogo]] [[apri:Orario]]",
       accept = { it.id in known },
     )
     assertEquals("Pioverà alle 18, dice il radar.", text)
-    assertEquals(listOf(AnswerChip("radar"), AnswerChip("luogo", "Bologna"), AnswerChip("nowcast")), chips)
+    assertEquals(listOf(AnswerChip("apri", "Radar"), AnswerChip("conversazione", "Bologna"), AnswerChip("impostazioni", "Luogo")), chips)
     val (_, none) = ChipParser.extract("niente chip qui")
     assertTrue(none.isEmpty())
   }

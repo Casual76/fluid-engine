@@ -67,8 +67,19 @@ class FluidDeviceMediaSource(
 
   override val id: String = SourceId
 
-  override val capabilities: FluidMediaSourceCapabilities =
-    FluidMediaSourceCapabilities(search = true, semanticSearch = false, albums = true, backupOnly = false)
+  /** Cosa sa fare la sorgente; `withoutLocation` si rilegge a ogni lettura, perche' il permesso della posizione puo' cambiare. */
+  override val capabilities: FluidMediaSourceCapabilities
+    get() = FluidMediaSourceCapabilities(search = true, semanticSearch = false, albums = true, backupOnly = false, withoutLocation = canWithholdLocation())
+
+  /**
+   * Vero se questa sorgente puo' tenere la posizione fuori dalla consegna (R38): da Android 10, e solo se l'app **non** ha
+   * `ACCESS_MEDIA_LOCATION` (con quel permesso Android non la nasconde a chi apre il file: la sorgente non puo' prometterlo).
+   */
+  private fun canWithholdLocation(): Boolean =
+    fluidDeviceCanWithholdLocation(Build.VERSION.SDK_INT, hasMediaLocation = hasMediaLocationPermission())
+
+  private fun hasMediaLocationPermission(): Boolean =
+    Build.VERSION.SDK_INT >= 29 && context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
 
   override var access: FluidMediaAccess by mutableStateOf(readAccess())
     private set
@@ -143,6 +154,11 @@ class FluidDeviceMediaSource(
     onProgress: (FluidMediaProgress) -> Unit,
   ): FluidMediaDelivery = withContext(Dispatchers.IO) {
     if (!access.allowsListing()) return@withContext FluidMediaDelivery.Refused(FluidMediaRefusal.NothingAvailable)
+    // R38: sulle API 26-28 la posizione e' dentro il file e questa sorgente non lo tocca, e con `ACCESS_MEDIA_LOCATION` Android non
+    // la nasconde: con `withoutLocation` non esce niente (si rifiuta, non si consegna e basta).
+    if (request.withoutLocation && !canWithholdLocation()) {
+      return@withContext FluidMediaDelivery.Refused(FluidMediaRefusal.LocationNotRemoved)
+    }
     var skipped = 0
     val out = ArrayList<FluidPickedMedia>(items.size)
     items.forEachIndexed { index, item ->
@@ -339,6 +355,15 @@ private class DeviceColumns(cursor: Cursor) {
   private fun Cursor.int(i: Int): Int? = if (i < 0 || isNull(i)) null else getInt(i)
   private fun Cursor.long(i: Int): Long? = if (i < 0 || isNull(i)) null else getLong(i)
 }
+
+/**
+ * R38 · La sorgente del telefono puo' tenere la posizione fuori dalla consegna (`FluidMediaRequest.withoutLocation`) solo da
+ * Android 10 (API 29): da li' il MediaStore la nasconde da solo a chi non ha `ACCESS_MEDIA_LOCATION` (che l'engine non chiede),
+ * e gli indirizzi che consegna la tengono fuori. **Se l'app ha quel permesso** ([hasMediaLocation]) Android non la nasconde a chi
+ * apre il file, e la sorgente non puo' prometterlo. Prima di Android 10 la posizione e' nel file e la sorgente non lo tocca. In
+ * questi casi con `withoutLocation` rifiuta (`FluidMediaRefusal.LocationNotRemoved`) e non annuncia la capacita'. Puro, per le prove.
+ */
+internal fun fluidDeviceCanWithholdLocation(sdk: Int, hasMediaLocation: Boolean = false): Boolean = sdk >= 29 && !hasMediaLocation
 
 /**
  * L'accesso alle foto del telefono, da cosa concede Android ([granted]) sulla versione [sdk] per i tipi [kinds]. Puro, per

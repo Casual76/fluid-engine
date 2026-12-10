@@ -162,6 +162,12 @@ data class FluidMediaPage(
  * @property albums ha degli album.
  * @property backupOnly ha elementi che stanno solo nel backup ([FluidMediaItem.backupOnly]).
  * @property maxDelivery quanti elementi consegna al piu' in una volta (null: nessun tetto suo).
+ * @property withoutLocation (R38) la sorgente conosce [FluidMediaRequest.withoutLocation] e lo rispetta: la posizione delle foto
+ *   non esce dalla sua consegna (o non esce niente, `FluidMediaRefusal.LocationNotRemoved`). E' una chiave in piu' dell'annuncio
+ *   (`METHOD_INFO`): **un fornitore vecchio non la dice**, e chi legge lo prende per uno che non la conosce (chi manda le foto
+ *   fuori dal telefono ricodifica allora la foto senza metadati). Di serie falsa. Il provider di una sorgente che non lo annuncia
+ *   **rifiuta** una richiesta con [FluidMediaRequest.withoutLocation] (`LocationNotRemoved`); la sorgente del telefono lo annuncia
+ *   da Android 10 e solo se l'app non ha `ACCESS_MEDIA_LOCATION`.
  */
 @Immutable
 data class FluidMediaSourceCapabilities(
@@ -170,7 +176,28 @@ data class FluidMediaSourceCapabilities(
   val albums: Boolean = true,
   val backupOnly: Boolean = false,
   val maxDelivery: Int? = null,
-)
+  val withoutLocation: Boolean = false,
+) {
+  /** La firma di R37, senza [withoutLocation] (R38): resta per chi e' compilato su R37. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    search: Boolean = false,
+    semanticSearch: Boolean = false,
+    albums: Boolean = true,
+    backupOnly: Boolean = false,
+    maxDelivery: Int? = null,
+  ) : this(search, semanticSearch, albums, backupOnly, maxDelivery, withoutLocation = false)
+
+  /** La `copy` di R37, senza [withoutLocation] (R38): la capacita' della sorgente di partenza resta com'e'. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    search: Boolean = this.search,
+    semanticSearch: Boolean = this.semanticSearch,
+    albums: Boolean = this.albums,
+    backupOnly: Boolean = this.backupOnly,
+    maxDelivery: Int? = this.maxDelivery,
+  ): FluidMediaSourceCapabilities = FluidMediaSourceCapabilities(search, semanticSearch, albums, backupOnly, maxDelivery, withoutLocation)
+}
 
 /**
  * L'accesso a una sorgente in questo momento. Il selettore lo legge come stato e mostra la cosa giusta: la griglia, la
@@ -310,6 +337,12 @@ data class FluidPickedMedia(
  *   multipla nell'ordine del tocco»); falso: la spunta.
  * @property mimeTypes i tipi precisi ammessi («image/jpeg», «image/ *» senza lo spazio); null: tutti quelli di [kinds].
  * @property localOnly niente elementi che stanno solo nel backup.
+ * @property withoutLocation (R38) la posizione della foto **non deve uscire**: chi serve la toglie dalla copia che consegna, o
+ *   non consegna (`FluidMediaRefusal.LocationNotRemoved`). E' una chiave in piu' della consegna fra app (`fluid.media.deliver`),
+ *   e il contratto resta alla versione 1: **un fornitore vecchio la ignora**, quindi chi la chiede (PampAI, che manda le foto
+ *   di MyCloud Gallery al servizio di modifica) ricodifica la foto senza metadati lo stesso. Una sorgente nuova (MyCloud
+ *   Gallery) la rispetta **sempre**, anche con «Rimuovi la posizione» spento. Riguarda solo la consegna: le ricerche, le
+ *   pagine e le miniature non cambiano. Di serie falsa: tutto come prima.
  */
 @Immutable
 data class FluidMediaRequest(
@@ -318,11 +351,32 @@ data class FluidMediaRequest(
   val ordered: Boolean = limit > 1,
   val mimeTypes: List<String>? = null,
   val localOnly: Boolean = false,
+  val withoutLocation: Boolean = false,
 ) {
   init {
     require(limit >= 1) { "FluidMediaRequest: si sceglie almeno un elemento" }
     require(kinds.isNotEmpty()) { "FluidMediaRequest: serve almeno un tipo" }
   }
+
+  /** La firma di R37, senza [withoutLocation] (R38): resta per chi e' compilato su R37. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    kinds: Set<FluidMediaKind> = FluidMediaKind.PhotosAndVideos,
+    limit: Int = 1,
+    ordered: Boolean = limit > 1,
+    mimeTypes: List<String>? = null,
+    localOnly: Boolean = false,
+  ) : this(kinds, limit, ordered, mimeTypes, localOnly, withoutLocation = false)
+
+  /** La `copy` di R37, senza [withoutLocation] (R38): la richiesta di partenza tiene la sua. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    kinds: Set<FluidMediaKind> = this.kinds,
+    limit: Int = this.limit,
+    ordered: Boolean = this.ordered,
+    mimeTypes: List<String>? = this.mimeTypes,
+    localOnly: Boolean = this.localOnly,
+  ): FluidMediaRequest = FluidMediaRequest(kinds, limit, ordered, mimeTypes, localOnly, withoutLocation)
 
   /** La domanda di serie per una sorgente, con l'album e il testo dati. */
   fun query(album: String? = null, text: String? = null): FluidMediaQuery =

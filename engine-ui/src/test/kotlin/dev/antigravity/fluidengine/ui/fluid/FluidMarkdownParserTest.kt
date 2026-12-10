@@ -126,21 +126,21 @@ class FluidMarkdownParserTest {
   @Test
   fun `i marcatori dei chip spariscono quando l'assistente lo chiede`() {
     val chips = FluidMarkdownOptions(hideChipMarkers = true)
-    assertEquals(listOf(t("Apri la pagina  ora")), FluidMarkdownParser.inlines("Apri la pagina [[page:voti]] ora", chips))
-    assertEquals(listOf(t("x ")), FluidMarkdownParser.inlines("x [[a]]", chips))
+    assertEquals(listOf(t("Apri la pagina  ora")), FluidMarkdownParser.inlines("Apri la pagina [[apri:voti]] ora", chips))
+    assertEquals(listOf(t("x ")), FluidMarkdownParser.inlines("x [[segue:a]]", chips))
   }
 
   @Test
   fun `di serie le parentesi doppie restano testo, come in una nota`() {
     // Un collegamento fra pagine di una nota ("[[Idee]]") non e' un chip: un renderer generico non lo mangia.
-    assertEquals(listOf(t("vedi [[Idee]] e [[page:voti]]")), inline("vedi [[Idee]] e [[page:voti]]"))
+    assertEquals(listOf(t("vedi [[Idee]] e [[apri:voti]]")), inline("vedi [[Idee]] e [[apri:voti]]"))
     assertFalse(FluidMarkdownOptions().hideChipMarkers)
   }
 
   @Test
   fun `il testo senza segni ha le stesse opzioni del parser`() {
-    val md = "Pioverà alle 18. [[radar]]"
-    assertEquals("Pioverà alle 18. [[radar]]", FluidMarkdownParser.plainText(md))
+    val md = "Pioverà alle 18. [[apri:Radar]]"
+    assertEquals("Pioverà alle 18. [[apri:Radar]]", FluidMarkdownParser.plainText(md))
     assertEquals("Pioverà alle 18.", FluidMarkdownParser.plainText(md, options = FluidMarkdownOptions(hideChipMarkers = true)).trim())
   }
 

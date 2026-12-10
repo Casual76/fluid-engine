@@ -71,17 +71,48 @@ sealed interface FluidMdBlock {
 }
 
 /**
- * @param hideChipMarkers toglie `[[id]]` e `[[id:valore]]` dal testo. Sono i marcatori che un assistente
+ * @param hideChipMarkers toglie `[[tipo:valore]]` dal testo, **solo se il tipo e' conosciuto** ([chipTypes]: di serie `apri`,
+ *   `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria`, `segue`; R38: `[[1, 2]]`, `[[Idee]]`, `[[radar]]` restano
+ *   testo; `[[promemoria]]`, senza valore, anche senza i due punti). Sono i marcatori che un assistente
  *   scrive per i chip sotto la risposta (a fine risposta diventano chip, e mostrarli mentre arrivano
  *   non dice niente): li accende l'interfaccia dell'assistente, e di serie restano testo perche'
- *   un testo qualunque (una nota, un changelog) puo' usare le parentesi doppie per se'.
+ *   un testo qualunque (una nota, un changelog) puo' usare le parentesi doppie per se'. Toglie anche
+ *   `[[segue:…]]` (i suggerimenti di seguito, R38 P-46). **Solo fuori dal codice** (R38, P-60): nei recinti
+ *   e negli spezzoni `in linea` le parentesi doppie sono codice (`np.array([[1, 2]])`) e restano.
  * @param softBreak cosa diventa un a capo singolo dentro un paragrafo: uno spazio, come in Markdown.
  *   Chi vuole le righe cosi' come sono state scritte passa `"\n"`.
+ * @param chipTypes (R38) i tipi di marcatore che [hideChipMarkers] toglie: **tutti**, quelli di serie compresi. Di serie
+ *   [DefaultChipTypes], gli stessi di `ChipParser.KnownTypes` in `engine-ai` (che questo modulo non conosce: li tiene uguali la
+ *   prova `R38ChipTypesParityTest`). Un'app con altri tipi (`[[radar]]`, `[[page:voti]]`) li passa anche a `AskInput.chipTypes`, con
+ *   la stessa lista: `FluidMarkdownOptions.DefaultChipTypes + setOf("radar")`. Un tipo che **aggiunge** l'app (non di serie) vale con
+ *   e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`); un tipo di serie che l'app ripassa nell'elenco resta col suo comportamento
+ *   (solo con i due punti e un valore, salvo [DefaultValuelessChipTypes], `promemoria`). **Un elenco vuoto spegne tutti i chip.**
  */
 data class FluidMarkdownOptions(
   val hideChipMarkers: Boolean = false,
   val softBreak: String = " ",
-)
+  val chipTypes: Set<String> = DefaultChipTypes,
+) {
+  /** La firma di R37, senza [chipTypes] (R38): resta per chi e' compilato su R37. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(hideChipMarkers: Boolean = false, softBreak: String = " ") : this(hideChipMarkers, softBreak, DefaultChipTypes)
+
+  /** La `copy` di R37, senza [chipTypes] (R38): i tipi delle opzioni di partenza restano com'erano. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(hideChipMarkers: Boolean = this.hideChipMarkers, softBreak: String = this.softBreak): FluidMarkdownOptions =
+    FluidMarkdownOptions(hideChipMarkers, softBreak, chipTypes)
+
+  companion object {
+    /**
+     * I tipi di marcatore di serie (R38): quelli che il prompt di PampAI chiede al modello e `segue`. Gli stessi di
+     * `ChipParser.KnownTypes`.
+     */
+    val DefaultChipTypes: Set<String> = setOf("apri", "url", "conversazione", "luogo", "impostazioni", "promemoria", "segue")
+
+    /** I tipi di serie senza valore, che valgono anche senza i due punti (`[[promemoria]]`). Come `ChipParser.ValuelessTypes`. */
+    val DefaultValuelessChipTypes: Set<String> = setOf("promemoria")
+  }
+}
 
 object FluidMarkdownParser {
 
@@ -200,9 +231,28 @@ object FluidMarkdownParser {
       if (marker.indent > baseIndent) break
       var text = marker.text
       val children = ArrayList<String>()
+      // R38: un recinto aperto dentro la voce, in attesa della sua chiusura. Comincia sulla riga della voce (`1. ` + tre apici) o
+      // su una voce figlia: il codice che segue e' della voce, anche la riga che lo chiude (rientrata come lui), e una riga non
+      // rientrata chiude la voce lasciando il recinto non chiuso.
+      var fence: Pair<Char, Int>? = fenceOpen(text.trim())
+      if (fence != null) {
+        children += " ".repeat(lines[i].length - text.length) + text
+        text = ""
+      }
       i++
       while (i < lines.size) {
         val line = lines[i]
+        val openFence = fence
+        if (openFence != null) {
+          if (line.isBlank() || indentOf(line) > baseIndent) {
+            children += line
+            val closing = line.trim()
+            if (closing.length >= openFence.second && closing.all { it == openFence.first }) fence = null
+            i++
+            continue
+          }
+          break
+        }
         if (line.isBlank()) {
           // Una riga vuota fra due voci non chiude l'elenco se la voce dopo e' ancora una voce.
           val next = lines.getOrNull(i + 1)?.let { listMarker(it) }
@@ -216,6 +266,7 @@ object FluidMarkdownParser {
         if (inner != null) {
           if (inner.indent > baseIndent) {
             children += line
+            fence = fenceOpen(inner.text.trim())
             i++
             continue
           }
@@ -271,8 +322,20 @@ object FluidMarkdownParser {
     return lines.map { if (it.isBlank()) "" else it.drop(minOf(common, it.length - it.trimStart().length)) }
   }
 
-  private fun isFence(trimmed: String): Boolean =
-    (trimmed.startsWith("```") || trimmed.startsWith("~~~")) && trimmed.takeWhile { it == trimmed[0] }.length >= 3
+  private fun isFence(trimmed: String): Boolean = fenceOpen(trimmed) != null
+
+  /**
+   * Una riga che apre un recinto: i segni e quanti sono. Un recinto di apici non ha altri apici nella riga di apertura
+   * (R38: `` ```print(1)``` stampa `` e' uno spezzone in linea, non un recinto non chiuso che si mangia il resto); con la
+   * tilde la riga puo' averne. Lo stesso criterio di `ChipParser`, in `engine-ai`.
+   */
+  private fun fenceOpen(trimmed: String): Pair<Char, Int>? {
+    if (!(trimmed.startsWith("```") || trimmed.startsWith("~~~"))) return null
+    val mark = trimmed[0]
+    val run = trimmed.takeWhile { it == mark }.length
+    if (mark == '`' && trimmed.indexOf('`', run) >= 0) return null
+    return mark to run
+  }
 
   private fun isRule(trimmed: String): Boolean =
     trimmed.length >= 3 && (Rule1.matches(trimmed) || Rule2.matches(trimmed) || Rule3.matches(trimmed))
@@ -324,8 +387,91 @@ object FluidMarkdownParser {
 
   /** Grassetto, corsivo, barrato, codice e link in una riga; un segno aperto e mai chiuso resta testo. */
   fun inlines(text: String, options: FluidMarkdownOptions = FluidMarkdownOptions()): List<FluidMdInline> {
-    val source = if (options.hideChipMarkers) ChipMarker.replace(text, "") else text
+    val source = if (options.hideChipMarkers) withoutChipMarkers(text, options.chipTypes) else text
     return InlineParser(source).parse(0, source.length)
+  }
+
+  /**
+   * Toglie `[[id]]`, `[[id:valore]]` e `[[segue:…]]` dal testo, ma **solo fuori dal codice in linea** (R38, P-60): quello che sta
+   * in uno spezzone `` `come questo` `` e' codice, e `` `np.array([[1, 2]])` `` resta com'e'. I recinti non passano da qui (sono
+   * blocchi, anche non chiusi) e non si toccano. Uno spezzone si legge come lo legge [InlineParser]: una serie di apici si
+   * chiude su una serie uguale, `\`` non apre niente. Un marcatore che contiene un pezzo di codice non e' un marcatore.
+   */
+  private fun withoutChipMarkers(text: String, types: Set<String>): String {
+    if (!text.contains("[[")) return text
+    val markers = chipMarkers(types)
+    val out = StringBuilder(text.length)
+    var from = 0
+    for (span in inlineCodeSpans(text)) {
+      out.append(withoutMarkers(text.substring(from, span.first), markers))
+      out.append(text, span.first, span.last + 1)
+      from = span.last + 1
+    }
+    out.append(withoutMarkers(text.substring(from), markers))
+    return out.toString()
+  }
+
+  /**
+   * Toglie i marcatori da un pezzo di testo fuori dal codice. Uno tolto lascia un segno e, se stava dentro un altro
+   * (`[[segue:[[apri:X]]]]`), il guscio che resta se ne va con lui (al piu' tre livelli); un `[[segue:]]` scritto da solo non e' un
+   * guscio e resta. Come in `ChipParser`, in `engine-ai`.
+   */
+  private fun withoutMarkers(segment: String, markers: ChipMarkerSet): String {
+    if (!segment.contains("[[")) return segment
+    val gone = ChipGone.toString()
+    var s = markers.marker.replace(segment, gone)
+    if (s == segment) return segment
+    repeat(3) {
+      val next = markers.shell.replace(s, gone)
+      if (next == s) return s.replace(gone, "")
+      s = next
+    }
+    return s.replace(gone, "")
+  }
+
+  /** Dove stanno gli spezzoni di codice in linea di [text], come intervalli di indici (estremi compresi). */
+  private fun inlineCodeSpans(text: String): List<IntRange> {
+    val out = ArrayList<IntRange>()
+    var i = 0
+    while (i < text.length) {
+      val c = text[i]
+      if (c == '\\' && i + 1 < text.length && text[i + 1] in Escapable) {
+        i += 2
+      } else if (c == '`') {
+        val run = backtickRun(text, i)
+        val close = findBacktickRun(text, i + run, run)
+        if (close < 0) {
+          i += run
+        } else {
+          out += i until close + run
+          i = close + run
+        }
+      } else {
+        i++
+      }
+    }
+    return out
+  }
+
+  private fun backtickRun(text: String, at: Int): Int {
+    var n = 0
+    while (at + n < text.length && text[at + n] == '`') n++
+    return n
+  }
+
+  /** Dove comincia, da [from], una serie di esattamente [length] apici; -1 se non c'e'. */
+  private fun findBacktickRun(text: String, from: Int, length: Int): Int {
+    var i = from
+    while (i < text.length) {
+      if (text[i] == '`') {
+        val run = backtickRun(text, i)
+        if (run == length) return i
+        i += run
+      } else {
+        i++
+      }
+    }
+    return -1
   }
 
   private class InlineParser(private val s: String) {
@@ -614,7 +760,34 @@ object FluidMarkdownParser {
   private val Rule2 = Regex("(?:\\*\\s*){3,}")
   private val Rule3 = Regex("(?:_\\s*){3,}")
   private val TableDelimiter = Regex(":?-{1,}:?")
-  private val ChipMarker = Regex("\\[\\[[^\\]\\n]*]]")
+
+  /** Le espressioni dei marcatori, una per elenco di tipi (poche: quella di serie e quelle delle app). */
+  private val ChipMarkerSets = java.util.concurrent.ConcurrentHashMap<Set<String>, ChipMarkerSet>()
+
+  /** Il segno che resta dove e' stato tolto un marcatore: non puo' stare in un testo, e tiene il posto del guscio. */
+  private val ChipGone: Char = Char(0xFFFF)
+
+  private class ChipMarkerSet(val marker: Regex, val shell: Regex)
+
+  /**
+   * `[[tipo:valore]]` per un tipo di [types], con un valore che non sia vuoto (di una riga, senza parentesi quadre dentro, al piu'
+   * 200 caratteri: R38, decisione di Alessio); e `[[tipo]]`, con o senza i due punti (anche vuoti), per quelli senza valore
+   * ([FluidMarkdownOptions.DefaultValuelessChipTypes]) o dell'app (non di [FluidMarkdownOptions.DefaultChipTypes]). Lo stesso
+   * criterio di `ChipParser`, in `engine-ai`.
+   */
+  private fun chipMarkers(types: Set<String>): ChipMarkerSet {
+    if (ChipMarkerSets.size > 64) ChipMarkerSets.clear()
+    return ChipMarkerSets.getOrPut(types.toSet()) {
+      val names = types.map { it.trim().lowercase() }.filter { it.isNotEmpty() && ':' !in it && '[' !in it && ']' !in it && '\n' !in it }.distinct()
+      val bare = names.filter { it in FluidMarkdownOptions.DefaultValuelessChipTypes || it !in FluidMarkdownOptions.DefaultChipTypes }
+      val valued = names - bare.toSet()
+      fun alternation(list: List<String>) = list.joinToString("|") { Regex.escape(it) }
+      val valuedAlt = if (valued.isEmpty()) "(?!)" else "(?:${alternation(valued)}):(?![ \\t]*]])[^\\[\\]\\n]{0,200}"
+      val bareAlt = if (bare.isEmpty()) "(?!)" else "(?:${alternation(bare)})(?::[^\\[\\]\\n]{0,200})?"
+      val shell = if (names.isEmpty()) "(?!)" else "\\[\\[(?:${alternation(names)})[ \\t]*:[ \\t]*${Regex.escape(ChipGone.toString())}+[ \\t]*]]"
+      ChipMarkerSet(Regex("\\[\\[(?:$valuedAlt|$bareAlt)]]", RegexOption.IGNORE_CASE), Regex(shell, RegexOption.IGNORE_CASE))
+    }
+  }
   private const val Escapable = "\\`*_{}[]()#+-.!|~>"
   private const val UrlStop = "<>\"'`"
   private const val UrlTrail = ".,;:!?)]}"

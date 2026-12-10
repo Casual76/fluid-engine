@@ -36,7 +36,39 @@ data class Exchange(
    * quello. Un'app che salva [messages] o [question] di uno scambio non fidato salva anche questo.
    */
   val fence: String? = null,
-)
+  /**
+   * R38 · P-46 · I suggerimenti di seguito (`[[segue:…]]`) di questa risposta, **a parte** dai [chips] d'azione: chip con id
+   * `segue` e il suggerimento come valore. L'orchestratore li scrive solo se l'app li ha chiesti (`AskInput.followUps`); una
+   * app che ricostruisce uno scambio dal suo archivio li passa com'erano.
+   */
+  val followUps: List<AnswerChip> = emptyList(),
+) {
+  /** La firma di R37, senza [followUps] (R38, P-46): resta per chi e' compilato su R37. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    question: String,
+    answer: String,
+    chips: List<AnswerChip>,
+    provider: ProviderId,
+    atMillis: Long,
+    attachments: List<ContentPart> = emptyList(),
+    messages: List<Message> = emptyList(),
+    fence: String? = null,
+  ) : this(question, answer, chips, provider, atMillis, attachments, messages, fence, emptyList())
+
+  /** La `copy` di R37, senza [followUps] (R38, P-46): i suggerimenti di questo scambio restano com'erano. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    question: String = this.question,
+    answer: String = this.answer,
+    chips: List<AnswerChip> = this.chips,
+    provider: ProviderId = this.provider,
+    atMillis: Long = this.atMillis,
+    attachments: List<ContentPart> = this.attachments,
+    messages: List<Message> = this.messages,
+    fence: String? = this.fence,
+  ): Exchange = Exchange(question, answer, chips, provider, atMillis, attachments, messages, fence, followUps)
+}
 
 /**
  * F8.123d · Come rileggere la storia in una domanda non fidata: [fence] il sigillo di adesso, [earlier] la riga (nel suo

@@ -95,7 +95,32 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
   null, lo stadio 1 non parte e si risparmia una chiamata.
 - `routerHint`: i gruppi probabili, suggeriti allo stadio 1 senza vincolarlo.
 - `deepRequested`: l'app sa gia' che servira' il livello profondo.
-- `chipFilter`: quali `[[id]]` e `[[id:valore]]` l'app riconosce; gli altri spariscono dal testo.
+- `chipFilter`: quali chip d'azione l'app riconosce; gli altri spariscono dal testo. **Un `[[…]]` e' un chip solo se comincia con un
+  tipo conosciuto e i due punti** (R38, decisione di Alessio). I tipi di serie sono `ChipParser.KnownTypes`: quelli che il prompt di
+  PampAI chiede al modello (`apri`, `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria`) e `segue`; `promemoria`, che non
+  ha valore, vale **anche senza i due punti** (`ChipParser.ValuelessTypes`). `[[1, 2]]`, `[[x]]`, `[[nota]]`, `[[radar]]`, `[[apri]]`
+  restano testo, ne' chip ne' tolti. Il tipo comincia subito dopo le parentesi (`[[ apri:x]]` e' testo) e si legge senza badare alle
+  maiuscole. Un tipo che vuole un valore col valore vuoto (`[[apri:]]`, `[[apri:   ]]`) e' testo come `[[apri]]`; `[[promemoria:]]` e'
+  un chip (non vuole un valore). **Solo fuori dal codice** (R38, P-60): un marcatore dentro un recinto (```` ``` ```` o `~~~`, anche non
+  chiuso, anche in una citazione o in una voce d'elenco) o uno spezzone `in linea` e' codice, non un chip: resta com'e', nel testo
+  salvato (`Exchange.answer`) e in quello mostrato, e il codice non si ritocca nemmeno negli spazi. I chip d'azione sono al piu' tre.
+- `chipTypes` (R38): **i tipi che l'app riconosce, tutti**; di serie `ChipParser.KnownTypes`. Un'app con altri tipi (`[[radar]]`,
+  `[[page:voti]]`, gli esempi di FluidWeather) li dichiara: `chipTypes = ChipParser.KnownTypes + setOf("radar", "page")`. **Un elenco
+  vuoto spegne tutti i chip** (con `followUps > 0` resta `segue`: lo aggiunge il parser da se'). Un tipo che **aggiunge** l'app (non
+  di serie) vale con e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`); un tipo di serie che l'app ripassa nell'elenco resta
+  col suo comportamento (`[[apri]]` resta testo, `[[promemoria]]` vale). Quello che non e' dichiarato resta testo, anche nello
+  scambio salvato. Chi disegna il testo mentre arriva passa la stessa lista a `FluidMarkdownOptions.chipTypes`
+  (`FluidAssistantMarkdownOptions.copy(chipTypes = …)`): le bolle, la card e il pannello dell'engine usano quella di serie.
+- `followUps` (R38, P-46): quanti suggerimenti di seguito (`[[segue:Fammi un esempio]]`) al piu', **contati a parte** dai chip
+  d'azione e restituiti a parte (`AskResult.followUps`, `Exchange.followUps`, `AssistantState.Done.followUps`: chip con id `segue`
+  e il suggerimento come valore). Di serie **0**: spenti, e `segue` e' un marcatore come gli altri. Valgono solo fuori dal codice e
+  **alla fine della risposta**: dopo c'e' solo spazio, a capo o altri marcatori, su una riga loro o in coda all'ultima riga; uno in
+  mezzo al testo non vale e sparisce. Di una riga, al piu' 60 caratteri, senza indirizzi (testo normalizzato NFKC; un `://`, uno
+  schema di un elenco fisso come `javascript:`, `tel:`, `intent:`, `mailto:`, `data:`, `file:`, `sms:`, `www.`, `localhost`, un IPv4,
+  un'e-mail, un dominio con etichetta finale di due o piu' lettere di Unicode o `xn--`, salvo `Node.js` e `README.md`; `std::vector` e
+  `li:hover` passano) ne' caratteri invisibili o di controllo (spazi a larghezza zero, tag, direzione del testo, riempitivi come U+3164
+  e U+2800, selettori di variante; l'unione U+200D solo fra due emoji, e al piu' quattro segni combinanti di seguito). **I suggerimenti li disegna l'app**, sotto la risposta (PampAI: nello slot `below` di
+  `FluidAssistantBubble`): l'engine da' solo i dati, contati per tipo.
 - `attachmentFallback`: come tradurre in testo una parte che il modello non regge.
 - `forceFinalPrompt`: la frase dell'ultimo giro (default `AiPrompts.forceFinal(lingua)`); dalla 4.0 un messaggio in coda.
 - `turnContext` (4.0, F9.10c): il contesto di questa domanda (ora, schermo, ricordi, categorie aperte), in coda al suo

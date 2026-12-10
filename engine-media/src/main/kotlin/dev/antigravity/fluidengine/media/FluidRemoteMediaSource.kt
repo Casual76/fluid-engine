@@ -119,6 +119,12 @@ object FluidMediaSources {
  * [FluidMediaAccess.Unavailable] ([FluidMediaSourceContract.UNAVAILABLE_GONE]) e la griglia lo dice, senza attese. Una
  * pagina o gli album che la sorgente non riesce a dare (la sua scadenza, un suo errore: la risposta con `error`) sono
  * un'`IOException` (R3): il selettore dice «… non è disponibile» con «Riprova», mai una libreria vuota.
+ *
+ * **La posizione delle foto** (R38). `deliver` con [FluidMediaRequest.withoutLocation] la tiene fuori solo se il fornitore
+ * conosce il campo e lo dice: [capabilities] ha `withoutLocation = true` (una chiave dell'annuncio, che un fornitore vecchio non
+ * manda). Un fornitore che non lo annuncia **rifiuta** la richiesta (`FluidMediaRefusal.LocationNotRemoved`) se il suo provider e'
+ * di questa versione, e **la ignora** se e' di una vecchia (la foto arriva con la posizione dentro). Chi manda le foto fuori dal
+ * telefono controlla quindi `capabilities.withoutLocation` e, se e' falso, ripulisce la foto da se' (la ricodifica senza metadati).
  */
 @Stable
 class FluidRemoteMediaSource internal constructor(

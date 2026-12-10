@@ -74,6 +74,12 @@ interface FluidMediaSource {
   /**
    * Gli indirizzi di [items], nell'ordine dato (l'ordine della scelta), per la [request] dell'app. [onProgress] dice a che
    * punto e' una consegna lunga (un video solo nel backup che arriva dal NAS).
+   *
+   * Con [FluidMediaRequest.withoutLocation] la posizione delle foto **non deve uscire**: la sorgente la toglie dalla copia che
+   * consegna, o rifiuta con [FluidMediaRefusal.LocationNotRemoved] (R38), e lo annuncia con [FluidMediaSourceCapabilities.withoutLocation].
+   * Il provider rifiuta da se' la richiesta a una sorgente che non lo annuncia. **Una sorgente di un'altra app, vecchia**
+   * (`FluidRemoteMediaSource`), puo' non conoscere il campo: chi lo chiede controlla `capabilities.withoutLocation` e, se e' falso,
+   * ripulisce la foto da se' (senza metadati) prima di usarla o di mandarla fuori.
    */
   suspend fun deliver(
     items: List<FluidMediaItem>,

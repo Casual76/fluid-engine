@@ -100,6 +100,12 @@ object FluidMediaSourceContract {
   internal const val KEY_TEXT = "text"
   internal const val KEY_KINDS = "kinds"
   internal const val KEY_LOCAL_ONLY = "localOnly"
+
+  /**
+   * R38: la posizione non deve uscire dalla consegna (nella richiesta di `METHOD_DELIVER`), e il fornitore che la conosce lo dice
+   * (nell'annuncio di `METHOD_INFO`). Una chiave in piu' nei due posti: chi legge e non la conosce la ignora.
+   */
+  internal const val KEY_WITHOUT_LOCATION = "withoutLocation"
   internal const val KEY_CURSOR = "cursor"
   internal const val KEY_LIMIT = "limit"
   internal const val KEY_NEXT = "next"
@@ -164,6 +170,8 @@ object FluidMediaSourceContract {
     putBoolean(KEY_ALBUMS, c.albums)
     putBoolean(KEY_BACKUP_ONLY, c.backupOnly)
     putInt(KEY_MAX_DELIVERY, c.maxDelivery ?: -1)
+    // R38: una chiave in piu' (il contratto resta alla versione 1): il fornitore dice che conosce `withoutLocation`.
+    putBoolean(KEY_WITHOUT_LOCATION, c.withoutLocation)
     putAccess(this, source.access)
   }
 
@@ -200,6 +208,7 @@ object FluidMediaSourceContract {
     albums = bundle.getBoolean(KEY_ALBUMS, true),
     backupOnly = bundle.getBoolean(KEY_BACKUP_ONLY, false),
     maxDelivery = bundle.getInt(KEY_MAX_DELIVERY, -1).takeIf { it > 0 },
+    withoutLocation = bundle.getBoolean(KEY_WITHOUT_LOCATION, false),
   )
 
   internal fun encodeQuery(query: FluidMediaQuery, cursor: String?, limit: Int): Bundle = Bundle().apply {
@@ -342,6 +351,7 @@ object FluidMediaSourceContract {
     putStringArray(KEY_MIME_TYPES, request.mimeTypes?.toTypedArray())
     putInt(KEY_LIMIT, request.limit)
     putBoolean(KEY_LOCAL_ONLY, request.localOnly)
+    putBoolean(KEY_WITHOUT_LOCATION, request.withoutLocation)
   }
 
   internal fun readDeliverRequest(bundle: Bundle?, source: String): Pair<List<FluidMediaItem>, FluidMediaRequest> {
@@ -354,6 +364,7 @@ object FluidMediaSourceContract {
       limit = b.getInt(KEY_LIMIT, MAX_DELIVERY).coerceIn(1, MAX_DELIVERY),
       mimeTypes = b.getStringArray(KEY_MIME_TYPES)?.toList(),
       localOnly = b.getBoolean(KEY_LOCAL_ONLY, false),
+      withoutLocation = b.getBoolean(KEY_WITHOUT_LOCATION, false),
     )
     return items to request
   }

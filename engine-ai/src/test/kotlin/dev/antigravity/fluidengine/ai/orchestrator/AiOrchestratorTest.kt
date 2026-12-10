@@ -459,7 +459,7 @@ class AiOrchestratorTest {
       ProviderId.GROQ,
       listOf(
         Scripted.Calls(listOf("adesso" to args("a"), "sole" to args("b")), preamble = "Controllo"),
-        Scripted.Text("Piove alle 18. [[radar]]"),
+        Scripted.Text("Piove alle 18. [[apri:Radar]]"),
       ),
       classifier = """{"gruppi":["orario","cielo"],"profondo":false}""",
     )
@@ -470,7 +470,7 @@ class AiOrchestratorTest {
     collector.cancel()
 
     assertEquals("Piove alle 18.", result.answer)
-    assertEquals(listOf(AnswerChip("radar")), result.chips)
+    assertEquals(listOf(AnswerChip("apri", "Radar")), result.chips)
     assertEquals(listOf("adesso", "sole"), result.toolsUsed)
     assertEquals(listOf(args("a")), now.calls)
     assertEquals(listOf(args("b")), sun.calls)

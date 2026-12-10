@@ -124,7 +124,43 @@ sealed interface AssistantState {
      * dice "Ha risposto Gemini: Groq era al limite" invece di cambiare nome in silenzio.
      */
     val switches: List<ProviderSwitch> = emptyList(),
-  ) : AssistantState
+    /**
+     * R38 · P-46 · I suggerimenti di seguito (`[[segue:…]]`), **a parte** dai [chips] d'azione (da `AskResult.followUps`): chip
+     * con id `segue` e il suggerimento come valore. Li disegna l'app sotto la risposta (PampAI: nello slot `below` di
+     * `FluidAssistantBubble`). Vuota se l'app non li ha chiesti (`AskInput.followUps`, di serie 0).
+     */
+    val followUps: List<AnswerChip> = emptyList(),
+  ) : AssistantState {
+    /** La firma di R37, senza [followUps] (R38, P-46): resta per chi e' compilato su R37. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+      question: String,
+      answer: String,
+      chips: List<AnswerChip>,
+      provider: ProviderId,
+      mode: AskMode,
+      usage: Usage?,
+      toolsUsed: List<String>,
+      durationMillis: Long,
+      tierReached: ModelTier = ModelTier.CHAT,
+      switches: List<ProviderSwitch> = emptyList(),
+    ) : this(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, emptyList())
+
+    /** La `copy` di R37, senza [followUps] (R38, P-46): i suggerimenti di questo stato restano com'erano. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+      question: String = this.question,
+      answer: String = this.answer,
+      chips: List<AnswerChip> = this.chips,
+      provider: ProviderId = this.provider,
+      mode: AskMode = this.mode,
+      usage: Usage? = this.usage,
+      toolsUsed: List<String> = this.toolsUsed,
+      durationMillis: Long = this.durationMillis,
+      tierReached: ModelTier = this.tierReached,
+      switches: List<ProviderSwitch> = this.switches,
+    ): Done = Done(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, followUps)
+  }
 
   /**
    * La domanda e' finita senza risposta. Dalla 2.8.0 [provider] e' il servizio che ha fallito per

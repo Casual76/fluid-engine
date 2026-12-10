@@ -73,9 +73,47 @@ data class AskResult(
   val lastCallModel: String? = null,
   /** F9.13 · La finestra di [lastCallModel] dal catalogo; null se il catalogo non la dice. */
   val lastCallContextWindow: Int? = null,
+  /**
+   * R38 · P-46 · I suggerimenti di seguito (`[[segue:…]]`), contati a parte dai [chips] d'azione: chip con id
+   * [ChipParser.FOLLOW_UP_ID] e il suggerimento come valore. Vuota se l'app non li ha chiesti ([AskInput.followUps], di serie 0).
+   * Li disegna l'app (PampAI: nello slot `below` di `FluidAssistantBubble`).
+   */
+  val followUps: List<AnswerChip> = emptyList(),
 ) {
   /** F9.13 · Letti piu' scritti dell'ultima chiamata; null se il servizio non li ha detti. */
   val lastCallTokens: Int? get() = lastCallUsage?.let { it.promptTokens + it.completionTokens }
+
+  /** La firma di R37, senza [followUps] (R38, P-46): resta per chi e' compilato su R37. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    answer: String,
+    chips: List<AnswerChip>,
+    provider: ProviderId,
+    usage: Usage?,
+    toolsUsed: List<String>,
+    log: AiRequestLog,
+    tierReached: ModelTier,
+    lastCallUsage: Usage? = null,
+    lastCallModel: String? = null,
+    lastCallContextWindow: Int? = null,
+  ) : this(answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, emptyList())
+
+  /** La `copy` di R37, senza [followUps] (R38, P-46): i suggerimenti di questo risultato restano com'erano. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    answer: String = this.answer,
+    chips: List<AnswerChip> = this.chips,
+    provider: ProviderId = this.provider,
+    usage: Usage? = this.usage,
+    toolsUsed: List<String> = this.toolsUsed,
+    log: AiRequestLog = this.log,
+    tierReached: ModelTier = this.tierReached,
+    lastCallUsage: Usage? = this.lastCallUsage,
+    lastCallModel: String? = this.lastCallModel,
+    lastCallContextWindow: Int? = this.lastCallContextWindow,
+  ): AskResult = AskResult(
+    answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, followUps,
+  )
 }
 
 /**
@@ -185,7 +223,60 @@ class AskInput<C>(
    * ne fa testo). PampAI lo accende quando la chat ha l'originale e il modello legge i file (`AiFileReading.readsPdf`).
    */
   val nativeDocuments: Boolean = false,
-)
+  /**
+   * R38 · P-46 · Quanti suggerimenti di seguito (`[[segue:Fammi un esempio]]`) al massimo dopo la risposta, **contati a parte**
+   * dai chip d'azione (al piu' tre, [chipFilter]): vanno in [AskResult.followUps], [Exchange.followUps] e
+   * `AssistantState.Done.followUps`. Valgono solo fuori dal codice e nel blocco in fondo alla risposta, di una riga e al piu'
+   * [ChipParser.FOLLOW_UP_MAX_CHARS] caratteri ([ChipParser]). Di serie **0**: spenti, `segue` e' un marcatore come gli altri e
+   * tutto va com'era. L'app che li accende lo dice anche al modello nel prompt.
+   */
+  val followUps: Int = 0,
+  /**
+   * R38 · I tipi di marcatore che l'app riconosce: **tutti**, quelli di serie compresi. Di serie [ChipParser.KnownTypes] (`apri`,
+   * `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria`, `segue`): un `[[…]]` e' un chip solo se comincia con uno di
+   * questi e i due punti (`promemoria`, senza valore, anche senza). Un'app con altri tipi (`[[radar]]`, `[[page:voti]]`) li
+   * dichiara qui, `ChipParser.KnownTypes + setOf("radar", "page")`: un tipo dell'app vale con e senza i due punti. Quello che non e'
+   * un tipo dichiarato resta testo, nella risposta e nello scambio salvato. Chi disegna il testo mentre arriva li passa anche a
+   * `FluidMarkdownOptions.chipTypes`. [chipFilter] sceglie poi, fra i tipi riconosciuti, quali chip tenere.
+   */
+  val chipTypes: Set<String> = ChipParser.KnownTypes,
+) {
+  /** La firma di R37, senza [followUps] e [chipTypes] (R38): resta per chi e' compilato su R37. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    question: String,
+    mode: AskMode,
+    language: String,
+    settings: AiSettings,
+    providers: List<ReadyProvider>,
+    toolContext: C,
+    systemPrompt: String,
+    conversation: Conversation,
+    actionsEnabled: Boolean,
+    forceFinalPrompt: String = AiPrompts.forceFinal(language),
+    preselectedGroups: Set<AiToolGroup>? = null,
+    routerHint: Set<AiToolGroup> = emptySet(),
+    deepRequested: Boolean = false,
+    chipFilter: (AnswerChip) -> Boolean = { true },
+    attachmentFallback: suspend (ContentPart) -> String? = { null },
+    attachments: List<ContentPart> = emptyList(),
+    pinProvider: Boolean = false,
+    onModelUnavailable: (ProviderId, String) -> Unit = { _, _ -> },
+    prepareToolExecution: suspend (ToolCall) -> ToolExecution = { ToolExecution(UUID.randomUUID().toString()) },
+    onToolOutput: suspend (ToolCall, ToolExecution?, ToolOutput) -> Unit = { _, _, _ -> },
+    prepareToolParts: suspend (List<ContentPart>) -> List<ContentPart> = { it },
+    strictToolExecution: Boolean = false,
+    skipRouter: Boolean = false,
+    turnContext: String = "",
+    fileTokens: Int = 0,
+    nativeDocuments: Boolean = false,
+  ) : this(
+    question, mode, language, settings, providers, toolContext, systemPrompt, conversation, actionsEnabled, forceFinalPrompt,
+    preselectedGroups, routerHint, deepRequested, chipFilter, attachmentFallback, attachments, pinProvider, onModelUnavailable,
+    prepareToolExecution, onToolOutput, prepareToolParts, strictToolExecution, skipRouter, turnContext, fileTokens,
+    nativeDocuments, 0,
+  )
+}
 
 /** I numeri dell'orchestratore, tutti in un posto: l'app li alza o li abbassa per il suo caso. */
 data class AiOrchestratorConfig(
@@ -966,12 +1057,16 @@ class AiOrchestrator<C>(
       toolsTier = tier
     }
     val finalAnswer = answer ?: throw AssistantFailure(FailureKind.TIMEOUT, null, provider = attempt.provider.provider.id, switches = attempt.switches.toList())
-    val (cleanText, chips) = ChipParser.extract(finalAnswer, input.chipFilter)
+    // R38: i marcatori si cercano solo fuori dal codice (P-60), e i suggerimenti di seguito si contano a parte (P-46).
+    val parsed = ChipParser.parse(finalAnswer, input.chipFilter, followUps = input.followUps, types = input.chipTypes)
+    val cleanText = parsed.text
+    val chips = parsed.chips
     conversation.exchanges += Exchange(
       question, cleanText, chips, answerProvider, clock(), attachments = input.attachments,
       messages = sentTurn(messages.drop(historyEnd), userTurn, finalAnswer, mark),
       // F8.123d: il sigillo di questo turno, per rifare i suoi blocchi quando lo si rilegge.
       fence = mark?.fence,
+      followUps = parsed.followUps,
     )
     conversation.lastToolRound = toolRound.toList()
     conversation.lastToolNames = tools.map { it.name }
@@ -1009,6 +1104,7 @@ class AiOrchestrator<C>(
     return AskResult(
       cleanText, chips, answerProvider, usageTotal, toolTraces.map { it.name }.distinct(), log, tierReached,
       lastCallUsage = lastCallUsage, lastCallModel = lastCallModel, lastCallContextWindow = lastWindow,
+      followUps = parsed.followUps,
     )
   }
 
@@ -2209,26 +2305,5 @@ class AssistantFailure(
         retryAfterSec = (error as? AiError.RateLimited)?.retryAfterSec?.let { ceil(it).toInt() },
         provider = provider,
       )
-  }
-}
-
-/**
- * I marcatori `[[id]]` e `[[id:valore]]` in fondo alla risposta diventano chip; il testo mostrato
- * non li ha. Quali id valgono lo decide l'app con [accept]; i chip ammessi sono al massimo tre.
- */
-object ChipParser {
-  private val marker = Regex("\\[\\[([^\\]]+)]]")
-
-  fun extract(text: String, accept: (AnswerChip) -> Boolean = { true }, max: Int = 3): Pair<String, List<AnswerChip>> {
-    val chips = mutableListOf<AnswerChip>()
-    marker.findAll(text).forEach { match ->
-      val body = match.groupValues[1].trim()
-      val id = body.substringBefore(':').trim().lowercase()
-      val value = if (':' in body) body.substringAfter(':').trim().takeIf { it.isNotEmpty() } else null
-      val chip = AnswerChip(id, value)
-      if (id.isNotEmpty() && accept(chip) && chip !in chips && chips.size < max) chips += chip
-    }
-    val clean = marker.replace(text, "").replace(Regex("[ \\t]+\\n"), "\n").replace(Regex("\\n{3,}"), "\n\n").trim()
-    return clean to chips
   }
 }

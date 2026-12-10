@@ -120,6 +120,11 @@ abstract class FluidMediaSourceProvider : ContentProvider() {
 
   private suspend fun deliverTo(caller: String?, items: List<FluidMediaItem>, request: FluidMediaRequest): FluidMediaDelivery {
     if (items.isEmpty()) return FluidMediaDelivery.Refused(FluidMediaRefusal.NothingAvailable)
+    // R38: una sorgente che non annuncia `capabilities.withoutLocation` non conosce il campo, e la posizione potrebbe uscire:
+    // il provider non le passa la richiesta e rifiuta, cosi' niente esce.
+    if (request.withoutLocation && !source.capabilities.withoutLocation) {
+      return FluidMediaDelivery.Refused(FluidMediaRefusal.LocationNotRemoved)
+    }
     val cap = minOf(FluidMediaSourceContract.MAX_DELIVERY, source.capabilities.maxDelivery ?: Int.MAX_VALUE, request.limit)
     if (items.size > cap) return FluidMediaDelivery.Refused(FluidMediaRefusal.tooMany(cap))
     when (val access = source.access) {

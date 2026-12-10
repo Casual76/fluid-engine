@@ -7,6 +7,105 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · P-60 — **I marcatori `[[…]]` dei chip non si cercano più dentro il codice, e un chip è solo un marcatore con un tipo
+  conosciuto** (richiesta di PampAI e decisione di Alessio; schede `ai.md`, `moduli/ai-orchestrator.md`, `moduli/ai-ui-chat.md` e
+  `componenti/contenuto-testo-e-media.md`). Era un difetto di oggi: `ChipParser.extract` cercava `[[id]]` e `[[id:valore]]` in tutto
+  il testo e li toglieva **prima** di salvare la risposta in `Exchange.answer`, quindi `np.array([[1, 2]])` diventava `np.array()`
+  per sempre (anche per il modello, che rilegge la storia); `FluidMarkdownParser` con `hideChipMarkers` faceva lo stesso dentro lo
+  spezzone `` `in linea` ``. Ora, in tutti e due i posti, i marcatori si cercano e si tolgono **solo fuori dal codice**: dai recinti
+  ```` ``` ```` e `~~~` (anche non chiusi: da lì alla fine del loro contenitore non si toglie niente) e dagli spezzoni `in linea`.
+  Il codice si legge **come lo legge il lettore Markdown**: un recinto si riconosce anche dopo i `>` di una citazione e dopo il
+  segno di una voce d'elenco (`1. ` o `- ` più tre apici) e finisce dove finisce la sua citazione o la sua voce; un recinto di apici
+  non ha altri apici nella riga di apertura (`` ```print(1)``` stampa `` è uno spezzone in linea, non un recinto non chiuso che si
+  mangia il resto: cambia anche `FluidMarkdownParser`, che prima la apriva); gli spezzoni si cercano voce per voce, citazione per
+  citazione, cella per cella, non per paragrafo; un apice con la barra rovescia davanti non apre niente, e un apice solo non copre
+  il paragrafo dopo. Il codice non si ritocca nemmeno negli spazi, nelle righe vuote e in fondo (un recinto non chiuso in fondo tiene
+  i suoi a capo); fuori dal codice la pulizia è quella di prima, ma senza ricerche quadratiche (60.000 caratteri sotto i 200 ms) e
+  una riga rimasta con solo il segno di una citazione o di una voce (`> [[segue:a]]`) se ne va intera, **ma solo se il marcatore era tutta la riga**: `- [[apri:X]] \`ls\`` tiene il suo segno, perché la riga continua col codice. Migliaia di `>` di seguito non fanno più traboccare la pila. Una voce numerata apre un elenco (e un recinto sulla sua riga) solo se interrompe il paragrafo (`1.` sì, `2)` o `3.` no, come in Markdown), e una riga rientrata con la tabulazione si legge come `FluidMarkdownParser.listMarker` la legge (conta quattro e taglia quattro caratteri: non è una voce); la prova a caso del revisore, 60.000 testi, è scesa da 29 divergenze a una, che è solo una riga di apertura con un marcatore nell'informazione, che il lettore Markdown non mostra. Un marcatore vero in fondo
+  alla stessa risposta diventa ancora un chip e sparisce dal testo; `plainText` e la condivisione tengono il codice com'era.
+  **La decisione di Alessio:** un `[[…]]` è un chip **solo se comincia con un tipo conosciuto seguito da `:`**. I tipi di serie
+  sono `ChipParser.KnownTypes`: quelli che il prompt di PampAI chiede al modello (`apri`, `url`, `conversazione`, `luogo`,
+  `impostazioni`, `promemoria`) e `segue`; `promemoria`, che non ha valore, vale **anche senza i due punti** (`[[promemoria]]`,
+  `ChipParser.ValuelessTypes`). Tutto il resto (`[[1, 2]]`, `[[x]]`, `[[nota]]`, `[[radar]]`, `[[apri]]` senza i due punti) resta
+  **testo normale**: non è un chip e non si toglie, né dal testo salvato né da quello mostrato (`hideChipMarkers`, che ha lo
+  stesso elenco copiato in `FluidMarkdownOptions.DefaultChipTypes`, perché `engine-ui` non conosce `engine-ai`: li tiene uguali
+  `R38ChipTypesParityTest`). Il tipo comincia subito dopo le parentesi (`[[ apri:x]]` è testo) e si legge senza badare alle
+  maiuscole. Un tipo che vuole un valore con il valore vuoto (`[[apri:]]`, `[[apri:   ]]`) è testo, come `[[apri]]`: non è un chip e non
+  si toglie; `[[promemoria:]]` invece lo è (non vuole un valore). Un marcatore è di una riga e di al più 200 caratteri dopo i due
+  punti, e uno dentro un altro non lascia avanzi (`[[segue:[[apri:X]]]]` sparisce intero; un `[[apri:]]` scritto da solo resta).
+  **L'app allarga l'elenco:** nuovo `AskInput.chipTypes: Set<String>` (di serie `ChipParser.KnownTypes`, in coda, con la firma di R37
+  nascosta), e lo stesso per `hideChipMarkers`, `FluidMarkdownOptions.chipTypes` (`DefaultChipTypes`, con `copy` e costruttore di R37
+  nascosti), e `ChipParser.parse(…, types = …)`. L'elenco che passa l'app è **tutto** quello che riconosce
+  (`ChipParser.KnownTypes + setOf("radar", "page")`) e **un elenco vuoto spegne tutti i chip** (con `followUps > 0` il parser aggiunge
+  `segue` da sé). Un tipo che **aggiunge** l'app, cioè non di serie, vale con e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`,
+  anche `[[radar:]]`); un tipo di serie che l'app ripassa nell'elenco resta col suo comportamento (`[[apri]]` resta testo,
+  `[[promemoria]]` vale). Quello che non è dichiarato resta testo, anche nello scambio salvato. Le bolle, la card e il pannello dell'engine disegnano con `FluidAssistantMarkdownOptions`, che
+  ha i tipi di serie: un'app con tipi suoi disegna con `FluidAssistantMarkdownOptions.copy(chipTypes = …)`, o vede i suoi marcatori
+  nel testo che arriva a pezzi finché la risposta non finisce (il testo salvato è già pulito da `AskInput.chipTypes`).
+  `ChipParser.extract(text, accept, max, outsideCode = false)` riporta la ricerca ovunque nel testo (ma sempre coi tipi dichiarati).
+  `ChipParser` passa da `AiOrchestrator.kt` a `ChipParser.kt` (è la stessa classe); la firma di prima `extract(text, accept, max)` resta
+  `@Deprecated(level = HIDDEN)`. Prove nuove, sulla base `c88891c6` (R37) e poi sui giri `4bc301cf` e `33cb1ce4`: `R38P60ChipCodeTest`
+  (engine-ai, 17), `R38ChipBlocksTest` (engine-ai, 22: citazioni, elenchi, tabelle, titoli, a capo di Windows, il segno che resta, le citazioni profonde, la tabulazione), `R38ChipTypesTest`
+  (engine-ai, 12: i sette tipi, i chip del prompt di PampAI, `[[promemoria]]`), `R38ChipTypesAppTest` (engine-ai, 13: i tipi
+  dell'app, con e senza `chipTypes`, `segue` aggiunto da sé, l'elenco vuoto, anche dentro l'orchestratore), `R38ChipSpeedTest` (engine-ai, 5), `R38P60MarkdownChipTest`
+  (engine-ui, 18), `R38MdChipBlocksTest` (engine-ui, 8), `R38MdChipTypesTest` (engine-ui, 11: `FluidMarkdownOptions.chipTypes` e le sue
+  firme di R37), e due in `engine-ai-ui` che passano **gli stessi testi** ai due lettori, anche con i tipi dell'app:
+  `R38ChipParityTest` (57 testi: i marcatori che restano sono gli stessi nel testo salvato e in quello mostrato) e
+  `R38ChipTypesParityTest` (4). Il rosso e il verde, riga per riga, sono nel rapporto del pacchetto.
+  - **BREAKING (comportamento) · P-60** · un `[[…]]` che non comincia con un tipo dichiarato e i due punti non è più un chip e resta testo (`[[radar]]`, `[[nowcast]]`, `[[page:voti]]`, `[[luogo:…]]` di un'app con altri id non arrivano più a `chips`). Fai: se usi tipi diversi da quelli di serie, passali in `AskInput.chipTypes`
+    (`ChipParser.KnownTypes + setOf("radar")`) e in `FluidMarkdownOptions.chipTypes` se disegni tu il testo.
+- R38 · P-46 — **I chip contati per tipo, i suggerimenti di seguito `[[segue:…]]` a parte** (richiesta di PampAI; schede `ai.md`,
+  `moduli/ai-orchestrator.md` e `moduli/ai-ui-chat.md`). Dopo la risposta Aria può proporre due o tre suggerimenti
+  («Fammi un esempio», «E per domani?»), e i chip erano al più tre **in tutto**: tre suggerimenti avrebbero tolto il posto ai chip
+  d'azione. Nuovo `AskInput.followUps: Int = 0` (**spento di serie**: `segue` resta un marcatore come gli altri e tutto va com'era):
+  con `n > 0` i suggerimenti sono al più `n`, contati **a parte** dai chip d'azione (al più tre) e restituiti a parte in
+  `AskResult.followUps`, `Exchange.followUps` e `AssistantState.Done.followUps` (una lista a parte, non un campo `kind` in
+  `AnswerChip`: chi già legge `chips` non si accorge di niente). Valgono solo **fuori dal codice** (la regola di P-60) e **alla fine
+  della risposta**: dopo il suggerimento ci sono solo spazi, a capo o altri marcatori, **su una riga sua o in coda all'ultima riga**
+  del paragrafo (il segno di una citazione o di una voce davanti non conta come testo); uno in mezzo al testo non vale, ma sparisce
+  dal testo come ogni marcatore. Un suggerimento è di una riga, al più 60 caratteri, **senza indirizzi** (si guarda il testo normalizzato in NFKC, e il punto ideografico vale un punto, e non si usa `\b`, che
+  sul telefono conta le parole in un altro modo: un `://`; uno schema di un elenco fisso coi due punti attaccati, `javascript:`,
+  `intent:`, `tel:`, `mailto:`, `data:`, `file:`, `sms:`, così `std::vector`, `li:hover` e `Nota:bene` passano; `www.`; `localhost`;
+  un IPv4, con porta e percorso; un'e-mail; un dominio, cioè etichette con un punto che finiscono con due o più lettere di Unicode o
+  con `xn--` — `esempio.com`, `esempio.shop`, `пример.рф`, `xn--p1ai`, anche con porta o percorso — salvo le estensioni di file e di
+  software più comuni, `Node.js` e `README.md`) e **senza caratteri invisibili o di controllo**: si scartano i code point di tipo
+  controllo, formato (spazi a larghezza zero, segno d'ordine dei byte, tag di Unicode, quelli che girano la direzione del testo),
+  separatore di riga o di paragrafo, uso privato, non assegnato e surrogato isolato; i riempitivi che sembrano lettere o segni (U+3164,
+  U+FFA0, U+2800, U+034F, U+17B4, U+17B5, U+115F, U+1160) e i selettori di variante che non sono quelli delle emoji; l'unione U+200D passa
+  solo fra due emoji (la famiglia, la bandiera arcobaleno), e i segni combinanti sono al più quattro di seguito.
+  Quelli che non passano si scartano e non occupano un posto; `chipFilter` non li vede. `hideChipMarkers` toglie dal testo mostrato
+  anche `[[segue:…]]`, con la stessa regola (fuori dal codice, tipo conosciuto). Nuovo anche `ChipParser.parse(text, accept, max,
+  followUps, outsideCode, types)` che dà `text`, `chips` e `followUps` in un colpo solo **I suggerimenti li disegna l'app** (PampAI: nello
+  slot `below` di `FluidAssistantBubble`, come ha risposto PampAI): l'engine dà solo i dati, contati per tipo, e non c'è nessun
+  componente nuovo. Nessuna rottura per le app: il parametro nuovo è in coda col valore di serie, e `AskInput`, `AskResult`,
+  `Done` ed `Exchange` tengono il costruttore, `copy` e `componentN` di R37 (`@Deprecated(level = HIDDEN)`; la `copy` di prima lascia
+  i suggerimenti com'erano). Prove nuove, che sulla base `c88891c6` non compilano (l'API non c'è): `R38P46FollowUpsTest` (engine-ai,
+  31: i tre e tre contati a parte, il quarto scartato, le tre posizioni della regola — riga sua, in coda alla riga, in mezzo —,
+  i caratteri invisibili, gli indirizzi, lo spento di serie, e dentro l'orchestratore `AskResult` ed `Exchange` col codice salvato
+  intero) e `R38P46SignatureTest` (engine-ai, 5: le firme di R37 a riflessione).
+- R38 · `withoutLocation` — **`FluidMediaRequest.withoutLocation`: la posizione della foto non deve uscire** (richiesta di PampAI,
+  decisione G6; scheda `moduli/media.md`). Nuovo campo `FluidMediaRequest.withoutLocation: Boolean = false`, in coda: chi serve
+  (MyCloud Gallery, con F12.gallery.7, che lo **rispetta sempre**, anche con «Rimuovi la posizione» spento) toglie la posizione
+  dalla copia che consegna, o rifiuta con `FluidMediaRefusal.LocationNotRemoved`. È **una chiave in più** della consegna fra app
+  (`fluid.media.deliver`, `"withoutLocation"`) e il contratto resta alla versione 1, perché chi legge ignora le chiavi che non
+  conosce. **Il fornitore che la conosce lo annuncia**: `FluidMediaSourceCapabilities.withoutLocation` (di serie falso), un'altra
+  chiave in più, in `METHOD_INFO`; un fornitore vecchio non annuncia niente e la ignora, quindi PampAI sa di dover ricodificare la
+  foto senza metadati lo stesso (la seconda cintura, G6 a). **Il provider** di una sorgente che non annuncia la
+  capacità **rifiuta** una richiesta con `withoutLocation` (`LocationNotRemoved`) senza passarla alla sorgente, così niente esce. **La
+  sorgente del telefono** (`FluidDeviceMediaSource`) la tiene fuori da Android 10 (il MediaStore nasconde la posizione a chi non ha
+  `ACCESS_MEDIA_LOCATION`) e lo annuncia, **ma non se l'app ha quel permesso** (con quel permesso Android non la nasconde a chi apre il
+  file: la sorgente non può promettere niente, quindi non annuncia e rifiuta, e la capacità si rilegge a ogni lettura perché il permesso
+  può cambiare); **sulle API 26-28 rifiuta con `LocationNotRemoved`** e non annuncia la capacità. Il contratto («la posizione non
+  esce, o niente esce») vale per le sorgenti che lo conoscono: **da un fornitore vecchio, che non rifiuta e non annuncia, chi manda
+  le foto fuori dal telefono controlla `capabilities.withoutLocation` e ripulisce la foto da sé** (lo dicono le KDoc di
+  `FluidMediaSource.deliver` e di `FluidRemoteMediaSource`). Riguarda solo la consegna: ricerche, pagine e miniature non cambiano; `FluidFakeMediaSource.requests`
+  registra le richieste ricevute (e la finta annuncia la capacità, come MyCloud Gallery). Sblocca F12.gallery.7 di MyCloud Gallery.
+  Nessuna rottura per le app: i campi sono in coda col valore di serie, e il costruttore, `copy` e `componentN` di R37 di
+  `FluidMediaRequest` e di `FluidMediaSourceCapabilities` restano (`@Deprecated(level = HIDDEN)`; la `copy` di prima tiene il campo
+  della partenza). Prove nuove, che sulla base `c88891c6` non compilano: `R38WithoutLocationTest` (engine-media, 12: la chiave nella
+  consegna e nell'annuncio, il chiamante e il fornitore vecchi senza la chiave, la sorgente finta che riceve il campo dal provider e
+  dal selettore, il contratto ancora alla versione 1, le firme di R37 a riflessione) e `R38WithoutLocationDeviceTest` (engine-media,
+  5: la regola dall'API 29 e col permesso, la sorgente del telefono a 34, con e senza `ACCESS_MEDIA_LOCATION`, e a 26).
 - R37.1 · E-134, E-135 — **Le schede nascoste tengono lo strumento del visore, e dopo il ritorno su una scheda Indietro
   va alla pagina dal primo fotogramma** (richieste di Pampa Archive dall'adozione della R37; schede
   `componenti/visori.md`, `componenti/pagine.md`, `componenti/pagine-back-e-barra.md`). Nessuna rottura per le app e

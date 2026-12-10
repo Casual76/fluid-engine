@@ -95,7 +95,12 @@ posto del titolo**. `id` diversi per tasti diversi: due tasti con lo stesso `id`
   vetro (`FluidToolbarGlassId`: il gruppo **alla nascita** del vetro, che il registro del piano espone), così un gruppo
   che cresce è lo stesso vetro, una divisione lascia il vetro alla parte più grande e le altre nascono dal vicino, una
   fusione lo prende dalla parte più grande e le altre confluiscono. Un tasto che il modello fa ripartire per lente
-  (troppo lontano, incrociato) non trascina il suo vetro.
+  (troppo lontano, incrociato) non trascina il suo vetro. **«Troppo lontano» si misura dal bordo a cui il tasto è
+  ancorato, nella barra di ogni stato** (M-147 di Pampa Mail, R37): dall'inizio per i tasti d'inizio, dalla fine per
+  quelli di fine (anche `PinnedTrailing`), dal centro per il centro. Una barra che cambia larghezza di molto in un passo
+  (la lista accanto alla mail col movimento ridotto, o con un fotogramma lungo) non fa ripartire un tasto che resta al
+  suo bordo: fino alla R37 l'avatar di Mail, fissato in fondo, usciva e rinasceva per lente, e per un fotogramma mancava
+  mentre il vetro di prima restava al posto vecchio. A larghezza uguale la regola è quella di prima.
 - **Il contenuto**: ogni tasto ha la sua chiave di contenuto (simbolo, tinta, selezione) in una
   `FluidGlassContentTransition` sua: un tasto che cambia icona la incrocia sfocandosi e il vetro non si muove; quello che
   resta mantiene la propria identità. Quando esce, il simbolo si sfoca alle coordinate che occupava nella barra.
@@ -528,6 +533,11 @@ toolbar = {
   trova fra le azioni del tasto («Altro (Account)»); con `opensOn = FluidMenuOpensOn.Tap` il tocco apre il menu e
   `onClick` non viene chiamato, come in `FluidBarAction`. La faccia del menu in viaggio è il contenuto dell'elemento. Nel
   menu «Altro» l'azione viene prima, poi le voci. Non serve più il menu contestuale con l'avatar come anteprima.
+- **Il disco del sync sta nel vetro dell'elemento** (M-147, R37). Il disco tinto di `FluidSyncIndicator` dentro `sync(…)`
+  è **annidato** nel vetro dell'elemento (`FluidGlassNested`): si disegna e viaggia col contenuto. Fino alla R37 era un
+  pezzo del piano accanto a quello dell'elemento, con un viaggio suo: chiudendo una mail il disco usciva per conto suo e
+  restava vuoto fra il campo e l'avatar. Un vetro che l'app mette nel contenuto di un `item` resta invece un pezzo del
+  piano accanto all'elemento, come prima: se deve stare dentro il vetro dell'elemento, va in `FluidGlassNested`.
 - **Chi parla e chi si tocca.** Con `label`, `onClick` o `menu` il bersaglio è della barra (48 dp, il nome, il tocco) e il
   contenuto è un disegno muto. **Senza nessuno dei tre** il contenuto è un controllo suo: tiene la sua semantica e il suo
   tocco (prima la barra lo zittiva, e un `FluidSyncAction` dentro un `item` non c'era per TalkBack). Nel menu «Altro» un
@@ -659,6 +669,10 @@ tiene fra i tasti e lascia il titolo. La coda, i preset e le forme: [elementi-di
   «Condividi», il click dopo un trascinamento entro 16 dp e non oltre, il click lungo solo dentro lo slop, la capsula del
   gruppo che segue il dito col suo elastico e l'indietro come l'engine 3, il gruppo della scena «Zoom» che risponde anche
   subito dopo il ritorno da una card. `F7p36DragFramesTest` salva le tavole fotogramma per fotogramma (`build/reports/m2/`, solo con `GLASS_M2_FRAMES`).
+- `FluidToolbarModelTest` (engine-ui, M-147): il fissato in fondo di una barra che si stringe o si allarga di colpo resta
+  lo stesso elemento (nessuna uscita e rinascita), e un salto lungo nella stessa barra resta una rinascita per lente.
+  `M147BarSwapTest` (sample): le due barre del passaggio lista ↔ mail di Pampa Mail fotogramma per fotogramma (vedi
+  [barre.md](barre.md)).
 - `F8p67ToolbarMenuSyncTest` (galleria, Robolectric, F8.67): l'avatar fissato con `menu` apre il menu della barra
   (presentazione `Expand`, con l'ancora del tasto e l'origine nel posto dell'elemento) e la voce arriva all'app; con
   `onClick` il tocco fa l'azione e la pressione lunga il menu («Altro (Account)» per TalkBack); con `opensOn = Tap` il

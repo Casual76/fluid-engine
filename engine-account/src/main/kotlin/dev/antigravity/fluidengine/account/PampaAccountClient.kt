@@ -79,13 +79,38 @@ interface AccountCache {
   suspend fun write(key: String, value: String?)
 }
 
-/** Esito della verifica dell'uscita da remoto con lo Store. */
+/**
+ * Esito della verifica dell'uscita da remoto con lo Store ([PampaAccountClient.syncRemoteWipe]).
+ *
+ * R37 · FW-13 · Un'app che apre il cancello d'avvio solo con uno stato confermato lo apre con [Confirmed], qualunque
+ * sia lo stato (anche [AccountState.NoStore] e [AccountState.StoreTooOld]), aspetta con [PendingWipe] e riprova con
+ * [Inconclusive]. Prima, «nessuno Store» e «Store troppo vecchio» uscivano come [Inconclusive], e chi disinstallava
+ * Pampa Store restava per sempre su una schermata vuota a riprovare.
+ */
 sealed interface RemoteWipeSyncResult {
-  /** Stato letto dal vivo e, in caso di uscita remota, pulizia completata e registrata. */
+  /**
+   * Lo stato è **definitivo**, e nessuna uscita da remoto è rimasta a metà: un'uscita vista e non finita (anche se lo Store
+   * poi è sparito, o ne è arrivato uno nuovo che non dice nessuna uscita) si finisce prima, e fino ad allora l'esito è
+   * [PendingWipe] (revisione R37). Tre casi. Lo Store ha risposto: lo stato letto dal vivo e, se c'era un'uscita
+   * remota, la pulizia completata e registrata. R37 · FW-13 · Lo Store non c'è ([AccountState.NoStore]: non installato,
+   * tolto, o con un'altra firma): non c'è nessuna uscita nuova da confermare, e nessuna vecchia rimasta a metà. R37 ·
+   * FW-13 · Lo Store c'è ma è troppo vecchio ([AccountState.StoreTooOld], senza la capacità `state`): non può dire di
+   * nessuna uscita da remoto, e vale la stessa condizione.
+   */
   data class Confirmed(val state: AccountState) : RemoteWipeSyncResult
-  /** Lo stato dello Store non è stato confermato. */
+  /**
+   * Un guasto **temporaneo**: lo Store c'è ma non ha dato una risposta che si capisce (`unavailable` del provider, una
+   * chiamata fallita, uno `state` illeggibile). Non vuol dire che lo Store manca né che è vecchio: si riprova, al
+   * prossimo avviso o al ritorno in primo piano. Da R37 (FW-13) non copre più «nessuno Store» né «Store troppo vecchio»,
+   * che sono [Confirmed].
+   */
   data object Inconclusive : RemoteWipeSyncResult
-  /** Lo Store ha indicato un'uscita remota che richiede ancora verifica o pulizia. */
+  /**
+   * Un'uscita da remoto richiede ancora verifica o pulizia. Vale anche quando **lo Store di adesso non la dice più**
+   * (sparito, troppo vecchio, o uno nuovo senza uscita): un'uscita vista e non finita resta in sospeso in una chiave
+   * durevole (revisione R37), e finché c'è la risposta è questa, mentre la pulizia si rifà con i gestori di [PampaAccountClient.onWiped].
+   * Senza nessun gestore registrato resta qui, come con un'uscita viva. Finisce a pulizia riuscita e registrata.
+   */
   data object PendingWipe : RemoteWipeSyncResult
 }
 
@@ -140,6 +165,11 @@ class PampaAccountClient(
   private var signInGeneration = 0L
   private var wipeGeneration = 0L
   private var wipedHandled: Long = 0
+  /**
+   * R37 · revisione · L'uscita da remoto che lo Store ha detto all'ultima lettura dal vivo (0 se non ne diceva): serve a
+   * [unfinishedExit] quando non c'è la copia locale. Sotto [sessionLock].
+   */
+  private var exitSeen: Long = 0
   @Volatile private var host: StoreHost? = null
   @Volatile private var capabilities: Set<String> = emptySet()
 
@@ -189,41 +219,73 @@ class PampaAccountClient(
     return _state.value
   }
 
-  /** Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto. */
+  /**
+   * Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto. R37 · FW-13 ·
+   * Lo Store che non c'è o è troppo vecchio è [RemoteWipeSyncResult.Confirmed] ([AccountState.NoStore],
+   * [AccountState.StoreTooOld]); solo un guasto che passa è [RemoteWipeSyncResult.Inconclusive].
+   *
+   * **L'uscita vista e non finita non si dimentica** (revisione R37). Quando lo Store dice «uscita da remoto» l'uscita si
+   * salva a parte (`exitPendingAt`), e si toglie solo a pulizia finita e registrata (`wipedHandledAt`): un'altra lettura
+   * (uno Store reinstallato o di un altro account che non dice nessuna uscita, uno Store sparito o troppo vecchio) non la
+   * cancella. Finché c'è, la risposta è [RemoteWipeSyncResult.PendingWipe], e **la pulizia in sospeso si fa comunque**
+   * con i gestori di [onWiped], qualunque sia lo Store di adesso: i dati di prima vanno tolti, e senza Store non si
+   * resta in attesa per sempre (l'uscita l'aveva confermata lo Store vero quando c'era). Dopo la pulizia la risposta è
+   * [RemoteWipeSyncResult.Confirmed] con lo stato di adesso. Senza nessun gestore registrato resta `PendingWipe`, come
+   * con un'uscita viva, finché non se ne registra uno. Senza copia locale non c'è niente di durevole: vale solo l'uscita
+   * dell'ultima lettura con lo Store vivo, e solo per lo Store che non c'è o è troppo vecchio.
+   */
   suspend fun syncRemoteWipe(): RemoteWipeSyncResult = withContext(Dispatchers.IO) {
     if (inWipeHandler()) return@withContext RemoteWipeSyncResult.PendingWipe
-    val (state, exit) = sessionLock.withLock { refreshStore() }
-      ?: return@withContext RemoteWipeSyncResult.Inconclusive
-    if (exit == null || wipeIfConfirmed(exit)) RemoteWipeSyncResult.Confirmed(state)
-    else RemoteWipeSyncResult.PendingWipe
+    when (val read = sessionLock.withLock { refreshStore() }) {
+      StoreRead.Unsure -> RemoteWipeSyncResult.Inconclusive
+      is StoreRead.Settled -> settle(read.state, live = false)
+      is StoreRead.Live ->
+        if (read.exit != null && !wipeIfConfirmed(read.exit)) RemoteWipeSyncResult.PendingWipe
+        else settle(read.state, live = true)
+    }
   }
 
-  private suspend fun refreshStore(): LiveState? {
+  /**
+   * R37 · revisione · Dopo la lettura (e la pulizia dell'uscita che lo Store dice adesso, se c'era): se c'è un'uscita
+   * vista e non finita ([unfinishedExit]) la si finisce ([finishPendingExit]) prima di rispondere [RemoteWipeSyncResult.Confirmed].
+   */
+  private suspend fun settle(state: AccountState, live: Boolean): RemoteWipeSyncResult {
+    val at = unfinishedExit(live)
+    if (at == 0L) return RemoteWipeSyncResult.Confirmed(state)
+    // Senza copia locale (solo le prove) non c'e' niente di durevole: con lo Store che non c'e' si resta in attesa.
+    if (cache == null) return RemoteWipeSyncResult.PendingWipe
+    return if (finishPendingExit(at)) RemoteWipeSyncResult.Confirmed(state) else RemoteWipeSyncResult.PendingWipe
+  }
+
+  private suspend fun refreshStore(): StoreRead {
     val found = locate()
     host = found
     if (found == null) {
       capabilities = emptySet()
       publish(AccountState.NoStore)
-      return null
+      return StoreRead.Settled(AccountState.NoStore)
     }
     val negotiated = call(AccountProtocol.METHOD_NEGOTIATE, buildJsonObject {
       put("protocol", AccountProtocol.PROTOCOL)
       put("client", clientVersion)
     }) ?: run {
-      publish(AccountState.NoStore, definitive = host == null)
-      return null
+      // R37 · FW-13 · `call` toglie lo Store (`host == null`) quando manca o ci rifiuta: è definitivo. Una chiamata
+      // fallita con lo Store ancora presente è un guasto che passa.
+      val gone = host == null
+      publish(AccountState.NoStore, definitive = gone)
+      return if (gone) StoreRead.Settled(AccountState.NoStore) else StoreRead.Unsure
     }
     // M-47 · Un `unavailable` del provider (tempo scaduto, guasto) è un esito incerto, non uno Store vecchio: non porta
     // `capabilities`, e leggerlo come un elenco vuoto faceva dire «Aggiorna Pampa Store» e perdere le capacità. Si
     // tiene quello che si sapeva, e si rilegge al prossimo avviso o in primo piano.
     if ((negotiated["ok"] as? JsonPrimitive)?.booleanOrNull == false && (negotiated["reason"] as? JsonPrimitive)?.content == "unavailable") {
       _ready.value = true
-      return null
+      return StoreRead.Unsure
     }
     capabilities = (negotiated["capabilities"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
     if ("state" !in capabilities) {
       publish(AccountState.StoreTooOld("state"))
-      return null
+      return StoreRead.Settled(AccountState.StoreTooOld("state"))
     }
     if ("appearance" in capabilities) call(AccountProtocol.METHOD_APPEARANCE)?.let { reply ->
       val appearance = appearanceFromReply(reply) ?: return@let
@@ -232,15 +294,25 @@ class PampaAccountClient(
     }
     val s = call(AccountProtocol.METHOD_STATE)
     if (s == null || (s["signedIn"] as? JsonPrimitive)?.booleanOrNull == null) {
-      if (host == null) publish(AccountState.NoStore) else _ready.value = true
-      return null
+      // R37 · FW-13 · Come sopra: lo Store tolto da `call` è definitivo, la risposta che manca o non si legge no.
+      if (host == null) {
+        publish(AccountState.NoStore)
+        return StoreRead.Settled(AccountState.NoStore)
+      }
+      _ready.value = true
+      return StoreRead.Unsure
     }
+    val exitAt = remoteExitAt(s)
+    // R37 · revisione · L'uscita vista si salva a parte **prima** di sovrascrivere la copia dello stato: uno stato nuovo
+    // (uno Store reinstallato, un altro account) senza uscita non la fa dimenticare.
+    exitAt?.let { recordExitSeen(it) }
     cache?.write(CACHE_STATE, s.toString())
     val state = stateFrom(s)
     publish(state)
-    val exit = remoteExitAt(s)?.let { RemoteExit(found, it, signInGeneration) }
-    if (exit == null && s["remoteExitAt"]?.let { it !is JsonNull } == true) return null
-    return LiveState(state, exit)
+    val exit = exitAt?.let { RemoteExit(found, it, signInGeneration) }
+    exitSeen = exitAt ?: 0L
+    if (exit == null && s["remoteExitAt"]?.let { it !is JsonNull } == true) return StoreRead.Unsure
+    return StoreRead.Live(state, exit)
   }
 
   private fun publish(state: AccountState, definitive: Boolean = true) {
@@ -334,6 +406,85 @@ class PampaAccountClient(
     return (s["remoteExitAt"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 }
   }
 
+  /**
+   * R37 · revisione · L'uscita da remoto in sospeso, durevole: il tempo dell'uscita più nuova che lo Store ha detto e che
+   * non risulta finita, o 0 se non ce n'è. «Più nuova che si sa» è il più grande fra la chiave a parte ([CACHE_EXIT]),
+   * l'ultima lettura con lo Store vivo (in memoria) e la copia dello stato ([CACHE_STATE], per chi ha una copia scritta prima della chiave);
+   * «finita» è [CACHE_WIPED] o [wipedHandled]. Senza copia locale nessuna uscita si registra come finita (come in
+   * [wipeIfConfirmed]) e non c'è niente di durevole: conta solo l'ultima lettura con lo Store vivo, e solo quando lo Store non c'è ([live]
+   * falso). Una copia illeggibile vale «nessuna uscita vista».
+   */
+  private suspend fun unfinishedExit(live: Boolean): Long {
+    if (cache == null) return sessionLock.withLock { if (live) 0L else exitSeen }
+    val kept = readCache(CACHE_EXIT)?.toLongOrNull() ?: 0L
+    val copy = readCache(CACHE_STATE)?.let(AccountProtocol::parse)?.let(::remoteExitAt) ?: 0L
+    val known = sessionLock.withLock { maxOf(exitSeen, kept, copy) }
+    // Nessuna uscita vista: niente da finire, e il segno di «finita» non serve leggerlo (il caso di tutti i giorni).
+    if (known == 0L) return 0L
+    val saved = readCache(CACHE_WIPED)?.toLongOrNull() ?: 0L
+    return sessionLock.withLock { if (known > maxOf(saved, wipedHandled)) known else 0L }
+  }
+
+  /**
+   * R37 · revisione · Finisce l'uscita in sospeso [at] con i gestori di [onWiped], senza una nuova conferma dello Store:
+   * l'uscita l'ha già confermata lo Store vero quando l'ha detta (la chiave si scrive solo da una sua lettura), e i dati
+   * di prima vanno tolti anche se adesso lo Store non c'è o ne dice un'altra. Vero se la pulizia è finita e registrata.
+   * Senza gestori registrati non fa niente (falso) e ricorda di rileggere alla prima registrazione ([onWiped]).
+   */
+  private suspend fun finishPendingExit(at: Long): Boolean {
+    val saved = readCache(CACHE_WIPED)?.toLongOrNull() ?: 0L
+    return sessionLock.withLock {
+      if (at <= maxOf(saved, wipedHandled)) return@withLock true
+      val waitingForHandler = synchronized(wipeHandlers) {
+        wipeHandlers.isEmpty().also { wipePending = it }
+      }
+      if (waitingForHandler) return@withLock false
+      wipeGeneration++
+      withContext(WipeHandler(this)) { wipeLocked(at) }
+    }
+  }
+
+  /**
+   * R37 · revisione · Salva a parte l'uscita da remoto vista ([at]), se è più nuova di quella già salvata. Gira dentro la
+   * lettura dallo Store (sotto [sessionLock]): non legge il segno di «finita» dal disco, che sta fuori dalla serratura
+   * ([wipeIfConfirmed]); una chiave già finita resta e non conta, perché [unfinishedExit] la confronta col segno.
+   */
+  private suspend fun recordExitSeen(at: Long) {
+    val c = cache ?: return
+    try {
+      if (at <= wipedHandled) return
+      if (at > (readCache(CACHE_EXIT)?.toLongOrNull() ?: 0L)) c.write(CACHE_EXIT, at.toString())
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // La lettura non cade per questo: l'uscita resta in memoria ([exitSeen]) e nella copia dello stato.
+    }
+  }
+
+  /** R37 · revisione · Toglie la chiave a parte quando la pulizia è finita e registrata fino a [upTo]; una più nuova resta. */
+  private suspend fun clearExitSeen(upTo: Long) {
+    val c = cache ?: return
+    try {
+      val kept = readCache(CACHE_EXIT)?.toLongOrNull() ?: return
+      if (kept <= upTo) c.write(CACHE_EXIT, null)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // Resta una chiave già finita: non conta, perché la pulizia registrata la supera.
+    }
+  }
+
+  private suspend fun readCache(key: String): String? {
+    val c = cache ?: return null
+    return try {
+      c.read(key)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      null
+    }
+  }
+
   private suspend fun wipeLocked(at: Long): Boolean {
     var failed = false
     var completed = 0
@@ -361,10 +512,22 @@ class PampaAccountClient(
       return false
     }
     wipedHandled = at
+    clearExitSeen(at)
     return cache != null
   }
 
-  private data class LiveState(val state: AccountState, val exit: RemoteExit?)
+  /**
+   * R37 · FW-13 · Com'è andata la rilettura dallo Store ([refreshStore]): non tutti i «niente» sono uguali, e
+   * [syncRemoteWipe] li dice in modo diverso.
+   */
+  private sealed interface StoreRead {
+    /** Lo Store ha risposto: lo stato letto dal vivo, con l'uscita da remoto da verificare se c'è. */
+    data class Live(val state: AccountState, val exit: RemoteExit?) : StoreRead
+    /** Definitivo: lo Store non c'è o è troppo vecchio. Lo stato è quello pubblicato, e nessuna uscita è in sospeso. */
+    data class Settled(val state: AccountState) : StoreRead
+    /** Un guasto che passa: lo Store c'è e non ha dato una risposta che si capisce. */
+    data object Unsure : StoreRead
+  }
 
   private data class RemoteExit(val host: StoreHost, val at: Long, val signInGeneration: Long)
 
@@ -387,6 +550,10 @@ class PampaAccountClient(
    * Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo
    * client partita da uno scope indipendente bloccherebbe la pulizia. Se la prima lettura ha già trovato un'uscita,
    * la prima registrazione fa partire una rilettura in sottofondo per confermarla e gestirla.
+   *
+   * R37 · revisione · Il lavoro parte anche per un'uscita **già confermata e rimasta a metà**, quando lo Store di adesso
+   * non c'è, è troppo vecchio o non dice nessuna uscita (reinstallato, un altro account): i dati di prima vanno tolti
+   * comunque. Il lavoro deve potersi rifare (sono cancellazioni) e non deve credere che lo Store sia ancora «uscito».
    */
   fun onWiped(handler: suspend () -> Unit) {
     val reread = synchronized(wipeHandlers) {
@@ -572,6 +739,8 @@ class PampaAccountClient(
     private const val CACHE_STATE = "state"
     private const val CACHE_APPEARANCE = "appearance"
     private const val CACHE_WIPED = "wipedHandledAt"
+    /** R37 · revisione · L'uscita da remoto vista e non ancora finita: si toglie solo a pulizia registrata in [CACHE_WIPED]. */
+    private const val CACHE_EXIT = "exitPendingAt"
 
     internal fun stateFrom(s: JsonObject): AccountState {
       if ((s["signedIn"] as? JsonPrimitive)?.booleanOrNull != true) return AccountState.SignedOut

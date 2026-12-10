@@ -77,6 +77,7 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireGraphicsContext
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -379,7 +380,11 @@ fun FluidGlassContainer(
 ) {
   val density = LocalDensity.current
   val layoutDirection = LocalLayoutDirection.current
-  val state = remember { FluidGlassContainerState() }
+  val state = remember { FluidGlassContainerState().also(FluidGlassContainerDiagnostics::track) }
+  // M-147: il vetro di nascita solo per un contenitore che nasce dentro un posto già mostrato
+  // ([FluidGlassBirthRegion]); deciso una volta, alla nascita.
+  val region = LocalFluidGlassBirthRegion.current
+  state.birthInView = remember(state) { region?.inView == true }
   // La diagnostica del «giro» (spenta di serie: `log.tag.FluidGlassFrame`, e gli esperimenti della frequenza alta al cambio
   // di stato `FluidGlassHighRate` / `FluidGlassWindowRate`): per misurare la partenza sul tablet.
   GlassFrameDiagnostics.composed(LocalView.current, state)
@@ -458,14 +463,16 @@ fun FluidGlassContainer(
   CompositionLocalProvider(LocalFluidGlassContainer provides state, LocalFluidGlassBarRow provides false) {
     Layout(
       content = {
-        // Le superfici del vetro, dietro al contenuto. Prendono lato e misura dalla decisione del contenitore.
+        GlassInkContent(ink, LocalContentColor.current, content)
+        // Le superfici del vetro, dietro al contenuto (lo dice lo zIndex del posizionamento). Prendono lato e misura dalla
+        // decisione del contenitore. M-147: composte **dopo** il contenuto, così alla nascita del contenitore vedono già i
+        // pezzi composti in questo stesso passo e portano il loro vetro di nascita ([FluidGlassContainerState.birthFields]).
         CompositionLocalProvider(
           LocalGlassAdaptiveHost provides if (probes) adaptive else outerHost,
           LocalGlassSharedHost provides if (probes) shared else outerShared,
         ) {
           if (renders) FluidGlassFields(state, backdrop)
         }
-        GlassInkContent(ink, LocalContentColor.current, content)
         if (renders) {
           val painter = remember { FingerGlowPainter() }
           // Un nodo di disegno indipendente sopra anche all'inchiostro in partenza.
@@ -514,7 +521,22 @@ fun FluidGlassContainer(
         for (placeable in contents) placeable.place(0, 0)
         val followed = if (resized) state.followLayout() else null
         state.placedSurfaces.clear()
+        // M-147: il vetro di nascita va dove il layout ha appena posato il suo pezzo, in questo stesso passo.
+        val here = coordinates
         for ((slot, measurable) in fields) {
+          if (slot.birth) {
+            val bounds = state.birthBoundsOf(slot.restKey, here)
+            if (bounds == null) {
+              // Il pezzo non è posato: la superficie non si vede (fuori dal contenitore, un pixel).
+              measurable.measure(Constraints.fixed(1, 1)).place(-BirthAway, -BirthAway, zIndex = -1f)
+              continue
+            }
+            val node = bounds.snapped()
+            measurable.measure(Constraints.fixed(max(1, kotlin.math.round(node.width).toInt()), max(1, kotlin.math.round(node.height).toInt())))
+              .place(kotlin.math.round(node.left).toInt(), kotlin.math.round(node.top).toInt(), zIndex = -1f)
+            slot.restKey?.let { state.placedSurfaces[it] = node }
+            continue
+          }
           // Il nodo nuovo del grappolo (o del campo del palco) se il layout l'ha spostato, quello composto altrimenti. La
           // superficie si misura qui col nodo nuovo: un grappolo che ha anche cambiato misura (il campo che si allarga o si
           // stringe con la colonna) ha già in questo fotogramma la superficie della misura giusta, e disegna la forma seguita
@@ -565,6 +587,46 @@ internal fun fluidGlassContentConstraints(constraints: Constraints, propagateMin
 @Composable
 fun FluidGlassNested(content: @Composable () -> Unit) {
   CompositionLocalProvider(LocalFluidGlassContainer provides null, content = content)
+}
+
+/**
+ * M-147 · Un posto dell'interfaccia che si sa **già mostrato** da un fotogramma: un contenitore del vetro che ci nasce
+ * dentro nasce **in vista**, senza una transizione che copra il suo primo fotogramma (la barra della mail che passa da
+ * «caricamento» a «caricata» accanto alla lista, il pannello che entra in un colpo col movimento ridotto), e i suoi pezzi
+ * hanno il vetro di nascita ([FluidGlassContainerState.birthFields]). Lo è anche ogni posto dentro un posto già
+ * mostrato. Non è stato: un contenitore lo legge una volta, quando nasce.
+ */
+internal class FluidGlassBirthRegion(
+  private val parent: FluidGlassBirthRegion?,
+  /**
+   * Revisione della R37, secondo giro · Una pagina di un host dentro il posto ([parent]): non è un posto a sé, e la zona del
+   * posto vale per lei solo quando [gate] è vero (passata la sua entrata, che copre i vetri nati con lei). Null: un posto.
+   */
+  private val gate: (() -> Boolean)? = null,
+) {
+  /** Vero dal fotogramma dopo quello in cui il posto è nato. */
+  var shown: Boolean = false
+
+  val inView: Boolean
+    get() = if (gate != null) parent?.inView == true && gate.invoke() else shown || parent?.inView == true
+}
+
+internal val LocalFluidGlassBirthRegion = staticCompositionLocalOf<FluidGlassBirthRegion?> { null }
+
+/**
+ * M-147 · [content] in un [FluidGlassBirthRegion]: dal fotogramma dopo la sua nascita un contenitore del vetro che nasce
+ * qui dentro ha il vetro di nascita. Lo mettono i posti che mostrano cose nuove senza transizione (i pannelli di
+ * `FluidListDetailScaffold`).
+ */
+@Composable
+internal fun FluidGlassBirthRegion(content: @Composable () -> Unit) {
+  val parent = LocalFluidGlassBirthRegion.current
+  val region = remember(parent) { FluidGlassBirthRegion(parent) }
+  LaunchedEffect(region) {
+    androidx.compose.runtime.withFrameNanos { }
+    region.shown = true
+  }
+  CompositionLocalProvider(LocalFluidGlassBirthRegion provides region, content = content)
 }
 
 /**
@@ -674,8 +736,31 @@ object FluidGlassContainerDiagnostics {
    */
   var fusionPreview: FusionPreview? by mutableStateOf(null)
 
+  /**
+   * M-147 · Per le prove: i contenitori in scena (riferimenti deboli, nell'ordine in cui sono nati), per guardare in ogni
+   * fotogramma i vetri e i contenuti di **tutte** le barre, anche quelle che nascono e muoiono durante un passaggio. Si
+   * riempie solo con [trackForTesting] acceso; [resetForTesting] lo spegne e lo svuota.
+   */
+  internal var trackForTesting: Boolean = false
+
+  private val tracked = ArrayList<java.lang.ref.WeakReference<FluidGlassContainerState>>()
+
+  /** I contenitori registrati con [trackForTesting] e ancora vivi. */
+  internal val trackedForTesting: List<FluidGlassContainerState>
+    get() = synchronized(tracked) { tracked.mapNotNull { it.get() } }
+
+  internal fun track(state: FluidGlassContainerState) {
+    if (!trackForTesting) return
+    synchronized(tracked) {
+      tracked.removeAll { it.get() == null }
+      if (tracked.none { it.get() === state }) tracked += java.lang.ref.WeakReference(state)
+    }
+  }
+
   /** Azzera i contatori e i record, per i test. */
   fun resetForTesting() {
+    trackForTesting = false
+    synchronized(tracked) { tracked.clear() }
     journeys.set(0)
     retargets.set(0)
     arrivals.set(0)
@@ -2431,6 +2516,12 @@ internal class FluidGlassPiece(val container: FluidGlassContainerState) {
   /** Il nodo del pezzo, dal posizionamento. */
   var coordinates: LayoutCoordinates? = null
 
+  /**
+   * M-147 · Le coordinate del nodo del pezzo **adesso**, anche prima del suo primo posizionamento globale: per il vetro di
+   * nascita, che si posa nel layout del contenitore. Null fuori dalla composizione.
+   */
+  var liveCoordinates: (() -> LayoutCoordinates?)? = null
+
   /** I raggi concentrici del nodo, se la forma è una [FluidConcentricShape]: li scrive il nodo al layout. */
   var concentricRadii: FluidCornerRadii? = null
 
@@ -2591,11 +2682,14 @@ internal class FluidGlassPieceContent {
  * spostare la superficie col suo grappolo nello stesso passo (F8.103, [FluidGlassContainerState.followLayout]).
  */
 @Immutable
-internal data class FluidGlassFieldSlot(val bounds: Rect, val restKey: Any? = null)
+internal data class FluidGlassFieldSlot(val bounds: Rect, val restKey: Any? = null, val birth: Boolean = false)
 
 /** F8.103b · La chiave del posto di un campo del palco, per [FluidGlassContainerState.followLayout]. */
 internal data class FluidGlassStageSlotKey(val index: Int)
 private object FingerLightSlot
+
+/** M-147 · Dove sta la superficie di nascita di un pezzo non ancora posato: lontano, fuori da ogni ritaglio. */
+private const val BirthAway = 100_000
 
 /** Un grappolo a riposo e come si disegna. */
 @Immutable
@@ -2623,6 +2717,11 @@ internal class FluidGlassRestField(
    * fondale del contenitore di adesso invece di quello di [look], che può essere di prima. Falso: il fondale dell'app.
    */
   val followsContainer: Boolean = false,
+  /**
+   * M-147 · Il vetro di **nascita** di un pezzo ([FluidGlassContainerState.birthFields]): nel fotogramma in cui il
+   * contenitore nasce, prima del suo primo riposo; il suo nodo si prende nel posizionamento, dal pezzo.
+   */
+  val birth: Boolean = false,
 ) {
   // La luce rilegge la geometria già risolta dal corpo, compresi i ponti delle unioni.
   var physics: FluidPhysicsState? = null
@@ -3161,6 +3260,62 @@ internal class FluidGlassContainerState {
     return out
   }
 
+  /**
+   * M-147 (Pampa Mail sul Tab S9, R37) · **La nascita col vetro.** Il riposo si pubblica al primo passo dell'orologio, nel
+   * fotogramma **dopo** quello in cui il contenitore nasce: fino alla R37 in quel fotogramma i pezzi non avevano né vetro
+   * né contenuto, e una barra che nasce in vista (la mail che passa da «caricamento» a «caricata» accanto alla lista, o
+   * entra in un colpo col movimento ridotto) perdeva la «‹» e i tasti per un fotogramma. Ora, finché il contenitore non
+   * ha un riposo, ogni pezzo composto nel suo passo di nascita ha un vetro suo (una lastra, la superficie di un grappolo di
+   * un pezzo, con la stessa chiave) posato nel layout di quel fotogramma, e il suo contenuto si vede: al primo passo il
+   * riposo vero prende il posto, con la stessa superficie per i pezzi soli. Solo per un contenitore nato dentro un posto
+   * già mostrato ([birthInView], [FluidGlassBirthRegion]): costa una superficie e una cattura per pezzo, e nella prima
+   * versione, per ogni contenitore, alzava le entrate dei bilanci del vetro (una cattura per fotogramma in più).
+   */
+  private var rested = false
+
+  /** I pezzi composti prima del primo riposo, nell'ordine; scritto in composizione dai pezzi ([noteBorn]). */
+  private val born = LinkedHashSet<FluidGlassPiece>()
+
+  /** I pezzi che hanno un vetro di nascita composto: il loro contenuto si vede dalla nascita. */
+  private val bornCovered = HashSet<FluidGlassPiece>()
+
+  /**
+   * Se il contenitore è nato dentro un posto già mostrato ([FluidGlassBirthRegion]): solo allora i suoi pezzi hanno il
+   * vetro di nascita. Altrove (una scena che entra, una pagina che arriva con la sua transizione) il primo fotogramma è
+   * coperto, e il vetro di nascita costerebbe una cattura per pezzo in più proprio nel fotogramma dell'entrata.
+   */
+  var birthInView: Boolean = false
+
+  /** Vero finché il contenitore non ha pubblicato il suo primo riposo, se nasce col vetro di nascita. */
+  val newborn: Boolean get() = !rested && birthInView
+
+  /** Un pezzo composto adesso: se il contenitore nasce in questo passo, avrà il suo vetro di nascita. */
+  fun noteBorn(piece: FluidGlassPiece) {
+    if (!rested) born += piece
+  }
+
+  /** I vetri di nascita dei pezzi composti (vedi [newborn]); vuoto dopo il primo riposo. Letto in composizione. */
+  fun birthFields(): List<FluidGlassRestField> {
+    if (rested || !renders || !birthInView) return emptyList()
+    bornCovered.clear()
+    return born.mapNotNull { piece ->
+      val look = piece.look ?: return@mapNotNull null
+      // Una forma concentrica si risolve al layout: senza i raggi, il pezzo nasce come prima.
+      if (look.shape is FluidConcentricShape) return@mapNotNull null
+      bornCovered += piece
+      FluidGlassRestField(key = piece, node = Rect.Zero, look = look, slabs = emptyList(), shape = look.shape, birth = true)
+    }
+  }
+
+  /** Dove sta adesso il pezzo [key] nel contenitore di coordinate [box], per il suo vetro di nascita; null se non è posato. */
+  fun birthBoundsOf(key: Any?, box: LayoutCoordinates?): Rect? {
+    val piece = key as? FluidGlassPiece ?: return null
+    val host = (box ?: coordinates)?.takeIf { it.isAttached } ?: return null
+    val node = piece.liveCoordinates?.invoke()?.takeIf { it.isAttached } ?: return null
+    val rect = host.localBoundingBoxOf(node, clipBounds = false)
+    return rect.takeIf { it.isFinite && it.width > 0f && it.height > 0f }
+  }
+
   fun attach(piece: FluidGlassPiece) {
     // Per le prove e le sessioni sul dispositivo (F6B.15): chi entra nel piano e chi ne esce.
     GlassFrameDiagnostics.event("piece.attach", this) { "piece=$piece" }
@@ -3171,7 +3326,9 @@ internal class FluidGlassContainerState {
     // vetro, per il fotogramma in cui il pezzo è stato composto. Alla prima composizione del contenitore (F3.10, decisione
     // aperta 5 di F3.8a) aspetta lo stesso: il vetro di riposo si pubblica al primo passo dell'orologio, e la composizione
     // che lo monta è quella del fotogramma dopo; il contenuto torna a vista nello stesso passo (`onFrame`, `rest()`), e
-    // vetro e contenuto compaiono nello stesso fotogramma invece del contenuto un fotogramma prima.
+    // vetro e contenuto compaiono nello stesso fotogramma invece del contenuto un fotogramma prima. Dalla R37 (M-147) un
+    // pezzo composto nel passo di nascita del contenitore ha già il suo vetro di nascita ([birthFields]): il suo contenuto
+    // si vede con lui dal primo fotogramma.
     //
     // F6B.15: un pezzo che rientra **nello stesso fotogramma** col suo id (il nodo è stato rifatto, il vetro no: per il
     // piano è lo stesso vetro, che non viaggia) non è un pezzo nuovo. Prende il posto e l'aspetto del gemello uscito, e il
@@ -3182,6 +3339,9 @@ internal class FluidGlassContainerState {
       departed = departed - twin
       piece.content.inherit(twin.content)
       twin.content.release()
+    } else if (renders && newborn && piece in bornCovered) {
+      // M-147: nasce col suo vetro di nascita, e il contenuto si vede con lui dal primo fotogramma.
+      piece.content.rest()
     } else if (renders) {
       piece.content.hide()
     }
@@ -3197,6 +3357,8 @@ internal class FluidGlassContainerState {
   fun detach(piece: FluidGlassPiece) {
     GlassFrameDiagnostics.event("piece.detach", this) { "piece=$piece" }
     pieces -= piece
+    born -= piece
+    bornCovered -= piece
     registry.remove(piece)
     piece.coordinates = null
     val content = piece.content
@@ -3565,6 +3727,11 @@ internal class FluidGlassContainerState {
       }
     }
     restFields = fields
+    if (!rested) {
+      rested = true
+      born.clear()
+      bornCovered.clear()
+    }
     // La pellicola con cui ogni pezzo si disegna davvero (F4A.2): quella della sua lastra o quella del grappolo uniforme.
     val drawnTints = HashMap<Any, GlassTint>()
     state.clusters.forEachIndexed { index, cluster ->
@@ -4031,10 +4198,14 @@ private fun FluidGlassAnimation.planeMotion(joinStill: Boolean): GlassPlaneMotio
 private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBackdropState) {
   GlassFrameDiagnostics.event("fieldsCompose", state)
   val stage = state.stage
-  for (field in state.restFields) {
+  // M-147: prima del primo riposo, il vetro di nascita dei pezzi già composti (un pezzo, una lastra, chiave il pezzo: la
+  // stessa del suo grappolo a riposo, così la superficie resta quella al fotogramma dopo).
+  val rest = state.restFields
+  val fields = if (rest.isEmpty() && stage == null) state.birthFields() else rest
+  for (field in fields) {
     key(field.key) {
       // F8.103b: il campo che questa superficie disegna, per il seguito del layout ([FluidGlassRestField.followedPlane]).
-      SideEffect { state.composedRest[field.key] = field }
+      if (!field.birth) SideEffect { state.composedRest[field.key] = field }
       DisposableEffect(Unit) {
         val restKey = field.key
         onDispose { state.composedRest.remove(restKey) }
@@ -4059,7 +4230,7 @@ private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean, 
   val carrying by rememberUpdatedState(carries)
   val look = field.look
   val gate = Modifier
-    .layoutId(FluidGlassFieldSlot(field.node, field.key))
+    .layoutId(FluidGlassFieldSlot(field.node, field.key, birth = field.birth))
     // Spenta, non disegna niente, nemmeno la cattura.
     .drawWithContent { if (carrying) drawContent() }
   val shape = field.shape
@@ -4230,6 +4401,8 @@ internal fun Modifier.fluidGlassPiece(
   val piece = remember(container) { FluidGlassPiece(container) }
   piece.look = look
   piece.attributes = attributes
+  // M-147: composto prima del primo riposo del contenitore, avrà il suo vetro di nascita.
+  if (container.newborn) container.noteBorn(piece)
   val glow = container.fingerLight
   if (glow != null && look.touch != null && look.press != null) {
     BindFingerGlow(glow, look.press, LocalFluidMotionPolicy.current.reducedMotion) {
@@ -4324,7 +4497,23 @@ private class FluidGlassPieceNode(
 }
 
 /** Dove sta il pezzo: lo dice al contenitore a ogni posizionamento. */
-private class FluidGlassPiecePositionNode(var piece: FluidGlassPiece) : Modifier.Node(), GlobalPositionAwareModifierNode {
+private class FluidGlassPiecePositionNode(piece: FluidGlassPiece) : Modifier.Node(), GlobalPositionAwareModifierNode {
+  var piece: FluidGlassPiece = piece
+    set(value) {
+      if (field !== value) {
+        if (field.liveCoordinates === live) field.liveCoordinates = null
+        field = value
+        if (isAttached) value.liveCoordinates = live
+      }
+    }
+
+  /** M-147: le coordinate del nodo adesso, per il vetro di nascita ([FluidGlassPiece.liveCoordinates]). */
+  private val live: () -> LayoutCoordinates? = { if (isAttached) requireLayoutCoordinates() else null }
+
+  override fun onAttach() {
+    piece.liveCoordinates = live
+  }
+
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
     piece.coordinates = coordinates
     piece.container.invalidate()
@@ -4332,6 +4521,7 @@ private class FluidGlassPiecePositionNode(var piece: FluidGlassPiece) : Modifier
 
   override fun onDetach() {
     piece.coordinates = null
+    if (piece.liveCoordinates === live) piece.liveCoordinates = null
   }
 }
 

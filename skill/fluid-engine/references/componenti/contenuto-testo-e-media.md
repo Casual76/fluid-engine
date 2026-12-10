@@ -814,7 +814,7 @@ fino a 900 dp/s (`AutoScrollMaxSpeed`, più di quattro righe al secondo). Il cic
 **Cos'è.** Un file dentro un gruppo di contenuto: l'allegato di un messaggio, un documento condiviso, un'esportazione. `FluidFileTile` è la riga (icona o miniatura, nome fino a due righe, dimensione, stato, azioni);
 `FluidFileChip` è la versione compatta per righe dense. File: `FluidFileTile.kt`, `FluidFileInfo.kt`.
 
-**Firma essenziale.** `FluidFileTile(name, onClick, modifier, mimeType = null, sizeBytes: Long? = null, status = FluidFileStatus.Ready, onCancel = null, onRetry = null, onRemove = null, thumbnail = null, trailingMenu = null, locale)`;
+**Firma essenziale.** `FluidFileTile(name, onClick, modifier, mimeType = null, sizeBytes: Long? = null, status = FluidFileStatus.Ready, onCancel = null, onRetry = null, onRemove = null, thumbnail = null, trailingMenu = null, locale, contentPadding = FluidFileTileDefaults.ContentPadding)` (`contentPadding` dalla R37);
 `FluidFileChip(name, onClick, modifier, mimeType = null)`; `fluidFormatFileSize(bytes, locale)`.
 
 **Lo stato lo decide l'app.** `FluidFileStatus.Remote` (da scaricare), `Ready`, `Transferring(progress: () -> Float?)`, `Failed`. **L'engine non scarica niente, non apre URI e non carica immagini**: `onClick` scarica un `Remote` o
@@ -829,6 +829,9 @@ apre un `Ready`, durante il trasferimento e dopo un errore è spento. Il progres
 - **L'estensione vera è sempre visibile.** Il nome va fino a due righe e si accorcia nel mezzo conservando l'estensione finale (`fluidTruncateFileName`, per code point: mai mezza emoji): `fattura-di-marzo…pdf.exe` si
   legge come eseguibile. Un'estensione patologica più larga di due righe richiede al chiamante spazio sufficiente per leggerla.
 - **Le dimensioni sono localizzate** (`fluidFormatFileSize`, decimali: 1000 byte = 1 KB, una cifra decimale al massimo, «1,2 MB» o «1.2 MB» secondo il `locale`; mai «1000 KB»). Dimensione ignota: `null`, non zero.
+- **La spaziatura interna è dell'app** (R37 · P-09, Pampa Mail). `contentPadding: PaddingValues` si passa in coda; di serie è `FluidFileTileDefaults.ContentPadding`, **16 dp ai lati e 12 sopra e sotto, come prima**:
+  senza il parametro le misure sono quelle della R36. Una tessera sotto un titolo senza rientro («Allegati» di Mail) passa `PaddingValues(horizontal = 0.dp, vertical = 12.dp)` e il suo contenuto parte dallo stesso filo
+  del titolo; `start` ed `end` seguono la direzione del testo. La firma della R36 resta nel bytecode (nascosta), così un'app non ancora ricompilata continua a funzionare; nel sorgente una chiamata di prima compila senza ambiguità.
 - **Il chip** ha il bersaglio da 48 dp espanso **fuori dal layout** (`ViewConfiguration`): la superficie è più bassa, il dito la prende lo stesso. Il gesto cede agli scroll degli antenati.
 
 **Accessibilità.** Il nome del tile è un nodo solo: «nome, tipo, dimensione, stato» (`FluidLabels.fileKind` e le parole dei file, `FluidLabels.fileRemote`, `fileTransferring`, `fileFailed`, `fileExecutable`: «Eseguibile o

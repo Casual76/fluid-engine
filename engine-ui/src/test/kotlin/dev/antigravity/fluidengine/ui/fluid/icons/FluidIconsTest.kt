@@ -126,9 +126,9 @@ class FluidIconsTest {
 
   // ------------------------------------------------------------------------------------------
 
-  private data class Entry(val symbol: String, val filled: Boolean) {
-    /** Come `pascal()` del generatore: `arrow_back_ios_new` -> `ArrowBackIosNew`, `10k` -> `_10k`. */
-    val name: String = symbol.split('_').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
+  private data class Entry(val symbol: String, val filled: Boolean, val alias: String? = null) {
+    /** Come `pascal()` del generatore: `arrow_back_ios_new` -> `ArrowBackIosNew`, `10k` -> `_10k`; o `nome=` se c'e'. */
+    val name: String = alias ?: symbol.split('_').joinToString("") { it.replaceFirstChar(Char::uppercaseChar) }
       .let { if (it.first().isDigit()) "_$it" else it }
   }
 
@@ -197,7 +197,8 @@ class FluidIconsTest {
     .filter { it.isNotEmpty() }
     .map { line ->
       val tokens = line.split(Regex("\\s+"))
-      Entry(tokens[0], "pieno" in tokens.drop(1))
+      // R37 · E-115: `nome=Convert` da' all'icona un nome Kotlin suo (`cached nome=Convert` e' `FluidIcons.Convert`).
+      Entry(tokens[0], "pieno" in tokens.drop(1), tokens.drop(1).firstOrNull { it.startsWith("nome=") }?.removePrefix("nome="))
     }
 
   /** Gradle lancia i test dalla cartella del modulo, un IDE a volte dalla radice. */

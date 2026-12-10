@@ -358,7 +358,9 @@ internal fun Modifier.fluidDeliveryLook(delivery: FluidDelivery, photo: ImageBit
     val p = FluidDeliveryLookProfile
     val noise = if (photo != null) FluidDeliveryNoise.shader() else null
     val image = if (noise != null && photo != null) FluidDeliveryNoise.photoShader(photo, size.width, size.height) else null
-    val brush = if (noise != null && image != null) ShaderBrush(noise) else null
+    // R37 · M-146 · Il controllo di versione sta scritto accanto a `ShaderBrush(noise)`: `RuntimeShader` esiste da Android 13
+    // e il lint lo vuole in chiaro (`NewApi`). Era gia' vero per costruzione (`shader()` e' null sotto il 33), ora si legge.
+    val brush = if (Build.VERSION.SDK_INT >= 33 && noise != null && image != null) ShaderBrush(noise) else null
     val grain = p.Grain.toPx()
     val barHeight = p.BarHeight.toPx()
     val barLeft = p.BarInset.toPx()

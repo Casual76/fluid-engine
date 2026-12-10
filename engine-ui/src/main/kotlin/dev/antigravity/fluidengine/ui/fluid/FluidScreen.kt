@@ -194,6 +194,7 @@ import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.Snapshot
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidAdaptiveMillis
 import dev.antigravity.fluidengine.ui.glass.quality.android.ObserveGlassScroll
 import dev.antigravity.fluidengine.ui.glass.field.glassProbe
@@ -291,6 +292,28 @@ class FluidChromeController internal constructor(
 
   val activeBackdrop: State<GlassBackdropState?> = _activeBackdrop
   val bottomBarOffsetPx: State<Float> = _bottomBarOffsetPx
+
+  /**
+   * R37 · E-108 · Gli host delle pagine davanti con una pagina da togliere (`FluidPageHost`, `FluidNavHost`). Finché ce n'è
+   * uno, Indietro è delle pagine: il «torna alla scheda di prima» della ricerca nella chrome (la tab bar, la navigazione
+   * adattiva) si fa da parte. Il suo gestore nasce quando si sceglie la ricerca, dopo quelli delle pagine: senza questo, una
+   * scheda tornata davanti con una pagina aperta cambiava scheda al primo Indietro invece di chiudere la pagina.
+   */
+  private val pagesHoldingBack = mutableStateMapOf<Any, Unit>()
+
+  /**
+   * R37 · E-108 · Vero se una pagina davanti ha qualcosa da togliere con Indietro (vedi [setPageHoldsBack]). Revisione della
+   * R37: senza gli host in [except], quelli che **contengono** chi chiede (la tab bar o la navigazione dentro la pagina di
+   * un `FluidNavHost` di radice, `fluidEnclosingPageHosts`): una pagina da togliere ce l'hanno sotto la pagina delle schede,
+   * non davanti a loro, e la R37 li contava, spegnendo per sempre il «torna alla scheda di prima» della ricerca.
+   */
+  internal fun pageHoldsBack(except: Collection<Any> = emptyList()): Boolean = pagesHoldingBack.keys.any { it !in except }
+
+  /** R37 · E-108 · L'host [owner] davanti ha ([holds]) o non ha più una pagina da togliere. */
+  internal fun setPageHoldsBack(owner: Any, holds: Boolean) {
+    val known = Snapshot.withoutReadObservation { owner in pagesHoldingBack }
+    if (holds && !known) pagesHoldingBack[owner] = Unit else if (!holds && known) pagesHoldingBack.remove(owner)
+  }
 
   /**
    * La barra in basso della pagina **davanti** (piano «iOS in Android», F6B.1): il canale da cui la tab bar legge se la

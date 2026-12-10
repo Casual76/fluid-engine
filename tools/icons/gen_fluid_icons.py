@@ -74,6 +74,9 @@ BENCH_FILE = ROOT / "tools/glassbench/icons/fluid-icons.json"
 
 GENERATED_BY = "tools/icons/gen_fluid_icons.py"
 FLAGS = {"pieno"}
+# R37 · E-115: un segno con un valore, `nome=Convert`: il nome Kotlin dell'icona (una parola con l'iniziale maiuscola).
+ALIAS_PREFIX = "nome="
+ALIAS_NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 
 
 class GenError(Exception):
@@ -125,15 +128,19 @@ class Entry:
     filled: bool
     why: str
     line: int
+    # R37 · E-115: il nome Kotlin dato a mano (`nome=Convert`), per un'icona che le app chiamano con una parola che
+    # Material Symbols non ha: `cached nome=Convert` e' `FluidIcons.Convert`. Senza, il nome nasce dal simbolo.
+    alias: str | None = None
 
     @property
     def name(self) -> str:
-        return pascal(self.symbol)
+        return self.alias or pascal(self.symbol)
 
 
 def read_list(path: Path) -> list[Entry]:
-    """Un nome di Material Symbols per riga, `pieno` se serve anche la variante piena, il motivo
-    dopo `#`. Righe vuote e righe che cominciano con `#` non contano."""
+    """Un nome di Material Symbols per riga, `pieno` se serve anche la variante piena, `nome=Xxx` se
+    l'icona si chiama in Kotlin con un altro nome, il motivo dopo `#`. Righe vuote e righe che
+    cominciano con `#` non contano."""
     if not path.is_file():
         raise GenError(f"elenco non trovato: {path}")
     entries: list[Entry] = []
@@ -146,13 +153,19 @@ def read_list(path: Path) -> list[Entry]:
         symbol, flags = tokens[0], tokens[1:]
         if not SYMBOL_NAME.match(symbol):
             raise GenError(f"{path.name}:{number}: `{symbol}` non e' un nome di Material Symbols (minuscole, cifre, `_`)")
+        aliases = [f[len(ALIAS_PREFIX):] for f in flags if f.startswith(ALIAS_PREFIX)]
+        flags = [f for f in flags if not f.startswith(ALIAS_PREFIX)]
+        if len(aliases) > 1:
+            raise GenError(f"{path.name}:{number}: `nome=` due volte")
+        if aliases and not ALIAS_NAME.match(aliases[0]):
+            raise GenError(f"{path.name}:{number}: `nome={aliases[0]}` non e' un nome Kotlin (una parola, iniziale maiuscola)")
         unknown = [f for f in flags if f not in FLAGS]
         if unknown:
-            raise GenError(f"{path.name}:{number}: segno sconosciuto {unknown} (conosco: {sorted(FLAGS)})")
+            raise GenError(f"{path.name}:{number}: segno sconosciuto {unknown} (conosco: {sorted(FLAGS)} e `nome=Xxx`)")
         if symbol in seen:
             raise GenError(f"{path.name}:{number}: `{symbol}` c'e' gia' alla riga {seen[symbol]}")
         seen[symbol] = number
-        entries.append(Entry(symbol, "pieno" in flags, why.strip(), number))
+        entries.append(Entry(symbol, "pieno" in flags, why.strip(), number, aliases[0] if aliases else None))
     if not entries:
         raise GenError(f"{path.name}: l'elenco e' vuoto")
     names: dict[str, str] = {}
@@ -769,8 +782,10 @@ def kotlin_variant_file(variants: list[Variant], filled: bool, package: str, hea
         mirror = " Si gira da sola nelle lingue da destra a sinistra." if v.auto_mirror else ""
         kind = "pieno" if filled else "al tratto"
         args = ", ".join(kotlin_string(("!" if ft == "evenOdd" else "") + d) for d, ft in v.paths)
+        # Il KDoc comincia sempre con "`simbolo`, ": il catalogo delle API (gen_api_catalog.py) ne legge il simbolo.
+        named = f" Il nome Kotlin e' `{v.entry.name}`, scelto con `nome=` nell'elenco." if v.entry.alias else ""
         out.append(
-            f"\n/** `{v.entry.symbol}`, {kind}.{why}{mirror} */\n"
+            f"\n/** `{v.entry.symbol}`, {kind}.{named}{why}{mirror} */\n"
             f"val {receiver}.{v.entry.name}: ImageVector\n"
             f"  get() = {prop} ?: icon(\"{v.kotlin}\", {str(v.auto_mirror).lower()}, {args}).also {{ {prop} = it }}\n"
             f"\nprivate var {prop}: ImageVector? = null\n"

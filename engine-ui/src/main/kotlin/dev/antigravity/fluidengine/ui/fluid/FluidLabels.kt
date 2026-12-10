@@ -329,6 +329,10 @@ data class FluidLabels(
   /** L'azione di TalkBack che richiude la barra laterale aperta a mano sopra la pagina (come il tocco fuori e Indietro). */
   val closeSidebar: String = "Chiudi la barra laterale",
   // --- fine F8.81 ---
+  // --- R37 · E-114 ---
+  /** Il link ai sorgenti di un'opera nell'elenco delle licenze (`FluidLicense.sourceUrl`): «Sorgenti». */
+  val licensesSources: String = "Sorgenti",
+  // --- fine R37 · E-114 ---
 ) {
   // --- F8.1 ---
   /** Le parole del testo che si muove, raggruppate: `FluidExpandableText`, `FluidTimerText`, `FluidAsyncImage`. */
@@ -567,6 +571,9 @@ data class FluidLabels(
       sidebarCollapsed = "Collapsed",
       closeSidebar = "Close sidebar",
       // --- fine F8.81 ---
+      // --- R37 · E-114 ---
+      licensesSources = "Source code",
+      // --- fine R37 · E-114 ---
     )
 
     /** F8.119 · Le risorse Android dell'app, con l'inglese di ripiego per le traduzioni mancanti. */

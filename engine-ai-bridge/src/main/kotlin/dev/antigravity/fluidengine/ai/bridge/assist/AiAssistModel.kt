@@ -544,6 +544,15 @@ data class AiAssistError(
     /** I codici della dettatura (F8.64). */
     val DictationCodes: Set<String> = setOf(NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong, AudioUnreadable)
 
+    /**
+     * R37 · PN-06 · Il motivo di un [NotInstalled] in una **build di sviluppo** dell'app: PampAI c'e' sul telefono ma ha una
+     * firma diversa da quella dell'app (e non e' una firma di sviluppo di [AiAssistClientConfig.devHostSigners]), quindi
+     * l'app non si fida e per lei «non c'e'». Lo mette `AiAssistLocator.locate()` solo se l'app e' `debuggable` (o
+     * [AiAssistClientConfig.devBuild] e' vero): in una build vera un [NotInstalled] non ha mai questo motivo, uguale a quello
+     * di una PampAI mancante. Chi lo legge cambia solo le parole; il codice e il tasto «Installa PampAI» restano.
+     */
+    const val ReasonSignatureMismatch = "signature_mismatch"
+
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
     val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes
 

@@ -162,6 +162,8 @@ internal class ViewerTool(
   val body: @Composable (Int) -> Unit,
   /** F8.15 · Chiamato da «Fine» (non da indietro): lo strumento salva. */
   val onDone: ((Int) -> Unit)? = null,
+  /** R37 · E-107 · Il veto alla chiusura da «Fine» e da Indietro: `false` lo tiene aperto. */
+  val onCloseRequest: ((Int, FluidViewerToolCloseReason) -> Boolean)? = null,
 )
 
 class FluidViewerToolsScope internal constructor() {
@@ -183,6 +185,29 @@ class FluidViewerToolsScope internal constructor() {
   ) {
     require(items.none { it.id == id }) { "Duplicate viewer tool: $id" }
     items += ViewerTool(id, icon, label, actions, content, onDone)
+  }
+
+  /**
+   * R37 · E-107 · Lo strumento col **veto alla chiusura**: [onCloseRequest] riceve il file e il perché
+   * ([FluidViewerToolCloseReason.Done] da «Fine», [FluidViewerToolCloseReason.Back] da Indietro, compreso il gesto
+   * predittivo) e risponde se lo strumento può chiudersi. Con `false` resta aperto, e con «Fine» [onDone] non parte: parte
+   * solo se la chiusura è accettata. Null: si chiude sempre, come nell'altra firma.
+   *
+   * I casi forzati ([FluidViewerToolCloseReason.Forced]: la lista vuota, il file sparito, il visore che esce) non chiedono
+   * il veto; l'avviso arriva a `rememberFluidViewerToolState(onToolDismissed = …)`. La chiusura dall'app
+   * ([FluidViewerToolState.close]) non lo chiede nemmeno: è l'app che decide.
+   */
+  fun tool(
+    id: String,
+    icon: ImageVector,
+    label: String,
+    actions: FluidToolbarScope.(index: Int) -> Unit = {},
+    onDone: ((index: Int) -> Unit)? = null,
+    onCloseRequest: ((index: Int, reason: FluidViewerToolCloseReason) -> Boolean)?,
+    content: @Composable (index: Int) -> Unit,
+  ) {
+    require(items.none { it.id == id }) { "Duplicate viewer tool: $id" }
+    items += ViewerTool(id, icon, label, actions, content, onDone, onCloseRequest)
   }
 }
 
@@ -438,10 +463,8 @@ internal fun BoxScope.ViewerChrome(
         if (count > 0) for (item in tools) button(ToolButton(item.id), item.icon, item.label, { select(item.id) })
       } else {
         tool.actions(this, index)
-        button(ViewerButton.Done, FluidIcons.Check, strings.done, {
-          tool.onDone?.invoke(index)
-          select(null)
-        })
+        // R37 · E-107: `select(null)` è «Fine»: il visore chiede il veto allo strumento e, col sì, chiama `onDone`.
+        button(ViewerButton.Done, FluidIcons.Check, strings.done, { select(null) })
       }
     }
   }

@@ -771,10 +771,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `interface AccountCache` — La copia locale dello stato e dell'aspetto, per partire offline e senza aspettare lo Store (`b\architettura.md` § 9.4).
   - `suspend fun read(key: String): String?`
   - `suspend fun write(key: String, value: String?)`
-- `sealed interface RemoteWipeSyncResult` — Esito della verifica dell'uscita da remoto con lo Store.
-  - `data class Confirmed(val state: AccountState) : RemoteWipeSyncResult` — Stato letto dal vivo e, in caso di uscita remota, pulizia completata e registrata.
-  - `data object Inconclusive : RemoteWipeSyncResult` — Lo stato dello Store non è stato confermato.
-  - `data object PendingWipe : RemoteWipeSyncResult` — Lo Store ha indicato un'uscita remota che richiede ancora verifica o pulizia.
+- `sealed interface RemoteWipeSyncResult` — Esito della verifica dell'uscita da remoto con lo Store ([PampaAccountClient.syncRemoteWipe]).
+  - `data class Confirmed(val state: AccountState) : RemoteWipeSyncResult` — Lo stato è **definitivo**, e nessuna uscita da remoto è rimasta a metà: un'uscita vista e non finita (anche se lo Store poi è sparito, o ne è arrivato uno nuovo che non dice nessuna uscita) si finisce prima, e fino ad allora l'esito è [PendingWipe] (revisione R37). Tre casi. Lo Store ha risposto: lo stato letto dal vivo e, se c'era un'uscita remota, la pulizia completata e registrata.
+  - `data object Inconclusive : RemoteWipeSyncResult` — Un guasto **temporaneo**: lo Store c'è ma non ha dato una risposta che si capisce (`unavailable` del provider, una chiamata fallita, uno `state` illeggibile). Non vuol dire che lo Store manca né che è vecchio: si riprova, al prossimo avviso o al ritorno in primo piano. Da R37 (FW-13) non copre più «nessuno Store» né «Store troppo vecchio», che sono [Confirmed].
+  - `data object PendingWipe : RemoteWipeSyncResult` — Un'uscita da remoto richiede ancora verifica o pulizia. Vale anche quando **lo Store di adesso non la dice più** (sparito, troppo vecchio, o uno nuovo senza uscita): un'uscita vista e non finita resta in sospeso in una chiave durevole (revisione R37), e finché c'è la risposta è questa, mentre la pulizia si rifà con i gestori di [PampaAccountClient.onWiped].
 - `sealed interface GoogleTokenResult` — La risposta a `google` (le concessioni Google, scelta N6: si accendono al primo uso vero, non in F10.4).
   - `data class Ok(val accessToken: String, val expiresAtElapsed: Long) : GoogleTokenResult`
   - `data object NotGranted : GoogleTokenResult`
@@ -793,7 +793,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val store: StoreHost? get()` — Lo Store trovato all'ultima lettura, per aprirlo ([storeIntent]).
   - `suspend fun restoreCache()` — Rimette la copia locale (all'avvio, prima che lo Store risponda).
   - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
-  - `suspend fun syncRemoteWipe(): RemoteWipeSyncResult` — Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto.
+  - `suspend fun syncRemoteWipe(): RemoteWipeSyncResult` — Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto. R37 · FW-13 · Lo Store che non c'è o è troppo vecchio è [RemoteWipeSyncResult.Confirmed] ([AccountState.NoStore], [AccountState.StoreTooOld]); solo un guasto che passa è [RemoteWipeSyncResult.Inconclusive].
   - `suspend fun onChanged(what: List<String>)` — Un avviso `CHANGED` dello Store: non ci si fida del contenuto, si rilegge. `wiped` si conferma con lo Store: è la rilettura ([refresh]) a guardare se lo Store dice «uscita da remoto, nessuno dentro» (R2).
   - `val storeCapabilities: Set<String> get()` — Le capacità che lo Store ha annunciato all'ultima lettura.
   - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`. Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo client partita da uno scope indipendente bloccherebbe la pulizia. Se la prima lettura ha già trovato un'uscita, la prima registrazione fa partire una rilettura in sottofondo per confermarla e gestirla.

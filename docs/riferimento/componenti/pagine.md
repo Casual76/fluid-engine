@@ -305,6 +305,14 @@ FluidPageHost(stack = stack, onBack = { stack = stack.dropLast(1) }) { key ->
   Mentre due pagine si muovono l'host «timbra» (`markMoving`) e il vetro scende alla qualita' di uno scorrimento veloce per quei fotogrammi (due pagine esistono insieme: due fondali, due serie di pannelli).
 - **La chiave in composizione** (`FluidPageHost` usa la chiave stessa): deve avere un `hashCode()` che sopravvive alla ricreazione dell'Activity, perche' la chiave di ogni `rememberSaveable` dentro la pagina deriva dall'hash di composizione. E per salvare lo stato la chiave deve essere salvabile
   (`canBeSaved` del registro: stringhe, numeri, `Parcelable`, `Serializable`): una chiave che non lo e' compone la pagina **senza** stato salvato, in silenzio.
+- **Una pagina che esce dalla pila perde il suo stato salvato**, anche se era coperta: rimessa con la stessa chiave è una
+  visita nuova. Dalla revisione della R37 vale anche dopo una rotazione e con un host annidato rifatto (la pagina che lo
+  contiene coperta e poi tornata): prima l'host dimenticava quali pagine avevano uno stato da togliere, e una pagina tolta
+  mentre era coperta ritrovava, rimessa, lo stato della visita vecchia (prova `R37HostSavedStateTest`, sample).
+- **Dopo una ricreazione la pila va data intera alla prima composizione** (rotazione, processo rifatto, host annidato
+  rifatto): con `rememberSaveable`, con `SavedStateHandle` o col valore attuale di uno `StateFlow`. Se l'app la rimette un
+  passo dopo (letta da disco, o da un `Flow` che parte da un valore come `[home]`), al primo passo l'host vede una pila
+  più corta: le pagine che mancano sono uscite, il loro stato salvato si toglie, e quando arrivano ripartono da capo.
 - **Host largo zero** (un pannello fuori scena) o prima pila: niente da animare, si va subito a riposo.
 - **Dispatcher.** Se l'host non e' dentro un'`Activity` che da' un `NavigationEventDispatcherOwner`, il back di sistema non e' registrato e il gesto confermato col dito toglie la pagina direttamente.
 
@@ -708,6 +716,13 @@ FluidTabPages(selected = route) { key ->
   tocchi, è fuori dall'albero di TalkBack, ha il ciclo di vita a `CREATED`, non è davanti (`LocalFluidRouteFront`) e la
   sua `FluidScreen` **non offre il fondale alla barra**: è il vincolo per cui prima due pagine composte facevano
   sfocare alla barra quella sbagliata.
+- **Indietro è della scheda davanti** (R37 · E-108, Pampa Archive). Con un `FluidNavHost` (o un `FluidPageHost`) per scheda,
+  l'host di una scheda nascosta con una pagina aperta non risponde a Indietro: fino alla R36 restava acceso e, se registrato
+  dopo quello della scheda davanti, chiudeva la pagina invisibile. Quando la scheda torna davanti con una pagina aperta, il
+  primo Indietro è della pagina, non del «torna alla scheda di prima» che la chrome compone nello stesso passo: la chrome si
+  fa da parte finché un host davanti ha una pagina da togliere, **sotto** di lei: un host che la contiene (un `FluidNavHost`
+  di radice con la pagina delle schede in cima) non conta (revisione della R37). Dettagli in
+  [pagine-back-e-barra.md](pagine-back-e-barra.md), «Il back passa dal dispatcher».
 - `keepAlive` (di serie tutte) dice quali chiavi restano vive: una chiave che non resta viva esce di composizione
   appena non è più scelta, e il suo stato salvato con lei. Così si possono mettere qui anche le pagine aperte sopra una
   scheda (la galleria tiene vive solo le schede).

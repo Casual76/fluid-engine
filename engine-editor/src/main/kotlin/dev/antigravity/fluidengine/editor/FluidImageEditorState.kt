@@ -50,7 +50,10 @@ class FluidEditorMode private constructor(val id: String) {
 class FluidImageEditorState internal constructor(
   /** La foto da modificare. */
   val source: FluidEditorSource,
-  /** La ricetta con cui l'editor si e' aperto: «Annulla» in alto la ridà all'app senza modifiche. */
+  /**
+   * La ricetta di **partenza** (di serie la foto com'e'): `hasChanges`, «Ripristina originale» e «Annulla» si misurano su
+   * questa. Con `resume` ([rememberFluidImageEditorState]) l'editor si apre su un'altra ricetta e questa resta la partenza.
+   */
   val initial: FluidImageEdit,
   restored: FluidImageEdit,
   private val appContext: Context,
@@ -284,13 +287,39 @@ class FluidImageEditorState internal constructor(
  * Lo stato di un editor per la foto [source], aperto con la ricetta [initial] (di serie la foto com'e'; una ricetta
  * salvata riapre la modifica). L'anteprima si carica fuori dal thread principale, col lato lungo grande quanto lo
  * schermo (al piu' [previewMaxSide]).
+ *
+ * Per **riaprire una modifica dov'era** (la ricetta salvata di una sessione di prima) usa la forma con `resume`: la firma
+ * di prima non dice la differenza fra «da dove si parte» e «cosa si mostra».
  */
 @Composable
 fun rememberFluidImageEditorState(
   source: FluidEditorSource,
   initial: FluidImageEdit = FluidImageEdit.Original,
   previewMaxSide: Int = 0,
-): FluidImageEditorState = rememberEditorState(source, initial, previewMaxSide, cropOnly = false)
+): FluidImageEditorState = rememberEditorState(source, initial, null, previewMaxSide, cropOnly = false)
+
+/**
+ * Lo stato di un editor per la foto [source] che **riparte da una ricetta** (R37, E-109): [initial] resta quello che
+ * vuol dire per [FluidImageEditorState.hasChanges], «Ripristina originale» e «Annulla» (di serie la foto com'e'), mentre
+ * [resume] e' la ricetta della sessione di prima, quella che l'editor mostra all'apertura.
+ *
+ * - `initial = FluidImageEdit.Original` e `resume = ricetta`: l'editor mostra la ricetta e `hasChanges` e' vero (la
+ *   ricetta e' diversa dalla foto com'e'); «Ripristina originale» e poi «Annulla» chiude senza domanda; annullare il
+ *   ripristino torna alla ricetta ripresa. La ripresa non e' un passo della cronologia.
+ * - [resume] vale **solo alla prima composizione con quella [source]**: dopo una ricreazione (rotazione, cambio di tema,
+ *   processo ucciso) vale lo stato salvato, cioe' il lavoro fatto nel frattempo. Una [source] nuova nello stesso posto
+ *   riparte da [resume].
+ * - [resume] nullo (di serie) e' la forma di prima: [initial] e' insieme la partenza e la ricetta mostrata.
+ *
+ * Chi chiama senza `resume` sceglie la firma di prima (`source, initial, previewMaxSide`), che resta com'era.
+ */
+@Composable
+fun rememberFluidImageEditorState(
+  source: FluidEditorSource,
+  initial: FluidImageEdit = FluidImageEdit.Original,
+  resume: FluidImageEdit? = null,
+  previewMaxSide: Int = 0,
+): FluidImageEditorState = rememberEditorState(source, initial, resume, previewMaxSide, cropOnly = false)
 
 /**
  * Stato da passare a [FluidImageEditor] per mostrare solo il ritaglio. La ricetta iniziale e
@@ -302,12 +331,26 @@ fun rememberFluidImageCropperState(
   source: FluidEditorSource,
   initial: FluidImageEdit = FluidImageEdit.Original,
   previewMaxSide: Int = 0,
-): FluidImageEditorState = rememberEditorState(source, initial, previewMaxSide, cropOnly = true)
+): FluidImageEditorState = rememberEditorState(source, initial, null, previewMaxSide, cropOnly = true)
+
+/**
+ * Il ritaglio che **riparte da una ricetta** (R37, E-109): lo stesso contratto di [rememberFluidImageEditorState] con
+ * `resume`. [initial] e' la partenza per `hasChanges`, [resume] la ricetta della sessione di prima, che vale solo alla
+ * prima composizione con quella [source] (dopo una ricreazione vale lo stato salvato).
+ */
+@Composable
+fun rememberFluidImageCropperState(
+  source: FluidEditorSource,
+  initial: FluidImageEdit = FluidImageEdit.Original,
+  resume: FluidImageEdit? = null,
+  previewMaxSide: Int = 0,
+): FluidImageEditorState = rememberEditorState(source, initial, resume, previewMaxSide, cropOnly = true)
 
 @Composable
 private fun rememberEditorState(
   source: FluidEditorSource,
   initial: FluidImageEdit,
+  resume: FluidImageEdit?,
   previewMaxSide: Int,
   cropOnly: Boolean,
 ): FluidImageEditorState {
@@ -316,14 +359,21 @@ private fun rememberEditorState(
   val density = LocalDensity.current.density
   val screen = max(config.screenWidthDp, config.screenHeightDp) * density
   val maxSide = if (previewMaxSide > 0) previewMaxSide else screen.roundToInt().coerceIn(1024, 2560)
+  // R37 (E-109): da dove si riapre. `resume` e' la ricetta della sessione di prima; senza, e' `initial`. Vale solo quando
+  // lo stato salvato non c'e' ancora (la prima composizione con questa sorgente): alla ricreazione il valore salvato torna
+  // e vince, perche' dentro c'e' il lavoro fatto dopo.
+  val seed = resume ?: initial
   // R1: la chiave e' la sorgente intera (l'indirizzo, o la bitmap stessa): prima era il solo indirizzo, null per ogni
   // bitmap, e una seconda bitmap nello stesso posto si apriva con la ricetta della prima. Alla ricreazione il valore
   // salvato torna comunque (le chiavi non si salvano).
-  var saved by rememberSaveable(source) { mutableStateOf(initial.encode()) }
+  var saved by rememberSaveable(source) { mutableStateOf(seed.encode()) }
   var savedMode by rememberSaveable(source) { mutableStateOf(FluidEditorMode.Adjust.id) }
   var savedSelected by rememberSaveable(source) { mutableStateOf(FluidAdjustment.Exposure.id) }
   val state = remember(source) {
-    FluidImageEditorState(source, initial, FluidImageEdit.decode(saved) ?: initial, context, cropOnly).also {
+    // Il testo scrive 5 decimali: se non e' cambiato niente dall'apertura si usa la ricetta data, non quella riletta, cosi'
+    // `edit` e `hasChanges` dicono la verita' anche per una ricetta con numeri lunghi.
+    val restored = if (saved == seed.encode()) seed else FluidImageEdit.decode(saved) ?: seed
+    FluidImageEditorState(source, initial, restored, context, cropOnly).also {
       it.restoreUi(savedMode, savedSelected)
     }
   }

@@ -742,6 +742,21 @@ class PeopleChatSeals(
     file.delete()
   }
 
+  /**
+   * R37 · ST-12 · Lo Store ri-adotta lo stesso account e lascia questa istanza: azzera subito le chiavi dei sigilli che
+   * tiene in memoria, senza aspettare il GC, e **non tocca il file** (a differenza di [wipe], che è l'uscita e lo
+   * cancella): l'istanza nuova, sullo stesso file, ritrova i sigilli e le loro chiavi. Una derivazione partita prima
+   * non rimette la chiave né la proposta (`not_ready`), come con [wipe]. Si può chiamare più volte, e anche su uno
+   * Store che non ha niente (non crea il file). Se l'istanza si usa ancora, rilegge il file.
+   */
+  fun close() {
+    synchronized(lock) {
+      loaded?.keys?.values?.forEach { m -> m.values.forEach { it.fill(0) } }
+      loaded = null
+      wipes++
+    }
+  }
+
   // ── Dentro ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
   /**

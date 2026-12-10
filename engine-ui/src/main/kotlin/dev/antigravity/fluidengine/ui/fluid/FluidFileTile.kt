@@ -40,6 +40,19 @@ import java.util.Locale
 internal val FluidFileTileHorizontalPadding = 16.dp
 internal val FluidFileTileVerticalPadding = 12.dp
 
+/** I valori di serie di [FluidFileTile]. */
+object FluidFileTileDefaults {
+  /**
+   * La spaziatura interna di serie della tessera: 16 dp ai lati, come [FluidListRow] e `FluidCard`, e 12 dp sopra e
+   * sotto. Un'app che mette le tessere sotto un titolo senza rientro passa `PaddingValues(horizontal = 0.dp, vertical = 12.dp)`
+   * perché il contenuto parta dallo stesso filo del titolo.
+   */
+  val ContentPadding: PaddingValues = PaddingValues(
+    horizontal = FluidFileTileHorizontalPadding,
+    vertical = FluidFileTileVerticalPadding,
+  )
+}
+
 /** Stato deciso dall'app: nessun download, accesso URI o caricamento immagini viene avviato dall'engine. */
 @Stable
 sealed interface FluidFileStatus {
@@ -57,6 +70,9 @@ sealed interface FluidFileStatus {
  * Estensioni patologiche piu larghe di due righe richiedono al chiamante spazio sufficiente per essere leggibili.
  * [locale] scrive il peso; di serie (F8.53) [fluidFormatLocale], quella delle frasi dell'engine: il peso sta nella frase
  * di TalkBack con le parole dell'engine.
+ * [contentPadding] (R37 · P-09) è la spaziatura interna della tessera, [FluidFileTileDefaults.ContentPadding] di serie
+ * (16 dp ai lati e 12 sopra e sotto, come prima): serve a chi mette le tessere sotto un titolo senza rientro. Sta in coda
+ * perché le chiamate posizionali di prima restino quelle di prima.
  */
 @Composable
 fun FluidFileTile(
@@ -72,6 +88,7 @@ fun FluidFileTile(
   thumbnail: (@Composable () -> Unit)? = null,
   trailingMenu: (@Composable () -> Unit)? = null,
   locale: Locale = fluidFormatLocale(),
+  contentPadding: PaddingValues = FluidFileTileDefaults.ContentPadding,
 ) {
   val labels = LocalFluidLabels.current
   val kind = remember(name, mimeType) { FluidFileKind.from(mimeType, name) }
@@ -88,7 +105,7 @@ fun FluidFileTile(
     onRemove != null ||
     trailingMenu != null
   Column(
-    modifier.padding(horizontal = FluidFileTileHorizontalPadding, vertical = FluidFileTileVerticalPadding),
+    modifier.padding(contentPadding),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -125,6 +142,38 @@ fun FluidFileTile(
     if (status is FluidFileStatus.Transferring) FileProgress(status)
   }
 }
+
+/** La firma della R36, senza `contentPadding`: resta nel bytecode per chi è già compilato contro la R36. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidFileTile(
+  name: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  mimeType: String? = null,
+  sizeBytes: Long? = null,
+  status: FluidFileStatus = FluidFileStatus.Ready,
+  onCancel: (() -> Unit)? = null,
+  onRetry: (() -> Unit)? = null,
+  onRemove: (() -> Unit)? = null,
+  thumbnail: (@Composable () -> Unit)? = null,
+  trailingMenu: (@Composable () -> Unit)? = null,
+  locale: Locale = fluidFormatLocale(),
+) = FluidFileTile(
+  name = name,
+  onClick = onClick,
+  modifier = modifier,
+  mimeType = mimeType,
+  sizeBytes = sizeBytes,
+  status = status,
+  onCancel = onCancel,
+  onRetry = onRetry,
+  onRemove = onRemove,
+  thumbnail = thumbnail,
+  trailingMenu = trailingMenu,
+  locale = locale,
+  contentPadding = FluidFileTileDefaults.ContentPadding,
+)
 
 /**
  * File compatto per righe dense: superficie piu bassa del bersaglio tattile Compose da 48 dp, espanso fuori

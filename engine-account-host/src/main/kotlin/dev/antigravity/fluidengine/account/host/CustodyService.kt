@@ -25,6 +25,7 @@ import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.AccountServerException
 import dev.antigravity.fluidengine.account.host.server.SessionKind
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -291,20 +292,44 @@ class CustodyService(
    * Ricomincia con una nuova radice e nuove porte. Il server rende inaccessibili i dati delle epoche precedenti.
    * Se la risposta si perde, la chiamata successiva riprende la stessa richiesta già salvata.
    */
-  suspend fun reset(doors: List<DoorSecret>): KeyCustody = pendingLock.withLock {
+  suspend fun reset(doors: List<DoorSecret>): KeyCustody = reset(doors, null)
+
+  /**
+   * R37 · ST-11 · Il «Ricomincia» col codice di recupero che lo Store ha messo fra le [doors]. Il lavoro in sospeso lo
+   * tiene con la richiesta: dopo un'attesa di sicurezza (`202 waiting`) o un riavvio il codice è ancora in
+   * [pendingRecoveryCode], e lo Store non deve chiamare [createRecoveryCode] (che con un ripristino a metà si rifiuta).
+   * A ripristino riuscito il codice non resta in sospeso: lo Store l'ha già mostrato prima di chiamare. Alla ripresa di
+   * un lavoro già salvato vale il codice salvato, non quello di adesso. Un [code] che non è di nessuna porta di
+   * [doors] è [IllegalArgumentException], e non parte né si salva niente. Con `null` è `reset(doors)` di prima.
+   *
+   * R37 · ST-10 · Se il server rifiuta **per sempre** ([isFinalRefusal]: per esempio `409 epoch_changed`, quando un
+   * altro dispositivo ruota la chiave nello stesso momento, o `409 no_recovery_code`) il lavoro in sospeso non serve
+   * più: si toglie, l'errore esce lo stesso, e [createRecoveryCode] e [startEncryption] non sono più bloccate. Gli
+   * errori che passano (`reauth_required`, `202 waiting`, `401`, `429`, `426`, i 5xx, la rete) lo lasciano, e la
+   * ripresa rimanda lo stesso corpo con la stessa chiave d'idempotenza.
+   */
+  suspend fun reset(doors: List<DoorSecret>, code: RecoveryCode?): KeyCustody = pendingLock.withLock {
     val account = requireNotNull(accountId()) { "nessun account" }
     val saved = pending(account)
     val reset = if (saved?.isReset() == true) {
       saved
     } else {
       check(saved == null) { "c'è un'altra operazione di custodia da completare" }
+      require(code == null || doors.any { it.kind == DoorKind.RECOVERY && MessageDigest.isEqual(it.secret, code.secret()) }) {
+        "il codice di recupero non è di nessuna porta del ripristino"
+      }
       val prepared = KeyCustody.prepareReset(account, keysView().epoch + 1, doors)
       CustodyPending(
-        account, code = null, shown = true, custody = prepared.custody,
+        account, code = code, shown = true, custody = prepared.custody,
         requests = listOf(request("POST", "/v1/keys/reset", prepared.upload.toJson())),
       ).also(keyring::savePending)
     }
-    send(reset.requests)
+    try {
+      send(reset.requests)
+    } catch (e: AccountServerException) {
+      if (e.isFinalRefusal()) keyring.clearPending()
+      throw e
+    }
     check(accountId() == account) { "l'account è cambiato durante il ripristino" }
     val custody = requireNotNull(reset.custody)
     keyring.saveCustody(custody, grants())
@@ -494,5 +519,24 @@ class CustodyService(
 
     /** I motivi di `conflict` che vogliono dire «il corpo preparato è vecchio» (`errors.json`, rotte delle porte). */
     val STALE_REASONS = setOf("seals_mismatch", "tag_epoch", "door_required", "epoch_changed")
+
+    /** R37 · ST-10 · Gli stati (`errors.json`) che dicono «riprova»: sessione, tempo, Store vecchio, troppe richieste. */
+    val RETRY_STATUSES = setOf(401, 408, 426, 429)
+
+    /** R37 · ST-10 · I codici di un 403 che passano: serve la prova recente, o l'account è sospeso per ora. */
+    val RETRY_CODES = setOf("reauth_required", "suspended")
+
+    /**
+     * R37 · ST-10 · Il server ha detto no **per sempre**: un 4xx che non è fra quelli che passano ([RETRY_STATUSES],
+     * [RETRY_CODES]), e un `409` solo se porta un motivo (`no_recovery_code`, `epoch_changed`, `seals_mismatch`…) che
+     * non sia `pending_action` («c'è già un'azione in attesa»: la stessa richiesta rimandata ha la risposta di prima).
+     * Il `202 waiting`, i 5xx e la rete non sono rifiuti: la richiesta preparata vale ancora.
+     */
+    fun AccountServerException.isFinalRefusal(): Boolean = when {
+      status !in 400..499 -> false
+      status in RETRY_STATUSES || code in RETRY_CODES -> false
+      status == 409 -> reason != null && reason != "pending_action"
+      else -> true
+    }
   }
 }

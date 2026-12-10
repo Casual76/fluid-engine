@@ -48,6 +48,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Redo
 import dev.antigravity.fluidengine.ui.fluid.icons.Undo
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 
 /** I tag dell'editor. */
 object FluidInkEditorTags {
@@ -86,7 +87,10 @@ fun FluidInkEditor(
   var confirm by remember { mutableStateOf(false) }
   val changed = state.revision != startRevision.intValue && !state.isEmpty
   val askCancel: () -> Unit = { if (changed) { confirm = true } else { onCancel() } }
-  FluidBackHandler(enabled = !confirm) { askCancel() }
+  // R37 · E-110: Indietro è dell'editor solo nella pagina davanti (`LocalFluidRouteFront`); spento e riacceso resta al suo
+  // posto fra i gestori, sotto un modale aperto dopo.
+  val front by LocalFluidRouteFront.current
+  FluidBackHandler(enabled = front && !confirm) { askCancel() }
   val barKey = remember { Any() }
   DisposableEffect(state, barKey) { onDispose { state.inkMasks.remove(barKey) } }
 

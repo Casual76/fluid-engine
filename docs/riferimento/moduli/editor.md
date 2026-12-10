@@ -28,10 +28,13 @@ il selettore da cui di solito arriva la foto: [`media.md`](media.md).
 |---|---|
 | modificare una foto (la galleria di MyCloud, un allegato prima di mandarlo) | `val state = rememberFluidImageEditorState(FluidEditorSource.uri(uri))` e `FluidImageEditor(state, onCancel = …, onDone = { edit -> … })` in una pagina |
 | salvare la foto modificata | `state.export(file)` o `state.export(uri)`, in una coroutine: un **file nuovo**, l'originale resta |
-| riaprire una modifica dov'era | `edit.encode()` accanto al file; poi `rememberFluidImageEditorState(source, FluidImageEdit.decode(testo) ?: FluidImageEdit.Original)` |
+| riaprire una modifica dov'era (R37) | `edit.encode()` accanto al file; poi `rememberFluidImageEditorState(source, resume = FluidImageEdit.decode(testo))`: l'editor mostra la ricetta, `initial` resta la foto com'è, quindi «Annulla», «Ripristina originale» e `hasChanges` dicono la verità |
+| riaprire il ritaglio dov'era (R37) | `rememberFluidImageCropperState(source, resume = ricetta)`, lo stesso contratto |
+| tenere il WebP con perdita di una foto che nasce WebP (R37) | `state.export(file, FluidImageExport.Format.webp())` (qualità 90 di serie, o `webp(80)`): `image/webp`, con perdita; `WebpLossless` resta per chi vuole i pixel identici |
 | la foto dell'account, tonda | `state.setAspect(FluidCropAspect.Circle)` e `aspects = listOf(FluidCropAspect.Circle)`: il file esce quadrato, il tondo lo disegna chi mostra l'avatar |
 | la forma di un widget (2:1) | `FluidCropAspect.custom(2, 1)` fra gli `aspects` |
 | «Modifica» nel visore dei file | `val edit = rememberFluidImageEditTool()` e `tools = { fluidImageEditTool(edit, source = { i -> … }) { i, ricetta -> … } }` |
+| «Modifica» nel visore che riapre una modifica (R37) | `fluidImageEditTool(edit, source = { i -> … }, resume = { i -> ricetta della foto i, o null }) { i, ricetta -> … }`: `resume` è per pagina, come `initial`, e vale come quello dell'editor |
 | passare la foto modificata al disegno (`engine-ink`) | `onMarkup = { scope.launch { state.export(png, FluidImageExport.Format.Png); annota(Uri.fromFile(png)) } }`: un file PNG nella cache dell'app |
 | salvare senza l'editor (una ricetta salvata, un lotto in Universal Converter) | `FluidImageExport.export(context, FluidEditorSource.uri(uri), ricetta, file)` |
 | confrontare due versioni della stessa immagine | `FluidBeforeAfter(before = { … }, after = { … })` di `engine-ui`, anche dentro il visore (`FluidViewerContent.Image(ratio) { FluidBeforeAfter(…) }`) |
@@ -76,6 +79,9 @@ capsula quando cambia scheda (`FluidGlassContentTransition`).
 **Annulla e ripristina.** Un passo per **gesto finito** (un righello lasciato, una maniglia lasciata, un tasto), non per
 fotogramma. «Ripristina originale» è un passo come gli altri: si annulla. «Annulla» in alto chiede «Annulla modifiche»
 (dal tasto, `FluidConfirmationDialog`) solo se c'è qualcosa da perdere; indietro chiude prima le proporzioni e la tendina.
+Indietro è dell'editor **solo nella pagina davanti** (R37 · E-110, `LocalFluidRouteFront`): in un pannello affiancato non
+scelto, in una pagina che si sta muovendo o in una rotta che l'app dice non davanti lo lascia alla pagina che si vede. Il suo
+gestore si spegne e si riaccende al suo posto: un modale aperto dopo l'editor resta davanti anche quando l'editor torna davanti.
 
 **«Auto».** Guarda l'istogramma dell'anteprima e propone esposizione, punto di nero, luci, ombre, contrasto, vividezza e
 calore (mai oltre ±40: corregge, non stravolge). La proposta **si somma** alle modifiche a mano e spegnendo «Auto» si toglie
@@ -145,6 +151,16 @@ Nel visore dei file (`FluidFileViewer`) «Modifica» compare nella capsula in ba
 senza la riga di «Annulla» e «Fine» (indietro e «Fine» sono del visore). **«Fine» chiama `onDone`** con la ricetta (il
 gancio `onDone` di `FluidViewerToolsScope.tool`, F8.15); indietro chiude senza salvare.
 
+**Riaprire la modifica nel visore** (R37, E-109). `fluidImageEditTool(…, resume = { i -> ricetta })` passa a
+`rememberFluidImageEditorState` la ricetta della pagina, con la stessa regola dell'editor: `initial` (la lambda per pagina,
+di serie la foto com'è) resta la partenza per `hasChanges`, «Ripristina originale» e la conferma di «Annulla»; `resume` è
+quello che lo strumento mostra all'apertura e vale **solo alla prima composizione con quella foto** (dopo una ricreazione
+vale il lavoro fatto). **`resume` è per pagina, come `initial`**: il visore la chiama con l'indice della pagina davanti,
+nello stesso momento in cui chiama `initial` (quando «Modifica» si apre su quella pagina), e non prima. L'app dice quale
+ricetta ha ogni foto: una foto con `null` (di serie, per ogni pagina) si apre da `initial`, una con la sua ricetta riparte da
+lì. La firma di prima (senza `resume`) resta visibile e le chiamate di prima, comprese quelle con la sola lambda in coda, si
+risolvono ancora su quella.
+
 ## Il passaggio al disegno (`engine-ink`, F8.16)
 
 I due moduli non dipendono l'uno dall'altro. **L'accordo con F8.16: si passano l'URI di un file PNG nella cache
@@ -202,6 +218,27 @@ non per il passaggio.
 - **La ricetta salvata è della sorgente** (R1): `rememberFluidImageEditorState` la tiene per l'indirizzo o per la bitmap
   data (la stessa bitmap: lo stesso oggetto). Una bitmap nuova nello stesso posto si apre com'è; alla rotazione la
   ricetta torna anche per una bitmap.
+- **Riaprire su una ricetta: `resume`, non `initial`** (R37, E-109). `initial` è la ricetta *di partenza*: con quella si
+  confrontano `hasChanges` (se «Annulla» chiede conferma) e il «Ripristina originale». Una ricetta di una sessione di
+  prima **non** è la partenza: passarla come `initial` fa dire a `hasChanges` «niente da perdere» sulla modifica che si
+  vede, e «Ripristina originale» non sa più cos'è l'originale. Si passa quindi `initial = FluidImageEdit.Original` (di
+  serie) e `resume = ricetta` a `rememberFluidImageEditorState` o `rememberFluidImageCropperState`. `resume` vale
+  **solo alla prima composizione con quella sorgente**: dopo una ricreazione (rotazione, cambio di tema, processo
+  ucciso) vale lo stato salvato, cioè il lavoro fatto nel frattempo, non di nuovo la ricetta ripresa; una sorgente
+  nuova nello stesso posto riparte da `resume`. La ricetta ripresa è esattamente quella data (non riletta da testo con
+  5 decimali) e non è un passo da annullare: «Annulla» (la freccia) parte da lì, «Ripristina originale» è un passo
+  come gli altri. Se l'app non dà `resume`, tutto come prima: `initial` è insieme partenza e ricetta mostrata. Le firme
+  di prima (`source, initial, previewMaxSide`) restano visibili e le chiamate di prima si risolvono ancora su quelle.
+- **Il formato che esce** (`FluidImageExport.Format`): `jpeg(quality = 95)`, `Png`, **`webp(quality = 90)` con perdita**
+  (R37, E-111) e `WebpLossless`. `webp(quality)` porta la qualità in 1..100 e scrive `image/webp` (`Result.mimeType`);
+  **di serie 90** (revisione R37), come `jpeg()` ha il suo 95: `webp()` senza numero è un WebP di alta qualità. Non è lo
+  stesso numero del JPEG di proposito: le due scale non coincidono. È una scelta di progetto, non una misura fatta su queste
+  foto; chi ha un altro gusto passa il suo (`webp(80)`). La firma di prima, `webp(quality)`, resta valida;
+  da Android 11 è `WEBP_LOSSY`, **sotto Android 11** è il vecchio `WEBP` — l'unico codificatore WebP che c'è — con la
+  qualità **tenuta a 99**: il vecchio `WEBP` a 100 scrive senza perdita, che è il file pesante che `webp()` serve a
+  evitare (misurato col codificatore nativo di Robolectric, `R37WebpLossyLegacyTest`; non provato su un telefono con
+  Android 10 o precedente: sui dispositivi ci si aspetta lo stesso, e col tetto a 99 non cambia niente se non fosse così). Per «Modifica» su un WebP con perdita l'app sceglie `webp(qualità)` (il file non dice con che qualità è stato
+  scritto: 80 è un punto di partenza onesto); `WebpLossless` resta per chi vuole i pixel identici e un file più pesante.
 - **Le misure di `FluidCropGeometry` sono della foto orientata**: i metodi vogliono le misure della **sorgente dritta**
   (`sw`, `sh`, già girata come dice l'EXIF), e girano da soli quando ci sono rotazioni di 90°.
 - **HDR**: una foto Ultra HDR esce SDR (vedi sopra).
@@ -219,6 +256,17 @@ non per il passaggio.
   uguale alla CPU), `FluidImageExportR3Test` (R3: la codifica che fallisce a metà con un'ombra di `Bitmap.compress` che
   scrive un terzo dei byte e torna falso, il file di prima intero; la posizione che di serie resta e che
   `keepLocation = false` toglie, campo GPS per campo GPS; l'heap Java che non conta i pixel del risultato).
+- `engine-editor` (R37): `R37EditorResumeTest` (`resume` con `initial = Original`: l'editor mostra la ricetta e `hasChanges` è
+  vero; «Ripristina originale» e poi «Annulla» chiude senza domanda, senza ripristinare la domanda c'è; la ricreazione con
+  `StateRestorationTester` tiene la ricetta, e il lavoro fatto dopo vince su `resume`; lo stesso per il ritaglio; la firma di
+  prima, pubblica e non sintetica, e le chiamate di prima), `R37WebpLossyTest` e `R37WebpLossyLegacyTest` (la qualità arriva
+  a `Bitmap.compress` con un'ombra che registra le chiamate, il blocco `VP8 ` con perdita e `VP8L` senza, il peso, e sotto
+  Android 11 il ripiego sul vecchio `WEBP`).
+  `R37EditToolResumeTest` (lo strumento del visore: aperto con `resume` mostra la ricetta e `hasChanges` è vero; `initial` e `resume`
+  insieme; due foto con la ricetta solo per la seconda, «Modifica» sulla prima parte dalla foto com'è e sulla seconda dalla
+  ricetta; `resume` chiamata con lo stesso indice e nello stesso momento di `initial`; senza `resume` come prima, anche la forma
+  del `sample` con la sola lambda in coda; «Fine» dà la ricetta ripresa con il lavoro fatto sopra; la ricreazione tiene il
+  lavoro fatto e non rimette `resume`; la firma di prima per riflessione).
 - `sample`: `F8p15EditorUiTest` col dito vero (il righello e un passo per gesto, la ruota col tic e TalkBack, «Auto»,
   l'originale tenendo premuto, le maniglie che non escono, il pizzico, lo spostamento e la rotazione a due dita, specchio,
   rotazione, raddrizza, proporzioni, «Reimposta», «Fine» e «Annulla» con la conferma, i pixel della rotazione col movimento

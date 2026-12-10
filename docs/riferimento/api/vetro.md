@@ -368,7 +368,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val totalSlotsRefused: Long get()` — Le sonde rimaste senza casella (o spinte fuori da una più importante).
   - `val peakSlots: Int get()` — Il massimo di caselle occupate insieme in un lettore di finestra, da [resetPeakSlots] (F2.3): quante sonde radice ha la pagina più carica che si è aperta intanto. Il tetto è 64.
   - `fun resetPeakSlots()` — Riparte il conto di [peakSlots].
-  - `fun resetForTesting()` — Azzera i contatori, per i test.
+  - `fun resetForTesting()` — Azzera i contatori, per i test. Non azzera [liveProbes], apposta: non è un contatore ma quante sonde sono attaccate adesso, e torna a zero da solo quando le composizioni escono. Un valore che resta alto dopo una prova è una composizione ancora viva (un'attività fatta a mano e mai chiusa, nella revisione della R37): azzerarlo la nasconderebbe, e le sonde che si staccano dopo lo porterebbero sotto zero.
   - `val totalRequests: Long get()` — I fotogrammi chiesti ai lettori in tutto il processo (una richiesta può leggere più sonde).
   - `val totalReadings: Long get()` — Le letture consegnate alle sonde.
   - `val totalFailures: Long get()` — Le letture fallite (fotogramma rifiutato, lettore che non risponde).

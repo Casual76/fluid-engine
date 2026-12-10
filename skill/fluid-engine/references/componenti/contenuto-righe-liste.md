@@ -223,6 +223,10 @@ fluidGroupedItems(count = ids.size, key = { index -> ids[index] }) { index ->   
   dipingere quando la riga si sposta (vedi `fluidSwipeActions`). Si ricalcola da indice e conteggio: quando una riga entra o esce, angoli e filo si richiudono da soli.
 - `contentType` di serie è `FluidGroupedItemsDefaults.ContentType`: tutte le righe si riciclano fra loro. Righe di forma diversa (una riga e un'intestazione di giorno) passano i loro tipi.
 - `dividers = false` per righe che disegnano un filo proprio; `animateItems = false` spegne `animateItem` (col movimento ridotto non anima comunque).
+- **Il pannello che cambia larghezza (ENG-NEW-01, R37).** Mentre l'engine allarga o stringe il pannello che contiene la lista (il bordo fra elenco e dettaglio di
+  `FluidListDetailScaffold`, la barra laterale che si apre o si ripiega accanto alla pagina), con `animateItems` le righe **non** usano la molla di posizione: una riga
+  che va a capo cambia altezza e quelle sotto vanno dritte al posto nuovo, invece di arrivarci da quello vecchio (vuoti o righe coperte). L'entrata e l'uscita
+  restano; lo stesso vale per `fluidReorderable`. Rotazione e finestra divisa non sono coperte: lì le righe tengono la loro molla.
 - `count <= 0` non emette niente.
 - **Il menu contestuale della riga** (`FluidListRow(contextActions = …)`, F8.39, richiesta M-03 di Pampa Mail): scorrendo, la riga
   tenuta premuta torna a riposo appena la lista prende il dito (luce e gonfiore spenti, come dentro `FluidListGroup`), e un'azione

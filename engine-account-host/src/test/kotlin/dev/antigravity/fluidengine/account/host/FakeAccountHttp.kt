@@ -65,6 +65,8 @@ class FakeAccountHttp(val keys: FakeKeysServer = FakeKeysServer()) : Dispatcher(
   val dropping: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
   /** R2 · Risponde con questo errore una volta, senza fare niente: `"POST /v1/recovery" to (401 to "reauth_required")`. */
   val refuseOnce: MutableMap<String, Pair<Int, String>> = java.util.Collections.synchronizedMap(mutableMapOf())
+  /** R37 · Come [refuseOnce], col motivo (`reason`): `"POST /v1/keys/reset" to Triple(409, "conflict", "no_recovery_code")`. */
+  val refuseOnceWithReason: MutableMap<String, Triple<Int, String, String>> = java.util.Collections.synchronizedMap(mutableMapOf())
   /** R2 · L'attesa di sicurezza (Q8): `POST /v1/recovery` risponde 202 `waiting` e per ora non cambia niente. */
   @Volatile var waitingRecovery = false
   /** R2 · Chiamata col «metodo percorso» dopo il lavoro e prima della risposta: per fermare una risposta a metà. */
@@ -105,6 +107,7 @@ class FakeAccountHttp(val keys: FakeKeysServer = FakeKeysServer()) : Dispatcher(
     if (down) return error(503, "unavailable")
     val key = "${request.method} $path"
     refuseOnce.remove(key)?.let { (status, code) -> return error(status, code) }
+    refuseOnceWithReason.remove(key)?.let { (status, code, reason) -> return error(status, code, reason) }
     val json = runCatching { Json.parseToJsonElement(body) as JsonObject }.getOrNull()
     val response = try {
       if (path.startsWith("/v1/backups")) backupsRoute(request, request.method ?: "", path, raw) else route(request, request.method ?: "", path, json)

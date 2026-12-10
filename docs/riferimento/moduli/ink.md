@@ -21,7 +21,7 @@ e se tenere i tratti per riaprirli.
 
 | ho bisogno di… | uso |
 |---|---|
-| un editor a tutto schermo come Markup (la «x», annulla e ripristina, il ✓, la tavolozza) | `FluidInkEditor(state, sheet, onCancel, onDone)` con `val state = rememberFluidInkState()` |
+| un editor a tutto schermo come Markup (la «x», annulla e ripristina, il ✓, la tavolozza) | `FluidInkEditor(state, sheet, onCancel, onDone)` con `val state = rememberFluidInkState()`; Indietro (come la «x») è suo solo nella pagina davanti (`LocalFluidRouteFront`, R37 · E-110), e resta sotto un modale aperto dopo |
 | annotare una foto | `val load = rememberFluidInkImageSheet(uri)` e `FluidInkEditor(state, load, …)`; al ✓ `FluidInkExport.image(context, sheet, state.strokes, output)` |
 | annotare (o firmare) un PDF | `rememberFluidInkPdfSheet(uri)`; al ✓ `FluidInkExport.pdf(sheet, state.strokes, output)` |
 | uno schizzo su un foglio bianco | `FluidInkSheet.blank()` (grande quanto la vista) o `blank(Size(595f, 842f))` (un A4 in punti), poi `.ready()` per l'editor |

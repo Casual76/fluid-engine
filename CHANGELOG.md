@@ -7,6 +7,386 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R37 · revisione — **Le correzioni dopo due revisioni indipendenti della R37: un'uscita da remoto non finita non sparisce
+  con lo Store, l'annullamento all'ultimo istante, `isShowing` e l'ordine, la mappa e il WebP di serie** (schede
+  `moduli/account.md`, `moduli/net.md`, `moduli/notify.md`, `moduli/map.md`, `moduli/editor.md`,
+  `componenti/impostazioni.md`, `componenti/schermata.md` e `moduli/account-host.md`). **FW-13 (sicurezza):**
+  `syncRemoteWipe()` dava `Confirmed(NoStore)` anche quando lo Store aveva detto «uscita da remoto» e la pulizia non era
+  finita, poi lo Store veniva disinstallato (o reinstallato, o sostituito da un altro account che non dice nessuna uscita):
+  l'app apriva il cancello d'avvio e i dati da cancellare restavano visibili. Ora l'uscita vista si salva in una chiave
+  durevole a parte (`exitPendingAt`), tolta **solo** a pulizia finita e registrata (`wipedHandledAt`): uno stato nuovo
+  dello Store non la cancella. Finché c'è, `syncRemoteWipe()` dà `PendingWipe` e **fa la pulizia in sospeso** con i gestori
+  di `onWiped`, qualunque sia lo Store di adesso (nessuno, troppo vecchio, nuovo senza uscita, un altro account dentro);
+  a pulizia riuscita risponde `Confirmed`. La scelta e il perché sono nella voce di FW-13 qui sotto. **E-119:** `EngineHttp.download` controlla l'annullamento anche **subito prima dello spostamento**: uno che
+  arrivava fra l'ultima lettura (la fine del corpo) e il `Files.move` sostituiva comunque il file. La scheda `moduli/net.md`
+  dice che `mailto:` lancia `IllegalArgumentException` solo sulla JVM (su Android `URL("mailto:…")` dà
+  `MalformedURLException`), come tutti gli schemi che `URL` non conosce. **FT-03 / FW-14:** il KDoc di
+  `FluidNotify.isShowing` dice che risponde com'è **adesso**: subito dopo un `post` (da qualsiasi filo, anche dal
+  principale con la coda vuota, perché la porta del ritmo può rimandare l'uscita), o dopo un `cancel` con altro in coda,
+  può dare ancora la risposta di prima. **FW-15:** un `animateTo` senza mappa collegata e
+  **annullato** a metà non lascia più il bersaglio in sospeso: la mappa che si collega va dove il volo si era fermato, non
+  all'arrivo intero (un altro volo o un `moveTo` che hanno già messo il loro bersaglio non si toccano);
+  l'`OnTileActionListener` di MapLibre si registra **solo se qualcuno ascolta** `onLoadFailed` (prima si registrava
+  sempre, e il commento diceva il contrario); il messaggio di `FluidMapLoadFailure` è «per i registri, non da mostrare
+  all'utente» (è in italiano, senza traduzioni). **E-111:** `FluidImageExport.Format.webp(quality = 90)` ha un valore di
+  serie come `jpeg(quality = 95)` ha il suo (scelta di progetto, non una misura: la scala del WebP non è quella del JPEG);
+  la firma resta compatibile. **Documenti:** l'esempio di E-120 usa `collectAsState(initial = …)` (`settings` e
+  `appearanceOrigin` sono `Flow`, non `StateFlow`); l'esempio del dettaglio che carica usa `FluidIcons`; un refuso in
+  `moduli/account-host.md`. Le rotture della R37 per le app sono E-114, E-115 e FW-13, marcate qui sotto nelle loro voci.
+  Prove nuove, rosse su `2fec5dda` e verdi: diciotto in `PampaAccountClientFw13R37Test` (le undici del primo giro, otto
+  cadono e tre sono guardie, e le sette del secondo giro sulla chiave durevole, cinque cadono e due sono guardie),
+  `R37DownloadCancelTest` (l'annullamento a fine corpo, con un server che trattiene l'ultima riga), due in
+  `R37MapCameraHandoffTest` (più due guardie) e due in `R37WebpLossyTest`.
+- R37 · E-108, E-107, E-110, PN-04 — **Indietro è della pagina davanti: le schede nascoste, il campo della ricerca, lo
+  strumento del visore, gli editor e l'accoglienza** (richieste di Pampa Archive e Pampa Notes; schede
+  `componenti/pagine.md`, `componenti/pagine-back-e-barra.md`, `componenti/barre.md`, `componenti/visori.md`,
+  `componenti/prima-volta.md`, `moduli/editor.md`, `moduli/ink.md`).
+  - **E-108** · Dentro `FluidTabPages` (e `FluidAdaptiveNavigation` con un `FluidNavHost` per scheda) il gestore del back
+    dell'host di una scheda **nascosta** con una pagina aperta restava acceso: se registrato dopo quello della scheda
+    davanti, si prendeva il suo Indietro e chiudeva la pagina invisibile (in Sfoglia `/Download`, in Cerca un risultato,
+    Indietro su Sfoglia chiudeva il risultato). Ora `FluidPageHost` accende il suo gestore solo **davanti**
+    (`LocalFluidRouteFront` di chi lo contiene) e con una pagina da togliere, anche quando cambia solo il davanti.
+    **L'ordine al ritorno davanti**: il «torna alla scheda di prima» della ricerca (la tab bar, la navigazione adattiva)
+    nasce quando si sceglie la ricerca, dopo l'host e le pagine della scheda, e vinceva: una scheda tornata davanti con
+    una pagina aperta cambiava scheda al primo Indietro. Ora la chrome si fa da parte finché un host davanti ha una pagina
+    da togliere (`FluidChromeController`, interno): l'ordine è pagina → host → chrome. L'ordine dentro la scheda non cambia
+    (i `BackHandler` di androidx 1.13 tengono il loro posto quando il ciclo di vita si ferma e riparte; l'host resta sotto
+    le sue pagine). L'audit degli altri gestori: i `BackHandler` sono accesi solo col ciclo di vita a STARTED e la
+    selezione si registra solo allora, e nelle schede nascoste è fermo a `CREATED`; gli editor e l'accoglienza ora
+    guardano anche il davanti (sotto). Prova `R37E108TabPagesBackTest` (sample, 6 casi: l'ordine col telefono e col
+    tablet).
+  - **E-108 bis** · Il campo della ricerca nella chrome (il tondo della tab bar, il campo in cima alla pagina del tablet)
+    prende il fuoco e apre la tastiera **quando si sceglie la ricerca**, non quando rientra in composizione: tornando da un
+    risultato (l'app che aveva tolto il campo con `searchBarContent = null`) il campo ha il suo testo e la tastiera resta
+    chiusa. Dentro la chrome `FluidSearchField` non prende il fuoco da sé. `autoFocus = false` nella chrome **non** è
+    diventato «mai il fuoco»: è la ricetta documentata della scheda, e cambiarne il senso avrebbe tolto la tastiera alla
+    scelta in ogni app che la segue. Prova `R37E108bisSearchFocusTest` (sample, telefono e tablet, `autoFocus` vero e
+    falso).
+  - **E-107** · Lo strumento del visore può dire no alla chiusura: `tool(…, onCloseRequest = { index, reason -> … })`
+    (`FluidViewerToolCloseReason.Done` da «Fine», `Back` da Indietro compreso il gesto predittivo); con `false` resta
+    aperto e con «Fine» `onDone` parte solo col sì. `rememberFluidViewerToolState(onToolDismissed)` passato a
+    `FluidFileViewer(toolState = …)` (anche nella forma col foglio) dà all'app `selected`, `select(id)` e `close()`, senza
+    veto e senza Indietro nel dispatcher. I casi forzati (la lista vuota, il file sotto lo strumento sparito, lo strumento
+    non più offerto, il visore che esce) chiudono anche col veto e avvisano con `Forced`. Prova `R37E107ViewerToolVetoTest`
+    (sample).
+  - **E-110** · L'Indietro interno di `FluidImageEditor` e `FluidInkEditor` è acceso solo nella pagina davanti
+    (`LocalFluidRouteFront`). Nelle schede nascoste e nelle pagine coperte a riposo il ciclo di vita lo spegneva già; il buco
+    era dove la rotta non è davanti ma il ciclo di vita resta acceso (un pannello affiancato non scelto, una pagina in
+    movimento). Il gestore si spegne al suo posto: un modale aperto dopo resta davanti. `FluidImageEditorState` non è
+    toccato. Prova `R37E110EditorBackFrontTest` (sample).
+  - **PN-04** · `FluidWelcomeContent` con più passi: Indietro torna al passo di prima, dal primo passa oltre; solo davanti.
+    Prova `R37PN04WelcomeBackTest` (sample).
+
+  Firme nuove, tutte in aggiunta (le firme della R36 restano visibili e uguali): `FluidViewerToolCloseReason`,
+  `FluidViewerToolState`, `rememberFluidViewerToolState`, `FluidViewerToolsScope.tool(…, onCloseRequest, content)`,
+  `FluidFileViewer(…, toolState, overlay)` e `FluidFileViewer(…, onDismissRequest, presentation, toolState, overlay)`.
+  Nessuna rottura per le app.
+  - **Revisione della R37** (engine-ui, due revisioni indipendenti; nessuna firma cambiata):
+    - **E-108 bis · la ricerca guidata con `searchMode`.** Con l'attivazione `Automatic` (la firma di sempre di
+      `FluidFloatingTabBar`, e `FluidFoldingTabBar`) il campo lo apre l'app con `searchMode = true`; la prima R37 gli
+      toglieva il fuoco nella chrome ma la chrome lo dava solo con `SearchTabSelection`, e il campo compariva senza fuoco e
+      senza tastiera (nella R36 li aveva). Ora la chrome lo dà anche all'entrata in `searchMode` a barra aperta, a un
+      `FluidSearchField` con `autoFocus` (di serie vero; con `false` niente fuoco, come nella R36). La regola di E-108 bis
+      resta: il campo che rientra dopo una pagina chiusa sopra la ricerca non riprende il fuoco. Con `Automatic` questo
+      vale **con la barra composta e aperta**: la barra ripiegata in linea che si riapre in ricerca, e una chrome composta
+      da zero con `searchMode` già vero (la barra tolta e rimessa, una schermata nuova), sono un'entrata in ricerca e
+      ridanno il fuoco, come nella R36. In più `FluidSearchField`
+      nella chrome prende il fuoco della scelta anche senza il modificatore che la chrome gli passa (prima no); un campo
+      dell'app lo prende solo col modificatore: **passate il modificatore che ricevete** (`componenti/barre.md`). Prova
+      `R37SearchModeFocusTest` (sample, 6 casi; 5 rossi sulla R37).
+    - **E-108 · un host che contiene le schede.** La chrome contava anche un `FluidNavHost` di radice che contiene tutta la
+      schermata con le schede (`[benvenuto, principale]`, o la pila sintetica di un deep link): «aveva una pagina da
+      togliere», il «torna alla scheda di prima» della ricerca restava spento, e Indietro su Cerca chiudeva la pagina di
+      radice (regressione sulla R36). Ora contano solo gli host **sotto** la chrome, non quelli che la contengono (la catena
+      delle pagine che contengono la tab bar o la navigazione). Prova `R37E108RootHostSearchBackTest` (sample, 3 casi: la
+      tab bar a DSL, rossa sulla R37; la navigazione adattiva sul telefono e sul tablet, che ha una chrome sua, come rete).
+    - **E-107 · la regola dello strumento in mano all'app** (terzo giro; sostituisce quelle del primo e del secondo).
+      L'avviso e lo stato coincidono sempre: se parte `onToolDismissed(Forced)` la selezione è vuota, anche quella
+      salvata; se la selezione resta, al ritorno del **suo** visore lo strumento si riapre e nessun avviso è partito.
+      `Forced` parte solo col visore **in composizione**, che chiude lui lo strumento: lista vuota, file sparito (con
+      `toolState`), strumento non più offerto, l'attività che **finisce** davvero. Il visore che **esce** dalla
+      composizione non avvisa e la selezione resta (coperto da due o più pagine, la sua pagina tolta, il foglio chiuso, la
+      scheda cambiata con `saveState`, l'attività rifatta): se il suo visore torna (la stessa pagina, anche dopo
+      `restoreState` o una rotazione) lo strumento si riapre come nella R36. Un visore composto in anticipo
+      (`precomposePage`) non è in scena: non prende né fa scadere la selezione finché non è promosso (quarto giro). **Mai
+      uno strumento nel visore sbagliato**: la
+      selezione ricorda di quale visore è (un'identità del visore, salvata con lui e dal `Saver` dello stato); un visore
+      **diverso** che compone con lo stesso stato la trova scaduta, la svuota e manda `Forced` allora, in ritardo, una
+      volta, prima di mostrare qualcosa. **Il limite**: se la pagina del visore viene tolta mentre è coperta, l'avviso arriva
+      la prossima volta che un visore usa lo stesso stato, oppure mai. **Consiglio**: `rememberFluidViewerToolState`
+      dentro la pagina del visore, a meno che l'app non debba chiamare `close()` o `select()` da fuori; uno stato per
+      visore, e il visore sempre nello stesso posto del codice (l'identità è salvata dove il visore è composto: messo in
+      rami diversi secondo la larghezza, alla rotazione è un altro visore e lo strumento si chiude con `Forced`).
+      `close()` vuota anche la selezione già salvata. Dopo una rotazione il controllo del «file sparito» riparte dal file
+      in vista. Una pagina tolta e rimessa con la stessa chiave è una visita nuova, anche dopo una rotazione (la voce
+      dell'host qui sotto). Il primo giro chiudeva come `Forced` all'uscita «per sempre»
+      decisa dopo l'uscita, il secondo aggiungeva le attese sulle pagine parcheggiate degli host: un avviso doppio, uno
+      dopo `close()`, uno perso con una rotazione o con un host annidato rifatto (le sonde del revisore); quelle attese
+      (`FluidPageExit`, le attese in `FluidPageHostState`) sono tolte. Restano dal primo giro: l'attività che si rifà
+      non chiude niente, e il visore senza `toolState` (la forma della R36) fa come nella R36 (chiude solo lo strumento
+      non più offerto; il file sparito lo lascia aperto sul file dopo, la lista vuota lo nasconde senza chiuderlo; con la
+      ricetta delle schede torna aperto): **cambio di comportamento rispetto alla prima R37**, ritorno alla R36. Prove:
+      `R37E107ViewerToolOwnerTest` (sample, 13 casi: le sonde A–D del revisore, la ricetta delle schede con lo stato nella
+      voce e fuori, la pila profonda con Indietro alla lista e il visore dopo, l'attività che finisce col visore coperto,
+      8 rossi su `0284d62d`; quarto giro: la stessa chiave rimessa dopo una rotazione (c1), D con la stessa pagina «V»
+      rimessa, il visore preparato in anticipo che non decide e quello promosso che decide, rossi su `c556dd18`;
+      l'attività che finisce col visore davanti e la ricetta con la forma della R36 come rete),
+      `R37E107ViewerToolSceneTest` (sample, 7 casi; tre dicevano la regola vecchia e ora dicono la nuova: il visore tolto
+      dall'app, il foglio tolto e la pagina del visore tolta non avvisano, il visore dopo trova la selezione scaduta e
+      avvisa allora; rossi su `0284d62d`), `R37E107ViewerToolRecreateTest` e `R37E107ViewerToolVetoTest` (verdi).
+      `R37E107ViewerToolRecreateTest` chiude a fine prova le attività che costruisce a mano e controlla che le sonde del
+      vetro tornino a quante erano (quinto giro): la seconda attività, rifatta dal `Bundle`, restava aperta col suo
+      visore, e nella stessa JVM `PlanePageTest` (che conta le sonde della sua pagina) ne trovava due in più. Era la
+      prova, non il motore: le sonde si staccano quando la composizione esce, anche con l'attività distrutta senza
+      `finish()`. `FluidGlassProbeDiagnostics.resetForTesting` non azzera `liveProbes`, apposta (scritto nel KDoc).
+- R37 · revisione — **L'host di pagine toglie lo stato di una pagina tolta anche dopo una rotazione** (correzione
+  dell'host, dalla 3.0; scheda `componenti/pagine.md`). `FluidPageHost` toglie lo stato salvato di una pagina (tutto
+  quello che la pagina tiene con `rememberSaveable`: lo scorrimento, il testo scritto, lo strumento del visore) quando la
+  pagina esce dalla pila. Le chiavi da togliere le teneva in un `remember`: dopo una rotazione, o con un host annidato
+  rifatto (la pagina che lo contiene coperta e poi tornata), l'elenco ripartiva vuoto, e una pagina tolta mentre era
+  coperta non perdeva mai il suo stato; rimessa con la stessa chiave, ritrovava quello di una visita vecchia (un
+  contatore a 5 invece che a 0, il ritaglio del visore riaperto senza avviso). Ora l'elenco si salva con lo stato (le
+  chiavi stanno già nel `Bundle`, le salva il `SaveableStateHolder`). Nessuna rottura per le app e nessuna firma
+  cambiata; cambia a vista in due casi: (1) una pagina riaperta con la stessa chiave non ritrova più lo stato di una
+  visita vecchia dopo una rotazione; (2) dopo una ricreazione (rotazione, processo rifatto, host annidato rifatto) la
+  pila va data intera già alla prima composizione, con `rememberSaveable`, `SavedStateHandle` o il valore attuale di uno
+  `StateFlow`: se l'app la rimette un passo dopo (letta da disco, o da un `Flow` che parte da `[home]`), le pagine che
+  mancavano al primo passo contano come uscite e ripartono da capo, senza il loro stato salvato. `FluidNavHost` non cambia (lo stato delle sue voci lo toglie la navigazione). Prova
+  `R37HostSavedStateTest` (sample, 3 casi: senza rotazione, verde anche prima; con la rotazione e con l'host annidato
+  rifatto, rossi su `c556dd18`, uguali su `2fec5dda` ed `e0466b46`).
+- R37 · M-147, M-148 — **La barra in alto nel passaggio lista ↔ mail, e la barretta della barra laterale solo con uno
+  scorrimento** (M-147 e M-148 di Pampa Mail; schede `componenti/barre.md`, `componenti/toolbar.md`,
+  `componenti/piano-flottante.md` e `componenti/schermata.md`). Sul Tab S9 in orizzontale, aprendo e chiudendo una mail
+  accanto alla lista, per 1–3 fotogrammi un cerchio di vetro vuoto dove va l'avatar o la «‹», la «‹» doppia, l'avatar
+  dentro la fine del campo o mancante, una forma vuota fra campo e avatar; col movimento ridotto la barra della mail non
+  era quella finale al primo fotogramma. Tre cause nell'engine: (1) il modello della barra misurava «troppo lontano»
+  dall'inizio della barra, e quando la lista cambia larghezza di molto in un passo (movimento ridotto, fotogramma lungo)
+  l'avatar fissato in fondo usciva e rinasceva per lente, col vetro vecchio vuoto al posto di prima; ora la distanza si
+  misura dal bordo d'ancoraggio, nella barra di ogni stato. (2) Un `FluidGlassContainer` che nasce in vista non aveva né
+  vetro né contenuto nel suo primo fotogramma (la barra della mail caricata a +200 ms, quella che entra col movimento
+  ridotto): ora ogni pezzo composto nel passo di nascita ha un vetro di nascita, posato nel layout di quel fotogramma, e il
+  suo contenuto; solo per un contenitore che nasce dentro un posto già mostrato (i pannelli di `FluidListDetailScaffold`),
+  perché altrove il primo fotogramma è coperto dalla transizione e il vetro di nascita costava, nelle entrate dei bilanci
+  del vetro, una cattura per fotogramma e fino a 20 fabbriche in più (le superfici per pezzo, `GlassBalanceScenesTest`,
+  `F8BalanceTest`, `BalanceOrderTest`: 13 prove cadute, ora dentro i tetti senza toccarli). (3) Il disco tinto di
+  `FluidSyncIndicator` dentro `sync(…)` era un secondo pezzo del piano accanto a quello dell'elemento: ora è annidato nel
+  vetro dell'elemento. Resta all'app (Mail): il dettaglio che carica cambia `FluidScreen` (la «‹» del caricamento è un
+  altro vetro, i tasti arrivano col caricamento); la regola è una `FluidScreen` sola con la `toolbar` dichiarata dal primo
+  fotogramma (`componenti/schermata.md`). M-148: dopo ogni
+  chiusura di una mail la barra laterale, riaperta da sola, faceva il lampo della barretta di scorrimento (F8.109) per
+  ~1,3 s; ora il lampo c'è solo quando la apre la persona col ☰, e lo scorrimento che l'engine fa da sé per portare in
+  vista la sezione scelta non accende la barretta. Prove `M147BarSwapTest` e `M148SidebarCueTest` (modulo `sample`) e
+  `FluidToolbarModelTest` (engine-ui). Per le prove `FluidGlassContainerDiagnostics` tiene i contenitori in scena
+  (interno, acceso solo dalle prove). Nessuna API pubblica cambiata.
+  - **Revisione della R37** (engine-ui):
+    - **M-148 · il ☰ a metà ripiegamento.** Toccato mentre la barra si stava già ripiegando, il ☰ la riapriva senza che
+      l'effetto della barretta ripartisse, e la richiesta restava accesa: il lampo scattava alla prossima apertura fatta
+      dall'app (una mail chiusa). Ora il ☰ chiede il lampo solo per un'apertura che parte da chiusa, e una richiesta che
+      non porta a un'apertura si spegne. `M148SidebarCueTest` sta in un file suo (prima era in `M147BarSwapTest.kt`) e ha
+      due casi nuovi: il lampo **c'è** aperta col ☰ (non era provato) e il ☰ toccato a metà ripiegamento (rosso sulla R37).
+    - **M-147 · la zona della nascita col vetro.** `FluidGlassBirthRegion` avvolgeva tutto `FluidListDetailScaffold`,
+      compreso il pannello solo del telefono, e ogni discendente. Ora vale solo coi due pannelli affiancati, e un host di
+      pagine dentro un pannello la spegne **solo per i vetri che nascono con una sua pagina** (nel primo fotogramma della
+      pagina e mentre l'host si muove: la transizione d'entrata li copre). Dopo, la zona del pannello vale di nuovo: la
+      barra di una mail aperta come pagina di un `FluidNavHost` nel dettaglio, che passa da «caricamento» a «caricata» a
+      pagina ferma, nasce col vetro (il primo giro della revisione spegneva la zona per tutta la pagina, e tornava il
+      fotogramma senza «‹» e senza tasti). Nemmeno la pagina composta in anticipo (`precomposePage`, fuori dal disegno)
+      è in vista: i vetri che ci nascono non hanno il vetro di nascita. Dentro i pannelli resta per
+      ogni contenitore che ci nasce, e passa nei `Popup` composti da lì (che vedono i `CompositionLocal` di chi li apre):
+      azzerarla in ogni popup voleva dire toccare ogni chiamata a `Popup`, e i popup dell'engine non hanno contenitori del
+      vetro (i menu e i fogli stanno nell'host della radice). Prova `M147BirthRegionScopeTest` (sample, 4 casi: il
+      pannello solo; la pagina nel pannello e la barra della mail che si carica in una pagina di un `FluidNavHost` nel
+      dettaglio, rosse su `9863cdc5`; la sonda nata a metà dell'entrata, a orologio fermo, che cade se si toglie il
+      controllo dell'host in movimento, e quella nata nella pagina preparata, rossa su `0284d62d`); `M147BarSwapTest` e i
+      bilanci del vetro verdi senza toccare i `.bilancio`. `PampaiPagesR4Test` («la pagina della memoria non ha un fondale
+      di serie») ora cattura a pagina ferma, quando due catture di fila sono uguali (al più 4 s): catturava subito dopo la
+      composizione, con l'orlo del vetro della «‹» ancora in assestamento, e in lotto cadeva (1731 pixel, tutti nel tondo
+      della «‹», anche sulla base) a seconda di cosa aveva girato prima nella stessa JVM.
+- R37 · ENG-NEW-01 — **Le righe della lista seguono il bordo che si muove** (ENG-NEW-01 di Pampa Mail; schede
+  `componenti/schermata.md` e `componenti/contenuto-righe-liste.md`). Su un tablet in orizzontale, aprendo e chiudendo
+  una mail la lista cambia larghezza a ogni fotogramma insieme alla barra laterale, e una riga che va a capo in modo
+  diverso cambia altezza: le righe sotto restavano al posto vecchio e ci arrivavano con la molla di posizione di
+  `fluidGroupedItems` (`animateItem`), così chiudendo si aprivano vuoti fra le righe e aprendo una riga copriva l'altra,
+  poi tutto scattava al suo posto. Ora, per tutta la corsa del bordo fra elenco e dettaglio (`FluidListDetailScaffold`
+  con `showDetail`) e di quella della barra laterale accanto alla pagina (`FluidAdaptiveNavigation`, anche col ☰), più
+  un fotogramma, le righe di `fluidGroupedItems` e `fluidReorderable` vanno dritte al posto nuovo; l'entrata e l'uscita
+  delle righe restano. La geometria dei pannelli, la barra della lista coi suoi vetri e la barra laterale non cambiano
+  in nessun fotogramma. Le righe vanno ancora a capo durante la corsa, ma sempre attaccate. Non coperti: la rotazione,
+  la finestra divisa e un `animateItem` scritto dall'app. Prova `EngNew01RowsFollowEdgeTest` (modulo `sample`).
+  Nessuna API cambiata.
+- R37 · E-113, E-114, E-115, E-120 — **La barra indeterminata e il passo nei trasferimenti, più sezioni di licenze con i
+  sorgenti, l'icona nelle voci del menu del file e il riassunto per la riga «Aspetto»** (E-113, E-114, E-115, E-120 di
+  Pampa Archive, per il loro convertitore integrato; schede `componenti/elementi-dinamici.md`, `componenti/impostazioni.md`,
+  `componenti/visori.md` e `api/icone.md`).
+  **E-113**: un trasferimento che corre senza una frazione nota (`bytesTotal` ignoto) disegnava una barra **vuota**
+  (`FluidProgressBar(progress = { 0f })`); ora la riga ha `FluidIndeterminateBar` (4 dp, come l'altra), e con la frazione
+  nota la barra è quella di sempre. Un lavoro fermo (in coda, in pausa, in attesa) senza frazione non anima niente.
+  `FluidTransferItem` ha il campo facoltativo `phase: String? = null` («Passo 2 di 3»), l'ultimo: la pagina lo scrive in un
+  testo suo accanto al sottotitolo, mai dentro, e TalkBack lo legge dopo lo stato; il costruttore a 23 campi, `copy` e i
+  `component1..23` della R36 restano. **E-114**: `fluidLicensesSection(…, key = "fluid-licences")` dà un prefisso alle chiavi
+  delle sue tre voci (di serie quelle di sempre), così due sezioni nella stessa `LazyColumn` non cadono più per «Key … was
+  already used»; `FluidLicense.sourceUrl: String? = null` mostra un tasto «Sorgenti» (`FluidLabels.licensesSources`, in inglese
+  «Source code», con la sua risorsa `fluid_label_licenses_sources`) accanto alla freccia della riga e sotto l'autore in
+  `FluidLicenseDetails`; il costruttore a cinque campi, `copy` e la `fluidLicensesSection` della R36 restano. **E-115**:
+  `FluidViewerInfoAction(label, icon: ImageVector? = null, onClick)`: il menu del file disegna l'icona della voce come quelle
+  delle altre voci con icona (le voci dell'engine tengono la loro); senza icona resta com'era. `FluidViewerInfoAction(label,
+  onClick)` compila come prima, `copy(label, onClick)` e il `component2` che dava la lambda restano sul JVM; una
+  destrutturazione a due campi ora vede `(label, icon)`. Nuova icona `FluidIcons.Convert`, due frecce che girano in tondo
+  (Material Symbols `cached`), al tratto: la forma piena di Material è identica e non c'è. Il generatore delle icone ha il
+  segno `nome=Xxx` nella riga dell'elenco (`cached nome=Convert`) per un nome Kotlin che Material Symbols non ha; il set passa
+  da 184 a 185 icone. **E-120**: `FluidAppearance.summary(settings, origin, strings, brand, presets, dynamicSupported)` dà il
+  testo breve per il sottotitolo di una riga che apre l'Aspetto in una pagina a parte, come in Pampa Mail: «Sistema · Indaco ·
+  Da Pampa Store» (il tema, l'accento e chi li decide). Con un'eccezione dell'app dice «Solo in quest'app» al posto della
+  provenienza; senza Store non c'è. Usa le parole che la sezione ha già (`themeLabel`, `accentLabel`, `fromShared`,
+  `localChoice`, in italiano e in inglese): nessuna parola nuova. Prove `R37E113TransferItemPhaseTest` (foundation),
+  `R37E114LicensesTest`, `R37E115ViewerActionIconTest`, `R37E120AppearanceSummaryTest` (engine-ui),
+  `R37E113TransferBarAndPhaseUiTest`, `R37E114LicensesUiTest` (galleria). Compatibile al sorgente con i nomi, ma
+  **due cambi da sapere**, marcati qui sotto:
+  - **BREAKING · E-115** · `val (nome, azione) = voce` su un `FluidViewerInfoAction` non compila più. Fai: `voce.onClick`.
+    La destrutturazione ora dà `(label, icon)` (prima `(label, onClick)`): se ti serve la lambda scrivi
+    `val (nome, _, azione) = voce`. `FluidViewerInfoAction(label, onClick)`, `copy(label, onClick)` e `component2` che
+    dava la lambda restano sul JVM; cambia solo chi destruttura a due campi.
+  - **BREAKING · E-114** · il costruttore binario di `FluidLabels` cambia. Fai: ricompila ogni libreria già compilata
+    che crea o copia `FluidLabels`. E-114 aggiunge un campo in coda, quindi il costruttore e il `copy` della R36 non
+    restano nel bytecode; il codice sorgente che usa i nomi dei parametri compila come prima.
+- R37 · Ritocchi della review R36 e PN-06 — **Il tasto spento che non lascia la tela sporca, lo shader che segue il
+  livello simulato, gli indirizzi che non sono web rifiutati subito, i due punti doppi nell'host delle tessere e «PampAI
+  c'è ma ha un'altra firma» in sviluppo** (i cinque ritocchi della revisione indipendente della R36, PN-06 di Pampa Notes,
+  M-146 e P-09 di Pampa Mail, FT-03 di Fluid Transit, FW-14 di FluidWeather e E-119 di Pampa Archive; schede
+  `componenti/vetro-backdrop.md`, `moduli/net.md`, `moduli/map.md`, `moduli/ai-bridge.md`, `moduli/notify.md`,
+  `componenti/contenuto-testo-e-media.md`). (1) `drawDimmedInOutline` (il disegno di `fluidDimmedInShape`) chiude ritaglio
+  e strato in un `try/finally`: se il contenuto lancia, la tela torna com'era e il resto della finestra non esce
+  ritagliato e sbiadito.
+  (2) La chiave del `remember` di `rememberFluidRuntimeShader` porta anche il livello di API di adesso: in una build di
+  debug che simula un Android più vecchio lo shader manca anche a composizione già viva, e torna quando la simulazione
+  finisce; fuori dal debug niente cambia. (3) `EngineHttp.readText`, `get` e `download` controllano lo schema **prima di
+  tutto**: un `file:`, `ftp:` o `jar:` dà una `IllegalArgumentException` che dice lo schema (mai l'indirizzo) prima di
+  aprire la rete e, in `download`, prima di creare la cartella e il file temporaneo; prima finiva in una
+  `ClassCastException` senza spiegazione. Un indirizzo senza schema resta una `MalformedURLException`. (4) La posta
+  delle importazioni di PampAI (`AiAssistImportInbox`) **era già a posto**: un filo lasciato a metà scade dieci minuti
+  dopo l'ultimo blocco accolto (dalla R34) e il suo posto torna libero; il lucchetto per app (R36) si tiene solo il tempo
+  di un salvataggio. Non è cambiato il codice: ora lo provano `R37ImportInboxTtlTest` (tre prove). (5)
+  `fluidMapRasterTileUrlValid` rifiuta un'autorità con due punti doppi (`host::80`, `a:b:80`, `host:80:90`): un host senza
+  parentesi non ha «:» dentro; gli IPv6 fra parentesi quadre passano come prima. (6) PN-06: in una build di sviluppo
+  (`debuggable`, o `AiAssistClientConfig.devBuild`) un `not_installed` per una PampAI che c'è ma ha un'altra firma porta
+  `reason = AiAssistError.ReasonSignatureMismatch`, e le parole dicono «PampAI è installata, ma con un'altra firma
+  (build di sviluppo)» invece di «PampAI non c'è»; il tasto resta «Installa PampAI» e il codice resta `not_installed`.
+  In una build vera niente cambia (stesse parole e stesso codice di una PampAI mancante), e una PampAI con la firma
+  giusta ma da aggiornare dà ancora `needs_update`. (7) M-146: in `FluidDeliveryLook` il controllo `SDK_INT >= 33` sta
+  scritto accanto a `ShaderBrush(noise)`: il `NewApi` che il lint dava a `engine-media` (`RuntimeShader` esiste da Android
+  13) non c'è più, e Pampa Mail può togliere l'eccezione dal suo `lint.xml`; il comportamento è lo stesso di prima
+  (`shader()` è `null` sotto Android 13). Prove: `R37DimmedCanvasRestoreTest`, `R37RuntimeShaderKeyTest`,
+  `R37EngineHttpSchemeTest`, `R37ImportInboxTtlTest`, `R37MapRasterAuthorityTest`, `R37SignatureMismatchTest`. (8) FT-03:
+  `FluidNotify.isShowing(messageId)` dice se un messaggio pubblicato con `post` è ancora a schermo (vero anche per uno
+  arrivato col riepilogo), così Fluid Transit non deve più cercare nel `NotificationManager` un tag che finisce con
+  `/<messageId>` e dipendere dal prefisso interno: tolto con `cancel`, dall'utente o da Android, o con `active()` che
+  fallisce, la risposta è «no»; un id diverso con lo stesso suffisso (`a/m1` contro `m1`) non si confonde. Prove:
+  `R37IsShowingTest`. (9) P-09: `FluidFileTile` prende `contentPadding: PaddingValues`, in coda, di serie
+  `FluidFileTileDefaults.ContentPadding` (16 dp ai lati e 12 sopra e sotto, com'era): una tessera sotto un titolo senza
+  rientro («Allegati» di Mail) passa `PaddingValues(horizontal = 0.dp, vertical = 12.dp)` e il suo contenuto parte dal
+  filo del titolo; senza il parametro le misure sono quelle della R36. La firma della R36 resta nel bytecode (nascosta,
+  come le altre della libreria), quindi chi è già compilato non cade. Prove: `R37FileTileSignatureTest` (`engine-ui`),
+  `R37FileTileContentPaddingTest` (`sample`). (10) FW-14: `FluidNotify.onMain` mantiene l'ordine di arrivo. Prima, dal
+  principale, partiva sempre subito e scavalcava ciò che un filo di sottofondo aveva appena chiesto: una `publish` di
+  un Live Update dal sottofondo seguita da una `remove` (o una `finish` senza esito) dal principale lasciava la notifica
+  orfana a schermo, e lo stesso per `post` e `cancel` dei messaggi. Ora un conto dei blocchi in coda fa accodare il
+  principale solo se c'è altro davanti (altrimenti resta immediato, e una chiamata dentro un blocco anche). Il KDoc di
+  `FluidLiveUpdateSink` dice cosa è garantito. Prove: `R37OnMainOrderTest`. (11) E-119: `EngineHttp.download` controlla
+  l'annullamento a ogni blocco (`ensureActive()` prima di ogni lettura): un download annullato smette al blocco dopo,
+  chiude la connessione, toglie il suo `.part` e non sostituisce più il file di destinazione; prima leggeva fino in fondo
+  e metteva il file scaricato al posto del vecchio, e solo dopo saliva l'annullamento. Un server che non manda più niente
+  si lascia solo al timeout di lettura (60 s). Prove: `R37DownloadCancelTest`. Quattro novità pubbliche
+  (`AiAssistError.ReasonSignatureMismatch`, `FluidNotify.isShowing`, `FluidFileTileDefaults`, il parametro
+  `contentPadding`), nessuna firma tolta.
+- R37 · E-109, E-111 — **Riaprire l'editor (e «Modifica» del visore) su una ricetta e il WebP con perdita in uscita** (E-109 e E-111 di Pampa Archive;
+  scheda `moduli/editor.md`). `rememberFluidImageEditorState` e `rememberFluidImageCropperState` hanno ora
+  `resume: FluidImageEdit? = null` (subito dopo `initial`): `initial = FluidImageEdit.Original` dice com'è la foto,
+  `resume` la ricetta della sessione di prima. L'editor si apre sulla ricetta, `hasChanges` resta riferito a `initial`
+  (quindi «Annulla» chiede conferma, e dopo «Ripristina originale» chiude senza domanda) e `resume` vale solo alla prima
+  composizione con quella sorgente: dopo una ricreazione vale lo stato salvato. La ricetta ripresa è esattamente quella
+  data (non riletta da un testo con 5 decimali, come prima capitava anche a `initial`: una ricetta di partenza con numeri
+  lunghi apriva con `hasChanges` già vero). `FluidImageExport.Format.webp(quality = 90)` scrive WebP **con perdita**
+  (`image/webp`, qualità 1..100, di serie 90; `WEBP_LOSSY` da Android 11; sotto, il vecchio `WEBP` con la qualità tenuta a 99, perché a
+  100 scrive senza perdita). `WebpLossless` resta com'è. Le firme di prima (`source, initial, previewMaxSide`) restano
+  visibili, pubbliche e non sintetiche, e le chiamate di prima si risolvono ancora su quelle: compatibili al sorgente e al
+  bytecode, nessuna rottura per le app. `fluidImageEditTool` di «Modifica» nel visore dei file ha `resume: (index: Int) ->
+  FluidImageEdit? = { null }` (dopo `initial`), **per pagina come `initial`**: il visore la chiama con l'indice della pagina
+  davanti, nello stesso momento in cui chiama `initial`; una foto con `null` si apre da `initial`, una con la sua ricetta
+  riparte da lì. La firma di prima di `fluidImageEditTool` resta visibile. Prove `R37EditorResumeTest`,
+  `R37EditToolResumeTest`, `R37WebpLossyTest` e `R37WebpLossyLegacyTest` (modulo `engine-editor`).
+- R37 · FW-15 (1, 2, 3, 7) — **La camera chiesta prima che la mappa ci sia, la rotazione spegnibile, il motivo
+  tipato dei fallimenti e la pressione lunga** (FW-15 di FluidWeather, per chi usa `FluidMapEngine.Surface` da solo;
+  scheda `moduli/map.md`, «La superficie da sola»). (1) Un `moveTo` o un `animateTo` chiesto fra il montaggio e il
+  collegamento di MapLibre (`getMapAsync`) andava solo allo stato: la mappa restava sulla camera iniziale e
+  `state.camera` andava al bersaglio (il volo in corsa) o tornava indietro (il salto). Ora `FluidMapState.attach` porta
+  alla mappa l'ultima camera chiesta prima che il motore dica la camera allo stato (di colpo, o continuando il volo in
+  corsa sulla mappa); senza richieste non si muove niente. Nuovo `FluidMapState.isAttached`, osservabile. (2) Nuovo
+  `FluidMapState.rotateGesturesEnabled` (di serie `true`, salvato con lo stato): falso spegne la rotazione con due dita
+  di MapLibre al collegamento e a ogni cambio, e nel disegno; vale anche per `FluidMap`. (3) Nuova superficie
+  `Surface(…, rasterLayers, onLoadFailed: ((FluidMapLoadFailure) -> Unit)?, onMapLongClick)`: `FluidMapLoadFailureKind`
+  `Style` (l'`onDidFailLoadingMap` di MapLibre, che parte solo per lo stile), `Tile` e `RasterLayer` (il suo
+  `OnTileActionListener` con `TileOperation.Error`, una volta per sorgente; un 404 è una tessera vuota e non si dice);
+  il messaggio è senza indirizzi completi né chiavi. `onStyleLoadFailed` di R36 resta e sente solo lo stile, come prima.
+  (7) `onMapLongClick` è il long click di MapLibre, col punto sotto il dito. Le firme di prima restano; un motore
+  dell'app scritto prima riceve la superficie nuova come quella di R36. `FluidSketchMapEngine.failTileLoad` per le
+  prove. Prove `R37MapCameraHandoffTest` e `R37MapFw15Test`. Nessuna rottura per le app.
+- R37 · ST-10, ST-11, ST-12, FW-13 — **Il «Ricomincia» che non resta appeso quando il server dice no, il codice di
+  recupero che lo accompagna, `PeopleChatSeals.close()` e `syncRemoteWipe()` che senza Store non dice più «da
+  riprovare»** (ST-10, ST-11 e ST-12 di Pampa Store, FW-13 di FluidWeather; schede `moduli/account-host.md`,
+  `moduli/persone.md` e `moduli/account.md`). **ST-10:** `CustodyService.reset` toglie il lavoro in sospeso quando il server rifiuta **per
+  sempre**: un 4xx che non sia `401`, `408`, `426`, `429`, `reauth_required` o `suspended`, e un `409` solo se porta un
+  motivo diverso da `pending_action` (per esempio `epoch_changed`, quando un altro dispositivo ruota la chiave nello
+  stesso momento, o `no_recovery_code`). L'errore esce com'era; prima il sospeso restava e bloccava `createRecoveryCode`
+  e `startEncryption` fino all'uscita dall'account. Il `202 waiting`, i 5xx, la rete, `reauth_required`, `401` e `429`
+  lasciano il sospeso, e la ripresa rimanda lo stesso corpo con la stessa chiave d'idempotenza. **ST-11:** nuova
+  `suspend fun CustodyService.reset(doors: List<DoorSecret>, code: RecoveryCode?)`, **senza valore di serie**: il
+  codice fra le porte si salva col lavoro in sospeso, e dopo un `202 waiting` o un riavvio `pendingRecoveryCode()` lo
+  ridà, senza un secondo `createRecoveryCode()` (che con un ripristino a metà si rifiuta). A ripristino riuscito non
+  resta niente in sospeso; alla ripresa vale il codice salvato; un codice che non è di nessuna porta è
+  `IllegalArgumentException` e non parte né si salva niente. La firma della R36, `reset(doors)`, resta **visibile** e
+  intera, e fa quello di prima. **ST-12:** nuovo `PeopleChatSeals.close()` (`engine-people`): azzera subito le chiavi dei
+  sigilli in memoria, senza aspettare il GC, e **non tocca il file** (`wipe()` resta l'uscita e lo cancella); una
+  derivazione partita prima non rimette la chiave, e l'istanza nuova sullo stesso file ritrova sigilli e chiavi.
+  **FW-13:** `PampaAccountClient.syncRemoteWipe()` (e `PampaAccount.syncRemoteWipe(context)`) rispondeva `Inconclusive`
+  anche con gli esiti **definitivi**, e un'app che apre il cancello d'avvio solo con uno stato confermato, se l'utente
+  disinstallava Pampa Store, restava su una schermata vuota a riprovare per sempre. Ora lo Store che non c'è (non
+  installato, tolto, o con un'altra firma) dà `Confirmed(AccountState.NoStore)`, e lo Store senza la capacità `state`
+  dà `Confirmed(AccountState.StoreTooOld("state"))`: senza Store, o con uno Store che non sa dirlo, non c'è nessuna
+  uscita nuova da confermare. **Con un'eccezione** (revisione): se lo Store aveva detto «uscita da remoto» **prima** di
+  sparire (o di essere reinstallato, o sostituito da uno che non dice nessuna uscita) e la pulizia non era finita (un
+  gestore di `onWiped` che lancia, l'app che muore a metà, nessun gestore ancora registrato), i dati da cancellare ci sono
+  ancora, e `Confirmed` aprirebbe il cancello d'avvio su di loro. **Com'è risolta:** l'uscita vista si salva in una chiave
+  durevole a parte, `exitPendingAt` (il tempo dell'uscita più nuova), scritta quando l'uscita si vede e **prima** di
+  sovrascrivere la copia dello stato, e tolta **solo** quando la pulizia è finita e registrata (`wipedHandledAt`); uno stato
+  nuovo dello Store, anche senza uscita, non la tocca. Finché c'è, `syncRemoteWipe()` risponde **`PendingWipe`** e **fa la
+  pulizia in sospeso** con i gestori di `onWiped`, qualunque sia lo Store di adesso (nessuno, troppo vecchio, uno nuovo senza
+  uscita, un altro account dentro): non aspetta lo Store, perché se l'utente non lo reinstalla non tornerebbe mai, e
+  l'app resterebbe sulla schermata vuota che FW-13 voleva togliere. Non chiede una nuova conferma: l'uscita l'ha
+  confermata lo Store vero quando l'ha detta (la chiave si scrive solo da una sua lettura, mai da un avviso). A pulizia
+  riuscita e registrata risponde `Confirmed` con lo stato di adesso; se un gestore lancia, `PendingWipe` e si riprova.
+  **Senza nessun gestore registrato resta `PendingWipe`**, come con un'uscita viva (la prima registrazione di `onWiped`
+  fa partire da sola la rilettura che la finisce): un'app che non registra mai un gestore ne registri uno, anche vuoto.
+  **Con un altro account già dentro**, i dati sincronizzati si cancellano lo stesso e poi si rifanno per il nuovo: i dati
+  di prima non restano per chi entra dopo. Questo **cambia una regola della R2** («un'uscita in ritardo non cancella il
+  nuovo account»): con la copia locale vera, un'uscita già vista e rimasta a metà si finisce anche se nel frattempo un
+  altro account è entrato. La prova `aDelayedRemoteExitCannotWipeTheNewAccount` passa ancora, ma solo perché ha una copia
+  locale finta che non ricorda niente: non vede questo caso; `PampaAccountClientFw13R37Test` sì. **Senza copia locale**
+  (`cache = null`: le prove dell'engine e quelle delle app con `ChatContractHarness`) non c'è niente di durevole, ma le
+  regole **non** sono quelle di prima: conta l'uscita vista all'ultima lettura con lo Store vivo (in memoria), e solo con lo Store che non
+  c'è o è troppo vecchio; lì `syncRemoteWipe()` dà `PendingWipe` invece di `Confirmed(NoStore)` o
+  `Confirmed(StoreTooOld)` (e la pulizia non si rifà), mentre una
+  lettura nuova senza uscita è `Confirmed` come prima. Le prove delle app con `cache = null` possono quindi cambiare
+  esito (scheda `moduli/account.md`, «Senza copia locale»). I guasti che passano restano
+  `Inconclusive` (`unavailable` del provider, una chiamata fallita con lo Store presente, `state` illeggibile), e
+  un'uscita da remoto ancora da pulire resta `PendingWipe`.
+  Dentro, `refreshStore()` non restituisce più `null` per tutto: distingue lo stato letto, l'esito definitivo e il
+  guasto. I KDoc di `Confirmed` e `Inconclusive` dicono cosa copre ciascuno. `refresh()` e gli stati pubblicati non
+  cambiano. ST-10, ST-11 e ST-12 sono solo aggiunte; FW-13 non cambia nessuna firma pubblica (compatibile al sorgente e
+  al bytecode), ma cambia un valore restituito:
+  - **BREAKING · FW-13** · senza Store `syncRemoteWipe()` dà `Confirmed(NoStore)`, non più `Inconclusive`: aggiorna il tuo `when`.
+    Fai: leggi `Confirmed(NoStore)` e `Confirmed(StoreTooOld)` dove prima leggevi `Inconclusive` come «lo Store non c'è»,
+    e aspetta con `PendingWipe` anche senza Store o con uno Store che non dice nessuna uscita, se ce n'è una vista e non
+    finita (la pulizia si fa da sola con i tuoi `onWiped`: registrane uno). Il cancello d'avvio si apre solo con `Confirmed`.
 - R36.1 · PN-05 — **Le schede che salvano e riprendono il loro ramo non chiudono più l'app** (PN-05 di Pampa Notes, P0;
   scheda `componenti/pagine.md`). Con la ricetta di Material per le schede (`popUpTo(partenza) { saveState = true }` e
   `restoreState = true`) la voce che `restoreState` ricrea è un oggetto nuovo con l'`id` di quella salvata. Se l'host la
@@ -35,7 +415,7 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   Transit, Pampa Notes, Pampa Sounds, ClasseViva Expressive, Fluidify e Pampa Mail, e la chiusura della sua revisione**
   (le voci «R36 · …» qui sotto, sopra F8.157). Le firme pubbliche toccate restano compatibili al sorgente (chiamate per
   nome, per posizione e con la lambda in coda) e al bytecode: dove una funzione ha un parametro nuovo, la firma della
-  R35 resta visibile e quella nuova si sceglie solo scrivendolo. Nessuna voce **BREAKING**.
+  R35 resta visibile e quella nuova si sceglie solo scrivendolo. Nessuna rottura per le app.
 - R36 · E-106 — **Il back della selezione è della pagina davanti** (E-106 di Pampa Archive; schede `componenti/toolbar.md`
   e `componenti/pagine-back-e-barra.md`). Una `FluidScreen` o una `FluidPageChrome` con `toolbar = { selection(…) }`
   coperta in `FluidNavHost`, o su una scheda non attiva di `FluidTabPages`, resta composta con la selezione aperta: il

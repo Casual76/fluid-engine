@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -97,6 +98,7 @@ class FluidSketchMapEngine(
     private set
 
   private val styleFailureListeners = ArrayList<(String) -> Boolean>()
+  private val tileFailureListeners = ArrayList<(String) -> Boolean>()
 
   /**
    * FW-02 · Fa come uno stile che non arriva: ogni mappa composta adesso con questo motore chiama il suo
@@ -111,6 +113,20 @@ class FluidSketchMapEngine(
     return told
   }
 
+  /**
+   * R37 · FW-15 · Fa come una tessera che non arriva, come la dice MapLibre (`TileOperation.Error`): di uno strato raster
+   * dell'app ([rasterLayerId], [FluidMapLoadFailureKind.RasterLayer]) o della mappa (null, [FluidMapLoadFailureKind.Tile]).
+   * Ogni mappa composta adesso con questo motore la dice al suo `onLoadFailed` (la superficie di R37) **una volta per
+   * sorgente** finche' lo stile non cambia, come MapLibre; uno strato che non e' nella lista non si dice, e la superficie
+   * di R36 col testo non la sente mai. Vero se almeno una mappa l'ha detta all'app. Dal thread principale.
+   */
+  fun failTileLoad(rasterLayerId: String? = null): Boolean {
+    val sourceId = rasterLayerId?.let { FluidMapRasterPrefix + it } ?: BaseLayer
+    var told = false
+    for (listener in tileFailureListeners.toList()) if (listener(sourceId)) told = true
+    return told
+  }
+
   @Composable
   override fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier) {
     Surface(state, style, dark, modifier, emptyList(), null)
@@ -120,6 +136,7 @@ class FluidSketchMapEngine(
   private inner class SketchStyleHolder {
     val session = FluidMapStyleSession<FluidSketchRasterStyle>(targetFor = { it }, isLoaded = { true }, onError = { rasterFailed(it) })
     var key: Pair<FluidMapStyle, Boolean>? = null
+    val tiles = FluidMapTileFailureGate()
   }
 
   /**
@@ -137,21 +154,74 @@ class FluidSketchMapEngine(
     rasterLayers: List<FluidMapRasterLayer>,
     onStyleLoadFailed: ((String) -> Unit)?,
   ) {
+    SketchSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, null, null)
+  }
+
+  /**
+   * R37 · FW-15 · Il disegno col motivo tipato ([failStyleLoad] e [failTileLoad] lo fanno arrivare a [onLoadFailed]) e
+   * con la pressione lunga: il dito fermo oltre il tempo della pressione lunga del sistema dice il punto sotto di lui a
+   * [onMapLongClick], e lasciato non fa anche un tocco. Senza [onMapLongClick] il dito fermo resta un tocco, come prima.
+   * Con [FluidMapState.rotateGesturesEnabled] falso due dita non girano la mappa.
+   */
+  @Composable
+  override fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+  ) {
+    SketchSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick)
+  }
+
+  @Composable
+  private fun SketchSurface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onStyleLoadFailed: ((String) -> Unit)?,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+  ) {
     val holder = remember { SketchStyleHolder() }
     val styleFailed = rememberUpdatedState(onStyleLoadFailed)
+    val loadFailed = rememberUpdatedState(onLoadFailed)
+    val longClick = rememberUpdatedState(onMapLongClick)
     DisposableEffect(this) {
       val listener: (String) -> Boolean = { reason ->
-        holder.session.styleFailed().also { fresh -> if (fresh) styleFailed.value?.invoke(reason) }
+        holder.session.styleFailed().also { fresh ->
+          if (fresh) {
+            styleFailed.value?.invoke(reason)
+            loadFailed.value?.invoke(FluidMapLoadFailure(FluidMapLoadFailureKind.Style, fluidMapLoadFailureMessage(reason)))
+          }
+        }
+      }
+      val tiles: (String) -> Boolean = { sourceId ->
+        val tell = loadFailed.value
+        val failure = if (tell != null) holder.tiles.failed(sourceId, holder.session.layers) else null
+        if (failure != null) tell?.invoke(failure)
+        failure != null
       }
       styleFailureListeners += listener
-      onDispose { styleFailureListeners -= listener }
+      tileFailureListeners += tiles
+      onDispose {
+        styleFailureListeners -= listener
+        tileFailureListeners -= tiles
+      }
     }
     SideEffect {
       val session = holder.session
       val key = style to dark
       val reload = holder.key != key
       // Lo stile nuovo parte prima della lista, cosi' arriva gia' con la lista di adesso (niente lavoro doppio).
-      if (reload) session.styleRequested()
+      if (reload) {
+        session.styleRequested()
+        holder.tiles.styleRequested()
+      }
       session.setLayers(rasterLayers)
       if (reload) {
         holder.key = key
@@ -162,6 +232,7 @@ class FluidSketchMapEngine(
     val colors = palette(dark)
     val scope = rememberCoroutineScope()
     val doubleTapMillis = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    val longPressMillis = LocalViewConfiguration.current.longPressTimeoutMillis
     val slop = LocalViewConfiguration.current.touchSlop
     // Il volo e' quello dello stato (questo motore non vola da se'): nessun conducente da collegare.
     Canvas(
@@ -184,15 +255,31 @@ class FluidSketchMapEngine(
             // Il tratto prima della soglia non si perde: superata la soglia la mappa raggiunge il dito, e il punto toccato
             // resta sotto il dito (come MapLibre).
             var pending = Offset.Zero
+            // R37 · FW-15: la pressione lunga, solo se qualcuno l'ascolta (senza, il dito fermo resta un tocco).
+            var longPressed = false
+            var lastUptime = down.uptimeMillis
             do {
-              val event = awaitPointerEvent()
+              val event: PointerEvent
+              if (longClick.value != null && !moved && !multi && !longPressed) {
+                val left = (down.uptimeMillis + longPressMillis - lastUptime).coerceAtLeast(0L)
+                val next = withTimeoutOrNull(left) { awaitPointerEvent() }
+                if (next == null) {
+                  longPressed = true
+                  state.projector()?.let { projector -> longClick.value?.invoke(projector.toGeo(down.position)) }
+                  continue
+                }
+                event = next
+              } else {
+                event = awaitPointerEvent()
+              }
+              event.changes.firstOrNull()?.let { lastUptime = it.uptimeMillis }
               val pressed = event.changes.count { it.pressed }
               if (pressed == 0) break
               pointers = max(pointers, pressed)
               if (pressed > 1) multi = true
               var pan = event.calculatePan()
               val zoom = event.calculateZoom()
-              val rotation = event.calculateRotation()
+              val rotation = if (state.rotateGesturesEnabled) event.calculateRotation() else 0f
               travelled += pan.getDistance()
               if (!moved) pending += pan
               if (!moved && (travelled > slop || abs(zoom - 1f) > 0.02f || abs(rotation) > 2f)) {
@@ -215,6 +302,7 @@ class FluidSketchMapEngine(
               }
               event.changes.firstOrNull { it.id == down.id && it.pressed }?.let { tracker.addPosition(it.uptimeMillis, it.position) }
             } while (true)
+            if (!moved && longPressed) return@awaitEachGesture
             if (!moved) {
               // Un tocco: il secondo entro il doppio tocco avvicina attorno al dito, il primo dice il punto alla mappa.
               val now = down.uptimeMillis

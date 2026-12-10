@@ -40,7 +40,10 @@ data class FluidViewerFileActions(
   val move: (() -> Unit)? = null,
   val duplicate: (() -> Unit)? = null,
   val delete: (() -> Unit)? = null,
-  /** Le voci dell'app che non hanno un posto qui sopra («Salva in Download», «Converti in…»), dopo [rename]. */
+  /**
+   * Le voci dell'app che non hanno un posto qui sopra («Salva in Download», «Converti in…»), dopo [rename]. Una voce con
+   * [FluidViewerInfoAction.icon] mostra la sua icona nel menu come le altre voci (R37 · E-115); senza, resta com'e'.
+   */
   val more: List<FluidViewerInfoAction> = emptyList(),
   /**
    * F8.27 · Il file come oggetto da condividere: nel foglio del visore il tasto in alto a destra apre con lui il foglio di
@@ -62,7 +65,8 @@ data class FluidViewerFileActions(
 /** Che cosa fa una voce del menu del file: l'ordine dei gruppi e le prove lo leggono da qui. */
 internal enum class ViewerFileItem { Duplicate, Move, Rename, More, Share, OpenWith, Copy, Print, Extra, Info, Delete }
 
-internal class ViewerFileEntry(val item: ViewerFileItem, val label: String, val run: () -> Unit)
+/** [icon] e' quella che l'app ha dato alla sua voce (R37 · E-115); le voci dell'engine hanno la loro, da [ViewerFileItem.icon]. */
+internal class ViewerFileEntry(val item: ViewerFileItem, val label: String, val run: () -> Unit, val icon: ImageVector? = null)
 
 /**
  * Le voci del menu del file, nell'ordine e nei gruppi del menu del titolo di un documento in iOS (UIDocument, iOS 17:
@@ -82,20 +86,20 @@ internal fun viewerFileMenuEntries(
   dockLabels: Set<String>,
   strings: FluidViewerStrings,
 ): List<ViewerFileEntry> = buildList {
-  fun put(item: ViewerFileItem, label: String, run: (() -> Unit)?) {
-    if (run != null && none { it.label == label }) add(ViewerFileEntry(item, label, run))
+  fun put(item: ViewerFileItem, label: String, run: (() -> Unit)?, icon: ImageVector? = null) {
+    if (run != null && none { it.label == label }) add(ViewerFileEntry(item, label, run, icon))
   }
   val app = actions ?: FluidViewerFileActions()
   put(ViewerFileItem.Duplicate, strings.duplicate, app.duplicate)
   put(ViewerFileItem.Move, strings.move, app.move)
   put(ViewerFileItem.Rename, strings.rename, app.rename)
-  app.more.forEach { put(ViewerFileItem.More, it.label, it.onClick) }
+  app.more.forEach { put(ViewerFileItem.More, it.label, it.onClick, it.icon) }
   put(ViewerFileItem.Share, strings.share, app.share ?: legacy.firstOrNull { it.label == strings.share }?.onClick)
   put(ViewerFileItem.OpenWith, strings.openWith, app.openWith ?: legacy.firstOrNull { it.label == strings.openWith }?.onClick)
   put(ViewerFileItem.Copy, strings.copyFile, app.copy)
   put(ViewerFileItem.Print, strings.print, app.print ?: print)
   legacy.filter { it.label != strings.share && it.label != strings.openWith && it.label !in dockLabels }
-    .forEach { put(ViewerFileItem.Extra, it.label, it.onClick) }
+    .forEach { put(ViewerFileItem.Extra, it.label, it.onClick, it.icon) }
   put(ViewerFileItem.Info, strings.info, onInfo)
   put(ViewerFileItem.Delete, strings.delete, app.delete)
 }
@@ -125,7 +129,8 @@ private fun ViewerFileItem.icon(): ImageVector? = when (this) {
 internal fun List<ViewerFileEntry>.toContextActions(run: (() -> Unit) -> Unit): List<FluidContextAction> =
   mapIndexed { index, entry ->
     val section = index > 0 && this[index - 1].item.group() != entry.item.group()
-    FluidContextAction(entry.label, icon = entry.item.icon(), destructive = entry.item == ViewerFileItem.Delete,
+    // Le voci dell'engine hanno la loro icona; quelle dell'app (More, Extra) quella che l'app ha dato, o nessuna.
+    FluidContextAction(entry.label, icon = entry.item.icon() ?: entry.icon, destructive = entry.item == ViewerFileItem.Delete,
       startsSection = section) { run(entry.run) }
   }
 

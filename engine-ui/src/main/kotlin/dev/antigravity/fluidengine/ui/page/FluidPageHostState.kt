@@ -248,6 +248,23 @@ class FluidPageHostState internal constructor() {
   internal var backHandler: NavigationEventHandler<*>? = null
 
   /**
+   * R37 · E-108 · Se l'host è davanti: il `LocalFluidRouteFront` di chi lo contiene (la scheda scelta di `FluidTabPages`,
+   * la pagina in cima di un altro host). Fuori davanti il gestore del back è spento anche con delle pagine aperte.
+   */
+  internal var routeFront = true
+
+  /** R37 · E-108 · Chi vuole sapere se l'host, davanti, ha una pagina da togliere: la chrome della finestra. */
+  internal var backHolder: ((Boolean) -> Unit)? = null
+
+  /** R37 · E-108 · Il gestore del back è acceso solo davanti e con una pagina da togliere; lo sa anche la chrome. */
+  internal fun refreshBackEnabled() {
+    val handler = backHandler
+    val enabled = routeFront && stackSize > 1
+    handler?.isBackEnabled = enabled
+    backHolder?.invoke(enabled && handler != null)
+  }
+
+  /**
    * Manda al dispatcher del back un "indietro" completato, quello che il sistema manda a fine gesto
    * e il tasto di navigazione manda subito: lo risponde il gestore abilitato registrato per ultimo.
    * Se e' quello dell'host ([FluidPageBackHandler.onBackCompleted], poi [requestBack]) la pagina esce;

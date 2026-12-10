@@ -95,6 +95,31 @@ Il rilascio col dito, oltre la soglia, manda al dispatcher di navigationevent lo
 - **sotto la soglia nessun gestore gira**: e' un gesto annullato;
 - un gestore che toglie la pagina da se' (un «salva e chiude») la fa uscire con la pila accorciata una volta sola: la molla riprende da dove era arrivata;
 - un gestore **registrato prima dell'host** (piu' in alto nell'albero, composto prima) sta sotto di lui e il dito toglie la pagina lo stesso;
+- **l'host risponde solo davanti** (4.0, R37 · E-108, richiesta di Pampa Archive): il suo gestore è acceso solo con l'host
+  davanti (`LocalFluidRouteFront` di chi lo contiene) **e** una pagina da togliere. Dentro `FluidTabPages` (e
+  `FluidAdaptiveNavigation` con un `FluidNavHost` per scheda) ogni scheda nascosta resta composta con la sua pila: fino alla R36
+  il suo host restava acceso e, se registrato dopo quello della scheda davanti, si prendeva il suo Indietro (in Sfoglia
+  `/Download`, in Cerca un risultato: Indietro su Sfoglia chiudeva il risultato invisibile). Il gestore segue il «davanti»
+  anche quando la pila non cambia (un cambio di scheda). Vale anche per un host dentro una pagina coperta;
+- **l'ordine al ritorno davanti** (R37 · E-108): una scheda che torna davanti con una pagina aperta passa prima della chrome. Il
+  «torna alla scheda di prima» della ricerca (il tondo della tab bar, il campo in cima alla pagina di
+  `FluidAdaptiveNavigation`) nasce quando si sceglie la ricerca, quindi **dopo** l'host e le pagine della scheda, e vinceva:
+  il primo Indietro cambiava scheda invece di chiudere la pagina. Ora la chrome si fa da parte finché un host davanti ha una
+  pagina da togliere (l'host lo dice alla chrome della finestra, `LocalFluidChromeController`): l'ordine è i gestori della
+  pagina, poi il suo host, poi la chrome. **Contano solo gli host sotto la chrome** (dentro le pagine delle schede), non quelli
+  che la contengono (revisione della R37): un `FluidNavHost` di radice con la pagina delle schede in cima e una pagina sotto
+  (`[benvenuto, principale]`, o la pila sintetica di un deep link) ha una pagina da togliere **sotto** la chrome, e la prima
+  R37 lo contava: il «torna alla scheda di prima» restava spento e Indietro su Cerca chiudeva la pagina di radice. Ora Cerca
+  torna alla scheda di prima, come nella R36, e da una scheda alla sua radice Indietro è dell'host di radice (prova
+  `R37E108RootHostSearchBackTest`, sample: la tab bar a DSL, la navigazione adattiva sul telefono e sul tablet). L'ordine
+  dentro la scheda non cambia: `BackHandler`/`FluidBackHandler` di
+  androidx 1.13 tengono il loro posto nella fila anche quando il ciclo di vita si ferma e riparte (si spengono e si
+  riaccendono, non rientrano in cima), e l'host, registrato prima delle sue pagine, resta sotto di loro;
+- **i gestori dentro una scheda nascosta non rispondono**: i `BackHandler`/`FluidBackHandler` sono accesi solo col ciclo di vita
+  a STARTED (la selezione si registra solo allora), e in una scheda nascosta (e in una pagina coperta a riposo) è fermo a
+  CREATED; quelli che dipendono anche dal
+  «davanti» (la selezione dalla R36, gli editor delle foto e del disegno e i passi dell'accoglienza dalla R37) si spengono anche
+  dove il ciclo di vita resta acceso ma la rotta non è davanti (un pannello affiancato non scelto, una pagina in movimento);
 - **smontare un `FluidNavHost` non fa cadere l'app** (4.0, F8.67, richiesta M-75 di Pampa Mail). I gestori delle pagine stanno in un
   ramo del dispatcher dell'host; `NavigationEventDispatcher.dispose` di androidx.navigationevent 1.0.0 cade
   (`ConcurrentModificationException`) se il ramo si chiude con due o più gestori ancora dentro, e i gestori composti in

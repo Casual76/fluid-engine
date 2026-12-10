@@ -407,4 +407,5 @@
     <string name="fluid_label_sidebar_expanded">Expanded</string>
     <string name="fluid_label_sidebar_collapsed">Collapsed</string>
     <string name="fluid_label_close_sidebar">Close sidebar</string>
+    <string name="fluid_label_licenses_sources">Source code</string>
 </resources>

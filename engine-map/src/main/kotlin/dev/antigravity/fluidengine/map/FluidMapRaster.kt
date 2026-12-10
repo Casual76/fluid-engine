@@ -153,7 +153,8 @@ private fun fluidMapRasterAuthorityValid(rest: String): Boolean {
   } else {
     val colon = authority.lastIndexOf(':')
     val host = if (colon < 0) authority else authority.substring(0, colon)
-    if (host.isEmpty()) return false
+    // R37 · Un host senza parentesi non ha «:» (gli IPv6 stanno fra parentesi quadre): «host::80» e «a:b:80» non passano.
+    if (host.isEmpty() || ':' in host) return false
     port = if (colon < 0) null else authority.substring(colon + 1)
   }
   if (port == null) return true

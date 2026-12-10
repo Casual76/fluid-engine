@@ -11,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineBuild
@@ -30,6 +33,10 @@ import java.util.Locale
  * Since 3.0 one entry is not like the others: LibrePods is **GPL-3.0 and its code is in the engine**
  * (the buttons, see LICENSES/LibrePods.md), so an app that ships the engine is distributed under
  * GPL-3.0. The list is where the app says so.
+ *
+ * R37 · E-114: [sourceUrl] is where the **source code** is, for a work whose licence asks that it be offered (GPL-3.0,
+ * GPL-2.0-only): the list shows it as a «Sorgenti» link ([FluidLabels.licensesSources]) beside the row's own link, [url].
+ * Null (the default): no link, the row is as it always was.
  */
 @Immutable
 data class FluidLicense(
@@ -39,7 +46,25 @@ data class FluidLicense(
   val url: String,
   /** One line on what it actually does in the app, so the list is readable and not just legal. */
   val role: String,
-)
+  /** R37 · E-114 · Where the source code of this work is, or null. Shown as the «Sorgenti» link. */
+  val sourceUrl: String? = null,
+) {
+  // R37 · E-114: `sourceUrl` e' l'ultimo campo, quindi i `componentN` di prima restano dove erano. Il costruttore a cinque
+  // campi e `copy` della R36 restano sul JVM per i binari gia' compilati; nascosti al sorgente con
+  // `DeprecationLevel.HIDDEN`, che vede solo il costruttore e la `copy` con `sourceUrl`.
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa il costruttore con sourceUrl", level = DeprecationLevel.HIDDEN)
+  constructor(name: String, author: String, licence: String, url: String, role: String) :
+    this(name, author, licence, url, role, null)
+
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa copy con sourceUrl", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    name: String = this.name,
+    author: String = this.author,
+    licence: String = this.licence,
+    url: String = this.url,
+    role: String = this.role,
+  ): FluidLicense = FluidLicense(name, author, licence, url, role, sourceUrl)
+}
 
 /**
  * Everything `engine-ui` carries that somebody else wrote.
@@ -126,25 +151,51 @@ val FluidEngineLicenses: List<FluidLicense> = listOf(
  *
  * @param glass il gruppo di vetro, su una pagina con un canvas ambientale, come `FluidListGroup(glass)`
  *   (3.0.1): era l'unico gruppo opaco di una pagina «informazioni» tutta di vetro.
+ * @param key R37 · E-114 · il prefisso delle chiavi delle tre voci della sezione (`<key>-header`, `<key>-body`,
+ *   `<key>-footnote`). Di serie `fluid-licences`, cioe' le chiavi di sempre. **Due sezioni nella stessa `LazyColumn`**
+ *   (le licenze dell'engine e quelle dei programmi dell'app, o due gruppi di programmi) vogliono due chiavi diverse:
+ *   con la stessa Compose lancia «Key … was already used».
  */
 fun LazyListScope.fluidLicensesSection(
   title: String = LicenseTextFromResources,
   footnote: String? = LicenseTextFromResources,
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
+  key: String = FluidLicensesDefaultKey,
 ) {
-  item(key = "fluid-licences-header") {
+  val keys = fluidLicensesItemKeys(key)
+  item(key = keys[0]) {
     FluidSectionHeader(title = if (title === LicenseTextFromResources) LocalFluidLabels.current.licensesTitle else title)
   }
-  item(key = "fluid-licences-body") {
+  item(key = keys[1]) {
     FluidLicenseGroup(licences = licences, glass = glass)
   }
   if (footnote != null) {
-    item(key = "fluid-licences-footnote") {
+    item(key = keys[2]) {
       FluidSectionFootnote(text = if (footnote === LicenseTextFromResources) fluidLicensesFootnote(LocalFluidLabels.current) else footnote)
     }
   }
 }
+
+// La firma della R36, per i binari gia' compilati (con il suo ponte dei valori di serie): senza `key`, quindi con le
+// chiavi di sempre. Nascosta al sorgente: chi compila vede solo quella con `key`.
+@Deprecated("La firma della R36, per i binari gia' compilati: usa quella con key", level = DeprecationLevel.HIDDEN)
+fun LazyListScope.fluidLicensesSection(
+  title: String = LicenseTextFromResources,
+  footnote: String? = LicenseTextFromResources,
+  licences: List<FluidLicense> = FluidEngineLicenses,
+  glass: Boolean = false,
+) = fluidLicensesSection(title, footnote, licences, glass, FluidLicensesDefaultKey)
+
+/** R37 · E-114 · Il prefisso di serie delle chiavi di una sezione: quello che le chiavi avevano prima del parametro `key`. */
+private const val FluidLicensesDefaultKey = "fluid-licences"
+
+/**
+ * R37 · E-114 · Le chiavi delle tre voci di una sezione di licenze (intestazione, corpo, nota) per il prefisso [key]. Pura:
+ * di serie sono `fluid-licences-header`, `fluid-licences-body` e `fluid-licences-footnote`.
+ */
+internal fun fluidLicensesItemKeys(key: String = FluidLicensesDefaultKey): List<String> =
+  listOf("$key-header", "$key-body", "$key-footnote")
 
 // Distingue un argomento omesso anche da un testo esplicito identico a quello di serie.
 private val LicenseTextFromResources = String(charArrayOf())
@@ -162,12 +213,28 @@ fun FluidLicenseGroup(
   glass: Boolean = false,
 ) {
   val uriHandler = LocalUriHandler.current
+  val sourcesWord = LocalFluidLabels.current.licensesSources
   FluidListGroup(modifier = modifier, glass = glass) {
     licences.forEachIndexed { index, licence ->
       if (index > 0) FluidListDivider()
+      val sourceUrl = licence.sourceUrl
       FluidListRow(
         title = licence.name,
         subtitle = "${licence.author} · ${licence.licence}",
+        // R37 · E-114: i sorgenti, un tasto di testo accanto alla freccia della riga, che apre il link della licenza.
+        // Il nome per TalkBack dice di quale opera sono («Sorgenti, LibrePods»): due tasti uguali non si distinguono.
+        badge = sourceUrl?.let { source ->
+          {
+            FluidButton(
+              text = sourcesWord,
+              onClick = { uriHandler.openUri(source) },
+              modifier = Modifier.semantics { contentDescription = "$sourcesWord, ${licence.name}" },
+              style = FluidButtonStyle.Plain,
+              size = FluidButtonSize.Small,
+              grip = FluidPressGrip.YieldsToScroll,
+            )
+          }
+        },
         // Nessun "Apri" scritto: la riga ha gia' il chevron, e una riga di lista che dice due volte
         // la stessa cosa e' la cosa piu' facile da aggiungere e la piu' difficile da giustificare.
         onClick = { uriHandler.openUri(licence.url) },
@@ -187,6 +254,8 @@ fun FluidLicenseDetails(
   licences: List<FluidLicense> = FluidEngineLicenses,
   modifier: Modifier = Modifier,
 ) {
+  val uriHandler = LocalUriHandler.current
+  val sourcesWord = LocalFluidLabels.current.licensesSources
   Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -209,6 +278,19 @@ fun FluidLicenseDetails(
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // R37 · E-114: i sorgenti, come testo di accento sotto la riga dell'autore e della licenza.
+        licence.sourceUrl?.let { source ->
+          Text(
+            text = sourcesWord,
+            modifier = Modifier
+              .fluidPressable(onClick = { uriHandler.openUri(source) }, role = Role.Button, pressedScale = 1f)
+              .semantics { contentDescription = "$sourcesWord, ${licence.name}" }
+              .padding(vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
       }
     }
   }

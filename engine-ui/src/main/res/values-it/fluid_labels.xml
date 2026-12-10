@@ -407,4 +407,5 @@
     <string name="fluid_label_sidebar_expanded">Aperta</string>
     <string name="fluid_label_sidebar_collapsed">Ripiegata</string>
     <string name="fluid_label_close_sidebar">Chiudi la barra laterale</string>
+    <string name="fluid_label_licenses_sources">Sorgenti</string>
 </resources>

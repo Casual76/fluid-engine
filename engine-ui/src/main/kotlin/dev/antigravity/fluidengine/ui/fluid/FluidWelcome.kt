@@ -86,6 +86,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.icons.Shield
 import dev.antigravity.fluidengine.ui.fluid.icons.Star
 import dev.antigravity.fluidengine.ui.fluid.icons.Sync
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -566,6 +567,14 @@ fun FluidWelcomeContent(
   LaunchedEffect(reachable) {
     if (reachable < pageLimit.intValue && pager.currentPage >= reachable) pager.animateScrollToPage(reachable - 1)
     pageLimit.intValue = reachable
+  }
+  // R37 · PN-04 (Pampa Notes): Indietro torna al passo di prima; dal primo passa a chi sta sotto (il foglio tenuto, la
+  // pagina, l'attività). Solo davanti (`LocalFluidRouteFront`), come ogni gestore dell'engine. Si guarda il passo verso cui
+  // si va: due Indietro di fila tornano di due passi, e uno durante il ritorno al primo passa oltre.
+  val front by LocalFluidRouteFront.current
+  FluidBackHandler(enabled = front && pages.size > 1 && pager.targetPage > 0) {
+    val target = (pager.targetPage - 1).coerceAtLeast(0)
+    coroutines.launch { pager.animateScrollToPage(target) }
   }
   val largeText = LocalDensity.current.fontScale >= FluidWelcomeDefaults.LargeTextScale
   val privacyInBody = largeText && privacyNote != null

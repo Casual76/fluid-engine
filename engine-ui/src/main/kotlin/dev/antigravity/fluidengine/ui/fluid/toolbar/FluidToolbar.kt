@@ -72,6 +72,7 @@ import dev.antigravity.fluidengine.ui.fluid.glassContentSigmaPx
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassQualifiedId
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassSoftMaterialize
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassCenterMaterialize
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassNested
 import dev.antigravity.fluidengine.ui.fluid.currentFluidGlassContainer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -632,7 +633,10 @@ class FluidToolbarScope internal constructor() {
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = FluidToolbarRole.Text, placement = placement, priority = priority, onClick = null,
-      width = FluidMetrics.GlassButtonLens, custom = { FluidSyncIndicator(status) }, overflow = inOverflow,
+      // M-147: il disco tinto dell'indicatore sta **dentro** il vetro dell'elemento (annidato) e viaggia col suo contenuto;
+      // prima era un pezzo del piano accanto a quello dell'elemento, con un viaggio suo (chiudendo una mail accanto alla
+      // lista, il disco vuoto fra il campo e l'avatar di Pampa Mail).
+      width = FluidMetrics.GlassButtonLens, custom = { FluidGlassNested { FluidSyncIndicator(status) } }, overflow = inOverflow,
       sync = FluidToolbarSync(status, onRetry),
     )
   }

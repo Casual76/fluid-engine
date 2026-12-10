@@ -629,6 +629,25 @@ class FluidToolbarModelTest {
     assertEquals(FluidToolbarElementChange.Dematerialize, lens.leaving("a").change)
   }
 
+  @Test fun `M-147 - il fissato in fondo di una barra che si stringe di colpo resta lo stesso vetro`() {
+    // La barra della lista di Mail accanto alla mail: da 1180 a 430 dp in un passo (movimento ridotto, fotogramma lungo).
+    val avatar = icon("account").copy(placement = FluidToolbarPlacement.PinnedTrailing)
+    val wide = state(text("sync", width = 46f), avatar, width = 1180f)
+    val narrow = state(text("sync", width = 46f), avatar, width = 430f)
+    for ((from, to) in listOf(wide to narrow, narrow to wide)) {
+      val diff = diffFluidToolbar(from, to, motion = FluidToolbarMotion.Reduced)
+      assertEquals(FluidToolbarElementChange.Matched, diff.at("account").change)
+      assertEquals(FluidToolbarElementChange.Matched, diff.at("sync").change)
+      assertTrue(diff.elements.none { it.to == null })
+    }
+    // Nella stessa barra un salto lungo resta un'uscita e una nascita per lente, come prima.
+    val lead = FluidToolbarPlacement.Leading
+    val before = state(text("wide", width = 300f).copy(placement = lead), icon("x", placement = lead))
+    val after = state(icon("x", placement = lead))
+    assertTrue(before.element("x")!!.leftDp - after.element("x")!!.leftDp > 100f)
+    assertEquals(FluidToolbarElementChange.Materialize, diffFluidToolbar(before, after).at("x").change)
+  }
+
   @Test fun `movimento ridotto spegne forme e scambia contenuto senza sfocatura`() {
     val diff = diffFluidToolbar(state(icon("a")), state(icon("a", "b")), motion = FluidToolbarMotion.Reduced)
     assertContent(diff, "a", FluidToolbarContentChange.Crossfade)

@@ -106,7 +106,8 @@ class PampaAccountClientR2Test {
     try {
       val isolated = PampaAccount.client(android.content.ContextWrapper(null)) { true }
       assertEquals(AccountState.NoStore, isolated.refresh())
-      assertEquals(RemoteWipeSyncResult.Inconclusive, isolated.syncRemoteWipe())
+      // R37 · FW-13 · Senza Store (qui non c'è modo di parlargli) l'esito è definitivo, non «da riprovare».
+      assertEquals(RemoteWipeSyncResult.Confirmed(AccountState.NoStore), isolated.syncRemoteWipe())
       assertEquals(null, isolated.chatRequestIntent())
     } finally {
       PampaAccount.configure(AccountClientConfig())

@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid.viewer
 
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -127,6 +128,53 @@ fun FluidFileViewer(
   fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
   overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
+) = FluidFileViewerFrame(count, initial, content, toolbar, tools, info, onBack, modifier, onPageChange, strings, fileActions,
+  renderContent, rememberFluidViewerToolState(), appTool = false, overlay)
+
+/**
+ * R37 · E-107 · Il visore con lo strumento in mano all'app: [toolState] ([rememberFluidViewerToolState]) dice quale
+ * strumento è aperto, lo apre ([FluidViewerToolState.select]) e lo chiude ([FluidViewerToolState.close]) senza mandare un
+ * Indietro al dispatcher, e riceve l'avviso delle chiusure che l'app non ha chiesto (`onToolDismissed`), comprese quelle
+ * forzate. Gli altri parametri come nella firma senza [toolState]; il veto alla chiusura sta sullo strumento
+ * ([FluidViewerToolsScope.tool] con `onCloseRequest`).
+ */
+@Composable
+fun FluidFileViewer(
+  count: Int,
+  initial: Int = LocalViewerRoute.current?.initial ?: 0,
+  content: (index: Int) -> FluidViewerContent,
+  toolbar: FluidToolbarScope.(index: Int) -> Unit = {},
+  tools: FluidViewerToolsScope.() -> Unit = {},
+  info: (@Composable (index: Int) -> Unit)? = null,
+  onBack: () -> Unit = viewerBackAction(),
+  modifier: Modifier = Modifier,
+  onPageChange: (Int) -> Unit = {},
+  strings: FluidViewerStrings = LocalFluidLabels.current.viewer.frame,
+  fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
+  renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
+  toolState: FluidViewerToolState,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
+) = FluidFileViewerFrame(count, initial, content, toolbar, tools, info, onBack, modifier, onPageChange, strings, fileActions,
+  renderContent, toolState, appTool = true, overlay)
+
+@Composable
+private fun FluidFileViewerFrame(
+  count: Int,
+  initial: Int,
+  content: (index: Int) -> FluidViewerContent,
+  toolbar: FluidToolbarScope.(index: Int) -> Unit,
+  tools: FluidViewerToolsScope.() -> Unit,
+  info: (@Composable (index: Int) -> Unit)?,
+  onBack: () -> Unit,
+  modifier: Modifier,
+  onPageChange: (Int) -> Unit,
+  strings: FluidViewerStrings,
+  fileActions: @Composable (index: Int) -> FluidViewerFileActions?,
+  renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit,
+  toolState: FluidViewerToolState,
+  /** Revisione della R37: lo strumento è in mano all'app (`toolState` passato) e non nella forma della R36. */
+  appTool: Boolean,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit,
 ) {
   require(count >= 0)
   val route = LocalViewerRoute.current
@@ -146,13 +194,62 @@ fun FluidFileViewer(
   }
   var chromeVisible by rememberSaveable { mutableStateOf(true) }
   var infoOpen by rememberSaveable { mutableStateOf(false) }
-  var selected by rememberSaveable { mutableStateOf<String?>(null) }
+  // R37 · E-107, revisione (terzo giro): la selezione è **di un visore**. Questo visore ha un'identità sua, salvata con lui
+  // (`rememberSaveable`): la ritrova quando torna (la sua pagina scoperta, `restoreState`, una rotazione) e la perde con
+  // la sua pagina tolta o il visore tolto dall'app. Una selezione di un altro visore è scaduta: qui non si vede (nemmeno
+  // nel primo fotogramma), e dopo la composizione si svuota con l'avviso `Forced`, in ritardo, una volta.
+  val viewerId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+  // Quarto giro: un visore composto in anticipo (la pagina preparata di un host, `precomposePage`, fuori dal disegno) non
+  // è in scena: non prende la selezione, non la fa scadere e non mostra lo strumento. Decide quando è promosso.
+  val preparing = LocalFluidPagePreparing.current
+  val expired = toolState.selected != null && toolState.owner.let { it != null && it != viewerId }
+  val selected = if (expired || preparing) null else toolState.selected
+  SideEffect {
+    val owner = toolState.owner
+    when {
+      preparing || toolState.selected == null -> Unit
+      owner != null && owner != viewerId -> toolState.dismiss(FluidViewerToolCloseReason.Forced)
+      // Aperta dall'app senza un visore in scena: è del primo visore che la mostra.
+      owner == null -> toolState.owner = viewerId
+    }
+  }
   val available = FluidViewerToolsScope().apply(tools).items
-  val tool = available.firstOrNull { it.id == selected }?.takeIf { count > 0 }
+  val offered = available.firstOrNull { it.id == selected }
+  val tool = offered?.takeIf { count > 0 }
   val hasInfo = count > 0
-  LaunchedEffect(hasInfo, tool?.id) {
+  // R37 · E-107: lo strumento è del file su cui si è aperto. Con la lista che arriva dopo (un deep link, la ricreazione)
+  // il file si fissa quando c'è.
+  SideEffect { if (selected != null && toolState.openedAt < 0 && count > 0) toolState.openedAt = index }
+  LaunchedEffect(hasInfo, selected, offered != null, count, index) {
     if (!hasInfo) infoOpen = false
-    if (count > 0 && tool == null) selected = null
+    // R37 · E-107: i casi forzati chiudono lo strumento anche col veto, e l'app riceve l'avviso: la lista vuota, il file
+    // sotto lo strumento sparito (il visore è passato a un altro file: un file tolto prima di lui non si vede, e l'app lo
+    // chiude con `close()`), lo strumento che l'app non offre più. Una lista ancora vuota prima di aprire niente no.
+    // Revisione della R37: il visore senza `toolState` (la forma della R36) fa come nella R36: chiude solo lo strumento
+    // non più offerto; sul file sparito lo strumento resta aperto sul file che va al suo posto, e la lista vuota lo
+    // nasconde senza chiuderlo (torna con i file). La R37 lo chiudeva anche lì, in app che non avevano cambiato niente.
+    val opened = toolState.openedAt
+    val forced = selected != null && when {
+      !appTool -> count > 0 && offered == null
+      count == 0 -> opened >= 0
+      else -> offered == null || (opened >= 0 && index != opened)
+    }
+    if (forced) toolState.dismiss(FluidViewerToolCloseReason.Forced)
+  }
+  // R37 · E-107, revisione (terzo giro): il visore che **esce** dalla composizione non avvisa e la selezione resta (coperto
+  // da altre pagine, la sua pagina tolta, il foglio chiuso, la scheda cambiata con `saveState`, l'attività rifatta): se
+  // torna, lo strumento si riapre come nella R36; se al suo posto compone un altro visore, la trova scaduta (qui sopra).
+  // L'unica uscita che avvisa è l'attività che **finisce** davvero col visore in composizione. Il primo e il secondo giro
+  // decidevano «per sempre» dopo l'uscita, con le attese sulle pagine parcheggiate degli host: un avviso doppio, uno dopo
+  // `close()`, uno perso con una rotazione o un host annidato rifatto.
+  val activity = LocalActivity.current
+  DisposableEffect(toolState, viewerId, preparing) {
+    if (!preparing) toolState.viewer = viewerId
+    onDispose {
+      if (toolState.viewer == viewerId) toolState.viewer = null
+      val mine = toolState.owner.let { it == null || it == viewerId }
+      if (appTool && !preparing && mine && activity?.isFinishing == true) toolState.dismiss(FluidViewerToolCloseReason.Forced)
+    }
   }
   val openInfo = { if (hasInfo) infoOpen = true }
   val toggle = { chromeVisible = !chromeVisible }
@@ -165,10 +262,19 @@ fun FluidFileViewer(
   // F8.27: dentro il foglio (il modo di serie per aprire un file) la X e il back, finiti pannello e strumento, chiudono il
   // foglio con la sua uscita; l'app lo sa a uscita finita.
   val sheet = LocalViewerSheet.current
+  // R37 · E-107: «Fine» e Indietro chiedono allo strumento se può chiudersi (`onCloseRequest`); con «Fine» il salvataggio
+  // (`onDone`) parte solo col sì. Col no lo strumento resta com'è.
+  val closeTool: (FluidViewerToolCloseReason) -> Unit = { reason ->
+    val open = tool
+    if (open != null && open.onCloseRequest?.invoke(index, reason) != false) {
+      if (reason == FluidViewerToolCloseReason.Done) open.onDone?.invoke(index)
+      toolState.dismiss(reason)
+    }
+  }
   val goBack = {
     when {
       infoOpen -> infoOpen = false
-      tool != null -> selected = null
+      tool != null -> closeTool(FluidViewerToolCloseReason.Back)
       sheet != null -> sheet.close()
       else -> onBack()
     }
@@ -397,7 +503,8 @@ fun FluidFileViewer(
       BlackMediaAppearance(photo) {
         CompositionLocalProvider(LocalFluidBarShadeSink provides barShade) {
         ViewerChrome(index, count, ink, chromeVisible, backdrop, toolbar, available, tool,
-        select = { selected = it }, onBack = goBack, onInfo = openInfo.takeIf { hasInfo }, strings = strings,
+        select = { id -> if (id == null) closeTool(FluidViewerToolCloseReason.Done) else toolState.select(id) },
+        onBack = goBack, onInfo = openInfo.takeIf { hasInfo }, strings = strings,
           preset = presetBar.of(index), width = maxWidth, fileName = suppliedInfo?.file?.name,
           documentRoute = documentRoute, file = file, info = suppliedInfo, fileActions = pageActions[index],
           print = printFor(index), onHideControls = { chromeVisible = false }, bottomBar = bottomBar)
@@ -509,10 +616,57 @@ fun FluidFileViewer(
   onDismissRequest: (() -> Unit)?,
   presentation: FluidViewerPresentation = FluidViewerPresentation.Sheet,
   overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
+) = FluidFileViewerPresented(count, initial, content, toolbar, tools, info, onBack, modifier, onPageChange, strings,
+  fileActions, renderContent, onDismissRequest, presentation, null, overlay)
+
+/**
+ * R37 · E-107 · Il visore presentato (foglio o sovrapposizione) con lo strumento in mano all'app: [toolState] come nella
+ * forma della rotta. Il foglio chiuso con lo strumento aperto non avvisa e la selezione resta; un foglio nuovo è un altro
+ * visore e la trova scaduta (`Forced` allora, vedi [FluidViewerToolCloseReason.Forced]).
+ */
+@Composable
+fun FluidFileViewer(
+  count: Int,
+  initial: Int = LocalViewerRoute.current?.initial ?: 0,
+  content: (index: Int) -> FluidViewerContent,
+  toolbar: FluidToolbarScope.(index: Int) -> Unit = {},
+  tools: FluidViewerToolsScope.() -> Unit = {},
+  info: (@Composable (index: Int) -> Unit)? = null,
+  onBack: () -> Unit = viewerBackAction(),
+  modifier: Modifier = Modifier,
+  onPageChange: (Int) -> Unit = {},
+  strings: FluidViewerStrings = LocalFluidLabels.current.viewer.frame,
+  fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
+  renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
+  onDismissRequest: (() -> Unit)?,
+  presentation: FluidViewerPresentation = FluidViewerPresentation.Sheet,
+  toolState: FluidViewerToolState,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
+) = FluidFileViewerPresented(count, initial, content, toolbar, tools, info, onBack, modifier, onPageChange, strings,
+  fileActions, renderContent, onDismissRequest, presentation, toolState, overlay)
+
+@Composable
+private fun FluidFileViewerPresented(
+  count: Int,
+  initial: Int,
+  content: (index: Int) -> FluidViewerContent,
+  toolbar: FluidToolbarScope.(index: Int) -> Unit,
+  tools: FluidViewerToolsScope.() -> Unit,
+  info: (@Composable (index: Int) -> Unit)?,
+  onBack: () -> Unit,
+  modifier: Modifier,
+  onPageChange: (Int) -> Unit,
+  strings: FluidViewerStrings,
+  fileActions: @Composable (index: Int) -> FluidViewerFileActions?,
+  renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit,
+  onDismissRequest: (() -> Unit)?,
+  presentation: FluidViewerPresentation,
+  toolState: FluidViewerToolState?,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit,
 ) {
   val body: @Composable (Modifier) -> Unit = { slot ->
-    FluidFileViewer(count, initial, content, toolbar, tools, info, onBack, slot, onPageChange, strings, fileActions,
-      renderContent, overlay)
+    FluidFileViewerFrame(count, initial, content, toolbar, tools, info, onBack, slot, onPageChange, strings, fileActions,
+      renderContent, toolState ?: rememberFluidViewerToolState(), appTool = toolState != null, overlay)
   }
   if (onDismissRequest != null && presentation == FluidViewerPresentation.Sheet &&
     LocalFluidGlassModalHostState.current != null) {

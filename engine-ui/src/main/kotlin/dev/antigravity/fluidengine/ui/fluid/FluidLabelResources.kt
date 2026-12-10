@@ -168,6 +168,7 @@ internal fun Resources.readFluidLabels(): FluidLabels {
     sidebarExpanded = getString(R.string.fluid_label_sidebar_expanded),
     sidebarCollapsed = getString(R.string.fluid_label_sidebar_collapsed),
     closeSidebar = getString(R.string.fluid_label_close_sidebar),
+    licensesSources = getString(R.string.fluid_label_licenses_sources),
   )
 }
 

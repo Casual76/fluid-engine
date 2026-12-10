@@ -226,12 +226,20 @@ internal fun Modifier.fluidDimmedInShape(enabled: Boolean, disabledAlpha: Float,
  */
 internal inline fun DrawScope.drawDimmedInOutline(clip: Path, bounds: Rect, paint: Paint, content: () -> Unit) {
   drawIntoCanvas { canvas ->
+    // R37 · Se [content] lancia, lo strato e il ritaglio si chiudono lo stesso: la tela torna com'era, e il resto della
+    // finestra (disegnato sulla stessa tela) non esce ritagliato e sbiadito.
     canvas.save()
-    canvas.clipPath(clip)
-    canvas.saveLayer(bounds, paint)
-    content()
-    canvas.restore()
-    canvas.restore()
+    try {
+      canvas.clipPath(clip)
+      canvas.saveLayer(bounds, paint)
+      try {
+        content()
+      } finally {
+        canvas.restore()
+      }
+    } finally {
+      canvas.restore()
+    }
   }
 }
 

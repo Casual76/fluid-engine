@@ -59,6 +59,31 @@ object FluidImageExport {
         if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSLESS else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP,
         100, "image/webp",
       )
+      /**
+       * WebP **con perdita** (R37, E-111), qualita' da 1 a 100 (fuori misura si porta dentro, come per il JPEG): per la
+       * foto che nasce WebP, che con [WebpLossless] usciva molto piu' pesante. Il tipo e' `image/webp`.
+       *
+       * **Di serie 90** (revisione R37), come [jpeg] ha il suo 95: `webp()` senza numero e' un WebP di alta qualita', e
+       * chi chiama non e' obbligato a sceglierla. Non e' lo stesso numero del JPEG di proposito: le due scale non
+       * coincidono, e 90 lascia al WebP il suo vantaggio di peso sul JPEG a 95. Chi ha un altro gusto passa il suo. E' una
+       * scelta di progetto, non una misura fatta su queste foto.
+       *
+       * Da Android 11 e' `WEBP_LOSSY`. **Sotto Android 11** quel formato non c'e' e l'unico codificatore WebP e' il vecchio
+       * `WEBP`: e' quello, con la qualita' **tenuta a 99**, perche' a 100 il vecchio `WEBP` scrive senza perdita
+       * (come [WebpLossless] sotto Android 11), cioe' proprio il file pesante che questo formato serve a evitare. Il
+       * [quality] del formato e' quello che arriva al compressore.
+       */
+      fun webp(quality: Int = WebpDefaultQuality): Format {
+        val q = quality.coerceIn(1, 100)
+        return if (Build.VERSION.SDK_INT >= 30) Format(Bitmap.CompressFormat.WEBP_LOSSY, q, "image/webp")
+        else Format(@Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP, q.coerceAtMost(LegacyWebpLossyMax), "image/webp")
+      }
+
+      /** Sotto Android 11 il vecchio `WEBP` a 100 e' senza perdita: il WebP con perdita si ferma qui. */
+      private const val LegacyWebpLossyMax = 99
+
+      /** La qualita' di serie di [webp]: alta, sotto il 99 del vecchio codificatore. */
+      private const val WebpDefaultQuality = 90
     }
   }
 

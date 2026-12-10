@@ -1013,10 +1013,18 @@ FluidAdaptiveNavigation(
 - **Quando la barra scorre** (F8.109, M-114 di Pampa Mail): sul telefono in orizzontale, o col testo grande, zone e
   sezioni non ci stanno. Prima niente diceva che sotto c'era altro, e la cartella scelta poteva restare sotto il bordo.
   Ora, come le liste di iOS, **una barretta sottile sul bordo di fine** (3 dp, l'inchiostro del vetro a un terzo, lunga
-  quanto la parte che si vede) **compare quando la barra si apre e mentre si scorre**, e se ne va da sola un secondo dopo
-  l'ultimo movimento (il `flashScrollIndicators` di UIKit). Se tutto ci sta non compare; col movimento ridotto compare e
-  se ne va senza dissolvenza. E **la sezione scelta si porta in vista** quando la barra si apre e quando la scelta cambia
-  (una sezione già in vista non sposta niente). L'inchiostro della riga scelta resta quello della F8.104.
+  quanto la parte che si vede) **compare quando la persona apre la barra col ☰ e mentre si scorre**, e se ne va da sola
+  un secondo dopo l'ultimo movimento (il `flashScrollIndicators` di UIKit). Se tutto ci sta non compare; col movimento
+  ridotto compare e se ne va senza dissolvenza. E **la sezione scelta si porta in vista** quando la barra si apre e quando
+  la scelta cambia (una sezione già in vista non sposta niente). L'inchiostro della riga scelta resta quello della F8.104.
+  **Solo con uno scorrimento vero** (M-148 di Pampa Mail, R37): la barra che si riapre da sola (l'app rimette
+  `collapsed = false` chiudendo una mail accanto alla lista, o la finestra la vuole aperta) non fa il lampo d'apertura, e
+  lo scorrimento che l'engine fa da sé per portare in vista la sezione scelta non accende la barretta. Fino alla R37, sul
+  Tab S9, dopo ogni chiusura di una mail la barretta restava ~1,3 s sul bordo destro della barra senza che nessuno
+  scorresse (il lampo: un secondo, più la dissolvenza). Il lampo resta quando l'apre la persona (il ☰, anche sopra la
+  pagina); uno scorrimento col dito, la rotella o TalkBack la mostra come prima. L'app non scrive niente. Il ☰ toccato
+  mentre la barra si sta ancora ripiegando la riapre **senza** lampo, e non lascia la richiesta in sospeso: fino alla
+  revisione della R37 restava accesa e il lampo scattava alla prossima apertura fatta dall'app (una mail chiusa).
 - **TalkBack.** Le zone sono **schede** (ruolo `Tab`, scelta, il segno detto come nel rail), anche ripiegate (il nome c'è,
   e il riquadro non esce dal vetro). Le sezioni sono **elementi di un elenco** (quante sono e la posizione di ognuna,
   scelta o no), le intestazioni sono **titoli**. Il ☰ si chiama «Barra laterale» e dice lo stato, **«Aperta»** o
@@ -1053,6 +1061,22 @@ FluidAdaptiveNavigation(
   334 ms ripartiva a ogni fotogramma: restava indietro di centinaia di dp, usciva dalla lista («Cer‹ la posta») e arrivava
   dopo il passaggio. Ora segue subito la barra che cambia larghezza e viaggia solo quando cambia la barra (un tasto che
   arriva, il campo che si apre), anche a metà passaggio.
+- **La barra in alto nel passaggio lista ↔ mail** (M-147 di Pampa Mail, R37, riprese sul Tab S9). Ogni pezzo delle due
+  barre (il campo, l'avatar e il segno del sync della lista; la «‹» e i tasti della mail) sta col suo vetro e col suo
+  contenuto in ogni fotogramma, una «‹» sola, mai un vetro vuoto né un pezzo sopra un altro; col movimento ridotto la
+  barra finale c'è dal primo fotogramma. Fino alla R37, per 1–3 fotogrammi: (1) **l'avatar rifatto**: quando la lista
+  cambia larghezza di molto in un passo (col movimento ridotto, o con un fotogramma lungo dell'apertura) l'avatar fissato
+  in fondo si spostava di centinaia di dp, e il modello della barra lo trattava come un tasto che se ne va e uno che
+  nasce; per un fotogramma il nuovo non c'era e il vetro del vecchio restava al posto di prima, accanto alla «‹» della
+  mail (la «‹» doppia, il cerchio vuoto), o dentro la fine del campo chiudendo. Ora la distanza si misura dal bordo a cui
+  l'elemento è ancorato, nella barra di ogni stato ([toolbar.md](toolbar.md), «Che cosa fa da sola»). (2) **La barra che
+  nasce**: una barra nuova in vista (la mail che passa da «caricamento» a «caricata», o la mail che entra in un colpo col
+  movimento ridotto) non aveva né vetro né contenuto nel suo primo fotogramma: ora, dentro i pannelli di
+  `FluidListDetailScaffold`, ogni pezzo nasce col suo vetro ([piano-flottante.md](piano-flottante.md), «La nascita col
+  vetro»). (3) **Il disco del sync**: il vetro tinto di
+  `FluidSyncIndicator` dentro il segno del sync era un secondo pezzo del piano accanto a quello del segno, con un viaggio
+  suo (chiudendo, un disco vuoto fra campo e avatar): ora è annidato nel vetro del suo elemento. Quello che resta all'app,
+  la mail che cambia `FluidScreen` quando ha caricato, è in [schermata.md](schermata.md) («Elenco + dettaglio»).
 - **Il titolo grande c'è in ogni fotogramma** (F8.93). Mentre la lista cambia larghezza il titolo («Posta in arrivo») si
   muove con lei, fermo sul suo margine, col vetro nuovo e con quello di prima. Prima, finché la lista era più larga della
   misura di lettura (oltre 800 dp il margine cresce con lei), il titolo **spariva** per qualche fotogramma e alla fine
@@ -1224,6 +1248,31 @@ pagina e non della tab bar. **La pagina lo conta come la fascia della tab bar in
 campo, e le barre di `FluidScreen` stanno sotto, non dietro (la regola delle sovrapposizioni). Col testo grande il campo
 si allunga e la pagina segue. Con `Automatic`, o senza `searchBarContent`, la voce è il tondo e una destinazione, e il
 campo è della pagina. La firma di prima resta identica: le app di oggi non cambiano.
+
+**Il fuoco è della scelta, non del campo che rientra** (R37 · E-108 bis, Pampa Archive). In tutte le forme (il tondo sul
+telefono, il campo in cima alla pagina sul tablet, e la barra a DSL con `SearchTabSelection`) il campo prende il fuoco e
+apre la tastiera **quando si sceglie la ricerca**, e da sé non lo riprende più. Un'app che con un risultato aperto sopra
+la ricerca toglie il campo (`searchBarContent = null`) lo ritrova, chiusa la pagina, col suo testo e **senza tastiera**:
+fino alla R36 il campo rientrava, riprendeva il fuoco e riapriva la tastiera a ogni ritorno da un risultato. Scegliere di
+nuovo la ricerca (dopo un'altra scheda) o toccare il campo la riapre. Se nel passo della scelta il campo non c'è (la
+ricerca scelta con una pagina aperta sopra), la scelta scade dopo due fotogrammi. Dentro la chrome il fuoco lo dà lei:
+`FluidSearchField` non lo prende da sé nemmeno con `autoFocus = true`, e `autoFocus = false` (la ricetta qui sopra) non
+toglie il fuoco alla scelta: la ricetta lo usa da sempre perché il campo non se ne desse un secondo, e cambiarne il senso
+avrebbe tolto la tastiera alla scelta in tutte le app che la seguono. Prova `R37E108bisSearchFocusTest` (sample).
+
+**Con `searchMode` (attivazione `Automatic`) la scelta è l'entrata in ricerca** (revisione della R37). Con la firma di
+sempre di `FluidFloatingTabBar` e con `FluidFoldingTabBar` il campo lo apre l'app con `searchMode = true`: il campo che
+compare, a barra aperta, prende il fuoco e la tastiera se lo vuole (`FluidSearchField` con `autoFocus`, di serie vero),
+come nella R36; con `autoFocus = false` resta senza, come nella R36. La prima R37 gli toglieva il fuoco suo senza che la
+chrome gliene desse uno, e il campo compariva senza tastiera. La regola sopra vale anche qui, **con la barra composta e
+aperta**: il campo che rientra dopo una pagina chiusa (con `searchMode` sempre vero) non riprende il fuoco. Sono invece
+un'entrata in ricerca, e ridanno il fuoco come nella R36: uscire dalla ricerca e rientrare, la barra ripiegata in linea
+che si riapre in ricerca, e una chrome composta da zero con `searchMode` già vero (la barra tolta e rimessa, una
+schermata nuova). Un campo dell'app (non `FluidSearchField`) con `searchMode` resta suo, come
+prima: la chrome non gli dà il fuoco. **Il modificatore ricevuto**: `FluidSearchField` prende il fuoco della scelta anche
+se l'app non gli passa il modificatore che la chrome le dà (dalla revisione della R37); un campo dell'app lo prende solo
+se il modificatore sta su di lui o su un antenato, quindi **passate il modificatore che ricevete** (porta anche il vetro
+del campo in cima alla pagina del tablet). Prova `R37SearchModeFocusTest` (sample).
 
 **Perché la ricerca sul tablet è una destinazione e non il campo della barra laterale.** Su iPadOS la scheda della ricerca
 sta in fondo alla tab bar e fra le schede nella barra laterale, e il campo è quello della sua pagina; un campo dentro la
@@ -1505,6 +1554,16 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   due colonne coi fotogrammi lenti dell'emulatore di Mail (un fotogramma ogni ~250 ms, i passi del video
   `v-m103-cambio-zona-tablet-scuro.mp4`): vetro, contenuto e posto dei pezzi stanno insieme in ogni fotogramma. Il residuo
   che l'emulatore mostra lì (un fotogramma coi vetri staccati) al PC non si riproduce, nemmeno sulla base.
+- `M147BarSwapTest` (sample, M-147 di Pampa Mail, R37): il guscio di Mail sul tablet in orizzontale con la barra della
+  lista di Mail (campo, segno del sync dell'engine, avatar) e la mail come la compone Mail (`FluidDetailContent`, una
+  `FluidScreen` di «caricamento» col titolo e la «‹», dopo 200 ms quella caricata con la «‹» e quattro tasti). Col vetro
+  sano, in ogni fotogramma e per **ogni** contenitore del vetro in scena (l'engine li espone alle prove con
+  `FluidGlassContainerDiagnostics.trackForTesting`): ogni pezzo in vista ha vetro e contenuto e il contenuto sta nel suo
+  vetro, nessun vetro rimasto vuoto senza il suo pezzo, nessun pezzo di una barra sopra uno dell'altra, una «‹» sola; col
+  movimento ridotto il primo fotogramma è quello di riposo. A 60 Hz sul Tab S9 e sull'AVD di Mail, coi fotogrammi lenti
+  di F8.128, col movimento ridotto con la mail già caricata e con quella che carica. `M148SidebarCueTest` (sample, sui
+  pixel, in un file suo): chiudendo una mail la barra laterale si riapre senza la barretta di scorrimento, uno scorrimento
+  vero la mostra, aperta col ☰ fa il lampo, e un ☰ toccato a metà ripiegamento non lo lascia alla riapertura dell'app.
 - R7-C3 (review R7). `R7c3PillTapTest` (sample): due tocchi ravvicinati su due schede consegnano solo l'ultima, 160 ms
   dopo di lei; tornare alla scheda aperta prima della consegna non consegna niente, e nemmeno una scelta dell'app nel
   frattempo; due tocchi sulla stessa scheda la consegnano una volta. `R7c3PillLabelInkTest` (sample, sui pixel): la

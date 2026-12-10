@@ -352,6 +352,61 @@ object FluidAppearance {
     shared != null && shared.hasLocal && hasCallback
 
   /**
+   * R37 · E-120 (Pampa Archive) · **Il testo breve per il sottotitolo di una riga «Aspetto»** che apre l'Aspetto in una pagina
+   * a parte, come in Pampa Mail: «Sistema · Indaco · Da Pampa Store». Il tema, poi l'accento, poi chi li decide:
+   *
+   * - **il tema** è quello che la sezione mostra scelto ([themeChoice], parole di [FluidAppearanceStrings.themeLabel]: il
+   *   nero assoluto è «Scuro»);
+   * - **l'accento** è quello che il tema disegna davvero ([accentChoice] con [accentLabel]): il nome del [brand], quello di
+   *   un preset, o [FluidAppearanceStrings.accentDynamic] se il colore dinamico c'è;
+   * - **la provenienza** sta in fondo, ed è una sola: con almeno un'eccezione locale ([EngineAppearanceOrigin.hasLocal],
+   *   su qualunque voce) dice [FluidAppearanceStrings.localChoice] («Solo in quest'app») **al posto** della provenienza;
+   *   altrimenti, se lo Store sceglie almeno una voce, [FluidAppearanceStrings.fromShared] («Da Pampa Store»). Senza Store
+   *   ([origin] `null`), o con uno Store che non sceglie niente, non c'è: «Sistema · Indaco».
+   *
+   * Una riga sola: i pezzi sono separati da « · », come l'autore e la licenza di una riga di licenze (un segno, non una
+   * parola: non si traduce). Le parole sono quelle già della sezione; di una lingua diversa dall'italiano parla
+   * `FluidAppearanceStrings.english()` o [FluidAppearanceStrings.fromResources]. Pura: la usa chi ha già le sue
+   * impostazioni (`EngineSettingsStore.settings`) e il suo [origin] (`EngineSettingsStore.appearanceOrigin`).
+   *
+   * ```
+   * FluidListRow(
+   *   title = strings.title,
+   *   subtitle = FluidAppearance.summary(settings, origin, strings, brand = ArchiveBrand),
+   *   onClick = { nav.navigate("aspetto") },
+   * )
+   * ```
+   *
+   * @param brand il marchio dell'app, come lo passa a `FluidTheme` e a `fluidAppearanceSection` (di serie Iris).
+   * @param presets i preset con le loro etichette nella lingua giusta (di serie quelli della lingua dell'app).
+   * @param dynamicSupported se il telefono offre il colore dinamico (Android 12+) **e** l'app lo offre: la pagina
+   *   dell'Aspetto di quest'app passa `dynamicAccent`. `DYNAMIC` salvato dove non c'è dice il marchio, come il tema.
+   */
+  fun summary(
+    settings: EngineSettings,
+    origin: EngineAppearanceOrigin?,
+    strings: FluidAppearanceStrings,
+    brand: AccentPreset = FluidDefaultBrand,
+    presets: List<AccentPreset> = fluidAccentPresets,
+    dynamicSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+  ): String = listOfNotNull(
+    strings.themeLabel(themeChoice(settings)),
+    accentLabel(accentChoice(settings, presets, dynamicSupported, brand), brand.label, strings.accentDynamic, presets),
+    summaryOrigin(origin, strings),
+  ).joinToString(SummarySeparator)
+
+  /** R37 · E-120 · L'ultimo pezzo di [summary]: un'eccezione dell'app vince su «Da Pampa Store»; senza Store, niente. */
+  private fun summaryOrigin(origin: EngineAppearanceOrigin?, strings: FluidAppearanceStrings): String? = when {
+    origin == null -> null
+    origin.hasLocal -> strings.localChoice
+    origin.shared.isNotEmpty() -> strings.fromShared
+    else -> null
+  }
+
+  /** R37 · E-120 · Il segno fra i pezzi di [summary]. */
+  private const val SummarySeparator = " · "
+
+  /**
    * Il valore del cursore del vetro in parole, per la riga e per TalkBack: «Trasparente» nel primo quinto, «Di serie»
    * nell'ultimo decimo (e per un valore salvato oltre, la metà colorata di prima: F10.8c,
    * [FluidGlassPreference.effective]), e altrimenti la percentuale della corsa (0% = trasparente, 100% = di serie). Un

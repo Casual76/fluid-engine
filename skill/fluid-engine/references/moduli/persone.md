@@ -169,6 +169,10 @@ conversazioni sigillate (progetto del canale della Chat, § 3.9). `handle(metodo
 `g` lo controlla il gestore della Chat, M-20). La parola serve solo ad Argon2id (`PampaSeals`, profilo forte o leggero)
 e non si scrive da nessuna parte. Le chiavi dei sigilli stanno in `persona-sigilli.bin`, chiuso con la cassaforte
 nella classe consegna (`PersonKeyRole.WORK`): non viaggiano fra i dispositivi e Mail non le riceve mai.
+`wipe()` è l'uscita o il «Ricomincia»: azzera le chiavi in memoria **e cancella il file**. R37 · ST-12: `close()` azzera subito
+le chiavi in memoria, senza aspettare il GC, e **non tocca il file**: serve quando lo Store ri-adotta lo stesso account, e
+l'istanza nuova sullo stesso file ritrova sigilli e chiavi. Si può chiamare più volte, anche senza niente nel file (non lo
+crea), e una derivazione partita prima non rimette la chiave (`not_ready`).
 - **Le buste del rito** (`sigillo-proposta`, `sigillo-ok`, `sigillo-via`) vanno all'altra persona con la `copia` ai
   miei dispositivi: ogni dispositivo sa lo stato (`proposed`, `active`, `cancelled`, `removed`, dalla F8.115d anche
   `waiting`) e ha il descrittore, senza la chiave. `receive(evento)` le legge, insieme ai messaggi `sigillato`; `notices` dà le voci `seal` per Mail
@@ -401,6 +405,7 @@ gli stessi stati) e
 dopo «Richiudi» e il rinvio della proposta detta accettata, la proposta
 presa, le buste senza proposta con l'ora nel futuro, il descrittore su un sigillo noto, «Richiudi» e l'uscita durante
 `begin`, i tentativi, `unsealed` e `waiting`) e
+`PeopleChatSealsCloseR37Test` (R37 · ST-12, 4 prove: `close()` azzera le chiavi in memoria e il file resta com'è, due chiamate e nessun file creato, l'istanza chiusa si rilegge, la derivazione in corso non rimette la chiave) e
 `F8p115eSigilliTest` (F8.115e, 4 prove: la copia del mio «sì» a una proposta di Marco con lo stesso nome, dopo
 «Richiudi» e arrivata prima della proposta; «Annulla» durante `begin` con una parola nuova, e la stessa senza «Annulla»).
 Il passaggio Store → app col provider vero è `PeopleBridgeTest` in `engine-account-host`.

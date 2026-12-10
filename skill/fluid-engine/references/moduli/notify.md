@@ -22,6 +22,7 @@ Catalogo completo delle firme: [`../api/notify.md`](../api/notify.md).
 | un canale con parole comuni | `FluidNotifyChannel("voti", "Voti nuovi", "Quando la scuola pubblica un voto", FluidNotifyImportance.Urgent, summary = { "$it nuovi voti" })` |
 | togliere il gruppo di canali di un account | `FluidNotify.get(context).removeChannelGroup(groupId)` |
 | una notifica | `FluidNotify.get(context).post(FluidNotifyMessage(id, canale, titolo, testo))`, da un filo qualsiasi |
+| sapere se un messaggio è ancora a schermo (per non rimettere un avviso che l'utente ha tolto) | `FluidNotify.get(context).isShowing(messageId)` (R37 · FT-03): vero se `post` l'ha pubblicato e nessuno l'ha tolto; falso se l'ha tolto `cancel`, l'utente o Android |
 | una notifica che a telefono bloccato non si legge | `sensitive = true`: vale quando l'utente nasconde i contenuti sensibili, come «Mostra anteprime: Quando sbloccato» di iOS |
 | raccogliere più notifiche («3 nuovi voti» invece di tre sveglie) | lo stesso `thread`: suona la prima, le altre della raffica arrivano in silenzio sotto il riassunto |
 | la risposta rapida | `reply = FluidNotifyReply(hint = "Scrivi ad Alessio")`; il testo arriva in `FluidNotifyEvent.Reply` |
@@ -163,10 +164,28 @@ quando `cancel`, un tasto o una risposta tolgono una notifica arrivata col riepi
 ogni orario salvato e cambiare una riga conserva gli altri orari. **Ogni orario sceglie fra le ore dopo quello sopra e
 prima di quello sotto** (R5): due orari non diventano uno, e la scelta resta nella sua riga.
 
+**`isShowing(messageId)` dice se un messaggio è a schermo** (R37 · FT-03): vero se `post` l'ha pubblicato (anche se è
+arrivato col riepilogo) e nessuno l'ha tolto; falso se l'hanno tolto `cancel`, l'utente o Android, se aspetta ancora nel
+riepilogo o nella porta del ritmo, se l'id è un altro (`a/m1` non è `m1`) e se la lettura delle notifiche fallisce. Serve a
+chi non deve rimettere un avviso che l'utente ha tolto, come la rifinitura di Fluid Transit: niente più ricerca nel
+`NotificationManager` di un tag che finisce con `/<id>`, e niente dipendenza dal prefisso interno. Parla solo dei messaggi di
+`post`, non dei promemoria né delle attività, e dice com'è **adesso**: subito dopo `post` (che pubblica dal principale, dopo la
+porta del ritmo, che può rimandare l'uscita anche chiamato dal principale con la coda vuota) può rispondere ancora «no», e
+subito dopo un `cancel` (da un filo di sottofondo, o dal principale con altro
+già in coda) può rispondere ancora «sì»: è la risposta di prima (lo dice anche il KDoc). Si può chiamare da un filo qualsiasi.
+
 ## Le attività fuori dall'app (Live Update)
 
 `FluidLiveUpdate` (in `engine-foundation`, `foundation.live`) è la stessa descrizione dentro e fuori: titolo, riga,
 avanzamento, tappe e punti, tempo, gettone, pausa, comandi, indirizzo, origine. **Si pubblica una volta.**
+
+**L'ordine delle chiamate** (R37 · FW-14). `publish`, `finish` e `remove` (e `post` e `cancel` dei messaggi) si possono
+chiamare da un filo qualsiasi, e hanno effetto **nell'ordine in cui arrivano**: una `publish` da un filo di sottofondo
+seguita da una `remove` (o una `finish` senza esito) dal principale non lascia più la notifica orfana a schermo. Il
+conto vale quando la prima chiamata è già tornata prima che parta la seconda; due chiamate davvero contemporanee da fili
+diversi non hanno un ordine. Dal principale, senza niente in coda, l'effetto resta immediato, e una chiamata dentro un
+altro blocco anche (`FluidNotify.onMain`, interna: tiene il conto dei blocchi in coda). Chi prima accodava tutto con un
+`Handler.post` per questo motivo (FluidWeather) può smettere.
 
 **Le tre generazioni** (`FluidNotifyGeneration`):
 
@@ -354,5 +373,7 @@ privato dell'app senza scadenza.
   del riepilogo (anche in un processo nuovo), una notifica tolta dal riepilogo consegnato senza un secondo riassunto,
   il riepilogo spento col suo canale spento (esce ciò che aspettava, aspetta solo quella col proprio canale spento), e
   gli orari del riepilogo che non si fondono e non si scavalcano.
+- **R37** (`R37IsShowingTest`, Robolectric): `isShowing` per un messaggio pubblicato (anche in un filo), tolto con `cancel`,
+  tolto dall'utente, un id con lo stesso suffisso, un promemoria con lo stesso id e `active()` che lancia.
 - **F8.112** (`FluidNotifyConversationTest`, Robolectric): due omonimi con identificatori diversi, la stessa
   conversazione dopo la ricreazione del modulo, i canali di un gruppo rimossi e l'immagine nella `Person`.

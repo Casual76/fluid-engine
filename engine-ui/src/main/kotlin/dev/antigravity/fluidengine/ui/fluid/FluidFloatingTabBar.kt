@@ -239,6 +239,7 @@ import dev.antigravity.fluidengine.ui.glass.field.glassPuckLensDepth
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckOptics
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckProfile
 import dev.antigravity.fluidengine.ui.glass.field.glassShadow as glassFieldShadow
+import dev.antigravity.fluidengine.ui.page.fluidEnclosingPageHosts
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CoroutineScope
@@ -475,21 +476,42 @@ fun FluidFloatingTabBar(
         scope.searchKey != null && selectedTabKey == scope.searchKey && searchBarContent != null
     val keyboard = LocalSoftwareKeyboardController.current
     val fieldFocus = remember { FocusRequester() }
+    // R37 · E-108 bis: il fuoco è della scelta della scheda Cerca, non del campo che rientra dopo una pagina chiusa.
+    // Revisione della R37: con `Automatic` la scelta è l'entrata in `searchMode` a barra aperta (il campo che compare perché
+    // l'app l'ha chiesto, anche da `FluidFoldingTabBar`), e il fuoco va a un `FluidSearchField` con `autoFocus`, come nella
+    // R36. Il campo che rientra dopo una pagina chiusa, con `searchMode` sempre vero, resta senza fuoco come con la scheda.
+    val searchFocus = rememberFluidSearchTabFocus(
+        if (searchActivation == FluidTabSearchActivation.SearchTabSelection) {
+            scope.searchKey != null && selectedTabKey == scope.searchKey
+        } else {
+            searchMode && !scrollConnection.isInline
+        },
+    )
     var previousDestinationKey by remember { mutableStateOf<Any?>(null) }
     val destination = scope.destination(selectedTabKey)
     if (destination != null && destination.role != FluidTabRole.Search) SideEffect { previousDestinationKey = destination.key }
     val returnTab = scope.destination(previousDestinationKey) ?: scope.tabs.firstOrNull { it.role != FluidTabRole.Search }
-    if (activateSearch && !selecting && !hiding && returnTab != null) FluidBackHandler {
-        keyboard?.hide()
-        returnTab.onClick()
+    // R37 · E-108: con una pagina aperta davanti (la scheda della ricerca tornata davanti con un risultato aperto) Indietro è
+    // della pagina: questo gestore nasce dopo il suo host e si fa da parte finché la pagina c'è. Revisione della R37:
+    // contano solo gli host sotto la barra (nelle pagine delle schede), non quelli che la contengono (un `FluidNavHost` di
+    // radice con la pagina delle schede in cima e una pagina sotto), che la spegnevano per sempre.
+    val enclosingHosts = fluidEnclosingPageHosts()
+    if (activateSearch && !selecting && !hiding && returnTab != null) {
+        FluidBackHandler(enabled = chrome?.pageHoldsBack(except = enclosingHosts) != true) {
+            keyboard?.hide()
+            returnTab.onClick()
+        }
     }
     val fieldSearchContent: (@Composable (Modifier) -> Unit)? = searchBarContent?.let { editor ->
         { fieldModifier ->
-            CompositionLocalProvider(LocalFluidSearchTabSurface provides true) {
+            CompositionLocalProvider(
+                LocalFluidSearchTabSurface provides true,
+                LocalFluidSearchTabFocus provides searchFocus,
+            ) {
                 editor(if (activateSearch) fieldModifier.focusRequester(fieldFocus) else fieldModifier)
             }
-            if (activateSearch) LaunchedEffect(Unit) {
-                if (runCatching { fieldFocus.requestFocus() }.getOrDefault(false)) keyboard?.show()
+            LaunchedEffect(Unit) {
+                if (searchFocus.grant(chromeGives = activateSearch, fallback = fieldFocus)) keyboard?.show()
             }
         }
     }

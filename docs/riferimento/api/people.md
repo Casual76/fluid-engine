@@ -1006,6 +1006,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun receive(event: PeopleEvent): Boolean` — Una busta del rito, un messaggio sigillato o un messaggio in chiaro di una chat a due: dall'altra persona ([PeopleEvent.Message]) o la `copia` di una mia, fatta da un altro mio dispositivo ([PeopleEvent.MyCopy]). Gli altri eventi non la riguardano. Ripetere una busta non cambia l'esito; l'ordine d'arrivo nemmeno.
   - `suspend fun pump()` — Il giro, da chiamare a ogni giro dello Store: la mia proposta mostrata una volta al giorno fino alla scadenza; l'eco dopo l'attivazione (tre volte, una al giorno); il via dei miei gesti (tre volte, uno al giorno); le voci per lo scadere del tempo; la coda delle buste del rito si svuota.
   - `fun wipe()` — Uscita o «Ricomincia»: via le chiavi e i fatti dei sigilli da questo dispositivo.
+  - `fun close()` — R37 · ST-12 · Lo Store ri-adotta lo stesso account e lascia questa istanza: azzera subito le chiavi dei sigilli che tiene in memoria, senza aspettare il GC, e **non tocca il file** (a differenza di [wipe], che è l'uscita e lo cancella): l'istanza nuova, sullo stesso file, ritrova i sigilli e le loro chiavi. Una derivazione partita prima non rimette la chiave né la proposta (`not_ready`), come con [wipe].
   - `companion object`
     - `const val PROPOSED`
     - `const val ACTIVE`

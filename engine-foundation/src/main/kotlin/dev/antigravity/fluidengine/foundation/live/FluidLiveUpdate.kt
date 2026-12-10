@@ -270,6 +270,11 @@ class FluidLiveOutcome private constructor(internal val code: Int, val message: 
 /**
  * Dove va un'attività viva fuori dall'app: lo implementa `engine-notify` (`FluidLiveUpdates`). La pillola di engine-ui ci
  * specchia le sue attività (`FluidActivityHostState.mirrorOutside`), un servizio ci pubblica direttamente.
+ *
+ * **L'ordine** (R37 · FW-14). Si può chiamare da un filo qualsiasi, e le chiamate hanno effetto **nell'ordine in cui
+ * arrivano**: se [publish] è già tornata da un filo di sottofondo quando parte [remove] (o [finish]) dal principale, la
+ * notifica non resta a schermo. Basta che la prima chiamata sia tornata prima della seconda; due chiamate davvero
+ * contemporanee da fili diversi non hanno un ordine. Dal principale, senza niente in coda, l'effetto è immediato.
  */
 interface FluidLiveUpdateSink {
   /** Pubblica [update], o lo aggiorna se c'è già un'attività con lo stesso `id`. */

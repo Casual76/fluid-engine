@@ -101,6 +101,7 @@ import dev.antigravity.fluidengine.ui.page.FluidPageHostState
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import dev.antigravity.fluidengine.ui.page.LocalSharedPage
+import dev.antigravity.fluidengine.ui.page.fluidEnclosingPageHosts
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import androidx.compose.foundation.layout.navigationBars
@@ -734,9 +735,15 @@ fun FluidAdaptiveNavigation(
     if (overlayOpen && (!sectionsForm || docked)) overlayOpen = false
     val sideMotion = remember { AdaptiveSidebarMotion(docked) }
     if (sideMotion.docked != docked) sideMotion.docked = docked
+    // ENG-NEW-01: la corsa della barra accanto alla pagina cambia la larghezza della pagina (anche col ☰ che la ripiega a
+    // mano): le righe dell'engine lasciano la molla di posizione dal fotogramma della decisione a uno dopo l'arrivo. La
+    // barra aperta sopra la pagina (`overlay`) non cambia la larghezza di nessuno.
+    val dockResize = remember { FluidPaneResize() }
+    val dockRun = remember(dockResize, docked) { dockResize.ask() }
     LaunchedEffect(sideMotion, docked, reduced) {
       val to = if (docked) 1f else 0f
       if (reduced) sideMotion.dock.snapTo(to) else sideMotion.dock.animateTo(to, FluidSidebarTravel)
+      dockResize.settle(dockRun)
     }
     LaunchedEffect(sideMotion, overlayOpen, reduced) {
       val to = if (overlayOpen) 1f else 0f
@@ -746,6 +753,8 @@ fun FluidAdaptiveNavigation(
     // le colonne di iPadOS, che girano con lo schermo. Composto dopo, vince sulla corsa partita nello stesso passo.
     LaunchedEffect(sideMotion, maxWidth, sectionsForm) {
       sideMotion.dock.snapTo(if (docked) 1f else 0f)
+      // ENG-NEW-01: lo scatto ferma la corsa a metà (che non si spegnerebbe più): la spegne lui.
+      dockResize.settle(dockRun)
     }
     val density = LocalDensity.current.density
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -910,6 +919,7 @@ fun FluidAdaptiveNavigation(
         LocalFluidWindowAmbient provides (windowCanvas != null),
         LocalFluidCanvasBackdrop provides (windowCanvas ?: LocalFluidCanvasBackdrop.current),
         LocalFluidVividCanvas provides (windowAmbient?.live != null || LocalFluidVividCanvas.current),
+        LocalFluidPaneResizing provides (LocalFluidPaneResizing.current || dockResize.resizing(dockRun)),
       ) {
         Box(Modifier.fillMaxSize().then(if (pill) Modifier.nestedScroll(tabScroll) else Modifier).layout { measurable, constraints ->
           // F8.57: con una pagina che copre, ferma, il contenuto è largo quanto la navigazione; le altre pagine e le barre
@@ -930,10 +940,13 @@ fun FluidAdaptiveNavigation(
     if (items.isEmpty()) return@BoxWithConstraints
     // Il campo della ricerca in cima alla pagina (F8.37). F8.87b: composto prima della barra laterale, quindi sotto il suo
     // velo quando è aperta a mano: velato, i tocchi li prende il velo, e TalkBack non lo trova.
+    // R37 · E-108 bis: il fuoco del campo è della scelta della ricerca, non del campo che rientra dopo una pagina chiusa
+    // (con la pagina aperta l'app toglie il campo: la scelta si guarda senza di lui).
+    val searchFocus = rememberFluidSearchTabFocus(searching && searchActivation == FluidTabSearchActivation.SearchTabSelection)
     if (pageField && searchBarContent != null && !covered) {
       AdaptivePageSearchField(
         backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent,
-        hidden = sectionsForm && overlayOpen,
+        hidden = sectionsForm && overlayOpen, focusOnEntry = searchFocus,
       )
     }
     if (!covered) when (form) {
@@ -1032,8 +1045,11 @@ fun FluidAdaptiveNavigation(
       val keyboard = LocalSoftwareKeyboardController.current
       val back = items.firstOrNull { it.route == lastRoute && it.role != FluidTabRole.Search }
         ?: items.firstOrNull { it.role != FluidTabRole.Search }
-      // F8.57: con una pagina a tutto schermo davanti (un visore aperto dai risultati) Indietro chiude prima lei.
-      if (back != null) FluidBackHandler(enabled = !asked) {
+      // F8.57: con una pagina a tutto schermo davanti (un visore aperto dai risultati) Indietro chiude prima lei. R37 · E-108:
+      // anche con una pagina aperta davanti (la ricerca tornata davanti con un risultato aperto): è dell'host delle pagine.
+      // Revisione della R37: contano gli host sotto la navigazione, non quelli che la contengono (vedi la tab bar).
+      val enclosingHosts = fluidEnclosingPageHosts()
+      if (back != null) FluidBackHandler(enabled = !asked && chrome?.pageHoldsBack(except = enclosingHosts) != true) {
         keyboard?.hide()
         onSelect(back)
       }
@@ -1047,13 +1063,16 @@ fun FluidAdaptiveNavigation(
  * quanto la pagina meno i margini e al più [FluidFloatingCapsuleDefaults.MaxWidth], centrato sulla pagina, a [top] dal
  * bordo alto del riquadro sotto la barra di stato. Segue la pagina mentre la colonna si apre ([start], letto in misura).
  * Alto almeno [FluidSearchFieldDefaults.Height]; se il testo grande lo allunga, l'altezza vera torna con [onHeight] e la
- * pagina la conta. Compare con la pagina della ricerca, senza viaggio (su iPad il campo è della pagina), e prende il fuoco.
+ * pagina la conta. Compare con la pagina della ricerca, senza viaggio (su iPad il campo è della pagina), e prende il fuoco
+ * quando la ricerca è appena scelta ([focusOnEntry], R37 · E-108 bis): rientrando dopo una pagina chiusa sopra la ricerca
+ * resta senza fuoco e senza tastiera.
  */
 @Composable
 private fun AdaptivePageSearchField(
   backdrop: GlassBackdropState, start: () -> Dp, top: () -> Dp, onHeight: (Dp) -> Unit,
   content: @Composable (Modifier) -> Unit,
   hidden: Boolean = false,
+  focusOnEntry: FluidSearchTabFocus,
 ) {
   val focus = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
@@ -1064,7 +1083,8 @@ private fun AdaptivePageSearchField(
     content = {
       GlassInkContent(ink, fluidChromeInk()) {
         // Il vetro lo porta il modificatore, come nel tondo della tab bar: il campo dell'engine non se ne fa un altro.
-        CompositionLocalProvider(LocalFluidSearchTabSurface provides true) {
+        // Revisione della R37: e il fuoco va al campo dell'engine anche senza il modificatore (FluidSearchTabFocus.field).
+        CompositionLocalProvider(LocalFluidSearchTabSurface provides true, LocalFluidSearchTabFocus provides focusOnEntry) {
           content(Modifier.fillMaxWidth().heightIn(min = FluidSearchFieldDefaults.Height)
             .fluidFloatingGlass(backdrop = backdrop, onPhoto = false, ink = ink).focusRequester(focus))
         }
@@ -1084,7 +1104,7 @@ private fun AdaptivePageSearchField(
     layout(constraints.maxWidth, constraints.maxHeight) { fields.forEach { it.placeRelative(x, y) } }
   }
   LaunchedEffect(Unit) {
-    if (runCatching { focus.requestFocus() }.getOrDefault(false)) keyboard?.show()
+    if (focusOnEntry.grant(chromeGives = true, fallback = focus)) keyboard?.show()
   }
 }
 

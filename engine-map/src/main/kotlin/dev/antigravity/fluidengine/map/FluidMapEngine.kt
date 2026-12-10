@@ -182,6 +182,32 @@ interface FluidMapEngine {
     Surface(state, style, dark, modifier)
   }
 
+  /**
+   * R37 · FW-15 · La mappa viva con gli strati raster, i fallimenti col **motivo tipato** ([onLoadFailed]: lo stile, una
+   * tessera della mappa o di uno strato dell'app, vedi [FluidMapLoadFailureKind]) e la **pressione lunga**
+   * ([onMapLongClick], col punto sotto il dito; e' il gesto del motore, che non fa anche un tocco). Sul thread principale.
+   * Null: nessuno ascolta, e la mappa fa come la superficie di R36.
+   *
+   * Di serie, per un motore scritto prima di R37, e' la superficie di R36: lo stile che non arriva diventa
+   * [FluidMapLoadFailureKind.Style], le tessere non si dicono e la pressione lunga non c'e'. [FluidMapLibreEngine] e
+   * [FluidSketchMapEngine] la fanno davvero. La rotazione col dito si spegne da [FluidMapState.rotateGesturesEnabled].
+   */
+  @Composable
+  fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+  ) {
+    val styleFailed: ((String) -> Unit)? = onLoadFailed?.let { tell ->
+      { reason -> tell(FluidMapLoadFailure(FluidMapLoadFailureKind.Style, fluidMapLoadFailureMessage(reason))) }
+    }
+    Surface(state, style, dark, modifier, rasterLayers, styleFailed)
+  }
+
   /** L'immagine ferma per [request], o null se non si puo' fare (niente rete, stile che non arriva). */
   suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap?
 }

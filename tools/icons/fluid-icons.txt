@@ -207,3 +207,6 @@ keyboard pieno                # F8.69: «Tastiera», nelle impostazioni e nel se
 keyboard_return pieno         # F8.69: il tasto «Invio» di una tastiera
 shift pieno                   # F8.69: il tasto «Maiuscole»; piena quando e' attivo
 shift_lock pieno              # F8.69: il blocco maiuscole (due tocchi sul tasto Maiuscole)
+
+## Le icone chieste dalle app (R37)
+cached nome=Convert           # R37 · E-115: «Converti in…» nel menu del file (Pampa Archive): due frecce che girano in tondo; la forma piena di Material Symbols e' identica, quindi non c'e'

@@ -880,8 +880,44 @@ insieme, e il bordo della barra, quello dell'elenco e quello del dettaglio si mu
   riga toccata seleziona (l'app passa `showDetail = true`) e non apre una pagina. Su un pannello solo è l'altra firma:
   `false`, e `detail` non si compone.
 - Il dettaglio resta composto mentre esce: l'app gli lascia l'ultima cosa aperta (la scena tiene `ultimaAperta`).
+- **Le righe nel passaggio fra le colonne (ENG-NEW-01 di Pampa Mail, R37).** Mentre il bordo si muove l'elenco è misurato
+  a ogni fotogramma alla larghezza di adesso, e una riga che va a capo in modo diverso cambia altezza. Per tutta la corsa
+  del bordo, e di quella della barra laterale accanto alla pagina (anche col ☰ che la ripiega a mano), più un
+  fotogramma, le righe di `fluidGroupedItems` e `fluidReorderable` lasciano la molla di posizione e vanno dritte al posto
+  nuovo: niente vuoti fra le righe chiudendo una mail, niente righe coperte aprendola. L'entrata e l'uscita delle righe
+  restano, e la geometria dei pannelli (larghezze, barra dell'elenco e suoi vetri, bordo col dettaglio) non cambia. Le
+  righe vanno ancora a capo durante la corsa, ma sempre attaccate. Non coperti: la rotazione e la finestra divisa (la
+  larghezza cambia senza una corsa dell'engine) e un `animateItem` scritto dall'app. La prova è
+  `EngNew01RowsFollowEdgeTest` (sample).
 - Col movimento ridotto il cambio è in un fotogramma. Il bordo destro dei due pannelli si ritaglia (senza uno strato):
   un `fluidBackgroundExtension` dell'elenco sotto la barra resta intero.
+- **Le barre dei due pannelli nel passaggio** (M-147 di Pampa Mail, R37). La barra dell'elenco (campo, avatar, segno del
+  sync) e quella del dettaglio («‹» e tasti) hanno vetro e contenuto in ogni fotogramma, anche quando la barra del
+  dettaglio nasce in vista (i pannelli sono un posto già mostrato: un vetro che ci nasce dentro ha il suo vetro di
+  nascita, vedi [piano-flottante.md](piano-flottante.md)), e col movimento ridotto la barra finale c'è dal primo fotogramma (vedi [barre.md](barre.md),
+  «La barra in alto nel passaggio lista ↔ mail»). **La regola per le app: un dettaglio che carica è una `FluidScreen`
+  sola.** Se il dettaglio cambia `FluidScreen` quando ha caricato (Pampa Mail: lo stato `Loading` è una `FluidScreen`
+  col titolo e la «‹», senza `toolbar`; `Loaded` un'altra, con `toolbar = { … }`), la barra di prima se ne va e ne
+  nasce un'altra: la «‹» del caricamento è il tasto della barra di sempre, quella caricata è un vetro del piano della
+  barra dichiarata, e i tasti compaiono solo quando la mail è caricata (sul Tab S9 a +200 ms, anche col movimento
+  ridotto). L'engine fa nascere la barra nuova già intera, ma non può tenere la stessa «‹» fra due schermate diverse.
+  Scrivi invece una `FluidScreen` sola per il dettaglio, con la stessa `toolbar` dichiarata dal primo fotogramma (i tasti
+  che aspettano i dati con `enabled = false`) e solo titolo e contenuto che cambiano:
+
+```kotlin
+FluidScreen(
+  title = stato.titolo ?: anteprima.oggetto,
+  onBack = chiudi,
+  toolbar = {
+    button(ARCHIVIA, FluidIcons.Archive, "Archivia", enabled = stato is Caricata, onClick = archivia)
+    button(ELIMINA, FluidIcons.Delete, "Elimina", enabled = stato is Caricata, onClick = elimina)
+    button(NON_LETTA, FluidIcons.MarkEmailUnread, "Segna come da leggere", enabled = stato is Caricata, onClick = nonLetta)
+    overflow { /* … */ }
+  },
+) {
+  when (stato) { Caricamento -> item("caricamento") { Scheletro() }; is Caricata -> messaggi(stato) }
+}
+```
 - **Il fondale.** Dentro la navigazione con la barra laterale e il fondale della finestra
   (`FluidNavigationSidebar.ambient`), `FluidAmbientSurface` (e quindi `FluidListDetailScaffold(ambient = …)`) non ne
   dipinge un secondo: vale quello della finestra, che continua sotto la barra (un fondale solo, M-96).

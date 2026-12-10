@@ -37,6 +37,7 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | aprire lo Store sulla pagina giusta | `PampaAccount.storeIntent(context, AccountSections.SIGN_IN)` |
 | dove si scarica lo Store quando non c'e' (F8.71) | `PampaStoreLinks.DOWNLOAD_PAGE`, `PampaStoreLinks.downloadPageIntent()`; la fila coi ripieghi `PampaStoreLinks.intents(context, storeIntent)` e `PampaStoreLinks.open(context, intents)` |
 | cancellare le copie dopo un'uscita da remoto | `PampaAccount.onWiped(context) { … }` |
+| aprire il cancello d'avvio solo con uno stato confermato (R37, FW-13) | `PampaAccount.syncRemoteWipe(context)`: `Confirmed(stato)` apre, anche con `NoStore` e `StoreTooOld` (se non c'è un'uscita da remoto vista e non finita: quella si finisce prima, anche senza Store); `PendingWipe` aspetta; `Inconclusive` riprova |
 | le primitive (HKDF, HMAC, AES-256-GCM) | `PampaCrypto`, con le etichette del contratto in `PampaLabels` |
 | la fila delle persone (F10.6) | `PampaPeople.row(context)` → `List<PeopleRowEntry>`: «I tuoi dispositivi», poi persone e gruppi; vuota senza Store o senza contatti (P1) |
 | mandare a una persona, a un gruppo o ai miei dispositivi | `PampaPeople.send(context, id, ShareKind.COPY, titolo, json)` → `ShareResult.Queued`; `PampaPeople.sendToMyDevices(context, indirizzo)` |
@@ -81,6 +82,47 @@ che tutti i lavori sono finiti senza errori (R2): se l'app muore a metà o un la
 (`refresh`, all'avvio e a ogni avviso) li rifà tutti; sono cancellazioni, rifarle non fa danni. Una risposta dello
 Store di forma inattesa dà l'esito «non disponibile» (`AppKeyResult.NoStore`, `TokenResult.Unavailable`,
 `PlacesResult.NoStore`), mai un crash.
+R37 · FW-13: `syncRemoteWipe()` (di `PampaAccount` e di `PampaAccountClient`) distingue gli esiti **definitivi** dai
+guasti **temporanei**. `Confirmed(NoStore)`: lo Store non c'e' (non installato, tolto, o con un'altra firma) e **nessuna
+uscita da remoto e' rimasta a meta'**. `Confirmed(StoreTooOld("state"))`: lo Store c'e' ma senza la capacita' `state`, e
+non sa dire di nessuna uscita (stessa condizione). `Confirmed(SignedIn | SignedOut)`: lo stato letto dal vivo, con l'uscita
+da remoto gia' pulita e registrata. `PendingWipe`: un'uscita da remoto ancora da verificare o pulire. `Inconclusive`: solo
+un guasto che passa, con lo Store presente (`unavailable` del provider, una chiamata fallita, `state` illeggibile): si
+riprova al prossimo avviso o in primo piano. Un'app che apre il cancello d'avvio solo con uno stato confermato apre con
+ogni `Confirmed`, e mostra «Installa» o «Aggiorna Pampa Store» per `NoStore` e `StoreTooOld`: prima della R37 restava a
+riprovare per sempre se l'utente disinstallava lo Store. `refresh()` e gli stati pubblicati non cambiano.
+
+**L'uscita vista e non finita non si dimentica** (revisione R37). «Senza Store un'uscita da remoto non puo' essere in
+sospeso» non e' sempre vero, e «uno stato nuovo dello Store non dice nessuna uscita» non vuol dire che i dati di prima siano
+stati cancellati: lo Store puo' aver detto «uscita» **prima** di sparire (o di essere reinstallato, o sostituito da un altro
+account), e la pulizia puo' non essere finita (un gestore di `onWiped` che lancia, l'app che muore a meta', nessun gestore
+ancora registrato). Allora i dati da cancellare sono ancora sul telefono, e aprire il cancello li mostrerebbe.
+- **Dove sta.** Quando una lettura dallo Store porta un'uscita da remoto, il cliente la scrive in una chiave a parte,
+  `exitPendingAt` (il tempo dell'uscita piu' nuova vista), **prima** di sovrascrivere la copia dello stato. La chiave si
+  toglie **solo** quando la pulizia e' finita e registrata (`wipedHandledAt`, e `wipedHandled` in memoria): uno stato nuovo
+  dello Store, anche senza uscita, non la tocca. Un'uscita piu' nuova di quella salvata la sostituisce; una pulizia che
+  copre quella salvata la toglie. Una copia dello stato scritta prima della chiave (`state` con `remoteExitAt`) vale come la
+  chiave. Se la chiave non si riesce a scrivere la lettura non cade: l'uscita resta in memoria e nella copia dello stato.
+- **Cosa fa `syncRemoteWipe()`.** Dopo la lettura (e dopo la pulizia dell'uscita che lo Store dice adesso, se c'e'), se c'e'
+  un'uscita in sospeso **fa la pulizia comunque**, con i gestori di `onWiped`, qualunque sia lo Store di adesso: nessuno,
+  troppo vecchio, uno nuovo senza uscita o un altro account dentro. Non chiede una nuova conferma: l'uscita l'ha confermata lo
+  Store vero quando l'ha detta (la chiave si scrive solo da una sua lettura; un avviso falso non la scrive). A pulizia riuscita
+  e registrata risponde `Confirmed` con lo stato di adesso (`NoStore`, `StoreTooOld`, `SignedOut`, `SignedIn`); se un gestore
+  lancia risponde `PendingWipe` e si riprova alla lettura dopo. **Senza nessun gestore registrato resta `PendingWipe`**, come
+  con un'uscita viva; la prima registrazione di `onWiped` fa partire da sola una rilettura che la finisce. Un'app che non
+  registra mai un gestore non esce da `PendingWipe` finche' c'e' un'uscita in sospeso: ne registri uno, anche vuoto, se non ha
+  niente da cancellare.
+- **Perche' fare la pulizia e non aspettare lo Store.** Aspettarlo (restare in `PendingWipe` finche' non torna) riporterebbe
+  l'app sulla schermata vuota che FW-13 voleva togliere: se l'utente non reinstalla lo Store, non esce mai. La pulizia sono
+  cancellazioni: rifarle non fa danni (il lavoro lo deve poter fare, come per le uscite vive). **Con un altro account già
+  dentro** i dati sincronizzati si cancellano lo stesso e poi si rifanno per il nuovo: i dati di prima non restano per chi
+  entra dopo. Questo cambia una regola della R2 («un'uscita in ritardo non cancella il nuovo account»): con la copia locale
+  vera, un'uscita gia' vista e rimasta a meta' si finisce anche se nel frattempo un altro account e' entrato. La prova R2
+  `aDelayedRemoteExitCannotWipeTheNewAccount` passa ancora, ma solo perche' ha una copia locale finta che non ricorda niente.
+- **Senza copia locale** (`cache = null`, le prove) non c'e' niente di durevole: conta solo l'uscita vista all'ultima lettura con
+  lo Store vivo, e solo per lo Store che non c'e' o e' troppo vecchio (li' `PendingWipe` invece di `Confirmed(NoStore)` o
+  `Confirmed(StoreTooOld)`); una lettura nuova senza uscita e' `Confirmed` come prima, e la pulizia non si rifa'.
+  Una copia illeggibile vale «nessuna uscita vista».
 
 **Il ricevitore aperto** (4.0, F8.72, K-09.4 della Fluid Keyboard). `PampaAccountChangedReceiver` è esportato senza
 permesso: lo Store installato (`com.pampa.store`) manda l'avviso così, senza permessi e senza dire chi è, e un permesso
@@ -390,6 +432,20 @@ val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
   libreria (piu' di 500 classi) o se R8 toglie qualcosa che serve.
 - `PampaBackupFormatTest`: CBOR deterministico, il backup legato al suo posto, il tetto di 5 MB.
 - `StoreLocatorTest` (Robolectric): la precedenza M9, la firma M1, lo Store vecchio, nessuno Store.
+- `PampaAccountClientFw13R37Test` (R37 · FW-13, Robolectric, 30 prove sul trasporto finto): nessuno Store, lo Store che
+  sparisce o ci rifiuta alla negoziazione e fra la negoziazione e lo stato, lo Store senza `state`, lo Store
+  disinstallato dopo un accesso (e tornato) sono `Confirmed`; `unavailable`, la `call` fallita e lo stato illeggibile
+  con lo Store presente restano `Inconclusive`; l'uscita da remoto da pulire resta `PendingWipe`; `refresh()` ridice lo
+  stato pubblicato. **Le undici della prima revisione**: un'uscita vista e non finita (nessun gestore, un gestore che lancia,
+  l'app che muore a meta' e riparte con la sola copia locale) con lo Store poi disinstallato, o diventato senza `state`,
+  o sparito fra la negoziazione e lo stato, e' `PendingWipe`; con l'uscita gia' registrata resta `Confirmed(NoStore)`,
+  anche in un processo nuovo; un'uscita piu' nuova di quella registrata e' `PendingWipe`; senza copia locale conta la
+  memoria; una copia illeggibile non blocca; con lo Store che torna e la pulizia che riesce e' `Confirmed`.
+  **Le sette del secondo giro** (la chiave `exitPendingAt`): un'uscita non finita e poi uno Store nuovo che non dice nessuna
+  uscita (o un altro account dentro) non apre il cancello finche' la pulizia non e' fatta, e poi e' `Confirmed`; un
+  riavvio nel mezzo lascia la chiave e il processo nuovo la finisce; con lo Store sparito per sempre la pulizia si fa
+  lo stesso e poi e' `Confirmed(NoStore)`; un'uscita piu' nuova di quella in sospeso le copre tutte e due; la chiave che
+  non si scrive non fa cadere la lettura; senza copia locale niente di piu' di prima.
 - `PampaAppearanceTest` (F10.8): le chiavi del contratto, la regola di chi vince, i valori che non si capiscono.
 - `PampaAppIconsTest` (F10.8, Robolectric): l'app chiusa cambia subito, quella aperta al sottofondo; il `PackageManager`
   vero con gli alias trovati dal meta-data.

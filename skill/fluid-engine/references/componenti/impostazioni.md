@@ -53,6 +53,7 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 | un'app che ha gia' l'aptica altrove | `fluidAppearanceSection(haptics = false)` |
 | una pagina che si chiama gia' «Aspetto» | `fluidAppearanceSection(title = null)` (niente testata duplicata) |
 | la sezione Aspetto **con Pampa Store**: un tocco cambia solo quest'app, «Da Pampa Store» sotto le voci, «Torna a seguire Pampa Store» (F8.78) | `fluidAppearanceSection(shared = origin, onFollowShared = …)` con `EngineSettingsStore.appearanceOrigin` / `updateFromApp` / `followShared` (sotto, «Con Pampa Store») |
+| la riga «Aspetto» delle Impostazioni, che apre l'Aspetto in una pagina a parte, col testo breve sotto («Sistema · Indaco · Da Pampa Store») | `subtitle = FluidAppearance.summary(settings, origin, strings, brand = …)` (R37 · E-120; sotto, «Con Pampa Store») |
 | l'aggiornamento in-app, con il minimo di cablaggio | `rememberFluidUpdateController(updater, appScope, versione)` + `fluidUpdateSection(update.state, update::check, update::install, …)` |
 | un avviso all'avvio, in un foglio di vetro | `FluidUpdatePromptSheet(state, onInstall, onLater, onSkip)` |
 | il contenuto dell'avviso dentro un foglio/pop-up mio | `FluidUpdatePrompt(…)` dentro un `FluidGlassModalPortal` o `FluidSheetScaffold` |
@@ -262,6 +263,29 @@ ha senso in una sola delle tre piu' un interruttore che ha senso in un'altra: ch
 | `originLabel(item, shared, strings)` (F8.78) | «Solo in quest'app» per un'eccezione locale, «Da Pampa Store» se il valore viene dallo Store, `null` senza Store o se lo Store su quella voce non sceglie niente |
 | `withOrigin(subtitle, origin)` (F8.78) | il sottotitolo con chi decide su una riga sua |
 | `showsFollowShared(shared, hasCallback)` (F8.78) | la riga «Torna a seguire Pampa Store» c'è solo con lo Store, almeno un'eccezione e chi la tocca |
+| `summary(settings, origin, strings, brand, presets, dynamicSupported)` (R37 · E-120) | il testo breve per il sottotitolo di una riga che apre l'Aspetto in una pagina a parte: «Sistema · Indaco · Da Pampa Store». Il tema (come lo mostra la sezione: il nero assoluto è «Scuro»), l'accento (quello che il tema disegna davvero: il marchio, un preset o «Colori di sistema») e la provenienza, una riga sola, pezzi separati da « · » |
+
+**Il riassunto per la riga «Aspetto»** (R37 · E-120, Pampa Archive: la riga delle Impostazioni che apre l'Aspetto in una pagina a
+parte, come in Pampa Mail). `FluidAppearance.summary(settings, origin, strings, brand = FluidDefaultBrand, presets = fluidAccentPresets,
+dynamicSupported = Android 12+)` dà una riga sola: il tema, l'accento e chi li decide. **La provenienza è una sola**: con almeno
+un'eccezione dell'app (`origin.hasLocal`, su qualunque voce, anche una che il riassunto non nomina) dice **«Solo in quest'app»** *al posto di*
+«Da Pampa Store»; altrimenti **«Da Pampa Store»** se lo Store sceglie almeno una voce; senza Store (`origin = null`), o con uno Store che non
+sceglie niente e senza eccezioni, non c'è e il riassunto finisce all'accento («Sistema · Indaco»). Le parole sono quelle della sezione
+(`themeLabel`, `accentDynamic`, `fromShared`, `localChoice`: nessuna parola nuova, niente da aggiungere in `values/` e `values-it/`), nella lingua
+di `strings` (in inglese «Light · Orange · From Pampa Store», «Only in this app»); il « · » è un segno, non una parola, e non si traduce.
+`brand` e `presets` sono quelli passati a `fluidAppearanceSection`, e `dynamicSupported` dice se il telefono e l'app offrono i colori di
+sistema (un `DYNAMIC` salvato dove non ci sono dice il marchio, come il tema):
+
+```kotlin
+// `settings` e `appearanceOrigin` sono `Flow`, non `StateFlow`: serve il valore di partenza, come nell'esempio sopra.
+val settings by store.settings.collectAsState(initial = store.lastKnown() ?: EngineSettings())
+val origin by store.appearanceOrigin.collectAsState(initial = null)
+FluidListRow(
+  title = strings.title,
+  subtitle = FluidAppearance.summary(settings, origin, strings, brand = ArchiveBrand, presets = presets),
+  onClick = { nav.navigate("aspetto") },
+)
+```
 
 **`FluidAppearanceStrings`**: i 13 campi (`title`, `themeSystem`, `themeSystemDetail`, `themeLight`, `themeDark`, `pureBlack`, `pureBlackDetail`,
 `accent`, `accentDynamic`, `glass`, `glassDetail`, `haptics`, `hapticsDetail`), quelli del cursore del vetro e della luce in movimento
@@ -648,8 +672,30 @@ fun LazyListScope.fluidLicensesSection(
   footnote: String?, // facoltativo, di serie FluidLabels.licensesFootnote
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
+  key: String = "fluid-licences", // R37 · E-114: il prefisso delle chiavi delle tre voci
 )
 ```
+
+**Più sezioni nella stessa lista, e i sorgenti** (R37 · E-114, Pampa Archive). Le tre voci di una sezione (intestazione, corpo,
+nota) hanno le chiavi `<key>-header`, `<key>-body` e `<key>-footnote`; di serie `key` è `fluid-licences`, cioè le chiavi di
+sempre. **Due sezioni nella stessa `LazyColumn` vogliono due `key` diversi**: con la stessa Compose lancia «Key … was already
+used» e la lista cade. Una pagina con due programmi e due licenze (GPL-3.0 e GPL-2.0-only):
+
+```kotlin
+LazyColumn {
+  fluidLicensesSection(key = "programmi-gpl3", title = "Programmi GPL-3.0", footnote = null, licences = gpl3)
+  fluidLicensesSection(key = "programmi-gpl2", title = "Programmi GPL-2.0", footnote = null, licences = gpl2)
+}
+// FluidLicense(nome, autore, licenza, url, ruolo, sourceUrl = "https://…/sorgenti")  // sourceUrl è facoltativo
+```
+
+`FluidLicense.sourceUrl` (facoltativo, di serie `null`) è dove stanno i **sorgenti** di un'opera la cui licenza chiede di
+offrirli: la riga di `FluidLicenseGroup` mostra un tasto di testo **«Sorgenti»** accanto alla freccia (che continua ad
+aprire `url`), e `FluidLicenseDetails` lo scrive sotto l'autore e la licenza. La parola è `FluidLabels.licensesSources`
+(«Sorgenti», in inglese «Source code»), e TalkBack dice di quale opera parla («Sorgenti, LibrePods»). Senza `sourceUrl` la
+riga è quella di sempre; le licenze dell'engine non ne hanno. `sourceUrl` è l'ultimo campo: `componentN`, il costruttore a
+cinque campi e `copy` della R36 restano. La firma di `fluidLicensesSection` della R36 resta per i binari già compilati.
+Prove: `R37E114LicensesTest` (engine-ui), `R37E114LicensesUiTest` (galleria).
 
 `FluidLicenseGroup(licences, modifier, glass)` e' la stessa lista fuori da una lazy list (pagina fatta di `Column`); `FluidLicenseDetails(licences, modifier)` e' la forma lunga, con **cosa
 fa** ogni opera (`FluidLicense.role`) e non solo chi l'ha scritta: per una pagina di crediti vera invece di un elenco di conformita'.
@@ -1003,6 +1049,7 @@ col bersaglio a 33 dp).
 - `FluidAppearanceSectionTest` (`sample`, Robolectric, 9): la sezione parte dal valore delle impostazioni, scegliere «Scuro» cambia solo il tema, toccare la voce gia' scelta non
   scrive, il nero non risponde nel chiaro e risponde nello scuro, un `AMOLED` salvato si legge «Scuro» + nero, un preset scrive l'accento, la riga del vetro compare solo se l'app la porta,
   l'aptica accesa fa sentire un colpo e spenta no.
+- R37 · E-120: `R37E120AppearanceSummaryTest` (`engine-ui`: tema di sistema e colore di serie da Pampa Store, un'eccezione locale, nessuna provenienza senza Store, i colori di sistema, il nero assoluto che è «Scuro», le parole in italiano e in inglese).
 - F8.78: `F8p78AppearanceOriginTest` (`engine-ui`: «Da Pampa Store» / «Solo in quest'app», la riga solo con un'eccezione, le parole
   nelle due lingue), `F8p78LocalAppearanceTest` (`engine-storage`: segue, eccezione, nero e aptica che restano dell'app, torna a seguire
   tutte o una, senza Store, ogni campo di `EngineSettings` considerato), `F8p78LocalAppearanceStoreTest` (`engine-account`, Robolectric, il

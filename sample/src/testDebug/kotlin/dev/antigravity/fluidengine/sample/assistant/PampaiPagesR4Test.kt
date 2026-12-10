@@ -286,11 +286,14 @@ class PampaiPagesR4Test {
         }
       }
     }
+    // Revisione della R37: le due catture a vetro fermo ([settledPixels]). Subito dopo la composizione l'orlo del vetro della
+    // «‹» può essere ancora in assestamento, e a che punto è dipende da cosa ha girato prima nella stessa JVM: in lotto la
+    // prova cadeva con 1731 pixel diversi, tutti nel tondo della «‹», anche sulla base, e da sola passava.
     compose.waitForIdle()
-    val byDefault = pixels()
+    val byDefault = settledPixels()
     compose.runOnIdle { explicit = true }
     compose.waitForIdle()
-    val without = pixels()
+    val without = settledPixels()
     var different = 0
     val total = byDefault.width * byDefault.height
     val a = IntArray(total).also { byDefault.getPixels(it, 0, byDefault.width, 0, 0, byDefault.width, byDefault.height) }
@@ -303,6 +306,23 @@ class PampaiPagesR4Test {
     }
     println("R4 D5 pixel diversi fra la pagina di serie e quella senza fondale: $different su $total")
     assertTrue("la pagina di serie ha un fondale: $different pixel su $total diversi da quella senza", different * 1000 < total)
+  }
+
+  /**
+   * Revisione della R37 · La cattura di una pagina ferma: cattura ogni 250 ms finché due catture di fila sono uguali al
+   * pixel, al più per [SettleCapMillis] (poi tiene l'ultima: se la pagina non si ferma, il confronto dopo lo dice).
+   */
+  private fun settledPixels(): Bitmap {
+    var last = pixels()
+    var waited = 0L
+    while (waited < SettleCapMillis) {
+      advance(250)
+      waited += 250
+      val now = pixels()
+      if (now.sameAs(last)) return now
+      last = now
+    }
+    return last
   }
 
   private fun pixels(): Bitmap {
@@ -488,5 +508,10 @@ class PampaiPagesR4Test {
     go("modelli", false)
     saveCapture("modelli-openrouter-chiaro")
     assertTrue(File(out, "ricordi-chiaro.png").length() > 0)
+  }
+
+  private companion object {
+    /** Il tetto dell'attesa di una pagina ferma, in [settledPixels]. */
+    const val SettleCapMillis = 4_000L
   }
 }

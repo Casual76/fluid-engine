@@ -15,7 +15,7 @@ internal class IconsCatalogEntry(
 )
 
 /**
- * Tutto il set `FluidIcons`, nell'ordine dell'elenco: 184 icone al tratto, 36 con la gemella piena.
+ * Tutto il set `FluidIcons`, nell'ordine dell'elenco: 185 icone al tratto, 36 con la gemella piena.
  *
  * Scritto per esteso e non letto per riflessione: la galleria si pubblica minificata, e R8 toglierebbe i getter che
  * nessuno nomina. Se il set cambia (una riga in `tools/icons/fluid-icons.txt`), `IconsPageTest` fallisce e dice quale
@@ -61,6 +61,7 @@ internal val IconsCatalog: List<IconsCatalogEntry> = listOf(
   IconsCatalogEntry("Computer", "computer", { FluidIcons.Computer }, null),
   IconsCatalogEntry("ContentCopy", "content_copy", { FluidIcons.ContentCopy }, null),
   IconsCatalogEntry("ContentCut", "content_cut", { FluidIcons.ContentCut }, null),
+  IconsCatalogEntry("Convert", "cached", { FluidIcons.Convert }, null),
   IconsCatalogEntry("Crop", "crop", { FluidIcons.Crop }, null),
   IconsCatalogEntry("Delete", "delete", { FluidIcons.Delete }, null),
   IconsCatalogEntry("DeleteForever", "delete_forever", { FluidIcons.DeleteForever }, null),

@@ -276,6 +276,9 @@ class FluidTransferFailure private constructor(
  *   scollegata», «Serve la password». In [FluidTransferState.Waiting] la pagina, la pillola e la notifica la dicono al
  *   posto di quella di serie del primo motivo di [waitingFor] (che resta accanto, se c'e'), e TalkBack la legge. Serve
  *   quando l'app aspetta qualcosa che le condizioni del telefono non conoscono.
+ * @param phase R37 · E-113 · il passo di un lavoro in piu' fasi, gia' nella lingua dell'app («Passo 2 di 3», «Conversione»).
+ *   La pagina «Trasferimenti» lo scrive **separato** dal sottotitolo, accanto a lui, e TalkBack lo legge; non e' mai dentro
+ *   [subtitle]. Null (di serie): nessun passo, la riga e' quella di sempre.
  */
 data class FluidTransferItem(
   val id: String,
@@ -301,7 +304,73 @@ data class FluidTransferItem(
   val canPause: Boolean = true,
   val canCancel: Boolean = true,
   val waitingPhrase: String? = null,
+  val phase: String? = null,
 ) {
+  // R37 · E-113: `phase` e' l'ultimo campo, quindi i `componentN` di prima restano dove erano. Le firme JVM della R36 — il
+  // costruttore a 23 campi (col suo ponte dei valori di serie) e `copy` (col suo `copy$default`) — restano per i binari gia'
+  // compilati; nascoste al sorgente con `DeprecationLevel.HIDDEN`, che vede solo il costruttore e la `copy` con `phase`.
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa il costruttore con phase", level = DeprecationLevel.HIDDEN)
+  constructor(
+    id: String,
+    title: String,
+    direction: FluidTransferDirection,
+    state: FluidTransferState,
+    bytesDone: Long = 0L,
+    bytesTotal: Long = -1L,
+    bytesPerSecond: Long = 0L,
+    remainingMillis: Long? = null,
+    subtitle: String? = null,
+    failure: FluidTransferFailure? = null,
+    waitingFor: List<FluidConditionReason> = emptyList(),
+    canForce: Boolean = false,
+    resumable: Boolean = true,
+    attempts: Int = 0,
+    wifiOnly: Boolean = false,
+    chargingOnly: Boolean = false,
+    createdAtMillis: Long = 0L,
+    finishedAtMillis: Long? = null,
+    filesDone: Int = 0,
+    filesTotal: Int = -1,
+    canPause: Boolean = true,
+    canCancel: Boolean = true,
+    waitingPhrase: String? = null,
+  ) : this(
+    id, title, direction, state, bytesDone, bytesTotal, bytesPerSecond, remainingMillis, subtitle, failure, waitingFor,
+    canForce, resumable, attempts, wifiOnly, chargingOnly, createdAtMillis, finishedAtMillis, filesDone, filesTotal,
+    canPause, canCancel, waitingPhrase, null,
+  )
+
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa copy con phase", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id,
+    title: String = this.title,
+    direction: FluidTransferDirection = this.direction,
+    state: FluidTransferState = this.state,
+    bytesDone: Long = this.bytesDone,
+    bytesTotal: Long = this.bytesTotal,
+    bytesPerSecond: Long = this.bytesPerSecond,
+    remainingMillis: Long? = this.remainingMillis,
+    subtitle: String? = this.subtitle,
+    failure: FluidTransferFailure? = this.failure,
+    waitingFor: List<FluidConditionReason> = this.waitingFor,
+    canForce: Boolean = this.canForce,
+    resumable: Boolean = this.resumable,
+    attempts: Int = this.attempts,
+    wifiOnly: Boolean = this.wifiOnly,
+    chargingOnly: Boolean = this.chargingOnly,
+    createdAtMillis: Long = this.createdAtMillis,
+    finishedAtMillis: Long? = this.finishedAtMillis,
+    filesDone: Int = this.filesDone,
+    filesTotal: Int = this.filesTotal,
+    canPause: Boolean = this.canPause,
+    canCancel: Boolean = this.canCancel,
+    waitingPhrase: String? = this.waitingPhrase,
+  ): FluidTransferItem = FluidTransferItem(
+    id, title, direction, state, bytesDone, bytesTotal, bytesPerSecond, remainingMillis, subtitle, failure, waitingFor,
+    canForce, resumable, attempts, wifiOnly, chargingOnly, createdAtMillis, finishedAtMillis, filesDone, filesTotal,
+    canPause, canCancel, waitingPhrase, phase,
+  )
+
   /** L'avanzamento da 0 a 1, o null se il peso non si sa. */
   val progress: Float?
     get() = if (bytesTotal > 0L) (bytesDone.toDouble() / bytesTotal.toDouble()).toFloat().coerceIn(0f, 1f)

@@ -3,7 +3,11 @@ package dev.antigravity.fluidengine.ui.fluid
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.Layout
@@ -197,78 +201,98 @@ private fun ListDetailScaffold(
   // F8.81: quanto il dettaglio e' in scena (0 l'elenco da solo, 1 accanto), con la molla della barra laterale.
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val split = remember { Animatable(if (showDetail) 1f else 0f) }
+  // ENG-NEW-01: la corsa di `split` cambia la larghezza dei due pannelli; acceso dal fotogramma della decisione (qui, in
+  // composizione) fino a un fotogramma dopo che la corsa si è fermata. Una corsa interrotta resta accesa.
+  val resize = remember { FluidPaneResize() }
+  val run = remember(resize, showDetail) { resize.ask() }
   LaunchedEffect(split, showDetail, reduced) {
     val to = if (showDetail) 1f else 0f
     if (reduced) split.snapTo(to) else split.animateTo(to, FluidSidebarTravel)
+    resize.settle(run)
   }
   val drift = LocalFluidAdaptiveColumnDrift.current
-  BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-    // F8.81: mentre la barra laterale si apre o si ripiega la pagina cambia larghezza a ogni fotogramma: uno o due pannelli
-    // si decidono sulla larghezza d'arrivo, cosi' a meta' corsa la scelta non cambia.
-    val restWidth = maxWidth + (drift?.invoke() ?: 0.dp)
-    val layout = fluidListDetailLayout(restWidth, sizes)
-    if (!layout.twoPane) {
-      movableList(false)
-      return@BoxWithConstraints
-    }
-    // La larghezza del dettaglio quando arriva a riposo; mentre esce resta quella che aveva (scivola via della sua misura).
-    val shown = remember { DetailWidth() }
-    if (showDetail) shown.width = layout.detailWidth
-    val detailRest = shown.width
-    // Il dettaglio c'e' finche' e' chiesto o sta ancora uscendo. Derivato: si ricompone al passaggio dello zero.
-    val leaving by remember(split) { derivedStateOf { split.value > 0f } }
-    FluidAmbientSurface(ambient = ambient) {
-      Layout(
-        modifier = Modifier.fillMaxSize().drawWithContent {
-          // Il dettaglio che entra o esce sta per un tratto oltre il bordo destro: si ritaglia quel lato solo (un fondale
-          // che l'elenco continua sotto la barra, `fluidBackgroundExtension`, resta intero), senza uno strato in piu'.
-          clipRect(left = -Clip, top = -Clip, right = size.width, bottom = size.height + Clip) {
-            this@drawWithContent.drawContent()
-          }
-        },
-        content = {
-          // Su due pannelli ognuno ha la sua barra, in cima al suo pannello (3.0): dentro un host di
-          // pagine la barra ancorata e' una per pagina, e due FluidScreen affiancate che le si
-          // registrassero entrambe ne mostrerebbero una sola, larga quanto la finestra.
-          Box {
-            CompositionLocalProvider(
-              LocalFluidPaneRole provides FluidPaneRole.List,
-              LocalFluidPageBar provides null,
-              // F8.57: un pannello non è lo schermo; un visore qui dentro lascia la navigazione dov'è.
-              LocalFluidAdaptiveFullScreen provides null,
-            ) { movableList(true) }
-          }
-          if (showDetail || leaving) {
-            Box {
-              CompositionLocalProvider(
-                LocalFluidPaneRole provides FluidPaneRole.Detail,
-                LocalFluidChromeController provides null,
-                LocalFluidPageBar provides null,
-                LocalFluidAdaptiveFullScreen provides null,
-              ) { detail() }
+  // Anche il dettaglio cambia larghezza quando la barra laterale si apre a mano col dettaglio aperto: ai due pannelli va
+  // la corsa di qui o quella del genitore. Dato qui fuori e non dentro i pannelli: dentro si comporrebbe solo in misura, e
+  // le righe lo vedrebbero un fotogramma dopo.
+  val parentResizing = LocalFluidPaneResizing.current
+  CompositionLocalProvider(LocalFluidPaneResizing provides (parentResizing || resize.resizing(run))) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+      // F8.81: mentre la barra laterale si apre o si ripiega la pagina cambia larghezza a ogni fotogramma: uno o due pannelli
+      // si decidono sulla larghezza d'arrivo, cosi' a meta' corsa la scelta non cambia.
+      val restWidth = maxWidth + (drift?.invoke() ?: 0.dp)
+      val layout = fluidListDetailLayout(restWidth, sizes)
+      if (!layout.twoPane) {
+        // Su un pannello solo `split` non cambia la larghezza di nessuno: conta solo il genitore.
+        CompositionLocalProvider(LocalFluidPaneResizing provides parentResizing) { movableList(false) }
+        return@BoxWithConstraints
+      }
+      // La larghezza del dettaglio quando arriva a riposo; mentre esce resta quella che aveva (scivola via della sua misura).
+      val shown = remember { DetailWidth() }
+      if (showDetail) shown.width = layout.detailWidth
+      val detailRest = shown.width
+      // Il dettaglio c'e' finche' e' chiesto o sta ancora uscendo. Derivato: si ricompone al passaggio dello zero.
+      val leaving by remember(split) { derivedStateOf { split.value > 0f } }
+      // M-147: i due pannelli sono un posto già mostrato dal fotogramma dopo la loro nascita: la barra di una mail che
+      // passa da «caricamento» a «caricata», o il dettaglio che entra in un colpo col movimento ridotto, nascono in vista
+      // senza una transizione che li copra, e i loro vetri nascono col vetro (`FluidGlassBirthRegion`). Revisione della R37:
+      // solo qui, coi due pannelli affiancati; il pannello solo del telefono mostra l'elenco e basta, e la zona avvolgeva
+      // anche lui. Un host di pagine dentro un pannello la spegne per le sue pagine (`PageLayer`), che hanno la loro
+      // transizione.
+      FluidGlassBirthRegion {
+        FluidAmbientSurface(ambient = ambient) {
+          Layout(
+            modifier = Modifier.fillMaxSize().drawWithContent {
+              // Il dettaglio che entra o esce sta per un tratto oltre il bordo destro: si ritaglia quel lato solo (un fondale
+              // che l'elenco continua sotto la barra, `fluidBackgroundExtension`, resta intero), senza uno strato in piu'.
+              clipRect(left = -Clip, top = -Clip, right = size.width, bottom = size.height + Clip) {
+                this@drawWithContent.drawContent()
+              }
+            },
+            content = {
+              // Su due pannelli ognuno ha la sua barra, in cima al suo pannello (3.0): dentro un host di
+              // pagine la barra ancorata e' una per pagina, e due FluidScreen affiancate che le si
+              // registrassero entrambe ne mostrerebbero una sola, larga quanto la finestra.
+              Box {
+                CompositionLocalProvider(
+                  LocalFluidPaneRole provides FluidPaneRole.List,
+                  LocalFluidPageBar provides null,
+                  // F8.57: un pannello non è lo schermo; un visore qui dentro lascia la navigazione dov'è.
+                  LocalFluidAdaptiveFullScreen provides null,
+                ) { movableList(true) }
+              }
+              if (showDetail || leaving) {
+                Box {
+                  CompositionLocalProvider(
+                    LocalFluidPaneRole provides FluidPaneRole.Detail,
+                    LocalFluidChromeController provides null,
+                    LocalFluidPageBar provides null,
+                    LocalFluidAdaptiveFullScreen provides null,
+                  ) { detail() }
+                }
+              }
+            },
+          ) { measurables, constraints ->
+            val width = constraints.maxWidth
+            // Alta quanto lo spazio, come la fila di prima (`fillMaxSize`); in uno spazio senza fondo, quanto il piu' alto.
+            val bounded = constraints.hasBoundedHeight
+            val minHeight = if (bounded) constraints.maxHeight else constraints.minHeight
+            fun pane(width: Int) = Constraints(width, width, minHeight, constraints.maxHeight)
+            // L'elenco va dalla larghezza intera alla sua misura accanto al dettaglio, calcolata sulla larghezza di adesso
+            // (continua anche mentre la barra laterale cambia la pagina). Il dettaglio gli sta accanto dal suo bordo destro, in
+            // ogni fotogramma, della sua misura d'arrivo (non va a capo di nuovo a ogni passo); se la pagina e' piu' larga di
+            // quanto sara' (la barra che si apre a mano col dettaglio aperto) si allarga fino al bordo: mai un vuoto a destra.
+            val beside = fluidListDetailListWidth(width.toDp(), sizes).roundToPx().coerceIn(0, width)
+            val t = split.value.coerceIn(0f, 1f)
+            val listWidth = (width + (beside - width) * t).roundToInt().coerceIn(0, width)
+            val listPane = measurables[0].measure(pane(listWidth))
+            val detailWidth = maxOf(detailRest.roundToPx(), width - listWidth).coerceAtLeast(0)
+            val detailPane = measurables.getOrNull(1)?.measure(pane(detailWidth))
+            val height = if (bounded) constraints.maxHeight else maxOf(listPane.height, detailPane?.height ?: 0)
+            layout(width, height) {
+              listPane.placeRelative(0, 0)
+              detailPane?.placeRelative(listWidth, 0)
             }
           }
-        },
-      ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        // Alta quanto lo spazio, come la fila di prima (`fillMaxSize`); in uno spazio senza fondo, quanto il piu' alto.
-        val bounded = constraints.hasBoundedHeight
-        val minHeight = if (bounded) constraints.maxHeight else constraints.minHeight
-        fun pane(width: Int) = Constraints(width, width, minHeight, constraints.maxHeight)
-        // L'elenco va dalla larghezza intera alla sua misura accanto al dettaglio, calcolata sulla larghezza di adesso
-        // (continua anche mentre la barra laterale cambia la pagina). Il dettaglio gli sta accanto dal suo bordo destro, in
-        // ogni fotogramma, della sua misura d'arrivo (non va a capo di nuovo a ogni passo); se la pagina e' piu' larga di
-        // quanto sara' (la barra che si apre a mano col dettaglio aperto) si allarga fino al bordo: mai un vuoto a destra.
-        val beside = fluidListDetailListWidth(width.toDp(), sizes).roundToPx().coerceIn(0, width)
-        val t = split.value.coerceIn(0f, 1f)
-        val listWidth = (width + (beside - width) * t).roundToInt().coerceIn(0, width)
-        val listPane = measurables[0].measure(pane(listWidth))
-        val detailWidth = maxOf(detailRest.roundToPx(), width - listWidth).coerceAtLeast(0)
-        val detailPane = measurables.getOrNull(1)?.measure(pane(detailWidth))
-        val height = if (bounded) constraints.maxHeight else maxOf(listPane.height, detailPane?.height ?: 0)
-        layout(width, height) {
-          listPane.placeRelative(0, 0)
-          detailPane?.placeRelative(listWidth, 0)
         }
       }
     }
@@ -278,6 +302,48 @@ private fun ListDetailScaffold(
 /** La misura del dettaglio a riposo, tenuta per l'uscita: scritta in composizione, letta in layout. Non è stato. */
 private class DetailWidth {
   var width: Dp = 0.dp
+}
+
+/**
+ * ENG-NEW-01 (Pampa Mail, R37) · **Un pannello che l'engine sta allargando o stringendo.** Acceso per tutta la corsa del bordo
+ * fra l'elenco e il dettaglio (`FluidListDetailScaffold`) e di quella della barra laterale che si apre o si ripiega accanto
+ * alla pagina (`FluidAdaptiveNavigation`), più un fotogramma. In quel tempo le righe dell'engine (`fluidGroupedItems`,
+ * `fluidReorderable`) non usano la molla di posizione della lista: una riga che va a capo in modo diverso cambia altezza, e
+ * le righe sotto vanno subito al posto nuovo invece di arrivarci con la molla da quello vecchio (i vuoti chiudendo una mail,
+ * le righe coperte aprendola). L'entrata e l'uscita delle righe restano; la geometria dei pannelli non cambia.
+ *
+ * Interno: un `animateItem` scritto dall'app non lo vede. La rotazione e la finestra divisa cambiano la larghezza senza una
+ * corsa dell'engine: lì le righe tengono la loro molla.
+ */
+internal val LocalFluidPaneResizing = compositionLocalOf { false }
+
+/**
+ * ENG-NEW-01 · Le corse di un pannello che cambia larghezza, per [LocalFluidPaneResizing]. Ogni bersaglio nuovo è una corsa
+ * col suo numero ([ask], dentro `remember(bersaglio)`: nel fotogramma della decisione, prima che la larghezza cambi); la
+ * corsa arrivata e non cancellata la spegne un fotogramma dopo ([settle]). Una corsa interrotta da un'altra lascia acceso:
+ * la spegne solo l'ultima, quando arriva.
+ */
+internal class FluidPaneResize {
+  /** I numeri dati, in composizione. Non è stato: lo legge solo [ask]. */
+  private var asked = 0
+
+  /** L'ultima corsa arrivata. La prima è arrivata da sola: il pannello nasce fermo. */
+  private var settled by mutableIntStateOf(1)
+
+  /** Il numero di una corsa nuova. */
+  fun ask(): Int = ++asked
+
+  /** Acceso finché la corsa [run] non è arrivata. Legge uno stato: chi lo chiede si ricompone quando si spegne. */
+  fun resizing(run: Int): Boolean = settled != run
+
+  /**
+   * La corsa [run] è arrivata. Si spegne un fotogramma dopo: nel fotogramma in cui la molla si ferma la lista misura ancora
+   * l'ultimo passo della larghezza, e le righe devono andarci dritte.
+   */
+  suspend fun settle(run: Int) {
+    withFrameNanos {}
+    if (run > settled) settled = run
+  }
 }
 
 /** Quanto il ritaglio del dettaglio lascia libero sopra, sotto e a sinistra: tutto (si ritaglia il bordo destro). */

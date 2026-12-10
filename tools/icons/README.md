@@ -11,7 +11,9 @@ Il codice delle icone **non si scrive a mano**: nasce da un elenco e da un gener
 
 1. Cerca il nome su https://fonts.google.com/icons (stile *Rounded*): è quello minuscolo con `_`.
 2. Aggiungi una riga a `fluid-icons.txt`: `nome`, poi `pieno` se serve anche la variante piena, poi
-   `# perché` (finisce nel KDoc).
+   `nome=Xxx` se le app la chiamano con una parola che Material Symbols non ha (R37: `cached nome=Convert`
+   è `FluidIcons.Convert`), poi `# perché` (finisce nel KDoc). La forma piena serve solo se è diversa da
+   quella al tratto: quella di `cached` è identica, e `Convert` non ce l'ha.
 3. Lancia dalla radice dell'engine:
 
    ```
@@ -79,6 +81,8 @@ primo uso e tenuta, come le icone Material: chi non la nomina non la paga, e R8 
 - `FluidIcons.<Nome>` è la forma al tratto, `FluidIcons.Filled.<Nome>` la piena (solo per le righe
   `pieno`). `<Nome>` è il nome di Material Symbols in forma Kotlin: `arrow_back_ios_new` →
   `ArrowBackIosNew`, `qr_code_scanner` → `QrCodeScanner`; un nome che comincia con una cifra prende `_`.
+  Con `nome=Xxx` sulla riga il nome Kotlin è quello scritto (R37 · E-115: `cached nome=Convert` →
+  `FluidIcons.Convert`); il KDoc dice anche il simbolo di Material Symbols.
 - Le icone sono estensioni dell'oggetto `FluidIcons`, nello stesso pacchetto
   (`dev.antigravity.fluidengine.ui.fluid.icons`): un solo import per nome porta sia la forma al tratto sia
   la piena (`import dev.antigravity.fluidengine.ui.fluid.icons.Home`).

@@ -34,6 +34,9 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.unit.Constraints
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBirthRegion
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassBirthRegion
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
@@ -56,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -74,6 +78,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -361,7 +367,12 @@ internal fun <K : Any> FluidPageHostImpl(
   val shadowColor = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color.Black else Color.Gray
   val elevationPx = with(density) { FluidPageMotion.CardElevationDp.dp.toPx() }
   val holder = rememberSaveableStateHolder()
-  val savedKeys = remember { mutableSetOf<Any>() }
+  // Le chiavi delle pagine con uno stato salvato nel [holder], per toglierlo quando la pagina esce dalla pila. Revisione
+  // della R37, quarto giro: salvate con lo stato (le chiavi stanno già nel `Bundle`, le salva il holder). In un `remember`
+  // ripartivano vuote dopo una rotazione, o con l'host rifatto dentro una pagina coperta e tornata: una pagina tolta mentre
+  // era coperta non perdeva mai il suo stato, e rimessa con la stessa chiave ritrovava quello di una visita vecchia (lo
+  // scorrimento, il testo, lo strumento del visore). Dalla 3.0.
+  val savedKeys = rememberSaveable(saver = SavedPageKeysSaver) { mutableSetOf<Any>() }
   // I posti delle barre delle pagine (3.0): ogni pagina descrive la sua, l'host ne disegna una.
   val barRegistry: FluidPageBarRegistry = remember { mutableStateMapOf() }
   // Le sorgenti dei preset di «un elemento che diventa pagina» (F6B.5c).
@@ -375,6 +386,9 @@ internal fun <K : Any> FluidPageHostImpl(
 
   // Il back di sistema: registrato qui, prima che le pagine compongano i loro BackHandler, cosi'
   // quelli (e un modale aperto dopo) passano davanti.
+  // R37 · E-108: acceso solo con l'host **davanti** (`LocalFluidRouteFront` di chi lo contiene) e una pagina da togliere.
+  // Una scheda nascosta di `FluidTabPages` resta composta con la sua pila: il suo host acceso, se registrato dopo quello
+  // della scheda davanti, si prendeva il suo Indietro e chiudeva una pagina che non si vede.
   val dispatcherOwner: NavigationEventDispatcherOwner? = if (handleSystemBack) LocalNavigationEventDispatcherOwner.current else null
   DisposableEffect(dispatcherOwner, state) {
     val dispatcher = dispatcherOwner?.navigationEventDispatcher
@@ -386,8 +400,9 @@ internal fun <K : Any> FluidPageHostImpl(
     if (dispatcher != null) {
       dispatcher.addHandler(handler)
       dispatcher.addInput(fingerInput)
-      handler.isBackEnabled = state.stackSize > 1
+      state.routeFront = parentFront.value
       state.backHandler = handler
+      state.refreshBackEnabled()
       state.dispatchBack = dispatchBack
     }
     onDispose {
@@ -399,6 +414,19 @@ internal fun <K : Any> FluidPageHostImpl(
       if (state.dispatchBack === dispatchBack) state.dispatchBack = null
     }
   }
+  // R37 · E-108: il «davanti» cambia anche senza che cambi la pila (si cambia scheda): lo legge solo questo pezzo, che si
+  // ricompone da solo, e il gestore si accende o si spegne nello stesso passo. L'host davanti con una pagina da togliere
+  // lo dice alla chrome della finestra: il suo «torna alla scheda di prima» (la ricerca) si fa da parte finché c'è.
+  val backChrome = if (dispatcherOwner != null) LocalFluidChromeController.current else null
+  DisposableEffect(backChrome, state) {
+    state.backHolder = backChrome?.let { chrome -> { holds -> chrome.setPageHoldsBack(state, holds) } }
+    state.refreshBackEnabled()
+    onDispose {
+      state.backHolder = null
+      backChrome?.setPageHoldsBack(state, false)
+    }
+  }
+  PageBackFront(state, parentFront)
 
   // Le sorgenti nascoste dalle pagine aperte con lo zoom rinascono se l'host esce di scena con le pagine aperte.
   val rotation = retain { RotationMemory() }
@@ -462,7 +490,7 @@ internal fun <K : Any> FluidPageHostImpl(
     state.resolveSource = zoomSources::resolve
     state.onStack(stack)
     state.resumeRotation { page -> pageKey(page as K) }
-    state.backHandler?.isBackEnabled = stack.size > 1
+    state.refreshBackEnabled()
     // Lo stato salvato di una pagina che ha lasciato la pila (e lo schermo) non serve piu'.
     savedKeys.removeAll { saved ->
       val gone = saved !in stack && saved != state.upper && saved != state.lower && saved != prepared
@@ -567,6 +595,44 @@ internal fun <K : Any> FluidPageHostImpl(
   }
 }
 
+/** Revisione della R37 · Le chiavi delle pagine con uno stato salvato (vedi `savedKeys`), come lista nel `Bundle`. */
+private val SavedPageKeysSaver = listSaver<MutableSet<Any>, Any>(
+  save = { it.toList() },
+  restore = { it.toMutableSet() },
+)
+
+/**
+ * Revisione della R37 · E-108 · Gli host di pagine che **contengono** chi chiama: quello della sua pagina, quello della
+ * pagina che contiene quell'host, e così via fino alla radice (`LocalSharedPage`, `FluidPageHostState.enclosingPage`). La
+ * chrome (la tab bar, la navigazione adattiva) non li conta fra gli host «con una pagina da togliere davanti»: la loro
+ * pagina da togliere sta sotto la pagina della chrome, non davanti.
+ */
+@Composable
+internal fun fluidEnclosingPageHosts(): List<FluidPageHostState> {
+  val page = LocalSharedPage.current ?: return emptyList()
+  return generateSequence(page) { it.host.enclosingPage }.map { it.host }.toList()
+}
+
+/**
+ * Revisione della R37 · M-147 · La pagina per la zona della nascita col vetro: se ha passato il suo primo fotogramma
+ * ([done]) e se è composta in anticipo ([prepared], `precomposePage`: fuori dal disegno, non in vista). Non è stato: lo
+ * legge la zona, a una nascita.
+ */
+private class PageBirth {
+  var done = false
+  var prepared = false
+}
+
+/** R37 · E-108 · Il gestore del back dell'host segue il «davanti» di chi lo contiene: vedi `FluidPageHostState.routeFront`. */
+@Composable
+private fun PageBackFront(state: FluidPageHostState, front: State<Boolean>) {
+  val value = front.value
+  SideEffect {
+    state.routeFront = value
+    state.refreshBackEnabled()
+  }
+}
+
 @Composable
 private fun <K : Any> PageLayer(
   page: K,
@@ -587,6 +653,26 @@ private fun <K : Any> PageLayer(
   content: @Composable FluidPageScope.(K) -> Unit,
 ) {
   val sharedSpace = remember(state, page) { SharedPageSpace(state, page) }
+  // Revisione della R37 · M-147, secondo giro: dentro un posto già mostrato (i pannelli di `FluidListDetailScaffold`) la
+  // pagina spegne la zona della nascita col vetro solo per i vetri che nascono **con** lei: nel suo primo fotogramma e
+  // mentre l'host si muove (la sua entrata, che li copre). Dopo, la zona del posto vale di nuovo: la barra di una mail che
+  // passa da «caricamento» a «caricata» in una pagina ferma nasce col vetro. Fuori da un posto così, niente zona. Terzo
+  // giro: nemmeno per la pagina composta in anticipo (`precomposePage`), che è fuori dal disegno; promossa, segue la regola
+  // di tutte (nasce durante la sua entrata).
+  val outerRegion = LocalFluidGlassBirthRegion.current
+  val pageRegion = if (outerRegion == null) null else {
+    val born = remember(sharedSpace) { PageBirth() }
+    born.prepared = preparedOnly
+    LaunchedEffect(born) {
+      withFrameNanos { }
+      born.done = true
+    }
+    remember(outerRegion, born, state) {
+      FluidGlassBirthRegion(outerRegion, gate = {
+        born.done && !born.prepared && Snapshot.withoutReadObservation { !state.isMoving }
+      })
+    }
+  }
   val barSlot = remember(page, barRegistry) { FluidPageBarSlot(page, barRegistry) }
   val covered = preparedOnly || (!isUpper && !entering && state.kind == FluidPageMove.None)
   // La pagina che riappare sotto il dito è una previsione finché il gesto non viene confermato.
@@ -664,6 +750,9 @@ private fun <K : Any> PageLayer(
     CompositionLocalProvider(
       LocalCoveredGlassView provides (if (covered) LocalView.current else LocalCoveredGlassView.current),
       LocalSharedPage provides sharedSpace,
+      // Revisione della R37 · M-147: una pagina ha la sua transizione, che copre il primo fotogramma dei vetri che nascono
+      // con lei; la zona di un pannello che contiene l'host (`FluidListDetailScaffold`) vale per lei solo dopo ([pageRegion]).
+      LocalFluidGlassBirthRegion provides pageRegion,
       LocalFluidPagePreparing provides (preparedOnly || LocalFluidPagePreparing.current),
       LocalFluidRouteFront provides front,
       LocalFluidPageTransition provides state,

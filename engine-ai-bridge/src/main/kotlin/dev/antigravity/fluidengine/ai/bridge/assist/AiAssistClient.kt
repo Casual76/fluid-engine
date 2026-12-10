@@ -1170,16 +1170,25 @@ internal class AiAssistLocator(private val config: AiAssistClientConfig, devBuil
 
   fun locate(): AiAssistClient.Located {
     var installedWithout = false
+    var otherSignature = false
     for (pkg in candidates()) {
       if (!probe.installed(pkg)) continue
-      if (!probe.sameSignature(pkg) && !devSigned(pkg)) continue
+      if (!probe.sameSignature(pkg) && !devSigned(pkg)) { otherSignature = true; continue }
       val found = probe.provider(pkg, pkg + AiAssistProtocol.AUTHORITY_SUFFIX)
       if (found == null) { installedWithout = true; continue }
       val (version, uid) = found
       if (version < AiAssistProtocol.PROTOCOL) { installedWithout = true; continue }
       return AiAssistClient.Located.Found(AiAssistHostInfo(pkg, pkg + AiAssistProtocol.AUTHORITY_SUFFIX, uid))
     }
-    return AiAssistClient.Located.Missing(AiAssistError(if (installedWithout) AiAssistError.NeedsUpdate else AiAssistError.NotInstalled))
+    // R37 · PN-06 · «c'e' ma ha un'altra firma» si distingue da «non c'e'» solo in una build di sviluppo; una build vera dà
+    // sempre lo stesso `not_installed`, senza motivo (chi sta in produzione non scopre quali app altrui sono installate).
+    // Un ospite con la firma giusta ma da aggiornare vince sul resto.
+    val error = when {
+      installedWithout -> AiAssistError(AiAssistError.NeedsUpdate)
+      dev && otherSignature -> AiAssistError(AiAssistError.NotInstalled, reason = AiAssistError.ReasonSignatureMismatch)
+      else -> AiAssistError(AiAssistError.NotInstalled)
+    }
+    return AiAssistClient.Located.Missing(error)
   }
 
   /**

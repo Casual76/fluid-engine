@@ -28,7 +28,12 @@ object AiAssistTexts {
   fun message(error: AiAssistError, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     return when (error.code) {
-      AiAssistError.NotInstalled -> if (en) "PampAI isn't installed" else "PampAI non c'è"
+      // R37 · PN-06 · Solo in sviluppo: PampAI c'è ma ha un'altra firma (il motivo lo mette solo il locatore di una build di sviluppo).
+      AiAssistError.NotInstalled -> when (error.reason) {
+        AiAssistError.ReasonSignatureMismatch ->
+          if (en) "PampAI is installed, but with a different signature (development build)" else "PampAI è installata, ma con un'altra firma (build di sviluppo)"
+        else -> if (en) "PampAI isn't installed" else "PampAI non c'è"
+      }
       AiAssistError.ImportUnsupported -> if (en) "PampAI can't import conversations" else "PampAI non può importare conversazioni"
       AiAssistError.NeedsUpdate -> when {
         // F9.13: PampAI parla la 3 ma non i file.

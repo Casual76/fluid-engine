@@ -25,13 +25,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,8 +75,99 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Search
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import androidx.compose.material3.LocalContentColor
 
-/** La tab bar fornisce già il pezzo del tondo, il materiale e il viaggio al suo slot di ricerca. */
+/**
+ * La tab bar fornisce già il pezzo del tondo, il materiale e il viaggio al suo slot di ricerca. R37 · E-108 bis: e il fuoco
+ * (vedi [FluidSearchTabFocus]): lì dentro il campo non lo prende da sé.
+ */
 internal val LocalFluidSearchTabSurface = compositionLocalOf { false }
+
+/**
+ * R37 · E-108 bis (Pampa Archive) · Il fuoco del campo della ricerca nella chrome (il tondo della tab bar sul telefono, il
+ * campo in cima alla pagina di `FluidAdaptiveNavigation` sul tablet) è della **scelta** della scheda Cerca, non del campo
+ * che entra in composizione. Con un risultato aperto sopra la ricerca l'app toglie il campo (`searchBarContent = null`);
+ * quando la pagina si chiude il campo rientra, e fino alla R36 riprendeva il fuoco e riapriva la tastiera a ogni ritorno.
+ *
+ * La chrome segna qui la scelta ([track], in un effetto di ogni composizione); il campo, entrando, prende il fuoco solo se
+ * la scelta è di adesso ([take], [grant]). Se il campo non c'è nel passo della scelta (la ricerca scelta con una pagina
+ * aperta sopra) la scelta scade dopo due fotogrammi: quando la pagina si chiude il campo rientra senza tastiera. Toccare il
+ * campo lo apre come sempre.
+ *
+ * Revisione della R37: con `FluidTabSearchActivation.Automatic` la «scelta» è **l'entrata in `searchMode`** a barra aperta
+ * (il campo che compare perché l'app l'ha chiesto): la R37 aveva tolto al campo il fuoco suo senza che la chrome gliene
+ * desse uno, e il campo di `searchMode` (anche quello di `FluidFoldingTabBar`) compariva senza fuoco e senza tastiera. E
+ * un `FluidSearchField` nella chrome si fa trovare ([field]): prende il fuoco anche se l'app non gli passa il modificatore
+ * ricevuto.
+ */
+internal class FluidSearchTabFocus {
+  private var wasSelected = false
+  private var pending = false
+
+  /**
+   * Revisione della R37 · Il `FluidSearchField` composto dentro la chrome, se c'è: il suo `FocusRequester` (sul campo di
+   * testo) e il suo `autoFocus`. Lo scrive il campo entrando e lo toglie uscendo; la chrome lo legge negli effetti.
+   */
+  var field: FluidSearchTabField? = null
+
+  fun track(selected: Boolean) {
+    if (selected && !wasSelected) pending = true
+    if (!selected) pending = false
+    wasSelected = selected
+  }
+
+  /** La scelta non presa dal campo nei fotogrammi subito dopo non vale più. */
+  fun expire() {
+    pending = false
+  }
+
+  /** Il campo appena entrato: vero (una volta) se la scheda è stata scelta adesso. */
+  fun take(): Boolean {
+    val now = pending
+    pending = false
+    return now
+  }
+
+  /**
+   * Revisione della R37 · Il campo appena entrato prende il fuoco se la scelta è di adesso ([take]). Con [chromeGives] la
+   * chrome lo dà comunque (la scheda Cerca scelta con `SearchTabSelection`, anche col campo scritto `autoFocus = false`,
+   * la ricetta della scheda); senza (l'entrata in `searchMode` con `Automatic`) solo a un `FluidSearchField` con
+   * `autoFocus`, come nella R36. Il fuoco va al campo dell'engine ([field]) se c'è, se no a [fallback], il requester sul
+   * modificatore che la chrome passa a un campo dell'app. Vero se il campo l'ha preso.
+   */
+  fun grant(chromeGives: Boolean, fallback: FocusRequester?): Boolean {
+    if (!take()) return false
+    val own = field
+    val requester = when {
+      own != null -> own.requester.takeIf { chromeGives || own.autoFocus }
+      chromeGives -> fallback
+      else -> null
+    } ?: return false
+    return runCatching { requester.requestFocus() }.getOrDefault(false)
+  }
+}
+
+/** Revisione della R37 · Un `FluidSearchField` dentro la chrome, visto da [FluidSearchTabFocus.field]. */
+internal class FluidSearchTabField(val requester: FocusRequester, var autoFocus: Boolean)
+
+/**
+ * Revisione della R37 · Il [FluidSearchTabFocus] della chrome che compone il campo (la tab bar, il campo in cima alla
+ * pagina della navigazione adattiva), accanto a [LocalFluidSearchTabSurface]. Null fuori dalla chrome.
+ */
+internal val LocalFluidSearchTabFocus = staticCompositionLocalOf<FluidSearchTabFocus?> { null }
+
+/** R37 · E-108 bis · Il [FluidSearchTabFocus] di una chrome: [selected] è vero con la scheda Cerca scelta. */
+@Composable
+internal fun rememberFluidSearchTabFocus(selected: Boolean): FluidSearchTabFocus {
+  val focus = remember { FluidSearchTabFocus() }
+  SideEffect { focus.track(selected) }
+  LaunchedEffect(focus, selected) {
+    if (selected) {
+      withFrameNanos { }
+      withFrameNanos { }
+      focus.expire()
+    }
+  }
+  return focus
+}
 
 /** Le misure del [FluidSearchField]. */
 object FluidSearchFieldDefaults {
@@ -309,6 +404,8 @@ fun FluidSearchField(
   val scheme = MaterialTheme.colorScheme
   val collapsible = onExpandedChange != null
   val tabSurface = LocalFluidSearchTabSurface.current
+  // R37 · E-108 bis: nella chrome il fuoco lo dà lei (FluidSearchTabFocus). Revisione della R37: il campo le dice dov'è.
+  val chromeFocus = if (tabSurface) LocalFluidSearchTabFocus.current else null
   val open = tabSurface || expanded || !collapsible
   val withTokens = filters != null || tokens.isNotEmpty()
 
@@ -358,6 +455,17 @@ fun FluidSearchField(
   val focus = remember { FocusRequester() }
   val focusManager = LocalFocusManager.current
   val keyboard = LocalSoftwareKeyboardController.current
+  // Revisione della R37: dentro la chrome il campo si fa trovare col suo requester e il suo `autoFocus`, così la chrome gli
+  // dà il fuoco anche se l'app non gli passa il modificatore ricevuto (punto 5 della revisione), e all'entrata in
+  // `searchMode` lo dà solo se il campo lo vuole, come nella R36. Scritto prima degli effetti che lo leggono.
+  if (chromeFocus != null) {
+    val entry = remember(chromeFocus, focus) { FluidSearchTabField(focus, autoFocus) }
+    SideEffect { entry.autoFocus = autoFocus }
+    DisposableEffect(chromeFocus, entry) {
+      chromeFocus.field = entry
+      onDispose { if (chromeFocus.field === entry) chromeFocus.field = null }
+    }
+  }
 
   // Il fuoco si toglie solo quando il campo **si chiude**, non quando compare gia' chiuso: un cerchio
   // che entra in una pagina con un altro campo in primo piano non deve strappargli il cursore.
@@ -366,7 +474,9 @@ fun FluidSearchField(
     if (open) {
       // Il campo e' in composizione (showContent e' vero con open), ma il nodo del fuoco puo' non
       // essere ancora collegato al primo istante: nessuna ragione per far cadere la schermata.
-      if (autoFocus) runCatching { focus.requestFocus() }
+      // R37 · E-108 bis: nella chrome il fuoco lo dà lei, alla scelta (FluidSearchTabFocus.grant); qui il campo
+      // rientrava dopo una pagina chiusa e riapriva la tastiera da sé.
+      if (autoFocus && chromeFocus == null) runCatching { focus.requestFocus() }
     } else if (wasOpen) {
       focusManager.clearFocus()
       keyboard?.hide()

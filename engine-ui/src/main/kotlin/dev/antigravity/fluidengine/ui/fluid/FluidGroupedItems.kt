@@ -285,14 +285,18 @@ private fun FluidGroupedRow(
   val openTop = glass && (segment == FluidGroupSegment.Middle || segment == FluidGroupSegment.Last)
   val openBottom = glass && (segment == FluidGroupSegment.Middle || segment == FluidGroupSegment.First)
 
+  // ENG-NEW-01: mentre l'engine allarga o stringe il pannello (la lista accanto alla mail, la barra laterale) la riga che va a
+  // capo cambia altezza, e quelle sotto vanno dritte al posto nuovo: con la molla ci arrivavano da quello vecchio, e fra le
+  // righe si aprivano vuoti o una copriva l'altra. L'entrata e l'uscita restano.
+  val placement = if (LocalFluidPaneResizing.current) null else FluidMotion.groupedItemPlacement()
   val animation = with(itemScope) {
     when {
       !animateItems || reducedMotion -> Modifier
       // Sul vetro niente dissolvenza: un'alfa sul layer sopra una lastra la fa lampeggiare (`regole.md`).
-      glass -> Modifier.animateItem(fadeInSpec = null, placementSpec = FluidMotion.groupedItemPlacement(), fadeOutSpec = null)
+      glass -> Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = null)
       else -> Modifier.animateItem(
         fadeInSpec = FluidMotion.fadeIn(FluidMotion.GroupedItemFadeInMillis),
-        placementSpec = FluidMotion.groupedItemPlacement(),
+        placementSpec = placement,
         fadeOutSpec = FluidMotion.fadeOut(FluidMotion.GroupedItemFadeOutMillis),
       )
     }

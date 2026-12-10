@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -492,19 +493,37 @@ private fun SidebarBody(
   val scroll = rememberScrollState()
   val cue = remember { Animatable(0f) }
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  // M-148 (Pampa Mail, R37): il lampo d'apertura solo quando la barra l'ha aperta la persona (il ☰); riaperta dall'app
+  // (una mail chiusa accanto alla lista: `collapsed` torna falso) o dalla finestra no, e lo scorrimento che l'engine fa da
+  // sé (la sezione scelta portata in vista) non conta. Fino alla R37, chiudendo una mail sul Tab S9 la barretta compariva
+  // per ~1,3 s senza che nessuno scorresse.
+  val cueRun = remember { SidebarCueRun() }
+  // Revisione della R37 · M-148: una richiesta del ☰ che non ha portato a un'apertura (la barra di nuovo ripiegata, o mai
+  // aperta) si spegne: il lampo resta della persona, non della prossima apertura dell'app.
+  SideEffect { if (!expanded) cueRun.handOpen = false }
   LaunchedEffect(opened, reducedMotion) {
     if (!opened) {
       cue.snapTo(0f)
       return@LaunchedEffect
     }
-    sidebarScrollCueRun(cue, reducedMotion, overflows = { scroll.maxValue > 0 }, moving = { scroll.isScrollInProgress })
+    val flash = cueRun.takeHandOpen()
+    sidebarScrollCueRun(
+      cue, reducedMotion, overflows = { scroll.maxValue > 0 },
+      moving = { scroll.isScrollInProgress && !cueRun.selfScrolling }, flash = flash,
+    )
   }
   val cueInk = LocalContentColor.current
   Layout(
     modifier = Modifier.fillMaxSize(),
     content = {
       Column(Modifier.fillMaxHeight().padding(vertical = 8.dp)) {
-        SidebarToggle(expanded, onToggle)
+        SidebarToggle(expanded) {
+          // Revisione della R37 · M-148: il ☰ chiede il lampo solo per un'apertura che parte da chiusa. Toccato mentre la
+          // barra si sta ancora ripiegando (`opened` vero), la riapre senza che l'effetto della barretta riparta: la
+          // richiesta restava accesa e il lampo scattava alla prossima apertura fatta dall'app (una mail chiusa).
+          if (!expanded && !opened) cueRun.handOpen = true
+          onToggle()
+        }
         if (primaryAction != null) {
           Spacer(Modifier.height(4.dp))
           SidebarPrimary(primaryAction, reveal, onPrimary)
@@ -523,7 +542,7 @@ private fun SidebarBody(
             }
           }
           if (sidebar.groups.isNotEmpty() && (opened || expanded)) {
-            SidebarSections(sidebar, reveal, onSelectSection)
+            CompositionLocalProvider(LocalSidebarCueRun provides cueRun) { SidebarSections(sidebar, reveal, onSelectSection) }
           }
         }
       }
@@ -585,24 +604,54 @@ internal fun sidebarScrollCueThumb(viewport: Float, maxScroll: Int, scroll: Int,
 }
 
 /**
- * Quando si vede la barretta: appena la barra si apre e c'e' da scorrere (il lampo d'apertura), poi a ogni
- * scorrimento; se ne va [SidebarScrollCueHoldMillis] dopo l'ultimo movimento. Col movimento ridotto compare e se ne va
- * senza dissolvenza.
+ * M-148 · Chi ha aperto la barra e chi la fa scorrere, per la barretta ([sidebarScrollCueRun]): [handOpen] lo scrive il ☰
+ * quando apre (e lo consuma l'apertura, [takeHandOpen]); [selfScrolling] è vero mentre l'engine porta in vista la sezione
+ * scelta. Non è stato: lo leggono l'effetto della barretta e lo scorrimento, mai la composizione.
+ */
+internal class SidebarCueRun {
+  var handOpen: Boolean = false
+
+  /** Gli scorrimenti dell'engine in corso (la sezione scelta portata in vista). */
+  private var selfScrolls = 0
+  val selfScrolling: Boolean get() = selfScrolls > 0
+
+  /** Vero se l'apertura di adesso l'ha chiesta il ☰; la richiesta vale per un'apertura sola. */
+  fun takeHandOpen(): Boolean = handOpen.also { handOpen = false }
+
+  /** [block] scorre la barra per conto dell'engine: la barretta non lo conta come uno scorrimento. */
+  suspend fun self(block: suspend () -> Unit) {
+    selfScrolls++
+    try {
+      block()
+    } finally {
+      selfScrolls--
+    }
+  }
+}
+
+/** M-148 · Il [SidebarCueRun] della barra, per le sezioni che portano in vista la scelta; null fuori dalla barra. */
+private val LocalSidebarCueRun = compositionLocalOf<SidebarCueRun?> { null }
+
+/**
+ * Quando si vede la barretta: con [flash] appena la barra si apre e c'e' da scorrere (il lampo d'apertura, solo quando
+ * l'ha aperta la persona: M-148), poi a ogni scorrimento; se ne va [SidebarScrollCueHoldMillis] dopo l'ultimo movimento.
+ * Col movimento ridotto compare e se ne va senza dissolvenza.
  */
 internal suspend fun sidebarScrollCueRun(
   cue: Animatable<Float, AnimationVector1D>,
   reducedMotion: Boolean,
   overflows: () -> Boolean,
   moving: () -> Boolean,
+  flash: Boolean = true,
 ) {
   snapshotFlow { overflows() }.first { it }
   suspend fun show() = if (reducedMotion) cue.snapTo(1f) else cue.animateTo(1f, FluidMotion.fadeIn(SidebarScrollCueFadeInMillis))
   suspend fun hide() = if (reducedMotion) cue.snapTo(0f) else cue.animateTo(0f, FluidMotion.fadeOut(SidebarScrollCueFadeOutMillis))
-  show()
+  if (flash) show()
   snapshotFlow { moving() }.collectLatest { now ->
     if (now) {
       show()
-    } else {
+    } else if (cue.targetValue > 0f || cue.value > 0f) {
       delay(SidebarScrollCueHoldMillis)
       hide()
     }
@@ -855,10 +904,12 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
   // e «TUTTE LE CASELLE» tagliata a meta'. Dopo un fotogramma: prima la riga non e' ancora posata, e la richiesta non sa
   // dove portarla. Una riga gia' in vista non sposta niente.
   val bring = remember { BringIntoViewRequester() }
+  val cueRun = LocalSidebarCueRun.current
   LaunchedEffect(selected) {
     if (!selected) return@LaunchedEffect
     withFrameNanos { }
-    bring.bringIntoView()
+    // M-148: lo scorrimento è dell'engine, non della persona: la barretta non compare.
+    if (cueRun != null) cueRun.self { bring.bringIntoView() } else bring.bringIntoView()
   }
   Row(
     Modifier

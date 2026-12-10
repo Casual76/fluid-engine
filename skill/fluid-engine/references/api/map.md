@@ -111,6 +111,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val glassSamplesMap: Boolean` — Vero se il vetro sopra la mappa la rifrange: la superficie si disegna dentro Compose (una `TextureView`, un `Canvas`). Falso per una `SurfaceView`, che sta in una finestra sua: il vetro dei comandi allora si vede chiaro, senza sfocare la mappa sotto.
   - `@Composable fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier)` — La mappa viva. Legge la camera da [state] alla prima composizione, poi la dice lei a ogni fotogramma con [FluidMapState.report] e prende i comandi con [FluidMapState.attach]. Il dito la muove (trascinare, pizzicare, ruotare con due dita, doppio tocco): il motore non la sfoca mai, neanche nel lancio («dito nitido»).
   - `@Composable fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier, rasterLayers: List<FluidMapRasterLayer>, onStyleLoadFailed: ((String) -> Unit)?)` — FW-02 · La mappa viva con gli strati raster dell'app ([rasterLayers], dal basso in alto come in [FluidMapRasterPlacement]) e chi ascolta uno stile che non arriva ([onStyleLoadFailed], col motivo del motore, sul thread principale).
+  - `@Composable fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier, rasterLayers: List<FluidMapRasterLayer>, onLoadFailed: ((FluidMapLoadFailure) -> Unit)?, onMapLongClick: ((FluidGeoPoint) -> Unit)?)` — R37 · FW-15 · La mappa viva con gli strati raster, i fallimenti col **motivo tipato** ([onLoadFailed]: lo stile, una tessera della mappa o di uno strato dell'app, vedi [FluidMapLoadFailureKind]) e la **pressione lunga** ([onMapLongClick], col punto sotto il dito; e' il gesto del motore, che non fa anche un tocco). Sul thread principale. Null: nessuno ascolta, e la mappa fa come la superficie di R36.
   - `suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap?` — L'immagine ferma per [request], o null se non si puo' fare (niente rete, stile che non arriva).
 - `val LocalFluidMapEngine: ProvidableCompositionLocal<FluidMapEngine?>` — Il motore della mappa di serie per questo sottoalbero. Null (di serie): [rememberFluidMapEngine] fa MapLibre. Le prove e la galleria senza rete forniscono qui il disegno ([FluidSketchMapEngine]).
 - `@Composable fun rememberFluidMapEngine(): FluidMapEngine` — Il motore di [LocalFluidMapEngine], o la mappa vera di MapLibre ([FluidMapLibreEngine], in `TextureView`).
@@ -127,6 +128,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun ensureStarted(context: Context)` — Avvia MapLibre una volta per processo (dal thread principale). Niente chiave: OpenFreeMap non ne chiede.
     - `fun screenMaximumFps(context: Context): Int` — Il ritmo piu' alto dello schermo, in fotogrammi al secondo (120 sul Tab S9, 60 su un telefono semplice): il limite di serie di MapLibre in [FluidMapRenderMode.Texture]. Il piu' alto e non quello di adesso, perche' uno schermo adattivo sta a 60 da fermo e sale sotto il dito. 60 se lo schermo non lo dice.
+
+## `engine-map/map/FluidMapLoadFailure.kt`
+
+- `enum class FluidMapLoadFailureKind` — R37 · FW-15 · Che cosa non si e' caricato.
+- `data class FluidMapLoadFailure(val kind: FluidMapLoadFailureKind, val message: String, val rasterLayerId: String? = null)` — R37 · FW-15 · Un caricamento fallito: il tipo ([kind]), un motivo da leggere nei registri ([message], senza indirizzi completi ne' chiavi: di un indirizzo resta il dominio) e, per una tessera di uno strato dell'app, il suo id ([rasterLayerId], null negli altri casi).
 
 ## `engine-map/map/FluidMapLocation.kt`
 
@@ -217,11 +223,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `var tracking: FluidMapTracking by mutableStateOf(FluidMapTracking.Off)` — Se la mappa segue la posizione. Il dito che la sposta la spegne, come in Mappe.
   - `var styleId: String? by mutableStateOf(styleId)` — L'id dello stile scelto nel pannello dei livelli; null il primo.
   - `var isGestureActive: Boolean by mutableStateOf(false)` — Vero mentre il dito muove la mappa (anche nel lancio che parte dal dito).
+  - `var rotateGesturesEnabled: Boolean by mutableStateOf(true)` — R37 · FW-15 · Se il dito ruota la mappa con due dita. Di serie vero, come prima. Falso: due dita avvicinano e allontanano ma non girano (i settaggi di MapLibre, `isRotateGesturesEnabled`; il disegno dell'engine fa lo stesso); i comandi la girano ancora ([animateTo] con una direzione, [resetNorth]). Spegnerla non riporta il nord: la direzione che la mappa ha resta. Il motore lo legge al collegamento e a ogni cambio.
+  - `var isAttached: Boolean by mutableStateOf(false)` — R37 · FW-15 · Vero quando un motore ha collegato chi muove la camera della mappa vera ([attach]): con MapLibre dopo `getMapAsync`, un attimo dopo la prima composizione. Un comando dato prima ([moveTo], [animateTo]) arriva lo stesso alla mappa al collegamento; questo serve a chi vuole sapere quando la mappa vera c'e'. Il disegno dell'engine non collega niente: resta falso.
   - `var minZoom: Double` — Lo zoom piu' lontano e il piu' vicino che il dito e i comandi raggiungono.
   - `var maxZoom: Double`
   - `var bottomObscured: Dp by mutableStateOf(0.dp)` — Quanto del fondo della mappa copre il foglio sopra (il suo detent di riposo): l'attribuzione sta sopra, e i comandi centrano i punti nella parte che si vede. Lo scrive [FluidMapSheet]; un'app con un suo pannello lo scrive lei.
   - `var sizePx: IntSize by mutableStateOf(IntSize.Zero)` — La misura della superficie in pixel e la densita', scritte dalla mappa quando cambiano.
-  - `fun attach(driver: FluidMapCameraDriver)` — Il motore collega chi muove la camera (quando la superficie e' pronta).
+  - `fun attach(driver: FluidMapCameraDriver)` — Il motore collega chi muove la camera (quando la superficie e' pronta). Il motore lo chiama **prima** di dire allo stato la camera della mappa ([report]).
   - `fun detach(driver: FluidMapCameraDriver)` — Il motore stacca [driver] (quando la superficie se ne va).
   - `fun report(camera: FluidMapCamera, byGesture: Boolean)` — Il motore dice dove guarda la mappa. [byGesture] vero se l'ha mossa il dito: allora la mappa smette di seguire la posizione.
   - `fun reportGesture(active: Boolean)` — Il motore dice quando il dito comincia e finisce di muovere la mappa.
@@ -234,7 +242,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun show(points: Collection<FluidGeoPoint>, paddingDp: Double = 56.0, maxZoom: Double = 16.0)` — Mostra tutti i [points] (con [paddingDp] attorno, sopra il foglio), nord in alto. Niente se l'elenco e' vuoto.
   - `suspend fun centerOnUser(): Boolean` — Porta la mappa sulla posizione e la fa seguire ([FluidMapTracking.Follow]); vero se la posizione c'e'. Se la mappa e' piu' lontana di [FluidMapMotion.UserZoom] si avvicina fin li', se e' piu' vicina resta allo zoom che ha.
   - `companion object`
-    - `val Saver: Saver<FluidMapState, Any>` — Salva camera e stile (la posizione no: la ridice l'app).
+    - `val Saver: Saver<FluidMapState, Any>` — Salva camera e stile (la posizione no: la ridice l'app). R37 · FW-15: anche [rotateGesturesEnabled], in coda; un salvataggio di prima torna con la rotazione accesa.
 - `@Composable fun rememberFluidMapState(initial: FluidMapCamera, styleId: String? = null): FluidMapState` — Lo stato di una mappa, ricordato anche dopo la ricreazione dell'attivita'.
 
 ## `engine-map/map/FluidSketchMapEngine.kt`
@@ -246,6 +254,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class FluidSketchMapEngine(private val palette: (dark: Boolean) -> FluidSketchPalette = { if (it) FluidSketchPalette.Dark else FluidSke…) : FluidMapEngine` — La mappa disegnata dall'engine: terra, acqua, parchi e strade **inventati** (una griglia con le celle scelte da un numero fisso), ma fermi sul luogo, cosi' che trascinare, pizzicare e ruotare si vedano e si misurino. Niente rete e niente librerie native: e' il motore delle prove sul computer (MapLibre non si disegna in Robolectric), della galleria senza rete e dell'anteprima di una mappa.
   - `var rasters: FluidMapRasterStats` — FW-02 · Gli strati raster dell'ultima mappa composta con questo motore, per le prove: quali sono montati e in che ordine nello stile ([FluidMapRasterStats.stack], con [BaseLayer] e [LabelsLayer] al posto degli strati dello stile), quante volte lo stile e' arrivato e ha ricevuto tutti gli strati, quanti cambi sono stati fatti sul posto, quanti strati rifatti, spostati o tolti.
   - `fun failStyleLoad(reason: String): Boolean` — FW-02 · Fa come uno stile che non arriva: ogni mappa composta adesso con questo motore chiama il suo `onStyleLoadFailed` con [reason], **una volta per caricamento dello stile**, come MapLibre (che ritenta e ripete il fallimento): una seconda chiamata prima di un cambio di stile o di tema non arriva all'app. Vero se almeno una mappa l'ha preso come fallimento nuovo.
+  - `fun failTileLoad(rasterLayerId: String? = null): Boolean` — R37 · FW-15 · Fa come una tessera che non arriva, come la dice MapLibre (`TileOperation.Error`): di uno strato raster dell'app ([rasterLayerId], [FluidMapLoadFailureKind.RasterLayer]) o della mappa (null, [FluidMapLoadFailureKind.Tile]). Ogni mappa composta adesso con questo motore la dice al suo `onLoadFailed` (la superficie di R37) **una volta per sorgente** finche' lo stile non cambia, come MapLibre;
   - `companion object`
     - `const val FlingFriction: Float` — L'attrito del lancio: quello di `exponentialDecay` a 1,5, che si ferma in circa mezzo secondo come Mappe. A occhio, 26/11/2026.
     - `const val MinFlingVelocity: Float` — Sotto questa velocita' (px/s) il dito si ferma senza lancio.

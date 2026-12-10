@@ -634,6 +634,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val AudioTooLong` — L'audio supera il tetto (9.600.044 byte: 5 minuti di WAV).
     - `const val AudioUnreadable` — L'audio non e' arrivato: l'indirizzo chiuso o scaduto, il tubo con un errore, piu' o meno byte del peso dichiarato.
     - `val DictationCodes: Set<String>` — I codici della dettatura (F8.64).
+    - `const val ReasonSignatureMismatch` — R37 · PN-06 · Il motivo di un [NotInstalled] in una **build di sviluppo** dell'app: PampAI c'e' sul telefono ma ha una firma diversa da quella dell'app (e non e' una firma di sviluppo di [AiAssistClientConfig.devHostSigners]), quindi l'app non si fida e per lei «non c'e'».
     - `val Codes: Set<String>` — I codici che questa versione conosce; un codice sconosciuto si legge come [Failed].
     - `const val NeedsApp` — Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b).
     - `const val NeedsPage` — Manca il sì per la pagina.

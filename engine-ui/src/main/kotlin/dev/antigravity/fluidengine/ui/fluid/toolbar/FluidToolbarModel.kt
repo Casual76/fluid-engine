@@ -934,12 +934,17 @@ internal fun diffFluidToolbar(
       (a.centerDp - other.from.centerDp) * (b.centerDp - other.to.centerDp) < 0f }
     val transfer = graph?.change == FluidToolbarGroupChange.Reconfigured && continuations[a.groupId] != b.groupId
     // La larghezza può cambiare molto (ricerca/testo) restando ancorata allo stesso bordo: non è un viaggio lungo.
-    fun anchor(element: FluidToolbarElement): Float = when (element.side) {
+    // M-147 (Pampa Mail, R37): e il bordo si misura nella barra di ogni stato. Una barra che cambia larghezza in un passo
+    // (la lista accanto alla mail, col movimento ridotto o con un fotogramma lungo) sposta di centinaia di dp un elemento
+    // fissato in fondo, che resta allo stesso posto rispetto al suo bordo: misurato dall'inizio della barra era «troppo
+    // lontano», usciva e rinasceva per lente, e per un fotogramma l'avatar di Mail mancava e il suo vetro vuoto restava al
+    // posto di prima (sopra la «‹» della mail, o fra il campo e l'avatar).
+    fun anchor(element: FluidToolbarElement, state: FluidToolbarResolved): Float = when (element.side) {
       FluidToolbarSide.Leading -> element.leftDp
-      FluidToolbarSide.Center -> element.centerDp
-      FluidToolbarSide.Trailing -> element.leftDp + element.widthDp
+      FluidToolbarSide.Center -> element.centerDp - state.widthDp / 2f
+      FluidToolbarSide.Trailing -> state.widthDp - (element.leftDp + element.widthDp)
     }
-    val tooFar = !a.inOverflow && !b.inOverflow && abs(anchor(a) - anchor(b)) > from.metrics.buttonWidthDp * 1.5f
+    val tooFar = !a.inOverflow && !b.inOverflow && abs(anchor(a, from) - anchor(b, to)) > from.metrics.buttonWidthDp * 1.5f
     if (!a.inOverflow && !b.inOverflow && (crossing || transfer || tooFar ||
         a.item.transition == FluidToolbarTransition.Materialize || b.item.transition == FluidToolbarTransition.Materialize)) {
       unmatched(a, born = false, forceLens = true)

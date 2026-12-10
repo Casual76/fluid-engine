@@ -741,6 +741,8 @@ private fun Modifier.fluidReorderableChain(
 ): Modifier {
   val lifted = state.draggingKey == key
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  // ENG-NEW-01: mentre l'engine allarga o stringe il pannello i vicini vanno dritti al posto nuovo (vedi fluidGroupedItems).
+  val resizing = LocalFluidPaneResizing.current
   val canvas = LocalFluidCanvasBackdrop.current
   val glass = lifted && !reduced && canvas != null && isRenderEffectSupported()
   // Un nome che non e' quello della proprieta' del `GraphicsLayerScope` dentro cui lo si usa.
@@ -767,7 +769,7 @@ private fun Modifier.fluidReorderableChain(
       }
     }
     // I vicini scalano; quello in mano e quello che si sta posando no, perche' li muove un'altra cosa.
-    .then(animate(if (lifted || reduced) null else FluidMotion.intOffset()))
+    .then(animate(if (lifted || reduced || resizing) null else FluidMotion.intOffset()))
     // Sopra tutti: in una lista gli elementi si disegnano nell'ordine del layout, e quello sollevato deve
     // passare sopra i vicini anche quando viene prima di loro.
     .zIndex(if (lifted) 1f else 0f)

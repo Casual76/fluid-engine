@@ -23,6 +23,7 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 | la sessione di recupero diventata normale (passkey aggiunta, Google collegato) | `AccountSession.promote()`, poi `CustodyService.ensureDeviceDoor()` |
 | la prima cifratura, il codice di recupero, una porta | `CustodyService.startEncryption(codice)`, `createRecoveryCode()`, `addPrfDoor(…)` |
 | il codice nuovo da rimostrare dopo un riavvio, una rete caduta o un'attesa di sicurezza (R2) | `pendingRecoveryCode()`; quando l'utente l'ha scritto, `recoveryCodeSeen()` |
+| il «Ricomincia» delle chiavi (radice e porte nuove), col codice di recupero (R36 · ST-03, R37 · ST-10 e ST-11) | `CustodyService.reset(porte, codice)`; senza codice `reset(porte)`; il codice dopo un'attesa o un riavvio sta in `pendingRecoveryCode()` |
 | ruotare la chiave dopo un «perso o rubato» | `CustodyService.rotate(EpochKind.LOST)` |
 | ricevere in silenzio l'epoca creata da un altro dispositivo | `CustodyService.catchUp()`, con la porta del dispositivo (`ensureDeviceDoor`) |
 | il telefono nuovo | `openWithDoor(DoorSecret.recovery(codice))` o `DoorSecret.fromPasskey(risultato)`; col QR `beginTransfer()` → `pollTransfer(offer)` ogni pochi secondi (`null` finché non c'è il sigillo) |
@@ -141,6 +142,18 @@ quella chiave, la si tiene. Il codice resta in `pendingRecoveryCode()` finché l
 da mostrare da lì (`pendingRecoveryCode() ?: RecoveryCode.generate()`): una prima cifratura rimasta a metà con un codice
 diverso, che il server ha già in parte, è `IllegalStateException`. Fino alla fine `hasCustody` è falso, e niente di
 cifrato parte (K2).
+
+**Il «Ricomincia» delle chiavi** (R36 · ST-03, R37 · ST-10 e ST-11). `CustodyService.reset(doors, code)` fa una radice e
+delle porte nuove (epoca nuova di tipo `reset`) e tiene il lavoro nello stesso `in-sospeso.bin`, con la richiesta e la
+sua `Idempotency-Key`. Finché c'è, `createRecoveryCode` e `startEncryption` si rifiutano (`IllegalStateException`).
+`code` è il codice di recupero che lo Store ha messo fra le porte: dopo un `202 waiting` o un riavvio lo ridà
+`pendingRecoveryCode()`, senza un secondo `createRecoveryCode()`; a ripristino riuscito non resta in sospeso, e alla
+ripresa vale quello salvato. Un codice che non è di nessuna porta è `IllegalArgumentException`. La firma
+`reset(doors)` resta, senza codice. Se il server dice no **per sempre**, il sospeso si toglie e l'errore esce: un 4xx
+che non sia `401`, `408`, `426`, `429`, `reauth_required` o `suspended`, e un `409` solo con un motivo diverso da
+`pending_action` (`epoch_changed`, quando un altro dispositivo ruota la chiave nello stesso momento, o
+`no_recovery_code`). Con `reauth_required`, `202 waiting`, `401`, `429`, i 5xx o la rete, il sospeso resta, e la
+ripresa rimanda lo stesso corpo.
 
 **Le porte dei dispositivi** (`device:<deviceId>`, contratto `e2e.json`, `deviceDoor`). Ogni dispositivo dentro crea la
 sua porta appena ha la chiave (dopo il PRF, il codice o il QR): 32 byte casuali che restano nella sua custodia, in classe
@@ -268,6 +281,7 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
   con le sole porte dei dispositivi rifiutato prima di ruotare e nel rimettersi in pari).
 - `ContractFormatsTest`: i tipi di porta, la testa `PBK1` e il QR del passaggio contro `e2e.json`.
 - `CustodyKeyringTest`: le due classi nelle tre risposte a Q7, il Keystore perso, prima del primo sblocco, l'uscita.
+- `CustodyResetPendingR37Test` (R37 · ST-10: i 4xx definitivi come `409 epoch_changed` liberano il sospeso, `reauth_required`, `202 waiting`, `401`, `429`, `426` e i 5xx lo lasciano e la ripresa rimanda lo stesso corpo) e `CustodyResetCodeR37Test` (R37 · ST-11: il codice del «Ricomincia» dopo l'attesa e il riavvio, la firma di prima e quella nuova al bytecode).
 - `KeystoreCustodyVaultTest`: l'adattatore sopra `MemoryVaultKeystore` (le ricette delle classi, bloccato, chiave
   persa, file toccato, `NeedsAuthentication`, la custodia intera).
 - `AccountSessionTest` (su HTTP con MockWebServer): la prova del dispositivo verificata, i token, le uscite, il

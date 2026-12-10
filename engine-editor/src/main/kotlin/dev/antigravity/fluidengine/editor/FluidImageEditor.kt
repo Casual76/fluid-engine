@@ -97,6 +97,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 
 /**
  * Le misure della testata e della barra in basso, dalle schermate di Foto in iOS 26 e 27 («Ritaglia» e «Regola»,
@@ -184,7 +185,11 @@ internal fun EditorScaffold(
   val cancel = {
     if (state.hasChanges) confirmDiscard = true else onCancel()
   }
-  FluidBackHandler(enabled = !embedded || state.aspectPanel || state.splitCompare) {
+  // R37 · E-110: Indietro è dell'editor solo nella pagina davanti (`LocalFluidRouteFront`): un pannello affiancato non
+  // scelto, una pagina in movimento o coperta non lo prende alla pagina che si vede. Il gestore si spegne e si riaccende al
+  // suo posto: un modale aperto dopo resta davanti anche quando la pagina dell'editor torna davanti.
+  val front by LocalFluidRouteFront.current
+  FluidBackHandler(enabled = front && (!embedded || state.aspectPanel || state.splitCompare)) {
     when {
       state.aspectPanel -> state.aspectPanel = false
       state.splitCompare -> state.splitCompare = false

@@ -21,7 +21,8 @@ import org.intellij.lang.annotations.Language
  *
  *  - sotto Android 13 (niente AGSL) è **`null`**, e l'app prende il suo ramo senza shader (un pennello piatto, una
  *    sfumatura). È lo stesso livello di API che decide i ripieghi del vetro ([isRuntimeShaderSupported]): in una build di
- *    debug che simula un Android più vecchio ([FluidGlassDiagnostics.simulateApiLevel]) anche questo shader manca;
+ *    debug che simula un Android più vecchio ([FluidGlassDiagnostics.simulateApiLevel]) anche questo shader manca, e
+ *    torna quando la simulazione finisce (R37: la chiave del `remember` porta anche questo livello);
  *  - da Android 13 la stessa sorgente dà **la stessa istanza**, fra due chiamate e fra due punti della composizione;
  *    `remember` è legato alla sorgente, quindi una ricomposizione non compila niente, e una sorgente nuova compila (o
  *    ritrova) solo la sua;
@@ -51,8 +52,12 @@ import org.intellij.lang.annotations.Language
  * @return lo shader, o `null` sotto Android 13 e se il compilatore rifiuta la sorgente.
  */
 @Composable
-fun rememberFluidRuntimeShader(@Language("AGSL") source: String): RuntimeShader? =
-  remember(source) { fluidRuntimeShaderOrNull(source) }
+fun rememberFluidRuntimeShader(@Language("AGSL") source: String): RuntimeShader? {
+  // R37 · La chiave porta anche il livello di API di adesso (il simulato di una build di debug): se cambia mentre la
+  // composizione e' viva, lo shader si rilegge. Fuori dal debug il valore e' uno solo e la chiave resta la sorgente.
+  val supported = isRuntimeShaderSupported()
+  return remember(source, supported) { fluidRuntimeShaderOrNull(source, supported) }
+}
 
 /**
  * R36 · FW-09 · Il conto di [rememberFluidRuntimeShader], fuori dalla composizione: `null` se [supported] è falso o se

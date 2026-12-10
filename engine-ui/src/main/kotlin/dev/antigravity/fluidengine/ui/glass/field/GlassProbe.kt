@@ -2386,7 +2386,12 @@ object FluidGlassProbeDiagnostics {
     refused.incrementAndGet()
   }
 
-  /** Azzera i contatori, per i test. */
+  /**
+   * Azzera i contatori, per i test. Non azzera [liveProbes], apposta: non è un contatore ma quante sonde sono attaccate
+   * adesso, e torna a zero da solo quando le composizioni escono. Un valore che resta alto dopo una prova è una
+   * composizione ancora viva (un'attività fatta a mano e mai chiusa, nella revisione della R37): azzerarlo la
+   * nasconderebbe, e le sonde che si staccano dopo lo porterebbero sotto zero.
+   */
   fun resetForTesting() {
     sourceRedraws.set(0)
     readerForTesting = null

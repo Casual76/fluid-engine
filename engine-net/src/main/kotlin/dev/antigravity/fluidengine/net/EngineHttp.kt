@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -37,6 +38,7 @@ open class EngineHttp(
     withContext(Dispatchers.IO) {
       // F8.123b: niente rete per una domanda non fidata di Aria (FluidUntrusted), prima di aprire qualunque cosa.
       FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
+      requireHttpScheme(url)
       val connection = open(url, headers + ("Accept" to "application/json"))
       try {
         val code = connection.responseCode
@@ -81,6 +83,7 @@ open class EngineHttp(
     ifModifiedSince: String? = null,
   ): EngineHttpResponse = withContext(Dispatchers.IO) {
     FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
+    requireHttpScheme(url)
     val sent = LinkedHashMap<String, String>()
     if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) sent["Accept"] = "application/json"
     fun setHeader(name: String, value: String) {
@@ -145,6 +148,12 @@ open class EngineHttp(
    *
    * A half-written file under the final name is indistinguishable from a complete one, and the next
    * run would happily try to install it.
+   *
+   * R37 · E-119 · **Cancellation is seen at every block**: a cancelled download stops reading at the next block (a server that
+   * sends nothing at all is only left when the 60 s read timeout fires), closes the connection, removes its temporary
+   * file and never replaces [target]. The check sits before each read, so the last block is covered too. **And once
+   * more right before the move** (R37 review): a cancellation that arrives between the last read (the end of the body)
+   * and the move would otherwise still replace [target], and only then surface.
    */
   open suspend fun download(
     url: String,
@@ -154,6 +163,7 @@ open class EngineHttp(
     onProgress: (progress: Float, downloaded: Long, total: Long) -> Unit = { _, _, _ -> },
   ): File = withContext(Dispatchers.IO) {
     FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
+    requireHttpScheme(url)
     val destination = target.toPath().toAbsolutePath()
     val parent = requireNotNull(destination.parent) { "La destinazione deve essere un file." }
     Files.createDirectories(parent)
@@ -168,6 +178,8 @@ open class EngineHttp(
         temporary.outputStream().use { output ->
           val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
           while (true) {
+            // R37 · E-119 · Il lavoro annullato esce di qui: il `finally` chiude la connessione e toglie il file temporaneo.
+            ensureActive()
             val read = input.read(buffer)
             if (read == -1) break
             output.write(buffer, 0, read)
@@ -183,6 +195,9 @@ open class EngineHttp(
       if (expectedBytes > 0 && downloaded != expectedBytes) {
         error("File incompleto: $downloaded byte invece di $expectedBytes.")
       }
+      // R37 · E-119 (revisione) · L'ultimo controllo: l'annullamento arrivato dopo l'ultima lettura (la fine del corpo) e prima
+      // dello spostamento non deve mettere il file al posto del vecchio. Il `finally` toglie il `.part`.
+      ensureActive()
       try {
         Files.move(temporary.toPath(), destination, ATOMIC_MOVE, REPLACE_EXISTING)
       } catch (e: IOException) {
@@ -193,6 +208,17 @@ open class EngineHttp(
       connection?.disconnect()
       if (temporary.exists()) temporary.delete()
     }
+  }
+
+  /**
+   * R37 · Lo schema del primo indirizzo si guarda **all'inizio**, prima di aprire la rete e prima che [download] crei la
+   * cartella e il file temporaneo: solo `http` e `https`. Prima lo guardavano solo i rinvii, e un `file:` o `ftp:` finiva
+   * in una `ClassCastException` senza spiegazione. Un indirizzo senza schema resta una `MalformedURLException`. Il
+   * messaggio dice lo schema e non l'indirizzo (che puo' portare un token).
+   */
+  private fun requireHttpScheme(url: String) {
+    val scheme = URL(url).protocol.lowercase()
+    require(scheme == "http" || scheme == "https") { "Indirizzo non valido: lo schema «$scheme» non è http o https." }
   }
 
   private fun open(url: String, headers: Map<String, String>): HttpURLConnection =

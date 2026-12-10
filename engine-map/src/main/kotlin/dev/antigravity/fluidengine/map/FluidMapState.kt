@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlin.math.pow
 
@@ -92,6 +93,23 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   var isGestureActive: Boolean by mutableStateOf(false)
     private set
 
+  /**
+   * R37 · FW-15 · Se il dito ruota la mappa con due dita. Di serie vero, come prima. Falso: due dita avvicinano e
+   * allontanano ma non girano (i settaggi di MapLibre, `isRotateGesturesEnabled`; il disegno dell'engine fa lo stesso); i
+   * comandi la girano ancora ([animateTo] con una direzione, [resetNorth]). Spegnerla non riporta il nord: la direzione che
+   * la mappa ha resta. Il motore lo legge al collegamento e a ogni cambio. Si salva con lo stato.
+   */
+  var rotateGesturesEnabled: Boolean by mutableStateOf(true)
+
+  /**
+   * R37 · FW-15 · Vero quando un motore ha collegato chi muove la camera della mappa vera ([attach]): con MapLibre dopo
+   * `getMapAsync`, un attimo dopo la prima composizione. Un comando dato prima ([moveTo], [animateTo]) arriva lo stesso
+   * alla mappa al collegamento; questo serve a chi vuole sapere quando la mappa vera c'e'. Il disegno dell'engine non
+   * collega niente: resta falso.
+   */
+  var isAttached: Boolean by mutableStateOf(false)
+    private set
+
   /** Lo zoom piu' lontano e il piu' vicino che il dito e i comandi raggiungono. */
   var minZoom: Double = 1.0
   var maxZoom: Double = 19.0
@@ -119,14 +137,48 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   private var driver: FluidMapCameraDriver? = null
   private var tween: Animatable<Float, *>? = null
 
-  /** Il motore collega chi muove la camera (quando la superficie e' pronta). */
+  /**
+   * R37 · FW-15 · L'ultimo bersaglio chiesto senza un conducente ([moveTo], [animateTo] prima del collegamento): [attach]
+   * lo porta alla mappa vera. Null se non c'e' niente da portare.
+   */
+  private var pendingTarget: FluidMapCamera? = null
+
+  /**
+   * R37 · FW-15 · Il numero dell'ultima richiesta della camera (un comando, il dito): il volo dello stato scrive solo
+   * finche' e' il suo, cosi' il comando nuovo o il dito lo fermano anche quando guida la mappa vera.
+   */
+  private var request = 0
+
+  /** R37 · FW-15 · Il bersaglio del volo dello stato in corsa ([fly]), null fuori dal volo. */
+  private var flightTarget: FluidMapCamera? = null
+  private var flightRequest = -1
+
+  /**
+   * Il motore collega chi muove la camera (quando la superficie e' pronta). Il motore lo chiama **prima** di dire allo
+   * stato la camera della mappa ([report]).
+   *
+   * R37 · FW-15 · Una camera chiesta prima ([moveTo], [animateTo] fra il montaggio e il collegamento) va alla mappa qui:
+   * il bersaglio di colpo se il volo e' finito (o era un salto), il punto dove il volo e' arrivato se e' ancora in corsa,
+   * e da li' il volo continua guidando la mappa ([FluidMapCameraDriver.jump] a ogni fotogramma). Cosi' la camera dello
+   * stato e quella che si vede coincidono sempre. Senza richieste la mappa non si muove.
+   */
   fun attach(driver: FluidMapCameraDriver) {
     this.driver = driver
+    isAttached = true
+    val target = pendingTarget ?: return
+    pendingTarget = null
+    driver.jump(if (tween != null) camera else target)
   }
 
   /** Il motore stacca [driver] (quando la superficie se ne va). */
   fun detach(driver: FluidMapCameraDriver) {
-    if (this.driver === driver) this.driver = null
+    if (this.driver === driver) {
+      this.driver = null
+      isAttached = false
+      // Un volo che guidava la mappa continua nello stato: la mappa che si ricollega lo riprende ([attach]). Un volo gia'
+      // fermato da un'altra richiesta o dal dito no.
+      if (flightRequest == request) flightTarget?.let { pendingTarget = it }
+    }
   }
 
   /**
@@ -135,13 +187,21 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
    */
   fun report(camera: FluidMapCamera, byGesture: Boolean) {
     this.camera = camera
+    if (byGesture) fingerTookOver()
     if (byGesture && tracking == FluidMapTracking.Follow) tracking = FluidMapTracking.Off
   }
 
   /** Il motore dice quando il dito comincia e finisce di muovere la mappa. */
   fun reportGesture(active: Boolean) {
     isGestureActive = active
+    if (active) fingerTookOver()
     if (active && tracking == FluidMapTracking.Follow) tracking = FluidMapTracking.Off
+  }
+
+  /** R37 · FW-15 · Il dito vince sulle richieste: niente bersaglio da portare alla mappa, e il volo dello stato si ferma. */
+  private fun fingerTookOver() {
+    pendingTarget = null
+    request++
   }
 
   /** Chi ascolta la mappa vera che ridisegna (la mappa, perche' il vetro adattivo rilegga lo sfondo). */
@@ -165,13 +225,23 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   /** Porta la camera a [target] subito. */
   fun moveTo(target: FluidMapCamera) {
     val clamped = clamp(target)
+    request++
     val d = driver
-    if (d != null) d.jump(clamped) else camera = clamped
+    if (d != null) {
+      d.jump(clamped)
+    } else {
+      camera = clamped
+      pendingTarget = clamped
+    }
   }
 
   /**
    * Porta la camera a [target] con un volo di [durationMillis] (col movimento ridotto, un salto). Si ferma se il dito
    * riprende la mappa.
+   *
+   * R37 · revisione · Senza mappa collegata il volo parte lo stesso nello stato, e il bersaglio resta in sospeso per la
+   * mappa che si collega ([attach]). Se il volo viene **annullato** (l'`animateTo` lancia `CancellationException`), il
+   * bersaglio in sospeso si toglie: la mappa che si collega dopo va dove il volo si era fermato, non all'arrivo.
    */
   suspend fun animateTo(target: FluidMapCamera, durationMillis: Int = FluidMapMotion.FlyMillis) {
     val clamped = clamp(target)
@@ -181,10 +251,22 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
       return
     }
     if (d != null) {
+      request++
       d.fly(clamped, durationMillis)
       return
     }
-    fly(clamped, durationMillis)
+    pendingTarget = clamped
+    try {
+      fly(clamped, durationMillis)
+    } catch (e: CancellationException) {
+      // R37 · revisione · Un volo annullato (l'app lascia la pagina, un altro lavoro lo ferma) non vuole piu' arrivare al
+      // suo bersaglio: senza questo, al collegamento la mappa saltava all'arrivo intero di un volo che nessuno finiva.
+      // Il bersaglio in sospeso si toglie solo se e' ancora il suo (`===`: `clamp` fa un oggetto nuovo a ogni chiamata);
+      // se un altro volo o un `moveTo` ha gia' messo il suo, resta quello. La mappa, al collegamento, va dove il volo
+      // si era fermato (la camera dello stato), cosi' lo stato e la mappa coincidono come per ogni altro caso.
+      if (pendingTarget === clamped) pendingTarget = camera
+      throw e
+    }
   }
 
   /** Avvicina (o allontana, con [steps] negativo) di [steps] passi attorno al centro. */
@@ -243,8 +325,13 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   /**
    * Il volo dello stato stesso, per un motore che non vola da se' (il disegno): il centro va per la strada piu' breve sul
    * mondo, lo zoom in scala logaritmica (lo stesso tempo per ogni raddoppio), la direzione per l'angolo piu' breve.
+   *
+   * R37 · FW-15 · Parte anche quando la mappa vera non e' ancora collegata: se si collega a meta' strada, da li' il volo
+   * guida la mappa ([FluidMapCameraDriver.jump] a ogni fotogramma, e la mappa dice la camera allo stato). Un'altra
+   * richiesta o il dito lo fermano.
    */
   private suspend fun fly(target: FluidMapCamera, durationMillis: Int) {
+    val mine = ++request
     val from = camera
     val fx = FluidMapProjection.x(from.center.longitude)
     val fy = FluidMapProjection.y(from.center.latitude)
@@ -256,8 +343,11 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
     tween?.stop()
     val progress = Animatable(0f)
     tween = progress
+    flightTarget = target
+    flightRequest = mine
     try {
       progress.animateTo(1f, tween(durationMillis, easing = FastOutSlowInEasing)) {
+        if (request != mine) return@animateTo
         val t = value.toDouble()
         // Lo zoom e' lineare, quindi la scala e' esponenziale: il centro segue la scala, cosi' il punto d'arrivo non
         // scivola via mentre ci si avvicina.
@@ -265,12 +355,17 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
         val k = scaleProgress(from.zoom, target.zoom, t)
         val x = fx + (tx - fx) * k
         val y = fy + (ty - fy) * k
-        camera = FluidMapCamera(
+        val next = FluidMapCamera(
           FluidGeoPoint(FluidMapProjection.latitude(y), FluidMapProjection.longitude(x)), zoom, from.bearing + turn * t,
         )
+        val d = driver
+        if (d != null) d.jump(next) else camera = next
       }
     } finally {
-      if (tween === progress) tween = null
+      if (tween === progress) {
+        tween = null
+        flightTarget = null
+      }
     }
   }
 
@@ -280,17 +375,26 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   }
 
   companion object {
-    /** Salva camera e stile (la posizione no: la ridice l'app). */
+    /**
+     * Salva camera e stile (la posizione no: la ridice l'app). R37 · FW-15: anche [rotateGesturesEnabled], in coda; un
+     * salvataggio di prima torna con la rotazione accesa.
+     */
     val Saver: Saver<FluidMapState, Any> = Saver(
       save = { s ->
-        listOf(s.camera.center.latitude, s.camera.center.longitude, s.camera.zoom, s.camera.bearing, s.styleId ?: "")
+        listOf(
+          s.camera.center.latitude, s.camera.center.longitude, s.camera.zoom, s.camera.bearing, s.styleId ?: "",
+          s.rotateGesturesEnabled,
+        )
       },
       restore = { v ->
         @Suppress("UNCHECKED_CAST") val l = v as List<Any>
         FluidMapState(
           FluidMapCamera(FluidGeoPoint(l[0] as Double, l[1] as Double), l[2] as Double, l[3] as Double),
           (l[4] as String).ifEmpty { null },
-        ).also { it.restoredFromSave = true }
+        ).also {
+          it.restoredFromSave = true
+          it.rotateGesturesEnabled = l.getOrNull(5) as? Boolean ?: true
+        }
       },
     )
   }

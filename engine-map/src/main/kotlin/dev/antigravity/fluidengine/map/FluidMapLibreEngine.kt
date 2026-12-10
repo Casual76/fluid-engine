@@ -51,6 +51,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.maps.UiSettings
 import org.maplibre.android.snapshotter.MapSnapshotter
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -60,6 +61,7 @@ import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.RasterSource
 import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.tile.TileOperation
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
@@ -153,8 +155,43 @@ class FluidMapLibreEngine(
     rasterLayers: List<FluidMapRasterLayer>,
     onStyleLoadFailed: ((String) -> Unit)?,
   ) {
+    MapSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, null, null)
+  }
+
+  /**
+   * R37 · FW-15 · La mappa viva con il motivo tipato e la pressione lunga. Lo stile che non arriva e' l'`onDidFailLoadingMap`
+   * di MapLibre (che parte solo per lo stile); una tessera che non arriva e' il suo `OnTileActionListener` con
+   * `TileOperation.Error`, della mappa o di uno strato dell'app secondo la sorgente ([FluidMapTileFailureGate]). La
+   * pressione lunga e' l'`OnMapLongClickListener` di MapLibre: il gesto lo decide lui, e non fa anche un tocco.
+   */
+  @Composable
+  override fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+  ) {
+    MapSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick)
+  }
+
+  /** La mappa viva di tutte le superfici: [onStyleLoadFailed] col testo di R36, [onLoadFailed] col motivo tipato (R37). */
+  @Composable
+  private fun MapSurface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onStyleLoadFailed: ((String) -> Unit)?,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+  ) {
     val context = LocalContext.current
     val styleFailed by rememberUpdatedState(onStyleLoadFailed)
+    val loadFailed by rememberUpdatedState(onLoadFailed)
     var ready by remember { mutableStateOf(MapLibre.hasInstance()) }
     LaunchedEffect(Unit) {
       if (!ready) {
@@ -185,6 +222,13 @@ class FluidMapLibreEngine(
     }
     MapViewLifecycle(view)
     val driver = remember(view) { MapLibreDriver(state) }
+    // R37 · FW-15: la rotazione col dito, letta qui per seguirne il cambio; i settaggi la prendono al collegamento.
+    val gestures = remember(view) { MapLibreUiSettingsBinder() }
+    val rotate = state.rotateGesturesEnabled
+    SideEffect {
+      gestures.rotateGesturesEnabled = rotate
+      driver.onLongClick = onMapLongClick
+    }
     DisposableEffect(view, state) {
       // FW-02 (review R36): un FluidMapState nuovo sulla stessa vista riusa il conducente, la mappa e lo stile caricato;
       // da qui la camera la sente il nuovo stato.
@@ -200,27 +244,42 @@ class FluidMapLibreEngine(
         if (driver.styleFailed()) {
           Log.w(FluidMapLog, "stile: MapLibre non lo carica, «${fluidMapLogReason(reason)}»")
           styleFailed?.invoke(reason ?: "")
+          loadFailed?.invoke(FluidMapLoadFailure(FluidMapLoadFailureKind.Style, fluidMapLoadFailureMessage(reason)))
         }
       }
       view.addOnDidFailLoadingMapListener(failed)
       view.getMapAsync { map ->
-        map.uiSettings.apply {
-          isTiltGesturesEnabled = false
-          isCompassEnabled = false
-          isLogoEnabled = false
-          isAttributionEnabled = false
-        }
+        gestures.bind(map.uiSettings)
         map.setMinZoomPreference(state.minZoom)
         map.setMaxZoomPreference(state.maxZoom)
+        // R37 · FW-15: il conducente collega lo stato (attach) prima di dirgli la camera della mappa.
         driver.bind(map)
-        state.attach(driver)
       }
       onDispose {
         view.removeOnDidFinishRenderingFrameListener(frames)
         view.removeOnDidFailLoadingMapListener(failed)
+        gestures.unbind()
         state.detach(driver)
         driver.unbind()
       }
+    }
+    // R37 · FW-15 (rivisto): la tessera che non arriva (rete o server; un 404 per MapLibre e' una tessera vuota). L'ascolto
+    // si registra **solo se qualcuno sente il motivo tipato** ([onLoadFailed]): senza, la mappa non porta un ascoltatore
+    // che non serve a nessuno. Una volta per sorgente; il registro non dice ne' il punto ne' l'indirizzo. E' un effetto
+    // suo, cosi' un'app che mette o toglie la richiamata dopo non ricollega la mappa.
+    val listensToLoadFailures = onLoadFailed != null
+    DisposableEffect(view, driver, listensToLoadFailures) {
+      if (!listensToLoadFailures) return@DisposableEffect onDispose { }
+      val tiles = MapView.OnTileActionListener { op, _, _, _, _, _, sourceId ->
+        if (op != TileOperation.Error) return@OnTileActionListener
+        val tell = loadFailed ?: return@OnTileActionListener
+        val failure = driver.tileFailed(sourceId ?: "") ?: return@OnTileActionListener
+        val what = if (failure.kind == FluidMapLoadFailureKind.RasterLayer) "uno strato dell'app" else "la mappa"
+        Log.w(FluidMapLog, "tessere: $what ne perde una")
+        tell(failure)
+      }
+      view.addOnTileActionListener(tiles)
+      onDispose { view.removeOnTileActionListener(tiles) }
     }
     // Lo stile arriva scaricato e riscritto nella lingua delle scritte (R4); se la mappa non e' ancora pronta, lo mette
     // lei appena lo e'.
@@ -437,6 +496,12 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
   /** Lo stile arrivato prima della mappa: lo mette [bind]. */
   private var pendingStyle: Style.Builder? = null
 
+  /** R37 · FW-15 · Chi ascolta la pressione lunga sulla mappa; null nessuno (MapLibre fa come prima). */
+  var onLongClick: ((FluidGeoPoint) -> Unit)? = null
+
+  /** R37 · FW-15 · Le tessere che non arrivano, una volta per sorgente e per stile. */
+  private val tileFailures = FluidMapTileFailureGate()
+
   /** FW-02 · Lo stile caricato con gli strati raster dell'app, e la deduplica dei fallimenti per tentativo. */
   private val session = FluidMapStyleSession<Style>(
     targetFor = { FluidMapOwnedRasterTarget(MapLibreRasterStyleOps(it)) },
@@ -464,6 +529,7 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
    */
   private fun setStyle(map: MapLibreMap, builder: Style.Builder) {
     session.styleRequested()
+    tileFailures.styleRequested()
     map.setStyle(builder) { style -> session.styleLoaded(style) }
   }
 
@@ -474,6 +540,9 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
 
   /** FW-02 · MapLibre dice che lo stile non arriva: vero se e' la prima volta per questo tentativo. */
   fun styleFailed(): Boolean = session.styleFailed()
+
+  /** R37 · FW-15 · Una tessera di [sourceId] non arriva: il motivo tipato, o null se gia' detto (o di uno strato tolto). */
+  fun tileFailed(sourceId: String): FluidMapLoadFailure? = tileFailures.failed(sourceId, session.layers)
 
   private fun rasterFailed(e: RuntimeException) {
     Log.w(FluidMapLog, "strati raster: MapLibre lancia, li rimetto da capo; ${FluidLogFailure.describe(e)}")
@@ -494,6 +563,8 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
     if (listening === map) {
       // Gli ascoltatori ci sono gia' e leggono [state]: uno stato nuovo porta la mappa alla sua camera.
       if (previous != null && previous !== state) jump(state.camera)
+      // R37 · FW-15: prima il collegamento (che porta alla mappa la camera chiesta nel frattempo), poi la camera.
+      state.attach(this)
       state.report(map.cameraPosition.toFluid(state.camera), byGesture = false)
       return
     }
@@ -512,6 +583,15 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
       state.reportTap(FluidGeoPoint(latLng.latitude.coerceIn(-90.0, 90.0), latLng.longitude))
       false
     }
+    // R37 · FW-15: la pressione lunga di MapLibre (il suo gesto, che non fa anche un tocco). Senza chi ascolta, MapLibre
+    // la passa avanti come prima.
+    map.addOnMapLongClickListener { latLng ->
+      val listener = onLongClick ?: return@addOnMapLongClickListener false
+      listener(FluidGeoPoint(latLng.latitude.coerceIn(-90.0, 90.0), latLng.longitude))
+      true
+    }
+    // R37 · FW-15: prima il collegamento (che porta alla mappa la camera chiesta nel frattempo), poi la camera.
+    state.attach(this)
     state.report(map.cameraPosition.toFluid(state.camera), byGesture = false)
   }
 
@@ -538,6 +618,35 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
         },
       )
     }
+  }
+}
+
+/**
+ * R37 · FW-15 · I settaggi della mappa di MapLibre che l'engine vuole: inclinazione, bussola, logo e attribuzione spenti
+ * (li disegna [FluidMap]) e la rotazione col dito come dice [FluidMapState.rotateGesturesEnabled]. Messi tutti al
+ * collegamento ([bind]); il cambio della rotazione arriva subito alla mappa collegata. Sul thread principale.
+ */
+internal class MapLibreUiSettingsBinder {
+  private var ui: UiSettings? = null
+
+  /** Se il dito ruota la mappa con due dita: al collegamento e, se la mappa c'e', subito. */
+  var rotateGesturesEnabled: Boolean = true
+    set(value) {
+      field = value
+      ui?.isRotateGesturesEnabled = value
+    }
+
+  fun bind(settings: UiSettings) {
+    ui = settings
+    settings.isTiltGesturesEnabled = false
+    settings.isCompassEnabled = false
+    settings.isLogoEnabled = false
+    settings.isAttributionEnabled = false
+    settings.isRotateGesturesEnabled = rotateGesturesEnabled
+  }
+
+  fun unbind() {
+    ui = null
   }
 }
 

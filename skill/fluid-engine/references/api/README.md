@@ -8,7 +8,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 187 |
 | [Barre di navigazione e di azione](barre.md) | 27 | 408 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 584 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 64 | 599 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
@@ -17,14 +17,14 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 10 | 347 |
 | [Vetro](vetro.md) | 36 | 287 |
-| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 124 |
+| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 127 |
 | [Tema, forma, tipo](tema.md) | 12 | 168 |
-| [Icone (FluidIcons)](icone.md) | 5 | 231 |
+| [Icone (FluidIcons)](icone.md) | 5 | 232 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 35 | 489 |
+| [engine-foundation](foundation.md) | 35 | 490 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 34 |
 | [engine-config](config.md) | 2 | 11 |
@@ -44,12 +44,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-share-in](share-in.md) | 3 | 78 |
 | [engine-media](media.md) | 14 | 187 |
 | [engine-ink](ink.md) | 12 | 181 |
-| [engine-editor](editor.md) | 14 | 147 |
-| [engine-notify](notify.md) | 9 | 68 |
+| [engine-editor](editor.md) | 14 | 150 |
+| [engine-notify](notify.md) | 9 | 69 |
 | [engine-account](account.md) | 35 | 1163 |
-| [engine-account-host](account-host.md) | 25 | 314 |
+| [engine-account-host](account-host.md) | 25 | 315 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
-| [engine-people](people.md) | 40 | 882 |
+| [engine-people](people.md) | 40 | 883 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 6 | 57 |
 | [engine-files](files.md) | 6 | 111 |
@@ -59,7 +59,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-search](search.md) | 8 | 159 |
 | [engine-search-semantic](search-semantic.md) | 2 | 9 |
 | [engine-scan e engine-scan-core](scan.md) | 11 | 130 |
-| [engine-map](map.md) | 14 | 196 |
+| [engine-map](map.md) | 15 | 202 |
 | [engine-health](health.md) | 8 | 148 |
 | [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 73 |

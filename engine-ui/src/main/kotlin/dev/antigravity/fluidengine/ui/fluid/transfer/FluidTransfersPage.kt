@@ -37,9 +37,12 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +65,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonWithLabelAlignment
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
 import dev.antigravity.fluidengine.ui.fluid.FluidProgressBar
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
@@ -362,6 +366,9 @@ object FluidTransferTags {
   fun row(id: String): String = "fluid:transfer:$id"
   fun action(id: String): String = "fluid:transfer:$id:action"
   fun cancel(id: String): String = "fluid:transfer:$id:cancel"
+
+  /** R37 · E-113 · La barra di una riga: la sua `ProgressBarRangeInfo` dice se e' indeterminata o a che punto e'. */
+  fun bar(id: String): String = "fluid:transfer:$id:bar"
   const val ClearFinished: String = "fluid:transfer:clear"
 }
 
@@ -544,6 +551,10 @@ internal fun fluidTransferLineFit(widths: IntArray, ranks: IntArray, available: 
  * - **Chi aspetta la persona** (F8.36): un conflitto ([FluidTransferState.Conflict]) sta fra quelli in corso e offre
  *   «Scegli», un esito incerto ([FluidTransferState.Review]) ha la sua sezione «Da controllare» e offre «Controlla»; tutti e
  *   due aprono [onOpen], il foglio dell'app.
+ * - **La barra e la fase** (R37 · E-113): un lavoro che corre senza una frazione nota (peso ignoto, una conversione di
+ *   durata incerta) ha la barra indeterminata ([dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar]), non una
+ *   barra vuota; con la frazione nota la barra e' quella di sempre. [FluidTransferItem.phase] («Passo 2 di 3») sta in un
+ *   testo suo accanto al sottotitolo, e TalkBack lo legge.
  *
  * @param onOpen il tocco su un trasferimento completato (aprire il file) e, dalla F8.36, su uno che aspetta la persona
  *   (aprire il foglio dove si sceglie o si controlla); null: la riga non si tocca.
@@ -713,7 +724,7 @@ private fun FluidTransferRowContent(
     }
   }
   val current = shown.copy(state = item.state, failure = item.failure, waitingFor = item.waitingFor,
-    waitingPhrase = item.waitingPhrase)
+    waitingPhrase = item.waitingPhrase, phase = item.phase)
   val phrases = fluidTransferPhrases(current, labels)
   val action = fluidTransferAction(item, labels, canOpen = onOpen != null)
   val spoken = fluidTransferSpoken(current, phrases, labels)
@@ -763,24 +774,61 @@ private fun FluidTransferRowContent(
         maxLines = textMaxLines,
         overflow = TextOverflow.Ellipsis,
       )
-      item.subtitle?.let {
-        Text(
-          it,
-          style = MaterialTheme.typography.bodySmall,
-          color = scheme.onSurfaceVariant,
-          maxLines = textMaxLines,
-          overflow = TextOverflow.Ellipsis,
-        )
+      // R37 · E-113: il passo («Passo 2 di 3») e' un testo suo, accanto al sottotitolo e mai dentro. Senza passo la riga e'
+      // quella di sempre: il sottotitolo e' un figlio della colonna, senza riga in mezzo.
+      val phase = item.phase?.takeIf { it.isNotBlank() }
+      if (phase == null) {
+        item.subtitle?.let {
+          Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            maxLines = textMaxLines,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          item.subtitle?.let {
+            Text(
+              it,
+              modifier = Modifier.weight(1f, fill = false),
+              style = MaterialTheme.typography.bodySmall,
+              color = scheme.onSurfaceVariant,
+              maxLines = textMaxLines,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Text(
+            phase,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
       // F8.36: un esito da controllare è finito, senza barra; un conflitto è fermo a metà, con la barra attenuata.
       if (!item.state.finished && item.state != FluidTransferState.Failed && item.state != FluidTransferState.Review) {
         val fraction = item.progress
-        FluidProgressBar(
-          progress = { fraction ?: 0f },
-          modifier = Modifier
-            .padding(vertical = 2.dp)
-            .fluidDimmed(item.state == FluidTransferState.Running, DimmedAlpha),
-        )
+        val barModifier = Modifier
+          .padding(vertical = 2.dp)
+          .fluidDimmed(item.state == FluidTransferState.Running, DimmedAlpha)
+          .testTag(FluidTransferTags.bar(item.id))
+        if (fraction == null && item.state == FluidTransferState.Running) {
+          // R37 · E-113: corre ma non si sa a che punto e': una barra indeterminata, non una vuota che sembra ferma. Alta
+          // come quella determinata (4 dp), cosi' la riga non salta quando la frazione diventa nota. Un lavoro fermo
+          // (in coda, in pausa, in attesa) senza frazione non anima niente: la sua pista resta quella di prima.
+          FluidIndeterminateBar(
+            modifier = barModifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
+            height = 4.dp,
+          )
+        } else {
+          FluidProgressBar(
+            progress = { fraction ?: 0f },
+            modifier = barModifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction ?: 0f, 0f..1f) },
+          )
+        }
       }
       if (item.state == FluidTransferState.Running) {
         // Mentre corre: i byte e il passo scorrono sfocati. F8.33: il nome dell'operazione sta fermo davanti ai numeri che
@@ -906,12 +954,15 @@ private fun FluidTransferRunningLine(pieces: List<FluidTransferLinePiece>, perce
 /**
  * F8.36 · Ciò che TalkBack dice di una riga: il nome, l'operazione quando lo stato non la nomina già («Documenti, Copia, In
  * pausa, …», F8.33) o quando ha un nome suo per l'orecchio («Foto, Eliminazione nel cestino, Eliminazione · 42%, …»), lo
- * stato, i numeri e il passo (anche la frase d'attesa dell'app). Pura.
+ * stato, la fase dell'app ([FluidTransferItem.phase], R37 · E-113), i numeri e il passo (anche la frase d'attesa
+ * dell'app). Pura.
  */
 internal fun fluidTransferSpoken(item: FluidTransferItem, phrases: FluidTransferPhrases, labels: FluidTransferLabels): String {
   val operation = labels.operation(item)
   val named = operation?.let { if (it.spoken != it.name || it.name !in phrases.status) it.spoken else null }
-  return listOfNotNull(item.title, named, phrases.status, phrases.amount, phrases.pace).joinToString(", ")
+  // R37 · E-113: il passo («Passo 2 di 3») si legge dopo lo stato.
+  val phase = item.phase?.takeIf { it.isNotBlank() }
+  return listOfNotNull(item.title, named, phrases.status, phase, phrases.amount, phrases.pace).joinToString(", ")
 }
 
 /**

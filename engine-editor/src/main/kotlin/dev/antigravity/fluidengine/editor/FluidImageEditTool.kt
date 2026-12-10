@@ -44,7 +44,8 @@ fun rememberFluidImageEditTool(): FluidImageEditTool = remember { FluidImageEdit
  * ```
  *
  * @param source la foto della pagina [index]; null se la pagina non e' una foto (lo strumento non si apre).
- * @param initial la ricetta con cui riaprire la pagina (una modifica salvata), di serie la foto com'e'.
+ * @param initial la ricetta di **partenza** della pagina, di serie la foto com'e': `hasChanges`, «Ripristina originale»
+ *   e la conferma di «Annulla» si misurano su questa.
  * @param label il nome del tasto; di serie (F8.53) nella lingua del processo: «Modifica» in italiano, «Edit» in inglese.
  * @param strings le parole dell'editor; di serie (F8.53) quelle della lingua del processo ([FluidImageEditorStrings.of]).
  */
@@ -52,6 +53,37 @@ fun FluidViewerToolsScope.fluidImageEditTool(
   tool: FluidImageEditTool,
   source: (index: Int) -> FluidEditorSource?,
   initial: (index: Int) -> FluidImageEdit = { FluidImageEdit.Original },
+  label: String = FluidLanguage.current.pick("Modifica", "Edit"),
+  strings: FluidImageEditorStrings = FluidImageEditorStrings.of(FluidLanguage.current),
+  aspects: List<FluidCropAspect> = FluidCropAspect.Presets,
+  id: String = "fluid-image-edit",
+  onDone: (index: Int, edit: FluidImageEdit) -> Unit,
+): Unit = fluidImageEditTool(tool, source, initial, { null }, label, strings, aspects, id, onDone)
+
+/**
+ * **«Modifica» che riapre una modifica dov'era** (R37, E-109): come la forma di prima, con [resume] per la ricetta della
+ * sessione di prima **di ogni foto**. [initial] resta la ricetta di partenza (di serie la foto com'e'), quindi `hasChanges`,
+ * «Ripristina originale» e la conferma di «Annulla» dicono la verita'; [resume] e' quello che l'editor mostra all'apertura.
+ * Come in [rememberFluidImageEditorState], [resume] vale **solo alla prima composizione con quella foto**: dopo una
+ * ricreazione vale lo stato salvato, cioe' il lavoro fatto nel frattempo.
+ *
+ * Come [initial], [resume] e' **per pagina**: il visore la chiama con l'indice della pagina davanti, nello stesso momento
+ * in cui chiama [initial] (quando «Modifica» si apre su quella pagina). L'app dice quale ricetta ha ogni foto, e una foto
+ * senza ricetta (null) si apre da [initial]:
+ *
+ * ```kotlin
+ * fluidImageEditTool(edit, source = { i -> FluidEditorSource.uri(files[i].uri) },
+ *   resume = { i -> ricette[files[i].id] }) { i, nuova -> … }
+ * ```
+ *
+ * @param resume la ricetta con cui riaprire la modifica della pagina [index]; null (di serie, per ogni pagina) apre da
+ *   [initial], come la forma di prima.
+ */
+fun FluidViewerToolsScope.fluidImageEditTool(
+  tool: FluidImageEditTool,
+  source: (index: Int) -> FluidEditorSource?,
+  initial: (index: Int) -> FluidImageEdit = { FluidImageEdit.Original },
+  resume: (index: Int) -> FluidImageEdit? = { null },
   label: String = FluidLanguage.current.pick("Modifica", "Edit"),
   strings: FluidImageEditorStrings = FluidImageEditorStrings.of(FluidLanguage.current),
   aspects: List<FluidCropAspect> = FluidCropAspect.Presets,
@@ -65,16 +97,17 @@ fun FluidViewerToolsScope.fluidImageEditTool(
     onDone = { index -> tool.state?.let { onDone(index, it.edit) } },
   ) { index ->
     val src = source(index) ?: return@tool
-    EditToolBody(tool, src, initial(index), strings, aspects)
+    // `initial` e `resume` si chiamano insieme, con lo stesso indice, quando lo strumento si apre su questa pagina.
+    EditToolBody(tool, src, initial(index), resume(index), strings, aspects)
   }
 }
 
 @Composable
 private fun EditToolBody(
-  tool: FluidImageEditTool, source: FluidEditorSource, initial: FluidImageEdit, strings: FluidImageEditorStrings,
-  aspects: List<FluidCropAspect>,
+  tool: FluidImageEditTool, source: FluidEditorSource, initial: FluidImageEdit, resume: FluidImageEdit?,
+  strings: FluidImageEditorStrings, aspects: List<FluidCropAspect>,
 ) {
-  val state = rememberFluidImageEditorState(source, initial)
+  val state = rememberFluidImageEditorState(source, initial, resume)
   DisposableEffect(state) {
     tool.state = state
     onDispose { if (tool.state === state) tool.state = null }

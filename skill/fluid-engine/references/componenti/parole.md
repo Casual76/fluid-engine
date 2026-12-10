@@ -432,3 +432,4 @@ e `viewer.text.resume`.
 | `fluid_label_sidebar_expanded` | `sidebarExpanded` | `Expanded` |
 | `fluid_label_sidebar_collapsed` | `sidebarCollapsed` | `Collapsed` |
 | `fluid_label_close_sidebar` | `closeSidebar` | `Close sidebar` |
+| `fluid_label_licenses_sources` | `licensesSources` | `Source code` |

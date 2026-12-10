@@ -61,6 +61,11 @@ d'avvio di Android non si tocca.
   tira giù e il back non lo chiude (come `interactiveDismissDisabled` di SwiftUI, o un dialogo di Android che non si
   annulla). I pallini contano sempre tutti i passi. Se un passo già fatto torna da fare mentre si è oltre (la tastiera
   spenta di nuovo), il foglio torna a quel passo. Senza `canContinue` tutto è come prima.
+- **Indietro torna al passo di prima** (4.0, R37 · PN-04, Pampa Notes): con più passi, dal secondo in poi Indietro (il tasto,
+  il gesto di sistema) sfoglia al passo precedente; dal primo passa a chi sta sotto (il foglio tenuto lo lascia cadere, una
+  pagina intera lo passa alla pagina o all'attività). Due Indietro di fila tornano di due passi. Vale per
+  `FluidWelcomeContent`, quindi anche per il foglio; solo davanti (`LocalFluidRouteFront`), come ogni gestore dell'engine.
+  Prova `R37PN04WelcomeBackTest` (sample).
 - **Il passo resta dopo una ricreazione** (4.0, F8.29): una rotazione, il tema scuro o la finestra divisa a foglio aperto
   lo lasciano al passo a cui era, come su iOS. Il passo sta nel pager dentro il foglio (`rememberPagerState`), e l'host
   dei modali tiene lo stato salvato del contenuto (vedi [menu-modali.md](menu-modali.md), «Lo stato dentro un modale

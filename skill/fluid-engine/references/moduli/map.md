@@ -164,7 +164,8 @@ FluidMap(state, rasterLayers = fotogrammi, onStyleLoadFailed = { mostraErrore() 
 - **I controlli alla costruzione** (prima del codice nativo di MapLibre, che non dice di no): uno schema fra
   `FluidMapRasterLayer.TileSchemes` (`https`, `http`, `asset`, `file`, `mbtiles`, `pmtiles`) seguito da `://` e da un
   percorso senza spazi; per `http` e `https` **un host non vuoto** e, se c'è, **una porta in cifre da 1 a 65 535**
-  (R36-C v2: `https://?q={z}`, `http://example.org:abc/…`, le porte 0 e 65 536 si rifiutano); `tileSize` in
+  (R36-C v2: `https://?q={z}`, `http://example.org:abc/…`, le porte 0 e 65 536 si rifiutano; R37: un host senza parentesi non ha
+  «:» dentro, quindi `host::80`, `a:b:80` e `host:80:90` si rifiutano, mentre `[::1]:8080` passa); `tileSize` in
   `FluidMapRasterLayer.TileSizes` (1..65 535), i livelli in `FluidMapRasterLayer.ZoomLevels` (0..24) col minimo non
   sopra il massimo, l'opacità non NaN, la dissolvenza non negativa. Fuori, `IllegalArgumentException`; il messaggio
   non riporta gli indirizzi (possono portare una chiave).
@@ -191,6 +192,63 @@ FluidMap(state, rasterLayers = fotogrammi, onStyleLoadFailed = { mostraErrore() 
   `updatedInPlace`, `recreated`, `moved`, `removed`); `FluidSketchMapEngine.failStyleLoad(motivo)` fa come uno stile che
   non arriva (`compose.runOnIdle { engine.failStyleLoad("HTTP 503") }`).
 
+## La superficie da sola (R37 · FW-15)
+
+Un'app che disegna i suoi comandi e i suoi crediti (il radar di FluidWeather) usa `engine.Surface(…)` invece di
+`FluidMap`. Dalla R37 la superficie ha una firma in più, con il **motivo tipato** e la **pressione lunga**:
+
+```kotlin
+engine.Surface(
+  state, style, dark, Modifier.fillMaxSize(), rasterLayers = fotogrammi,
+  onLoadFailed = { f ->
+    when (f.kind) {
+      FluidMapLoadFailureKind.Style -> mostraRipiego()          // «La mappa non si carica»
+      FluidMapLoadFailureKind.RasterLayer -> segnaFotogramma(f.rasterLayerId)
+      FluidMapLoadFailureKind.Tile -> Unit                      // la mappa c'è, manca una tessera
+    }
+  },
+  onMapLongClick = { punto -> apriPrevisioni(punto) },
+)
+```
+
+- **La camera chiesta prima del collegamento.** Con MapLibre la mappa vera arriva un attimo dopo il montaggio
+  (`getMapAsync`). Fino alla R36 un `moveTo` o un `animateTo` chiesto in mezzo andava solo allo stato: un salto o un volo
+  già finito si perdeva, un volo in corsa finiva **solo nello stato**, e segnaposto e conti sul punto usavano una camera
+  che non era quella visibile, fino al primo gesto. Ora `FluidMapState.attach` porta alla mappa l'ultima camera chiesta,
+  **prima** che il motore dica allo stato la camera della mappa: il bersaglio di colpo se il volo era finito, se no il
+  punto dove il volo è arrivato, e da lì il volo continua guidando la mappa (un fotogramma alla volta). Un comando nuovo
+  o il dito lo fermano. Senza richieste la mappa non si muove. **`FluidMapState.isAttached`** (osservabile) dice quando
+  la mappa vera è collegata (il disegno dell'engine non collega niente: resta falso).
+  **Un volo annullato prima del collegamento** (revisione R37): se l'`animateTo` senza mappa viene **annullato** a metà (la
+  pagina se ne va, un altro lavoro lo ferma), il suo bersaglio in sospeso si toglie, e la mappa che si collega dopo va dove
+  il volo si era fermato, non all'arrivo intero. Se un altro `animateTo` o un `moveTo` hanno già messo il loro bersaglio,
+  quello resta.
+- **La rotazione spegnibile**: `state.rotateGesturesEnabled = false` (di serie `true`). Due dita avvicinano e
+  allontanano ma non girano la mappa: con MapLibre è `UiSettings.isRotateGesturesEnabled`, messo al collegamento e a
+  ogni cambio; il disegno dell'engine fa lo stesso. Vale anche per `FluidMap`. I comandi la girano ancora (`resetNorth`,
+  `animateTo` con una direzione), e spegnerla non riporta il nord. Si salva con lo stato.
+- **Il motivo tipato** (`FluidMapLoadFailure(kind, message, rasterLayerId)`), sul thread principale. Cosa dice
+  MapLibre 13.7.1, letto nel suo codice nativo: `onDidFailLoadingMap` parte **solo per lo stile** (scaricamento o
+  lettura); la tessera che non arriva per la rete o per il server la dice `OnTileActionListener` con
+  `TileOperation.Error` e il nome della sorgente; una risposta **404** è una tessera vuota e non si dice. Quindi
+  `Style` è lo stile (una volta per tentativo, come `onStyleLoadFailed`), `Tile` una tessera della mappa, `RasterLayer`
+  una tessera di uno strato dell'app (`fluid-raster:<id>`), **una volta per sorgente** finché non arriva uno stile nuovo
+  o lo strato non cambia tessere; uno strato già tolto non si dice. `message` è per i registri e per chi sviluppa, **non da
+  mostrare all'utente**: è in italiano, senza traduzioni, senza indirizzi completi né chiavi (di un indirizzo resta il
+  dominio); per la persona, l'app sceglie le sue parole dal `kind`. **L'ascolto delle tessere di MapLibre
+  (`OnTileActionListener`) si registra solo se qualcuno ascolta `onLoadFailed`** (revisione R37): senza richiamata, la mappa
+  non porta un ascoltatore che non serve; se la richiamata si mette o si toglie dopo, l'ascolto la segue. La richiamata di R36 col testo (`onStyleLoadFailed`) resta e
+  sente solo lo stile, come prima: un errore di tessera non l'ha mai chiamata.
+- **La pressione lunga** (`onMapLongClick`): con MapLibre è il suo `OnMapLongClickListener`, il gesto deciso da lui, col
+  punto sotto il dito; non fa anche un tocco. Null: MapLibre la passa avanti come prima, e nel disegno il dito fermo
+  resta un tocco.
+- **Compatibilità.** Le due superfici di prima restano (quella di R35 e quella di R36 con `onStyleLoadFailed`), con le
+  stesse firme. La nuova ha di serie, per un motore dell'app scritto prima, la superficie di R36: lo stile che non arriva
+  diventa `Style`, le tessere non si dicono e la pressione lunga non c'è. `FluidMap` non cambia firma: la rotazione le
+  arriva dallo stato; motivo tipato e pressione lunga sono della superficie.
+- **Nelle prove**: `FluidSketchMapEngine.failTileLoad(rasterLayerId)` fa come una tessera che non arriva (null: una
+  tessera della mappa), come `failStyleLoad(motivo)` per lo stile.
+
 ## Lo stato: `FluidMapState`
 
 `rememberFluidMapState(FluidMapCamera(centro, zoom, bearing))` (salvato nella ricreazione: camera e stile).
@@ -204,7 +262,9 @@ FluidMap(state, rasterLayers = fotogrammi, onStyleLoadFailed = { mostraErrore() 
 | `bottomObscured` | quanto copre il foglio (lo scrive `FluidMapSheet`): l'attribuzione sta sopra, i voli centrano sopra |
 | `animateTo`, `moveTo`, `zoomBy`, `resetNorth`, `show(punti)`, `centerOnUser()` | i comandi della camera (450 ms, 350 per il nord, 300 per il doppio tocco: a occhio) |
 | `projector()` | la proiezione di adesso (`FluidMapProjector`: dallo schermo alla Terra e ritorno) |
-| `attach`, `report`, `reportGesture`, `reportTap` | per chi scrive un motore |
+| `rotateGesturesEnabled` | R37 · FW-15: se due dita girano la mappa (di serie sì); salvato con lo stato |
+| `isAttached` | R37 · FW-15: vero quando la mappa vera è collegata (osservabile) |
+| `attach`, `report`, `reportGesture`, `reportTap` | per chi scrive un motore; `attach` porta alla mappa la camera chiesta prima (R37) |
 
 ## Il foglio e la scheda del luogo
 

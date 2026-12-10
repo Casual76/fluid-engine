@@ -72,6 +72,15 @@ class FakeHttp(private val body: String) : EngineHttp() {
 ```
 
 **Comportamento — `readText`.**
+- **Lo schema si controlla all'inizio** (R37, vale anche per `get` e `download`): solo `http` e `https`, scritti come vuoi. Un `file:`, `ftp:` o `jar:` lancia
+  `IllegalArgumentException("Indirizzo non valido: lo schema «ftp» non è http o https.")` **prima** di aprire la rete e, in `download`, prima di creare la cartella
+  di destinazione e il file temporaneo (prima arrivava a una `ClassCastException` senza spiegazione). Il messaggio dice lo schema, mai l'indirizzo (può portare un
+  token). Un indirizzo senza schema resta una `MalformedURLException`. I rinvii (`Location`) hanno la stessa regola di prima.
+  **Vale per gli schemi che la piattaforma conosce.** Il controllo legge lo schema con `java.net.URL`, e `URL` rifiuta da sé uno schema che non ha un gestore:
+  `mailto:` lancia `IllegalArgumentException` **sulla JVM** (le prove dell'engine), ma **su Android** `URL("mailto:…")` lancia `MalformedURLException` («Unknown
+  protocol»), come un `tel:`, un `data:` o un `content:`. Su Android `file:`, `ftp:` e `jar:` hanno un gestore e danno `IllegalArgumentException` come sulla JVM.
+  In ogni caso la richiesta non parte e niente si scrive: chi vuole distinguere i due errori li prende tutti e due (`MalformedURLException` e
+  `IllegalArgumentException` sono entrambe eccezioni di «indirizzo sbagliato»), e il lavoro dell'engine li mette in un `Result`.
 - Aggiunge `Accept: application/json` **dopo** i tuoi header: se ne passi uno `Accept` tuo, vince quello dell'engine. Imposta anche `User-Agent`.
 - Legge **tutto il corpo in memoria** come `String` (UTF-8), **al piu' 8 MiB**: oltre lancia `IllegalStateException("Risposta troppo grande.")` (un manifest
   sbagliato o compromesso non esaurisce la memoria). Per un manifest va bene; non e' fatto per file grandi.
@@ -123,6 +132,14 @@ val testo = if (risposta.notModified) salvata!!.testo
 - **Ogni tentativo scrive in un `.part` distinto nella cartella di destinazione** (R4). A download completo uno
   spostamento atomico sostituisce il file in un'unica operazione. Se la sostituzione fallisce, la destinazione resta
   al suo posto. Ogni tentativo toglie il proprio provvisorio nel `finally`.
+- **L'annullamento si vede a ogni blocco, e un'ultima volta prima dello spostamento** (R37 · E-119). Il ciclo di lettura
+  controlla `ensureActive()` prima di ogni lettura, e c'è un ultimo controllo **subito prima del `Files.move`**: un download
+  annullato smette al blocco dopo, chiude la connessione, toglie il suo `.part` e **non sostituisce la destinazione**, che
+  resta com'era, anche se l'annullamento arriva proprio dopo l'ultima lettura (la fine del corpo). Dopo quel controllo non
+  c'è più niente da annullare: lo spostamento è una sola operazione, e un annullamento che arriva dopo non lo disfa. Prima il ciclo non guardava mai il lavoro: leggeva fino in fondo, metteva il file
+  al posto del vecchio e solo dopo saliva l'annullamento. Per un corpo grande (oltre 512 KB circa, come un APK) la
+  connessione si chiude subito; per uno più piccolo il JDK può finire di leggere in sottofondo ciò che resta, per
+  riusare la connessione keep-alive (un limite suo, non dell'engine).
 - **Redirect a mano, fino a 5.** `HttpURLConnection` non segue un redirect che cambia protocollo, ed e' esattamente cio' che fa un host di release quando passa
   alla sua CDN (GitHub Releases → storage): seguirli a mano non e' opzionale. La `Location` si risolve contro l'indirizzo di adesso (anche relativa, «/file.apk»).
   Alla sesta redirezione, o con un `3xx` senza `Location`, lancia «Download non riuscito (<codice>).».
@@ -139,13 +156,13 @@ val testo = if (risposta.notModified) salvata!!.testo
 **Trappole.**
 - **`expectedBytes` sbagliato blocca il download.** Con un `sizeBytes` del manifest diverso dal peso vero (un APK ricostruito senza aggiornare il manifest) il file viene scaricato per intero
   e poi rifiutato come incompleto. E' una cosa buona (meglio che installare l'APK sbagliato), ma e' anche l'errore piu' tipico di una pubblicazione fatta a mano.
-- **Annullare il coroutine non interrompe un download in corso.** Nel ciclo di lettura non c'e' nessun controllo di cancellazione (`ensureActive`): il blocco e' I/O bloccante dentro `withContext`,
-  quindi la lettura prosegue fino alla fine e l'eccezione di cancellazione arriva solo dopo. Per fermarlo davvero serve un `EngineHttp` tuo (sottoclasse) che controlli l'attivita'.
+- **Un server che smette di mandare non si ferma in fretta.** L'annullamento si vede fra un blocco e l'altro (dalla R37, E-119): se il server non manda piu' niente, la lettura bloccante torna solo al
+  timeout di 60 s, e solo allora l'annullamento sale. Con un server lento che manda a gocce, invece, il download si ferma al blocco dopo.
 - **Senza `expectedBytes` un troncamento passa inosservato.** Passa sempre il peso quando lo conosci (`AvailableAppUpdate.sizeBytes`).
 - I messaggi d'errore sono **in italiano** e fissi: un'app in un'altra lingua li vedra' cosi' se li mostra tali e quali.
 - Non e' uno stack di rete: niente POST, niente corpo di richiesta, niente cookie, niente configurazione TLS, niente cache.
 
-**Non usarlo quando.** Servono richieste dell'app (usa il tuo client) o un download che deve poter essere annullato/ripreso (scrivine uno tuo, o usa `DownloadManager`).
+**Non usarlo quando.** Servono richieste dell'app (usa il tuo client) o un download che deve poter essere ripreso (scrivine uno tuo, o usa `DownloadManager` o `engine-transfer`).
 
 **Versione.** Dalla 1.0; la verifica della dimensione attesa e `open` dalla 1.1.0.
 

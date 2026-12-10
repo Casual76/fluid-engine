@@ -47,6 +47,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun channelAllowed(channelId: String): Boolean` — Vero se il canale [channelId] è acceso. Un canale dichiarato che in Android non c'è (cancellato, o mai creato) si ricrea: senza, Android scarterebbe la notifica in silenzio (R2). Un canale che non c'è e non è dichiarato: falso.
   - `fun canPost(channelId: String): Boolean` — Vero se una notifica sul canale [channelId] si può mostrare adesso.
   - `fun post(message: FluidNotifyMessage): FluidNotifyResult` — Pubblica [message], o la mette nel riepilogo se l'utente l'ha chiesto per il suo canale (e non è urgente). Le notifiche dello stesso filo si raccolgono; quelle che arrivano in raffica dopo la prima arrivano in silenzio.
+  - `fun isShowing(messageId: String): Boolean` — Vero se il messaggio [messageId], pubblicato con [post], è a schermo adesso (R37 · FT-03): anche se è arrivato col riepilogo. Falso se l'ha tolto [cancel], l'utente o Android, se aspetta ancora nel riepilogo o nella porta del ritmo, e se la lettura delle notifiche a schermo fallisce.
   - `fun cancel(messageId: String)` — Toglie la notifica [messageId] (e ricalcola il riassunto del suo filo).
   - `fun cancelThread(thread: String)` — Toglie tutte le notifiche del filo [thread]: quelle a schermo, anche se arrivate col riepilogo, e quelle che lo aspettano ancora.
   - `fun badgeCount(): Int` — Quante notifiche dell'app contano nel pallino dell'icona: quelle a schermo dei canali col pallino, messaggi e promemoria (i riassunti e le attività in corso no).

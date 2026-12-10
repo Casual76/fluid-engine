@@ -56,6 +56,8 @@ diviso, il titolo selettore e la regola dello stesso posto sono **provvisori**: 
 | eliminare nel cestino, ripristinare, svuotare, proteggere, pubblicare, tagliare nella stessa pagina | `direction = FluidTransferDirection.Trash` (`Restore`, `EmptyTrash`, `Protect`, `Publish`, `Trim`) (F8.36) |
 | un'operazione dell'app, con la sua icona e le sue parole (anche al plurale) | `FluidTransferDirection.custom("archivio.distruggi")` e `FluidTransferLabels(operations = listOf(FluidTransferOperation(verso, icona, parole)))` (F8.36) |
 | «Non sei a casa», «Chiavetta scollegata» al posto dell'attesa di serie | `FluidTransferItem(…, state = Waiting, waitingPhrase = "Non sei a casa")` (F8.36) |
+| un lavoro in più passi, «Passo 2 di 3», accanto al sottotitolo | `FluidTransferItem(…, subtitle = "Conversione in PDF", phase = "Passo 2 di 3")` (R37 · E-113) |
+| un lavoro che corre di cui non si sa a che punto è | `FluidTransferItem(…, state = Running, bytesTotal = -1L)`: la barra è indeterminata (R37 · E-113) |
 | un conflitto da scegliere, un esito da controllare | `state = FluidTransferState.Conflict` o `Review`, e `onOpen` della pagina apre il foglio dell'app (F8.36) |
 | un'azione con le sue varianti in un vetro solo | `split(id, text, onClick, menu = { … })`, `FluidSplitButton(…)` |
 | il titolo che apre la scelta dell'account o della località | `title(mode, menu = { … })` o `title(mode, panel = { … })` |
@@ -861,6 +863,17 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   )
   ```
 
+- **La barra indeterminata e il passo** (R37 · E-113, Pampa Archive). Un lavoro che **corre** senza una frazione nota
+  (`bytesTotal` ignoto: una conversione di durata incerta) ha la barra indeterminata (`FluidIndeterminateBar`, alta come
+  l'altra, 4 dp), non una barra vuota che sembra ferma; appena il peso si sa, la barra è quella di sempre, con la sua
+  frazione, e la riga non salta. Un lavoro **fermo** senza frazione (in coda, in pausa, in attesa, un conflitto) non anima
+  niente: la sua pista resta quella attenuata di prima. `FluidTransferItem.phase` è il passo di un lavoro in più fasi,
+  già nella lingua dell'app («Passo 2 di 3»): sta in un testo suo, **accanto** al sottotitolo (su una riga, senza
+  mai entrarci), e TalkBack lo legge dopo lo stato. Il sottotitolo resta quello dell'app, parola per parola; senza `phase`
+  (di serie `null`) la riga è quella di sempre. La barra di una riga ha il suo segno per le prove
+  (`FluidTransferTags.bar(id)`, con `ProgressBarRangeInfo` indeterminata o a punto). `phase` è l'ultimo campo di
+  `FluidTransferItem`: `componentN` di prima non cambiano, e il costruttore e `copy` della R36 restano per i binari già
+  compilati. Prove: `R37E113TransferItemPhaseTest` (foundation), `R37E113TransferBarAndPhaseUiTest` (galleria).
 - **Il modello è di foundation** (`FluidTransferItem`, `FluidTransferControls`): la pagina non conosce `engine-transfer`, e
   un'app con una coda sua la usa uguale.
 - **I numeri cambiano da soli**, quindi scorrono sfocati (`FluidNumericText`) e **al più una volta al secondo**, come in

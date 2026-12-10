@@ -428,6 +428,33 @@ durante lo zoom»), e i vetri che lo seguono non devono ricatturare a metà dell
 nessun vetro in viaggio tiene la sua superficie di riposo per tutto il viaggio degli altri. Niente passaggio di
 consegne, niente ricetta del viaggio, e due tasti fermi a 8 dp restano due tasti mentre un terzo compare lontano.
 
+**La nascita col vetro** (M-147 di Pampa Mail, R37). Il riposo si pubblica al primo passo dell'orologio, che cade nel
+fotogramma **dopo** quello in cui il contenitore nasce. Fino alla R37, in quel primo fotogramma i pezzi non avevano né
+vetro né contenuto: un contenitore che nasce in vista (la barra della mail che passa da «caricamento» a «caricata»
+accanto alla lista, o che entra in un colpo col movimento ridotto) perdeva la «‹» e i tasti per un fotogramma, sul Tab S9
+a +200 ms. Ora, finché il contenitore non ha un riposo, ogni pezzo composto nel suo passo di nascita ha **un vetro di
+nascita**: la superficie di un grappolo di un pezzo (la stessa lastra), con la chiave del pezzo, posata nel layout di
+quel fotogramma dove il pezzo è appena stato posato; il suo contenuto si vede con lui. Al primo passo il riposo vero
+prende il posto, e per un pezzo solo la superficie resta la stessa. Per questo le superfici si compongono **dopo** il
+contenuto (stanno sotto lo stesso, lo dice lo `zIndex`). Restano come prima, un fotogramma senza vetro: un pezzo composto
+in una sottocomposizione che arriva dopo (dentro una lista pigra), e una forma concentrica, che si risolve al layout.
+**Solo dove serve**: il vetro di nascita costa una superficie e una cattura del fondale **per pezzo** nel fotogramma in cui
+il contenitore nasce (il riposo vero ne ha una per grappolo). Vale quindi solo per un contenitore che nasce **dentro un
+posto già mostrato**, dove nessuna transizione copre il suo primo fotogramma: oggi i pannelli di
+`FluidListDetailScaffold` (un posto interno, `FluidGlassBirthRegion`, che lo diventa dal fotogramma dopo la sua nascita).
+Dalla revisione della R37 solo coi **due pannelli affiancati** (il pannello solo del telefono mostra l'elenco e basta), e
+un host di pagine dentro un pannello la spegne **solo per i vetri che nascono con una sua pagina**: nel primo fotogramma
+della pagina e mentre l'host si muove (la transizione d'entrata li copre). Dopo, nella pagina ferma, la zona del pannello
+vale di nuovo: la barra di una mail aperta come pagina di un `FluidNavHost` nel dettaglio, che passa da «caricamento» a
+«caricata», nasce col vetro. La pagina composta in anticipo (`precomposePage`) è fuori dal disegno: i vetri che ci nascono
+non hanno il vetro di nascita (prova `M147BirthRegionScopeTest`, sample). Dentro i pannelli vale per ogni contenitore che ci nasce (le barre dei due pannelli,
+una barra di selezione, un campo), e passa nei `Popup` composti da lì, che vedono i `CompositionLocal` di chi li apre: i
+popup dell'engine non hanno contenitori del vetro, e i menu e i fogli dell'engine stanno nell'host della radice.
+Una scena che entra, una pagina che arriva con la sua transizione, una scheda, un menu o un foglio che compaiono fanno
+come prima: nel loro primo fotogramma il vetro non c'è ancora, ed è coperto. Nella prima versione della R37 valeva per
+ogni contenitore, e le entrate dei bilanci del vetro (`sample/…/bilanci/`) avevano una cattura per fotogramma in più e
+fino a 20 fabbriche in più.
+
 ## Il contenuto dei pezzi durante un viaggio
 
 **Il contenuto di un pezzo si vede solo dentro il suo vetro** (F3.8a), anche in un pannello che cambia misura (il dock dell'«Assistente», `fluidGlassPanel` con `FluidGlassAnimation.None`): dal giro di correzione di F3 il contenuto di un pezzo che si è spostato aspetta il suo vetro un fotogramma, così contenuto e geometria nuova cambiano nello stesso fotogramma (prima la riga «Chiedi qualcosa…» stava per ~41 ms fuori dal suo vetro). Dalla F8.103, quando a spostarlo è il contenitore che cambia misura, il vetro arriva nello stesso fotogramma e il contenuto non aspetta. L'app non fa niente: mette e toglie i pezzi come
@@ -709,6 +736,10 @@ Con un pannello singolo ad altezza variabile e `FluidGlassAnimation.None`, il co
 occupato dalla superficie ancora posata. Il fratello successivo nella `Column` sale quando viene posata la superficie più corta.
 
 ## Cosa è verificato dai test
+
+- `M147BarSwapTest` (sample, M-147 di Pampa Mail): in ogni fotogramma del passaggio lista ↔ mail, per **ogni** contenitore
+  in scena (`FluidGlassContainerDiagnostics.trackForTesting`, solo per le prove), ogni pezzo in vista ha vetro e
+  contenuto anche nel fotogramma in cui il suo contenitore nasce, e nessun vetro resta vuoto senza il suo pezzo.
 
 - `FluidGlassTintSplitTest` verifica la corrispondenza tra tinte e indici delle lastre. In galleria, `FluidToolbarBarTest`: in un blocco unito di tre
   `FluidGlassIconButton` il selezionato si disegna con la sua tinta e gli altri no, anche quando la selezione si sposta; la

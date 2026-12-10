@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -80,7 +81,27 @@ data class FluidViewerInfoSection(val title: String, val rows: List<FluidViewerI
    */
   val describesFile: Boolean = false)
 data class FluidAudioChapter(val title: String, val startMillis: Long)
-data class FluidViewerInfoAction(val label: String, val onClick: () -> Unit)
+/**
+ * Una voce dell'app: nel pannello «Informazioni» e, dalla F6C.19, nel menu del file (`FluidViewerFileActions.more`).
+ *
+ * R37 · E-115: [icon] e' l'icona facoltativa della voce nel menu del file, disegnata come quelle delle voci dell'engine
+ * (`FluidViewerInfoAction("Converti in…", FluidIcons.Convert) { … }`). Senza icona la voce resta com'era. Le voci che
+ * l'engine ha gia' (Condividi, Apri con…) tengono la loro icona anche se l'app ne da' un'altra.
+ */
+data class FluidViewerInfoAction(val label: String, val icon: ImageVector? = null, val onClick: () -> Unit) {
+  /** La forma di prima, senza icona: `FluidViewerInfoAction(label, onClick)` e `FluidViewerInfoAction(label) { … }`. */
+  constructor(label: String, onClick: () -> Unit) : this(label, null, onClick)
+
+  // R37 · E-115: le firme JVM di prima per i binari gia' compilati, nascoste al sorgente con `DeprecationLevel.HIDDEN`.
+  // `copy(label, onClick)` e il `component2` che dava la lambda (ora il secondo campo e' l'icona).
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa copy con icon", level = DeprecationLevel.HIDDEN)
+  fun copy(label: String = this.label, onClick: () -> Unit = this.onClick): FluidViewerInfoAction =
+    FluidViewerInfoAction(label, icon, onClick)
+
+  @JvmName("component2")
+  @Deprecated("La firma della R36, per i binari gia' compilati", level = DeprecationLevel.HIDDEN)
+  fun onClickComponent(): () -> Unit = onClick
+}
 
 /** Coordinates stay copyable when the app supplies a map. Navigation belongs to the app. */
 data class FluidViewerLocation(val coordinates: String, val map: (@Composable () -> Unit)? = null,

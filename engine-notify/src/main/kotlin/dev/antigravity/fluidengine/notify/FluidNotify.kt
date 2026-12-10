@@ -33,6 +33,7 @@ import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -346,6 +347,25 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   private fun channelGroupUnchanged(channel: FluidNotifyChannel): Boolean =
     channel.group == null || this.channel(channel.id)?.group?.id == channel.group.id
+
+  /**
+   * Vero se il messaggio [messageId], pubblicato con [post], è a schermo adesso (R37 · FT-03): anche se è arrivato col
+   * riepilogo. Falso se l'ha tolto [cancel], l'utente o Android, se aspetta ancora nel riepilogo o nella porta del ritmo,
+   * e se la lettura delle notifiche a schermo fallisce. Confronta il tag esatto con cui [post] lo pubblica, senza che
+   * l'app conosca il prefisso interno: un id diverso con lo stesso suffisso (`a/m1` contro `m1`) non si confonde. Parla
+   * solo dei messaggi, non dei promemoria. Si può chiamare da un filo qualsiasi.
+   *
+   * **Risponde com'è adesso, non com'è dopo le chiamate già fatte** (R37 · FT-03, FW-14): [post] e [cancel] hanno effetto
+   * nell'ordine in cui arrivano, ma [post] pubblica dal filo principale **dopo la porta del ritmo** e [cancel] ci va in
+   * coda. Subito dopo un [post] la risposta può essere ancora «no» da qualsiasi filo, anche dal principale con la coda
+   * vuota: la porta può rimandare l'uscita (più pubblicazioni del suo ritmo in poco tempo). Subito dopo un [cancel] da un
+   * filo di sottofondo, o dal principale con altro già in coda, può essere ancora «sì»: è la risposta di prima.
+   * Chi deve decidere se rimettere un avviso la chiede quando serve, non subito dopo averlo pubblicato o tolto.
+   */
+  fun isShowing(messageId: String): Boolean {
+    val tag = MessageTagPrefix + messageId
+    return runCatching { active().any { it.tag == tag && it.id == MessageNotificationId } }.getOrDefault(false)
+  }
 
   /** Toglie la notifica [messageId] (e ricalcola il riassunto del suo filo). */
   fun cancel(messageId: String) = onMain {
@@ -981,9 +1001,42 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   private fun smallIcon(): Int = config.smallIcon.takeIf { it != 0 } ?: R.drawable.fluid_notify_reminder
 
-  /** Esegue [block] sul thread principale: subito se ci siamo già. */
+  /** Quanti blocchi di [onMain] aspettano nella coda del thread principale (R37 · FW-14). */
+  private val queuedOnMain = AtomicInteger(0)
+
+  /** Quanti blocchi di [onMain] stanno eseguendo adesso sul principale, uno dentro l'altro. Lo tocca solo il principale. */
+  private var runningOnMain = 0
+
+  /**
+   * Esegue [block] sul thread principale, **nell'ordine in cui le chiamate arrivano** (R37 · FW-14): se una chiamata è
+   * già tornata quando parte la seguente, il suo blocco esegue per primo. Da un altro filo il blocco va in coda sul
+   * principale. Dal principale va **subito** se in coda non c'è niente, e anche dentro un altro blocco (una chiamata
+   * annidata resta quella di sempre); se invece in coda c'è altro, messo da un altro filo, si accoda dietro. Prima, dal
+   * principale, partiva sempre subito e scavalcava ciò che un filo di sottofondo aveva appena chiesto: una `publish` dal
+   * sottofondo seguita da una `remove` dal principale lasciava la notifica a schermo, orfana.
+   */
   internal fun onMain(block: () -> Unit) {
-    if (Looper.myLooper() == Looper.getMainLooper()) block() else handler.post(block)
+    val onMainThread = Looper.myLooper() == Looper.getMainLooper()
+    if (onMainThread && (runningOnMain > 0 || queuedOnMain.get() == 0)) {
+      runOnMain(block)
+      return
+    }
+    // Il conto sale prima di mettere in coda: chi arriva dopo, anche dal principale, lo vede.
+    queuedOnMain.incrementAndGet()
+    val posted = handler.post {
+      queuedOnMain.decrementAndGet()
+      runOnMain(block)
+    }
+    if (!posted) queuedOnMain.decrementAndGet()
+  }
+
+  private fun runOnMain(block: () -> Unit) {
+    runningOnMain++
+    try {
+      block()
+    } finally {
+      runningOnMain--
+    }
   }
 
   companion object {

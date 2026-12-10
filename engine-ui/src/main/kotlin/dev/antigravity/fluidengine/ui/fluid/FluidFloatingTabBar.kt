@@ -496,8 +496,9 @@ fun FluidFloatingTabBar(
     // contano solo gli host sotto la barra (nelle pagine delle schede), non quelli che la contengono (un `FluidNavHost` di
     // radice con la pagina delle schede in cima e una pagina sotto), che la spegnevano per sempre.
     val enclosingHosts = fluidEnclosingPageHosts()
+    // R37.1 · E-135: si fa da parte nello stesso istante in cui l'host lo dice, anche nel fotogramma in cui nasce.
     if (activateSearch && !selecting && !hiding && returnTab != null) {
-        FluidBackHandler(enabled = chrome?.pageHoldsBack(except = enclosingHosts) != true) {
+        FluidChromeReturnBack(chrome, except = enclosingHosts) {
             keyboard?.hide()
             returnTab.onClick()
         }

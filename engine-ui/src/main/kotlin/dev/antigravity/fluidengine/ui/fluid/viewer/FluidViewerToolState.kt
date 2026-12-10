@@ -33,7 +33,8 @@ enum class FluidViewerToolCloseReason {
    * più pagine, perché l'host tiene composta quella subito sotto la cima; la sua pagina tolta, il foglio chiuso, la scheda
    * cambiata con `saveState`, l'attività rifatta) non manda niente e la selezione resta: se il suo visore torna, lo
    * strumento si riapre. Un visore composto in anticipo (`precomposePage`) non è in scena: non prende né fa scadere la
-   * selezione finché non è promosso. Il limite: se la pagina del visore viene
+   * selezione finché non è promosso. Il visore di una scheda nascosta di `FluidTabPages` tiene composto il suo strumento
+   * e non decide niente finché la scheda non torna davanti (R37.1 · E-134). Il limite: se la pagina del visore viene
    * tolta mentre è coperta, l'avviso arriva la prossima volta che un visore usa lo stesso stato, oppure mai.
    */
   Forced,

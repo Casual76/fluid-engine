@@ -112,9 +112,19 @@ Il rilascio col dito, oltre la soglia, manda al dispatcher di navigationevent lo
   dentro la scheda non cambia: `BackHandler`/`FluidBackHandler` di
   androidx 1.13 tengono il loro posto nella fila anche quando il ciclo di vita si ferma e riparte (si spengono e si
   riaccendono, non rientrano in cima), e l'host, registrato prima delle sue pagine, resta sotto di loro;
+- **dal primo fotogramma del ritorno** (4.0, R37.1 · E-135, Pampa Archive): quando una scheda torna davanti, il suo host, il
+  ciclo di vita della scheda (a STARTED) e i gestori delle sue pagine si accendono nello stesso fotogramma del «davanti»
+  (misurato: l'host non si spegne fino a STARTED, che riaprirebbe il buco in cui Indietro va all'attività). Due cose
+  cadevano e sono corrette: la chrome si fa da parte **nell'istante** in cui l'host dice di avere una pagina, anche nel
+  fotogramma in cui il suo «torna alla scheda di prima» nasce (prima, con `searchBarContent` anche sopra una pagina aperta,
+  per quel fotogramma era accesa sopra l'host e Indietro cambiava scheda); e l'Indietro della selezione, del visore
+  (strumento, pannello info) e di «Trova» **entra nella fila quando è composto e si accende col ciclo di vita**, come i
+  `BackHandler` di androidx 1.13 (prima entrava a `START` e rientrava in cima a ogni avvio: dopo una pagina sopra e via,
+  l'app in sottofondo o un visore aperto con la scheda nascosta, passava davanti al `BackHandler` dell'editor in testa
+  allo strumento). Prove `R371E135TabBackFirstFramesTest` e `R371HiddenTabViewerReviewTest` (sample);
 - **i gestori dentro una scheda nascosta non rispondono**: i `BackHandler`/`FluidBackHandler` sono accesi solo col ciclo di vita
-  a STARTED (la selezione si registra solo allora), e in una scheda nascosta (e in una pagina coperta a riposo) è fermo a
-  CREATED; quelli che dipendono anche dal
+  a STARTED (anche la selezione: entra nella fila quando è composta, e si accende e si spegne col ciclo di vita al suo
+  posto), e in una scheda nascosta (e in una pagina coperta a riposo) è fermo a CREATED; quelli che dipendono anche dal
   «davanti» (la selezione dalla R36, gli editor delle foto e del disegno e i passi dell'accoglienza dalla R37) si spengono anche
   dove il ciclo di vita resta acceso ma la rotta non è davanti (un pannello affiancato non scelto, una pagina in movimento);
 - **smontare un `FluidNavHost` non fa cadere l'app** (4.0, F8.67, richiesta M-75 di Pampa Mail). I gestori delle pagine stanno in un

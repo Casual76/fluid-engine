@@ -156,8 +156,21 @@ interface FluidPageScope {
 val LocalFluidPageTransition: ProvidableCompositionLocal<FluidPageHostState?> =
   staticCompositionLocalOf { null }
 
-/** Una schermata misurata fuori dalla pila non può ancora offrire il proprio fondale alla shell. */
+/**
+ * Una schermata misurata fuori dalla pila non può ancora offrire il proprio fondale alla shell. Vale per la pagina composta
+ * in anticipo da un host (`precomposePage`) e per le schede nascoste di [FluidTabPages] (e per chi esce o consegna):
+ * niente fondale, barra, tastiera, selezione o avvisi finché non è in vista. Per sapere se la pagina è proprio quella
+ * preparata in anticipo c'è [LocalFluidPagePrecomposed].
+ */
 internal val LocalFluidPagePreparing = compositionLocalOf { false }
+
+/**
+ * R37.1 · E-134 · La pagina composta **in anticipo** da un host (`precomposePage`), che non è ancora stata in scena: un
+ * pezzo di [LocalFluidPagePreparing]. Una scheda nascosta di [FluidTabPages] è «in preparazione» ma non qui: c'è già stata
+ * e ci torna com'era. Lo legge il visore (`FluidFileViewer`): la pagina preparata non mostra lo strumento (E-107, il caso
+ * c8), la scheda nascosta lo tiene composto. Un foglio del visore lo rimette a falso, come [LocalFluidPagePreparing].
+ */
+internal val LocalFluidPagePrecomposed = compositionLocalOf { false }
 
 /** F8.57: un host fuori da una `FluidAdaptiveNavigation`: nessuna pagina la copre. */
 private val NoCover: (Any) -> Rect? = { null }
@@ -754,6 +767,7 @@ private fun <K : Any> PageLayer(
       // con lei; la zona di un pannello che contiene l'host (`FluidListDetailScaffold`) vale per lei solo dopo ([pageRegion]).
       LocalFluidGlassBirthRegion provides pageRegion,
       LocalFluidPagePreparing provides (preparedOnly || LocalFluidPagePreparing.current),
+      LocalFluidPagePrecomposed provides (preparedOnly || LocalFluidPagePrecomposed.current),
       LocalFluidRouteFront provides front,
       LocalFluidPageTransition provides state,
       LocalFluidPageBar provides barSlot,

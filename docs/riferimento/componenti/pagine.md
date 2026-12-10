@@ -723,6 +723,14 @@ FluidTabPages(selected = route) { key ->
   fa da parte finché un host davanti ha una pagina da togliere, **sotto** di lei: un host che la contiene (un `FluidNavHost`
   di radice con la pagina delle schede in cima) non conta (revisione della R37). Dettagli in
   [pagine-back-e-barra.md](pagine-back-e-barra.md), «Il back passa dal dispatcher».
+- **Una scheda nascosta non è una pagina preparata** (R37.1 · E-134, Pampa Archive). Per la barra, la tastiera, il
+  fondale, la selezione e gli avvisi resta «in preparazione» come prima; il visore però la distingue dalla pagina che un
+  host compone in anticipo (`precomposePage`): tiene composto lo strumento aperto (l'editor dell'app non si stacca) e non
+  decide niente finché la scheda non torna davanti ([visori.md](visori.md), «Il telaio»).
+- **Indietro dal primo fotogramma del ritorno** (R37.1 · E-135, Pampa Archive): l'host, il ciclo di vita della scheda e i
+  gestori delle sue pagine si accendono nello stesso fotogramma del «davanti»; la chrome si fa da parte nello stesso
+  istante, e l'Indietro della selezione e del visore si riaccende al suo posto, senza rientrare in cima
+  ([pagine-back-e-barra.md](pagine-back-e-barra.md)).
 - `keepAlive` (di serie tutte) dice quali chiavi restano vive: una chiave che non resta viva esce di composizione
   appena non è più scelta, e il suo stato salvato con lei. Così si possono mettere qui anche le pagine aperte sopra una
   scheda (la galleria tiene vive solo le schede).

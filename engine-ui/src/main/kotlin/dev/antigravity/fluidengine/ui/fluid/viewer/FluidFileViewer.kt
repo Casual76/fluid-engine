@@ -201,9 +201,14 @@ private fun FluidFileViewerFrame(
   val viewerId = rememberSaveable { java.util.UUID.randomUUID().toString() }
   // Quarto giro: un visore composto in anticipo (la pagina preparata di un host, `precomposePage`, fuori dal disegno) non
   // è in scena: non prende la selezione, non la fa scadere e non mostra lo strumento. Decide quando è promosso.
+  // R37.1 · E-134: una scheda nascosta di `FluidTabPages` è «in preparazione» per la barra, la tastiera e il fondale, ma il
+  // suo visore **è stato** in scena e ci torna com'era: tiene composto il suo strumento (l'editor dell'app non si stacca,
+  // con lo scorrimento, la tastiera e la cronologia), e intanto non decide niente (non prende la selezione, non la fa
+  // scadere, non avvisa, non chiude) finché non torna davanti. Fino alla R37.1 lo strumento spariva cambiando scheda.
+  val prepared = LocalFluidPagePrecomposed.current
   val preparing = LocalFluidPagePreparing.current
   val expired = toolState.selected != null && toolState.owner.let { it != null && it != viewerId }
-  val selected = if (expired || preparing) null else toolState.selected
+  val selected = if (expired || prepared) null else toolState.selected
   SideEffect {
     val owner = toolState.owner
     when {
@@ -219,8 +224,10 @@ private fun FluidFileViewerFrame(
   val hasInfo = count > 0
   // R37 · E-107: lo strumento è del file su cui si è aperto. Con la lista che arriva dopo (un deep link, la ricreazione)
   // il file si fissa quando c'è.
-  SideEffect { if (selected != null && toolState.openedAt < 0 && count > 0) toolState.openedAt = index }
-  LaunchedEffect(hasInfo, selected, offered != null, count, index) {
+  SideEffect { if (selected != null && !preparing && toolState.openedAt < 0 && count > 0) toolState.openedAt = index }
+  // R37.1 · E-134: la scheda nascosta non chiude niente; i casi forzati si guardano quando torna davanti (`preparing` fra le
+  // chiavi), come nella R37, quando lo strumento ricompariva al ritorno.
+  LaunchedEffect(hasInfo, selected, offered != null, count, index, preparing) {
     if (!hasInfo) infoOpen = false
     // R37 · E-107: i casi forzati chiudono lo strumento anche col veto, e l'app riceve l'avviso: la lista vuota, il file
     // sotto lo strumento sparito (il visore è passato a un altro file: un file tolto prima di lui non si vede, e l'app lo
@@ -229,7 +236,7 @@ private fun FluidFileViewerFrame(
     // non più offerto; sul file sparito lo strumento resta aperto sul file che va al suo posto, e la lista vuota lo
     // nasconde senza chiuderlo (torna con i file). La R37 lo chiudeva anche lì, in app che non avevano cambiato niente.
     val opened = toolState.openedAt
-    val forced = selected != null && when {
+    val forced = selected != null && !preparing && when {
       !appTool -> count > 0 && offered == null
       count == 0 -> opened >= 0
       else -> offered == null || (opened >= 0 && index != opened)

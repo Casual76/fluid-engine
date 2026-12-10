@@ -9,10 +9,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidBackGate
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidCompletedBackEffect
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageTransition
 
 // Una pagina e i suoi editor condividono un ramo del dispatcher. I layer del modale
@@ -127,4 +130,34 @@ internal fun rememberFluidGlassModalEntry(key: Any? = null): FluidGlassModalEntr
   // il modale (vedi `FluidModalSavedState`).
   val declaration = currentCompositeKeyHashCode
   return remember(key, inPage) { FluidGlassModalEntry(atRoot = !inPage, declaration = declaration) }
+}
+
+/**
+ * R37.1 · E-135 · Il «torna alla scheda di prima» della chrome (il tondo della ricerca della tab bar, il campo in cima alla
+ * pagina di `FluidAdaptiveNavigation`): [onBack] al back confermato, con [enabled] e solo finché nessun host davanti ha
+ * una pagina da togliere ([FluidChromeController.pageHoldsBack], senza gli host in [except], quelli che contengono la
+ * chrome). L'ordine resta pagina → host → chrome (R37 · E-108).
+ *
+ * Il secondo pezzo si legge **subito**, quando l'host lo dice ([FluidChromeController.watchPageHoldsBack]). Fino alla R37.1
+ * il gestore era un `FluidBackHandler(enabled = !pageHoldsBack)`, letto in composizione: il gestore nasce quando si
+ * sceglie la ricerca, cioè nello stesso fotogramma in cui la scheda torna davanti e il suo host dice di avere una pagina,
+ * e per quel fotogramma era acceso e sopra l'host. Indietro nel primo fotogramma del ritorno cambiava scheda invece di
+ * chiudere la pagina (telefono e tablet). Senza chrome è un `FluidBackHandler` come prima.
+ */
+@Composable
+internal fun FluidChromeReturnBack(
+  chrome: FluidChromeController?,
+  except: List<Any>,
+  enabled: Boolean = true,
+  onBack: () -> Unit,
+) {
+  if (chrome == null) {
+    FluidBackHandler(enabled = enabled, onBack = onBack)
+    return
+  }
+  val hosts = rememberUpdatedState(except)
+  val gate = remember(chrome) {
+    FluidBackGate(blocks = { chrome.pageHoldsBack(except = hosts.value) }, watch = chrome::watchPageHoldsBack)
+  }
+  FluidCompletedBackEffect(enabled, gate, onBack)
 }

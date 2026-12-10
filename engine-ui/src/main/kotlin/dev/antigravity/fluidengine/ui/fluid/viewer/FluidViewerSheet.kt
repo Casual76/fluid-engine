@@ -25,6 +25,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidTopChromeBand
 import dev.antigravity.fluidengine.ui.fluid.share.LocalFluidQrEncoder
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
+import dev.antigravity.fluidengine.ui.page.LocalFluidPagePrecomposed
 import dev.antigravity.fluidengine.ui.page.LocalSharedPage
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 
@@ -103,6 +104,7 @@ internal fun ViewerSheet(onDismissRequest: () -> Unit, paneTitle: String?, body:
       LocalViewerRoute provides null,
       LocalFluidPageBar provides null,
       LocalFluidPagePreparing provides false,
+      LocalFluidPagePrecomposed provides false,
       LocalFluidRouteFront provides front,
       LocalFluidChromeController provides null,
       LocalFluidBottomInset provides 0.dp,

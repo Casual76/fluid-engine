@@ -309,10 +309,29 @@ class FluidChromeController internal constructor(
    */
   internal fun pageHoldsBack(except: Collection<Any> = emptyList()): Boolean = pagesHoldingBack.keys.any { it !in except }
 
-  /** R37 · E-108 · L'host [owner] davanti ha ([holds]) o non ha più una pagina da togliere. */
+  /** R37.1 · E-135 · Chi vuole sapere **subito** quando cambia [pageHoldsBack]: i gestori della chrome. Non è stato. */
+  private val holdsBackWatchers = mutableListOf<() -> Unit>()
+
+  /** R37.1 · E-135 · [onChange] a ogni cambio di [pageHoldsBack], nel momento stesso; restituisce come smettere. */
+  internal fun watchPageHoldsBack(onChange: () -> Unit): () -> Unit {
+    holdsBackWatchers += onChange
+    return { holdsBackWatchers -= onChange }
+  }
+
+  /**
+   * R37 · E-108 · L'host [owner] davanti ha ([holds]) o non ha più una pagina da togliere. R37.1 · E-135: i gestori della
+   * chrome lo sanno qui, subito ([watchPageHoldsBack]). Fino alla R37.1 lo leggevano alla ricomposizione dopo: nel primo
+   * fotogramma del ritorno su una scheda con una pagina aperta, il «torna alla scheda di prima» appena composto era ancora
+   * acceso, sopra l'host, e Indietro cambiava scheda invece di chiudere la pagina.
+   */
   internal fun setPageHoldsBack(owner: Any, holds: Boolean) {
     val known = Snapshot.withoutReadObservation { owner in pagesHoldingBack }
-    if (holds && !known) pagesHoldingBack[owner] = Unit else if (!holds && known) pagesHoldingBack.remove(owner)
+    when {
+      holds && !known -> pagesHoldingBack[owner] = Unit
+      !holds && known -> pagesHoldingBack.remove(owner)
+      else -> return
+    }
+    for (watcher in holdsBackWatchers.toList()) watcher()
   }
 
   /**

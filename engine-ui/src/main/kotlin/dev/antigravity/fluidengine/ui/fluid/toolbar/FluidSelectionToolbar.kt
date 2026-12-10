@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -28,7 +29,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
@@ -714,24 +717,89 @@ internal class FluidSelectionBackGesture(enabled: Boolean = true, onExit: () -> 
 /**
  * Compone il back della selezione: [onExit] al back confermato, finché [enabled].
  *
- * Si registra come un `BackHandler` (sul dispatcher di navigationevent della composizione, quando il ciclo di vita parte
- * e fino a quando si ferma), quindi rispetta l'ordine del back dell'engine: menu → pannello → selezione → pagina. Va
- * composto quando la selezione si apre, non prima: entra allora nella pila, sopra la pagina e l'host, sotto i menu che
+ * Si registra come un `BackHandler` (sul dispatcher di navigationevent della composizione, acceso col ciclo di vita
+ * almeno a `STARTED`), quindi rispetta l'ordine del back dell'engine: menu → pannello → selezione → pagina. Va composto
+ * quando la selezione si apre, non prima: entra nella fila quando è composto, sopra la pagina e l'host, sotto i menu che
  * si apriranno dopo. Senza un dispatcher di navigationevent ripiega sul `BackHandler`.
+ *
+ * R37.1 · E-135 · **Entra nella fila quando è composto e si accende col ciclo di vita**, come i `BackHandler` di androidx
+ * 1.13: quando il ciclo di vita si ferma e riparte (la scheda nascosta e tornata, la pagina coperta e scoperta, l'app in
+ * sottofondo e di nuovo davanti) si spegne e si riaccende **dov'è**. Fino alla R37.1 entrava nella fila a `START`, ne
+ * usciva a `STOP` e rientrava **in cima** a ogni `START`: passava davanti ai gestori composti dopo di lui. Nel visore era
+ * l'Indietro che chiude lo strumento, davanti al `BackHandler` in testa al corpo dello strumento (l'editor dell'app che
+ * chiede «Salvare le modifiche?»): lo strumento si chiudeva senza domanda, anche per un visore e uno strumento aperti
+ * mentre la loro scheda era nascosta (revisione della R37.1).
  */
 @Composable
-internal fun FluidSelectionBackEffect(enabled: Boolean, onExit: () -> Unit) {
+internal fun FluidSelectionBackEffect(enabled: Boolean, onExit: () -> Unit) =
+  FluidCompletedBackEffect(enabled, gate = null, onExit = onExit)
+
+/**
+ * R37.1 · E-135 · Un secondo interruttore di un [FluidCompletedBackEffect], letto **subito** quando cambia: [blocks] dice
+ * se il gestore deve restare spento, [watch] chiama il suo argomento a ogni cambio e restituisce come smettere. Lo usa la
+ * chrome, che si fa da parte nello stesso istante in cui un host davanti dice di avere una pagina da togliere, non alla
+ * ricomposizione dopo (`FluidChromeReturnBack`).
+ */
+internal class FluidBackGate(val blocks: () -> Boolean, val watch: (onChange: () -> Unit) -> () -> Unit)
+
+/** R37.1 · E-135 · Acceso = voluto dalla composizione, ciclo di vita partito e cancello aperto. Non è stato. */
+private class CompletedBackSwitch(private val gesture: FluidSelectionBackGesture, var wanted: Boolean) {
+  var started = false
+  var gate: FluidBackGate? = null
+
+  fun refresh() {
+    gesture.isBackEnabled = wanted && started && gate?.blocks?.invoke() != true
+  }
+}
+
+/**
+ * Un gestore che risponde solo al back **confermato** ([FluidSelectionBackGesture], D1), acceso finché [enabled], col
+ * ciclo di vita almeno a `STARTED` e con [gate] aperto. Entra nella fila del dispatcher quando è composto e ci resta, al
+ * suo posto, fino a quando esce di composizione (vedi [FluidSelectionBackEffect]).
+ */
+@Composable
+internal fun FluidCompletedBackEffect(enabled: Boolean, gate: FluidBackGate?, onExit: () -> Unit) {
   val current by rememberUpdatedState(onExit)
-  val gesture = remember { FluidSelectionBackGesture(enabled) { current() } }
-  SideEffect { gesture.isBackEnabled = enabled }
+  val gesture = remember { FluidSelectionBackGesture(false) { current() } }
+  val switch = remember(gesture) { CompletedBackSwitch(gesture, enabled) }
+  SideEffect {
+    switch.wanted = enabled
+    switch.refresh()
+  }
   val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
   if (dispatcher == null) {
-    FluidBackHandler(enabled = enabled) { current() }
+    FluidBackHandler(enabled = enabled && gate?.blocks?.invoke() != true) { current() }
     return
   }
-  LifecycleStartEffect(gesture, dispatcher) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(switch, dispatcher, lifecycleOwner, gate) {
+    // Nella fila adesso, quando è composto (spento finché il ciclo di vita non parte): l'ordine è quello di composizione,
+    // come per i `BackHandler` di androidx 1.13, anche col ciclo di vita ancora fermo (una scheda nascosta).
     dispatcher.addHandler(gesture)
-    onStopOrDispose { gesture.remove() }
+    switch.gate = gate
+    val unwatch = gate?.watch { switch.refresh() }
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> {
+          switch.started = true
+          switch.refresh()
+        }
+        Lifecycle.Event.ON_STOP -> {
+          switch.started = false
+          switch.refresh()
+        }
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      unwatch?.invoke()
+      switch.started = false
+      switch.gate = null
+      switch.refresh()
+      gesture.remove()
+    }
   }
 }
 

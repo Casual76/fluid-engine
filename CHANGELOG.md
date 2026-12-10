@@ -7,6 +7,42 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R37.1 · E-134, E-135 — **Le schede nascoste tengono lo strumento del visore, e dopo il ritorno su una scheda Indietro
+  va alla pagina dal primo fotogramma** (richieste di Pampa Archive dall'adozione della R37; schede
+  `componenti/visori.md`, `componenti/pagine.md`, `componenti/pagine-back-e-barra.md`). Nessuna rottura per le app e
+  nessuna firma pubblica cambiata.
+  - **E-134** · `FluidTabPages` dà a ogni scheda nascosta `LocalFluidPagePreparing` (dalla R36: niente fondale, barra,
+    tastiera agganciata, selezione, avvisi), e con la R37 (E-107, quarto giro) il visore «in preparazione» non mostrava lo
+    strumento: cambiando scheda lo strumento usciva di composizione e l'editor dell'app si staccava e si riattaccava
+    (scorrimento e tastiera persi, dopo «Salva» anche cronologia e cursore). Ora la pagina **composta in anticipo** da un
+    host (`precomposePage`) ha un segnale suo (interno, `LocalFluidPagePrecomposed`), e solo lei non mostra lo strumento: il
+    caso c8 di E-107 resta com'è. Il visore di una scheda nascosta tiene lo strumento composto e non decide niente finché la
+    scheda non torna davanti (non prende la selezione, non la fa scadere, non avvisa, non chiude: i casi forzati si guardano
+    al ritorno, come nella R37). Tutto il resto che una scheda nascosta riceve da `LocalFluidPagePreparing` non cambia (la
+    capsula dello strumento non prende la tab bar della scheda in vista, il fondale della `FluidScreen`, la tastiera
+    agganciata, la selezione, gli avvisi, la pagina a tutto schermo della navigazione larga); la zona della nascita col
+    vetro di M-147 guarda già da sé la pagina preparata dell'host, e le animazioni si fermano col ciclo di vita e col
+    «davanti», non con questo segnale. Prova `R371E134TabViewerToolTest` (sample: 3 casi rossi su `c88891c6`, più una
+    guardia).
+  - **E-135** · Misurato sulla R37: quando una scheda torna davanti, l'host, il ciclo di vita della scheda (a `STARTED`) e i
+    gestori delle sue pagine si accendono **nello stesso fotogramma** del «davanti» (il ritardo visto da Pampa Archive veniva
+    da `currentStateAsState()`, che arriva qualche fotogramma dopo il ciclo di vita vero). L'host quindi non si spegne fino a
+    `STARTED`: in quel buco Indietro andrebbe all'attività. Cadevano invece due cose vicine, corrette qui. (1) Il «torna alla
+    scheda di prima» della chrome (il tondo della ricerca della tab bar, il campo in cima di `FluidAdaptiveNavigation`) nasce
+    nel fotogramma del ritorno e leggeva la pagina dell'host solo alla ricomposizione dopo: per un fotogramma era acceso
+    sopra l'host e Indietro cambiava scheda invece di chiudere la pagina (con `searchBarContent` anche sopra una pagina
+    aperta). Ora si fa da parte nell'istante in cui l'host lo dice. (2) `FluidSelectionBackEffect` (l'Indietro del visore con
+    lo strumento o il pannello info aperti, della selezione, di «Trova» nei preset) usciva dalla fila a `STOP` e rientrava
+    **in cima** a ogni `START`: dopo una pagina sopra e via, o l'app in sottofondo, passava davanti al `BackHandler` composto
+    dopo di lui (l'editor in testa al corpo dello strumento) e il visore chiudeva lo strumento senza la domanda dell'editor;
+    con E-134 lo stesso a ogni cambio di scheda. Ora entra nella fila quando è composto e si accende col ciclo di vita, come
+    i `BackHandler` di androidx 1.13: l'ordine è quello di composizione, anche per un visore e uno strumento aperti mentre la
+    loro scheda è nascosta (la revisione ha trovato il caso). Prove `R371E135TabBackFirstFramesTest` (sample, 19 casi: 4
+    rossi su `c88891c6`, 7 con la sola E-134; i casi dell'host contro la pagina nei primi fotogrammi, anche col gesto
+    predittivo, erano già verdi e restano come guardia), `R371HiddenTabViewerReviewTest` (5 casi della revisione: il
+    visore aperto nella scheda nascosta, rosso nella prima versione della R37.1, e le decisioni rimandate al ritorno) e
+    `R371SearchRootSelectionBackTest` (la selezione sulla prima pagina della ricerca esce prima del «torna alla scheda di
+    prima», telefono e tablet: guardia).
 - R37 · revisione — **Le correzioni dopo due revisioni indipendenti della R37: un'uscita da remoto non finita non sparisce
   con lo Store, l'annullamento all'ultimo istante, `isShowing` e l'ordine, la mappa e il WebP di serie** (schede
   `moduli/account.md`, `moduli/net.md`, `moduli/notify.md`, `moduli/map.md`, `moduli/editor.md`,

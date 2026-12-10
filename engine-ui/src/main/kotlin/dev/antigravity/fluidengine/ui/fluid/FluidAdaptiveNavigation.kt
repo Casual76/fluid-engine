@@ -1049,7 +1049,8 @@ fun FluidAdaptiveNavigation(
       // anche con una pagina aperta davanti (la ricerca tornata davanti con un risultato aperto): è dell'host delle pagine.
       // Revisione della R37: contano gli host sotto la navigazione, non quelli che la contengono (vedi la tab bar).
       val enclosingHosts = fluidEnclosingPageHosts()
-      if (back != null) FluidBackHandler(enabled = !asked && chrome?.pageHoldsBack(except = enclosingHosts) != true) {
+      // R37.1 · E-135: si fa da parte nello stesso istante in cui l'host lo dice, anche nel fotogramma in cui nasce.
+      if (back != null) FluidChromeReturnBack(chrome, except = enclosingHosts, enabled = !asked) {
         keyboard?.hide()
         onSelect(back)
       }

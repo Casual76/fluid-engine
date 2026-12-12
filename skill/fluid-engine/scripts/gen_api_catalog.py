@@ -139,6 +139,8 @@ UI_FLUID_FILES = {
     "movimento": [
         "FluidPress", "FluidPressContainment", "FluidButtonGesture", "FluidInteractions", "FluidMotion",
         "FluidMotionPolicy", "FluidClock", "FluidGooey",
+        "FluidDistortionWave", "FluidDistortionWaveStyle", "FluidDistortionWaveState",
+        "FluidDistortionWaveModel", "FluidDistortionWaveParticles",
         # F8.5: la festa (i coriandoli di un successo)
         "FluidCelebration",
         # F8.146 (salto estetico): onda luminosa AGSL dal tasto premuto e conferma a tutto schermo

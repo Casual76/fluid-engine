@@ -77,6 +77,60 @@ class GlassWarmUpTest {
   // ---- Che cosa si scalda, e quando smette ---------------------------------------------------------------------
 
   @Test
+  fun voiceAndDistortionWarmOnlyOnDemandAndLeaveSweepAlone() {
+    val voice = GlassWarmFamily.VoiceGlow
+    val wave = GlassWarmFamily.DistortionWave
+    val sweep = GlassWarmFamily.Sweep
+    val programs = mapOf(
+      voice to listOf("VoiceGlowShaderString"),
+      wave to listOf("DistortionWaveLensShaderString", "DistortionWaveLightShaderString"),
+      sweep to listOf("FluidSweepWaveShaderString"),
+    )
+    for ((family, names) in programs) {
+      assertFalse(family.earlyEligible)
+      assertEquals(names, family.sources.map { it.name })
+      for (name in names) assertEquals(name, 1, GlassShaderSources.liquid.count { it.name == name })
+    }
+
+    for (order in listOf(listOf(voice, wave), listOf(wave, voice))) {
+      for (together in listOf(false, true)) {
+        val bench = Bench()
+        for (family in order) {
+          assertEquals(FluidGlassWarmUpState.Idle, bench.status(family).state)
+          assertTrue(bench.core.request(family, gpuWindow = true))
+          assertFalse(bench.core.request(family, gpuWindow = true))
+          if (!together) bench.runAll()
+        }
+        bench.runAll()
+        for (family in order) {
+          assertEquals(programs.getValue(family), bench.status(family).warmed)
+          assertFalse(bench.core.request(family, gpuWindow = true))
+        }
+        assertEquals(FluidGlassWarmUpState.Idle, bench.status(sweep).state)
+        assertTrue(bench.core.request(sweep, gpuWindow = true))
+        bench.runAll()
+        assertEquals(programs.getValue(sweep), bench.status(sweep).warmed)
+        assertEquals(programs.values.flatten().sorted(), bench.asked.sorted())
+        assertEquals(bench.asked, bench.drawn.map { it.source.name })
+      }
+    }
+  }
+
+  @Test
+  fun refusingOneEffectDoesNotDisableTheOthers() {
+    val families = listOf(GlassWarmFamily.Sweep, GlassWarmFamily.VoiceGlow, GlassWarmFamily.DistortionWave)
+    for (failed in families) for (source in failed.sources) {
+      val bench = Bench()
+      bench.refused += source
+      families.forEach { bench.core.request(it, gpuWindow = true) }
+      bench.runAll()
+      assertEquals(FluidGlassWarmUpState.Skipped, bench.status(failed).state)
+      assertTrue(bench.status(failed).warmed.isEmpty())
+      for (other in families - failed) assertEquals(FluidGlassWarmUpState.Done, bench.status(other).state)
+    }
+  }
+
+  @Test
   fun aRequestWaitsThenWarmsTheBodyBeforeTheLightOneProgramPerStep() {
     val bench = Bench()
     assertTrue(bench.core.request(GlassWarmFamily.Slab, gpuWindow = true))

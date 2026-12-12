@@ -44,6 +44,8 @@ import kotlin.math.sqrt
  * the single biggest reason iOS motion reads as "one system" rather than a pile of tweens.
  */
 object FluidMotion {
+  /** Ripiego lineare di Distortion Waves, anche con il movimento ridotto. */
+  internal const val DistortionWaveFadeMillis = 300
 
   // WWDC25 284, f5414..5421. Contorno esterno della capsula, un campione ogni 33,37 ms.
   // L'interpolazione monotona mantiene la pendenza ai campioni senza un rimbalzo al tondo.

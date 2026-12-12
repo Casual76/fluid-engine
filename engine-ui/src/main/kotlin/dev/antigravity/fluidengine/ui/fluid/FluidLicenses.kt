@@ -124,7 +124,7 @@ val FluidEngineLicenses: List<FluidLicense> = listOf(
     author = "Jakub Antalik",
     licence = "MIT",
     url = "https://github.com/Jakubantalik/Libraries.dev",
-    role = "Palette, tarature e modelli visivi per gli effetti di luce dell’engine.",
+    role = "Palette, tarature e modelli visivi per Voice Glow e Onde di distorsione (Distortion Waves).",
   ),
   FluidLicense(
     name = "Inter",

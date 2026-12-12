@@ -39,6 +39,15 @@ class GalleryLicensesTest {
   }
 
   @Test
+  fun `Voice Glow e Distortion Waves condividono il credito prima del filtro della galleria`() {
+    val credit = FluidEngineLicenses.single { it.name == "Libraries.dev" }
+    assertEquals("Jakub Antalik", credit.author)
+    assertEquals("MIT", credit.licence)
+    assertTrue("Voice Glow" in credit.role && "Distortion Waves" in credit.role)
+    assertEquals(credit, GalleryLicenses.single { it.name == credit.name })
+  }
+
+  @Test
   fun `R1 - i crediti della galleria hanno le librerie di ogni modulo incluso`() {
     val modules = mapOf(
       "engine-ui" to FluidEngineLicenses,

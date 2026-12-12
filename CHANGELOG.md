@@ -21,6 +21,33 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   riserva spazio alla luce sotto tutte le righe di testo.
   Parametri e riferimento pubblico in [LibrariesDev-VoiceGlow](LICENSES/LibrariesDev-VoiceGlow.md).
 
+- **Onde di distorsione** · In `engine-ui`, `FluidDistortionWave` scambia due viste locali o dà un impulso a una sola.
+  Il fronte sale dal tasto, parte di lato o si apre attorno all’avatar. Si può invertire in corsa o guidare a mano.
+  Su Android 13+ rifrange i layer del contenuto. Con movimento ridotto o se manca il supporto grafico usa una
+  dissolvenza. Effetto facoltativo, senza modifiche alla navigazione, a `FluidSweep` o alle conferme.
+  Galleria in Controlli → Onde di distorsione. Scheda `componenti/distortion-wave.md`, fonte e licenza MIT in
+  `LICENSES/LibrariesDev-DistortionWaves.md`.
+  - La faccia coperta annulla le pressioni in corso e cede il focus. La dissolvenza compone anche gli sfondi
+    sovrapposti, per porzioni sulle superfici larghe. Oltre 8.192 px per lato o 9 milioni di pixel il cambio
+    è netto al 50%. In galleria il cursore indica quando riprendere e l’interruttore dell’impulso ha un nome.
+    Prima della distribuzione verificare il credito MIT comune nella build con Voice Glow.
+  - Cambiando dimensioni durante l’onda, il primo disegno usa già la misura nuova. Il passaggio fra
+    lente, dissolvenza e cambio netto rispetta subito il limite delle porzioni e riprende la miscela al rientro.
+  - Al passaggio del 50% in entrambi i versi la dissolvenza resta continua anche con un cambio simultaneo
+    di misura. La faccia coperta perde subito il focus, le azioni di accessibilità e l’eventuale pressione
+    in corso, anche quando sta per scattare la pressione lunga.
+  - Se la scheda aggiunge o toglie righe, l’onda si adatta al contenuto e sposta subito l’elemento
+    successivo, anche quando i vincoli del genitore restano invariati. Il primo disegno aggiorna insieme
+    l’ingombro, l’effetto e la faccia che risponde ai comandi.
+  - In `LookaheadScope` la misura corrente guida la lente e i comandi anche se la misura prevista è
+    diversa. Con `animateBounds` la scheda può espandersi o contrarsi senza entrare in un ciclo di
+    misure né interrompere il disegno quando compare lo scudo durante l’incrocio.
+  - Se `animateBounds` riposiziona la scheda più volte prima di disegnarla, il controllo che resta
+    attivo conserva il focus e la pressione. Un solo fotogramma di copertura basta ancora ad annullare
+    il gesto e il timer della pressione lunga.
+  - Se la finestra annulla il disegno della copertura e la stessa faccia torna attiva prima del
+    disegno successivo, il controllo conserva la pressione e il focus anche con avanzamento manuale.
+
 - R38 · P-55, P-56, P-57, CV-04, E-132, MG-10 — **L'interfaccia, primo giro: il cassetto che non lascia leggere la pagina, il motivo per cui la ricerca si chiude, il testo evidenziato nella barra laterale, la ricerca che non lascia un buco, la password che un gestore non salva e i tasti della barra a 48 dp** (pacchetto `r38/interfaccia-1`; schede `componenti/menu-modali.md`, `componenti/schermata.md`, `componenti/toolbar.md`, `componenti/barre.md` e `componenti/campi-speciali.md`). Nessuna rottura per le app: ogni firma di prima resta nel bytecode (le nuove vanno in coda, le vecchie sono nascoste e uguali; la prova a riflessione è `R38InterfacciaSignatureTest`). Cambiano a vista il cassetto, la ricerca nella barra e l'area dei tasti della barra non dichiarata, come qui sotto.
   - **P-55 · Cambia a vista** · `FluidDrawer` ha un **fondo** del lato del vetro (`#F2F2F7` o `#1C1C1E`, al 55%, quello della barra laterale aperta a mano, ENG-NEW-04) steso dentro la sagoma, sopra il corpo del vetro e sotto le righe: sopra una pagina nitida il vetro sottile lasciava leggere la pagina sotto il testo. Non è un nodo di vetro e non scala niente. `GlassDefaults.panelOptics` non è toccata (la usano anche notifica, scorrimento veloce, tendina, spiegazione e altri). La testa sta a 8 dp dal bordo, come la lista e il piede (prima 20 dp contro 8): il suo contenuto si allarga di 12 dp per lato. Senza `backdrop` il pannello è quello di sempre. Prova `R38P55DrawerGlassTest`.
   - **P-56 · Nessuna API tolta** · `FluidSearchSpec.onClose: ((FluidSearchCloseReason) -> Unit)?`, in coda e nullo di serie: il **motivo** di ogni chiusura, prima di `onActiveChange(false)` e una volta sola: `Cancel` (la ✕, dopo `onCloseClick`), `Submit` (l'invio che chiude), `KeyboardDismissed` (la tastiera che scende), `Back` (Indietro). `FluidSearchCloseReason` è un tipo con i valori nel companion, **non un enum**: un motivo nuovo non romperà un `when` (scrivi un `else`). Dentro `FluidSearchSpec` il costruttore, `copy` e `componentN` di prima restano (22 e 23 campi, `copy` a 22 e a 23, `component23`), più `component24`; i preset `search` e `findInPage` prendono `onClose` per nome in coda, e le loro firme di prima restano. **Cambia a vista:** un campo di ricerca chiuso con una parola dentro **resta un campo** dove è il motore a farne la lente (`Automatic` con più di due comandi accanto): nella lente la parola non si vedeva; se la riga libera non arriva a 120 dp resta la lente. `AlwaysVisible` la mostrava già, e `CollapseToButton` (la ricerca minimizzata, scelta dell'app) resta la lente anche con una parola. `FluidSearchCloseReason` è `Serializable` e torna lo stesso valore. `onClose` non arriva quando è l'app a chiudere il campo (`active = false`), e nella ricerca principale non c'è mai `KeyboardDismissed`. Prove `R38P56SearchCloseReasonTest` e `R38P56ClosedFieldWordTest`.

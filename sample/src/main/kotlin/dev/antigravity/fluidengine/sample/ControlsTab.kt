@@ -77,6 +77,7 @@ internal fun ControlsTab(bottomInset: Dp) {
     touchLabItems(touchLab)
 
     hapticLabItems()
+    item(key = "distortion-wave") { DistortionWaveDemo() }
 
     item(key = "segments-header") { FluidSectionHeader(title = "Segmenti") }
     item(key = "segments") {

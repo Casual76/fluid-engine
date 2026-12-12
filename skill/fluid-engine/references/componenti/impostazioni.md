@@ -661,7 +661,7 @@ del telefono, `of(lingua)`, `LocalFluidLanguage`, `calendar` e le parole dei par
 |---|---|---|---|
 | AndroidLiquidGlass (backdrop) | Kyant | Apache-2.0 | il vetro: cattura dello sfondo, lente rifrattiva, bordo speculare |
 | **LibrePods** | LibrePods contributors | **GPL-3.0** | i pulsanti (come crescono sotto il dito, lo seguono, vibrano) **e le pagine** (apertura, back sotto il dito) |
-| Libraries.dev | Jakub Antalik | MIT | palette e tarature visive di [Voice Glow](voice-glow.md), avviso completo in `assets/fluid-engine/licenses/libraries-dev-MIT.txt` |
+| Libraries.dev | Jakub Antalik | MIT | palette, tarature e modelli visivi di [Voice Glow](voice-glow.md) e [Onde di distorsione](distortion-wave.md), avviso completo in `assets/fluid-engine/licenses/libraries-dev-MIT.txt` |
 | Inter | Rasmus Andersson | SIL OFL 1.1 | il carattere di tutta l'interfaccia |
 | Square | Lelonio | «GPL-3.0 (no code taken)» | da qui si e' imparato come si porta il vetro su Android (nessun codice preso: la qualifica sta dentro la licenza perche' va letta *insieme* al nome) |
 

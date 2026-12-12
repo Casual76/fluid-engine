@@ -20,6 +20,7 @@ cedono» e «Un solo vocabolario di movimento» in [../regole.md](../regole.md).
 
 | ho bisogno di… | uso |
 |---|---|
+| un’onda che piega una scheda e ne scopre la seconda faccia | [FluidDistortionWave](distortion-wave.md) |
 | un'area cliccabile con la risposta di un **pulsante** (cresce, segue il dito) | `Modifier.fluidPressable(onClick, feedback = FluidPressFeedback.Expand)`; per un tasto tondo solo icona `FluidPressFeedback.ExpandRound` |
 | un'area cliccabile con la risposta di una **superficie** (card, tessera, cella) | `Modifier.fluidPressable(onClick)` e basta: il default cede a 0,974 |
 | una **riga** in una lista raggruppata | `Modifier.fluidRowPressable(onClick)`: velo di colore, mai scala |

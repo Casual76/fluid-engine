@@ -1021,8 +1021,8 @@ morphing vive in un posto solo», ma solo per il vetro di prima. L'elenco comple
   `FluidAriaMark`, o prima di lei `FluidAriaWarmUp`: un albero senza assistente non la chiede mai.
 - `PearlLens` (1 passo) scalda la lente della goccia. Una famiglia sua, perché serve solo a una goccia da media in su
   con uno sfondo da piegare.
-- `Sweep` (1 passo) e `VoiceGlow` (1 passo) si scaldano su richiesta dei rispettivi componenti.
-  Una pagina che non li usa non ne avvia la compilazione.
+- `Sweep` (1 passo), `VoiceGlow` (1 passo) e `DistortionWave` (2 passi, prima la lente e poi la luce)
+  si scaldano solo su richiesta dei rispettivi componenti. Ogni famiglia è indipendente dalle altre.
 
 **La goccia a pezzi (F9.15b).** I due programmi della Perla di Aria (`GlassPearlBodyShaderString`,
 `GlassPearlLensShaderString`, in `ui/glass/field/GlassPearlShaders.kt`) sono nati in F9.15 dentro `engine-ai-ui`,

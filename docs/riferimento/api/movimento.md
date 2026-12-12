@@ -23,6 +23,41 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `@Composable fun rememberCurrentDate(): LocalDate` — La data di oggi, che resta oggi.
 
+## `engine-ui/ui/fluid/FluidDistortionWave.kt`
+
+- `@Composable fun FluidDistortionWave(state: FluidDistortionWaveState, modifier: Modifier = Modifier, style: FluidDistortionWaveStyle = remember { FluidDistortionWaveStyle() }, cornerRadius: Dp = 0.dp, source: Rect? = null, focus: Offset? = null, revealedContent: (@Composable BoxScope.() -> Unit)? = null, overlay: (@Composable BoxScope.() -> Unit)? = null, onSettled: (Boolean) -> Unit = {}, content: @Composable BoxScope.() -> Unit)` — Rivela [revealedContent] dietro il fronte. Senza una seconda vista deforma [content] una volta sola.
+
+## `engine-ui/ui/fluid/FluidDistortionWaveState.kt`
+
+- `class FluidDistortionWaveState internal constructor(initiallyRevealed: Boolean)` — Controllo di una sola [FluidDistortionWave]. I comandi si danno sul filo della UI, anche dall'overlay.
+  - `var progress: Float by mutableFloatStateOf(if (initiallyRevealed) 1f else 0f)`
+  - `val isRunning: Boolean get()`
+  - `val targetRevealed: Boolean get()`
+  - `fun reveal()` — Va alla seconda vista dalla posizione corrente.
+  - `fun reverse()` — Rientra nella sorgente, anche nel mezzo dell'andata.
+  - `fun toggle()`
+  - `fun play()` — Riparte da zero, anche con una vista sola.
+  - `fun seekTo(progress: Float)` — Ferma l'orologio sul fotogramma indicato. Nessuna notifica, nemmeno agli estremi.
+  - `fun reset(revealed: Boolean = false)` — Interrompe senza notificare e mostra una sola vista.
+- `@Composable fun rememberFluidDistortionWaveState(initiallyRevealed: Boolean = false): FluidDistortionWaveState`
+- `fun Modifier.fluidDistortionWaveSource(state: FluidDistortionWaveState): Modifier` — Sul controllo che avvia l'onda. Legge il tocco prima del gesto senza consumarlo. Il rettangolo è nel sistema locale del contenitore, anche dentro un elenco che scorre o con un antenato traslato.
+
+## `engine-ui/ui/fluid/FluidDistortionWaveStyle.kt`
+
+- `enum class FluidDistortionWaveType` — La verticale sale da un tasto, l'orizzontale parte da sinistra, la radiale tiene nitida l'origine.
+- `enum class FluidDistortionWaveAppearance` — Auto legge il tono della superficie del tema. Per una foto o una scheda con fondo proprio usare Light o Dark.
+- `class FluidDistortionWavePalette private constructor(private val dark: FloatArray, private val light: FloatArray)` — Anello di colori e frange davanti e dietro la cresta. Interpolazione in Oklab, anche fra ultimo e primo.
+  - `companion object`
+    - `val Colorful`
+    - `val Green`
+    - `val Ocean`
+    - `val Sunset`
+    - `val Mono`
+    - `fun single(color: Color): FluidDistortionWavePalette` — Un colore d'accento con frange più chiare e più scure.
+    - `fun custom(colors: List<Color>, ahead: Color, behind: Color): FluidDistortionWavePalette` — Da uno a nove colori, copiati subito. La trasparenza dipende dall'intensità dello stile.
+- `data class FluidDistortionWaveStyle(val type: FluidDistortionWaveType = FluidDistortionWaveType.Vertical, val palette: FluidDistortionWavePalette = if (type.radial) FluidDistortionWavePalette.Gre…, val appearance: FluidDistortionWaveAppearance = FluidDistortionWaveAppearance.Auto, val anticipationMillis: Int = if (type.radial) 250 else 500, val travelMillis: Int = if (type.radial) 3430 else 2280, val returnSpeed: Float = 1.45f, val orientation: Float = 0.5f, val pull: Float = if (type.radial) 14.4f else 24f, val inhale: Float = if (type.radial) 33.6f else 56f, val launchGap: Float = 0f, val gatherGlow: Float = if (type.radial) 0f else 0.33f, val amplitude: Float = if (type.radial) 20.4f else 34f, val lensWidth: Float = if (type.radial) 90f else 150f, val aberration: Float = if (type.radial) 0f else 0.78f, val swell: Float = if (type.radial) 13.2f else 22f, val blur: Float = if (type.radial) 10.8f else 18f, val blurAhead: Float = if (type.radial) 54f else 90f, val blurBehind: Float = if (type.radial) 144f else 240f, val lead: Float = if (type.radial) 78f else 130f, val tail: Float = if (type.radial) 180f else 300f, val strength: Float = if (type.radial) 0.6f else 0.92f, val rimStrength: Float = if (type.radial) 0.6f else 0.82f, val rimWidth: Float = 14f, val rimSoftness: Float = if (type.radial) 205.8f else 343f, val rimUnevenness: Float = 1f, val rimPulse: Float = 0.6f, val lingerMillis: Int = -350, val rimFadeMillis: Int = if (type.radial) 2510 else 3030, val hairlineWidth: Float = 1.5f, val hairlineOpacity: Float = 0.9f, val hairlineWhite: Float = 0.95f, val hairlineLingerMillis: Int = if (type.radial) 960 else 470, val hairlineFadeMillis: Int = 3000, val particleCount: Int = if (type.radial) 89 else 64, val particleLifeMillis: Int = if (type.radial) 3930 else 2190, val particleSize: Float = 1.8f, val particleSpread: Float = if (type.radial) 0.64f else 1f, val particleReach: Float = if (type.radial) 90f else 150f, val particleFlight: Float = if (type.radial) 18f else 30f, val particleGap: Float = if (type.radial) 11f else 24f, val gatherDots: Float = if (type.radial) 0f else 1f)` — Profilo di un'onda, con le tarature distinte della radiale. Le lunghezze sono punti di una superficie 393 × 852, adattati all'area in dp. La durata include coda del bordo, filetto e ultima particella. Costruire col [type] desiderato prima di usare copy per le regolazioni.
+  - `val durationMillis: Int get()`
+
 ## `engine-ui/ui/fluid/FluidFullScreenConfirmation.kt`
 
 - `sealed interface FluidConfirmationPreset` — Preset pronti all'uso per [FluidFullScreenConfirmation]. Ogni preset definisce l'icona animata, la palette [FluidSweepPalette], l'origine predefinita dell'onda [FluidSweepOrigin] (predefinita dal tasto premuto [FluidSweepOrigin.DefaultBottomButton]) e il colpo aptico [FluidHapticEvent].

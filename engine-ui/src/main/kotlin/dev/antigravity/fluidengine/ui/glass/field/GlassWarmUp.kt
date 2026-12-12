@@ -140,7 +140,9 @@ internal enum class GlassWarmStep {
   VoiceGlow,
 
   /** L'onda rifrattiva e atmosferica AGSL di `FluidSweep` (F8.146b · P9): una singola passata `RenderEffect`. */
-  SweepWave;
+  SweepWave,
+  DistortionLens,
+  DistortionLight;
 
   /** La sorgente del programma che questo passo compila. */
   val source: GlassShaderSource
@@ -160,6 +162,8 @@ internal enum class GlassWarmStep {
       PearlLens -> GlassShaderSources.PearlLens
       VoiceGlow -> GlassShaderSources.VoiceGlow
       SweepWave -> GlassShaderSources.SweepWave
+      DistortionLens -> GlassShaderSources.DistortionLens
+      DistortionLight -> GlassShaderSources.DistortionLight
     }
 
   val family: GlassWarmFamily get() = GlassWarmFamily.entries.first { this in it.steps }
@@ -223,7 +227,10 @@ internal enum class GlassWarmFamily(val steps: List<GlassWarmStep>, val earlyEli
    * L'onda rifrattiva di `FluidSweep` (F8.146b · P9). Si scalda su richiesta di `FluidSweepHost`, mai
    * all'avvio di pagine che non usano lo sweep.
    */
-  Sweep(listOf(GlassWarmStep.SweepWave));
+  Sweep(listOf(GlassWarmStep.SweepWave)),
+
+  /** Solo su richiesta di FluidDistortionWave. */
+  DistortionWave(listOf(GlassWarmStep.DistortionLens, GlassWarmStep.DistortionLight));
 
   val sources: List<GlassShaderSource> get() = steps.map { it.source }
 }
@@ -1062,6 +1069,22 @@ internal object GlassOffscreenWarmer {
         // La stessa catena del nodo della lente: una sfocatura leggera, poi il programma.
         val blur = android.graphics.RenderEffect.createBlurEffect(1.5f * d, 1.5f * d, android.graphics.Shader.TileMode.DECAL)
         frame.recordBody(android.graphics.RenderEffect.createChainEffect(lens, blur), 0f, 1f)
+      }
+      GlassWarmStep.DistortionLens -> {
+        val shader = RuntimeShaderCacheImpl().obtainEngineShader("DistortionLens", GlassShaderSources.DistortionLens)
+          ?: error("DistortionLens")
+        val sample = distortionWaveWarmFrame(side)
+        DistortionWaveRenderer(sample.geometry).bindLens(shader, sample, 1f)
+        frame.recordBody(RuntimeShaderEffect(shader, "content").asAndroidRenderEffect(), 0f, 1f)
+      }
+      GlassWarmStep.DistortionLight -> {
+        val shader = RuntimeShaderCacheImpl().obtainEngineShader("DistortionLight", GlassShaderSources.DistortionLight)
+          ?: error("DistortionLight")
+        val sample = distortionWaveWarmFrame(side)
+        frame.recordLight(d) {
+          DistortionWaveRenderer(sample.geometry).bindLight(shader, sample)
+          drawRect(ShaderBrush(shader.asComposeShader()))
+        }
       }
       GlassWarmStep.SweepWave -> {
         val shader = RuntimeShaderCacheImpl().obtainEngineShader("FluidSweepWave", GlassShaderSources.SweepWave)

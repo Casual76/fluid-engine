@@ -82,6 +82,22 @@ risposta. Per il modello richiesto si usa `attempt.dispatch.model`.
   `json`. La tabella e il commento dell'esempio discordano. Resta da verificare la combinazione su Groq.
   L'allegato diretto è limitato a 25 MB. I 100 MB del piano Developer si riferiscono al file con altre
   modalità di consegna. Minimo fatturato 10 secondi.
+- **P-73 · Il catalogo con le modalità.** Il catalogo generale di OpenRouter si legge da
+  `/models?output_modalities=text,transcription` (`OpenRouterProvider.MODELS_PATH`): di serie `/models` elenca solo i
+  modelli che scrivono testo (466 il 12/12/2026), e i 39 di trascrizione coi loro prezzi restavano fuori. Le chiamate sono
+  le stesse di prima (generale, capacità della voce, immagini). I modelli che l'elenco delle capacità non ha ancora entrano
+  coi soli prezzi e capacità prudenti (niente tempi, vocabolario solo se dichiarato), tranne le varianti `:batch`: il primo
+  gratuito, `fish-audio/transcribe-2-pro:free`, e' fra questi. Gratuito vuol dire `:free` o tutti i prezzi noti a zero.
+  **L'unita' di `pricing.prompt` per la trascrizione non e' certa**: il listino del Models API la chiama «per token», la
+  guida STT dice «al secondo per alcuni fornitori, per token per altri», e nello stesso campo convivono 0,0001 (Whisper,
+  al secondo secondo gli esempi della guida) e 0,1 o 0,36 (MAI). Per questo il prezzo di un modello a pagamento resta a
+  parole («a pagamento, prezzo sconosciuto») e nessuno lo converte al minuto. **La cache di prima** (dopo il riesame): un
+  `models-openrouter.json` scritto prima del catalogo con le modalita' non ha il segno `sttModalities`; caricandolo,
+  `CatalogRefresh.modalitiesStale` rende dovuto il primo `refreshIfStale` anche prima del giorno, e una lettura riuscita
+  scrive il segno. Una lettura fallita (`deferMain`) riscrive la cache senza segno, e il rinfresco resta dovuto dopo l'attesa.
+  Senza rete il file della cache resta com'e', e ogni `refreshIfStale` riprova finche' una lettura riesce.
+  Intanto la cache vecchia resta usabile come prima. Prove: `R38P73OpenRouterTranscriptionTest`, `R38P73CatalogCacheTest`,
+  sulle fixture ridotte in `src/test/resources/r38-p73/`.
 - [OpenRouter STT](https://openrouter.ai/docs/guides/overview/multimodal/stt) elenca le trascrizioni in
   `/audio/transcriptions/models`. Si leggono i parametri della modalità `transcription`, compresa la granularità in
   `timestamp_granularities.items.values`. La dettatura conserva il JSON in base64. Per i tempi, con la politica

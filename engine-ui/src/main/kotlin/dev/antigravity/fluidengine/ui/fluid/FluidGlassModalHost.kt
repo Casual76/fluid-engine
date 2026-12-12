@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.scrimBackdrop
@@ -338,6 +339,12 @@ internal class FluidGlassModalEntry(
    * non scrive (la conferma sopra il comando) restano di serie, [FluidOutsideTouch.Dismiss].
    */
   var outsideTouch by mutableStateOf(FluidOutsideTouch.Dismiss)
+
+  /**
+   * P-71 · Il raggio di un `Popover` chiesto dal portale; null, di serie, [FluidPopoverRadius]. Le voci che il portale non
+   * scrive restano di serie.
+   */
+  var popoverRadius: Dp? by mutableStateOf(null)
   val sheetBackground = FluidSheetBackground()
   val outsideTapArea = FluidModalHitArea()
   val blocksPage: Boolean get() =
@@ -995,6 +1002,7 @@ private fun FluidGlassModalPaneLayer(
     val menu = entry.presentation == FluidGlassModalPresentation.ContextMenu
     val expand = entry.presentation == FluidGlassModalPresentation.Expand
 
+    val popoverRadius = fluidPopoverRadiusOrDefault(entry.popoverRadius)
     val anchorRadiusPx = with(LocalDensity.current) {
       val origin = lastOrigin
       when {
@@ -1006,7 +1014,8 @@ private fun FluidGlassModalPaneLayer(
         isPopover && origin != null ->
           // F8.140: un popover che nasce da un tasto a capsula o da una riga raggruppata parte dal
           // raggio coerente con la sua ancora (capsula piena per tasti bassi, raggio gruppo per righe).
-          FluidPopoverRadius.toPx().coerceAtMost(origin.minDimension / 2f)
+          // P-71: col raggio del portale, se ne ha uno, così l'origine e il pannello parlano la stessa forma.
+          popoverRadius.toPx().coerceAtMost(origin.minDimension / 2f)
         else -> FluidRadius.Control.toPx()
       }
     }
@@ -1036,6 +1045,7 @@ private fun FluidGlassModalPaneLayer(
       parallelHitArea = entry.outsideTapArea.takeIf { !entry.blocksPage },
       popoverMorph = popoverMorph,
       popoverSource = popoverSource,
+      popoverRadius = popoverRadius,
     ) {
       lastContent()
     }

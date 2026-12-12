@@ -52,7 +52,8 @@ class R38P8PublicationTest {
     val file = folder.newFile().apply { writeBytes(byteArrayOf(1)) }
     @Volatile var now = start
     val http = server.localHttp {
-      if (it.path == models && it.query == null) mainGets.incrementAndGet()
+      // P-73: il catalogo generale si legge con le modalita' (OpenRouterProvider.MODELS_PATH); le immagini hanno la loro query.
+      if (it.path == models && it.query == "output_modalities=text,transcription") mainGets.incrementAndGet()
       if (it.path == audio) opens.incrementAndGet()
     }
     val c = R38Clients(directory, http)

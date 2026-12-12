@@ -94,6 +94,8 @@ class ModelCatalogStore(private val directory: File) {
           val decoded = decode(json) ?: return@runCatching null
           val deadline = json["retryMain"].string()?.toLongOrNull()
           refresh(provider).priceRevision = json["priceRevision"].string()
+          // P-73: una cache di OpenRouter scritta prima del catalogo con le modalita' si rinfresca una volta, subito.
+          refresh(provider).modalitiesStale = provider == ProviderId.OPENROUTER && json[SttModalities].string() != "true"
           when {
             json["v"].string() == "1" -> migrate(provider, decoded)
             provider == ProviderId.OPENROUTER && refresh(provider).priceRevision == null &&
@@ -153,7 +155,9 @@ class ModelCatalogStore(private val directory: File) {
         val target = file(provider)
         val priceRevision = verification.takeIf { provider == ProviderId.OPENROUTER }
         val explicit = provider == ProviderId.OPENROUTER && verification == null
-        val data = encode(catalogue, retryMain, priceRevision, explicit).toString()
+        // P-73: una scrittura con un'attesa del principale (deferMain) riscrive il catalogo di prima, quindi non lo rinnova.
+        val stale = refresh(provider).modalitiesStale && retryMain != null
+        val data = encode(catalogue, retryMain, priceRevision, explicit, modalities = !stale).toString()
         try {
           active.path.mkdirs()
           val tmp = File.createTempFile("models-", ".tmp", active.path)
@@ -168,6 +172,7 @@ class ModelCatalogStore(private val directory: File) {
           if (target.isFile) target.delete()
         }
         refresh(provider).priceRevision = priceRevision
+        refresh(provider).modalitiesStale = stale
         refresh(provider).record(ticket, retryMain, catalogue)
         put(provider, catalogue)
       }
@@ -189,10 +194,18 @@ class ModelCatalogStore(private val directory: File) {
 
     fun encode(catalogue: ModelCatalogue): JsonElement = encode(catalogue, null)
 
+    /**
+     * P-73 · Il segno di un catalogo letto con le modalita' della trascrizione (`OpenRouterProvider.MODELS_PATH`). Una cache
+     * senza, scritta prima, si rinfresca una volta ([CatalogRefresh.modalitiesStale]).
+     */
+    private const val SttModalities = "sttModalities"
+
     private fun encode(
       catalogue: ModelCatalogue, retryMain: Long?, priceRevision: String? = null, explicit: Boolean = false,
+      modalities: Boolean = true,
     ): JsonElement = buildJsonObject {
       if (explicit) put("explicit", true)
+      if (modalities) put(SttModalities, true)
       // UUID casuale della conferma. Nessuna chiave o impronta nella cache.
       if (priceRevision != null) put("priceRevision", priceRevision)
       put("v", 2)
@@ -575,7 +588,9 @@ class AiKeyVerifier(
       if (retry != null && now < retry) return cached
       val refreshedAt = settings.current().modelsRefreshedAt[provider] ?: 0L
       val priceChanged = state.priceRevision != null && state.priceRevision != revision
-      val due = priceChanged || retry != null || listOfNotNull(cached?.sttRetryAtMillis, cached?.imageRetryAtMillis).any { it <= now }
+      // P-73: anche una cache letta senza le modalita' della trascrizione (state.modalitiesStale).
+      val due = priceChanged || retry != null || state.modalitiesStale ||
+        listOfNotNull(cached?.sttRetryAtMillis, cached?.imageRetryAtMillis).any { it <= now }
       if (!force && !due && cached != null && now - refreshedAt < DAY_MILLIS) return cached
       ++state.generation
     }

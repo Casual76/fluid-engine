@@ -62,8 +62,10 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
@@ -818,6 +820,8 @@ internal fun FluidAnchoredPopover(
   parallelHitArea: FluidModalHitArea? = null,
   popoverMorph: FluidPopoverMorphState? = null,
   popoverSource: FluidPopoverSourceLease? = null,
+  /** P-71 · Il raggio del pannello a riposo quando non e' [compact]: di serie [FluidPopoverRadius]. */
+  popoverRadius: Dp = FluidPopoverRadius,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val density = LocalDensity.current
@@ -840,9 +844,10 @@ internal fun FluidAnchoredPopover(
     }.toPx()
   }
   val minWidthPx = with(density) { if (compact) FluidContextMenuMinWidth.toPx() else 0f }
-  val paneRadiusPx = with(density) { (if (compact) FluidRadius.Group else FluidPopoverRadius).toPx() }
+  val paneRadius = if (compact) FluidRadius.Group else popoverRadius
+  val paneRadiusPx = with(density) { paneRadius.toPx() }
   val placement = remember { FluidPopoverPlacement() }
-  val shape = ContinuousCornerShape(if (compact) FluidRadius.Group else FluidPopoverRadius)
+  val shape = ContinuousCornerShape(paneRadius)
   // Il pannello registra se stesso, cosi' quello che ci sta dentro puo' rifrangere *lui* invece
   // della pagina, che sta dietro uno scrim e non e' affar suo.
   val paneGlass = rememberGlassBackdrop()
@@ -1437,10 +1442,10 @@ internal fun FluidAnchoredPopover(
       anchor != null && overAnchor ->
         FluidCornerRadii.all(anchorRadiusPx.coerceAtMost(anchor.minDimension / 2f))
       else ->
-        FluidCornerRadii.all(paneRadiusPx * FluidPopoverStartScale)
+        FluidCornerRadii.all(fluidPopoverRestRadiusPx(paneRadiusPx, pane) * FluidPopoverStartScale)
     }
     val startSlab = FluidForm.Slab(frame = start, cornerRadii = startRadii)
-    val endSlab = FluidForm.Slab(frame = pane, cornerRadii = FluidCornerRadii.all(paneRadiusPx))
+    val endSlab = FluidForm.Slab(frame = pane, cornerRadii = FluidCornerRadii.all(fluidPopoverRestRadiusPx(paneRadiusPx, pane)))
     placement.morphFromAnchor = anchor != null && overAnchor && placeable.width > 0 && placeable.height > 0
     placement.anchorLeft = start.left - x
     placement.anchorTop = start.top - y
@@ -1474,7 +1479,7 @@ internal fun FluidAnchoredPopover(
         },
       )
     } else if (sourceJourney != null && placeable.width > 0 && placeable.height > 0) {
-      sourceJourney.drive(windowPhysics, pane, paneRadiusPx, width.toFloat(), this, layoutDirection, progress)
+      sourceJourney.drive(windowPhysics, pane, fluidPopoverJourneyRadiusPx(paneRadiusPx, pane), width.toFloat(), this, layoutDirection, progress)
     } else if (useMorphWindow && placeable.width > 0 && placeable.height > 0) {
       // La geometria della finestra si risolve QUI, dove si risolve tutto il resto: l'ancora com'e'
       // davvero, il pannello dov'e' davvero. L'orologio e' `growth` — le molle del modale.
@@ -1567,6 +1572,40 @@ private const val FluidPopoverMaxHeightFraction = 0.78f
  * corner the pop-up starts with is the corner it was standing on.
  */
 internal val FluidPopoverRadius = FluidRadius.Group
+
+/**
+ * P-71 · Il tetto finito del raggio di un popover: piu' di metà del lato più corto di ogni pannello (largo al piu' 620 dp),
+ * quindi a riposo vale sempre la capsula. Serve perche' nessun pezzo della catena (forma, ritaglio, ombra, sagoma) riceva
+ * un infinito: `Dp.Infinity` dava `∞ · 0 = NaN` nella scala degli angoli e faceva cadere il ritaglio (riesame, D1).
+ */
+internal val FluidPopoverRadiusLimit: Dp = 1024.dp
+
+/**
+ * P-71 · Il raggio chiesto dal portale, risolto:
+ * - null, `Dp.Unspecified` o un altro NaN: [FluidPopoverRadius], il raggio di serie;
+ * - negativo, anche `-Dp.Infinity`: zero, l'angolo vivo;
+ * - oltre [FluidPopoverRadiusLimit], anche `Dp.Infinity`: il tetto, cioè la capsula;
+ * - altrimenti il raggio chiesto. Il limite a metà del lato più corto lo mette poi [fluidPopoverRestRadiusPx].
+ */
+internal fun fluidPopoverRadiusOrDefault(requested: Dp?): Dp =
+  if (requested == null || requested.value.isNaN()) FluidPopoverRadius else requested.coerceIn(0.dp, FluidPopoverRadiusLimit)
+
+/**
+ * P-71 · Il raggio del pannello posato: mai oltre metà del lato più corto, come fanno da sé il ritaglio
+ * (`CornerBasedShape`) e l'ombra (`PhysicsShadowCache`). Detto anche alla sagoma di Fluid-physics, così vetro, luce del bordo,
+ * ritaglio e ombra arrivano sulla stessa capsula. Un NaN vale zero, un infinito la metà del lato. Al raggio di serie su un
+ * pannello alto almeno 44 dp non cambia niente.
+ */
+internal fun fluidPopoverRestRadiusPx(radiusPx: Float, pane: Rect): Float =
+  if (radiusPx.isNaN()) 0f else radiusPx.coerceIn(0f, (minOf(pane.width, pane.height) / 2f).coerceAtLeast(0f))
+
+/**
+ * P-71, dopo il ricontrollo (R1) · Il raggio d'arrivo che il pannello da' al viaggio dalla sorgente
+ * (`FluidSourceJourney.drive`): lo stesso della lastra d'arrivo e del seme, [fluidPopoverRestRadiusPx]. Prima riceveva il
+ * raggio grezzo, fino al tetto (2688 px al ritorno contro un mezzo lato di 262,5): non si vedeva, perche' ogni consumatore
+ * limita a metà lato, ma il raggio che esce dal popover deve essere uno solo.
+ */
+internal fun fluidPopoverJourneyRadiusPx(radiusPx: Float, pane: Rect): Float = fluidPopoverRestRadiusPx(radiusPx, pane)
 
 private val FluidContextMenuMinWidth = 210.dp
 private val FluidContextMenuMaxWidth = 300.dp

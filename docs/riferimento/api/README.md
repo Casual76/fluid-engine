@@ -16,7 +16,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
 | [Controlli](controlli.md) | 32 | 406 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 191 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 195 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
 | [Luce della voce (FluidVoiceGlow)](voice-glow.md) | 2 | 7 |
@@ -73,7 +73,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-bridge](ai-bridge.md) | 37 | 740 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
-| [engine-ai-ui](ai-ui.md) | 47 | 470 |
+| [engine-ai-ui](ai-ui.md) | 48 | 478 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

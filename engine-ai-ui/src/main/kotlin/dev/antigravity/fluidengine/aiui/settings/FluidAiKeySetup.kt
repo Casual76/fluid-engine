@@ -75,6 +75,8 @@ fun FluidAiKeySetup(
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   onSurface: Color = MaterialTheme.colorScheme.onSurface,
   onSurfaceVariant: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+  /** P-72 · Il marchio del servizio a inizio riga, dall'app ([FluidAiBrands.service]); di serie nessuno. */
+  brands: FluidAiBrands = FluidAiBrands.None,
 ) {
   val uriHandler = LocalUriHandler.current
   val scope = rememberCoroutineScope()
@@ -89,6 +91,10 @@ fun FluidAiKeySetup(
 
   Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      brands.service(provider)?.let { brand ->
+        FluidAiBrandTile(brand)
+        Spacer(Modifier.width(FluidAiBrandGap))
+      }
       Column(Modifier.weight(1f)) {
         Text(provider.label, style = MaterialTheme.typography.titleSmall, color = onSurface)
         Text(
@@ -218,6 +224,26 @@ fun FluidAiKeySetup(
     }
   }
 }
+
+/** La firma di prima della P-72, senza `brands`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAiKeySetup(
+  provider: ProviderId,
+  state: KeyState,
+  saveAndVerify: suspend (ProviderId, String?) -> VerifyResult,
+  onRemove: (ProviderId) -> Unit,
+  modifier: Modifier = Modifier,
+  initiallyExpanded: Boolean = false,
+  onVerified: (VerifyResult.Ok) -> Unit = {},
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+  onSurface: Color = MaterialTheme.colorScheme.onSurface,
+  onSurfaceVariant: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) = FluidAiKeySetup(
+  provider = provider, state = state, saveAndVerify = saveAndVerify, onRemove = onRemove, modifier = modifier,
+  initiallyExpanded = initiallyExpanded, onVerified = onVerified, strings = strings, onSurface = onSurface,
+  onSurfaceVariant = onSurfaceVariant, brands = FluidAiBrands.None,
+)
 
 /** L'avviso per una chiave che non ha la forma di quelle del servizio; null quando va bene o non c'e' niente. */
 internal fun keyHint(check: FluidKeyCheck, provider: ProviderId, strings: FluidAiSettingsStrings): String? = when (check) {

@@ -231,6 +231,11 @@ fun LazyListScope.fluidAiSettingsSection(
   keyPrefix: String = "fluid-ai",
   enabledModifier: Modifier = Modifier,
   parts: Set<FluidAiSettingsPart> = FluidAiSettingsPart.entries.toSet(),
+  /**
+   * P-72 · I marchi dell'app: il servizio nelle righe delle chiavi, dell'ordine e del servizio; il modello nei compiti, nei
+   * consigliati e in «Tutti i modelli». Di serie ([FluidAiBrands.None]) nessuno, e la sezione e' quella di prima.
+   */
+  brands: FluidAiBrands = FluidAiBrands.None,
 ) {
   val verified = state.verified
   val chat = state.chatServices
@@ -273,6 +278,7 @@ fun LazyListScope.fluidAiSettingsSection(
             initiallyExpanded = options.initiallyExpandFirstKey && provider == ProviderId.entries.first() && verified.isEmpty(),
             onVerified = { actions.onVerified(provider, it) },
             strings = strings,
+            brands = brands,
           )
           if (provider == ProviderId.OPENROUTER && state.keys[provider]?.present == true) {
             FluidOpenRouterKeyDetails(
@@ -309,6 +315,7 @@ fun LazyListScope.fluidAiSettingsSection(
         strings = strings,
         glass = glass,
         draggable = options.draggableOrder,
+        brands = brands,
       )
     }
     if (options.transcription) {
@@ -321,6 +328,7 @@ fun LazyListScope.fluidAiSettingsSection(
           strings = strings,
           glass = glass,
           draggable = options.draggableOrder,
+          brands = brands,
         )
       }
     }
@@ -332,7 +340,7 @@ fun LazyListScope.fluidAiSettingsSection(
       if (chat.isEmpty()) FluidSectionHeader(title = strings.taskStt)
       else FluidSectionHeader(title = strings.styleTitle, detail = strings.styleDetail)
     }
-    item(key = "$keyPrefix-models") { FluidAiModelStyleSection(state, actions, strings, options, glass, slots.tasks) }
+    item(key = "$keyPrefix-models") { FluidAiModelStyleSection(state, actions, strings, options, glass, slots.tasks, brands = brands) }
   }
 
   slots.afterModels?.invoke(this)
@@ -370,6 +378,20 @@ fun LazyListScope.fluidAiSettingsSection(
 
   slots.footer?.invoke(this)
 }
+
+/** La firma di prima della P-72, senza `brands`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+fun LazyListScope.fluidAiSettingsSection(
+  state: FluidAiSettingsState,
+  actions: FluidAiSettingsActions,
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current),
+  options: FluidAiSettingsOptions = FluidAiSettingsOptions(),
+  slots: FluidAiSettingsSlots = FluidAiSettingsSlots(),
+  glass: Boolean = true,
+  keyPrefix: String = "fluid-ai",
+  enabledModifier: Modifier = Modifier,
+  parts: Set<FluidAiSettingsPart> = FluidAiSettingsPart.entries.toSet(),
+) = fluidAiSettingsSection(state, actions, strings, options, slots, glass, keyPrefix, enabledModifier, parts, FluidAiBrands.None)
 
 @Composable
 private fun FluidOrderLabel(text: String) {

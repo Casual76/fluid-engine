@@ -462,6 +462,7 @@ fun FluidGlassModalPortal(
   compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,   // sotto 600 dp: Sheet o Popover
   mode: FluidPresentationMode? = null,     // Modal o Parallel; di serie dal tipo (popover parallelo, foglio modale)
   outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,   // F8.101: il gesto fuori da un compito parallelo
+  popoverRadius: Dp? = null,               // P-71: il raggio del Popover; null, quello di sempre (22 dp)
   content: @Composable ColumnScope.() -> Unit,
 )
 
@@ -472,6 +473,24 @@ fun <T : Any> FluidGlassModalPortal(item: T?, onDismissRequest: () -> Unit, /* �
 
 Il secondo sovraccarico si sceglie nominando uno dei suoi quattro parametri: chi chiama il portale come prima ha il portale di
 prima. Tutti i parametri: [api/menu-modali.md](../api/menu-modali.md).
+
+**Il raggio del popover (P-71, richiesta di PampAI).** Tutti e quattro i sovraccarichi hanno `popoverRadius: Dp? = null`, prima
+del contenuto; nominarlo da solo non cambia sovraccarico. Di serie (null, o `Dp.Unspecified`) il pannello ha l'angolo di
+sempre, `FluidRadius.Group` (22 dp): stessi pixel, stessi nodi e layer del vetro. Un raggio dato vale **insieme** per la
+forma a riposo, per il viaggio MORPH (dalla sorgente gli angoli della sorgente sfumano verso il raggio dato; dall'origine
+geometrica si parte dal raggio dato limitato a metà del lato corto dell'ancora; senza ancora il seme a 0,42 lo porta in
+scala), per l'ombra, per il ritaglio del contenuto e per la luce del bordo: viaggiano tutti sulla stessa sagoma. Oltre
+metà del lato più corto del pannello il raggio si ferma lì, e il pannello è una capsula: anche `Dp.Infinity`, che passa
+da un tetto finito di 1024 dp così che nessun pezzo riceva un infinito (prima faceva cadere il ritaglio). `Dp.Unspecified`
+e ogni NaN valgono il raggio di serie; un raggio negativo, anche `-Dp.Infinity`, vale zero.
+Vale solo per `Popover`: `Sheet`, `FullScreen`, `Expand`, `ContextMenu` e il popover che sotto 600 dp diventa foglio lo
+ignorano. Prove: `P71PopoverRadiusTest` e `P71RadiusEdgesTest` (engine-ui), `P71PopoverRadiusUiTest` (sample).
+
+```kotlin
+FluidGlassModalPortal(visible = open, onDismissRequest = { open = false }, origin = { piu }, popoverRadius = 32.dp) {
+  /* il menu «+» */
+}
+```
 
 **Uso**, dalla sorgente (da `presentations/PresentationsChapter.kt` del sample, il popover dal tasto ··· della barra):
 
@@ -639,7 +658,7 @@ dito non sono nel portale); per un avviso con pulsanti (`FluidAlert`); per una c
 **Versione.** Portale e host dalla 1.5.0; overload a `item` e morph dal rettangolo dell'ancora dalla 1.8; `FullScreen` e
 `footer` dalla 1.32; `pageColor`, colore del testo dell'host e `imePadding` del pop-up dalla 3.0.1; limite alla barra di
 navigazione 3.0.3. Dalla 3.0 ogni pannello passa dalla finestra di Fluid-physics. Dalla 4.0 la sorgente (`source`,
-`compactAdaptation`, `mode`).
+`compactAdaptation`, `mode`) e il raggio del popover (`popoverRadius`, P-71).
 
 ### `Modifier.fluidExpandOrigin`
 

@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.aiui.settings
 
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,8 @@ import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidTone
+import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 
 /**
  * L'ordine dei provider, con le frecce su e giu' **e** il trascinamento. ClasseViva e PampAI avevano le
@@ -57,6 +60,8 @@ fun FluidProviderOrderList(
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   glass: Boolean = false,
   draggable: Boolean = true,
+  /** P-72 · Il marchio di ogni servizio a inizio riga, dopo la maniglia ([FluidAiBrands.service]); di serie nessuno. */
+  brands: FluidAiBrands = FluidAiBrands.None,
 ) {
   val visible = FluidProviderOrder.visible(order, available)
   val haptics = rememberFluidHaptics()
@@ -73,6 +78,8 @@ fun FluidProviderOrderList(
     visible.forEachIndexed { index, provider ->
       if (index > 0) FluidListDivider()
       val isDragging = dragging == index
+      val brand = brands.service(provider)
+      val handle = draggable && visible.size > 1
       FluidListRow(
         title = provider.label,
         subtitle = if (index == 0) strings.orderFirst else strings.orderBackup,
@@ -112,11 +119,26 @@ fun FluidProviderOrderList(
         } else {
           Modifier
         },
-        leading = if (draggable && visible.size > 1) {
-          { FluidIcon(FluidIcons.DragHandle, contentDescription = strings.orderDrag, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else {
-          null
+        leading = when {
+          // P-72: col marchio la maniglia resta in testa, nella sua piastrella, e il marchio le sta accanto.
+          brand != null -> {
+            {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (handle) {
+                  FluidToneTile(tone = FluidTone.Neutral) {
+                    FluidIcon(FluidIcons.DragHandle, contentDescription = strings.orderDrag, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                }
+                FluidAiBrandTile(brand)
+              }
+            }
+          }
+          handle -> {
+            { FluidIcon(FluidIcons.DragHandle, contentDescription = strings.orderDrag, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+          }
+          else -> null
         },
+        leadingTile = brand == null,
         badge = {
           Row {
             ArrowButton(FluidIcons.KeyboardArrowUp, strings.orderMoveUp, enabled = index > 0) { move(index, index - 1) }
@@ -127,6 +149,19 @@ fun FluidProviderOrderList(
     }
   }
 }
+
+/** La firma di prima della P-72, senza `brands`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidProviderOrderList(
+  order: List<ProviderId>,
+  available: Set<ProviderId>,
+  onReorder: (List<ProviderId>) -> Unit,
+  modifier: Modifier = Modifier,
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+  glass: Boolean = false,
+  draggable: Boolean = true,
+) = FluidProviderOrderList(order, available, onReorder, modifier, strings, glass, draggable, FluidAiBrands.None)
 
 /** L'altezza di una riga, per sapere quando il dito ne ha attraversata una intera. */
 private val RowHeight = 64.dp

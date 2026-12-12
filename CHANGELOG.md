@@ -37,6 +37,50 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
   Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
   inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
+- R38 · P-71 — **Il raggio del popover.** `FluidGlassModalPortal` ha `popoverRadius: Dp? = null` in tutti e quattro
+  i sovraccarichi: un `Popover` con un raggio suo (il menu «+» di PampAI a 32 dp) lo porta nella forma a riposo, nel
+  viaggio MORPH dalla sorgente e dall'origine geometrica, nell'ombra, nel ritaglio del contenuto e nella luce del bordo.
+  Oltre metà del lato più corto si ferma alla capsula. Di serie il raggio resta `FluidRadius.Group` (22 dp), coi pixel,
+  i nodi e i layer di prima; le firme di prima restano nel bytecode, nascoste. Nessuna modifica richiesta nelle app.
+- R38 · P-72 — **I marchi dei servizi e dei modelli, dall'app.** `FluidAiBrands` (nuovo, `engine-ai-ui`): due funzioni,
+  dal servizio (`ProviderId`) e dal modello (servizio e id del catalogo) a un'icona composable, o null. Un solo parametro
+  `brands` in coda a `fluidAiSettingsSection`, `FluidAiKeySetup`, `FluidProviderOrderList`, `FluidOpenRouterList`,
+  `FluidSimpleModelList` e `FluidModelPickerPortal`: il servizio nelle righe delle chiavi, dell'ordine e del foglio
+  «Servizio»; il modello in uso nei compiti (in coda, 24 dp), nei consigliati e in «Tutti i modelli» (a inizio riga, con la
+  spunta in coda). Piastrella da 32 dp come le righe Fluid, decorativa per TalkBack perché il nome è già scritto. Di serie
+  (`FluidAiBrands.None`) le righe sono quelle di prima; le firme di prima restano nel bytecode, nascoste. L'engine non porta
+  loghi. Nessuna modifica richiesta nelle app.
+- R38 · P-73 — **La dettatura con OpenRouter.** **Cambia da solo, in ogni app con la trascrizione di OpenRouter:** il
+  catalogo generale si legge con `output_modalities=text,transcription` (una chiamata, come prima: 505 voci il 12/12/2026
+  contro 466) e i modelli di trascrizione hanno i prezzi; quelli che l'elenco delle capacità
+  (`/audio/transcriptions/models`) non ha ancora entrano coi soli prezzi e capacità prudenti, tranne le varianti `:batch`.
+  Così c'è il primo gratuito, `fish-audio/transcribe-2-pro:free`, e «Solo modelli gratuiti» lo trova. Il prezzo di un
+  modello a pagamento resta a parole («a pagamento, prezzo sconosciuto»): la documentazione di OpenRouter non dà un'unità
+  certa per `pricing.prompt` della trascrizione (al secondo o per token, secondo il fornitore), e `FluidModelWords.cost`
+  non la indovina. **Cambia a vista** nel foglio «Per la dettatura»: senza modelli dice perché e cosa fare (aggiornare il
+  catalogo, scegliere un altro servizio, o spegnere «Solo modelli gratuiti»), con «Aggiorna il catalogo»; e si sceglie il
+  servizio fra quelli verificati che trascrivono, salvato in `sttOrder`. Parole in italiano e in inglese (`stt.xml`).
+- R38 · P-71, dopo il riesame — **Il raggio del popover ai bordi.** `popoverRadius = Dp.Infinity` faceva cadere l'app
+  (`Corner size … NaN` nel ritaglio del pannello) e con un raggio infinito l'ombra del ripiego era un rettangolo. Ora un
+  raggio oltre metà del lato più corto, `Dp.Infinity` compreso, e' la capsula in forma, ritaglio, ombra, sagoma e luce del
+  bordo; `Dp.Unspecified` e ogni NaN valgono il raggio di serie (22 dp); un negativo, anche `-Dp.Infinity`, vale zero.
+  L'ombra delle superfici di Fluid-physics (`fluidPhysicsShadow`) limita da sé il raggio a metà del lato: per ogni raggio
+  finito l'immagine e' quella di prima. Di serie niente cambia.
+- R38 · P-72, dopo il riesame — **Documentazione dei marchi.** L'esempio di `FluidAiBrands` nella scheda lo crea dentro
+  `remember`: scritto direttamente nella chiamata fa ricomporre ogni riga a ogni ricomposizione della pagina. La KDoc di
+  `FluidSimpleModelList` dice che `brands` senza `provider` non mostra marchi. Solo documenti e KDoc.
+- R38 · P-73, dopo il riesame — **La scelta della dettatura e la cache di prima.** **Cambia a vista:** nel foglio «Per la
+  dettatura» un servizio che col filtro di adesso non diventerebbe quello in uso resta in lista spento, col perche'
+  («Nessun modello gratuito per la dettatura», o «…certo: verifica la fatturazione della chiave»), e il tocco non scrive
+  `sttOrder`: con «Solo modelli gratuiti» acceso, di serie, Groq senza fatturazione dichiarata veniva offerto ma la spunta
+  restava su OpenRouter. **Cambia da solo:** una cache del catalogo di OpenRouter scritta prima del catalogo con le
+  modalita' (senza il segno `sttModalities`) si rinfresca una volta al primo `refreshIfStale`, invece di aspettare fino a
+  24 ore senza `fish-audio/transcribe-2-pro:free`. «Aggiorna il catalogo» chiama `refreshCatalogue` dell'app.
+- R38 · P-71 e P-73, dopo il ricontrollo — **Tre ritocchi.** Il viaggio dalla sorgente del popover riceve il raggio gia'
+  limitato a metà del lato corto, come la lastra d'arrivo e il seme (prima il raggio grezzo, senza effetti visibili). Nel
+  foglio «Per la dettatura» un servizio col catalogo in attesa del rinfresco, spento, dice «Nessun modello di trascrizione
+  disponibile» invece di «Nessun modello gratuito». La scheda dice che senza rete la cache resta com'e' e ogni
+  `refreshIfStale` riprova.
 - R38 · P-45, P-67, E-124, P-70 — **La domanda in cima, le risposte nel vetro di Aria e un comando accanto a Invia**.
   - **P-45 e P-67.** In `LazyColumn` e `FluidScreen`, raggruppa domanda e risposta con `fluidChatTurn(scroll, key)`
     e chiama `scroll.revealTurn(key)` all'invio. La domanda sale sotto la barra, la risposta riempie lo spazio

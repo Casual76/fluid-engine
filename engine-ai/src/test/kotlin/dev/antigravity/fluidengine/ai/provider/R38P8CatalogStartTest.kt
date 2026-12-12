@@ -41,6 +41,8 @@ class R38P8CatalogStartTest {
   private val router = ProviderId.OPENROUTER
   private val audio = "/api/v1/audio/transcriptions/models"
   private val path = "/api/v1/models"
+  // P-73: il catalogo generale si legge con le modalita' (OpenRouterProvider.MODELS_PATH).
+  private val mainUrl = "$path?output_modalities=text,transcription"
   private val voice = """{"data":[{"id":"openai/whisper-1"}]}"""
   private val listing = """{"data":[{"id":"demo","supported_parameters":["tools"],"architecture":{"output_modalities":["text"]}},
     {"id":"openai/whisper-1","architecture":{"output_modalities":["transcription"]},"pricing":{"audio":"0"}}]}"""
@@ -190,7 +192,7 @@ class R38P8CatalogStartTest {
             io.release.countDown()
             val result = pendingB.await()!!
             assertEquals(0, opens.count { it == delayed })
-            assertEquals(1, opens.count { it == path })
+            assertEquals(1, opens.count { it == mainUrl })
             assertEquals(deadline, if (stt) result.sttRetryAtMillis else result.imageRetryAtMillis)
             assertEquals(result, store.load(router))
             assertEquals(!stt, c.factory.ordered(ProviderFactory.Kind.STT).isNotEmpty())

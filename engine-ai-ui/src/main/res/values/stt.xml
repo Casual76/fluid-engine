@@ -5,4 +5,12 @@
     <string name="fluid_stt_unknown_billing">Check billing for this key</string>
     <string name="fluid_stt_unavailable">No transcription model available</string>
     <string name="fluid_stt_select">Choose a transcription model</string>
+    <!-- P-73: the dictation sheet with no model, and the choice of service. -->
+    <string name="fluid_stt_service">Dictation service</string>
+    <string name="fluid_stt_empty_detail">%1$s hasn’t listed any dictation models yet. Refresh the catalogue, or choose another service above.</string>
+    <string name="fluid_stt_empty_detail_single">%1$s hasn’t listed any dictation models yet. Refresh the catalogue, or add the key of a service that transcribes.</string>
+    <!-- P-73, after the review: a service in the dictation sheet that cannot be chosen with the current filter. -->
+    <string name="fluid_stt_service_no_free">No free dictation model</string>
+    <string name="fluid_stt_service_check_billing">No model that is surely free: check this key’s billing</string>
+    <string name="fluid_stt_empty_free_only">%1$s has no free dictation models. Turn off “%2$s”, or choose another service.</string>
 </resources>

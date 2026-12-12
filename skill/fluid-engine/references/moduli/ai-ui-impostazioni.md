@@ -301,6 +301,23 @@ apre «Rifai la scelta guidata» in un foglio. **In un foglio dal basso si passa
 due tasti fermi in fondo e interi anche col testo al 130%; il foglio del portale consegna il pannello e basta. I due interruttori sono nello stesso ordine
 delle impostazioni: prima «Solo modelli gratuiti», poi «Mando spesso foto e documenti».
 
+**Il foglio «Per la dettatura» (R38 · P-73).** In testa, se i servizi verificati che trascrivono sono piu' d'uno, la
+scelta del servizio («Servizio della dettatura»: un catalogo con modelli di trascrizione, o non ancora letto; quello in uso
+c'e' sempre), come il foglio «Servizio» per la chat: toccarne uno lo mette in testa a `sttOrder`
+(`FluidAiSettingsActions.setSttOrder`). **Un servizio che col filtro di adesso non diventerebbe quello in uso resta in lista,
+spento** (dopo il riesame, D3): con «Solo modelli gratuiti» acceso, che e' di serie, un servizio senza un modello gratuito
+certo non vince su uno che ce l'ha, e toccarlo cambiava `sttOrder` lasciando la spunta dov'era. La riga spenta dice il perche'
+al posto del modello («Nessun modello gratuito per la dettatura», o «Nessun modello gratuito certo: verifica la
+fatturazione della chiave» quando la chiave non dice se e' gratuita; «Nessun modello di trascrizione disponibile» quando
+il catalogo di quel servizio aspetta il rinfresco, perche' intanto nessun modello e' disponibile), e' letta da TalkBack come un nodo solo «disattivato» e
+non scrive `sttOrder`. Quello in uso si sceglie sempre. Il foglio «Servizio» della chat non ha questo caso: ogni servizio
+verificato della chat diventa quello in uso, e lo stile si riapplica. Senza modelli il foglio non resta con la sola intestazione: dice perche' e cosa
+fare (aggiornare il catalogo, scegliere un altro servizio, o spegnere «Solo modelli gratuiti» se e' lui a nasconderli) e ha
+«Aggiorna il catalogo», che chiama `refreshCatalogue` dell'app: senza rete, o se l'app non lo collega, il foglio resta com'e'. Le parole stanno nelle risorse `stt.xml` (italiano e inglese), come quelle di
+P-37, e seguono `LocalFluidLanguage`. Il costo dei modelli di trascrizione resta a parole: `FluidModelWords.cost` da' «—»
+per un modello `STT` e non lo stima per milione di token, perche' l'unita' di OpenRouter non e' certa
+([ai-provider.md](ai-provider.md), P-73). Prove: `P73DictationSheetUiTest`, `P73VoiceServicesTest`, `P73VoiceChoiceTest`.
+
 R38 · Nel foglio delle impostazioni la dettatura viene risolta di nuovo con la scelta provvisoria prima della
 conferma. Cambiare il filtro può cambiare anche il servizio, il modello e il prezzo della voce. Se manca la
 dichiarazione della chiave il riepilogo chiede di controllarla. Le risorse della riga seguono `LocalFluidLanguage`
@@ -398,6 +415,49 @@ passare la lista filtrata come nell'esempio. La sezione `fluidAiSettingsSection`
 
 La riga «Microfono» legge il permesso e, se negato, mostra «Consenti». Il **primo** tocco lancia la richiesta di sistema; se e' negata per sempre, il **secondo** apre le impostazioni di sistema
 dell'app (la richiesta non mostra piu' niente). Si rilegge a ogni risposta.
+
+## I marchi dell'app: `FluidAiBrands` (4.0, P-72, richiesta di PampAI)
+
+L'engine non porta loghi: sono di chi li possiede e cambiano. Offre **un posto solo** per i marchi dell'app, `FluidAiBrands`,
+con due funzioni: `service: (ProviderId) -> (@Composable () -> Unit)?` e `model: (ProviderId, String) -> (@Composable () -> Unit)?`.
+Ognuna dice il composable dell'icona, o null per «nessun marchio»: quella riga resta com'era. Di serie (`FluidAiBrands.None`)
+nessuna riga cambia, al pixel.
+
+| dove | cosa | come |
+|---|---|---|
+| le chiavi (`FluidAiKeySetup`) | il servizio | a inizio riga, prima del nome |
+| l'ordine dei servizi (`FluidProviderOrderList`) | il servizio | a inizio riga, dopo la maniglia (che resta nella sua piastrella) |
+| «Cosa usa ogni compito» | il modello in uso (conversare, domande difficili, dettatura) e il servizio | in coda alla riga, 24 dp, prima della freccia: la riga resta del compito |
+| il foglio «Servizio» | il servizio | a inizio riga |
+| «Consigliati per te», «Tutti i modelli», `FluidOpenRouterList`, `FluidSimpleModelList`, `FluidModelPickerPortal` | il modello | a inizio riga; la spunta della scelta passa in coda |
+
+Il marchio sta in una piastrella delle righe Fluid: **32 dp** (`FluidToneTileSize`) a inizio riga, **24 dp** in coda, angolo
+continuo da `FluidRadius.Small`, 16 dp dal testo; non cresce col testo grande, come le icone delle righe. Il composable la riempie
+(`Image(painter, null, Modifier.fillMaxSize())`). **TalkBack**: dove l'engine mette il marchio il nome è già scritto, quindi è
+decorativo e il suo albero si toglie (`clearAndSetSemantics`): una descrizione data dall'app nel suo `Image` non si legge due volte.
+Gli id dei modelli sono quelli del catalogo (`models/gemini-…` compreso), non quelli mostrati.
+
+```kotlin
+// Nel composable della pagina, dentro remember: un'istanza sola finche' la pagina vive.
+val brands = remember {
+  FluidAiBrands(
+    service = { provider -> logoServizio(provider)?.let { res -> { Image(painterResource(res), null, Modifier.fillMaxSize()) } } },
+    model = { _, model -> logoModello(model)?.let { res -> { Image(painterResource(res), null, Modifier.fillMaxSize()) } } },
+  )
+}
+LazyColumn { fluidAiSettingsSection(state, actions, brands = brands) }
+```
+
+**Crealo con `remember`** (riesame, N1). `FluidAiBrands` non ha `equals`, come `FluidAiSettingsActions` e
+`FluidAiSettingsSlots`: scritto direttamente nella chiamata e' un oggetto nuovo a ogni ricomposizione della pagina, e ogni
+riga che lo riceve si ricompone e richiama le due funzioni anche se niente e' cambiato. Misurato su `FluidProviderOrderList`
+con due servizi: 10 chiamate a `service` in 5 ricomposizioni del genitore scritto in linea, 0 con `remember`.
+
+Un solo parametro `brands` in coda a `fluidAiSettingsSection`, `FluidAiKeySetup`, `FluidProviderOrderList`, `FluidOpenRouterList`
+(con `provider`, di serie OpenRouter), `FluidSimpleModelList` (con `provider`: senza, cioè null di serie, `brands` non mostra nessun marchio, perche' la funzione
+del modello vuole il servizio) e `FluidModelPickerPortal`;
+le firme di prima restano nel bytecode, nascoste. **Non coperti**: la scelta guidata pubblica (`FluidAiStyleGuide`), le righe dello
+stile e «Dietro le quinte». Prove: `P72BrandSlotsUiTest`.
 
 ## Cosa e' verificato dai test
 

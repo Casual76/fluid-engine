@@ -97,7 +97,9 @@ object FluidModelWords {
    * Gemini con la chiave gratuita, e i gratuiti di OpenRouter.
    */
   fun cost(model: ModelInfo?, quota: FluidModelQuota?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String {
-    // Senza chiave e provider il prezzo della voce non si può dedurre dai gettoni della chat.
+    // Senza chiave e provider il prezzo della voce non si può dedurre dai gettoni della chat. P-73: nemmeno al minuto
+    // d'audio, perche' OpenRouter non dice in che unita' sta `pricing.prompt` di un modello di trascrizione (al secondo
+    // per alcuni fornitori, per token per altri); il costo della voce lo dice `voiceCost`, a parole.
     if (model?.kind == dev.antigravity.fluidengine.ai.provider.ModelKind.STT) return "—"
     val cents = AiModelCost.centsPerQuestion(model)
     return when {

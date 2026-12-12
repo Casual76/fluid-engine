@@ -132,8 +132,12 @@ internal class PhysicsShadowCache {
   private var keyRadius = -1f
   private var keyBlur = -1f
 
-  fun obtain(paneWidth: Float, paneHeight: Float, cornerRadius: Float, blur: Float): ImageBitmap? {
+  fun obtain(paneWidth: Float, paneHeight: Float, requestedRadius: Float, blur: Float): ImageBitmap? {
     if (paneWidth < 1f || paneHeight < 1f || blur < 1f) return null
+    // Mai oltre metà del lato più corto (P-71, riesame D2): Skia scala gia' cosi' un raggio finito, ma tratta un raggio
+    // infinito come zero, e l'ombra di una capsula diventava quella di un rettangolo. Un NaN vale zero, come per Skia.
+    // Per ogni raggio finito l'immagine e' la stessa di prima.
+    val cornerRadius = if (requestedRadius.isNaN()) 0f else requestedRadius.coerceIn(0f, minOf(paneWidth, paneHeight) / 2f)
     if (image == null || paneWidth != keyWidth || paneHeight != keyHeight ||
       cornerRadius != keyRadius || blur != keyBlur
     ) {

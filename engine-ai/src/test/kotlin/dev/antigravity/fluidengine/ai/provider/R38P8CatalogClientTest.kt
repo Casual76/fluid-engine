@@ -23,9 +23,10 @@ import org.junit.rules.TemporaryFolder
 class R38P8CatalogClientTest {
   @get:Rule val folder = TemporaryFolder()
   private val router = ProviderId.OPENROUTER
-  private val main = "/api/v1/models"
+  // P-73: il catalogo generale si legge con le modalita' (OpenRouterProvider.MODELS_PATH).
+  private val main = "/api/v1/models?output_modalities=text,transcription"
   private val audio = "/api/v1/audio/transcriptions/models"
-  private val images = "$main?output_modalities=image"
+  private val images = "/api/v1/models?output_modalities=image"
   private val detail = "/api/v1/images/models"
   private val credits = "/api/v1/key"
   private val time = AtomicLong(3_800_000_000L)

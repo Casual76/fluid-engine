@@ -24,9 +24,10 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 private const val START = 3_800_000_000L
-private const val MAIN = "/api/v1/models"
+// P-73: il catalogo generale si legge con le modalita' (OpenRouterProvider.MODELS_PATH).
+private const val MAIN = "/api/v1/models?output_modalities=text,transcription"
 private const val VOICE = "/api/v1/audio/transcriptions/models"
-private const val IMAGES = "$MAIN?output_modalities=image"
+private const val IMAGES = "/api/v1/models?output_modalities=image"
 private const val DETAILS = "/api/v1/images/models"
 private val router = ProviderId.OPENROUTER
 

@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
@@ -63,6 +64,8 @@ private fun ModelRow(
   strings: FluidAiSettingsStrings,
   onClick: () -> Unit,
   badge: (@Composable () -> Unit)? = null,
+  /** P-72 · Il marchio del modello: a inizio riga, e la spunta della scelta passa in coda. */
+  brand: (@Composable () -> Unit)? = null,
 ) {
   // F8.53: i prezzi con la Locale delle frasi dell'engine («0,30 $» in italiano, «0.30 $» in inglese).
   val locale = fluidFormatLocale()
@@ -75,6 +78,22 @@ private fun ModelRow(
     if (model.supportsDocuments) add(strings.metaPdf)
     extra?.let { add(it) }
   }.joinToString(" · ")
+  if (brand != null) {
+    FluidListRow(
+      title = model.displayName,
+      subtitle = if (model.id == model.displayName) meta else "${model.id}${if (meta.isNotEmpty()) " · $meta" else ""}",
+      onClick = onClick,
+      leading = { FluidAiBrandTile(brand) },
+      leadingTile = false,
+      badge = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          badge?.invoke()
+          FluidCheckSlot(selected, strings)
+        }
+      },
+    )
+    return
+  }
   FluidListRow(
     title = model.displayName,
     subtitle = if (model.id == model.displayName) meta else "${model.id}${if (meta.isNotEmpty()) " · $meta" else ""}",
@@ -113,6 +132,8 @@ fun FluidModelPickerPortal(
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+  /** P-72 · Il marchio di ogni modello nelle righe ([FluidAiBrands.model]); di serie nessuno. */
+  brands: FluidAiBrands = FluidAiBrands.None,
 ) {
   FluidGlassModalPortal(
     item = request,
@@ -146,14 +167,34 @@ fun FluidModelPickerPortal(
             if (id in fallbacks) onFallbacks(FluidModelPicker.afterChoosingPrimary(fallbacks, id))
           },
           onFallbacks = onFallbacks,
+          brands = brands,
+          provider = current.provider,
         )
       } else {
-        FluidSimpleModelList(models = models, selected = selected, strings = strings, onSelect = { onSelect(current, it); onDismiss() })
+        FluidSimpleModelList(
+          models = models, selected = selected, strings = strings, onSelect = { onSelect(current, it); onDismiss() },
+          brands = brands, provider = current.provider,
+        )
       }
       Spacer(Modifier.height(16.dp))
     }
   }
 }
+
+/** La firma di prima della P-72, senza `brands`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidModelPickerPortal(
+  request: FluidModelPickRequest?,
+  catalogues: Map<ProviderId, ModelCatalogue>,
+  selectedModel: (FluidModelPickRequest) -> String?,
+  fallbacks: List<String>,
+  onSelect: (FluidModelPickRequest, String) -> Unit,
+  onFallbacks: (List<String>) -> Unit,
+  onDismiss: () -> Unit,
+  modifier: Modifier = Modifier,
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+) = FluidModelPickerPortal(request, catalogues, selectedModel, fallbacks, onSelect, onFallbacks, onDismiss, modifier, strings, FluidAiBrands.None)
 
 /** R5 · I filtri del catalogo di OpenRouter nel `Bundle`: la ricerca e i tre interruttori. */
 internal val FluidModelFilterSaver: Saver<FluidModelFilter, Any> = listSaver<FluidModelFilter, Any>(
@@ -210,9 +251,27 @@ fun FluidSimpleModelList(
   onSelect: (String) -> Unit,
   modifier: Modifier = Modifier,
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+  /**
+   * P-72 · Il marchio di ogni modello di [provider] ([FluidAiBrands.model]); di serie nessuno. **Senza [provider] non mostra
+   * nessun marchio**, anche se [brands] e' passato: la funzione del modello vuole il servizio.
+   */
+  brands: FluidAiBrands = FluidAiBrands.None,
+  /** Il servizio dei [models], per [brands]; null, di serie, nessun marchio. */
+  provider: ProviderId? = null,
 ) {
-  SimpleModelRows(models, selected, onSelect, modifier, strings) { null }
+  SimpleModelRows(models, selected, onSelect, modifier, strings, brands, provider) { null }
 }
+
+/** La firma di prima della P-72, senza `brands`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidSimpleModelList(
+  models: List<ModelInfo>,
+  selected: String?,
+  onSelect: (String) -> Unit,
+  modifier: Modifier = Modifier,
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+) = FluidSimpleModelList(models, selected, onSelect, modifier, strings, FluidAiBrands.None, null)
 
 @Composable
 internal fun SimpleModelRows(
@@ -221,6 +280,8 @@ internal fun SimpleModelRows(
   onSelect: (String) -> Unit,
   modifier: Modifier,
   strings: FluidAiSettingsStrings,
+  brands: FluidAiBrands = FluidAiBrands.None,
+  provider: ProviderId? = null,
   detail: @Composable (ModelInfo) -> String?,
 ) {
   if (models.isEmpty()) {
@@ -234,7 +295,10 @@ internal fun SimpleModelRows(
       val keys = fluidModelKeys("m", models)
       fluidGroupedItems(count = models.size, key = { index -> keys[index] }, animateItems = false) { index ->
         val model = models[index]
-        ModelRow(model = model, selected = model.id == selected, extra = detail(model), strings = strings, onClick = { onSelect(model.id) })
+        ModelRow(
+          model = model, selected = model.id == selected, extra = detail(model), strings = strings, onClick = { onSelect(model.id) },
+          brand = provider?.let { brands.model(it, model.id) },
+        )
       }
     }
   }
@@ -260,6 +324,10 @@ fun FluidOpenRouterList(
   modifier: Modifier = Modifier,
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   fillHeight: Boolean = false,
+  /** P-72 · Il marchio di ogni modello ([FluidAiBrands.model]); di serie nessuno. */
+  brands: FluidAiBrands = FluidAiBrands.None,
+  /** Il servizio del catalogo, per [brands]: di serie OpenRouter, il solo con questa lista. */
+  provider: ProviderId = ProviderId.OPENROUTER,
 ) {
   // R5 (Opus W3 4): la ricerca e i filtri si salvano. Dentro il foglio dell'host tornano dopo una ricreazione (F8.29); con
   // un `remember` tornavano vuoti.
@@ -302,6 +370,7 @@ fun FluidOpenRouterList(
               extra = if (isFallback) strings.fallbackTag else null,
               strings = strings,
               onClick = { onPrimary(model.id) },
+              brand = brands.model(provider, model.id),
               badge = if (!withFallbacks || isPrimary) {
                 null
               } else {
@@ -338,3 +407,18 @@ fun FluidOpenRouterList(
     }
   }
 }
+
+/** La firma di prima della P-72, senza `brands`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidOpenRouterList(
+  catalogue: ModelCatalogue,
+  primary: String?,
+  fallbacks: List<String>,
+  withFallbacks: Boolean,
+  onPrimary: (String) -> Unit,
+  onFallbacks: (List<String>) -> Unit,
+  modifier: Modifier = Modifier,
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+  fillHeight: Boolean = false,
+) = FluidOpenRouterList(catalogue, primary, fallbacks, withFallbacks, onPrimary, onFallbacks, modifier, strings, fillHeight, FluidAiBrands.None, ProviderId.OPENROUTER)

@@ -38,6 +38,14 @@ internal class CatalogRefresh {
   }
   var priceRevision: String? = null // Letta e scritta sotto il mutex dei file.
 
+  /**
+   * P-73, dopo il riesame · Il catalogo in cache e' stato letto senza le modalita' della trascrizione (prima di
+   * `OpenRouterProvider.MODELS_PATH`): gli mancano i prezzi e i modelli di trascrizione che solo il catalogo generale elenca,
+   * come il primo gratuito. Il prossimo `refreshIfStale` lo rinfresca anche prima del giorno; una lettura riuscita lo spegne.
+   * Letto e scritto sotto il mutex dei file.
+   */
+  @Volatile var modalitiesStale = false
+
   val chatRevision = SelectionRevision()
   var excludedAfter = 0L // Sotto publication. Solo un GET successivo può confermare il ritorno.
 

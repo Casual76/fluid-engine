@@ -255,6 +255,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun keyInfo(): OpenRouterKeyInfo`
   - `companion object`
     - `const val BASE_URL`
+    - `const val MODELS_PATH` — P-73 · Il catalogo generale con le modalità: di serie `/models` elenca solo i modelli che scrivono testo, e i modelli di trascrizione (coi loro prezzi) restavano fuori. `output_modalities=text,transcription` li dà nella stessa chiamata: il 12/12/2026 466 voci con `/models`, 505 con questa (le 466 più le 39 di trascrizione). Le capacità della trascrizione restano in `/audio/transcriptions/models`.
     - `const val SESSION_ID_MAX` — La lunghezza massima di `session_id` (documentazione di OpenRouter, 27/11/2026).
 
 ## `engine-ai/ai/provider/ProviderAttemptLifecycle.kt`

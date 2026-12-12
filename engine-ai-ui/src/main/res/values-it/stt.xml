@@ -5,4 +5,12 @@
     <string name="fluid_stt_unknown_billing">Verifica la fatturazione della chiave</string>
     <string name="fluid_stt_unavailable">Nessun modello di trascrizione disponibile</string>
     <string name="fluid_stt_select">Scegli un modello di trascrizione</string>
+    <!-- P-73: il foglio della dettatura senza modelli, e la scelta del servizio. -->
+    <string name="fluid_stt_service">Servizio della dettatura</string>
+    <string name="fluid_stt_empty_detail">%1$s non ha ancora dato modelli per la dettatura. Aggiorna il catalogo, o scegli un altro servizio qui sopra.</string>
+    <string name="fluid_stt_empty_detail_single">%1$s non ha ancora dato modelli per la dettatura. Aggiorna il catalogo, o aggiungi la chiave di un servizio che trascrive.</string>
+    <!-- P-73, dopo il riesame: un servizio del foglio della dettatura che col filtro di adesso non si puo' scegliere. -->
+    <string name="fluid_stt_service_no_free">Nessun modello gratuito per la dettatura</string>
+    <string name="fluid_stt_service_check_billing">Nessun modello gratuito certo: verifica la fatturazione della chiave</string>
+    <string name="fluid_stt_empty_free_only">%1$s non ha modelli gratuiti per la dettatura. Spegni «%2$s», o scegli un altro servizio.</string>
 </resources>

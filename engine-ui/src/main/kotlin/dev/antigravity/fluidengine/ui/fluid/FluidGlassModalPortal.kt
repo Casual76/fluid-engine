@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 
 /** Presentazione di un popover richiesto su una finestra compatta. */
 enum class FluidCompactAdaptation { Sheet, Popover }
@@ -279,6 +280,34 @@ fun FluidGlassModalPortal(
    * prendono il colore che ci si legge sopra. Le altre presentazioni sono vetro, e lo ignorano.
    */
   pageColor: Color? = null,
+  /**
+   * P-71 · Il raggio degli angoli di un [FluidGlassModalPresentation.Popover]; null, di serie, il raggio di sempre
+   * ([FluidRadius.Group], 22 dp). Vale insieme per la forma a riposo, per il viaggio MORPH (dalla sorgente e
+   * dall'origine geometrica), per l'ombra, per il ritaglio del contenuto e per la luce del bordo. Ai bordi:
+   * - oltre metà del lato più corto del pannello si ferma lì, cioè la capsula; anche `Dp.Infinity` e' la capsula;
+   * - `Dp.Unspecified` e ogni NaN valgono come null, il raggio di serie;
+   * - un valore negativo, anche `-Dp.Infinity`, vale zero: l'angolo vivo.
+   * Le altre presentazioni lo ignorano, e così un popover che sotto 600 dp diventa un foglio.
+   */
+  popoverRadius: Dp? = null,
+  content: @Composable ColumnScope.() -> Unit,
+) = FluidGlassModalPortalEntry(
+  visible, onDismissRequest, origin, presentation, paneTitle, paneTint, footer, pageColor,
+  source = null, mode = null, popoverRadius = popoverRadius, content = content,
+)
+
+/** La firma di prima della P-71, senza `popoverRadius`: mantenuta per la compatibilità binaria. Il portale è quello di sempre. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidGlassModalPortal(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  origin: () -> Rect? = { null },
+  presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Popover,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  footer: (@Composable ColumnScope.() -> Unit)? = null,
+  pageColor: Color? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) = FluidGlassModalPortalEntry(
   visible, onDismissRequest, origin, presentation, paneTitle, paneTint, footer, pageColor,
@@ -291,7 +320,7 @@ fun FluidGlassModalPortal(
  * Il popover è parallelo di serie; il foglio adattato è modale. [mode] permette di dichiarare
  * come il compito si integra con la pagina. Un [origin] geometrico può fare da ripiego.
  * [outsideTouch] (F8.101) dice se un gesto fuori dal pannello di un compito parallelo lo chiude e basta (di serie) o
- * arriva anche alla pagina.
+ * arriva anche alla pagina. [popoverRadius] (P-71) è il raggio del popover: vedi l'altro sovraccarico.
  */
 @Composable
 fun FluidGlassModalPortal(
@@ -307,6 +336,7 @@ fun FluidGlassModalPortal(
   compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
   mode: FluidPresentationMode? = null,
   outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
+  popoverRadius: Dp? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val compact = LocalConfiguration.current.screenWidthDp in 1 until FluidModalCompactWidth
@@ -322,9 +352,34 @@ fun FluidGlassModalPortal(
       FluidPresentationMode.Modal
     },
     outsideTouch = outsideTouch,
+    popoverRadius = popoverRadius,
     content = content,
   )
 }
+
+/** La firma di prima della P-71, senza `popoverRadius`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidGlassModalPortal(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  origin: () -> Rect? = { null },
+  presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Popover,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  footer: (@Composable ColumnScope.() -> Unit)? = null,
+  pageColor: Color? = null,
+  source: FluidTransitionSource? = null,
+  compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
+  mode: FluidPresentationMode? = null,
+  outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
+  content: @Composable ColumnScope.() -> Unit,
+) = FluidGlassModalPortal(
+  visible = visible, onDismissRequest = onDismissRequest, origin = origin, presentation = presentation,
+  paneTitle = paneTitle, paneTint = paneTint, footer = footer, pageColor = pageColor, source = source,
+  compactAdaptation = compactAdaptation, mode = mode, outsideTouch = outsideTouch, popoverRadius = null,
+  content = content,
+)
 
 private const val FluidModalCompactWidth = 600
 
@@ -349,6 +404,8 @@ internal fun FluidGlassModalPortalEntry(
   immersive: Boolean = false,
   /** F8.101 · Il gesto fuori da un compito parallelo: vedi [FluidOutsideTouch]. */
   outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
+  /** P-71 · Il raggio del popover: vedi `FluidGlassModalEntry.popoverRadius`. */
+  popoverRadius: Dp? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val host = LocalFluidGlassModalHostState.current ?: return
@@ -371,6 +428,7 @@ internal fun FluidGlassModalPortalEntry(
     entry.pageSheet = pageSheet
     entry.immersive = immersive
     entry.outsideTouch = outsideTouch
+    entry.popoverRadius = popoverRadius
     // Il popover sceglie l'adattamento all'apertura. Un cambio di larghezza durante la corsa
     // non sposta il contenuto in un altro layer e non restituisce il tasto in anticipo.
     if (mode == null || opening || (!visible && !entry.lifted)) {
@@ -401,6 +459,8 @@ fun <T : Any> FluidGlassModalPortal(
   compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
   mode: FluidPresentationMode? = null,
   outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
+  /** P-71 · Il raggio del popover: vedi il sovraccarico con `visible`. */
+  popoverRadius: Dp? = null,
   content: @Composable ColumnScope.(T) -> Unit,
 ) {
   var lastItem by remember { mutableStateOf(item) }
@@ -418,8 +478,33 @@ fun <T : Any> FluidGlassModalPortal(
     compactAdaptation = compactAdaptation,
     mode = mode,
     outsideTouch = outsideTouch,
+    popoverRadius = popoverRadius,
   ) { lastItem?.let { content(it) } }
 }
+
+/** La firma di prima della P-71, senza `popoverRadius`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun <T : Any> FluidGlassModalPortal(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  origin: () -> Rect? = { null },
+  presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Popover,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  footer: (@Composable ColumnScope.(T) -> Unit)? = null,
+  pageColor: Color? = null,
+  source: FluidTransitionSource? = null,
+  compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
+  mode: FluidPresentationMode? = null,
+  outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
+  content: @Composable ColumnScope.(T) -> Unit,
+) = FluidGlassModalPortal(
+  item = item, onDismissRequest = onDismissRequest, origin = origin, presentation = presentation,
+  paneTitle = paneTitle, paneTint = paneTint, footer = footer, pageColor = pageColor, source = source,
+  compactAdaptation = compactAdaptation, mode = mode, outsideTouch = outsideTouch, popoverRadius = null,
+  content = content,
+)
 
 /**
  * Declares a modal that presents **an item**, and stays whole while it leaves.
@@ -443,6 +528,8 @@ fun <T : Any> FluidGlassModalPortal(
   footer: (@Composable ColumnScope.(T) -> Unit)? = null,
   /** Vedi l'altro overload. Dalla 3.0.1. */
   pageColor: Color? = null,
+  /** P-71 · Il raggio del popover: vedi il sovraccarico con `visible`. */
+  popoverRadius: Dp? = null,
   content: @Composable ColumnScope.(T) -> Unit,
 ) {
   var lastItem by remember { mutableStateOf(item) }
@@ -456,10 +543,30 @@ fun <T : Any> FluidGlassModalPortal(
     paneTint = paneTint,
     footer = footer?.let { footer -> { lastItem?.let { footer(it) } } },
     pageColor = pageColor,
+    popoverRadius = popoverRadius,
   ) {
     lastItem?.let { content(it) }
   }
 }
+
+/** La firma di prima della P-71, senza `popoverRadius`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun <T : Any> FluidGlassModalPortal(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  origin: () -> Rect? = { null },
+  presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Popover,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  footer: (@Composable ColumnScope.(T) -> Unit)? = null,
+  pageColor: Color? = null,
+  content: @Composable ColumnScope.(T) -> Unit,
+) = FluidGlassModalPortal(
+  item = item, onDismissRequest = onDismissRequest, origin = origin, presentation = presentation,
+  paneTitle = paneTitle, paneTint = paneTint, footer = footer, pageColor = pageColor, popoverRadius = null,
+  content = content,
+)
 
 /**
  * Reports this element's bounds in root coordinates, for a modal to expand out of.

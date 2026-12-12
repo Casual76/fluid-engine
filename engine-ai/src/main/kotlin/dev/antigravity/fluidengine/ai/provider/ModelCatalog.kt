@@ -215,10 +215,24 @@ object ModelCatalog {
   internal fun freeImage(id: String, prices: Map<String, Double>): Boolean =
     id != "openrouter/auto" && prices.keys.containsAll(imagePrices) && prices.values.all { it == 0.0 }
 
-  /** /audio/transcriptions/models dichiara le capacità. Solo /models fornisce i prezzi, per id esatto. */
+  /**
+   * /audio/transcriptions/models dichiara le capacità. Solo /models fornisce i prezzi, per id esatto.
+   *
+   * P-73 · Il catalogo generale con `output_modalities=text,transcription` ([OpenRouterProvider.MODELS_PATH]) elenca anche
+   * i modelli di trascrizione che l'elenco delle capacità non ha ancora: il 12/12/2026 `fish-audio/transcribe-2-pro:free`, il
+   * primo gratuito, e due varianti `:batch`. Entrano coi soli prezzi e con le capacità prudenti (niente tempi, niente
+   * vocabolario); le varianti `:batch` no, perché sono il listino delle richieste in blocco e la trascrizione dell'engine è
+   * sincrona. Un modello è gratuito se ha `:free` o se tutti i prezzi noti sono zero: zero vale zero in ogni unità.
+   */
   fun openRouterTranscriptions(body: JsonElement?, general: JsonElement?): List<ModelInfo> {
     val byId = general["data"].asArray().associateBy { it["id"].string() }
-    val models = body["data"].asArray().mapNotNull { entry ->
+    val listed = body["data"].asArray().mapNotNullTo(HashSet()) { it["id"].string()?.trim() }
+    val onlyGeneral = general["data"].asArray().filter { entry ->
+      val id = entry["id"].string()?.trim().orEmpty()
+      id.isNotEmpty() && id !in listed && !id.endsWith(":batch") &&
+        entry["architecture"]["output_modalities"].asArray().any { it.string() == "transcription" }
+    }
+    val models = (body["data"].asArray() + onlyGeneral).mapNotNull { entry ->
       val id = entry["id"].string()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
       val modality = entry["output_modalities"].asArray().firstOrNull { it["type"].string() == "transcription" }
       val parameters = modality["supported_parameters"] ?: entry["supported_parameters"]
@@ -234,7 +248,8 @@ object ModelCatalog {
       }
       val price = byId[id]["pricing"] as? JsonObject
       val known = prices(price)
-      val free = (id.endsWith(":free") || known["audio"] == 0.0) && price?.values?.all { it.double() == 0.0 } != false
+      val free = (id.endsWith(":free") || known["audio"] == 0.0 || (known.isNotEmpty() && known.values.all { it == 0.0 })) &&
+        price?.values?.all { it.double() == 0.0 } != false
       val limit = parameters["keyterms"]["max_items"].double()?.toInt()?.takeIf { it > 0 }
       val supportsPrompt = parameters["prompt"] != null || parameters.asArray().any { it.string() == "prompt" } ||
         (id.substringBefore('/') in setOf("openai", "groq", "azure", "together") && "diarize" !in id)

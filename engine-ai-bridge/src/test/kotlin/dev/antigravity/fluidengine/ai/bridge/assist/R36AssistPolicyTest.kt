@@ -68,7 +68,7 @@ class R36AssistPolicyTest {
 
   @Test fun `Pampa Notes - tutti gli ambiti di testo e il file aperto`() = runTest {
     val entry = AiAssistPolicy().entryFor(notes)!!
-    assertEquals(AiAssistPolicy.AllScopes + AiAssistPolicy.ScopeFile, entry.scopes)
+    assertEquals(AiAssistPolicy.AllScopes + AiAssistPolicy.ScopeFile + AiAssistPolicy.ScopeTranscribe + AiAssistPolicy.ScopeCorrect, entry.scopes)
     assertFalse(entry.requiresHistory)
     val consents = InMemoryAiAssistConsentStore().apply { setAppConsent(notes, AiAssistConsentState.Allowed) }
     val kit = FilesKit()

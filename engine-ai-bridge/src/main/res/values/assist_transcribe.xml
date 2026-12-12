@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- %1$s is the verified app label. Never put recording names or progress in the notification. -->
+  <string name="fluid_assist_transcribe_foreground">PampAI is transcribing for %1$s</string>
+  <string name="fluid_assist_transcribe_unknown_price">The price for %1$s from %2$s is unknown. Recording length: %3$s.</string>
+  <string name="fluid_assist_transcribe_remember">Don’t ask again</string>
+  <string name="fluid_assist_transcribe_unlimited">%1$s will be able to use this model without asking. There will be no spending limit. You can change this in PampAI.</string>
+  <string name="fluid_assist_transcribe_unresolved">This part may have been charged. If you retry, you could pay twice.</string>
+  <string name="fluid_assist_transcribe_confirm">Transcribe</string>
+  <string name="fluid_assist_transcribe_cancel">Cancel</string>
+</resources>

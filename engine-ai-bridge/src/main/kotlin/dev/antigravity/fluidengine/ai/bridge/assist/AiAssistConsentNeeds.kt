@@ -128,9 +128,9 @@ object AiAssistConsentNeeds {
           "servizio può avere regole sue di conservazione; una trascrizione può costare."
       }
       AiAssistError.NeedsCorrect -> if (en) {
-        "To fix the words of a transcript, its text and your Vocabulary go to the AI service chosen in PampAI, with your key."
+        "To fix the words of a transcript, its text, title, notes and your Vocabulary go to the AI service chosen in PampAI, with your key."
       } else {
-        "Per correggere le parole di una trascrizione, il testo e il tuo Vocabolario vanno al servizio di IA scelto in PampAI, con la tua chiave."
+        "Per correggere le parole di una trascrizione, il testo, il titolo, gli appunti e il tuo Vocabolario vanno al servizio di IA scelto in PampAI, con la tua chiave."
       }
       else -> ""
     }

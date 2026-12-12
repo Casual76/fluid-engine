@@ -869,7 +869,7 @@ Le risposte per app erano tre (`app`, `page`, `file`). Ora c'è **una sola strad
 `image_edit` (P-32), `images` e `web` (P-35), `gallery` (P-35 § 4: l'interruttore «Cercare anche nelle tue foto di
 MyCloud Gallery»), `transcribe` (P-36), `correct` (P-40). Costanti in `AiAssistError.Needs…`, ambiti nuovi in
 `AiAssistPolicy` (`ScopeImageEdit`, `ScopeImages`, `ScopeWeb`, `ScopeTranscribe`, `ScopeCorrect`: fuori da `AllScopes`, e
-nella tabella di serie ancora a nessuna app), la tabella in `AiAssistConsentNeeds`.
+nella tabella di serie trascrizione e correzione solo a Notes), la tabella in `AiAssistConsentNeeds`.
 
 | lato | prima | ora |
 |---|---|---|
@@ -943,6 +943,446 @@ metà di P-31c) è in [`ai-chiavi-rete-voce.md`](ai-chiavi-rete-voce.md).
   (mai quello che dice l'app), il nome del file per una chat dei file, il titolo della pagina per una domanda della 3, e per
   una chat di testo niente. Un filo importato ha il titolo dell'app (`AiAssistImportThread.title`). Scritto nel KDoc di
   `AiAssistChat`, `importChats` e `openChatIntent`.
+
+## R38 · Registrazioni di Pampa Notes e correzione (P-31b, P-36a, P-40)
+
+Il protocollo resta il 5. Con `assist_history` si negoziano separatamente `assist_transcribe` e
+`assist_correct`, entrambe alla versione 1. Un cliente vecchio riceve la negoziazione di prima. Con un
+ospite vecchio il cliente restituisce `needs_update` con il bisogno che manca prima di creare l'indirizzo.
+Solo Notes ha di serie `ScopeTranscribe` e `ScopeCorrect`, oltre agli ambiti di prima. I due sì sono
+indipendenti, anche dal sì per i file. Il primo autorizza l'invio delle registrazioni al servizio esterno
+con le sue regole e i suoi costi. Il secondo copre testo, titolo, appunti e Vocabolario. La correzione
+parte solo quando la chiede l'app. Nessuna delle due operazioni entra in «Dalle app».
+
+### Notes e l'audio rileggibile
+
+Notes dichiara lo stesso `AiAssistAttachmentProvider` privato degli allegati. Per una registrazione usa
+un file normale, stabile fino a `audioReleased`. Salva prima un identificativo casuale di 16–64 caratteri
+(`AiAssistDictation.newOpId()`) con il lavoro. Il modo file usa il percorso `/j/`, una tabella atomica in
+`noBackupFilesDir`, il pacchetto di PampAI e il suo uid. Solo lettura, più aperture, salto anche all'indice di
+un M4A. A ogni apertura e rinnovo si confronta lo SHA-256 del primo e dell'ultimo MiB più il peso su otto
+byte big endian. Il descrittore resta all'inizio. La dettatura usa ancora la pipe di una lettura sola.
+
+```kotlin
+val request = AiAssistTranscribeRequest(
+  jobId, "audio/mp4", durationMillis, language = "it", mode = "clean",
+  ui = AiAssistTranscribeUi(choices = "app", bell = true),
+  budget = AiAssistTranscribeBudget(key = folderId, maxMicros = limit, currency = currency),
+)
+val state = client.transcribe(context, file, request)
+// Anche dopo il riavvio di entrambe le app
+val current = client.transcriptionStatus(jobId)
+if (current.reason == "uri_lost") {
+  val offer = AiAssistAttachments.offerFile(context, file, jobId, client.host()!!.packageName)
+  client.resumeTranscription(jobId, uri = offer.uri)
+}
+if (current.audioReleased) AiAssistAttachments.releaseFile(context, jobId)
+```
+
+Dopo un'interruzione si rilegge lo stato con lo stesso identificativo. `transcriptions()` ritrova i lavori
+senza testo. `observeTranscription` rilegge lo stato a intervalli crescenti. Gli eventi del canale di ritorno
+sono avvisi brevi e possono perdersi. Un rinnovo concede di nuovo il permesso Android con lo stesso gettone,
+anche dopo il riavvio del telefono. Un altro audio per lo stesso lavoro dà `job_conflict`, una modifica
+dell'originale dà `audio_changed`. Con `check().transcription` si leggono disponibilità, motivo, servizi,
+tempi, formati e valuta. Qui è disponibile solo il cloud. I massimi sono 4 GiB e 24 ore.
+
+### Come PampAI ospita il lavoro
+
+Passa ad `AiAssistHost` i testi del 5, il registro P-31a e, in `parts`, `AiAssistTranscriptionHost` e/o
+`AiAssistCorrectHost`. Un solo grafo per processo, inizializzato anche quando parte il lavoratore.
+
+- PampAI implementa `AiAssistTranscribeJobs` con Room fuori dai backup. Una riga per pacchetto e jobId.
+  Scrive insieme stato, pezzi e registro delle spese. Una nuova `attempt` prenota, `dispatched` segna la
+  partenza, `settlement` chiude il tentativo precedente. Un rifiuto della prenotazione deve impedire
+  la scrittura e l'invio. Il registro in memoria serve solo alle prove.
+- `AiAssistTranscribeEvents.enqueue` collega il lavoro unico di WorkManager (KEEP) a `runWorker()`.
+  Il lavoratore riavvia prima i dati di PampAI, richiama il ponte in giri brevi e riprogramma i lavori
+  rimasti, rispettando quota e connettività. Chiama anche `sweep()` periodicamente. La preparazione
+  parte già all'accettazione, anche in coda, senza rete. Una preparazione e un solo invio alla volta.
+- `AiAssistTranscribeTemps` collega il codec. Aprire con `AiAssistTranscribeAudio.open`, verificare
+  il contenitore, la durata reale e l'impronta. Salvare i pezzi in `noBackupFilesDir/transcribe` con
+  rinomina atomica, nome privato, SHA-256 e intervalli contigui. Il checkpoint contiene tutti i pezzi
+  preparati finora. Ripartire dall'ultimo estremo, restituire un avanzamento entro due minuti.
+  `AiAssistTranscribe.cuts` sceglie i silenzi entro 30 secondi dal taglio ogni dieci minuti.
+  Per il cloud usare AAC-LC mono 16 kHz a 48 kbps. Il ponte chiede un solo frazionamento per il 413
+  o oltre il 90% del limite del servizio. Togliere solo le cartelle orfane all'avvio.
+- `AiAssistLongTranscriber` espone i servizi nell'ordine scelto, le chiavi tramite `AiKeyBilling` e le
+  cifre del registro di PampAI. Invia un pezzo in cinque minuti al massimo, senza ripetizioni interne.
+  Chiamare `onDispatch` prima del primo byte. Un arresto con invio segnato conserva la spesa incerta,
+  uno prima della partenza libera la prenotazione. Segnalare le risposte certe con `AiAssistCloudFailure`.
+  Un 429 porta la scadenza reale del servizio. Il vocabolario raggiunge solo i servizi che lo accettano.
+  Restituire il testo esatto, la lingua normalizzata e i tempi relativi al pezzo. Il ponte somma il tempo
+  del taglio alle parole e ai segmenti e mantiene la precisione più debole dei pezzi.
+
+### Scelte, spese e risultati
+
+`transcriptionEstimate` dà una stima nella valuta di PampAI. `budgetStatus` distingue app e cartella e
+accetta anche `kind = "correct"`. Il tetto più basso tra app, cartella e lavoro vincola l'invio. Una valuta
+diversa dà `budget_invalid` con `expectedCurrency`. Con tetto si saltano i prezzi ignoti. Se restano solo
+quelli il rifiuto arriva prima di aprire l'audio. Senza tetto il foglio in PampAI mostra il modello e
+l'assenza di limite anche per «Non chiedere più», da ricordare per app e modello e revocabile in PampAI.
+Solo quel foglio chiama `confirmPrice` con il numero della decisione. Per `key_billing` si aggiorna la chiave e si chiama `billingChanged`.
+«Non lo so» conta a pagamento. L'app non può autorizzare nessuna di queste spese sul filo.
+
+Con `ui.choices = app` il campanello è obbligatorio. Senza `bell = true` le scelte restano a PampAI.
+PampAI dichiara il permesso di firma `<applicationId>.permission.TRANSCRIPTION`, che Notes richiede.
+`AiAssistTranscribeEvents.ring` invia solo jobId e stato al pacchetto del cliente. Il ricevitore deve
+verificare il mittente e rileggere lo stato. La notifica di riserva arriva una volta dopo un'ora di
+schermo acceso senza una lettura. Notes mostra l'avanzamento. La notifica Android del servizio di PampAI
+rimane muta e senza contenuto privato. Le risorse locali `fluid_assist_transcribe_foreground`,
+`fluid_assist_transcribe_unknown_price`, `fluid_assist_transcribe_remember`,
+`fluid_assist_transcribe_unlimited` e `fluid_assist_transcribe_unresolved` danno i testi dei fogli e della
+notifica in italiano e inglese. Il solo argomento della notifica è il nome dell'app verificato dalla tabella.
+
+- `words_quota` ammette `words = "wait"`, `"continue_without_words"` o `"other_service"` se offerto.
+  `waiting_quota` aspetta il termine comunicato o il prossimo riesame. Un lavoro in pausa cede il posto.
+- `uncertain_spend` blocca anche il prossimo pezzo a pagamento della stessa app. Con
+  `resumeTranscription(jobId, uncertain = "retry", decisionId = pausa.decisionId)` si può pagare due volte. Con `"skip"` resta un
+  intervallo mancante. La regola `continue` registra `unresolved` e prosegue dal pezzo dopo.
+  `spentMicros` include `uncertainMicros`. Un prezzo non quantificabile resta `unknown`.
+- Dopo sette giorni dall'ultimo avanzamento `expired` conserva la parte pagata. Durante il lavoro
+  `transcriptionStatus(jobId, partial = true)` ricrea il parziale al massimo una volta al minuto.
+  `AiAssistResultReader.readTranscription` controlla impronta e versione. Il riferimento dichiara il
+  tempo rimasto al permesso, lo stato la scadenza del lavoro o del file. Salvare in Notes, poi
+  `releaseTranscription`. Ogni lettura dello stato rinnova il permesso di dieci minuti. Il risultato
+  dura sette giorni dalla fine, la ricevuta senza contenuto trenta. Annullamento e revoca puliscono
+  audio e testo e mantengono l'eventuale addebito incerto.
+
+### Correzione facoltativa
+
+`client.correctTranscript(request)` restituisce le sostituzioni accettate e il conto degli scarti.
+PampAI passa il turno di `AiAssistCorrect` al modello con uscita JSON dove disponibile. Titolo, appunti,
+Vocabolario e segmenti sono dati con un sigillo casuale. Il ponte verifica segmento, confini, occorrenza
+da uno, vicinanza, sovrapposizioni e limiti. Massimo 400 segmenti, 24.000 caratteri dei segmenti, otto
+sostituzioni per segmento e 200 totali. Le sostituzioni si applicano a una copia nell'app. Al massimo
+due correzioni in corso e dieci al minuto per app, 60 secondi a richiesta. Un JSON illeggibile dà
+`invalid_output` senza un secondo invio.
+
+### Contratto di recupero per PampAI e Notes
+
+PampAI implementa `AiAssistAtomicTranscribeJobs.reserve` nella transazione che prenota il tentativo e
+salva la riga proposta. `Committed` garantisce che ci sono entrambi. `Refused` garantisce che non c'è
+nessuno dei due e indica la pausa. Per un guasto di scrittura o un commit di esito ignoto lascia propagare
+l'eccezione e rilegge la tabella al recupero. Il vecchio `put` resta disponibile. Il deposito deve salvare
+anche `AiAssistTranscribeJob.control` insieme alla riga, compresi decisione, preventivo, termini dei 429 e
+riferimenti ai parziali. Le tabelle dell'app, l'esecuzione e la scelta dei servizi restano in PampAI.
+
+Il numero `keyRevision` cambia a ogni cambio della credenziale, anche se il modello resta uguale.
+PampAI lo assegna in modo stabile fra riavvii, senza usare il valore o il nome della chiave. Il registro di
+PampAI applica anche i limiti della chiave condivisi fra modelli. Un 429 con data futura vincola la coppia
+servizio/modello per quella revisione. Senza data valida il ponte lascia vuoto `eligibleAt` e programma un
+riesame interno fra un minuto e un'ora. Alla risposta certa il trasporto usa `AiAssistCloudFailure.refused`
+per il rifiuto senza costo o `billed` per l'importo accertato. Usa `uncertain` quando la risposta non
+chiarisce l'addebito, anche se conosce il codice HTTP. La forma breve con 400, 401, 413 o 429 presuppone che
+l'adattatore abbia accertato il rifiuto senza costo. Un timeout dopo la partenza conserva l'incerto.
+
+Il foglio in PampAI legge `control.quote` e passa a `confirmPrice` il `decisionId` della domanda mostrata.
+Una chiave Groq o Gemini fatturata, anche per «Non lo so», richiede una conferma distinta dalla dichiarazione
+di fatturazione anche a prezzo noto. Prima di confermare una nuova spesa il foglio distingue le somme già
+addebitate dalla stima per i pezzi rimasti. Il rifiuto di un ripiego conserva gli addebiti precedenti.
+`raiseJobCap` è riservato al foglio dell'ospite, per un aumento nella stessa valuta. La stima massima include
+il margine degli arrotondamenti per taglio, compresi due pezzi al posto di uno per un 413. Il minimo di un
+minuto per i tagli originali, salvo l'ultimo, va rispettato dal preparatore. Un prezzo ignoto lascia il
+massimo indeterminato.
+
+Notes conserva il `decisionId` ricevuto quando mostra il possibile doppio addebito. Lo rimanda con la
+scelta su quell'avviso, senza recuperare un identificatore più recente al momento del tocco. Anche il
+foglio di riserva deve passarlo a `choose`. Una risposta senza identificatore o riferita a una vecchia
+incertezza non autorizza alcun invio. Le firme di prima restano nel bytecode. Le app precedenti al
+pacchetto continuano a usare la negoziazione di prima.
+
+I riferimenti alle trascrizioni P-36 ripresi dal disco restano chiusi finché l'ospite non ha confrontato
+indice, consensi, termini e lavori. Il grafo usa lo stesso registro nel provider e nell'ospite, anche se
+ha già chiamato `sweep(startup = true)`. Un parziale richiede un posto aggiuntivo. Se manca, lo stato
+rimane disponibile e può omettere il parziale. Un riferimento già emesso resta leggibile fino al termine
+annunciato, salvo rilascio, annullamento o revoca. Per i messaggi di Notes usare `status.message(language)`
+e `status.actionLabel(language)`. Un'offerta audio appena creata si chiude al rifiuto definitivo.
+Se manca la risposta o se l'offerta esisteva già si verifica prima il lavoro originale.
+
+Per le cifre della sola correzione passare ad `AiAssistCorrectHost` un `AiAssistCorrectionBudget`.
+Il costruttore precedente rimane disponibile e senza registro la richiesta di cifre restituisce
+`not_ready`. Il ponte sceglie il registro per bisogno e controlla ogni consenso separatamente.
+
+### P-36a · Adozione del terzo commit e confine con i servizi
+
+Il protocollo resta il 5, versione 1 delle due capacità. Il primo commit del pacchetto era una
+versione di sviluppo, mai pubblicata. Aggiornare insieme Notes e PampAI per le scelte. Le vecchie
+firme rimangono nel bytecode. Un cliente intermedio senza `decisionId` non può rispondere alle pause
+di spesa e quota, neppure per rifiutare una conferma. Un ospite intermedio potrebbe ignorare il campo.
+All'avvio un parziale sperimentale di sette giorni conserva il permesso residuo già promesso. La scadenza
+breve riguarda solo l'identificativo del parziale, anche se il definitivo appartiene allo stesso lavoro.
+
+**Consenso e recupero.** Una revoca cambia la revisione del consenso anche se il salvataggio dei lavori
+si interrompe. I registri del ponte conservano la revisione attraverso un nuovo sì e Dimentica.
+Un registro esterno può implementare `AiAssistTranscriptionRevisions` e deve aggiornare il numero nella
+stessa transazione del diniego. Con un registro precedente passare sempre da `AiAssistHost`, che mantiene
+il diniego fino alla pulizia. Persistendo `control` si salva anche `consentRevision`. Alla riapertura, il
+ponte esclude le righe della revisione revocata prima di ripristinare file e permessi. Un errore su
+una riga lascia proseguire le altre. Per un rilascio o annullamento ordinario si eliminano i file solo
+dopo conferma del commit o rilettura positiva. Per la preparazione si copiano e verificano i tagli prima
+di decidere con un unico istante se il lavoro può avanzare. Il registro applicativo deve ricontrollare il
+termine nella transazione di prenotazione.
+
+**Tariffe.** PampAI trasferisce a `AiAssistTranscribeService.cost` la classificazione del modello effettivo
+per la chiave e il catalogo correnti. Per P-37 la fonte è `TranscriptionModels.cost`. Per `Ask` si mantiene
+la domanda sulla fatturazione, per `Unavailable` si esclude il servizio. Una chiave gratuita da sola
+non autorizza a trattare come gratuito un modello a pagamento o dal costo ignoto. Passare anche
+`minimumBillableMillis` per richiesta. Per Groq valgono almeno dieci secondi. Il ponte usa lo stesso
+calcolo per ogni richiesta, compresi ultimo pezzo e suddivisioni, nella stima, nei tetti, nella conferma
+e nella prenotazione. Un aumento dopo il frazionamento richiede una nuova conferma se supera quanto
+già autorizzato per quella tariffa. Il saldo usa il costo accertato nella valuta del lavoro.
+
+**Partenza e risposta.** Con P-37 il chiamante correla l'identità del tentativo fisico e quella del
+ponte, e collega `ProviderTransportStart` a `onDispatch`. Il controllo preliminare `beforeDispatch`
+precede ancora le ammissioni. La chiusura del tentativo deve produrre un solo saldo durevole.
+Se il trasporto prova `NOT_DISPATCHED`, segnalare `AiAssistNotDispatched` anche dopo la scrittura
+del marcatore. In mancanza di prova dopo la partenza rimane il possibile addebito. Con una risposta
+inutilizzabile, `AiAssistCloudFailure.response` conserva separatamente stato HTTP, stato applicativo,
+costo e data assoluta di riesame. Un costo nullo significa dubbio, zero significa gratuità accertata.
+Il ponte registra anche la quota di una risposta tardiva, fatturata o incerta. Solo un rifiuto di quota
+certamente gratuito può portare direttamente a un nuovo tentativo dopo l'attesa.
+
+**Scelte.** Notes restituisce il `decisionId` mostrato per ogni scelta di `words_quota` e di
+`uncertain_spend`. Anche il foglio in PampAI lo passa a `choose` e a `confirmPrice` per entrambi i tasti.
+Una preferenza modificata non autorizza il passaggio a un modello diverso da quello proposto.
+Con `wait` la mancanza del modello con parole non autorizza a continuare con soli segmenti. Se manca
+un termine attendibile `control.checkAt` guida il risveglio dopo la ripartenza, senza inventare
+`eligibleAt`. Lo stesso vincolo di servizio, modello e revisione della chiave vale per gli altri lavori.
+
+**Precisione e lingua.** Per `AiAssistPiece` trasferire `Transcript.timing` in minuscolo, il testo, tutti
+i segmenti e anche le parole parziali. Il ponte verifica che ogni segmento parlato abbia parole e che
+il testo normalizzato coincida. La precisione non supera mai quella del servizio. Per la lingua del
+servizio passare `detectedLanguage`. Se assente, la lingua richiesta resta distinguibile con
+`languageSource = "requested"`. La stima e lo stato usano il limite di 24 ore nelle due lingue.
+
+**Offerta audio.** La validazione locale precede la pubblicazione. Il registro distingue le offerte
+mai riusate e conserva su disco il riuso prima di restituire il gettone. Un diniego certo del
+trasporto chiude solo un'offerta nuova ancora esclusiva. In caso di riuso o risposta persa, Notes
+controlla il lavoro e chiama `releaseFile` quando il permesso non serve più.
+
+**Prove separate.** `R38P36aRecheckTest` copre le transizioni con tempi e saldi sintetici.
+Le prove in `engine-ai-bridge/src/crossTest` usano il bytecode P-37 in un caricatore separato,
+senza cambiare le dipendenze del ponte. Per riprodurle, estrarre con `git archive` dallo snapshot
+`e8b101aa` i file `versions.gradle`, `engine-ai/build.gradle` e `engine-ai/src/main` in
+`build/p7t/eight`. Aggiungere al lotto mirato del ponte `-I engine-ai-bridge/src/crossTest/isolated-p8.gradle`
+e selezionare `--tests '*R38P36aCross*'`. Si simulano corpo del trasporto e risposte. La prova
+dell'adattatore effettivo spetta alle app. Dopo gli incroci su `deed4eec`, `cac5ddf8`,
+`369cf692` e `35df55af`, il confine su `e8b101aa` è stato verificato con un server locale su
+loopback, risposte sintetiche e `ProviderTransportStart` collegato a `onDispatch`.
+
+### P-36a · Termine, revoca e saldo del tentativo
+
+Il ponte rilegge consenso e revisione dopo la preparazione e dopo aver scritto il marcatore.
+L'ultima verifica dell'ora avviene prima del ritorno di `onDispatch`. Se il termine è già raggiunto,
+anche esattamente, il trasporto non deve inviare. Il tentativo viene chiuso come `NOT_DISPATCHED`.
+PampAI deve applicare lo stesso termine nella transazione di prenotazione e di avanzamento. Il ponte
+ricontrolla anche al ritorno dal deposito. Un arresto nel mezzo del commit richiede la garanzia
+transazionale del deposito.
+
+**Una chiusura per tentativo.** Mentre il trasporto è attivo, soltanto il passo che ha preso in carico
+quell'`attemptId` ne scrive il saldo. Una pulizia o una richiesta di stato può osservare il termine
+mentre l'adattatore ha già la risposta. Il vincolo temporale impedisce nuove partenze, il passo
+attende l'esito di quella in corso. L'annullamento e la revoca chiudono subito l'accesso e chiedono
+l'interruzione al trasporto. Una riga annullata può quindi avere ancora un tentativo da liquidare.
+Il deposito deve mantenere la prenotazione fino a `settlement`, anche su quella riga. Al ritorno
+della risposta il ponte conserva costo attestato e quota. Se il processo muore senza una prova dopo
+il marcatore, il recupero mantiene l'incerto e non ripete l'invio.
+
+**Quando il deposito non conferma il saldo.** PampAI deve scrivere nella stessa transazione
+lo stato, la quota e la chiusura del tentativo, rendendo visibile il vero esito a `get`.
+Prima di interrogare il deposito al ritorno del trasporto, il ponte trattiene per directory e
+`attemptId` l'esito, il costo attestato anche se zero, il limite di quota e l'istante del ritorno.
+Il testo di una risposta valida serve solo finché il lavoro è autorizzato. Un ritiro lo elimina
+anche con letture indisponibili. Un errore del primo `get` o della successiva lettura prima
+della proposta lascia disponibile il riscontro. Il controllo interno senza data decorre dal
+ritorno del servizio, anche se il deposito riprende a funzionare più tardi.
+
+Dopo la verifica della riga, il ponte conserva la proposta di saldo. Se la rilettura mostra
+il tentativo già chiuso, il ponte evita una seconda liquidazione. Se lo stesso tentativo risulta
+ancora aperto, ripropone una volta la medesima liquidazione con l'importo e il termine iniziali.
+Se il deposito continua a rifiutare la scrittura o non conferma la rilettura, il passo segnala
+una `IOException`. Riprendere quando il deposito torna disponibile. La pulizia, la lettura
+dello stato e un nuovo giro riconciliano la proposta prima di dedurre un costo dal marcatore.
+Finché il saldo è in sospeso, il ponte impedisce ulteriori invii nel grafo.
+Se il deposito ha già chiuso quel tentativo, il ponte confronta l'avanzamento confermato con
+la proposta prima di applicare la proroga. Quando il termine originale è stato raggiunto,
+conserva il pezzo pagato e chiude il lavoro scaduto senza un secondo saldo. In caso di errore
+della scrittura finale ritenta la chiusura prima di consentire un altro invio.
+
+Il recupero in memoria usa la stessa directory privata anche se il grafo viene ricreato.
+Una revoca o un annullamento per ID elimina il contenuto dalla proposta pendente.
+Per l'annullamento collettivo vale la verifica dello stato descritta sotto. Se il processo muore,
+rimane solo quanto il deposito ha realmente confermato. Senza prova durevole dopo il marcatore,
+il recupero conserva il rischio di addebito e non può ricostruire una quota mai scritta.
+
+**Annullamento collettivo.** `cancelAll()` ferma i lavori in corso. Durante la visita sotto il
+monitor dei lavori, il ponte ricorda app, ID e data di creazione delle righe appena viste attive
+in `all()`. Se fallisce la lettura puntuale `get`, questa verifica consente di liberare il posto
+e chiudere subito tutti i riferimenti parziali, anche quelli precedenti ancora validi. L'UID
+originario non può più ottenere i metadati, riaprire o rinnovare il risultato. Il ritiro della
+riga resta da confermare nel deposito. Il testo già scritto nella riga può quindi essere ancora
+presente fino al recupero. Il riscontro di un invio interrotto conserva i dati contabili.
+
+**Esito dell'ultimo saldo.** La verifica dell'elenco vale solo in quella visita. Se dopo
+l'ultima scrittura fallita `get` ha già mostrato la stessa generazione con il medesimo
+`attemptId` ancora aperto, il ponte conserva la prova del rollback. Se anche `all()`
+conferma quel tentativo al ritiro, il ponte svuota la copia con il testo, conserva i dati
+contabili, chiude i parziali e libera la prenotazione anche se ora `get` fallisce.
+La cancellazione della riga resta pendente.
+
+Prima di ogni ulteriore scrittura del saldo decade la prova del rollback precedente.
+Se la nuova scrittura perde la conferma e la rilettura fallisce, l'elenco da solo non
+permette più di escludere un commit riuscito. Il ponte conserva la proposta e i riferimenti
+e blocca nuove partenze fino alla verifica. Un lavoro già concluso nel deposito conserva
+i pezzi pagati, il definitivo e i riferimenti validi. Una cancellazione esplicita per ID
+o una revoca ritira anche un lavoro concluso.
+
+**Rilascio senza conferma.** Prima di ogni scrittura che può rilasciare la riga, il ponte
+conserva in memoria la generazione e gli ID dei risultati correnti e precedenti. Per un saldo
+usa la riga dello stesso tentativo ancora aperto. La proposta contabile ha già perso questi ID
+insieme al testo. La verifica si ripete anche quando lo stato, il worker o la pulizia riprendono
+il saldo dopo uno o più rollback.
+
+Se il deposito perde conferma e rilettura, i riferimenti restano in attesa di verifica.
+Alla prima visita che vede quella generazione con `released=true`, anche tramite il solo
+elenco, il ponte ritira esattamente quegli ID, libera il posto del definitivo e chiude la
+proposta corrispondente. Non ripete l'invio né il saldo e conserva la scadenza della quota
+calcolata al ritorno originale della risposta.
+Una riga di un'altra generazione e un rilascio realmente annullato non autorizzano questa
+pulizia. La sola coincidenza del nome dell'app e dell'ID del lavoro non basta.
+
+Il ponte conserva in memoria i ritiri ancora da confermare
+per directory, app, ID e data di creazione del lavoro. Una lettura o scrittura fallita su
+una riga lascia proseguire le altre. L'ospite visita tutte le parti e libera le prenotazioni
+prima di segnalare l'annullamento incompleto con `IllegalStateException`. La firma rimane
+invariata. Gestire l'errore nel chiamante e riprendere la pulizia dopo il ripristino del
+deposito. La coda dei ritiri sopravvive alla ricreazione del grafo nella stessa JVM.
+La cancellazione individuale cerca anche le prove pendenti del lavoro già identificato,
+così da ritirare il contenuto quando il primo accesso al deposito fallisce.
+
+**Revoca concorrente.** Il sì prende la generazione di app e bisogno prima di interrogare il
+deposito, anche prima di `supportsNeed`. La revoca avanza la generazione e ritira in memoria gli ID
+e le prenotazioni interessate. La pulizia successiva usa solo le voci già ritirate. Il nuovo sì non
+riapre i vecchi ID, neppure per `info`, `open` o `regrant`. Questo vale anche per i parziali.
+La pubblicazione verifica la generazione campionata prima di comporre il testo. Al trasporto,
+dopo il marcatore e le letture del consenso, la verifica della generazione e il campione finale
+dell'ora usano lo stesso monitor della revoca. Un diniego intervenuto nel frattempo impedisce
+la partenza. L'adattatore deve fermarsi se `onDispatch` lancia. Una partenza già autorizzata
+richiede il normale annullamento del trasporto. Il ponte chiude il conto della risposta ricevuta
+prima di uscire dal tempo massimo della coroutine, anche quando deve scartare tutto il testo.
+
+**Riscontri durante un guasto.** Il ponte associa l'invio in corso all'app e alla revisione
+ammessa. Il no per app o trascrizione invalida subito quell'invio e svuota le copie in memoria,
+prima della notifica alle parti. Questo passaggio non interroga il deposito dei lavori.
+Anche se falliscono elenco, lettura e scrittura, una risposta successiva lascia soltanto i
+dati necessari al saldo e alla quota. Un sì successivo non ripristina parole, testo o lingua.
+La notifica tardiva del no riconosce la nuova generazione e ne rispetta i risultati.
+
+**Se il diniego non si salva.** Per un bisogno supportato, `setNeedConsent` segnala con
+`IllegalStateException` il fallimento del deposito. Non mostrare la scelta come salvata. Il ponte
+nega comunque l'accesso locale, ritira i riferimenti e tenta di pulire le righe. Nella radice privata
+del registro dei risultati conserva un segno di revoca pendente, identificato dall'impronta di app e
+bisogno. Un sì precedente non scavalca il no arrivato durante le letture. Se il diniego è pendente,
+prima di concedere di nuovo l'accesso si completa la pulizia. Le righe escluse non contano per il
+posto in coda, la posizione o `inFlight`. Rimane l'obbligo di liquidare i tentativi. Se non si può
+scrivere né il deposito dei consensi né il registro privato né la tabella dei lavori, la protezione
+in memoria non può sopravvivere alla morte del processo. Riprovare la revoca quando i depositi tornano
+disponibili. Il contratto presuppone un solo grafo per processo e il registro privato fuori dai backup.
+
+**Quota ereditata.** Alla rimozione della ricevuta dopo trenta giorni, se resta un termine futuro,
+il ponte salva prima la sola quota nella radice privata del registro. L'indice conserva l'impronta di
+servizio, modello e revisione della chiave, i tempi e il contatore di attesa. Non conserva in questo
+indice l'app, il lavoro, la ricevuta, l'audio o il testo. Un'altra revisione può usare la propria
+quota. Se il trasferimento di una quota valida fallisce, la riga sorgente già privata dei contenuti
+resta fino alla conferma. Un termine trascorso è ignorato anche se il disco impedisce la pulizia
+dell'indice. La pulizia viene ritentata al giro successivo.
+
+**Attesa.** Una scelta di attesa fatta quando non è rimasto un termine valido genera un riesame futuro e
+lascia vuota la data pubblica. Conservare insieme `waitRoute`, `waitTiming` e `checkAt` anche
+se per un giro mancano tutti i servizi. Alla scadenza si rivaluta il modello atteso. Una revisione
+della chiave può anticipare il riesame solo se è diversa dalla revisione numerica attesa,
+sullo stesso modello e con la stessa precisione, dopo i consueti controlli di costo.
+Un secondo `wait` dopo la fine della quota assegna un nuovo riesame a 60 secondi. Anche
+se il servizio è tornato disponibile, la stessa revisione attende quel termine.
+Il tentativo anticipato su una revisione diversa conserva `checkAt` per la rotta originaria,
+anche attraverso prenotazione, conferma di spesa, veto, errore locale, nuova quota o 413.
+La scelta copre le due metà dopo il taglio. Il vincolo termina al riesame, al completamento
+del pezzo originario o con una scelta sostitutiva. Se manca il modello, il ponte programma
+un riesame o propone una nuova decisione. Le preferenze non autorizzano un altro modello.
+
+Quando la domanda nasce dalla sola perdita dei tempi per parola, senza 429, l'attesa identifica
+il modello dell'ultimo pezzo. Il suffisso `@*` di `waitRoute` indica questa attesa per modello.
+Una revisione diversa non la anticipa. Salvare la rotta anche quando il riesame è già avvenuto. Il vincolo resta per il pezzo attraverso pause tecniche,
+controlli del prezzo e del tetto, veto e divisione in due parti. Se il modello non è disponibile
+si può attendere ancora o autorizzare l'alternativa con l'identificatore corrente.
+
+Durante `words_quota` il campo opaco `fallbackRoute` conserva separatamente le impronte delle
+alternative con parole e a segmenti, compresa l'assenza di ciascuna. Ciascuna impronta copre
+servizio, modello, revisione, fatturazione, tariffa, minimo, precisione, capacità e limiti.
+Quando arriva la risposta il ponte ricontrolla l'alternativa pertinente. Una variazione o
+un'offerta precedente incompleta genera una domanda con un nuovo `decisionId`. Dopo il sì
+resta l'impronta della sola alternativa selezionata, ricontrollata prima dell'invio.
+Il deposito conserva la stringa per intero senza interpretarla. La conferma della spesa
+rimane separata.
+
+La risposta `continue_without_words` consente di usare i segmenti anche quando il modello
+compatibile è proprio quello già preferito. La scelta sostituisce il precedente vincolo di attesa.
+Il ponte controlla di nuovo revisione, prezzo, tetto e conferme. Se il ripiego cambia prima
+dell'invio, occorre una nuova scelta. La precisione nel risultato è quella effettiva.
+
+Con tempi per parola richiesti, se il modello con parole è in quota si applica `onWordsQuota` anche
+quando il limite viene da un altro lavoro. Prima di ridurre la precisione occorre il permesso di
+continuare senza parole. La prenotazione non cancella la scelta del ripiego. Dopo un veto locale,
+un errore prima dell'invio o un 413, una nuova alternativa richiede una nuova decisione. La forma di
+`confirmPrice` senza identificatore resta inerte sia per confermare sia per rifiutare.
+
+**Massimo indicativo.** Per le tariffe note si combina il massimo costo sull'intera durata con il
+maggiore dei minimi arrotondati per ogni richiesta aggiuntiva possibile. Il conto copre anche il
+passaggio fra servizi e un frazionamento per pezzo. Presuppone tagli originali di almeno un minuto,
+salvo l'ultimo, le tariffe della selezione corrente e nessuna ripetizione a pagamento autorizzata a
+parte. Se mancano dati o il risultato non è rappresentabile, il massimo resta ignoto. Il tetto
+effettivo si ricontrolla sempre prima della prenotazione.
+
+**Compatibilità di sviluppo.** Restano i descrittori della base G1 e dei nove commit intermedi. Cinque
+firme del secondo commit erano già sintetiche nel terzo. Per ricompilare da Java i costruttori e i
+`copy` di servizio e controllo e il costruttore del pezzo usare le forme complete. Sono firme
+sperimentali introdotte dopo G1. Il protocollo rimane alla versione 5 con le due capacità versione 1.
+Le prove permanenti dei confini sono `R38P36aTransitionsTest`, `R38P36aConcurrencyTest`,
+`R38P36aWaitTest`, `R38P36aRouteTest`, `R38P36aSettlementTest`, `R38P36aProcessTest`,
+`R38P36aDecisionTest`, `R38P36aReturnTest`, `R38P36aRetirementTest`, `R38P36aFinalCommitTest`,
+`R38P36aVolatileTest`, `R38P36aRevisionWaitTest`, `R38P36aActiveRetirementTest`,
+`R38P36aWriteOutcomeTest` e `R38P36aReleaseVisitTest`.
+L'incrocio P-37 è in `R38P36aCrossTest`, nel gruppo di prove separato.
+
+### R38 · Verifiche della revisione del pacchetto 7
+
+Le prove `R38P36aRecoveryTest` e `R38P36aProcessTest` usano dati sintetici. Le interruzioni tra JVM
+scrivono e sincronizzano su disco i campi variabili dello scenario e arrestano il processo figlio.
+La ricostruzione delle righe usa i dati fissi dello scenario. Le altre prove del recupero usano il grafo in memoria o Robolectric.
+
+| Rilievo | Verifica |
+|---|---|
+| 1 | Termine originale, revoca e invio, prima e dopo il segnale durevole, anche sull'ultimo pezzo. |
+| 2 | Indice con 63 voci, ultimo posto o byte insufficienti, lettura durante l'invio, pubblicazione interrotta e validità del riferimento precedente. |
+| 3 | Diniego, rilascio o annullamento salvati prima della pulizia dell'indice, anche con registro già avviato. |
+| 4 | Due 429, termini diversi, scomparsa della seconda scelta, altro lavoro e riavvio. |
+| 5 | Prenotazione respinta con lavoro gratuito successivo, guasto prima della scrittura ed esito del commit ignoto. |
+| 6 | Chiave fatturata, «Non lo so», cambio della chiave, servizio gratuito alternativo e conferma dal foglio. |
+| 7 | Doppia consegna della stessa risposta dopo una seconda incertezza, anche dal foglio di riserva. |
+| 8 | Quota senza data con attesa diretta o scelta da Notes. |
+| 9 | Rifiuto certo, errore fatturato, risposta incerta e timeout dopo l'invio. |
+| 10 | `R38P31bTransportTest` verifica il peso JSON, il conflitto, il riuso e la perdita della risposta. |
+| 11 | Annullamento ripetuto a lavoro concluso o scaduto, prima e dopo la lettura, con saldo invariato. |
+| 12 | Due tagli da 60.001 ms, stima, aumento del tetto e vincolo di cartella. |
+| 13 | La negoziazione usa il pacchetto verificato. Il blocco generale dà `not_authorized`, il diniego specifico permette la sola ricevuta di revoca. |
+| 14 | `R38P40ReviewTest` verifica gli inizi sovrapposti, l'occorrenza scelta e gli intervalli già usati. |
+| 15 | La sola correzione consulta il suo registro, anche senza ospite della trascrizione. |
+| 16 | Testi e azioni IT/EN, spazio mancante, registrazione di 24 ore e dettatura di 5 minuti. |
+| 17 | `R38P40CorrectTest` usa JSON sintetico con e senza recinto. Mancano esempi registrati e depurati degli adattatori Gemini e OpenRouter. |
+| 18 | Bundle del provider e morte simulata durante la correzione breve, senza secondo invio. |
+
+Rimangono all'integrazione con le app la prova Binder tra processi Android, i permessi di sistema al
+riavvio del telefono, Room con il registro delle spese, codec, pianificazione, fogli e notifiche.
 
 ## Provare un ospite con il kit (F8.122)
 

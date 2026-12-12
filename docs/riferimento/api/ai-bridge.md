@@ -142,7 +142,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val sha256: String? get()` — L'impronta SHA-256 dei byte mandati, a trasferimento finito; null prima.
   - `fun close()` — Chiude subito: il tubo (con un errore se PampAI sta leggendo), la sorgente, il permesso, il gettone.
   - `fun abort()` — Come [close], con un errore per chi legge: la sorgente non c'e' piu' (il NAS fuori casa).
-- `object AiAssistAttachments` — Gli indirizzi dei file di **questo processo** (§ 2.1): l'app li crea con [offer] (lo fa `AiAssistClient.start`), il provider [AiAssistAttachmentProvider] li serve. La tabella sta solo in memoria: se l'app muore, sparisce con lei.
+- `object AiAssistAttachments` — Gli indirizzi dei file di **questo processo** (§ 2.1): l'app li crea con [offer] (lo fa `AiAssistClient.start`), il provider [AiAssistAttachmentProvider] li serve. La tabella delle pipe sta solo in memoria. Per un lavoro lungo [offerFile] usa invece il registro persistente P-31b, accessibile anche al riavvio.
+  - `fun offerFile(context: Context, file: java.io.File, jobKey: String, readerPackage: String): AiAssistAudioOffer` — P-31b. File stabile e rileggibile. Il permesso si rinnova ripetendo l'offerta con la stessa chiave.
+  - `fun releaseFile(context: Context, jobKey: String)` — Anche dopo il riavvio di Notes, senza ricreare l'offerta né riaprire l'originale.
   - `fun authority(context: Context): String` — L'autorita' del provider dei file di [context]: `<applicationId>.ai.attach`.
   - `fun requireDeclared(context: Context)` — Controlla che l'app dichiari il provider dei file nel manifest, come serve: suo, **non esportato**, con `grantUriPermissions`. Senza, un errore chiaro per lo sviluppatore (non per la persona).
   - `fun offer(context: Context, source: AiAssistFileSource, readerPackage: String, readerUid: Int, limits: AiAssistLimits = AiAssistLimits()): AiAssistAttachmentHandle` — Crea l'indirizzo usa e getta per [source] e concede la **sola lettura** al pacchetto [readerPackage] (PampAI, con l'uid [readerUid]): niente prefissi, niente scrittura. Rifiuta la cartella sicura ([AiAssistAttachmentRefused]).
@@ -256,8 +258,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun supportsNeed(need: String): Boolean` — R38 · P-31c · I bisogni che questo registro sa tenere: di serie solo `app`, `page` e `file`, come un registro scritto prima della R38. Il foglio del sì non chiede un bisogno che il registro non sa tenere (niente foglio riaperto all'infinito), e «App che usano PampAI» non ne mostra la riga. I due registri dell'engine li tengono tutti.
   - `fun needConsent(packageName: String, need: String): AiAssistConsentState` — R38 · P-31c · Il sì di [packageName] per [need] ([AiAssistConsentNeeds]): `app`, `page` e `file` passano dai metodi di sempre. Per un bisogno che il registro non sa tenere ([supportsNeed]) la risposta e' **«non concesso»** ([AiAssistConsentState.Denied], fail-closed): niente parte, e niente si chiede.
   - `fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState)` — R38 · P-31c · Scrive il sì per [need]. Un bisogno che il registro non sa tenere ([supportsNeed]) non si scrive e **non lancia**: resta «non concesso». (La forma di prima `setFileConsent` di un registro che non tiene i file lancia ancora, come nella R37.)
+- `fun interface AiAssistTranscriptionRevisions` — Il deposito esterno avanza la revisione nella stessa scrittura del diniego app/trascrizione e di Dimentica.
+  - `fun transcriptionRevision(packageName: String): Long`
 - `class InMemoryAiAssistConsentStore : AiAssistConsentStore` — Il registro in memoria: per le prove e per un ospite che non deve ricordare.
-- `class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fluid-ai-assist-consents") : AiAssistConsentStore` — Il registro nelle `SharedPreferences` private dell'ospite (un file, [name]). Letture dalla copia in memoria, scritture con `apply`. Un processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
+- `class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fluid-ai-assist-consents") : AiAssistConsentStore` — Il registro nelle `SharedPreferences` private dell'ospite (un file, [name]). Letture dalla copia in memoria, scritture con `commit` per l'app e la trascrizione, `apply` per gli altri bisogni. Un processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
 - `data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked, val needs: Map<String, AiAssistConsentState> = emptyMap())` — Cio' che l'utente ha scelto nel foglio di PampAI, come lo legge l'app ([AiAssistConsent.resultOf]). F9.13: [file], il sì per i file («non chiesto» da un PampAI di prima).
   - `fun copy(app: AiAssistConsentState = this.app, page: AiAssistConsentState = this.page, file: AiAssistConsentState = this.file): AiAssistConsentAnswer` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — La `copy` della R37, senza [needs] (che restano quelli di questa risposta).
   - `fun state(need: String): AiAssistConsentState` — R38 · P-31c · La risposta per [need], uno qualunque di [AiAssistConsentNeeds.All].
@@ -303,6 +307,27 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun covered(need: String): Set<String>` — R38 · P-31a · I bisogni i cui risultati se ne vanno col «no» a [need]: [need] stesso e quelli che ci stanno dentro (la galleria sta dentro le immagini: il «no» alle immagini toglie anche quelle trovate nella galleria). La voce del risultato dice il suo bisogno (`AiAssistResultRecord.need`, [AiAssistResultRegistry.revokeNeed]).
   - `fun coveredBy(need: String): Set<String>` — R38 · P-31a · Il contrario di [covered]: i bisogni il cui «no» toglie anche i risultati di [need] (lui compreso).
   - `fun resultKinds(need: String): Set<String>` — R38 · P-31a · I tipi di risultato ([AiAssistResult]) che appartengono a [need], per le voci **senza** bisogno: togliere quel sì li cancella e ne toglie i permessi (la modifica delle foto le sue copie, le immagini le immagini trovate e le miniature, la trascrizione il JSON). Le voci col loro bisogno seguono [covered].
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistCorrect.kt`
+
+- `data class AiAssistCorrectSegment(val id: String, val text: String)`
+- `data class AiAssistCorrectRequest(val segments: List<AiAssistCorrectSegment>, val language: String, val title: String = "", val notes: String = "", val vocabulary: List<String> = emptyList(), val opId: String = AiAssistDictation.newOpId(), val uiLanguage: String = dev.antigravity.fluidengine.foundation.FluidLan…)`
+- `data class AiAssistReplacement(val segment: String, val from: String, val to: String, val occurrence: Int? = null)`
+- `data class AiAssistCorrectionReceipt(val service: String, val cost: String, val spent: Boolean)`
+- `class AiAssistCorrection internal constructor(val replacements: List<AiAssistReplacement>, val rejected: Map<String, Int>, val receipt: AiAssistCorrectionReceipt? = null)`
+- `object AiAssistCorrect` — P-40. Il modello non può restituire un nuovo testo. Gli intervalli si riferiscono sempre all'originale.
+  - `fun prompt(request: AiAssistCorrectRequest): AiAssistPrompt`
+  - `fun validate(request: AiAssistCorrectRequest, output: String): AiAssistCorrection`
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistCorrectWire.kt`
+
+- `fun interface AiAssistCorrector` — Il servizio di chat scelto in PampAI. Chiedere JSON strutturato se disponibile. Una sola chiamata.
+  - `suspend fun correct(caller: AiAssistCaller, opId: String, prompt: AiAssistPrompt): AiAssistCorrectOutput`
+- `class AiAssistCorrectOutput(val json: String, val receipt: AiAssistCorrectionReceipt)`
+- `fun interface AiAssistCorrectionBudget` — Registro delle sole correzioni di PampAI, anche con la sola capacità correct.
+  - `fun status(packageName: String, key: String?): AiAssistBudgetStatus`
+- `class AiAssistCorrectHost(private val corrector: AiAssistCorrector, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO), private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) : AiAssistHostPart()` — P-40. Risposta sul canale della sola chiamata, senza cronologia.
+- `suspend fun AiAssistClient.correctTranscript(request: AiAssistCorrectRequest): AiAssistCorrection` — Solleva [AiAssistException] all'errore. Nessun secondo invio, neppure se si perde il canale.
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistDictation.kt`
 
@@ -428,6 +453,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val ActionUpdateApp`
   - `fun of(status: AiAssistStatus?, plan: AiAssistFilePlan?, language: String = FluidLanguage.current.tag, appName: String? = null): AiAssistEntry`
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistFileOffers.kt`
+
+- `class AiAssistAudioOffer internal constructor(val uri: String, val bytes: Long, val fingerprint: String, private val release: () -> Unit) : Closeable` — P-31b. Salvare jobKey prima della chiamata. Chiudere solo ad audioReleased o a lavoro annullato.
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistFileTypes.kt`
 
 - `object AiAssistFileTypes` — La matrice dei tipi della versione 1 (§ 5.2 della bozza): quali file hanno una forma testo, quali sono foto, quali sono della famiglia «testo» (che va **sempre** come testo in UTF-8), e il riconoscimento del tipo vero **dai primi byte**, che PampAI usa per non credere al tipo dichiarato.
@@ -527,7 +556,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun publishResult(packageName: String, need: String, kind: String, mime: String, file: java.io.File, mode: String = AiAssistResult.defaultMode(kind), ttlMillis: Long? = null, grantMillis: Long? = null, opId: String? = null, reservation: AiAssistResultReservation? = null): AiAssistResult` — R38 · P-31a e P-31c · **Pubblica un risultato solo se il sì c'e' ancora**: prepara [file] (lo sposta, ne calcola peso e impronta), scrive la riga dell'indice **fuori da ogni lucchetto** e poi, sotto il lucchetto delle revoche, ricontrolla il sì di [packageName] per [need] ([consentRefusal]) e il conto delle revoche prima di renderlo visibile (solo in memoria).
   - `fun consentRefusal(packageName: String, needs: Set<String>): AiAssistError?` — R38 · P-31c · Il controllo del sì per un lavoro di [packageName] che ha bisogno di [needs] (lo usano i pezzi prima di leggere qualunque cosa): `not_authorized` per un'app fuori tabella, bloccata, o senza l'ambito di un bisogno (un'app non allarga il consenso da sola); `consent_required` coi sì che mancano (l'app compresa la prima volta: un foglio solo); null se ci sono tutti.
   - `fun inFlight(packageName: String): Int` — Le domande in corso di [packageName]. R38 · P-31a: anche i lavori dei pezzi (una modifica, una trascrizione).
-  - `fun cancelAll()` — Ferma tutte le domande in corso (PampAI chiude, l'utente spegne l'assistenza).
+  - `fun cancelAll()` — Ferma tutte le domande in corso (PampAI chiude, l'utente spegne l'assistenza). Se l'elenco corrente conferma che la trascrizione è attiva e non c'è un saldo finale dubbio, il ponte chiude subito tutti i parziali anche se la lettura della riga fallisce. Un rollback già verificato vale solo per lo stesso tentativo e fino alla scrittura successiva.
   - `fun ownedChat(packageName: String, chatId: String?): AiAssistChatRecord?` — F9.13: la chat [chatId] se e' **pronta** e di [packageName], altrimenti null (anche per un'app bloccata: chi chiama controlla il blocco prima). La usano `assist_ask`, `assist_chat` e l'Activity di passaggio.
   - `fun sweepFiles(startup: Boolean = false)` — F9.13: toglie le copie scadute (30 giorni dopo l'ultima domanda), e all'avvio ([startup]) le chat in attesa e i temporanei rimasti. PampAI la chiama anche da un lavoro periodico: al piu' un giorno di ritardo.
 
@@ -674,6 +703,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ResultGone` — Il risultato non c'e' piu': il gettone e' scaduto, rilasciato, gia' letto (modo `once`), o non e' mai esistito. L'app lo richiede (un'immagine trovata si rifa'; una modifica o una trascrizione si rileggono dal loro stato).
     - `const val NoSpace` — Non c'e' spazio per un risultato nuovo: il telefono (con [maxBytes] i byte da liberare: «Libera 300 MB e riprova») o i tetti di PampAI per i risultati, pieni di modifiche e trascrizioni che non si tolgono mai da sole.
     - `const val QueueFull` — Le voci dei risultati dell'app sono tutte trascrizioni ancora vive: un lavoro nuovo aspetta che ne finisca una.
+    - `const val AudioTooLarge`
+    - `const val AudioChanged`
+    - `const val UriLost`
+    - `const val JobConflict`
+    - `const val BudgetInvalid`
+    - `const val PriceUnknownWithCap`
+    - `const val InvalidOutput`
+    - `const val Expired`
+    - `val TranscriptionCodes`
     - `const val ReasonResult` — R38 · P-31a · Il motivo di un [FileChanged] scoperto dall'app leggendo **un risultato di PampAI** (l'impronta o il peso non tornano), non mandando un file: le parole cambiano.
     - `val ResultCodes: Set<String>` — I codici dei risultati (R38, P-31a).
     - `const val ReasonSignatureMismatch` — R37 · PN-06 · Il motivo di un [NotInstalled] in una **build di sviluppo** dell'app: PampAI c'e' sul telefono ma ha una firma diversa da quella dell'app (e non e' una firma di sviluppo di [AiAssistClientConfig.devHostSigners]), quindi l'app non si fida e per lei «non c'e'».
@@ -853,6 +891,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `object AiAssistTexts` — Le parole degli errori dell'assistenza, in italiano e in inglese. Sono dell'engine e non di PampAI: l'ospite manda solo il codice ([AiAssistError.code]), cosi' nessun testo di un fornitore (che potrebbe portare una chiave) arriva all'app. Un'app che vuole parole sue le scrive a partire dal codice.
   - `fun message(error: AiAssistError, language: String = FluidLanguage.current.tag): String` — Le parole per [error] nella lingua [language]: `it` (anche `it-CH`) è l'italiano, **ogni altra lingua l'inglese** ([languageOf], F8.86). Di serie la lingua del processo ([FluidLanguage.current]), come il resto dell'engine (F8.53).
+  - `fun transcription(code: String, language: String = FluidLanguage.current.tag): String` — P-36a e P-40. Parole del ponte anche fuori da Android, nella lingua dell'app che ha chiesto.
   - `fun action(id: String, language: String = FluidLanguage.current.tag): String` — L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]).
   - `fun installHint(language: String = FluidLanguage.current.tag): String` — La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
   - `fun dictationPhase(phase: String?, language: String = FluidLanguage.current.tag): String?` — La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
@@ -884,6 +923,148 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun <C> guard(tool: AiTool<C>): AiTool<C>` — [tool] con la guardia: ricontrolla [admits] subito prima di girare, e se non passa risponde con un errore.
   - `companion object`
     - `const val RefusedText` — Cosa riceve il modello da uno strumento non ammesso.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribe.kt`
+
+- `object AiAssistTranscribe` — P-36a. Tutti i tempi dell'audio sono millisecondi, tutte le cifre micro-unità della valuta di PampAI.
+  - `const val MaxBytes`
+  - `const val MaxDurationMillis`
+  - `const val Lifetime`
+  - `const val ReceiptLifetime`
+  - `const val MaxWaiting`
+  - `val Formats`
+  - `val Timings`
+  - `fun cuts(durationMillis: Long, silences: List<Long>): List<Long>` — Punti di taglio per il preparatore. Gli estremi sono inclusi, i pezzi sono intervalli semiaperti.
+- `data class AiAssistTranscribeBudget(val key: String? = null, val label: String? = null, val maxMicros: Long? = null, val currency: String? = null, val onUnknownCharge: String = "stop")`
+- `data class AiAssistTranscribeUi(val choices: String = "pampai", val bell: Boolean = false)`
+  - `val answerIn: String get()`
+- `data class AiAssistTranscribeRequest(val jobId: String, val mime: String, val durationMillis: Long? = null, val language: String = "auto", val mode: String = "verbatim", val vocabulary: List<String> = emptyList(), val timestamps: String = "word", val onWordsQuota: String = "ask", val budget: AiAssistTranscribeBudget = AiAssistTranscribeBudget(), val ui: AiAssistTranscribeUi = AiAssistTranscribeUi(), val uiLanguage: String = dev.antigravity.fluidengine.foundation.FluidLan…)`
+- `data class AiAssistTranscribeService(val service: String, val model: String, val timing: String, val cost: String, val vocabulary: Boolean = false, val auto: Boolean = false, val microsPerMinute: Long? = null, val maxBytes: Long = 25_000_000, val billing: AiKeyBilling = AiKeyBilling.Unknown, val keyRevision: Long = 0, val minimumBillableMillis: Long = 0)` — Tariffa per minuto arrotondata per eccesso. null su un modello a pagamento indica prezzo sconosciuto.
+  - `fun copy(service: String = this.service, model: String = this.model, timing: String = this.timing, cost: String = this.cost, vocabulary: Boolean = this.vocabulary, auto: Boolean = this.auto, microsPerMinute: Long? = this.microsPerMinute, maxBytes: Long = this.maxBytes, billing: AiKeyBilling = this.billing, keyRevision: Long = this.keyRevision)` — **DEPRECATO: Firma precedente.**
+  - `fun copy(service: String = this.service, model: String = this.model, timing: String = this.timing, cost: String = this.cost, vocabulary: Boolean = this.vocabulary, auto: Boolean = this.auto, microsPerMinute: Long? = this.microsPerMinute, maxBytes: Long = this.maxBytes, billing: AiKeyBilling = this.billing)` — **DEPRECATO: Firma R38 precedente.**
+- `data class AiAssistTranscribeCapabilities(val services: List<AiAssistTranscribeService>, val currency: String, val freeOnly: Boolean = true, val ready: Boolean = true, val reason: String? = null, val running: Int = 0, val waiting: Int = 0)`
+  - `val where get()`
+  - `val maxPerApp get()`
+  - `val version get()`
+  - `val formats get()`
+  - `val maxBytes get()`
+  - `val maxDurationMillis get()`
+  - `val timestamps get()`
+- `data class AiAssistTranscriptionReceipt(val currency: String, val spentMicros: Long = 0, val reservedMicros: Long = 0, val uncertainMicros: Long = 0, val uncertainChunks: Int = 0, val skippedChunks: Int = 0, val chunks: Int = 0, val spent: Boolean = false, val cost: String = "free")`
+- `data class AiAssistTranscriptionStatus(val jobId: String, val state: String, val reason: String? = null, val position: Int? = null, val preparedMillis: Long = 0, val durationMillis: Long? = null, val chunksDone: Int = 0, val chunksTotal: Int = 0, val coveredMillis: Long = 0, val audioReleased: Boolean = false, val eligibleAt: Long? = null, val expiresAt: Long = 0, val choices: List<String> = emptyList(), val answerIn: String? = null, val confirmUri: String? = null, val fallback: String? = null, val receipt: AiAssistTranscriptionReceipt? = null, val result: AiAssistResultRef? = null, val resultGone: Boolean = false, val error: AiAssistError? = null, val expectedCurrency: String? = null, val decisionId: String? = null, val estimatedMicros: Long? = null)`
+  - `fun copy(jobId: String = this.jobId, state: String = this.state, reason: String? = this.reason, position: Int? = this.position, preparedMillis: Long = this.preparedMillis, durationMillis: Long? = this.durationMillis, chunksDone: Int = this.chunksDone, chunksTotal: Int = this.chunksTotal, coveredMillis: Long = this.coveredMillis, audioReleased: Boolean = this.audioReleased, eligibleAt: Long? = this.eligibleAt, expiresAt: Long = this.expiresAt, choices: List<String> = this.choices, answerIn: String? = this.answerIn, confirmUri: String? = this.confirmUri, fallback: String? = this.fallback, receipt: AiAssistTranscriptionReceipt? = this.receipt, result: AiAssistResultRef? = this.result, resultGone: Boolean = this.resultGone, error: AiAssistError? = this.error, expectedCurrency: String? = this.expectedCurrency)` — **DEPRECATO: Firma R38 precedente.**
+  - `val finished get()`
+  - `val needsChoice get()`
+  - `val action get()`
+  - `fun message(language: String = dev.antigravity.fluidengine.foundation.FluidLan…): String` — Usare questo testo anche per i rifiuti. La dettatura ha un limite diverso.
+  - `fun actionLabel(language: String = dev.antigravity.fluidengine.foundation.FluidLan…): String?`
+- `data class AiAssistTranscriptionSummary(val jobId: String, val state: String, val createdAt: Long, val expiresAt: Long)`
+- `data class AiAssistTranscriptionEstimate(val minMicros: Long?, val maxMicros: Long?, val unknown: Boolean, val currency: String, val service: String?)`
+- `data class AiAssistBudgetStatus(val spentMicros: Long, val capMicros: Long?, val currency: String)`
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribeClient.kt`
+
+- `suspend fun AiAssistClient.transcribe(context: Context, file: File, request: AiAssistTranscribeRequest, onEvent: ((String) -> Unit)? = null): AiAssistTranscriptionStatus` — L'URI nasce dopo la negoziazione. Se il trasporto si interrompe interrogare lo stato con lo stesso jobId.
+- `suspend fun AiAssistClient.transcribe(request: AiAssistTranscribeRequest, audio: AiAssistTranscribeAudio, onEvent: ((String) -> Unit)? = null): AiAssistTranscriptionStatus`
+- `suspend fun AiAssistClient.transcriptionStatus(jobId: String, partial: Boolean = false)`
+- `fun AiAssistClient.observeTranscription(jobId: String): Flow<AiAssistTranscriptionStatus>` — Il campanello è un invito a rileggere. Anche senza callback, dopo la morte di un processo, lo stato è durevole.
+- `suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null)` — **DEPRECATO: Firma R38 precedente.**
+- `suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null, decisionId: String? = null)` — Per una spesa incerta usare il decisionId della pausa mostrata, anche dopo un riavvio.
+- `suspend fun AiAssistClient.cancelTranscription(jobId: String)`
+- `suspend fun AiAssistClient.releaseTranscription(jobId: String)`
+- `suspend fun AiAssistClient.transcriptions(): List<AiAssistTranscriptionSummary>`
+- `suspend fun AiAssistClient.transcriptionEstimate(durationMillis: Long, timestamps: String = "word"): AiAssistTranscriptionEstimate`
+- `suspend fun AiAssistClient.budgetStatus(key: String? = null, kind: String = "transcribe"): AiAssistBudgetStatus`
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribeHost.kt`
+
+- `class AiAssistTranscriptionHost(private val jobs: AiAssistTranscribeJobs, private val cloud: AiAssistLongTranscriber, private val temps: AiAssistTranscribeTemps, private val events: AiAssistTranscribeEvents, private val clock: () -> Long = System::currentTimeMillis) : AiAssistHostPart()` — P-36a. Una istanza nel grafo di PampAI, anche quando lo avvia un lavoratore. Solo i passaggi tra stati sono serializzati sulla tabella. Codec e servizio girano fuori dal monitor. Ogni ritorno controlla ancora il lavoro e il tentativo prima di scrivere. Né la morte del cliente né una lettura dello stato inviano audio.
+  - `fun confirmPrice(packageName: String, jobId: String, approved: Boolean)` — Solo dal foglio di PampAI, mai da una scelta passata sul filo. Il sì riguarda i modelli mostrati.
+  - `fun confirmPrice(packageName: String, jobId: String, approved: Boolean, decisionId: String?)`
+  - `fun billingChanged(packageName: String, jobId: String)` — Dopo la scelta in Chiavi. Prima di spendere si rilegge comunque la chiave corrente.
+  - `fun raiseJobCap(packageName: String, jobId: String, maxMicros: Long, currency: String): Boolean` — Solo PampAI, dopo il sì nel foglio. La ripetizione del lavoro originale non cambia mai il tetto.
+  - `fun choose(packageName: String, jobId: String, choice: String)` — Scelte mostrate da PampAI. La vecchia firma non può autorizzare una ripetizione a pagamento.
+  - `fun choose(packageName: String, jobId: String, choice: String, decisionId: String?)`
+  - `fun sweep()` — Chiamare anche alla pulizia periodica di PampAI e al raggiungimento dell'ora di schermo acceso.
+  - `suspend fun runWorker(): Boolean` — Un giro di WorkManager, al massimo otto minuti. true se restano lavori per un altro giro.
+  - `suspend fun step(): Boolean` — Al massimo un checkpoint di preparazione o una richiesta. Le due corsie hanno ciascuna un posto.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribeJobs.kt`
+
+- `data class AiAssistTranscribeAudio(val uri: String, val bytes: Long, val fingerprint: String? = null)`
+- `fun AiAssistTranscribeAudio.open(context: Context, packageName: String): ParcelFileDescriptor` — Verifica il provider e l'impronta ad ogni riapertura, rinnovo compreso. Il preparatore chiude il descrittore.
+- `data class AiAssistTranscribePart(val startMillis: Long, val endMillis: Long, val bytes: Long, val fileKey: String = "", val sha256: String = "", val split: Boolean = false)` — Il taglio vero, senza sovrapposizione. La chiave del temporaneo è in [fileKey], mai nel protocollo.
+- `class AiAssistPreparedAudio(val fingerprint: String, val bytes: Long, val mime: String, val durationMillis: Long, val parts: List<AiAssistTranscribePart>, val complete: Boolean = true)` — Checkpoint cumulativo del preparatore. complete solo dopo l'ultimo file rinominato.
+- `interface AiAssistTranscribeTemps` — Adattatore del codec di PampAI, fuori dal filo di Binder. [prepare] riparte dalla fine di job.parts e produce intervalli contigui di almeno 60 secondi, salvo l'ultimo anche più breve. [split] può dividere ciascun intervallo originale una sola volta in due parti contigue. Il massimo stimato presuppone questi tagli, tariffe e minimi per richiesta invariati e nessuna ripetizione fatturata.
+  - `fun availableBytes(): Long`
+  - `suspend fun prepare(job: AiAssistTranscribeJob): AiAssistPreparedAudio`
+  - `fun split(job: AiAssistTranscribeJob, part: AiAssistTranscribePart): List<AiAssistTranscribePart>`
+  - `fun delete(job: AiAssistTranscribeJob, part: AiAssistTranscribePart?)` — null toglie l'intera cartella. Idempotente anche se un altro filo ha annullato la preparazione.
+  - `fun cleanOrphans(live: List<AiAssistTranscribeJob>)`
+- `data class AiAssistTranscribeAttempt(val attemptId: String, val packageName: String, val jobId: String, val index: Int, val part: AiAssistTranscribePart, val service: AiAssistTranscribeService, val reservedMicros: Long, val request: AiAssistTranscribeRequest, val dispatched: Boolean = false)`
+- `class AiAssistPiece(val text: String, val segments: List<AiAssistTimedSegment> = emptyList(), val language: String? = null, val chargedMicros: Long? = null, val languageSource: String = if (language == null) "unknown" else "service", val timing: String? = null)` — Risposta del servizio già normalizzata dal fornitore. I tempi sono relativi al pezzo.
+- `class AiAssistCloudFailure private constructor(val status: Int, val eligibleAt: Long?, val chargedMicros: Long?, val applicationStatus: Int?) : Exception()` — Il trasporto distingue il rifiuto senza costo, la risposta fatturata e l'esito economico ignoto. Per compatibilità il costruttore breve indica un rifiuto accertato per i soli stati elencati. Se il servizio non lo garantisce, usare [uncertain] anche in presenza di un codice HTTP.
+  - `val quotaLimited get()` — Il termine può arrivare indipendentemente da HTTP, dal codice applicativo e dal costo.
+  - `companion object`
+    - `fun refused(status: Int, eligibleAt: Long? = null)`
+    - `fun billed(status: Int, micros: Long): AiAssistCloudFailure`
+    - `fun uncertain(status: Int)`
+    - `fun response(httpStatus: Int, applicationStatus: Int?, chargedMicros: Long?, eligibleAt: Long?): AiAssistCloudFailure` — Esito attestato dall'adattatore. Costo assente significa esito economico incerto, zero richiede una prova.
+- `class AiAssistNotDispatched : Exception()` — Il trasporto attesta NOT_DISPATCHED per questo tentativo, anche se aveva già scritto il marcatore.
+- `interface AiAssistLongTranscriber`
+  - `fun capabilities(packageName: String): AiAssistTranscribeCapabilities`
+  - `fun budget(packageName: String, key: String?, kind: String): AiAssistBudgetStatus`
+  - `suspend fun transcribe(attempt: AiAssistTranscribeAttempt, onDispatch: () -> Unit): AiAssistPiece` — Una sola richiesta. Eseguire onDispatch dopo le ammissioni, immediatamente prima del primo byte, e fermarsi se lancia. Non usarlo come pre-ammissione. Per un diniego certo senza rete si usa AiAssistNotDispatched. Correlare attemptId al tentativo fisico e chiudere una sola prenotazione.
+  - `fun approved(packageName: String, service: AiAssistTranscribeService): Boolean` — Il sì permanente, per app e modello, letto da PampAI.
+  - `fun blockedBy(job: AiAssistTranscribeJob): String?`
+- `class AiAssistSpendQuote(val service: String, val model: String, val keyRevision: Long, val estimatedMicros: Long?, val currency: String)` — Solo per il foglio in PampAI. La revisione è un contatore opaco, mai il nome o il contenuto della chiave.
+- `data class AiAssistTranscribeControl(val decisionId: String? = null, val quotas: Map<String, AiAssistServiceQuota> = emptyMap(), val previousResults: Map<String, Long> = emptyMap(), val quote: AiAssistSpendQuote? = null, val waitRoute: String? = null, val consentRevision: Long = 0, val fallbackRoute: String? = null, val checkAt: Long? = null, val approvedCeilings: Map<String, Long> = emptyMap(), val waitTiming: String? = null)` — Salvare con la riga anche le scelte. [waitRoute] identifica il modello atteso, con revisione per la quota di una chiave o con suffisso @* per la sola precisione. [checkAt] è un orario di riesame indipendente da quel vincolo. Conservarlo durante la prenotazione anticipata di una revisione diversa e nelle due metà di un pezzo diviso.
+  - `fun copy(decisionId: String? = this.decisionId, quotas: Map<String, AiAssistServiceQuota> = this.quotas, previousResults: Map<String, Long> = this.previousResults, quote: AiAssistSpendQuote? = this.quote, waitRoute: String? = this.waitRoute)` — **DEPRECATO: Firma precedente.**
+- `data class AiAssistServiceQuota(val eligibleAt: Long?, val checkAt: Long, val failures: Int)` — [eligibleAt] è solo il termine del servizio. [checkAt] è interno, anche senza Retry-After.
+- `data class AiAssistTranscribeJob(val packageName: String, val jobId: String, val createdAt: Long, val request: AiAssistTranscribeRequest?, val audio: AiAssistTranscribeAudio?, val receipt: AiAssistTranscriptionReceipt, val state: String = "preparing", val reason: String? = null, val parts: List<AiAssistTranscribePart> = emptyList(), val chunks: List<AiAssistTranscriptionChunk> = emptyList(), val segments: List<AiAssistTimedSegment> = emptyList(), val language: String? = null, val languageSource: String = "unknown", val durationMillis: Long? = request?.durationMillis, val audioReleased: Boolean = false, val expiresAt: Long = createdAt + AiAssistTranscribe.Lifetime, val finishedAt: Long? = null, val attempt: AiAssistTranscribeAttempt? = null, val eligibleAt: Long? = null, val confirmModels: Set<String> = emptySet(), val approvedModels: Set<String> = emptySet(), val preferred: String? = null, val fallback: String? = null, val resumed: Boolean = false, val pauseScreenMillis: Long? = null, val notified: Boolean = false, val read: Boolean = false, val resultId: String? = null, val partialAt: Long? = null, val released: Boolean = false, val control: AiAssistTranscribeControl = AiAssistTranscribeControl())` — La riga completa del lavoro. Scriverla insieme ai pezzi in un'unica transazione, senza backup.
+  - `fun copy(packageName: String = this.packageName, jobId: String = this.jobId, createdAt: Long = this.createdAt, request: AiAssistTranscribeRequest? = this.request, audio: AiAssistTranscribeAudio? = this.audio, receipt: AiAssistTranscriptionReceipt = this.receipt, state: String = this.state, reason: String? = this.reason, parts: List<AiAssistTranscribePart> = this.parts, chunks: List<AiAssistTranscriptionChunk> = this.chunks, segments: List<AiAssistTimedSegment> = this.segments, language: String? = this.language, languageSource: String = this.languageSource, durationMillis: Long? = this.durationMillis, audioReleased: Boolean = this.audioReleased, expiresAt: Long = this.expiresAt, finishedAt: Long? = this.finishedAt, attempt: AiAssistTranscribeAttempt? = this.attempt, eligibleAt: Long? = this.eligibleAt, confirmModels: Set<String> = this.confirmModels, approvedModels: Set<String> = this.approvedModels, preferred: String? = this.preferred, fallback: String? = this.fallback, resumed: Boolean = this.resumed, pauseScreenMillis: Long? = this.pauseScreenMillis, notified: Boolean = this.notified, read: Boolean = this.read, resultId: String? = this.resultId, partialAt: Long? = this.partialAt, released: Boolean = this.released)` — **DEPRECATO: Firma R38 precedente.**
+  - `val finished get()`
+  - `val key get()`
+- `interface AiAssistTranscribeJobs` — PampAI usa Room. [put] è atomico con il registro delle spese. Un tentativo nuovo prenota, dispatched segna la partenza. Un saldo chiude il tentativo precedente. Verificare l'identità di quel tentativo e aggiornare riga, quota e spesa in un'unica transazione. Dopo un errore, [get] deve mostrare lo stato effettivo del commit o segnalare l'indisponibilità.
+  - `fun all(): List<AiAssistTranscribeJob>`
+  - `fun get(packageName: String, jobId: String): AiAssistTranscribeJob?`
+  - `fun put(job: AiAssistTranscribeJob, settlement: String? = null)`
+  - `fun remove(packageName: String, jobId: String)`
+- `interface AiAssistAtomicTranscribeJobs : AiAssistTranscribeJobs` — Contratto di PampAI per il tentativo. [reserve] salva riga e prenotazione nella medesima transazione. [AiAssistAdmission.Refused] certifica che non ha scritto nulla. Se il commit è incerto lancia, il ponte non invia e rilegge il checkpoint prima di riprendere.
+  - `fun reserve(job: AiAssistTranscribeJob): AiAssistAdmission`
+- `sealed interface AiAssistAdmission`
+  - `data object Committed : AiAssistAdmission`
+  - `class Refused(val reason: String) : AiAssistAdmission`
+- `class InMemoryAiAssistTranscribeJobs : AiAssistTranscribeJobs`
+- `interface AiAssistTranscribeEvents` — Collegamenti a WorkManager, al foglio e alle notifiche di PampAI. Non passano il titolo o il testo.
+  - `fun enqueue(packageName: String, jobId: String, atMillis: Long)` — Accodare lavoro unico KEEP. Il lavoratore chiama runWorker, anche dopo la morte del processo.
+  - `fun bell(packageName: String, jobId: String, state: String)`
+  - `fun notifyChoice(packageName: String, jobId: String)`
+  - `fun screenMillis(): Long` — Contatore cumulativo persistente del solo tempo di schermo acceso.
+  - `fun confirmUri(packageName: String, jobId: String): String`
+  - `companion object`
+    - `const val Action`
+    - `fun ring(context: Context, packageName: String, jobId: String, state: String)` — Permesso signature dichiarato una volta sola dall'ospite e richiesto dall'app che ascolta.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribeResult.kt`
+
+- `data class AiAssistTimedWord(val text: String, val startMillis: Long, val endMillis: Long, val confidence: Double? = null)`
+- `data class AiAssistTimedSegment(val startMillis: Long, val endMillis: Long, val text: String, val words: List<AiAssistTimedWord> = emptyList(), val noSpeechProb: Double? = null, val avgLogProb: Double? = null, val chunk: Int = 0)`
+- `data class AiAssistTranscriptionChunk(val index: Int, val startMillis: Long, val endMillis: Long, val status: String, val service: String? = null, val model: String? = null, val timing: String? = null, val text: String? = null)`
+- `class AiAssistTranscriptionResult(val jobId: String, val complete: Boolean, val durationMillis: Long, val language: String?, val languageSource: String, val chunks: List<AiAssistTranscriptionChunk>, val segments: List<AiAssistTimedSegment>)` — Il testo attestato non viene ricostruito dalle parole. I tempi sono assoluti, mai interpolati.
+  - `val languageDetected get()`
+  - `val timing`
+  - `val text`
+  - `val noSpeech`
+  - `fun json(): String`
+  - `companion object`
+    - `fun parse(json: String): AiAssistTranscriptionResult` — Una versione diversa, tempi errati o un contenuto incoerente non entrano nella trascrizione.
+- `suspend fun AiAssistResultReader.readTranscription(status: AiAssistTranscriptionStatus, directory: File): AiAssistTranscriptionResult` — Il lettore P-31a verifica proprietario, lunghezza e SHA-256 prima del parser.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribeWire.kt`
+
+- `val AiAssistStatus.transcription: AiAssistTranscribeCapabilities?`
+- `val AiAssistStatus.correctionAvailable: Boolean get()`
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistWriting.kt`
 

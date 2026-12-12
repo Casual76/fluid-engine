@@ -123,7 +123,7 @@ class AiAssistPolicy(
     const val ScopeImport = "import"
 
     // R38 · P-31c · Gli ambiti dei sì nuovi ([AiAssistConsentNeeds]). Sono tutti **fuori da [AllScopes]** e nella tabella
-    // di serie non li ha ancora nessuna app: li concedono, app per app, i pacchetti che portano la capacita' (P-32 la
+    // di serie valgono solo per le app indicate: li concedono, app per app, i pacchetti che portano la capacita' (P-32 la
     // modifica delle foto, P-35 immagini e web, P-36 la trascrizione, P-40 la correzione). Senza l'ambito il foglio del sì
     // non chiede quel bisogno: un'app non allarga il consenso da sola.
 
@@ -170,7 +170,7 @@ class AiAssistPolicy(
       // strumenti e la pagina, che restano in «Dalle app») passano come prima.
       Entry("dev.pampa.fluidweather", "Fluid Weather", Answering + ScopeChat),
       // R36 (PN-03): Pampa Notes manda ad Aria anche il file aperto (una nota, un allegato), col suo sì per i file.
-      Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes + ScopeFile),
+      Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes + ScopeFile + ScopeTranscribe + ScopeCorrect),
       // F8.123 (M-15 c): Mail manda ad Aria anche il file aperto (un allegato, una mail come `message/rfc822`).
       Entry(MailPackage, "Pampa Mail", AllScopes + ScopeFile),
       Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering + ScopeFile),

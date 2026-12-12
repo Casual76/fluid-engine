@@ -333,9 +333,26 @@ internal class AiAssistAttachmentRegistry(
 
 /**
  * Gli indirizzi dei file di **questo processo** (§ 2.1): l'app li crea con [offer] (lo fa `AiAssistClient.start`), il
- * provider [AiAssistAttachmentProvider] li serve. La tabella sta solo in memoria: se l'app muore, sparisce con lei.
+ * provider [AiAssistAttachmentProvider] li serve. La tabella delle pipe sta solo in memoria. Per un lavoro lungo
+ * [offerFile] usa invece il registro persistente P-31b, accessibile anche al riavvio.
  */
 object AiAssistAttachments {
+  /** P-31b. File stabile e rileggibile. Il permesso si rinnova ripetendo l'offerta con la stessa chiave. */
+  fun offerFile(context: Context, file: java.io.File, jobKey: String, readerPackage: String): AiAssistAudioOffer {
+    requireDeclared(context)
+    val config = AiAssistClientConfig()
+    val dev = AiAssistLocator.isDebuggable(context)
+    val probe = AiAssistLocator.systemProbe(context)
+    val locator = AiAssistLocator(config, dev, probe)
+    if (readerPackage !in locator.candidates() || !probe.sameSignature(readerPackage)) {
+      throw AiAssistAttachmentRefused(AiAssistError(AiAssistError.NotAuthorized))
+    }
+    return AiAssistFileOffers.of(context).offer(file, jobKey, readerPackage)
+  }
+
+  /** Anche dopo il riavvio di Notes, senza ricreare l'offerta né riaprire l'originale. */
+  fun releaseFile(context: Context, jobKey: String) = AiAssistFileOffers.of(context).release(jobKey)
+
   @Volatile private var registry: Pair<String, AiAssistAttachmentRegistry>? = null
 
   private val timers: ScheduledExecutorService by lazy {
@@ -423,7 +440,8 @@ object AiAssistAttachments {
  *     android:authorities="${applicationId}.ai.attach" android:exported="false" android:grantUriPermissions="true" />
  * ```
  *
- * Serve una sola lettura, in sola lettura, al solo uid di PampAI legato al gettone, su un tubo affidabile
+ * Per i gettoni `/j/` di P-31b apre il file in sola lettura e permette il salto e la riapertura.
+ * Per gli allegati e la dettatura serve una sola lettura, in sola lettura, al solo uid di PampAI legato al gettone, su un tubo affidabile
  * (`createReliablePipe`): un errore dalla parte dell'app arriva a chi legge (`checkError`). Non dice niente del file:
  * niente nome, niente tipo, niente query.
  */
@@ -433,6 +451,7 @@ open class AiAssistAttachmentProvider : ContentProvider() {
   final override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
     if (mode != "r") throw SecurityException("solo lettura")
     val ctx = context ?: throw FileNotFoundException()
+    if (uri.pathSegments.firstOrNull() == "j") return AiAssistFileOffers.of(ctx).open(uri.toString(), Binder.getCallingUid())
     val registry = AiAssistAttachments.registry(ctx)
     val token = registry.tokenOf(uri.toString()) ?: throw FileNotFoundException()
     return registry.open(token, Binder.getCallingUid()) { reliablePipe() }

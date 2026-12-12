@@ -131,7 +131,13 @@ abstract class AiAssistHostProvider : ContentProvider() {
   /** R38 · P-31a: un metodo della tabella, col canale di ritorno e il gettone se il pezzo apre un lavoro. */
   private fun extension(host: AiAssistHost, method: String, caller: AiAssistCaller, request: JsonObject?, callback: IBinder?, out: Bundle): JsonObject {
     val listener = callback?.let { BinderListener(it) }
-    return attach(host, dispatchExtension(method, host, caller, request, listener), listener, out)
+    val outcome = dispatchExtension(method, host, caller, request, listener)
+    // La correzione non ha una Session o una cronologia. Il riferimento forte resta al client
+    // fino al callback o alla chiusura della connessione, che scollega il destinatario di morte.
+    if (method == "correct_transcript" && outcome.response.string("type") == "started") {
+      out.putBinder(AiAssistProtocol.KEY_TOKEN, Binder())
+    }
+    return attach(host, outcome, listener, out)
   }
 
   /** Il gettone dell'ospite per l'app e la morte dell'app osservata (una domanda o una dettatura accettata). */
@@ -221,7 +227,7 @@ abstract class AiAssistHostProvider : ContentProvider() {
       importer: AiAssistChatImporter?,
     ): JsonObject = when (method) {
       AiAssistProtocol.METHOD_IMPORT -> host.importChats(verifiedPackage, raw, importer)
-      AiAssistProtocol.METHOD_NEGOTIATE -> host.negotiate(AiAssistProtocol.parse(raw), supportsImport = importer != null)
+      AiAssistProtocol.METHOD_NEGOTIATE -> host.negotiate(AiAssistProtocol.parse(raw), supportsImport = importer != null, verifiedPackage)
       else -> error("Metodo di importazione sconosciuto")
     }
 

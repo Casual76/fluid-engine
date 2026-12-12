@@ -291,6 +291,8 @@ class AiAssistResultRegistry(
   private val monotonic: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
   private val lock = Any()
+  internal val transcriptionLedger = AiAssistTranscribeLedger(directory)
+  internal val transcriptionSettlements = AiAssistSettlements(directory)
   private val entries = LinkedHashMap<String, Entry>()
 
   /** Le prenotazioni vive ([admit]), per identita'. */
@@ -331,7 +333,60 @@ class AiAssistResultRegistry(
 
   private class Revocation(val count: Long, val error: AiAssistError, val matches: (AiAssistResultRecord) -> Boolean)
 
+  // Le sole voci P-36 riprese dal disco attendono il confronto con la tabella dei lavori.
+  // Vale anche se il grafo ha già avviato sweep o se l'indice torna disponibile in ritardo.
+  private var transcriptOwners: MutableMap<String, Pair<String, String>>? = null
+  private val AiAssistResultRecord.managedTranscript get() =
+    kind == AiAssistResult.KindTranscript && need == AiAssistError.NeedsTranscribe && opId != null
+
+  private fun readable(entry: Entry): Boolean = !entry.pending && !entry.retiring &&
+    (!entry.record.managedTranscript || !transcriptionLedger.blocksReading(entry.record.packageName))
+
+  internal fun reconcileTranscripts(owners: Map<String, Pair<String, String>>) {
+    val gone = synchronized(lock) {
+      transcriptOwners = owners.toMutableMap()
+      entries.values.filter { it.record.managedTranscript }.mapNotNull { e ->
+        val r = e.record
+        if (owners[r.id] == (r.packageName to r.opId)) {
+          e.pending = false
+          null
+        } else e
+      }.onEach { removeLocked(it.record.id) }
+    }
+    gone.forEach { drop(it) }
+  }
+
+  /** I parziali sperimentali duravano sette giorni. Si rispetta il permesso residuo già concesso.
+   * L'id proviene dalla riga del parziale, mai dal solo jobId, che può avere già un definitivo. */
+  internal fun limitPartial(packageName: String, jobId: String, id: String, partialAt: Long) {
+    synchronized(lock) {
+      val e = entries[id] ?: return
+      val r = e.record
+      if (r.packageName != packageName || r.opId != jobId || r.kind != AiAssistResult.KindTranscript) return
+      val end = r.grantUntilMillis ?: (partialAt + limits.transcriptGrantMillis)
+      if (r.expiresAtMillis <= end) return
+      e.record = r.copy(expiresAtMillis = end)
+      armLocked(e)
+    }
+  }
+
+  internal fun forgetTranscript(packageName: String, jobId: String) = forgetTranscript(packageName, jobId, null)
+
+  /** Per un rilascio confermato in ritardo, limitare la pulizia agli ID della generazione del rilascio. */
+  internal fun forgetTranscript(packageName: String, jobId: String, ids: Set<String>?) {
+    val owner = packageName to jobId
+    synchronized(lock) {
+      transcriptOwners?.entries?.removeAll { it.value == owner && (ids == null || it.key in ids) }
+    }
+    removeWhere(null) {
+      it.kind == AiAssistResult.KindTranscript && it.packageName == packageName && it.opId == jobId &&
+        (ids == null || it.id in ids)
+    }
+  }
+
   internal class Entry(var record: AiAssistResultRecord, val file: File) {
+    var pending = false
+    var retiring = false
     var granted = false
     var grantUntil: Long? = record.grantUntilMillis
     /** La voce sta nell'indice durevole (falso: un risultato pagato consegnato solo in memoria). */
@@ -642,12 +697,12 @@ class AiAssistResultRegistry(
 
   /** Il risultato [id] di [packageName], se c'e' ancora; null per uno scaduto, rilasciato, letto (`once`) o d'altri. */
   fun get(packageName: String, id: String): AiAssistResult? = locked {
-    entries[id]?.takeIf { it.record.packageName == packageName }?.result()
+    entries[id]?.takeIf { readable(it) && it.record.packageName == packageName }?.result()
   }
 
   /** I risultati vivi del lavoro [opId] di [packageName] (una modifica, una trascrizione), per lo stato dopo una caduta. */
   fun forOp(packageName: String, opId: String): List<AiAssistResult> = locked {
-    entries.values.filter { it.record.packageName == packageName && it.record.opId == opId }.map { it.result() }
+    entries.values.filter { readable(it) && it.record.packageName == packageName && it.record.opId == opId }.map { it.result() }
   }
 
   /**
@@ -662,7 +717,7 @@ class AiAssistResultRegistry(
     var renewed: Entry? = null
     val out = synchronized(lock) {
       dropped += expiredLocked()
-      val e = entries[id]?.takeIf { it.record.packageName == packageName && it.record.mode != AiAssistResult.ModeOnce }
+      val e = entries[id]?.takeIf { readable(it) && it.record.packageName == packageName && it.record.mode != AiAssistResult.ModeOnce }
       when {
         e == null -> null
         uid != e.record.uid -> {
@@ -691,6 +746,8 @@ class AiAssistResultRegistry(
         (entries[id] === e).also { if (it && written) e.durable = true }
       }
       if (!alive && written) runCatching { index.remove(id) }
+      // La scrittura fuori lock può avere attraversato un no e un nuovo sì.
+      if (!alive || !synchronized(lock) { entries[id] === e && readable(e) }) return null
     }
     if (out != null) note("risultati: permesso rinnovato") else if (dropped.isNotEmpty()) note("risultati: app reinstallata o voce scaduta")
     return out
@@ -714,13 +771,39 @@ class AiAssistResultRegistry(
    * anche per un risultato che si stava pubblicando: non si vedra'.
    */
   fun revokeNeed(packageName: String, need: String) {
+    retire(beginRevocation(packageName, need))
+  }
+
+  /** In memoria, prima di scrivere il no. Le voci restano presenti fino a consentChanged
+   * (P-31a), ma sono già illeggibili anche se nel frattempo arriva un nuovo sì. */
+  internal fun beginRevocation(packageName: String, need: String): List<Entry> {
+    val all = need == AiAssistError.NeedsApp
     val covered = AiAssistConsentNeeds.covered(need)
     val kinds = AiAssistConsentNeeds.resultKinds(need)
-    synchronized(lock) { reservations.removeAll { it.packageName == packageName && it.need != null && it.need in covered } }
-    val gone = removeWhere(AiAssistError(AiAssistError.ConsentRequired, needs = setOf(need))) {
-      it.packageName == packageName && (it.need?.let { n -> n in covered } ?: (it.kind in kinds))
+    val error = if (all) AiAssistError(AiAssistError.NotAuthorized)
+      else AiAssistError(AiAssistError.ConsentRequired, needs = setOf(need))
+    return synchronized(lock) {
+      reservations.removeAll { it.packageName == packageName && (all || it.need != null && it.need in covered) }
+      if (all || AiAssistError.NeedsTranscribe in covered) {
+        transcriptOwners?.values?.removeAll { it.first == packageName }
+      }
+      val matches: (AiAssistResultRecord) -> Boolean = {
+        it.packageName == packageName && (all || (it.need?.let { n -> n in covered } ?: (it.kind in kinds)))
+      }
+      recordRevocationLocked(error, matches)
+      entries.values.filter { matches(it.record) }.onEach { it.retiring = true }
     }
-    if (gone > 0) note("risultati: revocati $gone")
+  }
+
+  /** Le parti possono aver già tolto la propria voce. Il ritiro tardivo non ripete mai
+   * la selezione per app o bisogno, che ora potrebbe includere ammissioni successive. */
+  internal fun retire(batch: List<Entry>) {
+    if (batch.isEmpty()) return
+    val gone = synchronized(lock) {
+      batch.mapNotNull { e -> if (entries[e.record.id] === e) removeLocked(e.record.id) else null }
+    }
+    gone.forEach { drop(it) }
+    if (gone.isNotEmpty()) note("risultati: revocati ${gone.size}")
   }
 
   /** Via i risultati dei tipi [kinds] di [packageName] (qualunque bisogno). */
@@ -732,9 +815,7 @@ class AiAssistResultRegistry(
 
   /** Il «no» all'app, o «Dimentica»: via tutti i suoi risultati, anche quelli pagati, e le sue prenotazioni. */
   fun revokeAll(packageName: String) {
-    synchronized(lock) { reservations.removeAll { it.packageName == packageName } }
-    val gone = removeWhere(AiAssistError(AiAssistError.NotAuthorized)) { it.packageName == packageName }
-    if (gone > 0) note("risultati: revocati $gone")
+    retire(beginRevocation(packageName, AiAssistError.NeedsApp))
   }
 
   /**
@@ -823,17 +904,26 @@ class AiAssistResultRegistry(
         // sistemata non si tocca: ci pensa chi la sta trattando.
         val live = synchronized(lock) { busyLocked(record, file) }
         if (!live) {
+          if (record.managedTranscript) runCatching { revoke(record.packageName, uriOf(record.id)) }
           runCatching { index.remove(record.id) }
           if (safe(file)) file.delete()
           removed++
         }
         continue
       }
+      var orphan: Entry? = null
       synchronized(lock) {
         if (!busyLocked(record, file) && file.isFile) {
+          val owners = transcriptOwners
+          if (record.managedTranscript && owners != null && owners[record.id] != (record.packageName to record.opId)) {
+            removing += record.id
+            orphan = Entry(record, file)
+            return@synchronized
+          }
           // Il permesso di Android regge la morte di PampAI ma non il riavvio del telefono: la voce lo crede vivo fino alla
           // sua scadenza, e se non c'e' piu' lo ferma il sistema prima di arrivare qui. Lo stato ne da' uno nuovo.
           val entry = Entry(record, file).apply {
+            pending = record.managedTranscript && owners == null
             granted = record.grantUntilMillis?.let { it > now } ?: true
             durable = true
           }
@@ -842,6 +932,7 @@ class AiAssistResultRegistry(
           restored++
         }
       }
+      orphan?.let { drop(it); removed++ }
     }
     synchronized(lock) { indexPending = false }
     val orphans = removeOrphans(durableToo = true)
@@ -888,7 +979,7 @@ class AiAssistResultRegistry(
     val opened: Entry = try {
       synchronized(lock) {
         dropped += expiredLocked()
-        val e = entries[token] ?: throw FileNotFoundException(AiAssistError.ResultGone)
+        val e = entries[token]?.takeIf(::readable) ?: throw FileNotFoundException(AiAssistError.ResultGone)
         if (e.record.uid != callingUid) throw SecurityException(AiAssistError.NotAuthorized)
         if (!e.granted || e.grantUntil?.let { it <= clock() } == true) throw SecurityException(AiAssistError.NotAuthorized)
         if (!e.file.isFile) {
@@ -921,7 +1012,7 @@ class AiAssistResultRegistry(
 
   /** Il risultato [token] visto da [callingUid] (il MIME per `getType`, il nome e il peso per `query`); null se non e' suo. */
   fun info(token: String, callingUid: Int): AiAssistResult? = locked {
-    entries[token]?.takeIf { it.record.uid == callingUid }?.result()
+    entries[token]?.takeIf { readable(it) && it.record.uid == callingUid }?.result()
   }
 
   // ── dentro ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -982,14 +1073,16 @@ class AiAssistResultRegistry(
     val dropped = ArrayList<Entry>()
     val gone = synchronized(lock) {
       dropped += expiredLocked()
-      if (revocation != null) {
-        revocationCount++
-        if (staging.isNotEmpty()) revocations += Revocation(revocationCount, revocation, predicate)
-      }
+      if (revocation != null) recordRevocationLocked(revocation, predicate)
       entries.values.filter { predicate(it.record) }.onEach { removeLocked(it.record.id) }
     }
     (dropped + gone).forEach { drop(it) }
     return gone.size
+  }
+
+  private fun recordRevocationLocked(error: AiAssistError, predicate: (AiAssistResultRecord) -> Boolean) {
+    revocationCount++
+    if (staging.isNotEmpty()) revocations += Revocation(revocationCount, error, predicate)
   }
 
   /** La riga [record] (col suo [file]) e' trattata da qualcuno: viva, in pubblicazione o tolta ma non ancora sistemata. */

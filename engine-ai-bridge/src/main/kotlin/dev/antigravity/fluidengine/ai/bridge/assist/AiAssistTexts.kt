@@ -77,6 +77,7 @@ object AiAssistTexts {
       AiAssistError.NoSpace -> error.maxBytes?.takeIf { it > 0 }?.let { b ->
         if (en) "Free up ${megabytes(b)} MB and try again" else "Libera ${megabytes(b)} MB e riprova"
       } ?: if (en) "There's no room left in PampAI for Aria's results: try again later" else "In PampAI non c'è più posto per i risultati di Aria: riprova più tardi"
+      in AiAssistError.TranscriptionCodes -> transcription(error.code, language)
       AiAssistError.QueueFull -> if (en) "Wait for another transcription to finish" else "Aspetta che finisca un'altra trascrizione"
       AiAssistError.FileExpired -> if (en) "The file is no longer in PampAI: send it again with your question" else "Il file non è più in PampAI: rimandalo con la domanda"
       AiAssistError.ChatNotFound -> if (en) "The conversation is no longer in PampAI" else "La conversazione non c'è più in PampAI"
@@ -85,7 +86,8 @@ object AiAssistTexts {
       AiAssistError.NoSpeech -> if (en) "Aria didn't hear any voice" else "Aria non ha sentito nessuna voce"
       AiAssistError.LanguageUnsupported -> if (en) "Aria can't transcribe this language with the service chosen in PampAI" else "Aria non sa trascrivere questa lingua con il servizio scelto in PampAI"
       AiAssistError.AudioUnsupported -> if (en) "Aria can't read this audio" else "Aria non può leggere questo audio"
-      AiAssistError.AudioTooLong -> if (en) "The dictation is too long for Aria (5 minutes at most)" else "La dettatura è troppo lunga per Aria (massimo 5 minuti)"
+      AiAssistError.AudioTooLong -> if (error.reason == AiAssistError.NeedsTranscribe) transcription(error.code, language)
+        else if (en) "The dictation is too long for Aria (5 minutes at most)" else "La dettatura è troppo lunga per Aria (massimo 5 minuti)"
       AiAssistError.AudioUnreadable -> if (en) "Aria couldn't receive the audio" else "Aria non è riuscita a ricevere l'audio"
       AiAssistError.NotReady -> error.reason?.takeIf { it.isNotBlank() }?.let { if (en) "Aria isn't ready: $it" else "Aria non è pronta: $it" }
         ?: if (en) "Aria isn't ready: open PampAI and add a key" else "Aria non è pronta: apri PampAI e aggiungi una chiave"
@@ -99,10 +101,60 @@ object AiAssistTexts {
     }
   }
 
+  /** P-36a e P-40. Parole del ponte anche fuori da Android, nella lingua dell'app che ha chiesto. */
+  fun transcription(code: String, language: String = FluidLanguage.current.tag): String {
+    val en = en(language)
+    return when (code) {
+      "queued" -> if (en) "Waiting to transcribe" else "In coda per la trascrizione"
+      "preparing" -> if (en) "Preparing the recording" else "Preparo la registrazione"
+      "transcribing" -> if (en) "Transcribing" else "Trascrivo"
+      "done" -> if (en) "Transcript ready" else "Trascrizione pronta"
+      "confirm_estimate" -> if (en) "Review the estimated cost in PampAI before transcribing"
+        else "Conferma la spesa stimata in PampAI prima di trascrivere"
+      "price_confirm" -> if (en) "The price is unknown. If you choose Don’t ask again, spending on this model will have no limit. You can change this in PampAI."
+        else "Il prezzo è sconosciuto. Se scegli «Non chiedere più», la spesa per questo modello non avrà un limite. Puoi cambiare questa scelta in PampAI."
+      "key_billing" -> if (en) "Check billing in PampAI. If you are unsure, the key counts as paid."
+        else "Controlla la fatturazione in PampAI. Con «Non lo so» la chiave conta a pagamento."
+      "uncertain_spend" -> if (en) "A part may have been charged. Retrying could cost you twice."
+        else "Un pezzo potrebbe essere già stato addebitato. Se riprovi potresti pagare due volte."
+      "charge_unresolved" -> if (en) "Check the possible charge for another recording first" else "Prima verifica il possibile addebito per un’altra registrazione"
+      "words_quota" -> if (en) "Word timing quota reached. Wait or continue without word timings?" else "Quota dei tempi per parola esaurita. Aspetti o continui senza i tempi?"
+      "waiting_quota" -> if (en) "Waiting for the service quota to reset" else "Aspetto che il servizio abbia di nuovo quota"
+      "waiting_network" -> if (en) "Waiting for a connection" else "Aspetto la connessione"
+      "budget" -> if (en) "Spending limit reached" else "Hai raggiunto il limite di spesa"
+      "budget_invalid" -> if (en) "Check the spending limit and currency" else "Controlla il limite di spesa e la valuta"
+      "price_unknown_with_cap" -> if (en) "Choose a service with a known price to stay within the limit" else "Per rispettare il limite scegli un servizio con prezzo noto"
+      "price_refused" -> if (en) "You declined the charge" else "Hai rifiutato la spesa"
+      "uri_lost" -> if (en) "Allow access to the recording again" else "Consenti di nuovo di leggere la registrazione"
+      "audio_changed" -> if (en) "The recording changed" else "La registrazione è cambiata"
+      "audio_too_large" -> if (en) "The recording exceeds 4 GiB" else "La registrazione supera i 4 GiB"
+      "audio_too_long" -> if (en) "The recording exceeds 24 hours" else "La registrazione supera le 24 ore"
+      "job_conflict" -> if (en) "This job belongs to another recording" else "Il lavoro riguarda un’altra registrazione"
+      "consent_revoked" -> if (en) "Transcription permission withdrawn" else "Permesso di trascrizione revocato"
+      "expired" -> if (en) "Time ran out. You can save the completed parts." else "Tempo scaduto. Puoi salvare i pezzi già trascritti."
+      "invalid_output" -> if (en) "Aria returned an unreadable correction" else "Non riesco a leggere la correzione di Aria"
+      "by_app", "cancelled" -> if (en) "Transcription cancelled" else "Trascrizione annullata"
+      "no_key" -> if (en) "Add a key in PampAI" else "Aggiungi una chiave in PampAI"
+      "free_only_blocked" -> if (en) "No free service available" else "Nessun servizio gratuito disponibile"
+      else -> message(AiAssistError(code), language)
+    }
+  }
+
   /** L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]). */
   fun action(id: String, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     return when (id) {
+      "consent" -> if (en) "Allow" else "Consenti"
+      "select_audio" -> if (en) "Choose a recording" else "Scegli una registrazione"
+      "select_language" -> if (en) "Choose a language" else "Scegli una lingua"
+      "save_partial" -> if (en) "Save completed parts" else "Salva i pezzi trascritti"
+      "choose" -> if (en) "Choose" else "Scegli"
+      "renew" -> if (en) "Allow access" else "Consenti la lettura"
+      "retry" -> if (en) "Retry (you might pay twice)" else "Riprova (potresti pagare due volte)"
+      "skip" -> if (en) "Skip this part" else "Salta il pezzo"
+      "continue_without_words" -> if (en) "Continue without word timings" else "Continua senza tempi per parola"
+      "wait" -> if (en) "Wait" else "Aspetta"
+      "other_service" -> if (en) "Use another service" else "Usa un altro servizio"
       AiAssistEntry.ActionInstall -> if (en) "Install PampAI" else "Installa PampAI"
       AiAssistEntry.ActionUpdate -> if (en) "Update PampAI" else "Aggiorna PampAI"
       else -> if (en) "Open PampAI" else "Apri PampAI"

@@ -1059,17 +1059,40 @@ class AiAssistClient internal constructor(
   /** F8.63: «PampAI va aggiornata» per il 5. */
   private fun needsHistory() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsHistory))
 
+  /** Trasporto delle capacità del 5. Mai ricreare o rimandare un lavoro dopo un errore del trasporto. */
+  internal suspend fun <T> withFeature(
+    feature: AiAssistFeature,
+    run: suspend (AiAssistHostInfo, AiAssistConnection) -> T,
+  ): T = withContext(io) {
+    val host = when (val located = locate()) {
+      is Located.Found -> located.host
+      is Located.Missing -> throw AiAssistException(located.error)
+    }
+    val connection = connector.open(host) ?: throw AiAssistException(AiAssistError(AiAssistError.NotInstalled))
+    try {
+      val negotiated = negotiateAgreement(connection)
+      if (negotiated is Negotiated.Refused) throw AiAssistException(negotiated.error)
+      if (!(negotiated as Negotiated.Agreed).agreement.has(feature)) {
+        if (feature.capability in negotiated.denied) throw AiAssistException(AiAssistError(AiAssistError.NotAuthorized))
+        throw AiAssistException(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(feature.needs)))
+      }
+      run(host, connection)
+    } finally { connection.close() }
+  }
+
   private fun needsUntrusted() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsUntrusted))
 
   private sealed interface Negotiated {
-    class Agreed(val agreement: AiAssistProtocol.Agreement) : Negotiated
+    class Agreed(val agreement: AiAssistProtocol.Agreement, val denied: List<String>) : Negotiated {
+      constructor(agreement: AiAssistProtocol.Agreement) : this(agreement, emptyList())
+    }
     class Refused(val error: AiAssistError) : Negotiated
   }
 
   /** La negoziazione `[5, 4, 3]` (R38: con le capacita' della tabella che conosce): cosa si e' concordato, o l'errore. */
   private fun negotiateAgreement(connection: AiAssistConnection): Negotiated =
     when (val reply = connection.call(AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.negotiationRequest(features))) {
-      is AiAssistReply.Ok -> AiAssistProtocol.agreement(reply.json, features)?.let { Negotiated.Agreed(it) } ?: Negotiated.Refused(AiAssistError(AiAssistError.NeedsUpdate))
+      is AiAssistReply.Ok -> AiAssistProtocol.agreement(reply.json, features)?.let { Negotiated.Agreed(it, runCatching { reply.json?.strings("denied").orEmpty() }.getOrDefault(emptyList())) } ?: Negotiated.Refused(AiAssistError(AiAssistError.NeedsUpdate))
       else -> Negotiated.Refused(reply.error())
     }
 

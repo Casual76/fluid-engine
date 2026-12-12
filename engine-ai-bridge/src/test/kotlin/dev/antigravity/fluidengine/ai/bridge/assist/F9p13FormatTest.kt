@@ -210,7 +210,7 @@ class F9p13FormatTest {
       "dev.pampa.archive", "dev.antigravity.classevivaexpressive", AiAssistPolicy.MailPackage, "dev.pampa.mycloudgallery",
       "dev.pampa.pampanotes",
     )
-    assertEquals(AiAssistPolicy.AllScopes + AiAssistPolicy.ScopeFile, AiAssistPolicy().entryFor("dev.pampa.pampanotes")!!.scopes)
+    assertEquals(AiAssistPolicy.AllScopes + AiAssistPolicy.ScopeFile + AiAssistPolicy.ScopeTranscribe + AiAssistPolicy.ScopeCorrect, AiAssistPolicy().entryFor("dev.pampa.pampanotes")!!.scopes)
     val actual = AiAssistPolicy.DEFAULT.values.filter { AiAssistPolicy.ScopeFile in it.scopes }.map { it.packageName }.toSet()
     assertEquals(withFile, actual)
   }

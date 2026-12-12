@@ -1,0 +1,17 @@
+// Solo per le prove incrociate. Lo snapshot di P8 viene estratto in build/p7t/eight con git archive.
+// Il classpath delle librerie rimane quello del worktree, senza sostituire engine-ai.
+settingsEvaluated { settings ->
+  settings.include(":crossP8")
+  settings.project(":crossP8").projectDir = new File(settings.rootDir, "build/p7t/eight/engine-ai")
+}
+allprojects { project ->
+  if (project.name == "engine-ai-bridge") {
+    pluginManager.withPlugin("com.android.library") {
+      project.android.sourceSets.test.java.srcDir(new File(project.projectDir, "src/crossTest/kotlin"))
+    }
+    tasks.withType(Test).configureEach {
+      dependsOn ":crossP8:compileDebugKotlin"
+      systemProperty "p7.root", rootDir.absolutePath
+    }
+  }
+}

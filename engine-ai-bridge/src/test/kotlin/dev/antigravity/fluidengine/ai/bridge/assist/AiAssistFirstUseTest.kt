@@ -128,7 +128,8 @@ class AiAssistFirstUseTest {
     // R38 · P-31a: i codici dei risultati. Si riprova solo quando un'altra trascrizione finisce; un risultato che non c'e' piu'
     // si richiede (non si rilegge), e lo spazio va liberato prima.
     val resultAgain = setOf(AiAssistError.QueueFull)
-    val resultNever = setOf(AiAssistError.ResultGone, AiAssistError.NoSpace)
+    val resultNever = setOf(AiAssistError.ResultGone, AiAssistError.NoSpace, "audio_too_large", "audio_changed", "uri_lost",
+      "job_conflict", "budget_invalid", "price_unknown_with_cap", "invalid_output", "expired")
     assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever)
     resultAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     resultNever.forEach { assertFalse(it, AiAssistError(it).retryable) }

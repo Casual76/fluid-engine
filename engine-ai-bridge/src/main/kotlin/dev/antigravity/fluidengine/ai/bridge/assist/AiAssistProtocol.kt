@@ -68,6 +68,8 @@ internal object AiAssistProtocol {
 
   /** F8.64 (K-01): la dettatura (`dictate`, `dictate_status`, `dictate_cancel`). Solo col 5. */
   const val CAP_DICTATE = "assist_dictate"
+  const val CAP_TRANSCRIBE = "assist_transcribe"
+  const val CAP_CORRECT = "assist_correct"
 
   /**
    * F8.123 (M-15): l'ospite capisce il campo `untrusted` (le domande non fidate) e l'evento `confirm`. In ogni protocollo
@@ -250,7 +252,7 @@ internal object AiAssistProtocol {
         if (history && version >= PROTOCOL_HISTORY) add(CAP_HISTORY)
         if (history && dictation && version >= PROTOCOL_HISTORY) add(CAP_DICTATE)
         // R38 · P-31a: la tabella delle capacita' nuove, solo col 5 e `assist_history`.
-        if (history && version >= PROTOCOL_HISTORY) features.forEach { add(it.capability) }
+        if (history && version >= PROTOCOL_HISTORY && CAP_HISTORY in requested) features.forEach { add(it.capability) }
       }
       val agreed = offered.intersect(requested)
       put("capabilities", buildJsonArray { agreed.forEach { add(JsonPrimitive(it)) } })
@@ -904,7 +906,9 @@ internal data class AiAssistFeature(
  * `assist_images` e `assist_web`, P-39 `assist_dictate_chunks`), senza toccare `negotiate` ne' [AiAssistProtocol.Agreement].
  */
 internal object AiAssistFeatures {
-  val Known: List<AiAssistFeature> = emptyList()
+  val Transcribe = AiAssistFeature(AiAssistProtocol.CAP_TRANSCRIBE, "transcribe", 1, setOf(1), AiAssistError.NeedsTranscribe, results = true)
+  val Correct = AiAssistFeature(AiAssistProtocol.CAP_CORRECT, "correct", 1, setOf(1), AiAssistError.NeedsCorrect)
+  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct)
 }
 
 /**

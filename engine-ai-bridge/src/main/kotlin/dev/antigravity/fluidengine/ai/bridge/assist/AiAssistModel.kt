@@ -460,7 +460,7 @@ data class AiAssistError(
       // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).
       NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong -> false
       // R38 · P-31a: un risultato che non c'e' piu' si richiede (non si rifa' la stessa lettura); lo spazio va liberato prima.
-      ResultGone, NoSpace -> false
+      ResultGone, NoSpace, in TranscriptionCodes -> false
       else -> true
     }
 
@@ -563,6 +563,16 @@ data class AiAssistError(
     /** Le voci dei risultati dell'app sono tutte trascrizioni ancora vive: un lavoro nuovo aspetta che ne finisca una. */
     const val QueueFull = "queue_full"
 
+    const val AudioTooLarge = "audio_too_large"
+    const val AudioChanged = "audio_changed"
+    const val UriLost = "uri_lost"
+    const val JobConflict = "job_conflict"
+    const val BudgetInvalid = "budget_invalid"
+    const val PriceUnknownWithCap = "price_unknown_with_cap"
+    const val InvalidOutput = "invalid_output"
+    const val Expired = "expired"
+    val TranscriptionCodes = setOf(AudioTooLarge, AudioChanged, UriLost, JobConflict, BudgetInvalid, PriceUnknownWithCap, InvalidOutput, Expired)
+
     /**
      * R38 · P-31a · Il motivo di un [FileChanged] scoperto dall'app leggendo **un risultato di PampAI** (l'impronta o il
      * peso non tornano), non mandando un file: le parole cambiano.
@@ -582,7 +592,7 @@ data class AiAssistError(
     const val ReasonSignatureMismatch = "signature_mismatch"
 
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fluid_assist_transcribe_foreground">PampAI trascrive per %1$s</string>
+  <string name="fluid_assist_transcribe_unknown_price">Il prezzo di %1$s su %2$s è sconosciuto. La registrazione dura %3$s.</string>
+  <string name="fluid_assist_transcribe_remember">Non chiedere più</string>
+  <string name="fluid_assist_transcribe_unlimited">%1$s potrà usare questo modello senza chiedere. La spesa non avrà un limite. Puoi cambiare questa scelta in PampAI.</string>
+  <string name="fluid_assist_transcribe_unresolved">Questo pezzo potrebbe essere già stato addebitato. Se riprovi potresti pagare due volte.</string>
+  <string name="fluid_assist_transcribe_confirm">Trascrivi</string>
+  <string name="fluid_assist_transcribe_cancel">Annulla</string>
+</resources>

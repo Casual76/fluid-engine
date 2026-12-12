@@ -73,8 +73,24 @@ interface AiAssistConsentStore {
   }
 }
 
+/** Il deposito esterno avanza la revisione nella stessa scrittura del diniego app/trascrizione e di Dimentica. */
+fun interface AiAssistTranscriptionRevisions {
+  fun transcriptionRevision(packageName: String): Long
+}
+
+internal fun AiAssistConsentStore.transcriptionRevisionOf(pkg: String): Long? = when (this) {
+  is InMemoryAiAssistConsentStore -> transcriptionRevision(pkg)
+  is SharedPreferencesAiAssistConsentStore -> transcriptionRevision(pkg)
+  is AiAssistTranscriptionRevisions -> transcriptionRevision(pkg)
+  else -> null
+}
+
 /** Il registro in memoria: per le prove e per un ospite che non deve ricordare. */
 class InMemoryAiAssistConsentStore : AiAssistConsentStore {
+  private val revisions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  internal fun transcriptionRevision(pkg: String): Long = revisions[pkg] ?: 0L
+  private fun revoked(pkg: String) { revisions.merge(pkg, 1L, Long::plus) }
+
   private val apps = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
   private val pages = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
   private val files = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
@@ -83,7 +99,10 @@ class InMemoryAiAssistConsentStore : AiAssistConsentStore {
   private val needs = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
 
   override fun appConsent(packageName: String): AiAssistConsentState = apps[packageName] ?: AiAssistConsentState.NotAsked
-  override fun setAppConsent(packageName: String, consent: AiAssistConsentState) { apps[packageName] = consent }
+  override fun setAppConsent(packageName: String, consent: AiAssistConsentState) {
+    if (consent != AiAssistConsentState.Allowed) revoked(packageName)
+    apps[packageName] = consent
+  }
   override fun pageConsent(packageName: String): AiAssistConsentState = pages[packageName] ?: AiAssistConsentState.NotAsked
   override fun setPageConsent(packageName: String, consent: AiAssistConsentState) { pages[packageName] = consent }
   override fun fileConsent(packageName: String): AiAssistConsentState = files[packageName] ?: AiAssistConsentState.NotAsked
@@ -100,11 +119,15 @@ class InMemoryAiAssistConsentStore : AiAssistConsentStore {
   override fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
     when {
       need in AiAssistConsentNeeds.Legacy -> super.setNeedConsent(packageName, need, consent)
-      supportsNeed(need) -> needs["$need|$packageName"] = consent
+      supportsNeed(need) -> {
+        if (need == AiAssistError.NeedsTranscribe && consent != AiAssistConsentState.Allowed) revoked(packageName)
+        needs["$need|$packageName"] = consent
+      }
     }
   }
 
   override fun forget(packageName: String) {
+    revoked(packageName)
     apps.remove(packageName); pages.remove(packageName); files.remove(packageName)
     needs.keys.removeAll { it.substringAfter('|') == packageName }
   }
@@ -114,13 +137,23 @@ class InMemoryAiAssistConsentStore : AiAssistConsentStore {
 
 /**
  * Il registro nelle `SharedPreferences` private dell'ospite (un file, [name]). Letture dalla copia in memoria, scritture
- * con `apply`. Un processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
+ * con `commit` per l'app e la trascrizione, `apply` per gli altri bisogni. Un processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
  */
 class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fluid-ai-assist-consents") : AiAssistConsentStore {
   private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
 
   override fun appConsent(packageName: String): AiAssistConsentState = AiAssistProtocol.consentOf(prefs.getString(APP + packageName, null))
-  override fun setAppConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(APP + packageName, AiAssistProtocol.consentId(consent)).apply() }
+  internal fun transcriptionRevision(pkg: String): Long = prefs.getLong(REVISION + pkg, 0L)
+
+  private fun persist(pkg: String, edit: SharedPreferences.Editor, revoke: Boolean) {
+    if (revoke) edit.putLong(REVISION + pkg, transcriptionRevision(pkg) + 1)
+    check(edit.commit()) { "Consenso non salvato" }
+  }
+
+  override fun setAppConsent(packageName: String, consent: AiAssistConsentState) = synchronized(this) {
+    persist(packageName, prefs.edit().putString(APP + packageName, AiAssistProtocol.consentId(consent)),
+      consent != AiAssistConsentState.Allowed)
+  }
   override fun pageConsent(packageName: String): AiAssistConsentState = AiAssistProtocol.consentOf(prefs.getString(PAGE + packageName, null))
   override fun setPageConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(PAGE + packageName, AiAssistProtocol.consentId(consent)).apply() }
   override fun fileConsent(packageName: String): AiAssistConsentState = AiAssistProtocol.consentOf(prefs.getString(FILE + packageName, null))
@@ -137,14 +170,18 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
   override fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
     when {
       need in AiAssistConsentNeeds.Legacy -> super.setNeedConsent(packageName, need, consent)
+      need == AiAssistError.NeedsTranscribe -> synchronized(this) {
+        persist(packageName, prefs.edit().putString(needKey(need, packageName), AiAssistProtocol.consentId(consent)),
+          consent != AiAssistConsentState.Allowed)
+      }
       supportsNeed(need) -> prefs.edit().putString(needKey(need, packageName), AiAssistProtocol.consentId(consent)).apply()
     }
   }
 
-  override fun forget(packageName: String) {
+  override fun forget(packageName: String) = synchronized(this) {
     val edit = prefs.edit().remove(APP + packageName).remove(PAGE + packageName).remove(FILE + packageName)
     prefs.all.keys.filter { it.startsWith(NEED) && it.substringAfter(NEED).substringAfter(':') == packageName }.forEach { edit.remove(it) }
-    edit.apply()
+    persist(packageName, edit, true)
   }
 
   override fun known(): Set<String> = prefs.all.keys.mapNotNull { key ->
@@ -160,6 +197,7 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
   private fun needKey(need: String, packageName: String) = "$NEED$need:$packageName"
 
   private companion object {
+    const val REVISION = "transcription-revision:"
     const val APP = "app:"
     const val PAGE = "page:"
     const val FILE = "file:"
@@ -497,10 +535,10 @@ class AiAssistConsent(private val host: AiAssistHost) {
     val entry = host.policy.entryFor(callingPackage) ?: return Step.Refused
     val requested = needs.filterTo(HashSet()) { it != AiAssistError.NeedsApp && AiAssistConsentNeeds.applies(entry, it) }
     val extended = AiAssistConsentNeeds.Extended.filter { it in requested }
-    val app = host.consents.appConsent(callingPackage)
+    val app = host.needConsent(callingPackage, AiAssistError.NeedsApp)
     val page = host.consents.pageConsent(callingPackage)
     val file = host.consents.fileConsent(callingPackage)
-    val states = extended.associateWith { host.consents.needConsent(callingPackage, it) }
+    val states = extended.associateWith { host.needConsent(callingPackage, it) }
     if (app == AiAssistConsentState.Denied) return Step.Decided(app, page, file, states)
     val askApp = app == AiAssistConsentState.NotAsked
     // Nella versione 1 la pagina non va insieme al file: una domanda col file non chiede la pagina.
@@ -540,17 +578,17 @@ class AiAssistConsent(private val host: AiAssistHost) {
     fun state(yes: Boolean) = if (yes) AiAssistConsentState.Allowed else AiAssistConsentState.Denied
     // R38 · P-31c: ogni sì si rilegge prima di scriverlo. Un foglio rimasto aperto (o due fogli insieme) non cambia una
     // scelta gia' fatta altrove: il «Non consentire» di un foglio vecchio non blocca l'app che intanto ha detto sì.
-    fun stillOpen(need: String) = host.consents.needConsent(pkg, need) == AiAssistConsentState.NotAsked
+    fun stillOpen(need: String) = host.needConsent(pkg, need) == AiAssistConsentState.NotAsked
     if (ask.askApp && stillOpen(AiAssistError.NeedsApp)) host.setAppConsent(pkg, state(AiAssistError.NeedsApp in allowed))
-    val appAllowed = host.consents.appConsent(pkg) == AiAssistConsentState.Allowed
+    val appAllowed = host.needConsent(pkg, AiAssistError.NeedsApp) == AiAssistConsentState.Allowed
     if (ask.askPage && appAllowed && stillOpen(AiAssistError.NeedsPage)) host.setPageConsent(pkg, state(AiAssistError.NeedsPage in allowed))
     if (ask.askFile && appAllowed && stillOpen(AiAssistError.NeedsFile)) host.setFileConsent(pkg, state(AiAssistError.NeedsFile in allowed))
     if (appAllowed) {
       ask.needs.filter { host.consents.supportsNeed(it) && stillOpen(it) }.forEach { host.setNeedConsent(pkg, it, state(it in allowed)) }
     }
     val asked = ask.requested + ask.needs
-    val needs = if (asked.isEmpty()) emptyMap() else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { host.consents.needConsent(pkg, it) }
-    return Step.Decided(host.consents.appConsent(pkg), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
+    val needs = if (asked.isEmpty()) emptyMap() else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { host.needConsent(pkg, it) }
+    return Step.Decided(host.needConsent(pkg, AiAssistError.NeedsApp), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
   }
 
   companion object {

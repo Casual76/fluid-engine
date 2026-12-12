@@ -82,7 +82,7 @@ class DistortionWavePresentedTest {
   )
 
   @Composable
-  private fun face(name: String, fluid: Boolean) {
+  private fun Face(name: String, fluid: Boolean) {
     val tap: () -> Unit = { actions += name }
     val hold: () -> Unit = { actions += "long$name" }
     Column(Modifier.fillMaxWidth().background(if (name == "A") Color.Green else Color.Blue)) {
@@ -136,7 +136,7 @@ class DistortionWavePresentedTest {
             ),
           ) {
             val m = if (direct) Modifier else Modifier.drawBehind { painted += size.height.toInt() }
-            FluidDistortionWave(wave, m.fillMaxWidth(), revealedContent = { face("B", fluid) }) { face("A", fluid) }
+            FluidDistortionWave(wave, m.fillMaxWidth(), revealedContent = { Face("B", fluid) }) { Face("A", fluid) }
           }
           Spacer(Modifier.fillMaxWidth().height(48.dp).background(Color.Magenta).testTag("next"))
         }

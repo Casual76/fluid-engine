@@ -112,7 +112,7 @@ class DistortionWaveAcceptedTest {
   @After fun disarm() { stop?.invoke() }
 
   @Composable
-  private fun face(name: String, fluid: Boolean) {
+  private fun Face(name: String, fluid: Boolean) {
     val source = remember { MutableInteractionSource() }
     LaunchedEffect(source) {
       source.interactions.collect { if (it is PressInteraction.Cancel) cancels += time }
@@ -160,7 +160,7 @@ class DistortionWaveAcceptedTest {
           ) {
             val m = Modifier.fillMaxWidth().onSizeChanged { height = it.height }
               .drawBehind { draws += size.height.toInt() to wave.progress }
-            FluidDistortionWave(wave, m, revealedContent = { face("B", fluid) }) { face("A", fluid) }
+            FluidDistortionWave(wave, m, revealedContent = { Face("B", fluid) }) { Face("A", fluid) }
           }
         }
       }

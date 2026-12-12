@@ -62,7 +62,7 @@ class DistortionWaveResizeTest {
   private var started = 0
 
   @Composable
-  private fun face(second: Boolean) {
+  private fun Face(second: Boolean) {
     remember { ++started }
     DisposableEffect(second) {
       live += second
@@ -90,8 +90,8 @@ class DistortionWaveResizeTest {
             FluidDistortionWave(
               state = wave,
               modifier = if (loose) Modifier else Modifier.fillMaxSize(),
-              revealedContent = { face(true) },
-            ) { face(false) }
+              revealedContent = { Face(true) },
+            ) { Face(false) }
           },
         ) { children, _ ->
           val (w, h) = bounds

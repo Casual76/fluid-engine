@@ -112,7 +112,7 @@ class DistortionWaveLookaheadTest {
   }
 
   @Composable
-  private fun control(name: String, size: Modifier) {
+  private fun Control(name: String, modifier: Modifier) {
     remember { ++created }
     DisposableEffect(Unit) { onDispose { disposed++ } }
     val color = when (name) {
@@ -121,20 +121,20 @@ class DistortionWaveLookaheadTest {
       else -> Color.Yellow
     }
     Box(
-      size.background(color).testTag(name).focusRequester(controls.getValue(name))
+      modifier.background(color).testTag(name).focusRequester(controls.getValue(name))
         .onFocusChanged { if (it.isFocused) focus.add(name) else focus.remove(name) }.focusable()
         .clickable(interactionSource = null, indication = null) { actions += name },
     )
   }
 
   @Composable
-  private fun scene(wrapping: Boolean) {
+  private fun Scene(wrapping: Boolean) {
     @Composable fun plate(name: String) {
-      control(name, if (wrapping) Modifier.width(if (wide) 2048.5.dp else 350.dp).height(240.dp) else Modifier.fillMaxSize())
+      Control(name, if (wrapping) Modifier.width(if (wide) 2048.5.dp else 350.dp).height(240.dp) else Modifier.fillMaxSize())
     }
     FluidDistortionWave(
       wave, (if (wrapping) Modifier else Modifier.fillMaxSize()).onSizeChanged { area = it },
-      revealedContent = { plate("B") }, overlay = { control("O", Modifier.size(20.dp)) },
+      revealedContent = { plate("B") }, overlay = { Control("O", Modifier.size(20.dp)) },
     ) { plate("A") }
   }
 
@@ -148,7 +148,7 @@ class DistortionWaveLookaheadTest {
         wave = rememberFluidDistortionWaveState()
         Layout(
           modifier = Modifier.size(220.dp).clipToBounds().testTag("host"),
-          content = { scene(wrapping) },
+          content = { Scene(wrapping) },
         ) { children, _ ->
           val length = if (isLookingAhead) predicted else current
           val limits = when {
@@ -270,13 +270,13 @@ class DistortionWaveLookaheadTest {
           ) {
             @Composable fun rows(name: String) {
               Column(Modifier.fillMaxWidth()) {
-                control(name, Modifier.fillMaxWidth().height(80.dp))
+                Control(name, Modifier.fillMaxWidth().height(80.dp))
                 if (details) repeat(3) { Spacer(Modifier.height(40.dp)) }
               }
             }
             FluidDistortionWave(
               wave, Modifier.fillMaxWidth().onSizeChanged { area = it },
-              revealedContent = { rows("B") }, overlay = { control("O", Modifier.size(20.dp)) },
+              revealedContent = { rows("B") }, overlay = { Control("O", Modifier.size(20.dp)) },
             ) { rows("A") }
           }
         }
@@ -307,7 +307,7 @@ class DistortionWaveLookaheadTest {
               this@LookaheadScope, modifier = Modifier.height(if (compact) 80.dp else 200.dp),
               boundsTransform = { _, _ -> tween(300) },
             ),
-          ) { scene(wrapping = false) }
+          ) { Scene(wrapping = false) }
           Spacer(Modifier.fillMaxWidth().height(40.dp).background(Color.Magenta))
         }
       }

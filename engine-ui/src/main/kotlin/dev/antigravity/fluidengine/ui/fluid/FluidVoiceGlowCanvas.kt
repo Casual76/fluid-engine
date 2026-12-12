@@ -13,6 +13,8 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withTranslation
 import dev.antigravity.fluidengine.ui.glass.field.VoiceGlowShader
 import kotlin.math.abs
 import kotlin.math.exp
@@ -138,38 +140,37 @@ internal class VoiceGlowCanvas {
 
   private fun rim(canvas: Canvas, f: VoiceGlowFrame, height: Float, radius: Float) {
     val strength = f.canvasStroke * f.opacity[3]
-    val ring = canvas.save()
-    box.inset(1f, 1f)
-    outline.rewind()
-    val inner = max(0f, radius - 1f)
-    outline.addRoundRect(box, inner, inner, Path.Direction.CW)
-    canvas.clipOutPath(outline)
-    for (i in 6 downTo 0) {
-      val k = i * 4
-      paint.shader = shades[i]
-      val d = (f.lobes[k] - f.beam[0]) / f.beam[2]
-      ellipse(canvas, f.lobes[k], height + 2f - f.lobes[k + 1], f.radii[k], f.radii[k + 1],
-        f.ink[k + 3] * strength * max(0f, 1f - abs(d)))
+    canvas.withSave {
+      box.inset(1f, 1f)
+      outline.rewind()
+      val inner = max(0f, radius - 1f)
+      outline.addRoundRect(box, inner, inner, Path.Direction.CW)
+      canvas.clipOutPath(outline)
+      for (i in 6 downTo 0) {
+        val k = i * 4
+        paint.shader = shades[i]
+        val d = (f.lobes[k] - f.beam[0]) / f.beam[2]
+        ellipse(canvas, f.lobes[k], height + 2f - f.lobes[k + 1], f.radii[k], f.radii[k + 1],
+          f.ink[k + 3] * strength * max(0f, 1f - abs(d)))
+      }
+      paint.shader = if (f.bloom[3] > 0f) highlight else shadow
+      ellipse(canvas, f.beam[0], height + 2f - f.beam[1], f.spot[0] * .7f, f.spot[1] * .7f,
+        strength * .46f)
+      if (f.hook[3] == 0f && f.bloom[3] > 0f) {
+        // Sulla capsula il riflesso puntuale è molto piccolo. La diffusione sul
+        // filo è più ampia e segue la maschera quando si raccoglie.
+        ellipse(canvas, f.beam[0], height - f.beam[1], f.beam[2], f.beam[3], strength * .65f * f.band[3])
+      }
     }
-    paint.shader = if (f.bloom[3] > 0f) highlight else shadow
-    ellipse(canvas, f.beam[0], height + 2f - f.beam[1], f.spot[0] * .7f, f.spot[1] * .7f,
-      strength * .46f)
-    if (f.hook[3] == 0f && f.bloom[3] > 0f) {
-      // Sulla capsula il riflesso puntuale è molto piccolo. La diffusione sul
-      // filo è più ampia e segue la maschera quando si raccoglie.
-      ellipse(canvas, f.beam[0], height - f.beam[1], f.beam[2], f.beam[3], strength * .65f * f.band[3])
-    }
-    canvas.restoreToCount(ring)
   }
 
   private fun ellipse(canvas: Canvas, x: Float, y: Float, rx: Float, ry: Float, alpha: Float) {
     if (rx <= 0f || ry <= 0f || alpha <= .002f) return
-    val save = canvas.save()
-    canvas.translate(x, y)
-    canvas.scale(rx, ry)
-    paint.alpha = byte(alpha)
-    canvas.drawCircle(0f, 0f, 1f, paint)
-    canvas.restoreToCount(save)
+    canvas.withTranslation(x, y) {
+      canvas.scale(rx, ry)
+      paint.alpha = byte(alpha)
+      canvas.drawCircle(0f, 0f, 1f, paint)
+    }
   }
 
   private val ramp = IntArray(49)
@@ -224,12 +225,11 @@ internal class VoiceGlowCanvas {
       val t = abs((x + next) * .5f - f.beam[0]) / f.beam[2]
       val fade = 1f - voiceEase((t - .64f) / .36f) * (1f - voiceEase(f.hook[0] / .08f))
       if (fade > 0f) {
-        val save = canvas.save()
-        canvas.translate(x, y)
-        canvas.skew(0f, (nextY - y) / (next - x))
-        paint.alpha = byte(f.opacity[3] * fade)
-        canvas.drawRect(0f, -half, next - x, half, paint)
-        canvas.restoreToCount(save)
+        canvas.withTranslation(x, y) {
+          canvas.skew(0f, (nextY - y) / (next - x))
+          paint.alpha = byte(f.opacity[3] * fade)
+          canvas.drawRect(0f, -half, next - x, half, paint)
+        }
       }
       x = next
       y = nextY

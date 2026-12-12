@@ -189,7 +189,6 @@ fun FluidDistortionWave(
   val firstInput = remember { WaveFaceInput(WavePart.First, viewport) }
   val secondInput = remember { WaveFaceInput(WavePart.Second, viewport) }
   WaveLayout(
-    viewport,
     modifier = modifier.fluidPressClip(shape).clip(shape).drawWithContent {
       drawContent()
       firstInput.drawn()
@@ -198,6 +197,7 @@ fun FluidDistortionWave(
       state.host = it
       state.locate()
     },
+    current = viewport,
   ) { constraints, confirmed ->
     // SubcomposeLayout prepara le facce in previsione e le riusa nel layout corrente.
     // La previsione osserva il ruolo effettivo, ma solo il layout corrente pubblica l'area
@@ -306,8 +306,8 @@ private class WaveViewport : RemeasurementModifier {
 @Suppress("DEPRECATION")
 @Composable
 private fun WaveLayout(
-  current: WaveViewport,
   modifier: Modifier,
+  current: WaveViewport,
   measure: SubcomposeMeasureScope.(Constraints, IntSize?) -> MeasureResult,
 ) {
   // Una passata non deve sovrascrivere l'ingombro o la sonda dell'altra.

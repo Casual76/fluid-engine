@@ -70,7 +70,7 @@ class DistortionWaveContentSizeTest {
   private var disposed = 0
 
   @Composable
-  private fun card(face: String) {
+  private fun Card(face: String) {
     Column(Modifier.fillMaxWidth().background(Color.White)) {
       BasicText("Concerto", Modifier.height(40.dp))
       if (expanded) repeat(3) { BasicText("Dettaglio $it", Modifier.height(40.dp)) }
@@ -89,8 +89,8 @@ class DistortionWaveContentSizeTest {
         Column(Modifier.width(300.dp)) {
           Spacer(Modifier.height(40.dp))
           FluidDistortionWave(
-            wave, Modifier.fillMaxWidth().onSizeChanged { area = it }, revealedContent = { card("B") },
-          ) { card("A") }
+            wave, Modifier.fillMaxWidth().onSizeChanged { area = it }, revealedContent = { Card("B") },
+          ) { Card("A") }
           Spacer(Modifier.fillMaxWidth().height(48.dp).background(Color.Magenta).testTag("next"))
         }
       }
@@ -158,7 +158,7 @@ class DistortionWaveContentSizeTest {
   }
 
   @Composable
-  private fun panel(name: String, vertical: Boolean) {
+  private fun Panel(name: String, vertical: Boolean) {
     remember { ++born }
     DisposableEffect(Unit) { onDispose { disposed++ } }
     val length = if (expanded) 2048.5.dp else 350.dp
@@ -176,8 +176,8 @@ class DistortionWaveContentSizeTest {
     ui.setContent {
       wave = rememberFluidDistortionWaveState()
       Box(Modifier.size(215.dp).clipToBounds().testTag("window").wrapContentSize(Alignment.TopStart, unbounded = true)) {
-        FluidDistortionWave(wave, Modifier.onSizeChanged { area = it }, revealedContent = { panel("B", vertical) }) {
-          panel("A", vertical)
+        FluidDistortionWave(wave, Modifier.onSizeChanged { area = it }, revealedContent = { Panel("B", vertical) }) {
+          Panel("A", vertical)
         }
       }
     }

@@ -71,7 +71,7 @@ class DistortionWaveTickTest {
   private val host get() = ui.onNodeWithTag("host")
 
   @Composable
-  private fun face(name: String, fluid: Boolean) {
+  private fun Face(name: String, fluid: Boolean) {
     remember { ++created }
     DisposableEffect(Unit) { onDispose { disposed++ } }
     SideEffect { commits++ }
@@ -104,8 +104,8 @@ class DistortionWaveTickTest {
           content = {
             FluidDistortionWave(
               wave, if (loose) Modifier else Modifier.fillMaxSize(),
-              revealedContent = { face("B", fluid) }, overlay = { face("O", fluid) },
-            ) { face("A", fluid) }
+              revealedContent = { Face("B", fluid) }, overlay = { Face("O", fluid) },
+            ) { Face("A", fluid) }
           },
         ) { children, _ ->
           val constraints = if (loose) Constraints(maxWidth = size.width, maxHeight = size.height)

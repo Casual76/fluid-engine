@@ -532,6 +532,13 @@ private fun SidebarBody(
         Column(
           Modifier.weight(1f).fillMaxWidth()
             .sidebarScrollCue(scroll, cueInk) { cue.value * fluidSidebarInk(motion.reveal()) }
+            .fluidListEdges(
+              abovePx = { if (scroll.maxValue == Int.MAX_VALUE) 0f else scroll.value.toFloat() },
+              belowPx = {
+                val max = scroll.maxValue
+                if (max == Int.MAX_VALUE) 0f else (max - scroll.value).toFloat()
+              },
+            )
             .verticalScroll(scroll),
         ) {
           Column(Modifier.fillMaxWidth().selectableGroup()) {
@@ -571,14 +578,14 @@ private fun SidebarBody(
 private fun Modifier.sidebarScrollCue(scroll: ScrollState, ink: Color, alpha: () -> Float): Modifier = drawWithContent {
   drawContent()
   val shown = alpha()
+  if (shown <= 0.01f) return@drawWithContent
   val thumb = sidebarScrollCueThumb(
     viewport = size.height,
     maxScroll = scroll.maxValue,
     scroll = scroll.value,
     inset = SidebarScrollCueInset.toPx(),
     minLength = SidebarScrollCueMinLength.toPx(),
-  )
-  if (shown <= 0.01f || thumb == null) return@drawWithContent
+  ) ?: return@drawWithContent
   val width = SidebarScrollCueWidth.toPx()
   val end = SidebarScrollCueEnd.toPx()
   val x = if (layoutDirection == LayoutDirection.Ltr) size.width - end - width else end

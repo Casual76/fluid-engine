@@ -982,7 +982,16 @@ visibili in una volta). L'elenco+dettaglio **affiancati** sono `FluidListDetailS
   la chrome eleggerebbe l'ultimo registrato in un momento qualsiasi; cosi' fra i davanti l'ultimo e' il dettaglio). I controller di navigazione stanno
   **fuori**, nella shell.
 - `FluidSidebar(backdrop, header, footer) { LazyListScope }`: chrome, quindi **di vetro** (ruolo `Floating`, `GlassDefaults.floatingTint`), `Margin` 12 dp dai bordi
-  e dentro gli inset di sistema; contenuto `LazyColumn` (cento voci scorrono, testa e piede stanno fermi). `FluidSidebarSection(title)` titola un gruppo (maiuscolo);
+  e dentro gli inset di sistema; contenuto `LazyColumn` (cento voci scorrono, testa e piede stanno fermi).
+  Solo dove la lista prosegue, le righe sfumano nel vetro in una fascia di 16 dp al massimo, come in
+  `FluidNavigationSidebar`. La fascia si ritira con gli ultimi pixel di scorrimento, anche quando la prima o l'ultima
+  voce è più bassa della fascia: la barra ricorda la loro misura dall'ultima volta che erano disposte.
+  Eccezione: `LazyListLayoutInfo` non espone la misura delle voci non disposte. Con una voce di capo più bassa di
+  circa 10 dp in coda, o 14 dp in testa, la profondità della fascia cambia quindi in un passo in tre casi: al primo
+  arrivo in fondo, se l'ultima voce non è mai stata disposta (salto di circa 10 dp meno la sua altezza); in testa dopo
+  un ripristino dello stato; in coda quando cambia il numero di voci davanti a un'ultima voce già misurata.
+  Un'ultima voce misurata bassa che cresce fuori vista accorcia la fascia in anticipo, e al rientro la fascia torna
+  piena in un passo. In tutti questi casi cambia solo la profondità della fascia, mai la sua presenza. Se tutto ci sta, le voci restano interamente visibili. `FluidSidebarSection(title)` titola un gruppo (maiuscolo);
   `FluidSidebarRow(label, selected, onClick, icon, tint, detail, badge, contextActions)` e' una riga da `RowHeight` 44 dp con piastrella d'icona, ruolo `Tab` e
   `selected` per TalkBack. La selezione e' **un velo dell'accento al 14%**, non una pillola di vetro: dentro una barra gia' di vetro un secondo vetro non si vede.
   Il nome della riga scelta e' **l'inchiostro delle altre righe** in SemiBold, non l'accento (F8.104, M-108 di Pampa Mail): sul vetro scuro sopra un contenuto
@@ -1132,7 +1141,9 @@ piu' grande non oltre il primo item visibile.
 - `FluidChromeMotionTest` (11): intensita' del vetro (zona morta e rampa), offset e assestamento della barra storica, **elezione del fondale davanti** (davanti non e' il nuovo; passa di mano a conferma; resta a gesto annullato; ripiego).
   `FluidChromeTransitionTest` (3): durante il movimento la chrome rifrange le due pagine.
 - `FluidColumnsTest` (6), `FluidGridColumnsTest` (3), `FluidReadingWidthTest` (5), `FluidListDetailLayoutTest` (5), `FluidPaneLayoutTest` (7): tutti **numeri puri** — colonne per larghezza e per scala del testo, muratura, margine di lettura, soglie dei pannelli, barra laterale che si sfila.
-  Nessun test compone `FluidPaneScaffold`, `FluidSidebar` o `FluidMasonry`. `FluidListDetailScaffold` lo compongono `F8p51NavigationTest` e, dalla F8.81, `F8p81NavigationSidebarTest` (sample): elenco largo e dettaglio accanto, il passaggio fotogramma per fotogramma con la barra laterale (il bordo del dettaglio su quello dell'elenco, la prima riga ferma, il dettaglio della sua misura d'arrivo), il movimento ridotto.
+  `SidebarEdgesTest` (sample) misura i bordi di `FluidSidebar` sui pixel durante lo scorrimento, a fondo lista e
+  quando la lista si accorcia, anche in RTL con la scala del carattere al 200% su testa e piede, e scorrendo di 1 px
+  alla volta con una prima voce di 4 dp e un'ultima di 2 dp. Nessun test compone `FluidPaneScaffold` o `FluidMasonry`. `FluidListDetailScaffold` lo compongono `F8p51NavigationTest` e, dalla F8.81, `F8p81NavigationSidebarTest` (sample): elenco largo e dettaglio accanto, il passaggio fotogramma per fotogramma con la barra laterale (il bordo del dettaglio su quello dell'elenco, la prima riga ferma, il dettaglio della sua misura d'arrivo), il movimento ridotto.
 - `FluidAmbientTest` (6): intensita' 0 = fondo piatto, sette toni sette colori, `urgent`, polarita' del fondo rispettata, lavata in scala, il motivo deprecato non cambia nessun colore (R5 C9). I pixel del fondale senza disegni, della card e della fascia senza figura e dei tasti a capsula li prova `C9FormeEFondaliTest` (galleria, Robolectric). `FluidFastScrollTest` (18, puri) e `MoreComponentsTest` (lista corta senza maniglia, target proprio, `minItems`).
   `FluidSectionIndexTest` (6) e, in Robolectric, `FluidMatrixTest`/`AllGlassTest`: tenere premuto apre il nastro, `GestureStart` senza `Tick`, il tick per tacca, la bolla.
 - `FluidHeadingSemanticsTest`: il titolo grande e' `heading()`.

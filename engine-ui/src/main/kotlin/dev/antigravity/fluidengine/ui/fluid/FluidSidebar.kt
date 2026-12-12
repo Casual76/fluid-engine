@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -198,8 +200,15 @@ fun FluidSidebar(
           content = header,
         )
       }
+      val scroll = rememberLazyListState()
+      // D1: le misure della prima e dell'ultima voce dall'ultima volta che erano disposte. Solo scritte nel disegno.
+      val ends = remember { intArrayOf(-1, -1, -1) }
       LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
+        state = scroll,
+        modifier = Modifier.weight(1f).fillMaxWidth().fluidListEdges(
+          abovePx = { scroll.sidebarDistanceToStart(ends) },
+          belowPx = { scroll.sidebarDistanceToEnd(ends) },
+        ),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
@@ -210,6 +219,51 @@ fun FluidSidebar(
       }
     }
   }
+}
+
+/**
+ * Lo scorrimento che resta verso l'inizio, in px, per la fascia della barra. Esatto anche quando la prima voce è
+ * appena uscita di vista: [ends]`[0]` ne tiene la misura dall'ultimo layout in cui era disposta. Più lontano vale
+ * infinito, cioè la fascia piena. Nessuna allocazione: si legge e si scrive l'array già creato.
+ */
+private fun LazyListState.sidebarDistanceToStart(ends: IntArray): Float {
+  val info = layoutInfo
+  val items = info.visibleItemsInfo
+  if (items.isNotEmpty() && items[0].index == 0) ends[0] = items[0].size
+  if (!canScrollBackward) return 0f
+  val offset = firstVisibleItemScrollOffset.toFloat()
+  return when {
+    firstVisibleItemIndex == 0 -> offset
+    // La posizione della voce 1 comincia dopo la voce 0 e la sua spaziatura, come nella misura della LazyColumn.
+    firstVisibleItemIndex == 1 && ends[0] >= 0 -> ends[0] + info.mainAxisItemSpacing + offset
+    else -> Float.POSITIVE_INFINITY
+  }
+}
+
+/**
+ * Lo scorrimento che resta verso la fine, come [bottomEdgeRemainingPx] di FluidScreen. Quando l'ultima voce non è
+ * ancora disposta ma lo era già stata ([ends]`[1]` è il suo indice, [ends]`[2]` la sua misura), si aggiunge alla
+ * penultima. Una voce mai disposta resta sconosciuta e vale infinito.
+ */
+private fun LazyListState.sidebarDistanceToEnd(ends: IntArray): Float {
+  val info = layoutInfo
+  val items = info.visibleItemsInfo
+  if (items.isEmpty()) return 0f
+  val last = items[items.size - 1]
+  val total = info.totalItemsCount
+  if (last.index == total - 1) {
+    ends[1] = last.index
+    ends[2] = last.size
+  }
+  if (!canScrollForward) return 0f
+  val known = last.index == total - 2 && ends[1] == total - 1
+  return bottomEdgeRemainingPx(
+    lastIndex = if (known) total - 1 else last.index,
+    totalItems = total,
+    lastEnd = last.offset + last.size + if (known) info.mainAxisItemSpacing + ends[2] else 0,
+    viewportEnd = info.viewportEndOffset,
+    afterContentPadding = info.afterContentPadding,
+  )
 }
 
 /**

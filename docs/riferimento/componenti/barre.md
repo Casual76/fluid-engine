@@ -1037,6 +1037,11 @@ FluidAdaptiveNavigation(
   un secondo dopo l'ultimo movimento (il `flashScrollIndicators` di UIKit). Se tutto ci sta non compare; col movimento
   ridotto compare e se ne va senza dissolvenza. E **la sezione scelta si porta in vista** quando la barra si apre e quando
   la scelta cambia (una sezione già in vista non sposta niente). L'inchiostro della riga scelta resta quello della F8.104.
+  **Il bordo della lista.** Se sotto ci sono altre voci, la parte della riga che esce dal basso sfuma nel vetro.
+  In alto accade lo stesso solo quando si può risalire. La fascia segue il bordo visibile della lista, fino a
+  16 dp e al massimo un quarto della sua altezza per lato. Si accorcia con i pixel che restano da scorrere e scompare al
+  rispettivo estremo, anche col movimento ridotto. Il ☰, «Scrivi» e la barretta restano fuori dalla sfumatura.
+  La prova sui pixel di «Cestino» è `SidebarEdgesTest` (sample), anche mentre la barra si riapre.
   **Solo con uno scorrimento vero** (M-148 di Pampa Mail, R37): la barra che si riapre da sola (l'app rimette
   `collapsed = false` chiudendo una mail accanto alla lista, o la finestra la vuole aperta) non fa il lampo d'apertura, e
   lo scorrimento che l'engine fa da sé per portare in vista la sezione scelta non accende la barretta. Fino alla R37, sul

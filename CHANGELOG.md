@@ -7,6 +7,16 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- **Cambia a vista · Barre laterali.** In `FluidNavigationSidebar` e `FluidSidebar` le righe che proseguono
+  oltre il bordo della lista sfumano nel vetro. La sfumatura si accorcia negli ultimi 16 dp di scorrimento
+  e sparisce al rispettivo estremo, anche con una prima o un'ultima voce bassa. Eccezione in `FluidSidebar`:
+  `LazyListLayoutInfo` non espone la misura delle voci non disposte. Una voce di capo più bassa di circa
+  10 dp (14 dp in testa) che la barra non ha ancora misurato, o ha misurato prima di un ripristino dello
+  stato o di un cambio del numero di voci davanti all'ultima, accorcia o allunga la fascia in un passo quando
+  entra. Un'ultima voce misurata bassa che cresce fuori vista accorcia la fascia in anticipo, e al rientro
+  la fascia torna piena in un passo. In questi casi cambia solo la profondità della fascia, mai la sua
+  presenza. Restano fermi i comandi e resta invariato il comportamento della barretta di scorrimento.
+  Nessuna modifica richiesta nelle app.
 - **Ciclo di vita del vetro.** Una richiesta di disegno arrivata dopo la disattivazione di
   `ReusableContentHost` poteva interrompere il disegno della finestra. Il fondale ora salta
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.

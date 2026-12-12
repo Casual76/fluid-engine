@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.InputMode
@@ -579,25 +581,47 @@ private fun Modifier.drawerFloor(ink: GlassInk, darkTheme: Boolean): Modifier = 
   }
 }
 
-/** Attenua solo il contenuto della lista, lasciando trasparire la superficie del pannello sotto. */
-private fun Modifier.fluidDrawerListEdges(listState: LazyListState): Modifier = drawWithCache {
-  val depth = minOf(16.dp.toPx(), size.height / 2f)
-  val top = Offset(0f, size.height - depth)
-  val strip = Size(size.width, depth)
-  val topMask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = depth)
-  val bottomMask = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = top.y, endY = size.height)
+/** Il cassetto mantiene la fascia piena finché si può scorrere in quella direzione. */
+private fun Modifier.fluidDrawerListEdges(listState: LazyListState): Modifier = fluidListEdges(
+  maxHeightFraction = 0.5f,
+  abovePx = { if (listState.canScrollBackward) Float.POSITIVE_INFINITY else 0f },
+  belowPx = { if (listState.canScrollForward) Float.POSITIVE_INFINITY else 0f },
+)
+
+/**
+ * Sul solo spazio visibile della lista, prima del modificatore che scorre. Un unico disegno isolato dal vetro
+ * e dai comandi fissi. La stessa maschera, accorciata verso il bordo negli ultimi pixel di corsa, vale ai due
+ * estremi. Nelle barre la metà centrale rimane leggibile anche con meno di una riga di spazio.
+ * Le distanze si leggono nel disegno, anche al primo layout e quando la lista si accorcia.
+ */
+internal inline fun Modifier.fluidListEdges(
+  maxHeightFraction: Float = 0.25f,
+  crossinline abovePx: () -> Float,
+  crossinline belowPx: () -> Float,
+): Modifier = drawWithCache {
+  val depth = minOf(16.dp.toPx(), size.height * maxHeightFraction)
+  val strip = Size(size.width, 1f)
+  val mask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = 1f)
   val bounds = Rect(Offset.Zero, size)
   val paint = Paint()
   onDrawWithContent {
-    val fadesTop = listState.canScrollBackward
-    val fadesBottom = listState.canScrollForward
-    if ((!fadesTop && !fadesBottom) || depth <= 0f) {
+    val above = minOf(depth, abovePx())
+    val below = minOf(depth, belowPx())
+    if ((above <= 0f && below <= 0f) || size.width <= 0f) {
       drawContent()
     } else {
       drawContext.canvas.withSaveLayer(bounds, paint) {
         this@onDrawWithContent.drawContent()
-        if (fadesTop) drawRect(topMask, size = strip, blendMode = BlendMode.DstIn)
-        if (fadesBottom) drawRect(bottomMask, topLeft = top, size = strip, blendMode = BlendMode.DstIn)
+        if (above > 0f) scale(1f, above, pivot = Offset.Zero) {
+          drawRect(mask, size = strip, blendMode = BlendMode.DstIn)
+        }
+        if (below > 0f) {
+          translate(top = size.height) {
+            scale(1f, -below, pivot = Offset.Zero) {
+              drawRect(mask, size = strip, blendMode = BlendMode.DstIn)
+            }
+          }
+        }
       }
     }
   }

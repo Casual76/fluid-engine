@@ -67,6 +67,9 @@ class R38P66StatusTest {
     val base = ink()
     assertTrue("Testo iniziale", base > 0)
     phrase = "Cerco le informazioni nella pagina…"
+    // La scrittura arriva al Recomposer prima del primo fotogramma, come in exercise: senza, il fotogramma 0 la vede solo
+    // se qualcosa svuota il looper prima (diagnosi G2, p66/confronto-dinamico.md).
+    androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
     repeat(18) {
       compose.mainClock.advanceTimeByFrame()
       assertTrue("Fotogramma $it", ink() > base / 5)

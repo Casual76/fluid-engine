@@ -22,6 +22,8 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -47,6 +49,7 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -66,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutId
@@ -96,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidGlassTouchShape
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsState
 import dev.antigravity.fluidengine.ui.fluidphysics.PhysicsPlaneFusion
 import dev.antigravity.fluidengine.ui.fluidphysics.PhysicsPlaneFusionDefault
@@ -110,6 +115,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.physicsPlaneNeckMs
 import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidPhysicsState
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassLayerProbe
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdropTouchClip
 import dev.antigravity.fluidengine.ui.glass.backdrop.internal.recordLayer
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
@@ -301,6 +307,42 @@ internal fun Modifier.fluidGlassContentKey(key: Any?): Modifier =
   if (key == null) this else this then FluidGlassContentKeyElement(key)
 
 /**
+ * Sul modificatore di [FluidGlassContainer], riserva al vetro i tocchi sui punti privi di comandi.
+ * Vale solo per le superfici disegnate dal contenitore. Il contenuto interattivo resta davanti.
+ *
+ * Il primo contatto usa il contorno corrente nelle coordinate locali di ciascuna superficie,
+ * con le sue trasformazioni, anche in viaggio. Fra due lastre aderisce anche al raccordo
+ * del materiale attivo finché è visibile. Se il ripiego ritaglia le lastre, il varco
+ * torna libero dal primo nuovo contatto. Spazi vuoti e ombre lasciano il tocco alla pagina.
+ * La scelta vale per tutto il gesto, anche se il vetro si ritira o [enabled] cambia dopo il contatto.
+ * Senza questo modificatore, o con [enabled] falso, valgono i soli bersagli del contenuto.
+ */
+fun Modifier.fluidGlassTouchShield(enabled: Boolean = true): Modifier =
+  if (enabled) this then GlassTouchShield else this
+
+private object GlassTouchShield : Modifier.Element
+
+// Ultimo nella catena della superficie vuota, dietro al contenuto. Solo il bersaglio
+// riceve il ritaglio, il disegno del vetro e della sua ombra resta a monte.
+private fun Modifier.holdGlassTouch(): Modifier = pointerInput(Unit) {
+  awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
+}
+
+@Composable
+private fun glassFieldTouchShield(physics: FluidPhysicsState): Modifier {
+  // Solo Full affida la fusione allo shader e ha sempre un drawBackdrop proprio.
+  if (!physics.maskInShader) return Modifier.graphicsLayer {
+    shape = physics.ensurePlan().clipShape
+    clip = true
+  }.holdGlassTouch()
+  val touch = remember(physics) { FluidGlassTouchShape() }
+  val liquid = physics.liquidBody
+  return Modifier.backdropTouchClip { outlineOnly ->
+    touch.resolve(physics.ensurePlan(), liquid, maskInShader = !outlineOnly)
+  }.holdGlassTouch()
+}
+
+/**
  * Il contenitore del piano flottante: `GlassEffectContainer(spacing:)` di SwiftUI.
  *
  * Dentro, ogni [fluidGlass] (e ogni `glassControlSurface` dell'engine, i tasti di vetro compresi) è un **pezzo**: il
@@ -471,7 +513,7 @@ fun FluidGlassContainer(
           LocalGlassAdaptiveHost provides if (probes) adaptive else outerHost,
           LocalGlassSharedHost provides if (probes) shared else outerShared,
         ) {
-          if (renders) FluidGlassFields(state, backdrop)
+          if (renders) FluidGlassFields(state, backdrop, modifier.any { it === GlassTouchShield })
         }
         if (renders) {
           val painter = remember { FingerGlowPainter() }
@@ -4195,7 +4237,7 @@ private fun FluidGlassAnimation.planeMotion(joinStill: Boolean): GlassPlaneMotio
  * il suo vetro di riposo dall'inizio alla fine (F3.8a, [FluidGlassStage.resting]).
  */
 @Composable
-private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBackdropState) {
+private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBackdropState, shield: Boolean) {
   GlassFrameDiagnostics.event("fieldsCompose", state)
   val stage = state.stage
   // M-147: prima del primo riposo, il vetro di nascita dei pezzi già composti (un pezzo, una lastra, chiave il pezzo: la
@@ -4210,13 +4252,13 @@ private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBac
         val restKey = field.key
         onDispose { state.composedRest.remove(restKey) }
       }
-      FluidGlassRestSurface(field, carries = stage == null || field.key in stage.resting,
+      FluidGlassRestSurface(field, carries = stage == null || field.key in stage.resting, shield = shield,
         backdrop = if (field.followsContainer) backdrop else field.look.backdrop)
     }
   }
   if (stage != null) {
     for (field in stage.fields) {
-      key(field.index) { FluidGlassStageSurface(state, field, if (field.followsContainer) backdrop else field.look.backdrop) }
+      key(field.index) { FluidGlassStageSurface(state, field, if (field.followsContainer) backdrop else field.look.backdrop, shield) }
     }
   }
 }
@@ -4226,7 +4268,7 @@ private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBac
  * [backdrop] è ciò che rifrange: quello del contenitore adesso per i pezzi che lo seguono (M3), il loro altrimenti.
  */
 @Composable
-private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean, backdrop: GlassBackdropState) {
+private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean, backdrop: GlassBackdropState, shield: Boolean) {
   val carrying by rememberUpdatedState(carries)
   val look = field.look
   val gate = Modifier
@@ -4272,7 +4314,7 @@ private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean, 
         gel = look.pressGeometry,
         ink = null,
         variant = look.variant,
-      ),
+      ).then(if (shield && carries) Modifier.clip(shape).holdGlassTouch() else Modifier),
     )
   } else {
     // Più pezzi: una cattura sola per tutto il grappolo, ogni pezzo una lastra del campo: separate del tutto se sono
@@ -4295,7 +4337,7 @@ private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean, 
       }
     }
     val pressed = remember(current, plane) { derivedStateOf { current.value !== plane } }
-    FluidGlassRestPlane(gate, current, field, remember(pressed) { { pressed.value } }, backdrop)
+    FluidGlassRestPlane(gate, current, field, remember(pressed) { { pressed.value } }, backdrop, shield && carries)
   }
 }
 
@@ -4307,6 +4349,7 @@ private fun FluidGlassRestPlane(
   field: FluidGlassRestField,
   fieldPressed: () -> Boolean,
   backdrop: GlassBackdropState,
+  shield: Boolean,
 ) {
   val fieldPhysics = rememberFluidPhysicsState(remember { current.value.form() })
   field.physics = fieldPhysics
@@ -4332,7 +4375,7 @@ private fun FluidGlassRestPlane(
       ink = ink,
       variant = look.variant,
       fieldPressed = fieldPressed,
-    ),
+    ).then(if (shield) glassFieldTouchShield(physics) else Modifier),
   )
 }
 
@@ -4342,7 +4385,7 @@ private fun FluidGlassRestPlane(
  * (M3).
  */
 @Composable
-private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: FluidGlassStageField, backdrop: GlassBackdropState) {
+private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: FluidGlassStageField, backdrop: GlassBackdropState, shield: Boolean) {
   val look = field.look
   val stagePhysics = rememberFluidPhysicsState(FluidForm.Slab(Rect(0f, 0f, 1f, 1f)))
   // Guidata subito al fotogramma di adesso: il suo primo disegno è già quello giusto.
@@ -4373,7 +4416,7 @@ private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: Fluid
         variant = look.variant,
         // Il carattere del viaggio e la luce del dito (F3.10), col margine della cattura del carattere al colmo.
         planeJourney = true,
-      ),
+      ).then(if (shield) glassFieldTouchShield(physics) else Modifier),
   )
 }
 

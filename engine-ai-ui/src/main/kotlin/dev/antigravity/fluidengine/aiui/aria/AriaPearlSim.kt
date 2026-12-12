@@ -80,6 +80,10 @@ internal class AriaPearlSim(
   var state: FluidAriaState = state
     private set
 
+  /** Tre gocce in fila, ferme finché l'app non fa partire la domanda. */
+  var queued: Boolean = false
+    private set
+
   /** La taglia: cambiarla cambia solo i bersagli, e i pezzi ci arrivano fusi come in ogni altro passaggio. */
   var size: AriaPearlSize = size
 
@@ -221,8 +225,9 @@ internal class AriaPearlSim(
   val cueing: Boolean get() = cueSince < CueSeconds
 
   /** Cambia lo stato: i bersagli sono quelli nuovi dal prossimo passo. Lo stesso stato non fa niente. */
-  fun set(next: FluidAriaState) {
-    if (next == state) return
+  fun set(next: FluidAriaState, queued: Boolean = false) {
+    if (next == state && this.queued == queued) return
+    this.queued = queued
     if (next == FluidAriaState.Done) remember()
     state = next
     sinceChange = 0f
@@ -415,7 +420,8 @@ internal class AriaPearlSim(
   }
 
   private fun movesByItself(): Boolean = when (state) {
-    FluidAriaState.Listening, FluidAriaState.Thinking, FluidAriaState.UsingTools, FluidAriaState.Answering -> true
+    FluidAriaState.Listening, FluidAriaState.Thinking, FluidAriaState.Answering -> true
+    FluidAriaState.UsingTools -> !queued
     FluidAriaState.Idle -> breathing || idleGesturePhase() > 0f || cueing
     // Finito: l'arrivo, poi (da grande) il respiro; da media e da piccola solo il segnale che torna ogni tanto.
     FluidAriaState.Done -> doneBreathing || sinceChange < doneOut() + DoneFirstSignal || doneSignal() >= 0f
@@ -522,7 +528,11 @@ internal class AriaPearlSim(
       FluidAriaState.Idle -> idle(t, small, moving)
       FluidAriaState.Listening -> listening(voice, small)
       FluidAriaState.Thinking -> thinking(t, tt, small)
-      FluidAriaState.UsingTools -> usingTools(tt, small)
+      FluidAriaState.UsingTools -> if (queued) {
+        circle(0, -0.56f, 0f, 0.22f)
+        circle(1, 0f, 0f, 0.22f)
+        circle(2, 0.56f, 0f, 0.22f)
+      } else usingTools(tt, small)
       FluidAriaState.Answering -> answering(tt, small)
       FluidAriaState.Done -> done(t, since, small, moving)
       FluidAriaState.Error -> failed(since, small, moving)

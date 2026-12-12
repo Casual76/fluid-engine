@@ -234,6 +234,10 @@ interface FluidComposerHalo {
  *   «Invia» ([FluidSearchTrailing.Send]).
  * @property voiceLine la riga della voce, **al posto del testo**, finché c'è: l'app la dà solo mentre ascolta. Il testo
  *   esce sfocato e la riga entra sfocata (R7), poi il contrario.
+ * @property beforeTrailing comando indipendente da 48 dp prima del tasto finale. A riposo la bozza mostra
+ *   una riga. Quando manca lo spazio, il tasto dei comandi apre una fila temporanea nel vetro con [leading]
+ *   e questo slot. In lente o a campo nascosto il comando non viene composto.
+ *   Per esempio un `FluidCapsuleAction` con `size = FluidSearchFieldDefaults.ActionSize`.
  * @property halo ciò che si disegna attorno al vetro ([FluidComposerHalo]): l'alone del composer dell'assistente.
  */
 @Immutable
@@ -243,7 +247,22 @@ data class FluidComposerSlots(
   val trailing: FluidSearchTrailing? = null,
   val voiceLine: (@Composable () -> Unit)? = null,
   val halo: FluidComposerHalo? = null,
-)
+  val beforeTrailing: (@Composable () -> Unit)? = null,
+) {
+  // Le firme con e senza maschera dei default. I primi cinque componentN restano quelli della data class.
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    leading: (@Composable () -> Unit)? = null, attachments: (@Composable () -> Unit)? = null,
+    trailing: FluidSearchTrailing? = null, voiceLine: (@Composable () -> Unit)? = null, halo: FluidComposerHalo? = null,
+  ) : this(leading, attachments, trailing, voiceLine, halo, beforeTrailing = null)
+
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    leading: (@Composable () -> Unit)? = this.leading, attachments: (@Composable () -> Unit)? = this.attachments,
+    trailing: FluidSearchTrailing? = this.trailing, voiceLine: (@Composable () -> Unit)? = this.voiceLine,
+    halo: FluidComposerHalo? = this.halo,
+  ): FluidComposerSlots = FluidComposerSlots(leading, attachments, trailing, voiceLine, halo, beforeTrailing)
+}
 
 /**
  * Il vassoio degli allegati del composer ([FluidComposerSlots.attachments]) visto da chi ci sta dentro (F8.27c,

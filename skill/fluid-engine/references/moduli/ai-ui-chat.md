@@ -68,48 +68,130 @@ La chiave della lista cambia quando si apre un'altra conversazione: la lista rip
 
 ## «In fondo»: `FluidFollowBottom`
 
-**Cos'e'.** Le tre regole delle chat che si usano: (1) la conversazione **si apre gia' in fondo**, senza scorrere davanti a tutti i
-messaggi, e tornando dalle impostazioni ritrova il punto; (2) mentre la risposta si forma la lista la segue **solo se si e'
-in fondo** (a meno di 48 dp): chi e' risalito a rileggere non viene riportato giu', si riaggancia tornando lui in fondo;
-(3) una domanda appena mandata porta in fondo **con la molla**, anche da risaliti.
+La conversazione si apre in fondo. Finché `scroll.positioned` è falso, nascondi il disegno della lista per
+evitare un lampo della prima riga. L'attesa della prima misura dura al massimo 600 ms. `FluidFollowBottom(scroll)`
+si compone una sola volta accanto alla lista e ascolta i cambi di misura e di posizione con `snapshotFlow`.
 
-**Comportamento.**
+**La domanda in cima (R38, P-45).** Per leggere la risposta dall'inizio raggruppa la domanda e la risposta
+nell'ultimo item con `fluidChatTurn`. Passa a `revealTurn` la stessa chiave stabile e salvabile.
 
-- **Nessun loop di fotogrammi**: si ascoltano la misura della lista e il dito con `snapshotFlow` (`layoutInfo`,
-  `isScrollInProgress`), cosi' a riposo non si chiede nessun fotogramma e la batteria non se ne accorge.
-- Attende la prima misura (al massimo 600 ms, poi mostra comunque) e porta in fondo **prima** di impostare `positioned`: finche'
-  `positioned` e' falso la lista non si disegna (uno o due fotogrammi), cosi' non si vede la cima un attimo prima del salto.
-- Il fondo e' `distanceToEnd()`: dal bordo basso dell'ultimo item (piu' il padding in fondo, cioe' il composer) al bordo basso
-  della lista; `null` se l'ultimo item non e' in vista. `jumpToEnd()` e' il salto di una volta.
-- Il fondo si insegue **solo quando si allontana da solo** (il contenuto cresce, il composer o la tastiera si alzano): un dito
-  lasciato a venti pixel dal fondo resta dov'e'. Item nuovi lontani -> molla; crescita di pochi pixel -> inseguimento senza animazione.
-- Con il movimento ridotto la molla diventa un salto (`toEnd(animated = !reducedMotion)`).
-- Il dito ha la precedenza: uno scorrimento nostro interrotto dal dito non chiude l'ascolto del fondo (`guarded`).
+```kotlin
+val scroll = rememberFluidChatScroll(conversazione)
+FluidScreen(
+  title = "Aria", listState = scroll.list, toolbar = { title(FluidToolbarTitleMode.Inline) },
+  extraBottomPadding = altezzaComposer,
+  overlay = {
+    Comandi(
+      mostraFreccia = !scroll.following.value,
+      tornaInFondo = scroll::jumpToEndAndFollow,
+      invia = { testo -> scroll.revealTurn(inviaDomanda(testo).id) },
+    )
+  },
+) {
+  turni.forEach { turno ->
+    fluidChatTurn(scroll, key = turno.id) {
+      Domanda(turno)
+      Risposta(turno)
+    }
+  }
+}
+FluidFollowBottom(scroll)
+```
 
-**La decisione e' pura**: `FluidFollowRule.decide(follow, scrolling, distance, newItems, grew, revealed, slackPx)` ritorna
-`FluidFollowDecision(follow, action)` con `FluidFollowAction.None`, `ScrollToEnd`, `ChaseGrowth`. Ordine dei casi: `revealed` ->
-in fondo e riaggancia; `scrolling` -> decide il dito; `!follow` -> ci si riaggancia solo tornando in fondo; ultimo item non in
-vista, o item nuovo oltre lo scarto -> `ScrollToEnd`; crescita -> `ChaseGrowth`. **La crescita del contenuto non stacca mai il
-seguito**: e' la risposta che si allunga. E' la parte che sbaglia in silenzio (una lista che salta sotto il dito di chi
-rilegge): per questo e' una funzione e si prova sul computer.
-
-**`FluidChatScroll`** tiene `list` (il `LazyListState`), `positioned`, `follow` e `reveals`. `revealLatest()` (da chiamare quando
-parte una domanda) riaggancia il seguito e incrementa `reveals`. Si salva con la pagina (`Saver`: posizione, `positioned`,
-`follow`): tornando dalle impostazioni **a meta' risposta** il seguito riprende da solo.
+- Puoi chiamare `scroll.revealTurn(id)` prima dell'inserimento. Se la cronologia è lunga la lista può
+  avvicinarsi all'ultimo elemento noto. Completa la richiesta solo quando il turno con quella chiave è
+  in cima. Durante l'attesa non ripete la corsa a ogni fotogramma. Una risalita interrompe l'attesa,
+  un nuovo comando la sostituisce e una conversazione diversa ha la propria posizione. Anche al
+  ripristino `rememberFluidChatScroll` controlla la chiave della conversazione.
+- Il turno ancorato è alto almeno quanto la lista fra i due margini. La domanda si posa sotto la barra, con
+  la molla o in un colpo con «Riduci movimento». All'invio si vede l'inizio anche se la sola domanda supera
+  la finestra o se c'è già una risposta lunga. Da quel momento la crescita del turno riempie lo spazio libero
+  e poi si segue il fondo. Lo spazio è dietro al testo, senza item aggiuntivi o nodi per TalkBack. Vale anche in una `LazyColumn`.
+- `distanceToEnd()` misura in pixel quanto sporge il contenuto reale sopra il margine del composer. Restituisce
+  zero se è tutto leggibile, `null` se l'ultimo item è fuori vista. Il viaggio verso l'ancora tiene conto anche
+  dello spazio libero. Con una lista di singoli messaggi resta disponibile `revealLatest()`, che porta in fondo.
+  Il riferimento Kotlin `val send = scroll::revealLatest` resta univoco senza annotazioni di tipo.
+- Una risalita anche di pochi pixel dopo lo scarto del tocco sospende il seguito. Vale anche per uno spostamento
+  con TalkBack o `dispatchRawDelta`. Solo tornando verso il fondo entro 48 dp, con una nuova domanda o con
+  `jumpToEndAndFollow()` si riparte. L'app decide come mostrare il tasto osservando `following: State<Boolean>`.
+  `list.jumpToEnd()` fa solo il salto. Il `Saver` conserva anche la destinazione di una corsa interrotta
+  dall'uscita dalla pagina e la distanza misurata. Al ritorno il seguito attivo recupera il testo arrivato
+  nel frattempo. Se si aggiungono o si tolgono messaggi in testa, il verso della lettura si misura rispetto
+  alla chiave stabile della riga. L'indice può cambiare senza che il lettore si sia mosso. Assegna chiavi
+  stabili anche ai messaggi storici.
+- Se il lettore si era staccato, il salvataggio include la chiave della prima riga, quando salvabile.
+  Al ritorno la lista cerca la chiave una volta tra le prime righe misurate. Applica lo scarto
+  originale in pixel anche se l'indice salvato cade su una riga più corta e Compose ha già
+  consumato parte dello scarto. Se salvi di nuovo fra la prima misura e l'allineamento,
+  restano la chiave e lo scarto da recuperare. Un gesto o un nuovo comando hanno precedenza.
+  Fuori dalla finestra misurata si riparte dall'indice e dallo scarto salvati, con il seguito
+  spento. Compose può adattarli alle altezze delle nuove righe. Se la cronologia è cresciuta
+  molto durante l'assenza, puoi rimontare i dati di prima e poi aggiungere il prefisso.
+- Se l'app conosce la posizione da mostrare, ricava l'indice dai dati e chiama una volta
+  `scroll.requestReadingPosition(indice, scarto)`. Lo scarto è in pixel. Questo comando
+  annulla il ripristino e sospende il seguito anche se richiede esattamente il punto
+  provvisorio che Compose ha appena misurato. Per esempio, se da 412 px restano 72 px
+  dopo aver attraversato tre righe corte, `scroll.requestReadingPosition(12, 72)`
+  conserva 72 px. Senza comando, il lettore ritrova i 412 px sul messaggio originale.
+  La scelta lascia il seguito spento anche se avanza entro gli ultimi 48 dp o raggiunge
+  il fondo esatto. Lo scarto può attraversare una riga e la sua spaziatura. Per esempio,
+  con una riga da 96 px seguita da 28 px di spazio, `requestReadingPosition(39, 124)`
+  mostra la riga 40 a scarto zero. La lista aspetta la misura successiva alla richiesta,
+  anche se la riga 39 era più alta e il lettore si trovava già a 124 px. Un movimento
+  effettivo a partire dal punto misurato conta già nello stesso fotogramma. Una nuova
+  chat o l'uscita dalla composizione terminano l'osservazione della misura.
+- Per andare al fondo e seguire anche il testo che arriverà, usa `scroll.jumpToEndAndFollow()`.
+  Se lo chiami subito dopo `requestReadingPosition`, la lista va al fondo alla prima misura
+  utile senza aspettare altro testo. In ordine inverso prevale il punto di lettura e
+  il seguito rimane spento. Non occorre inserire attese fra le due chiamate.
+- L'accesso diretto `scroll.list.requestScrollToItem(indice, scarto)` rimane disponibile.
+  Dopo l'allineamento ha effetto normalmente. Prima dell'allineamento la lista rileva un
+  cambio di posizione, anche a lista vuota, ma una richiesta identica alla misura provvisoria
+  non lascia un cambiamento osservabile. Usa `requestReadingPosition` per dichiarare la scelta
+  già nel primo posizionamento o in un effetto che precede `FluidFollowBottom`.
+- Puoi chiamare `revealTurn(id)` o `jumpToEndAndFollow()` mentre la lista ripristinata è ancora
+  vuota. Il comando più recente sostituisce il vecchio punto di lettura. La prima misura con
+  dati dà la posizione di partenza anche quando Compose ha già consumato parte dello scarto
+  sulle righe anteposte. Non occorre ripetere il comando.
+- Un cambio del margine del composer, della tastiera o dell'altezza della finestra può arretrare la lista
+  durante la misura. Su una domanda alta ancora in cima la lista ricorda l'altezza del turno separatamente
+  dallo spazio utile. Al ripristino aspetta lo stesso turno, anche se la prima consegna contiene solo
+  la cronologia o altre righe sono state inserite in testa. Se era già al fondo, mostra l'ultima riga.
+  Attivare «Riduci movimento» durante il viaggio completa la richiesta in corso. Il dito può sempre annullarla,
+  anche prima che l'ultimo turno entri in vista o quando cambia la destinazione.
+- Se varia la larghezza disponibile, il testo può andare a capo. La domanda alta resta in cima e la prima
+  altezza alla nuova larghezza diventa il riferimento, anche dopo una ricreazione. La misura del turno
+  intero non distingue una risposta aggiunta nello stesso istante dal testo ridisposto. Per seguire subito
+  anche in quel caso puoi chiamare `jumpToEndAndFollow()` o pubblicare la risposta dopo la rimisura.
+  Il successivo aumento di altezza a larghezza stabile fa ripartire il seguito.
+- La molla usa il fondo misurato a ogni fotogramma. Se la stessa risposta cresce durante il viaggio (P-67),
+  l'ultimo passo copre anche la crescita. Interrompere il viaggio lascia il posto al lettore. A riposo il seguito
+  non chiede fotogrammi. La crescita a lista ferma passa da `FluidFollowAction.ChaseGrowth`.
+- La funzione pura pubblica `FluidFollowRule.observe` riceve il verso del lettore in `direction`. Usa un valore
+  negativo per una risalita, positivo per il ritorno, zero per la sosta e la sola rimisura. Per esempio, a
+  seguito staccato e con margine di 96 px, passare da 36 a 40 px lascia il seguito spento. Passare da 44 a
+  40 px lo riattiva. La firma storica `FluidFollowRule.decide` a sette parametri conserva la regola di sola
+  prossimità. Durante lo scorrimento o a seguito spento riaggancia entro il margine, anche da fermo. Un
+  campione di distanza da solo non dà il verso del gesto. Per P-45 la lista usa `observe`.
+- Le prove sono `R38P45SourceTest`, `R38P45DirectionTest`, `R38P45FollowRuleTest`, `R38P45FollowInScreenTest`, `R38P45ReflowTest`, `R38P67FollowGrowthTest` e
+  `R38P67FollowInputTest`.
 
 **`FluidChatScrollKeys`** (con `rememberFluidChatScrollKeys()`): quale lista mostra la chat. Una per conversazione; l'eccezione e'
 la chat nuova che nasce su disco mentre l'assistente le risponde: e' la stessa pagina, e cambiarle lista vorrebbe dire rifarla
 da capo (e nasconderla per un fotogramma) proprio mentre la prima risposta arriva. Allora la conversazione appena nata
 **eredita** la chiave della chat nuova. `keyFor(conversationId, liveShown)`: `liveShown` dice se c'e' una risposta viva.
 
-**`FluidFollowAnswer(scroll, following)`**: lo stesso per una colonna con uno scorrimento solo (la card dell'overlay): ogni
-120 ms torna in fondo se ci si era, scarto 12 dp (`FluidFollowRule.followColumn`).
+**`FluidFollowAnswer(scroll, following)`** segue una colonna nella card dell'overlay o nel vetro di Aria.
+Una risalita sospende il seguito. Tornando verso il fondo si riaggancia entro 12 dp. La crescita si raccoglie
+per 120 ms prima della molla. Una risalita intervenuta durante la molla, anche tramite `dispatchRawDelta`,
+ferma la colonna al punto raggiunto. Se un altro comando avanza verso il fondo, la molla prosegue
+dalla posizione effettiva senza arretrare. Con «Riduci movimento» si scorre subito.
 
 **Trappole.**
 
 - Il **padding in fondo** della lista deve essere l'altezza vera del composer + tastiera + barra: la regola misura contro quello.
   Un padding fisso fa "arrivare" l'ultima riga sotto il composer.
-- Se non chiami `scroll.revealLatest()` all'invio, una domanda mandata da risaliti non riporta in fondo.
+- All'invio chiama `scroll.revealTurn(id)` per la domanda in cima oppure `scroll.revealLatest()` per la fine.
 - `FluidFollowBottom` non disegna niente: va dichiarato **una volta** accanto alla lista, non dentro un item.
 
 ## Le bolle
@@ -472,6 +554,11 @@ FluidScreen(
 lato fino al bordo del vetro, `fluidComposerTrayScroll`, F8.34b: mentre scorre gli allegati spariscono dietro la curva del
 campo, da ferma la fila sta a 16 dp alle due estremità, anche con una foto per ultima, F8.34c), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
 alla faccia «Invia» lo stato del tasto con esito (l'anello mentre lavora). `halo = false` toglie l'alone.
+
+**Un comando prima del tasto finale (R38, P-70).** Passa a `fluidAssistantField` lo slot `beforeTrailing`.
+Con spazio sufficiente resta accanto al microfono, a Invia e a Ferma anche a riposo e con la riga della voce.
+Se lo spazio manca, «Mostra comandi del campo» apre la fila dei comandi opzionali. L'app sceglie
+il tasto e cosa fa. Per la misura e un esempio vedi [il campo che cresce](../componenti/barre.md#il-campo-che-cresce-il-vassoio-e-il-tasto-a-stati-f6b7).
 
 **Gli allegati con l'anteprima** usano `FluidComposerAttachment` di `engine-ui` (F8.113, M-37 di Pampa Mail).
 Misure, anteprime e esempio per il campo dei messaggi sono in

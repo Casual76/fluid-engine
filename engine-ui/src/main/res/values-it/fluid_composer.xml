@@ -1,0 +1,4 @@
+<resources>
+  <string name="fluid_composer_show_controls">Mostra comandi del campo</string>
+  <string name="fluid_composer_hide_controls">Nascondi comandi del campo</string>
+</resources>

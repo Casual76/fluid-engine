@@ -7,6 +7,60 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · P-45, P-67, E-124, P-70 — **La domanda in cima, le risposte nel vetro di Aria e un comando accanto a Invia**.
+  - **P-45 e P-67.** In `LazyColumn` e `FluidScreen`, raggruppa domanda e risposta con `fluidChatTurn(scroll, key)`
+    e chiama `scroll.revealTurn(key)` all'invio. La domanda sale sotto la barra, la risposta riempie lo spazio
+    libero e poi scorre. Una risalita anche di pochi pixel sospende il seguito. Il tasto dell'app può osservare
+    `scroll.following` e chiamare `jumpToEndAndFollow()`. La posizione, l'ancora e il seguito si salvano insieme.
+    Anche nelle chat esistenti, il testo che arriva durante la molla resta leggibile fino in fondo e il dito
+    può interrompere la corsa anche da lontano. Una domanda alta si apre dall'inizio. Il seguito gestisce
+    anche i cambi di altezza della finestra e il movimento ridotto attivato in corsa. La regola direzionale
+    pubblica è `FluidFollowRule.observe`. La firma storica `decide` conserva la regola di prossimità.
+    La domanda alta resta in cima anche se cambia la larghezza o se al ripristino arriva prima la cronologia.
+    Per chi era risalito, al ritorno la lista ritrova la chiave e lo scarto originale anche dopo
+    l'aggiunta di righe di altezze diverse. Se la chiave è fuori vista Compose adatta la posizione
+    alle righe disponibili. La lista rispetta il rimappaggio dell'app e la prima richiesta di tornare
+    alla domanda o al fondo anche durante il caricamento. Un secondo salvataggio prima
+    dell'allineamento conserva il punto originale. Con `scroll.requestReadingPosition(indice, scarto)`
+    l'app può scegliere anche le stesse coordinate della prima misura provvisoria.
+    La scelta resta ferma anche negli ultimi 48 dp e al fondo esatto, finché il lettore
+    o l'app chiedono di riprendere il seguito. Vale anche se lo scarto attraversa una riga
+    e la sua spaziatura o se la riga si accorcia durante il posizionamento, anche a coordinate
+    iniziali identiche. Se seguono subito altre richieste, prevale l'ultima. Un salto al fondo
+    chiesto prima della posa si completa alla prima misura utile.
+    Resta valido `val send = scroll::revealLatest`.
+    Scheda `moduli/ai-ui-chat.md`.
+  - **E-124.** `FluidAskAria(state, turns, …)` tiene nel vetro anche le risposte precedenti. L'app passa i turni
+    in ordine di invio e indica l'attesa con `FluidAskAriaTurn.queued`. La Perla mostra tre gocce in fila.
+    Ritirata la domanda in coda, si rivede la risposta del turno rimasto. La cronologia esclude i turni
+    ritirati anche dagli elenchi misti. Per le consegne asincrone passa insieme ai turni la
+    `conversationKey` conservata all'avvio della raccolta. Una pagina parziale può confermare l'invio
+    senza ritirare gli assenti. Le pagine sovrapposte precisano subito l'ordine di lettura.
+    Una lista completa applica i ritiri anche durante l'attesa. Dopo un rifiuto o «Ferma» sull'invio
+    pendente, il pannello riprende il turno rimasto senza aspettare un altro aggiornamento.
+    La bozza si può reinviare anche con cronologia e azioni aperte. Il pannello lega comandi
+    e pressioni al turno e smonta `details` durante l'uscita. Smontare la superficie revoca
+    anche i comandi già acquisiti, compreso «Riprova» della pillola. Le azioni dello slot
+    conservate dall'app richiedono la verifica di durata e ID descritta nella scheda.
+    La scritta e la freccia di «Continua» restano visibili al rientro rapido.
+    Durante la contrazione il vetro del campo trattiene i tocchi sui punti ancora coperti,
+    anche nel raccordo fra la goccia e il campo. Se il ritaglio di emergenza scopre il varco,
+    la pagina riceve il primo nuovo tocco in quel punto.
+    Il nuovo `Modifier.fluidGlassTouchShield()` è facoltativo su `FluidGlassContainer`
+    (scheda `componenti/piano-flottante.md`). Il pannello
+    conserva lo scarto per ID anche se arriva prima una pagina parziale troppo corta e segue
+    il fondo fino alla misura finale. A superficie rimpicciolita la Perla segnala una sola volta
+    la risposta non vista anche dopo aver consultato solo l'attesa dell'invio successivo. La colonna
+    rispetta sia una risalita sia un avanzamento esterno durante la molla.
+    Restano i sette stati e la firma a un turno. Schede `moduli/ai-ui-chiedi-ad-aria.md` e `moduli/ai-ui-perla.md`.
+  - **P-70.** `FluidComposerSlots` e `fluidAssistantField` accettano `beforeTrailing`, un comando facoltativo di 48 dp
+    prima del tasto finale. A riposo si vede una riga di anteprima. Nelle barre strette i vicini si raccolgono
+    in «Altro» e, se necessario, i comandi del campo si aprono su richiesta. La lente e il campo nascosto
+    li tolgono. Senza «+» l'editor recupera 2 dp nelle finestre strette.
+    Senza il comando le misure restano quelle di prima. Schede `componenti/barre.md` e
+    `componenti/elementi-dinamici.md`. Le firme JVM precedenti sono coperte da `R38E124SignaturesTest` e
+    `R38P70SignaturesTest`.
+
 - R38 · P-63, P-43, P-44, P-46, P-66, P-68, P-69 — **Domande, risposte e ragionamento**.
   - Domanda salvata, in coda e viva con Markdown leggero, vista compatta salvabile, forma e colori a scelta,
     compresa la coda a fine riga in RTL e la coppia neutra. Vetro sul canvas anche per la bolla.

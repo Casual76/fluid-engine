@@ -1,0 +1,5 @@
+<resources>
+  <string name="fluid_aria_queued">Queued</string>
+  <string name="fluid_aria_queued_description">Aria, question queued</string>
+  <string name="fluid_aria_previous_answer">Previous answer</string>
+</resources>

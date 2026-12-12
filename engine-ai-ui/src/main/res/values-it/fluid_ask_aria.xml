@@ -1,0 +1,5 @@
+<resources>
+  <string name="fluid_aria_queued">In coda</string>
+  <string name="fluid_aria_queued_description">Aria, domanda in coda</string>
+  <string name="fluid_aria_previous_answer">Risposta precedente</string>
+</resources>

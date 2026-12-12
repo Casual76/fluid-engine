@@ -5,7 +5,7 @@
 
 Il modo di chiamare Aria da **qualunque pagina e visore**: una goccia nel posto che la pagina sceglie, il campo in fondo,
 e quello che Aria ha da dire nello stesso vetro del campo. Un componente solo, che vive in una `Box` sopra la pagina e non
-conosce né il ponte né l'orchestratore: riceve **una domanda intera** (`FluidAskAriaTurn`) e risponde con callback.
+conosce né il ponte né l'orchestratore: riceve un turno o la lista dei turni (`FluidAskAriaTurn`) e risponde con callback.
 Dalla 4.0 (F9.16; F9.16b dopo la review dedicata del 30 novembre 2026; F9.16d dopo la prova col dito di Alessio sul Tab
 S9). Il progetto, con le scelte di Alessio del 29 novembre 2026, è in
 `artifacts/liquid-glass/sessioni/aria-identita/superficie.md`.
@@ -102,6 +102,7 @@ data class FluidAskAriaTurn(
   val question: String, val state: FluidAriaState, val status: String? = null, val answer: String = "",
   val steps: List<AiStatusStep> = emptyList(), val workMillis: Long? = null,
   val notes: List<FluidAskAriaNote> = emptyList(), val error: String? = null, val retryable: Boolean = false,
+  val queued: Boolean = false,
 )
 
 enum class FluidAskAriaNoteKind { Done, Info, Uncertain, Failed }
@@ -137,6 +138,89 @@ FluidScreen(
 }
 ```
 
+### Più turni nel vetro (R38, E-124)
+
+```kotlin
+// Ogni consegna porta la chiave conservata quando è partita la raccolta.
+val chiave = aria.conversationKey
+val consegna by remember(sessione, chiave) { sessione.consegne(chiave) }.collectAsState()
+FluidAskAria(
+  state = aria, turns = consegna.turni, backdrop = vetro,
+  conversationKey = consegna.chiave,
+  recovering = consegna.recuperoInCorso,
+  onSend = { richiesta -> sessione.aggiungi(richiesta, chiave) },
+  onNewChat = { sessione.azzera() },
+)
+```
+
+**Consegne asincrone.** `FluidAskAriaState.conversationKey` identifica l'apertura corrente del vetro.
+Cambia a «Nuova chat» e quando lo stato viene ricreato. L'app cattura il valore all'avvio della raccolta
+e conserva insieme chiave e lista. Passare alla callback tardiva la chiave letta al suo arrivo le darebbe
+accesso alla conversazione nuova. Una consegna con una chiave diversa viene ignorata per intero, anche
+se contiene identificatori mai visti. Il valore di serie di `conversationKey` serve quando l'app garantisce
+già che la lista appartenga all'apertura corrente.
+
+Nell'esempio `consegne` restituisce uno `StateFlow` con la chiave di origine in ogni valore. Se parti
+da un `Flow` senza valore iniziale, usa una consegna vuota con la stessa chiave e recupero in corso.
+Ordina le versioni di ciascun turno nella sorgente. La chiave distingue le aperture, non le revisioni
+di una risposta nella stessa apertura.
+
+Dai alla superficie una lista aggiornata in ordine di invio, con un identificatore stabile e distinto per
+domanda. L'ultima guida la Perla, Ferma, Riprova, Copia e le azioni dell'app. Il pannello aperto contiene
+anche le domande, le risposte e gli esiti precedenti. Il tasto «Risposta precedente» riporta alla domanda
+immediatamente prima. Se arriva altro testo mentre rileggi, la superficie conserva il punto di lettura.
+Lo scarto e la scelta di seguire il fondo appartengono al turno logico. A parità di ID il punto
+si ripristina anche se la ricreazione ha cambiato la chiave della sorgente. Un altro ID non
+eredita lo scarto salvato. Con più turni chi segue il fondo raggiunge il testo dell'ultimo anche
+quando arriva già concluso o quando l'altezza continua a cambiare dopo la conclusione.
+
+Se durante il recupero arriva prima la sola risposta breve, lo scarto scelto dal lettore
+può superare l'altezza disponibile. La superficie lo conserva per quel turno anche a un
+secondo salvataggio e lo applica una volta quando la storia torna abbastanza lunga.
+Con l'elenco completo e la misura finale lo limita alla storia rimasta. Un gesto di
+scorrimento, «Risposta precedente», un altro turno o «Nuova chat» annullano l'attesa.
+
+L'app governa la coda. Quando accetta una seconda domanda mentre la prima è ancora al lavoro, aggiunge
+`FluidAskAriaTurn(richiesta.id, richiesta.text, FluidAriaState.UsingTools, queued = true)`. La Perla mostra
+tre gocce in fila e la frase è «In coda». Aggiorna il primo turno al suo posto quando arriva la risposta,
+anche a superficie rimpicciolita. Quando parte il secondo, aggiorna il suo stato e passa `queued = false`.
+Anche se la prima risposta arriva tutta insieme mentre parte la seconda, chi seguiva il fondo vede
+l'ultima domanda. Chi aveva richiamato la risposta precedente resta al proprio posto. Se «Ferma» ritira l'ultima domanda, passa la lista senza di lei. Torna in primo piano
+l'ultimo turno rimasto, con la sua risposta aggiornata.
+
+Ogni elenco completo è autorevole. L'assenza di un ID già presente lo ritira, anche se un altro turno lo
+sostituisce nello stesso aggiornamento o se c'è un invio da confermare. Se l'app ritira B mentre C attende
+e poi rifiuta C con `release`, una consegna tardiva di B non lo ripristina. La superficie ignora una lista tardiva che termina con un ID
+ritirato e filtra gli ID ritirati in mezzo alla storia. Tiene solo gli identificatori ritirati in questa
+apertura e gli identificatori dell'apertura precedente, senza conservare le vecchie risposte. Usa ID
+distinti anche fra due aperture consecutive. Il tocco su «Nuova chat» cambia apertura anche se quella
+che si chiude è vuota. La chiave della raccolta protegge dalle consegne più vecchie e da quelle che
+attraversano una ricreazione.
+
+Alla nuova chat svuota la lista. Alla ricreazione ricollega la sorgente corrente con la nuova chiave.
+Durante il recupero passa `recovering = true`. Una pagina con l'ID atteso conferma l'invio senza
+ritirare i mancanti. Per esempio, con A ancora in corso puoi confermare B con il solo B in coda e
+poi consegnare insieme A concluso e B. Le pagine possono arrivare in tempi diversi. Ogni pagina
+rispetta l'ordine di invio, aggiorna i turni noti per ID e può sovrapporsi alle altre. In una pagina
+con turni più recenti includi il turno attivo o l'invio da confermare, così la superficie riconosce
+il successore. Una pagina senza questi riferimenti integra la storia e mantiene attiva l'ultima
+domanda conosciuta.
+
+L'ordine fra pagine è provvisorio finché la sorgente non lo chiarisce. Per esempio, con
+`[A, C, D]` e poi `[A, B]` si sa che B segue A. Appena arriva `[B, C, D]`, il comando
+«Risposta precedente» di D porta a C. La superficie conserva le precedenze indicate dalle
+pagine anche per i turni momentaneamente assenti. Ripetere una pagina non duplica i turni
+o le precedenze. Le pagine devono rispettare lo stesso ordine di invio.
+
+Alla fine passa l'elenco completo in ordine con `recovering = false`. Quell'elenco e
+«Nuova chat» terminano il recupero e liberano le precedenze provvisorie. Il salvataggio
+della superficie contiene stadio, bozza e invio in attesa. La storia valida resta dell'app.
+
+La firma con `turn` continua a mostrare una domanda alla volta. Un vuoto mentre aspetta la conferma
+lascia disponibile la risposta precedente. La conferma la sostituisce. Le prove sono
+`R38E124AskAriaTurnsTest`, `R38E124RecoveryTest`, `R38E124TransitionTest`, `R38E124ReadingTest`,
+`R38E124PageOrderTest`, `R38E124CommandLifetimeTest`, `R38E124ContinuePixelsTest` e `R38E124SignaturesTest`.
+
 ### Un invio alla volta
 
 Ogni invio (dal tasto, dalla tastiera, da un suggerimento) è un `FluidAskAriaRequest` con un identificatore che dà la
@@ -150,7 +234,58 @@ connessione). Il campo si sblocca in uno di tre modi:
   0,4 secondi dopo un invio un tocco lì non conta (il secondo tocco di un doppio tocco, quando una tastiera fisica
   non fa spostare il campo).
 
-L'identificatore serve anche dopo: una domanda con un altro `id` è **un'altra domanda**, e la superficie riparte dalla
+Se l'invio in attesa viene rifiutato o fermato, la superficie aperta riprende subito il turno
+superstite aggiornato. Se ci sono risposte precedenti puoi rileggerle anche mentre l'ultima
+domanda è in coda o Aria pensa. Non occorre pubblicare di nuovo il turno. Con una bozza nel
+campo compare «Invia». Se il campo è vuoto e Aria lavora compare «Ferma». Con
+`release(id, restoreDraft = false)` la domanda rifiutata non torna nel campo. Una bozza nuova
+resta intatta e la superficie chiusa volontariamente resta chiusa.
+
+Puoi reinviare la bozza dal pannello recuperato. Ogni invio produce una sola chiamata a
+`onSend` con un nuovo ID. Un comando o una pressione iniziati sulla risposta precedente
+non agiscono sul nuovo turno, anche se il tasto è ancora nello stesso punto. La risposta
+che sfuma conserva il testo. Lo slot facoltativo `details` viene smontato all'inizio
+dell'uscita perché il suo contenuto può già leggere la domanda successiva. La proposta
+torna utilizzabile nel pannello attivo. I comandi della superficie valgono per la singola
+composizione, l'apertura e l'ID del turno. Smontare il pannello revoca anche le azioni
+semantiche già estratte e lascia disponibile lo stato condiviso. «Riprova» nella pillola
+verifica che il turno sia ancora in errore e ammetta un nuovo tentativo.
+
+Quando il pannello si contrae dopo l'invio, un contatto sulla parte ancora coperta
+dal vetro, compreso il raccordo fra la goccia e il campo, resta sul vetro anche se
+il dito si alza dopo la scomparsa. Se il ritaglio di emergenza lascia un varco
+tra i due, la pagina riceve il primo nuovo tocco nel varco. I comandi attivi
+restano utilizzabili.
+Aria applica [`fluidGlassTouchShield`](../componenti/piano-flottante.md) al piano
+del campo, anche con «Riduci movimento». L'app può mantenere `fluidAskAriaPage`
+sul contenuto sottostante.
+
+**Azioni dell'app in `details`.** Lo smontaggio interrompe il contatto sui nodi dello slot.
+Se l'app conserva una funzione dello slot fuori dall'albero, soltanto l'app può impedire
+che quella funzione agisca più tardi. Lega il comando alla durata della proposta e verifica
+la chiave e l'ID alla consegna. Nell'esempio `sessione.attuale` consulta il modello corrente
+e `sessione.apri` riceve l'ID della proposta che l'utente ha visto.
+
+```kotlin
+details = {
+  key(chiave, id) {
+    val presente = remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+      presente.value = true
+      onDispose { presente.value = false }
+    }
+    FluidButton(etichetta, onClick = {
+      if (presente.value && sessione.attuale(chiave, id)) sessione.apri(id)
+    })
+  }
+}
+```
+
+Usa come `chiave` e `id` i valori immutabili associati alla proposta, acquisiti prima
+di costruire il comando. Rileggerli entrambi dal modello dentro `onClick` farebbe
+agire un comando vecchio su una proposta nuova.
+
+Con la firma a un turno, una domanda con un altro `id` è **un'altra domanda**, e la superficie riparte dalla
 pillola anche se quella di prima stava scrivendo nel pannello aperto, o se è la stessa frase rimandata. Gli aggiornamenti
 **tardivi** della domanda sostituita (o fermata) non arrivano più allo schermo. Una domanda che l'app fa partire da sé (un
 tasto «Riassumi» della pagina) ha un `id` suo, per esempio `UUID.randomUUID().toString()`.
@@ -443,6 +578,10 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
   mostra «Finito», fa un cenno (un cerchio che si allarga) e una vibrazione (`ReplyReady`), una volta. Per un errore il
   cerchio è nel colore d'errore e la vibrazione è `FluidHapticEvent.Error`. Un tocco riporta la risposta col campo,
   **senza tastiera**. Una risposta già vista non lascia il segno: la goccia torna a riposo.
+  Se il turno finisce a superficie chiusa mentre un altro invio attende conferma, il cenno
+  arriva al rifiuto di quell'invio, una sola volta e solo se la risposta è ancora quella
+  attiva. Consultare solo l'attesa dell'invio successivo lascia la risposta ancora da
+  leggere. Il tasto annuncia «Aria: risposta pronta» senza riaprire il campo.
 - **Quando la pagina non è più davanti** (`LocalFluidRouteFront`: un'altra scheda di `FluidTabPages`, una pagina sopra)
   la superficie si rimpicciolisce e lascia la finestra; la domanda resta alla goccia.
 - **La tastiera.** Il campo sta a `KeyboardGap` (8 dp) dalla più alta fra tastiera e barra di sistema. Finché c'è, la
@@ -466,7 +605,9 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
   posto nemmeno per due righe (in orizzontale con la tastiera) resta la goccia nella pillola.
 - **Una risposta interrotta.** L'avviso e «Riprova» stanno **fuori dallo scorrimento**, sopra la riga di scrittura: si
   vedono anche sotto un testo lungo, e il testo parziale resta dove si leggeva.
-- **Sotto la risposta**: «Copia» e la capsula «PampAI ↗» (`onContinue`), solo se c'è del testo.
+- **Sotto la risposta** compaiono «Copia» e la capsula «PampAI ↗» (`onContinue`) solo
+  se c'è del testo. Scritta e freccia si disegnano sopra il vetro anche quando un nuovo
+  invio inverte l'animazione di uscita.
 - **I suggerimenti** ci sono solo a campo vuoto e prima della prima domanda: alla prima lettera escono, anche dall'albero
   di TalkBack; e appena uno parte.
 - **Il vetro.** Il campo è un pannello `Floating` che cresce col contenuto. Vuoto è una capsula che gira; con del testo

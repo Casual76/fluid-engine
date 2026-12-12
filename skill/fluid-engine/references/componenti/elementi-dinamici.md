@@ -424,6 +424,9 @@ com'erano. Dentro il
 campo ci sono le parti del composer:
 - il **vassoio degli allegati** sopra il testo, che cresce verso l'alto e si richiude col bordo basso fermo;
 - lo **slot a sinistra** (il «+»);
+- `beforeTrailing`, il comando facoltativo di 48 dp prima del tasto finale, anche a campo disteso a riposo.
+  Con la bozza chiusa si vede una sola riga. In poco spazio i comandi opzionali si aprono su richiesta
+  ([barre.md](barre.md), «Il campo che cresce», R38, P-70);
 - il **tasto a destra a stati**, una sagoma sola: il microfono a campo vuoto, «Invia» appena c'è del testo (con l'anello
   del tasto con esito mentre l'invio lavora, poi la spunta), lo stop mentre si detta; le facce si incrociano sfocate;
 - la **riga della voce** al posto del testo mentre si ascolta.

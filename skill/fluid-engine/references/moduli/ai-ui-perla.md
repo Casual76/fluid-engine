@@ -93,6 +93,11 @@ tocco non è suo: chi la vuole toccabile le mette attorno il suo tasto, con la s
 | `Done` | la risposta è pronta | le gocce tornano a casa una alla volta, la grande si gonfia e lampeggia a ogni arrivo, fa un rimbalzo; la piccola esce per ultima e **resta accesa**. Poi un cerchio parte dalla piccola, tre volte | la grande si fa più piccola e si scosta; la piccola è **bianca piena, con un anello fermo attorno**; un lampo netto all'uscita; al posto del cerchio la piccola e il suo anello battono |
 | `Error` | qualcosa non è andato | fa di no come gelatina, la piccola resta indietro e scivola in basso; poi **rossa e a testa bassa**, con un piccolo no, tre volte | lo stesso gesto |
 
+**In coda (R38, E-124).** In `FluidAskAria` un turno con `queued = true` mostra tre gocce ferme in fila,
+anche con «Riduci movimento». Dopo l'arrivo nella posa il ciclo dorme. La pillola e TalkBack distinguono
+l'attesa dal lavoro con gli strumenti. La posa è una variante di `UsingTools` e i sette valori di
+`FluidAriaState` restano gli stessi.
+
 `AssistantState.ariaState()`: l'ascolto è `Listening`; la trascrizione, il router, l'attesa di un limite, il cambio di
 servizio e il giro dei tool con la chiave `thinking` sono `Thinking`; ogni altro giro dei tool è `UsingTools`; poi
 `Answering`, `Done`, `Failed` → `Error`. `AwaitingConfirmation` è `Idle` apposta: lì Aria non lavora, aspetta chi la usa.

@@ -67,6 +67,42 @@ import kotlin.math.sin
 // un'idea)». È il campo dell'engine (`FluidSearchSpec.assistant` con le parti del composer) più l'alone attorno al
 // vetro. `FluidComposer` di prima resta com'è: le app passano a questo a mano, quando lo decide Alessio.
 
+/** La firma del campo fino alla R37, con la stessa maschera dei valori di serie. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun fluidAssistantField(
+  state: FluidComposerState,
+  action: FluidComposerAction,
+  onSend: () -> Unit,
+  onStop: () -> Unit = {},
+  onVoice: () -> Unit = {},
+  onStopListening: () -> Unit = {},
+  onMute: () -> Unit = {},
+  onAdd: (() -> Unit)? = null,
+  prompt: String = FluidChatStrings.of(fluidLanguage()).composerPlaceholder,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  addDescription: String = fluidLanguage().pick("Aggiungi", "Add"),
+  leading: (@Composable () -> Unit)? = null,
+  chips: (@Composable RowScope.() -> Unit)? = null,
+  pills: (@Composable () -> Unit)? = null,
+  voiceLine: (@Composable () -> Unit)? = null,
+  voiceActive: Boolean = action == FluidComposerAction.StopListening,
+  level: () -> Float = { 0f },
+  failed: Boolean = false,
+  sending: FluidActionState = FluidActionState.Idle,
+  halo: Boolean = true,
+  active: Boolean = false,
+  onActiveChange: ((Boolean) -> Unit)? = null,
+  maxLines: Int = 6,
+  requestMicPermission: Boolean = true,
+  placement: FluidSearchPlacement = FluidSearchPlacement.BottomBar,
+  expansion: FluidSearchExpansion = FluidSearchExpansion.AboveKeyboard,
+): FluidSearchSpec = fluidAssistantField(
+  state, action, onSend, onStop, onVoice, onStopListening, onMute, onAdd, prompt, strings, addDescription, leading,
+  chips, pills, voiceLine, voiceActive, level, failed, sending, halo, active, onActiveChange, maxLines,
+  requestMicPermission, placement, expansion, beforeTrailing = null,
+)
+
 /**
  * Il composer dell'assistente **dentro il campo** (F6B.7): restituisce lo [FluidSearchSpec] già pieno, da dare a
  * `FluidScreen(search = …)`. Il campo sta in basso, sale sopra la tastiera e cresce di riga in riga fino a [maxLines];
@@ -85,6 +121,9 @@ import kotlin.math.sin
  * tastiera invia e la domanda va in coda); il tasto a destra resta lo stop. [onSend] svuota il campo
  * (`state.sent()`) solo se la domanda è partita davvero.
  *
+ * @param beforeTrailing un comando dell'app fra testo e tasto finale, indipendente da [action]. Con lo slot
+ *   la bozza chiusa mostra una riga. In poco spazio i comandi opzionali si aprono nel vetro con un solo tasto.
+ *   Con null restano la disposizione e l'anteprima di prima.
  * @param state il testo, salvato con la pagina: una rotazione non lo perde.
  * @param action il tasto a destra, di solito `fluidComposerAction(...)`.
  * @param level il livello del microfono, 0..1, **come lambda**: lo legge solo il disegno dell'alone.
@@ -121,6 +160,7 @@ fun fluidAssistantField(
   requestMicPermission: Boolean = true,
   placement: FluidSearchPlacement = FluidSearchPlacement.BottomBar,
   expansion: FluidSearchExpansion = FluidSearchExpansion.AboveKeyboard,
+  beforeTrailing: (@Composable () -> Unit)? = null,
 ): FluidSearchSpec {
   val context = LocalContext.current
   val micGranted = remember { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
@@ -164,7 +204,9 @@ fun fluidAssistantField(
     maxLines = maxLines,
     active = active,
     onActiveChange = onActiveChange,
-    composer = FluidComposerSlots(leading = plus, attachments = tray, trailing = trailing, voiceLine = line, halo = fieldHalo),
+    composer = FluidComposerSlots(
+      leading = plus, attachments = tray, trailing = trailing, voiceLine = line, halo = fieldHalo, beforeTrailing = beforeTrailing,
+    ),
   )
 }
 

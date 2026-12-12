@@ -36,6 +36,7 @@ fogli della 4.0 sono **clienti** del piano: lo usano, non lo riscrivono.
 | un angolo che segue quello del contenitore | `FluidConcentricShape(minimum)` sul pezzo, `Modifier.fluidContainerShape(forma)` sul contenitore |
 | gli stessi raggi per chi disegna da sé | `rememberFluidConcentricRadii(minimum)` + `Modifier.fluidConcentricRadii(state)` |
 | un vetro solo che gira chiaro/scuro col suo contenuto | un `FluidGlassContainer` con **un pezzo solo** (il patto dell'inchiostro) |
+| evitare che un tocco sul vetro ancora visibile raggiunga la pagina sotto | `Modifier.fluidGlassTouchShield()` sul contenitore |
 | un pannello (card, dock, barra di scrittura) col ruolo e la tinta di un `glassSurface`, che gira o scurisce | `Modifier.fluidGlassPanel(backdrop, tint, shape, role, large = …)` in un contenitore (sotto, «I pannelli») |
 | dei tasti di vetro **sopra** un pannello, che ne campionano il materiale | il contenuto del pannello in `FluidGlassNested { … }`: vetro annidato, non pezzi |
 | un pezzo solo nel suo contenitore che riceve `weight` o una misura dal genitore | `FluidGlassContainer(modifier, propagateMinConstraints = true)` |
@@ -124,6 +125,47 @@ pezzi come gli altri; `FluidGlassIconButton` inoltra al suo vetro gli attributi 
 Il contenuto del contenitore è posato come in un `Box` (in alto all'inizio, il contenitore grande quanto il più grande
 dei figli): di solito è una `Row` o una `Column`. Come in un `Box`, di serie il contenuto **non** riceve i vincoli minimi
 del contenitore; con `propagateMinConstraints = true` li riceve (sotto, «I pannelli»).
+
+## Tocchi sul vetro durante un cambio di stato
+
+Se il contenuto è già al suo posto nuovo ma il vetro è ancora in viaggio, la pagina
+sotto può ricevere un tocco su un punto che sembra ancora coperto. Per impedirlo
+applica `fluidGlassTouchShield` al contenitore interessato.
+
+```kotlin
+FluidGlassContainer(modifier = Modifier.fluidGlassTouchShield(enabled = proteggi)) {
+  Comandi()
+}
+```
+
+Il modificatore è facoltativo. Con `enabled = true` (il valore di serie quando lo usi)
+ciascuna superficie che porta il vetro ha un bersaglio inerte dietro ai comandi.
+Il primo contatto segue la sagoma in coordinate locali, con le trasformazioni della
+superficie e del contenitore. Quando lo shader riempie il raccordo fra due pezzi,
+anche quel tratto trattiene il tocco. Il bersaglio usa i parametri del materiale
+attivo, compresi quelli del ripiego classico con shader. La forma dipende dalla
+distanza fra i pezzi e dalla fase del movimento. Un identificatore di unione da solo
+non garantisce che tutto lo spazio fra i pezzi sia coperto.
+
+Il ritaglio finale può cambiare anche a pezzi fermi. Se il vetro di emergenza
+viene ritagliato sulle singole lastre, il primo nuovo contatto nel varco raggiunge
+la pagina. Quando il raccordo torna visibile, torna a trattenere i tocchi.
+Vale il disegno di ciascuna superficie. Una cattura negata può ancora lasciare
+visibile un raccordo, per esempio se il motore riusa una cattura valida.
+
+Il controllo vale a riposo e durante i cambi di forma, anche quando il movimento
+ridotto lascia il vetro di prima ancora in vista per una misura. Negli spazi liberi
+e sull'ombra il bersaglio del vetro lascia passare il tocco. Restano prioritari i
+comandi e le aree di scorrimento del contenuto. In particolare, durante il rientro
+il contenuto può già occupare il suo riquadro di arrivo prima che il vetro lo raggiunga.
+
+Il gesto iniziato sul vetro resta sottratto alla pagina anche se il pezzo scompare
+o se disattivi il modificatore prima del rilascio. Il tocco successivo usa la nuova
+geometria. Senza il modificatore o con `enabled = false` restano i bersagli abituali.
+I vetri disegnati fuori dal piano, compreso il ripiego classico, conservano i propri
+bersagli. A parità di geometria e materiale il bersaglio riusa il contorno del
+raccordo anche dopo un ritaglio temporaneo. Le verifiche di geometria e consegna sono in `FluidGlassTouchShieldTest` e
+`FluidGlassTouchShapeTest`.
 
 ## L'ordine è contratto
 

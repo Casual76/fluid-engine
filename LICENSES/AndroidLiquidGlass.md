@@ -284,6 +284,11 @@ Le modifiche fatte finora:
     l'ancora del menu contestuale (`FluidContextMenu.kt`, codice dell'engine) guarda il passaggio `Final` e la spegne.
     Nessuna firma pubblica cambia; senza chi la chiama la luce e' quella di sempre.
 
+26. **Il bersaglio facoltativo segue il ritaglio finale** (4.0, `DrawBackdropModifier.kt`, E-124).
+    Il nodo conserva l'esito del disegno della superficie separatamente dalla registrazione per i lettori.
+    Se cambia, aggiorna il ritaglio del solo bersaglio collegato a quella superficie. Il materiale e il
+    disegno restano invariati. Il collegamento è interno al modulo.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

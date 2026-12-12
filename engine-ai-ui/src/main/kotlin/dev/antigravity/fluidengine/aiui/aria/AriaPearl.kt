@@ -86,9 +86,10 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
     moving: Boolean,
     shaded: Boolean,
     breathing: Boolean,
+    queued: Boolean = false,
   ) {
     val side = min(1f, max(0f, backdropLum))
-    val posed = sim.state != state || sim.size != size || sim.still != still || sim.breathing != breathing
+    val posed = sim.state != state || sim.queued != queued || sim.size != size || sim.still != still || sim.breathing != breathing
     val turned = sim.backdrop != side
     val looked = this.sideDp != sideDp || this.density != density || this.shadow != shadow || this.dense != dense ||
       (painter.shader != null) != shaded
@@ -96,7 +97,7 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
     sim.size = size
     sim.still = still
     sim.breathing = breathing
-    sim.set(state)
+    sim.set(state, queued)
     sim.backdrop = side
     this.sideDp = sideDp
     this.density = density

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import dev.antigravity.fluidengine.aiui.R
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPearl
@@ -224,6 +226,7 @@ fun FluidAriaMark(
   val backdropLum = if (GlassDefaults.isDarkSurface()) AriaPearl.DarkBackdrop else AriaPearl.LightBackdrop
   val dense = currentFluidReduceTransparency() || LocalFluidSystemContrast.current >= FluidSystemContrast.High
   val sizeClass = AriaPearlSize.of(size.value)
+  val queued = LocalAriaQueued.current
   val pearl = remember { AriaPearl(state, sizeClass) }
   // Il respiro a riposo (F9.15c, scelta di Alessio del 30 novembre): da grande sempre; da media e da piccola solo dove
   // il vetro concede la vita d'ambiente, cioè sul gradino più alto della sua scala automatica e senza risparmio
@@ -250,7 +253,7 @@ fun FluidAriaMark(
   SideEffect {
     pearl.apply(
       state = state, size = sizeClass, sideDp = size.value, density = density, backdropLum = backdropLum,
-      shadow = shadow, dense = dense, still = !leads, moving = canMove, shaded = shaded, breathing = breathing,
+      shadow = shadow, dense = dense, still = !leads, moving = canMove, shaded = shaded, breathing = breathing, queued = queued,
     )
   }
   val currentLevel by rememberUpdatedState(level)
@@ -284,7 +287,7 @@ fun FluidAriaMark(
     val lens = lensSource != null
     remember(view, lens) { FluidGlassPearl.requestWarmUp(view, lens) }
   }
-  val description = strings.describe(state)
+  val description = strings.describeTurn(state, queued)
   Box(
     modifier = modifier
       .size(size)
@@ -346,6 +349,13 @@ fun FluidAriaWarmUp(lens: Boolean = false) {
   val view = LocalView.current
   remember(view, lens) { FluidGlassPearl.requestWarmUp(view, lens) }
 }
+
+/** L'attesa appartiene al turno, senza estendere l'enum pubblico della Perla. */
+internal val LocalAriaQueued = staticCompositionLocalOf { false }
+
+@Composable
+internal fun FluidAriaStrings.describeTurn(state: FluidAriaState, queued: Boolean): String =
+  if (queued) stringResource(R.string.fluid_aria_queued_description) else describe(state)
 
 /** Solo per le prove: riceve la Perla montata, per leggerne i passi, la posa e il pittore. Nulla in produzione. */
 internal val LocalAriaPearlProbe = staticCompositionLocalOf<((AriaPearl) -> Unit)?> { null }

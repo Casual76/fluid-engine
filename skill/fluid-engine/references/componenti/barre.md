@@ -299,6 +299,22 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
   `FluidSearchTrailing` è una classe con i valori nel companion (`Clear`, `Send` come prima).
 - **Niente doppio invio**: a testo vuoto niente, con l'invio che lavora niente, e per 345 ms dopo un invio né lo stesso testo
   né un tocco sul tasto che cambia faccia.
+- **Il comando prima del tasto finale (R38, P-70)** si passa in `FluidComposerSlots` o in `fluidAssistantField`
+  con `beforeTrailing = { FluidCapsuleAction(FluidIcons.Add, "Opzioni", apriOpzioni, size = FluidSearchFieldDefaults.ActionSize) }`.
+  Il comando ha un bersaglio di 48 dp accanto al tasto finale, sul lato logico di fine riga anche in RTL.
+  A riposo il campo con il comando mostra una sola riga di anteprima. All'apertura la bozza torna intera,
+  inclusi gli a capo. La lente compatta e il campo nascosto escludono il comando. Con `null` restano le
+  misure e l'anteprima di prima.
+  - La riga con «+», testo, comando e tasto finale richiede 196 dp nel vetro. Il campo può recuperare
+    parte del margine iniziale o cedere l'icona decorativa. Nella barra in basso i comandi vicini che
+    tolgono spazio al campo si raccolgono in «Altro». In questo caso il centro del tasto finale può spostarsi.
+  - Se lo spazio è ancora insufficiente, «Mostra comandi del campo» apre nel vetro una fila temporanea
+    con gli slot dell'app e «Nascondi comandi del campo» la richiude. Il tasto finale e il testo rimangono
+    nella riga principale. Per due bersagli da 48 dp, una zona di testo da 48 dp e i margini interni
+    servono 148 dp di vetro. Senza «+» l'icona decorativa lascia il posto alla bozza e il margine iniziale
+    si riduce a 2 dp, come lo spazio libero oltre il bersaglio finale. Le prove a 168, 180 e 232 dp
+    verificano un editor largo almeno 48 dp e i due comandi indipendenti di 48 dp.
+    Prove `R38P70BeforeTrailingTest` e `R38P70CommandTargetsTest`.
 - **La riga della voce** prende il posto del testo mentre si ascolta; l'editor resta composto, col suo fuoco.
 - **L'alone** (`FluidComposerHalo`: disegna dietro e sopra il vetro, e sa se il campo è aperto) è del composer
   dell'assistente di engine-ai-ui (`fluidAssistantField`): [../moduli/ai-ui-chat.md](../moduli/ai-ui-chat.md).

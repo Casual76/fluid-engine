@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -152,7 +153,9 @@ import dev.antigravity.fluidengine.ui.fluid.fluidGlassId
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchContentAlpha
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchWidth
+import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
+import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassInk
 import dev.antigravity.fluidengine.ui.fluid.smoothStep
@@ -245,6 +248,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.requiredHeight
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidIconSize
 import kotlin.math.ceil
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
@@ -408,12 +412,17 @@ internal data class ToolbarSearch(
       FluidSearchBehavior.AlwaysVisible -> false
       FluidSearchBehavior.Automatic -> count > 2
     }
-    // In basso, nella riga attiva tutti i comandi della stessa barra rimangono raggiungibili da Altro: il gruppo si
-    // raccoglie nel tondo, come in Foto e Salute (F4B.2). In alto il campo li inghiotte (sopra).
-    val others =if (active) FluidToolbarModel(model.items.map { it.copy(overflow = true) }) else model
     val lens = FluidMetrics.GlassButtonLens.value
     val margin = metrics.edgeMarginDp.coerceAtMost((width - lens).coerceAtLeast(0f) / 2)
     val inside = (width - 2 * margin).coerceAtLeast(0f)
+    val hasCommand = spec.composer?.beforeTrailing != null && !restsAsLens
+    val spare = (margin - ToolbarSearchTrailingInset.value).coerceAtLeast(0f)
+    // Senza un comando iniziale si può sacrificare la lente decorativa. Quando non basta
+    // neppure il margine, riserviamo il campo prima dei vicini, che si raccolgono in Altro.
+    val minimum = if (spec.composer?.leading == null) ComposerCompactWidth else ComposerInlineWidth
+    val crowd = hasCommand && atBottom && count > 1 &&
+      width - neighbours.requiredWidthDp - metrics.groupSpacingDp + spare < minimum.value
+    val others = if (active || crowd) FluidToolbarModel(model.items.map { it.copy(overflow = true) }) else model
     val preferred = resolveFluidToolbar(others, width, active, metrics, bar)
     val hasOthers = preferred.groups.isNotEmpty()
     val gap = if (hasOthers) metrics.groupSpacingDp else 0f
@@ -440,7 +449,11 @@ internal data class ToolbarSearch(
     val titleRoom = if (titleWidthDp > 0f && hasDeclaration && !active && !atBottom && !compact) {
       titleWidthDp + 2 * FluidTopBarTitleGap.value
     } else 0f
-    val floor = if (titleRoom > 0f) toolbarSearchFieldFloor(titleDocked.value) else ToolbarSearchTitledFieldMin.value
+    val floor = when {
+      hasCommand -> minimum.value
+      titleRoom > 0f -> toolbarSearchFieldFloor(titleDocked.value)
+      else -> ToolbarSearchTitledFieldMin.value
+    }
     val ideal = if (compact) lens else (free - titleRoom)
       .coerceAtLeast(minOf(floor, free)).coerceAtLeast(lens)
     val cap = when {
@@ -451,19 +464,41 @@ internal data class ToolbarSearch(
     val fieldWidth = ideal.coerceAtMost(cap).coerceAtMost((inside - if (hasOthers) metrics.buttonWidthDp + gap else 0f).coerceAtLeast(0f))
     val reserved = fieldWidth + gap
     val row = resolveFluidToolbar(others, (width - reserved).coerceAtLeast(0f), active, metrics, bar)
-    // In basso, il campo a riposo si inserisce fra i comandi dei due lati (Mail).
-    // In alto, il fissato conserva il bordo esterno finché la ricerca non è attiva.
+    // Se bastano pochi dp, riprendili dal margine iniziale. Il bordo di fine riga
+    // (e con lui il centro di Invia) resta fermo. Anche Altro conserva i suoi 48 dp.
+    val reclaim = when {
+      !hasCommand -> 0f
+      fieldWidth + spare >= ComposerInlineWidth.value -> (ComposerInlineWidth.value - fieldWidth).coerceAtLeast(0f)
+      else -> (ComposerCompactWidth.value - fieldWidth).coerceIn(0f, spare)
+    }
+    // Quando Altro sostituisce un gruppo, teniamolo dalla stessa parte anche al
+    // cambio di fuoco. Se lo spazio liberato metterebbe il vecchio centro di Invia
+    // dentro l'accessorio (il cui centro è a 48 dp), spostiamo Altro all'inizio.
+    val gain = neighbours.requiredWidthDp - preferred.requiredWidthDp
+    val trailing = if (crowd) abs(gain - FluidTargetMin.value) > FluidTargetMin.value / 2 else !active
     val after = row.groups.filter { group ->
       group.items.any { it.placement == FluidToolbarPlacement.PinnedTrailing } ||
-        atBottom && !compact && !active && group.side == FluidToolbarSide.Trailing
+        atBottom && !compact && trailing && group.side == FluidToolbarSide.Trailing
     }
     val afterIds = after.mapTo(mutableSetOf()) { it.id }
-    val shifted = if (afterIds.isEmpty()) row else row.copy(
-      groups = row.groups.map { if (it.id in afterIds) it.copy(leftDp = it.leftDp + reserved) else it },
-      elements = row.elements.map { if (it.groupId in afterIds) it.copy(leftDp = it.leftDp + reserved) else it },
+    val shifted = if (afterIds.isEmpty() && reclaim == 0f) row else row.copy(
+      groups = row.groups.map { group ->
+        when {
+          group.id in afterIds -> group.copy(leftDp = group.leftDp + reserved)
+          reclaim > 0f -> group.copy(leftDp = group.leftDp - reclaim)
+          else -> group
+        }
+      },
+      elements = row.elements.map { item ->
+        when {
+          item.groupId in afterIds -> item.copy(leftDp = item.leftDp + reserved)
+          reclaim > 0f && !item.inOverflow -> item.copy(leftDp = item.leftDp - reclaim)
+          else -> item
+        }
+      },
     )
     val x = after.minOfOrNull { it.leftDp } ?: (width - margin - fieldWidth)
-    return ToolbarSearchPose(shifted.copy(widthDp = width), x, fieldWidth, compact)
+    return ToolbarSearchPose(shifted.copy(widthDp = width), x - reclaim, fieldWidth + reclaim, compact)
   }
 }
 
@@ -683,7 +718,8 @@ internal fun FluidToolbarSearchOverlay(
       val page = declaration ?: SearchOnly
       val model = fluidToolbarModelOf(page, null)
       val pose = remember(model, maxWidth, search.bar, search.hasDeclaration, active, search.spec.behavior, search.spec.showsAtRest,
-        search.titleWidthDp, search.titleDocked.value, search.spec.query.isNotEmpty()) {
+        search.titleWidthDp, search.titleDocked.value, search.spec.query.isNotEmpty(), search.spec.composer?.beforeTrailing != null,
+        search.spec.composer?.leading != null) {
         search.layout(model, maxWidth.value, metrics)
       }
       // F8.87: la larghezza della riga, per il campo che la segue senza viaggio (letta qui, nello scope che la conosce).
@@ -1480,7 +1516,7 @@ internal fun toolbarSearchFieldParts(spec: FluidSearchSpec, widthDp: Float): Too
   val lens = FluidMetrics.GlassButtonLens.value
   val action = FluidSearchFieldDefaults.ActionSize.value
   // La lente, il testo (almeno un tasto di larghezza) e il tasto a destra: lo stesso conto di F4B.2 per il cerchio.
-  val base = lens + action * 2
+  val base = if (spec.composer?.beforeTrailing != null) ComposerInlineWidth.value else lens + action * 2
   val navigation = spec.active && spec.navigation != null && widthDp >= base + action * 2 + ToolbarSearchCounterRoomDp
   val taken = base + if (navigation) action * 2 + ToolbarSearchCounterRoomDp else 0f
   val clear = spec.active && spec.trailing.kind == FluidSearchTrailingKind.Clear && spec.query.isNotEmpty() && widthDp >= taken + action
@@ -1568,6 +1604,15 @@ internal fun toolbarSearchCommandTargets(
     right -= cell
   }
   if (face != null) push("key", if (face == ToolbarSearchKeyFace.Send) SearchSendDisc.value else icon)
+  // Il comando dell'app occupa già tutti i 48 dp. Lasciamo al vicino anche la parte del
+  // suo bersaglio che sporge dal disco, così la cella non prende spazio al testo o al tasto.
+  if (spec.foldsCommands(pose)) {
+    if (face != null) right -= ToolbarSearchCommandOutset.start.value
+  } else if (spec.composer?.beforeTrailing != null) {
+    if (face != null) right -= ToolbarSearchCommandOutset.start.value
+    push("beforeTrailing", FluidTargetMin.value, FluidTargetMin.value)
+    if (navigation || parts.clear) right -= ToolbarSearchCommandOutset.end.value
+  }
   if (navigation) {
     push("next", icon)
     push("previous", icon)
@@ -1675,8 +1720,12 @@ private fun ToolbarSearchField(
   // di dp, usciva dal pannello della lista, la freccia della mail accanto ci passava sopra («Cer‹ la posta»), e arrivava
   // dopo il passaggio.
   val resized = rememberToolbarSearchResized(barWidthDp)
-  val x = if (nativePlane) pose.left else toolbarSearchFollow(pose.left, fallback, resized)
-  val width = if (nativePlane) pose.width else toolbarSearchFollow(pose.width, fallback, resized)
+  val hasCommand = spec.composer?.beforeTrailing != null
+  val hadCommand = remember { booleanArrayOf(hasCommand) }
+  val changed = hadCommand[0] != hasCommand
+  SideEffect { hadCommand[0] = hasCommand }
+  val x = if (nativePlane) pose.left else toolbarSearchFollow(pose.left, fallback, resized || changed)
+  val width = if (nativePlane) pose.width else toolbarSearchFollow(pose.width, fallback, resized || changed)
   val reading = animateFloatAsState(if (pose.compact) 0f else 1f, fallback, label = "search reading veil")
   // Il campo che nasce senza un tasto da cui allungarsi («trova», F6B.6) entra col contenuto sfocato e scalato, da 0,75
   // (R7 A6, chi nasce senza predecessore), mentre il piano fa nascere il suo vetro per lente.
@@ -1807,6 +1856,9 @@ private fun ToolbarSearchField(
       val line = toolbarSearchTextLine(height)
       // F8.34: il «+» del composer è un disco da 44 a 4 dp dal bordo, come il tasto a destra; chiuso in lente, l'icona.
       val plus = composer?.leading != null && !pose.compact
+      val accessory = composer?.beforeTrailing?.takeUnless { pose.compact || pose.hidden }
+      val folded = spec.foldsCommands(pose)
+      var expanded by remember(folded) { mutableStateOf(false) }
       Box(Modifier.width(width.dp).toolbarSearchGrowth(height, { growth.extra.value }, upward)
         .onPlaced(frame::placed)
         .toolbarSearchOverflowTaps(upward, { growth.extra.value }, height) { if (active) { focus.requestFocus(); keyboard?.show() } else toggle(true) }
@@ -1827,18 +1879,41 @@ private fun ToolbarSearchField(
           FluidGlassContentTransition(tray.shown, contentAlignment = Alignment.BottomStart) { shown ->
             if (shown) ToolbarSearchTray(trayRoom, Modifier.fillMaxWidth().padding(bottom = ToolbarSearchTrayGap)) { tray.last() }
           }
+          if (folded && expanded && accessory != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = ToolbarSearchTrailingInset).height(line.row),
+              verticalAlignment = Alignment.CenterVertically) {
+              composer?.leading?.let { ToolbarComposerCommand(it) }
+              Spacer(Modifier.weight(1f))
+              ToolbarComposerCommand(accessory)
+            }
+          }
           Row(Modifier.fillMaxWidth().heightIn(min = line.row), verticalAlignment = Alignment.Bottom) {
             // Lo slot a sinistra (il «+»), accanto all'ultima riga; chiuso in lente, l'icona del preset. F8.34: il «+» sta a
             // 4 dp dal bordo, col centro a 26 dp come il tasto a destra (prima al centro della lente da 46: a 23 dp).
-            Box(Modifier.width(if (plus) ToolbarSearchLeadingSlot else lens).height(line.row)
-              .padding(start = if (plus) ToolbarSearchTrailingInset else 0.dp), contentAlignment = Alignment.Center) {
-              val leading = rememberLastSlot(composer?.leading.takeUnless { pose.compact })
-              FluidGlassContentTransition(leading.shown) { shown ->
-                // Il «+» da 40 dp ha il bersaglio da 48 (F6B.8b): a sinistra il bordo del vetro, a destra il testo.
-                if (shown) CompositionLocalProvider(LocalFluidTargetOutset provides ToolbarSearchCommandOutset,
-                  LocalFluidIconSize provides FluidSearchFieldDefaults.CommandIconSize) { leading.last() }
-                else FluidIcon(fluidSearchIcon(spec), if (pose.compact) prompt else null, size = FluidSearchFieldDefaults.IconSize, tint = ink)
+            if (folded) {
+              Box(Modifier.width(ComposerEndWidth).height(line.row), contentAlignment = Alignment.Center) {
+                val label = stringResource(if (expanded) R.string.fluid_composer_hide_controls else R.string.fluid_composer_show_controls)
+                ToolbarComposerCommand {
+                  FluidCapsuleAction(if (expanded) FluidIcons.KeyboardArrowDown else FluidIcons.MoreHoriz,
+                    label, { expanded = !expanded }, size = FluidSearchFieldDefaults.ActionSize)
+                }
               }
+            } else if (accessory != null && !plus && pose.width < ComposerInlineWidth.value) {
+              // Senza il «+» basta lo spazio che resta fuori dal bersaglio del tasto
+              // finale sul bordo opposto. Anche nel vetro minimo il testo ha 48 dp.
+              Spacer(Modifier.width(ToolbarSearchTrailingInset - ToolbarSearchCommandOutset.end))
+            } else {
+              Box(Modifier.width(if (plus) ToolbarSearchLeadingSlot else lens).height(line.row)
+                .padding(start = if (plus) ToolbarSearchTrailingInset else 0.dp), contentAlignment = Alignment.Center) {
+                val leading = rememberLastSlot(composer?.leading.takeUnless { pose.compact })
+                FluidGlassContentTransition(leading.shown) { shown ->
+                  // Il «+» da 40 dp ha il bersaglio da 48 (F6B.8b): a sinistra il bordo del vetro, a destra il testo.
+                  if (shown) CompositionLocalProvider(LocalFluidTargetOutset provides ToolbarSearchCommandOutset,
+                    LocalFluidIconSize provides FluidSearchFieldDefaults.CommandIconSize) { leading.last() }
+                  else FluidIcon(fluidSearchIcon(spec), if (pose.compact) prompt else null, size = FluidSearchFieldDefaults.IconSize, tint = ink)
+                }
+              }
+              if (accessory != null && plus) Spacer(Modifier.width(ToolbarSearchCommandOutset.end))
             }
             Box(Modifier.weight(1f).heightIn(min = line.row)) {
               val voice = rememberLastSlot(composer?.voiceLine.takeIf { toolbarSearchShowsVoiceLine(spec, pose) })
@@ -1852,7 +1927,7 @@ private fun ToolbarSearchField(
                 }
                 if (active) editor(Modifier, spec.maxLines <= 1)
                 else if (!pose.compact && spec.query.isNotEmpty()) Text(spec.query, color = ink,
-                  style = MaterialTheme.typography.bodyLarge, maxLines = spec.maxLines, overflow = TextOverflow.Ellipsis)
+                  style = MaterialTheme.typography.bodyLarge, maxLines = if (accessory == null) spec.maxLines else 1, overflow = TextOverflow.Ellipsis)
               }
               // La riga della voce al posto del testo, mentre si ascolta (F6B.7): entra ed esce sfocata (R7).
               FluidGlassContentTransition(voice.shown, modifier = Modifier.matchParentSize(),
@@ -1997,6 +2072,24 @@ private val ToolbarSearchFallbackLine = 24.dp
  */
 private val ToolbarSearchTrayGap = 4.dp
 
+// Un comando di 44 dp a 4 dp dal bordo, con il bersaglio di 48 dp che sporge di 2 dp verso
+// il testo. Anche il cursore e la bozza hanno almeno 48 dp fra i due bersagli.
+private val ComposerEndWidth = ToolbarSearchLeadingSlot + ToolbarSearchCommandOutset.start
+private val ComposerCompactWidth = ComposerEndWidth * 2 + FluidTargetMin
+private val ComposerInlineWidth = ComposerCompactWidth + FluidTargetMin
+
+private fun FluidSearchSpec.foldsCommands(pose: ToolbarSearchPose): Boolean =
+  !pose.compact && !pose.hidden && composer?.beforeTrailing != null &&
+    pose.width < (if (composer.leading == null) ComposerCompactWidth else ComposerInlineWidth).value
+
+@Composable
+private fun ToolbarComposerCommand(content: @Composable () -> Unit) {
+  Box(Modifier.size(FluidTargetMin).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+    CompositionLocalProvider(LocalFluidTargetOutset provides ToolbarSearchCommandOutset,
+      LocalFluidIconSize provides FluidSearchFieldDefaults.CommandIconSize) { content() }
+  }
+}
+
 /**
  * I comandi a destra del campo (F6B.6, F6B.7): gli ambiti, il cerchio che svuota, «3/12» con le frecce e il tasto a
  * destra a stati. [slot] posa ogni comando: nel campo che cresce stanno in fondo, accanto all'ultima riga.
@@ -2011,7 +2104,12 @@ private fun RowScope.ToolbarSearchFieldTrailing(
   val lens = FluidMetrics.GlassButtonLens
   val actionSize = FluidSearchFieldDefaults.ActionSize
   val parts = toolbarSearchFieldParts(spec, pose.width)
-  val scopeBudget = (pose.width.dp - lens - actionSize * 2 - (if (parts.clear) FluidSearchFieldDefaults.ClearSize else 0.dp) -
+  val base = when {
+    spec.composer?.beforeTrailing == null -> lens + actionSize * 2
+    spec.foldsCommands(pose) -> ComposerCompactWidth
+    else -> ComposerInlineWidth
+  }
+  val scopeBudget = (pose.width.dp - base - (if (parts.clear) FluidSearchFieldDefaults.ClearSize else 0.dp) -
     if (parts.navigation) actionSize * 2 + ToolbarSearchCounterRoomDp.dp else 0.dp).coerceAtLeast(0.dp)
   if (active && spec.scopes != null) slot {
     Box(Modifier.widthIn(max = minOf((pose.width / 3f).dp, scopeBudget)).horizontalScroll(rememberScrollState())) { spec.scopes.invoke() }
@@ -2033,6 +2131,19 @@ private fun RowScope.ToolbarSearchFieldTrailing(
         FluidCapsuleAction(FluidIcons.KeyboardArrowDown, SearchLabels.next, navigation.onNext,
           enabled = navigation.total > 0, tint = ink, size = actionSize)
       }
+    }
+  }
+  // A riposo il campo disteso conserva il comando. Nessuna copia in uscita quando si
+  // chiude in lente. Il contenuto consuma per primo il tocco, il posto vuoto o disabilitato
+  // lo ferma prima che la pressione del campo sottostante gli dia il fuoco.
+  val beforeTrailing = spec.composer?.beforeTrailing
+  if (spec.foldsCommands(pose)) {
+    if (face != null) Spacer(Modifier.width(ToolbarSearchCommandOutset.start))
+  } else if (beforeTrailing != null && !pose.compact && !pose.hidden) slot {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      if (parts.navigation || parts.clear) Spacer(Modifier.width(ToolbarSearchCommandOutset.end))
+      ToolbarComposerCommand(beforeTrailing)
+      if (face != null) Spacer(Modifier.width(ToolbarSearchCommandOutset.start))
     }
   }
   // Un tasto solo: la X, «Invia», il microfono o lo stop; le facce si scambiano sfocate sulla stessa sagoma (R7).

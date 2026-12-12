@@ -31,6 +31,7 @@ import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassAppearance
+import java.util.PriorityQueue
 import java.util.UUID
 import kotlin.math.ceil
 
@@ -74,7 +75,8 @@ data class FluidAskAriaNote(val text: String, val kind: FluidAskAriaNoteKind)
 data class FluidAskAriaRequest(val id: String, val text: String)
 
 /**
- * Una domanda ad Aria e quello che se ne sa adesso, **intera e immutabile**: la superficie mostra l'ultima che riceve.
+ * Una domanda ad Aria e quello che se ne sa adesso, **intera e immutabile**. In una conversazione l'ultimo turno
+ * guida la Perla e le azioni, quelli precedenti restano leggibili nel vetro.
  * Non conosce né il ponte né l'orchestratore: l'app la riempie da `AiAssistProgress` (le app che chiamano PampAI) o
  * dallo stato del suo assistente; [fluidAskAriaState] dà lo stato della Perla dai quattro fatti che servono.
  *
@@ -104,15 +106,34 @@ data class FluidAskAriaTurn(
   val notes: List<FluidAskAriaNote> = emptyList(),
   val error: String? = null,
   val retryable: Boolean = false,
+  /** Il turno sta aspettando di partire. La coda e il passaggio al turno successivo sono dell'app. */
+  val queued: Boolean = false,
 ) {
-  /** La domanda è finita, bene o male. */
-  val finished: Boolean get() = state == FluidAriaState.Done || state == FluidAriaState.Error
+  // Conserviamo anche le due firme con maschera dei valori di serie. La data class continua
+  // a generare i dieci componentN di prima con gli stessi tipi e nello stesso ordine.
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    id: String, question: String, state: FluidAriaState, status: String? = null, answer: String = "",
+    steps: List<AiStatusStep> = emptyList(), workMillis: Long? = null, notes: List<FluidAskAriaNote> = emptyList(),
+    error: String? = null, retryable: Boolean = false,
+  ) : this(id, question, state, status, answer, steps, workMillis, notes, error, retryable, queued = false)
 
-  /** Aria ci sta lavorando (ascolta, pensa, usa strumenti, scrive). */
-  val working: Boolean get() = !finished && state != FluidAriaState.Idle
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id, question: String = this.question, state: FluidAriaState = this.state,
+    status: String? = this.status, answer: String = this.answer, steps: List<AiStatusStep> = this.steps,
+    workMillis: Long? = this.workMillis, notes: List<FluidAskAriaNote> = this.notes,
+    error: String? = this.error, retryable: Boolean = this.retryable,
+  ): FluidAskAriaTurn = FluidAskAriaTurn(id, question, state, status, answer, steps, workMillis, notes, error, retryable, queued)
+
+  /** La domanda è finita, bene o male. */
+  val finished: Boolean get() = !queued && (state == FluidAriaState.Done || state == FluidAriaState.Error)
+
+  /** La domanda è in coda o Aria ci sta lavorando (ascolta, pensa, usa strumenti, scrive). */
+  val working: Boolean get() = queued || !finished && state != FluidAriaState.Idle
 
   /** La risposta sta arrivando: da qui si vede subito, col testo che compare (scelta di Alessio del 29/11/2026). */
-  val writing: Boolean get() = state == FluidAriaState.Answering
+  val writing: Boolean get() = !queued && state == FluidAriaState.Answering
 
   /** C'è qualcosa da leggere: del testo, o un errore. */
   val readable: Boolean get() = answer.isNotBlank() || finished
@@ -460,6 +481,7 @@ internal fun fluidAskAriaMarkPlace(stage: FluidAskAriaStage, squeezed: Boolean, 
  */
 internal fun fluidAskAriaMarkState(pose: AskAriaPose, turn: FluidAskAriaTurn?): FluidAriaState = when {
   turn == null -> FluidAriaState.Idle
+  turn.queued -> FluidAriaState.UsingTools
   pose.stage == FluidAskAriaStage.Closed && turn.finished && !pose.unread -> FluidAriaState.Idle
   else -> turn.state
 }
@@ -624,6 +646,10 @@ class FluidAskAriaState internal constructor(
   internal val turn: FluidAskAriaTurn?
     get() = pending?.let { FluidAskAriaTurn(it.id, it.text, FluidAriaState.Thinking) } ?: accepted
 
+  /** I turni che precedono quello accettato, in ordine di invio. La cronologia resta dell'app. */
+  internal var earlier by mutableStateOf(emptyList<FluidAskAriaTurn>())
+    private set
+
   internal var squeezed by mutableStateOf(false)
 
   // Dove sta la Perla adesso (da ferma) e dove sono i suoi tre posti, in coordinate di radice.
@@ -664,8 +690,24 @@ class FluidAskAriaState internal constructor(
   /** Se l'ultimo cenno era per un errore: un'altra vibrazione e un altro colore. */
   internal var nudgeFailed by mutableStateOf(false)
 
-  /** Gli identificatori delle domande sostituite o fermate (gli ultimi): un loro aggiornamento tardivo non conta. */
-  private val replaced = ArrayDeque<String>()
+  /**
+   * Identità di questa apertura della conversazione. Cambia con Nuova chat e quando
+   * lo stato viene ricreato. L'app associa la chiave alla sorgente dei turni quando
+   * la collega e la riconsegna con ogni elenco, comprese le risposte asincrone.
+   */
+  var conversationKey: String by mutableStateOf(UUID.randomUUID().toString())
+    private set
+
+  // Solo ID, mai testi ritirati. La generazione precedente copre anche il tempo
+  // in cui l'app sostituisce la vecchia lista dopo il tocco su Nuova chat.
+  private var retired = mutableSetOf<String>()
+  private var previousConversation: Set<String> = emptySet()
+  private var recoveryOrder: RecoveryOrder? = null
+  internal var recoveringTurns by mutableStateOf(false)
+    private set
+  // Finché l'app decide sull'invio, la Perla rappresenta quello. Ricordiamo solo
+  // l'ID del turno sottostante che ha finito a superficie chiusa.
+  private var finishedWhileWaiting: String? = null
 
   private val hasTurn: Boolean get() = turn != null
   internal val markState: FluidAriaState get() = fluidAskAriaMarkState(pose, turn)
@@ -687,7 +729,9 @@ class FluidAskAriaState internal constructor(
 
   @Composable
   internal fun Mark(size: Dp, announce: Boolean, level: () -> Float) {
-    CompositionLocalProvider(LocalAriaPearlCue provides cues) { markContent(markState, size, announce, level) }
+    CompositionLocalProvider(LocalAriaPearlCue provides cues, LocalAriaQueued provides (turn?.queued == true)) {
+      markContent(markState, size, announce, level)
+    }
   }
 
   /**
@@ -755,7 +799,7 @@ class FluidAskAriaState internal constructor(
       showsWhy = !showsWhy
       return
     }
-    val next = fluidAskAriaOnHome(pose, turn)
+    val next = fluidAskAriaOnHome(pose, turn).withHistory()
     if (pose.stage == FluidAskAriaStage.Closed && next.stage == FluidAskAriaStage.Open) arrive = turn.hasWritten()
     move(next)
   }
@@ -807,8 +851,16 @@ class FluidAskAriaState internal constructor(
         pending = null
         retire(it.id)
       }
+      earlier.forEach { retire(it.id) }
       accepted?.let { retire(it.id) }
+      previousConversation = retired
+      retired = mutableSetOf()
+      recoveryOrder = null
+      recoveringTurns = false
+      finishedWhileWaiting = null
+      conversationKey = UUID.randomUUID().toString()
       accepted = null
+      earlier = emptyList()
       arrive = false
       pose = AskAriaPose(FluidAskAriaStage.Field, keyboard = true)
     }
@@ -829,7 +881,8 @@ class FluidAskAriaState internal constructor(
   /**
    * L'app **non manda** l'invio [id] (l'ha rifiutato: manca il sì, non c'è PampAI) o l'ha annullato prima di dare la sua
    * prima [FluidAskAriaTurn]. Il campo si sblocca e, con [restoreDraft], il testo torna nel campo: la persona non lo
-   * riscrive. Un invio che non è quello in attesa non cambia niente.
+   * riscrive. Se il pannello mostrava l'attesa, riprende subito il turno rimasto, anche se sta
+   * ancora lavorando. Un invio che non è quello in attesa non cambia niente.
    */
   fun release(id: String, restoreDraft: Boolean = true) {
     val waiting = pending ?: return
@@ -838,9 +891,15 @@ class FluidAskAriaState internal constructor(
       pending = null
       retire(id)
       if (restoreDraft && draft.isEmpty()) draft = waiting.text
-      if (pose.stage == FluidAskAriaStage.Working) {
-        pose = AskAriaPose(if (accepted?.readable == true) FluidAskAriaStage.Open else FluidAskAriaStage.Field)
+      // Il superstite può essere già stato aggiornato durante l'attesa.
+      // L'app potrebbe non doverlo pubblicare una seconda volta.
+      pose = fluidAskAriaOnRestore(pose, accepted).withHistory()
+      val survivor = accepted
+      if (!isOpen && !unread && survivor != null && survivor.id == finishedWhileWaiting && survivor.finished) {
+        pose = pose.copy(unread = true)
+        nudge(survivor)
       }
+      finishedWhileWaiting = null
     }
   }
 
@@ -945,9 +1004,116 @@ class FluidAskAriaState internal constructor(
 
   /** Una domanda sostituita, fermata o rifiutata: da qui un suo aggiornamento non conta più. */
   private fun retire(id: String) {
-    replaced.addLast(id)
-    while (replaced.size > RememberedIds) replaced.removeFirst()
+    retired.add(id)
   }
+
+  // Con più turni anche durante l'attesa si può rileggere la risposta di prima.
+  private fun AskAriaPose.withHistory(): AskAriaPose =
+    if (stage == FluidAskAriaStage.Working && earlier.isNotEmpty()) copy(stage = FluidAskAriaStage.Open) else this
+
+  internal fun syncTurns(turns: List<FluidAskAriaTurn>, recovering: Boolean, key: String = conversationKey) {
+    if (key != conversationKey) return
+    // Una vecchia lista completa che termina con un ritiro non è un ordine
+    // di ritirare anche i turni successivi.
+    if (!recovering && turns.lastOrNull()?.let { isRetired(it.id) } == true) return
+    recoveringTurns = recovering
+    if (!recovering) recoveryOrder = null
+    val waiting = pending?.id
+    if (waiting == null && !recovering && earlier.isEmpty() && turns.size <= 1) {
+      sync(turns.lastOrNull(), recovering = false)
+      return
+    }
+
+    // L'ID atteso conferma l'invio anche in una pagina parziale. Le assenze
+    // valgono come ritiro solo nell'elenco completo, anche se l'invio aspetta.
+    val received = linkedMapOf<String, FluidAskAriaTurn>()
+    for (turn in turns) if (!isRetired(turn.id)) received[turn.id] = turn
+    val confirmed = waiting != null && waiting in received
+    val before = accepted
+    val known = earlier + listOfNotNull(before)
+    val ordered = if (recovering) {
+      val order = recoveryOrder ?: RecoveryOrder(known).also { recoveryOrder = it }
+      order.merge(known, received)
+    } else received.values.toList()
+    // Una pagina di soli precedenti non sostituisce la domanda attiva.
+    // Se contiene la domanda attiva o l'invio, può già indicarne il successore.
+    val current = if (recovering && !confirmed && before != null && before.id !in received) before
+      else ordered.lastOrNull()
+    val history = ordered.filterNot { it.id == current?.id }
+    if (!recovering) {
+      for (old in known) if (old.id !in received) retire(old.id)
+    }
+    if (waiting != null && !confirmed) {
+      // La superficie mostra ancora l'invio in attesa. Il turno da ritrovare
+      // se l'app lo rifiuta deve però essere già quello superstite.
+      // Aprire l'attesa non espone il superstite. Finché l'invio è pendente,
+      // il pannello mostra la domanda in attesa e non la risposta accettata.
+      finishedWhileWaiting = when {
+        current == null || !current.finished || before == null || before.id != current.id -> null
+        !before.finished -> current.id
+        else -> finishedWhileWaiting
+      }
+      accepted = current
+      earlier = history
+      return
+    }
+    if (confirmed) {
+      finishedWhileWaiting = null
+      pending = null
+    }
+    sync(current, recovering, retirePrevious = false)
+    earlier = history
+    move(pose.withHistory())
+  }
+
+  /**
+   * Solo le precedenze esplicite tra ID contano durante il recupero. L'ordine scelto a
+   * parità di informazioni resta provvisorio. Conserviamo ogni coppia una volta sola,
+   * senza le pagine o i loro testi, fino alla lista completa o alla nuova chat.
+   */
+  private class RecoveryOrder(initial: List<FluidAskAriaTurn>) {
+    private val successors = mutableMapOf<String, MutableSet<String>>()
+
+    init { record(initial.map { it.id }) }
+
+    private fun record(ids: Collection<String>): Boolean {
+      var previous: String? = null
+      var changed = false
+      for (id in ids) {
+        if (previous != null && successors.getOrPut(previous) { mutableSetOf() }.add(id)) changed = true
+        previous = id
+      }
+      return changed
+    }
+
+    fun merge(known: List<FluidAskAriaTurn>, page: Map<String, FluidAskAriaTurn>): List<FluidAskAriaTurn> {
+      val turns = known.associateByTo(linkedMapOf()) { it.id }
+      turns.putAll(page)
+      // Le riconsegne e il testo che cresce non richiedono un nuovo ordinamento.
+      if (!record(page.keys)) return turns.values.toList()
+      val rank = turns.keys.withIndex().associate { it.value to it.index }
+      if (page.keys.zipWithNext().all { (a, b) -> rank.getValue(a) < rank.getValue(b) }) return turns.values.toList()
+
+      // Ordinamento topologico stabile. Un ID assente da questa pagina può
+      // dover precedere uno dei suoi elementi in virtù di una pagina precedente.
+      val missing = IntArray(turns.size)
+      for (next in successors.values) for (id in next) missing[rank.getValue(id)]++
+      val ready = PriorityQueue<String>(compareBy { rank.getValue(it) })
+      for (id in turns.keys) if (missing[rank.getValue(id)] == 0) ready.add(id)
+      val ordered = ArrayList<FluidAskAriaTurn>(turns.size)
+      while (ready.isNotEmpty()) {
+        val id = ready.remove()
+        ordered.add(turns.getValue(id))
+        for (next in successors[id].orEmpty()) {
+          if (--missing[rank.getValue(next)] == 0) ready.add(next)
+        }
+      }
+      // Anche una fonte contraddittoria deve lasciare tutti i testi leggibili.
+      return if (ordered.size == turns.size) ordered else turns.values.toList()
+    }
+  }
+
+  private fun isRetired(id: String): Boolean = id in retired || id in previousConversation
 
   private var synced = false
 
@@ -959,9 +1125,12 @@ class FluidAskAriaState internal constructor(
    * ricreata) non è un cambio: lo stadio salvato resta, niente cenno per una risposta che c'era già; se l'app la sta
    * ancora ricollegando ([recovering]) si aspetta, senza tornare al campo.
    */
-  internal fun sync(now: FluidAskAriaTurn?, recovering: Boolean = false) {
+  internal fun sync(now: FluidAskAriaTurn?, recovering: Boolean = false) = sync(now, recovering, retirePrevious = true)
+
+  private fun sync(now: FluidAskAriaTurn?, recovering: Boolean, retirePrevious: Boolean) {
+    if (now != null && now.id in previousConversation) return
     val before = accepted
-    when (fluidAskAriaIntake(before, pending?.id, replaced, now, recovering)) {
+    when (fluidAskAriaIntake(before, pending?.id, retired, now, recovering)) {
       AskAriaIntake.Wait -> {
         if (synced) return
         if (now == null && pending == null && !recovering) {
@@ -988,7 +1157,7 @@ class FluidAskAriaState internal constructor(
         // aspettava sopra il campo ci confluisce quando la risposta torna.
         change(quiet = first && !waited) {
           if (pending?.id == now?.id) pending = null
-          before?.let { if (it.id != now?.id) retire(it.id) }
+          if (retirePrevious && before != null && before.id != now?.id) retire(before.id)
           accepted = now
           if (first) {
             // La domanda ricollegata dopo una ricreazione: lo stadio salvato, senza ripartire e senza cenno.
@@ -1003,7 +1172,7 @@ class FluidAskAriaState internal constructor(
       AskAriaIntake.Forget -> {
         synced = true
         change {
-          before?.let { retire(it.id) }
+          if (retirePrevious && before != null) retire(before.id)
           accepted = null
           pose = fluidAskAriaOnTurn(pose, before, null, fresh = false)
         }
@@ -1017,8 +1186,6 @@ class FluidAskAriaState internal constructor(
   }
 
   companion object {
-    private const val RememberedIds = 8
-
     /** Quanti caratteri della bozza si salvano con la pagina: abbastanza per una domanda lunga, non per un libro. */
     internal const val SavedChars = 8_000
 

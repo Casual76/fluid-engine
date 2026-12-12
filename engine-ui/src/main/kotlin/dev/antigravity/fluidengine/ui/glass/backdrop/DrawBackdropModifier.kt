@@ -104,6 +104,7 @@ import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.node.requireView
+import androidx.compose.ui.node.updateLayerBlock
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -847,6 +848,50 @@ internal fun holdsCaptureOfGoneSource(
  * `DrawBackdropNode` e' privato a questo file.
  */
 internal fun LayerBackdrop.isRecordedByDrawBackdropNode(): Boolean = ownerNode is DrawBackdropNode
+
+/**
+ * Fluid Engine addition (E-124). Solo sul bersaglio vuoto subito a valle del proprio drawBackdrop.
+ * Il ritaglio qui riguarda il layer del bersaglio. Il down successivo può arrivare prima di
+ * una nuova posa o di una notifica di snapshot, anche a geometria del tutto ferma.
+ */
+@JvmSynthetic
+internal fun Modifier.backdropTouchClip(shape: (outlineOnly: Boolean) -> Shape): Modifier =
+    this then BackdropTouchElement(shape)
+
+private data class BackdropTouchElement(val shape: (Boolean) -> Shape) : ModifierNodeElement<BackdropTouchNode>() {
+    override fun create() = BackdropTouchNode(shape)
+    override fun update(node: BackdropTouchNode) {
+        node.resolve = shape
+        node.refreshClip()
+    }
+}
+
+private class BackdropTouchNode(var resolve: (Boolean) -> Shape) : Modifier.Node(), LayoutModifierNode {
+    // Come graphicsLayer, un cambio del blocco riguarda soltanto le proprietà del layer.
+    override val shouldAutoInvalidate: Boolean get() = false
+    private var surface: DrawBackdropNode? = null
+    private val layer: GraphicsLayerScope.() -> Unit = {
+        shape = resolve(surface?.outlineOnly == true)
+        clip = true
+    }
+
+    override fun onAttach() {
+        surface = findNearestAncestor(GlassContainerKey) as? DrawBackdropNode
+        surface?.touch = this
+    }
+
+    override fun onDetach() {
+        if (surface?.touch === this) surface?.touch = null
+        surface = null
+    }
+
+    fun refreshClip() = updateLayerBlock(layer)
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val child = measurable.measure(constraints)
+        return layout(child.width, child.height) { child.placeWithLayer(IntOffset.Zero, layerBlock = layer) }
+    }
+}
 
 private class DrawBackdropNode(
     var backdrop: Backdrop,
@@ -1923,35 +1968,42 @@ private class DrawBackdropNode(
      * F7.26f: il pieno arriva qui solo dove Android non sa sfocare (sotto Android 12) o quando anche la cattura del gradino
      * più basso supera [FloorCaptureBytes]; altrimenti la negazione porta al glassmorphism ([floor]).
      */
-    private fun DrawScope.drawWithoutCapture() {
+    private fun DrawScope.drawWithoutCapture(): Boolean {
         val body = effectScope.fallbackBody
-        if (android.os.Build.VERSION.SDK_INT >= 33 && body.draw(this, effectiveScale, padding, solid = budgetDenied)) return
-        if (!budgetDenied) return
+        if (android.os.Build.VERSION.SDK_INT >= 33 && body.draw(this, effectiveScale, padding, solid = budgetDenied)) return false
+        if (!budgetDenied) return false
         val solid = body.solid()
         val color = if (solid.isSpecified && solid.alpha > 0f) solid else effectScope.deniedFill
-        if (!color.isSpecified || color.alpha <= 0f) return
+        if (!color.isSpecified || color.alpha <= 0f) return false
         val shape = shapeProvider.innerShape
         // Una sagoma che la scolpisce lo shader (Fluid-physics) non ha un contorno da riempire qui.
-        if (shape === dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape) return
+        if (shape === dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape) return false
         GlassFrameDiagnostics.event("glassDeniedFill", this@DrawBackdropNode) { "color=$color" }
         drawOutline(shape.createOutline(size, layoutDirection, this), color)
+        return true
     }
 
-    private val drawBackdropLayer: DrawScope.() -> Unit = {
-        if (!replay) drawWithoutCapture()
-        val layer = if (replay) graphicsLayer else null
-        if (layer != null) {
-            // F7.26f: al gradino più basso la cattura ridotta sta dentro la sagoma vera ritagliata a piena risoluzione, con
-            // un filo chiaro da un pixel sopra ([GlassFloorEdge]). Una sagoma che scolpisce lo shader (in moto) resta com'è.
-            val edge = if (floor) floorEdge() else null
-            if (edge != null) {
-                clipPath(edge) { drawCapturedLayer(layer) }
-                drawPath(edge, GlassFloorEdge.RimColor, style = GlassFloorEdge.Rim)
-            } else {
-                drawCapturedLayer(layer)
-            }
+    // Vero soltanto per un ritaglio o un riempimento nella sagoma effettivi. Una negazione
+    // può anche rigiocare una cattura valida o dipingere il corpo completo con lo shader.
+    private fun DrawScope.drawBackdropLayer(): Boolean {
+        if (!replay) return drawWithoutCapture()
+        val layer = graphicsLayer ?: return false
+        // F7.26f: al gradino più basso la cattura ridotta sta dentro la sagoma vera ritagliata a piena risoluzione, con
+        // un filo chiaro da un pixel sopra ([GlassFloorEdge]). Una sagoma che scolpisce lo shader (in moto) resta com'è.
+        val edge = if (floor) floorEdge() else null
+        if (edge != null) {
+            clipPath(edge) { drawCapturedLayer(layer) }
+            drawPath(edge, GlassFloorEdge.RimColor, style = GlassFloorEdge.Rim)
+        } else {
+            drawCapturedLayer(layer)
         }
+        return edge != null
     }
+
+    // L'ultimo esito serve anche a chi abilita la protezione a disegno fermo.
+    var outlineOnly = false
+        private set
+    var touch: BackdropTouchNode? = null
 
     private fun DrawScope.drawCapturedLayer(layer: GraphicsLayer) {
         val padding = padding
@@ -2190,7 +2242,12 @@ private class DrawBackdropNode(
         }
         if (replay != previouslyReplayed) exportDirty = true
         onDrawBehind?.invoke(this)
-        drawBackdropLayer()
+        // La registrazione per i lettori più sotto non cambia il bersaglio della superficie.
+        val clipped = drawBackdropLayer()
+        if (clipped != outlineOnly) {
+            outlineOnly = clipped
+            touch?.refreshClip()
+        }
         onDrawSurface?.invoke(this)
         // Fluid Engine addition (F1A.6): la luce, sopra il materiale e sotto il contenuto. Non entra
         // nell'export qui sotto: vedi `drawBackdrop(onDrawLight)`.
@@ -2449,6 +2506,8 @@ private class DrawBackdropNode(
      * glass stopped updating", and sometimes like "this tile has no glass at all".
      */
     override fun onReset() {
+        outlineOnly = false
+        touch = null
         forgetRejectedUpgrade()
         releaseFrontDemand()
         outputBudget = 1f
@@ -2473,6 +2532,8 @@ private class DrawBackdropNode(
     }
 
     override fun onDetach() {
+        outlineOnly = false
+        touch = null
         GlassStateDump.unregister(this)
         MainHandler.removeCallbacks(placementSettleCheck)
         forgetRejectedUpgrade()

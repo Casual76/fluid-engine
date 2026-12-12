@@ -230,9 +230,9 @@ FluidAssistantCard(
   Conferma/Annulla).
 - Il corpo è `FluidMarkdown` con le opzioni della card, di serie `FluidAssistantMarkdownOptions`. Cambia con
   `animateFirst = false`: la card non rivela il primo pezzo, e' il testo che cresce. E' alto al massimo `maxBodyHeight`
-  e **segue la risposta**: `FluidFollowAnswer` torna in fondo ogni 120 ms **solo se ci si era**; chi risale a
-  rileggere resta dov'e' e si riaggancia tornando in fondo (scarto 12 dp). Senza, la card si allungava fino al tetto e
-  le parole nuove finivano sotto il bordo.
+  e **segue la risposta**. `FluidFollowAnswer` raccoglie la crescita per 120 ms e torna in fondo solo se ci si era.
+  Con «Riduci movimento» lo fa subito. Chi risale a rileggere resta dov'è e si riaggancia tornando in fondo
+  (scarto 12 dp).
 - La conferma (`FluidConfirmationRow`) si mostra se `pending != null` e lo stato e' occupato **o** e' `AwaitingConfirmation`.
 - A `Done`: i chip (`FluidChipPill`, a capo), poi la riga «Ha risposto Gemini: Groq era al limite» (`showSwitchLine`).
   La riserva automatica e' accesa di default: un cambio di servizio non detto e' un altro modello che risponde senza che

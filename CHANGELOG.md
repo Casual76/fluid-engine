@@ -7,6 +7,11 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- **Ciclo di vita del vetro.** Una richiesta di disegno arrivata dopo la disattivazione di
+  `ReusableContentHost` poteva interrompere il disegno della finestra. Il fondale ora salta
+  il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
+  Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
+  inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
 - R38 · P-45, P-67, E-124, P-70 — **La domanda in cima, le risposte nel vetro di Aria e un comando accanto a Invia**.
   - **P-45 e P-67.** In `LazyColumn` e `FluidScreen`, raggruppa domanda e risposta con `fluidChatTurn(scroll, key)`
     e chiama `scroll.revealTurn(key)` all'invio. La domanda sale sotto la barra, la risposta riempie lo spazio

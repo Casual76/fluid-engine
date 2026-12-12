@@ -11,6 +11,7 @@
  *   - the package was renamed com.kyant.backdrop -> dev.antigravity.fluidengine.ui.glass.backdrop;
  *   - support for io.github.kyant0:shapes' RoundedRectangularShape was dropped from the lens
  *     effect, so the vendored sources pull in no dependency the engine does not already have.
+ *   - skip a detached node's draw and refresh its layer on reuse.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -1344,6 +1345,7 @@ private class DrawBackdropNode(
      * Compose la osserva col layer che la sta registrando: scriverla sporca proprio la posa.
      */
     private val redrawRequests = mutableIntStateOf(0)
+    private var skippedDetachedDraw = false
 
     /** Vero mentre [draw] gira: una richiesta fatta dal disegno stesso è già servita da lui e non chiede un fotogramma in più. */
     private var drawing = false
@@ -2100,6 +2102,13 @@ private class DrawBackdropNode(
         // F7.19: letto prima di ogni uscita anticipata, cosi' una richiesta ([requestRedraw]) sporca sempre il layer della
         // posa, anche a letture sospese.
         redrawRequests.intValue
+        // Fluid Engine change: Compose può ancora registrare il layer dopo il distacco dei
+        // modificatori di ReusableContentHost. Le risorse sono già state restituite. Non
+        // leggere i CompositionLocal e non registrare il contenuto del ramo inattivo.
+        if (!isAttached) {
+            skippedDetachedDraw = true
+            return
+        }
         drawing = true
         try {
             drawGlass()
@@ -2496,6 +2505,11 @@ private class DrawBackdropNode(
         // F8.10: la fotografia a riposo, solo in un'app debuggable ([GlassStateDump]).
         GlassStateDump.install(view.context)
         GlassStateDump.register(this)
+        // A parità di modificatore e misura, la posa può conservare la registrazione vuota.
+        if (skippedDetachedDraw) {
+            skippedDetachedDraw = false
+            requestRedraw("reattach")
+        }
     }
 
     /**

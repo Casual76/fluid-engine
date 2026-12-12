@@ -289,6 +289,11 @@ Le modifiche fatte finora:
     Se cambia, aggiorna il ritaglio del solo bersaglio collegato a quella superficie. Il materiale e il
     disegno restano invariati. Il collegamento è interno al modulo.
 
+27. **Il fondale staccato salta il disegno** (4.0, `DrawBackdropModifier.kt`).
+    Dopo la disattivazione Compose può ancora chiedere di registrare il layer. Il nodo staccato
+    evita di accedere ai `CompositionLocal` e alle risorse già restituite. Se ha saltato il
+    disegno, al riattacco chiede una nuova registrazione anche a misura e modificatore invariati.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

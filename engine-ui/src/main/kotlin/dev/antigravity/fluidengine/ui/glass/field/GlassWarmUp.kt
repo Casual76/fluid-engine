@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
@@ -136,6 +137,8 @@ internal enum class GlassWarmStep {
   /** La lente della goccia a pezzi: il suo programma sopra una sfocatura leggera, come nella catena del suo nodo. */
   PearlLens,
 
+  VoiceGlow,
+
   /** L'onda rifrattiva e atmosferica AGSL di `FluidSweep` (F8.146b · P9): una singola passata `RenderEffect`. */
   SweepWave;
 
@@ -155,6 +158,7 @@ internal enum class GlassWarmStep {
       MenuContentRingOverflow -> GlassShaderSources.MenuContentRingOverflow
       PearlBody -> GlassShaderSources.PearlBody
       PearlLens -> GlassShaderSources.PearlLens
+      VoiceGlow -> GlassShaderSources.VoiceGlow
       SweepWave -> GlassShaderSources.SweepWave
     }
 
@@ -211,6 +215,9 @@ internal enum class GlassWarmFamily(val steps: List<GlassWarmStep>, val earlyEli
    * una pagina che ha solo Perle piccole (la pillola di stato, il tasto della barra) non la compila.
    */
   PearlLens(listOf(GlassWarmStep.PearlLens)),
+
+  /** Richiesta solo da un FluidVoiceGlow attivo e visibile. */
+  VoiceGlow(listOf(GlassWarmStep.VoiceGlow)),
 
   /**
    * L'onda rifrattiva di `FluidSweep` (F8.146b · P9). Si scalda su richiesta di `FluidSweepHost`, mai
@@ -1044,6 +1051,9 @@ internal object GlassOffscreenWarmer {
         // Com'è nel disegno della Perla: un rettangolo solo, composto sopra quello che c'è. Gli uniform non si
         // impostano, come per le varianti a otto pezzi: il programma non dipende dai loro valori.
         frame.recordLight(d) { drawRect(brush = brush) }
+      }
+      GlassWarmStep.VoiceGlow -> frame.recordLight(d) {
+        VoiceGlowShader().warm(drawContext.canvas.nativeCanvas, side.toFloat())
       }
       GlassWarmStep.PearlLens -> {
         val shader = RuntimeShaderCacheImpl().obtainEngineShader("GlassPearlLens", GlassShaderSources.PearlLens)

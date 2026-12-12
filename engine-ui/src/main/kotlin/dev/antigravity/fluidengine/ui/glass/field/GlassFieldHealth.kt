@@ -119,6 +119,8 @@ internal object GlassShaderSources {
   val PearlBody = GlassShaderSource("GlassPearlBodyShaderString", GlassPearlBodyShaderString)
   val PearlLens = GlassShaderSource("GlassPearlLensShaderString", GlassPearlLensShaderString)
 
+  val VoiceGlow = GlassShaderSource("VoiceGlowShaderString", VoiceGlowShaderString)
+
   // L'onda luminosa e rifrattiva AGSL di `FluidSweep` (F8.146b · P9): se rifiutata ripiega sul renderer Canvas diffuso.
   val SweepWave = FluidSweepWaveSource
 
@@ -144,6 +146,7 @@ internal object GlassShaderSources {
     listOf(
       Body1, Body8, BodyFilms8, BodyRing, Light1, Light8, EdgeBlur, MenuContentSlab, MenuContentRing, MenuContentSlabOverflow,
       MenuContentRingOverflow, PearlBody, PearlLens, SweepWave,
+      VoiceGlow,
     )
 
   /**

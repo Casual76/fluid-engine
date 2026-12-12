@@ -1007,9 +1007,8 @@ ogni sorgente AGSL dell'engine:
 Gli shader del materiale nuovo vivono in `ui/glass/field/`, e dalla 4.0 disegnano anche Fluid-physics col
 materiale nuovo (il corpo a otto pezzi `GlassBody8ShaderString` e il corpo ad anello `GlassBodyRingShaderString`).
 La famiglia SDF di Fluid-physics (`ui/fluidphysics/FluidPhysicsShaders.kt`) resta la deroga dichiarata in «Il
-morphing vive in un posto solo», ma solo per il vetro di prima. Le sorgenti registrate in `GlassShaderSources`
-sono **22** (9 del vetro di prima e di Fluid-physics, 11 del materiale nuovo, 2 della goccia a pezzi). `GlassWarmFamily`
-assegna i nuovi programmi a sei famiglie di riscaldamento:
+morphing vive in un posto solo», ma solo per il vetro di prima. L'elenco completo è in `GlassShaderSources`.
+`GlassWarmFamily` assegna ciascun nuovo programma a una sola famiglia di riscaldamento.
 
 - `Slab` (2 passi) scalda il corpo e la luce della lastra.
 - `Group` (4 passi) scalda il corpo a otto pezzi, la luce a otto pezzi, il corpo ad anello e le pellicole di gruppo.
@@ -1019,6 +1018,8 @@ assegna i nuovi programmi a sei famiglie di riscaldamento:
   `FluidAriaMark`, o prima di lei `FluidAriaWarmUp`: un albero senza assistente non la chiede mai.
 - `PearlLens` (1 passo) scalda la lente della goccia. Una famiglia sua, perché serve solo a una goccia da media in su
   con uno sfondo da piegare.
+- `Sweep` (1 passo) e `VoiceGlow` (1 passo) si scaldano su richiesta dei rispettivi componenti.
+  Una pagina che non li usa non ne avvia la compilazione.
 
 **La goccia a pezzi (F9.15b).** I due programmi della Perla di Aria (`GlassPearlBodyShaderString`,
 `GlassPearlLensShaderString`, in `ui/glass/field/GlassPearlShaders.kt`) sono nati in F9.15 dentro `engine-ai-ui`,

@@ -655,12 +655,13 @@ del telefono, `of(lingua)`, `LocalFluidLanguage`, `calendar` e le parole dei par
 
 ## fluidLicensesSection, FluidLicenseGroup, FluidLicenseDetails
 
-**Cos'e'.** I crediti di terze parti che l'engine porta **dentro l'APK**, come righe di una pagina «Informazioni». `FluidEngineLicenses` e' la lista (4 voci):
+**Cos'e'.** I crediti di terze parti che l'engine porta **dentro l'APK**, come righe di una pagina «Informazioni». La lista completa è in `FluidEngineLicenses`. La tabella riassume alcuni avvisi.
 
 | opera | autore | licenza | cosa fa nell'app |
 |---|---|---|---|
 | AndroidLiquidGlass (backdrop) | Kyant | Apache-2.0 | il vetro: cattura dello sfondo, lente rifrattiva, bordo speculare |
 | **LibrePods** | LibrePods contributors | **GPL-3.0** | i pulsanti (come crescono sotto il dito, lo seguono, vibrano) **e le pagine** (apertura, back sotto il dito) |
+| Libraries.dev | Jakub Antalik | MIT | palette e tarature visive di [Voice Glow](voice-glow.md), avviso completo in `assets/fluid-engine/licenses/libraries-dev-MIT.txt` |
 | Inter | Rasmus Andersson | SIL OFL 1.1 | il carattere di tutta l'interfaccia |
 | Square | Lelonio | «GPL-3.0 (no code taken)» | da qui si e' imparato come si porta il vetro su Android (nessun codice preso: la qualifica sta dentro la licenza perche' va letta *insieme* al nome) |
 

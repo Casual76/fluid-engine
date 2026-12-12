@@ -144,6 +144,10 @@ UI_FLUID_FILES = {
         # F8.146 (salto estetico): onda luminosa AGSL dal tasto premuto e conferma a tutto schermo
         "FluidSweep", "FluidFullScreenConfirmation",
     ],
+    "voice-glow": [
+        "FluidVoiceGlow", "FluidVoiceGlowStyle", "FluidVoiceGlowMotion", "FluidVoiceGlowFrame",
+        "FluidVoiceGlowCanvas",
+    ],
     # il materiale
     "vetro": [
         # F7.29b: il layer registrato vuoto, perche' un lettore non lo registri prima del proprietario
@@ -295,6 +299,7 @@ FAMILY_TITLES = {
     "menu-modali": "Menu, pop-up, fogli, avvisi, notifiche",
     "prima-volta": "Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma",
     "movimento": "Pressione, gesto e movimento",
+    "voice-glow": "Luce della voce (FluidVoiceGlow)",
     "vetro": "Vetro",
     "impostazioni": "Aspetto, aggiornamento in-app, parole, licenze",
     "tema": "Tema, forma, tipo",

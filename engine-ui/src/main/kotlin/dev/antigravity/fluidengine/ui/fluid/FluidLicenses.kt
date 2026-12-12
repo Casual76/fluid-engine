@@ -119,6 +119,14 @@ val FluidEngineLicenses: List<FluidLicense> = listOf(
     role = "L'impronta sfocata di un'immagine che si carica, in poche decine di byte.",
   ),
   FluidLicense(
+    // Testo MIT distribuito in assets/fluid-engine/licenses/libraries-dev-MIT.txt.
+    name = "Libraries.dev",
+    author = "Jakub Antalik",
+    licence = "MIT",
+    url = "https://github.com/Jakubantalik/Libraries.dev",
+    role = "Palette, tarature e modelli visivi per gli effetti di luce dell’engine.",
+  ),
+  FluidLicense(
     name = "Inter",
     author = "Rasmus Andersson",
     licence = "SIL Open Font License 1.1",

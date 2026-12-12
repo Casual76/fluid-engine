@@ -163,6 +163,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | menu che si trasforma, azioni della barra, menu contestuale | `componenti/menu-liquidi.md` |
 | notifiche contestuali (la card che si tocca; azioni in linea, sostituzione per gruppo, esito) | `componenti/notifiche.md` |
 | pressione, gesto, molle, movimento ridotto | `componenti/movimento.md` |
+| luce che segue la voce sul bordo di un campo, di una pillola o dello schermo, attesa in movimento | `componenti/voice-glow.md` |
 | vibrazioni | `componenti/aptica.md` |
 | il materiale di vetro, i ruoli, il costo; i **due materiali** della 4.0 (`Liquid`, il vetro nuovo, e `Classic`, quello di prima: chi sceglie, cosa cambia per un'app che aggiorna, come tenere il vetro di prima) | `componenti/vetro.md`; la libreria backdrop di Kyant0: `vetro-backdrop.md` |
 | una forma che si trasforma in un'altra (la card che si espande, il tasto che diventa menu) | `componenti/fluid-physics.md`; il motore dentro: `fluid-physics-motore.md` |

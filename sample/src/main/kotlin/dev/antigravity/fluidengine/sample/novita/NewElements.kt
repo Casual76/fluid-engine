@@ -93,6 +93,7 @@ internal val NewElementSections: List<NewElementSection> = listOf(
   F8p92Section,
   F8p99Section,
   F8p106Section,
+  VoiceGlowSection,
 )
 
 /** Gli extra di lancio della pagina (solo nella build di debug). */

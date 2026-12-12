@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -39,6 +41,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidDistortionWave
 import dev.antigravity.fluidengine.ui.fluid.FluidDistortionWaveState
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
@@ -58,6 +61,45 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
 class DistortionWaveDisplayTest {
   @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+  @Test fun smallPrintContrastsWithTheOrbitAtRest() {
+    var dark by mutableStateOf(false)
+    ui.setContent {
+      FluidTheme(EngineSettings(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT)) {
+        DistortionWaveDemo()
+      }
+    }
+    ui.onNodeWithText("Avatar").performClick()
+    val slider = ui.onNodeWithContentDescription("Posizione dell’onda")
+    for (night in listOf(false, true)) {
+      ui.runOnIdle { dark = night }
+      for (open in listOf(false, true)) {
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(if (open) 1f else 0f) }
+        val labels = if (open) listOf("IL TUO PASS", "Ingresso dalle 20") else listOf("UN INVITO", "14 giugno · 20.30")
+        ui.waitForIdle()
+        val image = ui.windowImage(ui.activity.window.decorView)
+        try {
+          for (label in labels) {
+            val bounds = ui.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+            val xs = bounds.left.toInt() until bounds.right.toInt()
+            val ys = bounds.top.toInt() until bounds.bottom.toInt()
+            fun light(x: Int, y: Int) = Color(image.getPixel(x, y)).luminance()
+            // Stima l'inchiostro pieno evitando il singolo pixel estremo e i bordi antialias.
+            val values = ys.flatMap { y -> xs.map { x -> light(x, y) } }.sorted()
+            val margin = values.size / 50
+            val ink = values[if (night) values.lastIndex - margin else margin]
+            // Le orbite passano anche dietro alle scritte. Campiona il fondo appena sopra e sotto la riga.
+            val paper = xs.flatMap { x -> listOf(light(x, ys.first - 1), light(x, ys.last + 1)) }
+            val background = if (night) paper.max() else paper.min()
+            val contrast = (maxOf(ink, background) + 0.05f) / (minOf(ink, background) + 0.05f)
+            assertTrue("$label, scuro=$night, contrasto=$contrast", contrast >= 4.5f)
+          }
+        } finally {
+          image.recycle()
+        }
+      }
+    }
+  }
 
   /** La prima faccia ha due operazioni opache. Il rosso coperto dal verde non deve MAI riapparire,
    * neanche sulla giuntura tra le due porzioni o al cambio della faccia che sta sopra. */

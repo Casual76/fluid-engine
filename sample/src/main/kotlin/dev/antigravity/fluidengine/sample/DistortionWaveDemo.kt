@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -126,6 +127,7 @@ private fun WavePosition(state: FluidDistortionWaveState) {
 @Composable
 private fun Invitation(type: FluidDistortionWaveType, open: Boolean) {
   val scheme = MaterialTheme.colorScheme
+  val secondaryInk = scheme.onSurface.copy(alpha = 0.36f).compositeOver(scheme.onSurfaceVariant)
   val accent = if (open) scheme.tertiary else scheme.primary
   val radial = type == FluidDistortionWaveType.Radial
   Box(Modifier.fillMaxSize().background(scheme.surfaceContainer)) {
@@ -147,13 +149,13 @@ private fun Invitation(type: FluidDistortionWaveType, open: Boolean) {
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text(if (open) "IL TUO PASS" else "UN INVITO", style = MaterialTheme.typography.labelMedium,
-        color = scheme.onSurfaceVariant)
+        color = secondaryInk)
       Text(if (open) "Fila 3 · 12" else "Notturno", style = MaterialTheme.typography.headlineLarge,
         color = scheme.onSurface, textAlign = TextAlign.Center)
       if (radial) androidx.compose.foundation.layout.Spacer(Modifier.height(94.dp))
       Text(if (open) "Sala Luna" else "Lina Riva", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
       Text(if (open) "Ingresso dalle 20" else "14 giugno · 20.30", style = MaterialTheme.typography.bodyMedium,
-        color = scheme.onSurfaceVariant)
+        color = secondaryInk)
     }
   }
 }

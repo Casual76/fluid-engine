@@ -2,6 +2,11 @@ package dev.antigravity.fluidengine.ai.orchestrator
 
 import java.text.Normalizer
 
+// Ogni rientro generato parte dopo il separatore facoltativo della citazione.
+// Se il prefisso finisce col segno, il primo spazio verrebbe consumato dal lettore.
+private fun quoteSeparator(text: String, content: Int): String =
+  if (content > 0 && text[content - 1] == '>') " " else ""
+
 /**
  * I marcatori `[[tipo:valore]]` nella risposta diventano chip; il testo mostrato non li ha. Quali chip valgono lo decide l'app con
  * [accept]; i chip d'azione ammessi sono al massimo [max] (tre di serie).
@@ -69,7 +74,22 @@ object ChipParser {
   private val Gone: Char = Char(0xFFFF)
 
   /** Le due espressioni di un elenco di tipi: i marcatori, e il guscio vuoto che lascia uno tolto da dentro un altro. */
-  private class Markers(val marker: Regex, val shell: Regex)
+  private class Markers(val marker: Regex, val shell: Regex, val names: List<String>) {
+    // Solo l'ultima apertura può ancora chiudersi. Usiamo la stessa grammatica della
+    // lettura completa, anche con una sola parentesi di chiusura o un valore ancora vuoto.
+    fun pendingStart(text: String): Int {
+      if (names.isEmpty() || text.endsWith("]]")) return -1
+      val start = text.lastIndexOf("[[")
+      if (start < 0) return -1
+      val tail = text.substring(start)
+      val possible = when {
+        tail.endsWith(']') -> marker.matches("$tail]")
+        ':' !in tail -> names.any { it.startsWith(tail.substring(2), ignoreCase = true) }
+        else -> marker.matches("$tail]]") || marker.matches("${tail}x]]")
+      }
+      return if (possible) start else -1
+    }
+  }
 
   /**
    * I marcatori di un elenco di tipi. `[[tipo:valore]]` per ogni tipo, con un valore che non sia vuoto (di una riga, senza
@@ -87,7 +107,7 @@ object ChipParser {
       val valuedAlt = if (valued.isEmpty()) "(?!)()()" else "(${alternation(valued)}):(?![ \\t]*]])([^\\[\\]\\n]{0,200})"
       val bareAlt = if (bare.isEmpty()) "(?!)()()" else "(${alternation(bare)})(?::([^\\[\\]\\n]{0,200}))?"
       val shell = if (names.isEmpty()) "(?!)" else "\\[\\[(?:${alternation(names)})[ \\t]*:[ \\t]*${Regex.escape(Gone.toString())}+[ \\t]*]]"
-      Markers(Regex("\\[\\[(?:$valuedAlt|$bareAlt)]]", RegexOption.IGNORE_CASE), Regex(shell, RegexOption.IGNORE_CASE))
+      Markers(Regex("\\[\\[(?:$valuedAlt|$bareAlt)]]", RegexOption.IGNORE_CASE), Regex(shell, RegexOption.IGNORE_CASE), names)
     }
   }
 
@@ -134,6 +154,42 @@ object ChipParser {
     "log", "ini", "cfg", "toml", "apk", "exe", "dll", "jar", "sql", "ipynb",
   )
 
+  /** Tipi usati dal salvataggio e dalla presentazione. I seguiti espliciti aggiungono
+   * soltanto `segue` anche quando l'app ha disattivato tutti i chip d'azione. */
+  fun effectiveTypes(types: Set<String>, followUps: Int): Set<String> =
+    if (followUps > 0) types + FOLLOW_UP_ID else types
+
+  /**
+   * Per chi consuma il testo progressivamente, ad esempio la voce. Lo stesso testo ripulito
+   * del salvataggio, esclusi il possibile marcatore di [types] e il prefisso di una
+   * voce o citazione ancora senza corpo in fondo allo stream. Con [final] il testo
+   * si interpreta per intero. Usare [effectiveTypes] per i seguiti.
+   */
+  fun stableText(text: String, types: Set<String> = KnownTypes, final: Boolean = false): String {
+    val markers = markersFor(types)
+    val prefix = if (final) text else stablePrefix(text, markers)
+    val layout = Layout()
+    return cleanText(prefix, layout.piecesOf(prefix), markers, layout)
+  }
+
+  /**
+   * Prima di rifilare la riga, trattieni anche il segno che può sparire con il chip.
+   * In «1. [[radar:Tor» il punto non è ancora una fine frase. Anche il taglio prima
+   * dello spazio o fra le due parentesi deve dare lo stesso cursore. Una riga già
+   * terminata non ha questa ambiguità e a fine risposta il letterale viene rilasciato.
+   */
+  private fun stablePrefix(text: String, markers: Markers): String {
+    val pending = markers.pendingStart(text)
+    val end = when {
+      pending >= 0 -> pending
+      markers.names.isNotEmpty() && text.endsWith('[') -> text.lastIndex
+      else -> text.length
+    }
+    val start = text.lastIndexOf('\n', end - 1) + 1
+    val cut = if (start < end && onlySign(text.substring(start, end), partial = true)) start else end
+    return text.substring(0, cut)
+  }
+
   /**
    * Cerca i marcatori in [text] e li toglie. I chip d'azione e i suggerimenti ([followUps], spenti di serie) escono a parte.
    *
@@ -153,8 +209,9 @@ object ChipParser {
     types: Set<String> = KnownTypes,
   ): Parsed {
     // Con i suggerimenti accesi `segue` e' sempre fra i tipi: lo dice l'app con `followUps`, non serve scriverlo due volte.
-    val markers = markersFor(if (followUps > 0) types + FOLLOW_UP_ID else types)
-    val pieces = pieces(text, if (outsideCode) CodeSpans.of(text) else emptyList())
+    val markers = markersFor(effectiveTypes(types, followUps))
+    val layout = Layout()
+    val pieces = layout.piecesOf(text, outsideCode)
     val found = ArrayList<Found>()
     for (piece in pieces) {
       if (piece.code) continue
@@ -173,20 +230,224 @@ object ChipParser {
         chips += chip
       }
     }
+    return Parsed(cleanText(text, pieces, markers, layout), chips, ups)
+  }
+
+  /** Blocco prima di una possibile rimozione. Il paragrafo ha rientro -1. */
+  internal class PreviousBlock(val depth: Int, val indent: Int, val fence: Boolean = false)
+
+  private class Layout {
+    // Misure sulla sorgente. Un recinto implicito continua anche davanti a un segno rientrato.
+    val margins = HashMap<Int, Int>()
+    val previous = HashMap<Int, PreviousBlock>()
+    val source = CodeSpans.Source()
+
+    // Sul risultato un segno prima coperto dai chip può aver aperto una voce.
+    var exposed: PreviousBlock? = null
+    var firstInItem = false
+    var blankAfterRemoval = false
+  }
+
+  private class ListLevel(val first: CodeSpans.Line, val parent: ListLevel?) {
+    val root: ListLevel = if (parent == null || parent.first.depth != first.depth) this else parent.root
+  }
+
+  /** Ricostruisce i legami fra le voci già classificate dal lettore di codice.
+   * Ogni elenco ha un solo nodo condiviso dalle sorelle, con un riferimento al
+   * livello superiore. La visita dei pezzi è in ordine e salta il codice. */
+  private fun Layout.listBoundaries(pieces: List<Piece>, markers: Markers) {
+    val lines = source.lines
+    val text = source.text
+    if (lines.isEmpty() || "[[" !in text || lines.none { it.isItem }) return
+    var top: ListLevel? = null
+    var left: ListLevel? = null
+    var closed: ListLevel? = null
+    var quote: CodeSpans.Line? = null
+    var gap = 0
+    var dropped = false
+    var hadBlank = false
+    var blanks = 0
+    var paragraph = false
+    var depth = 0
+    var piece = 0
+
+    for ((i, row) in lines.withIndex()) {
+      if (row.fenceBody) {
+        gap = i + 1
+        continue
+      }
+      var level = top
+      while (level != null && level.first.depth > row.depth) level = level.parent
+      if (row.depth != depth) {
+        // Solo il margine del primo > del gruppo determina quali antenati restano.
+        if (row.depth > depth && level != null && level.first.depth == depth) {
+          var from = row.start
+          repeat(depth) { from = afterQuote(text, from) }
+          val indent = columns(text, from, row.end)
+          if (blanks > 0 || paragraph) level = level.root.parent
+          while (level != null && level.first.depth == depth && level.first.itemIndent >= indent) {
+            closed = level
+            quote = row
+            level = level.parent
+          }
+        }
+        blanks = 0
+        paragraph = false
+        depth = row.depth
+      }
+      if (row.blank) {
+        if (++blanks > 1 && level?.first?.depth == depth) level = level.root.parent
+        top = level
+        hadBlank = true
+        continue
+      }
+
+      if (row.isItem) {
+        if (paragraph && level != null && level.first.depth == depth && row.itemIndent <= level.first.itemIndent) {
+          level = level.root.parent
+        }
+        while (level != null && level.first.depth == depth && level.first.itemIndent > row.itemIndent) level = level.parent
+        if (level != null && level.first.depth == depth && level.first.itemIndent == row.itemIndent &&
+          level.first.ordered != row.ordered) level = level.parent
+        if (level == null || level.first.depth != depth || level.first.itemIndent < row.itemIndent) {
+          level = ListLevel(row, level)
+        }
+        paragraph = false
+      } else if (row.role != CodeSpans.Role.ItemContinuation && level?.first?.depth == depth) {
+        // Come nestedAfterParagraphs, il paragrafo dopo uno stacco può
+        // rimanere nella madre solo fino alla conferma di una vera figlia.
+        paragraph = (blanks == 1 || paragraph) &&
+          (row.role == CodeSpans.Role.Paragraph || row.role == CodeSpans.Role.ParagraphContinuation) &&
+          columns(text, row.content, row.end) > level.first.itemIndent
+        if (!paragraph) level = level.root.parent
+      }
+      top = level
+      blanks = 0
+      val previous = left
+      if (row.mayHaveCommand) {
+        while (piece < pieces.size && pieces[piece].end <= row.start) piece++
+        val part = pieces.getOrNull(piece)
+        if (part != null && !part.code && part.end >= row.end) {
+          val end = lines.getOrNull(i + 1)?.start ?: text.length
+          val raw = text.substring(row.start, end)
+          val clean = removeMarkers(raw, markers)
+          row.cleaned = clean
+          if (clean.length != raw.length && (clean.isBlank() || onlySign(clean))) {
+            if (previous != null && (!row.isItem || depth > previous.first.depth)) dropped = true
+            continue
+          }
+        }
+      }
+      if (previous != null && dropped && row.isItem && row.depth == previous.first.depth) {
+        val next = checkNotNull(level)
+        // Solo una singola azione nuda che terminava un recinto conserva
+        // il margine storico della voce puntata isolata. Una citazione
+        // successiva può avere chiuso anche il livello della madre.
+        val first = lines[gap]
+        val bareExit = first.closeFence != null && !first.isItem && first.depth == row.depth && quote == null
+        if (!bareExit || row.ordered || row.hasNextItem) {
+          // Un elenco più a sinistra si distingue già dal margine della radice.
+          val split = previous.root !== next.root && row.itemIndent >= previous.root.first.itemIndent
+          row.blankLinesBefore = if (split) 2 else if (hadBlank) 1 else 0
+          for (j in gap until i) if (lines[j].closeFence == null) lines[j].omit = true
+          // Una citazione che divide due sottoelenchi della stessa madre
+          // è un confine reale: mantieni l'apertura originale se, togliendola,
+          // i due blocchi si fonderebbero. Due righe vuote chiuderebbero anche
+          // la madre. Non spostare i segni né i margini del codice.
+          val branch = closed
+          if (next.first === row && next !== next.root && branch != null && branch.parent === next.parent &&
+            (row.itemIndent > branch.first.itemIndent ||
+              row.itemIndent == branch.first.itemIndent && row.ordered == branch.first.ordered)
+          ) {
+            quote?.keepQuote = true
+          }
+        }
+      }
+      left = if (row.isItem || row.role == CodeSpans.Role.ItemContinuation || paragraph) level else null
+      gap = i + 1
+      hadBlank = false
+      dropped = false
+      closed = null
+      quote = null
+    }
+  }
+
+  private fun columns(text: String, from: Int, end: Int): Int {
+    var count = 0
+    var i = from
+    while (i < end && (text[i] == ' ' || text[i] == '\t')) count += if (text[i++] == '\t') 4 else 1
+    return count
+  }
+
+  private fun Layout.piecesOf(text: String, outsideCode: Boolean = true): List<Piece> {
+    val spans = if (outsideCode) CodeSpans.scanBlocks(text, margins, previous, source) else emptyList()
+    return pieces(text, spans)
+  }
+
+  private fun cleanText(text: String, pieces: List<Piece>, markers: Markers, layout: Layout): String {
+    layout.listBoundaries(pieces, markers)
     val parts = ArrayList<String>(pieces.size)
     for (piece in pieces) {
       val part = text.substring(piece.start, piece.end)
       // Una riga se ne va intera (`- [[segue:a]]`) solo se il pezzo la copre davvero: da un a capo (o dall'inizio) a un a capo (o alla fine).
       val startsLine = piece.start == 0 || text[piece.start - 1] == '\n'
       val endsLine = piece.end == text.length || text[piece.end] == '\n' || (text[piece.end] == '\r' && piece.end + 1 < text.length && text[piece.end + 1] == '\n')
-      parts += if (piece.code) part else clean(part, markers, startsLine, endsLine)
+      parts += if (piece.code) {
+        if (startsLine) layout.exposed = null
+        val before = if (startsLine) layout.source.breakBefore(piece.start) else null
+        val code = codePart(part, layout, parts)
+        if (before == null) code else before + code
+      } else {
+        clean(part, markers, startsLine, endsLine, layout, piece.start)
+      }
     }
     // Si pulisce in testa e in coda solo se li' c'e' testo: il codice resta com'e', anche negli spazi e negli a capo finali.
-    if (pieces.isNotEmpty()) {
-      if (!pieces.first().code) parts[0] = parts[0].trimStart()
-      if (!pieces.last().code) parts[parts.lastIndex] = parts[parts.lastIndex].trimEnd()
+    if (pieces.isEmpty()) return ""
+    if (!pieces.last().code) parts[parts.lastIndex] = parts.last().trimEnd()
+    // La prima voce può contenere codice. Per vedere il primo rientro successivo
+    // servono anche i pezzi dopo il primo, ma si può rifilare solo la prosa iniziale.
+    val cleaned = parts.joinToString("")
+    return if (pieces.first().code) cleaned else trimMessageStart(cleaned, parts.first().length)
+  }
+
+  private fun codePart(part: String, layout: Layout, parts: MutableList<String>): String {
+    val first = layout.firstInItem
+    layout.firstInItem = false
+    val item = layout.exposed
+    if ((!first && item == null) || '\n' !in part) return part
+    val code = if (first) avoidFence(part) else part
+    if (code != null) return if (item == null) code else continueInline(code, item.depth)
+    // Rendere letterale un segno autentico trasforma la voce in paragrafo.
+    // Conserva i confini che dipendevano dal segno, anche dentro una citazione.
+    val prefix = literalMarker(parts.last())
+    parts[parts.lastIndex] = layout.source.keepItemBoundaries(prefix)
+    layout.exposed = null
+    return part
+  }
+
+  /**
+   * Il rientro di una citazione o voce ammette solo spazi ordinari e tab. Sulla
+   * stessa riga conserva l'ultimo spazio escluso dal rientro e ciò che lo segue.
+   * Così il segno rimane letterale anche dopo aver tolto le righe vuote in testa.
+   */
+  private fun trimMessageStart(text: String, proseEnd: Int): String {
+    var first = 0
+    while (first < proseEnd && text[first].isWhitespace()) first++
+    if (first == 0 || first == proseEnd) return text.substring(first)
+    var i = first - 1
+    while (i >= 0 && (text[i] == ' ' || text[i] == '\t')) i--
+    if (i >= 0 && text[i] != '\n' && text[i] != '\r') {
+      if (text[first] == '>' || CodeSpans.startsItem(text, first)) return text.substring(i)
+    } else if (i + 1 < first && CodeSpans.startsItem(text, first)) {
+      // Anche oltre lo stacco, conta il margine originale del segno (tab
+      // compresi) per distinguere una continuazione o figlia da una sorella.
+      var next = text.indexOf('\n', first) + 1
+      while (next in 1 until text.length && (text[next] == '\r' || text[next] == '\n')) next++
+      if (next in 1 until text.length && (text[next] == ' ' || text[next] == '\t' || CodeSpans.startsItem(text, next))) {
+        return text.substring(i + 1)
+      }
     }
-    return Parsed(parts.joinToString(""), chips, ups)
+    return text.substring(first)
   }
 
   /**
@@ -210,31 +471,262 @@ object ChipParser {
   // --- Il testo senza i marcatori ---------------------------------------------------------------------------------------------
 
   /**
-   * Un pezzo di testo fuori dal codice: via i marcatori, via gli spazi in fondo alle righe, mai piu' di una riga vuota di seguito.
-   * Una riga che era solo un marcatore dietro il segno di una citazione o di una voce (`> [[segue:a]]`) se ne va intera, ma solo se
-   * il pezzo la copre tutta ([startsLine], [endsLine]): `- [[apri:X]] \`ls\`` tiene il suo segno, perche' la riga continua col codice.
+   * Fuori dal codice si tolgono marcatori e spazi a fine riga. Due righe vuote possono separare elenchi distinti.
+   * Il segno di una voce o di una citazione si toglie solo su una riga intera di azioni
+   * ([startsLine], [endsLine]). Resta quando il codice prosegue sulla stessa riga
+   * o quando l'apertura della citazione delimita due sottoelenchi della stessa madre.
    */
-  private fun clean(part: String, markers: Markers, startsLine: Boolean, endsLine: Boolean): String {
+  private fun clean(
+    part: String,
+    markers: Markers,
+    startsLine: Boolean,
+    endsLine: Boolean,
+    layout: Layout,
+    offset: Int,
+  ): String {
     val out = StringBuilder(part.length)
+    var gap: PreviousBlock? = null
+    var skipping = false
+    var literalTick = false
     var at = 0
     while (at < part.length) {
       val newline = part.indexOf('\n', at)
       val end = if (newline < 0) part.length else newline + 1
       val line = part.substring(at, end)
-      val removed = removeMarkers(line, markers)
       val wholeLine = (at > 0 || startsLine) && (newline >= 0 || endsLine)
-      val sign = wholeLine && removed.length != line.length && removed.isNotBlank() && onlySign(removed)
-      if (!sign) out.append(removed)
+      val row = if (at > 0 || startsLine) layout.source.at(offset + at) else null
+      if (row?.keepQuote == true) {
+        val nl = if (line.endsWith("\r\n")) "\r\n" else "\n"
+        row.closeFence?.let { out.append(it).append(nl) }
+        out.append(line, 0, row.content - row.start).append(nl)
+        at = end
+        continue
+      }
+      if (row?.omit == true) {
+        at = end
+        continue
+      }
+      val removed = row?.cleaned ?: removeMarkers(line, markers)
+      val changed = removed.length != line.length
+      val sign = wholeLine && changed && removed.isNotBlank() && onlySign(removed)
+      val close = row?.closeFence
+      if (close != null && changed && wholeLine && (sign || removed.isBlank())) {
+        // La riga era l'uscita dal recinto. Anche una riga vuota ne farebbe
+        // riprendere il corpo. Chiudilo qui senza scalare i margini successivi.
+        out.append(close)
+        if (newline >= 0) out.append(if (line.endsWith("\r\n")) "\r\n" else "\n")
+        layout.exposed = null
+        layout.blankAfterRemoval = false
+        literalTick = false
+        skipping = false
+        gap = null
+      } else if (sign || (wholeLine && changed && removed.isBlank() && row?.role == CodeSpans.Role.ItemContinuation)) {
+        // Una continuazione di soli comandi si decide insieme alla prima riga
+        // superstite, con o senza un segno o un prefisso di citazione.
+        if (!skipping) {
+          // Il vicino sinistro sopravvive anche se un comando successivo esce
+          // dalla voce, apre una sottovoce o cambia il livello di citazione.
+          gap = layout.exposed ?: if (row?.role == CodeSpans.Role.ItemContinuation) {
+            PreviousBlock(row.depth, row.itemIndent)
+          } else layout.previous[offset + at]
+          // Due paragrafi senza rientro si unirebbero comunque. Conserva lo stacco
+          // se nella prosa è rimasto un apice che potrebbe riaprire lo spezzone.
+          if (gap != null && gap.indent < 0 && !endsLine && literalTick) {
+            repeat(gap.depth) { out.append('>') }
+            out.append(if (line.endsWith("\r\n")) "\r\n" else "\n")
+          }
+        }
+        literalTick = false
+        skipping = true
+      } else {
+        val margin = if (changed) layout.margins[offset + at] else null
+        var kept = if (margin == null) removed else keepIndent(removed, margin)
+        if (at > 0 || startsLine) {
+          // Un numero può continuare il paragrafo ma aprire una vera sottovoce
+          // dopo una lista. La decisione appartiene al blocco originale.
+          if (skipping && row?.role == CodeSpans.Role.ItemContinuation) {
+            val hasParent = gap != null && gap.indent >= 0 && gap.depth == row.depth
+            layout.source.resumeItem(row, if (hasParent) out else null)
+          } else {
+            val boundary = layout.source.breakBefore(offset + at)
+            if (boundary != null) {
+              out.append(boundary)
+              // La prosa autonoma non deve diventare un altro paragrafo
+              // rientrato della madre. Non spostare invece la sottovoce.
+              val next = layout.source.at(offset + at)
+              if (next?.role == CodeSpans.Role.Paragraph) kept = keepIndent(kept, next.content - next.start)
+            }
+            val before = if (skipping) gap else layout.exposed?.takeIf {
+              row?.role == CodeSpans.Role.Paragraph && row.depth == it.depth
+            }
+            if (before != null && before.indent >= 0) kept = separateFromItem(kept, before)
+          }
+          if (skipping || (row != null && !row.continues)) layout.exposed = null
+          val exposed = layout.exposed
+          if (changed) kept = exposedItem(line, kept, layout, gap, row)
+          // Se non è iniziata una nuova voce, continua a seguire la precedente.
+          if (exposed != null && exposed === layout.exposed) {
+            val continued = continuation(kept, exposed.depth, wholeLine)
+            if (continued == null) layout.exposed = null else kept = continued
+          }
+          layout.blankAfterRemoval = changed && wholeLine && kept.isBlank()
+        }
+        skipping = false
+        gap = null
+        if (!endsLine && '`' in kept) literalTick = true
+        out.append(kept)
+      }
       at = end
     }
-    return collapseBlankRuns(out.toString().replace(trailingBlanks, ""))
+    return collapseBlankRuns(out.toString().replace(trailingBlanks, ""), layout.source.text, offset + part.length)
+  }
+
+  /**
+   * Se il segno emerge togliendo un chip sulla stessa riga, gli spazi rimasti davanti
+   * non sono il margine di una voce originale. Una voce già presente conserva il suo.
+   */
+  private fun exposedItem(
+    line: String, kept: String, layout: Layout, gap: PreviousBlock?, row: CodeSpans.Line?,
+  ): String {
+    var start = 0
+    var depth = 0
+    while (true) {
+      val next = afterQuote(kept, start)
+      if (next < 0) break
+      start = next
+      depth++
+    }
+    var marker = start
+    while (marker < kept.length && (kept[marker] == ' ' || kept[marker] == '\t')) marker++
+    // Solo un numero diverso da uno dipende dal paragrafo precedente.
+    val paragraph = !layout.blankAfterRemoval && (row?.role == CodeSpans.Role.ParagraphContinuation ||
+      (gap != null && gap.depth == depth && gap.indent < 0))
+    if (!CodeSpans.opensItem(kept, marker, paragraph)) return kept
+    val original = row?.isItem ?: CodeSpans.startsItem(line, start)
+    layout.firstInItem = onlySign(kept)
+    if (original) {
+      layout.exposed = null
+      return kept
+    }
+    layout.exposed = PreviousBlock(depth, 0)
+    return if (marker == start) kept else kept.removeRange(start, marker)
+  }
+
+  private fun afterQuote(text: String, from: Int): Int {
+    var i = from
+    while (i < text.length && (text[i] == ' ' || text[i] == '\t')) i++
+    if (text.getOrNull(i) != '>') return -1
+    return i + if (text.getOrNull(i + 1) == ' ') 2 else 1
+  }
+
+  /** Come nel lettore, ogni riga rientrata senza un nuovo segno prosegue la voce.
+   * Il prefisso prima di uno spezzone di codice può essere di soli spazi. */
+  private fun continuation(line: String, depth: Int, wholeLine: Boolean): String? {
+    var start = 0
+    repeat(depth) { start = afterQuote(line, start).takeIf { it >= 0 } ?: return null }
+    var i = start
+    while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+    if (line.getOrNull(i) == '>' || (wholeLine && line.isBlank())) return null
+    if (CodeSpans.startsItem(line, i)) {
+      if (CodeSpans.opensItem(line, i, paragraph = true)) return null
+      // Nel paragrafo sorgente i numeri diversi da uno non aprivano voci.
+      val indent = if (i == start) quoteSeparator(line, start) + " " else ""
+      return line.replaceRange(i, i, indent + '\u00a0')
+    }
+    return line.takeIf { i > start }
+  }
+
+  /**
+   * Uno spezzone in testa può diventare un recinto solo se sulla prima riga
+   * non ci sono altri apici. In quel caso usa la coppia breve libera nel corpo.
+   * L'interruzione resta a disposizione di softBreak, senza toccare il contenuto.
+   */
+  private fun avoidFence(code: String): String? {
+    if (!code.startsWith("```")) return code
+    var run = 3
+    while (run < code.length && code[run] == '`') run++
+    var i = code.indexOf('`', run)
+    if (i < code.indexOf('\n')) return code
+    var single = false
+    var double = false
+    val end = code.length - run
+    while (i in run until end) {
+      val start = i
+      while (i < end && code[i] == '`') i++
+      if (i - start == 1) single = true
+      if (i - start == 2) double = true
+      if (single && double) return null
+      i = code.indexOf('`', i)
+    }
+    val delimiter = if (single) "``" else "`"
+    return buildString(code.length) { append(delimiter).append(code, run, end).append(delimiter) }
+  }
+
+  private fun literalMarker(prefix: String): String {
+    val i = prefix.indexOfLast { it != ' ' && it != '\t' }
+    if (i < 0) return prefix
+    // Il pallino non è fra i segni con escape. Lo spazio non separabile
+    // è escluso dal rientro e viene tolto dal lettore insieme al margine.
+    val escape = if (prefix[i] == '•') "\u00a0" else "\\"
+    return prefix.replaceRange(i, i, escape)
+  }
+
+  /** Correggi solo il margine delle righe dello spezzone che uscirebbero dalla voce. */
+  private fun continueInline(code: String, depth: Int): String {
+    var out: StringBuilder? = null
+    var from = 0
+    var newline = code.indexOf('\n')
+    while (newline >= 0) {
+      var i = newline + 1
+      repeat(depth) { i = afterQuote(code, i).takeIf { it >= 0 } ?: return code }
+      val start = i
+      while (i < code.length && (code[i] == ' ' || code[i] == '\t')) i++
+      // Una riga numerata può continuare il paragrafo sorgente ma aprire una
+      // sottovoce dopo l'estrazione. Usa il margine letterale già riconosciuto
+      // dalla grammatica. Il trim della riga lo esclude dal codice e dalla copia.
+      val marker = CodeSpans.startsItem(code, i)
+      if (start == i || marker) {
+        if (out == null) out = StringBuilder(code.length + 1)
+        out.append(code, from, i)
+        if (start == i) out.append(quoteSeparator(code, start)).append(' ')
+        if (marker) out.append('\u00a0')
+        from = i
+      }
+      newline = code.indexOf('\n', i)
+    }
+    return out?.append(code, from, code.length)?.toString() ?: code
+  }
+
+  /** Mantiene autonoma la riga esterna se la pulizia la porterebbe dentro la voce precedente. */
+  private fun separateFromItem(line: String, previous: PreviousBlock): String {
+    var start = 0
+    repeat(previous.depth) { start = afterQuote(line, start).takeIf { it >= 0 } ?: return line }
+    var end = start
+    var columns = 0
+    while (end < line.length && (line[end] == ' ' || line[end] == '\t')) {
+      columns += if (line[end++] == '\t') 4 else 1
+    }
+    if (columns <= previous.indent) return line
+    if (!previous.fence && (line.getOrNull(end) == '>' || CodeSpans.startsItem(line, end))) return line
+    return line.removeRange(start, end)
+  }
+
+  /**
+   * Sulla riga esterna alla voce, anche in una citazione, conserva il margine originale.
+   * Se la riga inizia con uno o più chip, gli spazi che li separavano dal testo successivo
+   * non devono farlo finire dentro la voce precedente.
+   */
+  private fun keepIndent(removed: String, start: Int): String {
+    var end = start
+    while (end < removed.length && (removed[end] == ' ' || removed[end] == '\t')) end++
+    return if (end == start) removed else removed.removeRange(start, end)
   }
 
   /**
    * Una riga fatta solo del segno di una citazione (`>`, anche piu' di uno) e di una voce (`-`, `*`, `+`, `•`, `1.`, `1)`), con spazi.
    * A mano e non con un'espressione regolare con un gruppo ripetuto: con migliaia di `>` quella fa traboccare la pila.
    */
-  private fun onlySign(s: String): Boolean {
+  private fun onlySign(s: String, partial: Boolean = false): Boolean {
     var i = 0
     fun blanks() {
       while (i < s.length && (s[i] == ' ' || s[i] == '\t')) i++
@@ -254,7 +746,9 @@ object ChipParser {
           i++
           digits++
         }
-        if (digits > 4 || i >= s.length || (s[i] != '.' && s[i] != ')')) return false
+        if (digits > 4) return false
+        if (i == s.length) return partial
+        if (s[i] != '.' && s[i] != ')') return false
         i++
       } else {
         return false
@@ -267,10 +761,11 @@ object ChipParser {
   }
 
   /**
-   * Una fila di tre o piu' a capo diventa due (una riga vuota sola). A mano e non con un'espressione regolare con un gruppo
-   * ripetuto (`(?:\r?\n){3,}`): quella va in ricorsione per ogni a capo e su una fila lunga fa traboccare la pila.
+   * In prosa basta una riga vuota. Davanti a una voce ne servono due per terminare
+   * la lista precedente. Il segno può anche aprire il pezzo di codice successivo.
+   * Visita iterativa anche con migliaia di righe vuote.
    */
-  private fun collapseBlankRuns(s: String): String {
+  private fun collapseBlankRuns(s: String, source: String, nextPiece: Int): String {
     if (!s.contains("\n\n\n") && !s.contains("\n\r\n\n") && !s.contains("\n\n\r\n") && !s.contains("\r\n\r\n\r\n")) return s
     val out = StringBuilder(s.length)
     var i = 0
@@ -278,6 +773,7 @@ object ChipParser {
       if (s[i] == '\n' || (s[i] == '\r' && i + 1 < s.length && s[i + 1] == '\n')) {
         var j = i
         var count = 0
+        var third = i
         while (j < s.length) {
           if (s[j] == '\n') {
             count++
@@ -288,8 +784,14 @@ object ChipParser {
           } else {
             break
           }
+          if (count == 3) third = j
         }
-        if (count >= 3) out.append("\n\n") else out.append(s, i, j)
+        if (count < 3) {
+          out.append(s, i, j)
+        } else {
+          val item = if (j < s.length) CodeSpans.startsItem(s, j) else CodeSpans.startsItem(source, nextPiece)
+          if (item) out.append(s, i, third) else out.append("\n\n")
+        }
         i = j
       } else {
         out.append(s[i])
@@ -463,10 +965,129 @@ object ChipParser {
     /** Un intervallo `[start, end)` di codice. */
     class Span(val start: Int, val end: Int)
 
-    /** Una riga: `[start, end)` senza gli a capo; [content] dove comincia dopo i `>`; [depth] quanti `>`. */
-    private class Line(val start: Int, val end: Int, val depth: Int, val content: Int)
+    internal enum class Role { Other, Paragraph, ParagraphContinuation, Item, NumberedItem, ItemContinuation }
 
-    private class Fence(val mark: Char, val length: Int, val depth: Int, val listIndent: Int, val start: Int, var lastEnd: Int)
+    /** Le stesse righe usate per riconoscere il codice, prima dell'estrazione. */
+    internal class Line(val start: Int, val end: Int, val depth: Int, val content: Int) {
+      var role = Role.Other
+      var itemIndent = -1
+      var cleaned: String? = null
+      var keepQuote = false
+      var fenceBody = false
+      var mayHaveCommand = false
+      var omit = false
+      var blankLinesBefore = 0
+      var ordered = false
+      var hasNextItem = false
+      var blank = false
+      var separateLeft = false
+      var closeFence: String? = null
+      val isItem get() = role == Role.Item || role == Role.NumberedItem
+      val continues get() = role == Role.ParagraphContinuation || role == Role.ItemContinuation
+    }
+
+    /** La pulizia visita le righe in ordine. Il cursore salta i pezzi già classificati come codice. */
+    internal class Source {
+      var lines: List<Line> = emptyList()
+      private var index = 0
+      var text: String = ""
+      private var paragraphDepth = -1
+      private var separatedAt = -1
+
+      /** La continuazione resta rientrata, ma la riga soppressa ha separato
+       * due paragrafi. Il nuovo paragrafo non deve inghiottire il blocco dopo. */
+      fun resumeItem(row: Line, out: StringBuilder?) {
+        paragraphDepth = row.depth
+        if (out != null) {
+          separatedAt = row.start
+          out.append(blankLine(row))
+        }
+      }
+
+      fun at(offset: Int): Line? {
+        while (index < lines.size && lines[index].start < offset) index++
+        return lines.getOrNull(index)?.takeIf { it.start == offset }
+      }
+
+      fun keepItemBoundaries(prefix: String): String {
+        val row = lines.getOrNull(index) ?: return prefix
+        // Anche un segno emerso nella continuazione di una lista può
+        // diventare testo. Il numero della sottovoce seguente resta strutturale.
+        if (!row.isItem && row.role != Role.ItemContinuation) return prefix
+        paragraphDepth = row.depth
+        if (!row.separateLeft && row.role != Role.ItemContinuation) return prefix
+        val start = prefix.lastIndexOf('\n') + 1
+        if (row.role == Role.ItemContinuation) {
+          // Il segno torna letterale. È ancora testo della madre, con il
+          // rientro sorgente e un confine prima del codice già riconosciuto.
+          var end = row.content
+          while (end < row.end && (text[end] == ' ' || text[end] == '\t')) end++
+          val split = start + row.content - row.start
+          return buildString {
+            append(prefix, 0, start)
+            if (separatedAt != row.start) append(blankLine(row))
+            append(text, row.start, end)
+            append(prefix, split, prefix.length)
+          }
+        }
+        return prefix.replaceRange(start, start, blankLine(row))
+      }
+
+      // Conta il primo blocco che rimane. Anche la riga adiacente potrebbe
+      // sparire oppure perdere il proprio segno durante la pulizia.
+      fun breakBefore(offset: Int): String? {
+        val row = at(offset) ?: return null
+        if (row.blankLinesBefore > 0) {
+          paragraphDepth = -1
+          return blankLine(row).repeat(row.blankLinesBefore)
+        }
+        if (paragraphDepth < 0) return null
+        // Segui la voce durante la visita ordinata, senza riesaminarne il
+        // suffisso a ogni segno reso letterale sulla stessa continuazione.
+        if (row.role == Role.ItemContinuation && row.depth == paragraphDepth) return null
+        val depth = paragraphDepth
+        paragraphDepth = -1
+        if (row.depth != depth) return null
+        if (row.role == Role.Item) row.separateLeft = true
+        if (row.role != Role.NumberedItem && row.role != Role.Paragraph) return null
+        row.separateLeft = false
+        return blankLine(row)
+      }
+
+      private fun blankLine(row: Line): String {
+        val crlf = index > 0 && row.start - lines[index - 1].end == 2
+        return ">".repeat(row.depth) + if (crlf) "\r\n" else "\n"
+      }
+    }
+
+    private class Fence(
+      val mark: Char, val size: Int, val line: Line, val listIndent: Int, val body: Int,
+    ) {
+      val start get() = line.start
+      val depth get() = line.depth
+
+      var firstBody = -1
+
+      // Una chiusura più a sinistra ridurrebbe il margine comune del corpo.
+      // Riprendi il rientro della prima riga utile fino al margine dell'apertura,
+      // compreso l'eventuale tab che lo attraversa. Conserva la citazione.
+      fun closing(text: String): String = buildString {
+        append(text, start, line.content)
+        var margin = 0
+        for (i in line.content until body) margin += if (text[i] == '\t') 4 else 1
+        if (margin > 0) append(quoteSeparator(text, line.content))
+        if (firstBody < 0) {
+          repeat(margin) { append(' ') }
+        } else {
+          var i = firstBody
+          while (margin > 0 && (text[i] == ' ' || text[i] == '\t')) {
+            margin -= if (text[i] == '\t') 4 else 1
+            append(text[i++])
+          }
+        }
+        repeat(size) { append(mark) }
+      }
+    }
 
     private class Item(val indent: Int, val textStart: Int, val number: Int?)
 
@@ -478,19 +1099,53 @@ object ChipParser {
     /** `\` + uno di questi segni non apre niente (i segni che il lettore Markdown dell'engine toglie con la barra rovescia). */
     private const val Escapable = "\\`*_{}[]()#+-.!|~>"
 
-    fun of(text: String): List<Span> {
+    fun of(text: String): List<Span> = scanBlocks(text, null)
+
+    // Per ogni riga che esce da una voce e inizia con un possibile chip, conserva
+    // il numero di caratteri del margine originale, compresi gli eventuali «>».
+    @JvmSynthetic
+    internal fun scanBlocks(text: String, boundaries: MutableMap<Int, Int>?): List<Span> =
+      scanBlocks(text, boundaries, null)
+
+    @JvmSynthetic
+    internal fun scanBlocks(
+      text: String,
+      boundaries: MutableMap<Int, Int>?,
+      previous: MutableMap<Int, PreviousBlock>?,
+    ): List<Span> = scanBlocks(text, boundaries, previous, null)
+
+    @JvmSynthetic
+    internal fun scanBlocks(
+      text: String,
+      boundaries: MutableMap<Int, Int>?,
+      previous: MutableMap<Int, PreviousBlock>?,
+      source: Source?,
+    ): List<Span> {
       val lines = lines(text)
+      source?.lines = lines
+      source?.text = text
       val spans = ArrayList<Span>()
       var fence: Fence? = null
       var unitStart = -1
       var unitEnd = -1
       var unitDepth = 0
       var unitIndent = -1
+      var unitItem: Line? = null
 
-      fun flush() {
+      fun markExit(line: Line, depth: Int, indent: Int) {
+        if (indent < 0 || boundaries == null) return
+        var start = line.content
+        while (start < line.end && (text[start] == ' ' || text[start] == '\t')) start++
+        if (line.depth == depth && text.startsWith("[[", start)) {
+          boundaries[line.start] = start - line.start
+        }
+      }
+
+      fun flush(keepItem: Boolean = false) {
         if (unitStart >= 0) scan(text, unitStart, unitEnd, spans)
         unitStart = -1
         unitIndent = -1
+        if (!keepItem) unitItem = null
       }
 
       var i = 0
@@ -503,38 +1158,66 @@ object ChipParser {
           val belongs = (open.depth == 0 || line.depth >= open.depth) &&
             (open.listIndent < 0 || blank || indentOf(text, from, line.end) > open.listIndent)
           if (!belongs) {
-            spans += Span(open.start, open.lastEnd)
+            // Il recinto ha già chiuso l'unità di prosa. Vale il margine della voce
+            // che lo ha aperto anche quando manca la riga di chiusura esplicita.
+            markExit(line, open.depth, open.listIndent)
+            if (source != null && contains(text, line.content, line.end, '[')) {
+              line.closeFence = open.closing(text)
+            }
+            // Anche gli spazi e le righe vuote prima dell'uscita fanno parte del corpo.
+            spans += Span(open.start, lines[i - 1].end)
             fence = null
             continue
           }
+          line.fenceBody = true
           val trimmed = text.substring(from, line.end).trim()
-          if (trimmed.length >= open.length && trimmed.all { it == open.mark }) {
+          if (trimmed.length >= open.size && trimmed.all { it == open.mark }) {
             spans += Span(open.start, trimEnd(text, line.start, line.end))
             fence = null
-          } else if (!blank) {
-            open.lastEnd = trimEnd(text, line.start, line.end)
+          } else if (!blank && open.firstBody < 0) {
+            open.firstBody = from
           }
           i++
           continue
         }
 
         if (isBlank(text, line.content, line.end)) {
-          flush()
+          line.blank = true
+          flush(keepItem = true)
           i++
           continue
         }
         val trimmed = text.substring(line.content, line.end).trim()
+        line.mayHaveCommand = trimmed.contains("[[")
         val item = item(text, line.content, line.end)
         // Una voce apre un elenco (e un recinto sulla sua riga e' suo) solo se interrompe il paragrafo: `2)` o `3.` dopo un
         // paragrafo ne e' la continuazione, e solo `1` (o un trattino) comincia un elenco.
         val paragraphOpen = unitStart >= 0 && unitIndent < 0 && unitDepth == line.depth
         val opensList = item != null && (!paragraphOpen || item.number == null || item.number == 1)
+        // Uno stacco o un recinto chiude la ricerca del codice in linea, ma
+        // non necessariamente la lista. Conserva il margine dell'ultima voce.
+        val left = unitItem
+        if (unitStart < 0 && left != null && line.mayHaveCommand) {
+          previous?.put(line.start, PreviousBlock(left.depth, left.itemIndent))
+        }
+        if (unitStart >= 0 && (opensList || line.depth != unitDepth) && line.mayHaveCommand &&
+          (unitIndent >= 0 || contains(text, unitStart, unitEnd, '`'))
+        ) previous?.put(line.start, PreviousBlock(unitDepth, unitIndent))
+        if (opensList) {
+          line.role = if (item!!.number == null || item.number == 1) Role.Item else Role.NumberedItem
+          line.itemIndent = item.indent
+          line.separateLeft = unitStart >= 0 && unitDepth == line.depth && item.indent > unitIndent
+          line.ordered = item.number != null
+          if (left != null && left.depth == line.depth) left.hasNextItem = true
+        }
         val onLine = fenceOpen(trimmed)
         val onItem = if (onLine == null && opensList) fenceOpen(text.substring(item!!.textStart, line.end).trim()) else null
         val opening = onLine ?: onItem
         if (opening != null) {
           flush()
-          fence = Fence(opening.first, opening.second, line.depth, if (onLine == null) item!!.indent else -1, line.start, trimEnd(text, line.start, line.end))
+          val owner = if (onLine == null) item else null
+          if (owner != null) unitItem = line
+          fence = Fence(opening.first, opening.second, line, owner?.indent ?: -1, owner?.textStart ?: line.content)
           i++
           continue
         }
@@ -568,9 +1251,16 @@ object ChipParser {
           unitEnd = line.end
           unitDepth = line.depth
           unitIndent = item.indent
+          unitItem = line
         } else if (unitStart >= 0 && unitDepth == line.depth && (unitIndent < 0 || indentOf(text, line.content, line.end) > unitIndent)) {
+          line.itemIndent = unitIndent
+          line.role = if (unitIndent < 0) Role.ParagraphContinuation else Role.ItemContinuation
           unitEnd = line.end
         } else {
+          line.role = Role.Paragraph
+          // A parità di citazione siamo qui solo quando il rientro, in colonne,
+          // non supera quello della voce. La pulizia non deve farlo aumentare.
+          markExit(line, unitDepth, unitIndent)
           flush()
           unitStart = line.content
           unitEnd = line.end
@@ -649,12 +1339,24 @@ object ChipParser {
       return count >= 3
     }
 
+    /** La stessa grammatica usata per decidere se il codice continua sulla riga dopo. */
+    fun startsItem(text: String, from: Int): Boolean = opensItem(text, from, false)
+
+    @JvmSynthetic
+    internal fun opensItem(text: String, from: Int, paragraph: Boolean): Boolean {
+      val c = text.getOrNull(from) ?: return false
+      if (c !in "-*+•" && c !in '0'..'9' && c != ' ' && c != '\t') return false
+      val end = text.indexOfAny(charArrayOf('\r', '\n'), from).let { if (it < 0) text.length else it }
+      val marker = item(text, from, end) ?: return false
+      return !paragraph || marker.number == null || marker.number == 1
+    }
+
     /** Una voce d'elenco: `-`, `*`, `+` o `•`, oppure `1.` o `1)`, e uno spazio. */
     private fun item(text: String, from: Int, to: Int): Item? {
       val indent = indentOf(text, from, to)
-      // Come `FluidMarkdownParser.listMarker`: toglie `indent` caratteri, e la tabulazione conta quattro ma e' uno solo. Una riga
-      // rientrata con una tabulazione non ha una voce (la prova di parita' `R38ChipParityTest` la tiene allineata).
-      val restStart = from + minOf(indent, to - from)
+      // Le tabulazioni valgono quattro colonne ma occupano un solo carattere.
+      var restStart = from
+      while (restStart < to && (text[restStart] == ' ' || text[restStart] == '\t')) restStart++
       val rest = text.substring(restStart, to)
       bullet.matchEntire(rest)?.let { return Item(indent, restStart + it.groups[1]!!.range.first, null) }
       numbered.matchEntire(rest)?.let { return Item(indent, restStart + it.groups[2]!!.range.first, it.groupValues[1].toIntOrNull()) }

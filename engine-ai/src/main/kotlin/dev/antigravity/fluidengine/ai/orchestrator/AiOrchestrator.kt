@@ -857,7 +857,9 @@ class AiOrchestrator<C>(
       // provider o fallisce. Il controllo resta come argine: una bolla vuota non e' un successo.
       if (outcome.calls.isEmpty() || forceFinal) {
         firstTextAt = outcome.shownAt
-        answer = outcome.text?.trim().orEmpty()
+        // ChipParser distingue prosa e codice prima di rifilare. La storia completa conserva
+        // anche i rientri, i marcatori e gli spazi finali della risposta originale.
+        answer = outcome.text.orEmpty()
         if (answer.isBlank()) {
           throw AssistantFailure(FailureKind.PROVIDER, null, provider = attempt.provider.provider.id, reason = SwitchReason.EMPTY_ANSWER, switches = attempt.switches.toList())
         }

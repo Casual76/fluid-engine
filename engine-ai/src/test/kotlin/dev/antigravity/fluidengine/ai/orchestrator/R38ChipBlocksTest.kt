@@ -221,11 +221,11 @@ class R38ChipBlocksTest {
 
   @Test
   fun `una voce rientrata con la tabulazione si legge come la legge il lettore Markdown`() {
-    // `FluidMarkdownParser.listMarker` conta la tabulazione per quattro e taglia di quattro caratteri: la voce non c'e'.
-    assertAllKept("`\n\t- $inside`")
-    assertAllKept("a\n\t- ```\n$inside```")
-    assertAllKept("`\n\t1. $inside`")
-    // Rientrata con gli spazi, invece, la voce c'e'.
+    // La tabulazione vale quattro colonne. Come con gli spazi l'apice del paragrafo non entra nella voce.
+    assertOnlyOutsideGoes("`\n\t- `", "`\n\t- $outside`")
+    assertOnlyOutsideGoes("a\n\t- ```\n```", "a\n\t- ```\n$outside```")
+    assertOnlyOutsideGoes("`\n\t1. `", "`\n\t1. $outside`")
+    assertAllKept("\t- ```\n\t\t$inside\n\t\t```")
     assertOnlyOutsideGoes("`\n  - `", "`\n  - $outside`")
   }
 }

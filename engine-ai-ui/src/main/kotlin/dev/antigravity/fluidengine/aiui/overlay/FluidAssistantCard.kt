@@ -41,18 +41,46 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdown
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
-import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 
 /** L'etichetta di un chip quando l'app non ne dice una: il suo valore, o il suo id. */
 fun fluidDefaultChipLabel(chip: AnswerChip): String = chip.value ?: chip.id
+
+// Anche in sorgente: la lambda finale continua a legarsi a body.
+@Composable
+fun FluidAssistantCard(
+  state: AssistantState,
+  pending: PendingConfirmation?,
+  backdrop: GlassBackdropState,
+  onStop: () -> Unit,
+  onChip: (AnswerChip) -> Unit,
+  onConfirm: (Long, Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  onTapBody: () -> Unit = {},
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
+  chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
+  maxBodyHeight: Dp = 380.dp,
+  markdownStyle: FluidMarkdownStyle? = null,
+  tapHaptic: FluidHapticEvent? = null,
+  onDetails: ((FluidFailureReport) -> Unit)? = null,
+  showSwitchLine: Boolean = true,
+  header: (@Composable ColumnScope.() -> Unit)? = null,
+  footer: (@Composable ColumnScope.() -> Unit)? = null,
+  body: (@Composable (text: String, streaming: Boolean) -> Unit)? = null,
+) = FluidAssistantCard(
+  state, pending, backdrop, onStop, onChip, onConfirm, modifier, onTapBody, strings, chipLabel,
+  maxBodyHeight, markdownStyle, tapHaptic, onDetails, showSwitchLine, header, footer, body,
+  markdownOptions = FluidAssistantMarkdownOptions,
+)
 
 /**
  * La card sotto l'aureola: domanda in piccolo, riga di stato col pallino che respira, risposta in
@@ -107,6 +135,7 @@ fun FluidAssistantCard(
   header: (@Composable ColumnScope.() -> Unit)? = null,
   footer: (@Composable ColumnScope.() -> Unit)? = null,
   body: (@Composable (text: String, streaming: Boolean) -> Unit)? = null,
+  markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
 ) {
   val question = FluidAssistantTexts.question(state)
   // La pellicola si legge qui, fuori dal contenitore: è quella del lato del tema, come prima. Il lato lo fa il contenitore.
@@ -165,7 +194,7 @@ fun FluidAssistantCard(
                 .verticalScroll(scroll),
             ) {
               val streaming = state is AssistantState.Answering
-              if (body != null) body(text, streaming) else FluidMarkdown(text, streaming = streaming, animateFirst = false, style = bodyStyle, options = FluidAssistantMarkdownOptions)
+              if (body != null) body(text, streaming) else FluidMarkdown(text, streaming = streaming, animateFirst = false, style = bodyStyle, options = markdownOptions)
             }
           }
         }

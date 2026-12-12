@@ -309,6 +309,85 @@ object AiStatusPhrases {
       AiStatusPhrase((if (inEnglish) english else italian).of(action), icon, KindTool, known = true)
   }
 
+  /**
+   * R38 P-68. La frase di un passo già concluso, anche se la cronologia è stata scritta
+   * nell'altra lingua. Si coniugano solo frasi del catalogo, mai un riassunto dell'utente.
+   */
+  fun finished(line: String, language: String = FluidLanguage.current.tag): String {
+    val clean = line.trim().removeSuffix("…").removeSuffix("...").trimEnd()
+    val english = en(language)
+    thinkingIndexOf("$clean…")?.let { return if (english) ThoughtEn[it] else ThoughtIt[it] }
+    val known = Known[clean]
+    val localized = when {
+      known != null -> known.domain.phrase(known.action, english).line
+      clean in GenericLines -> generic(english, clean == "Uso un'app" || clean == "Using an app", null).line
+      clean.startsWith("Uso ") || clean.startsWith("Using ") ->
+        generic(english, true, clean.substringAfter(' ')).line
+      else -> return line
+    }
+    when (localized) {
+      "Ci penso più a fondo" -> return "Ci ho pensato più a fondo"
+      "Mi segno un ricordo" -> return "Ho annotato un ricordo"
+      "Passo a un altro servizio" -> return "Ho cambiato servizio"
+    }
+    val verb = localized.substringBefore(' ')
+    val past = Past[verb] ?: return localized
+    return past + localized.removePrefix(verb)
+  }
+
+  // Stesso indice del passo vivo, anche quando si riapre la cronologia in un'altra lingua.
+  private val ThoughtIt = listOf(
+    "Ho rimuginato", "Ci ho rimuginato su", "Ho frullato le idee", "Ho macinato pensieri", "Ho sbrogliato la matassa",
+    "Ho annodato i fili", "Ho collegato i puntini", "Ho messo in fila i pezzi", "Ho assemblato i tasselli", "Ho acceso la lampadina",
+    "Ho spremuto le meningi", "Ho sgranchito i neuroni", "Ho scaldato i neuroni", "Ho fatto girare gli ingranaggi", "Ho lucidato le idee",
+    "Ho distillato le idee", "Ho impastato le idee", "Ho lasciato lievitare l'idea", "Ho dato forma ai pensieri", "Ho tessuto il filo",
+    "Ho seguito il filo", "Ho sciolto i nodi", "Ho pesato le parole", "Ho cesellato la risposta", "Ho rifinito i dettagli",
+    "Ho fatto due più due", "Ho messo a fuoco", "Ho esplorato le possibilità", "Ho rovistato tra le idee", "Ho scartato le ipotesi deboli",
+    "Ho allineato i pianeti", "Ci ho pensato su", "Ho fatto ordine nelle idee", "Ho trovato la quadra", "Ho lavorato di fino",
+    "Ho scomposto il problema", "Ho ricomposto il puzzle", "Ho riordinato i pensieri", "Ho dato una lucidata", "Ho accordato le idee",
+  )
+  private val ThoughtEn = listOf(
+    "Pondered", "Mulled it over", "Noodled", "Let the ideas percolate", "Untangled the problem",
+    "Tied threads together", "Connected the dots", "Lined up the pieces", "Fitted the tiles together", "Lit the bulb",
+    "Brainstormed", "Stretched my neurons", "Warmed up my neurons", "Turned the gears", "Polished my ideas",
+    "Distilled my ideas", "Kneaded my ideas", "Let it rise", "Shaped my thoughts", "Wove the threads together",
+    "Followed the thread", "Untied the knots", "Weighed the words", "Chiseled the answer", "Fine-tuned the details",
+    "Put two and two together", "Focused", "Explored the options", "Rummaged through ideas", "Pruned weak ideas",
+    "Aligned the stars", "Thought it over", "Tidied up my thoughts", "Squared it away", "Crafted the answer",
+    "Broke it down", "Solved the puzzle", "Sorted my thoughts", "Buffed it up", "Tuned my ideas",
+  )
+
+  // Solo i verbi iniziali delle frasi fisse. Il test enumera l'intero catalogo nelle due lingue.
+  private val Past = mapOf(
+    "Aggiorno" to "Ho aggiornato", "Aggiungo" to "Ho aggiunto", "Apro" to "Ho aperto",
+    "Ascolto" to "Ho ascoltato", "Aspetto" to "Ho aspettato", "Avvio" to "Ho avviato",
+    "Calcolo" to "Ho calcolato", "Cambio" to "Ho cambiato", "Cancello" to "Ho cancellato",
+    "Cerco" to "Ho cercato", "Chiudo" to "Ho chiuso", "Condivido" to "Ho condiviso",
+    "Consulto" to "Ho consultato", "Controllo" to "Ho controllato", "Correggo" to "Ho corretto",
+    "Creo" to "Ho creato", "Dimentico" to "Ho dimenticato", "Faccio" to "Ho fatto",
+    "Fermo" to "Ho fermato", "Giustifico" to "Ho giustificato", "Guardo" to "Ho guardato",
+    "Imposto" to "Ho impostato", "Invio" to "Ho inviato", "Leggo" to "Ho letto", "Metto" to "Ho messo",
+    "Modifico" to "Ho modificato", "Preparo" to "Ho preparato",
+    "Registro" to "Ho registrato", "Regolo" to "Ho regolato", "Riassumo" to "Ho riassunto",
+    "Riscrivo" to "Ho riscritto", "Salvo" to "Ho salvato", "Scarico" to "Ho scaricato",
+    "Scrivo" to "Ho scritto", "Sistemo" to "Ho sistemato", "Spengo" to "Ho spento",
+    "Sposto" to "Ho spostato", "Tolgo" to "Ho tolto", "Traduco" to "Ho tradotto",
+    "Trascrivo" to "Ho trascritto", "Uso" to "Ho usato",
+    "Adding" to "Added", "Adjusting" to "Adjusted", "Changing" to "Changed", "Checking" to "Checked",
+    "Closing" to "Closed", "Converting" to "Converted", "Creating" to "Created", "Deleting" to "Deleted",
+    "Dismissing" to "Dismissed", "Doing" to "Did", "Downloading" to "Downloaded", "Drafting" to "Drafted",
+    "Editing" to "Edited", "Finding" to "Looked for", "Fixing" to "Fixed", "Forgetting" to "Forgot",
+    "Getting" to "Got", "Justifying" to "Justified", "Listening" to "Listened", "Logging" to "Logged",
+    "Looking" to "Looked", "Moving" to "Moved", "Opening" to "Opened", "Organizing" to "Organized",
+    "Pausing" to "Paused", "Playing" to "Played", "Reading" to "Read", "Recording" to "Recorded",
+    "Removing" to "Removed", "Rewriting" to "Rewrote", "Saving" to "Saved", "Searching" to "Searched",
+    "Sending" to "Sent", "Setting" to "Set", "Sharing" to "Shared", "Starting" to "Started",
+    "Stopping" to "Stopped", "Summarizing" to "Summarized", "Switching" to "Switched", "Taking" to "Took",
+    "Thinking" to "Thought", "Tidying" to "Tidied", "Transcribing" to "Transcribed",
+    "Translating" to "Translated", "Turning" to "Turned", "Updating" to "Updated", "Using" to "Used",
+    "Waiting" to "Waited", "Working" to "Worked", "Writing" to "Wrote",
+  )
+
   /** Fuori catalogo: «Uso Fluid Weather» col nome dell'app, «Uso un'app» senza il nome, «Uso uno strumento» senza app. */
   private fun generic(english: Boolean, hasApp: Boolean, appName: String?): AiStatusPhrase {
     val line = when {

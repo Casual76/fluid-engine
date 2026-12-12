@@ -1,0 +1,9 @@
+<resources>
+  <string name="fluid_code_language">%2$s %1$s</string>
+  <plurals name="fluid_code_lines">
+    <item quantity="one">%1$d line</item>
+    <item quantity="other">%1$d lines</item>
+  </plurals>
+  <string name="fluid_code_read">Read line by line</string>
+  <string name="fluid_code_close">Close code reading</string>
+</resources>

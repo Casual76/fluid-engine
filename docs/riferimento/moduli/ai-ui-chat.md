@@ -132,10 +132,52 @@ la pressione lunga non apre niente.
 `style = FluidMessageStyle.Card` disegna invece una `FluidCard` con l'etichetta `userLabel`: per le pagine fatte di carte (un
 elenco), non per una chat. `glass` mette la carta in vetro.
 
+**R38 · P-63.** `markdown = true` conserva gli a capo e riconosce grassetto, corsivo, codice, elenchi,
+citazioni e collegamenti. `2*3*4`, `snake_case`, le righe con `#` e le tabelle restano testo. Il tocco su
+un collegamento va a `onLinkClick`. Con `links = false` resta solo testo. Per copiare la domanda originale
+usa la stringa dell'app, che la vista lascia intatta.
+
+Con `collapse = FluidBubbleCollapse()`, oltre 6 righe impaginate o 400 caratteri la domanda occupa
+3 righe con sfumatura e «Mostra tutto». Il tocco sulla bolla o l'azione di TalkBack la espande e la
+richiude. La pressione lunga apre le azioni. Gli allegati e `below` rimangono fuori dalla sfumatura.
+Usa una chiave stabile della lista per messaggio e `messageKey` se riusi il posto per un'altra domanda.
+Lo stato è salvabile. «Riduci movimento» spegne la variazione animata di altezza.
+Con `collapse = null` (di serie) il testo rimane intero. La misura tiene conto del rientro di ogni
+citazione e della larghezza del numero alla scala del testo. Ogni voce conta il maggiore fra
+il numero di righe del marcatore e quello del corpo. Un link oltre il taglio o a cavallo
+di esso si può attivare soltanto a domanda aperta. Le domande Markdown brevi restano larghe quanto il testo.
+Il colore interno della bolla vale anche per le scritte e icone senza tinta esplicita di `attachments`.
+`leading` e `below` conservano il colore esterno.
+
+`FluidUserBubble`, `FluidQueuedBubble` e `FluidLiveBubble` condividono la stessa domanda. Passa gli
+stessi `shape`, `colors`, `glass`, `markdown` e `collapse` per il passaggio fra le tre. Ad esempio
+
+```kotlin
+FluidUserBubble(
+  text = domanda, markdown = true, collapse = FluidBubbleCollapse(),
+  shape = FluidBubbleDefaults.TailShape, colors = FluidBubbleDefaults.neutralColors(),
+  glass = false,
+)
+```
+
+Il raccordo da 6 dp è a `bottomEnd`, gli altri sono da 22 dp. In RTL la coda passa a sinistra.
+`leading` si posa in basso. Si può passare una forma propria anche sul fondo opaco. La coppia neutra usa
+`surfaceContainerHigh` e `onSurface`. Di serie rimangono `primaryContainer`, `onPrimaryContainer` e gli
+angoli da card. `glass = true` sulla bolla campiona il canvas della pagina con una pellicola del colore
+scelto. Senza canvas o prima di Android 12 la stessa forma ha il fondo pieno.
+
 ### `FluidAssistantBubble`
 
 **Cos'e'.** La risposta: testo a tutta larghezza, **senza card**. Una risposta chiusa in un riquadro si legge come una scheda; una
 conversazione vuole che le parole stiano sulla pagina.
+
+**R38 · P-43, P-46.** `selectable = true` accende la selezione sul solo testo finito. I chip e le
+azioni sotto la risposta rimangono toccabili. `selectionActions` aggiunge `FluidMessageAction` al
+menu di selezione di Compose accanto a Copia e Seleziona tutto. La callback è la stessa azione
+senza argomenti del messaggio. Con `links = false` anche gli URL nudi restano inerti. Con i link
+attivi, `onLinkClick` riceve l'indirizzo, altrimenti vale il gestore di sistema.
+`FluidLiveBubble` usa gli stessi parametri e seleziona la risposta soltanto in `Done`.
+I seguiti li disegna l'app in `below` a risposta conclusa, separati dai chip d'azione.
 
 **Firma essenziale** (i parametri che contano):
 
@@ -209,7 +251,7 @@ domanda e' la stessa che `FluidUserBubble` disegna un attimo dopo, nello stesso 
 
 ### `FluidQueuedBubble`
 
-La domanda scritta mentre l'assistente lavorava: la bolla piu' tenue (alpha 0,6), con sotto «In coda» e una X (`FluidSmallAction`) che la
+La domanda scritta mentre l'assistente lavorava: la bolla, più tenue nella sola configurazione di serie (alpha 0,6), con sotto «In coda» e una X (`FluidSmallAction`) che la
 riporta nel campo. Il **concetto di coda e' dell'app** (un runtime che la tiene): qui c'e' solo come si vede. `attachmentCount > 0`
 aggiunge «N allegati».
 
@@ -362,12 +404,18 @@ disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgre
 - **Da chiuso** è un'intestazione alta 40 dp con una freccia, **subito dopo il testo** in tutti e due gli stati (R5 C3, come ChatGPT web: prima, mentre
   lavorava, stava sul bordo destro e a lavoro finito correva accanto a «Ci ho lavorato»). Mentre PampAI lavora mostra il passo in corso, **su una riga sola, troncata coi puntini**: l'icona
   dell'app (o il glifo, che pulsa mentre pensa) e la frase fissa, o l'inizio del riassunto del ragionamento (il suo titolo, se c'è). A lavoro finito dice
-  «Ci ho lavorato 8 s» (`workMillis`; «22 min 10 s», «1 h 3 min»): è Aria che parla in prima persona (scelta di Alessio del 28/11; prima «Elaborato per»). Non scorre e non gira: la frase cambia solo quando cambia il passo, e arriva sfocata.
+  «Ci ho lavorato 8 s» (`workMillis`; «22 min 10 s», «1 h 3 min»): è Aria che parla in prima persona (scelta di Alessio del 28/11; prima «Elaborato per»). Il riassunto di un passo cresce sul posto (P-66).
+  Una frase distinta entra in dissolvenza incrociata con la precedente. Se cambia di nuovo prima
+  della fine, la riga passa subito al testo corrente e torna a sfumare solo dopo una pausa. TalkBack ha una sola frase. Con movimento ridotto il cambio è immediato.
 - **Al tocco si apre la sequenza** di `steps`, in ordine:
   - i riassunti come paragrafi in testo pieno, col titolo sopra come passo breve;
   - i passi brevi come righe in testo secondario (un ragionamento senza riassunto: la sua frase);
   - gli strumenti come righe con l'icona a sinistra («Leggo il meteo» con Fluid Weather, «Uso Fluid Weather»), troncate coi puntini; due azioni con la
     stessa frase (il meteo di due località di fila) sono due righe (R5 C3: prima diventavano una).
+
+  A risposta finita la sequenza riaperta mostra le frasi concluse nella lingua corrente, come «Ho letto il meteo».
+  `AiStatusPhrases.finished` traduce i passi noti, conserva il titolo e il testo del ragionamento e lascia una frase
+  estranea al catalogo com'è. Anche un ragionamento senza riassunto ha il suo glifo (R38 · P-68).
 
   Durante il lavoro la sequenza cresce; a lavoro finito si richiude da sola (come ChatGPT) e si riapre al tocco. Niente vetro per riga: testo e icone di `FluidIcons` o delle app.
 - **Il movimento**: aprire e chiudere lo chiede il dito e resta nitido, in altezza con la molla della chrome (niente rimbalzo); i passi che arrivano a
@@ -486,7 +534,20 @@ le scene in `FluidDynamicFieldsUiTest`.
 `FluidAssistantMarkdownOptions = FluidMarkdownOptions(hideChipMarkers = true)`: i marcatori `[[chip]]` che il modello scrive per i chip sotto la risposta spariscono dal testo (a fine
 risposta diventano chip, e mostrarli mentre arrivano non dice niente). `FluidMarkdown` di `engine-ui` di serie **non** li tocca (un testo qualunque puo' usare le parentesi doppie per se').
 Bolle, card, dock, voce e condivisione lo passano da soli; chi disegna una risposta per conto suo (una cronologia, un'anteprima) lo passa come `options`.
-**Solo fuori dal codice e solo i tipi conosciuti** (R38): dentro un recinto o uno spezzone `in linea` le parentesi doppie sono codice (`` `[[apri:Meteo]]` ``) e restano, e un `[[…]]` che non comincia con un tipo di `chipTypes` e i due punti (di serie `apri`, `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria` e `segue`; `promemoria` anche senza) e' testo e resta; tolgono lo stesso `[[segue:…]]` (i suggerimenti di seguito, P-46). E' la regola di `ChipParser`, e la prova `R38ChipParityTest` passa gli stessi testi ai due, anche con i tipi dell'app. **Un'app con tipi suoi** disegna con `FluidAssistantMarkdownOptions.copy(chipTypes = FluidMarkdownOptions.DefaultChipTypes + setOf("radar"))` (la stessa lista di `AskInput.chipTypes`; un elenco vuoto spegne tutti i chip): le bolle, la card e il pannello dell'engine usano quella di serie, quindi nel testo che arriva a pezzi i suoi marcatori si vedono finche' la risposta non finisce (poi il testo salvato e' gia' pulito). I suggerimenti li disegna l'app sotto la risposta, nello slot `below` di `FluidAssistantBubble`: nessun componente dell'engine.
+**Solo fuori dal codice e solo i tipi conosciuti** (R38): dentro un recinto o uno spezzone `in linea` le parentesi doppie sono codice (`` `[[apri:Meteo]]` ``) e restano, e un `[[…]]` che non comincia con un tipo di `chipTypes` e i due punti (di serie `apri`, `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria` e `segue`; `promemoria` anche senza) e' testo e resta; tolgono lo stesso `[[segue:…]]` (i suggerimenti di seguito, P-46). E' la regola di `ChipParser`, e la prova `R38ChipParityTest` passa gli stessi testi ai due, anche con i tipi dell'app. **Tipi dell'app e seguiti.** Usa `input.markdownOptions()` su `AskInput` oppure
+`fluidAssistantMarkdownOptions(chipTypes, followUps)` dal pacchetto `aiui.markdown`. La funzione
+usa `ChipParser.effectiveTypes`. A seguiti attivi include `segue` anche con un insieme di tipi vuoto.
+Con `followUps = 0` contano solo i tipi passati. Se costruisci le opzioni a mano, includi `segue`
+quando attivi i seguiti. Per esempio
+
+```kotlin
+val options = fluidAssistantMarkdownOptions(chipTypes = setOf("radar"), followUps = 2)
+FluidAssistantBubble(text = testo, streaming = inCorso, markdownOptions = options)
+```
+
+Passa le stesse opzioni in `markdownOptions` di `FluidAssistantBubble`, `FluidLiveBubble`,
+`FluidAssistantCard` e `FluidAssistantDock`. Per l'overlay usa `FluidAssistantCardOptions.withMarkdown(options)`.
+Le opzioni valgono anche durante lo stream. I suggerimenti li disegna l'app sotto la risposta, nello slot `below` di `FluidAssistantBubble`: nessun componente dell'engine.
 
 ## Cosa e' verificato dai test
 

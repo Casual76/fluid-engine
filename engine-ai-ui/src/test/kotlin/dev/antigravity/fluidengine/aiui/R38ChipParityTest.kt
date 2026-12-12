@@ -39,6 +39,27 @@ class R38ChipParityTest {
     return markerOf(types).findAll(FluidMarkdownParser.plainText(text, includeCode = true, options = options)).map { it.value.replace("`", "") }.toList()
   }
 
+  @Test fun profonditaEParentesiIncomplete() {
+    val quote = ">".repeat(5000)
+    val source = "$quote $f\n$quote $inside\n$quote $f\n$outside"
+    org.junit.Assert.assertEquals(listOf(inside), savedSurvivors(source))
+    org.junit.Assert.assertEquals(listOf(inside), shownSurvivors(source))
+    val raw = "[[apri:abc ".repeat(200_000) + "fine"
+    val elapsed = kotlin.system.measureTimeMillis {
+      assertTrue(ChipParser.parse(raw).text == raw)
+      assertTrue(FluidMarkdownParser.plainText(raw, options = FluidAssistantMarkdownOptions) == raw)
+    }
+    assertTrue("Parità su ${raw.length} caratteri in $elapsed ms", elapsed < 5000)
+  }
+
+  @Test fun tabERecintoSuVoce() {
+    for (marker in listOf("-", "1.", "1)")) {
+      val source = "> \t$marker ${f}kt\n> \t\t$inside\n> \t\t$f\n> $outside"
+      org.junit.Assert.assertEquals(listOf(inside), savedSurvivors(source))
+      org.junit.Assert.assertEquals(listOf(inside), shownSurvivors(source))
+    }
+  }
+
   private val corpus: List<Pair<String, String>> = listOf(
     "un recinto" to "Testo\n\n$f\nx = $inside\n$f\n\n$outside",
     "un recinto con il linguaggio" to "Testo\n\n${f}py\nx = $inside\n$f\n\n$outside",

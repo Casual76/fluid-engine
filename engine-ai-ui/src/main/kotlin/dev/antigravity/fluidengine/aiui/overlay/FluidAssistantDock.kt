@@ -56,6 +56,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidHairline
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdown
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownOptions
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownParser
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
@@ -69,6 +71,28 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
 import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.icons.Stop
+
+// Anche in sorgente: la lambda finale continua a legarsi a onClose.
+@Composable
+fun FluidAssistantDock(
+  state: AssistantState,
+  micLevel: MicLevel,
+  pending: PendingConfirmation?,
+  backdrop: GlassBackdropState,
+  actions: FluidAssistantActions,
+  modifier: Modifier = Modifier,
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
+  chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
+  suggestions: List<String> = emptyList(),
+  maxChips: Int = 3,
+  maxBodyHeight: Dp = 280.dp,
+  announceAnswer: Boolean = true,
+  markdownStyle: FluidMarkdownStyle? = null,
+  onClose: () -> Unit = {},
+) = FluidAssistantDock(
+  state, micLevel, pending, backdrop, actions, modifier, strings, chipLabel, suggestions, maxChips,
+  maxBodyHeight, announceAnswer, markdownStyle, onClose, markdownOptions = FluidAssistantMarkdownOptions,
+)
 
 /**
  * L'assistente come **pannello ancorato** in basso, invece di aureola + barra + card: e' il
@@ -124,6 +148,7 @@ fun FluidAssistantDock(
   announceAnswer: Boolean = true,
   markdownStyle: FluidMarkdownStyle? = null,
   onClose: () -> Unit = {},
+  markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
 ) {
   // R5 (C2): la domanda scritta si salva, come nella barra di testo di Aria (`FluidAssistantTextBar`): una rotazione non
   // la cancella più.
@@ -135,7 +160,7 @@ fun FluidAssistantDock(
   LaunchedEffect(state is AssistantState.Done, body) {
     if (announceAnswer && state is AssistantState.Done && body.isNotBlank()) {
       @Suppress("DEPRECATION")
-      view.announceForAccessibility(body.take(AnnounceChars))
+      view.announceForAccessibility(FluidMarkdownParser.plainText(body, options = markdownOptions).take(AnnounceChars))
     }
   }
 
@@ -219,7 +244,7 @@ fun FluidAssistantDock(
               .verticalScroll(scroll)
               .padding(horizontal = 20.dp, vertical = 12.dp),
           ) {
-            FluidMarkdown(body, streaming = state is AssistantState.Answering, animateFirst = false, style = bodyStyle, options = FluidAssistantMarkdownOptions)
+            FluidMarkdown(body, streaming = state is AssistantState.Answering, animateFirst = false, style = bodyStyle, options = markdownOptions)
           }
         }
 

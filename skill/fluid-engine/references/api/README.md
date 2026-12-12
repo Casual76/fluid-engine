@@ -6,9 +6,9 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 
 | famiglia | file | dichiarazioni |
 |---|---|---|
-| [Schermata e scheletro](schermata.md) | 17 | 188 |
+| [Schermata e scheletro](schermata.md) | 17 | 191 |
 | [Barre di navigazione e di azione](barre.md) | 27 | 412 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 64 | 601 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 65 | 606 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
@@ -65,12 +65,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 73 |
 | [engine-ai: provider e modelli](ai-provider.md) | 19 | 213 |
-| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 293 |
+| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 296 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
 | [engine-ai-bridge](ai-bridge.md) | 37 | 740 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
-| [engine-ai-ui](ai-ui.md) | 46 | 444 |
+| [engine-ai-ui](ai-ui.md) | 47 | 459 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

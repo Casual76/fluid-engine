@@ -391,6 +391,10 @@ class ElementoArchiviaTool : AiTool<AppContext> {
 - **`escalate = true`** chiede il modello piu' capace per il resto della domanda (stessa strada del tool built-in `modello_avanzato`); funziona solo finche' si lavora con la chat e il provider ne ha uno migliore. Indietro non si torna; il lavoro fatto resta.
 - **Un tool e' sospendibile e cancellabile**: `run` gira in una coroutine con un tetto di tempo (`withTimeoutOrNull`): niente `Thread.sleep`, niente lavoro bloccante non cancellabile.
 
+**R38 · P-68.** `AiStatusPhrases.finished(line, language)` rende al passato un passo del catalogo,
+anche se la lingua in cui lo si rilegge è cambiata. Si usa nella sequenza conclusa. Titoli e
+riassunti rimangono quelli ricevuti e il passo salvato resta invariato.
+
 **Le frasi fisse di stato** (R4, `AiStatusPhrases` in `dev.antigravity.fluidengine.ai.tools`, Kotlin puro): le parole delle righe di stato che PampAI manda alle altre app (`engine-ai-bridge`, [ai-bridge.md](ai-bridge.md), «Le righe di stato e il ragionamento»), mai testo libero. `thinking(index, language)` e `ThinkingCount` (40 frasi giocose per lingua, alla Claude Code ma mai una che sembri un errore), `firstThinking(seed)` e `nextThinking(previous)` (una frase per ragionamento: la prima della domanda e poi la seguente, tutte prima di ripeterne una), `thinkingIndexOf(line)`; `tool(name, language, hasApp, appName)` → `AiStatusPhrase(line, icon, kind, known)`, dall'ambito e dall'azione letti nelle parole del nome del tool (minuscole, senza accenti, spezzate anche fra `camelCase`; vince il primo ambito che riconosce una parola, dal più specifico: «memoria_dispositivo» è il telefono, non i ricordi), con i passi `Step*`; fuori catalogo «Uso <appName>»; `fromLine(line, …)` per una riga scritta a mano; `isPhrase`, `toolLines(language)`; `thought(summary)` → `AiStatusThought(title, text)` (il titolo in grassetto e i paragrafi, senza markdown, al più `ThoughtTextMaxChars`, 1 500) e `thoughtPreview(summary)` (l'inizio, per la riga chiusa). **`AiStatusStep(kind, line, app, icon, title, text)`** è un passo della sequenza che le app mostrano aperta; `AiStatusStep.append(steps, next)` la fa crescere (un ragionamento che continua resta un passo solo; uno strumento è sempre un passo in più, anche uguale all'ultimo, R5; al più `MaxSteps`). Italiano e inglese: l'italiano solo per `it` (anche `it-CH`), **l'inglese per ogni altra lingua**, e di serie la lingua del processo (F8.86, la regola di F8.53, come `AiAssistTexts`; prima il resto cadeva sull'italiano). Un ambito nuovo è una riga in `Domains`: parole (`radice`, `=parola`, `a+b`), le frasi per azione (leggere, scrivere, modificare, togliere, mandare, riprodurre, fermare, aprire) e la chiave del glifo, che `FluidAssistantReasoning` di `engine-ai-ui` disegna.
 
 **Come si dichiara un gruppo.**
@@ -483,7 +487,8 @@ l'app usa `turnContext`; col solo engine, al 62%.
   prima» trovano il testo intero;
 - **ogni scambio torna com'e' partito** (`Exchange.messages`, scritto dall'orchestratore alla fine della domanda): la
   domanda col suo contesto, le chiamate e i risultati come li ha letti il modello (interi, non a `historyToolResultChars`),
-  la risposta come l'ha scritta (coi marcatori dei chip). La richiesta di una domanda comincia quindi con l'ultima della
+  la risposta come l'ha scritta (coi marcatori dei chip, i rientri e gli spazi finali). Il messaggio
+  dell'assistente compare una volta sola. La richiesta di una domanda comincia quindi con l'ultima della
   domanda prima, e la cache la riprende: la storia cresce solo in coda. Gli allegati dell'utente tornano interi con
   l'ultimo scambio, poi una riga (`AiPrompts.attachmentEarlier`); quelli dei tool, come sempre, con la loro riga;
 - **quando non ci sta piu'**, all'inizio della domanda gli scambi vecchi vanno in un **riassunto** (`Conversation.summary`,
@@ -578,7 +583,101 @@ Idle ──► Listening(elapsed) ──► Transcribing ──► (HeardNothing
 - `FailureKind`: `NO_KEYS`, `UNAUTHORIZED`, `RATE_LIMITED`, `NETWORK`, `TIMEOUT`, `BLOCKED`, `PROVIDER`, `MICROPHONE`, `TRANSCRIPTION`, `UNKNOWN`, `MODEL_UNAVAILABLE`, `CONTEXT_TOO_LONG`. **L'orchestratore non produce mai `MICROPHONE` ne' `TRANSCRIPTION`**: sono dell'app (voce). I due in coda sono dalla 2.9.0, in coda perche' un'app che avesse salvato un ordinale non ne veda cambiare nessuno.
 - `Failed(provider, reason)` + `AiError.httpCode` + `AiError.providerMessage`: la materia di un foglio «Dettagli». `Done.switches` e `SwitchingProvider.reason` permettono «Ha risposto Gemini: Groq era al limite».
 - `AnswerChip(id, value)`: il modello scrive `[[tipo:valore]]` nella risposta, con un tipo di `AskInput.chipTypes` (**R38, decisione di Alessio**); di serie `ChipParser.KnownTypes`: quelli che il prompt di PampAI chiede al modello (`apri`, `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria`) e `segue`. `promemoria`, che non ha valore, vale anche senza i due punti (`ChipParser.ValuelessTypes`); `[[1, 2]]`, `[[x]]`, `[[nota]]`, `[[radar]]` e `[[apri]]` senza i due punti restano testo. `ChipParser.extract(text, accept, max = 3)` li toglie dal testo (**ovunque stiano**, non solo in fondo, ma **solo fuori dal codice**: R38, P-60), minuscolizza il tipo, tiene il valore com'e', deduplica e ne ammette al massimo tre; `AskInput.chipFilter` decide quali tipi l'app tiene (gli altri **spariscono dal testo e basta**). Il tipo comincia subito dopo le parentesi (`[[ apri:x]]` e' testo) e si legge senza badare alle maiuscole; un valore vuoto (`[[apri:]]`, `[[apri:   ]]`) non e' un marcatore per i tipi che vogliono un valore, e `[[promemoria:]]` si; un marcatore e' di una riga e di al piu' 200 caratteri dopo i due punti, e uno dentro un altro non lascia avanzi. **L'app allarga l'elenco** con `AskInput.chipTypes` (e `ChipParser.parse(..., types = …)`): e' **tutto** quello che riconosce, quindi `ChipParser.KnownTypes + setOf("radar", "page")`, e **vuoto spegne tutti i chip** (con `followUps > 0` il parser aggiunge `segue` da se'); un tipo che aggiunge l'app vale con e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`), uno di serie che l'app ripassa resta col suo comportamento (solo con i due punti e un valore, salvo `promemoria`). Quello che non e' nell'elenco resta testo, nella risposta e nello scambio salvato. L'engine non sa cosa siano: l'app li dichiara al modello nel prompt e li traduce in una pagina, un dettaglio.
-- **Dentro il codice i marcatori non esistono** (R38, P-60). Un recinto (```` ``` ```` o `~~~`, anche non chiuso: da li' alla fine del suo contenitore non si toglie niente) o uno spezzone `in linea` e' codice: `[[apri:Meteo]]` scritto dentro resta intero, e il testo salvato in `Exchange.answer` (che poi torna al modello) non si rovina piu'. Il codice si legge **come lo legge `FluidMarkdownParser`**: un recinto si riconosce anche dopo i `>` di una citazione e dopo il segno di una voce (`1. `, `- `) e finisce dove finisce la sua citazione o la sua voce; un recinto di apici non ha altri apici nella riga di apertura; gli spezzoni si cercano voce per voce, citazione per citazione, cella per cella (non per paragrafo); una riga con solo un marcatore dietro un `>` o un `-` se ne va intera. La parita' con il testo mostrato la prova `R38ChipParityTest` (`engine-ai-ui`). Il codice non si ritocca nemmeno negli spazi, nelle righe vuote e in fondo (un recinto non chiuso in fondo tiene i suoi a capo); fuori dal codice la pulizia e' quella di prima. `ChipParser.extract(text, accept, max, outsideCode = false)` riporta la ricerca ovunque (cambio di comportamento voluto: niente rottura di firma).
+- **Dentro il codice i marcatori non esistono** (R38, P-60). Un recinto (```` ``` ```` o `~~~`, anche non chiuso: da li' alla fine del suo contenitore non si toglie niente) o uno spezzone `in linea` e' codice: `[[apri:Meteo]]` scritto dentro resta intero, e il testo salvato in `Exchange.answer` (che poi torna al modello) non si rovina piu'. Il codice si legge **come lo legge `FluidMarkdownParser`**: un recinto si riconosce anche dopo i `>` di una citazione e dopo il segno di una voce (`1. `, `- `) e finisce dove finisce la sua citazione o la sua voce; un recinto di apici non ha altri apici nella riga di apertura; gli spezzoni si cercano voce per voce, citazione per citazione, cella per cella (non per paragrafo); una riga di sola azione si elimina insieme al segno, salvo l'apertura della citazione necessaria a distinguere due sottoelenchi della stessa madre. La parita' con il testo mostrato la prova `R38ChipParityTest` (`engine-ai-ui`). Il codice non si ritocca nemmeno negli spazi, nelle righe vuote e in fondo (un recinto non chiuso in fondo tiene i suoi a capo); fuori dal codice la pulizia e' quella di prima. `ChipParser.extract(text, accept, max, outsideCode = false)` riporta la ricerca ovunque (cambio di comportamento voluto: niente rottura di firma).
+- Per la lettura progressiva, `ChipParser.stableText` pulisce il testo come il salvataggio, con gli
+  stessi tipi effettivi. Trattiene il suffisso che può diventare un chip e il segno di una voce
+  o citazione ancora senza corpo sull'ultima riga. In `1. [[radar:Tor`, con `radar` fra i tipi,
+  anche `1.` può sparire. Con `final = true` il parser interpreta l'intera risposta e una parentesi
+  rimasta aperta si legge come testo.
+- `AiOrchestrator.ask` verifica che la risposta abbia contenuto e la passa intera a `ChipParser.parse`,
+  anche quando recupera uno stream interrotto con `complete`. Il parser riconosce il codice prima di
+  pulire i bordi della prosa. Restano il rientro di un recinto nella prima voce di elenco e gli spazi
+  e gli a capo in fondo a un recinto aperto. `AskResult.answer` ed `Exchange.answer` contengono il testo
+  da mostrare, con chip e seguiti separati. `Exchange.messages` conserva la risposta originale per
+  la storia lunga, compresi i marcatori. Le risposte nulle, vuote o di soli spazi seguono ancora
+  il percorso di riprova e fallimento.
+- In testa alla risposta, il rientro di una citazione o di una voce di elenco ammette solo spazio
+  ordinario e tab. Se sulla stessa riga un altro carattere di spazio impedisce a `>` o a un segno
+  di elenco di aprire il blocco, il parser conserva l'ultimo di questi caratteri con gli eventuali
+  spazi ordinari e tab successivi. Per esempio, con U+00A0 seguito da U+2009 davanti a `>` basta
+  conservare U+2009. Le righe vuote precedenti vengono rimosse e la prosa comune viene rifilata.
+  Il segno resta letterale anche alla riapertura dello scambio. Se uno spezzone di codice prosegue
+  sulla riga successiva, `[[apri:X]]` al suo interno rimane visibile e copiabile.
+- Quando la prima voce di un elenco precede una riga rientrata, il parser conserva gli spazi e
+  i tab prima del segno della voce. Nel testo ordinario una riga continua la voce se è rientrata
+  più del segno, contando quattro colonne per tab. A parità di rientro comincia un blocco autonomo.
+  Se quel blocco inizia con un chip, gli spazi fra il chip rimosso e il testo che segue non si
+  aggiungono al rientro originale. Vale anche per una lista in una citazione.
+- Il margine di una voce autentica si distingue dallo spazio che separava un chip dal segno sulla
+  stessa riga. Se togliendo il chip emerge una voce, il segno parte a colonna zero nel suo blocco.
+  Il parser segue la voce anche se lo spezzone di codice inizia su una riga di continuazione.
+  Può aggiungere una colonna di rientro nel Markdown salvato. Davanti a un numero come `2.` che
+  deve rimanere letterale, il margine può contenere anche U+00A0. Il lettore esclude quel margine
+  dal codice, dalla selezione e dalla voce. Nel paragrafo `2.` continua il testo. Se invece
+  apre una sottovoce nella sorgente, conserva il numero e il rientro anche quando un chip
+  nella voce precedente lascia scoperto un altro segno di elenco. Se la nuova voce parte
+  a colonna zero, il parser toglie al paragrafo esterno il rientro che lo farebbe assorbire.
+  Una riga che continuava davvero la voce conserva la continuità del codice.
+- Se una o più righe contengono solo comandi, il parser guarda il primo contenuto rimasto.
+  Se è la continuazione di una voce ancora presente, ne conserva il rientro e lo stacco
+  dalla parte precedente. Se la voce è sparita, la continuazione può formare un paragrafo.
+  Se il primo comando continuava la voce e i successivi aprivano una sottovoce o una
+  citazione, conta ancora il margine della voce rimasta a sinistra. Un paragrafo che ne
+  usciva resta separato. Un numero interno al suo codice su più righe resta testo.
+  Uno stacco già presente basta anche quando il blocco seguente è un programma.
+- Il margine iniziale di una voce può servire anche oltre una riga vuota. Se il primo
+  contenuto successivo è rientrato o apre un'altra voce, il parser mantiene spazi e tab
+  prima del segno. Così un elenco che iniziava più a sinistra conserva il suo margine.
+- Se una citazione di soli comandi separava due elenchi, la risposta salvata li mantiene
+  distinti. Quando i margini da soli non bastano, il parser conserva due righe vuote
+  fra gli elenchi, anche alla seconda pulizia. Una sola riga vuota può appartenere
+  allo stesso elenco. La prima riga del gruppo di citazioni consecutive stabilisce se
+  la citazione è interna alla voce, anche se il rientro dei segni `>` successivi cambia.
+  Dopo una figlia conta il livello al quale si torna. Se la citazione usciva anche dalla
+  madre, il nuovo elenco riparte dal proprio numero. Se usciva solo dalla figlia,
+  il ritorno alla madre può proseguire la numerazione della madre.
+  Quando sotto la stessa madre restano due sottoelenchi che altrimenti si fonderebbero,
+  il testo salvato mantiene l'apertura `>` della citazione originale senza il comando.
+  Due righe vuote in quel punto chiuderebbero anche la madre. Non si aggiungono segni
+  alle voci, né spazi al codice. La selezione e la condivisione non contengono il `>`.
+- Un paragrafo rientrato di sole azioni dopo una riga vuota può appartenere alla voce
+  se segue una vera figlia. In quel caso rimane una sola riga vuota utile, anche quando
+  il comando aveva uno stacco su entrambi i lati. Due righe vuote consecutive già presenti nel grezzo
+  separano invece gli elenchi. Vale anche davanti a una figlia con una scheda di codice.
+- Se il codice in linea diventerebbe un recinto in testa alla voce, il parser sceglie una coppia
+  di apici singoli o doppi libera nel corpo. Se entrambe sono già usate, conserva il segno esterno
+  come testo letterale. Se il segno apriva davvero una voce, il parser mantiene lo stacco
+  dai blocchi vicini che altrimenti si unirebbero. Così un apice isolato nel paragrafo prima
+  della voce resta letterale e una voce numerata con il proprio recinto rimane autonoma.
+  Il confine a destra vale anche per un segno emerso su una continuazione della voce e poi
+  reso letterale. In quel caso il testo conserva il margine originale della continuazione.
+  La sottovoce resta figlia della voce madre anche nella bolla. Il numero che continuava
+  invece un paragrafo rimane parte del testo.
+  È `softBreak` a scegliere fra spazio e a capo. `Exchange.messages` conserva il messaggio
+  originale, inclusi i delimitatori e i chip.
+- Togliendo una sottovoce o una citazione di sole azioni, il parser evita che la voce precedente
+  assorba la riga autonoma successiva. Conta l'ultimo blocco rimasto, anche se sono scomparse più
+  righe. Fra due paragrafi il parser può conservare lo stacco per impedire che un apice isolato
+  si accoppi al codice successivo. Se il rientro chiude un recinto di lista, anche un'altra voce
+  o una citazione dopo la riga rimossa resta fuori. Quando scompare la riga che terminava
+  il recinto, anche con una sola azione senza segno, il Markdown salvato riporta al suo posto
+  il delimitatore di chiusura. Mantiene tipo, lunghezza e livello di citazione dell'apertura.
+  Il rientro rispetta il margine comune del programma, incluso un tab che lo attraversa.
+  In una citazione compatta come `>-` o `>1.` la chiusura generata esplicita lo spazio dopo
+  l'ultimo `>` prima del rientro. Quello spazio appartiene alla citazione. Per conservare
+  una colonna utile, per esempio, la chiusura ha due spazi dopo `>`. La stessa regola
+  vale quando il parser genera il rientro di una continuazione con codice in linea.
+  La copia restituisce solo il corpo. Lo stacco fra elenchi vale anche dopo la chiusura
+  generata, quando inizia una nuova lista numerata o un gruppo di voci. Il parser lascia
+  i segni e le aperture dei recinti nelle colonne originali. Se scompare proprio una voce
+  di soli comandi, il tipo del suo segno può andare perso.
+- Gli apici si accoppiano all'interno del blocco. Un apice isolato nella voce resta letterale.
+  Sulla riga autonoma, `[[apri:X]]` fra due delimitatori di codice rimane visibile e copiabile.
+  Fuori dai delimitatori resta un'azione. La distinzione vale per `parse`, per `stableText` sul
+  testo già salvato e per il riuso della risposta nella storia compatta.
+- `ChipParser.effectiveTypes(types, followUps)` restituisce i tipi riconosciuti per la domanda. Con
+  `followUps > 0` contiene sempre `segue`. Per applicare la stessa regola durante lo stream, nel modulo
+  `engine-ai-ui` usa `input.markdownOptions()` o `fluidAssistantMarkdownOptions(chipTypes, followUps)`.
 - **I suggerimenti di seguito** (R38, P-46). `AskInput.followUps = n` (di serie 0) accende `[[segue:Fammi un esempio]]`: al piu' `n` suggerimenti, **contati a parte** dai tre chip d'azione, in `AskResult.followUps`, `Exchange.followUps` e `AssistantState.Done.followUps` (un campo a parte: chi legge `chips` non si accorge di niente). `ChipParser.parse(text, accept, max, followUps, outsideCode)` da' anche `text`, `chips` e `followUps` in un colpo solo. Valgono solo **fuori dal codice** e **alla fine della risposta**: dopo il suggerimento ci sono solo spazi, a capo o altri marcatori, su una riga loro o in coda all'ultima riga (in mezzo al testo non vale, ma sparisce dal testo come ogni marcatore; il segno di una citazione o di una voce davanti non conta come testo). Un suggerimento e' di una riga, al piu' 60 caratteri, **senza indirizzi** (si guarda il testo normalizzato NFKC, col punto ideografico come un punto, e senza `\b`, che sul telefono conta le parole in un altro modo: un `://`; uno schema di un elenco fisso coi due punti attaccati, `javascript:`, `intent:`, `tel:`, `mailto:`, `data:`, `file:`, `sms:` — `std::vector`, `li:hover`, `Nota:bene` passano; `www.`; `localhost`; un IPv4; un'e-mail; un dominio con etichetta finale di due o piu' lettere di Unicode o `xn--`, anche con porta o percorso, salvo le estensioni di file piu' comuni: `Node.js`, `README.md`) e **senza caratteri invisibili o di controllo**: si scartano i code point di tipo controllo, formato (spazi a larghezza zero, segno d'ordine dei byte, tag di Unicode, quelli che girano la direzione del testo), separatore di riga o di paragrafo, uso privato, non assegnato e surrogato isolato, i riempitivi (U+3164, U+FFA0, U+2800, U+034F, U+17B4, U+17B5, U+115F, U+1160) e i selettori di variante che non sono quelli delle emoji; l'unione U+200D passa solo fra due emoji, e i segni combinanti sono al piu' quattro di seguito. Quelli che non passano si scartano e non occupano un posto. `chipFilter` non li vede: sono di un solo tipo. **L'engine non disegna i suggerimenti**: li disegna l'app sotto la risposta (PampAI: nello slot `below` di `FluidAssistantBubble`); e li dichiara al modello nel prompt. Con `followUps = 0` `segue` e' un marcatore come gli altri.
 
 **Trappole.**

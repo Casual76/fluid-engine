@@ -341,7 +341,7 @@ class R4StatoRigheTest {
     advance(800)
     assertTrue(open())
     assertEquals(
-      listOf(thought.title, thought.text, "Controllo i voti", AiStatusPhrases.thinking(10), "Uso Fluid Weather"),
+      listOf(thought.title, thought.text, "Ho controllato i voti", "Ho spremuto le meningi", "Ho usato Fluid Weather"),
       sequence(),
     )
     assertEquals("Aperto", stateOf("testata"))

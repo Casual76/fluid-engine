@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -2213,7 +2214,7 @@ internal fun smoothStep(value: Float): Float {
  * alti, l'unità `H` del profilo (la tab bar 62 dp: [FluidMetrics.TabBarHeight]).
  */
 @Immutable
-internal data class FluidScreenBottomEdge(val inset: Dp, val controlHeight: Dp)
+data class FluidScreenBottomEdge(val inset: Dp, val controlHeight: Dp)
 
 /**
  * Chi sta in fondo (F2.5): la tab bar, che una schermata conosce da [LocalFluidBottomInset], e i controlli che si sono
@@ -2259,13 +2260,34 @@ internal val LocalFluidScreenBottomEdges: ProvidableCompositionLocal<FluidScreen
  * mentre è in scena; la schermata accende e spegne il bordo con la sua presenza, senza scatti.
  */
 @Composable
-internal fun RegisterFluidScreenBottomEdge(edge: FluidScreenBottomEdge?) {
+fun RegisterFluidScreenBottomEdge(edge: FluidScreenBottomEdge?) {
   val edges = LocalFluidScreenBottomEdges.current ?: return
   val key = remember { Any() }
   DisposableEffect(edges, key, edge) {
     edges.set(key, edge)
     onDispose { edges.set(key, null) }
   }
+}
+
+/**
+ * Nell'overlay di [FluidScreen], dichiara il bordo del campo mentre è in scena. [inset] include
+ * l'altezza del campo e lo spazio libero sotto di esso, sopra la barra di sistema. [controlHeight]
+ * è la sola altezza misurata del campo. Se il campo si alza con la tastiera, [aboveIme] aggiunge
+ * la sola parte di IME sopra la barra. Per un genitore già ridimensionato lasciarlo falso.
+ *
+ * Ogni chiamata ha la propria registrazione. Aggiornare le misure in composizione, togliere la
+ * chiamata quando il campo esce o passare zero per sospenderla. Non modifica il padding della lista.
+ */
+@Composable
+fun RegisterFluidScreenBottomEdge(inset: Dp, controlHeight: Dp, aboveIme: Boolean = false) {
+  val keyboard = if (aboveIme) WindowInsets.ime.asPaddingValues().calculateBottomPadding() else 0.dp
+  val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  RegisterFluidScreenBottomEdge(overlayBottomEdge(inset, controlHeight, keyboard, navigation))
+}
+
+internal fun overlayBottomEdge(inset: Dp, controlHeight: Dp, keyboard: Dp, navigation: Dp): FluidScreenBottomEdge? {
+  if (!inset.value.isFinite() || !controlHeight.value.isFinite() || inset <= 0.dp || controlHeight <= 0.dp) return null
+  return FluidScreenBottomEdge(inset + (keyboard - navigation).coerceAtLeast(0.dp), controlHeight)
 }
 
 /**

@@ -68,7 +68,7 @@ UI_FLUID_FILES = {
         "FluidCellImage",
         "FluidContent", "FluidGlassGroups", "FluidSettingRows", "FluidVividCard", "FluidHero",
         "FluidSkeleton", "FluidLiveDot", "FluidSelectionMark", "FluidMarkdown",
-        "FluidMarkdownParser", "FluidDetectedText", "FluidDetectedTextActions",
+        "FluidMarkdownParser", "FluidCodeSyntax", "FluidDetectedText", "FluidDetectedTextActions",
         "FluidDetectedTextClassifier", "FluidDetectedTextRules", "FluidTextReveal", "FluidSpokenText", "FluidImageViewer",
         "FluidPagerDots", "FluidStepProgress", "FluidProgress", "FluidReorderable",
         # Fase 1 di Pampa Mail (3.1.0): liste lunghe, identita' e selezione, file

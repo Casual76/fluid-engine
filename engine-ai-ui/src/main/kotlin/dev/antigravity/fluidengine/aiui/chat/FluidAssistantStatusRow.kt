@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,9 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -125,6 +130,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.VolumeUp
 import dev.antigravity.fluidengine.ui.fluid.icons.WbSunny
 import dev.antigravity.fluidengine.ui.fluid.icons.Widgets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 // R4 · Le righe di stato di PampAI nelle app che le chiedono, con le scelte di Alessio del 27/11/2026: frasi fisse
@@ -137,8 +143,9 @@ import kotlinx.coroutines.withContext
  * La riga chiusa di cosa fa PampAI, per un passo [step] (`AiAssistProgress.steps.last()` di `engine-ai-bridge`): l'icona
  * dell'app dello strumento (Fluid Weather accanto a «Leggo il meteo») o il glifo dell'ambito, e **una riga sola**,
  * troncata coi puntini: la frase fissa, o l'inizio del riassunto del ragionamento quando c'e' (il titolo, se il modello
- * ne mette uno). Non scorre e non gira: la frase cambia solo quando PampAI passa a un altro passo, e arriva sfocata (il
- * testo che cambia identita', F8). Mentre PampAI pensa il glifo pulsa (la Pulse di SF Symbols: solo opacita').
+ * ne mette uno). Il riassunto dello stesso passo si aggiorna sul posto. Tra frasi distinte
+ * si incrociano al massimo due testi. Se arriva un altro passo prima della fine della dissolvenza,
+ * rimane solo la frase corrente fino a una pausa. Con movimento ridotto il cambio è immediato. Mentre PampAI pensa il glifo pulsa (la Pulse di SF Symbols: solo opacita').
  *
  * - **L'icona**: quella dell'app, letta dal `PackageManager` fuori dal filo principale e tenuta; il modulo dichiara i
  *   `<queries>` delle app Pampa. Finche' non c'e', o se l'app non si vede, il glifo di [AiStatusStep.icon].
@@ -173,14 +180,57 @@ private fun androidx.compose.foundation.layout.RowScope.StatusContent(step: AiSt
   StatusIcon(step.app, step.icon ?: if (step.thinking) AiStatusPhrases.IconThinking else AiStatusPhrases.IconTool, step.thinking, iconTint, iconSize)
   Spacer(Modifier.width(8.dp))
   val shown = rowText(step)
-  ArrivingLine(
-    text = shown,
-    style = style,
-    color = color,
-    maxLines = 1,
-    animate = true,
-    modifier = Modifier.weight(1f, fill = fill).clearAndSetSemantics { this[FluidAssistantStatusShown] = shown },
-  )
+  val line = Modifier.weight(1f, fill = fill).clearAndSetSemantics { this[FluidAssistantStatusShown] = shown }
+  val policy = LocalFluidMotionPolicy.current
+  if (policy.reducedMotion) {
+    Text(shown, modifier = line, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    return
+  }
+  val history = remember { StatusHistory() }
+  // title e text crescono per prefissi. È la frase fissa a identificare il passo.
+  val fade = remember(step.line, step.kind, step.app, step.icon) {
+    when {
+      history.fade?.done == false -> StatusFade(null)
+      history.text == null || history.text == shown -> null
+      else -> StatusFade(history.text)
+    }
+  }
+  SideEffect {
+    history.text = shown
+    history.fade = fade
+  }
+  LaunchedEffect(fade) {
+    if (fade == null) return@LaunchedEffect
+    if (fade.from == null) {
+      // Un altro passo ha interrotto il cambio. Durante la raffica il testo resta pieno,
+      // senza un livello in uscita e senza richiedere fotogrammi per un'animazione invisibile.
+      delay((StatusChangeMillis * policy.durationScale).toLong())
+    } else {
+      fade.progress.animateTo(1f, FluidMotion.crossFade((StatusChangeMillis * policy.specScale).toInt()))
+    }
+    fade.done = true
+  }
+  Box(line) {
+    val transition = fade?.takeUnless { it.done || it.from == null }
+    if (transition != null) {
+      Text(transition.from!!, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.graphicsLayer { alpha = 1f - transition.progress.value })
+    }
+    Text(shown, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+      modifier = if (transition == null) Modifier else Modifier.graphicsLayer { alpha = transition.progress.value })
+  }
+}
+
+private const val StatusChangeMillis = 200
+
+private class StatusHistory {
+  var text: String? = null
+  var fade: StatusFade? = null
+}
+
+private class StatusFade(val from: String?) {
+  val progress = Animatable(0f)
+  var done by mutableStateOf(false)
 }
 
 /** Cosa dice la riga chiusa: il titolo del riassunto, o il suo inizio, o la frase fissa. */
@@ -351,7 +401,7 @@ fun FluidAssistantReasoning(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         steps.forEachIndexed { i, step ->
-          key(i) { StepItem(step, animate = i >= seen && !reduced, style, primary, secondary, iconTint) }
+          key(i) { StepItem(step, animate = working && i >= seen && !reduced, style, primary, secondary, iconTint, working) }
         }
       }
     }
@@ -360,14 +410,16 @@ fun FluidAssistantReasoning(
 
 /** Un passo della sequenza aperta. */
 @Composable
-private fun StepItem(step: AiStatusStep, animate: Boolean, style: TextStyle, primary: Color, secondary: Color, iconTint: Color) {
+private fun StepItem(step: AiStatusStep, animate: Boolean, style: TextStyle, primary: Color, secondary: Color, iconTint: Color, working: Boolean) {
   when {
-    !step.thinking -> Row(verticalAlignment = Alignment.CenterVertically) {
-      StatusIcon(step.app, step.icon ?: AiStatusPhrases.IconTool, thinking = false, tint = secondary, size = 16.dp)
+    !step.thinking || !step.hasThought -> Row(verticalAlignment = Alignment.CenterVertically) {
+      val label = if (working) step.line else AiStatusPhrases.finished(step.line, fluidLanguage().tag)
+      val key = step.icon ?: if (step.thinking) AiStatusPhrases.IconThinking else AiStatusPhrases.IconTool
+      StatusIcon(step.app, key, thinking = false, tint = secondary, size = 16.dp)
       Spacer(Modifier.width(8.dp))
-      ArrivingLine(step.line, style, secondary, maxLines = 1, animate = animate, modifier = Modifier.weight(1f))
+      ArrivingLine(label, style, secondary, maxLines = 1, animate = animate, modifier = Modifier.weight(1f))
     }
-    step.hasThought -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       step.title?.let { ArrivingLine(it, style, secondary, maxLines = 2, animate = animate) }
       step.text?.let {
         FluidArrivingText(
@@ -378,7 +430,6 @@ private fun StepItem(step: AiStatusStep, animate: Boolean, style: TextStyle, pri
         )
       }
     }
-    else -> ArrivingLine(step.line, style, secondary, maxLines = 1, animate = animate)
   }
 }
 

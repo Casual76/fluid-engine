@@ -47,8 +47,10 @@ import dev.antigravity.fluidengine.ai.orchestrator.PendingConfirmation
 import dev.antigravity.fluidengine.aiui.halo.FluidAssistantHalo
 import dev.antigravity.fluidengine.aiui.halo.FluidHaloColours
 import dev.antigravity.fluidengine.aiui.halo.FluidHaloMood
+import dev.antigravity.fluidengine.aiui.markdown.FluidAssistantMarkdownOptions
 import dev.antigravity.fluidengine.aiui.strings.FluidAssistantStrings
 import dev.antigravity.fluidengine.aiui.strings.FluidAssistantTexts
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
@@ -89,15 +91,57 @@ class FluidAssistantActions(
  * le ripetesse tutte come parametri suoi sarebbe un elenco da non leggere. Vedi [FluidAssistantCard].
  */
 @Stable
-class FluidAssistantCardOptions(
-  val maxBodyHeight: Dp = 380.dp,
-  val tapHaptic: FluidHapticEvent? = null,
-  val showSwitchLine: Boolean = true,
-  val onDetails: ((FluidFailureReport) -> Unit)? = null,
-  val header: (@Composable ColumnScope.() -> Unit)? = null,
-  val footer: (@Composable ColumnScope.() -> Unit)? = null,
-  val body: (@Composable (text: String, streaming: Boolean) -> Unit)? = null,
-)
+class FluidAssistantCardOptions private constructor(
+  val markdownOptions: FluidMarkdownOptions,
+  val maxBodyHeight: Dp,
+  val tapHaptic: FluidHapticEvent?,
+  val showSwitchLine: Boolean,
+  val onDetails: ((FluidFailureReport) -> Unit)?,
+  val header: (@Composable ColumnScope.() -> Unit)?,
+  val footer: (@Composable ColumnScope.() -> Unit)?,
+  val body: (@Composable (text: String, streaming: Boolean) -> Unit)?,
+) {
+  // Un solo costruttore visibile a Kotlin. Anche `val crea = ::FluidAssistantCardOptions`
+  // deve risolvere la firma storica senza richiedere un tipo atteso.
+  constructor(
+    maxBodyHeight: Dp = 380.dp,
+    tapHaptic: FluidHapticEvent? = null,
+    showSwitchLine: Boolean = true,
+    onDetails: ((FluidFailureReport) -> Unit)? = null,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    body: (@Composable (text: String, streaming: Boolean) -> Unit)? = null,
+  ) : this(FluidAssistantMarkdownOptions, maxBodyHeight, tapHaptic, showSwitchLine, onDetails, header, footer, body)
+
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    maxBodyHeight: Dp = 380.dp,
+    tapHaptic: FluidHapticEvent? = null,
+    showSwitchLine: Boolean = true,
+    onDetails: ((FluidFailureReport) -> Unit)? = null,
+    header: (@Composable ColumnScope.() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    body: (@Composable (text: String, streaming: Boolean) -> Unit)? = null,
+    markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
+  ) : this(markdownOptions, maxBodyHeight, tapHaptic, showSwitchLine, onDetails, header, footer, body)
+
+  companion object {
+    /** Configura la lettura del Markdown nella card e nella voce integrata.
+     * [body] resta in fondo, così il corpo dell'app può essere una lambda finale. */
+    fun withMarkdown(
+      markdownOptions: FluidMarkdownOptions,
+      maxBodyHeight: Dp = 380.dp,
+      tapHaptic: FluidHapticEvent? = null,
+      showSwitchLine: Boolean = true,
+      onDetails: ((FluidFailureReport) -> Unit)? = null,
+      header: (@Composable ColumnScope.() -> Unit)? = null,
+      footer: (@Composable ColumnScope.() -> Unit)? = null,
+      body: (@Composable (text: String, streaming: Boolean) -> Unit)? = null,
+    ): FluidAssistantCardOptions = FluidAssistantCardOptions(
+      markdownOptions, maxBodyHeight, tapHaptic, showSwitchLine, onDetails, header, footer, body,
+    )
+  }
+}
 
 /**
  * L'overlay dell'assistente sopra la pagina: aureola in cima, barra di scrittura (in modalita'
@@ -192,11 +236,11 @@ fun BoxScope.FluidAssistantOverlay(
   LaunchedEffect(speakerReset) {
     if (speakerReset) speaker?.restart()
   }
-  LaunchedEffect(state, speakReplies, lastMode) {
+  LaunchedEffect(state, speakReplies, lastMode, speaker, card.markdownOptions) {
     val speak = speakReplies && lastMode == AskMode.VOICE
     when (val s = state) {
-      is AssistantState.Answering -> if (speak) speaker?.speakNewSentences(s.partial, final = false)
-      is AssistantState.Done -> if (speak) speaker?.speakNewSentences(s.answer, final = true)
+      is AssistantState.Answering -> if (speak) speaker?.speakResponse(s.partial, final = false, options = card.markdownOptions)
+      is AssistantState.Done -> if (speak) speaker?.speakResponse(s.answer, final = true, options = card.markdownOptions)
       is AssistantState.Cancelled, is AssistantState.Failed, AssistantState.Idle -> speaker?.stop()
       else -> Unit
     }
@@ -367,6 +411,7 @@ fun BoxScope.FluidAssistantOverlay(
             header = card.header,
             footer = card.footer,
             body = card.body,
+            markdownOptions = card.markdownOptions,
             onStop = actions.onCancel,
             onChip = { chip ->
               if (collapseOnChip(chip)) overlay.collapseForNavigation()

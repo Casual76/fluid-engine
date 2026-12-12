@@ -173,7 +173,25 @@ dell'assistente vive in posti diversi (un ViewModel, una sessione, un servizio i
 sapere dove.
 
 `FluidAssistantCardOptions(maxBodyHeight = 380.dp, tapHaptic = null, showSwitchLine = true, onDetails = null, header,
-footer, body)` raccoglie le dodici opzioni della card per non ripeterle sull'overlay.
+footer, body)` è il solo costruttore visibile a Kotlin. Restano validi la lambda finale e il riferimento
+`val crea = ::FluidAssistantCardOptions` senza un tipo esplicito. Per personalizzare il Markdown usa
+`FluidAssistantCardOptions.withMarkdown`. La lambda finale della factory resta il corpo dell'app.
+
+```kotlin
+val options = fluidAssistantMarkdownOptions(chipTypes = setOf("radar"), followUps = 2)
+val card = FluidAssistantCardOptions.withMarkdown(options, showSwitchLine = false)
+```
+
+Per i chip dell'app passa `markdownOptions` alla card, all'overlay tramite `card` e al pannello
+`FluidAssistantDock`, con gli stessi `chipTypes` usati dalla domanda. Il corpo Markdown li nasconde
+anche mentre la risposta arriva. Se sostituisci `body`, applica le opzioni anche al tuo disegno.
+Restano valide le chiamate Kotlin con la lambda finale per `body` e per `onClose` del pannello.
+Con `markdownOptions` esplicito, passa anche `body` o `onClose` per nome se li usi.
+
+`input.markdownOptions()` e `fluidAssistantMarkdownOptions(chipTypes, followUps)` includono `segue`
+quando sono attivi i seguiti. L'overlay passa le opzioni della card alla voce integrata `FluidTtsSpeaker`
+sia in arrivo sia a risposta conclusa. I lettori di terzi continuano a ricevere la stringa originale
+tramite `FluidSpeaker.speakNewSentences` e decidono come interpretarla.
 
 ### `FluidAssistantOverlayState`
 
@@ -207,7 +225,7 @@ FluidAssistantCard(
   trascrizione.
 - Il tasto stop (`FluidStopPill`) compare mentre l'assistente e' occupato **tranne** in `AwaitingConfirmation` (li' parlano
   Conferma/Annulla).
-- Il corpo e' `FluidMarkdown` con `FluidAssistantMarkdownOptions` (i marcatori `[[chip]]` non si vedono). Cambia con
+- Il corpo è `FluidMarkdown` con le opzioni della card, di serie `FluidAssistantMarkdownOptions`. Cambia con
   `animateFirst = false`: la card non rivela il primo pezzo, e' il testo che cresce. E' alto al massimo `maxBodyHeight`
   e **segue la risposta**: `FluidFollowAnswer` torna in fondo ogni 120 ms **solo se ci si era**; chi risale a
   rileggere resta dov'e' e si riaggancia tornando in fondo (scarto 12 dp). Senza, la card si allungava fino al tetto e
@@ -441,7 +459,44 @@ Un ascolto che finisce in errore suona **prima la fine, poi l'errore**, in quest
   `TextToSpeech` costa un servizio) e lo rilascia allo smontaggio.
 - **Quali frasi.** `FluidSentences.next(plain, from, final)` e' **pura**: fine frase = `.`, `!`, `?`, `…` seguiti da spazio o fine,
   oppure un a capo. Restano da parte i pezzi non chiusi finche' lo stream non li chiude; a `final` anche l'ultimo, chiuso o no.
-  Il testo e' `FluidMarkdownParser.plainText` con `FluidAssistantMarkdownOptions`: niente asterischi ne' marcatori `[[chip]]` letti.
+  La voce integrata usa di serie `FluidAssistantMarkdownOptions`. Nell'overlay valgono le opzioni
+  della card. Prima di `FluidMarkdownParser.plainText`, `ChipParser.stableText` applica la stessa
+  pulizia di righe e spazi del salvataggio. Le frasi già chiuse si leggono subito. La voce
+  attende quando l'ultima riga contiene ancora solo il segno di una voce o citazione, anche
+  se segue un marcatore riconosciuto in arrivo. In `1. [[apri:Ro` la voce aspetta di sapere
+  se la riga sparirà con il chip. A risposta finita un marcatore rimasto incompleto è testo
+  letterale. Il cursore conta i caratteri del testo normalizzato, anche al passaggio
+  da `Answering` a `Done`. Quando costruisci `Done`, usa `AskResult.answer`, `chips` e `followUps`
+  della stessa risposta. Mantieni il margine che il parser ha lasciato in testa. Anche fra spazi
+  Unicode diversi può esserci quello che rende letterale un segno di citazione o elenco. La voce
+  legge così lo spezzone in linea già nella prima frase, anche se prosegue sulla riga successiva.
+  Con una lista, lo stesso margine determina se la riga successiva continua la voce oppure è
+  autonoma. Lasciandolo intatto, gli apici isolati rimangono nella voce e la lettura del codice
+  della riga esterna e delle frasi seguenti procede anche al passaggio a `Done`.
+  La voce integrata usa la stessa pulizia anche quando un'azione precede il segno della voce
+  o occupa da sola una sottovoce o una citazione. Salta il corpo dei recinti e riprende dalla
+  prima riga esterna, anche se il recinto della lista termina per rientro e la prima azione
+  occupava una riga poi eliminata. Con `softBreak = "\n"` anche lo spezzone in linea in testa
+  a una voce conserva le righe. Per esempio, un commento Python e il comando sulla riga dopo
+  rimangono separati nella selezione e formano due frasi distinte per la voce integrata.
+  Un recinto nella voce di elenco successiva ha il proprio comando di copia. La lettura
+  riprende dalla prosa esterna anche se il primo segno è rimasto letterale o se l'uscita
+  dal recinto conteneva soltanto un'azione. Nelle citazioni compatte la chiusura generata
+  tiene distinti lo spazio dopo `>` e il rientro del programma. La copia conserva così le
+  colonne del codice e la frase successiva rimane fuori dal blocco. Mantieni i separatori
+  nel testo salvato. Una continuazione dopo una riga di soli comandi può diventare un
+  paragrafo della voce di elenco. La lettura raggiunge il testo dopo il programma e la copia
+  della scheda contiene solo il programma. Lo stacco fra paragrafi resta nella selezione
+  anche quando `softBreak` è uno spazio. Se scompaiono insieme una continuazione di soli
+  comandi e una sottovoce di soli comandi, il codice del paragrafo che segue resta intero
+  anche nella prima frase. Un marcatore nel codice si legge come testo.
+  La lettura ordinaria omette i segni di elenco. La bolla, la selezione e la condivisione
+  con i segni conservano il numero di partenza di ogni elenco, anche quando sparisce la
+  citazione di azioni che li separava. Dopo una sottovoce, il numero può proseguire
+  quello della madre oppure iniziare un elenco nuovo. Conserva il Markdown della risposta
+  con i suoi stacchi. Non sommare lo spazio della riga di comando a quello che precede
+  una vera figlia.
+  I lettori esterni continuano a ricevere il testo dello stato senza modifiche.
 - **Ascolto e trascrizione.** Nell'overlay e nel dock l'ascolto parte da `onAskVoice`; lo stato `Listening` porta `elapsedMillis`
   (il livello sta a parte, `MicLevel`), poi `Transcribing`. Il composer ha la sua riga della voce: [ai-ui-chat.md](ai-ui-chat.md).
 - **Permesso.** Concesso-o-no si rilegge a `ON_RESUME`; il tocco senza permesso apre la barra di testo e lancia la richiesta.

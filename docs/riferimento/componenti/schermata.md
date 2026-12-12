@@ -451,8 +451,28 @@ manopole di debug `edgeveil`, `edgefade`, `edgecap` e `edgecurve` (`gallery.tune
 **In basso.** Sotto la tab bar il contenuto **sfuma senza sfocarsi**, come iOS 26 sul telefono: `Automatic` in basso e'
 `FadeOnly` (scelta di Alessio del 2026-11-12), cioe' il velo e la dissolvenza senza la sfocatura; `Soft` la porterebbe, `Hidden`
 la spegne. In fondo conta il controllo piu' alto: la tab bar, che la schermata conosce da `LocalFluidBottomInset`, e, nella struttura, i
-controlli che si registrano (`RegisterFluidScreenBottomEdge`, interno; dal seguito del bordo, F2.5b, la capsula flottante si
+controlli che si registrano (`RegisterFluidScreenBottomEdge`, pubblico dalla R38, P-69; dal seguito del bordo, F2.5b, la capsula flottante si
 registra con l'altezza misurata: provato nei test, non sul tablet). Un controllo che arriva o se ne va accende e spegne il bordo con la molla con cui entra la capsula. Per iOS 26 l'unica fonte e' secondaria, e per iOS 27 nessuna: l'aspetto in basso e' da giudicare a occhio.
+**R38 · P-69.** Nell'`overlay` registra il controllo per tutta la sua presenza. Se il campo si alza
+insieme alla tastiera, misura il campo senza i margini e includi anche lo spazio fino alla tastiera
+nel primo parametro. Per un intervallo di 8 dp usa
+
+```kotlin
+RegisterFluidScreenBottomEdge(
+  inset = altezzaCampo + 8.dp,
+  controlHeight = altezzaCampo,
+  aboveIme = true,
+)
+```
+
+`inset` si misura sopra la barra di navigazione. `aboveIme` aggiunge soltanto l'eccedenza della tastiera
+rispetto alla barra, così il velo copre anche gli 8 dp liberi sotto il campo. Se l'antenato ha già
+ridotto l'altezza disponibile per la tastiera lascia `aboveIme = false`. Se hai già calcolato il bordo
+usa `RegisterFluidScreenBottomEdge(FluidScreenBottomEdge(inset, altezzaCampo))`. Ogni registrazione
+si aggiorna alla ricomposizione e termina quando esce dalla composizione. Passa `null` alla variante
+con oggetto o zero alla variante con misure per sospenderla. Vince il controllo più alto. Fuori dalla
+schermata o con Classic non c'è registro. L'app riserva a parte lo spazio in fondo alla lista.
+
 **Chiuso da F2.5b**: la tab bar rifrange il contenuto sfumato (la striscia in basso esporta, e la sonda la legge come una
 sorgente che avvisa); sul tablet il vetro del tasto Home, con la tab bar piegata, sopra un riquadro rosa passa da 247/147/176
 a 247/184/203. Il bordo segue la tab bar quando si piega a 52 dp (21 px, i 10 dp della piega), e la striscia della pagina

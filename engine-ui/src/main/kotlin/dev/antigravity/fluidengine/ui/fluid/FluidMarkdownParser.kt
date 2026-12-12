@@ -92,7 +92,19 @@ data class FluidMarkdownOptions(
   val hideChipMarkers: Boolean = false,
   val softBreak: String = " ",
   val chipTypes: Set<String> = DefaultChipTypes,
+  /** Falso lascia solo l'etichetta dei link e gli indirizzi in chiaro, senza bersagli attivi. */
+  val links: Boolean = true,
+  /** Il sottoinsieme per le domande: niente titoli, righe o tabelle e niente enfasi dentro le parole. */
+  val lightweight: Boolean = false,
 ) {
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(hideChipMarkers: Boolean = false, softBreak: String = " ", chipTypes: Set<String> = DefaultChipTypes) :
+    this(hideChipMarkers, softBreak, chipTypes, true, false)
+
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(hideChipMarkers: Boolean = this.hideChipMarkers, softBreak: String = this.softBreak, chipTypes: Set<String> = this.chipTypes) =
+    FluidMarkdownOptions(hideChipMarkers, softBreak, chipTypes, links, lightweight)
+
   /** La firma di R37, senza [chipTypes] (R38): resta per chi e' compilato su R37. */
   @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
   constructor(hideChipMarkers: Boolean = false, softBreak: String = " ") : this(hideChipMarkers, softBreak, DefaultChipTypes)
@@ -100,7 +112,7 @@ data class FluidMarkdownOptions(
   /** La `copy` di R37, senza [chipTypes] (R38): i tipi delle opzioni di partenza restano com'erano. */
   @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
   fun copy(hideChipMarkers: Boolean = this.hideChipMarkers, softBreak: String = this.softBreak): FluidMarkdownOptions =
-    FluidMarkdownOptions(hideChipMarkers, softBreak, chipTypes)
+    FluidMarkdownOptions(hideChipMarkers, softBreak, chipTypes, links, lightweight)
 
   companion object {
     /**
@@ -121,74 +133,129 @@ object FluidMarkdownParser {
 
   // ---- i blocchi ---------------------------------------------------------------------------------
 
-  private fun blocks(lines: List<String>, options: FluidMarkdownOptions): List<FluidMdBlock> {
-    val out = ArrayList<FluidMdBlock>()
+  private const val MaxNesting = 12
+
+  private class QuoteParent(
+    val lines: List<String>,
+    val resume: Int,
+    val blocks: ArrayList<FluidMdBlock>,
+    val levels: Int,
+    val lists: ArrayDeque<ListLevel>,
+  )
+
+  // La pila segue i rientri, senza chiamare di nuovo blocks su ogni suffisso.
+  // Le liste restano mutabili soltanto durante la costruzione del documento.
+  private class ListLevel(val indent: Int, val ordered: Boolean) {
+    val items = ArrayList<FluidMdListItem>()
+    var children = ArrayList<FluidMdBlock>()
+  }
+
+  private fun blocks(source: List<String>, options: FluidMarkdownOptions): List<FluidMdBlock> {
+    var lists = ArrayDeque<ListLevel>()
+    var lines = source
+    var out = ArrayList<FluidMdBlock>()
+    var quoteDepth = 0
+    val parents = ArrayDeque<QuoteParent>()
     var i = 0
     val paragraph = ArrayList<String>()
 
+    // Anche un titolo o un separatore rientrato appartiene all'ultima voce.
+    // Scriverlo alla radice lo sposterebbe dopo tutte le voci successive.
+    fun currentBlocks(): ArrayList<FluidMdBlock> = lists.lastOrNull()?.children ?: out
+
     fun flushParagraph() {
       if (paragraph.isEmpty()) return
-      val text = paragraph.joinToString(options.softBreak) { it.trim() }
+      val text = paragraph.joinToString("\n") { it.trim() }
       paragraph.clear()
-      out += FluidMdBlock.Paragraph(inlines(text, options))
+      out += FluidMdBlock.Paragraph(flowInlines(text, options))
     }
 
-    while (i < lines.size) {
+    while (true) {
+      if (i == lines.size) {
+        flushParagraph()
+        val parent = parents.removeLastOrNull() ?: return out
+        var inner: List<FluidMdBlock> = out
+        repeat(parent.levels) { inner = listOf(FluidMdBlock.Quote(inner)) }
+        out = parent.blocks
+        lists = parent.lists
+        currentBlocks().addAll(inner)
+        lines = parent.lines
+        i = parent.resume
+        quoteDepth -= parent.levels
+        continue
+      }
       val line = lines[i]
       val trimmed = line.trim()
+      val rule = !options.lightweight && isRule(trimmed)
+      val marker = if (rule) null else listMarker(line)
+      val indent = marker?.indent ?: indentOf(line)
+      if (trimmed.isNotEmpty()) {
+        while (lists.isNotEmpty() && (lists.last().indent > indent || (marker == null && lists.last().indent == indent))) {
+          lists.removeLast()
+        }
+      }
       when {
         trimmed.isEmpty() -> {
           flushParagraph()
+          if (lines.getOrNull(i + 1)?.let(::listMarker) == null) {
+            if (options.hideChipMarkers && !options.lightweight && lists.isNotEmpty()) {
+              val child = nestedAfterParagraphs(lines, i + 1, lists.last(), options)
+              if (child != null) {
+                i = child
+                continue
+              }
+            }
+            lists.clear()
+          }
           i++
         }
 
         isFence(trimmed) -> {
           flushParagraph()
-          val fence = trimmed.takeWhile { it == trimmed[0] }
-          val language = trimmed.removePrefix(fence).trim().substringBefore(' ').takeIf { it.isNotBlank() }
-          val body = ArrayList<String>()
-          i++
-          var closed = false
-          while (i < lines.size) {
-            val inner = lines[i].trim()
-            if (inner.startsWith(fence) && inner.all { it == fence[0] }) {
-              closed = true
-              i++
-              break
-            }
-            body += lines[i]
-            i++
-          }
-          out += FluidMdBlock.CodeBlock(language, body.joinToString("\n"), closed)
+          val (code, next) = fenced(lines, i, trimmed, null)
+          currentBlocks().add(code)
+          i = next
         }
 
-        isRule(trimmed) -> {
+        rule -> {
           flushParagraph()
-          out += FluidMdBlock.Rule
+          currentBlocks().add(FluidMdBlock.Rule)
           i++
         }
 
-        HeadingLine.matches(trimmed) -> {
+        !options.lightweight && headingLevel(trimmed) > 0 -> {
           flushParagraph()
-          val match = HeadingLine.matchEntire(trimmed)!!
-          // I cancelletti di chiusura ("## Estate ##") si tolgono solo se staccati da uno spazio:
-          // "Imparare C#" finisce con un cancelletto che e' parte del titolo.
-          val content = match.groupValues[2].trim().replace(ClosingHashes, "").trim()
-          out += FluidMdBlock.Heading(match.groupValues[1].length, inlines(content, options))
+          val level = headingLevel(trimmed)
+          val body = trimmed.substring(level).trimStart()
+          val end = body.indexOfLast { it != '#' } + 1
+          // Solo i cancelletti staccati chiudono il titolo. «Imparare C#» resta intero.
+          val content = if (end in 1 until body.length && body[end - 1].isWhitespace()) body.take(end).trimEnd() else body
+          currentBlocks().add(FluidMdBlock.Heading(level, inlines(content, options)))
           i++
         }
 
-        trimmed.startsWith(">") -> {
+        startsQuote(line) -> {
           flushParagraph()
-          val quoted = ArrayList<String>()
-          while (i < lines.size && lines[i].trim().startsWith(">")) {
-            quoted += lines[i].trim().removePrefix(">").removePrefix(" ")
-            i++
-          }
-          out += FluidMdBlock.Quote(blocks(quoted, options))
+          val start = i
+          while (i < lines.size && startsQuote(lines[i])) i++
+          // Consuma in un passaggio i livelli comuni, anche migliaia di «>». Il limite riguarda
+          // le cornici disegnate (e quindi anche equals, plainText e Compose), mai il testo.
+          val group = lines.subList(start, i)
+          val levels = group.minOf { quotePrefix(it, Int.MAX_VALUE).first }
+          val nest = minOf(levels, MaxNesting - quoteDepth)
+          // Senza altre cornici, non ricreare una profondità arbitraria alternando
+          // una citazione a una lista. Continua a leggere le righe nel loro ordine.
+          if (nest == 0) lists.clear()
+          parents.addLast(QuoteParent(lines, i, out, nest, lists))
+          lists = ArrayDeque()
+          quoteDepth += nest
+          // Rimuovere solo il prefisso comune. Dentro un recinto anche «>» può essere codice.
+          lines = group.map { row -> row.substring(quotePrefix(row, levels).second) }
+          i = 0
+          out = ArrayList()
         }
 
-        isTableStart(lines, i) -> {
+        !options.lightweight && isTableStart(lines, i) -> {
           flushParagraph()
           val header = splitRow(lines[i])
           val aligns = splitRow(lines[i + 1]).map { alignOf(it) }
@@ -198,115 +265,164 @@ object FluidMarkdownParser {
             rows += splitRow(lines[i]).map { inlines(it, options) }
             i++
           }
-          out += FluidMdBlock.Table(header.map { inlines(it, options) }, aligns, rows)
+          currentBlocks().add(FluidMdBlock.Table(header.map { inlines(it, options) }, aligns, rows))
         }
 
-        listMarker(line)?.let { marker -> paragraph.isEmpty() || marker.number == null || marker.number == 1 } == true -> {
+        marker != null && (paragraph.isEmpty() || marker.number == null || marker.number == 1) -> {
           flushParagraph()
-          val (block, next) = list(lines, i, options)
-          out += block
-          i = next
+          val ordered = marker.number != null
+          if (lists.lastOrNull()?.indent == indent && lists.last().ordered != ordered) lists.removeLast()
+          // Oltre il limite visivo le voci sono sorelle. Il loro rientro reale continua
+          // a delimitare il codice e le continuazioni, anche a migliaia di livelli.
+          if (lists.isEmpty() || (indent > lists.last().indent && lists.size < MaxNesting)) {
+            val level = ListLevel(indent, ordered)
+            currentBlocks().add(FluidMdBlock.ListBlock(ordered, marker.number ?: 1, level.items))
+            lists.addLast(level)
+          }
+          val level = lists.last()
+          level.children = ArrayList()
+          val opening = marker.text.trim()
+          if (isFence(opening)) {
+            val (code, next) = fenced(lines, i, opening, marker)
+            level.children.add(code)
+            level.items += FluidMdListItem(emptyList(), level.children)
+            i = next
+          } else {
+            val text = StringBuilder(marker.text)
+            i++
+            while (i < lines.size) {
+              val next = lines[i]
+              val body = next.trim()
+              if (!continuesItem(lines, i, indent, options, body)) break
+              text.append('\n').append(body)
+              i++
+            }
+            val task = TaskItem.matchEntire(text)
+            val checked = task?.groupValues?.get(1)?.let { it != " " }
+            val body = task?.groupValues?.get(2) ?: text.toString()
+            level.items += FluidMdListItem(flowInlines(body, options), level.children, checked)
+          }
         }
 
         else -> {
+          lists.clear()
           paragraph += line
           i++
         }
       }
     }
-    flushParagraph()
-    return out
   }
 
-  /** Un elenco, e dove finisce: le voci piu' rientrate della prima sono figlie della voce sopra. */
-  private fun list(lines: List<String>, from: Int, options: FluidMarkdownOptions): Pair<FluidMdBlock.ListBlock, Int> {
-    val first = listMarker(lines[from])!!
-    val baseIndent = first.indent
-    val ordered = first.number != null
-    val items = ArrayList<FluidMdListItem>()
-    var i = from
+  private fun continuesItem(
+    lines: List<String>, index: Int, indent: Int, options: FluidMarkdownOptions, body: String,
+  ): Boolean {
+    val line = lines[index]
+    return body.isNotEmpty() && indentOf(line) > indent && listMarker(line) == null &&
+      !startsQuote(line) && !isFence(body) &&
+      (options.lightweight || (headingLevel(body) == 0 && !isRule(body) && !isTableStart(lines, index)))
+  }
+
+  /**
+   * Dopo la rimozione dei chip la sottovoce può essere separata dalla madre
+   * da paragrafi rientrati. Solo una sottovoce effettiva conferma il legame.
+   * In sua assenza la pila si chiude come prima. La visita termina al primo
+   * altro blocco e non riparte da ciascuna riga vuota.
+   */
+  private fun nestedAfterParagraphs(
+    lines: List<String>, start: Int, parent: ListLevel, options: FluidMarkdownOptions,
+  ): Int? {
+    if (start >= lines.size || indentOf(lines[start]) <= parent.indent) return null
+    val paragraphs = ArrayList<IntRange>()
+    var i = start
     while (i < lines.size) {
-      val marker = listMarker(lines[i])
-      if (marker == null || marker.indent < baseIndent || (marker.indent == baseIndent && (marker.number != null) != ordered)) break
-      if (marker.indent > baseIndent) break
-      var text = marker.text
-      val children = ArrayList<String>()
-      // R38: un recinto aperto dentro la voce, in attesa della sua chiusura. Comincia sulla riga della voce (`1. ` + tre apici) o
-      // su una voce figlia: il codice che segue e' della voce, anche la riga che lo chiude (rientrata come lui), e una riga non
-      // rientrata chiude la voce lasciando il recinto non chiuso.
-      var fence: Pair<Char, Int>? = fenceOpen(text.trim())
-      if (fence != null) {
-        children += " ".repeat(lines[i].length - text.length) + text
-        text = ""
+      val first = i
+      while (i < lines.size && continuesItem(lines, i, parent.indent, options, lines[i].trim())) i++
+      if (i > first) paragraphs += first until i
+      if (i == lines.size || paragraphs.isEmpty()) return null
+      if (lines[i].isBlank()) {
+        if (i == first) return null
+        i++
+        continue
       }
-      i++
-      while (i < lines.size) {
-        val line = lines[i]
-        val openFence = fence
-        if (openFence != null) {
-          if (line.isBlank() || indentOf(line) > baseIndent) {
-            children += line
-            val closing = line.trim()
-            if (closing.length >= openFence.second && closing.all { it == openFence.first }) fence = null
-            i++
-            continue
-          }
-          break
-        }
-        if (line.isBlank()) {
-          // Una riga vuota fra due voci non chiude l'elenco se la voce dopo e' ancora una voce.
-          val next = lines.getOrNull(i + 1)?.let { listMarker(it) }
-          if (next != null && next.indent >= baseIndent && (next.indent > baseIndent || (next.number != null) == ordered)) {
-            i++
-            continue
-          }
-          break
-        }
-        val inner = listMarker(line)
-        if (inner != null) {
-          if (inner.indent > baseIndent) {
-            children += line
-            fence = fenceOpen(inner.text.trim())
-            i++
-            continue
-          }
-          break
-        }
-        // Una riga che continua la voce: rientrata, e non e' un titolo ne' un blocco di codice.
-        if (indentOf(line) > baseIndent && !isFence(line.trim()) && !HeadingLine.matches(line.trim())) {
-          if (children.isEmpty()) text += options.softBreak + line.trim() else children += line
-          i++
-          continue
-        }
+      val child = listMarker(lines[i]) ?: return null
+      if (child.indent <= parent.indent || isRule(lines[i].trim())) return null
+      // Un numero diverso da 1 non interrompe un paragrafo ancora aperto.
+      if (i > first && child.number != null && child.number != 1) return null
+      for (range in paragraphs) {
+        val text = range.joinToString("\n") { lines[it].trim() }
+        parent.children += FluidMdBlock.Paragraph(flowInlines(text, options))
+      }
+      return i
+    }
+    return null
+  }
+
+  /** Un recinto sulla riga della voce termina alla prima riga non rientrata, come in
+   * ChipParser. Il prefisso e il corpo sono entrambi misurati in colonne, non in caratteri. */
+  private fun fenced(lines: List<String>, start: Int, opening: String, marker: Marker?): Pair<FluidMdBlock.CodeBlock, Int> {
+    val mark = opening.first()
+    val size = opening.takeWhile { it == mark }.length
+    val language = opening.substring(size).trim().substringBefore(' ').takeIf { it.isNotBlank() }
+    var i = start + 1
+    var closed = false
+    val margin = if (marker == null) 0 else {
+      val prefix = lines[start].length - marker.text.length
+      var columns = prefix
+      for (j in 0 until prefix) if (lines[start][j] == '\t') columns += 3
+      columns
+    }
+    // Per ogni riga misura il prefisso fino al margine, completando l'eventuale tab.
+    // Se il tab è comune anche alla chiusura, l'intero tab appartiene all'elenco.
+    // Con rientri misti solo le colonne comuni vanno invece tolte dal codice.
+    var common = Int.MAX_VALUE
+    while (i < lines.size) {
+      val line = lines[i]
+      val trimmed = line.trim()
+      if (marker != null && trimmed.isNotEmpty()) {
+        val indent = indentOf(line, margin)
+        if (indent <= marker.indent) break
+        common = minOf(common, indent)
+      }
+      if (trimmed.length >= size && trimmed.all { it == mark }) {
+        closed = true
         break
       }
-      // Una voce da fare (3.0.1): `[ ]` o `[x]` in testa, e poi il testo. Senza lo spazio dopo la parentesi
-      // non lo e' (`[x]y` e' testo), come su GitHub.
-      val task = TaskItem.matchEntire(text)
-      val checked = task?.groupValues?.get(1)?.let { it != " " }
-      val body = task?.groupValues?.get(2) ?: text
-      items += FluidMdListItem(
-        inlines(body, options),
-        if (children.isEmpty()) emptyList() else blocks(dedent(children), options),
-        checked,
-      )
+      i++
     }
-    return FluidMdBlock.ListBlock(ordered, first.number ?: 1, items) to i
+    if (common == Int.MAX_VALUE) common = margin
+    val code = lines.subList(start + 1, i).joinToString("\n") { dropIndent(it, common) }
+    return FluidMdBlock.CodeBlock(language, code, closed) to if (closed) i + 1 else i
+  }
+
+  /** Il solo tab tagliato dal margine lascia spazi. I successivi restano tab. */
+  private fun dropIndent(line: String, columns: Int): String {
+    var n = 0
+    var i = 0
+    while (i < line.length && n < columns) {
+      when (line[i]) {
+        ' ' -> n++
+        '\t' -> n += 4
+        else -> break
+      }
+      i++
+    }
+    return if (n > columns) " ".repeat(n - columns) + line.substring(i) else line.substring(i)
   }
 
   private class Marker(val indent: Int, val number: Int?, val text: String)
 
   private fun listMarker(line: String): Marker? {
     val indent = indentOf(line)
-    val rest = line.substring(indent.coerceAtMost(line.length))
+    val rest = line.trimStart(' ', '\t')
     Bullet.matchEntire(rest)?.let { return Marker(indent, null, it.groupValues[1]) }
     Numbered.matchEntire(rest)?.let { return Marker(indent, it.groupValues[1].toIntOrNull(), it.groupValues[2]) }
     return null
   }
 
-  private fun indentOf(line: String): Int {
+  private fun indentOf(line: String, stopAt: Int = Int.MAX_VALUE): Int {
     var n = 0
     for (c in line) {
+      if (n >= stopAt) break
       when (c) {
         ' ' -> n++
         '\t' -> n += 4
@@ -314,12 +430,6 @@ object FluidMarkdownParser {
       }
     }
     return n
-  }
-
-  /** Toglie il rientro comune: le voci figlie tornano a essere un blocco come un altro. */
-  private fun dedent(lines: List<String>): List<String> {
-    val common = lines.filter { it.isNotBlank() }.minOfOrNull { indentOf(it) } ?: 0
-    return lines.map { if (it.isBlank()) "" else it.drop(minOf(common, it.length - it.trimStart().length)) }
   }
 
   private fun isFence(trimmed: String): Boolean = fenceOpen(trimmed) != null
@@ -337,8 +447,37 @@ object FluidMarkdownParser {
     return mark to run
   }
 
-  private fun isRule(trimmed: String): Boolean =
-    trimmed.length >= 3 && (Rule1.matches(trimmed) || Rule2.matches(trimmed) || Rule3.matches(trimmed))
+  // Come CodeSpans di ChipParser, il prefisso originale ammette solo spazio e tab.
+  // trimStart() consumerebbe anche U+00A0 e spezzerebbe un codice in linea.
+  private fun startsQuote(line: String): Boolean = quotePrefix(line, 1).first > 0
+
+  private fun quotePrefix(line: String, limit: Int): Pair<Int, Int> {
+    var count = 0
+    var from = 0
+    while (count < limit) {
+      var i = from
+      while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+      if (line.getOrNull(i) != '>') break
+      count++
+      from = i + if (line.getOrNull(i + 1) == ' ') 2 else 1
+    }
+    return count to from
+  }
+
+  private fun headingLevel(line: String): Int {
+    var n = 0
+    while (n < 7 && line.getOrNull(n) == '#') n++
+    return if (n in 1..6 && n < line.length && line[n] in " \t\u000B\u000C") n else 0
+  }
+
+  private fun isRule(trimmed: String): Boolean {
+    if (trimmed.length < 3 || trimmed.first() !in "-*_") return false
+    var marks = 0
+    for (c in trimmed) {
+      if (c == trimmed.first()) marks++ else if (!c.isWhitespace()) return false
+    }
+    return marks >= 3
+  }
 
   private fun isTableStart(lines: List<String>, i: Int): Boolean {
     val head = lines[i]
@@ -388,7 +527,15 @@ object FluidMarkdownParser {
   /** Grassetto, corsivo, barrato, codice e link in una riga; un segno aperto e mai chiuso resta testo. */
   fun inlines(text: String, options: FluidMarkdownOptions = FluidMarkdownOptions()): List<FluidMdInline> {
     val source = if (options.hideChipMarkers) withoutChipMarkers(text, options.chipTypes) else text
-    return InlineParser(source).parse(0, source.length)
+    return InlineParser(source, options).parse(0, source.length)
+  }
+
+  /** I marcatori non attraversano un a capo. Gli apici invece possono farlo.
+   * Applica softBreak solo dopo avere escluso il codice e filtrato i marcatori. */
+  private fun flowInlines(text: String, options: FluidMarkdownOptions): List<FluidMdInline> {
+    val filtered = if (options.hideChipMarkers) withoutChipMarkers(text, options.chipTypes) else text
+    val source = filtered.replace("\n", options.softBreak)
+    return InlineParser(source, options).parse(0, source.length)
   }
 
   /**
@@ -474,9 +621,10 @@ object FluidMarkdownParser {
     return -1
   }
 
-  private class InlineParser(private val s: String) {
+  private class InlineParser(private val s: String, private val options: FluidMarkdownOptions) {
 
-    fun parse(from: Int, to: Int): List<FluidMdInline> {
+    fun parse(from: Int, to: Int, depth: Int = 0): List<FluidMdInline> {
+      if (depth >= MaxNesting) return listOf(FluidMdInline.Text(s.substring(from, to)))
       val out = ArrayList<FluidMdInline>()
       val plain = StringBuilder()
       fun flush() {
@@ -484,6 +632,24 @@ object FluidMarkdownParser {
           out += FluidMdInline.Text(plain.toString())
           plain.setLength(0)
         }
+      }
+      // Una ricerca senza esito vale soltanto per le posizioni che ha visitato:
+      // gli apici di due link possono farle saltare un tratto che parse leggerà
+      // invece come testo. Un bit per tipo, solo se incontriamo un'apertura.
+      // Se ha successo, parse avanza oltre la parte marcata. I figli hanno
+      // intervalli e memoria propri.
+      var visited: ByteArray? = null
+      fun emphasis(start: Int, mark: Char, count: Int): Int {
+        val body = start + count
+        if (body >= to || s[body].isWhitespace()) return -1
+        if ((mark == '_' || options.lightweight) && !boundaryBefore(start)) return -1
+        val bit = when (mark) {
+          '*' -> count
+          '_' -> count shl 2
+          else -> 16
+        }
+        val seen = visited ?: ByteArray(to - from).also { visited = it }
+        return closer(body, mark, count, to, seen, from, bit)
       }
       var i = from
       while (i < to) {
@@ -510,10 +676,10 @@ object FluidMarkdownParser {
           }
 
           (c == '*' || c == '_') && i + 1 < to && s[i + 1] == c -> {
-            val end = closer(i + 2, c, 2, to)
-            if (end > i + 2 && !s[i + 2].isWhitespace() && (c == '*' || boundaryBefore(i))) {
+            val end = emphasis(i, c, 2)
+            if (end > i + 2) {
               flush()
-              out += FluidMdInline.Bold(parse(i + 2, end))
+              out += FluidMdInline.Bold(parse(i + 2, end, depth + 1))
               i = end + 2
             } else {
               plain.append(c).append(c)
@@ -522,10 +688,10 @@ object FluidMarkdownParser {
           }
 
           (c == '*' || c == '_') -> {
-            val end = if (i + 1 < to && !s[i + 1].isWhitespace() && (c == '*' || boundaryBefore(i))) closer(i + 1, c, 1, to) else -1
+            val end = emphasis(i, c, 1)
             if (end > i + 1) {
               flush()
-              out += FluidMdInline.Italic(parse(i + 1, end))
+              out += FluidMdInline.Italic(parse(i + 1, end, depth + 1))
               i = end + 1
             } else {
               plain.append(c)
@@ -533,11 +699,11 @@ object FluidMarkdownParser {
             }
           }
 
-          c == '~' && i + 1 < to && s[i + 1] == '~' -> {
-            val end = closer(i + 2, '~', 2, to)
-            if (end > i + 2 && !s[i + 2].isWhitespace()) {
+          !options.lightweight && c == '~' && i + 1 < to && s[i + 1] == '~' -> {
+            val end = emphasis(i, c, 2)
+            if (end > i + 2) {
               flush()
-              out += FluidMdInline.Strike(parse(i + 2, end))
+              out += FluidMdInline.Strike(parse(i + 2, end, depth + 1))
               i = end + 2
             } else {
               plain.append("~~")
@@ -545,27 +711,20 @@ object FluidMarkdownParser {
             }
           }
 
-          c == '!' && i + 1 < to && s[i + 1] == '[' && linkAt(i + 1, to) != null -> {
-            // Un'immagine non si disegna in una card: resta il suo testo alternativo, come un link.
-            val link = linkAt(i + 1, to)!!
-            flush()
-            out += FluidMdInline.Link(parse(link.textFrom, link.textTo).ifEmpty { listOf(FluidMdInline.Text(link.url)) }, link.url)
-            i = link.end
-          }
-
-          c == '[' -> {
-            val link = linkAt(i, to)
-            if (link != null) {
-              flush()
-              out += FluidMdInline.Link(parse(link.textFrom, link.textTo).ifEmpty { listOf(FluidMdInline.Text(link.url)) }, link.url)
-              i = link.end
-            } else {
+          c == '[' || (c == '!' && s.getOrNull(i + 1) == '[') -> {
+            val link = linkAt(if (c == '!') i + 1 else i, to)
+            if (link == null) {
               plain.append(c)
               i++
+            } else {
+              flush()
+              val label = parse(link.textFrom, link.textTo, depth + 1).ifEmpty { listOf(FluidMdInline.Text(link.url)) }
+              if (options.links) out += FluidMdInline.Link(label, link.url) else out.addAll(label)
+              i = link.end
             }
           }
 
-          (c == 'h') && (s.startsWith("http://", i) || s.startsWith("https://", i)) && (i == from || !s[i - 1].isLetterOrDigit()) -> {
+          options.links && c == 'h' && (s.startsWith("http://", i) || s.startsWith("https://", i)) && (i == from || !s[i - 1].isLetterOrDigit()) -> {
             var end = i
             while (end < to && !s[end].isWhitespace() && s[end] !in UrlStop) end++
             // La punteggiatura che chiude la frase non e' dell'indirizzo.
@@ -615,9 +774,12 @@ object FluidMarkdownParser {
      * Non si guarda dentro il codice, e `_` dentro una parola ("snake_case") non chiude niente.
      * -1 se non chiude.
      */
-    private fun closer(from: Int, ch: Char, count: Int, to: Int): Int {
+    private fun closer(from: Int, ch: Char, count: Int, to: Int, seen: ByteArray, base: Int, bit: Int): Int {
       var i = from
       while (i < to) {
+        val flags = seen[i - base].toInt()
+        if (flags and bit != 0) return -1
+        seen[i - base] = (flags or bit).toByte()
         val c = s[i]
         if (c == '`') {
           val run = runLength(i, '`', to)
@@ -634,8 +796,13 @@ object FluidMarkdownParser {
           val candidate = if (count == 1) (if (run == 1) i else -1) else (if (run >= count) i + (run - count) else -1)
           if (candidate > from && !s[candidate - 1].isWhitespace()) {
             val after = candidate + count
-            val inWord = ch == '_' && after < to && s[after].isLetterOrDigit()
+            val inWord = (ch == '_' || options.lightweight) && after < to && s[after].isLetterOrDigit()
             if (!inWord) return candidate
+          }
+          // Tutta la serie è stata esaminata. Un'apertura successiva può
+          // ripartire nel mezzo di migliaia di asterischi o trattini bassi.
+          for (j in i + 1 until i + run) {
+            seen[j - base] = (seen[j - base].toInt() or bit).toByte()
           }
           i += run
           continue
@@ -650,44 +817,43 @@ object FluidMarkdownParser {
 
     private class LinkSpan(val textFrom: Int, val textTo: Int, val url: String, val end: Int)
 
+    // Per ogni apertura conserva l'indice della chiusura. Durante la scansione le stesse
+    // celle formano la pila delle aperture pendenti (indici negativi). Nessun suffisso riletto.
+    private val pairs by lazy(LazyThreadSafetyMode.NONE) {
+      if (!s.contains("](")) return@lazy null
+      val result = IntArray(s.length)
+      var bracket = -1
+      var paren = -1
+      var escaped = false
+      for (i in s.indices) {
+        val c = s[i]
+        when (c) {
+          '[' -> if (!escaped) { result[i] = -bracket - 2; bracket = i }
+          ']' -> if (!escaped && bracket >= 0) {
+            val open = bracket
+            bracket = -result[open] - 2
+            result[open] = i
+          }
+          '(' -> { result[i] = -paren - 2; paren = i }
+          ')' -> if (paren >= 0) {
+            val open = paren
+            paren = -result[open] - 2
+            result[open] = i
+          }
+          '\n' -> paren = -1
+        }
+        escaped = !escaped && c == '\\'
+      }
+      result
+    }
+
     /** `[testo](indirizzo)` che comincia in [open]; null se non e' un link intero. */
     private fun linkAt(open: Int, to: Int): LinkSpan? {
-      var depth = 0
-      var i = open
-      var close = -1
-      while (i < to) {
-        when (s[i]) {
-          '\\' -> i++
-          '[' -> depth++
-          ']' -> {
-            depth--
-            if (depth == 0) {
-              close = i
-              break
-            }
-          }
-        }
-        i++
-      }
-      if (close < 0 || close + 1 >= to || s[close + 1] != '(') return null
-      var paren = 0
-      var j = close + 1
-      var end = -1
-      while (j < to) {
-        when (s[j]) {
-          '(' -> paren++
-          ')' -> {
-            paren--
-            if (paren == 0) {
-              end = j
-              break
-            }
-          }
-          '\n' -> return null
-        }
-        j++
-      }
-      if (end < 0) return null
+      val match = pairs ?: return null
+      val close = match[open]
+      if (close <= open || close + 1 >= to || s[close + 1] != '(') return null
+      val end = match[close + 1]
+      if (end <= close || end >= to) return null
       val url = s.substring(close + 2, end).trim().substringBefore(' ').trim('<', '>')
       if (url.isEmpty()) return null
       return LinkSpan(open + 1, close, url, end + 1)
@@ -751,14 +917,9 @@ object FluidMarkdownParser {
     add(inlines)
   }
 
-  private val HeadingLine = Regex("(#{1,6})\\s+(.*)")
-  private val ClosingHashes = Regex("\\s+#+$")
   private val Bullet = Regex("[-*+•]\\s+(.*)")
   private val Numbered = Regex("(\\d{1,4})[.)]\\s+(.*)")
   private val TaskItem = Regex("\\[([ xX])]\\s+(.*)", RegexOption.DOT_MATCHES_ALL)
-  private val Rule1 = Regex("(?:-\\s*){3,}")
-  private val Rule2 = Regex("(?:\\*\\s*){3,}")
-  private val Rule3 = Regex("(?:_\\s*){3,}")
   private val TableDelimiter = Regex(":?-{1,}:?")
 
   /** Le espressioni dei marcatori, una per elenco di tipi (poche: quella di serie e quelle delle app). */

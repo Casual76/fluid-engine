@@ -1,0 +1,6 @@
+<resources>
+  <string name="fluid_question_show">Mostra tutto</string>
+  <string name="fluid_question_hide">Mostra meno</string>
+  <string name="fluid_question_open">Espansa</string>
+  <string name="fluid_question_closed">Compatta</string>
+</resources>

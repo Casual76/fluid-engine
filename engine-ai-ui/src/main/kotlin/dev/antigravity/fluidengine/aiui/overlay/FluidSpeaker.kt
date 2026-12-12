@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.ai.orchestrator.ChipParser
 import dev.antigravity.fluidengine.aiui.markdown.FluidAssistantMarkdownOptions
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownParser
 import java.util.Locale
 
@@ -64,9 +66,11 @@ class FluidTtsSpeaker(
     }
   }
 
-  override fun speakNewSentences(fullText: String, final: Boolean) {
-    val plain = FluidMarkdownParser.plainText(fullText, options = FluidAssistantMarkdownOptions)
-    val next = FluidSentences.next(plain, spokenChars, final)
+  override fun speakNewSentences(fullText: String, final: Boolean) =
+    speakNewSentences(fullText, final, FluidAssistantMarkdownOptions)
+
+  internal fun speakNewSentences(fullText: String, final: Boolean, options: FluidMarkdownOptions) {
+    val next = assistantSentences(fullText, spokenChars, final, options)
     spokenChars = next.nextOffset
     next.sentences.forEach { speak(it) }
   }
@@ -93,6 +97,21 @@ class FluidTtsSpeaker(
     stop()
     runCatching { engine.shutdown() }
   }
+}
+
+/** Il lettore integrato interpreta il Markdown come la card. Quelli dell'app ricevono
+ * ancora il testo grezzo del contratto [FluidSpeaker], compresi i marcatori propri. */
+internal fun FluidSpeaker.speakResponse(raw: String, final: Boolean, options: FluidMarkdownOptions) {
+  if (this is FluidTtsSpeaker) speakNewSentences(raw, final, options) else speakNewSentences(raw, final)
+}
+
+/** Il cursore conta caratteri nella stessa rappresentazione del testo a ogni consegna.
+ * Una frase già inviata al sintetizzatore non può essere ritirata. */
+internal fun assistantSentences(raw: String, from: Int, final: Boolean, options: FluidMarkdownOptions): FluidSentences.Next {
+  // Anche con chip spenti un numero in testa alla riga può ancora diventare una voce.
+  val types = if (options.hideChipMarkers) options.chipTypes else emptySet()
+  val stable = ChipParser.stableText(raw, types, final)
+  return FluidSentences.next(FluidMarkdownParser.plainText(stable, options = options), from, final)
 }
 
 /**

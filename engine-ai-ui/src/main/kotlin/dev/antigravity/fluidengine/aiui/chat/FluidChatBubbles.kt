@@ -10,10 +10,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -25,7 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Measurable
@@ -49,8 +49,6 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -69,10 +67,10 @@ import dev.antigravity.fluidengine.aiui.strings.FluidChatStrings
 import dev.antigravity.fluidengine.aiui.strings.queuedAttachmentsText
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
-import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdown
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
@@ -80,13 +78,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
 import dev.antigravity.fluidengine.ui.fluid.FluidTextExit
 import dev.antigravity.fluidengine.ui.fluid.FluidTextMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
-import dev.antigravity.fluidengine.ui.fluid.fluidContextMenuAnchor
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
-import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidContextMenu
 import dev.antigravity.fluidengine.ui.theme.FluidCard
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -105,6 +100,25 @@ enum class FluidMessageStyle { Bubble, Card }
 @Immutable
 data class FluidMessageAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector? = null, val onClick: () -> Unit)
 
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidUserBubble(
+  text: String,
+  modifier: Modifier = Modifier,
+  style: FluidMessageStyle = FluidMessageStyle.Bubble,
+  actions: List<FluidMessageAction> = emptyList(),
+  extraAccessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+  leading: (@Composable () -> Unit)? = null,
+  attachments: (@Composable ColumnScope.() -> Unit)? = null,
+  below: (@Composable () -> Unit)? = null,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  glass: Boolean = false,
+  maxWidthFraction: Float = 0.86f,
+) = FluidUserBubble(
+  text, modifier, style, actions, extraAccessibilityActions, leading, attachments, below, strings, glass,
+  maxWidthFraction, markdown = false,
+)
+
 /**
  * La domanda: una bolla colorata a destra, come in una chat. Non e' una card di vetro a tutta
  * larghezza: in una conversazione le due voci si distinguono per forma prima che per etichetta.
@@ -115,6 +129,11 @@ data class FluidMessageAction(val label: String, val icon: androidx.compose.ui.g
  * lunga sulla bolla (Copia, Modifica e rinvia…): le stesse le legge TalkBack fra le azioni.
  *
  * @param extraAccessibilityActions altre azioni solo per TalkBack (le versioni, in PampAI).
+ * @param markdown attiva il sottoinsieme leggero con gli a capo della domanda originale.
+ * @param collapse soglie della vista compatta, null per mostrare sempre il testo completo.
+ * @param messageKey identità della domanda quando si riusa la stessa posizione della lista.
+ * @param shape sagoma della bolla, uguale su vetro e fondo opaco. Per la coda usare [FluidBubbleDefaults.TailShape].
+ * @param colors coppia della bolla, ad esempio [FluidBubbleDefaults.neutralColors].
  * @param maxWidthFraction quanto della riga puo' prendere la bolla.
  */
 @Composable
@@ -130,45 +149,29 @@ fun FluidUserBubble(
   strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
   glass: Boolean = false,
   maxWidthFraction: Float = 0.86f,
+  markdown: Boolean = false,
+  collapse: FluidBubbleCollapse? = null,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  colors: FluidBubbleColors = FluidBubbleDefaults.colors(),
+  messageKey: Any? = null,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
 ) {
-  if (style == FluidMessageStyle.Card) {
-    FluidCard(modifier = modifier, glass = glass) {
-      Text(strings.userLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      Spacer(Modifier.height(4.dp))
-      Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-      attachments?.let {
-        Spacer(Modifier.height(8.dp))
-        it()
-      }
-    }
-    return
-  }
-  val menu = rememberFluidContextMenu(actions = { actions.map { FluidContextAction(it.label, it.icon, onClick = it.onClick) } })
-  val talkBack = actions.map { action -> CustomAccessibilityAction(action.label) { action.onClick(); true } } + extraAccessibilityActions
-  Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-      val maxBubble = maxWidth * maxWidthFraction
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-        leading?.invoke()
-        Column(
-          modifier = Modifier
-            .widthIn(max = maxBubble)
-            .then(if (actions.isNotEmpty()) Modifier.fluidContextMenuAnchor(menu).fluidPressable(onLongClick = { menu.open() }, pressedScale = 1f, haptic = null) else Modifier)
-            .semantics { customActions = talkBack }
-            .background(MaterialTheme.colorScheme.primaryContainer, ContinuousCornerShape(FluidRadius.Card))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-          Text(text = text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-          attachments?.let {
-            Spacer(Modifier.height(8.dp))
-            it()
-          }
-        }
-      }
-    }
-    below?.invoke()
-  }
+  UserQuestion(text, modifier, style, actions, extraAccessibilityActions, leading, attachments, below, strings,
+    glass, maxWidthFraction, markdown, collapse, shape, colors, onLinkClick, links, messageKey)
 }
+
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidQueuedBubble(
+  text: String,
+  onCancel: () -> Unit,
+  modifier: Modifier = Modifier,
+  attachmentCount: Int = 0,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+) = FluidQueuedBubble(
+  text, onCancel, modifier, attachmentCount, strings, markdown = false,
+)
 
 /**
  * Una domanda scritta mentre l'assistente lavorava, che aspetta il suo turno: la bolla della
@@ -182,26 +185,28 @@ fun FluidQueuedBubble(
   modifier: Modifier = Modifier,
   attachmentCount: Int = 0,
   strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  markdown: Boolean = false,
+  collapse: FluidBubbleCollapse? = null,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  colors: FluidBubbleColors = FluidBubbleDefaults.colors(),
+  messageKey: Any? = null,
+  glass: Boolean = false,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
 ) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-      Column(
-        Modifier
-          .widthIn(max = maxWidth * 0.86f)
-          .alpha(QueuedAlpha)
-          .background(MaterialTheme.colorScheme.primaryContainer, ContinuousCornerShape(FluidRadius.Card))
-          .padding(horizontal = 16.dp, vertical = 12.dp),
-      ) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        if (attachmentCount > 0) {
-          Text(
-            strings.queuedAttachmentsText(attachmentCount),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-          )
-        }
-      }
-    }
+    // Conserva l'aspetto storico solo per la coda senza personalizzazioni. Un vetro
+    // o una coppia di colori esplicita non deve perdere contrasto per l'alpha del genitore.
+    val legacy = !glass && !markdown && collapse == null && shape == ContinuousCornerShape(FluidRadius.Card) &&
+      colors == FluidBubbleDefaults.colors()
+    FluidUserBubble(
+      modifier = if (legacy) Modifier.alpha(QueuedAlpha) else Modifier,
+      text = text, strings = strings, markdown = markdown, collapse = collapse, shape = shape,
+      glass = glass, colors = colors, onLinkClick = onLinkClick, links = links, messageKey = messageKey,
+      attachments = if (attachmentCount <= 0) null else ({
+        Text(strings.queuedAttachmentsText(attachmentCount), style = MaterialTheme.typography.labelSmall, color = colors.content)
+      }),
+    )
     Row(verticalAlignment = Alignment.CenterVertically) {
       FluidIcon(FluidIcons.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
       Spacer(Modifier.width(6.dp))
@@ -211,7 +216,6 @@ fun FluidQueuedBubble(
   }
 }
 
-/** Quanto e' tenue una domanda in coda: si legge, ma si vede che non e' ancora partita. */
 private const val QueuedAlpha = 0.6f
 
 /**
@@ -269,6 +273,39 @@ fun fluidOutcomeLines(outcome: FluidBubbleOutcome, hasText: Boolean, busy: Boole
   }
 }
 
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAssistantBubble(
+  text: String,
+  modifier: Modifier = Modifier,
+  style: FluidMessageStyle = FluidMessageStyle.Bubble,
+  streaming: Boolean = false,
+  settled: Boolean = !streaming,
+  contentKey: Any? = null,
+  status: String? = null,
+  statusError: Boolean = false,
+  header: (@Composable ColumnScope.() -> Unit)? = null,
+  confirmation: PendingConfirmation? = null,
+  onConfirm: (Long, Boolean) -> Unit = { _, _ -> },
+  outcome: FluidBubbleOutcome = FluidBubbleOutcome.None,
+  busy: Boolean = streaming,
+  chips: List<AnswerChip> = emptyList(),
+  chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
+  onChip: (AnswerChip) -> Unit = {},
+  switchLine: String? = null,
+  actions: (@Composable RowScope.() -> Unit)? = null,
+  animateSize: Boolean = streaming,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  assistantStrings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
+  markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
+  glass: Boolean = false,
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
+) = FluidAssistantBubble(
+  text, modifier, style, streaming, settled, contentKey, status, statusError, header, confirmation,
+  onConfirm, outcome, busy, chips, chipLabel, onChip, switchLine, actions, animateSize, strings,
+  assistantStrings, markdownStyle, glass, arrival, selectable = false,
+)
+
 /**
  * La risposta: testo a tutta larghezza, senza card. Una risposta chiusa in un riquadro si legge
  * come una scheda; una conversazione vuole che le parole stiano sulla pagina. Sopra, quando c'e'
@@ -298,6 +335,12 @@ fun fluidOutcomeLines(outcome: FluidBubbleOutcome, hasText: Boolean, busy: Boole
  *   passaggio per messaggio, e una versione vecchia ritrovata con le frecce e' gia' letta, non si rivela.
  * @param settled il lavoro su questa risposta e' finito (azioni e chip si mostrano).
  * @param confirmation un'azione in attesa del si'.
+ * @param markdownOptions le opzioni della risposta, compresi i tipi di chip dell'app durante lo stream.
+ * @param selectable abilita la selezione del solo testo a lavoro concluso.
+ * @param selectionActions voci aggiuntive nel menu nativo della selezione.
+ * @param links falso disattiva anche gli indirizzi nudi. Prevale il valore più restrittivo fra questo e le opzioni.
+ * @param onLinkClick riceve il tocco su un link attivo. Se manca lo apre il sistema.
+ * @param below contenuto dell'app a risposta conclusa, ad esempio i suggerimenti di seguito.
  * @param arrival come arriva il testo e come esce quello di prima (M7). Di serie carattere per carattere, qualche
  *   millisecondo dietro al testo arrivato, e la risposta di prima che esce sfocandosi. Una risposta rigenerata vuole
  *   `FluidTextArrival.Streaming.copy(exit = FluidTextExit.Cut)`; un ritardo piu' lungo (`lagMillis`) lascia al Markdown
@@ -329,6 +372,12 @@ fun FluidAssistantBubble(
   markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
   glass: Boolean = false,
   arrival: FluidTextArrival = FluidTextArrival.Streaming,
+  selectable: Boolean = false,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
+  selectionActions: List<FluidMessageAction> = emptyList(),
+  markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
+  below: (@Composable () -> Unit)? = null,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   // L'identità del testo: il messaggio, e una risposta nuova ogni volta che il testo torna vuoto (M7).
@@ -358,14 +407,17 @@ fun FluidAssistantBubble(
       if (confirmation != null) {
         FluidConfirmationRow(confirmation, onConfirm = { onConfirm(confirmation.id, it) }, strings = assistantStrings, modifier = Modifier.padding(bottom = 8.dp))
       }
+      val canSelect = selectable && settled && !streaming && !busy
       FluidAnswerText(identity, text, exit = if (reducedMotion) FluidTextExit.Cut else arrival.exit, peakBlurPx = answerPeakBlur(markdownStyle)) { shown, leaving, modifier ->
         FluidMarkdown(
           shown,
-          modifier = modifier,
+          modifier = if (canSelect && !leaving) modifier.messageActions(selectionActions) else modifier,
           streaming = streaming && !leaving,
           animateFirst = freshStart && !leaving,
           style = markdownStyle,
-          options = FluidAssistantMarkdownOptions,
+          options = if (links) markdownOptions else markdownOptions.copy(links = false),
+          selectable = canSelect && !leaving,
+          onLinkClick = onLinkClick,
           arrival = arrival,
         )
       }
@@ -393,6 +445,7 @@ fun FluidAssistantBubble(
         Spacer(Modifier.height(8.dp))
         Text(switchLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
+      if (settled && !streaming) below?.invoke()
       if (actions != null) {
         AnimatedVisibility(
           visible = settled,
@@ -420,6 +473,20 @@ fun FluidAssistantBubble(
  * L'identità del testo di una bolla (M7): il messaggio ([contentKey]) e il giro, che cresce ogni volta che il testo torna
  * vuoto (una risposta rigenerata nello stesso messaggio). Si decide in composizione, una volta per passaggio.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.messageActions(actions: List<FluidMessageAction>): Modifier {
+  if (actions.isEmpty()) return this
+  return appendTextContextMenuComponents {
+    separator()
+    actions.forEach { action ->
+      item(key = action, label = action.label) {
+        close()
+        action.onClick()
+      }
+    }
+  }
+}
+
 private class BubbleAnswer {
   private var key: Any? = null
   private var round = 0
@@ -565,6 +632,25 @@ private fun OutcomeText(line: FluidOutcomeLine, small: Boolean = false) {
   )
 }
 
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidLiveBubble(
+  state: AssistantState,
+  pending: PendingConfirmation?,
+  onConfirm: (Long, Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  style: FluidMessageStyle = FluidMessageStyle.Bubble,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  assistantStrings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
+  chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
+  onChip: (AnswerChip) -> Unit = {},
+  markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
+) = FluidLiveBubble(
+  state, pending, onConfirm, modifier, style, strings, assistantStrings, chipLabel, onChip, markdownStyle,
+  arrival, markdown = false,
+)
+
 /**
  * La risposta in corso quando la conversazione e' nuova e non c'e' ancora un messaggio salvato: la
  * domanda (dallo stato, finche' la riga non arriva) e sotto la riga di stato e il testo. Mostra anche
@@ -588,11 +674,26 @@ fun FluidLiveBubble(
   onChip: (AnswerChip) -> Unit = {},
   markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
   arrival: FluidTextArrival = FluidTextArrival.Streaming,
+  markdown: Boolean = false,
+  collapse: FluidBubbleCollapse? = null,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  colors: FluidBubbleColors = FluidBubbleDefaults.colors(),
+  messageKey: Any? = null,
+  glass: Boolean = false,
+  selectable: Boolean = false,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
+  selectionActions: List<FluidMessageAction> = emptyList(),
+  markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
+  below: (@Composable () -> Unit)? = null,
 ) {
   val text = FluidAssistantTexts.bodyText(state).orEmpty()
   val question = FluidAssistantTexts.question(state)
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-    if (!question.isNullOrBlank()) FluidUserBubble(text = question, style = style, strings = strings)
+    if (!question.isNullOrBlank()) FluidUserBubble(
+      text = question, style = style, strings = strings, glass = glass, markdown = markdown, collapse = collapse,
+      shape = shape, colors = colors, onLinkClick = onLinkClick, links = links && markdownOptions.links, messageKey = messageKey,
+    )
     FluidAssistantBubble(
       text = text,
       style = style,
@@ -613,6 +714,12 @@ fun FluidLiveBubble(
       assistantStrings = assistantStrings,
       markdownStyle = markdownStyle,
       arrival = arrival,
+      markdownOptions = markdownOptions,
+      selectable = selectable && state is AssistantState.Done,
+      onLinkClick = onLinkClick,
+      links = links,
+      selectionActions = selectionActions,
+      below = below,
     )
   }
 }

@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,15 +36,26 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,10 +63,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckBox
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckBoxOutlineBlank
@@ -95,7 +110,7 @@ data class FluidMarkdownStrings(
       copy = "copy",
       copied = "copied",
       copyDescription = "Copy code",
-      codeBlockDescription = "Block of %1\$s",
+      codeBlockDescription = "%1\$s block",
       taskDone = "Done",
       taskOpen = "To do",
     )
@@ -135,7 +150,46 @@ data class FluidMarkdownStyle(
    * `###` in giu' e' [subheading].
    */
   val headings: List<TextStyle> = emptyList(),
+  val syntax: FluidMarkdownSyntax? = null,
 ) {
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    body: TextStyle,
+    heading: TextStyle,
+    subheading: TextStyle,
+    code: TextStyle,
+    textColor: Color,
+    mutedColor: Color,
+    linkColor: Color,
+    markerColor: Color,
+    codeBackground: Color,
+    quoteBar: Color,
+    blockSpacing: Dp = 8.dp,
+    headings: List<TextStyle> = emptyList(),
+  ) : this(
+    body, heading, subheading, code, textColor, mutedColor, linkColor, markerColor,
+    codeBackground, quoteBar, blockSpacing, headings, null,
+  )
+
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    body: TextStyle = this.body,
+    heading: TextStyle = this.heading,
+    subheading: TextStyle = this.subheading,
+    code: TextStyle = this.code,
+    textColor: Color = this.textColor,
+    mutedColor: Color = this.mutedColor,
+    linkColor: Color = this.linkColor,
+    markerColor: Color = this.markerColor,
+    codeBackground: Color = this.codeBackground,
+    quoteBar: Color = this.quoteBar,
+    blockSpacing: Dp = this.blockSpacing,
+    headings: List<TextStyle> = this.headings,
+  ) = FluidMarkdownStyle(
+    body, heading, subheading, code, textColor, mutedColor, linkColor, markerColor,
+    codeBackground, quoteBar, blockSpacing, headings, syntax,
+  )
+
   /** La misura del titolo di [level] (da 1 a 6). */
   fun headingFor(level: Int): TextStyle = when {
     headings.isNotEmpty() -> headings[(level - 1).coerceIn(0, headings.lastIndex)]
@@ -144,7 +198,125 @@ data class FluidMarkdownStyle(
   }
 }
 
+private val QuoteIndent = 12.dp
+private val ListGap = 6.dp
+private fun listLabel(list: FluidMdBlock.ListBlock, index: Int, depth: Int): String =
+  if (list.ordered) "${list.start + index}." else if (depth == 0) "•" else "–"
+
+/** Una sola misura per la domanda compatta e per il disegno. La colonna del numero
+ * cresce col carattere. Ai figli si concede un rientro solo finché rimane spazio
+ * per leggere il codice e azionare la copia, anche con una lista molto profonda. */
+private class ListWidths(val marker: Int, val body: Int, val indent: Int, val children: Int)
+
+private fun listWidths(
+  list: FluidMdBlock.ListBlock,
+  depth: Int,
+  width: Int,
+  style: TextStyle,
+  measurer: TextMeasurer,
+  density: Density,
+): ListWidths = with(density) {
+  val minMarker = (if (list.ordered) 26.dp else 18.dp).roundToPx()
+  val labels = if (list.ordered) list.items.indices else 0..0
+  val natural = labels.maxOfOrNull { index ->
+    measurer.measure(listLabel(list, index, depth), style, softWrap = false).size.width
+  } ?: 0
+  val marker = maxOf(minMarker, natural).coerceAtMost(width / 2)
+  val lead = marker + ListGap.roundToPx()
+  val reserve = maxOf(208.dp, 136.dp * fontScale).roundToPx()
+  val indent = minOf(lead, (width - reserve).coerceAtLeast(0))
+  ListWidths(marker, (width - lead).coerceAtLeast(1), indent, width - indent)
+}
+
 object FluidMarkdownDefaults {
+  /**
+   * Conta le righe del testo nei vincoli dei blocchi, fermandosi oltre [limit]. [widthPx]
+   * esclude i margini della superficie. I recinti scorrono di lato, quindi contano le
+   * righe del codice senza riavvolgerle. I comandi e gli spazi tra blocchi non sono righe.
+   */
+  fun exceedsLines(
+    markdown: String,
+    style: FluidMarkdownStyle,
+    options: FluidMarkdownOptions,
+    measurer: TextMeasurer,
+    density: Density,
+    widthPx: Int,
+    limit: Int,
+  ): Boolean {
+    val code = style.code.toSpanStyle().copy(background = style.codeBackground)
+    var remaining = limit
+    fun count(items: List<FluidMdInline>, width: Int, font: TextStyle = style.body, markerLines: Int = 0) {
+      val annotated = FluidMarkdownText.annotate(items, style.linkColor, code)
+      val bodyLines = measurer.measure(
+        annotated, font, maxLines = remaining + 1, constraints = Constraints(maxWidth = width.coerceAtLeast(1)),
+      ).lineCount
+      remaining -= maxOf(bodyLines, markerLines)
+    }
+    fun visit(blocks: List<FluidMdBlock>, width: Int, depth: Int = 0) {
+      for (block in blocks) {
+        if (remaining < 0) return
+        when (block) {
+          is FluidMdBlock.Paragraph -> count(block.inlines, width)
+          is FluidMdBlock.Heading -> count(block.inlines, width, style.headingFor(block.level))
+          is FluidMdBlock.Quote -> visit(block.blocks, width - with(density) { QuoteIndent.roundToPx() })
+          is FluidMdBlock.ListBlock -> {
+            val widths = listWidths(block, depth, width.coerceAtLeast(1), style.body, measurer, density)
+            for ((index, item) in block.items.withIndex()) {
+              if (remaining < 0) return
+              val markerLines = if (item.checked != null) 1 else measurer.measure(
+                listLabel(block, index, depth), style.body,
+                constraints = Constraints(maxWidth = widths.marker.coerceAtLeast(1)),
+              ).lineCount
+              count(item.inlines, widths.body, markerLines = markerLines)
+              visit(item.children, widths.children, depth + 1)
+            }
+          }
+          is FluidMdBlock.CodeBlock -> remaining -= block.code.lineSequence().take(remaining + 1).count()
+          is FluidMdBlock.Table -> remaining -= block.rows.size + 1
+          FluidMdBlock.Rule -> Unit
+        }
+      }
+    }
+    visit(FluidMarkdownParser.parse(markdown, options), widthPx)
+    return remaining < 0
+  }
+
+  /** Anteprima misurabile su più righe. Riusa le annotazioni degli inline senza inserire
+   * comandi, intestazioni o testi di servizio nel contenuto di una domanda compatta. */
+  fun preview(
+    markdown: String,
+    style: FluidMarkdownStyle,
+    options: FluidMarkdownOptions,
+    onLinkClick: ((String) -> Unit)? = null,
+  ): AnnotatedString = buildAnnotatedString {
+    val code = style.code.toSpanStyle().copy(background = style.codeBackground)
+    fun nextLine() { if (length > 0) append('\n') }
+    fun inline(items: List<FluidMdInline>) {
+      append(FluidMarkdownText.annotate(items, style.linkColor, code, onLinkClick))
+    }
+    fun blocks(items: List<FluidMdBlock>) {
+      for (item in items) when (item) {
+        is FluidMdBlock.Paragraph -> { nextLine(); inline(item.inlines) }
+        is FluidMdBlock.Heading -> { nextLine(); inline(item.inlines) }
+        is FluidMdBlock.CodeBlock -> { nextLine(); withStyle(code) { append(item.code) } }
+        is FluidMdBlock.Quote -> blocks(item.blocks)
+        is FluidMdBlock.ListBlock -> item.items.forEachIndexed { index, row ->
+          nextLine()
+          append(if (item.ordered) "${item.start + index}. " else "• ")
+          inline(row.inlines)
+          blocks(row.children)
+        }
+        is FluidMdBlock.Table -> {
+          nextLine()
+          inline(item.header.flatten())
+          item.rows.forEach { nextLine(); inline(it.flatten()) }
+        }
+        FluidMdBlock.Rule -> Unit
+      }
+    }
+    blocks(FluidMarkdownParser.parse(markdown, options))
+  }
+
   /**
    * Lo stile del tema corrente.
    *
@@ -162,6 +334,8 @@ object FluidMarkdownDefaults {
   ): FluidMarkdownStyle {
     val typography = MaterialTheme.typography
     val scheme = MaterialTheme.colorScheme
+    val background = scheme.surfaceVariant.copy(alpha = 0.6f).compositeOver(scheme.surface)
+    val syntax = remember(scheme, background) { markdownSyntax(scheme, background) }
     return FluidMarkdownStyle(
       body = body,
       heading = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -171,7 +345,8 @@ object FluidMarkdownDefaults {
       mutedColor = mutedColor,
       linkColor = scheme.primary,
       markerColor = scheme.primary,
-      codeBackground = scheme.surfaceVariant.copy(alpha = 0.6f),
+      codeBackground = background,
+      syntax = syntax,
       quoteBar = scheme.outlineVariant,
       blockSpacing = blockSpacing,
       headings = headings,
@@ -259,17 +434,18 @@ fun FluidMarkdown(
   val reveal = RevealMode(
     streaming = streaming,
     animateFirst = animateFirst,
-    detection = detection,
-    wasStreaming = was.streaming,
+    detection = detection.takeIf { options.links },
+    // Attivare SelectionContainer ricompone il testo: non far rientrare da zero la risposta finita.
+    wasStreaming = was.streaming && !selectable,
     // Solo l'ultimo blocco può avere una parola a metà: gli altri sono finiti, e la loro ultima parola non aspetta.
     tail = streaming && markdown.isNotEmpty() && !markdown.last().isWhitespace(),
     arrival = arrival,
   )
   val firstCount = remember { blocks.size }
-  if (selectable) {
-    SelectionContainer(modifier) { MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, Modifier) }
+  if (selectable && !streaming) {
+    SelectionContainer(modifier) { MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, Modifier.fillMaxWidth()) }
   } else {
-    MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, modifier)
+    MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, if (options.lightweight) modifier else modifier.fillMaxWidth())
   }
 }
 
@@ -283,7 +459,7 @@ private fun MarkdownBlocks(
   onLinkClick: ((String) -> Unit)?,
   modifier: Modifier,
 ) {
-  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(style.blockSpacing)) {
+  Column(modifier, verticalArrangement = Arrangement.spacedBy(style.blockSpacing)) {
     blocks.forEachIndexed { index, block ->
       key(index) {
         // I blocchi che c'erano al primo passaggio sono gia' letti; quelli che si aprono dopo,
@@ -336,15 +512,17 @@ private fun FluidMarkdownBlock(
       reveal,
       onLinkClick,
     )
-    is FluidMdBlock.ListBlock -> MarkdownList(block, 0, style, strings, reveal, onLinkClick)
+    is FluidMdBlock.ListBlock -> BoxWithConstraints {
+      MarkdownList(block, 0, style, strings, reveal, onLinkClick, constraints.maxWidth, rememberTextMeasurer())
+    }
     is FluidMdBlock.CodeBlock -> MarkdownCode(block, style, strings, reveal)
     is FluidMdBlock.Quote -> {
       val bar = style.quoteBar
       Column(
         Modifier
-          .padding(start = 12.dp)
+          .padding(start = QuoteIndent)
           .drawBehind {
-            drawRoundRect(bar, Offset(-12.dp.toPx(), 0f), Size(3.dp.toPx(), size.height), CornerRadius(1.5.dp.toPx()))
+            drawRoundRect(bar, Offset(-QuoteIndent.toPx(), 0f), Size(3.dp.toPx(), size.height), CornerRadius(1.5.dp.toPx()))
           },
         verticalArrangement = Arrangement.spacedBy(style.blockSpacing),
       ) {
@@ -415,7 +593,13 @@ private fun MarkdownList(
   strings: FluidMarkdownStrings,
   reveal: RevealMode,
   onLinkClick: ((String) -> Unit)?,
+  widthPx: Int,
+  measurer: TextMeasurer,
 ) {
+  val density = LocalDensity.current
+  val widths = remember(list.ordered, list.start, list.items.size, depth, widthPx, style.body, measurer, density) {
+    listWidths(list, depth, widthPx, style.body, measurer, density)
+  }
   val firstItems = remember { list.items.size }
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     list.items.forEachIndexed { index, item ->
@@ -425,13 +609,13 @@ private fun MarkdownList(
         // Il pallino, il numero o la casella arrivano col primo carattere della voce, non prima (M7): fino ad allora
         // comparivano nitidi accanto a parole ancora in arrivo.
         val lead = remember { FluidRevealLead() }
-        val leadModifier = Modifier.fluidRevealLead(lead, style.body, reveal.arrival)
+        val leadModifier = Modifier.fluidRevealLead(lead, style.body, reveal.arrival).width(with(density) { widths.marker.toDp() })
         Row(verticalAlignment = Alignment.Top) {
           val checked = item.checked
           if (checked != null) {
             // Una voce da fare (3.0.1): la casella al posto del pallino, piena se fatta. Disegnata, non un
             // carattere: una casella che non c'e' nel font diventa un quadratino vuoto che non dice niente.
-            Box(modifier = leadModifier.width(if (list.ordered) 26.dp else 18.dp), contentAlignment = Alignment.TopEnd) {
+            Box(modifier = leadModifier, contentAlignment = Alignment.TopEnd) {
               FluidIcon(
                 imageVector = if (checked) FluidIcons.CheckBox else FluidIcons.CheckBoxOutlineBlank,
                 contentDescription = if (checked) strings.taskDone else strings.taskOpen,
@@ -441,22 +625,26 @@ private fun MarkdownList(
             }
           } else {
             Text(
-              text = if (list.ordered) "${list.start + index}." else if (depth == 0) "•" else "–",
+              text = listLabel(list, index, depth),
               style = style.body,
               color = style.markerColor,
               textAlign = TextAlign.End,
-              modifier = leadModifier.width(if (list.ordered) 26.dp else 18.dp),
+              modifier = leadModifier,
             )
           }
-          Column(Modifier.padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            CompositionLocalProvider(LocalFluidRevealLead provides lead) {
-              MarkdownText(item.inlines, style.body, style, itemReveal, onLinkClick)
-            }
+          CompositionLocalProvider(LocalFluidRevealLead provides lead) {
+            MarkdownText(item.inlines, style.body, style, itemReveal, onLinkClick, modifier = Modifier.padding(start = ListGap))
+          }
+        }
+        // La voce usa tutta la colonna del numero. I figli sono fuori dalla Row:
+        // una volta esaurito il margine, non perdono ancora quella larghezza.
+        if (item.children.isNotEmpty()) {
+          Column(Modifier.padding(start = with(density) { widths.indent.toDp() }), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item.children.forEachIndexed { childIndex, child ->
               key(childIndex) {
                 val childReveal = itemReveal.copy(tail = reveal.tail && lastItem && childIndex == item.children.lastIndex)
                 if (child is FluidMdBlock.ListBlock) {
-                  MarkdownList(child, depth + 1, style, strings, childReveal, onLinkClick)
+                  MarkdownList(child, depth + 1, style, strings, childReveal, onLinkClick, widths.children, measurer)
                 } else {
                   FluidMarkdownBlock(child, style, strings, childReveal, onLinkClick)
                 }
@@ -478,9 +666,44 @@ private fun MarkdownList(
 @Composable
 private fun MarkdownCode(block: FluidMdBlock.CodeBlock, style: FluidMarkdownStyle, strings: FluidMarkdownStrings, reveal: RevealMode) {
   val body = block.code
-  val label = block.language ?: strings.codeLabel
+  val lang = CodeLanguage.of(block.language)
+  val label = lang?.title ?: block.language ?: strings.codeLabel
+  val ready = block.closed || !reveal.streaming
+  val syntax = style.syntax
+  // Finché cresce la stessa riga non rileggiamo le precedenti, anche con una stringa aperta.
+  val colored = if (lang == null || syntax == null) AnnotatedString(body) else {
+    val end = if (ready) body.length else body.lastIndexOf('\n') + 1
+    val prefix = body.take(end)
+    val done = remember(prefix, lang, syntax) { colorCode(prefix, lang, syntax) }
+    if (end == body.length) done else buildAnnotatedString { append(done); append(body, end, body.length) }
+  }
+  val count = if (body.isEmpty()) 0 else body.count { it == '\n' } + 1
+  val language = if (block.language == null) strings.codeLabel else stringResource(R.string.fluid_code_language, strings.codeLabel, label)
+  val description = strings.codeBlockDescription.format(language) + ", " +
+    pluralStringResource(R.plurals.fluid_code_lines, count, count)
+  var reading by remember { mutableStateOf(false) }
+  val toggle = stringResource(if (reading) R.string.fluid_code_close else R.string.fluid_code_read)
   val context = LocalContext.current
   var copied by remember(body) { mutableStateOf(false) }
+  fun copyCode(): Boolean {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, body))
+    copied = true
+    return true
+  }
+  val actions = buildList {
+    if (ready) add(CustomAccessibilityAction(strings.copyDescription, ::copyCode))
+    add(CustomAccessibilityAction(toggle) { reading = !reading; true })
+  }
+  // Di serie il blocco è un solo nodo. La lettura dettagliata restituisce al testo
+  // la navigazione nativa per riga, parola o carattere. I comandi restano fuori dalla selezione.
+  val semantics = if (reading) Modifier.semantics {
+    contentDescription = description
+    customActions = actions
+  } else Modifier.clearAndSetSemantics {
+    contentDescription = description
+    customActions = actions
+  }
   LaunchedEffect(copied) {
     if (copied) {
       delay(1_600)
@@ -488,49 +711,49 @@ private fun MarkdownCode(block: FluidMdBlock.CodeBlock, style: FluidMarkdownStyl
     }
   }
   Column(
-    Modifier
+    semantics
       .fillMaxWidth()
       .padding(vertical = 2.dp)
       .background(style.codeBackground, ContinuousCornerShape(FluidRadius.Control)),
   ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(start = 14.dp, end = 6.dp, top = 6.dp)
-        .height(32.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(label, style = MaterialTheme.typography.labelSmall, color = style.mutedColor, modifier = Modifier.weight(1f))
-      // La copia di un codice che sta ancora arrivando copierebbe mezza funzione: compare alla chiusura.
-      if (block.closed || !reveal.streaming) {
-        Row(
-          modifier = Modifier
-            .fluidPressable(
-              onClick = {
-                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, body))
-                copied = true
-              },
-              role = Role.Button,
-              haptic = null,
+    DisableSelection {
+      Row(
+        modifier = Modifier.clearAndSetSemantics { }
+          .fillMaxWidth()
+          .padding(start = 14.dp, end = 6.dp, top = 6.dp)
+          .heightIn(min = 32.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = style.mutedColor, modifier = Modifier.weight(1f),
+          maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        // La copia di un codice che sta ancora arrivando copierebbe mezza funzione: compare alla chiusura.
+        if (ready) {
+          Row(
+            modifier = Modifier
+              .fluidPressable(
+                onClick = { copyCode() },
+                role = Role.Button,
+                haptic = null,
+              )
+              .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            FluidIcon(
+              imageVector = if (copied) FluidIcons.Check else FluidIcons.ContentCopy,
+              contentDescription = strings.copyDescription,
+              tint = style.mutedColor,
+              modifier = Modifier.size(14.dp),
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          FluidIcon(
-            imageVector = if (copied) FluidIcons.Check else FluidIcons.ContentCopy,
-            contentDescription = strings.copyDescription,
-            tint = style.mutedColor,
-            modifier = Modifier.size(14.dp),
-          )
-          Text(if (copied) strings.copied else strings.copy, style = MaterialTheme.typography.labelSmall, color = style.mutedColor)
+            Text(if (copied) strings.copied else strings.copy, style = MaterialTheme.typography.labelSmall, color = style.mutedColor)
+          }
         }
       }
     }
     FluidRevealingTextCore(
-      text = AnnotatedString(body),
+      text = colored,
       style = style.code,
-      color = style.textColor,
+      color = if (style.code.color != Color.Unspecified) style.code.color else style.textColor,
       modifier = Modifier
         .horizontalScroll(rememberScrollState())
         .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),

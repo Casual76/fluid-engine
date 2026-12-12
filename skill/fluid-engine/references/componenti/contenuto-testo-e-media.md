@@ -354,7 +354,7 @@ FluidMarkdown(markdown: String, streaming: Boolean = false, animateFirst: Boolea
 
 FluidMarkdownDefaults.style(textColor, mutedColor, blockSpacing = 8.dp, body = bodyLarge, headings = emptyList())
 FluidMarkdownDefaults.documentHeadings()        // 4 misure per `#`…`####`, da passare come `headings`
-FluidMarkdownOptions(hideChipMarkers = false, softBreak = " ")
+FluidMarkdownOptions(hideChipMarkers = false, softBreak = " ", chipTypes = FluidMarkdownOptions.DefaultChipTypes, links = true, lightweight = false)
 FluidMarkdownParser.parse(markdown, options): List<FluidMdBlock>     // l'albero
 FluidMarkdownParser.plainText(markdown, includeCode = false, bullets = false, options)   // senza segni
 ```
@@ -362,6 +362,22 @@ Tutti i parametri: [`../api/contenuto.md`](../api/contenuto.md).
 
 **Uso.** Una nota: `FluidMarkdown(markdown = note, style = FluidMarkdownDefaults.style(headings = FluidMarkdownDefaults.documentHeadings()), selectable = true, onLinkClick = { open(it) })`.
 Una risposta che arriva: `FluidMarkdown(text, streaming = streaming, animateFirst = freshStart)` (così fa la chat di `engine-ai-ui`).
+
+Con `hideChipMarkers = true` e `lightweight = false` un paragrafo rientrato dopo una riga
+vuota rimane nella voce di elenco precedente se la sottovoce che segue ne conferma il livello.
+È il caso delle risposte dell'assistente quando una riga di azioni sparisce. Il paragrafo
+mantiene lo stacco. Senza sottovoce il paragrafo resta autonomo. Due segni allo stesso
+rientro rimangono sullo stesso livello. Conserva perciò il margine iniziale della prima voce
+anche se dopo c'è una riga vuota. Il Markdown ordinario e il modo leggero conservano il
+comportamento precedente.
+
+In un elenco numerato conta il primo numero. Le voci successive avanzano di uno anche
+quando i segni scritti si ripetono. Una riga vuota prima di una voce può essere interna
+all'elenco. Due righe vuote lo terminano e consentono al prossimo elenco di ripartire
+dal proprio numero. Conserva lo stacco anche per la selezione e per la condivisione
+con `FluidMarkdownParser.plainText` e `bullets = true`. Il livello del segno è importante
+anche dopo una sottovoce. Se la madre rimane attiva, la voce che torna al suo margine
+può riprendere la numerazione. Una citazione che esce anche dalla madre termina la lista.
 
 **Cosa sa renderizzare (dal parser e dai suoi test).**
 
@@ -390,6 +406,26 @@ Una risposta che arriva: `FluidMarkdown(text, streaming = streaming, animateFirs
 **Perché tollera lo stream.** Un flusso si ferma ovunque, quindi ogni costrutto aperto e mai chiuso ha **una sola lettura innocua**: un `**` o un `` ` `` senza chiusura resta testo (non si porta dietro il paragrafo), un blocco di codice senza chiusura
 è già un blocco, un'intestazione di tabella senza trattini è un paragrafo.
 
+**R38.** `links = false` toglie le annotazioni degli indirizzi nudi e dei collegamenti Markdown,
+anche nelle celle. Disattiva anche `detection` per impedire che il riconoscimento li riattivi.
+`lightweight = true` lascia le intestazioni, le tabelle e gli asterischi interni alle parole come testo.
+`FluidMarkdownDefaults.preview` prepara una versione in linea misurabile con gli stessi stili e link.
+Le righe orizzontali, i titoli e le parentesi si leggono con scansioni in avanti o dal fondo.
+Le citazioni e le liste profonde usano pile esplicite. Oltre le dodici cornici di una lista le voci
+si presentano allo stesso livello, conservando i confini logici e il codice. Una tabulazione vale
+quattro colonne anche nel separatore dopo il numero. Se un tab oltrepassa il margine comune, le
+colonne residue diventano spazi. I tab interni al codice restano intatti. Prima del segno di
+citazione valgono solo spazio ordinario e tab, come nel lettore dei chip. I marcatori si filtrano prima di
+unire le righe. Un a capo dentro le parentesi impedisce che diventino un chip.
+La ricerca dei segni di enfasi riusa un esito negativo solo nelle posizioni che ha esaminato.
+Un apice nell'etichetta o nell'indirizzo di un link non esclude l'enfasi fra due link.
+Con `lightweight` la colonna si adatta al testo breve. `FluidMarkdownDefaults.exceedsLines` conta
+le righe nelle larghezze dei singoli blocchi e si ferma appena supera il limite.
+Le liste misurano il numero completo alla scala corrente. Se il marcatore si spezza, la voce conta
+il maggiore fra le sue righe e quelle del corpo. I blocchi figli si spostano verso l'interno solo
+finché rimane spazio sufficiente per leggere il codice e azionare la copia. L'indice logico della
+voce e il contenuto del recinto restano indipendenti da questo margine visivo.
+
 **Comportamento del disegno.**
 - **Un solo disegno per il testo che arriva e per quello arrivato.** Con `streaming` i caratteri nuovi arrivano sfocati, uno dopo l'altro (`FluidRevealingText`); quando `streaming` torna falso il nodo è lo stesso: non c'è un secondo renderer che prende il posto del primo, quindi nessun
   salto di misure. `animateFirst` (di serie = `streaming`): anche il primo testo si rivela (risposta appena nata); falso per una risposta vecchia riaperta, già letta. Un testo che non arriva a pezzi (una nota) lascia `streaming = false`: nessuna sfumatura.
@@ -397,15 +433,20 @@ Una risposta che arriva: `FluidMarkdown(text, streaming = streaming, animateFirs
 - **Titoli: due misure di serie**, non sei (`#`/`##` = `titleMedium` semigrassetto, dal `###` `titleSmall`): in una risposta un titolo separa i paragrafi, non costruisce una gerarchia; `## Estate` a 45 sp in mezzo a una chat è un cartello. Una nota o un
   changelog vuole la gerarchia: `style(headings = documentHeadings())` (`titleLarge`, `titleMedium`, `titleSmall`, `bodyLarge` semigrassetto; l'ultima vale anche per i livelli più profondi).
 - **Codice**: etichetta in testa (la lingua o `strings.codeLabel`), tasto «copia» (clipboard, poi «copiato» per 1,6 s), testo monospaziato che **scorre in orizzontale** invece di essere tagliato (`softWrap = false`: una riga tagliata a metà non è codice, è un'immagine di codice).
+  Il tema dà i colori in `FluidMarkdownStyle.syntax` per Kotlin, Java, Python, JavaScript, TypeScript, JSON,
+  HTML, XML, CSS, shell, SQL, C, C++, Go, Rust, Swift, YAML, Markdown e diff. Una lingua sconosciuta
+  o `syntax = null` lascia il codice monocromatico. Durante lo stream si colorano le righe completate.
+  TalkBack presenta un nodo «Blocco di codice Kotlin, 12 righe» (`codeBlockDescription`), con «Copia il
+  codice» e «Leggi riga per riga». La seconda azione rende il testo navigabile e permette di tornare
+  al nodo sintetico. Le etichette dei tasti sono escluse dalla selezione.
   Il tasto «copia» **non compare finché il blocco è aperto e il testo sta arrivando** (copierebbe mezza funzione). Raggio `FluidRadius.Control`.
 - **Tabelle** scorrono in orizzontale: ogni colonna ha almeno 128 dp e la tabella mai meno dello schermo (colonne dividendo lo schermo restavano larghe un pollice con il contenuto nei puntini); intestazione semigrassetto, righe separate da un filo.
 - **Link**: colore `linkColor` sottolineato; con `onLinkClick = null` apre l'indirizzo col gestore di sistema; con la callback il tocco va **solo a lei** (aprirlo è affar tuo).
-- **`selectable`** (di serie no): in una card o in una bolla la selezione si prenderebbe il tocco lungo del contenitore.
+- **`selectable`** (di serie no, spento durante lo stream): in una card o in una bolla la selezione si prenderebbe il tocco lungo del contenitore.
 - **`FluidMarkdownStyle`**: chi vuole il testo su un altro fondo (sopra un cielo di onboarding, dentro una bolla colorata) cambia `textColor` e `mutedColor` e il resto segue. Un'app tradotta passa tutte le `FluidMarkdownStrings`.
 
 **Trappole.**
 - I titoli **non sono `heading()`** per TalkBack (il renderer non lo dichiara): per una navigazione per titoli serve altro.
-- `FluidMarkdownStrings.codeBlockDescription` esiste ma **non è letta da nessuna parte** (dichiarata e mai usata): un blocco di codice non ha ancora la descrizione «Blocco di …»; TalkBack legge il testo e il tasto (`copyDescription`).
 - Cambiare del tutto il `markdown` (un'altra conversazione, un'altra nota) con `streaming = true` anima i blocchi oltre il numero che c'era alla prima composizione (dedotto da `firstCount = remember { blocks.size }`): per un testo nuovo metti il composable dentro `key(id)`.
 - `hideChipMarkers` è **spento di serie**: sono i marcatori dell'assistente. `engine-ai-ui` li accende con `FluidAssistantMarkdownOptions`.
 - Con `hideChipMarkers` un marcatore **dentro il codice resta** (R38, P-60): prima `` `[[apri:Meteo]]` `` perdeva il marcatore perché la pulizia girava sul paragrafo prima della lettura in linea. Un marcatore che contiene uno spezzone di codice non è un marcatore, e un `[[…]]` che non comincia con un tipo conosciuto più i due punti non è mai un marcatore. **Un'app con tipi suoi** (`[[radar]]`, `[[page:voti]]`) li dichiara in `chipTypes` (`FluidMarkdownOptions(hideChipMarkers = true, chipTypes = FluidMarkdownOptions.DefaultChipTypes + setOf("radar"))`, la stessa lista di `AskInput.chipTypes`): un tipo che aggiunge l'app vale con e senza i due punti; un tipo di serie che ripassa resta col suo comportamento (solo con i due punti e un valore non vuoto, salvo `promemoria`); un elenco vuoto spegne tutti i chip. Il lettore dei blocchi riconosce un recinto come `ChipParser` (R38): un recinto di apici non ha altri apici nella riga di apertura (`` ```print(1)``` stampa `` è uno spezzone in linea), e uno sulla riga di una voce d'elenco (`1. ` + tre apici) è della voce, col codice rientrato. `plainText` tiene il codice com'era (il recinto solo con `includeCode = true`).

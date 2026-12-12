@@ -7,6 +7,61 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · P-63, P-43, P-44, P-46, P-66, P-68, P-69 — **Domande, risposte e ragionamento**.
+  - Domanda salvata, in coda e viva con Markdown leggero, vista compatta salvabile, forma e colori a scelta,
+    compresa la coda a fine riga in RTL e la coppia neutra. Vetro sul canvas anche per la bolla.
+  - Selezione a risposta finita con le azioni dell'app, link disattivabili e tipi di chip dell'app anche
+    durante lo stream nelle bolle, nella card e nel pannello. I seguiti rimangono nello slot `below`.
+  - Codice a colori nelle lingue riconosciute, con copia e lettura per riga da TalkBack. Corretti i
+    rientri con tabulazioni e la lettura di titoli, separatori, citazioni profonde e parentesi incomplete.
+  - La frase del lavoro cambia in dissolvenza incrociata. A risposta finita i passi si rileggono al passato.
+    Gli overlay di `FluidScreen` possono registrare il bordo inferiore anche sopra la tastiera.
+  - Restano le firme binarie precedenti e le lambda finali Kotlin della card, delle sue opzioni e del pannello.
+    Gli allegati ereditano il colore della domanda. La vista compatta misura i rientri, esclude dal focus i link
+    tagliati e lascia le domande corte a fine riga. I riassunti crescono in un solo testo.
+  - `fluidAssistantMarkdownOptions` e `AskInput.markdownOptions()` allineano la lettura integrata e lo stream
+    ai tipi effettivi dei chip, compresi i seguiti. Conservati i recinti delle liste profonde e il codice rientrato
+    con tabulazioni. Corretta la scansione ripetuta dell'enfasi aperta. Prove JVM e Robolectric, da verificare sul tablet vetro e gesti.
+  - Il riferimento Kotlin `::FluidAssistantCardOptions` mantiene la firma storica. Le opzioni Markdown
+    dell'overlay si configurano con `FluidAssistantCardOptions.withMarkdown`. La voce integrata attende
+    la chiusura dei marcatori e conta le frasi sul testo ripulito come al salvataggio.
+    Se una voce di elenco contiene solo un chip, la lettura salta il numero e conserva intera
+    la frase successiva anche quando il marcatore arriva in più parti.
+  - Le liste riservano spazio al codice e alla copia. La misura della domanda include il numero
+    alla scala del testo. Conservati i rientri misti del codice e l'enfasi dopo link che contengono apici.
+  - `AiOrchestrator.ask` conserva la risposta originale fino al riconoscimento del codice e nella
+    storia completa. Restano i rientri del codice nelle liste e gli spazi in fondo ai recinti aperti.
+    Anche con spazi Unicode misti prima di un segno letterale di citazione o elenco, il codice
+    in linea rimane visibile, selezionabile e leggibile dalla prima frase.
+  - Il salvataggio conserva il confine fra una voce di elenco e una riga autonoma, anche quando
+    la rimozione di un chip lascia scoperto uno spazio davanti al codice. Gli apici letterali,
+    la copia del codice e la lettura delle frasi successive restano integri.
+  - Quando l'estrazione delle azioni espone un segno di elenco o elimina una sottovoce o una
+    citazione, il codice mantiene il suo significato. Se il rientro chiude un recinto Python,
+    il testo esterno resta fuori dalla copia del blocco e la voce continua a leggerlo.
+    Vale anche per il codice che comincia sulla seconda riga e per più azioni rimosse di seguito.
+    Con `softBreak = "\n"` la copia del codice in linea conserva l'a capo anche in testa a una voce.
+    Un segno rimasto letterale conserva i confini con il paragrafo e il recinto adiacenti.
+    Le sottovoci numerate autentiche mantengono il proprio rientro. Se l'azione rimossa era
+    l'uscita dal recinto, la chiusura esplicita protegge il programma e la prosa successiva.
+    Anche dopo `>-` e `>1.` lo spazio della citazione rimane distinto dal rientro del codice.
+    Se il segno emerge su una continuazione di elenco, la sottovoce numerata e il paragrafo
+    esterno restano autonomi nella selezione, nella copia e nella lettura.
+    Dopo una o più righe di soli comandi, la risposta conserva il confine fra la continuazione,
+    il programma successivo e il codice esterno. Il segno letterale rientrato resta nella voce
+    madre. La sottovoce mantiene il livello visivo e il salvataggio evita uno stacco doppio.
+    Se dopo un comando in una voce sparisce anche una sottovoce o una citazione di
+    soli comandi, il paragrafo seguente resta separato. Il codice su più righe rimane
+    visibile, selezionabile e leggibile anche nella storia compatta. Un numero allo stesso
+    rientro della prima voce conserva il proprio livello anche dopo una riga vuota.
+    Se una citazione di azioni separava due elenchi, il secondo mantiene la propria
+    numerazione nella bolla, negli appunti e nella condivisione. Le schede sorelle
+    restano allineate anche oltre una riga vuota. Per le citazioni consecutive conta
+    il rientro della prima riga del gruppo.
+    Dopo una sottovoce, la rimozione dei comandi rispetta il livello della madre rimasta
+    attiva oppure il nuovo elenco. Un paragrafo rientrato di sola azione fra uno stacco
+    e una figlia conserva un solo stacco utile. Numeri e rientri rimangono coerenti
+    nella bolla, nella selezione e nella storia compatta, anche con una scheda di codice.
 - R38 · P-36a · **Rilascio alla ripresa del saldo**. Se il deposito salva il rilascio durante una ripresa da stato, worker o pulizia e perde la conferma, il primo elenco che lo verifica chiude anche i parziali precedenti e libera il posto del definitivo. Il saldo e il termine della quota restano quelli del tentativo originale.
 - R38 · P-36a · **Ritiro dopo un errore del deposito**. Se il ponte ha verificato il rollback dell'ultimo saldo e l'elenco conferma lo stesso tentativo aperto, `cancelAll()` chiude subito i parziali. Una nuova scrittura richiede una nuova verifica. Quando l'elenco conferma un rilascio già salvato, il ponte chiude i soli riferimenti interessati senza ripetere l'addebito.
 - R38 · P-36a · **Ritiro dei parziali attivi**. Se l'elenco conferma un lavoro attivo e la lettura puntuale fallisce, `cancelAll()` chiude subito i parziali e libera la prenotazione. Il ponte mantiene il ritiro della riga in attesa di conferma e protegge il definitivo quando l'esito dell'ultimo saldo è ancora dubbio.

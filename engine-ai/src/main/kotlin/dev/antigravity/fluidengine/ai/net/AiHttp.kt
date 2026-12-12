@@ -21,6 +21,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+/** Ricontrollo del consenso economico sul dispatcher di invio, dopo ogni sospensione dell'ammissione. */
+internal class HttpStart(val prepare: suspend () -> Unit) : AbstractCoroutineContextElement(Key) {
+  companion object Key : CoroutineContext.Key<HttpStart>
+}
 
 /** Una risposta 2xx gia' letta: il JSON, gli header (minuscoli) e cio' che dicono sui limiti. */
 class AiResponse(
@@ -84,17 +91,39 @@ class AiHttp internal constructor(
     body: ByteArray,
     readTimeoutMillis: Int? = null,
     onResponse: (Int, Map<String, String>) -> Unit,
+  ): AiResponse = postJson(url, headers, body, readTimeoutMillis, onResponse, onErrorBody = {})
+
+  internal suspend fun postJson(
+    url: String,
+    headers: Map<String, String>,
+    body: ByteArray,
+    readTimeoutMillis: Int? = null,
+    onResponse: (Int, Map<String, String>) -> Unit,
+    onErrorBody: (JsonElement?) -> Unit,
   ): AiResponse = withContext(io) {
     val connection = open(url, "POST", headers, streaming = false, readTimeoutOverride = readTimeoutMillis)
     connection.useUntilCancelled {
       writeJson(this, body)
-      readResponse(this, onResponse)
+      readResponse(this, onResponse, onErrorBody)
     }
   }
 
-  suspend fun getJson(url: String, headers: Map<String, String>): AiResponse = withContext(io) {
-    val connection = open(url, "GET", headers, streaming = false)
-    connection.useUntilCancelled { readResponse(this) }
+  suspend fun getJson(url: String, headers: Map<String, String>): AiResponse = getJson(url, headers) { _, _ -> }
+
+  internal suspend fun getJson(
+    url: String,
+    headers: Map<String, String>,
+    onResponse: (Int, Map<String, String>) -> Unit,
+  ): AiResponse = getJson(url, headers, {}, onResponse)
+
+  internal suspend fun getJson(
+    url: String,
+    headers: Map<String, String>,
+    beforeOpen: () -> Unit,
+    onResponse: (Int, Map<String, String>) -> Unit,
+  ): AiResponse = withContext(io) {
+    val connection = open(url, "GET", headers, streaming = false, beforeGet = beforeOpen)
+    connection.useUntilCancelled { readResponse(this, onResponse) }
   }
 
   suspend fun postMultipart(
@@ -117,6 +146,16 @@ class AiHttp internal constructor(
     file: File,
     fileBytes: Long,
     onResponse: (Int, Map<String, String>) -> Unit = { _, _ -> },
+  ): AiResponse = postMultipart(url, headers, parts, file, fileBytes, onErrorBody = {}, onResponse = onResponse)
+
+  internal suspend fun postMultipart(
+    url: String,
+    headers: Map<String, String>,
+    parts: MultipartBody.Parts,
+    file: File,
+    fileBytes: Long,
+    onErrorBody: (JsonElement?) -> Unit,
+    onResponse: (Int, Map<String, String>) -> Unit,
   ): AiResponse = withContext(io) {
     val connection = open(url, "POST", headers, streaming = false)
     connection.useUntilCancelled {
@@ -128,7 +167,7 @@ class AiHttp internal constructor(
         file.inputStream().use { it.copyTo(out) }
         out.write(parts.epilogue)
       }
-      readResponse(this, onResponse)
+      readResponse(this, onResponse, onErrorBody)
     }
   }
 
@@ -168,9 +207,9 @@ class AiHttp internal constructor(
     onResponse: (Int, Map<String, String>) -> Unit,
     onDone: () -> Unit,
   ): Flow<String> = callbackFlow {
-    val connection = open(url, "POST", headers, streaming = true, readTimeoutOverride = chunkTimeoutMillis)
     val reader = launch(io) {
       try {
+        val connection = open(url, "POST", headers, streaming = true, readTimeoutOverride = chunkTimeoutMillis)
         connection.useUntilCancelled {
           writeJson(this, body.toString().toByteArray(Charsets.UTF_8))
           val code = responseCode
@@ -226,14 +265,21 @@ class AiHttp internal constructor(
     }
   }
 
-  private fun open(
+  private suspend fun open(
     url: String,
     method: String,
     headers: Map<String, String>,
     streaming: Boolean,
     readTimeoutOverride: Int? = null,
-  ): HttpURLConnection =
-    openConnection(URL(url)).apply {
+    beforeGet: (() -> Unit)? = null,
+  ): HttpURLConnection {
+    val endpoint = URL(url)
+    if (method == "POST") currentCoroutineContext()[HttpStart]?.prepare?.invoke()
+    if (beforeGet != null) {
+      currentCoroutineContext().ensureActive()
+      beforeGet()
+    }
+    return openConnection(endpoint).apply {
       requestMethod = method
       connectTimeout = connectTimeoutMillis
       readTimeout = readTimeoutOverride?.takeIf { it > 0 } ?: if (streaming) streamChunkTimeoutMillis else readTimeoutMillis
@@ -246,6 +292,7 @@ class AiHttp internal constructor(
       if (streaming) setRequestProperty("Accept-Encoding", "identity")
       headers.forEach { (key, value) -> setRequestProperty(key, value) }
     }
+  }
 
   private fun writeJson(connection: HttpURLConnection, bytes: ByteArray) {
     connection.doOutput = true
@@ -257,12 +304,14 @@ class AiHttp internal constructor(
   private fun readResponse(
     connection: HttpURLConnection,
     onResponse: (Int, Map<String, String>) -> Unit = { _, _ -> },
+    onErrorBody: (JsonElement?) -> Unit = {},
   ): AiResponse {
     val code = connection.responseCode
     val headers = AiErrorMapper.normalize(connection.headerFields)
     onResponse(code, headers)
     if (code !in 200..299) {
       val text = connection.errorStream?.use { it.readUtf8() }.orEmpty()
+      onErrorBody(runCatching { Json.parseToJsonElement(text) }.getOrNull())
       throw AiErrorMapper.map(code, connection.headerFields, text)
     }
     val text = connection.inputStream.use { it.readUtf8() }

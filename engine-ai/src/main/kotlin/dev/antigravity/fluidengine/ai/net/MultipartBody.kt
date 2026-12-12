@@ -19,8 +19,17 @@ object MultipartBody {
     fileName: String,
     fileMime: String,
     boundary: String = "----FluidEngine${System.nanoTime()}",
+  ): Parts = build(fields.toList(), fileFieldName, fileName, fileMime, boundary)
+
+  /** Le granularità dei tempi di Whisper ripetono lo stesso nome sul filo. */
+  internal fun build(
+    fields: List<Pair<String, String>>,
+    fileFieldName: String,
+    fileName: String,
+    fileMime: String,
+    boundary: String = "----FluidEngine${System.nanoTime()}",
   ): Parts {
-    require(fields.none { boundary in it.key || boundary in it.value }) { "boundary presente nei campi" }
+    require(fields.none { boundary in it.first || boundary in it.second }) { "boundary presente nei campi" }
     val prelude = ByteArrayOutputStream()
     fields.forEach { (name, value) ->
       prelude.write(

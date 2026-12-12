@@ -1,0 +1,9 @@
+<resources>
+    <string name="fluid_ai_key_billing">Prima di trascrivere, indica se la chiave ha la fatturazione attiva.</string>
+    <string name="fluid_ai_language_unsupported">Il servizio non può trascrivere nella lingua scelta.</string>
+    <string name="fluid_ai_image_no_model">Nessun modello disponibile può modificare questa foto.</string>
+    <string name="fluid_ai_image_gemini_billing">Per modificare le foto serve una chiave Gemini con la fatturazione attiva.</string>
+    <string name="fluid_ai_image_free_only">Non ci sono modelli gratuiti disponibili per modificare le foto.</string>
+    <string name="fluid_ai_image_refused">Il servizio ha rifiutato la modifica della foto.</string>
+    <string name="fluid_ai_image_no_result">Il servizio non ha restituito immagini.</string>
+</resources>

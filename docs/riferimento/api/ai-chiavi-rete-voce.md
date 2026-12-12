@@ -33,13 +33,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/keys/AiKeyStore.kt`
 
-- `data class KeyState(val present: Boolean, val verifiedAtMillis: Long?)` — Cosa si sa di una chiave senza leggerla: c'e', e quando e' stata verificata l'ultima volta.
+- `data class KeyState(val present: Boolean, val verifiedAtMillis: Long?, val billing: AiKeyBilling = AiKeyBilling.Unknown)` — Cosa si sa di una chiave senza leggerla: c'e', e quando e' stata verificata l'ultima volta.
+  - `fun copy(present: Boolean = this.present, verifiedAtMillis: Long? = this.verifiedAtMillis)`
   - `val verified: Boolean get()`
 - `class AiKeyStore(private val store: DataStore<Preferences>, private val cipher: SecretCipher)` — Le chiavi dei provider IA, cifrate col Keystore e in un file DataStore tutto loro (come `provider_keys`: l'export dei dati puo' escluderlo e basta). La chiave in chiaro non esce mai da un `Flow`: si legge con [key] nel momento in cui serve, e si dimentica.
   - `companion object`
     - `fun open(file: File, cipher: SecretCipher = KeystoreCipher(), scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)): AiKeyStore` — Le chiavi in un file scelto dall'app (3.0.0), che deve finire in `.preferences_pb`: stesso file di prima per chi l'aveva gia' ([AiDataStores.open]), con la corruzione gestita. Una volta sola per file e per processo.
   - `val states: Flow<Map<ProviderId, KeyState>>`
-  - `val anyVerified: Flow<Boolean>` — Vero se almeno un provider ha una chiave verificata: la condizione per accendere l'assistente.
+  - `val anyVerified: Flow<Boolean>` — Comprende anche le chiavi per la sola voce. Per la chat usare la selezione della fabbrica.
   - `suspend fun currentStates(): Map<ProviderId, KeyState>`
   - `suspend fun key(provider: ProviderId): String?` — La chiave in chiaro, adesso. Null se manca o se il Keystore non la legge piu' (e allora la toglie), e null anche se il Keystore non risponde adesso (e allora la lascia: si riprova alla prossima richiesta).
   - `suspend fun set(provider: ProviderId, key: String?)` — Salva (cifrata) o rimuove; una chiave nuova parte non verificata. R38 · P-31c: salva anche l'**impronta** della chiave ([fingerprint]); una chiave **diversa** (o tolta) riparte da [AiKeyBilling.Unknown] (V3-10), la stessa chiave salvata di nuovo tiene la risposta dell'utente. Il confronto e' fra impronte: niente Keystore, quindi niente errori se non risponde.
@@ -59,7 +60,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class ModelCatalogStore(private val directory: File)` — I cataloghi dei modelli su disco (`cacheDir/ai/models-<provider>.json`) e in memoria: la pagina delle impostazioni li mostra subito, e li rinfresca alla verifica, alla richiesta, e al massimo una volta al giorno. Codifica a mano con JsonElement, come tutto il resto.
   - `val catalogues: StateFlow<Map<ProviderId, ModelCatalogue>>`
   - `suspend fun load(provider: ProviderId): ModelCatalogue?`
-  - `suspend fun save(provider: ProviderId, catalogue: ModelCatalogue)`
+  - `suspend fun save(provider: ProviderId, catalogue: ModelCatalogue): Unit`
   - `companion object`
     - `fun encode(catalogue: ModelCatalogue): JsonElement`
     - `fun decode(json: JsonElement): ModelCatalogue?`
@@ -91,13 +92,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun plan(provider: ProviderId, catalogue: ModelCatalogue?, choice: AiModelStyleChoice): AiModelPlan` — Il piano di [choice] (lo stile e le due domande) su [provider], dal suo catalogo.
   - `fun current(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): AiModelStyle?` — Lo stile che i modelli salvati di [provider] seguono ancora: prima quello scelto, poi gli altri; null = «Su misura» (la persona ha cambiato un compito a mano, o il catalogo e' cambiato). Contano la chat e le domande difficili: «dietro le quinte» ha il suo «Automatico».
   - `fun matches(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?, choice: AiModelStyleChoice): Boolean` — I modelli salvati di [provider] sono quelli del piano di [choice].
-  - `fun routerIsAutomatic(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): Boolean` — «Dietro le quinte» e' sull'automatico: il modello del router e' quello che sceglierebbe l'engine.
+  - `fun automaticRouter(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): String?` — Destinazione della scelta Automatica, anche con una chat personalizzata.
+  - `fun routerIsAutomatic(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): Boolean` — Per Gemini conta la provenienza della scelta, anche quando il modello manuale coincide con l'automatico.
   - `fun recommended(provider: ProviderId, catalogue: ModelCatalogue?, tier: ModelTier, choice: AiModelStyleChoice, limit: Int = 3): List<ModelInfo>` — Fino a tre modelli consigliati per un compito ([tier]) su [provider], in ordine: quelli che gli stili scelgono per quel compito, poi i migliori del catalogo. Per il foglio «Per conversare», «Per le domande difficili».
 - `object AiFreeOnly` — «Solo modelli gratuiti» quando si costruisce la richiesta (R6-C2, review R6 W2 Sol 1). L'interruttore promette «Niente costi», e scegliere fra i gratuiti nel piano non bastava: una chat, un modello delle domande difficili, uno «dietro le quinte» o una riserva a pagamento **salvati prima** restavano nella richiesta, e le riserve OpenRouter le prova da solo quando il gratuito e' al limite.
   - `data class Models @JvmOverloads constructor(val chat: String?, val deep: String?, val router: String?, val fallbacks: List<String>, val stt: String? = null)` — I modelli di una richiesta su OpenRouter con l'interruttore acceso; [chat] null = nessun gratuito utilizzabile.
     - `fun copy(chat: String? = this.chat, deep: String? = this.deep, router: String? = this.router, fallbacks: List<String> = this.fallbacks): Models` — **DEPRECATO: Retained for binary compatibility**
   - `fun applies(settings: AiSettings, provider: ProviderId): Boolean` — L'interruttore vale per [provider]: e' acceso, e il servizio ha modelli a pagamento accanto ai gratuiti.
   - `fun isFree(model: String, catalogue: ModelCatalogue?): Boolean` — [model] non costa: lo dice il nome (`:free`, il router dei gratuiti) o il catalogo (prezzi a zero).
+  - `fun isFreeImage(model: String, catalogue: ModelCatalogue?): Boolean` — Una modifica richiede il listino completo. Il solo suffisso :free non basta.
   - `fun countsAsPaid(provider: ProviderId, billing: AiKeyBilling): Boolean?` — R38 · P-31c · **La regola sola** dello stato delle chiavi: una chiave Gemini o Groq conta a pagamento ([AiKeyBilling.Billing] e, per H5, [AiKeyBilling.BillingAssumed]), e' gratuita ([AiKeyBilling.Free]), o non si sa ([AiKeyBilling.Unknown]: null). Su OpenRouter null: il prezzo e' del modello.
   - `fun cost(provider: ProviderId, billing: AiKeyBilling, use: AiKeyUse, modelFree: Boolean? = null): AiKeyCost` — R38 · P-31c · Cosa costa [use] con una chiave di [provider] nello stato [billing] (la tabella di P-31c):
   - `fun admits(settings: AiSettings, provider: ProviderId, billing: AiKeyBilling, use: AiKeyUse, modelFree: Boolean? = null): Boolean` — R38 · P-31c · [use] con questa chiave si puo' fare adesso? Con «Solo modelli gratuiti» acceso ([AiModelStyleChoice.freeOnly]) passano il gratuito e la domanda della prima volta ([AiKeyCost.Ask]: la risposta decide prima di spendere); una chiave che conta a pagamento no (PampAI usa altri servizi gratuiti, H5). Spento passa tutto tranne [AiKeyCost.Unavailable].
@@ -114,6 +117,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val GEMINI_CHAT`
   - `const val GEMINI_STT`
   - `const val GEMINI_CLASSIFIER`
+  - `val GEMINI_FREE_IMAGES: Set<String>` — Aggiungere solo modelli con uscita immagine confermata gratuita.
+  - `const val MISTRAL_STT`
   - `const val OPENROUTER_STT`
   - `const val OPENROUTER_CHAT_FALLBACK` — Se nessun modello gratuito con tool esiste nel catalogo: un flash a pagamento, con avviso. Mai con «Solo modelli gratuiti» acceso (R6-C2): ne' nel piano dello stile ne' nella richiesta ([AiFreeOnly]).
   - `const val OPENROUTER_FREE_ROUTER` — Il router dei modelli gratuiti di OpenRouter («Free Models Router», 4.0, F9.10j): un id del catalogo come gli altri, ma a ogni richiesta OpenRouter sceglie a caso un gratuito che regge quello che la richiesta chiede (strumenti, immagini, JSON strutturato). La risposta dice quale nel suo `model`: l'engine lo scrive in `ModelUse.model` e in `AiUsageEvent.servedModel`.
@@ -126,14 +131,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun chatModel(provider: ProviderId): String?`
   - `fun sttModel(provider: ProviderId): String`
   - `fun classifierModel(provider: ProviderId): String?`
-- `data class AiSettings(val enabled: Boolean = false, val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.defaultOrder, val chatModels: Map<ProviderId, String> = emptyMap(), val sttModels: Map<ProviderId, String> = emptyMap(), val classifierModels: Map<ProviderId, String> = emptyMap(), val deepModels: Map<ProviderId, String> = emptyMap(), val openRouterFallbacks: List<String> = emptyList(), val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, val thinking: ThinkingLevel = ThinkingLevel.MEDIUM, val speakReplies: Boolean = false, val actionsEnabled: Boolean = false, val consentAcceptedAtMillis: Long? = null, val modelsRefreshedAt: Map<ProviderId, Long> = emptyMap(), val enabledChosen: Boolean = false, val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE, val modelStyle: AiModelStyleChoice = AiModelStyleChoice())` — Le impostazioni dell'assistente, gia' risolte coi default: chi le legge non ragiona sui null.
+- `data class AiSettings internal constructor(val enabled: Boolean = false, val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.transcriptionOrder, val chatModels: Map<ProviderId, String> = emptyMap(), val sttModels: Map<ProviderId, String> = emptyMap(), val classifierModels: Map<ProviderId, String> = emptyMap(), val deepModels: Map<ProviderId, String> = emptyMap(), val openRouterFallbacks: List<String> = emptyList(), val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, val thinking: ThinkingLevel = ThinkingLevel.MEDIUM, val speakReplies: Boolean = false, val actionsEnabled: Boolean = false, val consentAcceptedAtMillis: Long? = null, val modelsRefreshedAt: Map<ProviderId, Long> = emptyMap(), val enabledChosen: Boolean = false, val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE, val modelStyle: AiModelStyleChoice = AiModelStyleChoice(), val geminiRouterAutomatic: Boolean? = null)` — Le impostazioni dell'assistente, gia' risolte coi default: chi le legge non ragiona sui null.
+  - `fun copy(enabled: Boolean = this.enabled, chatOrder: List<ProviderId> = this.chatOrder, sttOrder: List<ProviderId> = this.sttOrder, chatModels: Map<ProviderId, String> = this.chatModels, sttModels: Map<ProviderId, String> = this.sttModels, classifierModels: Map<ProviderId, String> = this.classifierModels, deepModels: Map<ProviderId, String> = this.deepModels, openRouterFallbacks: List<String> = this.openRouterFallbacks, openRouterDataPolicy: OpenRouterDataPolicy = this.openRouterDataPolicy, thinking: ThinkingLevel = this.thinking, speakReplies: Boolean = this.speakReplies, actionsEnabled: Boolean = this.actionsEnabled, consentAcceptedAtMillis: Long? = this.consentAcceptedAtMillis, modelsRefreshedAt: Map<ProviderId, Long> = this.modelsRefreshedAt, enabledChosen: Boolean = this.enabledChosen, openRouterRouting: OpenRouterRouting = this.openRouterRouting, modelStyle: AiModelStyleChoice = this.modelStyle): AiSettings` — La copia storica conserva la provenienza finché l'ospite mantiene le stesse scelte del router.
   - `fun chatModel(provider: ProviderId): String?`
   - `fun sttModel(provider: ProviderId): String`
   - `fun classifierModel(provider: ProviderId): String?`
   - `fun deepModel(provider: ProviderId): String?`
   - `fun model(provider: ProviderId, tier: ModelTier): String?` — Il modello scelto per un livello, o null se e' la chat a fare anche quello.
   - `val consentAccepted: Boolean get()`
-- `data class AiSettingsDefaults(val enabled: Boolean = false, val actionsEnabled: Boolean = false, val speakReplies: Boolean = false, val thinking: ThinkingLevel = ThinkingLevel.MEDIUM, val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.defaultOrder, val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE)` — I valori che le impostazioni hanno finche' l'utente non sceglie (3.0.0). Ogni app aveva i suoi ("azioni nell'app accese: mostra subito, agisci con conferma"; "a OpenRouter sempre `deny`") e, dato che l'engine risolveva "mai scelto" in un altro modo, li imponeva riscrivendo il file con una migrazione.
+- `data class AiSettingsDefaults(val enabled: Boolean = false, val actionsEnabled: Boolean = false, val speakReplies: Boolean = false, val thinking: ThinkingLevel = ThinkingLevel.MEDIUM, val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.transcriptionOrder, val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE)` — I valori che le impostazioni hanno finche' l'utente non sceglie (3.0.0). Ogni app aveva i suoi ("azioni nell'app accese: mostra subito, agisci con conferma"; "a OpenRouter sempre `deny`") e, dato che l'engine risolveva "mai scelto" in un altro modo, li imponeva riscrivendo il file con una migrazione.
 - `class AiSettingsStore(private val store: DataStore<Preferences>, private val defaults: AiSettingsDefaults = AiSettingsDefaults())` — Le preferenze dell'assistente, tutte in un file DataStore `ai`. Le chiavi stanno altrove ([AiKeyStore]): qui non c'e' nulla di segreto, e l'export dei dati puo' includerlo.
   - `val settings: Flow<AiSettings>`
   - `suspend fun current(): AiSettings`
@@ -267,9 +273,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/speech/Transcriber.kt`
 
-- `data class Transcription(val text: String, val provider: ProviderId, val model: String)` — Chi ha trascritto e cosa.
-- `class Transcriber(private val providers: suspend () -> List<ReadyProvider>)` — La trascrizione segue l'ordine dei provider scelto per la voce: il primo con chiave prova, i successivi sono riserva su 429, 5xx e rete. La lingua e' quella dell'app (it/en), forzata: piu' precisa dell'auto-rilevamento sulle frasi corte.
-  - `suspend fun transcribe(audio: File, language: String, hint: String?): Transcription`
+- `data class Transcription(val text: String, val provider: ProviderId, val model: String, val transcript: Transcript? = null)` — Chi ha trascritto e cosa.
+  - `fun copy(text: String = this.text, provider: ProviderId = this.provider, model: String = this.model): Transcription`
+- `class Transcriber(private val providers: suspend () -> List<ReadyProvider>)` — La trascrizione segue l'ordine dei provider scelto per la voce: il primo con chiave prova, i successivi sono riserva. Un diniego, una chiave o una lingua rifiutata e un pezzo troppo grande fermano il giro. La lingua nulla lascia il rilevamento al servizio.
+  - `suspend fun transcribe(audio: File, language: String?, hint: String?): Transcription` — Firma storica. La riserva è ammessa solo per la dettatura.
+  - `suspend fun dictate(audio: File, language: String?, hint: String?, timestamps: TranscriptionTiming = TranscriptionTiming.NONE, mime: String = "audio/wav"): Transcription`
+  - `suspend fun transcribe(audio: File, language: String?, hint: String?, timestamps: TranscriptionTiming = TranscriptionTiming.NONE, mime: String = "audio/wav"): Transcription` — Il percorso esteso è per un pezzo, anche con NONE. Un altro invio richiede una nuova scelta dell'ospite.
   - `companion object`
     - `const val HINT_MAX_CHARS` — Il prompt di Whisper vale al massimo 224 token: 800 caratteri ci stanno.
     - `const val MAX_HINT_WORDS` — Quanti nomi propri si danno a Whisper, di serie (3.0.0: e' un parametro di [hint]; FluidWeather ne dava 12).

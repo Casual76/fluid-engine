@@ -84,7 +84,7 @@ data class FluidAiSettingsState(
   val verified: Set<ProviderId> get() = keys.filterValues { it.verified }.keys
 
   /** L'interruttore e' acceso davvero: l'utente lo ha acceso, c'e' una chiave buona, e nessuno lo ha sospeso. */
-  val enabled: Boolean get() = settings.enabled && verified.isNotEmpty() && locked == null
+  val enabled: Boolean get() = settings.enabled && chatServices.isNotEmpty() && locked == null
 }
 
 /**
@@ -104,6 +104,7 @@ class FluidAiSettingsActions(
   val setEnabled: (Boolean) -> Unit,
   val setChatOrder: (List<ProviderId>) -> Unit = {},
   val setSttOrder: (List<ProviderId>) -> Unit = {},
+  /** Per il router Gemini «Automatico» passa una stringa vuota, che AiSettingsStore.setModel tratta come reset. */
   val setModel: (ProviderId, ModelTier, String) -> Unit = { _, _, _ -> },
   val setSttModel: (ProviderId, String) -> Unit = { _, _ -> },
   val setOpenRouterFallbacks: (List<String>) -> Unit = {},
@@ -173,7 +174,7 @@ internal fun fluidAiOrderDetail(strings: FluidAiSettingsStrings, failoverSwitch:
 
 /** I modelli si mostrano con almeno una chiave verificata, e solo se l'app non li ha spenti. */
 internal fun fluidAiShowsModels(state: FluidAiSettingsState, options: FluidAiSettingsOptions): Boolean =
-  options.models && state.verified.isNotEmpty()
+  options.models && (fluidAiPrimaryService(state) != null || (options.transcription && state.voiceProvider() != null))
 
 /**
  * Dove l'app aggiunge le sue voci fra quelle dell'engine: PampAI la voce, i permessi, le azioni
@@ -232,6 +233,7 @@ fun LazyListScope.fluidAiSettingsSection(
   parts: Set<FluidAiSettingsPart> = FluidAiSettingsPart.entries.toSet(),
 ) {
   val verified = state.verified
+  val chat = state.chatServices
 
   slots.beforeKeys?.invoke(this)
 
@@ -240,14 +242,14 @@ fun LazyListScope.fluidAiSettingsSection(
       FluidListRow(
         title = strings.enabledTitle,
         subtitle = state.locked?.reason ?: when {
-          verified.isEmpty() -> strings.enabledNeedsKey
+          chat.isEmpty() -> strings.enabledNeedsKey
           state.settings.enabled -> strings.enabledOn
           else -> strings.enabledOff
         },
         badge = {
           FluidSwitch(
             checked = state.enabled,
-            enabled = verified.isNotEmpty() && state.locked == null,
+            enabled = chat.isNotEmpty() && state.locked == null,
             onCheckedChange = { on ->
               if (on && options.requireConsent && !state.settings.consentAccepted) actions.onRequestConsent() else actions.setEnabled(on)
             },
@@ -261,7 +263,7 @@ fun LazyListScope.fluidAiSettingsSection(
     item(key = "$keyPrefix-keys-header") { FluidSectionHeader(title = strings.keysTitle, detail = strings.keysDetail) }
     item(key = "$keyPrefix-keys") {
       FluidListGroup(glass = glass) {
-        ProviderId.entries.forEachIndexed { index, provider ->
+        ProviderId.entries.filter { options.transcription || it != ProviderId.MISTRAL }.forEachIndexed { index, provider ->
           if (index > 0) FluidListDivider()
           FluidAiKeySetup(
             provider = provider,
@@ -296,13 +298,13 @@ fun LazyListScope.fluidAiSettingsSection(
   }
   slots.afterKeys?.invoke(this)
 
-  if (FluidAiSettingsPart.Order in parts && verified.size > 1) {
+  if (FluidAiSettingsPart.Order in parts && (chat.size > 1 || (options.transcription && verified.size > 1))) {
     item(key = "$keyPrefix-order-header") { FluidSectionHeader(title = strings.orderTitle, detail = fluidAiOrderDetail(strings, hasFailoverSwitch(state, actions))) }
-    item(key = "$keyPrefix-order-chat") {
+    if (chat.size > 1) item(key = "$keyPrefix-order-chat") {
       FluidOrderLabel(strings.orderChat)
       FluidProviderOrderList(
         order = state.settings.chatOrder,
-        available = verified,
+        available = chat,
         onReorder = actions.setChatOrder,
         strings = strings,
         glass = glass,
@@ -326,7 +328,10 @@ fun LazyListScope.fluidAiSettingsSection(
 
   if (FluidAiSettingsPart.Models in parts && fluidAiShowsModels(state, options)) {
     // F9.12: lo stile di Aria in cima, i compiti sotto, dietro le quinte in «Avanzate» (FluidAiModelStyle.kt).
-    item(key = "$keyPrefix-models-header") { FluidSectionHeader(title = strings.styleTitle, detail = strings.styleDetail) }
+    item(key = "$keyPrefix-models-header") {
+      if (chat.isEmpty()) FluidSectionHeader(title = strings.taskStt)
+      else FluidSectionHeader(title = strings.styleTitle, detail = strings.styleDetail)
+    }
     item(key = "$keyPrefix-models") { FluidAiModelStyleSection(state, actions, strings, options, glass, slots.tasks) }
   }
 

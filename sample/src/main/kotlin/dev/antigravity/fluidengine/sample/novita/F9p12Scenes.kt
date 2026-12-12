@@ -169,7 +169,11 @@ internal object F9p12Data {
   fun withModel(settings: AiSettings, provider: ProviderId, tier: ModelTier, id: String): AiSettings = when (tier) {
     ModelTier.CHAT -> settings.copy(chatModels = settings.chatModels + (provider to id))
     ModelTier.DEEP -> settings.copy(deepModels = settings.deepModels + (provider to id))
-    ModelTier.ROUTER -> settings.copy(classifierModels = settings.classifierModels + (provider to id))
+    ModelTier.ROUTER -> {
+      val models = settings.classifierModels
+      // «Automatico» rimuove la scelta come nel deposito delle impostazioni.
+      settings.copy(classifierModels = if (provider == ProviderId.GEMINI && id.isEmpty()) models - provider else models + (provider to id))
+    }
   }
 
   /** Lo stato della sezione: le tre chiavi, i cataloghi, la quota di oggi di Groq (12 di 1.000) e dei gratuiti (8 di 50). */

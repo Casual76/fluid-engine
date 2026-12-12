@@ -81,10 +81,10 @@ LazyColumn {
    secondo `settings.enabled`. L'interruttore e' **acceso davvero** solo se `FluidAiSettingsState.enabled`: l'utente l'ha acceso **e** c'e' una chiave
    verificata **e** nessuno lo ha sospeso; e' **disabilitato** senza chiavi verificate o con `locked`. Con `requireConsent` e consenso mancante
    (`!settings.consentAccepted`) l'accensione chiama `onRequestConsent()` **al posto di** `setEnabled(true)`: l'app apre il suo consenso e poi chiama `setEnabled`.
-3. **Chiavi**: una `FluidAiKeySetup` per ogni `ProviderId`. Sotto OpenRouter, se ha una chiave (`present`): i dettagli (crediti, modello, gratuiti di oggi) e la riga
+3. **Chiavi**: una `FluidAiKeySetup` per ogni `ProviderId`. Mistral compare solo con la trascrizione attiva e non abilita la chat. Sotto OpenRouter, se ha una chiave (`present`): i dettagli (crediti, modello, gratuiti di oggi) e la riga
    della politica dei dati (`dataPolicy`).
 4. `slots.afterKeys`
-5. **Ordine dei servizi**: solo con **piu' di un** servizio verificato. Chat sempre; trascrizione se `transcription`. La frase sotto il titolo cambia senza
+5. **Ordine dei servizi**: l'ordine della chat compare con almeno due servizi di chat. Quello vocale richiede `transcription` e più chiavi verificate. La frase sotto il titolo cambia senza
    riserva automatica (vedi sotto).
 6. **Modelli** (dalla 4.0, F9.12: «I modelli di Aria», sotto): se `options.models` **e** almeno un servizio verificato; lo **stile** in cima, in
    righe con la spunta (Svelta, Equilibrata, Accurata, e «Su misura» solo quando serve; R6-C2b), poi «Solo modelli gratuiti» e «Mando spesso foto e
@@ -92,6 +92,11 @@ LazyColumn {
    tutti i compiti (con le righe dell'app in `slots.tasks`); «Dietro le quinte» e «Aggiorna il catalogo» in **Avanzate**; «Rifai la scelta guidata».
    I fogli sono dichiarati **sempre** (mai dentro un `let`). Il foglio aperto si salva, e dentro il catalogo di OpenRouter la
    ricerca e i filtri (R5): dopo una rotazione il foglio torna aperto con la ricerca scritta; cosi' anche la scelta guidata a meta'.
+   Con la sola chiave Mistral si vedono filtro, dettatura e aggiornamento del catalogo, senza abilitare la chat.
+   Il selettore e la fabbrica usano `TranscriptionModels` con `KeyState.billing`. Mostrare lo stato proveniente da
+   `AiKeyStore.states`. Se non si passa la fatturazione, il valore è `Unknown`. Il testo distingue gratuito,
+   a pagamento, prezzo ignoto, fatturazione da verificare e indisponibilità nelle due lingue. La stima del costo
+   di una domanda riguarda solo la chat.
 7. `slots.afterModels` (resta anche con `models = false`)
 8. **Preferenze**: ragionamento, lettura delle risposte, azioni, riserva automatica, microfono; l'intestazione compare se almeno una e' attiva.
 9. `slots.afterPreferences`
@@ -191,7 +196,7 @@ FluidAiKeySetup(provider = ProviderId.GROQ, state = keyState, saveAndVerify = ac
 - **Avviso prima del giro di rete**: la chiave di un altro servizio incollata nel campo sbagliato e' l'errore piu' comune, e «il servizio l'ha rifiutata» non dice perche'.
   `FluidKeyShape.check(provider, raw)` ritorna `FluidKeyCheck`: `Empty`, `Looks`, `WrongProvider(actual)`, `UnexpectedShape(expectedPrefix)`, `TooShort` (sotto
   `MinLength` = 20). `isWarning` e' vero per tutti tranne `Empty` e `Looks`. **Non e' una validazione**: un prefisso che cambia domani non deve impedire a nessuno di
-  incollare una chiave buona. Prefissi: Groq `gsk_`, Gemini `AIza`, OpenRouter `sk-or-`. L'avviso sta sotto il campo **finche' non c'e' un esito vero**; dopo parla il servizio.
+  incollare una chiave buona. Prefissi: Groq `gsk_`, Gemini `AIza`, OpenRouter `sk-or-`. Mistral non ha un prefisso fisso, quindi non entra nel riconoscimento automatico. L'avviso sta sotto il campo **finche' non c'e' un esito vero**; dopo parla il servizio.
 - L'esito: `VerifyResult.Ok` -> «Chiave valida: N modelli di chat, M di trascrizione» (+ il modello scelto, gratuito o no) e aptica `Confirm`; `Invalid` ->
   «rifiutata» in rosso, `Error`; `Failed` -> `keyFailed` col messaggio. **Tutto dentro un solo try**: qui si tocca il Keystore, il disco e la rete, e un errore qualsiasi deve
   dire cos'e' andato storto, non far cadere l'app (la cancellazione della coroutine passa).
@@ -239,7 +244,7 @@ livello» di prima (15 righe con tre chiavi, coi codici dei modelli).
   `OPENROUTER_DEEP_PREFERRED`), ragionamento alto.
 - **«Solo modelli gratuiti»** (`freeOnly`, acceso di serie): su OpenRouter solo i `:free` e il router dei gratuiti, **anche nella richiesta** (R6-C2: la
   chat, il profondo, il router e le riserve salvate prima; senza un gratuito la domanda finisce come al tetto del giorno, mai a pagamento; vedi
-  [ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)). Groq e Gemini non cambiano (gratis fino al tetto della chiave). **«Mando spesso foto e documenti»** (`mediaOften`): il modello delle domande difficili deve vedere le immagini.
+  [ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)). Per la chat Groq e Gemini non cambiano. Per [trascrizioni e foto](ai-provider.md) conta anche lo stato della chiave. **«Mando spesso foto e documenti»** (`mediaOften`): il modello delle domande difficili deve vedere le immagini.
 - **«Su misura»**: `AiModelStyles.current` torna `null` quando chat e domande difficili del servizio non sono il piano di nessuno stile (un modello scelto a
   mano). La sua riga compare solo in quel caso, scelta e senza tocco: si esce toccando uno stile.
 
@@ -263,6 +268,21 @@ documenti» il profondo (un compito solo), «Dettatura» la trascrizione (del pr
 tre consigliati (`AiModelStyles.recommended`, con le etichette di `FluidModelWords.traits` e il costo), poi «Tutti i modelli» (gli elenchi di sempre,
 `FluidOpenRouterList`, `FluidSimpleModelList`). Un modello scelto a mano segna la scelta (`saveModelStyle(choice.copy(chosenAtMillis = …))`).
 
+Per Gemini il foglio mostra la destinazione di «Automatico» calcolata da
+`AiModelStyles.automaticRouter` con la chat corrente. Un ripiego salvato dal motore conserva
+la spunta automatica. «Scelto da te» richiede una scelta manuale registrata, anche se coincide
+con il ripiego. Per un ID storico di origine sconosciuta compare solo il nome del modello.
+Chi implementa `FluidAiSettingsActions.setModel` deve gestire `(GEMINI, ROUTER, "")` come
+ritorno ad «Automatico». Basta inoltrare i tre valori a `AiSettingsStore.setModel`, che elimina
+la preferenza e la sua provenienza. Non usare la stringa vuota come ID per l'invio.
+Un adattatore in memoria, come quello della galleria F9.12, usa
+`settings.copy(classifierModels = settings.classifierModels - ProviderId.GEMINI)` per il reset.
+Senza voce salvata il router torna automatico, anche ripetendo l'operazione. Passando a `copy`
+una mappa nuova con un ID salvato si ottiene invece un'origine sconosciuta. La UI mostra il
+nome del modello senza attribuirne la scelta. Per conservare la provenienza di una scelta esplicita
+fra le letture usare il setter del deposito. `R38P8RouterOriginUiTest` e `R38P8SampleRouterTest`
+verificano i due percorsi in italiano e inglese.
+
 **I fogli dei modelli** (R6-C2, review R6 W2 Opus 1): il servizio, i compiti e la scelta guidata stanno in `FluidSheetScaffold`, coi margini dei fogli
 (20 dp), lo spazio della barra di sistema (gesti o tre tasti) e il corpo che scorre; la spunta delle righe ha un posto fisso (`FluidCheckSlot`), cosi'
 le etichette stanno in colonna. In «Tutti i modelli» il corpo non scorre: la lista prende l'altezza che resta nel foglio (`FluidOpenRouterList(fillHeight
@@ -281,6 +301,13 @@ apre «Rifai la scelta guidata» in un foglio. **In un foglio dal basso si passa
 due tasti fermi in fondo e interi anche col testo al 130%; il foglio del portale consegna il pannello e basta. I due interruttori sono nello stesso ordine
 delle impostazioni: prima «Solo modelli gratuiti», poi «Mando spesso foto e documenti».
 
+R38 · Nel foglio delle impostazioni la dettatura viene risolta di nuovo con la scelta provvisoria prima della
+conferma. Cambiare il filtro può cambiare anche il servizio, il modello e il prezzo della voce. Se manca la
+dichiarazione della chiave il riepilogo chiede di controllarla. Le risorse della riga seguono `LocalFluidLanguage`
+anche se il contesto Android è in un'altra lingua. Alla sezione di lista passare
+`strings = FluidAiSettingsStrings.of(fluidLanguage())` dalla composizione. Nella guida autonoma il parametro
+`dictation` è una frase fissa. Si omette se cambia il filtro, perché mancano le chiavi e i cataloghi degli altri servizi.
+
 **Non cosi'**: non mostrare i codici dei modelli nelle righe (stanno nel catalogo completo); non aprire la scelta guidata con un pop-up all'avvio (la prima
 volta e' un passo del percorso, poi c'e' il consiglio in chat, una volta).
 
@@ -291,17 +318,31 @@ chiude); per OpenRouter (`FluidOpenRouterList`) ricerca, filtri, sezioni **Consi
 primario fallisce. Qui c'e' solo il disegno: le regole sono di `FluidModelPicker` (pure, provate).
 
 ```kotlin
-var request by remember { mutableStateOf<FluidModelPickRequest?>(null) }   // (provider, tier?, stt)
+var request by remember { mutableStateOf<FluidModelPickRequest?>(null) }
+val resolved = catalogues.mapValues { (id, catalog) ->
+  val billing = keys[id]?.billing ?: AiKeyBilling.Unknown
+  catalog.copy(stt = TranscriptionModels.selectable(id, settings, billing, catalog))
+}
 FluidModelPickerPortal(
-  request = request, catalogues = catalogues,
-  selectedModel = { r -> if (r.stt) settings.sttModel(r.provider) else r.tier?.let { settings.model(r.provider, it) } },
+  request = request, catalogues = resolved,
+  selectedModel = { r ->
+    if (r.stt) {
+      val billing = keys[r.provider]?.billing ?: AiKeyBilling.Unknown
+      TranscriptionModels.select(r.provider, settings, billing, catalogues[r.provider])
+    } else r.tier?.let { settings.model(r.provider, it) }
+  },
   fallbacks = settings.openRouterFallbacks,
   onSelect = { r, id -> /* salva */ }, onFallbacks = { /* salva */ },
   onDismiss = { request = null },
 )
 ```
 
-(Di solito non lo chiami tu: lo fa `fluidAiSettingsSection`.)
+Il portale generico usa gli elenchi passati dall'app. Prendere `keys` da `AiKeyStore.states` e limitare i
+servizi alle chiavi verificate. Per mostrare il servizio effettivo prendere il primo di
+`factory.ordered(ProviderFactory.Kind.STT)`, che a filtro attivo dà precedenza ai gratuiti confermati.
+`TranscriptionModels.select` può restituire un modello in attesa di dichiarazione. In questo caso controllare
+`TranscriptionModels.cost` e mostrare la domanda di fatturazione prima della spesa. Per le righe selezionabili
+passare la lista filtrata come nell'esempio. La sezione `fluidAiSettingsSection` effettua già questa risoluzione.
 
 **Comportamento.**
 

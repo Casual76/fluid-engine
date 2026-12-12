@@ -1,0 +1,1 @@
+{"v":1,"sttPricingChecked":true,"chat":[],"stt":[{"id":"whisper-large-v3","name":"whisper-large-v3","kind":"STT","tools":true,"reasoning":false,"audio":false,"vision":false,"visionVerified":false,"docs":false,"free":false}]}

@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.antigravity.fluidengine.ai.provider.ModelCatalog
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
 import dev.antigravity.fluidengine.ai.provider.ModelInfo
 import dev.antigravity.fluidengine.ai.provider.ModelTier
@@ -12,6 +13,7 @@ import dev.antigravity.fluidengine.ai.provider.OpenRouterCatalog
 import dev.antigravity.fluidengine.ai.provider.ProviderCapabilities
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.TierDefaults
+import dev.antigravity.fluidengine.ai.provider.catalogId
 
 /**
  * Lo stile di Aria (4.0, F9.12; scelta di Alessio del 29/11, strada B): **decide i modelli di tutti i compiti** di un servizio,
@@ -154,6 +156,7 @@ object AiModelStyles {
       AiModelStyle.BALANCED -> balancedChat to balancedDeep
       AiModelStyle.FAST -> {
         val fast = when (provider) {
+          ProviderId.MISTRAL -> null
           ProviderId.GROQ -> AiDefaults.GROQ_CLASSIFIER.takeIf { has(it) && ids != null }
           ProviderId.GEMINI -> ids?.let { AiDefaults.latestGemini(it, "flash-lite") }
           ProviderId.OPENROUTER -> OPENROUTER_FAST.takeIf { has(it) && ids != null }
@@ -162,6 +165,7 @@ object AiModelStyles {
       }
       AiModelStyle.ACCURATE -> {
         val best = when (provider) {
+          ProviderId.MISTRAL -> null
           ProviderId.GROQ -> GROQ_ACCURATE.takeIf { has(it) && ids != null } ?: balancedDeep
           ProviderId.GEMINI -> ids?.let { AiDefaults.latestGemini(it, "pro") } ?: balancedDeep
           ProviderId.OPENROUTER -> AiDefaults.OPENROUTER_DEEP_PREFERRED.firstOrNull { has(it) && ids != null }
@@ -172,7 +176,7 @@ object AiModelStyles {
       }
     }
     val seeing = if (choice.mediaOften && usable != null) seeingDeep(provider, usable, deep ?: chat) else deep
-    return AiModelPlan(chat, seeing ?: chat, balancedRouter(provider, catalogue), thinking(choice.style))
+    return AiModelPlan(chat, seeing ?: chat, balancedRouter(provider, catalogue, chat), thinking(choice.style))
   }
 
   /**
@@ -189,13 +193,20 @@ object AiModelStyles {
   /** I modelli salvati di [provider] sono quelli del piano di [choice]. */
   fun matches(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?, choice: AiModelStyleChoice): Boolean {
     val plan = plan(provider, catalogue, choice)
-    val chat = settings.chatModel(provider)
-    return chat == plan.chat && (settings.deepModel(provider) ?: chat) == (plan.deep ?: plan.chat)
+    val chat = settings.chatModel(provider)?.let(provider::catalogId)
+    return chat == plan.chat && (settings.deepModel(provider)?.let(provider::catalogId) ?: chat) == (plan.deep ?: plan.chat)
   }
 
-  /** «Dietro le quinte» e' sull'automatico: il modello del router e' quello che sceglierebbe l'engine. */
+  /** Destinazione della scelta Automatica, anche con una chat personalizzata. */
+  fun automaticRouter(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): String? =
+    balancedRouter(provider, catalogue, if (provider == ProviderId.GEMINI) settings.geminiChatIn(catalogue) else null)
+
+  /** Per Gemini conta la provenienza della scelta, anche quando il modello manuale coincide con l'automatico. */
   fun routerIsAutomatic(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): Boolean {
-    val automatic = balancedRouter(provider, catalogue)
+    if (provider == ProviderId.GEMINI) {
+      return settings.classifierModels[provider].isNullOrBlank() || settings.geminiRouterAutomatic == true
+    }
+    val automatic = automaticRouter(settings, provider, catalogue)
     return automatic == null || settings.classifierModel(provider) == automatic
   }
 
@@ -223,9 +234,10 @@ object AiModelStyles {
     if (usable == null) return AiDefaults.chatModel(provider)
     val ids = usable.map { it.id }
     return when (provider) {
+      ProviderId.MISTRAL -> null
       ProviderId.GROQ -> AiDefaults.GROQ_CHAT.takeIf { it in ids }
         ?: usable.maxWithOrNull(compareBy<ModelInfo>({ !isSmall(it.id) }, { it.supportsReasoning }, { it.contextWindow ?: 0 }).thenByDescending { it.id })?.id
-      ProviderId.GEMINI -> AiDefaults.latestGemini(ids, "flash") ?: AiDefaults.GEMINI_CHAT
+      ProviderId.GEMINI -> ModelCatalog.geminiChat(ModelCatalogue(usable, emptyList()))
       ProviderId.OPENROUTER -> AiDefaults.OPENROUTER_CHAT_PREFERRED.firstOrNull { id -> usable.any { it.id == id && it.free } }
         ?: OpenRouterCatalog.pickDefaultFree(ModelCatalogue(usable, emptyList()))?.id
         ?: catalogue?.chat?.firstOrNull { it.id == AiDefaults.OPENROUTER_CHAT_FALLBACK }?.id?.takeIf { paidFallback }
@@ -234,11 +246,12 @@ object AiModelStyles {
   }
 
   /** Il router automatico: lo stesso della verifica della chiave. */
-  private fun balancedRouter(provider: ProviderId, catalogue: ModelCatalogue?): String? {
+  private fun balancedRouter(provider: ProviderId, catalogue: ModelCatalogue?, chat: String?): String? {
     val ids = catalogue?.chat?.map { it.id }
     return when (provider) {
+      ProviderId.MISTRAL -> null
       ProviderId.GROQ -> AiDefaults.GROQ_CLASSIFIER
-      ProviderId.GEMINI -> ids?.let { AiDefaults.latestGemini(it, "flash-lite") } ?: AiDefaults.GEMINI_CLASSIFIER
+      ProviderId.GEMINI -> AiDefaults.GEMINI_CLASSIFIER.takeIf { ids == null || it in ids } ?: chat
       ProviderId.OPENROUTER -> ids?.let { AiDefaults.OPENROUTER_CLASSIFIER_PREFERRED.firstOrNull { id -> id in it } }
     }
   }
@@ -299,9 +312,16 @@ object AiFreeOnly {
   fun isFree(model: String, catalogue: ModelCatalogue?): Boolean =
     model.lowercase().endsWith(":free") || model == AiDefaults.OPENROUTER_FREE_ROUTER || catalogue?.chat?.firstOrNull { it.id == model }?.free == true
 
+  /** Una modifica richiede il listino completo. Il solo suffisso :free non basta. */
+  fun isFreeImage(model: String, catalogue: ModelCatalogue?): Boolean =
+    catalogue?.image?.singleOrNull { it.id == model }?.let {
+      it.free && ModelCatalog.freeImage(model, it.pricing)
+    } == true
+
   /** Per la voce serve un modello STT che il catalogo dichiara gratuito. */
   internal fun isFreeStt(model: String, catalogue: ModelCatalogue?): Boolean =
-    catalogue?.stt?.any { it.id == model && it.free } == true
+    catalogue != null && catalogue.sttRetryAtMillis == null &&
+      catalogue.stt.singleOrNull { it.id == model }?.let { it.free && it.pricing.values.all { rate -> rate == 0.0 } } == true
 
   /**
    * R38 · P-31c · **La regola sola** dello stato delle chiavi: una chiave Gemini o Groq conta a pagamento ([AiKeyBilling.Billing]
@@ -394,7 +414,10 @@ suspend fun AiSettingsStore.applyModelStyle(
     val chat = plan.chat ?: continue
     setChatModel(provider, chat.takeUnless { provider == ProviderId.GROQ && it == AiDefaults.GROQ_CHAT })
     setDeepModel(provider, plan.deep ?: chat)
-    plan.router?.let { router -> setClassifierModel(provider, router.takeUnless { it == AiDefaults.classifierModel(provider) }) }
+    plan.router?.let { router ->
+      val saved = router.takeUnless { it == AiDefaults.classifierModel(provider) }
+      if (provider == ProviderId.GEMINI) setAutomaticGeminiRouter(saved) else setClassifierModel(provider, saved)
+    }
   }
   setThinking(AiModelStyles.thinking(choice.style))
   setModelStyle(choice)

@@ -1,0 +1,8 @@
+<resources>
+    <string name="fluid_stt_free">Gratis entro i limiti della chiave</string>
+    <string name="fluid_stt_paid">Trascrizione a pagamento</string>
+    <string name="fluid_stt_unknown_price">Trascrizione a pagamento, prezzo sconosciuto</string>
+    <string name="fluid_stt_unknown_billing">Verifica la fatturazione della chiave</string>
+    <string name="fluid_stt_unavailable">Nessun modello di trascrizione disponibile</string>
+    <string name="fluid_stt_select">Scegli un modello di trascrizione</string>
+</resources>

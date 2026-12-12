@@ -97,6 +97,8 @@ object FluidModelWords {
    * Gemini con la chiave gratuita, e i gratuiti di OpenRouter.
    */
   fun cost(model: ModelInfo?, quota: FluidModelQuota?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String {
+    // Senza chiave e provider il prezzo della voce non si può dedurre dai gettoni della chat.
+    if (model?.kind == dev.antigravity.fluidengine.ai.provider.ModelKind.STT) return "—"
     val cents = AiModelCost.centsPerQuestion(model)
     return when {
       cents != null -> if (cents < 0.1) strings.costUnderTenth else fluidFormat(strings.costPerQuestion, decimal(cents, strings))
@@ -126,7 +128,7 @@ object FluidModelWords {
         val total = limit.limitRequests ?: return@let null
         FluidModelQuota((total - (limit.remainingRequests ?: total)).coerceAtLeast(0), total)
       }
-      ProviderId.GEMINI -> null
+      ProviderId.GEMINI, ProviderId.MISTRAL -> null
     }
   }
 

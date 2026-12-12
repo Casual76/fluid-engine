@@ -110,6 +110,7 @@ object ModelProfiles {
   )
 
   fun of(provider: ProviderId, model: String): ModelProfile = when (provider) {
+    ProviderId.MISTRAL -> NO_REASONING
     ProviderId.GROQ -> groq(model)
     ProviderId.GEMINI -> gemini(model)
     ProviderId.OPENROUTER -> OPENROUTER

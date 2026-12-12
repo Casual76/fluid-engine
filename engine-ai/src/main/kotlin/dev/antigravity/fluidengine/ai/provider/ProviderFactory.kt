@@ -4,6 +4,8 @@ import dev.antigravity.fluidengine.ai.keys.AiDefaults
 import dev.antigravity.fluidengine.ai.keys.AiFreeOnly
 import dev.antigravity.fluidengine.ai.keys.AiKeyBilling
 import dev.antigravity.fluidengine.ai.keys.AiKeyStore
+import dev.antigravity.fluidengine.ai.keys.AiKeyCost
+import dev.antigravity.fluidengine.ai.keys.AiKeyUse
 import dev.antigravity.fluidengine.ai.keys.AiSettings
 import dev.antigravity.fluidengine.ai.keys.AiSettingsStore
 import dev.antigravity.fluidengine.ai.keys.ModelCatalogStore
@@ -12,6 +14,8 @@ import dev.antigravity.fluidengine.ai.net.AiHttp
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 
@@ -102,21 +106,36 @@ class ProviderFactory(
   enum class Kind { CHAT, STT }
 
   suspend fun build(provider: ProviderId, settings: AiSettings): ReadyProvider? {
-    val key = keys.key(provider) ?: return null
-    return create(provider, settings, key, freeLimit = true)
+    val snapshot = keys.snapshot(provider) ?: return null
+    return create(provider, settings, snapshot.value, snapshot)
   }
 
-  private suspend fun create(provider: ProviderId, settings: AiSettings, key: String, freeLimit: Boolean): ReadyProvider? {
-    val catalogue = catalogs?.load(provider)
+  private suspend fun create(
+    provider: ProviderId, settings: AiSettings, key: String, snapshot: AiKeyStore.Snapshot?,
+    catalogStore: ModelCatalogStore? = catalogs, catalogClock: () -> Long = clock,
+  ): ReadyProvider? {
+    val freeLimit = snapshot != null
+    val billing = snapshot?.billing ?: AiKeyBilling.Unknown
+    val raw = catalogStore?.forSelection(provider, snapshot)
+    val excluded = if (freeLimit && provider == ProviderId.GEMINI) catalogStore?.excludedChats().orEmpty() else emptySet()
+    val usable = if (excluded.isEmpty()) raw else raw?.copy(chat = raw.chat.filterNot { it.id in excluded })
+      ?: ModelCatalogue(emptyList(), emptyList())
+    val catalogue = if (freeLimit) usable?.availableImages(provider, settings, billing) else usable
     // R6-C2: «Solo modelli gratuiti» nella richiesta, non solo nel piano dello stile.
     val free = if (freeLimit && AiFreeOnly.applies(settings, provider)) AiFreeOnly.limit(settings, catalogue) else null
     val chat = when {
+      provider == ProviderId.MISTRAL || catalogue?.chat?.isEmpty() == true -> ""
+      provider == ProviderId.GEMINI -> settings.geminiChatIn(catalogue).orEmpty()
       free != null -> free.chat ?: AiDefaults.OPENROUTER_FREE_ROUTER
       else -> settings.chatModel(provider) ?: if (provider == ProviderId.OPENROUTER) AiDefaults.OPENROUTER_CHAT_FALLBACK else return null
     }
+    // Anche il client amministrativo deve vedere le attese alla lettura. Resta del tipo concreto
+    // per permettere al verificatore di leggere i crediti, senza ammissioni o nuovi turni condivisi.
+    val access = CatalogAccess(catalogClock, catalogStore, provider)
     val built: ChatProvider = when (provider) {
-      ProviderId.GROQ -> GroqProvider(http, key)
-      ProviderId.GEMINI -> GeminiProvider(http, key)
+      ProviderId.MISTRAL -> MistralProvider(http, key).also { it.catalogAccess = access }
+      ProviderId.GROQ -> GroqProvider(http, key).also { it.catalogAccess = access }
+      ProviderId.GEMINI -> GeminiProvider(http, key).also { it.catalogAccess = access }
       ProviderId.OPENROUTER -> OpenRouterProvider(
         http = http,
         apiKey = key,
@@ -125,30 +144,76 @@ class ProviderFactory(
         fallbackModels = free?.fallbacks ?: settings.openRouterFallbacks,
         dataPolicy = settings.openRouterDataPolicy,
         routing = settings.openRouterRouting,
-      )
+      ).also { it.lastCatalogue = raw; it.now = catalogClock; it.catalogAccess = access }
     }
+    val requireListedChat = provider == ProviderId.GEMINI && catalogue != null
     val client = decorate(built)
-    val guarded = if (free != null) FreeOnlyChatProvider(client, catalogue, free.chat != null, clock) else client
+    val guarded = if (snapshot == null) client else {
+      val check = DispatchCheck { kind ->
+        val prefs = this@ProviderFactory.settings
+        // Prima di qualunque lettura sospendibile. Le stesse revisioni vengono verificate alla consegna.
+        val read = SelectionRevision.Read(buildList {
+          add(prefs.revisions.common)
+          add(prefs.revisions.provider.getValue(provider))
+          if (kind == ProviderAttemptKind.TRANSCRIPTION) add(prefs.revisions.voice)
+          add(keys.revisions.provider.getValue(provider))
+          catalogStore?.let {
+            add(it.revisions.getValue(provider))
+            if (kind == ProviderAttemptKind.CHAT && provider == ProviderId.GEMINI) add(it.refresh(provider).chatRevision)
+          }
+          if (built is OpenRouterProvider) add(built.catalogueRevision)
+        })
+        val current = prefs.current()
+        val voiceChanged = kind == ProviderAttemptKind.TRANSCRIPTION &&
+          (settings.sttModels[provider] != current.sttModels[provider] || settings.sttOrder != current.sttOrder)
+        val routerChanged = provider == ProviderId.OPENROUTER &&
+          (settings.openRouterDataPolicy != current.openRouterDataPolicy || settings.openRouterRouting != current.openRouterRouting ||
+            (kind == ProviderAttemptKind.CHAT && settings.openRouterFallbacks != current.openRouterFallbacks))
+        val exclusionsChanged = kind == ProviderAttemptKind.CHAT && provider == ProviderId.GEMINI &&
+          excluded != catalogStore?.excludedChats().orEmpty()
+        if (settings.modelStyle.freeOnly != current.modelStyle.freeOnly || voiceChanged || routerChanged || exclusionsChanged ||
+          (built is OpenRouterProvider && !sameCatalogue(kind, raw, built.lastCatalogue)) ||
+          !sameCatalogue(kind, raw, catalogStore?.forSelection(provider, snapshot)) || !keys.isCurrent(provider, snapshot)) {
+          throw ProviderAdmissionDenied("selection_changed")
+        }
+        read.check()
+        read
+      }
+      val policy = DispatchPolicy(settings, billing, catalogue, check, snapshot.verifiedAt != null, requireListedChat, access)
+      if (client is ImageEditProvider) GuardedImageProvider(client, free?.chat != null, clock, policy)
+      else FreeOnlyChatProvider(client, free?.chat != null, clock, policy)
+    }
+    // Anche al primo avvio, prima di reconcile. Un livello nullo usa la chat di ReadyProvider.
+    fun level(model: String?) = model?.let(provider::catalogId)?.takeIf {
+      chat.isNotEmpty() && (!requireListedChat || catalogue?.chat(it) != null)
+    }
     return ReadyProvider(
       provider = guarded,
       chatModel = chat,
-      sttModel = if (free != null) free.stt else settings.sttModel(provider),
-      classifierModel = if (free != null) free.router else settings.classifierModel(provider),
-      deepModel = if (free != null) free.deep else settings.deepModel(provider),
+      sttModel = TranscriptionModels.select(provider, settings, billing, catalogue),
+      classifierModel = if (free != null) free.router else level(settings.classifierModel(provider)),
+      deepModel = if (free != null) free.deep else level(settings.deepModel(provider)),
       catalogue = catalogue,
       // R38 · P-31c: lo stato della chiave, per la regola di AiFreeOnly.cost sui lavori lunghi e sulle immagini.
-      billing = keys.billing(provider),
+      billing = billing,
     )
   }
 
   /** I provider con chiave verificata, nell'ordine di [kind]. Per [Kind.STT] servono anche modelli utilizzabili. */
   suspend fun ordered(kind: Kind): List<ReadyProvider> {
     val current = settings.current()
-    val states = keys.currentStates()
     val order = if (kind == Kind.CHAT) current.chatOrder else current.sttOrder
-    return order.filter { states[it]?.verified == true }
-      .mapNotNull { build(it, current) }
-      .filter { kind != Kind.STT || it.sttModel != null }
+    val ready = order.mapNotNull { id ->
+      if (kind == Kind.CHAT && id == ProviderId.MISTRAL) return@mapNotNull null
+      val snapshot = keys.snapshot(id)?.takeIf { it.verifiedAt != null } ?: return@mapNotNull null
+      create(id, current, snapshot.value, snapshot)
+    }
+    if (kind == Kind.CHAT) return ready.filter { it.chatModel.isNotEmpty() }
+    val voice = ready.filter { it.sttModel != null }
+    if (!current.modelStyle.freeOnly) return voice
+    return voice.filter {
+      TranscriptionModels.cost(it.provider.id, it.billing, it.sttModel!!, it.catalogue) == AiKeyCost.Free
+    }.ifEmpty { voice }
   }
 
   /** Un provider con chiave anche se non ancora verificata: per verificarla. */
@@ -158,35 +223,91 @@ class ProviderFactory(
   }
 
   internal suspend fun forVerification(provider: ProviderId, key: String): ChatProvider? =
-    create(provider, settings.current(), key, freeLimit = false)?.provider
+    create(provider, settings.current(), key, snapshot = null)?.provider
+
+  /** Anche un decoratore deve ricevere già le attese del deposito di chi sta rinnovando. */
+  internal suspend fun forVerification(
+    provider: ProviderId, key: String, store: ModelCatalogStore, now: () -> Long,
+  ): ChatProvider? = create(provider, settings.current(), key, null, store, now)?.provider
 }
 
+/** Il catalogo Gemini espone ID canonici. La preferenza G1 può contenere un solo prefisso. */
+internal fun ProviderId.catalogId(model: String): String? =
+  if (this == ProviderId.GEMINI) ModelCatalog.geminiId(model) else model
+
+private fun ModelCatalogStore.excludedChats() = unavailable.value[ProviderId.GEMINI].orEmpty()
+
+private fun sameCatalogue(kind: ProviderAttemptKind, old: ModelCatalogue?, current: ModelCatalogue?): Boolean = when (kind) {
+  ProviderAttemptKind.CHAT -> old?.chat == current?.chat
+  ProviderAttemptKind.TRANSCRIPTION -> old?.stt == current?.stt && old?.sttRetryAtMillis == current?.sttRetryAtMillis
+  ProviderAttemptKind.IMAGE_EDIT -> old?.image == current?.image && old?.imageRetryAtMillis == current?.imageRetryAtMillis
+}
+
+private class DispatchPolicy(
+  val settings: AiSettings,
+  val billing: AiKeyBilling,
+  val catalogue: ModelCatalogue?,
+  val check: DispatchCheck,
+  val verified: Boolean,
+  val requireListedChat: Boolean,
+  val access: CatalogAccess,
+)
+
 /** Controlla il modello effettivo prima che il provider o il suo decoratore faccia partire la richiesta. */
-private class FreeOnlyChatProvider(
+private open class FreeOnlyChatProvider(
   private val inner: ChatProvider,
-  private val catalogue: ModelCatalogue?,
   private val hasFreeChat: Boolean,
   private val clock: () -> Long,
+  protected val policy: DispatchPolicy,
 ) : ChatProvider by inner {
+  protected val settings get() = policy.settings
+  protected val billing get() = policy.billing
+  protected val catalogue get() = policy.catalogue
+
+  protected suspend fun <T> guarded(kind: ProviderAttemptKind, block: suspend () -> T): T {
+    if (!policy.verified) throw ProviderAdmissionDenied("not_ready")
+    policy.check.validate(kind)
+    return withContext(policy.check) { block() }
+  }
+
+  override suspend fun listModels(): ModelCatalogue {
+    val latest = policy.access.readCatalog { inner.listModels() }
+    return latest.availableImages(id, settings, billing)
+  }
+
   override suspend fun complete(request: ChatRequest): ChatTurn {
     checkModel(request)
-    return inner.complete(request)
+    policy.check.validate(ProviderAttemptKind.CHAT)
+    return withContext(policy.check) { inner.complete(request) }
   }
 
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
     checkModel(request)
+    policy.check.validate(ProviderAttemptKind.CHAT)
     emitAll(inner.stream(request))
-  }
+  }.flowOn(policy.check)
 
   private fun checkModel(request: ChatRequest) {
+    val target = id.catalogId(request.model) ?: throw ProviderAdmissionDenied("not_ready")
+    if (catalogue?.chat?.isEmpty() == true || id == ProviderId.MISTRAL ||
+      (policy.requireListedChat && catalogue?.chat(target) == null) ||
+      (id == ProviderId.GEMINI && ModelCatalog.geminiImage(request.model))) throw ProviderAdmissionDenied("not_ready")
+    if (!AiFreeOnly.applies(settings, id)) return
     if (request.webSearch) reject("la ricerca web di OpenRouter ha un costo separato")
     if (hasFreeChat && AiFreeOnly.isFree(request.model, catalogue)) return
     reject(if (hasFreeChat) "il modello richiesto non è gratuito" else "nessun modello gratuito disponibile")
   }
 
   override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
-    if (!AiFreeOnly.isFreeStt(options.model, catalogue)) reject("il modello di trascrizione non risulta gratuito")
-    return inner.transcribe(audio, mime, options)
+    val cost = TranscriptionModels.cost(id, billing, options.model, catalogue)
+    if (cost == AiKeyCost.Ask && (settings.modelStyle.freeOnly || options.longJob)) throw ProviderAdmissionDenied("key_billing")
+    if (settings.modelStyle.freeOnly && cost != AiKeyCost.Free) reject("il modello di trascrizione non risulta gratuito")
+    if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("not_ready")
+    val model = catalogue?.stt?.singleOrNull { it.id == options.model }
+    if (id == ProviderId.OPENROUTER && model != null && options.timestamps > model.timing) {
+      throw ProviderAdmissionDenied("timing_unavailable")
+    }
+    return guarded(ProviderAttemptKind.TRANSCRIPTION) { inner.transcribe(audio, mime, options) }
   }
 
   private fun reject(reason: String): Nothing {
@@ -200,5 +321,40 @@ private class FreeOnlyChatProvider(
       httpCode = null,
       providerMessage = null,
     )
+  }
+}
+
+private fun imageCost(id: ProviderId, model: String, catalogue: ModelCatalogue?, billing: AiKeyBilling): AiKeyCost {
+  val free = if (id == ProviderId.GEMINI) model in AiDefaults.GEMINI_FREE_IMAGES else AiFreeOnly.isFreeImage(model, catalogue)
+  return AiFreeOnly.cost(id, billing, AiKeyUse.Image, free)
+}
+
+private fun ModelCatalogue.availableImages(id: ProviderId, settings: AiSettings, billing: AiKeyBilling): ModelCatalogue =
+  copy(image = if (imageRetryAtMillis != null) emptyList() else image.filter {
+    val cost = imageCost(id, it.id, this, billing)
+    val usable = id != ProviderId.OPENROUTER || (!ModelCatalog.vectorOnly(it.id) &&
+      (!it.imageOnly || it.imageOutputFormat in ModelCatalog.rasterFormats))
+    usable && (cost == AiKeyCost.Free || (cost == AiKeyCost.Paid && !settings.modelStyle.freeOnly))
+  })
+
+/** Controllo anche sul modello della richiesta, che può essere diverso dalla scelta salvata. */
+private class GuardedImageProvider(
+  client: ChatProvider,
+  hasFreeChat: Boolean,
+  clock: () -> Long,
+  policy: DispatchPolicy,
+) : FreeOnlyChatProvider(client, hasFreeChat, clock, policy), ImageEditProvider {
+  private val editor = client as ImageEditProvider
+
+  override suspend fun editImage(request: ImageEditRequest): ImageEditResult {
+    val cost = imageCost(id, request.model, catalogue, billing)
+    if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("image_no_model")
+    if (settings.modelStyle.freeOnly && cost != AiKeyCost.Free) throw ProviderAdmissionDenied("image_free_only")
+    val info = catalogue?.image?.singleOrNull { it.id == request.model }
+    if (catalogue != null && info == null) throw ProviderAdmissionDenied("image_no_model")
+    val effective = if (info == null || request.imageOnly == info.imageOnly) request else ImageEditRequest(
+      request.model, request.bytes, request.mime, request.instruction, request.mask, request.size, info.imageOnly, request.lifecycle,
+    )
+    return guarded(ProviderAttemptKind.IMAGE_EDIT) { editor.editImage(effective) }
   }
 }

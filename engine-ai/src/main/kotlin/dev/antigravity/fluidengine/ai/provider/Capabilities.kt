@@ -17,6 +17,7 @@ object ProviderCapabilities {
     return when (provider) {
       ProviderId.GEMINI -> ModelCapabilities(vision = true, documents = true)
       ProviderId.OPENROUTER -> ModelCapabilities(vision = visionHints.any { it in lower }, documents = true)
+      ProviderId.MISTRAL -> ModelCapabilities.TEXT_ONLY
       ProviderId.GROQ -> ModelCapabilities(vision = visionHints.any { it in lower }, documents = false)
     }
   }
@@ -44,7 +45,7 @@ object TierDefaults {
     val preferred: ModelInfo? = when (provider) {
       ProviderId.GEMINI -> AiDefaults.latestGemini(candidates.map { it.id }, "pro")?.let { id -> candidates.firstOrNull { it.id == id } }
       ProviderId.OPENROUTER -> AiDefaults.OPENROUTER_DEEP_PREFERRED.firstNotNullOfOrNull { id -> candidates.firstOrNull { it.id == id && it.free } }
-      ProviderId.GROQ -> null
+      ProviderId.GROQ, ProviderId.MISTRAL -> null
     }
     if (preferred != null) return preferred
     val scored = candidates.map { it to score(provider, it) }

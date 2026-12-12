@@ -123,7 +123,7 @@ data class ChatRequest(
   val temperature: Double? = null,
   /**
    * Chiede al provider di cercare sul web prima di rispondere (1.26.0): Gemini con Google Search,
-   * OpenRouter col plugin `web`, Groq col suo modello compound (che non accetta [tools]: la
+   * OpenRouter col plugin `web`, Groq con lo strumento del servizio `browser_search` (la
    * ricerca va fatta in una chiamata a parte, senza strumenti). Le fonti tornano in
    * [ChatTurn.citations] o in [ChatDelta.Finish.citations].
    */
@@ -247,11 +247,65 @@ sealed interface ChatDelta {
   ) : ChatDelta
 }
 
-data class Transcript(val text: String, val language: String?)
+/** Precisione richiesta e massima precisione dichiarata da un modello di trascrizione. */
+enum class TranscriptionTiming { NONE, SEGMENT, WORD }
 
-data class TranscribeOptions(val model: String, val language: String?, val prompt: String?)
+data class TranscriptWord(val text: String, val startMillis: Long, val endMillis: Long)
 
-enum class ModelKind { CHAT, STT, OTHER }
+data class TranscriptSegment(
+  val text: String,
+  val startMillis: Long,
+  val endMillis: Long,
+  val words: List<TranscriptWord> = emptyList(),
+)
+
+/** [language] resta la lingua chiesta. Durata, lingua rilevata e modello sono null se il servizio non li comunica. */
+data class Transcript(
+  val text: String,
+  val language: String?,
+  val segments: List<TranscriptSegment> = emptyList(),
+  val durationMillis: Long? = null,
+  val detectedLanguage: String? = null,
+  val servedModel: String? = null,
+  val usage: Usage? = null,
+) {
+  constructor(text: String, language: String?) : this(text, language, emptyList(), null, null, null, null)
+
+  fun copy(text: String = this.text, language: String? = this.language): Transcript =
+    Transcript(text, language, segments, durationMillis, detectedLanguage, servedModel, usage)
+
+  /** WORD richiede copertura di tutto il parlato. Le parole parziali restano consultabili nei segmenti. */
+  val timing: TranscriptionTiming get() = when {
+    segments.isEmpty() -> TranscriptionTiming.NONE
+    segments.any { it.words.isNotEmpty() } && segments.all { it.text.isBlank() || it.words.isNotEmpty() } &&
+      normalized(text) == normalized(segments.flatMap { it.words }.joinToString("") { it.text }) -> TranscriptionTiming.WORD
+    else -> TranscriptionTiming.SEGMENT
+  }
+
+  private fun normalized(value: String) = value.filter { it.isLetterOrDigit() }.lowercase()
+}
+
+/** Tre argomenti per la dettatura storica. Con [longJob] un pezzo richiede una decisione anche senza tempi. */
+data class TranscribeOptions(
+  val model: String,
+  val language: String?,
+  val prompt: String?,
+  val timestamps: TranscriptionTiming = TranscriptionTiming.NONE,
+  val longJob: Boolean = true,
+) {
+  constructor(model: String, language: String?, prompt: String?) : this(model, language, prompt, TranscriptionTiming.NONE, false)
+  constructor(model: String, language: String?, prompt: String?, timestamps: TranscriptionTiming = TranscriptionTiming.NONE) :
+    this(model, language, prompt, timestamps, true)
+
+  fun copy(model: String = this.model, language: String? = this.language, prompt: String? = this.prompt): TranscribeOptions =
+    TranscribeOptions(model, language, prompt, timestamps, longJob)
+
+  fun copy(model: String = this.model, language: String? = this.language, prompt: String? = this.prompt,
+    timestamps: TranscriptionTiming = this.timestamps): TranscribeOptions =
+    TranscribeOptions(model, language, prompt, timestamps, longJob)
+}
+
+enum class ModelKind { CHAT, STT, OTHER, IMAGE }
 
 /** Quello che serve per scegliere un modello in un elenco; i prezzi solo dove esistono. */
 data class ModelInfo(
@@ -279,11 +333,137 @@ data class ModelInfo(
    * sempre vero grazie al parser che ne fa testo.
    */
   val fileInput: Boolean = false,
+  val timing: TranscriptionTiming = TranscriptionTiming.NONE,
+  val vocabulary: Boolean = false,
+  /** Prezzi unitari di OpenRouter in USD, per nome sul filo. Assente = ignoto, -1 = variabile. */
+  val pricing: Map<String, Double> = emptyMap(),
+  /** Il modello di modifica ha solo uscita immagine, quindi su OpenRouter richiede /images. */
+  val imageOnly: Boolean = false,
+  /** OpenRouter STT. Quando presente, usare keyterms al posto del prompt. */
+  val keytermLimit: Int? = null,
+  /** Formato raster per /images con una foto di riferimento. */
+  val imageOutputFormat: String? = null,
 ) {
+  constructor(
+    id: String,
+    displayName: String,
+    kind: ModelKind,
+    contextWindow: Int? = null,
+    maxOutputTokens: Int? = null,
+    supportsTools: Boolean = true,
+    supportsReasoning: Boolean = false,
+    audioInput: Boolean = false,
+    supportsVision: Boolean = false,
+    supportsDocuments: Boolean = false,
+    free: Boolean = false,
+    pricePromptPerM: Double? = null,
+    priceCompletionPerM: Double? = null,
+    visionVerified: Boolean = false,
+    fileInput: Boolean = false,
+  ) : this(
+    id, displayName, kind, contextWindow, maxOutputTokens,
+    supportsTools, supportsReasoning, audioInput, supportsVision, supportsDocuments,
+    free, pricePromptPerM, priceCompletionPerM, visionVerified, fileInput,
+    TranscriptionTiming.NONE, false, emptyMap(), false,
+  )
+
+  fun copy(
+    id: String = this.id,
+    displayName: String = this.displayName,
+    kind: ModelKind = this.kind,
+    contextWindow: Int? = this.contextWindow,
+    maxOutputTokens: Int? = this.maxOutputTokens,
+    supportsTools: Boolean = this.supportsTools,
+    supportsReasoning: Boolean = this.supportsReasoning,
+    audioInput: Boolean = this.audioInput,
+    supportsVision: Boolean = this.supportsVision,
+    supportsDocuments: Boolean = this.supportsDocuments,
+    free: Boolean = this.free,
+    pricePromptPerM: Double? = this.pricePromptPerM,
+    priceCompletionPerM: Double? = this.priceCompletionPerM,
+    visionVerified: Boolean = this.visionVerified,
+    fileInput: Boolean = this.fileInput,
+  ): ModelInfo = ModelInfo(
+    id, displayName, kind, contextWindow, maxOutputTokens,
+    supportsTools, supportsReasoning, audioInput, supportsVision, supportsDocuments,
+    free, pricePromptPerM, priceCompletionPerM, visionVerified, fileInput,
+    timing, vocabulary, pricing, imageOnly, keytermLimit, imageOutputFormat,
+  )
+
+  constructor(
+    id: String,
+    displayName: String,
+    kind: ModelKind,
+    contextWindow: Int? = null,
+    maxOutputTokens: Int? = null,
+    supportsTools: Boolean = true,
+    supportsReasoning: Boolean = false,
+    audioInput: Boolean = false,
+    supportsVision: Boolean = false,
+    supportsDocuments: Boolean = false,
+    free: Boolean = false,
+    pricePromptPerM: Double? = null,
+    priceCompletionPerM: Double? = null,
+    visionVerified: Boolean = false,
+    fileInput: Boolean = false,
+    timing: TranscriptionTiming = TranscriptionTiming.NONE,
+    vocabulary: Boolean = false,
+    pricing: Map<String, Double> = emptyMap(),
+    imageOnly: Boolean = false,
+  ) : this(
+    id, displayName, kind, contextWindow, maxOutputTokens,
+    supportsTools, supportsReasoning, audioInput, supportsVision, supportsDocuments,
+    free, pricePromptPerM, priceCompletionPerM, visionVerified, fileInput,
+    timing, vocabulary, pricing, imageOnly, null, null,
+  )
+
+  fun copy(
+    id: String = this.id,
+    displayName: String = this.displayName,
+    kind: ModelKind = this.kind,
+    contextWindow: Int? = this.contextWindow,
+    maxOutputTokens: Int? = this.maxOutputTokens,
+    supportsTools: Boolean = this.supportsTools,
+    supportsReasoning: Boolean = this.supportsReasoning,
+    audioInput: Boolean = this.audioInput,
+    supportsVision: Boolean = this.supportsVision,
+    supportsDocuments: Boolean = this.supportsDocuments,
+    free: Boolean = this.free,
+    pricePromptPerM: Double? = this.pricePromptPerM,
+    priceCompletionPerM: Double? = this.priceCompletionPerM,
+    visionVerified: Boolean = this.visionVerified,
+    fileInput: Boolean = this.fileInput,
+    timing: TranscriptionTiming = this.timing,
+    vocabulary: Boolean = this.vocabulary,
+    pricing: Map<String, Double> = this.pricing,
+    imageOnly: Boolean = this.imageOnly,
+  ): ModelInfo = ModelInfo(
+    id, displayName, kind, contextWindow, maxOutputTokens,
+    supportsTools, supportsReasoning, audioInput, supportsVision, supportsDocuments,
+    free, pricePromptPerM, priceCompletionPerM, visionVerified, fileInput,
+    timing, vocabulary, pricing, imageOnly, keytermLimit, imageOutputFormat,
+  )
+
   val capabilities: ModelCapabilities get() = ModelCapabilities(supportsVision, supportsDocuments)
 }
 
-data class ModelCatalogue(val chat: List<ModelInfo>, val stt: List<ModelInfo>) {
+data class ModelCatalogue(
+  val chat: List<ModelInfo>,
+  val stt: List<ModelInfo>,
+  val image: List<ModelInfo> = emptyList(),
+  /** Un valore indica un elenco parziale. Le righe precedenti possono restare visibili senza autorizzare spese. */
+  val sttRetryAtMillis: Long? = null,
+  val imageRetryAtMillis: Long? = null,
+) {
+  constructor(chat: List<ModelInfo>, stt: List<ModelInfo>) : this(chat, stt, emptyList(), null, null)
+  constructor(chat: List<ModelInfo>, stt: List<ModelInfo>, image: List<ModelInfo> = emptyList()) : this(chat, stt, image, null, null)
+
+  fun copy(chat: List<ModelInfo> = this.chat, stt: List<ModelInfo> = this.stt): ModelCatalogue =
+    ModelCatalogue(chat, stt, image, sttRetryAtMillis, imageRetryAtMillis)
+
+  fun copy(chat: List<ModelInfo> = this.chat, stt: List<ModelInfo> = this.stt, image: List<ModelInfo> = this.image): ModelCatalogue =
+    ModelCatalogue(chat, stt, image, sttRetryAtMillis, imageRetryAtMillis)
+
   fun chat(id: String): ModelInfo? = chat.firstOrNull { it.id == id }
 }
 

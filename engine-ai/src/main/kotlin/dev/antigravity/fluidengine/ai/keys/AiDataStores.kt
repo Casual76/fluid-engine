@@ -2,13 +2,24 @@ package dev.antigravity.fluidengine.ai.keys
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import dev.antigravity.fluidengine.ai.provider.SelectionRevision
 import java.io.File
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * I file DataStore dell'assistente (3.0.0). Servono a una cosa: **un file corrotto si butta**.
@@ -42,4 +53,30 @@ object AiDataStores {
     scope = scope,
     produceFile = { file },
   )
+}
+
+/**
+ * DataStore 1.1.1 può finire la pubblicazione dopo la cancellazione di chi aspetta updateData.
+ * La revisione appartiene alla singola operazione locale, fino alla risposta del deposito, anche
+ * in caso di errore o chiusura. Il chiamante attende in modo cancellabile. La trasformazione
+ * (compresi gli eventuali callback) conserva il suo contesto e la sua cancellazione.
+ */
+private val localWrites = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+internal suspend fun DataStore<Preferences>.editSelection(
+  revision: SelectionRevision,
+  update: suspend (MutablePreferences) -> Unit,
+) {
+  val caller = currentCoroutineContext()
+  caller.ensureActive()
+  // Conservare la catena degli updateData di AndroidX anche quando l'attesa appartiene a localWrites.
+  // Durante la trasformazione la catena contiene anche il deposito corrente. Ripristinare solo il
+  // Job e il dispatcher del chiamante, altrimenti il rientro A → B → A può accodarsi dietro se stesso.
+  val inherited = caller.minusKey(Job).minusKey(ContinuationInterceptor)
+  val transform = (caller[Job] ?: EmptyCoroutineContext) + (caller[ContinuationInterceptor] ?: EmptyCoroutineContext)
+  localWrites.async(inherited, start = CoroutineStart.UNDISPATCHED) {
+    revision.changing {
+      edit { prefs -> withContext(transform) { update(prefs) } }
+    }
+  }.await()
 }

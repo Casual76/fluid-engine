@@ -9,6 +9,7 @@ import dev.antigravity.fluidengine.ai.net.RateLimitInfo
 import dev.antigravity.fluidengine.ai.net.UnconfirmedSseEnd
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -79,7 +80,7 @@ abstract class OpenAiCompatProvider(
 
   /**
    * L'ultima parola sulla richiesta prima di scriverla: un provider che per la ricerca web vuole un
-   * altro modello, o niente strumenti, la riscrive qui (Groq e il suo compound).
+   * altro modello, o niente strumenti, la riscrive qui (Groq con browser_search).
    */
   protected open fun effectiveRequest(request: ChatRequest): ChatRequest = request
 
@@ -123,7 +124,7 @@ abstract class OpenAiCompatProvider(
         remember(request, dropped)
         return turn
       } catch (e: AiError.BadRequest) {
-        dropped = dropped + (culprit(e, dropped) ?: throw e)
+        dropped = dropped + (culprit(request, e, dropped) ?: throw e)
       }
     }
   }
@@ -141,7 +142,8 @@ abstract class OpenAiCompatProvider(
    * parametro dello schema di un tool ("temperature"), e togliere quel campo non aggiusterebbe
    * niente — costerebbe solo una richiesta e nasconderebbe l'errore vero.
    */
-  private fun culprit(e: AiError.BadRequest, dropped: Set<String>): String? {
+  private fun culprit(request: ChatRequest, e: AiError.BadRequest, dropped: Set<String>): String? {
+    if (id == ProviderId.GROQ && request.webSearch && "tool_choice" in e.message.orEmpty().lowercase()) return null
     if (e.reason == BadReason.TOOL_USE_FAILED || e.reason == BadReason.BLOCKED) return null
     return optionalFields.firstOrNull { it !in dropped && it in e.message.orEmpty().lowercase() }
   }
@@ -165,7 +167,7 @@ abstract class OpenAiCompatProvider(
               chunkTimeoutMillis = request.readTimeoutMillis,
               onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) },
               onDone = { sawDone.set(true) },
-            ).collect { payload ->
+            ).flowOn(transport).collect { payload ->
               started = true
               partialResponse = true
               for (delta in OpenAiCompatCodec.parseStreamChunk(payload, state)) {
@@ -194,7 +196,7 @@ abstract class OpenAiCompatProvider(
         return@flow
       } catch (e: AiError.BadRequest) {
         if (started) throw e
-        dropped = dropped + (culprit(e, dropped) ?: throw e)
+        dropped = dropped + (culprit(request, e, dropped) ?: throw e)
       }
     }
   }

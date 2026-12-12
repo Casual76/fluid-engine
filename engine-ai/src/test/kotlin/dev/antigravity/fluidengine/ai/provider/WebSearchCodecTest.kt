@@ -41,7 +41,7 @@ class WebSearchCodecTest {
   }
 
   @Test
-  fun `Groq con la ricerca passa al compound, senza strumenti ne' ragionamento`() {
+  fun `Groq con la ricerca passa a GPT OSS senza strumenti locali`() {
     val probe = GroqProbe()
     assertEquals(request, probe.effective(request))
     val effective = probe.effective(request.copy(webSearch = true))

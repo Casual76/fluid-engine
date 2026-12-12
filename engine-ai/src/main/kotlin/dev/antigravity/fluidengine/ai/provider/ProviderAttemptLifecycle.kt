@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ai.provider
 import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.net.AiErrorMapper
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
+import dev.antigravity.fluidengine.ai.net.HttpStart
 import java.util.UUID
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -34,11 +35,26 @@ class ProviderExecutionContext(
   companion object Key : CoroutineContext.Key<ProviderExecutionContext>
 }
 
+/**
+ * Ultimo consenso dell'ospite per ciascun tentativo. Si installa nel contesto della coroutine insieme a
+ * [ProviderExecutionContext]. Dopo le ammissioni e i controlli locali, prima di aprire HTTP, [onDispatch] può
+ * registrare la partenza in modo durevole o fermarla lanciando. Nessun lock del motore durante la chiamata.
+ * Fa fede [ProviderSettlement.certainty] se durante la scrittura interviene una revoca o una cancellazione.
+ */
+class ProviderTransportStart(
+  val onDispatch: (ProviderAttempt) -> Unit,
+) : AbstractCoroutineContextElement(Key) {
+  companion object Key : CoroutineContext.Key<ProviderTransportStart>
+}
+
 /** Control signals deliberately cross existing cancellation barriers without failover or replay. */
 class ProviderAdmissionDenied(val reason: String) : CancellationException(reason)
 class ProviderObserverFailure(val attemptId: String, cause: Throwable) : CancellationException("Provider observer failed for $attemptId") {
   init { initCause(cause) }
 }
+
+/** Distingue la spesa per operazione indipendentemente dallo scopo scelto dall’ospite. */
+enum class ProviderAttemptKind { CHAT, TRANSCRIPTION, IMAGE_EDIT }
 
 data class ProviderAttempt(
   val attemptId: String,
@@ -58,7 +74,54 @@ data class ProviderAttempt(
   val modelCandidates: List<String> = listOf(dispatch.model),
   /** Unknown without a trustworthy model tokenizer/media bound. Payload bytes are not a token bound. */
   val inputTokenUpperBound: Int? = null,
-)
+  val kind: ProviderAttemptKind = ProviderAttemptKind.CHAT,
+) {
+  constructor(
+    attemptId: String,
+    executionId: String?,
+    purpose: String?,
+    dispatch: ProviderDispatch,
+    streaming: Boolean,
+    payloadBytes: Int,
+    maxOutputTokens: Int?,
+    toolCount: Int,
+    binaryInputBytes: Long,
+    webSearch: Boolean,
+    webSearchMaxResults: Int?,
+    documents: Boolean,
+    structuredOutput: Boolean,
+    modelCandidates: List<String> = listOf(dispatch.model),
+    inputTokenUpperBound: Int? = null,
+  ) : this(
+    attemptId, executionId, purpose, dispatch, streaming,
+    payloadBytes, maxOutputTokens, toolCount, binaryInputBytes, webSearch,
+    webSearchMaxResults, documents, structuredOutput, modelCandidates, inputTokenUpperBound,
+    ProviderAttemptKind.CHAT,
+  )
+
+  fun copy(
+    attemptId: String = this.attemptId,
+    executionId: String? = this.executionId,
+    purpose: String? = this.purpose,
+    dispatch: ProviderDispatch = this.dispatch,
+    streaming: Boolean = this.streaming,
+    payloadBytes: Int = this.payloadBytes,
+    maxOutputTokens: Int? = this.maxOutputTokens,
+    toolCount: Int = this.toolCount,
+    binaryInputBytes: Long = this.binaryInputBytes,
+    webSearch: Boolean = this.webSearch,
+    webSearchMaxResults: Int? = this.webSearchMaxResults,
+    documents: Boolean = this.documents,
+    structuredOutput: Boolean = this.structuredOutput,
+    modelCandidates: List<String> = this.modelCandidates,
+    inputTokenUpperBound: Int? = this.inputTokenUpperBound,
+  ): ProviderAttempt = ProviderAttempt(
+    attemptId, executionId, purpose, dispatch, streaming,
+    payloadBytes, maxOutputTokens, toolCount, binaryInputBytes, webSearch,
+    webSearchMaxResults, documents, structuredOutput, modelCandidates, inputTokenUpperBound,
+    kind,
+  )
+}
 enum class ProviderAttemptOutcome { SUCCESS, FAILED, CANCELLED, NOT_DISPATCHED }
 enum class ProviderDispatchCertainty { NOT_DISPATCHED, MAY_HAVE_DISPATCHED, RESPONSE_RECEIVED }
 data class ProviderSettlement(
@@ -71,7 +134,26 @@ data class ProviderSettlement(
   val retryAfterSec: Double?,
   val errorType: String?,
   val partialResponse: Boolean,
-)
+  /** Errore applicativo in una risposta HTTP riuscita. Il codice del trasporto rimane in httpStatus. */
+  val applicationStatus: Int? = null,
+) {
+  constructor(
+    attempt: ProviderAttempt, outcome: ProviderAttemptOutcome, certainty: ProviderDispatchCertainty, usage: Usage?,
+    rateLimit: RateLimitInfo, httpStatus: Int?, retryAfterSec: Double?, errorType: String?, partialResponse: Boolean,
+  ) : this(attempt, outcome, certainty, usage, rateLimit, httpStatus, retryAfterSec, errorType, partialResponse, null)
+
+  fun copy(
+    attempt: ProviderAttempt = this.attempt,
+    outcome: ProviderAttemptOutcome = this.outcome,
+    certainty: ProviderDispatchCertainty = this.certainty,
+    usage: Usage? = this.usage,
+    rateLimit: RateLimitInfo = this.rateLimit,
+    httpStatus: Int? = this.httpStatus,
+    retryAfterSec: Double? = this.retryAfterSec,
+    errorType: String? = this.errorType,
+    partialResponse: Boolean = this.partialResponse,
+  ) = ProviderSettlement(attempt, outcome, certainty, usage, rateLimit, httpStatus, retryAfterSec, errorType, partialResponse, applicationStatus)
+}
 
 /** One instance per actual transport invocation. Never wraps retries as one reservation. */
 internal class ProviderWireAttempt private constructor(
@@ -82,25 +164,49 @@ internal class ProviderWireAttempt private constructor(
   var rateLimit = RateLimitInfo.EMPTY
   var httpStatus: Int? = null
   var partialResponse = false
-  private var certainty = ProviderDispatchCertainty.NOT_DISPATCHED
+  private var httpRetryAfter: Double? = null
+  @Volatile private var certainty = ProviderDispatchCertainty.NOT_DISPATCHED
+
+  // Il contesto è del singolo tentativo, anche per il lettore SSE che gira sul dispatcher di rete.
+  val transport = HttpStart {
+    val context = currentCoroutineContext()
+    context.ensureActive()
+    val read = context[DispatchCheck]?.validate?.invoke(attempt.kind)
+    context.ensureActive()
+    try {
+      context[ProviderTransportStart]?.onDispatch?.invoke(attempt)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      throw ProviderObserverFailure(attempt.attemptId, e)
+    }
+    context.ensureActive()
+    if (read == null) markPossibleDispatch() else read.handOff(this, context)
+  }
+
+  internal fun markPossibleDispatch() {
+    check(certainty == ProviderDispatchCertainty.NOT_DISPATCHED)
+    certainty = ProviderDispatchCertainty.MAY_HAVE_DISPATCHED
+  }
 
   fun response(status: Int = 200) { certainty = ProviderDispatchCertainty.RESPONSE_RECEIVED; httpStatus = status }
 
   fun response(status: Int, headers: Map<String, String>) {
     response(status)
     rateLimit = AiErrorMapper.parseRateLimit(headers)
+    httpRetryAfter = AiErrorMapper.parseRetryAfter(headers, null, "")
   }
 
   suspend fun <T> execute(block: suspend ProviderWireAttempt.() -> T): T {
     var failure: Throwable? = null
     try {
       currentCoroutineContext().ensureActive()
-      certainty = ProviderDispatchCertainty.MAY_HAVE_DISPATCHED
-      return block()
+      // Lo stream installa transport a monte con flowOn, senza cambiare il contesto di emit.
+      return if (attempt.streaming) block() else withContext(transport) { block() }
     } catch (t: Throwable) {
       failure = t
-      if (t is AiError) {
-        t.httpCode?.let { response(it) }
+      if (t is AiError && certainty != ProviderDispatchCertainty.NOT_DISPATCHED) {
+        if (httpStatus == null) t.httpCode?.let { response(it) }
         if (t is AiError.RateLimited) rateLimit = t.rateLimit
       }
       throw t
@@ -116,7 +222,8 @@ internal class ProviderWireAttempt private constructor(
 
   private suspend fun settle(outcome: ProviderAttemptOutcome, failure: Throwable?) {
     val settlement = ProviderSettlement(attempt, outcome, certainty, usage, rateLimit, httpStatus,
-      (failure as? AiError.RateLimited)?.retryAfterSec, failure?.javaClass?.simpleName, partialResponse)
+      (failure as? AiError.RateLimited)?.retryAfterSec ?: httpRetryAfter, failure?.javaClass?.simpleName, partialResponse,
+      (failure as? AiError)?.httpCode?.takeIf { (httpStatus ?: 0) in 200..299 && it in 400..599 })
     var observerFailure: Throwable? = null
     withContext(NonCancellable) {
       observers.forEach { observer ->
@@ -138,10 +245,12 @@ internal class ProviderWireAttempt private constructor(
       val webPlugin = (payload["plugins"] as? JsonArray)?.filterIsInstance<JsonObject>()
         ?.firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == "web" }
       val models = (payload["models"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+      // Su Gemini le dichiarazioni delle funzioni stanno nello stesso elemento di tools.
+      val tools = if (dispatch.provider == ProviderId.GROQ && request.webSearch) 1 else request.tools.size
       val attempt = ProviderAttempt(UUID.randomUUID().toString(), context?.executionId, context?.purpose, dispatch,
         streaming, payload.toString().toByteArray(Charsets.UTF_8).size,
         (payload["max_completion_tokens"] ?: generation?.get("maxOutputTokens"))?.jsonPrimitive?.intOrNull?.takeIf { it > 0 },
-        request.tools.size, binary, request.webSearch, webPlugin?.get("max_results")?.jsonPrimitive?.intOrNull?.takeIf { it > 0 },
+        tools, binary, request.webSearch, webPlugin?.get("max_results")?.jsonPrimitive?.intOrNull?.takeIf { it > 0 },
         request.hasDocuments, payload["response_format"] != null || generation?.get("responseMimeType") != null,
         (listOf(dispatch.model) + models).distinct())
       return admit(attempt, context, request.lifecycle, request.beforeDispatch)
@@ -152,6 +261,18 @@ internal class ProviderWireAttempt private constructor(
       model: String,
       payloadBytes: Long,
       audioBytes: Long,
+    ) = beginMedia(provider, model, payloadBytes, audioBytes, ProviderAttemptKind.TRANSCRIPTION)
+
+    suspend fun beginImageEdit(provider: ProviderId, request: ImageEditRequest, payloadBytes: Long, binaryBytes: Long) =
+      beginMedia(provider, request.model, payloadBytes, binaryBytes, ProviderAttemptKind.IMAGE_EDIT, request.lifecycle)
+
+    private suspend fun beginMedia(
+      provider: ProviderId,
+      model: String,
+      payloadBytes: Long,
+      binaryBytes: Long,
+      kind: ProviderAttemptKind,
+      lifecycle: ProviderAttemptLifecycle = ProviderAttemptLifecycle.None,
     ): ProviderWireAttempt {
       val context = currentCoroutineContext()[ProviderExecutionContext]
       val attempt = ProviderAttempt(
@@ -163,13 +284,14 @@ internal class ProviderWireAttempt private constructor(
         payloadBytes = payloadBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
         maxOutputTokens = null,
         toolCount = 0,
-        binaryInputBytes = audioBytes,
+        binaryInputBytes = binaryBytes,
         webSearch = false,
         webSearchMaxResults = null,
         documents = false,
         structuredOutput = false,
+        kind = kind,
       )
-      return admit(attempt, context)
+      return admit(attempt, context, lifecycle)
     }
 
     private suspend fun admit(

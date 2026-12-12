@@ -1,29 +1,49 @@
 package dev.antigravity.fluidengine.ai.keys
 
 import dev.antigravity.fluidengine.ai.net.AiError
-import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
-import dev.antigravity.fluidengine.ai.provider.ModelInfo
-import dev.antigravity.fluidengine.ai.provider.ModelKind
-import dev.antigravity.fluidengine.ai.provider.OpenRouterCatalog
-import dev.antigravity.fluidengine.ai.provider.OpenRouterKeyInfo
-import dev.antigravity.fluidengine.ai.provider.OpenRouterProvider
-import dev.antigravity.fluidengine.ai.provider.ProviderFactory
-import dev.antigravity.fluidengine.ai.provider.ModelTier
-import dev.antigravity.fluidengine.ai.provider.ProviderId
-import dev.antigravity.fluidengine.ai.provider.TierDefaults
 import dev.antigravity.fluidengine.ai.net.asArray
 import dev.antigravity.fluidengine.ai.net.at
 import dev.antigravity.fluidengine.ai.net.double
 import dev.antigravity.fluidengine.ai.net.get
 import dev.antigravity.fluidengine.ai.net.string
+import dev.antigravity.fluidengine.ai.provider.CatalogAccess
+import dev.antigravity.fluidengine.ai.provider.CatalogRefresh
+import dev.antigravity.fluidengine.ai.provider.CatalogRequest
+import dev.antigravity.fluidengine.ai.provider.CatalogWaiting
+import dev.antigravity.fluidengine.ai.provider.ChatProvider
+import dev.antigravity.fluidengine.ai.provider.ModelCatalog
+import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
+import dev.antigravity.fluidengine.ai.provider.ModelInfo
+import dev.antigravity.fluidengine.ai.provider.ModelKind
+import dev.antigravity.fluidengine.ai.provider.ModelTier
+import dev.antigravity.fluidengine.ai.provider.OpenRouterCatalog
+import dev.antigravity.fluidengine.ai.provider.OpenRouterKeyInfo
+import dev.antigravity.fluidengine.ai.provider.OpenRouterProvider
+import dev.antigravity.fluidengine.ai.provider.ProviderFactory
+import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.ai.provider.SelectionRevision
+import dev.antigravity.fluidengine.ai.provider.TierDefaults
+import dev.antigravity.fluidengine.ai.provider.TranscriptionTiming
+import dev.antigravity.fluidengine.ai.provider.catalogId
+import dev.antigravity.fluidengine.ai.provider.waitForMain
+import dev.antigravity.fluidengine.ai.provider.withoutPrices
 import java.io.File
+import java.io.IOException
+import java.lang.ref.WeakReference
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -43,23 +63,114 @@ sealed interface VerifyResult {
  */
 class ModelCatalogStore(private val directory: File) {
 
-  private val memory = MutableStateFlow<Map<ProviderId, ModelCatalogue>>(emptyMap())
+  // Identità di catalogo, generazioni e revisioni sono comuni agli alias della stessa directory.
+  private class Active(val path: File) {
+    val revisions = ProviderId.entries.associateWith { SelectionRevision() }
+    val refreshes = ProviderId.entries.associateWith { CatalogRefresh() }
+    val unavailable = MutableStateFlow<Map<ProviderId, Set<String>>>(emptyMap())
+    val credits = MutableStateFlow<Map<ProviderId, OpenRouterKeyInfo>>(emptyMap())
+    val writes = Mutex()
+    val memory = MutableStateFlow<Map<ProviderId, ModelCatalogue>>(emptyMap())
+  }
+
+  private val active = activeFor(directory.canonicalFile)
+  internal val revisions get() = active.revisions
+  internal val credits get() = active.credits
+  internal val unavailable get() = active.unavailable
+  internal fun refresh(provider: ProviderId) = active.refreshes.getValue(provider)
+  private val writes get() = active.writes
+  private val memory get() = active.memory
   val catalogues: StateFlow<Map<ProviderId, ModelCatalogue>> = memory
 
   suspend fun load(provider: ProviderId): ModelCatalogue? {
     memory.value[provider]?.let { return it }
-    return withContext(Dispatchers.IO) {
-      val file = file(provider)
-      if (!file.exists()) return@withContext null
-      runCatching { decode(Json.parseToJsonElement(file.readText())) }.getOrNull()?.also { put(provider, it) }
+    return writes.withLock {
+      memory.value[provider]?.let { return@withLock it }
+      withContext(Dispatchers.IO) {
+        val file = file(provider)
+        if (!file.exists()) return@withContext null
+        runCatching {
+          val json = Json.parseToJsonElement(file.readText())
+          val decoded = decode(json) ?: return@runCatching null
+          val deadline = json["retryMain"].string()?.toLongOrNull()
+          refresh(provider).priceRevision = json["priceRevision"].string()
+          when {
+            json["v"].string() == "1" -> migrate(provider, decoded)
+            provider == ProviderId.OPENROUTER && refresh(provider).priceRevision == null &&
+              json["explicit"].string() != "true" && decoded.stt.any { it.free } ->
+              decoded.copy(stt = decoded.stt.map { it.withoutPrices() }, sttRetryAtMillis = decoded.sttRetryAtMillis ?: 0L)
+            else -> decoded
+          }.also { refresh(provider).install(deadline, it) }
+        }.getOrNull()?.also { put(provider, it) }
+      }
     }
   }
 
-  suspend fun save(provider: ProviderId, catalogue: ModelCatalogue) {
-    put(provider, catalogue)
-    withContext(Dispatchers.IO) {
-      directory.mkdirs()
-      runCatching { file(provider).writeText(encode(catalogue).toString()) }
+  /** Non riutilizzare i prezzi confermati per una revisione ormai sostituita. */
+  internal suspend fun forSelection(provider: ProviderId, snapshot: AiKeyStore.Snapshot?): ModelCatalogue? {
+    val cached = load(provider)
+    if (provider != ProviderId.OPENROUTER || snapshot == null) return cached
+    return writes.withLock {
+      val revision = refresh(provider).priceRevision
+      if (revision != null && revision != snapshot.verification) ModelCatalogue(emptyList(), emptyList())
+      else memory.value[provider]
+    }
+  }
+
+  /** I vecchi elenchi non provano capacità, prezzo o gratuità. Si conserva soltanto la chat valida. */
+  private fun migrate(provider: ProviderId, old: ModelCatalogue): ModelCatalogue {
+    if (provider == ProviderId.MISTRAL) return old
+    val chat = if (provider == ProviderId.GEMINI) old.chat.filterNot { ModelCatalog.geminiImage(it.id) } else old.chat
+    return old.copy(
+      chat = chat,
+      stt = old.stt.map { it.withoutPrices() },
+      sttRetryAtMillis = old.sttRetryAtMillis ?: 0L,
+      image = old.image.map { it.withoutPrices() },
+      imageRetryAtMillis = old.imageRetryAtMillis ?: if (provider == ProviderId.GEMINI) 0L else null,
+    )
+  }
+
+  suspend fun save(provider: ProviderId, catalogue: ModelCatalogue): Unit {
+    val state = refresh(provider)
+    state.publication.withLock {
+      state.generation++
+      write(provider, catalogue)
+    }
+  }
+
+  /** Solo nel turno di pubblicazione del provider. Se la cache è scrivibile si sostituisce prima il file completo. */
+  internal suspend fun write(provider: ProviderId, catalogue: ModelCatalogue, retryMain: Long? = null) =
+    write(provider, catalogue, refresh(provider).generation, retryMain)
+
+  internal suspend fun write(provider: ProviderId, catalogue: ModelCatalogue, ticket: Long, retryMain: Long?) =
+    write(provider, catalogue, ticket, retryMain, null)
+
+  internal suspend fun write(
+    provider: ProviderId, catalogue: ModelCatalogue, ticket: Long, retryMain: Long?, verification: String?,
+  ): Unit = writes.withLock {
+    revisions.getValue(provider).changing {
+      withContext(Dispatchers.IO) {
+        val target = file(provider)
+        val priceRevision = verification.takeIf { provider == ProviderId.OPENROUTER }
+        val explicit = provider == ProviderId.OPENROUTER && verification == null
+        val data = encode(catalogue, retryMain, priceRevision, explicit).toString()
+        try {
+          active.path.mkdirs()
+          val tmp = File.createTempFile("models-", ".tmp", active.path)
+          try {
+            tmp.writeText(data)
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+          } finally {
+            tmp.delete()
+          }
+        } catch (_: IOException) {
+          // Cache indisponibile. Evitare di ricaricare il prezzo superato se si può eliminare il vecchio file.
+          if (target.isFile) target.delete()
+        }
+        refresh(provider).priceRevision = priceRevision
+        refresh(provider).record(ticket, retryMain, catalogue)
+        put(provider, catalogue)
+      }
     }
   }
 
@@ -67,13 +178,30 @@ class ModelCatalogStore(private val directory: File) {
     memory.value = memory.value + (provider to catalogue)
   }
 
-  private fun file(provider: ProviderId) = File(directory, "models-${provider.id}.json")
+  private fun file(provider: ProviderId) = File(active.path, "models-${provider.id}.json")
 
   companion object {
-    fun encode(catalogue: ModelCatalogue): JsonElement = buildJsonObject {
-      put("v", 1)
+    private val open = WeakHashMap<File, WeakReference<Active>>()
+
+    private fun activeFor(path: File): Active = synchronized(open) {
+      open[path]?.get() ?: Active(path).also { open[path] = WeakReference(it) }
+    }
+
+    fun encode(catalogue: ModelCatalogue): JsonElement = encode(catalogue, null)
+
+    private fun encode(
+      catalogue: ModelCatalogue, retryMain: Long?, priceRevision: String? = null, explicit: Boolean = false,
+    ): JsonElement = buildJsonObject {
+      if (explicit) put("explicit", true)
+      // UUID casuale della conferma. Nessuna chiave o impronta nella cache.
+      if (priceRevision != null) put("priceRevision", priceRevision)
+      put("v", 2)
+      if (retryMain != null) put("retryMain", retryMain)
       put("sttPricingChecked", true)
+      catalogue.sttRetryAtMillis?.let { put("retryStt", it) }
+      catalogue.imageRetryAtMillis?.let { put("retryImage", it) }
       put("chat", buildJsonArray { catalogue.chat.forEach { add(encode(it)) } })
+      put("image", buildJsonArray { catalogue.image.forEach { add(encode(it)) } })
       put("stt", buildJsonArray { catalogue.stt.forEach { add(encode(it)) } })
     }
 
@@ -92,12 +220,20 @@ class ModelCatalogStore(private val directory: File) {
       // F9.13: il modello legge i file cosi' come sono (il catalogo di OpenRouter dice `file`).
       if (model.fileInput) put("file", true)
       put("free", model.free)
+      if (model.kind == ModelKind.STT) {
+        put("timing", model.timing.name)
+        put("vocabulary", model.vocabulary)
+      }
+      model.keytermLimit?.let { put("keyterms", it) }
+      model.imageOutputFormat?.let { put("outputFormat", it) }
+      if (model.imageOnly) put("imageOnly", true)
+      if (model.pricing.isNotEmpty()) put("pricing", buildJsonObject { model.pricing.forEach { (k, v) -> put(k, v) } })
       model.pricePromptPerM?.let { put("pin", it) }
       model.priceCompletionPerM?.let { put("pout", it) }
     }
 
     fun decode(json: JsonElement): ModelCatalogue? {
-      if (json["v"].double()?.toInt() != 1) return null
+      if (json["v"].string() !in setOf("1", "2")) return null
       fun model(e: JsonElement): ModelInfo? {
         val id = e["id"].string() ?: return null
         return ModelInfo(
@@ -114,6 +250,14 @@ class ModelCatalogStore(private val directory: File) {
           supportsDocuments = (e["docs"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
           fileInput = (e["file"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
           free = (e["free"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
+          timing = TranscriptionTiming.entries.firstOrNull { it.name == e["timing"].string() } ?: TranscriptionTiming.NONE,
+          vocabulary = e["vocabulary"].string() == "true",
+          keytermLimit = e["keyterms"].string()?.toIntOrNull()?.takeIf { it > 0 },
+          imageOutputFormat = e["outputFormat"].string(),
+          imageOnly = e["imageOnly"].string() == "true",
+          pricing = (e["pricing"] as? JsonObject)?.mapNotNull { (k, v) ->
+            v.double()?.takeIf { it.isFinite() }?.let { k to it }
+          }?.toMap().orEmpty(),
           pricePromptPerM = e["pin"].double(),
           priceCompletionPerM = e["pout"].double(),
         )
@@ -122,6 +266,9 @@ class ModelCatalogStore(private val directory: File) {
       val checked = (json["sttPricingChecked"] as? JsonPrimitive)?.content == "true"
       val stt = json["stt"].asArray().mapNotNull { model(it) }
       return ModelCatalogue(
+        sttRetryAtMillis = json["retryStt"].string()?.toLongOrNull(),
+        imageRetryAtMillis = json["retryImage"].string()?.toLongOrNull(),
+        image = json["image"].asArray().mapNotNull { model(it) }.filter { it.kind == ModelKind.IMAGE },
         chat = json["chat"].asArray().mapNotNull { model(it) },
         stt = if (checked) stt else stt.map { it.copy(free = false) },
       )
@@ -146,12 +293,12 @@ class AiKeyVerifier(
   private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
-  private val info = MutableStateFlow<Map<ProviderId, OpenRouterKeyInfo>>(emptyMap())
+  private val info = catalogs.credits
 
   /** L'ultimo `GET /key` di OpenRouter, per la scheda delle impostazioni. */
   val keyInfo: StateFlow<Map<ProviderId, OpenRouterKeyInfo>> = info
 
-  private val gone = MutableStateFlow<Map<ProviderId, Set<String>>>(emptyMap())
+  private val gone = catalogs.unavailable
 
   /**
    * I modelli che un provider ha detto non disponibili in questo processo (2.8.0, da
@@ -172,42 +319,108 @@ class AiKeyVerifier(
    * escluso per sempre.
    */
   suspend fun markUnavailable(provider: ProviderId, model: String) {
-    val current = gone.value[provider].orEmpty()
-    if (model !in current) gone.value = gone.value + (provider to current + model)
-    catalogs.load(provider)?.let { reconcile(provider, it) }
+    val state = catalogs.refresh(provider)
+    val id = provider.catalogId(model) ?: return
+    state.publication.withLock {
+      state.excludedAfter = state.generation
+      state.chatRevision.changing {
+        gone.update { it + (provider to (it[provider].orEmpty() + id)) }
+      }
+      catalogs.load(provider)?.let { reconcile(provider, it) }
+    }
   }
 
-  private fun isUnavailable(provider: ProviderId, model: String?): Boolean = model != null && model in gone.value[provider].orEmpty()
+  /** Un riallineamento dalla cache o un GET già in corso al momento dell'esclusione non basta. */
+  private suspend fun restoreGemini(provider: ProviderId, catalogue: ModelCatalogue, ticket: Long) {
+    if (provider != ProviderId.GEMINI) return
+    val state = catalogs.refresh(provider)
+    val excluded = gone.value[provider].orEmpty()
+    if (excluded.isEmpty() || ticket <= state.excludedAfter) return
+    val remaining = excluded - catalogue.chat.map { it.id }.toSet()
+    if (remaining != excluded) state.chatRevision.changing {
+      gone.update { if (remaining.isEmpty()) it - provider else it + (provider to remaining) }
+    }
+  }
+
+  private fun isUnavailable(provider: ProviderId, model: String?): Boolean =
+    model != null && provider.catalogId(model) in gone.value[provider].orEmpty()
+
+  private class Superseded : Exception()
 
   suspend fun verify(provider: ProviderId): VerifyResult {
-    val key = keys.key(provider) ?: return VerifyResult.Invalid
-    val client = providers.forVerification(provider, key) ?: return VerifyResult.Invalid
+    val state = catalogs.refresh(provider)
+    val now = clock()
+    val ticket = state.publication.withLock {
+      catalogs.load(provider)
+      if (state.retryMain?.let { it > now } == true) return VerifyResult.Failed(null)
+      ++state.generation
+    }
+    val snapshot = keys.snapshot(provider, state.series) ?: return VerifyResult.Invalid
+    val key = snapshot.value
+    val client = providers.forVerification(provider, key, catalogs, clock) ?: return VerifyResult.Invalid
+    val request = CatalogRequest(CatalogAccess(clock, catalogs, provider))
     return try {
-      val catalogue = client.listModels()
-      if (catalogue.chat.isEmpty() && catalogue.stt.isEmpty()) return VerifyResult.Failed(null)
-      val keyInfo = if (provider == ProviderId.OPENROUTER) {
-        runCatching { (client as? OpenRouterProvider)?.keyInfo() }
-          .onFailure { if (it is CancellationException) throw it }
-          .getOrNull()
-      } else null
+      val catalogue = withContext(request) { client.listModels() }
+      if (catalogue.chat.isEmpty() && catalogue.stt.isEmpty() && catalogue.image.isEmpty()) return VerifyResult.Failed(null)
+      val credits = credits(client)
       val atMillis = clock()
-      keys.markVerified(provider, key, atMillis) {
-        catalogs.save(provider, catalogue)
-        settings.markModelsRefreshed(provider, atMillis)
-        keyInfo?.let { info.value = info.value + (provider to it) }
-        reconcile(provider, catalogue)
-        val chosen = if (provider == ProviderId.OPENROUTER) settings.current().chatModels[provider] else null
-        val chosenIsFree = catalogue.chat.firstOrNull { it.id == chosen }?.free == true
-        VerifyResult.Ok(catalogue, keyInfo, chosen, chosenIsFree)
+      keys.verifyCatalog(provider, key, atMillis, snapshot) { revision ->
+        state.ifCurrent(ticket) {
+          val accepted = request.preserveSkipped(catalogue)
+          publish(provider, accepted, atMillis, credits, ticket, revision)
+          val chosen = if (provider == ProviderId.OPENROUTER) settings.current().chatModels[provider] else null
+          val chosenIsFree = accepted.chat.firstOrNull { it.id == chosen }?.free == true
+          VerifyResult.Ok(accepted, credits, chosen, chosenIsFree)
+        } ?: throw Superseded()
       } ?: VerifyResult.Failed(null)
+    } catch (_: CatalogWaiting) {
+      VerifyResult.Failed(null)
     } catch (e: CancellationException) {
       throw e
     } catch (e: AiError.Unauthorized) {
+      keys.invalidate(provider, snapshot)
       VerifyResult.Invalid
     } catch (e: AiError) {
+      deferMain(provider, snapshot, ticket, request)
       VerifyResult.Failed(e)
-    } catch (e: Throwable) {
+    } catch (e: Exception) {
       VerifyResult.Failed(null)
+    }
+  }
+
+  private suspend fun credits(client: ChatProvider): OpenRouterKeyInfo? =
+    try {
+      (client as? OpenRouterProvider)?.keyInfo()
+    } catch (e: AiError.Unauthorized) {
+      throw e
+    } catch (_: AiError) {
+      null
+    }
+
+  private suspend fun publish(
+    provider: ProviderId, catalogue: ModelCatalogue, at: Long, credits: OpenRouterKeyInfo?, ticket: Long, revision: String?,
+  ) {
+    catalogs.write(provider, catalogue, ticket, null, revision)
+    restoreGemini(provider, catalogue, ticket)
+    settings.markModelsRefreshed(provider, at)
+    if (provider == ProviderId.OPENROUTER) {
+      info.value = if (credits == null) info.value - provider else info.value + (provider to credits)
+    }
+    reconcile(provider, catalogue)
+  }
+
+  private suspend fun deferMain(
+    provider: ProviderId,
+    snapshot: AiKeyStore.Snapshot,
+    ticket: Long,
+    request: CatalogRequest,
+  ) {
+    val deadline = request.retryMain ?: return
+    keys.commitCatalog(provider, snapshot) { revision ->
+      catalogs.refresh(provider).ifCurrent(ticket) {
+        val old = catalogs.load(provider) ?: ModelCatalogue(emptyList(), emptyList())
+        catalogs.write(provider, old.waitForMain(deadline), ticket, deadline, revision)
+      }
     }
   }
 
@@ -226,7 +439,7 @@ class AiKeyVerifier(
    * come assenti dal catalogo, per tutti e tre i provider.
    */
   suspend fun reconcile(provider: ProviderId, catalogue: ModelCatalogue) {
-    val usable = catalogue.copy(chat = catalogue.chat.filterNot { isUnavailable(provider, it.id) })
+    val usable = catalogue.copy(chat = catalogue.chat.filterNot { isUnavailable(provider, it.id) || imageOnly(provider, it.id) })
     if (provider == ProviderId.OPENROUTER) {
       settings.keepOpenRouterFreeOnlyDefault()
       ensureChat(ProviderId.OPENROUTER, usable) { _ ->
@@ -239,7 +452,9 @@ class AiKeyVerifier(
     }
     if (provider == ProviderId.GEMINI) {
       ensureChat(ProviderId.GEMINI, usable) { ids -> AiDefaults.latestGemini(ids, "flash") }
-      ensureClassifier(ProviderId.GEMINI, usable) { ids -> AiDefaults.latestGemini(ids, "flash-lite") }
+      ensureClassifier(ProviderId.GEMINI, usable, default = AiDefaults.GEMINI_CLASSIFIER) { ids ->
+        AiDefaults.latestGemini(ids, "flash-lite")
+      }
     }
     if (provider == ProviderId.GROQ) {
       ensureChat(ProviderId.GROQ, usable, default = AiDefaults.GROQ_CHAT) { ids -> AiDefaults.GROQ_CHAT.takeIf { it in ids } ?: groqChat(usable) }
@@ -279,10 +494,14 @@ class AiKeyVerifier(
    * sostituisce sempre, anche con "nessuna" (null: il livello ricade sul suo ripiego); una che e'
    * solo sparita dal catalogo resta se non c'e' niente di meglio da mettere al suo posto.
    */
-  private fun valid(model: String?, catalogue: ModelCatalogue): Boolean =
-    model != null && !AiDefaults.avoided(model) && catalogue.chat.any { it.id == model }
+  private fun valid(provider: ProviderId, model: String?, catalogue: ModelCatalogue): Boolean =
+    model != null && !AiDefaults.avoided(model) && provider.catalogId(model)?.let(catalogue::chat) != null
 
-  private fun mustReplace(model: String?, picked: String?): Boolean = picked != null || AiDefaults.avoided(model)
+  private fun imageOnly(provider: ProviderId, model: String?): Boolean =
+    provider == ProviderId.GEMINI && model != null && ModelCatalog.geminiImage(model)
+
+  private fun mustReplace(provider: ProviderId, model: String?, picked: String?): Boolean =
+    picked != null || AiDefaults.avoided(model) || imageOnly(provider, model)
 
   /**
    * La chat, se l'utente non l'ha scelta (o la sua scelta non vale piu'), segue [pick]: su Gemini
@@ -291,11 +510,14 @@ class AiKeyVerifier(
    * default resta quello del codice e cambia con l'engine.
    */
   private suspend fun ensureChat(provider: ProviderId, catalogue: ModelCatalogue, default: String? = null, pick: (List<String>) -> String?) {
-    val current = settings.current().chatModels[provider]
-    if (valid(current ?: default, catalogue)) return
-    val picked = pick(catalogue.chat.map { it.id })
+    val now = settings.current()
+    val current = now.chatModels[provider]
+    if (valid(provider, current ?: default, catalogue)) return
+    val picked = if (provider == ProviderId.GEMINI && (current == null || imageOnly(provider, current) || isUnavailable(provider, current))) {
+      ModelCatalog.geminiChat(catalogue)
+    } else pick(catalogue.chat.map { it.id })
     // Tornare al default vuol dire togliere la scelta, non scriverlo: resta quello del codice.
-    if (mustReplace(current, picked) || isUnavailable(provider, current)) settings.setChatModel(provider, picked.takeUnless { it == default })
+    if (mustReplace(provider, current, picked) || isUnavailable(provider, current)) settings.reconcileModel(provider, ModelTier.CHAT, now, picked.takeUnless { it == default })
   }
 
   /** Il router come la chat: la scelta dell'utente (o il [default]) vale finche' esiste, poi decide [pick]. */
@@ -303,16 +525,23 @@ class AiKeyVerifier(
     val now = settings.current()
     val current = now.classifierModels[provider]
     val effective = current ?: default
-    if (valid(effective, catalogue)) return
-    val picked = pick(catalogue.chat.map { it.id })
+    if (valid(provider, effective, catalogue)) return
+    val picked = when {
+      provider != ProviderId.GEMINI -> pick(catalogue.chat.map { it.id })
+      // Il default manca. Il router automatico segue la chat valida anche senza un altro Flash Lite.
+      current == null -> now.geminiChatIn(catalogue)
+      imageOnly(provider, current) || isUnavailable(provider, current) || AiDefaults.avoided(current) ->
+        pick(catalogue.chat.map { it.id }) ?: now.geminiChatIn(catalogue)
+      else -> return // Preferenza esplicita solo temporaneamente assente.
+    }
     when {
-      mustReplace(current, picked) || isUnavailable(provider, current) -> settings.setModel(provider, ModelTier.ROUTER, picked.takeUnless { it == default })
+      mustReplace(provider, current, picked) || isUnavailable(provider, current) -> settings.reconcileModel(provider, ModelTier.ROUTER, now, picked.takeUnless { it == default })
       // Nessuno ha scelto, il default non c'e' piu' e [pick] non trova niente (2.8.1): il router lo
       // fa la chat. Prima non si salvava niente, il default sparito restava in uso e ogni domanda
       // cominciava con un 404 del router — con il catalogo vero di Groq del 2026-09-30, senza piu'
       // nessun modello dal nome "piccolo". Solo per il default: una scelta dell'utente sparita dal
       // catalogo resta, come prima (i modelli gratuiti di OpenRouter vanno e vengono).
-      current == null && effective != null -> now.chatModel(provider)?.takeIf { valid(it, catalogue) }?.let { settings.setModel(provider, ModelTier.ROUTER, it) }
+      current == null && effective != null -> now.chatModel(provider)?.takeIf { valid(provider, it, catalogue) }?.let { settings.reconcileModel(provider, ModelTier.ROUTER, now, it) }
     }
   }
 
@@ -325,9 +554,9 @@ class AiKeyVerifier(
   private suspend fun ensureDeepModel(provider: ProviderId, catalogue: ModelCatalogue) {
     val current = settings.current()
     val chosen = current.deepModels[provider]
-    if (valid(chosen, catalogue)) return
-    val picked = TierDefaults.pickDeep(provider, catalogue, current.chatModel(provider))?.id
-    if (mustReplace(chosen, picked) || isUnavailable(provider, chosen)) settings.setDeepModel(provider, picked)
+    if (valid(provider, chosen, catalogue)) return
+    val picked = TierDefaults.pickDeep(provider, catalogue, current.chatModel(provider)?.let(provider::catalogId))?.id
+    if (mustReplace(provider, chosen, picked) || isUnavailable(provider, chosen)) settings.reconcileModel(provider, ModelTier.DEEP, current, picked)
   }
 
   /**
@@ -336,31 +565,43 @@ class AiKeyVerifier(
    * verifica della chiave.
    */
   suspend fun refreshIfStale(provider: ProviderId, force: Boolean = false): ModelCatalogue? {
-    val current = settings.current()
-    val refreshedAt = current.modelsRefreshedAt[provider] ?: 0L
-    val cached = catalogs.load(provider)
-    // Il riallineamento va fatto **su qualunque catalogo si abbia**, non solo su uno appena
-    // scaricato: un telefono che ha verificato la chiave ieri non ripassa mai dalla rete, e senza
-    // questa riga una scelta finita su un modello da evitare (Inkling, che risponde solo dentro un
-    // harness agentico) resterebbe li' per sempre -- la correzione arriverebbe con l'aggiornamento
-    // e non cambierebbe niente.
-    if (cached != null) reconcile(provider, cached)
-    if (!force && cached != null && clock() - refreshedAt < DAY_MILLIS) return cached
-    val client = providers.forVerification(provider) ?: return cached
-    return try {
-      val catalogue = client.listModels()
-      catalogs.save(provider, catalogue)
-      settings.markModelsRefreshed(provider, clock())
-      if (provider == ProviderId.OPENROUTER) {
-        runCatching { (client as? OpenRouterProvider)?.keyInfo() }.getOrNull()?.let { info.value = info.value + (provider to it) }
+    val state = catalogs.refresh(provider)
+    val now = clock()
+    val revision = if (provider == ProviderId.OPENROUTER) keys.verificationRevision(provider) else null
+    val ticket = state.publication.withLock {
+      val cached = catalogs.load(provider)
+      if (cached != null) reconcile(provider, cached)
+      val retry = state.retryMain
+      if (retry != null && now < retry) return cached
+      val refreshedAt = settings.current().modelsRefreshedAt[provider] ?: 0L
+      val priceChanged = state.priceRevision != null && state.priceRevision != revision
+      val due = priceChanged || retry != null || listOfNotNull(cached?.sttRetryAtMillis, cached?.imageRetryAtMillis).any { it <= now }
+      if (!force && !due && cached != null && now - refreshedAt < DAY_MILLIS) return cached
+      ++state.generation
+    }
+    val snapshot = keys.snapshot(provider, state.series) ?: return catalogs.load(provider)
+    val client = providers.forVerification(provider, snapshot.value, catalogs, clock) ?: return catalogs.load(provider)
+    val request = CatalogRequest(CatalogAccess(clock, catalogs, provider))
+    try {
+      val catalogue = withContext(request) { client.listModels() }
+      val credits = credits(client)
+      val at = clock()
+      keys.commitCatalog(provider, snapshot) { revision ->
+        state.ifCurrent(ticket) { publish(provider, request.preserveSkipped(catalogue), at, credits, ticket, revision) }
       }
-      reconcile(provider, catalogue)
-      catalogue
     } catch (e: CancellationException) {
       throw e
-    } catch (e: Throwable) {
-      cached
+    } catch (e: AiError.Unauthorized) {
+      keys.invalidate(provider, snapshot)
+      throw e
+    } catch (_: CatalogWaiting) {
+      // Il turno è rimasto senza GET. La pubblicazione che lo ha fermato resta valida.
+    } catch (_: AiError) {
+      deferMain(provider, snapshot, ticket, request)
+    } catch (_: Exception) {
+      // Un errore locale lascia disponibile l'ultima pubblicazione valida.
     }
+    return catalogs.load(provider)
   }
 
   companion object {

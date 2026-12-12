@@ -3,13 +3,16 @@ package dev.antigravity.fluidengine.ai.keys
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.ai.provider.StoreRevisions
 import dev.antigravity.fluidengine.vault.VaultException
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +22,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** Cosa si sa di una chiave senza leggerla: c'e', e quando e' stata verificata l'ultima volta. */
-data class KeyState(val present: Boolean, val verifiedAtMillis: Long?) {
+data class KeyState(
+  val present: Boolean,
+  val verifiedAtMillis: Long?,
+  val billing: AiKeyBilling = AiKeyBilling.Unknown,
+) {
+  constructor(present: Boolean, verifiedAtMillis: Long?) : this(present, verifiedAtMillis, AiKeyBilling.Unknown)
+  fun copy(present: Boolean = this.present, verifiedAtMillis: Long? = this.verifiedAtMillis) =
+    KeyState(present, verifiedAtMillis, billing)
+
   val verified: Boolean get() = present && verifiedAtMillis != null
 }
 
@@ -60,16 +71,23 @@ class AiKeyStore(
     ): AiKeyStore = AiKeyStore(AiDataStores.open(file, scope), cipher)
   }
 
+  internal val revisions = StoreRevisions.of(AiKeyStore::class.java)
+
+  private suspend fun edit(provider: ProviderId, update: suspend (MutablePreferences) -> Unit) {
+    store.editSelection(revisions.provider.getValue(provider), update)
+  }
+
   val states: Flow<Map<ProviderId, KeyState>> = store.data.map { preferences ->
     ProviderId.entries.associateWith { provider ->
       KeyState(
         present = !preferences[keyOf(provider)].isNullOrBlank(),
         verifiedAtMillis = preferences[verifiedOf(provider)],
+        billing = preferences.billingFor(provider),
       )
     }
   }
 
-  /** Vero se almeno un provider ha una chiave verificata: la condizione per accendere l'assistente. */
+  /** Comprende anche le chiavi per la sola voce. Per la chat usare la selezione della fabbrica. */
   val anyVerified: Flow<Boolean> = states.map { map -> map.values.any { it.verified } }
 
   suspend fun currentStates(): Map<ProviderId, KeyState> = states.first()
@@ -78,8 +96,26 @@ class AiKeyStore(
    * La chiave in chiaro, adesso. Null se manca o se il Keystore non la legge piu' (e allora la toglie), e null anche
    * se il Keystore non risponde adesso (e allora la lascia: si riprova alla prossima richiesta).
    */
-  suspend fun key(provider: ProviderId): String? {
-    val blob = store.data.first()[keyOf(provider)] ?: return null
+  suspend fun key(provider: ProviderId): String? = snapshot(provider)?.value
+
+  /** Mai in un flusso o in una data class con toString generato. */
+  internal class Snapshot(
+    val value: String,
+    val fingerprint: String,
+    val verifiedAt: Long?,
+    val verification: String?,
+    val billing: AiKeyBilling,
+    val catalogOrigin: String?,
+  ) {
+    constructor(value: String, fingerprint: String, verifiedAt: Long?, verification: String?, billing: AiKeyBilling) :
+      this(value, fingerprint, verifiedAt, verification, billing, null)
+  }
+
+  internal suspend fun snapshot(provider: ProviderId): Snapshot? = snapshot(provider, null)
+
+  internal suspend fun snapshot(provider: ProviderId, series: String?): Snapshot? {
+    val revision = store.data.first()
+    val blob = revision[keyOf(provider)] ?: return null
     // Il Keystore blocca (millisecondi, decine con StrongBox): mai sul thread principale (F8.23).
     val plain = try {
       withContext(Dispatchers.IO) { cipher.decrypt(blob) }
@@ -90,10 +126,101 @@ class AiKeyStore(
       return null
     }
     if (plain == null) {
-      set(provider, null)
+      // Se il Keystore era sospeso, non cancellare la chiave nuova.
+      edit(provider) { p ->
+        if (p[keyOf(provider)] == blob) {
+          p -= keyOf(provider)
+          p -= verifiedOf(provider)
+          p -= verificationOf(provider)
+          p -= catalogOriginOf(provider)
+          p -= keyPrintOf(provider)
+          p -= billingOf(provider)
+          p -= billingPrintOf(provider)
+        }
+      }
       return null
     }
-    return plain.takeIf { it.isNotBlank() }
+    if (plain.isBlank()) return null
+    val fingerprint = fingerprintOf(provider, plain)
+    val saved = revision[keyPrintOf(provider)]
+    if (saved != null && saved != fingerprint) return null
+    var token = revision[verificationOf(provider)]
+    if (saved == null || token == null) {
+      // Migrazione della voce storica, solo se è ancora la stessa letta prima della decifratura.
+      edit(provider) { p ->
+        if (p[keyOf(provider)] != blob || p[verifiedOf(provider)] != revision[verifiedOf(provider)] ||
+          p[verificationOf(provider)] != token) return@edit
+        if (p[keyPrintOf(provider)] == null) p[keyPrintOf(provider)] = fingerprint
+        if (token == null) {
+          token = UUID.randomUUID().toString()
+          p[verificationOf(provider)] = checkNotNull(token)
+          p -= catalogOriginOf(provider)
+        }
+      }
+    }
+    if (token == null) return null
+    val origin = series?.let {
+      revision[catalogOriginOf(provider)]?.takeIf { it.startsWith("$series:") } ?: "$series:$token"
+    }
+    val snapshot = Snapshot(plain, fingerprint, revision[verifiedOf(provider)], token, revision.billingFor(provider), origin)
+    val current = store.data.first()
+    return snapshot.takeIf {
+      if (series == null) current.matches(provider, it) else current.sameCatalog(provider, it)
+    }
+  }
+
+  private fun Preferences.sameKey(provider: ProviderId, snapshot: Snapshot): Boolean =
+    !this[keyOf(provider)].isNullOrBlank() && this[keyPrintOf(provider)] == snapshot.fingerprint
+
+  // Un 401 può revocare solo la conferma esatta. Un client deve anche conservare la stessa fatturazione.
+  private fun Preferences.sameVerification(provider: ProviderId, snapshot: Snapshot): Boolean =
+    sameKey(provider, snapshot) && this[verifiedOf(provider)] == snapshot.verifiedAt &&
+      this[verificationOf(provider)] == snapshot.verification
+
+  private fun Preferences.matches(provider: ProviderId, snapshot: Snapshot): Boolean =
+    sameVerification(provider, snapshot) && billingFor(provider) == snapshot.billing
+
+  internal suspend fun verificationRevision(provider: ProviderId): String? =
+    store.data.first()[verificationOf(provider)]
+
+  internal suspend fun isCurrent(provider: ProviderId, snapshot: Snapshot): Boolean =
+    store.data.first().matches(provider, snapshot)
+
+  /**
+   * Solo per la pubblicazione, con il successivo confronto del turno sotto il mutex del catalogo.
+   * Le conferme coordinate conservano la stessa origine. Un cambio esterno la interrompe anche a
+   * parità di chiave e istante. Elenco e attese dipendono dalla credenziale. La dichiarazione
+   * dell'utente può cambiare durante il GET e il risultato non deve sostituirla né andare perso.
+   */
+  private fun Preferences.sameCatalog(provider: ProviderId, snapshot: Snapshot): Boolean =
+    sameVerification(provider, snapshot) || (snapshot.catalogOrigin != null &&
+      this[catalogOriginOf(provider)] == snapshot.catalogOrigin && this[verifiedOf(provider)] != null &&
+      sameKey(provider, snapshot))
+
+  internal suspend fun commitIfCurrent(provider: ProviderId, snapshot: Snapshot, save: suspend () -> Unit): Boolean =
+    commitCatalog(provider, snapshot) { save() }
+
+  internal suspend fun commitCatalog(provider: ProviderId, snapshot: Snapshot, save: suspend (String?) -> Unit): Boolean {
+    var committed = false
+    store.edit { p ->
+      if (p.sameCatalog(provider, snapshot)) {
+        save(p[verificationOf(provider)])
+        committed = true
+      }
+    }
+    return committed
+  }
+
+  internal suspend fun invalidate(provider: ProviderId, snapshot: Snapshot) = invalidate(provider, snapshot) { true }
+
+  internal suspend fun invalidate(provider: ProviderId, snapshot: Snapshot, current: () -> Boolean) {
+    edit(provider) { p ->
+      if (p.sameVerification(provider, snapshot) && current()) {
+        p -= verifiedOf(provider)
+        p -= catalogOriginOf(provider)
+        p[verificationOf(provider)] = UUID.randomUUID().toString()
+      }
+    }
   }
 
   /**
@@ -103,21 +230,30 @@ class AiKeyStore(
    */
   suspend fun set(provider: ProviderId, key: String?) {
     val trimmed = key?.trim()
-    store.edit { preferences ->
+    edit(provider) { preferences ->
       // `-=` e non `remove`: `remove` restituisce il valore tolto, e su una chiave di tipo
       // primitivo mai scritta prima Kotlin lo spacchetta da null. Salvare la PRIMA chiave di un
       // provider faceva cadere l'app proprio li' (visto sul telefono, 1.0.3).
+      preferences -= catalogOriginOf(provider)
       if (trimmed.isNullOrEmpty()) {
         preferences -= keyOf(provider)
         preferences -= verifiedOf(provider)
+        preferences -= verificationOf(provider)
         preferences -= keyPrintOf(provider)
         preferences -= billingOf(provider)
         preferences -= billingPrintOf(provider)
       } else {
+        val print = fingerprintOf(provider, trimmed)
+        if (preferences[keyPrintOf(provider)] != print) {
+          preferences -= billingOf(provider)
+          preferences -= billingPrintOf(provider)
+        }
         preferences[keyOf(provider)] = cipher.encrypt(trimmed)
         preferences -= verifiedOf(provider)
+        // Anche una voce ancora da verificare ha un'identità. Rimuovere e reinserire crea una nuova voce.
+        preferences[verificationOf(provider)] = UUID.randomUUID().toString()
         // R38 · P-31c: la risposta vale per l'impronta a cui e' stata data: una chiave diversa la fa decadere da sola.
-        preferences[keyPrintOf(provider)] = fingerprintOf(provider, trimmed)
+        preferences[keyPrintOf(provider)] = print
       }
     }
   }
@@ -132,10 +268,7 @@ class AiKeyStore(
     val preferences = store.data.first()
     if (preferences[keyOf(provider)].isNullOrBlank()) return null
     preferences[keyPrintOf(provider)]?.let { return it }
-    val plain = key(provider) ?: return null
-    val print = fingerprintOf(provider, plain)
-    store.edit { p -> if (!p[keyOf(provider)].isNullOrBlank() && p[keyPrintOf(provider)] == null) p[keyPrintOf(provider)] = print }
-    return store.data.first()[keyPrintOf(provider)]
+    return snapshot(provider)?.fingerprint
   }
 
   /**
@@ -144,14 +277,14 @@ class AiKeyStore(
    * prezzo e' del modello) valgono [AiKeyBilling.Unknown].
    */
   val billings: Flow<Map<ProviderId, AiKeyBilling>> = store.data.map { preferences ->
-    ProviderId.entries.associateWith { provider ->
-      val current = preferences[keyPrintOf(provider)]
-      if (!AiKeyBilling.applies(provider) || preferences[keyOf(provider)].isNullOrBlank() || current == null || preferences[billingPrintOf(provider)] != current) {
-        AiKeyBilling.Unknown
-      } else {
-        AiKeyBilling.of(preferences[billingOf(provider)])
-      }
-    }
+    ProviderId.entries.associateWith { preferences.billingFor(it) }
+  }
+
+  private fun Preferences.billingFor(provider: ProviderId): AiKeyBilling {
+    val current = this[keyPrintOf(provider)]
+    if (!AiKeyBilling.applies(provider) || this[keyOf(provider)].isNullOrBlank() ||
+      current == null || this[billingPrintOf(provider)] != current) return AiKeyBilling.Unknown
+    return AiKeyBilling.of(this[billingOf(provider)])
   }
 
   /** R38 · P-31c · Lo stato della fatturazione della chiave di [provider], adesso. */
@@ -165,7 +298,7 @@ class AiKeyStore(
   suspend fun setBilling(provider: ProviderId, billing: AiKeyBilling, fingerprint: String): Boolean {
     if (!AiKeyBilling.applies(provider)) return false
     var written = false
-    store.edit { preferences ->
+    edit(provider) { preferences ->
       if (preferences[keyOf(provider)].isNullOrBlank() || preferences[keyPrintOf(provider)] != fingerprint) return@edit
       if (billing == AiKeyBilling.Unknown) {
         preferences -= billingOf(provider)
@@ -186,8 +319,8 @@ class AiKeyStore(
 
   /** Segna verificata la chiave presente senza confrontarla con quella usata per la verifica. */
   suspend fun markVerified(provider: ProviderId, atMillis: Long) {
-    store.edit { preferences ->
-      if (!preferences[keyOf(provider)].isNullOrBlank()) preferences[verifiedOf(provider)] = atMillis
+    edit(provider) { preferences ->
+      if (!preferences[keyOf(provider)].isNullOrBlank()) preferences.verify(provider, atMillis)
     }
   }
 
@@ -201,9 +334,26 @@ class AiKeyStore(
     key: String,
     atMillis: Long,
     onMatch: suspend () -> T,
+  ): T? = markVerified(provider, key, atMillis, null, onMatch)
+
+  internal suspend fun <T : Any> markVerified(
+    provider: ProviderId,
+    key: String,
+    atMillis: Long,
+    expected: Snapshot?,
+    onMatch: suspend () -> T,
+  ): T? = verifyCatalog(provider, key, atMillis, expected) { onMatch() }
+
+  internal suspend fun <T : Any> verifyCatalog(
+    provider: ProviderId,
+    key: String,
+    atMillis: Long,
+    expected: Snapshot?,
+    onMatch: suspend (String) -> T,
   ): T? {
     var result: T? = null
-    store.edit { preferences ->
+    edit(provider) { preferences ->
+      if (expected != null && !preferences.sameCatalog(provider, expected)) return@edit
       val blob = preferences[keyOf(provider)] ?: return@edit
       val matches = try {
         withContext(Dispatchers.IO) { cipher.decrypt(blob) == key }
@@ -213,12 +363,25 @@ class AiKeyStore(
         false
       }
       if (!matches) return@edit
-      result = onMatch()
-      preferences[verifiedOf(provider)] = atMillis
+      val revision = UUID.randomUUID().toString()
+      result = onMatch(revision)
+      preferences.verify(provider, atMillis, revision, expected?.catalogOrigin)
     }
     return result
   }
 
+  private fun MutablePreferences.verify(
+    provider: ProviderId, atMillis: Long, revision: String = UUID.randomUUID().toString(), origin: String? = null,
+  ) {
+    this[verifiedOf(provider)] = atMillis
+    // Due verifiche della stessa chiave possono terminare nello stesso millisecondo.
+    this[verificationOf(provider)] = revision
+    if (origin != null) this[catalogOriginOf(provider)] = origin else this -= catalogOriginOf(provider)
+  }
+
+  private fun catalogOriginOf(provider: ProviderId) = stringPreferencesKey("catalog_origin_${provider.id}")
+
+  private fun verificationOf(provider: ProviderId) = stringPreferencesKey("verification_${provider.id}")
   private fun keyOf(provider: ProviderId) = stringPreferencesKey("key_${provider.id}")
   private fun verifiedOf(provider: ProviderId) = longPreferencesKey("verified_${provider.id}")
   private fun billingOf(provider: ProviderId) = stringPreferencesKey("billing_${provider.id}")

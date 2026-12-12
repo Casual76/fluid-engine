@@ -17,6 +17,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.content.res.Configuration
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
+import dev.antigravity.fluidengine.aiui.R
+import dev.antigravity.fluidengine.ai.provider.ModelKind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -62,7 +69,7 @@ import java.util.Date
  * dell'ordine della chat. Null senza chiavi verificate.
  */
 fun fluidAiPrimaryService(state: FluidAiSettingsState): ProviderId? =
-  state.settings.chatOrder.firstOrNull { it in state.verified } ?: state.verified.minByOrNull { it.ordinal }
+  state.settings.chatOrder.firstOrNull { it in state.chatServices } ?: state.chatServices.minByOrNull { it.ordinal }
 
 /** L'icona di uno stile, la stessa nella scelta guidata e nelle impostazioni. */
 internal fun fluidStyleIcon(style: AiModelStyle?): ImageVector = when (style) {
@@ -137,7 +144,11 @@ internal fun FluidAiModelStyleSection(
   tasks: (@Composable ColumnScope.() -> Unit)?,
   clock: () -> Long = System::currentTimeMillis,
 ) {
-  val primary = fluidAiPrimaryService(state) ?: return
+  val primary = fluidAiPrimaryService(state)
+  if (primary == null) {
+    if (options.transcription) VoiceOnlySection(state, actions, strings, glass, clock)
+    return
+  }
   val settings = state.settings
   val catalogue = state.catalogues[primary]
   val choice = settings.modelStyle
@@ -165,7 +176,7 @@ internal fun FluidAiModelStyleSection(
       return
     }
     var said: List<AiModelFix> = emptyList()
-    for (provider in state.verified) {
+    for (provider in state.chatServices) {
       val fixes = AiModelStyles.customFixes(provider, state.catalogues[provider], settings, next)
       fixes.forEach { actions.setModel(provider, it.tier, it.to) }
       if (provider == primary) said = fixes
@@ -174,10 +185,11 @@ internal fun FluidAiModelStyleSection(
     customNote = FluidModelWords.customNote(said, primary, catalogue, strings)
   }
 
-  val chatId = settings.chatModel(primary)
-  val deepId = settings.deepModel(primary) ?: chatId
-  val sttProvider = settings.sttOrder.firstOrNull { it in state.verified } ?: primary
-  val sttId = settings.sttModel(sttProvider)
+  fun displayId(model: String?) = if (primary == ProviderId.GEMINI) model?.removePrefix("models/") else model
+  val chatId = displayId(settings.chatModel(primary))
+  val deepId = displayId(settings.deepModel(primary)) ?: chatId
+  val sttProvider = state.voiceProvider() ?: primary
+  val sttLabel = voiceLabel(state, sttProvider, strings)
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     // R6-C2b (scelta di Alessio del 30/11, review R6 W2 Opus 3): lo stile sono righe con la spunta, come nella scelta
@@ -226,7 +238,7 @@ internal fun FluidAiModelStyleSection(
 
     FluidSectionHeader(title = strings.tasksTitle, detail = fluidFormat(strings.tasksDetail, primary.label))
     FluidListGroup(glass = glass) {
-      if (state.verified.size > 1) {
+      if (state.chatServices.size > 1) {
         TaskRow(FluidIcons.Cloud, strings.serviceTitle, primary.label) { sheet = FluidAiTask.Service }
         FluidListDivider()
       }
@@ -237,8 +249,7 @@ internal fun FluidAiModelStyleSection(
       }
       if (options.transcription) {
         FluidListDivider()
-        val sttName = FluidModelWords.name(sttProvider, sttId, state.catalogues[sttProvider], strings)
-        TaskRow(FluidIcons.Mic, strings.taskStt, "$sttName · ${sttProvider.label}") { sheet = FluidAiTask.Stt }
+        TaskRow(FluidIcons.Mic, strings.taskStt, sttLabel) { sheet = FluidAiTask.Stt }
       }
       tasks?.invoke(this)
     }
@@ -247,11 +258,13 @@ internal fun FluidAiModelStyleSection(
     FluidListGroup(glass = glass) {
       if (options.tiers) {
         val automatic = AiModelStyles.routerIsAutomatic(settings, primary, catalogue)
-        val routerId = settings.classifierModel(primary)
-        val subtitle = if (automatic || routerId == null) {
-          "${strings.automatic} · ${strings.taskRouterHint}"
-        } else {
-          fluidFormat(strings.chosenByYou, FluidModelWords.name(primary, routerId, catalogue, strings))
+        val routerId = displayId(settings.classifierModel(primary))
+        val subtitle = when {
+          automatic || routerId == null -> "${strings.automatic} · ${strings.taskRouterHint}"
+          // I vecchi file non dicono se l'ID fosse stato scelto dalla persona o dal motore.
+          primary == ProviderId.GEMINI && settings.geminiRouterAutomatic == null ->
+            FluidModelWords.name(primary, routerId, catalogue, strings)
+          else -> fluidFormat(strings.chosenByYou, FluidModelWords.name(primary, routerId, catalogue, strings))
         }
         TaskRow(FluidIcons.Tune, strings.taskRouter, subtitle) { sheet = FluidAiTask.Router }
         FluidListDivider()
@@ -285,7 +298,7 @@ internal fun FluidAiModelStyleSection(
   ) { task ->
     when (task) {
       FluidAiTask.Guide -> {
-        FluidAiStyleGuide(
+        StyleGuideContent(
           provider = primary,
           catalogue = catalogue,
           initial = choice.copy(style = current ?: choice.style),
@@ -293,7 +306,10 @@ internal fun FluidAiModelStyleSection(
           onManual = { sheet = null },
           strings = strings,
           glass = false,
-          dictation = "${FluidModelWords.name(sttProvider, sttId, state.catalogues[sttProvider], strings)} · ${sttProvider.label}",
+          dictation = { draft ->
+            val preview = state.copy(settings = settings.copy(modelStyle = draft))
+            if (options.transcription) preview.voiceProvider()?.let { voiceLabel(preview, it, strings) } else null
+          },
           clock = clock,
           // R6-C2: i margini, la barra di sistema, lo scorrimento e i tasti fermi del foglio.
           inSheet = true,
@@ -345,7 +361,7 @@ private fun ServiceSheet(state: FluidAiSettingsState, primary: ProviderId, strin
   // R6-C2 (Opus 1): il contenuto dei fogli dentro FluidSheetScaffold, coi margini e la barra di sistema dei fogli.
   FluidSheetScaffold(title = strings.serviceTitle, message = strings.serviceDetail) {
     FluidListGroup {
-      val services = state.settings.chatOrder.filter { it in state.verified }
+      val services = state.settings.chatOrder.filter { it in state.chatServices }
       services.forEachIndexed { index, provider ->
         if (index > 0) FluidListDivider()
         FluidListRow(
@@ -380,10 +396,10 @@ private fun TaskSheet(
   }
   val stt = task == FluidAiTask.Stt
   val selected = when (task) {
-    FluidAiTask.Stt -> settings.sttModel(provider)
+    FluidAiTask.Stt -> state.voiceModel(provider)
     FluidAiTask.Deep -> settings.deepModel(provider) ?: settings.chatModel(provider)
     else -> settings.model(provider, tier)
-  }
+  }?.let { if (!stt && provider == ProviderId.GEMINI) it.removePrefix("models/") else it }
   fun pick(id: String) {
     if (stt) actions.setSttModel(provider, id) else actions.setModel(provider, tier, id)
     onPicked()
@@ -395,21 +411,24 @@ private fun TaskSheet(
     else -> strings.taskRouter to strings.sheetRouterDetail
   }
   var all by rememberSaveable(task) { mutableStateOf(false) }
-  val models: List<ModelInfo> = if (stt) catalogue?.stt.orEmpty() else catalogue?.chat.orEmpty()
+  val models: List<ModelInfo> = if (stt) state.voiceModels(provider) else catalogue?.chat.orEmpty()
   // R6-C2 (Opus 1): il foglio coi margini, la barra di sistema e il corpo che scorre. In «Tutti i modelli» il corpo non
   // scorre: la lista prende l'altezza che resta nel foglio, cosi' sta tutta nella parte visibile e gli ultimi modelli si
   // raggiungono scorrendo lei (prima la lista da 440 dp usciva dal foglio alto al piu' 640).
   FluidSheetScaffold(title = title, message = detail, scrollable = !all) {
-    if (!all) {
+    if (stt && models.isEmpty()) {
+      Text(voiceLabel(state, provider, strings), style = MaterialTheme.typography.bodyMedium)
+    } else if (!all) {
       val recommended = if (stt) models.take(3) else AiModelStyles.recommended(provider, catalogue, tier, choice)
       FluidSectionHeader(title = strings.recommendedForYou)
       FluidListGroup {
         if (task == FluidAiTask.Router) {
-          val automatic = AiModelStyles.plan(provider, catalogue, choice).router
+          val automatic = AiModelStyles.automaticRouter(settings, provider, catalogue)
           FluidListRow(
             title = strings.automatic,
             subtitle = automatic?.let { FluidModelWords.name(provider, it, catalogue, strings) } ?: strings.taskRouterHint,
-            onClick = { if (automatic != null) pick(automatic) },
+            // Il setter del deposito rimuove la preferenza con una stringa vuota.
+            onClick = { if (automatic != null) pick(if (provider == ProviderId.GEMINI) "" else automatic) },
             disclosure = false,
             badge = { FluidCheckSlot(AiModelStyles.routerIsAutomatic(settings, provider, catalogue), strings) },
           )
@@ -444,7 +463,9 @@ private fun TaskSheet(
           strings = strings,
         )
       } else {
-        FluidSimpleModelList(models = models, selected = selected, onSelect = { pick(it) }, modifier = Modifier.weight(1f, fill = false), strings = strings)
+        SimpleModelRows(models, selected, { pick(it) }, Modifier.weight(1f, fill = false), strings) {
+          if (stt) voiceString(state.voiceCost(provider, it.id)) else null
+        }
       }
     }
   }
@@ -462,7 +483,8 @@ private fun PickRow(
   onClick: () -> Unit,
 ) {
   val traits = FluidModelWords.traits(provider, model, strings)
-  val cost = FluidModelWords.cost(model, FluidModelWords.quota(state, provider, model.id), strings)
+  val cost = if (model.kind == ModelKind.STT) voiceString(state.voiceCost(provider, model.id))
+    else FluidModelWords.cost(model, FluidModelWords.quota(state, provider, model.id), strings)
   FluidListRow(
     title = FluidModelWords.name(provider, model.id, catalogue, strings),
     subtitle = if (ModelRouting.isRouter(provider, model.id)) "$cost · ${strings.freeRouterDetail}" else cost,
@@ -471,4 +493,54 @@ private fun PickRow(
     labels = if (traits.isEmpty()) null else ({ traits.forEach { FluidModelTag(it) } }),
     badge = { FluidCheckSlot(selected, strings) },
   )
+}
+
+/** Le risorse della voce seguono la lingua scelta dall'ospite anche dentro il portale del foglio. */
+@Composable
+private fun voiceString(id: Int): String {
+  val context = LocalContext.current
+  val configuration = LocalConfiguration.current
+  val language = fluidLanguage()
+  val resources = remember(context, configuration, language) {
+    val localized = Configuration(configuration).apply { setLocale(language.locale) }
+    context.createConfigurationContext(localized).resources
+  }
+  return resources.getString(id)
+}
+
+@Composable
+private fun voiceLabel(state: FluidAiSettingsState, provider: ProviderId, strings: FluidAiSettingsStrings): String {
+  val id = state.voiceModel(provider)
+  if (id == null) return voiceString(if (state.voiceModels(provider).isEmpty()) R.string.fluid_stt_unavailable else R.string.fluid_stt_select)
+  val name = FluidModelWords.name(provider, id, state.catalogues[provider], strings)
+  return "$name · ${provider.label} · ${voiceString(state.voiceCost(provider, id))}"
+}
+
+@Composable
+private fun VoiceOnlySection(
+  state: FluidAiSettingsState,
+  actions: FluidAiSettingsActions,
+  strings: FluidAiSettingsStrings,
+  glass: Boolean,
+  clock: () -> Long,
+) {
+  val provider = state.voiceProvider() ?: return
+  val choice = state.settings.modelStyle
+  var sheet by rememberSaveable { mutableStateOf<FluidAiTask?>(null) }
+  FluidListGroup(glass = glass) {
+    FluidToggleRow(
+      title = strings.freeOnlyTitle,
+      subtitle = strings.freeOnlyDetail,
+      checked = choice.freeOnly,
+      onCheckedChange = { actions.saveModelStyle(choice.copy(freeOnly = it, chosenAtMillis = clock())) },
+    )
+    FluidListDivider()
+    TaskRow(FluidIcons.Mic, strings.taskStt, voiceLabel(state, provider, strings)) { sheet = FluidAiTask.Stt }
+    FluidListDivider()
+    TaskRow(FluidIcons.Refresh, strings.modelsRefresh, provider.label) { actions.refreshCatalogue(provider) }
+  }
+  FluidGlassModalPortal(item = sheet, onDismissRequest = { sheet = null },
+    presentation = FluidGlassModalPresentation.Sheet, paneTitle = strings.sheetSttTitle) { task ->
+    TaskSheet(task, state, provider, choice, strings, actions, onPicked = { sheet = null })
+  }
 }

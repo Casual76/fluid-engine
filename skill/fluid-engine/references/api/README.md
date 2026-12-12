@@ -64,9 +64,9 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-health](health.md) | 8 | 148 |
 | [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 73 |
-| [engine-ai: provider e modelli](ai-provider.md) | 16 | 185 |
+| [engine-ai: provider e modelli](ai-provider.md) | 19 | 213 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 293 |
-| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 194 |
+| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
 | [engine-ai-bridge](ai-bridge.md) | 28 | 602 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |

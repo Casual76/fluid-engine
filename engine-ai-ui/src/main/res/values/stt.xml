@@ -1,0 +1,8 @@
+<resources>
+    <string name="fluid_stt_free">Free within your key’s limits</string>
+    <string name="fluid_stt_paid">Paid transcription</string>
+    <string name="fluid_stt_unknown_price">Paid transcription, price unknown</string>
+    <string name="fluid_stt_unknown_billing">Check billing for this key</string>
+    <string name="fluid_stt_unavailable">No transcription model available</string>
+    <string name="fluid_stt_select">Choose a transcription model</string>
+</resources>

@@ -140,7 +140,8 @@ class FluidAssistantTextsTest {
   fun `l'elenco dei nomi si legge come una frase`() {
     assertEquals("Groq", FluidAssistantTexts.names(listOf(ProviderId.GROQ), s))
     assertEquals("Groq e Gemini", FluidAssistantTexts.names(listOf(ProviderId.GROQ, ProviderId.GEMINI), s))
-    assertEquals("Groq, Gemini e OpenRouter", FluidAssistantTexts.names(ProviderId.entries, s))
+    assertEquals("Groq, Gemini e OpenRouter", FluidAssistantTexts.names(ProviderId.defaultOrder, s))
+    assertEquals("Groq, Gemini, OpenRouter e Mistral", FluidAssistantTexts.names(ProviderId.entries, s))
   }
 
   @Test

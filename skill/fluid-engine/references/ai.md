@@ -149,7 +149,7 @@ dei modelli») e `moduli/ai-orchestrator.md` (`AiOrchestratorConfig`).
   ridarli con `registry.group(id)`). Tetto `AiOrchestratorConfig.maxLoadedTools`, aperture
   `maxOpens`. Senza categorie tutto e' come prima.
 - `ChatRequest.webSearch` → `ChatTurn.citations`: Google Search su Gemini, plugin `web` su
-  OpenRouter, `groq/compound-mini` su Groq (senza tool: farla in una chiamata a parte).
+  OpenRouter, `browser_search` su Groq con `openai/gpt-oss-120b` in una chiamata dedicata (R38, da verificare sul servizio).
 - `AiOrchestrator(usageSink = AiUsageSink { … })`: un `AiUsageEvent` per ogni chiamata, router e
   fallimenti compresi, per il tracker dei consumi dell'app.
 - `AiTool.needsConfirmation/longRunning/isAction/describe`: metadati per chi esegue il tool da

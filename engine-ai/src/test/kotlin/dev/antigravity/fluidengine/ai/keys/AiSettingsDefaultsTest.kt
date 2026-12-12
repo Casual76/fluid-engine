@@ -51,7 +51,7 @@ class AiSettingsDefaultsTest {
     assertEquals(ThinkingLevel.MEDIUM, settings.thinking)
     assertEquals(OpenRouterDataPolicy.ACCOUNT, settings.openRouterDataPolicy)
     assertEquals(ProviderId.defaultOrder, settings.chatOrder)
-    assertEquals(ProviderId.defaultOrder, settings.sttOrder)
+    assertEquals(ProviderId.transcriptionOrder, settings.sttOrder)
     assertFalse(settings.enabledChosen)
   }
 
@@ -96,10 +96,10 @@ class AiSettingsDefaultsTest {
     val store = store(AiSettingsDefaults(chatOrder = listOf(ProviderId.GEMINI), sttOrder = listOf(ProviderId.OPENROUTER, ProviderId.OPENROUTER, ProviderId.GROQ)))
     val settings = store.current()
     assertEquals(listOf(ProviderId.GEMINI, ProviderId.GROQ, ProviderId.OPENROUTER), settings.chatOrder)
-    assertEquals(listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI), settings.sttOrder)
+    assertEquals(listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI, ProviderId.MISTRAL), settings.sttOrder)
     store.setChatOrder(listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI))
     assertEquals(listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI), store.current().chatOrder)
-    assertEquals("l'altro ordine non si muove", listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI), store.current().sttOrder)
+    assertEquals("l'altro ordine non si muove", listOf(ProviderId.OPENROUTER, ProviderId.GROQ, ProviderId.GEMINI, ProviderId.MISTRAL), store.current().sttOrder)
   }
 
   @Test

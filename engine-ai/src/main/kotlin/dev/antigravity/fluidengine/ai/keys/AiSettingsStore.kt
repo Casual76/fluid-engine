@@ -9,10 +9,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.antigravity.fluidengine.ai.provider.ModelCatalog
+import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.OpenRouterDataPolicy
 import dev.antigravity.fluidengine.ai.provider.OpenRouterRouting
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.ai.provider.StoreRevisions
+import dev.antigravity.fluidengine.ai.provider.SelectionRevision
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +51,9 @@ object AiDefaults {
   const val GEMINI_CHAT = "gemini-3.6-flash"
   const val GEMINI_STT = "gemini-3.5-transcribe"
   const val GEMINI_CLASSIFIER = "gemini-3.5-flash-lite"
+  /** Aggiungere solo modelli con uscita immagine confermata gratuita. */
+  val GEMINI_FREE_IMAGES: Set<String> = emptySet()
+  const val MISTRAL_STT = "voxtral-mini-transcribe-3"
   const val OPENROUTER_STT = "openai/whisper-large-v3"
 
   /**
@@ -115,27 +122,29 @@ object AiDefaults {
   fun chatModel(provider: ProviderId): String? = when (provider) {
     ProviderId.GROQ -> GROQ_CHAT
     ProviderId.GEMINI -> GEMINI_CHAT
-    ProviderId.OPENROUTER -> null
+    ProviderId.OPENROUTER, ProviderId.MISTRAL -> null
   }
 
   fun sttModel(provider: ProviderId): String = when (provider) {
     ProviderId.GROQ -> GROQ_STT
     ProviderId.GEMINI -> GEMINI_STT
     ProviderId.OPENROUTER -> OPENROUTER_STT
+    ProviderId.MISTRAL -> MISTRAL_STT
   }
 
   fun classifierModel(provider: ProviderId): String? = when (provider) {
     ProviderId.GROQ -> GROQ_CLASSIFIER
     ProviderId.GEMINI -> GEMINI_CLASSIFIER
-    ProviderId.OPENROUTER -> null
+    ProviderId.OPENROUTER, ProviderId.MISTRAL -> null
   }
 }
 
 /** Le impostazioni dell'assistente, gia' risolte coi default: chi le legge non ragiona sui null. */
-data class AiSettings(
+@ConsistentCopyVisibility
+data class AiSettings internal constructor(
   val enabled: Boolean = false,
   val chatOrder: List<ProviderId> = ProviderId.defaultOrder,
-  val sttOrder: List<ProviderId> = ProviderId.defaultOrder,
+  val sttOrder: List<ProviderId> = ProviderId.transcriptionOrder,
   val chatModels: Map<ProviderId, String> = emptyMap(),
   val sttModels: Map<ProviderId, String> = emptyMap(),
   val classifierModels: Map<ProviderId, String> = emptyMap(),
@@ -165,12 +174,81 @@ data class AiSettings(
   val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
   /** Lo stile di Aria e la scelta guidata (4.0, F9.12): [AiModelStyleChoice], le regole in [AiModelStyles]. In coda. */
   val modelStyle: AiModelStyleChoice = AiModelStyleChoice(),
+  /** Origine del router Gemini salvato. Null se non c'è una scelta salvata o il file precede il tracciamento. */
+  val geminiRouterAutomatic: Boolean? = null,
 ) {
-  fun chatModel(provider: ProviderId): String? = chatModels[provider] ?: AiDefaults.chatModel(provider)
+  /** Costruttore e maschera dei valori di serie usati dagli ospiti già compilati. */
+  constructor(
+    enabled: Boolean = false,
+    chatOrder: List<ProviderId> = ProviderId.defaultOrder,
+    sttOrder: List<ProviderId> = ProviderId.transcriptionOrder,
+    chatModels: Map<ProviderId, String> = emptyMap(),
+    sttModels: Map<ProviderId, String> = emptyMap(),
+    classifierModels: Map<ProviderId, String> = emptyMap(),
+    deepModels: Map<ProviderId, String> = emptyMap(),
+    openRouterFallbacks: List<String> = emptyList(),
+    openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
+    thinking: ThinkingLevel = ThinkingLevel.MEDIUM,
+    speakReplies: Boolean = false,
+    actionsEnabled: Boolean = false,
+    consentAcceptedAtMillis: Long? = null,
+    modelsRefreshedAt: Map<ProviderId, Long> = emptyMap(),
+    enabledChosen: Boolean = false,
+    openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
+    modelStyle: AiModelStyleChoice = AiModelStyleChoice(),
+  ) : this(
+    enabled, chatOrder, sttOrder, chatModels, sttModels,
+    classifierModels, deepModels, openRouterFallbacks, openRouterDataPolicy, thinking,
+    speakReplies, actionsEnabled, consentAcceptedAtMillis, modelsRefreshedAt, enabledChosen,
+    openRouterRouting, modelStyle,
+    geminiRouterAutomatic = null,
+  )
+
+  /** La copia storica conserva la provenienza finché l'ospite mantiene le stesse scelte del router. */
+  fun copy(
+    enabled: Boolean = this.enabled,
+    chatOrder: List<ProviderId> = this.chatOrder,
+    sttOrder: List<ProviderId> = this.sttOrder,
+    chatModels: Map<ProviderId, String> = this.chatModels,
+    sttModels: Map<ProviderId, String> = this.sttModels,
+    classifierModels: Map<ProviderId, String> = this.classifierModels,
+    deepModels: Map<ProviderId, String> = this.deepModels,
+    openRouterFallbacks: List<String> = this.openRouterFallbacks,
+    openRouterDataPolicy: OpenRouterDataPolicy = this.openRouterDataPolicy,
+    thinking: ThinkingLevel = this.thinking,
+    speakReplies: Boolean = this.speakReplies,
+    actionsEnabled: Boolean = this.actionsEnabled,
+    consentAcceptedAtMillis: Long? = this.consentAcceptedAtMillis,
+    modelsRefreshedAt: Map<ProviderId, Long> = this.modelsRefreshedAt,
+    enabledChosen: Boolean = this.enabledChosen,
+    openRouterRouting: OpenRouterRouting = this.openRouterRouting,
+    modelStyle: AiModelStyleChoice = this.modelStyle,
+  ): AiSettings = AiSettings(
+    enabled, chatOrder, sttOrder, chatModels, sttModels,
+    classifierModels, deepModels, openRouterFallbacks, openRouterDataPolicy, thinking,
+    speakReplies, actionsEnabled, consentAcceptedAtMillis, modelsRefreshedAt, enabledChosen,
+    openRouterRouting, modelStyle,
+    geminiRouterAutomatic = geminiRouterAutomatic.takeIf { classifierModels === this.classifierModels },
+  )
+
+  // Conserviamo la preferenza grezza per il riallineamento. Un ID immagine non è una scelta di chat.
+  private fun chatChoice(provider: ProviderId, model: String?): String? =
+    model?.takeUnless { provider == ProviderId.GEMINI && ModelCatalog.geminiImage(it) }
+
+  fun chatModel(provider: ProviderId): String? = chatChoice(provider, chatModels[provider] ?: AiDefaults.chatModel(provider))
+
+  /** Scelta effettiva usata sia dalla fabbrica sia per il ripiego del router Gemini. */
+  internal fun geminiChatIn(catalogue: ModelCatalogue?): String? {
+    val raw = chatModel(ProviderId.GEMINI)
+    val id = raw?.let(ModelCatalog::geminiId)
+    if (catalogue == null) return id ?: AiDefaults.GEMINI_CHAT.takeIf { raw != null }
+    return id?.takeIf { catalogue.chat(it) != null } ?: ModelCatalog.geminiChat(catalogue)
+  }
+
   fun sttModel(provider: ProviderId): String = sttModels[provider] ?: AiDefaults.sttModel(provider)
   fun classifierModel(provider: ProviderId): String? =
-    classifierModels[provider] ?: AiDefaults.classifierModel(provider)
-  fun deepModel(provider: ProviderId): String? = deepModels[provider]
+    chatChoice(provider, classifierModels[provider] ?: AiDefaults.classifierModel(provider))
+  fun deepModel(provider: ProviderId): String? = chatChoice(provider, deepModels[provider])
 
   /** Il modello scelto per un livello, o null se e' la chat a fare anche quello. */
   fun model(provider: ProviderId, tier: ModelTier): String? = when (tier) {
@@ -199,7 +277,7 @@ data class AiSettingsDefaults(
   val thinking: ThinkingLevel = ThinkingLevel.MEDIUM,
   val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
   val chatOrder: List<ProviderId> = ProviderId.defaultOrder,
-  val sttOrder: List<ProviderId> = ProviderId.defaultOrder,
+  val sttOrder: List<ProviderId> = ProviderId.transcriptionOrder,
   /** L'interruttore di OpenRouter finche' l'utente non sceglie (4.0, F9.10d): il piu' affidabile. */
   val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
 )
@@ -232,6 +310,8 @@ class AiSettingsStore(
 
   constructor(context: Context, defaults: AiSettingsDefaults = AiSettingsDefaults()) : this(context.aiSettingsStore, defaults)
 
+  internal val revisions = StoreRevisions.of(AiSettingsStore::class.java)
+
   val settings: Flow<AiSettings> = store.data.map { it.toSettings() }
 
   suspend fun current(): AiSettings = settings.first()
@@ -259,7 +339,7 @@ class AiSettingsStore(
     edit { it[ChatOrder] = order.joinToString(",") { p -> p.id } }
 
   suspend fun setSttOrder(order: List<ProviderId>) =
-    edit { it[SttOrder] = order.joinToString(",") { p -> p.id } }
+    edit(revisions.voice) { it[SttOrder] = order.joinToString(",") { p -> p.id } }
 
   suspend fun setChatModel(provider: ProviderId, model: String?) = setModel("chat_model_", provider, model)
 
@@ -275,24 +355,53 @@ class AiSettingsStore(
     ModelTier.DEEP -> setDeepModel(provider, model)
   }
 
-  private suspend fun setModel(prefix: String, provider: ProviderId, model: String?) = edit { prefs ->
+  private suspend fun setModel(prefix: String, provider: ProviderId, model: String?) = edit(
+    when {
+      prefix == "stt_model_" -> revisions.voice
+      provider == ProviderId.OPENROUTER -> revisions.common
+      else -> null
+    },
+  ) { prefs -> prefs.writeModel(prefix, provider, model, automatic = false) }
+
+  private fun MutablePreferences.writeModel(prefix: String, provider: ProviderId, model: String?, automatic: Boolean) {
     val key = modelKey(prefix, provider)
-    if (model.isNullOrBlank()) prefs -= key else prefs[key] = model
+    if (model.isNullOrBlank()) this -= key else this[key] = model
+    if (provider == ProviderId.GEMINI && prefix == "classifier_model_") {
+      if (model.isNullOrBlank()) this -= AutomaticGeminiRouter else this[AutomaticGeminiRouter] = automatic
+    }
   }
 
-  suspend fun setOpenRouterFallbacks(models: List<String>) =
-    edit { it[OpenRouterFallbacks] = models.take(2).joinToString("\n") }
+  internal suspend fun setAutomaticGeminiRouter(model: String?) =
+    edit { it.writeModel("classifier_model_", ProviderId.GEMINI, model, automatic = true) }
 
-  suspend fun setOpenRouterDataPolicy(policy: OpenRouterDataPolicy) = edit { it[OpenRouterDataPolicyKey] = policy.name }
+  /** La decisione del verificatore vale solo per i dati letti. Confronto e modifica sono nello stesso updateData. */
+  internal suspend fun reconcileModel(provider: ProviderId, tier: ModelTier, expected: AiSettings, model: String?) =
+    edit(if (provider == ProviderId.OPENROUTER) revisions.common else null) { prefs ->
+      val (prefix, choices) = when (tier) {
+        ModelTier.CHAT -> "chat_model_" to expected.chatModels
+        ModelTier.ROUTER -> "classifier_model_" to expected.classifierModels
+        ModelTier.DEEP -> "deep_model_" to expected.deepModels
+      }
+      if (prefs[modelKey(prefix, provider)] != choices[provider]) return@edit
+      if (tier != ModelTier.CHAT && prefs[modelKey("chat_model_", provider)] != expected.chatModels[provider]) return@edit
+      if (tier == ModelTier.ROUTER && provider == ProviderId.GEMINI &&
+        prefs[AutomaticGeminiRouter] != expected.geminiRouterAutomatic) return@edit
+      prefs.writeModel(prefix, provider, model, automatic = true)
+    }
+
+  suspend fun setOpenRouterFallbacks(models: List<String>) =
+    edit(revisions.common) { it[OpenRouterFallbacks] = models.take(2).joinToString("\n") }
+
+  suspend fun setOpenRouterDataPolicy(policy: OpenRouterDataPolicy) = edit(revisions.provider[ProviderId.OPENROUTER]) { it[OpenRouterDataPolicyKey] = policy.name }
 
   /** L'interruttore «piu' affidabile / piu' economico» di OpenRouter (4.0, F9.10d). */
-  suspend fun setOpenRouterRouting(routing: OpenRouterRouting) = edit { it[OpenRouterRoutingKey] = routing.name }
+  suspend fun setOpenRouterRouting(routing: OpenRouterRouting) = edit(revisions.provider[ProviderId.OPENROUTER]) { it[OpenRouterRoutingKey] = routing.name }
 
   /** Salva la scelta (4.0, F9.12) senza toccare i modelli: per applicare uno stile c'e' [applyModelStyle]. */
-  suspend fun setModelStyle(choice: AiModelStyleChoice) = edit { AiModelStylePrefs.write(it, choice) }
+  suspend fun setModelStyle(choice: AiModelStyleChoice) = edit(revisions.common) { AiModelStylePrefs.write(it, choice) }
 
   /** F8.122: la verifica può salvare scelte automatiche. Fissa il default prima che sembrino scelte di prima. */
-  internal suspend fun keepOpenRouterFreeOnlyDefault() = edit { prefs ->
+  internal suspend fun keepOpenRouterFreeOnlyDefault() = edit(revisions.common) { prefs ->
     AiModelStylePrefs.keepFreeOnlyDefault(prefs, prefs.hasSavedOpenRouterModel())
   }
 
@@ -308,17 +417,19 @@ class AiSettingsStore(
   suspend fun markModelsRefreshed(provider: ProviderId, atMillis: Long) =
     edit { it[longPreferencesKey("models_refreshed_${provider.id}")] = atMillis }
 
-  private suspend fun edit(transform: (MutablePreferences) -> Unit) {
-    store.edit { transform(it) }
+  private suspend fun edit(revision: SelectionRevision? = null, transform: (MutablePreferences) -> Unit) {
+    if (revision == null) store.edit { transform(it) }
+    else store.editSelection(revision) { transform(it) }
   }
 
   private fun Preferences.toSettings(): AiSettings = AiSettings(
     enabled = this[Enabled] ?: defaults.enabled,
-    chatOrder = this[ChatOrder]?.let(::parseOrder) ?: completeOrder(defaults.chatOrder),
-    sttOrder = this[SttOrder]?.let(::parseOrder) ?: completeOrder(defaults.sttOrder),
+    chatOrder = (this[ChatOrder]?.let(::parseOrder) ?: completeOrder(defaults.chatOrder)).filterNot { it == ProviderId.MISTRAL },
+    sttOrder = ((this[SttOrder]?.let(::parseOrder) ?: completeOrder(defaults.sttOrder)) + ProviderId.MISTRAL).distinct(),
     chatModels = modelsFor("chat_model_"),
     sttModels = modelsFor("stt_model_"),
     classifierModels = modelsFor("classifier_model_"),
+    geminiRouterAutomatic = this[AutomaticGeminiRouter],
     deepModels = modelsFor("deep_model_"),
     openRouterFallbacks = this[OpenRouterFallbacks]?.split("\n")?.filter { it.isNotBlank() } ?: emptyList(),
     openRouterDataPolicy = this[OpenRouterDataPolicyKey]?.let { name -> OpenRouterDataPolicy.entries.firstOrNull { it.name == name } }
@@ -350,6 +461,7 @@ class AiSettingsStore(
     }.toMap()
 
   companion object {
+    private val AutomaticGeminiRouter = booleanPreferencesKey("automatic_router_gemini")
     private val Enabled = booleanPreferencesKey("enabled")
     private val ChatOrder = stringPreferencesKey("chat_order")
     private val SttOrder = stringPreferencesKey("stt_order")

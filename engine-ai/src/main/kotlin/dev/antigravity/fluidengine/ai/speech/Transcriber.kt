@@ -4,32 +4,64 @@ import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.ReadyProvider
 import dev.antigravity.fluidengine.ai.provider.TranscribeOptions
+import dev.antigravity.fluidengine.ai.provider.Transcript
+import dev.antigravity.fluidengine.ai.provider.TranscriptionTiming
 import java.io.File
-import kotlinx.coroutines.CancellationException
+import dev.antigravity.fluidengine.ai.net.BadReason
 
 /** Chi ha trascritto e cosa. */
-data class Transcription(val text: String, val provider: ProviderId, val model: String)
+data class Transcription(
+  val text: String,
+  val provider: ProviderId,
+  val model: String,
+  val transcript: Transcript? = null,
+) {
+  constructor(text: String, provider: ProviderId, model: String) : this(text, provider, model, null)
+
+  fun copy(text: String = this.text, provider: ProviderId = this.provider, model: String = this.model): Transcription =
+    Transcription(text, provider, model, transcript)
+}
 
 /**
  * La trascrizione segue l'ordine dei provider scelto per la voce: il primo con chiave prova, i
- * successivi sono riserva su 429, 5xx e rete. La lingua e' quella dell'app (it/en), forzata:
- * piu' precisa dell'auto-rilevamento sulle frasi corte.
+ * successivi sono riserva. Un diniego, una chiave o una lingua rifiutata e un pezzo troppo
+ * grande fermano il giro. La lingua nulla lascia il rilevamento al servizio.
  */
 class Transcriber(private val providers: suspend () -> List<ReadyProvider>) {
 
-  suspend fun transcribe(audio: File, language: String, hint: String?): Transcription {
-    val ordered = providers()
-    var last: Throwable? = null
-    for (ready in ordered) {
+  /** Firma storica. La riserva è ammessa solo per la dettatura. */
+  suspend fun transcribe(audio: File, language: String?, hint: String?): Transcription = dictate(audio, language, hint)
+
+  suspend fun dictate(
+    audio: File,
+    language: String?,
+    hint: String?,
+    timestamps: TranscriptionTiming = TranscriptionTiming.NONE,
+    mime: String = "audio/wav",
+  ): Transcription = run(audio, mime, language, hint, timestamps, longJob = false)
+
+  /** Il percorso esteso è per un pezzo, anche con NONE. Un altro invio richiede una nuova scelta dell'ospite. */
+  suspend fun transcribe(
+    audio: File,
+    language: String?,
+    hint: String?,
+    timestamps: TranscriptionTiming = TranscriptionTiming.NONE,
+    mime: String = "audio/wav",
+  ): Transcription = run(audio, mime, language, hint, timestamps, longJob = true)
+
+  private suspend fun run(
+    audio: File, mime: String, language: String?, hint: String?, timestamps: TranscriptionTiming, longJob: Boolean,
+  ): Transcription {
+    var last: AiError? = null
+    for (ready in providers()) {
       val model = ready.sttModel ?: continue
       try {
-        val transcript = ready.provider.transcribe(audio, "audio/wav", TranscribeOptions(model, language, hint))
-        return Transcription(transcript.text.trim(), ready.provider.id, model)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: AiError.Unauthorized) {
-        throw e
-      } catch (e: Throwable) {
+        val options = TranscribeOptions(model, language, hint, timestamps, longJob)
+        val transcript = ready.provider.transcribe(audio, mime, options)
+        return Transcription(transcript.text.trim(), ready.provider.id, transcript.servedModel ?: model, transcript)
+      } catch (e: AiError) {
+        if (longJob || e is AiError.Unauthorized || e is AiError.Parse ||
+          (e is AiError.BadRequest && e.reason != BadReason.MODEL_UNAVAILABLE)) throw e
         last = e
       }
     }

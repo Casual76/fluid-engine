@@ -61,6 +61,7 @@ object FluidKeyShape {
     ProviderId.GROQ -> "gsk_"
     ProviderId.GEMINI -> "AIza"
     ProviderId.OPENROUTER -> "sk-or-"
+    ProviderId.MISTRAL -> "" // Nessun prefisso stabile.
   }
 
   /**
@@ -77,7 +78,7 @@ object FluidKeyShape {
   }
 
   /** Di quale servizio sembra la chiave, dal prefisso; null se non somiglia a nessuno dei tre. */
-  fun detect(key: String): ProviderId? = ProviderId.entries.firstOrNull { key.startsWith(prefix(it), ignoreCase = false) }
+  fun detect(key: String): ProviderId? = ProviderId.entries.firstOrNull { prefix(it).isNotEmpty() && key.startsWith(prefix(it), ignoreCase = false) }
 
   /** Una chiave non e' mai piu' corta di questo. */
   const val MinLength = 20
@@ -91,6 +92,7 @@ object FluidKeyShape {
       actual != null && actual != provider -> FluidKeyCheck.WrongProvider(actual)
       actual == provider -> if (key.length < MinLength) FluidKeyCheck.TooShort else FluidKeyCheck.Looks
       key.length < MinLength -> FluidKeyCheck.TooShort
+      provider == ProviderId.MISTRAL -> FluidKeyCheck.Looks
       else -> FluidKeyCheck.UnexpectedShape(prefix(provider))
     }
   }

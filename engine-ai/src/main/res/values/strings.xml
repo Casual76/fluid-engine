@@ -1,0 +1,9 @@
+<resources>
+    <string name="fluid_ai_key_billing">Check whether billing is enabled for this key before transcribing.</string>
+    <string name="fluid_ai_language_unsupported">This service cannot transcribe the selected language.</string>
+    <string name="fluid_ai_image_no_model">No available model can edit this photo.</string>
+    <string name="fluid_ai_image_gemini_billing">Photo editing requires billing on your Gemini key.</string>
+    <string name="fluid_ai_image_free_only">No free model is available to edit photos.</string>
+    <string name="fluid_ai_image_refused">The service declined to edit this photo.</string>
+    <string name="fluid_ai_image_no_result">The service returned no image.</string>
+</resources>

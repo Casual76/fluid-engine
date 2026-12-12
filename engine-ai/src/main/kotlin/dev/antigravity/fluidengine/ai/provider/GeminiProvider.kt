@@ -13,6 +13,7 @@ import dev.antigravity.fluidengine.ai.net.string
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -34,7 +35,7 @@ class GeminiProvider(
   private val http: AiHttp,
   private val apiKey: String,
   private val baseUrl: String = BASE_URL,
-) : ChatProvider {
+) : ChatProvider, ImageEditProvider {
 
   /** I ripieghi gia' serviti a un modello (4.0, F9.10d): la memoria del client, condivisa dai provider della factory. */
   private val rejected: RejectedFields get() = RejectedFields.of(http)
@@ -51,7 +52,12 @@ class GeminiProvider(
   /** Le degradazioni successive quando un 400 nomina un campo: prima il livello, poi via tutto. */
   private enum class Fallback { NONE, THINKING_LOW, NO_THINKING, OPENAPI_SCHEMA }
 
+  private fun checkChat(model: String) {
+    if (ModelCatalog.geminiId(model) == null || ModelCatalog.geminiImage(model)) throw ProviderAdmissionDenied("not_ready")
+  }
+
   override suspend fun complete(request: ChatRequest): ChatTurn {
+    checkChat(request.model)
     var fallbacks = remembered(request)
     while (true) {
       try {
@@ -73,6 +79,7 @@ class GeminiProvider(
   }
 
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
+    checkChat(request.model)
     var fallbacks = remembered(request)
     while (true) {
       var started = false
@@ -88,7 +95,7 @@ class GeminiProvider(
               body = payloadBody,
               chunkTimeoutMillis = request.readTimeoutMillis,
               onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) },
-            ).collect { payload ->
+            ).flowOn(transport).collect { payload ->
               started = true
               partialResponse = true
               GeminiCodec.parseStreamChunk(payload, state).forEach { emit(it) }
@@ -186,23 +193,38 @@ class GeminiProvider(
     )
   }
 
-  override suspend fun listModels(): ModelCatalogue {
+  override suspend fun editImage(request: ImageEditRequest): ImageEditResult =
+    ImageEditCodec.send(http, id, url(request.model, "generateContent"), headers(), request, ImageEditCodec.gemini(request))
+
+  internal var catalogAccess: CatalogAccess? = null
+
+  override suspend fun listModels(): ModelCatalogue = catalogAccess.readCatalog {
     val models = mutableListOf<JsonElement>()
     var pageToken: String? = null
     do {
       val url = "$baseUrl/models?pageSize=200" + (pageToken?.let { "&pageToken=$it" } ?: "")
-      val body = http.getJson(url, headers()).body
+      val body = http.getCatalog(url, headers())
       models += body["models"].asArray()
       pageToken = body["nextPageToken"].string()?.takeIf { it.isNotBlank() }
     } while (pageToken != null && models.size < 2_000)
-    return ModelCatalog.gemini(JsonArray(models))
+    ModelCatalog.gemini(JsonArray(models))
   }
 
   override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
     val audioBytes = audio.readBytes()
+    val name = options.model.removePrefix("models/")
+    if ("transcribe" in name && "live" !in name) {
+      val payload = TranscriptionCodec.geminiBody(audioBytes, mime, options).toString().toByteArray()
+      return ProviderWireAttempt.beginTranscription(id, name, payload.size.toLong(), audioBytes.size.toLong()).transcription {
+        val result = http.postJson("$baseUrl/interactions", headers(), payload, onResponse = this::response,
+          onErrorBody = { usage = TranscriptionCodec.geminiUsage(it["usage"]) })
+        usage = TranscriptionCodec.geminiUsage(result.body["usage"])
+        TranscriptionCodec.gemini(result.body, options, usage, result.headers)
+      }
+    }
     val prompt = buildString {
       append("Transcribe the speech in this audio verbatim")
-      options.language?.let { append(" (language: $it)") }
+      options.languageHint()?.let { append(" (language: $it)") }
       append(". Reply with the transcript only, no comments.")
       options.prompt?.takeIf { it.isNotBlank() }?.let { append(" Context: ").append(it) }
     }
@@ -237,22 +259,33 @@ class GeminiProvider(
     }
     val payload = body.toString().toByteArray(Charsets.UTF_8)
     suspend fun transcribeWith(model: String): Transcript =
-      ProviderWireAttempt.beginTranscription(id, model, payload.size.toLong(), audioBytes.size.toLong()).execute {
-        val result = http.postJson(url(model, "generateContent"), headers(), payload, onResponse = this::response)
+      ProviderWireAttempt.beginTranscription(id, model, payload.size.toLong(), audioBytes.size.toLong()).transcription {
+        val result = http.postJson(url(model, "generateContent"), headers(), payload, onResponse = this::response,
+          onErrorBody = { usage = GeminiCodec.usage(it["usageMetadata"]) })
         usage = GeminiCodec.usage(result.body["usageMetadata"])
-        val text = result.body["candidates"].at(0)["content"]["parts"].asArray()
-          .mapNotNull { it["text"].string() }
-          .joinToString("")
-          .trim()
-        Transcript(text = text, language = options.language)
+        checkMediaError(result.body, result.headers, "transcription_error")
+        val candidate = result.body["candidates"].at(0)
+        val finish = candidate["finishReason"].string()
+        if (result.body["promptFeedback"]["blockReason"].string() != null ||
+          GeminiCodec.finishReason(finish, false) == FinishReason.BLOCKED) {
+          throw AiError.BadRequest(200, "transcription_blocked", BadReason.BLOCKED, providerMessage = null)
+        }
+        if (candidate == null || (finish != null && finish != "STOP")) {
+          throw AiError.Parse("transcription_incomplete")
+        }
+        val parts = candidate["content"]["parts"].asArray().filterNot { it["thought"].string() == "true" }
+        if (parts.isEmpty()) throw AiError.Parse("transcription_no_text")
+        val text = parts.joinToString("") { it["text"].textValue() ?: throw AiError.Parse("transcription_no_text") }.trim()
+        Transcript(text = text, language = options.language, servedModel = result.body["modelVersion"].string(), usage = usage)
       }
 
-    val model = options.model.removePrefix("models/")
     return try {
-      transcribeWith(model)
+      transcribeWith(name)
     } catch (e: AiError.BadRequest) {
       // Il modello di trascrizione puo' non esistere per questa chiave: un flash lo fa lo stesso.
-      if (model == FALLBACK_TRANSCRIBE_MODEL) throw e
+      val unavailable = e.reason == BadReason.MODEL_UNAVAILABLE || e.message.equals("unsupported model", ignoreCase = true)
+      if (options.longJob || name == FALLBACK_TRANSCRIBE_MODEL || options.timestamps != TranscriptionTiming.NONE ||
+        e.code !in setOf(400, 404) || !unavailable) throw e
       try {
         transcribeWith(FALLBACK_TRANSCRIBE_MODEL)
       } catch (denied: ProviderAdmissionDenied) {
@@ -413,7 +446,8 @@ object GeminiCodec {
   }
 
   fun usage(json: JsonElement?): Usage? {
-    val prompt = json["promptTokenCount"].double()?.toInt() ?: return null
+    val prompt = json["promptTokenCount"].double()?.toInt() ?: if (json["totalTokenCount"].double() != null ||
+      json["candidatesTokenCount"].double() != null || json["thoughtsTokenCount"].double() != null) 0 else return null
     val completion = json["candidatesTokenCount"].double()?.toInt() ?: 0
     val thoughts = json["thoughtsTokenCount"].double()?.toInt() ?: 0
     val total = json["totalTokenCount"].double()?.toInt() ?: (prompt + completion + thoughts)

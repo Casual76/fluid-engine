@@ -1,0 +1,1 @@
+{"v":1,"sttPricingChecked":true,"chat":[{"id":"chat","name":"chat","kind":"CHAT","tools":true,"reasoning":false,"audio":false,"vision":false,"visionVerified":false,"docs":true,"free":false}],"stt":[{"id":"openai/whisper-1","name":"openai/whisper-1","kind":"STT","tools":false,"reasoning":false,"audio":false,"vision":false,"visionVerified":false,"docs":true,"free":false}]}

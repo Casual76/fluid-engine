@@ -1,0 +1,13 @@
+
+1
+classifier_model_gemini*gemini-nano-banana-3
++
+chat_model_gemini*gemini-nano-banana-3
++
+deep_model_gemini*gemini-nano-banana-3
++
+stt_model_gemini*gemini-3.5-transcribe
+
+	stt_order*gemini,groq
+!
+models_refreshed_gemini λά

@@ -7,6 +7,80 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · P-37, P-33, P-41 — **Trascrizione con tempi, modifica di foto e ricerca Groq**. Vedi la scheda
+  [Provider](docs/riferimento/moduli/ai-provider.md) per formati, limiti e prove locali.
+  - **BREAKING · P-37** · `ProviderId.MISTRAL` entra in coda all'enum. Aggiungere il caso ai `when` esaustivi.
+    Voxtral serve solo la voce. `transcriptionOrder` lo include, `defaultOrder` della chat resta invariato.
+  - **BREAKING · P-33** · `ModelKind.IMAGE` entra in coda all'enum. Aggiungere il caso ai `when` esaustivi
+    e leggere le modifiche da `ModelCatalogue.image`.
+  - **BREAKING · P-37 / P-33 · sorgenti Kotlin** · per i riferimenti a costruttori, `copy` o `transcribe`
+    sovraccarichi, specificare il tipo o usare una lambda. Per esempio `val make: (String, String?) -> Transcript = ::Transcript`
+    e `val call: suspend (File, String, String?) -> Transcription = voce::transcribe`. I costruttori e le copie storiche
+    sono visibili anche a Java. I descrittori e le maschere JVM precedenti rimangono disponibili.
+  - **BREAKING · P-37 · comportamento** · la firma estesa di `Transcriber.transcribe` invia un solo pezzo, anche con
+    `NONE`. Per la dettatura usare la firma a tre argomenti o `dictate`. Per la chat usare `ordered(CHAT)`,
+    perché anche Mistral da solo rende vero `AiKeyStore.anyVerified`. Dopo `selection_changed` rifare la selezione.
+  - **P-37 · Binari intermedi** · ricompilare i chiamanti compilati su `1fd7bfee`. Su quel commit le chiamate
+    a tre argomenti di `Transcriber.transcribe` e `TranscribeOptions` usavano le firme estese con valori di serie.
+    Con il motore attuale quei binari selezionano un lavoro lungo. Per la dettatura usare `dictate` o
+    `longJob = false` esplicito, per i pezzi lunghi `longJob = true` anche senza tempi.
+  - **P-37 / P-33 · Partenza** · installare `ProviderTransportStart` per la scrittura durevole dopo le ammissioni.
+    `beforeDispatch` resta preliminare. Le revisioni sono ricontrollate al passaggio al trasporto. Una cancellazione
+    locale o una revoca prima di quel punto chiude le prenotazioni con `NOT_DISPATCHED`.
+    La cancellazione del chiamante di una modifica lascia attiva la protezione fino alla risposta di DataStore,
+    anche per facciate diverse sullo stesso deposito.
+    Il rientro di scrittura sullo stesso DataStore torna a essere rifiutato immediatamente.
+  - **P-37 / P-33 · Cataloghi** · fra i rinnovi concorrenti conta la pubblicazione effettiva. Un rinnovo
+    fallito o annullato senza dati lascia pubblicare il prezzo o l'attesa ricevuti dal precedente.
+    Quando due verifiche o rinnovi si sovrappongono sulla stessa credenziale, la conferma del primo
+    lascia pubblicare il listino e le attese del secondo. Un vecchio client resta vincolato alla propria
+    revisione. Le cache OpenRouter v2 senza conferma del prezzo vocale gratuito richiedono un rinnovo.
+    Su Groq e Gemini un cambio della sola fatturazione conserva anche il ritiro di una voce e le attese
+    del rinnovo concorrente. Per inviare serve una nuova selezione con la dichiarazione aggiornata.
+    Il 401 invalida la stessa verifica anche dopo un altro tentativo fallito. Il 429 o 503 del catalogo
+    principale mantiene la chat e le attese accessorie più lunghe, anche con una fabbrica di verifica
+    senza deposito. Le cache v1 Groq e Gemini richiedono le capacità vocali al primo rinnovo.
+    Una vecchia preferenza Gemini per un modello immagine viene esclusa dai tre livelli di chat
+    già alla prima selezione. Chat e stream bloccano anche la richiesta esplicita a quel modello.
+    Dopo `markUnavailable` la selezione Gemini passa a una chat disponibile o sospende la chat.
+    L'esclusione resta nel profilo fino a una nuova conferma dal servizio o alla fine della sessione.
+    Al ripristino o alla riapertura il router automatico Gemini usa la chat disponibile se Flash Lite
+    manca dal catalogo. La fabbrica blocca chat e stream verso ID esterni all'elenco disponibile.
+    Un router esplicito solo temporaneamente assente resta salvato.
+    Ogni GET del catalogo ricontrolla la scadenza condivisa alla consegna a HTTP. Su OpenRouter
+    un'attesa solo vocale permette ancora di aggiornare la chat. Il riallineamento dei tre livelli
+    lascia intatte le modifiche concorrenti confermate da DataStore. Per Gemini riconosce anche le
+    preferenze G1 con un prefisso `models/` e distingue i ripieghi automatici dalle scelte manuali.
+    Il client OpenRouter riusato conserva anche le attese private più lunghe sulle risorse saltate.
+    Vale anche quando il primo GET principale fallisce prima di avere un catalogo. Alla scadenza
+    dell'errore privato, un'attesa condivisa ancora attiva restituisce la cache. Tutte le risorse
+    usano l'orologio della richiesta anche con un client riusato da un decoratore.
+    I client amministrativi di `forVerification` rispettano le scadenze del deposito collegato
+    in `listModels`, anche su Mistral e dopo il rilascio della fabbrica originaria.
+    La chat Gemini rifiuta il doppio prefisso anche senza catalogo.
+  - **P-37 / P-33 · BREAKING per gli adattatori personalizzati delle impostazioni** · «Automatico»
+    per il router Gemini passa `""` a `FluidAiSettingsActions.setModel`. Inoltrare la stringa a
+    `AiSettingsStore.setModel` o cancellare la preferenza. Il costruttore pubblico e `copy` di
+    `AiSettings` conservano i 17 parametri. Chi usa la riflessione sul costruttore primario deve
+    considerare anche `geminiRouterAutomatic` o selezionare il costruttore pubblico storico.
+    La provenienza del router conta anche per l'uguaglianza fra due letture. La galleria F9.12
+    ora rimuove la preferenza in memoria quando si sceglie «Automatico».
+  - **P-37 · Voce** · il riepilogo usa il filtro provvisorio e la lingua dell'engine. La cache OpenRouter v1
+    richiede un aggiornamento delle capacità vocali. `DENY` usa il JSON anche con tempi, con
+    `provider.data_collection = "deny"`. `ACCOUNT` resta di serie. La trascrizione distingue gli errori nel
+    corpo dallo stato HTTP e assegna le parole nelle pause al segmento più vicino, a parità al primo.
+  - P-37 e P-33 ricontrollano chiave e prezzo dopo l'ammissione. Le risposte parziali mantengono i consumi,
+    il codice HTTP, l'eventuale errore applicativo e l'attesa. Il selettore della voce usa la regola della fabbrica.
+    Le modifiche con la sola uscita immagine richiedono un riferimento e un formato raster confermati dal catalogo.
+  - P-37 aggiunge tempi, parole, lingua rilevata, durata, modello servito e consumi. OpenRouter usa il catalogo STT
+    dedicato. P-33 aggiunge `ImageEditProvider` per Gemini e OpenRouter, ammissione e prezzo prima dell'invio.
+    I nuovi tipi `TranscriptionTiming` (`NONE`, `SEGMENT`, `WORD`) e `ProviderAttemptKind` (`CHAT`, `TRANSCRIPTION`,
+    `IMAGE_EDIT`) distinguono precisione e spesa. Le firme R37 sono coperte da `R38P37SignatureTest`.
+  - P-41 usa `browser_search` su `openai/gpt-oss-120b` e legge le citazioni anche nello stream. **Da verificare su Groq**
+    insieme ai tempi di Whisper. La ricerca rimane obbligatoria anche dopo un 400 simulato.
+    Ricompilare i chiamanti che incorporano la costante `GroqProvider.SEARCH_MODEL`.
+    Per D3 solo prove locali con esempi documentati e risposte sintetiche.
+
 - **Voice Glow** · In `engine-ui`, [FluidVoiceGlow](docs/riferimento/componenti/voice-glow.md) aggiunge una luce
   sul bordo inferiore di un contenuto a scelta. Riceve un livello da 0 a 1 o una funzione che lo legge a ogni
   fotogramma. Ha tre taglie, otto palette, colori personalizzabili, retino, pausa e un movimento laterale

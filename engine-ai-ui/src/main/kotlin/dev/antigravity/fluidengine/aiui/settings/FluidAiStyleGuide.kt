@@ -57,7 +57,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
  * il foglio del portale consegna il pannello e basta.
  *
  * @param provider il servizio di tutti i compiti (di solito il primo verificato, [fluidAiPrimaryService]).
- * @param dictation la riga della dettatura nel riepilogo («Whisper Large v3 · Groq»); null non la mostra.
+ * @param dictation la riga della dettatura nel riepilogo («Whisper Large v3 · Groq»); si omette se cambia il filtro o se è null.
  * @param inSheet vero dentro un foglio dal basso: il titolo, i margini, lo scorrimento e i tasti fermi li mette la scelta.
  */
 @Composable
@@ -75,6 +75,26 @@ fun FluidAiStyleGuide(
   clock: () -> Long = System::currentTimeMillis,
   inSheet: Boolean = false,
 ) {
+  // Una didascalia fissa non può conoscere il prezzo dopo un cambio del filtro.
+  StyleGuideContent(provider, catalogue, initial, onDone, onManual, modifier, strings, glass,
+    { draft -> dictation.takeIf { draft.freeOnly == initial.freeOnly } }, showTitle, clock, inSheet)
+}
+
+@Composable
+internal fun StyleGuideContent(
+  provider: ProviderId,
+  catalogue: ModelCatalogue?,
+  initial: AiModelStyleChoice,
+  onDone: (AiModelStyleChoice) -> Unit,
+  onManual: () -> Unit,
+  modifier: Modifier = Modifier,
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
+  glass: Boolean = true,
+  dictation: @Composable (AiModelStyleChoice) -> String?,
+  showTitle: Boolean = true,
+  clock: () -> Long = System::currentTimeMillis,
+  inSheet: Boolean = false,
+) {
   // Come i fogli delle impostazioni (R5): la scelta a meta' e il passo tornano dopo una ricreazione.
   var choice by rememberSaveable(stateSaver = AiModelStyleChoiceSaver) { mutableStateOf(initial) }
   var summary by rememberSaveable { mutableStateOf(false) }
@@ -84,7 +104,7 @@ fun FluidAiStyleGuide(
     if (!summary) {
       StyleStep(choice, strings, glass) { choice = it }
     } else {
-      SummaryStep(provider, catalogue, choice, strings, glass, dictation)
+      SummaryStep(provider, catalogue, choice, strings, glass, dictation(choice))
     }
   }
   val buttons: @Composable ColumnScope.() -> Unit = {

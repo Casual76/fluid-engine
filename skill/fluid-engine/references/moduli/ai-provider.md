@@ -1,7 +1,7 @@
 # AI: provider, modelli e livelli
 
-Questa scheda racconta la parte di `engine-ai` che **parla con i servizi**: i tre provider a chiave
-dell'utente (Groq, Gemini, OpenRouter), il modello neutro dei messaggi che l'orchestratore vede, i
+Questa scheda racconta la parte di `engine-ai` che **parla con i servizi**: i quattro provider a chiave
+dell'utente (Groq, Gemini, OpenRouter e Mistral per la trascrizione), il modello neutro dei messaggi che l'orchestratore vede, i
 cataloghi dei modelli e i **tre livelli** (router, chat, profondo) con cui un provider si usa. Sta
 sotto l'orchestratore ([ai-orchestrator.md](ai-orchestrator.md)) e sopra la rete ([ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)).
 Le firme complete stanno in [`../api/ai-provider.md`](../api/ai-provider.md); la guida generale in [`../ai.md`](../ai.md).
@@ -35,7 +35,7 @@ piu' i **tre modelli** con cui lo si vuole usare adesso: e' quello che l'app pas
 | una chiamata diretta, senza orchestratore (un riassunto, una classificazione) | `ready.provider.complete(ChatRequest(...))` |
 | una risposta a pezzi | `ready.provider.stream(request)` + `ToolCallAssembler` |
 | una risposta strutturata (JSON) | `ChatRequest(jsonSchema = ...)` (e' cosi' che lavora il router) |
-| cercare sul web | `ChatRequest(webSearch = true)` -> `ChatTurn.citations`; su Groq **senza tool**, in una chiamata a parte |
+| cercare sul web | `ChatRequest(webSearch = true)` -> `ChatTurn.citations`; su Groq **senza strumenti locali**, in una chiamata a parte |
 | l'elenco dei modelli per un picker | `ChatProvider.listModels()` -> `ModelCatalogue`; per OpenRouter `OpenRouterCatalog.recommended` |
 | un involucro per iniettare guasti in debug | `ProviderFactory(decorate = { Faulty(it) })` |
 | un client di prova nei test | implementare `ChatProvider` a mano (il copione dei test dell'orchestratore e' il modello da copiare) |
@@ -44,6 +44,189 @@ piu' i **tre modelli** con cui lo si vuole usare adesso: e' quello che l'app pas
 Non cosi': non costruire `GroqProvider`/`GeminiProvider`/`OpenRouterProvider` a mano in un'app. La fabbrica rilegge la chiave
 **a ogni domanda** (una chiave cambiata nelle impostazioni vale alla domanda dopo, senza riavvii) e applica ordine, modelli e
 politica dati scelti dall'utente. Un client costruito a mano salta tutto questo.
+
+
+## R38 · Trascrizione cloud, immagini e ricerca web
+
+**P-37 · Scegliere l'operazione.** La dettatura conserva la firma a tre argomenti e le sue riserve.
+Per i lavori lunghi usare la firma estesa di `Transcriber` con `timestamps` esplicito, anche se vale `NONE`,
+oppure un solo client della fabbrica con `longJob = true`. La scelta vale indipendentemente dal tetto e dai tempi.
+
+```kotlin
+val voce = Transcriber { factory.ordered(ProviderFactory.Kind.STT) }
+val frase = voce.transcribe(file, "it", hint)                  // dettatura storica
+val altra = voce.dictate(file, "it", hint, TranscriptionTiming.WORD)
+val pezzo = voce.transcribe(file, null, hint, TranscriptionTiming.NONE) // un tentativo
+val opzioni = TranscribeOptions(model, null, hint, longJob = true)
+```
+
+Per un pezzo installare il `ProviderExecutionContext` dell'ospite. L'errore torna al chiamante anche dopo un EOF
+con esito incerto, un 200 inutilizzabile con consumi o una quota con attesa. Nessuna riserva automatica, nemmeno
+in presenza di altro budget. Una nuova richiesta richiede la decisione dell'ospite.
+
+`ModelInfo.timing` indica la capacità dichiarata. `Transcript.timing` arriva a `WORD` solo se le parole coprono
+il parlato dopo avere ignorato maiuscole, spazi e punteggiatura. I tempi parziali restano consultabili nei segmenti.
+Le parole a cavallo vanno al segmento con la maggior sovrapposizione. Per una parola nella pausa conta la
+distanza dal bordo più vicino. A parità vince il primo segmento, anche per un istante sul confine condiviso.
+I tempi sono millisecondi dall'inizio del pezzo. Senza segmenti, le parole formano un segmento tra il primo
+inizio e l'ultima fine. `durationMillis` rimane null se il servizio omette la durata. `language` conserva la richiesta.
+`detectedLanguage` è il BCP-47 del servizio (anche da «italian»). Su OpenRouter una lingua uguale al suggerimento,
+anche con diversa regione, potrebbe esserne l'eco e rimane null. `servedModel` è null in assenza del modello nella
+risposta. Per il modello richiesto si usa `attempt.dispatch.model`.
+
+- [Groq Whisper](https://console.groq.com/docs/speech-to-text) usa multipart. Con le parole manda
+  `response_format=verbose_json` e due campi `timestamp_granularities[]` per parola e segmento. Per la dettatura manda
+  `json`. La tabella e il commento dell'esempio discordano. Resta da verificare la combinazione su Groq.
+  L'allegato diretto è limitato a 25 MB. I 100 MB del piano Developer si riferiscono al file con altre
+  modalità di consegna. Minimo fatturato 10 secondi.
+- [OpenRouter STT](https://openrouter.ai/docs/guides/overview/multimodal/stt) elenca le trascrizioni in
+  `/audio/transcriptions/models`. Si leggono i parametri della modalità `transcription`, compresa la granularità in
+  `timestamp_granularities.items.values`. La dettatura conserva il JSON in base64. Per i tempi, con la politica
+  `ACCOUNT` si usa multipart
+  (25 MB, timeout a monte di 60 s). Si accettano WAV, MP3, FLAC, M4A, Ogg, WebM e AAC, nei limiti del singolo modello.
+  Un MIME ignoto ferma la richiesta. Se il catalogo dichiara `keytermLimit`, il suggerimento viene diviso per
+  virgole e righe, deduplicato e limitato prima dell'invio come `keyterms` o parti ripetute `keyterms[]`.
+  Negli altri casi passa come `prompt` quando supportato. Con `DENY` si usa il JSON anche per i tempi,
+  con lo stesso modello, i termini, `verbose_json`, la granularità e `provider.data_collection = "deny"`.
+  Il JSON tiene in memoria l'audio, il base64 e il corpo codificato. Preparare pezzi di circa 4 MB come
+  per i lavori lunghi P-37 e valutare la memoria disponibile prima di passare un file più grande.
+  In una prova locale con heap JVM da 96 MiB, un WAV da 4.000.044 byte è arrivato all'ammissione,
+  uno da 19.200.044 byte ha esaurito la memoria prima del veto. Questi valori dipendono dalla JVM
+  e non stabiliscono un limite Android o del servizio. Resta da verificare `transcript_mode` di Cohere. Per il ripiego con parole si preferisce `cohere/transcribe-2` quando disponibile.
+  Senza scelta salvata, se manca il predefinito la fabbrica propone un modello disponibile. Se sparisce una
+  scelta esplicita, il passaggio a un altro modello a pagamento richiede una nuova selezione.
+- [Gemini 3.5 Transcribe](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-transcribe) offre il livello gratuito,
+  fino a 30 minuti con tempi. L'adattatore usa [Interactions](https://ai.google.dev/gemini-api/docs/speech-to-text)
+  con `store=false`, modo `verbatim`, annotazioni `word_info`, offset in secondi. I tempi escludono
+  `custom_vocabulary`. Se manca il testo di una parola gli indici si leggono sui byte UTF-8. La guida corrente mostra anche `gemini-transcribe-1`. L'abbinamento di questa versione
+  della richiesta al 3.5 va confermato. I modelli Flash di chat conservano il percorso audio in linea.
+- [Mistral Voxtral 3](https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files) usa multipart,
+  `context_bias` e `timestamp_granularities=segment`. Senza lingua imposta manda `return_language=true`. Per `WORD` chiede direttamente segmenti, evitando il
+  [400 documentato](https://docs.mistral.ai/studio/audio/speech-to-text/troubleshooting) e un secondo invio.
+
+**P-33 · Modifica della foto.** Si sceglie un modello in `ready.catalogue.image` e si chiama
+`(ready.provider as ImageEditProvider).editImage(request)`. Il decoratore facoltativo di debug deve mantenere
+anche questa interfaccia. La foto è già orientata e senza metadati, in JPEG, PNG o WebP fino a 20 MiB.
+L'ospite verifica pixel, proporzioni e maschera, ricompone il risultato e lo ricodifica se supera il limite di
+consegna. L'engine accetta fino a 4 MiB di maschera, una misura come `1K` e una sola richiesta di 120 secondi.
+
+- [Gemini generateContent](https://ai.google.dev/api/generate-content) riceve le parti in linea e le modalità
+  `TEXT` e `IMAGE`. Per la [maschera nativa](https://ai.google.dev/gemini-api/docs/image-generation#hard-mask-editing)
+  soltanto `gemini-nano-banana-3` riceve le due parti con `imageMetadata.referenceType` pari a `BASE_IMAGE` e `MASK`.
+  Il PNG binario ha le dimensioni orientate della foto, bianco dove modificare. Base da 512×512 entro il limite
+  2K indicato da Google, rapporto massimo 8 a 1. Il ritorno è in `inlineData`. Il riferimento di generateContent
+  conferma entrambi i ruoli. Resta da provare l'esecuzione col modello e la chiave scelti.
+- OpenRouter deve dichiarare `image` sia in ingresso sia in uscita. Per l'uscita mista la
+  [risposta chat](https://openrouter.ai/blog/insights/image-generation-models-compared/) contiene
+  `choices[0].message.images` e testo facoltativo. Si leggono solo dati incorporati da `image_url.url` o `imageUrl.url`,
+  senza scaricare indirizzi esterni. Per la sola immagine (`imageOnly`) la [guida Image API](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)
+  richiede `/images`, `input_references` e `data[].b64_json` con `media_type`. La scelta precede la rete.
+  Lo SDK ufficiale conferma [il messaggio](https://github.com/OpenRouterTeam/typescript-sdk/blob/main/src/models/chatassistantmessage.ts)
+  e [il campo image_url](https://github.com/OpenRouterTeam/typescript-sdk/blob/main/src/models/chatassistantimages.ts).
+  Per `/images` si incrocia anche `/images/models`. Si richiedono un riferimento ammesso e un formato raster
+  dichiarato, inviato con `output_format`. Se mancano queste prove il modello resta fuori, anche se potrebbe
+  funzionare con un formato predefinito. Esclusi gli SVG come [Recraft V4 Vector](https://openrouter.ai/recraft/recraft-v4-vector).
+  Si controllano firme di PNG, JPEG e WebP statico e, su Android, una decodifica ridotta. Un risultato non
+  utilizzabile può avere un costo e non autorizza un altro invio. Resta da verificare la misura per modello.
+
+**Ammissione e prezzo.** La fabbrica applica [la regola delle chiavi](ai-chiavi-rete-voce.md) al catalogo e alla richiesta.
+Con «Solo gratuiti» la trascrizione passa per i Whisper di Groq e Gemini 3.5 Transcribe solo con chiave `Free`,
+per OpenRouter col prezzo gratuito confermato dal catalogo, mai per Mistral. La fabbrica dà precedenza ai gratuiti
+già confermati con il filtro attivo. Senza una dichiarazione e senza alternative gratuite emerge `key_billing`.
+Per i pezzi lunghi la chiave non dichiarata ferma la spesa anche a filtro spento e senza tempi. Le immagini Gemini con chiave gratuita danno `image_no_model` finché l'elenco
+esplicito dei modelli gratuiti resta vuoto. Le chiavi sconosciute per immagini contano a pagamento.
+Su OpenRouter le voci `prompt`, `completion`, `request`, `image`, `image_output`, `image_token` e `web_search`
+devono essere presenti e tutte a zero, come qualunque voce aggiuntiva. Una tariffa variabile (-1) esclude il gratuito.
+Per gli avvisi locali l'app può usare le risorse `fluid_ai_image_no_model`, `fluid_ai_image_gemini_billing`,
+`fluid_ai_image_free_only`, `fluid_ai_image_refused`, `fluid_ai_image_no_result`, `fluid_ai_key_billing` e
+`fluid_ai_language_unsupported` in italiano e inglese. Il blocco `image_free_only` avviene prima dell'ammissione. Il rifiuto di contenuto è `image_refused` senza dettagli,
+il testo senza immagine è `image_no_result`. Restano distinti 401, 413 e 429 con l'attesa quando comunicata.
+
+### Dal consenso alla partenza, R38
+
+Chiave, impronta, verifica e fatturazione arrivano dalla stessa lettura. Usare i depositi dell'engine nel medesimo
+processo. Le scritture che possono cambiare il prezzo, la chiave o il catalogo aggiornano le revisioni osservate
+dalla fabbrica. L'ordine della voce e il modello STT sono pertinenti solo alle trascrizioni. La validazione si
+ripete sul dispatcher del trasporto, dopo le ammissioni. La lettura sospesa di un deposito non nasconde una
+scrittura intervenuta su un altro. Con `selection_changed` rifare la selezione prima di proporre un nuovo invio.
+
+Aprire ciascun file delle preferenze una sola volta. Le facciate dell'engine, anche su delegati trasparenti
+dello stesso DataStore, condividono contatori di revisione per tipo di deposito, operazione e servizio.
+I contatori sono locali al processo, senza chiavi o impronte. Una scrittura concorrente dello stesso tipo
+in un altro profilo può fermare per prudenza il tentativo. Una riscrittura del catalogo dello stesso servizio
+durante la consegna può fermare anche la chat. Il solo cambio di preferenze vocali lascia passare la chat.
+Restano fuori le modifiche dirette ai file, quelle fatte senza le facciate e gli altri processi.
+
+Una cancellazione già presente all'ingresso impedisce di intraprendere la modifica. Dopo l'avvio,
+il chiamante può interrompere l'attesa. Il contatore rimane attivo fino alla risposta effettiva di DataStore,
+compresi errore o chiusura del deposito. La trasformazione resta cancellabile. Una modifica già pubblicata
+può quindi essere riletta mentre la consegna è ancora impedita. Il controllo finale e la chiusura di questa
+finestra di scrittura usano lo stesso monitor, tenuto solo per i contatori e la consegna locale.
+Le modifiche annidate conservano il controllo di AndroidX. Rientrare nello stesso DataStore dalla
+trasformazione provoca subito `IllegalStateException`, anche attraverso un delegato o un altro deposito.
+Una scrittura che passa dalle chiavi a un diverso DataStore per le impostazioni è ammessa.
+
+Per il ponte di trascrizione l'adattatore dell'ospite può installare il segnale di partenza così.
+
+```kotlin
+val piece = withContext(
+  ProviderExecutionContext(jobId, "piece", observer) + ProviderTransportStart { attempt ->
+    check(attempt.kind == ProviderAttemptKind.TRANSCRIPTION && attempt.dispatch.model == model)
+    onDispatch()
+  }
+) {
+  ready.provider.transcribe(file, "audio/wav", TranscribeOptions(model, null, null, longJob = true))
+}
+```
+
+1. `beforeDispatch` è il vecchio controllo preliminare. Può essere seguito da un diniego.
+2. Gli osservatori ricevono `beforeAttempt`. Ogni prenotazione accettata riceve una sola chiusura in
+   `afterAttempt`, anche se l'osservatore successivo nega il budget.
+3. Sul dispatcher di invio, dopo i controlli locali, `ProviderTransportStart` riceve il tentativo prima
+   dell'apertura di HTTP. L'ospite associa `attemptId` alla propria ricevuta e persiste la partenza in
+   `onDispatch`. Se il callback lancia, l'invio si ferma.
+4. Subito al ritorno del callback, il controllo finale delle revisioni e il passaggio a `MAY_HAVE_DISPATCHED`
+   avvengono insieme. Nessun blocco di sincronizzazione del controllo comprende callback, letture sospese o rete.
+   Se durante la scrittura è cambiata la selezione o è arrivato un annullamento, `NOT_DISPATCHED` è certo.
+   Il ponte deve liberare la prenotazione anche se aveva già salvato il marcatore. Se il processo muore senza
+   una chiusura certa, conservare il dubbio. Una revoca dopo il passaggio al trasporto non ritira i dati.
+
+### Come leggere il saldo
+
+`ProviderAttempt.kind` distingue chat, trascrizione e `IMAGE_EDIT`. Per la foto si contano i byte effettivi,
+compresa la maschera solo quando viene inviata. L'osservatore riceve `ProviderSettlement.usage` anche con
+un prezzo senza gettoni. Si leggono anche `input_tokens` e `output_tokens`. La mancanza di un contatore
+lascia zero in quella posizione, come richiesto dal tipo `Usage`. `ProviderSettlement.httpStatus` conserva
+lo stato HTTP. Per trascrizione e foto `applicationStatus` riporta il codice numerico 400–599 di un errore
+nel corpo di un 2xx. `retryAfterSec` conserva l'attesa relativa. Convertirla in scadenza con l'orologio reale.
+Un 429 può accompagnare un costo. Tenere separati termine di quota ed esito economico. Un 200 inutilizzabile
+può essere già pagato. Un corpo di errore che il client HTTP non espone non permette di dedurre la spesa.
+L'assenza di un prezzo non dimostra uno zero.
+Per STT OpenRouter si legge `ModelInfo.pricing` da `/models` a parità di id
+(`audio` o `request`). Un prezzo mancante resta ignoto. L'app registra `usage.costUsd` e, se conosce la durata,
+può ricavare il prezzo al secondo per il pezzo successivo. Il registro e i tetti in denaro restano nell'app.
+Per la stima riportare il risultato di `TranscriptionModels.cost` per il modello effettivo. Una chiave Gemini
+`Free` non rende gratuita la trascrizione Flash. Per Groq considerare il minimo fatturabile per ogni richiesta
+anche dopo la divisione di un pezzo. Conservare `Transcript.timing`, i tempi relativi al pezzo e anche le parole
+parziali. La lingua richiesta rimane distinta da `detectedLanguage`.
+
+**P-41 · Da verificare su Groq.** [Browser Search](https://console.groq.com/docs/tool-use/built-in-tools/browser-search)
+su `openai/gpt-oss-120b` usa il solo strumento ospitato, senza schema JSON. Il vincolo
+`tool_choice=required` rimane anche con una cache di rifiuti della chat. Un 400 che nomina quel parametro
+torna all'ospite. È un caso simulato. Il [tipo del messaggio dello SDK](https://github.com/groq/groq-python/blob/main/src/groq/types/chat/chat_completion_message.py)
+espone `executed_tools[].browser_results` e `search_results.results`. Si deduplicano gli URL, anche nei delta.
+Le annotazioni nel solo testo non bastano a ricostruire gli indirizzi. L'eventuale ripiego su un motore pubblico è dell'app.
+
+**Provenienza delle prove, 11/12/2026.** D3 esclude chiamate reali e chiavi. Le guide collegate forniscono gli
+esempi ridotti di OpenRouter STT, Mistral senza tempi e Gemini Transcribe, oltre ai dati di un segmento Whisper.
+La [risposta STT completa](https://openrouter.ai/docs/guides/overview/multimodal/stt#response-format) è riprodotta in
+`R38P8WireTest`. Per `/images` la forma e i consumi derivano dall'esempio pubblicato da OpenRouter. Le immagini
+di prova sono PNG e WebP del corpus locale e un piccolo JPEG generato, senza contenuti del servizio.
+Sono sintetici i corpi di Groq con parole o ricerca web, Voxtral con tempi, le immagini Gemini e in chat,
+gli errori e i cataloghi. Le prove riproducono i conteggi della proposta del 9/12 (36 trascrizioni,
+22 con parole, 78 modelli con uscita immagine). Il materiale non contiene le catture complete.
+I test `R38P37TranscriptionTest`, `R38P33ImageModelsTest`, `R38P41BrowserSearchTest` e `R38P37SignatureTest`
+verificano il contratto locale. Restano da confermare sui servizi disponibilità, listini e formati effettivi.
 
 ## I tre livelli (`ModelTier`)
 
@@ -63,6 +246,23 @@ router su un modello piccolo libera la chat; e il modello grosso si paga (in tem
 `ReadyProvider.model(tier)` implementa esattamente queste due regole di ripiego (`ROUTER -> classifierModel ?: chatModel`,
 `DEEP -> deepModel ?: chatModel`). Conseguenza che l'orchestratore sfrutta: `model(DEEP) == model(CHAT)` significa «niente da guadagnare», e
 `modello_avanzato` non si offre al modello.
+
+Per Gemini `AiSettings.classifierModel` applica il default senza conoscere il catalogo.
+Per decidere il destinatario di una richiesta usare `ReadyProvider.model(ModelTier.ROUTER)`.
+Se il catalogo è presente e il default automatico non compare fra le chat utilizzabili,
+la fabbrica lascia il livello senza modello dedicato e usa la chat selezionata. La regola vale
+anche prima del riallineamento, con esclusioni vuote e alla riapertura senza GET. Un sostituto
+valido salvato al riallineamento resta utilizzabile. Un elenco di chat vuoto sospende la chat.
+
+Su tutti e tre i livelli Gemini una preferenza G1 può contenere un solo prefisso `models/`.
+Le mappe e i getter di `AiSettings` conservano la forma salvata. La fabbrica, il riallineamento,
+le esclusioni e il controllo del destinatario confrontano l'ID senza quel prefisso. Il modello
+restituito dal livello è pronto per `complete` e `stream`. Il doppio prefisso `models/models/`
+è invalido anche senza catalogo. Una richiesta esplicita con quel prefisso viene respinta prima
+dell'ammissione. Se la preferenza è invalida, router e profondo usano la chat. Con un elenco
+presente la chat deve essere fra quelle utilizzabili. Senza elenco la preferenza di chat col
+doppio prefisso ricade sul default di codice. Una scelta esplicita valida con un solo prefisso
+rimane utilizzabile. Un modello solo immagine è escluso anche senza elenco.
 
 **Uso.**
 
@@ -111,12 +311,10 @@ sempre lo stesso, mentre il router dei gratuiti puo' finire sul piu' piccolo del
 
 ## `ProviderId` e l'ordine
 
-**Cos'e'.** I tre servizi: `ProviderId.GROQ`, `ProviderId.GEMINI`, `ProviderId.OPENROUTER`. L'ordine di dichiarazione e' l'ordine di default con cui
-rispondono (`ProviderId.defaultOrder`): Groq perche' e' il piu' veloce e gratuito, Gemini perche' e' gratuito e largo, OpenRouter ultimo perche' i suoi modelli migliori costano.
-
-**Comportamento.** `ProviderId.fromId(id)` legge l'id salvato (`"groq"`, `"gemini"`, `"openrouter"`); `AiSettingsStore.parseOrder` accoda i provider che un ordine salvato
-non nomina, cosi' una versione futura con un quarto servizio non lo perde. **Aggiungere un valore a questo enum rompe ogni `when` esaustivo
-dell'app** (e va fatto in coda: i cataloghi su disco e le preferenze usano gli id, non gli ordinali).
+La chat usa `ProviderId.defaultOrder`, con Groq, Gemini e OpenRouter. Per la voce `ProviderId.transcriptionOrder`
+aggiunge `ProviderId.MISTRAL`. `ProviderId.fromId` legge anche `mistral`. L'ordine salvato della voce lo accoda
+se manca. Un client Mistral rifiuta la chat prima della rete. Il campo `chatModel` del suo `ReadyProvider` è vuoto.
+Nei `when` esaustivi servono i nuovi casi `ProviderId.MISTRAL` e `ModelKind.IMAGE`.
 
 ## `ProviderFactory` e `ReadyProvider`
 
@@ -147,8 +345,52 @@ val settings = AiSettingsStore(context)
 val catalogs = ModelCatalogStore(File(context.cacheDir, "ai"))
 val factory = ProviderFactory(http, keys, settings, referer = "https://example.com/miaapp", appTitle = "MiaApp", catalogs = catalogs)
 
-val providers = factory.ordered(ProviderFactory.Kind.CHAT)     // vuoto = nessuna chiave verificata = FailureKind.NO_KEYS
+val providers = factory.ordered(ProviderFactory.Kind.CHAT)     // vuoto se manca una chat utilizzabile
 ```
+
+Per ciascun profilo collegare le fabbriche di invio e di verifica e `AiKeyVerifier` allo stesso
+`ModelCatalogStore`, oppure alla stessa directory canonica. Il verificatore passa al client le attese
+del proprio deposito anche se la fabbrica fornita ha `catalogs = null`. Vale anche in presenza di un
+decoratore. Una fabbrica di invio senza deposito non vede le variazioni della cache condivisa.
+Usare un deposito distinto per ciascun profilo. Il coordinamento è interno al processo.
+
+Il client collegato e la lettura in corso mantengono vivo il deposito anche in coda I/O.
+Si può quindi rilasciare la fabbrica e riaprire la stessa directory canonica. Finché il
+client è in uso vede anche le nuove scadenze pubblicate per quel servizio tramite l'alias.
+Il registro delle directory mantiene riferimenti deboli. Dopo il rilascio di client, letture
+e facciate, la memoria del catalogo può essere raccolta dalla JVM. La prova
+`R38P8CatalogOwnerTest` controlla anche questo rilascio.
+
+Il turno di un rinnovo serve a ordinare le pubblicazioni. Alla consegna di ogni GET di catalogo
+il trasporto controlla ancora l'[attesa della risorsa](ai-chiavi-rete-voce.md), anche per una
+pagina successiva Gemini, per la voce e per gli elenchi e i dettagli immagine OpenRouter.
+Un decoratore che delega il GET deve mantenere il contesto della coroutine. Un trasporto
+esterno che effettua una propria richiesta non passa da questo controllo.
+
+Per una lettura amministrativa diretta, `forVerification(provider)?.listModels()` usa lo stesso
+controllo sui quattro servizi. Durante l'attesa condivisa del GET principale restituisce la cache
+disponibile. Su OpenRouter il client ripropone il proprio errore del principale finché è attiva
+la sua attesa privata. Alla scadenza, se deve ancora attendere per il deposito condiviso,
+restituisce la cache. Se attende solo la voce o le immagini, può aggiornare il principale.
+La sola lettura non conferma la credenziale e non pubblica nel deposito condiviso. Per verificare
+la chiave usare `AiKeyVerifier.verify`. Senza decoratori il client amministrativo OpenRouter
+rimane un `OpenRouterProvider` e `keyInfo()` continua a essere una richiesta separata.
+
+Per Gemini un ID riconosciuto come immagine è escluso da chat, router e livello profondo già alla prima
+lettura. La fabbrica sceglie una chat compatibile e il riallineamento corregge la preferenza. Se la chat
+manca, `ordered(CHAT)` esclude il servizio. La voce e le immagini restano valutate separatamente.
+Con un catalogo Gemini disponibile, i client della fabbrica controllano anche che il destinatario
+di `complete` e `stream` sia presente nell'elenco utilizzabile, prima delle ammissioni.
+Un ID immagine viene rifiutato anche senza catalogo. La semplice assenza temporanea di un ID non lo classifica come immagine.
+
+Quando l'ospite segnala un modello Gemini con `AiKeyVerifier.markUnavailable`, la fabbrica collegata
+usa subito l'elenco filtrato anche per il ripiego. Se manca Flash può scegliere Pro e viceversa. Se non
+restano candidati, nessun invio di chat o stream raggiunge un modello esterno alla lista. Una segnalazione
+durante il marcatore di partenza ferma la chat prima dell'apertura di HTTP. Per riabilitare l'ID nella
+stessa sessione serve una lettura del servizio avviata dopo l'esclusione che ne confermi la presenza.
+Il dettaglio delle [verifiche e delle esclusioni](ai-chiavi-rete-voce.md) vale anche per le nuove
+fabbriche costruite sulla stessa directory. La selezione verifica inoltre che il listino OpenRouter
+ricevuto dal verificatore sia riferito alla conferma attuale della credenziale.
 
 **Comportamento.**
 - `ordered` legge **a ogni chiamata** impostazioni e stati delle chiavi: ordine di `chatOrder` o `sttOrder`, filtrato su `KeyState.verified` (chiave presente **e** verificata),
@@ -161,13 +403,13 @@ val providers = factory.ordered(ProviderFactory.Kind.CHAT)     // vuoto = nessun
   `client as? OpenRouterProvider`, quindi con un involucro attivo i crediti di OpenRouter non si leggono (`keyInfo` resta vuoto). Va bene per una build di prova.
 
 **Trappole.**
-- Un `ordered` vuoto non e' un errore della fabbrica: l'orchestratore lo traduce in `AssistantFailure(FailureKind.NO_KEYS)` alla prima domanda. L'app decide prima se mostrare il tasto dell'assistente (`AiKeyStore.anyVerified`).
+- Un `ordered` vuoto non e' un errore della fabbrica: l'orchestratore lo traduce in `AssistantFailure(FailureKind.NO_KEYS)` alla prima domanda. Per la chat verificare `ordered(CHAT)`. Anche una chiave solo voce rende vero `AiKeyStore.anyVerified`.
 - `referer` e `appTitle` sono **obbligatori** anche se l'utente non usera' mai OpenRouter: la fabbrica li passa al client solo se serve.
 - L'ordine **non e' un failover cieco**: `AskInput.pinProvider = true` toglie il «prossimo» dal giro (vedi [ai-orchestrator.md](ai-orchestrator.md)).
 
 ## `ChatProvider` e il modello neutro
 
-**Cos'e'.** L'interfaccia che i tre adattatori implementano, e il vocabolario con cui l'orchestratore la usa. Esiste perche' i tre servizi parlano due dialetti
+**Cos'e'.** Il contratto comune dei quattro adattatori. Per la chat i tre servizi parlano due dialetti
 (OpenAI-compatibile per Groq e OpenRouter, `contents/parts` per Gemini) e l'orchestratore non deve saperlo.
 
 **Firma essenziale.**
@@ -330,7 +572,7 @@ aggiungono base URL, header e campi extra (`providerFields`) e, se serve, riscri
 
 **`GroqProvider`.**
 - Catalogo in `GET /models`, Whisper in multipart, base `GroqProvider.BASE_URL`. I documenti **non** si leggono mai: `OpenAiCompatCodec.messages(..., fileParts = false)` trasforma un `ContentPart.Document` nella riga «[allegato nome: questo modello non legge i documenti]» (meglio di un 400); le immagini passano come `image_url` data-URL solo con modelli che il nome dichiara di visione.
-- **Ricerca web** (`webSearch = true`): la richiesta si riscrive sul sistema compound (`GroqProvider.SEARCH_MODEL`), **senza tool e senza ragionamento**. Il compound non accetta strumenti: la ricerca va fatta in una chiamata a parte, di solito da un tool dell'app.
+- Con `webSearch = true` usa il modello `GroqProvider.SEARCH_MODEL` e lo strumento `browser_search` (P-41).
 - `GroqProvider.PROMPT_MAX_CHARS`: il prompt di Whisper vale al massimo 224 token; 800 caratteri.
 
 **`OpenRouterProvider`.**
@@ -340,15 +582,20 @@ aggiungono base URL, header e campi extra (`providerFields`) e, se serve, riscri
   Senza niente da chiedere (politica dell'account e piu' affidabile) l'oggetto `provider` non parte.
 - Documenti: parte `file` (`fileParts = true`) + plugin `file-parser` con motore `pdf-text` (gratuito; per le scansioni ci pensa l'app con le immagini). F9.13: con `ChatRequest.pdfEngine = native` (un modello che legge i file cosi' come sono, `ModelInfo.fileInput`) il motore e' `native`: Claude e Gemini leggono anche le immagini dentro il PDF. Ricerca web: plugin `web` con `webSearchMaxResults`. I due plugin possono stare insieme.
 - `OpenRouterProvider.keyInfo()` -> `OpenRouterKeyInfo` (etichetta, limite e residuo in dollari, uso totale e giornaliero, `isFreeTier`): per la scheda delle impostazioni.
-- Le trascrizioni viaggiano in **JSON base64** su `/audio/transcriptions`. Il suggerimento di vocabolario (`TranscribeOptions.prompt`) parte come `prompt` solo se non e' bianco e, come su Groq, al piu' `GroqProvider.PROMPT_MAX_CHARS` (800) caratteri (R36).
+- Le trascrizioni viaggiano in JSON base64 o con multipart per i tempi su `/audio/transcriptions`. Il suggerimento di vocabolario (`TranscribeOptions.prompt`) parte come `prompt` solo se non e' bianco e, come su Groq, al piu' `GroqProvider.PROMPT_MAX_CHARS` (800) caratteri (R36).
 
-**`OpenRouterDataPolicy`.** `ACCOUNT` (default): non si dice niente a OpenRouter, vale la politica scelta dall'utente su openrouter.ai. `DENY`: si manda `provider.data_collection = "deny"`.
+**`OpenRouterDataPolicy`.** `ACCOUNT` lascia la scelta all'account, come prima. `DENY` richiede il vincolo di
+[instradamento del fornitore](https://openrouter.ai/docs/guides/routing/provider-selection) in chat, nella
+modifica di foto e nell'audio. La [guida STT](https://openrouter.ai/docs/guides/overview/multimodal/stt)
+elenca `provider.data_collection` tra i campi JSON. La lista dei campi multipart omette `provider`, quindi per
+`DENY` si richiede il JSON senza ripiego a una forma meno restrittiva. Il filtro è distinto da `zdr`.
+Non prova come il servizio tratti o conservi i dati. Il comportamento remoto resta da verificare.
 Perche' non `DENY` di serie: un'app che lo manda a ogni richiesta **sovrascrive l'account con la piu' stretta**, e su un modello i cui endpoint gratuiti registrano i prompt il conto e' zero endpoint — «No endpoints found matching your data policy»,
 che `AiErrorMapper` legge come `MODEL_UNAVAILABLE`. Il modello smette di funzionare senza che nessuno abbia cambiato niente (1.30.0).
 
 **Trappole.**
 - Un 400 che nomina un campo opzionale **non** e' mai la fine della domanda, ma ogni auto-riparazione e' una richiesta in piu' sul tetto giornaliero (su OpenRouter gratuito e' lo stesso per qualunque modello).
-- Sottoclassare `OpenAiCompatProvider` per un quarto servizio compatibile OpenAI funziona (`providerFields`, `extraHeaders`, `supportsFileParts`, `optionalFields`), ma `ProviderId` ha tre valori: l'integrazione in `ProviderFactory` e' dell'engine.
+- Sottoclassare `OpenAiCompatProvider` per un altro servizio compatibile OpenAI funziona (`providerFields`, `extraHeaders`, `supportsFileParts`, `optionalFields`), ma `ProviderId` ha quattro valori: l'integrazione in `ProviderFactory` e' dell'engine.
 - Su Groq la ricerca web **non** convive con i tool: se la domanda li ha, la ricerca fatta nella stessa richiesta li azzera.
 
 ## `GeminiProvider`, `GeminiCodec`, `GeminiSchema`
@@ -370,7 +617,7 @@ che `AiErrorMapper` legge come `MODEL_UNAVAILABLE`. Il modello smette di funzion
   (`reasoningMaxTokens`) si somma a `maxOutputTokens` quando pensa. Dal 3.6 la temperatura non parte (Google: e' ignorata).
 - Uso: `promptTokenCount` come ingresso, **uscita = candidati + pensieri** (il thinking si paga e conta nel tetto di uscita).
 - `finishReason`: `MAX_TOKENS` -> `LENGTH`; `SAFETY`, `RECITATION`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII` -> `BLOCKED`; un `promptFeedback.blockReason` e' un `AiError.BadRequest` «bloccato: ...» (`BadReason.BLOCKED`).
-- Trascrizione: l'audio va in linea (`inlineData`) con un prompt «Transcribe the speech ... verbatim» e, se c'e', `Context: <hint>`; se il modello scelto dà un 400 si riprova con `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL`. Il ripiego e' un tentativo a parte: se il budget dell'app (`ProviderAttemptLifecycle.beforeAttempt`) non lo ammette, esce `ProviderAdmissionDenied` con il 400 del primo modello fra le eccezioni soppresse (`suppressed`, R36).
+- Trascrizione con un modello di chat, senza tempi (per Gemini Transcribe vedi P-37). L'audio va in linea (`inlineData`) con un prompt «Transcribe the speech ... verbatim» e, se c'e', `Context: <hint>`; se il modello risulta indisponibile (400 o 404 riconosciuto nella sola dettatura senza tempi) si può riprovare con `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL`. Il ripiego e' un tentativo a parte: se il budget dell'app (`ProviderAttemptLifecycle.beforeAttempt`) non lo ammette, esce `ProviderAdmissionDenied` con il 400 del primo modello fra le eccezioni soppresse (`suppressed`, R36).
 - `listModels` scorre le pagine (200 per pagina, fino a 2000 modelli).
 
 **Trappole.**
@@ -380,8 +627,8 @@ che `AiErrorMapper` legge come `MODEL_UNAVAILABLE`. Il modello smette di funzion
 
 ## `ModelCatalog` e `ModelCatalogue`
 
-**Cos'e'.** Il passaggio dai cataloghi grezzi dei tre provider agli elenchi che l'utente sfoglia: **chat** da una parte, **trascrizione** dall'altra, tutto il resto (embedding, immagini, voci, guardie) fuori. Le regole sono per
-**sottostringa** perche' e' l'unica cosa che i cataloghi promettono; i test le fissano su elenchi veri salvati. `ModelCatalogue(chat, stt)` e' il risultato; `ModelInfo` descrive un modello (contesto, tool, ragionamento, visione, documenti, gratuito, prezzi per milione di token).
+`ModelCatalogue(chat, stt, image)` separa i tre usi. `ModelInfo` descrive un modello, le modalità e i prezzi
+dichiarati. Per le immagini e le trascrizioni vedi P-33 e P-37 sopra.
 
 **Firma essenziale.**
 
@@ -389,6 +636,8 @@ che `AiErrorMapper` legge come `MODEL_UNAVAILABLE`. Il modello smette di funzion
 ModelCatalog.groq(body)        // GET /models di Groq     -> ModelCatalogue
 ModelCatalog.gemini(models)    // elenco `models` di Gemini
 ModelCatalog.openRouter(body)  // GET /models di OpenRouter
+ModelCatalog.openRouterTranscriptions(sttBody, body) // capacità e prezzi di OpenRouter
+ModelCatalog.mistral(body) // GET /models di Mistral
 ModelCatalog.preferredFirst(models, preferred)   // il preferito in testa, poi contesto decrescente e nome
 ```
 
@@ -439,7 +688,7 @@ L'unica lista e' `AiDefaults.OPENROUTER_AVOID`.
 | `GroqProvider.BASE_URL` | `https://api.groq.com/openai/v1` | |
 | `GeminiProvider.BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | |
 | `OpenRouterProvider.BASE_URL` | `https://openrouter.ai/api/v1` | |
-| `GroqProvider.SEARCH_MODEL` | `groq/compound-mini` | ricerca web su Groq |
+| `GroqProvider.SEARCH_MODEL` | `openai/gpt-oss-120b` | ricerca web su Groq |
 | `GroqProvider.PROMPT_MAX_CHARS` | 800 | prompt di Whisper, anche per la trascrizione di OpenRouter (R36) |
 | `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL` | `gemini-3.6-flash` | ripiego della trascrizione |
 | `GeminiCodec.SKIP_SIGNATURE` | `skip_thought_signature_validator` | bypass delle thought signature |
@@ -464,9 +713,9 @@ Questi sono default di **prodotto**, rivisti a ogni release dell'engine: un'app 
   modello e per client, anche in stream), `OutputCapTest` (il posto del ragionamento su Gemini e Groq), `OpenRouterRoutingTest` (l'interruttore, la quota di OpenRouter).
 - F9.10j: in `ModelProfileWireTest` la richiesta vera di `AiRouter` sul filo di Groq: gpt-oss chiede `max_completion_tokens` 632 (120 + 512), un Llama e un
   Qwen spento restano a 120.
-- `WebSearchCodecTest`: plugin `web` solo con la ricerca (accanto al parser PDF), Groq riscritto sul compound senza tool, fonti da `annotations` / `search_results` / `groundingChunks` senza doppioni, accumulo nello stream.
+- `WebSearchCodecTest`: plugin `web` solo con la ricerca (accanto al parser PDF), Groq su GPT OSS senza strumenti locali, fonti da `annotations` / `search_results` / `groundingChunks` senza doppioni, accumulo nello stream.
 - `StreamTimeoutTest` (in `net`): il timeout della richiesta arriva alla socket, in stream e senza; un `tool_use_failed` non passa dall'auto-riparazione anche se nomina un campo.
-- **Non coperto**: le chiamate di rete vere ai tre servizi (i test usano un server locale e fixture); il comportamento di Gemini con le thought signature reali.
+- **Non coperto**: le chiamate di rete vere ai quattro servizi (i test usano un server locale e fixture); il comportamento di Gemini con le thought signature reali.
 
 ## Dove guardare
 
@@ -475,7 +724,7 @@ Radice: `engine-ai/src/main/kotlin/dev/antigravity/fluidengine/ai/provider/`.
 | file | cosa c'e' dentro |
 |---|---|
 | `Model.kt` | il modello neutro (`Message`, `ContentPart`, `ToolCall`, `ToolSpec`, `ChatRequest`, `ChatTurn`, `ChatDelta`, `Usage`, `Citation`), `ModelTier`, `ModelInfo`, `ModelCatalogue`, `ChatProvider` |
-| `ProviderId.kt`, `ProviderFactory.kt` | i tre servizi e la fabbrica (`ReadyProvider`) |
+| `ProviderId.kt`, `ProviderFactory.kt` | i quattro servizi e la fabbrica (`ReadyProvider`) |
 | `OpenAiCompatCodec.kt`, `OpenAiCompatProvider.kt` | dialetto OpenAI e giro di auto-riparazione |
 | `GroqProvider.kt`, `OpenRouterProvider.kt` | le due sottoclassi, `OpenRouterKeyInfo`, `OpenRouterDataPolicy` |
 | `GeminiProvider.kt` | `GeminiProvider`, `GeminiCodec`, `GeminiSchema` |
@@ -486,8 +735,9 @@ Altre schede: il giro dei tool e il failover in [ai-orchestrator.md](ai-orchestr
 
 ## Novita 3.0.7: tentativi del provider
 
-`ChatRequest.beforeDispatch` osserva ogni invio effettivo, riprove dei parametri comprese;
-`lifecycle` ammette e liquida ogni tentativo tramite `ProviderAttemptLifecycle`.
+`ChatRequest.beforeDispatch` osserva la preparazione del tentativo, riprove dei parametri comprese.
+Per il segnale finale usare `ProviderTransportStart`, descritto sopra. `lifecycle` ammette e liquida ogni
+tentativo tramite `ProviderAttemptLifecycle`.
 `ProviderExecutionContext` propaga identita, scopo e observer alle richieste interne.
 I default sono inerti. Un rifiuto di ammissione o un errore dell'observer interrompe il giro senza
 failover automatico. La liquidazione avviene anche in cancellazione; una risposta non prova un addebito.

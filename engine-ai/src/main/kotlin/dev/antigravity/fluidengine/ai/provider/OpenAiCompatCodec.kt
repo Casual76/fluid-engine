@@ -162,14 +162,19 @@ object OpenAiCompatCodec {
 
   fun usage(json: JsonElement?): Usage? {
     val node = json ?: return null
-    val prompt = node["prompt_tokens"].double()?.toInt() ?: return null
-    val completion = node["completion_tokens"].double()?.toInt() ?: 0
-    val total = node["total_tokens"].double()?.toInt() ?: (prompt + completion)
+    val cost = node["cost"].double()?.takeIf { it.isFinite() && it >= 0.0 }
+    val input = (node["prompt_tokens"] ?: node["input_tokens"]).double()?.toInt()
+    val output = (node["completion_tokens"] ?: node["output_tokens"]).double()?.toInt()
+    val sum = node["total_tokens"].double()?.toInt()
+    if (cost == null && input == null && output == null && sum == null) return null
+    val prompt = input ?: 0
+    val completion = output ?: 0
+    val total = sum ?: (prompt + completion)
     return Usage(
       prompt,
       completion,
       total,
-      costUsd = node["cost"].double(),
+      costUsd = cost,
       // F9.10a: la cache dei prompt e il ragionamento, quando il fornitore li dice.
       cachedPromptTokens = node["prompt_tokens_details"]["cached_tokens"].double()?.toInt(),
       reasoningTokens = node["completion_tokens_details"]["reasoning_tokens"].double()?.toInt(),
@@ -210,7 +215,7 @@ object OpenAiCompatCodec {
 
   /**
    * Le fonti di una risposta con ricerca web, nei due dialetti: le `annotations` di tipo
-   * `url_citation` di OpenRouter, e i `search_results` dentro `executed_tools` di Groq compound.
+   * `url_citation` di OpenRouter, e i `browser_results` e `search_results` di Groq.
    * Deduplicate per indirizzo, nell'ordine in cui compaiono.
    */
   fun citations(message: JsonElement?): List<Citation> {
@@ -221,8 +226,9 @@ object OpenAiCompatCodec {
       found.putIfAbsent(url, Citation(url, citation["title"].string(), citation["content"].string()))
     }
     message["executed_tools"].asArray().forEach { tool ->
-      tool["search_results"]["results"].asArray().forEach { result ->
-        val url = result["url"].string()?.takeIf { it.isNotBlank() } ?: return@forEach
+      val results = tool["browser_results"].asArray() + tool["search_results"]["results"].asArray()
+      for (result in results) {
+        val url = result["url"].string()?.takeIf { it.isNotBlank() } ?: continue
         found.putIfAbsent(url, Citation(url, result["title"].string(), result["content"].string()))
       }
     }

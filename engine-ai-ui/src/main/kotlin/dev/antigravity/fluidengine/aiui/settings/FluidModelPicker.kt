@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
 import dev.antigravity.fluidengine.ai.provider.ModelInfo
+import dev.antigravity.fluidengine.ai.provider.ModelKind
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
@@ -67,8 +68,8 @@ private fun ModelRow(
   val locale = fluidFormatLocale()
   val meta = buildList {
     FluidModelText.contextLabel(model.contextWindow)?.let { add(fluidFormat(strings.metaContext, it)) }
-    if (model.pricePromptPerM != null) add(fluidFormat(strings.metaPrice, FluidModelText.priceLabel(model.pricePromptPerM, locale), FluidModelText.priceLabel(model.priceCompletionPerM, locale)))
-    if (model.free) add(strings.metaFree)
+    if (model.kind != ModelKind.STT && model.pricePromptPerM != null) add(fluidFormat(strings.metaPrice, FluidModelText.priceLabel(model.pricePromptPerM, locale), FluidModelText.priceLabel(model.priceCompletionPerM, locale)))
+    if (model.kind != ModelKind.STT && model.free) add(strings.metaFree)
     if (model.supportsReasoning) add(strings.metaReasons)
     if (model.supportsVision) add(strings.metaSees)
     if (model.supportsDocuments) add(strings.metaPdf)
@@ -210,6 +211,18 @@ fun FluidSimpleModelList(
   modifier: Modifier = Modifier,
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
 ) {
+  SimpleModelRows(models, selected, onSelect, modifier, strings) { null }
+}
+
+@Composable
+internal fun SimpleModelRows(
+  models: List<ModelInfo>,
+  selected: String?,
+  onSelect: (String) -> Unit,
+  modifier: Modifier,
+  strings: FluidAiSettingsStrings,
+  detail: @Composable (ModelInfo) -> String?,
+) {
   if (models.isEmpty()) {
     Text(strings.pickerNone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(8.dp))
     return
@@ -221,7 +234,7 @@ fun FluidSimpleModelList(
       val keys = fluidModelKeys("m", models)
       fluidGroupedItems(count = models.size, key = { index -> keys[index] }, animateItems = false) { index ->
         val model = models[index]
-        ModelRow(model = model, selected = model.id == selected, extra = null, strings = strings, onClick = { onSelect(model.id) })
+        ModelRow(model = model, selected = model.id == selected, extra = detail(model), strings = strings, onClick = { onSelect(model.id) })
       }
     }
   }

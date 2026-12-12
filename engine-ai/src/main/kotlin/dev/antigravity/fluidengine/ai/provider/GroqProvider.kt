@@ -1,11 +1,10 @@
 package dev.antigravity.fluidengine.ai.provider
 
 import dev.antigravity.fluidengine.ai.net.AiHttp
-import dev.antigravity.fluidengine.ai.net.MultipartBody
-import dev.antigravity.fluidengine.ai.net.get
-import dev.antigravity.fluidengine.ai.net.string
 import java.io.File
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
@@ -17,13 +16,9 @@ open class GroqProvider(http: AiHttp, apiKey: String) : OpenAiCompatProvider(htt
 
   override val id: ProviderId = ProviderId.GROQ
 
-  /**
-   * La ricerca web su Groq e' un altro modello: il compound cerca da se' e non accetta strumenti
-   * ne' ragionamento configurabile. Chi la chiede lo fa in una chiamata senza tool, quindi qui
-   * si cambia solo il modello e si spegne il resto.
-   */
+  /** La ricerca ospitata è incompatibile con lo schema di uscita. Non offrire gli strumenti dell’app. */
   override fun effectiveRequest(request: ChatRequest): ChatRequest =
-    if (request.webSearch) request.copy(model = SEARCH_MODEL, tools = emptyList(), reasoning = ReasoningLevel.NONE) else request
+    if (request.webSearch) request.copy(model = SEARCH_MODEL, tools = emptyList(), reasoning = ReasoningLevel.NONE, jsonSchema = null) else request
 
   /**
    * Il ragionamento secondo la famiglia (4.0, F9.10d, [ModelProfiles.groq]): Qwen 3.8 i quattro livelli, i Qwen 3 di prima
@@ -31,6 +26,10 @@ open class GroqProvider(http: AiHttp, apiKey: String) : OpenAiCompatProvider(htt
    * di `reasoning_format`), i Llama e Kimi niente. Un modello che non si conosce riceve quello di prima.
    */
   override fun JsonObjectBuilder.providerFields(request: ChatRequest, stream: Boolean, dropped: Set<String>) {
+    if (request.webSearch) {
+      put("tools", buildJsonArray { add(buildJsonObject { put("type", "browser_search") }) })
+      put("tool_choice", "required")
+    }
     val profile = profile(request)
     val effort = profile.reasoningValue(request.reasoning)
     if (effort != null && "reasoning_effort" !in dropped) put("reasoning_effort", effort)
@@ -42,28 +41,20 @@ open class GroqProvider(http: AiHttp, apiKey: String) : OpenAiCompatProvider(htt
     }
   }
 
-  override suspend fun listModels(): ModelCatalogue {
-    val response = http.getJson("$BASE_URL/models", headers())
-    return ModelCatalog.groq(response.body)
+  internal var catalogAccess: CatalogAccess? = null
+
+  override suspend fun listModels(): ModelCatalogue = catalogAccess.readCatalog {
+    ModelCatalog.groq(http.getCatalog("$BASE_URL/models", headers()))
   }
 
-  override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
-    val fields = linkedMapOf("model" to options.model, "response_format" to "json", "temperature" to "0")
-    options.language?.let { fields["language"] = it }
-    options.prompt?.takeIf { it.isNotBlank() }?.let { fields["prompt"] = it.take(PROMPT_MAX_CHARS) }
-    val parts = MultipartBody.build(fields, "file", audio.name, mime)
-    val audioBytes = audio.length()
-    return ProviderWireAttempt.beginTranscription(id, options.model, parts.contentLength(audioBytes), audioBytes).execute {
-      val result = http.postMultipart("$BASE_URL/audio/transcriptions", headers(), parts, audio, audioBytes, onResponse = this::response)
-      Transcript(text = result.body["text"].string()?.trim().orEmpty(), language = options.language)
-    }
-  }
+  override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript =
+    http.transcribeMultipart(id, BASE_URL, headers(), audio, mime, options)
 
   companion object {
     const val BASE_URL = "https://api.groq.com/openai/v1"
 
-    /** Il sistema compound di Groq che cerca sul web da solo; il piccolo basta per cinque fonti. */
-    const val SEARCH_MODEL = "groq/compound-mini"
+    /** Il modello di Groq che esegue browser_search. */
+    const val SEARCH_MODEL = "openai/gpt-oss-120b"
 
     /** Il prompt di Whisper vale al massimo 224 token: 800 caratteri di nomi di posti ci stanno. */
     const val PROMPT_MAX_CHARS = 800

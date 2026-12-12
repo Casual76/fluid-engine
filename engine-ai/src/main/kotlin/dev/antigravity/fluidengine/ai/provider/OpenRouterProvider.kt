@@ -1,11 +1,18 @@
 package dev.antigravity.fluidengine.ai.provider
 
+import dev.antigravity.fluidengine.ai.net.AiError
+import dev.antigravity.fluidengine.ai.net.AiErrorMapper
 import dev.antigravity.fluidengine.ai.net.AiHttp
+import dev.antigravity.fluidengine.ai.net.asArray
 import dev.antigravity.fluidengine.ai.net.double
 import dev.antigravity.fluidengine.ai.net.get
 import dev.antigravity.fluidengine.ai.net.string
 import java.io.File
 import java.util.Base64
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -23,7 +30,8 @@ data class OpenRouterKeyInfo(
 )
 
 /**
- * Cosa dire a OpenRouter sull'addestramento, quando si manda una domanda.
+ * La preferenza di OpenRouter per chat, foto e audio. DENY chiede il vincolo di instradamento
+ * data_collection, distinto da una garanzia di assenza di conservazione.
  *
  * L'account ha gia' la sua politica, scelta dall'utente su openrouter.ai: e' quella che decide a
  * quali endpoint la chiave puo' arrivare. Un'app che manda `data_collection: "deny"` a ogni
@@ -60,7 +68,7 @@ enum class OpenRouterRouting {
 
 /**
  * OpenRouter: lo stesso dialetto di Groq piu' il routing (`models` di riserva, `provider` con la
- * privacy e l'ordine dei fornitori), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64
+ * privacy e l'ordine dei fornitori), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64 o multipart
  * su `/audio/transcriptions`. Il catalogo e' pubblico e grande: lo legge [ModelCatalog].
  */
 open class OpenRouterProvider(
@@ -73,7 +81,7 @@ open class OpenRouterProvider(
   private val dataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
   /** Come scegliere il fornitore (4.0, F9.10d): di serie il piu' affidabile, senza `sort`. */
   private val routing: OpenRouterRouting = OpenRouterRouting.RELIABLE,
-) : OpenAiCompatProvider(http, BASE_URL, apiKey) {
+) : OpenAiCompatProvider(http, BASE_URL, apiKey), ImageEditProvider {
 
   override val id: ProviderId = ProviderId.OPENROUTER
 
@@ -161,9 +169,97 @@ open class OpenRouterProvider(
     return maxOf(sum, (answer * 100 + rest - 1) / rest)
   }
 
-  override suspend fun listModels(): ModelCatalogue {
-    val response = http.getJson("$BASE_URL/models", headers())
-    return ModelCatalog.openRouter(response.body)
+  internal val catalogueRevision = SelectionRevision()
+  @Volatile internal var lastCatalogue: ModelCatalogue? = null
+  internal var now: () -> Long = System::currentTimeMillis
+  internal var catalogAccess: CatalogAccess? = null
+
+  override suspend fun editImage(request: ImageEditRequest): ImageEditResult {
+    val catalogue = lastCatalogue
+    val info = catalogue?.image?.singleOrNull { it.id == request.model }
+    if (ModelCatalog.vectorOnly(request.model) || catalogue?.imageRetryAtMillis != null ||
+      (catalogue != null && info == null) || (info != null && info.imageOnly != request.imageOnly) ||
+      (request.imageOnly && info?.imageOutputFormat !in ModelCatalog.rasterFormats)) {
+      throw ProviderAdmissionDenied("image_no_model")
+    }
+    val path = if (request.imageOnly) "images" else "chat/completions"
+    val body = ImageEditCodec.router(request, dataPolicy, routing, info?.imageOutputFormat)
+    return ImageEditCodec.send(http, id, "$BASE_URL/$path", headers(), request, body)
+  }
+
+  private val refresh = CatalogRefresh()
+
+  private class Supplement(val body: JsonElement?, val retryAt: Long?, val cached: ModelCatalogue? = null)
+
+  private suspend fun supplement(
+    request: CatalogRequest, part: CatalogPart, path: String, previous: ModelCatalogue?,
+  ): Supplement {
+    var retryAfter: Double? = null
+    return try {
+      val body = http.getJson("$BASE_URL/$path", headers(), { request.handOff(part, previous) }) { code, fields ->
+        if (code == 429 || code == 503) retryAfter = AiErrorMapper.parseRetryAfter(fields, null, "", request.now())
+      }.body
+      if (body["data"] !is JsonArray) throw AiError.Parse("catalogue_incomplete")
+      Supplement(body, null)
+    } catch (wait: CatalogWaiting) {
+      Supplement(null, wait.until, wait.catalogue)
+    } catch (e: AiError) {
+      if (e is AiError.Unauthorized) throw e
+      Supplement(null, retryDeadline(e, retryAfter, request.now()))
+    }
+  }
+
+  override suspend fun listModels(): ModelCatalogue = catalogAccess.readCatalog { loadModels() }
+
+  private suspend fun loadModels(): ModelCatalogue {
+    val request = currentCoroutineContext()[CatalogRequest] ?: CatalogRequest(now)
+    val at = request.now()
+    val ticket = refresh.publication.withLock {
+      refresh.window.failureAt(at)?.let { throw it }
+      ++refresh.generation
+    }
+    val previous = lastCatalogue
+    val body = try {
+      request.get(http, "$BASE_URL/models", headers(), refresh)
+    } catch (wait: CatalogWaiting) {
+      throw wait.privateFailure ?: wait
+    } catch (e: AiError) {
+      request.retryMain?.let { deadline ->
+        refresh.ifCurrent(ticket) {
+          catalogueRevision.changing {
+            lastCatalogue = lastCatalogue?.waitForMain(deadline)
+            refresh.record(ticket, CatalogRefresh.Window(deadline, lastCatalogue, e))
+          }
+        }
+      }
+      throw e
+    }
+    if (body["data"] !is JsonArray) throw AiError.Parse("catalogue_incomplete")
+    val general = ModelCatalog.openRouter(body)
+    val stt = supplement(request, CatalogPart.SPEECH, "audio/transcriptions/models", previous)
+    val images = supplement(request, CatalogPart.IMAGES, "models?output_modalities=image", previous)
+    val needsDetails = images.body["data"].asArray().any {
+      val outputs = it["architecture"]["output_modalities"].asArray().map { output -> output.string() }
+      "image" in outputs && "text" !in outputs
+    }
+    val details = if (needsDetails) supplement(request, CatalogPart.IMAGES, "images/models", previous) else null
+    val retryImages = images.retryAt ?: details?.retryAt
+    fun stale(models: List<ModelInfo>?) = models.orEmpty().map { it.withoutPrices() }
+    val result = general.copy(
+      stt = if (stt.retryAt == null) ModelCatalog.openRouterTranscriptions(stt.body, body) else stale((stt.cached ?: previous)?.stt),
+      image = if (retryImages == null) ModelCatalog.openRouterImages(images.body, details?.body) else stale((images.cached ?: details?.cached ?: previous)?.image),
+      sttRetryAtMillis = stt.retryAt,
+      imageRetryAtMillis = retryImages,
+    )
+    return refresh.ifCurrent(ticket) {
+      // Solo ora, sotto il mutex di pubblicazione, conosciamo l'ultimo turno privato accettato.
+      val accepted = request.preserveSkipped(result, refresh.window)
+      catalogueRevision.changing {
+        lastCatalogue = accepted
+        refresh.record(ticket, null, accepted)
+      }
+      accepted
+    } ?: lastCatalogue ?: throw AiError.Parse("catalogue_superseded")
   }
 
   suspend fun keyInfo(): OpenRouterKeyInfo {
@@ -179,12 +275,25 @@ open class OpenRouterProvider(
   }
 
   override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
-    val format = when {
-      mime.contains("wav") -> "wav"
-      mime.contains("mp4") || mime.contains("m4a") -> "m4a"
-      mime.contains("ogg") -> "ogg"
-      mime.contains("mpeg") || mime.contains("mp3") -> "mp3"
-      else -> "wav"
+    val format = when (mime.substringBefore(';').trim().lowercase()) {
+      "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+      "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
+      "audio/ogg" -> "ogg"
+      "audio/mpeg", "audio/mp3" -> "mp3"
+      "audio/flac", "audio/x-flac" -> "flac"
+      "audio/webm" -> "webm"
+      "audio/aac" -> "aac"
+      else -> throw ProviderAdmissionDenied("audio_unsupported")
+    }
+    val info = lastCatalogue?.stt?.singleOrNull { it.id == options.model }
+    val terms = info?.keytermLimit?.let { limit ->
+      options.prompt.orEmpty().split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(limit)
+    }
+    val effective = if (info?.vocabulary == false || terms != null) options.copy(prompt = null) else options
+    val timed = options.timestamps != TranscriptionTiming.NONE
+    // OpenRouter documenta provider.data_collection nel JSON. Il multipart non lo elenca.
+    if (timed && dataPolicy == OpenRouterDataPolicy.ACCOUNT) {
+      return http.transcribeMultipart(id, BASE_URL, headers(), audio, mime, effective, terms)
     }
     val audioBytes = audio.readBytes()
     val body = buildJsonObject {
@@ -196,16 +305,21 @@ open class OpenRouterProvider(
           put("format", format)
         },
       )
-      options.language?.let { put("language", it) }
+      options.languageHint()?.let { put("language", it.substringBefore('-')) }
       // R36: come per Groq, il suggerimento di Whisper al piu' [GroqProvider.PROMPT_MAX_CHARS] caratteri.
-      options.prompt?.takeIf { it.isNotBlank() }?.let { put("prompt", it.take(GroqProvider.PROMPT_MAX_CHARS)) }
+      if (!terms.isNullOrEmpty()) put("keyterms", JsonArray(terms.map { JsonPrimitive(it) }))
+      effective.prompt?.takeIf { it.isNotBlank() }?.let { put("prompt", it.take(GroqProvider.PROMPT_MAX_CHARS)) }
       put("temperature", 0)
-      put("response_format", "json")
+      if (dataPolicy == OpenRouterDataPolicy.DENY) put("provider", buildJsonObject { put("data_collection", "deny") })
+      put("response_format", if (timed) "verbose_json" else "json")
+      if (timed) put("timestamp_granularities", buildJsonArray { add(JsonPrimitive(options.timestamps.name.lowercase())) })
     }
     val payload = body.toString().toByteArray(Charsets.UTF_8)
-    return ProviderWireAttempt.beginTranscription(id, options.model, payload.size.toLong(), audioBytes.size.toLong()).execute {
-      val result = http.postJson("$BASE_URL/audio/transcriptions", headers(), payload, onResponse = this::response)
-      Transcript(text = result.body["text"].string()?.trim().orEmpty(), language = options.language)
+    return ProviderWireAttempt.beginTranscription(id, options.model, payload.size.toLong(), audioBytes.size.toLong()).transcription {
+      val result = http.postJson("$BASE_URL/audio/transcriptions", headers(), payload, onResponse = this::response,
+        onErrorBody = { usage = OpenAiCompatCodec.usage(it["usage"]) })
+      usage = OpenAiCompatCodec.usage(result.body["usage"])
+      TranscriptionCodec.parse(result.body, options, usage, id, result.headers)
     }
   }
 

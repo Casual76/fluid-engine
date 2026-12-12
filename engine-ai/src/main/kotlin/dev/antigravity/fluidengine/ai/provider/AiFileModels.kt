@@ -90,6 +90,7 @@ data class AiFileReading(
             routed = false,
           )
         }
+        ProviderId.MISTRAL -> AiFileReading(emptySet(), null, 0, routed = false)
         ProviderId.GROQ -> {
           val sees = ProviderCapabilities.of(provider, model, catalogue).vision
           AiFileReading(if (sees || visionHelper) Photos else emptySet(), null, GroqImageBytes, routed = false)

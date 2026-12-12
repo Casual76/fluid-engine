@@ -1,0 +1,2 @@
+# Le preferenze di prova sono messaggi protobuf. Ogni byte 0A appartiene al formato.
+src/test/resources/r38-p8/*.preferences_pb binary

@@ -6,7 +6,7 @@ Chi legge l'orchestratore ([ai-orchestrator.md](ai-orchestrator.md)) e i provide
 Firme complete: [`../api/ai-chiavi-rete-voce.md`](../api/ai-chiavi-rete-voce.md). Guida generale: [`../ai.md`](../ai.md). La UI delle chiavi e delle impostazioni e' in [ai-ui.md](ai-ui.md).
 
 Modello mentale in due frasi. **Una chiave e' un segreto che non esce mai da un `Flow`**: si salva cifrata, si legge nel momento in cui serve (`AiKeyStore.key`), e prima di valere deve essere *verificata* con una chiamata vera. **Un errore e' un tipo, non un messaggio**:
-`AiErrorMapper` riduce ogni risposta dei tre provider ai pochi `AiError` su cui l'orchestratore decide qualcosa (aspettare, cambiare servizio, riprovare, dirlo all'utente).
+`AiErrorMapper` riduce ogni risposta dei provider ai pochi `AiError` su cui l'orchestratore decide qualcosa (aspettare, cambiare servizio, riprovare, dirlo all'utente).
 
 ```
  utente incolla la chiave
@@ -17,7 +17,7 @@ Modello mentale in due frasi. **Una chiave e' un segreto che non esce mai da un 
         |                              -> markVerified e ModelCatalogStore (disco+memoria)
         |                              -> reconcile: i tre livelli (router, chat, profondo) seguono il catalogo
         v
-  AiKeyStore.states / anyVerified      "c'e' una chiave che funziona" -> si accende l'assistente
+  AiKeyStore.states / anyVerified      almeno una chiave verificata, anche solo voce
         |
   ProviderFactory.ordered(CHAT | STT)  solo provider con chiave VERIFICATA, nell'ordine di AiSettingsStore
         |
@@ -48,7 +48,7 @@ anche incompleta, oppure `-1`. Nel ponte lo stesso controllo è disponibile come
 | salvare / togliere la chiave di un provider | `AiKeyStore.set(provider, key)` (`null` o vuota = togliere) |
 | dire se una chiave Gemini o Groq ha la fatturazione («Chiavi», R38 · P-31c) | `val fp = keys.fingerprint(provider)` quando si fa la domanda, poi `keys.setBilling(provider, AiKeyBilling.Billing, fp)`; si legge con `billing(provider)` / `billings` |
 | sapere quanto costa un lavoro lungo o un'immagine con una chiave | `AiFreeOnly.cost(provider, billing, AiKeyUse.LongJob / Image, modelFree)` → `AiKeyCost`; `AiFreeOnly.admits(settings, …)` |
-| sapere se c'e' una chiave che funziona (accendere l'assistente) | `AiKeyStore.anyVerified` |
+| sapere se c'è una chiave verificata, anche solo per la voce | `AiKeyStore.anyVerified` |
 | verificare una chiave appena incollata | `AiKeyVerifier.verify(provider)` -> `VerifyResult` |
 | accendere l'assistente dopo la **prima** chiave verificata, senza pestare una scelta dell'utente | `AiSettingsStore.enableIfNeverChosen()` |
 | dare all'app i **suoi** valori di partenza (azioni accese, `deny` a OpenRouter...) | `AiSettingsStore(context, AiSettingsDefaults(...))` |
@@ -75,7 +75,7 @@ Non cosi': non salvare la chiave in chiaro in nessun `SharedPreferences`/`DataSt
 ```kotlin
 class AiKeyStore(store: DataStore<Preferences>, cipher: SecretCipher) {
   constructor(context: Context, cipher: SecretCipher = KeystoreCipher())     // file `ai_keys`, con la corruzione gestita
-  val states: Flow<Map<ProviderId, KeyState>>      // KeyState(present, verifiedAtMillis); .verified = present && verifiedAtMillis != null
+  val states: Flow<Map<ProviderId, KeyState>>      // KeyState(present, verifiedAtMillis, billing); .verified = present && verifiedAtMillis != null
   val anyVerified: Flow<Boolean>
   suspend fun currentStates(): Map<ProviderId, KeyState>
   suspend fun key(provider: ProviderId): String?     // in chiaro, adesso
@@ -97,7 +97,7 @@ class AiKeyStore(store: DataStore<Preferences>, cipher: SecretCipher) {
 val keys = AiKeyStore(context)                       // o AiKeyStore(context, KeystoreCipher(alias = "miaapp.ai")) se le chiavi stanno gia' sotto quell'alias
 keys.set(ProviderId.GROQ, pasted)                    // la chiave nuova parte NON verificata
 val result = verifier.verify(ProviderId.GROQ)        // dopo: markVerified
-keys.anyVerified.collect { enabled -> showAssistantButton(enabled) }
+keys.states.collect { showAssistantButton(factory.ordered(ProviderFactory.Kind.CHAT).isNotEmpty()) }
 ```
 
 **Comportamento.**
@@ -165,7 +165,7 @@ data class AiSettingsDefaults(
   val enabled: Boolean = false, val actionsEnabled: Boolean = false, val speakReplies: Boolean = false,
   val thinking: ThinkingLevel = ThinkingLevel.MEDIUM,
   val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
-  val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.defaultOrder,
+  val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.transcriptionOrder,
   val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,   // 4.0, F9.10d
 )
 ```
@@ -191,7 +191,7 @@ val deep = s.model(ProviderId.GEMINI, ModelTier.DEEP) // null = la chat fa anche
 **Comportamento.**
 - **Default vs scelta** (3.0.0): un valore **assente** dal file vale quello di `AiSettingsDefaults`, uno **scritto** vale quello che l'utente ha scelto, e il file **non si tocca** (leggere i default non scrive niente). Prima ogni app aveva i suoi valori («azioni accese: mostra subito, agisci con conferma»; «a OpenRouter sempre `deny`») e li imponeva riscrivendo il file con una migrazione.
 - **«Mai scelto» non e' «spento»**: `AiSettings.enabledChosen` e' vero se l'utente ha mai toccato l'interruttore (`setEnabled(false)` e' una scelta come un'altra). `enableIfNeverChosen()` accende solo se non l'ha mai fatto: chi incollava la chiave vedeva «ok» e tornava all'app senza sapere che mancava l'interruttore; chi l'ha spento una volta lo ritrova spento.
-- **I modelli**: `chatModel(provider)` = scelta oppure `AiDefaults.chatModel(provider)` (`null` solo per OpenRouter); `classifierModel` idem (default Groq e Gemini, `null` per OpenRouter); `deepModel` **non ha default** (`null` finche' non lo sceglie `AiKeyVerifier`/l'utente); `sttModel` ha sempre un default. `setModel(provider, tier, null)` **toglie** la scelta e rimette il default.
+- **I modelli**: `chatModel(provider)` = scelta oppure `AiDefaults.chatModel(provider)` (`null` per OpenRouter e Mistral); `classifierModel` idem (default Groq e Gemini, `null` per OpenRouter); `deepModel` **non ha default** (`null` finche' non lo sceglie `AiKeyVerifier`/l'utente); `sttModel` ha sempre un default. `setModel(provider, tier, null)` **toglie** la scelta e rimette il default.
 - Gli ordini: un ordine salvato che non nomina un provider lo accoda (`AiSettingsStore.parseOrder`), cosi' una versione con un quarto servizio non lo perde; anche l'ordine di default dell'app si completa e si deduplica.
 - `setOpenRouterFallbacks` salva **al massimo due** modelli (separati da newline). `setConsentAccepted(atMillis)`: il consenso e' un **istante**, non un interruttore (`AiSettings.consentAccepted` = `consentAcceptedAtMillis != null`).
 - Un file **corrotto** riparte da vuoto (3.0.0): le preferenze tornano ai default, le chiavi vanno reinserite.
@@ -210,6 +210,107 @@ val deep = s.model(ProviderId.GEMINI, ModelTier.DEEP) // null = la chat fa anche
   catalogo) e torna al default.
 
 ## `AiKeyVerifier` e `ModelCatalogStore`
+
+R38 · Un catalogo mancante consente i predefiniti. Un elenco presente ma vuoto esclude quella capacità.
+Se un catalogo accessorio OpenRouter fallisce, la chat principale resta disponibile. Le ultime righe del
+catalogo interessato restano in cache senza prezzi né gratuità. `sttRetryAtMillis` e `imageRetryAtMillis`
+indicano una lettura parziale e il primo istante per ritentare, anche dopo la ricostruzione del client.
+Si rispetta `Retry-After` sul 429 e sul [503](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3).
+In sua assenza si aspetta un minuto. Una risposta valida vuota cancella le righe precedenti.
+La lettura del catalogo, un invio e una risposta di autenticazione richiedono tre controlli distinti.
+
+- **Catalogo.** Una modifica della sola fatturazione lascia validi gli elenchi e le attese del servizio.
+  Vale per Groq e Gemini anche quando una verifica precedente della stessa serie ha già confermato
+  la chiave. Il risultato successivo può togliere una voce dal catalogo o imporre un'attesa 429/503.
+  La pubblicazione conserva la dichiarazione più recente dell'utente, anche se è cambiata durante
+  la decifratura, prima del GET o durante la risposta.
+- **Invio.** Un client può inviare solo con la stessa verifica e la stessa dichiarazione di fatturazione
+  della selezione iniziale. Dopo un cambio la fabbrica deve rifare la selezione.
+- **401.** L'invalidazione confronta nella modifica di DataStore l'impronta e la revisione esatta della
+  verifica, anche dopo un cambio di sola fatturazione. La risposta tardiva non revoca una chiave
+  sostituita o una nuova conferma conclusa anche allo stesso millisecondo. Un altro rinnovo iniziato, fallito
+  o annullato senza confermare la credenziale non neutralizza il 401.
+
+La verifica che conferma la chiave cambia sempre la revisione usata per gli invii e per i 401.
+Per pubblicare il catalogo esiste un controllo aggiuntivo. Se A e B usano la stessa credenziale
+e lo stesso deposito e B parte per secondo, la conferma di A conserva l'origine comune delle due
+letture. B può quindi pubblicare un listino o un'attesa successivi, anche se B è un'altra verifica.
+Il confronto avviene durante la modifica della credenziale e il numero deve ancora superare quello
+dell'ultima pubblicazione. Se B ha pubblicato per primo, la risposta di A viene scartata. Questo vale
+anche per più conferme sovrapposte. Revoca, sostituzione, reinserimento e conferma indipendente
+interrompono la serie. Anche una voce appena inserita ha un identificatore distinto.
+
+**Partenza del GET.** Il numero di turno può precedere la decifratura, il decoratore e la
+coda di I/O. Sul dispatcher HTTP, dopo questi passaggi, il client legge l'ora e poi in un solo
+passo le scadenze pubblicate per servizio e directory canonica. Questa lettura ordina la consegna
+locale rispetto alla pubblicazione. Segue `openConnection` senza altre sospensioni. Nessun mutex
+di pubblicazione rimane occupato durante la rete. Se l'attesa principale è ancora attiva,
+`verify` restituisce `Failed(null)` e `refreshIfStale` restituisce la cache, anche con `force`.
+Il turno fermato lascia intatti il catalogo e l'attesa. Alla scadenza esatta il GET può partire.
+Una richiesta già consegnata mantiene il suo posto nell'ordine delle risposte valide.
+
+OpenRouter controlla separatamente voce e immagini. Con la sola voce in attesa può ancora
+aggiornare la chat. Per la parte rinviata conserva le righe senza prezzi confermati e, prima
+di pubblicare, mantiene un'eventuale scadenza più lunga arrivata nel frattempo. Sullo stesso
+client il GET principale consegnato fissa le attese private del turno. Ogni GET accessorio
+ricontrolla comunque il deposito condiviso. Alla pubblicazione sul client, per ciascuna risorsa
+saltata, si confrontano il termine del risultato, l'ultima pubblicazione privata e quella condivisa.
+Prevalgono il termine più lungo e le righe della stessa fonte, con il prezzo rimosso. Vale anche
+per i dettagli delle immagini. Una risposta realmente ottenuta segue invece l'ordine dei turni
+accettati. Un turno superato prima di pubblicare non estende l'attesa.
+
+Il primo errore del principale può pubblicare un termine privato anche prima che esista un elenco.
+Se un GET principale già avviato riesce, la parte che ha saltato mantiene anche quel termine.
+Per esempio, con un'attesa vocale condivisa di 47 secondi e una privata del principale di 131,
+la chat può aggiornarsi ma quel client deve attendere 131 secondi per rileggere la voce.
+Le eventuali righe disponibili restano senza prezzi confermati. L'attesa privata non modifica il file
+condiviso. Se il GET vocale era già stato consegnato, si usa la sua risposta secondo il normale
+ordine di pubblicazione.
+
+Anche i client di `ProviderFactory.forVerification` usano l'orologio e il deposito collegati alla
+fabbrica quando si chiama `listModels()`. Se è già attivo il contesto di un verificatore prevale
+quello, anche con una fabbrica priva di deposito. Un decoratore che riusa un client OpenRouter
+conserva così l'orologio del verificatore per il controllo delle scadenze e per calcolare
+`Retry-After` sul principale, sulla voce e su entrambi i GET immagini. Il client va riusato
+solo per lo stesso profilo, servizio e credenziale. Prove con HTTP locale in
+`R38P8CatalogStartTest`, `R38P8CatalogClientTest`, `R38P8CatalogWindowTest` e `R38P8CatalogClockTest`.
+
+OpenRouter associa al listino ottenuto dal verificatore la revisione della conferma
+(`priceRevision`, un UUID casuale senza chiave né impronta). Se la revisione non coincide, la
+fabbrica collegata sospende la selezione e il successivo `refreshIfStale` richiede un nuovo catalogo
+nel rispetto delle attese. La lettura grezza di `ModelCatalogStore.load` da sola non autorizza un invio.
+Una vecchia cache v2 con prezzo vocale gratuito privo di revisione richiede una nuova lettura.
+Un `ModelCatalogStore.save` esplicito è una sostituzione autorevole da parte dell'ospite. Il deposito
+la distingue con `explicit` anche alla riapertura. Per i risultati del servizio usare il verificatore.
+
+La cache v2 legge i file v1 di OpenRouter, Groq e Gemini. Il primo `refreshIfStale` richiede le
+capacità vocali mancanti senza aspettare un giorno. Fino alla conferma restano sospese le scelte
+interessate, compresa la modifica delle foto Gemini. La chat valida resta utilizzabile. Un nome di
+modello immagine Gemini presente nella vecchia chat viene escluso anche se era stato salvato in uno
+dei tre livelli. Le mappe di `AiSettings` conservano le preferenze grezze fino al riallineamento.
+Per scegliere la destinazione usare `ProviderFactory.ordered(CHAT)` e `ReadyProvider.model`.
+L'ospite chiama il rinnovo anche se ha già letto il file. Le prove `R38P8RecheckTest`,
+`R38P8RefreshOrderTest` e `R38P8GeminiChoiceTest` leggono cataloghi e preferenze scritti
+dal codice di `a6e959b1` con dati sintetici.
+
+Sul 429 o 503 del GET principale di questi tre servizi, `retryMain` nel file ricorda la prima data utile.
+Si rispetta `Retry-After` in secondi o in forma di data HTTP, con un minuto di riserva. Anche una
+verifica o un rinnovo forzato attende la scadenza. Un'attesa accessoria più lunga continua a valere.
+La scadenza resta valida anche riaprendo catalogo, impostazioni e chiavi in un'altra directory.
+Alla scadenza basta un rinnovo ordinario per richiedere di nuovo il catalogo.
+
+Nel processo le istanze sulla stessa directory canonica, inclusi i percorsi equivalenti tramite link
+simbolici, condividono il catalogo e i turni di pubblicazione per servizio. Usare una directory distinta
+per profilo. Ogni rinnovo, anche forzato, prende un numero prima dei GET. Al momento di scrivere
+si confronta quel numero con quello dell'ultima pubblicazione effettiva. Se B parte dopo A e termina
+con un 500 sul GET principale o viene annullato senza pubblicare, il risultato di A resta utilizzabile.
+Se B ha già pubblicato un listino o un'attesa, A non può più sostituirli. Anche un salvataggio esplicito
+supera i rinnovi precedenti. Il confronto protegge il file, la memoria, le scadenze, la data di rinnovo
+e il credito. Il credito resta in memoria. Se la cache non è scrivibile, resta valido l'aggiornamento in memoria e si tenta
+di eliminare il vecchio file. La persistenza delle scadenze richiede una directory scrivibile.
+I GET possono sovrapporsi. Un client OpenRouter riusato ordina anche le letture del
+proprio elenco locale. Per la cache condivisa usare `AiKeyVerifier`. Un 500 isolato sul GET principale
+lascia disponibile la cache precedente. Queste regole non attestano il prezzo effettivo del servizio.
 
 **Cos'e'.** La verifica di una chiave **e' una chiamata vera** (`GET /models`): se risponde, la chiave si segna verificata, il catalogo si salva e i tre livelli si allineano. `ModelCatalogStore` tiene i cataloghi **su disco** (`<directory>/models-<provider>.json`) e **in memoria** (`catalogues: StateFlow`), cosi' la pagina delle impostazioni li mostra subito.
 `AiKeyVerifier` li rinfresca alla verifica, alla richiesta e al massimo una volta al giorno.
@@ -234,6 +335,7 @@ class ModelCatalogStore(directory: File) { val catalogues: StateFlow<...>; suspe
 
 ```kotlin
 val catalogs = ModelCatalogStore(File(context.cacheDir, "ai"))
+val factory = ProviderFactory(http, keys, settings, referer, appTitle, catalogs = catalogs)
 val verifier = AiKeyVerifier(keys, settings, factory, catalogs)
 
 when (val r = verifier.verify(ProviderId.OPENROUTER)) {
@@ -246,16 +348,37 @@ ProviderId.entries.forEach { launch { verifier.refreshIfStale(it) } }
 ```
 
 **Comportamento.**
-- `verify` legge la chiave una volta per costruire il client. Chiama `listModels` e, per OpenRouter, prova a leggere anche `keyInfo()` (crediti, limite, `isFreeTier`). A fine richiesta confronta la chiave usata con quella salvata. Se coincidono, segna la verifica, pubblica il catalogo e i crediti, salva la data del rinfresco e riallinea i modelli con `reconcile`.
+- `verify` legge la chiave una volta per costruire il client. Chiama `listModels` e, per OpenRouter, prova a leggere anche `keyInfo()` (crediti, limite, `isFreeTier`). A fine richiesta confronta la chiave usata con quella salvata. Se coincidono e il risultato è ancora pubblicabile, segna la verifica, pubblica il catalogo e i crediti, salva la data del rinfresco e riallinea i modelli con `reconcile`. Una verifica superata o sospesa durante l'attesa principale restituisce `Failed(null)`.
 - Una chiave cambiata o rimossa durante la richiesta dà `Failed(null)` e il catalogo appena scaricato viene scartato, come nel caso di un catalogo vuoto. Una chiave mancante all'avvio o una risposta `Unauthorized` dà `Invalid`. Gli altri `AiError` danno `Failed(e)`. Una chiave salvata che riceve `Invalid` resta disponibile per un nuovo tentativo.
-- `refreshIfStale`: **riallinea sempre** (`reconcile`) sul catalogo che ha in cache, anche se fresco: un telefono che ha verificato la chiave ieri non ripassa dalla rete, e senza questo una scelta finita su un modello da evitare ci resterebbe per sempre. Poi, se il catalogo ha piu' di un giorno (`AiKeyVerifier.DAY_MILLIS`) o `force`, lo riscarica (errore di rete -> si tiene la cache) e riallinea di nuovo.
+- `refreshIfStale`: **riallinea sempre** (`reconcile`) sul catalogo che ha in cache, anche se fresco: un telefono che ha verificato la chiave ieri non ripassa dalla rete, e senza questo una scelta finita su un modello da evitare ci resterebbe per sempre. Alla scadenza giornaliera, durante la migrazione, alla ripresa o con `force`, richiede i dati nel rispetto delle attese e riallinea di nuovo.
 - **`reconcile`: i tre livelli seguono il catalogo.** Una scelta vale **finche' esiste nel catalogo e non e' da evitare**; altrimenti si riassegna il default di quel livello.
-  - **Chat**: OpenRouter -> i gratuiti preferiti con tool (`AiDefaults.OPENROUTER_CHAT_PREFERRED`; dalla 4.0, F9.10j, in testa il router dei gratuiti `openrouter/free`), poi `OpenRouterCatalog.pickDefaultFree`, poi `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento), poi il primo non da evitare. Gemini -> l'ultimo flash (`latestGemini(ids, "flash")`). Groq (dalla 2.9.0) -> il default di codice se c'e'; se non c'e' piu', il modello con tool non piccolo, che ragiona, col contesto piu' grande.
-  - **Router**: OpenRouter -> il primo di `AiDefaults.OPENROUTER_CLASSIFIER_PREFERRED` presente; Gemini -> l'ultimo `flash-lite`; Groq -> il default se c'e', altrimenti il primo dei piccoli (nome con `instant`, `8b`, `mini`, `nano`, `lite`, `1b`, `3b`), poi `openai/gpt-oss-20b`; se non c'e' nessuno **il router lo fa la chat** (2.8.1: prima il default sparito restava e ogni domanda cominciava con un 404).
+  - **Chat**: OpenRouter -> i gratuiti preferiti con tool (`AiDefaults.OPENROUTER_CHAT_PREFERRED`; dalla 4.0, F9.10j, in testa il router dei gratuiti `openrouter/free`), poi `OpenRouterCatalog.pickDefaultFree`, poi `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento), poi il primo non da evitare. Gemini preferisce l'ultimo Flash. Per la selezione automatica o per sostituire un modello immagine può usare anche Pro e infine un'altra chat disponibile. Groq (dalla 2.9.0) -> il default di codice se c'e'; se non c'e' piu', il modello con tool non piccolo, che ragiona, col contesto piu' grande.
+  - **Router.** OpenRouter sceglie il primo modello disponibile in `AiDefaults.OPENROUTER_CLASSIFIER_PREFERRED`.
+    Gemini usa `AiDefaults.GEMINI_CLASSIFIER` quando è disponibile e manca una scelta esplicita, altrimenti
+    la chat valida può fare da router. Groq preferisce il suo default, poi un modello piccolo (nome con
+    `instant`, `8b`, `mini`, `nano`, `lite`, `1b` o `3b`) e quindi `openai/gpt-oss-20b`. Senza candidati
+    usa la chat. Dalla 2.8.1 questo evita di ripetere una richiesta al default ritirato a ogni domanda.
   - **Profondo**: `TierDefaults.pickDeep` ([ai-provider.md](ai-provider.md)). Una scelta **da evitare** se ne va anche senza sostituto (il livello ricade sulla chat); una scelta **solo sparita dal catalogo** resta finche' non c'e' un sostituto (i gratuiti di OpenRouter vanno e vengono).
   - I default di codice di Groq **non si salvano**: tornare al default vuol dire togliere la scelta, cosi' il default segue l'engine.
-- `markUnavailable(provider, model)`: segna il modello come assente **in memoria** e riallinea subito sul catalogo salvato; il sostituto finisce nelle impostazioni come ogni altra scelta, e al riavvio resta. L'insieme non si persiste di proposito: un catalogo a volte elenca per un giorno un modello gia' ritirato, e un modello tornato disponibile non deve restare escluso per sempre.
-- `ModelCatalogStore`: `load` risponde dalla memoria, poi dal file (che puo' essere assente o illeggibile -> `null`); `save` scrive memoria e file (`directory` si crea; un errore di scrittura non lancia). Il formato e' versionato (`"v": 1`): un file di una versione che non si capisce vale come assente.
+- Il router Gemini senza preferenza si risolve già dalla prima lettura del catalogo. Il riallineamento
+  salva la chat valida come sostituto quando il default manca. Se non ci sono chat utilizzabili, il servizio
+  rimane escluso dalla selezione chat. Un router scelto esplicitamente e solo temporaneamente assente
+  rimane nelle preferenze. La fabbrica usa la chat disponibile fino al suo ritorno.
+- Ogni sostituzione automatica confronta nella modifica di DataStore la preferenza grezza su cui
+  si basava la decisione. Per router e profondo confronta anche la chat. Per il router Gemini
+  controlla inoltre l'origine della scelta. Se uno dei valori è cambiato, il riallineamento lascia
+  la nuova scelta al suo posto. Le preferenze Gemini con un prefisso `models/` restano valide
+  se l'ID canonico appartiene al catalogo. Prove in `R38P8GeminiReconcileTest` con file G1.
+- `markUnavailable(provider, model)` conserva le esclusioni in memoria per profilo e servizio e riallinea
+  subito le scelte. Per Gemini le fabbriche sulla stessa directory canonica escludono l'ID anche dalla
+  scelta automatica e dai due livelli ausiliari. Se non resta alcuna chat, il servizio è escluso da
+  `ordered(CHAT)`. Le preferenze di voce e i modelli immagine restano indipendenti.
+- Un modello Gemini escluso torna disponibile quando una lettura del servizio avviata dopo l'ultima
+  esclusione Gemini pubblica un nuovo elenco che lo contiene. Un GET precedente ancora in corso, un errore
+  o un riallineamento dalla cache fresca mantengono l'esclusione. L'insieme dura al massimo quanto la
+  sessione del deposito nel processo. Una nuova sessione rilegge le preferenze salvate, inclusi gli
+  eventuali sostituti. La semplice assenza temporanea da un elenco non equivale a una segnalazione esplicita.
+- `ModelCatalogStore`: `load` risponde dalla memoria, poi dal file (che puo' essere assente o illeggibile -> `null`); `save` scrive memoria e file (`directory` si crea; un errore di scrittura non lancia). Il formato corrente è `"v": 2`. La lettura accetta anche la v1 e considera assenti le versioni sconosciute.
 
 **Trappole.**
 - La verifica e' una **chiamata di rete costosa** sul tetto del provider: non va fatta a ogni apertura delle impostazioni, per quello c'e' `refreshIfStale`.
@@ -413,22 +536,33 @@ capture.record(File(context.cacheDir, "ai/domanda.wav")).collect { e ->
 
 ## `Transcriber`
 
-**Cos'e'.** La trascrizione segue **l'ordine dei provider scelto per la voce** (`ProviderFactory.Kind.STT`): il primo con chiave prova, i successivi sono riserva. La lingua e' quella dell'app (`it`/`en`), **forzata**: piu' precisa dell'auto-rilevamento sulle frasi corte.
+La trascrizione segue l'ordine della voce (`ProviderFactory.Kind.STT`). Solo la dettatura ha riserve. Per la dettatura si suggerisce la lingua dell'app. Con lingua nulla il servizio rileva quella del parlato.
 
 **Firma essenziale.**
 
 ```kotlin
 class Transcriber(providers: suspend () -> List<ReadyProvider>) {
-  suspend fun transcribe(audio: File, language: String, hint: String?): Transcription     // Transcription(text, provider, model)
+  suspend fun transcribe(audio: File, language: String?, hint: String?): Transcription
+  suspend fun dictate(audio: File, language: String?, hint: String?,
+    timestamps: TranscriptionTiming = TranscriptionTiming.NONE, mime: String = "audio/wav"): Transcription
+  suspend fun transcribe(audio: File, language: String?, hint: String?,
+    timestamps: TranscriptionTiming = TranscriptionTiming.NONE, mime: String = "audio/wav"): Transcription
   companion object { fun hint(domainHint: String, vocabulary: List<String>, maxWords: Int = MAX_HINT_WORDS): String }
 }
 ```
 
 **Comportamento.**
-- Lista vuota -> `AiError.Unauthorized` («nessun provider per la trascrizione»). Un `AiError.Unauthorized` di un provider **ferma subito** (chiave sbagliata: non si maschera); **qualunque altro errore** passa al provider dopo, e se finiscono tutti si rilancia l'ultimo. (Il KDoc dice «riserva su 429, 5xx e rete»; il codice ripiega su ogni errore che non e' una chiave sbagliata.)
-- Il file parte come `audio/wav`. Modelli: `ready.sttModel` di ogni provider (default Whisper su Groq e OpenRouter, `AiDefaults.GEMINI_STT` su Gemini, con ripiego su un flash se il 400 dice che non esiste).
+- La lista vuota dà `AiError.Unauthorized`. Per la dettatura storica a tre argomenti o `dictate`, la riserva copre
+  rete, timeout, quota, errore del server e modello indisponibile. Dinieghi, cancellazioni, chiave rifiutata, blocchi,
+  formato o lingua rifiutati e risposte illeggibili fermano il giro. Un testo esplicitamente vuoto può indicare silenzio.
+- Per i lavori lunghi passare `timestamps` a `transcribe`, anche `NONE`, oppure usare direttamente il provider con
+  `TranscribeOptions(..., longJob = true)`. Un solo tentativo per pezzo, anche in caso di errore o disponibilità di
+  budget. La scelta di riprovare spetta all'ospite. Per segnalare la partenza al ponte installare
+  `ProviderTransportStart` secondo [P-37](ai-provider.md).
+- `Transcription.transcript` conserva la risposta completa con segmenti e consumi. `model` usa il modello servito se indicato.
+  Con Mistral l'ordine della voce include anche `voxtral-mini-transcribe-3`. La chat conserva l'ordine a tre.
 - **`Transcriber.hint(domainHint, vocabulary, maxWords)`**: una frase sul dominio dell'app («Domande su un'app di elementi:») piu' i nomi propri che l'utente potrebbe dire (al massimo `maxWords`, di serie `Transcriber.MAX_HINT_WORDS` = 20, parametro dalla 3.0.0; i vuoti non contano), troncata a `Transcriber.HINT_MAX_CHARS` (800: il prompt di Whisper vale al massimo 224 token). Senza nomi resta la frase.
-  Il hint e' il **prompt di Whisper** su Groq (`GroqProvider.PROMPT_MAX_CHARS`) e un «Context:» nel testo su Gemini; **OpenRouter non lo manda**.
+  Il suggerimento passa come `prompt` per Groq, `prompt` o `keyterms` secondo il catalogo OpenRouter, `context_bias` per Mistral, vocabolario senza tempi per Gemini Transcribe e contesto testuale per Flash.
 - Il failure della trascrizione si traduce con `AssistantFailure.of(e, other = FailureKind.TRANSCRIPTION)`: la stessa tabella di una domanda scritta (chiave, limite, rete, tempo, servizio, contenuto bloccato, modello sparito), invece di «non sono riuscito a capire l'audio» per ogni guasto — su un treno senza campo l'audio era perfetto e il guasto era la rete.
 
 **Trappole.** Il `domainHint` e' per **il modello di trascrizione**, non per l'utente: nomi propri e vocabolario del dominio, non una frase cortese. Il `Transcription.text` puo' essere vuoto (silenzio che il rilevatore ha lasciato passare): l'app decide se e' `HeardNothing`.
@@ -493,6 +627,21 @@ e il router di serie di Groq non si salvano (come la verifica), il profondo si s
 cambi). Poi il ragionamento dello stile e la scelta. `setModelStyle(choice)` salva solo la scelta. Dopo la verifica di una chiave nuova, se la persona
 aveva gia' scelto, l'app riapplica lo stile: la verifica sceglie i modelli di serie. Prove: `AiModelStylesTest`.
 
+Per Gemini il piano usa Flash Lite di serie se presente, altrimenti la chat del piano, anche se
+è disponibile soltanto Pro. `AiModelStyles.automaticRouter(settings, provider, catalogue)` indica
+dove porterebbe il ripristino di «Automatico» con la chat corrente, anche se personalizzata.
+`routerIsAutomatic` è vero con preferenza assente o con sostituto salvato dal motore.
+`AiSettings.geminiRouterAutomatic` vale `true` per questo sostituto e `false` per una scelta
+manuale, anche a parità di ID. Vale `null` se manca il modello salvato o la provenienza è
+sconosciuta, come nei file G1. Con ID salvato e origine sconosciuta mostrare solo il nome.
+
+La proprietà aggiuntiva partecipa all'uguaglianza e alla notifica dei cambiamenti. Il catalogo
+generato mostra il costruttore primario interno a 18 parametri. Il costruttore pubblico
+`AiSettings(...)` e la copia pubblica `copy(...)` mantengono i 17 parametri e i default
+precedenti. Per la riflessione scegliere la firma desiderata. Una copia che sostituisce la mappa
+`classifierModels` perde l'informazione sulla provenienza. Per registrare una scelta manuale
+usare il setter del deposito.
+
 **«Solo modelli gratuiti» vale nella richiesta** (R6-C2, review R6 W2 Sol 1). Il piano sceglie fra i gratuiti, e senza nessun gratuito utilizzabile
 nel catalogo non ripiega sul flash a pagamento (`AiDefaults.OPENROUTER_CHAT_FALLBACK`): la chat del piano e' `null`. Ma il piano non basta, perche' le
 scelte salvate prima restano. Per questo `ProviderFactory.build` applica il limite a ogni domanda (`AiFreeOnly.limit`): su OpenRouter con l'interruttore
@@ -528,7 +677,7 @@ Per ogni chiave **Gemini e Groq** l'utente dice **una volta**, in «Chiavi» di 
 sopra, `AiFreeOnly.cost(provider, billing, use, modelFree = null)` → `AiKeyCost` (`Free`, `Paid`, `Ask`, `Unavailable`) e
 `AiFreeOnly.admits(settings, provider, billing, use, modelFree = null)`: con «Solo modelli gratuiti» acceso passano `Free`
 e `Ask` (la risposta decide prima di spendere; una chiave che conta a pagamento lascia il posto ad altri servizi gratuiti),
-spento passa tutto tranne `Unavailable`. La trascrizione (P-37, P-36) e le immagini (P-33, P-32) usano queste, così la stessa
+spento passa tutto tranne `Unavailable`. La [trascrizione e le immagini](ai-provider.md) usano queste, così la stessa
 chiave ha la stessa risposta. Su **OpenRouter** il prezzo è del modello: lo stato non conta, e `modelFree` decide (`true` →
 `Free`; falso o non detto → `Paid`). Su Gemini `modelFree = true` fa gratuita un'immagine con una chiave `free` solo per un
 modello dell'elenco esplicito dei gratuiti (oggi vuoto).

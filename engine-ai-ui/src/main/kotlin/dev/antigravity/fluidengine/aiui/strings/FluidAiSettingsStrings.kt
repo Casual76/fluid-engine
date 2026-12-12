@@ -30,7 +30,7 @@ data class FluidProviderGuide(
 )
 
 /**
- * Le tre guide con i testi italiani (e, dalla 3.0.4, [english]). Sono dati, non logica: `FluidProviderGuides` si prova solo
+ * Le guide con i testi italiani (e, dalla 3.0.4, [english]). Sono dati, non logica: `FluidProviderGuides` si prova solo
  * perche' un indirizzo storto o un passo mancante non si vede finche' qualcuno non li segue.
  */
 object FluidProviderGuides {
@@ -73,9 +73,21 @@ object FluidProviderGuides {
       extraUrl = "https://openrouter.ai/settings/credits",
       extraLabel = "Crediti",
     ),
+    ProviderId.MISTRAL to FluidProviderGuide(
+      tagline = "Solo per la trascrizione audio, a pagamento.",
+      consoleUrl = "https://console.mistral.ai/api-keys",
+      consoleHost = "console.mistral.ai",
+      placeholder = "…",
+      steps = listOf(
+        "Accedi alla console di Mistral.",
+        "Apri la sezione delle chiavi API.",
+        "Crea una chiave e copiala.",
+        "Incollala qui sotto e premi Verifica.",
+      ),
+    ),
   )
 
-  /** Le stesse tre guide in inglese: gli indirizzi sono quelli di sempre, cambiano le frasi. */
+  /** Le stesse guide in inglese: gli indirizzi sono quelli di sempre, cambiano le frasi. */
   val english: Map<ProviderId, FluidProviderGuide> = mapOf(
     ProviderId.GROQ to FluidProviderGuide(
       tagline = "Free and fast, with per-minute limits. The first one to try.",
@@ -114,6 +126,18 @@ object FluidProviderGuides {
       ),
       extraUrl = "https://openrouter.ai/settings/credits",
       extraLabel = "Credits",
+    ),
+    ProviderId.MISTRAL to FluidProviderGuide(
+      tagline = "Paid audio transcription only.",
+      consoleUrl = "https://console.mistral.ai/api-keys",
+      consoleHost = "console.mistral.ai",
+      placeholder = "…",
+      steps = listOf(
+        "Sign in to the Mistral console.",
+        "Open the API keys section.",
+        "Create a key and copy it.",
+        "Paste it below and press Verify.",
+      ),
     ),
   )
 }

@@ -62,7 +62,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/provider/GeminiProvider.kt`
 
-- `class GeminiProvider(private val http: AiHttp, private val apiKey: String, private val baseUrl: String = BASE_URL) : ChatProvider` — Gemini via `generateContent` (stabile; l'Interactions API e' ancora beta). Le parti del modello si conservano grezze in [Message.Assistant.raw] e si rimandano identiche: Gemini 3 pretende di rivedere le sue thought signature sulle `functionCall`, e una parte ricostruita a mano senza firma e' un 400. Per le chiamate nate altrove (dopo un cambio di provider) c'e' il valore di bypass documentato.
+- `class GeminiProvider(private val http: AiHttp, private val apiKey: String, private val baseUrl: String = BASE_URL) : ChatProvider, ImageEditProvider` — Gemini via `generateContent` (stabile; l'Interactions API e' ancora beta). Le parti del modello si conservano grezze in [Message.Assistant.raw] e si rimandano identiche: Gemini 3 pretende di rivedere le sue thought signature sulle `functionCall`, e una parte ricostruita a mano senza firma e' un 400. Per le chiamate nate altrove (dopo un cambio di provider) c'e' il valore di bypass documentato.
   - `companion object`
     - `const val BASE_URL`
     - `const val FALLBACK_TRANSCRIBE_MODEL`
@@ -94,8 +94,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `open class GroqProvider(http: AiHttp, apiKey: String) : OpenAiCompatProvider(http, BASE_URL, apiKey)` — Groq: chat completions OpenAI-compatible con `reasoning_effort` e `reasoning_format`, Whisper in multipart, catalogo in `GET /models`. Free tier: 30 richieste e 8K token al minuto per modello — il motivo di meta' delle scelte dell'orchestratore.
   - `companion object`
     - `const val BASE_URL`
-    - `const val SEARCH_MODEL` — Il sistema compound di Groq che cerca sul web da solo; il piccolo basta per cinque fonti.
+    - `const val SEARCH_MODEL` — Il modello di Groq che esegue browser_search.
     - `const val PROMPT_MAX_CHARS` — Il prompt di Whisper vale al massimo 224 token: 800 caratteri di nomi di posti ci stanno.
+
+## `engine-ai/ai/provider/ImageEditProvider.kt`
+
+- `interface ImageEditProvider` — Una sola modifica, con il modello scelto e senza riserve automatiche.
+  - `suspend fun editImage(request: ImageEditRequest): ImageEditResult`
+- `class ImageEditRequest(val model: String, val bytes: ByteArray, val mime: String, val instruction: String, val mask: ByteArray? = null, val size: String? = null, val imageOnly: Boolean = false, val lifecycle: ProviderAttemptLifecycle = ProviderAttemptLifecycle.None)` — Foto già orientata e ripulita dall'ospite. [mask] è un PNG binario delle stesse dimensioni, bianco da cambiare. [size] è la risoluzione richiesta, per esempio 1K. Per un client OpenRouter diretto passare [ModelInfo.imageOnly].
+- `class ImageEditResult(val bytes: ByteArray, val mime: String, val text: String?, val servedModel: String?, val usage: Usage?)`
+
+## `engine-ai/ai/provider/MistralProvider.kt`
+
+- `class MistralProvider(private val http: AiHttp, private val apiKey: String) : ChatProvider` — Voxtral sul canale di trascrizione. Nessun ripiego della chat può inviare la conversazione a questa chiave.
+  - `companion object`
+    - `const val BASE_URL`
 
 ## `engine-ai/ai/provider/Model.kt`
 
@@ -140,12 +153,23 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class ToolCallPart(val index: Int, val id: String?, val name: String?, val argumentsFragment: String?, val thoughtSignature: String? = null) : ChatDelta` — Un frammento di tool call; l'indice tiene insieme i pezzi della stessa chiamata.
   - `data class Raw(val raw: JsonElement) : ChatDelta` — Parti grezze del provider da conservare (thought signature, reasoning_details).
   - `data class Finish(val reason: FinishReason, val usage: Usage?, val rateLimit: RateLimitInfo, val citations: List<Citation> = emptyList(), val servedModel: String? = null) : ChatDelta`
-- `data class Transcript(val text: String, val language: String?)`
-- `data class TranscribeOptions(val model: String, val language: String?, val prompt: String?)`
+- `enum class TranscriptionTiming` — Precisione richiesta e massima precisione dichiarata da un modello di trascrizione.
+- `data class TranscriptWord(val text: String, val startMillis: Long, val endMillis: Long)`
+- `data class TranscriptSegment(val text: String, val startMillis: Long, val endMillis: Long, val words: List<TranscriptWord> = emptyList())`
+- `data class Transcript(val text: String, val language: String?, val segments: List<TranscriptSegment> = emptyList(), val durationMillis: Long? = null, val detectedLanguage: String? = null, val servedModel: String? = null, val usage: Usage? = null)` — [language] resta la lingua chiesta. Durata, lingua rilevata e modello sono null se il servizio non li comunica.
+  - `fun copy(text: String = this.text, language: String? = this.language): Transcript`
+  - `val timing: TranscriptionTiming get()` — WORD richiede copertura di tutto il parlato. Le parole parziali restano consultabili nei segmenti.
+- `data class TranscribeOptions(val model: String, val language: String?, val prompt: String?, val timestamps: TranscriptionTiming = TranscriptionTiming.NONE, val longJob: Boolean = true)` — Tre argomenti per la dettatura storica. Con [longJob] un pezzo richiede una decisione anche senza tempi.
+  - `fun copy(model: String = this.model, language: String? = this.language, prompt: String? = this.prompt): TranscribeOptions`
+  - `fun copy(model: String = this.model, language: String? = this.language, prompt: String? = this.prompt, timestamps: TranscriptionTiming = this.timestamps): TranscribeOptions`
 - `enum class ModelKind`
-- `data class ModelInfo(val id: String, val displayName: String, val kind: ModelKind, val contextWindow: Int? = null, val maxOutputTokens: Int? = null, val supportsTools: Boolean = true, val supportsReasoning: Boolean = false, val audioInput: Boolean = false, val supportsVision: Boolean = false, val supportsDocuments: Boolean = false, val free: Boolean = false, val pricePromptPerM: Double? = null, val priceCompletionPerM: Double? = null, val visionVerified: Boolean = false, val fileInput: Boolean = false)` — Quello che serve per scegliere un modello in un elenco; i prezzi solo dove esistono.
+- `data class ModelInfo(val id: String, val displayName: String, val kind: ModelKind, val contextWindow: Int? = null, val maxOutputTokens: Int? = null, val supportsTools: Boolean = true, val supportsReasoning: Boolean = false, val audioInput: Boolean = false, val supportsVision: Boolean = false, val supportsDocuments: Boolean = false, val free: Boolean = false, val pricePromptPerM: Double? = null, val priceCompletionPerM: Double? = null, val visionVerified: Boolean = false, val fileInput: Boolean = false, val timing: TranscriptionTiming = TranscriptionTiming.NONE, val vocabulary: Boolean = false, val pricing: Map<String, Double> = emptyMap(), val imageOnly: Boolean = false, val keytermLimit: Int? = null, val imageOutputFormat: String? = null)` — Quello che serve per scegliere un modello in un elenco; i prezzi solo dove esistono.
+  - `fun copy(id: String = this.id, displayName: String = this.displayName, kind: ModelKind = this.kind, contextWindow: Int? = this.contextWindow, maxOutputTokens: Int? = this.maxOutputTokens, supportsTools: Boolean = this.supportsTools, supportsReasoning: Boolean = this.supportsReasoning, audioInput: Boolean = this.audioInput, supportsVision: Boolean = this.supportsVision, supportsDocuments: Boolean = this.supportsDocuments, free: Boolean = this.free, pricePromptPerM: Double? = this.pricePromptPerM, priceCompletionPerM: Double? = this.priceCompletionPerM, visionVerified: Boolean = this.visionVerified, fileInput: Boolean = this.fileInput): ModelInfo`
+  - `fun copy(id: String = this.id, displayName: String = this.displayName, kind: ModelKind = this.kind, contextWindow: Int? = this.contextWindow, maxOutputTokens: Int? = this.maxOutputTokens, supportsTools: Boolean = this.supportsTools, supportsReasoning: Boolean = this.supportsReasoning, audioInput: Boolean = this.audioInput, supportsVision: Boolean = this.supportsVision, supportsDocuments: Boolean = this.supportsDocuments, free: Boolean = this.free, pricePromptPerM: Double? = this.pricePromptPerM, priceCompletionPerM: Double? = this.priceCompletionPerM, visionVerified: Boolean = this.visionVerified, fileInput: Boolean = this.fileInput, timing: TranscriptionTiming = this.timing, vocabulary: Boolean = this.vocabulary, pricing: Map<String, Double> = this.pricing, imageOnly: Boolean = this.imageOnly): ModelInfo`
   - `val capabilities: ModelCapabilities get()`
-- `data class ModelCatalogue(val chat: List<ModelInfo>, val stt: List<ModelInfo>)`
+- `data class ModelCatalogue(val chat: List<ModelInfo>, val stt: List<ModelInfo>, val image: List<ModelInfo> = emptyList(), val sttRetryAtMillis: Long? = null, val imageRetryAtMillis: Long? = null)`
+  - `fun copy(chat: List<ModelInfo> = this.chat, stt: List<ModelInfo> = this.stt): ModelCatalogue`
+  - `fun copy(chat: List<ModelInfo> = this.chat, stt: List<ModelInfo> = this.stt, image: List<ModelInfo> = this.image): ModelCatalogue`
   - `fun chat(id: String): ModelInfo?`
 - `interface ChatProvider`
   - `val id: ProviderId`
@@ -157,10 +181,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/provider/ModelCatalog.kt`
 
-- `object ModelCatalog` — Dai cataloghi grezzi dei tre provider agli elenchi che l'utente sfoglia: chat da una parte, trascrizione dall'altra, tutto il resto (embedding, immagini, voci, guardie) fuori. Le regole sono per sottostringa perche' e' l'unica cosa che i cataloghi promettono; i test le fissano su elenchi veri salvati.
+- `object ModelCatalog` — Dai cataloghi dei servizi agli elenchi che la persona sfoglia: chat, trascrizione e modifica immagini. Embedding, voci e guardie restano fuori. Le regole sono per sottostringa perche' e' l'unica cosa che i cataloghi promettono; i test le fissano su elenchi veri salvati.
   - `fun groq(body: JsonElement?): ModelCatalogue`
   - `fun gemini(models: JsonElement?): ModelCatalogue`
   - `fun openRouter(body: JsonElement?, includeModelsWithoutTools: Boolean = false): ModelCatalogue`
+  - `fun openRouterTranscriptions(body: JsonElement?, general: JsonElement?): List<ModelInfo>` — /audio/transcriptions/models dichiara le capacità. Solo /models fornisce i prezzi, per id esatto.
+  - `fun mistral(body: JsonElement?): ModelCatalogue`
   - `fun preferredFirst(models: List<ModelInfo>, preferred: String): List<ModelInfo>` — Il preferito in testa, poi per contesto decrescente e nome: l'ordine di un elenco da scegliere.
 
 ## `engine-ai/ai/provider/ModelProfiles.kt`
@@ -201,7 +227,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun usage(json: JsonElement?): Usage?`
   - `fun parseCompletion(body: JsonElement?, rateLimit: RateLimitInfo, provider: ProviderId): ChatTurn` — Una risposta intera: il primo `choice`, il suo messaggio, la ragione, l'uso.
   - `fun servedModel(node: JsonElement?): String?` — Il `model` di una risposta o di un pezzo di stream (4.0, F9.10j): quello che ha risposto davvero, dietro un router.
-  - `fun citations(message: JsonElement?): List<Citation>` — Le fonti di una risposta con ricerca web, nei due dialetti: le `annotations` di tipo `url_citation` di OpenRouter, e i `search_results` dentro `executed_tools` di Groq compound. Deduplicate per indirizzo, nell'ordine in cui compaiono.
+  - `fun citations(message: JsonElement?): List<Citation>` — Le fonti di una risposta con ricerca web, nei due dialetti: le `annotations` di tipo `url_citation` di OpenRouter, e i `browser_results` e `search_results` di Groq. Deduplicate per indirizzo, nell'ordine in cui compaiono.
   - `class StreamState` — Lo stato che uno stream accumula fra un pezzo e l'altro: la ragione, l'uso, i dettagli grezzi, le fonti.
     - `var finish: String?`
     - `var usage: Usage?`
@@ -226,9 +252,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ai/ai/provider/OpenRouterProvider.kt`
 
 - `data class OpenRouterKeyInfo(val label: String?, val limitUsd: Double?, val limitRemainingUsd: Double?, val usageUsd: Double?, val usageDailyUsd: Double?, val isFreeTier: Boolean)` — Cosa `GET /key` dice della chiave: crediti, uso, se e' un account senza acquisti.
-- `enum class OpenRouterDataPolicy` — Cosa dire a OpenRouter sull'addestramento, quando si manda una domanda.
+- `enum class OpenRouterDataPolicy` — La preferenza di OpenRouter per chat, foto e audio. DENY chiede il vincolo di instradamento data_collection, distinto da una garanzia di assenza di conservazione.
 - `enum class OpenRouterRouting` — Come OpenRouter sceglie il fornitore di un modello (4.0, F9.10d; scelta di Alessio 4 B): l'interruttore «piu' affidabile / piu' economico» delle impostazioni.
-- `open class OpenRouterProvider(http: AiHttp, apiKey: String, private val referer: String, private val title: String, private val fallbackModels: List<String> = emptyList(), private val dataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, private val routing: OpenRouterRouting = OpenRouterRouting.RELIABLE) : OpenAiCompatProvider(http, BASE_URL, apiKey)` — OpenRouter: lo stesso dialetto di Groq piu' il routing (`models` di riserva, `provider` con la privacy e l'ordine dei fornitori), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64 su `/audio/transcriptions`. Il catalogo e' pubblico e grande: lo legge [ModelCatalog].
+- `open class OpenRouterProvider(http: AiHttp, apiKey: String, private val referer: String, private val title: String, private val fallbackModels: List<String> = emptyList(), private val dataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, private val routing: OpenRouterRouting = OpenRouterRouting.RELIABLE) : OpenAiCompatProvider(http, BASE_URL, apiKey), ImageEditProvider` — OpenRouter: lo stesso dialetto di Groq piu' il routing (`models` di riserva, `provider` con la privacy e l'ordine dei fornitori), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64 o multipart su `/audio/transcriptions`. Il catalogo e' pubblico e grande: lo legge [ModelCatalog].
   - `suspend fun keyInfo(): OpenRouterKeyInfo`
   - `companion object`
     - `const val BASE_URL`
@@ -242,12 +268,17 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `object None : ProviderAttemptLifecycle`
 - `class ProviderExecutionContext(val executionId: String, val purpose: String, val lifecycle: ProviderAttemptLifecycle, val beforeDispatch: suspend (ProviderDispatch) -> Unit = {}) : AbstractCoroutineContextElement(Key)` — Inherited by chat and transcription calls, including internally constructed helper/router requests.
   - `companion object Key : CoroutineContext.Key<ProviderExecutionContext>`
+- `class ProviderTransportStart(val onDispatch: (ProviderAttempt) -> Unit) : AbstractCoroutineContextElement(Key)` — Ultimo consenso dell'ospite per ciascun tentativo. Si installa nel contesto della coroutine insieme a [ProviderExecutionContext]. Dopo le ammissioni e i controlli locali, prima di aprire HTTP, [onDispatch] può registrare la partenza in modo durevole o fermarla lanciando. Nessun lock del motore durante la chiamata.
+  - `companion object Key : CoroutineContext.Key<ProviderTransportStart>`
 - `class ProviderAdmissionDenied(val reason: String) : CancellationException(reason)` — Control signals deliberately cross existing cancellation barriers without failover or replay.
 - `class ProviderObserverFailure(val attemptId: String, cause: Throwable) : CancellationException("Provider observer failed for $attemptId")`
-- `data class ProviderAttempt(val attemptId: String, val executionId: String?, val purpose: String?, val dispatch: ProviderDispatch, val streaming: Boolean, val payloadBytes: Int, val maxOutputTokens: Int?, val toolCount: Int, val binaryInputBytes: Long, val webSearch: Boolean, val webSearchMaxResults: Int?, val documents: Boolean, val structuredOutput: Boolean, val modelCandidates: List<String> = listOf(dispatch.model), val inputTokenUpperBound: Int? = null)`
+- `enum class ProviderAttemptKind` — Distingue la spesa per operazione indipendentemente dallo scopo scelto dall’ospite.
+- `data class ProviderAttempt(val attemptId: String, val executionId: String?, val purpose: String?, val dispatch: ProviderDispatch, val streaming: Boolean, val payloadBytes: Int, val maxOutputTokens: Int?, val toolCount: Int, val binaryInputBytes: Long, val webSearch: Boolean, val webSearchMaxResults: Int?, val documents: Boolean, val structuredOutput: Boolean, val modelCandidates: List<String> = listOf(dispatch.model), val inputTokenUpperBound: Int? = null, val kind: ProviderAttemptKind = ProviderAttemptKind.CHAT)`
+  - `fun copy(attemptId: String = this.attemptId, executionId: String? = this.executionId, purpose: String? = this.purpose, dispatch: ProviderDispatch = this.dispatch, streaming: Boolean = this.streaming, payloadBytes: Int = this.payloadBytes, maxOutputTokens: Int? = this.maxOutputTokens, toolCount: Int = this.toolCount, binaryInputBytes: Long = this.binaryInputBytes, webSearch: Boolean = this.webSearch, webSearchMaxResults: Int? = this.webSearchMaxResults, documents: Boolean = this.documents, structuredOutput: Boolean = this.structuredOutput, modelCandidates: List<String> = this.modelCandidates, inputTokenUpperBound: Int? = this.inputTokenUpperBound): ProviderAttempt`
 - `enum class ProviderAttemptOutcome`
 - `enum class ProviderDispatchCertainty`
-- `data class ProviderSettlement(val attempt: ProviderAttempt, val outcome: ProviderAttemptOutcome, val certainty: ProviderDispatchCertainty, val usage: Usage?, val rateLimit: RateLimitInfo, val httpStatus: Int?, val retryAfterSec: Double?, val errorType: String?, val partialResponse: Boolean)`
+- `data class ProviderSettlement(val attempt: ProviderAttempt, val outcome: ProviderAttemptOutcome, val certainty: ProviderDispatchCertainty, val usage: Usage?, val rateLimit: RateLimitInfo, val httpStatus: Int?, val retryAfterSec: Double?, val errorType: String?, val partialResponse: Boolean, val applicationStatus: Int? = null)`
+  - `fun copy(attempt: ProviderAttempt = this.attempt, outcome: ProviderAttemptOutcome = this.outcome, certainty: ProviderDispatchCertainty = this.certainty, usage: Usage? = this.usage, rateLimit: RateLimitInfo = this.rateLimit, httpStatus: Int? = this.httpStatus, retryAfterSec: Double? = this.retryAfterSec, errorType: String? = this.errorType, partialResponse: Boolean = this.partialResponse)`
 
 ## `engine-ai/ai/provider/ProviderFactory.kt`
 
@@ -263,10 +294,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/provider/ProviderId.kt`
 
-- `enum class ProviderId(val id: String, val label: String)` — I tre servizi che l'assistente sa usare, ognuno con la chiave dell'utente. L'ordine di dichiarazione e' anche l'ordine di default con cui rispondono (Groq -> Gemini -> OpenRouter): Groq perche' e' il piu' veloce e gratuito, Gemini perche' e' gratuito e largo, OpenRouter per ultimo perche' i suoi modelli migliori costano.
+- `enum class ProviderId(val id: String, val label: String)` — I servizi che l'assistente sa usare, ognuno con la chiave dell'utente. L'ordine di dichiarazione e' anche l'ordine di default con cui rispondono (Groq -> Gemini -> OpenRouter): Groq perche' e' il piu' veloce e gratuito, Gemini perche' e' gratuito e largo, OpenRouter per ultimo perche' i suoi modelli migliori costano. Mistral entra solo nella trascrizione.
   - `companion object`
     - `fun fromId(id: String?): ProviderId?`
     - `val defaultOrder: List<ProviderId>` — L'ordine con cui l'app parte, prima che l'utente lo tocchi.
+    - `val transcriptionOrder: List<ProviderId>`
 
 ## `engine-ai/ai/provider/ToolCallAssembler.kt`
 
@@ -279,3 +311,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun parseArguments(raw: String): JsonObject`
     - `fun unreadable(arguments: JsonObject): String?` — Il testo degli argomenti se non erano un oggetto JSON leggibile (4.0, F9.10g); null se lo erano.
     - `fun localCallId(): String` — Un id locale per i provider che non ne danno (Gemini): stile OpenAI, cosi' Groq lo accetta.
+
+## `engine-ai/ai/provider/TranscriptionModels.kt`
+
+- `object TranscriptionModels` — Regola comune del selettore, della fabbrica e del controllo sul modello effettivo.
+  - `fun cost(id: ProviderId, billing: AiKeyBilling, model: String, catalogue: ModelCatalogue?): AiKeyCost`
+  - `fun select(id: ProviderId, settings: AiSettings, billing: AiKeyBilling, catalogue: ModelCatalogue?): String?` — Con filtro attivo Ask serve per chiedere la dichiarazione solo in mancanza di un gratuito.
+  - `fun selectable(id: ProviderId, settings: AiSettings, billing: AiKeyBilling, catalogue: ModelCatalogue?): List<ModelInfo>`

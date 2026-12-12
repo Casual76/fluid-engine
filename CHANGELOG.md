@@ -7,6 +7,21 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- **Popover da un rettangolo.** All'apertura di un popover con `origin`, fondale e nessuna sorgente risolta,
+  testo e immagini diventano leggibili in modo graduale durante il movimento del pannello: il portale corto,
+  quello lungo senza `source` e una `source` che non si risolve. Una riapertura durante la chiusura riparte
+  da ciò che si vede, già dal primo fotogramma, alla pendenza del picco d'apertura, e rallenta fino a
+  fermarsi; dopo una chiusura lunga rifà la rampa d'apertura. La sagoma continua a limitarne la visibilità.
+  Restano invariati i percorsi con sorgente risolta, il ripristino e il movimento ridotto.
+- **Testo in arrivo.** La prima animazione richiesta parte con il layout del testo, anche se la misura
+  arriva tardi. Lo stallo di un fotogramma non consuma la transizione. Le scale positive regolano il moto.
+  Una parola spezzata si rivela anche sulle righe successive. Durante una correzione il testo precedente
+  rimane visibile fino all'inizio del nuovo e i pezzi in volo conservano il punto raggiunto. Una revisione
+  del testo già letto lascia proseguire la parola che sta arrivando dopo, anche con una virgola aggiunta
+  o una parola ripetuta; una parola in arrivo riscritta ne eredita il tempo, una cancellata esce dalla
+  sua opacità. Le parole aggiunte arrivano come un arrivo anche in raffica e dopo una parola riscritta. La parte
+  tolta di una parola in arrivo accorciata esce dalla sua opacità.
+  Invariati `Whole`, il movimento ridotto e le firme pubbliche.
 - **Cambia a vista · Barre laterali.** In `FluidNavigationSidebar` e `FluidSidebar` le righe che proseguono
   oltre il bordo della lista sfumano nel vetro. La sfumatura si accorcia negli ultimi 16 dp di scorrimento
   e sparisce al rispettivo estremo, anche con una prima o un'ultima voce bassa. Eccezione in `FluidSidebar`:

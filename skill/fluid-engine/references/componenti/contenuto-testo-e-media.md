@@ -457,7 +457,7 @@ voce e il contenuto del recinto restano indipendenti da questo margine visivo.
 
 ### `FluidRevealingText`
 
-**Cos'è.** Testo che *arriva*: le parole nuove sfumano dentro, quelle già viste restano ferme. Un unico `Text`, un solo layout; la sfumatura è una maschera `DstOut` sui glifi delle parole nuove, in un layer fuori schermo acceso **solo mentre c'è qualcosa da rivelare**.
+**Cos'è.** Le parole nuove si mettono a fuoco e quelle già viste restano ferme. Il testo conserva un solo nodo `Text` e un solo layout. I livelli grafici servono soltanto durante l'arrivo.
 
 **Firma essenziale.** `FluidRevealingText(text: AnnotatedString, style: TextStyle, color: Color, maxLines, overflow, revealMillis = FluidRevealMillis /* 400 veri dal 28/11, M7 */, rewriteMillis = FluidRewriteMillis /* 120 */, softWrap = true, animateFirst = false, reveal = true, arrival = FluidTextArrival.Streaming)`.
 
@@ -595,6 +595,29 @@ il testo che compare intero; il vecchio va via di colpo), `FluidTextArrival.Line
   risposta rigenerata).
 - **La fine non scatta.** `reveal` falso non chiude i caratteri in volo; il testo arrivato insieme al «fatto» arriva come gli
   altri. Solo «Riduci movimento» mette tutto dentro subito.
+
+**Primo disegno e correzioni.** Se il testo è composto in anticipo, l'orologio aspetta la misura del testo corrente.
+Durante uno stallo il moto avanza al massimo di un trentesimo di secondo per fotogramma, alla scala scelta con
+`FluidMotionPolicy`. A scala 2 un carattere impiega 800 ms, a 0,5 ne impiega 200. Il ritardo richiesto
+dall'app e l'attesa della parola incompleta contano il tempo trascorso. Con `Lines` anche una parola lunga
+senza spazi si divide alle interruzioni del layout. Con `Word` i frammenti della stessa parola arrivano insieme.
+
+Con l'uscita sfocata il testo già letto comincia a uscire quando nasce il primo pezzo che lo sostituisce.
+Una correzione di pezzi ancora in volo ne conserva il tempo e lascia proseguire l'eventuale uscita precedente.
+Quando la revisione tocca il testo già letto, per esempio il dettato che trasforma «Ciao» in «Ciaa» mentre
+arriva «mondo», esce sfocata solo la parte già letta. I pezzi in arrivo che si ritrovano nel testo nuovo,
+con lo stesso numero di parole davanti, proseguono dal punto raggiunto: anche dopo una virgola aggiunta
+(«Ciao, mondo»), con parole nuove in coda o con la stessa parola ripetuta più avanti. Se la revisione
+riscrive anche la parola in arrivo («monde») e le parole davanti restano tante quante prima, la parola
+riscritta ne eredita il tempo. Le parole nuove che seguono arrivano come un arrivo, al più un passo dopo
+quanto farebbero senza revisione e mai prima: anche dopo una parola riscritta più corta («Ciaa mo bello»)
+e in una raffica di revisioni che aggiunge una parola a ogni risultato. Se il testo nuovo non ha più la parola in arrivo (una cancellazione), lei
+esce col testo vecchio partendo dalla sua opacità, senza mai salire. Lo stesso vale per la parte tolta di una
+parola in arrivo accorciata («mondo» → «mon»), se al suo posto il testo nuovo non porta parole nuove: in quel
+caso lascia il posto a loro, per non avere due testi uno sopra l'altro. I 120 ms riguardano la riscrittura
+di testo già arrivato. Restano immediati il taglio scelto con `Cut`, il preset `Whole` e il movimento
+ridotto. Prove a 60 e 120 Hz in `TextMotionFramesTest`, `TextRevisionFramesTest`,
+`TextRevisionZonesTest` e `TextMotionTimingTest`.
 
 **Il disegno.** Un `Text` solo e un layout solo. Il testo vero si disegna fino al primo carattere non ancora a fuoco (due
 ritagli rettangolari; su una riga mista, i tratti dei caratteri già letti: vedi «Trappole»). I caratteri in volo si raggruppano per gradino di sfocatura (al più 6, fitti vicino al nitido e larghi in alto, sulla radice di σ):

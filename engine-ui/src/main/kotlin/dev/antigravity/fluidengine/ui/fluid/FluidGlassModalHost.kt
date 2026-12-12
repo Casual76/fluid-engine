@@ -727,7 +727,12 @@ private fun FluidGlassModalPaneLayer(
   LaunchedEffect(entry.visible, reducedMotion) {
     if (popoverMorph != null) {
       popoverSource?.onVisibilityChanged(entry.visible)
-      popoverMorph.animate(entry.visible, reducedMotion)
+      // Decide il percorso effettivo: senza una sorgente risolta il viaggio parte dall'origine, qualunque overload.
+      popoverMorph.animate(
+        entry.visible, reducedMotion,
+        geometricOrigin = entry.visible && !reducedMotion && backdrop != null &&
+          popoverSource == null && entry.origin() != null,
+      )
       return@LaunchedEffect
     }
     // R4 · Una voce mai aperta (o gia' chiusa del tutto) non ha niente da animare. Animare la dissolvenza da 0 a 0 la

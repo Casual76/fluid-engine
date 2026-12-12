@@ -68,9 +68,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
 import kotlin.coroutines.coroutineContext
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.MotionDurationScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.WindowInsets
@@ -169,13 +172,50 @@ internal object FluidPopoverMorphDefaults {
   /** Dissolvenza velo/presenza in apertura (ms). */
   const val OpenFadeInMillis: Int = 140
 
+  /**
+   * Contenuto di un popover che parte dall'origine geometrica, cioè senza una sorgente risolta: il portale corto, quello
+   * lungo, una sorgente dichiarata che non si trova. La sola molla calm attraversa il 10–90% dell'inchiostro in circa
+   * 33 ms. Con questa rampa si vede già alla stessa posa e si legge prima che si fermi la sagoma (circa 250 ms). Taratura
+   * sui fotogrammi a 60 e 120 Hz del 12 dicembre 2026.
+   */
+  const val OriginContentMillis: Int = 180
+
+  private val OriginContentEasing = Easing { fluidPopoverSmoothstep(0f, 1f, it) }
+
+  /**
+   * La seconda metà della smoothstep, riportata su 0…1: `2 · S(0,5 + u/2) − 1 = u · (3 − u²) / 2`. Parte con pendenza 1,5,
+   * cioè il picco della rampa d'apertura, e arriva con pendenza zero.
+   */
+  private val OriginResumeEasing = Easing { u -> 0.5f * u * (3f - u * u) }
+
+  /**
+   * La rampa dell'origine geometrica da [from], in 180 × (1 − [from]) ms. All'apertura ([resume] falso) è la smoothstep
+   * intera. Quando una riapertura interrompe la chiusura ([resume] vero) riparte dal valore disegnato, cioè il minimo con
+   * la rampa della sagoma, con la seconda metà della smoothstep: sale subito alla pendenza del picco d'apertura,
+   * 1,5 / 180 ms, e rallenta fino a fermarsi. Se il disegno è già vuoto (una chiusura lunga) la ripresa è un'apertura e
+   * usa la smoothstep intera: partendo da `contentFade` il disegno lo raggiungeva in un fotogramma, fino a 90/255 a 60 Hz
+   * (ricontrollo R5). Il recupero rapido di [ReopenContentMillis] risaliva di metà inchiostro in un fotogramma; la
+   * smoothstep intera da un valore visibile restava quasi vuota per più fotogrammi.
+   */
+  fun originContentSpec(from: Float, resume: Boolean) =
+    tween<Float>(originContentMillis(from), easing = originContentEasing(resume))
+
+  /** La durata della rampa da [from]: 180 × (1 − [from]) ms. */
+  fun originContentMillis(from: Float): Int = (OriginContentMillis * (1f - from)).roundToInt().coerceAtLeast(1)
+
+  /** La curva: la seconda metà della smoothstep per una ripresa, la smoothstep intera altrimenti. */
+  fun originContentEasing(resume: Boolean): Easing = if (resume) OriginResumeEasing else OriginContentEasing
+
   /** Dissolvenza velo/presenza in chiusura (ms), sincronizzata con l'atterraggio del vetro. */
   const val ClosePresenceMillis: Int = 200
 
   /** Sparizione anticipata del contenuto in chiusura (ms): a 0 entro ~110–120 ms reali, prima che il vetro stringa. */
   const val CloseContentMillis: Int = 88
 
-  /** Ripresa morbida del contenuto in caso di riapertura a metà chiusura (ms). */
+  /**
+   * Ripresa morbida del contenuto in caso di riapertura a metà chiusura (ms), sui percorsi senza origine geometrica (una
+   * sorgente risolta). Dall'origine geometrica la ripresa segue invece [originContentSpec].
+   */
   const val ReopenContentMillis: Int = 90
 
   /** Scala uniforme minima del contenuto all'inizio dell'apertura (mai deformato: scaleX == scaleY). */
@@ -461,7 +501,43 @@ internal class FluidPopoverMorphState(restored: Boolean = false) {
     closedAtRest = true
   }
 
-  suspend fun animate(visible: Boolean, reducedMotion: Boolean) {
+  /**
+   * L'istante, sull'orologio dei fotogrammi di Compose, dell'ultimo fotogramma di una chiusura. Una riapertura dall'origine
+   * durante la chiusura conta il suo tempo da qui: avanza già al primo fotogramma, invece di fermarsi un fotogramma come
+   * fa un `Animatable` che fissa lì il suo inizio.
+   */
+  private var lastCloseFrameNanos = Long.MIN_VALUE
+
+  /**
+   * La ripresa dall'origine durante la chiusura: [contentFade] da [from] a 1 con [easing] in [millis], sul tempo dei
+   * fotogrammi contato da [anchor] (l'ultimo fotogramma della chiusura). Un passo vale al più
+   * [FluidSteadyMaxStepNanos], come nell'orologio costante, e segue la scala delle durate del contesto.
+   *
+   * Il tempo della rampa avanza solo nei fotogrammi in cui la sagoma non tiene già il contenuto più in basso: dopo una
+   * chiusura lunga la sagoma lo nasconde per qualche fotogramma, e un contenuto che intanto salisse verrebbe raggiunto dal
+   * disegno in un fotogramma solo, quando la sagoma si apre (ricontrollo, fino a 77/255 a 60 Hz).
+   */
+  private suspend fun resumeContent(clock: MonotonicFrameClock, anchor: Long, from: Float, millis: Int, easing: Easing) {
+    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    if (scale <= 0f) {
+      contentFade.snapTo(1f)
+      return
+    }
+    val total = millis * 1_000_000.0
+    var last = anchor
+    var played = 0.0
+    while (true) {
+      val frame = clock.withFrameNanos { it }
+      val step = if (last == Long.MIN_VALUE) 0.0 else (frame - last).coerceIn(0L, FluidSteadyMaxStepNanos) / scale.toDouble()
+      last = frame
+      if (fluidPopoverMorphOpenContentAlpha(calm.value) >= contentFade.value) played += step
+      val u = (played / total).toFloat().coerceAtMost(1f)
+      contentFade.snapTo(from + (1f - from) * easing.transform(u))
+      if (u >= 1f) return
+    }
+  }
+
+  suspend fun animate(visible: Boolean, reducedMotion: Boolean, geometricOrigin: Boolean = false) {
     if (!visible && closedAtRest && presence.value <= 0.001f && lead.value <= 0.016f && cross.value <= 0.016f) {
       return
     }
@@ -490,19 +566,27 @@ internal class FluidPopoverMorphState(restored: Boolean = false) {
       return
     }
 
+    val frames = coroutineContext[MonotonicFrameClock]
     withContext(fluidSteadyFrames(coroutineContext)) {
       if (visible) {
+        val arriving = closedAtRest && geometricOrigin
         if (closedAtRest) {
           lead.snapTo(0f)
           cross.snapTo(0f)
           calm.snapTo(0f)
           presence.snapTo(0f)
-          contentFade.snapTo(1f)
+          contentFade.snapTo(if (arriving) 0f else 1f)
           closedAtRest = false
         }
         val presenceMs = (FluidPopoverMorphDefaults.OpenFadeInMillis * (1f - presence.value))
           .roundToInt()
           .coerceAtLeast(1)
+        // Una riapertura dall'origine riparte da ciò che si vede, il minimo con la rampa della sagoma: dopo una chiusura
+        // lunga la sagoma tiene il contenuto a zero, e partendo da contentFade il disegno lo raggiungeva in un fotogramma.
+        if (geometricOrigin && !arriving) {
+          val drawn = minOf(contentFade.value, fluidPopoverMorphOpenContentAlpha(calm.value))
+          if (drawn < contentFade.value) contentFade.snapTo(drawn)
+        }
         val recoverContent = contentFade.value < 0.999f
         val recoverMs = (FluidPopoverMorphDefaults.ReopenContentMillis * (1f - contentFade.value))
           .roundToInt()
@@ -512,7 +596,25 @@ internal class FluidPopoverMorphState(restored: Boolean = false) {
           launch { lead.animateTo(1f, FluidPopoverMorphDefaults.LeadOpenSpec) }
           launch { cross.animateTo(1f, FluidPopoverMorphDefaults.CrossOpenSpec) }
           launch { calm.animateTo(1f, FluidPopoverMorphDefaults.CalmOpenSpec) }
-          if (recoverContent) {
+          // Il disegno prende il minimo con la rampa della sagoma. Invertendo la corsa la chiusura
+          // riparte dall'opacità effettiva, e una riapertura dall'origine riprende da lì con la pendenza del picco.
+          if (geometricOrigin && (arriving || recoverContent)) {
+            launch {
+              // Da vuoto la ripresa è un'apertura: la rampa intera, senza la pendenza del picco al primo passo.
+              val resume = !arriving && contentFade.value > 0.004f
+              if (!arriving && frames != null) {
+                val from = contentFade.value
+                // L'istante vale una volta: un rilancio a metà ripresa non riparte da una chiusura ormai vecchia.
+                val anchor = lastCloseFrameNanos.also { lastCloseFrameNanos = Long.MIN_VALUE }
+                resumeContent(
+                  frames, anchor, from, FluidPopoverMorphDefaults.originContentMillis(from),
+                  FluidPopoverMorphDefaults.originContentEasing(resume),
+                )
+              } else {
+                contentFade.animateTo(1f, FluidPopoverMorphDefaults.originContentSpec(contentFade.value, resume))
+              }
+            }
+          } else if (recoverContent) {
             launch { contentFade.animateTo(1f, tween(recoverMs, easing = FluidMotion.EaseOut)) }
           }
         }
@@ -526,16 +628,23 @@ internal class FluidPopoverMorphState(restored: Boolean = false) {
           .roundToInt()
           .coerceAtLeast(1)
         coroutineScope {
-          launch {
-            contentFade.animateTo(
-              0f,
-              tween(contentMs, easing = FluidPopoverMorphDefaults.CloseContentEasing),
-            )
-          }
-          launch { presence.animateTo(0f, tween(presenceMs, easing = FluidMotion.EaseInOut)) }
-          launch { lead.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) }
-          launch { cross.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) }
-          launch { calm.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) }
+          // Segue i fotogrammi della chiusura, per una riapertura che arrivi a metà ([resumeContent]). Una riapertura prima
+          // del primo fotogramma di questa chiusura non ha un istante da cui contare.
+          lastCloseFrameNanos = Long.MIN_VALUE
+          val follow = frames?.let { clock -> launch { while (true) lastCloseFrameNanos = clock.withFrameNanos { it } } }
+          listOf(
+            launch {
+              contentFade.animateTo(
+                0f,
+                tween(contentMs, easing = FluidPopoverMorphDefaults.CloseContentEasing),
+              )
+            },
+            launch { presence.animateTo(0f, tween(presenceMs, easing = FluidMotion.EaseInOut)) },
+            launch { lead.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) },
+            launch { cross.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) },
+            launch { calm.animateTo(0f, FluidPopoverMorphDefaults.CloseSpringSpec) },
+          ).joinAll()
+          follow?.cancel()
         }
       }
     }

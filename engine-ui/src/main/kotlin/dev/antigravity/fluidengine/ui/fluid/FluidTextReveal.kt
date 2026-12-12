@@ -44,10 +44,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import java.text.BreakIterator
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Quanto ci mette ogni carattere nuovo a mettersi a fuoco: [FluidTextMotion.ArrivalMillis], **400 ms veri** come Apple
@@ -316,7 +318,8 @@ internal fun FluidRevealingTextCore(
   rewriteArrives: Boolean,
   holdTail: Boolean = true,
 ) {
-  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val policy = LocalFluidMotionPolicy.current
+  val reducedMotion = policy.reducedMotion
   val tracker = remember { RevealTracker() }
   val clock = remember { RevealClock() }
   val layout = remember { LayoutHolder() }
@@ -364,11 +367,17 @@ internal fun FluidRevealingTextCore(
     tracker.hasWork.also { clock.active.value = it }
   }
   SideEffect { memory.revealing = reveal }
-  LaunchedEffect(text, animating, open) {
-    if (!tracker.hasWork) return@LaunchedEffect
+  LaunchedEffect(text, animating, open, policy.durationScale) {
+    if (!tracker.hasWork) {
+      if (reducedMotion) ghost.release()
+      return@LaunchedEffect
+    }
+    // Una precomposizione può precedere di molto la misura. Il passo per righe richiede il layout di questo testo.
+    layout.awaitText(text.text)
     while (true) {
-      val now = withFrameNanos { it }
-      tracker.stamp(now, layout.result)
+      val frame = withFrameNanos { it }
+      val now = clock.advance(frame, policy.durationScale)
+      tracker.stamp(now, layout.result, frame, policy.durationScale)
       clock.now.longValue = now
       lead?.follow(tracker, now)
       probe?.invoke(tracker, now)
@@ -392,6 +401,7 @@ internal fun FluidRevealingTextCore(
     overflow = overflow,
     softWrap = softWrap,
     onTextLayout = { result ->
+      tracker.splitWrappedRuns(result)
       layout.result = result
       onTextLayout?.invoke(result)
     },
@@ -722,6 +732,7 @@ private fun ContentDrawScope.drawLeaving(
 ) {
   val progress = tracker.leavingProgress(now)
   val alpha = FluidTextMotion.exitOpacity(progress, blurred = peakPx > 0f)
+  val fading = tracker.leavingFading
   if (alpha <= 0.004f) return
   val sigma = peakPx * FluidTextMotion.exitBlur(progress)
   val length = old.layoutInput.text.length
@@ -775,11 +786,49 @@ private fun ContentDrawScope.drawLeaving(
           ghost.diagnostics.textDraws++
         }
       }
+      // Da maskFrom si vedono solo i pezzi tolti: gli altri caratteri proseguono nel testo nuovo.
+      val maskFrom = tracker.leavingMaskFrom
+      if (maskFrom < to) {
+        for (k in maxOf(maskFrom, from) until to) {
+          if (fading.any { k >= it.start && k < it.end }) continue
+          val box = old.getBoundingBox(k)
+          val line = old.getLineForOffset(k)
+          drawRect(
+            Color.Black,
+            Offset(minOf(box.left, box.right), old.getLineTop(line)),
+            Size(abs(box.right - box.left), old.getLineBottom(line) - old.getLineTop(line)),
+            alpha = 0f,
+            blendMode = BlendMode.DstIn,
+          )
+        }
+      }
+      // I pezzi che arrivavano e sono stati cancellati: ognuno con l'opacità che aveva, sulle sue celle.
+      for (piece in fading) {
+        val shown = fluidArrivalOpacity(piece.progress(tracker.fadingAt))
+        val a = piece.start.coerceIn(0, length)
+        val z = piece.end.coerceIn(a, length)
+        for (k in a until z) {
+          val box = old.getBoundingBox(k)
+          val line = old.getLineForOffset(k)
+          drawRect(
+            Color.Black,
+            Offset(minOf(box.left, box.right), old.getLineTop(line)),
+            Size(abs(box.right - box.left), old.getLineBottom(line) - old.getLineTop(line)),
+            alpha = shown,
+            blendMode = BlendMode.DstIn,
+          )
+        }
+      }
     }
   }
   layer.topLeft = IntOffset(originX, originY)
   layer.alpha = alpha
-  layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+  // Le opacità dei pezzi cancellati vogliono il livello fuori schermo.
+  layer.compositingStrategy = if (fading.isEmpty() && tracker.leavingMaskFrom >= to) {
+    androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+  } else {
+    androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+  }
   layer.renderEffect = ghost.blur(sigma)
   drawLayer(layer)
   ghost.diagnostics.layers++
@@ -1140,6 +1189,12 @@ internal class RevealToken(
   /** Da quando può nascere: ritardo passato e parola intera (o attesa finita). */
   var ready: Long = RevealPending
 
+  /** Conserva il punto della curva quando il layout divide il pezzo o il testo lo corregge in volo. */
+  fun part(start: Int, end: Int) = RevealToken(start, end, born, durationNanos, slot).also {
+    it.arrived = arrived
+    it.ready = ready
+  }
+
   private var placedFor: TextLayoutResult? = null
   val placed: Boolean get() = placedFor != null
   var line = 0
@@ -1244,6 +1299,23 @@ internal class RevealTracker {
   private var leavingNanos = 0L
   private var leavingStarted = false
 
+  /** Dove cominciano, nel testo nuovo, i pezzi che proseguono il loro arrivo: l'uscita aspetta solo chi viene prima. */
+  private var leavingUntil = Int.MAX_VALUE
+
+  /**
+   * I pezzi ancora in arrivo che escono col testo vecchio, perché il testo nuovo non li ha più (ricontrollo del 12
+   * dicembre 2026). Nel testo che esce si disegnano con l'opacità che avevano all'ultimo fotogramma prima della
+   * revisione, [fadingAt], e da lì scendono con l'uscita: prima comparivano pieni e poi sfumavano.
+   */
+  private val fading = ArrayList<RevealToken>()
+  val leavingFading: List<RevealToken> get() = fading
+
+  /** Da qui il testo che esce mostra solo i pezzi di [fading]: gli altri proseguono nel testo nuovo. */
+  var leavingMaskFrom = Int.MAX_VALUE
+    private set
+  var fadingAt = Long.MIN_VALUE
+    private set
+
   val leaving: Boolean get() = leavingBorn != RevealCommitted
 
   /** Vero una volta, quando un'uscita è appena cominciata: il composable tiene il layout vecchio. */
@@ -1314,14 +1386,47 @@ internal class RevealTracker {
     val common = commonPrefix(old, newText)
     val rewrite = common < old.length && !rewriteArrives
     val duration = if (rewrite) rewriteNanos else revealNanos
-    if (common < old.length) {
+    var keep = 0
+    while (keep < tokens.size && tokens[keep].end <= common) keep++
+    val cut = tokens.getOrNull(keep)
+    // La correzione di un arrivo ancora in volo ne prende il posto e il tempo. Far uscire il suo layout
+    // lo mostrerebbe di colpo a piena opacità, oppure cancellerebbe l'uscita precedente a testo ancora vuoto.
+    val found = if (cut != null && cut.start > common && common < old.length && duration > 0L && exitNanos > 0L) {
+      flightInNew(old, newText, common, cut.start)
+    } else {
+      -1
+    }
+    val interrupted = if (found < 0 && cut != null && common < old.length && duration > 0L && exitNanos > 0L &&
+      (common until cut.start).all { old[it].isWhitespace() }
+    ) tokens.subList(keep, tokens.size).toList() else emptyList()
+    // Una revisione del testo già letto (il riconoscitore che cambia «Ciao» in «Ciaa») non tocca ciò che stava arrivando
+    // dopo: se nel testo nuovo c'è ancora, i suoi pezzi tengono il loro punto della curva. Prima uscivano dal disegno, e
+    // la parola quasi arrivata tornava a zero per tre o quattro fotogrammi (riesame del 12 dicembre 2026).
+    val flying = if (cut != null && interrupted.isEmpty() && common < old.length && duration > 0L && exitNanos > 0L) {
+      tokens.subList(keep, tokens.size).toList()
+    } else {
+      emptyList()
+    }
+    val carryFrom = if (flying.isEmpty()) -1 else if (found >= 0) found else afterSameWords(old, newText, common, cut!!.start)
+    if (common < old.length && interrupted.isEmpty()) {
       // Il testo vecchio dopo il prefisso: esce sfocandosi (fin dove si vedeva) o sparisce di colpo. Esce anche quando il
       // nuovo compare senza animazione (M7b): l'uscita la sceglie l'app.
       if (exitNanos > 0L) {
-        val visible = tokens.firstOrNull { it.start >= common && it.born == RevealPending }?.start ?: old.length
+        // Fino ai pezzi che proseguono nel testo nuovo. Se non ci sono più, esce anche quel che arrivava, come prima.
+        val visible = when {
+          cut == null -> old.length
+          carryFrom >= 0 -> cut.start
+          else -> tokens.firstOrNull { it.start >= common && it.born == RevealPending }?.start ?: old.length
+        }
         if (visible > common) {
           leavingFrom = common
           leavingTo = visible
+          leavingUntil = if (carryFrom >= 0) carryFrom else Int.MAX_VALUE
+          // Ciò che arrivava e non c'è più (una cancellazione) esce dalla sua opacità, non da quella piena.
+          fading.clear()
+          if (carryFrom < 0) for (token in flying) if (token.born != RevealPending && token.start < visible) fading += token
+          fadingAt = lastStamp
+          leavingMaskFrom = Int.MAX_VALUE
           leavingBorn = RevealPending
           leavingNanos = if (duration > 0L) minOf(exitNanos, maxOf(duration, FluidRewriteMillis * NanosPerMilli)) else exitNanos
           leavingStarted = true
@@ -1333,28 +1438,198 @@ internal class RevealTracker {
       }
     }
     // I pezzi prima del prefisso restano col loro tempo; uno tagliato tiene la testa.
-    var keep = 0
-    while (keep < tokens.size && tokens[keep].end <= common) keep++
-    if (keep < tokens.size) {
-      val cut = tokens[keep]
-      val head = if (cut.start < common) RevealToken(cut.start, common, cut.born, cut.durationNanos, cut.slot).also {
-        it.arrived = cut.arrived
-        it.ready = cut.ready
-      } else null
-      while (tokens.size > keep) tokens.removeAt(tokens.size - 1)
-      if (head != null) tokens += head
+    if (cut != null) {
+      tokens.subList(keep, tokens.size).clear()
+      if (cut.start < common) tokens += cut.part(cut.start, common)
     }
     if (duration > 0L) {
       // Una riscrittura sostituisce quel che c'era gia': tutta insieme. Un arrivo, un pezzo dopo l'altro.
-      val burst = if (rewrite) nextSlot++ else -1
-      eachPiece(newText, common) { start, end -> tokens += RevealToken(start, end, RevealPending, duration, if (rewrite) burst else nextSlot++) }
+      val time = interrupted.firstOrNull()?.durationNanos ?: duration
+      val burst = if (rewrite && time == rewriteNanos) nextSlot++ else null
+      var index = 0
+      var flown = 0
+      // Le parole nuove dopo il tratto che prosegue non riscrivono niente: arrivano come un arrivo, una dopo l'altra.
+      // Dove cominciano si conta in parole se la parola in arrivo è stata riscritta (può essere più corta: «mo bello»,
+      // ricontrollo T1), e nel ramo interrupted dopo il resto del testo vecchio ritrovato (una raffica, T2).
+      val appended = when {
+        interrupted.isNotEmpty() -> restAfter(old, newText, common, cut!!.end)
+        carryFrom < 0 -> Int.MAX_VALUE
+        found >= 0 -> carryFrom + old.length - cut!!.start
+        else -> wordsEnd(newText, carryFrom, wordRuns(old, cut!!.start, old.length))
+      }
+      val used = if (interrupted.isEmpty() && carryFrom < 0) null else HashSet<RevealToken>()
+      eachPiece(newText, common) { start, end ->
+        val heir = if (start >= appended) null else interrupted.getOrNull(index++)
+        var carried = heir?.part(start, end)
+        if (heir != null) used?.add(heir)
+        if (carried == null && carryFrom >= 0 && start >= carryFrom && start < appended) {
+          // Lo stesso posto nel testo vecchio, e il pezzo che lo copriva.
+          val at = start - carryFrom + cut!!.start
+          while (flown < flying.size && flying[flown].end <= at) flown++
+          val source = flying.getOrNull(flown)?.takeIf { it.start <= at }
+          carried = source?.part(start, end)
+          if (source != null) used?.add(source)
+        }
+        tokens += carried ?: if (start >= appended) {
+          RevealToken(start, end, RevealPending, revealNanos, nextSlot++)
+        } else {
+          RevealToken(start, end, RevealPending, time, burst ?: nextSlot++)
+        }
+      }
+      // La parte tolta di una parola in arrivo («mondo» → «mon», ricontrollo di d47cfa36) esce col testo vecchio dalla sua
+      // opacità, come una parola cancellata. Solo se al suo posto il testo nuovo non porta niente: altrimenti si
+      // leggerebbero due testi uno sopra l'altro, e lascia il posto alle parole nuove come prima.
+      if (used != null && exitNanos > 0L && newText.substring(minOf(appended, newText.length)).isBlank()) {
+        val from = if (interrupted.isNotEmpty()) interrupted else flying
+        val dropped = from.filter { it.born != RevealPending && it.born != RevealCommitted && it !in used }
+        if (dropped.isNotEmpty()) dropOut(dropped, cut!!.start, interrupted.isNotEmpty(), duration, exitNanos)
+      }
     }
     stableEnd = stableEndOf(newText)
+  }
+
+  /**
+   * I pezzi [dropped] in arrivo che il testo nuovo ha tolto: escono dalla loro opacità ([fading]); nel testo che esce,
+   * da [maskFrom] in poi si vedono solo loro (quelli che proseguono si disegnano già nel testo nuovo). Con il tratto
+   * ritrovato l'uscita è appena cominciata e si allunga fino a loro; nel ramo interrupted ne comincia una sua, se non ce
+   * n'è già una in corso.
+   */
+  private fun dropOut(dropped: List<RevealToken>, maskFrom: Int, interrupted: Boolean, duration: Long, exitNanos: Long) {
+    if (!interrupted) {
+      if (!leavingStarted) return
+      fading += dropped
+      leavingTo = maxOf(leavingTo, dropped.maxOf { it.end })
+      leavingMaskFrom = maskFrom
+      return
+    }
+    if (leaving) return
+    leavingFrom = maskFrom
+    leavingTo = dropped.maxOf { it.end }
+    leavingUntil = maskFrom
+    leavingMaskFrom = maskFrom
+    fading.clear()
+    fading += dropped
+    fadingAt = lastStamp
+    leavingBorn = RevealPending
+    leavingNanos = minOf(exitNanos, maxOf(duration, FluidRewriteMillis * NanosPerMilli))
+    leavingStarted = true
   }
 
   private fun clearLeaving() {
     leavingBorn = RevealCommitted
     leavingStarted = false
+    fading.clear()
+    leavingMaskFrom = Int.MAX_VALUE
+  }
+
+  /**
+   * Dove ricomincia nel testo nuovo ciò che arrivava da [flight] in poi nel vecchio, dopo il prefisso comune [common]; −1 se
+   * non c'è più intero. Il tratto si cerca col carattere che lo precede (di solito lo spazio) e vale solo se fra il prefisso
+   * e lui ci sono tante parole quante nel testo vecchio: «Ciaa mondo mondo» tiene il primo «mondo», «Ciaa a casa» non
+   * prende la «a» di «casa», «Ciao, mondo» ritrova «mondo» dopo la virgola (ricontrollo R1–R3).
+   */
+  private fun flightInNew(old: String, newText: String, common: Int, flight: Int): Int {
+    val from = if (flight > common) flight - 1 else flight
+    val needle = old.substring(from)
+    val gaps = spaceRuns(old, common, from)
+    var at = newText.indexOf(needle, common)
+    while (at >= 0) {
+      if (spaceRuns(newText, common, at) == gaps) return at + (flight - from)
+      at = newText.indexOf(needle, at + 1)
+    }
+    return -1
+  }
+
+  /**
+   * Se il tratto in arrivo non c'è più intero ma davanti a lui la revisione ha lo stesso numero di parole, il suo posto nel
+   * testo nuovo: la parola in arrivo riscritta («mondo» → «monde») ne eredita il tempo, come una correzione in volo
+   * (ricontrollo R4). −1 altrimenti.
+   */
+  private fun afterSameWords(old: String, newText: String, common: Int, flight: Int): Int {
+    val gaps = spaceRuns(old, common, flight)
+    if (gaps == 0) return -1
+    var runs = 0
+    var inside = false
+    for (i in common until newText.length) {
+      val space = newText[i].isWhitespace()
+      if (space && !inside) runs++
+      if (!space && runs == gaps) return i
+      inside = space
+    }
+    return -1
+  }
+
+  /** La fine della [count]-esima parola di [value] da [from]. */
+  private fun wordsEnd(value: String, from: Int, count: Int): Int {
+    var i = from
+    var n = 0
+    while (i < value.length && n < count) {
+      while (i < value.length && value[i].isWhitespace()) i++
+      if (i >= value.length) break
+      while (i < value.length && !value[i].isWhitespace()) i++
+      n++
+    }
+    return i
+  }
+
+  /** Quante parole ci sono in [from, to) di [value]. */
+  private fun wordRuns(value: String, from: Int, to: Int): Int {
+    var n = 0
+    var inside = false
+    for (i in from until to) {
+      val ink = !value[i].isWhitespace()
+      if (ink && !inside) n++
+      inside = ink
+    }
+    return n
+  }
+
+  /** Ramo interrupted: dove finisce nel testo nuovo il resto del vecchio dopo il pezzo corretto [after]; MAX se non c'è. */
+  private fun restAfter(old: String, newText: String, common: Int, after: Int): Int {
+    if (after >= old.length) return Int.MAX_VALUE
+    val needle = old.substring(after)
+    val gaps = spaceRuns(old, common, after)
+    var at = newText.indexOf(needle, common)
+    while (at >= 0) {
+      if (spaceRuns(newText, common, at) == gaps) return at + needle.length
+      at = newText.indexOf(needle, at + 1)
+    }
+    return Int.MAX_VALUE
+  }
+
+  /** Quanti tratti di spazio ci sono in [from, to) di [value]. */
+  private fun spaceRuns(value: String, from: Int, to: Int): Int {
+    var runs = 0
+    var inside = false
+    for (i in from until to) {
+      val space = value[i].isWhitespace()
+      if (space && !inside) runs++
+      inside = space
+    }
+    return runs
+  }
+
+  /** La cella di disegno copre una sola riga. Anche una parola senza spazi può occuparne diverse. */
+  fun splitWrappedRuns(layout: TextLayoutResult) {
+    if (unit == FluidTextArrivalUnit.Character || tokens.isEmpty() || layout.lineCount < 2) return
+    var split: ArrayList<RevealToken>? = null
+    for (i in tokens.indices) {
+      val token = tokens[i]
+      var start = token.start
+      var line = layout.lineOfOffset(start)
+      while (line < layout.lineCount - 1) {
+        val end = layout.getLineEnd(line++)
+        if (end <= start || end >= token.end) break
+        if (split == null) split = ArrayList(tokens.subList(0, i))
+        split.add(token.part(start, end))
+        start = end
+      }
+      split?.add(if (start == token.start) token else token.part(start, token.end))
+    }
+    if (split != null) {
+      tokens.clear()
+      tokens.addAll(split)
+    }
   }
 
   /** Fin dove il testo è sicuro della sua riga: fino all'ultima occasione di andare a capo, se sta ancora arrivando. */
@@ -1391,15 +1666,23 @@ internal class RevealTracker {
    * in ordine, a distanze uguali ([staggerNanos] al più, più strette se serve per stare nel ritardo massimo). Con [layout]
    * e le righe, le parole della stessa riga nascono insieme.
    */
-  fun stamp(now: Long, layout: TextLayoutResult? = null) {
+  fun stamp(now: Long, layout: TextLayoutResult? = null, frame: Long = now, scale: Float = 1f) {
+    emit(now, layout, frame, scale)
+    // Il vecchio resta visibile finché può partire la prima cella che lo sostituisce, anche con una parola
+    // ancora aperta. Per una cancellazione o un arrivo Whole l'uscita parte subito.
+    if (leavingBorn == RevealPending) {
+      leavingBorn = tokens.firstOrNull { it.start >= leavingFrom && it.start < leavingUntil }?.born ?: now
+    }
+  }
+
+  private fun emit(now: Long, layout: TextLayoutResult?, frame: Long, scale: Float) {
     val previousFrame = lastStamp
     lastStamp = now
-    if (leavingBorn == RevealPending) leavingBorn = now
     var first = -1
     for (index in tokens.indices) {
       val token = tokens[index]
       if (token.born != RevealPending) continue
-      if (token.arrived == RevealPending) token.arrived = now
+      if (token.arrived == RevealPending) token.arrived = frame
       if (first < 0) first = index
     }
     if (first < 0) return
@@ -1415,10 +1698,13 @@ internal class RevealTracker {
       }
       val held = open && token.end > stableEnd
       val due = token.arrived + lagNanos + if (held) FluidTextMotion.TailHoldMillis * NanosPerMilli else 0L
-      if (due > now) break
+      if (due > frame) break
       // Pronto da quando poteva esserlo, ma non prima del fotogramma scorso: una parola trattenuta che si libera adesso
       // (è arrivato il resto) non nasce nel passato, a metà del suo arrivo.
-      if (token.ready == RevealPending) token.ready = if (previousFrame == Long.MIN_VALUE) due else maxOf(due, previousFrame)
+      if (token.ready == RevealPending) {
+        // Il ritardo esplicito e l'attesa della parola usano il tempo trascorso, la curva il tempo del moto.
+        token.ready = maxOf(previousFrame, now - ((frame - due) / scale.toDouble()).toLong())
+      }
       val ready = token.ready
       val key = when {
         unit == FluidTextArrivalUnit.Line && layout != null -> layout.lineOfOffset(token.start)
@@ -1504,11 +1790,37 @@ private fun commonPrefix(a: String, b: String): Int {
 private class RevealClock {
   val now = mutableLongStateOf(0L)
   val active = mutableStateOf(false)
+  private var lastFrame = Long.MIN_VALUE
+
+  /** Uno stallo non consuma l'arrivo. A cadenza regolare e scala uno passa il tempo esatto del fotogramma. */
+  fun advance(frame: Long, scale: Float): Long {
+    val previous = lastFrame
+    lastFrame = frame
+    if (previous == Long.MIN_VALUE) return frame
+    val step = (frame - previous).coerceIn(0L, FluidSteadyMaxStepNanos)
+    return now.longValue + (step / scale.toDouble()).toLong()
+  }
 }
 
 /** Il layout arriva in fase di layout, il disegno lo legge dopo: un contenitore, non uno stato. */
 private class LayoutHolder {
+  private var measured: CompletableDeferred<Unit>? = null
   var result: TextLayoutResult? = null
+    set(value) {
+      field = value
+      val waiting = measured
+      measured = null
+      waiting?.complete(Unit)
+    }
+
+  /** Prima della misura non chiede fotogrammi. Il layout rimasto dal testo precedente non basta. */
+  suspend fun awaitText(text: String) {
+    while (result?.layoutInput?.text?.text != text) {
+      val next = CompletableDeferred<Unit>()
+      measured = next
+      next.await()
+    }
+  }
 
   /** Il layout del testo vecchio che esce, finché esce. */
   var leaving: TextLayoutResult? = null

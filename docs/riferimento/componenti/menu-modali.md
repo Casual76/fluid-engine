@@ -565,10 +565,10 @@ FluidGlassModalPortal(item = scelto, onDismissRequest = { scelto = null }, paneT
 - **Tutto passa dalla finestra di Fluid-physics** (dalla 3.0, fase 7): anche il pop-up senza ancora (cresce da un seme
   al centro) e quello accanto a una riga. Niente layer scalato sul vetro. Senza fondale resta il ripiego opaco
   (`surfaceContainerHigh`).
-- **Il contenuto viaggia con la sagoma, non compare dentro di lei** (il pop-up con `origin` o al centro): trasla col
-  centro corrente, si scala uniformemente fino a 0,90 e si materializza dal 45% al 90% del viaggio; la scritta della riga
-  d'origine (la sua immagine registrata) parte da dov'era e svanisce entro metà viaggio. In chiusura il testo se ne va
-  **per primo** (dal 94% al 62%) e il vetro rientra vuoto. Dalla sorgente il contenuto passa invece dalla lente.
+- **Il contenuto viaggia con la sagoma.** In un `Popover` il percorso MORPH (F8.140) segue il centro del
+  pannello, ridimensiona il contenuto uniformemente e lo ritaglia sulla sagoma in movimento. Il contenuto
+  si mette a fuoco mentre arriva e in chiusura scompare per primo. La finestra dal 45% al 90% del viaggio
+  riguarda il percorso senza MORPH, per esempio `Expand` con contenuto e fondale, senza sorgente.
 - **Il contenuto non scorre da solo** (a parte `FullScreen`): in un pop-up o in un foglio un corpo più alto del
   pannello viene tagliato. È il mestiere di `FluidSheetScaffold`.
 
@@ -582,7 +582,27 @@ FluidGlassModalPortal(item = scelto, onDismissRequest = { scelto = null }, paneT
 | `Expand` | come `Popover` con origine, ma a capsula (il raggio d'inizio è metà dell'altezza dell'ancora) e con la larghezza di un menu (210–300 dp). Senza azioni (e dal portale non ce ne sono) presenta il `content` | per i tasti che «diventano» un pannello |
 | `ContextMenu` | cresce **accanto** all'ancora (mai sopra: la riga sollevata sta lì), senza tinta | come `Expand`. Dal portale è raro: i menu veri passano da `rememberFluidContextMenu` |
 
-Arrivo e uscita del pop-up con origine o al centro (valori da `FluidMotion`): il `Popover`/`Expand` con origine fa una
+**Il popover che parte dall'origine geometrica.** Con `Popover`, un fondale, un rettangolo restituito da
+`origin` all'apertura e nessuna sorgente risolta, testo e immagini condividono una dissolvenza di 180 ms che
+parte insieme al pannello. Decide il percorso effettivo e non l'overload: vale per il portale corto, per
+quello lungo senza `source` (modalità `Parallel` di serie) e per una `source` dichiarata che non si risolve,
+che fanno tutti lo stesso viaggio dall'origine. La visibilità resta limitata dalla curva della sagoma. Il
+testo inizia quindi a vedersi alla stessa posa, poi continua ad apparire anche quando la molla ha già
+superato il tratto più rapido. L'apertura della sagoma dura circa 250 ms, la chiusura circa 200 ms.
+L'inversione riparte dall'opacità raggiunta. Una riapertura durante la chiusura riparte dal valore disegnato,
+cioè il minimo con la rampa della sagoma, nel tempo che le manca (180 ms × (1 − opacità)), con la seconda metà
+della stessa smoothstep: sale già al primo fotogramma alla pendenza del picco d'apertura e rallenta fino a
+fermarsi. Il suo tempo avanza solo quando la sagoma lascia vedere il contenuto, quindi il disegno non risale
+mai di colpo in nessun istante della chiusura, finché il popover non risulta chiuso: al più 36/255 per
+fotogramma a 60 Hz e 20/255 a 120 Hz, sotto il picco dell'apertura normale (48 e 33). Dopo, la riapertura è
+un'apertura normale e sale come lei, fino al suo picco. Se il disegno è già vuoto, dopo una chiusura lunga, la riapertura
+rifà la rampa d'apertura intera. Lo spostamento dell'ancora durante la corsa lascia proseguire il moto.
+
+Il movimento ridotto conserva la sola dissolvenza della presenza. Un pannello ripristinato si ritrova già
+aperto. Senza rettangolo, senza fondale o con una sorgente risolta, che guida il contenuto dalla lente,
+resta la curva precedente. Prove in `PopoverOriginInkTest` e `PopoverOriginTimingTest`.
+
+Nel percorso senza MORPH (valori da `FluidMotion`), `Expand` con origine geometrica e fondale fa una
 **rincorsa** di 130 ms in ease-in fino al 92% del viaggio, poi due molle sottosmorzate di assestamento (X 0,55/300, Y
 0,62/300: «due molle diverse danno lo squash, due uguali un pallone»); senza origine solo le molle (X 0,62/260, Y
 0,74/260). La dissolvenza d'entrata è 110 ms (arriva ben prima della geometria, così il contenuto è già leggibile). In
@@ -1362,7 +1382,7 @@ nei loro file: **non sono API**. Quello che un'app può leggere:
 | `FluidMotion.PopoverFadeInMillis` / `PopoverFadeOutMillis` / `PopoverWindowFadeOutMillis` | 110 / 240 / 280 ms |
 | `FluidMotion.PopoverWindowRunUp`, `PopoverWindowRunUpEnd` | 130 ms ease-in, fino al 92% del viaggio |
 | `FluidMotion.PopoverWindowSettleX` / `PopoverWindowSettleY` | molle (0,55, 300) / (0,62, 300) |
-| `FluidMotion.PopoverOpenX` / `PopoverOpenY` | molle (0,62, 260) / (0,74, 260), per il pop-up senza origine e per il foglio che sale |
+| `FluidMotion.PopoverOpenX` / `PopoverOpenY` | molle (0,62, 260) / (0,74, 260), per il percorso senza MORPH né origine e per il foglio che sale |
 | `FluidMotion.PopoverWindowExit` / `PopoverExit` | critiche, 620 / 420 |
 | `FluidMotion.SheetSettle` | il foglio trascinato che torna: (0,9, 500) |
 | `FluidMotion.MenuButtonGatherEnd`, `MenuButtonFirstRise` | dove finisce la raccolta della sorgente e comincia la risalita, sulla strada del viaggio: i tre tempi del menu, che popover, avviso e conferma riusano ([menu-liquidi.md](menu-liquidi.md)) |

@@ -52,6 +52,28 @@
       "filesLiveBytes": 209715200,
       "fileRetentionDays": 30
     },
+    "fila": {
+      "actMaxBytes": 262144,
+      "writeBodyMaxBytes": 524288,
+      "maxAdmins": 10,
+      "maxActs": 500,
+      "pageActs": 50,
+      "pageBytes": 1048576,
+      "opRetentionDays": 7,
+      "packetsRetentionDays": 30,
+      "epochChangesKept": 20,
+      "closedRetentionDays": 30,
+      "inactiveRetentionDays": 365,
+      "tombstoneRetentionDays": 396,
+      "groupPerDay": 200,
+      "accountGroupPerDay": 50,
+      "accountPerMinute": 10,
+      "maxPacketsPerAct": 200,
+      "packetMinBytes": 8,
+      "pruneBatchActs": 20,
+      "localCounterRetentionDays": 2,
+      "minuteCounterRetentionDays": 1
+    },
     "spaces": {
       "recordMaxBytes": 65536,
       "perSpaceBytes": 5242880,
@@ -1235,6 +1257,45 @@
       "perMinute": [
         60,
         "device"
+      ],
+      "perDay": null,
+      "idempotent": false,
+      "scope": null
+    },
+    {
+      "method": "POST",
+      "path": "/v1/people/fila",
+      "auth": "session",
+      "recovery": false,
+      "strong": false,
+      "whileDeleting": false,
+      "perMinute": null,
+      "perDay": null,
+      "idempotent": false,
+      "scope": null
+    },
+    {
+      "method": "POST",
+      "path": "/v1/people/fila/atto",
+      "auth": "session",
+      "recovery": false,
+      "strong": false,
+      "whileDeleting": false,
+      "perMinute": null,
+      "perDay": null,
+      "idempotent": false,
+      "scope": null
+    },
+    {
+      "method": "POST",
+      "path": "/v1/people/fila/leggi",
+      "auth": "session",
+      "recovery": false,
+      "strong": false,
+      "whileDeleting": false,
+      "perMinute": [
+        120,
+        "account"
       ],
       "perDay": null,
       "idempotent": false,

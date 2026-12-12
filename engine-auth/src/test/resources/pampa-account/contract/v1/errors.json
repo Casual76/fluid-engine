@@ -31,9 +31,25 @@
     "status": 403,
     "message": "Le persone sono sospese per questo account. Scrivi a supporto@pampa-apps.com."
   },
+  "not_admin": {
+    "status": 403,
+    "message": "Non sei amministratore di questo gruppo."
+  },
+  "protected": {
+    "status": 403,
+    "message": "Questa azione è riservata a chi ha la protezione del gruppo."
+  },
   "not_found": {
     "status": 404,
     "message": "Non trovato."
+  },
+  "exists": {
+    "status": 409,
+    "message": "Questa fila esiste già."
+  },
+  "op_reused": {
+    "status": 409,
+    "message": "Questo identificativo di operazione è già stato usato con un contenuto diverso."
   },
   "conflict": {
     "status": 409,
@@ -42,6 +58,10 @@
   "gone": {
     "status": 410,
     "message": "Questa persona ha lasciato Pampa."
+  },
+  "deleted": {
+    "status": 410,
+    "message": "Questa fila del gruppo è stata cancellata."
   },
   "google_in_use": {
     "status": 409,

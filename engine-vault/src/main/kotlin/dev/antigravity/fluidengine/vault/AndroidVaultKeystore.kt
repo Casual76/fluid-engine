@@ -38,11 +38,18 @@ import javax.crypto.spec.GCMParameterSpec
  * - **Le autenticazioni.** `UserNotAuthenticatedException`, o un `KeyStoreException` «utente non autenticato» dentro
  *   `doFinal`, diventano [VaultException.NeedsAuthentication].
  *
- * [context] serve solo a leggere il blocco schermo (per il motivo di un'invalidazione e per [isDeviceSecure]); senza,
- * il motivo è sempre «impronte cambiate» e il telefono si considera protetto.
+ * [context] serve solo a leggere il blocco schermo (per il motivo di un'invalidazione e per [isDeviceSecure]) e, dalla
+ * R38 (K-08), se il telefono è già stato sbloccato dopo l'accensione ([FluidKeystoreKey] non crea chiavi prima); senza,
+ * il motivo è sempre «impronte cambiate» e il telefono si considera protetto e sbloccato.
  */
 class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   private val keyguard: KeyguardManager? = context?.applicationContext?.getSystemService(KeyguardManager::class.java)
+
+  /** R38 · K-08 E1 · Il primo sblocco dopo l'accensione, se c'è un [context] ([FluidKeystoreKey] lo guarda). */
+  private val userUnlocked: (() -> Boolean)? = context?.let { userUnlockedProbe(it.applicationContext ?: it) }
+
+  /** R38 · K-08 E1 · Vero se il telefono è già stato sbloccato dall'accensione; vero anche senza [context]. */
+  internal val isUserUnlocked: Boolean get() = userUnlocked?.invoke() ?: true
 
   private val store: KeyStore by lazy { KeyStore.getInstance(Provider).apply { load(null) } }
 

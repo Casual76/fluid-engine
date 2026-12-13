@@ -58,6 +58,12 @@ comunque cancellarle). Un errore passeggero (il Keystore che non risponde, il di
 I file cifrati restano disponibili per un nuovo avvio se il Keystore si riprende. Gli altri errori di lettura
 continuano a seguire il normale percorso di attesa.
 
+**Prima del primo sblocco dopo l'accensione** (R38 · K-08) la cassaforte risponde `VaultException.UserLocked`, che
+non è un guasto del Keystore: non si conta fra gli otto, e il blocco **non ripiega mai su «spento»** per questo. L'app
+resta coperta (`FluidAppLockState.Loading`) quanto serve, rileggendo ogni secondo; dopo lo sblocco le impostazioni
+arrivano entro un secondo e, se il blocco è acceso, si chiede l'impronta o il PIN come sempre. Vedi
+[vault.md](vault.md), «Direct Boot: cosa sì e cosa no».
+
 ## `FluidAppLockHost`: la schermata di blocco
 
 - **Vetro dell'engine**: un pannello di vetro (`GlassRole.Modal`, la tinta e l'ottica dei pannelli) sopra uno sfondo
@@ -145,6 +151,10 @@ riserva con la frase pronta se l'impronta è cambiata), e il contenuto si richiu
   una volta, quella non usata, quella scaduta, la cassaforte richiusa, il PIN come impronta con l'attesa di iPhone, le
   parole dei tempi); `FluidAppLockR2Test` (il PIN dopo un riavvio e con l'ora spostata, il PBKDF2 fuori dal filo di chi
   chiama, le impostazioni illeggibili per un momento e col Keystore azzerato).
+- `engine-security/src/testDebug` (Robolectric): `R38K08AppLockLockedTest` (R38 · K-08), il telefono acceso e non
+  ancora sbloccato per dieci minuti (`ShadowUserManager`, contati almeno otto tentativi): l'app resta coperta, nessun
+  ripiego su «spento» nemmeno col blocco spento, e dopo lo sblocco il blocco è chiuso, il PIN sbagliato non apre e
+  quello giusto sì.
 - `sample/src/testDebug/.../novita/F8p23LockR2Test.kt` (Robolectric): Tab e D-pad sotto il blocco, il blocco schermo
   messo mentre l'app è bloccata, il sensore bloccato, la riga che dice i salvataggi rifiutati, rilegge il blocco schermo
   e chiede chi sei prima di spegnere o di cambiare il PIN, il dialogo della cassaforte sul thread principale.

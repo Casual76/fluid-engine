@@ -579,6 +579,66 @@ Per un'app con un suo store basta mappare. La traduzione fra quello che mostra u
 = «Scuro» + nero, `DYNAMIC` senza supporto = marchio) e' **in** `FluidAppearance`, descritta in
 [impostazioni.md](impostazioni.md): non riscriverla.
 
+## Direct Boot: cosa sì e cosa no
+
+Un componente che parte **prima del primo sblocco dopo l'accensione** (una tastiera marcata `directBootAware`, R38 ·
+K-08, la domanda di Fluid Keyboard) vede solo la **memoria protetta dal dispositivo** (DE,
+`createDeviceProtectedStorageContext()`). La memoria normale dell'app (CE: `filesDir`, `noBackupFilesDir`, `cacheDir`,
+le `SharedPreferences`, i DataStore e i database di un `Context` normale) non c'è ancora: `getSharedPreferences` lancia
+`IllegalStateException`, un file che c'è sembra mancare (`exists()` falso), le scritture falliscono. Lo si sa con
+`UserManager.isUserUnlocked()`.
+
+**Una trappola per tutti:** quasi ogni API dell'engine prende un `Context` e usa il suo `applicationContext`, che è
+l'`Application`, cioè la memoria normale anche se si è passato un contesto DE. Passare un contesto DE non sposta niente:
+servono le API che lo dicono (`FluidLab.create(…, deviceProtected = true)`).
+
+Per la tastiera **minima** (lettere e numeri, senza apprendimento, senza Aria, senza appunti):
+
+| modulo / API | verdetto | perché, in una riga |
+|---|---|---|
+| **`engine-foundation`** | | |
+| `EngineSettings`, `ThemeMode`, `AccentMode`, `EngineHapticsStrength` | **sicuro** | classi pure, niente memoria |
+| `FluidLanguage.of(context)`, `FluidFormat`, `FluidDates`, `FluidUnits` | **sicuro** | risorse e ICU di sistema |
+| `FluidFirstUseMemory.inMemory()` | **sicuro** | in memoria |
+| `FluidLab.create(context, esperimenti, deviceProtected = true)` (R38) | **sicuro** | le scelte nelle preferenze della memoria protetta dell'app |
+| `FluidLab.create(context, esperimenti)` (di serie) | **non sicuro** | `getSharedPreferences` della memoria normale: `IllegalStateException` |
+| **`engine-ui`** | | |
+| `FluidTheme` (con `EngineSettings` passate dall'app) | **sicuro con accorgimenti** | non legge niente; le impostazioni le legge l'app dalla memoria protetta (non `EngineSettingsStore`, che sta nella memoria normale) |
+| `FluidGlassResources`, `GlassStartup`, `ObserveGlassWindow` | **sicuro** (R38) | il segno dell'OOM sta nella memoria protetta: né la prima lettura né la scrittura toccano la memoria normale |
+| `InitializationProvider` (App Startup) | **sicuro con accorgimenti** | non marcarlo `directBootAware`: `FluidGlassResources` nasce al primo uso; gli altri inizializzatori AndroidX vanno visti nel manifest unito dell'app |
+| vibrazioni (`fluidHapticsFor`), `FluidArrivingText`, `FluidTextMotion`, font Inter, shader del vetro | **sicuro** | servizi di sistema, Compose, costanti, risorse dell'APK, stringhe AGSL |
+| `FluidShareFileProvider`, `FluidShareFiles`, `FluidPdf`, stampa | **non sicuro** | la cache della memoria normale |
+| `FluidShareTargets` (foglio di condivisione), `FluidFirstFrameHints` | **non sicuro** | `getSharedPreferences` della memoria normale |
+| **`engine-ai-ui`** | | |
+| la Perla (`AriaPearl`), `FluidAssistantHalo`, `FluidHaloField`, `FluidAssistantFieldGlow` | **sicuro** | solo disegno; il modulo però porta nell'APK anche `engine-ai` e `engine-vault` |
+| pagine delle impostazioni e della memoria dell'IA, `FluidAiKeySetup` | **non sicuro** | DataStore e Keystore dell'app |
+| **`engine-ai-bridge`** | | |
+| `AiAssistClient`, `AiToolClient` (crearli) | **sicuro** | niente memoria al costruttore |
+| `AiAssistClient.check()`, `ask()`, `start()` | **sicuro con accorgimenti** | da bloccato PampAI non si vede: un esito «non c'è» o un errore, non un crash; va gestito |
+| allegati e dettatura (`AiAssistAttachments`, `AiAssistDictationAudio`) | **non sicuro** | file nella memoria normale |
+| **`engine-vault`** | | |
+| `FluidVault.get(context)`, `vault.section()` | **sicuro** (solo crearli) | nessun accesso al disco: la cartella si chiede al primo uso (R38) |
+| valori, file, DataStore, `seal`/`open`, `unlock`, `reset` | **non disponibile, senza danni** (R38) | `VaultException.UserLocked` prima di guardare la scheda: nessuna chiave creata o tolta, dopo lo sblocco i dati ci sono |
+| `VaultAccess.Biometric` | **non disponibile** (per scelta) | serve un dialogo |
+| `FluidKeystoreKey.android(alias, context)` | **non disponibile, senza danni** (R38) | `seal` e `open` danno `UserLocked` senza chiedere niente al Keystore |
+| `FluidKeystoreKey(alias, keystore)` senza `Context` (anche `KeystoreCipher` di `engine-ai`) | **da non usare** | non sa se il telefono è bloccato: come risponda il Keystore a quell'ora non è verificato |
+
+Quello che fa l'app (l'engine non lo può fare per lei):
+
+1. `directBootAware="true"` **solo sul servizio** (e su una sua pagina leggera, se serve), mai sull'`<application>` né
+   sull'`InitializationProvider`.
+2. Le impostazioni che servono a disegnare i tasti (tema, lingua, aptica) in una copia nelle preferenze della memoria
+   protetta; `EngineSettings` si costruisce da lì.
+3. Un controllo solo all'ingresso, `UserManager.isUserUnlocked()`: da falso, «modo minimo» (niente cassaforte, niente
+   Laboratorio della memoria normale, niente foglio di condivisione, niente file).
+4. Dopo lo sblocco (`ACTION_USER_UNLOCKED`) riaccendere quello che si era spento.
+5. Provarlo sul telefono vero: riavviato e **mai sbloccato**. Il Keystore a quell'ora, gli inizializzatori AndroidX del
+   manifest unito e PampAI che non si vede non si provano sul computer.
+
+Le prove: `R38K08GlassSignalsTest` (`engine-ui`, la prima lettura e la scrittura del segno senza toccare la memoria
+normale), `R38K08LabTest` (`engine-foundation`), `R38K08VaultLockedTest` (`engine-vault`). La cassaforte da bloccata:
+[vault.md](../moduli/vault.md), «Direct Boot: cosa sì e cosa no».
+
 ## Le superfici e i pezzi di contenuto (`FluidComponents.kt`)
 
 **Cos'e'.** Il file non «ridefinisce componenti Material»: l'unico modo in cui il tema ridefinisce Material e' passare

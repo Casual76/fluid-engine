@@ -42,6 +42,9 @@ dependencies {
   // Qui la logica sulla JVM, con MemoryVaultKeystore. La strada vera (AndroidVaultKeystore, il Keystore di Android con un
   // fornitore «AndroidKeyStore» finto, e la compatibilita' con le chiavi di engine-ai) gira su Robolectric nei test della
   // galleria (sample/src/testDebug/.../novita/F8p23*Test.kt), come gli altri test che hanno bisogno di Android.
+  // R38 · K-08 · Robolectric solo per le prove del telefono acceso e non ancora sbloccato (ShadowUserManager), in
+  // src/testDebug come in engine-ui. Mai in un'app.
+  testDebugImplementation "org.robolectric:robolectric:${engine.robolectric}"
 
   // F8.32 · Solo per :engine-vault:connectedDebugAndroidTest, mai in un'app.
   androidTestImplementation 'androidx.test:runner:1.7.0'

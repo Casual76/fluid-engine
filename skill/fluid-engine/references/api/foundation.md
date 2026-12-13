@@ -537,7 +537,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val DefaultFileName: String` — Il file delle `SharedPreferences` di [create], a parte da quelli dell'app.
     - `const val RemoteFlagPrefix: String` — F8.92 · Il prefisso dei flag remoti delle funzioni: `experiment.<key>.off` e `experiment.<key>.hidden` nei `flags` del manifest (anche negli `overrides` di un'app).
     - `fun isValidKey(key: String): Boolean` — Vero se [key] è un nome di funzione valido.
-    - `fun create(context: Context, experiments: List<FluidExperiment>, fileName: String = DefaultFileName): FluidLab` — Il Laboratorio con la memoria nelle `SharedPreferences` dell'app (il file [fileName], escluso dal backup solo se l'app lo esclude). La lettura del file avviene qui, una volta: crealo nell'`Application` o al primo uso.
+    - `fun create(context: Context, experiments: List<FluidExperiment>, fileName: String = DefaultFileName, deviceProtected: Boolean = false): FluidLab` — Il Laboratorio con la memoria nelle `SharedPreferences` dell'app (il file [fileName], escluso dal backup solo se l'app lo esclude). La lettura del file avviene qui, una volta: crealo nell'`Application` o al primo uso.
+    - `fun create(context: Context, experiments: List<FluidExperiment>, fileName: String = DefaultFileName): FluidLab` — **DEPRECATO: La firma di prima della R38 (K-08), per i binari già compilati: usa create con deviceProtected** — La firma di prima della R38, per i binari già compilati: è [create] nella memoria normale dell'app.
 
 ## `engine-foundation/foundation/live/FluidLiveUpdate.kt`
 

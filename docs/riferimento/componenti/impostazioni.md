@@ -783,7 +783,10 @@ if (lab.isEnabled(NuovoEditor)) { … }                                    // un
   uguale al valore di serie non resta scritta. `FluidLabStore.preferences(prefs)` va bene anche sulle preferenze
   dell'app: le scelte stanno sotto `fluid-lab.<nome>` e le altre chiavi non si leggono e non si toccano, nemmeno da
   «Ripristina tutto» (R3: prima la nascita del Laboratorio toglieva ogni booleano dell'app e il ripristino svuotava il
-  file). `FluidLabStore.inMemory()` per le prove.
+  file). `FluidLabStore.inMemory()` per le prove. Con `deviceProtected = true` (R38 · K-08) il file sta nella memoria
+  protetta dell'app e si legge anche prima del primo sblocco dopo l'accensione (una tastiera in Direct Boot); di serie
+  resta la memoria normale, che a quell'ora non c'è (`IllegalStateException`). Le scelte non passano da sole da una
+  memoria all'altra: [tema](tema.md), «Direct Boot: cosa sì e cosa no».
 - `lab.state` (`FluidLabState`, un valore intero sostituito a ogni cambio: la regola di F7.21) dice la scelta di ogni
   funzione e quelle che aspettano il riavvio; `lab.enabledExperiments()` serve a una segnalazione.
 

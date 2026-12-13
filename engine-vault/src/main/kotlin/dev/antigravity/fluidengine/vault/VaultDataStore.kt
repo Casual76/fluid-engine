@@ -48,6 +48,10 @@ import okio.Path.Companion.toOkioPath
  * Un file che non si decifra (toccato, o di un'altra chiave) diventa `CorruptionException`: con [corruptionHandler] si
  * riparte dal valore che dà lui.
  *
+ * **Prima del primo sblocco** dopo l'accensione (R38 · K-08) la prima lettura o scrittura dà
+ * [VaultException.UserLocked] e non legge niente: un file che sembra mancare darebbe il valore di serie, e la prima
+ * scrittura dopo lo sblocco lo metterebbe al posto dei dati veri. Il DataStore resta buono e dopo lo sblocco li legge.
+ *
  * @throws IllegalStateException se il ripristino è ancora in corso.
  */
 fun <T> VaultSection.dataStore(
@@ -65,7 +69,9 @@ fun <T> VaultSection.dataStore(
       corruptionHandler = corruptionHandler,
       migrations = migrations,
       scope = storeScope,
-      produceFile = { target },
+      // R38 · K-08 E1 · Prima del file: prima del primo sblocco «non c'è» vorrebbe dire «vuoto». DataStore lo chiede alla
+      // prima lettura e, se lancia, lo richiede alla successiva.
+      produceFile = { requireDataDir(target); target },
     )
   }
 }
@@ -87,7 +93,7 @@ fun VaultSection.preferencesDataStore(
       storage = OkioStorage(
         fileSystem = FileSystem.SYSTEM,
         serializer = EncryptedOkioSerializer(this, PreferencesSerializer, "$fileName.preferences_pb"),
-        producePath = { target.toOkioPath() },
+        producePath = { requireDataDir(target); target.toOkioPath() },
       ),
       corruptionHandler = corruptionHandler,
       migrations = migrations,

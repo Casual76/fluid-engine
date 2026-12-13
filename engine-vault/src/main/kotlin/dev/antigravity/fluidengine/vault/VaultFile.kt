@@ -56,7 +56,10 @@ class VaultFile internal constructor(
   /** Dove sta il file cifrato sul disco (fuori dal backup). */
   val file: File get() = File(File(section.dir, "files"), "$name.fvs")
 
-  /** Vero se il file c'è. */
+  /**
+   * Vero se il file c'è. Prima del primo sblocco dopo l'accensione (R38 · K-08) è sempre falso, come per ogni file
+   * della memoria dell'app: [read] e [write] invece lo dicono ([VaultException.UserLocked]).
+   */
   val exists: Boolean get() = file.exists()
 
   /** Scrive [bytes] nel file, al posto di quello che c'era. */
@@ -198,8 +201,14 @@ class VaultFile internal constructor(
     }
   }
 
-  /** Toglie il file. Un canale o un descrittore già aperti leggono ancora il file di prima finché non si chiudono. */
+  /**
+   * Toglie il file. Un canale o un descrittore già aperti leggono ancora il file di prima finché non si chiudono.
+   *
+   * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): il file non si vede, e
+   *   non toglierlo in silenzio farebbe credere il contrario.
+   */
   suspend fun delete() {
+    section.requireUserUnlocked()
     file.delete()
   }
 

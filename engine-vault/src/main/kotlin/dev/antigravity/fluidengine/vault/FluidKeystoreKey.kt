@@ -15,6 +15,11 @@ import android.content.Context
  * si usa com'è: i suoi parametri non si cambiano.
  *
  * **Fuori dal thread principale**: [seal] e [open] parlano col Keystore e sono bloccanti.
+ *
+ * **Prima del primo sblocco** dopo l'accensione (Direct Boot, R38 · K-08) [seal] e [open] lanciano
+ * [VaultException.UserLocked] senza chiedere niente al Keystore: come risponda il Keystore a quell'ora non si sa per
+ * ogni telefono, e un «la chiave non c'è» sbagliato farebbe nascere una chiave nuova al posto di quella buona. Lo sa solo
+ * un Keystore di Android con un `Context` ([android] con `context`); senza, nessun controllo, come prima.
  */
 class FluidKeystoreKey(
   /** Il nome della chiave nel Keystore. Cambiarlo vuol dire perdere l'accesso a quello che ha cifrato. */
@@ -33,9 +38,11 @@ class FluidKeystoreKey(
    * Cifra [plain]: nonce(12) ‖ testo cifrato ‖ tag(16). Crea la chiave se manca.
    *
    * @param associated i dati associati (AES-GCM): non cifrati ma legati al risultato, da ripassare uguali a [open].
+   * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione: nessuna chiave creata (R38 · K-08).
    * @throws VaultException se il Keystore non può (vedi [VaultKeystore.aesEncrypt]).
    */
   fun seal(plain: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray {
+    requireUserUnlocked()
     synchronized(this) {
       if (!keystore.contains(alias)) keystore.createSecretKey(alias, spec)
     }
@@ -50,21 +57,37 @@ class FluidKeystoreKey(
    *
    * @throws VaultException.Corrupt se il dato non torna (toccato, troncato, altra chiave).
    * @throws VaultException.Invalidated se la chiave non c'è più o non vale più.
+   * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): una chiave che a quell'ora
+   *   non risponde non diventa «persa».
    */
   fun open(sealed: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray {
     if (sealed.size <= VaultCrypto.NonceBytes) throw VaultException.Corrupt("dato troppo corto")
+    requireUserUnlocked()
     val op = keystore.aesDecrypt(alias, sealed.copyOfRange(0, VaultCrypto.NonceBytes))
     op.associate(associated)
     return op.finish(sealed.copyOfRange(VaultCrypto.NonceBytes, sealed.size))
   }
 
-  /** Toglie la chiave dal Keystore: quello che ha cifrato non si riapre più. */
+  private fun requireUserUnlocked() {
+    if (!keystore.isUserUnlocked()) throw VaultException.UserLocked()
+  }
+
+  /**
+   * Toglie la chiave dal Keystore: quello che ha cifrato non si riapre più.
+   *
+   * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08), come `reset` della
+   *   cassaforte: niente si toglie prima che i dati che apre si possano vedere.
+   */
   fun delete() {
+    requireUserUnlocked()
     keystore.delete(alias)
   }
 
   companion object {
-    /** La chiave [alias] nel Keystore di Android. [context] serve solo a leggere il blocco schermo; può mancare. */
+    /**
+     * La chiave [alias] nel Keystore di Android. [context] serve a leggere il blocco schermo e, dalla R38 (K-08), a non
+     * usare la chiave prima del primo sblocco dopo l'accensione; può mancare, e allora nessuno dei due.
+     */
     fun android(alias: String, context: Context? = null, spec: VaultKeySpec = VaultKeySpec()): FluidKeystoreKey =
       FluidKeystoreKey(alias, AndroidVaultKeystore(context), spec)
   }

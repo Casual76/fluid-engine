@@ -32,6 +32,7 @@ Catalogo completo delle firme: [`../api/vault.md`](../api/vault.md). L'interfacc
 | la chiave diretta del Keystore (pochi byte, il formato di `engine-ai`) | `FluidKeystoreKey.android(alias)` |
 | la frase per «chiave non più valida» e per gli altri casi | `vault.labels.message(unlock, reserve)` (`VaultLabels`, anche `VaultLabels.English`) |
 | provare il mio codice sul computer | `FluidVault.create(dir, MemoryVaultKeystore(), …)` |
+| sapere che cosa succede prima del primo sblocco (Direct Boot, una tastiera) | `VaultException.UserLocked`, niente perso: [«Direct Boot: cosa sì e cosa no»](#direct-boot-cosa-sì-e-cosa-no) |
 | il dialogo dell'impronta | non qui: `FluidSystemAuthenticator` in `engine-security`, o un `VaultAuthenticator` mio |
 | `androidx.security-crypto` (`EncryptedSharedPreferences`) | **no**: deprecata da Google nel 2025; questa ne è il posto |
 
@@ -270,6 +271,93 @@ Il dialogo si chiede **sempre sul thread principale**, anche quando `unlock` arr
 girava sul filo di chi chiamava). Una scheda della sezione che non si legge (un errore del disco) dà
 `VaultUnlock.Unavailable(KeystoreError)`, «Riprova fra poco», invece di un'eccezione che faceva cadere `FluidVaultContent`.
 
+## Direct Boot: cosa sì e cosa no
+
+Un componente che parte **prima del primo sblocco dopo l'accensione** (una tastiera marcata `directBootAware`, R38 ·
+K-08, la domanda di Fluid Keyboard) vede solo la **memoria protetta dal dispositivo** (DE,
+`createDeviceProtectedStorageContext()`). La memoria normale dell'app (CE: `filesDir`, `noBackupFilesDir`, `cacheDir`,
+le `SharedPreferences`, i DataStore e i database di un `Context` normale) non c'è ancora: `getSharedPreferences` lancia
+`IllegalStateException`, un file che c'è sembra mancare (`exists()` falso), le scritture falliscono. Lo si sa con
+`UserManager.isUserUnlocked()`.
+
+**Una trappola per tutti:** quasi ogni API dell'engine prende un `Context` e usa il suo `applicationContext`, che è
+l'`Application`, cioè la memoria normale anche se si è passato un contesto DE. Passare un contesto DE non sposta niente:
+servono le API che lo dicono (`FluidLab.create(…, deviceProtected = true)`, `FluidVault.create(…, context = …)`).
+
+Per la tastiera **minima** (lettere e numeri, senza apprendimento, senza Aria, senza appunti):
+
+**La cassaforte prima del primo sblocco (R38 · K-08 E1).** Prima della R38 una sola lettura da bloccato poteva perdere
+una sezione: la scheda sembrava mancare, la sezione «nasceva» di nuovo e **toglieva e rifaceva la chiave del Keystore**,
+e dopo lo sblocco la scheda vera non si apriva più. Ora, prima di guardare la scheda:
+
+- ogni lettura, scrittura, `seal`/`open`, file, `VaultFile.delete`, `reset` e `FluidKeystoreKey.delete` lancia `VaultException.UserLocked`; `unlock`
+  risponde `VaultUnlock.Failed` con `VaultLabels.userLocked` («Sblocca il telefono per aprire questi dati…», anche in
+  inglese). Nessuna scheda letta, nessuna chiave creata o tolta, nessun file scritto: dopo lo sblocco la stessa
+  `FluidVault` legge tutto;
+- un DataStore della cassaforte alla prima lettura dà lo stesso errore invece del valore di serie (che la prima
+  scrittura dopo lo sblocco avrebbe messo al posto dei dati veri), e dopo lo sblocco legge;
+- `VaultFile.exists` da bloccato è falso, come ogni file della memoria normale: non deciderci niente;
+- `UserLocked` è un `VaultException.Unavailable` con `KeystoreError`: un `when` completo scritto prima compila, e un
+  `catch` che risponde «riprova fra poco» non butta niente (`AiKeyStore`). **Chi conta i `KeystoreError` con un tetto**
+  («dopo N tentativi rinuncio o riparto da vuoto») deve escludere `UserLocked` e trattarlo come «aspetta lo sblocco»: il
+  telefono acceso e non sbloccato può durare ore. Il blocco dell'app di `engine-security` lo fa: resta coperto e non
+  ripiega mai su «spento» ([security.md](security.md)). Chi vuole la frase giusta controlla `UserLocked` prima di
+  `Unavailable`;
+- lo sa `FluidVault.get(context)`; `FluidVault.create(dir, keystore, …)` con `context` (da passare quando la cartella
+  sta nella memoria normale), e senza lo chiede al `keystore` se è un `AndroidVaultKeystore(context)`;
+  `FluidKeystoreKey` solo con un `Context` (`FluidKeystoreKey.android(alias, context)`). Senza nessun `Context`
+  (`FluidKeystoreKey(alias, keystore)`, `KeystoreCipher` di `engine-ai`, una cassaforte con `MemoryVaultKeystore`)
+  nessun controllo dello sblocco;
+- resta comunque una difesa che non chiede niente a `UserManager`: una sezione nasce, e una chiave si crea o si toglie,
+  solo se la cartella della scheda c'è o si può creare, e un DataStore si legge solo se la sua cartella c'è o si può
+  creare. Prima del primo sblocco la memoria normale non si crea mai: la scheda che non si vede non fa rinascere la
+  sezione, e il DataStore non dà il valore di serie (un `IOException` invece di `UserLocked`);
+- `FluidVault.get` e `vault.section()` non toccano il disco: la cartella si chiede al primo uso, dopo il controllo.
+
+Una cassaforte **in** memoria protetta (`FluidVault.create` con una cartella DE e senza `context`) si può fare, ma non
+la consigliamo: quella memoria è meno protetta, e il Keystore prima del primo sblocco non è verificato su ogni telefono.
+
+| modulo / API | verdetto | perché, in una riga |
+|---|---|---|
+| **`engine-foundation`** | | |
+| `EngineSettings`, `ThemeMode`, `AccentMode`, `EngineHapticsStrength` | **sicuro** | classi pure, niente memoria |
+| `FluidLanguage.of(context)`, `FluidFormat`, `FluidDates`, `FluidUnits` | **sicuro** | risorse e ICU di sistema |
+| `FluidFirstUseMemory.inMemory()` | **sicuro** | in memoria |
+| `FluidLab.create(context, esperimenti, deviceProtected = true)` (R38) | **sicuro** | le scelte nelle preferenze della memoria protetta dell'app |
+| `FluidLab.create(context, esperimenti)` (di serie) | **non sicuro** | `getSharedPreferences` della memoria normale: `IllegalStateException` |
+| **`engine-ui`** | | |
+| `FluidTheme` (con `EngineSettings` passate dall'app) | **sicuro con accorgimenti** | non legge niente; le impostazioni le legge l'app dalla memoria protetta (non `EngineSettingsStore`, che sta nella memoria normale) |
+| `FluidGlassResources`, `GlassStartup`, `ObserveGlassWindow` | **sicuro** (R38) | il segno dell'OOM sta nella memoria protetta: né la prima lettura né la scrittura toccano la memoria normale |
+| `InitializationProvider` (App Startup) | **sicuro con accorgimenti** | non marcarlo `directBootAware`: `FluidGlassResources` nasce al primo uso; gli altri inizializzatori AndroidX vanno visti nel manifest unito dell'app |
+| vibrazioni (`fluidHapticsFor`), `FluidArrivingText`, `FluidTextMotion`, font Inter, shader del vetro | **sicuro** | servizi di sistema, Compose, costanti, risorse dell'APK, stringhe AGSL |
+| `FluidShareFileProvider`, `FluidShareFiles`, `FluidPdf`, stampa | **non sicuro** | la cache della memoria normale |
+| `FluidShareTargets` (foglio di condivisione), `FluidFirstFrameHints` | **non sicuro** | `getSharedPreferences` della memoria normale |
+| **`engine-ai-ui`** | | |
+| la Perla (`AriaPearl`), `FluidAssistantHalo`, `FluidHaloField`, `FluidAssistantFieldGlow` | **sicuro** | solo disegno; il modulo però porta nell'APK anche `engine-ai` e `engine-vault` |
+| pagine delle impostazioni e della memoria dell'IA, `FluidAiKeySetup` | **non sicuro** | DataStore e Keystore dell'app |
+| **`engine-ai-bridge`** | | |
+| `AiAssistClient`, `AiToolClient` (crearli) | **sicuro** | niente memoria al costruttore |
+| `AiAssistClient.check()`, `ask()`, `start()` | **sicuro con accorgimenti** | da bloccato PampAI non si vede: un esito «non c'è» o un errore, non un crash; va gestito |
+| allegati e dettatura (`AiAssistAttachments`, `AiAssistDictationAudio`) | **non sicuro** | file nella memoria normale |
+| **`engine-vault`** | | |
+| `FluidVault.get(context)`, `vault.section()` | **sicuro** (solo crearli) | nessun accesso al disco: la cartella si chiede al primo uso (R38) |
+| valori, file, DataStore, `seal`/`open`, `unlock`, `reset` | **non disponibile, senza danni** (R38) | `VaultException.UserLocked` prima di guardare la scheda: nessuna chiave creata o tolta, dopo lo sblocco i dati ci sono |
+| `VaultAccess.Biometric` | **non disponibile** (per scelta) | serve un dialogo |
+| `FluidKeystoreKey.android(alias, context)` | **non disponibile, senza danni** (R38) | `seal` e `open` danno `UserLocked` senza chiedere niente al Keystore |
+| `FluidKeystoreKey(alias, keystore)` senza `Context` (anche `KeystoreCipher` di `engine-ai`) | **da non usare** | non sa se il telefono è bloccato: come risponda il Keystore a quell'ora non è verificato |
+
+Quello che fa l'app (l'engine non lo può fare per lei):
+
+1. `directBootAware="true"` **solo sul servizio** (e su una sua pagina leggera, se serve), mai sull'`<application>` né
+   sull'`InitializationProvider`.
+2. Le impostazioni che servono a disegnare i tasti (tema, lingua, aptica) in una copia nelle preferenze della memoria
+   protetta; `EngineSettings` si costruisce da lì.
+3. Un controllo solo all'ingresso, `UserManager.isUserUnlocked()`: da falso, «modo minimo» (niente cassaforte, niente
+   Laboratorio della memoria normale, niente foglio di condivisione, niente file).
+4. Dopo lo sblocco (`ACTION_USER_UNLOCKED`) riaccendere quello che si era spento.
+5. Provarlo sul telefono vero: riavviato e **mai sbloccato**. Il Keystore a quell'ora, gli inizializzatori AndroidX del
+   manifest unito e PampAI che non si vede non si provano sul computer.
+
 ## Trappole
 
 - **Un `VaultAuthenticator` che dice «sì» senza il dialogo vero non apre niente**: il Keystore vuole il `CryptoObject`
@@ -303,6 +391,16 @@ girava sul filo di chi chiamava). Una scheda della sezione che non si legge (un 
   che non si aprono; la chiusura che ferma canali e flussi e li azzera, a metà di una lettura (finisce al più il pezzo in
   corso) e con un altro filo che legge, la richiusura a tempo (e la lettura che la sposta), il tempo scaduto prima del
   timer, lo schermo spento, `lockAll`, `reset`, e `read { }` che resta com'era.
+- `R38K08VaultLockedTest` (Robolectric, R38 · K-08 E1): la memoria normale nascosta come fa Android prima del primo
+  sblocco (la cartella sparisce e al suo posto c'è un file) e `ShadowUserManager` «bloccato»: lettura, scrittura, file,
+  `seal`, `reset` danno `UserLocked`, `unlock` la sua frase, nessuna chiave creata o tolta nel Keystore finto, una sezione
+  mai nata non nasce, una all'impronta non chiede il dialogo, un DataStore non dà il vuoto; dopo lo «sblocco» i dati ci
+  sono, anche dalla stessa cassaforte. `FluidKeystoreKey.android` da bloccato non chiede niente al Keystore.
+  `R38K08VaultCompatTest` (JVM): le firme di prima di `VaultLabels` e `FluidVault.create`, e un `when` completo di prima.
+  `R38K08VaultBaseTest` (Robolectric, scritta con le sole firme di prima: rossa sulla base per comportamento): la
+  cassaforte di `create` senza `context` che da bloccato non tocca le chiavi e dopo lo sblocco ha i dati, quella col
+  Keystore di Android che chiede a lui, il controllo dentro `FluidVault.get`, `get` e `section` che non toccano la
+  memoria normale, e un DataStore tipizzato (`dataStore`, non le Preferences) che da bloccato non dà il valore di serie.
 - `R6c1VaultCancelTest` (JVM, R6-C1): chi apre è annullato mentre il canale torna dal filo della cassaforte (i due fili
   fermati a mano): nessuna lettura aperta resta nel registro della sezione. Il passaggio fra il canale e il descrittore
   (`openFileDescriptor`) ha la stessa guardia ma vuole AppFuse: si guarda sul dispositivo.

@@ -84,6 +84,10 @@ sealed interface FluidPinCheck {
  * **Dove sta.** Le impostazioni e il PIN (PBKDF2, mai in chiaro) stanno in una sezione «solo telefono» della cassaforte,
  * fuori dal backup: su un telefono nuovo il blocco riparte spento.
  *
+ * **Prima del primo sblocco dopo l'accensione** (R38 · K-08) la cassaforte non si legge: il blocco resta in
+ * [FluidAppLockState.Loading] (l'app coperta) quanto serve, senza contarlo fra i guasti del Keystore e senza mai ripiegare
+ * su «spento»; dopo lo sblocco legge le impostazioni e, se è acceso, chiede l'impronta o il PIN.
+ *
  * **Il blocco è una porta, non una cassaforte**: chi ha i file dell'app li legge comunque. I dati che contano vanno in
  * una sezione all'impronta di `engine-vault` ([lockVaultOnLock] la richiude insieme all'app).
  *
@@ -158,6 +162,12 @@ class FluidAppLock internal constructor(
         )
       } catch (e: CancellationException) {
         throw e
+      } catch (e: VaultException.UserLocked) {
+        // R38 · K-08 · Il telefono acceso e non ancora sbloccato: non è un guasto del Keystore e non si conta. L'app
+        // resta coperta (Loading) per tutto il tempo, mai «spento» per questo; si riprova ogni secondo, così dopo lo
+        // sblocco le impostazioni arrivano subito. La cassaforte non ha toccato niente.
+        delay(UserLockedRetryMillis)
+        continue
       } catch (e: Exception) {
         keystoreFailures = if (e is VaultException.Unavailable && e.reason == VaultUnavailability.KeystoreError) {
           keystoreFailures + 1
@@ -351,6 +361,13 @@ class FluidAppLock internal constructor(
     const val FirstRetryMillis = 500L
     const val MaxRetryMillis = 30_000L
     private const val MaxKeystoreAttempts = 8
+
+    /**
+     * R38 · K-08 · Ogni quanto si rileggono le impostazioni prima del primo sblocco dopo l'accensione: un secondo, senza
+     * crescere. Una domanda a `UserManager` e nient'altro (la cassaforte risponde senza disco né Keystore), e dopo lo
+     * sblocco l'app non resta coperta più di un secondo. **A occhio**, 12/12/2026.
+     */
+    const val UserLockedRetryMillis = 1_000L
 
     /** Per i test: un blocco con la sezione, l'orologio e lo scope scelti a mano, fuori dal conto delle attività. */
     fun forTests(

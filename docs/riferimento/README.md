@@ -135,6 +135,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | custodire le chiavi dell'account in Pampa Store (porte, epoche, passaggio, codice di recupero) | `moduli/account-host.md` (opt-in, solo lo Store) |
 | condividere con una persona, «Condivisi con te», «Da X», «Rispondi», «I tuoi dispositivi» in un'app | `moduli/account.md` (`PampaPeople`), `moduli/account-ui.md` (opt-in) |
 | la Chat in Pampa Mail: la facciata `PampaChats`, e il motore finto per provarla | `moduli/account.md` («La Chat di Pampa Mail»), `moduli/account-testing.md` |
+| far partire un componente prima del primo sblocco dopo l'accensione (Direct Boot, una tastiera): cosa dell'engine si può usare e cosa no | `componenti/tema.md` e `moduli/vault.md`, «Direct Boot: cosa sì e cosa no» |
 | le persone nello Store o in Pampa Mail: rubrica, casella, gruppi, spazi, campanello | `moduli/persone.md`, `moduli/push-fcm.md` (opt-in) |
 | «Offline · 3 modifiche in attesa» sopra il contenuto, o sapere se c'è internet senza falsi allarmi (Wi-Fi d'albergo, VPN, micro-cadute) | `componenti/elementi-dinamici.md` («La capsula della rete») e `moduli/net.md` |
 | non scaricare un file grande con la rete a consumo, il risparmio dati, la batteria scarica o il telefono caldo, con «Fallo comunque» | `moduli/foundation.md` («Le condizioni del telefono») e `moduli/net.md` |

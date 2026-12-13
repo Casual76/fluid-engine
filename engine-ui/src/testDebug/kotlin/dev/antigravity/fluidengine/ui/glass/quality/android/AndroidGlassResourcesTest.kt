@@ -408,7 +408,8 @@ class AndroidGlassResourcesTest {
     Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), crash)
     assertSame(crash, forwarded)
     val name = Application.getProcessName()
-    val marker = java.io.File(app.noBackupFilesDir, "fluid-oom-" + android.net.Uri.encode(name))
+    // R38 · K-08 E2 · Il segno sta nella memoria protetta dal dispositivo, non più in quella normale dell'app.
+    val marker = java.io.File(app.createDeviceProtectedStorageContext().noBackupFilesDir, "fluid-oom-" + android.net.Uri.encode(name))
     assertTrue(marker.isFile)
     previous(ApplicationExitInfo.REASON_CRASH, "", name, Process.myPid(), marker.lastModified())
     assertEquals("OutOfMemoryError", AndroidGlassSignals(app).previousExit)

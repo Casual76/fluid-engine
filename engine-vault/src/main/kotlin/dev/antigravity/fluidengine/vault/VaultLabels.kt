@@ -53,7 +53,95 @@ data class VaultLabels(
   val locked: String = "Questa sezione è chiusa.",
   /** Un dato che non torna. */
   val corrupt: String = "Questo dato è danneggiato e non si può aprire.",
+  /**
+   * R38 · K-08 · Il telefono acceso e non ancora sbloccato ([VaultException.UserLocked]): i dati ci sono, si aprono dopo
+   * il primo sblocco.
+   */
+  val userLocked: String = "Sblocca il telefono per aprire questi dati: dopo l'accensione restano chiusi fino al primo " +
+    "sblocco.",
 ) {
+  /** La firma di prima della R38, per i binari già compilati: [userLocked] prende la frase di serie. */
+  @Deprecated("La firma di prima della R38 (K-08), per i binari già compilati: usa il costruttore con userLocked", level = DeprecationLevel.HIDDEN)
+  constructor(
+    unlockTitle: String = VaultLabels().unlockTitle,
+    useDeviceCredential: String = VaultLabels().useDeviceCredential,
+    useAppSecret: String = VaultLabels().useAppSecret,
+    biometricsChanged: String = VaultLabels().biometricsChanged,
+    biometricsChangedSecret: String = VaultLabels().biometricsChangedSecret,
+    biometricsChangedLost: String = VaultLabels().biometricsChangedLost,
+    screenLockRemoved: String = VaultLabels().screenLockRemoved,
+    screenLockRemovedSecret: String = VaultLabels().screenLockRemovedSecret,
+    keyLost: String = VaultLabels().keyLost,
+    noScreenLock: String = VaultLabels().noScreenLock,
+    noBiometrics: String = VaultLabels().noBiometrics,
+    keystoreError: String = VaultLabels().keystoreError,
+    wrongSecret: String = VaultLabels().wrongSecret,
+    noSecret: String = VaultLabels().noSecret,
+    authenticationFailed: String = VaultLabels().authenticationFailed,
+    locked: String = VaultLabels().locked,
+    corrupt: String = VaultLabels().corrupt,
+  ) : this(
+    unlockTitle,
+    useDeviceCredential,
+    useAppSecret,
+    biometricsChanged,
+    biometricsChangedSecret,
+    biometricsChangedLost,
+    screenLockRemoved,
+    screenLockRemovedSecret,
+    keyLost,
+    noScreenLock,
+    noBiometrics,
+    keystoreError,
+    wrongSecret,
+    noSecret,
+    authenticationFailed,
+    locked,
+    corrupt,
+    userLocked = VaultLabels().userLocked,
+  )
+
+  /** La `copy` di prima della R38, per i binari già compilati: tiene [userLocked] com'è. */
+  @Deprecated("La firma di prima della R38 (K-08), per i binari già compilati: usa copy con userLocked", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    unlockTitle: String = this.unlockTitle,
+    useDeviceCredential: String = this.useDeviceCredential,
+    useAppSecret: String = this.useAppSecret,
+    biometricsChanged: String = this.biometricsChanged,
+    biometricsChangedSecret: String = this.biometricsChangedSecret,
+    biometricsChangedLost: String = this.biometricsChangedLost,
+    screenLockRemoved: String = this.screenLockRemoved,
+    screenLockRemovedSecret: String = this.screenLockRemovedSecret,
+    keyLost: String = this.keyLost,
+    noScreenLock: String = this.noScreenLock,
+    noBiometrics: String = this.noBiometrics,
+    keystoreError: String = this.keystoreError,
+    wrongSecret: String = this.wrongSecret,
+    noSecret: String = this.noSecret,
+    authenticationFailed: String = this.authenticationFailed,
+    locked: String = this.locked,
+    corrupt: String = this.corrupt,
+  ): VaultLabels = copy(
+    unlockTitle = unlockTitle,
+    useDeviceCredential = useDeviceCredential,
+    useAppSecret = useAppSecret,
+    biometricsChanged = biometricsChanged,
+    biometricsChangedSecret = biometricsChangedSecret,
+    biometricsChangedLost = biometricsChangedLost,
+    screenLockRemoved = screenLockRemoved,
+    screenLockRemovedSecret = screenLockRemovedSecret,
+    keyLost = keyLost,
+    noScreenLock = noScreenLock,
+    noBiometrics = noBiometrics,
+    keystoreError = keystoreError,
+    wrongSecret = wrongSecret,
+    noSecret = noSecret,
+    authenticationFailed = authenticationFailed,
+    locked = locked,
+    corrupt = corrupt,
+    userLocked = userLocked,
+  )
+
   /** La frase di un'invalidazione [reason], secondo la riserva della sezione. */
   fun reason(reason: VaultInvalidation, reserve: VaultReserve): String = when (reason) {
     VaultInvalidation.BiometricsChanged -> when (reserve) {
@@ -120,6 +208,8 @@ data class VaultLabels(
       authenticationFailed = "We couldn't confirm it's you. Try again.",
       locked = "This section is locked.",
       corrupt = "This item is damaged and can't be opened.",
+      userLocked = "Unlock your phone to open this data: after a restart it stays locked until you unlock it for the " +
+        "first time.",
     )
   }
 }

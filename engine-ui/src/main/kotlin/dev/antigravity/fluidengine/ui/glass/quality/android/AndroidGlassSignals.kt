@@ -74,20 +74,28 @@ internal class AndroidGlassSignals(private val app: Context) {
   @RequiresApi(30)
   private fun previousExit(): String? {
     val name = Application.getProcessName()
-    val file = File(app.noBackupFilesDir, "fluid-oom-" + android.net.Uri.encode(name))
+    // R38 · K-08 E2 · Il segno sta nella memoria protetta dal dispositivo (DE), che c'è anche prima del primo sblocco:
+    // una tastiera in Direct Boot arriva qui da `FluidTheme` e non deve toccare la memoria cifrata con le credenziali (CE),
+    // né per leggere né per scrivere, nemmeno per guardare se il file c'è. Un vecchio segno rimasto in CE si ignora: si
+    // perde al più un segno di OOM, una volta.
+    val file: File? = try {
+      File(glassOomMarkerDir(app), "fluid-oom-" + android.net.Uri.encode(name))
+    } catch (_: RuntimeException) {
+      null // Nessuna memoria DE da questo contesto: niente segno, come per un segno che manca.
+    }
     val exit = platformValue { manager?.getHistoricalProcessExitReasons(app.packageName, 0, 0) }
       ?.firstOrNull { it.processName == name && it.realUid == Process.myUid() }
     val cause = when (exit?.reason) {
       ApplicationExitInfo.REASON_LOW_MEMORY -> "REASON_LOW_MEMORY"
       ApplicationExitInfo.REASON_CRASH -> {
-        val markerMatches = file.isFile && runCatching {
+        val markerMatches = file != null && file.isFile && runCatching {
           file.readText().toIntOrNull() == exit.pid && kotlin.math.abs(exit.timestamp - file.lastModified()) < 60_000
         }.getOrDefault(false)
         if (markerMatches || exit.description?.contains("java.lang.OutOfMemoryError") == true) "OutOfMemoryError" else null
       }
       else -> null
     }
-    if (file.isFile) file.delete()
+    if (file != null && file.isFile) file.delete()
     // Android non fornisce sempre il tipo dell'eccezione Java nel motivo di uscita. Solo un OOM
     // non gestito lascia il PID nel file privato. Il normale gestore dell'app riceve lo stesso errore.
     val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -99,7 +107,7 @@ internal class AndroidGlassSignals(private val app: Context) {
           var depth = 0
           while (current != null && depth++ < 32) {
             if (current is OutOfMemoryError) {
-              file.writeBytes(pid)
+              file?.writeBytes(pid)
               break
             }
             current = current.cause
@@ -115,6 +123,13 @@ internal class AndroidGlassSignals(private val app: Context) {
     return cause
   }
 }
+
+/**
+ * R38 · K-08 E2 · La cartella del segno dell'OOM: `noBackupFilesDir` della memoria protetta dal dispositivo, mai quella
+ * normale dell'app. Fuori dal backup come prima.
+ */
+internal fun glassOomMarkerDir(app: Context): File =
+  app.createDeviceProtectedStorageContext().noBackupFilesDir
 
 internal data class GlassReading(val capacity: GlassDeviceCapacity, val conditions: GlassConditions, val ceiling: GlassOptics?)
 

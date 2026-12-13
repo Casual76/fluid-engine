@@ -57,9 +57,9 @@ class VaultSection internal constructor(
   private val readers = LinkedHashSet<VaultOpenReader>()
   @Volatile private var epoch: Long = 0
 
-  /** La cartella dei dati della sezione (fuori dal backup, come tutta la cassaforte). */
-  internal val dir: File = File(vault.dir, name)
-  private val recordFile = File(vault.dir, "$name.key")
+  /** La cartella dei dati della sezione (fuori dal backup, come tutta la cassaforte). Al primo uso (R38 · K-08). */
+  internal val dir: File by lazy { File(vault.dir, name) }
+  private val recordFile by lazy { File(vault.dir, "$name.key") }
   /** Le frasi pronte della sua cassaforte. */
   val labels: VaultLabels get() = vault.labels
   internal val vaultName: String get() = vault.name
@@ -67,6 +67,9 @@ class VaultSection internal constructor(
   internal val io: kotlinx.coroutines.CoroutineDispatcher get() = vault.io
 
   internal val dataStores = VaultDataStores()
+
+  /** R38 · K-08 E1 · [VaultException.UserLocked] prima del primo sblocco dopo l'accensione (vedi [FluidVault]). */
+  internal fun requireUserUnlocked() = vault.requireUserUnlocked()
 
   /** Lo stato della sezione: chiusa, aperta (fino a quando), persa. */
   val state: StateFlow<VaultSectionState> = _state.asStateFlow()
@@ -272,8 +275,16 @@ class VaultSection internal constructor(
    * [VaultUnlock.Lost]: si ricomincia da una sezione vuota. Dopo il ripristino i vecchi DataStore
    * rispondono con `CancellationException`. Vengono chiusi prima di cancellare i file. Per tornare a leggere o
    * scrivere, chiedere un nuovo DataStore.
+   *
+   * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): la scheda non si vede, e
+   *   un ripristino a metà lascerebbe i file senza chiavi. Non si tocca niente.
    */
-  suspend fun reset() = dataStores.reset {
+  suspend fun reset() {
+    vault.requireUserUnlocked()
+    resetUnlocked()
+  }
+
+  private suspend fun resetUnlocked() = dataStores.reset {
     // I DataStore si chiudono prima di prendere il mutex: una scrittura può averne bisogno per la chiave.
     mutex.withLock {
       lock()
@@ -335,7 +346,8 @@ class VaultSection internal constructor(
 
   /**
    * Esegue [block] con una copia della chiave dei dati, su [FluidVault.io]. Una sezione «solo telefono» si apre qui se
-   * serve; una all'impronta chiusa dà [VaultException.Locked]. Ogni uso sposta in avanti la richiusura.
+   * serve; una all'impronta chiusa dà [VaultException.Locked]. Ogni uso sposta in avanti la richiusura. Prima del primo
+   * sblocco dopo l'accensione, [VaultException.UserLocked] (R38 · K-08).
    */
   internal suspend fun <T> withKey(block: suspend (ByteArray) -> T): T = withKeyAt { key, _ -> block(key) }
 
@@ -388,7 +400,14 @@ class VaultSection internal constructor(
     }
   }
 
+  /**
+   * La sezione nasce: solo dopo che [readRecord] ha visto, a memoria aperta, che la scheda non c'è. R38 · K-08 E1: il
+   * controllo si ripete qui, subito prima di togliere e rifare la chiave, perché è il solo passo che può perdere i dati
+   * di una sezione che c'è (prima del primo sblocco la scheda sembra mancare).
+   */
   private fun createDevice(): ByteArray {
+    vault.requireUserUnlocked()
+    requireRecordDir()
     val whileUnlocked = (access as VaultAccess.Device).whileUnlocked
     val record = newRecord(AccessDevice)
     val keyAlias = alias("k", 1)
@@ -402,6 +421,8 @@ class VaultSection internal constructor(
 
   private suspend fun create(biometric: VaultAccess.Biometric): VaultUnlock = try {
     withContext(vault.io) {
+      vault.requireUserUnlocked()
+      requireRecordDir()
       if (!vault.keystore.isDeviceSecure) throw VaultException.Unavailable(VaultUnavailability.NoScreenLock)
       val base = newRecord(AccessBiometric, biometric.reserve)
       val key = VaultCrypto.randomBytes(VaultCrypto.KeyBytes)
@@ -599,6 +620,8 @@ class VaultSection internal constructor(
   }
 
   private fun VaultException.toUnlock(): VaultUnlock = when (this) {
+    // R38 · K-08 E1 · Prima di Unavailable, di cui è un caso: la frase dice di sbloccare il telefono.
+    is VaultException.UserLocked -> VaultUnlock.Failed(vault.labels.userLocked)
     is VaultException.Invalidated -> VaultUnlock.Lost(reason).also { _state.value = VaultSectionState.Lost(reason) }
     is VaultException.Unavailable -> VaultUnlock.Unavailable(reason)
     is VaultException.NeedsAuthentication -> VaultUnlock.Failed(vault.labels.authenticationFailed)
@@ -624,6 +647,32 @@ class VaultSection internal constructor(
     return op.finish(sealed.copyOfRange(VaultCrypto.NonceBytes, sealed.size))
   }
 
+  /**
+   * R38 · K-08 · La difesa che non dipende da `UserManager` (una cassaforte di [FluidVault.create] senza `context`, un
+   * `UserManager` che non risponde): una sezione nasce, e una chiave si crea o si toglie, solo se la cartella della
+   * scheda c'è o si può creare. Prima del primo sblocco la cartella della memoria normale non si crea mai, quindi una
+   * scheda che «non c'è» perché non si vede non fa rinascere la sezione sopra la chiave buona.
+   */
+  private fun requireRecordDir() {
+    val parent = recordFile.parentFile ?: return
+    if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+      throw IOException("la cartella della sezione «$name» non c'è e non si crea: nessuna chiave toccata")
+    }
+  }
+
+  /**
+   * R38 · K-08 · Prima di leggere il file di un DataStore: la stessa difesa per [dataStore] e [preferencesDataStore], dove
+   * un file che non si vede darebbe il valore di serie, e la prima scrittura dopo lo sblocco lo metterebbe al posto dei
+   * dati veri.
+   */
+  internal fun requireDataDir(target: File) {
+    requireUserUnlocked()
+    val parent = target.parentFile ?: return
+    if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+      throw IOException("la cartella dei DataStore della sezione «$name» non c'è e non si crea")
+    }
+  }
+
   /** La scheda com'è, senza confrontarla con l'accesso chiesto: per [reset], che deve poter buttare anche una sezione nata diversa. */
   private fun readRecordOrNull(): SectionRecord? = try {
     if (recordFile.exists()) SectionRecord.decode(recordFile.readBytes(), vault.name, name) else null
@@ -639,6 +688,9 @@ class VaultSection internal constructor(
    * silenzio, con la chiave di prima, più debole). Una scheda di prima di R2, senza `whileUnlocked`, prende quello chiesto.
    */
   private fun readRecord(): SectionRecord? {
+    // R38 · K-08 E1 · Prima di `exists()`: prima del primo sblocco dice falso anche per una scheda che c'è, e la sezione
+    // rinascerebbe sopra la chiave buona.
+    vault.requireUserUnlocked()
     if (!recordFile.exists()) return null
     val record = SectionRecord.decode(recordFile.readBytes(), vault.name, name)
     val expected = if (access is VaultAccess.Biometric) AccessBiometric else AccessDevice

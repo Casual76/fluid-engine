@@ -604,9 +604,29 @@ class FluidLab(
     /**
      * Il Laboratorio con la memoria nelle `SharedPreferences` dell'app (il file [fileName], escluso dal backup solo se
      * l'app lo esclude). La lettura del file avviene qui, una volta: crealo nell'`Application` o al primo uso.
+     *
+     * @param deviceProtected R38 · K-08 E3: vero per tenere le scelte nella **memoria protetta dal dispositivo**
+     *   (`createDeviceProtectedStorageContext()` dell'app), che c'è anche prima del primo sblocco dopo l'accensione: per
+     *   un componente in Direct Boot (una tastiera). Falso (di serie, come prima) le preferenze normali dell'app, che
+     *   prima del primo sblocco **non ci sono**: `create` lancia `IllegalStateException`. Il contesto passato può essere
+     *   qualunque: si guarda sempre quello dell'app, e da lì la sua memoria protetta. Le scelte già salvate nell'altra
+     *   memoria non si spostano da sole (`Context.moveSharedPreferencesFrom`, dopo lo sblocco, se servono).
      */
+    fun create(
+      context: Context,
+      experiments: List<FluidExperiment>,
+      fileName: String = DefaultFileName,
+      deviceProtected: Boolean = false,
+    ): FluidLab {
+      val app = context.applicationContext ?: context
+      val storage = if (deviceProtected) app.createDeviceProtectedStorageContext() else app
+      return FluidLab(experiments, PreferencesLabStore(storage.getSharedPreferences(fileName, Context.MODE_PRIVATE), prefix = ""))
+    }
+
+    /** La firma di prima della R38, per i binari già compilati: è [create] nella memoria normale dell'app. */
+    @Deprecated("La firma di prima della R38 (K-08), per i binari già compilati: usa create con deviceProtected", level = DeprecationLevel.HIDDEN)
     fun create(context: Context, experiments: List<FluidExperiment>, fileName: String = DefaultFileName): FluidLab =
-      FluidLab(experiments, PreferencesLabStore(context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE), prefix = ""))
+      create(context, experiments, fileName, deviceProtected = false)
   }
 }
 

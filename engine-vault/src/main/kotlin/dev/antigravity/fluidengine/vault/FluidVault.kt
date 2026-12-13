@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
+import android.os.UserManager
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.io.File
 import javax.crypto.Cipher
@@ -196,6 +197,11 @@ sealed interface VaultSectionState {
  * nel cloud né nel passaggio fra telefoni. Le chiavi del Keystore comunque non si copiano: un backup che porta via i dati
  * li deve decifrare e ricifrare con la sua chiave (quella dell'account, `K_bak` di F10).
  *
+ * **Prima del primo sblocco** dopo l'accensione (Direct Boot, R38 · K-08) quella cartella non c'è ancora: ogni lettura,
+ * scrittura, apertura o [VaultSection.reset] lancia [VaultException.UserLocked] (`unlock` risponde
+ * [VaultUnlock.Failed] con [VaultLabels.userLocked]) senza guardare le schede né toccare il Keystore. Dopo lo sblocco i
+ * dati ci sono tutti. Creare la cassaforte e chiederne le sezioni si può sempre: non toccano il disco.
+ *
  * **Fuori dal thread principale**: ogni lettura e scrittura è `suspend` e lavora su [Dispatchers.IO].
  *
  * Una per nome e per processo: [get] restituisce sempre la stessa.
@@ -203,7 +209,11 @@ sealed interface VaultSectionState {
 class FluidVault internal constructor(
   /** Il nome della cassaforte: le sue chiavi e la sua cartella. */
   val name: String,
-  internal val dir: File,
+  /**
+   * La cartella, chiesta al primo uso e non quando la cassaforte nasce (R38 · K-08): `noBackupFilesDir` guarda e crea
+   * la cartella nella memoria normale, che prima del primo sblocco non c'è. Si risolve dopo [requireUserUnlocked].
+   */
+  dirProvider: () -> File,
   internal val keystore: VaultKeystore,
   /** Le frasi pronte: quelle di [VaultUnlock] e quelle dei dialoghi. */
   val labels: VaultLabels,
@@ -211,7 +221,15 @@ class FluidVault internal constructor(
   internal val scope: CoroutineScope,
   internal val io: CoroutineDispatcher,
   internal val secretIterations: Int,
+  /**
+   * R38 · K-08 E1 · Vero se la memoria dell'app è già aperta (il primo sblocco dopo l'accensione c'è stato): prima, la
+   * cassaforte non legge le schede e non crea chiavi ([VaultException.UserLocked]). Sempre vero senza un `Context`.
+   */
+  internal val userUnlocked: () -> Boolean = { true },
 ) {
+  /** La cartella della cassaforte: vedi `dirProvider`. */
+  internal val dir: File by lazy(dirProvider)
+
   private val sections = LinkedHashMap<String, VaultSection>()
 
   /**
@@ -247,6 +265,14 @@ class FluidVault internal constructor(
     openedSections.forEach { it.lock() }
   }
 
+  /**
+   * R38 · K-08 E1 · Prima del primo sblocco dopo l'accensione la memoria dell'app non c'è: una scheda che c'è sembra
+   * mancare (`exists()` falso), e la sezione ricrescerebbe da zero sopra la chiave buona. Si ferma qui, prima di guardare.
+   */
+  internal fun requireUserUnlocked() {
+    if (!userUnlocked()) throw VaultException.UserLocked()
+  }
+
   /** Lo schermo si è spento: si chiudono le sezioni all'impronta e quelle «solo a telefono sbloccato». */
   internal fun onScreenOff() {
     openedSections.filter { section ->
@@ -275,13 +301,15 @@ class FluidVault internal constructor(
         vaults[name]?.let { return it }
         val vault = FluidVault(
           name = name,
-          dir = File(app.noBackupFilesDir, "fluid-vault/$name"),
+          // R38 · K-08 · Al primo uso, non qui: da bloccato `get` e `section` non toccano il disco.
+          dirProvider = { File(app.noBackupFilesDir, "fluid-vault/$name") },
           keystore = AndroidVaultKeystore(app),
           labels = labels,
           clock = SystemClock::elapsedRealtime,
           scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
           io = Dispatchers.IO,
           secretIterations = VaultDefaults.SecretIterations,
+          userUnlocked = userUnlockedProbe(app),
         )
         vault.listenToScreen(app)
         vaults[name] = vault
@@ -295,6 +323,12 @@ class FluidVault internal constructor(
      *
      * @param clock il tempo in millisecondi, monotono (di serie `SystemClock.elapsedRealtime`).
      * @param secretIterations i giri di PBKDF2 del segreto dell'app: abbassarli solo nei test.
+     * @param context R38 · K-08 E1: con un `Context`, prima del primo sblocco dopo l'accensione la cassaforte risponde
+     *   [VaultException.UserLocked] senza guardare [dir] né toccare il Keystore, come quella di [get]. Da passare
+     *   quando [dir] sta nella memoria normale dell'app (`noBackupFilesDir`, `filesDir`). Nullo (di serie): lo chiede al
+     *   [keystore] se è un `AndroidVaultKeystore` con un `Context`; altrimenti nessun controllo, e resta la sola difesa
+     *   che non dipende dallo sblocco: nessuna chiave si crea o si toglie, e nessun DataStore si legge, se la cartella
+     *   della sezione non c'è e non si può creare (come prima del primo sblocco).
      */
     fun create(
       dir: File,
@@ -305,7 +339,25 @@ class FluidVault internal constructor(
       scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
       io: CoroutineDispatcher = Dispatchers.IO,
       secretIterations: Int = VaultDefaults.SecretIterations,
-    ): FluidVault = FluidVault(name, dir, keystore, labels, clock, scope, io, secretIterations)
+      context: Context? = null,
+    ): FluidVault = FluidVault(
+      name, { dir }, keystore, labels, clock, scope, io, secretIterations,
+      // R38 · Senza `context` (il codice di prima): lo sa il Keystore di Android, se ne ha uno.
+      userUnlocked = context?.let { userUnlockedProbe(it) } ?: { keystore.isUserUnlocked() },
+    )
+
+    /** La firma di prima della R38, per i binari già compilati: è [create] senza `context`. */
+    @Deprecated("La firma di prima della R38 (K-08), per i binari già compilati: usa create con context", level = DeprecationLevel.HIDDEN)
+    fun create(
+      dir: File,
+      keystore: VaultKeystore,
+      name: String = DefaultSection,
+      labels: VaultLabels = VaultLabels.of(FluidLanguage.current),
+      clock: () -> Long = SystemClock::elapsedRealtime,
+      scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+      io: CoroutineDispatcher = Dispatchers.IO,
+      secretIterations: Int = VaultDefaults.SecretIterations,
+    ): FluidVault = create(dir, keystore, name, labels, clock, scope, io, secretIterations, context = null)
 
     private fun requireName(name: String) {
       // R2 · «.» e «..» (e gli altri nomi di soli punti) sono cartelle speciali: la sezione uscirebbe dalla cassaforte,
@@ -340,6 +392,26 @@ class FluidVault internal constructor(
       }
     } catch (_: RuntimeException) {
       // Un contesto che non accetta ricevitori (un test): restano il tempo e lockAll.
+    }
+  }
+}
+
+/**
+ * R38 · K-08 E1 · Chi dice se il primo sblocco dopo l'accensione c'è stato: `UserManager.isUserUnlocked()` di [context].
+ * Prima, la memoria normale dell'app (cifrata con le credenziali) non c'è. Un `UserManager` che manca o non risponde
+ * conta come sbloccato: è il comportamento di prima della R38.
+ */
+internal fun userUnlockedProbe(context: Context): () -> Boolean {
+  val users = try {
+    context.getSystemService(UserManager::class.java)
+  } catch (_: RuntimeException) {
+    null
+  }
+  return {
+    try {
+      users?.isUserUnlocked ?: true
+    } catch (_: RuntimeException) {
+      true
     }
   }
 }

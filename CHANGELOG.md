@@ -37,6 +37,46 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
   Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
   inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
+- R38 · K-08 E1 — **La cassaforte prima del primo sblocco non perde più una sezione.** **Cambia da solo, in ogni app
+  con `engine-vault`:** prima del primo sblocco dopo l'accensione (Direct Boot) la scheda di una sezione sembrava
+  mancare, la sezione «nasceva» di nuovo togliendo e rifacendo la chiave del Keystore, e dopo lo sblocco i dati non si
+  aprivano più. Ora `FluidVault.get(context)` controlla `UserManager.isUserUnlocked()` prima di guardare la scheda:
+  letture, scritture, file, `seal`/`open`, `VaultFile.delete` e `reset` lanciano `VaultException.UserLocked` (nuovo),
+  `unlock` risponde `VaultUnlock.Failed` con `VaultLabels.userLocked` (nuova frase, italiano e inglese); nessuna chiave
+  creata o tolta, e dopo lo sblocco la stessa cassaforte legge tutto. Un DataStore della cassaforte alla prima lettura
+  da bloccato dà lo stesso errore invece del valore di serie. `FluidKeystoreKey` fa lo stesso in `seal` e `open` quando
+  ha un `Context` (`FluidKeystoreKey.android(alias, context)`); senza, come prima. `FluidVault.create(…)` ha `context:
+  Context? = null` in coda per lo stesso controllo su una cartella propria. Non BREAKING: `UserLocked` è un
+  `VaultException.Unavailable` (con `KeystoreError`), quindi un `when` completo di prima compila e lo tratta come
+  «riprova fra poco»; restano le firme di prima di `VaultLabels` (costruttore e `copy` a 17 frasi, `componentN`) e di
+  `FluidVault.create`, nascoste, provate da `R38K08VaultCompatTest`. Prove: `R38K08VaultLockedTest` (Robolectric, ora
+  anche in `engine-vault`, solo nelle prove). Da confermare sul telefono vero (riavvio senza sblocco).
+- R38 · K-08, `engine-security` — **Il blocco dell'app prima del primo sblocco resta chiuso.** **Cambia da solo, in
+  ogni app con `FluidAppLock`:** `VaultException.UserLocked` non conta più fra i guasti del Keystore (prima, dopo otto
+  tentativi in circa 61,5 s da bloccato, il blocco ripiegava su «spento» per quel processo e l'app si apriva senza
+  PIN). Ora l'app resta coperta (`FluidAppLockState.Loading`), si rilegge ogni secondo e dopo lo sblocco il blocco
+  riprende come sempre. Nessuna firma cambia. Prova: `R38K08AppLockLockedTest` (Robolectric, solo nelle prove di
+  `engine-security`). **Da sapere per le app:** se contate i `VaultException.Unavailable` con `KeystoreError` e dopo N
+  tentativi rinunciate o ripartite da vuoto, escludete `VaultException.UserLocked` (un suo caso) e trattatelo come
+  «aspetta lo sblocco», non come un tentativo fallito: il telefono acceso e non sbloccato può durare ore.
+- R38 · K-08 E1, dopo la revisione — **La cassaforte protetta anche senza `context`.** `FluidVault.create(dir,
+  keystore)` senza `context` (il codice di prima) chiede lo sblocco al Keystore quando è un
+  `AndroidVaultKeystore(context)`. In ogni caso una sezione nasce, e una chiave si crea o si toglie, solo se la
+  cartella della scheda c'è o si può creare, e un DataStore della cassaforte si legge solo se la sua cartella c'è o si
+  può creare: prima del primo sblocco la memoria normale non si crea mai, quindi nemmeno una cassaforte con un Keystore
+  che non sa dello sblocco rinasce sopra la chiave buona (ora risponde con un `IOException`). `FluidVault.get` e
+  `section` non toccano più il disco: la cartella si chiede al primo uso. `FluidKeystoreKey.delete` da bloccato dà
+  `UserLocked`, come `reset`. Nessuna firma cambia. Prova: `R38K08VaultBaseTest`, scritta con le sole firme di prima.
+- R38 · K-08 E2 — **Il segno dell'OOM del vetro nella memoria protetta.** `FluidGlassResources` (anche da `FluidTheme`
+  e `GlassStartup`) legge e scrive il segno di un `OutOfMemoryError` in `noBackupFilesDir` della memoria protetta dal
+  dispositivo: prima del primo sblocco non tocca più la memoria normale dell'app, nemmeno per guardare se il file c'è. Il
+  vecchio segno nella memoria normale si ignora: si perde al più un segno di OOM, una volta. Interno, nessuna firma.
+  Prova: `R38K08GlassSignalsTest`.
+- R38 · K-08 E3 — **Il Laboratorio nella memoria protetta, e la scheda «Direct Boot: cosa sì e cosa no».**
+  `FluidLab.create` ha `deviceProtected: Boolean = false` in coda: vero tiene le scelte nelle preferenze della memoria
+  protetta dell'app, leggibili prima del primo sblocco (una tastiera in Direct Boot); la firma di prima resta, nascosta.
+  Le scelte già salvate non si spostano da sole. La scheda con l'elenco di quel che si può usare prima del primo
+  sblocco sta in `componenti/tema.md` e `moduli/vault.md`. Prova: `R38K08LabTest`.
 - R38 · P-38b, E-117, E-122, E-123 — **Il nano sul telefono, i pacchetti di risorse e due ritocchi alla coda dei
   trasferimenti** (pacchetto `r38/modelli-locali`; schede `moduli/ai-local.md`, `moduli/transfer.md` e
   `moduli/foundation.md`). Nessuna rottura per le app: il modulo nuovo è opt-in, i campi nuovi sono in coda coi loro ponti

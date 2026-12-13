@@ -43,4 +43,7 @@ dependencies {
 
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  // R38 · K-08 · Robolectric solo per la prova del telefono acceso e non ancora sbloccato (ShadowUserManager), in
+  // src/testDebug come in engine-vault e engine-ui. Mai in un'app.
+  testDebugImplementation "org.robolectric:robolectric:${engine.robolectric}"
 }

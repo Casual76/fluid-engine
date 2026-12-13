@@ -16,7 +16,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 195 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
-| [Luce della voce (FluidVoiceGlow)](voice-glow.md) | 2 | 7 |
+| [Luce della voce (FluidVoiceGlow)](voice-glow.md) | 2 | 12 |
 | [Vetro](vetro.md) | 36 | 288 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 127 |
 | [Tema, forma, tipo](tema.md) | 12 | 168 |
@@ -37,7 +37,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-vault](vault.md) | 11 | 135 |
 | [engine-security](security.md) | 7 | 80 |
 | [engine-viewer](viewer.md) | 65 | 523 |
-| [engine-sync](sync.md) | 13 | 164 |
+| [engine-sync](sync.md) | 13 | 179 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
@@ -48,9 +48,10 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ink](ink.md) | 12 | 181 |
 | [engine-editor](editor.md) | 14 | 150 |
 | [engine-notify](notify.md) | 9 | 69 |
-| [engine-account](account.md) | 35 | 1163 |
-| [engine-account-host](account-host.md) | 25 | 315 |
+| [engine-account](account.md) | 37 | 1198 |
+| [engine-account-host](account-host.md) | 25 | 318 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
+| [engine-account-sync](account-sync.md) | 4 | 81 |
 | [engine-people](people.md) | 40 | 883 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 8 | 83 |
@@ -72,7 +73,8 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |
-| [engine-ai-ui](ai-ui.md) | 48 | 478 |
+| [engine-ai-live](ai-live.md) | 5 | 120 |
+| [engine-ai-ui](ai-ui.md) | 50 | 501 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

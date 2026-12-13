@@ -22,7 +22,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownOptions
 val FluidAssistantMarkdownOptions = FluidMarkdownOptions(hideChipMarkers = true)
 
 /** Opzioni per la vista e per la voce integrata, con gli stessi parametri di [AskInput].
- * Un insieme vuoto disattiva i chip d'azione. Con [followUps] positivo resta attivo `segue`. */
+ * Un insieme vuoto disattiva i chip d'azione. `segue` resta sempre fra i tipi da togliere, come nel
+ * testo salvato: con [followUps] positivo sono i seguiti, con zero spariscono e basta (C-6b3). */
 fun fluidAssistantMarkdownOptions(
   chipTypes: Set<String> = ChipParser.KnownTypes,
   followUps: Int = 0,

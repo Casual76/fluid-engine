@@ -367,11 +367,13 @@ class R38P46FollowUpsTest {
   // --- Spento di serie: tutto come oggi ------------------------------------------------------------------------------
 
   @Test
-  fun `con zero seguiti il marcatore segue e un marcatore come gli altri`() {
+  fun `con zero seguiti il marcatore segue si toglie e non diventa un chip d'azione`() {
     val text = "Ecco.\n\n[[apri:Radar]] [[segue:Fammi un esempio]]"
+    // C-6b3: col filtro di serie `{ true }` non e' piu' un chip d'azione e non occupa un posto.
     val off = parse(text, followUps = 0)
     assertTrue(off.followUps.isEmpty())
-    assertEquals(listOf(AnswerChip("apri", "Radar"), segue("Fammi un esempio")), off.chips)
+    assertEquals(listOf(AnswerChip("apri", "Radar")), off.chips)
+    assertEquals("Ecco.", off.text)
     // Un'app che non riconosce `segue` lo vede sparire dal testo e basta, come prima.
     val filtered = parse(text, followUps = 0, known = setOf("apri"))
     assertEquals(listOf(AnswerChip("apri", "Radar")), filtered.chips)
@@ -383,7 +385,8 @@ class R38P46FollowUpsTest {
     val text = "Pioverà alle 18, dice il radar.\n\n[[apri:Radar]] [[conversazione:Bologna]] [[segue:Uno]]"
     val (clean, chips) = ChipParser.extract(text)
     assertEquals("Pioverà alle 18, dice il radar.", clean)
-    assertEquals(listOf(AnswerChip("apri", "Radar"), AnswerChip("conversazione", "Bologna"), segue("Uno")), chips)
+    // C-6b3: come parse coi seguiti spenti, `segue` si toglie e non e' un chip d'azione.
+    assertEquals(listOf(AnswerChip("apri", "Radar"), AnswerChip("conversazione", "Bologna")), chips)
     assertEquals(chips, ChipParser.parse(text).chips)
   }
 
@@ -431,9 +434,9 @@ class R38P46FollowUpsTest {
     val result = orchestrator().ask(
       askInput("e?", conversation, answer = "Piove. [[segue:Fammi un esempio]]"), MutableStateFlow(AssistantState.Idle),
     )
-    // Con i seguiti spenti `segue` e' un marcatore come gli altri (qui l'app li accetta tutti).
+    // Con i seguiti spenti `segue` si toglie e non diventa un chip d'azione, anche se l'app li accetta tutti (C-6b3).
     assertEquals("Piove.", result.answer)
-    assertEquals(listOf(segue("Fammi un esempio")), result.chips)
+    assertTrue(result.chips.isEmpty())
     assertTrue(result.followUps.isEmpty())
     assertTrue(conversation.exchanges.single().followUps.isEmpty())
     assertTrue(AssistantState.Done("q", "a", emptyList(), ProviderId.GEMINI, AskMode.TEXT, null, emptyList(), 0L).followUps.isEmpty())

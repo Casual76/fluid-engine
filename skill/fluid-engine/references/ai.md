@@ -106,14 +106,17 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
   salvato (`Exchange.answer`) e in quello mostrato, e il codice non si ritocca nemmeno negli spazi. I chip d'azione sono al piu' tre.
 - `chipTypes` (R38): **i tipi che l'app riconosce, tutti**; di serie `ChipParser.KnownTypes`. Un'app con altri tipi (`[[radar]]`,
   `[[page:voti]]`, gli esempi di FluidWeather) li dichiara: `chipTypes = ChipParser.KnownTypes + setOf("radar", "page")`. **Un elenco
-  vuoto spegne tutti i chip** (con `followUps > 0` resta `segue`: lo aggiunge il parser da se'). Un tipo che **aggiunge** l'app (non
+  vuoto spegne tutti i chip** d'azione (`segue` resta comunque fra i tipi tolti dal testo: lo aggiunge
+  sempre `ChipParser.effectiveTypes`, C-6b3). Un tipo che **aggiunge** l'app (non
   di serie) vale con e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`); un tipo di serie che l'app ripassa nell'elenco resta
   col suo comportamento (`[[apri]]` resta testo, `[[promemoria]]` vale). Quello che non e' dichiarato resta testo, anche nello
   scambio salvato. Chi disegna il testo mentre arriva passa la stessa lista a `FluidMarkdownOptions.chipTypes`
   (`FluidAssistantMarkdownOptions.copy(chipTypes = …)`): le bolle, la card e il pannello dell'engine usano quella di serie.
 - `followUps` (R38, P-46): quanti suggerimenti di seguito (`[[segue:Fammi un esempio]]`) al piu', **contati a parte** dai chip
   d'azione e restituiti a parte (`AskResult.followUps`, `Exchange.followUps`, `AssistantState.Done.followUps`: chip con id `segue`
-  e il suggerimento come valore). Di serie **0**: spenti, e `segue` e' un marcatore come gli altri. Valgono solo fuori dal codice e
+  e il suggerimento come valore). Di serie **0**: spenti; un `[[segue:…]]` fuori dal codice si toglie comunque dal
+  testo salvato e mostrato e non diventa mai un chip d'azione (non passa da `chipFilter` e non conta nel massimo
+  di tre, anche quando `chipTypes` non contiene `segue`, C-6b3). Valgono solo fuori dal codice e
   **alla fine della risposta**: dopo c'e' solo spazio, a capo o altri marcatori, su una riga loro o in coda all'ultima riga; uno in
   mezzo al testo non vale e sparisce. Di una riga, al piu' 60 caratteri, senza indirizzi (testo normalizzato NFKC; un `://`, uno
   schema di un elenco fisso come `javascript:`, `tel:`, `intent:`, `mailto:`, `data:`, `file:`, `sms:`, `www.`, `localhost`, un IPv4,

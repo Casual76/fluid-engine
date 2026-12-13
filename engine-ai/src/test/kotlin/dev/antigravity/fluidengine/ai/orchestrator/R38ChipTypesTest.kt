@@ -43,7 +43,8 @@ class R38ChipTypesTest {
     for (type in ChipParser.KnownTypes) {
       val parsed = parse("Ecco.\n\n[[$type:Valore]]")
       assertEquals("Ecco.", parsed.text)
-      assertEquals(listOf(AnswerChip(type, "Valore")), parsed.chips)
+      // C-6b3: coi seguiti spenti `segue` si toglie ma non e' un chip d'azione.
+      assertEquals(if (type == "segue") emptyList() else listOf(AnswerChip(type, "Valore")), parsed.chips)
     }
   }
 

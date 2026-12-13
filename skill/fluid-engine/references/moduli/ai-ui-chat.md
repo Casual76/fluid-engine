@@ -72,8 +72,9 @@ La conversazione si apre in fondo. Finché `scroll.positioned` è falso, nascond
 evitare un lampo della prima riga. L'attesa della prima misura dura al massimo 600 ms. `FluidFollowBottom(scroll)`
 si compone una sola volta accanto alla lista e ascolta i cambi di misura e di posizione con `snapshotFlow`.
 
-**La domanda in cima (R38, P-45).** Per leggere la risposta dall'inizio raggruppa la domanda e la risposta
-nell'ultimo item con `fluidChatTurn`. Passa a `revealTurn` la stessa chiave stabile e salvabile.
+**La domanda in cima (R38, P-45, C-6b3).** Per leggere la risposta dall'inizio raggruppa la domanda e la risposta
+in un item con `fluidChatTurn` (anche se dopo ci sono altri item: tastiera come item, domande in coda, righe extra).
+Passa a `revealTurn` la stessa chiave stabile.
 
 ```kotlin
 val scroll = rememberFluidChatScroll(conversazione)
@@ -98,15 +99,24 @@ FluidScreen(
 FluidFollowBottom(scroll)
 ```
 
-- Puoi chiamare `scroll.revealTurn(id)` prima dell'inserimento. Se la cronologia è lunga la lista può
-  avvicinarsi all'ultimo elemento noto. Completa la richiesta solo quando il turno con quella chiave è
-  in cima. Durante l'attesa non ripete la corsa a ogni fotogramma. Una risalita interrompe l'attesa,
-  un nuovo comando la sostituisce e una conversazione diversa ha la propria posizione. Anche al
-  ripristino `rememberFluidChatScroll` controlla la chiave della conversazione.
-- Il turno ancorato è alto almeno quanto la lista fra i due margini. La domanda si posa sotto la barra, con
-  la molla o in un colpo con «Riduci movimento». All'invio si vede l'inizio anche se la sola domanda supera
-  la finestra o se c'è già una risposta lunga. Da quel momento la crescita del turno riempie lo spazio libero
-  e poi si segue il fondo. Lo spazio è dietro al testo, senza item aggiuntivi o nodi per TalkBack. Vale anche in una `LazyColumn`.
+- Puoi chiamare `scroll.revealTurn(id)` prima dell'inserimento (C-6b3: `scroll.awaitingTurn: State<Boolean>` è vero
+  finché il turno non entra nella lista e viene misurato, `following` resta vero e la crescita della risposta precedente
+  si segue comunque). L'attesa dura al più `FluidChatScroll.RevealTurnTimeoutMillis` (5 s, o un `timeoutMillis` proprio
+  con `revealTurn(anchorKey, timeoutMillis)`) e poi ripiega su `revealLatest()`. Si interrompe prima con
+  `scroll.cancelReveal()` (che non sposta la lista e non cambia il seguito), con una risalita del lettore, un altro
+  comando o un cambio di conversazione. La chiave dell'ancora si salva nello stato solo se il `SaveableStateRegistry` la
+  accetta (`canBeSaved`, es. `Long` o `String`): una chiave non salvabile non provoca crash, viene omessa al salvataggio
+  e una richiesta pendente ripiega su `revealLatest()` al ripristino. Anche al ripristino `rememberFluidChatScroll`
+  controlla la chiave della conversazione.
+- Il turno ancorato si cerca per chiave (`contentType` di `fluidChatTurn`) fra gli item visibili, mentre il fondo si
+  misura sull'ultimo item vero della lista: dopo il turno possono stare una tastiera come item o domande in coda.
+  L'altezza minima del turno ancorato è l'area utile fra i due margini meno lo spazio degli item che vengono dopo di lui,
+  aggiornata alla misura successiva senza salti né misure annidate; la crescita della risposta si segue anche con item
+  dopo il turno e quando questi cambiano altezza (tastiera che si apre o si chiude). La domanda si posa sotto la barra,
+  con la molla o in un colpo con «Riduci movimento». All'invio si vede l'inizio anche se la sola domanda supera la
+  finestra o se c'è già una risposta lunga. Lo spazio è dietro al testo, senza item aggiuntivi o nodi per TalkBack. Vale
+  anche in una `LazyColumn`. Il primo salto all'apertura aspetta un fotogramma (`withFrameNanos`), così reggono anche
+  le prove Robolectric con la regola `junit4.createComposeRule()` v1 (resta comunque consigliata la v2).
 - `distanceToEnd()` misura in pixel quanto sporge il contenuto reale sopra il margine del composer. Restituisce
   zero se è tutto leggibile, `null` se l'ultimo item è fuori vista. Il viaggio verso l'ancora tiene conto anche
   dello spazio libero. Con una lista di singoli messaggi resta disponibile `revealLatest()`, che porta in fondo.
@@ -173,8 +183,8 @@ FluidFollowBottom(scroll)
   40 px lo riattiva. La firma storica `FluidFollowRule.decide` a sette parametri conserva la regola di sola
   prossimità. Durante lo scorrimento o a seguito spento riaggancia entro il margine, anche da fermo. Un
   campione di distanza da solo non dà il verso del gesto. Per P-45 la lista usa `observe`.
-- Le prove sono `R38P45SourceTest`, `R38P45DirectionTest`, `R38P45FollowRuleTest`, `R38P45FollowInScreenTest`, `R38P45ReflowTest`, `R38P67FollowGrowthTest` e
-  `R38P67FollowInputTest`.
+- Le prove sono `R38P45SourceTest`, `R38P45DirectionTest`, `R38P45FollowRuleTest`, `R38P45FollowInScreenTest`, `R38P45ReflowTest`, `R38P67FollowGrowthTest`,
+  `R38P67FollowInputTest`, `R38C6b3AnchorTest`, `R38C6b3RuleV1Test` e `Z6b3P67ScreenTest`.
 
 **`FluidChatScrollKeys`** (con `rememberFluidChatScrollKeys()`): quale lista mostra la chat. Una per conversazione; l'eccezione e'
 la chat nuova che nasce su disco mentre l'assistente le risponde: e' la stessa pagina, e cambiarle lista vorrebbe dire rifarla
@@ -218,7 +228,11 @@ usa la stringa dell'app, che la vista lascia intatta.
 
 Con `collapse = FluidBubbleCollapse()`, oltre 6 righe impaginate o 400 caratteri la domanda occupa
 3 righe con sfumatura e «Mostra tutto». Il tocco sulla bolla o l'azione di TalkBack la espande e la
-richiude. La pressione lunga apre le azioni. Gli allegati e `below` rimangono fuori dalla sfumatura.
+richiude, con etichetta del clic «Mostra tutto» / «Mostra meno»; a bolla compatta TalkBack può leggere il testo
+intero in chiaro (C-6b3). Con i parametri facoltativi `expanded: Boolean? = null` e
+`onExpandedChange: ((Boolean) -> Unit)? = null` l'app può comandare o osservare lo stato (se `expanded` è null
+resta lo stato salvato dalla bolla per `messageKey ?: text`). La pressione lunga apre le azioni. Gli allegati e
+`below` rimangono fuori dalla sfumatura.
 Usa una chiave stabile della lista per messaggio e `messageKey` se riusi il posto per un'altra domanda.
 Lo stato è salvabile. «Riduci movimento» spegne la variazione animata di altezza.
 Con `collapse = null` (di serie) il testo rimane intero. La misura tiene conto del rientro di ogni
@@ -229,21 +243,28 @@ Il colore interno della bolla vale anche per le scritte e icone senza tinta espl
 `leading` e `below` conservano il colore esterno.
 
 `FluidUserBubble`, `FluidQueuedBubble` e `FluidLiveBubble` condividono la stessa domanda. Passa gli
-stessi `shape`, `colors`, `glass`, `markdown` e `collapse` per il passaggio fra le tre. Ad esempio
+stessi `shape`, `colors`, `glass`, `markdown`, `collapse`, `expanded`, `onExpandedChange` e `tail` per il passaggio
+fra le tre. Ad esempio
 
 ```kotlin
 FluidUserBubble(
   text = domanda, markdown = true, collapse = FluidBubbleCollapse(),
   shape = FluidBubbleDefaults.TailShape, colors = FluidBubbleDefaults.neutralColors(),
-  glass = false,
+  glass = false, tail = true,
 )
 ```
 
 Il raccordo da 6 dp è a `bottomEnd`, gli altri sono da 22 dp. In RTL la coda passa a sinistra.
-`leading` si posa in basso. Si può passare una forma propria anche sul fondo opaco. La coppia neutra usa
-`surfaceContainerHigh` e `onSurface`. Di serie rimangono `primaryContainer`, `onPrimaryContainer` e gli
-angoli da card. `glass = true` sulla bolla campiona il canvas della pagina con una pellicola del colore
-scelto. Senza canvas o prima di Android 12 la stessa forma ha il fondo pieno.
+Con `tail = true` (P-83, spento di serie) si dipinge anche la codina morbida che sporge oltre l'angolo in basso
+dal lato di chi parla, speculare in RTL, con e senza vetro, nello spazio fra i messaggi e senza cambiare la
+misura della bolla; nelle prove la superficie della bolla (non la riga intera) ha il tag pubblico
+`FluidBubbleDefaults.SurfaceTestTag`. `leading` si posa in basso. Si può passare una forma propria anche sul
+fondo opaco. La coppia neutra (`FluidBubbleDefaults.neutralColors()`, C-6b3) è `onSurface` al 9,5%
+(`FluidBubbleDefaults.NeutralTint`) composto sopra `background` (`compositeOver`), col testo in `onSurface`:
+opaca, con stacco uniforme nei tre temi (chiaro `#DBDBE2` 1,21, scuro `#232326` 1,23, AMOLED `#171717` 1,17) e
+testo ≥ 4,5:1. Di serie rimangono `primaryContainer`, `onPrimaryContainer` e gli angoli da card. `glass = true`
+sulla bolla campiona il canvas della pagina con una pellicola del colore scelto. Senza canvas o prima di
+Android 12 la stessa forma ha il fondo pieno. Prove: `R38P63UserBubbleTest`, `R38C6b3BubbleTest`.
 
 ### `FluidAssistantBubble`
 
@@ -256,7 +277,9 @@ menu di selezione di Compose accanto a Copia e Seleziona tutto. La callback è l
 senza argomenti del messaggio. Con `links = false` anche gli URL nudi restano inerti. Con i link
 attivi, `onLinkClick` riceve l'indirizzo, altrimenti vale il gestore di sistema.
 `FluidLiveBubble` usa gli stessi parametri e seleziona la risposta soltanto in `Done`.
-I seguiti li disegna l'app in `below` a risposta conclusa, separati dai chip d'azione.
+I seguiti li disegna l'app in `below` a risposta conclusa (`settled && !streaming`), separati dai chip d'azione:
+`below` entra ed esce con la stessa sfumatura (`fadeIn`/`fadeOut`, istantaneo con «Riduci movimento») e 8 dp sopra
+di chip e azioni (C-6b3).
 
 **Firma essenziale** (i parametri che contano):
 
@@ -299,6 +322,7 @@ FluidAssistantBubble(
 - I chip arrivano con il messaggio finale (`AnimatedVisibility` con `fadeIn`, nessuna con movimento ridotto) e sono `FluidChip`.
 - `switchLine` sta sotto i chip: la riserva automatica e' accesa di default, un servizio che cambia in silenzio e' un modello
   che cambia in silenzio. Costruiscila con `FluidAssistantTexts.switchLine(switches, assistantStrings)`.
+- `below` entra ed esce solo a `settled && !streaming` con la stessa sfumatura di chip e azioni e 8 dp sopra (senza animazione con «Riduci movimento», C-6b3).
 - Le `actions` stanno in una riga che compare **solo a `settled`**.
 - `status` e' la riga sopra il testo (blu `primary`, rossa se `statusError`): di solito `FluidAssistantTexts.statusLine(state, assistantStrings)`.
 - Con `style = Card`: una `FluidCard` con l'etichetta `assistantLabel`, evidenziata se l'esito e' `Failed`.
@@ -620,9 +644,9 @@ risposta diventano chip, e mostrarli mentre arrivano non dice niente). `FluidMar
 Bolle, card, dock, voce e condivisione lo passano da soli; chi disegna una risposta per conto suo (una cronologia, un'anteprima) lo passa come `options`.
 **Solo fuori dal codice e solo i tipi conosciuti** (R38): dentro un recinto o uno spezzone `in linea` le parentesi doppie sono codice (`` `[[apri:Meteo]]` ``) e restano, e un `[[…]]` che non comincia con un tipo di `chipTypes` e i due punti (di serie `apri`, `url`, `conversazione`, `luogo`, `impostazioni`, `promemoria` e `segue`; `promemoria` anche senza) e' testo e resta; tolgono lo stesso `[[segue:…]]` (i suggerimenti di seguito, P-46). E' la regola di `ChipParser`, e la prova `R38ChipParityTest` passa gli stessi testi ai due, anche con i tipi dell'app. **Tipi dell'app e seguiti.** Usa `input.markdownOptions()` su `AskInput` oppure
 `fluidAssistantMarkdownOptions(chipTypes, followUps)` dal pacchetto `aiui.markdown`. La funzione
-usa `ChipParser.effectiveTypes`. A seguiti attivi include `segue` anche con un insieme di tipi vuoto.
-Con `followUps = 0` contano solo i tipi passati. Se costruisci le opzioni a mano, includi `segue`
-quando attivi i seguiti. Per esempio
+usa `ChipParser.effectiveTypes`, che include sempre `segue` anche con `followUps = 0` e con un insieme di tipi
+vuoto (C-6b3): con `followUps > 0` diventano suggerimenti di seguito, con zero spariscono dal testo e non
+diventano mai chip d'azione. Per esempio
 
 ```kotlin
 val options = fluidAssistantMarkdownOptions(chipTypes = setOf("radar"), followUps = 2)

@@ -7,6 +7,37 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · C-6b3 — **Ancora per chiave, attesa con tetto, grigio di PampAI, bolla compatta controllabile, `below` sfumato, `segue` con `followUps = 0` e codina P-83.**
+  - **Scorrimento (`FluidFollowBottom`, `FluidChatScroll`, `fluidChatTurn`).** Il turno ancorato si cerca per
+    chiave (`contentType` di `fluidChatTurn`), non sull'ultimo item, e il fondo si misura sull'ultimo item vero:
+    dopo il turno possono stare altri item (tastiera come item, domande in coda, righe extra). L'altezza minima del
+    turno ancorato è l'area utile meno gli item che vengono dopo, aggiornata senza misure annidate né cicli di
+    layout; la crescita della risposta si segue anche con item dopo il turno e al cambio d'altezza della tastiera.
+    `revealTurn` ha un tetto d'attesa di serie (`FluidChatScroll.RevealTurnTimeoutMillis` = 5 s, più il sovraccarico
+    `revealTurn(anchorKey, timeoutMillis)`) che ripiega su `revealLatest()`, espone lo stato sola lettura
+    `awaitingTurn: State<Boolean>` e aggiunge `cancelReveal()`; durante l'attesa `following` resta vero e la crescita
+    della risposta precedente si segue comunque. La chiave dell'ancora si salva solo se `canBeSaved` (altrimenti
+    viene omessa senza crash e al ripristino una richiesta pendente ripiega su `revealLatest()`). Il primo salto
+    in fondo aspetta un fotogramma (`withFrameNanos`), così le prove reggono anche con `junit4.createComposeRule()`
+    v1 (resta consigliata la v2).
+  - **Domanda (`FluidQuestion`, `FluidUserBubble`, `FluidQueuedBubble`, `FluidLiveBubble`).** **Cambia a vista**
+    per chi usa `FluidBubbleDefaults.neutralColors()`: diventa `onSurface` al 9,5% (`FluidBubbleDefaults.NeutralTint`)
+    sopra `background` (`compositeOver`), opaco, con stacco uniforme nei tre temi (chiaro `#DBDBE2` a 1,21, scuro
+    `#232326` a 1,23, AMOLED `#171717` a 1,17; testo ≥ 4,5:1). Sulla bolla compatta si aggiungono `expanded: Boolean? = null`
+    e `onExpandedChange: ((Boolean) -> Unit)? = null` facoltativi (se `expanded` è passato comanda l'app, altrimenti
+    resta lo stato salvato della bolla), l'etichetta al clic («Mostra tutto» / «Mostra meno») e il testo intero in
+    chiaro leggibile da TalkBack anche a bolla compatta. **P-83:** parametro `tail: Boolean = false` (spento di serie)
+    per la codina morbida che sporge sotto l'angolo in basso dal lato di chi parla (da usare con `TailShape`),
+    speculare in RTL, con e senza vetro, dipinta nello spazio fra i messaggi senza cambiare la misura della bolla;
+    tag di prova pubblico `FluidBubbleDefaults.SurfaceTestTag` sulla superficie della bolla. Le firme JVM precedenti
+    di `FluidUserBubble`, `FluidQueuedBubble` e `FluidLiveBubble` restano nel bytecode come `@Deprecated(level = HIDDEN)`.
+  - **Risposta (`FluidAssistantBubble`).** **Cambia a vista:** lo slot `below` entra ed esce con la stessa sfumatura
+    (`fadeIn`/`fadeOut`) e 8 dp sopra di chip e azioni; con «Riduci movimento» nessuna animazione.
+  - **Chip (`ChipParser`).** **Cambia da solo:** con `followUps = 0`, un `[[segue:…]]` fuori dal codice si toglie
+    sempre dal testo salvato e mostrato e non diventa mai un chip d'azione (non passa da `accept`, non conta nel
+    massimo di 3), anche quando `chipTypes` non contiene `segue` o è vuoto; vale anche per `ChipParser.extract` e
+    `ChipParser.effectiveTypes`.
+  - Schede `moduli/ai-ui-chat.md`, `moduli/ai-orchestrator.md`, `moduli/ai-ui-overlay.md`, `ai.md`.
 - **Popover da un rettangolo.** All'apertura di un popover con `origin`, fondale e nessuna sorgente risolta,
   testo e immagini diventano leggibili in modo graduale durante il movimento del pannello: il portale corto,
   quello lungo senza `source` e una `source` che non si risolve. Una riapertura durante la chiusura riparte

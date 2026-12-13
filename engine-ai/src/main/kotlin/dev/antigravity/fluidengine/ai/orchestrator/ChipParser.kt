@@ -17,8 +17,8 @@ private fun quoteSeparator(text: String, content: Int): String =
  * `promemoria`) vale **anche senza i due punti** (`[[promemoria]]`). Tutto il resto (`[[1, 2]]`, `[[x]]`, `[[nota]]`, `[[radar]]`,
  * `[[apri]]` senza valore, `[[apri:]]` con il valore vuoto) e' testo normale: non e' un chip e non si toglie. **L'app allarga
  * l'elenco** con [types] (`AskInput.chipTypes`): l'elenco che passa e' **tutto** quello che riconosce
- * (`ChipParser.KnownTypes + setOf("radar")`); **vuoto, spegne tutti i chip** (con i suggerimenti accesi, `segue` resta: lo aggiunge
- * il parser da se'). Un tipo che **aggiunge** l'app (non di serie) vale con e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`,
+ * (`ChipParser.KnownTypes + setOf("radar")`); **vuoto, spegne tutti i chip** d'azione (`segue` resta comunque fra i tipi tolti
+ * dal testo anche con `followUps = 0`: lo aggiunge sempre [effectiveTypes], C-6b3). Un tipo che **aggiunge** l'app (non di serie) vale con e senza i due punti (`[[radar]]`, `[[radar:Bologna]]`,
  * anche `[[radar:]]`); un tipo di serie che l'app ripassa nell'elenco resta col suo comportamento (`[[apri]]` resta testo, `[[promemoria]]`
  * vale). Il tipo comincia subito dopo le parentesi e si legge senza badare alle maiuscole. Un marcatore e' di una riga e di al piu' 200 caratteri dopo i due punti, e non ne contiene
  * un altro (un `[[segue:[[apri:X]]]]` toglie il `[[apri:X]]` e poi quello che resta, senza lasciare `]]`).
@@ -34,8 +34,12 @@ private fun quoteSeparator(text: String, content: Int): String =
  * solo **alla fine della risposta**: dopo c'e' solo spazio, a capo o altri marcatori (su una riga loro o in coda all'ultima
  * riga); uno in mezzo al testo non vale, e sparisce dal testo come ogni marcatore. Un suggerimento e' di una riga, al piu'
  * [FOLLOW_UP_MAX_CHARS] caratteri, senza indirizzi ne' caratteri invisibili o di controllo; quelli che non passano si scartano e
- * non occupano un posto. Il filtro [accept] dell'app non li vede: sono di un solo tipo. Con `followUps = 0` (di serie) `segue` e'
- * un marcatore come gli altri e tutto va come prima.
+ * non occupano un posto. Il filtro [accept] dell'app non li vede: sono di un solo tipo.
+ *
+ * **Con `followUps = 0`** (di serie, C-6b3) un `[[segue:…]]` fuori dal codice si toglie sempre dal testo e non diventa mai un
+ * chip d'azione: non passa da [accept] e non occupa uno dei [max] posti, anche quando `types` non contiene `segue`. Fino alla
+ * R38 col filtro di serie `{ true }` diventava un chip d'azione, e con un elenco senza `segue` restava nel testo salvato. Vale
+ * anche per [extract].
  */
 object ChipParser {
   /** L'id dei suggerimenti di seguito (P-46): `[[segue:…]]`. */
@@ -154,10 +158,10 @@ object ChipParser {
     "log", "ini", "cfg", "toml", "apk", "exe", "dll", "jar", "sql", "ipynb",
   )
 
-  /** Tipi usati dal salvataggio e dalla presentazione. I seguiti espliciti aggiungono
-   * soltanto `segue` anche quando l'app ha disattivato tutti i chip d'azione. */
-  fun effectiveTypes(types: Set<String>, followUps: Int): Set<String> =
-    if (followUps > 0) types + FOLLOW_UP_ID else types
+  /** Tipi usati dal salvataggio e dalla presentazione: quelli dell'app più `segue`, che si toglie sempre dal testo (C-6b3),
+   * anche con i seguiti spenti ([followUps] = 0) e con tutti i chip d'azione disattivati. */
+  @Suppress("UNUSED_PARAMETER")
+  fun effectiveTypes(types: Set<String>, followUps: Int): Set<String> = types + FOLLOW_UP_ID
 
   /**
    * Per chi consuma il testo progressivamente, ad esempio la voce. Lo stesso testo ripulito
@@ -208,7 +212,7 @@ object ChipParser {
     outsideCode: Boolean = true,
     types: Set<String> = KnownTypes,
   ): Parsed {
-    // Con i suggerimenti accesi `segue` e' sempre fra i tipi: lo dice l'app con `followUps`, non serve scriverlo due volte.
+    // `segue` e' sempre fra i tipi: coi seguiti spenti si toglie dal testo e basta.
     val markers = markersFor(effectiveTypes(types, followUps))
     val layout = Layout()
     val pieces = layout.piecesOf(text, outsideCode)
@@ -224,8 +228,8 @@ object ChipParser {
     val ups = ArrayList<AnswerChip>()
     for (m in found) {
       val chip = AnswerChip(m.type, m.value)
-      if (followUps > 0 && m.type == FOLLOW_UP_ID) {
-        if (m.start >= tailFrom && validFollowUp(m.value) && chip !in ups && ups.size < followUps) ups += chip
+      if (m.type == FOLLOW_UP_ID) {
+        if (followUps > 0 && m.start >= tailFrom && validFollowUp(m.value) && chip !in ups && ups.size < followUps) ups += chip
       } else if (accept(chip) && chip !in chips && chips.size < max) {
         chips += chip
       }
@@ -452,7 +456,7 @@ object ChipParser {
 
   /**
    * Il testo senza i marcatori e i chip d'azione, come prima di R38 (senza i suggerimenti): solo fuori dal codice, salvo
-   * `outsideCode = false`.
+   * `outsideCode = false`. Come [parse] coi seguiti spenti: `segue` si toglie e non e' un chip d'azione (C-6b3).
    */
   fun extract(
     text: String,

@@ -188,8 +188,9 @@ anche mentre la risposta arriva. Se sostituisci `body`, applica le opzioni anche
 Restano valide le chiamate Kotlin con la lambda finale per `body` e per `onClose` del pannello.
 Con `markdownOptions` esplicito, passa anche `body` o `onClose` per nome se li usi.
 
-`input.markdownOptions()` e `fluidAssistantMarkdownOptions(chipTypes, followUps)` includono `segue`
-quando sono attivi i seguiti. L'overlay passa le opzioni della card alla voce integrata `FluidTtsSpeaker`
+`input.markdownOptions()` e `fluidAssistantMarkdownOptions(chipTypes, followUps)` includono sempre `segue`
+(anche con `followUps = 0`, così sparisce comunque dal testo senza diventare un chip d'azione, C-6b3). L'overlay
+passa le opzioni della card alla voce integrata `FluidTtsSpeaker`
 sia in arrivo sia a risposta conclusa. I lettori di terzi continuano a ricevere la stringa originale
 tramite `FluidSpeaker.speakNewSentences` e decidono come interpretarla.
 

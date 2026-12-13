@@ -35,7 +35,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Shape
@@ -135,6 +134,12 @@ fun FluidUserBubble(
  * @param shape sagoma della bolla, uguale su vetro e fondo opaco. Per la coda usare [FluidBubbleDefaults.TailShape].
  * @param colors coppia della bolla, ad esempio [FluidBubbleDefaults.neutralColors].
  * @param maxWidthFraction quanto della riga puo' prendere la bolla.
+ * @param expanded se la domanda compatta ([collapse]) e' aperta. Null (di serie): lo stato lo tiene e lo salva la bolla,
+ *   per [messageKey] o, senza, per il testo. Passato dall'app, comanda l'app.
+ * @param onExpandedChange riceve ogni richiesta di aprire o chiudere, dal tocco o da TalkBack, anche quando lo stato e' della bolla.
+ * @param tail P-83: la codina che sporge sotto l'angolo in basso dal lato di chi parla, speculare in RTL, col vetro e senza.
+ *   E' dipinta nello spazio fra i messaggi e non cambia la misura della bolla. Va con [FluidBubbleDefaults.TailShape].
+ *   Spenta di serie. La superficie della bolla ha il tag di prova [FluidBubbleDefaults.SurfaceTestTag].
  */
 @Composable
 fun FluidUserBubble(
@@ -156,10 +161,40 @@ fun FluidUserBubble(
   messageKey: Any? = null,
   onLinkClick: ((String) -> Unit)? = null,
   links: Boolean = true,
+  expanded: Boolean? = null,
+  onExpandedChange: ((Boolean) -> Unit)? = null,
+  tail: Boolean = false,
 ) {
   UserQuestion(text, modifier, style, actions, extraAccessibilityActions, leading, attachments, below, strings,
-    glass, maxWidthFraction, markdown, collapse, shape, colors, onLinkClick, links, messageKey)
+    glass, maxWidthFraction, markdown, collapse, shape, colors, onLinkClick, links, messageKey, expanded, onExpandedChange, tail)
 }
+
+/** La firma della R38 fino a C-6b3, senza `expanded`, `onExpandedChange` e `tail`. */
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidUserBubble(
+  text: String,
+  modifier: Modifier = Modifier,
+  style: FluidMessageStyle = FluidMessageStyle.Bubble,
+  actions: List<FluidMessageAction> = emptyList(),
+  extraAccessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+  leading: (@Composable () -> Unit)? = null,
+  attachments: (@Composable ColumnScope.() -> Unit)? = null,
+  below: (@Composable () -> Unit)? = null,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  glass: Boolean = false,
+  maxWidthFraction: Float = 0.86f,
+  markdown: Boolean = false,
+  collapse: FluidBubbleCollapse? = null,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  colors: FluidBubbleColors = FluidBubbleDefaults.colors(),
+  messageKey: Any? = null,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
+) = FluidUserBubble(
+  text, modifier, style, actions, extraAccessibilityActions, leading, attachments, below, strings, glass,
+  maxWidthFraction, markdown, collapse, shape, colors, messageKey, onLinkClick, links, expanded = null,
+)
 
 @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
 @Composable
@@ -177,6 +212,7 @@ fun FluidQueuedBubble(
  * Una domanda scritta mentre l'assistente lavorava, che aspetta il suo turno: la bolla della
  * domanda, piu' tenue, con sotto "In coda" e la X che la riporta nel campo. Parte da sola quando
  * l'assistente finisce. Il concetto di coda e' dell'app (un runtime che la tiene): qui c'e' solo come si vede.
+ * `expanded`, `onExpandedChange` e `tail` (P-83) valgono come in [FluidUserBubble].
  */
 @Composable
 fun FluidQueuedBubble(
@@ -193,16 +229,20 @@ fun FluidQueuedBubble(
   glass: Boolean = false,
   onLinkClick: ((String) -> Unit)? = null,
   links: Boolean = true,
+  expanded: Boolean? = null,
+  onExpandedChange: ((Boolean) -> Unit)? = null,
+  tail: Boolean = false,
 ) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-    // Conserva l'aspetto storico solo per la coda senza personalizzazioni. Un vetro
-    // o una coppia di colori esplicita non deve perdere contrasto per l'alpha del genitore.
-    val legacy = !glass && !markdown && collapse == null && shape == ContinuousCornerShape(FluidRadius.Card) &&
+    // Conserva l'aspetto storico solo per la coda senza personalizzazioni. Un vetro,
+    // la codina P-83 o una coppia di colori esplicita non deve perdere contrasto né subire ritagli dal genitore.
+    val legacy = !glass && !markdown && !tail && collapse == null && shape == ContinuousCornerShape(FluidRadius.Card) &&
       colors == FluidBubbleDefaults.colors()
     FluidUserBubble(
-      modifier = if (legacy) Modifier.alpha(QueuedAlpha) else Modifier,
+      modifier = if (legacy) Modifier.graphicsLayer { alpha = QueuedAlpha; clip = false } else Modifier,
       text = text, strings = strings, markdown = markdown, collapse = collapse, shape = shape,
       glass = glass, colors = colors, onLinkClick = onLinkClick, links = links, messageKey = messageKey,
+      expanded = expanded, onExpandedChange = onExpandedChange, tail = tail,
       attachments = if (attachmentCount <= 0) null else ({
         Text(strings.queuedAttachmentsText(attachmentCount), style = MaterialTheme.typography.labelSmall, color = colors.content)
       }),
@@ -215,6 +255,28 @@ fun FluidQueuedBubble(
     }
   }
 }
+
+/** La firma della R38 fino a C-6b3, senza `expanded`, `onExpandedChange` e `tail`. */
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidQueuedBubble(
+  text: String,
+  onCancel: () -> Unit,
+  modifier: Modifier = Modifier,
+  attachmentCount: Int = 0,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  markdown: Boolean = false,
+  collapse: FluidBubbleCollapse? = null,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  colors: FluidBubbleColors = FluidBubbleDefaults.colors(),
+  messageKey: Any? = null,
+  glass: Boolean = false,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
+) = FluidQueuedBubble(
+  text, onCancel, modifier, attachmentCount, strings, markdown, collapse, shape, colors, messageKey, glass,
+  onLinkClick, links, expanded = null,
+)
 
 private const val QueuedAlpha = 0.6f
 
@@ -340,7 +402,8 @@ fun FluidAssistantBubble(
  * @param selectionActions voci aggiuntive nel menu nativo della selezione.
  * @param links falso disattiva anche gli indirizzi nudi. Prevale il valore più restrittivo fra questo e le opzioni.
  * @param onLinkClick riceve il tocco su un link attivo. Se manca lo apre il sistema.
- * @param below contenuto dell'app a risposta conclusa, ad esempio i suggerimenti di seguito.
+ * @param below contenuto dell'app a risposta conclusa, ad esempio i suggerimenti di seguito. Entra ed esce come chip e azioni:
+ *   sfuma, con 8 dp sopra; con Riduci movimento senza animazione (C-6b3).
  * @param arrival come arriva il testo e come esce quello di prima (M7). Di serie carattere per carattere, qualche
  *   millisecondo dietro al testo arrivato, e la risposta di prima che esce sfocandosi. Una risposta rigenerata vuole
  *   `FluidTextArrival.Streaming.copy(exit = FluidTextExit.Cut)`; un ritardo piu' lungo (`lagMillis`) lascia al Markdown
@@ -445,7 +508,19 @@ fun FluidAssistantBubble(
         Spacer(Modifier.height(8.dp))
         Text(switchLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
-      if (settled && !streaming) below?.invoke()
+      // Come chip e azioni: sfuma dentro e fuori, con 8 dp sopra; con Riduci movimento compare e sparisce e basta.
+      if (below != null) {
+        AnimatedVisibility(
+          visible = settled && !streaming,
+          enter = if (reducedMotion) EnterTransition.None else fadeIn(FluidMotion.fadeIn()),
+          exit = if (reducedMotion) ExitTransition.None else fadeOut(FluidMotion.fadeOut()),
+        ) {
+          Column {
+            Spacer(Modifier.height(8.dp))
+            below()
+          }
+        }
+      }
       if (actions != null) {
         AnimatedVisibility(
           visible = settled,
@@ -659,7 +734,8 @@ fun FluidLiveBubble(
  *
  * Tutto dallo [AssistantState]: l'app che non ha una riga su disco (ClasseViva a conversazione
  * nuova, PampAI alla prima domanda) lo mette in lista cosi'. La bolla della domanda e' la stessa che
- * [FluidUserBubble] disegnera' un attimo dopo, nello stesso posto: il cambio non si vede.
+ * [FluidUserBubble] disegnera' un attimo dopo, nello stesso posto: il cambio non si vede. Per questo `expanded`,
+ * `onExpandedChange` e `tail` (P-83) valgono come in [FluidUserBubble]: passa gli stessi valori alle due.
  */
 @Composable
 fun FluidLiveBubble(
@@ -686,6 +762,9 @@ fun FluidLiveBubble(
   selectionActions: List<FluidMessageAction> = emptyList(),
   markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
   below: (@Composable () -> Unit)? = null,
+  expanded: Boolean? = null,
+  onExpandedChange: ((Boolean) -> Unit)? = null,
+  tail: Boolean = false,
 ) {
   val text = FluidAssistantTexts.bodyText(state).orEmpty()
   val question = FluidAssistantTexts.question(state)
@@ -693,6 +772,7 @@ fun FluidLiveBubble(
     if (!question.isNullOrBlank()) FluidUserBubble(
       text = question, style = style, strings = strings, glass = glass, markdown = markdown, collapse = collapse,
       shape = shape, colors = colors, onLinkClick = onLinkClick, links = links && markdownOptions.links, messageKey = messageKey,
+      expanded = expanded, onExpandedChange = onExpandedChange, tail = tail,
     )
     FluidAssistantBubble(
       text = text,
@@ -723,6 +803,39 @@ fun FluidLiveBubble(
     )
   }
 }
+
+/** La firma della R38 fino a C-6b3, senza `expanded`, `onExpandedChange` e `tail`. */
+@Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidLiveBubble(
+  state: AssistantState,
+  pending: PendingConfirmation?,
+  onConfirm: (Long, Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  style: FluidMessageStyle = FluidMessageStyle.Bubble,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  assistantStrings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
+  chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
+  onChip: (AnswerChip) -> Unit = {},
+  markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
+  markdown: Boolean = false,
+  collapse: FluidBubbleCollapse? = null,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  colors: FluidBubbleColors = FluidBubbleDefaults.colors(),
+  messageKey: Any? = null,
+  glass: Boolean = false,
+  selectable: Boolean = false,
+  onLinkClick: ((String) -> Unit)? = null,
+  links: Boolean = true,
+  selectionActions: List<FluidMessageAction> = emptyList(),
+  markdownOptions: FluidMarkdownOptions = FluidAssistantMarkdownOptions,
+  below: (@Composable () -> Unit)? = null,
+) = FluidLiveBubble(
+  state, pending, onConfirm, modifier, style, strings, assistantStrings, chipLabel, onChip, markdownStyle, arrival,
+  markdown, collapse, shape, colors, messageKey, glass, selectable, onLinkClick, links, selectionActions,
+  markdownOptions, below, expanded = null,
+)
 
 /**
  * La pagina vuota di una chat: un segno, il nome al centro e una frase sotto, e dei suggerimenti

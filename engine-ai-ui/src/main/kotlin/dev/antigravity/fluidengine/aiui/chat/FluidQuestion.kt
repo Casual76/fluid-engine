@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -35,8 +37,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -44,6 +49,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.aiui.R
 import dev.antigravity.fluidengine.aiui.strings.FluidChatStrings
@@ -82,20 +88,61 @@ object FluidBubbleDefaults {
     bottomStart = FluidRadius.Group, bottomEnd = 6.dp,
   )
 
+  /**
+   * Il tag di prova della superficie della bolla (C-6b3), su [FluidUserBubble], [FluidQueuedBubble] e [FluidLiveBubble]:
+   * il nodo che ha il fondo, la forma e il tocco, non la riga intera del `modifier`. Una prova lo trova con
+   * `onAllNodesWithTag(FluidBubbleDefaults.SurfaceTestTag)`; nella carta è la colonna della domanda.
+   */
+  const val SurfaceTestTag: String = "FluidBubbleSurface"
+
+  /** Quanto si stacca la bolla neutra: `colorScheme.onSurface` al 9,5% sopra il fondo della pagina. */
+  const val NeutralTint: Float = 0.095f
+
   @Composable
   fun colors(): FluidBubbleColors = with(MaterialTheme.colorScheme) { FluidBubbleColors(primaryContainer, onPrimaryContainer) }
 
+  /**
+   * La coppia grigia di PampAI: `colorScheme.onSurface` al 9,5% ([NeutralTint]) sopra `colorScheme.background`, il fondo
+   * della pagina, col testo in `colorScheme.onSurface`. È opaca e si stacca dalla pagina con lo stesso passo nei tre temi
+   * (col tema di serie: chiaro #DBDBE2 a 1,21, scuro #232326 a 1,23, AMOLED #171717 a 1,17); il testo resta sopra 4,5:1.
+   * Fino alla R38 era `surfaceContainerHigh`, che nel tema chiaro quasi non si vedeva (1,06).
+   */
   @Composable
-  fun neutralColors(): FluidBubbleColors = with(MaterialTheme.colorScheme) { FluidBubbleColors(surfaceContainerHigh, onSurface) }
+  fun neutralColors(): FluidBubbleColors = with(MaterialTheme.colorScheme) {
+    FluidBubbleColors(onSurface.copy(alpha = NeutralTint).compositeOver(background), onSurface)
+  }
+}
+
+/**
+ * P-83 · La codina che sporge oltre l'angolo in basso dal lato di chi parla (la fine della riga, speculare in RTL),
+ * sotto il raccordo stretto di [FluidBubbleDefaults.TailShape]. È dipinta nello spazio fra i messaggi: la misura e il
+ * bersaglio del tocco della bolla restano quelli di prima.
+ */
+private fun Modifier.bubbleTail(tint: Color) = drawWithCache {
+  val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
+  val edge = if (direction > 0) size.width else 0f
+  fun x(inset: Float) = edge - direction * inset.dp.toPx()
+  val bottom = size.height
+  val tail = Path().apply {
+    moveTo(x(15f), bottom - 5.dp.toPx())
+    lineTo(x(2f), bottom - 9.dp.toPx())
+    cubicTo(x(3f), bottom - 3.dp.toPx(), x(2f), bottom, x(-1f), bottom + 4.dp.toPx())
+    cubicTo(x(5f), bottom + 3.dp.toPx(), x(10f), bottom, x(15f), bottom - 5.dp.toPx())
+    close()
+  }
+  onDrawBehind { drawPath(tail, tint) }
 }
 
 @Composable
-private fun Modifier.questionSurface(glass: Boolean, shape: Shape, color: Color): Modifier {
+private fun Modifier.questionSurface(glass: Boolean, shape: Shape, color: Color, tail: Boolean): Modifier {
   val canvas = LocalFluidCanvasBackdrop.current
-  if (!glass || canvas == null || Build.VERSION.SDK_INT < 31) return background(color, shape)
+  if (!glass || canvas == null || Build.VERSION.SDK_INT < 31) {
+    return (if (tail) bubbleTail(color) else this).background(color, shape)
+  }
   // Una pellicola colorata sopra il fondale della pagina. Il testo non partecipa alla trasparenza.
-  val tint = GlassTint(overlay = color.copy(alpha = 0.88f), fallback = color, hairline = Color.Transparent)
-  return glassSurface(canvas, tint.forSystemContrast(), shape, role = GlassRole.Content)
+  val tint = GlassTint(overlay = color.copy(alpha = 0.88f), fallback = color, hairline = Color.Transparent).forSystemContrast()
+  // La codina sta fuori dal vetro, che ritaglia alla forma: ha la tinta della pellicola sul fondo della pagina.
+  return (if (tail) bubbleTail(tint.overlay) else this).glassSurface(canvas, tint, shape, role = GlassRole.Content)
 }
 
 @Composable
@@ -118,6 +165,9 @@ internal fun UserQuestion(
   onLinkClick: ((String) -> Unit)?,
   links: Boolean,
   messageKey: Any?,
+  expanded: Boolean? = null,
+  onExpandedChange: ((Boolean) -> Unit)? = null,
+  tail: Boolean = false,
 ) {
   val card = style == FluidMessageStyle.Card
   val menu = rememberFluidContextMenu(
@@ -132,7 +182,13 @@ internal fun UserQuestion(
     val base = FluidMarkdownDefaults.style(textColor = ink, mutedColor = ink)
     base.copy(linkColor = ink, markerColor = ink, quoteBar = ink, code = base.code.copy(color = MaterialTheme.colorScheme.onSurface))
   } else null
-  var expanded by rememberSaveable(messageKey ?: text) { mutableStateOf(false) }
+  // Lo stato è dell'app quando passa [expanded]; altrimenti lo salva la bolla, come fino alla R38.
+  var saved by rememberSaveable(messageKey ?: text) { mutableStateOf(false) }
+  val open = expanded ?: saved
+  val setOpen: (Boolean) -> Unit = { value ->
+    if (expanded == null) saved = value
+    onExpandedChange?.invoke(value)
+  }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
 
   @Composable
@@ -142,7 +198,7 @@ internal fun UserQuestion(
       val density = LocalDensity.current
       val width = (constraints.maxWidth - with(density) { padding.roundToPx() * 2 }).coerceAtLeast(1)
       val measurer = if (collapse != null) rememberTextMeasurer() else null
-      val preview = remember(text, collapse, width, density, measurer, md, options, body, onLinkClick) {
+      val compact = remember(text, collapse, width, density, measurer, md, options, body, onLinkClick) {
         if (collapse == null || measurer == null) return@remember null
         val bounds = Constraints(maxWidth = width)
         val long = text.length > collapse.characters || if (md == null) {
@@ -153,20 +209,30 @@ internal fun UserQuestion(
         if (!long) return@remember null
         val flat = if (md == null) AnnotatedString(text) else FluidMarkdownDefaults.preview(text, md, options, onLinkClick)
         val rows = measurer.measure(flat, body, maxLines = collapse.previewLines + 1, constraints = bounds)
-        if (rows.lineCount <= collapse.previewLines) return@remember flat
+        if (rows.lineCount <= collapse.previewLines) return@remember CompactQuestion(flat, flat.text)
         // Text(maxLines) da solo lascia bersagli di link anche sotto il ritaglio. Elimina
         // anche i link che attraversano il taglio, tenendo leggibile la parte dell'etichetta.
         val end = rows.getLineEnd(collapse.previewLines - 1, visibleEnd = true)
-        flat.flatMapAnnotations { range ->
-          if (range.item is LinkAnnotation && range.end > end) emptyList() else listOf(range)
-        }.subSequence(0, end)
+        CompactQuestion(
+          flat.flatMapAnnotations { range ->
+            if (range.item is LinkAnnotation && range.end > end) emptyList() else listOf(range)
+          }.subSequence(0, end),
+          flat.text,
+        )
       }
+      val preview = compact?.preview
       val canToggle = preview != null
-      val toggle = if (canToggle) ({ expanded = !expanded }) else null
-      val label = stringResource(if (expanded) R.string.fluid_question_hide else R.string.fluid_question_show)
-      val state = stringResource(if (expanded) R.string.fluid_question_open else R.string.fluid_question_closed)
+      val toggle = if (canToggle) ({ setOpen(!open) }) else null
+      val label = stringResource(if (open) R.string.fluid_question_hide else R.string.fluid_question_show)
+      val state = stringResource(if (open) R.string.fluid_question_open else R.string.fluid_question_closed)
       val anchor = if (actions.isNotEmpty()) Modifier.fluidContextMenuAnchor(menu) else Modifier
-      val interactive = anchor.fluidPressable(
+      // L'etichetta del tocco («Mostra tutto», «Mostra meno»), e a bolla compatta il testo intero per TalkBack,
+      // che altrimenti leggerebbe solo l'anteprima.
+      val labels = if (toggle == null) Modifier else Modifier.semantics {
+        onClick(label = label) { toggle(); true }
+        if (!open && compact != null) contentDescription = compact.full
+      }
+      val interactive = anchor.then(labels).fluidPressable(
         onClick = toggle, onLongClick = if (actions.isNotEmpty()) ({ menu.open() }) else null,
         pressedScale = 1f, haptic = null,
       ).semantics {
@@ -174,13 +240,13 @@ internal fun UserQuestion(
           stateDescription = state
           customActions = talkBack + CustomAccessibilityAction(label) { toggle(); true }
         } else customActions = talkBack
-      }
-      val surface = if (card) interactive else interactive.questionSurface(glass, shape, colors.container)
+      }.testTag(FluidBubbleDefaults.SurfaceTestTag)
+      val surface = if (card) interactive else interactive.questionSurface(glass, shape, colors.container, tail)
         .padding(horizontal = padding, vertical = 12.dp)
       Column(surface) {
         Column(if (canToggle && !reduced) Modifier.animateContentSize(FluidMotion.snappy()) else Modifier) {
           when {
-            canToggle && !expanded -> Text(
+            canToggle && !open -> Text(
               preview!!, style = body, color = ink, maxLines = collapse!!.previewLines,
               modifier = Modifier.previewFade(),
             )
@@ -217,6 +283,9 @@ internal fun UserQuestion(
     }
   }
 }
+
+/** L'anteprima della domanda compatta e il suo testo intero, in chiaro, per TalkBack. */
+private class CompactQuestion(val preview: AnnotatedString, val full: String)
 
 // La maschera appartiene alle sole tre righe, mai alla lastra, agli allegati o al tasto.
 private fun Modifier.previewFade() = graphicsLayer {

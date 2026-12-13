@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyLayoutScrollScope
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,6 +31,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -235,6 +237,7 @@ class FluidChatScroll(val list: LazyListState, positioned: Boolean, follow: Bool
     require(index >= 0)
     restoredReaderKey = null
     pending = null
+    awaiting.value = false
     savedDistance = null
     hold(null)
     follow = false
@@ -256,6 +259,19 @@ class FluidChatScroll(val list: LazyListState, positioned: Boolean, follow: Bool
     return saved.copy(index = item.index)
   }
 
+  private val awaiting = mutableStateOf(false)
+
+  /**
+   * Vero mentre [revealTurn] aspetta che il suo [fluidChatTurn] entri nella lista e venga misurato.
+   * Solo lettura: torna falso all'arrivo del turno, alla scadenza del tetto, con [cancelReveal], con
+   * un altro comando o con una risalita del lettore. Durante l'attesa [following] resta vero e la
+   * crescita del fondo (la risposta precedente) si segue comunque.
+   */
+  val awaitingTurn: State<Boolean> get() = awaiting
+
+  internal var revealTimeoutMillis = RevealTurnTimeoutMillis
+    private set
+
   /** Una domanda senza ancora porta in fondo, come nelle chat con un item per messaggio. */
   fun revealLatest() {
     anchor = null
@@ -263,13 +279,52 @@ class FluidChatScroll(val list: LazyListState, positioned: Boolean, follow: Bool
   }
 
   /**
-   * Mostra l'inizio dell'ultimo [fluidChatTurn], anche se è più alto dell'area utile.
-   * L'item può arrivare dopo l'invio. Si attende la sua chiave fino a una risalita
-   * del lettore, un altro comando o un cambio di conversazione.
+   * Mostra l'inizio del [fluidChatTurn] con chiave [anchorKey], anche se è più alto dell'area utile e anche
+   * con altri item dopo di lui (una tastiera, le domande in coda). L'item può arrivare dopo l'invio: finché
+   * manca, [awaitingTurn] è vero e si segue il fondo. Si attende al più [RevealTurnTimeoutMillis]; poi si
+   * ripiega su [revealLatest]. L'attesa finisce prima con una risalita del lettore, un altro comando,
+   * [cancelReveal] o un cambio di conversazione.
+   *
+   * La chiave entra nel salvataggio dello stato solo se il `SaveableStateRegistry` la accetta (`canBeSaved`,
+   * ad esempio `Long` o `String`): una chiave non salvabile non fa cadere l'app ma viene omessa al salvataggio,
+   * quindi dopo una ricreazione il turno torna un item normale e una richiesta pendente ripiega su [revealLatest].
    */
-  fun revealTurn(anchorKey: Any) {
-    anchor = ChatAnchor(anchorKey)
+  fun revealTurn(anchorKey: Any) = revealTurn(anchorKey, RevealTurnTimeoutMillis)
+
+  /**
+   * Come [revealTurn], con un tetto proprio all'attesa della chiave, in millisecondi. Scaduto il tetto
+   * senza che il turno sia arrivato, si ripiega su [revealLatest]. Vale la stessa regola di salvataggio
+   * sulla chiave (`canBeSaved`).
+   */
+  fun revealTurn(anchorKey: Any, timeoutMillis: Long) {
+    require(timeoutMillis > 0)
+    val next = ChatAnchor(anchorKey)
+    val info = list.layoutInfo
+    info.trailingAfter(anchorKey)?.let { (region, exact) ->
+      next.trailing = region
+      next.trailingExact = exact
+      next.trailingCount = if (exact) info.totalItemsCount else -1
+    }
+    anchor = next
+    revealTimeoutMillis = timeoutMillis
     request(ChatDestination.Question)
+    awaiting.value = true
+  }
+
+  /**
+   * Annulla un [revealTurn] che aspetta ancora il suo turno o che sta ancora correndo verso la domanda.
+   * Non sposta la lista e non cambia il seguito: se si stava seguendo, si continua a seguire il fondo.
+   * Un turno mai arrivato perde l'ancora e, se arriva più tardi, è un item normale. Un turno già in cima
+   * conserva il suo spazio libero. Senza una richiesta in corso non fa niente.
+   */
+  fun cancelReveal() {
+    if (awaiting.value) anchor = null
+    awaiting.value = false
+    if (pending == ChatDestination.Question) pending = null
+  }
+
+  internal fun endAwaiting() {
+    if (awaiting.value) awaiting.value = false
   }
 
   /**
@@ -286,11 +341,19 @@ class FluidChatScroll(val list: LazyListState, positioned: Boolean, follow: Bool
     heldContentWidth = null
     restoredReaderKey = null
     pending = destination
+    awaiting.value = false
     follow = true
     reveals++
   }
 
   companion object {
+    /**
+     * Il tetto di serie dell'attesa di [revealTurn], 5 secondi. Basta a una scrittura nel database e al
+     * flusso che la riporta alla lista anche su un telefono lento; se l'invio fallisce prima di scrivere,
+     * la lista non resta ferma in attesa di una chiave che non arriverà.
+     */
+    const val RevealTurnTimeoutMillis: Long = 5_000L
+
     // I primi quattro valori e la chiave restano leggibili anche dai salvataggi precedenti.
     val Saver: Saver<FluidChatScroll, Any> = saverFor(null)
 
@@ -310,7 +373,9 @@ class FluidChatScroll(val list: LazyListState, positioned: Boolean, follow: Bool
         }
         listOf(
           index, offset,
-          if (scroll.positioned) 1 else 0, if (scroll.follow) 1 else 0, scroll.anchor?.key,
+          // Una chiave che il registro non sa salvare resta fuori: dopo la ricreazione il turno torna un
+          // item normale e una richiesta ancora in corso diventa revealLatest.
+          if (scroll.positioned) 1 else 0, if (scroll.follow) 1 else 0, scroll.anchor?.key?.takeIf { canBeSaved(it) },
           scroll.pending?.name, scroll.list.remaining(), scroll.heldContentHeight, conversation,
           scroll.heldContentWidth, reader,
         )
@@ -325,6 +390,9 @@ class FluidChatScroll(val list: LazyListState, positioned: Boolean, follow: Bool
             anchor = saved.getOrNull(4)?.let(::ChatAnchor)
             if (follow) {
               pending = ChatDestination.entries.find { it.name == saved.getOrNull(5) }
+              // Senza la chiave la domanda non si può più cercare: si va alla fine.
+              if (pending == ChatDestination.Question && anchor == null) pending = ChatDestination.End
+              awaiting.value = pending == ChatDestination.Question
               savedDistance = saved.getOrNull(6) as? Int
               heldContentHeight = saved.getOrNull(7) as? Int
               heldContentWidth = saved.getOrNull(9) as? Int
@@ -347,19 +415,40 @@ internal class ChatAnchor(val key: Any) {
   var contentSize by mutableStateOf(IntSize.Zero)
   val contentHeight: Int get() = contentSize.height
   var approachedCount: Int? = null
+
+  /** Lo spazio degli item dopo il turno, spaziature comprese, letto dall'ultima misura della lista. */
+  var trailing by mutableIntStateOf(0)
+
+  // Misura esatta (l'ultimo item vero era disposto) e numero di item a cui si riferisce.
+  var trailingExact = false
+  var trailingCount = -1
+
+  // Cosa ha usato l'ultima misura del segnaposto. Campi semplici: li scrive la misura,
+  // li legge il seguito sullo stesso layoutInfo, senza invalidare niente.
+  var appliedTrailing = 0
+  var parentHeight = 0
+
+  /** Vero se con [region] il turno cambierà altezza alla prossima misura. */
+  fun reshapes(region: Int): Boolean {
+    if (region == appliedTrailing) return false
+    return maxOf(contentHeight, parentHeight - appliedTrailing) != maxOf(contentHeight, parentHeight - region)
+  }
 }
 
 /**
  * Un turno della lista, con la domanda per prima e la risposta sotto. Solo il turno indicato da
- * [FluidChatScroll.revealTurn] occupa almeno l'area utile della lista. Il minimo è quello della LazyColumn
- * al netto dei due padding, anche in FluidScreen, e cambia insieme alla tastiera. Il segnaposto dietro
- * al testo non aggiunge né un item né un nodo per TalkBack.
+ * [FluidChatScroll.revealTurn] occupa almeno l'area utile della lista: il minimo è quello della LazyColumn
+ * al netto dei due padding, anche in FluidScreen, meno lo spazio degli item che vengono dopo di lui (una
+ * tastiera, le domande in coda). Cambia con la tastiera di sistema nella stessa misura; quando cambiano gli
+ * item dopo, alla misura successiva, senza spostare la domanda. Il segnaposto dietro al testo non aggiunge
+ * né un item né un nodo per TalkBack.
  */
 fun LazyListScope.fluidChatTurn(scroll: FluidChatScroll, key: Any, content: @Composable ColumnScope.() -> Unit) {
   val anchor = scroll.anchor?.takeIf { it.key == key }
   item(key = key, contentType = anchor) {
     Box {
-      if (anchor != null) Spacer(Modifier.fillParentMaxHeight())
+      // Letto in composizione: un cambio ricompone solo questo Box e la lista lo rimisura.
+      if (anchor != null) Spacer(Modifier.roomBefore(anchor, anchor.trailing).fillParentMaxHeight())
       // Registriamo insieme il vincolo orizzontale e l'altezza naturale. La larghezza
       // occupata da una riga di testo può cambiare anche solo perché Aria sta scrivendo.
       val measure = if (anchor == null) Modifier else Modifier.layout { measurable, constraints ->
@@ -369,6 +458,32 @@ fun LazyListScope.fluidChatTurn(scroll: FluidChatScroll, key: Any, content: @Com
       }
       Column(measure, content = content)
     }
+  }
+}
+
+// Lo spazio degli item dopo il turno viene dalla misura precedente: chi viene dopo nella lista
+// si misura dopo il turno. Nessuna misura dentro la misura, e il valore dipende solo dagli altri item.
+private fun Modifier.roomBefore(anchor: ChatAnchor, trailing: Int) = layout { measurable, constraints ->
+  val full = measurable.measure(constraints)
+  anchor.parentHeight = full.height
+  anchor.appliedTrailing = trailing
+  layout(full.width, (full.height - trailing).coerceAtLeast(constraints.minHeight)) {}
+}
+
+/**
+ * Lo spazio fra la fine del turno [key] e la fine dell'ultimo item disposto, spaziature comprese, insieme a un
+ * booleano che dice se la misura è esatta (l'ultimo item vero è disposto) oppure un limite inferiore (ci sono item
+ * dopo il turno ma l'ultimo è ancora spinto sotto il viewport). Null se il turno non è disposto o nessun item dopo
+ * di lui lo è mentre l'ultimo è fuori vista.
+ */
+private fun LazyListLayoutInfo.trailingAfter(key: Any): Pair<Int, Boolean>? {
+  val turn = visibleItemsInfo.lastOrNull { it.key == key } ?: return null
+  val tail = visibleItemsInfo.lastOrNull() ?: return null
+  val span = (tail.offset + tail.size - turn.offset - turn.size).coerceAtLeast(0)
+  return when {
+    tail.index == totalItemsCount - 1 -> span to true
+    tail.index > turn.index -> span to false
+    else -> null
   }
 }
 
@@ -432,7 +547,9 @@ fun rememberFluidChatScrollKeys(): FluidChatScrollKeys = rememberSaveable(saver 
 /**
  * Segue la risposta finché il lettore non risale. Si compone una volta accanto alla lista che usa
  * [FluidChatScroll.list]. Per la domanda in cima usa [fluidChatTurn] e passa la sua chiave a
- * [FluidChatScroll.revealTurn]. A riposo `snapshotFlow` non chiede fotogrammi.
+ * [FluidChatScroll.revealTurn]. Il turno si cerca per chiave e il fondo è l'ultimo item vero, quindi
+ * dopo il turno possono stare altri item (una tastiera, le domande in coda). A riposo `snapshotFlow`
+ * non chiede fotogrammi.
  */
 @Composable
 fun FluidFollowBottom(scroll: FluidChatScroll) {
@@ -443,6 +560,39 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
   DisposableEffect(scroll) {
     scroll.observePositions(positionScope)
     onDispose { scroll.observePositions(null) }
+  }
+  // Lo spazio degli item dopo il turno ancorato. Si scrive solo quando cambia: il segnaposto
+  // si rimisura una volta, e la misura successiva non lo cambia più. Se l'ultimo item è ancora
+  // spinto sotto il viewport, il tratto visibile dopo il turno funge da limite inferiore monotono.
+  LaunchedEffect(scroll) {
+    snapshotFlow {
+      scroll.anchor?.let { anchor ->
+        val info = scroll.list.layoutInfo
+        info.trailingAfter(anchor.key)?.let { (region, exact) -> Triple(anchor, region, exact to info.totalItemsCount) }
+      }
+    }.collect { found ->
+      found?.let { (anchor, region, meta) ->
+        val (exact, count) = meta
+        if (exact) {
+          anchor.trailing = region
+          anchor.trailingExact = true
+          anchor.trailingCount = count
+        } else if (region > anchor.trailing || anchor.trailingCount != count) {
+          if (region > anchor.trailing) anchor.trailing = region
+          anchor.trailingExact = false
+          anchor.trailingCount = -1
+        }
+      }
+    }
+  }
+  // Il tetto dell'attesa della chiave: poi si va alla fine come con revealLatest.
+  if (scroll.awaitingTurn.value) {
+    val token = scroll.reveals
+    val timeoutMillis = scroll.revealTimeoutMillis
+    LaunchedEffect(scroll, token) {
+      delay(timeoutMillis)
+      if (scroll.awaitingTurn.value && scroll.reveals == token) scroll.revealLatest()
+    }
   }
   // LaunchedEffect può partire quando il primo layout ha già normalizzato lo scarto.
   // Ascoltiamo subito gli eventuali requestScrollToItem dell'app, solo fino a quella
@@ -466,6 +616,9 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
       scroll.restoreReader()
     } else {
       withTimeoutOrNull(FirstLayoutTimeoutMillis) { count.first { it > 0 } }
+      // La prima misura può riprendere questo effetto mentre la lista è ancora nella misura
+      // (la regola di prova v1 lo fa). Il salto aspetta il fotogramma successivo.
+      withFrameNanos { }
       // Durante l'attesa l'app può aver già scelto un punto di lettura.
       if (!scroll.positioned && scroll.pending == null) scroll.follow = guarded { list.jumpToEnd() }
       scroll.positioned = true
@@ -496,6 +649,15 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
         }
         before = sample.copy(position = origin)
       }
+      if (sample.settling && sample.appPosition == null) {
+        // Gli item dopo il turno hanno cambiato misura e il segnaposto la segue alla prossima.
+        // Se intanto la lista è arretrata per riempire il fondo, si torna al punto di prima.
+        previous = before
+        if (!sample.scrolling && sample.count == before.count && sample.position != before.position) {
+          list.requestScrollToItem(before.position.index, before.position.offset)
+        }
+        return@collect
+      }
       val resized = sample.resizedFrom(before)
       val reference = sample.referenceIndex(before, list)
       val direction = sample.readerDirection(before, reference)
@@ -512,9 +674,10 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
       if (holding && atQuestion && !contentGrew) {
         if (sample.scrolling) return@collect
         scroll.pending = null
+        scroll.endAwaiting()
         scroll.hold(sample)
         if (sample.questionOffset != 0) {
-          scroll.follow = guarded { list.scrollToItem(sample.count - 1) }
+          scroll.follow = guarded { list.scrollToItem(sample.turnIndex ?: (sample.count - 1)) }
           previous = scroll.sample()
         }
         return@collect
@@ -525,18 +688,26 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
       if (!holding || scroll.pending != ChatDestination.Question) scroll.hold(null)
       val decision = FluidFollowRule.observe(
         scroll.follow, sample.scrolling, direction, sample.distance,
-        sample.count > before.count && (sample.lastKey == null || sample.lastKey != before.lastKey),
+        sample.count > before.count && (sample.lastKey == null || sample.tailKeys != before.tailKeys),
         contentGrew || sample.distance != null && sample.distance > (before.distance ?: 0), scroll.pending != null, slack,
       )
       scroll.follow = decision.follow
       if (!decision.follow || direction != 0) scroll.pending = null
+      if (scroll.pending != ChatDestination.Question || sample.anchor != null && sample.anchor === scroll.anchor) scroll.endAwaiting()
       if (decision.action == FluidFollowAction.None || sample.count == 0) return@collect
       val target = scroll.pending ?: ChatDestination.End
       // Da lontano possiamo avvicinarci una volta all'ultimo indice noto. Se
       // appartiene al turno precedente aspettiamo la misura della chiave giusta.
       if (target == ChatDestination.Question && sample.anchor !== scroll.anchor &&
         (sample.distance != null || scroll.anchor?.approachedCount == sample.count)
-      ) return@collect
+      ) {
+        // Intanto il fondo si segue: la risposta precedente può ancora crescere.
+        if (sample.distance != null && sample.distance > 0 && !sample.scrolling) {
+          guarded { list.jumpToEnd() }
+          previous = scroll.sample().copy(reveals = sample.reveals, count = sample.count)
+        }
+        return@collect
+      }
       scroll.pending = target
       // Il salto chiesto nello stesso giro sostituisce la posa di lettura.
       // Completiamo quel posizionamento una sola volta, già sul fondo voluto.
@@ -550,13 +721,20 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
         when {
           !scroll.follow -> {
             scroll.pending = null
+            scroll.endAwaiting()
             scroll.hold(null)
           }
-          after.count != sample.count -> Unit // nuova destinazione da misurare
-          target == ChatDestination.End -> scroll.pending = null
+          after.count != sample.count -> {
+            if (after.anchor === scroll.anchor) scroll.endAwaiting()
+          }
+          target == ChatDestination.End -> {
+            scroll.pending = null
+            scroll.endAwaiting()
+          }
           after.anchor !== scroll.anchor -> scroll.anchor?.approachedCount = after.count
           after.questionOffset == 0 -> {
             scroll.pending = null
+            scroll.endAwaiting()
             // Il prefisso può aver spinto l'item fuori vista. Solo ora conosciamo
             // la misura da confrontare con quella salvata prima dello smontaggio.
             if (scroll.grewAtSameWidth(after)) {
@@ -566,6 +744,7 @@ fun FluidFollowBottom(scroll: FluidChatScroll) {
               scroll.hold(after)
             }
           }
+          else -> scroll.endAwaiting()
         }
       }
       previous = scroll.sample().copy(reveals = sample.reveals, count = sample.count)
@@ -599,6 +778,7 @@ private data class FollowSample(
   val room: Int, val lastSize: Int, val lastKey: Any?, val anchor: ChatAnchor?,
   val contentHeight: Int, val contentWidth: Int, val questionOffset: Int?,
   val appPosition: Pair<Int, Int>?, val measured: Boolean,
+  val turnIndex: Int? = null, val settling: Boolean = false, val tailKeys: List<Any> = emptyList(),
 ) {
   fun resizedFrom(before: FollowSample): Boolean = room != before.room
 
@@ -626,21 +806,47 @@ private data class FollowSample(
   }
 }
 
+// Il turno ancorato si riconosce dal tipo, che porta il segnaposto: con la sola chiave
+// l'item potrebbe essere ancora quello misurato prima della richiesta.
+private fun LazyListLayoutInfo.anchoredTurn(anchor: ChatAnchor?): LazyListItemInfo? =
+  anchor?.let { visibleItemsInfo.lastOrNull { item -> item.contentType === it } }
+
 private fun FluidChatScroll.sample(): FollowSample {
   val info = list.layoutInfo
   val index = list.firstVisibleItemIndex
   // Il primo item di visibleItemsInfo può essere nel padding sotto la barra.
   val first = info.visibleItemsInfo.firstOrNull { it.index == index }
+  // Il fondo è l'ultimo item vero; il turno ancorato può avere altri item dopo di sé.
   val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 }
-  val marker = last?.contentType as? ChatAnchor
+  val turn = info.anchoredTurn(anchor)
+  val marker = turn?.contentType as? ChatAnchor
+  val region = if (turn != null && last != null) (last.offset + last.size - turn.offset - turn.size).coerceAtLeast(0) else null
+  val tailKeys = if (last == null) emptyList() else info.visibleItemsInfo.takeLast(TailKeyCount).map { it.key }
   return FollowSample(
     ReadingPosition(index, list.firstVisibleItemScrollOffset, first?.key),
-    list.isScrollInProgress, list.remaining(), info.totalItemsCount, reveals,
-    info.viewportEndOffset - info.afterContentPadding, last?.size ?: 0, last?.key, marker,
-    marker?.contentHeight ?: 0, marker?.contentSize?.width ?: 0, last?.offset,
+    list.isScrollInProgress, list.remaining() ?: if (follow) turn?.estimatedRemaining(info, marker) else null, info.totalItemsCount, reveals,
+    // L'area del turno: quella della lista meno gli item che lo seguono.
+    info.viewportEndOffset - info.afterContentPadding - (region ?: marker?.trailing ?: 0),
+    // Con un turno ancorato conta tutto il tratto dalla domanda al fondo, segnaposto compreso.
+    if (turn != null && last != null) last.offset + last.size - turn.offset else last?.size ?: 0,
+    last?.key, marker,
+    marker?.contentHeight ?: 0, marker?.contentSize?.width ?: 0, turn?.offset,
     appPosition, appPosition == null || hasPositionMeasure(info) && first?.offset == -list.firstVisibleItemScrollOffset,
+    turn?.index, marker != null && region != null && marker.reshapes(region), tailKeys,
   )
 }
+
+// Il turno cresciuto può spingere fuori vista gli item dopo di lui. La loro misura è quella
+// dell'ultima volta, valida solo se era esatta per questo numero di item e il fondo stimato
+// cade davvero oltre il viewport: altrimenti resta null (ultimo item fuori vista).
+private fun LazyListItemInfo.estimatedRemaining(info: LazyListLayoutInfo, anchor: ChatAnchor?): Int? {
+  if (anchor == null || !anchor.trailingExact || anchor.trailingCount != info.totalItemsCount) return null
+  val estimate = offset + size + anchor.trailing + info.afterContentPadding - info.viewportEndOffset
+  return estimate.takeIf { it > info.afterContentPadding }
+}
+
+/** Quante chiavi in fondo distinguono un item aggiunto prima di una coda fissa da un inserimento in testa. */
+private const val TailKeyCount = 4
 
 /**
  * Distanza in pixel dal fondo della risposta al bordo sopra il composer. Lo spazio libero di
@@ -673,15 +879,23 @@ suspend fun LazyListState.jumpToEnd() {
  */
 private suspend fun FluidChatScroll.travel(start: FollowSample, target: ChatDestination, immediate: () -> Boolean) {
   val index = start.count - 1
+  val anchor = anchor.takeIf { target == ChatDestination.Question }
   list.scroll {
     val scope = LazyLayoutScrollScope(list, this)
     fun remaining(): Int {
-      val item = list.layoutInfo.visibleItemsInfo.lastOrNull { it.index == index }
-        ?: return scope.calculateDistanceTo(index)
-      return if (target == ChatDestination.Question) item.offset else list.remaining() ?: 0
+      val info = list.layoutInfo
+      // Verso la domanda conta la cima del turno, ovunque sia nella lista. Finché non è
+      // disposto ci si avvicina all'ultimo indice: il turno entra in vista prima di lui.
+      info.anchoredTurn(anchor)?.let {
+        endAwaiting()
+        return it.offset
+      }
+      if (info.visibleItemsInfo.none { it.index == index }) return scope.calculateDistanceTo(index)
+      return if (target == ChatDestination.Question) 0 else list.remaining() ?: 0
     }
     fun arrive() {
-      if (list.remaining() == null) scope.snapToItem(index)
+      // Alla fine della lista il turno, che precede gli item della coda, è disposto.
+      if (list.remaining() == null || anchor != null && list.layoutInfo.anchoredTurn(anchor) == null) scope.snapToItem(index)
       scrollBy(remaining().toFloat())
     }
     if (immediate()) {
@@ -695,11 +909,23 @@ private suspend fun FluidChatScroll.travel(start: FollowSample, target: ChatDest
     AnimationState(0f).animateTo(initial, FollowSpec) {
       val now = sample()
       when {
+        reveals != start.reveals || !follow || pending != target -> cancelAnimation()
+        // Il segnaposto si adegua agli item dopo il turno: la lista può arretrare per un
+        // fotogramma senza che il lettore si sia mosso. La strada si rimisura al passo dopo.
+        now.settling -> {
+          expected = now
+          if (now.count != start.count) {
+            cancelAnimation()
+          } else if (value == initial) {
+            arrive()
+            cancelAnimation()
+          }
+        }
         now.readerDirection(expected, now.referenceIndex(expected, list)) < 0 -> {
           follow = false
           cancelAnimation()
         }
-        reveals != start.reveals || !follow || now.count != start.count -> cancelAnimation()
+        now.count != start.count -> cancelAnimation()
         immediate() || value == initial -> {
           arrive()
           cancelAnimation()

@@ -227,8 +227,8 @@ class AskInput<C>(
    * R38 · P-46 · Quanti suggerimenti di seguito (`[[segue:Fammi un esempio]]`) al massimo dopo la risposta, **contati a parte**
    * dai chip d'azione (al piu' tre, [chipFilter]): vanno in [AskResult.followUps], [Exchange.followUps] e
    * `AssistantState.Done.followUps`. Valgono solo fuori dal codice e nel blocco in fondo alla risposta, di una riga e al piu'
-   * [ChipParser.FOLLOW_UP_MAX_CHARS] caratteri ([ChipParser]). Di serie **0**: spenti, `segue` e' un marcatore come gli altri e
-   * tutto va com'era. L'app che li accende lo dice anche al modello nel prompt.
+   * [ChipParser.FOLLOW_UP_MAX_CHARS] caratteri ([ChipParser]). Di serie **0**: spenti; `[[segue:…]]` fuori dal codice si toglie
+   * comunque dal testo salvato e non diventa mai un chip d'azione (C-6b3). L'app che li accende lo dice anche al modello nel prompt.
    */
   val followUps: Int = 0,
   /**

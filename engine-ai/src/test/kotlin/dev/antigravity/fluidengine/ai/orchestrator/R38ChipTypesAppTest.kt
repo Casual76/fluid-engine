@@ -95,11 +95,13 @@ class R38ChipTypesAppTest {
   }
 
   @Test
-  fun `con i suggerimenti accesi segue e sempre fra i tipi, con quelli spenti no`() {
+  fun `segue e sempre fra i tipi, con i suggerimenti accesi e con quelli spenti`() {
     val types = ChipParser.KnownTypes - "segue"
+    // C-6b3: coi suggerimenti spenti il marcatore non resta piu' nel testo salvato.
     val off = parse("Ecco.\n\n[[segue:Fammi un esempio]]", types, followUps = 0)
     assertTrue(off.followUps.isEmpty())
-    assertEquals("Ecco.\n\n[[segue:Fammi un esempio]]", off.text)
+    assertTrue(off.chips.isEmpty())
+    assertEquals("Ecco.", off.text)
     val on = parse("Ecco.\n\n[[segue:Fammi un esempio]]", types, followUps = 3)
     assertEquals(listOf(AnswerChip("segue", "Fammi un esempio")), on.followUps)
     assertEquals("Ecco.", on.text)
@@ -113,7 +115,8 @@ class R38ChipTypesAppTest {
   fun `un elenco vuoto spegne tutti i chip, salvo i suggerimenti se sono accesi`() {
     val text = "Ecco [[apri:Meteo]] e [[promemoria]] e [[radar]].\n\n[[segue:a]]"
     val off = parse(text, emptySet())
-    assertEquals(text, off.text)
+    // C-6b3: `segue` si toglie anche coi suggerimenti spenti; gli altri tipi restano testo.
+    assertEquals("Ecco [[apri:Meteo]] e [[promemoria]] e [[radar]].", off.text)
     assertTrue(off.chips.isEmpty() && off.followUps.isEmpty())
     val on = parse(text, emptySet(), followUps = 2)
     assertEquals("Ecco [[apri:Meteo]] e [[promemoria]] e [[radar]].", on.text)

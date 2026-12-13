@@ -67,6 +67,7 @@ internal val VoiceGlowSection = NewElementSection(
     NewElementScene("voice-glow", "Voice Glow", "La stessa frase simulata in un campo, una pillola e a fondo schermo.") {
       VoiceGlowScene(it)
     },
+    K12VoiceBeamScene,
   ),
 )
 

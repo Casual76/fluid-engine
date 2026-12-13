@@ -51,8 +51,9 @@ internal class VoiceGlowFrame {
     put("ink", ink)
   }
 
-  fun update(s: VoiceGlowSpec, m: VoiceGlowMotion, width: Float, height: Float, density: Float) {
-    val r = s.radius.coerceIn(0f, min(width, height) * .5f)
+  /** [radius] in dp: di serie quello dello stile; il pennello passa quello della sagoma, senza un nuovo stile. */
+  fun update(s: VoiceGlowSpec, m: VoiceGlowMotion, width: Float, height: Float, density: Float, radius: Float = s.radius) {
+    val r = radius.coerceIn(0f, min(width, height) * .5f)
     host.set4(width, height, r, 1f / density)
     val g = m.gather
     val scale = s.scale

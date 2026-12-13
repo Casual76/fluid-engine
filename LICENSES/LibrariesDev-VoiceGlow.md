@@ -9,6 +9,14 @@ palette, le proporzioni, i tempi e il modello di composizione pubblici di VoiceB
 styles, pixel e del port iOS VoiceGlowKit. Il moto laterale in elaborazione è implementato qui sul contratto
 pubblico di VoiceMotion. Nessun pacchetto web, risorsa Pro, Studio o modello è incluso.
 
+**R38 · K-12, P-78 e P-80.** Il fascio della dettatura di Aria (`FluidDictationGlow`, `FluidDictationGlowHalo` e
+`FluidVoiceMeter` in engine-ai-ui, `FluidVoiceGlowBrush` in engine-ui) è stato confrontato con il
+[commit 9194b0e215390773abbc753da506b35a081ad501](https://github.com/Jakubantalik/Libraries.dev/tree/9194b0e215390773abbc753da506b35a081ad501/packages/voice-glow):
+la cartella `packages/voice-glow` ha lo stesso albero git del commit qui sopra (`8f0b18ec09f4d9937e0c270d4deb92c2c58dc84d`),
+quindi stessa versione 0.5.0 e stessa licenza. `FluidVoiceMeter` riprende la finestra, il guadagno, la soglia e
+l'inviluppo di `audio.ts`, `voiceDriver.ts` e `VoiceMeter.swift`. Anche qui nessun file è copiato: il codice è originale
+in Kotlin e i file portati portano la nota MIT in testa.
+
 L'avviso generico Libraries.dev in `FluidEngineLicenses` accompagna il
 [testo MIT distribuito con engine-ui](../engine-ui/src/main/assets/fluid-engine/licenses/libraries-dev-MIT.txt).
 

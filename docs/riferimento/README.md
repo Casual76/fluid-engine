@@ -165,6 +165,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | notifiche contestuali (la card che si tocca; azioni in linea, sostituzione per gruppo, esito) | `componenti/notifiche.md` |
 | pressione, gesto, molle, movimento ridotto | `componenti/movimento.md` |
 | luce che segue la voce sul bordo di un campo, di una pillola o dello schermo, attesa in movimento | `componenti/voice-glow.md` |
+| il fascio della dettatura di Aria (tastiera, campo del pop-up, bordo dello schermo), livello dal PCM | `moduli/ai-ui-fascio-della-voce.md` |
 | due facce di una scheda che si scambiano con un’onda, oppure un impulso attorno a un avatar | `componenti/distortion-wave.md` |
 | vibrazioni | `componenti/aptica.md` |
 | il materiale di vetro, i ruoli, il costo; i **due materiali** della 4.0 (`Liquid`, il vetro nuovo, e `Classic`, quello di prima: chi sceglie, cosa cambia per un'app che aggiorna, come tenere il vetro di prima) | `componenti/vetro.md`; la libreria backdrop di Kyant0: `vetro-backdrop.md` |

@@ -138,6 +138,15 @@ lo stesso raggio allo stile. `scale` moltiplica le misure del preset. `reach`, `
 sostituiscono rispettivamente crescita verticale, apertura, velocità laterale e sollevamento della cresta.
 Le otto palette sono `Colorful`, `Mono`, `Ocean`, `Sunset`, `Forest`, `Candy`, `Ice` e `Gold`.
 
+## Il pennello, per chi disegna da sé
+
+`rememberFluidVoiceGlowBrush` dà la stessa luce come `FluidVoiceGlowBrush`, per un disegno che non può avvolgere il
+contenuto: `brush.draw(scope, bounds)` la disegna dentro un `RoundRect` dal suo bordo basso e ne segue il raggio. Il
+disegno legge il contatore dell'orologio, quindi chi lo chiama si ridisegna da solo. Parametri e valori di serie sono
+quelli di `FluidVoiceGlow`. L'orologio conta i disegni: dopo tre passi chiesti e non disegnati si ferma, e il primo
+disegno lo riaccende; in silenzio chiede un disegno ogni mezzo secondo. Lo
+usa l'alone del campo dell'assistente in `engine-ai-ui` ([il fascio della voce](../moduli/ai-ui-fascio-della-voce.md)).
+
 ## Dal livello alla luce
 
 - Il livello deve essere fra 0 e 1. I campioni non finiti valgono zero. `sensitivity` vale 1 di serie
@@ -147,7 +156,11 @@ Le otto palette sono `Colorful`, `Mono`, `Ocean`, `Sunset`, `Forest`, `Candy`, `
 - Il silenzio in ascolto conserva il respiro di `idle` (0,18, ciclo di 5,2 s) dove la politica del vetro
   consente il moto d'ambiente. Per spegnere la luce usa `active = false`. L'ingresso dura 600 ms, l'uscita
   500 ms. L'inversione riparte dalla posa corrente. Dopo l'uscita spariscono pennello, lettore e orologio.
-- `processing = true` sospende la lettura, raccoglie la luce e la sposta tra i lati. Per interrompere il
+- `processing = true` sospende la lettura, raccoglie la luce e la sposta tra i lati. `sweep` nello stile
+  (`FluidVoiceGlowSweep`) sceglie un'altra regia: quella del prototipo della Fluid Keyboard (D-109), 0,45 s di raccolta
+  con una curva che rallenta alla fine, un giro in 1,8 s, ampiezza 0,78 e livello tenuto 0,62. Senza, 600 ms, un giro in
+  2 s e livello 0,78. Con `sweep` anche il ritorno rallenta alla fine, e il movimento ridotto è una posa fissa al
+  livello tenuto. Per interrompere il
   passaggio rimetti `processing = false`. Durante l'attesa occorre mantenere `active = true`.
 - `paused` trattiene il fotogramma. Con `reducedMotion` o con la [policy del tema](movimento.md) a zero la
   luce prende una posa ferma, centrata. Non c'è campionamento continuo. Per dichiarare un nuovo valore in

@@ -41,6 +41,7 @@ data class FluidVoiceGlowColors(
  * [scale] moltiplica le misure del preset. [reach] e [spread] regolano crescita e apertura,
  * [flow] la deriva in dp/s (anche negativa) e [bend] il sollevamento in dp prima della scala.
  * I parametri nulli seguono taglia e tema. [cornerRadius] riguarda solo la luce.
+ * [sweep] sceglie il moto dell'elaborazione; null tiene quello di sempre.
  */
 @Immutable
 data class FluidVoiceGlowStyle(
@@ -61,6 +62,74 @@ data class FluidVoiceGlowStyle(
   val flow: Float? = null,
   val bend: Float? = null,
   val staticColors: Boolean = false,
+  val sweep: FluidVoiceGlowSweep? = null,
+) {
+  /** Il costruttore senza [sweep], quello della 3.1.3: mantenuto per la compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    preset: FluidVoiceGlowPreset = FluidVoiceGlowPreset.Field,
+    palette: FluidVoiceGlowPalette = FluidVoiceGlowPalette.Colorful,
+    colors: FluidVoiceGlowColors = FluidVoiceGlowColors(),
+    look: FluidVoiceGlowLook = FluidVoiceGlowLook.Glow,
+    cornerRadius: Dp = Dp.Unspecified,
+    sensitivity: Float = 1f,
+    threshold: Float = .015f,
+    attackMillis: Int = 325,
+    releaseMillis: Int = 860,
+    idle: Float = .18f,
+    strength: Float? = null,
+    scale: Float = 1f,
+    reach: Float? = null,
+    spread: Float? = null,
+    flow: Float? = null,
+    bend: Float? = null,
+    staticColors: Boolean = false,
+  ) : this(
+    preset, palette, colors, look, cornerRadius, sensitivity, threshold, attackMillis, releaseMillis, idle, strength,
+    scale, reach, spread, flow, bend, staticColors, sweep = null,
+  )
+
+  /** Il `copy` senza [sweep], quello della 3.1.3: tiene il fascio di adesso. Mantenuto per la compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    preset: FluidVoiceGlowPreset = this.preset,
+    palette: FluidVoiceGlowPalette = this.palette,
+    colors: FluidVoiceGlowColors = this.colors,
+    look: FluidVoiceGlowLook = this.look,
+    cornerRadius: Dp = this.cornerRadius,
+    sensitivity: Float = this.sensitivity,
+    threshold: Float = this.threshold,
+    attackMillis: Int = this.attackMillis,
+    releaseMillis: Int = this.releaseMillis,
+    idle: Float = this.idle,
+    strength: Float? = this.strength,
+    scale: Float = this.scale,
+    reach: Float? = this.reach,
+    spread: Float? = this.spread,
+    flow: Float? = this.flow,
+    bend: Float? = this.bend,
+    staticColors: Boolean = this.staticColors,
+  ): FluidVoiceGlowStyle = FluidVoiceGlowStyle(
+    preset, palette, colors, look, cornerRadius, sensitivity, threshold, attackMillis, releaseMillis, idle, strength,
+    scale, reach, spread, flow, bend, staticColors, sweep,
+  )
+}
+
+/**
+ * K-12 · Il fascio dell'elaborazione sul contratto `motion` dell'originale, come l'ha scritto il prototipo della Fluid
+ * Keyboard (D-109, T14.2). I colori si raccolgono in un fascio stretto in [gatherMillis], con una curva che rallenta
+ * alla fine; poi il fascio va da un lato all'altro, un giro completo in [cycleMillis], con lo scostamento
+ * `travel × sin(tempo)` e l'allungamento che vale 1 al centro e 0 ai lati. Intanto tiene il livello [heldLevel]; finita
+ * l'elaborazione torna al livello vero con la stessa curva, che anche al ritorno rallenta alla fine. Con il movimento
+ * ridotto la luce resta ferma al centro al livello [heldLevel], qualunque sia il livello letto; in elaborazione è un
+ * fascio stretto, fermo. Senza questo stile [FluidVoiceGlow] tiene la propria regia: 600 ms, un giro in 2 s, livello 0,78.
+ */
+@Immutable
+data class FluidVoiceGlowSweep(
+  val gatherMillis: Int = 450,
+  val cycleMillis: Int = 1800,
+  val travel: Float = .78f,
+  val heldLevel: Float = .62f,
 )
 
 internal fun Float?.voiceValue(default: Float): Float = if (this != null && isFinite()) this else default
@@ -110,6 +179,11 @@ internal class VoiceGlowSpec(val style: FluidVoiceGlowStyle, val dark: Boolean) 
   val brightness = if (dark) bySize(1.15f, 1.35f, 1.2f) else .95f
   val saturation = if (dark) bySize(1.2f, 1.5f, 1.5f) else 1.6f
   val tones = voiceGlowTones(style, dark)
+  val sweep = style.sweep
+  val gatherSeconds = sweep?.gatherMillis?.let { it.coerceIn(1, 60_000) * .001 } ?: .6
+  val cycleSeconds = sweep?.cycleMillis?.let { it.coerceIn(100, 600_000) * .001 } ?: 2.0
+  val travel = sweep?.travel.voiceValue(1f).coerceIn(0f, 1f)
+  val held = sweep?.heldLevel.voiceValue(.78f).coerceIn(0f, 1f)
 }
 
 private fun voiceGlowTones(style: FluidVoiceGlowStyle, dark: Boolean): IntArray {

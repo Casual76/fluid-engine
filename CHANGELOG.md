@@ -217,6 +217,29 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   non la indovina. **Cambia a vista** nel foglio «Per la dettatura»: senza modelli dice perché e cosa fare (aggiornare il
   catalogo, scegliere un altro servizio, o spegnere «Solo modelli gratuiti»), con «Aggiorna il catalogo»; e si sceglie il
   servizio fra quelli verificati che trascrivono, salvato in `sttOrder`. Parole in italiano e in inglese (`stt.xml`).
+- R38 · K-12, P-78 e P-80 — **Il fascio della voce di Aria.** `FluidDictationGlow` (nuovo, `engine-ai-ui`, pacchetto
+  `aiui/voice`): la «glowing bar» di Voice Glow (Libraries.dev, MIT) per la dettatura. Un fascio colorato e centrato sale
+  da un bordo dell'elemento (`edge`, di serie in basso; `Top`, `Start`, `End` seguono la direzione del testo), sboccia con
+  la voce e con `processing` si raccoglie in un fascio che va da un lato all'altro. I valori di serie sono quelli di
+  D-109 della Fluid Keyboard (prototipo T14.2): la tavolozza «Aurora di Aria» per tema (`FluidDictationGlowColours.Aria`,
+  più le otto palette dell'originale e `fromHalo`), il preset mobile dell'originale e il fascio dell'elaborazione del
+  prototipo (`FluidDictationGlowDefaults`). Il fascio sopra il contenuto o dietro (`layer`). Lo shader, il ripiego sotto
+  Android 13 e l'inviluppo sono quelli di `FluidVoiceGlow`: nessuna seconda copia. Il livello si legge solo
+  nell'orologio del disegno; nessun fotogramma da spento, in pausa, fuori dalla finestra o col movimento ridotto (posa
+  fissa e centrata al livello 0,62, leggibile anche dal silenzio). L'alone del campo si ferma da solo dopo tre passi
+  non disegnati (campo nascosto, spec senza il fascio) e riparte al primo disegno. Decorativo, senza nodi per TalkBack e senza stringhe. **P-78:** `rememberFluidDictationGlowHalo` è
+  un `FluidComposerHalo` che porta il fascio nel vetro del campo di `fluidAssistantField`, dal bordo basso e lungo gli
+  angoli, sopra l'alone di prima (`under`); `withComposerHalo` lo mette in uno `FluidSearchSpec`. `FluidVoiceMeter`
+  (nuovo) dà il livello da PCM a 16 bit mono come l'analizzatore dell'originale (finestra di 1024 che parte dagli zeri, guadagno 5 × 3,1,
+  soglia, attacco e rilascio sul tempo dell'audio); l'engine non apre il microfono. **P-80:** il fascio non legge inset,
+  quindi può stare a tutta altezza dietro una tastiera trasparente. In `engine-ui`: `FluidVoiceGlowBrush` e
+  `rememberFluidVoiceGlowBrush` danno la stessa luce a chi disegna da sé; `FluidVoiceGlowStyle.sweep`
+  (`FluidVoiceGlowSweep`, campo nuovo in coda, null di serie; costruttore e `copy` di prima restano nel bytecode,
+  nascosti) sceglie il fascio dell'elaborazione; l'orologio di
+  `FluidVoiceGlow` è stato estratto in un pezzo comune. Senza `sweep`, e senza il fascio, `FluidVoiceGlow`, il campo e
+  il suo alone restano quelli di prima. Scheda `moduli/ai-ui-fascio-della-voce.md` con le ricette della tastiera e del
+  pop-up di Aria, galleria in «Elementi nuovi» → «Luce della voce» → «Il fascio della voce». Nessuna modifica
+  richiesta nelle app.
 - R38 · P-71, dopo il riesame — **Il raggio del popover ai bordi.** `popoverRadius = Dp.Infinity` faceva cadere l'app
   (`Corner size … NaN` nel ritaglio del pannello) e con un raggio infinito l'ombra del ripiego era un rettangolo. Ora un
   raggio oltre metà del lato più corto, `Dp.Infinity` compreso, e' la capsula in forma, ritaglio, ombra, sagoma e luce del

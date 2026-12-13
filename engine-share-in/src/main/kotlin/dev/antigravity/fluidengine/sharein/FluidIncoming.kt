@@ -24,8 +24,15 @@ import java.util.Locale
 /**
  * Un file arrivato, prima della copia: l'Uri dell'altra app, il tipo, il nome e il peso se l'app li dice.
  *
- * F8.88 (E-57) · [notGranted] vero se chi ha condiviso non ha dato il permesso di leggerlo (o non si è potuto
- * verificare): l'Uri resta nella lista per dire che non è arrivato, ma non si interroga e non si apre mai.
+ * F8.88 (E-57), R38 (M-149) · [notGranted] e [refused] sono veri se l'Uri è stato **rifiutato** per sicurezza:
+ * `file://` (o altro schema non `content://`), un provider dell'app stessa non dichiarato in
+ * [FluidShareInPolicy.trustedAuthorities], oppure un Uri che chi ha condiviso non aveva il permesso di farci leggere
+ * (o che non si è potuto verificare). Questi Uri restano nella lista solo per mostrare all'utente che non sono
+ * arrivati, ma non vengono mai interrogati né aperti da [FluidShareIn.read] o [FluidShareIn.copy].
+ *
+ * **Avvertenza per chi copia da sé (M-149):** un'app che legge [FluidIncoming.Files] e apre gli Uri senza passare da
+ * [FluidShareIn.copy] deve **sempre** scartare ogni file con [refused] o [notGranted] vero e verificare comunque
+ * [fluidUnsafeUri] (o [FluidShareIn.isUnsafeUri]) prima di aprire qualsiasi Uri col `ContentResolver`.
  */
 @Immutable
 class FluidIncomingFile internal constructor(
@@ -34,10 +41,13 @@ class FluidIncomingFile internal constructor(
   val name: String?,
   val sizeBytes: Long?,
   val notGranted: Boolean,
+  val refused: Boolean = notGranted,
 ) {
-  constructor(uri: Uri, mimeType: String?, name: String?, sizeBytes: Long?) : this(uri, mimeType, name, sizeBytes, notGranted = false)
+  constructor(uri: Uri, mimeType: String?, name: String?, sizeBytes: Long?) :
+    this(uri, mimeType, name, sizeBytes, notGranted = false, refused = false)
 
-  override fun toString(): String = "FluidIncomingFile($name, $mimeType, $sizeBytes B${if (notGranted) ", senza permesso" else ""})"
+  override fun toString(): String =
+    "FluidIncomingFile($name, $mimeType, $sizeBytes B${if (refused) ", rifiutato" else if (notGranted) ", senza permesso" else ""})"
 }
 
 /** Perche' qualcosa non e' arrivato o non si tiene. */
@@ -81,7 +91,14 @@ sealed class FluidIncoming {
   /** Un link, col titolo che l'app di partenza gli da' (Chrome lo mette nell'oggetto). */
   class Link(val url: String, val title: String?) : FluidIncoming()
 
-  /** Dei file, con il testo che li accompagna se c'e'. [viewed] vero per «apri con» (`VIEW`). */
+  /**
+   * Dei file, con il testo che li accompagna se c'e'. [viewed] vero per «apri con» (`VIEW`).
+   *
+   * **Sicurezza (M-149):** in una condivisione mista (`SEND_MULTIPLE`) [files] può contenere anche gli Uri rifiutati
+   * (`file://`, provider dell'app stessa, o senza permesso di chi ha condiviso) per mostrarli nella riga «Non arrivati»;
+   * questi elementi hanno [FluidIncomingFile.refused] e [FluidIncomingFile.notGranted] a `true`. Chi copia i file da sé
+   * senza [FluidShareIn.copy] deve saltarli sempre e ricontrollare [fluidUnsafeUri] prima di aprire l'Uri.
+   */
   class Files(val files: List<FluidIncomingFile>, val text: String? = null, val viewed: Boolean = false) : FluidIncoming()
 
   /** Niente da tenere, e perche'. */
@@ -105,6 +122,27 @@ object FluidShareIn {
   const val UnknownCaller: Int = -1
 
   /**
+   * R38 · M-149 · Tetto di lunghezza di serie per i testi arrivati in `EXTRA_TEXT` e `EXTRA_PROCESS_TEXT` (256 KiB di
+   * caratteri): protegge l'app da testi giganti o malevoli passati da altre app.
+   */
+  const val MaxTextChars: Int = 256 * 1024
+
+  /** R38 · M-149 · Tetto di lunghezza di serie per `EXTRA_SUBJECT` (4 KiB di caratteri). */
+  const val MaxSubjectChars: Int = 4 * 1024
+
+  /** R38 · M-149 · Tetto di lunghezza di serie per un URL condiviso (`ACTION_VIEW` o link in `EXTRA_TEXT`). */
+  const val MaxUrlChars: Int = 8 * 1024
+
+  /**
+   * R38 · M-149 · Vero se [uri] non va mai aperto per questa app: schema diverso da `content://` (es. `file://`),
+   * autorità mancante, o provider appartenente a questa stessa app non dichiarato in [FluidShareInPolicy.trustedAuthorities].
+   * Comodo per chi legge [FluidIncoming.Files] e copia i file da sé invece di passare da [copy].
+   */
+  @JvmOverloads
+  fun isUnsafeUri(context: Context, uri: Uri, policy: FluidShareInPolicy = FluidShareInPolicy()): Boolean =
+    fluidUnsafeUri(context, policy)(uri)
+
+  /**
    * Legge [intent]. Chiede al `ContentResolver` dell'altra app il tipo, il nome e il peso di ogni file: va su
    * `Dispatchers.IO`. Dalla [policy] prende solo le autorita' fidate dell'app stessa; i limiti li applica [copy].
    *
@@ -115,8 +153,12 @@ object FluidShareIn {
    * - con UID sconosciuto e senza ComponentCaller valgono solo le concessioni esplicite nel ClipData o nel dato
    *   di un «apri con», con FLAG_GRANT_READ_URI_PERMISSION.
    *
-   * Un Uri che non passa resta nella lista con [FluidIncomingFile.notGranted] e la copia lo scarta come
-   * [FluidShareInProblem.UnsafeUri]; se nessuno passa, [FluidIncoming.Unsupported] con `UnsafeUri`.
+   * R38 (M-149) · Un Uri rifiutato (`file://`, provider dell'app stessa, o senza permesso di chi ha condiviso) resta
+   * nella lista solo per mostrare cosa non è arrivato, sempre con [FluidIncomingFile.refused] e
+   * [FluidIncomingFile.notGranted] a `true`: [copy] lo scarta come [FluidShareInProblem.UnsafeUri], e chi copia da sé
+   * deve saltarlo sempre (e usare [isUnsafeUri] / [fluidUnsafeUri] prima di aprire qualsiasi Uri). Se nessuno passa,
+   * restituisce [FluidIncoming.Unsupported] con `UnsafeUri`. Anche `EXTRA_TEXT`, `EXTRA_SUBJECT` ed `EXTRA_PROCESS_TEXT`
+   * sono letti in modo protetto da extra di tipo errato o `Bundle` guasti, e limitati a [MaxTextChars] / [MaxSubjectChars].
    */
   suspend fun read(
     context: Context,
@@ -139,7 +181,7 @@ object FluidShareIn {
       if (shape !is FluidIncoming.Files) return@withContext shape
       val resolver = context.contentResolver
       // Gli Uri scartati restano nella lista senza che si chiedano metadati al provider.
-      FluidIncoming.Files(shape.files.map { if (it.notGranted || unsafe(it.uri)) it else describe(resolver, it, intent?.type) }, shape.text, shape.viewed)
+      FluidIncoming.Files(shape.files.map { if (it.refused || it.notGranted || unsafe(it.uri)) it else describe(resolver, it, intent?.type) }, shape.text, shape.viewed)
     }
   }
 
@@ -179,15 +221,23 @@ internal fun fluidIncomingShape(
   val type = intent.type
   return when (intent.action) {
     Intent.ACTION_PROCESS_TEXT -> {
-      val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-      if (text.isNullOrBlank()) FluidIncoming.Unsupported(FluidShareInProblem.Empty)
-      else FluidIncoming.Text(text, subject = null, selection = true,
-        readOnly = intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false))
+      val textExtra = fluidSafeTextExtra(intent, Intent.EXTRA_PROCESS_TEXT, FluidShareIn.MaxTextChars)
+      if (textExtra == null) FluidIncoming.Unsupported(FluidShareInProblem.Empty)
+      else FluidIncoming.Text(
+        text = textExtra.text,
+        subject = null,
+        selection = true,
+        readOnly = runCatching { intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false) }.getOrDefault(false),
+      )
     }
     Intent.ACTION_VIEW -> {
-      val data = intent.data ?: return FluidIncoming.Unsupported(FluidShareInProblem.Empty)
+      val data = runCatching { intent.data }.getOrNull() ?: return FluidIncoming.Unsupported(FluidShareInProblem.Empty)
       when (data.scheme?.lowercase(Locale.ROOT)) {
-        "http", "https" -> FluidIncoming.Link(data.toString(), null)
+        "http", "https" -> {
+          val url = data.toString()
+          if (url.length > FluidShareIn.MaxUrlChars) FluidIncoming.Unsupported(FluidShareInProblem.TooLarge)
+          else FluidIncoming.Link(url, null)
+        }
         "content" -> if (unsafe(data) || !granted(data)) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri)
         else FluidIncoming.Files(listOf(FluidIncomingFile(data, type, null, null)), viewed = true)
         else -> FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, data.scheme.orEmpty())
@@ -195,29 +245,63 @@ internal fun fluidIncomingShape(
     }
     else -> {
       val uris = fluidStreamUris(intent)
-      val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
-      val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.takeIf { it.isNotBlank() }
+      val textExtra = fluidSafeTextExtra(intent, Intent.EXTRA_TEXT, FluidShareIn.MaxTextChars)
+      val subjectExtra = fluidSafeTextExtra(intent, Intent.EXTRA_SUBJECT, FluidShareIn.MaxSubjectChars)
       when {
         uris.isNotEmpty() -> {
           val refused = uris.filter(unsafe)
           // F8.88 (E-57) · Gli Uri che chi ha condiviso non poteva farci leggere.
           val denied = uris.filter { it !in refused && !granted(it) }
-          // R2 · Tutti insicuri: niente da tenere. Alcuni: restano nella lista, e la copia li rifiuta col motivo
-          // (`UnsafeUri`), cosi' la persona legge quali non sono arrivati invece di vederli sparire.
+          // R2, R38 (M-149) · Tutti insicuri: niente da tenere. Alcuni: restano nella lista con `notGranted = true` e
+          // `refused = true` cosi' sia `FluidShareIn.copy` sia chi copia da se' li scartano sempre, mentre la persona
+          // legge quali non sono arrivati invece di vederli sparire.
           if (refused.size + denied.size == uris.size) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, uris.first().scheme.orEmpty())
           else FluidIncoming.Files(uris.map { uri ->
             when (uri) {
-              in refused -> FluidIncomingFile(uri, null, uri.lastPathSegment, null)
-              in denied -> FluidIncomingFile(uri, null, uri.lastPathSegment, null, notGranted = true)
-              else -> FluidIncomingFile(uri, type?.takeIf { t -> '*' !in t }, null, null)
+              in refused -> FluidIncomingFile(uri, null, uri.lastPathSegment, null, notGranted = true, refused = true)
+              in denied -> FluidIncomingFile(uri, null, uri.lastPathSegment, null, notGranted = true, refused = true)
+              else -> FluidIncomingFile(uri, type?.takeIf { t -> '*' !in t }, null, null, notGranted = false, refused = false)
             }
-          }, text)
+          }, textExtra?.text)
         }
-        text != null -> fluidLinkOf(text)?.let { FluidIncoming.Link(it, subject) } ?: FluidIncoming.Text(text, subject)
+        textExtra != null -> {
+          val link = if (!textExtra.truncated) fluidLinkOf(textExtra.text)?.takeIf { it.length <= FluidShareIn.MaxUrlChars } else null
+          link?.let { FluidIncoming.Link(it, subjectExtra?.text) } ?: FluidIncoming.Text(textExtra.text, subjectExtra?.text)
+        }
         else -> FluidIncoming.Unsupported(FluidShareInProblem.Empty)
       }
     }
   }
+}
+
+/** R38 · M-149 · Un testo letto in modo protetto da un extra, con l'indicazione se è stato tagliato al tetto. */
+internal class FluidSafeText(val text: String, val truncated: Boolean)
+
+/**
+ * R38 · M-149 · Legge un extra testuale senza mai lanciare su tipi sbagliati, `ClassCastException`,
+ * `BadParcelableException` o `Bundle` corrotti, e limita la lunghezza a [maxChars] prima di materializzare stringhe
+ * giganti, senza spezzare coppie surrogate UTF-16. Null se assente, guasto o solo spazi.
+ */
+internal fun fluidSafeTextExtra(intent: Intent, key: String, maxChars: Int): FluidSafeText? {
+  val raw: CharSequence = runCatching {
+    intent.getCharSequenceExtra(key) ?: intent.getStringExtra(key)
+  }.getOrNull() ?: return null
+  return runCatching {
+    val length = raw.length
+    val truncated = length > maxChars
+    val end = if (truncated) fluidSafeCharBoundary(raw, maxChars) else length
+    val text = raw.subSequence(0, end).toString()
+    if (text.isBlank()) null else FluidSafeText(text, truncated)
+  }.getOrNull()
+}
+
+/** R38 · M-149 · L'indice di taglio `<= maxChars` che non lascia un high surrogate spaiato in fondo. */
+internal fun fluidSafeCharBoundary(text: CharSequence, maxChars: Int): Int {
+  if (maxChars <= 0) return 0
+  if (text.length <= maxChars) return text.length
+  var end = maxChars
+  if (end > 0 && Character.isHighSurrogate(text[end - 1])) end--
+  return end
 }
 
 /** Gli Uri di `EXTRA_STREAM` (uno o una lista) e del `ClipData`, senza doppioni, nell'ordine. */
@@ -256,11 +340,18 @@ internal fun fluidLinkOf(text: String): String? {
 }
 
 /**
+ * R38 (M-149) · L'autorità di [uri] senza l'utente davanti (`10@media` → `media`), preservando le maiuscole/minuscole
+ * originali perché `PackageManager.resolveContentProvider` su Android è case-sensitive. Null se assente o vuota.
+ */
+internal fun fluidRawAuthority(uri: Uri): String? =
+  uri.encodedAuthority?.let { Uri.decode(it) }?.substringAfterLast('@')?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
  * F8.88 (E-57) · L'autorità di [uri] come la legge Android: senza l'utente davanti (`10@media` è `media` dell'utente
  * 10, `ContentProvider.getAuthorityWithoutUserId`), in minuscolo. Null se non c'è.
  */
 internal fun fluidAuthority(uri: Uri): String? =
-  uri.encodedAuthority?.let { Uri.decode(it) }?.substringAfterLast('@')?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+  fluidRawAuthority(uri)?.lowercase(Locale.ROOT)
 
 /**
  * Vero se [uri] e' servito da questa app e non da un'autorita' dichiarata fidata ([trusted]): un'altra app non deve
@@ -277,25 +368,30 @@ internal fun fluidIsOwnUri(uri: Uri, ownPackage: String, trusted: Set<String> = 
 /**
  * Gli Uri che non si leggono mai, per questa app: non `content://`, o serviti da lei e non dichiarati fidati.
  *
- * F8.88 (E-57) · «Serviti da lei» lo dice il **proprietario vero** del provider, chiesto al `PackageManager` con
- * l'autorità normalizzata come la legge Android (senza `userId@`, [fluidAuthority]): un provider di un'altra app con un
- * nome che comincia come il nostro pacchetto è suo, uno nostro con un nome qualsiasi è nostro. Il prefisso del pacchetto
- * resta solo quando il `PackageManager` non risponde (un provider che non vede), e allora rifiuta di più, mai di meno.
+ * F8.88 (E-57), R38 (M-149) · «Serviti da lei» lo dice il **proprietario vero** del provider, chiesto al
+ * `PackageManager` con l'autorità senza `userId@` preservando il casing originale ([fluidRawAuthority], poiché
+ * `resolveContentProvider` su Android è case-sensitive) con ripiego sul minuscolo: un provider di un'altra app con un
+ * nome che comincia come il nostro pacchetto è suo, uno nostro con un nome qualsiasi è nostro. Il prefisso del
+ * pacchetto resta solo quando il `PackageManager` non risponde (un provider che non vede), e allora rifiuta di più, mai
+ * di meno. Pubblico per le app che copiano i file di [FluidIncoming.Files] da sé senza [FluidShareIn.copy].
  */
-internal fun fluidUnsafeUri(context: Context, policy: FluidShareInPolicy): (Uri) -> Boolean {
+@JvmOverloads
+fun fluidUnsafeUri(context: Context, policy: FluidShareInPolicy = FluidShareInPolicy()): (Uri) -> Boolean {
   val own = context.packageName
   val trusted = policy.trustedAuthorities.map { it.lowercase(Locale.ROOT) }.toSet()
   val pm = context.packageManager
   return { uri ->
-    val authority = fluidAuthority(uri)
+    val rawAuthority = fluidRawAuthority(uri)
+    val authority = rawAuthority?.lowercase(Locale.ROOT)
     when {
       uri.scheme?.lowercase(Locale.ROOT) != "content" -> true
-      authority == null -> true
+      rawAuthority == null || authority == null -> true
       authority in trusted -> false
       else -> {
         val owner = runCatching {
           @Suppress("DEPRECATION")
-          pm.resolveContentProvider(authority, 0)?.packageName
+          pm.resolveContentProvider(rawAuthority, 0)?.packageName
+            ?: if (rawAuthority != authority) pm.resolveContentProvider(authority, 0)?.packageName else null
         }.getOrNull()
         if (owner != null) owner == own else fluidIsOwnUri(uri, own, policy.trustedAuthorities)
       }

@@ -60,7 +60,12 @@ vetro che cambia per sostituzione sfocata (R7): «Inquadra un documento», «Avv
   meno dell'8% della diagonale), e la pagina raddrizzata **che vola** dal foglio alla miniatura (il viaggio d'oro di
   F1B: nasce dal foglio, finisce nella pila). Col movimento ridotto niente lampo e niente volo.
 - **La fotocamera che non c'è**: senza il permesso la pagina dice «Per scansionare serve la fotocamera» con «Consenti la
-  fotocamera» (il permesso chiesto dal tasto, F8.11); senza fotocamera «La fotocamera non è disponibile».
+  fotocamera» (il permesso chiesto dal tasto, F8.11). **R38 · E-142**: dopo una risposta negativa del launcher di sistema
+  con `shouldShowRequestPermissionRationale == false` («Non chiedere più» o due rifiuti; **non** prima della prima
+  richiesta, dove Android restituisce comunque `false`), il tasto diventa **«Apri Impostazioni»** (risorse Android
+  `fluid_scan_open_settings` in `values/` e `values-it/`), apre `ACTION_APPLICATION_DETAILS_SETTINGS` per il pacchetto
+  dell'app e al rientro (`ON_RESUME`) ricontrolla automaticamente il permesso (`camera.permissionChanged()`). Senza
+  fotocamera «La fotocamera non è disponibile».
 - **Gli avvisi** (R1): uno scatto non riuscito («Scatto non riuscito, riprova») e la fila piena («Hai raggiunto il
   massimo di 100 pagine»: lo scatto non parte) prendono per 2,5 s il posto della scritta che guida, e TalkBack li dice.
   Dopo uno scatto TalkBack dice «Pagina 3 scansionata» col numero della pagina, anche dopo «Riprendi».
@@ -241,6 +246,9 @@ lifecycle e view), uguali per ogni architettura; nessuna libreria nativa e nessu
 - `FluidDocumentScannerUiTest` (Robolectric, Compose): due fogli scattati da soli dalla fotocamera finta, la fila
   riordinata **col dito** (tieni premuto e trascina), un angolo ritagliato, il filtro e la rotazione, il PDF consegnato
   per URI; in manuale niente scatti da soli, col movimento ridotto, e le etichette di TalkBack.
+- `R38E142ScanCameraSettingsTest` (`engine-scan`, R38 · E-142): prima della prima richiesta mostra «Consenti la fotocamera»
+  anche con `shouldShowRequestPermissionRationale == false`; dopo il rifiuto definitivo mostra «Apri Impostazioni», apre
+  `ACTION_APPLICATION_DETAILS_SETTINGS` col pacchetto dell'app e al ritorno in `ON_RESUME` ricontrolla il permesso.
 - L'app di prova **«Pampa · prova scanner»** (`engine-scan/prova`, `:engine-scan-prova`): la fotocamera vera col
   contratto, il risultato nel visore con «Leggi testo», e la misura di Tesseract e ML Kit sul telefono.
 - La galleria: «Elementi nuovi › Documenti».

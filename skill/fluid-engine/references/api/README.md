@@ -6,14 +6,14 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 
 | famiglia | file | dichiarazioni |
 |---|---|---|
-| [Schermata e scheletro](schermata.md) | 18 | 194 |
+| [Schermata e scheletro](schermata.md) | 19 | 209 |
 | [Barre di navigazione e di azione](barre.md) | 27 | 414 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 613 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
 | [Controlli](controlli.md) | 32 | 406 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 195 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 206 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
 | [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 47 |
@@ -42,7 +42,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
-| [engine-share-in](share-in.md) | 3 | 78 |
+| [engine-share-in](share-in.md) | 3 | 86 |
 | [engine-ime-link](ime-link.md) | 10 | 177 |
 | [engine-media](media.md) | 14 | 190 |
 | [engine-ink](ink.md) | 12 | 181 |
@@ -56,7 +56,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-people](people.md) | 40 | 883 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 8 | 83 |
-| [engine-files](files.md) | 6 | 111 |
+| [engine-files](files.md) | 6 | 166 |
 | [engine-audio](audio.md) | 4 | 43 |
 | [engine-playback](playback.md) | 3 | 44 |
 | [engine-transcript](transcript.md) | 2 | 28 |

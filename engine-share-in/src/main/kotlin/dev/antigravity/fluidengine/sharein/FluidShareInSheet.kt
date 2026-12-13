@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -131,6 +132,21 @@ import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 /** Dove l'app puo' mettere cio' che arriva: un quaderno, un album, una cartella del NAS. */
 @Immutable
 class FluidShareInDestination(val id: String, val title: String, val subtitle: String = "", val icon: ImageVector? = null)
+
+/**
+ * R38 · E-112 · Un'azione in più nel foglio degli arrivi (per esempio «Converti…»), mostrata sotto le destinazioni.
+ * Al tocco riceve [FluidShareInContent] (le stesse copie al sicuro, col nome finale di `editableName`, che riceve
+ * `onSave`) dentro la sessione dell'arrivo, con la fase [FluidShareInPhase.Saving] che blocca la chiusura finché
+ * l'azione non finisce.
+ */
+@Immutable
+class FluidShareInAction(
+  val id: String,
+  val title: String,
+  val icon: ImageVector? = null,
+  val subtitle: String = "",
+  val onClick: suspend (FluidShareInContent) -> Unit,
+)
 
 /**
  * Cio' che l'app salva: il testo o il link, e le copie locali dei file che sono arrivati bene.
@@ -543,6 +559,9 @@ object FluidShareInTags {
   /** F8.88 · Il tasto «Riprova». */
   const val Retry = "fluid-share-in:riprova"
   fun destination(id: String): String = "fluid-share-in:dove:$id"
+
+  /** R38 · E-112 · Una riga d'azione sotto le destinazioni. */
+  fun action(id: String): String = "fluid-share-in:azione:$id"
 }
 
 /**
@@ -571,7 +590,11 @@ object FluidShareInTags {
  *   dire «annullato» e non cambia niente. Con [destinations] vuota «Salva» resta spento finché non si sceglie.
  * - [showRetry] · sotto la riga di stato il tasto «Riprova» quando ci sono file scartati con «non si legge»
  *   ([FluidShareInState.retry]); un permesso scaduto lo dice la riga di stato.
+ * - [actions] (R38, E-112) · azioni in più sotto le destinazioni (per esempio «Converti…»), ciascuna una
+ *   [FluidShareInAction] che riceve [FluidShareInContent] (le stesse copie al sicuro di [onSave], con `nameOf`) nella
+ *   sessione dell'arrivo e col blocco [FluidShareInPhase.Saving] alla chiusura. Vuoto di serie: nessun nodo in più.
  */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidShareInSheet(
   state: FluidShareInState,
@@ -584,6 +607,33 @@ fun FluidShareInSheet(
   editableName: Boolean = false,
   onChooseDestination: (suspend () -> FluidShareInDestination?)? = null,
   showRetry: Boolean = false,
+) = FluidShareInSheet(
+  state = state,
+  destinations = destinations,
+  onSave = onSave,
+  onClose = onClose,
+  title = title,
+  initialDestination = initialDestination,
+  labels = labels,
+  editableName = editableName,
+  onChooseDestination = onChooseDestination,
+  showRetry = showRetry,
+  actions = emptyList(),
+)
+
+@Composable
+fun FluidShareInSheet(
+  state: FluidShareInState,
+  destinations: List<FluidShareInDestination>,
+  onSave: suspend (FluidShareInDestination, FluidShareInContent) -> Unit,
+  onClose: () -> Unit,
+  title: String,
+  initialDestination: String? = null,
+  labels: FluidShareInLabels = FluidShareInLabels.of(fluidLanguage()),
+  editableName: Boolean = false,
+  onChooseDestination: (suspend () -> FluidShareInDestination?)? = null,
+  showRetry: Boolean = false,
+  actions: List<FluidShareInAction> = emptyList(),
 ) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val haptics = rememberFluidHaptics()
@@ -633,12 +683,10 @@ fun FluidShareInSheet(
   // il foglio si chiude già, Indietro torna ad Android come sempre.
   FluidBackHandler(enabled = state.phase != FluidShareInPhase.Saved && !closing) { dismiss() }
 
-  fun save() {
-    val target = chosen ?: return
-    val content = state.content ?: return
-    if (state.phase != FluidShareInPhase.Ready || !nameOk) return
+  fun preparedContent(): FluidShareInContent? {
+    val content = state.content ?: return null
     // F8.88 (E-54), F8.97 (E-71) · Il nome nuovo del file solo arriva all'app come nome finale: la copia resta com'è.
-    val saving = if (renaming) {
+    return if (renaming) {
       val file = state.single?.file
       val name = state.singleName()
       if (file != null && name != null) {
@@ -649,6 +697,11 @@ fun FluidShareInSheet(
     } else {
       content
     }
+  }
+
+  fun launchSaveWork(work: suspend (FluidShareInContent) -> Unit) {
+    val saving = preparedContent() ?: return
+    if (state.phase != FluidShareInPhase.Ready || !nameOk) return
     state.phase = FluidShareInPhase.Saving
     state.failed = false
     // R5 (Sol W4 3): il salvataggio dell'app sta nella sessione dell'arrivo, non nello scope della composizione: una
@@ -656,9 +709,12 @@ fun FluidShareInSheet(
     // seconda volta. La spunta, l'aptica e la chiusura le fa la composizione che c'è quando finisce (qui sotto).
     (state.work ?: scope).launch {
       try {
-        onSave(target, saving)
+        work(saving)
         state.phase = FluidShareInPhase.Saved
       } catch (c: CancellationException) {
+        // R38 (E-112): se l'azione o `onSave` termina per cancellazione/timeout (`TimeoutCancellationException`)
+        // mentre la sessione resta viva, ripristina `Ready` così il foglio non resta mai bloccato in `Saving`.
+        if (state.phase == FluidShareInPhase.Saving) state.phase = FluidShareInPhase.Ready
         throw c
       } catch (_: Throwable) {
         state.failed = true
@@ -666,6 +722,15 @@ fun FluidShareInSheet(
         state.failures++
       }
     }
+  }
+
+  fun save() {
+    val target = chosen ?: return
+    launchSaveWork { saving -> onSave(target, saving) }
+  }
+
+  fun runAction(action: FluidShareInAction) {
+    launchSaveWork { saving -> action.onClick(saving) }
   }
 
   // F8.88 (E-54) · «Scegli…»: la scelta della cartella dell'app, prima di «Salva». Una sola alla volta; mentre l'app
@@ -838,6 +903,24 @@ fun FluidShareInSheet(
             }
           }
         }
+        if (actions.isNotEmpty() && state.phase != FluidShareInPhase.Nothing) {
+          val actionEnabled = state.phase == FluidShareInPhase.Ready && nameOk && state.content != null
+          FluidListGroup {
+            actions.forEachIndexed { index, action ->
+              if (index > 0) FluidListDivider()
+              FluidListRow(
+                title = action.title,
+                subtitle = action.subtitle,
+                leading = action.icon?.let { icon -> @Composable { FluidIcon(icon, contentDescription = null) } },
+                onClick = if (actionEnabled) ({ runAction(action) }) else null,
+                modifier = Modifier
+                  .testTag(FluidShareInTags.action(action.id))
+                  .then(if (!actionEnabled) Modifier.semantics { disabled() } else Modifier)
+                  .graphicsLayer { alpha = if (actionEnabled) 1f else 0.45f },
+              )
+            }
+          }
+        }
         Spacer(Modifier.height(12.dp))
       }
     }
@@ -924,7 +1007,7 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
             sizeBytes = file.sizeBytes,
             status = when {
               copy?.ok == true -> FluidFileStatus.Ready
-              copy != null || file.notGranted -> FluidFileStatus.Failed
+              copy != null || file.refused || file.notGranted -> FluidFileStatus.Failed
               else -> FluidFileStatus.Remote
             },
             locale = locale,
@@ -1069,8 +1152,9 @@ object FluidShareInShortcuts {
   }
 
   /** La destinazione chiesta dalla scorciatoia che ha aperto l'attivita', se e' una delle nostre. */
-  fun destinationOf(intent: Intent?): String? =
+  fun destinationOf(intent: Intent?): String? = runCatching {
     intent?.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.takeIf { it.startsWith(Prefix) }?.removePrefix(Prefix)
+  }.getOrNull()
 
   internal const val Prefix = "fluid-share-in:"
   internal fun shortcutId(id: String): String = Prefix + id

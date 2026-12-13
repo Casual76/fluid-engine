@@ -67,7 +67,8 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 | card dello stesso genere in righe da N, restando pigre | `fluidGridItems(items, columns = metrics.columns(...), key)` |
 | quante colonne per una `LazyVerticalGrid` di tessere | `fluidGridColumns(available, minItem)` |
 | elenco a sinistra e cosa scelta a destra (tablet) | `FluidListDetailScaffold` (+ `FluidDetailContent`, `FluidDetailPlaceholder`) |
-| l'elenco largo finché niente è aperto, poi elenco + dettaglio che entra da destra (con la barra laterale che si ripiega) | `FluidListDetailScaffold(ambient, showDetail = aperto, …)` (F8.81) |
+| l'elenco largo finché niente è aperto, poi elenco + dettaglio che entra da destra (con la barra laterale che si ripiega) | `FluidListDetailScaffold(ambient, showDetail = aperto, …)` (F8.81; da R38 · E-121 propaga anche `LocalFluidRouteFront` a elenco e dettaglio) |
+| impostazioni a due pannelli da 840 dp in su e colonna sola sotto, con stato salvato e Indietro coerente con `LocalFluidRouteFront` (R38 · E-121) | `FluidSettingsPanes(state = rememberFluidSettingsPanesState(…), list = …, detail = …)` sopra `FluidListDetailScaffold` |
 | barra laterale + un pannello, rail sul tablet verticale, un pannello sul telefono | `fluidPaneLayout` + `FluidPaneScaffold` + `FluidSidebar` |
 | un fondale per tutta la finestra a piu' pannelli | `FluidAmbientSurface(ambient)` (lo fa gia' `FluidListDetailScaffold`) |
 | un fondale per una schermata | `FluidScreen(ambient = FluidAmbient(tone, motif))` |
@@ -1185,6 +1186,6 @@ Percorsi sotto `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`
 - `FluidScrollPhysics.kt` / `FluidOverscroll.kt` — gomma, `FluidEdgeOverscrollState`, snap del fling, regole dei due titoli; i due modificatori pubblici.
 - `FluidAmbient.kt`, `FluidAmbientSurface.kt` — fondale e fondale di finestra. `FluidContainerScaffold.kt` — dettaglio opaco.
 - `FluidReadingWidth.kt`, `FluidColumns.kt`, `FluidGridColumns.kt` — larghezza, colonne, muratura, tessere.
-- `FluidListDetail.kt`, `FluidPaneScaffold.kt`, `FluidSidebar.kt` — schermi larghi.
+- `FluidListDetail.kt`, `FluidSettingsPanes.kt` (R38 · E-121), `FluidPaneScaffold.kt`, `FluidSidebar.kt` — schermi larghi e impostazioni a due pannelli (soglia 840 dp; prove `R38E121SettingsPanesTest` in `sample` e `R38ArchiveUiComponentsTest` in `engine-ui`).
 - `FluidFastScroller.kt`, `FluidSectionIndex.kt` — liste lunghe.
 - Esempi: `sample/.../GalleryActivity.kt` (shell), `catalog/AllGlassDemo.kt` (indice, rail), `catalog/MoreComponentsDemo.kt` (scorrimento rapido).

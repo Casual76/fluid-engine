@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +57,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -72,12 +76,15 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidFastScroller
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileInfo
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
@@ -144,6 +151,7 @@ import dev.antigravity.fluidengine.viewer.rememberFluidViewerFiles
 import dev.antigravity.fluidengine.viewer.rememberFluidViewerResume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.Instant
 import java.util.Locale
 
@@ -153,7 +161,7 @@ import java.util.Locale
  * lingua passa le sue. I numeri sono già formattati da chi chiama.
  */
 @Immutable
-data class FluidFileBrowserStrings(
+class FluidFileBrowserStrings(
   val browse: String = "Sfoglia",
   val recents: String = "Recenti",
   val locations: String = "Posizioni",
@@ -233,7 +241,376 @@ data class FluidFileBrowserStrings(
       else -> "File"
     }
   },
+  /** R38 · E-118 · Il tasto principale della modalità «scegli una cartella» (`pickFolder = true`). */
+  val pickThisFolder: String = "Scegli questa cartella",
 ) {
+  /** R38 · E-118 · Firma JVM della R37 a 50 campi (incluso il costruttore sintetico di default a 53 parametri) mantenuta per compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    browse: String = "Sfoglia",
+    recents: String = "Recenti",
+    locations: String = "Posizioni",
+    addLocation: String = "Aggiungi una posizione…",
+    addLocationDetail: String = "Una cartella del telefono o di un'app, come Drive",
+    removeLocation: String = "Togli dalle posizioni",
+    locationsFootnote: String = "Le cartelle che aggiungi restano qui. Tieni premuto su una cartella per toglierla: " +
+      "i file restano dove sono.",
+    phone: String = "Sul telefono",
+    downloads: String = "Download",
+    media: String = "Foto e video",
+    folder: String = "Cartella",
+    more: String = "Altro",
+    select: String = "Seleziona",
+    icons: String = "Icone",
+    list: String = "Elenco",
+    name: String = "Nome",
+    kind: String = "Tipo",
+    date: String = "Data",
+    size: String = "Dimensione",
+    ascendingName: String = "Dalla A alla Z",
+    descendingName: String = "Dalla Z alla A",
+    newestFirst: String = "Prima i più recenti",
+    oldestFirst: String = "Prima i meno recenti",
+    largestFirst: String = "Prima i più grandi",
+    smallestFirst: String = "Prima i più piccoli",
+    searchIn: (String) -> String = { "Cerca" },
+    items: (Int) -> String = { if (it == 1) "1 elemento" else "$it elementi" },
+    loading: String = "Caricamento",
+    unread: (Int) -> String = { if (it == 1) "1 elemento non letto" else "$it elementi non letti" },
+    failedTitle: String = "Non riesco a leggere la cartella",
+    failedDetail: String = "La posizione non risponde o il permesso non c'è più.",
+    retry: String = "Riprova",
+    emptyTitle: String = "Cartella vuota",
+    emptyDetail: String = "Qui non c'è ancora niente.",
+    noResults: (String) -> String = { "Nessun risultato per «$it»" },
+    noResultsDetail: String = "Prova con un'altra parola.",
+    noRecentsTitle: String = "Ancora niente",
+    noRecentsDetail: String = "I file che apri compaiono qui, dal più recente.",
+    open: String = "Apri",
+    share: String = "Condividi",
+    noOtherAppToShare: String = "Nessun'altra app riceve questi file",
+    scrubber: String = "Scorri la cartella",
+    infoFile: String = "File",
+    infoFolder: String = "Cartella",
+    infoKind: String = "Tipo",
+    infoSize: String = "Dimensione",
+    infoModified: String = "Modificato",
+    infoWhere: String = "Posizione",
+    infoDetails: String = "Dettagli",
+    kindName: (FluidFileKind) -> String = { kind ->
+      when (kind) {
+        FluidFileKind.Image -> "Immagine"
+        FluidFileKind.Video -> "Video"
+        FluidFileKind.Audio -> "Audio"
+        FluidFileKind.Pdf -> "PDF"
+        FluidFileKind.Document -> "Documento"
+        FluidFileKind.Spreadsheet -> "Foglio di calcolo"
+        FluidFileKind.Presentation -> "Presentazione"
+        FluidFileKind.Archive -> "Archivio"
+        FluidFileKind.Text -> "Testo"
+        FluidFileKind.Executable -> "Eseguibile"
+        else -> "File"
+      }
+    },
+  ) : this(
+    browse, recents, locations, addLocation, addLocationDetail, removeLocation, locationsFootnote, phone, downloads,
+    media, folder, more, select, icons, list, name, kind, date, size, ascendingName, descendingName, newestFirst,
+    oldestFirst, largestFirst, smallestFirst, searchIn, items, loading, unread, failedTitle, failedDetail, retry,
+    emptyTitle, emptyDetail, noResults, noResultsDetail, noRecentsTitle, noRecentsDetail, open, share,
+    noOtherAppToShare, scrubber, infoFile, infoFolder, infoKind, infoSize, infoModified, infoWhere, infoDetails,
+    kindName, pickThisFolder = "Scegli questa cartella",
+  )
+
+  operator fun component1(): String = browse
+  operator fun component2(): String = recents
+  operator fun component3(): String = locations
+  operator fun component4(): String = addLocation
+  operator fun component5(): String = addLocationDetail
+  operator fun component6(): String = removeLocation
+  operator fun component7(): String = locationsFootnote
+  operator fun component8(): String = phone
+  operator fun component9(): String = downloads
+  operator fun component10(): String = media
+  operator fun component11(): String = folder
+  operator fun component12(): String = more
+  operator fun component13(): String = select
+  operator fun component14(): String = icons
+  operator fun component15(): String = list
+  operator fun component16(): String = name
+  operator fun component17(): String = kind
+  operator fun component18(): String = date
+  operator fun component19(): String = size
+  operator fun component20(): String = ascendingName
+  operator fun component21(): String = descendingName
+  operator fun component22(): String = newestFirst
+  operator fun component23(): String = oldestFirst
+  operator fun component24(): String = largestFirst
+  operator fun component25(): String = smallestFirst
+  operator fun component26(): (String) -> String = searchIn
+  operator fun component27(): (Int) -> String = items
+  operator fun component28(): String = loading
+  operator fun component29(): (Int) -> String = unread
+  operator fun component30(): String = failedTitle
+  operator fun component31(): String = failedDetail
+  operator fun component32(): String = retry
+  operator fun component33(): String = emptyTitle
+  operator fun component34(): String = emptyDetail
+  operator fun component35(): (String) -> String = noResults
+  operator fun component36(): String = noResultsDetail
+  operator fun component37(): String = noRecentsTitle
+  operator fun component38(): String = noRecentsDetail
+  operator fun component39(): String = open
+  operator fun component40(): String = share
+  operator fun component41(): String = noOtherAppToShare
+  operator fun component42(): String = scrubber
+  operator fun component43(): String = infoFile
+  operator fun component44(): String = infoFolder
+  operator fun component45(): String = infoKind
+  operator fun component46(): String = infoSize
+  operator fun component47(): String = infoModified
+  operator fun component48(): String = infoWhere
+  operator fun component49(): String = infoDetails
+  operator fun component50(): (FluidFileKind) -> String = kindName
+  operator fun component51(): String = pickThisFolder
+
+  fun copy(
+    browse: String = this.browse,
+    recents: String = this.recents,
+    locations: String = this.locations,
+    addLocation: String = this.addLocation,
+    addLocationDetail: String = this.addLocationDetail,
+    removeLocation: String = this.removeLocation,
+    locationsFootnote: String = this.locationsFootnote,
+    phone: String = this.phone,
+    downloads: String = this.downloads,
+    media: String = this.media,
+    folder: String = this.folder,
+    more: String = this.more,
+    select: String = this.select,
+    icons: String = this.icons,
+    list: String = this.list,
+    name: String = this.name,
+    kind: String = this.kind,
+    date: String = this.date,
+    size: String = this.size,
+    ascendingName: String = this.ascendingName,
+    descendingName: String = this.descendingName,
+    newestFirst: String = this.newestFirst,
+    oldestFirst: String = this.oldestFirst,
+    largestFirst: String = this.largestFirst,
+    smallestFirst: String = this.smallestFirst,
+    searchIn: (String) -> String = this.searchIn,
+    items: (Int) -> String = this.items,
+    loading: String = this.loading,
+    unread: (Int) -> String = this.unread,
+    failedTitle: String = this.failedTitle,
+    failedDetail: String = this.failedDetail,
+    retry: String = this.retry,
+    emptyTitle: String = this.emptyTitle,
+    emptyDetail: String = this.emptyDetail,
+    noResults: (String) -> String = this.noResults,
+    noResultsDetail: String = this.noResultsDetail,
+    noRecentsTitle: String = this.noRecentsTitle,
+    noRecentsDetail: String = this.noRecentsDetail,
+    open: String = this.open,
+    share: String = this.share,
+    noOtherAppToShare: String = this.noOtherAppToShare,
+    scrubber: String = this.scrubber,
+    infoFile: String = this.infoFile,
+    infoFolder: String = this.infoFolder,
+    infoKind: String = this.infoKind,
+    infoSize: String = this.infoSize,
+    infoModified: String = this.infoModified,
+    infoWhere: String = this.infoWhere,
+    infoDetails: String = this.infoDetails,
+    kindName: (FluidFileKind) -> String = this.kindName,
+    pickThisFolder: String = this.pickThisFolder,
+  ): FluidFileBrowserStrings = FluidFileBrowserStrings(
+    browse, recents, locations, addLocation, addLocationDetail, removeLocation, locationsFootnote, phone, downloads,
+    media, folder, more, select, icons, list, name, kind, date, size, ascendingName, descendingName, newestFirst,
+    oldestFirst, largestFirst, smallestFirst, searchIn, items, loading, unread, failedTitle, failedDetail, retry,
+    emptyTitle, emptyDetail, noResults, noResultsDetail, noRecentsTitle, noRecentsDetail, open, share,
+    noOtherAppToShare, scrubber, infoFile, infoFolder, infoKind, infoSize, infoModified, infoWhere, infoDetails,
+    kindName, pickThisFolder,
+  )
+
+  /** R38 · E-118 · `copy` della R37 a 50 campi mantenuta per compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    browse: String = this.browse,
+    recents: String = this.recents,
+    locations: String = this.locations,
+    addLocation: String = this.addLocation,
+    addLocationDetail: String = this.addLocationDetail,
+    removeLocation: String = this.removeLocation,
+    locationsFootnote: String = this.locationsFootnote,
+    phone: String = this.phone,
+    downloads: String = this.downloads,
+    media: String = this.media,
+    folder: String = this.folder,
+    more: String = this.more,
+    select: String = this.select,
+    icons: String = this.icons,
+    list: String = this.list,
+    name: String = this.name,
+    kind: String = this.kind,
+    date: String = this.date,
+    size: String = this.size,
+    ascendingName: String = this.ascendingName,
+    descendingName: String = this.descendingName,
+    newestFirst: String = this.newestFirst,
+    oldestFirst: String = this.oldestFirst,
+    largestFirst: String = this.largestFirst,
+    smallestFirst: String = this.smallestFirst,
+    searchIn: (String) -> String = this.searchIn,
+    items: (Int) -> String = this.items,
+    loading: String = this.loading,
+    unread: (Int) -> String = this.unread,
+    failedTitle: String = this.failedTitle,
+    failedDetail: String = this.failedDetail,
+    retry: String = this.retry,
+    emptyTitle: String = this.emptyTitle,
+    emptyDetail: String = this.emptyDetail,
+    noResults: (String) -> String = this.noResults,
+    noResultsDetail: String = this.noResultsDetail,
+    noRecentsTitle: String = this.noRecentsTitle,
+    noRecentsDetail: String = this.noRecentsDetail,
+    open: String = this.open,
+    share: String = this.share,
+    noOtherAppToShare: String = this.noOtherAppToShare,
+    scrubber: String = this.scrubber,
+    infoFile: String = this.infoFile,
+    infoFolder: String = this.infoFolder,
+    infoKind: String = this.infoKind,
+    infoSize: String = this.infoSize,
+    infoModified: String = this.infoModified,
+    infoWhere: String = this.infoWhere,
+    infoDetails: String = this.infoDetails,
+    kindName: (FluidFileKind) -> String = this.kindName,
+  ): FluidFileBrowserStrings = copy(
+    browse, recents, locations, addLocation, addLocationDetail, removeLocation, locationsFootnote, phone, downloads,
+    media, folder, more, select, icons, list, name, kind, date, size, ascendingName, descendingName, newestFirst,
+    oldestFirst, largestFirst, smallestFirst, searchIn, items, loading, unread, failedTitle, failedDetail, retry,
+    emptyTitle, emptyDetail, noResults, noResultsDetail, noRecentsTitle, noRecentsDetail, open, share,
+    noOtherAppToShare, scrubber, infoFile, infoFolder, infoKind, infoSize, infoModified, infoWhere, infoDetails,
+    kindName, pickThisFolder = this.pickThisFolder,
+  )
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is FluidFileBrowserStrings) return false
+    return browse == other.browse &&
+      recents == other.recents &&
+      locations == other.locations &&
+      addLocation == other.addLocation &&
+      addLocationDetail == other.addLocationDetail &&
+      removeLocation == other.removeLocation &&
+      locationsFootnote == other.locationsFootnote &&
+      phone == other.phone &&
+      downloads == other.downloads &&
+      media == other.media &&
+      folder == other.folder &&
+      more == other.more &&
+      select == other.select &&
+      icons == other.icons &&
+      list == other.list &&
+      name == other.name &&
+      kind == other.kind &&
+      date == other.date &&
+      size == other.size &&
+      ascendingName == other.ascendingName &&
+      descendingName == other.descendingName &&
+      newestFirst == other.newestFirst &&
+      oldestFirst == other.oldestFirst &&
+      largestFirst == other.largestFirst &&
+      smallestFirst == other.smallestFirst &&
+      searchIn == other.searchIn &&
+      items == other.items &&
+      loading == other.loading &&
+      unread == other.unread &&
+      failedTitle == other.failedTitle &&
+      failedDetail == other.failedDetail &&
+      retry == other.retry &&
+      emptyTitle == other.emptyTitle &&
+      emptyDetail == other.emptyDetail &&
+      noResults == other.noResults &&
+      noResultsDetail == other.noResultsDetail &&
+      noRecentsTitle == other.noRecentsTitle &&
+      noRecentsDetail == other.noRecentsDetail &&
+      open == other.open &&
+      share == other.share &&
+      noOtherAppToShare == other.noOtherAppToShare &&
+      scrubber == other.scrubber &&
+      infoFile == other.infoFile &&
+      infoFolder == other.infoFolder &&
+      infoKind == other.infoKind &&
+      infoSize == other.infoSize &&
+      infoModified == other.infoModified &&
+      infoWhere == other.infoWhere &&
+      infoDetails == other.infoDetails &&
+      kindName == other.kindName &&
+      pickThisFolder == other.pickThisFolder
+  }
+
+  override fun hashCode(): Int {
+    var result = browse.hashCode()
+    result = 31 * result + recents.hashCode()
+    result = 31 * result + locations.hashCode()
+    result = 31 * result + addLocation.hashCode()
+    result = 31 * result + addLocationDetail.hashCode()
+    result = 31 * result + removeLocation.hashCode()
+    result = 31 * result + locationsFootnote.hashCode()
+    result = 31 * result + phone.hashCode()
+    result = 31 * result + downloads.hashCode()
+    result = 31 * result + media.hashCode()
+    result = 31 * result + folder.hashCode()
+    result = 31 * result + more.hashCode()
+    result = 31 * result + select.hashCode()
+    result = 31 * result + icons.hashCode()
+    result = 31 * result + list.hashCode()
+    result = 31 * result + name.hashCode()
+    result = 31 * result + kind.hashCode()
+    result = 31 * result + date.hashCode()
+    result = 31 * result + size.hashCode()
+    result = 31 * result + ascendingName.hashCode()
+    result = 31 * result + descendingName.hashCode()
+    result = 31 * result + newestFirst.hashCode()
+    result = 31 * result + oldestFirst.hashCode()
+    result = 31 * result + largestFirst.hashCode()
+    result = 31 * result + smallestFirst.hashCode()
+    result = 31 * result + searchIn.hashCode()
+    result = 31 * result + items.hashCode()
+    result = 31 * result + loading.hashCode()
+    result = 31 * result + unread.hashCode()
+    result = 31 * result + failedTitle.hashCode()
+    result = 31 * result + failedDetail.hashCode()
+    result = 31 * result + retry.hashCode()
+    result = 31 * result + emptyTitle.hashCode()
+    result = 31 * result + emptyDetail.hashCode()
+    result = 31 * result + noResults.hashCode()
+    result = 31 * result + noResultsDetail.hashCode()
+    result = 31 * result + noRecentsTitle.hashCode()
+    result = 31 * result + noRecentsDetail.hashCode()
+    result = 31 * result + open.hashCode()
+    result = 31 * result + share.hashCode()
+    result = 31 * result + noOtherAppToShare.hashCode()
+    result = 31 * result + scrubber.hashCode()
+    result = 31 * result + infoFile.hashCode()
+    result = 31 * result + infoFolder.hashCode()
+    result = 31 * result + infoKind.hashCode()
+    result = 31 * result + infoSize.hashCode()
+    result = 31 * result + infoModified.hashCode()
+    result = 31 * result + infoWhere.hashCode()
+    result = 31 * result + infoDetails.hashCode()
+    result = 31 * result + kindName.hashCode()
+    result = 31 * result + pickThisFolder.hashCode()
+    return result
+  }
+
+  override fun toString(): String =
+    "FluidFileBrowserStrings(browse=$browse, recents=$recents, locations=$locations, folder=$folder, " +
+      "open=$open, share=$share, pickThisFolder=$pickThisFolder)"
+
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidFileBrowserStrings() }, { english() })
 
@@ -308,6 +685,7 @@ data class FluidFileBrowserStrings(
           else -> "File"
         }
       },
+      pickThisFolder = "Choose this folder",
     )
   }
 }
@@ -334,6 +712,16 @@ class FluidFileBrowserState internal constructor(
 
   private val folders = LinkedHashMap<String, FluidFileFolderState>(16, 0.75f, true)
   internal val known = HashMap<String, FluidFileSource>()
+  internal val folderItems = HashMap<String, FluidFileItem>()
+
+  /** R38 · E-118 · Ricorda il [FluidFileItem] originale di una sottocartella aperta per restituirlo con `pickFolder`. */
+  internal fun rememberFolderItem(sourceId: String, item: FluidFileItem) {
+    if (item.isFolder) folderItems["$sourceId/${item.id}"] = item
+  }
+
+  /** R38 · E-118 · Il [FluidFileItem] ricordato per la cartella [folder] di [sourceId], se noto. */
+  internal fun folderItem(sourceId: String, folder: String?): FluidFileItem? =
+    folder?.let { folderItems["$sourceId/$it"] }
 
   /** Cambia l'ordine di tutte le cartelle aperte (i Recenti hanno il loro, dall'ultimo aperto, come in File). */
   fun sortBy(sort: FluidFileSort) {
@@ -427,7 +815,45 @@ object FluidFileBrowserTags {
   fun typeIcon(id: String) = "fluid-files:icona:$id"
   /** F8.62 (E-48): il posto del tasto del menu a fine riga ([FluidFileRow] con `menuButton`). */
   fun itemMenu(id: String) = "fluid-files:menu:$id"
+  /** R38 · E-118: il tasto «Scegli questa cartella» nella modalità `pickFolder = true`. */
+  const val PickFolder = "fluid-files:scegli-cartella"
 }
+
+/**
+ * R38 · E-118 · Costruisce il [FluidFileItem] che rappresenta la cartella attualmente aperta [folder] quando l'utente
+ * conferma «Scegli questa cartella» in `FluidFileBrowser(pickFolder = true)`. Se la sottocartella è già stata
+ * incontrata durante la navigazione ([cached]), ne conserva i metadati originali (`uri`, `childCount`, `revision`);
+ * per la radice di una sorgente nota (`FluidAppFolderSource`, `FluidDocumentTreeSource`) valorizza l'`uri` della radice.
+ */
+internal fun fluidCurrentFolderItem(folder: FluidFileFolderState, cached: FluidFileItem?): FluidFileItem {
+  val id = folder.folder.orEmpty()
+  val computedUri = when (val src = folder.source) {
+    is FluidAppFolderSource -> {
+      val target = if (id.isEmpty()) src.root else File(src.root, id)
+      Uri.fromFile(target)
+    }
+    is FluidDocumentTreeSource -> {
+      DocumentsContract.buildDocumentUriUsingTree(src.treeUri, if (id.isEmpty()) src.rootId else id)
+    }
+    else -> null
+  }
+  if (cached != null && cached.isFolder && cached.id == id) {
+    return if (cached.uri != null || computedUri == null) cached else cached.copy(uri = computedUri)
+  }
+  return FluidFileItem(
+    id = id,
+    name = folder.name,
+    isFolder = true,
+    uri = computedUri,
+  )
+}
+
+/**
+ * R38 · E-118 · Regola pura di selezionabilità di un elemento nello sfoglia-file: in modalità normale solo i file sono
+ * selezionabili, in modalità «scegli una cartella» ([pickFolder]) solo le cartelle.
+ */
+internal fun fluidSelectableInMode(item: FluidFileItem, pickFolder: Boolean): Boolean =
+  if (pickFolder) item.isFolder else !item.isFolder
 
 /**
  * **Lo sfoglia-file** (F8.18, `sfoglia-file`): la pagina di vetro per sfogliare, cercare e scegliere i file, come File di
@@ -468,7 +894,12 @@ object FluidFileBrowserTags {
  * @param media il contenuto di un video o di un audio col player dell'app (come in `rememberFluidViewerFiles`).
  * @param addLocationHint dove apre il selettore di «Aggiungi una posizione…» (di serie la memoria interna); null, dove
  *   vuole il sistema.
+ * @param pickFolder R38 · E-118 · modalità «scegli una cartella»: si naviga nelle posizioni e nelle sottocartelle, i
+ *   file non si scelgono né aprono il visore, e in ogni cartella compare il tasto «Scegli questa cartella»
+ *   ([FluidFileBrowserStrings.pickThisFolder], tag [FluidFileBrowserTags.PickFolder]) che consegna la cartella corrente
+ *   a [onPick] (anche se vuota).
  */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidFileBrowser(
   modifier: Modifier = Modifier,
@@ -484,6 +915,39 @@ fun FluidFileBrowser(
   media: ((FluidViewerFile, FluidViewerType) -> FluidViewerContent?)? = null,
   strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
   addLocationHint: Uri? = FluidFileLocations.PhoneHint,
+) = FluidFileBrowser(
+  modifier = modifier,
+  state = state,
+  sources = sources,
+  locations = locations,
+  recents = recents,
+  onBack = onBack,
+  onPick = onPick,
+  selectionActions = selectionActions,
+  openWith = openWith,
+  share = share,
+  media = media,
+  strings = strings,
+  addLocationHint = addLocationHint,
+  pickFolder = false,
+)
+
+@Composable
+fun FluidFileBrowser(
+  modifier: Modifier = Modifier,
+  state: FluidFileBrowserState = rememberFluidFileBrowserState(),
+  sources: List<FluidFileSource> = emptyList(),
+  locations: FluidFileLocations? = rememberFluidFileLocations(),
+  recents: FluidFileRecents? = rememberFluidFileRecents(),
+  onBack: (() -> Unit)? = null,
+  onPick: ((List<FluidFileItem>) -> Unit)? = null,
+  selectionActions: (FluidToolbarScope.(List<FluidFileItem>) -> Unit)? = null,
+  openWith: ((FluidViewerFile) -> Unit)? = null,
+  share: ((List<FluidFileItem>) -> Unit)? = null,
+  media: ((FluidViewerFile, FluidViewerType) -> FluidViewerContent?)? = null,
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
+  addLocationHint: Uri? = FluidFileLocations.PhoneHint,
+  pickFolder: Boolean = false,
 ) {
   val context = LocalContext.current
   // F8.30b: senza un'altra app che riceve i file, l'avviso è la notifica di vetro dell'engine (il Toast solo senza).
@@ -499,6 +963,7 @@ fun FluidFileBrowser(
   val currentLocations by rememberUpdatedState(locations)
   val currentRecents by rememberUpdatedState(recents)
   val currentPick by rememberUpdatedState(onPick)
+  val currentPickFolder by rememberUpdatedState(pickFolder)
   val currentActions by rememberUpdatedState(selectionActions)
   val currentShare by rememberUpdatedState(share)
   val currentOpenWith by rememberUpdatedState(openWith)
@@ -541,7 +1006,10 @@ fun FluidFileBrowser(
   val open: (FluidFileFolderState, FluidFileItem) -> Unit = { folder, item ->
     val pick = currentPick
     if (item.isFolder) {
+      state.rememberFolderItem(folder.source.id, item)
       nav.navigate(folderRoute(folder.source.id, item.id, item.name))
+    } else if (currentPickFolder) {
+      // R38 · E-118: in modalità «scegli una cartella» i file non si scelgono né aprono il visore.
     } else if (pick != null) {
       // Come il selettore di documenti di iOS: un tocco sceglie il file. Più file: «Seleziona».
       pick(listOf(item))
@@ -558,9 +1026,10 @@ fun FluidFileBrowser(
 
   FluidNavHost(nav, BrowseRoute, modifier.fillMaxSize()) {
     composable(BrowseRoute) {
-      val recents = currentRecents
+      val recents = currentRecents.takeUnless { currentPickFolder }
       // F8.18b: «Recenti | Sfoglia» in alto, come le schede di File sull'iPhone. Si apre sui Recenti se ce n'è uno; la
-      // scheda resta tornando da una cartella o da un file (è salvata con la pagina).
+      // scheda resta tornando da una cartella o da un file (è salvata con la pagina). In modalità `pickFolder` i Recenti
+      // contengono solo file, quindi la radice mostra direttamente Sfoglia.
       var tab by rememberSaveable { mutableStateOf(if (recents?.entries?.isNotEmpty() == true) TabRecents else TabBrowse) }
       val tabs: (LazyListScope.() -> Unit)? = if (recents == null) null else ({
         item(key = "schede") { RootTabs(tab, { tab = it }, currentStrings) }
@@ -572,7 +1041,8 @@ fun FluidFileBrowser(
             modifier = Modifier.testTag(FluidFileBrowserTags.Recents),
             onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
             share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
-            canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
+            canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } },
+            pickFolder = currentPickFolder)
         }
       } else {
         BrowsePage(
@@ -601,7 +1071,8 @@ fun FluidFileBrowser(
           FolderPage(folder, state, namespace, currentStrings, onBack = { nav.popBackStack() },
             onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
             share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
-            canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
+            canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } },
+            pickFolder = currentPickFolder)
         }
       }
     }
@@ -717,16 +1188,18 @@ private fun FolderPage(
   /** F8.18b: le schede «Recenti | Sfoglia», quando la cartella è la scheda Recenti della prima pagina. */
   header: (LazyListScope.() -> Unit)? = null,
   modifier: Modifier = Modifier.testTag(FluidFileBrowserTags.Folder),
+  pickFolder: Boolean = false,
 ) {
   LaunchedEffect(folder) { folder.start() }
   LaunchedEffect(folder) { folder.source.changes(folder.folder).collect { folder.refresh() } }
   val selection = rememberFluidSelectionState<String>()
   var selecting by rememberSaveable { mutableStateOf(false) }
   val items = folder.items
-  val chosen = { items.filter { selection.isSelected(it.id) && !it.isFolder } }
+  val chosen = { items.filter { selection.isSelected(it.id) && fluidSelectableInMode(it, pickFolder) } }
   val locale = fluidFormatLocale()
   val grid = state.layout == FluidFileLayout.Grid
   val recents = folder.source.id == FluidFileRecents.SourceId
+  val showPickFolder = pickFolder && onPick != null && !selecting && !recents
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val columns = FluidFileBrowserDefaults.gridColumns(maxWidth - 32.dp)
     val cellPx = with(LocalDensity.current) { ((maxWidth - 32.dp) / columns).roundToPx() }
@@ -736,24 +1209,34 @@ private fun FolderPage(
       listState = folder.listState,
       // In elenco le righe stanno in un gruppo solo (i pezzi del gruppo si toccano); in griglia lo spazio fra le file.
       itemSpacing = if (grid) GridSpacing else 0.dp,
+      extraBottomPadding = if (showPickFolder) 80.dp else 0.dp,
       modifier = modifier,
       toolbar = {
         if (selecting) {
           selection(selection, count = items.count { selection.isSelected(it.id) }, onSelectAll = {
-            items.filter { !it.isFolder }.forEach { selection.select(it.id) }
+            items.filter { fluidSelectableInMode(it, pickFolder) }.forEach { selection.select(it.id) }
           }, onDone = { selecting = false }) {
             val picked = chosen()
             if (onPick != null) button("fluid-files.open", FluidIcons.Check, strings.open, { onPick(picked) },
               placement = FluidToolbarPlacement.BottomBar, enabled = picked.isNotEmpty())
-            if (canShare(picked)) button("fluid-files.share", FluidIcons.Share, strings.share, { share(picked) },
+            if (!pickFolder && canShare(picked)) button("fluid-files.share", FluidIcons.Share, strings.share, { share(picked) },
               placement = FluidToolbarPlacement.BottomBar, enabled = picked.isNotEmpty())
             selectionActions?.invoke(this, picked)
           }
         } else {
           action("fluid-files.more", FluidIcons.MoreHoriz, strings.more) {
-            folderMenu(state, folder, strings, onSelect = { selecting = true })
+            folderMenu(state, folder, strings, onSelect = { selecting = true }, pickFolder = pickFolder)
           }
-          search(FluidSearchSpec.search(folder.query, folder::search, prompt = strings.searchIn(folder.name)))
+          search(
+            FluidSearchSpec.search(
+              query = folder.query,
+              onQueryChange = folder::search,
+              prompt = strings.searchIn(folder.name),
+              // R38 · E-118: in modalità `pickFolder` il tasto «Scegli questa cartella» occupa il fondo dello schermo,
+              // quindi la ricerca sta nella barra in alto senza sovrapporsi al tasto né rubarne i tocchi.
+              placement = if (showPickFolder) FluidSearchPlacement.TopBar else FluidSearchPlacement.Automatic,
+            ),
+          )
         }
       },
       overlay = { backdrop ->
@@ -761,6 +1244,23 @@ private fun FolderPage(
           scrubLabel(folder.listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key, items, columns,
             grid, folder.sort, locale)
         }, backdrop = backdrop, contentDescription = strings.scrubber)
+        if (showPickFolder) {
+          FluidGlassButton(
+            text = strings.pickThisFolder,
+            onClick = {
+              val cached = state.folderItem(folder.source.id, folder.folder)
+              onPick.invoke(listOf(fluidCurrentFolderItem(folder, cached)))
+            },
+            modifier = Modifier
+              .align(Alignment.BottomCenter)
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 16.dp)
+              .testTag(FluidFileBrowserTags.PickFolder),
+            backdrop = backdrop,
+            enabled = folder.failure == null,
+            style = FluidGlassButtonStyle.Prominent,
+          )
+        }
       },
     ) {
       header?.invoke(this)
@@ -787,11 +1287,20 @@ private fun FolderPage(
                 if (item == null) {
                   Spacer(Modifier.weight(1f))
                 } else {
-                  FluidFileTile(item, modifier = Modifier.weight(1f), selecting = selecting,
+                  val selectable = fluidSelectableInMode(item, pickFolder)
+                  val tileModifier = Modifier.weight(1f)
+                    .then(
+                      if (pickFolder && !item.isFolder) {
+                        Modifier.graphicsLayer { alpha = 0.48f }.semantics { disabled() }
+                      } else {
+                        Modifier
+                      },
+                    )
+                  FluidFileTile(item, modifier = tileModifier, selecting = selecting,
                     selected = selection.isSelected(item.id),
                     thumbnail = FluidViewerThumbnail(thumbnailKey(folder, item), namespace), thumbnailSizePx = cellPx,
-                    strings = strings) {
-                    if (selecting) { if (!item.isFolder) selection.toggle(item.id) } else onOpen(item)
+                    strings = strings, selectable = selectable) {
+                    if (selecting) { if (selectable) selection.toggle(item.id) } else onOpen(item)
                   }
                 }
               }
@@ -801,6 +1310,12 @@ private fun FolderPage(
         else -> {
           items(items.size, key = { "i:" + items[it].id }) { index ->
             val item = items[index]
+            val selectable = fluidSelectableInMode(item, pickFolder)
+            val rowModifier = if (pickFolder && !item.isFolder) {
+              Modifier.graphicsLayer { alpha = 0.48f }.semantics { disabled() }
+            } else {
+              Modifier
+            }
             val segment = when {
               items.size == 1 -> FluidGroupSegment.Whole
               index == 0 -> FluidGroupSegment.First
@@ -809,10 +1324,10 @@ private fun FolderPage(
             }
             FluidListGroup(segment = segment) {
               if (index > 0) FluidListDivider()
-              FluidFileRow(item, selecting = selecting, selected = selection.isSelected(item.id),
+              FluidFileRow(item, modifier = rowModifier, selecting = selecting, selected = selection.isSelected(item.id),
                 thumbnail = FluidViewerThumbnail(thumbnailKey(folder, item), namespace), thumbnailSizePx = cellPx / 2,
-                strings = strings) {
-                if (selecting) { if (!item.isFolder) selection.toggle(item.id) } else onOpen(item)
+                strings = strings, selectable = selectable) {
+                if (selecting) { if (selectable) selection.toggle(item.id) } else onOpen(item)
               }
             }
           }
@@ -826,13 +1341,15 @@ private fun FolderPage(
 }
 
 private fun folderMenu(state: FluidFileBrowserState, folder: FluidFileFolderState, strings: FluidFileBrowserStrings,
-  onSelect: () -> Unit) = buildList {
+  onSelect: () -> Unit, pickFolder: Boolean = false) = buildList {
   // I Recenti hanno il loro ordine; le cartelle quello di tutte, come in File.
   val own = folder.source.id == FluidFileRecents.SourceId
   val sort = if (own) folder.sort else state.sort
   val sortBy: (FluidFileSort) -> Unit = { if (own) folder.sortBy(it) else state.sortBy(it) }
-  add(FluidContextAction(strings.select, icon = FluidIcons.CheckCircle) { onSelect() })
-  add(FluidContextAction(strings.icons, icon = FluidIcons.GridView, startsSection = true,
+  if (!pickFolder) {
+    add(FluidContextAction(strings.select, icon = FluidIcons.CheckCircle) { onSelect() })
+  }
+  add(FluidContextAction(strings.icons, icon = FluidIcons.GridView, startsSection = !pickFolder,
     selected = state.layout == FluidFileLayout.Grid) { state.layout = FluidFileLayout.Grid })
   add(FluidContextAction(strings.list, icon = FluidIcons.FormatListBulleted,
     selected = state.layout == FluidFileLayout.List) { state.layout = FluidFileLayout.List })

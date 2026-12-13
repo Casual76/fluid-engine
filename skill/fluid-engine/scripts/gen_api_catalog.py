@@ -33,7 +33,7 @@ UI_FLUID_FILES = {
     # una schermata e il suo scheletro
     "schermata": [
         "FluidScreen", "FluidChromePageWriter", "FluidScrollEdge", "FluidTopVeilWithIme", "FluidCollapsingHeader", "FluidContainerScaffold", "FluidListDetail",
-        "FluidPaneScaffold", "FluidSidebar", "FluidWordFit", "FluidColumns", "FluidGridColumns",
+        "FluidSettingsPanes", "FluidPaneScaffold", "FluidSidebar", "FluidWordFit", "FluidColumns", "FluidGridColumns",
         "FluidReadingWidth", "FluidAmbient", "FluidAmbientSurface", "FluidOverscroll",
         "FluidScrollPhysics", "FluidFastScroller", "FluidSectionIndex",
     ],
@@ -132,6 +132,8 @@ UI_FLUID_FILES = {
         "FluidStories",
         # F8.136 (salto estetico): corpo condiviso e tasti a capsula del dialogo moderno
         "FluidAlertContent",
+        # R38 · E-116: foglio di scelta con ricerca, gruppi e badge
+        "FluidSearchPickerSheet",
     ],
     # F8.11: la prima volta (benvenuto e novità, permessi, sfondi vivi, primo fotogramma pronto)
     "prima-volta": ["FluidWelcome", "FluidPermission", "FluidLiveBackground", "FluidFirstFrame", "FluidFirstUseLabels"],

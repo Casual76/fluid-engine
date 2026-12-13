@@ -61,7 +61,7 @@ internal fun List<FluidFileItem>.page(query: FluidFileQuery): FluidFilePage {
 }
 
 internal class FluidAppFolderSource(
-  private val root: File,
+  internal val root: File,
   override val id: String,
   override val title: String,
   override val subtitle: String?,
@@ -116,7 +116,7 @@ internal class FluidDocumentTreeSource(
 ) : FluidFileSource {
   override val sorts: Boolean get() = true
 
-  private val rootId: String = DocumentsContract.getTreeDocumentId(treeUri)
+  internal val rootId: String = DocumentsContract.getTreeDocumentId(treeUri)
   // La cartella letta e ordinata, per consegnarla a pagine senza rileggerla: l'ultima, con l'ordine.
   @Volatile private var cached: Triple<String, FluidFileSort, List<FluidFileItem>>? = null
 

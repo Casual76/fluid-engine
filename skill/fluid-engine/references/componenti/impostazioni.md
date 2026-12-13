@@ -54,6 +54,7 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 | una pagina che si chiama gia' «Aspetto» | `fluidAppearanceSection(title = null)` (niente testata duplicata) |
 | la sezione Aspetto **con Pampa Store**: un tocco cambia solo quest'app, «Da Pampa Store» sotto le voci, «Torna a seguire Pampa Store» (F8.78) | `fluidAppearanceSection(shared = origin, onFollowShared = …)` con `EngineSettingsStore.appearanceOrigin` / `updateFromApp` / `followShared` (sotto, «Con Pampa Store») |
 | la riga «Aspetto» delle Impostazioni, che apre l'Aspetto in una pagina a parte, col testo breve sotto («Sistema · Indaco · Da Pampa Store») | `subtitle = FluidAppearance.summary(settings, origin, strings, brand = …)` (R37 · E-120; sotto, «Con Pampa Store») |
+| guscio adattivo delle Impostazioni a due pannelli da 840 dp in su e colonna sola sotto, con sezione salvata alla rotazione e Indietro secondo `LocalFluidRouteFront` (R38 · E-121) | `FluidSettingsPanes(state = rememberFluidSettingsPanesState(…), list = …, detail = …)` ([schermata.md](schermata.md)) |
 | l'aggiornamento in-app, con il minimo di cablaggio | `rememberFluidUpdateController(updater, appScope, versione)` + `fluidUpdateSection(update.state, update::check, update::install, …)` |
 | un avviso all'avvio, in un foglio di vetro | `FluidUpdatePromptSheet(state, onInstall, onLater, onSkip)` |
 | il contenuto dell'avviso dentro un foglio/pop-up mio | `FluidUpdatePrompt(…)` dentro un `FluidGlassModalPortal` o `FluidSheetScaffold` |

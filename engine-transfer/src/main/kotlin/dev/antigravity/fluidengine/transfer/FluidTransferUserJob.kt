@@ -63,7 +63,7 @@ object FluidTransferUserJobs {
    * che rifiuta): la coda resta a WorkManager.
    */
   fun start(context: Context, estimatedBytes: Long = -1L, unmetered: Boolean = false): Boolean {
-    if (!supported()) return false
+    if (Build.VERSION.SDK_INT < 34) return false
     val app = context.applicationContext
     val scheduler = app.getSystemService(JobScheduler::class.java) ?: return false
     return try {

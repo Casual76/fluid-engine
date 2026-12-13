@@ -18,6 +18,7 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 | una cartella concessa dall'utente (il telefono, Drive, un'app con un `DocumentsProvider`) | di serie: «Aggiungi una posizione…» (`rememberFluidFileLocations`, `rememberFluidAddLocation`); un albero che ho già: `FluidFileSources.documentTree(context, treeUri, titolo)` |
 | un cloud, gli allegati di una casella, i file di una conversazione | una mia `FluidFileSource` (a pagine, sospendibile, che può fallire) |
 | far scegliere dei file all'utente (il modo `fileImporter`) | `FluidFileBrowser(onPick = { scelti -> … })`: un tocco su un file lo sceglie, come il selettore di documenti di iOS; più file con «Seleziona» e «Apri» |
+| far scegliere una cartella all'utente (R38 · E-118) | `FluidFileBrowser(onPick = { scelti -> … }, pickFolder = true)`: naviga nelle cartelle, ignora i file e mostra «Scegli questa cartella» (`FluidFileBrowserStrings.pickThisFolder`, tag `FluidFileBrowserTags.PickFolder`) |
 | le mie azioni sui file scelti (Sposta, Elimina) | `selectionActions = { scelti -> button(…) }` (la DSL della toolbar) |
 | i recenti fuori dal browser (la home dell'app) | `rememberFluidFileRecents().entries`; aggiungerne uno: `record(sourceId, item)` |
 | griglia o elenco, l'ordine di partenza | `rememberFluidFileBrowserState(layout = FluidFileLayout.List, sort = FluidFileSort.of(FluidFileSortKey.Date))` |
@@ -56,6 +57,7 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
   scopre quando lo si chiude; niente sotto si sposta, e l'app non scrive niente
   ([`../componenti/barre.md`](../componenti/barre.md), «Il visore a tutto schermo sul tablet»).
   `FluidAdaptiveNavigationOptions(fullScreenFileViewers = false)` lo spegne.
+- **Scegliere una cartella (`pickFolder = true`, R38 · E-118)**: nella modalità cartella la radice mostra direttamente «Sfoglia» (niente scheda Recenti), toccare una cartella ci entra mentre i file sono attenuati e non aprono il visore né si scelgono; in ogni cartella compare il tasto di vetro prominente «Scegli questa cartella» (`FluidFileBrowserStrings.pickThisFolder`, in inglese «Choose this folder», tag `FluidFileBrowserTags.PickFolder`) che consegna a `onPick` il `FluidFileItem` della cartella corrente (anche se vuota, conservando metadati e URI per le sottocartelle navigate e per le radici note). In selezione multipla sono selezionabili solo le cartelle. Le firme JVM precedenti di `FluidFileBrowser` e `FluidFileBrowserStrings` (costruttore e `copy` a 50 campi, più `component1..51`) restano nel bytecode come `@Deprecated(level = HIDDEN)`.
 - **Riduci movimento**: le pagine e il visore seguono la politica del movimento; nessuna animazione è dello sfoglia-file.
 
 Le parole sono in `FluidFileBrowserStrings`, in italiano di serie.
@@ -276,6 +278,7 @@ FluidFileRow(item, subtitle = listOfNotNull(aperto.posto, data(aperto.quando)).j
 - Nella galleria, `F8p56FilesUiTest` col dito vero (F8.56): la riga con la pressione lunga e l'azione di TalkBack col nome, le cartelle scelte sulla riga e sulla tessera (e di serie no), il posto del tasto del menu da 48 dp che non apre l'elemento e sparisce in selezione, l'icona del tipo dove la miniatura non c'è, e le file del pizzico riconosciute dalla chiave (E-39, con `F8p56PinchRowTest` in `engine-ui`).
 - Nella galleria, `F8p62FileRowTest` (F8.62, E-48 ed E-49): la freccia delle cartelle accanto al «⌄» (contata nei pixel) e tolta con `disclosure = false`, il «⌄» da 48 dp dopo la riga col suo tocco, che sparisce in selezione lasciando alla riga tutta la larghezza; il sottotitolo dell'app al posto di «data · dimensione», detto anche da TalkBack.
 - Nella galleria, `F8p18FilesUiTest` col dito vero: le schede Recenti e Sfoglia (si apre su Recenti quando ce n'è uno, la scheda resta tornando indietro, un file si riapre dai Recenti), la cartella in griglia e in elenco, l'ordine, la ricerca, i nomi per TalkBack, la cartella lunga a pagine con lo scorrimento rapido, il file aperto nel visore e nei recenti, la cartella concessa col selettore di sistema simulato, «Riduci movimento». `R3m3FilesSearchTest` (R3): una sorgente con le pagine sovrapposte, in elenco, ogni file una volta e senza cadere.
+- R38 (E-118): `R38E118PickFolderTest` (`engine-files`, compatibilità JVM a 13/14 parametri di `FluidFileBrowser` e a 50/51 campi con `component1..51` di `FluidFileBrowserStrings`, `pickThisFolder` italiano/inglese, regole pure della cartella corrente e della selezione) e `R38E118PickFolderUiTest` (`sample`, navigazione in sottocartelle e cartella vuota, file ignorati, consegna della cartella corrente e comportamento invariato con `pickFolder = false`).
 
 ## Dove guardare
 

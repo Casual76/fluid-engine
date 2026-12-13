@@ -39,6 +39,8 @@ Catalogo delle firme: [`../api/share-in.md`](../api/share-in.md) (generato). Il 
 | non perdere mai una copia completa, anche dopo una morte del processo (F8.100, E-74; F8.108, E-80: anche quella verificata e non ancora pubblicata) | niente: è di serie. Le copie complete di una cartella d'arrivo: `FluidShareInFiles.completeCopies(cartella)` |
 | dire all'engine che delle copie passano all'app, prima di spostarle (F8.108, E-79) | `FluidShareInFiles.release(cartella, copie)` (sospesa): l'engine non le riprende più come sue |
 | trovare le copie da verificare dopo una chiusura o una scadenza (F8.118, E-87) | `FluidShareInFiles.copiesToReview(cartella)`. `dropNow(cartella)` pulisce l'arrivo e `discardCopyToReview(cartella, file)` scarta il singolo pezzo scelto |
+| azioni extra sotto le destinazioni nel foglio (R38 · E-112, es. «Converti…») | `FluidShareInSheet(…, actions = listOf(FluidShareInAction(id, title, icon) { content -> … }))`: riceve le copie già al sicuro come `onSave`, col blocco `Saving` alla chiusura |
+| controllare a mano se un Uri è insicuro prima di copiarlo da sé (R38 · M-149) | `FluidIncomingFile.refused` / `notGranted` e `FluidShareIn.isUnsafeUri(context, uri, trustedAuthorities)` (o `fluidUnsafeUri`) |
 
 ## Le forme di Android
 
@@ -99,15 +101,9 @@ questo, senza un UID verificato, contano solo le concessioni esplicite, che Andr
 gli Uri nel `ClipData` e il flag (`intent.clipData = ClipData.newRawUri("", uri)`,
 `addFlags(FLAG_GRANT_READ_URI_PERMISSION)`), come fa `granted()` in `F8p10ShareInTest`.
 
-**Fra tanti.** In un `SEND_MULTIPLE` con file buoni e Uri insicuri, i buoni arrivano e gli insicuri **restano nella
-lista**, mai aperti né chiesti al loro provider: la copia li rifiuta con `UnsafeUri` e la riga di stato li nomina («Non
-arrivati: segreto.jpg (non sicuro)»), invece di farli sparire (R2). Tutti insicuri: `Unsupported(UnsafeUri)` come prima.
+**Fra tanti (R38 · M-149).** In un `SEND_MULTIPLE` con file buoni e Uri insicuri (`file://`, provider dell'app stessa), i buoni arrivano e gli insicuri restano nella lista **marcati esplicitamente** con `FluidIncomingFile.refused = true` e `notGranted = true`, mai aperti né chiesti al loro provider: la copia li rifiuta con `UnsafeUri` e la riga di stato li nomina («Non arrivati: segreto.jpg (non sicuro)»), invece di farli sparire. Chi copia da sé senza passare da `FluidShareIn.copy` deve scartare ogni voce con `file.refused || file.notGranted` oppure verificare l'Uri con `FluidShareIn.isUnsafeUri(context, uri, policy.trustedAuthorities)` (`fluidUnsafeUri`). Tutti insicuri: `Unsupported(UnsafeUri)` come prima.
 
-**Un tipo sbagliato.** Un intent che mette in `EXTRA_STREAM` un oggetto che non è un Uri (prima di Android 13 le letture
-non controllano il tipo, e nemmeno quelle nuove gli elementi di una lista non ancora letta da un Parcel) non fa cadere
-l'attività: si tengono solo gli Uri (R2). **Resta un rischio** (R4, Muse, non corretto): un intent con un `Parcelable` di
-una classe che l'app non conosce in un **altro** extra puo' far lanciare la lettura del `Bundle` alla prima
-`getStringExtra`, prima di Android 13. Al piu' cade l'attivita' di ricezione, non l'app che condivide.
+**Extra malformati e testi giganti (R38 · M-149).** La lettura di `EXTRA_STREAM`, `EXTRA_TEXT`, `EXTRA_SUBJECT`, `EXTRA_PROCESS_TEXT` ed `EXTRA_PROCESS_TEXT_READONLY` è protetta da extra di tipo sbagliato o `BadParcelableException` (nessun crash su `Bundle` corrotti o tipi estranei): si legge in modo sicuro tramite `CharSequence` con tetto di lunghezza applicato **prima** di materializzare la stringa (`FluidShareIn.MaxTextChars` = 256 Ki caratteri, `FluidShareIn.MaxSubjectChars` = 4 Ki caratteri, senza spezzare coppie surrogate UTF-16). Anche gli URL ricevuti con `ACTION_VIEW` oltre `FluidShareIn.MaxUrlChars` (8 Ki caratteri) vengono rifiutati come `Unsupported(TooLarge)`.
 
 ## La copia
 
@@ -408,6 +404,8 @@ Tre aggiunte di Pampa Archive, **spente di serie**: senza i parametri nuovi il f
   cui **permesso non c'è più** non si riprova più e la riga di stato lo dice: «Non arrivati: foto.jpg (permesso scaduto,
   condividilo di nuovo)».
 
+- **`actions = listOf(FluidShareInAction(…))`** (R38 · E-112) · azioni aggiuntive mostrate sotto il gruppo delle destinazioni (tag `FluidShareInTags.action(id)`), per esempio «Converti…» in Pampa Archive. Ogni azione riceve il `FluidShareInContent` completo (con le copie già al sicuro e `nameOf(file)`), gira nello scope della sessione impostando `FluidShareInPhase.Saving` — bloccando chiusura, Back, velo e trascinamento esattamente come «Salva» — e chiude con la spunta a lavoro concluso oppure torna `Ready` con l'avviso di errore se lancia. La firma precedente di `FluidShareInSheet` resta nel bytecode come `@Deprecated(level = HIDDEN)`.
+
 **«Riprova» senza il foglio** (E-56). `state.retry(context)` (sospesa) dà un `FluidShareInRetry`: `copies` la lista
 intera dopo il tentativo, `retried` i file riprovati, ciascuno con un `FluidShareInRetryOutcome`: `Copied`,
 `PermissionGone` (una `SecurityException`: l'altra app ha tolto il permesso o l'attività che lo aveva si è chiusa; solo
@@ -595,3 +593,4 @@ con l'impronta che non combacia tenuto e mai pubblicato; il pezzo a metà tolto 
 lettura dell'indice della R28; un tentativo andato male, col pezzo che non si chiude o la voce che non si scrive, che
 lascia la cartella vuota come prima; `release` che non tocca i file, ripetuto, estraneo, con l'indice che non si legge, la copia
 rilasciata e spostata che torna col suo nome, la voce verificata non ancora rinominata lasciata stare).
+R38 (E-112, M-149), in `engine-share-in/src/test`: `R38E112ShareInActionsTest` (azioni sotto le destinazioni che ricevono `FluidShareInContent` con `nameOf`, blocco `Saving` su Annulla/Back/scrim, ripristino su errore, firma JVM della R37 preservata come `@Deprecated(HIDDEN)`) e `R38M149ShareInSafetyTest` (`file://` e provider stesso pacchetto in lista mista marcati `refused = true` e `notGranted = true`, `FluidShareIn.isUnsafeUri`/`fluidUnsafeUri`, `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_PROCESS_TEXT` sicuri con `BadParcelableException` e tipi errati, tetti `MaxTextChars`/`MaxSubjectChars`/`MaxUrlChars` senza spezzare surrogate UTF-16).

@@ -163,6 +163,20 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `fun fluidPromptNotBlank(text: String): FluidPromptValidation` — La validazione di serie di [FluidPromptAlert]: basta che ci sia qualcosa che non siano spazi.
 - `@Composable fun FluidPromptAlert(title: String, onDismissRequest: () -> Unit, onConfirm: (String) -> Unit, modifier: Modifier = Modifier, message: String? = null, initialValue: String = "", placeholder: String? = null, confirmLabel: String = LocalFluidLabels.current.save, cancelLabel: String = LocalFluidLabels.current.cancel, validate: (String) -> FluidPromptValidation = ::fluidPromptNotBlank, keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapita…, trim: Boolean = true, selectAll: Boolean = true, singleLine: Boolean = true, initialSelection: TextRange? = null)` — Un avviso che chiede una riga di testo: rinominare qualcosa, scrivere un valore di taratura.
 
+## `engine-ui/ui/fluid/FluidSearchPickerSheet.kt`
+
+- `object FluidSearchPickerTags` — R38 · E-116 · Tag semantici e di test di [FluidSearchPickerSheet].
+  - `const val Root` — Radice del contenuto del foglio di scelta.
+  - `const val Search` — Campo di ricerca in cima al foglio.
+  - `const val List` — Lista pigra dei gruppi e delle voci.
+  - `const val Empty` — Stato vuoto annunciato da TalkBack quando la ricerca non trova nulla.
+  - `fun section(id: String)` — Intestazione di una sezione ([FluidSearchPickerSection.id]).
+  - `fun category(id: String)` — Chip filtro di una categoria ([FluidSearchCategory.id]).
+  - `fun item(id: String)` — Riga di una voce ([FluidSearchResultItem.id]).
+- `data class FluidSearchPickerSection(val id: String, val title: String, val items: List<FluidSearchResultItem>, val featured: Boolean = false, val icon: ImageVector? = null)` — R38 · E-116 · Una sezione di [FluidSearchPickerSheet] (per esempio «Consigliati» o una famiglia di formati).
+- `data class FluidSearchPickerBadge(val text: String, val color: Color = Color.Unspecified, val contentDescription: String? = null)` — R38 · E-116 · Un distintivo breve mostrato a destra di una voce in [FluidSearchPickerSheet] (es. «Offline», «Leggero»).
+- `@Composable fun FluidSearchPickerSheet(visible: Boolean, onDismissRequest: () -> Unit, sections: List<FluidSearchPickerSection>, query: String, onQueryChange: (String) -> Unit, onPick: (FluidSearchResultItem) -> Unit, modifier: Modifier = Modifier, badges: Map<String, FluidSearchPickerBadge> = emptyMap(), title: String? = null, placeholder: String? = null, categories: List<FluidSearchCategory> = emptyList(), selectedCategoryId: String? = null, onCategorySelect: ((String?) -> Unit)? = null, emptyMessage: String? = null, detents: Set<FluidSheetDetent> = setOf(FluidSheetDetent.Large), selectedDetent: FluidSheetDetent? = null, onSelectedDetentChange: (FluidSheetDetent) -> Unit = {}, autoFocus: Boolean = false, labels: FluidSearchLabels = LocalFluidLabels.current.search, paneTitle: String? = title)` — **Foglio di scelta con ricerca, gruppi e badge** (R38 · E-116): compone [FluidGlassSheet], [FluidSearchField] e i tipi di [FluidExpandableSearch] ([FluidSearchCategory], [FluidSearchResultItem]) per elenchi lunghi divisi per famiglia (per esempio 380 formati del convertitore con «Consigliati» in cima, lingue o cartelle recenti).
+
 ## `engine-ui/ui/fluid/FluidSheet.kt`
 
 - `@Composable fun FluidSheet(onDismissRequest: () -> Unit, modifier: Modifier = Modifier, sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpa…, title: String? = null, showGrabber: Boolean = true, content: @Composable ColumnScope.() -> Unit)` — **DEPRECATO: Un pop-up in vetro deve stare dentro la composizione dell'app: usa ** — A modal sheet.

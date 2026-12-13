@@ -1,11 +1,13 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.drawWithContent
@@ -215,6 +217,13 @@ private fun ListDetailScaffold(
   // la corsa di qui o quella del genitore. Dato qui fuori e non dentro i pannelli: dentro si comporrebbe solo in misura, e
   // le righe lo vedrebbero un fotogramma dopo.
   val parentResizing = LocalFluidPaneResizing.current
+  // R38 · E-121: `LocalFluidRouteFront` di chi sta dentro i pannelli segue quello del genitore (es. `FluidTabPages`),
+  // e per il pannello destro si spegne subito appena `showDetail` diventa falso (anche mentre il pannello sta uscendo),
+  // cosi' eventuali host di navigazione/back dentro il dettaglio uscente non intercettano Indietro.
+  val parentFront = LocalFluidRouteFront.current
+  val showDetailState = remember { mutableStateOf(showDetail) }
+  showDetailState.value = showDetail
+  val detailFront = remember(parentFront) { derivedStateOf { showDetailState.value && parentFront.value } }
   CompositionLocalProvider(LocalFluidPaneResizing provides (parentResizing || resize.resizing(run))) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
       // F8.81: mentre la barra laterale si apre o si ripiega la pagina cambia larghezza a ogni fotogramma: uno o due pannelli
@@ -258,6 +267,7 @@ private fun ListDetailScaffold(
                   LocalFluidPageBar provides null,
                   // F8.57: un pannello non è lo schermo; un visore qui dentro lascia la navigazione dov'è.
                   LocalFluidAdaptiveFullScreen provides null,
+                  LocalFluidRouteFront provides parentFront,
                 ) { movableList(true) }
               }
               if (showDetail || leaving) {
@@ -267,6 +277,7 @@ private fun ListDetailScaffold(
                     LocalFluidChromeController provides null,
                     LocalFluidPageBar provides null,
                     LocalFluidAdaptiveFullScreen provides null,
+                    LocalFluidRouteFront provides detailFront,
                   ) { detail() }
                 }
               }

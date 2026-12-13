@@ -49,6 +49,7 @@ Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md) (e [api/fluid-
 | una conferma compatta **sopra il comando** che l'ha aperta («Elimina») | `FluidConfirmationDialog(source = …)` (senza sorgente: al centro, con Annulla) |
 | un pannello laterale modale con le sezioni, le cartelle o gli account su una finestra stretta | `FluidDrawer` + `rememberFluidDrawerState` (aperto **solo da un tuo tasto**; sezione «Il pannello laterale») |
 | far scegliere una data e un'ora, con proposte rapide («Domani alle 9») | `FluidDateTimeSheet(visible, onDismissRequest, onConfirm, quickOptions)` (sezione «Il foglio data e ora»); solo un giorno, un intervallo o un calendario nella pagina: [date.md](date.md) |
+| far scegliere una voce da elenchi lunghi raggruppati con ricerca e badge (es. 380 formati con «Consigliati», lingue, cartelle; R38 · E-116) | `FluidSearchPickerSheet(visible, onDismissRequest, sections, query, onQueryChange, onPick, badges)` (usa `FluidGlassSheet`, `FluidSearchField` e i tipi di `FluidExpandableSearch`, rispettando la regola del fuoco di E-108 bis) |
 | un avviso breve con due o tre pulsanti (UIKit) | `FluidAlert` con `FluidAlertAction`; con `source = …` esce dall'elemento che lo apre |
 | chiedere una riga di testo (rinomina, valore) | `FluidPromptAlert` |
 | una pagina intera per un compito con più di tre campi | `FluidGlassModalPortal(presentation = FullScreen)` |
@@ -1499,6 +1500,7 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
 - `FluidDateTimeMathTest` (`engine-ui`, 6) e `FluidDateTimeSheetTest` (`sample`, 10): salti e ripetizioni dell'ora legale, anni bisestili e confini di mese, primo giorno della settimana per lingua, limiti e riverifica del passato alla
   conferma, giorni locali a cavallo dell'ora legale e della mezzanotte, minuto iniziale dentro i limiti; la conferma una volta sola con la zona, l'annullo che non conferma, l'orologio riletto alla conferma, il foglio a testo grande, scuro,
   movimento ridotto e inglese, il back che annulla, lo stato che sopravvive al ripristino.
+- `R38E116SearchPickerTest` (`sample`, R38 · E-116) e `R38ArchiveUiComponentsTest` (`engine-ui`): 380 voci con «Consigliati» (`featured = true`) in cima, badge ad alto contrasto, filtro chip categoria, ricerca senza accenti, voci disabilitate, semantica TalkBack (`Heading`, `Role.Button`, `Disabled`, `LiveRegion`) e regola del fuoco di E-108 bis (nessun furto di fuoco all'apertura di serie e nessuna riapertura tastiera su ricomposizione con `autoFocus = true`).
 **Non è provato da nessun test**: il vetro (gli host dei test hanno fondale nullo), i fotogrammi dell'arrivo e
 dell'uscita sul dispositivo (il banco li rende dalle funzioni, non dal disegno vero), la goccia dei pulsanti dell'avviso
 sul vetro, il trascinamento fra i pulsanti, la tastiera sopra un `FluidPromptAlert` nell'host, il back predittivo durante
@@ -1515,6 +1517,7 @@ Sorgenti in `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`:
 | `FluidGlassModalScrim.kt` | lo scrim di vetro (`FluidGlassModalScrim`) e i suoi livelli: `FluidScrimLook` (`Modal`), i tre del contestuale (`FluidContextScrimLevel`, di serie `FluidContextScrimLook`, in vigore `FluidContextScrimTuning`), il tetto della sfocatura |
 | `FluidGlassModalPopover.kt` | la finestra ancorata (`FluidAnchoredPopover`), il suo posto e il ritaglio del contenuto in viaggio; il viaggio dalla sorgente lo legge da `FluidSourceJourney` (raccolta, faccia e inchiostro, lente, tempi), estratto in `FluidSourceJourney.kt` da F6B.4 perché lo usa anche l'avviso che nasce dal tasto; qui restano i numeri privati del moto |
 | `FluidGlassSheet.kt` | `FluidGlassSheet`, `FluidSheetDetent`, `FluidSheetTransition`; la logica pura dei detent (altezze, elastico, rilascio, «grandezza», rientro, angoli concentrici, soglia e velo della pagina: `fluidSheetDim`, `FluidSheetDimLight`) e i suoi numeri; i sovraccarichi superati con `source` (M1) |
+| `FluidSearchPickerSheet.kt` | R38 · E-116 · `FluidSearchPickerSheet`, `FluidSearchPickerSection`, `FluidSearchPickerBadge`, `FluidSearchPickerTags`: foglio di scelta con ricerca, gruppi (`featured` in cima), badge e regola del fuoco di E-108 bis |
 | `FluidGlassModalSheet.kt` | il foglio (`FluidSheetPane`: detent, maniglia, velo, chiarore del dito, soglia; sempre dal basso) e la pagina intera (`FluidFullScreenPane`), la barra in cima della pagina intera |
 | `FluidTransitionSource.kt` | le sorgenti delle transizioni e la sorgente consumata |
 | `FluidConfirmationDialog.kt` | `FluidConfirmationDialog` (con e senza dato) e la sua posa sopra il comando (`fluidConfirmationFrame`) |

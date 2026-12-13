@@ -5,11 +5,24 @@
  */
 package dev.antigravity.fluidengine.scan
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -18,7 +31,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,12 +45,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
@@ -58,8 +72,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -217,7 +233,7 @@ internal fun ScanCameraScreen(
   val hasSheet by remember { derivedStateOf { track.quad != null } }
   val accent = MaterialTheme.colorScheme.primary
   val sheetLabel = if (hasSheet) strings.documentFound else strings.hintFind
-  BoxWithConstraints(Modifier.fillMaxSize().testTag(FluidScanTags.Camera).onGloballyPositioned { rootBounds.value = it.boundsInRoot() }) {
+  Box(Modifier.fillMaxSize().testTag(FluidScanTags.Camera).onGloballyPositioned { rootBounds.value = it.boundsInRoot() }) {
     // L'anteprima e il foglio trovato: la sorgente del vetro dei comandi.
     Box(Modifier.fillMaxSize().glassBackdropSource(backdrop)
       .onGloballyPositioned { previewBounds.value = it.boundsInRoot() }
@@ -413,16 +429,79 @@ private fun ScanShutter(enabled: Boolean, strings: FluidScanStrings, onClick: ()
 
 @Composable
 private fun ScanCameraProblem(problem: FluidScanCameraProblem, camera: FluidScanCamera, strings: FluidScanStrings, modifier: Modifier) {
-  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { camera.permissionChanged() }
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val currentCamera by rememberUpdatedState(camera)
+  // R38 · E-142 · `shouldShowRequestPermissionRationale` è `false` anche prima della prima richiesta:
+  // il caso «negato per sempre» si riconosce solo dopo una risposta negativa del launcher con rationale == false.
+  var permanentlyDenied by rememberSaveable { mutableStateOf(false) }
+
+  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) {
+      permanentlyDenied = false
+    } else {
+      val shouldShowRationale = context.findScanActivity()?.let { activity ->
+        ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+      }
+      permanentlyDenied = scanPermissionPermanentlyDenied(granted = false, shouldShowRationale = shouldShowRationale)
+    }
+    currentCamera.permissionChanged()
+  }
+
+  // R38 · E-142 · Al ritorno dalle Impostazioni di sistema (`ON_RESUME`) ricontrolla il permesso della fotocamera.
+  DisposableEffect(lifecycleOwner, problem) {
+    if (problem != FluidScanCameraProblem.Permission) return@DisposableEffect onDispose {}
+    var observing = false
+    val observer = LifecycleEventObserver { _, event ->
+      if (observing && event == Lifecycle.Event.ON_RESUME) {
+        currentCamera.permissionChanged()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+          permanentlyDenied = false
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    observing = true
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val openSettingsLabel = stringResource(R.string.fluid_scan_open_settings)
   Column(modifier.padding(32.dp).widthIn(max = 360.dp), horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Text(if (problem == FluidScanCameraProblem.Permission) strings.permissionTitle else strings.unavailable,
       color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     if (problem == FluidScanCameraProblem.Permission) {
-      FluidGlassButton(strings.permissionAction, { launcher.launch(android.Manifest.permission.CAMERA) },
-        style = FluidGlassButtonStyle.Prominent)
+      if (permanentlyDenied) {
+        FluidGlassButton(
+          openSettingsLabel,
+          {
+            val intent = scanAppSettingsIntent(context.packageName).apply {
+              if (context.findScanActivity() == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(intent) }
+          },
+          style = FluidGlassButtonStyle.Prominent,
+        )
+      } else {
+        FluidGlassButton(strings.permissionAction, { launcher.launch(Manifest.permission.CAMERA) },
+          style = FluidGlassButtonStyle.Prominent)
+      }
     }
   }
+}
+
+/** R38 · E-142 · Vero solo dopo un rifiuto del launcher con `shouldShowRequestPermissionRationale == false`. */
+internal fun scanPermissionPermanentlyDenied(granted: Boolean, shouldShowRationale: Boolean?): Boolean =
+  !granted && shouldShowRationale == false
+
+/** R38 · E-142 · L'intent che apre la scheda Impostazioni dell'app per concedere la fotocamera. */
+internal fun scanAppSettingsIntent(packageName: String): Intent =
+  Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+
+private tailrec fun Context.findScanActivity(): Activity? = when (this) {
+  is Activity -> this
+  is ContextWrapper -> baseContext?.findScanActivity()
+  else -> null
 }
 
 /** Il punto [p] della scena (normalizzato, proporzioni [aspect]) sullo schermo di misura [size], riempito tagliando. */

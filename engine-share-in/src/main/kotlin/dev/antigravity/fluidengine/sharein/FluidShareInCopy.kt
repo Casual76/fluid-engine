@@ -464,7 +464,7 @@ private suspend fun fluidCopyOne(
   unsafe: (android.net.Uri) -> Boolean,
 ): FluidCopyAttempt {
   val problem = when {
-    file.notGranted || unsafe(file.uri) -> FluidShareInProblem.UnsafeUri
+    file.refused || file.notGranted || unsafe(file.uri) -> FluidShareInProblem.UnsafeUri
     index >= policy.maxFiles -> FluidShareInProblem.TooMany
     !policy.accepts(file.mimeType) -> FluidShareInProblem.TypeNotAccepted
     (file.sizeBytes ?: 0) > policy.maxFileBytes -> FluidShareInProblem.TooLarge

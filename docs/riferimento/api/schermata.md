@@ -234,6 +234,24 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val LensSize` — Diameter of the lens that rides the rail.
 - `fun activeFluidSectionForItemIndex(sections: List<FluidSectionAnchor>, firstVisibleItemIndex: Int): FluidSectionAnchor?`
 
+## `engine-ui/ui/fluid/FluidSettingsPanes.kt`
+
+- `object FluidSettingsPanesDefaults` — R38 · E-121 · Misure predefinite di [FluidSettingsPanes].
+  - `val TwoPaneBreakpoint: Dp` — Soglia minima di larghezza per i due pannelli affiancati.
+  - `val Sizes: FluidListDetailSizes` — Misure dei due pannelli delle impostazioni (somma dei minimi = [TwoPaneBreakpoint]).
+- `object FluidSettingsPanesTags` — R38 · E-121 · Tag semantici e di test di [FluidSettingsPanes].
+  - `const val Root` — Radice del guscio adattivo delle impostazioni.
+  - `const val ListPane` — Pannello elenco delle sezioni.
+  - `const val DetailPane` — Pannello dettaglio della sezione scelta.
+- `class FluidSettingsPanesState<S : Any> internal constructor(private val selectedState: MutableState<S>, private val showingDetailState: MutableState<Boolean>)` — R38 · E-121 · Stato salvabile di [FluidSettingsPanes]: ricorda la sezione scelta ([selected]) e, su schermo stretto (< 840 dp), se il dettaglio è aperto sopra l'elenco ([showingDetail]).
+  - `var selected: S` — La sezione attualmente scelta (ricordata fra telefono e tablet e dopo la rotazione).
+  - `var showingDetail: Boolean` — Su schermo stretto (< 840 dp), indica se il pannello di dettaglio è aperto sopra l'elenco. Sul tablet (≥ 840 dp) entrambi i pannelli sono sempre visibili affiancati.
+  - `fun select(section: S)` — Sceglie [section] e, su schermo stretto, apre il pannello dettaglio.
+  - `fun backToList()` — Su schermo stretto torna all'elenco mantenendo [selected] ricordata.
+- `@Composable fun <S : Any> rememberFluidSettingsPanesState(initialSection: S, saver: Saver<S, Any> = autoSaver(), initialShowingDetail: Boolean = false): FluidSettingsPanesState<S>` — R38 · E-121 · Ricorda uno stato di [FluidSettingsPanes] che sopravvive a rotazioni e ricreazione dell'attività.
+- `@Composable fun <S : Any> FluidSettingsPanes(state: FluidSettingsPanesState<S>, modifier: Modifier = Modifier, ambient: FluidAmbient? = null, sizes: FluidListDetailSizes = FluidSettingsPanesDefaults.Sizes, sectionKey: (S) -> Any? = { it }, sectionOrder: (S) -> Int? = { null }, list: @Composable (twoPane: Boolean, selected: S, onSelect: (S) -> Unit) -> Unit, detail: @Composable (section: S, twoPane: Boolean, onBack: (() -> Unit)?) -> Unit)` — **Guscio adattivo a due pannelli per le impostazioni** (R38 · E-121), costruito sopra [FluidListDetailScaffold] e [FluidPageHost]:
+- `@Composable fun FluidSettingsPanes(showingDetail: Boolean, onBackToList: () -> Unit, modifier: Modifier = Modifier, ambient: FluidAmbient? = null, sizes: FluidListDetailSizes = FluidSettingsPanesDefaults.Sizes, list: @Composable (twoPane: Boolean) -> Unit, detail: @Composable (twoPane: Boolean, onBack: (() -> Unit)?) -> Unit)` — R38 · E-121 · Forma essenziale senza stato tipizzato di [FluidSettingsPanes], per chiamanti che gestiscono già la sezione scelta fuori dal componente.
+
 ## `engine-ui/ui/fluid/FluidSidebar.kt`
 
 - `object FluidSidebarDefaults`

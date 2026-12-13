@@ -311,6 +311,48 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   foglio «Per la dettatura» un servizio col catalogo in attesa del rinfresco, spento, dice «Nessun modello di trascrizione
   disponibile» invece di «Nessun modello gratuito». La scheda dice che senza rete la cache resta com'e' e ogni
   `refreshIfStale` riprova.
+- R38 · P-65a — **La voce dal vivo: `engine-ai-live`, modulo nuovo e opt-in** (`-Modules …,engine-ai-live`; porta solo
+  `engine-ai`, nessuna libreria: il WebSocket e' un client RFC 6455 minimo del modulo, `engine-net` non ne ha uno). Una
+  conversazione a voce continua con Gemini Live (`BidiGenerateContent`, `v1beta`): `LiveProviders.availability` col
+  cancello DC-26 (con «Solo modelli gratuiti» acceso si apre solo Gemini Live, ogni altro servizio dal vivo resta chiuso
+  col motivo, la catena trascrizione → modello → voce resta esclusa; spento, nessun cancello), `LiveVoiceProvider.open` e
+  `LiveSession` (stati per la Perla, eventi per sottotitoli e chat, `inputLevel`/`outputLevel`, muto, tocco, pausa e
+  ripresa). Il dialetto: setup con `behavior` esplicito per strumento, VAD, trascrizioni, ripresa e compressione; il
+  microfono ricampionato a 16 kHz con un passa-basso; `interrupted` svuota l'altoparlante nello stesso giro e taglia la
+  trascrizione a quello che si e' sentito; strumenti per id con la risposta «in attesa di conferma» e l'esito dopo il
+  tocco (`LiveTools.awaitingTap` sopra `AiConfirmationGate`), `toolCallCancellation`; `goAway` e la rete caduta con la
+  maniglia (tre tentativi, poi `Ended(Network)`); `usageMetadata` per tipo o la stima dai secondi, il costo in micro-unita'.
+  La chiave sta in `x-goog-api-key` e mai nell'indirizzo, nei registri o nei `toString`; se l'apertura non la accetta, il
+  token effimero in `Authorization: Token`. Il listino (`LiveTariffBook`: la copia di serie del 12/12/2026 con la fonte, e
+  quella della configurazione remota dell'app, validata): senza un prezzo valido la sessione non si apre. L'ordine dei
+  modelli lo da' l'app; «modello inesistente» fa provare il successivo nella stessa apertura (`LiveWarning.ModelFallback`).
+  Nei testFixtures `FakeLiveVoiceProvider` con `liveScript { … }`, `FakeLiveAudioIo` e `FakeLiveTransport`. L'audio
+  Android e il pannello della Perla sono della P-65b. Le risposte alla documentazione di Gemini (le domande 3–13 del § 10)
+  e le ricette stanno in `moduli/ai-live.md`. `ProviderFactory` e le altre app non cambiano.
+- R38 · P-65a, dopo la revisione — **La tenuta della connessione dal vivo.** Una sola macchina delle riprese, con un
+  tentativo vivo alla volta: dopo `goAway` il canale vecchio si chiude solo al `setupComplete` del nuovo, e se intanto cade
+  non parte una seconda riconnessione; il 1008 `ALREADY_EXISTS` (sessione doppia sulla stessa maniglia) e' transitorio.
+  Il client WebSocket scopre la rete morta (ping dopo 15 s di silenzio, chiusura se per 10 s non arriva niente; scrittura
+  ferma oltre 10 s), ha tetti di tempo su connessione e stretta di mano, si puo' annullare, chiude senza aspettare una
+  scrittura bloccata, rifiuta i frame che la RFC 6455 vieta e accetta `ws://` solo verso il telefono e senza intestazioni.
+  `pause` ferma una ripresa in corso; annullare l'apertura o chiudere durante un `setupComplete` atteso non lascia canali
+  aperti. Il turno della persona resta prima di quello di Aria anche se la trascrizione arriva dopo il suo audio, e un
+  turno senza parole non si salva. Uno strumento finito durante una ripresa va al modello come testo e all'app come
+  `LiveEvent.ToolOrphaned` (nuovo); lo stato dopo la ripresa viene dagli strumenti in corso. La finestra della conferma
+  copre il tocco e non l'azione (`LiveToolReply.AwaitingTap.tapped`, nuovo; un'azione confermata non si annulla). La
+  riserva dei modelli solo per il «modello inesistente» di una chiusura 1008. Il listino: per modello vale la riga letta
+  piu' di recente, il `maxAgeDays` remoto solo per le sue righe, 120 giorni contando quello della lettura nel fuso del
+  telefono, prezzi oltre 1000 unita' rifiutati e conti che non traboccano. La chat iniziale coi modelli 3.8 e 3.1 porta
+  `historyConfig` (da confermare col servizio vero). I consumi non scendono al passaggio a `REPORTED` e contano gli
+  strumenti. Il token effimero si riusa nelle riprese e non compare negli errori; `LiveTokenMinter` e' pubblico e
+  `LiveOptions(tokens = …)` lo sostituisce. Il servizio finto non fa mai rete (token finto) e prende `freeOnly` e il
+  servizio. Le prove passano da 44 a 87.
+- R38 · P-65a, dopo il ricontrollo — **Tre ritocchi chirurgici.** In `finishResume` la chat iniziale e il microfono in
+  coda partono prima di attaccare il canale nuovo (con chiusura del canale su annullamento/pausa) e `resumeJob` si libera
+  solo sul proprio `Job`, così una caduta o un `goAway` durante lo svuotamento riavviano la ripresa. Uno strumento orfano
+  finito dopo la ripresa chiama subito `deliverPendingTexts()` (e se rifiutato torna in `Listening`). In `LiveWebSocket`
+  `finish()` annulla lo `scope` prima di chiudere `inbox` e gestisce `ClosedSendChannelException`; `isLoopback` controlla
+  un vero IPv4 `127.x.y.z`. Le prove passano da 87 a 95.
 - R38 · P-45, P-67, E-124, P-70 — **La domanda in cima, le risposte nel vetro di Aria e un comando accanto a Invia**.
   - **P-45 e P-67.** In `LazyColumn` e `FluidScreen`, raggruppa domanda e risposta con `fluidChatTurn(scroll, key)`
     e chiama `scroll.revealTurn(key)` all'invio. La domanda sale sotto la barra, la risposta riempie lo spazio

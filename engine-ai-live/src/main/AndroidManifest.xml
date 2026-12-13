@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- La voce dal vivo parla con il servizio su un WebSocket: la rete serve. Il microfono (RECORD_AUDIO) e il servizio in
+       primo piano li dichiara l'app che apre la sessione, come per la dettatura di engine-ai (F8.40). -->
+  <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

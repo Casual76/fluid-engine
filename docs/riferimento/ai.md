@@ -280,6 +280,9 @@ proprio processo. Modulo a parte, `engine-install.ps1 -Modules engine-ai-bridge`
   (`moduli/ai-orchestrator.md`, «La conversazione lunga»).
 - **I connettori MCP** sono il modulo opt-in `engine-ai-mcp` (`moduli/ai-mcp.md`): `McpConnectors`, `FluidConnectorsPage`,
   `registry.withConnectors(connectors.toolSets(McpToolHost.gate(gate)))`. Ogni scrittura chiede conferma.
+- **La voce dal vivo** e' il modulo opt-in `engine-ai-live` (`moduli/ai-live.md`): `LiveProviders.availability` (col
+  cancello DC-26), `LiveVoiceProvider.open`, `LiveSession`; i finti `FakeLiveVoiceProvider` e `FakeLiveAudioIo` nei
+  testFixtures. `ProviderFactory` non cambia.
 - Le misure (col tokenizer di Qwen3 sul catalogo vero di PampAI) sono nel rapporto di F9.2 e in `moduli/ai-orchestrator.md`.
 
 ## Additive typed tool contract (unreleased)

@@ -268,6 +268,8 @@ DIR_FAMILY = {
     "ai/memory": "ai-memory",
     # la voce riconosciuta sul telefono col nano e ONNX Runtime, il gestore dei modelli (R38 · P-38b)
     "ai/local": "ai-local",
+    # la voce dal vivo (P-65a): la sessione con Gemini Live, l'audio come contratto, il listino, il cancello DC-26
+    "ai/live": "ai-live",
     "aiui": "ai-ui",
     # i moduli facoltativi della condivisione (F8.10)
     "qr": "qr",
@@ -361,6 +363,7 @@ FAMILY_TITLES = {
     "ai-mcp": "engine-ai-mcp",
     "ai-memory": "engine-ai-memory e i ricordi di engine-ai",
     "ai-local": "engine-ai-local",
+    "ai-live": "engine-ai-live",
     "ai-ui": "engine-ai-ui",
     "altro": "Non classificato",
 }

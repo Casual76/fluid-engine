@@ -137,6 +137,9 @@ include ':engine-ai-memory'
 // R38 · K-13 · «Tastiera su misura»: il contratto v1 fra le app Pampa e la Fluid Keyboard (l'aspetto del campo, la dettatura
 // in sincronia, le impostazioni della voce, la fiducia per firma). Puro Android e Compose, senza engine-ai. Opt-in.
 include ':engine-ime-link'
+// P-65a · La voce dal vivo (engine-ai-live): la sessione dal vivo con Gemini Live sopra un WebSocket, l'audio come contratto
+// (LiveAudioIo; l'implementazione Android e' della P-65b), il listino e il cancello DC-26. Opt-in, senza interfaccia.
+include ':engine-ai-live'
 
 // F6C.8 · Il modulo di famiglia di prova e l'app che lo prova in release (R8): solo nel build dell'engine.
 include ':engine-viewer-prova'

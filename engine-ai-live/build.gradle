@@ -1,0 +1,47 @@
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.ai.live'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  // P-65a · Il servizio finto (FakeLiveVoiceProvider, liveScript) e l'audio finto (FakeLiveAudioIo) per le prove dell'app:
+  // `testImplementation testFixtures(project(':engine-ai-live'))`. Come engine-ai-bridge, servono i fixture Kotlin di AGP.
+  testFixtures {
+    enable = providers.gradleProperty('android.experimental.enableTestFixturesKotlinSupport').orNull == 'true'
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+}
+
+dependencies {
+  // `api`: le firme pubbliche parlano ProviderId, ToolSpec, ToolOutput, ConfirmationText, AiError, Message ed
+  // AiConfirmationGate (engine-ai), e Flow/StateFlow/Deferred delle coroutine (che engine-ai porta gia').
+  // Nessuna libreria nuova: il WebSocket e' un client RFC 6455 minimo scritto qui (engine-net non ne ha uno).
+  api project(':engine-ai')
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  // Solo per le prove del client WebSocket contro un server WebSocket di un'altra implementazione (OkHttp), in locale.
+  testImplementation "com.squareup.okhttp3:mockwebserver:${engine.mockwebserver}"
+  // Solo per le prove del TLS (il controllo del nome dell'host): una radice e dei certificati locali, mai un servizio vero.
+  testImplementation "com.squareup.okhttp3:okhttp-tls:${engine.mockwebserver}"
+
+  testFixturesApi project(':engine-ai')
+  testFixturesApi "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+}

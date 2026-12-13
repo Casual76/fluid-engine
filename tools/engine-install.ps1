@@ -88,6 +88,7 @@ $EngineModules = [ordered]@{
   "engine-ai-bridge"  = @("engine-foundation", "engine-ai")
   "engine-ai-ui"      = @("engine-foundation", "engine-ui", "engine-ai")
   "engine-ai-mcp"     = @("engine-foundation", "engine-ui", "engine-vault", "engine-ai")
+  "engine-ai-live"    = @("engine-foundation", "engine-vault", "engine-ai")
   "engine-wear"       = @("engine-foundation", "engine-ui", "engine-wear-sync")
   "engine-wear-sync"  = @("engine-foundation")
   "engine-richtext"   = @("engine-foundation", "engine-ui")
@@ -140,6 +141,9 @@ $EngineModules = [ordered]@{
 # engine-ai-mcp (F9.2, i connettori MCP: gli strumenti di un server come AiTool caricati solo quando servono,
 # l'accesso con l'account, i gettoni cifrati, la pagina Connettori) idem: lo chiede solo un'app con un assistente
 # che parla con dei servizi, e porta con se' engine-ai, engine-ui e engine-vault: -Modules ...,engine-ai-mcp.
+# engine-ai-live (P-65a, la voce dal vivo: la sessione con Gemini Live sopra un WebSocket, il contratto dell'audio, il
+# listino e il cancello DC-26) idem: lo chiede solo un'app che parla dal vivo, e porta con se' engine-ai e engine-vault,
+# nessuna libreria: -Modules ...,engine-ai-live. Il microfono e il servizio in primo piano li dichiara l'app.
 # engine-richtext (l'editor con formattazione: modello a intervalli, barra sopra la tastiera, lettori di
 # HTML e Markdown) idem: lo chiede solo un'app che scrive testo formattato, e chiederlo per nome porta
 # con se' engine-ui e engine-foundation: -Modules ...,engine-richtext.
@@ -181,7 +185,7 @@ $EngineModules = [ordered]@{
 # (-Modules ...,engine-transfer); la pagina "Trasferimenti" e la pillola stanno gia' in engine-ui.
 # engine-files (F8.18: lo sfoglia-file, sopra engine-viewer) idem: lo chiede un'app che fa sfogliare o scegliere file
 # (-Modules ...,engine-files). Nessun permesso: le cartelle arrivano dal selettore di sistema.
-$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
+$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-ai-live", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
 # engine-ai-memory (F9.3: la memoria di PampAI, cifrata con engine-vault, la pertinenza con engine-search, l'estrattore
 # dopo i turni, la revoca, i ricordi delle altre app, la memoria di prima di Room v7) idem: lo chiede solo PampAI
 # (-Modules ...,engine-ai-memory). Le altre app propongono i ricordi col formato di engine-ai (ai.memory) e non lo
@@ -450,6 +454,7 @@ $notes = @(
   @("engine-ai-bridge", "tool federati: esporre i tool a un assistente esterno, o chiamarli"),
   @("engine-ai-ui", "interfaccia dell'assistente: aureola, card, impostazioni, kit della chat (opt-in)"),
   @("engine-ai-mcp", "connettori MCP: strumenti di un server come AiTool, accesso con account, pagina Connettori (opt-in)"),
+  @("engine-ai-live", "voce dal vivo: sessione Gemini Live, interruzione, strumenti, ripresa, consumi, listino, cancello DC-26 (opt-in)"),
   @("engine-wear", "design system su Wear OS, Tile e complicazioni Fluid (solo nel modulo dell'orologio)"),
   @("engine-wear-sync", "ponte telefono-orologio: stato pubblicato, evento del polso con ricevuta; Data Layer dell'app (opt-in)"),
   @("engine-richtext", "editor con formattazione: grassetto, elenchi, link, HTML/Markdown (opt-in)"),

@@ -3,12 +3,13 @@ package dev.antigravity.fluidengine.ui.glass.backdrop
 import android.os.Looper
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
@@ -31,6 +33,10 @@ import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.emptyBackdrop
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,8 +70,20 @@ class GlassHostLifecycleTest {
     val before = live()
     var active by mutableStateOf(true)
     var draws = 0
+    // La composizione ha un Recomposer suo, con i fotogrammi dati dalla prova. Quello della finestra corre su
+    // AndroidUiDispatcher.Main, statico nel processo: se una prova Compose precedente finisce con un suo invio in coda,
+    // Robolectric svuota il looper e il dispatcher resta segnato come «già inviato» per tutto il resto della JVM.
+    // Gli effetti della scena (il contenitore che calcola i suoi pezzi) non partirebbero mai.
+    val clock = BroadcastFrameClock()
+    var frameNanos = 1_000_000_000L
+    val scope = CoroutineScope(Dispatchers.Main.immediate + clock)
+    val recomposer = Recomposer(scope.coroutineContext)
+    scope.launch { recomposer.runRecomposeAndApplyChanges() }
     fun advance(frames: Int) = repeat(frames) {
       Snapshot.sendApplyNotifications()
+      shadowOf(Looper.getMainLooper()).idle()
+      frameNanos += 16_000_000L
+      clock.sendFrame(frameNanos)
       shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
 
@@ -81,7 +99,9 @@ class GlassHostLifecycleTest {
         tree.addOnDrawListener(counter)
         try {
           val initial = diagnostics.totalCaptures
-          activity.setContent {
+          val root = ComposeView(activity)
+          root.setParentCompositionContext(recomposer)
+          root.setContent {
             FluidTheme(settings = EngineSettings()) {
               Box(Modifier.fillMaxSize()) {
                 val glass = rememberGlassBackdrop()
@@ -101,6 +121,7 @@ class GlassHostLifecycleTest {
               }
             }
           }
+          activity.setContentView(root)
           advance(100)
           assertEquals(before + 2, live())
           val mounted = draws
@@ -126,6 +147,8 @@ class GlassHostLifecycleTest {
       }
       assertEquals(before, live())
     } finally {
+      recomposer.cancel()
+      scope.cancel()
       diagnostics.enabled = wasEnabled
       ShadowView.setUseRealDrawTraversals(false)
     }

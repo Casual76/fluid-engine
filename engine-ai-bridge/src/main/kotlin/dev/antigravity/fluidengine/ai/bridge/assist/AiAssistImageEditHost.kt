@@ -68,7 +68,25 @@ class AiAssistImageEditHost(
   private val wallClock: () -> Long = { System.currentTimeMillis() },
   private val io: CoroutineDispatcher = Dispatchers.IO,
   private val log: ((String) -> Unit)? = null,
+  /** R38 · P-35 (H4): prime conferme per modelli a prezzo sconosciuto nella tastiera. */
+  val approvals: AiAssistImageEditApprovals = InMemoryAiAssistImageEditApprovals(),
 ) : AiAssistHostPart() {
+  /** La firma di P-32 (12 parametri), senza [approvals]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    editor: AiAssistImageEditor,
+    reader: AiAssistFileReader,
+    temps: AiAssistImageTemps,
+    receipts: AiAssistImageEditReceipts = InMemoryAiAssistImageEditReceipts(),
+    work: AiAssistImageEditWork? = null,
+    codec: AiAssistImageCodec = AiAssistBitmapImageCodec,
+    limits: AiAssistImageEditLimits = AiAssistImageEditLimits(),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    clock: () -> Long = { System.nanoTime() / 1_000_000L },
+    wallClock: () -> Long = { System.currentTimeMillis() },
+    io: CoroutineDispatcher = Dispatchers.IO,
+    log: ((String) -> Unit)? = null,
+  ) : this(editor, reader, temps, receipts, work, codec, limits, scope, clock, wallClock, io, log, InMemoryAiAssistImageEditApprovals())
   internal override val feature = AiAssistFeatures.ImageEdit
   private lateinit var host: AiAssistHost
   private val registry get() = checkNotNull(host.results)
@@ -86,6 +104,8 @@ class AiAssistImageEditHost(
     val requestId: String,
     val keyboard: Boolean,
     @Volatile var listener: AiAssistListener?,
+    val touched: Boolean = false,
+    val heldSource: AiAssistImageEditSource.Held? = null,
   ) {
     var seq = 0L
     var phase = AiAssistImageEdit.PhaseAccepted
@@ -114,10 +134,11 @@ class AiAssistImageEditHost(
     var abandoned = false
     var receipt: AiAssistImageEditReceipt? = null
 
-    /** Il sì dato dall'utente, e per quale costo e servizio (A2: all'invio si ricontrollano). */
+    /** Il sì dato dall'utente, e per quale costo, servizio e modello (A2 / PA-06 / H4: all'invio si ricontrollano). */
     var confirmed = false
     var confirmedCost: String? = null
     var confirmedService: String? = null
+    var confirmedModel: String? = null
 
     /** Quando e' entrata (l'ora dell'epoca): conta nei limiti anche prima che la ricevuta sia scritta. */
     var acceptedAt = 0L
@@ -202,6 +223,10 @@ class AiAssistImageEditHost(
     // 5–6. Il modello e «Solo gratuiti», prima della rete.
     val caps = capabilities(caller)
     if (!caps.ready) return refuse(AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady))
+    // R38 · P-35 (H4, V2-9, prova 31): prezzo sconosciuto con tetto in denaro -> price_unknown_with_cap prima di leggere.
+    if (caps.cost == AiAssistImageEdit.CostUnknown && caps.spendingCapActive) {
+      return refuse(AiAssistError(AiAssistError.PriceUnknownWithCap))
+    }
     // 8–9. L'istruzione, i tipi e i pesi dichiarati.
     val instruction = r.instruction?.let { AiAssistImageEdit.cleanInstruction(it) }
     if (instruction.isNullOrEmpty()) return refuse(AiAssistError(AiAssistError.Failed))
@@ -259,6 +284,99 @@ class AiAssistImageEditHost(
     return AiAssistHost.AskOutcome(buildJsonObject { put("requestId", requestId); put("opId", r.opId) }, session)
   }
 
+  /**
+   * R38 · P-35 § 6 (V2-3, V3-5) · Ingresso dell'ospite (`AiAssistHost.startImageEditFor`): avvia una modifica da
+   * un'immagine gia' tenuta da `AiAssistImagesHost`, senza `fileOpenMillis` e con le regole H2/H4 per la tastiera.
+   */
+  internal fun startFor(
+    caller: AiAssistCaller,
+    source: AiAssistImageEditSource.Held,
+    instruction: String,
+    origin: String,
+    touched: Boolean,
+    opId: String,
+    language: String,
+  ): AiAssistImageEditStart {
+    val pkg = caller.packageName
+    fun refuseStart(e: AiAssistError) = AiAssistImageEditStart.Refused(opId, e)
+    host.consentRefusal(pkg, setOf(AiAssistError.NeedsImageEdit))?.let { return refuseStart(it) }
+    if (!host.supportsHistory) return refuseStart(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsImageEdit)))
+    val imagesHost = host.parts.filterIsInstance<AiAssistImagesHost>().firstOrNull()
+      ?: return refuseStart(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsImages)))
+    val key = AiAssistImageEdit.receiptKey(pkg, opId)
+    synchronized(lock) { jobs[key] }?.let { return AiAssistImageEditStart.Started(opId, duplicate = true) }
+    receipts.get(key)?.let { old ->
+      if (!old.accepted && old.outcome == AiAssistError.Cancelled) return refuseStart(AiAssistError(AiAssistError.Cancelled))
+      return AiAssistImageEditStart.Started(opId, duplicate = true)
+    }
+    if (!host.readyForAssist()) return refuseStart(AiAssistError(AiAssistError.NotReady))
+    sweepReceipts()
+    val caps = capabilities(caller)
+    if (!caps.ready) return refuseStart(AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady))
+    if (caps.cost == AiAssistImageEdit.CostUnknown && caps.spendingCapActive) {
+      return refuseStart(AiAssistError(AiAssistError.PriceUnknownWithCap))
+    }
+    val clean = AiAssistImageEdit.cleanInstruction(instruction)
+    if (clean.isEmpty()) return refuseStart(AiAssistError(AiAssistError.Failed))
+    if (clean.length > AiAssistImageEdit.MaxInstructionChars) return refuseStart(AiAssistError(AiAssistError.TooLarge))
+    if (!imagesHost.hasHeldItem(pkg, source.resultId, source.itemId)) {
+      return refuseStart(AiAssistError(AiAssistError.ResultGone))
+    }
+
+    val keyboard = host.policy.entryFor(pkg)?.requiresHistory == true
+    val effectiveOrigin = when (origin) {
+      AiAssistOrigin.Foreground -> AiAssistOrigin.Foreground
+      AiAssistOrigin.Background -> AiAssistOrigin.Background
+      else -> if (keyboard) AiAssistOrigin.Background else AiAssistOrigin.Foreground
+    }
+    val sourceKey = AiAssistImageEditWire.sourceKeyOf(source.resultId, source.itemId)
+    val parsed = AiAssistImageEditWire.Parsed(
+      opId = opId,
+      protocol = AiAssistProtocol.PROTOCOL_HISTORY.toLong(),
+      history = AiAssistRequest.HistoryNone,
+      language = language,
+      untrusted = touched,
+      origin = effectiveOrigin,
+      instruction = clean,
+      image = null,
+      mask = null,
+      maskOrigin = null,
+      output = AiAssistImageEdit.OutputSame,
+      sourceKey = sourceKey,
+    )
+    val requestId = UUID.randomUUID().toString()
+    val receiptsNow = runCatching { receipts.all() }.getOrDefault(emptyList())
+    val op = synchronized(lock) {
+      pruneLocked()
+      jobs[key]?.let { return AiAssistImageEditStart.Started(opId, duplicate = true) }
+      limitRefusal(pkg, caps, receiptsNow)?.let { return refuseStart(it) }
+      Op(key, caller, parsed, requestId, keyboard, listener = null, touched = touched, heldSource = source).also {
+        it.caps = caps
+        it.acceptedAt = wallClock()
+        jobs[key] = it
+      }
+    }
+    fun withdraw(e: AiAssistError): AiAssistImageEditStart {
+      op.reservation?.cancel()
+      synchronized(lock) { if (jobs[key] === op) jobs.remove(key) }
+      return refuseStart(e)
+    }
+    when (val a = registry.admit(pkg, AiAssistResult.KindEdit, limits.outputMaxBytes, AiAssistError.NeedsImageEdit)) {
+      is AiAssistResultAdmission.Refused -> return withdraw(a.error)
+      is AiAssistResultAdmission.Admitted -> op.reservation = a.reservation
+    }
+    val receipt = AiAssistImageEditReceipt(key, pkg, opId, op.acceptedAt, AiAssistImageEdit.StateAccepted, sourceKey = sourceKey)
+    try {
+      receipts.put(receipt)
+    } catch (_: Exception) {
+      return withdraw(AiAssistError(AiAssistError.Failed))
+    }
+    synchronized(lock) { op.receipt = receipt }
+    note("image_edit(held): presa")
+    op.task = scope.launch { process(op) }
+    return AiAssistImageEditStart.Started(opId, duplicate = false)
+  }
+
   /** Le ricevute oltre le 24 ore se ne vanno, al piu' una volta all'ora (e all'avvio). */
   private fun sweepReceipts() {
     val now = wallClock()
@@ -311,26 +429,34 @@ class AiAssistImageEditHost(
     try {
       phase(op, AiAssistImageEdit.PhaseAccepted)
       phase(op, AiAssistImageEdit.PhaseReceiving)
-      val readError = try {
-        withTimeout(limits.transferMillis) { withContext(io) { receive(op) } }
-      } catch (e: TimeoutCancellationException) {
-        AiAssistError(AiAssistError.FileUnreadable)
+      val readError = if (op.heldSource != null) {
+        receiveHeld(op, op.heldSource)
+      } else {
+        try {
+          withTimeout(limits.transferMillis) { withContext(io) { receive(op) } }
+        } catch (e: TimeoutCancellationException) {
+          AiAssistError(AiAssistError.FileUnreadable)
+        }
       }
       if (readError != null) return fail(op, readError)
       val info = op.info!!
       event(op, AiAssistImageEditWire.TypeImage, mapOf("state" to AiAssistImageEditWire.ImageReceived, "bytes" to op.receivedBytes, "width" to info.shownWidth, "height" to info.shownHeight))
       // La maschera: proporzioni, vuota (prima del sì e del servizio), piena (come nessuna).
       withContext(io) { prepareMask(op) }?.let { return fail(op, it) }
-      // Il sì (A2, A3).
+      // Il sì: A2/A3 per MyCloud Gallery; H2/H4 per Fluid Keyboard (raffica > 3 in 5 min, toccata/untrusted,
+      // non nata da un tocco / background, prima volta per modello `unknown`).
       val caps = op.caps!!
       val background = op.request.origin == AiAssistOrigin.Background
-      val paid = caps.cost != AiAssistImageEdit.CostFree
-      if (paid || op.request.untrusted || background) {
+      val decision = confirmationDecision(op, caps)
+      if (decision.needed) {
         synchronized(lock) { op.awaiting = true; op.phase = AiAssistImageEdit.PhaseConfirming }
         event(op, AiAssistProtocol.TYPE_CONFIRM, mapOf(
           "state" to AiAssistProtocol.CONFIRM_WAITING, "remainingMillis" to limits.editMillis, "confirmRemainingMillis" to limits.confirmMillis,
         ))
-        val request = AiAssistImageEditConfirmation(op.caller, op.request.opId, caps.service, caps.model, caps.cost, op.request.untrusted, background)
+        val request = AiAssistImageEditConfirmation(
+          op.caller, op.request.opId, caps.service, caps.model, caps.cost,
+          op.request.untrusted || op.touched, background, decision.unknownPriceFirstTime,
+        )
         val yes = try {
           withTimeoutOrNull(limits.confirmMillis) { editor.confirm(request) }
         } catch (e: CancellationException) {
@@ -342,7 +468,18 @@ class AiAssistImageEditHost(
         event(op, AiAssistProtocol.TYPE_CONFIRM, mapOf("state" to AiAssistProtocol.CONFIRM_DONE))
         if (yes == null) return fail(op, AiAssistError(AiAssistError.Timeout))
         if (!yes) return fail(op, AiAssistError(AiAssistError.Cancelled))
-        synchronized(lock) { op.confirmed = true; op.confirmedCost = costClass(caps.cost); op.confirmedService = caps.service }
+        // R38 · P-35 (H4/V3-13): approva permanentemente un modello `unknown` SOLO quando l'utente ha effettivamente
+        // visto e accettato il foglio H4/V3-13 («senza un limite di spesa»), mai su conferme puntuali (`touched`,
+        // `background` o `raffica`).
+        if (decision.unknownPriceFirstTime) {
+          runCatching { approvals.approve(op.caller.packageName, modelKey(caps)) }
+        }
+        synchronized(lock) {
+          op.confirmed = true
+          op.confirmedCost = costClass(caps.cost)
+          op.confirmedService = caps.service
+          op.confirmedModel = caps.model
+        }
       }
       // Il posto, dopo il sì.
       if (!takeSlot(op)) return fail(op, AiAssistError(AiAssistError.Busy, retryAfterMillis = 5_000L))
@@ -375,6 +512,82 @@ class AiAssistImageEditHost(
     } finally {
       cleanInputs(op)
     }
+  }
+
+  private data class ConfirmDecision(val needed: Boolean, val unknownPriceFirstTime: Boolean = false)
+
+  private fun modelKey(caps: AiAssistImageEditCapabilities): String = "${caps.service.orEmpty()}|${caps.model.orEmpty()}"
+
+  /**
+   * Regola del sì:
+   * - **MyCloud Gallery** (`!keyboard`): A2/A3 (conferma ogni volta con modelli a pagamento o `unknown`, `untrusted`, `background`);
+   * - **Fluid Keyboard** (`keyboard`): H2/H4 (nessun sì dopo il consenso all'app, salvo raffica > 3 in 5 min, domanda
+   *   toccata/`untrusted`, origine non `foreground`, o prima volta per un modello `unknown`).
+   */
+  private fun confirmationDecision(op: Op, caps: AiAssistImageEditCapabilities): ConfirmDecision {
+    val background = op.request.origin == AiAssistOrigin.Background
+    val untrusted = op.request.untrusted || op.touched
+    if (!op.keyboard) {
+      val paid = caps.cost != AiAssistImageEdit.CostFree
+      return ConfirmDecision(needed = paid || untrusted || background)
+    }
+    val burst = isKeyboardBurst(op)
+    val unknownFirst = caps.cost == AiAssistImageEdit.CostUnknown && !runCatching {
+      approvals.isApproved(op.caller.packageName, modelKey(caps))
+    }.getOrDefault(false)
+    val needed = burst || untrusted || background || unknownFirst
+    return ConfirmDecision(needed = needed, unknownPriceFirstTime = unknownFirst && !burst && !untrusted && !background)
+  }
+
+  /** Vero se ci sono gia' almeno [AiAssistImageEditLimits.keyboardBurstCount] (3) modifiche della tastiera nella finestra di 5 min. */
+  private fun isKeyboardBurst(op: Op): Boolean {
+    val pkg = op.caller.packageName
+    val cutoff = op.acceptedAt - limits.keyboardBurstWindowMillis
+    val written = runCatching { receipts.all() }.getOrDefault(emptyList())
+    val keys = HashSet<String>()
+    var count = 0
+    for (r in written) {
+      if (r.packageName != pkg || r.key == op.key || !r.accepted) continue
+      if (r.state == AiAssistImageEdit.StateFailed && r.outcome == AiAssistError.Cancelled && !r.spent) continue
+      if (r.atMillis > cutoff && r.atMillis <= op.acceptedAt && keys.add(r.key)) count++
+    }
+    synchronized(lock) {
+      for (o in jobs.values) {
+        if (o.caller.packageName != pkg || o.key == op.key) continue
+        if (o.finished && o.error?.code == AiAssistError.Cancelled && !o.spent) continue
+        if (o.acceptedAt > cutoff && o.acceptedAt <= op.acceptedAt && keys.add(o.key)) count++
+      }
+    }
+    return count >= limits.keyboardBurstCount
+  }
+
+  /** Legge l'immagine di partenza da `AiAssistImagesHost` (P-35 § 6, senza `fileOpenMillis`). */
+  private suspend fun receiveHeld(op: Op, source: AiAssistImageEditSource.Held): AiAssistError? {
+    val imagesHost = host.parts.filterIsInstance<AiAssistImagesHost>().firstOrNull()
+      ?: return AiAssistError(AiAssistError.ResultGone)
+    val fetched = try {
+      imagesHost.fetchForEdit(op.caller, source.resultId, source.itemId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: AiAssistException) {
+      return e.error
+    } catch (_: Throwable) {
+      return AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchNetwork)
+    }
+    val f = temps.newTemp()
+    try {
+      withContext(io) { f.writeBytes(fetched.bytes) }
+    } catch (_: Exception) {
+      runCatching { f.delete() }
+      return AiAssistError(AiAssistError.FileUnreadable)
+    }
+    synchronized(lock) {
+      op.image = f
+      op.hadInputs = true
+      op.info = fetched.info
+      op.receivedBytes = fetched.bytes.size.toLong()
+    }
+    return null
   }
 
   /** Un errore inatteso come esito: la memoria finita e' una foto troppo grande per il telefono; il resto `failed`. */
@@ -587,11 +800,24 @@ class AiAssistImageEditHost(
     // La guardia all'invio (PA-06): il modello effettivo di adesso, prima della rete.
     val caps = capabilities(op.caller)
     if (!caps.ready) return fail(op, AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady))
-    // A2 all'invio: il costo e il servizio di adesso contro quelli del sì. Un modello passato a pagamento (o a un altro
-    // servizio) dopo l'accettazione non parte senza un sì nuovo: si chiude prima della rete, senza spesa.
-    val needsYes = caps.cost != AiAssistImageEdit.CostFree || op.request.untrusted || op.request.origin == AiAssistOrigin.Background
+    if (caps.cost == AiAssistImageEdit.CostUnknown && caps.spendingCapActive) {
+      return fail(op, AiAssistError(AiAssistError.PriceUnknownWithCap))
+    }
+    // A2 / H2 / H4 / PA-06 all'invio: il costo, il servizio e il modello di adesso contro quelli del sì. Un modello
+    // passato da gratuito a pagamento, un cambio servizio o un modello `unknown` non approvato sullo stesso servizio
+    // dopo l'accettazione non partono senza un sì nuovo.
+    val decisionNow = confirmationDecision(op, caps)
+    val unknownUnapproved = op.keyboard && caps.cost == AiAssistImageEdit.CostUnknown &&
+      !runCatching { approvals.isApproved(op.caller.packageName, modelKey(caps)) }.getOrDefault(false)
     val stale = synchronized(lock) {
-      needsYes && (!op.confirmed || op.confirmedCost != costClass(caps.cost) || (op.confirmedService != caps.service && caps.cost != AiAssistImageEdit.CostFree))
+      if (op.keyboard) {
+        (decisionNow.needed && !op.confirmed) ||
+          (op.confirmed && op.confirmedCost != costClass(caps.cost)) ||
+          (op.confirmed && caps.cost != AiAssistImageEdit.CostFree && op.confirmedService != caps.service) ||
+          (unknownUnapproved && (!op.confirmed || op.confirmedModel != caps.model))
+      } else {
+        decisionNow.needed && (!op.confirmed || op.confirmedCost != costClass(caps.cost) || (op.confirmedService != caps.service && caps.cost != AiAssistImageEdit.CostFree))
+      }
     }
     if (stale) return fail(op, AiAssistError(AiAssistError.Failed, reason = AiAssistImageEdit.ReasonModelChanged))
     val plan = try {
@@ -663,7 +889,30 @@ class AiAssistImageEditHost(
     val maskMode = plan.maskMode
     val text = out.text?.let { AiAssistRedaction.scrub(it).take(MaxTextChars) }?.takeIf { it.isNotBlank() }
     val now = wallClock()
-    val done = AiAssistImageEditWire.done(result, now, built.width, built.height, text, out.service ?: caps.service, out.model ?: caps.model, out.cost.takeIf { it != AiAssistImageEdit.CostUnknown } ?: caps.cost, maskMode, built.recompressed)
+    // R38 · P-35 (V3-15, prova 40): registra il risultato della modifica per la tastiera come elemento `source: "edit"`
+    // PRIMA di segnare la modifica finita e di inviare `TYPE_DONE` (niente race), riusando `result.id` e trasmettendo
+    // `editItem: {resultId, itemId}` sul filo cosi' la tastiera in processo separato puo' costruire `images.context`.
+    val imagesHost = if (op.keyboard) host.parts.filterIsInstance<AiAssistImagesHost>().firstOrNull() else null
+    val editItem = imagesHost?.let { ih ->
+      runCatching {
+        ih.registerEditResult(
+          packageName = op.caller.packageName,
+          opId = op.request.opId,
+          bytes = built.bytes,
+          mime = built.mime,
+          width = built.width,
+          height = built.height,
+          expiresAtMillis = result.expiresAtMillis,
+          resultId = result.id,
+        )
+      }.getOrNull()
+    }
+    val done = AiAssistImageEditWire.done(
+      result, now, built.width, built.height, text,
+      out.service ?: caps.service, out.model ?: caps.model,
+      out.cost.takeIf { it != AiAssistImageEdit.CostUnknown } ?: caps.cost,
+      maskMode, built.recompressed, editItem,
+    )
     val finalReceipt = op.receipt!!.copy(
       state = AiAssistImageEdit.StateDone, resultId = result.id, expiresAtMillis = result.expiresAtMillis, service = out.service ?: caps.service,
       model = out.model ?: caps.model, cost = out.cost.takeIf { it != AiAssistImageEdit.CostUnknown } ?: caps.cost, mask = maskMode,
@@ -674,6 +923,7 @@ class AiAssistImageEditHost(
       if (op.finished) {
         // Annullata o revocata mentre si consegnava: il risultato non resta.
         runCatching { registry.release(op.caller.packageName, listOf(result.id)) }
+        if (editItem != null) runCatching { imagesHost?.removeEditResult(op.caller.packageName, op.request.opId) }
         return
       }
       op.receipt = finalReceipt
@@ -865,10 +1115,23 @@ class AiAssistImageEditHost(
     if (refusal != null && !host.policy.allows(pkg, AiAssistPolicy.ScopeImageEdit)) return AiAssistProtocol.errorResponse(refusal)
     gate(pkg, json)?.let { return AiAssistProtocol.errorResponse(it) }
     val opId = opIdOf(json) ?: run {
-      // Dall'immagine d'origine (la tastiera): la modifica piu' recente di quell'immagine per questo pacchetto.
-      val source = AiAssistImageEditWire.sourceKeyOf(json?.get("source") as? JsonObject) ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed))
-      runCatching { receipts.all() }.getOrDefault(emptyList()).filter { it.packageName == pkg && it.sourceKey == source }.maxByOrNull { it.atMillis }?.opId
-        ?: return AiAssistImageEditWire.status("", known = false, phase = null, accepted = false, spent = false)
+      // R38 · P-35 § 6 (V2-3, prova 30): dall'immagine d'origine (al primo livello `{resultId, itemId}` o dentro `source`):
+      // la modifica piu' recente di quell'immagine per questo pacchetto (sia in corso sia nelle ricevute).
+      val source = AiAssistImageEditWire.sourceKeyOf(json)
+        ?: AiAssistImageEditWire.sourceKeyOf(json?.get("source") as? JsonObject)
+        ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed))
+      val liveMatch = synchronized(lock) {
+        pruneLocked()
+        jobs.values.filter { it.caller.packageName == pkg && it.request.sourceKey == source }.maxByOrNull { it.acceptedAt }
+      }
+      val receiptMatch = runCatching { receipts.all() }.getOrDefault(emptyList())
+        .filter { it.packageName == pkg && it.sourceKey == source }
+        .maxByOrNull { it.atMillis }
+      when {
+        liveMatch != null && (receiptMatch == null || liveMatch.acceptedAt >= receiptMatch.atMillis) -> liveMatch.request.opId
+        receiptMatch != null -> receiptMatch.opId
+        else -> return AiAssistImageEditWire.status("", known = false, phase = null, accepted = false, spent = false)
+      }
     }
     val key = AiAssistImageEdit.receiptKey(pkg, opId)
     return statusOf(pkg, opId, key, allowResult = refusal == null)
@@ -882,7 +1145,8 @@ class AiAssistImageEditHost(
       if (!allowResult || r.released) return AiAssistImageEditWire.status(opId, true, AiAssistImageEdit.PhaseDelivering, true, true, error = AiAssistError(AiAssistError.ResultGone))
       val result = r.resultId?.let { id -> runCatching { registry.regrant(pkg, id) }.getOrNull() }
         ?: return AiAssistImageEditWire.status(opId, true, AiAssistImageEdit.PhaseDelivering, true, true, error = AiAssistError(AiAssistError.ResultGone))
-      val done = AiAssistImageEditWire.done(result, wallClock(), r.width ?: 0, r.height ?: 0, null, r.service, r.model, r.cost ?: AiAssistImageEdit.CostUnknown, r.mask, r.recompressed)
+      val editItem = host.parts.filterIsInstance<AiAssistImagesHost>().firstOrNull()?.editItemFor(pkg, opId)
+      val done = AiAssistImageEditWire.done(result, wallClock(), r.width ?: 0, r.height ?: 0, null, r.service, r.model, r.cost ?: AiAssistImageEdit.CostUnknown, r.mask, r.recompressed, editItem)
       return AiAssistImageEditWire.status(opId, true, AiAssistImageEdit.PhaseDelivering, true, true, imageDeleted = true, done = done)
     }
     if (r.state == AiAssistImageEdit.StateFailed) {
@@ -958,6 +1222,7 @@ class AiAssistImageEditHost(
   override fun consentChanged(packageName: String, need: String, consent: AiAssistConsentState) {
     if (consent == AiAssistConsentState.Allowed) return
     if (need != AiAssistError.NeedsApp && need != AiAssistError.NeedsImageEdit) return
+    runCatching { approvals.revoke(packageName) }
     val error = when {
       need == AiAssistError.NeedsApp && consent == AiAssistConsentState.Denied -> AiAssistError(AiAssistError.NotAuthorized)
       need == AiAssistError.NeedsApp -> AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsApp))

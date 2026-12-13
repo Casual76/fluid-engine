@@ -134,9 +134,19 @@ class AiAssistFirstUseTest {
     // gratuiti» e il rifiuto del servizio darebbero lo stesso esito.
     val imageAgain = setOf(AiAssistError.ImageNoResult)
     val imageNever = setOf(AiAssistError.ImageNoModel, AiAssistError.ImageFreeOnly, AiAssistError.ImageRefused)
+    // R38 · P-35: `image_fetch_failed` si riprova di serie (rete, galleria bloccata, NAS irraggiungibile); formato
+    // sbagliato, troppo grande e rifiutato no.
+    val imagesAgain = setOf(AiAssistError.ImageFetchFailed)
     imageAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     imageNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
-    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever + imageAgain + imageNever)
+    imagesAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    assertFalse(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchUnsupported).retryable)
+    assertFalse(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchTooLarge).retryable)
+    assertFalse(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchRefused).retryable)
+    assertTrue(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchNetwork).retryable)
+    assertTrue(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchLocked).retryable)
+    assertTrue(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchUnreachable).retryable)
+    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever + imageAgain + imageNever + imagesAgain)
     resultAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     resultNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     fileAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }

@@ -69,6 +69,16 @@ object AiAssistTexts {
       AiAssistError.ImageNoResult -> if (error.reason == AiAssistImageEdit.ReasonMisaligned) {
         if (en) "Aria's photo didn't match the area to change: try again" else "La foto di Aria non combacia con la zona da cambiare: riprova"
       } else if (en) "Aria didn't return a photo: try again" else "Aria non ha restituito una foto: riprova"
+      // ── R38 · P-35 · le immagini per la tastiera (`images_fetch`) ──
+      AiAssistError.ImageFetchFailed -> when (error.reason) {
+        AiAssistImages.FetchNetwork -> if (en) "Couldn't download the image: check your connection and try again" else "Non sono riuscito a scaricare l'immagine: controlla la connessione e riprova"
+        AiAssistImages.FetchUnsupported -> if (en) "Aria can't use this image format" else "Aria non può usare il formato di questa immagine"
+        AiAssistImages.FetchTooLarge -> if (en) "The image is too large for Aria (at most 20 MB and 50 MP)" else "L'immagine è troppo grande per Aria (al massimo 20 MB e 50 MP)"
+        AiAssistImages.FetchLocked -> if (en) "MyCloud Gallery is locked: open it to unlock it" else "MyCloud Gallery è bloccata: aprila per sbloccarla"
+        AiAssistImages.FetchUnreachable -> if (en) "This photo is only on your home backup: connect to your home network" else "Questa foto è solo sul backup di casa: collegati alla rete di casa"
+        AiAssistImages.FetchRefused -> if (en) "This image can't be shared right now" else "Questa immagine non si può dare"
+        else -> if (en) "Couldn't fetch the image: try again" else "Non sono riuscito a prendere l'immagine: riprova"
+      }
       // R38 · P-32: troppi pixel (non troppi byte), o la memoria del telefono che non basta.
       AiAssistError.FileTooLarge -> if (error.reason == AiAssistImageEdit.ReasonPixels) {
         if (en) "The photo has too many pixels for Aria (50 MP at most)" else "La foto ha troppi pixel per Aria (massimo 50 MP)"
@@ -222,12 +232,25 @@ object AiAssistTexts {
    * notifica di riserva si vede anche a schermo bloccato). «MyCloud Gallery vuole modificare una foto con Gemini. Può
    * costare».
    */
-  internal fun imageEditConfirmation(app: String, service: String?, cost: String, language: String): String {
+  internal fun imageEditConfirmation(
+    app: String,
+    service: String?,
+    cost: String,
+    language: String,
+    unknownPriceFirstTime: Boolean = false,
+  ): String {
     val en = en(language)
     val who = service?.takeIf { it.isNotBlank() }
     val base = when {
       who == null -> if (en) "$app wants to edit a photo" else "$app vuole modificare una foto"
       else -> if (en) "$app wants to edit a photo with $who" else "$app vuole modificare una foto con $who"
+    }
+    if (unknownPriceFirstTime) {
+      return if (en) {
+        "$base. The price is unknown: if you allow, from now on this model runs without asking and with no spending limit."
+      } else {
+        "$base. Il prezzo non è noto: se consenti, da quel momento questo modello parte senza chiedere e senza un limite di spesa."
+      }
     }
     val paid = cost != AiAssistImageEdit.CostFree
     return if (paid) (if (en) "$base. It may cost" else "$base. Può costare") else "$base."

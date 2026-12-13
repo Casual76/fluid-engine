@@ -112,10 +112,20 @@ internal object AiAssistImageEditWire {
     o ?: return null
     val result = o["resultId"].str()?.take(64) ?: return null
     val item = o["itemId"].str()?.take(64) ?: return null
-    return AiAssistDictation.receiptKey("image_edit_source|$result", item)
+    return sourceKeyOf(result, item)
   }
 
+  fun sourceKeyOf(resultId: String, itemId: String): String =
+    AiAssistDictation.receiptKey("image_edit_source|${resultId.take(64)}", itemId.take(64))
+
   fun statusRequest(opId: String): JsonObject = buildJsonObject { put("protocol", AiAssistProtocol.PROTOCOL_HISTORY); put("opId", opId) }
+
+  /** R38 · P-35 § 6 (V2-3): `image_edit_status` con `{resultId, itemId}` per ritrovare la modifica senza `edit_started`. */
+  fun statusRequestForSource(resultId: String, itemId: String): JsonObject = buildJsonObject {
+    put("protocol", AiAssistProtocol.PROTOCOL_HISTORY)
+    put("resultId", resultId.take(64))
+    put("itemId", itemId.take(64))
+  }
 
   // ── il blocco di assist_scope ──────────────────────────────────────────────────────────────────────────────
 
@@ -192,10 +202,28 @@ internal object AiAssistImageEditWire {
 
   // ── gli eventi e lo stato ──────────────────────────────────────────────────────────────────────────────────
 
-  /** Il risultato sul filo: il riferimento di P-31a, la misura, la frase e la ricevuta (senza cifre). */
-  fun done(result: AiAssistResult, nowMillis: Long, width: Int, height: Int, text: String?, service: String?, model: String?, cost: String, mask: String?, recompressed: Boolean): JsonObject = buildJsonObject {
+  /** Il risultato sul filo: il riferimento di P-31a, la misura, la frase, la ricevuta (senza cifre) e `editItem` (P-35 V3-15). */
+  fun done(
+    result: AiAssistResult,
+    nowMillis: Long,
+    width: Int,
+    height: Int,
+    text: String?,
+    service: String?,
+    model: String?,
+    cost: String,
+    mask: String?,
+    recompressed: Boolean,
+    editItem: AiAssistImageContext? = null,
+  ): JsonObject = buildJsonObject {
     put("result", JsonObject(result.json(nowMillis) + mapOf("width" to JsonPrimitive(width), "height" to JsonPrimitive(height))))
     text?.let { put("text", it) }
+    editItem?.let { item ->
+      put("editItem", buildJsonObject {
+        put("resultId", item.resultId)
+        put("itemId", item.itemId)
+      })
+    }
     put("receipt", buildJsonObject {
       service?.let { put("service", it) }
       model?.let { put("model", it) }
@@ -240,10 +268,11 @@ internal object AiAssistImageEditWire {
   /** Lo stato letto dall'app. */
   fun progressOf(opId: String, o: JsonObject?): AiAssistImageEditProgress {
     o ?: return AiAssistImageEditProgress(opId, known = false, error = AiAssistError(AiAssistError.Failed))
-    AiAssistProtocol.errorOf(o)?.let { return AiAssistImageEditProgress(opId, error = it) }
+    val id = o["opId"].str()?.takeIf { it.isNotEmpty() } ?: opId
+    AiAssistProtocol.errorOf(o)?.let { return AiAssistImageEditProgress(id, error = it) }
     val received = o["received"] as? JsonObject
     return AiAssistImageEditProgress(
-      opId = opId,
+      opId = id,
       known = o["known"].bool() != false,
       phase = o["phase"].str(),
       accepted = o["accepted"].bool() == true,
@@ -264,6 +293,11 @@ internal object AiAssistImageEditWire {
     val ref = AiAssistResultRef.of(r)?.takeIf { it.kind == AiAssistResult.KindEdit } ?: return null
     val receipt = done["receipt"] as? JsonObject
     val output = receipt?.get("output") as? JsonObject
+    val editItem = (done["editItem"] as? JsonObject)?.let { ei ->
+      val resId = ei["resultId"].str()?.take(AiAssistProtocol.MaxIdChars)?.takeIf { it.isNotEmpty() }
+      val itId = ei["itemId"].str()?.take(AiAssistProtocol.MaxIdChars)?.takeIf { it.isNotEmpty() }
+      if (resId != null && itId != null) AiAssistImageContext(resId, itId) else null
+    }
     return AiAssistImageEditResult(
       ref = ref,
       width = r["width"].long()?.toInt() ?: 0,
@@ -275,6 +309,7 @@ internal object AiAssistImageEditWire {
       spent = receipt?.get("spent").bool() != false,
       mask = receipt?.get("mask").str()?.takeIf { it == AiAssistImageEdit.MaskNative || it == AiAssistImageEdit.MaskComposited },
       recompressed = output?.get("recompressed").bool() == true,
+      editItem = editItem,
     )
   }
 

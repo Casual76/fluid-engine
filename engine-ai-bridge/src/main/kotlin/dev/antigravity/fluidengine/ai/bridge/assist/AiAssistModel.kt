@@ -349,17 +349,62 @@ data class AiAssistRequest(
   val field: AiAssistField? = null,
   val origin: String = AiAssistOrigin.Foreground,
   val untrusted: Boolean = false,
+  /** R38 · P-35: opzioni immagini per la tastiera (solo protocollo 5 e `assist_images`). */
+  val images: AiAssistImageOptions? = null,
+  /** R38 · P-35 (H3): ricerca web di testo per la tastiera (solo protocollo 5 e `assist_web`). */
+  val web: AiAssistWebOptions? = null,
 ) {
+  /** La firma della R37, senza [images] e [web]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    task: AiAssistTask,
+    page: AiAssistPage? = null,
+    tools: String = ToolsCaller,
+    language: String = FluidLanguage.current.tag,
+    timeoutMillis: Long = DefaultTimeoutMillis,
+    chat: AiAssistChat? = null,
+    file: AiAssistFile? = null,
+    history: String? = null,
+    field: AiAssistField? = null,
+    origin: String = AiAssistOrigin.Foreground,
+    untrusted: Boolean = false,
+  ) : this(task, page, tools, language, timeoutMillis, chat, file, history, field, origin, untrusted, null, null)
+
+  /** La `copy` della R37, senza [images] e [web] (che restano quelli di questa richiesta): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    task: AiAssistTask = this.task,
+    page: AiAssistPage? = this.page,
+    tools: String = this.tools,
+    language: String = this.language,
+    timeoutMillis: Long = this.timeoutMillis,
+    chat: AiAssistChat? = this.chat,
+    file: AiAssistFile? = this.file,
+    history: String? = this.history,
+    field: AiAssistField? = this.field,
+    origin: String = this.origin,
+    untrusted: Boolean = this.untrusted,
+  ): AiAssistRequest = AiAssistRequest(task, page, tools, language, timeoutMillis, chat, file, history, field, origin, untrusted, images, web)
+
   /** La domanda del protocollo 5 (K-05): porta `history`. */
   internal val v5: Boolean get() = history != null
 
-  /** La domanda usa qualcosa che esiste solo nel 5 (K-02, K-05). */
-  internal val needsV5: Boolean get() = task.needsV5 || this.field != null
+  /** La domanda usa qualcosa che esiste solo nel 5 (K-02, K-05, P-35). */
+  internal val needsV5: Boolean get() = task.needsV5 || this.field != null || images != null || web != null
 
   companion object {
     const val ToolsCaller = "caller"
     const val ToolsCallerOnly = "caller_only"
     const val ToolsNone = "none"
+
+    /**
+     * R38 · P-35 · Modalita' degli strumenti della tastiera (`assist_images`, `assist_web`), impostata **solo
+     * dall'ospite**: un'app che scrive `"tools": "keyboard"` nella richiesta riceve `needs_update` (V3-4).
+     */
+    const val ToolsKeyboard = "keyboard"
+
+    /** I soli valori di `tools` che un client puo' scrivere nella richiesta (mai [ToolsKeyboard]). */
+    internal val ClientTools: Set<String> = setOf(ToolsCaller, ToolsCallerOnly, ToolsNone)
 
     /** 60 s: a occhio (26/11/2026), una risposta con due giri di tool. Il tetto dell'ospite e' 120 s. */
     const val DefaultTimeoutMillis = 60_000L
@@ -463,6 +508,9 @@ data class AiAssistError(
       ResultGone, NoSpace, in TranscriptionCodes -> false
       // R38 · P-32: nessun modello, «Solo gratuiti», il rifiuto del servizio: la stessa modifica darebbe lo stesso esito.
       ImageNoModel, ImageFreeOnly, ImageRefused -> false
+      // R38 · P-35: uno scaricamento fallito per rete, galleria bloccata o NAS irraggiungibile si puo' riprovare;
+      // formato sbagliato, troppo grande o rifiutato no.
+      ImageFetchFailed -> reason !in setOf(AiAssistImages.FetchUnsupported, AiAssistImages.FetchTooLarge, AiAssistImages.FetchRefused)
       else -> true
     }
 
@@ -613,8 +661,19 @@ data class AiAssistError(
     /** I codici della modifica delle foto (R38, P-32). */
     val ImageEditCodes: Set<String> = setOf(ImageNoModel, ImageFreeOnly, ImageRefused, ImageNoResult)
 
+    // ── R38 · P-35 · le immagini per la tastiera (`assist_images`) ────────────────────────────────────────────────
+
+    /**
+     * R38 · P-35 § 9 · Scaricamento o consegna dell'immagine intera fallito (`images_fetch`): con [reason] in
+     * [AiAssistImages.FetchReasons] (`network`, `unsupported`, `too_large`, `locked`, `unreachable`, `refused`).
+     */
+    const val ImageFetchFailed = "image_fetch_failed"
+
+    /** I codici delle immagini per la tastiera (R38, P-35). */
+    val ImagesCodes: Set<String> = setOf(ImageFetchFailed)
+
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes + ImageEditCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes + ImageEditCodes + ImagesCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"
@@ -706,7 +765,47 @@ data class AiAssistProgress(
    * dire «Aspetto la tua conferma» al posto della riga di stato. Mai in una domanda non fidata.
    */
   val awaitingConfirmation: Boolean = false,
+  /** R38 · P-35 § 2: i gruppi di immagini arrivati con gli eventi `images` (senza byte; miniature P-31a `ttl`). */
+  val images: List<AiAssistImageBatch> = emptyList(),
+  /** R38 · P-35 § 6: le modifiche avviate durante la domanda (`edit_started`), da seguire con `image_edit_status`. */
+  val editStarted: List<AiAssistImageEditStarted> = emptyList(),
 ) {
+  /** La firma della R37, senza [images] e [editStarted]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    text: String = "",
+    status: AiAssistStatusLine? = null,
+    receipts: List<AiAssistReceipt> = emptyList(),
+    done: Boolean = false,
+    error: AiAssistError? = null,
+    steps: List<AiStatusStep> = emptyList(),
+    workMillis: Long? = null,
+    chatId: String? = null,
+    fileReceivedBytes: Long? = null,
+    fileUse: AiAssistFileUse? = null,
+    textLanguage: String? = null,
+    lost: Set<String> = emptySet(),
+    awaitingConfirmation: Boolean = false,
+  ) : this(text, status, receipts, done, error, steps, workMillis, chatId, fileReceivedBytes, fileUse, textLanguage, lost, awaitingConfirmation, emptyList(), emptyList())
+
+  /** La `copy` della R37, senza [images] e [editStarted]: firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    text: String = this.text,
+    status: AiAssistStatusLine? = this.status,
+    receipts: List<AiAssistReceipt> = this.receipts,
+    done: Boolean = this.done,
+    error: AiAssistError? = this.error,
+    steps: List<AiStatusStep> = this.steps,
+    workMillis: Long? = this.workMillis,
+    chatId: String? = this.chatId,
+    fileReceivedBytes: Long? = this.fileReceivedBytes,
+    fileUse: AiAssistFileUse? = this.fileUse,
+    textLanguage: String? = this.textLanguage,
+    lost: Set<String> = this.lost,
+    awaitingConfirmation: Boolean = this.awaitingConfirmation,
+  ): AiAssistProgress = AiAssistProgress(text, status, receipts, done, error, steps, workMillis, chatId, fileReceivedBytes, fileUse, textLanguage, lost, awaitingConfirmation, images, editStarted)
+
   val finished: Boolean get() = done || error != null
 
   /**
@@ -941,7 +1040,40 @@ class AiAssistCall(
    * puo' usare l'esecutore lo dice [rules]: solo le letture dell'app che chiede.
    */
   val untrusted: Boolean = false,
+  /** R38 · P-35 (V3-5): il `sendId` dell'invio, se mandato dall'app (usato per derivare l'`opId` delle modifiche). */
+  val sendId: String? = null,
+  /** R38 · P-35: opzioni del gruppo immagini se acceso in `tools = keyboard`; null altrimenti. */
+  val images: AiAssistImageCallOptions? = null,
+  /** R38 · P-35 (H3): vero se il gruppo web e' acceso in `tools = keyboard`. */
+  val web: Boolean = false,
+  /**
+   * R38 · P-35 § 1 (H3, V2-1, V2-4, V3-6): la domanda (o la sua chat) e' gia' «toccata» da contenuti del web, testo
+   * del campo `<field-…>` o `untrusted`. Lo stato vivo durante la domanda sta in `AiAssistSink.touched`.
+   */
+  val touched: Boolean = false,
+  /**
+   * R38 · P-35 § 6 (V2-10): l'origine per il seguito di modifica: senza `origin` esplicito sul filo vale
+   * [AiAssistOrigin.Background] (chiede il sì).
+   */
+  val editOrigin: String = AiAssistOrigin.Background,
 ) {
+  /** La firma della R37 (12 parametri): mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    requestId: String,
+    caller: AiAssistCaller,
+    task: AiAssistTask,
+    page: AiAssistPage?,
+    tools: String,
+    language: String,
+    timeoutMillis: Long,
+    chat: AiAssistChatTurn? = null,
+    history: String? = null,
+    prompt: AiAssistPrompt? = null,
+    origin: String = AiAssistOrigin.Foreground,
+    untrusted: Boolean = false,
+  ) : this(requestId, caller, task, page, tools, language, timeoutMillis, chat, history, prompt, origin, untrusted, null, null, false, untrusted, AiAssistOrigin.Background)
+
   /**
    * F8.123b: il segno della domanda non fidata ([FluidUntrusted]) che l'ospite mette nel contesto dell'esecutore. Lo
    * stesso oggetto di [rules]: il catalogo filtrato ci scrive i nomi ammessi, che l'orchestratore controlla.
@@ -954,7 +1086,7 @@ class AiAssistCall(
    * gli strumenti nei suoi involucri (un tracciamento): il filtro riconosce gli strumenti remoti dell'app che chiede.
    * F8.123b: un oggetto solo per domanda.
    */
-  val rules: AiAssistToolRules by lazy { AiAssistToolRules(untrusted, tools, caller, gate) }
+  val rules: AiAssistToolRules by lazy { AiAssistToolRules(untrusted, tools, caller, gate, images = images != null, web = web) }
 }
 
 /**
@@ -1018,6 +1150,22 @@ interface AiAssistSink {
 
   /** F8.123: l'attesa del sì e' finita (detto sì, no, o scaduta): il tempo massimo riparte da dove era. */
   fun confirmationDone() {}
+
+  /** R38 · P-35 § 2: consegna un evento `images` (senza byte; miniature P-31a) prima di `done`. */
+  fun images(batch: AiAssistImageBatch) {}
+
+  /** R38 · P-35 § 6: comunica alla tastiera che la modifica asincrona e' partita (`edit_started`). */
+  fun editStarted(started: AiAssistImageEditStarted) {}
+
+  /**
+   * R38 · P-35 § 1 (V3-6): alza subito il bit monotono «toccata» sulla domanda (e sulla chat, persistito subito anche
+   * se il turno verra' fermato o fallira'). Chiamato appena entra testo libero del web (`cerca_web`, `leggi_pagina`,
+   * `wikipedia`, `definizione`).
+   */
+  fun markTouched() {}
+
+  /** R38 · P-35 § 1: vero se la domanda (o la sua chat) e' attualmente «toccata». */
+  val touched: Boolean get() = false
 }
 
 /**

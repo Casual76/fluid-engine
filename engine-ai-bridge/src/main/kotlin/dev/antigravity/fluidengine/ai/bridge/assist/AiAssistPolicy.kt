@@ -181,7 +181,13 @@ class AiAssistPolicy(
       Entry("dev.pampa.archive", "Pampa Archive", setOf(ScopeAnswer, ScopeFile)),
       // F8.63 (K-03 della tastiera): domande, scrittura, traduzione, dettatura (K-01) e chat di testo, sempre col 5.
       // R38 · P-32 (A8): anche la modifica delle foto, solo con l'istruzione di testo (senza maschera).
-      Entry(KeyboardPackage, "Fluid Keyboard", setOf(ScopeAnswer, ScopeRewrite, ScopeTranslate, ScopeDictate, ScopeChat, ScopeImageEdit), requiresHistory = true),
+      // R38 · P-35 (H3): immagini nelle risposte e ricerca web di testo (fuori da AllScopes, solo Fluid Keyboard).
+      Entry(
+        KeyboardPackage,
+        "Fluid Keyboard",
+        setOf(ScopeAnswer, ScopeRewrite, ScopeTranslate, ScopeDictate, ScopeChat, ScopeImageEdit, ScopeImages, ScopeWeb),
+        requiresHistory = true,
+      ),
     ).associateBy { it.packageName }
   }
 }

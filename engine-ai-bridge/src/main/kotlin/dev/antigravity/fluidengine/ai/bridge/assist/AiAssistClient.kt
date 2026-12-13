@@ -262,7 +262,13 @@ class AiAssistClient internal constructor(
    * e' finito ([AiAssistProgress.finished]). F9.13: solo per le domande di testo; una domanda con una chat o un file va
    * con [start].
    */
-  fun ask(request: AiAssistRequest): Flow<AiAssistProgress> {
+  fun ask(request: AiAssistRequest): Flow<AiAssistProgress> = ask(request, sendId = null)
+
+  /**
+   * R38 · P-35 § 10 (V3-5) · Come [ask], ma con il [sendId] dell'invio (ripetuto solo quando l'app rimanda la stessa
+   * domanda dopo un errore, cosi' una modifica avviata nella domanda non parte due volte).
+   */
+  fun ask(request: AiAssistRequest, sendId: String?): Flow<AiAssistProgress> {
     require(request.chat == null && request.file == null) { "una domanda con una chat o un file passa da start() (F9.13)" }
     checkV5(request)
     require(request.history != AiAssistRequest.HistoryFull) { "history = full vuole una chat: passa da start() (F8.63)" }
@@ -287,12 +293,15 @@ class AiAssistClient internal constructor(
         if (request.v5 && !agreement.history) { assembler.fail(needsHistory()); send(assembler.progress); return@channelFlow }
         // F8.123 (M-15): una domanda non fidata non parte verso un PampAI che la farebbe come fidata.
         if (request.untrusted && !agreement.untrusted) { assembler.fail(needsUntrusted()); send(assembler.progress); return@channelFlow }
+        // R38 · P-35 § 1 (nota 2 della tastiera): manda `images.accept`/`web.accept` solo se PampAI ha concordato la
+        // relativa capacita'; senza, Aria risponde in testo e nessun «Aggiorna PampAI» solo per questo.
+        val wireRequest = filterKeyboardCapabilities(request, agreement)
         val inbox = Channel<String>(Channel.UNLIMITED)
         val hostDied = CompletableDeferred<Unit>()
         val polled = config.pollIntervalMillis > 0
         val reply = connection.call(
           AiAssistProtocol.METHOD_ASK,
-          AiAssistProtocol.askRequest(request),
+          AiAssistProtocol.askRequest(wireRequest, sendId),
           onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
           onHostDied = { hostDied.complete(Unit) },
         )
@@ -422,7 +431,13 @@ class AiAssistClient internal constructor(
    * getta e il permesso; `assist_ask` col `sendId`. Se la risposta di `assist_ask` si perde (PampAI morta o la
    * chiamata non andata), si richiama **una volta** con lo stesso `sendId`: PampAI da' la stessa domanda e la stessa chat.
    */
-  suspend fun start(request: AiAssistRequest): AiAssistStart = withContext(io) {
+  suspend fun start(request: AiAssistRequest): AiAssistStart = start(request, sendId = null)
+
+  /**
+   * R38 · P-35 § 10 (V3-5) · Come [start], ma con il [sendId] scelto dall'app per l'invio (ripetuto solo rimandando la
+   * stessa domanda, mai per una domanda nuova con la stessa frase).
+   */
+  suspend fun start(request: AiAssistRequest, sendId: String?): AiAssistStart = withContext(io) {
     val chat = request.chat
     require(chat != null) { "start() vuole una chat: AiAssistChat.New col file, o AiAssistChat.Existing" }
     checkV5(request)
@@ -467,8 +482,10 @@ class AiAssistClient internal constructor(
       connection.close()
       return@withContext AiAssistStart.Refused(e.error)
     }
-    val sendId = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { random.nextBytes(it) })
-    val json = AiAssistProtocol.askRequest(request, sendId, handle?.uri)
+    val effectiveSendId = sendId?.takeIf { AiAssistChatIds.valid(it) }
+      ?: Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { random.nextBytes(it) })
+    val wireRequest = filterKeyboardCapabilities(request, agreement)
+    val json = AiAssistProtocol.askRequest(wireRequest, effectiveSendId, handle?.uri)
     val inbox = Channel<String>(Channel.UNLIMITED)
     val hostDied = CompletableDeferred<Unit>()
     val polled = config.pollIntervalMillis > 0
@@ -493,9 +510,9 @@ class AiAssistClient internal constructor(
       return@withContext AiAssistStart.Refused(error ?: AiAssistError(AiAssistError.Failed))
     }
     val chatId = AiAssistProtocol.chatIdOf(body) ?: (chat as? AiAssistChat.Existing)?.chatId
-    val ticket = AiAssistTicket(sendId, requestId, chatId)
+    val ticket = AiAssistTicket(effectiveSendId, requestId, chatId)
     val live = LiveTicket(ticket, connection, handle)
-    tickets[sendId] = live
+    tickets[effectiveSendId] = live
     live.job = background.launch {
       var endedHere = false
       try {
@@ -512,7 +529,7 @@ class AiAssistClient internal constructor(
         live.state.value = live.assembler.progress
         live.closed = true
         // Il biglietto resta un minuto, per un observe che arriva tardi; poi c'e' assist_chat.
-        background.launch { delay(config.limits.keepMillis); tickets.remove(sendId, live) }
+        background.launch { delay(config.limits.keepMillis); tickets.remove(effectiveSendId, live) }
       }
     }
     AiAssistStart.Started(ticket)
@@ -1057,6 +1074,12 @@ class AiAssistClient internal constructor(
    * campo del 5 deve dire `history`; un'app che parla solo il 5 ([AiAssistClientConfig.requireHistory]) non manda
    * niente senza; la pagina non va nel 5; l'istruzione sta nei suoi 500 caratteri.
    */
+  private fun filterKeyboardCapabilities(request: AiAssistRequest, agreement: AiAssistProtocol.Agreement): AiAssistRequest {
+    val images = request.images?.takeIf { it.accept && agreement.has(AiAssistFeatures.Images) }
+    val web = request.web?.takeIf { it.accept && agreement.has(AiAssistFeatures.Web) }
+    return if (images === request.images && web === request.web) request else request.copy(images = images, web = web)
+  }
+
   private fun checkV5(request: AiAssistRequest) {
     require(request.v5 || !request.needsV5) { "questa domanda usa il protocollo 5: dille history (none o full) (F8.63)" }
     require(request.v5 || !config.requireHistory) { "quest'app parla solo col protocollo 5: ogni domanda dice history (F8.63)" }

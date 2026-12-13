@@ -48,6 +48,8 @@ Modello mentale: **il cliente decide e conferma, l'ospite esegue e si difende**.
 | leggere un **file prodotto da PampAI** (una foto modificata, un'immagine trovata, il JSON di una trascrizione) e liberarlo | `AiAssistResultReader(context, host.packageName).copyTo(ref, file)`, poi `AiAssistClient.releaseResults(ids)` |
 | essere PampAI coi risultati | `AiAssistResults.registry(context, indiceRoom)`, una sottoclasse di `AiAssistResultProvider`, `AiAssistHost(…, results = registro)` |
 | aprire in PampAI un filo importato con `importChats` | non si può: `openChatIntent` apre solo le chat del ponte (sezione «I pezzi comuni della R38», FW-16) |
+| cercare **immagini o sul web** dalla tastiera (miniature, `images_fetch`, seguito di modifica) | `AiAssistRequest(..., images = AiAssistImageOptions(accept = true), web = AiAssistWebOptions(accept = true))`, `AiAssistClient.fetchImage`, `AiAssistClient.imageEditStatusFor` (sezione «Immagini e ricerca web nella tastiera») |
+| essere PampAI per immagini e web della tastiera | `AiAssistHost(..., results = registro, parts = listOf(AiAssistImagesHost(...), AiAssistWebHost(...), ...))` |
 | un permesso `AI_TOOLS` | non esiste piu' (dalla 3.0.0): vedi sicurezza |
 
 ## Sicurezza e fiducia (la regola trasversale)
@@ -1448,8 +1450,8 @@ val host = AiAssistHost(executor, consents, …, texts = texts, results = result
 - **`confirm(request)`**: il sì con `AssistConfirmActivity` o la notifica di riserva, **solo testo**
   (`request.text()`: «MyCloud Gallery vuole modificare una foto con Gemini. Può costare»). L'engine lo chiede per una
   richiesta a pagamento o `unknown` (A2: ogni volta), non fidata, o in secondo piano (A3), dopo aver letto la foto e prima
-  del posto, con un'attesa sua (120 s). Il seguito della tastiera (H2, H4) arriva con P-35: fino ad allora la tastiera
-  segue la stessa regola. Senza `origin` la tastiera vale secondo piano (V2-10).
+  del posto, con un'attesa sua (120 s). Per Fluid Keyboard valgono le regole H2 e H4 di P-35 (sezione seguente). Senza
+  `origin` la tastiera vale secondo piano (V2-10).
 - **`edit(call)`**: riceve la foto (o il ritaglio) già dritta, senza EXIF, ridotta a `inputLongSide`, e per un modello
   `native` la maschera del ritaglio; manda al servizio solo foto e istruzione (`call.prompt`, nel recinto se non fidata),
   **nessuno strumento**; converte gli errori in `image_refused`, `image_no_result`, `limit_reached`… **senza la frase del
@@ -1510,7 +1512,7 @@ ricodifica senza EXIF: `same` dà PNG per un PNG e JPEG per il resto; un PNG olt
   `confirmRemainingMillis`.
 - **La riga dopo il sì** dice «Preparo la modifica»: «Aria sta modificando la foto» solo in `editing`, quando la spesa parte.
 - **L'orientamento** si legge da JPEG e WebP. Per HEIC e HEIF no (`irot`): vale la foto mandata gia' dritta.
-- **Lo stato da `{resultId, itemId}`** (la tastiera) c'e' nell'ospite ma non ancora nel cliente: arriva con P-35.
+- **Lo stato da `{resultId, itemId}`** (la tastiera) e' esposto anche sul cliente con `AiAssistClient.imageEditStatusFor` (P-35).
 - **I posti delle domande.** `askLoad` conta come «in corso» anche le modifiche in coda e quelle che aspettano il sì: con
   una in corso e una in coda la galleria non fa domande. Scelta prudente, da confermare (Allegato A § 4 dice «in corso»).
 
@@ -1554,6 +1556,93 @@ la galleria chiusa durante `editing` col lavoro accelerato vero, PampAI fermata 
 rilancio di WorkManager (una sola chiamata), la quota dei lavori accelerati finita (`adb shell cmd jobscheduler`), il
 permesso del provider dei risultati all'uid vero, e l'`AiAssistBitmapImageCodec` con foto vere (JPEG con `Orientation`,
 HEIC, Ultra HDR).
+
+## R38 · Immagini e ricerca web nella tastiera (P-35, `assist_images` e `assist_web`)
+
+Due capacità negoziate dentro il protocollo 5 (solo con `assist_history`): `assist_images` (blocco `images: {"version": 1}`,
+offerta con `AiAssistImagesHost` + registro risultati P-31a) e `assist_web` (blocco `web: {"version": 1}`, offerta con
+`AiAssistWebHost`). Gli ambiti `AiAssistPolicy.ScopeImages` e `AiAssistPolicy.ScopeWeb` stanno **fuori da `AllScopes`** e
+sono concessi solo a `Fluid Keyboard` (`KeyboardPackage`); le altre app non ricevono i blocchi in `assist_scope` né gli
+strumenti. Un cliente di prima non vede nulla di nuovo; un cliente nuovo con `images.accept`/`web.accept` verso un PampAI
+di prima omette quei campi e riceve la risposta in testo senza `needs_update`. **Nessuna rottura (`BREAKING: no`)**: tutte
+le firme JVM precedenti restano nel bytecode con `@Deprecated(level = HIDDEN)` e `copy` manuali.
+
+### La modalità chiusa `tools = keyboard` e `AiAssistToolRules`
+
+- **`AiAssistRequest.ToolsKeyboard` (`"keyboard"`) la imposta solo l'ospite**, mai l'app: se un'app/client scrive
+  `"tools": "keyboard"` in `assist_ask` (protocolli 3, 4 o 5), `AiAssistHost` risponde subito `needs_update` senza chiamare
+  l'esecutore (`ClientTools` ammette solo `caller`, `caller_only` e `none`).
+- Nel protocollo 5 per una domanda libera fidata, l'ospite accende `tools = keyboard` solo quando l'app ha lo scope e il
+  consenso del bisogno (`images` e/o `web`) e la richiesta porta `accept = true`. Senza `accept` o con `untrusted = true`,
+  `tools` resta `none`.
+- **`AiAssistToolRules` è chiusa per modalità** (`caller`, `caller_only`, `none`, `keyboard`; qualunque valore futuro o
+  sconosciuto chiude tutto). In `keyboard` espone `allowsImages` e `allowsWeb`: `admits` e `registry` ammettono
+  **esattamente** i nomi dei gruppi accesi (`KeyboardImageTools`: `cerca_immagini`, `cerca_foto`, `modifica_immagine`;
+  `KeyboardWebTools`: `cerca_web`, `leggi_pagina`, `wikipedia`, `definizione`, `valuta`), **nessun `RemoteTool`** (neanche
+  con lo stesso nome), nessuna azione (`allowsActions = false`), nessuna conferma in domanda (`allowsConfirmations = false`),
+  nessun connettore, memoria o altro strumento del telefono.
+
+### Lato tastiera (`AiAssistClient`, `AiAssistImagesClient`)
+
+- La domanda porta `images = AiAssistImageOptions(accept = true, context = ...)` e/o `web = AiAssistWebOptions(accept = true)`.
+  Sul `Flow<AiAssistProgress>` arrivano `images: List<AiAssistImageBatch>` (evento `images`, **senza byte**: solo miniature
+  ≤ 320 px JPEG nel provider dei risultati P-31a, `KindThumb`, `ttl` 1 ora, apribili solo dal pacchetto della tastiera) ed
+  `editStarted: List<AiAssistImageEditStarted>` (evento `edit_started`, appena parte una modifica).
+- **`AiAssistClient.fetchImage(resultId, itemId)`** (`images_fetch`): PampAI scarica l'immagine intera (web, 20 s) o chiede
+  `deliver(withoutLocation = true)` alla galleria (60 s), controlla URL HTTPS pubblico, magic bytes, MIME, 20 MiB e 50 MP,
+  ricodifica senza EXIF/GPS (≤ 4 096 px) e consegna in modo `once` (`KindImage`). Errori tipati: `AiAssistError.ImageFetchFailed`
+  (`ImagesCodes`) coi motivi `network`, `too_large`, `unsupported`, `refused`, `locked`, `unreachable` (`retryable` solo per
+  `network`, `locked`, `unreachable`); `result_gone` dopo 1 ora, alla morte della tastiera o su un elemento di un'altra app.
+- **`AiAssistClient.imageEditStatusFor(resultId, itemId)`**: ritrova lo stato (e `opId`) della modifica più recente di
+  quell'immagine anche se la tastiera è morta prima di ricevere `edit_started` (V2-3).
+
+### Lato PampAI (`AiAssistImagesHost`, `AiAssistWebHost`, H2/H3/H4)
+
+- **`AiAssistImagesHost`** (richiede `host.results`): `publishBatch(caller, candidates)` ricodifica le miniature (fino a 6
+  per risposta), le pubblica e torna `AiAssistPublishedImages(batch, modelView)`; `registerEditResult` e `editItemFor`
+  tengono per 1 ora i risultati delle modifiche (`source = "edit"`, `itemId = EditItemId`, V3-15) anche dopo
+  `result_release`, registrandoli **prima** di `TYPE_DONE` e trasmettendo `editItem: {resultId, itemId}` sul filo in
+  `done`/`image_edit_status` (`AiAssistImageEditResult.editItem`); `tryConsumeSearch` applica i limiti delle ricerche
+  (3/domanda, 20/min, 200/giorno); `images_fetch` (richiede `protocol = 5`) applica 10/min e 1 concorrente per app e
+  notifica subito `consent_required`/`not_authorized` in caso di revoca in corso; `attach` pulisce i temporanei orfani.
+  Alla morte della tastiera (`callerGone`) spariscono miniature e immagini trovate; le modifiche pagate restano fino a 1 ora
+  o alla revoca.
+- **`AiAssistWebHost`**: espone `assist_scope.web` (il flag remoto `web_search` spento lascia viva la ricerca pubblica
+  gratuita) e `tryConsumeTool` (3 ricerche/domanda, 3 pagine/domanda, 100 `cerca_web`/giorno, 200 pagine/giorno, 200
+  riferimenti/giorno; al superamento risponde con un messaggio pulito e la domanda finisce bene).
+- **`AiAssistHost.startImageEditFor`**: avvia una modifica da `AiAssistImageEditSource.Held(resultId, itemId)` senza
+  `fileOpenMillis`, con `opId` derivato da `sendId` (V3-5: stessa domanda rimandata → `duplicate = true`, domanda nuova →
+  modifica nuova), al più **1 modifica per domanda**, ed emette `edit_started`.
+- **Segno «toccata» (`touched`)**: monotono su `AiAssistChatRecord`, `AiAssistChatTurn`, `AiAssistCall` e `AiAssistSink`.
+  Sale automaticamente quando il turno ha il testo del campo (`field`, V2-4), quando l'esecutore usa uno strumento di
+  `AiAssistToolRules.TouchingWebTools` (`cerca_web`, `leggi_pagina`, `wikipedia`, `definizione`), quando chiama
+  `sink.markTouched()`, o quando PampAI prosegue la chat con strumenti web (`host.markChatTouched(chatId)`). Sopravvive a
+  riavvii e turni fermati (V3-6).
+- **Regole H2 e H4 in `AiAssistImageEditHost`**: per Fluid Keyboard una modifica a pagamento in primo piano e non toccata
+  parte senza sì fino a `keyboardBurstCount` (3 in `keyboardBurstWindowMillis` = 5 min; la 4ª chiede il sì); una domanda
+  toccata, col testo del campo, in `background` o senza `origin` (V2-10) chiede sempre il sì; MyCloud Gallery continua a
+  chiedere ogni volta (A2). Per un modello `cost = unknown`: con `spendingCapActive = true` risponde subito
+  `price_unknown_with_cap` (`ActionOpen`) **senza leggere l'immagine**; senza tetto chiede la prima volta per coppia
+  `(pacchetto, modello)` (`unknownPriceFirstTime = true`, frase V3-13) e registra l'approvazione in
+  `AiAssistImageEditApprovals` (`InMemoryAiAssistImageEditApprovals`, revocata con il consenso) **solo** quando l'utente
+  ha visto e accettato l'avviso H4/V3-13 (mai su conferme puntuali in turni toccati/background/raffica). All'invio
+  (`PA-06`) si ricontrollano servizio, modello e costo (un cambio `free` → `paid` o verso un `unknown` non approvato
+  sullo stesso servizio fallisce con `model_changed`).
+- **Agganci dell'engine per H3, V3-7, V3-9, V3-14 e sicurezza**:
+  - `AiAssistWebGuard`: controlla URL HTTPS pubblici (niente credenziali, host locali, IPv4 privati/ottali/hex/abbreviati
+    o IPv6 loopback/link-local/ULA/NAT64/6to4/Teredo/IPv4-translated/discard/doc), catene di redirect
+    (`validateRedirectChain`, max 5 salti) e in domanda toccata (`validatePageFetch`, V3-9) ammette solo URL identici a
+    quelli scritti dall'utente o restituiti da `cerca_web` nello stesso giro.
+  - `AiAssistKeyboardModelView`: formatta il testo per il modello (`formatWebImages`, `formatGalleryPhotos`, `formatContext`,
+    `galleryLockedMessage`): solo `id`, `source`, misure, codice licenza chiuso (`OpenverseLicenseCodes`) o data `YYYY-MM-DD`;
+    **mai** titoli, autori, pagine, domini ostili (V3-7), album, nomi di file, descrizioni o persone.
+  - `AiAssistKeyboardWebPolicy`: sceglie `PublicFree` o `ProviderSearch` a zero spesa (sempre `PublicFree` in domanda
+    toccata, con `remoteWebSearchEnabled = false`, su OpenRouter, su chiavi non `free` o su Gemini 3+).
+  - `AiAssistBraveQuota`: contatore mensile (tetto 1 000, azzerato al `resetDay`, massimo col contatore da header, mai oltre
+    `freeCap` in domanda toccata, ripiego automatico su `Openverse`).
+  - `AiAssistWriting.frameWebData` e `AiAssistPrompt.webData`: chiude titoli e contenuti web nel recinto `<web-…>` con
+    sigillo casuale.
+  - `AiAssistRedaction`: ripulisce anche le chiavi Brave Search (`BSA…`), in blocco e in streaming spezzato.
 
 ## Provare un ospite con il kit (F8.122)
 
@@ -1824,6 +1913,7 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - **Il terzo seguito (F8.123d).** `F8p123dHistoryFenceTest` (`engine-ai`): due turni veri dello stesso orchestratore con due sigilli; al secondo la domanda, il risultato dello strumento e il file di riserva del primo tornano nei blocchi del sigillo nuovo, e il sigillo vecchio non c'è più; il riassunto messo insieme dall'engine nel suo blocco `<history-…>`; il PDF letto dal modello col nome neutro e il nome vero solo nel blocco.
 - **La modifica delle foto (P-32).** `R38P32ImageEditTest` (41) e `R38P32RevisioneTest` (6, le prove della revisione: il sì all'invio, il lavoratore fermato e rilanciato prima e durante la chiamata, la memoria finita, la maschera persa nella riduzione, i limiti con richieste insieme). In `R38P32ImageEditTest`: negoziazione e scope (needs_update senza indirizzo, Notes non autorizzata, il blocco tipizzato, «Solo gratuiti» che spegne il tasto, la `.debug`), il foglio unico, le revoche durante la modifica, il sì (A2: ogni volta a pagamento, non fidata e secondo piano; il «no» non spende; il sì dopo 90 s; il posto dopo il sì), `image_no_model`/`image_free_only` prima della rete, la guardia all'invio, il cancello della foto (peso, formato, 50 MP, proprietario, sensibile), `image deleted` a ogni esito, il risultato riapribile fino al rilascio e alla scadenza, l'impronta, nessun byte sul filo, niente EXIF, annullare prima e dopo, i doppioni, coda/`busy`/minuto/giorno/posti delle domande, la privacy, la tastiera, la maschera (§ 11.1–8, 14, 15) e P-31a 5–5f con le ricevute vere e il lavoro accelerato finto; il registro della R37 «non concesso»; le azioni degli errori. `R38P32CompatTest` (4): i clienti di prima non vedono niente, il pezzo senza registro, le firme di prima e le nuove a riflessione.
 - **I pezzi comuni della R38 (P-31a, P-31c).** `R38P31aResultProviderTest` (18, Robolectric nel modulo): il permesso solo a chi ha chiesto (anche nel provider, con l'uid di Binder finto: sola lettura, `getType` e `query` solo a lui, il salto nel file vero); `once` e la seconda apertura; `ttl` con la lettura a metà; il rilascio ripetuto; col lavoratore finto la galleria che muore, PampAI in cache, PampAI chiusa dopo la consegna, uccisa durante `editing` col rilancio (una sola chiamata) e la quota finita; Notes che rinasce col permesso nuovo; la morte della tastiera; l'impronta nel cliente; l'avvio; i tetti; la revoca; niente indirizzi nei registri. `R38P31aCompatTest` (10): le quattro combinazioni di versioni, il blocco sconosciuto, solo nel 5, `result_release` dopo il cancello, la revoca, le firme della R37 di `AiAssistHost`, le parole nuove. `R38P31cConsentNeedsTest` (11, Robolectric): le sei risposte con una sola strada, il foglio unico, l'app che non allarga, la galleria come interruttore, l'inglese, gli Intent della R37 identici, la lettura della richiesta di prima, gli extra del risultato, i due registri, le firme della R37. Dopo la revisione di `04fa7f85`: `R38P31aRobustnessTest` (12, Robolectric: l'indice illeggibile all'avvio che non fa cancellare i file pagati e si riprova, l'indice che non scrive in `publish`, la seconda pulizia d'avvio, i tre tetti fino in fondo, i tempi che non crescono, il percorso fuori, l'app reinstallata, il nome del file, il file sparito prima dell'apertura, `once` dal provider, aperture, rinnovi e rilasci in parallelo); `R38P31cRobustnessTest` (3: il registro della R37 fail-closed, il foglio che non chiede quello che non si tiene, il foglio vecchio); `R38P31aHooksTest` (10: la prenotazione, i 200 MiB per byte, la revoca per bisogno, `consentChanged` prima della revoca, `publishResult` con la revoca durante, la morte dell'app ai pezzi, `inFlight` e `cancelAll`, i blocchi in `AiAssistStatus` con le firme della R37, il tetto del lettore, `supportsNeed`); `R38P31aRecordedR37Test` (2: la negoziazione registrata della R37 e la lettura dei codici nuovi come `failed`, provata **anche sulla R37**).
+- **Immagini e ricerca web nella tastiera (P-35).** `R38P35KeyboardToolsTest` (19, JVM col tempo virtuale): policy (`ScopeImages`/`ScopeWeb` fuori da `AllScopes`), negoziazione `assist_images`/`assist_web`, prova 34 completa (`AiAssistToolRules` su `caller`/`caller_only`/`none`/`keyboard`/`untrusted`/futura + `"tools": "keyboard"` dal client → `needs_update` su v3/v4/v5), prove 1–40 applicabili all'engine (`accept`, 8 strumenti, evento `images` senza byte, miniature ≤ 320 px, Openverse/Brave, vista modello senza titoli né domini V3-7, `images_fetch` con EXIF strip/`once`/MIME spoof/50 MP/1 ora/morte/isolamento cross-app, `startImageEditFor` asincrona/1 per domanda/`Solo gratuiti`/V2-3/V3-5, H2 raffiche e Gallery A2, bit `touched` su chat/riavvio/fermata/PampAI/campo V2-4/`origin` assente V2-10, H4 `unknown` prima volta e `price_unknown_with_cap` senza leggere, V3-15 modifica del risultato dopo `release`, `AiAssistBraveQuota`, `AiAssistKeyboardWebPolicy` V3-14, `AiAssistWebGuard` SSRF/redirect/V3-9, redazione chiave Brave `BSA…`, streaming con `accept`, recinto `<web-…>`, `assist_scope.web` e tetti `cerca_web`/`images_fetch`). `R38P35GalleryMediaTest` (2, con `FluidFakeMediaSource` di `engine-media` solo in test): `deliver(withoutLocation = true)` + ricodifica EXIF, modello senza album/persone/nomi file, `assist_scope.images.gallery.reason = locked` senza aprire la galleria e domanda finita bene (prove 4, 7, 8, 20, 21, 22). `R38P35CompatTest` (4): cliente vecchio con ospite nuovo, cliente nuovo con `accept` verso ospite vecchio senza `needs_update`, verifica a riflessione di tutte le firme JVM precedenti, requisito registro P-31a. `R38P35RevisioneTest` (9, dopo la revisione di `acd8ce3c`): approvazione H4 solo dopo avviso V3-13, `editNow` `model_changed` su `unknown` non approvato e `free` → `paid` sullo stesso servizio, Brave `Stream` > 256 caratteri senza spazi + `edit_started.instruction` redatto + `toString()` redatti, `SourceEdit` prima di `TYPE_DONE` e `editItem` sul filo, SSRF ottali/hex/NAT64/6to4/Teredo, revoca consenso immediata su `images_fetch` in corso, `cleanTemps` in `attach`/`protocol` obbligatorio/potatura mappe e 12 varianti spoofing `tools`. Aggiornati `K03KeyboardPolicyTest` e `AiAssistFirstUseTest`.
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo. R38: `AiAssistResultReader.copyTo` con un `ContentResolver` vero fra due app (la copia e il controllo dell'indirizzo sono provati da soli) e `AiAssistResults.registry` col `PackageManager` vero.
 
 ## Dove guardare
@@ -1841,6 +1931,7 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - `.../assist/AiAssistResults.kt`, `AiAssistResultReader.kt` — R38 · P-31a: il registro dei risultati, l'indice durevole, il provider, il lettore dell'app.
 - `.../assist/AiAssistConsentNeeds.kt`, `AiAssistConsent.kt` — R38 · P-31c: la tabella dei sì per bisogno e il foglio.
 - `.../assist/AiAssistImageEdit.kt`, `AiAssistImageEditHost.kt`, `AiAssistImageEditWire.kt`, `AiAssistImageEditClient.kt`, `AiAssistImageEditImaging.kt` — R38 · P-32: la modifica delle foto (i tipi, il pezzo dell'ospite, il filo, il cliente, le immagini e la maschera).
+- `.../assist/AiAssistImages.kt`, `AiAssistImagesHost.kt`, `AiAssistImagesWire.kt`, `AiAssistImagesClient.kt` — R38 · P-35: immagini e ricerca web nella tastiera (`assist_images`, `assist_web`, `images_fetch`, `startImageEditFor`, `AiAssistWebGuard`, `AiAssistKeyboardModelView`, `AiAssistKeyboardWebPolicy`, `AiAssistBraveQuota`, `AiAssistImageEditApprovals`).
 - `.../assist/AiAssistHostParts.kt` — R38 · P-31a: i pezzi dell'ospite (le capacità nuove dei pacchetti dopo); la tabella delle capacità del cliente è in `AiAssistProtocol.kt` (`AiAssistFeature`, `AiAssistFeatures`).
 - `.../assist/AiAssistDictation.kt`, `AiAssistDictationWire.kt` — F8.64: la dettatura (gli stili, i passi, gli esiti, il WAV canonico e il cancello dell'audio, le regole della pulizia, il vocabolario, le parti di PampAI, le ricevute; il filo e l'assemblatore). La strada nell'ospite sta in `AiAssistHost.kt` («la dettatura»), il cliente in `AiAssistClient.kt`.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.

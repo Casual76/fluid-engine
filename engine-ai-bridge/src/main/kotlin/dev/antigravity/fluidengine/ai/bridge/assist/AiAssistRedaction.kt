@@ -27,8 +27,13 @@ object AiAssistRedaction {
       "openrouter|openai|anthropic)(?![\\p{L}])",
   )
 
-  /** [text] senza niente che somigli a una chiave. */
-  fun scrub(text: String): String = AiCredentialText.scrub(text, Hidden)
+  /** R38 · P-35 (prova 15): chiave Brave Search (`BSA...`), nascosta ovunque esca un testo dal ponte. */
+  private const val BraveMinLen = 3 + 16
+  private val BraveKey = Regex("(?<![A-Za-z0-9_-])BSA[A-Za-z0-9_-]{16,}")
+  private val BravePrefix = Regex("(?<![A-Za-z0-9_-])BSA[A-Za-z0-9_-]*")
+
+  /** [text] senza niente che somigli a una chiave (incluse le chiavi Brave Search di P-35). */
+  fun scrub(text: String): String = BraveKey.replace(AiCredentialText.scrub(text, Hidden), Hidden)
 
   /** Vero se [text] nomina un fornitore o un modello di PampAI, come parola isolata. */
   internal fun mentionsModel(text: String): Boolean = ModelNames.containsMatchIn(text)
@@ -74,13 +79,99 @@ object AiAssistRedaction {
   }
 
   /** Indice del primo possibile inizio di una credenziale, anche in un'anteprima tagliata. */
-  internal fun firstMarker(text: CharSequence): Int = AiCredentialText.firstMarker(text)
+  internal fun firstMarker(text: CharSequence): Int {
+    val base = AiCredentialText.firstMarker(text)
+    val brave = BravePrefix.find(text)?.range?.first ?: -1
+    return when {
+      base < 0 -> brave
+      brave < 0 -> base
+      else -> minOf(base, brave)
+    }
+  }
 
-  /** Il filtro delle credenziali per una risposta in arrivo a pezzi. */
-  internal class Stream(maxHold: Int = 256, maxKeyHold: Int = 4_096) {
+  /**
+   * Il filtro delle credenziali per una risposta in arrivo a pezzi. Mantiene una coda dedicata per i prefissi Brave
+   * (`B` / `BS` / `BSA…`) fino al primo delimitatore (o fino a [maxKeyHold]), cosi' una chiave Brave non esce mai
+   * spezzata neanche su sequenze senza spazi piu' lunghe di [maxHold].
+   */
+  internal class Stream(maxHold: Int = 256, private val maxKeyHold: Int = 4_096) {
     private val stream = AiCredentialText.Stream(Hidden, maxHold, maxKeyHold)
-    fun push(delta: String): String = stream.push(delta)
-    fun drain(complete: Boolean = true): String = stream.drain(complete)
-    val pending: Int get() = stream.pending
+    private val braveBuf = StringBuilder()
+    private var swallowingBrave = false
+
+    fun push(delta: String): String {
+      appendNormalized(stream.push(delta))
+      return emitBrave(complete = false, cut = false)
+    }
+
+    fun drain(complete: Boolean = true): String {
+      appendNormalized(stream.drain(complete))
+      return emitBrave(complete = true, cut = !complete)
+    }
+
+    val pending: Int get() = stream.pending + braveBuf.length
+
+    private fun appendNormalized(chunk: String) {
+      if (chunk.isEmpty()) return
+      var i = 0
+      if (swallowingBrave) {
+        while (i < chunk.length && isKeyChar(chunk[i])) i++
+        if (i < chunk.length) swallowingBrave = false
+      }
+      if (i < chunk.length) braveBuf.append(chunk, i, chunk.length)
+    }
+
+    private fun emitBrave(complete: Boolean, cut: Boolean): String {
+      if (braveBuf.isEmpty()) return ""
+      val s = braveBuf.toString()
+      val out = StringBuilder()
+      var pos = 0
+      val n = s.length
+      while (pos < n) {
+        val m = BravePrefix.find(s, pos)
+        if (m == null) {
+          val tailHold = if (!complete) partialBraveTail(s, pos) else 0
+          val emitEnd = n - tailHold
+          if (emitEnd > pos) out.append(s, pos, emitEnd)
+          braveBuf.setLength(0)
+          if (tailHold > 0) braveBuf.append(s, emitEnd, n)
+          return out.toString()
+        }
+        val start = m.range.first
+        val end = m.range.last + 1
+        if (start > pos) out.append(s, pos, start)
+        if (end < n) {
+          if (end - start >= BraveMinLen) out.append(Hidden) else out.append(s, start, end)
+          pos = end
+        } else {
+          if (!complete) {
+            if (end - start > maxKeyHold) {
+              out.append(Hidden)
+              swallowingBrave = true
+              braveBuf.setLength(0)
+            } else {
+              braveBuf.setLength(0)
+              braveBuf.append(s, start, end)
+            }
+          } else {
+            if (cut || end - start >= BraveMinLen) out.append(Hidden) else out.append(s, start, end)
+            braveBuf.setLength(0)
+          }
+          return out.toString()
+        }
+      }
+      braveBuf.setLength(0)
+      return out.toString()
+    }
+
+    private fun partialBraveTail(s: String, from: Int): Int {
+      val n = s.length
+      if (n - from >= 2 && s[n - 2] == 'B' && s[n - 1] == 'S' && (n - 2 == 0 || !isKeyChar(s[n - 3]))) return 2
+      if (n - from >= 1 && s[n - 1] == 'B' && (n - 1 == 0 || !isKeyChar(s[n - 2]))) return 1
+      return 0
+    }
+
+    private fun isKeyChar(c: Char): Boolean =
+      (c in 'A'..'Z') || (c in 'a'..'z') || (c in '0'..'9') || c == '_' || c == '-'
   }
 }

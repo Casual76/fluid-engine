@@ -843,6 +843,8 @@ class AiAssistHost(
       parts.forEach { runCatching { it.callerGone(packageName, requestId) } }
       return
     }
+    // R38 · P-35 (prova 6): alla morte della tastiera le immagini tenute (web/galleria) spariscono subito.
+    parts.filterIsInstance<AiAssistImagesHost>().forEach { runCatching { it.callerGone(packageName, requestId) } }
     synchronized(lock) { s.listener = null }
     if (s.chatId != null) { note("chiamante sparito: la chat continua"); return }
     // F8.64: una dettatura presa continua (si riprende con dictate_status); la fermano solo l'annullamento, la revoca, il tempo.
@@ -1078,6 +1080,8 @@ class AiAssistHost(
     if (AiAssistPolicy.ScopeFile !in entry.scopes) return no(AiAssistError.NotAuthorized)
     // 4. compito, file e pagina (nella versione 1: solo `answer`, un file, una forma, niente pagina insieme al file)
     if (ask.protocol < AiAssistProtocol.PROTOCOL_FILES) return no(AiAssistError.Failed)
+    // R38 · P-35 (V3-4): "tools": "keyboard" (o qualunque valore fuori da ClientTools) scritto dal client -> needs_update.
+    if (ask.tools !in AiAssistRequest.ClientTools) return no(AiAssistError.NeedsUpdate)
     if (!AiAssistChatIds.valid(ask.sendId)) return no(AiAssistError.Failed)
     if (ask.task.kind != AiAssistTask.KindAnswer) return no(AiAssistError.Failed)
     if (ask.task.text.isBlank()) return no(AiAssistError.Failed)
@@ -1370,10 +1374,115 @@ class AiAssistHost(
     }
   }
 
+  // ── R38 · P-35 · bit «toccata» e seguito di modifica (`startImageEditFor`) ──────────────────────────────────
+
+  /**
+   * R38 · P-35 § 1 (V3-6, prova 36) · Alza subito e in modo monotono il bit `touched` sulla chat [chatId] (anche per
+   * turni continuati dentro PampAI con `origin = pampai`, o prima che un turno venga fermato o fallisca).
+   */
+  fun markChatTouched(chatId: String) {
+    if (!AiAssistChatIds.valid(chatId)) return
+    for (store in chatStores()) {
+      synchronized(store) {
+        val record = runCatching { store.get(chatId) }.getOrNull() ?: continue
+        if (!record.touched) runCatching { store.put(record.copy(touched = true)) }
+      }
+    }
+  }
+
+  /**
+   * R38 · P-35 § 6 (V2-3, V3-5, R-6) · Avvia una modifica delle foto per conto di [caller] da un'immagine tenuta in
+   * PampAI ([source]). L'`opId` e' derivato da `(caller.packageName, sendId ?: requestId, resultId, itemId)`: la stessa
+   * domanda rimandata da' `duplicate = true` e non spende due volte; una domanda nuova da' una modifica nuova.
+   */
+  fun startImageEditFor(
+    caller: AiAssistCaller,
+    source: AiAssistImageEditSource,
+    instruction: String,
+    origin: String,
+    touched: Boolean,
+    sendId: String? = null,
+    requestId: String? = null,
+    language: String = FluidLanguage.current.tag,
+  ): AiAssistImageEditStart {
+    val held = source as AiAssistImageEditSource.Held
+    val discriminator = sendId?.takeIf { AiAssistChatIds.valid(it) }
+      ?: requestId?.takeIf { it.isNotBlank() }
+      ?: AiAssistImageEdit.newOpId()
+    val opId = derivedEditOpId(caller.packageName, discriminator, held.resultId, held.itemId)
+    val editHost = parts.filterIsInstance<AiAssistImageEditHost>().firstOrNull()
+      ?: return AiAssistImageEditStart.Refused(opId, AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsImageEdit)))
+    val session = requestId?.let { id -> synchronized(lock) { sessions[id] } }
+    if (session != null) {
+      val prev = synchronized(lock) { session.startedEditOpId }
+      // R-6 (prova 18): al piu' una modifica per domanda.
+      if (prev != null && prev != opId) {
+        return AiAssistImageEditStart.Refused(opId, AiAssistError(AiAssistError.LimitReached))
+      }
+    }
+    val effectiveTouched = touched || (session != null && synchronized(lock) { session.touched })
+    val started = editHost.startFor(caller, held, instruction, origin, effectiveTouched, opId, language)
+    if (started is AiAssistImageEditStart.Started && session != null) {
+      synchronized(lock) { session.startedEditOpId = started.opId }
+    }
+    return started
+  }
+
+  /**
+   * R38 · P-35 § 6 · Variante comoda per l'esecutore di PampAI: usa [AiAssistCall.editOrigin], il bit vivo
+   * `call.touched || sink.touched`, `call.sendId`/`call.requestId` (tetto di 1 modifica per domanda, R-6) e, se la
+   * modifica parte, emette subito l'evento `edit_started` su [sink].
+   */
+  fun startImageEditFor(
+    call: AiAssistCall,
+    sink: AiAssistSink,
+    source: AiAssistImageEditSource,
+    instruction: String,
+  ): AiAssistImageEditStart {
+    val held = source as AiAssistImageEditSource.Held
+    val result = startImageEditFor(
+      caller = call.caller,
+      source = held,
+      instruction = instruction,
+      origin = call.editOrigin,
+      touched = call.touched || sink.touched,
+      sendId = call.sendId,
+      requestId = call.requestId,
+      language = call.language,
+    )
+    if (result is AiAssistImageEditStart.Started) {
+      sink.editStarted(
+        AiAssistImageEditStarted(
+          resultId = held.resultId,
+          itemId = held.itemId,
+          opId = result.opId,
+          instruction = AiAssistRedaction.scrub(AiAssistImageEdit.cleanInstruction(instruction)),
+        ),
+      )
+    }
+    return result
+  }
+
+  private fun derivedEditOpId(packageName: String, discriminator: String, resultId: String, itemId: String): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+      .digest("p35_edit|$packageName|$discriminator|$resultId|$itemId".toByteArray(Charsets.UTF_8))
+    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest.copyOf(18))
+  }
+
   // ── F8.63 · la strada del 5 ─────────────────────────────────────────────────────────────────────────────────
 
   private sealed interface V5Check {
-    class Ok(val task: AiAssistTask, val chatId: String?, val prompt: AiAssistPrompt, val untrusted: Boolean = false, val field: String? = null) : V5Check
+    class Ok(
+      val task: AiAssistTask,
+      val chatId: String?,
+      val prompt: AiAssistPrompt,
+      val untrusted: Boolean = false,
+      val field: String? = null,
+      val tools: String = AiAssistRequest.ToolsNone,
+      val images: AiAssistImageCallOptions? = null,
+      val web: Boolean = false,
+      val touched: Boolean = false,
+    ) : V5Check
     class Refused(val error: AiAssistError) : V5Check
   }
 
@@ -1415,7 +1524,10 @@ class AiAssistHost(
         it.chatId = chatId
         it.textChat = full
         it.newChat = full && plan.chatId == null
+        it.tools = plan.tools
         it.untrusted = plan.untrusted
+        it.touched = plan.touched
+        it.sendId = ask.sendId
         sessions[id] = it
         if (sendKey != null) sent[sendKey] = Sent(id, chatId, clock())
       }
@@ -1427,7 +1539,9 @@ class AiAssistHost(
       // `failed` di questa domanda sola. Prima la sessione restava aperta senza un lavoro ne' un tempo che la chiudesse:
       // due errori del registro occupavano i due posti, e dopo anche una domanda nuova riceveva `busy`.
       val written = runCatching {
-        texts!!.chats.put(AiAssistChatRecord(chatId!!, pkg, ready = false, createdAtMillis = wallClock(), text = true, untrusted = plan.untrusted))
+        texts!!.chats.put(
+          AiAssistChatRecord(chatId!!, pkg, ready = false, createdAtMillis = wallClock(), text = true, untrusted = plan.untrusted, touched = plan.touched),
+        )
       }.isSuccess
       if (!written) {
         synchronized(lock) {
@@ -1448,15 +1562,20 @@ class AiAssistHost(
       caller = caller,
       task = plan.task,
       page = null,
-      // Dall'app nessuno strumento, mai (come nella 4).
-      tools = AiAssistRequest.ToolsNone,
+      // R38 · P-35: `tools = keyboard` impostata **solo** dall'ospite quando almeno un gruppo (images/web) e' acceso.
+      tools = plan.tools,
       language = ask.language,
       timeoutMillis = timeout,
-      chat = chatId?.let { AiAssistChatTurn(it, session.newChat, file = null, textChars = null, intro = null) },
+      chat = chatId?.let { AiAssistChatTurn(it, session.newChat, file = null, textChars = null, intro = null, touched = plan.touched) },
       history = ask.history,
       prompt = plan.prompt,
       origin = session.origin,
       untrusted = plan.untrusted,
+      sendId = ask.sendId,
+      images = plan.images,
+      web = plan.web,
+      touched = plan.touched,
+      editOrigin = ask.editOrigin,
     )
     if (!full) {
       session.watchdog = scope.launch {
@@ -1494,6 +1613,8 @@ class AiAssistHost(
     if (ask.protocol < AiAssistProtocol.PROTOCOL_HISTORY) return no(AiAssistError.Failed)
     val history = ask.history ?: return no(AiAssistError.Failed)
     if (history !in AiAssistRequest.Histories) return no(AiAssistError.NeedsUpdate, setOf(AiAssistError.NeedsHistory))
+    // R38 · P-35 (V3-4, prova 34): "tools": "keyboard" (o qualunque valore fuori da ClientTools) dal client -> needs_update.
+    if (ask.tools !in AiAssistRequest.ClientTools) return no(AiAssistError.NeedsUpdate)
     // 3. il compito, il suo ambito e i suoi campi
     val raw = ask.task
     if (raw.kind !in AiAssistTask.KindsV5) return no(AiAssistError.NeedsUpdate)
@@ -1537,6 +1658,7 @@ class AiAssistHost(
     // 5. history e chat
     var chatId: String? = null
     var marked = false
+    var markedTouched = false
     if (history == AiAssistRequest.HistoryNone) {
       // Niente resta: un `none` con una chat (una nuova, o l'identificativo di una chat durevole) si rifiuta.
       if (ask.chatSent) return no(AiAssistError.Failed)
@@ -1552,6 +1674,7 @@ class AiAssistHost(
         chatId = record.chatId
         // F8.123b: una chat di testo marcata resta marcata; con un esecutore senza il contratto non si riprende.
         marked = record.untrusted
+        markedTouched = record.touched
         if (marked && !untrustedReady) return V5Check.Refused(untrustedRefusal())
       }
     }
@@ -1560,6 +1683,8 @@ class AiAssistHost(
     // F8.123 (M-15): una domanda non fidata porta anche le sue regole, dentro il tetto. F8.123b: e la domanda libera
     // chiusa in `<request-…>`; anche quella di una chat marcata prima.
     val untrusted = ask.untrusted || marked
+    // R38 · P-35 § 1 (V2-4, V3-6): il testo del campo (`<field-…>`), `untrusted` o il bit salvato toccano la domanda.
+    val touched = untrusted || markedTouched || field != null
     val prompt = if (untrusted) AiAssistWriting.promptUntrusted(task, field) else AiAssistWriting.prompt(task, field)
     if (prompt.length > limits.maxInputChars) return no(AiAssistError.TooLarge)
     // 7. i sì
@@ -1568,7 +1693,29 @@ class AiAssistHost(
     val state = ready()
     if (!state.ready) return V5Check.Refused(AiAssistError(AiAssistError.NotReady, reason = state.reason?.let { AiAssistRedaction.reason(it) }))
     synchronized(lock) { admission(pkg) }?.let { return V5Check.Refused(it) }
-    return V5Check.Ok(task, chatId, prompt, untrusted, field)
+    // R38 · P-35 § 1: i due gruppi di `tools = keyboard` (impostata solo dall'ospite, mai con `untrusted`).
+    val imagesHost = parts.filterIsInstance<AiAssistImagesHost>().firstOrNull()
+    val webHost = parts.filterIsInstance<AiAssistWebHost>().firstOrNull()
+    val imagesEnabled = !untrusted && raw.kind == AiAssistTask.KindAnswer && ask.images?.accept == true &&
+      AiAssistPolicy.ScopeImages in entry.scopes && imagesHost != null &&
+      needConsent(pkg, AiAssistError.NeedsImages) == AiAssistConsentState.Allowed
+    val webEnabled = !untrusted && raw.kind == AiAssistTask.KindAnswer && ask.webAccept &&
+      AiAssistPolicy.ScopeWeb in entry.scopes && webHost != null &&
+      needConsent(pkg, AiAssistError.NeedsWeb) == AiAssistConsentState.Allowed
+    val callImages = if (imagesEnabled) {
+      val galleryAllowed = needConsent(pkg, AiAssistError.NeedsGallery) == AiAssistConsentState.Allowed
+      val allowedSources = ask.images!!.sources.filterTo(LinkedHashSet()) { src ->
+        src in AiAssistImages.Sources && (src != AiAssistImages.SourceGallery || galleryAllowed)
+      }
+      AiAssistImageCallOptions(
+        max = ask.images.max.coerceIn(1, imagesHost!!.limits.maxImagesPerResponse),
+        sources = allowedSources,
+        galleryAllowed = galleryAllowed,
+        context = imagesHost.resolveContext(pkg, ask.images.context),
+      )
+    } else null
+    val tools = if (imagesEnabled || webEnabled) AiAssistRequest.ToolsKeyboard else AiAssistRequest.ToolsNone
+    return V5Check.Ok(task, chatId, prompt, untrusted, field, tools, callImages, webEnabled, touched)
   }
 
   /**
@@ -1583,20 +1730,33 @@ class AiAssistHost(
       if (synchronized(lock) { s.finished }) return@withChat AiAssistError(AiAssistError.Cancelled)
       val record = runCatching { store.get(chatId) }.getOrNull()?.takeIf { it.text && it.owner == s.caller.packageName }
         ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
-      // F8.123c: la chat marcata mentre questa domanda aspettava: il segno e il turno si rifanno qui, prima della
-      // cronologia e del modello; il turno nuovo (con la domanda in `<request-…>`) sta sotto lo stesso tetto.
+      // F8.123c / R38 P-35: la chat puo' essere diventata non fidata o toccata mentre questa domanda aspettava in coda:
+      // se non fidata si spengono anche gli strumenti `keyboard`; se toccata il bit sale sul turno.
       var turn = call
       if (record.untrusted && !s.untrusted) {
         val prompt = AiAssistWriting.promptUntrusted(call.task, field)
         if (prompt.length > limits.maxInputChars) return@withChat AiAssistError(AiAssistError.TooLarge)
         markFromChat(s, true)?.let { return@withChat it }
+        synchronized(lock) { s.tools = AiAssistRequest.ToolsNone; s.touched = true }
+        turn = AiAssistCall(
+          call.requestId, call.caller, call.task, call.page, AiAssistRequest.ToolsNone, call.language, call.timeoutMillis,
+          chat = call.chat?.let { AiAssistChatTurn(it.chatId, it.newChat, it.file, it.textChars, it.intro, it.origin, touched = true) },
+          history = call.history, prompt = prompt, origin = call.origin, untrusted = true,
+          sendId = call.sendId, images = null, web = false, touched = true, editOrigin = call.editOrigin,
+        )
+      } else if (record.touched && !s.touched) {
+        synchronized(lock) { s.touched = true }
         turn = AiAssistCall(
           call.requestId, call.caller, call.task, call.page, call.tools, call.language, call.timeoutMillis,
-          chat = call.chat, history = call.history, prompt = prompt, untrusted = true,
+          chat = call.chat?.let { AiAssistChatTurn(it.chatId, it.newChat, it.file, it.textChars, it.intro, it.origin, touched = true) },
+          history = call.history, prompt = call.prompt, origin = call.origin, untrusted = call.untrusted,
+          sendId = call.sendId, images = call.images, web = call.web, touched = true, editOrigin = call.editOrigin,
         )
       }
-      // La domanda arriva al modello: la chat nuova diventa pronta. F8.123b: e il segno resta con la chat.
-      if (!record.ready || (s.untrusted && !record.untrusted)) store.put(record.copy(ready = true, untrusted = record.untrusted || s.untrusted))
+      // La domanda arriva al modello: la chat nuova diventa pronta. F8.123b / P-35: e i segni restano con la chat.
+      if (!record.ready || (s.untrusted && !record.untrusted) || (s.touched && !record.touched)) {
+        store.put(record.copy(ready = true, untrusted = record.untrusted || s.untrusted, touched = record.touched || s.touched))
+      }
       val go = synchronized(lock) { if (s.finished) false else { s.executorStarted = true; true } }
       if (!go) {
         // Fermata proprio adesso: una chat nata con lei non resta.
@@ -1644,6 +1804,7 @@ class AiAssistHost(
         questions = record.questions + 1,
         lastAtMillis = wallClock(),
         last = AiAssistChatLast(question, s.sent.toString(), error?.code ?: AiAssistHistoryEntry.OutcomeDone, requestId = s.id),
+        touched = record.touched || s.touched,
       ))
     }
   }
@@ -2252,7 +2413,7 @@ class AiAssistHost(
       AiAssistTask.KindRewrite -> if (style != null && style !in AiAssistTask.RewriteStyles) return AiAssistError(AiAssistError.NeedsUpdate)
       AiAssistTask.KindSummarize -> if (style != null && style !in AiAssistTask.SummaryForms) return AiAssistError(AiAssistError.NeedsUpdate)
     }
-    if (ask.tools !in setOf(AiAssistRequest.ToolsCaller, AiAssistRequest.ToolsCallerOnly, AiAssistRequest.ToolsNone)) return AiAssistError(AiAssistError.NeedsUpdate)
+    if (ask.tools !in AiAssistRequest.ClientTools) return AiAssistError(AiAssistError.NeedsUpdate)
     if (ask.task.text.isBlank()) return AiAssistError(AiAssistError.Failed)
     if (ask.task.text.length > limits.maxInputChars) return AiAssistError(AiAssistError.TooLarge)
     if (ask.pageSent) {
@@ -2518,6 +2679,8 @@ class AiAssistHost(
         untrustedStop(s, "strumento fuori dall'app che chiede")
         return
       }
+      // R38 · P-35 § 1 (H3, V3-6): gli strumenti web di testo libero alzano subito il bit monotono `touched`.
+      if (name in AiAssistToolRules.TouchingWebTools) markTouched()
       val pkg = app?.takeIf { PackageName.matches(it) }
       val label = AiAssistRedaction.appName(appName) ?: pkg?.let { knownAppName(it) }
       val phrase = AiStatusPhrases.tool(name, s.language, hasApp = pkg != null, appName = label)
@@ -2593,7 +2756,7 @@ class AiAssistHost(
         when {
           s.finished -> false
           s.untrusted -> { trip = true; false }
-          s.tools == AiAssistRequest.ToolsNone || s.deadline == null -> false
+          s.tools == AiAssistRequest.ToolsNone || s.tools == AiAssistRequest.ToolsKeyboard || s.deadline == null -> false
           s.confirming == 0 && (s.pauseLeft ?: limits.confirmMillis) <= 0L -> false
           else -> {
             if (s.confirming++ == 0) {
@@ -2659,6 +2822,35 @@ class AiAssistHost(
       }
       flush(s, urgent = false)
     }
+
+    override fun images(batch: AiAssistImageBatch) {
+      if (s.untrusted) { untrustedStop(s, "immagini in domanda non fidata"); return }
+      synchronized(lock) {
+        if (s.finished) return
+        s.events += AiAssistWireEvent(++s.seq, AiAssistProtocol.TYPE_IMAGES, imageBatch = batch)
+      }
+      flush(s, urgent = true)
+    }
+
+    override fun editStarted(started: AiAssistImageEditStarted) {
+      if (s.untrusted) { untrustedStop(s, "modifica in domanda non fidata"); return }
+      val clean = started.copy(instruction = AiAssistRedaction.scrub(AiAssistImageEdit.cleanInstruction(started.instruction)))
+      synchronized(lock) {
+        if (s.finished) return
+        s.events += AiAssistWireEvent(++s.seq, AiAssistProtocol.TYPE_EDIT_STARTED, editStarted = clean)
+      }
+      flush(s, urgent = true)
+    }
+
+    override fun markTouched() {
+      val chatId = synchronized(lock) {
+        s.touched = true
+        s.chatId
+      }
+      if (chatId != null) markChatTouched(chatId)
+    }
+
+    override val touched: Boolean get() = synchronized(lock) { s.touched }
   }
 
   internal class Session(val id: String, val caller: AiAssistCaller, val hasPage: Boolean, @Volatile var listener: AiAssistListener?) {
@@ -2717,6 +2909,11 @@ class AiAssistHost(
     /** F8.123: gli strumenti concessi all'esecutore (nel 3), e se la domanda e' non fidata (M-15). */
     @Volatile var tools: String = AiAssistRequest.ToolsNone
     @Volatile var untrusted: Boolean = false
+
+    /** R38 · P-35: bit monotono «toccata», `sendId` dell'invio e modifica gia' avviata in questa domanda (R-6). */
+    @Volatile var touched: Boolean = false
+    @Volatile var sendId: String? = null
+    var startedEditOpId: String? = null
 
     /**
      * F8.123 (P-02 d), sotto il lucchetto: la scadenza del tempo massimo (null: nessun cane da guardia che si possa

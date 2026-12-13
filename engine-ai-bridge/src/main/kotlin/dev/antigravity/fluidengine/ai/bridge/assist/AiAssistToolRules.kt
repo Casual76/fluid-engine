@@ -52,38 +52,107 @@ class AiAssistToolRules(
    * l'orchestratore fa girare, in una domanda non fidata, solo quelli (anche dentro un involucro dell'app).
    */
   private val gate: FluidUntrusted? = null,
+  /** R38 · P-35: gruppo immagini acceso (`ScopeImages`, `assist_images`, `images.accept`), solo con `tools = keyboard`. */
+  val images: Boolean = false,
+  /** R38 · P-35 (H3): gruppo web acceso (`ScopeWeb`, `assist_web`, `web.accept`), solo con `tools = keyboard`. */
+  val web: Boolean = false,
 ) {
+  /** La firma della R37, senza [images] e [web]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    untrusted: Boolean,
+    tools: String,
+    caller: AiAssistCaller,
+    gate: FluidUntrusted? = null,
+  ) : this(untrusted, tools, caller, gate, images = false, web = false)
 
-  /** Si possono usare strumenti, almeno uno. */
-  val allowsTools: Boolean get() = tools != AiAssistRequest.ToolsNone && (!untrusted || caller.toolsAuthority != null)
+  /** Si possono usare strumenti, almeno uno. Chiusa per modalita' (V3-4): una modalita' sconosciuta vale falso. */
+  val allowsTools: Boolean
+    get() = when (tools) {
+      AiAssistRequest.ToolsCaller, AiAssistRequest.ToolsCallerOnly -> !untrusted || caller.toolsAuthority != null
+      AiAssistRequest.ToolsKeyboard -> !untrusted && (images || web)
+      AiAssistRequest.ToolsNone -> false
+      else -> false
+    }
 
-  /** Gli strumenti delle altre app (con la ricerca degli strumenti). Mai in una domanda non fidata. */
-  val allowsOtherApps: Boolean get() = !untrusted && tools == AiAssistRequest.ToolsCaller
+  /** Gli strumenti delle altre app (con la ricerca degli strumenti). Mai in una domanda non fidata ne' in `keyboard`. */
+  val allowsOtherApps: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsCaller -> true
+      AiAssistRequest.ToolsCallerOnly, AiAssistRequest.ToolsNone, AiAssistRequest.ToolsKeyboard -> false
+      else -> false
+    }
 
-  /** Azioni e scritture (anche confermate), invii, uscite di dati. Mai in una domanda non fidata. */
-  val allowsActions: Boolean get() = !untrusted && tools != AiAssistRequest.ToolsNone
+  /** Azioni e scritture (anche confermate), invii, uscite di dati. Mai in una domanda non fidata ne' in `keyboard`. */
+  val allowsActions: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsCaller, AiAssistRequest.ToolsCallerOnly -> true
+      AiAssistRequest.ToolsNone, AiAssistRequest.ToolsKeyboard -> false
+      else -> false
+    }
 
-  /** Le conferme dell'utente durante la domanda. Mai in una domanda non fidata. */
+  /** Le conferme dell'utente durante la domanda. Mai in una domanda non fidata ne' in `keyboard`. */
   val allowsConfirmations: Boolean get() = allowsActions
 
-  /** I connettori (MCP). Mai in una domanda non fidata. */
-  val allowsConnectors: Boolean get() = !untrusted
+  /** I connettori (MCP). Mai in una domanda non fidata ne' in `keyboard`. */
+  val allowsConnectors: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsCaller, AiAssistRequest.ToolsCallerOnly, AiAssistRequest.ToolsNone -> true
+      AiAssistRequest.ToolsKeyboard -> false
+      else -> false
+    }
 
-  /** La rete: il web, i link, i contenuti remoti (anche il precaricamento). Mai in una domanda non fidata. */
-  val allowsNetwork: Boolean get() = !untrusted
+  /** La rete: il web, i link, i contenuti remoti. In `keyboard` vera solo se almeno un gruppo e' acceso. */
+  val allowsNetwork: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsCaller, AiAssistRequest.ToolsCallerOnly, AiAssistRequest.ToolsNone -> true
+      AiAssistRequest.ToolsKeyboard -> images || web
+      else -> false
+    }
 
-  /** La memoria: leggere i ricordi, proporne di nuovi. Mai in una domanda non fidata. */
-  val allowsMemory: Boolean get() = !untrusted
+  /** La memoria: leggere i ricordi, proporne di nuovi. Mai in una domanda non fidata ne' in `keyboard`. */
+  val allowsMemory: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsCaller, AiAssistRequest.ToolsCallerOnly, AiAssistRequest.ToolsNone -> true
+      AiAssistRequest.ToolsKeyboard -> false
+      else -> false
+    }
 
-  /** Gli strumenti di PampAI stessa (telefono: contatti, calendario, SMS…). Mai in una domanda non fidata. */
-  val allowsHostTools: Boolean get() = !untrusted && tools == AiAssistRequest.ToolsCaller
+  /** Gli strumenti di PampAI stessa (telefono: contatti, calendario, SMS…). Mai in una domanda non fidata ne' in `keyboard`. */
+  val allowsHostTools: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsCaller -> true
+      AiAssistRequest.ToolsCallerOnly, AiAssistRequest.ToolsNone, AiAssistRequest.ToolsKeyboard -> false
+      else -> false
+    }
 
-  /** [tool] puo' girare per questa domanda? */
+  /** R38 · P-35: gli strumenti delle immagini (`cerca_immagini`, `cerca_foto`, `modifica_immagine`). */
+  val allowsImages: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsKeyboard -> images
+      else -> false
+    }
+
+  /** R38 · P-35 (H3): gli strumenti web di testo (`cerca_web`, `leggi_pagina`, `wikipedia`, `definizione`, `valuta`). */
+  val allowsWeb: Boolean
+    get() = !untrusted && when (tools) {
+      AiAssistRequest.ToolsKeyboard -> web
+      else -> false
+    }
+
+  /** [tool] puo' girare per questa domanda? Chiusa per modalita' (V3-4): una modalita' sconosciuta non ammette niente. */
   fun admits(tool: AiTool<*>): Boolean {
     val base = (tool as? Guarded<*>)?.inner ?: tool
-    if (tools == AiAssistRequest.ToolsNone) return false
-    if (!untrusted) return tools != AiAssistRequest.ToolsCallerOnly || ownedByCaller(base)
-    return ownedByCaller(base) && reads(base)
+    return when (tools) {
+      AiAssistRequest.ToolsNone -> false
+      AiAssistRequest.ToolsCaller -> if (!untrusted) true else ownedByCaller(base) && reads(base)
+      AiAssistRequest.ToolsCallerOnly -> if (!untrusted) ownedByCaller(base) else ownedByCaller(base) && reads(base)
+      AiAssistRequest.ToolsKeyboard -> {
+        if (untrusted || base is RemoteTool<*>) return false
+        (images && base.name in KeyboardImageTools) || (web && base.name in KeyboardWebTools)
+      }
+      else -> false
+    }
   }
 
   /** Lo strumento e' dell'app che chiede: uno strumento remoto col suo ospite, come l'ha trovato il sistema. */
@@ -143,5 +212,20 @@ class AiAssistToolRules(
   companion object {
     /** Cosa riceve il modello da uno strumento non ammesso. */
     const val RefusedText = "strumento non consentito in questa domanda"
+
+    /** R38 · P-35: i tre strumenti del gruppo immagini in `tools = keyboard`. */
+    val KeyboardImageTools: Set<String> = setOf("cerca_immagini", "cerca_foto", "modifica_immagine")
+
+    /** R38 · P-35 (H3): i cinque strumenti del gruppo web in `tools = keyboard`. */
+    val KeyboardWebTools: Set<String> = setOf("cerca_web", "leggi_pagina", "wikipedia", "definizione", "valuta")
+
+    /** R38 · P-35 (V3-4): gli otto soli nomi ammessi in `tools = keyboard`. */
+    val KeyboardTools: Set<String> = KeyboardImageTools + KeyboardWebTools
+
+    /**
+     * R38 · P-35 § 1 (H3, V2-1, V3-6): gli strumenti web il cui testo libero **tocca** la domanda/chat
+     * (`valuta` no: restituisce solo numeri di cambio).
+     */
+    val TouchingWebTools: Set<String> = setOf("cerca_web", "leggi_pagina", "wikipedia", "definizione")
   }
 }

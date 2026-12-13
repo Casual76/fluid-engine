@@ -69,11 +69,56 @@ data class AiAssistChatRecord(
    * salva nel suo registro (fa parte di `AiAssistExecutor.untrustedContract`).
    */
   val untrusted: Boolean = false,
+  /**
+   * R38 · P-35 § 1 (H3, V2-1, V2-4, V3-6): la chat e' stata **toccata** da testo non fidato del web (`cerca_web`,
+   * `leggi_pagina`, `wikipedia`, `definizione`), dal testo del campo (`<field-…>`) o da una richiesta `untrusted`.
+   * E' un bit monotono che puo' solo salire, salvato subito in qualunque turno e con qualunque esito (anche fermato o
+   * continuato in PampAI): in una chat toccata nessuna modifica o spesa parte da sola.
+   */
+  val touched: Boolean = false,
 ) {
+  /** La firma della R37, senza [touched]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    chatId: String,
+    owner: String,
+    ready: Boolean,
+    createdAtMillis: Long,
+    file: AiAssistChatFile? = null,
+    fileRemovedAtMillis: Long? = null,
+    questions: Int = 0,
+    lastAtMillis: Long? = null,
+    last: AiAssistChatLast? = null,
+    fileTokens: Int? = null,
+    fileName: String? = null,
+    fileType: String? = null,
+    text: Boolean = false,
+    untrusted: Boolean = false,
+  ) : this(chatId, owner, ready, createdAtMillis, file, fileRemovedAtMillis, questions, lastAtMillis, last, fileTokens, fileName, fileType, text, untrusted, false)
+
+  /** La `copy` della R37, senza [touched] (che resta quello di questa chat): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    chatId: String = this.chatId,
+    owner: String = this.owner,
+    ready: Boolean = this.ready,
+    createdAtMillis: Long = this.createdAtMillis,
+    file: AiAssistChatFile? = this.file,
+    fileRemovedAtMillis: Long? = this.fileRemovedAtMillis,
+    questions: Int = this.questions,
+    lastAtMillis: Long? = this.lastAtMillis,
+    last: AiAssistChatLast? = this.last,
+    fileTokens: Int? = this.fileTokens,
+    fileName: String? = this.fileName,
+    fileType: String? = this.fileType,
+    text: Boolean = this.text,
+    untrusted: Boolean = this.untrusted,
+  ): AiAssistChatRecord = AiAssistChatRecord(chatId, owner, ready, createdAtMillis, file, fileRemovedAtMillis, questions, lastAtMillis, last, fileTokens, fileName, fileType, text, untrusted, touched)
+
   /** La copia c'era ed e' stata tolta (i 30 giorni dall'ultima domanda). */
   val fileExpired: Boolean get() = ready && file == null && fileRemovedAtMillis != null
 
-  override fun toString(): String = "AiAssistChatRecord(ready=$ready, text=$text, untrusted=$untrusted, file=$file, questions=$questions)"
+  override fun toString(): String = "AiAssistChatRecord(ready=$ready, text=$text, untrusted=$untrusted, touched=$touched, file=$file, questions=$questions)"
 }
 
 /**
@@ -229,8 +274,21 @@ class AiAssistChatTurn(
   val textChars: Int?,
   val intro: String?,
   val origin: String = OriginApp,
+  /** R38 · P-35 (V3-6): la chat aveva gia' il bit `touched` all'avvio di questo turno. */
+  val touched: Boolean = false,
 ) {
-  override fun toString(): String = "AiAssistChatTurn(newChat=$newChat, file=$file, origin=$origin)"
+  /** La firma della R37, senza [touched]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    chatId: String,
+    newChat: Boolean,
+    file: AiAssistChatFile?,
+    textChars: Int?,
+    intro: String?,
+    origin: String = OriginApp,
+  ) : this(chatId, newChat, file, textChars, intro, origin, false)
+
+  override fun toString(): String = "AiAssistChatTurn(newChat=$newChat, file=$file, origin=$origin, touched=$touched)"
 
   companion object {
     const val OriginApp = "app"

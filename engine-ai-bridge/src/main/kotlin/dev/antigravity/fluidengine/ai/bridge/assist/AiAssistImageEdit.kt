@@ -124,7 +124,7 @@ object AiAssistImageEdit {
    * `file_sensitive`; `cancelled`).
    */
   fun actionFor(error: AiAssistError): String? = when (error.code) {
-    AiAssistError.ImageFreeOnly, AiAssistError.ImageNoModel, AiAssistError.NotReady, AiAssistError.NoSpace -> ActionOpen
+    AiAssistError.ImageFreeOnly, AiAssistError.ImageNoModel, AiAssistError.NotReady, AiAssistError.NoSpace, AiAssistError.PriceUnknownWithCap -> ActionOpen
     AiAssistError.NeedsUpdate -> ActionUpdate
     AiAssistError.NotInstalled -> ActionInstall
     AiAssistError.ConsentRequired -> ActionConsent
@@ -193,7 +193,56 @@ data class AiAssistImageEditLimits(
   val confirmMillis: Long = 120_000L,
   val workStartMillis: Long = 10_000L,
   val receiptMillis: Long = 86_400_000L,
-)
+  /** R38 · P-35 (H2): al piu' 3 modifiche della tastiera senza sì in 5 minuti; dalla quarta chiede il sì. */
+  val keyboardBurstCount: Int = 3,
+  val keyboardBurstWindowMillis: Long = 300_000L,
+) {
+  /** La firma di P-32 (18 parametri), senza i limiti di raffica H2: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    maxBytes: Long = 20L * 1024 * 1024,
+    maxPixels: Long = 50_000_000L,
+    maxLongSide: Int = 12_000,
+    maskMaxBytes: Long = 4L * 1024 * 1024,
+    outputMaxBytes: Long = 20L * 1024 * 1024,
+    maxOutputPixels: Long = 16_000_000L,
+    running: Int = 1,
+    queuePerApp: Int = 1,
+    queueTotal: Int = 2,
+    queueMillis: Long = 60_000L,
+    perMinute: Int = 6,
+    perDay: Int = 30,
+    transferMillis: Long = 60_000L,
+    editMillis: Long = 120_000L,
+    deliverMillis: Long = 3_600_000L,
+    confirmMillis: Long = 120_000L,
+    workStartMillis: Long = 10_000L,
+    receiptMillis: Long = 86_400_000L,
+  ) : this(maxBytes, maxPixels, maxLongSide, maskMaxBytes, outputMaxBytes, maxOutputPixels, running, queuePerApp, queueTotal, queueMillis, perMinute, perDay, transferMillis, editMillis, deliverMillis, confirmMillis, workStartMillis, receiptMillis, 3, 300_000L)
+
+  /** La `copy` di P-32 (18 parametri): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    maxBytes: Long = this.maxBytes,
+    maxPixels: Long = this.maxPixels,
+    maxLongSide: Int = this.maxLongSide,
+    maskMaxBytes: Long = this.maskMaxBytes,
+    outputMaxBytes: Long = this.outputMaxBytes,
+    maxOutputPixels: Long = this.maxOutputPixels,
+    running: Int = this.running,
+    queuePerApp: Int = this.queuePerApp,
+    queueTotal: Int = this.queueTotal,
+    queueMillis: Long = this.queueMillis,
+    perMinute: Int = this.perMinute,
+    perDay: Int = this.perDay,
+    transferMillis: Long = this.transferMillis,
+    editMillis: Long = this.editMillis,
+    deliverMillis: Long = this.deliverMillis,
+    confirmMillis: Long = this.confirmMillis,
+    workStartMillis: Long = this.workStartMillis,
+    receiptMillis: Long = this.receiptMillis,
+  ): AiAssistImageEditLimits = AiAssistImageEditLimits(maxBytes, maxPixels, maxLongSide, maskMaxBytes, outputMaxBytes, maxOutputPixels, running, queuePerApp, queueTotal, queueMillis, perMinute, perDay, transferMillis, editMillis, deliverMillis, confirmMillis, workStartMillis, receiptMillis, keyboardBurstCount, keyboardBurstWindowMillis)
+}
 
 // ── l'app (MyCloud Gallery, Fluid Keyboard) ───────────────────────────────────────────────────────────────────
 
@@ -263,8 +312,40 @@ data class AiAssistImageEditResult(
   val spent: Boolean = true,
   val mask: String? = null,
   val recompressed: Boolean = false,
+  /** R38 · P-35 (V3-15, prova 40): riferimento `{resultId, itemId}` da mettere in `images.context` per rimodificare nella sua ora. */
+  val editItem: AiAssistImageContext? = null,
 ) {
-  override fun toString(): String = "AiAssistImageEditResult(ref=$ref, ${width}x$height, cost=$cost, mask=$mask, recompressed=$recompressed)"
+  /** La firma di P-32 (10 parametri), senza [editItem]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    ref: AiAssistResultRef,
+    width: Int,
+    height: Int,
+    text: String? = null,
+    service: String? = null,
+    model: String? = null,
+    cost: String = AiAssistImageEdit.CostUnknown,
+    spent: Boolean = true,
+    mask: String? = null,
+    recompressed: Boolean = false,
+  ) : this(ref, width, height, text, service, model, cost, spent, mask, recompressed, null)
+
+  /** La `copy` di P-32 (10 parametri): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    ref: AiAssistResultRef = this.ref,
+    width: Int = this.width,
+    height: Int = this.height,
+    text: String? = this.text,
+    service: String? = this.service,
+    model: String? = this.model,
+    cost: String = this.cost,
+    spent: Boolean = this.spent,
+    mask: String? = this.mask,
+    recompressed: Boolean = this.recompressed,
+  ): AiAssistImageEditResult = AiAssistImageEditResult(ref, width, height, text, service, model, cost, spent, mask, recompressed, editItem)
+
+  override fun toString(): String = "AiAssistImageEditResult(ref=$ref, ${width}x$height, cost=$cost, mask=$mask, recompressed=$recompressed, hasEditItem=${editItem != null})"
 }
 
 /**
@@ -385,7 +466,45 @@ data class AiAssistImageEditCapabilities(
   val inputLongSide: Int = 2048,
   val aspectRatios: List<String> = emptyList(),
   val perDay: Int? = null,
-)
+  /**
+   * R38 · P-35 (H4, V2-9, prova 31): vero se nel registro delle spese di PampAI e' attivo un tetto in denaro. Con
+   * `cost = unknown` e `spendingCapActive = true`, la modifica finisce subito con `price_unknown_with_cap`, prima di
+   * leggere l'immagine.
+   */
+  val spendingCapActive: Boolean = false,
+) {
+  /** La firma di P-32 (11 parametri), senza [spendingCapActive]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    ready: Boolean = true,
+    refusal: String? = null,
+    reason: String? = null,
+    cost: String = AiAssistImageEdit.CostUnknown,
+    service: String? = null,
+    model: String? = null,
+    nativeMask: Boolean = false,
+    longSide: Int = 2048,
+    inputLongSide: Int = 2048,
+    aspectRatios: List<String> = emptyList(),
+    perDay: Int? = null,
+  ) : this(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, false)
+
+  /** La `copy` di P-32 (11 parametri): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    ready: Boolean = this.ready,
+    refusal: String? = this.refusal,
+    reason: String? = this.reason,
+    cost: String = this.cost,
+    service: String? = this.service,
+    model: String? = this.model,
+    nativeMask: Boolean = this.nativeMask,
+    longSide: Int = this.longSide,
+    inputLongSide: Int = this.inputLongSide,
+    aspectRatios: List<String> = this.aspectRatios,
+    perDay: Int? = this.perDay,
+  ): AiAssistImageEditCapabilities = AiAssistImageEditCapabilities(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, spendingCapActive)
+}
 
 /**
  * R38 · P-32 · **La domanda del sì** che PampAI mostra (con `AssistConfirmActivity` e la notifica di riserva): **solo
@@ -400,11 +519,15 @@ class AiAssistImageEditConfirmation internal constructor(
   val cost: String,
   val untrusted: Boolean,
   val background: Boolean,
+  /** R38 · P-35 (H4, V3-13): primo sì per un modello dal prezzo sconosciuto nella tastiera. */
+  val unknownPriceFirstTime: Boolean = false,
 ) {
   /** La frase, in italiano o in inglese. */
-  fun text(language: String = FluidLanguage.current.tag): String = AiAssistTexts.imageEditConfirmation(caller.label, service, cost, language)
+  fun text(language: String = FluidLanguage.current.tag): String =
+    AiAssistTexts.imageEditConfirmation(caller.label, service, cost, language, unknownPriceFirstTime)
 
-  override fun toString(): String = "AiAssistImageEditConfirmation(app=${caller.packageName}, cost=$cost, untrusted=$untrusted, background=$background)"
+  override fun toString(): String =
+    "AiAssistImageEditConfirmation(app=${caller.packageName}, cost=$cost, untrusted=$untrusted, background=$background, unknownPriceFirstTime=$unknownPriceFirstTime)"
 }
 
 /**

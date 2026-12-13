@@ -5,6 +5,10 @@ plugins {
 
 apply from: "${projectDir}/../versions.gradle"
 
+// R38 · P-35 · Le prove della ricerca galleria usano `FluidFakeMediaSource` di `:engine-media` solo nei test
+// quando il modulo e' presente nel build (nessuna dipendenza runtime ne' su app senza `:engine-media`).
+def hasMedia = rootProject.findProject(':engine-media') != null
+
 android {
   namespace = 'dev.antigravity.fluidengine.ai.bridge'
   compileSdk engine.compileSdk
@@ -23,6 +27,7 @@ android {
   }
 
   sourceSets.test.java.srcDir '../engine-ai/src/sharedTest/kotlin'
+  if (hasMedia) sourceSets.test.java.srcDir 'src/mediaTest/kotlin'
 
   kotlinOptions {
     jvmTarget = engine.jvmTarget
@@ -38,4 +43,5 @@ dependencies {
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  if (hasMedia) testImplementation project(':engine-media')
 }

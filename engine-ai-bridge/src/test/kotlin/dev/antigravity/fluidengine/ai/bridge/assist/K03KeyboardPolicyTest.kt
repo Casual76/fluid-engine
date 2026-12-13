@@ -27,7 +27,12 @@ class K03KeyboardPolicyTest {
     assertEquals("Fluid Keyboard", entry.name)
     assertEquals(
       // R38 · P-32 (A8): anche la modifica delle foto, solo con l'istruzione di testo.
-      setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeRewrite, AiAssistPolicy.ScopeTranslate, AiAssistPolicy.ScopeDictate, AiAssistPolicy.ScopeChat, AiAssistPolicy.ScopeImageEdit),
+      // R38 · P-35 (H3): immagini nelle risposte (`images`) e ricerca web di testo (`web`).
+      setOf(
+        AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeRewrite, AiAssistPolicy.ScopeTranslate,
+        AiAssistPolicy.ScopeDictate, AiAssistPolicy.ScopeChat, AiAssistPolicy.ScopeImageEdit,
+        AiAssistPolicy.ScopeImages, AiAssistPolicy.ScopeWeb,
+      ),
       entry.scopes,
     )
     assertTrue(entry.requiresHistory)

@@ -74,6 +74,12 @@ internal object AiAssistProtocol {
   /** R38 · P-32: la modifica delle foto (`image_edit`, `image_edit_status`, `image_edit_cancel`, `image_edit_release`). */
   const val CAP_IMAGE_EDIT = "assist_image_edit"
 
+  /** R38 · P-35: le immagini nelle risposte per la tastiera (`images` event, `images_fetch`, `edit_started`). */
+  const val CAP_IMAGES = "assist_images"
+
+  /** R38 · P-35 (H3): la ricerca web di testo per la tastiera (`tools = keyboard`). */
+  const val CAP_WEB = "assist_web"
+
   /**
    * F8.123 (M-15): l'ospite capisce il campo `untrusted` (le domande non fidate) e l'evento `confirm`. In ogni protocollo
    * (3, 4, 5): l'ospite lo offre a chi lo chiede. Senza, il cliente non manda una domanda non fidata.
@@ -166,6 +172,12 @@ internal object AiAssistProtocol {
   const val TYPE_CONFIRM = "confirm"
   const val CONFIRM_WAITING = "waiting"
   const val CONFIRM_DONE = "done"
+
+  /** R38 · P-35 § 2: l'evento `images` con le miniature P-31a (senza byte). */
+  const val TYPE_IMAGES = "images"
+
+  /** R38 · P-35 § 6: l'evento `edit_started` che annuncia l'avvio asincrono di una modifica. */
+  const val TYPE_EDIT_STARTED = "edit_started"
 
   val json: Json = Json { ignoreUnknownKeys = true; isLenient = false }
 
@@ -501,10 +513,12 @@ internal object AiAssistProtocol {
       request.task.textLanguage?.let { put("textLang", it) }
       request.task.targetLanguage?.let { put("targetLang", it) }
     })
-    put("tools", AiAssistRequest.ToolsNone)
+    put("tools", if (request.tools !in AiAssistRequest.ClientTools) request.tools else AiAssistRequest.ToolsNone)
     put("lang", request.language)
     put("timeoutMillis", request.timeoutMillis)
-    if (request.origin == AiAssistOrigin.Background) put("origin", request.origin)
+    // V2-10: quando la domanda porta `images` (P-35) scriviamo `origin` esplicitamente sul filo, cosi' una richiesta
+    // nata da un tocco passa come `foreground` e una senza il campo conta `background`.
+    if (request.origin == AiAssistOrigin.Background || request.images != null) put("origin", request.origin)
     request.history?.let { put("history", it) }
     when (val chat = request.chat) {
       AiAssistChat.New -> put("chat", buildJsonObject { put("new", true) })
@@ -512,6 +526,8 @@ internal object AiAssistProtocol {
       null -> Unit
     }
     request.field?.let { field -> put("field", buildJsonObject { put("text", field.text); put("yes", FIELD_YES) }) }
+    request.images?.let { put("images", AiAssistImagesWire.askImagesJson(it)) }
+    request.web?.let { put("web", AiAssistImagesWire.askWebJson(it)) }
     if (request.untrusted) put("untrusted", true)
   }
 
@@ -625,6 +641,12 @@ internal object AiAssistProtocol {
      * (anche `"true"`, `1`, `null`): nel dubbio, non fidata.
      */
     val untrusted: Boolean = false,
+    /** R38 · P-35: opzioni `images` della domanda del 5, se mandate. */
+    val images: AiAssistImageOptions? = null,
+    /** R38 · P-35 (H3): `web.accept` della domanda del 5. */
+    val webAccept: Boolean = false,
+    /** R38 · P-35 (V2-10): l'origine per il seguito di modifica (senza campo esplicito vale `background`). */
+    val editOrigin: String = AiAssistOrigin.Background,
   ) {
     /** Una domanda della 4 con una chat o un file. */
     val v4: Boolean get() = chatSent || filesSent
@@ -683,9 +705,12 @@ internal object AiAssistProtocol {
       fieldYes = field?.get("yes").str(),
       origin = AiAssistOrigin.of(json["origin"].str()),
       untrusted = untrustedOf(json),
+      images = AiAssistImagesWire.askImagesOf(json["images"] as? JsonObject),
+      webAccept = AiAssistImagesWire.askWebOf(json["web"] as? JsonObject),
+      editOrigin = AiAssistImageEditWire.originOf(json, keyboard = true),
       page = pageOf(pageJson),
       pageSent = pageJson != null,
-      tools = json["tools"].str() ?: AiAssistRequest.ToolsCaller,
+      tools = if (json["tools"] == null) AiAssistRequest.ToolsCaller else json["tools"].str() ?: "invalid",
       // F8.86: senza un tag valido, usa la lingua del telefono (quella di PampAI).
       language = languageTagOf(json["lang"].str()) ?: FluidLanguage.current.tag,
       timeoutMillis = json["timeoutMillis"].long() ?: AiAssistRequest.DefaultTimeoutMillis,
@@ -914,7 +939,14 @@ internal object AiAssistFeatures {
 
   /** R38 · P-32: la modifica delle foto, col blocco `imageEdit` e i risultati di tipo `edit`. */
   val ImageEdit = AiAssistFeature(AiAssistProtocol.CAP_IMAGE_EDIT, "imageEdit", AiAssistImageEdit.Version, setOf(1), AiAssistError.NeedsImageEdit, results = true)
-  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct, ImageEdit)
+
+  /** R38 · P-35: le immagini nelle risposte per la tastiera (`images`, risultati `thumb` e `image`). */
+  val Images = AiAssistFeature(AiAssistProtocol.CAP_IMAGES, "images", AiAssistImages.Version, setOf(1), AiAssistError.NeedsImages, results = true)
+
+  /** R38 · P-35 (H3): la ricerca web di testo per la tastiera (`web`). */
+  val Web = AiAssistFeature(AiAssistProtocol.CAP_WEB, "web", AiAssistWeb.Version, setOf(1), AiAssistError.NeedsWeb, results = false)
+
+  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct, ImageEdit, Images, Web)
 }
 
 /**
@@ -969,6 +1001,10 @@ internal data class AiAssistWireEvent(
   val remainingMillis: Long? = null,
   /** F8.123b: per `confirm`, l'attesa del sì che resta alla domanda (il tetto e' di tutte le attese insieme). */
   val pauseMillis: Long? = null,
+  /** R38 · P-35 § 2: per `images`, il gruppo di immagini senza byte. */
+  val imageBatch: AiAssistImageBatch? = null,
+  /** R38 · P-35 § 6: per `edit_started`, la modifica avviata asincronamente. */
+  val editStarted: AiAssistImageEditStarted? = null,
 ) {
   /** Una riga di stato come passo della sequenza (R4). */
   fun step(): AiStatusStep = AiStatusStep(
@@ -1012,6 +1048,15 @@ internal data class AiAssistWireEvent(
     spent?.let { put("spent", it) }
     remainingMillis?.let { put("remainingMillis", it) }
     pauseMillis?.let { put("pauseMillis", it) }
+    imageBatch?.let { b ->
+      AiAssistImagesWire.batchToJson(b).forEach { (k, v) -> put(k, v) }
+    }
+    editStarted?.let { es ->
+      put("resultId", es.resultId)
+      put("itemId", es.itemId)
+      put("opId", es.opId)
+      put("instruction", es.instruction)
+    }
   }
 
   val terminal: Boolean get() = type == AiAssistProtocol.TYPE_DONE || type == AiAssistProtocol.TYPE_FAILED
@@ -1054,6 +1099,8 @@ internal data class AiAssistWireEvent(
         spent = json["spent"].bool(),
         remainingMillis = json["remainingMillis"].long()?.takeIf { it >= 0 },
         pauseMillis = json["pauseMillis"].long()?.takeIf { it >= 0 },
+        imageBatch = if (type == TYPE_IMAGES) AiAssistImagesWire.batchOf(json) else null,
+        editStarted = if (type == TYPE_EDIT_STARTED) AiAssistImagesWire.editStartedOf(json) else null,
       )
     }
   }
@@ -1194,6 +1241,9 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
       } ?: p
       else -> p
     }
+    // R38 · P-35: evento `images` (senza byte, miniature P-31a) ed evento `edit_started`.
+    AiAssistProtocol.TYPE_IMAGES -> e.imageBatch?.let { p.copy(images = p.images + it) } ?: p
+    AiAssistProtocol.TYPE_EDIT_STARTED -> e.editStarted?.let { p.copy(editStarted = p.editStarted + it) } ?: p
     else -> p // un tipo futuro: si ignora
   }
 }

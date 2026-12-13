@@ -889,7 +889,11 @@ internal class GlassBodyFallback {
     return checkNotNull(solidInput)
   }
 
-  private companion object {
+  internal companion object {
+    /**
+     * L'ingresso trasparente del fotogramma che aspetta la lettura. Lo stesso oggetto lo usa `GlassWarmUp` per scaldare
+     * questo disegno: il programma dipende dal tipo dell'ingresso (un gradiente, non un'immagine).
+     */
     val transparentInput by lazy {
       android.graphics.LinearGradient(0f, 0f, 1f, 0f, 0, 0, Shader.TileMode.CLAMP)
     }

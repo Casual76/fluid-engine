@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -81,6 +82,7 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassModelReason
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassWarmUpState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassWarmUpStatus
 import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShaderCacheImpl
+import dev.antigravity.fluidengine.ui.glass.backdrop.asAndroidRuntimeShader
 import dev.antigravity.fluidengine.ui.glass.backdrop.asComposeShader
 import dev.antigravity.fluidengine.ui.glass.backdrop.internal.RuntimeShaderEffect
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
@@ -110,7 +112,13 @@ internal enum class GlassWarmStep {
   /** La luce a un pezzo, nei due disegni della lastra ferma: prima `Plus`, poi `SrcOver`. */
   SlabLight,
 
-  /** Il corpo a otto pezzi, sulla stessa catena a monte (già calda dopo [SlabBody]). */
+  /**
+   * Il corpo a otto pezzi, sulla stessa catena a monte (già calda dopo [SlabBody]), nei suoi due disegni: come effetto
+   * sulla cattura, e come pennello sull'ingresso trasparente di [GlassBodyFallback]. Il secondo è il fotogramma in cui
+   * un vetro di Fluid-physics appena nato aspetta la lettura della memoria (la barra della pagina che entra, la card che
+   * si apre): sul Galaxy S25 (Adreno, Vulkan) il driver compilava quel programma nel primo push o nel primo zoom dopo
+   * l'installazione, 140–300 ms di RenderThread in un fotogramma solo (12/12/2026).
+   */
   GroupBody,
 
   /** La variante del corpo che mescola più pellicole sullo stesso campo. */
@@ -1016,6 +1024,8 @@ internal object GlassOffscreenWarmer {
         val effect = RuntimeShaderEffect(body, "content").asAndroidRenderEffect()
         val chain = if (upstream == null) effect else android.graphics.RenderEffect.createChainEffect(effect, upstream)
         frame.recordBody(chain, inputs.paddingPx, scale)
+        // L'effetto qui sopra ha già fotografato lo shader: cambiargli l'ingresso adesso non lo tocca.
+        if (step == GlassWarmStep.GroupBody) frame.recordWaitingBody(body, inputs.paddingPx, d)
       }
       GlassWarmStep.RingBody -> {
         val inputs = surface.drawInputs(nodeSize, scale = scale)
@@ -1143,6 +1153,9 @@ internal object GlassOffscreenWarmer {
     private var renderer: HardwareRenderer? = null
     private var released = false
 
+    /** Quanti disegni ha registrato il fotogramma (per le prove). */
+    internal val drawings: Int get() = steps.size
+
     /** Un nodo nuovo per un passo, grande quanto il fotogramma: la radice li disegna uno dopo l'altro. */
     private fun stepNode(): RenderNode =
       RenderNode("FluidGlassWarmUp.passo").also {
@@ -1191,6 +1204,22 @@ internal object GlassOffscreenWarmer {
         ) { block() }
       } finally {
         step.endRecording()
+      }
+    }
+
+    /**
+     * Il corpo nel fotogramma in cui la cattura aspetta la lettura, come lo disegna `GlassBodyFallback.draw`: lo stesso
+     * programma come pennello, sull'ingresso trasparente del nodo, dritto sulla superficie e sulla griglia dei pixel (la
+     * pagina che entra è ferma al suo primo fotogramma). Il nodo riscrive l'ingresso dello shader a ogni suo disegno.
+     */
+    fun recordWaitingBody(body: dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShader, padding: Float, density: Float) {
+      body.asAndroidRuntimeShader().setInputShader("content", GlassBodyFallback.transparentInput)
+      val brush = ShaderBrush(body.asComposeShader())
+      val margin = padding.toInt().toFloat()
+      recordLight(density) {
+        translate(-margin, -margin) {
+          drawRect(brush, size = Size(width + 2f * margin, height + 2f * margin))
+        }
       }
     }
 

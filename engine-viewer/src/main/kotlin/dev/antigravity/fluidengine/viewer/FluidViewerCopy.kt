@@ -415,12 +415,14 @@ internal suspend fun fluidOpenAfterCopy(
   val local = try {
     copy.download(app)
   } catch (e: FluidViewerException) {
-    return FluidViewerDocument(file, file.type, FluidViewerContent.Unknown(file.info, openWith, share, notice = e.notice), e, null)
+    return FluidViewerDocument(file, fluidTypeFor(file, options),
+      FluidViewerContent.Unknown(file.info, openWith, share, notice = e.notice), e, null)
   }
   val source = FluidViewerSource.of(local, file.name, file.mimeType, deleteOnClose = documentOwnsCopy,
     relative = fluidRelativeOf(options, file))
   try {
-    return fluidOpenSource(app, file, source, FluidViewerRegistry.families, options.copy(copyBeforeOpen = false), openWith, share, media)
+    return fluidOpenSource(app, file, source, fluidFamiliesFor(options),
+      options.copy(copyBeforeOpen = false), openWith, share, media)
   } catch (t: Throwable) {
     source.close()
     throw t

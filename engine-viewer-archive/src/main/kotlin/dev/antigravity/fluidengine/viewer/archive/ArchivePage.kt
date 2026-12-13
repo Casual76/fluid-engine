@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerSealed
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -180,7 +181,18 @@ internal class ArchiveFind(private val session: ArchiveSession) : FluidViewerFin
 internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope, find: ArchiveFind) {
   val index = session.index
   val strings = session.strings
+  // R38 · E-136: «Apri con…» delle voci e dell'archivio dal contesto di questa composizione, non da quello dell'app; la
+  // sessione lo lascia quando la pagina esce (revisione M4: non tiene l'attività dopo l'uscita o la ricreazione).
+  val composition = LocalContext.current
+  DisposableEffect(session, composition) {
+    session.uiContext = composition
+    onDispose { if (session.uiContext === composition) session.uiContext = null }
+  }
+  // R38 · E-139 (revisione C3): nel visore sigillato la voce aperta non ha «Condividi» né «Apri con…» dati dall'engine.
+  val sealedViewer = currentFluidViewerSealed()
+  SideEffect { session.sealed = sealedViewer }
   val states = remember(session) { mutableMapOf<String, LazyListState>() }
+
   var folder by rememberSaveable { mutableStateOf("") }
   var sort by rememberSaveable { mutableStateOf(ArchiveSort.Name) }
   var filter by rememberSaveable { mutableStateOf(ArchiveFilter.All) }
@@ -340,14 +352,15 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
     val preview: @Composable () -> Unit = {
       FluidViewerInfoProvider(info = {
         document.fluidArchiveViewerInfo() ?: FluidViewerInfo(document.file.info, actions = listOfNotNull(
-          (document.content as? FluidViewerContent.Unknown)?.openWith
+          (document.content as? FluidViewerContent.Unknown)?.openWith?.takeUnless { sealedViewer }
             ?.let { FluidViewerInfoAction(strings.openWith, it) },
         ))
       }) {
         // R5 (`review/R5/w2/sol.md` W2-S2, `opus.md` 3): in alto a destra condividi, col file della voce; con lui
         // «Apri nell'app predefinita» e «Salva in File» del foglio di condivisione.
         FluidFileViewer(count = 1, initial = 0, content = { document.content }, onBack = session::dismissPreview,
-          fileActions = { FluidViewerFileActions(shareItem = session.previewShare) },
+          fileActions = { FluidViewerFileActions(shareItem = session.previewShare?.takeUnless { sealedViewer }) },
+
           onDismissRequest = session::dismissPreview, modifier = Modifier.fillMaxSize())
       }
     }
@@ -520,7 +533,9 @@ private fun ArchiveStatus(session: ArchiveSession) {
         FluidListRow(label, note, leading = { Icon(FluidIcons.Warning, null) }, disclosure = false)
       }
     }
-    if (locked || incomplete == ArchiveProblem.Limit) FluidButton(strings.openWith, session::requestOpenOriginal,
+    // R38 · E-140 (revisione C4): niente «Apri con…» che copierebbe l'archivio intero quando le voci non escono.
+    if ((locked || incomplete == ArchiveProblem.Limit) && session.canOpenOriginal) FluidButton(strings.openWith, session::requestOpenOriginal,
+
       modifier = Modifier.padding(bottom = 8.dp), style = FluidButtonStyle.Tinted, enabled = !session.busy)
     if (session.canUnlockHeaders) FluidButton(strings.enterPassword, session::requestUnlock, enabled = !session.busy)
     if (session.selecting) {

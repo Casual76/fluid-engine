@@ -651,8 +651,12 @@ internal fun viewerMergedFileSection(section: FluidViewerInfoSection, panel: Lis
 private fun ViewerInfoRow(row: FluidViewerInfoRow, copyLabel: String) {
   val clipboard = LocalClipboardManager.current
   val copy = { clipboard.setText(AnnotatedString(row.copyValue)) }
-  Row(Modifier.fillMaxWidth().pointerInput(row.copyValue, clipboard) { detectTapGestures(onLongPress = { copy() }) }
-    .semantics(mergeDescendants = true) { onLongClick(copyLabel) { copy(); true } }
+  // R38 · E-139: nel visore sigillato la riga si legge e basta: la presa lunga non copia, e TalkBack non offre la copia.
+  val sealed = currentFluidViewerSealed()
+  val copying = if (sealed) Modifier else Modifier.pointerInput(row.copyValue, clipboard) { detectTapGestures(onLongPress = { copy() }) }
+  Row(Modifier.fillMaxWidth().then(copying)
+    .semantics(mergeDescendants = true) { if (!sealed) onLongClick(copyLabel) { copy(); true } }
+
     .heightIn(min = 38.dp).padding(horizontal = 16.dp, vertical = 4.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
     Text(row.label, Modifier.weight(.38f), style = MaterialTheme.typography.bodyMedium.viewerSize(14f))

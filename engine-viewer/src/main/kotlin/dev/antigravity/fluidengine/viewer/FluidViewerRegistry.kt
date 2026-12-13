@@ -92,7 +92,8 @@ object FluidViewerRegistry {
       withContext(Dispatchers.IO) { File(path).lastModified().takeIf { it > 0 } }
     }
     val file = FluidViewerFile(uri, source.name, source.mimeType, source.sizeBytes, modified)
-    return fluidOpenSource(app, file, source, families, options, openWith, share, media)
+    // R38 · E-136: solo le famiglie che le opzioni ammettono (anche per i file dentro i file, aperti con le stesse opzioni).
+    return fluidOpenSource(app, file, source, fluidFamiliesFor(options), options, openWith, share, media)
   }
 
   /**
@@ -148,6 +149,11 @@ internal class FluidViewerCandidate(
    * suo nome: dice come è impacchettato il file, non cosa c'è dentro ([FluidViewerResolver.candidates]).
    */
   val envelope: Boolean = false,
+  /**
+   * R38 · E-136 · Vero se il tipo di famiglia l'hanno riconosciuto il nome (l'estensione) o il MIME, non solo i byte. Con
+   * `FluidViewerOptions.familiesFromBytes` falso un candidato di famiglia senza questo non entra.
+   */
+  val named: Boolean = true,
 ) {
   override fun toString(): String =
     "${family?.id ?: "serie"}:${familyType?.id ?: type.preset} forza $strength priorità $priority${if (envelope) " (involucro)" else ""}"
@@ -215,6 +221,8 @@ internal object FluidViewerResolver {
     fileName: String,
     header: ByteArray?,
     entries: Set<String>?,
+    /** R38 · E-136: falso, nessuna famiglia scelta solo dai byte (`FluidViewerOptions.familiesFromBytes`). */
+    fromBytes: Boolean = true,
   ): List<FluidViewerCandidate> {
     val builtin = FluidViewerType.builtin(mimeType, fileName, header)
     if (builtin.type.executable) return emptyList()
@@ -241,12 +249,15 @@ internal object FluidViewerResolver {
           clean == extension || clean.contains('.') && leaf.endsWith(".$clean")
         }
         if (named) strength = maxOf(strength, FluidViewerStrength.Extension)
-        if (mime != null && type.mimeTypes.any { mimeMatches(it, mime) }) strength = maxOf(strength, FluidViewerStrength.Mime)
+        val byMime = mime != null && type.mimeTypes.any { mimeMatches(it, mime) }
+        if (byMime) strength = maxOf(strength, FluidViewerStrength.Mime)
         if (strength == 0) continue
+        // R38 · E-136: la firma conferma un tipo nominato, non lo sceglie (`vacanze.jpg` che è uno ZIP non apre gli archivi).
+        if (!fromBytes && !named && !byMime) continue
         val kind = if (baseKind == FluidFileKind.Other) type.kind else baseKind
         val resolved = FluidViewerType(type.preset, kind, mime, null, family = family.id, label = type.label, familyType = type.id)
         val envelope = compressed && bytes == FluidViewerStrength.Bytes && !named
-        out += FluidViewerCandidate(resolved, strength, type.priority, family, type, envelope)
+        out += FluidViewerCandidate(resolved, strength, type.priority, family, type, envelope, named = named || byMime)
       }
     }
     // F8.61 (E-45 di Pampa Archive): la firma di una compressione dice come è impacchettato il file, non cosa c'è
@@ -405,8 +416,10 @@ internal suspend fun fluidOpenWithRegistry(
     }
     val needsHeader = start.preset == FluidViewerPreset.Unknown && start.mimeType == null
     val probe = FluidViewerProbe.read(source, families, always = needsHeader)
-    val candidates = FluidViewerResolver.candidates(families, source.mimeType, source.name, probe.header, probe.entries)
+    val candidates = FluidViewerResolver.candidates(families, source.mimeType, source.name, probe.header, probe.entries,
+      fromBytes = options.familiesFromBytes)
     val failures = FluidViewerFailures()
+
     val access = fluidBuiltinAccess(context, source, options, probe.header)
     val outcome = fluidOpenCandidates(
       candidates,

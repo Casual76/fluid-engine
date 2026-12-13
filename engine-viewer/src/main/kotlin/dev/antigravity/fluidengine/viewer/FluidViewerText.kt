@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Base64
@@ -67,6 +68,15 @@ interface FluidPdfTextSource : java.io.Closeable {
 interface FluidPdfTextProvider {
   /** Il testo di [uri] pagina per pagina; null se il file non si apre (anche con una password che manca). */
   suspend fun open(context: Context, uri: Uri, password: String? = null): FluidPdfTextSource?
+
+  /**
+   * R38 · E-128 di Pampa Archive · Il testo del PDF di [descriptor], **la stessa apertura** su cui l'app ha già controllato
+   * il file (il peso di un file di un'altra app), senza riaprirlo dall'indirizzo. Il descrittore resta di chi chiama: il
+   * fornitore ne prende un duplicato e chiude solo quello. Di serie `null` («non lo so leggere così»): un fornitore di prima
+   * della R38, anche compilato contro la R37, continua a funzionare così com'è, e [FluidViewerText.pdf] passa a «Leggi
+   * testo».
+   */
+  suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String? = null): FluidPdfTextSource? = null
 }
 
 /** Un estrattore di una famiglia: dice se prende un tipo ([accepts]) e ne estrae il testo dai byte. */
@@ -171,6 +181,56 @@ object FluidViewerText {
     if (sensitive) throw FluidViewerTextException(FluidViewerTextFailure.Sensitive)
     for (provider in providers) {
       val source = runCatching { provider.open(context, uri, password) }.getOrNull() ?: continue
+      try {
+        return pdf(if (ocr != null) FilledByOcr(source, ocr) else source, pages, maxChars, language = language)
+      } catch (e: FluidViewerTextException) {
+        if (e.failure != FluidViewerTextFailure.NoText) throw e
+      } finally {
+        runCatching { source.close() }
+      }
+    }
+    ocr ?: throw FluidViewerTextException(FluidViewerTextFailure.NoText)
+    return pdf(ocr, pages, maxChars, language = language)
+  }
+
+  /**
+   * R38 · E-128 di Pampa Archive · Come [pdf] con l'`Uri`, ma dal [descriptor] che l'app ha già aperto (e su cui ha
+   * controllato il peso): l'engine legge da lì e non riapre il file. Il descrittore resta dell'app, che lo chiude. Con
+   * [sensitive] si rifiuta prima di leggere un byte.
+   */
+  suspend fun pdf(
+    context: Context,
+    descriptor: ParcelFileDescriptor,
+    pages: IntRange? = null,
+    maxChars: Int,
+    sensitive: Boolean = false,
+    password: String? = null,
+    ocr: FluidPdfTextSource? = null,
+    providers: List<FluidPdfTextProvider> = pdfProviders,
+    language: String = "it",
+  ): FluidViewerTextResult = pdfFrom(pages, maxChars, sensitive, ocr, providers, language) { provider ->
+    provider.open(context, descriptor, password)
+  }
+
+  /** Il giro comune sui fornitori: il primo che apre dà il testo vero, le pagine vuote da «Leggi testo», poi solo [ocr]. */
+  private suspend fun pdfFrom(
+    pages: IntRange?,
+    maxChars: Int,
+    sensitive: Boolean,
+    ocr: FluidPdfTextSource?,
+    providers: List<FluidPdfTextProvider>,
+    language: String,
+    open: suspend (FluidPdfTextProvider) -> FluidPdfTextSource?,
+  ): FluidViewerTextResult {
+    if (sensitive) throw FluidViewerTextException(FluidViewerTextFailure.Sensitive)
+    for (provider in providers) {
+      val source = try {
+        open(provider)
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        null
+      } ?: continue
       try {
         return pdf(if (ocr != null) FilledByOcr(source, ocr) else source, pages, maxChars, language = language)
       } catch (e: FluidViewerTextException) {

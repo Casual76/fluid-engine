@@ -10,6 +10,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPolicy
+import dev.antigravity.fluidengine.ui.fluid.viewer.LocalFluidViewerPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -410,6 +413,16 @@ internal fun FluidGlassModalPortalEntry(
 ) {
   val host = LocalFluidGlassModalHostState.current ?: return
   val entry = rememberFluidGlassModalEntry()
+  // R38 · E-139 (revisione B1) · L'host compone il contenuto **dove sta lui** (di solito alla radice dell'app), coi suoi
+  // `CompositionLocal`: la regola del visore (`FluidViewerPolicy`, il sigillo e la stampa) data attorno a un visore si
+  // perdeva in ogni foglio che il visore o una famiglia apriva, e nel visore annidato di una voce d'archivio. La regola
+  // viaggia allora col modale: il contenuto e il piede la ricevono di nuovo, ovunque si compongano. Con la regola di
+  // serie niente cambia (stesso contenuto, nessun involucro).
+  val policy = LocalFluidViewerPolicy.current
+  val carried = if (policy == FluidViewerPolicy.Default) content
+    else remember(content, policy) { fluidCarryViewerPolicy(policy, content) }
+  val carriedFooter = if (footer == null || policy == FluidViewerPolicy.Default) footer
+    else remember(footer, policy) { fluidCarryViewerPolicy(policy, footer) }
 
   // Written after composition succeeds rather than during it. The lambda is rebuilt on every
   // recomposition of the feature, so whatever it captured is never more than one frame old — and
@@ -423,8 +436,9 @@ internal fun FluidGlassModalPortalEntry(
     entry.paneTitle = paneTitle
     entry.paneTint = paneTint
     entry.pageColor = pageColor
-    entry.footer = footer
-    entry.content = content
+    entry.footer = carriedFooter
+    entry.content = carried
+
     entry.pageSheet = pageSheet
     entry.immersive = immersive
     entry.outsideTouch = outsideTouch
@@ -651,3 +665,11 @@ fun Modifier.fluidExpandOrigin(
 
 /** Quanto ci mette la riga a togliersi di mezzo, e a tornare (solo dissolvenza legacy di `open`). */
 private const val FluidAnchorFadeMillis = 120
+
+/** R38 · E-139 · [content] con la regola del visore [policy], dovunque l'host lo componga. */
+private fun fluidCarryViewerPolicy(
+  policy: FluidViewerPolicy,
+  content: @Composable ColumnScope.() -> Unit,
+): @Composable ColumnScope.() -> Unit = {
+  CompositionLocalProvider(LocalFluidViewerPolicy provides policy) { content() }
+}

@@ -567,7 +567,7 @@ fun FluidFileBrowser(
       })
       if (recents != null && tab == TabRecents) {
         val folder = remember(recents, state) { state.folder(recents.source, null, currentStrings.recents) }
-        WithThumbnails(thumbnailsOf(folder)) {
+        WithThumbnails(thumbnailsOf(folder), { item -> originOf(folder, item)?.viewerOptions(item) }) {
           FolderPage(folder, state, namespace, currentStrings, onBack = currentBack, header = tabs,
             modifier = Modifier.testTag(FluidFileBrowserTags.Recents),
             onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
@@ -597,7 +597,7 @@ fun FluidFileBrowser(
           item { FluidEmptyState(currentStrings.failedTitle, currentStrings.failedDetail) }
         }
       } else {
-        WithThumbnails(thumbnailsOf(folder)) {
+        WithThumbnails(thumbnailsOf(folder), { item -> originOf(folder, item)?.viewerOptions(item) }) {
           FolderPage(folder, state, namespace, currentStrings, onBack = { nav.popBackStack() },
             onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
             share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
@@ -630,11 +630,18 @@ fun FluidFileBrowser(
   }
 }
 
-/** F8.89 (E-60): le tessere sotto chiedono le miniature a [source] (null: come sopra). */
+/**
+ * F8.89 (E-60): le tessere sotto chiedono le miniature a [source] (null: come sopra). R38 · E-136 (revisione B3): e le fanno
+ * con le opzioni del visore di ogni file ([options], `FluidFileSource.viewerOptions`): le famiglie ammesse e la scelta dai
+ * soli byte di una cartella sicura valgono anche per la sua griglia.
+ */
 @Composable
-private fun WithThumbnails(source: FluidThumbnailSource?, content: @Composable () -> Unit) {
-  CompositionLocalProvider(LocalFluidThumbnailSource provides source, content = content)
+private fun WithThumbnails(source: FluidThumbnailSource?, options: (FluidFileItem) -> FluidViewerOptions?, content: @Composable () -> Unit) {
+  CompositionLocalProvider(LocalFluidThumbnailSource provides source, LocalItemViewerOptions provides options, content = content)
 }
+
+/** R38 · E-136 · Le opzioni del visore di un elemento, per la sua tessera ([WithThumbnails]). */
+private val LocalItemViewerOptions = androidx.compose.runtime.staticCompositionLocalOf<(FluidFileItem) -> FluidViewerOptions?> { { null } }
 
 /** Il segmentato «Recenti | Sfoglia» della prima pagina (F8.18b), sotto il titolo grande. */
 @Composable
@@ -908,7 +915,8 @@ private fun ItemThumbnail(item: FluidFileItem, sizePx: Int, modifier: Modifier, 
   if (item.isFolder) {
     Box(modifier, contentAlignment = Alignment.Center) { FluidFileFolderGlyph(Modifier.fillMaxSize(0.82f)) }
   } else {
-    val thumbnail = rememberFluidFileThumbnail(item.viewerFile(), sizePx)
+    val thumbnail = rememberFluidFileThumbnail(item.viewerFile(), sizePx,
+      options = LocalItemViewerOptions.current(item) ?: FluidViewerOptions())
     Box(modifier, contentAlignment = Alignment.Center) {
       if (thumbnail != null) {
         FluidFileThumbnailImage(thumbnail, Modifier.fillMaxSize())

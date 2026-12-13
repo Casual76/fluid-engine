@@ -37,6 +37,53 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
   Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
   inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
+- R38 · E-136, E-139, E-137, E-138, E-125…E-128, E-140, E-141 — **I visori: la cartella sicura, il testo per l'app e il
+  foglio Informazioni nelle schede** (pacchetto 12, `r38/visori`). **BREAKING: no** (firme della R37 nel bytecode,
+  membri nuovi delle interfacce con l'implementazione di serie: `R38ViewerCompatTest`, `R38VisoriSignatureTest`).
+  - **E-136 (sicurezza) · Le famiglie di un visore.** `FluidViewerOptions(families = setOf(…))` ammette solo quelle famiglie
+    (apertura, miniature, file dentro i file); `familiesFromBytes = false` toglie la scelta dai soli byte: `vacanze.jpg`
+    che è uno ZIP non apre gli archivi, un `.txt` che è un EPUB non apre i dati; la firma conferma un tipo nominato. Di
+    serie come prima. «Apri con…» di Archive parte dal contesto della composizione, non da quello dell'applicazione.
+  - **E-139 · Il visore sigillato.** `FluidViewerPolicy(sealed = true)` con `FluidViewerPolicyProvider` (engine-ui): niente
+    «Copia»/«Condividi» della selezione, «Copia il testo», copia delle righe di Informazioni, collegamenti esterni, azioni
+    rapide e «Copia tutto» di «Leggi testo», «Aggiungi al calendario/ai contatti», appunti e collegamenti della famiglia dei
+    dati, selezione della pagina web (HTML, EPUB, mail). Il testo resta per TalkBack.
+  - **E-137 · «Stampa» spegnibile.** `FluidViewerPolicy(print = false)` vince sulla stampa del visore e su quella dell'app.
+  - **E-138 · «Leggi testo» per visore.** `FluidViewerOptions(extensions = false)` (per visore o per file);
+    `FluidLiveText.forget(file)` svuota i risultati di un file; nel visore sigillato «Leggi testo» resta senza azioni.
+  - **E-125 · Il testo riconosciuto per l'app.** `FluidViewerFiles.ocrText(index)`, per `FluidViewerText.pdf(…, ocr = …)`;
+    l'aggancio è `FluidViewerExtension.recognizedText` (membro di serie: `null`), che `engine-viewer-ocr` riempie.
+  - **E-126 · La pagina in vista.** `FluidPagesPreset(…, onPageChange)`, la prima volta e a ogni cambio; la firma di prima
+    resta nascosta.
+  - **E-127 · `encrypted` stabile.** `FluidPagePassword.encrypted` (di serie `locked`); il PDF lo dà vero anche dopo lo
+    sblocco e dopo una riapertura già sbloccata; `LiveTextRichPages` lo inoltra.
+  - **E-128 · Il PDF dal descrittore.** `FluidViewerText.pdf(context, descriptor, …)` e
+    `FluidPdfTextProvider.open(context, descriptor, password)` (membro di serie: `null`): la stessa apertura dell'app, da un
+    duplicato, senza copie private.
+  - **E-140 · Archivi e mail senza copie.** `FluidViewerOptions(innerFiles = false)`: elenco e corpo restano; voci,
+    anteprime delle righe, «Estrai tutto» e allegati no.
+  - **E-141 (R37.1) · Il foglio Informazioni nelle schede tenute vive.** Dentro `FluidTabPages` il foglio Informazioni di un
+    visore a pagina intera sta in un host del visore, nella sua pagina, fin dall'apertura: con la scheda nascosta (una
+    notifica che porta a un'altra scheda) non intercetta più tocchi, Indietro e TalkBack della scheda davanti, nemmeno
+    durante l'animazione di uscita, e al ritorno è com'era (aperto, alla sua altezza). **Per Pampa Archive: tenete il
+    rimedio** della R37.1 (`LocalFluidGlassModalHostState provides null` attorno al `FluidFileViewer` a pagina intera). Dalla
+    R38 il pannello Informazioni non ne ha più bisogno, ma gli altri fogli del visore (il foglio «Testo» di «Leggi testo»,
+    «Indice» del PDF e del Markdown, le miniature delle pagine, gli allegati della mail, il menu del nome, la condivisione)
+    restano nell'host dell'app e, con la scheda nascosta, intercettano ancora tocchi, Indietro e TalkBack. Il rimedio si
+    toglierà quando saranno confinati anche loro; la regola `FluidViewerPolicy` invece arriva già a tutti i modali (sotto).
+  - **E-139 (revisione) · La regola viaggia col modale.** L'host dei modali componeva i fogli con la regola di serie: il
+    sigillo e la stampa si perdevano nei fogli aperti dal visore e nel visore annidato di una voce d'archivio. Ora
+    `FluidGlassModalPortal` ridà `LocalFluidViewerPolicy` al contenuto e al piede di ogni modale dichiarato con una regola
+    diversa da quella di serie, ovunque l'host lo componga. Nel visore sigillato anche il Markdown (selezione, «Copia il
+    codice» e la sua azione di TalkBack), la WebView (menu della selezione e scorciatoie di copia, nella vista, e le regole
+    `user-select` della pagina tolte), la voce di un archivio e l'allegato della mail («Condividi» e «Apri con…»
+    dell'engine). E-137: con `print = false` neanche il foglio di condivisione del visore offre «Stampa». E-136: anche
+    `rememberFluidFileThumbnail` e `FluidFileThumbnails.prefetch` prendono le opzioni (le tessere dello sfoglia-file quelle
+    della loro sorgente). E-140: con `innerFiles = false`, senza l'`openWith` dell'app, «Apri con…» dell'archivio intero non
+    c'è (niente copia in chiaro in cache). Il testo resta esposto ai servizi di accessibilità (TalkBack lo legge e può
+    copiarne l'ultima frase letta): è una scelta dichiarata.
+  - `FluidViewerOptions` non è più una `data class`: costruttore, `copy` e `component1`…`component9` della R37 restano.
+    Schede `componenti/visori.md`, `moduli/viewer.md`, `moduli/viewer-famiglie.md`, `moduli/viewer-pdf.md`.
 - R38 · K-08 E1 — **La cassaforte prima del primo sblocco non perde più una sezione.** **Cambia da solo, in ogni app
   con `engine-vault`:** prima del primo sblocco dopo l'accensione (Direct Boot) la scheda di una sezione sembrava
   mancare, la sezione «nasceva» di nuovo togliendo e rifacendo la chiave del Keystore, e dopo lo sblocco i dati non si

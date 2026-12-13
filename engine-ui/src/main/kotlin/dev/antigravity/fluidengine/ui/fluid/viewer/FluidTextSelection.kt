@@ -147,12 +147,15 @@ fun FluidTextSelectionMenu(
   tags: FluidTextSelectionMenuTags = FluidTextSelectionMenuTags.Default,
 ) {
   val zoom = currentFluidViewerZoom()
+  // R38 · E-139: nel visore sigillato il menu ha solo «Seleziona tutto»: niente «Copia» e «Condividi». Letto qui, dove il
+  // menu è chiesto: il livello dello schermo lo compone altrove.
+  val sealed = currentFluidViewerSealed()
   // Il nodo del riquadro (grande quanto lui): da qui il livello dello schermo sa dove sta la selezione, zoom compreso.
   val anchor = remember { SelectionAnchor() }
   Box(Modifier.fillMaxSize().onPlaced { anchor.coordinates = it })
   val hosted = FluidViewerPageLayer {
     ScreenSelectionMenu(anchor, selected, zoom, tracking) {
-      SelectionMenuRow(copy, selectAll, share, onCopy, onSelectAll, onShare, tags)
+      SelectionMenuRow(copy, selectAll, share, onCopy, onSelectAll, onShare, tags, sealed)
     }
   }
   if (hosted) return
@@ -168,7 +171,7 @@ fun FluidTextSelectionMenu(
       val s = 1f / ((zoom?.scale ?: 1f) * contentScale())
       scaleX = s; scaleY = s
     }) {
-      SelectionMenuRow(copy, selectAll, share, onCopy, onSelectAll, onShare, tags)
+      SelectionMenuRow(copy, selectAll, share, onCopy, onSelectAll, onShare, tags, sealed)
     }
   }) { measurables, constraints ->
     val menu = measurables.first().measure(Constraints())
@@ -224,11 +227,12 @@ private fun SelectionMenuRow(
   onSelectAll: () -> Unit,
   onShare: () -> Unit,
   tags: FluidTextSelectionMenuTags,
+  sealed: Boolean = false,
 ) {
   Row(Modifier.fluidGlass(shape = FluidCapsuleShape).padding(horizontal = 4.dp).testTag(tags.menu)) {
-    MenuItem(copy, tags.copy, onCopy)
+    if (!sealed) MenuItem(copy, tags.copy, onCopy)
     MenuItem(selectAll, tags.selectAll, onSelectAll)
-    MenuItem(share, tags.share, onShare)
+    if (!sealed) MenuItem(share, tags.share, onShare)
   }
 }
 

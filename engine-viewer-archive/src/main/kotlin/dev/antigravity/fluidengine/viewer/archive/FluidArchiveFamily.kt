@@ -326,7 +326,8 @@ fun FluidViewerDocument.fluidArchiveViewerInfo(): FluidViewerInfo? {
       FluidViewerInfoSection(title, rows.map { FluidViewerInfoRow(it.label, it.value) })
     },
     actions = buildList {
-      add(FluidViewerInfoAction(strings.openWith, session::requestOpenOriginal))
+      if (session.canOpenOriginal) add(FluidViewerInfoAction(strings.openWith, session::requestOpenOriginal))
+
       session.request.share?.let { add(FluidViewerInfoAction(strings.share, it)) }
       if (session.canExport) add(FluidViewerInfoAction(strings.extractAll, session::requestExport))
     },

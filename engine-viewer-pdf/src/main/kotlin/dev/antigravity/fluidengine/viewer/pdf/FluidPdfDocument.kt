@@ -86,6 +86,15 @@ class FluidPdfDocument private constructor(
   override val countFinal: Boolean get() = !lockedState
   override val locked: Boolean get() = lockedState
 
+  /** R38 · E-127: chiuso dalla password quando si è aperto (prima di ogni sblocco). */
+  private val lockedAtOpen = initial !is PdfSession.Opened.Ok
+
+  /**
+   * R38 · E-127 di Pampa Archive · Il PDF è cifrato, stabile: vero se si è aperto chiuso dalla password (anche dopo lo
+   * sblocco) o se le proprietà dicono che ha una password (riaperto già con quella giusta, dopo una ricreazione).
+   */
+  override val encrypted: Boolean get() = fluidPdfEncrypted(lockedAtOpen, properties)
+
   private val cacheLock = Mutex()
   private val texts = object : LinkedHashMap<Int, FluidPageTextLayout>(16, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, FluidPageTextLayout>?) = size > TextCachePages
@@ -322,3 +331,7 @@ internal fun pdfDetails(properties: FluidPdfProperties?, locked: Boolean, string
     }, strings.sectionSecurity))
   }
 }
+
+/** R38 · E-127 · Cifrato: aperto chiuso dalla password, o con la password nelle proprietà. Pura. */
+internal fun fluidPdfEncrypted(lockedAtOpen: Boolean, properties: FluidPdfProperties?): Boolean =
+  lockedAtOpen || properties?.passwordProtected == true

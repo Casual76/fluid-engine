@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer.pdf
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageTextLayout
 import dev.antigravity.fluidengine.viewer.FluidPdfTextProvider
 import dev.antigravity.fluidengine.viewer.FluidPdfTextSource
@@ -37,6 +38,25 @@ class FluidPdfAriaText : FluidPdfTextProvider {
     } catch (e: Exception) {
       null
     }
+    return pagesOf(opened)
+  }
+
+  /**
+   * R38 · E-128 di Pampa Archive · Il testo dal descrittore che l'app ha già aperto: il documento si apre da un suo
+   * **duplicato** (`dup()`), che si chiude col documento; quello dell'app resta aperto e suo.
+   */
+  override suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String?): FluidPdfTextSource? {
+    val opened: Document? = try {
+      descriptorOpener(context, descriptor, password)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
+    return pagesOf(opened)
+  }
+
+  private fun pagesOf(opened: Document?): FluidPdfTextSource? {
     val document = opened ?: return null
     if (document.locked) {
       document.close()
@@ -89,5 +109,33 @@ class FluidPdfAriaText : FluidPdfTextProvider {
 
     /** Il fornitore di serie, per le prove. */
     internal val Default: suspend (Context, Uri, String?) -> Document? = opener
+
+    /**
+     * R38 · E-128 · Chi apre il PDF da un descrittore: di serie [FluidPdfDocument] su un duplicato (il documento lo chiude,
+     * anche se l'apertura fallisce), mai una copia privata (`maxCopyBytes` 0: il descrittore di un'altra app non finisce in
+     * chiaro nella cache). Le prove sul PC lo cambiano, come [opener].
+     */
+    @Volatile
+    internal var descriptorOpener: suspend (Context, ParcelFileDescriptor, String?) -> Document? = opener@{ context, descriptor, password ->
+      if (!FluidPdfIsolation.engineAvailable) return@opener null
+      // Revisione M1: `dup()` è una chiamata di sistema breve, senza cambiare filo (un annullamento all'uscita di
+      // `withContext` lo perdeva aperto); se l'apertura non arriva al documento, anche annullata, il duplicato si chiude.
+      val copy = descriptor.dup()
+      val pdf = try {
+        FluidPdfDocument.open(context, copy, password, maxCopyBytes = 0)
+      } catch (t: Throwable) {
+        runCatching { copy.close() }
+        throw t
+      }
+      object : Document {
+        override val count: Int get() = pdf.count
+        override val locked: Boolean get() = pdf.locked
+        override suspend fun pageText(index: Int): FluidPageTextLayout = pdf.pageText(index)
+        override fun close() = pdf.close()
+      }
+    }
+
+    /** Quello di serie, per le prove. */
+    internal val DefaultDescriptor: suspend (Context, ParcelFileDescriptor, String?) -> Document? = descriptorOpener
   }
 }

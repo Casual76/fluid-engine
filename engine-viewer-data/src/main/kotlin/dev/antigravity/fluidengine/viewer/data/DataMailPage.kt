@@ -95,8 +95,16 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
   /** R5 · Per ogni allegato aperto: la sua cartella in cache e il file da condividere, col nome dell'allegato. */
   private val attachments = HashMap<FluidViewerDocument, Pair<File, FluidShareItem>>()
 
-  /** Apre l'allegato [part] col risolutore: il suo preset, o lo sconosciuto con «Apri con…» se l'app lo dà. */
-  suspend fun open(part: MimePart, index: Int): FluidViewerDocument = withContext(Dispatchers.IO) {
+  /** R38 · E-140 · Gli allegati si aprono (`FluidViewerOptions.innerFiles`, di serie vero). */
+  val innerFiles: Boolean get() = request.options.innerFiles
+
+  /**
+   * Apre l'allegato [part] col risolutore: il suo preset, o lo sconosciuto con «Apri con…» se l'app lo dà. R38 · E-139
+   * (revisione C3): [sealed], il visore sigillato: niente «Apri con…» (né la copia d'uscita che lo prepara).
+   */
+  suspend fun open(part: MimePart, index: Int, sealed: Boolean = false): FluidViewerDocument = withContext(Dispatchers.IO) {
+    // R38 · E-140: un allegato non si apre (né si copia in cache) quando i file dentro i file non escono.
+    check(innerFiles) { "allegati spenti (innerFiles)" }
     val words = DataWords.of(settings, request.context.resources.configuration.locales[0])
     val name = attachmentName(part, index, words)
     val dir = File(request.context.cacheDir, "fluid-viewer-data").apply { mkdirs() }
@@ -106,7 +114,7 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
     val folder = File(dir, "allegato-" + UUID.randomUUID().toString().take(12)).apply { mkdirs() }
     val file = File(folder, dataPreviewFileName(name, words.strings.page.fallbackFileName))
     file.writeBytes(part.body)
-    val openFile = settings.openFile
+    val openFile = settings.openFile?.takeUnless { sealed }
     val openWith: (() -> Unit)? = if (openFile == null) null else ({
       val copy = File(dir, "uscita-${System.nanoTime()}-" + name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(60))
       copy.writeBytes(part.body)
@@ -180,6 +188,8 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
   var attachmentsOpen by rememberSaveable { mutableStateOf(false) }
   val state = rememberFluidWebContentState()
   val open = rememberDataLinkOpener(settings)
+  val sealedViewer = dataSealed()
+
   val dark = dataDark()
   val current = nested
   val releaseNested: (FluidViewerDocument, Boolean) -> Unit = { document, rebuild ->
@@ -198,7 +208,8 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
       // R5: la chiave è l'allegato, non il documento (che dopo la ricreazione è un altro): così lo stato del foglio (il
       // foglio di condivisione aperto, il pannello info) si ritrova. In alto a destra condividi, col file dell'allegato.
       androidx.compose.runtime.key(nestedIndex ?: current) {
-        val share = remember(current) { model.shareItem(current) }
+        // R38 · E-139 (revisione C3): nel visore sigillato l'allegato non ha «Condividi» dell'engine.
+        val share = remember(current, sealedViewer) { model.shareItem(current)?.takeUnless { sealedViewer } }
         FluidViewerInfoProvider(info = { FluidViewerInfo(current.file.info) }) {
           FluidFileViewer(count = 1, initial = 0, content = { current.content },
             fileActions = { FluidViewerFileActions(shareItem = share) },
@@ -213,11 +224,13 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
   }
   // Un allegato si apre col risolutore, col suo preset, dentro questa pagina: dalla riga del messaggio o dal foglio. Si
   // sceglie l'allegato, e lo apre l'effetto qui sotto: la stessa strada del ritorno dopo una ricreazione (R5).
-  val openAttachment: (MimePart, Int) -> Unit = { _, i -> nestedIndex = i }
-  val wanted = nestedIndex
+  // R38 · E-140: con `FluidViewerOptions.innerFiles` falso gli allegati restano nell'elenco ma non si aprono (nessuna
+  // copia in cache).
+  val openAttachment: (MimePart, Int) -> Unit = { _, i -> if (model.innerFiles) nestedIndex = i }
+  val wanted = nestedIndex?.takeIf { model.innerFiles }
   if (wanted != null && current == null) LaunchedEffect(wanted, model) {
     val part = mail.attachments.getOrNull(wanted)
-    if (part == null) nestedIndex = null else nested = model.open(part, wanted)
+    if (part == null) nestedIndex = null else nested = model.open(part, wanted, sealedViewer)
   }
   DataInner(
     scope,
@@ -287,7 +300,8 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
         val themed = remember(body, dark, scheme) { body?.let { DataWeb.forTheme(it, dark, scheme.surface, scheme.onSurface, scheme.primary) } }
         when {
           themed != null -> FluidWebContent(
-            html = themed.first,
+            // R38 · E-139: sigillato, il corpo non si seleziona e i collegamenti non portano fuori.
+            html = if (dataSealed()) DataWeb.sealed(themed.first) else themed.first,
             onLinkClick = { open(it.url) },
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             state = state,
@@ -306,7 +320,7 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
       if (mail.attachments.isNotEmpty()) item(key = "attachments") {
         Column(Modifier.fillMaxWidth().padding(horizontal = FluidScreenDefaults.HorizontalPadding, vertical = 12.dp)) {
           DataSectionTitle(strings.attachments, locale = words.locale)
-          MailAttachments(mail, words, openAttachment)
+          MailAttachments(mail, words, model.innerFiles, openAttachment)
         }
       }
     }
@@ -323,7 +337,7 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
       )
       Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FluidScreenDefaults.HorizontalPadding)) {
-        MailAttachments(mail, words) { part, i ->
+        MailAttachments(mail, words, model.innerFiles) { part, i ->
           attachmentsOpen = false
           openAttachment(part, i)
         }
@@ -334,7 +348,7 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
 
 /** Gli allegati come righe di un gruppo: il nome, la misura e il tipo, l'icona del tipo; un tocco apre l'allegato. */
 @Composable
-private fun MailAttachments(mail: DataMail, words: DataWords, onOpen: (MimePart, Int) -> Unit) {
+private fun MailAttachments(mail: DataMail, words: DataWords, innerFiles: Boolean, onOpen: (MimePart, Int) -> Unit) {
   FluidListGroup {
     mail.attachments.forEachIndexed { i, part ->
       val name = DataMailModel.attachmentName(part, i, words)
@@ -342,7 +356,7 @@ private fun MailAttachments(mail: DataMail, words: DataWords, onOpen: (MimePart,
         title = name,
         subtitle = "${words.size(part.body.size.toLong())} · ${part.type}",
         leading = { FluidIcon(iconFor(name, part.type), contentDescription = null) },
-        onClick = { onOpen(part, i) },
+        onClick = if (innerFiles) ({ onOpen(part, i) }) else null,
       )
       if (i < mail.attachments.lastIndex) FluidListDivider()
     }
@@ -357,7 +371,7 @@ private fun MailAttachments(mail: DataMail, words: DataWords, onOpen: (MimePart,
 private fun MailHeaders(headers: MimeHeaders) {
   val scheme = MaterialTheme.colorScheme
   val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-  SelectionContainer {
+  DataSelectable {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DataProfile.MailHeaderGap)) {
       headers.list.forEach { (name, value) ->
         Text(
@@ -383,7 +397,7 @@ private fun MailLine(label: String, value: String) {
 
 @Composable
 private fun MailText(text: String) {
-  SelectionContainer {
+  DataSelectable {
     Text(text.trimEnd(), Modifier.fillMaxWidth().padding(horizontal = FluidScreenDefaults.HorizontalPadding, vertical = 12.dp),
       style = MaterialTheme.typography.bodyLarge)
   }

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerSealed
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidDetectedText
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainer
@@ -101,7 +102,10 @@ fun FluidLiveTextControls(
 @Composable
 private fun LiveTextRow(state: FluidLiveTextState, strings: FluidLiveTextStrings, modifier: Modifier) {
   // L'azione rapida di Testo attivo (WWDC22 10026): il primo numero, mail o link trovato, da toccare.
-  val quick = if (state.active) androidx.compose.runtime.remember(state.text) { state.text?.let(::quickAction) } else null
+  // R38 · E-139/E-138: nel visore sigillato (la cartella sicura) «Leggi testo» resta, ma senza azioni (chiama, mappa,
+  // link, mail) e senza «Copia tutto».
+  val sealed = currentFluidViewerSealed()
+  val quick = if (state.active && !sealed) androidx.compose.runtime.remember(state.text) { state.text?.let(::quickAction) } else null
   val probeBackdrop = rememberEmptyGlassBackdrop()
   SubcomposeLayout(modifier) { constraints ->
     val gap = LiveTextRowGap.roundToPx()
@@ -123,7 +127,7 @@ private fun LiveTextRow(state: FluidLiveTextState, strings: FluidLiveTextStrings
       val copyWidth = probes.getOrNull(1)?.width ?: 0
       if (used.toLong() + gap + textWidth <= max) { withText = true; used += gap + textWidth }
       val room = if (quick != null) gap + QuickRoom.roundToPx() else 0
-      if (used.toLong() + gap + copyWidth + room <= max) { withCopy = true; used += gap + copyWidth }
+      if (!sealed && used.toLong() + gap + copyWidth + room <= max) { withCopy = true; used += gap + copyWidth }
     }
     val remaining = if (quick == null) 0 else (max.toLong() - used - gap).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val withQuick = quick != null && remaining >= QuickMinWidth.roundToPx()
@@ -255,6 +259,9 @@ private val QuickMinWidth = 80.dp
 private fun LiveTextSheet(state: FluidLiveTextState, strings: FluidLiveTextStrings) {
   val text = state.text ?: return
   val context = LocalContext.current
+  // R38 · E-139: letto qui, fuori dal foglio (che compone l'host dei modali): sigillato, niente «Copia tutto» e i dati
+  // delle righe non si toccano.
+  val sealed = currentFluidViewerSealed()
   FluidGlassSheet(visible = state.sheet, onDismissRequest = { state.sheet = false },
     detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large), paneTitle = strings.sheetTitle) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag(FluidLiveTextTags.Sheet),
@@ -262,7 +269,7 @@ private fun LiveTextSheet(state: FluidLiveTextState, strings: FluidLiveTextStrin
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(strings.sheetTitle, Modifier.weight(1f).semantics { heading() },
           style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-        FluidGlassButton(strings.copyAll, { copy(context, text.text) })
+        if (!sealed) FluidGlassButton(strings.copyAll, { copy(context, text.text) })
       }
       val matches = state.matches
       FluidSearchField(
@@ -289,7 +296,8 @@ private fun LiveTextSheet(state: FluidLiveTextState, strings: FluidLiveTextStrin
               state.sheet = false
             }, role = Role.Button)
             .padding(horizontal = 10.dp, vertical = 8.dp)) {
-            FluidDetectedText(line.text, style = MaterialTheme.typography.bodyLarge)
+            if (sealed) Text(line.text, style = MaterialTheme.typography.bodyLarge)
+            else FluidDetectedText(line.text, style = MaterialTheme.typography.bodyLarge)
           }
         }
       }

@@ -11,7 +11,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 191 |
 | [Barre di navigazione e di azione](barre.md) | 27 | 413 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 65 | 606 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 613 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
@@ -39,7 +39,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |
 | [engine-security](security.md) | 7 | 80 |
-| [engine-viewer](viewer.md) | 65 | 500 |
+| [engine-viewer](viewer.md) | 65 | 523 |
 | [engine-sync](sync.md) | 13 | 164 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |

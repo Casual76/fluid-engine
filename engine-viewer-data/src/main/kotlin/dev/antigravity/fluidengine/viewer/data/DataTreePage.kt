@@ -203,7 +203,9 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
   val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 18.sp)
   val small = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
   val clipboard = LocalClipboardManager.current
+  val sealed = dataSealed()
   val ndjson = model.format == DataTreeFormat.Ndjson
+
   LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())) {
     tree.error?.let { error ->
       item(key = "error") {
@@ -237,8 +239,9 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
                 enabled = true,
                 role = if (container) Role.Button else null,
                 onClickLabel = if (container) (if (open) page.close else page.open) else null,
-                onLongClickLabel = page.copyValue,
-                onLongClick = { clipboard.setText(AnnotatedString(copyText(node, words))) },
+                // R38 · E-139: nel visore sigillato il valore non si copia.
+                onLongClickLabel = if (sealed) null else page.copyValue,
+                onLongClick = if (sealed) null else ({ clipboard.setText(AnnotatedString(copyText(node, words))) }),
                 onClick = { if (container) { if (open) expanded.remove(node.id) else expanded[node.id] = true } },
               )
               .semantics {

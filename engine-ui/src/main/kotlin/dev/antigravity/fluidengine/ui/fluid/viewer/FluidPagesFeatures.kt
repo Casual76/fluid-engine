@@ -245,13 +245,15 @@ internal fun ViewerPageLinks(
   onGoTo: (page: Int, top: Float?) -> Unit,
 ) {
   val uri = LocalUriHandler.current
+  // R38 · E-139: nel visore sigillato un collegamento esterno non si apre (e non c'è): restano quelli fra le pagine.
+  val sealed = currentFluidViewerSealed()
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val density = LocalDensity.current
     val width = constraints.maxWidth.toFloat()
     val height = constraints.maxHeight.toFloat()
     for (link in links) {
       val page = link.page?.takeIf { it in 0 until count }
-      val external = link.uri?.takeIf { page == null && link.isSafeExternal }
+      val external = link.uri?.takeIf { page == null && link.isSafeExternal && !sealed }
       if (page == null && external == null) continue
       val b = link.bounds
       val left = (b.left.coerceIn(0f, 1f) * width).roundToInt()
@@ -333,6 +335,7 @@ internal fun ViewerPageTextLayer(
 ) {
   val clipboard = LocalClipboardManager.current
   val context = LocalContext.current
+  val sealed = currentFluidViewerSealed()
   val mine = selection.page == index
   val highlight = MaterialTheme.colorScheme.primary
   val tracking: (() -> Unit)? = remember(viewport) { viewport?.let { v -> { v.track() } } }
@@ -345,7 +348,8 @@ internal fun ViewerPageTextLayer(
         .semantics {
           if (!layout.isBlank) {
             text = AnnotatedString(layout.textOf(layout.text.indices))
-            customActions = listOf(CustomAccessibilityAction(strings.copyPageText) {
+            // R38 · E-139: il testo resta per TalkBack; nel visore sigillato senza «Copia il testo della pagina».
+            if (!sealed) customActions = listOf(CustomAccessibilityAction(strings.copyPageText) {
               clipboard.setText(AnnotatedString(layout.textOf(layout.text.indices))); true
             })
           }

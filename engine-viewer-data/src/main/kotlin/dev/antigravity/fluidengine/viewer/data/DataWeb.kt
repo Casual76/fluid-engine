@@ -294,6 +294,34 @@ internal object DataWeb {
   /** Il foglio minimo di una mail: le immagini e le tabelle dentro lo schermo, nient'altro (i colori sono del mittente). */
   const val MailCss = "body { margin: 0; overflow-wrap: break-word; } img { max-width: 100%; height: auto; } pre { white-space: pre-wrap; }"
 
+  /**
+   * R38 · E-139 di Pampa Archive · Il foglio del visore sigillato (`FluidViewerPolicy.sealed`): niente selezione, quindi
+   * niente «Copia» né menu del testo della WebView, niente anteprima del collegamento con la presa lunga, niente testo
+   * trascinato. È la seconda difesa: la prima è nella vista (`ClosedWebView.sealed` di engine-ui rifiuta il menu della
+   * selezione e le scorciatoie di copia), e [sealed] toglie dalla pagina le regole che la riaccenderebbero. Le destinazioni
+   * dei collegamenti le ferma la pagina (che non apre niente).
+   */
+  const val SealedCss: String = "html,body,*,*::before,*::after{-webkit-user-select:none!important;user-select:none!important;" +
+    "-webkit-touch-callout:none!important;-webkit-user-drag:none!important}"
+
+  /** R38 · E-139 · Le dichiarazioni del documento che riaccendono la selezione o il trascinamento del testo. */
+  private val SelectionDeclaration = Regex("""(?i)(-(webkit|moz|ms)-)?(user-select|user-drag|touch-callout)\s*:\s*[^;"'}]*;?""")
+  private val StyleBlock = Regex("""(?is)(<style\b[^>]*>)(.*?)(</style\s*>)""")
+  private val StyleAttribute = Regex("""(?i)(\sstyle\s*=\s*)("[^"]*"|'[^']*')""")
+
+  /**
+   * R38 · E-139 (revisione C2) · [html] per il visore sigillato: le dichiarazioni `user-select`, `user-drag` e
+   * `touch-callout` del documento tolte dai suoi fogli `<style>` e dagli attributi `style` (anche con `!important`, anche
+   * più specifiche), poi il foglio sigillato in testa e in coda. Il testo del documento non si tocca.
+   */
+  fun sealed(html: String): String {
+    val withoutStyles = StyleBlock.replace(html) { m ->
+      m.groupValues[1] + SelectionDeclaration.replace(m.groupValues[2], "") + m.groupValues[3]
+    }
+    val clean = StyleAttribute.replace(withoutStyles) { m -> m.groupValues[1] + SelectionDeclaration.replace(m.groupValues[2], "") }
+    return inject(clean, SealedCss) + "<style>$SealedCss</style>"
+  }
+
   /** [css], il `color-scheme` e (con [viewport]) la larghezza dello schermo in testa al documento, dentro `<head>` se c'è. */
   fun inject(html: String, css: String, colorScheme: String? = null, viewport: Boolean = false): String {
     val block = buildString {

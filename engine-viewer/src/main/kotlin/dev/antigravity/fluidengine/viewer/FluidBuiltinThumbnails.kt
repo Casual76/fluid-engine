@@ -55,10 +55,13 @@ internal suspend fun fluidThumbnailOf(
   // Un eseguibile non arriva mai a una famiglia e non si apre: di un APK si legge solo l'icona, come fa il preset
   // sconosciuto per il suo avviso.
   if (start.executable) return if (fluidIsApk(source)) thumbnailSafely { apkThumbnail(app, source, size, options) } else null
-  val families = FluidViewerRegistry.families
+  // R38 · E-136: le miniature seguono le famiglie ammesse dell'apertura, e la stessa regola sui byte.
+  val families = fluidFamiliesFor(options)
   val needsHeader = start.preset == FluidViewerPreset.Unknown && start.mimeType == null
   val probe = FluidViewerProbe.read(source, families, always = needsHeader)
-  val candidates = FluidViewerResolver.candidates(families, source.mimeType, source.name, probe.header, probe.entries)
+  val candidates = FluidViewerResolver.candidates(families, source.mimeType, source.name, probe.header, probe.entries,
+    fromBytes = options.familiesFromBytes)
+
   for (candidate in candidates) {
     val made = thumbnailSafely {
       val family = candidate.family

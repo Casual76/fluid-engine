@@ -660,6 +660,21 @@ Il tasto «i» c'è in ogni pagina, e il dito che tira su dal contenuto fa lo st
 - **Medium**, al 52% (i detent di F5B.2), sta sopra il contenuto **senza scurirlo** (`undimmedUpTo = Medium`): i documenti stanno fermi, la foto sale nello spazio libero come in Foto.
 - **Large**, sotto la barra di stato con 6 dp di margine, mostra tutto, e la pagina sotto si scurisce.
 - Da **840 dp** di larghezza è il pannello laterale, con lo stesso contenuto.
+- **Nelle schede tenute vive** (R38, E-141 di Pampa Archive, R37.1): dentro una scheda di `FluidTabPages` il foglio
+  Informazioni (sotto 840 dp) sta in un **host dei modali del visore**, disegnato dentro la sua pagina, fin
+  dall'apertura. Prima si registrava nell'host dell'app (alla radice, fuori dalle schede): quando la scheda del visore si
+  nascondeva (una notifica che porta a un'altra scheda) restava disegnato e attivo sopra la scheda davanti, ne prendeva i
+  tocchi, si mostrava a TalkBack e prendeva Indietro. Ora si nasconde con la scheda (non posato, senza tocchi né
+  semantica), esce con lei nell'animazione e torna com'era, aperto e alla sua altezza, senza una seconda apertura; il
+  primo Indietro lo chiude e il file resta aperto. Gli altri modali del visore (il menu del nome, il foglio di
+  condivisione, i fogli dei preset) restano nell'host di prima. Fuori da `FluidTabPages`, e nel visore presentato in un
+  foglio (che ha già il suo host), come prima. **Il rimedio di Pampa Archive per la R37.1**
+  (`LocalFluidGlassModalHostState provides null` attorno al `FluidFileViewer` a pagina intera) **va tenuto**: il pannello
+  Informazioni non ne ha più bisogno, ma gli altri fogli del visore (il foglio «Testo» di «Leggi testo», «Indice», le
+  miniature delle pagine, gli allegati della mail, il menu del nome, la condivisione) stanno ancora nell'host dell'app e,
+  con la scheda nascosta, ne prendono i tocchi, Indietro e TalkBack. Si toglierà quando saranno confinati anche loro.
+- **Il visore sigillato** (R38, E-139): con `FluidViewerPolicy(sealed = true)` le righe non si copiano (né la presa lunga
+  né l'azione di TalkBack).
 - **Fuori dal visore** (F8.43, richiesta E-26 di Pampa Archive): `FluidFileInfoSheet(info, onDismissRequest, strings, extra)` è lo stesso pannello in un foglio che sale a Medium e si tira a Large, da una pagina qualunque (Sfoglia, Recenti, i risultati di una ricerca). `info` null chiude il foglio, che scende con le ultime informazioni. A differenza del visore la pagina sotto **si scurisce subito** (niente `undimmedUpTo`): fuori dal visore non c'è un file da continuare a guardare. Vuole l'host dei modali, come ogni foglio. Le informazioni di un elemento di `engine-files`: `fluidFileItemInfo(item, where)`.
 - **Una sezione «File» sola** (F8.96, richiesta E-66 di Pampa Archive). Il pannello mette di suo la sezione «File» in fondo (nome, tipo MIME, dimensione). Se fra le `sections` dell'app ce n'è una con `describesFile = true` (quella di `fluidFileItemInfo`), le sue righe vanno lì: il nome in cima, il MIME e la dimensione solo se la sezione non ha già una riga con la stessa etichetta («Tipo» col nome del tipo vince sul MIME). Per una cartella la sezione di `fluidFileItemInfo` si chiama «Cartella» («Folder»). Prima il foglio aveva due «FILE», col tipo e la dimensione ripetuti. Un'app che non segna la sua sezione vede il pannello di sempre.
 - **Com'è fatto**, uguale per ogni tipo: la testa (miniatura, nome, «tipo · dimensione», ✕); una riga di fatti in capsule che scorre di lato; le sezioni in gruppi (**una pressione lunga su una riga copia il valore**: `FluidViewerInfoRow.copyValue`, il valore originale quando quello mostrato è tradotto); in fondo le azioni («Apri con…», «Condividi», «Estrai tutto» per gli archivi). Titolo e sottotitolo stanno sul vetro con il suo inchiostro adattivo e seguono il velo del pannello mentre sale. La prima capsula usa l'accento con contrasto calibrato. TalkBack legge testa, fatti e sezioni in ordine.
@@ -846,7 +861,48 @@ una sorgente dell'app o un'altra famiglia può dare le stesse.
   posto di «Nessuna anteprima per questo tipo di file». La mette il registro quando una famiglia ferma il giro
   (`FluidViewerException.notice`, scheda [`../moduli/viewer.md`](../moduli/viewer.md)).
 - **Una sorgente avvolta** (una cache, «Leggi testo») deve ripetere le capacità, o spariscono: `engine-viewer-ocr` lo fa
-  (`LiveTextRichPages`).
+  (`LiveTextRichPages`), anche per `encrypted` (R38).
+- **`FluidPagePassword.encrypted`** (R38, E-127 di Pampa Archive): il documento è chiuso da una password, **stabile**:
+  resta vero dopo lo sblocco (`locked` torna falso) e dopo una riapertura già con la password giusta. Il PDF di
+  `engine-viewer-pdf` lo dà così; di serie (un membro dell'interfaccia con l'implementazione) vale `locked`, quindi una
+  sorgente di prima della R38 continua a funzionare com'è.
+- **La pagina in vista** (R38, E-126): `FluidPagesPreset(…, onPageChange = { pagina -> … })` la dice all'app (da 0) la prima
+  volta e a ogni cambio, anche mentre si scorre: la stessa del contatore. `FluidFileViewer(onPageChange)` resta l'indice
+  del **file**. Si passa dal `renderContent` del visore.
+
+### La regola del visore: sigillo e stampa (R38, E-137 ed E-139 di Pampa Archive)
+
+`FluidViewerPolicy(sealed, print)`, data con `FluidViewerPolicyProvider(policy) { FluidFileViewer(…) }` (o con
+`LocalFluidViewerPolicy`), vale per quel visore e per tutto ciò che compone (preset, pagine delle famiglie, «Leggi
+testo»): due visori nella stessa app hanno ognuno la sua.
+
+- **`print = false`** (E-137): niente «Stampa» nel menu del nome, né quella che il visore aggiunge a un documento a pagine
+  né quella dell'app (`FluidViewerFileActions.print`) né quella del pannello di prima. La regola vince. Prima l'unico modo
+  era non dare il nome del file.
+- **`sealed = true`** (E-139): niente esce **dal contenuto**. I menu della selezione (testo vero dei PDF, «Leggi testo»)
+  hanno solo «Seleziona tutto»; non c'è «Copia il testo» (testo, PDF, Markdown), né «Copia il testo della pagina» per
+  TalkBack (il testo resta letto); le righe del pannello Informazioni non si copiano; i collegamenti esterni di un PDF non
+  ci sono (quelli fra le pagine sì); «Leggi testo» resta, senza azioni rapide (chiama, mappa, link, mail) né «Copia tutto»
+  né dati toccabili nel foglio «Testo»; nella famiglia dei dati niente «Aggiungi al calendario», «Aggiungi ai contatti»,
+  copie negli appunti (eventi, contatti, valori, campi), collegamenti che portano fuori, e la pagina web (HTML, EPUB, mail)
+  non si seleziona. Si legge, si cerca, si scorre e si ingrandisce come sempre.
+- **La regola viaggia coi modali** (revisione B1): l'host dei modali compone i fogli dove sta lui (di solito alla radice
+  dell'app), e la regola data attorno al visore non arriverebbe. `FluidGlassModalPortal` la ridà al contenuto e al piede
+  di ogni modale dichiarato con una regola diversa da quella di serie: i fogli dei preset e delle famiglie, il visore
+  annidato di una voce d'archivio o di un allegato, il foglio di condivisione. Nel visore sigillato la voce d'archivio e
+  l'allegato della mail non hanno «Condividi» né «Apri con…» dell'engine; con `print = false` il foglio di condivisione
+  del visore non ha «Stampa».
+- Nel sigillo anche `FluidMarkdown` (non si seleziona, il blocco di codice non ha «Copia» né l'azione di TalkBack «Copia il
+  codice») e `FluidWebContent` (la vista rifiuta il menu della selezione e le scorciatoie di copia, qualunque sia il CSS
+  della pagina), anche fuori dalla famiglia dei dati, purché dentro il visore.
+- **TalkBack** legge il testo anche nel visore sigillato (scelta dichiarata: chi non vede deve poter leggere il file). Un
+  servizio di accessibilità riceve quindi il testo, e TalkBack sa copiare negli appunti l'ultima frase letta: il sigillo
+  non copre questi due casi.
+- Le voci del menu del file che l'app dà (Condividi, Apri con…, Copia) restano **dell'app**: per un file che non deve
+  uscire c'è già `FluidViewerFileCommands(canLeave = …)`.
+- La regola non apre niente: le opzioni dell'apertura di un visore protetto (le famiglie ammesse, niente scelta dai soli
+  byte, niente file dentro i file) sono `FluidViewerOptions` ([`../moduli/viewer.md`](../moduli/viewer.md), «Il visore
+  protetto»).
 
 ## Cosa fa l'engine, cosa i moduli, cosa l'app
 

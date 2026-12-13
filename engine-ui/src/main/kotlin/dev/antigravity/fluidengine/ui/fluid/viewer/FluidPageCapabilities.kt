@@ -30,6 +30,15 @@ interface FluidPagePassword {
 
   /** Prova [password]: vero se ha aperto, falso se è sbagliata. Un'eccezione dice che il documento non si apre affatto. */
   suspend fun unlock(password: String): Boolean
+
+  /**
+   * R38 · E-127 di Pampa Archive · **Il documento è cifrato**, anche dopo lo sblocco ([locked] torna falso) e anche se si
+   * è riaperto già con la password giusta (la ricreazione): l'app lo sa senza ricordarlo da sé (per non mandare ad Aria il
+   * testo di un PDF protetto, per l'icona del lucchetto). Il PDF di `engine-viewer-pdf` lo dà stabile. Di serie vale
+   * [locked], cioè vero finché serve la password: una sorgente di prima della R38, anche compilata contro la R37, continua
+   * a funzionare così com'è (è un membro di serie dell'interfaccia).
+   */
+  val encrypted: Boolean get() = locked
 }
 
 /**

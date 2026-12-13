@@ -274,6 +274,13 @@ FluidViewerRegistry.install(FluidArchiveFamily(FluidArchiveStrings(), onExtract 
 
 **La dipendenza nativa.** L'AAR Maven dichiara `minCompileSdk=37`, mentre l'engine compila con SDK 36: il modulo verifica l'impronta dell'AAR (`prepareLibarchive`), include i binari JNI intatti e controlla i riferimenti contro `android.jar` 36 (`checkLibarchiveAndroidApi36`). Va tolto quando l'engine compilerà con SDK 37.2.
 
+**La cartella sicura** (R38). Con `FluidViewerOptions(innerFiles = false)` (E-140) l'elenco resta, ma le voci non si
+aprono, non hanno l'anteprima della riga e non c'è «Estrai tutto» né la scelta delle voci, anche se l'app dà `onExtract`:
+nessuna copia in `cache/fluid-archive-preview`, nemmeno dell'archivio intero: «Apri con…» di un archivio cifrato o
+oltre i limiti c'è solo se l'app dà il suo `openWith`. «Apri con…» di una voce e dell'archivio parte dal contesto in cui la
+pagina è composta (E-136), non da quello dell'applicazione della richiesta. Nel visore sigillato (E-139) la voce aperta non
+ha «Condividi» né «Apri con…» dell'engine. Prove `R38E140InnerFilesTest`.
+
 ## engine-viewer-data
 
 **Cosa apre**, tutto con letture proprie, **senza nessuna libreria**:
@@ -299,6 +306,18 @@ Per JSON, XML e plist oltre 512 livelli, l'errore indica la riga e l'albero lett
 
 **F9.13 · Il testo per Aria:** `FluidDataText` legge un EPUB capitolo per capitolo, nell'ordine della spina, senza i tag;
 con un DRM: `Damaged`. Provato in `F9p13EpubTextTest`.
+
+**Nel visore sigillato** (R38, E-139: `FluidViewerPolicy(sealed = true)`): i dati si mostrano tutti, ma niente esce. Niente
+«Aggiungi al calendario» né «Aggiungi ai contatti», niente copie negli appunti (gli eventi, i contatti, un campo con la
+presa lunga, un valore dell'albero, il testo del Markdown), i collegamenti non portano fuori (né `openLink` dell'app né il
+gestore di sistema), il testo della mail non si seleziona, e la pagina web (HTML, EPUB, corpo della mail) ha un foglio che
+toglie la selezione: la vista (`ClosedWebView`) rifiuta il menu della selezione e le scorciatoie di copia, e
+`DataWeb.sealed` toglie dai fogli e dagli `style` della pagina le regole `user-select` (anche più specifiche e con
+`!important`) prima del foglio sigillato (`DataWeb.SealedCss`, in testa e in coda). Il Markdown sigillato non si
+seleziona e il blocco di codice non si copia. La voce aperta di una mail (l'allegato) non ha «Condividi» né «Apri con…».
+**La mail senza copie** (E-140: `FluidViewerOptions(innerFiles = false)`): il corpo e l'elenco degli allegati restano, gli
+allegati non si aprono e non finiscono in cache. Prove `R38E139DataSealedTest`, `R38E139SealedMarkdownTest`,
+`R38E140MailTest`.
 
 ## engine-viewer-graphics
 
@@ -450,6 +469,15 @@ android { packaging { resources { excludes += ['lib/*/include/**', 'lib/*/tesser
 **Con `engine-viewer-pdf` (F8.31).** Un PDF col testo vero tiene le sue capacità (password, indice, collegamenti, testo)
 dentro l'involucro di «Leggi testo» (`LiveTextRichPages`), e Tesseract legge solo le pagine senza testo (le scansioni); la
 ricerca è quella del documento più le parole riconosciute di quelle pagine.
+
+**Per l'app e per visore** (R38). `FluidViewerFiles.ocrText(i)` dà all'app le pagine già lette (E-125), per
+`FluidViewerText.pdf(…, ocr = …)`: l'estensione le espone con `FluidViewerExtension.recognizedText` (le pagine in vista o in
+memoria; quelle col testo vero del PDF no, le dà il PDF). `FluidViewerOptions(extensions = false)` spegne «Leggi testo» per
+un visore o un file (E-138), lasciando `FluidLiveText.enabled` all'app intera; `FluidLiveText.forget(file)` dimentica i
+risultati di un file solo (la cartella che si richiude). Nel visore sigillato (`FluidViewerPolicy(sealed = true)`, E-139)
+«Leggi testo» resta, senza azione rapida, «Copia tutto», «Copia» e «Condividi» della selezione, dati toccabili nel foglio
+«Testo» e «Copia la riga» di TalkBack. Prove `R38E125OcrTextTest`, `R38E127EncryptedTest` (l'involucro inoltra `encrypted`),
+`R38E139LiveTextSealedTest`.
 
 ## engine-viewer-pdf
 

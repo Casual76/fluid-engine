@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerSealed
 import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckBox
@@ -442,7 +443,9 @@ fun FluidMarkdown(
     arrival = arrival,
   )
   val firstCount = remember { blocks.size }
-  if (selectable && !streaming) {
+  // R38 · E-139 (revisione B2) · Dentro un visore sigillato (`FluidViewerPolicy.sealed`) il Markdown non si seleziona,
+  // qualunque cosa chieda chi lo compone: la selezione della piattaforma porta Copia e Condividi.
+  if (selectable && !streaming && !currentFluidViewerSealed()) {
     SelectionContainer(modifier) { MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, Modifier.fillMaxWidth()) }
   } else {
     MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, if (options.lightweight) modifier else modifier.fillMaxWidth())
@@ -685,6 +688,9 @@ private fun MarkdownCode(block: FluidMdBlock.CodeBlock, style: FluidMarkdownStyl
   val toggle = stringResource(if (reading) R.string.fluid_code_close else R.string.fluid_code_read)
   val context = LocalContext.current
   var copied by remember(body) { mutableStateOf(false) }
+  // R38 · E-139 (revisione B2) · Nel visore sigillato il blocco di codice non ha «Copia» né l'azione di TalkBack «Copia il
+  // codice»: il codice si legge, non esce.
+  val copyable = ready && !currentFluidViewerSealed()
   fun copyCode(): Boolean {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
     clipboard.setPrimaryClip(ClipData.newPlainText(label, body))
@@ -692,7 +698,7 @@ private fun MarkdownCode(block: FluidMdBlock.CodeBlock, style: FluidMarkdownStyl
     return true
   }
   val actions = buildList {
-    if (ready) add(CustomAccessibilityAction(strings.copyDescription, ::copyCode))
+    if (copyable) add(CustomAccessibilityAction(strings.copyDescription, ::copyCode))
     add(CustomAccessibilityAction(toggle) { reading = !reading; true })
   }
   // Di serie il blocco è un solo nodo. La lettura dettagliata restituisce al testo
@@ -727,7 +733,7 @@ private fun MarkdownCode(block: FluidMdBlock.CodeBlock, style: FluidMarkdownStyl
         Text(label, style = MaterialTheme.typography.labelSmall, color = style.mutedColor, modifier = Modifier.weight(1f),
           maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         // La copia di un codice che sta ancora arrivando copierebbe mezza funzione: compare alla chiusura.
-        if (ready) {
+        if (copyable) {
           Row(
             modifier = Modifier
               .fluidPressable(

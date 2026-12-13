@@ -85,6 +85,8 @@ internal fun viewerFileMenuEntries(
   onInfo: (() -> Unit)?,
   dockLabels: Set<String>,
   strings: FluidViewerStrings,
+  /** R38 · E-137: falso (`FluidViewerPolicy.print`), niente «Stampa», nemmeno quella dell'app. */
+  printAllowed: Boolean = true,
 ): List<ViewerFileEntry> = buildList {
   fun put(item: ViewerFileItem, label: String, run: (() -> Unit)?, icon: ImageVector? = null) {
     if (run != null && none { it.label == label }) add(ViewerFileEntry(item, label, run, icon))
@@ -97,8 +99,10 @@ internal fun viewerFileMenuEntries(
   put(ViewerFileItem.Share, strings.share, app.share ?: legacy.firstOrNull { it.label == strings.share }?.onClick)
   put(ViewerFileItem.OpenWith, strings.openWith, app.openWith ?: legacy.firstOrNull { it.label == strings.openWith }?.onClick)
   put(ViewerFileItem.Copy, strings.copyFile, app.copy)
-  put(ViewerFileItem.Print, strings.print, app.print ?: print)
-  legacy.filter { it.label != strings.share && it.label != strings.openWith && it.label !in dockLabels }
+  if (printAllowed) put(ViewerFileItem.Print, strings.print, app.print ?: print)
+  legacy.filter { it.label != strings.share && it.label != strings.openWith && it.label !in dockLabels &&
+    (printAllowed || it.label != strings.print) }
+
     .forEach { put(ViewerFileItem.Extra, it.label, it.onClick, it.icon) }
   put(ViewerFileItem.Info, strings.info, onInfo)
   put(ViewerFileItem.Delete, strings.delete, app.delete)

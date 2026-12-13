@@ -62,9 +62,16 @@ data class FluidViewerFile(
   val type: FluidViewerType get() = FluidViewerType.of(mimeType, name)
 }
 
-/** I tetti con cui il modulo apre un file. I valori di serie sono quelli dei singoli decodificatori. */
+/**
+ * I tetti con cui il modulo apre un file. I valori di serie sono quelli dei singoli decodificatori.
+ *
+ * R38 · Non è più una `data class`: dalla R38 ha quattro campi in più ([families], [familiesFromBytes], [extensions],
+ * [innerFiles]) e tiene a mano, per chi è compilato contro la R37, il costruttore, `copy` e `component1`…`component9` di
+ * prima (regola 3 del piano della R38, come `FluidSearchSpec`). `equals`, `hashCode` e `toString` restano quelli di una
+ * `data class`, con i campi nuovi in coda.
+ */
 @Immutable
-data class FluidViewerOptions(
+class FluidViewerOptions(
   val textLimitBytes: Int = FluidTextDocument.DefaultLimitBytes,
   val textMaxLineChars: Int = FluidTextDocument.DefaultMaxLineChars,
   val imageMaxPixels: Long = FluidDecodedImage.DefaultMaxPixels,
@@ -103,7 +110,153 @@ data class FluidViewerOptions(
    * ```
    */
   val relative: (suspend (file: FluidViewerFile, path: String) -> InputStream?)? = null,
-)
+  /**
+   * R38 · E-136 di Pampa Archive (sicurezza) · **Le famiglie ammesse per questo visore**, per `id` («archive», «data»,
+   * «office», «pdf»…). Una famiglia fuori dall'elenco per questi file non esiste: non apre, non fa miniature, non decide
+   * il tipo; i preset di serie di `engine-viewer` (foto, video e audio col player dell'app, PDF, testo) restano sempre.
+   * `null` (di serie): tutte le famiglie dell'app, come prima; vuoto: solo i preset di serie. Vale anche per i file
+   * dentro i file (la voce di un archivio, l'allegato di una mail), che le famiglie aprono con le stesse opzioni.
+   *
+   * ```kotlin
+   * // La cartella sicura: le foto, i video, i PDF e i dati, nient'altro.
+   * FluidViewerOptions(families = setOf("pdf", "data"), familiesFromBytes = false, sourceMaxCopyBytes = 0)
+   * ```
+   */
+  val families: Set<String>? = null,
+  /**
+   * R38 · E-136 (sicurezza) · Falso: **nessuna famiglia scelta solo dai byte.** Una famiglia apre il file solo se lo
+   * riconosce dal nome (l'estensione) o dal MIME; la firma dei primi byte o di una voce dello ZIP la conferma, non la
+   * sceglie. Così `vacanze.jpg` che dentro è uno ZIP non apre gli archivi e un `.txt` che è un EPUB non apre la famiglia
+   * dei dati: aggirerebbero l'elenco positivo dei tipi di chi li mostra. Il preset di serie della foto, del PDF e del
+   * testo tiene i suoi ripieghi (F6C.4). Di serie vero: come prima.
+   */
+  val familiesFromBytes: Boolean = true,
+  /**
+   * R38 · E-138 di Pampa Archive · Falso: **le estensioni dei visori** ([FluidViewerExtension], come «Leggi testo» di
+   * `engine-viewer-ocr`) non aggiungono niente ai file di questo visore. Vale per visore (e per file, con
+   * `rememberFluidViewerFiles(optionsFor = …)`): un secondo visore nella stessa app, anche in finestre affiancate, tiene le
+   * sue. `FluidLiveText.enabled` resta l'interruttore di tutta l'app. Di serie vero.
+   */
+  val extensions: Boolean = true,
+  /**
+   * R38 · E-140 di Pampa Archive · Falso: **i file dentro i file non escono.** Un archivio mostra l'elenco delle voci ma
+   * non le apre, non ne fa le anteprime delle righe e non offre «Estrai tutto»; una mail mostra il corpo e l'elenco degli
+   * allegati ma non li apre. Niente copie delle voci nella cache dell'app (la cartella sicura). Di serie vero.
+   */
+  val innerFiles: Boolean = true,
+) {
+  /** La firma della R37 (nove campi), per chi è compilato contro di lei. */
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    textLimitBytes: Int = FluidTextDocument.DefaultLimitBytes,
+    textMaxLineChars: Int = FluidTextDocument.DefaultMaxLineChars,
+    imageMaxPixels: Long = FluidDecodedImage.DefaultMaxPixels,
+    animateImages: Boolean = true,
+    pdfMaxCopyBytes: Long = FluidPdfPageSource.DefaultMaxCopyBytes,
+    sourceMaxCopyBytes: Long = FluidViewerSource.DefaultMaxCopyBytes,
+    copyBeforeOpen: Boolean = false,
+    readOnly: Boolean = false,
+    relative: (suspend (file: FluidViewerFile, path: String) -> InputStream?)? = null,
+  ) : this(textLimitBytes, textMaxLineChars, imageMaxPixels, animateImages, pdfMaxCopyBytes, sourceMaxCopyBytes,
+    copyBeforeOpen, readOnly, relative, null, true, true, true)
+
+  operator fun component1(): Int = textLimitBytes
+  operator fun component2(): Int = textMaxLineChars
+  operator fun component3(): Long = imageMaxPixels
+  operator fun component4(): Boolean = animateImages
+  operator fun component5(): Long = pdfMaxCopyBytes
+  operator fun component6(): Long = sourceMaxCopyBytes
+  operator fun component7(): Boolean = copyBeforeOpen
+  operator fun component8(): Boolean = readOnly
+  operator fun component9(): (suspend (file: FluidViewerFile, path: String) -> InputStream?)? = relative
+  operator fun component10(): Set<String>? = families
+  operator fun component11(): Boolean = familiesFromBytes
+  operator fun component12(): Boolean = extensions
+  operator fun component13(): Boolean = innerFiles
+
+  fun copy(
+    textLimitBytes: Int = this.textLimitBytes,
+    textMaxLineChars: Int = this.textMaxLineChars,
+    imageMaxPixels: Long = this.imageMaxPixels,
+    animateImages: Boolean = this.animateImages,
+    pdfMaxCopyBytes: Long = this.pdfMaxCopyBytes,
+    sourceMaxCopyBytes: Long = this.sourceMaxCopyBytes,
+    copyBeforeOpen: Boolean = this.copyBeforeOpen,
+    readOnly: Boolean = this.readOnly,
+    relative: (suspend (file: FluidViewerFile, path: String) -> InputStream?)? = this.relative,
+    families: Set<String>? = this.families,
+    familiesFromBytes: Boolean = this.familiesFromBytes,
+    extensions: Boolean = this.extensions,
+    innerFiles: Boolean = this.innerFiles,
+  ): FluidViewerOptions = FluidViewerOptions(textLimitBytes, textMaxLineChars, imageMaxPixels, animateImages, pdfMaxCopyBytes,
+    sourceMaxCopyBytes, copyBeforeOpen, readOnly, relative, families, familiesFromBytes, extensions, innerFiles)
+
+  /** Il `copy` della R37 (nove campi): i campi nuovi restano quelli di questo oggetto. */
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    textLimitBytes: Int = this.textLimitBytes,
+    textMaxLineChars: Int = this.textMaxLineChars,
+    imageMaxPixels: Long = this.imageMaxPixels,
+    animateImages: Boolean = this.animateImages,
+    pdfMaxCopyBytes: Long = this.pdfMaxCopyBytes,
+    sourceMaxCopyBytes: Long = this.sourceMaxCopyBytes,
+    copyBeforeOpen: Boolean = this.copyBeforeOpen,
+    readOnly: Boolean = this.readOnly,
+    relative: (suspend (file: FluidViewerFile, path: String) -> InputStream?)? = this.relative,
+  ): FluidViewerOptions = copy(textLimitBytes, textMaxLineChars, imageMaxPixels, animateImages, pdfMaxCopyBytes,
+    sourceMaxCopyBytes, copyBeforeOpen, readOnly, relative, families, familiesFromBytes, extensions, innerFiles)
+
+  override fun equals(other: Any?): Boolean = this === other || other is FluidViewerOptions &&
+    textLimitBytes == other.textLimitBytes && textMaxLineChars == other.textMaxLineChars &&
+    imageMaxPixels == other.imageMaxPixels && animateImages == other.animateImages &&
+    pdfMaxCopyBytes == other.pdfMaxCopyBytes && sourceMaxCopyBytes == other.sourceMaxCopyBytes &&
+    copyBeforeOpen == other.copyBeforeOpen && readOnly == other.readOnly && relative == other.relative &&
+    families == other.families && familiesFromBytes == other.familiesFromBytes && extensions == other.extensions &&
+    innerFiles == other.innerFiles
+
+  override fun hashCode(): Int {
+    var h = textLimitBytes
+    h = 31 * h + textMaxLineChars
+    h = 31 * h + imageMaxPixels.hashCode()
+    h = 31 * h + animateImages.hashCode()
+    h = 31 * h + pdfMaxCopyBytes.hashCode()
+    h = 31 * h + sourceMaxCopyBytes.hashCode()
+    h = 31 * h + copyBeforeOpen.hashCode()
+    h = 31 * h + readOnly.hashCode()
+    h = 31 * h + (relative?.hashCode() ?: 0)
+    h = 31 * h + (families?.hashCode() ?: 0)
+    h = 31 * h + familiesFromBytes.hashCode()
+    h = 31 * h + extensions.hashCode()
+    h = 31 * h + innerFiles.hashCode()
+    return h
+  }
+
+  override fun toString(): String = "FluidViewerOptions(textLimitBytes=$textLimitBytes, textMaxLineChars=$textMaxLineChars, " +
+    "imageMaxPixels=$imageMaxPixels, animateImages=$animateImages, pdfMaxCopyBytes=$pdfMaxCopyBytes, " +
+    "sourceMaxCopyBytes=$sourceMaxCopyBytes, copyBeforeOpen=$copyBeforeOpen, readOnly=$readOnly, relative=$relative, " +
+    "families=$families, familiesFromBytes=$familiesFromBytes, extensions=$extensions, innerFiles=$innerFiles)"
+}
+
+/**
+ * R38 · E-136 (revisione M8) · Il tipo di [file] dal nome e dal MIME, con le sole famiglie che [options] ammette: quello
+ * che il visore mostra prima di aprire (la pagina d'attesa, l'icona, il ripiego dopo una copia fallita).
+ */
+internal fun fluidTypeFor(file: FluidViewerFile, options: FluidViewerOptions): FluidViewerType {
+  if (options.families == null) return file.type
+  val builtin = FluidViewerType.builtin(file.mimeType, file.name, null)
+  if (builtin.type.executable) return builtin.type
+  return FluidViewerResolver.candidates(fluidFamiliesFor(options), file.mimeType, file.name, null, null).firstOrNull()?.type
+    ?: builtin.type
+}
+
+/**
+ * R38 · E-136 · Le famiglie che [options] ammette, fra quelle dell'app ([FluidViewerRegistry.families]): tutte con
+ * `families` null, altrimenti solo quelle nominate.
+ */
+internal fun fluidFamiliesFor(options: FluidViewerOptions, all: List<FluidViewerFamily> = FluidViewerRegistry.families): List<FluidViewerFamily> {
+  val allowed = options.families ?: return all
+  return all.filter { it.id in allowed }
+}
 
 /** F8.102 · L'aggancio dei file accanto di [options] per [file], come lo vuole una sorgente. */
 internal fun fluidRelativeOf(options: FluidViewerOptions, file: FluidViewerFile): (suspend (String) -> InputStream?)? =
@@ -221,7 +374,7 @@ private suspend fun FluidViewerFile.openDocument(
     return fluidOpenAfterCopy(app, this, copy, options, openWith, share, media, documentOwnsCopy = true)
   }
   ViewerMemory.get(app)
-  val families = FluidViewerRegistry.families
+  val families = fluidFamiliesFor(options)
   if (families.isNotEmpty() || type.executable) {
     val source = FluidViewerSource.of(app, uri, name, mimeType, sizeBytes, options.sourceMaxCopyBytes,
       relative = fluidRelativeOf(options, this))
@@ -437,9 +590,13 @@ class FluidViewerFiles internal constructor(
     var waiting: FluidViewerContent = pending.content
   }
 
-  /** F8.17: [content] con le aggiunte delle estensioni dei visori ([FluidViewerExtensions]), se ce ne sono. */
+  /**
+   * F8.17: [content] con le aggiunte delle estensioni dei visori ([FluidViewerExtensions]), se ce ne sono. R38 · E-138: non
+   * per un file con `FluidViewerOptions.extensions` falso (questo visore, o solo quel file con `optionsFor`).
+   */
   private fun decorated(file: FluidViewerFile, content: FluidViewerContent): FluidViewerContent =
-    if (FluidViewerExtensions.extensions.isEmpty()) content else FluidViewerExtensions.decorate(context, file, content)
+    if (FluidViewerExtensions.extensions.isEmpty() || !optionsOf(file).extensions) content
+    else FluidViewerExtensions.decorate(context, file, content)
 
   // Una mappa semplice, non uno stato di Compose: [content] la tocca durante la composizione, e una scrittura lì
   // ricomporrebbe chi legge. Chi legge si iscrive a [version], che cresce quando un file finisce di aprirsi.
@@ -461,6 +618,21 @@ class FluidViewerFiles internal constructor(
   fun copy(index: Int): FluidViewerCopy? {
     version
     return (entries[index]?.takeIf { it.file == files.getOrNull(index) }?.pending as? PendingCopy)?.copy
+  }
+
+  /**
+   * R38 · E-125 di Pampa Archive · **Il testo riconosciuto con «Leggi testo»** del file alla pagina [index], pagina per
+   * pagina (da 1), per `FluidViewerText.pdf(…, ocr = files.ocrText(i))`: così l'offerta «Leggi il testo» di Aria per un PDF
+   * scansito ha il testo che la persona ha già fatto leggere nel visore. Le pagine non ancora lette danno `null` (il
+   * riconoscimento non riparte qui). Lo dà un'estensione dei visori ([FluidViewerExtension.recognizedText]: con
+   * `engine-viewer-ocr` nell'app, «Leggi testo»); `null` senza estensioni, con `FluidViewerOptions.extensions` falso, per un
+   * file non ancora aperto o che nessuna estensione legge. La sorgente è del visore: chiuderla non chiude niente.
+   */
+  fun ocrText(index: Int): FluidPdfTextSource? {
+    version
+    val entry = entries[index]?.takeIf { it.file == files.getOrNull(index) } ?: return null
+    val content = entry.document?.content ?: entry.waiting
+    return FluidViewerExtensions.recognizedText(entry.file, content)
   }
 
   /** Il file aperto alla pagina [index], `null` finché si apre. */
@@ -551,7 +723,8 @@ class FluidViewerFiles internal constructor(
   }
 
   private fun pendingContent(file: FluidViewerFile): Pending {
-    val type = file.type
+    // Revisione M8: il tipo con le famiglie che le opzioni ammettono (una famiglia esclusa non dà la sua pagina d'attesa).
+    val type = fluidTypeFor(file, optionsOf(file))
     // F6C.8: un tipo di famiglia ha il suo contenuto, che arriva intero: intanto la pagina vuota del tema.
     if (type.family != null) return PendingFamily
     return when (type.preset) {

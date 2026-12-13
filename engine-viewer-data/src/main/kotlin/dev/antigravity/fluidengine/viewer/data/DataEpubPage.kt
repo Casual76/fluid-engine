@@ -151,7 +151,9 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
           } else key(index) {
             val state = rememberFluidWebContentState()
             FluidWebContent(
-              html = document,
+              // R38 · E-139: sigillato, il capitolo non si seleziona; i collegamenti fra capitoli restano.
+              html = if (dataSealed()) DataWeb.sealed(document) else document,
+
               onLinkClick = { link ->
                 val uri = Uri.parse(link.url)
                 when (val target = DataWeb.target(uri)) {

@@ -130,9 +130,32 @@ internal class ArchiveSession(
   val details get() = archiveDetails()
   var unlocked by mutableStateOf(false)
     private set
-  val canExport: Boolean get() = (onExtractAll ?: onExtract) != null && canExtract
+  /**
+   * R38 · E-140 di Pampa Archive · Le voci escono dall'archivio (`FluidViewerOptions.innerFiles`, di serie vero). Falso
+   * (la cartella sicura): l'elenco resta, ma le voci non si aprono, non hanno l'anteprima della riga e non si estraggono,
+   * e nella cache dell'app non finisce nessuna loro copia.
+   */
+  val innerFiles: Boolean get() = request.options.innerFiles
+  /**
+   * R38 · E-136 · Il contesto della composizione della pagina (l'attività, o il contesto sigillato che l'app ha dato al
+   * visore): «Apri con…» di una voce e dell'archivio partono da lì, non dal contesto dell'applicazione della richiesta.
+   * Lo scrive [ArchivePage]; null finché la pagina non è composta.
+   */
+  @Volatile internal var uiContext: Context? = null
+  /**
+   * R38 · E-139 (revisione C3) · Il visore che mostra la pagina è sigillato (`FluidViewerPolicy.sealed`): la voce aperta
+   * non riceve «Apri con…» né il file da condividere dall'engine. Lo scrive [ArchivePage] dalla regola della composizione.
+   */
+  @Volatile internal var sealed: Boolean = false
+  /**
+   * R38 · E-140 (revisione C4) · «Apri con…» dell'archivio intero (cifrato, o oltre i limiti) si può offrire: con
+   * `innerFiles` falso solo se l'app dà il suo `openWith`, che non passa da una copia; mai la copia in chiaro
+   * dell'archivio in `cache/fluid-archive-preview`. E mai nel visore sigillato senza l'app.
+   */
+  val canOpenOriginal: Boolean get() = request.openWith != null || (innerFiles && !sealed)
+  val canExport: Boolean get() = (onExtractAll ?: onExtract) != null && canExtract && innerFiles
   /** F8.33 · Si possono scegliere le voci da estrarre: l'app ha dato `onExtract`. */
-  val canSelect: Boolean get() = onExtract != null && canExtract
+  val canSelect: Boolean get() = onExtract != null && canExtract && innerFiles
   /** R38 · E-129 · L'estrazione è dell'app: l'elenco non ha i limiti del visore ([listing]). */
   val appExtracts: Boolean get() = onExtractAll != null || onExtract != null
   /** R38 · revisione (bloccante 1): un elenco letto in parte (anche dal tetto della memoria) non si estrae. */
@@ -146,12 +169,13 @@ internal class ArchiveSession(
   private val canRead: Boolean get() = !index.streamedZip && index.protection != ArchiveProtection.Rar &&
     (!index.sevenZipFallback || SevenZipAes.available)
 
-  fun canOpen(item: ArchiveItem): Boolean = canRead && item.kind == ArchiveKind.File && (item.bytes ?: 0) <= ArchiveEntryLimit
+  fun canOpen(item: ArchiveItem): Boolean =
+    innerFiles && canRead && item.kind == ArchiveKind.File && (item.bytes ?: 0) <= ArchiveEntryLimit
 
   suspend fun rowPreview(item: ArchiveItem, sizePx: Int, look: FluidThumbnailLook, readerCredit: FluidPageRead): ArchiveRowPreview? {
     val indexSnapshot = index
     val kind = FluidFileKind.from(null, item.name)
-    if (!canRead || busy || closed || !canPreviewArchiveRow(indexSnapshot, item, kind)) return null
+    if (!innerFiles || !canRead || busy || closed || !canPreviewArchiveRow(indexSnapshot, item, kind)) return null
     val key = ArchiveRowKey(item.ordinal, sizePx, look)
     val generation = resources.trimGeneration
     synchronized(rowLock) {
@@ -284,6 +308,8 @@ internal class ArchiveSession(
 
   fun requestOpenOriginal() {
     request.openWith?.let { open -> open(); return }
+    // R38 · E-140 (revisione C4): senza l'`openWith` dell'app, con le voci che non escono (o sigillato) niente copia.
+    if (!canOpenOriginal) return
     run {
       val file = sharedArchive ?: stageOriginal()
       sharedArchive = file
@@ -347,6 +373,8 @@ internal class ArchiveSession(
   }
 
   private suspend fun open(item: ArchiveItem, key: CharArray?) {
+    // R38 · E-140: una voce non esce mai da un archivio con `innerFiles` falso, nemmeno da una richiesta già in coda.
+    if (!innerFiles) return
     var staged: File? = null
     var opened: FluidViewerDocument? = null
     try {
@@ -370,8 +398,10 @@ internal class ArchiveSession(
         }
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.name.substringAfterLast('.', "").lowercase(Locale.ROOT))
         val source = FluidViewerSource.of(output, name = item.name, mimeType = mime, deleteOnClose = true)
+        // R38 · E-139 (revisione C3): nel visore sigillato la voce non ha «Apri con…» dell'engine.
+        val sealedNow = sealed
         opened = FluidViewerRegistry.open(request.context, source, request.options,
-          openWith = { openPreviewWith(output, item.name, mime) }, media = request.media)
+          openWith = if (sealedNow) null else ({ openPreviewWith(output, item.name, mime) }), media = request.media)
       }
       if (!closed) {
         dismissPreview()
@@ -379,8 +409,8 @@ internal class ArchiveSession(
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.name.substringAfterLast('.', "").lowercase(Locale.ROOT))
         preview = opened
         previewItem = item
-        previewShare = FluidShareItem.file(android.net.Uri.fromFile(output), item.name, mime ?: "application/octet-stream",
-          sizeBytes = output.length().takeIf { it > 0 })
+        previewShare = if (sealed) null else FluidShareItem.file(android.net.Uri.fromFile(output), item.name,
+          mime ?: "application/octet-stream", sizeBytes = output.length().takeIf { it > 0 })
         previewFolder = output.parentFile
         opened = null
         staged = null
@@ -449,13 +479,15 @@ internal class ArchiveSession(
     val context = request.context
     try {
       val uri = FileProvider.getUriForFile(context, "${context.packageName}.fluidviewer.archive", file, name)
-      archiveOpenWith(context, uri, mime, strings.openWith)?.let { problem = it }
+      // R38 · E-136: il selettore parte dal contesto della composizione (quello sigillato dell'app), se la pagina c'è.
+      archiveOpenWith(uiContext ?: context, uri, mime, strings.openWith)?.let { problem = it }
     } catch (_: SecurityException) {
       problem = ArchiveProblem.Unreadable
     }
   }
 
   private suspend fun export(key: CharArray?, paths: List<String>?) {
+    if (!innerFiles) return
     val whole = paths == null
     val callback = (if (whole) onExtractAll ?: onExtract else onExtract) ?: return
     val snapshot = index

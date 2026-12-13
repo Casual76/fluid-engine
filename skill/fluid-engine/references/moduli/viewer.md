@@ -34,6 +34,9 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | opzioni del visore per un file solo (il tetto della copia, «solo lettura») | `rememberFluidViewerFiles(list, optionsFor = { file -> … })` (F8.89, E-61; [sotto](#le-opzioni-di-un-file-e-i-file-lenti-f889)) |
 | scaricare prima un file lento (il NAS) col peso, l'avanzamento e «Annulla» | `FluidViewerOptions(copyBeforeOpen = true, sourceMaxCopyBytes = …)` per quel file (F8.89, E-61) |
 | dare al visore i file accanto (il `mtllib` di un OBJ, le texture, i `.bin` di un glTF) | `FluidViewerOptions(relative = { file, path -> … })` (F8.102, E-77; [sotto](#i-file-accanto-f8102)) |
+| un visore protetto (la cartella sicura): solo alcune famiglie, nessuna scelta dai soli byte, niente «Leggi testo», niente file dentro i file | `FluidViewerOptions(families = setOf(…), familiesFromBytes = false, extensions = false, innerFiles = false)` (R38, E-136, E-138, E-140; [sotto](#il-visore-protetto-r38-e-136-e-138-e-140)), più `FluidViewerPolicy(sealed = true, print = false)` attorno al visore ([`../componenti/visori.md`](../componenti/visori.md)) |
+| il testo che «Leggi testo» ha già riconosciuto, per Aria | `FluidViewerText.pdf(context, uri, ocr = files.ocrText(i), …)` (R38, E-125; [sotto](#il-testo-per-aria-fluidviewertext-40-f913)) |
+| il testo di un PDF dalla stessa apertura su cui ho controllato il peso | `FluidViewerText.pdf(context, descriptor, …)` (R38, E-128) |
 | il pannello «Informazioni» di un file **fuori dal visore** (una pagina di file, i recenti) | `FluidFileInfoSheet(info, onDismissRequest)` di engine-ui (F8.43, E-26); le informazioni di un elemento di `engine-files` con `fluidFileItemInfo(item, where)` |
 | le voci Condividi, Apri con… e Copia del menu del file, con l'indirizzo (e il permesso) **solo al tocco** | `files.fileActions(i, FluidViewerFileCommands(outgoing = { file, gesto -> FluidViewerOutgoing(uri) }))` (F8.49, E-35; [`../componenti/visori.md`](../componenti/visori.md), «L'indirizzo solo al tocco») |
 | i visori in inglese | niente dalla F8.53: le parole seguono la lingua del telefono, famiglie comprese; `FluidLabels.english()` alla radice, le righe all'avvio delle famiglie e `FluidViewerErrorStrings.current` (F8.49, F8.52) restano valide per parole proprie («Le parole dei visori» nella scheda dei visori) |
@@ -442,6 +445,45 @@ Per una tessera visibile usare `rememberFluidFileThumbnail`. Per scaldare la cac
 
 Il lettore Compose rilascia la propria quota all'uscita. Per le API che espongono direttamente una bitmap o un drawable senza un metodo di chiusura il credito segue la raggiungibilità dell'oggetto Android. Una collezione che conserva ogni immagine conserva anche quella memoria. Nei processi secondari che aprono esclusivamente file o descrittori e non inizializzano AndroidX Startup, chiamare prima `FluidGlassResources.get(context)`.
 
+### Il visore protetto (R38, E-136, E-138, E-140)
+
+Le opzioni dell'apertura che servono a un visore che deve **far vedere e basta** (la Cartella sicura di Pampa Archive).
+Sono campi di `FluidViewerOptions`, quindi valgono per visore o per file (`optionsFor`), e passano alle famiglie nella
+richiesta: i file dentro i file (la voce di un archivio, l'allegato di una mail) le riusano col registro.
+
+- **`families`** (E-136, sicurezza; di serie `null`, tutte): l'elenco delle famiglie ammesse per `id` («archive», «data»,
+  «office», «pdf», «graphics»…). Una famiglia fuori dall'elenco per quei file non esiste: non apre, non fa miniature,
+  non decide il tipo. I preset di serie (foto, video e audio col player dell'app, PDF, testo) restano sempre; vuoto vuol
+  dire solo loro.
+- **`familiesFromBytes`** (E-136, sicurezza; di serie vero): falso, **nessuna famiglia scelta solo dai byte**. Di serie la
+  firma (i primi byte, una voce dello ZIP) vale più dell'estensione: `vacanze.jpg` che è uno ZIP apre gli archivi, un
+  `.txt` che è un EPUB la famiglia dei dati. Con falso una famiglia apre solo un file che riconosce dal nome o dal MIME, e
+  la firma lo conferma. Vale anche per le miniature: `FluidFileThumbnails.load`, `prefetch` e `rememberFluidFileThumbnail`
+  prendono `options` (lo sfoglia-file di `engine-files` passa quelle della sorgente del file). I ripieghi del preset di serie (F6C.4: la foto che non si decodifica
+  prova il PDF e il testo) restano: sono dell'engine, non di una famiglia.
+- **`extensions`** (E-138; di serie vero): falso, le estensioni ([sopra](#le-estensioni-fluidviewerextension-f817),
+  «Leggi testo») non decorano i file di quel visore. `FluidLiveText.enabled` resta l'interruttore di tutta l'app: questo
+  è per visore, e un secondo visore in finestre affiancate tiene le sue.
+- **`innerFiles`** (E-140; di serie vero): falso, i file dentro i file non escono. Un archivio mostra l'elenco ma le voci
+  non si aprono, non hanno l'anteprima della riga e non c'è «Estrai tutto» (né la scelta delle voci), anche se l'app dà
+  `onExtract`; una mail mostra il corpo e l'elenco degli allegati, che non si aprono. Nessuna copia finisce in cache.
+
+```kotlin
+val cassaforte = FluidViewerOptions(families = setOf("pdf", "data"), familiesFromBytes = false, extensions = true,
+  innerFiles = false, sourceMaxCopyBytes = 0)
+val files = rememberFluidViewerFiles(list, options = cassaforte)
+FluidViewerPolicyProvider(FluidViewerPolicy(sealed = true, print = false)) {
+  FluidFileViewer(files.count, content = files::content, fileActions = { files.fileActions(it, comandi) })
+}
+```
+
+**Il contesto della composizione** (E-136): una famiglia che apre un selettore («Apri con…» di una voce di un archivio, la
+condivisione) parte dal contesto in cui la sua pagina è composta (`LocalContext.current`: l'attività, o il contesto che
+l'app ha dato al visore), non da `FluidViewerRequest.context`, che è quello dell'applicazione. Archive lo fa dalla R38.
+
+`FluidViewerOptions` **non è più una `data class`** (quattro campi nuovi): costruttore, `copy` e `component1`…`component9`
+della R37 restano nel bytecode, `equals`, `hashCode` e `toString` sono gli stessi; prova `R38ViewerCompatTest`.
+
 ## Il testo per Aria: `FluidViewerText` (4.0, F9.13)
 
 La forma `text` di un file per Aria (il contratto in [ai-bridge.md](ai-bridge.md), «Il file aperto e una chat»), estratta
@@ -467,6 +509,15 @@ val pdf = FluidViewerText.pdf(context, uri, pages = 41..80, maxChars = caps.text
   un PDF di testo). Senza il modulo PDF, tutto da «Leggi testo». Senza nessuno dei due: `NoText`, e il tasto del visore
   propone «Leggi testo». Passato il tetto non si leggono altre pagine: `pages` sono quelle lette davvero e `totalChars` e'
   `null`.
+- **Il testo che «Leggi testo» ha già riconosciuto** (R38, E-125 di Pampa Archive): `FluidViewerFiles.ocrText(index)` dà
+  le pagine del file del visore lette con «Leggi testo» (da 1; quelle non ancora lette `null`), pronte per `ocr`.
+  `engine-viewer` non dipende dall'OCR: le chiede alle estensioni (`FluidViewerExtension.recognizedText`, un membro di
+  serie che dà `null`), e `engine-viewer-ocr` le dà. `null` senza «Leggi testo», con `FluidViewerOptions.extensions`
+  falso, o per un file non ancora aperto. Per una foto c'è una pagina sola.
+- **Dal descrittore** (R38, E-128): `FluidViewerText.pdf(context, descriptor, …)` legge **la stessa apertura** su cui
+  l'app ha controllato il file (il peso di un file di un'altra app), senza riaprire l'indirizzo. Il descrittore resta
+  dell'app e aperto: il fornitore (`FluidPdfTextProvider.open(context, descriptor, password)`, membro di serie che dà
+  `null`) ne legge un duplicato, senza copie private. Un fornitore di prima della R38 cede il passo a «Leggi testo».
 
 Provato in `F9p13ViewerTextTest` (Robolectric): le codifiche, la mail, il PDF dal testo vero e da «Leggi testo», le pagine
 scelte coi segni, il tetto, la cartella sicura, il tipo senza testo, il file rovinato. `R6c2PdfTextPagesTest`: «Leggi

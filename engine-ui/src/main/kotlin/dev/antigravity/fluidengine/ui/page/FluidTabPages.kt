@@ -424,6 +424,7 @@ private fun <K : Any> TabPageSlot(
       LocalCoveredGlassView provides (if (hidden || handingOver) view else LocalCoveredGlassView.current),
       LocalFluidRouteFront provides front,
       LocalFluidPageBar provides (pageBar ?: LocalFluidPageBar.current),
+      LocalFluidTabPage provides true,
     ) {
       CappedLifecycle(capped = hidden || handingOver) {
         val registry = LocalSaveableStateRegistry.current
@@ -437,3 +438,10 @@ private fun <K : Any> TabPageSlot(
     }
   }
 }
+
+/**
+ * R38 · E-141 · Vero dentro una pagina di [FluidTabPages], che resta composta anche quando la scheda è nascosta: chi
+ * dichiara un modale nell'host dell'app (che sta fuori dalla scheda) lo lascerebbe attivo sopra le altre schede. Il visore
+ * di file, qui dentro, tiene il suo pannello Informazioni in un host suo, dentro la pagina.
+ */
+internal val LocalFluidTabPage = androidx.compose.runtime.staticCompositionLocalOf { false }

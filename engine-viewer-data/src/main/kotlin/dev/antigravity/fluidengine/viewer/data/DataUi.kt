@@ -420,3 +420,13 @@ internal fun Modifier.dataCard(): Modifier = background(MaterialTheme.colorSchem
 internal fun DataDot(color: Color, modifier: Modifier = Modifier) {
   Box(modifier.size(7.dp).background(color, FluidCapsuleShape))
 }
+
+/** R38 · E-139 · Vero nel visore sigillato (`FluidViewerPolicy.sealed`): niente esce dal file (appunti, link, azioni). */
+@androidx.compose.runtime.Composable
+internal fun dataSealed(): Boolean = dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerSealed()
+
+/** R38 · E-139 · Un testo da selezionare, tranne nel visore sigillato, dove si legge e basta. */
+@androidx.compose.runtime.Composable
+internal fun DataSelectable(content: @androidx.compose.runtime.Composable () -> Unit) {
+  if (dataSealed()) content() else androidx.compose.foundation.text.selection.SelectionContainer { content() }
+}

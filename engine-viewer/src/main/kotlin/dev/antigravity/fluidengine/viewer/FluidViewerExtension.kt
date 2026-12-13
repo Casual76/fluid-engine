@@ -31,6 +31,14 @@ interface FluidViewerExtension {
    * un'immagine quando è decodificata. Deve essere veloce: il lavoro vero va fatto dopo, in sottofondo.
    */
   fun decorate(context: Context, file: FluidViewerFile, content: FluidViewerContent): FluidViewerContent
+
+  /**
+   * R38 · E-125 · Il testo che l'estensione ha riconosciuto in [content] (il contenuto che lei stessa ha decorato per
+   * [file]), pagina per pagina da 1, o `null` se non c'entra. «Leggi testo» (`engine-viewer-ocr`) dà le pagine già lette.
+   * L'app lo riceve da `FluidViewerFiles.ocrText`. Di serie `null`: un'estensione di prima della R38, anche compilata contro
+   * la R37, continua a funzionare così com'è (è un metodo di serie dell'interfaccia).
+   */
+  fun recognizedText(file: FluidViewerFile, content: FluidViewerContent): FluidPdfTextSource? = null
 }
 
 /**
@@ -87,6 +95,23 @@ object FluidViewerExtensions {
       }
     }
     return result
+  }
+
+  /**
+   * R38 · E-125 · Il testo riconosciuto in [content] di [file] dalla prima estensione attiva che ne ha uno, nell'ordine del
+   * loro `id`; `null` se nessuna. Un'estensione che cade non toglie niente: vale come `null`.
+   */
+  fun recognizedText(file: FluidViewerFile, content: FluidViewerContent): FluidPdfTextSource? {
+    for (e in extensions.sortedBy { it.id }) {
+      val found = try {
+        e.recognizedText(file, content)
+      } catch (failure: RuntimeException) {
+        Log.w(Tag, "Testo dell'estensione saltato: ${e.id}; ${FluidLogFailure.describe(failure)}")
+        null
+      }
+      if (found != null) return found
+    }
+    return null
   }
 
   private fun discover(): List<FluidViewerExtension> {

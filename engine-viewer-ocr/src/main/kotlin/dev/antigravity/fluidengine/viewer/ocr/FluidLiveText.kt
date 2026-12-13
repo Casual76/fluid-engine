@@ -138,6 +138,26 @@ object FluidLiveText {
   fun clearCache() = cache.evictAll()
 
   /**
+   * R38 · E-138 di Pampa Archive · Dimentica i risultati **di un file solo** (tutte le sue pagine, ogni sua apertura): la
+   * cartella sicura che si richiude, un file tolto. Il testo letto resta in memoria al più fino a qui; gli altri file no.
+   * Anche una lettura già in corso per quel file (revisione M3) non torna in memoria e non arriva alla pagina (dà `null`).
+   * Il testo già mostrato da una pagina ancora composta resta finché la pagina c'è: il visore della cartella che si
+   * richiude va tolto dalla composizione insieme.
+   */
+  fun forget(file: dev.antigravity.fluidengine.viewer.FluidViewerFile) {
+    val prefix = "${file.uri}|"
+    forgotten[prefix] = readings.incrementAndGet()
+    for (key in cache.snapshot().keys) if (key.startsWith(prefix)) cache.remove(key)
+  }
+
+  /** Revisione M3: per prefisso di file, il numero di [forget]; una lettura partita prima non si ricorda. */
+  private val forgotten = java.util.concurrent.ConcurrentHashMap<String, Long>()
+  private val readings = java.util.concurrent.atomic.AtomicLong()
+
+  private fun forgottenSince(key: String, started: Long): Boolean =
+    forgotten.any { (prefix, at) -> at > started && key.startsWith(prefix) }
+
+  /**
    * Legge [load] per [key] (una lettura alla volta in tutto il processo: Tesseract è uno), o restituisce quella già
    * fatta. [load] dà la bitmap, che qui si ricicla dopo la lettura. Con [findSheet] (una foto, non una pagina di un
    * documento) e [straightenSheets], un foglio storto nella foto si legge raddrizzato.
@@ -149,6 +169,7 @@ object FluidLiveText {
     load: suspend () -> Bitmap?,
   ): FluidRecognizedText? {
     cache.get(key)?.let { return it }
+    val started = readings.get()
     // Tutto fuori dal filo principale (F8.17d): chi chiama sta in un LaunchedEffect, e il riconoscitore, i bordi del
     // foglio e il raddrizzamento sono lavoro vero.
     return reading.withLock {
@@ -163,7 +184,8 @@ object FluidLiveText {
         withContext(NonCancellable) {
           try {
             val result = if (findSheet && straightenSheets) SheetReading.recognize(recognizer, bitmap) else recognizer.recognize(bitmap)
-            result.also { cache.put(key, it) }
+            // Revisione M3: dimenticato mentre si leggeva, il risultato non si ricorda e non si mostra.
+            if (forgottenSince(key, started)) null else result.also { cache.put(key, it) }
           } finally {
             bitmap.recycle()
           }

@@ -237,6 +237,17 @@ una pagina che fa cadere il motore diventa `Damaged`, senza far cadere l'app. Co
 capacità passano, ma il cast a `FluidPdfDocument` no; il testo si legge con `FluidPageText` (`pageText(i)`), che vale per
 tutte e due.
 
+**Dal descrittore** (R38, E-128 di Pampa Archive): `FluidViewerText.pdf(context, descriptor, …)` e
+`FluidPdfAriaText.open(context, descriptor, password)` leggono **la stessa apertura** su cui l'app ha controllato il file:
+il documento si apre da un duplicato del descrittore (`dup()`), che si chiude col documento, e mai da una copia privata
+(`maxCopyBytes` 0). Il descrittore resta dell'app, aperto. Prova `R38E128DescriptorTest`.
+
+**Cifrato, stabile** (R38, E-127): `FluidPdfDocument.encrypted` (`FluidPagePassword.encrypted`) è vero se il PDF si è
+aperto chiuso dalla password, anche dopo lo sblocco, o se le proprietà dicono che ha una password per aprirlo
+(`passwordProtected`, anche riaperto già con quella giusta). Un PDF con la sola password del proprietario (i permessi) non
+è `encrypted` per questa regola: lo dice `FluidPdfProperties.encrypted`. Con «Leggi testo» l'involucro lo inoltra. Prova
+`R38E127EncryptedTest` (qui e in `engine-viewer-ocr`).
+
 ## Il peso
 
 Le librerie native (non compresse nell'APK, come le vuole Android, e compresse nel download):

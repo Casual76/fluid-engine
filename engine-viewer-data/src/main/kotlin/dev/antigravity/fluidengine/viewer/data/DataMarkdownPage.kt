@@ -178,10 +178,12 @@ internal object DataMarkdown {
 @Composable
 internal fun rememberDataLinkOpener(settings: FluidDataSettings): (String) -> Unit {
   val handler = LocalUriHandler.current
-  return remember(settings, handler) {
+  // R38 · E-139: nel visore sigillato un collegamento non porta fuori (né al gestore di sistema né all'app).
+  val sealed = dataSealed()
+  return remember(settings, handler, sealed) {
     { url: String ->
       val scheme = Uri.parse(url).scheme?.lowercase(Locale.ROOT)
-      if (scheme in setOf("http", "https", "mailto", "tel", "geo")) {
+      if (!sealed && scheme in setOf("http", "https", "mailto", "tel", "geo")) {
         val custom = settings.openLink
         if (custom != null) custom(url) else try {
           handler.openUri(url)
@@ -209,6 +211,8 @@ internal fun DataMarkdownPage(scope: FluidViewerCustomScope, model: DataMarkdown
   val list = rememberLazyListState()
   val coroutines = rememberCoroutineScope()
   val clipboard = LocalClipboardManager.current
+  val sealed = dataSealed()
+
   DataInner(
     scope,
     find = if (source) find else null,
@@ -219,7 +223,7 @@ internal fun DataMarkdownPage(scope: FluidViewerCustomScope, model: DataMarkdown
       viewerTypeActions(strings.more) {
         listOfNotNull(
           if (model.headings.isEmpty()) null else FluidContextAction(strings.contents) { contents = true },
-          FluidContextAction(strings.copyText) { clipboard.setText(AnnotatedString(model.text)) },
+          FluidContextAction(strings.copyText) { clipboard.setText(AnnotatedString(model.text)) }.takeUnless { sealed },
         )
       }
     },
@@ -240,7 +244,8 @@ internal fun DataMarkdownPage(scope: FluidViewerCustomScope, model: DataMarkdown
         ),
       ) {
         itemsIndexed(model.chunks, key = { i, _ -> i }) { _, chunk ->
-          FluidMarkdown(chunk, Modifier.fillMaxWidth().padding(bottom = 10.dp), style = style, onLinkClick = open, selectable = true)
+          // R38 · E-139: nel visore sigillato non si seleziona (e il codice non si copia: lo toglie FluidMarkdown).
+          FluidMarkdown(chunk, Modifier.fillMaxWidth().padding(bottom = 10.dp), style = style, onLinkClick = open, selectable = !sealed)
         }
       }
     }
@@ -370,8 +375,10 @@ internal fun DataHtmlPage(scope: FluidViewerCustomScope, model: DataHtmlModel, s
           )
         }
         FluidWebContent(
-          html = html,
+          // R38 · E-139: sigillato, la pagina non si seleziona (niente appunti) e i collegamenti non portano fuori.
+          html = if (dataSealed()) DataWeb.sealed(html) else html,
           onLinkClick = { link: FluidWebLink -> open(link.url) },
+
           modifier = Modifier.fillMaxWidth().height(height).semantics { this[DataTextZoomKey] = zoom },
           state = state,
           onRequest = model.policy::handle,

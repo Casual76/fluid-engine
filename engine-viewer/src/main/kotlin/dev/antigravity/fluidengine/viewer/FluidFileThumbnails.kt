@@ -298,12 +298,23 @@ object FluidFileThumbnails {
     source: FluidThumbnailSource? = null,
   ): FluidFileThumbnail = fetch(context, file, sizePx, look, timeoutMillis, options, optional = false, source) ?: noViewerMemory()
 
-  /** Prepara una tessera fuori schermo solo finché il processo permette il prefetch. F8.89: [source] come in [load]. */
+  /**
+   * Prepara una tessera fuori schermo solo finché il processo permette il prefetch. F8.89: [source] come in [load].
+   * R38 · E-136 (revisione B3): [options] come in [load]: le famiglie ammesse e la scelta dai soli byte del visore che
+   * mostrerà il file valgono anche per la sua tessera.
+   */
   suspend fun prefetch(context: Context, file: FluidViewerFile, sizePx: Int,
-    look: FluidThumbnailLook = FluidThumbnailLook.Light, source: FluidThumbnailSource? = null) {
-    try { fetch(context, file, sizePx, look, DefaultTimeoutMillis, FluidViewerOptions(), optional = true, source) }
+    look: FluidThumbnailLook = FluidThumbnailLook.Light, source: FluidThumbnailSource? = null,
+    options: FluidViewerOptions = FluidViewerOptions()) {
+    try { fetch(context, file, sizePx, look, DefaultTimeoutMillis, options, optional = true, source) }
     catch (_: CancellationException) { currentCoroutineContext().ensureActive() }
   }
+
+  /** La firma della R37, senza `options`: mantenuta per la compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  suspend fun prefetch(context: Context, file: FluidViewerFile, sizePx: Int,
+    look: FluidThumbnailLook = FluidThumbnailLook.Light, source: FluidThumbnailSource? = null) =
+    prefetch(context, file, sizePx, look, source, FluidViewerOptions())
 
   private suspend fun fetch(context: Context, file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook,
     timeoutMillis: Long, options: FluidViewerOptions, optional: Boolean, source: FluidThumbnailSource?): FluidFileThumbnail? {
@@ -311,7 +322,8 @@ object FluidFileThumbnails {
     val app = context.applicationContext ?: context
     val memory = memory(app)
     if (optional && !memory.mayPrefetch(FluidMemoryCategory.THUMBNAILS)) return null
-    val key = key(file, sizePx, look)
+    val key = key(file, sizePx, look, options)
+
     val reader = currentCoroutineContext()[FluidPageRead]
     val flight = synchronized(lock) {
       cancelFlights(key::supersedes)
@@ -342,8 +354,9 @@ object FluidFileThumbnails {
     }
   }
 
-  internal fun cachedForReader(file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook, reader: FluidPageRead) =
-    synchronized(lock) { live(key(file, sizePx, look))?.read(reader) }
+  internal fun cachedForReader(file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook, reader: FluidPageRead,
+    options: FluidViewerOptions = FluidViewerOptions()) =
+    synchronized(lock) { live(key(file, sizePx, look, options))?.read(reader) }
 
   /** Toglie dalla cache le miniature di [file], a ogni misura e con ogni colore. */
   fun evict(file: FluidViewerFile) {
@@ -382,10 +395,11 @@ object FluidFileThumbnails {
     bytes = 0
   }
 
-  private fun key(file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook): Key {
+  private fun key(file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook, options: FluidViewerOptions = FluidViewerOptions()): Key {
     val size = FluidThumbnailPainter.clampSize(sizePx)
     val bucket = (size + 31) / 32 * 32
-    val families = FluidViewerRegistry.families.joinToString(",") { it.id }
+    // R38 · E-136: la miniatura di un visore con meno famiglie (o senza la scelta dai byte) è un'altra miniatura.
+    val families = fluidFamiliesFor(options).joinToString(",") { it.id } + if (options.familiesFromBytes) "" else "|nome"
     return Key(file.uri.toString(), file.name, file.mimeType, file.sizeBytes, file.modifiedAtMillis, file.revision,
       bucket.coerceAtMost(FluidThumbnailPainter.MaxSizePx), look, families)
   }
@@ -567,6 +581,10 @@ object FluidFileThumbnails {
  *
  * F8.89 (E-60): [source] è la sorgente che dà le miniature già fatte, di serie quella della composizione
  * ([LocalFluidThumbnailSource]; senza, null: le fa l'engine come prima).
+ *
+ * R38 · E-136 (revisione B3): [options] sono quelle del visore che mostrerà il file (le famiglie ammesse,
+ * `familiesFromBytes`): una tessera della cartella sicura non passa da una famiglia che il visore non ammette. Di serie
+ * `FluidViewerOptions()`, come prima.
  */
 @Composable
 fun rememberFluidFileThumbnail(
@@ -575,16 +593,40 @@ fun rememberFluidFileThumbnail(
   look: FluidThumbnailLook = rememberFluidThumbnailLook(),
   timeoutMillis: Long = FluidFileThumbnails.DefaultTimeoutMillis,
   source: FluidThumbnailSource? = LocalFluidThumbnailSource.current,
+  options: FluidViewerOptions = FluidViewerOptions(),
+): FluidFileThumbnail? = rememberThumbnail(file, sizePx, look, timeoutMillis, source, options)
+
+/** La firma della R37, senza `options`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun rememberFluidFileThumbnail(
+  file: FluidViewerFile?,
+  sizePx: Int,
+  look: FluidThumbnailLook = rememberFluidThumbnailLook(),
+  timeoutMillis: Long = FluidFileThumbnails.DefaultTimeoutMillis,
+  source: FluidThumbnailSource? = LocalFluidThumbnailSource.current,
+): FluidFileThumbnail? = rememberThumbnail(file, sizePx, look, timeoutMillis, source, FluidViewerOptions())
+
+@Composable
+private fun rememberThumbnail(
+  file: FluidViewerFile?,
+  sizePx: Int,
+  look: FluidThumbnailLook,
+  timeoutMillis: Long,
+  source: FluidThumbnailSource?,
+  options: FluidViewerOptions,
 ): FluidFileThumbnail? {
   val context = LocalContext.current
   val memory = remember(context) { ViewerMemory.get(context) }
   val visible = memory.resources.uiVisible.collectAsState().value
-  val reader = remember(file, sizePx, look, visible) { FluidPageRead() }
-  val state = remember(reader) { mutableStateOf(if (file != null && visible) FluidFileThumbnails.cachedForReader(file, sizePx, look, reader) else null) }
+  val reader = remember(file, sizePx, look, visible, options) { FluidPageRead() }
+  val state = remember(reader) {
+    mutableStateOf(if (file != null && visible) FluidFileThumbnails.cachedForReader(file, sizePx, look, reader, options) else null)
+  }
   LaunchedEffect(reader) {
     if (visible && file != null && state.value == null)
       state.value = try {
-        withContext(reader) { FluidFileThumbnails.load(context, file, sizePx, look, timeoutMillis, source = source) }
+        withContext(reader) { FluidFileThumbnails.load(context, file, sizePx, look, timeoutMillis, options, source) }
       } catch (_: FluidViewerException) { null }
   }
   return state.value

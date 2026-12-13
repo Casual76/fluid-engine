@@ -329,6 +329,18 @@ private fun FluidFileViewerFrame(
   // condivisione stanno dentro il foglio e campionano il file, non la pagina dell'app scurita sotto.
   val outerModal = LocalFluidGlassModalHostState.current.takeIf { sheet == null }
   val modal = outerModal ?: rememberFluidGlassModalHostState()
+  // R38 · E-141 di Pampa Archive (R37.1): il pannello Informazioni sta **nel visore**, fin dall'apertura. Sotto 840 dp è un
+  // foglio, e un foglio si registra nell'host più vicino: con l'host dell'app (un visore a pagina intera, in una scheda di
+  // `FluidTabPages`) restava disegnato e attivo sopra le altre schede quando la scheda del visore si nascondeva (una
+  // notifica che porta a Trasferimenti), e intercettava i tocchi della scheda davanti. Qui ha un host suo, disegnato dentro
+  // la pagina del visore: si nasconde con la scheda (non posato, senza tocchi e senza TalkBack), esce con lei
+  // nell'animazione, e torna com'era (aperto, alla sua altezza) senza una seconda apertura. Vale dentro una scheda di
+  // `FluidTabPages`, l'unico posto dove una pagina resta composta da nascosta; fuori, come prima. Nel foglio (o senza host
+  // dell'app) il visore ha già il suo host, e il pannello sta lì come prima. Gli altri modali del visore (il menu del nome,
+  // il foglio di condivisione) restano nell'host di prima.
+  val ownInfoModal = rememberFluidGlassModalHostState()
+  val infoModal = if (outerModal != null && LocalFluidTabPage.current) ownInfoModal else modal
+
   // Opening a file can start asynchronous work in the owner's registry. A speculative pager
   // subcomposition may be discarded: it must not be the first caller that opens the file.
   // Resolve the visible neighbours in the frame, then the current page (the registry's centre).
@@ -358,10 +370,12 @@ private fun FluidFileViewerFrame(
   for (page in files.keys) pageActions[page] = key(page) { fileActions(page) }
   val printContext = LocalContext.current
   val printScope = rememberCoroutineScope()
+  // R38 · E-137: con `FluidViewerPolicy(print = false)` niente «Stampa», né questa né quella dell'app.
+  val policy = LocalFluidViewerPolicy.current
   val printFor: (Int) -> (() -> Unit)? = { page ->
     val source = (files[page] as? FluidViewerContent.Pages)?.source
     val name = pageDetails[page]?.file?.name
-    if (source == null || name == null || source.count <= 0) null
+    if (!policy.print || source == null || name == null || source.count <= 0) null
     else ({ viewerPrintPages(printContext, fluidViewerTitleName(name), source, printScope, strings.printFallbackName) })
   }
   val photo = file?.blackBackground == true
@@ -484,7 +498,9 @@ private fun FluidFileViewerFrame(
                   .then(if (item.transparent && ratio != null) Modifier.viewerTransparencyBoard() else Modifier)
                   else if (video != null) Modifier.fillMaxSize() else Modifier.fillMaxSize().then(shared)
                 val menuLabels = if (pageInfo == null) emptySet() else viewerFileMenuEntries(pageActions[page],
-                  pageInfo.actions, printFor(page), openInfo.takeIf { hasInfo }, emptySet(), strings).mapTo(HashSet()) { it.label }
+                  pageInfo.actions, printFor(page), openInfo.takeIf { hasInfo }, emptySet(), strings, policy.print)
+                  .mapTo(HashSet()) { it.label }
+
                 val resumeSlot = remember(resumeSource, page, item) { resumeSource?.invoke(page) }
                 CompositionLocalProvider(LocalContentColor provides if (item.blackBackground) Color.White else theme.onSurface,
                   LocalViewerInfo provides pageInfo, LocalViewerPage provides pageScope, LocalViewerEntrance provides claim,
@@ -527,12 +543,17 @@ private fun FluidFileViewerFrame(
       // sopra una foto (il fondo nero) sta sul lato scuro anche col tema chiaro: il vetro e l'inchiostro di chi ci sta
       // sono quelli dei tasti del visore, non quelli del tema.
       BlackMediaAppearance(photo) { ViewerOverlaySlot(overlayHost, backdrop, bottomBar.value, overlay) }
-      if (file != null) ViewerInfo(infoOpen, wideInspector, backdrop, strings, { infoOpen = false }) {
-        ViewerInfoBody(suppliedInfo ?: defaultViewerInfo(file, strings), backdrop, strings, { infoOpen = false }) {
-          info?.invoke(index)
+      // R38 · E-141: il pannello (e ciò che apre) nell'host del visore, non in quello dell'app.
+      if (file != null) CompositionLocalProvider(LocalFluidGlassModalHostState provides infoModal) {
+        // R38 · E-139: la regola del visore arriva al foglio col modale (`FluidGlassModalPortalEntry`), ovunque si componga.
+        ViewerInfo(infoOpen, wideInspector, backdrop, strings, { infoOpen = false }) {
+          ViewerInfoBody(suppliedInfo ?: defaultViewerInfo(file, strings), backdrop, strings, { infoOpen = false }) {
+            info?.invoke(index)
+          }
         }
       }
       if (outerModal == null) FluidGlassModalHost(modal, backdrop)
+      else if (infoModal !== modal) FluidGlassModalHost(infoModal, backdrop)
     }
   }
   val pagerOwnsChrome = count > 1 && (coversNavigation || LocalFluidPageBar.current == null)

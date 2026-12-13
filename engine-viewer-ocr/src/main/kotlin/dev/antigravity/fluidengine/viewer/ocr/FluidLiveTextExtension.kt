@@ -51,6 +51,7 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageAccessory
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageMatch
 import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerPageActive
 import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerZoom
+import dev.antigravity.fluidengine.viewer.FluidPdfTextSource
 import dev.antigravity.fluidengine.viewer.FluidViewerExtension
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
 import kotlinx.coroutines.delay
@@ -71,7 +72,7 @@ class FluidLiveTextExtension : FluidViewerExtension {
     return when (content) {
       is FluidViewerContent.Image -> FluidViewerContent.Image(content.aspectRatio, content.transparent) {
         LiveTextImage(key, content.aspectRatio ?: 1f, content.draw) { ctx -> decodeForReading(ctx, file.uri, ReadMaxPixels) }
-      }
+      }.also { synchronized(images) { images[it] = key } }
       // Solo i PDF (i documenti scansiti): un documento Office ha già il suo testo, e la sua sorgente ha capacità sue
       // (le note del relatore, FluidPageNotes) che un involucro nasconderebbe. F8.31: un PDF col testo vero
       // (engine-viewer-pdf, FluidPageText) tiene le sue capacità e «Leggi testo» resta per le sue pagine scansite.
@@ -84,10 +85,27 @@ class FluidLiveTextExtension : FluidViewerExtension {
     }
   }
 
+  /**
+   * R38 · E-125 · Le pagine lette con «Leggi testo» di un contenuto decorato qui: per un documento quelle già lette
+   * (le altre `null`), per una foto la sua sola pagina se è letta.
+   */
+  override fun recognizedText(file: FluidViewerFile, content: FluidViewerContent): FluidPdfTextSource? = when (content) {
+    is FluidViewerContent.Pages -> (content.source as? LiveTextPages)?.recognized()
+    is FluidViewerContent.Image -> synchronized(images) { images[content] }?.let(::LiveTextImageText)
+    else -> null
+  }
+
   private val FluidViewerFile.isPdf: Boolean
+
     get() = mimeType?.lowercase()?.startsWith("application/pdf") == true || name.lowercase().endsWith(".pdf")
 
   internal companion object {
+    /**
+     * R38 · E-125 · Le foto decorate e la loro chiave di lettura, per tutte le istanze dell'estensione (quella trovata da
+     * `ServiceLoader` e quelle installate a mano): deboli, una foto che esce dal visore se ne va da sola.
+     */
+    private val images = java.util.WeakHashMap<FluidViewerContent, String>()
+
     /** La foto da leggere: al più 8 MP. Di più non serve al riconoscimento e costa memoria. */
     const val ReadMaxPixels: Long = 8_000_000L
 
@@ -283,6 +301,19 @@ internal open class LiveTextPages(private val pages: FluidPageSource, private va
     }
   }
 
+  /**
+   * R38 · E-125 · Le pagine già lette, da 1, per `FluidViewerFiles.ocrText`: il testo di quelle in vista o in memoria
+   * ([FluidLiveText.cached]); `null` per le altre e per quelle col testo vero ([readsPage] falso), che dà il PDF.
+   */
+  internal fun recognized(): FluidPdfTextSource = object : FluidPdfTextSource {
+    override val pageCount: Int get() = count
+    override suspend fun pageText(page: Int): String? {
+      val index = page - 1
+      if (index !in 0 until count || !readsPage(index)) return null
+      return (states[index]?.text ?: FluidLiveText.cached(pageKey(index)))?.text?.takeIf { it.isNotBlank() }
+    }
+  }
+
   override suspend fun searchPages(query: String): List<FluidViewerPageMatch> {
     val ctx = context ?: return emptyList()
     val out = ArrayList<FluidViewerPageMatch>()
@@ -316,6 +347,9 @@ internal class LiveTextRichPages(private val document: FluidPageSource, key: Str
   private val blank = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
 
   override val locked: Boolean get() = (document as? FluidPagePassword)?.locked ?: false
+  /** R38 · E-127 · La trappola del piano: l'involucro inoltra anche `encrypted`, o l'app lo perderebbe con l'OCR. */
+  override val encrypted: Boolean get() = (document as? FluidPagePassword)?.encrypted ?: false
+
   override suspend fun unlock(password: String): Boolean = (document as? FluidPagePassword)?.unlock(password) ?: true
   override suspend fun outline(): List<FluidPageOutlineItem> = (document as? FluidPageOutline)?.outline().orEmpty()
   override suspend fun links(index: Int): List<FluidPageLink> = (document as? FluidPageLinks)?.links(index).orEmpty()
@@ -335,4 +369,11 @@ internal class LiveTextRichPages(private val document: FluidPageSource, key: Str
     val real = (document as? FluidPageTextSearch)?.searchPages(query).orEmpty()
     return (real + super.searchPages(query)).sortedBy { it.page }
   }
+}
+
+/** R38 · E-125 · La sola pagina di una foto letta con «Leggi testo», se è letta. */
+internal class LiveTextImageText(private val key: String) : FluidPdfTextSource {
+  override val pageCount: Int get() = 1
+  override suspend fun pageText(page: Int): String? =
+    if (page == 1) FluidLiveText.cached(key)?.text?.takeIf { it.isNotBlank() } else null
 }

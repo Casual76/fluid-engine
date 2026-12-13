@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerSealed
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidConsumedInsets
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerEntranceLoading
 
@@ -224,6 +225,8 @@ fun FluidWebContent(
   val request by rememberUpdatedState(onRequest)
   val link by rememberUpdatedState(onLinkClick)
   val longLink by rememberUpdatedState(onLinkLongPress)
+  // R38 · E-139 (revisione C2): dentro un visore sigillato la vista stessa non seleziona e non copia (vedi `ClosedWebView.sealed`).
+  val sealed = currentFluidViewerSealed()
   // M-34 (R36) · Il bordo elastico della FluidScreen intorno, se c'e': letto all'atto della rivendicazione.
   val screenOverscroll by rememberUpdatedState(LocalFluidScreenOverscroll.current)
   // ENG-NEW-05 (R36) · Dentro la lista di FluidScreen la barra di navigazione e' gia' nel suo contentPadding.
@@ -303,6 +306,7 @@ fun FluidWebContent(
                 anchor.container = container
                 try {
                   val web = ClosedWebView(context, darkening)
+                  web.sealed = sealed
                   view = web
                   web.configure(bytes, { request(it) }, { link(it) }, { longLink?.invoke(it) },
                     onPaint = { state.ready(token) },
@@ -327,7 +331,9 @@ fun FluidWebContent(
                 container.setPadding(0, 0, 0, safeBottomPx)
               }
               view?.takeUnless { it.released }?.let { web ->
+                web.sealed = sealed
                 web.updateAppearance(zoom, darkening, pinchZoom)
+
                 web.internalScroll = internalScroll
                 state.scrollsInternally = internalScroll
               }

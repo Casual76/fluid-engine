@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareActions
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareOptions
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import dev.antigravity.fluidengine.ui.fluid.share.rememberFluidNoOtherAppNotice
 import androidx.compose.ui.platform.LocalView
@@ -299,9 +300,10 @@ internal fun BoxScope.ViewerChrome(
     fluidRunFileAction(action) { actionFailed = true }
   }
   val wantsFileMenu = fileName != null && count > 0 && tool == null
+  val printAllowed = LocalFluidViewerPolicy.current.print
   val fileMenu: (Set<String>) -> List<ViewerFileEntry>? = { dock ->
     if (!wantsFileMenu) null
-    else viewerFileMenuEntries(fileActions, info?.actions.orEmpty(), print, onInfo, dock, strings).ifEmpty { null }
+    else viewerFileMenuEntries(fileActions, info?.actions.orEmpty(), print, onInfo, dock, strings, printAllowed).ifEmpty { null }
   }
   // F8.27 · Nel foglio (il modo di serie per aprire un file): la X a sinistra, condividi a destra (il foglio di
   // condivisione, con «Apri nell'app predefinita»), «i» nella fila in basso al posto di condividi.
@@ -549,8 +551,12 @@ internal fun BoxScope.ViewerChrome(
           asked = null
         },
         actions = listOf(openDefault),
+        // R38 · E-137 (revisione C1): con `FluidViewerPolicy(print = false)` neanche il foglio di condivisione del visore
+        // offre «Stampa». La regola si legge qui, fuori dal foglio (che l'host compone altrove).
+        options = FluidShareOptions(print = printAllowed),
         // F8.49: il foglio parla la lingua del visore.
         labels = LocalFluidLabels.current.viewer.share,
+
       )
     }
     if (actionFailed && visible) Text(strings.actionFailed,

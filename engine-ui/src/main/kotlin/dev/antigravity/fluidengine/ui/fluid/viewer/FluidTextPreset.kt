@@ -467,6 +467,7 @@ fun FluidTextPreset(
   var lineNumbers by rememberSaveable { mutableStateOf(true) }
   var goingToLine by rememberSaveable { mutableStateOf(false) }
   val clipboard = LocalClipboardManager.current
+  val sealed = currentFluidViewerSealed()
   val scope = rememberCoroutineScope()
   var finding by rememberSaveable { mutableStateOf(false) }
   val queryState = rememberSaveable { mutableStateOf("") }
@@ -626,7 +627,8 @@ fun FluidTextPreset(
         add(FluidContextAction(strings.goToLine) { goingToLine = true })
         add(FluidContextAction(strings.lineNumbers, selected = lineNumbers) { lineNumbers = !lineNumbers })
         val size = info?.file?.sizeBytes
-        if (size == null || size <= FluidTextPresetDefaults.CopyTextMaxChars) add(FluidContextAction(strings.copyText,
+        // R38 · E-139: nel visore sigillato niente «Copia il testo».
+        if (!sealed && (size == null || size <= FluidTextPresetDefaults.CopyTextMaxChars)) add(FluidContextAction(strings.copyText,
           icon = FluidIcons.ContentCopy, startsSection = true) {
           scope.launch {
             doc.loadAll()

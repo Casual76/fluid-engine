@@ -54,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerSealed
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguage
@@ -321,11 +322,13 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.dra
 @Composable
 private fun LiveTextLines(state: FluidLiveTextState, text: FluidRecognizedText, strings: FluidLiveTextStrings, w: Float, h: Float) {
   val context = LocalContext.current
+  // R38 · E-139: la riga resta per TalkBack; nel visore sigillato senza «Copia la riga».
+  val sealed = currentFluidViewerSealed()
   Layout(content = {
     text.lines.forEachIndexed { i, line ->
       Box(Modifier.testTag(FluidLiveTextTags.line(i)).semantics {
         this.text = AnnotatedString(line.text)
-        customActions = listOf(CustomAccessibilityAction(strings.copyLine) { copy(context, line.text); true })
+        if (!sealed) customActions = listOf(CustomAccessibilityAction(strings.copyLine) { copy(context, line.text); true })
       })
     }
   }) { measurables, _ ->

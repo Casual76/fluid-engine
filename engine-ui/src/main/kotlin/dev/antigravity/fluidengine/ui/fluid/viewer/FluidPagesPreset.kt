@@ -212,6 +212,17 @@ data class FluidPagesPresetStrings(
  * A continuous vertical reader for the [FluidFileViewer] renderer slot. A pinch changes the width of the
  * whole column, preserving its place in the vertical list. Open the thumbnail sheet to jump directly to a page.
  * The source is borrowed for as long as this preset is composed. Use a new source when the document changes.
+ *
+ * R38 · E-126 di Pampa Archive · [onPageChange] riceve **la pagina in vista** (da 0) ogni volta che cambia, anche mentre
+ * si scorre, e la prima volta appena il documento ha pagine: quella che il contatore mostra («Pagina 3 di 9»). Prima l'app
+ * la ricavava da `FluidViewerResumeSlot.save`, che arriva solo a pagina ferma. `FluidFileViewer(onPageChange = …)` resta
+ * l'indice del **file** nel visore. Di serie null: niente cambia.
+ *
+ * ```kotlin
+ * FluidFileViewer(count, content, renderContent = { file, visible ->
+ *   if (file is FluidViewerContent.Pages) FluidPagesPreset(file, visible, onPageChange = { pagina = it }) else …
+ * })
+ * ```
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -220,6 +231,28 @@ fun FluidPagesPreset(
   chromeVisible: Boolean,
   modifier: Modifier = Modifier,
   strings: FluidPagesPresetStrings = LocalFluidLabels.current.viewer.pages,
+  onPageChange: ((Int) -> Unit)? = null,
+) = FluidPagesPresetImpl(content, chromeVisible, modifier, strings, onPageChange)
+
+/** La firma della R37, senza `onPageChange`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FluidPagesPreset(
+  content: FluidViewerContent.Pages,
+  chromeVisible: Boolean,
+  modifier: Modifier = Modifier,
+  strings: FluidPagesPresetStrings = LocalFluidLabels.current.viewer.pages,
+) = FluidPagesPresetImpl(content, chromeVisible, modifier, strings, null)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FluidPagesPresetImpl(
+  content: FluidViewerContent.Pages,
+  chromeVisible: Boolean,
+  modifier: Modifier,
+  strings: FluidPagesPresetStrings,
+  onPageChange: ((Int) -> Unit)?,
 ) {
   val source = content.source
   val entrance = awaitViewerEntrance()
@@ -334,6 +367,8 @@ fun FluidPagesPreset(
     if (selection.active && active) FluidSelectionBackEffect(enabled = true) { selection.clear() }
     LaunchedEffect(active) { if (!active) selection.clear() }
     val clipboard = LocalClipboardManager.current
+    // R38 · E-139: nel visore sigillato niente «Copia il testo» (la selezione e i collegamenti li sigilla il loro livello).
+    val sealed = currentFluidViewerSealed()
     val scope = rememberCoroutineScope()
     val notice = rememberViewerNotice(info?.file?.name)
     ViewerPresetToolbar {
@@ -362,7 +397,7 @@ fun FluidPagesPreset(
             add(FluidContextAction(strings.pageThumbnails, icon = FluidIcons.GridView) { thumbnails = true })
           }
           if (outline.isNotEmpty()) add(FluidContextAction(strings.outline) { showingOutline = true })
-          if (textSource != null) add(FluidContextAction(strings.copyText) {
+          if (textSource != null && !sealed) add(FluidContextAction(strings.copyText) {
             scope.launch {
               try {
                 val document = textSource.documentText(count, FluidTextPresetDefaults.CopyTextMaxChars)
@@ -396,6 +431,21 @@ fun FluidPagesPreset(
           ?: visibleViewerPage(pages.layoutInfo, pages.canScrollBackward, pages.canScrollForward, count)
       }
     }
+    // R38 · E-126: la pagina in vista all'app, quando cambia (e la prima volta), anche durante lo scorrimento.
+    // Revisione M2: l'ultima pagina detta resta fuori dall'effetto, che riparte quando cambia il conteggio (una sorgente
+    // che conta le pagine mano a mano): la stessa pagina non si ripete.
+    val pageChange by rememberUpdatedState(onPageChange)
+    val lastPage = remember(pages) { intArrayOf(-1) }
+    if (onPageChange != null) LaunchedEffect(pages, count) {
+      if (count <= 0) return@LaunchedEffect
+      snapshotFlow { current }.collect { page ->
+        if (page != lastPage[0]) {
+          lastPage[0] = page
+          pageChange?.invoke(page)
+        }
+      }
+    }
+
     if (resume != null) {
       // F8.18: la posizione si salva a riposo (fine dello scorrimento, cambio di zoom, pagina lasciata), mai a ogni
       // fotogramma: il negozio la tiene in memoria e la scrive più tardi.

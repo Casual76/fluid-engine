@@ -2,6 +2,7 @@
 
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.view.KeyEvent
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -54,6 +55,26 @@ internal open class ClosedWebView(context: Context, darkening: Boolean) : WebVie
   var released = false
     private set
   var internalScroll = false
+
+  /**
+   * R38 · E-139 (revisione C2) · Il contenuto di un visore sigillato (`FluidViewerPolicy.sealed`): la vista non apre il menu
+   * della selezione (l'`ActionMode` di Copia, Condividi, Seleziona tutto: `startActionMode` dà null) e scarta le
+   * scorciatoie di copia e taglio della tastiera (Ctrl/Meta + C, X, Insert; i tasti Copia e Taglia), qualunque cosa dica il
+   * CSS della pagina. JavaScript è già spento. Lo scrive `FluidWebContent` dalla regola della composizione.
+   */
+  var sealed = false
+
+  override fun startActionMode(callback: android.view.ActionMode.Callback?): android.view.ActionMode? =
+    if (sealed) null else super.startActionMode(callback)
+
+  override fun startActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode? =
+    if (sealed) null else super.startActionMode(callback, type)
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (sealed && fluidSealedWebKey(event.keyCode, event.isCtrlPressed || event.isMetaPressed)) return true
+    return super.dispatchKeyEvent(event)
+  }
+
   private var profileName: String? = null
   private var reportHeight: (Int) -> Unit = {}
   private var lastHeight = 0
@@ -627,3 +648,10 @@ internal fun response(mime: String, encoding: String?, stream: InputStream): Web
 
 internal fun blocked(): WebResourceResponse = WebResourceResponse("text/plain", "UTF-8", 403, "Blocked",
   mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(byteArrayOf()))
+
+/** R38 · E-139 · I tasti che copiano o tagliano dal contenuto: scartati nella WebView sigillata. Pura. */
+internal fun fluidSealedWebKey(keyCode: Int, modifier: Boolean): Boolean = when (keyCode) {
+  KeyEvent.KEYCODE_COPY, KeyEvent.KEYCODE_CUT -> true
+  KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_INSERT -> modifier
+  else -> false
+}

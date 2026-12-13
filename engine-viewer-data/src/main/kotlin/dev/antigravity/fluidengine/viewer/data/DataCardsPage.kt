@@ -187,12 +187,14 @@ internal fun DataCalendarPage(scope: FluidViewerCustomScope, model: DataCalendar
   val calendar = model.calendar
   val device = remember { ZoneId.systemDefault() }
   val clipboard = LocalClipboardManager.current
+  // R38 · E-139: nel visore sigillato niente «Aggiungi al calendario» e niente eventi negli appunti.
+  val sealed = dataSealed()
   DataInner(
     scope,
     actions = {
-      model.openWith?.let { text("data.ics.add", strings.addToCalendar, it, placement = FluidToolbarPlacement.BottomBar) }
+      model.openWith?.takeUnless { sealed }?.let { text("data.ics.add", strings.addToCalendar, it, placement = FluidToolbarPlacement.BottomBar) }
       // L'azione del tipo (F6C.20): gli eventi in testo negli appunti. «Aggiungi al calendario» resta in barra.
-      if (calendar.events.isNotEmpty()) viewerTypeActions(strings.more) {
+      if (calendar.events.isNotEmpty() && !sealed) viewerTypeActions(strings.more) {
         listOf(FluidContextAction(strings.copyEvents) {
           clipboard.setText(AnnotatedString(DataWhen.plainText(calendar.events, device, strings.allDay, words)))
         })
@@ -258,12 +260,14 @@ internal fun DataContactsPage(scope: FluidViewerCustomScope, model: DataContacts
   val strings = settings.strings
   val words = rememberDataWords(settings)
   val clipboard = LocalClipboardManager.current
+  // R38 · E-139: nel visore sigillato niente «Aggiungi ai contatti», niente contatti negli appunti, campi non copiabili.
+  val sealed = dataSealed()
   DataInner(
     scope,
     actions = {
-      model.openWith?.let { text("data.vcf.add", strings.addToContacts, it, placement = FluidToolbarPlacement.BottomBar) }
+      model.openWith?.takeUnless { sealed }?.let { text("data.vcf.add", strings.addToContacts, it, placement = FluidToolbarPlacement.BottomBar) }
       // L'azione del tipo (F6C.20): i contatti in testo negli appunti. «Aggiungi ai contatti» resta in barra.
-      viewerTypeActions(strings.more) {
+      if (!sealed) viewerTypeActions(strings.more) {
         listOf(FluidContextAction(strings.copyContacts) {
           clipboard.setText(AnnotatedString(dataContactsPlainText(model.contacts, words)))
         })
@@ -311,9 +315,10 @@ internal fun DataContactsPage(scope: FluidViewerCustomScope, model: DataContacts
           }
           if (fields.isNotEmpty()) Column(Modifier.fillMaxWidth().dataCard().clip(ContinuousCornerShape(FluidRadius.Group))) {
             fields.forEachIndexed { i, (label, value) ->
-              DataField(label, value, Modifier.combinedClickable(onLongClickLabel = strings.copied, onLongClick = {
+              DataField(label, value, if (sealed) Modifier else Modifier.combinedClickable(onLongClickLabel = strings.copied, onLongClick = {
                 clipboard.setText(AnnotatedString(value))
               }, onClick = {}))
+
               if (i < fields.lastIndex) FluidListDivider()
             }
           }

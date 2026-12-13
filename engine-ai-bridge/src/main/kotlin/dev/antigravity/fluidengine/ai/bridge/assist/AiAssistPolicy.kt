@@ -173,13 +173,15 @@ class AiAssistPolicy(
       Entry("dev.pampa.pampanotes", "Pampa Notes", AllScopes + ScopeFile + ScopeTranscribe + ScopeCorrect),
       // F8.123 (M-15 c): Mail manda ad Aria anche il file aperto (un allegato, una mail come `message/rfc822`).
       Entry(MailPackage, "Pampa Mail", AllScopes + ScopeFile),
-      Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering + ScopeFile),
+      // R38 · P-32 (A8): la galleria modifica le foto con Aria (col suo sì per le foto).
+      Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering + ScopeFile + ScopeImageEdit),
       Entry("com.p2r3.convert", "Universal Converter", Answering),
       // F10.13 (E-01 del piano dell'archivio): risponde e manda il file aperto, senza strumenti ne' pagina. La `.debug`
       // vale solo con un ospite di sviluppo, come le altre.
       Entry("dev.pampa.archive", "Pampa Archive", setOf(ScopeAnswer, ScopeFile)),
       // F8.63 (K-03 della tastiera): domande, scrittura, traduzione, dettatura (K-01) e chat di testo, sempre col 5.
-      Entry(KeyboardPackage, "Fluid Keyboard", setOf(ScopeAnswer, ScopeRewrite, ScopeTranslate, ScopeDictate, ScopeChat), requiresHistory = true),
+      // R38 · P-32 (A8): anche la modifica delle foto, solo con l'istruzione di testo (senza maschera).
+      Entry(KeyboardPackage, "Fluid Keyboard", setOf(ScopeAnswer, ScopeRewrite, ScopeTranslate, ScopeDictate, ScopeChat, ScopeImageEdit), requiresHistory = true),
     ).associateBy { it.packageName }
   }
 }

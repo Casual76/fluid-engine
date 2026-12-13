@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R38 · P-32 · La modifica delle foto: le parole che PampAI mostra (il sì, la notifica muta del lavoro accelerato). -->
+  <string name="fluid_assist_image_edit_foreground">PampAI is editing a photo for %1$s</string>
+  <string name="fluid_assist_image_edit_confirm_title">Edit the photo?</string>
+  <string name="fluid_assist_image_edit_confirm_text">%1$s wants to edit a photo with %2$s. The photo leaves the phone.</string>
+  <string name="fluid_assist_image_edit_may_cost">It may cost</string>
+  <string name="fluid_assist_image_edit_confirm">Edit</string>
+  <string name="fluid_assist_image_edit_cancel">Cancel</string>
+</resources>

@@ -4,6 +4,12 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistCall
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistCaller
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistDictationCapabilities
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistExecutor
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImageEdit
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImageEditCall
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImageEditCapabilities
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImageEditConfirmation
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImageEditOutput
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistImageEditor
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistSink
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistTranscriber
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistTranscript
@@ -69,5 +75,46 @@ class FakeAiAssistTranscriber(
 
   companion object {
     const val DefaultText = "ehm ciao Marco virgola ci vediamo domani alle cinque"
+  }
+}
+
+/**
+ * R38 · P-32 · Il servizio di modifica delle foto finto (Allegato A § 10): capacita' da cambiare ([caps]), il sì
+ * dell'utente a copione ([answer]), la risposta a copione ([script], di serie l'immagine ricevuta rimandata uguale), le
+ * chiamate e le conferme chieste. Nessuna rete: le prove contano le chiamate.
+ */
+class FakeAiAssistImageEditor(
+  var caps: AiAssistImageEditCapabilities = AiAssistImageEditCapabilities(
+    ready = true, cost = AiAssistImageEdit.CostFree, service = FakeService, model = FakeModel,
+  ),
+  var answer: suspend (AiAssistImageEditConfirmation) -> Boolean = { true },
+  var script: suspend (AiAssistImageEditCall) -> AiAssistImageEditOutput = { call ->
+    AiAssistImageEditOutput(call.image, call.mime, "Fatto.", FakeService, FakeModel, AiAssistImageEdit.CostFree)
+  },
+) : AiAssistImageEditor {
+  val calls = ArrayList<AiAssistImageEditCall>()
+  val confirmations = ArrayList<AiAssistImageEditConfirmation>()
+  var cancelled = 0
+
+  override fun capabilities(caller: AiAssistCaller): AiAssistImageEditCapabilities = caps
+
+  override suspend fun confirm(request: AiAssistImageEditConfirmation): Boolean {
+    confirmations += request
+    return answer(request)
+  }
+
+  override suspend fun edit(call: AiAssistImageEditCall): AiAssistImageEditOutput {
+    calls += call
+    try {
+      return script(call)
+    } catch (e: CancellationException) {
+      cancelled++
+      throw e
+    }
+  }
+
+  companion object {
+    const val FakeService = "Servizio finto"
+    const val FakeModel = "Modello finto"
   }
 }

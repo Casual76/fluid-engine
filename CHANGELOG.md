@@ -190,6 +190,68 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
     attiva oppure il nuovo elenco. Un paragrafo rientrato di sola azione fra uno stacco
     e una figlia conserva un solo stacco utile. Numeri e rientri rimangono coerenti
     nella bolla, nella selezione e nella storia compatta, anche con una scheda di codice.
+- R38 · P-32, dopo la revisione di `af9d2d60` — **Il sì all'invio, la memoria, i rilanci e i limiti.** Due bloccanti e
+  quattro rilievi, tutti con una prova rossa prima (`R38P32RevisioneTest`, del revisore: R1–R5 rosse su `af9d2d60`, R2b
+  verde), piu' i minori. Nessuna firma tolta.
+  - **Il sì (A2) all'invio** · se il costo o il servizio non sono quelli del sì (cambiati mentre la richiesta aspettava),
+    la modifica si chiude prima della rete, senza spesa: `failed`/`model_changed`, tasto «Riprova».
+  - **La memoria** · foto e maschera si decodificano gia' ridotte (`inSampleSize`) sotto `maxOutputPixels`: una foto da 50
+    MP si lavora a 12 MP. Il contratto di `AiAssistImageCodec.decode` lo chiede. Un `OutOfMemoryError` diventa
+    `file_too_large`/`memory`, senza spesa, mai fuori dalla coroutine. La ricomposizione lavora sul posto, con le distanze
+    in un byte. Il calcolo del picco e' nella scheda, da confermare sul Tab S9.
+  - **I rilanci di WorkManager** · un lavoratore uscito senza chiudere (fermato prima della rete) chiude la modifica
+    `interrupted`; un secondo `runWork` nello stesso processo la chiude e torna `Failure`.
+  - **I limiti** · la richiesta entra sotto lo stesso lucchetto dei limiti (coda, 6 al minuto, 30 al giorno), anche
+    prima della sua ricevuta.
+  - **La maschera** · ridotta con la regola «vero se un pixel della sua area lo e'» e ricontrollata vuota dopo; il
+    ritaglio che non raggiunge le proporzioni del modello si chiude prima della spesa (`failed`/`crop_aspect`).
+  - **I minori** · `file_too_large`/`pixels` senza un tetto in byte; la frase di `image_free_only` dice che spegnere
+    «Solo gratuiti» vale anche per Aria e per la trascrizione; «Preparo la modifica» dopo il sì; `image deleted` a ogni
+    esito; `remainingMillis` nell'evento del sì; l'orientamento anche dalle WebP (HEIC: limite scritto); le modifiche
+    finite escono dalla memoria dopo un minuto.
+  - **Scostamento voluto dall'Allegato A § 4** · i numeri stanno in `AiAssistImageEditLimits`, non in `AiAssistLimits`
+    (una data class pubblica: sette campi nuovi volevano `copy` e `componentN` a mano).
+  - **Prove** · `R38P32ImageEditTest` 41 (36 della prima consegna, 5 nuove; rafforzate l'EXIF, la 5e e la 21),
+    `R38P32RevisioneTest` 6, `R38P32CompatTest` 4. Due mutazioni (il controllo `editing` del lavoratore e la guardia A2)
+    fanno cadere 5e, A2 e R1.
+- R38 · P-32 · **La modifica delle foto con Aria (`assist_image_edit` v1), con la maschera** (pacchetto `r38/modifica-foto`;
+  scheda `moduli/ai-bridge.md`). Una capacita' negoziata dentro il protocollo 5, col blocco `imageEdit` (versione 1):
+  nessun numero di protocollo nuovo, nessuna rottura. Le firme di prima restano (`R38P32CompatTest`, a riflessione).
+  - **Per le app** (MyCloud Gallery e Fluid Keyboard, A8) · `AiAssistClient.editImage`, `observeImageEdit`,
+    `imageEditStatus`, `cancelImageEdit`, `releaseImageEdit`; `AiAssistStatus.imageEdit` (il blocco di `assist_scope`
+    tipizzato: pronta, motivo, sì per le foto, servizio, modello, costo, maschera nativa, tetti) e
+    `AiAssistEntry.forImageEdit` (spento con «Aggiorna PampAI» o «Apri PampAI»). La foto e la maschera passano come
+    indirizzi usa e getta di F9.13 (una sorgente della cartella sicura si rifiuta nell'app con `file_sensitive`), il
+    risultato come voce `edit` del provider dei risultati (P-31a: un'ora, riapribile fino al rilascio, SHA-256 ricontrollato
+    da `AiAssistResultReader`). Con un PampAI di prima `needs_update` con `needs = [image_edit]` e **nessun indirizzo
+    creato**. `AiAssistImageEdit.actionFor(error)` da' il tasto per ogni errore (Allegato A § 5 e § 7).
+  - **Per PampAI** · `AiAssistImageEditHost`, il pezzo dell'ospite che PampAI riempie (il servizio `AiAssistImageEditor`
+    col sì, chi apre gli indirizzi, lo spazio `image-edit/in`, le ricevute durevoli `AiAssistImageEditReceipts` come quelle
+    della dettatura, il lavoro accelerato `AiAssistImageEditWork`) e passa in `AiAssistHost(parts = …)`; richiede il registro
+    dei risultati. La strada: controlli senza la foto (tabella, sì con un foglio solo `[app, image_edit]`, capacita',
+    pronta, `image_no_model`, `image_free_only`, limiti, istruzione, tipi e pesi dichiarati, indirizzo dell'app che chiama,
+    `no_space`), poi la lettura col cancello (tetti durante la lettura, formato dai primi byte, misura e orientamento
+    dall'intestazione, 50 MP), poi il sì (A2: a pagamento o `unknown`, non fidata, in secondo piano; il «no» non spende), poi
+    il posto (uno in corso in tutto, coda corta), poi il lavoro accelerato: `DROP_WORK_REQUEST` (rifiutato o non partito in
+    10 s: `busy` senza spesa), la ricevuta in `editing` **prima della rete**, un lavoratore rilanciato che la trova in
+    `editing` chiude `interrupted` con `Result.failure()`, mai `retry`. Il seguito della tastiera (H2, H4) e' di P-35.
+  - **La maschera** · nell'engine (uguale per ogni ospite): soglia a 128 (l'alfa se c'e'), proporzioni entro lo 0,5%
+    (ridimensionata, altrimenti `file_unsupported`/`mask_size`), vuota `failed`/`mask_empty` prima del servizio, tutta
+    bianca come nessuna; il ritaglio (la zona piu' il 25% per lato, almeno 256 px, alle proporzioni del modello), la risposta
+    controllata (oltre il 2%: `image_no_result`/`misaligned`, spesa) e ricomposta col bordo sfumato: fuori dalla zona i
+    pixel dell'originale, la misura dell'originale (fino a 16 MP), ricodifica senza EXIF, un PNG oltre 20 MiB esce JPEG con
+    `recompressed`. Per il modello `native` (`gemini-nano-banana-3`) anche la maschera del ritaglio va al servizio, e si
+    ricompone lo stesso. PampAI sceglie il modello, dice se e' `native` e formatta la chiamata del servizio.
+  - **Errori nuovi** · `image_no_model`, `image_free_only`, `image_refused` (non si riprovano), `image_no_result`; motivi
+    `mask`, `mask_size`, `mask_empty`, `misaligned`. Parole in italiano e in inglese (`AiAssistTexts`), stringhe locali
+    `assist_image_edit.xml` per il sì e la notifica muta del lavoro. La frase di un servizio non diventa mai un `reason`.
+  - **Cambia la tabella** · `ScopeImageEdit` alla voce di MyCloud Gallery e a quella di Fluid Keyboard (A8). Le modifiche
+    in corso contano nei posti delle domande (`AiAssistHostPart.askLoad`, interno). `AiAssistLimits` non cambia: i numeri
+    della modifica stanno in `AiAssistImageEditLimits`.
+  - **Prove** · `R38P32ImageEditTest` (36: P-32 § 11, Allegato A § 10, P-31a 5–5f con le ricevute vere e il lavoro
+    accelerato finto, il registro del consenso della R37 che risponde «non concesso» senza lanciare), `R38P32CompatTest`
+    (4), `FakeAiAssistImageEditor` nelle fixture. Rossa su `cf4862a0` (i tipi non c'erano). Le prove con due processi
+    veri sul Tab S9 restano al collaudo della `.27a` di PampAI.
 - R38 · P-36a · **Rilascio alla ripresa del saldo**. Se il deposito salva il rilascio durante una ripresa da stato, worker o pulizia e perde la conferma, il primo elenco che lo verifica chiude anche i parziali precedenti e libera il posto del definitivo. Il saldo e il termine della quota restano quelli del tentativo originale.
 - R38 · P-36a · **Ritiro dopo un errore del deposito**. Se il ponte ha verificato il rollback dell'ultimo saldo e l'elenco conferma lo stesso tentativo aperto, `cancelAll()` chiude subito i parziali. Una nuova scrittura richiede una nuova verifica. Quando l'elenco conferma un rilascio già salvato, il ponte chiude i soli riferimenti interessati senza ripetere l'addebito.
 - R38 · P-36a · **Ritiro dei parziali attivi**. Se l'elenco conferma un lavoro attivo e la lettura puntuale fallisce, `cancelAll()` chiude subito i parziali e libera la prenotazione. Il ponte mantiene il ritiro della riga in attesa di conferma e protegge il definitivo quando l'esito dell'ultimo saldo è ancora dubbio.

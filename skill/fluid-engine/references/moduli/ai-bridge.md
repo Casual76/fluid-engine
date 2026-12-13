@@ -1384,6 +1384,174 @@ La ricostruzione delle righe usa i dati fissi dello scenario. Le altre prove del
 Rimangono all'integrazione con le app la prova Binder tra processi Android, i permessi di sistema al
 riavvio del telefono, Room con il registro delle spese, codec, pianificazione, fogli e notifiche.
 
+## R38 · La modifica delle foto (P-32, `assist_image_edit`)
+
+Una capacità negoziata dentro il protocollo 5, come la dettatura: `assist_image_edit` col blocco `imageEdit`
+(`{"version": 1}`), offerta solo con `assist_history` e solo se PampAI passa il pezzo `AiAssistImageEditHost`. Un PampAI
+di prima non la offre: l'app riceve `needs_update` con `needs = [image_edit]` e **non crea nessun indirizzo**. Le app
+della tabella con `ScopeImageEdit` sono MyCloud Gallery e Fluid Keyboard (A8); per le altre `not_authorized`, e
+`assist_scope` non ha il blocco. Contratto completo: proposta § P-32 e Allegato A.
+
+### Nell'app (MyCloud Gallery, Fluid Keyboard)
+
+```kotlin
+val status = pampai.check()
+val entry = AiAssistEntry.forImageEdit(status)          // spento con «Aggiorna PampAI» o col motivo e «Apri PampAI»
+val block = status.imageEdit                            // servizio, modello, costo, maschera nativa, tetti; null: niente tasto
+when (val s = pampai.editImage(AiAssistImageEditRequest(
+  instruction = testo,                                  // 1–1.000 caratteri; mai nei registri
+  image = AiAssistImageEditInput(AiAssistFileSource.descriptor(pfd, sensitive = nascosta), "image/jpeg", size, w, h),
+  mask = maschera?.let { AiAssistImageEditInput(AiAssistFileSource.bytes(it), "image/png", it.size.toLong(), w, h) },
+  untrusted = !scrittaDallUtente, origin = AiAssistOrigin.Foreground,
+))) {
+  is AiAssistImageEditStart.Started -> pampai.observeImageEdit(s.opId).collect { p -> riga = AiAssistTexts.imageEditLine(p) }
+  is AiAssistImageEditStart.Refused -> mostra(s.error.message(), AiAssistImageEdit.actionFor(s.error))
+}
+```
+
+- La foto offerta è **già dritta** (rotazione nei pixel, niente EXIF, XMP, GPS); `width` e `height` sono della foto
+  mostrata, e la maschera (PNG a 8 bit, ≥ 128 = da cambiare; con l'alfa conta l'alfa) sta nelle stesse coordinate. Una
+  sorgente `sensitive` (i Nascosti, la cassaforte) si rifiuta **nell'app** con `file_sensitive`, prima dell'indirizzo.
+- Gli stati: «Aspetto la conferma in PampAI» (`awaitingConfirmation`), «In coda» (`PhaseQueued`, con `position`), «Invio
+  la foto», «Aria sta modificando la foto» (`PhaseEditing`: da qui `spent`). `AiAssistTexts.imageEditLine` dà la riga.
+- Il risultato (`AiAssistImageEditResult.ref`) si copia con `AiAssistResultReader` (controlla lo SHA-256: `file_changed`
+  e si riapre), poi `releaseImageEdit(opId)`. Resta un'ora; si riapre finché non lo si rilascia. Se l'app muore la
+  modifica va avanti: al ritorno `imageEditStatus(opId)` (o `observeImageEdit`) lo riconsegna con un permesso nuovo.
+- `cancelImageEdit(opId)`: prima dell'accettazione niente parte (anche se la richiesta arriva dopo); dopo, PampAI smette e
+  cancella copia e risultato. Da chiamare quando la foto viene nascosta o l'AppLock si chiude.
+- **Mai una modifica nuova da sola**: «Riprova» (`ActionRetry`) solo al tocco, con un `opId` nuovo.
+- Le azioni (`AiAssistImageEdit.actionFor`): `image_free_only`, `image_no_model`, `not_ready`, `no_space` → «Apri
+  PampAI»; `needs_update` → «Aggiorna PampAI»; `consent_required` → `consentIntent(error.needs)` (un foglio solo con
+  `[app, image_edit]` la prima volta); `image_no_result`, `busy`, `limit_reached`, `timeout`, `interrupted` → «Riprova»;
+  `image_refused` (cambiare istruzione), `not_authorized`, `file_sensitive`, una maschera vuota o sbagliata → nessun tasto.
+
+### In PampAI: il pezzo e cosa gli si dà
+
+```kotlin
+val edits = AiAssistImageEditHost(
+  editor = imageEditor,                                  // AiAssistImageEditor: modello, «Solo gratuiti», il sì, la chiamata
+  reader = AiAssistContentFileReader(context),
+  temps = DirectoryAiAssistImageTemps(File(context.noBackupFilesDir, "image-edit/in")),
+  receipts = roomImageEditReceipts,                      // AiAssistImageEditReceipts: durevoli, put scritto al ritorno
+  work = imageEditWork,                                  // AiAssistImageEditWork: WorkManager accelerato (sotto)
+)
+val host = AiAssistHost(executor, consents, …, texts = texts, results = results, parts = listOf(edits /*, transcribe, … */))
+```
+
+- **`AiAssistImageEditor.capabilities(caller)`**: pronto o `refusal` (`image_no_model`, `image_free_only`, `not_ready`),
+  `cost` del modello effettivo (`free`, `paid`, `unknown` = a pagamento), `service`, `model`, `nativeMask`, `longSide`,
+  `inputLongSide`, le proporzioni accettate, il tetto del giorno dell'app. Si chiede in `assist_scope`, in `image_edit`
+  **prima della rete**, e **di nuovo subito prima dell'invio** (PA-06). Con «Solo gratuiti» acceso, oggi, `image_free_only`.
+- **`confirm(request)`**: il sì con `AssistConfirmActivity` o la notifica di riserva, **solo testo**
+  (`request.text()`: «MyCloud Gallery vuole modificare una foto con Gemini. Può costare»). L'engine lo chiede per una
+  richiesta a pagamento o `unknown` (A2: ogni volta), non fidata, o in secondo piano (A3), dopo aver letto la foto e prima
+  del posto, con un'attesa sua (120 s). Il seguito della tastiera (H2, H4) arriva con P-35: fino ad allora la tastiera
+  segue la stessa regola. Senza `origin` la tastiera vale secondo piano (V2-10).
+- **`edit(call)`**: riceve la foto (o il ritaglio) già dritta, senza EXIF, ridotta a `inputLongSide`, e per un modello
+  `native` la maschera del ritaglio; manda al servizio solo foto e istruzione (`call.prompt`, nel recinto se non fidata),
+  **nessuno strumento**; converte gli errori in `image_refused`, `image_no_result`, `limit_reached`… **senza la frase del
+  servizio** (l'engine la toglierebbe comunque); scrive i consumi `IMAGE_EDIT`.
+- **Il lavoro accelerato** (`AiAssistImageEditWork.enqueue`): `enqueueUniqueWork("image-edit:$pkg:$opId", KEEP, …)` con
+  `setExpedited(OutOfQuotaPolicy.DROP_WORK_REQUEST)`, **nessun** `setBackoffCriteria`; falso se rifiutato. Il `doWork`
+  chiama `edits.runWork(pkg, opId)` e torna `Result.success()` o `Result.failure()`, **mai** `Result.retry()`. Sotto
+  Android 12 `getForegroundInfo` con la notifica muta `dataSync` (`fluid_assist_image_edit_foreground`). Rifiutato o non
+  partito in 10 s: `busy` senza spesa, prima di `editing`.
+- **Le ricevute** (`AiAssistImageEditReceipt`, senza contenuto): `accepted` → `scheduled` → `editing` (con `spent`,
+  **scritta prima della rete**) → `done` (col gettone del risultato) o `failed`. All'avvio una presa e non finita diventa
+  `interrupted` (spesa se era in `editing`) e niente riparte da solo; un lavoratore rilanciato da WorkManager la trova
+  chiusa (o ancora in `editing`) e torna `Failure` senza chiamare il servizio. Le ricevute restano 24 ore.
+- I limiti in `AiAssistImageEditLimits` (A5): 20 MiB e 50 MP in arrivo, maschera 4 MiB, 20 MiB in uscita, una modifica in
+  corso in tutto (presa dopo il sì), in coda una per app e due in tutto per 60 s, 6 partenze al minuto e 30 al giorno per
+  app, lettura 60 s, servizio 120 s, risultato un'ora. Le modifiche in corso contano anche nei 2 per app e 4 in tutto
+  delle domande. `history` è sempre `none`: niente in «Dalle app».
+- **Il registro del consenso**: il sì `image_edit` passa da `setNeedConsent`; un registro scritto prima della R38 che non
+  lo conosce risponde «non concesso» (l'implementazione di serie di `needConsent`), non lancia, e PampAI non cade.
+- Le stringhe locali `fluid_assist_image_edit_*` (titolo, frase, «Può costare», «Modifica», «Annulla», la notifica muta).
+
+### La maschera: cosa sta nell'engine e cosa in PampAI
+
+**Nell'engine** (uguale per ogni ospite, provata una volta): il cancello di foto e maschera (tetti durante la lettura,
+formato dai primi byte, misura e orientamento EXIF dall'intestazione), la soglia, le proporzioni (entro lo 0,5%:
+ridimensionata; altrimenti `file_unsupported`/`mask_size`), la maschera vuota (`failed`/`mask_empty`, prima del servizio)
+e quella tutta bianca (vale come nessuna), il ritaglio (la zona più il 25% per lato, almeno 256 px, allargato alle
+proporzioni del modello), la riduzione a `inputLongSide`, il controllo della risposta (oltre il 2%:
+`image_no_result`/`misaligned`, con la spesa), la ricomposizione col bordo sfumato (0,5% del lato corto, fra 4 e 24 px):
+fuori dalla zona e dal bordo i pixel dell'originale (identici in PNG), la misura dell'originale fino a 16 MP. Poi la
+ricodifica senza EXIF: `same` dà PNG per un PNG e JPEG per il resto; un PNG oltre 20 MiB esce JPEG 95 con
+`recompressed` (mai un rifiuto dopo la spesa). Senza maschera la copia ha la misura che dà il modello. Per un modello
+`native` la maschera del ritaglio va anche al servizio e **si ricompone lo stesso**. Decodifica e codifica passano da
+`AiAssistImageCodec` (in PampAI `AiAssistBitmapImageCodec`, di serie).
+
+**In PampAI**: la scelta del modello in «Modelli» fra quelli `IMAGE` (P-33), se è `native` (oggi solo
+`gemini-nano-banana-3`), il formato della chiamata del servizio, gli errori e i consumi.
+
+### Dopo la revisione di `af9d2d60`
+
+- **Il sì all'invio (A2).** All'invio si rilegge il modello: se il costo o il servizio non sono quelli del sì (un modello
+  passato a pagamento mentre la richiesta aspettava il posto o il lavoro, un altro servizio), la modifica si chiude
+  **prima della rete**, senza spesa: `failed` col motivo `model_changed` («Il modello scelto in PampAI è cambiato: riprova
+  per confermare», tasto «Riprova»). Il «Riprova» manda una richiesta nuova, che chiede il sì.
+- **Il lavoratore fermato e rilanciato nello stesso processo.** Una modifica il cui lavoratore esce senza chiudere si chiude
+  `interrupted` (con la spesa solo se era in `editing`): non resta in corso occupando i posti. Un secondo `runWork` per una
+  modifica gia' partita la chiude e torna `Failure`.
+- **I limiti con richieste insieme.** La richiesta entra nei lavori sotto lo stesso lucchetto del controllo dei limiti (una
+  in corso e una in coda per app, 6 al minuto, 30 al giorno), anche prima che la sua ricevuta sia scritta.
+- **La maschera ridotta.** Si riduce con la regola «vero se un pixel della sua area lo e'» (un tratto sottile non sparisce)
+  e si ricontrolla vuota dopo la riduzione (`mask_empty`, prima della spesa).
+- **Le proporzioni del modello prima della spesa.** Se il ritaglio non arriva a una delle proporzioni dichiarate (entro il
+  2%) neanche accorciando l'altro lato, `failed` col motivo `crop_aspect`, senza spesa.
+- **I pixel.** `file_too_large` col motivo `pixels` (oltre 50 MP o 12.000 px di lato) non dice piu' un tetto in byte.
+- **Le modifiche finite** escono dalla memoria un minuto dopo la fine (con l'istruzione): lo stato viene dalla ricevuta.
+- **L'evento `image deleted`** arriva a ogni esito, anche quando la copia si toglie prima della chiamata.
+- **L'evento `confirm waiting`** porta `remainingMillis` (i 120 s del servizio, fermi durante l'attesa) e
+  `confirmRemainingMillis`.
+- **La riga dopo il sì** dice «Preparo la modifica»: «Aria sta modificando la foto» solo in `editing`, quando la spesa parte.
+- **L'orientamento** si legge da JPEG e WebP. Per HEIC e HEIF no (`irot`): vale la foto mandata gia' dritta.
+- **Lo stato da `{resultId, itemId}`** (la tastiera) c'e' nell'ospite ma non ancora nel cliente: arriva con P-35.
+- **I posti delle domande.** `askLoad` conta come «in corso» anche le modifiche in coda e quelle che aspettano il sì: con
+  una in corso e una in coda la galleria non fa domande. Scelta prudente, da confermare (Allegato A § 4 dice «in corso»).
+
+### La memoria (da confermare sul Tab S9)
+
+**Il tetto.** La decodifica si riduce **gia' in lettura** (`inSampleSize`, potenze di due) finche' i pixel stanno nel tetto
+`maxOutputPixels` (16 MP). Lo stesso vale per la maschera. Un `OutOfMemoryError` rimasto diventa un esito pulito:
+`file_too_large` col motivo `memory`, senza spesa, mai un errore fuori dalla coroutine (che chiuderebbe PampAI).
+
+**Il calcolo per una foto da 50 MP (8000×6000) con la maschera a piena misura.**
+- Si lavora a 4000×3000, cioe' 12 MP. Un'immagine ARGB e' 48 MB. Dal Android 8 i pixel dei `Bitmap` stanno nella memoria
+  nativa, gli array di Kotlin nell'heap Java.
+- **La maschera** (`prepareMask`):
+  - heap Java: i byte del file (≤ 4 MiB) + i pixel (48 MB) + la maschera a due valori (12 MB), circa **64 MB**;
+  - memoria nativa: il `Bitmap` decodificato, **48 MB**, per un momento.
+- **Il piano** (`plan`):
+  - heap Java: i byte della foto (≤ 20 MiB) + i pixel (48 MB) + la copia ruotata (48 MB, solo con `Orientation` ≠ 1) +
+    la maschera (12 MB) + il ritaglio (al piu' 48 MB, nessuna copia se e' tutta la foto) + l'immagine per il servizio
+    (≤ 2048×1536, 12,6 MB). Nel caso peggiore circa **190 MB**, se il raccoglitore non ha ancora tolto i pixel prima della
+    rotazione; circa **140 MB** senza rotazione;
+  - memoria nativa: 48 MB in decodifica, poi 12,6 MB per codificare.
+- **La consegna** (`build`):
+  - heap Java: l'originale (48 MB, ricomposto sul posto) + la maschera (12 MB) + la risposta (≤ 2048², 16,8 MB) + la
+    risposta alla misura del ritaglio (al piu' 48 MB) + le distanze del bordo (un byte per pixel del ritaglio, al piu'
+    12 MB) + il file d'uscita (≤ 20 MiB, fino al doppio mentre cresce). Nel caso peggiore (la zona e' quasi tutta la
+    foto) circa **175 MB**; con una zona piccola (un decimo della foto) circa **125 MB**;
+  - memoria nativa: 48 MB per un momento, la copia del `Bitmap` per codificare.
+- **Una foto da 16 MP non ridotta** (4608×3456: 64 MB per immagine) e' il caso peggiore: circa **230 MB** di heap Java
+  nella consegna.
+
+**Da fare.** PampAI dichiari `android:largeHeap="true"`. Nel collaudo della `.27a` si misura il picco con
+`adb shell dumpsys meminfo dev.pampa.pampai` durante una modifica di una foto da 50 MP con la maschera, e si abbassa
+`maxOutputPixels` se il picco supera l'heap dell'app.
+
+### Prove a due processi (fuori dal modulo)
+
+`R38P32ImageEditTest` prova la strada intera in un processo (il cliente, l'ospite, il provider dei file e dei risultati, le
+ricevute e il lavoro finti, PampAI «uccisa» cancellando il suo `scope` e rinata con le stesse ricevute, lo stesso indice e
+la stessa cartella). Restano al collaudo della `.27a` di PampAI sul Tab S9: due processi veri (MyCloud Gallery e PampAI),
+la galleria chiusa durante `editing` col lavoro accelerato vero, PampAI fermata con `am force-stop` durante `editing` e il
+rilancio di WorkManager (una sola chiamata), la quota dei lavori accelerati finita (`adb shell cmd jobscheduler`), il
+permesso del provider dei risultati all'uid vero, e l'`AiAssistBitmapImageCodec` con foto vere (JPEG con `Orientation`,
+HEIC, Ultra HDR).
+
 ## Provare un ospite con il kit (F8.122)
 
 Il bridge espone la variante `testFixtures` solo quando il progetto attiva il supporto Kotlin del kit (F8.122b).
@@ -1651,6 +1819,7 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - **Il seguito della review (F8.123b).** `F8p123bFollowUpTest` (JVM col tempo virtuale): un esecutore senza contratto che non riceve niente nel 3, 4 e 5 (e il cliente che non manda); il catalogo montato come in PampAI, filtrato e poi tracciato (la lettura di Mail arriva al modello in `<tool-…>`), intero e tracciato (zero chiamate, nemmeno la scrittura col sì), o chiamato fuori dall'orchestratore; il segno della chat nel 4 e nel 5, anche riaperta, e nella cronologia; il turno incorniciato del 4 (il file come dato, il sigillo tolto dal testo) e del 5; due conferme da 90 s nel tetto di 120 s; il cliente che recupera più conferme insieme; l'insieme che le conta. Con `F8p123bUntrustedGatesTest`, `F8p123bMemoryGateTest`, `F8p123bMcpGateTest` e `F8p123bNetGateTest` per i controlli nei moduli.
 - **Il secondo seguito (F8.123c).** `F8p123cFollowUpTest` (JVM col tempo virtuale): la domanda in coda dietro una marcata, nel 4 e nel 5, col segno e il turno protetto; il turno rifatto del 5 sotto lo stesso tetto (`too_large`); gli strumenti spenti nel 3 (`none`, un riassunto), nel 4 e nel 5 con la lettura dell'app chiamata da sé (zero chiamate, `failed`); la conferma che finisce quando il tetto è consumato (`timeout` a 120,5 s); il segno nella voce di «Dalle app» del 3. `F8p123cUntrustedFilesTest` (`engine-ai`): gli allegati di uno strumento, della domanda e della storia solo nei blocchi `<file-…>`, ogni foto dopo il suo blocco; uno strumento con lo stesso nome e un involucro muto che non girano. `F8p123cMcpCloseTest` (`engine-ai-mcp`): `close()` col segno non manda niente e la sessione resta.
 - **Il terzo seguito (F8.123d).** `F8p123dHistoryFenceTest` (`engine-ai`): due turni veri dello stesso orchestratore con due sigilli; al secondo la domanda, il risultato dello strumento e il file di riserva del primo tornano nei blocchi del sigillo nuovo, e il sigillo vecchio non c'è più; il riassunto messo insieme dall'engine nel suo blocco `<history-…>`; il PDF letto dal modello col nome neutro e il nome vero solo nel blocco.
+- **La modifica delle foto (P-32).** `R38P32ImageEditTest` (41) e `R38P32RevisioneTest` (6, le prove della revisione: il sì all'invio, il lavoratore fermato e rilanciato prima e durante la chiamata, la memoria finita, la maschera persa nella riduzione, i limiti con richieste insieme). In `R38P32ImageEditTest`: negoziazione e scope (needs_update senza indirizzo, Notes non autorizzata, il blocco tipizzato, «Solo gratuiti» che spegne il tasto, la `.debug`), il foglio unico, le revoche durante la modifica, il sì (A2: ogni volta a pagamento, non fidata e secondo piano; il «no» non spende; il sì dopo 90 s; il posto dopo il sì), `image_no_model`/`image_free_only` prima della rete, la guardia all'invio, il cancello della foto (peso, formato, 50 MP, proprietario, sensibile), `image deleted` a ogni esito, il risultato riapribile fino al rilascio e alla scadenza, l'impronta, nessun byte sul filo, niente EXIF, annullare prima e dopo, i doppioni, coda/`busy`/minuto/giorno/posti delle domande, la privacy, la tastiera, la maschera (§ 11.1–8, 14, 15) e P-31a 5–5f con le ricevute vere e il lavoro accelerato finto; il registro della R37 «non concesso»; le azioni degli errori. `R38P32CompatTest` (4): i clienti di prima non vedono niente, il pezzo senza registro, le firme di prima e le nuove a riflessione.
 - **I pezzi comuni della R38 (P-31a, P-31c).** `R38P31aResultProviderTest` (18, Robolectric nel modulo): il permesso solo a chi ha chiesto (anche nel provider, con l'uid di Binder finto: sola lettura, `getType` e `query` solo a lui, il salto nel file vero); `once` e la seconda apertura; `ttl` con la lettura a metà; il rilascio ripetuto; col lavoratore finto la galleria che muore, PampAI in cache, PampAI chiusa dopo la consegna, uccisa durante `editing` col rilancio (una sola chiamata) e la quota finita; Notes che rinasce col permesso nuovo; la morte della tastiera; l'impronta nel cliente; l'avvio; i tetti; la revoca; niente indirizzi nei registri. `R38P31aCompatTest` (10): le quattro combinazioni di versioni, il blocco sconosciuto, solo nel 5, `result_release` dopo il cancello, la revoca, le firme della R37 di `AiAssistHost`, le parole nuove. `R38P31cConsentNeedsTest` (11, Robolectric): le sei risposte con una sola strada, il foglio unico, l'app che non allarga, la galleria come interruttore, l'inglese, gli Intent della R37 identici, la lettura della richiesta di prima, gli extra del risultato, i due registri, le firme della R37. Dopo la revisione di `04fa7f85`: `R38P31aRobustnessTest` (12, Robolectric: l'indice illeggibile all'avvio che non fa cancellare i file pagati e si riprova, l'indice che non scrive in `publish`, la seconda pulizia d'avvio, i tre tetti fino in fondo, i tempi che non crescono, il percorso fuori, l'app reinstallata, il nome del file, il file sparito prima dell'apertura, `once` dal provider, aperture, rinnovi e rilasci in parallelo); `R38P31cRobustnessTest` (3: il registro della R37 fail-closed, il foglio che non chiede quello che non si tiene, il foglio vecchio); `R38P31aHooksTest` (10: la prenotazione, i 200 MiB per byte, la revoca per bisogno, `consentChanged` prima della revoca, `publishResult` con la revoca durante, la morte dell'app ai pezzi, `inFlight` e `cancelAll`, i blocchi in `AiAssistStatus` con le firme della R37, il tetto del lettore, `supportsNeed`); `R38P31aRecordedR37Test` (2: la negoziazione registrata della R37 e la lettura dei codici nuovi come `failed`, provata **anche sulla R37**).
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo. R38: `AiAssistResultReader.copyTo` con un `ContentResolver` vero fra due app (la copia e il controllo dell'indirizzo sono provati da soli) e `AiAssistResults.registry` col `PackageManager` vero.
 
@@ -1668,6 +1837,7 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - `.../assist/AiAssistToolRules.kt` — F8.123: cosa può usare una domanda (`call.rules`), il catalogo filtrato e la guardia degli strumenti.
 - `.../assist/AiAssistResults.kt`, `AiAssistResultReader.kt` — R38 · P-31a: il registro dei risultati, l'indice durevole, il provider, il lettore dell'app.
 - `.../assist/AiAssistConsentNeeds.kt`, `AiAssistConsent.kt` — R38 · P-31c: la tabella dei sì per bisogno e il foglio.
+- `.../assist/AiAssistImageEdit.kt`, `AiAssistImageEditHost.kt`, `AiAssistImageEditWire.kt`, `AiAssistImageEditClient.kt`, `AiAssistImageEditImaging.kt` — R38 · P-32: la modifica delle foto (i tipi, il pezzo dell'ospite, il filo, il cliente, le immagini e la maschera).
 - `.../assist/AiAssistHostParts.kt` — R38 · P-31a: i pezzi dell'ospite (le capacità nuove dei pacchetti dopo); la tabella delle capacità del cliente è in `AiAssistProtocol.kt` (`AiAssistFeature`, `AiAssistFeatures`).
 - `.../assist/AiAssistDictation.kt`, `AiAssistDictationWire.kt` — F8.64: la dettatura (gli stili, i passi, gli esiti, il WAV canonico e il cancello dell'audio, le regole della pulizia, il vocabolario, le parti di PampAI, le ricevute; il filo e l'assemblatore). La strada nell'ospite sta in `AiAssistHost.kt` («la dettatura»), il cliente in `AiAssistClient.kt`.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.

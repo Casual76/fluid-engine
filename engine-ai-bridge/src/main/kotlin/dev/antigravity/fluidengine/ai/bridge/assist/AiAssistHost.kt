@@ -2283,7 +2283,10 @@ class AiAssistHost(
   /** Quante insieme e quante al minuto. Sotto [lock]. */
   private fun admission(packageName: String): AiAssistError? {
     val running = sessions.values.filter { !it.finished }
-    if (running.size >= limits.maxTotal || running.count { it.caller.packageName == packageName } >= limits.maxPerApp) {
+    // R38 · P-32: le modifiche delle foto in corso contano nei posti delle domande (Allegato A § 4).
+    val partsAll = parts.sumOf { runCatching { it.askLoad(null) }.getOrDefault(0) }
+    val partsMine = parts.sumOf { runCatching { it.askLoad(packageName) }.getOrDefault(0) }
+    if (running.size + partsAll >= limits.maxTotal || running.count { it.caller.packageName == packageName } + partsMine >= limits.maxPerApp) {
       return AiAssistError(AiAssistError.Busy, retryAfterMillis = 2_000L)
     }
     val now = clock()

@@ -130,7 +130,13 @@ class AiAssistFirstUseTest {
     val resultAgain = setOf(AiAssistError.QueueFull)
     val resultNever = setOf(AiAssistError.ResultGone, AiAssistError.NoSpace, "audio_too_large", "audio_changed", "uri_lost",
       "job_conflict", "budget_invalid", "price_unknown_with_cap", "invalid_output", "expired")
-    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever)
+    // R38 · P-32: i codici della modifica delle foto. Si riprova solo una risposta senza immagine; nessun modello, «Solo
+    // gratuiti» e il rifiuto del servizio darebbero lo stesso esito.
+    val imageAgain = setOf(AiAssistError.ImageNoResult)
+    val imageNever = setOf(AiAssistError.ImageNoModel, AiAssistError.ImageFreeOnly, AiAssistError.ImageRefused)
+    imageAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    imageNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
+    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever + imageAgain + imageNever)
     resultAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     resultNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     fileAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }

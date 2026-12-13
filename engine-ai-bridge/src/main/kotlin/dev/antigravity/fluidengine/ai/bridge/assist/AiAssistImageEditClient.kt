@@ -1,0 +1,160 @@
+package dev.antigravity.fluidengine.ai.bridge.assist
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withTimeoutOrNull
+
+// R38 · P-32 · Il cliente della modifica delle foto, per le app (MyCloud Gallery, Fluid Keyboard): `editImage`,
+// `observeImageEdit`, `imageEditStatus`, `cancelImageEdit`, `releaseImageEdit`. Il risultato si legge con
+// `AiAssistResultReader` (P-31a), che ricalcola lo SHA-256.
+
+/** Ogni quanto, se PampAI tace, il cliente chiede lo stato di una modifica che segue (PampAI morta, un invio perso). */
+internal const val ImageEditIdleMillis = 5_000L
+
+/** Una modifica avviata da questo cliente: lo stato dagli invii di PampAI e gli indirizzi della foto e della maschera. */
+internal class AiAssistImageEditLive(val opId: String, val handles: List<AiAssistAttachmentHandle>) {
+  val state = MutableStateFlow(AiAssistImageEditProgress(opId, accepted = true, phase = AiAssistImageEdit.PhaseAccepted))
+
+  fun update(batch: String) {
+    synchronized(this) {
+      val next = AiAssistImageEditWire.fold(state.value, batch)
+      // La foto ricevuta e controllata: gli indirizzi si chiudono (il permesso si toglie). Lo stesso a modifica finita.
+      if (next.receivedBytes != null || next.finished) close()
+      state.value = next
+    }
+  }
+
+  fun close() { handles.forEach { runCatching { it.close() } } }
+}
+
+/**
+ * R38 · P-32 · **Manda una modifica** a PampAI. Nell'ordine:
+ * - una sorgente della cartella sicura (`AiAssistFileSource.sensitive`) si rifiuta **qui**, senza creare l'indirizzo
+ *   (`file_sensitive`): una foto nascosta non passa mai;
+ * - la negoziazione: senza il 5 e `assist_image_edit` (un PampAI di prima) **nessun indirizzo** e niente mandato:
+ *   `needs_update` con `needs = [image_edit]` («Aggiorna PampAI»);
+ * - gli indirizzi usa e getta della foto e della maschera (sola lettura, solo per PampAI, una lettura, 60 s);
+ * - `image_edit`, sempre con `history: none`.
+ *
+ * Torna [AiAssistImageEditStart.Started] (la si segue con [observeImageEdit]; smettere di seguirla non la ferma) o
+ * [AiAssistImageEditStart.Refused] (gli indirizzi si chiudono subito). Un doppione (lo stesso `opId`) e' `Started` con
+ * `duplicate`: PampAI non la rifa'. **Mai** una modifica nuova da sola: un esito incerto si chiede con [imageEditStatus].
+ */
+suspend fun AiAssistClient.editImage(request: AiAssistImageEditRequest): AiAssistImageEditStart {
+  val opId = request.opId
+  if (request.image.source.sensitive || request.mask?.source?.sensitive == true) {
+    runCatching { request.image.source.close() }
+    runCatching { request.mask?.source?.close() }
+    return AiAssistImageEditStart.Refused(opId, AiAssistError(AiAssistError.FileSensitive))
+  }
+  return try {
+    withFeature(AiAssistFeatures.ImageEdit) { host, connection ->
+      val handles = ArrayList<AiAssistAttachmentHandle>()
+      try {
+        val image = offerForImageEdit(request.image.source, host).also { handles += it }
+        val mask = request.mask?.let { offerForImageEdit(it.source, host).also { h -> handles += h } }
+        val live = AiAssistImageEditLive(opId, handles)
+        val reply = connection.call(AiAssistImageEdit.MethodEdit, AiAssistImageEditWire.request(request, image.uri, mask?.uri), onBatch = { live.update(it) })
+        val body = (reply as? AiAssistReply.Ok)?.json
+        val error = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else reply.error()
+        if (error != null) {
+          live.close()
+          return@withFeature AiAssistImageEditStart.Refused(opId, error)
+        }
+        if (body?.get("duplicate")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } == "true") {
+          live.close()
+          imageEdits.remove(opId)
+          return@withFeature AiAssistImageEditStart.Started(opId, duplicate = true)
+        }
+        imageEdits[opId] = live
+        AiAssistImageEditStart.Started(opId)
+      } catch (e: AiAssistAttachmentRefused) {
+        handles.forEach { runCatching { it.close() } }
+        AiAssistImageEditStart.Refused(opId, e.error)
+      } catch (e: Exception) {
+        handles.forEach { runCatching { it.close() } }
+        throw e
+      }
+    }
+  } catch (e: AiAssistException) {
+    runCatching { request.image.source.close() }
+    runCatching { request.mask?.source?.close() }
+    AiAssistImageEditStart.Refused(opId, e.error)
+  }
+}
+
+/**
+ * R38 · P-32 · **Segue** una modifica: gli stati interi, l'ultimo finito (il risultato o l'errore). Per una modifica avviata
+ * da questo cliente, gli invii di PampAI; per una di un altro processo (l'app ricreata dopo una caduta), lo stato chiesto
+ * di nuovo con `image_edit_status` finche' non e' finita: PampAI riconsegna il risultato con un permesso nuovo.
+ */
+fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgress> = flow {
+  val live = imageEdits[opId]
+  if (live != null) {
+    var current = live.state.value
+    emit(current)
+    while (!current.finished) {
+      // Gli invii di PampAI; se tacciono per un po' (PampAI morta, un invio perso), lo stato chiesto di nuovo.
+      val next = withTimeoutOrNull(ImageEditIdleMillis) { live.state.first { it != current } }
+      if (next == null) {
+        val polled = imageEditStatus(opId)
+        if (polled.finished) synchronized(live) { if (!live.state.value.finished) live.state.value = polled }
+      }
+      val now = live.state.value
+      if (now != current) { current = now; emit(now) }
+    }
+    return@flow
+  }
+  var wait = 250L
+  while (true) {
+    val s = imageEditStatus(opId)
+    emit(s)
+    if (s.finished || !s.known) break
+    delay(wait)
+    wait = (wait * 2).coerceAtMost(5_000L)
+  }
+}
+
+/**
+ * R38 · P-32 · Lo stato di una modifica **adesso** (`image_edit_status`), dal suo `opId`: dopo una caduta dell'app o di
+ * PampAI. Se e' finita col risultato, PampAI ridà il permesso per il resto della sua ora. [AiAssistImageEditProgress.known]
+ * falso: PampAI non la conosce (mai presa, niente speso).
+ */
+suspend fun AiAssistClient.imageEditStatus(opId: String): AiAssistImageEditProgress = call(opId, AiAssistImageEdit.MethodStatus)
+
+/**
+ * R38 · P-32 · **Annulla** una modifica: prima che PampAI l'abbia presa non parte piu' (PampAI se lo ricorda: «annullata
+ * prima dell'accettazione», niente speso); dopo, PampAI smette, cancella la sua copia e il risultato. Lo stato dice se
+ * era stata presa e se e' stata spesa. Da chiamare anche quando la foto viene nascosta o l'AppLock si chiude.
+ */
+suspend fun AiAssistClient.cancelImageEdit(opId: String): AiAssistImageEditProgress {
+  imageEdits[opId]?.close()
+  return call(opId, AiAssistImageEdit.MethodCancel).also { p -> imageEdits[opId]?.let { it.state.value = p } }
+}
+
+/**
+ * R38 · P-32 · L'app ha copiato il risultato (o l'utente ha scelto «Scarta»): PampAI toglie il permesso e cancella il file.
+ * Si puo' ripetere. Vero se PampAI ha risposto.
+ */
+suspend fun AiAssistClient.releaseImageEdit(opId: String): Boolean = try {
+  withFeature(AiAssistFeatures.ImageEdit) { _, connection ->
+    val reply = connection.call(AiAssistImageEdit.MethodRelease, AiAssistImageEditWire.statusRequest(opId))
+    imageEdits.remove(opId)?.close()
+    reply is AiAssistReply.Ok && AiAssistProtocol.errorOf(reply.json) == null
+  }
+} catch (e: AiAssistException) {
+  false
+}
+
+private suspend fun AiAssistClient.call(opId: String, method: String): AiAssistImageEditProgress = try {
+  withFeature(AiAssistFeatures.ImageEdit) { _, connection ->
+    val reply = connection.call(method, AiAssistImageEditWire.statusRequest(opId))
+    if (reply !is AiAssistReply.Ok) AiAssistImageEditProgress(opId, error = reply.error())
+    else AiAssistImageEditWire.progressOf(opId, reply.json)
+  }
+} catch (e: AiAssistException) {
+  AiAssistImageEditProgress(opId, error = e.error)
+}

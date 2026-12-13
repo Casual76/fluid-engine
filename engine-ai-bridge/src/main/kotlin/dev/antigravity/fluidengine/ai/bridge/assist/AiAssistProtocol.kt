@@ -71,6 +71,9 @@ internal object AiAssistProtocol {
   const val CAP_TRANSCRIBE = "assist_transcribe"
   const val CAP_CORRECT = "assist_correct"
 
+  /** R38 · P-32: la modifica delle foto (`image_edit`, `image_edit_status`, `image_edit_cancel`, `image_edit_release`). */
+  const val CAP_IMAGE_EDIT = "assist_image_edit"
+
   /**
    * F8.123 (M-15): l'ospite capisce il campo `untrusted` (le domande non fidate) e l'evento `confirm`. In ogni protocollo
    * (3, 4, 5): l'ospite lo offre a chi lo chiede. Senza, il cliente non manda una domanda non fidata.
@@ -908,7 +911,10 @@ internal data class AiAssistFeature(
 internal object AiAssistFeatures {
   val Transcribe = AiAssistFeature(AiAssistProtocol.CAP_TRANSCRIBE, "transcribe", 1, setOf(1), AiAssistError.NeedsTranscribe, results = true)
   val Correct = AiAssistFeature(AiAssistProtocol.CAP_CORRECT, "correct", 1, setOf(1), AiAssistError.NeedsCorrect)
-  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct)
+
+  /** R38 · P-32: la modifica delle foto, col blocco `imageEdit` e i risultati di tipo `edit`. */
+  val ImageEdit = AiAssistFeature(AiAssistProtocol.CAP_IMAGE_EDIT, "imageEdit", AiAssistImageEdit.Version, setOf(1), AiAssistError.NeedsImageEdit, results = true)
+  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct, ImageEdit)
 }
 
 /**

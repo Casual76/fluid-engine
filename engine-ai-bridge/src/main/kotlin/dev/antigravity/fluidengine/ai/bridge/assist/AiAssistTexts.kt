@@ -55,8 +55,26 @@ object AiAssistTexts {
           ?: if (en) "Sending this page to Aria needs your OK" else "Per mandare la pagina ad Aria serve il tuo sì"
       }
       // ── F9.13 · i file: i numeri vengono dall'errore (cioe' dalle capacita' annunciate), mai scritti a mano. ──
-      AiAssistError.FileUnsupported -> if (en) "Aria can't read this type of file" else "Aria non può leggere questo tipo di file"
-      AiAssistError.FileTooLarge -> error.maxBytes?.let { max ->
+      AiAssistError.FileUnsupported -> when (error.reason) {
+        // R38 · P-32: la maschera della modifica delle foto.
+        AiAssistImageEdit.ReasonMask -> if (en) "Aria can't read the mask of the area to change" else "Aria non riesce a leggere la maschera della zona da cambiare"
+        AiAssistImageEdit.ReasonMaskSize -> if (en) "The mask doesn't have the photo's proportions" else "La maschera non ha le proporzioni della foto"
+        else -> if (en) "Aria can't read this type of file" else "Aria non può leggere questo tipo di file"
+      }
+      // ── R38 · P-32 · la modifica delle foto ──
+      AiAssistError.ImageNoModel -> if (en) "No model in PampAI can edit photos" else "Nessun modello in PampAI sa modificare le foto"
+      AiAssistError.ImageFreeOnly -> if (en) "With “Free models only” on, no service can edit photos. You can turn it off in PampAI: it also applies to Aria and to transcription"
+        else "Con «Solo modelli gratuiti» acceso nessun servizio può modificare le foto. Puoi spegnerlo in PampAI: vale anche per Aria e per la trascrizione"
+      AiAssistError.ImageRefused -> if (en) "The service refused this edit: try another instruction" else "Il servizio ha rifiutato questa modifica: prova con un'altra istruzione"
+      AiAssistError.ImageNoResult -> if (error.reason == AiAssistImageEdit.ReasonMisaligned) {
+        if (en) "Aria's photo didn't match the area to change: try again" else "La foto di Aria non combacia con la zona da cambiare: riprova"
+      } else if (en) "Aria didn't return a photo: try again" else "Aria non ha restituito una foto: riprova"
+      // R38 · P-32: troppi pixel (non troppi byte), o la memoria del telefono che non basta.
+      AiAssistError.FileTooLarge -> if (error.reason == AiAssistImageEdit.ReasonPixels) {
+        if (en) "The photo has too many pixels for Aria (50 MP at most)" else "La foto ha troppi pixel per Aria (massimo 50 MP)"
+      } else if (error.reason == AiAssistImageEdit.ReasonMemory) {
+        if (en) "The photo is too large for the phone's memory: try a smaller photo" else "La foto è troppo grande per la memoria del telefono: prova con una foto più piccola"
+      } else error.maxBytes?.let { max ->
         if (en) "The file is too large for Aria (${size(max, true)} at most)" else "Il file è troppo grande per Aria (massimo ${size(max, false)})"
       } ?: if (en) "The file is too large for Aria" else "Il file è troppo grande per Aria"
       AiAssistError.FilePages -> error.pages?.let { n ->
@@ -97,6 +115,13 @@ object AiAssistTexts {
       AiAssistError.Cancelled -> if (en) "Cancelled" else "Annullata"
       AiAssistError.Timeout -> if (en) "Aria didn't answer in time" else "Aria non ha risposto in tempo"
       AiAssistError.Interrupted -> if (en) "Aria stopped" else "Aria si è fermata"
+      // R38 · P-32: la maschera vuota, prima di chiamare il servizio.
+      AiAssistError.Failed -> when (error.reason) {
+        AiAssistImageEdit.ReasonMaskEmpty -> if (en) "The mask is empty: mark the area to change" else "La maschera è vuota: segna la zona da cambiare"
+        AiAssistImageEdit.ReasonModelChanged -> if (en) "The model chosen in PampAI changed: try again to confirm" else "Il modello scelto in PampAI è cambiato: riprova per confermare"
+        AiAssistImageEdit.ReasonCropAspect -> if (en) "Aria can't crop this area to the model's proportions: mark a smaller area" else "Aria non riesce a ritagliare questa zona nelle proporzioni del modello: segna una zona più piccola"
+        else -> if (en) "Aria couldn't answer" else "Aria non è riuscita a rispondere"
+      }
       else -> if (en) "Aria couldn't answer" else "Aria non è riuscita a rispondere"
     }
   }
@@ -151,6 +176,8 @@ object AiAssistTexts {
       "choose" -> if (en) "Choose" else "Scegli"
       "renew" -> if (en) "Allow access" else "Consenti la lettura"
       "retry" -> if (en) "Retry (you might pay twice)" else "Riprova (potresti pagare due volte)"
+      // R38 · P-32: «Riprova» di una modifica delle foto (mai partita da sola).
+      AiAssistImageEdit.ActionRetry -> if (en) "Try again" else "Riprova"
       "skip" -> if (en) "Skip this part" else "Salta il pezzo"
       "continue_without_words" -> if (en) "Continue without word timings" else "Continua senza tempi per parola"
       "wait" -> if (en) "Wait" else "Aspetta"
@@ -167,6 +194,44 @@ object AiAssistTexts {
   fun installHint(language: String = FluidLanguage.current.tag): String =
     if (en(language)) "Aria, the assistant of the Pampa apps, lives in the PampAI app: it installs from Pampa Store, which isn't on this phone. Install Pampa Store first, then PampAI from it."
     else "Aria, l'assistente delle app Pampa, sta nell'app PampAI: si installa da Pampa Store, che su questo telefono non c'è. Installa prima Pampa Store, poi PampAI da lì."
+
+  // ── R38 · P-32 · la modifica delle foto ───────────────────────────────────────────────────────────────────
+
+  /**
+   * La riga dello stato di una modifica ([AiAssistImageEditProgress], Allegato A § 7): «Aspetto la conferma in PampAI»,
+   * «In coda», «Invio la foto», «Aria sta modificando la foto», «La foto è pronta». Null per una fase che non conosce.
+   */
+  fun imageEditLine(progress: AiAssistImageEditProgress, language: String = FluidLanguage.current.tag): String? {
+    val en = en(language)
+    return when {
+      progress.done -> if (en) "The photo is ready" else "La foto è pronta"
+      progress.error != null -> null
+      progress.awaitingConfirmation -> if (en) "Waiting for your confirmation in PampAI" else "Aspetto la conferma in PampAI"
+      progress.phase == AiAssistImageEdit.PhaseQueued -> if (en) "In the queue" else "In coda"
+      progress.phase == AiAssistImageEdit.PhaseAccepted || progress.phase == AiAssistImageEdit.PhaseReceiving ->
+        if (en) "Sending the photo" else "Invio la foto"
+      // Dopo il sì, prima della spesa: niente e' ancora partito.
+      progress.phase == AiAssistImageEdit.PhaseConfirming -> if (en) "Getting the edit ready" else "Preparo la modifica"
+      progress.phase == AiAssistImageEdit.PhaseEditing -> if (en) "Aria is editing the photo" else "Aria sta modificando la foto"
+      else -> null
+    }
+  }
+
+  /**
+   * La frase del sì di PampAI per una modifica (Allegato A § 6.2): **solo testo**, senza istruzione ne' miniatura (la
+   * notifica di riserva si vede anche a schermo bloccato). «MyCloud Gallery vuole modificare una foto con Gemini. Può
+   * costare».
+   */
+  internal fun imageEditConfirmation(app: String, service: String?, cost: String, language: String): String {
+    val en = en(language)
+    val who = service?.takeIf { it.isNotBlank() }
+    val base = when {
+      who == null -> if (en) "$app wants to edit a photo" else "$app vuole modificare una foto"
+      else -> if (en) "$app wants to edit a photo with $who" else "$app vuole modificare una foto con $who"
+    }
+    val paid = cost != AiAssistImageEdit.CostFree
+    return if (paid) (if (en) "$base. It may cost" else "$base. Può costare") else "$base."
+  }
 
   // ── F8.64 · la dettatura ──────────────────────────────────────────────────────────────────────────────────
 

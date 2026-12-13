@@ -572,6 +572,112 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val MemoryTimeoutMillis: Long` — Quanto aspetta al piu' la memoria per un metodo dei ricordi: 10 s, a occhio (27/11/2026; una scrittura cifrata).
 - `class AiAssistContentFileReader(context: android.content.Context) : AiAssistFileReader` — F9.13 · Chi apre gli indirizzi dei file, in PampAI: il proprietario del provider dal sistema (`resolveContentProvider`), e l'indirizzo in sola lettura col descrittore, cosi' alla fine si controlla l'errore del tubo (`checkError`: l'app ha chiuso con un errore, o e' morta a meta').
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistImageEdit.kt`
+
+- `object AiAssistImageEdit` — R38 · P-32 · Le costanti della modifica delle foto: i metodi del ponte, le fasi, i costi, i modi della maschera, i motivi e le **azioni** dei tasti per gli errori ([actionFor], Allegato A § 5 e § 7).
+  - `const val Version` — La versione del blocco `imageEdit` (negoziazione e `assist_scope`).
+  - `const val MethodEdit`
+  - `const val MethodStatus`
+  - `const val MethodCancel`
+  - `const val MethodRelease`
+  - `const val MaxInstructionChars` — L'istruzione dell'utente: da 1 a 1.000 caratteri, senza caratteri di controllo.
+  - `const val PhaseAccepted`
+  - `const val PhaseReceiving`
+  - `const val PhaseConfirming`
+  - `const val PhaseQueued`
+  - `const val PhaseEditing`
+  - `const val PhaseDelivering`
+  - `const val StateAccepted` — Presa: PampAI legge la foto, aspetta il sì o il posto. Dopo un riavvio: `interrupted` senza spesa.
+  - `const val StateScheduled` — Il lavoro accelerato e' chiesto ad Android, non ancora partito. Dopo un riavvio: `interrupted` senza spesa.
+  - `const val StateEditing` — Il servizio sta per essere chiamato o e' chiamato: **scritto prima della rete**. Dopo un riavvio: `interrupted` con spesa.
+  - `const val StateDone` — Finita col risultato (pubblicato nel provider dei risultati).
+  - `const val StateFailed` — Finita con un errore ([AiAssistImageEditReceipt.outcome]).
+  - `const val CostFree`
+  - `const val CostPaid`
+  - `const val CostUnknown`
+  - `const val MaskNative`
+  - `const val MaskComposited`
+  - `const val OriginBrush`
+  - `const val OriginAuto`
+  - `const val OriginMixed`
+  - `const val OutputSame` — L'uscita del formato dell'originale (una HEIC, una WebP tornano JPEG; un PNG torna PNG).
+  - `const val ReasonMask` — `file_unsupported`: la maschera e' illeggibile o non e' un PNG.
+  - `const val ReasonMaskSize` — `file_unsupported`: la maschera ha proporzioni diverse dalla foto (oltre lo 0,5%).
+  - `const val ReasonMaskEmpty` — `failed`: nessun pixel da cambiare, prima di chiamare il servizio.
+  - `const val ReasonMisaligned` — `image_no_result`: la risposta ha proporzioni diverse dal ritaglio (oltre il 2%): non si ricompone a caso.
+  - `const val ReasonPixels` — `file_too_large`: la foto (o la maschera) ha troppi pixel (oltre 50 MP o 12.000 px di lato), non troppi byte.
+  - `const val ReasonMemory` — `file_too_large`: la memoria del telefono non basta per lavorare la foto. Niente speso.
+  - `const val ReasonModelChanged` — `failed`: il modello scelto in PampAI e' cambiato dopo l'accettazione (ora a pagamento, o un altro servizio) e il sì non vale piu' (A2). Chiusa prima della rete, senza spesa: si riprova, e PampAI richiede il sì.
+  - `const val ReasonCropAspect` — `failed`: la zona non si ritaglia nelle proporzioni che il modello accetta. Chiusa prima della rete.
+  - `const val ActionOpen` — «Apri PampAI»: scegliere un modello, spegnere «Solo gratuiti», aggiungere una chiave, liberare spazio.
+  - `const val ActionUpdate` — «Aggiorna PampAI».
+  - `const val ActionInstall` — «Installa PampAI».
+  - `const val ActionConsent` — Il foglio del sì: `AiAssistClient.consentIntent(error.needs)`.
+  - `const val ActionRetry` — «Riprova» (dopo `retryAfterMillis`, se c'e'): la stessa modifica, con un `opId` nuovo, solo se l'utente lo tocca.
+  - `fun actionFor(error: AiAssistError): String?` — Il tasto da mostrare accanto a [error] (Allegato A § 3.8, § 5 e § 7): `image_free_only`, `image_no_model`, `not_ready` e `no_space` aprono PampAI; `needs_update` aggiorna; `not_installed` installa; `consent_required` apre il foglio del sì; `image_no_result`, `busy`, `limit_reached`, `timeout`, `interrupted` e `failed` (non per una maschera vuota o sbagliata) riprovano.
+  - `fun newOpId(): String` — Un identificativo nuovo per una modifica: 128 bit a caso (22 caratteri).
+- `data class AiAssistImageEditLimits(val maxBytes: Long = 20L * 1024 * 1024, val maxPixels: Long = 50_000_000L, val maxLongSide: Int = 12_000, val maskMaxBytes: Long = 4L * 1024 * 1024, val outputMaxBytes: Long = 20L * 1024 * 1024, val maxOutputPixels: Long = 16_000_000L, val running: Int = 1, val queuePerApp: Int = 1, val queueTotal: Int = 2, val queueMillis: Long = 60_000L, val perMinute: Int = 6, val perDay: Int = 30, val transferMillis: Long = 60_000L, val editMillis: Long = 120_000L, val deliverMillis: Long = 3_600_000L, val confirmMillis: Long = 120_000L, val workStartMillis: Long = 10_000L, val receiptMillis: Long = 86_400_000L)` — R38 · P-32 · I numeri della modifica delle foto (Allegato A § 4, decisione A5), a parte da [AiAssistLimits] perche' il pezzo li porta con se' (PampAI e le prove li cambiano qui):
+- `class AiAssistImageEditInput(val source: AiAssistFileSource, val mime: String, val size: Long, val width: Int, val height: Int)` — R38 · P-32 · Un file della richiesta (la foto o la maschera): la sorgente (offerta a PampAI come un indirizzo usa e getta, F9.13), il MIME e il peso **dichiarati**, e la misura della foto **come si vede** (orientamento gia' applicato). PampAI rilegge tutto dai byte: non si fida di quello che si dichiara qui.
+- `class AiAssistImageEditRequest(val instruction: String, val image: AiAssistImageEditInput, val mask: AiAssistImageEditInput? = null, val maskOrigin: String = AiAssistImageEdit.OriginBrush, val output: String = AiAssistImageEdit.OutputSame, val untrusted: Boolean = false, val origin: String = AiAssistOrigin.Foreground, val language: String = FluidLanguage.current.tag, val opId: String = AiAssistImageEdit.newOpId())` — R38 · P-32 · **Una modifica chiesta dall'app** (`AiAssistClient.editImage`): l'istruzione dell'utente, la foto, la maschera facoltativa (PNG a 8 bit, ≥ 128 = da cambiare; nelle coordinate della foto mostrata), il formato d'uscita ([AiAssistImageEdit.OutputSame], `image/jpeg` o `image/png`), se l'istruzione **non** l'ha scritta l'utente in quel momento ([untrusted]: PampAI chiede sempre il sì), l'origine ([AiAssistOri…
+- `sealed interface AiAssistImageEditStart` — R38 · P-32 · L'esito dell'invio: partita ([duplicate]: PampAI l'aveva gia') o rifiutata subito con l'errore.
+  - `val opId: String`
+  - `data class Started(override val opId: String, val duplicate: Boolean = false) : AiAssistImageEditStart`
+  - `data class Refused(override val opId: String, val error: AiAssistError) : AiAssistImageEditStart`
+- `data class AiAssistImageEditResult(val ref: AiAssistResultRef, val width: Int, val height: Int, val text: String? = null, val service: String? = null, val model: String? = null, val cost: String = AiAssistImageEdit.CostUnknown, val spent: Boolean = true, val mask: String? = null, val recompressed: Boolean = false)` — R38 · P-32 · **Il risultato** di una modifica: il riferimento al file in PampAI ([ref]: si legge con `AiAssistResultReader`, che ricalcola lo SHA-256), la misura vera, la frase del modello (facoltativa, ripulita), il servizio e il modello, il costo (`free`, `paid`, `unknown`: mai cifre), se e' stato speso, il modo della maschera (`native`, `composited`, null) e se un PNG troppo pesante e' uscito JPEG ([recompressed])…
+- `data class AiAssistImageEditProgress(val opId: String, val known: Boolean = true, val phase: String? = null, val accepted: Boolean = false, val spent: Boolean = false, val awaitingConfirmation: Boolean = false, val position: Int? = null, val receivedBytes: Long? = null, val width: Int? = null, val height: Int? = null, val imageDeleted: Boolean = false, val result: AiAssistImageEditResult? = null, val error: AiAssistError? = null)` — R38 · P-32 · **Lo stato di una modifica**, intero, come lo vede l'app: la fase (Allegato A § 3.6), se PampAI l'ha presa ([accepted]) e se il servizio e' stato chiamato ([spent]: da `editing` puo' essere costata), l'attesa del sì in PampAI, il posto in coda, la foto ricevuta e controllata (byte e misura vera), la copia di PampAI cancellata, il risultato o l'errore.
+  - `val done: Boolean get()`
+  - `val finished: Boolean get()`
+- `data class AiAssistImageEditScope(val version: Int, val ready: Boolean, val reason: String? = null, val code: String? = null, val consent: AiAssistConsentState = AiAssistConsentState.NotAsked, val inputTypes: List<String> = emptyList(), val maxBytes: Long = 0, val maxPixels: Long = 0, val outputTypes: List<String> = emptyList(), val outputMaxBytes: Long = 0, val longSide: Int = 0, val maxOutputPixels: Long = 0, val maskAccepted: Boolean = false, val maskNative: Boolean = false, val maskMaxBytes: Long = 0, val cost: String = AiAssistImageEdit.CostUnknown, val service: String? = null, val model: String? = null, val transferMillis: Long = 0, val editMillis: Long = 0, val deliverMillis: Long = 0)` — R38 · P-32 · Il blocco `imageEdit` di `assist_scope`, letto ([AiAssistStatus.imageEdit]): cosa sa fare la modifica **adesso** per quest'app, prima di mostrare il tasto. [ready] falso col motivo gia' nella lingua della domanda ([reason]) e il codice ([code]: `image_no_model`, `image_free_only`, `not_ready`): il tasto si spegne (`AiAssistEntry.forImageEdit`) senza mandare la foto.
+- `val AiAssistStatus.imageEdit: AiAssistImageEditScope?` — R38 · P-32 · Il blocco `imageEdit` di [AiAssistStatus.blocks], letto: null se PampAI non ha concordato `assist_image_edit` (un PampAI di prima) o se l'app non ha l'ambito `image_edit`.
+- `fun AiAssistEntry.Companion.forImageEdit(status: AiAssistStatus?, language: String = FluidLanguage.current.tag): AiAssistEntry` — R38 · P-32 · Il tasto «Modifica con Aria» per [status]: come `AiAssistEntry.of`, e in piu' spento con «Per modificare le foto con Aria, PampAI va aggiornata» e «Aggiorna PampAI» quando PampAI non sa la modifica ([AiAssistStatus.imageEdit] null), e col motivo e «Apri PampAI» quando non e' pronta (`image_no_model`, `image_free_only`, `not_ready`). Un'app senza l'ambito non mostra il tasto.
+- `data class AiAssistImageEditCapabilities(val ready: Boolean = true, val refusal: String? = null, val reason: String? = null, val cost: String = AiAssistImageEdit.CostUnknown, val service: String? = null, val model: String? = null, val nativeMask: Boolean = false, val longSide: Int = 2048, val inputLongSide: Int = 2048, val aspectRatios: List<String> = emptyList(), val perDay: Int? = null)` — R38 · P-32 · **Cosa sa fare adesso** il servizio scelto in PampAI per [AiAssistCaller] (lo da' [AiAssistImageEditor]):
+- `class AiAssistImageEditConfirmation internal constructor(val caller: AiAssistCaller, val opId: String, val service: String?, val model: String?, val cost: String, val untrusted: Boolean, val background: Boolean)` — R38 · P-32 · **La domanda del sì** che PampAI mostra (con `AssistConfirmActivity` e la notifica di riserva): **solo testo**, niente miniatura e niente istruzione (la notifica si vede anche a schermo bloccato). [text] e' la frase pronta: «MyCloud Gallery vuole modificare una foto con Gemini. Può costare».
+  - `fun text(language: String = FluidLanguage.current.tag): String` — La frase, in italiano o in inglese.
+- `class AiAssistImageEditCall internal constructor(val caller: AiAssistCaller, val opId: String, val instruction: String, val prompt: String, val image: ByteArray, val mime: String, val width: Int, val height: Int, val mask: ByteArray?, val maskMode: String?, val untrusted: Boolean)` — R38 · P-32 · **La chiamata al servizio**, come arriva a [AiAssistImageEditor.edit]: chi chiede (verificato dal sistema), l'istruzione ripulita (per una richiesta non fidata gia' dentro il recinto: [prompt]), l'immagine da mandare (la foto, o il **ritaglio** con la maschera, gia' dritta, senza EXIF e ridotta al lato lungo [AiAssistImageEditCapabilities.inputLongSide]) col MIME e la misura, e per un modello `native` la…
+- `class AiAssistImageEditOutput(val image: ByteArray, val mime: String, val text: String? = null, val service: String? = null, val model: String? = null, val cost: String = AiAssistImageEdit.CostUnknown)` — R38 · P-32 · La risposta del servizio: l'immagine (PNG o JPEG, qualunque misura: l'engine la riporta a quella del ritaglio e ricompone), la frase facoltativa del modello (ripulita dall'engine, al piu' 2.000 caratteri), il servizio, il modello e il costo (mai cifre).
+- `interface AiAssistImageEditor` — R38 · P-32 · **Il servizio di modifica delle foto di PampAI** (Allegato A § 8): sceglie il modello in «Modelli» fra quelli `IMAGE` (P-33), controlla «Solo gratuiti» e il modello effettivo prima dell'invio (PA-06), chiama Gemini o OpenRouter col suo tempo, converte gli errori del servizio nei codici ([AiAssistError.ImageRefused], [AiAssistError.ImageNoResult], [AiAssistError.LimitReached]…) **senza mai inoltrare la fr…
+  - `fun capabilities(caller: AiAssistCaller): AiAssistImageEditCapabilities`
+  - `suspend fun confirm(request: AiAssistImageEditConfirmation): Boolean`
+  - `suspend fun edit(call: AiAssistImageEditCall): AiAssistImageEditOutput`
+- `interface AiAssistImageTemps` — R38 · P-32 · Lo spazio delle foto in arrivo, in PampAI (`noBackupFilesDir/image-edit/in`): un temporaneo per file, nomi a caso, **cancellato appena il servizio risponde** (e a ogni altro esito); all'avvio si svuota tutto.
+  - `fun newTemp(): File`
+  - `fun cleanTemps()`
+- `class DirectoryAiAssistImageTemps(private val dir: File) : AiAssistImageTemps` — Lo spazio in una cartella, nomi a caso.
+- `fun interface AiAssistImageEditWork` — R38 · P-32 · **Il lavoro accelerato di PampAI** (P-31a, V2-2, V3-1, V3-2): dopo il sì e il posto, la parte che spende (`editing` e la scrittura del risultato) gira in un lavoro WorkManager **di PampAI**, che tiene vivo il processo anche se l'app muore. L'engine chiede il lavoro con [enqueue] e da' le ricevute e gli stati; il lavoratore chiama [AiAssistImageEditHost.runWork]. PampAI lo fa cosi':
+  - `fun enqueue(packageName: String, opId: String): Boolean`
+- `enum class AiAssistImageEditWorkResult` — R38 · P-32 · L'esito di [AiAssistImageEditHost.runWork]: `Result.success()` o `Result.failure()`. Non c'e' «riprova».
+- `data class AiAssistImageEditReceipt(val key: String, val packageName: String, val opId: String, val atMillis: Long, val state: String, val accepted: Boolean = true, val spent: Boolean = false, val outcome: String? = null, val reason: String? = null, val retryAfterMillis: Long? = null, val resultId: String? = null, val expiresAtMillis: Long? = null, val service: String? = null, val model: String? = null, val cost: String? = null, val mask: String? = null, val recompressed: Boolean = false, val mime: String? = null, val width: Int? = null, val height: Int? = null, val sourceKey: String? = null, val released: Boolean = false)` — R38 · P-32 · **La ricevuta durevole** di una modifica (P-31a: «anche la ricevuta di una modifica e' durevole»), senza contenuto: la chiave (impronta di pacchetto e `opId`), il pacchetto e l'`opId` (per lo stato e il lavoratore), quando, lo stato ([AiAssistImageEdit.StateAccepted] … [AiAssistImageEdit.StateDone]), se presa e se spesa, l'esito (un codice e un motivo dell'engine), il gettone del risultato e la sua scade…
+  - `val finished: Boolean get()`
+- `interface AiAssistImageEditReceipts` — R38 · P-32 · Le ricevute delle modifiche, in PampAI: una tabella di Room, come [AiAssistDictationReceipts] (cosi' restano dopo un riavvio). **Ogni [put] dev'essere scritto quando ritorna** (prima la scrittura, poi la rete): un errore lancia, e la modifica si ferma senza spendere. Il pezzo le tiene [AiAssistImageEditLimits.receiptMillis] (24 ore).
+  - `fun get(key: String): AiAssistImageEditReceipt?`
+  - `fun put(receipt: AiAssistImageEditReceipt)`
+  - `fun all(): List<AiAssistImageEditReceipt>`
+  - `fun removeBefore(millis: Long)` — Toglie le ricevute di prima di [millis] (l'ora dell'epoca).
+- `class InMemoryAiAssistImageEditReceipts : AiAssistImageEditReceipts` — Le ricevute in memoria: per le prove e per un PampAI finto (un riavvio vero le perderebbe).
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistImageEditClient.kt`
+
+- `suspend fun AiAssistClient.editImage(request: AiAssistImageEditRequest): AiAssistImageEditStart` — R38 · P-32 · **Manda una modifica** a PampAI. Nell'ordine: - una sorgente della cartella sicura (`AiAssistFileSource.sensitive`) si rifiuta **qui**, senza creare l'indirizzo (`file_sensitive`): una foto nascosta non passa mai; - la negoziazione: senza il 5 e `assist_image_edit` (un PampAI di prima) **nessun indirizzo** e niente mandato: `needs_update` con `needs = [image_edit]` («Aggiorna PampAI»);
+- `fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgress>` — R38 · P-32 · **Segue** una modifica: gli stati interi, l'ultimo finito (il risultato o l'errore). Per una modifica avviata da questo cliente, gli invii di PampAI; per una di un altro processo (l'app ricreata dopo una caduta), lo stato chiesto di nuovo con `image_edit_status` finche' non e' finita: PampAI riconsegna il risultato con un permesso nuovo.
+- `suspend fun AiAssistClient.imageEditStatus(opId: String): AiAssistImageEditProgress` — R38 · P-32 · Lo stato di una modifica **adesso** (`image_edit_status`), dal suo `opId`: dopo una caduta dell'app o di PampAI. Se e' finita col risultato, PampAI ridà il permesso per il resto della sua ora. [AiAssistImageEditProgress.known] falso: PampAI non la conosce (mai presa, niente speso).
+- `suspend fun AiAssistClient.cancelImageEdit(opId: String): AiAssistImageEditProgress` — R38 · P-32 · **Annulla** una modifica: prima che PampAI l'abbia presa non parte piu' (PampAI se lo ricorda: «annullata prima dell'accettazione», niente speso); dopo, PampAI smette, cancella la sua copia e il risultato. Lo stato dice se era stata presa e se e' stata spesa. Da chiamare anche quando la foto viene nascosta o l'AppLock si chiude.
+- `suspend fun AiAssistClient.releaseImageEdit(opId: String): Boolean` — R38 · P-32 · L'app ha copiato il risultato (o l'utente ha scelto «Scarta»): PampAI toglie il permesso e cancella il file. Si puo' ripetere. Vero se PampAI ha risposto.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistImageEditHost.kt`
+
+- `class AiAssistImageEditHost(val editor: AiAssistImageEditor, val reader: AiAssistFileReader, val temps: AiAssistImageTemps, val receipts: AiAssistImageEditReceipts = InMemoryAiAssistImageEditReceipts(), val work: AiAssistImageEditWork? = null, val codec: AiAssistImageCodec = AiAssistBitmapImageCodec, val limits: AiAssistImageEditLimits = AiAssistImageEditLimits(), private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.De…, private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, private val wallClock: () -> Long = { System.currentTimeMillis() }, private val io: CoroutineDispatcher = Dispatchers.IO, private val log: ((String) -> Unit)? = null) : AiAssistHostPart()` — R38 · P-32 · **L'ospite della modifica delle foto** (`assist_image_edit`), il pezzo che PampAI riempie e passa all'ospite (`AiAssistHost(results = …, parts = listOf(AiAssistImageEditHost(…)))`). Senza di lui la capacita' non si offre e l'app mostra «Aggiorna PampAI» senza creare l'indirizzo della foto. Richiede il registro dei risultati (P-31a) e il protocollo 5.
+  - `suspend fun runWork(packageName: String, opId: String): AiAssistImageEditWorkResult` — R38 · P-32 · **Il lavoratore** (V3-1): lo chiama il `doWork` del lavoro accelerato di PampAI, con pacchetto e `opId`. Legge la ricevuta: se e' gia' in `editing` (o spesa) la chiude `interrupted` **senza richiamare il servizio**; se e' finita, o se la modifica non e' di questo processo (PampAI riavviata: l'istruzione e la foto non c'erano piu'), torna [AiAssistImageEditWorkResult.Failure].
+  - `companion object`
+    - `const val MaxTextChars` — La frase del modello: al piu' 2.000 caratteri, ripulita dalle chiavi.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistImageEditImaging.kt`
+
+- `class AiAssistRaster(val width: Int, val height: Int, val pixels: IntArray)` — R38 · P-32 · Un'immagine decodificata: i pixel ARGB, riga per riga.
+- `interface AiAssistImageCodec` — R38 · P-32 · Chi decodifica e codifica le immagini della modifica. [decode] da' i pixel **come sono nel file** (senza applicare l'orientamento: lo fa l'engine) e **deve ridurre gia' in lettura** (di potenze di due, come `inSampleSize`) finche' i pixel stanno in [maxPixels]: e' il tetto della memoria, non un suggerimento.
+  - `fun decode(bytes: ByteArray, maxPixels: Long): AiAssistRaster`
+  - `fun encode(raster: AiAssistRaster, mime: String, quality: Int = 95): ByteArray`
+- `object AiAssistBitmapImageCodec : AiAssistImageCodec` — R38 · P-32 · Il codec di Android: `BitmapFactory` (JPEG, PNG, WebP; HEIC e HEIF da Android 9) con `inSampleSize` per non decodificare 50 MP interi, e `Bitmap.compress` (nessun EXIF scritto).
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistImport.kt`
 
 - `enum class AiAssistImportRole(internal val wire: String)` — Ruolo del turno nella conversazione originale.
@@ -715,6 +821,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ReasonResult` — R38 · P-31a · Il motivo di un [FileChanged] scoperto dall'app leggendo **un risultato di PampAI** (l'impronta o il peso non tornano), non mandando un file: le parole cambiano.
     - `val ResultCodes: Set<String>` — I codici dei risultati (R38, P-31a).
     - `const val ReasonSignatureMismatch` — R37 · PN-06 · Il motivo di un [NotInstalled] in una **build di sviluppo** dell'app: PampAI c'e' sul telefono ma ha una firma diversa da quella dell'app (e non e' una firma di sviluppo di [AiAssistClientConfig.devHostSigners]), quindi l'app non si fida e per lei «non c'e'».
+    - `const val ImageNoModel` — Nessun servizio configurato in PampAI sa modificare le foto. Tasto «Apri PampAI».
+    - `const val ImageFreeOnly` — «Solo modelli gratuiti» e' acceso e non c'e' un modello gratuito che modifica le foto (il 9/12 nessuno lo e', E2): **sempre prima della rete**. Tasto «Apri PampAI»; spegnerlo vale anche per la trascrizione e per Aria.
+    - `const val ImageRefused` — Il servizio ha rifiutato la richiesta per le sue regole sui contenuti. La sua frase non si inoltra mai.
+    - `const val ImageNoResult` — Il servizio ha risposto senza un'immagine, o con proporzioni sbagliate (`reason: misaligned`). Si puo' riprovare.
+    - `val ImageEditCodes: Set<String>` — I codici della modifica delle foto (R38, P-32).
     - `val Codes: Set<String>` — I codici che questa versione conosce; un codice sconosciuto si legge come [Failed].
     - `const val NeedsApp` — Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b).
     - `const val NeedsPage` — Manca il sì per la pagina.
@@ -894,6 +1005,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun transcription(code: String, language: String = FluidLanguage.current.tag): String` — P-36a e P-40. Parole del ponte anche fuori da Android, nella lingua dell'app che ha chiesto.
   - `fun action(id: String, language: String = FluidLanguage.current.tag): String` — L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]).
   - `fun installHint(language: String = FluidLanguage.current.tag): String` — La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
+  - `fun imageEditLine(progress: AiAssistImageEditProgress, language: String = FluidLanguage.current.tag): String?` — La riga dello stato di una modifica ([AiAssistImageEditProgress], Allegato A § 7): «Aspetto la conferma in PampAI», «In coda», «Invio la foto», «Aria sta modificando la foto», «La foto è pronta». Null per una fase che non conosce.
   - `fun dictationPhase(phase: String?, language: String = FluidLanguage.current.tag): String?` — La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
   - `fun dictationNote(progress: AiAssistDictationProgress, language: String = FluidLanguage.current.tag): String?` — La riga sotto una dettatura finita senza la pulizia (`AiAssistDictationProgress.outcome` = `raw`), e quella di una dettatura di cui PampAI non tiene piu' il testo (`textGone`). Null negli altri casi.
   - `fun size(bytes: Long, en: Boolean = FluidLanguage.current == FluidLanguage.English): String` — Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte. Di serie (F8.86) nella lingua del processo.

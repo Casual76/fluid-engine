@@ -53,6 +53,13 @@ abstract class AiAssistHostPart internal constructor() {
   /** I lavori del pezzo in corso per [packageName] (per [AiAssistHost.inFlight]). */
   internal open fun inFlight(packageName: String): Int = 0
 
+  /**
+   * R38 · P-32 · I lavori del pezzo che contano nei posti delle **domande** ([AiAssistLimits.maxPerApp], `maxTotal`) di
+   * [packageName] (null: di tutte le app). Di serie nessuno: una trascrizione lunga non occupa i posti delle domande; una
+   * modifica delle foto si (Allegato A § 4).
+   */
+  internal open fun askLoad(packageName: String?): Int = 0
+
   /** PampAI chiude, o l'utente spegne l'assistenza: il pezzo ferma tutti i suoi lavori ([AiAssistHost.cancelAll]). */
   internal open fun cancelAll() {}
 }

@@ -26,7 +26,8 @@ class K03KeyboardPolicyTest {
     val entry = AiAssistPolicy().entryFor("dev.pampa.keyboard")!!
     assertEquals("Fluid Keyboard", entry.name)
     assertEquals(
-      setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeRewrite, AiAssistPolicy.ScopeTranslate, AiAssistPolicy.ScopeDictate, AiAssistPolicy.ScopeChat),
+      // R38 · P-32 (A8): anche la modifica delle foto, solo con l'istruzione di testo.
+      setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeRewrite, AiAssistPolicy.ScopeTranslate, AiAssistPolicy.ScopeDictate, AiAssistPolicy.ScopeChat, AiAssistPolicy.ScopeImageEdit),
       entry.scopes,
     )
     assertTrue(entry.requiresHistory)

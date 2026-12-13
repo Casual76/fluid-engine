@@ -461,6 +461,8 @@ data class AiAssistError(
       NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong -> false
       // R38 · P-31a: un risultato che non c'e' piu' si richiede (non si rifa' la stessa lettura); lo spazio va liberato prima.
       ResultGone, NoSpace, in TranscriptionCodes -> false
+      // R38 · P-32: nessun modello, «Solo gratuiti», il rifiuto del servizio: la stessa modifica darebbe lo stesso esito.
+      ImageNoModel, ImageFreeOnly, ImageRefused -> false
       else -> true
     }
 
@@ -591,8 +593,28 @@ data class AiAssistError(
      */
     const val ReasonSignatureMismatch = "signature_mismatch"
 
+    // ── R38 · P-32 · la modifica delle foto (`assist_image_edit`) ─────────────────────────────────────────────────
+
+    /** Nessun servizio configurato in PampAI sa modificare le foto. Tasto «Apri PampAI». */
+    const val ImageNoModel = "image_no_model"
+
+    /**
+     * «Solo modelli gratuiti» e' acceso e non c'e' un modello gratuito che modifica le foto (il 9/12 nessuno lo e', E2):
+     * **sempre prima della rete**. Tasto «Apri PampAI»; spegnerlo vale anche per la trascrizione e per Aria.
+     */
+    const val ImageFreeOnly = "image_free_only"
+
+    /** Il servizio ha rifiutato la richiesta per le sue regole sui contenuti. La sua frase non si inoltra mai. */
+    const val ImageRefused = "image_refused"
+
+    /** Il servizio ha risposto senza un'immagine, o con proporzioni sbagliate (`reason: misaligned`). Si puo' riprovare. */
+    const val ImageNoResult = "image_no_result"
+
+    /** I codici della modifica delle foto (R38, P-32). */
+    val ImageEditCodes: Set<String> = setOf(ImageNoModel, ImageFreeOnly, ImageRefused, ImageNoResult)
+
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes + ImageEditCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"

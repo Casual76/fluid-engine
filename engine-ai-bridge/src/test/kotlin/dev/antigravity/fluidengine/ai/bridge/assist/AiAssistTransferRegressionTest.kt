@@ -115,7 +115,8 @@ class AiAssistTransferRegressionTest {
 
   @Test fun myCloudGalleryMayAnswerWithFiles() {
     assertEquals(
-      setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeTools, AiAssistPolicy.ScopePage, AiAssistPolicy.ScopeFile),
+      // R38 · P-32 (A8): anche la modifica delle foto.
+      setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeTools, AiAssistPolicy.ScopePage, AiAssistPolicy.ScopeFile, AiAssistPolicy.ScopeImageEdit),
       AiAssistPolicy().entryFor("dev.pampa.mycloudgallery")?.scopes,
     )
   }

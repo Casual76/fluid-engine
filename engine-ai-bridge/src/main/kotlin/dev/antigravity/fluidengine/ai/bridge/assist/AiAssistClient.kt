@@ -125,6 +125,9 @@ internal fun interface AiAssistAttacher {
 /** Ogni quanto l'app controlla con `assist_poll` se PampAI tace: un tool lungo, o un invio perso (a occhio, 26/11/2026). */
 internal const val IdlePollMillis = 2_000L
 
+/** R38 · P-32: il tempo dell'indirizzo di una foto o di una maschera (aprirlo e leggerlo), come il passo del trasferimento. */
+internal const val ImageEditTransferMillis = 60_000L
+
 /** F9.13: ogni quanto `observe` chiede i pezzi a PampAI quando si riattacca senza il canale di ritorno. */
 internal const val ReattachPollMillis = 250L
 
@@ -218,6 +221,13 @@ class AiAssistClient internal constructor(
 
   /** PampAI, se c'e' e ha la firma giusta. */
   fun host(): AiAssistHostInfo? = (locate() as? Located.Found)?.host
+
+  /** R38 · P-32: le modifiche delle foto avviate da questo cliente (opId → stato), per `observeImageEdit`. */
+  internal val imageEdits = ConcurrentHashMap<String, AiAssistImageEditLive>()
+
+  /** R38 · P-32: l'indirizzo usa e getta di una foto o di una maschera (sola lettura, una lettura, solo PampAI, 60 s). */
+  internal fun offerForImageEdit(source: AiAssistFileSource, host: AiAssistHostInfo): AiAssistAttachmentHandle =
+    attacher.offerAudio(source, host, ImageEditTransferMillis)
 
   /**
    * Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina. F9.13: con

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fluid_assist_image_edit_foreground">PampAI modifica una foto per %1$s</string>
+  <string name="fluid_assist_image_edit_confirm_title">Modificare la foto?</string>
+  <string name="fluid_assist_image_edit_confirm_text">%1$s vuole modificare una foto con %2$s. La foto lascia il telefono.</string>
+  <string name="fluid_assist_image_edit_may_cost">Può costare</string>
+  <string name="fluid_assist_image_edit_confirm">Modifica</string>
+  <string name="fluid_assist_image_edit_cancel">Annulla</string>
+</resources>

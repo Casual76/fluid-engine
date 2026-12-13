@@ -1088,10 +1088,10 @@ FluidFastScroller(
   (> 0,3)**: un dito sul bordo di una lista senza maniglia scorre la lista. Il dito che prende la maniglia e' consumato: non va alla lista ne' al back della pagina.
 - Maniglia = **goccia** (`glassDrop`): piena a riposo, lente e +15% sotto il dito; senza `backdrop` o sotto API 31 e' una pastiglia dipinta. Bolla = pannello compatto
   (`panelOptics(compact = true, overSharpPage = true)`), solo durante la trascinata. Misure: 28×52 dp, 4 dp dal bordo, 10 dp alla bolla.
-- Le richieste di scorrimento passano da un canale **conflated**: una coroutine per evento le accodava e la lista arrivava dove il dito era mezzo secondo prima.
+- Sui bersagli Compose (`LazyListState` e `LazyGridState`) il salto durante il trascinamento avviene in modo **sincrono** nello stesso fotogramma (`requestScrollToItem`, R38 · MG-17) con un solo indice (`requestedIndex`, allineato anche in fondo) e deduplicazione per evitare lavoro ripetuto; per i bersagli personalizzati e TalkBack `setProgress` resta il canale **conflated**. La posizione verticale della bolla si legge solo nel piazzamento (zero rimisure di vetro/testo per pixel, posizionata esplicitamente sul lato corretto anche in RTL) e la molla di velocità gira solo quando il vetro della goccia è attivo.
 - **Una vibrazione per momento**: `GestureStart` alla presa, un `Tick` per ogni **etichetta** attraversata (non per pixel ne' per elemento: tre righe con la stessa etichetta fanno un colpo),
   niente al rilascio. Animazioni ridotte: niente dissolvenza.
-- **TalkBack**: un cursore sempre presente (striscia di 24 dp, senza tocchi propri) con l'etichetta come stato e `setProgress`.
+- **TalkBack**: un cursore sempre presente (striscia di 48 dp, MG-04, senza tocchi propri) con l'etichetta come stato e `setProgress`.
 - Occupa tutto il genitore e **non prende tocchi** se non quelli della maniglia: si accorcia con `Modifier.padding` (sotto una barra, sopra una tab bar).
 
 **Trappole.** `backdrop` solo dall'overlay: dentro il corpo registrato campionerebbe se stessa. In una `FluidScreen` gli indici partono da 1 (il titolo e' l'item 0): `label(0)` deve poter dare `null`.
@@ -1147,7 +1147,7 @@ piu' grande non oltre il primo item visibile.
 | `FluidPaneDefaults` | `MediumBreakpoint` 600, `ExpandedBreakpoint` 1000; `FluidPaneSizes`: side 280, list 380, detailMin 420, rail 112 |
 | `FluidListDetailSizes` | `listMin` 360, `listMax` 500, `listFraction` 0,4, `detailMin` 480 |
 | `FluidSidebarDefaults` | `Margin` 12, `RowHeight` 44 |
-| `FluidFastScrollerDefaults` | `MinItems` 30, `ThumbWidth` 28, `ThumbHeight` 52, `EdgeInset` 4, `BubbleGap` 10, `PressedScale` 1,15, `AccessibilityStrip` 24; nascondi dopo `FluidMotion.FastScrollerHideMillis` 1200 ms |
+| `FluidFastScrollerDefaults` | `MinItems` 30, `ThumbWidth` 28, `ThumbHeight` 52, `EdgeInset` 4, `BubbleGap` 10, `PressedScale` 1,15, `AccessibilityStrip` 48 (MG-04); nascondi dopo `FluidMotion.FastScrollerHideMillis` 1200 ms |
 | `FluidSectionIndexDefaults` | `MaxVisibleAnchors` 8, `TouchWidth` 48, `MinTouchWidth` 28, `RestBarWidth` 5 × `RestBarHeight` 50, `HitMargin` 16, `RestTrackFraction` 0,42 (160–300 dp), `ExpandedTrackFraction` 0,55 (260–460 dp), `ExpandedTrackWidth` 20, `LensSize` 34, `MarkSize` 4, `ActiveMarkWidth` 16, `MarkSpacing` 10, `EdgePadding` 4, `ExpandedMargin` 18, `ExpandedMarkInset` 16 |
 | elastico (interno, in `FluidScrollPhysics.kt`) | resistenza 0,55; tetto 24% della vista; velocita' massima 5500 px/s; morph solo se `fontScale < 1,3`; compatto = 0,62 × grande; faccette ogni 2400 ms |
 
@@ -1174,6 +1174,7 @@ piu' grande non oltre il primo item visibile.
   intero, il campo di almeno 120 dp, niente sovrapposizioni; chiaro, scuro, da destra a sinistra, testo a 1,3 e 2, titolo
   lunghissimo), `F8p107PhoneBarTitleTest` (il telefono in verticale: il campo a 320 dp come prima, nessun titolo accanto),
   `F8p107FingerScrollTitleTest` (lo scorrimento col dito nel guscio di Mail: il titolo agganciato si vede).
+- R38 · MG-16, MG-19, P-82: `R38MG16ThemeTitleColorTest` (sample: cambio tema Chiaro ↔ Scuro istantaneo sul titolo grande in `FluidScreen` e `FluidPageHost` senza residui della sonda o di `FluidBarShadeMemory`), `R38MG19RtlTitleTest` (sample: titolo grande e morph in RTL `ar-SA` ancorati al bordo destro con `TransformOrigin(1f, 0f)`, pulsanti asimmetrici, movimento ridotto e LTR `it-IT` invariato), `R38P82InlineSubtitleTest` (sample: `inlineSubtitle` e `icon` sul titolo in linea in `FluidScreen` con e senza `onBack`/menu selettore, `FluidPageHost` e `FluidPageChrome`, anche al 200% e in RTL `ar-SA`), `R38P15UiPureAndCompatTest` (engine-ui: geometria pura RTL/LTR, scala testo inline e compatibilità binaria JVM).
 - Il bordo dello scorrimento: `FluidScrollEdgeTest` (la disponibilita' e il ripiego, il profilo di ogni stile, `reach`), `FluidScreenScrollEdgeTest` (17: la taglia del riquadro della barra, i nomi deprecati, l'intensita' in alto e in basso, lo scorrimento che resta, chi sta in fondo e il suo registro, il lato dalla sonda), `FluidAnchoredBarEdgeTest` (3: la barra ancorata pesa la striscia fra due pagine come pesava la fascia), `GlassScrollEdgeTest`, `GlassScrollEdgeSceneTest` e `GlassScrollEdgeTuningTest` (il profilo, il velo e le manopole sul banco), `FluidScrollEdgeLeversTest` (le passate e le leve) e `F8p127ScrollEdgeBlurTest` (sample: la catena sfoca in tutte e due le direzioni con ogni ottica, ferma e in moto, e una `FluidScreen` a ottica Ridotta sfoca anche col dito che trascina, in verticale e in orizzontale come M-127 di Pampa Mail; la leva di misura rimette il difetto). **Non provato dai test**: lo scurimento sul contenuto scuro sul dispositivo (e' provato sul banco), e il costo della striscia doppia in un lancio.
 - **Non provati da test**: refresh col dito e `FluidEdgeOverscrollState` composto in una pagina vera, `FluidScreen` con `metrics`, tutti i fotogrammi del morph (da guardare sul dispositivo).
 

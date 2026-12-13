@@ -121,11 +121,11 @@ object FluidConnectionCapsuleDefaults {
    */
   const val BackOnlineMaxMillis: Long = 10_000L
 
-  /** L'altezza della capsula: 36 dp, come la pillola di attivita' compatta; il bersaglio del tocco e' 44 dp. */
+  /** L'altezza della capsula: 36 dp, come la pillola di attivita' compatta; il bersaglio del tocco e' 48 dp. */
   val Height = 36.dp
 
-  /** Il bersaglio del tocco, la base dell'accessibilita'. */
-  val TouchTarget = 44.dp
+  /** R38 · MG-12 · Il bersaglio del tocco, la base dell'accessibilita' (48 dp come MG-04 su `FluidFastScroller`). */
+  val TouchTarget = 48.dp
 }
 
 /**
@@ -442,7 +442,8 @@ fun FluidConnectionCapsule(
       Box(
         modifier = Modifier
           .fluidTransitionSource(CapsuleSourceId, namespace, FluidCapsuleShape)
-          // Il bersaglio da 44 dp (il tocco e TalkBack): il vetro e' la capsula da 36 dp al centro.
+          // R38 · MG-12 · Il bersaglio da 48 dp (il tocco e TalkBack): il vetro e' la capsula da 36 dp al centro.
+          .widthIn(min = FluidConnectionCapsuleDefaults.TouchTarget)
           .heightIn(min = FluidConnectionCapsuleDefaults.TouchTarget)
           .testTag(FluidConnectionCapsuleTags.Capsule)
           .clickable(interactionSource = null, indication = null, role = Role.Button) {

@@ -641,6 +641,9 @@ internal fun buildFluidScreenToolbar(onBack: (() -> Unit)?, block: FluidToolbarS
     keyboard = declared.keyboard
     // F6B.11: il titolo che diventa selettore.
     titleSelector = declared.titleSelector
+    // R38 · P-82 (R-1): conserva sottotitolo in linea e icona opzionale anche quando `onBack != null`.
+    inlineSubtitle = declared.inlineSubtitle
+    titleIcon = declared.titleIcon
   }
 }
 

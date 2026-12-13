@@ -28,6 +28,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +47,7 @@ import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -134,7 +136,36 @@ fun rememberFluidFastScrollTarget(state: LazyListState): FluidFastScrollTarget =
 fun rememberFluidFastScrollTarget(state: LazyGridState): FluidFastScrollTarget =
   remember(state) { LazyGridFastScrollTarget(state) }
 
-private class LazyListFastScrollTarget(private val state: LazyListState) : FluidFastScrollTarget {
+/**
+ * R38 · MG-17 · Bersaglio che può saltare in modo sincrono nello stesso fotogramma (`requestScrollToItem`), evitando il
+ * ritardo del canale asincrono durante il trascinamento veloce su liste molto grandi.
+ */
+internal interface ImmediateFluidFastScrollTarget : FluidFastScrollTarget {
+  val scrollKey: Any
+  fun requestScrollToIndex(index: Int)
+}
+
+/**
+ * R38 · MG-17 · Traccia gli stati pigri mossi dallo scorrimento rapido, così la testata di `FluidPreviewGrid` sa
+ * tenere la data nitida e senza dissolvenza incrociata anche quando lo scorrimento rapido è esterno alla griglia.
+ */
+internal object FluidFastScrollRegistry {
+  private val active = mutableStateMapOf<Any, Int>()
+
+  fun begin(key: Any) {
+    active[key] = (active[key] ?: 0) + 1
+  }
+
+  fun end(key: Any) {
+    val next = (active[key] ?: 0) - 1
+    if (next <= 0) active.remove(key) else active[key] = next
+  }
+
+  fun isScrubbing(key: Any): Boolean = (active[key] ?: 0) > 0
+}
+
+private class LazyListFastScrollTarget(private val state: LazyListState) : ImmediateFluidFastScrollTarget {
+  override val scrollKey: Any get() = state
   override val totalItems: Int get() = state.layoutInfo.totalItemsCount
   override val visibleItems: Int get() = state.layoutInfo.visibleItemsInfo.size
   override val firstIndex: Int get() = state.firstVisibleItemIndex
@@ -145,10 +176,12 @@ private class LazyListFastScrollTarget(private val state: LazyListState) : Fluid
       firstSizePx = state.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0,
     )
   override val isScrollInProgress: Boolean get() = state.isScrollInProgress
+  override fun requestScrollToIndex(index: Int) = state.requestScrollToItem(index)
   override suspend fun scrollToIndex(index: Int) = state.scrollToItem(index)
 }
 
-private class LazyGridFastScrollTarget(private val state: LazyGridState) : FluidFastScrollTarget {
+private class LazyGridFastScrollTarget(private val state: LazyGridState) : ImmediateFluidFastScrollTarget {
+  override val scrollKey: Any get() = state
   override val totalItems: Int get() = state.layoutInfo.totalItemsCount
   override val visibleItems: Int get() = state.layoutInfo.visibleItemsInfo.size
   override val firstIndex: Int get() = state.firstVisibleItemIndex
@@ -163,6 +196,7 @@ private class LazyGridFastScrollTarget(private val state: LazyGridState) : Fluid
       )
     }
   override val isScrollInProgress: Boolean get() = state.isScrollInProgress
+  override fun requestScrollToIndex(index: Int) = state.requestScrollToItem(index)
   override suspend fun scrollToIndex(index: Int) = state.scrollToItem(index)
 }
 
@@ -348,6 +382,7 @@ fun FluidFastScroller(
   val scope = rememberCoroutineScope()
   val haptics = rememberFluidHaptics()
   val density = LocalDensity.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val currentLabel by rememberUpdatedState(label)
   val scheme = MaterialTheme.colorScheme
@@ -440,6 +475,8 @@ fun FluidFastScroller(
     )
   }
   val glassThumb = backdrop != null && isRenderEffectSupported()
+  val currentGlassThumb by rememberUpdatedState(glassThumb)
+  val currentReducedMotion by rememberUpdatedState(reducedMotion)
   val darkSurface = GlassDefaults.isDarkSurface()
 
   // Si prende solo quello che si vede: a maniglia nascosta il bordo e' della lista.
@@ -453,6 +490,10 @@ fun FluidFastScroller(
     val travel = FluidFastScroll.travel(trackPx, thumbPx)
     val slidePx = with(density) { SlideIn.toPx() }
     val stripPx = with(density) { FluidFastScrollerDefaults.AccessibilityStrip.toPx() }
+    val bubbleGapPx = with(density) {
+      (FluidFastScrollerDefaults.ThumbWidth + FluidFastScrollerDefaults.EdgeInset + FluidFastScrollerDefaults.BubbleGap)
+        .roundToPx()
+    }
 
     // La striscia per TalkBack: sempre li', e senza tocchi (nessun modificatore di puntatore: quelli
     // passano alla lista sotto).
@@ -480,13 +521,12 @@ fun FluidFastScroller(
         .align(Alignment.TopEnd)
         .layout { measurable, constraints ->
           val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = Constraints.Infinity))
-          val centre = thumbFraction() * travel + thumbPx / 2f
-          val gap = with(density) {
-            (FluidFastScrollerDefaults.ThumbWidth + FluidFastScrollerDefaults.EdgeInset + FluidFastScrollerDefaults.BubbleGap)
-              .roundToPx()
-          }
+          // R38 · MG-17 (R-3): la posizione della maniglia si legge nel piazzamento, mai in misura; con larghezza 0
+          // `placeRelative` non specchia in RTL, quindi scegliamo esplicitamente il lato dalla `layoutDirection`.
+          val x = if (layoutDirection == LayoutDirection.Rtl) bubbleGapPx else -(placeable.width + bubbleGapPx)
           layout(0, placeable.height) {
-            placeable.place(-(placeable.width + gap), (centre - placeable.height / 2f).roundToInt())
+            val centre = thumbFraction() * travel + thumbPx / 2f
+            placeable.place(x, (centre - placeable.height / 2f).roundToInt())
           }
         },
       enter = fadeIn(FluidMotion.fadeIn(110)) + scaleIn(initialScale = 0.94f, animationSpec = FluidMotion.snappy()),
@@ -505,7 +545,8 @@ fun FluidFastScroller(
           val amount = if (scrubbing) 1f else appearance.value
           alpha = amount
           translationY = thumbFraction() * travel
-          translationX = (1f - amount) * slidePx
+          val rtlSign = if (isRtl) -1f else 1f
+          translationX = (1f - amount) * slidePx * rtlSign
         }
         .then(
           if (glassThumb) {
@@ -568,10 +609,18 @@ fun FluidFastScroller(
                 down.consume()
                 val start = listFraction()
                 var dragged = 0f
+                val immediate = target as? ImmediateFluidFastScrollTarget
+                val scrollKey = immediate?.scrollKey
+                val startIndex = FluidFastScroll.requestedIndex(start, target.totalItems, target.visibleItems)
+                var lastTargetIndex = startIndex
+                val initialLabel = currentLabel(startIndex)
+                var lastHapticLabel = initialLabel
                 scrubFraction = start
-                scrubLabel = currentLabel(FluidFastScroll.indexForFraction(start, target.totalItems, target.visibleItems))
+                scrubLabel = initialLabel
                 scrubbing = true
-                bubbleState.targetState = !scrubLabel.isNullOrBlank()
+                if (scrollKey != null) FluidFastScrollRegistry.begin(scrollKey)
+                bubbleState.targetState = !initialLabel.isNullOrBlank()
+                if (currentGlassThumb && !currentReducedMotion) drag.snapToValue(start)
                 drag.press()
                 haptics.play(FluidHapticEvent.GestureStart)
                 try {
@@ -585,16 +634,31 @@ fun FluidFastScroller(
                     dragged += moved
                     val fraction = FluidFastScroll.scrubbedFraction(start, dragged, travel)
                     scrubFraction = fraction
-                    drag.updateValue(fraction)
-                    requests.trySend(fraction)
-                    val next = currentLabel(
-                      FluidFastScroll.indexForFraction(fraction, target.totalItems, target.visibleItems),
-                    )
-                    if (FluidFastScroll.labelCrossed(scrubLabel, next)) haptics.play(FluidHapticEvent.Tick)
-                    scrubLabel = next
-                    bubbleState.targetState = !next.isNullOrBlank()
+                    if (currentGlassThumb && !currentReducedMotion) drag.updateValue(fraction)
+                    // R38 · MG-17: un indice solo (`requestedIndex`) guida sia il salto della lista/griglia sia la bolla,
+                    // evitando disallineamenti in fondo e chiamate ripetute sullo stesso indice. Sui bersagli Compose il
+                    // salto avviene nello stesso fotogramma (`requestScrollToItem`), senza ritardo del canale.
+                    val targetIndex = FluidFastScroll.requestedIndex(fraction, target.totalItems, target.visibleItems)
+                    if (targetIndex != lastTargetIndex) {
+                      lastTargetIndex = targetIndex
+                      if (immediate != null) {
+                        immediate.requestScrollToIndex(targetIndex)
+                      } else {
+                        requests.trySend(fraction)
+                      }
+                      val next = currentLabel(targetIndex)
+                      if (FluidFastScroll.labelCrossed(lastHapticLabel, next)) haptics.play(FluidHapticEvent.Tick)
+                      lastHapticLabel = next
+                      if (!next.isNullOrBlank()) {
+                        scrubLabel = next
+                        bubbleState.targetState = true
+                      } else {
+                        bubbleState.targetState = false
+                      }
+                    }
                   }
                 } finally {
+                  if (scrollKey != null) FluidFastScrollRegistry.end(scrollKey)
                   scrubbing = false
                   bubbleState.targetState = false
                   drag.release()

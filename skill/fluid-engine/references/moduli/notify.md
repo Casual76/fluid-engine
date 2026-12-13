@@ -75,8 +75,12 @@ dichiara quelli che l'utente concede, quando li usa:
 | `Quiet` | `IMPORTANCE_LOW`: in silenzio, icona nella barra | passive |
 | `Silent` | `IMPORTANCE_MIN`: solo nel centro notifiche (mai per un Live Update) | — |
 
-L'engine aggiunge tre canali suoi: «Attività in corso» (`fluid.live`, in silenzio, senza pallino), «Promemoria»
-(`fluid.reminders`, urgente) e «Riepilogo» (`fluid.digest`).
+L'engine aggiunge di serie tre canali suoi: «Attività in corso» (`fluid.live`, in silenzio, senza pallino), «Promemoria»
+(`fluid.reminders`, urgente) e «Riepilogo» (`fluid.digest`). Con `FluidNotifyConfig(..., liveOnly = true)` (R38 · MG-14,
+spento di serie; costruttore precedente a 6 parametri conservato `@Deprecated(HIDDEN)`) l'installazione crea **solo** il
+canale Live (`fluid.live`), senza «Promemoria» né «Riepilogo», e la diagnostica del centro esclude automaticamente i
+canali non dichiarati. In `FluidLiveUpdates.canPromote()` il controllo `notify.sdk >= 36` resta invariato con
+`@SuppressLint("NewApi")` per evitare falsi positivi Lint nelle app con `checkDependencies = true` (R38 · M-158).
 
 **Togliere un account.** `removeChannelGroup(id)` toglie il gruppo Android, i suoi canali e le notifiche a schermo
 o ancora in attesa. Vale anche per i messaggi in attesa del riepilogo. La rimozione avviene sul thread principale.

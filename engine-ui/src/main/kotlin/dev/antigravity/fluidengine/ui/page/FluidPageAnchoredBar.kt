@@ -145,6 +145,7 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.viewerSize
 import dev.antigravity.fluidengine.ui.fluid.fluidChromeScrollEdge
 import dev.antigravity.fluidengine.ui.fluid.fluidTopBarChromeHeight
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidTopBarShortening
+import dev.antigravity.fluidengine.ui.fluid.FluidInlineBarTitle
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarTitle
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -439,7 +440,10 @@ internal fun BoxScope.FluidAnchoredBar(
   // +32 livelli per ~25 ms, poi tornavano. Tenere viva una sola decisione fra i fondali non va: durante un indietro
   // annullato leggerebbe le due pagine insieme e porterebbe quella lettura alla pagina che torna (le icone di sistema
   // facevano un giro, `F7p33fStatusBarTest`).
-  val shadeMemory = remember(state) { FluidBarShadeMemory() }
+  // R38 · MG-16: la memoria del lato della barra si azzera al cambio tema Chiaro <-> Scuro, così nessuna pagina
+  // eredita il lato del tema precedente dopo il passaggio.
+  val darkTheme = GlassDefaults.isDarkSurface()
+  val shadeMemory = remember(state, darkTheme) { FluidBarShadeMemory() }
   val restPage = shown.lastOrNull { it.second.backdrop === barBackdrop }?.first
   // R6-C3d · Quella nata dalla memoria continua da quanta misura mostrava la decisione di prima ([FluidBarShadeMemory.shown]):
   // alla fine dello zoom di «Duna» la decisione della transizione poteva non aver letto, o avere la misura ancora in entrata,
@@ -970,44 +974,61 @@ private fun BoxScope.BarTitle(
           }
         },
     ) {
-      val titleContent: @Composable () -> Unit = { FluidTopBarTitle(
-        title = spec.title,
-        collapseProgress = spec.collapseProgress,
-        activeFacet = spec.activeFacet,
-        morphState = spec.morphState,
-        compactStyle = spec.compactStyle,
-        contentTranslation = spec.contentTranslation,
-        fontScale = spec.fontScale,
-        reducedMotion = spec.reducedMotion,
-        motion = motion,
-        controls = controls,
-        selector = selector,
-        selectorEnabled = docked && state.interactionPage == page,
-      ) }
-      val subtitle = spec.subtitle
-      if (subtitle == null) {
-        titleContent()
+      val inlineEnhanced = spec.toolbar?.titleMode == FluidToolbarTitleMode.Inline &&
+        ((spec.toolbar.inlineSubtitle && spec.subtitle != null) || spec.toolbar.titleIcon != null)
+      if (inlineEnhanced) {
+        FluidInlineBarTitle(
+          title = spec.title,
+          subtitle = spec.subtitle.takeIf { spec.toolbar?.inlineSubtitle == true },
+          icon = spec.toolbar?.titleIcon,
+          compactStyle = spec.compactStyle,
+          fontScale = spec.fontScale,
+          controls = controls,
+          motion = motion,
+          reducedMotion = spec.reducedMotion,
+          selector = selector,
+          selectorEnabled = docked && state.interactionPage == page,
+        )
       } else {
-        Box(Modifier.fillMaxSize().padding(bottom = FluidToolbarDefaults.SubtitleLift)) { titleContent() }
-        Box(
-          Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .layout { measurable, constraints ->
-              val needed = maxOf(controls.startPx, controls.endPx) + FluidMetrics.GlassSpacing.roundToPx()
-              val inset = maxOf(FluidScreenDefaults.CompactTitleInset.roundToPx(), needed)
-                .coerceAtMost(constraints.maxWidth / 2)
-              val placeable = measurable.measure(constraints.offset(horizontal = -inset * 2))
-              layout(constraints.maxWidth, placeable.height) { placeable.place(inset, 0) }
-            }
-            .graphicsLayer {
-              alpha = smoothStep(spec.collapseProgress.value.coerceIn(0f, 1f)) * motion.chromeAlpha()
-              translationX = motion.chromeX()
-            },
-          contentAlignment = Alignment.Center,
-        ) {
-          if (spec.toolbar?.viewerLayout == true) ViewerToolbarSubtitle(spec.toolbar, subtitle)
-          else Text(subtitle, style = MaterialTheme.typography.bodySmall,
-            color = LocalContentColor.current.copy(alpha = FluidToolbarDefaults.SubtitleInk),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val titleContent: @Composable () -> Unit = { FluidTopBarTitle(
+          title = spec.title,
+          collapseProgress = spec.collapseProgress,
+          activeFacet = spec.activeFacet,
+          morphState = spec.morphState,
+          compactStyle = spec.compactStyle,
+          contentTranslation = spec.contentTranslation,
+          fontScale = spec.fontScale,
+          reducedMotion = spec.reducedMotion,
+          motion = motion,
+          controls = controls,
+          selector = selector,
+          selectorEnabled = docked && state.interactionPage == page,
+        ) }
+        val subtitle = spec.subtitle
+        if (subtitle == null) {
+          titleContent()
+        } else {
+          Box(Modifier.fillMaxSize().padding(bottom = FluidToolbarDefaults.SubtitleLift)) { titleContent() }
+          Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+              .layout { measurable, constraints ->
+                val needed = maxOf(controls.startPx, controls.endPx) + FluidMetrics.GlassSpacing.roundToPx()
+                val inset = maxOf(FluidScreenDefaults.CompactTitleInset.roundToPx(), needed)
+                  .coerceAtMost(constraints.maxWidth / 2)
+                val placeable = measurable.measure(constraints.offset(horizontal = -inset * 2))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(inset, 0) }
+              }
+              .graphicsLayer {
+                alpha = smoothStep(spec.collapseProgress.value.coerceIn(0f, 1f)) * motion.chromeAlpha()
+                translationX = motion.chromeX()
+              },
+            contentAlignment = Alignment.Center,
+          ) {
+            if (spec.toolbar?.viewerLayout == true) ViewerToolbarSubtitle(spec.toolbar, subtitle)
+            else Text(subtitle, style = MaterialTheme.typography.bodySmall,
+              color = LocalContentColor.current.copy(alpha = FluidToolbarDefaults.SubtitleInk),
+              maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
     }
@@ -1524,27 +1545,42 @@ internal fun FluidPageChromeContent(
       FluidTopBarRow(onTapTitle = null, minimumTopInset = minimumTopInset) {
         val showsTitle = toolbar == null || (toolbar.titleMode != FluidToolbarTitleMode.None && !toolbar.hasPrincipal)
         if (showsTitle) {
+          val inlineEnhanced = toolbar?.titleMode == FluidToolbarTitleMode.Inline &&
+            ((toolbar.inlineSubtitle && !toolbar.subtitle.isNullOrBlank()) || toolbar.titleIcon != null)
           val subtitle = toolbar?.subtitle?.takeIf { toolbar.viewerLayout }
           // Svanisce e risale con l'inchiostro della barra quando la barra cambia lato (come in `FluidScreen`); senza la
           // striscia (il vetro di prima) non c'è niente da far svanire, e niente layer.
           Box(Modifier.fillMaxSize().then(if (shade === NoScrollEdgeShade) Modifier else Modifier.graphicsLayer { alpha = shade.fade() })) {
-            Box(Modifier.fillMaxSize().padding(bottom = if (subtitle == null) 0.dp else FluidToolbarDefaults.SubtitleLift)) {
-              FluidTopBarTitle(
+            if (inlineEnhanced) {
+              FluidInlineBarTitle(
                 title = title,
-                collapseProgress = docked,
-                activeFacet = facet,
-                morphState = null,
+                subtitle = toolbar?.subtitle?.takeIf { toolbar.inlineSubtitle && it.isNotBlank() },
+                icon = toolbar?.titleIcon,
                 compactStyle = compactStyle,
-                contentTranslation = NoTranslation,
                 fontScale = density.fontScale,
-                reducedMotion = reducedMotion,
                 controls = controls,
+                reducedMotion = reducedMotion,
                 selector = titleSelector,
               )
-            }
-            if (subtitle != null) Box(Modifier.align(Alignment.BottomCenter)
-              .padding(horizontal = FluidScreenDefaults.CompactTitleInset)) {
-              ViewerToolbarSubtitle(toolbar, subtitle)
+            } else {
+              Box(Modifier.fillMaxSize().padding(bottom = if (subtitle == null) 0.dp else FluidToolbarDefaults.SubtitleLift)) {
+                FluidTopBarTitle(
+                  title = title,
+                  collapseProgress = docked,
+                  activeFacet = facet,
+                  morphState = null,
+                  compactStyle = compactStyle,
+                  contentTranslation = NoTranslation,
+                  fontScale = density.fontScale,
+                  reducedMotion = reducedMotion,
+                  controls = controls,
+                  selector = titleSelector,
+                )
+              }
+              if (subtitle != null) Box(Modifier.align(Alignment.BottomCenter)
+                .padding(horizontal = FluidScreenDefaults.CompactTitleInset)) {
+                ViewerToolbarSubtitle(toolbar, subtitle)
+              }
             }
           }
         }

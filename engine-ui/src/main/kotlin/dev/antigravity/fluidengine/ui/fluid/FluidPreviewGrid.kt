@@ -66,9 +66,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -173,8 +177,162 @@ class FluidPreviewGridState(
 fun rememberFluidPreviewGridState(initialDensity: Int = FluidPreviewGridDefaults.InitialDensity): FluidPreviewGridState =
   rememberSaveable(saver = FluidPreviewGridState.Saver) { FluidPreviewGridState(initialDensity) }
 
-/** Una voce della griglia appiattita: un'intestazione o un elemento. */
-private class PreviewEntry<T>(val section: FluidPreviewGridSection<T>, val item: T?, val indexInSection: Int)
+/**
+ * R38 · MG-13 · Indice pigro delle sezioni della griglia: niente appiattimento O(N) né scansioni su [itemKey]. Con una
+ * sola sezione senza testata è pura aritmetica degli indici O(1); con più sezioni o con testate tiene solo le somme
+ * parziali di lunghezza S (`sections.size`) e risolve l'indice in O(log S).
+ */
+private class PreviewGridLayout<T>(
+  val sections: List<FluidPreviewGridSection<T>>,
+  val withHeaders: Boolean,
+) {
+  val isSingleHeaderless: Boolean = sections.size == 1 && !withHeaders
+  val totalCount: Int
+  private val sectionStarts: IntArray?
+
+  init {
+    if (sections.isEmpty()) {
+      totalCount = 0
+      sectionStarts = null
+    } else if (isSingleHeaderless) {
+      totalCount = sections[0].items.size
+      sectionStarts = null
+    } else {
+      val starts = IntArray(sections.size + 1)
+      var offset = 0
+      for (s in sections.indices) {
+        starts[s] = offset
+        if (withHeaders) offset += 1
+        offset += sections[s].items.size
+      }
+      starts[sections.size] = offset
+      totalCount = offset
+      sectionStarts = starts
+    }
+  }
+
+  fun isHeader(index: Int): Boolean {
+    if (!withHeaders || index < 0 || index >= totalCount) return false
+    val starts = sectionStarts ?: return false
+    val s = sectionIndexOf(starts, index)
+    return index == starts[s]
+  }
+
+  fun sectionItemStart(sectionIndex: Int): Int {
+    if (isSingleHeaderless) return 0
+    val starts = sectionStarts ?: return 0
+    return starts[sectionIndex] + if (withHeaders) 1 else 0
+  }
+
+  /**
+   * R38 · MG-13 (R-4b) · Risolve la chiave dell'elemento a [index] distinguendo indici fuori gamma o intestazioni
+   * (`null`) da un elemento legittimamente `null` di una `List<T?>` paginata (nessun `!!`).
+   */
+  fun <K : Any> keyAt(index: Int, cache: PreviewKeyCache<K>, itemKey: (T) -> K): K? {
+    if (index < 0 || index >= totalCount) return null
+    if (isSingleHeaderless) {
+      val items = sections[0].items
+      if (index >= items.size) return null
+      return cache.get(index, { items[index] }, itemKey)
+    }
+    val starts = sectionStarts ?: return null
+    val s = sectionIndexOf(starts, index)
+    val local = index - starts[s] - if (withHeaders) 1 else 0
+    if (local < 0) return null
+    val items = sections[s].items
+    if (local >= items.size) return null
+    return cache.get(index, { items[local] }, itemKey)
+  }
+
+  fun dateLabelAt(index: Int, dateLabel: ((T) -> String?)?): String? {
+    if (index < 0 || index >= totalCount) return null
+    if (isSingleHeaderless) {
+      val section = sections[0]
+      return dateLabel?.invoke(section.items[index]) ?: section.title
+    }
+    val starts = sectionStarts ?: return null
+    val s = sectionIndexOf(starts, index)
+    val section = sections[s]
+    val local = index - starts[s] - if (withHeaders) 1 else 0
+    return if (local >= 0) {
+      dateLabel?.invoke(section.items[local]) ?: section.title
+    } else {
+      section.items.firstOrNull()?.let { dateLabel?.invoke(it) } ?: section.title
+    }
+  }
+
+  fun scrollLabelAt(
+    index: Int,
+    fastScrollLabel: ((T) -> String?)?,
+    dateLabel: ((T) -> String?)?,
+  ): String? {
+    if (index < 0 || index >= totalCount) return null
+    if (isSingleHeaderless) {
+      val section = sections[0]
+      val item = section.items[index]
+      return fastScrollLabel?.invoke(item) ?: dateLabel?.invoke(item) ?: section.title
+    }
+    val starts = sectionStarts ?: return null
+    val s = sectionIndexOf(starts, index)
+    val section = sections[s]
+    val local = index - starts[s] - if (withHeaders) 1 else 0
+    return if (local >= 0) {
+      val item = section.items[local]
+      fastScrollLabel?.invoke(item) ?: dateLabel?.invoke(item) ?: section.title
+    } else {
+      section.title
+    }
+  }
+
+  private fun sectionIndexOf(starts: IntArray, index: Int): Int {
+    var lo = 0
+    var hi = sections.size - 1
+    while (lo <= hi) {
+      val mid = (lo + hi) ushr 1
+      if (starts[mid] <= index) {
+        if (index < starts[mid + 1]) return mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
+    }
+    return (sections.size - 1).coerceAtLeast(0)
+  }
+}
+
+/**
+ * R38 · MG-13 / MG-17 (R-4) · Cache locale a indirizzamento diretto (1024 voci) per `itemKey`: evita di ricalcolare
+ * chiavi costose (es. UUID stringa) più volte sullo stesso indice tra la mappa `NearestRangeKeyIndexMap`, la misura
+ * della cella e la selezione durante il trascinamento veloce su 100.000 elementi. Legge sempre l'elemento corrente e
+ * verifica `items[slot] == item`, così anche `AbstractList` paginate/reattive (es. su `SnapshotStateMap`) non ricevono
+ * mai chiavi stantie pur mantenendo costo O(1) sulle celle composte.
+ */
+private class PreviewKeyCache<K : Any> {
+  private val indices = IntArray(CacheSize) { -1 }
+  private val items = Array<Any?>(CacheSize) { EmptyItem }
+  private val keys = arrayOfNulls<Any>(CacheSize)
+
+  @Suppress("UNCHECKED_CAST")
+  fun <T> get(flatIndex: Int, readItem: () -> T, itemKey: (T) -> K): K {
+    val slot = flatIndex and CacheMask
+    val item = readItem()
+    if (indices[slot] == flatIndex && items[slot] == item) {
+      val cached = keys[slot]
+      if (cached != null) return cached as K
+    }
+    val key = itemKey(item)
+    indices[slot] = flatIndex
+    items[slot] = item
+    keys[slot] = key
+    return key
+  }
+
+  private companion object {
+    const val CacheSize = 1024
+    const val CacheMask = CacheSize - 1
+    val EmptyItem = Any()
+  }
+}
 
 /**
  * Una griglia di anteprime: foto e video, ma anche file, allegati, screenshot (la scheda `griglia-media` con la nota di
@@ -283,31 +441,13 @@ fun <T, K : Any> FluidPreviewGrid(
   if (density != state.density) SideEffect { if (state.density !in columns.indices) state.density = density }
   val count = columns[density]
   val withHeaders = header != null
-  val entries = remember(sections, withHeaders) {
-    buildList {
-      for (section in sections) {
-        if (withHeaders) add(PreviewEntry(section, null, -1))
-        section.items.forEachIndexed { i, item -> add(PreviewEntry(section, item, i)) }
-      }
-    }
-  }
-  // R2: la stessa foto in due gruppi (lo stesso [itemKey]) darebbe la stessa chiave alla griglia pigra, che cade («Key
-  // was already used»). La prima volta la chiave resta quella dell'app; nei gruppi dopo prende anche quella del gruppo.
-  // Qui solo le chiavi ripetute, col gruppo in cui compaiono per prime: di solito nessuna.
-  val repeatedKeys = remember(sections) {
-    val first = HashMap<Any, Any>()
-    val repeated = HashMap<Any, Any>()
-    for (section in sections) {
-      for (item in section.items) {
-        val key = itemKey(item)
-        val owner = first.getOrPut(key) { section.key }
-        if (owner != section.key) repeated[key] = owner
-      }
-    }
-    repeated
-  }
-  val currentEntries by rememberUpdatedState(entries)
+  // R38 · MG-13: zero lavoro O(N) sul thread principale — né lista appiattita né scansione preventiva di itemKey.
+  val layout = remember(sections, withHeaders) { PreviewGridLayout(sections, withHeaders) }
+  val keyCache = remember(sections, itemKey) { PreviewKeyCache<K>() }
+  val currentLayout by rememberUpdatedState(layout)
+  val currentKeyCache by rememberUpdatedState(keyCache)
   val currentItemKey by rememberUpdatedState(itemKey)
+  val currentFastScrollLabel by rememberUpdatedState(fastScrollLabel)
   val currentColumns by rememberUpdatedState(columns)
   val currentMode by rememberUpdatedState(inSelectionMode)
   val haptics = LocalFluidHaptics.current
@@ -338,12 +478,12 @@ fun <T, K : Any> FluidPreviewGrid(
     val hit = info.visibleItemsInfo.firstOrNull { item ->
       val top = item.offset.y + shift
       focal.y >= top && focal.y < top + item.size.height &&
-        (currentEntries.getOrNull(item.index)?.item == null || (focal.x >= item.offset.x && focal.x < item.offset.x + item.size.width))
+        (currentLayout.isHeader(item.index) || (focal.x >= item.offset.x && focal.x < item.offset.x + item.size.width))
     } ?: info.visibleItemsInfo.firstOrNull()
     if (hit != null) {
       val top = hit.offset.y + shift
       val fraction = if (hit.size.height > 0) ((focal.y - top) / hit.size.height).coerceIn(0f, 1f) else 0f
-      val isItem = currentEntries.getOrNull(hit.index)?.item != null
+      val isItem = !currentLayout.isHeader(hit.index)
       val newHeight = if (isItem) cellHeight(currentColumns[next]) else hit.size.height.toFloat()
       // La riga dell'elemento in cima a dove deve stare: sopra il punto delle dita della stessa frazione della cella.
       val desiredTop = focal.y - fraction * newHeight - shift
@@ -370,7 +510,7 @@ fun <T, K : Any> FluidPreviewGrid(
     Modifier.fluidDragSelection(
       selection = selection,
       gridState = grid,
-      keyAt = { index -> currentEntries.getOrNull(index)?.item?.let { currentItemKey(it) } },
+      keyAt = { index -> currentLayout.keyAt(index, currentKeyCache, currentItemKey) },
       // F8.14: la pressione lunga che apre l'anteprima non entra anche nella selezione.
       startWithLongPress = onItemLongPress == null,
       inSelectionMode = inSelectionMode,
@@ -401,10 +541,7 @@ fun <T, K : Any> FluidPreviewGrid(
   // La data della testata: quella degli elementi in cima. Ricompone solo quando cambia.
   val topDate by remember(grid) {
     derivedStateOf {
-      val all = currentEntries
-      val first = grid.firstVisibleItemIndex
-      val entry = all.getOrNull(first)?.let { if (it.item == null) all.getOrNull(first + 1) ?: it else it }
-      entry?.item?.let { currentDateLabel?.invoke(it) } ?: entry?.section?.title
+      currentLayout.dateLabelAt(grid.firstVisibleItemIndex, currentDateLabel)
     }
   }
   val chromeBackdrop = if (title != null) rememberGlassBackdrop() else null
@@ -471,7 +608,8 @@ fun <T, K : Any> FluidPreviewGrid(
           }
         },
     ) {
-      for (section in sections) {
+      val singleSection = sections.size == 1
+      for ((sectionIndex, section) in sections.withIndex()) {
         if (header != null) {
           // In linea, mai ferma in alto (F8.4b, «Come Foto»): la testata dice gia' dove si e'.
           item(
@@ -482,25 +620,38 @@ fun <T, K : Any> FluidPreviewGrid(
             header(section)
           }
         }
+        val sectionBase = layout.sectionItemStart(sectionIndex)
+        // R38 · MG-13: niente `span = { GridItemSpan(1) }` sulle celle: in Compose mantiene `hasCustomSpans = false`
+        // quando non ci sono intestazioni, evitando il cammino O(N) dello span layout sui salti a 100.000 elementi.
+        // Con più sezioni la chiave della griglia include `section.key` per reggere elementi ripetuti senza scansioni O(N).
         items(
           count = section.items.size,
-          key = { i ->
-            val key = currentItemKey(section.items[i])
-            val owner = if (repeatedKeys.isEmpty()) null else repeatedKeys[key]
-            if (owner == null || owner == section.key) key else "fluid-preview-cell:${section.key}:$key"
+          key = if (singleSection) {
+            { i -> keyCache.get(sectionBase + i, { section.items[i] }, currentItemKey) }
+          } else {
+            { i -> "fluid-preview-cell:${section.key}:${keyCache.get(sectionBase + i, { section.items[i] }, currentItemKey)}" }
           },
           contentType = { CellContentType },
-          span = { GridItemSpan(1) },
         ) { i ->
           val item = section.items[i]
-          val key = currentItemKey(item)
           val selecting = selection != null && inSelectionMode
-          val selectedState = remember(key, selection) { derivedStateOf { selection?.isSelected(key) == true } }
-          val selected = selectedState.value
+          val key = if (selection != null) {
+            remember(sectionBase + i, item, keyCache, currentItemKey) {
+              keyCache.get(sectionBase + i, { item }, currentItemKey)
+            }
+          } else {
+            null
+          }
+          val selectedState = if (selection != null && key != null) {
+            remember(key, selection) { derivedStateOf { selection.isSelected(key) } }
+          } else {
+            null
+          }
+          val selected = selectedState?.value == true
           val currentItem by rememberUpdatedState(item)
           val longPress = onItemLongPress
           val click: () -> Unit = {
-            if (selection != null && currentMode) selection.toggle(key) else onItemClick?.invoke(currentItem)
+            if (selection != null && key != null && currentMode) selection.toggle(key) else onItemClick?.invoke(currentItem)
           }
           Box(
             Modifier
@@ -513,12 +664,14 @@ fun <T, K : Any> FluidPreviewGrid(
                   Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    role = if (selecting) Role.Checkbox else null,
                     onClick = click,
                   )
                 } else {
                   Modifier.combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    role = if (selecting) Role.Checkbox else null,
                     onLongClick = {
                       currentHaptics.play(FluidHapticEvent.GestureStart)
                       longPress(currentItem)
@@ -526,13 +679,25 @@ fun <T, K : Any> FluidPreviewGrid(
                     onClick = click,
                   )
                 },
+              )
+              .then(
+                // R38 · MG-11: in modo selezione ogni cella è una casella con stato (`Role.Checkbox` + `toggleableState`),
+                // modello `FluidAvatar`. Fuori dal modo selezione il comportamento resta identico.
+                if (selecting) {
+                  Modifier.semantics {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(selected)
+                  }
+                } else {
+                  Modifier
+                },
               ),
           ) {
             cell(item, selected)
-            if (selecting) {
+            if (selecting && key != null) {
               // F8.14: a tetto pieno le celle non scelte si spengono (il velo del colore della pagina).
               val dimmed by remember(key, selection) {
-                derivedStateOf { selection?.atLimit == true && !selection.isSelected(key) }
+                derivedStateOf { selection.atLimit && !selection.isSelected(key) }
               }
               if (dimmed) {
                 Box(
@@ -543,7 +708,7 @@ fun <T, K : Any> FluidPreviewGrid(
               val number = if (numbered) {
                 remember(key, selection) {
                   derivedStateOf {
-                    (selection?.mode as? FluidSelectionMode.Explicit)?.keys?.indexOf(key)?.takeIf { it >= 0 }?.plus(1)
+                    (selection.mode as? FluidSelectionMode.Explicit)?.keys?.indexOf(key)?.takeIf { it >= 0 }?.plus(1)
                   }
                 }.value
               } else {
@@ -555,7 +720,13 @@ fun <T, K : Any> FluidPreviewGrid(
                 selected = selected,
                 onPhoto = true,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                contentDescription = FluidSelectionMarkDefaults.description(LocalFluidLabels.current, selected, number),
+                // R38 · MG-11 (R-2): la cella espone già Role.Checkbox + ToggleableState sul nodo unito; il segno
+                // resta muto salvo sulle celle scelte numerate dove porta il numero d'ordine (F8.14), evitando doppia lettura.
+                contentDescription = if (selected && number != null) {
+                  FluidSelectionMarkDefaults.description(LocalFluidLabels.current, true, number)
+                } else {
+                  null
+                },
                 number = shownNumber,
               )
             }
@@ -566,18 +737,17 @@ fun <T, K : Any> FluidPreviewGrid(
     if (showScroller) {
       FluidFastScroller(
         state = grid,
-        label = { index ->
-          val entry = currentEntries.getOrNull(index) ?: return@FluidFastScroller null
-          entry.item?.let { fastScrollLabel?.invoke(it) ?: currentDateLabel?.invoke(it) } ?: entry.section.title
-        },
+        label = { index -> currentLayout.scrollLabelAt(index, currentFastScrollLabel, currentDateLabel) },
         modifier = Modifier.align(Alignment.CenterEnd),
       )
     }
     if (title != null && chromeBackdrop != null) {
+      // R38 · MG-17: lo scorrimento rapido (interno o esterno) tiene nitida la data senza dissolvenza incrociata.
+      val scrubbingGrid = FluidFastScrollRegistry.isScrubbing(grid)
       FluidPreviewGridChrome(
         title = title,
         date = topDate,
-        fingerDown = finger.value,
+        fingerDown = finger.value || scrubbingGrid,
         navigation = navigation,
         actions = actions,
         backdrop = chromeBackdrop,

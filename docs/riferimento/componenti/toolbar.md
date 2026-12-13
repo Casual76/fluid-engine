@@ -58,7 +58,7 @@ elimina nascono **in un vetro solo** (sono icone vicine), la conferma nasce tint
 | `flexibleSpacer()` | uno spazio flessibile: spinge ciò che segue all'altro estremo | — |
 | `group(id, placement, priority, sharedBackground) { … }` | un gruppo esplicito: i suoi tasti stanno insieme e non si uniscono ai vicini di fuori | il suo |
 | `overflow(label?) { … }` | ciò che sta **sempre** nel menu «Altro» (il tasto coi tre puntini) | — |
-| `title(mode, subtitle?, menu?, panel?, selectorHint?, panelCompactAdaptation?)`, `subtitle(text)` | il modo del titolo (`Large`, `Inline`, `None`) e il sottotitolo; con `menu` o `panel` il titolo è un **selettore** (vedi «Il titolo che diventa selettore», F6B.11); il pannello sul telefono è di serie un foglio dal basso (M1) | — |
+| `title(mode, subtitle?, menu?, panel?, selectorHint?, panelCompactAdaptation?, inlineSubtitle = false, icon = null)`, `subtitle(text)` | il modo del titolo (`Large`, `Inline`, `None`) e il sottotitolo; con `menu` o `panel` il titolo è un **selettore** (vedi «Il titolo che diventa selettore», F6B.11); il pannello sul telefono è di serie un foglio dal basso (M1). Con `mode = Inline` e `inlineSubtitle = true` (spento di serie, R38 · P-82) il sottotitolo resta visibile sotto il titolo su una riga (anche in `FluidPageHost`, `FluidPageChrome` e a testo 200% / RTL) con semantica `heading()` unita per TalkBack; `icon` aggiunge un piccolo slot opzionale (max 18 dp) accanto al titolo. La firma a 6 parametri resta `@Deprecated(HIDDEN)` | — |
 | `search(spec)` | la ricerca della pagina (vedi «La ricerca») | — |
 | `selection(state, count, onSelectAll, onDone, placement, labels, doneId, captions) { … }`, `selectButton(onClick)` | la barra in selezione e il tasto «Seleziona» (vedi «La selezione», F6B.1; `captions` le scritte sotto le icone della capsula, F8.110) | il conteggio al centro, «Fine» e «Seleziona tutto» a sé; le azioni nei loro gruppi |
 | `undoCountdown(id, countdown, placement, priority)` | un «Annulla» temporaneo col suo vetro, che si riempie e poi esce (vedi «Il contatore Annulla», F6B.4) | a sé |
@@ -133,7 +133,11 @@ posto del titolo**. `id` diversi per tasti diversi: due tasti con lo stesso `id`
   Il fondo della selezione e l'accento del glifo leggono lo stesso progresso. Una ripartenza del vetro conserva la pellicola già mostrata.
 - **Il titolo**: `Large` (di serie) è il titolo grande che scorre e si aggancia, com'era; `Inline` è solo quello
   agganciato (nessun titolo nella lista); `None` nessuno. Il **sottotitolo** sta sotto il titolo grande e, agganciato,
-  sotto quello della barra, più piccolo (il titolo sale di 16 dp per fargli posto). Gli **inset** del titolo agganciato
+  sotto quello della barra, più piccolo (il titolo sale di 16 dp per fargli posto). Con `mode = Inline` e l'opzione
+  esplicita `inlineSubtitle = true` (spenta di serie, R38 · P-82), il sottotitolo resta sempre visibile sotto il titolo
+  su una riga (scalando proporzionalmente al 200% per restare nei 46 dp della riga) e titolo e sottotitolo sono fusi in
+  un solo nodo `heading()` per TalkBack; lo slot opzionale `icon` posa un'icona piccola (fino a 18 dp, es. segno del
+  ramo) accanto al titolo. Gli **inset** del titolo agganciato
   li dà la misura d'**arrivo** dei gruppi, non il vetro in volo: mentre un gruppo cambia larghezza il titolo non balla.
 - **Semantica e bersagli**: ogni tasto ha il suo nome (`label`; indietro, Chiudi, conferma e «Altro» con le parole
   dell'engine) e il ruolo di pulsante, la selezione e il numero del badge come stato; il bersaglio è almeno 48 × 48 dp,

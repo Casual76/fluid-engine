@@ -17,8 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,9 @@ object FluidLockedContentTags {
  *
  * @param title il nome di quello che è chiuso, nella frase «%1$s è bloccato» ([FluidSecurityLabels.contentLockedTitle]).
  * @param message una frase al posto della riga sotto il titolo (un errore, l'impronta cambiata).
+ * @param enabled R38 · MG-15 · abilita o disabilita il pulsante «Visualizza» (di serie `true`).
+ * @param loading R38 · MG-15 · mostra l'indicatore di caricamento sul pulsante «Visualizza» e lo disabilita per i tocchi e
+ *   per TalkBack mentre lo sblocco è in corso (di serie `false`).
  */
 @Composable
 fun FluidLockedContent(
@@ -64,6 +69,8 @@ fun FluidLockedContent(
   modifier: Modifier = Modifier,
   message: String? = null,
   labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
+  enabled: Boolean = true,
+  loading: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   if (unlocked) {
@@ -94,10 +101,36 @@ fun FluidLockedContent(
       text = labels.contentView,
       onClick = onView,
       style = FluidButtonStyle.Tinted,
-      modifier = Modifier.testTag(FluidLockedContentTags.View),
+      enabled = enabled,
+      loading = loading,
+      modifier = Modifier
+        .testTag(FluidLockedContentTags.View)
+        .then(if (loading) Modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate } else Modifier),
     )
   }
 }
+
+@Deprecated("Compatibilità binaria R37", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidLockedContent(
+  unlocked: Boolean,
+  title: String,
+  onView: () -> Unit,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
+  content: @Composable () -> Unit,
+) = FluidLockedContent(
+  unlocked = unlocked,
+  title = title,
+  onView = onView,
+  modifier = modifier,
+  message = message,
+  labels = labels,
+  enabled = true,
+  loading = false,
+  content = content,
+)
 
 /**
  * Il contenuto di una **sezione all'impronta** della cassaforte: chiuso finché la sezione è chiusa, aperto dopo
@@ -121,6 +154,7 @@ fun FluidVaultContent(
   val state by section.state.collectAsState()
   val scope = rememberCoroutineScope()
   var message by remember { mutableStateOf<String?>(null) }
+  var unlocking by remember(section) { mutableStateOf(false) }
   val reserve = (section.access as? VaultAccess.Biometric)?.reserve ?: VaultReserve.None
   FluidLockedContent(
     unlocked = state is VaultSectionState.Open,
@@ -128,12 +162,19 @@ fun FluidVaultContent(
     message = message,
     modifier = modifier,
     labels = labels,
+    loading = unlocking,
     onView = {
+      if (unlocking) return@FluidLockedContent
       val auth = authenticator ?: return@FluidLockedContent
+      unlocking = true
       scope.launch {
-        val result = section.unlock(auth, prompt)
-        message = section.labels.message(result, reserve)
-        if (result is VaultUnlock.NeedsSecret) onNeedsSecret?.invoke()
+        try {
+          val result = section.unlock(auth, prompt)
+          message = section.labels.message(result, reserve)
+          if (result is VaultUnlock.NeedsSecret) onNeedsSecret?.invoke()
+        } finally {
+          unlocking = false
+        }
       }
     },
     content = content,

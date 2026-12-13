@@ -275,6 +275,10 @@ class FluidToolbarScope internal constructor() {
   internal var overflowLabel: String? = null
   /** Il titolo che diventa selettore (F6B.11), dichiarato da [title]. */
   internal var titleSelector: FluidTitleSelector? = null
+  /** R38 · P-82 · Sottotitolo sempre visibile sotto il titolo in linea (spento di serie). */
+  internal var inlineSubtitle: Boolean = false
+  /** R38 · P-82 · Icona piccola opzionale accanto al titolo in linea (es. segno del ramo). */
+  internal var titleIcon: (@Composable () -> Unit)? = null
   private var inOverflow = false
   private var groupId: Any? = null
   private var spacers = 0
@@ -308,12 +312,43 @@ class FluidToolbarScope internal constructor() {
      * di default». Sopra i 600 dp il pannello è sempre il popover dal titolo.
      */
     panelCompactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
+    /**
+     * R38 · P-82 · Quando [mode] è [FluidToolbarTitleMode.Inline], mantiene visibile il sottotitolo sotto il titolo
+     * su una riga e fonde titolo e sottotitolo in un solo nodo di intestazione per TalkBack. Spento di serie.
+     */
+    inlineSubtitle: Boolean = false,
+    /**
+     * R38 · P-82 · Slot piccolo opzionale (fino a 18 dp) accanto al titolo in linea, per esempio il segno di una chat
+     * diramata. Null di serie.
+     */
+    icon: (@Composable () -> Unit)? = null,
   ) {
     titleMode = mode
     if (subtitle != null) this.subtitle = subtitle
+    this.inlineSubtitle = inlineSubtitle
+    this.titleIcon = icon
     require(menu == null || panel == null) { "il titolo apre un menu o un pannello, non tutti e due" }
     titleSelector = if (menu == null && panel == null) null else FluidTitleSelector(menu, panel, selectorHint, panelCompactAdaptation)
   }
+
+  @Deprecated("Compatibilità binaria R37", level = DeprecationLevel.HIDDEN)
+  fun title(
+    mode: FluidToolbarTitleMode = FluidToolbarTitleMode.Large,
+    subtitle: String? = null,
+    menu: (() -> List<FluidContextAction>)? = null,
+    panel: (@Composable FluidTitlePanelScope.() -> Unit)? = null,
+    selectorHint: String? = null,
+    panelCompactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
+  ) = title(
+    mode = mode,
+    subtitle = subtitle,
+    menu = menu,
+    panel = panel,
+    selectorHint = selectorHint,
+    panelCompactAdaptation = panelCompactAdaptation,
+    inlineSubtitle = false,
+    icon = null,
+  )
 
   /** Il sottotitolo: sotto il titolo grande e, agganciato, sotto quello della barra. Null: nessuno. */
   fun subtitle(text: String?) {
@@ -852,6 +887,8 @@ internal class FluidToolbarDeclaration(
   val viewerLayout: Boolean = false,
   val subtitleAccent: Color? = null,
   val subtitleOrdinal: String? = null,
+  val inlineSubtitle: Boolean = false,
+  val titleIcon: (@Composable () -> Unit)? = null,
 ) {
   /** I tasti, anche quelli dentro i gruppi, per id. */
   val buttons: Map<Any, FluidToolbarButtonEntry> = buildMap<Any, FluidToolbarButtonEntry> { collect(this@FluidToolbarDeclaration.entries) }
@@ -898,7 +935,7 @@ internal class FluidToolbarDeclaration(
 internal fun buildFluidToolbar(onBack: (() -> Unit)?, block: FluidToolbarScope.() -> Unit): FluidToolbarDeclaration {
   val scope = FluidToolbarScope().apply(block)
   val declared = FluidToolbarDeclaration(scope.entries.toList(), scope.titleMode, scope.subtitle, scope.search, scope.overflowLabel,
-    scope.keyboard, scope.titleSelector)
+    scope.keyboard, scope.titleSelector, inlineSubtitle = scope.inlineSubtitle, titleIcon = scope.titleIcon)
   val exits = declared.buttons.values.any { it.role == FluidToolbarRole.Back || it.role == FluidToolbarRole.Close }
   if (onBack == null || exits) return declared
   val back = FluidToolbarButtonEntry(
@@ -906,7 +943,7 @@ internal fun buildFluidToolbar(onBack: (() -> Unit)?, block: FluidToolbarScope.(
     icon = FluidIcons.ArrowBackIosNew, onClick = onBack, defaultLabel = FluidToolbarDefaultLabel.Back,
   )
   return FluidToolbarDeclaration(listOf(back) + declared.entries, scope.titleMode, scope.subtitle, scope.search, scope.overflowLabel,
-    scope.keyboard, scope.titleSelector)
+    scope.keyboard, scope.titleSelector, inlineSubtitle = scope.inlineSubtitle, titleIcon = scope.titleIcon)
 }
 
 /** La tinta di un tasto come numero ARGB per il modello, o null. */

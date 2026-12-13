@@ -549,10 +549,10 @@ griglia di anteprime… configurabile all'applicazione dell'app»).
 | parametro | cosa |
 |---|---|
 | `sections` | `FluidPreviewGridSection(key, title, items)`: `title` null per una griglia senza intestazioni |
-| `itemKey` | la chiave stabile di un elemento; la stessa chiave in due gruppi (una foto nei «Preferiti» e nel suo giorno) va bene: nei gruppi dopo il primo la griglia le aggiunge quella del gruppo (R2) |
+| `itemKey` | la chiave stabile di un elemento; calcolata in modo **pigro** solo per le celle composte e la selezione (con cache locale da 1024 voci per evitare ricalcoli su chiavi costose come UUID; R38 · MG-13). Con una sola sezione senza testata usa aritmetica diretta degli indici O(1) senza appiattire `sections`; con più sezioni la chiave della griglia include `section.key`, reggendo elementi ripetuti in due gruppi senza scansioni O(N) |
 | `columns` | le densità del pizzico, di serie 3, 5, 9 (Foto); i file della galleria usano 2, 3, 4 |
 | `cellAspectRatio`, `spacing`, `contentPadding` | la proporzione (1 quadrata), lo spazio (2 dp come Foto), i margini |
-| `selection`, `inSelectionMode` | la selezione e il modo: tocco che sceglie, dito di lato, segno sulle celle |
+| `selection`, `inSelectionMode` | la selezione e il modo: tocco che sceglie, dito di lato, segno sulle celle; in modo selezione ogni cella espone `Role.Checkbox` e `ToggleableState` per TalkBack (R38 · MG-11, modello `FluidAvatar`) |
 | `onItemClick` | il tocco fuori dal modo selezione (aprire nel visore) |
 | `fastScrollLabel` | l'etichetta dello scorrimento rapido (la data); null: il titolo del gruppo |
 | `header` | l'intestazione di un gruppo, **in linea** (scorre con la griglia); di serie nessuna; `FluidPreviewGridHeader` è quella pronta |
@@ -596,7 +596,7 @@ griglia di anteprime… configurabile all'applicazione dell'app»).
 - **Trappola**: con la testata la prima riga sta sotto il titolo. Per una griglia di file col nome sotto la miniatura
   si dà un `contentPadding` in alto (barra di stato + ~150 dp): la prima riga parte sotto la testata e poi ci scorre
   sotto.
-- **Lo scorrimento rapido** è `FluidFastScroller` sulla griglia.
+- **Lo scorrimento rapido** è `FluidFastScroller` sulla griglia: durante il trascinamento veloce su librerie grandi (anche 100.000 elementi, con scorrimento rapido interno o esterno) la testata mantiene la data nitida e allineata nello stesso fotogramma senza dissolvenza incrociata (R38 · MG-17), e le celle senza intestazione omettono `span` personalizzati per salti O(1) (R38 · MG-13).
 - **Il tetto** (F8.14): con una `FluidSelectionState(limit = …)` a tetto pieno le celle non scelte hanno sopra un velo del
   colore della pagina (55%, `FluidPreviewGridDefaults.LimitVeilAlpha`) e il tocco non le sceglie, come il selettore di iOS.
   Il selettore di foto di `engine-media` usa questa griglia: [../moduli/media.md](../moduli/media.md).

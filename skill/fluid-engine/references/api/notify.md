@@ -17,7 +17,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val active: StateFlow<List<FluidLiveUpdate>>` — Le attività in corso fuori dall'app (dirette e specchiate), nell'ordine d'arrivo.
   - `val whenOutside: FluidLiveUpdateSink` — Lo specchio della pillola: le attività pubblicate qui si vedono come notifica **solo quando l'app non è in primo piano**. Si passa a `FluidActivityHostState.mirrorOutside` di engine-ui.
   - `fun foreground(update: FluidLiveUpdate, notificationId: Int): Notification` — La notifica di [update] per un **servizio in primo piano**: da passare a `startForeground(notificationId, …)`. Da qui in poi [publish], [finish] e [remove] con lo stesso `id` aggiornano quella notifica (la stessa coppia `null`, [notificationId]). Alla fine chiama [finish] e poi `stopForeground(STOP_FOREGROUND_REMOVE)`: l'esito sta in una notifica a parte, che resta.
-  - `fun canPromote(): Boolean` — Vero se Android 16 lascia promuovere le notifiche dell'app (l'utente non ha spento i Live Update).
+  - `fun canPromote(): Boolean`
   - `fun build(update: FluidLiveUpdate, outcome: FluidLiveOutcome? = null): Notification?` — La notifica che [update] avrebbe adesso, senza pubblicarla: per un'app che la vuole mostrare a modo suo. Null per un'attività finita in silenzio.
 
 ## `engine-notify/notify/FluidNotify.kt`
@@ -29,14 +29,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `val InDigest: FluidNotifyResult` — Messa da parte per il prossimo riepilogo, come ha scelto l'utente.
     - `val NotificationsOff: FluidNotifyResult` — Non mostrata: le notifiche dell'app sono spente (il permesso negato, o spente dall'utente).
     - `val ChannelOff: FluidNotifyResult` — Non mostrata: il canale è spento nelle impostazioni di Android, oppure non è dichiarato in `FluidNotifyConfig.channels` (per esempio un canale tolto in un aggiornamento dell'app, arrivato da una notifica push): l'app non cade.
-- `class FluidNotifyConfig(val channels: List<FluidNotifyChannel> = emptyList(), val smallIcon: Int = 0, val color: Int? = null, val labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current), val onEvent: (FluidNotifyEvent) -> Unit = {}, val launchActivity: Class<out Activity>? = null)` — Come l'app usa engine-notify: i suoi canali, l'icona, le parole e il gestore dei tocchi. Si passa a [FluidNotify.install] dall'`Application.onCreate`, così un tocco che fa ripartire l'app trova il gestore.
+- `class FluidNotifyConfig(val channels: List<FluidNotifyChannel> = emptyList(), val smallIcon: Int = 0, val color: Int? = null, val labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current), val onEvent: (FluidNotifyEvent) -> Unit = {}, val launchActivity: Class<out Activity>? = null, val liveOnly: Boolean = false)` — Come l'app usa engine-notify: i suoi canali, l'icona, le parole e il gestore dei tocchi. Si passa a [FluidNotify.install] dall'`Application.onCreate`, così un tocco che fa ripartire l'app trova il gestore.
 - `class FluidNotify private constructor(context: Context, config: FluidNotifyConfig)` — Le notifiche dell'app: il punto d'ingresso di engine-notify. Uno per processo: [install] dall'`Application`, poi [get].
   - `val context: Context` — Il contesto dell'applicazione.
   - `var config: FluidNotifyConfig` — La configurazione di adesso.
   - `val liveUpdates: FluidLiveUpdates` — Le attività vive fuori dall'app.
   - `val reminders: FluidReminders` — I promemoria.
   - `val center: FluidNotifyCenter get()` — Il centro delle notifiche per le pagine di engine-ui (impostazioni, «Cosa succederà», «Le notifiche non arrivano?»).
-  - `val channels: List<FluidNotifyChannel>` — Tutti i canali: quelli dell'app, poi i tre dell'engine (attività, promemoria, riepilogo).
+  - `val channels: List<FluidNotifyChannel>` — Tutti i canali: quelli dell'app, poi i canali dell'engine (solo Live con [FluidNotifyConfig.liveOnly], altrimenti Live, promemoria e riepilogo).
   - `fun channel(id: String): FluidNotifyChannel?` — Il canale [id], o null.
   - `fun ensureChannels()` — Crea (o aggiorna nome e descrizione di) tutti i canali e i loro gruppi. Android usa l'importanza solo alla prima creazione: dopo decide l'utente, e l'engine non la cambia mai.
   - `fun removeChannelGroup(id: String)` — Toglie il gruppo [id] di canali e le notifiche dei suoi canali, comprese quelle in attesa del riepilogo. Si può chiamare da qualsiasi filo: la rimozione avviene sul principale. L'app esclude il gruppo dalle prossime configurazioni finché l'account a cui appartiene resta fuori.

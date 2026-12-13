@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -85,6 +86,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import androidx.compose.ui.semantics.Role
@@ -102,8 +104,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.isFinite
 import androidx.compose.ui.util.lerp
@@ -967,6 +971,12 @@ internal class FluidTitleMorphState(
     private set
   var compactLeftInScreen by mutableFloatStateOf(Float.NaN)
     private set
+  /** R38 · MG-19 · Larghezza della schermata in pixel, per ancorare il bordo destro (inizio) del titolo in RTL. */
+  var screenWidthInScreen by mutableFloatStateOf(Float.NaN)
+    private set
+  /** R38 · MG-19 · Larghezza del titolo agganciato in pixel, per ancorare il bordo destro in RTL. */
+  var compactWidthInScreen by mutableFloatStateOf(Float.NaN)
+    private set
   var compactBaselineInScreen by mutableFloatStateOf(Float.NaN)
     private set
 
@@ -1025,6 +1035,8 @@ internal class FluidTitleMorphState(
     get() = travelPx.isFinite() &&
       expandedLeftInScreen.isFinite() &&
       compactLeftInScreen.isFinite() &&
+      screenWidthInScreen.isFinite() &&
+      compactWidthInScreen.isFinite() &&
       compactLocalBaseline.isFinite()
 
   fun onExpandedTextLayout(result: TextLayoutResult) {
@@ -1061,6 +1073,8 @@ internal class FluidTitleMorphState(
     // navigation rail's inset, a split-screen pane — cancels out instead of becoming a translation.
     val slotTopLeft = screen.localPositionOf(coordinates, Offset.Zero)
     val slotSize = coordinates.size
+    screenWidthInScreen = screen.size.width.toFloat()
+    compactWidthInScreen = compactTextSize.width.toFloat()
     compactLeftInScreen = slotTopLeft.x + (slotSize.width - compactTextSize.width) / 2f
     compactBaselineInScreen =
       slotTopLeft.y + (slotSize.height - compactTextSize.height) / 2f + compactLocalBaseline
@@ -2691,6 +2705,10 @@ internal fun FluidTopBar(
   // dei 46 della riga, e al 200% il titolo si tagliava): la barra compatta mostra il solo titolo, centrato nella riga
   // intera, qui e nella barra dell'host. Il sottotitolo resta sotto il titolo grande nella lista.
   val dockedSubtitleShown = rememberFluidDockedSubtitleShown(compactStyle)
+  // R38 · P-82: con `inlineSubtitle = true` sul titolo in linea il sottotitolo resta sempre visibile (anche in
+  // `FluidPageHost` e col testo grande, scalato per stare nella riga). Spento di serie: invariato.
+  val inlineSubtitleActive = toolbar?.inlineSubtitle == true && toolbar.titleMode == FluidToolbarTitleMode.Inline
+  val resolvedInlineSubtitle = (toolbar?.subtitle ?: subtitle)?.takeIf { it.isNotBlank() }
   // R38 · P-77: il velo accorciato con la tastiera aperta, se la schermata lo chiede ([FluidTopVeilWithIme]).
   val veilShortening = LocalFluidTopVeilShortening.current
   // Dentro un host di pagine (3.0) la barra non si disegna qui: si descrive, e la disegna l'host,
@@ -2721,7 +2739,7 @@ internal fun FluidTopBar(
         barTint = barTint,
         backdrop = backdrop,
         toolbar = toolbar,
-        subtitle = toolbar?.subtitle?.takeIf { dockedSubtitleShown },
+        subtitle = if (inlineSubtitleActive) resolvedInlineSubtitle else toolbar?.subtitle?.takeIf { dockedSubtitleShown },
         search = search,
         topVeilShortening = veilShortening,
       ),
@@ -2794,7 +2812,8 @@ internal fun FluidTopBar(
             toolbar = toolbar,
             title = title,
             // MG-05 (R36): solo se ci sta sotto il titolo agganciato; senza, il titolo ha la riga intera.
-            subtitle = subtitle?.takeIf { dockedSubtitleShown },
+            // R38 · P-82: con `inlineSubtitle = true` sul titolo in linea resta sempre visibile e scalato nella riga.
+            subtitle = if (inlineSubtitleActive) resolvedInlineSubtitle else subtitle?.takeIf { dockedSubtitleShown },
             collapseProgress = collapseProgress,
             activeFacet = activeFacet,
             morphState = morphState,
@@ -3546,38 +3565,54 @@ private fun BoxScope.FluidToolbarTopRow(
         fluidTitleHandoffLayer(handoff.value, if (compactStyle.fontSize.isSpecified) compactStyle.fontSize.toPx() else 0f)
       }
     }) {
-      // Col sottotitolo il titolo agganciato sale: l'ancora del morph si misura dal posto, che sale con lui.
-      Box(Modifier.fillMaxSize().padding(bottom = if (subtitle != null) FluidToolbarSubtitleLift else 0.dp)) {
-        FluidTopBarTitle(
+      val inlineEnhanced = toolbar.titleMode == FluidToolbarTitleMode.Inline &&
+        ((toolbar.inlineSubtitle && subtitle != null) || toolbar.titleIcon != null)
+      if (inlineEnhanced) {
+        FluidInlineBarTitle(
           title = title,
-          collapseProgress = collapseProgress,
-          activeFacet = activeFacet,
-          morphState = morphState,
+          subtitle = subtitle.takeIf { toolbar.inlineSubtitle },
+          icon = toolbar.titleIcon,
           compactStyle = compactStyle,
-          contentTranslation = contentTranslation,
           fontScale = fontScale,
-          reducedMotion = reducedMotion,
           controls = controls,
+          reducedMotion = reducedMotion,
           selector = selector,
           selectorEnabled = docked,
         )
-      }
-      if (subtitle != null) {
-        Box(
-          Modifier
-            .align(Alignment.BottomCenter)
-            .fluidTopBarTitleInset(controls)
-            .fillMaxWidth()
-            .graphicsLayer { alpha = smoothStep(collapseProgress.value.coerceIn(0f, 1f)) },
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = LocalContentColor.current.copy(alpha = FluidToolbarSubtitleInk),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+      } else {
+        // Col sottotitolo il titolo agganciato sale: l'ancora del morph si misura dal posto, che sale con lui.
+        Box(Modifier.fillMaxSize().padding(bottom = if (subtitle != null) FluidToolbarSubtitleLift else 0.dp)) {
+          FluidTopBarTitle(
+            title = title,
+            collapseProgress = collapseProgress,
+            activeFacet = activeFacet,
+            morphState = morphState,
+            compactStyle = compactStyle,
+            contentTranslation = contentTranslation,
+            fontScale = fontScale,
+            reducedMotion = reducedMotion,
+            controls = controls,
+            selector = selector,
+            selectorEnabled = docked,
           )
+        }
+        if (subtitle != null) {
+          Box(
+            Modifier
+              .align(Alignment.BottomCenter)
+              .fluidTopBarTitleInset(controls)
+              .fillMaxWidth()
+              .graphicsLayer { alpha = smoothStep(collapseProgress.value.coerceIn(0f, 1f)) },
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = subtitle,
+              style = MaterialTheme.typography.bodySmall,
+              color = LocalContentColor.current.copy(alpha = FluidToolbarSubtitleInk),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
     }
@@ -3598,6 +3633,195 @@ private val FluidToolbarSubtitleLift = 16.dp
 
 /** L'inchiostro del sottotitolo agganciato: quello della barra, attenuato come un'etichetta secondaria. */
 private const val FluidToolbarSubtitleInk = 0.6f
+
+/** R38 · P-82 · Spazio fra l'icona piccola opzionale e il titolo in linea. */
+private val FluidInlineTitleIconGap = 5.dp
+
+/** R38 · P-82 · Lato massimo dello slot piccolo dell'icona accanto al titolo in linea. */
+private val FluidInlineTitleIconMax = 18.dp
+
+/**
+ * R38 · P-82 · Adatta titolo e sottotitolo in linea perché stiano insieme dentro la riga della barra ([rowDp],
+ * 46 dp) su una riga ciascuno senza tagli né sovrapposizioni, anche a `fontScale = 2.0` e in arabo RTL. Quando la
+ * somma delle altezze naturali entra già nella riga, i due stili restano invariati. Pura.
+ */
+internal fun fluidInlineTitleWithSubtitleStyles(
+  compactStyle: TextStyle,
+  subtitleStyle: TextStyle,
+  fontScale: Float,
+  rowDp: Float = FluidScreenDefaults.ControlRowHeight.value,
+): Pair<TextStyle, TextStyle> {
+  val scale = fontScale.coerceAtLeast(1f)
+  val titleSizeSp = if (compactStyle.fontSize.isSpecified) compactStyle.fontSize.value else 20f
+  val titleLineSp = if (compactStyle.lineHeight.isSpecified) compactStyle.lineHeight.value else titleSizeSp * 1.2f
+  val subSizeSp = if (subtitleStyle.fontSize.isSpecified) subtitleStyle.fontSize.value else 12f
+  val subLineSp = if (subtitleStyle.lineHeight.isSpecified) subtitleStyle.lineHeight.value else subSizeSp * 1.33f
+  val fitsLimitDp = (rowDp - 2f).coerceAtLeast(24f)
+  val neededDp = (titleLineSp + subLineSp) * scale
+  if (neededDp <= fitsLimitDp || neededDp <= 0f) return compactStyle to subtitleStyle
+  val targetDp = (rowDp - 6f).coerceAtLeast(24f)
+  val factor = (targetDp / neededDp).coerceIn(0.42f, 1f)
+  return compactStyle.copy(
+    fontSize = (titleSizeSp * factor).sp,
+    lineHeight = (titleLineSp * factor).sp,
+  ) to subtitleStyle.copy(
+    fontSize = (subSizeSp * factor).sp,
+    lineHeight = (subLineSp * factor).sp,
+  )
+}
+
+/**
+ * R38 · P-82 · Titolo in linea con sottotitolo sempre visibile su una riga (e opzionale icona piccola accanto al titolo,
+ * es. segno del ramo): centrato nella riga della barra con semantica unita (`mergeDescendants = true` + `heading()`),
+ * così TalkBack legge titolo e sottotitolo insieme.
+ */
+@Composable
+internal fun FluidInlineBarTitle(
+  title: String,
+  subtitle: String?,
+  icon: (@Composable () -> Unit)?,
+  compactStyle: TextStyle,
+  fontScale: Float,
+  controls: FluidTopBarControls?,
+  motion: FluidBarTitleMotion? = null,
+  reducedMotion: Boolean = false,
+  selector: FluidTitleSelectorState? = null,
+  selectorEnabled: Boolean = true,
+) {
+  val hasSubtitle = !subtitle.isNullOrBlank()
+  val baseSubtitleStyle = MaterialTheme.typography.bodySmall
+  val (titleStyle, subtitleStyle) = if (hasSubtitle) {
+    fluidInlineTitleWithSubtitleStyles(compactStyle, baseSubtitleStyle, fontScale)
+  } else {
+    compactStyle to baseSubtitleStyle
+  }
+  val selectorReserve = if (selector != null) fluidTitleSelectorReserve(titleStyle) else 0.dp
+  val compactLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+  val compactFontPx = with(LocalDensity.current) { if (titleStyle.fontSize.isSpecified) titleStyle.fontSize.toPx() else 0f }
+  val ellipsisPx = if (selector != null) rememberFluidTitleEllipsisWidth(titleStyle) else 0f
+  val readable = remember { mutableStateOf(true) }
+  val hidden = selector != null && !readable.value
+  val stationaryChromeAlpha = if (reducedMotion && motion != null) {
+    animateFloatAsState(
+      targetValue = motion.chromeAlpha(),
+      animationSpec = FluidMotion.crossFade(),
+      label = "inline title crossfade",
+    )
+  } else null
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .fluidTopBarTitleInset(controls)
+      .fluidToolbarMinimizeLayer()
+      .then(
+        if (motion == null) {
+          Modifier
+        } else {
+          Modifier.graphicsLayer {
+            translationX = if (reducedMotion) 0f else motion.chromeX()
+            alpha = stationaryChromeAlpha?.value ?: motion.chromeAlpha()
+          }
+        },
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      modifier = Modifier
+        // R38 · P-82 (R-5): con selettore (`menu`/`panel`) il bersaglio minimo da 48 dp sta sull'intera colonna
+        // titolo+sottotitolo, mai sul solo `Text(title)` dentro la colonna (che schiacciava il sottotitolo a 0x0).
+        .fluidTitleSelectorTarget(
+          selector,
+          FluidTitleSpot.Docked,
+          { compactLayout[0] },
+          compactFontPx,
+          selectorEnabled && !hidden,
+        )
+        .then(if (selector != null) Modifier.minimumInteractiveComponentSize() else Modifier)
+        .semantics(mergeDescendants = true) { heading() }
+        .graphicsLayer {
+          if (selector != null && !readable.value) alpha = 0f
+        },
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(FluidInlineTitleIconGap),
+      ) {
+        if (icon != null) {
+          Box(
+            modifier = Modifier.sizeIn(maxWidth = FluidInlineTitleIconMax, maxHeight = FluidInlineTitleIconMax),
+            contentAlignment = Alignment.Center,
+          ) {
+            icon()
+          }
+        }
+        Text(
+          text = title,
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .then(if (selector != null) Modifier.padding(horizontal = selectorReserve) else Modifier)
+            .fluidTitleSelectorDisc(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx),
+          style = titleStyle,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          onTextLayout = { result ->
+            compactLayout[0] = result
+            val now = selector == null || fluidTitleSelectorReadable(result, ellipsisPx, compactFontPx)
+            if (readable.value != now) readable.value = now
+          },
+        )
+      }
+      if (hasSubtitle) {
+        Text(
+          text = subtitle!!,
+          style = subtitleStyle,
+          color = LocalContentColor.current.copy(alpha = FluidToolbarSubtitleInk),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+
+/**
+ * R38 · MG-19 · Traslazione orizzontale, ascissa del perno (nelle coordinate della schermata) e origine di scala del
+ * titolo che si trasforma da grande a compatto. In LTR aggancia il bordo sinistro (`0f, 0f`); in RTL aggancia il bordo
+ * destro di inizio testo (`1f, 0f`), così in `ar-SA` il titolo grande parte dal bordo destro e scorre verso il centro
+ * senza salti anche con pulsanti asimmetrici. Pura.
+ */
+internal data class FluidTitleMorphHorizontal(
+  val translationX: Float,
+  val pivotScreenX: Float,
+  val origin: TransformOrigin,
+)
+
+internal fun fluidTitleMorphHorizontal(
+  isRtl: Boolean,
+  expandedStartPaddingPx: Float,
+  screenWidthPx: Float,
+  compactLeftPx: Float,
+  compactWidthPx: Float,
+  eased: Float,
+): FluidTitleMorphHorizontal = if (isRtl) {
+  val expandedRight = screenWidthPx - expandedStartPaddingPx
+  val compactRight = compactLeftPx + compactWidthPx
+  val desiredRight = lerp(expandedRight, compactRight, eased)
+  FluidTitleMorphHorizontal(
+    translationX = desiredRight - compactRight,
+    pivotScreenX = compactRight,
+    origin = TransformOrigin(1f, 0f),
+  )
+} else {
+  val desiredLeft = lerp(expandedStartPaddingPx, compactLeftPx, eased)
+  FluidTitleMorphHorizontal(
+    translationX = desiredLeft - compactLeftPx,
+    pivotScreenX = compactLeftPx,
+    origin = TransformOrigin(0f, 0f),
+  )
+}
 
 /**
  * Come si muove il titolo di una pagina mentre l'host delle pagine la cambia (3.0), letto in disegno.
@@ -3642,6 +3866,7 @@ internal fun FluidTopBarTitle(
 ) {
   val selectorReserve = if (selector != null) fluidTitleSelectorReserve(compactStyle) else 0.dp
   val compactLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val compactFontPx = with(LocalDensity.current) { if (compactStyle.fontSize.isSpecified) compactStyle.fontSize.toPx() else 0f }
   // F8.103 (M-105 di Pampa Mail): il titolo-selettore agganciato si vede solo se mostra almeno una lettera («P…⌄»); più
   // stretto (solo «…», o niente) non si vedono né la scritta né il disco. Scritto dall'impaginazione, letto dal layer. Vale
@@ -3727,14 +3952,21 @@ internal fun FluidTopBarTitle(
         // belongs to — an eased vertical would visibly lag the list it is sitting in.
         val eased = smoothStep(progress)
         var scale = lerp(1f / CompactTitleScale, 1f, eased)
-        val desiredLeft = lerp(morphState.expandedLeftInScreen, compactLeft, eased)
+        val horizontal = fluidTitleMorphHorizontal(
+          isRtl = isRtl,
+          expandedStartPaddingPx = morphState.expandedLeftInScreen,
+          screenWidthPx = morphState.screenWidthInScreen,
+          compactLeftPx = compactLeft,
+          compactWidthPx = morphState.compactWidthInScreen,
+          eased = eased,
+        )
         // Never above the docked position: the title is content, and content is allowed to
         // ride an elastic edge, but nothing is allowed to ride it into the status bar.
         val desiredBaseline = (
           compactBaseline + travel * (1f - progress) + contentTranslation() * (1f - eased)
           ).coerceAtLeast(compactBaseline)
 
-        var tx = desiredLeft - compactLeft
+        var tx = horizontal.translationX
         var ty = desiredBaseline - compactBaseline + localBaseline * (1f - scale) + facetShiftPx
         if (motion != null) {
           // La pagina si muove sotto la barra: il titolo grande e' suo e la segue (scala attorno
@@ -3742,7 +3974,7 @@ internal fun FluidTopBarTitle(
           val pageScale = lerp(motion.pageScale(), 1f, eased)
           if (pageScale != 1f) {
             val center = motion.pageCenter()
-            val originX = compactLeft
+            val originX = horizontal.pivotScreenX
             val originY = compactBaseline - localBaseline
             tx = center.x + pageScale * (originX + tx - center.x) - originX
             ty = center.y + pageScale * (originY + ty - center.y) - originY
@@ -3753,7 +3985,7 @@ internal fun FluidTopBarTitle(
           alpha *= lerp(1f, motion.chromeAlpha(), eased)
         }
 
-        transformOrigin = TransformOrigin(0f, 0f)
+        transformOrigin = horizontal.origin
         scaleX = scale
         scaleY = scale
         translationX = tx

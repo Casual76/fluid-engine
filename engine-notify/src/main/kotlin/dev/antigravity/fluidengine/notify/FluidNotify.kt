@@ -87,6 +87,8 @@ class FluidNotifyResult private constructor(val name: String) {
  *   uguale a quella delle risorse dell'app), lette quando la configurazione nasce: di solito nell'`Application.onCreate`.
  * @param onEvent i tocchi dell'utente (tasti, risposte, promemoria): sul thread principale.
  * @param launchActivity l'attività da aprire al tocco di una notifica; di serie quella di avvio dell'app.
+ * @param liveOnly R38 · MG-14 · se `true`, l'engine crea solo il canale Live (`fluid.live`) e non aggiunge «Promemoria»
+ *   (`fluid.reminders`) né «Riepilogo» (`fluid.digest`). Di serie `false` (tutti e tre i canali dell'engine).
  */
 class FluidNotifyConfig(
   val channels: List<FluidNotifyChannel> = emptyList(),
@@ -95,7 +97,18 @@ class FluidNotifyConfig(
   val labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current),
   val onEvent: (FluidNotifyEvent) -> Unit = {},
   val launchActivity: Class<out Activity>? = null,
-)
+  val liveOnly: Boolean = false,
+) {
+  @Deprecated("Compatibilità binaria R37", level = DeprecationLevel.HIDDEN)
+  constructor(
+    channels: List<FluidNotifyChannel> = emptyList(),
+    smallIcon: Int = 0,
+    color: Int? = null,
+    labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current),
+    onEvent: (FluidNotifyEvent) -> Unit = {},
+    launchActivity: Class<out Activity>? = null,
+  ) : this(channels, smallIcon, color, labels, onEvent, launchActivity, liveOnly = false)
+}
 
 /**
  * Le notifiche dell'app: il punto d'ingresso di engine-notify. Uno per processo: [install] dall'`Application`, poi [get].
@@ -206,19 +219,23 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   // --- i canali -------------------------------------------------------------------------------------------------------
 
-  /** Tutti i canali: quelli dell'app, poi i tre dell'engine (attività, promemoria, riepilogo). */
+  /** Tutti i canali: quelli dell'app, poi i canali dell'engine (solo Live con [FluidNotifyConfig.liveOnly], altrimenti Live, promemoria e riepilogo). */
   val channels: List<FluidNotifyChannel>
-    get() = config.channels + listOf(
-      FluidLiveUpdates.channel(config.labels),
-      FluidNotifyChannel(
-        FluidNotifyChannel.RemindersId, config.labels.remindersChannel, config.labels.remindersChannelDescription,
-        importance = FluidNotifyImportance.Urgent, digestible = false, category = NotificationCompat.CATEGORY_REMINDER,
-      ),
-      FluidNotifyChannel(
-        FluidNotifyChannel.DigestId, config.labels.digestChannel, config.labels.digestChannelDescription,
-        importance = FluidNotifyImportance.Normal, digestible = false,
-      ),
-    )
+    get() = config.channels + if (config.liveOnly) {
+      listOf(FluidLiveUpdates.channel(config.labels))
+    } else {
+      listOf(
+        FluidLiveUpdates.channel(config.labels),
+        FluidNotifyChannel(
+          FluidNotifyChannel.RemindersId, config.labels.remindersChannel, config.labels.remindersChannelDescription,
+          importance = FluidNotifyImportance.Urgent, digestible = false, category = NotificationCompat.CATEGORY_REMINDER,
+        ),
+        FluidNotifyChannel(
+          FluidNotifyChannel.DigestId, config.labels.digestChannel, config.labels.digestChannelDescription,
+          importance = FluidNotifyImportance.Normal, digestible = false,
+        ),
+      )
+    }
 
   /** Il canale [id], o null. */
   fun channel(id: String): FluidNotifyChannel? = channels.firstOrNull { it.id == id }
@@ -271,6 +288,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
           labels = previous.labels,
           onEvent = previous.onEvent,
           launchActivity = previous.launchActivity,
+          liveOnly = previous.liveOnly,
         )
       }
       store.update { memory ->
@@ -850,12 +868,12 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   internal fun showReminder(reminder: FluidStoredReminder, scheduledMillis: Long, outcome: (shown: Boolean) -> Unit) = onMain {
     val content = reminder.content
     val channelId = content.channel?.takeIf { channel(it) != null } ?: FluidNotifyChannel.RemindersId
-    val channel = channel(channelId)!!
+    val channel = channel(channelId)
     val gateKey = "reminder/${reminder.id}"
-    if (!canPost(channelId)) {
+    if (channel == null || !canPost(channelId)) {
       // Niente turno da aspettare (e un turno chiesto prima non serve più): si sa subito.
       gate.cancel(gateKey)
-      blocked(channelId)
+      if (channel != null) blocked(channelId)
       outcome(false)
       return@onMain
     }

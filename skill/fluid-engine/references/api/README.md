@@ -7,7 +7,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | famiglia | file | dichiarazioni |
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 18 | 194 |
-| [Barre di navigazione e di azione](barre.md) | 27 | 413 |
+| [Barre di navigazione e di azione](barre.md) | 27 | 414 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 613 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
@@ -35,7 +35,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-wear-sync](wear-sync.md) | 8 | 90 |
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |
-| [engine-security](security.md) | 7 | 80 |
+| [engine-security](security.md) | 7 | 81 |
 | [engine-viewer](viewer.md) | 65 | 523 |
 | [engine-sync](sync.md) | 13 | 179 |
 | [engine-revisions](revisions.md) | 2 | 18 |

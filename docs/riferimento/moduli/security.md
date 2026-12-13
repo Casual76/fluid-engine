@@ -130,9 +130,13 @@ l'autenticazione di sistema.
 
 `FluidLockedContent` è il segno di iOS: il lucchetto, «L'album Nascosto è bloccato», «Usa l'impronta per vederlo» e il
 tasto «Visualizza» (le parole di Foto e Note di iOS 27: «View Album», «View Note»). Chiuso, il contenuto non si compone.
-`FluidVaultContent` lo lega a una sezione della cassaforte: «Visualizza» apre la sezione (`unlock` col dialogo, poi la
-riserva con la frase pronta se l'impronta è cambiata), e il contenuto si richiude da solo quando la sezione si richiude
-(dopo qualche minuto senza usarla, come le note di iOS, allo schermo spento, al blocco dell'app).
+Espone `enabled: Boolean = true` e `loading: Boolean = false` prima della lambda `content` (R38 · MG-15; la firma
+precedente a 7 parametri resta `@Deprecated(HIDDEN)`): in caricamento mostra lo spinner sul tasto, lo disabilita per
+tocchi e TalkBack ed espone `ProgressBarRangeInfo.Indeterminate`. `FluidVaultContent` lo lega a una sezione della
+cassaforte: accende automaticamente `loading` per tutta la durata di `section.unlock` (evitando anche doppi avvii),
+apre la sezione (`unlock` col dialogo, poi la riserva con la frase pronta se l'impronta è cambiata), e il contenuto si
+richiude da solo quando la sezione si richiude (dopo qualche minuto senza usarla, come le note di iOS, allo schermo
+spento, al blocco dell'app).
 
 ## Trappole
 

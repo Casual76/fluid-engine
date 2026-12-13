@@ -801,19 +801,31 @@ internal fun rememberGlassProbeState(initialDark: Boolean): GlassProbeState {
   // F7.33d (review R4, W5, difetto 5): alla ricreazione (la rotazione) la sonda nasceva sul lato del tema e ci restava
   // fino alla prima lettura, fino a qualche decimo di secondo: una barra girata sopra una foto scura tornava chiara per
   // un attimo e poi scattava. Ora l'ultima decisione (il lato e la media, due numeri) si salva e la sonda riparte da lì.
+  // R38 · MG-16: la memoria salvata vale solo a parità di tema ([savedTheme]): al cambio tema Chiaro <-> Scuro la sonda
+  // rinasce subito sul lato del tema nuovo, evitando che il titolo resti del vecchio inchiostro per ~0,9 s.
+  val themeCode = if (initialDark) 1 else 0
+  val savedTheme = rememberSaveable { mutableStateOf(themeCode) }
   val savedSide = rememberSaveable { mutableStateOf(GlassProbeNoSavedSide) }
   val savedLuminance = rememberSaveable { mutableStateOf(Float.NaN) }
-  val state = remember {
-    val side = savedSide.value
-    if (side == GlassProbeNoSavedSide) {
+  val state = remember(initialDark) {
+    if (savedTheme.value != themeCode) {
+      savedTheme.value = themeCode
+      savedSide.value = GlassProbeNoSavedSide
+      savedLuminance.value = Float.NaN
       GlassProbeState(initialDark)
     } else {
-      GlassProbeState(side == 1).also { it.restore(SystemClock.uptimeMillis(), side == 1, savedLuminance.value) }
+      val side = savedSide.value
+      if (side == GlassProbeNoSavedSide) {
+        GlassProbeState(initialDark)
+      } else {
+        GlassProbeState(side == 1).also { it.restore(SystemClock.uptimeMillis(), side == 1, savedLuminance.value) }
+      }
     }
   }
   LaunchedEffect(state) {
     snapshotFlow { state.target }.collect { target ->
       if (target.measured) {
+        savedTheme.value = themeCode
         savedSide.value = if (target.dark) 1 else 0
         savedLuminance.value = target.smoothedLuminance
       }
@@ -960,6 +972,8 @@ internal class GlassProbeNode(
   private var pumpPosted = false
   private var revisionSeen = false
   private var timerAt = Long.MAX_VALUE
+  /** R38 · MG-16 · Lo stato per cui è partita la lettura in volo; se la sonda cambia stato (cambio tema), la lettura vecchia si scarta. */
+  private var inFlightState: GlassProbeState? = null
 
   /**
    * F7.25e (review R3, difetto 1) · Se la sonda è iscritta alle sorgenti ([subscribe]). Si iscrive quando il suo vetro è
@@ -1019,7 +1033,19 @@ internal class GlassProbeNode(
     region: (() -> Rect?)? = null,
   ) {
     this.onReading = onReading
-    if (state != null) this.state = state
+    if (state != null && state !== this.state) {
+      this.state = state
+      // R38 · MG-16: la sonda ha cambiato stato (es. cambio tema Chiaro <-> Scuro): invalida le letture in volo sul tema
+      // di prima, azzera il riposo e la miniatura, e chiede subito una lettura fresca del fondale corrente.
+      inFlightState = null
+      rest = GlassProbeRest()
+      thumbnailDirty = true
+      recordedGeometry = null
+      if (isAttached && !unavailable && coordinates != null) {
+        scheduler?.onRevision(SystemClock.uptimeMillis())
+        signal()
+      }
+    }
     if (region !== this.region) {
       this.region = region
       recordedGeometry = null
@@ -1056,6 +1082,7 @@ internal class GlassProbeNode(
   }
 
   override fun onDetach() {
+    inFlightState = null
     FluidGlassProbeDiagnostics.onProbeAttached(-1)
     unsubscribe()
     handler.removeCallbacks(pumpMessage)
@@ -1292,6 +1319,7 @@ internal class GlassProbeNode(
       // M1c2: la lettura di nascita di un foglio ha il suo ritardo, se la prova lo dà (il tetto corto del lettore vero).
       val urgent = state.urgentFirstReading && state.readings == 0
       val urgentDelay = FluidGlassProbeDiagnostics.thumbnailUrgentDelayMillisForTesting
+      inFlightState = state
       handler.postDelayed({
         if (isAttached) {
           if (rgba != null) onProbeResult(GlassProbeOutcome.Read, glassProbeStats(rgba))
@@ -1311,6 +1339,7 @@ internal class GlassProbeNode(
       frames?.arm(this)
       FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
       FluidGlassProbeDiagnostics.onRequest()
+      inFlightState = state
       handler.post {
         if (isAttached) {
           val stats = if (fakeAt != null && where != null) glassProbeStatsOfRegion(where, fakeAt)
@@ -1342,8 +1371,10 @@ internal class GlassProbeNode(
     frames?.arm(this)
     FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
     if (rerecord) thumbnailDirty = true
+    inFlightState = state
     // Una richiesta che il lettore non accetta chiude subito la lettura: una sonda «in volo» per sempre non legge più.
     if (!reader.request(slot, urgent = state.urgentFirstReading && state.readings == 0)) {
+      inFlightState = null
       scheduler.onReadDone(now, GlassProbeOutcome.Failed)
     }
   }
@@ -1401,6 +1432,7 @@ internal class GlassProbeNode(
       Log.w(GlassProbeLogTag, "Sonda dello sfondo: casella ceduta a un vetro più grande o più centrale, questo tiene l'ultimo lato e riprova")
     }
     val now = SystemClock.uptimeMillis()
+    inFlightState = null
     // Una lettura chiesta e non tornata non tornerà più a questa sonda (la casella ha un'altra generazione): lo
     // schedulatore la conta saltata, così l'evento resta in attesa e la sonda non resta «in volo» per sempre.
     scheduler?.let { if (it.inFlight) it.onReadDone(now, GlassProbeOutcome.Skipped) }
@@ -1538,6 +1570,15 @@ internal class GlassProbeNode(
     if (!isAttached) return
     val scheduler = scheduler ?: return
     val now = SystemClock.uptimeMillis()
+    val readState = inFlightState
+    inFlightState = null
+    if (readState !== state) {
+      // R38 · MG-16: lettura partita prima di un cambio stato (cambio tema): non pubblica sullo stato nuovo, ma libera
+      // lo schedulatore e chiede subito una lettura fresca.
+      scheduler.onReadDone(now, GlassProbeOutcome.Skipped)
+      signal()
+      return
+    }
     val delivered = outcome == GlassProbeOutcome.Read && stats != null && stats.coverage >= GlassProbeMinCoverage
     GlassSheetProbeLog.probe(state, this) {
       "esito $outcome a $now, copertura ${stats?.coverage}, luce ${stats?.luminance}, consegnata $delivered"

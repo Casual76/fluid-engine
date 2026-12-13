@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.notify
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
@@ -167,6 +168,9 @@ class FluidLiveUpdates internal constructor(private val notify: FluidNotify) : F
   }
 
   /** Vero se Android 16 lascia promuovere le notifiche dell'app (l'utente non ha spento i Live Update). */
+  // R38 · M-158: la guardia `notify.sdk >= 36` resta per le prove unitarie che simulano l'SDK; sopprime il falso positivo
+  // Lint `NewApi` nelle app che analizzano le dipendenze (`checkDependencies = true`).
+  @SuppressLint("NewApi")
   fun canPromote(): Boolean = notify.sdk >= 36 && runCatching {
     notify.notificationManager().canPostPromotedNotifications()
   }.getOrDefault(false)

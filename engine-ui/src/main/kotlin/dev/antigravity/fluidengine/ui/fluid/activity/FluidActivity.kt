@@ -1217,7 +1217,8 @@ internal fun fluidToolbarWithActivityOf(
     declaration.entries + pill, declaration.titleMode, declaration.subtitle, declaration.search,
     declaration.overflowLabel, declaration.keyboard, declaration.titleSelector,
     viewerLayout = declaration.viewerLayout, subtitleAccent = declaration.subtitleAccent,
-    subtitleOrdinal = declaration.subtitleOrdinal,
+    subtitleOrdinal = declaration.subtitleOrdinal, inlineSubtitle = declaration.inlineSubtitle,
+    titleIcon = declaration.titleIcon,
   )
 }
 

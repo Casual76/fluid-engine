@@ -804,7 +804,7 @@ capsula il testo non si legga, anche col tetto del vetro pieno.
 - **TalkBack**: un tasto con la frase come nome, regione viva educata («Offline» si annuncia da solo, e così ogni cambio di
   fase); una modifica in più in attesa non si riannuncia (R2: la regione viva resta solo finché la frase è quella con cui
   la fase è entrata, e toccata la capsula dice sempre il conteggio di adesso); l'azione «Mostra i dettagli»; bersaglio da
-  44 dp (la capsula ne è alta 36). Col movimento ridotto la lente e la frase cambiano a dissolvenza.
+  48 dp (`FluidConnectionCapsuleDefaults.TouchTarget`, R38 · MG-12 come MG-04 su `FluidFastScroller`; la capsula visiva ne è alta 36). Col movimento ridotto la lente e la frase cambiano a dissolvenza.
 - **Le macchine**: `FluidConnectionPhase` (`Hidden`, `Offline`, `NoInternet`, `BackOnline`, `Synced`); le parole in
   `FluidConnectionLabels` (italiano, `english()`), da `LocalFluidConnectionLabels`.
 - **Serve un host dei modali** alla radice per il pannello, come per ogni popover.

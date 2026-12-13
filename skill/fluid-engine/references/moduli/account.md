@@ -19,6 +19,10 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | la stessa riga come voce del menu dell'avatar | [account-ui](account-ui.md), `rememberPampaAccountMenuAction()` |
 | un token per il mio servizio (Notes, `sync`) | `PampaAccount.token(context, "notes", setOf("notes.sync"))` → `TokenResult` (15 minuti, solo in memoria) |
 | le chiavi per `engine-sync` o per il backup | `PampaAccount.appKey(context, KeyPurpose.APP)` / `KeyPurpose.BACKUP` → `AppKeyResult.Ok(current, keys)` |
+| sincronizzare i dati della mia app con l'account, gia' collegato a `engine-sync` (F10.9) | [account-sync](account-sync.md): `PampaAppSync.of(context).syncRelay()` / `syncSealer()`, `PampaSyncAccount.align` |
+| un token nuovo dopo che il server ha rifiutato quello dello Store (`401`, F10.9 R-08) | `client.token(audience, scopes, rifiutato)`: va allo Store solo l'impronta (`AccountProtocol.tokenFingerprint`) |
+| il backup della mia app pronto, col ripristino (F10.9) | [account-sync](account-sync.md): `PampaBackups.backUp(context, source)`, `PampaBackups.restore(context, n, source)` |
+| uno Store finto per le prove di un'app senza Chat (F10.9, E-149) | [account-testing](account-testing.md): `FakeAccountStore` e `FakePampaServer` |
 | di quale account sono il token e le chiavi (R36, FW-12) | `TokenResult.Ok.accountId` e `AppKeyResult.Ok.accountId` (lo stesso di `AccountProfile.id`; `null` da uno Store di prima) |
 | risincronizzare quando il relay scrive nei miei dati (R36, FW-11) | `PampaAccount.client(context).addChangeListener { if (AccountProtocol.What.SYNC_DATA in it) sync() }` |
 | cifrare una riga sincronizzata | `PampaRecordCipher(accountId, pacchetto).seal(key, epoca, raccolta, id, versione, byte)` e `open(…)` |
@@ -390,9 +394,13 @@ when (val t = PampaAccount.token(context, "notes", setOf("notes.sync"))) {
   else -> Unit // senza account l'app funziona come oggi (R1)
 }
 
-// Le chiavi per la sincronizzazione (F10.9 le collega a engine-sync)
+// Le chiavi per la sincronizzazione: F10.9 le collega a engine-sync in engine-account-sync (PampaAppSync)
 val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
 ```
+
+**I dati dell'app con l'account (F10.9).** Le ricette complete (login con la sincronizzazione accesa, backup, ripristino,
+uscita da remoto, cambio d'account) stanno in [account-sync](account-sync.md): quel modulo fa la rete verso il server col
+token che lo Store da' qui, e questo modulo resta senza rete (R9).
 
 ## I limiti, scritti
 

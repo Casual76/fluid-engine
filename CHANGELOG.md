@@ -68,6 +68,84 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
   Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
   inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
+- R38 · F10.9, dopo la revisione indipendente (R-01…R-16) — **L'account per le app: le correzioni** (schede
+  `moduli/account-sync.md`, `moduli/sync.md`, `moduli/account-host.md`, `moduli/account-testing.md`). Nessuna API tolta
+  rispetto alle versioni uscite; le firme nuove della F10.9 (non ancora uscita) cambiano come qui sotto.
+  - **R-01 · `detach` non aspetta piu' le sincronizzazioni in corso**: segna subito il registro come staccato e le
+    annulla (finiscono con `SyncFailure.Detached`); inoltre non si puo' chiamare dalla stessa coroutine `work` della
+    sincronizzazione (guardia esplicita) e `PampaAccountClient` avvia la prima lettura su avvio a freddo (`host == null`)
+    su uno scope indipendente del cliente (chiuso con `PampaAccountClient.close()` / `PampaAccount.configure`), cosi'
+    `onWiped { detach(clearing = …) }` finisce senza auto-annullarsi anche da `FluidSyncWork`. `PampaHttp.Default`
+    disconnette `HttpURLConnection` all'annullamento della coroutine. Prima `onWiped { detach() }` si bloccava se una
+    sincronizzazione stava chiedendo un token allo Store.
+  - **R-02 · Q-39 · «Non unire» toglie tutto, con l'avviso** (decisione di Alessio, 13/12/2026). `FluidSync.localOnlyCounts()`
+    conta per spazio cio' che esiste solo su questo telefono; `PampaSyncAccount.align` chiede con una
+    `SyncMergeQuestion(previous, next, localOnly)` invece di `(previous, next)`.
+  - **R-04 · Cambia al tatto: `detach` tiene basi, versioni e coda** (anche le cancellazioni non ancora partite, che
+    partono al rientro con lo stesso account); l'azzeramento per l'unione si fa in `attach`.
+  - **R-05, R-13 · `SyncSpace.restore(id, onlyIfMissing = true) { … }`**: di serie non tocca un elemento vivo (non riporta
+    indietro le modifiche dopo il backup); uno spazio mai letto dal relay risponde `SyncRestored.needsSync` invece di far
+    nascere un doppione.
+  - **R-06 · FW-12 piu' stretto**: col registro legato, token e chiavi **senza** `accountId` si richiedono una volta e poi
+    si rifiutano (`account_unknown`); anche il backup distingue `account_unknown` da `account_changed` e controlla
+    `accountId` nel rinnovo delle chiavi di `restore`.
+  - **R-07 · Q-36**: `Locked` vuol dire anche «chiavi mai ricavate»; la scheda di `engine-account-host` elenca le quattro
+    cose che lo Store deve fare (cifratura all'ingresso, `refreshWorkKeys()` nei momenti giusti, avviso `keys`,
+    `notifySyncData` dal campanello).
+  - **R-08 · Protocollo `token`: `rejectedToken`** (`AccountProtocol.KEY_REJECTED_TOKEN`, `tokenFingerprint`,
+    `PampaAccountClient.token(audience, scopes, rifiutato)`, `AccountSession.appToken(…, rejected)`,
+    `TokenCache.forgetIf`): dopo un `401` lo Store dimentica il token in cache e ne chiede uno nuovo. Uno Store di prima
+    ignora il campo: un tentativo, poi `unauthorized`. `PampaAppTokens` prende `request: suspend (rifiutato) -> TokenResult`.
+  - **R-09 · `backup_order`** e' il motivo di `409 conflict` (`src/routes/backups.ts`), come lo riconosce ora il backup e
+    lo dice il server finto; il contratto (`errors.json`) non elenca i motivi: debito del server.
+  - **R-10 · `engine-install.ps1`**: `engine-account-sync` e' fra gli opt-in e ha la sua nota. **Lo Store va
+    reinstallato** con `engine-install.ps1`: `engine-account-host` vuole `engine-account-sync`.
+  - **R-11 · Il backup di ogni giorno**: prima l'impronta, poi il token; il `429` aspetta il `retryAfter` del server
+    (`PampaBackups.retryAfter`, un lavoro unico); `Locked` non riprova a vuoto; batteria non scarica.
+  - **R-12 · Cambia al tatto, anche nello Store · `507 storage_full`** ora e' `SyncFailure.RetryLater` (un quarto d'ora se
+    il server non dice quanto) invece di `Offline`: in `PlacesSync` diventa `StoreSyncResult.Failed(RetryLater)`.
+  - **R-14** · `FluidSync.accountLinkNow`: il sigillo guarda l'account del registro in memoria, non con una transazione
+    a riga. **R-15** · `FakePampaServer` passa in `engine-account-testing` (non entra piu' nell'AAR delle app), con gli
+    errori di `errors.json`, `op_reused`, quota in byte, `cursorExpired` dopo `purge`, limiti al minuto e al giorno; lo
+    Store finto tiene la cache dei token come quello vero.
+  - Prove: `SyncAccountRevisioneF109Test` (7), `PampaAccountRevisioneF109Test` (12), `TokenRejectedF109Test` (1),
+    `FakePampaServerF109Test` (6), e quelle di prima adeguate.
+- R38 · F10.9 · E-145, E-146, E-147, E-148, E-149 — **L'Account Pampa per le app: sync.data, backup, azzeramento del
+  registro, finti** (richieste di Pampa Archive, con le risposte Q-35…Q-39; schede `moduli/account-sync.md`,
+  `moduli/sync.md`, `moduli/account.md`, `moduli/account-host.md`, `moduli/account-testing.md`). Nessuna API tolta.
+  - **Modulo nuovo `engine-account-sync`** (opt-in; porta `engine-account` ed `engine-sync`): la rete verso il server
+    dell'account per i dati di un'app, col token dello Store. `engine-account` resta senza rete (R9).
+  - **E-145 · sync.data per le app.** `PampaAppSync.of(context)` da' `syncRelay()` e `syncSealer()`, quelli promessi
+    dal KDoc di `FluidSync` (`account.syncRelay()` / `syncSealer()`), e `bind(fluidSync)`. Il relay (`PampaSyncRelay`) e'
+    quello dei luoghi dello Store spostato qui: ogni spazio e' la raccolta `/v1/sync/{raccolta}` con lo stesso nome (un
+    nome che il server rifiuterebbe si ferma prima della rete, `bad_collection`). Il token `sync.data` si chiede al primo
+    accesso, si tiene in memoria e si rinnova da solo (`PampaAppTokens`); un `401` lo rinnova una volta. Il sigillo
+    (`PampaSyncSealer`) e' `PampaRecordCipher` con `appKey(APP)` e l'`accountId` (FW-12): token o chiavi di un altro account
+    non scrivono nel registro (`account_changed`). `PampaSyncAccount.align` collega il registro all'ingresso **senza
+    consenso** (Q-36), stacca all'uscita, chiede l'unione solo con un account diverso (Q-39).
+  - **Cambia al tatto, anche nello Store · `507 quota_exceeded`** e' `SyncFailure.Rejected(SyncFailure.QuotaExceeded)` e
+    lo stato dice «Lo spazio dell'account per quest'app è pieno: le modifiche restano qui.» (`SyncPhrases.quotaFull`,
+    anche in inglese); prima era `Offline` per sempre. `507 storage_full` aspetta (`RetryLater`). `AccountSyncRelay` dello
+    Store tiene le sue firme e passa dal relay comune (`asPampaServer`); le prove dello Store sono invariate.
+  - **E-146 · Il backup per le app.** `PampaBackups.backUp(context, source)` e `restore(context, n, source)`
+    (`PampaBackupJob`): impronta per account ed epoca, numero successivo, `PUT /v1/backups/{n}` con l'epoca,
+    `409 backup_order` riletto una volta, `429` come `RetryLater`, gli esiti di `StoreBackupJob.Outcome` (piu' `NoStore` e
+    `RetryLater`). Il lavoro di ogni giorno: `PampaBackups.schedule` con `PampaBackupWorker` e `PampaBackupHost`.
+  - **E-147 · Il registro e l'account** (`engine-sync`). `FluidSync.clearSpace(id)` svuota uno spazio sul telefono;
+    `detach(clearing)` stacca il registro lasciando i dati locali (code, invii in volo e cursori di tutti gli spazi se ne
+    vanno; per Q-38 `clearing` svuota lo spazio dei server); `attach(account, merge)` ricollega con l'unione o senza
+    (Q-39); `accountLink()` dice dove sta (`SyncAccountLink`). Una transazione ciascuna, ripetibili, con gli spazi aperti;
+    `detach` annulla l'invio di WorkManager (`SyncScheduler.cancelSync`, di serie vuoto; `FluidSyncWork.cancel`) e col
+    registro staccato la sincronizzazione non chiama il relay (`SyncFailure.Detached`, `SyncPhrases.detached`). Q-37:
+    `SyncSpace.restore(id) { … }` scrive un elemento vivo con stamp nuovi o lo fa **rinascere** con un identificativo
+    nuovo se ha la lapide (`SyncRestored`): la lapide resta definitiva sul relay. `SyncStoreTransaction` ha tre metodi
+    con un corpo di serie (`allSpaces`, `clearRecords`, `clearJournal`); un `SyncStore` scritto da un'app compila come prima.
+  - **E-148 · punto aperto.** `AccountChangedBroadcaster.notifySyncData` non ha chiamanti nell'engine: lo deve chiamare
+    lo Store dal campanello FCM, e il codice dello Store non era sulla macchina della verifica.
+  - **E-149 · I finti.** `FakeAccountStore` e `FakePampaServer` in `engine-account-testing` (stato, token, chiavi uguali
+    fra due telefoni, backup, uscita da remoto, avvisi; `/v1/sync` e `/v1/backups` del contratto v1). Nessuna rete.
+  - Prove: `SyncAccountF109Test` (12), `PampaAppSyncF109Test` (14), `PampaBackupsF109Test` (8), `AccountSyncRelayF109Test`
+    (2), `FakeAccountStoreF109Test` (4). E-150 ed E-151 restano fuori.
 - R38 · K-13 — **La tastiera su misura: `engine-ime-link` v1 (nuovo, opt-in).** Il modulo comune del contratto
   «Tastiera su misura» v1 fra le app Pampa e la Fluid Keyboard (versione 2.1 della tastiera, ferma; il contratto e il
   modulo hanno lo stesso numero di versione). Puro Android e Compose: non dipende da `engine-ai`, `engine-ai-ui` né

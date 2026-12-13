@@ -429,6 +429,28 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val wrong`
 - `fun `E05 la prova dei campi vietati trova quello che deve`()`
 
+## `engine-account-testing/account/testing/FakeAccountStore.kt`
+
+- `class FakeAccountStore(val appPackage: String = "dev.pampa.archive", private val seed: Long = 109L, val device: String = "telefono") : AccountTransport` — F10.9 · E-149 · **Lo Store finto per le app senza Chat**: un [AccountTransport] che parla il contratto di base del provider (`negotiate`, `state`, `appearance`, `token`, `appKey`, `backup.available`) senza rete e senza Android. Si attacca al cliente dell'account come lo Store vero:
+  - `val host: StoreHost? get()` — Lo Store visto dal cliente: `null` quando e' disinstallato.
+  - `val calls: List<String> get()` — I metodi chiamati, in ordine.
+  - `val tokenRequests: Int get()` — Quante volte un'app ha chiesto un token.
+  - `val lastToken: String? get()` — L'ultimo token dato, o `null`.
+  - `val accountId: String? get()` — L'account dentro adesso, o `null`.
+  - `fun signIn(accountId: String = "acc-A", displayName: String = "Alessio")`
+  - `fun signOut()` — «Esci da questo dispositivo»: le copie restano; la sessione e' revocata, quindi i token gia' dati non valgono piu'.
+  - `fun remoteExit(at: Long = 1_795_000_000_000L)` — L'uscita da remoto (telefono perso): nessuno dentro, `remoteExitAt` e l'avviso `wiped`.
+  - `fun rotate(accountId: String = this.accountId ?: "acc-A"): Int` — Un'epoca nuova per [accountId] (di serie quello dentro). Le chiavi di prima restano.
+  - `fun epoch(accountId: String): Int` — L'epoca con cui si scrive per [accountId].
+  - `fun key(accountId: String, purpose: String, epoch: Int): ByteArray` — La chiave di [accountId] per [purpose] (`app` o `backup`) all'epoca [epoch]: la stessa su ogni finto con lo stesso seme.
+  - `fun claims(token: String): FakeAccountToken?` — Di chi e' un token dato da questo finto, e se e' ancora buono ([elapsed]); `null` se non lo e'.
+  - `fun revoke(token: String)` — Il server smette di accettare [token] prima della scadenza (revocato, chiavi di firma ruotate): [claims] non lo riconosce piu', ma **la cache dello Store lo tiene**, come lo Store vero, finche' l'app non lo rifiuta (R-08).
+  - `fun notify(vararg what: String)` — Un avviso `CHANGED` con [what].
+  - `fun notifySyncData()` — R36 · FW-11 · L'avviso che il relay ha scritto nei dati `sync.data` di quest'app.
+  - `companion object`
+    - `const val PACKAGE` — Il pacchetto dello Store finto: quello vero, come lo vede il cliente.
+- `data class FakeAccountToken(val accountId: String, val packageName: String, val audience: String, val scopes: Set<String>, val expiresAtElapsed: Long, val device: String = "")` — F10.9 · E-149 · Un token dato da [FakeAccountStore]: di quale account e app, per quale pubblico e ambiti, fino a quando.
+
 ## `engine-account-testing/account/testing/FakeChatState.kt`
 
 - `class FakeChatDisk` — **Il disco del motore finto** (M-47, punto 2): ciò che resta quando lo Store viene ucciso e ripartito. Un finto nuovo costruito con lo stesso disco è lo Store riacceso. Dentro ci sono i due archivi dello Store (§ 3.2) — la coda di Mail e lo stato delle persone — che si possono perdere uno alla volta, più ciò che sta fuori da tutti e due: la sessione dell'account, il sì per account, gli ordini di cancellazione, e il s…
@@ -454,6 +476,25 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-account-testing/account/testing/FakeChatStreams.kt`
 
 - `class FakeChatStreams internal constructor(private val store: FakeChatStore) : AccountStreams` — **La porta dei flussi finta** (M-47, punto 0): i biglietti dello Store finto diventano flussi in memoria. Fa gli stessi controlli della porta vera dello Store (biglietto esistente, non usato, non scaduto, stesso permesso e stesso account, direzione giusta) e consuma il biglietto in un colpo.
+
+## `engine-account-testing/account/testing/FakePampaServer.kt`
+
+- `data class FakeServerToken(val accountId: String, val packageName: String, val scopes: Set<String>, val device: String = "")` — F10.9 · E-149 · Di chi e' un token per il server finto: l'account, l'app, gli ambiti e il telefono (per i limiti).
+- `class FakePampaServer(private val tokens: (String) -> FakeServerToken?, @Volatile var now: Long = 1_795_000_000_000L, @Volatile var perAppBytes: Long = 20L * 1024 * 1024, @Volatile var backupsPerDay: Int = 10, @Volatile var tombstoneMillis: Long = 90L * 24 * 60 * 60 * 1000) : PampaServerCalls` — F10.9 · E-149 · **Il server finto dell'account per le app**: `/v1/sync/{raccolta}` e `/v1/backups` come li dice il contratto v1 (`routes.json`, `errors.json`, `examples.json`), in memoria e senza rete. E' un [PampaServerCalls]: si passa a `PampaAppSync` e a `PampaBackupJob` di `engine-account-sync` al posto del cliente vero.
+  - `class Row(val recordId: String, val version: Long, val deleted: Boolean, val keyVersion: Int, val ciphertext: String?, val seq: Long, val deletedAt: Long = 0)` — Una riga com'e' sul server. [ciphertext] e' il campo del contratto: base64url della busta, che il server non apre.
+    - `val bytes: Long get()` — I byte sigillati (la busta), quelli che contano per il tetto.
+  - `class Backup(val n: Long, val epoch: Int, val bytes: ByteArray, val createdAt: Long)` — Un backup com'e' sul server: un blob che non sa aprire.
+  - `val requests: List<String> get()` — Le richieste arrivate, come `METODO /percorso` (senza la query).
+  - `fun failNext(code: String, reason: String? = null, retryAfterSeconds: Long? = null)` — La prossima chiamata risponde con l'errore [code] di `errors.json` (con [reason] se c'e').
+  - `fun rows(accountId: String, packageName: String, collection: String): List<Row>` — Le righe di una raccolta, in ordine di scrittura.
+  - `fun backups(accountId: String, packageName: String): List<Backup>` — I backup di un'app, dal piu' vecchio.
+  - `fun putBackup(accountId: String, packageName: String, n: Long, epoch: Int, bytes: ByteArray)` — Mette un backup come se l'avesse caricato un altro dispositivo.
+  - `fun moveRow(from: Triple<String, String, String>, to: Triple<String, String, String>, recordId: String)` — Copia una riga da una raccolta a un'altra, come farebbe un server che imbroglia (K4).
+  - `fun purge(): Int` — Il lavoro di ogni notte: toglie le lapidi piu' vecchie di [tombstoneMillis]. Risponde quante.
+  - `fun newDay()` — Un nuovo giorno: i limiti del giorno ripartono da zero.
+  - `companion object`
+    - `const val BACKUP_ORDER` — Il motivo di `409 conflict` per un numero di backup che non e' il successivo (`src/routes/backups.ts`).
+    - `val ERRORS: Map<String, Pair<Int, String>>` — I codici d'errore che il finto usa, con lo stato e la frase di `contract/v1/errors.json` (una prova li confronta col file). I motivi (`reason`) il contratto non li elenca: `backup_order` e' un motivo di `conflict`.
 
 ## `engine-account-testing/account/testing/ProvaMail.kt`
 
@@ -634,6 +675,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val METHOD_NEGOTIATE`
   - `const val METHOD_STATE`
   - `const val METHOD_TOKEN`
+  - `const val KEY_REJECTED_TOKEN` — F10.9 · R-08 · Nella richiesta di `token`: l'impronta ([tokenFingerprint]) di un token che il server ha rifiutato (`401`). Lo Store, se e' quello che ha in cache, lo dimentica e ne chiede uno nuovo al server. Uno Store di prima ignora il campo e ridà quello in cache: l'app riprova una volta sola, poi si ferma su `unauthorized`.
+  - `fun tokenFingerprint(token: String): String` — F10.9 · R-08 · L'impronta di un token: SHA-256 in base64url. Il token stesso non torna allo Store.
   - `const val METHOD_GOOGLE`
   - `const val METHOD_GRANTS`
   - `const val METHOD_APPEARANCE`
@@ -788,6 +831,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val sharedLayer: Flow<EngineAppearanceLayer?>` — F10.8 · Le scelte comuni per quest'app, eccezione compresa ([PampaAppearance.layerOf]); `null` senza Store (R1). Il primo valore arriva dopo la copia locale ([restoreCache]) o la prima lettura, così il tema non lampeggia su quello dell'app prima di passare al comune.
   - `val placesFlow: Flow<PlacesResult>` — F10.8 · I luoghi, riletti a ogni avviso dello Store che li può cambiare (un permesso dato o tolto, un luogo nuovo).
   - `val store: StoreHost? get()` — Lo Store trovato all'ultima lettura, per aprirlo ([storeIntent]).
+  - `fun close()` — Ferma le riletture in sottofondo di questo cliente (per le prove e per `PampaAccount.configure`).
   - `suspend fun restoreCache()` — Rimette la copia locale (all'avvio, prima che lo Store risponda).
   - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
   - `suspend fun syncRemoteWipe(): RemoteWipeSyncResult` — Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto. R37 · FW-13 · Lo Store che non c'è o è troppo vecchio è [RemoteWipeSyncResult.Confirmed] ([AccountState.NoStore], [AccountState.StoreTooOld]); solo un guasto che passa è [RemoteWipeSyncResult.Inconclusive].
@@ -795,6 +839,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val storeCapabilities: Set<String> get()` — Le capacità che lo Store ha annunciato all'ultima lettura.
   - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`. Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo client partita da uno scope indipendente bloccherebbe la pulizia. Se la prima lettura ha già trovato un'uscita, la prima registrazione fa partire una rilettura in sottofondo per confermarla e gestirla.
   - `suspend fun token(audience: String, scopes: Set<String>): TokenResult` — Un token per il servizio di quest'app (`audience`) con gli ambiti dati. Sta solo in memoria.
+  - `suspend fun token(audience: String, scopes: Set<String>, rejected: String?): TokenResult` — F10.9 · R-08 · Come [token], dopo che il server ha rifiutato [rejected] (`401`): lo Store, se e' quello che ha in cache, lo dimentica e ne chiede uno nuovo. Al filo va solo l'impronta ([AccountProtocol.tokenFingerprint]).
   - `suspend fun appKey(purpose: KeyPurpose): AppKeyResult` — Le chiavi di quest'app per [purpose], una per epoca (per `engine-sync` e per il backup). Mai di un'altra app.
   - `suspend fun places(): PlacesResult` — I luoghi comuni, se l'utente ha dato il permesso a quest'app. Funziona anche senza account.
   - `suspend fun placesAccess(): PlacesAccess` — F10.8 · Il permesso dei luoghi di quest'app (scelta B8): [PlacesAccess.NOT_ASKED] vuol dire che l'app può aprire la richiesta dello Store ([placesRequestIntent]); dopo un «no» è [PlacesAccess.DENIED] e l'app non richiede da sola. Uno Store di F10.4, che non dice il motivo, risponde [PlacesAccess.NOT_ASKED] finché non dà i luoghi.

@@ -32,6 +32,12 @@ Catalogo completo delle firme: [`../api/sync.md`](../api/sync.md).
 | provare la sincronizzazione senza rete | `MemorySyncRelay` (il relay in memoria) e `testing.FakeSyncRelay` (la rete che cade) |
 | il registro in memoria (prove, scene) | `InMemorySyncStore` |
 | un registro piccolo chiuso da me (la cassaforte) | `BlobSyncStore(load, save)`: tutto in un blob a ogni transazione (F10.8, i luoghi dello Store) |
+| il relay e il sigillo dell'Account Pampa per i dati della mia app (F10.9) | [account-sync](account-sync.md): `PampaAppSync.of(context).syncRelay()` e `syncSealer()` |
+| svuotare uno spazio solo, sul telefono (F10.9, E-147) | `sync.clearSpace(SyncSpaceId("server"))` |
+| staccare il registro dall'account lasciando i dati (uscita, cambio d'account) | `sync.detach()`; con l'uscita da remoto di Archive (Q-38) `sync.detach(clearing = setOf(SyncSpaceId("server")))` |
+| ricollegarlo, unendo i dati del telefono o no (Q-39) | `sync.attach(account, merge = true / false)`; dove sta adesso: `sync.accountLink()` (o `accountLinkNow`, dalla memoria) |
+| quanti dati esistono solo su questo telefono (la domanda di «Non unire») | `sync.localOnlyCounts()` → `Map<SyncSpaceId, Int>` |
+| rimettere un elemento del backup che ora manca (Q-37) | `space.restore(id) { … }` → `SyncRestored(recordId, reborn, changed, needsSync)` |
 
 ## Come funziona
 
@@ -100,11 +106,56 @@ cursore, la lettura interrotta riparte prima del gruppo. L'elemento messo da par
 A ogni giro si riprova l'apertura. Una versione leggibile sblocca l'elemento anche se è più recente. Una riga
 assente quando il relay viene riletto per intero esce dall'elenco. L'attesa sopravvive al riavvio.
 
+**Il registro e l'account (F10.9, E-147).** Il registro sa a quale account e' legato (`SyncAccountLink`: quello di
+adesso, l'ultimo, e se e' staccato). Tre operazioni, ognuna **in una transazione**, ripetibili e valide **con gli spazi
+aperti** (aspettano la sincronizzazione in corso, poi rileggono gli spazi):
+- `clearSpace(id)` svuota uno spazio **sul telefono**: elementi, coda, invio in volo, cursore, righe da parte. Il relay
+  non cambia; col registro ancora collegato la prossima sincronizzazione rilegge le righe del relay.
+- `detach(clearing)` stacca il registro: **i dati locali restano, con quello che si sa di loro** (cosa era gia' sul
+  relay, cosa no); restano anche le modifiche e le **cancellazioni in coda**, che partono al rientro con lo stesso
+  account (R-04); se ne vanno le lapidi confermate, gli invii in volo, i cursori e le righe da parte di **tutti** gli
+  spazi, anche di quelli con il solo cursore; gli spazi in `clearing` si svuotano del tutto. Annulla l'invio unico di
+  WorkManager (`SyncScheduler.cancelSync`, `FluidSyncWork.cancel`). **Non aspetta le sincronizzazioni in corso** (R-01):
+  segna subito il registro come staccato e le annulla (finiscono con `SyncFailure.Detached`), cosi' si puo' chiamare da
+  un gestore di `onWiped` anche mentre una sincronizzazione aspetta un token dallo Store. Finche' non si ricollega la
+  sincronizzazione **non chiama il relay** e dice `SyncFailure.Detached` («La sincronizzazione è spenta: i dati restano
+  su questo telefono»); si scrive ancora, in locale.
+- `localOnlyCounts()` conta, per spazio, gli elementi che esistono **solo su questo telefono**: vivi e mai arrivati a un
+  relay (nati qui, anche da staccato, o rimasti in coda) o cambiati senza che il cambio sia partito. Legge e basta.
+- `attach(account, merge)` ricollega: con `merge` ogni elemento vivo e ogni cancellazione in coda tornano da mandare e la
+  prima sincronizzazione rilegge tutto da capo e fonde (gli stessi identificativi: niente doppioni; una cancellazione in
+  coda trova la riga viva e parte con la sua versione); senza `merge` («Non unire») **tutti** i dati del telefono se ne
+  vanno, anche quelli solo locali (decisione di Alessio del 13/12/2026: «Si tolgono, con l'avviso»: la domanda li conta
+  prima con `localOnlyCounts`), e si riparte dal relay. Collegato a un altro account, prima stacca. Il primo collegamento
+  di un registro **mai collegato** (un'app che sincronizzava prima della F10.9) con `merge` lo prende com'e'.
+
+Chi decide quando: l'app con [account-sync](account-sync.md) (`PampaSyncAccount.align` per ingresso, uscita e cambio
+d'account; `onWiped` per l'uscita da remoto).
+
+**Le rinascite (F10.9, Q-37).** La cancellazione resta definitiva, anche sul relay: una scrittura su una lapide torna come
+conflitto e la lapide vince. Per rimettere un elemento del backup che ora manca (il ripristino con la sincronizzazione
+accesa) `space.restore(id) { … }`: se `id` ha la lapide o il registro non lo conosce, l'elemento **rinasce con un
+identificativo nuovo** (`SyncRestored.reborn`), e gli altri dispositivi lo vedono come un elemento nuovo. Se `id` e' vivo,
+di serie non lo tocca (`onlyIfMissing = true`, R-13: le modifiche fatte dopo il backup restano); con `onlyIfMissing =
+false` lo riscrive con stamp nuovi. Uno spazio che **non ha mai finito una lettura** dal relay (un telefono nuovo, dopo
+`attach` o `clearSpace`) non fa rinascere niente e risponde `needsSync` (R-05): l'elemento potrebbe essere vivo sul relay,
+e la rinascita sarebbe un doppione; l'app sincronizza e riprova. Controllo e scrittura stanno nella stessa transazione.
+L'app che tiene l'identificativo nei suoi dati, o in altri spazi, lo aggiorna con `SyncRestored.recordId`.
+
+**Lo spazio pieno (F10.9, E-145).** `SyncFailure.Rejected(SyncFailure.QuotaExceeded)` (il `507 quota_exceeded`
+dell'account) dice «Lo spazio dell'account per quest'app è pieno: le modifiche restano qui.» (`SyncPhrases.quotaFull`),
+non «offline», e WorkManager non riprova da solo.
+
 ## Usarlo in un'app
 
 ```kotlin
 class App : Application(), FluidSyncHost {
-  override val fluidSync by lazy { FluidSync.open(this, relay = account.syncRelay(), sealer = account.syncSealer()) }
+  // F10.9 · L'Account Pampa per i dati dell'app: account-sync.md
+  val account by lazy { PampaAppSync.of(this) }
+  override val fluidSync by lazy {
+    FluidSync.open(this, relay = account.syncRelay(), sealer = account.syncSealer(), config = SyncConfig(pushBatchSize = 40))
+      .also(account::bind)
+  }
 }
 
 val notes = app.fluidSync.space(SyncSpaceId("notes"))
@@ -126,8 +177,10 @@ WorkManager si avvia con l'app tramite AndroidX Startup. L'app può inizializzar
   `SyncRelay`).
 - Prima del primo contatto col relay, due modifiche indipendenti le ordina l'ora del telefono. Uno stamp ricevuto molto
   nel futuro può spostare avanti l'orologio logico e ritardare la compattazione locale.
-- Un elemento cancellato e gia' tolto dal registro, riscritto con lo **stesso** identificativo, rinasce: per gli elementi
-  nuovi si usa `create`, che da' un identificativo casuale.
+- Un elemento cancellato e gia' tolto dal registro, riscritto con lo **stesso** identificativo, rinasce solo se anche il
+  relay ha gia' tolto la lapide (90 giorni); prima, la lapide del relay vince. Per gli elementi nuovi si usa `create`, che
+  da' un identificativo casuale; per rimettere un elemento `restore` (F10.9), che rinasce con un identificativo nuovo.
+- `detach` annulla una sincronizzazione in corso: quello che aveva gia' scritto resta, il resto riparte al rientro.
 - Il sigillo lega contenuto, spazio, elemento e versione. Il relay può servire a un dispositivo nuovo una versione
   vecchia come ultima. Il segno «cancellato» è un metadato del relay. Un relay compromesso può anche far apparire
   cancellato un elemento omettendolo dalla rilettura completa.
@@ -147,6 +200,16 @@ nessuna si applichi due volte**. In Robolectric: il registro su SQLite e il lavo
 - `SyncR4Test` (R4): tentativi automatici, cursore condiviso, modifica locale di una riga messa da parte,
   fine della coda, annullamento durante una scrittura e ripresa di un invio dopo riavvio e rotazione del sigillo.
   R4 C-1: una pagina che promette altre righe senza far avanzare il cursore ferma il giro.
+- `SyncAccountF109Test` (F10.9, E-147, Q-37): svuotare uno spazio (coda, cursore, ripetibile, spazio aperto); staccare
+  lasciando i dati, senza rete dopo, annullando l'invio in attesa, e il legame dopo un riavvio; l'uscita di Q-38 (server
+  svuotati, preferiti tenuti) in una chiamata; ricollegare lo stesso account senza doppioni; un altro account senza
+  unione (in memoria e su SQLite, col cursore del primo account ben avanti) e con l'unione; il primo collegamento di un
+  registro gia' in uso; le rinascite che arrivano all'altro dispositivo, la scrittura sul posto di un elemento vivo, un
+  identificativo sconosciuto; la quota piena che non e' «offline».
+- `SyncAccountRevisioneF109Test` (dopo la revisione): la cancellazione fatta da staccato e quella in coda al `detach` che
+  partono al rientro (R-03, R-04); il ripristino prima della prima lettura senza doppioni (R-05); il conto dei dati solo
+  locali e «Non unire» che li toglie, «Unisci» che li tiene (R-02); `detach` che non aspetta una sincronizzazione ferma
+  nel relay (R-01).
 
 ## File
 

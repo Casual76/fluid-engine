@@ -43,6 +43,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun deviceField(name: String, storePackage: String, osApi: Int?, storeVersion: String): JsonObject` — Il campo `device` delle richieste d'ingresso: nome, pacchetto dello Store, e la pubblica della chiave del dispositivo.
   - `suspend fun storeToken(): String` — Il token d'accesso dello Store (`aud: account`), rinnovato se serve. [IOException] senza rete; [AccountServerException] per il resto. Un `session_revoked` pulisce prima di essere rilanciato.
   - `suspend fun appToken(packageName: String, audience: String, scopes: Set<String>): TokenOutcome` — Un token per l'app [packageName] (`b\architettura.md` § 2.3). Prima la tabella sul telefono (un'app non ammessa non fa partire niente), poi la cache, poi il server. Il pacchetto lo ha già ricavato dal sistema chi chiama.
+  - `suspend fun appToken(packageName: String, audience: String, scopes: Set<String>, rejected: String?): TokenOutcome` — F10.9 · R-08 · Come [appToken], dopo che il server ha rifiutato all'app il token d'impronta [rejected] (`AccountProtocol.tokenFingerprint`): se e' quello in cache lo dimentica e ne chiede uno nuovo. Un'impronta diversa (un token gia' sostituito) non cambia niente.
   - `suspend fun signOut()` — «Esci da questo dispositivo»: revoca la sessione che ha iniziato l'uscita e ne pulisce le chiavi. Le copie restano.
   - `suspend fun onRevoked(reason: String?)` — Il server ha detto `session_revoked` (anche dal campanello): pulisce secondo il motivo.
   - `companion object`
@@ -427,12 +428,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun get(packageName: String, audience: String, scopes: Set<String>): Entry?`
   - `fun put(packageName: String, audience: String, scopes: Set<String>, token: String, expiresInSeconds: Long): Entry` — Mette un token che vale [expiresInSeconds] da adesso (la durata dal server, non la sua data).
   - `fun secondsLeft(entry: Entry): Long` — Quanti secondi vale ancora [entry]: è l'`expiresIn` che si dà all'app.
+  - `fun forgetIf(packageName: String, audience: String, scopes: Set<String>, matches: (String) -> Boolean)` — F10.9 · R-08 · Via il token di [packageName] per [audience] e [scopes], se [matches] (il server l'ha rifiutato).
   - `fun forget(packageName: String)` — Via i token di un'app scollegata.
   - `fun clear()` — Uscita: via tutto.
 
 ## `engine-account-host/account/host/sync/AccountSync.kt`
 
-- `class AccountSyncRelay(private val client: AccountServerClient, private val token: suspend () -> String, private val collection: String, private val allowBlobs: Boolean, private val currentEpoch: () -> Int) : SyncSnapshotRelay` — F10.8 · Il relay di `engine-sync` sopra le righe cifrate del server (`b\api.md` § 4.10; F10.3, `src\routes\sync.ts`): `GET` e `POST /v1/sync/{raccolta}` col token di un'app. Il server vede solo byte sigillati, versioni e numeri d'ordine. Lo usa lo Store per i luoghi (`places`, ambito `sync.places`); è lo stesso contratto che useranno le app per i loro dati in F10.9.
+- `class AccountSyncRelay(client: AccountServerClient, token: suspend () -> String, collection: String, allowBlobs: Boolean, currentEpoch: () -> Int) : SyncSnapshotRelay by PampaSyncRelay(client.asPampaServer(), token, { collection }, allowBlobs, { currentEpoch() })` — F10.8 · Il relay di `engine-sync` sopra le righe cifrate del server (`b\api.md` § 4.10; F10.3, `src\routes\sync.ts`): `GET` e `POST /v1/sync/{raccolta}` col token di un'app. Il server vede solo byte sigillati, versioni e numeri d'ordine. Lo usa lo Store per i luoghi (`places`, ambito `sync.places`).
+- `fun AccountServerClient.asPampaServer(): PampaServerCalls` — F10.9 · E-145 · Il cliente dello Store visto dal relay e dal backup comuni ([PampaServerCalls]): le stesse chiamate, con le intestazioni dello Store, e gli errori tradotti in [PampaServerException].
 - `class PlacesSealer(private val accountId: String, private val storePackage: String, private val keys: () -> AppKeySet?) : SyncSealer` — F10.8 · Il sigillo dei luoghi fra i dispositivi: AES-256-GCM con `K_com(places)` dell'epoca, la busta `{v,e,alg,n,c}` e i dati associati del contratto (`accountId|pacchetto dello Store|places|idRiga|versione`, `e2e.json` `recordAad`). Il server non può spostare una riga su un'altra, né servirla come una versione diversa (K4).
 - `sealed interface StoreSyncResult` — Com'è andata una sincronizzazione dello Store (luoghi o preferenze).
   - `data class Ok(val changed: Boolean, val pushed: Int, val pulled: Int, val rejected: List<String> = emptyList()) : StoreSyncResult` — [changed]: qualcosa che le app vedono è cambiato (e lo Store le ha avvisate).

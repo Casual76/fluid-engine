@@ -39,7 +39,8 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 | il backup dello Store | `StoreBackupJob`, `BackupScheduler.schedule(context)`, l'`Application` che implementa `AccountHostOwner` |
 | il tema comune (Store → Aspetto) | `AppearanceStore.setGlobal(mapOf("appearance.mode" to "dark", …))`; fra i dispositivi `AppearanceSync.sync()` |
 | avvisare le app di un cambio | `AccountChangedBroadcaster(context).send(listOf("appearance"))` (dal callback dei depositi) |
-| avvisare **una** app che il relay ha scritto nei suoi `sync.data` (R36, FW-11, dal campanello FCM) | `AccountChangedBroadcaster(context).notifySyncData(pacchetto)`; in generale `sendTo(pacchetto, what)` |
+| avvisare **una** app che il relay ha scritto nei suoi `sync.data` (R36, FW-11, dal campanello FCM) | `AccountChangedBroadcaster(context).notifySyncData(pacchetto)`; in generale `sendTo(pacchetto, what)`. F10.9 · E-148: nell'engine non ha chiamanti, lo chiama lo Store dal campanello ([account-sync](account-sync.md), punto aperto) |
+| far partire la sincronizzazione di un'app senza consenso (F10.9, Q-36) | cifratura partita e `CustodyService.refreshWorkKeys()` anche quando si installa un'app della tabella ([account-sync](account-sync.md), «Q-36») |
 | la richiesta dei luoghi di un'app | `PlacesConsent.begin(PlacesConsent.callerOf(activity), wantsWrite(intent))` → `Ask.question` → `answer(ask, allow)` |
 | «Chi usa i tuoi luoghi» nella pagina dell'account | `PlacesStore.decisions()`, `setAccess(pacchetto, PlaceAccess.NONE)` (revoca), `forget` (chiedi di nuovo) |
 | i luoghi fra i dispositivi | `PlacesSync.sync()` (spazio `places` di `engine-sync`, cifrato con `K_com(places)`) |
@@ -69,6 +70,35 @@ e' cambiato manca (come da uno Store di prima), e un no non lo porta mai. Lo Sto
 Da F10.14 nella tabella c'e' anche **Pampa Archive** (`AppPolicy.ARCHIVE`, `dev.pampa.archive`): pubblico `sync` con
 `sync.data` (preferiti, etichette, elenco dei server) e `sync.backup`, niente luoghi ne' persone; e' la stessa riga di
 `apps.json` del server dalla F10.14. La parte di Aria dell'archivio e' un'altra tabella (`AiAssistPolicy`, F10.13).
+
+**F10.9 · Il relay e' comune.** `AccountSyncRelay` (i luoghi) tiene le sue firme e passa dal relay di
+[account-sync](account-sync.md) (`PampaSyncRelay`, col cliente dello Store adattato da `asPampaServer`): lo stesso che le
+app usano per i loro `sync.data`. Una sola differenza per lo Store: `507 quota_exceeded` dice
+`SyncFailure.QuotaExceeded` («spazio pieno») e non piu' `Offline`, e `507 storage_full` aspetta (`RetryLater`).
+F10.9 · R-08 · `token` accetta `AccountProtocol.KEY_REJECTED_TOKEN`: l'impronta di un token che il server ha rifiutato
+all'app. Se e' quello in cache, `AccountSession.appToken` lo dimentica (`TokenCache.forgetIf`) e ne chiede uno nuovo;
+un'impronta diversa non cambia niente. Senza, lo Store ridava lo stesso token fino alla scadenza.
+
+**Q-36: cosa deve fare lo Store** (F10.9; il codice dello Store e' un pacchetto a parte). Il token non ha passi di
+consenso (tabella, firma, nessun «Scollega»). Le chiavi si': `CustodyService.appKey` risponde `NoE2e` senza la cifratura
+partita e `Locked` sia col telefono non ancora sbloccato **sia quando le chiavi di lavoro dell'app non sono mai state
+ricavate** (R-07): sul filo e' lo stesso `locked`. Nell'engine `CustodyService.refreshWorkKeys()` non ha chiamanti. Perche'
+la sincronizzazione e il backup di un'app partano al login (Q-36) lo Store deve:
+1. **far partire la cifratura all'ingresso**, se non c'e' (il codice di recupero): senza, `NoE2e`, niente sincronizzazione
+   e niente backup;
+2. **chiamare `CustodyService.refreshWorkKeys()`**: quando un'app della tabella viene installata o aggiornata
+   (`PACKAGE_ADDED`, `PACKAGE_REPLACED`, e subito dopo un'installazione fatta dallo Store); al primo sblocco dopo
+   l'accensione (`ACTION_USER_PRESENT` o `USER_UNLOCKED`) se l'ultima chiamata ha risposto `false` (madre chiusa);
+   quando cambia la tabella delle app (un aggiornamento dello Store); a ogni epoca nuova. Con `false`, ricordarsi di
+   riprovare allo sblocco. (`refreshWorkKeys` oggi prende solo `CustodyLockedException`: una `CustodyKeyLostException`
+   sale, e lo Store la tratta come la porta da riaprire.)
+3. **mandare poi l'avviso `keys`** alle app (`AccountChangedBroadcaster.send(listOf(AccountProtocol.What.KEYS))`), cosi'
+   il sigillo e il backup riprovano subito invece di aspettare il giro dopo;
+4. **mandare `notifySyncData(pacchetto)` dal campanello FCM** quando il relay scrive in una raccolta `sync.data` di
+   un'app (E-148: nell'engine non ha chiamanti).
+
+Lo Store include anche `engine-account-sync` (lo vuole `engine-account-host` dalla F10.9): va rilanciato
+`engine-install.ps1`. I dettagli lato app in [account-sync](account-sync.md).
 
 **Fluid Keyboard (F8.63, K-03 della tastiera).** `AppPolicy.KEYBOARD` (`dev.pampa.keyboard`): pubblico `sync` con
 `sync.data` per i suoi due spazi di `engine-sync` (le raccolte `keyboard.words`, il dizionario personale con le parole

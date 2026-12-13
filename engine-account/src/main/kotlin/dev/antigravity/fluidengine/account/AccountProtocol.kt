@@ -41,6 +41,19 @@ object AccountProtocol {
   const val METHOD_NEGOTIATE = "negotiate"
   const val METHOD_STATE = "state"
   const val METHOD_TOKEN = "token"
+
+  /**
+   * F10.9 · R-08 · Nella richiesta di `token`: l'impronta ([tokenFingerprint]) di un token che il server ha rifiutato
+   * (`401`). Lo Store, se e' quello che ha in cache, lo dimentica e ne chiede uno nuovo al server. Uno Store di prima
+   * ignora il campo e ridà quello in cache: l'app riprova una volta sola, poi si ferma su `unauthorized`.
+   */
+  const val KEY_REJECTED_TOKEN = "rejectedToken"
+
+  /** F10.9 · R-08 · L'impronta di un token: SHA-256 in base64url. Il token stesso non torna allo Store. */
+  fun tokenFingerprint(token: String): String =
+    dev.antigravity.fluidengine.account.crypto.PampaBase64.encode(
+      dev.antigravity.fluidengine.account.crypto.PampaCrypto.sha256(token.toByteArray(Charsets.UTF_8)),
+    )
   const val METHOD_GOOGLE = "google"
   const val METHOD_GRANTS = "grants"
   const val METHOD_APPEARANCE = "appearance"

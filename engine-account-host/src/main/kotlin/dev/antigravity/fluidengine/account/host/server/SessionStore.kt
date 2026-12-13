@@ -142,6 +142,14 @@ class TokenCache(
   /** Quanti secondi vale ancora [entry]: è l'`expiresIn` che si dà all'app. */
   fun secondsLeft(entry: Entry): Long = ((entry.expiresAtElapsed - elapsedMillis()) / 1000).coerceAtLeast(0)
 
+  /** F10.9 · R-08 · Via il token di [packageName] per [audience] e [scopes], se [matches] (il server l'ha rifiutato). */
+  @Synchronized
+  fun forgetIf(packageName: String, audience: String, scopes: Set<String>, matches: (String) -> Boolean) {
+    val k = key(packageName, audience, scopes)
+    val e = entries[k] ?: return
+    if (matches(e.token)) entries.remove(k)
+  }
+
   /** Via i token di un'app scollegata. */
   @Synchronized
   fun forget(packageName: String) {

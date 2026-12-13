@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.account.host
 
+import dev.antigravity.fluidengine.account.AccountProtocol
+
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyring
 import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.AccountServerException
@@ -194,9 +196,17 @@ class AccountSession(
    * Un token per l'app [packageName] (`b\architettura.md` § 2.3). Prima la tabella sul telefono (un'app non ammessa
    * non fa partire niente), poi la cache, poi il server. Il pacchetto lo ha già ricavato dal sistema chi chiama.
    */
-  suspend fun appToken(packageName: String, audience: String, scopes: Set<String>): TokenOutcome {
+  suspend fun appToken(packageName: String, audience: String, scopes: Set<String>): TokenOutcome = appToken(packageName, audience, scopes, null)
+
+  /**
+   * F10.9 · R-08 · Come [appToken], dopo che il server ha rifiutato all'app il token d'impronta [rejected]
+   * (`AccountProtocol.tokenFingerprint`): se e' quello in cache lo dimentica e ne chiede uno nuovo. Un'impronta diversa
+   * (un token gia' sostituito) non cambia niente.
+   */
+  suspend fun appToken(packageName: String, audience: String, scopes: Set<String>, rejected: String?): TokenOutcome {
     if (_state.value is HostSession.SignedOut) return TokenOutcome.SignedOut
     if (!policy.allows(packageName, audience, scopes)) return TokenOutcome.NotAllowed
+    if (rejected != null) tokens.forgetIf(packageName, audience, scopes) { AccountProtocol.tokenFingerprint(it) == rejected }
     // R2 · Un secondo giro, uno solo: se la sessione è cambiata a metà (il token sarebbe del conto di prima), o se il
     // server ha rifiutato il token dello Store in cache («unauthorized»), che allora si toglie e si rinnova.
     var retried = false

@@ -48,6 +48,7 @@ object PampaAccount {
   fun configure(config: AccountClientConfig) = synchronized(this) {
     stopWatchingStore?.invoke()
     stopWatchingStore = null
+    client?.close()
     this.config = config
     client = null
   }

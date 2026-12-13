@@ -1,0 +1,57 @@
+// F10.9 · L'Account Pampa per i dati di un'app (E-145, E-146): il relay di `sync.data` per `engine-sync` sulle raccolte
+// dell'app (`/v1/sync/{raccolta}`), il sigillo sopra `PampaRecordCipher` con le chiavi `appKey(APP)` e l'`accountId`
+// (FW-12), il backup dell'app (`/v1/backups/{n}`) e il legame fra il registro di `engine-sync` e l'account (Q-36, Q-39).
+// I token e le chiavi li da' Pampa Store sul telefono (`engine-account`, che resta senza rete, R9); la rete verso
+// `account.pampa-apps.com` la fa questo modulo, per l'app, col token dello Store. Opt-in, senza interfaccia:
+//
+//   implementation project(':engine-account-sync')
+//
+// Il pacchetto `testing` porta il server finto di `/v1/sync` e `/v1/backups` (E-149), senza rete.
+//
+// Librerie: kotlinx.serialization (Apache-2.0) per il JSON del contratto, WorkManager (Apache-2.0) per il backup di ogni
+// giorno. Niente client HTTP in piu': `HttpURLConnection`, come `engine-net` e lo Store.
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.account.sync'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+    }
+  }
+}
+
+dependencies {
+  api project(':engine-account')
+  api project(':engine-sync')
+  api "org.jetbrains.kotlinx:kotlinx-serialization-json:${engine.serialization}"
+  implementation "androidx.work:work-runtime-ktx:${engine.work}"
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+  testImplementation "androidx.work:work-testing:${engine.work}"
+  // Lo Store finto (E-149): stato, token, chiavi, uscita da remoto e avvisi.
+  testImplementation project(':engine-account-testing')
+}

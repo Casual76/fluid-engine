@@ -1,7 +1,11 @@
 package dev.antigravity.fluidengine.sync
 
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -87,6 +91,13 @@ class SyncConflict(
 
   override fun toString(): String = "SyncConflict($space/$recordId.$field: $revisions)"
 }
+
+/**
+ * F10.9 · Q-37 · Com'e' andato [SyncSpace.restore]: dove sta adesso l'elemento ([recordId]), se e' rinato con un
+ * identificativo nuovo ([reborn]: quello chiesto aveva la lapide o non c'era), se e' cambiato qualcosa ([changed]) e se
+ * bisogna prima sincronizzare lo spazio ([needsSync], R-05: non ha mai finito una lettura dal relay, e niente e' scritto).
+ */
+data class SyncRestored(val recordId: String, val reborn: Boolean, val changed: Boolean, val needsSync: Boolean = false)
 
 /** Come e' andata una scelta ([SyncSpace.resolve]). */
 sealed class SyncResolution {
@@ -225,10 +236,20 @@ class SyncSpace internal constructor(
     require(recordId.isNotBlank() && recordId.length <= 200) { "elemento non valido: «$recordId»" }
     val editor = SyncEditor().apply(block)
     if (editor.writes.isEmpty() && !editor.deleting) return false
-    val changed = withContext(engine.dispatcher) {
+    val changed = write(editor) { recordId }
+    if (changed) engine.requestSync()
+    return changed
+  }
+
+  /**
+   * Scrive [editor] nell'elemento scelto da [pick], dentro la stessa transazione della scelta. Risponde se ha scritto.
+   */
+  private suspend fun write(editor: SyncEditor, pick: SyncStoreTransaction.() -> String?): Boolean =
+    withContext(engine.dispatcher) {
       mutex.withLock {
         ensureLoadedLocked()
         val result = store.transaction {
+          val recordId = pick() ?: return@transaction null
           val rec = record(key, recordId)
           val local = rec?.local ?: SyncDocument.Empty
           if (local.isDeleted) return@transaction null
@@ -257,8 +278,49 @@ class SyncSpace internal constructor(
         true
       }
     }
+
+  /**
+   * F10.9 · Q-37 · Rimette un elemento del backup che **ora manca** (il ripristino con la sincronizzazione accesa), come
+   * una modifica nuova che arriva agli altri dispositivi:
+   * - [recordId] con la lapide, o che il registro non conosce (gia' compattato): l'elemento **rinasce** con un
+   *   identificativo nuovo e il contenuto di [block] ([SyncRestored.reborn]). La cancellazione resta definitiva sul relay
+   *   (una scrittura su una lapide torna come conflitto, e la lapide vince): la rinascita e' un elemento nuovo, che gli
+   *   altri dispositivi vedono vivo.
+   * - [recordId] vivo: di serie ([onlyIfMissing]) **non lo tocca** (R-13): Q-37 rimette cio' che manca e non riporta
+   *   indietro le modifiche fatte dopo il backup. Con [onlyIfMissing] falso lo riscrive con stamp nuovi, che vincono
+   *   sulle modifiche piu' vecchie degli altri dispositivi.
+   * - Uno spazio che non ha **mai finito una lettura** dal relay (un telefono nuovo, dopo `attach` o `clearSpace`):
+   *   un identificativo sconosciuto potrebbe essere vivo sul relay, e farlo rinascere farebbe un doppione (R-05). Non
+   *   scrive niente e risponde [SyncRestored.needsSync]: l'app sincronizza ([sync]) e riprova.
+   *
+   * Controllo e scrittura stanno nella stessa transazione. L'app che tiene l'identificativo nei suoi dati, o in altri
+   * spazi (un'etichetta che punta a un preferito), lo cambia con [SyncRestored.recordId] nello stesso giro. [block] non
+   * puo' cancellare.
+   */
+  suspend fun restore(recordId: String, onlyIfMissing: Boolean = true, block: SyncEditor.() -> Unit): SyncRestored {
+    require(recordId.isNotBlank() && recordId.length <= 200) { "elemento non valido: «$recordId»" }
+    val editor = SyncEditor().apply(block)
+    require(!editor.deleting) { "un ripristino non cancella" }
+    var reborn = false
+    var waiting = false
+    var target = recordId
+    val changed = write(editor) {
+      val rec = record(key, recordId)
+      when {
+        rec != null && !rec.local.isDeleted -> if (onlyIfMissing) null else recordId
+        rec == null && lastSuccess == null -> {
+          waiting = true
+          null
+        }
+        else -> {
+          reborn = true
+          target = newRecordId()
+          target
+        }
+      }
+    }
     if (changed) engine.requestSync()
-    return changed
+    return SyncRestored(target, reborn, changed, needsSync = waiting)
   }
 
   /** Crea un elemento nuovo con un identificativo casuale e ci scrive [block]. Risponde l'identificativo. */
@@ -338,17 +400,39 @@ class SyncSpace internal constructor(
     syncMutex.withLock {
       mutex.withLock { ensureLoadedLocked() }
       val report = ReportBuilder()
+      if (engine.isDetached()) {
+        // F10.9 · E-147 · Il registro e' staccato dall'account: niente rete finche' non si ricollega.
+        val detached = SyncFailure.Rejected(SyncFailure.Detached, "registro staccato dall'account")
+        report.failure = detached
+        mutex.withLock {
+          failure = detached
+          publishLocked()
+        }
+        return@withLock report.build(id, unreadableIds)
+      }
       try {
         setSyncing(true)
-        resendInflight(report)
-        pull(report)
-        push(report)
-        compact(report)
-        mutex.withLock {
-          lastSuccess = clock.wallMillis()
-          failure = null
-          store.transaction { putMeta(key, MetaLastSuccess, SyncStoreCodec.encodeLong(lastSuccess!!)) }
-          publishLocked()
+        // F10.9 · R-01 · Il lavoro gira in un figlio che [FluidSync.detach] puo' annullare: detach non aspetta una
+        // sincronizzazione ferma su un token dello Store (che puo' aspettare proprio chi chiama detach).
+        coroutineScope {
+          val work = launch(FluidSync.InSyncWork(engine), start = CoroutineStart.LAZY) {
+            resendInflight(report)
+            pull(report)
+            push(report)
+            compact(report)
+            mutex.withLock {
+              lastSuccess = clock.wallMillis()
+              failure = null
+              store.transaction { putMeta(key, MetaLastSuccess, SyncStoreCodec.encodeLong(lastSuccess!!)) }
+              publishLocked()
+            }
+          }
+          running = work
+          // detach segna il registro prima di annullare: o lo vede qui, o trova [running].
+          if (engine.isDetached()) work.cancel() else work.start()
+          work.join()
+          running = null
+          if (work.isCancelled) throw SyncRelayException(SyncFailure.Rejected(SyncFailure.Detached, "registro staccato durante la sincronizzazione"))
         }
       } catch (e: Exception) {
         // Un errore della rete o del relay, un sigillo che non si fa (la chiave dell'account non c'e' ancora) o un dato
@@ -366,11 +450,33 @@ class SyncSpace internal constructor(
           publishLocked()
         }
       } finally {
+        running = null
         withContext(NonCancellable) { setSyncing(false) }
       }
       report.build(id, unreadableIds)
     }
   }
+
+  /** F10.9 · R-01 · Il lavoro della sincronizzazione in corso, o `null`. */
+  @Volatile private var running: Job? = null
+
+  /** F10.9 · R-01 · Annulla la sincronizzazione in corso, se c'e' ([FluidSync.detach]). */
+  internal fun cancelRunningSync() {
+    running?.cancel()
+  }
+
+  /** F10.9 · E-147 · [block] con lo spazio fermo: nessuna sincronizzazione, nessuna scrittura. */
+  internal suspend fun <T> holding(block: suspend () -> T): T = syncMutex.withLock { mutex.withLock { block() } }
+
+  /** F10.9 · E-147 · Rilegge il registro dopo un cambio ([FluidSync.detach] e gli altri), sotto [holding]. */
+  internal fun reloadLocked() {
+    loaded = false
+    failure = null
+    ensureLoadedLocked()
+  }
+
+  /** F10.9 · E-147 · Come [reloadLocked], per uno spazio non fermato. */
+  internal suspend fun reload() = withContext(engine.dispatcher) { mutex.withLock { reloadLocked() } }
 
   internal suspend fun hasSendableChanges(): Boolean = withContext(engine.dispatcher) {
     mutex.withLock {

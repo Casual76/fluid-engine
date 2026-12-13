@@ -111,6 +111,17 @@ sealed class SyncFailure {
 
   /** Il relay ha rifiutato (accesso scaduto, app scollegata, spazio pieno): riprovare non basta. [code] e' il suo codice. */
   data class Rejected(val code: String, val message: String? = null) : SyncFailure()
+
+  companion object {
+    /**
+     * F10.9 · E-145 · Il codice di [Rejected] per lo spazio dell'app pieno (`507 quota_exceeded` dell'Account Pampa):
+     * non e' «offline» e riprovare non basta; lo stato dice «spazio pieno» ([SyncPhrases.quotaFull]).
+     */
+    const val QuotaExceeded: String = "quota_exceeded"
+
+    /** F10.9 · E-147 · Il codice di [Rejected] quando il registro e' staccato dall'account ([FluidSync.detach]). */
+    const val Detached: String = "detached"
+  }
 }
 
 /** Il relay non ha risposto come doveva. */

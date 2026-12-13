@@ -87,6 +87,17 @@ object FluidSyncWork {
   /** Lo [SyncScheduler] che chiede un invio a WorkManager: e' quello di [FluidSync.open]. */
   fun scheduler(context: Context): SyncScheduler {
     val app = context.applicationContext
-    return SyncScheduler { request(app) }
+    return object : SyncScheduler {
+      override fun requestSync() = request(app)
+
+      // F10.9 · E-147 · L'invio unico in attesa non parte piu' col registro di prima. Il periodico resta: trova il
+      // registro staccato e non manda niente.
+      override fun cancelSync() = cancel(app)
+    }
+  }
+
+  /** F10.9 · E-147 · Annulla l'invio unico in attesa ([UniqueName]); il lavoro periodico resta. */
+  fun cancel(context: Context) {
+    WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UniqueName)
   }
 }

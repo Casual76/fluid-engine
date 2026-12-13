@@ -10,9 +10,16 @@ import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import java.util.TreeMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.selects.select
 import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -160,6 +167,11 @@ class PampaAccountClient(
   }
 
   private val sessionLock = Mutex()
+  /** F10.9 · R-01 · Scope indipendente per la prima lettura su avvio a freddo (`ensureHost`) e per `onWiped` in ritardo. */
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val closed = CompletableDeferred<Unit>()
+  private val hostRefreshLock = Any()
+  @Volatile private var hostRefresh: Deferred<AccountState>? = null
   private var stateLoaded = false
   private var appearanceLoaded = false
   private var signInGeneration = 0L
@@ -192,6 +204,43 @@ class PampaAccountClient(
 
   /** Lo Store trovato all'ultima lettura, per aprirlo ([storeIntent]). */
   val store: StoreHost? get() = host
+
+  /** Ferma le riletture in sottofondo di questo cliente (per le prove e per `PampaAccount.configure`). */
+  fun close() {
+    closed.complete(Unit)
+    scope.cancel()
+  }
+
+  /**
+   * F10.9 · R-01 · Prima lettura dello Store su avvio a freddo (`host == null`), staccata dalla coroutine di chi
+   * chiama (`token`, `appKey`, …): se scopre un'uscita da remoto e `onWiped` chiama `FluidSync.detach()`,
+   * l'annullamento della sincronizzazione interrompe solo l'attesa del chiamante, mentre la pulizia finisce sullo
+   * scope del cliente. Se invece viene chiuso il client ([close]) mentre il chiamante e' ancora vivo, non propaga
+   * una `CancellationException` estranea (FIX-1B).
+   */
+  private suspend fun ensureHost(): AccountState {
+    if (inWipeHandler()) return _state.value
+    if (closed.isCompleted) return AccountState.NoStore
+    val pending = synchronized(hostRefreshLock) {
+      hostRefresh?.takeIf { it.isActive } ?: run {
+        if (closed.isCompleted) return AccountState.NoStore
+        if (host != null) return _state.value
+        scope.async { refresh() }.also { d ->
+          hostRefresh = d
+          d.invokeOnCompletion { synchronized(hostRefreshLock) { if (hostRefresh === d) hostRefresh = null } }
+        }
+      }
+    }
+    return try {
+      select {
+        pending.onAwait { it }
+        closed.onAwait { AccountState.NoStore }
+      }
+    } catch (e: CancellationException) {
+      currentCoroutineContext().ensureActive()
+      AccountState.NoStore
+    }
+  }
 
   /** Rimette la copia locale (all'avvio, prima che lo Store risponda). */
   suspend fun restoreCache() {
@@ -259,30 +308,43 @@ class PampaAccountClient(
 
   private suspend fun refreshStore(): StoreRead {
     val found = locate()
-    host = found
     if (found == null) {
+      host = null
       capabilities = emptySet()
       publish(AccountState.NoStore)
       return StoreRead.Settled(AccountState.NoStore)
     }
-    val negotiated = call(AccountProtocol.METHOD_NEGOTIATE, buildJsonObject {
+    val negotiated = when (val r = transport.call(found.authority, AccountProtocol.METHOD_NEGOTIATE, buildJsonObject {
       put("protocol", AccountProtocol.PROTOCOL)
       put("client", clientVersion)
-    }) ?: run {
-      // R37 · FW-13 · `call` toglie lo Store (`host == null`) quando manca o ci rifiuta: è definitivo. Una chiamata
-      // fallita con lo Store ancora presente è un guasto che passa.
-      val gone = host == null
-      publish(AccountState.NoStore, definitive = gone)
-      return if (gone) StoreRead.Settled(AccountState.NoStore) else StoreRead.Unsure
+    })) {
+      is CallResult.Ok -> r.json
+      // R37 · FW-13 · Lo Store che manca o ci rifiuta (firma diversa, M1) è definitivo.
+      CallResult.Denied, CallResult.Missing -> {
+        host = null
+        capabilities = emptySet()
+        publish(AccountState.NoStore)
+        return StoreRead.Settled(AccountState.NoStore)
+      }
+      // Una chiamata fallita con lo Store ancora presente è un guasto che passa.
+      is CallResult.Failed -> {
+        host = found
+        publish(AccountState.NoStore, definitive = false)
+        return StoreRead.Unsure
+      }
     }
     // M-47 · Un `unavailable` del provider (tempo scaduto, guasto) è un esito incerto, non uno Store vecchio: non porta
     // `capabilities`, e leggerlo come un elenco vuoto faceva dire «Aggiorna Pampa Store» e perdere le capacità. Si
     // tiene quello che si sapeva, e si rilegge al prossimo avviso o in primo piano.
     if ((negotiated["ok"] as? JsonPrimitive)?.booleanOrNull == false && (negotiated["reason"] as? JsonPrimitive)?.content == "unavailable") {
+      host = found
       _ready.value = true
       return StoreRead.Unsure
     }
+    // F10.9 · FIX-1B · Prima `capabilities`, poi `host` (entrambi `@Volatile`: happens-before): chi vede `host != null`
+    // legge sempre le capacità già negoziate.
     capabilities = (negotiated["capabilities"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
+    host = found
     if ("state" !in capabilities) {
       publish(AccountState.StoreTooOld("state"))
       return StoreRead.Settled(AccountState.StoreTooOld("state"))
@@ -343,7 +405,7 @@ class PampaAccountClient(
    * Store non risponde. Come ogni chiamata, passa dal controllo della firma nei due sensi.
    */
   internal suspend fun callPeople(method: String, request: JsonObject): JsonObject? = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext null
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext null
     call(method, request)
   }
 
@@ -355,11 +417,13 @@ class PampaAccountClient(
    * [PampaPeople]. Uno Store che ci rifiuta o che sparisce si dimentica come in ogni altra chiamata.
    */
   internal suspend fun callChat(method: String, request: JsonObject): CallResult = withContext(Dispatchers.IO) {
-    if (host == null) refresh()
+    if (host == null || hostRefresh != null) ensureHost()
+    if (closed.isCompleted) return@withContext CallResult.Missing
     val h = host ?: return@withContext CallResult.Missing
     val r = transport.call(h.authority, method, request)
     if (r is CallResult.Denied || r is CallResult.Missing) {
       host = null
+      capabilities = emptySet()
       _state.value = AccountState.NoStore
     }
     r
@@ -560,16 +624,23 @@ class PampaAccountClient(
       wipeHandlers += handler
       wipePending.also { wipePending = false }
     }
-    if (reread) CoroutineScope(Dispatchers.IO).launch { refresh() }
+    if (reread && !closed.isCompleted) scope.launch { refresh() }
   }
 
   /** Un token per il servizio di quest'app (`audience`) con gli ambiti dati. Sta solo in memoria. */
-  suspend fun token(audience: String, scopes: Set<String>): TokenResult = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext TokenResult.Unavailable("no_store")
+  suspend fun token(audience: String, scopes: Set<String>): TokenResult = token(audience, scopes, null)
+
+  /**
+   * F10.9 · R-08 · Come [token], dopo che il server ha rifiutato [rejected] (`401`): lo Store, se e' quello che ha in
+   * cache, lo dimentica e ne chiede uno nuovo. Al filo va solo l'impronta ([AccountProtocol.tokenFingerprint]).
+   */
+  suspend fun token(audience: String, scopes: Set<String>, rejected: String?): TokenResult = withContext(Dispatchers.IO) {
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext TokenResult.Unavailable("no_store")
     if (inWipeHandler()) return@withContext TokenResult.SignedOut
     val r = sessionCall(AccountProtocol.METHOD_TOKEN, buildJsonObject {
       put("audience", audience)
       putJsonArray("scopes") { scopes.sorted().forEach { add(JsonPrimitive(it)) } }
+      if (rejected != null) put(AccountProtocol.KEY_REJECTED_TOKEN, AccountProtocol.tokenFingerprint(rejected))
     }) ?: return@withContext TokenResult.Unavailable("no_store")
     if ((r["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
       val expires = (r["expiresIn"] as? JsonPrimitive)?.longOrNull ?: 0
@@ -588,7 +659,7 @@ class PampaAccountClient(
 
   /** Le chiavi di quest'app per [purpose], una per epoca (per `engine-sync` e per il backup). Mai di un'altra app. */
   suspend fun appKey(purpose: KeyPurpose): AppKeyResult = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext AppKeyResult.NoStore
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext AppKeyResult.NoStore
     if ("appKey" !in capabilities) return@withContext AppKeyResult.NoStore
     if (inWipeHandler()) return@withContext AppKeyResult.SignedOut
     val r = sessionCall(AccountProtocol.METHOD_APP_KEY, buildJsonObject { put("purpose", purpose.wire) }) ?: return@withContext AppKeyResult.NoStore
@@ -607,7 +678,7 @@ class PampaAccountClient(
 
   /** I luoghi comuni, se l'utente ha dato il permesso a quest'app. Funziona anche senza account. */
   suspend fun places(): PlacesResult = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext PlacesResult.NoStore
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext PlacesResult.NoStore
     val r = call(AccountProtocol.METHOD_PLACES_LIST) ?: return@withContext PlacesResult.NoStore
     if ((r["ok"] as? JsonPrimitive)?.booleanOrNull != true) return@withContext r.placesFailure()
     val list = runCatching { (r["places"] as JsonArray).map { AccountJson.place(it as JsonObject) } }.getOrNull() ?: return@withContext PlacesResult.NoStore
@@ -620,7 +691,7 @@ class PampaAccountClient(
    * Uno Store di F10.4, che non dice il motivo, risponde [PlacesAccess.NOT_ASKED] finché non dà i luoghi.
    */
   suspend fun placesAccess(): PlacesAccess = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext PlacesAccess.NO_STORE
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext PlacesAccess.NO_STORE
     val r = call(AccountProtocol.METHOD_PLACES_LIST) ?: return@withContext PlacesAccess.NO_STORE
     if ((r["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
       return@withContext if ((r["canWrite"] as? JsonPrimitive)?.booleanOrNull == true) PlacesAccess.READ_WRITE else PlacesAccess.READ
@@ -680,7 +751,7 @@ class PampaAccountClient(
 
   /** I backup di quest'app, per proporre il ripristino al primo avvio. Lista vuota se non ce ne sono o se non si sa. */
   suspend fun availableBackups(): List<BackupInfo> = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext emptyList()
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext emptyList()
     val r = call(AccountProtocol.METHOD_BACKUP_AVAILABLE) ?: return@withContext emptyList()
     (r["items"] as? JsonArray)?.mapNotNull {
       val o = it as? JsonObject ?: return@mapNotNull null
@@ -690,7 +761,7 @@ class PampaAccountClient(
 
   /** Un token Google per [service], col consenso dato nello Store (N6: in F10.4 lo Store risponde sempre «non concesso»). */
   suspend fun google(service: String): GoogleTokenResult = withContext(Dispatchers.IO) {
-    if (host == null && refresh() is AccountState.NoStore) return@withContext GoogleTokenResult.NoStore
+    if ((host == null || hostRefresh != null) && ensureHost() is AccountState.NoStore) return@withContext GoogleTokenResult.NoStore
     if (inWipeHandler()) return@withContext GoogleTokenResult.SignedOut
     val r = sessionCall(AccountProtocol.METHOD_GOOGLE, buildJsonObject { put("service", service) }) ?: return@withContext GoogleTokenResult.NoStore
     if ((r["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
@@ -728,6 +799,7 @@ class PampaAccountClient(
       // Uno Store che ci rifiuta ha un'altra firma: per noi non c'è (M1).
       CallResult.Denied, CallResult.Missing -> {
         host = null
+        capabilities = emptySet()
         _state.value = AccountState.NoStore
         null
       }

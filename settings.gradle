@@ -71,6 +71,9 @@ include ':engine-notify'
 include ':engine-account'
 include ':engine-account-host'
 include ':engine-account-ui'
+// F10.9 · L'account per i dati di un'app: il relay e il sigillo di sync.data per engine-sync, il backup dell'app e il legame
+// fra il registro e l'account. La rete verso il server la fa questo modulo, col token dello Store. Opt-in.
+include ':engine-account-sync'
 // M-47 · Il corredo della Chat per le prove: il motore finto, la scena, gli esempi e il corredo del contratto. Solo
 // testImplementation: non entra mai in un APK.
 include ':engine-account-testing'

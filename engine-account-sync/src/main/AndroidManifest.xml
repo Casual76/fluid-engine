@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- F10.9 · La rete verso account.pampa-apps.com per i dati dell'app (sync.data) e il suo backup (sync.backup), col
+       token che Pampa Store da'. engine-account, che parla solo con lo Store, resta senza rete (R9). -->
+  <uses-permission android:name="android.permission.INTERNET" />
+
+</manifest>

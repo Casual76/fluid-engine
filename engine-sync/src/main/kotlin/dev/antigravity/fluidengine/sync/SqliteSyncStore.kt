@@ -138,6 +138,20 @@ class SqliteSyncStore(context: Context, name: String = "fluid_sync.db") : SyncSt
     override fun removeJournal(space: String, recordId: String, throughSeq: Long): Int =
       db.delete("journal", "space = ? AND record = ? AND seq <= ?", arrayOf(space, recordId, throughSeq.toString()))
 
+    override fun allSpaces(): List<String> = db.rawQuery(
+      "SELECT space FROM records UNION SELECT space FROM journal UNION SELECT space FROM meta ORDER BY space",
+      null,
+    ).use { c -> buildList { while (c.moveToNext()) c.getString(0).takeIf { it.isNotEmpty() }?.let(::add) } }
+
+    override fun clearRecords(space: String) {
+      db.delete("records", "space = ?", arrayOf(space))
+      db.delete("journal", "space = ?", arrayOf(space))
+    }
+
+    override fun clearJournal(space: String) {
+      db.delete("journal", "space = ?", arrayOf(space))
+    }
+
     override fun meta(space: String, key: String): ByteArray? = db.rawQuery(
       "SELECT value FROM meta WHERE space = ? AND key = ?",
       arrayOf(space, key),

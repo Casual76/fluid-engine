@@ -47,6 +47,9 @@ android {
 
 dependencies {
   api project(':engine-account')
+  // F10.9 · E-149 · Il server finto di /v1/sync e /v1/backups parla al relay e al backup di engine-account-sync (R-15: qui,
+  // e non nel main di un modulo che entra nelle app).
+  api project(':engine-account-sync')
   api "org.jetbrains.kotlinx:kotlinx-serialization-json:${engine.serialization}"
   // Il corredo è fatto di classi di prova JUnit 4, che chi lo usa estende.
   api "junit:junit:${engine.junit}"

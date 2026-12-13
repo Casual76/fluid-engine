@@ -11,14 +11,16 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class SyncConfig(val pageSize: Int = 200, val pushBatchSize: Int = 100, val maxPushRounds: Int = 4, val tombstoneRetentionMillis: Long = 90L * 24 * 60 * 60 * 1000, val maxMergeEdits: Int = FluidTextDiff.DefaultMaxEdits, val unreadableRetries: Int = 3)` — Le regole di lavoro della sincronizzazione. I valori di serie vengono dall'Account Pampa (`b/architettura.md` § 5.3).
 - `fun interface SyncScheduler` — Chi fa partire un invio quando c'e' qualcosa da mandare. Con WorkManager: [FluidSyncWork.scheduler].
   - `fun requestSync()`
+  - `fun cancelSync()` — F10.9 · E-147 · Annulla gli invii in attesa: lo chiama [FluidSync.detach] prima di staccare il registro, cosi' un lavoro gia' in coda non parte col registro di prima. Di serie non fa niente.
   - `companion object`
     - `val None: SyncScheduler` — Nessuno: l'app chiama [FluidSync.syncAll] quando vuole (le prove, le scene).
 - `data class SyncOverview(val pending: Int = 0, val conflicts: Int = 0, val syncing: Boolean = false, val lastSuccessMillis: Long? = null, val failure: SyncFailure? = null, val failedSpaces: List<SyncSpaceId> = emptyList(), val spaces: Int = 0)` — Lo stato di tutti gli spazi insieme.
-- `data class SyncPhrases(val pendingOffline: (Int) -> String = { n -> if (n == 1) "Una modifica in attesa: par…, val offline: String = "Sei offline: le modifiche restano qui.", val retryLater: String = "Il servizio chiede di aspettare: riprovo da so…, val rejected: String = "La sincronizzazione si è fermata.", val unreadable: String = "Un elemento arrivato non si apre: resta com'er…, val waitingForKey: String = "Le modifiche aspettano la chiave dell'account:…)` — Le frasi dello stato, nella lingua dell'app. Di serie (F8.53) seguono la lingua del telefono: italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi ([of]). `SyncPhrases()` resta l'italiano, [english] l'inglese; un'app che passa le sue frasi vince sempre.
+- `data class SyncPhrases(val pendingOffline: (Int) -> String = { n -> if (n == 1) "Una modifica in attesa: par…, val offline: String = "Sei offline: le modifiche restano qui.", val retryLater: String = "Il servizio chiede di aspettare: riprovo da so…, val rejected: String = "La sincronizzazione si è fermata.", val unreadable: String = "Un elemento arrivato non si apre: resta com'er…, val waitingForKey: String = "Le modifiche aspettano la chiave dell'account:…, val quotaFull: String = "Lo spazio dell'account per quest'app è pieno:…, val detached: String = "La sincronizzazione è spenta: i dati restano s…)` — Le frasi dello stato, nella lingua dell'app. Di serie (F8.53) seguono la lingua del telefono: italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi ([of]). `SyncPhrases()` resta l'italiano, [english] l'inglese; un'app che passa le sue frasi vince sempre.
   - `companion object`
     - `fun of(language: FluidLanguage): SyncPhrases` — F8.53 · Le parole di una lingua: `SyncPhrases()` in italiano, [english] in inglese. Di serie [toSyncStatus] usa quelle della lingua del telefono.
     - `fun english()`
 - `fun SyncOverview.toSyncStatus(phrases: SyncPhrases = SyncPhrases.of(FluidLanguage.current), label: (SyncSpaceId) -> String = { it.value }): SyncStatus` — Lo stato da mostrare con i componenti che ci sono gia' (`FluidSyncIndicator`, `FluidSyncNotice`, `FluidSyncAction`): - in corso: [SyncState.SYNCING]; - senza rete: [SyncState.OFFLINE], con le modifiche in attesa nella frase; - un errore in tutti gli spazi: [SyncState.ERROR]; in alcuni: [SyncState.PARTIAL] con gli spazi in `failedSections`; - altrimenti [SyncState.IDLE], con l'ora dell'ultima riuscita.
+- `data class SyncAccountLink(val attached: String?, val last: String?, val detached: Boolean)` — F10.9 · E-147 · A quale account e' legato il registro ([FluidSync.accountLink]): - [attached] l'account collegato adesso, o `null`; - [last] l'ultimo account collegato, che resta anche dopo [FluidSync.detach]: rientrando con lo stesso si unisce senza chiedere, con un altro si chiede (Q-39); - [detached] vero dopo [FluidSync.detach] e finche' non si ricollega: la sincronizzazione non parte.
 - `class SyncReport(val spaces: List<SyncSpaceReport>)` — Cosa ha fatto [FluidSync.syncAll]: un resoconto per spazio.
   - `val failure: SyncFailure? get()` — Il primo errore, o null.
   - `val shouldRetry: Boolean` — Vero per rete assente, relay occupato o una riga illeggibile che deve ancora raggiungere la soglia dei tentativi.
@@ -30,6 +32,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun space(id: SyncSpaceId): SyncSpace` — Lo spazio [id], aperto la prima volta che si chiede.
   - `val openSpaces: List<SyncSpace> get()` — Gli spazi aperti.
   - `suspend fun syncAll(): SyncReport` — Sincronizza ogni spazio aperto e ogni spazio che ha qualcosa nel registro (dopo un avvio a freddo, il lavoro in sottofondo non sa quali spazi l'app aprira'). Uno spazio che fallisce non ferma gli altri.
+  - `suspend fun accountLink(): SyncAccountLink` — F10.9 · E-147 · A quale account e' legato il registro adesso ([SyncAccountLink]).
+  - `val accountLinkNow: SyncAccountLink? get()` — F10.9 · R-14 · Il legame com'e' in memoria, senza toccare il registro: `null` solo prima della prima lettura ([accountLink], o la prima apertura di uno spazio). Cambia con [attach] e [detach]. Per chi lo guarda a ogni riga (il sigillo dell'account).
+  - `suspend fun localOnlyCounts(): Map<SyncSpaceId, Int>` — F10.9 · Q-39 · R-02 · Quanti elementi di ogni spazio esistono **solo su questo telefono**: vivi e mai arrivati a un relay (nati qui, anche da staccato, o rimasti in coda), oppure cambiati qui senza che il cambio sia partito. Sono quelli che `attach(account, merge = false)` («Non unire») toglie per sempre: la domanda li dice prima, col numero («3 preferiti non sono salvati in nessun account e andranno persi»).
+  - `suspend fun clearSpace(id: SyncSpaceId)` — F10.9 · E-147 · Q-38 · Svuota lo spazio [id] **sul telefono**: elementi, coda, invio in volo, cursore e righe messe da parte, in una transazione. Gli altri spazi non cambiano, e il relay nemmeno. Si puo' rifare; funziona con lo spazio aperto (aspetta la sua sincronizzazione in corso e poi lo rilegge vuoto).
+  - `suspend fun detach(clearing: Set<SyncSpaceId> = emptySet())` — F10.9 · E-147 · Stacca il registro dall'account (uscita da remoto, uscita volontaria, cambio d'account), in una transazione: - **i dati locali restano**, con quello che si sa di loro: cosa era gia' sul relay e cosa no ([localOnlyCounts]); anche le modifiche e le cancellazioni ancora in coda restano, e partono quando si ricollega lo stesso account (R-04); le lapidi gia' confermate se ne vanno;
+  - `suspend fun attach(account: String, merge: Boolean)` — F10.9 · E-147 · Q-39 · Collega il registro ad [account], in una transazione: - [merge] vero unisce i dati di questo telefono con quelli del relay di [account]: ogni elemento vivo torna «da mandare» (e ogni cancellazione rimasta in coda), e la prima sincronizzazione rilegge tutto da capo e fonde, senza doppioni (gli elementi hanno gli stessi identificativi).
   - `companion object`
     - `fun open(context: Context, relay: SyncRelay, sealer: SyncSealer, config: SyncConfig = SyncConfig()): FluidSync` — Il motore per un'app: il registro su disco in `noBackupFilesDir` ([SqliteSyncStore], fuori dal backup automatico: un registro copiato su un telefono nuovo si crederebbe un altro dispositivo), il nodo dell'installazione ([EngineInstallId]) e l'invio con WorkManager ([FluidSyncWork]).
 
@@ -46,6 +54,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun request(context: Context, delayMillis: Long = DebounceMillis)` — Chiede un invio. Se ce n'e' gia' uno in attesa, resta quello ([ExistingWorkPolicy.KEEP]).
   - `fun schedulePeriodic(context: Context, hours: Long = 6)` — Una sincronizzazione ogni [hours] ore quando c'e' rete (di serie sei).
   - `fun scheduler(context: Context): SyncScheduler` — Lo [SyncScheduler] che chiede un invio a WorkManager: e' quello di [FluidSync.open].
+  - `fun cancel(context: Context)` — F10.9 · E-147 · Annulla l'invio unico in attesa ([UniqueName]); il lavoro periodico resta.
 
 ## `engine-sync/sync/MemorySyncRelay.kt`
 
@@ -136,6 +145,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data object Offline : SyncFailure()` — Niente rete, o il relay irraggiungibile: si riprova quando torna la rete.
   - `data class RetryLater(val afterMillis: Long) : SyncFailure()` — Il relay ha detto di aspettare (troppe richieste, quota del giorno, manutenzione).
   - `data class Rejected(val code: String, val message: String? = null) : SyncFailure()` — Il relay ha rifiutato (accesso scaduto, app scollegata, spazio pieno): riprovare non basta. [code] e' il suo codice.
+  - `companion object`
+    - `const val QuotaExceeded: String` — F10.9 · E-145 · Il codice di [Rejected] per lo spazio dell'app pieno (`507 quota_exceeded` dell'Account Pampa): non e' «offline» e riprovare non basta; lo stato dice «spazio pieno» ([SyncPhrases.quotaFull]).
+    - `const val Detached: String` — F10.9 · E-147 · Il codice di [Rejected] quando il registro e' staccato dall'account ([FluidSync.detach]).
 - `class SyncRelayException(val failure: SyncFailure, cause: Throwable? = null) :` — Il relay non ha risposto come doveva.
 - `interface SyncRelay` — L'adattatore verso una destinazione: il **relay cifrato dell'Account Pampa** (F10.3, rotte `/v1/sync/…` di `api.md` § 4.10) e, un giorno, una cartella dell'utente (Drive, WebDAV, un NAS), che oggi non servono.
   - `suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult` — Le righe di [space] cambiate dopo [since] (0 = tutte). [limit] è la dimensione richiesta per pagina. Il cursore [since] è esclusivo, quindi una pagina contiene per intero le righe con lo stesso [SyncRemoteRow.seq].
@@ -165,6 +177,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val text: String?` — Il testo, se il valore e' un testo.
 - `class SyncConflict(val space: SyncSpaceId, val recordId: String, val field: String, val versions: List<SyncVersion>)` — Un campo che aspetta una scelta: le [versions] in ordine (prima quella attuale, poi le altre dalla piu' nuova). Le [revisions] vanno ripassate a [SyncSpace.resolve] come «quelle che ho visto»: se nel frattempo e' arrivata una revisione nuova, la scelta non vale e torna il confronto aggiornato.
   - `val revisions: List<String> get()`
+- `data class SyncRestored(val recordId: String, val reborn: Boolean, val changed: Boolean, val needsSync: Boolean = false)` — F10.9 · Q-37 · Com'e' andato [SyncSpace.restore]: dove sta adesso l'elemento ([recordId]), se e' rinato con un identificativo nuovo ([reborn]: quello chiesto aveva la lapide o non c'era), se e' cambiato qualcosa ([changed]) e se bisogna prima sincronizzare lo spazio ([needsSync], R-05: non ha mai finito una lettura dal relay, e niente e' scritto).
 - `sealed class SyncResolution` — Come e' andata una scelta ([SyncSpace.resolve]).
   - `data class Resolved(val copies: List<String>) : SyncResolution()` — Fatto. [copies] sono gli elementi nuovi nati da «tieni tutte e due» (vuota se se n'e' tenuta una sola).
   - `data class Stale(val current: SyncConflict?) : SyncResolution()` — Nel frattempo e' cambiato qualcosa: [current] e' il confronto di adesso (null se il conflitto non c'e' piu').
@@ -177,6 +190,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun load()` — Legge il registro dal disco, se non l'ha gia' fatto. Le altre chiamate lo fanno da sole.
   - `suspend fun document(recordId: String): SyncDocument?` — Il documento di [recordId] com'e' adesso (anche una pietra tombale), o null.
   - `suspend fun edit(recordId: String, block: SyncEditor.() -> Unit): Boolean` — Scrive in [recordId] le modifiche di [block]. Risponde falso se non c'era niente da scrivere o se l'elemento e' stato cancellato (la cancellazione e' definitiva). Un elemento che non c'e' nasce.
+  - `suspend fun restore(recordId: String, onlyIfMissing: Boolean = true, block: SyncEditor.() -> Unit): SyncRestored` — F10.9 · Q-37 · Rimette un elemento del backup che **ora manca** (il ripristino con la sincronizzazione accesa), come una modifica nuova che arriva agli altri dispositivi: - [recordId] con la lapide, o che il registro non conosce (gia' compattato): l'elemento **rinasce** con un identificativo nuovo e il contenuto di [block] ([SyncRestored.reborn]).
   - `suspend fun create(block: SyncEditor.() -> Unit): String` — Crea un elemento nuovo con un identificativo casuale e ci scrive [block]. Risponde l'identificativo.
   - `suspend fun delete(recordId: String): Boolean` — Cancella [recordId]. Definitivo: vince su ogni modifica arrivata insieme da un altro dispositivo.
   - `suspend fun resolve(recordId: String, field: String, keep: List<String>, seen: Collection<String>): SyncResolution` — Sceglie in un conflitto. [keep] sono le revisioni da tenere: una sola («tieni questa»), oppure piu' d'una («tieni tutte e due»: la prima resta nell'elemento, ogni altra diventa un elemento nuovo, copia di questo con quella versione, come «Mantieni entrambi» di File).
@@ -207,6 +221,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun removeJournal(space: String, recordId: String, throughSeq: Long): Int` — Toglie le voci di [recordId] fino a [throughSeq] compreso; risponde quante ne ha tolte.
   - `fun meta(space: String, key: String): ByteArray?`
   - `fun putMeta(space: String, key: String, value: ByteArray?)` — Scrive (o, con null, toglie) un dato dell'engine per [space].
+  - `fun allSpaces(): List<String>` — F10.9 · E-147 · Tutti gli spazi che hanno qualcosa: elementi, voci **o solo dati dell'engine** (un cursore). Lo spazio riservato `""` non c'e'. Di serie [spaces]; i depositi di serie contano anche i dati dell'engine, cosi' staccare il registro non lascia il cursore di un altro account in uno spazio senza elementi.
+  - `fun clearRecords(space: String)` — F10.9 · E-147 · Toglie tutti gli elementi e tutte le voci di [space]. I dati dell'engine li toglie chi chiama.
+  - `fun clearJournal(space: String)` — F10.9 · E-147 · Toglie tutte le voci di [space], lasciando gli elementi.
 - `class InMemorySyncStore : SyncStore` — Il registro in memoria: per le prove, le scene e i dispositivi finti. Le transazioni lavorano su una copia e la tengono solo se finiscono, come un database. Lo stesso oggetto passato a due `FluidSync` uno dopo l'altro fa da «disco» fra due avvii del processo.
 
 ## `engine-sync/sync/testing/FakeSyncRelay.kt`

@@ -102,6 +102,24 @@ interface SyncStoreTransaction {
 
   /** Scrive (o, con null, toglie) un dato dell'engine per [space]. */
   fun putMeta(space: String, key: String, value: ByteArray?)
+
+  /**
+   * F10.9 · E-147 · Tutti gli spazi che hanno qualcosa: elementi, voci **o solo dati dell'engine** (un cursore). Lo spazio
+   * riservato `""` non c'e'. Di serie [spaces]; i depositi di serie contano anche i dati dell'engine, cosi' staccare il
+   * registro non lascia il cursore di un altro account in uno spazio senza elementi.
+   */
+  fun allSpaces(): List<String> = spaces()
+
+  /** F10.9 · E-147 · Toglie tutti gli elementi e tutte le voci di [space]. I dati dell'engine li toglie chi chiama. */
+  fun clearRecords(space: String) {
+    for (rec in records(space)) removeRecord(space, rec.recordId)
+    for (id in journal(space).mapTo(LinkedHashSet()) { it.recordId }) removeJournal(space, id, Long.MAX_VALUE)
+  }
+
+  /** F10.9 · E-147 · Toglie tutte le voci di [space], lasciando gli elementi. */
+  fun clearJournal(space: String) {
+    for (id in journal(space).mapTo(LinkedHashSet()) { it.recordId }) removeJournal(space, id, Long.MAX_VALUE)
+  }
 }
 
 /**
@@ -175,6 +193,18 @@ class InMemorySyncStore : SyncStore {
 
     override fun putMeta(space: String, key: String, value: ByteArray?) {
       if (value == null) d.meta[space]?.remove(key) else d.meta.getOrPut(space) { HashMap() }[key] = value.copyOf()
+    }
+
+    override fun allSpaces(): List<String> =
+      (spaces() + d.meta.filterValues { it.isNotEmpty() }.keys).filter { it.isNotEmpty() }.distinct().sorted()
+
+    override fun clearRecords(space: String) {
+      d.records.remove(space)
+      d.journal.remove(space)
+    }
+
+    override fun clearJournal(space: String) {
+      d.journal.remove(space)
     }
   }
 }

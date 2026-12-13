@@ -103,9 +103,10 @@ $EngineModules = [ordered]@{
   "engine-ime-link"   = @()
   "engine-notify"     = @("engine-foundation")
   "engine-account"    = @("engine-foundation", "engine-storage")
-  "engine-account-host" = @("engine-foundation", "engine-storage", "engine-account", "engine-auth", "engine-vault", "engine-sync")
+  "engine-account-host" = @("engine-foundation", "engine-storage", "engine-account", "engine-auth", "engine-vault", "engine-sync", "engine-account-sync")
   "engine-account-ui" = @("engine-foundation", "engine-ui", "engine-storage", "engine-account")
-  "engine-account-testing" = @("engine-foundation", "engine-storage", "engine-account")
+  "engine-account-testing" = @("engine-foundation", "engine-storage", "engine-account", "engine-sync", "engine-account-sync")
+  "engine-account-sync" = @("engine-foundation", "engine-storage", "engine-account", "engine-sync")
   "engine-people"     = @("engine-foundation", "engine-storage", "engine-account", "engine-sync")
   "engine-push-fcm"   = @("engine-foundation")
   "engine-transfer"   = @("engine-foundation", "engine-net")
@@ -175,6 +176,9 @@ $EngineModules = [ordered]@{
 # di Pampa Store (ServiceLoader), e l'icona segue la famiglia comune se l'app ha gli activity-alias col meta-data
 # dev.pampa.account.ICON_SET. engine-account-host porta anche engine-sync (i luoghi fra i dispositivi).
 # Store: -Modules ...,engine-account-ui.
+# engine-account-sync (F10.9) e' l'account per i dati di un'app: il relay e il sigillo di sync.data per engine-sync, il
+# backup dell'app e il legame fra il registro e l'account (porta engine-account ed engine-sync; fa la rete verso il server
+# dell'account col token dello Store). Pampa Archive: -Modules ...,engine-account-sync. Lo usa anche engine-account-host.
 # engine-account-testing (M-47: il motore finto della Chat, la scena e il corredo del contratto) e' solo per le prove:
 # Pampa Mail lo include (-Modules ...,engine-account-testing) e lo prende con testImplementation, mai in un APK.
 # engine-people (F10.6: le persone, la crittografia di Codex, la casella, gli spazi; porta Bouncy Castle ed engine-sync) lo
@@ -185,7 +189,7 @@ $EngineModules = [ordered]@{
 # (-Modules ...,engine-transfer); la pagina "Trasferimenti" e la pillola stanno gia' in engine-ui.
 # engine-files (F8.18: lo sfoglia-file, sopra engine-viewer) idem: lo chiede un'app che fa sfogliare o scegliere file
 # (-Modules ...,engine-files). Nessun permesso: le cartelle arrivano dal selettore di sistema.
-$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-ai-live", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
+$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-ai-live", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-sync", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
 # engine-ai-memory (F9.3: la memoria di PampAI, cifrata con engine-vault, la pertinenza con engine-search, l'estrattore
 # dopo i turni, la revoca, i ricordi delle altre app, la memoria di prima di Room v7) idem: lo chiede solo PampAI
 # (-Modules ...,engine-ai-memory). Le altre app propongono i ricordi col formato di engine-ai (ai.memory) e non lo
@@ -470,7 +474,8 @@ $notes = @(
   @("engine-account", "l'Account Pampa visto da un'app, attraverso Pampa Store e mai la rete (opt-in)"),
   @("engine-account-host", "il motore dell'account dentro Pampa Store: custodia delle chiavi, sessione (opt-in, solo lo Store)"),
   @("engine-account-ui", "la riga Account Pampa, l'avatar e i componenti delle persone (opt-in)"),
-  @("engine-account-testing", "il motore finto della Chat e il corredo del contratto, solo per le prove di Pampa Mail (opt-in, testImplementation)"),
+  @("engine-account-sync", "l'Account Pampa per i dati di un'app: relay e sigillo di sync.data, backup e ripristino, il registro che segue l'account (opt-in; fa la rete col token dello Store)"),
+  @("engine-account-testing", "lo Store finto (della Chat e per le app senza Chat), il server finto di sync e backup, il corredo del contratto, solo per le prove (opt-in, testImplementation)"),
   @("engine-people", "le persone: crittografia di Codex, persona, casella, coda in uscita, spazi (opt-in, Store e Pampa Mail)"),
   @("engine-push-fcm", "il campanello di FCM, spento fino all'accesso (opt-in, solo lo Store)"),
   @("engine-transfer", "centro trasferimenti: coda persistita, pausa e ripresa con Range, WorkManager e dataSync (opt-in)"),

@@ -244,6 +244,8 @@ DIR_FAMILY = {
     "account": "account",
     "account/host": "account-host",
     "account/ui": "account-ui",
+    # l'account per i dati di un'app: sync.data, backup, legame col registro (F10.9)
+    "account/sync": "account-sync",
     # le persone e il campanello di FCM dello Store (F10.6)
     "people": "people",
     "push": "push-fcm",
@@ -342,6 +344,7 @@ FAMILY_TITLES = {
     "account": "engine-account",
     "account-host": "engine-account-host",
     "account-ui": "engine-account-ui",
+    "account-sync": "engine-account-sync",
     "people": "engine-people",
     "push-fcm": "engine-push-fcm",
     "transfer": "engine-transfer",

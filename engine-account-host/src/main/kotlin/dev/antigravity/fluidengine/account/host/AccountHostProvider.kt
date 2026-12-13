@@ -150,7 +150,9 @@ class AccountProtocolHandler(
     val audience = (request?.get("audience") as? JsonPrimitive)?.content ?: return fail("not_allowed")
     val scopes = (request["scopes"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
     val before = signedInAccount()
-    return when (val t = session.appToken(caller, audience, scopes)) {
+    // F10.9 · R-08 · Il token che il server ha rifiutato all'app: se e' quello in cache, se ne chiede uno nuovo.
+    val rejected = (request[AccountProtocol.KEY_REJECTED_TOKEN] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return when (val t = session.appToken(caller, audience, scopes, rejected)) {
       is TokenOutcome.Ok -> buildJsonObject {
         put("ok", true)
         put("token", t.token)

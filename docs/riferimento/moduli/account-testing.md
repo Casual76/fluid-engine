@@ -33,6 +33,8 @@ JUnit. I `testFixtures` di Gradle per una libreria Android chiederebbero a Mail 
 | ho bisogno di… | uso |
 |---|---|
 | uno Store finto per le prove di Mail | `FakeChatStore()`, con `PampaAccountClient({ store.host }, store)` e `PampaChats(client, store.streams)` |
+| uno Store finto per un'app **senza Chat** (F10.9, E-149): stato, token, chiavi, backup, uscita da remoto, avvisi | `FakeAccountStore()`, con `PampaAccountClient({ store.host }, store, elapsed = { store.elapsed })` (sotto) |
+| il server finto di `/v1/sync` e `/v1/backups` | `FakePampaServer(store)`, coi token di `FakeAccountStore.claims` (per il relay e il backup di [account-sync](account-sync.md)) |
 | tutto già collegato (facciata, controlli di forma, avvisi) | `FakeChatHarness()`: `chats`, `scene`, `clock`, `mail()` |
 | far passare il tempo (8 secondi, 24 ore, 30 giorni) | `FakeChatClock.advance…`, o `scene.advance(ms)` |
 | un guasto in un punto preciso di una chiamata | `scene.fault(ChatWire.SEND, FaultPoint.AFTER_EXIT, FaultAction.LoseReply)` |
@@ -42,6 +44,44 @@ JUnit. I `testFixtures` di Gradle per una libreria Android chiederebbero a Mail 
 | un esempio condiviso | `ChatExamples.method("chat.pull")`, `ChatExamples.items("message")` |
 | far girare il corredo su un altro Store | estendere `ChatBaseContract` (e le altre) e dare un `ChatContractHarness` |
 | vedere come si usa la facciata in Mail | `ProvaMail`: ordini prima di tutto, archivio aperto solo dopo un saluto vivo, ritiro in una transazione |
+
+## Lo Store finto per le app senza Chat (F10.9, E-149)
+
+`FakeAccountStore` parla il contratto di base del provider (`negotiate`, `state`, `appearance`, `token`, `appKey`,
+`backup.available`) senza rete e senza Android; i metodi della Chat rispondono `unknown_method` (per quelli c'e'
+`FakeChatStore`).
+
+```kotlin
+val store = FakeAccountStore(device = "telefono")              // appPackage di serie dev.pampa.archive
+val client = PampaAccountClient({ store.host }, store, elapsed = { store.elapsed })
+store.onNotice = { what -> runBlocking { client.onChanged(what) } }
+val server = FakePampaServer(store)
+store.signIn("acc-A")
+```
+
+- **stato**: `signIn(account, nome)`, `signOut()` (le copie restano), `remoteExit()` (`remoteExitAt` e l'avviso `wiped`:
+  il cliente chiama i lavori di `onWiped`), `installed` falso per lo Store tolto;
+- **token**: per il pubblico `sync` con gli ambiti di `allowed` (di serie `sync.data` e `sync.backup`), che scadono dopo
+  `expiresInSeconds` sull'orologio `elapsed`. **Come lo Store vero li tiene in cache** e ridà lo stesso finche' manca piu'
+  di un minuto alla scadenza; ne conia uno nuovo solo se la richiesta porta l'impronta del token in cache
+  (`AccountProtocol.KEY_REJECTED_TOKEN`, R-08). `claims(token)` dice di chi e' un token ancora buono (e da quale
+  telefono), `revoke(token)` lo fa rifiutare dal server ma lo lascia nella cache dello Store, `signOut()` li revoca tutti;
+  `lastToken` e `tokenRequests` per le prove; i guasti `offline`, `disconnected`, `unavailable` e `omitAccountId` (le
+  prossime risposte senza `accountId`, come lo Store quando l'account cambia mentre risponde, R-06);
+- **chiavi**: `app` e `backup`, una per epoca, **uguali su tutti i finti con lo stesso seme** (due telefoni dello stesso
+  account si capiscono, i token no: portano il nome del telefono); `rotate(account)` apre un'epoca nuova; `e2e` falso e'
+  `no_e2e`, `locked` le chiavi chiuse;
+- **backup**: `backups` e' l'elenco di `backup.available`;
+- **avvisi**: `notify(what)` e `notifySyncData()` (FW-11) chiamano `onNotice`.
+
+Il server finto (`FakePampaServer`, qui da F10.9 R-15: non entra nell'AAR delle app) segue le rotte `sync` e `backups`
+del contratto v1: righe per account, app e raccolta, `baseVersion`, la lapide definitiva, l'idempotenza (lo stesso corpo
+ha la stessa risposta, un altro `409 op_reused`), 40 modifiche per invio, il tetto dello spazio in **byte sigillati**
+(`507 quota_exceeded`), le lapidi che scadono dopo 90 giorni (`purge`) e il cursore troppo vecchio (`cursorExpired`, con
+la rilettura `rescan=1`), il numero successivo dei backup (`409 conflict` con `reason: "backup_order"`, come
+`src/routes/backups.ts`), i limiti al giorno dei backup e al minuto per telefono (`429` con `retryAfter`), gli ultimi tre.
+Gli errori hanno stato e frase di `errors.json`: `FakePampaServer.ERRORS`, confrontato col file da una prova. I guasti:
+`offline`, `failNext(codice)`, `onBackupUpload`.
 
 ## Come si usa
 

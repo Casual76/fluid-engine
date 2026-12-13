@@ -287,8 +287,9 @@ DIR_FAMILY = {
     # la ricerca: l'indice sul telefono e «Cerca in Pampa» (F8.22), e il modello del significato a parte
     "search": "search",
     "search/semantic": "search-semantic",
-    # la modifica delle immagini: l'editor, la ricetta, il calcolo e il salvataggio (F8.15)
+    # la modifica delle immagini: l'editor, la ricetta, il calcolo, il salvataggio e la selezione (F8.15, R38 · P-34)
     "editor": "editor",
+    "editor/select": "editor-select",
     # lo scanner di documenti (F8.17) e il suo nucleo senza fotocamera (engine-scan-core, F8.17d, stesso pacchetto);
     # «Leggi testo» (viewer/ocr) va con engine-viewer
     "scan": "scan",
@@ -342,6 +343,7 @@ FAMILY_TITLES = {
     "media": "engine-media",
     "ink": "engine-ink",
     "editor": "engine-editor",
+    "editor-select": "engine-editor-select",
     "notify": "engine-notify",
     "account": "engine-account",
     "account-host": "engine-account-host",

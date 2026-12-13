@@ -115,6 +115,10 @@ include ':engine-ai-local'
 // ruota e i valori, Auto, annulla e ripristina, l'originale sempre recuperabile), il calcolo fuori dal thread principale e
 // il salvataggio a pezzi a piena risoluzione. Opt-in; il confronto a tendina fra due immagini sta in engine-ui.
 include ':engine-editor'
+// R38 · P-34 · Selezione automatica dei bordi nell'editor (MagicTouch con MediaPipe Tasks Vision, Apache-2.0):
+// FluidMagicTouchSelector sopra FluidSubjectSelector, descrittore del modello (il .task lo scarica l'app, zero codice
+// di rete qui). Opt-in e a parte perche' porta libmediapipe_tasks_jni.so (16,0 MB in arm64-v8a, allineata a 16 kB).
+include ':engine-editor-select'
 // F8.17 · Lo scanner di documenti (engine-scan: la fotocamera di vetro, i bordi, i filtri, la fila delle pagine, il PDF) e il
 // testo nelle immagini (engine-viewer-ocr: «Leggi testo» nei visori di foto e PDF). Opt-in tutti e due.
 include ':engine-scan'

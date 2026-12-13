@@ -1,0 +1,57 @@
+// R38 · P-34 (`engine-editor-select`) · Selezione automatica dei bordi nell'editor delle foto sul dispositivo con
+// **MagicTouch** (MediaPipe Interactive Segmenter v2, Apache-2.0): `FluidMagicTouchSelector` sopra
+// `FluidSubjectSelector` (`prepare` accodabile e annullabile, `select` con tocchi positivi e negativi), il descrittore
+// leggibile del modello (`FluidSubjectSelectModels.MagicTouch`: URL Hugging Face a revisione fissata, SHA-256,
+// 30.525.312 byte, Apache-2.0) e i crediti (`FluidEditorSelectLicenses`).
+//
+// Opt-in e a parte da `engine-editor` perche' porta `libmediapipe_tasks_jni.so` (~16,0 MB in arm64-v8a, ~19,8 MB in
+// x86_64, allineata a 16 kB): chi non lo include ha comunque «Seleziona» col solo pennello.
+// **ZERO codice di rete** e **nessun permesso**: il file `.task` lo scarica l'app/galleria dal proprio catalogo.
+//
+//   implementation project(':engine-editor-select')
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.editor.select'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+    }
+  }
+}
+
+dependencies {
+  api project(':engine-editor')
+  // MediaPipe Tasks Vision (Apache-2.0): InteractiveSegmenter v2 (MagicTouch).
+  // Esclude `com.google.android.datatransport` (telemetria Clearcut/CCT di tasks-core, non usata da
+  // InteractiveSegmenter e portatrice di permessi/codice di rete): zero rete e zero permesso INTERNET.
+  implementation("com.google.mediapipe:tasks-vision:${engine.mediapipeVision}") {
+    exclude group: 'com.google.android.datatransport'
+  }
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+}

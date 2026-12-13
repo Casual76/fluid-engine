@@ -121,6 +121,8 @@ $EngineModules = [ordered]@{
   "engine-search"     = @("engine-foundation", "engine-ui", "engine-vault", "engine-ai", "engine-ai-bridge")
   "engine-search-semantic" = @("engine-foundation", "engine-ui", "engine-vault", "engine-ai", "engine-ai-bridge", "engine-search")
   "engine-editor"     = @("engine-foundation", "engine-ui")
+  # R38 - P-34: selezione automatica dei bordi con MagicTouch (MediaPipe Tasks Vision, Apache-2.0, zero rete).
+  "engine-editor-select" = @("engine-foundation", "engine-ui", "engine-editor")
   "engine-scan-core"  = @()
   "engine-scan"       = @("engine-foundation", "engine-ui", "engine-scan-core")
   "engine-diagnostics" = @("engine-foundation", "engine-ui")
@@ -189,7 +191,7 @@ $EngineModules = [ordered]@{
 # (-Modules ...,engine-transfer); la pagina "Trasferimenti" e la pillola stanno gia' in engine-ui.
 # engine-files (F8.18: lo sfoglia-file, sopra engine-viewer) idem: lo chiede un'app che fa sfogliare o scegliere file
 # (-Modules ...,engine-files). Nessun permesso: le cartelle arrivano dal selettore di sistema.
-$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-ai-live", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-sync", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
+$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-ai-live", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-sync", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-editor-select", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
 # engine-ai-memory (F9.3: la memoria di PampAI, cifrata con engine-vault, la pertinenza con engine-search, l'estrattore
 # dopo i turni, la revoca, i ricordi delle altre app, la memoria di prima di Room v7) idem: lo chiede solo PampAI
 # (-Modules ...,engine-ai-memory). Le altre app propongono i ricordi col formato di engine-ai (ai.memory) e non lo
@@ -219,6 +221,10 @@ $OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-
 # engine-editor (F8.15: l'editor delle foto come Foto di iOS 26, ritaglia e regola, lo strumento "Modifica" del
 # visore; nessuna libreria nuova, nessun permesso) idem: -Modules ...,engine-editor. Il confronto a tendina
 # (FluidBeforeAfter) sta gia' in engine-ui.
+# engine-editor-select (R38 - P-34: la selezione automatica dei bordi con MagicTouch / MediaPipe Tasks Vision,
+# Apache-2.0; porta libmediapipe_tasks_jni.so, ~16,0 MB in arm64-v8a e ~19,8 MB in x86_64, allineata a 16 kB; il file
+# del modello 30,5 MB lo scarica l'app al primo uso, zero codice di rete e nessun permesso nel modulo) si chiede a
+# parte: -Modules ...,engine-editor-select. Crediti: FluidEditorSelectLicenses in fluidLicensesSection.
 # engine-scan (F8.17: lo scanner di documenti, con CameraX; i bordi, i filtri e il PDF sono dell'engine) idem:
 # -Modules ...,engine-scan. Il permesso CAMERA non lo dichiara il modulo: lo scrive l'app nel suo manifest se usa la
 # fotocamera vera (moduli/scan.md della skill). engine-viewer-ocr ("Leggi testo", Tesseract) e' una famiglia dei
@@ -489,7 +495,8 @@ $notes = @(
   @("engine-health", "salute con Health Connect: permessi per misura, fonti, unione senza doppioni, copia cifrata, anelli e card (opt-in)"),
   @("engine-search", "ricerca: indice sul telefono (FTS4, errori di battitura, pezzi evidenziati, cassaforte), Cerca in Pampa col ponte (opt-in)"),
   @("engine-search-semantic", "ricerca per significato: EmbeddingGemma 2 con LiteRT-LM, il modello lo porta l'app (opt-in; peso: 22 MB nativi arm64)"),
-  @("engine-editor", "modifica delle foto: ritaglio, raddrizza, regolazioni con la ruota, Auto, originale sempre recuperabile (opt-in)"),
+  @("engine-editor", "modifica delle foto: ritaglio, raddrizza, regolazioni con la ruota, Auto, selezione manuale, originale sempre recuperabile (opt-in)"),
+  @("engine-editor-select", "selezione automatica dei bordi nell'editor: MagicTouch con MediaPipe Tasks Vision (Apache-2.0), il modello (30,5 MB) lo scarica l'app, zero rete (opt-in; peso: 16 MB nativi arm64)"),
   @("engine-scan", "scanner di documenti: fotocamera di vetro, bordi dal vivo, filtri, fila delle pagine, PDF per URI (opt-in)"),
   @("engine-diagnostics", "diagnostica dal campo: crash, blocchi, chiusure di sistema, scatti per pagina, col consenso; tracce solo in debug (opt-in)"),
   @("engine-feedback", "Segnala un problema: screenshot, ZIP per WhatsApp, issue su GitHub; arresti e registro con engine-diagnostics, screenshot segnato con engine-ink, entrambi facoltativi (opt-in)"),

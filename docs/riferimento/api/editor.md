@@ -18,6 +18,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val Redo`
   - `const val ModeAdjust`
   - `const val ModeCrop`
+  - `const val ModeSelect`
+  - `const val SelectBrushAdd`
+  - `const val SelectBrushSubtract`
+  - `const val SelectTapAdd`
+  - `const val SelectTapSubtract`
+  - `const val SelectInvert`
+  - `const val SelectClear`
+  - `const val SelectBrushSize`
+  - `const val SelectStatus`
   - `const val Rotate`
   - `const val Flip`
   - `const val Aspect`
@@ -141,7 +150,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-editor/editor/FluidImageEditor.kt`
 
-- `@Composable fun FluidImageEditor(state: FluidImageEditorState, onCancel: () -> Unit, onDone: (FluidImageEdit) -> Unit, modifier: Modifier = Modifier, strings: FluidImageEditorStrings = FluidImageEditorStrings.of(fluidLanguage()), aspects: List<FluidCropAspect> = FluidCropAspect.Presets, onMarkup: (() -> Unit)? = null)` — L'**editor delle foto**, come «Modifica» di Foto in iOS 26 (idea `ritaglia-e-regola`, F8.15): una pagina intera con - in alto «Annulla» e «Fine»; sotto, annulla e ripristina (o, in «Ritaglia», specchio e rotazione di 90°), il titolo della scheda, le proporzioni, «Annota» se l'app la offre ([onMarkup]) e «•••» (Ripristina originale, il confronto a tendina);
+- `@Composable fun FluidImageEditor(state: FluidImageEditorState, onCancel: () -> Unit, onDone: (FluidImageEdit) -> Unit, modifier: Modifier = Modifier, strings: FluidImageEditorStrings = FluidImageEditorStrings.of(fluidLanguage()), aspects: List<FluidCropAspect> = FluidCropAspect.Presets, onMarkup: (() -> Unit)? = null, subjectSelector: FluidSubjectSelector? = null)` — L'**editor delle foto**, come «Modifica» di Foto in iOS 26 (idea `ritaglia-e-regola`, F8.15): una pagina intera con - in alto «Annulla» e «Fine»; sotto, annulla e ripristina (o, in «Ritaglia», specchio e rotazione di 90°), il titolo della scheda, le proporzioni, «Annota» se l'app la offre ([onMarkup]) e «•••» (Ripristina originale, il confronto a tendina);
+- `@Composable fun FluidImageEditor(state: FluidImageEditorState, onCancel: () -> Unit, onDone: (FluidImageEdit) -> Unit, modifier: Modifier = Modifier, strings: FluidImageEditorStrings = FluidImageEditorStrings.of(fluidLanguage()), aspects: List<FluidCropAspect> = FluidCropAspect.Presets, onMarkup: (() -> Unit)? = null)` — **DEPRECATO: Usa la firma con subjectSelector facoltativo.**
 
 ## `engine-editor/editor/FluidImageEditorDiagnostics.kt`
 
@@ -154,6 +164,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `val Adjust` — «Regola»: la ruota delle regolazioni e il righello.
     - `val Crop` — «Ritaglia»: la cornice, le proporzioni, la rotazione e il raddrizzamento.
+    - `val Select` — «Seleziona»: pennello, selezione automatica dei bordi (se disponibile), inverti e cancella.
 - `class FluidImageEditorState internal constructor(val source: FluidEditorSource, val initial: FluidImageEdit, restored: FluidImageEdit, private val appContext: Context, val cropOnly: Boolean)` — Lo stato dell'editor: la ricetta di adesso ([edit]), la cronologia per annulla e ripristina, la scheda, la regolazione scelta, il confronto. Si crea con [rememberFluidImageEditorState]; l'app lo tiene per tutta la modifica (sopravvive alla rotazione dello schermo: la ricetta, la scheda e la regolazione si salvano, la cronologia no).
   - `var edit: FluidImageEdit by mutableStateOf(restored)` — La ricetta di adesso, anche a meta' di un gesto. Letta nel disegno, non ricompone l'editor a ogni fotogramma.
   - `var mode: FluidEditorMode` — La scheda di adesso. In uno stato di solo ritaglio resta [FluidEditorMode.Crop].
@@ -183,6 +194,25 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun render(maxSide: Int = 2048): Bitmap` — La foto modificata in memoria, col lato lungo al piu' [maxSide], per un'anteprima veloce (il passaggio al disegno di `engine-ink` usa invece un file PNG nella cache: [export]). Fuori dal thread principale; la bitmap e' di chi chiama.
   - `suspend fun export(target: File, format: FluidImageExport.Format = FluidImageExport.Format.jpeg(), keepLocation: Boolean = FluidImageExport.KeepLocationByDefault): FluidImageExport.Result` — Salva la foto modificata a piena risoluzione in [target] (un file nuovo: l'originale non si tocca). La posizione GPS dello scatto di serie resta, come Foto di iOS, e `keepLocation = false` la toglie (R3); un salvataggio che non riesce lancia `IOException`.
   - `suspend fun export(target: Uri, format: FluidImageExport.Format = FluidImageExport.Format.jpeg(), keepLocation: Boolean = FluidImageExport.KeepLocationByDefault): FluidImageExport.Result` — Lo stesso in un indirizzo aperto in scrittura (MediaStore, «Salva come»).
+  - `var selectionTool: FluidSelectionTool by mutableStateOf(FluidSelectionTool.BrushAdd)` — Lo strumento attivo dentro «Seleziona» (pennello aggiungi/togli o tocca/escludi oggetto).
+  - `var brushSize: Float by mutableFloatStateOf(EditorSelectionLayer.DefaultBrushFraction)` — Raggio del pennello come frazione del lato corto della foto (`0.015..0.20`, di serie `0.06`).
+  - `var isSelectingSubject: Boolean by mutableStateOf(false)` — Vero mentre `prepare` o `select` di [FluidSubjectSelector] sono in esecuzione.
+  - `var subjectLimitReached: Boolean by mutableStateOf(false)` — Vero se è stato raggiunto il tetto massimo di tocchi (`20`) per la selezione automatica.
+  - `var selectorUnavailableReason: FluidSubjectSelectorException.Reason? by mutableStateOf(null)` — Motivo dell'indisponibilità del selettore automatico (null se disponibile o non ancora provato).
+  - `val selectionMask: FluidSelectionMask?` — Maschera di selezione corrente nelle coordinate della foto mostrata, o `null` se vuota.
+  - `val hasSelection: Boolean` — Vero se almeno un pixel è selezionato.
+  - `val selectionOrigin: String` — Origine della maschera corrente (`brush`, `auto` o `mixed` — convenzione P-32 § 3).
+  - `val subjectPoints: List<FluidSubjectPoint>` — Tocchi positivi e negativi inviati al selettore automatico nella sessione corrente.
+  - `val canUndoSelection: Boolean` — Vero se esiste almeno un passo di selezione da annullare.
+  - `val canRedoSelection: Boolean` — Vero se esiste almeno un passo di selezione da ripristinare.
+  - `fun paintSelectionStroke(points: List<Pair<Float, Float>>, add: Boolean = selectionTool != FluidSelectionTool.BrushSubtra…, radiusFraction: Float = brushSize)` — Applica un tratto manuale col pennello (punti normalizzati `0..1` sulla foto mostrata) come singolo passo annullabile.
+  - `fun invertSelection()` — Inverte la maschera di selezione (passo annullabile).
+  - `fun clearSelection()` — Svuota la selezione e i tocchi automatici (passo annullabile).
+  - `fun undoSelection()` — Annulla l'ultimo passo dello strumento «Seleziona».
+  - `fun redoSelection()` — Ripristina l'ultimo passo annullato dello strumento «Seleziona».
+  - `suspend fun tapSubject(point: FluidSubjectPoint, selector: FluidSubjectSelector)` — Aggiunge un tocco positivo o negativo ([point], coordinate normalizzate `0..1` sulla foto mostrata) usando [selector]. Prepara l'immagine una volta sola per geometria, rispetta il limite massimo di tocchi (`selector.maxPoints`) e, se [selector] non è disponibile (modello mancante/rovinato/poca memoria), ripiega sul pennello registrando [selectorUnavailableReason].
+  - `suspend fun exportMask(target: File, maxPixels: Long = FluidImageExport.defaultMaxPixels(appContext)): FluidImageExport.Result` — Esporta la maschera di selezione corrente come PNG a 8 bit in scala di grigi (bianco ≥ 128 = selezionato) nelle coordinate e nell'orientamento della foto mostrata (EXIF e geometria applicati).
+  - `suspend fun exportMask(target: Uri, maxPixels: Long = FluidImageExport.defaultMaxPixels(appContext)): FluidImageExport.Result` — Lo stesso in un indirizzo aperto in scrittura ([target]).
 - `@Composable fun rememberFluidImageEditorState(source: FluidEditorSource, initial: FluidImageEdit = FluidImageEdit.Original, previewMaxSide: Int = 0): FluidImageEditorState` — Lo stato di un editor per la foto [source], aperto con la ricetta [initial] (di serie la foto com'e'; una ricetta salvata riapre la modifica). L'anteprima si carica fuori dal thread principale, col lato lungo grande quanto lo schermo (al piu' [previewMaxSide]).
 - `@Composable fun rememberFluidImageEditorState(source: FluidEditorSource, initial: FluidImageEdit = FluidImageEdit.Original, resume: FluidImageEdit? = null, previewMaxSide: Int = 0): FluidImageEditorState` — Lo stato di un editor per la foto [source] che **riparte da una ricetta** (R37, E-109): [initial] resta quello che vuol dire per [FluidImageEditorState.hasChanges], «Ripristina originale» e «Annulla» (di serie la foto com'e'), mentre [resume] e' la ricetta della sessione di prima, quella che l'editor mostra all'apertura.
 - `@Composable fun rememberFluidImageCropperState(source: FluidEditorSource, initial: FluidImageEdit = FluidImageEdit.Original, previewMaxSide: Int = 0): FluidImageEditorState` — Stato da passare a [FluidImageEditor] per mostrare solo il ritaglio. La ricetta iniziale e quella restituita seguono lo stesso contratto dell'editor completo, compresa l'esportazione in un file separato con [FluidImageEditorState.export].
@@ -205,6 +235,52 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun export(context: Context, source: FluidEditorSource, edit: FluidImageEdit, target: File, format: Format = Format.jpeg(), maxPixels: Long = defaultMaxPixels(context), keepLocation: Boolean = KeepLocationByDefault): Result` — Salva la foto [source] modificata da [edit] nel file [target] (sovrascritto solo a salvataggio riuscito).
   - `suspend fun export(context: Context, source: FluidEditorSource, edit: FluidImageEdit, target: Uri, format: Format = Format.jpeg(), maxPixels: Long = defaultMaxPixels(context), keepLocation: Boolean = KeepLocationByDefault): Result` — Salva in un indirizzo dell'app ([target], aperto in scrittura: un file del MediaStore appena creato, un documento scelto con «Salva come»). Passa da un file nella cache, per poter scrivere i metadati.
   - `suspend fun render(context: Context, source: FluidEditorSource, edit: FluidImageEdit, maxSide: Int): Bitmap` — La foto modificata in memoria, col lato lungo al piu' [maxSide]: per passarla a un'altra fase senza un file (il disegno di `engine-ink`, un'anteprima di condivisione). La bitmap e' di chi chiama.
+  - `suspend fun exportMask(context: Context, source: FluidEditorSource, edit: FluidImageEdit, mask: FluidSelectionMask, target: File, maxPixels: Long = defaultMaxPixels(context)): Result` — Esporta la maschera [mask] come **PNG a 8 bit in scala di grigi** (bianco ≥ 128 = da cambiare, nero < 128 = invariato, tipo PNG 0 senza canale alfa) nelle dimensioni e nell'orientamento della foto mostrata (orientamento EXIF di [source] e geometria di [edit] già applicati). Scrittura atomica su [target].
+  - `suspend fun exportMask(context: Context, source: FluidEditorSource, edit: FluidImageEdit, mask: FluidSelectionMask, target: Uri, maxPixels: Long = defaultMaxPixels(context)): Result` — Lo stesso in un indirizzo aperto in scrittura ([target]).
+
+## `engine-editor/editor/FluidSubjectSelector.kt`
+
+- `class FluidSelectionTool private constructor(val id: String)` — Strumento attivo dentro la scheda «Seleziona» dell'editor (R38 · P-34). Non è un `enum` (regola 3.11).
+  - `val isBrush: Boolean get()` — Vero se lo strumento attivo è un pennello manuale ([BrushAdd] o [BrushSubtract]).
+  - `val isTap: Boolean get()` — Vero se lo strumento attivo è la selezione automatica a tocchi ([TapAdd] o [TapSubtract]).
+  - `companion object`
+    - `val BrushAdd: FluidSelectionTool` — Pennello che aggiunge alla selezione.
+    - `val BrushSubtract: FluidSelectionTool` — Pennello che toglie dalla selezione.
+    - `val TapAdd: FluidSelectionTool` — «Tocca un oggetto»: aggiunge un tocco positivo per [FluidSubjectSelector].
+    - `val TapSubtract: FluidSelectionTool` — «Escludi zona»: aggiunge un tocco negativo per [FluidSubjectSelector].
+- `object FluidSelectionOrigin` — Origine della maschera esportata (convenzione P-32 § 3: `brush`, `auto`, `mixed`).
+  - `const val Brush: String`
+  - `const val Auto: String`
+  - `const val Mixed: String`
+- `data class FluidSubjectPoint(val x: Float, val y: Float, val positive: Boolean = true)` — Un tocco normalizzato sulla foto mostrata (coordinate `0..1` su entrambi gli assi): [positive] = `true` aggiunge l'oggetto toccato, `false` toglie la zona dalla selezione.
+  - `fun clamped(): FluidSubjectPoint` — Coordinate riportate dentro `0..1`.
+- `class FluidSelectionMask private constructor(val width: Int, val height: Int, private val data: ByteArray)` — Maschera di selezione a 8 bit per pixel (0 = escluso, 255 = selezionato; soglia P-32 ≥ 128). Le coordinate sono sempre quelle della foto mostrata (orientamento EXIF già applicato).
+  - `fun alphaAt(x: Int, y: Int): Int` — Valore della maschera (`0..255`) nel pixel `(x, y)`.
+  - `fun isSelected(x: Int, y: Int): Boolean` — Vero se il pixel `(x, y)` è nella selezione (`alphaAt(x, y) >= Threshold`).
+  - `val selectedPixelCount: Int by lazy` — Numero di pixel selezionati (`>= Threshold`).
+  - `val isEmpty: Boolean get()` — Vero se nessun pixel è selezionato.
+  - `val isFull: Boolean get()` — Vero se tutti i pixel sono selezionati.
+  - `fun copyValues(): ByteArray` — Copia difensiva dei byte `0..255` riga per riga.
+  - `fun inverted(): FluidSelectionMask` — Maschera invertita (`255 - v` per ogni pixel).
+  - `fun resized(targetWidth: Int, targetHeight: Int): FluidSelectionMask` — Ridimensiona la maschera a [targetWidth] × [targetHeight] con interpolazione bilineare (preserva i valori pieni 0/255 e ammorbidisce i bordi in ingrandimento).
+  - `fun encodePng(): ByteArray` — Codifica la maschera come **PNG a 8 bit in scala di grigi** (tipo di colore 0, nessun canale alfa): bianco (`>= 128`) = zona selezionata/da cambiare, nero (`< 128`) = invariato (convenzione P-32 § 3 e Gemini).
+  - `fun toBitmap(): Bitmap` — Converte la maschera in una bitmap `ARGB_8888` opaca in scala di grigi (bianco = selezionato, nero = escluso).
+  - `companion object`
+    - `const val Threshold: Int` — Soglia P-32 § 3: un pixel ≥ 128 è selezionato (da cambiare), sotto 128 resta invariato.
+    - `fun empty(width: Int, height: Int): FluidSelectionMask` — Maschera vuota (tutti 0) di dimensione [width] × [height].
+    - `fun fromAlpha(width: Int, height: Int, values: ByteArray): FluidSelectionMask` — Costruisce una maschera dai byte `0..255` riga per riga (copia difensiva).
+    - `fun buildByRow(width: Int, height: Int, fillRow: (y: Int, row: ByteArray) -> Boolean): FluidSelectionMask` — Costruisce una maschera riempiendo riga per riga tramite un piccolo buffer temporaneo di riga (`width` byte), evitando di allocare un secondo buffer completo da `width * height` byte su foto ad alta risoluzione. Il buffer `row` passato a [fillRow] viene riutilizzato fra una riga e l'altra (non viene azzerato prima di ogni chiamata): se [fillRow] restituisce `true` deve scrivere tutti i `width` byte della riga (copiat…
+    - `fun decodePng(bytes: ByteArray): FluidSelectionMask` — Decodifica una maschera PNG (scala di grigi o con canale alfa: per tipi PNG 4 e 6 conta l'alfa).
+- `class FluidSubjectSelectorException(val reason: Reason, message: String, cause: Throwable? = null) : Exception(message, cause)` — Errore tipato del selettore automatico dei soggetti ([FluidSubjectSelector]).
+  - `class Reason private constructor(val id: String)` — Motivo dell'indisponibilità o del fallimento. Non è un `enum` (regola 3.11).
+    - `companion object`
+- `interface FluidSubjectSelector` — Contratto per la selezione automatica dei bordi sul dispositivo (R38 · P-34).
+  - `val maxPoints: Int get()` — Numero massimo di tocchi per una selezione (P-34: 20).
+  - `suspend fun prepare(image: Bitmap)` — Prepara il selettore sull'immagine dritta [image] (orientamento EXIF già applicato). Accodabile nel turno unico delle inferenze pesanti e **annullabile**: se la coroutine viene annullata, rilancia `CancellationException`.
+  - `suspend fun select(points: List<FluidSubjectPoint>): FluidSelectionMask` — Calcola la maschera per i tocchi [points] (positivi e negativi, coordinate normalizzate `0..1`). La maschera restituita ha le misure e l'orientamento dell'immagine passata a [prepare].
+  - `suspend fun release()` — Libera le risorse native o la cache della sessione corrente.
+  - `companion object`
+    - `const val MaxPoints: Int` — Limite P-34: al più 20 tocchi per selezione.
 
 ## `engine-editor/editor/icons/FluidIconsFilled.kt`
 

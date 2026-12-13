@@ -113,5 +113,5 @@ private fun EditToolBody(
     onDispose { if (tool.state === state) tool.state = null }
   }
   EditorScaffold(state, onCancel = {}, onDone = {}, modifier = Modifier, strings = strings, aspects = aspects,
-    onMarkup = null, embedded = true)
+    onMarkup = null, subjectSelector = null, embedded = true)
 }

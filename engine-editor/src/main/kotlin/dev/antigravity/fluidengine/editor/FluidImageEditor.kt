@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -60,6 +61,7 @@ import dev.antigravity.fluidengine.editor.icons.CropLandscape
 import dev.antigravity.fluidengine.editor.icons.CropPortrait
 import dev.antigravity.fluidengine.editor.icons.Draw
 import dev.antigravity.fluidengine.editor.icons.Flip
+import dev.antigravity.fluidengine.editor.icons.InvertColors
 import dev.antigravity.fluidengine.editor.icons.Rotate90DegreesCcw
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidBeforeAfter
@@ -80,6 +82,10 @@ import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.CleaningServices
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
+import dev.antigravity.fluidengine.ui.fluid.icons.DeleteSweep
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
 import dev.antigravity.fluidengine.ui.fluid.icons.Redo
@@ -160,7 +166,20 @@ fun FluidImageEditor(
   strings: FluidImageEditorStrings = FluidImageEditorStrings.of(fluidLanguage()),
   aspects: List<FluidCropAspect> = FluidCropAspect.Presets,
   onMarkup: (() -> Unit)? = null,
-) = EditorScaffold(state, onCancel, onDone, modifier, strings, aspects, onMarkup, embedded = false)
+  subjectSelector: FluidSubjectSelector? = null,
+) = EditorScaffold(state, onCancel, onDone, modifier, strings, aspects, onMarkup, subjectSelector, embedded = false)
+
+@Deprecated("Usa la firma con subjectSelector facoltativo.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidImageEditor(
+  state: FluidImageEditorState,
+  onCancel: () -> Unit,
+  onDone: (FluidImageEdit) -> Unit,
+  modifier: Modifier = Modifier,
+  strings: FluidImageEditorStrings = FluidImageEditorStrings.of(fluidLanguage()),
+  aspects: List<FluidCropAspect> = FluidCropAspect.Presets,
+  onMarkup: (() -> Unit)? = null,
+) = FluidImageEditor(state, onCancel, onDone, modifier, strings, aspects, onMarkup, subjectSelector = null)
 
 /**
  * Il corpo dell'editor. [embedded]: dentro il visore dei file, che ha gia' indietro, il titolo e «Fine» (la riga di
@@ -175,6 +194,7 @@ internal fun EditorScaffold(
   strings: FluidImageEditorStrings,
   aspects: List<FluidCropAspect>,
   onMarkup: (() -> Unit)?,
+  subjectSelector: FluidSubjectSelector? = null,
   embedded: Boolean,
 ) {
   val scheme = MaterialTheme.colorScheme
@@ -184,6 +204,12 @@ internal fun EditorScaffold(
   var confirmDiscard by remember { mutableStateOf(false) }
   val cancel = {
     if (state.hasChanges) confirmDiscard = true else onCancel()
+  }
+  LaunchedEffect(state, subjectSelector, state.selectorUnavailableReason) {
+    val autoAvailable = subjectSelector != null && state.selectorUnavailableReason == null
+    if (!autoAvailable && state.selectionTool.isTap) {
+      state.selectionTool = FluidSelectionTool.BrushAdd
+    }
   }
   // R37 · E-110: Indietro è dell'editor solo nella pagina davanti (`LocalFluidRouteFront`): un pannello affiancato non
   // scelto, una pagina in movimento o coperta non lo prende alla pagina che si vede. Il gestore si spegne e si riaccende al
@@ -227,29 +253,30 @@ internal fun EditorScaffold(
               color = scheme.onBackground.copy(alpha = EditorChromeLook.TitleInk),
             )
             state.splitCompare && state.mode == FluidEditorMode.Adjust -> EditorSplit(state, strings)
-            else -> EditorPhoto(state, strings)
+            else -> EditorPhoto(state, strings, subjectSelector = subjectSelector)
           }
           if (state.image != null && state.mode == FluidEditorMode.Adjust && !state.splitCompare) {
             EditorPhotoLabel(state, strings, Modifier.align(Alignment.BottomCenter).padding(bottom = EditorChromeLook.LabelMargin))
+          } else if (state.image != null && state.mode == FluidEditorMode.Select) {
+            EditorSelectStatusBanner(state, subjectSelector, Modifier.align(Alignment.BottomCenter).padding(bottom = EditorChromeLook.LabelMargin))
           }
         }
         Spacer(Modifier.height(EditorChromeLook.ControlsGap))
         Box(Modifier.fillMaxWidth().height(EditorStripLook.Item + EditorChromeLook.RulerHeight + EditorChromeLook.ControlsGap)) {
-          if (state.mode == FluidEditorMode.Adjust) {
-            Column {
+          when {
+            state.mode == FluidEditorMode.Adjust -> Column {
               EditorAdjustStrip(state, strings)
               Spacer(Modifier.height(EditorChromeLook.ControlsGap))
               EditorAdjustRuler(state, strings)
             }
-          } else if (state.aspectPanel) {
-            EditorAspectPanel(state, strings, aspects, Modifier.align(Alignment.BottomCenter))
-          } else {
-            EditorStraighten(state, strings, Modifier.align(Alignment.BottomCenter))
+            state.mode == FluidEditorMode.Select -> EditorSelectControls(state, subjectSelector)
+            state.aspectPanel -> EditorAspectPanel(state, strings, aspects, Modifier.align(Alignment.BottomCenter))
+            else -> EditorStraighten(state, strings, Modifier.align(Alignment.BottomCenter))
           }
         }
         if (!state.cropOnly) {
           Spacer(Modifier.height(EditorChromeLook.ControlsGap))
-          EditorModeBar(state, strings, Modifier.align(Alignment.CenterHorizontally))
+          EditorModeBar(state, strings, subjectSelector, Modifier.align(Alignment.CenterHorizontally))
         }
         Spacer(Modifier.height(if (embedded) EditorChromeLook.ViewerBottomRoom else EditorChromeLook.ControlsGap))
       }
@@ -296,52 +323,85 @@ private fun EditorSecondBar(
 ) {
   val scheme = MaterialTheme.colorScheme
   val mode = state.mode
+  val selectTitle = stringResource(R.string.fluid_editor_select)
+  val invertLabel = stringResource(R.string.fluid_editor_select_invert)
+  val clearLabel = stringResource(R.string.fluid_editor_select_clear)
   Box(Modifier.fillMaxWidth().padding(horizontal = EditorChromeLook.Side).height(EditorChromeLook.Row)) {
     Row(Modifier.align(Alignment.CenterStart).fluidGlass(FluidGlass.Regular, FluidCapsuleShape)) {
       FluidGlassContentTransition(mode, key = { it.id }) { m ->
         Row {
-          if (m == FluidEditorMode.Crop) {
-            CapsuleIcon(FluidIcons.Flip, strings.flip, FluidImageEditorTags.Flip, enabled = state.isReady) { state.flip() }
-            CapsuleIcon(FluidIcons.Rotate90DegreesCcw, strings.rotate, FluidImageEditorTags.Rotate, enabled = state.isReady) {
-              state.rotateLeft()
+          when (m) {
+            FluidEditorMode.Crop -> {
+              CapsuleIcon(FluidIcons.Flip, strings.flip, FluidImageEditorTags.Flip, enabled = state.isReady) { state.flip() }
+              CapsuleIcon(FluidIcons.Rotate90DegreesCcw, strings.rotate, FluidImageEditorTags.Rotate, enabled = state.isReady) {
+                state.rotateLeft()
+              }
             }
-          } else {
-            CapsuleIcon(FluidIcons.Undo, strings.undo, FluidImageEditorTags.Undo, enabled = state.canUndo) { state.undo() }
-            CapsuleIcon(FluidIcons.Redo, strings.redo, FluidImageEditorTags.Redo, enabled = state.canRedo) { state.redo() }
+            FluidEditorMode.Select -> {
+              CapsuleIcon(FluidIcons.Undo, strings.undo, FluidImageEditorTags.Undo, enabled = state.canUndoSelection) {
+                state.undoSelection()
+              }
+              CapsuleIcon(FluidIcons.Redo, strings.redo, FluidImageEditorTags.Redo, enabled = state.canRedoSelection) {
+                state.redoSelection()
+              }
+            }
+            else -> {
+              CapsuleIcon(FluidIcons.Undo, strings.undo, FluidImageEditorTags.Undo, enabled = state.canUndo) { state.undo() }
+              CapsuleIcon(FluidIcons.Redo, strings.redo, FluidImageEditorTags.Redo, enabled = state.canRedo) { state.redo() }
+            }
           }
         }
       }
     }
     Box(Modifier.align(Alignment.Center)) {
-      if (mode == FluidEditorMode.Crop) {
-        // Si legge solo «e' cambiata?»: la riga non si ricompone a ogni fotogramma mentre il dito sposta la foto (F8.15b).
-        val changed by remember(state) { derivedStateOf { !state.edit.geometry.isIdentity } }
-        Text(
-          strings.reset.uppercase(),
-          color = if (changed) scheme.primary else Color.Transparent,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.SemiBold,
-          modifier = Modifier
-            .testTag(FluidImageEditorTags.Reset)
-            .fluidPressable(onClick = { state.resetGeometry() }, enabled = changed, role = Role.Button)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
-      } else {
-        Text(
-          strings.adjust.uppercase(),
-          color = scheme.onBackground.copy(alpha = EditorChromeLook.TitleInk),
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.SemiBold,
-          modifier = Modifier.semantics { heading() },
-        )
+      when (mode) {
+        FluidEditorMode.Crop -> {
+          // Si legge solo «e' cambiata?»: la riga non si ricompone a ogni fotogramma mentre il dito sposta la foto (F8.15b).
+          val changed by remember(state) { derivedStateOf { !state.edit.geometry.isIdentity } }
+          Text(
+            strings.reset.uppercase(),
+            color = if (changed) scheme.primary else Color.Transparent,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+              .testTag(FluidImageEditorTags.Reset)
+              .fluidPressable(onClick = { state.resetGeometry() }, enabled = changed, role = Role.Button)
+              .padding(horizontal = 10.dp, vertical = 8.dp),
+          )
+        }
+        FluidEditorMode.Select -> {
+          Text(
+            selectTitle.uppercase(),
+            color = scheme.onBackground.copy(alpha = EditorChromeLook.TitleInk),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+          )
+        }
+        else -> {
+          Text(
+            strings.adjust.uppercase(),
+            color = scheme.onBackground.copy(alpha = EditorChromeLook.TitleInk),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+          )
+        }
       }
     }
     Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-      if (onMarkup != null || mode == FluidEditorMode.Crop) {
+      if (onMarkup != null || mode == FluidEditorMode.Crop || mode == FluidEditorMode.Select) {
         Row(Modifier.fluidGlass(FluidGlass.Regular, FluidCapsuleShape)) {
           if (mode == FluidEditorMode.Crop) {
             CapsuleIcon(FluidIcons.AspectRatio, strings.aspect, FluidImageEditorTags.Aspect, enabled = state.isReady,
               selected = state.aspectPanel) { state.aspectPanel = !state.aspectPanel }
+          } else if (mode == FluidEditorMode.Select) {
+            CapsuleIcon(FluidIcons.InvertColors, invertLabel, FluidImageEditorTags.SelectInvert, enabled = state.isReady) {
+              state.invertSelection()
+            }
+            CapsuleIcon(FluidIcons.DeleteSweep, clearLabel, FluidImageEditorTags.SelectClear, enabled = state.hasSelection) {
+              state.clearSelection()
+            }
           }
           if (onMarkup != null) CapsuleIcon(FluidIcons.Draw, strings.markup, "fluid-editor:annota", state.isReady) { onMarkup() }
         }
@@ -371,10 +431,16 @@ private fun EditorSecondBar(
   }
 }
 
-/** Un tasto dentro una capsula di vetro: 44 dp, l'icona a 22. */
+/**
+ * Un tasto dentro una capsula di vetro: 44 dp, l'icona a 22.
+ *
+ * R38 · MG-18 (D6): [selected] è `null` sui comandi d'azione (Annulla, Ripristina, Ruota, Specchia, Annota, Inverti,
+ * Cancella), che così espongono solo `Role.Button`, etichetta, azione e stato abilitato/disabilitato senza proprietà
+ * `Selected` né `ToggleableState`. Sulle scelte reali e sul pannello proporzioni [selected] vale `true` o `false`.
+ */
 @Composable
 private fun CapsuleIcon(
-  icon: ImageVector, label: String, tag: String, enabled: Boolean, selected: Boolean = false, onClick: () -> Unit,
+  icon: ImageVector, label: String, tag: String, enabled: Boolean, selected: Boolean? = null, onClick: () -> Unit,
 ) {
   val scheme = MaterialTheme.colorScheme
   Box(
@@ -384,7 +450,7 @@ private fun CapsuleIcon(
       .fluidPressable(onClick = onClick, enabled = enabled, role = Role.Button)
       .semantics {
         contentDescription = label
-        this.selected = selected
+        if (selected != null) this.selected = selected
       },
     contentAlignment = Alignment.Center,
   ) {
@@ -392,7 +458,7 @@ private fun CapsuleIcon(
       icon, null, size = EditorChromeLook.CapsuleIcon,
       tint = when {
         !enabled -> scheme.onBackground.copy(alpha = 0.3f)
-        selected -> scheme.primary
+        selected == true -> scheme.primary
         else -> scheme.onBackground
       },
     )
@@ -490,21 +556,185 @@ private fun EditorAspectPanel(
   }
 }
 
-/** Le schede in basso: «Regola» e «Ritaglia», in una capsula di vetro; un triangolo nell'accento sopra quella scelta. */
+/** R38 · P-34 · Messaggio di stato / indisponibilità sopra la foto in modalità «Seleziona». */
 @Composable
-private fun EditorModeBar(state: FluidImageEditorState, strings: FluidImageEditorStrings, modifier: Modifier) {
+private fun EditorSelectStatusBanner(
+  state: FluidImageEditorState,
+  subjectSelector: FluidSubjectSelector?,
+  modifier: Modifier,
+) {
+  val text = when {
+    state.isPreparingSubject -> stringResource(R.string.fluid_editor_select_preparing)
+    state.isSelectingSubject -> stringResource(R.string.fluid_editor_select_working)
+    state.selectorUnavailableReason == FluidSubjectSelectorException.Reason.ModelMissing ->
+      stringResource(R.string.fluid_editor_select_unavailable_missing)
+    state.selectorUnavailableReason == FluidSubjectSelectorException.Reason.ModelCorrupted ->
+      stringResource(R.string.fluid_editor_select_unavailable_corrupted)
+    state.selectorUnavailableReason == FluidSubjectSelectorException.Reason.LowMemory ->
+      stringResource(R.string.fluid_editor_select_unavailable_memory)
+    state.selectorUnavailableReason != null ->
+      stringResource(R.string.fluid_editor_select_unavailable_generic)
+    state.subjectLimitReached -> stringResource(R.string.fluid_editor_select_limit_reached)
+    subjectSelector != null && state.selectionTool.isTap -> stringResource(R.string.fluid_editor_select_tap_hint)
+    else -> null
+  } ?: return
+  Box(
+    modifier
+      .testTag(FluidImageEditorTags.SelectStatus)
+      .background(Color.Black.copy(alpha = EditorChromeLook.LabelScrim), FluidCapsuleShape)
+      .padding(horizontal = 12.dp, vertical = 5.dp),
+  ) {
+    Text(text, color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+  }
+}
+
+/** R38 · P-34 · I controlli in basso della scheda «Seleziona»: strumenti di selezione e righello del pennello. */
+@Composable
+private fun EditorSelectControls(
+  state: FluidImageEditorState,
+  subjectSelector: FluidSubjectSelector?,
+) {
+  val autoAvailable = subjectSelector != null && state.selectorUnavailableReason == null
+  val minBrush = EditorSelectionLayer.MinBrushFraction
+  val maxBrush = EditorSelectionLayer.MaxBrushFraction
+  val brushSizeDesc = stringResource(R.string.fluid_editor_select_brush_size)
+  Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = EditorChromeLook.Side),
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.height(EditorStripLook.Item),
+    ) {
+      if (autoAvailable) {
+        item(key = FluidSelectionTool.TapAdd.id) {
+          SelectToolChip(
+            icon = FluidIcons.AutoAwesome,
+            label = stringResource(R.string.fluid_editor_select_short_tap),
+            contentDesc = stringResource(R.string.fluid_editor_select_tap_subject),
+            tag = FluidImageEditorTags.SelectTapAdd,
+            selected = state.selectionTool == FluidSelectionTool.TapAdd,
+          ) { state.selectionTool = FluidSelectionTool.TapAdd }
+        }
+        item(key = FluidSelectionTool.TapSubtract.id) {
+          SelectToolChip(
+            icon = FluidIcons.Close,
+            label = stringResource(R.string.fluid_editor_select_short_exclude),
+            contentDesc = stringResource(R.string.fluid_editor_select_tap_exclude),
+            tag = FluidImageEditorTags.SelectTapSubtract,
+            selected = state.selectionTool == FluidSelectionTool.TapSubtract,
+          ) { state.selectionTool = FluidSelectionTool.TapSubtract }
+        }
+      }
+      item(key = FluidSelectionTool.BrushAdd.id) {
+        SelectToolChip(
+          icon = FluidIcons.Draw,
+          label = stringResource(R.string.fluid_editor_select_short_add),
+          contentDesc = stringResource(R.string.fluid_editor_select_brush_add),
+          tag = FluidImageEditorTags.SelectBrushAdd,
+          selected = state.selectionTool == FluidSelectionTool.BrushAdd,
+        ) { state.selectionTool = FluidSelectionTool.BrushAdd }
+      }
+      item(key = FluidSelectionTool.BrushSubtract.id) {
+        SelectToolChip(
+          icon = FluidIcons.CleaningServices,
+          label = stringResource(R.string.fluid_editor_select_short_remove),
+          contentDesc = stringResource(R.string.fluid_editor_select_brush_subtract),
+          tag = FluidImageEditorTags.SelectBrushSubtract,
+          selected = state.selectionTool == FluidSelectionTool.BrushSubtract,
+        ) { state.selectionTool = FluidSelectionTool.BrushSubtract }
+      }
+    }
+    Spacer(Modifier.height(EditorChromeLook.ControlsGap))
+    Box(Modifier.fillMaxWidth().height(EditorChromeLook.RulerHeight), contentAlignment = Alignment.BottomCenter) {
+      if (state.selectionTool.isBrush) {
+        FluidRulerDial(
+          value = { ((state.brushSize - minBrush) / (maxBrush - minBrush) * 99f + 1f).coerceIn(1f, 100f) },
+          onValueChange = { v ->
+            val frac = minBrush + ((v - 1f) / 99f).coerceIn(0f, 1f) * (maxBrush - minBrush)
+            state.brushSize = frac
+          },
+          valueRange = 1f..100f,
+          step = 1f,
+          majorEvery = 10,
+          neutralValue = 25f,
+          onValueChangeFinished = {},
+          valueText = { "${it.roundToInt()}%" },
+          contentDescription = brushSizeDesc,
+          modifier = Modifier.testTag(FluidImageEditorTags.SelectBrushSize),
+        )
+      } else {
+        Text(
+          text = stringResource(
+            if (state.selectionTool == FluidSelectionTool.TapSubtract) R.string.fluid_editor_select_tap_exclude
+            else R.string.fluid_editor_select_tap_hint,
+          ),
+          color = MaterialTheme.colorScheme.onBackground.copy(alpha = EditorChromeLook.TitleInk),
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.align(Alignment.Center),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SelectToolChip(
+  icon: ImageVector,
+  label: String,
+  contentDesc: String,
+  tag: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val ink = if (selected) scheme.primary else scheme.onBackground.copy(alpha = 0.72f)
+  Row(
+    Modifier
+      .testTag(tag)
+      .background(if (selected) scheme.primary.copy(alpha = 0.14f) else scheme.onBackground.copy(alpha = 0.06f), FluidCapsuleShape)
+      .fluidPressable(onClick = onClick, role = Role.Button)
+      .semantics(mergeDescendants = true) {
+        contentDescription = contentDesc
+        this.selected = selected
+      }
+      .padding(horizontal = 14.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    FluidIcon(icon, null, size = 18.dp, tint = ink)
+    Text(label, color = ink, style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+  }
+}
+
+/** Le schede in basso: «Regola», «Ritaglia» e «Seleziona», in una capsula di vetro; un triangolo nell'accento sopra quella scelta. */
+@Composable
+private fun EditorModeBar(
+  state: FluidImageEditorState,
+  strings: FluidImageEditorStrings,
+  subjectSelector: FluidSubjectSelector?,
+  modifier: Modifier,
+) {
+  val selectLabel = stringResource(R.string.fluid_editor_select)
   Row(
     modifier.height(EditorChromeLook.ModeBarHeight).fluidGlass(FluidGlass.Regular, FluidCapsuleShape)
       .padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    ModeItem(state, FluidEditorMode.Adjust, FluidIcons.Tune, strings.adjust, FluidImageEditorTags.ModeAdjust)
-    ModeItem(state, FluidEditorMode.Crop, FluidIcons.Crop, strings.crop, FluidImageEditorTags.ModeCrop)
+    ModeItem(state, FluidEditorMode.Adjust, FluidIcons.Tune, strings.adjust, FluidImageEditorTags.ModeAdjust, subjectSelector)
+    ModeItem(state, FluidEditorMode.Crop, FluidIcons.Crop, strings.crop, FluidImageEditorTags.ModeCrop, subjectSelector)
+    ModeItem(state, FluidEditorMode.Select, FluidIcons.AutoAwesome, selectLabel, FluidImageEditorTags.ModeSelect, subjectSelector)
   }
 }
 
 @Composable
-private fun ModeItem(state: FluidImageEditorState, mode: FluidEditorMode, icon: ImageVector, label: String, tag: String) {
+private fun ModeItem(
+  state: FluidImageEditorState,
+  mode: FluidEditorMode,
+  icon: ImageVector,
+  label: String,
+  tag: String,
+  subjectSelector: FluidSubjectSelector?,
+) {
   val scheme = MaterialTheme.colorScheme
   val chosen = state.mode == mode
   val ink = if (chosen) scheme.onBackground else scheme.onBackground.copy(alpha = 0.55f)
@@ -516,7 +746,13 @@ private fun ModeItem(state: FluidImageEditorState, mode: FluidEditorMode, icon: 
       .fluidPressable(onClick = {
         state.mode = mode
         state.aspectPanel = false
-        if (mode == FluidEditorMode.Crop) state.splitCompare = false
+        if (mode != FluidEditorMode.Adjust) state.splitCompare = false
+        if (mode == FluidEditorMode.Select) {
+          val autoAvailable = subjectSelector != null && state.selectorUnavailableReason == null
+          if (!autoAvailable && state.selectionTool.isTap) {
+            state.selectionTool = FluidSelectionTool.BrushAdd
+          }
+        }
       }, role = Role.Tab)
       .semantics(mergeDescendants = true) { selected = chosen }
       .drawBehind {
@@ -585,7 +821,7 @@ private fun EditorFlatPhoto(state: FluidImageEditorState, img: EditorImage, view
         nc.save()
         nc.translate(-frame.left, -frame.top)
         nc.concat(holder.matrix)
-        if (shader != null) {
+        if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
           shader.update(state.edit.adjustments, img.toOutputFraction(g), img.sharpRadius(g))
           shader.draw(nc)
         } else {

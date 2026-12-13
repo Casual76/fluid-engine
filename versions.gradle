@@ -107,6 +107,11 @@ ext.engine = [
   // (P-38a, rapporto § 3): solo CPU, 4 fili, arena spenta. La libreria nativa arm64 pesa 36,3 MB ed e' allineata a 16 kB;
   // solo chi include engine-ai-local (opt-in, PampAI) la porta.
   onnxruntime    : '1.32.0',
+  // engine-editor-select (R38 · P-34): MediaPipe Tasks Vision (Apache-2.0) per MagicTouch (InteractiveSegmenter v2).
+  // La 1.2.3 e' l'ultima 1.x con minSdk 24 (compatibile con engine.minSdk = 26; la 1.3.0 richiede minSdk 28), bytecode
+  // Java puro (compatibile con Kotlin 2.2.20 senza flag speciali), libmediapipe_tasks_jni.so allineata a 16 kB
+  // (arm64-v8a 15,97 MB, x86_64 19,80 MB). Il modulo esclude com.google.android.datatransport (zero telemetria/rete).
+  mediapipeVision: '1.2.3',
   // engine-scan (F8.17): la fotocamera dello scanner. La 1.6.2 (26/08/2026) e non la 1.7.0, uscita il 18/11/2026: chiede
   // compileSdk 36 e AGP 8.9.1 (metadati dell'AAR) e porta kotlinx-coroutines 1.9.0.
   camerax        : '1.6.2',

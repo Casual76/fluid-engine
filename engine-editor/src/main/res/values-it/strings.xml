@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R38 · P-34 · Parole dello strumento «Seleziona» (mai in FluidLabels) -->
+  <string name="fluid_editor_select">Seleziona</string>
+  <string name="fluid_editor_select_brush_add">Aggiungi col pennello</string>
+  <string name="fluid_editor_select_brush_subtract">Togli col pennello</string>
+  <string name="fluid_editor_select_tap_subject">Tocca un oggetto</string>
+  <string name="fluid_editor_select_tap_exclude">Escludi zona</string>
+  <string name="fluid_editor_select_invert">Inverti selezione</string>
+  <string name="fluid_editor_select_clear">Cancella selezione</string>
+  <string name="fluid_editor_select_brush_size">Dimensione pennello</string>
+  <string name="fluid_editor_select_short_add">Aggiungi</string>
+  <string name="fluid_editor_select_short_remove">Togli</string>
+  <string name="fluid_editor_select_short_tap">Tocca</string>
+  <string name="fluid_editor_select_short_exclude">Escludi</string>
+  <string name="fluid_editor_select_preparing">Preparazione selezione…</string>
+  <string name="fluid_editor_select_working">Selezione in corso…</string>
+  <string name="fluid_editor_select_tap_hint">Tocca un oggetto nella foto</string>
+  <string name="fluid_editor_select_brush_hint">Dipingi la zona da selezionare</string>
+  <string name="fluid_editor_select_limit_reached">Limite di 20 tocchi raggiunto</string>
+  <string name="fluid_editor_select_unavailable_missing">Selezione automatica non disponibile: modello non scaricato. Usa il pennello.</string>
+  <string name="fluid_editor_select_unavailable_corrupted">Selezione automatica non disponibile: file del modello rovinato. Usa il pennello.</string>
+  <string name="fluid_editor_select_unavailable_memory">Selezione automatica non disponibile: memoria insufficiente. Usa il pennello.</string>
+  <string name="fluid_editor_select_unavailable_generic">Selezione automatica non disponibile. Usa il pennello.</string>
+  <string name="fluid_editor_select_state_empty">Nessuna zona selezionata</string>
+  <string name="fluid_editor_select_state_selected">Zona selezionata</string>
+</resources>

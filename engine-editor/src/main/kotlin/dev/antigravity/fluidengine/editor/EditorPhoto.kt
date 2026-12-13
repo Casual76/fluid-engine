@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.runtime.derivedStateOf
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -112,6 +114,7 @@ private class PhotoHolder {
   val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
   val veil = android.graphics.Path()
   val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  val overlayDst = android.graphics.RectF()
   var orientKey = -1
   var orient = FluidAffine.Identity
   var outKey: FluidCropGeometry? = null
@@ -137,16 +140,34 @@ private class PhotoHolder {
  * si legge li', cosi' un righello che muove l'esposizione ridisegna solo questo, senza ricomporre.
  */
 @Composable
-internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditorStrings, modifier: Modifier = Modifier) {
+internal fun EditorPhoto(
+  state: FluidImageEditorState,
+  strings: FluidImageEditorStrings,
+  modifier: Modifier = Modifier,
+  subjectSelector: FluidSubjectSelector? = null,
+) {
   val image = state.image
   val holder = remember { PhotoHolder() }
   var areaSize by remember { mutableStateOf(IntSize.Zero) }
+  var tapJob by remember { mutableStateOf<Job?>(null) }
   val scheme = MaterialTheme.colorScheme
   val density = LocalDensity.current
   val haptics = LocalFluidHaptics.current
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val slop = LocalViewConfiguration.current.touchSlop
   val scope = rememberCoroutineScope()
+  val selectInvertLabel = stringResource(R.string.fluid_editor_select_invert)
+  val selectClearLabel = stringResource(R.string.fluid_editor_select_clear)
+  val selectStateEmpty = stringResource(R.string.fluid_editor_select_state_empty)
+  val selectStateSelected = stringResource(R.string.fluid_editor_select_state_selected)
+  DisposableEffect(state, state.mode) {
+    onDispose {
+      if (state.mode != FluidEditorMode.Select) {
+        tapJob?.cancel()
+        tapJob = null
+      }
+    }
+  }
 
   val shader = image?.let { rememberAdjustShader(it) }
   // L'anteprima della CPU, dove non c'e' lo shader: ridotta mentre il dito muove, piena quando si ferma.
@@ -227,10 +248,52 @@ internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditor
     }
   }
 
-  val gestures = Modifier.pointerInput(state, image) {
+  val gestures = Modifier.pointerInput(state, image, subjectSelector) {
     val img = image ?: return@pointerInput
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false)
+      if (state.mode == FluidEditorMode.Select) {
+        val g = state.edit.geometry
+        val (ow, oh) = g.orientedSize(img.width, img.height)
+        val frameNow = CropMath.frame(fitNow(g, ow, oh), g, ow, oh)
+        if (frameNow.width <= 1f || frameNow.height <= 1f) return@awaitEachGesture
+        val nx0 = (down.position.x - frameNow.left) / frameNow.width
+        val ny0 = (down.position.y - frameNow.top) / frameNow.height
+        val autoAvailable = subjectSelector != null && state.selectorUnavailableReason == null
+        if (state.selectionTool.isTap && autoAvailable) {
+          val up = waitForUpOrCancellation()
+          if (up != null && (up.position - down.position).getDistance() <= slop * 2f) {
+            val nx = (up.position.x - frameNow.left) / frameNow.width
+            val ny = (up.position.y - frameNow.top) / frameNow.height
+            if (nx in 0f..1f && ny in 0f..1f) {
+              val positive = state.selectionTool == FluidSelectionTool.TapAdd
+              tapJob?.cancel()
+              tapJob = scope.launch {
+                state.tapSubject(FluidSubjectPoint(nx, ny, positive = positive), subjectSelector!!)
+              }
+            }
+          }
+          return@awaitEachGesture
+        }
+        // Pennello manuale (aggiungi o togli): ignora tocchi iniziati sui margini fuori dalla foto.
+        if (nx0 !in 0f..1f || ny0 !in 0f..1f) return@awaitEachGesture
+        val add = state.selectionTool != FluidSelectionTool.BrushSubtract
+        state.beginSelectionStroke(nx0, ny0, add = add)
+        down.consume()
+        try {
+          while (true) {
+            val event = awaitPointerEvent()
+            val active = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
+            val nx = (active.position.x - frameNow.left) / frameNow.width
+            val ny = (active.position.y - frameNow.top) / frameNow.height
+            state.continueSelectionStroke(nx, ny, add = add)
+            active.consume()
+          }
+        } finally {
+          state.endSelectionStroke()
+        }
+        return@awaitEachGesture
+      }
       if (state.mode != FluidEditorMode.Crop) {
         if (state.splitCompare) return@awaitEachGesture
         // «Regola»: tenendo premuto si vede l'originale, come in Foto.
@@ -348,6 +411,12 @@ internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditor
             CustomAccessibilityAction(strings.zoomOut) { zoomBy(state, 0.8f); true },
             CustomAccessibilityAction(strings.reset) { state.resetGeometry(); true },
           )
+        } else if (state.mode == FluidEditorMode.Select) {
+          stateDescription = if (state.hasSelection) selectStateSelected else selectStateEmpty
+          customActions = listOf(
+            CustomAccessibilityAction(selectInvertLabel) { state.invertSelection(); true },
+            CustomAccessibilityAction(selectClearLabel) { state.clearSelection(); true },
+          )
         } else {
           stateDescription = if (state.showingOriginal) strings.original else strings.edited
           customActions = listOf(
@@ -402,7 +471,7 @@ internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditor
           val light = shader != null && state.interacting && state.mode == FluidEditorMode.Adjust &&
             FluidImageEditorDiagnostics.lightPreview && nc.isHardwareAccelerated &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-          if (shader != null) {
+          if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (holder.outKey !== g) {
               holder.toOut = img.toOutputFraction(g)
               holder.radius = img.sharpRadius(g)
@@ -436,7 +505,7 @@ internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditor
           nc.concat(holder.matrix)
           if (light) {
             // Gia' disegnata sopra, a meta' risoluzione.
-          } else if (shader != null) {
+          } else if (shader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shader.draw(nc)
           } else {
             val bitmap = cpuState?.value
@@ -450,7 +519,15 @@ internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditor
             }
           }
           nc.restore()
-          // Il velo fuori dal ritaglio: pieno in «Regola» (si vede solo il ritaglio), velato in «Ritaglia».
+          if (state.mode == FluidEditorMode.Select) {
+            state.selectionVersion
+            val overlay = state.selectionLayer.overlayBitmap(scheme.primary.toArgb())
+            if (overlay != null) {
+              holder.overlayDst.set(frame.left, frame.top, frame.right, frame.bottom)
+              nc.drawBitmap(overlay, null, holder.overlayDst, holder.bitmapPaint)
+            }
+          }
+          // Il velo fuori dal ritaglio: pieno in «Regola»/«Seleziona» (rifila anche l'overlay sul ritaglio tondo), velato in «Ritaglia».
           val veilAlpha = 1f - (1f - EditorCropLook.Veil) * crop
           val path = holder.veil
           path.reset()
@@ -464,6 +541,19 @@ internal fun EditorPhoto(state: FluidImageEditorState, strings: FluidImageEditor
           holder.veilPaint.color = veilColor.copy(alpha = veilAlpha).toArgb()
           nc.drawPath(path, holder.veilPaint)
           nc.restore()
+        }
+        if (state.mode == FluidEditorMode.Select) {
+          val pts = state.subjectPoints
+          if (pts.isNotEmpty()) {
+            val dotR = 6.dp.toPx()
+            val strokeW = 2.dp.toPx()
+            for (pt in pts) {
+              val cx = frame.left + pt.x * frame.width
+              val cy = frame.top + pt.y * frame.height
+              drawCircle(if (pt.positive) scheme.primary else scheme.error, radius = dotR, center = Offset(cx, cy))
+              drawCircle(Color.White, radius = dotR, center = Offset(cx, cy), style = Stroke(strokeW))
+            }
+          }
         }
         if (crop > 0f) drawCropOverlay(frame, crop, grid.value, fineGrid, g.aspect.round, handleColor, cornerT, cornerL,
           edgeMark, frameLine, gridLine)

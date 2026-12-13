@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R38 · P-34 · Select tool strings (never in FluidLabels) -->
+  <string name="fluid_editor_select">Select</string>
+  <string name="fluid_editor_select_brush_add">Add with brush</string>
+  <string name="fluid_editor_select_brush_subtract">Erase from selection</string>
+  <string name="fluid_editor_select_tap_subject">Tap an object</string>
+  <string name="fluid_editor_select_tap_exclude">Exclude area</string>
+  <string name="fluid_editor_select_invert">Invert selection</string>
+  <string name="fluid_editor_select_clear">Clear selection</string>
+  <string name="fluid_editor_select_brush_size">Brush size</string>
+  <string name="fluid_editor_select_short_add">Add</string>
+  <string name="fluid_editor_select_short_remove">Erase</string>
+  <string name="fluid_editor_select_short_tap">Tap object</string>
+  <string name="fluid_editor_select_short_exclude">Exclude</string>
+  <string name="fluid_editor_select_preparing">Preparing selection…</string>
+  <string name="fluid_editor_select_working">Finding edges…</string>
+  <string name="fluid_editor_select_tap_hint">Tap an object in the photo</string>
+  <string name="fluid_editor_select_brush_hint">Paint over the area to select</string>
+  <string name="fluid_editor_select_limit_reached">Maximum 20 taps reached</string>
+  <string name="fluid_editor_select_unavailable_missing">Auto selection unavailable: model not downloaded. Use the brush.</string>
+  <string name="fluid_editor_select_unavailable_corrupted">Auto selection unavailable: model file is corrupted. Use the brush.</string>
+  <string name="fluid_editor_select_unavailable_memory">Auto selection unavailable: not enough memory. Use the brush.</string>
+  <string name="fluid_editor_select_unavailable_generic">Auto selection unavailable. Use the brush.</string>
+  <string name="fluid_editor_select_state_empty">No area selected</string>
+  <string name="fluid_editor_select_state_selected">Area selected</string>
+</resources>

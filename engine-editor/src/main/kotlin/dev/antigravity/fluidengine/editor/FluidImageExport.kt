@@ -181,6 +181,61 @@ object FluidImageExport {
       renderFull(context, source, edit, maxPixels = maxSide.toLong() * maxSide, maxSide = maxSide).bitmap
     }
 
+  /**
+   * Esporta la maschera [mask] come **PNG a 8 bit in scala di grigi** (bianco ≥ 128 = da cambiare, nero < 128 =
+   * invariato, tipo PNG 0 senza canale alfa) nelle dimensioni e nell'orientamento della foto mostrata (orientamento
+   * EXIF di [source] e geometria di [edit] già applicati). Scrittura atomica su [target].
+   */
+  suspend fun exportMask(
+    context: Context,
+    source: FluidEditorSource,
+    edit: FluidImageEdit,
+    mask: FluidSelectionMask,
+    target: File,
+    maxPixels: Long = defaultMaxPixels(context),
+  ): Result = withContext(Dispatchers.Default) {
+    val inMemory = source.bitmap
+    val info = if (inMemory != null) SourceInfo(inMemory.width, inMemory.height, ExifInterface.ORIENTATION_NORMAL, null)
+    else EditorDecode.info(context, source.uri!!)
+    val (outW, outH) = edit.geometry.outputSize(info.width, info.height)
+    val k = min(1.0, sqrt(maxPixels.toDouble() / (outW.toDouble() * outH)))
+    val finalW = max(1, (outW * k).roundToInt())
+    val finalH = max(1, (outH * k).roundToInt())
+    val fitted = if (mask.width == finalW && mask.height == finalH) mask else mask.resized(finalW, finalH)
+    val pngBytes = fitted.encodePng()
+    val parent = target.absoluteFile.parentFile
+    if (parent != null && !parent.exists()) parent.mkdirs()
+    val temp = File(parent, ".${target.name}.${System.nanoTime()}.tmp")
+    try {
+      FileOutputStream(temp).use { it.write(pngBytes) }
+      replace(temp, target)
+    } finally {
+      temp.delete()
+    }
+    Result(finalW, finalH, k < 1.0, target.length(), Format.Png.mimeType)
+  }
+
+  /** Lo stesso in un indirizzo aperto in scrittura ([target]). */
+  suspend fun exportMask(
+    context: Context,
+    source: FluidEditorSource,
+    edit: FluidImageEdit,
+    mask: FluidSelectionMask,
+    target: Uri,
+    maxPixels: Long = defaultMaxPixels(context),
+  ): Result = withContext(Dispatchers.IO) {
+    val temp = File.createTempFile("fluid-mask", ".png", context.cacheDir)
+    try {
+      val result = exportMask(context, source, edit, mask, temp, maxPixels)
+      val out = context.contentResolver.openOutputStream(target, "wt")
+        ?: throw IOException("Impossibile scrivere la maschera in $target")
+      out.use { o -> temp.inputStream().use { it.copyTo(o) } }
+      result
+    } finally {
+      temp.delete()
+    }
+  }
+
   internal class Rendered(val bitmap: Bitmap, val width: Int, val height: Int, val reduced: Boolean)
 
   internal suspend fun renderFull(

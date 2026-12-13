@@ -33,6 +33,7 @@ il selettore da cui di solito arriva la foto: [`media.md`](media.md).
 | «Modifica» nel visore dei file | `val edit = rememberFluidImageEditTool()` e `tools = { fluidImageEditTool(edit, source = { i -> … }) { i, ricetta -> … } }` |
 | «Modifica» nel visore che riapre una modifica (R37) | `fluidImageEditTool(edit, source = { i -> … }, resume = { i -> ricetta della foto i, o null }) { i, ricetta -> … }`: `resume` è per pagina, come `initial`, e vale come quello dell'editor |
 | passare la foto modificata al disegno (`engine-ink`) | `onMarkup = { scope.launch { state.export(png, FluidImageExport.Format.Png); annota(Uri.fromFile(png)) } }`: un file PNG nella cache dell'app |
+| selezionare una zona col pennello o toccando un oggetto (R38 · P-34) | scheda `FluidEditorMode.Select` nell'editor; senza `engine-editor-select` funziona col solo pennello; con `subjectSelector = FluidMagicTouchSelector(…)` aggiunge «Tocca un oggetto» ([`editor-select.md`](editor-select.md)); `state.exportMask(file)` o `FluidImageExport.exportMask(…)` esporta la maschera PNG a 8 bit in scala di grigi nelle coordinate e nell'orientamento della foto mostrata |
 | salvare senza l'editor (una ricetta salvata, un lotto in Universal Converter) | `FluidImageExport.export(context, FluidEditorSource.uri(uri), ricetta, file)` |
 | confrontare due versioni della stessa immagine | `FluidBeforeAfter(before = { … }, after = { … })` di `engine-ui`, anche dentro il visore (`FluidViewerContent.Image(ratio) { FluidBeforeAfter(…) }`) |
 
@@ -53,7 +54,17 @@ guida dell'iPhone, `sessioni/f8-2/riferimenti`, 1,132 px per punto):
   col neutro (0…100 per nitidezza e definizione);
 - **«Ritaglia»**: il righello di «Raddrizza» (±45°) oppure, col tasto delle proporzioni, la fila delle proporzioni
   (Libero, Originale, Quadrato, Tondo, 16:9, 5:4, 7:5, 4:3, 5:3, 3:2) con verticale e orizzontale;
-- **in basso** le schede «Regola» e «Ritaglia» in una capsula di vetro, col triangolo dell'accento sulla scelta.
+- **«Seleziona»** (R38 · P-34, `FluidEditorMode.Select`, non un enum): pennello che aggiunge (`FluidSelectionTool.BrushAdd`)
+  e toglie (`FluidSelectionTool.BrushSubtract`) con righello della dimensione, inverti, cancella, annulla/ripristina
+  della selezione e zona colorata traslucida sopra la foto; se l'app passa un `FluidSubjectSelector` (da
+  [`engine-editor-select`](editor-select.md)), mostra anche «Tocca un oggetto» (`FluidSelectionTool.TapAdd`) e
+  «Escludi zona» (`FluidSelectionTool.TapSubtract`, al più 20 tocchi). Senza selettore o se il modello manca/è rovinato,
+  «Seleziona» resta col solo pennello senza errori. Le stringhe stanno nelle risorse `values/` e `values-it/` del modulo
+  (mai in `FluidLabels`). La maschera si esporta con `state.exportMask(file)` o `FluidImageExport.exportMask(…)` come
+  **PNG a 8 bit in scala di grigi** (tipo 0, nessun canale alfa; bianco ≥ 128 = da cambiare, nero < 128 = invariato) nelle
+  coordinate e nell'orientamento della foto mostrata (EXIF a 90° e 270° già applicati). `state.selectionOrigin` espone
+  `brush`, `auto` o `mixed` (`FluidSelectionOrigin`);
+- **in basso** le schede «Regola», «Ritaglia» e «Seleziona» in una capsula di vetro, col triangolo dell'accento sulla scelta.
 
 **I gesti in «Ritaglia».** Una maniglia (entro 26 dp da un angolo o da un lato) tira la cornice, con la foto ferma; le
 proporzioni bloccate si rispettano (gli angoli scalano dall'angolo opposto, i lati dal centro dell'altro asse); la cornice
@@ -85,9 +96,15 @@ calore (mai oltre ±40: corregge, non stravolge). La proposta **si somma** alle 
 solo lei (`FluidImageEdit.withAuto`). Apple non dice come lo fa (è un modello suo): le regole sono a occhio, nel KDoc di
 `FluidAutoAdjust`.
 
-**TalkBack.** Ogni voce della ruota è un tasto col nome e il valore come stato; il righello è regolabile («imposta»,
+**TalkBack** (aggiornato R38 · MG-18, D6). I **comandi d'azione** nelle capsule (Annulla, Ripristina, Ruota a sinistra,
+Specchia, Annota, Inverti selezione, Cancella selezione, Reimposta) espongono `Role.Button`, etichetta, azione e stato
+abilitato/disabilitato **senza** `Selected` né `ToggleableState`, anche quando sono disabilitati. Le **scelte reali**
+(schede in basso, verticale/orizzontale, proporzioni, strumento di selezione attivo) conservano entrambi i valori `true`
+e `false` di `Selected`, così come il tasto del pannello proporzioni (`FluidImageEditorTags.Aspect`, `false` da chiuso e
+`true` da aperto). Ogni voce della ruota è un tasto col nome e il valore come stato; il righello è regolabile («imposta»,
 «aumenta», «diminuisci»), e ogni azione è un passo della cronologia. La foto ha le azioni «Originale» e «Modificata»; in
-«Ritaglia» «Ruota a sinistra», «Specchia», «Stringi il ritaglio», «Allarga il ritaglio», «Reimposta».
+«Ritaglia» «Ruota a sinistra», «Specchia», «Stringi il ritaglio», «Allarga il ritaglio», «Reimposta»; in «Seleziona»
+«Inverti selezione» e «Cancella selezione».
 
 **Il movimento ridotto.** La cornice torna al suo posto subito, la rotazione e lo specchio sono istantanei, i margini fra
 «Regola» e «Ritaglia» cambiano di colpo; i righelli perdono l'inerzia lunga (`FluidRulerDial`).
@@ -264,6 +281,12 @@ non per il passaggio.
   ricetta; `resume` chiamata con lo stesso indice e nello stesso momento di `initial`; senza `resume` come prima, anche la forma
   del `sample` con la sola lambda in coda; «Fine» dà la ricetta ripresa con il lavoro fatto sopra; la ricreazione tiene il
   lavoro fatto e non rimette `resume`; la firma di prima per riflessione).
+- `engine-editor` (R38 · MG-18, P-34): `R38MG18EditorSemanticsTest` (comandi d'azione senza `Selected` né
+  `ToggleableState` in Regola e Ritaglia anche da disabilitati; entrambi i valori di `Selected` su modalità,
+  verticale/orizzontale, proporzioni e pannello proporzioni); `R38P34SelectToolTest` (`FluidEditorMode.Select` non enum,
+  pennello aggiungi/togli, inverti, cancella, cronologia selezione, esportazione maschera PNG 8-bit scala di grigi con
+  EXIF a 90° e 270°, fallback solo pennello senza `FluidSubjectSelector`, integrazione con selettore finto e ripiego su
+  errore, firma JVM precedente a 7 parametri di `FluidImageEditor` preservata).
 - `sample`: `F8p15EditorUiTest` col dito vero (il righello e un passo per gesto, la ruota col tic e TalkBack, «Auto»,
   l'originale tenendo premuto, le maniglie che non escono, il pizzico, lo spostamento e la rotazione a due dita, specchio,
   rotazione, raddrizza, proporzioni, «Reimposta», «Fine» e «Annulla» con la conferma, i pixel della rotazione col movimento
@@ -285,6 +308,7 @@ non per il passaggio.
 | `FluidAdjustment.kt`, `FluidCropGeometry.kt`, `FluidImageEdit.kt` | la ricetta |
 | `FluidAdjustMath.kt` | le curve, il calcolo sulla CPU, la definizione, «Auto» |
 | `FluidAdjustShader.kt` | lo shader AGSL dell'anteprima |
-| `FluidEditorImage.kt`, `FluidImageExport.kt` | la lettura del file e il salvataggio a strisce |
+| `FluidEditorImage.kt`, `FluidImageExport.kt` | la lettura del file, il salvataggio a strisce e l'esportazione della maschera PNG |
+| `FluidSubjectSelector.kt`, `EditorSelectionLayer.kt` | contratto `FluidSubjectSelector`, maschera `FluidSelectionMask`, pennello e cronologia selezione |
 | `FluidImageEditTool.kt` | lo strumento del visore dei file |
 | `icons/` | le icone (Material Symbols allo stesso peso; l'elenco in `engine-editor/icons/icone-editor.txt`) |

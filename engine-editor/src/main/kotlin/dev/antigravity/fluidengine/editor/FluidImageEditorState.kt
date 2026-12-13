@@ -2,11 +2,15 @@ package dev.antigravity.fluidengine.editor
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,12 +24,16 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * Le schede dell'editor, come la barra in basso di Foto. Non un enum (la regola 3.11): domani «Filtri».
  */
 class FluidEditorMode private constructor(val id: String) {
+  override fun equals(other: Any?): Boolean = other is FluidEditorMode && other.id == id
+  override fun hashCode(): Int = id.hashCode()
   override fun toString() = "FluidEditorMode($id)"
 
   companion object {
@@ -33,8 +41,14 @@ class FluidEditorMode private constructor(val id: String) {
     val Adjust = FluidEditorMode("adjust")
     /** «Ritaglia»: la cornice, le proporzioni, la rotazione e il raddrizzamento. */
     val Crop = FluidEditorMode("crop")
+    /** «Seleziona»: pennello, selezione automatica dei bordi (se disponibile), inverti e cancella. */
+    val Select = FluidEditorMode("select")
 
-    internal fun of(id: String?) = if (id == Crop.id) Crop else Adjust
+    internal fun of(id: String?) = when (id) {
+      Crop.id -> Crop
+      Select.id -> Select
+      else -> Adjust
+    }
   }
 }
 
@@ -141,14 +155,23 @@ class FluidImageEditorState internal constructor(
   fun commit() {
     gestureBase = null
     if (history.commit(edit)) historyVersion++
+    invalidateSelectionIfGeometryChanged()
   }
 
   fun undo() {
-    history.undo()?.let { edit = it; historyVersion++ }
+    history.undo()?.let {
+      edit = it
+      historyVersion++
+      invalidateSelectionIfGeometryChanged()
+    }
   }
 
   fun redo() {
-    history.redo()?.let { edit = it; historyVersion++ }
+    history.redo()?.let {
+      edit = it
+      historyVersion++
+      invalidateSelectionIfGeometryChanged()
+    }
   }
 
   /** «Ripristina originale»: la foto com'era, come passo che si puo' annullare. */
@@ -247,6 +270,243 @@ class FluidImageEditorState internal constructor(
   suspend fun export(target: Uri, format: FluidImageExport.Format = FluidImageExport.Format.jpeg(),
     keepLocation: Boolean = FluidImageExport.KeepLocationByDefault): FluidImageExport.Result =
     FluidImageExport.export(appContext, source, edit, target, format, keepLocation = keepLocation)
+
+  // --- Selezione / maschera (R38 · P-34) -----------------------------------------------------------------------------
+
+  internal val selectionLayer = EditorSelectionLayer()
+  internal var selectionVersion by mutableIntStateOf(0)
+    private set
+  private var selectionGeometry: FluidCropGeometry = restored.geometry
+  private val selectionMutex = Mutex()
+  private var preparedSelectorKey: Triple<Int, FluidEditorSource, FluidCropGeometry>? = null
+
+  /** Lo strumento attivo dentro «Seleziona» (pennello aggiungi/togli o tocca/escludi oggetto). */
+  var selectionTool: FluidSelectionTool by mutableStateOf(FluidSelectionTool.BrushAdd)
+
+  /** Raggio del pennello come frazione del lato corto della foto (`0.015..0.20`, di serie `0.06`). */
+  var brushSize: Float by mutableFloatStateOf(EditorSelectionLayer.DefaultBrushFraction)
+
+  /** Vero mentre `prepare` o `select` di [FluidSubjectSelector] sono in esecuzione. */
+  var isSelectingSubject: Boolean by mutableStateOf(false)
+    private set
+
+  /** Vero mentre `prepare` di [FluidSubjectSelector] sta preparando la foto. */
+  internal var isPreparingSubject: Boolean by mutableStateOf(false)
+    private set
+
+  /** Vero se è stato raggiunto il tetto massimo di tocchi (`20`) per la selezione automatica. */
+  var subjectLimitReached: Boolean by mutableStateOf(false)
+    private set
+
+  /** Motivo dell'indisponibilità del selettore automatico (null se disponibile o non ancora provato). */
+  var selectorUnavailableReason: FluidSubjectSelectorException.Reason? by mutableStateOf(null)
+    private set
+
+  /** Maschera di selezione corrente nelle coordinate della foto mostrata, o `null` se vuota. */
+  val selectionMask: FluidSelectionMask?
+    get() {
+      selectionVersion
+      return selectionLayer.currentMaskOrNull()
+    }
+
+  /** Vero se almeno un pixel è selezionato. */
+  val hasSelection: Boolean
+    get() {
+      selectionVersion
+      return selectionLayer.hasSelection
+    }
+
+  /** Origine della maschera corrente (`brush`, `auto` o `mixed` — convenzione P-32 § 3). */
+  val selectionOrigin: String
+    get() {
+      selectionVersion
+      return selectionLayer.origin
+    }
+
+  /** Tocchi positivi e negativi inviati al selettore automatico nella sessione corrente. */
+  val subjectPoints: List<FluidSubjectPoint>
+    get() {
+      selectionVersion
+      return selectionLayer.subjectPoints
+    }
+
+  /** Vero se esiste almeno un passo di selezione da annullare. */
+  val canUndoSelection: Boolean
+    get() {
+      selectionVersion
+      return selectionLayer.canUndo
+    }
+
+  /** Vero se esiste almeno un passo di selezione da ripristinare. */
+  val canRedoSelection: Boolean
+    get() {
+      selectionVersion
+      return selectionLayer.canRedo
+    }
+
+  private fun displaySizeForSelection(): Pair<Int, Int>? {
+    val img = image ?: return null
+    return edit.geometry.outputSize(img.sourceWidth, img.sourceHeight)
+  }
+
+  private fun invalidateSelectionIfGeometryChanged() {
+    if (edit.geometry != selectionGeometry) {
+      selectionGeometry = edit.geometry
+      preparedSelectorKey = null
+      selectionLayer.resetForGeometryChange()
+      subjectLimitReached = false
+      selectionVersion = selectionLayer.version
+    }
+  }
+
+  internal fun beginSelectionStroke(nx: Float, ny: Float, add: Boolean, radiusFraction: Float = brushSize) {
+    val (w, h) = displaySizeForSelection() ?: return
+    selectionGeometry = edit.geometry
+    selectionLayer.beginStroke(w, h, nx, ny, add, radiusFraction)
+    selectionVersion = selectionLayer.version
+  }
+
+  internal fun continueSelectionStroke(nx: Float, ny: Float, add: Boolean, radiusFraction: Float = brushSize) {
+    selectionLayer.continueStroke(nx, ny, add, radiusFraction)
+    selectionVersion = selectionLayer.version
+  }
+
+  internal fun endSelectionStroke() {
+    selectionLayer.endStroke()
+    selectionVersion = selectionLayer.version
+  }
+
+  /** Applica un tratto manuale col pennello (punti normalizzati `0..1` sulla foto mostrata) come singolo passo annullabile. */
+  fun paintSelectionStroke(
+    points: List<Pair<Float, Float>>,
+    add: Boolean = selectionTool != FluidSelectionTool.BrushSubtract,
+    radiusFraction: Float = brushSize,
+  ) {
+    val (w, h) = displaySizeForSelection() ?: return
+    selectionGeometry = edit.geometry
+    selectionLayer.paintPolyline(w, h, points, add, radiusFraction)
+    selectionVersion = selectionLayer.version
+  }
+
+  /** Inverte la maschera di selezione (passo annullabile). */
+  fun invertSelection() {
+    val (w, h) = displaySizeForSelection() ?: return
+    selectionGeometry = edit.geometry
+    selectionLayer.invert(w, h)
+    selectionVersion = selectionLayer.version
+  }
+
+  /** Svuota la selezione e i tocchi automatici (passo annullabile). */
+  fun clearSelection() {
+    selectionLayer.clear()
+    subjectLimitReached = false
+    selectionVersion = selectionLayer.version
+  }
+
+  /** Annulla l'ultimo passo dello strumento «Seleziona». */
+  fun undoSelection() {
+    selectionLayer.undo()
+    subjectLimitReached = selectionLayer.subjectPoints.size >= FluidSubjectSelector.MaxPoints
+    selectionVersion = selectionLayer.version
+  }
+
+  /** Ripristina l'ultimo passo annullato dello strumento «Seleziona». */
+  fun redoSelection() {
+    selectionLayer.redo()
+    subjectLimitReached = selectionLayer.subjectPoints.size >= FluidSubjectSelector.MaxPoints
+    selectionVersion = selectionLayer.version
+  }
+
+  /**
+   * Aggiunge un tocco positivo o negativo ([point], coordinate normalizzate `0..1` sulla foto mostrata)
+   * usando [selector]. Prepara l'immagine una volta sola per geometria, rispetta il limite massimo di tocchi
+   * (`selector.maxPoints`) e, se [selector] non è disponibile (modello mancante/rovinato/poca memoria),
+   * ripiega sul pennello registrando [selectorUnavailableReason].
+   */
+  suspend fun tapSubject(point: FluidSubjectPoint, selector: FluidSubjectSelector) {
+    val img = image ?: return
+    val geometry = edit.geometry
+    val (outW, outH) = geometry.outputSize(img.sourceWidth, img.sourceHeight)
+    selectionMutex.withLock {
+      val currentPoints = selectionLayer.subjectPoints
+      if (!point.positive && currentPoints.isEmpty()) return
+      if (currentPoints.size >= selector.maxPoints) {
+        subjectLimitReached = true
+        return
+      }
+      val key = Triple(System.identityHashCode(selector), source, geometry)
+      isSelectingSubject = true
+      try {
+        if (preparedSelectorKey != key) {
+          isPreparingSubject = true
+          val displayed = displayedPreviewForSelection(img, geometry)
+          try {
+            withContext(Dispatchers.Default) { selector.prepare(displayed) }
+          } finally {
+            isPreparingSubject = false
+            if (displayed !== img.preview) displayed.recycle()
+          }
+          preparedSelectorKey = key
+        }
+        val nextPoints = currentPoints + point.clamped()
+        val mask = withContext(Dispatchers.Default) { selector.select(nextPoints) }
+        selectionGeometry = geometry
+        selectionLayer.applyAutoSelection(outW, outH, mask, nextPoints)
+        selectorUnavailableReason = null
+        subjectLimitReached = nextPoints.size >= selector.maxPoints
+        selectionVersion = selectionLayer.version
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: FluidSubjectSelectorException) {
+        preparedSelectorKey = null
+        selectorUnavailableReason = e.reason
+        if (selectionTool.isTap) selectionTool = FluidSelectionTool.BrushAdd
+      } catch (_: OutOfMemoryError) {
+        preparedSelectorKey = null
+        selectorUnavailableReason = FluidSubjectSelectorException.Reason.LowMemory
+        if (selectionTool.isTap) selectionTool = FluidSelectionTool.BrushAdd
+      } finally {
+        isPreparingSubject = false
+        isSelectingSubject = false
+      }
+    }
+  }
+
+  private fun displayedPreviewForSelection(img: EditorImage, geometry: FluidCropGeometry): Bitmap {
+    if (geometry.isIdentity) return img.preview
+    val (ow, oh) = geometry.outputSize(img.width, img.height)
+    val out = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+    val m = geometry.sourceToOutput(img.width, img.height)
+    Canvas(out).drawBitmap(
+      img.preview,
+      Matrix().apply { setValues(m.toMatrixValues()) },
+      Paint(Paint.FILTER_BITMAP_FLAG),
+    )
+    return out
+  }
+
+  /**
+   * Esporta la maschera di selezione corrente come PNG a 8 bit in scala di grigi (bianco ≥ 128 = selezionato)
+   * nelle coordinate e nell'orientamento della foto mostrata (EXIF e geometria applicati).
+   */
+  suspend fun exportMask(
+    target: File,
+    maxPixels: Long = FluidImageExport.defaultMaxPixels(appContext),
+  ): FluidImageExport.Result {
+    val (w, h) = displaySizeForSelection() ?: (1 to 1)
+    val mask = selectionLayer.currentMaskForExport(w, h)
+    return FluidImageExport.exportMask(appContext, source, edit, mask, target, maxPixels)
+  }
+
+  /** Lo stesso in un indirizzo aperto in scrittura ([target]). */
+  suspend fun exportMask(
+    target: Uri,
+    maxPixels: Long = FluidImageExport.defaultMaxPixels(appContext),
+  ): FluidImageExport.Result {
+    val (w, h) = displaySizeForSelection() ?: (1 to 1)
+    val mask = selectionLayer.currentMaskForExport(w, h)
+    return FluidImageExport.exportMask(appContext, source, edit, mask, target, maxPixels)
+  }
 
   internal suspend fun load(maxSide: Int) {
     if (image != null) return

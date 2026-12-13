@@ -46,7 +46,8 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ime-link](ime-link.md) | 10 | 177 |
 | [engine-media](media.md) | 14 | 190 |
 | [engine-ink](ink.md) | 12 | 181 |
-| [engine-editor](editor.md) | 14 | 150 |
+| [engine-editor](editor.md) | 15 | 211 |
+| [engine-editor-select](editor-select.md) | 3 | 12 |
 | [engine-notify](notify.md) | 9 | 69 |
 | [engine-account](account.md) | 37 | 1198 |
 | [engine-account-host](account-host.md) | 25 | 318 |

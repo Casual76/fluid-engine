@@ -37,6 +37,56 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
   Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
   inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
+- R38 · K-13 — **La tastiera su misura: `engine-ime-link` v1 (nuovo, opt-in).** Il modulo comune del contratto
+  «Tastiera su misura» v1 fra le app Pampa e la Fluid Keyboard (versione 2.1 della tastiera, ferma; il contratto e il
+  modulo hanno lo stesso numero di versione). Puro Android e Compose: non dipende da `engine-ai`, `engine-ai-ui` né
+  `engine-ui`, così lo include anche la tastiera.
+  - **L'aspetto del campo.** `FluidKeyboardLook` porta tutte le chiavi del § 3.2, le varianti scure `d.` dei colori,
+    la versione e il tetto di 1.024 caratteri; scrive il gettone `dev.pampa.keyboard.look=1;…` accanto a quelli di altre
+    tastiere e lo legge dal lato della tastiera (versione sconosciuta o gettone troppo lungo: tutto ignorato; chiave o
+    valore sbagliati: solo quella chiave). `FluidImeLink` lo mette nel campo con Compose (`rememberFluidImeLink`,
+    `FluidImeLinkHost`, `keyboardOptions` con `PlatformImeOptions`) o con le View (`FluidImeLinkEditText`, `bind`), e
+    se l'aspetto cambia a campo aperto fa ripartire il campo da sé.
+  - **La dettatura in sincronia.** `FluidVoiceLinkContract` (azioni `dev.pampa.voice.*`, stati, codici di errore,
+    tempi), `FluidVoiceLink` lato app (comandi della tastiera ricevuti con `InterceptPlatformTextInput` o
+    `onPrivateIMECommand`, stato e livello con `sendAppPrivateCommand` al più 20 volte al secondo, sessioni numerate,
+    incognito come proprietà) e `FluidVoiceKeyboardSession` lato tastiera (sessioni vecchie ignorate, 1 s per la
+    risposta, 500 ms per il livello). `FluidImeLinkKeyboard.decide` dice alla tastiera cosa vale nel campo.
+  - **Dove si spegne** (§ 6.1): nei campi password e speciali e a schermo bloccato tutto il contratto, nei due lati; in
+    incognito (anche `IME_FLAG_NO_PERSONALIZED_LEARNING`) niente aspetto e niente `settings`, la sessione unica resta.
+  - **Le impostazioni della voce.** `FluidVoiceSettingsReader` legge `settings/1` e `vocabulary/1` dal provider della
+    tastiera, solo se è di una tastiera Pampa affidabile; osserva `notifyChange`; senza permesso, prima dello sblocco o
+    senza tastiera usa i valori di serie e lo dice nel registro (solo il motivo). La tastiera costruisce le righe con
+    `FluidVoiceSettingsContract`.
+  - **La fiducia in un posto solo.** `FluidImeLinkTrust`: l'impronta del certificato Pampa e i pacchetti tastiera
+    (`dev.pampa.keyboard`, `dev.pampa.keyboard.debug`); `hasSigningCertificate` da Android 9, l'unico firmatario su
+    Android 8. Il manifest del modulo porta le `<queries>` delle tastiere e il solo `uses-permission` di
+    `READ_VOICE_SETTINGS`: il permesso lo dichiara solo la tastiera.
+  - La copia di riferimento del contratto è in `skill/fluid-engine/references/contratti/`, la scheda in
+    `moduli/ime-link.md`. Nessuna modifica richiesta nelle app che non includono il modulo. Restano da provare sul
+    telefono (T15.2 della tastiera) le due viste dei pacchetti, `hasSigningCertificate` vero e il permesso con l'app
+    installata prima della tastiera.
+- R38 · K-13, dopo la revisione — **`engine-ime-link`: osservatore sicuro, fiducia per connessione, View come
+  Compose.**
+  - **`FluidVoiceSettingsReader.observe` non fa più cadere l'app.** Osservava anche il provider della `.debug`, che sui
+    telefoni degli utenti non c'è: da Android 8 il sistema lancia `SecurityException`, e lo stesso senza tastiera o
+    senza permesso. Ora osserva solo il provider della tastiera affidabile, solo col permesso, e se il sistema rifiuta
+    non osserva niente e lo dice nel registro; l'app richiama `observe` quando la tastiera o il permesso arrivano.
+  - **La fiducia è per connessione d'input.** I comandi di una connessione di prima, o nata mentre l'IME attivo era
+    un'altra tastiera, si buttano anche se intanto l'impostazione dice Fluid Keyboard (la corsa al cambio di tastiera).
+    Ogni `state` ricontrolla l'IME attivo.
+  - **Le View passano dalla stessa strada di Compose:** `FluidImeLinkEditText` fa passare `onCreateInputConnection` dal
+    modulo (tipo di campo riletto a ogni apertura, niente gettoni in un campo diventato password, nessuno stato a una
+    tastiera non Pampa dopo il cambio). Il «non imparare» messo dall'app non si toglie più, e la sessione risulta in
+    incognito.
+  - **Sessioni:** il contatore è unico per processo, quindi un messaggio in ritardo del campo di prima non fa più
+    ignorare il campo nuovo. Su un `listen` a cui il `Listener` non risponde mentre l'app ascolta già, il modulo
+    rimanda lo stato da solo, e la tastiera non torna a riposo se l'ultimo stato è `listening`.
+  - **Impostazioni:** con la tastiera vera e la `.debug` insieme si legge quella attiva. I tetti del vocabolario sono
+    quelli di K-01, 400 parole da al più 64 caratteri (prima 2.000 da 100). L'istruzione si taglia su un confine di
+    carattere, e i tag delle lingue sono solo ASCII.
+  - `FluidKeyboardLook.Reading.ignoredKeys` porta solo nomi di chiavi della v1; le altre coppie si contano in
+    `unknownKeys`, così nei registri non finisce testo scelto da un'app.
 - R38 · E-136, E-139, E-137, E-138, E-125…E-128, E-140, E-141 — **I visori: la cartella sicura, il testo per l'app e il
   foglio Informazioni nelle schede** (pacchetto 12, `r38/visori`). **BREAKING: no** (firme della R37 nel bytecode,
   membri nuovi delle interfacce con l'implementazione di serie: `R38ViewerCompatTest`, `R38VisoriSignatureTest`).

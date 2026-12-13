@@ -31,6 +31,7 @@ references/
   design-system.md            inventario storico di engine-ui (le schede sotto lo sostituiscono, resta per il contesto)
   componenti/                 UNA SCHEDA PER FAMIGLIA di engine-ui (scopo, uso, comportamento, trappole)
   moduli/                     UNA SCHEDA PER MODULO senza UI o opt-in (foundation ... ai-ui, wear, richtext, viewer, viewer-famiglie)
+  contratti/                  le COPIE DI RIFERIMENTO dei contratti con altre app (testo identico all'originale, con l'origine in testa)
   api/                        catalogo GENERATO: ogni dichiarazione pubblica con la firma
 scripts/                      gen_api_catalog.py, check_docs.py, sync_docs.py
 ```
@@ -78,6 +79,7 @@ configura ferma tutto il build). Tutto sotto `dev.antigravity.fluidengine.*`. De
 | `engine-security` | il blocco dell'app con l'impronta, la schermata di vetro, il PIN dell'app, il contenuto protetto, l'anteprima oscurata nelle recenti (**opt-in**, dalla 4.0) | `moduli/security.md` |
 | `engine-qr` | il QR di «Mostra come QR» nel foglio di condivisione, con ZXing core (**opt-in**, dalla 4.0) | `moduli/qr.md` |
 | `engine-share-in` | gli arrivi da altre app: le forme di Android lette in un modo solo, la copia subito con tetto, il foglio sopra l'app di partenza (**opt-in**, dalla 4.0) | `moduli/share-in.md` |
+| `engine-ime-link` | la tastiera su misura col contratto K-13 v1: l'aspetto che un campo chiede alla Fluid Keyboard, la dettatura in sincronia (un microfono, quello dell'app), le impostazioni della voce dalla tastiera, la fiducia per firma Pampa; puro Android e Compose (**opt-in**, R38) | `moduli/ime-link.md`, `contratti/k13-tastiera-su-misura-v1.md` |
 | `engine-richtext` | l'editor di testo con formattazione (elenchi e citazioni annidati, link, barra sopra la tastiera), HTML ristretto, Markdown, testo (**opt-in**, dalla 3.1.0) | `moduli/richtext.md` |
 | `engine-viewer` | i decodificatori dei visori di file: PDF, testo con charset e colori di sintassi, GIF e WebP animate, il `Player` di Media3, il risolutore dal MIME al preset e il registro delle famiglie (**opt-in**, dalla 4.0) | `moduli/viewer.md` |
 | `engine-sync` | la sincronizzazione: registro locale, invio una volta sola, unione per campo e dei testi lunghi, pietre tombali, verso il relay cifrato dell'Account Pampa; WorkManager (**opt-in**, dalla 4.0) | `moduli/sync.md` |
@@ -168,6 +170,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | luce che segue la voce sul bordo di un campo, di una pillola o dello schermo, attesa in movimento | `componenti/voice-glow.md` |
 | il fascio della dettatura di Aria (tastiera, campo del pop-up, bordo dello schermo), livello dal PCM | `moduli/ai-ui-fascio-della-voce.md` |
 | due facce di una scheda che si scambiano con un’onda, oppure un impulso attorno a un avatar | `componenti/distortion-wave.md` |
+| vestire la tastiera col mio stile mentre il campo è a fuoco, far comandare la mia dettatura dal tasto microfono della tastiera, leggere lingua, stile e vocabolario della dettatura dalla tastiera | `moduli/ime-link.md` (opt-in; la specifica: `contratti/k13-tastiera-su-misura-v1.md`) |
 | vibrazioni | `componenti/aptica.md` |
 | il materiale di vetro, i ruoli, il costo; i **due materiali** della 4.0 (`Liquid`, il vetro nuovo, e `Classic`, quello di prima: chi sceglie, cosa cambia per un'app che aggiorna, come tenere il vetro di prima) | `componenti/vetro.md`; la libreria backdrop di Kyant0: `vetro-backdrop.md` |
 | una forma che si trasforma in un'altra (la card che si espande, il tasto che diventa menu) | `componenti/fluid-physics.md`; il motore dentro: `fluid-physics-motore.md` |

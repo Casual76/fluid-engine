@@ -98,6 +98,8 @@ $EngineModules = [ordered]@{
   "engine-auth-google" = @("engine-foundation", "engine-auth")
   "engine-qr"         = @("engine-foundation", "engine-ui")
   "engine-share-in"   = @("engine-foundation", "engine-ui")
+  # R38 (K-13): la tastiera su misura. Puro Android e Compose: nessun modulo dell'engine, cosi' lo include anche la Fluid Keyboard.
+  "engine-ime-link"   = @()
   "engine-notify"     = @("engine-foundation")
   "engine-account"    = @("engine-foundation", "engine-storage")
   "engine-account-host" = @("engine-foundation", "engine-storage", "engine-account", "engine-auth", "engine-vault", "engine-sync")
@@ -179,7 +181,7 @@ $EngineModules = [ordered]@{
 # (-Modules ...,engine-transfer); la pagina "Trasferimenti" e la pillola stanno gia' in engine-ui.
 # engine-files (F8.18: lo sfoglia-file, sopra engine-viewer) idem: lo chiede un'app che fa sfogliare o scegliere file
 # (-Modules ...,engine-files). Nessun permesso: le cartelle arrivano dal selettore di sistema.
-$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local")
+$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local", "engine-ime-link")
 # engine-ai-memory (F9.3: la memoria di PampAI, cifrata con engine-vault, la pertinenza con engine-search, l'estrattore
 # dopo i turni, la revoca, i ricordi delle altre app, la memoria di prima di Room v7) idem: lo chiede solo PampAI
 # (-Modules ...,engine-ai-memory). Le altre app propongono i ricordi col formato di engine-ai (ai.memory) e non lo
@@ -458,6 +460,7 @@ $notes = @(
   @("engine-auth-google", "Continua con Google e concessioni Google spente; librerie Google non libere (opt-in)"),
   @("engine-qr", "il QR di 'Mostra come QR' nel foglio di condivisione, ZXing core (opt-in)"),
   @("engine-share-in", "arrivi da altre app: lettura, copia con tetto, foglio sopra l'app di partenza (opt-in)"),
+  @("engine-ime-link", "tastiera su misura: aspetto del campo, dettatura in sincronia, impostazioni della voce con la Fluid Keyboard (opt-in)"),
   @("engine-notify", "notifiche vere, Live Update di Android 16, promemoria che arrivano davvero (opt-in)"),
   @("engine-account", "l'Account Pampa visto da un'app, attraverso Pampa Store e mai la rete (opt-in)"),
   @("engine-account-host", "il motore dell'account dentro Pampa Store: custodia delle chiavi, sessione (opt-in, solo lo Store)"),

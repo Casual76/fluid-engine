@@ -1,0 +1,61 @@
+// R38 · K-13 · «Tastiera su misura»: il modulo comune del contratto v1 fra le app Pampa e la Fluid Keyboard. Porta
+// l'aspetto che un campo chiede alla tastiera (FluidKeyboardLook, scritto dall'app e letto dalla tastiera), il canale
+// della dettatura in sincronia (una sessione sola, un microfono solo), la lettura delle impostazioni della voce dal
+// provider della tastiera e la fiducia fra app firmate Pampa, in un posto solo. Puro Android e Compose: niente
+// engine-ai, niente engine-ai-ui. Opt-in: lo includono solo le app che parlano con la tastiera, e la tastiera stessa.
+// Il contratto e il modulo hanno lo stesso numero di versione (v1): la copia di riferimento sta in
+// skill/fluid-engine/references/contratti/k13-tastiera-su-misura-v1.md.
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+  id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.imelink'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+  }
+
+  buildFeatures {
+    compose = true
+  }
+
+  testOptions {
+    unitTests {
+      // Il campo Compose vero (InterceptPlatformTextInput) e le firme col PackageManager di Robolectric.
+      includeAndroidResources = true
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+}
+
+dependencies {
+  // Solo Compose: KeyboardOptions e PlatformImeOptions per dichiarare il campo, InterceptPlatformTextInput per ricevere i
+  // comandi della tastiera. Nessun modulo dell'engine: la tastiera lo include senza portarsi dietro il design system.
+  api platform("androidx.compose:compose-bom:${engine.composeBom}")
+  api 'androidx.compose.ui:ui'
+  api 'androidx.compose.foundation:foundation'
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
+  // Solo nelle prove: la parita' dei tetti del vocabolario con quelli di K-01 (AiAssistDictation). Il modulo non dipende
+  // dal ponte, e K13ApiTest lo controlla.
+  testImplementation project(':engine-ai-bridge')
+}

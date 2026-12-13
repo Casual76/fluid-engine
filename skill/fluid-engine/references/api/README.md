@@ -43,6 +43,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
 | [engine-share-in](share-in.md) | 3 | 78 |
+| [engine-ime-link](ime-link.md) | 10 | 146 |
 | [engine-media](media.md) | 14 | 190 |
 | [engine-ink](ink.md) | 12 | 181 |
 | [engine-editor](editor.md) | 14 | 150 |

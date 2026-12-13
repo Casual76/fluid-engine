@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    R38 · K-13 (contratto «Tastiera su misura» v1).
+
+    § 5.2: il solo uses-permission per leggere le impostazioni della voce dal provider della tastiera. Il permesso NON
+    si dichiara qui (niente <permission>): lo dichiara solo la Fluid Keyboard. Il modulo finisce in ogni app che lo
+    usa, anche in quelle firmate con la chiave di debug, e due app che dichiarano lo stesso permesso con firme diverse
+    non si installano insieme (INSTALL_FAILED_DUPLICATE_PERMISSION).
+  -->
+  <uses-permission android:name="dev.pampa.keyboard.permission.READ_VOICE_SETTINGS" />
+
+  <!--
+    § 1: da Android 11 l'app non e' detto che veda la tastiera. Le <queries> coi pacchetti tastiera arrivano all'app con
+    l'unione dei manifest, e servono a controllarne la firma. Sono gli stessi pacchetti di
+    FluidImeLinkTrust.KeyboardPackages: li tengono in passo K13ApiTest (questo file) e K13TrustTest (il manifest
+    unito). dev.pampa.keyboard.misure no.
+  -->
+  <queries>
+    <package android:name="dev.pampa.keyboard" />
+    <package android:name="dev.pampa.keyboard.debug" />
+  </queries>
+</manifest>

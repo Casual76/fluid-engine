@@ -272,6 +272,8 @@ DIR_FAMILY = {
     # i moduli facoltativi della condivisione (F8.10)
     "qr": "qr",
     "sharein": "share-in",
+    # la tastiera su misura: il contratto con la Fluid Keyboard (R38, K-13)
+    "imelink": "ime-link",
     # foto e allegati: il selettore, il contratto delle sorgenti, il pannello degli allegati (F8.14)
     "media": "media",
     # il disegno e le annotazioni sopra androidx.ink (F8.16)
@@ -330,6 +332,7 @@ FAMILY_TITLES = {
     "auth-google": "engine-auth-google",
     "qr": "engine-qr",
     "share-in": "engine-share-in",
+    "ime-link": "engine-ime-link",
     "media": "engine-media",
     "ink": "engine-ink",
     "editor": "engine-editor",

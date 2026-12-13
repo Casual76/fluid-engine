@@ -177,6 +177,11 @@ dei modelli») e `moduli/ai-orchestrator.md` (`AiOrchestratorConfig`).
   `<uses-permission android:name="android.permission.RECORD_AUDIO" />`: senza, Android nega il permesso subito, senza
   chiedere, e il microfono non parte. Il permesso a runtime si chiede solo dall'onboarding, dalle impostazioni o al
   tocco del microfono, mai a sorpresa.
+- **`ProviderAdmissionDenied` estende intenzionalmente `CancellationException`** (P-31c / P-37): un diniego di
+  fatturazione (`key_billing`) o di selezione (`selection_changed`) non deve mai finire in un failover silenzioso verso
+  altri provider cloud. Chi ha un `catch (e: CancellationException) { throw e }` e vuole gestire `key_billing`
+  (chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve) deve intercettare
+  `ProviderAdmissionDenied` **prima** di `CancellationException`.
 
 ## Dalla 1.27.0: i tool federati (`engine-ai-bridge`)
 

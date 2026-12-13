@@ -24,8 +24,18 @@ data class Transcription(
 
 /**
  * La trascrizione segue l'ordine dei provider scelto per la voce: il primo con chiave prova, i
- * successivi sono riserva. Un diniego, una chiave o una lingua rifiutata e un pezzo troppo
- * grande fermano il giro. La lingua nulla lascia il rilevamento al servizio.
+ * successivi sono riserva. Un diniego ([dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied]),
+ * una chiave o una lingua rifiutata e un pezzo troppo grande fermano il giro. La lingua nulla lascia il
+ * rilevamento al servizio.
+ *
+ * **Nota su `key_billing` e [kotlinx.coroutines.CancellationException] (P-31c / P-37):**
+ * [dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied] estende intenzionalmente
+ * [kotlinx.coroutines.CancellationException] affinché un diniego di fatturazione (`key_billing`) o di
+ * selezione (`selection_changed`) non venga mangiato come failover silenzioso verso altri provider cloud.
+ * I chiamanti che hanno un `catch (e: CancellationException) { throw e }` e vogliono gestire `key_billing`
+ * (ad esempio chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve) devono
+ * intercettare [dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied] **prima** di
+ * [kotlinx.coroutines.CancellationException].
  */
 class Transcriber(private val providers: suspend () -> List<ReadyProvider>) {
 

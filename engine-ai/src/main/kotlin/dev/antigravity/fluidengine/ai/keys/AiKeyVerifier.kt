@@ -84,11 +84,12 @@ class ModelCatalogStore(private val directory: File) {
 
   suspend fun load(provider: ProviderId): ModelCatalogue? {
     memory.value[provider]?.let { return it }
-    return writes.withLock {
-      memory.value[provider]?.let { return@withLock it }
-      withContext(Dispatchers.IO) {
+    // R38 · P-85: acquisisce e rilascia `writes` sempre su Dispatchers.IO, mai trattenuto verso il Main Thread.
+    return withContext(Dispatchers.IO) {
+      writes.withLock {
+        memory.value[provider]?.let { return@withLock it }
         val file = file(provider)
-        if (!file.exists()) return@withContext null
+        if (!file.exists()) return@withLock null
         runCatching {
           val json = Json.parseToJsonElement(file.readText())
           val decoded = decode(json) ?: return@runCatching null
@@ -112,10 +113,12 @@ class ModelCatalogStore(private val directory: File) {
   internal suspend fun forSelection(provider: ProviderId, snapshot: AiKeyStore.Snapshot?): ModelCatalogue? {
     val cached = load(provider)
     if (provider != ProviderId.OPENROUTER || snapshot == null) return cached
-    return writes.withLock {
-      val revision = refresh(provider).priceRevision
-      if (revision != null && revision != snapshot.verification) ModelCatalogue(emptyList(), emptyList())
-      else memory.value[provider]
+    return withContext(Dispatchers.IO) {
+      writes.withLock {
+        val revision = refresh(provider).priceRevision
+        if (revision != null && revision != snapshot.verification) ModelCatalogue(emptyList(), emptyList())
+        else memory.value[provider]
+      }
     }
   }
 
@@ -132,7 +135,7 @@ class ModelCatalogStore(private val directory: File) {
     )
   }
 
-  suspend fun save(provider: ProviderId, catalogue: ModelCatalogue): Unit {
+  suspend fun save(provider: ProviderId, catalogue: ModelCatalogue): Unit = withContext(Dispatchers.IO) {
     val state = refresh(provider)
     state.publication.withLock {
       state.generation++
@@ -149,9 +152,9 @@ class ModelCatalogStore(private val directory: File) {
 
   internal suspend fun write(
     provider: ProviderId, catalogue: ModelCatalogue, ticket: Long, retryMain: Long?, verification: String?,
-  ): Unit = writes.withLock {
-    revisions.getValue(provider).changing {
-      withContext(Dispatchers.IO) {
+  ): Unit = withContext(Dispatchers.IO) {
+    writes.withLock {
+      revisions.getValue(provider).changing {
         val target = file(provider)
         val priceRevision = verification.takeIf { provider == ProviderId.OPENROUTER }
         val explicit = provider == ProviderId.OPENROUTER && verification == null
@@ -334,12 +337,14 @@ class AiKeyVerifier(
   suspend fun markUnavailable(provider: ProviderId, model: String) {
     val state = catalogs.refresh(provider)
     val id = provider.catalogId(model) ?: return
-    state.publication.withLock {
-      state.excludedAfter = state.generation
-      state.chatRevision.changing {
-        gone.update { it + (provider to (it[provider].orEmpty() + id)) }
+    withContext(Dispatchers.IO) {
+      state.publication.withLock {
+        state.excludedAfter = state.generation
+        state.chatRevision.changing {
+          gone.update { it + (provider to (it[provider].orEmpty() + id)) }
+        }
+        catalogs.load(provider)?.let { reconcile(provider, it) }
       }
-      catalogs.load(provider)?.let { reconcile(provider, it) }
     }
   }
 
@@ -363,11 +368,13 @@ class AiKeyVerifier(
   suspend fun verify(provider: ProviderId): VerifyResult {
     val state = catalogs.refresh(provider)
     val now = clock()
-    val ticket = state.publication.withLock {
-      catalogs.load(provider)
-      if (state.retryMain?.let { it > now } == true) return VerifyResult.Failed(null)
-      ++state.generation
-    }
+    val ticket = withContext(Dispatchers.IO) {
+      state.publication.withLock {
+        catalogs.load(provider)
+        if (state.retryMain?.let { it > now } == true) return@withContext null
+        ++state.generation
+      }
+    } ?: return VerifyResult.Failed(null)
     val snapshot = keys.snapshot(provider, state.series) ?: return VerifyResult.Invalid
     val key = snapshot.value
     val client = providers.forVerification(provider, key, catalogs, clock) ?: return VerifyResult.Invalid
@@ -378,13 +385,15 @@ class AiKeyVerifier(
       val credits = credits(client)
       val atMillis = clock()
       keys.verifyCatalog(provider, key, atMillis, snapshot) { revision ->
-        state.ifCurrent(ticket) {
-          val accepted = request.preserveSkipped(catalogue)
-          publish(provider, accepted, atMillis, credits, ticket, revision)
-          val chosen = if (provider == ProviderId.OPENROUTER) settings.current().chatModels[provider] else null
-          val chosenIsFree = accepted.chat.firstOrNull { it.id == chosen }?.free == true
-          VerifyResult.Ok(accepted, credits, chosen, chosenIsFree)
-        } ?: throw Superseded()
+        withContext(Dispatchers.IO) {
+          state.ifCurrent(ticket) {
+            val accepted = request.preserveSkipped(catalogue)
+            publish(provider, accepted, atMillis, credits, ticket, revision)
+            val chosen = if (provider == ProviderId.OPENROUTER) settings.current().chatModels[provider] else null
+            val chosenIsFree = accepted.chat.firstOrNull { it.id == chosen }?.free == true
+            VerifyResult.Ok(accepted, credits, chosen, chosenIsFree)
+          } ?: throw Superseded()
+        }
       } ?: VerifyResult.Failed(null)
     } catch (_: CatalogWaiting) {
       VerifyResult.Failed(null)
@@ -430,9 +439,11 @@ class AiKeyVerifier(
   ) {
     val deadline = request.retryMain ?: return
     keys.commitCatalog(provider, snapshot) { revision ->
-      catalogs.refresh(provider).ifCurrent(ticket) {
-        val old = catalogs.load(provider) ?: ModelCatalogue(emptyList(), emptyList())
-        catalogs.write(provider, old.waitForMain(deadline), ticket, deadline, revision)
+      withContext(Dispatchers.IO) {
+        catalogs.refresh(provider).ifCurrent(ticket) {
+          val old = catalogs.load(provider) ?: ModelCatalogue(emptyList(), emptyList())
+          catalogs.write(provider, old.waitForMain(deadline), ticket, deadline, revision)
+        }
       }
     }
   }
@@ -581,19 +592,28 @@ class AiKeyVerifier(
     val state = catalogs.refresh(provider)
     val now = clock()
     val revision = if (provider == ProviderId.OPENROUTER) keys.verificationRevision(provider) else null
-    val ticket = state.publication.withLock {
-      val cached = catalogs.load(provider)
-      if (cached != null) reconcile(provider, cached)
-      val retry = state.retryMain
-      if (retry != null && now < retry) return cached
-      val refreshedAt = settings.current().modelsRefreshedAt[provider] ?: 0L
-      val priceChanged = state.priceRevision != null && state.priceRevision != revision
-      // P-73: anche una cache letta senza le modalita' della trascrizione (state.modalitiesStale).
-      val due = priceChanged || retry != null || state.modalitiesStale ||
-        listOfNotNull(cached?.sttRetryAtMillis, cached?.imageRetryAtMillis).any { it <= now }
-      if (!force && !due && cached != null && now - refreshedAt < DAY_MILLIS) return cached
-      ++state.generation
-    }
+    var cachedResult: ModelCatalogue? = null
+    val ticket = withContext(Dispatchers.IO) {
+      state.publication.withLock {
+        val cached = catalogs.load(provider)
+        if (cached != null) reconcile(provider, cached)
+        val retry = state.retryMain
+        if (retry != null && now < retry) {
+          cachedResult = cached
+          return@withContext null
+        }
+        val refreshedAt = settings.current().modelsRefreshedAt[provider] ?: 0L
+        val priceChanged = state.priceRevision != null && state.priceRevision != revision
+        // P-73: anche una cache letta senza le modalita' della trascrizione (state.modalitiesStale).
+        val due = priceChanged || retry != null || state.modalitiesStale ||
+          listOfNotNull(cached?.sttRetryAtMillis, cached?.imageRetryAtMillis).any { it <= now }
+        if (!force && !due && cached != null && now - refreshedAt < DAY_MILLIS) {
+          cachedResult = cached
+          return@withContext null
+        }
+        ++state.generation
+      }
+    } ?: return cachedResult
     val snapshot = keys.snapshot(provider, state.series) ?: return catalogs.load(provider)
     val client = providers.forVerification(provider, snapshot.value, catalogs, clock) ?: return catalogs.load(provider)
     val request = CatalogRequest(CatalogAccess(clock, catalogs, provider))
@@ -602,7 +622,9 @@ class AiKeyVerifier(
       val credits = credits(client)
       val at = clock()
       keys.commitCatalog(provider, snapshot) { revision ->
-        state.ifCurrent(ticket) { publish(provider, request.preserveSkipped(catalogue), at, credits, ticket, revision) }
+        withContext(Dispatchers.IO) {
+          state.ifCurrent(ticket) { publish(provider, request.preserveSkipped(catalogue), at, credits, ticket, revision) }
+        }
       }
     } catch (e: CancellationException) {
       throw e

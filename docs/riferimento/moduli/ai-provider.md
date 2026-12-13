@@ -152,7 +152,13 @@ consegna. L'engine accetta fino a 4 MiB di maschera, una misura come `1K` e una 
 Con «Solo gratuiti» la trascrizione passa per i Whisper di Groq e Gemini 3.5 Transcribe solo con chiave `Free`,
 per OpenRouter col prezzo gratuito confermato dal catalogo, mai per Mistral. La fabbrica dà precedenza ai gratuiti
 già confermati con il filtro attivo. Senza una dichiarazione e senza alternative gratuite emerge `key_billing`.
-Per i pezzi lunghi la chiave non dichiarata ferma la spesa anche a filtro spento e senza tempi. Le immagini Gemini con chiave gratuita danno `image_no_model` finché l'elenco
+Per i pezzi lunghi la chiave non dichiarata ferma la spesa anche a filtro spento e senza tempi.
+**`ProviderAdmissionDenied` estende intenzionalmente `CancellationException`** (P-31c / P-37) affinché un diniego
+di fatturazione (`key_billing`) o di selezione (`selection_changed`) non venga mangiato come failover silenzioso verso
+altri provider cloud: i chiamanti che hanno `catch (e: CancellationException) { throw e }` e vogliono gestire
+`key_billing` (ad esempio chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve)
+devono intercettare `ProviderAdmissionDenied` **prima** di `CancellationException`.
+Le immagini Gemini con chiave gratuita danno `image_no_model` finché l'elenco
 esplicito dei modelli gratuiti resta vuoto. Le chiavi sconosciute per immagini contano a pagamento.
 Su OpenRouter le voci `prompt`, `completion`, `request`, `image`, `image_output`, `image_token` e `web_search`
 devono essere presenti e tutte a zero, come qualunque voce aggiuntiva. Una tariffa variabile (-1) esclude il gratuito.
@@ -168,6 +174,16 @@ processo. Le scritture che possono cambiare il prezzo, la chiave o il catalogo a
 dalla fabbrica. L'ordine della voce e il modello STT sono pertinenti solo alle trascrizioni. La validazione si
 ripete sul dispatcher del trasporto, dopo le ammissioni. La lettura sospesa di un deposito non nasconde una
 scrittura intervenuta su un altro. Con `selection_changed` rifare la selezione prima di proporre un nuovo invio.
+**P-85 · Restrizioni del chiamante in `ProviderFactory.build(provider, settings)`:** il controllo di invio confronta
+lo stato dello store catturato al momento di `build()` contro quello attuale su `freeOnly`, `sttModels`, `sttOrder`,
+`openRouterDataPolicy`, `openRouterRouting` e `openRouterFallbacks`. Rispetto al parametro `settings` passato dal
+chiamante: su `sttModels`, `sttOrder`, `openRouterDataPolicy` e `openRouterRouting` richiede corrispondenza stretta
+con lo store corrente (impedendo finestre TOCTOU e bypass come `DENY` → `ACCOUNT` o routing/voce obsoleti); su
+`openRouterFallbacks` accetta esclusivamente una sottosequenza ordinata delle riserve dello store (ad esempio
+`emptyList()` per lo spend coordinator o un sottoinsieme nello stesso ordine, respingendo ampliamenti e riordini);
+su `freeOnly` impedisce di aggirare `freeOnly = true` passando `freeOnly = false`. Ogni mutazione dello store dopo
+`build()` continua a lanciare `ProviderAdmissionDenied("selection_changed")`.
+Prove: `R38P85ProviderFactoryTest`.
 
 Aprire ciascun file delle preferenze una sola volta. Le facciate dell'engine, anche su delegati trasparenti
 dello stesso DataStore, condividono contatori di revisione per tipo di deposito, operazione e servizio.

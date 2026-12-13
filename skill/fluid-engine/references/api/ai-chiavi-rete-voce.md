@@ -272,7 +272,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `data class Transcription(val text: String, val provider: ProviderId, val model: String, val transcript: Transcript? = null)` — Chi ha trascritto e cosa.
   - `fun copy(text: String = this.text, provider: ProviderId = this.provider, model: String = this.model): Transcription`
-- `class Transcriber(private val providers: suspend () -> List<ReadyProvider>)` — La trascrizione segue l'ordine dei provider scelto per la voce: il primo con chiave prova, i successivi sono riserva. Un diniego, una chiave o una lingua rifiutata e un pezzo troppo grande fermano il giro. La lingua nulla lascia il rilevamento al servizio.
+- `class Transcriber(private val providers: suspend () -> List<ReadyProvider>)` — La trascrizione segue l'ordine dei provider scelto per la voce: il primo con chiave prova, i successivi sono riserva. Un diniego ([dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied]), una chiave o una lingua rifiutata e un pezzo troppo grande fermano il giro. La lingua nulla lascia il rilevamento al servizio.
   - `suspend fun transcribe(audio: File, language: String?, hint: String?): Transcription` — Firma storica. La riserva è ammessa solo per la dettatura.
   - `suspend fun dictate(audio: File, language: String?, hint: String?, timestamps: TranscriptionTiming = TranscriptionTiming.NONE, mime: String = "audio/wav"): Transcription`
   - `suspend fun transcribe(audio: File, language: String?, hint: String?, timestamps: TranscriptionTiming = TranscriptionTiming.NONE, mime: String = "audio/wav"): Transcription` — Il percorso esteso è per un pezzo, anche con NONE. Un altro invio richiede una nuova scelta dell'ospite.

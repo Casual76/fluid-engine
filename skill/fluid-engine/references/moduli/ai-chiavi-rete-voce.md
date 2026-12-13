@@ -378,7 +378,7 @@ ProviderId.entries.forEach { launch { verifier.refreshIfStale(it) } }
   o un riallineamento dalla cache fresca mantengono l'esclusione. L'insieme dura al massimo quanto la
   sessione del deposito nel processo. Una nuova sessione rilegge le preferenze salvate, inclusi gli
   eventuali sostituti. La semplice assenza temporanea da un elenco non equivale a una segnalazione esplicita.
-- `ModelCatalogStore`: `load` risponde dalla memoria, poi dal file (che puo' essere assente o illeggibile -> `null`); `save` scrive memoria e file (`directory` si crea; un errore di scrittura non lancia). Il formato corrente è `"v": 2`. La lettura accetta anche la v1 e considera assenti le versioni sconosciute.
+- `ModelCatalogStore`: `load` risponde dalla memoria, poi dal file (che puo' essere assente o illeggibile -> `null`); `save` scrive memoria e file (`directory` si crea; un errore di scrittura non lancia). Il formato corrente è `"v": 2`. La lettura accetta anche la v1 e considera assenti le versioni sconosciute. **P-85:** i mutex del catalogo (`writes` e `publication` in `ModelCatalogStore` e `AiKeyVerifier`) vengono acquisiti e rilasciati interamente su `Dispatchers.IO`, mai trattenuti attraverso un rientro sul Main Thread, evitando deadlock AB-BA con chiamanti concorrenti su Main (`R38P85CatalogDeadlockTest`).
 
 **Trappole.**
 - La verifica e' una **chiamata di rete costosa** sul tetto del provider: non va fatta a ogni apertura delle impostazioni, per quello c'e' `refreshIfStale`.
@@ -555,6 +555,11 @@ class Transcriber(providers: suspend () -> List<ReadyProvider>) {
 - La lista vuota dà `AiError.Unauthorized`. Per la dettatura storica a tre argomenti o `dictate`, la riserva copre
   rete, timeout, quota, errore del server e modello indisponibile. Dinieghi, cancellazioni, chiave rifiutata, blocchi,
   formato o lingua rifiutati e risposte illeggibili fermano il giro. Un testo esplicitamente vuoto può indicare silenzio.
+- **`ProviderAdmissionDenied` estende intenzionalmente `CancellationException` (P-31c / P-37):** un diniego di
+  fatturazione (`key_billing`) o di selezione (`selection_changed`) non viene mangiato come failover silenzioso verso
+  altri provider cloud. I chiamanti che hanno `catch (e: CancellationException) { throw e }` e vogliono gestire
+  `key_billing` (ad esempio chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve)
+  devono intercettare `ProviderAdmissionDenied` **prima** di `CancellationException`.
 - Per i lavori lunghi passare `timestamps` a `transcribe`, anche `NONE`, oppure usare direttamente il provider con
   `TranscribeOptions(..., longJob = true)`. Un solo tentativo per pezzo, anche in caso di errore o disponibilità di
   budget. La scelta di riprovare spetta all'ospite. Per segnalare la partenza al ponte installare

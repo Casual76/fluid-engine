@@ -105,6 +105,12 @@ class ProviderFactory(
 
   enum class Kind { CHAT, STT }
 
+  /**
+   * Costruisce un [ReadyProvider] per [provider] con le [settings] passate dal chiamante.
+   * Il controllo di invio confronta lo store al momento di `build()` contro quello attuale e ammette solo
+   * `openRouterFallbacks` come sottosequenza ordinata dello store (es. `emptyList()`) e `freeOnly` non meno
+   * restrittivo; su `sttModels`, `sttOrder`, `openRouterDataPolicy` e `openRouterRouting` esige corrispondenza stretta.
+   */
   suspend fun build(provider: ProviderId, settings: AiSettings): ReadyProvider? {
     val snapshot = keys.snapshot(provider) ?: return null
     return create(provider, settings, snapshot.value, snapshot)
@@ -113,8 +119,10 @@ class ProviderFactory(
   private suspend fun create(
     provider: ProviderId, settings: AiSettings, key: String, snapshot: AiKeyStore.Snapshot?,
     catalogStore: ModelCatalogStore? = catalogs, catalogClock: () -> Long = clock,
+    storeSettings: AiSettings? = null,
   ): ReadyProvider? {
     val freeLimit = snapshot != null
+    val storeAtBuild = if (snapshot == null) null else storeSettings ?: this@ProviderFactory.settings.current()
     val billing = snapshot?.billing ?: AiKeyBilling.Unknown
     val raw = catalogStore?.forSelection(provider, snapshot)
     val excluded = if (freeLimit && provider == ProviderId.GEMINI) catalogStore?.excludedChats().orEmpty() else emptySet()
@@ -149,6 +157,7 @@ class ProviderFactory(
     val requireListedChat = provider == ProviderId.GEMINI && catalogue != null
     val client = decorate(built)
     val guarded = if (snapshot == null) client else {
+      val baseline = checkNotNull(storeAtBuild)
       val check = DispatchCheck { kind ->
         val prefs = this@ProviderFactory.settings
         // Prima di qualunque lettura sospendibile. Le stesse revisioni vengono verificate alla consegna.
@@ -164,14 +173,27 @@ class ProviderFactory(
           if (built is OpenRouterProvider) add(built.catalogueRevision)
         })
         val current = prefs.current()
-        val voiceChanged = kind == ProviderAttemptKind.TRANSCRIPTION &&
-          (settings.sttModels[provider] != current.sttModels[provider] || settings.sttOrder != current.sttOrder)
-        val routerChanged = provider == ProviderId.OPENROUTER &&
-          (settings.openRouterDataPolicy != current.openRouterDataPolicy || settings.openRouterRouting != current.openRouterRouting ||
-            (kind == ProviderAttemptKind.CHAT && settings.openRouterFallbacks != current.openRouterFallbacks))
+        val voiceChanged = kind == ProviderAttemptKind.TRANSCRIPTION && (
+          settings.sttModels[provider] != current.sttModels[provider] ||
+            baseline.sttModels[provider] != current.sttModels[provider] ||
+            settings.sttOrder != current.sttOrder ||
+            baseline.sttOrder != current.sttOrder
+          )
+        val routerChanged = provider == ProviderId.OPENROUTER && (
+          settings.openRouterDataPolicy != current.openRouterDataPolicy ||
+            baseline.openRouterDataPolicy != current.openRouterDataPolicy ||
+            settings.openRouterRouting != current.openRouterRouting ||
+            baseline.openRouterRouting != current.openRouterRouting ||
+            (kind == ProviderAttemptKind.CHAT && (
+              baseline.openRouterFallbacks != current.openRouterFallbacks ||
+                !settings.openRouterFallbacks.isOrderedSubsequenceOf(current.openRouterFallbacks)
+              ))
+          )
         val exclusionsChanged = kind == ProviderAttemptKind.CHAT && provider == ProviderId.GEMINI &&
           excluded != catalogStore?.excludedChats().orEmpty()
-        if (settings.modelStyle.freeOnly != current.modelStyle.freeOnly || voiceChanged || routerChanged || exclusionsChanged ||
+        // R38 · P-85: cintura di sicurezza — un chiamante non può aggirare `freeOnly = true` dello store passando `false` a build().
+        val freeBypass = !settings.modelStyle.freeOnly && current.modelStyle.freeOnly
+        if (baseline.modelStyle.freeOnly != current.modelStyle.freeOnly || freeBypass || voiceChanged || routerChanged || exclusionsChanged ||
           (built is OpenRouterProvider && !sameCatalogue(kind, raw, built.lastCatalogue)) ||
           !sameCatalogue(kind, raw, catalogStore?.forSelection(provider, snapshot)) || !keys.isCurrent(provider, snapshot)) {
           throw ProviderAdmissionDenied("selection_changed")
@@ -206,7 +228,7 @@ class ProviderFactory(
     val ready = order.mapNotNull { id ->
       if (kind == Kind.CHAT && id == ProviderId.MISTRAL) return@mapNotNull null
       val snapshot = keys.snapshot(id)?.takeIf { it.verifiedAt != null } ?: return@mapNotNull null
-      create(id, current, snapshot.value, snapshot)
+      create(id, current, snapshot.value, snapshot, storeSettings = current)
     }
     if (kind == Kind.CHAT) return ready.filter { it.chatModel.isNotEmpty() }
     val voice = ready.filter { it.sttModel != null }
@@ -236,6 +258,16 @@ internal fun ProviderId.catalogId(model: String): String? =
   if (this == ProviderId.GEMINI) ModelCatalog.geminiId(model) else model
 
 private fun ModelCatalogStore.excludedChats() = unavailable.value[ProviderId.GEMINI].orEmpty()
+
+/** Vero se [this] è una sottosequenza ordinata di [allowed] (es. vuota o sottoinsieme nello stesso ordine). */
+private fun List<String>.isOrderedSubsequenceOf(allowed: List<String>): Boolean {
+  var i = 0
+  for (item in allowed) {
+    if (i == size) return true
+    if (this[i] == item) i++
+  }
+  return i == size
+}
 
 private fun sameCatalogue(kind: ProviderAttemptKind, old: ModelCatalogue?, current: ModelCatalogue?): Boolean = when (kind) {
   ProviderAttemptKind.CHAT -> old?.chat == current?.chat
@@ -300,6 +332,8 @@ private open class FreeOnlyChatProvider(
 
   override suspend fun transcribe(audio: File, mime: String, options: TranscribeOptions): Transcript {
     val cost = TranscriptionModels.cost(id, billing, options.model, catalogue)
+    // P-31c / P-37: ProviderAdmissionDenied estende intenzionalmente CancellationException per impedire failover silenziosi;
+    // chi vuole gestire `key_billing` deve intercettare ProviderAdmissionDenied prima di CancellationException.
     if (cost == AiKeyCost.Ask && (settings.modelStyle.freeOnly || options.longJob)) throw ProviderAdmissionDenied("key_billing")
     if (settings.modelStyle.freeOnly && cost != AiKeyCost.Free) reject("il modello di trascrizione non risulta gratuito")
     if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("not_ready")

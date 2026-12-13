@@ -47,8 +47,18 @@ class ProviderTransportStart(
   companion object Key : CoroutineContext.Key<ProviderTransportStart>
 }
 
-/** Control signals deliberately cross existing cancellation barriers without failover or replay. */
+/**
+ * Diniego locale di ammissione (P-31c / P-37): estende intenzionalmente [CancellationException] affinché un blocco
+ * di fatturazione (`key_billing`), di selezione (`selection_changed`) o di budget attraversi le barriere di
+ * cancellazione senza venire mangiato come failover silenzioso o replay verso altri provider cloud.
+ *
+ * I chiamanti che usano `catch (e: CancellationException) { throw e }` e vogliono gestire `key_billing` (ad esempio
+ * chiedere lo stato di fatturazione della chiave o ripiegare su STT locale/Android nella dettatura breve) devono
+ * intercettare [ProviderAdmissionDenied] **prima** di [CancellationException].
+ */
 class ProviderAdmissionDenied(val reason: String) : CancellationException(reason)
+
+/** Control signal raised when an app-owned attempt observer fails; crosses cancellation barriers without replay. */
 class ProviderObserverFailure(val attemptId: String, cause: Throwable) : CancellationException("Provider observer failed for $attemptId") {
   init { initCause(cause) }
 }

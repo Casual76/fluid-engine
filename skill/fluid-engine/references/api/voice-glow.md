@@ -1,6 +1,44 @@
-# API · Luce della voce (FluidVoiceGlow)
+# API · Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)
 
 _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+
+## `engine-ui/ui/fluid/FluidLiveDictationText.kt`
+
+- `@Composable fun FluidLiveDictationText(text: String, haloColor: Color, onCommit: () -> Unit, modifier: Modifier = Modifier, latestWord: TextRange? = FluidLiveDictation.latestWord(text), colors: FluidLiveDictationColors = FluidLiveDictationDefaults.colors(), style: TextStyle = FluidLiveDictationDefaults.textStyle(), enabled: Boolean = true, reducedMotion: Boolean = false, commitLabel: String = stringResource(R.string.fluid_live_dictation_co…)` — K-14 · Il testo dal vivo della dettatura: le parole che il riconoscitore sta sentendo, grandi, **senza fondo**, sopra la luce della voce. Toccarle vuol dire «inserisci così com'è» ([onCommit]): niente dettatura avanzata, niente attesa.
+- `data class FluidLiveDictationColors(val ink: Color, val accent: Color, val press: Color)` — I colori del testo dal vivo. L'alone ha il suo parametro, `haloColor`, perché viene dal foglio dell'app.
+- `object FluidLiveDictationDefaults` — Le misure del testo dal vivo, tutte da `design/T15/NOTE.md` della tastiera tranne dove è scritto.
+  - `val TextSize` — Le parole sono grandi: 24 sp (D-113), quindi vale la soglia del testo grande, 3:1.
+  - `val LineHeight` — L'interlinea: scelta dell'engine, 1,25 volte la misura, come i titoli di [fluidTypography].
+  - `const val MaxLines: Int` — Le righe in vista: le ultime quattro.
+  - `val TouchMargin` — Il margine dell'area che si tocca attorno alle righe.
+  - `val HaloStroke` — Il contorno del colore del foglio sotto le lettere (centrato sul bordo delle lettere, come `-webkit-text-stroke`).
+  - `val HaloShadows: List<Dp>` — Le tre ombre del colore del foglio, con il raggio di sfocatura **del prototipo** (CSS `text-shadow`, dove il raggio è il doppio della deviazione standard). Sul disegno diventano raggi di Android con [shadowRadius].
+  - `const val LatestWordMillis: Int` — Quanto resta colorata la parola appena detta, ritorno compreso.
+  - `const val LatestWordFadeMillis: Int` — Gli ultimi millisecondi di [LatestWordMillis], in cui il colore torna quello delle altre (scelta dell'engine).
+  - `const val RiseMillis: Int` — La salita delle righe quando ne arriva una nuova (scelta dell'engine: la curva che rallenta, senza rimbalzo).
+  - `const val PressScale: Float` — Le parole sotto il dito: al 97 %, verso il dito.
+  - `const val PressScaleMillis: Int` — Quanto ci mettono le parole a stringersi sotto il dito: 100 ms.
+  - `val PressDiameter` — L'alone sotto il dito: largo 180 dp.
+  - `const val PressGrowMillis: Int` — Quanto ci mette a crescere l'alone sotto il dito: 280 ms.
+  - `const val PressReleaseMillis: Int` — L'uscita dell'alone sotto il dito al rilascio (scelta dell'engine).
+  - `const val PressAlphaLight: Float` — L'opacità dell'alone sotto il dito nel tema chiaro (inchiostro scuro): 14 %.
+  - `const val PressAlphaDark: Float` — L'opacità dell'alone sotto il dito nel tema scuro (inchiostro chiaro): 18 %.
+  - `@Composable fun textStyle(): TextStyle` — Lo stile di serie: la famiglia dei titoli del tema a 24 sp, seminero (scelta dell'engine: il prototipo non dice il peso; il seminero tiene le lettere piene sopra la luce senza diventare un titolo).
+  - `@Composable fun colors(ink: Color = MaterialTheme.colorScheme.onSurface, accent: Color = MaterialTheme.colorScheme.primary, press: Color = pressColor(ink)): FluidLiveDictationColors` — I colori di serie dal tema: le parole in `onSurface`, la parola nuova in `primary`, la pressione nell'inchiostro al 14 % (o al 18 % se l'inchiostro è chiaro, cioè nel tema scuro). PampAI passa i colori del suo aspetto.
+  - `fun pressColor(ink: Color): Color` — L'inchiostro al 14 % se è scuro (tema chiaro), al 18 % se è chiaro (tema scuro).
+  - `fun shadowRadius(cssBlurPx: Float): Float` — Il raggio di `Paint.setShadowLayer` (px) che dà la stessa sfocatura di un `text-shadow` CSS di [cssBlurPx]. Il CSS usa una gaussiana con deviazione standard metà del raggio; Android (Skia, HWUI) la ricava dal raggio come `0,57735 × r + 0,5`. Senza questa conversione le ombre sarebbero più larghe di circa un sesto, e più deboli vicino alle lettere, dove servono.
+  - `fun accentWeight(progress: Float): Float` — Quanto è colorata la parola nuova, da 1 a 0, a una frazione [progress] di [LatestWordMillis]: piena fino a 700 ms, poi torna lineare negli ultimi [LatestWordFadeMillis].
+- `object FluidLiveDictation` — Gli aiuti puri del testo dal vivo: senza Compose attorno, e provati in `FluidLiveDictationTextTest`.
+  - `fun latestWord(text: String): TextRange?` — L'ultima parola di [text], senza la punteggiatura attorno: lettere e cifre Unicode (compresi segni combinanti attaccati e code point fuori dal BMP), con l'apostrofo e il trattino quando stanno fra due lettere («dell'acqua», «Emilia-Romagna»). `null` se non ce n'è.
+  - `fun wordsBefore(text: String, index: Int): Int` — Quante parole stanno prima di [index]: l'identità della parola nuova insieme al suo testo.
+  - `fun join(final: String, partial: String): String` — Il testo finale e il parziale del riconoscitore, uniti con uno spazio solo.
+- `object FluidLiveDictationDiagnostics` — I contatori delle prove del testo dal vivo: **non sono API per le app**, come [FluidSettledSemanticsDiagnostics]. [layouts] conta le misure del testo, [recordings] le registrazioni dei livelli delle parole (alone, inchiostro e parola nuova), [haloRecordings] quelle del solo alone, [draws] i disegni del componente e [drawNanos] il loro tempo sul filo principale.
+  - `var layouts: Long`
+  - `var recordings: Long`
+  - `var haloRecordings: Long`
+  - `var draws: Long`
+  - `var drawNanos: Long`
+  - `fun reset()`
 
 ## `engine-ui/ui/fluid/FluidVoiceGlow.kt`
 

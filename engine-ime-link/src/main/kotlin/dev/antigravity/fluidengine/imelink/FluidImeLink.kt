@@ -30,8 +30,10 @@ import androidx.compose.ui.text.input.PlatformImeOptions
  *   BasicTextField(state, keyboardOptions = link.keyboardOptions(KeyboardOptions(imeAction = ImeAction.Send)))
  * }
  * ```
- * Con le View: [bind] su un `EditText`, e i comandi da `onPrivateIMECommand` ([FluidImeLinkEditText] lo fa già). Una
- * vista propria che costruisce la sua `InputConnection` chiama [onCreateInputConnection].
+ * Con le View: [FluidImeLinkEditText] (passa ogni connessione da [onCreateInputConnection], come Compose); con un
+ * `EditText` di un'altra libreria usa [bind] e delega la sua `onCreateInputConnection` a [onCreateInputConnection] (in
+ * ripiego i comandi da `onPrivateIMECommand` via [onPrivateImeCommand]). Una vista propria che costruisce la sua
+ * `InputConnection` chiama [onCreateInputConnection].
  *
  * **Dove si spegne** (§ 6.1): nei campi password e speciali ([FluidImeFieldKind]) il modulo non scrive i gettoni e
  * ignora i comandi; a schermo bloccato ignora i comandi e non manda niente ([FluidVoiceLink]). Il segnale «non
@@ -137,6 +139,7 @@ class FluidImeLink(
    * [FluidImeLinkEditText]; con un `EditText` di un'altra libreria, chiamalo dalla sua `onCreateInputConnection`.
    */
   fun bind(editText: EditText) {
+    if (boundEditText != null && boundEditText !== editText) unbind()
     boundEditText = editText
     applyTo(editText)
   }

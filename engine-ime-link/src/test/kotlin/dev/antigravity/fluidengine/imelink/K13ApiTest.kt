@@ -29,11 +29,13 @@ class K13ApiTest {
   private val expectedPublicTypes = setOf(
     "FluidImeFieldKind", "FluidImeFieldKind\$Companion",
     "FluidImeLink", "FluidImeLinkComposeKt", "FluidImeLinkContract", "FluidImeLinkContractKt", "FluidImeLinkEditText",
-    "FluidImeLinkKeyboard", "FluidImeLinkKeyboard\$Decision", "FluidImeLinkKeyboard\$Reason", "FluidImeLinkTrust",
+    "FluidImeLinkKeyboard", "FluidImeLinkKeyboard\$Decision", "FluidImeLinkKeyboard\$LayoutMode", "FluidImeLinkKeyboard\$Reason",
+    "FluidImeLinkTrust",
     "FluidKeyboardLook", "FluidKeyboardLook\$Bar", "FluidKeyboardLook\$Bed", "FluidKeyboardLook\$Companion",
     "FluidKeyboardLook\$Glow", "FluidKeyboardLook\$Glow\$Aurora", "FluidKeyboardLook\$Glow\$Tint", "FluidKeyboardLook\$GlowBy",
     "FluidKeyboardLook\$Mode", "FluidKeyboardLook\$Palette", "FluidKeyboardLook\$Reading", "FluidKeyboardLook\$Seam",
     "FluidKeyboardLook\$Status", "FluidKeyboardLook\$Style",
+    "FluidVoiceCanvas", "FluidVoiceCanvas\$Companion", "FluidVoiceCanvas\$Zone",
     "FluidVoiceCommand", "FluidVoiceError", "FluidVoiceError\$Companion", "FluidVoiceKeyboardSession",
     "FluidVoiceKeyboardSession\$Outcome", "FluidVoiceLink", "FluidVoiceLink\$Listener", "FluidVoiceLinkContract",
     "FluidVoiceSettings", "FluidVoiceSettings\$Companion", "FluidVoiceSettings\$Source", "FluidVoiceSettingsContract",
@@ -58,7 +60,7 @@ class K13ApiTest {
     return names
       .filter { it.endsWith(".class") }
       .map { it.removeSuffix(".class") }
-      .filterNot { "K13" in it || it.endsWith("\$DefaultImpls") || it.endsWith("\$WhenMappings") } // "K13": le classi delle prove, anche quelle generate da Compose
+      .filterNot { "K13" in it || it == "R" || it.startsWith("R\$") || it.endsWith("\$DefaultImpls") || it.endsWith("\$WhenMappings") } // "K13": le classi delle prove; R: risorse AGP
       .filter { name ->
         val cls = Class.forName("$pkg.$name")
         !cls.isSynthetic && !cls.isAnonymousClass && Modifier.isPublic(cls.modifiers) &&
@@ -111,21 +113,23 @@ class K13ApiTest {
   @Test
   fun `i valori del contratto, in un posto solo`() {
     assertEquals(1, FluidImeLinkContract.ContractVersion)
-    assertEquals("1.0", FluidImeLinkContract.ModuleVersion)
+    assertEquals("1.1", FluidImeLinkContract.ModuleVersion)
     assertEquals(1024, FluidImeLinkContract.MaxLookTokenLength)
     assertEquals("825738500ce9605429ffba3c4019228f992f2c37d1b70a2230a7ce2c25637e43", FluidImeLinkTrust.PampaCertSha256)
     assertEquals("dev.pampa.voice=1", FluidVoiceLinkContract.Token)
     assertEquals(
-      listOf("query", "listen", "stop", "cancel", "settings").map { "dev.pampa.voice.$it" },
+      listOf("query", "listen", "stop", "cancel", "settings", "canvas").map { "dev.pampa.voice.$it" },
       FluidVoiceCommand.entries.map { it.action },
     )
     assertEquals("dev.pampa.voice.state", FluidVoiceLinkContract.State)
     assertEquals("dev.pampa.voice.level", FluidVoiceLinkContract.Level)
+    assertEquals("dev.pampa.voice.canvas", FluidVoiceLinkContract.Canvas)
     assertEquals(listOf("idle", "listening", "processing", "done", "error"), FluidVoiceState.entries.map { it.wire })
     assertEquals(listOf("mic_denied", "busy", "network", "no_speech", "too_long", "unavailable"), FluidVoiceError.entries.map { it.wire })
     assertEquals(20, FluidVoiceLinkContract.MaxLevelsPerSecond)
     assertEquals(1_000L, FluidVoiceLinkContract.ListenReplyTimeoutMillis)
     assertEquals(500L, FluidVoiceLinkContract.LevelSilenceMillis)
+    assertEquals(10_000L, FluidVoiceLinkContract.ListeningSilenceTimeoutMillis)
     assertEquals("dev.pampa.keyboard.permission.READ_VOICE_SETTINGS", FluidVoiceSettingsContract.ReadPermission)
     assertEquals(FluidVoiceSettingsContract.Authority, FluidVoiceSettingsContract.authorityOf(FluidImeLinkTrust.KeyboardPackage))
     assertEquals(FluidVoiceSettingsContract.DebugAuthority, FluidVoiceSettingsContract.authorityOf(FluidImeLinkTrust.KeyboardDebugPackage))
@@ -163,6 +167,18 @@ class K13ApiTest {
     )
     val head = String(bytes, 0, start, Charsets.UTF_8)
     assertTrue(head.contains("Fluid-keyboard, ramo main, commit bfe01b81"))
+
+    // Copia di riferimento v1.1 (versione 3 della Fluid Keyboard, 13/12/2026), byte per byte.
+    val v11Name = "skill/fluid-engine/references/contratti/k13-tastiera-su-misura-v1.1.md"
+    val v11File = listOf(File("../$v11Name"), File(v11Name)).first { it.exists() }
+    val v11Bytes = v11File.readBytes()
+    val v11Start = (0..v11Bytes.size - header.size).first { i -> header.indices.all { v11Bytes[i + it] == header[it] } } + header.size
+    val v11Text = v11Bytes.copyOfRange(v11Start, v11Bytes.size)
+    assertEquals(37_503, v11Text.size)
+    assertEquals(
+      "f72d5c8b3d19b9cc5c8fce4d5847f1e30c9d81242608d5d2f11e9a3ae31da30d",
+      MessageDigest.getInstance("SHA-256").digest(v11Text).joinToString("") { "%02x".format(it) },
+    )
   }
 
   @Test

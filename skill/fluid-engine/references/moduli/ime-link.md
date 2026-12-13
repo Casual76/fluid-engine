@@ -1,24 +1,28 @@
 # engine-ime-link
 
-**La tastiera su misura** (R38, K-13): il modulo comune del contratto «Tastiera su misura» v1 fra le app Pampa e la
-Fluid Keyboard. Pacchetto `dev.antigravity.fluidengine.imelink`. Il contratto, testo identico a quello della
-tastiera, è in [`../contratti/k13-tastiera-su-misura-v1.md`](../contratti/k13-tastiera-su-misura-v1.md): **è la
-specifica**, questa scheda dice come si usa il modulo e cosa il modulo ha fissato dove il contratto lasciava libertà.
+**La tastiera su misura** (R38, K-13 e K-14): il modulo comune del contratto «Tastiera su misura» **v1.1** fra le app
+Pampa e la Fluid Keyboard. Pacchetto `dev.antigravity.fluidengine.imelink`. La copia di riferimento del contratto,
+identica byte per byte a quella della tastiera (versione 3, 13/12/2026, con le aggiunte P1…P7), è in
+[`../contratti/k13-tastiera-su-misura-v1.1.md`](../contratti/k13-tastiera-su-misura-v1.1.md) (la v1 precedente resta in
+[`../contratti/k13-tastiera-su-misura-v1.md`](../contratti/k13-tastiera-su-misura-v1.md)): **è la specifica**, questa
+scheda dice come si usa il modulo e cosa il modulo ha fissato dove il contratto lasciava libertà.
 
 Quattro cose, in un posto solo:
 
 1. **l'aspetto** che un campo chiede alla tastiera mentre è a fuoco (`FluidKeyboardLook`: lo scrive l'app, lo legge la
    tastiera);
-2. **la dettatura in sincronia**: una sessione sola, un microfono solo, quello dell'app (`FluidVoiceLink` dal lato
-   dell'app, `FluidVoiceKeyboardSession` dal lato della tastiera);
+2. **la dettatura in sincronia e la zona dei tasti (`canvas`, 1.1)**: una sessione sola, un microfono solo, quello
+   dell'app (`FluidVoiceLink` dal lato dell'app, `FluidVoiceKeyboardSession` dal lato della tastiera, `FluidVoiceCanvas`
+   per le misure della zona dei tasti e il tetto della luce);
 3. **le impostazioni della voce** (lingua, stile, vocabolario) lette dal provider della tastiera
    (`FluidVoiceSettingsReader`);
 4. **la fiducia**: l'impronta del certificato Pampa e l'elenco dei pacchetti tastiera (`FluidImeLinkTrust`).
 
 È **opt-in** e **puro Android e Compose**: non dipende da nessun modulo dell'engine (né `engine-ai`, né `engine-ai-ui`,
 né `engine-ui`), così lo include anche la tastiera senza portarsi dietro il design system. **Il contratto e il modulo
-hanno lo stesso numero di versione** (`FluidImeLinkContract.ContractVersion` = 1, `ModuleVersion` = "1.0"): una chiave o
-un'azione nuova e facoltativa fa 1.1, un cambio che rompe fa una v2 (§ 7).
+hanno lo stesso numero di versione** (`FluidImeLinkContract.ContractVersion` = 1, `ModuleVersion` = `"1.1"`): tutte le
+aggiunte 1.1 (P1…P7) sono compatibili e i gettoni restano `look=1`, `voice=1` e `/1` (§ 7). Le firme JVM v1.0 modificate
+restano nel bytecode come `@Deprecated(level = HIDDEN)`.
 
 Catalogo delle firme: [`../api/ime-link.md`](../api/ime-link.md) (generato).
 
@@ -29,11 +33,12 @@ Catalogo delle firme: [`../api/ime-link.md`](../api/ime-link.md) (generato).
 | vestire la tastiera con lo stile del mio campo (Compose) | `rememberFluidImeLink(look = …)` + `FluidImeLinkHost(link) { BasicTextField(…, keyboardOptions = link.keyboardOptions(…)) }` |
 | lo stesso con un `EditText` | `FluidImeLinkEditText` con `imeLink = FluidImeLink(context, look)`; con un `EditText` di un'altra libreria `link.bind(editText)` e, nella sua `onCreateInputConnection`, `link.onCreateInputConnection(outAttrs, super…, this)` |
 | cambiare l'aspetto mentre il campo è aperto | assegna `link.look`: il modulo riscrive la stringa e fa ripartire il campo (§ 3.4) |
-| un campo con la mia dettatura e il tasto microfono della tastiera | `rememberFluidVoiceLink(listener)` passato a `rememberFluidImeLink(voice = …)`; lo stato con `setState`, il livello con `sendLevel` |
+| un campo con la mia dettatura e il tasto microfono della tastiera | `rememberFluidVoiceLink(listener)` passato a `rememberFluidImeLink(voice = …)`; lo stato con `setState`, il livello con `sendLevel`; in 1.1 `voice.canvas` e `onCanvasChanged` per disegnare le parole nella zona dei tasti |
+| sapere se la mia finestra copre la zona di `canvas` e dov'è il tetto della luce (P3, P7) | `voice.canvas.effectiveForWindow(…)`, `zoneInWindow(…)`, `glowCeilingInScreen(…)` |
 | una chat temporanea che non deve imparare | `noPersonalizedLearning = true`: il segnale di Android (`IME_FLAG_NO_PERSONALIZED_LEARNING`), e `voice.incognito` vero |
 | lingua, stile e vocabolario della dettatura | `FluidVoiceSettingsReader(context).read()` fuori dal thread principale, `observe { … }` per i cambi |
-| **la tastiera**: cosa vale nel campo che si apre | `FluidImeLinkKeyboard.decide(service)` in `onStartInput` |
-| **la tastiera**: la sessione unica | `FluidVoiceKeyboardSession`: `start`, `listen`, `onAppPrivateCommand`, `tick` |
+| **la tastiera**: cosa vale nel campo che si apre (accessibilità P1, layout, `canvas` P3, fascio P4) | `FluidImeLinkKeyboard.decide(service, …, layoutMode = …)` in `onStartInput`; `decision.canvasFor(topPx, bottomPx)`, `decision.opaqueBedColor(darkTheme)` |
+| **la tastiera**: la sessione unica (con `canvas`, ✕ immediata e timeout 10 s) | `FluidVoiceKeyboardSession`: `start(ic, incognito, canvas)`, `sendCanvas`, `listen`, `cancel`, `onAppPrivateCommand`, `tick`, `appOwnsKeyZone`, `keyboardDrawsGlow` |
 | **la tastiera**: il provider delle impostazioni | `FluidVoiceSettingsContract.settingsCursor`, `vocabularyCursor`, `isCallerTrusted` |
 | scrivere la stringa a mano | **mai** (§ 2): la scrive `FluidKeyboardLook.privateImeOptions` |
 
@@ -103,24 +108,40 @@ val voice = rememberFluidVoiceLink(object : FluidVoiceLink.Listener {
   override fun onSettingsChanged(revision: Long) {
     if (settingsReader.isNewRevision(revision)) scope.launch(Dispatchers.IO) { settings = settingsReader.read() }
   }
+  override fun onCanvasChanged(canvas: FluidVoiceCanvas) {
+    // 1.1 (§ 4.4): true con topPx/bottomPx -> disegna le parole dal vivo nella zona e il fascio con ceiling;
+    // false (o finestra che non copre tutta la zona: canvas.effectiveForWindow(...)) -> parole sopra la tastiera.
+    keyboardCanvas = canvas
+  }
 })
 val link = rememberFluidImeLink(look = ariaLook, voice = voice)
 
 // dalla tua dettatura, qualunque sia il pulsante che l'ha accesa:
 voice.setState(FluidVoiceState.Listening)
 voice.sendLevel(rms)                                     // quante volte vuoi: partono al più 20 al secondo
+// tocco sulle parole dal vivo («inserisci così com'è», P5): direttamente a Done, senza Processing
+voice.setState(FluidVoiceState.Done)
 voice.setState(FluidVoiceState.Error, FluidVoiceError.Network)
 ```
 
 - **Il microfono è tuo** (`RECORD_AUDIO` tuo): la tastiera non ne apre uno suo in quel campo. Il testo lo scrivi tu nel
-  tuo campo; alla tastiera arrivano solo comandi, stato, livello, sessione, codici e `revision` (§ 6.3).
+  tuo campo; alla tastiera arrivano solo comandi, stato, livello, sessione, codici, `revision` e, con `canvas` (1.1),
+  un booleano e due misure in px (§ 6.3).
 - **Lo stato lo dici sempre**, anche quando l'ascolto parte dal tuo pulsante: la tastiera mostra lo stesso stato. Al
-  `query` d'inizio campo risponde il modulo da solo con lo stato attuale.
-- **Se non rispondi a un `listen` entro 1 s**, la tastiera torna a riposo e dice «L'app non risponde»: chiama
-  `setState` subito, anche solo con `Error`.
+  `query` d'inizio campo risponde il modulo da solo con lo stato attuale. Il passaggio diretto da `Listening` (o
+  `Processing`) a `Done` senza `Processing` è normale (1.1, P5: l'utente ha toccato le parole dal vivo).
+- **Zona dei tasti e fascio (`canvas`, 1.1, P2/P3/P4/P7)**: `voice.canvas` parte sempre da `FluidVoiceCanvas.Unavailable`
+  (con tastiere 1.0 l'app fa come con `false`). Con `available == true`, verifica sempre che la finestra dell'app copra
+  tutta la zona con `effectiveForWindow(...)` / `zoneInWindow(...)`: in multi-finestra, finestra libera o pop-up non a
+  schermo intero vale `false`. Il bordo alto della zona (`glowCeilingInScreen(screenHeightPx, imeBottomPx)`) è anche
+  il `ceiling` da passare a `FluidDictationGlow` (P7). Quando `canvas` è `false` (o in incognito), `voice.appDrawsKeyboardGlow`
+  è falso: l'app mostra le parole nella sua pagina e il fascio sotto la tastiera lo disegna la tastiera (P4).
+- **Se non rispondi a un `listen` entro 1 s**, o se durante `listening` non mandi né `state` né `level` per **10 s**
+  (1.1, § 4.4), la tastiera torna ai tasti e dice «L'app non risponde»: chiama `setState` subito, anche solo con `Error`.
 - **L'incognito è una proprietà della sessione**: con `voice.incognito` vero non usare il vocabolario, non salvare la
-  dettatura nella tua cronologia e non imparare.
-- **TalkBack**: gli stati li annunci tu, che possiedi il microfono; la tastiera non li ripete (§ 4.3).
+  dettatura nella tua cronologia e non imparare; `canvas` resta sempre `Unavailable`.
+- **TalkBack (P6, § 4.3–4.4)**: gli stati li annunci tu, che possiedi il microfono; la tastiera non li ripete. L'area
+  delle parole è un pulsante con azione `FluidVoiceLinkContract.liveTextCommitAction(context)` («inserire così com'è»).
 
 ### Le impostazioni della voce
 
@@ -149,11 +170,14 @@ val handle = reader.observe { scope.launch(Dispatchers.IO) { settings = reader.r
 
 ```kotlin
 override fun onStartInput(info: EditorInfo, restarting: Boolean) {
-  decision = FluidImeLinkKeyboard.decide(this, manualIncognito = incognito, appsMayStyle = prefs.appsMayStyle)
+  decision = FluidImeLinkKeyboard.decide(
+    this, manualIncognito = incognito, appsMayStyle = prefs.appsMayStyle, layoutMode = currentLayoutMode,
+  )
   Log.d(TAG, decision.reading.logLine())                // solo l'id del campo e «aspetto valido o no»
-  applyLook(decision.look)                              // null: la tastiera normale
+  applyLook(decision.look, animations = decision.lookAnimations, opaqueBed = decision.opaqueBedColor(darkTheme))
   if (decision.voiceSession) {
-    voice.start(currentInputConnection, decision.incognito)          // manda query
+    // 1.1 (§ 4.4): manda `query` e subito dopo `canvas` (false se coprente, incognito, fluttuante/una mano/divisa).
+    voice.start(currentInputConnection, decision.incognito, decision.canvasFor(barHeightPx, bottomInsetPx))
     if (decision.settingsSignal) voice.settingsChanged(currentInputConnection, settingsRevision)
   }
 }
@@ -168,10 +192,27 @@ override fun onAppPrivateCommand(action: String, data: Bundle?) {
 override fun onFinishInput() = voice.end()
 ```
 
-- La decisione applica § 6.1 in ordine: campi password e speciali e schermo bloccato → spento tutto; firma dell'app
-  (uid della binding = `EditorInfo.packageName`, firma Pampa, nessun elenco) → altrimenti la tastiera resta normale;
-  incognito → niente aspetto e niente `settings`, la sessione unica resta con `incognito: true`; l'interruttore
-  «Lascia che le app Pampa cambino l'aspetto» spento → niente aspetto.
+- La decisione applica § 3.3, § 4.4 e § 6.1 in ordine: campi password e speciali e schermo bloccato → spento tutto; firma
+  dell'app (uid della binding = `EditorInfo.packageName`, firma Pampa, nessun elenco) → altrimenti la tastiera resta
+  normale; incognito → niente aspetto, niente `settings` e `canvas` falso, la sessione unica resta con `incognito: true`;
+  l'interruttore «Lascia che le app Pampa cambino l'aspetto» spento → niente aspetto e `canvas` falso.
+- **Accessibilità (P1, § 3.3):** «Riduci movimento» (`isReducedMotion`) spegne solo `lookAnimations` lasciando attive
+  trasparenze e `canvas`; contrasto elevato (`isHighContrast`, `UiModeManager.getContrast()` da Android 14) e «meno
+  trasparenza» (`isReducedTransparency`, `disable_window_blurs` e `accessibility_reduce_transparency` su One UI)
+  spengono `allowTransparency` e forniscono il colore pieno del fondo con `decision.opaqueBedColor(darkTheme)` (primo di
+  `under` o di `bedColors`), tenendo sempre i colori dell'aspetto.
+- **Zona dei tasti e fascio (P2/P3/P4):** `decision.canvasAllowed` è vero solo con sessione unica, `bed` `clear`/`glass`,
+  `glowBy:app`, trasparenze attive e `LayoutMode.Full` (sempre falso con `Floating`, `OneHanded`, `Split`). A ogni
+  cambio a campo aperto (incognito, accessibilità, interruttore, altezza, rotazione, disposizione) la tastiera rimanda
+  `voice.sendCanvas(ic, decision.canvasFor(topPx, bottomPx))`. Durante `listening`/`processing`, `voice.appOwnsKeyZone`
+  dice quando lasciare toccabili i soli «Fine» e ✕; `voice.keyboardDrawsGlow` dice quando il fascio (`FluidDictationGlow`)
+  lo disegna la tastiera col `level` dell'app (P4).
+- **Difese se l'app si blocca (§ 4.4):** `voice.cancel(ic)` (la ✕) **rimette subito i tasti** lato tastiera (`Idle`,
+  `appOwnsKeyZone = false`, `suggestionsPaused = false`) senza aspettare l'app, poi manda `cancel`; durante `listening`
+  dopo **10 s** senza `state` né `level` (`ListeningSilenceTimeoutMillis`) `voice.tick()` torna automaticamente ai tasti
+  con `appNotResponding = true` (mai durante `processing`, dove la ✕ resta disponibile).
+- **TalkBack (P6, § 4.3):** mentre `voice.appAnnouncesState` è vero la tastiera non ripete gli annunci di stato, e
+  descrive «Fine» e ✕ con `FluidVoiceLinkContract.doneButtonDescription(context)` e `cancelButtonDescription(context)`.
 - Un campo senza gettoni del contratto non chiama il `PackageManager`.
 - In sessione unica il tasto microfono chiama `voice.listen` / `stop` / `cancel`, mai un microfono suo; `appNotResponding`
   dice quando mostrare «L'app non risponde»; `level` va a riposo da solo dopo 500 ms senza livelli; `suggestionsPaused`
@@ -199,7 +240,10 @@ Dove il contratto dice «la fissa il modulo» o lascia libertà:
 | numero di sessione | un contatore **unico per processo**, sempre crescente: ogni `listening` dopo uno stato diverso prende il numero dopo l'ultimo dato a qualunque campo, e un campo che si apre parte almeno dall'ultimo. Così un messaggio in ritardo del campo di prima non fa ignorare il campo nuovo. La tastiera accetta la stessa sessione o una più nuova, e il livello solo della sessione in ascolto |
 | `listen` a cui il `Listener` non risponde mentre l'app ascolta già («continua») | il modulo rimanda da sé lo `state` `listening`; dal lato della tastiera, se allo scadere del secondo l'ultimo stato è `listening`, niente riposo e niente «L'app non risponde» |
 | limite del livello | 20 al secondo = un livello ogni 50 ms al più; quelli in più si **scartano** (il fascio ha attacco e rilascio suoi) |
-| tempi limite | 1 s per lo `state` dopo un `listen`, 500 ms di silenzio del livello: costanti di `FluidVoiceLinkContract`, numeri di partenza da fissare con la prima prova vera (§ 9.2) |
+| tempi limite | 1 s per lo `state` dopo un `listen`, 500 ms di silenzio del livello, **10 s** di silenzio totale dell'app (né `state` né `level`) durante `listening` (1.1, § 4.4): costanti di `FluidVoiceLinkContract` |
+| `dev.pampa.voice.canvas` (1.1) | `value: Boolean`, con `top` e `bottom` (`Int >= 0`, px) solo quando `value == true`; pacchetti malformati/negativi chiudono in sicurezza su `FluidVoiceCanvas.Unavailable`. Passa dagli stessi controlli di fiducia (`CN=Pampa`, generazione connessione, campo linkabile, schermo sbloccato); in incognito vale sempre `Unavailable`. Zero testo utente nel canale |
+| copertura della finestra per `canvas` (1.1) | `FluidVoiceCanvas.isCoveredBy` / `effectiveForWindow` / `zoneInWindow`: richiede larghezza piena (`left <= 0 && right >= screenWidth`) e copertura verticale (`top <= zoneTop && bottom >= zoneBottom`); in multi-finestra, finestra libera o pop-up non coprente ripiega su `Unavailable` |
+| ✕ «Annulla» (1.1) | `FluidVoiceKeyboardSession.cancel` rimette subito `state = Idle`, `appOwnsKeyZone = false` e `suggestionsPaused = false` lato tastiera prima di mandare `cancel`, così i tasti tornano anche se l'app è bloccata |
 | l'IME attivo, dal lato dell'app | `Settings.Secure.DEFAULT_INPUT_METHOD`, poi pacchetto in elenco e firma |
 | la fiducia, dal lato dell'app | **per connessione d'input**: ogni connessione ha un numero e la fiducia presa quando nasce. I comandi di una connessione di prima, o di una connessione nata mentre l'IME attivo era un'altra tastiera, si buttano anche se intanto l'impostazione dice Fluid Keyboard: chiude la corsa al cambio di tastiera (il sistema scrive l'impostazione prima di scollegare la tastiera di prima). Ogni `state` ricontrolla anche l'IME attivo; i `level` una volta per connessione |
 | comandi da una tastiera non affidabile | si ignorano **tutti** (non solo `listen` e `settings`), e all'IME non affidabile non parte niente: il contratto con lei è spento dai due lati |
@@ -279,9 +323,13 @@ Dove il contratto dice «la fissa il modulo» o lascia libertà:
   la sola tastiera vera), la tastiera attiva fra due, i tetti di K-01 con la parità con `AiAssistDictation`, i valori
   fuori dalle regole e il taglio dell'istruzione su un confine di carattere;
 - `K13ComposeTest`: il comando ricevuto da un `BasicTextField` vero, lo stato che torna, il cambio d'aspetto;
-- `K13ApiTest`: la riflessione sui tipi pubblici e sulle firme, i valori del contratto, nessun modulo dell'engine nelle
+- `K13ApiTest`: la riflessione sui tipi pubblici e sulle firme, i valori del contratto (1.1), nessun modulo dell'engine nelle
   dipendenze del modulo e nessun riferimento a `engine-ai`, `engine-ai-ui`, `engine-ai-bridge` o `engine-ui` nel codice
-  compilato (il ponte c'è solo nelle prove), il manifest, la copia del contratto identica.
+  compilato (il ponte c'è solo nelle prove), il manifest, le copie dei contratti v1 e v1.1 identiche byte per byte;
+- `K13V11ContractTest` e `K13V11ComposeCanvasTest`: tutte le aggiunte v1.1 (P1 accessibilità, P2/P3 `canvas` + misure da
+  `WindowInsets.ime` + finestra non coprente + layout fluttuante/una mano/divisa + ✕ immediata + timeout 10 s, P4 fascio
+  della tastiera coprente, P5 `listening → done` diretto, P6 TalkBack e risorse, P7 tetto della luce, sicurezza
+  `CN=Pampa` e zero testo utente nel canale, compatibilità binaria JVM v1.0).
 
 ## Dove guardare
 

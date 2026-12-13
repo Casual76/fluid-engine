@@ -53,6 +53,14 @@ class FluidVoiceLink(
      * ([FluidVoiceSettingsReader.isNewRevision]) l'app rilegge dal provider. Non arriva mai in incognito.
      */
     fun onSettingsChanged(revision: Long) {}
+
+    /**
+     * Di chi è la zona dei tasti in dettatura (§ 4.4, 1.1): [FluidVoiceCanvas.available] vero con `topPx` e
+     * `bottomPx` quando la zona è trasparente e lascia passare il tocco all'app, falso quando la tastiera è coprente
+     * o non a tutta larghezza (fluttuante, a una mano, divisa, incognito). Con falso l'app mostra le parole nella sua
+     * pagina e lascia il fascio sotto la tastiera alla tastiera (P4).
+     */
+    fun onCanvasChanged(canvas: FluidVoiceCanvas) {}
   }
 
   private val appContext = context.applicationContext
@@ -83,6 +91,21 @@ class FluidVoiceLink(
    * `IME_FLAG_NO_PERSONALIZED_LEARNING`.
    */
   val incognito: Boolean get() = commandIncognito || fieldNoLearning
+
+  /**
+   * L'ultimo segnale `dev.pampa.voice.canvas` dalla tastiera (§ 4.4, 1.1). Vale [FluidVoiceCanvas.Unavailable] prima
+   * del segnale (o con una tastiera v1.0), in incognito, dopo `value: false` o al cambio di connessione/fuoco.
+   * Verifica sempre anche la copertura della finestra con [FluidVoiceCanvas.effectiveForWindow].
+   */
+  var canvas: FluidVoiceCanvas = FluidVoiceCanvas.Unavailable
+    private set
+
+  /**
+   * P4 (§ 3.6): l'app disegna il fascio sotto la tastiera (vero solo quando [canvas] è disponibile e non in
+   * incognito; se la finestra non copre la zona l'app si comporta come con `false`). Con falso il fascio sotto la
+   * tastiera lo disegna la tastiera.
+   */
+  val appDrawsKeyboardGlow: Boolean get() = canvas.available && !incognito
 
   private var view: View? = null
   private var enabled = false
@@ -159,10 +182,12 @@ class FluidVoiceLink(
     when (command) {
       FluidVoiceCommand.Query -> {
         commandIncognito = data?.getBoolean(FluidVoiceLinkContract.ExtraIncognito, false) == true
+        if (incognito && canvas.available) setCanvas(FluidVoiceCanvas.Unavailable)
         sendState()
       }
       FluidVoiceCommand.Listen -> {
         commandIncognito = data?.getBoolean(FluidVoiceLinkContract.ExtraIncognito, false) == true
+        if (incognito && canvas.available) setCanvas(FluidVoiceCanvas.Unavailable)
         val before = stateChanges
         listener.onListen()
         // «Avvia o continua»: se l'app ascolta già e il Listener non dice niente, lo stato lo rimanda il modulo, così
@@ -175,6 +200,11 @@ class FluidVoiceLink(
         val revision = data?.getLong(FluidVoiceLinkContract.ExtraRevision, -1L) ?: -1L
         // § 6.1: in incognito niente segnale `settings`.
         if (!incognito && revision >= 0) listener.onSettingsChanged(revision)
+      }
+      FluidVoiceCommand.Canvas -> {
+        // § 6.1: in incognito la tastiera è sempre coprente -> canvas = Unavailable.
+        val next = if (incognito) FluidVoiceCanvas.Unavailable else FluidVoiceLinkContract.readCanvas(data)
+        setCanvas(next)
       }
     }
     return true
@@ -204,6 +234,7 @@ class FluidVoiceLink(
     fieldNoLearning = noPersonalizedLearning
     generation += 1
     levelTrusted = null
+    if (canvas.available) setCanvas(FluidVoiceCanvas.Unavailable)
     // Un campo che si apre non parte mai sotto le sessioni già date dal processo.
     if (state != FluidVoiceState.Listening && state != FluidVoiceState.Processing) session = maxOf(session, LastSession.get())
   }
@@ -217,7 +248,13 @@ class FluidVoiceLink(
       connectionTrusted = null
       levelTrusted = null
       generation += 1
+      if (canvas.available) setCanvas(FluidVoiceCanvas.Unavailable)
     }
+  }
+
+  private fun setCanvas(next: FluidVoiceCanvas) {
+    canvas = next
+    listener.onCanvasChanged(next)
   }
 
   private fun sendState() {

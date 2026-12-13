@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- K-14 · L'azione di TalkBack sul testo dal vivo della dettatura: «Tocca due volte per inserire così com'è». -->
+  <string name="fluid_live_dictation_commit">inserire così com\'è</string>
+</resources>

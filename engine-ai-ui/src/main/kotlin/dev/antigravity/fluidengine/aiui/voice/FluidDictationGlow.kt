@@ -14,16 +14,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import dev.antigravity.fluidengine.aiui.halo.FluidHaloColours
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerHalo
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerSlots
@@ -120,6 +132,12 @@ object FluidDictationGlowDefaults {
 
   /** Il campo dell'assistente: la stessa luce nella taglia della capsula; il raggio viene dalla sagoma del vetro. */
   val FieldStyle: FluidVoiceGlowStyle = FluidVoiceGlowStyle(preset = FluidVoiceGlowPreset.Pill, sweep = FluidVoiceGlowSweep())
+
+  /**
+   * K-14 / P7 · Quanto sotto `ceiling` il fascio si riaccende sfumando, senza un taglio dritto (64 dp, contratto
+   * «Tastiera su misura» v1.1 § 3.6, D-113).
+   */
+  val CeilingFade: Dp = 64.dp
 }
 
 /**
@@ -138,6 +156,11 @@ object FluidDictationGlowDefaults {
  * - [active] accende e spegne con l'ingresso di 600 ms e l'uscita di 500 ms; [paused] trattiene il fotogramma.
  * - [darkTheme] di serie dal tema Fluid, [reducedMotion] (o la politica del movimento del tema): una posa fissa e
  *   centrata al livello tenuto del fascio (0,62 di serie), leggibile anche dal silenzio, senza orologio.
+ * - [ceiling] (K-14, P7 del contratto «Tastiera su misura» v1.1 § 3.6): il tetto della luce dal bordo opposto a [edge]
+ *   (dall'alto con [FluidDictationGlowEdge.Bottom]). Con [Dp.Unspecified] (di serie) nessuna maschera. Quando è dato,
+ *   il fascio è spento fino a [ceiling] (per esempio il bordo basso della barra della tastiera, il `top` di `canvas`) e
+ *   si riaccende sfumando nei [FluidDictationGlowDefaults.CeilingFade] (64 dp) sotto, senza un taglio dritto, a
+ *   qualunque livello, in elaborazione e col movimento ridotto. Maschera solo il fascio, mai [content].
  *
  * Nessun fotogramma da spento, in pausa, fuori dalla finestra o sotto `STARTED`. Decorativo: nessun nodo di semantica,
  * nessun tocco intercettato. Il fascio è sopra il contenuto ([layer] = [FluidDictationGlowLayer.Over]), come
@@ -156,18 +179,46 @@ fun FluidDictationGlow(
   layer: FluidDictationGlowLayer = FluidDictationGlowLayer.Over,
   darkTheme: Boolean = MaterialTheme.colorScheme.surface.luminance() < .5f,
   reducedMotion: Boolean = false,
+  ceiling: Dp = Dp.Unspecified,
   content: @Composable BoxScope.() -> Unit = {},
 ) {
   val resolved = remember(style, colours, darkTheme) { colours?.applyTo(style, darkTheme) ?: style }
+  val hasCeiling = ceiling.isSpecified
+  val ceilingState = rememberUpdatedState(ceiling)
+  val ceilingCache = remember { CeilingMaskCache() }
+  val ceilingModifier = remember(hasCeiling) {
+    if (!hasCeiling) Modifier else Modifier.dictationGlowCeiling(ceilingState, ceilingCache)
+  }
   Box(modifier) {
     if (layer == FluidDictationGlowLayer.Over) content()
     FluidVoiceGlow(
-      level = level, modifier = Modifier.matchParentSize().dictationGlowEdge(edge), active = active,
+      level = level, modifier = Modifier.matchParentSize().dictationGlowEdge(edge).then(ceilingModifier), active = active,
       processing = processing, paused = paused, style = resolved, darkTheme = darkTheme, reducedMotion = reducedMotion,
     ) {}
     if (layer == FluidDictationGlowLayer.Under) content()
   }
 }
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidDictationGlow(
+  level: () -> Float,
+  modifier: Modifier = Modifier,
+  processing: Boolean = false,
+  active: Boolean = true,
+  paused: Boolean = false,
+  colours: FluidDictationGlowColours? = FluidDictationGlowColours.Aria,
+  edge: FluidDictationGlowEdge = FluidDictationGlowEdge.Bottom,
+  style: FluidVoiceGlowStyle = FluidDictationGlowDefaults.Style,
+  layer: FluidDictationGlowLayer = FluidDictationGlowLayer.Over,
+  darkTheme: Boolean = MaterialTheme.colorScheme.surface.luminance() < .5f,
+  reducedMotion: Boolean = false,
+  content: @Composable BoxScope.() -> Unit = {},
+) = FluidDictationGlow(
+  level = level, modifier = modifier, processing = processing, active = active, paused = paused, colours = colours,
+  edge = edge, style = style, layer = layer, darkTheme = darkTheme, reducedMotion = reducedMotion,
+  ceiling = Dp.Unspecified, content = content,
+)
 
 /**
  * P-78 · Il fascio attorno al campo dell'assistente: un [FluidComposerHalo] che la barra chiama con la sagoma del vetro
@@ -273,5 +324,80 @@ private fun Modifier.dictationGlowEdge(edge: FluidDictationGlowEdge): Modifier =
         if (pose.mirrored) scaleY = -1f
       }
     }
+  }
+
+/** Cache del pennello di sfumatura sotto il tetto: evita allocazioni per fotogramma durante la dettatura a 60 Hz. */
+private class CeilingMaskCache {
+  private var ceilingPx = Float.NaN
+  private var fadeEnd = Float.NaN
+  private var endAlpha = Float.NaN
+  private var cached: Brush? = null
+
+  fun brush(ceilingPx: Float, fadeEnd: Float, endAlpha: Float): Brush {
+    val current = cached
+    if (current != null && this.ceilingPx == ceilingPx && this.fadeEnd == fadeEnd && this.endAlpha == endAlpha) {
+      return current
+    }
+    val stop = (ceilingPx / fadeEnd).coerceIn(0f, 1f)
+    val endColor = Color.Black.copy(alpha = endAlpha)
+    val created = if (stop > 0f) {
+      Brush.verticalGradient(
+        0f to Color.Transparent,
+        stop to Color.Transparent,
+        1f to endColor,
+        startY = 0f,
+        endY = fadeEnd,
+      )
+    } else {
+      Brush.verticalGradient(
+        0f to Color.Transparent,
+        1f to endColor,
+        startY = 0f,
+        endY = fadeEnd,
+      )
+    }
+    this.ceilingPx = ceilingPx
+    this.fadeEnd = fadeEnd
+    this.endAlpha = endAlpha
+    this.cached = created
+    return created
+  }
+}
+
+/**
+ * Maschera il solo contenitore del fascio fino a [ceilingState] (0..ceilingPx trasparente) e lo riaccende sfumando nei
+ * [FluidDictationGlowDefaults.CeilingFade] (64 dp) sotto con un unico `drawRect` [BlendMode.DstIn] (nessuna giunzione
+ * antialias sui `ceilingPx` frazionari). Applicata dopo [dictationGlowEdge], vale nello spazio locale del fascio per
+ * tutti e quattro i bordi.
+ */
+private fun Modifier.dictationGlowCeiling(ceilingState: State<Dp>, cache: CeilingMaskCache): Modifier =
+  graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    val ceiling = ceilingState.value
+    if (!ceiling.isSpecified) {
+      drawContent()
+      return@drawWithContent
+    }
+    val ceilingPx = ceiling.toPx().coerceAtLeast(0f)
+    if (ceilingPx >= size.height) return@drawWithContent
+    drawContent()
+    val fadePx = FluidDictationGlowDefaults.CeilingFade.toPx().coerceAtLeast(0f)
+    val fadeEnd = (ceilingPx + fadePx).coerceAtMost(size.height)
+    if (fadeEnd <= 0f) return@drawWithContent
+    if (fadePx <= 0f) {
+      drawRect(
+        color = Color.Transparent,
+        topLeft = Offset.Zero,
+        size = Size(size.width, fadeEnd),
+        blendMode = BlendMode.DstIn,
+      )
+      return@drawWithContent
+    }
+    val endAlpha = ((fadeEnd - ceilingPx) / fadePx).coerceIn(0f, 1f)
+    drawRect(
+      brush = cache.brush(ceilingPx, fadeEnd, endAlpha),
+      topLeft = Offset.Zero,
+      size = Size(size.width, fadeEnd),
+      blendMode = BlendMode.DstIn,
+    )
   }
 

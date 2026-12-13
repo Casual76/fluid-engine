@@ -1,7 +1,7 @@
 <!-- COPIA GENERATA da skill/fluid-engine/scripts/sync_docs.py a partire da skill/fluid-engine/references/moduli/ai-ui-fascio-della-voce.md.
      Non modificare qui: si cambia la fonte e si rilancia lo script. -->
 
-# Il fascio della voce (K-12, P-78, P-80)
+# Il fascio della voce (K-12, K-14, P-78, P-80)
 
 `FluidDictationGlow` è la luce della dettatura di Aria: un fascio colorato e centrato che sale da un bordo
 dell'elemento che avvolge, sboccia e si allarga con la voce. Con `processing` la luce si raccoglie in un fascio che va
@@ -28,6 +28,7 @@ TalkBack, nessun tocco intercettato, nessuna stringa. Ciò che si legge (lo stat
 | `layer` | `Over` | sopra il contenuto, come l'originale; `Under` dietro, visibile dove il contenuto è trasparente |
 | `darkTheme` | dal tema Fluid | chiaro o scuro, dalla superficie di `MaterialTheme` |
 | `reducedMotion` | `false` | anche la politica del tema: una posa fissa e centrata al livello 0,62, leggibile anche se la dettatura parte in silenzio, senza orologio |
+| `ceiling` | `Dp.Unspecified` | **K-14 / P7** (contratto «Tastiera su misura» v1.1 § 3.6): tetto della luce dal bordo opposto a `edge` (dall'alto con `Bottom`). Quando è dato, il fascio è spento fino a `ceiling` (es. il bordo basso della barra della tastiera, il `top` di `canvas`) e si riaccende sfumando nei `FluidDictationGlowDefaults.CeilingFade` (**64 dp**) sotto, senza tagli dritti, a qualunque livello, in elaborazione e col movimento ridotto. Maschera solo il fascio, mai `content`. La firma JVM senza `ceiling` resta nel bytecode come `@Deprecated(level = HIDDEN)` |
 
 `cornerRadius` va dato uguale a quello della sagoma: la luce ne segue gli angoli. `sensitivity` vale 1 perché il
 livello arriva già fra 0 e 1, come il `level` dell'originale, che non applica il guadagno. Per l'audio grezzo c'è
@@ -99,6 +100,7 @@ FluidDictationGlow(
   active = dettatura.ascolta || dettatura.elabora,
   processing = dettatura.elabora,
   layer = FluidDictationGlowLayer.Under,           // i tasti, o la riga della dettatura, restano sopra la luce
+  ceiling = altezzaDellaBarra,                     // P7: spento nella barra, sfuma nei 64 dp sotto (0.dp se il Box è la sola zona tasti)
   style = FluidDictationGlowDefaults.Style.copy(cornerRadius = raggioDellaTastiera),
 ) {
   RigaDellaDettatura()                             // con lo sfondo trasparente dove deve vedersi la luce
@@ -156,9 +158,11 @@ tutta altezza che ignora gli inset dell'IME, e la tastiera trasparente lo lascia
 ```kotlin
 Box(Modifier.fillMaxSize()) {
   // Lo strato della luce: nessun imePadding, nessun inset. Arriva fino al bordo fisico dello schermo.
+  // Con `canvas` (contratto v1.1, P7): `ceiling` ferma il fascio sotto la barra della tastiera sfumando nei 64 dp sotto.
   FluidDictationGlow(
     level = { meter.drive }, modifier = Modifier.matchParentSize(),
     active = ascolta || elabora, processing = elabora,
+    ceiling = tettoSottoLaBarra,
   )
   // Il contenuto del pop-up, lui sì sopra la tastiera.
   ContenutoDelPopUp(Modifier.fillMaxSize().imePadding())
@@ -192,10 +196,13 @@ fascio le ricava dal livello, come l'originale quando riceve un livello invece d
 ## Verifica
 
 - `K12DictationGlowLogicTest`: i bordi in entrambe le direzioni, i colori D-109 e le otto palette, i valori di serie
-  D-109, `withComposerHalo` che non perde campi, la superficie pubblica.
+  D-109, `withComposerHalo` che non perde campi, la superficie pubblica e la firma JVM legacy `@Deprecated(HIDDEN)`.
 - `K12DictationGlowUiTest`: il livello letto senza ricomposizioni, nessun fotogramma da spento, in pausa, fuori dalla
   finestra e dopo l'uscita, il movimento ridotto fermo e leggibile, i quattro bordi a pixel, il ripiego a API 32, il
   fascio nel vetro del campo con l'alone di prima, nessun inset.
+- `K14DictationGlowCeilingTest`: `ceiling` e `CeilingFade = 64.dp` a pixel (0 pixel accesi sopra `ceiling`, sfumatura
+  progressiva nei 64 dp sotto, pieno sotto `ceiling + 64 dp`) in ascolto, in elaborazione, con `reducedMotion`, su API
+  32, con `ceiling = 0.dp`, con `edge = Top`, contenuto sopra `ceiling` mai mascherato, zero fotogrammi a riposo.
 - `P78DictationGlowBarTest` (nella sample): il fascio nella barra vera col movimento pieno, un disegno per fotogramma;
   fuori dalla barra e da spento l'orologio è fermo.
 - `P78VoiceMeterTest`: silenzio, tono, rumore sotto e sopra la soglia, un picco, impostazioni dell'app e blocchi di misure

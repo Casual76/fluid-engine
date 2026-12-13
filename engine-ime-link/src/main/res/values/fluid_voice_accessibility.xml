@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R38 · K-14 / P6 (§ 4.3, § 4.4 del contratto v1.1): etichette TalkBack della dettatura in sincronia. -->
+  <string name="fluid_ime_link_done_aria">Done: Aria cleans up the text</string>
+  <string name="fluid_ime_link_cancel_dictation">Cancel dictation</string>
+  <string name="fluid_ime_link_commit_live_text">insert as is</string>
+</resources>

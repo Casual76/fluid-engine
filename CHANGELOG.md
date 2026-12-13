@@ -7,6 +7,47 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R38 · K-14 (fase 2) — **Tetto `ceiling` di `FluidDictationGlow`, `engine-ime-link` 1.1 (`canvas` + P1…P7 + contratto v1.1) e chiusura note minori K-14 fase 1 / K-13.**
+  - **`FluidLiveDictationText` (note minori fase 1).** `place()` anima la salita solo con continuità fra la finestra
+    precedente e la nuova (nessun salto fuori riquadro né righe `leaving` mai viste su reset 12→1 o salti ≥ 4 righe) e
+    salta animazioni a vuoto in altezza adattata (`delta == 0`); `latestWord` e `wordsBefore` gestiscono segni
+    combinanti Unicode (`Mn`/`Mc`/`Me`, NFD, nikud, devanagari) e code point non-BMP (`𠮷`); eliminate le
+    micro-allocazioni per fotogramma in `draw()`; `model.inputs` in `SideEffect`, `mutableLongStateOf` nella scena e
+    KDoc `enabled = false` allineato.
+  - **`FluidDictationGlow` `ceiling` (`engine-ai-ui`, P7 del contratto v1.1 § 3.6).** Nuovo parametro facoltativo
+    `ceiling: Dp = Dp.Unspecified` e costante `FluidDictationGlowDefaults.CeilingFade = 64.dp`: quando `ceiling` è
+    specificato, il solo contenitore del fascio è spento fino al tetto (es. il bordo basso della barra della tastiera,
+    `top` di `canvas`) e si riaccende sfumando nei 64 dp sotto, senza tagli dritti, in ascolto, in elaborazione, con
+    «Riduci movimento» e su API 32, senza mascherare `content` e mantenendo 0 fotogrammi a riposo. Default invariato;
+    firma JVM precedente preservata con `@Deprecated(level = HIDDEN)`.
+  - **`engine-ime-link` 1.1 (contratto «Tastiera su misura» v1.1, P1…P7 + note minori K-13 M1–M3).**
+    `FluidImeLinkContract.ModuleVersion = "1.1"` e copia di riferimento byte-per-byte in
+    `skill/fluid-engine/references/contratti/k13-tastiera-su-misura-v1.1.md`. **P1 (§ 3.3):** «Riduci movimento» toglie
+    solo le animazioni dell'aspetto lasciando trasparenze e colori; contrasto elevato (`UiModeManager.getContrast()`) e
+    «meno trasparenza» tolgono le trasparenze tenendo i colori con `Decision.opaqueBedColor(darkTheme)`. **P2/P3 (§ 4.4):**
+    nuovo comando `dev.pampa.voice.canvas` e tipo `FluidVoiceCanvas` (misure da `WindowInsets.ime` e fondo schermo,
+    verifica finestra coprente `effectiveForWindow`/`zoneInWindow`, `glowCeilingInScreen` per P7; sempre `false` con
+    `LayoutMode.Floating`/`OneHanded`/`Split`, incognito, trasparenze tolte, interruttore spento o finestra non coprente),
+    ✕ (`cancel`) che rimette subito i tasti lato tastiera senza attendere l'app, ritorno automatico ai tasti dopo **10 s**
+    di silenzio dell'app durante `listening` (`ListeningSilenceTimeoutMillis`, mai in `processing`). **P4:**
+    `keyboardDrawsGlow` / `appDrawsKeyboardGlow` per il fascio della tastiera coprente. **P5:** passaggio diretto
+    `listening → done` senza `processing`. **P6:** `appAnnouncesState` e risorse TalkBack localizzate (it/en) in
+    `FluidVoiceLinkContract`. Chiuse le note M1–M3 di K-13 (`bind()` su secondo `EditText` chiama `unbind()`, KDoc
+    allineati, copertura `catch (SecurityException)` in `observe()`). Firme JVM v1.0 preservate con
+    `@Deprecated(level = HIDDEN)`. Schede aggiornate in `moduli/ime-link.md` e `moduli/ai-ui-fascio-della-voce.md`.
+- R38 · K-14 (fase 1) — **Il testo dal vivo della dettatura.** Nuovo `FluidLiveDictationText` in `engine-ui`, accanto
+  alla luce della voce: le parole che il riconoscitore sta sentendo (`text`, il finale seguito dal parziale:
+  `FluidLiveDictation.join`), a 24 sp al centro e **senza fondo**, fino alle ultime quattro righe; quelle di prima
+  salgono e sfumano in alto. La parola appena detta (`latestWord`, di serie l'ultima) è di `accent` per 0,9 s. Dietro le
+  lettere un alone del colore del foglio (`haloColor`, il primo `under` del contratto «Tastiera su misura»): un contorno
+  di 5 dp e tre ombre da 6, 12 e 20 dp, che tiene le parole a ≥ 3:1 sopra la luce più forte. Al tocco le parole si
+  stringono al 97 % verso il dito e ne nasce un alone morbido di 180 dp; al rilascio parte `onCommit()`, «inserisci
+  così com'è». Per TalkBack è un pulsante con le parole come nome e l'azione «inserire così com'è» (risorse in italiano
+  e inglese), senza regione viva. Con il movimento ridotto niente salita, niente colore e niente scala; col contrasto
+  alto niente colore. Il testo si misura solo quando cambia e l'alone sta in un livello composto una volta: con le
+  parole ferme il componente non ridisegna. Le app che lo mettono nella zona della tastiera non devono usare
+  `filterTouchesWhenObscured`: quei tocchi arrivano con `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`. Scheda in
+  `componenti/voice-glow.md`, scena «Testo dal vivo» nella galleria. Solo aggiunte: nessuna modifica nelle app.
 - R38 · P-85 — **Correzioni bloccanti R38 P-37 in `engine-ai` (`DispatchCheck`, deadlock AB-BA `ModelCatalogStore`, KDoc `key_billing`).** Nessuna firma JVM rotta.
   - **`ProviderFactory.build` (`DispatchCheck` `selection_changed`).** Cattura lo stato dello store al momento della costruzione (`storeAtBuild`) e lo confronta con lo store corrente su `freeOnly`, `sttModels`, `sttOrder`, `openRouterDataPolicy`, `openRouterRouting` e `openRouterFallbacks`. Rispetto a `settings`, esige corrispondenza stretta su `sttModels`, `sttOrder`, `openRouterDataPolicy` e `openRouterRouting` (niente finestre TOCTOU né bypass `DENY` → `ACCOUNT`), accetta `openRouterFallbacks` solo come sottosequenza ordinata dello store (es. `emptyList()` per lo spend coordinator o sottoinsieme nello stesso ordine, bloccando ampliamenti e riordini) e mantiene la cintura `!settings.modelStyle.freeOnly && current.modelStyle.freeOnly`. Ogni mutazione successiva dello store continua a lanciare `ProviderAdmissionDenied("selection_changed")`. Prove: `R38P85ProviderFactoryTest`.
   - **`ModelCatalogStore` e `AiKeyVerifier` (deadlock AB-BA col Main Thread).** Spostato `withContext(Dispatchers.IO)` all'esterno di `writes.withLock` (`load`, `forSelection`, `write`) e di `publication.withLock` / `ifCurrent` (`save`, `markUnavailable`, `verify`, `deferMain`, `refreshIfStale`), mantenendo `revisions.changing` atomico dentro `write()`. Nessun mutex viene più trattenuto attraverso un salto di ritorno verso il Main Thread. Prove: `R38P85CatalogDeadlockTest`.

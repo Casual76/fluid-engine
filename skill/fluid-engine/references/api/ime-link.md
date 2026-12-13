@@ -24,9 +24,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ime-link/imelink/FluidImeLinkContract.kt`
 
-- `object FluidImeLinkContract` — R38 · K-13 · Il contratto «Tastiera su misura» e la sua versione. **Il contratto e il modulo hanno lo stesso numero di versione** (§ 7): questo è il modulo v1. Una chiave nuova e facoltativa, o un'azione nuova che chi non la conosce può ignorare, resta nella v1 e il modulo passa a 1.1, 1.2 e così via; un cambio che rompe fa una v2.
+- `object FluidImeLinkContract` — R38 · K-13 / K-14 · Il contratto «Tastiera su misura» e la sua versione. **Il contratto e il modulo hanno lo stesso numero di versione** (§ 7): questo è il modulo **v1.1** (v1 + le aggiunte P1…P7 del 13/12: accessibilità § 3.3, luce sotto la barra e fascio della tastiera coprente § 3.6, zona dei tasti dell'app e segnale `canvas` § 4.4, passaggio diretto a `done` § 4.2, TalkBack § 4.3–4.4).
   - `const val ContractVersion: Int` — La versione del contratto, quella che va nei gettoni e nei percorsi.
-  - `const val ModuleVersion: String` — La versione del modulo: la v1 del contratto, alla sua prima revisione.
+  - `const val ModuleVersion: String` — La versione del modulo: la v1.1 del contratto (v1 + aggiunte P1…P7).
   - `const val MaxLookTokenLength: Int` — Il tetto del gettone dell'aspetto, in caratteri, dal nome del gettone alla fine (§ 3.1). Un gettone più lungo la tastiera lo ignora tutto; il costruttore dell'app non lo scrive mai (lancia).
 - `enum class FluidImeFieldKind` — Che tipo di campo è, per il contratto (§ 6.1). Solo un campo di testo ([Text]) parla con la tastiera: nei campi password e speciali (PIN, numeri, telefono, data, email, URL: D-62) il contratto è **spento tutto**, nei due lati.
   - `val linkable: Boolean get()` — Il contratto vale in questo campo?
@@ -37,12 +37,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ime-link/imelink/FluidImeLinkKeyboard.kt`
 
-- `object FluidImeLinkKeyboard` — R38 · K-13 · **Lato tastiera**: cosa vale nel campo che si apre (§ 3.3, § 6.1 e § 6.2 del contratto v1). La tastiera lo chiede in `onStartInput` e tiene il risultato in memoria solo finché il campo è aperto (§ 6.4).
+- `object FluidImeLinkKeyboard` — R38 · K-13 / K-14 · **Lato tastiera**: cosa vale nel campo che si apre (§ 3.3, § 3.6, § 4.4, § 6.1 e § 6.2 del contratto v1.1). La tastiera lo chiede in `onStartInput` (e quando cambiano accessibilità, incognito, interruttore o disposizione della tastiera) e tiene il risultato in memoria solo finché il campo è aperto (§ 6.4).
   - `enum class Reason` — Perché il contratto vale o non vale nel campo.
-  - `data class Decision(val look: FluidKeyboardLook?, val voiceSession: Boolean, val settingsSignal: Boolean, val incognito: Boolean, val reason: Reason, val reading: FluidKeyboardLook.Reading)` — Cosa la tastiera fa nel campo.
-  - `fun decide(context: Context, editorInfo: EditorInfo?, bindingUid: Int?, manualIncognito: Boolean = false, appsMayStyle: Boolean = true, screenLocked: Boolean = isScreenLocked(context)): Decision` — La decisione per [editorInfo]. [bindingUid] è `getCurrentInputBinding().uid`; [manualIncognito] l'incognito acceso a mano; [appsMayStyle] l'interruttore delle impostazioni (acceso di serie); [screenLocked] di serie da `KeyguardManager.isKeyguardLocked`.
-  - `fun decide(service: InputMethodService, manualIncognito: Boolean = false, appsMayStyle: Boolean = true): Decision` — La decisione per il campo attuale di [service] (`currentInputEditorInfo`, `currentInputBinding`).
+  - `enum class LayoutMode` — La disposizione della tastiera sullo schermo (§ 4.4, 1.1). Solo con [Full] la zona dei tasti è larga quanto lo schermo e può diventare dell'app (`canvas: true`); con [Floating], [OneHanded] e [Split] `canvas` è sempre `false`.
+  - `data class Decision(val look: FluidKeyboardLook?, val voiceSession: Boolean, val settingsSignal: Boolean, val incognito: Boolean, val reason: Reason, val reading: FluidKeyboardLook.Reading, val lookAnimations: Boolean = true, val allowTransparency: Boolean = true, val canvasAllowed: Boolean = false, val keyboardDrawsGlow: Boolean = true)` — Cosa la tastiera fa nel campo.
+    - `fun copy(look: FluidKeyboardLook? = this.look, voiceSession: Boolean = this.voiceSession, settingsSignal: Boolean = this.settingsSignal, incognito: Boolean = this.incognito, reason: Reason = this.reason, reading: FluidKeyboardLook.Reading = this.reading): Decision` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
+    - `fun opaqueBedColor(darkTheme: Boolean): Int?` — P1 (§ 3.3): quando le trasparenze sono tolte ([allowTransparency] falso) e c'è un aspetto, il colore coprente per il fondo della tastiera: il primo colore di `under` (o di `bedColors`), reso pienamente opaco (`FFxxxxxx`), così i colori dell'aspetto restano e i tasti si compongono sopra. `null` se le trasparenze restano o non c'è aspetto (o né `under` né `bedColors`).
+    - `fun canvasFor(topPx: Int, bottomPx: Int): FluidVoiceCanvas` — P3 (§ 4.4): il segnale `dev.pampa.voice.canvas` da mandare all'app date le misure della zona dei tasti ([topPx] dal bordo alto della tastiera in `WindowInsets.ime`, [bottomPx] dal bordo basso dello schermo). Restituisce [FluidVoiceCanvas.Unavailable] se [canvasAllowed] è falso.
+  - `fun decide(context: Context, editorInfo: EditorInfo?, bindingUid: Int?, manualIncognito: Boolean = false, appsMayStyle: Boolean = true, screenLocked: Boolean = isScreenLocked(context), reducedMotion: Boolean = isReducedMotion(context), highContrast: Boolean = isHighContrast(context), reducedTransparency: Boolean = isReducedTransparency(context), layoutMode: LayoutMode = LayoutMode.Full): Decision` — La decisione per [editorInfo]. [bindingUid] è `getCurrentInputBinding().uid`; [manualIncognito] l'incognito acceso a mano; [appsMayStyle] l'interruttore delle impostazioni (acceso di serie); [screenLocked] di serie da `KeyguardManager.isKeyguardLocked`; [reducedMotion], [highContrast] e [reducedTransparency] di serie dalle impostazioni del sistema; [layoutMode] la disposizione della tastiera sullo schermo.
+  - `fun decide(context: Context, editorInfo: EditorInfo?, bindingUid: Int?, manualIncognito: Boolean = false, appsMayStyle: Boolean = true, screenLocked: Boolean = isScreenLocked(context)): Decision` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
+  - `fun decide(service: InputMethodService, manualIncognito: Boolean = false, appsMayStyle: Boolean = true, reducedMotion: Boolean = isReducedMotion(service), highContrast: Boolean = isHighContrast(service), reducedTransparency: Boolean = isReducedTransparency(service), layoutMode: LayoutMode = LayoutMode.Full): Decision` — La decisione per il campo attuale di [service] (`currentInputEditorInfo`, `currentInputBinding`).
+  - `fun decide(service: InputMethodService, manualIncognito: Boolean = false, appsMayStyle: Boolean = true): Decision` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
   - `fun isScreenLocked(context: Context): Boolean` — Lo schermo è bloccato? Se non si sa, sì: il contratto resta spento.
+  - `fun isReducedMotion(context: Context): Boolean` — «Riduci movimento» del sistema (`Settings.Global.ANIMATOR_DURATION_SCALE == 0`). Falso se non si legge.
+  - `fun isHighContrast(context: Context): Boolean` — Contrasto elevato del sistema (`UiModeManager.getContrast() >= 1f` da Android 14, § 3.3). Falso sotto API 34 o se non si legge.
+  - `fun isReducedTransparency(context: Context): Boolean` — «Meno trasparenza» del sistema (§ 3.3): `disable_window_blurs` (AOSP da Android 12) e, su Samsung One UI, `accessibility_reduce_transparency`. Solo lettura, con ripiego a `false` se la chiave non esiste o non è leggibile.
 
 ## `engine-ime-link/imelink/FluidImeLinkTrust.kt`
 
@@ -88,20 +97,26 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ime-link/imelink/FluidVoiceKeyboardSession.kt`
 
-- `class FluidVoiceKeyboardSession(private val clock: () -> Long = { SystemClock.uptimeMillis() })` — R38 · K-13 · La sessione unica della dettatura, **lato tastiera** (§ 4.2 e § 4.3 del contratto v1). Una per campo con `dev.pampa.voice=1`, quando [FluidImeLinkKeyboard.Decision.voiceSession] lo permette. Il microfono è dell'app: la tastiera in quel campo non apre mai `AudioRecord` né un riconoscitore suo.
+- `class FluidVoiceKeyboardSession(private val clock: () -> Long = { SystemClock.uptimeMillis() })` — R38 · K-13 / K-14 · La sessione unica della dettatura, **lato tastiera** (§ 4.2, § 4.3 e § 4.4 del contratto v1.1). Una per campo con `dev.pampa.voice=1`, quando [FluidImeLinkKeyboard.Decision.voiceSession] lo permette. Il microfono è dell'app: la tastiera in quel campo non apre mai `AudioRecord` né un riconoscitore suo.
   - `enum class Outcome` — Cosa ha fatto un messaggio dell'app.
   - `var active: Boolean` — La sessione è aperta (dopo [start], prima di [end]).
   - `var incognito: Boolean` — I comandi di questo campo portano `incognito: true`.
   - `var state: FluidVoiceState` — Lo stato da mostrare.
   - `var error: FluidVoiceError?` — Il codice dell'ultimo `error`, solo mentre [state] è [FluidVoiceState.Error].
   - `var session: Int` — L'ultima sessione vista; -1 prima del primo `state`.
-  - `var appNotResponding: Boolean` — Dopo un `listen` l'app non ha risposto entro 1 s: «L'app non risponde». Si spegne al prossimo `state`.
+  - `var appNotResponding: Boolean` — L'app non ha risposto (dopo 1 s da `listen` o dopo 10 s di silenzio in `listening`): «L'app non risponde».
+  - `var canvas: FluidVoiceCanvas` — L'ultimo segnale `canvas` mandato all'app in questo campo (§ 4.4, 1.1).
   - `val level: Float get()` — Il livello per il fascio, da 0 a 1: 0 fuori da `listening` e dopo 500 ms senza `level`.
   - `val suggestionsPaused: Boolean get()` — Suggerimenti e correzione in pausa: l'app sta scrivendo nel campo.
+  - `val appOwnsKeyZone: Boolean get()` — P2 (§ 4.4): in dettatura la zona dei tasti è trasparente e lascia passare il tocco all'app (la zona toccabile della tastiera resta sui soli pulsanti «Fine» e ✕).
+  - `val keyboardDrawsGlow: Boolean get()` — P4 (§ 3.6): in dettatura il fascio (`FluidDictationGlow`) lo disegna la tastiera col [level] ricevuto dall'app (vero quando `canvas` è falso: tastiera coprente, incognito, fluttuante/una mano/divisa o `glowBy:keyboard`).
+  - `val appAnnouncesState: Boolean get()` — P6 (§ 4.3): in sessione unica gli stati TalkBack li annuncia solo l'app; la tastiera non li ripete.
   - `fun start(connection: InputConnection?, incognito: Boolean): Boolean` — Il campo si apre: la sessione riparte da capo e manda `query` su [connection].
+  - `fun start(connection: InputConnection?, incognito: Boolean, canvas: FluidVoiceCanvas): Boolean` — Il campo si apre (1.1, § 4.4): manda `query` e subito dopo `canvas` su [connection]. In incognito `canvas` viene forzato a [FluidVoiceCanvas.Unavailable] (§ 6.1).
+  - `fun sendCanvas(connection: InputConnection?, canvas: FluidVoiceCanvas): Boolean` — Manda `dev.pampa.voice.canvas` su [connection] (§ 4.4, 1.1) e aggiorna [canvas]. In incognito forza sempre [FluidVoiceCanvas.Unavailable] (§ 6.1).
   - `fun listen(connection: InputConnection?): Boolean` — Il tasto microfono: avvia o continua l'ascolto dell'app. Se lo `state` non arriva entro 1 s, [tick] torna a riposo.
   - `fun stop(connection: InputConnection?): Boolean` — Chiudi e scrivi.
-  - `fun cancel(connection: InputConnection?): Boolean` — Butta via.
+  - `fun cancel(connection: InputConnection?): Boolean` — Butta via (✕ «Annulla», § 4.4, 1.1): **rimette subito i tasti** e la zona toccabile intera lato tastiera (`state = Idle`, `suggestionsPaused = false`, `appOwnsKeyZone = false`), senza aspettare la risposta dell'app, e poi manda `cancel`.
   - `fun settingsChanged(connection: InputConnection?, revision: Long): Boolean` — Le impostazioni della voce sono cambiate (o il campo è appena partito): manda `settings` con [revision]. Mai in incognito, e solo se [FluidImeLinkKeyboard.Decision.settingsSignal] lo permette (lo controlla chi chiama).
   - `fun onAppPrivateCommand(action: String?, data: Bundle?): Outcome` — Un messaggio dell'app, da `InputMethodService.onAppPrivateCommand`.
   - `fun nextDeadline(): Long?` — Il prossimo istante (stesso orologio di `clock`) in cui chiamare [tick], o null se non c'è niente che scade.
@@ -116,17 +131,20 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun onStop()` — Chiudi e scrivi quello che è stato detto (poi `processing`, `done`).
     - `fun onCancel()` — Butta via (poi `idle`).
     - `fun onSettingsChanged(revision: Long)` — Le impostazioni della voce sono cambiate (§ 5). Se [revision] è nuova ([FluidVoiceSettingsReader.isNewRevision]) l'app rilegge dal provider. Non arriva mai in incognito.
+    - `fun onCanvasChanged(canvas: FluidVoiceCanvas)` — Di chi è la zona dei tasti in dettatura (§ 4.4, 1.1): [FluidVoiceCanvas.available] vero con `topPx` e `bottomPx` quando la zona è trasparente e lascia passare il tocco all'app, falso quando la tastiera è coprente o non a tutta larghezza (fluttuante, a una mano, divisa, incognito). Con falso l'app mostra le parole nella sua pagina e lascia il fascio sotto la tastiera alla tastiera (P4).
   - `var state: FluidVoiceState` — Lo stato della dettatura dell'app, quello che la tastiera vede.
   - `var session: Int` — Il numero della sessione d'ascolto. Il contatore è **unico per processo** e cresce sempre: ogni `listening` nuovo prende il numero dopo l'ultimo dato a qualunque campo, e un campo che si apre parte almeno dall'ultimo. Così un messaggio in ritardo del campo di prima non fa ignorare quelli del campo nuovo (la tastiera accetta la stessa sessione o una più nuova).
   - `var error: FluidVoiceError?` — Il codice dell'ultimo `error`, solo mentre [state] è [FluidVoiceState.Error].
   - `val incognito: Boolean get()` — La sessione è in incognito: l'app **non usa il vocabolario, non salva la dettatura nella sua cronologia e non impara**. Vero se la tastiera l'ha detto nel `query` o nel `listen` di questo campo, o se il campo chiede `IME_FLAG_NO_PERSONALIZED_LEARNING`.
+  - `var canvas: FluidVoiceCanvas` — L'ultimo segnale `dev.pampa.voice.canvas` dalla tastiera (§ 4.4, 1.1). Vale [FluidVoiceCanvas.Unavailable] prima del segnale (o con una tastiera v1.0), in incognito, dopo `value: false` o al cambio di connessione/fuoco. Verifica sempre anche la copertura della finestra con [FluidVoiceCanvas.effectiveForWindow].
+  - `val appDrawsKeyboardGlow: Boolean get()` — P4 (§ 3.6): l'app disegna il fascio sotto la tastiera (vero solo quando [canvas] è disponibile e non in incognito; se la finestra non copre la zona l'app si comporta come con `false`). Con falso il fascio sotto la tastiera lo disegna la tastiera.
   - `fun setState(state: FluidVoiceState, error: FluidVoiceError? = null)` — Lo stato nuovo della dettatura dell'app, che va subito alla tastiera. Un `listening` dopo uno stato diverso apre una sessione nuova. Con [FluidVoiceState.Error] serve [error].
   - `fun sendLevel(level: Float): Boolean` — Il livello della voce, da 0 a 1, per il fascio della tastiera. Parte solo durante `listening` e al più [FluidVoiceLinkContract.MaxLevelsPerSecond] volte al secondo: i livelli in più si scartano (il fascio ha attacco e rilascio suoi). Vero se è partito.
   - `fun onPrivateImeCommand(action: String?, data: Bundle?): Boolean` — Un comando privato della tastiera arrivato **senza** la connessione d'input che lo porta: è il percorso di `TextView.onPrivateIMECommand` per un `EditText` collegato solo con [FluidImeLink.bind]. Controlla la tastiera attiva, ma non può sapere se il comando viene da una connessione di prima: per la protezione intera l'`EditText` passa da [FluidImeLink.onCreateInputConnection] (lo fa [FluidImeLinkEditText]), come Comp…
 
 ## `engine-ime-link/imelink/FluidVoiceLinkContract.kt`
 
-- `object FluidVoiceLinkContract` — R38 · K-13 · Il canale della dettatura in sincronia (§ 4 del contratto v1): i nomi, i dati e i tempi, in un posto solo. Il canale è quello dell'IME, legato al campo a fuoco: esiste solo mentre quel campo è attivo.
+- `object FluidVoiceLinkContract` — R38 · K-13 / K-14 · Il canale della dettatura in sincronia (§ 4 del contratto v1.1): i nomi, i dati, i tempi e le etichette di accessibilità, in un posto solo. Il canale è quello dell'IME, legato al campo a fuoco: esiste solo mentre quel campo è attivo.
   - `const val Token: String` — Il gettone del campo con una dettatura sua che vuole la sessione unica.
   - `const val TokenPrefix: String` — Il nome del gettone con l'uguale: un `dev.pampa.voice=2` è un gettone che la v1 non conosce.
   - `const val ActionPrefix: String` — Il prefisso di tutte le azioni del canale.
@@ -135,21 +153,41 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val Stop: String` — Tastiera → app: chiudi e scrivi quello che è stato detto.
   - `const val Cancel: String` — Tastiera → app: butta via.
   - `const val Settings: String` — Tastiera → app: le impostazioni della voce sono cambiate (§ 5); rileggi dal provider se [ExtraRevision] è nuova.
+  - `const val Canvas: String` — Tastiera → app (1.1): di chi è la zona dei tasti in dettatura (§ 4.4, P3).
   - `const val State: String` — App → tastiera: lo stato della dettatura dell'app.
   - `const val Level: String` — App → tastiera: il livello della voce, solo durante `listening`.
   - `const val ExtraIncognito: String` — `Boolean`, solo `true` e solo in incognito, su [Query] e [Listen].
   - `const val ExtraRevision: String` — `Long`, su [Settings]: cresce a ogni cambio delle impostazioni.
-  - `const val ExtraValue: String` — Su [State] lo stato ([FluidVoiceState.wire]); su [Level] il livello, `Float` da 0 a 1.
+  - `const val ExtraValue: String` — Su [State] lo stato ([FluidVoiceState.wire]); su [Level] il livello `Float` 0–1; su [Canvas] `Boolean`.
+  - `const val ExtraTop: String` — `Int`, su [Canvas] con `value: true`: px dal bordo alto della tastiera (`WindowInsets.ime`) al bordo alto della zona (altezza barra = tetto luce).
+  - `const val ExtraBottom: String` — `Int`, su [Canvas] con `value: true`: px dal bordo basso dello schermo al bordo basso della zona.
   - `const val ExtraSession: String` — `Int`: il numero della sessione d'ascolto, che cresce a ogni ascolto nuovo.
   - `const val ExtraError: String` — Su [State] con `error`: il codice ([FluidVoiceError.wire]).
   - `const val MaxLevelsPerSecond: Int` — Al più 20 livelli al secondo (§ 4.2): il fascio ha attacco e rilascio suoi, 15–20 bastano.
   - `const val MinLevelIntervalMillis: Long` — L'intervallo minimo fra due [Level] che l'aiuto dell'app lascia partire: 1000 / [MaxLevelsPerSecond].
   - `const val ListenReplyTimeoutMillis: Long` — Dopo un [Listen], se non arriva uno [State] entro questo tempo la tastiera torna a riposo: «L'app non risponde».
   - `const val LevelSilenceMillis: Long` — Durante `listening`, se non arriva un [Level] per questo tempo il fascio scende a riposo da solo.
+  - `const val ListeningSilenceTimeoutMillis: Long` — Durante `listening`, se non arriva niente dall'app (né [State] né [Level]) per questo tempo la tastiera torna ai tasti e mostra «L'app non risponde» (§ 4.4, 1.1). Durante `processing` non scade: resta sempre disponibile la ✕.
   - `fun commandOf(action: String?): FluidVoiceCommand?` — Il comando della tastiera che corrisponde ad [action], o null se non è del canale o non si conosce.
-  - `fun commandData(command: FluidVoiceCommand, incognito: Boolean = false, revision: Long? = null): Bundle?` — I dati di un comando tastiera → app: solo `incognito: true` su [Query] e [Listen] in incognito, [ExtraRevision] su [Settings].
+  - `fun commandData(command: FluidVoiceCommand, incognito: Boolean = false, revision: Long? = null): Bundle?` — I dati di un comando tastiera → app: `incognito: true` su [Query] e [Listen] in incognito, [ExtraRevision] su [Settings], [canvasData] su [Canvas]. Per [Canvas] con misure usa [canvasData].
+  - `fun canvasData(canvas: FluidVoiceCanvas): Bundle` — I dati di un [Canvas] (§ 4.4, 1.1): `value: true` con `top` e `bottom` (int, px), oppure `value: false`.
+  - `fun readCanvas(data: Bundle?): FluidVoiceCanvas` — Legge i dati di [Canvas] (§ 4.4, 1.1). Un pacchetto mancante, falso o con misure assenti, negative o del tipo sbagliato vale [FluidVoiceCanvas.Unavailable]. Nessun testo dell'utente passa o viene letto.
   - `fun stateData(state: FluidVoiceState, session: Int, error: FluidVoiceError? = null): Bundle` — I dati di uno [State]. [error] c'è solo con [FluidVoiceState.Error].
   - `fun levelData(level: Float, session: Int): Bundle` — I dati di un [Level], col livello stretto fra 0 e 1.
+  - `fun doneButtonDescription(context: Context): String` — TalkBack (P6, § 4.3): descrizione del pulsante «Fine» in dettatura («Fine: Aria sistema il testo»).
+  - `fun cancelButtonDescription(context: Context): String` — TalkBack (P6, § 4.3): descrizione della ✕ in dettatura («Annulla la dettatura»).
+  - `fun liveTextCommitAction(context: Context): String` — TalkBack (P6, § 4.4): azione del pulsante sulle parole dal vivo («inserire così com'è»).
+- `class FluidVoiceCanvas private constructor(val available: Boolean, val topPx: Int, val bottomPx: Int)` — R38 · K-14 · Il segnale `dev.pampa.voice.canvas` (§ 4.4 del contratto v1.1, P2/P3/P7): dice di chi è la zona dei tasti durante `listening` e `processing`.
+  - `data class Zone(val topPx: Int, val bottomPx: Int)` — Intervallo verticale in px `[topPx, bottomPx)` della zona dei tasti.
+    - `val heightPx: Int get()` — Altezza della zona in px.
+  - `fun zoneInScreen(screenHeightPx: Int, imeBottomPx: Int): Zone?` — La zona in coordinate dello schermo (`0..screenHeightPx`), dato l'inset basso della tastiera [imeBottomPx] (da `WindowInsets.ime` animato). `null` se [available] è falso o la zona è vuota / tastiera chiusa.
+  - `fun glowCeilingInScreen(screenHeightPx: Int, imeBottomPx: Int): Int?` — P7 (§ 3.6): la quota in px dall'alto dello schermo a cui fermare il fascio dell'app (`FluidDictationGlow` `ceiling`) perché non entri nella barra della tastiera: coincide col bordo alto della zona (`keyboardTop + topPx`). `null` se la zona non è attiva.
+  - `fun isCoveredBy(windowLeftPx: Int, windowTopPx: Int, windowRightPx: Int, windowBottomPx: Int, screenWidthPx: Int, screenHeightPx: Int, imeBottomPx: Int): Boolean` — La finestra dell'app (`windowLeftPx..windowRightPx`, `windowTopPx..windowBottomPx` in coordinate schermo) copre per intero la zona dei tasti (§ 4.4)? Falso in multi-finestra, finestra libera, pop-up stretto o non edge-to-edge.
+  - `fun effectiveForWindow(windowLeftPx: Int, windowTopPx: Int, windowRightPx: Int, windowBottomPx: Int, screenWidthPx: Int, screenHeightPx: Int, imeBottomPx: Int): FluidVoiceCanvas` — Questo segnale se la finestra dell'app copre tutta la zona, altrimenti [Unavailable] (§ 4.4: l'app fa come con `false` anche se la tastiera aveva mandato `true`).
+  - `fun zoneInWindow(windowLeftPx: Int, windowTopPx: Int, windowRightPx: Int, windowBottomPx: Int, screenWidthPx: Int, screenHeightPx: Int, imeBottomPx: Int): Zone?` — La zona in coordinate locali della finestra dell'app (`0..windowHeight`), solo se la finestra la copre tutta; altrimenti `null`. Utile anche per posizionare le parole e passare `ceiling` in una finestra ancorata in basso.
+  - `companion object`
+    - `val Unavailable: FluidVoiceCanvas` — La tastiera è coprente o la zona non è dell'app (`value: false`, o nessuna tastiera 1.1).
+    - `fun available(topPx: Int, bottomPx: Int): FluidVoiceCanvas` — La zona dei tasti è dell'app (`value: true`), con [topPx] e [bottomPx] non negativi.
 - `enum class FluidVoiceCommand(val action: String)` — I comandi che la tastiera manda all'app (§ 4.2).
 - `enum class FluidVoiceState(val wire: String)` — Gli stati della dettatura (§ 4.2), gli stessi della dettatura della tastiera (K-01), descritti qui una volta sola. Lo stato è **uno solo** fra app e tastiera: chi possiede il microfono (l'app) lo decide, la tastiera lo mostra. Suoni e vibrazioni restano quelli della dettatura della tastiera: in una sessione unica li fa e li annuncia (TalkBack) solo chi possiede il microfono, cioè l'app;
   - `companion object`

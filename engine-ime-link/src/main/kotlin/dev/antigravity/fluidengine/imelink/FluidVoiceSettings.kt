@@ -218,7 +218,8 @@ class FluidVoiceSettings(
  *
  * Prima di chiedere controlla che il provider sia **di una tastiera Pampa affidabile** (un pacchetto di
  * [FluidImeLinkTrust.KeyboardPackages] con la firma Pampa), così un'app che si prendesse l'autorità a tastiera assente
- * non verrebbe mai letta. Si preferisce la tastiera vera; la variante di prova vale se è la sola affidabile.
+ * non verrebbe mai letta. Si preferisce la tastiera attiva, se è in elenco e affidabile; altrimenti l'ordine fisso, la
+ * tastiera vera prima della variante di prova.
  *
  * [read] legge dal disco di un'altra app: chiamalo fuori dal thread principale.
  */

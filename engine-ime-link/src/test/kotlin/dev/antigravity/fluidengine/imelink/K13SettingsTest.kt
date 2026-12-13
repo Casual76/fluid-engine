@@ -38,6 +38,10 @@ import org.robolectric.shadows.ShadowContentResolver
 class K13StrictResolver : ShadowContentResolver() {
   @Implementation
   public override fun registerContentObserver(uri: Uri, notifyForDescendents: Boolean, observer: ContentObserver) {
+    if (forceDenyObserve) {
+      forcedDenials += 1
+      throw SecurityException("Permission Denial: system refused observer for ${uri.authority}")
+    }
     val app = RuntimeEnvironment.getApplication()
     val info = app.packageManager.resolveContentProvider(uri.authority.orEmpty(), 0)
       ?: throw SecurityException("Failed to find provider ${uri.authority} for user 0; expected to find a valid ContentProvider for this authority")
@@ -46,6 +50,11 @@ class K13StrictResolver : ShadowContentResolver() {
       throw SecurityException("Permission Denial: opening provider ${info.name} requires $permission")
     }
     super.registerContentObserver(uri, notifyForDescendents, observer)
+  }
+
+  companion object {
+    var forceDenyObserve = false
+    var forcedDenials = 0
   }
 }
 
@@ -102,6 +111,8 @@ class K13SettingsTest {
 
   @Before
   fun setUp() {
+    K13StrictResolver.forceDenyObserve = false
+    K13StrictResolver.forcedDenials = 0
     K13FakeVoiceProvider.settings = keyboardSettings
     K13FakeVoiceProvider.words = listOf("Pampa", "Aria", "ClasseViva")
     K13FakeVoiceProvider.denied = false
@@ -281,6 +292,16 @@ class K13SettingsTest {
     handle.close()
     // Col permesso arrivato si richiama observe, e funziona.
     grant()
+    // M2: rifiuto del sistema in registerContentObserver dopo i pre-controlli (es. revoca o diniego di ContentService).
+    K13StrictResolver.forceDenyObserve = true
+    val refused = reader.observe { changes++ }
+    assertEquals(1, K13StrictResolver.forcedDenials)
+    context.contentResolver.notifyChange(FluidVoiceSettingsContract.settingsUri(), null)
+    shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(0, changes)
+    refused.close()
+    K13StrictResolver.forceDenyObserve = false
+
     reader.observe { changes++ }.use {
       context.contentResolver.notifyChange(FluidVoiceSettingsContract.settingsUri(), null)
       shadowOf(Looper.getMainLooper()).idle()

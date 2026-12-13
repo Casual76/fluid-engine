@@ -190,3 +190,60 @@ La scena «Elementi nuovi» → «Voice Glow» (`novita.scene = voice-glow`) rip
 sintetico. Le prove `FluidVoiceGlowTest`, `FluidVoiceGlowRenderTest` e `VoiceGlowSceneTest` coprono il
 modello, i fotogrammi e il ciclo di vita. Con la variabile d'ambiente `VOICE_GLOW_PROOFS` impostata a
 una cartella scrivibile, le prove esportano anche PNG e campioni. [Firme pubbliche](../api/voice-glow.md).
+
+## Il testo dal vivo della dettatura
+
+`FluidLiveDictationText` (K-14) disegna le parole che il riconoscitore sta sentendo, **senza fondo**, sopra la luce.
+Toccarle vuol dire «inserisci così com'è»: l'app riceve `onCommit()` e scrive il testo com'è, senza dettatura
+avanzata. Lo usano la Fluid Keyboard (dettatura normale, e tastiera coprente) e PampAI nel pop-up di Aria, con lo
+stesso aspetto (D-112, D-113 della tastiera; § 4.1 del contratto «Tastiera su misura»).
+
+```kotlin
+Box(Modifier.fillMaxWidth().height(zona)) {
+  FluidVoiceGlow(level = { livello() }, modifier = Modifier.matchParentSize(),
+    style = FluidVoiceGlowStyle(preset = FluidVoiceGlowPreset.Mobile)) {}
+  FluidLiveDictationText(
+    text = FluidLiveDictation.join(finale, parziale),
+    haloColor = foglio,                 // il primo colore di `under`
+    onCommit = { inserisciCosiComE() },
+    colors = FluidLiveDictationDefaults.colors(ink = inchiostro, accent = violaDiAria),
+    modifier = Modifier.fillMaxSize(),
+  )
+}
+```
+
+- **Le parole:** 24 sp al centro, le ultime quattro righe; quelle di prima salgono (320 ms, senza rimbalzo) e sfumano
+  in alto. La parola nuova (`latestWord`, di serie l'ultima, `FluidLiveDictation.latestWord`) è di `accent` per
+  0,9 s: piena per 700 ms, poi torna in 200 ms. Si colora di nuovo quando cambia lei, non quando il riconoscitore
+  riscrive una parola prima.
+- **L'alone** (`haloColor`): un contorno di 5 dp del colore del foglio sotto le lettere, e tre ombre dello stesso
+  colore da 6, 12 e 20 dp (i raggi CSS del prototipo, convertiti con `FluidLiveDictationDefaults.shadowRadius` in quelli
+  di Android con la stessa deviazione standard). Sul foglio non si vede; sopra la luce più forte tiene le parole a ≥ 3:1.
+- **La pressione:** le parole al 97 % verso il dito in 100 ms, e un alone dell'inchiostro al 14 % (18 % nel tema scuro)
+  largo 180 dp che cresce in 280 ms. Al rilascio sulle parole parte `onCommit`, subito; un dito che esce non inserisce.
+  L'area è larga quanto il componente e alta quanto le righe più 16 dp. Con un'altezza minima (`fillMaxSize()` nella
+  zona) le righe stanno al centro e l'area resta quella delle righe.
+- **TalkBack:** un pulsante; il nome sono le parole, l'azione «inserire così com'è». Niente `liveRegion`: ogni parziale
+  ripeterebbe la frase più volte al secondo, sopra lo stato che l'app dice già (§ 4.3). Le parole si sentono quando il
+  pulsante prende il fuoco.
+- **Movimento ridotto** (`reducedMotion`, o la policy del tema): cambio immediato alle ultime quattro righe senza salita
+  né sfumatura animata, pressione senza scala con l'alone subito pieno, e **nessuna parola colorata**: ferma,
+  salterebbe di parola in parola e sarebbe la parte meno leggibile. Lo stesso col contrasto alto del sistema
+  (`LocalFluidSystemContrast`). Al 200 % del testo le righe e l'area crescono.
+
+**Dentro la zona della tastiera** (PampAI, `canvas` del contratto) il tocco passa attraverso la parte non toccabile
+della finestra della tastiera e arriva con `MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED`. Non mettere
+`filterTouchesWhenObscured` sulla vista che ospita il componente né sulla sua finestra: Android butterebbe proprio quei
+tocchi.
+
+**Il costo.** Il testo si misura solo quando cambia; alone e inchiostro delle sole righe in vista stanno insieme in un
+livello fuori schermo stabile (`rememberGraphicsLayer`), registrato una volta per testo e grande al più quanto le
+quattro righe (mai tutta la dettatura e mai lo schermo intero). Salita, pressione e ritorno del colore cambiano solo
+proprietà dei livelli (`alpha`, traslazione, scala), senza ricomporre maschere a ogni fotogramma; l'eventuale riga che
+esce in alto viene registrata una volta sola e sfuma cambiando `alpha`. Con le parole ferme il componente non misura,
+non registra e non ridisegna, anche se la luce sotto si muove a ogni fotogramma (`LiveDictationTextTest`, coi contatori
+di `FluidLiveDictationDiagnostics`).
+
+La scena «Elementi nuovi» → «Dettatura dal vivo» → «Testo dal vivo» (`novita.scene = testo-dal-vivo`) detta una frase
+simulata sopra la luce. Le prove sono `FluidLiveDictationTextTest` (engine-ui) e `LiveDictationTextTest` (sample:
+righe, colore, pressione, TalkBack, movimento ridotto, contrasto alto, RTL, 200 %, leggibilità a pixel, scena e costo).

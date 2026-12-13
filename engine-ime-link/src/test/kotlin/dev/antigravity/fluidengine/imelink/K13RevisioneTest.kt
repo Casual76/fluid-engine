@@ -84,6 +84,26 @@ class K13RevisioneTest {
   }
 
   @Test
+  fun `M3 View - bind su un secondo EditText senza unbind pulisce il primo e preserva il flag dell'app sul secondo`() {
+    val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    val first = FluidImeLinkEditText(activity)
+    val second = FluidImeLinkEditText(activity).apply { imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+    val link = FluidImeLink(context, FluidKeyboardLook(id = "aria"), noPersonalizedLearning = true)
+    link.bind(first)
+    assertTrue(first.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+    assertTrue(first.privateImeOptions.orEmpty().contains("dev.pampa"))
+    // Riutilizzo diretto di bind su un secondo campo senza chiamare unbind(): il primo va scollegato e ripulito,
+    // e addedNoLearning non deve trapelare sul secondo (che aveva gia' il flag messo dall'app).
+    link.bind(second)
+    assertTrue("i gettoni del primo campo dovevano sparire: ${first.privateImeOptions}", !first.privateImeOptions.orEmpty().contains("dev.pampa"))
+    assertEquals("il flag aggiunto dal modulo al primo campo doveva sparire", 0, first.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+    link.noPersonalizedLearning = false
+    assertTrue("il flag messo dall'app sul secondo campo non va tolto", second.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+    link.unbind()
+    assertTrue("unbind non deve togliere il flag messo dall'app sul secondo campo", second.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
+  }
+
+  @Test
   fun `R2 View - dopo il cambio di tastiera lo stato non va a una tastiera non Pampa`() {
     val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     val editText = FluidImeLinkEditText(activity)

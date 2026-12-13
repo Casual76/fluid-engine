@@ -19,7 +19,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 195 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
-| [Luce della voce (FluidVoiceGlow)](voice-glow.md) | 2 | 12 |
+| [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 47 |
 | [Vetro](vetro.md) | 36 | 288 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 127 |
 | [Tema, forma, tipo](tema.md) | 12 | 168 |
@@ -46,7 +46,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
 | [engine-share-in](share-in.md) | 3 | 78 |
-| [engine-ime-link](ime-link.md) | 10 | 146 |
+| [engine-ime-link](ime-link.md) | 10 | 177 |
 | [engine-media](media.md) | 14 | 190 |
 | [engine-ink](ink.md) | 12 | 181 |
 | [engine-editor](editor.md) | 14 | 150 |
@@ -77,7 +77,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |
 | [engine-ai-live](ai-live.md) | 5 | 120 |
-| [engine-ai-ui](ai-ui.md) | 50 | 501 |
+| [engine-ai-ui](ai-ui.md) | 50 | 503 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

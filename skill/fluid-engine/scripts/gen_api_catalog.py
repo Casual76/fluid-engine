@@ -149,6 +149,8 @@ UI_FLUID_FILES = {
     "voice-glow": [
         "FluidVoiceGlow", "FluidVoiceGlowStyle", "FluidVoiceGlowMotion", "FluidVoiceGlowFrame",
         "FluidVoiceGlowCanvas",
+        # K-14: il testo dal vivo della dettatura, sopra la stessa luce
+        "FluidLiveDictationText",
     ],
     # il materiale
     "vetro": [
@@ -309,7 +311,7 @@ FAMILY_TITLES = {
     "menu-modali": "Menu, pop-up, fogli, avvisi, notifiche",
     "prima-volta": "Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma",
     "movimento": "Pressione, gesto e movimento",
-    "voice-glow": "Luce della voce (FluidVoiceGlow)",
+    "voice-glow": "Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)",
     "vetro": "Vetro",
     "impostazioni": "Aspetto, aggiornamento in-app, parole, licenze",
     "tema": "Tema, forma, tipo",

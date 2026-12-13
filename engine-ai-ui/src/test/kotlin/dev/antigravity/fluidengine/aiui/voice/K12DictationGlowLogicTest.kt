@@ -134,16 +134,28 @@ class K12DictationGlowLogicTest {
   @Test fun publicSurfaceIsSmallAndStable() {
     val kt = Class.forName("dev.antigravity.fluidengine.aiui.voice.FluidDictationGlowKt")
     val publics = kt.declaredMethods.filter { Mod.isPublic(it.modifiers) && !it.isSynthetic }.map { it.name }.toSet()
+    val ceilingGlow = publics.single { it.startsWith("FluidDictationGlow-") }
     // `dictationGlowPose` è internal: nel bytecode le funzioni internal di primo livello restano pubbliche.
-    assertEquals(setOf("FluidDictationGlow", "rememberFluidDictationGlowHalo", "withComposerHalo"), publics - "dictationGlowPose")
-    val glow = kt.declaredMethods.single { it.name == "FluidDictationGlow" }
-    val bool = java.lang.Boolean.TYPE
     assertEquals(
-      listOf(Function0::class.java, androidx.compose.ui.Modifier::class.java, bool, bool, bool,
-        FluidDictationGlowColours::class.java, FluidDictationGlowEdge::class.java, FluidVoiceGlowStyle::class.java,
-        FluidDictationGlowLayer::class.java, bool, bool, kotlin.jvm.functions.Function3::class.java),
-      glow.parameterTypes.take(12),
+      setOf(ceilingGlow, "rememberFluidDictationGlowHalo", "withComposerHalo"),
+      publics - "dictationGlowPose",
     )
+    // Compatibilita' binaria: la firma K-12 senza `ceiling` resta nel bytecode (@Deprecated(HIDDEN) → ACC_SYNTHETIC).
+    val legacyGlow = kt.declaredMethods.single { it.name == "FluidDictationGlow" }
+    assertTrue("la firma legacy deve essere pubblica e synthetic (@Deprecated(HIDDEN))", Mod.isPublic(legacyGlow.modifiers) && legacyGlow.isSynthetic)
+    val bool = java.lang.Boolean.TYPE
+    val legacyTypes = listOf(Function0::class.java, androidx.compose.ui.Modifier::class.java, bool, bool, bool,
+      FluidDictationGlowColours::class.java, FluidDictationGlowEdge::class.java, FluidVoiceGlowStyle::class.java,
+      FluidDictationGlowLayer::class.java, bool, bool, kotlin.jvm.functions.Function3::class.java)
+    assertEquals(legacyTypes, legacyGlow.parameterTypes.take(12))
+    assertEquals(16, legacyGlow.parameterCount)
+    // La firma nuova K-14 (P7) aggiunge `ceiling: Dp` (unboxed `float` su JVM) prima di `content`.
+    val newGlow = kt.declaredMethods.single { it.name == ceilingGlow }
+    assertEquals(
+      legacyTypes.take(11) + listOf(java.lang.Float.TYPE, kotlin.jvm.functions.Function3::class.java),
+      newGlow.parameterTypes.take(13),
+    )
+    assertEquals(64f, FluidDictationGlowDefaults.CeilingFade.value, 0f)
     val halo = kt.declaredMethods.single { it.name == "rememberFluidDictationGlowHalo" }
     assertEquals(FluidDictationGlowHalo::class.java, halo.returnType)
     assertTrue(FluidComposerHalo::class.java.isAssignableFrom(FluidDictationGlowHalo::class.java))

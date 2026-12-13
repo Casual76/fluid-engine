@@ -50,6 +50,7 @@ fun rememberFluidVoiceLink(listener: FluidVoiceLink.Listener): FluidVoiceLink {
         override fun onStop() = current.onStop()
         override fun onCancel() = current.onCancel()
         override fun onSettingsChanged(revision: Long) = current.onSettingsChanged(revision)
+        override fun onCanvasChanged(canvas: FluidVoiceCanvas) = current.onCanvasChanged(canvas)
       },
     )
   }

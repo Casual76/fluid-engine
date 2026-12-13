@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+  <!--
+    R38 · P-38b · Nessun permesso nuovo qui: il modello arriva dai pacchetti di risorse di engine-transfer (col consenso), e
+    il servizio in primo piano della trascrizione lo dichiara l'app che lo fa (PampAI), coi tipi di LocalSpeechForeground.
+
+    La telemetria di ONNX Runtime si toglie. L'AAR 1.32.0 dichiara un ContentProvider (ai.onnxruntime.TelemetryInitializer)
+    che parte a ogni avvio dell'app, prima di Application.onCreate: carica la libreria nativa (36 MB) anche se il modello
+    non si usa, e apre un client HTTP di telemetria verso Microsoft con un identificativo del dispositivo. Il riconoscimento
+    sul telefono non deve parlare con nessuno: il provider non entra nell'app (e LocalOnnxRuntime spegne la telemetria
+    anche sull'ambiente). I permessi di rete dell'AAR restano: l'app che usa questo modulo (PampAI) li ha gia'.
+  -->
+  <application>
+    <provider
+        android:name="ai.onnxruntime.TelemetryInitializer"
+        tools:node="remove" />
+  </application>
+</manifest>

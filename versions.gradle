@@ -103,6 +103,10 @@ ext.engine = [
   // MyCloud Gallery 2 (la 0.18.1 corregge un difetto ABI proprio di EmbeddingGemma 2). Compilata con Kotlin 2.4: il modulo
   // la legge con -Xskip-metadata-version-check e toglie kotlin-reflect e le coroutine che porta.
   litertlm       : '0.18.1',
+  // engine-ai-local (R38 · P-38b): ONNX Runtime per Android (MIT, Microsoft), la versione della prova del nano sul Tab S9
+  // (P-38a, rapporto § 3): solo CPU, 4 fili, arena spenta. La libreria nativa arm64 pesa 36,3 MB ed e' allineata a 16 kB;
+  // solo chi include engine-ai-local (opt-in, PampAI) la porta.
+  onnxruntime    : '1.32.0',
   // engine-scan (F8.17): la fotocamera dello scanner. La 1.6.2 (26/08/2026) e non la 1.7.0, uscita il 18/11/2026: chiede
   // compileSdk 36 e AGP 8.9.1 (metadati dell'AAR) e porta kotlinx-coroutines 1.9.0.
   camerax        : '1.6.2',

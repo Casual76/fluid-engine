@@ -71,13 +71,31 @@ class SqliteFluidTransferStore(context: Context, private val name: String = "flu
           state TEXT NOT NULL, done INTEGER NOT NULL, total INTEGER NOT NULL, validator TEXT, resumable INTEGER NOT NULL,
           failure_kind TEXT, failure_retryable INTEGER, failure_code INTEGER, failure_message TEXT, waiting TEXT,
           attempts INTEGER NOT NULL, forced INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL,
-          finished INTEGER, upload_acked INTEGER NOT NULL
+          finished INTEGER, upload_acked INTEGER NOT NULL, max_integrity_retries INTEGER
         )
         """.trimIndent(),
       )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    /**
+     * R38 · E-122: la colonna `max_integrity_retries` (nulla: la regola di serie) si aggiunge **all'apertura, solo se
+     * manca, senza cambiare la versione dello schema** (resta 1). Cosi' una coda della R37 si tiene tutta, e un engine
+     * della R37 che la riapre (un ritorno indietro dell'app) la legge e la scrive ancora: legge le colonne per nome e
+     * scrive senza quella nuova, e una riga riscritta da lui torna alla regola di serie.
+     */
+    override fun onOpen(db: SQLiteDatabase) {
+      if (!db.isReadOnly && !db.hasColumn("transfers", "max_integrity_retries")) {
+        db.execSQL("ALTER TABLE transfers ADD COLUMN max_integrity_retries INTEGER")
+      }
+    }
+
+    private fun SQLiteDatabase.hasColumn(table: String, column: String): Boolean =
+      rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+        val name = cursor.getColumnIndexOrThrow("name")
+        generateSequence { if (cursor.moveToNext()) cursor.getString(name) else null }.any { it == column }
+      }
   }
 
   override fun load(): List<FluidTransferRecord> {
@@ -117,6 +135,7 @@ class SqliteFluidTransferStore(context: Context, private val name: String = "flu
     put("mime", r.mimeType)
     put("method", r.method)
     put("resumable_upload", if (r.resumableUpload) 1 else 0)
+    put("max_integrity_retries", r.maxIntegrityRetries)
     put("state", state.name)
     put("done", bytesDone)
     put("total", bytesTotal)
@@ -139,6 +158,7 @@ class SqliteFluidTransferStore(context: Context, private val name: String = "flu
     fun str(name: String): String? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getString(it) }
     fun long(name: String): Long? = getColumnIndexOrThrow(name).let { if (isNull(it)) null else getLong(it) }
     fun bool(name: String): Boolean = (long(name) ?: 0L) != 0L
+    fun optionalLong(name: String): Long? = getColumnIndex(name).takeIf { it >= 0 && !isNull(it) }?.let(::getLong)
     val request = FluidTransferRequest(
       id = str("id")!!,
       direction = FluidTransferDirection.named(str("direction")!!),
@@ -155,6 +175,7 @@ class SqliteFluidTransferStore(context: Context, private val name: String = "flu
       mimeType = str("mime"),
       method = str("method") ?: "GET",
       resumableUpload = bool("resumable_upload"),
+      maxIntegrityRetries = optionalLong("max_integrity_retries")?.toInt()?.takeIf { it >= 0 },
     )
     val failureKind = str("failure_kind")
     return FluidTransferRecord(
@@ -178,6 +199,7 @@ class SqliteFluidTransferStore(context: Context, private val name: String = "flu
   }
 
   private companion object {
+    /** Sempre 1: le colonne nuove (R38 · E-122, `max_integrity_retries`) si aggiungono in [Helper.onOpen], solo se mancano. */
     const val Version = 1
   }
 }

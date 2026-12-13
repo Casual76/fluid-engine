@@ -28,7 +28,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 35 | 490 |
+| [engine-foundation](foundation.md) | 36 | 507 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 34 |
 | [engine-config](config.md) | 2 | 11 |
@@ -55,7 +55,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-account-ui](account-ui.md) | 3 | 27 |
 | [engine-people](people.md) | 40 | 883 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
-| [engine-transfer](transfer.md) | 6 | 57 |
+| [engine-transfer](transfer.md) | 8 | 83 |
 | [engine-files](files.md) | 6 | 111 |
 | [engine-audio](audio.md) | 4 | 43 |
 | [engine-playback](playback.md) | 3 | 44 |
@@ -73,6 +73,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-bridge](ai-bridge.md) | 41 | 834 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
+| [engine-ai-local](ai-local.md) | 12 | 121 |
 | [engine-ai-ui](ai-ui.md) | 48 | 478 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R38 · P-38b · La notifica muta del servizio in primo piano della trascrizione sul telefono (lo fa PampAI). -->
+  <string name="fluid_local_speech_channel">Trascrizione sul dispositivo</string>
+  <string name="fluid_local_speech_channel_description">Si vede mentre la voce si trascrive su questo dispositivo. Non suona mai.</string>
+  <string name="fluid_local_speech_title">Trascrizione su questo dispositivo</string>
+  <string name="fluid_local_speech_text">Sul dispositivo, niente esce dal telefono</string>
+</resources>

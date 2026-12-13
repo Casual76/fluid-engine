@@ -175,6 +175,12 @@ class FluidTransfers(
 
   @Volatile private var loaded = false
 
+  /**
+   * R38 · E-122: quanti file sbagliati ha avuto ogni trasferimento con `maxIntegrityRetries`, a parte dagli altri errori.
+   * Solo in memoria: dopo la morte del processo il conto riparte (al piu' un giro in piu' per ogni ripartenza).
+   */
+  private val integrityFailures = ConcurrentHashMap<String, Int>()
+
   /** I trasferimenti gia' provati nel giro in corso: un comando che li rimette in coda li toglie da qui. */
   private val triedThisRun: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -237,26 +243,113 @@ class FluidTransfers(
   // I comandi
   // ---------------------------------------------------------------------------------------------------------------
 
-  /** Mette in coda [request] e restituisce il suo id. Un id gia' in coda non si duplica: torna quello. */
-  fun enqueue(request: FluidTransferRequest): String {
+  /**
+   * Mette in coda [request] e restituisce il suo id. Un id gia' in coda non si duplica: torna quello.
+   *
+   * **Un id che c'e' gia'** (R38 · E-123, Pampa Archive):
+   * - finito ([FluidTransferState.Completed], [FluidTransferState.Cancelled]): si sostituisce con [request], come sempre;
+   * - in coda, in corso, in attesa o in pausa: resta quello che c'e', e [request] non conta;
+   * - **non riuscito, in conflitto o da controllare** ([FluidTransferState.Failed], [FluidTransferState.Conflict],
+   *   [FluidTransferState.Review]): di serie ([replaceFailed] falso) **resta com'e'**, come prima della R38; per riprovare
+   *   con la stessa richiesta c'e' [retry]. Con [replaceFailed] vero si sostituisce con [request], da capo (tentativi a
+   *   zero, il file a meta' di prima tolto): serve a riprovare **con condizioni nuove** (i dati mobili appena concessi, un
+   *   altro indirizzo) senza [remove] seguito da [enqueue].
+   */
+  fun enqueue(request: FluidTransferRequest, replaceFailed: Boolean = false): String {
     command {
       val now = wall()
       val existing = synchronized(lock) { records[request.id] }
-      if (existing != null && !existing.state.finished) return@command
+      if (existing != null && !existing.state.finished) {
+        val replaceable = existing.state == FluidTransferState.Failed || existing.state.attention
+        if (!replaceFailed || !replaceable || active.containsKey(request.id)) return@command
+        discardPartial(existing)
+      }
       write(FluidTransferRecord(request = request, createdAtMillis = now, updatedAtMillis = now))
+      integrityFailures.remove(request.id)
+      triedThisRun.remove(request.id)
       trimFinished()
       schedule()
     }
     return request.id
   }
 
+  /**
+   * R38 · Cambia **le condizioni** di un trasferimento che non e' finito (in coda, in corso, in attesa o in pausa),
+   * **tenendo il file a meta'** e l'avanzamento: per esempio i dati mobili appena concessi (`wifiOnly = false` e un
+   * [FluidTransferRequest.work] che non evita la rete a consumo). Solo [FluidTransferRequest.wifiOnly],
+   * [FluidTransferRequest.chargingOnly], [FluidTransferRequest.work] e [FluidTransferRequest.maxIntegrityRetries] contano:
+   * il resto della richiesta (l'indirizzo, il file, l'impronta) resta quello di prima, perche' il parziale e' di quello.
+   * Uno in attesa delle condizioni si riguarda subito; uno in pausa resta in pausa ([resume] lo fa ripartire).
+   */
+  fun updateConditions(id: String, change: (FluidTransferRequest) -> FluidTransferRequest) {
+    command {
+      edit(id) { record ->
+        if (record.state.finished || record.state == FluidTransferState.Failed || record.state.attention) return@edit record
+        val next = change(record.request)
+        val request = record.request.copy(
+          wifiOnly = next.wifiOnly, chargingOnly = next.chargingOnly, work = next.work, maxIntegrityRetries = next.maxIntegrityRetries,
+        )
+        record.copy(
+          request = request,
+          state = if (record.state == FluidTransferState.Waiting) FluidTransferState.Queued else record.state,
+          waitingFor = if (record.state == FluidTransferState.Waiting) emptyList() else record.waitingFor,
+        )
+      }
+      triedThisRun.remove(id)
+      schedule()
+    }
+  }
+
+  /** La firma della R37 di [enqueue], senza `replaceFailed`: mantenuta per la compatibilita' binaria (E-123). */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun enqueue(request: FluidTransferRequest): String = enqueue(request, replaceFailed = false)
+
   override fun pause(id: String) {
     // Il freno subito, dal thread di chi chiama: una lettura bloccata si ferma senza aspettare la coda.
     active[id]?.stop(TransferStop.Pause)
     command {
-      if (active[id] == null) {
+      val running = active[id]
+      if (running != null) {
+        running.stop(TransferStop.Pause)
+        edit(id) {
+          if (it.state == FluidTransferState.Queued || it.state == FluidTransferState.Waiting) {
+            it.copy(state = FluidTransferState.Paused, waitingFor = emptyList())
+          } else {
+            it
+          }
+        }
+      } else {
         edit(id) { if (it.state.active) it.copy(state = FluidTransferState.Paused, waitingFor = emptyList()) else it }
       }
+      schedule()
+    }
+  }
+
+  /**
+   * Mette in pausa in un colpo solo tutti i trasferimenti attivi, chiamando [schedule] una volta sola alla fine (quando la
+   * coda e' gia' ferma): usato dopo `STOP_REASON_USER` del lavoro avviato dall'utente, cosi' nessun giro di WorkManager
+   * parte sui file rimasti in coda (R7).
+   */
+  internal fun pauseAllActive() {
+    active.values.forEach { it.stop(TransferStop.Pause) }
+    command {
+      val changed = ArrayList<FluidTransferRecord>()
+      synchronized(lock) {
+        val now = wall()
+        for (current in records.values.toList()) {
+          if (!current.state.active) continue
+          val running = active[current.id]
+          if (running != null) {
+            running.stop(TransferStop.Pause)
+            if (current.state == FluidTransferState.Running) continue
+          }
+          val next = current.copy(state = FluidTransferState.Paused, waitingFor = emptyList(), updatedAtMillis = now)
+          records[current.id] = next
+          changed += next
+        }
+      }
+      changed.forEach(::persist)
+      if (changed.isNotEmpty()) publish()
       schedule()
     }
   }
@@ -273,6 +366,7 @@ class FluidTransfers(
     command {
       edit(id) {
         if (it.state == FluidTransferState.Failed) {
+          integrityFailures.remove(id)
           it.copy(state = FluidTransferState.Queued, failure = null, attempts = 0, finishedAtMillis = null)
         } else {
           it
@@ -328,6 +422,7 @@ class FluidTransfers(
       // Chi era in corso si ferma da se' (e toglie il file a meta'): si aspetta che lo abbia fatto.
       while (active.containsKey(id)) kotlinx.coroutines.delay(10L)
       val record = synchronized(lock) { records.remove(id) } ?: return@command
+      integrityFailures.remove(id)
       if (!record.state.finished) discardPartial(record)
       forget(id)
       publish()
@@ -475,6 +570,7 @@ class FluidTransfers(
           finishedAtMillis = wall(),
         )
       }
+      integrityFailures.remove(start.id)
       trimFinished()
       return TransferOutcome.Completed
     } catch (cancelled: CancellationException) {
@@ -505,7 +601,15 @@ class FluidTransfers(
       var outcome = TransferOutcome.Other
       edit(start.id) {
         val attempts = it.attempts + 1
-        if (failure.retryable && attempts <= config.maxAutoRetries) {
+        // R38 · E-122: dopo un file diverso da quello atteso vale il tetto della richiesta, se lo dice, contato a parte
+        // dagli altri errori: un file sbagliato ha sempre il suo scaricamento nuovo da zero, entro il tetto.
+        val cap = it.request.maxIntegrityRetries
+        val retry = if (failure.kind == FluidTransferFailure.Integrity && cap != null) {
+          (integrityFailures.merge(start.id, 1, Int::plus) ?: 1) <= cap
+        } else {
+          failure.retryable && attempts <= config.maxAutoRetries
+        }
+        if (retry) {
           outcome = TransferOutcome.RetryLater
           it.copy(state = FluidTransferState.Queued, failure = failure, attempts = attempts)
         } else {

@@ -469,6 +469,25 @@ class FluidTransferFailure { network(), server(code), notFound(), unauthorized()
 interface FluidTransferControls { pause; resume; retry; force; cancel; clearFinished }
 ```
 
+**I pacchetti di risorse (R38 · E-117, Pampa Archive e PampAI).** Nello stesso pacchetto `…foundation.transfer` i tipi puri
+del catalogo che `FluidResourcePacks` di [transfer](transfer.md) scarica e tiene per impronta: senza rete e senza Android.
+`FluidResourceFile` vuole un percorso relativo (senza `..`), 64 cifre di SHA-256 (tenute minuscole), il peso e un indirizzo
+`https://` (`http://` solo verso il telefono stesso, per le prove; mai credenziali nell'indirizzo, `utente@host`);
+`huggingFace(repo, commit, path, …)` accetta solo un commit intero, mai un ramo. Gli id dei pacchetti
+(`FluidResourceFile.isSafeId`) sono minuscole, cifre, `-`, `_` e punti solo fra due pezzi: mai `.`, `..` o un separatore. `FluidResourceConsent.givenByUser(acceptedBytes, mobileData)` è **il consenso esplicito** (D-76): si crea
+solo così, e copre al più il peso accettato. Gli stati (`FluidResourcePackState`) non sono un `enum` (regola 3.11).
+
+```kotlin
+class FluidResourceFile(path, sha256, sizeBytes, url) { huggingFace(repo, revision, path, sha256, sizeBytes); isSafeId(id) } // R38 · E-117
+class FluidResourcePack(id, title, version, license, files, licenseUrl = null) { sizeBytes; file(path) }
+class FluidResourceCatalog(packs) { pack(id); fingerprints; sizeBytes }
+class FluidResourceConsent { acceptedBytes; mobileData; covers(bytes); givenByUser(acceptedBytes, mobileData = false) }
+class FluidResourcePackState { Missing, Downloading, Ready, Damaged, Failed; named(name) }
+class FluidResourcePackStatus(packId, state, bytesPresent, bytesTotal, missing) { bytesMissing }
+```
+
+Prova: `R38E117ResourceModelTest`.
+
 ## Unità e password (F8.3): `FluidUnits`, `FluidUnitFormat`, `FluidPasswordRules`
 
 La parte pura dei campi speciali di `engine-ui` ([../componenti/campi-speciali.md](../componenti/campi-speciali.md)).
@@ -607,6 +626,7 @@ La parte visibile e' in [../componenti/prima-volta.md](../componenti/prima-volta
 - `.../diagnostics/FluidReportSections.kt` — le sezioni di testo diagnostico dell'app per «Segnala un problema» (F8.94).
 - `.../diagnostics/FluidLogFailure.kt` — un'eccezione per il registro di Android senza nessun messaggio (R7-C2); vedi «Il registro di Android» sotto.
 - `.../transfer/FluidTransfer.kt` — il modello dei trasferimenti (F8.20).
+- `.../transfer/FluidResourcePack.kt` — i pacchetti di risorse, il catalogo e il consenso (R38 · E-117).
 - `.../FluidRecurrence.kt`, `.../FluidRecurrenceText.kt`, `.../FluidDates.kt` — la ricorrenza, la sua frase, gli intervalli di giorni (F8.8).
 - `templates/engine-manifest.json`, `manifest.json` (radice) — il modello e il manifest vero di Fluid Glass.
 

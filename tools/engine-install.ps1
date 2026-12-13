@@ -125,6 +125,8 @@ $EngineModules = [ordered]@{
   # -Modules ...,engine-feedback,engine-diagnostics,engine-ink.
   "engine-feedback"   = @("engine-foundation", "engine-ui")
   "engine-ai-memory"  = @("engine-foundation", "engine-ui", "engine-vault", "engine-ai", "engine-ai-bridge", "engine-search")
+  # R38 - P-38b: la voce sul telefono col nano e ONNX Runtime, sopra i pacchetti di risorse di engine-transfer.
+  "engine-ai-local"   = @("engine-foundation", "engine-net", "engine-transfer")
 }
 
 # Moduli che entrano solo se chiesti per nome. engine-wear porta con se' Material 3 per Wear, e
@@ -177,7 +179,7 @@ $EngineModules = [ordered]@{
 # (-Modules ...,engine-transfer); la pagina "Trasferimenti" e la pillola stanno gia' in engine-ui.
 # engine-files (F8.18: lo sfoglia-file, sopra engine-viewer) idem: lo chiede un'app che fa sfogliare o scegliere file
 # (-Modules ...,engine-files). Nessun permesso: le cartelle arrivano dal selettore di sistema.
-$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory")
+$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory", "engine-ai-local")
 # engine-ai-memory (F9.3: la memoria di PampAI, cifrata con engine-vault, la pertinenza con engine-search, l'estrattore
 # dopo i turni, la revoca, i ricordi delle altre app, la memoria di prima di Room v7) idem: lo chiede solo PampAI
 # (-Modules ...,engine-ai-memory). Le altre app propongono i ricordi col formato di engine-ai (ai.memory) e non lo
@@ -202,6 +204,8 @@ $OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-
 # evidenziati, "Cerca in Pampa" col ponte firmato; porta engine-ui, engine-ai-bridge, engine-vault e WorkManager) idem:
 # -Modules ...,engine-search. engine-search-semantic (il modello del significato con LiteRT-LM: 22 MB di libreria
 # nativa in arm64-v8a; il modello di 157 MiB lo porta l'app) si chiede a parte: -Modules ...,engine-search-semantic.
+# engine-ai-local (R38 - P-38b: il nano con ONNX Runtime, 36 MB di libreria nativa in arm64-v8a; il modello di 626 MB lo
+# scarica PampAI col consenso, sopra engine-transfer) si chiede a parte, solo per PampAI: -Modules ...,engine-ai-local.
 # engine-editor (F8.15: l'editor delle foto come Foto di iOS 26, ritaglia e regola, lo strumento "Modifica" del
 # visore; nessuna libreria nuova, nessun permesso) idem: -Modules ...,engine-editor. Il confronto a tendina
 # (FluidBeforeAfter) sta gia' in engine-ui.
@@ -476,7 +480,8 @@ $notes = @(
   @("engine-scan", "scanner di documenti: fotocamera di vetro, bordi dal vivo, filtri, fila delle pagine, PDF per URI (opt-in)"),
   @("engine-diagnostics", "diagnostica dal campo: crash, blocchi, chiusure di sistema, scatti per pagina, col consenso; tracce solo in debug (opt-in)"),
   @("engine-feedback", "Segnala un problema: screenshot, ZIP per WhatsApp, issue su GitHub; arresti e registro con engine-diagnostics, screenshot segnato con engine-ink, entrambi facoltativi (opt-in)"),
-  @("engine-ai-memory", "memoria di PampAI: ricordi cifrati, estrattore dopo i turni, pertinenza, revoca, ricordi delle app (opt-in, solo PampAI)")
+  @("engine-ai-memory", "memoria di PampAI: ricordi cifrati, estrattore dopo i turni, pertinenza, revoca, ricordi delle app (opt-in, solo PampAI)"),
+  @("engine-ai-local", "voce riconosciuta sul telefono: il nano con ONNX Runtime, gestore dei modelli, taglio, cancello (opt-in, solo PampAI; peso: 36 MB nativi arm64)")
 )
 foreach ($family in $ViewerFamilies) {
   if ($family.Present) { $notes += , @($family.Module, "$($family.Label) (opt-in; peso: $($family.Weight))") }

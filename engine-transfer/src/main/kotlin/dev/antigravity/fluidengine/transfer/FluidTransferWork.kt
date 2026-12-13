@@ -115,10 +115,14 @@ object FluidTransferWork {
     )
   }
 
-  /** Lo [FluidTransferScheduler] che chiede i giri a WorkManager: e' quello di [FluidTransfers.open]. */
+  /**
+   * Lo [FluidTransferScheduler] che chiede i giri a WorkManager: e' quello di [FluidTransfers.open]. Mentre un lavoro
+   * avviato dall'utente e' in attesa o gira (R38, [FluidTransferUserJobs]) non chiede niente: la coda la fa girare
+   * quel lavoro, e alla fine il resto torna qui.
+   */
   fun scheduler(context: Context): FluidTransferScheduler {
     val app = context.applicationContext
-    return FluidTransferScheduler { plan -> schedule(app, plan) }
+    return FluidTransferScheduler { plan -> if (!FluidTransferUserJobs.holding(app)) schedule(app, plan) }
   }
 }
 

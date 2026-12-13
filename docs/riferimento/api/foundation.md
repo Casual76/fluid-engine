@@ -670,6 +670,36 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val hunks: List<FluidDiffHunk> by lazy` — I tratti diversi, in ordine: fra due tratti tutto e' uguale.
 - `data class FluidDiffHunk(val aStart: Int, val aEnd: Int, val bStart: Int, val bEnd: Int)` — Un tratto diverso: i pezzi [aStart]..[aEnd) di `a` (tolti) sono diventati [bStart]..[bEnd) di `b` (aggiunti). Uno dei due intervalli puo' essere vuoto: un'aggiunta pura o una cancellazione pura.
 
+## `engine-foundation/foundation/transfer/FluidResourcePack.kt`
+
+- `class FluidResourceFile(val path: String, sha256: String, val sizeBytes: Long, val url: String)` — Un file di un pacchetto di risorse: dove va dentro il pacchetto ([path]), la sua impronta SHA-256, il peso esatto e l'indirizzo **a revisione fissata** da cui si scarica.
+  - `val sha256: String`
+  - `companion object`
+    - `fun huggingFace(repo: String, revision: String, path: String, sha256: String, sizeBytes: Long): FluidResourceFile` — Un file di un repo di Hugging Face **al commit [revision]** (40 cifre esadecimali, mai un ramo come `main`): `https://huggingface.co/<repo>/resolve/<revision>/<path>`.
+    - `fun isSafeId(id: String, min: Int = 2, max: Int = 64): Boolean` — R38 · Un id che puo' stare in un percorso senza uscirne (R5 della revisione): minuscole, cifre, `-` e `_`, con punti solo fra due pezzi (mai in testa, in coda o due di fila: niente `.` ne' `..`), da [min] a [max] caratteri.
+- `class FluidResourcePack(val id: String, val title: String, val version: String, val license: String, val files: List<FluidResourceFile>, val licenseUrl: String? = null)` — Un pacchetto di risorse: uno o piu' file che servono insieme (i motori di un convertitore, i file di un modello), con un nome, una versione e la **licenza** (il nome SPDX, «Apache-2.0»; [licenseUrl] il testo intero, se c'e').
+  - `val sizeBytes: Long get()` — Il peso di tutti i file.
+  - `fun file(path: String): FluidResourceFile?` — Il file a [path], o null.
+- `class FluidResourceCatalog(val packs: List<FluidResourcePack>)` — Il catalogo dei pacchetti che l'app conosce **in questa versione** (arriva con l'app, non dalla rete): quello che non c'e' piu' nel catalogo si puo' togliere dal deposito (`FluidResourcePacks.prune`).
+  - `fun pack(id: String): FluidResourcePack?` — Il pacchetto [id], o null.
+  - `val fingerprints: Set<String> get()` — Le impronte di tutti i file del catalogo: quelle che il deposito tiene.
+  - `val sizeBytes: Long get()` — Il peso di tutti i pacchetti, contando una volta sola un file che sta in due.
+- `class FluidResourceConsent private constructor(val acceptedBytes: Long, val mobileData: Boolean)` — **Il consenso esplicito** a scaricare (D-76: nessuno scaricamento senza): la persona ha visto il peso e ha detto si'. Il deposito non scarica niente senza uno di questi, passato come parametro, e non comincia se il peso da scaricare supera [acceptedBytes].
+  - `fun covers(bytes: Long): Boolean` — Vero se il consenso copre [bytes].
+  - `companion object`
+    - `fun givenByUser(acceptedBytes: Long, mobileData: Boolean = false): FluidResourceConsent` — La persona ha visto [acceptedBytes] e ha toccato «Scarica» (con [mobileData] anche fuori dal Wi-Fi).
+- `class FluidResourcePackState private constructor(val name: String)` — Dove sta un pacchetto nel deposito. Non e' un `enum` (regola 3.11): uno stato nuovo non rompe i `when` delle app.
+  - `companion object`
+    - `val Missing: FluidResourcePackState`
+    - `val Downloading: FluidResourcePackState`
+    - `val Ready: FluidResourcePackState`
+    - `val Damaged: FluidResourcePackState`
+    - `val Failed: FluidResourcePackState`
+    - `val all: List<FluidResourcePackState> by lazy`
+    - `fun named(name: String): FluidResourcePackState` — Lo stato col nome [name], di serie [Missing].
+- `class FluidResourcePackStatus(val packId: String, val state: FluidResourcePackState, val bytesPresent: Long, val bytesTotal: Long, val missing: List<String> = emptyList())` — Un pacchetto come si mostra: lo stato, quanti byte ci sono gia' e quanti in tutto, e i file che mancano.
+  - `val bytesMissing: Long get()` — I byte che restano da scaricare.
+
 ## `engine-foundation/foundation/transfer/FluidTransfer.kt`
 
 - `class FluidTransferDirection private constructor(val name: String)` — Il verso di un trasferimento, o l'operazione sui file che la riga mostra. Non e' un `enum` (regola 3.11): un verso nuovo non rompe i `when` delle app.

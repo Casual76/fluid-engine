@@ -1,0 +1,57 @@
+// R38 · P-38b (`engine-ai-local`) · La voce riconosciuta sul telefono, col nano di Cohere Transcribe 2 (Apache-2.0) e
+// ONNX Runtime per Android: il gestore dei modelli (cartelle create dall'app, versioni, aggiornamento accanto e scambio
+// solo a verifica fatta, spazio libero) sopra i pacchetti di risorse di engine-transfer (E-117), il motore dietro
+// un'interfaccia (finestre fino a 35 s, il silenzio in testa tagliato, il tetto ai gettoni, il tokenizer dei tempi), il
+// taglio di un audio lungo nelle pause, la misura del telefono, il cancello (batteria, calore, memoria, ABI) e una sola
+// copia del modello in memoria. Opt-in e a parte, come engine-search-semantic, perche' pesa: la libreria nativa
+// (libonnxruntime.so, 36,3 MB in arm64-v8a) e il modello (626 MB, che NON sta qui: lo scarica l'app col consenso). Lo usa
+// solo PampAI: le app passano da PampAI.
+//
+//   implementation project(':engine-ai-local')
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.ai.local'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+
+  testOptions {
+    unitTests {
+      // Il cancello e la notifica muta leggono il telefono: si provano in Robolectric.
+      includeAndroidResources = true
+    }
+  }
+}
+
+dependencies {
+  // Il deposito per impronta e lo scaricamento (E-117), e da li' engine-foundation coi tipi puri.
+  api project(':engine-transfer')
+  // ONNX Runtime per Android (MIT). L'AAR porta le librerie native per arm64-v8a, armeabi-v7a, x86 e x86_64: l'app che
+  // vuole solo arm64 lo dice con `ndk { abiFilters 'arm64-v8a' }`.
+  implementation "com.microsoft.onnxruntime:onnxruntime-android:${engine.onnxruntime}"
+  implementation "androidx.core:core-ktx:${engine.coreKtx}"
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+}

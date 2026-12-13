@@ -2,11 +2,42 @@
 
 _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
+## `engine-transfer/transfer/FluidResourcePacks.kt`
+
+- `class FluidResourceInstall internal constructor(val refusal: String?, val bytesToDownload: Long, val bytesFree: Long, val transferIds: List<String>)` — L'esito di [FluidResourcePacks.install]: partito, gia' pronto o rifiutato (e perche').
+  - `val alreadyReady: Boolean get()` — Vero se tutto c'era gia': niente da scaricare.
+  - `val started: Boolean get()` — Vero se almeno un file e' stato messo in coda.
+  - `companion object`
+    - `const val Consent: String`
+    - `const val Space: String`
+    - `const val UnknownPack: String`
+- `class FluidResourcePackFiles internal constructor(val pack: FluidResourcePack, val files: Map<String, File>)` — I file di un pacchetto **verificati adesso** ([FluidResourcePacks.files]): il percorso nel pacchetto e il file sul disco.
+  - `fun file(path: String): File` — Il file a [path] del pacchetto (non null per un percorso del pacchetto).
+- `class FluidResourcePacks(val catalog: FluidResourceCatalog, val root: File, private val transfers: FluidTransfers, private val freeSpace: (File) -> Long = { it.usableSpace }, val marginBytes: Long = DefaultMarginBytes, private val dispatcher: CoroutineDispatcher = Dispatchers.IO)` — **I pacchetti di risorse** (R38 · E-117, Pampa Archive; sotto i modelli di PampAI, P-38b): un catalogo di pacchetti ([FluidResourceCatalog]), un **deposito per impronta** e lo scaricamento con la coda dei trasferimenti.
+  - `fun fileFor(file: FluidResourceFile): File` — Dove sta [file] nel deposito (c'e' solo se e' stato scaricato).
+  - `fun transferId(file: FluidResourceFile): String` — L'id del trasferimento che scarica [file].
+  - `fun status(packId: String): FluidResourcePackStatus` — Lo stato del pacchetto [packId] adesso, senza leggere i file (solo il peso) e senza scaricare niente.
+  - `fun statuses(): List<FluidResourcePackStatus>` — Lo stato di tutti i pacchetti del catalogo.
+  - `fun install(packId: String, consent: FluidResourceConsent): FluidResourceInstall` — Scarica i file che mancano del pacchetto [packId], **col consenso** [consent]: rifiuta se il peso da scaricare supera [FluidResourceConsent.acceptedBytes] o se non c'e' spazio. Senza i dati mobili nel consenso, aspetta il Wi-Fi. Un file gia' in scaricamento non si duplica; uno non riuscito riparte da capo (`replaceFailed`).
+  - `fun installAll(consent: FluidResourceConsent): FluidResourceInstall` — **«Scarica tutto»**: i file che mancano di tutti i pacchetti del catalogo, col consenso [consent] per il peso totale.
+  - `suspend fun files(packId: String, fullCheck: Boolean = true): FluidResourcePackFiles?` — **I file del pacchetto, verificati adesso** (la verifica all'uso): null se ne manca uno o se uno non torna. Un file che non torna si toglie dal deposito, e il pacchetto diventa [FluidResourcePackState.Damaged]. Non scarica niente.
+  - `suspend fun remove(packId: String): Long` — Toglie il pacchetto [packId]: i suoi file e i suoi scaricamenti, tranne i file che servono a un altro pacchetto **chiesto** (con [install] o [installAll] e non tolto, anche se e' ancora in arrivo o fermo) o gia' pronto. Restituisce i byte liberati.
+  - `suspend fun prune(): Long` — **La pulizia**: toglie dal deposito quello che il catalogo non usa piu' (i file di pacchetti tolti dall'app o di versioni vecchie, i pezzi a meta' rimasti, i segni delle verifiche) e i loro trasferimenti. Restituisce i byte liberati.
+  - `fun requested(): Set<String>` — I pacchetti chiesti (R6 della revisione): scritti in `root/.requested`, uno per riga, cosi' «togli» sa quali file in comune servono ancora a un altro pacchetto anche con un deposito riaperto o in un processo nuovo.
+  - `companion object`
+    - `const val DefaultMarginBytes: Long` — Lo spazio che resta libero oltre al peso da scaricare: 200 MB.
+    - `const val Folder: String` — La cartella del deposito, dentro `noBackupFilesDir`.
+    - `const val TransferTag: String` — L'etichetta dei trasferimenti del deposito ([FluidTransferRequest.tag]).
+    - `fun open(context: Context, catalog: FluidResourceCatalog, transfers: FluidTransfers = FluidTransfers.open(context)): FluidResourcePacks` — Il deposito dell'app: `noBackupFilesDir/fluid-resources`, sopra la coda dell'app ([FluidTransfers.open]).
+    - `fun sha256(file: File): String` — L'impronta SHA-256 di [file], in minuscolo (lettura intera: fuori dal thread principale).
+
 ## `engine-transfer/transfer/FluidTransferRequest.kt`
 
-- `data class FluidTransferRequest(val id: String, val direction: FluidTransferDirection, val url: String, val file: File, val title: String, val subtitle: String? = null, val expectedBytes: Long = -1L, val sha256: String? = null, val wifiOnly: Boolean = false, val chargingOnly: Boolean = false, val work: FluidWork = if (direction == FluidTransferDirection.Upload)…, val tag: String? = null, val mimeType: String? = null, val method: String = if (direction == FluidTransferDirection.Upload)…, val resumableUpload: Boolean = false)` — Un trasferimento da mettere in coda ([FluidTransfers.enqueue]). L'app dice cosa, dove e con quali vincoli; le credenziali non si salvano: le da' [FluidTransferAuthorizer] a ogni tentativo.
+- `data class FluidTransferRequest(val id: String, val direction: FluidTransferDirection, val url: String, val file: File, val title: String, val subtitle: String? = null, val expectedBytes: Long = -1L, val sha256: String? = null, val wifiOnly: Boolean = false, val chargingOnly: Boolean = false, val work: FluidWork = if (direction == FluidTransferDirection.Upload)…, val tag: String? = null, val mimeType: String? = null, val method: String = if (direction == FluidTransferDirection.Upload)…, val resumableUpload: Boolean = false, val maxIntegrityRetries: Int? = null)` — Un trasferimento da mettere in coda ([FluidTransfers.enqueue]). L'app dice cosa, dove e con quali vincoli; le credenziali non si salvano: le da' [FluidTransferAuthorizer] a ogni tentativo.
+  - `fun copy(id: String = this.id, direction: FluidTransferDirection = this.direction, url: String = this.url, file: File = this.file, title: String = this.title, subtitle: String? = this.subtitle, expectedBytes: Long = this.expectedBytes, sha256: String? = this.sha256, wifiOnly: Boolean = this.wifiOnly, chargingOnly: Boolean = this.chargingOnly, work: FluidWork = this.work, tag: String? = this.tag, mimeType: String? = this.mimeType, method: String = this.method, resumableUpload: Boolean = this.resumableUpload): FluidTransferRequest` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — Il `copy` della R37, scritto a mano (E-122): un binario compilato contro la R37 chiama questa firma (e il suo `copy$default`); il campo nuovo resta quello che era.
   - `companion object`
-    - `fun download(url: String, target: File, title: String, id: String = UUID.randomUUID().toString(), subtitle: String? = null, expectedBytes: Long = -1L, sha256: String? = null, wifiOnly: Boolean = false, chargingOnly: Boolean = false, work: FluidWork = FluidWork.LargeDownload, tag: String? = null): FluidTransferRequest` — Uno scaricamento da [url] in [target] (scritto prima in `<target>.part`, rinominato alla fine).
+    - `fun download(url: String, target: File, title: String, id: String = UUID.randomUUID().toString(), subtitle: String? = null, expectedBytes: Long = -1L, sha256: String? = null, wifiOnly: Boolean = false, chargingOnly: Boolean = false, work: FluidWork = FluidWork.LargeDownload, tag: String? = null, maxIntegrityRetries: Int? = null): FluidTransferRequest` — Uno scaricamento da [url] in [target] (scritto prima in `<target>.part`, rinominato alla fine).
+    - `fun download(url: String, target: File, title: String, id: String = UUID.randomUUID().toString(), subtitle: String? = null, expectedBytes: Long = -1L, sha256: String? = null, wifiOnly: Boolean = false, chargingOnly: Boolean = false, work: FluidWork = FluidWork.LargeDownload, tag: String? = null): FluidTransferRequest` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — La firma della R37 di [download], senza `maxIntegrityRetries`: mantenuta per la compatibilita' binaria (E-122).
     - `fun upload(url: String, source: File, title: String, id: String = UUID.randomUUID().toString(), subtitle: String? = null, mimeType: String? = null, method: String = "PUT", resumable: Boolean = false, wifiOnly: Boolean = false, chargingOnly: Boolean = false, work: FluidWork = FluidWork.LargeUpload, tag: String? = null): FluidTransferRequest` — Un caricamento di [source] verso [url]. Con [resumable] il server riprende a pezzi (`Content-Range`).
 - `data class FluidTransferRecord(val request: FluidTransferRequest, val state: FluidTransferState = FluidTransferState.Queued, val bytesDone: Long = 0L, val bytesTotal: Long = request.expectedBytes, val validator: String? = null, val resumable: Boolean = true, val failure: FluidTransferFailure? = null, val waitingFor: List<FluidConditionReason> = emptyList(), val attempts: Int = 0, val forced: Boolean = false, val createdAtMillis: Long = 0L, val updatedAtMillis: Long = 0L, val finishedAtMillis: Long? = null, val uploadAcked: Long = 0L)` — Un trasferimento come sta nella coda salvata: la richiesta e dove e' arrivato. E' la forma su disco ([FluidTransferStore]); l'interfaccia legge [toItem].
   - `val id: String get()`
@@ -23,6 +54,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class SqliteFluidTransferStore(context: Context, private val name: String = "fluid_transfers.db") : FluidTransferStore, Closeable` — La coda su disco, in SQLite della piattaforma (come il registro di `engine-sync`: niente Room e niente processore di annotazioni nell'app). Sta in `noBackupFilesDir`: una coda copiata su un telefono nuovo punterebbe a file che li' non ci sono.
   - `val file: File by lazy` — Il file del database. Si chiede la prima volta che serve, fuori dal thread principale: crea la cartella.
 
+## `engine-transfer/transfer/FluidTransferUserJob.kt`
+
+- `object FluidTransferUserJobs` — R38 · P-38b (rilievo R-21 di PampAI) · **Il lavoro di trasferimento avviato dall'utente** (user-initiated data transfer job, Android 14 e dopo) al posto del servizio `dataSync` di WorkManager, per gli scaricamenti grandi chiesti con un tocco (un modello da 300–700 MB, i motori di un convertitore). Da Android 15 `dataSync` ha il tetto di sei ore al giorno;
+  - `const val JobId: Int` — L'id del lavoro nel `JobScheduler` dell'app.
+  - `fun supported(sdk: Int = Build.VERSION.SDK_INT): Boolean` — Vero dove il lavoro avviato dall'utente esiste (Android 14, API 34, e dopo).
+  - `fun start(context: Context, estimatedBytes: Long = -1L, unmetered: Boolean = false): Boolean` — Avvia il lavoro: **dal tocco della persona**. [estimatedBytes] e' il peso da scaricare (aiuta il sistema a decidere quanto tenerlo); con [unmetered] aspetta una rete che non costa. Falso se non si puo' (Android 13 o prima, il sistema che rifiuta): la coda resta a WorkManager.
+- `class FluidTransferJobService : JobService()` — Il servizio del lavoro avviato dall'utente ([FluidTransferUserJobs]): fa girare la coda ([FluidTransfers.runQueue]) con la notifica dei trasferimenti attaccata al lavoro. Lo dichiara il manifesto del modulo; non si usa a mano.
+
 ## `engine-transfer/transfer/FluidTransferWork.kt`
 
 - `interface FluidTransferHost` — L'app che tiene la coda nella sua `Application`: il lavoro di WorkManager parte anche a app chiusa, in un processo nuovo, e chiede qui la coda. Serve a un'app con credenziali ([FluidTransferAuthorizer]) o una notifica sua; senza, il lavoro usa [FluidTransfers.open] con le opzioni di serie.
@@ -31,7 +70,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `object FluidTransferWork` — La coda con WorkManager: un lavoro unico ([UniqueName]) coi vincoli del [FluidTransferPlan] (una rete connessa, o una che non costa; la carica; un'attesa), e le pause crescenti di WorkManager dopo un errore che passa.
   - `const val UniqueName: String` — Il nome del lavoro unico.
   - `fun schedule(context: Context, plan: FluidTransferPlan)` — Fa girare la coda secondo [plan]. Un piano [FluidTransferPlan.idle] toglie il giro rimasto in attesa.
-  - `fun scheduler(context: Context): FluidTransferScheduler` — Lo [FluidTransferScheduler] che chiede i giri a WorkManager: e' quello di [FluidTransfers.open].
+  - `fun scheduler(context: Context): FluidTransferScheduler` — Lo [FluidTransferScheduler] che chiede i giri a WorkManager: e' quello di [FluidTransfers.open]. Mentre un lavoro avviato dall'utente e' in attesa o gira (R38, [FluidTransferUserJobs]) non chiede niente: la coda la fa girare quel lavoro, e alla fine il resto torna qui.
 - `interface FluidTransferNotifications` — **Il punto d'aggancio della notifica** dei trasferimenti: la notifica del servizio in primo piano mentre la coda gira. Di serie [SimpleTransferNotifications], una notifica semplice con l'avanzamento. `engine-notify` (F8.19) mette la sua, dallo stesso modello ([FluidTransferOverview]): la pillola dentro l'app, la notifica viva fuori.
   - `fun foregroundInfo(context: Context, overview: FluidTransferOverview): ForegroundInfo` — La notifica del servizio in primo piano per [overview], col tipo `dataSync`.
   - `fun finished(context: Context, overview: FluidTransferOverview)` — Il giro della coda e' finito e non resta niente in corso ([overview] dice com'e' andata: completati, non riusciti, in attesa). La notifica del servizio se ne va col servizio; qui chi ha una notifica viva lascia l'esito (`engine-notify`: `FluidLiveUpdateSink.finish`). Di serie non fa niente.
@@ -59,7 +98,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val items: StateFlow<List<FluidTransferItem>>` — I trasferimenti, nell'ordine in cui sono entrati in coda.
   - `val overview: StateFlow<FluidTransferOverview>` — Tutti insieme: per la pillola e per la notifica.
   - `val isLoaded: StateFlow<Boolean>` — Vero quando la coda salvata e' stata letta.
-  - `fun enqueue(request: FluidTransferRequest): String` — Mette in coda [request] e restituisce il suo id. Un id gia' in coda non si duplica: torna quello.
+  - `fun enqueue(request: FluidTransferRequest, replaceFailed: Boolean = false): String` — Mette in coda [request] e restituisce il suo id. Un id gia' in coda non si duplica: torna quello.
+  - `fun updateConditions(id: String, change: (FluidTransferRequest) -> FluidTransferRequest)` — R38 · Cambia **le condizioni** di un trasferimento che non e' finito (in coda, in corso, in attesa o in pausa), **tenendo il file a meta'** e l'avanzamento: per esempio i dati mobili appena concessi (`wifiOnly = false` e un [FluidTransferRequest.work] che non evita la rete a consumo).
+  - `fun enqueue(request: FluidTransferRequest): String` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — La firma della R37 di [enqueue], senza `replaceFailed`: mantenuta per la compatibilita' binaria (E-123).
   - `fun remove(id: String)` — Toglie [id] dalla lista: annulla se e' in giro (e cancella il file a meta').
   - `fun item(id: String): FluidTransferItem?` — Il trasferimento [id] adesso, o null.
   - `suspend fun settle()` — Aspetta che i comandi gia' chiesti siano arrivati alla coda (per le prove e per chi deve leggere subito dopo).

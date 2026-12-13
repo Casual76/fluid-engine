@@ -9,11 +9,21 @@
   -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <!--
+    R38 · P-38b (R-21) · Il lavoro di trasferimento avviato dall'utente (Android 14 e dopo) per gli scaricamenti grandi
+    chiesti con un tocco: un permesso normale (non si chiede all'utente) e il servizio del lavoro, non esportato. Senza
+    una chiamata a FluidTransferUserJobs.start non parte mai niente.
+  -->
+  <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
   <application>
     <service
         android:name="androidx.work.impl.foreground.SystemForegroundService"
         android:foregroundServiceType="dataSync"
         tools:node="merge" />
+    <service
+        android:name="dev.antigravity.fluidengine.transfer.FluidTransferJobService"
+        android:exported="false"
+        android:permission="android.permission.BIND_JOB_SERVICE" />
   </application>
 </manifest>

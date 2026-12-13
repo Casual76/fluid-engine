@@ -43,9 +43,76 @@ data class FluidTransferRequest(
    * Cloud Storage e di Drive: ogni pezzo riceve `308` con `Range`). Falso: un invio solo, che dopo una pausa ricomincia.
    */
   val resumableUpload: Boolean = false,
+  /**
+   * R38 · E-122 (Pampa Archive). Quanti nuovi tentativi **da zero** dopo un file arrivato diverso da quello atteso
+   * ([sha256] o [expectedBytes] che non tornano, [FluidTransferFailure.Integrity]). Null (di serie): come gli altri errori
+   * che passano, fino a [FluidTransferConfig.maxAutoRetries]. Con 1: un solo scaricamento nuovo, poi l'errore; con 0:
+   * l'errore subito. Il conto e' quello dei tentativi automatici della richiesta ([FluidTransferRecord.attempts]): un
+   * errore di rete di prima conta anche qui, cosi' i download interi non superano mai il numero chiesto. «Riprova»
+   * azzera il conto come sempre.
+   */
+  val maxIntegrityRetries: Int? = null,
 ) {
+  init {
+    require(maxIntegrityRetries == null || maxIntegrityRetries >= 0) { "maxIntegrityRetries non puo' essere negativo: $maxIntegrityRetries" }
+  }
+
+  /** La firma della R37, senza [maxIntegrityRetries]: mantenuta per la compatibilita' binaria (E-122). */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    id: String,
+    direction: FluidTransferDirection,
+    url: String,
+    file: File,
+    title: String,
+    subtitle: String? = null,
+    expectedBytes: Long = -1L,
+    sha256: String? = null,
+    wifiOnly: Boolean = false,
+    chargingOnly: Boolean = false,
+    work: FluidWork = if (direction == FluidTransferDirection.Upload) FluidWork.LargeUpload else FluidWork.LargeDownload,
+    tag: String? = null,
+    mimeType: String? = null,
+    method: String = if (direction == FluidTransferDirection.Upload) "PUT" else "GET",
+    resumableUpload: Boolean = false,
+  ) : this(
+    id, direction, url, file, title, subtitle, expectedBytes, sha256, wifiOnly, chargingOnly, work, tag, mimeType, method,
+    resumableUpload, maxIntegrityRetries = null,
+  )
+
+  /**
+   * Il `copy` della R37, scritto a mano (E-122): un binario compilato contro la R37 chiama questa firma (e il suo
+   * `copy$default`); il campo nuovo resta quello che era.
+   */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id,
+    direction: FluidTransferDirection = this.direction,
+    url: String = this.url,
+    file: File = this.file,
+    title: String = this.title,
+    subtitle: String? = this.subtitle,
+    expectedBytes: Long = this.expectedBytes,
+    sha256: String? = this.sha256,
+    wifiOnly: Boolean = this.wifiOnly,
+    chargingOnly: Boolean = this.chargingOnly,
+    work: FluidWork = this.work,
+    tag: String? = this.tag,
+    mimeType: String? = this.mimeType,
+    method: String = this.method,
+    resumableUpload: Boolean = this.resumableUpload,
+  ): FluidTransferRequest = FluidTransferRequest(
+    id, direction, url, file, title, subtitle, expectedBytes, sha256, wifiOnly, chargingOnly, work, tag, mimeType, method,
+    resumableUpload, maxIntegrityRetries,
+  )
+
   companion object {
-    /** Uno scaricamento da [url] in [target] (scritto prima in `<target>.part`, rinominato alla fine). */
+    /**
+     * Uno scaricamento da [url] in [target] (scritto prima in `<target>.part`, rinominato alla fine).
+     *
+     * @param maxIntegrityRetries (R38 · E-122) i nuovi tentativi da zero dopo un file diverso da quello atteso; null: come
+     *   gli altri errori ([FluidTransferRequest.maxIntegrityRetries]).
+     */
     fun download(
       url: String,
       target: File,
@@ -58,9 +125,29 @@ data class FluidTransferRequest(
       chargingOnly: Boolean = false,
       work: FluidWork = FluidWork.LargeDownload,
       tag: String? = null,
+      maxIntegrityRetries: Int? = null,
     ): FluidTransferRequest = FluidTransferRequest(
       id = id, direction = FluidTransferDirection.Download, url = url, file = target, title = title, subtitle = subtitle,
       expectedBytes = expectedBytes, sha256 = sha256, wifiOnly = wifiOnly, chargingOnly = chargingOnly, work = work, tag = tag,
+      maxIntegrityRetries = maxIntegrityRetries,
+    )
+
+    /** La firma della R37 di [download], senza `maxIntegrityRetries`: mantenuta per la compatibilita' binaria (E-122). */
+    @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+    fun download(
+      url: String,
+      target: File,
+      title: String,
+      id: String = UUID.randomUUID().toString(),
+      subtitle: String? = null,
+      expectedBytes: Long = -1L,
+      sha256: String? = null,
+      wifiOnly: Boolean = false,
+      chargingOnly: Boolean = false,
+      work: FluidWork = FluidWork.LargeDownload,
+      tag: String? = null,
+    ): FluidTransferRequest = download(
+      url, target, title, id, subtitle, expectedBytes, sha256, wifiOnly, chargingOnly, work, tag, maxIntegrityRetries = null,
     )
 
     /** Un caricamento di [source] verso [url]. Con [resumable] il server riprende a pezzi (`Content-Range`). */

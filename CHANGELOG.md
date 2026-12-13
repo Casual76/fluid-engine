@@ -37,6 +37,76 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   il ramo staccato e al riattacco torna visibile anche se il modificatore è rimasto identico.
   Per liberare anche lo spazio e i bersagli di tocco, il layout deve escludere il ramo
   inattivo dalla misura e dalla posa oppure rimuoverlo con `if`.
+- R38 · P-38b, E-117, E-122, E-123 — **Il nano sul telefono, i pacchetti di risorse e due ritocchi alla coda dei
+  trasferimenti** (pacchetto `r38/modelli-locali`; schede `moduli/ai-local.md`, `moduli/transfer.md` e
+  `moduli/foundation.md`). Nessuna rottura per le app: il modulo nuovo è opt-in, i campi nuovi sono in coda coi loro ponti
+  e ogni firma di prima resta nel bytecode (prove a riflessione in `R38E122IntegrityRetryTest` e `R38E123ReplaceFailedTest`).
+  - **P-38b · Modulo nuovo `engine-ai-local`** (opt-in, solo PampAI; `settings.gradle`, `versions.gradle` con ONNX Runtime
+    per Android **1.32.0**, MIT): il gestore dei modelli `LocalModelStore` (cartelle create dall'app in
+    `noBackupFilesDir/models`, una per versione; riceve i file dal trasferimento e non scarica; aggiornamento accanto nella
+    cartella `.staging` e scambio **solo a verifica fatta** di ogni impronta, col puntatore scritto per ultimo; la versione
+    in uso intatta dopo un aggiornamento interrotto o rovinato; spazio libero col margine di 200 MB; verifica all'uso; il
+    tokenizer in una forma binaria accanto al JSON, più rapida da caricare), `LocalModelManifest`, `LocalSpeechModel`
+    dietro l'interfaccia `LocalSpeechEngine` (finestre fino a 35 s, il silenzio in testa tagliato anche in mezzo a un file,
+    il tetto di 6 gettoni al secondo per i giri come n046, i tempi per parola solo col tokenizer dei tempi con
+    l'allineamento CTC forzato, altrimenti `segment`), `LocalSpeechCutter` (finestre ≤ 30 s nelle pause),
+    `LocalSpeechBenchmark` (fattore di tempo reale, cancelli 0,2 e 0,5, lunghezza dei pezzi), `LocalDeviceGate` (i motivi
+    `device_unsupported`, `thermal`, `battery`), `LocalSpeechPool` (una copia sola per dettatura e lavori di Notes, libera
+    dopo 60 s), `LocalSpeechForeground` (il tipo `mediaProcessing` da Android 15 e `dataSync` prima, la notifica muta; il
+    servizio lo fa PampAI) e `LocalOnnxRuntime` (4 fili, arena spenta). I valori del nano (indirizzi di Hugging Face al
+    commit fissato e impronte) stanno nel manifesto di PampAI, non nell'engine. **Peso:** `libonnxruntime.so` 36,3 MB in
+    arm64-v8a (segmenti a 16 kB), le altre ABI 25,8–45,0 MB, solo per chi include il modulo. **Da sapere:** l'AAR di ONNX
+    Runtime dichiara un `ContentProvider` di telemetria che partirebbe a ogni avvio dell'app; il manifesto del modulo lo
+    toglie e la telemetria si spegne anche sull'ambiente. **Il motore del nano** e' `LocalNanoEngine`: il nucleo Kotlin
+    della prova P-38a portato qui (spettrogramma, encoder con le teste dei tempi, decoder greedy con la cache e il tetto ai
+    gettoni, il tokenizer del testo dal formato veloce, i tempi con la CTC e la testa dei confini, le parole di prova del
+    tokenizer dei tempi nel manifesto, `alignmentProbes`); la lingua va data (`language_required`), e il silenzio in testa
+    segue la regola della prova. Provato con sessioni finte: la parita' coi riferimenti si rifa' sul PC, e la prova 7 col
+    modello vero resta sul Tab S9. Prove `R38P38bLocalStoreTest`, `R38P38bNanoEngineTest` e `R38P38bAndroidTest`.
+  - **P-38b · Il lavoro di trasferimento avviato dall'utente** (`engine-transfer`, rilievo R-21): da Android 14
+    `FluidTransferUserJobs.start(context, estimatedBytes, unmetered)`, chiamato dal tocco, fa girare la coda in un
+    *user-initiated data transfer job* (`FluidTransferJobService`) invece che nel servizio `dataSync`, che da Android 15 ha il
+    tetto di sei ore; finché c'è, WorkManager si fa da parte, e alla fine il resto torna a WorkManager. Sotto Android 14 non
+    cambia niente. **Il manifesto del modulo aggiunge** il servizio (non esportato) e il permesso normale
+    `RUN_USER_INITIATED_JOBS`: non parte niente senza la chiamata. Prova `R38P38bUserJobTest`.
+  - **E-117 · I pacchetti di risorse** (`engine-transfer`, tipi puri in `engine-foundation`): `FluidResourceCatalog`,
+    `FluidResourcePack`, `FluidResourceFile` (SHA-256, peso, indirizzo a revisione fissata, licenza;
+    `FluidResourceFile.huggingFace` vuole un commit intero), un deposito **per impronta** in
+    `noBackupFilesDir/fluid-resources/<sha256>` (`FluidResourcePacks`), **nessuno scaricamento senza il consenso esplicito
+    passato come parametro** (`FluidResourceConsent.givenByUser(peso, mobileData)`, D-76, anche per «scarica tutto»), lo
+    spazio prima, «togli», la pulizia di quello che il catalogo non usa più e la verifica all'uso. Prove
+    `R38E117ResourcePacksTest` e `R38E117ResourceModelTest`.
+  - **E-122 · Tentativi dopo un file sbagliato**: `FluidTransferRequest.maxIntegrityRetries: Int?` (in coda; anche in
+    `download(…)`), nullo di serie (come prima: fino a `maxAutoRetries`). Con 1 un solo scaricamento nuovo da zero, poi
+    l'errore; i file sbagliati si contano a parte dagli errori di rete, cosi' dopo una ripresa arrivata sbagliata c'e'
+    ancora lo scaricamento nuovo da zero. Il costruttore, il `copy` e `download` della R37 restano a mano. **La coda su
+    SQLite resta allo schema 1**: la colonna `max_integrity_retries` si aggiunge all'apertura, solo se manca. Una coda della
+    R37 si rilegge tutta, e un engine della R37 (un ritorno indietro dell'app) la apre e la scrive ancora; una riga
+    riscritta da lui torna alla regola di serie. Prove `R38E122IntegrityRetryTest` e `R38E122StoreMigrationTest`.
+  - **E-123 · `enqueue` di un non riuscito**: `FluidTransfers.enqueue(request, replaceFailed = false)`. Con `true` un
+    trasferimento `Failed`, `Conflict` o `Review` con lo stesso id si sostituisce da capo; **di serie resta com'è, come
+    prima** (la scheda lo dice). La firma `enqueue(request)` resta. Prova `R38E123ReplaceFailedTest`.
+  - **Dopo la revisione del pacchetto** (prove `R38P10RevisioneTransferTest`, `R38P10RevisioneStoreTest`,
+    `R38P10RevisioneMobileDataTest`, `R38P10UserJobServiceTest`, `R38P10RevisioneLocalTest`):
+    `FluidTransfers.updateConditions(id) { … }` (nuovo) cambia solo le condizioni di un trasferimento non finito e tiene il
+    file a metà: il consenso coi dati mobili di `FluidResourcePacks` riprende da dove era invece di riscaricare;
+    `FluidResourcePacks` ricorda i pacchetti chiesti (`requested()`, nel file `.requested` del deposito) e «togli» non tocca
+    i file in comune con un altro pacchetto chiesto; gli indirizzi con credenziali (`utente@host`) si rifiutano; gli id dei
+    pacchetti e dei modelli non possono uscire dalla loro cartella (`FluidResourceFile.isSafeId`,
+    `LocalModelManifest.isValidId`, e ogni metodo di `LocalModelStore` li controlla); il lavoro avviato dall'utente fermato
+    dalla persona da Gestione attività mette in pausa in blocco tutti i trasferimenti attivi senza mai accodare WorkManager
+    (e un nuovo `start` o `handBack` mentre il lavoro è nel `JobScheduler` non schedula WorkManager), e se il lavoro c'è lo
+    dice il `JobScheduler` stesso (niente segno in memoria: `FluidTransferUserJobs.active` non c'è più); `LocalSpeechPool`
+    non dà mai un modello chiuso, conta come uso anche il caricamento in corso e onora `reloadWhenIdle()` anche durante il
+    caricamento; il tokenizer veloce ha la sua impronta, scritta al commit, e uno diverso o privo di `fluid-derived.tsv`
+    (fail-closed) non si carica mai (`LocalInstalledModel.tokenizer`); `LocalSpeechModel` non duplica il tokenizer dei tempi
+    con `LocalNanoEngine`, allinea `wordTiming` allo stato reale del motore e salta CTC e confini con `timestamps = false`;
+    in `LocalNanoAligner.forcedAlign` il pareggio `x1 == x2 > x0` sceglie il massimo (`x1`, come `torchaudio`);
+    `LocalModelStore.open(id, fullCheck)` può usare il segno dell'ultima verifica intera; `FluidResourcePacks.install`
+    registra in `requested()` anche i pacchetti già pronti sul disco; la stessa versione reinstallata passa da
+    `<versione>.old` e `pruneOld` non toglie più la sua `.staging`. **Da sapere:** il tetto dei 6 gettoni al secondo è l'esempio del rapporto P-38a, non una
+    misura; `LocalSpeechCutter` vuole l'audio in memoria (un audio lungo si taglia a blocchi); le app che includono
+    `engine-ai-local` riportano le note di terze parti di ONNX Runtime (`LICENSES/OnnxRuntime.md`).
 - R38 · P-71 — **Il raggio del popover.** `FluidGlassModalPortal` ha `popoverRadius: Dp? = null` in tutti e quattro
   i sovraccarichi: un `Popover` con un raggio suo (il menu «+» di PampAI a 32 dp) lo porta nella forma a riposo, nel
   viaggio MORPH dalla sorgente e dall'origine geometrica, nell'ombra, nel ritaglio del contenuto e nella luce del bordo.

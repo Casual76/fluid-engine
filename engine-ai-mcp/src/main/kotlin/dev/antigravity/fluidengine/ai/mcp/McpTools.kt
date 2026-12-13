@@ -52,7 +52,7 @@ interface McpToolHost<C> {
       override suspend fun confirm(ctx: C, text: ConfirmationText): ToolOutput? = when (gate.ask(text.title, text.detail)) {
         ConfirmationOutcome.CONFIRMED -> null
         ConfirmationOutcome.REJECTED -> ToolOutput("l'utente ha annullato: non riprovare", result = ToolResultDetails(ToolOutcome.ERROR, error = ToolError("rejected", "l'utente ha annullato")))
-        ConfirmationOutcome.TIMEOUT -> ToolOutput("nessuna conferma dall'utente: l'azione non e' partita", result = ToolResultDetails(ToolOutcome.ERROR, error = ToolError("timeout", "nessuna conferma")))
+        ConfirmationOutcome.TIMEOUT -> ToolOutput("nessuna conferma dall'utente: l'azione non è partita", result = ToolResultDetails(ToolOutcome.ERROR, error = ToolError("timeout", "nessuna conferma")))
       }
 
       override fun actionsEnabled(ctx: C): Boolean = actions(ctx)
@@ -151,7 +151,7 @@ class McpTool<C>(
     } catch (e: McpError) {
       if (e.uncertain) {
         ToolOutput(
-          "errore: ${e.message}; non so se l'azione e' stata fatta: non riprovare da solo, dillo all'utente",
+          "errore: ${e.message}; non so se l'azione è stata fatta: non riprovare da solo, dillo all'utente",
           result = ToolResultDetails(ToolOutcome.UNCERTAIN, error = ToolError("connector_uncertain", e.message.orEmpty())),
         )
       } else {

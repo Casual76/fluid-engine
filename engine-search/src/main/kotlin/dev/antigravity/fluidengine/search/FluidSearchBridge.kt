@@ -171,7 +171,7 @@ object FluidSearchBridge {
 
   /** Le righe per un modello di linguaggio (PampAI): titolo, tipo e pezzo, una per risultato. */
   internal fun modelText(results: FluidSearchResults, exposure: FluidSearchExposure, locked: Boolean): String = when {
-    locked -> "l'app e' bloccata: va aperta e sbloccata dalla persona"
+    locked -> "l'app è bloccata: va aperta e sbloccata dalla persona"
     results.hits.isEmpty() -> "nessun risultato per: ${results.query}"
     else -> buildString {
       append("risultati: ").append(results.total).append('\n')
@@ -244,7 +244,7 @@ object FluidSearchBridge {
   private class EmbedTool<C>(private val embedder: FluidTextEmbedder, override val group: AiToolGroup) : AiTool<C> {
     override val name: String = EmbedToolName
     override val description: String =
-      "Calcola i vettori del significato di brevi testi (al piu' $MaxEmbedTexts per chiamata), sul telefono (per la ricerca delle altre app)."
+      "Calcola i vettori del significato di brevi testi (al più $MaxEmbedTexts per chiamata), sul telefono (per la ricerca delle altre app)."
     override val parameters: JsonObject = buildJsonObject {
       put("type", "object")
       putJsonObject("properties") {
@@ -257,7 +257,7 @@ object FluidSearchBridge {
       val asked = (args["texts"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
       // R3: il tetto si impone qui, non solo nello schema. Fra due app l'ospite del ponte controlla gia' `maxItems`;
       // dentro l'app (l'orchestratore di PampAI, che di serie non controlla) la chiamata arriverebbe intera.
-      if (asked.size > MaxEmbedTexts) return ToolOutput.error("al piu' $MaxEmbedTexts testi per chiamata, non ${asked.size}")
+      if (asked.size > MaxEmbedTexts) return ToolOutput.error("al più $MaxEmbedTexts testi per chiamata, non ${asked.size}")
       // Un testo oltre [MaxEmbedChars] si taglia: il modello ne legge comunque solo l'inizio (256 parti di parola).
       val texts = asked.map { clip(it) }
       val vectors = if (texts.isEmpty()) emptyList() else embedder.embed(texts)

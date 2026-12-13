@@ -275,7 +275,7 @@ object FluidHealthCodec {
 
   private fun decodeChecked(bytes: ByteArray): FluidHealthSnapshot {
     DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-      if (input.readInt() != Magic) throw IOException("Non e' una copia dei dati di salute")
+      if (input.readInt() != Magic) throw IOException("Non è una copia dei dati di salute")
       val version = input.readInt()
       if (version != Version) throw IOException("Versione della copia sconosciuta: $version")
       val token = input.readOptString()

@@ -32,7 +32,7 @@ from pathlib import Path
 UI_FLUID_FILES = {
     # una schermata e il suo scheletro
     "schermata": [
-        "FluidScreen", "FluidChromePageWriter", "FluidScrollEdge", "FluidCollapsingHeader", "FluidContainerScaffold", "FluidListDetail",
+        "FluidScreen", "FluidChromePageWriter", "FluidScrollEdge", "FluidTopVeilWithIme", "FluidCollapsingHeader", "FluidContainerScaffold", "FluidListDetail",
         "FluidPaneScaffold", "FluidSidebar", "FluidWordFit", "FluidColumns", "FluidGridColumns",
         "FluidReadingWidth", "FluidAmbient", "FluidAmbientSurface", "FluidOverscroll",
         "FluidScrollPhysics", "FluidFastScroller", "FluidSectionIndex",

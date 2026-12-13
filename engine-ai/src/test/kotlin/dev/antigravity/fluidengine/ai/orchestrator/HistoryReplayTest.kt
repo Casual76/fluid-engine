@@ -132,7 +132,7 @@ class HistoryReplayTest {
     assertEquals(sent, HistoryCompactor.replayOf(first, last = true))
     val older = HistoryCompactor.replayOf(first, last = false).first() as Message.User
     assertFalse(older.hasBinaryParts)
-    assertEquals("cosa vedi?\n(qui c'era un allegato (immagine), gia' letto in quella domanda)", older.text)
+    assertEquals("cosa vedi?\n(qui c'era un allegato (immagine), già letto in quella domanda)", older.text)
   }
 
   @Test

@@ -894,7 +894,7 @@ class AiOrchestrator<C>(
                 if (hierarchical) open(conversation, listOf(group))
                 builtIn("ok: gli strumenti del gruppo ${group.id} saranno disponibili dal prossimo passo")
               }
-              group in groups -> builtIn("ok: gli strumenti del gruppo ${group.id} sono gia' disponibili")
+              group in groups -> builtIn("ok: gli strumenti del gruppo ${group.id} sono già disponibili")
               else -> ToolOutput.error("non si possono aprire altri gruppi in questa domanda: rispondi con quello che hai")
             }
           }
@@ -919,7 +919,7 @@ class AiOrchestrator<C>(
             opened[call.id] = when {
               group == null -> ToolOutput.error("sottocategoria sconosciuta")
               group == registry.actionGroup && !input.actionsEnabled -> ToolOutput.error("le azioni nell'app sono disattivate dall'utente")
-              group in groups -> builtIn("ok: gli strumenti di ${group.id} sono gia' disponibili")
+              group in groups -> builtIn("ok: gli strumenti di ${group.id} sono già disponibili")
               opens >= config.maxOpens -> ToolOutput.error("non si possono aprire altre sottocategorie in questa domanda: rispondi con quello che hai")
               else -> {
                 opens++
@@ -1016,7 +1016,7 @@ class AiOrchestrator<C>(
           }
           val intro = AiPrompts.attachmentIntro(input.language, name)
           messages += Message.User(listOf(ContentPart.Text(intro)) + accepted)
-          toolRound += Message.User("$intro (contenuto gia' letto)")
+          toolRound += Message.User("$intro (contenuto già letto)")
         }
         rejected.forEach { part ->
           val translated = input.attachmentFallback(part)?.takeIf { it.isNotBlank() }
@@ -1568,7 +1568,7 @@ class AiOrchestrator<C>(
           index == 0 && !config.historyKeepsTurnContext -> Message.User(userTurn.bare)
           // F8.123d: nel blocco di un file gia' letto la nota dice "gia' letto", non "segue".
           index > 0 && message is Message.User && message.hasBinaryParts ->
-            Message.User("${untrusted?.let { message.text.replace(FluidUntrusted.FileFollows, FluidUntrusted.FileRead) } ?: message.text} (contenuto gia' letto)")
+            Message.User("${untrusted?.let { message.text.replace(FluidUntrusted.FileFollows, FluidUntrusted.FileRead) } ?: message.text} (contenuto già letto)")
           else -> message
         },
       )
@@ -2146,10 +2146,10 @@ class AiOrchestrator<C>(
           var execution: ToolExecution? = null
           val output = decided[call.id] ?: if (call.name == ToolRegistry.DEEP_MODEL) {
             if (config.offerDeepTool) {
-              builtIn("ok: dal prossimo passo rispondi tu, con il modello piu' capace; continua da dove sei, non ricominciare", escalate = true)
+              builtIn("ok: dal prossimo passo rispondi tu, con il modello più capace; continua da dove sei, non ricominciare", escalate = true)
             } else {
               // F9.10f: il livello e' deciso prima del primo giro; un modello che chiama lo stesso il tool non cambia modello.
-              builtIn("non serve: il modello per questa domanda e' gia' scelto; continua tu, con quello che hai")
+              builtIn("non serve: il modello per questa domanda è già scelto; continua tu, con quello che hai")
             }
           } else {
             val tool = registry.find(call.name)
@@ -2245,7 +2245,7 @@ private data class ReadKey(val name: String, val arguments: JsonObject)
  */
 private fun unreadableArguments(name: String, raw: String): ToolOutput {
   val shown = if (raw.length > 160) raw.take(160) + "\u2026" else raw
-  val message = "gli argomenti di $name non sono un oggetto JSON leggibile ($shown): lo strumento non e' partito; " +
+  val message = "gli argomenti di $name non sono un oggetto JSON leggibile ($shown): lo strumento non è partito; " +
     "richiamalo con un oggetto JSON valido, coi parametri del suo schema"
   return ToolOutput(
     "errore: $message",

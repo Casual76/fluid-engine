@@ -144,6 +144,7 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.LocalViewerSheet
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerSize
 import dev.antigravity.fluidengine.ui.fluid.fluidChromeScrollEdge
 import dev.antigravity.fluidengine.ui.fluid.fluidTopBarChromeHeight
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidTopBarShortening
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarTitle
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -492,6 +493,8 @@ internal fun BoxScope.FluidAnchoredBar(
           exports = barGlass,
           split = split,
           shade = shade,
+          // R38 · P-77: il velo accorciato con la tastiera aperta, come lo chiede la pagina della barra.
+          shortening = rememberFluidTopBarShortening(barSpec?.topVeilShortening),
         )
       }
     }
@@ -1382,7 +1385,8 @@ internal class FluidBarJourney(
  *
  * Dalla 4.0, col materiale `Liquid`, lo sfondo della barra e' il **bordo dello scorrimento** (F2.5): il contenuto
  * sotto i tasti si scioglie nel colore del fondo, sempre pieno perche' questa barra non sa quanto la pagina e' scorsa.
- * Il riquadro arriva 61,6 dp sotto la riga dei tasti invece di 34: sopra il contenuto non sposta niente. Sotto Android
+ * Il riquadro arriva 1,4 × `FluidScrollEdgeDefaults.ControlHeight` sotto la riga dei tasti invece di 34 dp
+ * (`FluidScrollEdgeDefaults.reach`): sopra il contenuto non sposta niente. Sotto Android
  * 13 e con `FluidGlassModel.Classic` resta la fascia di vetro.
  *
  * [barTint] e' **deprecato dalla 4.0** (piano «iOS in Android» 3.11): col materiale `Liquid` e' ignorato (la striscia

@@ -137,7 +137,7 @@ class ToolClarityTest {
     assertEquals("lo strumento non parte con gli argomenti vuoti", 0, tool.runs.get())
     val text = resultsOf(provider.streamed.last()).single().content
     // Non e' partito niente: si puo' riprovare, anche se fosse una scrittura.
-    assertTrue(text, text.startsWith("[esito: errore; si puo' riprovare]"))
+    assertTrue(text, text.startsWith("[esito: errore; si può riprovare]"))
     assertTrue(text, text.contains("JSON"))
     assertTrue("riporta quello che il modello ha scritto: $text", text.contains("\"matem"))
   }

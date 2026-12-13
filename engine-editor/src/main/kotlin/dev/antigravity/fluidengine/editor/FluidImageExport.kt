@@ -139,7 +139,7 @@ object FluidImageExport {
         rendered.bitmap.recycle()
       }
       // R3: `compress` dice falso (non lancia) quando lo scrittore fallisce a meta': prima usciva un successo col file tronco.
-      if (!written) throw IOException("La foto non si e' scritta per intero (il disco e' pieno?): ${target.name}")
+      if (!written) throw IOException("La foto non si è scritta per intero (il disco è pieno?): ${target.name}")
       source.uri?.let { copyMetadata(context, it, temp, keepLocation, rendered.width, rendered.height) }
       replace(temp, target)
     } finally {

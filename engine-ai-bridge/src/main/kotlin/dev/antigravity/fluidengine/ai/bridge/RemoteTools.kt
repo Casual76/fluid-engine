@@ -145,7 +145,7 @@ class RemoteTool<C>(
         when (val status = client.status(catalog.authority, jobId)) {
           is RemoteResult.Status -> when (status.state) {
             BridgeProtocol.STATE_DONE -> return output(status.text ?: "fatto", status.escalate, status.parts, status.result)
-            BridgeProtocol.STATE_FAILED -> return ToolOutput.error(status.detail ?: "il lavoro e' fallito")
+            BridgeProtocol.STATE_FAILED -> return ToolOutput.error(status.detail ?: "il lavoro è fallito")
             BridgeProtocol.STATE_UNKNOWN -> return uncertain(status.detail ?: "lavoro perso")
           }
           is RemoteResult.Error -> return uncertain(status.message)
@@ -153,7 +153,7 @@ class RemoteTool<C>(
         }
         if (System.currentTimeMillis() - started > host.longRunningTimeoutMillis) {
           cancelJob(jobId)
-          return uncertain("il lavoro in ${catalog.appLabel} non e' finito in tempo: continua nell'app")
+          return uncertain("il lavoro in ${catalog.appLabel} non è finito in tempo: continua nell'app")
         }
       }
     } catch (cancelled: CancellationException) {

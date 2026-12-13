@@ -182,7 +182,7 @@ class FluidHealthUiTest {
         availability = FluidHealthAvailability.Unavailable,
       )
     }
-    compose.onNodeWithText("Health Connect non c'e' su questo telefono").assertIsDisplayed()
+    compose.onNodeWithText("Health Connect non c'è su questo telefono").assertIsDisplayed()
     compose.onNodeWithTag(FluidHealthTags.permission(FluidHealthMetric.Steps)).performClick()
     assertTrue(requests.isEmpty())
   }

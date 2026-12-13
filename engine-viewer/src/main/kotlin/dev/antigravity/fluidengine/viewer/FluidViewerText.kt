@@ -354,7 +354,7 @@ object FluidViewerText {
 
     override fun extract(bytes: ByteArray, mime: String, extension: String, maxChars: Int): FluidViewerTextResult {
       val doc = FluidTextDecoder.decode(bytes, bytes.size, truncated = false, fileName = "f.$extension", mimeType = mime, limitBytes = maxOf(bytes.size, 1), maxLineChars = Int.MAX_VALUE)
-        ?: throw FluidViewerTextException(FluidViewerTextFailure.Unsupported, "non e' testo")
+        ?: throw FluidViewerTextException(FluidViewerTextFailure.Unsupported, "non è testo")
       val out = Capped(maxChars)
       out.append(normalize(doc.lines.joinToString("\n")))
       return out.result()

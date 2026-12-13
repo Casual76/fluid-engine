@@ -133,7 +133,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `class UnsupportedVersion(val serverVersion: String?) :` — Il server ha risposto con una versione che il cliente non conosce.
   - `class Http(val status: Int, val body: String) : McpError("il connettore ha risposto $status")` — Un errore HTTP che non e' l'accesso: lo stato e il testo, gia' accorciato.
   - `class Rpc(val code: Int, val rpcMessage: String) : McpError("errore del connettore ($code)")` — Un errore JSON-RPC del server. [rpcMessage] e' il suo testo, che il messaggio non porta (R3-S1).
-  - `class Interrupted(cause: Throwable? = null) : McpError("il collegamento col connettore si e' interrotto", cause, uncertain = true)` — Il flusso si e' interrotto prima della risposta e non si e' potuto riprendere.
+  - `class Interrupted(cause: Throwable? = null) : McpError("il collegamento col connettore si è interrotto", cause, uncertain = true)` — Il flusso si e' interrotto prima della risposta e non si e' potuto riprendere.
   - `class Timeout : McpError("il connettore non ha risposto in tempo", uncertain = true)` — Nessuna risposta entro il tempo.
   - `class Network(cause: Throwable) : McpError("connettore non raggiungibile: ${AiErrorMapper.shorten(cause.message) ?: cause::class.simpleName}", cause)` — La rete non c'e' o il server non risponde. Il motivo e' quello dell'eccezione del telefono («connessione rifiutata»), accorciato e senza niente che somigli a un gettone (R3-S1).
   - `class Protocol(detail: String) : McpError("risposta del connettore non valida: $detail")` — Un messaggio che non e' JSON-RPC, o un campo obbligatorio che manca. [detail] e' dell'app, non del servizio.

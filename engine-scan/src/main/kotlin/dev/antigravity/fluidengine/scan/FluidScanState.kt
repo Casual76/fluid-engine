@@ -493,7 +493,7 @@ class FluidScanState internal constructor(
       val temporary = File.createTempFile(".fluid-scan-", ".jpg.tmp", file.parentFile)
       try {
         val written = FileOutputStream(temporary).use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
-        if (!written) throw IOException("JPEG non scritto per intero (il disco e' pieno?): ${file.name}")
+        if (!written) throw IOException("JPEG non scritto per intero (il disco è pieno?): ${file.name}")
         Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
       } finally {
         temporary.delete()

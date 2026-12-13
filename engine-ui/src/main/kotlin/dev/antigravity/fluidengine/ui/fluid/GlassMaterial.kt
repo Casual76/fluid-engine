@@ -2195,14 +2195,15 @@ internal fun Modifier.glassLiquidSurface(
     if (surface.castsShadow) Modifier.glassFieldShadow(surface.shadowOutline, surface.shadow) else Modifier
   }
 
-  val contentAlpha: () -> Float = remember(adaptiveState, ink != null, sharedHost) {
+  // R38 · P-75: il patto è fra le chiavi perché la lambda legge se è legato ([glassContentInkAlpha]).
+  val contentAlpha: () -> Float = remember(adaptiveState, ink, sharedHost) {
     // F2.3c: ospitata da una barra, il contenuto svanisce e risale con l'inchiostro della barra.
     val hostFade = sharedHost?.fade
     when {
       ink == null && hostFade == null -> { { currentIntensity() } }
       ink == null -> { { currentIntensity() * hostFade!!() } }
-      hostFade == null -> { { currentIntensity() * adaptiveState.inkAlpha() } }
-      else -> { { currentIntensity() * adaptiveState.inkAlpha() * hostFade() } }
+      hostFade == null -> { { currentIntensity() * glassContentInkAlpha(ink, adaptiveState) } }
+      else -> { { currentIntensity() * glassContentInkAlpha(ink, adaptiveState) * hostFade() } }
     }
   }
 
@@ -2238,6 +2239,20 @@ internal fun Modifier.glassLiquidSurface(
     // letta in disegno, un fotogramma per volta, senza ricomporre.
     .glassContentFade(contentAlpha)
 }
+
+/**
+ * R38 · P-75 · Quanto si vede il contenuto di una lastra col patto dell'inchiostro ([ink]), per l'inchiostro del suo stato
+ * ([state]): la dissolvenza attorno al contrasto zero del giro ([GlassAdaptiveState.inkAlpha]), **solo finché il patto è
+ * legato a quello stato**. Letto in disegno ([GlassInk.state] è uno stato: legare e sciogliere ridisegnano).
+ *
+ * Slegata (`probes` falso: annidata sopra un pannello che pubblica il suo materiale, ospitata da un vetro adattivo, senza
+ * sonda), il contenuto ha l'inchiostro del tema ([GlassInkContent] senza stato) e nessuno annota più la parte composta.
+ * Se lo stato cambiava parte lo stesso (una misura presa prima di sciogliersi, le letture della misura condivisa di un
+ * foglio), la dissolvenza restava a zero per sempre; il contenuto non ha niente da dissolvere, quindi è intero. Una lastra
+ * radice col patto legato (il «+» di PampAI, D-A, che non è annidato) segue la regola di sempre: questo non la riguarda.
+ */
+internal fun glassContentInkAlpha(ink: GlassInk?, state: GlassAdaptiveState): Float =
+  if (ink == null || ink.state !== state) 1f else state.inkAlpha()
 
 /**
  * A intensita' zero una lastra `Liquid` non disegna niente, contenuto compreso: e' cio' che faceva

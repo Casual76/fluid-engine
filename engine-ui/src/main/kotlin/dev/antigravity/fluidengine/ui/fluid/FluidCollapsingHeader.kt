@@ -269,9 +269,10 @@ fun FluidCollapsingTitle(
  *
  * Dalla 4.0, col materiale `Liquid`, al posto del vetro c'è il **bordo dello scorrimento** come in [FluidScreen]
  * (F2.5): il contenuto che passa sotto la barra si scioglie nel colore del fondo, e i tasti rifrangono quello. Il
- * riquadro della barra arriva 61,6 dp sotto la riga dei tasti invece di 34 ([FluidScrollEdgeDefaults.reach]): posata
- * sopra la lista come chiede questa pagina non sposta niente; impilata in una colonna spingerebbe giù di 27,6 dp quello
- * che le sta sotto. Sotto Android 13 e con `FluidGlassModel.Classic` resta la fascia di vetro di sempre.
+ * riquadro della barra arriva 1,4 × [FluidScrollEdgeDefaults.ControlHeight] sotto la riga dei tasti invece di 34 dp
+ * ([FluidScrollEdgeDefaults.reach]): posata sopra la lista come chiede questa pagina non sposta niente; impilata in una
+ * colonna spingerebbe giù della differenza quello che le sta sotto. Sotto Android 13 e con `FluidGlassModel.Classic`
+ * resta la fascia di vetro di sempre.
  *
  * `barTint` sotto `Liquid` è **ignorato** (la striscia non ha pellicola): vale solo per quella fascia di ripiego.
  */

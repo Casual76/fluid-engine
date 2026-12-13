@@ -688,6 +688,12 @@ doveva aiutare. Il patto lo danno i componenti dell'engine che possiedono il pro
   (#FF6961) a 4,5:1 (`GlassLiquidMenuDarkCeiling`, luma 0,20): la loro pellicola non ci arriva e si fa piena, a 53 su 255,
   con «Elimina» a 4,3:1 e il testo chiaro a 11:1. Sulla pagina scura del tema non cambia niente.
 - **Girano insieme**, con una sonda sola, i vetri di un `FluidGlassContainer` e il loro contenuto: è il patto dell'inchiostro delle app (4.0, anche con un pezzo solo), in [piano-flottante.md](piano-flottante.md).
+  **Un patto sciolto non dissolve** (R38, P-75): una lastra che non misura (annidata sopra un pannello che pubblica il
+  suo materiale, ospitata da un vetro adattivo, senza sonda) mostra il suo contenuto intero, con l'inchiostro del tema;
+  la dissolvenza del giro vale solo finché il patto è legato. Prima, se il suo stato cambiava parte a patto sciolto (una
+  misura presa prima di sciogliersi, le letture della misura condivisa di un foglio), il contenuto restava trasparente
+  per sempre. Non riguarda una lastra radice col patto legato: il «+» di PampAI (D-A) e la «×» di `FluidNotification`
+  (M-150) restano da guardare sul dispositivo.
   **La coerenza del gruppo** (F7.33b, D1 di Alessio del 27/11/2026: «se in una barra tutti i tasti piccoli sono chiari,
   anche uno più grande deve esserlo»): un contenitore scurisce in continuo come i grandi solo se **ogni** suo pezzo è un
   grande; con anche un solo piccolo (una barra con una capsula larga, un pannello accanto ai tasti) gira tutto insieme,

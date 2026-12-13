@@ -237,13 +237,19 @@ class R36GChromeTitleTest {
     FluidScreen(title = "Oggetto", largeTitleMaxLines = 3, content = { item { } })
   }
 
-  @Test fun `le due firme di FluidScreen ci sono, quella di prima con la sua firma JVM`() {
+  @Test fun `le firme di FluidScreen ci sono, quella di prima con la sua firma JVM`() {
     // I parametri Dp storpiano il nome JVM (`FluidScreen-xxxxxxx`): quello di prima resta quello della R35.
+    // R38 · P-77: una terza firma, con `topVeilWithIme` (un parametro in più di quella della R36); le due di prima restano.
     val screens = Class.forName("dev.antigravity.fluidengine.ui.fluid.FluidScreenKt").methods
       .filter { it.name == "FluidScreen" || it.name.startsWith("FluidScreen-") }
     val arities = screens.map { it.parameterCount }.toSet()
-    assertEquals("la firma di prima e quella con largeTitleMaxLines: $arities", 2, arities.size)
-    assertEquals(1, arities.max() - arities.min())
+    assertEquals("la firma di prima, quella con largeTitleMaxLines e quella con topVeilWithIme: $arities", 3, arities.size)
+    assertEquals(2, arities.max() - arities.min())
+    // I nomi JVM delle due firme di prima (verificati con javap alla base `cf4862a0`): un tipo cambiato in una di loro
+    // cambierebbe il nome e romperebbe le app compilate prima, anche con lo stesso numero di parametri.
+    val names = screens.map { it.name }.toSet()
+    assertTrue("la firma della R35: $names", "FluidScreen-Mw9frCY" in names)
+    assertTrue("la firma della R36 con largeTitleMaxLines: $names", "FluidScreen-eozE2JU" in names)
   }
 
   @Test fun `il titolo grande tiene due righe di serie e quante ne chiede una pagina di lettura`() {

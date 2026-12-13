@@ -68,8 +68,8 @@ class AiRouterTest {
     assertTrue(prompt.contains("- meteo: previsioni e pioggia"))
     assertTrue(prompt.contains("meteo_radar = pioggia in arrivo"))
     assertTrue(prompt.contains("\"nessuna\""))
-    assertFalse(prompt.contains("gia' aperte"))
-    assertTrue(hierarchical.prompt("it", actionsEnabled = true, loadedCategories = setOf(Area.BUS)).contains("gia' aperte in questa conversazione, i cui strumenti restano disponibili: bus"))
+    assertFalse(prompt.contains("già aperte"))
+    assertTrue(hierarchical.prompt("it", actionsEnabled = true, loadedCategories = setOf(Area.BUS)).contains("già aperte in questa conversazione, i cui strumenti restano disponibili: bus"))
   }
 
   @Test

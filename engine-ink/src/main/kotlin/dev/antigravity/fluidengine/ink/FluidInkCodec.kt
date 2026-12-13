@@ -82,9 +82,9 @@ object FluidInkCodec {
   @Throws(IOException::class)
   fun read(input: InputStream): List<FluidInkStroke> {
     val head = DataInputStream(input)
-    if (head.readInt() != Magic) throw IOException("Non e' un disegno di engine-ink")
+    if (head.readInt() != Magic) throw IOException("Non è un disegno di engine-ink")
     val version = head.readUnsignedShort()
-    if (version > Version) throw IOException("Disegno salvato da una versione piu' nuova ($version)")
+    if (version > Version) throw IOException("Disegno salvato da una versione più nuova ($version)")
     val data = DataInputStream(InflaterInputStream(input))
     val count = data.readInt()
     if (count < 0 || count > MaxStrokes) throw IOException("Numero di tratti non valido: $count")

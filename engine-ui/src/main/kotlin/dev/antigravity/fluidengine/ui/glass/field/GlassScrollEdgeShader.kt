@@ -481,6 +481,10 @@ internal class GlassVeilCurve(points: List<Pair<Float, Float>>) {
   /** La stessa curva stirata di [k] lungo d (più corta con `k` < 1): stessi valori, pendenze divise per [k]. */
   fun scaled(k: Float): GlassVeilCurve = GlassVeilCurve(List(d.size) { d[it] * k to v[it] })
 
+  /** R38 · P-77 · Solo i punti oltre il bordo dei tasti (d > 0) si avvicinano di [k]; gli altri restano. */
+  fun withTail(k: Float): GlassVeilCurve =
+    GlassVeilCurve(List(d.size) { (if (d[it] > 0f) d[it] * k else d[it]) to v[it] })
+
   /**
    * I nodi per lo uniform `veilKnots` (d, valore, pendenza, 0 per nodo), in [out] da [GlassEdgeVeilKnots] × 4 float.
    * I posti in più ripetono l'ultimo valore a d crescenti, con pendenza zero: per lo shader sono tratti piatti.
@@ -598,6 +602,25 @@ internal data class GlassScrollEdgeProfile(
   )
 
   /**
+   * R38 · P-77 · Lo stesso profilo con la **coda** accorciata di [k] (da 0 escluso a 1): i nodi oltre il bordo dei tasti
+   * (`d` > 0) e la dissolvenza si avvicinano al bordo, quelli dietro i tasti (`d` ≤ 0) restano dove sono, con i loro
+   * valori. Dietro la riga dei tasti velo e sfocatura sono quelli di serie (cambia appena la pendenza nel tratto che tocca
+   * il bordo, perché la curva resti liscia); sotto, il contenuto torna nitido prima. A 1 è questo profilo, lo stesso
+   * oggetto. Serve al velo in alto con la tastiera aperta ([dev.antigravity.fluidengine.ui.fluid.FluidTopVeilWithIme]).
+   */
+  fun withTail(k: Float): GlassScrollEdgeProfile {
+    if (!(k < 1f)) return this
+    val q = k.coerceAtLeast(MinTail)
+    return copy(
+      blur = blur.withTail(q),
+      veil = veil.withTail(q),
+      veilText = veilText.withTail(q),
+      fadeFrom = if (fadeFrom > 0f) fadeFrom * q else fadeFrom,
+      fadeTo = if (fadeTo > 0f) fadeTo * q else fadeTo,
+    )
+  }
+
+  /**
    * Il profilo alla risoluzione di cattura [scale]. A metà risoluzione la cattura è già morbida (a densità 3 circa
    * 0,4 dp di sigma, che sul testo vale un quarto del contrasto): dove il testo deve tornare nitido la striscia si
    * dissolve sulla pagina per un tratto più lungo, da [HalfResolutionFadeFrom] (in proporzione alla fine del velo).
@@ -609,6 +632,9 @@ internal data class GlassScrollEdgeProfile(
   }
 
   companion object {
+    /** Il fattore più piccolo di [withTail]: sotto, i nodi della coda sarebbero troppo vicini per una curva liscia. */
+    const val MinTail: Float = 0.01f
+
     /**
      * La sigma piena del bordo morbido, in `H`: 0,16 H, 7 dp sotto tasti da 44 dp (dal seguito di F2.5; era 0,084 H). La
      * raggiunge solo in cima, sopra −1,5 H.

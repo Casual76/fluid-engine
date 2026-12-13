@@ -16,6 +16,6 @@ val FluidInkLicenses: List<FluidLicense> = listOf(
     author = "The Android Open Source Project",
     licence = "Apache License 2.0",
     url = "https://developer.android.com/jetpack/androidx/releases/input",
-    role = "La predizione del tratto di un fotogramma, per la latenza piu' bassa.",
+    role = "La predizione del tratto di un fotogramma, per la latenza più bassa.",
   ),
 )

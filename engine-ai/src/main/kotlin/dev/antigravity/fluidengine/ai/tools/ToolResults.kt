@@ -80,15 +80,15 @@ object ToolResultLines {
 
   fun write(status: ToolOutcome): String = when (status) {
     ToolOutcome.COMPLETED -> "[esito: fatto]"
-    ToolOutcome.ACCEPTED -> "[esito: accettato ma non ancora fatto; non dire che e' fatto; $PROSE]"
-    ToolOutcome.PARTIAL -> "[esito: fatto solo in parte; non dire che e' tutto fatto; $PROSE]"
-    ToolOutcome.UNCERTAIN -> "[esito incerto: non si sa se e' avvenuto; non dire che e' fatto e non ripeterlo da solo; $PROSE]"
+    ToolOutcome.ACCEPTED -> "[esito: accettato ma non ancora fatto; non dire che è fatto; $PROSE]"
+    ToolOutcome.PARTIAL -> "[esito: fatto solo in parte; non dire che è tutto fatto; $PROSE]"
+    ToolOutcome.UNCERTAIN -> "[esito incerto: non si sa se è avvenuto; non dire che è fatto e non ripeterlo da solo; $PROSE]"
     ToolOutcome.ERROR -> error(write = true, retryable = false)
   }
 
   fun error(write: Boolean, retryable: Boolean): String = when {
-    retryable -> "[esito: errore; si puo' riprovare]"
-    write -> "[esito: errore; non dire che e' fatto e non ripeterlo da solo; $PROSE]"
+    retryable -> "[esito: errore; si può riprovare]"
+    write -> "[esito: errore; non dire che è fatto e non ripeterlo da solo; $PROSE]"
     else -> "[esito: errore]"
   }
 

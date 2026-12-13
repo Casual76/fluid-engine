@@ -130,7 +130,7 @@ class FluidShareImageRenderer internal constructor(
         val written = file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (!written) {
           file.delete()
-          throw IOException("Il PNG non si e' scritto: ${file.name}")
+          throw IOException("Il PNG non si è scritto: ${file.name}")
         }
       } finally {
         bitmap.recycle()

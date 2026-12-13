@@ -140,7 +140,7 @@ data class McpCallResult(val content: List<McpContent>, val structured: JsonObje
 sealed class McpError(message: String, cause: Throwable? = null, val uncertain: Boolean = false) : Exception(message, cause) {
   /** Il server vuole un accesso (401), o uno piu' ampio (403 con `insufficient_scope`). */
   class AuthRequired(val resourceMetadataUrl: String?, val scope: String?, val insufficientScope: Boolean = false) :
-    McpError(if (insufficientScope) "il connettore chiede piu' permessi" else "il connettore chiede di entrare con l'account")
+    McpError(if (insufficientScope) "il connettore chiede più permessi" else "il connettore chiede di entrare con l'account")
 
   /** Il server ha risposto con una versione che il cliente non conosce. */
   class UnsupportedVersion(val serverVersion: String?) :
@@ -153,7 +153,7 @@ sealed class McpError(message: String, cause: Throwable? = null, val uncertain: 
   class Rpc(val code: Int, val rpcMessage: String) : McpError("errore del connettore ($code)")
 
   /** Il flusso si e' interrotto prima della risposta e non si e' potuto riprendere. */
-  class Interrupted(cause: Throwable? = null) : McpError("il collegamento col connettore si e' interrotto", cause, uncertain = true)
+  class Interrupted(cause: Throwable? = null) : McpError("il collegamento col connettore si è interrotto", cause, uncertain = true)
 
   /** Nessuna risposta entro il tempo. */
   class Timeout : McpError("il connettore non ha risposto in tempo", uncertain = true)

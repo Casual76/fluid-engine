@@ -184,6 +184,9 @@ import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowBackIosNew
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
@@ -839,7 +842,8 @@ object FluidScreenDefaults {
    *
    * Dalla 4.0 vale solo dove resta la fascia di vetro (sotto Android 13, `FluidGlassModel.Classic`, un compilatore che
    * rifiuta la striscia). Sotto il materiale `Liquid` il bordo dello scorrimento arriva più in basso, fin dove lo porta
-   * il suo profilo: [FluidScrollEdgeDefaults.reach] (61,6 dp sotto la riga dei tasti).
+   * il suo profilo: [FluidScrollEdgeDefaults.reach], cioè 1,4 × [FluidScrollEdgeDefaults.ControlHeight] sotto la riga
+   * dei tasti.
    */
   @Deprecated(
     "Dalla 4.0, sotto il materiale Liquid, la barra lascia FluidScrollEdgeDefaults.reach sotto la riga dei tasti; " +
@@ -895,8 +899,8 @@ object FluidScreenDefaults {
   /**
    * **Dove finisce la chrome in alto, velo compreso** (F8.62, richiesta M-78 di Pampa Mail): [topBarHeight] più la coda
    * dello sfondo della barra, cioè il velo del bordo dello scorrimento ([FluidScrollEdgeDefaults.reach] del lato alto,
-   * 61,6 dp) o, dove quello non c'è, la fascia di ripiego (34 dp). È l'altezza che il velo usa davvero, nella schermata da
-   * sola e nella barra dell'host delle pagine.
+   * 1,4 × [FluidScrollEdgeDefaults.ControlHeight]) o, dove quello non c'è, la fascia di ripiego (34 dp). È l'altezza
+   * che il velo usa davvero, nella schermata da sola e nella barra dell'host delle pagine.
    *
    * Serve a un pezzo dell'`overlay` di [FluidScreen] che sta in alto, come la [FluidJumpPill] «N nuove ↑». L'overlay sta
    * **sotto** la barra e sotto il suo velo (nell'host delle pagine la barra si disegna sopra le pagine): posato più su, non
@@ -912,7 +916,7 @@ object FluidScreenDefaults {
    */
   @Composable
   fun topOverlayInset(): Dp =
-    fluidTopBarChromeHeight(fluidTopChromeInset(), fluidChromeScrollEdge())
+    fluidTopBarChromeHeight(fluidTopChromeInset(), fluidChromeScrollEdge(), LocalFluidTopVeilShortening.current.value)
 
   /** Bottom padding a scrolling body needs so its last item clears the system and tab bars. */
   @Composable
@@ -1285,12 +1289,20 @@ fun FluidScreen(
   barMinimizeAdjustsInsets: Boolean = true,
   /**
    * R36 (Pampa Mail) · Quante righe tiene il titolo grande prima dei puntini. Una pagina di lettura (l'oggetto lungo di una
-   * mail) ne chiede di più; le altre usano l'altra firma, con le due righe di sempre
-   * ([FluidScreenDefaults.LargeTitleMaxLines]). Con più di una riga il titolo non si trasforma in quello agganciato: sfuma,
-   * come già con due. **Senza valore di serie, di proposito**: così nessuna chiamata di prima (anche per posizione, con
-   * `content` fra le parentesi) arriva qui, e questa firma si sceglie solo scrivendolo.
+   * mail) ne chiede di più; di serie le due righe di sempre ([FluidScreenDefaults.LargeTitleMaxLines]). Con più di una
+   * riga il titolo non si trasforma in quello agganciato: sfuma, come già con due. In questa firma ha un valore di serie
+   * perché la sceglie già [topVeilWithIme], scritto; nella firma della R36 resta obbligatorio.
    */
-  largeTitleMaxLines: Int,
+  largeTitleMaxLines: Int = FluidScreenDefaults.LargeTitleMaxLines,
+  /**
+   * R38 · P-77 (PampAI) · Il velo in alto della barra mentre la tastiera è aperta: di serie
+   * ([FluidTopVeilWithIme.Unchanged]) quello di sempre; [FluidTopVeilWithIme.ControlRow] lo accorcia alla riga dei tasti,
+   * [FluidTopVeilWithIme.controlRowWhenTight] solo quando sotto il velo non resta lo spazio chiesto. Vale anche nella
+   * barra dell'host delle pagine, e [FluidScreenDefaults.topOverlayInset] lo segue. **Senza valore di serie, di
+   * proposito**, come [largeTitleMaxLines] nella R36: nessuna chiamata di prima arriva qui, e questa firma si sceglie solo
+   * scrivendolo.
+   */
+  topVeilWithIme: FluidTopVeilWithIme,
   content: LazyListScope.() -> Unit,
 ) {
   // La barra si rilegge a ogni composizione, come il contenuto di un `if`: il modello che ne esce e' strutturale. In
@@ -1315,6 +1327,9 @@ fun FluidScreen(
     // F8.107 (M-110): il campo della barra in alto lascia il posto al titolo agganciato intero.
     val dockedTitleWidth = if (spec == null) 0f else rememberFluidDockedTitleWidth(title, declaration)
     val floatingSearch = rememberToolbarSearch(spec, maxWidth, declaration != null, dockedTitleWidth)
+    // R38 · P-77: sempre fornito, anche di serie, perché una schermata dentro un'altra non erediti il velo accorciato.
+    val veilShortening = rememberFluidTopVeilShortening(topVeilWithIme, maxHeight)
+    CompositionLocalProvider(LocalFluidTopVeilShortening provides veilShortening) {
     FluidScreenLayout(
       floatingSearch = floatingSearch,
       title = title,
@@ -1343,8 +1358,47 @@ fun FluidScreen(
       largeTitleMaxLines = largeTitleMaxLines,
       content = content,
     )
+    }
   }
 }
+
+/**
+ * [FluidScreen] con quante righe tiene il titolo grande (R36), col velo in alto di sempre anche a tastiera aperta: la firma
+ * della R36, intera e visibile, per chi scrive `largeTitleMaxLines`. Per il velo accorciato con la tastiera, la firma con
+ * `topVeilWithIme` ([FluidTopVeilWithIme], R38 · P-77).
+ */
+@Composable
+fun FluidScreen(
+  title: String,
+  modifier: Modifier = Modifier,
+  subtitle: String? = null,
+  onBack: (() -> Unit)? = null,
+  actions: @Composable RowScope.() -> Unit = {},
+  titleFacets: List<String> = emptyList(),
+  listState: LazyListState = rememberLazyListState(),
+  isRefreshing: Boolean = false,
+  onRefresh: (() -> Unit)? = null,
+  horizontalPadding: Dp = FluidScreenDefaults.HorizontalPadding,
+  contentMaxWidth: Dp = FluidScreenDefaults.ContentMaxWidth,
+  itemSpacing: Dp = FluidScreenDefaults.ItemSpacing,
+  extraBottomPadding: Dp = 0.dp,
+  ambient: FluidAmbient? = null,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
+  metrics: FluidScreenMetrics? = null,
+  toolbar: (FluidToolbarScope.() -> Unit)? = null,
+  search: FluidSearchSpec? = null,
+  barMinimize: FluidBarMinimizeBehavior = FluidBarMinimizeBehavior.Automatic,
+  barMinimizeAdjustsInsets: Boolean = true,
+  largeTitleMaxLines: Int,
+  content: LazyListScope.() -> Unit,
+) = FluidScreen(
+  title = title, modifier = modifier, subtitle = subtitle, onBack = onBack, actions = actions, titleFacets = titleFacets,
+  listState = listState, isRefreshing = isRefreshing, onRefresh = onRefresh, horizontalPadding = horizontalPadding,
+  contentMaxWidth = contentMaxWidth, itemSpacing = itemSpacing, extraBottomPadding = extraBottomPadding, ambient = ambient,
+  overlay = overlay, metrics = metrics, toolbar = toolbar, search = search, barMinimize = barMinimize,
+  barMinimizeAdjustsInsets = barMinimizeAdjustsInsets, largeTitleMaxLines = largeTitleMaxLines,
+  topVeilWithIme = FluidTopVeilWithIme.Unchanged, content = content,
+)
 
 /**
  * [FluidScreen] col titolo grande di sempre, su due righe al più ([FluidScreenDefaults.LargeTitleMaxLines]): la firma di
@@ -1380,7 +1434,7 @@ fun FluidScreen(
   contentMaxWidth = contentMaxWidth, itemSpacing = itemSpacing, extraBottomPadding = extraBottomPadding, ambient = ambient,
   overlay = overlay, metrics = metrics, toolbar = toolbar, search = search, barMinimize = barMinimize,
   barMinimizeAdjustsInsets = barMinimizeAdjustsInsets, largeTitleMaxLines = FluidScreenDefaults.LargeTitleMaxLines,
-  content = content,
+  topVeilWithIme = FluidTopVeilWithIme.Unchanged, content = content,
 )
 
 /**
@@ -2010,7 +2064,10 @@ private fun FluidScreenLayout(
         val scrollEdge = fluidChromeScrollEdge()
         val shade = if (scrollEdge) rememberFluidScrollEdgeShade(chromeBackdrop) else NoScrollEdgeShade
         Box(Modifier.fillMaxWidth().height(fluidTopBarChromeHeight(statusBarHeight, scrollEdge))) {
-          FluidTopBarBackground(scrollEdge, chromeBackdrop, GlassDefaults.barTint(), { glassIntensity.value }, null, shade = shade)
+          FluidTopBarBackground(
+            scrollEdge, chromeBackdrop, GlassDefaults.barTint(), { glassIntensity.value }, null, shade = shade,
+            shortening = rememberFluidTopBarShortening(LocalFluidTopVeilShortening.current),
+          )
         }
       }
       Box(Modifier.fillMaxSize().padding(top = statusBarHeight).clipToBounds()) {
@@ -2634,6 +2691,8 @@ internal fun FluidTopBar(
   // dei 46 della riga, e al 200% il titolo si tagliava): la barra compatta mostra il solo titolo, centrato nella riga
   // intera, qui e nella barra dell'host. Il sottotitolo resta sotto il titolo grande nella lista.
   val dockedSubtitleShown = rememberFluidDockedSubtitleShown(compactStyle)
+  // R38 · P-77: il velo accorciato con la tastiera aperta, se la schermata lo chiede ([FluidTopVeilWithIme]).
+  val veilShortening = LocalFluidTopVeilShortening.current
   // Dentro un host di pagine (3.0) la barra non si disegna qui: si descrive, e la disegna l'host,
   // una sola, ferma sopra le pagine che si muovono. Fuori, la barra di sempre.
   val slot = LocalFluidPageBar.current
@@ -2664,6 +2723,7 @@ internal fun FluidTopBar(
         toolbar = toolbar,
         subtitle = toolbar?.subtitle?.takeIf { dockedSubtitleShown },
         search = search,
+        topVeilShortening = veilShortening,
       ),
     )
     return
@@ -2696,6 +2756,7 @@ internal fun FluidTopBar(
       intensity = { glassIntensity.value },
       exports = barGlass,
       shade = shade,
+      shortening = rememberFluidTopBarShortening(veilShortening),
     )
     CompositionLocalProvider(
       LocalGlassBackdrop provides controlBackdrop,
@@ -2808,13 +2869,25 @@ internal fun fluidChromeScrollEdge(): Boolean = fluidScrollEdgeAvailable()
  * Quanto è alto il riquadro della barra in alto: barra di stato, riga dei tasti e sotto la coda dello sfondo (F2.5).
  *
  * Col bordo dello scorrimento ([scrollEdge]) la coda è [FluidScrollEdgeDefaults.reach] del lato alto (1,4 altezze di
- * tasto, 61,6 dp: fin dove arrivano il velo dolce e la sua dissolvenza); con la fascia di ripiego resta quella di
- * sempre ([FluidTopBarClassicFadeTail], 34 dp). Il riquadro non sposta niente: titolo e tasti stanno nella riga in
- * cima, la lista sotto ha il suo margine, e il riquadro non prende tocchi (solo la riga dei tasti è toccabile).
+ * tasto, cioè 1,4 × [FluidScrollEdgeDefaults.ControlHeight]: fin dove arrivano il velo dolce e la sua dissolvenza);
+ * con la fascia di ripiego resta quella di sempre ([FluidTopBarClassicFadeTail], 34 dp). Il riquadro non sposta
+ * niente: titolo e tasti stanno nella riga in cima, la lista sotto ha il suo margine, e il riquadro non prende tocchi
+ * (solo la riga dei tasti è toccabile).
  */
 internal fun fluidTopBarChromeHeight(statusBar: Dp, scrollEdge: Boolean): Dp =
   statusBar + FluidScreenDefaults.ControlRowHeight +
     if (scrollEdge) FluidScrollEdgeDefaults.reach(FluidScrollEdgeSide.Top) else FluidTopBarClassicFadeTail
+
+/**
+ * R38 · P-77 · Dove finisce davvero il velo in alto con la coda accorciata di [shortening] ([FluidTopVeilWithIme]): a
+ * zero è [fluidTopBarChromeHeight], al bit. Il riquadro della barra resta alto quanto il velo intero; questa è la misura
+ * di [FluidScreenDefaults.topOverlayInset].
+ */
+internal fun fluidTopBarChromeHeight(statusBar: Dp, scrollEdge: Boolean, shortening: Float): Dp {
+  if (!(shortening > 0f)) return fluidTopBarChromeHeight(statusBar, scrollEdge)
+  val full = if (scrollEdge) FluidScrollEdgeDefaults.reach(FluidScrollEdgeSide.Top) else FluidTopBarClassicFadeTail
+  return statusBar + FluidScreenDefaults.ControlRowHeight + fluidTopVeilTail(full, shortening)
+}
 
 /**
  * Lo sfondo della barra in alto (F2.5, piano 3.10): dove c'è il materiale nuovo il **bordo dello scorrimento** (il
@@ -2838,9 +2911,11 @@ internal fun BoxScope.FluidTopBarBackground(
   exports: GlassBackdropState?,
   split: () -> GlassScrollEdgeSplit? = NoTopBarSplit,
   shade: FluidScrollEdgeShade,
+  // R38 · P-77: la coda del velo accorciata con la tastiera aperta ([FluidTopVeilWithIme]), letta in disegno.
+  shortening: () -> Float = NoTopBarShortening,
 ) {
   if (!scrollEdge) {
-    FluidTopBarGlass(backdrop = backdrop, tint = tint, intensity = intensity, exports = exports)
+    FluidTopBarGlass(backdrop = backdrop, tint = tint, intensity = intensity, exports = exports, shortening = shortening)
     return
   }
   val statusBar = fluidTopChromeInset()
@@ -2870,10 +2945,20 @@ internal fun BoxScope.FluidTopBarBackground(
     darkContent = shade.darkContent,
     split = split,
     veil = shade.veil,
+    shortening = shortening,
   )
 }
 
 private val NoTopBarSplit: () -> GlassScrollEdgeSplit? = { null }
+private val NoTopBarShortening: () -> Float = { 0f }
+
+/**
+ * R38 · P-77 · L'accorciamento del velo come lo legge lo sfondo della barra, in disegno: senza accorciamento la lambda di
+ * serie, la stessa di sempre (la fascia di ripiego allora non aggiunge niente al suo nodo).
+ */
+@Composable
+internal fun rememberFluidTopBarShortening(state: State<Float>?): () -> Float =
+  if (state == null || state === NoTopVeilShortening) NoTopBarShortening else remember(state) { { state.value } }
 
 /**
  * Il lato della striscia in alto (F2.5): sopra un contenuto scuro, in tema chiaro, la striscia **scurisce** invece di
@@ -3199,10 +3284,15 @@ internal fun BoxScope.FluidTopBarGlass(
   tint: GlassTint,
   intensity: () -> Float,
   exports: GlassBackdropState?,
+  shortening: () -> Float = NoTopBarShortening,
 ) {
   Box(
     modifier = Modifier
       .matchParentSize()
+      .then(
+        if (shortening === NoTopBarShortening) Modifier
+        else Modifier.fluidTopBandShortening(fluidTopChromeInset() + FluidScreenDefaults.ControlRowHeight, shortening),
+      )
       .glassSurface(
         state = backdrop,
         tint = tint,
@@ -3213,6 +3303,39 @@ internal fun BoxScope.FluidTopBarGlass(
       ),
   )
 }
+
+/**
+ * R38 · P-77 · La fascia di ripiego con la coda accorciata ([FluidTopVeilWithIme]). Il nodo resta alto quanto prima, con
+ * la sua maschera in proporzione (vetro e tinta pieni fin dentro la coda): la coda si taglia **in coordinate assolute**,
+ * con una maschera `DstIn` in un layer fuori schermo, piena fino al bordo basso della riga dei tasti ([rowBottom]) più la
+ * coda accorciata meno la sua rampa, e zero alla fine della coda ([fluidTopVeilTail] di [FluidTopBarClassicFadeTail]).
+ * La rampa cresce con l'accorciamento fino a [FluidTopVeilImeTail] tasti: dietro la riga dei tasti la maschera è sempre
+ * piena, cioè la fascia è quella di serie al pixel. A zero non c'è maschera né layer fuori schermo. Letto al disegno
+ * (dalla revisione indipendente: accorciare il nodo faceva salire la dissolvenza della fascia dentro la riga dei tasti).
+ */
+private fun Modifier.fluidTopBandShortening(rowBottom: Dp, shortening: () -> Float): Modifier = this
+  .graphicsLayer {
+    compositingStrategy = if (shortening() > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+  }
+  .drawWithContent {
+    drawContent()
+    val s = shortening()
+    if (!(s > 0f)) return@drawWithContent
+    val s1 = s.coerceAtMost(1f)
+    val end = (rowBottom + fluidTopVeilTail(FluidTopBarClassicFadeTail, s1)).toPx()
+    val ramp = (FluidScrollEdgeDefaults.ControlHeight * FluidTopVeilImeTail * s1).toPx()
+    val start = end - ramp
+    if (end >= size.height && ramp <= 0f) return@drawWithContent
+    drawRect(
+      brush = Brush.verticalGradient(
+        0f to Color.Black,
+        1f to Color.Transparent,
+        startY = start,
+        endY = maxOf(end, start + 0.5f),
+      ),
+      blendMode = BlendMode.DstIn,
+    )
+  }
 
 /**
  * La riga dei controlli: sotto la barra di stato, alta 46 dp, toccata riporta in cima. Tap-the-bar-

@@ -146,7 +146,7 @@ updater.install(update).collect { step ->
 | `STATUS_FAILURE_ABORTED` | «Installazione interrotta: annullata, oppure bloccata da Play Protect.» | `Failed` |
 | `STATUS_FAILURE_BLOCKED` | «Android ha bloccato l'installazione dell'APK.» | `Failed` |
 | `STATUS_FAILURE_CONFLICT` | «Conflitto di firma o versione con l'app installata.» | `Failed` |
-| `STATUS_FAILURE_INCOMPATIBLE` | «L'APK non e' compatibile con questo dispositivo.» | `Failed` |
+| `STATUS_FAILURE_INCOMPATIBLE` | «L'APK non è compatibile con questo dispositivo.» | `Failed` |
 | `STATUS_FAILURE_INVALID` | «Android considera l'APK non valido o non installabile.» | `Failed` |
 | `STATUS_FAILURE_STORAGE` | «Spazio insufficiente per completare l'installazione.» | `Failed` |
 | altro | il messaggio di sistema, o «Installazione non riuscita.» | `Failed` |

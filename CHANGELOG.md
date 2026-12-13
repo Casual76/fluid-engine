@@ -311,6 +311,51 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   foglio «Per la dettatura» un servizio col catalogo in attesa del rinfresco, spento, dice «Nessun modello di trascrizione
   disponibile» invece di «Nessun modello gratuito». La scheda dice che senza rete la cache resta com'e' e ogni
   `refreshIfStale` riprova.
+- R38 · P-76 — **Gli accenti veri nelle frasi dell'engine.** **Cambia a vista:** le frasi che l'utente può leggere
+  non scrivono più l'apostrofo al posto dell'accento («non c'e' piu'», «e' fallita»): il modello che non c'è più nella
+  diagnostica (`AiDiagnosticsLog`), i guasti del microfono (`SpeechCapture`), gli errori del ponte fra le app
+  (`AiToolClient`, `AiToolHostProvider`, `RemoteTools`), il documento troppo lungo di `FluidPdf`, il PNG non scritto di
+  `FluidShareImage`; e, trovate nello stesso giro, gli errori dei connettori MCP che `FluidConnectorsPage` mostra
+  (`McpError`), «Health Connect non c'è su questo telefono» di `FluidHealthLabels`, l'APK incompatibile
+  dell'aggiornamento, la riga di Jetpack Motion Prediction nelle licenze di `engine-ink`, i motivi del visore («non è un
+  RTF») e le scritture non riuscite di `engine-editor`, `engine-scan`, `engine-ink` ed `engine-health`. **Cambia da
+  solo:** i testi per il modello hanno l'accento giusto (i prompt del router, del riassunto e della memoria, le righe
+  d'esito come `[esito: errore; si può riprovare]`, le descrizioni e le risposte degli strumenti, `ToolText.MORE_HINT`,
+  la ricerca delle altre app); il senso non cambia. Restano con l'apostrofo i registri, i messaggi interni (`require`,
+  `@Deprecated`), i commenti e i testi della sample. Le frasi corrette non hanno risorse it/en: sono solo in italiano,
+  come prima. Le prove che confrontano quei testi seguono (17 righe in `engine-ai` ed `engine-health`).
+- R38 · P-77 — **La coda del velo nei commenti.** I KDoc di `FluidScreenDefaults.GlassFadeTail`, `topOverlayInset`,
+  `fluidTopBarChromeHeight`, `FluidCollapsingHeader` e della barra ancorata dicevano 61,6 dp (la coda con tasti da 44 dp);
+  con `FluidScrollEdgeDefaults.ControlHeight` a 46 dp è 64,4 dp. Ora scrivono la formula, 1,4 × `ControlHeight`. Solo
+  commenti e scheda.
+- R38 · P-77 — **Il velo in alto accorciato con la tastiera aperta.** `FluidTopVeilWithIme` (nuovo) e una firma di
+  `FluidScreen` con `topVeilWithIme`, senza valore di serie: si sceglie solo scrivendolo. `ControlRow` accorcia, mentre
+  la tastiera è aperta, la coda del velo sotto la riga dei tasti (il bordo dello scorrimento, 64,4 dp, o la fascia di
+  ripiego, 34 dp) a una rampa di 0,2 tasti (9,2 dp); `controlRowWhenTight(roomNeeded)` solo quando sotto il velo intero
+  e sopra la tastiera aperta non resta lo spazio chiesto. Vale nella schermata da sola e nella barra dell'host delle
+  pagine, e `FluidScreenDefaults.topOverlayInset()` segue la fine vera del velo. Segue l'animazione della tastiera
+  fotogramma per fotogramma, in una volta col movimento ridotto; dietro la riga dei tasti velo e sfocatura restano quelli
+  di serie (mai meno), e il riquadro della barra non cambia misura. Di serie niente cambia: le firme di prima restano
+  visibili e uguali, e con `Unchanged` profilo, pixel e misure sono quelli di prima. PampAI la accende nella chat.
+  Il posto dell'overlay sopra il velo (la strada b) resta per dopo la R38, con P-74.
+- R38 · P-75 — **Il segno di una lastra ospitata o annidata col patto sciolto.** **Cambia da solo:** una lastra col
+  patto dell'inchiostro che non misura (annidata sopra un pannello che pubblica il suo materiale, o ospitata da un vetro
+  adattivo) ma il cui stato cambia parte lo stesso (una misura presa prima di sciogliersi, o le letture della misura
+  condivisa di un foglio) disegnava il contenuto con alfa zero per sempre: il contenuto slegato non annota mai la parte
+  composta. Ora la dissolvenza del giro vale solo col patto legato; slegato il contenuto, che ha l'inchiostro del tema, è
+  intero. Legata, la dissolvenza è quella di prima. È il primo rimedio proposto in P-75, per i tasti annidati o ospitati.
+  **D-A del «+» di PampAI resta aperto:** il «+» non è annidato (giro 3 di PampAI, § 18.7.5), quindi ha il patto legato
+  e il rimedio non lo tocca; va guardato sul dispositivo. Anche la «×» di `FluidNotification` (M-150) resta fuori: ha
+  l'ospite adattivo dalla prima composizione e il suo stato non gira, quindi è probabilmente un problema di colore.
+  Riprodotto sullo stato vero forzando l'ordine di misura, legame e scioglimento, e sulla lastra vera (un
+  `FluidGlassIconButton` ospitato, con le letture della misura condivisa; Robolectric non fa girare la sonda).
+- R38 · P-77, dopo la revisione — **Il velo accorciato: la fascia di ripiego e la tastiera che cambia altezza.** La
+  fascia di ripiego (sotto Android 13, `FluidGlassModel.Classic`) accorciata scopriva il contenuto dietro la metà bassa
+  della riga dei tasti: si accorciava il suo nodo, e la sua maschera, in proporzione, saliva con lui (contrasto da 41 a
+  150 su 255 negli ultimi 2 dp della riga). Ora il nodo resta alto quanto prima e la coda si taglia con una maschera in
+  coordinate assolute: dietro la riga dei tasti la fascia è quella di serie, al pixel. Una tastiera già aperta che cambia
+  altezza (suggerimenti, emoji, un'altra tastiera) non riallunga più il velo di `ControlRow` per un quarto della coda, e
+  con `controlRowWhenTight` attraversa la soglia con la tastiera invece di saltare. Con l'opzione spenta niente cambia.
 - R38 · P-65a — **La voce dal vivo: `engine-ai-live`, modulo nuovo e opt-in** (`-Modules …,engine-ai-live`; porta solo
   `engine-ai`, nessuna libreria: il WebSocket e' un client RFC 6455 minimo del modulo, `engine-net` non ne ha uno). Una
   conversazione a voce continua con Gemini Live (`BidiGenerateContent`, `v1beta`): `LiveProviders.availability` col

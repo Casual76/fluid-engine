@@ -604,10 +604,10 @@ internal fun fluidBuildPdf(
       val composeOnPage = pages[number - 1].placements.count { it.piece is FluidPdfComposePiece }
       val bytes = FluidPdfPageBytes + composeOnPage * FluidPdfComposeBytes
       val reservation = budget.tryReserve(FluidMemoryCategory.VIEWER, bytes)
-        ?: throw FluidOutputTooLargeException("Il documento e' troppo lungo per la memoria di questo dispositivo (pagina $number)")
+        ?: throw FluidOutputTooLargeException("Il documento è troppo lungo per la memoria di questo dispositivo (pagina $number)")
       residents += reservation.confirm() ?: run {
         reservation.close()
-        throw FluidOutputTooLargeException("Il documento e' troppo lungo per la memoria di questo dispositivo (pagina $number)")
+        throw FluidOutputTooLargeException("Il documento è troppo lungo per la memoria di questo dispositivo (pagina $number)")
       }
     })
   } catch (t: Throwable) {

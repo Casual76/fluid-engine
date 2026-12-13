@@ -115,7 +115,7 @@ class SpeechCapture(
     val pcm = ShortArray(capacity)
     var written = 0
     if (!source.start(config.sampleRate)) {
-      emit(Event.Failed(MicrophoneException(source.failure, "il microfono non e' partito")))
+      emit(Event.Failed(MicrophoneException(source.failure, "il microfono non è partito")))
       return@flow
     }
 
@@ -136,14 +136,14 @@ class SpeechCapture(
       while (true) {
         val n = source.read(frame)
         if (n < 0) {
-          emit(Event.Failed(MicrophoneException(source.failure, "la lettura del microfono e' fallita")))
+          emit(Event.Failed(MicrophoneException(source.failure, "la lettura del microfono è fallita")))
           return@flow
         }
         if (n == 0) {
           // Un frame vuoto ogni tanto capita; una raffica di frame vuoti vuol dire che il microfono
           // non c'e' piu' (o che qualcun altro se l'e' preso), e restare in ascolto e' inutile.
           if (++silentReads >= EMPTY_READS_LIMIT) {
-            emit(Event.Failed(MicrophoneException(MicrophoneFailure.LOST, "il microfono non manda piu' niente")))
+            emit(Event.Failed(MicrophoneException(MicrophoneFailure.LOST, "il microfono non manda più niente")))
             return@flow
           }
           continue

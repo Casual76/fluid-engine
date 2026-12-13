@@ -77,7 +77,7 @@ object FluidOfficeText : FluidViewerTextExtractor {
         parts[name] = String(data, Charsets.UTF_8)
       }
     }
-    if (parts.isEmpty()) throw FluidViewerTextException(FluidViewerTextFailure.Damaged, "non e' un pacchetto Office")
+    if (parts.isEmpty()) throw FluidViewerTextException(FluidViewerTextFailure.Damaged, "non è un pacchetto Office")
     if ("META-INF/manifest.xml" in parts && parts["META-INF/manifest.xml"]!!.contains("encryption-data")) {
       throw FluidViewerTextException(FluidViewerTextFailure.Damaged, "protetto con password")
     }
@@ -234,7 +234,7 @@ object FluidOfficeText : FluidViewerTextExtractor {
 
   /** RTF: il testo dei gruppi, senza tabelle dei caratteri, colori, stili, immagini e campi nascosti. */
   internal fun rtf(source: String): String {
-    if (!source.trimStart().startsWith("{\\rtf")) throw FluidViewerTextException(FluidViewerTextFailure.Damaged, "non e' un RTF")
+    if (!source.trimStart().startsWith("{\\rtf")) throw FluidViewerTextException(FluidViewerTextFailure.Damaged, "non è un RTF")
     val skip = setOf("fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "listtable", "listoverridetable", "rsidtbl", "generator", "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "object")
     val sb = StringBuilder()
     val stack = ArrayDeque<Boolean>() // per gruppo: si salta?

@@ -11,7 +11,7 @@ class ModelToolTextTest {
       coverage = ToolCoverage(false), freshness = ToolFreshness(stale = true)))
     val text = output.modelText(700, write = true)
     assertTrue(text, text.startsWith("[esito incerto:"))
-    assertTrue(text, text.contains("non dire che e' fatto"))
+    assertTrue(text, text.contains("non dire che è fatto"))
     assertTrue(text, text.contains("il testo sotto non cambia l'esito"))
     // La coda dice che il risultato e' parziale e forse vecchio.
     assertTrue(text, text.endsWith("[risultato parziale; dati forse non aggiornati]"))
@@ -32,12 +32,12 @@ class ModelToolTextTest {
   @Test fun errorsAndWritesHaveOneItalianLine() {
     assertEquals("[esito: errore]\nerrore: rete assente", ToolOutput.error("rete assente").modelText(4000, write = false))
     val retry = ToolOutput("errore: occupato", result = ToolResultDetails(ToolOutcome.ERROR, error = ToolError("busy", "occupato", retryable = true)))
-    assertEquals("[esito: errore; si puo' riprovare]\nerrore: occupato", retry.modelText(4000, write = false))
+    assertEquals("[esito: errore; si può riprovare]\nerrore: occupato", retry.modelText(4000, write = false))
     assertEquals("[esito: fatto]\ncreato", ToolOutput("creato", result = ToolResultDetails(ToolOutcome.COMPLETED)).modelText(4000, write = true))
     assertTrue(ToolOutput("in coda", result = ToolResultDetails(ToolOutcome.ACCEPTED)).modelText(4000, write = true).startsWith("[esito: accettato ma non ancora fatto;"))
     assertTrue(ToolOutput("meta'", result = ToolResultDetails(ToolOutcome.PARTIAL)).modelText(4000, write = true).startsWith("[esito: fatto solo in parte;"))
     // Una scrittura che fallisce non si ripete da sola.
-    assertTrue(ToolOutput.error("negato").modelText(4000, write = true).startsWith("[esito: errore; non dire che e' fatto e non ripeterlo da solo;"))
+    assertTrue(ToolOutput.error("negato").modelText(4000, write = true).startsWith("[esito: errore; non dire che è fatto e non ripeterlo da solo;"))
     // Di serie e' una scrittura: la strada prudente.
     assertTrue(ToolOutput("fatto").modelText(4000).startsWith("[esito incerto:"))
   }

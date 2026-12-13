@@ -70,7 +70,7 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
 - Il risultato e' testo `chiave: valore`, mai JSON verboso, entro `ToolText.MAX_CHARS`; il tool
   taglia le sue liste prima, `ToolText.limit` e' l'ultimo argine. Dalla 4.0 (F9.10g) il segno del taglio
   che arriva al modello dice anche come avere il resto («… (altre 12 righe omesse: per il resto richiama lo
-  strumento con una richiesta piu' stretta o, se lo permette, chiedi la parte dopo)»); un tool che pagina
+  strumento con una richiesta più stretta o, se lo permette, chiedi la parte dopo)»); un tool che pagina
   dichiara `ToolPagination(nextCursor, hasMore)`, e la riga in coda del risultato da' al modello il cursore.
 - Argomenti che non sono un oggetto JSON non arrivano al tool (4.0, F9.10g): l'orchestratore risponde lui
   al modello con un errore che dice cosa ha scritto e come correggerlo.

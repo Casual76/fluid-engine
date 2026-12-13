@@ -128,7 +128,7 @@ class AiToolResultTextTest {
     assertTrue(agenda, agenda.contains("\nerrore: il registro non risponde"))
     val alarm = results.getValue("sveglia_crea")
     assertTrue(alarm, alarm.startsWith("[esito incerto:"))
-    assertTrue(alarm, alarm.contains("non dire che e' fatto"))
+    assertTrue(alarm, alarm.contains("non dire che è fatto"))
     assertTrue(alarm, alarm.endsWith("\nfatto: sveglia alle 7"))
     val event = results.getValue("evento_crea")
     assertTrue(event, event.startsWith("[esito: fatto"))

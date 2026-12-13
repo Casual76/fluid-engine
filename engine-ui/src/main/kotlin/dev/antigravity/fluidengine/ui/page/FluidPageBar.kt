@@ -116,6 +116,11 @@ internal data class FluidPageBarSpec(
    * di file, per l'ora e le icone di sistema). Null: la pagina non la chiede.
    */
   internal val shadeSink: FluidBarShadeSink? = null,
+  /**
+   * R38 · P-77 · Quanto la pagina accorcia il velo in alto della barra con la tastiera aperta
+   * ([dev.antigravity.fluidengine.ui.fluid.FluidTopVeilWithIme]), letto al disegno; null: il velo intero.
+   */
+  internal val topVeilShortening: State<Float>? = null,
 )
 
 /**

@@ -257,6 +257,10 @@ internal fun FluidScrollEdgeStrip(
   // G1: il colore del velo letto in disegno (la barra in alto sul tema scuro, che vela verso il fondo chiaro quando
   // gira); null = [color] o il fondo del tema, come prima.
   veil: (() -> Color)? = null,
+  // R38 · P-77: quanto è accorciata la coda oltre il bordo dei tasti (0 intera, 1 alla rampa più corta,
+  // [FluidTopVeilImeTail] altezze di tasto), letto in disegno. Il nodo resta alto quanto prima: la parte in più esce
+  // trasparente, come con la tenuta, e il layout non cambia.
+  shortening: () -> Float = NoShortening,
 ) {
   if (!fluidScrollEdgeAvailable()) return
   val base = fluidScrollEdgeProfile(edge, style) ?: return
@@ -279,6 +283,8 @@ internal fun FluidScrollEdgeStrip(
   val currentSplit by rememberUpdatedState(split)
   val currentHeight by rememberUpdatedState(height)
   val currentUnit by rememberUpdatedState(controlHeight)
+  val currentShortening by rememberUpdatedState(shortening)
+  val tails = remember(profile, laidOut) { ScrollEdgeTail(profile, minOf(1f, FluidTopVeilImeTail / laidOut.reach)) }
   val state = remember { GlassScrollEdgeState() }
   val top = edge == FluidScrollEdgeSide.Top
   val hold = GlassFieldLevers.edgeHold
@@ -287,11 +293,11 @@ internal fun FluidScrollEdgeStrip(
   // esportato, e sveglierebbe la sonda di chi lo legge). Senza, le chiavi di prima.
   val heightKey = if (hold) null else height
   val unitKey = if (hold) null else controlHeight
-  val effects: BackdropEffectScope.() -> Unit = remember(state, profile, top, heightKey, unitKey, baseVeil) {
+  val effects: BackdropEffectScope.() -> Unit = remember(state, tails, top, heightKey, unitKey, baseVeil) {
     {
       glassScrollEdge(
         state = state,
-        profile = profile,
+        profile = tails.at(currentShortening()),
         top = top,
         controls = currentHeight,
         unit = currentUnit,
@@ -484,6 +490,27 @@ private class ScrollEdgeCensusNode : Modifier.Node() {
 }
 
 private val FullScrollEdgeIntensity: () -> Float = { 1f }
+private val NoShortening: () -> Float = { 0f }
+
+/**
+ * R38 · P-77 · Il profilo della striscia con la coda accorciata di [shortening] (vedi [GlassScrollEdgeProfile.withTail]):
+ * a zero è [base], lo stesso oggetto; altrimenti il fattore va da 1 a [shortest], e l'ultimo profilo fatto si tiene finché
+ * l'accorciamento non cambia (la striscia rifà gli effetti a ogni cambio d'intensità, non solo della tastiera).
+ */
+internal class ScrollEdgeTail(private val base: GlassScrollEdgeProfile, private val shortest: Float) {
+  private var lastShortening = 0f
+  private var last = base
+
+  fun at(shortening: Float): GlassScrollEdgeProfile {
+    val s = if (shortening.isNaN()) 0f else shortening.coerceIn(0f, 1f)
+    if (s == 0f) return base
+    if (s != lastShortening) {
+      lastShortening = s
+      last = base.withTail(1f - s * (1f - shortest))
+    }
+    return last
+  }
+}
 private val NoSplit: () -> GlassScrollEdgeSplit? = { null }
 private val NoDarkContent: () -> Float = { 0f }
 

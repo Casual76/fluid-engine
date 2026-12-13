@@ -107,7 +107,7 @@ data class FluidHealthLabels(
   val notAllowed: String = "Non consentito",
   val readOnly: String = "Solo lettura",
   val writeOnly: String = "Solo scrittura",
-  val unavailable: String = "Health Connect non c'e' su questo telefono",
+  val unavailable: String = "Health Connect non c'è su questo telefono",
   val needsUpdate: String = "Health Connect va aggiornato",
   val openHealthConnect: String = "Apri Health Connect",
   val askAgain: String = "Consenti in Health Connect",

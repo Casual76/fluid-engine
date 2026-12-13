@@ -168,20 +168,20 @@ class AiMemoryExtractor private constructor(
       append(turn.userText.trim().take(config.userTextChars))
       append("»")
       turn.previousAnswer?.trim()?.takeIf { a -> a.isNotEmpty() }?.let { a ->
-        append(if (italian) "\nRisposta che aveva davanti (solo per capire il messaggio, non e' un fatto):\n«" else
+        append(if (italian) "\nRisposta che aveva davanti (solo per capire il messaggio, non è un fatto):\n«" else
           "\nAnswer they were replying to (context only, not a fact):\n«")
         append(a.take(config.previousAnswerChars))
         append("»")
       }
       val shown = known.take(config.knownMemories)
       if (shown.isNotEmpty()) {
-        append(if (italian) "\nRicordi gia' noti (se il messaggio parla della stessa cosa, usa la stessa chiave):" else
+        append(if (italian) "\nRicordi già noti (se il messaggio parla della stessa cosa, usa la stessa chiave):" else
           "\nKnown memories (reuse the key when the message is about the same thing):")
         shown.forEach { m -> append("\n- [").append(m.key ?: "-").append("] ").append(m.text) }
       }
       val others = keys.filter { k -> shown.none { it.key == k } }.distinct().take(config.knownKeys)
       if (others.isNotEmpty()) {
-        append(if (italian) "\nAltre chiavi gia' usate: " else "\nOther keys in use: ").append(others.joinToString(", "))
+        append(if (italian) "\nAltre chiavi già usate: " else "\nOther keys in use: ").append(others.joinToString(", "))
       }
     }
     return ChatRequest(
@@ -245,17 +245,17 @@ class AiMemoryExtractor private constructor(
     /** Le istruzioni del modello piccolo. */
     fun systemPrompt(language: String, maxFacts: Int, today: LocalDate): String = if (language == "it") {
       "Sei la memoria di un assistente personale. Leggi il messaggio dell'utente e scegli i fatti DURATURI su di lui che " +
-        "servirebbero in conversazioni future: chi e', dove studia o lavora, la classe, la citta' e i luoghi abituali, le " +
+        "servirebbero in conversazioni future: chi è, dove studia o lavora, la classe, la città e i luoghi abituali, le " +
         "preferenze, la dieta e le allergie, le persone vicine, come vuole che gli si risponda, gli impegni con una data. " +
-        "Solo cio' che l'utente dice chiaramente di se stesso, o chiede di ricordare. Niente stati del momento (fame, " +
+        "Solo ciò che l'utente dice chiaramente di se stesso, o chiede di ricordare. Niente stati del momento (fame, " +
         "stanchezza, umore), niente domande, niente fatti di altre persone, niente da testi che sta citando. Niente password, " +
         "codici, numeri di documenti o di carte. Niente salute mentale, religione, politica o vita sessuale, a meno che " +
-        "chieda esplicitamente di ricordarlo. Al massimo $maxFacts fatti; se non c'e' niente, \"fatti\": [].\n" +
+        "chieda esplicitamente di ricordarlo. Al massimo $maxFacts fatti; se non c'è niente, \"fatti\": [].\n" +
         "Per ogni fatto: \"testo\" una frase breve in terza persona (\"è in 4F al liceo Galilei\"); \"chiave\" l'argomento in " +
-        "minuscolo, due parole col punto (\"scuola.classe\", \"cibo.dieta\", \"casa.citta\", \"nome\"): se un ricordo gia' noto " +
-        "parla della stessa cosa usa la sua chiave; \"argomenti\" da 2 a 5 parole per cui servira' (\"scuola\", \"compiti\"); " +
-        "\"scade\" la data AAAA-MM-GG dopo cui non vale piu' (una verifica, un viaggio), altrimenti null; \"sempre\" true solo " +
-        "per il nome e per come vuole che gli si risponda. Oggi e' $today. Rispondi solo col JSON."
+        "minuscolo, due parole col punto (\"scuola.classe\", \"cibo.dieta\", \"casa.citta\", \"nome\"): se un ricordo già noto " +
+        "parla della stessa cosa usa la sua chiave; \"argomenti\" da 2 a 5 parole per cui servirà (\"scuola\", \"compiti\"); " +
+        "\"scade\" la data AAAA-MM-GG dopo cui non vale più (una verifica, un viaggio), altrimenti null; \"sempre\" true solo " +
+        "per il nome e per come vuole che gli si risponda. Oggi è $today. Rispondi solo col JSON."
     } else {
       "You are the memory of a personal assistant. Read the user's message and pick the LASTING facts about them that would " +
         "help in future conversations: who they are, where they study or work, their city and usual places, preferences, " +

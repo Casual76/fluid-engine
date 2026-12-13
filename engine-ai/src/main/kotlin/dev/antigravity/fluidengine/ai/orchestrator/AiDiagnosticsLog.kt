@@ -42,7 +42,7 @@ data class ModelGone(
   /** La riga per il registro, in italiano come il resto della diagnostica dell'engine. */
   val line: String
     get() {
-      val what = "${provider.label}, ${tierName(tier)}: $model non c'e' piu'"
+      val what = "${provider.label}, ${tierName(tier)}: $model non c'è più"
       val next = replacement?.let { "al suo posto $it" } ?: "si salta"
       return if (discovered) "$what (l'ha detto il servizio): d'ora in poi $next" else "$what: $next"
     }

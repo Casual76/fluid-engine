@@ -29,11 +29,11 @@ class ModelGoneLogTest {
 
     assertEquals(listOf(ModelGone(ProviderId.GROQ, ModelTier.ROUTER, llama, AiDefaults.GROQ_CLASSIFIER, discovered = true)), first.log.modelsGone)
     assertEquals(
-      "Groq, router e riassunto: llama-3.1-8b-instant non c'e' piu' (l'ha detto il servizio): d'ora in poi al suo posto openai/gpt-oss-20b",
+      "Groq, router e riassunto: llama-3.1-8b-instant non c'è più (l'ha detto il servizio): d'ora in poi al suo posto openai/gpt-oss-20b",
       first.log.modelsGone.single().line,
     )
     assertEquals(listOf(ModelGone(ProviderId.GROQ, ModelTier.ROUTER, llama, AiDefaults.GROQ_CLASSIFIER, discovered = false)), second.log.modelsGone)
-    assertEquals("Groq, router e riassunto: llama-3.1-8b-instant non c'e' piu': al suo posto openai/gpt-oss-20b", second.log.modelsGone.single().line)
+    assertEquals("Groq, router e riassunto: llama-3.1-8b-instant non c'è più: al suo posto openai/gpt-oss-20b", second.log.modelsGone.single().line)
     // Il registro delle domande e' quello della sessione: le due righe ci sono.
     assertEquals(listOf(second.log, first.log), session.diagnostics.entries.value)
     // Chi ha risposto davvero al router, nella seconda: la riserva.
@@ -46,11 +46,11 @@ class ModelGoneLogTest {
     val provider = MgGroq(gone = setOf(AiDefaults.GROQ_CLASSIFIER))
     val session = MgSession(provider, groq(provider, router = AiDefaults.GROQ_CLASSIFIER))
     assertEquals(
-      "Groq, router e riassunto: openai/gpt-oss-20b non c'e' piu' (l'ha detto il servizio): d'ora in poi si salta",
+      "Groq, router e riassunto: openai/gpt-oss-20b non c'è più (l'ha detto il servizio): d'ora in poi si salta",
       session.ask("che tempo fa?").log.modelsGone.single().line,
     )
     val second = session.ask("e domani?")
-    assertEquals("Groq, router e riassunto: openai/gpt-oss-20b non c'e' piu': si salta", second.log.modelsGone.single().line)
+    assertEquals("Groq, router e riassunto: openai/gpt-oss-20b non c'è più: si salta", second.log.modelsGone.single().line)
     assertFalse(second.log.models.containsKey(ModelTier.ROUTER))
   }
 

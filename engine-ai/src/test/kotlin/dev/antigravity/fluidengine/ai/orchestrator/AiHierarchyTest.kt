@@ -170,7 +170,7 @@ class AiHierarchyTest {
     orchestrator().ask(input("ciao", second, conversation = conversation), MutableStateFlow(AssistantState.Idle))
     assertTrue(second.streamed.toolNames(0).contains("radar"))
     val routerPrompt = second.requests.single().messages.filterIsInstance<Message.System>().single().text
-    assertTrue(routerPrompt.contains("gia' aperte in questa conversazione"))
+    assertTrue(routerPrompt.contains("già aperte in questa conversazione"))
     assertTrue(routerPrompt.contains("meteo"))
   }
 
@@ -299,7 +299,7 @@ class AiHierarchyTest {
 
     val unreadable = HierarchyFakeProvider(ProviderId.GROQ, listOf(HierarchyScript.Text("Non lo posso leggere.")))
     orchestrator().ask(input("cosa dice?", unreadable, attachments = listOf(pdf)), MutableStateFlow(AssistantState.Idle))
-    assertTrue(unreadable.streamed.single().messages.filterIsInstance<Message.User>().last().text.contains("non e' leggibile"))
+    assertTrue(unreadable.streamed.single().messages.filterIsInstance<Message.User>().last().text.contains("non è leggibile"))
   }
 
   @Test
@@ -311,7 +311,7 @@ class AiHierarchyTest {
     val history = groq.streamed.single().messages.filterIsInstance<Message.User>().first()
     assertFalse(history.hasBinaryParts)
     assertTrue(history.text.contains("cosa c'e'?"))
-    assertTrue(history.text.contains("non puo' leggere"))
+    assertTrue(history.text.contains("non può leggere"))
   }
 
   @Test

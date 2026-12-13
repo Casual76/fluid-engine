@@ -297,7 +297,7 @@ class ToolRegistry<C>(
     name = SEARCH_TOOLS,
     description = "Cerca e carica strumenti che non hai ancora, quando quelli attuali non bastano" +
       (if (deferredCategories.isNotEmpty()) ". Ci sono anche: " + deferredCategories.joinToString(", ") { it.label } else "") +
-      ". Scrivi cosa ti serve in poche parole; gli strumenti trovati arrivano al passo dopo. Si puo' chiamare insieme agli " +
+      ". Scrivi cosa ti serve in poche parole; gli strumenti trovati arrivano al passo dopo. Si può chiamare insieme agli " +
       "altri strumenti dello stesso passo, una volta per ogni cosa che manca.",
     parameters = Schema.obj(
       mapOf("cosa" to Schema.str("cosa serve, in poche parole (es. \"previsioni meteo domani\")")),
@@ -333,7 +333,7 @@ class ToolRegistry<C>(
     if (openable.isEmpty()) return null
     return ToolSpec(
       name = OPEN_GROUP,
-      description = "Apre gli strumenti di una sottocategoria di una categoria gia' aperta. Sottocategorie: " +
+      description = "Apre gli strumenti di una sottocategoria di una categoria già aperta. Sottocategorie: " +
         openable.joinToString("; ") { "${it.id} = ${it.hint}" },
       parameters = Schema.obj(
         mapOf("sottocategoria" to Schema.str("la sottocategoria che serve", openable.map { it.id })),
@@ -349,10 +349,10 @@ class ToolRegistry<C>(
    */
   val deepTool: ToolSpec = ToolSpec(
     name = DEEP_MODEL,
-    description = "Passa al modello piu' capace per il resto della risposta. Chiamalo SUBITO, prima degli altri strumenti, " +
-      "quando il compito e' difficile: confronti su molti dati, un documento da analizzare, un ragionamento in piu' passaggi, " +
-      "una domanda aperta. Non serve rifare il lavoro gia' fatto: quello che hai raccolto resta.",
-    parameters = Schema.obj(mapOf("motivo" to Schema.str("perche' serve, in poche parole"))),
+    description = "Passa al modello più capace per il resto della risposta. Chiamalo SUBITO, prima degli altri strumenti, " +
+      "quando il compito è difficile: confronti su molti dati, un documento da analizzare, un ragionamento in più passaggi, " +
+      "una domanda aperta. Non serve rifare il lavoro già fatto: quello che hai raccolto resta.",
+    parameters = Schema.obj(mapOf("motivo" to Schema.str("perché serve, in poche parole"))),
   )
 
   companion object {
@@ -438,7 +438,7 @@ object ToolText {
    * del taglio dei testi per il modello ([forModel]); un tool che dichiara il cursore della pagina dopo
    * (`ToolPagination.nextCursor`) lo trova anche nella riga in coda del risultato.
    */
-  const val MORE_HINT = "per il resto richiama lo strumento con una richiesta piu' stretta o, se lo permette, chiedi la parte dopo"
+  const val MORE_HINT = "per il resto richiama lo strumento con una richiesta più stretta o, se lo permette, chiedi la parte dopo"
 
   /**
    * Il testo entro [maxChars], tagliato a righe intere, col segno di quante ne mancano. [more] (4.0, F9.10g) si aggiunge al

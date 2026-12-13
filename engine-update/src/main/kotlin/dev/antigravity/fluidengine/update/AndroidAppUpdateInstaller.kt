@@ -379,7 +379,7 @@ private fun Int.toInstallFailureMessage(systemMessage: String): String = when (t
     "Installazione interrotta: annullata, oppure bloccata da Play Protect."
   PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android ha bloccato l'installazione dell'APK."
   PackageInstaller.STATUS_FAILURE_CONFLICT -> "Conflitto di firma o versione con l'app installata."
-  PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "L'APK non e' compatibile con questo dispositivo."
+  PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "L'APK non è compatibile con questo dispositivo."
   PackageInstaller.STATUS_FAILURE_INVALID -> "Android considera l'APK non valido o non installabile."
   PackageInstaller.STATUS_FAILURE_STORAGE -> "Spazio insufficiente per completare l'installazione."
   else -> systemMessage.ifBlank { "Installazione non riuscita." }

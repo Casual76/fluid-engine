@@ -80,8 +80,8 @@ class AiToolClient(private val context: Context) : BridgeCalls {
   override suspend fun run(authority: String, name: String, args: JsonObject, confirmed: Boolean, requestId: String, language: String): RemoteResult = withContext(Dispatchers.IO) {
     when (val raw = callRaw(authority, BridgeProtocol.METHOD_RUN, request(authority, BridgeProtocol.runRequest(name, args, confirmed, requestId, language)))) {
       is CallResult.Ok -> BridgeProtocol.resultOf(BridgeProtocol.parse(raw.bundle.getString(BridgeProtocol.KEY_JSON))) ?: RemoteResult.Error("risposta illeggibile dall'app")
-      is CallResult.Denied -> RemoteResult.Error("l'app rifiuta la chiamata (firma diversa: e' una build di sviluppo?)")
-      is CallResult.Missing -> RemoteResult.Error("l'app non espone piu' i tool (disinstallata o da aggiornare)")
+      is CallResult.Denied -> RemoteResult.Error("l'app rifiuta la chiamata (firma diversa: è una build di sviluppo?)")
+      is CallResult.Missing -> RemoteResult.Error("l'app non espone più i tool (disinstallata o da aggiornare)")
       is CallResult.Failed -> RemoteResult.Error("l'app non risponde: aprila e riprova (${raw.message})")
     }
   }
@@ -90,7 +90,7 @@ class AiToolClient(private val context: Context) : BridgeCalls {
     when (val raw = callRaw(authority, BridgeProtocol.METHOD_STATUS, request(authority, BridgeProtocol.statusRequest(jobId)))) {
       is CallResult.Ok -> BridgeProtocol.resultOf(BridgeProtocol.parse(raw.bundle.getString(BridgeProtocol.KEY_JSON))) ?: RemoteResult.Error("stato illeggibile")
       is CallResult.Denied -> RemoteResult.Error("permesso negato")
-      is CallResult.Missing -> RemoteResult.Error("l'app non risponde piu'")
+      is CallResult.Missing -> RemoteResult.Error("l'app non risponde più")
       is CallResult.Failed -> RemoteResult.Error("l'app non risponde: ${raw.message}")
     }
   }

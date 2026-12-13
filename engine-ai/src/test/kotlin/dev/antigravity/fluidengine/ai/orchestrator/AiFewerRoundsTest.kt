@@ -228,7 +228,7 @@ class AiFewerRoundsTest {
     assertEquals("la stessa lettura parte una volta, una diversa riparte", 2, read.runs.get())
     val results = provider.streamed.last().messages.filterIsInstance<Message.ToolResult>().map { it.content }
     assertEquals("nota_leggi \"spesa\": giro 1", results[0])
-    assertEquals("[lettura gia' fatta in questa domanda, con gli stessi argomenti: e' lo stesso risultato di prima]\nnota_leggi \"spesa\": giro 1", results[1])
+    assertEquals("[lettura già fatta in questa domanda, con gli stessi argomenti: è lo stesso risultato di prima]\nnota_leggi \"spesa\": giro 1", results[1])
     assertEquals("nota_leggi \"lavoro\": giro 2", results[2])
   }
 

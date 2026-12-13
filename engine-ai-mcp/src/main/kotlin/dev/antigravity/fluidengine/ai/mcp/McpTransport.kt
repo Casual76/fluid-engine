@@ -188,11 +188,11 @@ class McpHttpTransport(
      */
     internal suspend fun deliver(payload: String, eventId: String?, onMessage: suspend (McpIncoming) -> Boolean): Boolean {
       if (payload.isBlank()) return false
-      val element = runCatching { Json.parseToJsonElement(payload) }.getOrElse { throw McpError.Protocol("non e' JSON") }
+      val element = runCatching { Json.parseToJsonElement(payload) }.getOrElse { throw McpError.Protocol("non è JSON") }
       val messages = when (element) {
         is JsonObject -> listOf(element)
         is JsonArray -> element.filterIsInstance<JsonObject>()
-        else -> throw McpError.Protocol("non e' un messaggio JSON-RPC")
+        else -> throw McpError.Protocol("non è un messaggio JSON-RPC")
       }
       var done = false
       for (message in messages) if (onMessage(McpIncoming(message, eventId))) done = true

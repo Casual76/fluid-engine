@@ -57,9 +57,9 @@ class FluidScrollEdgeTest {
 
   @Test
   fun theStripReachesBeyondTheControlsAsFarAsItsProfile() {
-    // Il bordo morbido sotto tasti da 44 dp: 1,4 H = 61,6 dp oltre il bordo dei tasti (il velo dolce finisce a 1,35 H,
-    // la dissolvenza a 1,4), a
-    // qualunque risoluzione della cattura (la metà sposta la dissolvenza, non la portata).
+    // Il bordo morbido sotto tasti da 46 dp (ControlHeight): 1,4 H = 64,4 dp oltre il bordo dei tasti (il velo dolce
+    // finisce a 1,35 H, la dissolvenza a 1,4), a qualunque risoluzione della cattura (la metà sposta la dissolvenza,
+    // non la portata).
     assertEquals(
       GlassScrollEdgeProfile.Soft.reach,
       GlassScrollEdgeProfile.Soft.atResolution(GlassScrollEdgeCaptureScale).reach,

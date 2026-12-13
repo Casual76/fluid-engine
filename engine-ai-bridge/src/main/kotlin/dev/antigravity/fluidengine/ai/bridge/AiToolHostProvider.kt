@@ -195,7 +195,7 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
     val requestId = suppliedId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
     if (tool.needsConfirmation && !confirmed) return BridgeProtocol.errorResponse("conferma richiesta: il chiamante deve chiedere all'utente prima di eseguire $name")
     val state = ready()
-    if (!state.ready) return BridgeProtocol.errorResponse(state.reason ?: "${appLabel()} non e' pronta: apri l'app e riprova")
+    if (!state.ready) return BridgeProtocol.errorResponse(state.reason ?: "${appLabel()} non è pronta: apri l'app e riprova")
     val call = RemoteCall(callingPackage, language, confirmed, requestId)
     if (tool.longRunning) {
       val jobId = jobs.start { execute(tool, args, call) }
@@ -219,7 +219,7 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
 
   private fun status(request: JsonObject?): JsonObject {
     val jobId = (request?.get("jobId") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return BridgeProtocol.errorResponse("manca jobId")
-    val job = jobs[jobId] ?: return BridgeProtocol.statusResponse(BridgeProtocol.STATE_UNKNOWN, "lavoro sconosciuto (l'app e' stata riavviata?)", null, null, false, emptyList())
+    val job = jobs[jobId] ?: return BridgeProtocol.statusResponse(BridgeProtocol.STATE_UNKNOWN, "lavoro sconosciuto (l'app è stata riavviata?)", null, null, false, emptyList())
     val output = job.output
     return when {
       job.failure != null -> BridgeProtocol.statusResponse(BridgeProtocol.STATE_FAILED, job.failure, null, null, false, emptyList())

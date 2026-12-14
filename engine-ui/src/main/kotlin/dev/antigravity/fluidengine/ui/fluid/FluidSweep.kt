@@ -1,14 +1,15 @@
 /*
- * FluidSweep — Onda rifrattiva e atmosferica AGSL nata dal tasto premuto con lean organico (F8.146b · Ondata C · P9).
+ * FluidSweep — Onda rifrattiva e atmosferica AGSL nata dal tasto premuto con lean traslazionale opzionale (F8.146b · Ondata C · P9; R38 · FY-60 / D2).
  *
  * Implementazione originale nativa in Jetpack Compose + AGSL (`FluidSweepShader.kt`) + ripiego Canvas diffuso.
  * Ispirazione concettuale: onde di distorsione e luce su vetro liquido per momenti speciali dell'interfaccia (vedi
  * `LICENSES/LiquidGlassWeb-F8146.md`); nessun codice web copiato.
  *
- * Progetto F8.146b:
+ * Progetto F8.146b (aggiornato R38 · FY-60 / D2):
  *  - Partenza fisica dal tasto premuto (`FluidSweepOrigin.FromButton` + `Modifier.fluidSweepOrigin(...)` +
- *    `controller.triggerFromButton(...)`): il tasto emette un impulso luminoso morbido + lieve micro-affondo e la
- *    pagina intera risponde con un lean radiale organico calibrato sul punto premuto;
+ *    `controller.triggerFromButton(...)`): il tasto emette un impulso luminoso morbido + lieve micro-affondo;
+ *    l'eventuale inclinazione della pagina (`enablePageLean`) è spenta di serie e, se accesa esplicitamente
+ *    dall'app, applica solo traslazione (fino a `MaxLeanShiftDp`) e mai scala (regola del vetro);
  *  - Banda gaussiana asimmetrica AMPISSIMA e vellutata (~32–40% della diagonale, zero linee rigide o creste a lama)
  *    con rifrazione ottica liquida reale e dispersione prismatica morbida;
  *  - A riposo (`FluidSweepPhase.Idle`) il costo è zero: nessun `RenderEffect`, nessun overlay, nessuna intercettazione
@@ -412,8 +413,8 @@ object FluidSweepDefaults {
   /** Durata della dissolvenza statica con «Riduci movimento» attivo (ms). */
   const val ReducedMotionDurationMs: Int = 280
 
-  /** Scala minima della pagina durante il lean verso il tasto premuto / origine (riduzione ~2,4%). */
-  const val MinLeanScale: Float = 0.976f
+  /** Scala della pagina durante il lean: sempre `1f` (R38 · FY-60 / D2: solo traslazione, mai scala su un antenato del vetro). */
+  const val MinLeanScale: Float = 1f
 
   /** Traslazione massima del lean verso l'origine (dp). */
   const val MaxLeanShiftDp: Float = 9f
@@ -632,8 +633,11 @@ internal object FluidSweepMath {
   }
 
   /**
-   * Calcola il lean organico della pagina: leggera compressione e respiro radiale verso il tasto premuto
-   * (o il bordo d'origine) durante anticipazione/hold, poi rilascio elastico morbido al passaggio dell'onda.
+   * Calcola lo spostamento del lean opzionale della pagina verso il tasto premuto (o il bordo d'origine) durante
+   * anticipazione/hold, poi rilascio elastico morbido al passaggio dell'onda.
+   *
+   * Regola del vetro (R38 · FY-60 / D2, `regole.md`): applica **solo traslazione** (fino a [maxShiftPx]) e **zero
+   * scala** (`scale = 1f`), così nessun nodo di vetro nel sottoalbero viene mai scalato da un antenato.
    *
    * Con [reducedMotion] o in [FluidSweepPhase.Idle] restituisce sempre [FluidSweepPageTransform.Identity].
    */
@@ -663,9 +667,6 @@ internal object FluidSweepMath {
       }
       FluidSweepPhase.Settling -> 0f
     }
-
-    val scaleDelta = (1f - FluidSweepDefaults.MinLeanScale) * leanStrength
-    val scale = (1f - scaleDelta).coerceIn(0.968f, 1.005f)
 
     var dirX = 0f
     var dirY = 0f
@@ -699,7 +700,7 @@ internal object FluidSweepMath {
 
     val shift = maxShiftPx.coerceAtLeast(0f) * leanStrength
     return FluidSweepPageTransform(
-      scale = scale,
+      scale = 1f,
       translationX = dirX * shift,
       translationY = dirY * shift,
       pivotFractionX = pivotX,
@@ -1254,6 +1255,10 @@ fun Modifier.fluidSweepOrigin(
  *
  *  - Fornisce [LocalFluidSweepController] al sottoalbero così qualsiasi tasto con [Modifier.fluidSweepOrigin]
  *    e qualsiasi [FluidFullScreenConfirmation] nascano automaticamente dal punto esatto premuto dall'utente;
+ *  - **Inclinazione della pagina ([enablePageLean], R38 · FY-60 / D2):** spenta di serie (`enablePageLean = false`).
+ *    Se l'app la attiva esplicitamente (`enablePageLean = true`), applica **solo lo spostamento** (traslazione fino a
+ *    [FluidSweepDefaults.MaxLeanShiftDp]) e **zero scala** (`scaleX = 1f, scaleY = 1f`), così nessun nodo di vetro nel
+ *    sottoalbero viene mai scalato da un antenato;
  *  - Su **Android 13+ (API 33+)** con GPU e shader accettato dalla sonda (`FluidSweepShaderBridge.isUsable`)
  *    applica direttamente lo shader AGSL `FluidSweepWaveShaderString` come singolo `RenderEffect` sul contenuto:
  *    impulso sulla capsula del tasto premuto, rifrazione ottica ampia e vellutata (~35% diagonale), dispersione
@@ -1267,7 +1272,7 @@ fun Modifier.fluidSweepOrigin(
 fun FluidSweepHost(
   controller: FluidSweepController,
   modifier: Modifier = Modifier,
-  enablePageLean: Boolean = true,
+  enablePageLean: Boolean = false,
   refractionDp: Dp = FluidSweepDefaults.RefractionDp.dp,
   dispersionDp: Dp = FluidSweepDefaults.DispersionDp.dp,
   hostBackground: Color = MaterialTheme.colorScheme.background,
@@ -1320,6 +1325,9 @@ fun FluidSweepHost(
               return@graphicsLayer
             }
             val reduced = controller.activeReducedMotion || policy.reducedMotion
+            // Regola del vetro (R38 · FY-60 / D2): mai scalare un antenato di nodi di vetro.
+            scaleX = 1f
+            scaleY = 1f
             if (enablePageLean) {
               val transform = FluidSweepMath.pageTransform(
                 origin = controller.origin,
@@ -1331,13 +1339,9 @@ fun FluidSweepHost(
                 reducedMotion = reduced,
               )
               transformOrigin = TransformOrigin(transform.pivotFractionX, transform.pivotFractionY)
-              scaleX = transform.scale
-              scaleY = transform.scale
               translationX = transform.translationX
               translationY = transform.translationY
             } else {
-              scaleX = 1f
-              scaleY = 1f
               translationX = 0f
               translationY = 0f
             }

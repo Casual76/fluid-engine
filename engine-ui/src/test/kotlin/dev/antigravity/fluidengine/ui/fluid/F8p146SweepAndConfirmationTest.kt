@@ -158,10 +158,12 @@ class F8p146SweepAndConfirmationTest {
     )
 
     // Top tira verso l'alto (translationY < 0), Bottom e FromButton in basso tirano verso il basso (translationY > 0).
+    // R38 · FY-60 / D2: solo spostamento, mai scala (`scale == 1f`, `MinLeanScale == 1f`) su antenati del vetro.
     val topHold = FluidSweepMath.pageTransform(FluidSweepOrigin.Top, FluidSweepPhase.Holding, 0f, 1f, maxShift, false, false)
     val bottomHold = FluidSweepMath.pageTransform(FluidSweepOrigin.Bottom, FluidSweepPhase.Holding, 0f, 1f, maxShift, false, false)
     val btnHold = FluidSweepMath.pageTransform(FluidSweepOrigin.DefaultBottomButton, FluidSweepPhase.Holding, 0f, 1f, maxShift, false, false)
-    assertEquals(FluidSweepDefaults.MinLeanScale, topHold.scale, 0.002f)
+    assertEquals(1f, FluidSweepDefaults.MinLeanScale, 0f)
+    assertEquals(1f, topHold.scale, 0f)
     assertTrue("Top translationY negativa: ${topHold.translationY}", topHold.translationY < -maxShift * 0.8f)
     assertTrue("Bottom translationY positiva: ${bottomHold.translationY}", bottomHold.translationY > maxShift * 0.8f)
     assertTrue("FromButton pivot calibrato sul tasto in basso: ${btnHold.pivotFractionY}", btnHold.pivotFractionY > 0.82f)
@@ -173,7 +175,7 @@ class F8p146SweepAndConfirmationTest {
     assertTrue(startLtr.translationX < 0f)
     assertTrue(startRtl.translationX > 0f)
 
-    // Durante la corsa lo scale resta sempre morbido e alla fine ritorna esattamente a 1f.
+    // Durante la corsa lo scale resta sempre esattamente 1f (mai scalare un nodo di vetro da un antenato).
     for (i in 0..100) {
       val tr = FluidSweepMath.pageTransform(
         FluidSweepOrigin.DefaultBottomButton,
@@ -184,7 +186,7 @@ class F8p146SweepAndConfirmationTest {
         false,
         false,
       )
-      assertTrue("scala controllata a $i%: ${tr.scale}", tr.scale in 0.968f..1.005f)
+      assertEquals("nessuna scala a $i%: ${tr.scale}", 1f, tr.scale, 0f)
     }
     val endTr = FluidSweepMath.pageTransform(FluidSweepOrigin.DefaultBottomButton, FluidSweepPhase.Sweeping, 1f, 0f, maxShift, false, false)
     assertEquals(1f, endTr.scale, 1e-4f)

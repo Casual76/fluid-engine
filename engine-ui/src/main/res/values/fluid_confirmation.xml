@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- FY-62 · TalkBack action label on the full-screen dismiss backdrop of FluidFullScreenConfirmation. -->
+  <string name="fluid_confirmation_dismiss">Dismiss</string>
+</resources>

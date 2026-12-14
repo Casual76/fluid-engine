@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- FY-62 · Etichetta TalkBack sullo strato cliccabile a tutto schermo di FluidFullScreenConfirmation. -->
+  <string name="fluid_confirmation_dismiss">Chiudi</string>
+</resources>

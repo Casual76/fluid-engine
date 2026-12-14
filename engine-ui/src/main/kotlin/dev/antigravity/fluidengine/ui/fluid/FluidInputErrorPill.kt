@@ -250,6 +250,7 @@ object FluidInputErrorPillDefaults {
   val HorizontalPadding: Dp = 14.dp
   val VerticalPadding: Dp = 7.dp
   const val MinContrastRatio: Float = 4.5f
+  internal val MaxCornerRadius: Dp = 20.dp
   internal val StageBleedMin: Dp = 20.dp
 }
 
@@ -356,6 +357,7 @@ private class ErrorPillShapeCache {
   private var lastBleed = Float.NaN
   private var lastScale = Float.NaN
   private var lastMaterialize = Float.NaN
+  private var lastMaxCornerRadius = Float.NaN
   private var lastShape: PhysicsPlaneShape? = null
 
   fun shape(
@@ -364,6 +366,7 @@ private class ErrorPillShapeCache {
     bleedPx: Float,
     scale: Float,
     materialize: Float,
+    maxCornerRadiusPx: Float = Float.POSITIVE_INFINITY,
   ): PhysicsPlaneShape {
     val cached = lastShape
     val clampedMat = materialize.coerceIn(0f, 1f)
@@ -373,7 +376,8 @@ private class ErrorPillShapeCache {
       lastH == heightPx &&
       lastBleed == bleedPx &&
       lastScale == safeScale &&
-      lastMaterialize == clampedMat
+      lastMaterialize == clampedMat &&
+      lastMaxCornerRadius == maxCornerRadiusPx
     ) {
       return cached
     }
@@ -382,7 +386,7 @@ private class ErrorPillShapeCache {
     val halfW = (widthPx * 0.5f * safeScale).coerceAtLeast(1f)
     val halfH = (heightPx * 0.5f * safeScale).coerceAtLeast(1f)
     val rect = Rect(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
-    val radius = minOf(halfW, halfH)
+    val radius = minOf(halfW, halfH, (maxCornerRadiusPx * safeScale).coerceAtLeast(1f))
     val resting = clampedMat >= 0.999f && kotlin.math.abs(safeScale - 1f) <= 0.001f
     val built = PhysicsPlaneShape(
       slabs = listOf(
@@ -406,6 +410,7 @@ private class ErrorPillShapeCache {
     lastBleed = bleedPx
     lastScale = safeScale
     lastMaterialize = clampedMat
+    lastMaxCornerRadius = maxCornerRadiusPx
     lastShape = built
     return built
   }
@@ -422,6 +427,9 @@ private class ErrorPillShapeCache {
  * Entra morbidamente dal basso (`+20 dp`, scala `0.90 → 1.0`, sfocatura testo `4 dp → 0` su API 31+) e, quando
  * l'errore rientra (o scade [hideAfterMillis]), esce verso l'alto in sfocatura e dissolvenza (`300 ms`). Con
  * «Riduci movimento» usa una dissolvenza secca (`150 ms`) senza spostamento, scala né sfocatura.
+ *
+ * Il testo va a capo liberamente senza taglio rigido a 2 righe né ellissi (R38 · FY-64): resta una pillola compatta
+ * su una riga per i messaggi brevi al 100% e mostra l'istruzione intera anche in lingue lunghe e al 200% su 360 dp.
  *
  * Per chi usa il comportamento classico di `FluidTextField(supportingText = ..., isError = true)`, il testo di
  * supporto in linea resta invariato al 100%; questa pillola si usa direttamente accanto al campo oppure tramite
@@ -527,10 +535,11 @@ fun FluidInputErrorPill(
     max(FluidInputErrorPillDefaults.StageBleedMin.value, shadowReachDp + 6f).dp
   }
   val bleedPx = with(density) { bleedDp.toPx() }
+  val maxCornerRadiusPx = with(density) { FluidInputErrorPillDefaults.MaxCornerRadius.toPx() }
   val shapeCache = remember { ErrorPillShapeCache() }
   val measuredSize = remember { floatArrayOf(120f, 32f) }
-  val initialShape = remember(bleedPx) {
-    shapeCache.shape(120f, 32f, bleedPx, scale = 1f, materialize = 1f)
+  val initialShape = remember(bleedPx, maxCornerRadiusPx) {
+    shapeCache.shape(120f, 32f, bleedPx, scale = 1f, materialize = 1f, maxCornerRadiusPx = maxCornerRadiusPx)
   }
   val physicsState = rememberFluidPhysicsState(initialShape.form())
   physicsState.driveByFrame(
@@ -541,6 +550,7 @@ fun FluidInputErrorPill(
         bleedPx = bleedPx,
         scale = if (reduced) 1f else scale.value,
         materialize = alpha.value,
+        maxCornerRadiusPx = maxCornerRadiusPx,
       )
     },
     progress = { 1f },
@@ -610,8 +620,9 @@ fun FluidInputErrorPill(
             letterSpacing = 0.02.em,
           ),
           color = colors.content,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
+          softWrap = true,
+          maxLines = Int.MAX_VALUE,
+          overflow = TextOverflow.Clip,
         )
       }
     },

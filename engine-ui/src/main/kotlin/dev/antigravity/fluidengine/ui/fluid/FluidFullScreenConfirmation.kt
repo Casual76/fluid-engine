@@ -20,6 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,19 +77,23 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsTier
@@ -556,8 +561,15 @@ fun rememberFluidConfirmationState(): FluidConfirmationState = remember { FluidC
  *
  * Va collocata come ultimo figlio di un `Box(Modifier.fillMaxSize())` sopra la pagina (come [FluidCelebration]).
  * Se vive dentro un [FluidSweepHost] (o riceve [sweepController]), rileva automaticamente l'ultimo tasto premuto
- * con [Modifier.fluidSweepOrigin], lancia l'onda AGSL reale direttamente sulla pagina sottostante e sincronizza il
- * lean radiale organico.
+ * con [Modifier.fluidSweepOrigin] e lancia l'onda AGSL reale direttamente sulla pagina sottostante.
+ * L'inclinazione della pagina (`enablePageLean`) di [FluidSweepHost] è spenta di serie; quando attivata
+ * esplicitamente dall'app applica solo uno spostamento fino a [FluidSweepDefaults.MaxLeanShiftDp] con zero scala
+ * (nel rispetto della regola del vetro).
+ *
+ * Con [dismissOnTap] attivo, uno strato fratello dedicato a tutto schermo (posizionato dietro la colonna dei contenuti,
+ * così non inghiotte `iconContent`, `verticalScroll` né annida il pulsante azione) espone `onClickLabel`, descrizione e
+ * azione `Dismiss` localizzate dalle risorse del componente («Chiudi» / «Dismiss») così TalkBack non annuncia
+ * mai un nodo cliccabile anonimo.
  */
 @Composable
 fun FluidFullScreenConfirmation(
@@ -719,6 +731,7 @@ fun FluidFullScreenConfirmation(
     atmosphereBackdrop
   }
 
+  val dismissLabel = stringResource(R.string.fluid_confirmation_dismiss)
   CompositionLocalProvider(LocalContentColor provides colors.title) {
     val tapInteraction = remember { MutableInteractionSource() }
     Box(
@@ -727,11 +740,11 @@ fun FluidFullScreenConfirmation(
         .testTag(FluidConfirmationTestTags.Overlay)
         .then(
           if (dismissOnTap) {
-            Modifier.clickable(
-              interactionSource = tapInteraction,
-              indication = null,
-              onClick = { currentOnDismiss() },
-            )
+            // Intercetta i tap semplici non consumati dal pulsante azione o dallo scorrimento della Column,
+            // senza aggiungere alcuna semantica cliccabile al genitore (che resta separata sullo strato fratello).
+            Modifier.pointerInput(Unit) {
+              detectTapGestures(onTap = { currentOnDismiss() })
+            }
           } else {
             Modifier
           },
@@ -757,6 +770,29 @@ fun FluidFullScreenConfirmation(
             )
           },
       )
+
+      // Strato fratello dedicato alla chiusura al tocco (`dismissOnTap`), dietro Strato 2:
+      // resta autonomo nell'albero semantico unificato (non inghiotte iconContent né verticalScroll
+      // e non crea annidamenti cliccabile-dentro-cliccabile con FluidConfirmationActionButton).
+      if (dismissOnTap) {
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .clickable(
+              interactionSource = tapInteraction,
+              indication = null,
+              onClickLabel = dismissLabel,
+              onClick = { currentOnDismiss() },
+            )
+            .semantics {
+              this.contentDescription = dismissLabel
+              dismiss(label = dismissLabel) {
+                currentOnDismiss()
+                true
+              }
+            },
+        )
+      }
 
       // Strato 2: Medaglione in VERO vetro liquido `GlassBody8`, icona/spunta progressiva e tipografia a fuoco.
       Column(

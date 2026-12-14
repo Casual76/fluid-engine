@@ -30,6 +30,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -76,7 +78,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonLook
@@ -210,6 +211,7 @@ internal data class FluidDropletActionMetrics(
   val iconBox: Dp,
   val mergedEndPadding: Dp,
   val nominalBlend: Dp,
+  val verticalPadding: Dp = 10.dp,
 ) {
   companion object {
     fun of(size: FluidGlassSize): FluidDropletActionMetrics = when (size) {
@@ -222,6 +224,7 @@ internal data class FluidDropletActionMetrics(
         iconBox = 20.dp,
         mergedEndPadding = 12.dp,
         nominalBlend = 16.dp,
+        verticalPadding = 8.dp,
       )
       FluidGlassSize.Regular -> FluidDropletActionMetrics(
         height = 48.dp,
@@ -232,6 +235,7 @@ internal data class FluidDropletActionMetrics(
         iconBox = 22.dp,
         mergedEndPadding = 14.dp,
         nominalBlend = 18.dp,
+        verticalPadding = 10.dp,
       )
       FluidGlassSize.Large -> FluidDropletActionMetrics(
         height = 54.dp,
@@ -242,6 +246,7 @@ internal data class FluidDropletActionMetrics(
         iconBox = 24.dp,
         mergedEndPadding = 16.dp,
         nominalBlend = 20.dp,
+        verticalPadding = 12.dp,
       )
     }
   }
@@ -340,6 +345,7 @@ internal data class FluidDropletActionGeometry(
   val swellPx: Float,
   val contentScale: Float,
   val isResting: Boolean,
+  val bodyCornerRadius: Float = bodyRect.minDimension / 2f,
 ) {
   /** Riquadro unione effettivo di corpo e goccia (incluso il respiro). */
   val unionBounds: Rect
@@ -359,7 +365,7 @@ internal data class FluidDropletActionGeometry(
     motion: Float,
   ): PhysicsPlaneShape {
     val shiftedBody = bodyRect.translate(offsetX, offsetY)
-    val bodyRadius = shiftedBody.minDimension / 2f
+    val bodyRadius = min(shiftedBody.minDimension / 2f, bodyCornerRadius)
     val bodySlab = FluidForm.Slab(
       frame = shiftedBody,
       cornerRadii = FluidCornerRadii.all(bodyRadius),
@@ -394,6 +400,10 @@ internal data class FluidDropletActionGeometry(
 
 /**
  * Calcola la geometria di corpo, goccia, etichetta e icona in pixel locali. Pura e identica fra Compose e banco AGSL.
+ *
+ * Quando l'etichetta va a capo (es. al 200% su 360 dp, R38 · FY-61), [bodyHeightPx] supera `metrics.height`: il corpo
+ * cresce in altezza con raggio d'angolo limitato alla mezza altezza nominale (così il testo su più righe non tocca gli
+ * archi laterali) e la goccia circolare resta del diametro nominale centrata verticalmente.
  */
 internal fun fluidDropletActionGeometry(
   labelWidthPx: Float,
@@ -404,17 +414,19 @@ internal fun fluidDropletActionGeometry(
   swell: Float = 0f,
   pressGrowth: Float = 0f,
   rtl: Boolean = false,
+  bodyHeightPx: Float = metrics.height.value * density,
 ): FluidDropletActionGeometry {
   val safeLabel = if (labelWidthPx.isFinite()) labelWidthPx.coerceAtLeast(0f) else 0f
-  val h = metrics.height.value * density
+  val dropD = metrics.height.value * density
+  val h = if (bodyHeightPx.isFinite()) max(dropD, bodyHeightPx) else dropD
   val startPad = metrics.startPadding.value * density
   val apartGap = metrics.apartGap.value * density
   val labelToIconGap = metrics.labelToIconGap.value * density
   val iconBox = metrics.iconBox.value * density
   val mergedEndPad = metrics.mergedEndPadding.value * density
 
-  val bodyApartWidth = max(h, startPad + safeLabel + startPad)
-  val mergedWidth = max(h, startPad + safeLabel + labelToIconGap + iconBox + mergedEndPad)
+  val bodyApartWidth = max(dropD, startPad + safeLabel + startPad)
+  val mergedWidth = max(dropD, startPad + safeLabel + labelToIconGap + iconBox + mergedEndPad)
 
   val safeMerge = if (merge.isFinite()) merge.coerceIn(-0.18f, 1.15f) else 0f
   val clampedMerge = safeMerge.coerceIn(0f, 1f)
@@ -422,21 +434,24 @@ internal fun fluidDropletActionGeometry(
   val bodyWidth = lerp(bodyApartWidth, mergedWidth, bodyLerp)
 
   val dropletLeftApart = bodyApartWidth + apartGap
-  val dropletLeftMerged = mergedWidth - h
+  val dropletLeftMerged = mergedWidth - dropD
   val dropletLeft = dropletLeftApart + (dropletLeftMerged - dropletLeftApart) * safeMerge
-  val dropletRight = dropletLeft + h
+  val dropletRight = dropletLeft + dropD
+  val dropletTop = (h - dropD) * 0.5f
+  val dropletBottom = dropletTop + dropD
 
-  val outerWidth = max(bodyWidth, dropletRight).coerceAtLeast(h)
+  val outerWidth = max(bodyWidth, dropletRight).coerceAtLeast(dropD)
   val singleMergedSlab = clampedMerge >= FluidDropletActionProfile.RestMergedThreshold && !splitting
   val neck = fluidDropletActionNeck(safeMerge, splitting)
 
   val safeSwell = if (swell.isFinite()) swell.coerceIn(0f, 1.5f) else 0f
   val safePress = if (pressGrowth.isFinite()) pressGrowth.coerceIn(0f, 1.5f) else 0f
-  val swellPx = h * (safeSwell * FluidDropletActionProfile.SuccessBreathFraction +
+  val swellPx = dropD * (safeSwell * FluidDropletActionProfile.SuccessBreathFraction +
     safePress * FluidDropletActionProfile.PressGrowthFraction)
 
   val rawBody = Rect(0f, 0f, bodyWidth, h).inflate(swellPx)
-  val rawDrop = Rect(dropletLeft, 0f, dropletRight, h).inflate(swellPx)
+  val rawDrop = Rect(dropletLeft, dropletTop, dropletRight, dropletBottom).inflate(swellPx)
+  val bodyCornerRadius = min(rawBody.minDimension * 0.5f, dropD * 0.5f + swellPx)
 
   fun mirror(rect: Rect): Rect = if (!rtl) rect else Rect(
     left = outerWidth - rect.right,
@@ -445,7 +460,7 @@ internal fun fluidDropletActionGeometry(
     bottom = rect.bottom,
   )
 
-  val iconCenterApart = dropletLeftApart + h / 2f
+  val iconCenterApart = dropletLeftApart + dropD / 2f
   val iconCenterMerged = mergedWidth - mergedEndPad - iconBox / 2f
   val iconCenterLtr = iconCenterApart + (iconCenterMerged - iconCenterApart) * safeMerge
   val iconCenterX = if (rtl) outerWidth - iconCenterLtr else iconCenterLtr
@@ -469,6 +484,7 @@ internal fun fluidDropletActionGeometry(
     swellPx = swellPx,
     contentScale = contentScale,
     isResting = isResting,
+    bodyCornerRadius = bodyCornerRadius,
   )
 }
 
@@ -562,6 +578,9 @@ internal fun fluidDropletActionSemanticsSpoken(
  *   [resetAfterMillis] o al cambio di [resetKey] la goccia si risepara fluidamente tornando a riposo.
  * - **Errore (`Failed`):** la goccia si risepara con molla elastica morbida e l'etichetta mostra [errorLabel] fino al
  *   nuovo tocco, con aptica coerente e pieno supporto TalkBack (`LiveRegionMode`, `stateDescription`) e `reducedMotion`.
+ * - **Scala testo fino al 200% (R38 · FY-61):** su una riga mantiene la capsula classica da `40 / 48 / 54 dp`; quando
+ *   la larghezza disponibile è stretta (es. 360 dp al 200%) l'etichetta va a capo in modo pulito senza ellissi e la
+ *   capsula cresce in altezza mantenendo la goccia centrata verticalmente (LTR e RTL).
  *
  * Lo stato resta dell'app ([state]): la rotazione non azzera il flusso e il componente si integra con
  * [rememberFluidActionRunner] o con qualunque `ViewModel`.
@@ -674,6 +693,7 @@ private object DropletContentSlot
 private class DropletShapeCache {
   private var lastOuterW = Float.NaN
   private var lastHeight = Float.NaN
+  private var lastBodyH = Float.NaN
   private var lastBleed = Float.NaN
   private var lastMerge = Float.NaN
   private var lastSplitting = false
@@ -687,6 +707,7 @@ private class DropletShapeCache {
 
   fun shape(
     labelWidthPx: Float,
+    bodyHeightPx: Float,
     metrics: FluidDropletActionMetrics,
     density: Float,
     bleedPx: Float,
@@ -711,10 +732,12 @@ private class DropletShapeCache {
       swell = effectiveSwell,
       pressGrowth = effectivePress,
       rtl = rtl,
+      bodyHeightPx = bodyHeightPx,
     )
     if (cached != null &&
       lastOuterW == geometry.outerWidth &&
       lastHeight == geometry.height &&
+      lastBodyH == bodyHeightPx &&
       lastBleed == bleedPx &&
       lastMerge == merge &&
       lastSplitting == splitting &&
@@ -748,6 +771,7 @@ private class DropletShapeCache {
     )
     lastOuterW = geometry.outerWidth
     lastHeight = geometry.height
+    lastBodyH = bodyHeightPx
     lastBleed = bleedPx
     lastMerge = merge
     lastSplitting = splitting
@@ -763,6 +787,180 @@ private class DropletShapeCache {
 
   private fun sameFloat(a: Float, b: Float): Boolean =
     (a.isNaN() && b.isNaN()) || a == b
+}
+
+private const val DropletBoundsSettled = 0
+private const val DropletBoundsPending = 1
+private const val DropletBoundsRunning = 2
+
+/**
+ * Cache di misura e transizione fluida `(labelWidthPx, bodyHeightPx)` per [FluidDropletActionButton]:
+ *  - quando l'etichetta sta su una riga mantiene identica larghezza e altezza nominale;
+ *  - su schermi stretti o al 200% (`FY-61`) misura l'a capo pulito entro lo spazio reale del corpo e fa crescere
+ *    l'altezza della capsula senza salti al fotogramma zero né allocazioni a riposo.
+ */
+@Stable
+private class DropletLabelBoundsState(
+  initialWidthPx: Float,
+  initialHeightPx: Float,
+) {
+  private var initialized = false
+  private var cachedText: String? = null
+  private var cachedStyle: TextStyle? = null
+  private var cachedMaxWidthPx: Int = -1
+  private var cachedMinBodyH: Float = Float.NaN
+  private var cachedVertPad: Float = Float.NaN
+  private var cachedFontScale: Float = Float.NaN
+  private var cachedDensity: Float = Float.NaN
+  private var cachedLayoutDirection: LayoutDirection? = null
+  private var cachedMeasurer: TextMeasurer? = null
+  private var cachedWidthPx: Float = initialWidthPx
+  private var cachedBodyHeightPx: Float = initialHeightPx
+  private val layerWidths = HashMap<String, Int>()
+
+  var fromW: Float = initialWidthPx
+  var toW: Float = initialWidthPx
+  var fromH: Float = initialHeightPx
+  var toH: Float = initialHeightPx
+  var animStage: Int = DropletBoundsSettled
+  var liveBodySlotWidthPx: Int = Int.MAX_VALUE
+  var activeMaxBudgetPx: Int = Int.MAX_VALUE
+  var lastGeoLabelW: Float = initialWidthPx
+  var lastGeoBodyH: Float = initialHeightPx
+
+  val needsAnimation: Boolean get() = animStage == DropletBoundsPending
+
+  fun markLabelChanged(progress: Float, reducedMotion: Boolean) {
+    val curW = currentWidth(progress, reducedMotion)
+    val curH = currentHeight(progress, reducedMotion)
+    fromW = curW
+    fromH = curH
+    animStage = if (reducedMotion) DropletBoundsSettled else DropletBoundsPending
+  }
+
+  fun beginAnimation() {
+    animStage = DropletBoundsRunning
+  }
+
+  fun finishAnimation() {
+    fromW = toW
+    fromH = toH
+    animStage = DropletBoundsSettled
+  }
+
+  fun layerWidthFor(key: String, fallbackWidthPx: Int): Int {
+    val budget = activeMaxBudgetPx.coerceAtLeast(1)
+    return (layerWidths[key] ?: fallbackWidthPx).coerceIn(1, budget)
+  }
+
+  fun retainLayerWidths(activeKeys: Set<String>) {
+    layerWidths.keys.retainAll(activeKeys)
+  }
+
+  fun updateTarget(
+    text: String,
+    style: TextStyle,
+    maxWidthPx: Int,
+    measurer: TextMeasurer,
+    minBodyHeightPx: Float,
+    verticalPadPx: Float,
+    fontScale: Float,
+    density: Float,
+    layoutDirection: LayoutDirection,
+  ) {
+    val safeMax = maxWidthPx.coerceAtLeast(1)
+    val configChanged = cachedFontScale != fontScale ||
+      cachedDensity != density ||
+      cachedLayoutDirection != layoutDirection ||
+      cachedStyle != style ||
+      cachedMeasurer !== measurer
+    if (configChanged) {
+      layerWidths.clear()
+    }
+    if (configChanged ||
+      cachedText != text ||
+      cachedMaxWidthPx != safeMax ||
+      cachedMinBodyH != minBodyHeightPx ||
+      cachedVertPad != verticalPadPx
+    ) {
+      val singleLine = measurer.measure(
+        text = text,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+      )
+      val resolvedW: Float
+      val resolvedTextH: Float
+      if (singleLine.size.width <= safeMax) {
+        resolvedW = singleLine.size.width.toFloat()
+        resolvedTextH = singleLine.size.height.toFloat()
+      } else {
+        val wrapped = measurer.measure(
+          text = text,
+          style = style,
+          maxLines = Int.MAX_VALUE,
+          softWrap = true,
+          constraints = Constraints(maxWidth = safeMax),
+        )
+        var maxLineW = 0f
+        for (i in 0 until wrapped.lineCount) {
+          maxLineW = max(maxLineW, wrapped.getLineRight(i) - wrapped.getLineLeft(i))
+        }
+        val candidateW = min(safeMax, ceil(maxLineW).toInt() + 1).coerceAtLeast(1)
+        val tight = if (candidateW < safeMax && wrapped.lineCount > 0) {
+          measurer.measure(
+            text = text,
+            style = style,
+            maxLines = Int.MAX_VALUE,
+            softWrap = true,
+            constraints = Constraints(maxWidth = candidateW),
+          )
+        } else {
+          null
+        }
+        if (tight != null && tight.lineCount == wrapped.lineCount && !tight.didOverflowHeight) {
+          resolvedW = candidateW.toFloat()
+          resolvedTextH = tight.size.height.toFloat()
+        } else {
+          resolvedW = min(safeMax.toFloat(), wrapped.size.width.toFloat())
+          resolvedTextH = wrapped.size.height.toFloat()
+        }
+      }
+      cachedText = text
+      cachedStyle = style
+      cachedMaxWidthPx = safeMax
+      cachedMinBodyH = minBodyHeightPx
+      cachedVertPad = verticalPadPx
+      cachedFontScale = fontScale
+      cachedDensity = density
+      cachedLayoutDirection = layoutDirection
+      cachedMeasurer = measurer
+      cachedWidthPx = resolvedW
+      cachedBodyHeightPx = max(minBodyHeightPx, resolvedTextH + verticalPadPx * 2f)
+    }
+
+    layerWidths[text] = ceil(cachedWidthPx).toInt().coerceIn(1, safeMax)
+    toW = cachedWidthPx
+    toH = cachedBodyHeightPx
+    if (!initialized || configChanged || animStage == DropletBoundsSettled) {
+      initialized = true
+      fromW = toW
+      fromH = toH
+      if (configChanged) animStage = DropletBoundsSettled
+    }
+  }
+
+  fun currentWidth(progress: Float, reducedMotion: Boolean): Float = when {
+    reducedMotion || animStage == DropletBoundsSettled -> toW
+    animStage == DropletBoundsPending -> fromW
+    else -> lerp(fromW, toW, progress.coerceIn(0f, 1f))
+  }
+
+  fun currentHeight(progress: Float, reducedMotion: Boolean): Float = when {
+    reducedMotion || animStage == DropletBoundsSettled -> toH
+    animStage == DropletBoundsPending -> fromH
+    else -> lerp(fromH, toH, progress.coerceIn(0f, 1f))
+  }
 }
 
 @Composable
@@ -940,20 +1138,37 @@ private fun FluidDropletActionButtonCore(
   }).copy(fontWeight = FontWeight.SemiBold)
 
   val textMeasurer = rememberTextMeasurer()
-  val targetLabelWidthPx = remember(visibleLabel, labelStyle, textMeasurer) {
-    textMeasurer.measure(visibleLabel, labelStyle, maxLines = 1, softWrap = false).size.width.toFloat()
+  val minBodyHeightPx = with(density) { metrics.height.toPx() }
+  val verticalPadPx = with(density) { metrics.verticalPadding.toPx() }
+  val apartChromePx = with(density) { (metrics.startPadding * 2 + metrics.apartGap + metrics.height).toPx() }
+  val mergedChromePx = with(density) { (metrics.startPadding + metrics.labelToIconGap + metrics.iconBox + metrics.mergedEndPadding).toPx() }
+  val boundsAnim = remember { Animatable(1f) }
+  val boundsState = remember {
+    val initial = textMeasurer.measure(visibleLabel, labelStyle, maxLines = 1, softWrap = false)
+    DropletLabelBoundsState(
+      initialWidthPx = initial.size.width.toFloat(),
+      initialHeightPx = max(minBodyHeightPx, initial.size.height.toFloat() + verticalPadPx * 2f),
+    )
   }
-  val labelWidthAnim = remember { Animatable(targetLabelWidthPx) }
-  LaunchedEffect(targetLabelWidthPx, reducedMotion) {
-    if (reducedMotion) {
-      labelWidthAnim.snapTo(targetLabelWidthPx)
-    } else if (abs(labelWidthAnim.value - targetLabelWidthPx) > 0.5f) {
-      labelWidthAnim.animateTo(
-        targetLabelWidthPx,
-        FluidMotion.pixels(FluidDropletActionProfile.LabelWidthDamping, FluidDropletActionProfile.LabelWidthStiffness),
-      )
-    } else {
-      labelWidthAnim.snapTo(targetLabelWidthPx)
+  val lastComposedLabel = remember { arrayOf(visibleLabel) }
+  if (lastComposedLabel[0] != visibleLabel) {
+    lastComposedLabel[0] = visibleLabel
+    boundsState.markLabelChanged(boundsAnim.value, reducedMotion)
+  }
+  LaunchedEffect(visibleLabel, reducedMotion) {
+    if (boundsState.needsAnimation) {
+      if (reducedMotion) {
+        boundsState.finishAnimation()
+        boundsAnim.snapTo(1f)
+      } else {
+        boundsAnim.snapTo(0f)
+        boundsState.beginAnimation()
+        boundsAnim.animateTo(
+          1f,
+          FluidMotion.tuned(FluidDropletActionProfile.LabelWidthDamping, FluidDropletActionProfile.LabelWidthStiffness),
+        )
+        boundsState.finishAnimation()
+      }
     }
   }
 
@@ -1017,12 +1232,13 @@ private fun FluidDropletActionButtonCore(
   val shapeCache = remember { DropletShapeCache() }
   val initialShape = remember(density, size) {
     val g = fluidDropletActionGeometry(
-      labelWidthPx = targetLabelWidthPx,
+      labelWidthPx = boundsState.lastGeoLabelW,
       metrics = metrics,
       density = density.density,
       merge = if (targetMerged) 1f else 0f,
       splitting = false,
       rtl = rtl,
+      bodyHeightPx = boundsState.lastGeoBodyH,
     )
     g.toPlaneShape(bleedPx, bleedPx, metrics.nominalBlend.value * density.density, touch = null, motion = 0f)
   }
@@ -1031,7 +1247,8 @@ private fun FluidDropletActionButtonCore(
     frame = {
       val touchPos = press.glow
       shapeCache.shape(
-        labelWidthPx = labelWidthAnim.value,
+        labelWidthPx = boundsState.lastGeoLabelW,
+        bodyHeightPx = boundsState.lastGeoBodyH,
         metrics = metrics,
         density = density.density,
         bleedPx = bleedPx,
@@ -1079,7 +1296,7 @@ private fun FluidDropletActionButtonCore(
             bleedPx = bleedPx,
             geometry = {
               fluidDropletActionGeometry(
-                labelWidthPx = labelWidthAnim.value,
+                labelWidthPx = boundsState.lastGeoLabelW,
                 metrics = metrics,
                 density = density.density,
                 merge = mergeAnim.value,
@@ -1087,6 +1304,7 @@ private fun FluidDropletActionButtonCore(
                 swell = if (reducedMotion) 0f else breathAnim.value,
                 pressGrowth = if (interactive) press.progress.fastCoerceIn(0f, 1f) else 0f,
                 rtl = rtl,
+                bodyHeightPx = boundsState.lastGeoBodyH,
               )
             },
           )
@@ -1115,7 +1333,7 @@ private fun FluidDropletActionButtonCore(
         }
 
         // 2. Contenuto opaco sopra il vetro (etichetta con scambio rapido 250 ms + icona/spinner/spunta)
-        Box(Modifier.layoutId(DropletContentSlot)) {
+        Box(Modifier.layoutId(DropletContentSlot).clipToBounds()) {
           DropletButtonInk(look, ink, themeInk) {
             val baseInk = LocalContentColor.current
             val effectiveInk = if (phase == FluidDropletActionPhase.Failed && !look.prominent && !look.fill.isSpecified) {
@@ -1136,9 +1354,10 @@ private fun FluidDropletActionButtonCore(
                 metrics = metrics,
                 reducedMotion = reducedMotion,
                 rtl = rtl,
+                boundsState = boundsState,
                 geometry = {
                   fluidDropletActionGeometry(
-                    labelWidthPx = labelWidthAnim.value,
+                    labelWidthPx = boundsState.lastGeoLabelW,
                     metrics = metrics,
                     density = density.density,
                     merge = mergeAnim.value,
@@ -1146,6 +1365,7 @@ private fun FluidDropletActionButtonCore(
                     swell = if (reducedMotion) 0f else breathAnim.value,
                     pressGrowth = if (interactive) press.progress.fastCoerceIn(0f, 1f) else 0f,
                     rtl = rtl,
+                    bodyHeightPx = boundsState.lastGeoBodyH,
                   )
                 },
               )
@@ -1155,8 +1375,37 @@ private fun FluidDropletActionButtonCore(
       },
     ) { measurables, constraints ->
       val layoutMerge = mergeAnim.value.coerceIn(0f, 1f)
+      val targetChromePx = if (targetMerged) mergedChromePx else apartChromePx
+      val maxLabelBudgetPx = if (constraints.hasBoundedWidth) {
+        max(1, constraints.maxWidth - ceil(targetChromePx).toInt())
+      } else {
+        Int.MAX_VALUE
+      }
+      boundsState.updateTarget(
+        text = visibleLabel,
+        style = labelStyle,
+        maxWidthPx = maxLabelBudgetPx,
+        measurer = textMeasurer,
+        minBodyHeightPx = minBodyHeightPx,
+        verticalPadPx = verticalPadPx,
+        fontScale = density.fontScale,
+        density = density.density,
+        layoutDirection = layoutDirection,
+      )
+      val animP = boundsAnim.value
+      val liveLabelW = boundsState.currentWidth(animP, reducedMotion)
+      val liveBodyH = boundsState.currentHeight(animP, reducedMotion)
+      val frameChromePx = lerp(apartChromePx, mergedChromePx, layoutMerge)
+      val geoLabelW = if (constraints.hasBoundedWidth) {
+        min(liveLabelW, max(1f, constraints.maxWidth - frameChromePx))
+      } else {
+        liveLabelW
+      }
+      boundsState.lastGeoLabelW = geoLabelW
+      boundsState.lastGeoBodyH = liveBodyH
+
       val currentGeo = fluidDropletActionGeometry(
-        labelWidthPx = labelWidthAnim.value,
+        labelWidthPx = geoLabelW,
         metrics = metrics,
         density = density.density,
         merge = layoutMerge,
@@ -1164,10 +1413,27 @@ private fun FluidDropletActionButtonCore(
         swell = 0f,
         pressGrowth = 0f,
         rtl = rtl,
+        bodyHeightPx = liveBodyH,
       )
       val rawVisualWidth = max(1, ceil(currentGeo.outerWidth).toInt())
       val visualWidth = if (constraints.hasBoundedWidth) min(rawVisualWidth, constraints.maxWidth) else rawVisualWidth
       val visualHeight = max(1, ceil(currentGeo.height).toInt())
+
+      // Spazio interno reale del corpo di vetro per il testo: mai oltre il bordo del corpo né sopra goccia/spinner.
+      val startPadPx = with(density) { metrics.startPadding.toPx() }
+      val mergedEndPadPx = with(density) { metrics.mergedEndPadding.toPx() }
+      val labelToIconGapPx = with(density) { metrics.labelToIconGap.toPx() }
+      val iconBoxPx = with(density) { metrics.iconBox.toPx() }
+      val endPadPx = lerp(startPadPx, mergedEndPadPx, layoutMerge)
+      val bodyEdgeClearance = currentGeo.bodyRect.width - startPadPx - endPadPx
+      val iconClearance = if (rtl) {
+        (currentGeo.outerWidth - startPadPx) - (currentGeo.iconCenterX + iconBoxPx * 0.5f + labelToIconGapPx)
+      } else {
+        (currentGeo.iconCenterX - iconBoxPx * 0.5f - labelToIconGapPx) - startPadPx
+      }
+      val visualClearance = visualWidth.toFloat() - startPadPx - endPadPx
+      boundsState.liveBodySlotWidthPx = max(1, min(min(bodyEdgeClearance, iconClearance), visualClearance).roundToInt())
+      boundsState.activeMaxBudgetPx = maxLabelBudgetPx
       val targetWidth = max(visualWidth, touchTargetMinPx).coerceIn(constraints.minWidth, constraints.maxWidth)
       val targetHeight = max(visualHeight, touchTargetMinPx).coerceIn(constraints.minHeight, constraints.maxHeight)
       val bleedInt = ceil(bleedPx).toInt()
@@ -1246,7 +1512,7 @@ private fun DropletGlasslessSurface(
     modifier.drawBehind {
       val geo = geometry()
       val body = geo.bodyRect.translate(bleedPx, bleedPx)
-      val br = body.minDimension / 2f
+      val br = min(body.minDimension / 2f, geo.bodyCornerRadius)
       drawRoundRect(
         color = fill,
         topLeft = body.topLeft,
@@ -1265,18 +1531,19 @@ private fun DropletGlasslessSurface(
         if (geo.neck > 0f) {
           val leftBox = if (body.center.x <= drop.center.x) body else drop
           val rightBox = if (body.center.x <= drop.center.x) drop else body
-          val x0 = leftBox.right - leftBox.height * 0.35f
-          val x1 = rightBox.left + rightBox.height * 0.35f
+          val minH = min(leftBox.height, rightBox.height)
+          val x0 = leftBox.right - minH * 0.35f
+          val x1 = rightBox.left + minH * 0.35f
           if (x1 > x0) {
             val midX = (x0 + x1) / 2f
             val midY = (leftBox.center.y + rightBox.center.y) / 2f
-            val waistHalf = (min(leftBox.height, rightBox.height) * 0.5f) *
-              (0.28f + 0.68f * geo.neck.coerceIn(0f, 1f))
+            val bandHalf = minH * 0.5f
+            val waistHalf = bandHalf * (0.28f + 0.68f * geo.neck.coerceIn(0f, 1f))
             bridgePath.rewind()
-            bridgePath.moveTo(x0, leftBox.top)
-            bridgePath.quadraticTo(midX, midY - waistHalf, x1, rightBox.top)
-            bridgePath.lineTo(x1, rightBox.bottom)
-            bridgePath.quadraticTo(midX, midY + waistHalf, x0, leftBox.bottom)
+            bridgePath.moveTo(x0, midY - bandHalf)
+            bridgePath.quadraticTo(midX, midY - waistHalf, x1, midY - bandHalf)
+            bridgePath.lineTo(x1, midY + bandHalf)
+            bridgePath.quadraticTo(midX, midY + waistHalf, x0, midY + bandHalf)
             bridgePath.close()
             drawPath(bridgePath, color = fill)
           }
@@ -1303,6 +1570,7 @@ private fun DropletContentOverlay(
   metrics: FluidDropletActionMetrics,
   reducedMotion: Boolean,
   rtl: Boolean,
+  boundsState: DropletLabelBoundsState,
   geometry: () -> FluidDropletActionGeometry,
 ) {
   val density = LocalDensity.current
@@ -1321,6 +1589,8 @@ private fun DropletContentOverlay(
           text = visibleLabel,
           style = labelStyle,
           reducedMotion = reducedMotion,
+          rtl = rtl,
+          boundsState = boundsState,
         )
         DropletIconSlot(
           phase = phase,
@@ -1336,12 +1606,15 @@ private fun DropletContentOverlay(
       },
     ) { measurables, constraints ->
       val startPadPx = with(density) { metrics.startPadding.toPx() }
-      val nonLabelPx = with(density) {
-        (metrics.startPadding + metrics.labelToIconGap + metrics.iconBox + metrics.mergedEndPadding).toPx()
-      }
-      val maxLabelWidth = max(0, constraints.maxWidth - nonLabelPx.toInt())
+      val maxContainerSlotW = max(1, constraints.maxWidth - startPadPx.roundToInt())
+      val maxLabelWidth = boundsState.liveBodySlotWidthPx.coerceIn(1, maxContainerSlotW)
       val labelPlaceable = measurables[0].measure(
-        constraints.copy(minWidth = 0, minHeight = 0, maxWidth = maxLabelWidth),
+        Constraints(
+          minWidth = 0,
+          maxWidth = maxLabelWidth,
+          minHeight = 0,
+          maxHeight = constraints.maxHeight,
+        ),
       )
       val iconPlaceable = measurables[1].measure(Constraints.fixed(iconBoxPx, iconBoxPx))
       val width = constraints.maxWidth
@@ -1349,9 +1622,9 @@ private fun DropletContentOverlay(
       layout(width, height) {
         val geo = geometry()
         val labelX = if (rtl) {
-          (width - startPadPx - labelPlaceable.width).roundToInt()
+          (width - startPadPx.roundToInt() - labelPlaceable.width).coerceAtLeast(0)
         } else {
-          startPadPx.roundToInt()
+          startPadPx.roundToInt().coerceAtMost(max(0, width - labelPlaceable.width))
         }
         val labelY = (height - labelPlaceable.height) / 2
         labelPlaceable.place(labelX, labelY)
@@ -1359,6 +1632,41 @@ private fun DropletContentOverlay(
         val iconX = (geo.iconCenterX - iconPlaceable.width / 2f).roundToInt()
         val iconY = (height - iconPlaceable.height) / 2
         iconPlaceable.place(iconX, iconY)
+      }
+    }
+  }
+}
+
+/**
+ * Viewport ritagliata per i layer di [DropletQuickLabel]: misura ogni etichetta alla propria larghezza bersaglio
+ * (evitando sia il `didOverflowHeight` in entrata sia il collasso in molte righe del testo uscente), ma mantiene sempre
+ * i bounds visibili e semantici entro lo spazio corrente del corpo di vetro.
+ */
+@Composable
+private fun DropletLabelViewport(
+  rtl: Boolean,
+  content: @Composable () -> Unit,
+) {
+  Layout(
+    content = content,
+    modifier = Modifier.clipToBounds(),
+  ) { measurables, constraints ->
+    val safeSlotW = constraints.maxWidth.coerceAtLeast(1)
+    val safeSlotH = constraints.maxHeight.coerceAtLeast(1)
+    val childConstraints = Constraints(
+      minWidth = 0,
+      maxWidth = Constraints.Infinity,
+      minHeight = 0,
+      maxHeight = Constraints.Infinity,
+    )
+    val placeables = measurables.map { it.measure(childConstraints) }
+    val layoutW = (placeables.maxOfOrNull { it.width } ?: 0).coerceIn(0, safeSlotW)
+    val layoutH = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(0, safeSlotH)
+    layout(layoutW, layoutH) {
+      for (p in placeables) {
+        val x = if (rtl) layoutW - p.width else 0
+        val y = (layoutH - p.height) / 2
+        p.place(x, y)
       }
     }
   }
@@ -1373,6 +1681,8 @@ private fun DropletQuickLabel(
   text: String,
   style: TextStyle,
   reducedMotion: Boolean,
+  rtl: Boolean,
+  boundsState: DropletLabelBoundsState,
 ) {
   val policy = LocalFluidMotionPolicy.current
   val density = LocalDensity.current
@@ -1405,7 +1715,9 @@ private fun DropletQuickLabel(
       journey.retarget(nowMs, text)
     }
   }
-  states.keys.retainAll(journey.layers.mapNotNullTo(HashSet()) { it.key as? String } + text)
+  val activeKeys = journey.layers.mapNotNullTo(HashSet()) { it.key as? String }.apply { add(text) }
+  states.keys.retainAll(activeKeys)
+  boundsState.retainLayerWidths(activeKeys)
 
   val running = !journey.settled
   LaunchedEffect(running) {
@@ -1428,21 +1740,32 @@ private fun DropletQuickLabel(
     }
   }
 
-  // Via rapida a riposo: nessun graphicsLayer né margine extra.
+  // Via rapida a riposo: nessun graphicsLayer di sfocatura; mantiene comunque la misura coerente col layer e il clip sicuro.
   if (journey.settled) {
-    Text(
-      text = text,
-      style = style,
-      maxLines = 1,
-      softWrap = false,
-      overflow = TextOverflow.Ellipsis,
-    )
+    DropletLabelViewport(rtl = rtl) {
+      Text(
+        text = text,
+        style = style,
+        softWrap = true,
+        maxLines = Int.MAX_VALUE,
+        overflow = TextOverflow.Clip,
+        modifier = Modifier.layout { measurable, _ ->
+          val layerMaxW = boundsState.layerWidthFor(text, boundsState.liveBodySlotWidthPx)
+          val placeable = measurable.measure(
+            Constraints(minWidth = 0, maxWidth = layerMaxW, minHeight = 0, maxHeight = Constraints.Infinity),
+          )
+          layout(placeable.width, placeable.height) {
+            placeable.place(0, 0)
+          }
+        },
+      )
+    }
     return
   }
 
   val marginPx = ceil(3f * FluidDropletActionProfile.LabelPeakBlur * glyphPx).toInt()
   val marginDp = with(density) { marginPx.toDp() }
-  Box(contentAlignment = Alignment.CenterStart) {
+  DropletLabelViewport(rtl = rtl) {
     for (layer in journey.layers) {
       val keyStr = layer.key as? String ?: continue
       val shown = states[keyStr] ?: continue
@@ -1454,8 +1777,16 @@ private fun DropletQuickLabel(
         }
         Box(
           hideMod
-            .layout { measurable, constraints ->
-              val placeable = measurable.measure(constraints.offset(2 * marginPx, 2 * marginPx))
+            .layout { measurable, _ ->
+              val layerMaxW = boundsState.layerWidthFor(keyStr, boundsState.liveBodySlotWidthPx)
+              val placeable = measurable.measure(
+                Constraints(
+                  minWidth = 0,
+                  maxWidth = layerMaxW + 2 * marginPx,
+                  minHeight = 0,
+                  maxHeight = Constraints.Infinity,
+                ),
+              )
               layout(max(0, placeable.width - 2 * marginPx), max(0, placeable.height - 2 * marginPx)) {
                 placeable.place(-marginPx, -marginPx)
               }
@@ -1474,9 +1805,9 @@ private fun DropletQuickLabel(
           Text(
             text = shown,
             style = style,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = true,
+            maxLines = Int.MAX_VALUE,
+            overflow = TextOverflow.Clip,
           )
         }
       }

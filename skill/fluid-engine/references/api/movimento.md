@@ -396,7 +396,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val DurationMs: Int` — Durata della corsa dell'onda (ms): ampia, vellutata e cinematografica ma scattante.
   - `const val AnticipateMs: Int` — Breve anticipazione dell'impulso sul tasto e del lean radiale prima della partenza dell'onda (ms).
   - `const val ReducedMotionDurationMs: Int` — Durata della dissolvenza statica con «Riduci movimento» attivo (ms).
-  - `const val MinLeanScale: Float` — Scala minima della pagina durante il lean verso il tasto premuto / origine (riduzione ~2,4%).
+  - `const val MinLeanScale: Float` — Scala della pagina durante il lean: sempre `1f` (R38 · FY-60 / D2: solo traslazione, mai scala su un antenato del vetro).
   - `const val MaxLeanShiftDp: Float` — Traslazione massima del lean verso l'origine (dp).
   - `const val RefractionDp: Float` — Rifrazione ottica di picco della lente liquida ampia sullo shader AGSL (dp).
   - `const val DispersionDp: Float` — Ampiezza della dispersione cromatica prismatica calibrata sullo shader AGSL (dp).
@@ -424,4 +424,4 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun cancel()` — Interrompe immediatamente l'onda in corso e riporta il controllore a [FluidSweepPhase.Idle].
 - `@Composable fun rememberFluidSweepController(): FluidSweepController` — Ricorda un [FluidSweepController] legato allo scope della composizione corrente.
 - `fun Modifier.fluidSweepOrigin(controller: FluidSweepController? = null, key: Any? = null, cornerRadiusNormalized: Float = 0.5f): Modifier` — Collega in **una sola riga** un tasto all'onda di [FluidSweepHost] (e a [FluidFullScreenConfirmation]): misura automaticamente la sagoma del tasto, rileva il tocco senza consumare l'evento e applica un leggero micro-affondo elastico sincronizzato quando l'onda parte da questo tasto.
-- `@Composable fun FluidSweepHost(controller: FluidSweepController, modifier: Modifier = Modifier, enablePageLean: Boolean = true, refractionDp: Dp = FluidSweepDefaults.RefractionDp.dp, dispersionDp: Dp = FluidSweepDefaults.DispersionDp.dp, hostBackground: Color = MaterialTheme.colorScheme.background, content: @Composable BoxScope.() -> Unit)` — Avvolge una schermata o un contenitore per animare l'onda rifrattiva e atmosferica di [controller].
+- `@Composable fun FluidSweepHost(controller: FluidSweepController, modifier: Modifier = Modifier, enablePageLean: Boolean = false, refractionDp: Dp = FluidSweepDefaults.RefractionDp.dp, dispersionDp: Dp = FluidSweepDefaults.DispersionDp.dp, hostBackground: Color = MaterialTheme.colorScheme.background, content: @Composable BoxScope.() -> Unit)` — Avvolge una schermata o un contenitore per animare l'onda rifrattiva e atmosferica di [controller].

@@ -157,6 +157,13 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | estrarre un archivio, tutto o alcune voci, anche in un Worker dopo che il processo è stato ucciso, controllando che il file sia lo stesso (zip slip, zip bomb, nomi doppi, RAR protetti) | `moduli/viewer-famiglie.md`, «Archivi riapribili e voci scelte» (opt-in) |
 | cercare nei dati dell'app con un indice (errori di battitura, accenti, plurali, pezzi evidenziati, risultati per tipo), anche per significato; «Cerca in Pampa» fra le app | `moduli/search.md` (opt-in) |
 | tasti, segmentato, chip, campo di testo, campo a gettoni (destinatari, etichette), avatar come azione della barra | `componenti/controlli.md` |
+| selettore a tendina in vetro liquido (`FluidSelect`, con e senza `FluidSelectHost`) | `componenti/fluid-select.md` |
+| barra di ricerca che si espande verso il basso in un unico corpo di vetro (`FluidExpandableSearch`) | `componenti/fluid-expandable-search.md` |
+| schede adattive di vetro non a tutta larghezza con lente a larghezza dinamica (`FluidGlassTabs`) | `componenti/fluid-glass-tabs.md` |
+| tasto d'azione asincrona con goccia di vetro che si fonde e si separa (`FluidDropletActionButton`) | `componenti/fluid-droplet-action-button.md` |
+| conferma a tutto schermo con medaglione in vetro liquido e onda dal tasto (`FluidFullScreenConfirmation`) | `componenti/fluid-full-screen-confirmation.md` |
+| onda rifrattiva e atmosferica sulla schermata nata dal tasto premuto (`FluidSweepHost`, `Modifier.fluidSweepOrigin`) | `componenti/fluid-sweep-host.md` |
+| pillola d'errore in vero vetro liquido tinto sotto un campo (`FluidInputErrorPill`) | `componenti/fluid-input-error-pill.md` |
 | interruttore, cursore, scrubber, cursore a due maniglie, ruota di iOS (anche durata e ora), ghiera a righello (i controlli a gesto) | `componenti/controlli-gesto.md` |
 | l'onda di un audio da scorrere col dito (il messaggio audio, Memo Vocali col pizzico), il registratore col tasto rosso | `componenti/controlli-gesto.md`, «L'audio»; la cattura `moduli/audio.md` (opt-in) |
 | un audio che continua fuori dall'app (notifica, schermata di blocco, cuffie, timer, salta i silenzi) | `moduli/playback.md` (opt-in) |

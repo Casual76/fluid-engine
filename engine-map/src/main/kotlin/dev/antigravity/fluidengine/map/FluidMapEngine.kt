@@ -208,6 +208,31 @@ interface FluidMapEngine {
     Surface(state, style, dark, modifier, rasterLayers, styleFailed)
   }
 
+  /**
+   * R38 · FW-18 · La mappa viva con gli strati raster, i fallimenti tipati ([onLoadFailed]), il **recupero** dopo un
+   * errore ([onLoadRecovered]), gli **eventi delle tessere per sorgente** ([onTileEvent]) e la pressione lunga
+   * ([onMapLongClick]). Tutto sul thread principale.
+   *
+   * Di serie, per un motore scritto prima di R38, chiama la superficie di R37: fallimenti tipati e pressione lunga
+   * restano, recupero ed eventi delle tessere non arrivano. [FluidMapLibreEngine] e [FluidSketchMapEngine] la fanno
+   * davvero e popolano autonomamente `sizePx`, `density`, `reducedMotion` e `renderCount` su [state] anche quando la
+   * superficie e' usata da sola.
+   */
+  @Composable
+  fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+    onTileEvent: ((FluidMapTileEvent) -> Unit)?,
+    onLoadRecovered: ((FluidMapLoadRecovery) -> Unit)?,
+  ) {
+    Surface(state, style, dark, modifier, rasterLayers, onLoadFailed, onMapLongClick)
+  }
+
   /** L'immagine ferma per [request], o null se non si puo' fare (niente rete, stile che non arriva). */
   suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap?
 }

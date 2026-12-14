@@ -4,6 +4,8 @@ import dev.antigravity.fluidengine.ai.net.asArray
 import dev.antigravity.fluidengine.ai.net.get
 import dev.antigravity.fluidengine.ai.net.string
 import dev.antigravity.fluidengine.ai.tools.AiTool
+import dev.antigravity.fluidengine.ai.tools.ToolCard
+import dev.antigravity.fluidengine.ai.tools.ToolCardCapabilities
 import dev.antigravity.fluidengine.ai.tools.ToolRegistry
 import dev.antigravity.fluidengine.ai.tools.resolvedCategory
 import kotlinx.serialization.json.Json
@@ -31,7 +33,9 @@ object BridgeProtocol {
   const val MAX_PROTOCOL = 2
   const val CAP_TYPED_RESULTS = "typed_results"
   const val CAP_OPERATION_ID = "operation_identity"
-  val CAPABILITIES: Set<String> = setOf(CAP_TYPED_RESULTS, CAP_OPERATION_ID)
+  /** R38 · FW-16 (1) · Capacita' del ponte che elenca le viste [ToolCard] e le destinazioni `open` ammesse dall'ospite. */
+  const val CAP_CARD_VIEWS = "card_views"
+  val CAPABILITIES: Set<String> = setOf(CAP_TYPED_RESULTS, CAP_OPERATION_ID, CAP_CARD_VIEWS)
   const val METHOD_NEGOTIATE = "negotiate"
 
   fun negotiationRequest(): JsonObject = buildJsonObject {
@@ -45,7 +49,11 @@ object BridgeProtocol {
     if (version == null) put("error", "no common protocol") else {
       put("protocol", version)
       val requested = (request?.get("capabilities") as? JsonArray).strings()
-      put("capabilities", buildJsonArray { if (version >= 2) CAPABILITIES.intersect(requested.toSet()).forEach { add(JsonPrimitive(it)) } })
+      val agreed = if (version >= 2) CAPABILITIES.intersect(requested.toSet()) else emptySet()
+      put("capabilities", buildJsonArray { agreed.forEach { add(JsonPrimitive(it)) } })
+      if (CAP_CARD_VIEWS in agreed) {
+        put(CAP_CARD_VIEWS, TypedResultCodec.encodeCardViews(ToolCard.supportedCapabilities))
+      }
     }
   }
 
@@ -54,7 +62,14 @@ object BridgeProtocol {
     if (response?.get("error") != null) return BridgeNegotiation()
     val version = (response?.get("protocol") as? JsonPrimitive)?.content?.toIntOrNull()
     if (version != 2) return BridgeNegotiation()
-    return BridgeNegotiation(version, (response["capabilities"] as? JsonArray).strings().toSet().intersect(CAPABILITIES))
+    val rawCaps = (response["capabilities"] as? JsonArray).strings().toSet().intersect(CAPABILITIES)
+    if (CAP_CARD_VIEWS !in rawCaps) return BridgeNegotiation(version, rawCaps, null)
+    val cardViews = TypedResultCodec.decodeCardViews(response[CAP_CARD_VIEWS] as? JsonObject)
+    return if (cardViews != null) {
+      BridgeNegotiation(version, rawCaps, cardViews)
+    } else {
+      BridgeNegotiation(version, rawCaps - CAP_CARD_VIEWS, null)
+    }
   }
 
   fun typedRequested(request: JsonObject?): Boolean =
@@ -415,8 +430,31 @@ fun JsonArray?.strings(): List<String> = this?.mapNotNull { (it as? JsonPrimitiv
 @Suppress("unused")
 private fun <C> keepAiToolImport(tool: AiTool<C>) = tool.name
 
-/** Negotiated transport features, available to app capability gates. No durable dedup capability exists. */
-data class BridgeNegotiation(val protocol: Int = 1, val capabilities: Set<String> = emptySet()) {
+/**
+ * Negotiated transport features, available to app capability gates. No durable dedup capability exists.
+ * R38 · FW-16 (1): [cardViews] elenca le viste [ToolCard] e le destinazioni `open` dichiarate dall'ospite quando la
+ * capacita' [BridgeProtocol.CAP_CARD_VIEWS] e' stata negoziata; null per ospiti pre-R38.
+ */
+data class BridgeNegotiation(
+  val protocol: Int = 1,
+  val capabilities: Set<String> = emptySet(),
+  val cardViews: ToolCardCapabilities? = null,
+) {
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    protocol: Int = 1,
+    capabilities: Set<String> = emptySet(),
+  ) : this(protocol, capabilities, cardViews = null)
+
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    protocol: Int = this.protocol,
+    capabilities: Set<String> = this.capabilities,
+  ): BridgeNegotiation = BridgeNegotiation(protocol, capabilities, cardViews)
+
+  /** Vero se l'ospite ha negoziato [BridgeProtocol.CAP_CARD_VIEWS] con un elenco valido di viste. */
+  val hasCardViews: Boolean get() = BridgeProtocol.CAP_CARD_VIEWS in capabilities && cardViews != null
+
   fun toJson(): JsonObject = buildJsonObject {
     put("protocol", protocol)
     put("capabilities", buildJsonArray { capabilities.forEach { add(JsonPrimitive(it)) } })

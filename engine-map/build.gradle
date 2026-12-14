@@ -57,9 +57,14 @@ dependencies {
   // `api`: la mappa parla i vetri, le parole e i visori di engine-ui.
   api project(':engine-ui')
   implementation "org.maplibre.gl:android-sdk-opengl:${engine.maplibre}"
+  // R38 · FW-18: MapLibre 13.7.1 porta gia' OkHttp 4.12.0 a runtime (`scope=runtime` nel POM). Dichiarato `implementation`
+  // per compilare l'interceptor di rete (token bucket per host, Cache-Control, 429) via `HttpRequestUtil.setOkHttpClient`,
+  // senza esporre tipi OkHttp nell'API pubblica e senza aggiungere nuove dipendenze runtime agli APK.
+  implementation "com.squareup.okhttp3:okhttp:${engine.mockwebserver}"
 
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "com.squareup.okhttp3:mockwebserver:${engine.mockwebserver}"
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
   testImplementation "androidx.test:core:1.7.0"
   testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")

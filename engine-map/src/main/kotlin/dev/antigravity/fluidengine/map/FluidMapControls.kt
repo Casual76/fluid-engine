@@ -75,7 +75,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Map
@@ -102,7 +104,7 @@ internal fun FluidMapControlsColumn(
   Column(modifier.testTag(FluidMapTags.Controls), horizontalAlignment = Alignment.End) {
     // Sopra il foglio (Mappe di iOS 26) la bussola sta sopra la capsula; in alto, sotto.
     if (controls.compass && compassFirst) {
-      FluidMapCompass(state, backdrop, labels)
+      FluidMapCompass(state, backdrop = backdrop, labels = labels)
       Spacer(Modifier.height(FluidMapControlsDefaults.Gap))
     }
     if (showLayers || showLocation) {
@@ -153,18 +155,30 @@ internal fun FluidMapControlsColumn(
     }
     if (controls.compass && !compassFirst) {
       Spacer(Modifier.height(FluidMapControlsDefaults.Gap))
-      FluidMapCompass(state, backdrop, labels)
+      FluidMapCompass(state, backdrop = backdrop, labels = labels)
     }
   }
 }
 
 
 /**
- * La bussola (`MapCompass`): compare quando il nord non e' in alto, gira con la mappa, e toccata riporta il nord su. Il
- * nord e' la punta rossa con la «N». La rotazione si legge nel disegno: la mappa che gira non la ricompone.
+ * R38 · FW-15 · La bussola (`MapCompass`), usabile sia dentro [FluidMap] sia sopra una [FluidMapEngine.Surface] da
+ * sola: compare quando il nord non e' in alto (oltre mezzo grado), gira con la mappa e toccata riporta il nord su
+ * ([FluidMapState.resetNorth]). Il nord e' la punta rossa con la «N». La rotazione si legge nel disegno: la mappa che
+ * gira non la ricompone. Con «Riduci movimento» compare e sparisce senza animazione.
+ *
+ * @param state lo stato della mappa da leggere e riportare al nord.
+ * @param modifier posizione o margini della bussola sopra la mappa.
+ * @param backdrop la registrazione della mappa che il vetro della bussola rifrange; di serie [currentGlassBackdrop].
+ * @param labels le parole per TalkBack (di serie nella lingua del telefono).
  */
 @Composable
-private fun FluidMapCompass(state: FluidMapState, backdrop: GlassBackdropState, labels: FluidMapLabels) {
+fun FluidMapCompass(
+  state: FluidMapState,
+  modifier: Modifier = Modifier,
+  backdrop: GlassBackdropState = currentGlassBackdrop(),
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
+) {
   val scope = rememberCoroutineScope()
   val rotated by remember(state) { derivedStateOf { state.camera.isRotated } }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
@@ -179,7 +193,7 @@ private fun FluidMapCompass(state: FluidMapState, backdrop: GlassBackdropState, 
   val ink = MaterialTheme.colorScheme.onSurface
   FluidGlassIconButton(
     onClick = { scope.launch { state.resetNorth() } },
-    modifier = Modifier
+    modifier = modifier
       .graphicsLayer {
         alpha = shown
         scaleX = 0.8f + 0.2f * shown

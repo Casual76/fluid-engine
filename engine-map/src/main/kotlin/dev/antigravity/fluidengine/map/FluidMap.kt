@@ -152,6 +152,10 @@ data class FluidMapControls(
  *   scritta dei crediti. Vuota (di serie): la mappa di sempre.
  * @param onStyleLoadFailed (FW-02) lo stile che il motore non riesce a caricare (la rete, un indirizzo sbagliato), col
  *   motivo che dice il motore; null (di serie) nessuno ascolta. La mappa resta col colore dello stile.
+ * @param onLoadFailed (R38 · FW-15) i fallimenti col **motivo tipato** ([FluidMapLoadFailure]: stile, tessera della
+ *   mappa o tessera di uno strato raster dell'app), inoltrati a [FluidMapEngine.Surface]; null (di serie) nessuno ascolta.
+ * @param onMapLongClick (R38 · FW-15) la **pressione lunga** sulla mappa (col punto geografico sotto il dito, senza
+ *   generare un tocco), inoltrata a [FluidMapEngine.Surface]; null (di serie) nessuno ascolta.
  * @param markerContent un segnaposto disegnato dall'app al posto del pallino (una miniatura, in «Luoghi» di Foto):
  *   riceve il grappolo e se e' scelto; il suo centro sta sul punto.
  */
@@ -173,6 +177,8 @@ fun FluidMap(
   backdrop: GlassBackdropState = rememberGlassBackdrop(),
   rasterLayers: List<FluidMapRasterLayer> = emptyList(),
   onStyleLoadFailed: ((String) -> Unit)? = null,
+  onLoadFailed: ((FluidMapLoadFailure) -> Unit)? = null,
+  onMapLongClick: ((FluidGeoPoint) -> Unit)? = null,
   markerContent: (@Composable (cluster: FluidMapCluster, selected: Boolean) -> Unit)? = null,
 ) {
   val density = LocalDensity.current
@@ -243,7 +249,7 @@ fun FluidMap(
     val marker = currentMarkers.firstOrNull { it.id == id } ?: return@LaunchedEffect
     if (state.isGestureActive) return@LaunchedEffect
     val alone = currentIndex.zoomToSeeAlone(id, state.camera.zoom)
-    val top = with(density) { (currentTopPadding + RevealTop).toPx() }
+    val top = with(density) { (maxOf(sanitizedObscured(currentTopPadding), sanitizedObscured(state.topObscured)) + RevealTop).toPx() }
     if (alone == null && !state.hides(marker.point, top)) return@LaunchedEffect
     state.animateTo(state.shiftedForSheet(state.camera.copy(center = marker.point, zoom = alone ?: state.camera.zoom)))
   }
@@ -262,7 +268,9 @@ fun FluidMap(
     // restava chiuso li' dentro. La finestra sopra la mappa era piena e la mappa, disegnata sotto, non si vedeva: nera sul
     // Tab S9 (F8.26, 26/11/2026). Dentro la sorgente restano solo la mappa che il vetro rifrange e TalkBack.
     val glassSees = engine.glassSamplesMap
-    if (!glassSees) engine.Surface(state, style, dark, Modifier.matchParentSize(), rasterLayers, onStyleLoadFailed)
+    if (!glassSees) {
+      FluidMapSurface(engine, state, style, dark, Modifier.matchParentSize(), rasterLayers, onStyleLoadFailed, onLoadFailed, onMapLongClick)
+    }
     Box(
       Modifier
         .matchParentSize()
@@ -272,7 +280,9 @@ fun FluidMap(
           customActions = mapActions
         },
     ) {
-      if (glassSees) engine.Surface(state, style, dark, Modifier.fillMaxSize(), rasterLayers, onStyleLoadFailed)
+      if (glassSees) {
+        FluidMapSurface(engine, state, style, dark, Modifier.fillMaxSize(), rasterLayers, onStyleLoadFailed, onLoadFailed, onMapLongClick)
+      }
     }
     val layoutDirection = LocalLayoutDirection.current
     // Il foglio sopra la mappa: i comandi (in Mappe di iOS 26) e l'attribuzione ci stanno appoggiati sopra, e lo seguono
@@ -322,7 +332,7 @@ fun FluidMap(
         .padding(end = if (aboveSheet) FluidMapControlsDefaults.EdgeMargin + FluidMapControlsDefaults.Button + 8.dp else 8.dp)
         .offset { IntOffset(0, -lift.value.roundToPx()) },
     )
-    FluidMapUserDot(state, labels)
+    FluidMapUserDot(state, Modifier.matchParentSize(), labels)
     FluidMapMarkerLayer(
       state = state,
       index = index,
@@ -380,14 +390,62 @@ fun FluidMap(
 }
 
 /**
+ * R38 · FW-15 · La [FluidMap] di R36 (17 parametri, senza `onLoadFailed` e `onMapLongClick`): mantenuta nel bytecode
+ * come ponte nascosto per compatibilita' binaria 100% con le app compilate contro R36/R37.
+ */
+@Deprecated("Mantenuto per la compatibilita' binaria con R36/R37.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidMap(
+  state: FluidMapState,
+  modifier: Modifier = Modifier,
+  markers: List<FluidMapMarker> = emptyList(),
+  selectedMarkerId: String? = null,
+  onMarkerClick: (FluidMapMarker) -> Unit = {},
+  onClusterClick: ((FluidMapCluster) -> Unit)? = null,
+  onMapClick: ((FluidGeoPoint) -> Unit)? = null,
+  onLocationRequest: (() -> Unit)? = null,
+  styles: List<FluidMapStyle> = FluidMapStyles.OpenFreeMap,
+  engine: FluidMapEngine = rememberFluidMapEngine(),
+  controls: FluidMapControls = FluidMapControls.All,
+  contentPadding: PaddingValues = PaddingValues(0.dp),
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
+  backdrop: GlassBackdropState = rememberGlassBackdrop(),
+  rasterLayers: List<FluidMapRasterLayer> = emptyList(),
+  onStyleLoadFailed: ((String) -> Unit)? = null,
+  markerContent: (@Composable (cluster: FluidMapCluster, selected: Boolean) -> Unit)? = null,
+) {
+  FluidMap(
+    state = state,
+    modifier = modifier,
+    markers = markers,
+    selectedMarkerId = selectedMarkerId,
+    onMarkerClick = onMarkerClick,
+    onClusterClick = onClusterClick,
+    onMapClick = onMapClick,
+    onLocationRequest = onLocationRequest,
+    styles = styles,
+    engine = engine,
+    controls = controls,
+    contentPadding = contentPadding,
+    labels = labels,
+    backdrop = backdrop,
+    rasterLayers = rasterLayers,
+    onStyleLoadFailed = onStyleLoadFailed,
+    onLoadFailed = null,
+    onMapLongClick = null,
+    markerContent = markerContent,
+  )
+}
+
+/**
  * FW-02 · La [FluidMap] di R35, senza strati raster, **con la sua firma intera**: i parametri nello stesso ordine, con
  * `markerContent` ancora quindicesimo. Restano cosi' le chiamate di prima, anche quelle che passano gli argomenti per
  * posizione o `markerContent` come lambda finale, e il bytecode delle app compilate prima (la firma JVM di una funzione
  * composable cambia con ogni parametro). Fa la stessa mappa dell'altra con `rasterLayers` vuota e senza
  * `onStyleLoadFailed`.
  *
- * Kotlin sceglie questa per ogni chiamata che non nomina `rasterLayers` ne' `onStyleLoadFailed`: fra due funzioni che
- * vanno bene vince quella che usa meno valori di serie. Chi vuole gli strati raster li nomina, e va all'altra.
+ * Kotlin sceglie questa per ogni chiamata che non nomina `rasterLayers`, `onStyleLoadFailed`, `onLoadFailed` ne'
+ * `onMapLongClick`: fra due funzioni che vanno bene vince quella che usa meno valori di serie.
  */
 @Composable
 fun FluidMap(
@@ -424,6 +482,8 @@ fun FluidMap(
     backdrop = backdrop,
     rasterLayers = emptyList(),
     onStyleLoadFailed = null,
+    onLoadFailed = null,
+    onMapLongClick = null,
     markerContent = markerContent,
   )
 }
@@ -459,13 +519,50 @@ internal fun FluidMapClusterIndex.zoomToSeeAlone(markerId: String, zoom: Double)
   return maxZoom.toDouble()
 }
 
-/** Vero se [point] e' coperto dal foglio, sopra [topPx] (le barre) o fuori dai lati, coi margini di un segnaposto. */
+/**
+ * R38 · FW-15 · Inoltra alla superficie del motore evitando di registrare `OnTileActionListener` e preservando il
+ * motivo grezzo di `onStyleLoadFailed` quando `onLoadFailed == null` e `onMapLongClick != null`.
+ */
+@Composable
+private fun FluidMapSurface(
+  engine: FluidMapEngine,
+  state: FluidMapState,
+  style: FluidMapStyle,
+  dark: Boolean,
+  modifier: Modifier,
+  rasterLayers: List<FluidMapRasterLayer>,
+  onStyleLoadFailed: ((String) -> Unit)?,
+  onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+  onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+) {
+  when {
+    onLoadFailed == null && onMapLongClick == null ->
+      engine.Surface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed)
+    onStyleLoadFailed != null && engine is FluidMapLibreEngine ->
+      engine.MapSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, onLoadFailed, onMapLongClick, null, null)
+    onStyleLoadFailed != null && engine is FluidSketchMapEngine ->
+      engine.SketchSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, onLoadFailed, onMapLongClick, null, null)
+    onStyleLoadFailed == null ->
+      engine.Surface(state, style, dark, modifier, rasterLayers, onLoadFailed, onMapLongClick)
+    else -> {
+      val combined: (FluidMapLoadFailure) -> Unit = { failure ->
+        if (failure.kind == FluidMapLoadFailureKind.Style) onStyleLoadFailed(failure.message)
+        onLoadFailed?.invoke(failure)
+      }
+      engine.Surface(state, style, dark, modifier, rasterLayers, combined, onMapLongClick)
+    }
+  }
+}
+
+/** Vero se [point] e' coperto dal foglio ([FluidMapState.bottomObscured]), dalle barre in alto ([topPx] / [FluidMapState.topObscured]) o fuori dai lati, coi margini di un segnaposto. */
 internal fun FluidMapState.hides(point: FluidGeoPoint, topPx: Float): Boolean {
   val projector = projector() ?: return false
   val at = projector.toScreen(point)
+  val safeTopPx = if (topPx.isFinite() && topPx > 0f) topPx else 0f
   val side = RevealSide.value * density
-  val bottom = sizePx.height - (bottomObscured.value + RevealBottom.value) * density
-  return at.x < side || at.x > sizePx.width - side || at.y < topPx || at.y > bottom
+  val top = maxOf(safeTopPx, (sanitizedObscuredDpFloat(topObscured) + RevealTop.value) * density)
+  val bottom = sizePx.height - (sanitizedObscuredDpFloat(bottomObscured) + RevealBottom.value) * density
+  return at.x < side || at.x > sizePx.width - side || at.y < top || at.y > bottom
 }
 
 /** Quanti grappoli si vedono adesso (per TalkBack): letto in un `derivedStateOf`, cambia solo col numero. */
@@ -623,17 +720,31 @@ private fun wrapDelta(from: Double, to: Double): Double {
 private fun Modifier.fadeWhile(exiting: Boolean, progress: Animatable<Float, *>): Modifier =
   if (!exiting) this else this.graphicsLayer { alpha = 1f - progress.value }
 
-/** Il punto di chi guarda: il pallino coi bordi bianchi, l'alone dell'incertezza e il cono della direzione. */
+/**
+ * R38 · FW-15 · Il punto della posizione di chi guarda, usabile sia dentro [FluidMap] sia sopra una
+ * [FluidMapEngine.Surface] da sola: il pallino col bordo bianco, l'alone dell'incertezza (in metri) e il cono della
+ * direzione. Legge [FluidMapState.userLocation] (o l'ultima posizione nota di sistema in grigio); non disegna niente
+ * se non c'e' alcuna posizione. La camera si legge nel disegno: la mappa che scorre non lo ricompone.
+ *
+ * @param state lo stato della mappa da cui leggere camera e posizione.
+ * @param modifier il modificatore dell'overlay (occupa la stessa area della superficie della mappa; in un `Box` sopra
+ *   la superficie di solito `Modifier.matchParentSize()` o il default `Modifier` che riempie il contenitore).
+ * @param labels le parole per TalkBack (di serie nella lingua del telefono).
+ */
 @Composable
-private fun BoxScope.FluidMapUserDot(state: FluidMapState, labels: FluidMapLabels) {
+fun FluidMapUserDot(
+  state: FluidMapState,
+  modifier: Modifier = Modifier,
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
+) {
   val active = state.userLocation
   val here = active ?: state.lastSystemLocation ?: return
   val color = if (active != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
   val description = if (active != null) labels.userLocation else labels.lastKnownLocation
   val ring = Color.White
   Canvas(
-    Modifier
-      .matchParentSize()
+    modifier
+      .fillMaxSize()
       .testTag(FluidMapTags.UserDot)
       .semantics { contentDescription = description },
   ) {

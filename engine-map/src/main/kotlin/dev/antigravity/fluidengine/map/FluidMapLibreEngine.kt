@@ -33,13 +33,17 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -155,7 +159,7 @@ class FluidMapLibreEngine(
     rasterLayers: List<FluidMapRasterLayer>,
     onStyleLoadFailed: ((String) -> Unit)?,
   ) {
-    MapSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, null, null)
+    MapSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, null, null, null, null)
   }
 
   /**
@@ -174,12 +178,32 @@ class FluidMapLibreEngine(
     onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
     onMapLongClick: ((FluidGeoPoint) -> Unit)?,
   ) {
-    MapSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick)
+    MapSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick, null, null)
   }
 
-  /** La mappa viva di tutte le superfici: [onStyleLoadFailed] col testo di R36, [onLoadFailed] col motivo tipato (R37). */
+  /**
+   * R38 · FW-18 · La mappa viva con eventi di tessera per sorgente ([onTileEvent], da `TileOperation` di MapLibre),
+   * recupero dopo errori di stile o di strato ([onLoadRecovered]), motivo tipato ([onLoadFailed]) e pressione lunga
+   * ([onMapLongClick]). Popola autonomamente `sizePx`, `density`, `reducedMotion` e `renderCount` su [state].
+   */
   @Composable
-  private fun MapSurface(
+  override fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+    onTileEvent: ((FluidMapTileEvent) -> Unit)?,
+    onLoadRecovered: ((FluidMapLoadRecovery) -> Unit)?,
+  ) {
+    MapSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick, onTileEvent, onLoadRecovered)
+  }
+
+  /** La mappa viva di tutte le superfici: [onStyleLoadFailed] (R36), [onLoadFailed] (R37), [onTileEvent]/[onLoadRecovered] (R38). */
+  @Composable
+  internal fun MapSurface(
     state: FluidMapState,
     style: FluidMapStyle,
     dark: Boolean,
@@ -188,10 +212,27 @@ class FluidMapLibreEngine(
     onStyleLoadFailed: ((String) -> Unit)?,
     onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
     onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+    onTileEvent: ((FluidMapTileEvent) -> Unit)?,
+    onLoadRecovered: ((FluidMapLoadRecovery) -> Unit)?,
   ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val reduced = LocalFluidMotionPolicy.current.reducedMotion
+    var lastSize by remember { mutableStateOf(IntSize.Zero) }
+    SideEffect {
+      state.reducedMotion = reduced
+      if (lastSize != IntSize.Zero) state.reportViewport(lastSize, density) else state.density = density
+    }
+    val sizedModifier = modifier
+      .fillMaxSize()
+      .onSizeChanged { size ->
+        lastSize = size
+        state.reportViewport(size, density)
+      }
     val styleFailed by rememberUpdatedState(onStyleLoadFailed)
     val loadFailed by rememberUpdatedState(onLoadFailed)
+    val tileEvent by rememberUpdatedState(onTileEvent)
+    val loadRecovered by rememberUpdatedState(onLoadRecovered)
     var ready by remember { mutableStateOf(MapLibre.hasInstance()) }
     LaunchedEffect(Unit) {
       if (!ready) {
@@ -199,16 +240,21 @@ class FluidMapLibreEngine(
         withFrameNanos { }
         ensureStarted(appContext)
         ready = true
+      } else {
+        FluidMapNetwork.applyIfConfigured()
       }
     }
     val placeholder = if (dark) style.darkSwatch else style.swatch
     // La lingua delle scritte: quella del telefono (o dell'app, se ne sceglie una), letta qui per seguirne il cambio.
     val language = FluidMapStyleLoader.language(LocalConfiguration.current.locales[0])
     if (!ready) {
-      Box(modifier.fillMaxSize().background(placeholder))
+      Box(sizedModifier.background(placeholder))
       return
     }
     val view = remember(context) {
+      // Anche se MapLibre.getInstance() e' stato chiamato direttamente dall'app dopo FluidMapNetwork.configure(),
+      // installa il client OkHttp prima della prima richiesta di MapView (guardia idempotente in FluidMapNetwork).
+      FluidMapNetwork.applyIfConfigured()
       val options = MapLibreMapOptions.createFromAttributes(context)
         .textureMode(renderMode == FluidMapRenderMode.Texture)
         .camera(state.camera.toPosition())
@@ -228,6 +274,7 @@ class FluidMapLibreEngine(
     SideEffect {
       gestures.rotateGesturesEnabled = rotate
       driver.onLongClick = onMapLongClick
+      driver.onStyleRecovered = { loadRecovered?.invoke(FluidMapLoadRecovery(FluidMapLoadFailureKind.Style)) }
     }
     DisposableEffect(view, state) {
       // FW-02 (review R36): un FluidMapState nuovo sulla stessa vista riusa il conducente, la mappa e lo stile caricato;
@@ -235,7 +282,7 @@ class FluidMapLibreEngine(
       driver.state = state
       val frames = MapView.OnDidFinishRenderingFrameListener { _, _, renderSeconds ->
         if (Build.VERSION.SDK_INT >= 29) Trace.setCounter("FluidMap.drawUs", (renderSeconds * 1_000_000).toLong())
-        state.onRendered?.invoke()
+        state.reportRendered()
       }
       view.addOnDidFinishRenderingFrameListener(frames)
       // FW-02: lo stile che MapLibre non carica (la rete, un indirizzo sbagliato) lo sente l'app, una volta per
@@ -263,20 +310,25 @@ class FluidMapLibreEngine(
         driver.unbind()
       }
     }
-    // R37 · FW-15 (rivisto): la tessera che non arriva (rete o server; un 404 per MapLibre e' una tessera vuota). L'ascolto
-    // si registra **solo se qualcuno sente il motivo tipato** ([onLoadFailed]): senza, la mappa non porta un ascoltatore
-    // che non serve a nessuno. Una volta per sorgente; il registro non dice ne' il punto ne' l'indirizzo. E' un effetto
-    // suo, cosi' un'app che mette o toglie la richiamata dopo non ricollega la mappa.
-    val listensToLoadFailures = onLoadFailed != null
-    DisposableEffect(view, driver, listensToLoadFailures) {
-      if (!listensToLoadFailures) return@DisposableEffect onDispose { }
-      val tiles = MapView.OnTileActionListener { op, _, _, _, _, _, sourceId ->
-        if (op != TileOperation.Error) return@OnTileActionListener
-        val tell = loadFailed ?: return@OnTileActionListener
-        val failure = driver.tileFailed(sourceId ?: "") ?: return@OnTileActionListener
-        val what = if (failure.kind == FluidMapLoadFailureKind.RasterLayer) "uno strato dell'app" else "la mappa"
-        Log.w(FluidMapLog, "tessere: $what ne perde una")
-        tell(failure)
+    // R37 · FW-15 + R38 · FW-18: l'ascolto delle tessere (`OnTileActionListener`) si registra solo se qualcuno ascolta
+    // errori tipati, eventi di tessera o recupero. Preserva l'handling di `Error` esistente (una volta per sorgente,
+    // senza loggare coordinate/URL) ed emette eventi di tessera e recupero.
+    val listensToTiles = onLoadFailed != null || onTileEvent != null || onLoadRecovered != null
+    DisposableEffect(view, driver, listensToTiles) {
+      if (!listensToTiles) return@DisposableEffect onDispose { }
+      val tiles = MapView.OnTileActionListener { op, x, y, z, _, _, sourceId ->
+        handleMapLibreTileAction(
+          op = op,
+          x = x,
+          y = y,
+          z = z,
+          sourceId = sourceId,
+          gate = driver.tileFailures,
+          layers = driver.rasterLayers,
+          onTileEvent = tileEvent,
+          onLoadFailed = loadFailed,
+          onLoadRecovered = loadRecovered,
+        )
       }
       view.addOnTileActionListener(tiles)
       onDispose { view.removeOnTileActionListener(tiles) }
@@ -291,7 +343,7 @@ class FluidMapLibreEngine(
     }
     // FW-02: gli strati raster dopo ogni composizione; se lo stile non c'e' ancora li mette lui appena arriva.
     SideEffect { driver.setRasterLayers(rasterLayers) }
-    AndroidView(factory = { view }, modifier = modifier.fillMaxSize())
+    AndroidView(factory = { view }, modifier = sizedModifier)
   }
 
   override suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap? = withContext(Dispatchers.Main.immediate) {
@@ -459,6 +511,7 @@ class FluidMapLibreEngine(
     /** Avvia MapLibre una volta per processo (dal thread principale). Niente chiave: OpenFreeMap non ne chiede. */
     fun ensureStarted(context: Context) {
       if (!MapLibre.hasInstance()) MapLibre.getInstance(context.applicationContext)
+      FluidMapNetwork.applyIfConfigured()
     }
 
     /**
@@ -499,8 +552,13 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
   /** R37 · FW-15 · Chi ascolta la pressione lunga sulla mappa; null nessuno (MapLibre fa come prima). */
   var onLongClick: ((FluidGeoPoint) -> Unit)? = null
 
-  /** R37 · FW-15 · Le tessere che non arrivano, una volta per sorgente e per stile. */
-  private val tileFailures = FluidMapTileFailureGate()
+  /** R38 · FW-18 · Chi ascolta il recupero dello stile dopo un fallimento. */
+  var onStyleRecovered: (() -> Unit)? = null
+
+  /** R37 · FW-15 + R38 · FW-18 · Le tessere che non arrivano e il loro recupero, una volta per sorgente e per stile. */
+  val tileFailures = FluidMapTileFailureGate()
+
+  private var styleHadFailure = false
 
   /** FW-02 · Lo stile caricato con gli strati raster dell'app, e la deduplica dei fallimenti per tentativo. */
   private val session = FluidMapStyleSession<Style>(
@@ -508,6 +566,8 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
     isLoaded = { it.isFullyLoaded },
     onError = { rasterFailed(it) },
   )
+
+  val rasterLayers: List<FluidMapRasterLayer> get() = session.layers
 
   /**
    * Mette lo stile: subito, col limite dello zoom dello stile, se la mappa c'e'; se no quando arriva (con lo zoom di
@@ -530,19 +590,23 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
   private fun setStyle(map: MapLibreMap, builder: Style.Builder) {
     session.styleRequested()
     tileFailures.styleRequested()
-    map.setStyle(builder) { style -> session.styleLoaded(style) }
+    map.setStyle(builder) { style ->
+      session.styleLoaded(style)
+      if (style.isFullyLoaded && styleHadFailure) {
+        styleHadFailure = false
+        onStyleRecovered?.invoke()
+      }
+    }
   }
 
-  /** FW-02 · La lista degli strati raster dell'app: sullo stile caricato subito, se no quando arriva. */
+  /** FW-02 + R38 · FW-18 · La lista degli strati raster dell'app: sullo stile caricato subito, e allinea la porta errori. */
   fun setRasterLayers(layers: List<FluidMapRasterLayer>) {
     session.setLayers(layers)
+    tileFailures.syncLayers(layers)
   }
 
   /** FW-02 · MapLibre dice che lo stile non arriva: vero se e' la prima volta per questo tentativo. */
-  fun styleFailed(): Boolean = session.styleFailed()
-
-  /** R37 · FW-15 · Una tessera di [sourceId] non arriva: il motivo tipato, o null se gia' detto (o di uno strato tolto). */
-  fun tileFailed(sourceId: String): FluidMapLoadFailure? = tileFailures.failed(sourceId, session.layers)
+  fun styleFailed(): Boolean = session.styleFailed().also { fresh -> if (fresh) styleHadFailure = true }
 
   private fun rasterFailed(e: RuntimeException) {
     Log.w(FluidMapLog, "strati raster: MapLibre lancia, li rimetto da capo; ${FluidLogFailure.describe(e)}")
@@ -595,9 +659,11 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
     state.report(map.cameraPosition.toFluid(state.camera), byGesture = false)
   }
 
-  /** La mappa se ne va dalla composizione (o cambia lo stato): lo stile caricato e i suoi strati restano alla vista. */
+  /** La mappa se ne va dalla composizione (o cambia lo stato): lo stile caricato resta alla vista, la porta errori riparte pulita al rimontaggio. */
   fun unbind() {
     map = null
+    tileFailures.reset()
+    styleHadFailure = false
   }
 
   override fun jump(camera: FluidMapCamera) {
@@ -618,6 +684,78 @@ private class MapLibreDriver(state: FluidMapState) : FluidMapCameraDriver {
         },
       )
     }
+  }
+}
+
+/** R38 · FW-18 · Traduce [TileOperation] di MapLibre in [FluidMapTileEventKind] (null per `NullOp`). Pura. */
+internal fun TileOperation.toFluidTileEventKind(): FluidMapTileEventKind? = when (this) {
+  TileOperation.RequestedFromCache -> FluidMapTileEventKind.RequestedFromCache
+  TileOperation.RequestedFromNetwork -> FluidMapTileEventKind.RequestedFromNetwork
+  TileOperation.LoadFromNetwork -> FluidMapTileEventKind.LoadedFromNetwork
+  TileOperation.LoadFromCache -> FluidMapTileEventKind.LoadedFromCache
+  TileOperation.StartParse -> FluidMapTileEventKind.ParseStarted
+  TileOperation.EndParse -> FluidMapTileEventKind.ParseFinished
+  TileOperation.Cancelled -> FluidMapTileEventKind.Cancelled
+  TileOperation.Error -> FluidMapTileEventKind.Error
+  TileOperation.NullOp -> null
+}
+
+/** R38 · FW-18 · Costruisce [FluidMapTileEvent] da un richiamo di `OnTileActionListener` (null per `NullOp`). Pura. */
+internal fun fluidMapTileEvent(
+  op: TileOperation,
+  x: Int,
+  y: Int,
+  z: Int,
+  sourceId: String?,
+): FluidMapTileEvent? {
+  val kind = op.toFluidTileEventKind() ?: return null
+  val source = sourceId.orEmpty()
+  return FluidMapTileEvent(
+    kind = kind,
+    sourceId = source,
+    rasterLayerId = fluidMapRasterIdFromSource(source),
+    zoom = z,
+    x = x,
+    y = y,
+  )
+}
+
+/**
+ * R38 · FW-18 · Smistamento unico di `OnTileActionListener` di MapLibre:
+ * - consegna ogni evento significativo a [onTileEvent];
+ * - su `TileOperation.Error`, mantiene l'handling esistente su [gate] e [onLoadFailed] (con log privo di coordinate);
+ * - su `LoadFromNetwork`, `LoadFromCache` o `EndParse`, se la sorgente era fallita emette [FluidMapLoadRecovery] e
+ *   riarma [gate].
+ */
+internal fun handleMapLibreTileAction(
+  op: TileOperation,
+  x: Int,
+  y: Int,
+  z: Int,
+  sourceId: String?,
+  gate: FluidMapTileFailureGate,
+  layers: List<FluidMapRasterLayer>,
+  onTileEvent: ((FluidMapTileEvent) -> Unit)?,
+  onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+  onLoadRecovered: ((FluidMapLoadRecovery) -> Unit)?,
+) {
+  val event = fluidMapTileEvent(op, x, y, z, sourceId) ?: return
+  onTileEvent?.invoke(event)
+  when (op) {
+    TileOperation.Error -> {
+      if (onLoadFailed == null && onLoadRecovered == null) return
+      val failure = gate.failed(event.sourceId, layers) ?: return
+      if (onLoadFailed != null) {
+        val what = if (failure.kind == FluidMapLoadFailureKind.RasterLayer) "uno strato dell'app" else "la mappa"
+        runCatching { Log.w(FluidMapLog, "tessere: $what ne perde una") }
+        onLoadFailed(failure)
+      }
+    }
+    TileOperation.LoadFromNetwork, TileOperation.LoadFromCache, TileOperation.EndParse -> {
+      val recovery = gate.succeeded(event.sourceId, layers) ?: return
+      onLoadRecovered?.invoke(recovery)
+    }
+    else -> Unit
   }
 }
 

@@ -263,9 +263,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai/ai/tools/ToolCard.kt`
 
-- `data class ToolCard(val domain: String, val view: String, val version: Int, val fields: JsonObject, val open: String? = null)` — Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version]. [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista: `fluidtransit://stop/<hash>` per le partenze del bus; R36 (FW-05) `fluidweather://open/<id>[?placeId=<n>]` per le viste meteo; R36 (MG-09) `mycloudgallery://media/<id>` per la foto di MyCloud Gallery. Solo nella forma esatta, senza altro.
+- `data class ToolCard(val domain: String, val view: String, val version: Int, val fields: JsonObject, val open: String? = null)` — Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version]. [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista: `fluidtransit://stop/<hash>` per le partenze del bus; R36 (FW-05) + R38 (FW-16) `fluidweather://open/<id>[?placeId=<n>|gps]` per le viste meteo; R36 (MG-09) `mycloudgallery://media/<id>` per la foto di MyCloud Gallery.
   - `fun validate(): Boolean` — Controlla forma, limiti e destinazione prima di mostrare la scheda.
   - `fun validated(): ToolCard?` — Restituisce la scheda valida da mostrare, con l'eventuale copertina fuori regola omessa.
+  - `companion object`
+    - `const val WEATHER_PLACE_GPS: String` — R38 · FW-16 (3) · Il valore riservato di `placeId` per la posizione attuale (`fluidweather://open/<id>?placeId=gps`).
+    - `val supportedCapabilities: ToolCardCapabilities by lazy` — R38 · FW-16 (1) · Le viste (`<domain>/<view>`) e le destinazioni `open` ammesse da questa versione di [ToolCard], ricavate direttamente da `cardFields` e dalle regole di apertura.
+- `data class ToolCardCapabilities(val views: Set<String>, val openTargets: Map<String, String> = emptyMap())` — R38 · FW-16 (1) · Elenco delle viste [ToolCard] e delle destinazioni `open` ammesse da un'istanza del ponte (`card_views`).
+  - `fun supportsView(domain: String, view: String): Boolean` — Vero se la vista `<domain>/<view>` e' supportata.
+  - `fun supportsOpen(domain: String, view: String, targetPrefix: String? = null): Boolean` — Vero se la vista `<domain>/<view>` ammette `open` (e, se indicato, con prefisso [targetPrefix]).
 
 ## `engine-ai/ai/tools/ToolResults.kt`
 

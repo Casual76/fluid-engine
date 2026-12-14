@@ -20,7 +20,7 @@ val output = ToolOutput(
 
 **In PampAI.** Scegli al massimo una scheda per risposta. Usa l'oggetto restituito da `validated()` anche se lo strumento gira in locale. Mostralo se è disponibile e hai la vista per quella versione. Se la scheda scelta non si può disegnare, resta il testo. Con più strumenti, le altre fonti possono comparire come righe. Le ricevute delle azioni seguono l'esito tipizzato.
 
-**Nel ponte.** Sul protocollo 2 il codec scrive `result.card` come un singolo oggetto, con `open` omesso quando assente. Applica `validated()` in scrittura e lettura. Un array e due chiavi `card` invalidano la proposta. Testo, parti e altri campi del risultato continuano a viaggiare. Un client con il vecchio codec del protocollo 2 ignora la chiave nuova. Il protocollo 1 porta il testo con la stessa busta di prima.
+**Nel ponte.** Sul protocollo 2 il codec scrive `result.card` come un singolo oggetto, con `open` omesso quando assente. Applica `validated()` in scrittura e lettura. Un array e due chiavi `card` invalidano la proposta. Testo, parti e altri campi del risultato continuano a viaggiare. Un client con il vecchio codec del protocollo 2 ignora la chiave nuova. Il protocollo 1 porta il testo con la stessa busta di prima. Dalla R38 (FW-16 (1)) `ToolCard.supportedCapabilities` (`ToolCardCapabilities`: `views` e `openTargets` derivati da `cardFields` e dalle regole di `open`) viene esposto anche in negoziazione tramite la capacità `BridgeProtocol.CAP_CARD_VIEWS` (`"card_views"`).
 
 ## Domini e viste della versione 1
 
@@ -68,7 +68,7 @@ Per estendere l'elenco, aggiungi il nome esatto dell'host di immagini ad `artwor
 
 Per `bus/departures` è ammesso `fluidtransit://stop/<hash>`, con hash esadecimale minuscolo da 1 a 16 cifre. È la forma canonica F8.12 della pagina fermata.
 
-Per tutte le viste `weather/*` (R36) è ammesso l'indirizzo canonico F8.12 di FluidWeather, `fluidweather://open/<id>` con `?placeId=<n>` facoltativo. `<id>` è una di queste pagine, in minuscolo: `home`, `nowcast`, `hourly`, `daily`, `precipitation`, `pressure`, `air-quality`, `sun`, `moon`, `details`, `radar`, `benchmark`, `report`, `settings`, `settings-ai`, `settings-engine`. L'unica interrogazione ammessa è `placeId`, un intero positivo che sta in un `Long`, scritto in cifre senza zeri davanti. Si rifiutano altri schemi e host, percorsi diversi, altre chiavi, frammenti, credenziali, porte, codifiche percentuali e spazi.
+Per tutte le viste `weather/*` (R36, esteso in R38 · FW-16 (3)) è ammesso l'indirizzo canonico F8.12 di FluidWeather, `fluidweather://open/<id>` con `?placeId=<n|gps>` facoltativo. `<id>` è una di queste pagine, in minuscolo: `home`, `nowcast`, `hourly`, `daily`, `precipitation`, `pressure`, `air-quality`, `sun`, `moon`, `details`, `radar`, `benchmark`, `report`, `settings`, `settings-ai`, `settings-engine`. L'unica interrogazione ammessa è `placeId`: un intero positivo che sta in un `Long`, scritto in cifre senza zeri davanti, oppure il valore riservato esatto in minuscolo `gps` (`ToolCard.WEATHER_PLACE_GPS`) per la posizione corrente. Si rifiutano altri schemi e host, percorsi diversi, altre chiavi, varianti maiuscole di `gps`, frammenti, credenziali, porte, codifiche percentuali e spazi.
 
 Per `gallery/media` (R36) è ammesso `mycloudgallery://media/<id>`. `<id>` ha da 1 a 128 caratteri fra lettere ASCII, cifre, `-` e `_`, con un punto solo fra due di questi: `IMG_2041.jpg` sì, `..`, `.nascosto` e `nome.` no. Niente barre, spazi, codifiche percentuali, interrogazioni o frammenti.
 

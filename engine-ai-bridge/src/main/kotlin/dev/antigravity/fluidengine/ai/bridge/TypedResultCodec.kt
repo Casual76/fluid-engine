@@ -65,6 +65,45 @@ internal object TypedResultCodec {
     return if (unique) envelope else JsonObject(envelope + ("result" to JsonObject(result - "card")))
   }
 
+  /**
+   * R38 · FW-16 (1) · Codifica le viste [ToolCard] e le destinazioni `open` ammesse dall'ospite per la capacita'
+   * `card_views` di [BridgeProtocol.negotiate].
+   */
+  fun encodeCardViews(capabilities: ToolCardCapabilities): JsonObject = buildJsonObject {
+    put("views", buildJsonArray { capabilities.views.forEach { add(JsonPrimitive(it)) } })
+    put("open", buildJsonObject { capabilities.openTargets.forEach { (view, target) -> put(view, target) } })
+  }
+
+  /**
+   * R38 · FW-16 (1) · Decodifica `card_views` dalla risposta di [BridgeProtocol.negotiate] in modo fail-closed:
+   * richiede un oggetto JSON con `views` (array di identificatori `<domain>/<view>`) e un'eventuale mappa `open`
+   * (vista ammessa -> prefisso di destinazione valido). Restituisce null se la forma e' rotta.
+   */
+  fun decodeCardViews(json: JsonObject?): ToolCardCapabilities? {
+    json ?: return null
+    val rawViews = json["views"] as? JsonArray ?: return null
+    val views = LinkedHashSet<String>(rawViews.size)
+    for (element in rawViews) {
+      val id = (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+      if (id.length > MAX_CARD_VIEW_LEN || !cardViewIdPattern.matches(id)) return null
+      views += id
+    }
+    val openTargets = LinkedHashMap<String, String>()
+    if ("open" in json) {
+      val rawOpen = json["open"] as? JsonObject ?: return null
+      for ((view, element) in rawOpen) {
+        val target = (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        if (target.isBlank() || target.length > MAX_OPEN_TARGET_LEN || target.any(Char::isISOControl)) return null
+        if (view in views) openTargets[view] = target
+      }
+    }
+    return ToolCardCapabilities(views = views, openTargets = openTargets)
+  }
+
+  private const val MAX_CARD_VIEW_LEN = 128
+  private const val MAX_OPEN_TARGET_LEN = 128
+  private val cardViewIdPattern = Regex("[a-z][a-z0-9_-]*/[a-z][a-z0-9_-]*")
+
   private val cardKeys = setOf("domain", "view", "version", "fields", "open")
   private val uniqueCard = SingleField("card", JsonElement.serializer()) { it is JsonObject }
   private val uniqueResultCard = SingleField("result", uniqueCard) { it }

@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -114,11 +116,32 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   var minZoom: Double = 1.0
   var maxZoom: Double = 19.0
 
+  private val topObscuredState = mutableStateOf(0.dp)
+
+  /**
+   * R38 · FW-15 · Quanto della parte alta della mappa coprono barre, pillole o legende sopra: i comandi
+   * ([show], [centerOnUser], la scelta di un segnaposto) centrano i punti nella fascia visibile fra [topObscured] e
+   * [bottomObscured], in modo simmetrico rispetto a [bottomObscured]. Valori non finiti (`Dp.Unspecified`,
+   * `Dp.Infinity`) o negativi sono sanitizzati a `0.dp`.
+   */
+  var topObscured: Dp
+    get() = topObscuredState.value
+    set(value) {
+      topObscuredState.value = sanitizedObscured(value)
+    }
+
+  private val bottomObscuredState = mutableStateOf(0.dp)
+
   /**
    * Quanto del fondo della mappa copre il foglio sopra (il suo detent di riposo): l'attribuzione sta sopra, e i comandi
    * centrano i punti nella parte che si vede. Lo scrive [FluidMapSheet]; un'app con un suo pannello lo scrive lei.
+   * Valori non finiti (`Dp.Unspecified`, `Dp.Infinity`) o negativi sono sanitizzati a `0.dp`.
    */
-  var bottomObscured: Dp by mutableStateOf(0.dp)
+  var bottomObscured: Dp
+    get() = bottomObscuredState.value
+    set(value) {
+      bottomObscuredState.value = sanitizedObscured(value)
+    }
 
   /**
    * R6-C3 · Vero se lo stato viene dalla ricreazione dell'attività ([Saver]): il foglio sopra è già al suo posto, e la
@@ -126,12 +149,28 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
    */
   internal var restoredFromSave: Boolean = false
 
-  /** La misura della superficie in pixel e la densita', scritte dalla mappa quando cambiano. */
+  /**
+   * R38 · FW-15 · La misura della superficie in pixel e la densita' dello schermo, pubbliche in lettura e scritte dalla
+   * mappa o da [FluidMapEngine.Surface] anche quando e' usata da sola (senza [FluidMap]).
+   */
   var sizePx: IntSize by mutableStateOf(IntSize.Zero)
     internal set
-  internal var density: Float = 1f
+  var density: Float by mutableFloatStateOf(1f)
+    internal set
 
-  /** Col movimento ridotto i voli diventano salti. Lo scrive la mappa dalla politica del movimento. */
+  /**
+   * R38 · FW-15 · Contatore osservabile dei fotogrammi ridisegnati dalla mappa (sale a ogni fotogramma finito di
+   * MapLibre e a ogni ridisegno di [FluidSketchMapEngine]). Chi usa [FluidMapEngine.Surface] da sola lo osserva
+   * (es. `snapshotFlow { state.renderCount }.collect { backdrop.notifyChanged() }`) per far reagire il vetro adattivo
+   * sopra la superficie anche quando arrivano nuove tessere a camera ferma.
+   */
+  var renderCount: Long by mutableLongStateOf(0L)
+    private set
+
+  /** Contatore grezzo senza lettura di snapshot, cosi' [reportRendered] chiamato nel disegno non crea cicli di ridisegno. */
+  private var renderedFrames: Long = 0L
+
+  /** Col movimento ridotto i voli diventano salti. Lo scrive la mappa o la [FluidMapEngine.Surface] dalla politica del movimento. */
   internal var reducedMotion: Boolean = false
 
   private var driver: FluidMapCameraDriver? = null
@@ -207,6 +246,25 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   /** Chi ascolta la mappa vera che ridisegna (la mappa, perche' il vetro adattivo rilegga lo sfondo). */
   internal var onRendered: (() -> Unit)? = null
 
+  /**
+   * R38 · FW-15 · Il motore aggiorna la misura e la densita' della superficie ([sizePx], [density]), cosi' [projector]
+   * e i gesti funzionano anche quando [FluidMapEngine.Surface] e' usata da sola.
+   */
+  fun reportViewport(sizePx: IntSize, density: Float) {
+    if (density.isFinite() && density > 0f) this.density = density
+    this.sizePx = sizePx
+  }
+
+  /**
+   * R38 · FW-15 · Il motore segnala un fotogramma disegnato: incrementa [renderCount] (senza leggere stato Compose nel
+   * disegno) e avvisa eventuali ascoltatori del vetro adattivo.
+   */
+  fun reportRendered() {
+    val next = ++renderedFrames
+    renderCount = next
+    onRendered?.invoke()
+  }
+
   /** Chi ascolta il tocco sulla mappa (la mappa, per togliere la scelta). */
   internal var onTap: ((FluidGeoPoint) -> Unit)? = null
 
@@ -280,14 +338,17 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
     animateTo(target, FluidMapMotion.NorthMillis)
   }
 
-  /** Mostra tutti i [points] (con [paddingDp] attorno, sopra il foglio), nord in alto. Niente se l'elenco e' vuoto. */
+  /** Mostra tutti i [points] (con [paddingDp] attorno, nella fascia fra [topObscured] e [bottomObscured]), nord in alto. Niente se l'elenco e' vuoto. */
   suspend fun show(points: Collection<FluidGeoPoint>, paddingDp: Double = 56.0, maxZoom: Double = 16.0) {
     val bounds = FluidGeoBounds.of(points) ?: return
     val size = sizePx
     if (size.width <= 0 || size.height <= 0) return
-    val w = size.width / density.toDouble()
-    val visibleH = size.height / density.toDouble() - bottomObscured.value
-    val fit = FluidMapProjection.fit(bounds, w, max(visibleH, 1.0), paddingDp, maxZoom)
+    val safeDensity = density.toDouble().let { if (it.isFinite() && it > 0.0) it else 1.0 }
+    val w = size.width / safeDensity
+    val top = sanitizedObscuredDp(topObscured)
+    val bottom = sanitizedObscuredDp(bottomObscured)
+    val visibleH = (size.height / safeDensity - top - bottom).coerceAtLeast(1.0)
+    val fit = FluidMapProjection.fit(bounds, w, visibleH, paddingDp, maxZoom)
     animateTo(shiftedForSheet(fit))
   }
 
@@ -304,16 +365,26 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
   }
 
   /**
-   * La camera che mette il centro di [target] al centro della parte che si vede (sopra il foglio): il centro vero scende
-   * di meta' del foglio.
+   * R38 · FW-15 · La camera che mette il centro di [target] al centro della fascia visibile fra [topObscured] e
+   * [bottomObscured]: lo spostamento verticale sullo schermo e' `(topObscured - bottomObscured) / 2` (compatibile al
+   * pixel con il solo [bottomObscured] quando [topObscured] e' 0). Se i margini coprono l'intera altezza della
+   * superficie (`top + bottom >= heightDp`), lascia il centro di [target] al centro dello schermo invece di spingerlo
+   * fuori dal riquadro.
    */
   internal fun shiftedForSheet(target: FluidMapCamera): FluidMapCamera {
-    val obscured = bottomObscured.value.toDouble()
-    if (obscured <= 0.0 || sizePx.height <= 0) return target
     val size = sizePx
-    val projector = FluidMapProjector(target, size.width.toFloat(), size.height.toFloat(), density)
-    val shiftPx = (obscured / 2.0 * density).toFloat()
-    return projector.panned(androidx.compose.ui.geometry.Offset(0f, -shiftPx))
+    if (size.width <= 0 || size.height <= 0) return target
+    val top = sanitizedObscuredDp(topObscured)
+    val bottom = sanitizedObscuredDp(bottomObscured)
+    if (top <= 0.0 && bottom <= 0.0) return target
+    val safeDensity = density.toDouble().let { if (it.isFinite() && it > 0.0) it else 1.0 }
+    val heightDp = size.height / safeDensity
+    if (top + bottom >= heightDp) return target
+    val netShiftDp = (top - bottom) / 2.0
+    if (netShiftDp == 0.0) return target
+    val projector = FluidMapProjector(target, size.width.toFloat(), size.height.toFloat(), safeDensity.toFloat())
+    val deltaYPx = (netShiftDp * safeDensity).toFloat()
+    return projector.panned(androidx.compose.ui.geometry.Offset(0f, deltaYPx))
   }
 
   private fun clamp(target: FluidMapCamera): FluidMapCamera {
@@ -407,6 +478,16 @@ fun rememberFluidMapState(initial: FluidMapCamera, styleId: String? = null): Flu
 
 /** La direzione «nord» piu' vicina a [bearing] (0, 360, -360…): la bussola gira per la strada breve. */
 internal fun nearestNorth(bearing: Double): Double = Math.round(bearing / 360.0) * 360.0
+
+/** R38 · FW-15 · Sanitizza un margine [Dp] (`Dp.Unspecified`/`NaN`, `Dp.Infinity`, negativi -> `0.dp`). */
+internal fun sanitizedObscured(value: Dp): Dp =
+  if (value.value.isFinite() && value.value > 0f) value else 0.dp
+
+internal fun sanitizedObscuredDp(value: Dp): Double =
+  value.value.toDouble().let { if (it.isFinite() && it > 0.0) it else 0.0 }
+
+internal fun sanitizedObscuredDpFloat(value: Dp): Float =
+  value.value.let { if (it.isFinite() && it > 0f) it else 0f }
 
 /**
  * Quanto del tragitto del centro e' fatto al tempo [t], se lo zoom va da [from] a [to] in modo lineare: la frazione della

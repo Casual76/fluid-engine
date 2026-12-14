@@ -33,7 +33,10 @@ Catalogo delle firme: [`../api/map.md`](../api/map.md) (generato). Il foglio sot
 | muovere la camera | `state.animateTo(camera)`, `state.show(punti)`, `state.zoomBy(1.0)`, `state.resetNorth()`, `state.centerOnUser()` |
 | un segnaposto disegnato da me (una miniatura della foto) | `FluidMap(…, markerContent = { cluster, scelto -> Miniatura(cluster) })` |
 | il radar della pioggia a fotogrammi, una mappa di calore, tessere XYZ mie sopra la mappa (R36) | `FluidMap(…, rasterLayers = listOf(FluidMapRasterLayer("radar", listOf("https://…/{z}/{x}/{y}.png"), opacity = 0.8f)))` (sezione «Gli strati raster dell'app») |
-| sapere che lo stile non si carica (la rete, un indirizzo sbagliato) | `FluidMap(…, onStyleLoadFailed = { motivo -> … })`: una volta per richiesta di stile |
+| sapere che lo stile o una tessera non si caricano, o ascoltare la pressione lunga su `FluidMap` (R38) | `FluidMap(…, onLoadFailed = { f -> … }, onMapLongClick = { punto -> … })` (e `onStyleLoadFailed` resta per il solo stile) |
+| tenere i punti nella fascia libera fra barra in alto e foglio in basso (R38) | `state.topObscured = 96.dp` accanto a `state.bottomObscured` |
+| disegnare pallino posizione o bussola sopra una `Surface` usata da sola (R38) | `FluidMapUserDot(state)` e `FluidMapCompass(state)` |
+| limitare le richieste per host (es. RainViewer 100 req/min), forzare cache su tessere immutabili o intercettare HTTP 429 e recupero strati (R38) | `FluidMapNetwork.configure(FluidMapNetworkPolicy.rateLimits("tilecache.rainviewer.com" to 100), onRateLimited = { … })` + `engine.Surface(…, onTileEvent = { … }, onLoadRecovered = { … })` |
 | un mio server di mappe (PMTiles sul cloud, un'istanza mia di OpenFreeMap) | `FluidMap(…, styles = listOf(FluidMapStyle("mio", "Mappa", uri = "https://…/style.json", attribution = …)))` |
 | la mappa senza rete, nelle prove o in un'anteprima | `CompositionLocalProvider(LocalFluidMapEngine provides FluidSketchMapEngine()) { … }` |
 | le coordinate scritte come Mappe, e da copiare | `FluidGeoFormat.display(punto)` («43,77310° N, 11,25560° E»), `FluidGeoFormat.copy(punto)` («43.77310, 11.25560») |
@@ -242,12 +245,23 @@ engine.Surface(
 - **La pressione lunga** (`onMapLongClick`): con MapLibre è il suo `OnMapLongClickListener`, il gesto deciso da lui, col
   punto sotto il dito; non fa anche un tocco. Null: MapLibre la passa avanti come prima, e nel disegno il dito fermo
   resta un tocco.
-- **Compatibilità.** Le due superfici di prima restano (quella di R35 e quella di R36 con `onStyleLoadFailed`), con le
-  stesse firme. La nuova ha di serie, per un motore dell'app scritto prima, la superficie di R36: lo stile che non arriva
-  diventa `Style`, le tessere non si dicono e la pressione lunga non c'è. `FluidMap` non cambia firma: la rotazione le
-  arriva dallo stato; motivo tipato e pressione lunga sono della superficie.
-- **Nelle prove**: `FluidSketchMapEngine.failTileLoad(rasterLayerId)` fa come una tessera che non arriva (null: una
-  tessera della mappa), come `failStyleLoad(motivo)` per lo stile.
+- **Compatibilità.** Le superfici precedenti restano (R35, R36 con `onStyleLoadFailed`, R37 con `onLoadFailed` e `onMapLongClick`), con le stesse firme. La nuova (R38) ha di serie, per un motore dell'app scritto prima, la superficie di R37.
+- **Superficie autonoma, vetro adattivo, controlli pubblici e margine in alto (R38 · FW-15 punti 4–6 + FW-17).**
+  - **Viewport e movimento ridotto automatici:** quando `FluidMapEngine.Surface` è composta **da sola** (senza `FluidMap`), sia `FluidMapLibreEngine` sia `FluidSketchMapEngine` scrivono da sé `state.sizePx`, `state.density` e `state.reducedMotion` (anche sostituendo `state` su una superficie già misurata). Così `state.projector()` non è mai nullo dopo la prima misura, i gesti su `FluidSketchMapEngine` funzionano nelle prove senza scritture a mano e il movimento ridotto è rispettato.
+  - **Lettura pubblica e `renderCount` (FW-17):** `FluidMapState.sizePx`, `FluidMapState.density` e il contatore osservabile `FluidMapState.renderCount` sono pubblici in lettura (`renderCount` sale a ogni fotogramma finito di MapLibre e a ogni ridisegno di `FluidSketchMapEngine`, senza causare cicli di ridisegno). Chi mette un vetro adattivo sopra una `Surface` da sola può osservare `snapshotFlow { state.renderCount }.collect { backdrop.notifyChanged() }`.
+  - **`FluidMapUserDot` e `FluidMapCompass` pubblici (FW-15 punto 5):** entrambi sono componibili direttamente anche sopra una `Surface` usata da sola (`FluidMapUserDot(state, modifier, labels)`, `FluidMapCompass(state, modifier, backdrop, labels)`). **I crediti di `FluidMap` non si spengono mai** (obbligo di licenza delle tessere ODbL / OpenFreeMap).
+  - **Margine superiore `FluidMapState.topObscured` (FW-15 punto 6):** accanto a `bottomObscured`, sposta il centro visibile e riduce l'altezza utile in `shiftedForSheet`, `show`, `centerOnUser` e nella scoperta del segnaposto scelto (`selectedMarkerId`), in modo simmetrico rispetto a `bottomObscured` e 100 % compatibile quando `topObscured == 0.dp`. Valori non finiti (`Dp.Unspecified`, `Dp.Infinity`) o negativi sono sanitizzati a `0.dp`; se `topObscured + bottomObscured >= height` il centro resta dentro la superficie.
+  - **Motivo tipato e pressione lunga su `FluidMap`:** `FluidMap` espone ora anche `onLoadFailed: ((FluidMapLoadFailure) -> Unit)? = null` e `onMapLongClick: ((FluidGeoPoint) -> Unit)? = null` (inoltrati alla `Surface`; la firma precedente a 17 parametri di R36 resta nel bytecode come ponte `@Deprecated(level = HIDDEN)`).
+- **Nelle prove**: `FluidSketchMapEngine.failTileLoad(rasterLayerId)` fa come una tessera che non arriva (null: una tessera della mappa), come `failStyleLoad(motivo)` per lo stile; dalla R38 anche `emitTileEvent(kind, rasterLayerId, zoom, x, y)` e `succeedTileLoad(rasterLayerId)`.
+
+## Rete delle sorgenti raster e recupero (R38 · FW-18)
+
+Per sorgenti raster con limiti di frequenza (come RainViewer a 100 richieste/minuto) o tessere immutabili:
+
+- **Eventi di tessera per sorgente (`onTileEvent`).** La 4ª firma di `FluidMapEngine.Surface(…, onTileEvent, onLoadRecovered)` espone `FluidMapTileEvent(kind, sourceId, rasterLayerId, zoom, x, y)` con `FluidMapTileEventKind` (`RequestedFromCache`, `RequestedFromNetwork`, `LoadedFromNetwork`, `LoadedFromCache`, `ParseStarted`, `ParseFinished`, `Cancelled`, `Error`), mappati da `TileOperation` di MapLibre senza perdere l'handling di `Error` di R37 (`OnTileActionListener` resta registrato solo quando almeno uno fra `onLoadFailed`, `onTileEvent`, `onLoadRecovered` è non nullo).
+- **Limite richieste per host e `Cache-Control` (`FluidMapNetwork`, `FluidMapNetworkPolicy`, `FluidMapHostPolicy`).** `FluidMapNetwork.configure(policy, onRateLimited)` installa sul client OkHttp di MapLibre (`HttpRequestUtil.setOkHttpClient`, preservando `maxRequestsPerHost = 20`) un interceptor thread-safe con **token bucket per host** (`FluidMapNetworkPolicy.rateLimits("tilecache.rainviewer.com" to 100, cacheControl = "public, max-age=86400, immutable")`). Chiamabile anche prima dell'avvio di MapLibre (applicato in modo idempotente da `FluidMapLibreEngine.ensureStarted` e alla prima composizione di `Surface`), e riconfigurabile a caldo con snapshot atomico senza ricreare il pool; `FluidMapNetwork.reset()` ripristina il client predefinito e azzera policy e ascoltatori. L'eventuale `cacheControl` (validato secondo i caratteri ASCII HTTP ammessi da OkHttp) si applica solo alle risposte `200`/`304` dell'host in policy (rimuovendo `Expires` e `Pragma`, mai su `204` né sugli errori). Gli host non presenti nella policy passano intatti senza attese né modifiche.
+- **HTTP 429 tipato (`FluidMapRateLimitEvent`).** Ogni risposta 429 produce un `FluidMapRateLimitEvent(host, retryAfterMillis, limit, remaining, resetSeconds)` estratto da `Retry-After` (secondi o data HTTP RFC 1123) e dalle intestazioni `x-ratelimit-*` / `x-rate-limit-*` / `ratelimit-*` con tetto difensivo `FluidMapNetwork.MaxRateLimitBackoffMillis` (15 minuti), applica il backoff al token bucket dell'host se in policy e avvisa `onRateLimited` e gli ascoltatori registrati con `addRateLimitListener` sul thread principale. I log riportano solo il nome host e l'attesa (mai URL, chiavi o coordinate `z/x/y`, regola R7-C2).
+- **Evento di recupero e reset pulito (`FluidMapLoadRecovery`, `onLoadRecovered`).** Quando dopo un errore di strato raster, tessera o stile arriva una tessera valida (`LoadedFromNetwork`, `LoadedFromCache`, `ParseFinished`) o uno stile nuovo, la superficie chiama `onLoadRecovered(FluidMapLoadRecovery(kind, rasterLayerId))` una volta sola e riarma il gate. La rimozione di uno strato o lo smontaggio/rimontaggio della superficie azzerano il gate in modo pulito.
 
 ## Lo stato: `FluidMapState`
 
@@ -259,12 +273,14 @@ engine.Surface(
 | `camera` | dove guarda adesso; **cambia a ogni fotogramma**: leggerla in disegno o misura, o con un `derivedStateOf` |
 | `userLocation`, `tracking` | la posizione data dall'app; se la mappa la segue (`FluidMapTracking.Off`/`Follow`) |
 | `styleId` | lo stile scelto nei livelli |
+| `topObscured` | R38 · FW-15: quanto coprono barre/pillole in alto; si combina in modo simmetrico con `bottomObscured` in `show`, `centerOnUser` e `selectedMarkerId` |
 | `bottomObscured` | quanto copre il foglio (lo scrive `FluidMapSheet`): l'attribuzione sta sopra, i voli centrano sopra |
+| `sizePx`, `density`, `renderCount` | R38 · FW-15/FW-17: misura in pixel, densità schermo e contatore osservabile dei ridisegni (pubblici in lettura, popolati anche da `Surface` da sola) |
 | `animateTo`, `moveTo`, `zoomBy`, `resetNorth`, `show(punti)`, `centerOnUser()` | i comandi della camera (450 ms, 350 per il nord, 300 per il doppio tocco: a occhio) |
 | `projector()` | la proiezione di adesso (`FluidMapProjector`: dallo schermo alla Terra e ritorno) |
 | `rotateGesturesEnabled` | R37 · FW-15: se due dita girano la mappa (di serie sì); salvato con lo stato |
 | `isAttached` | R37 · FW-15: vero quando la mappa vera è collegata (osservabile) |
-| `attach`, `report`, `reportGesture`, `reportTap` | per chi scrive un motore; `attach` porta alla mappa la camera chiesta prima (R37) |
+| `attach`, `report`, `reportGesture`, `reportTap`, `reportViewport`, `reportRendered` | per chi scrive un motore; `attach` porta alla mappa la camera chiesta prima (R37) |
 
 ## Il foglio e la scheda del luogo
 
@@ -468,6 +484,8 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
   dimentica solo ciò che ha tolto, il fallimento dello stile una volta per richiesta (lo stile arrivato non lo riarma).
   `R36MapRasterUiTest` (Robolectric, sul disegno): gli strati nella mappa vera di Compose, il tema e lo stile che li
   rimettono, `onStyleLoadFailed` all'app una volta per caricamento, i crediti, un motore scritto prima di R36.
+- `R38FW15SurfaceViewportTest`, `R38FW15DotCompassTest`, `R38FW15TopPaddingTest`, `R38FW15MapLongPressTest` (JVM + Robolectric): `Surface` autonoma (`sizePx`/`density`/`reducedMotion`/`renderCount` e gesti senza scritture a mano), `FluidMapUserDot` e `FluidMapCompass` pubblici, `topObscured` simmetrico con `bottomObscured`, `onLoadFailed`/`onMapLongClick` su `FluidMap` e compatibilità binaria.
+- `R38FW18RasterNetworkTest` (JVM + Robolectric + MockWebServer): eventi `TileOperation` per sorgente, token bucket per host deterministico senza `Thread.sleep` e thread-safe, override `Cache-Control` (host fuori policy intatti), HTTP 429 tipato con `Retry-After`/`x-ratelimit-*` + backoff e riservatezza R7-C2, recupero dopo errore e reset del gate al rimontaggio.
 - `F8p26PlacesHealthUiTest` (galleria, Robolectric): il foglio che torna giù invece di chiudersi, la scheda con «Copia
   coordinate», la posizione simulata, la cartolina che apre la mappa.
 - La galleria: «Elementi nuovi › Luoghi e salute» (`mappa`, `mappa-disegno`, `cartolina`, `cartolina-visore`), con
@@ -487,6 +505,8 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
 | MapLibre (superficie, ciclo di vita, cartolina) | `FluidMapLibreEngine.kt` |
 | il disegno e i suoi gesti | `FluidSketchMapEngine.kt` |
 | gli strati raster dell'app: il modello, i controlli, l'allineamento, la vita dello stile (R36) | `FluidMapRaster.kt` |
+| motivi tipati di errore, recupero, eventi di tessera e gate per sorgente (R37/R38) | `FluidMapLoadFailure.kt` |
+| policy di rete per host, token bucket OkHttp, `Cache-Control`, HTTP 429 tipato (R38 · FW-18) | `FluidMapNetwork.kt` |
 | il foglio, l'host dei modali, la scheda del luogo | `FluidMapSheet.kt` |
 | la cartolina, la cache, il luogo del visore | `FluidMapPostcard.kt` |
 | la posizione di sistema, le licenze | `FluidMapLocation.kt` |

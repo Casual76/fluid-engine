@@ -14,8 +14,8 @@ import kotlinx.serialization.json.booleanOrNull
 /**
  * Una scheda proposta dallo strumento. La vista sceglie come leggere [fields], secondo [version].
  * [open] è l'indirizzo canonico F8.12 della pagina, se ammesso per questa vista: `fluidtransit://stop/<hash>` per le
- * partenze del bus; R36 (FW-05) `fluidweather://open/<id>[?placeId=<n>]` per le viste meteo; R36 (MG-09)
- * `mycloudgallery://media/<id>` per la foto di MyCloud Gallery. Solo nella forma esatta, senza altro.
+ * partenze del bus; R36 (FW-05) + R38 (FW-16) `fluidweather://open/<id>[?placeId=<n>|gps]` per le viste meteo;
+ * R36 (MG-09) `mycloudgallery://media/<id>` per la foto di MyCloud Gallery. Solo nella forma esatta, senza altro.
  */
 data class ToolCard(
   val domain: String,
@@ -46,6 +46,49 @@ data class ToolCard(
     val card = if (cleaned === fields) this else copy(fields = cleaned)
     return card.takeIf(ToolCard::validate)
   }
+
+  companion object {
+    /** R38 · FW-16 (3) · Il valore riservato di `placeId` per la posizione attuale (`fluidweather://open/<id>?placeId=gps`). */
+    const val WEATHER_PLACE_GPS: String = "gps"
+
+    /**
+     * R38 · FW-16 (1) · Le viste (`<domain>/<view>`) e le destinazioni `open` ammesse da questa versione di [ToolCard],
+     * ricavate direttamente da `cardFields` e dalle regole di apertura.
+     */
+    val supportedCapabilities: ToolCardCapabilities by lazy {
+      val views = LinkedHashSet<String>(cardFields.size)
+      val openTargets = LinkedHashMap<String, String>()
+      for (key in cardFields.keys) {
+        val id = "${key.first}/${key.second}"
+        views += id
+        openTargetPrefix(key)?.let { openTargets[id] = it }
+      }
+      ToolCardCapabilities(views = views, openTargets = openTargets)
+    }
+  }
+}
+
+/**
+ * R38 · FW-16 (1) · Elenco delle viste [ToolCard] e delle destinazioni `open` ammesse da un'istanza del ponte
+ * (`card_views`).
+ *
+ * @param views identificatori `<domain>/<view>` riconosciuti (es. `"weather/window"`, `"bus/departures"`).
+ * @param openTargets per ogni vista che ammette [ToolCard.open], il prefisso canonico della destinazione
+ *   (es. `"weather/day" -> "fluidweather://open/"`, `"bus/departures" -> "fluidtransit://stop/"`,
+ *   `"gallery/media" -> "mycloudgallery://media/"`). Le viste senza `open` non compaiono nella mappa.
+ */
+data class ToolCardCapabilities(
+  val views: Set<String>,
+  val openTargets: Map<String, String> = emptyMap(),
+) {
+  /** Vero se la vista `<domain>/<view>` e' supportata. */
+  fun supportsView(domain: String, view: String): Boolean = "$domain/$view" in views
+
+  /** Vero se la vista `<domain>/<view>` ammette `open` (e, se indicato, con prefisso [targetPrefix]). */
+  fun supportsOpen(domain: String, view: String, targetPrefix: String? = null): Boolean {
+    val allowed = openTargets["$domain/$view"] ?: return false
+    return targetPrefix == null || allowed == targetPrefix
+  }
 }
 
 private typealias FieldCheck = (JsonElement) -> Boolean
@@ -55,16 +98,19 @@ private val musicTrack = "music" to "track"
 private val musicQueue = "music" to "queue"
 private val galleryMedia = "gallery" to "media"
 private val artworkHosts = setOf("i.scdn.co", "mosaic.scdn.co")
-private val transitStop = Regex("fluidtransit://stop/[0-9a-f]{1,16}")
+private const val TRANSIT_PREFIX = "fluidtransit://stop/"
+private const val WEATHER_PREFIX = "fluidweather://open/"
+private val transitStop = Regex("${Regex.escape(TRANSIT_PREFIX)}[0-9a-f]{1,16}")
 
 /**
- * R36 · FW-05 · L'indirizzo canonico F8.12 di FluidWeather: schema e host fissi, una delle sue pagine in minuscolo, e al
- * piu' `placeId` con un intero positivo scritto senza zeri davanti (che stia in un `Long` lo controlla [opens]). Niente
- * altre chiavi, frammenti, credenziali, porte o codifiche: il confronto e' sul testo intero.
+ * R36 · FW-05 + R38 · FW-16 (3) · L'indirizzo canonico F8.12 di FluidWeather: schema e host fissi, una delle sue
+ * pagine in minuscolo, e al piu' `placeId` con un intero positivo scritto senza zeri davanti (che stia in un `Long` lo
+ * controlla [opens]) oppure il valore riservato `gps` (posizione attuale, tutto minuscolo). Niente altre chiavi,
+ * frammenti, credenziali, porte o codifiche: il confronto e' sul testo intero.
  */
 private val weatherPage = Regex(
-  "fluidweather://open/(?:home|nowcast|hourly|daily|precipitation|pressure|air-quality|sun|moon|details|radar|benchmark" +
-    "|report|settings|settings-ai|settings-engine)(?:\\?placeId=([1-9][0-9]{0,18}))?",
+  "${Regex.escape(WEATHER_PREFIX)}(?:home|nowcast|hourly|daily|precipitation|pressure|air-quality|sun|moon|details|radar|benchmark" +
+    "|report|settings|settings-ai|settings-engine)(?:\\?placeId=(gps|[1-9][0-9]{0,18}))?",
 )
 private const val WEATHER_OPEN_MAX = 64
 
@@ -72,19 +118,29 @@ private const val WEATHER_OPEN_MAX = 64
  * R36 · MG-09 · L'indirizzo di una foto o di un video di MyCloud Gallery: lettere ASCII, cifre, `-` e `_`, con un punto
  * solo fra due di questi (niente `.`, `..`, punti in testa o in coda), niente barre, spazi o codifiche percentuali.
  */
-private val galleryItem = Regex("mycloudgallery://media/[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*")
 private const val GALLERY_PREFIX = "mycloudgallery://media/"
+private val galleryItem = Regex("${Regex.escape(GALLERY_PREFIX)}[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*")
 private const val GALLERY_ID_MAX = 128
 
 /** I minuti coperti al piu' dalla pioggia minuto per minuto (`weather/nowcast`): tre ore. */
 private const val NOWCAST_SPAN_MINUTES = 180L
 
+/** R38 · FW-16 (1) · Il prefisso canonico `open` ammesso per la vista [key], o null se la vista non ha `open`. */
+private fun openTargetPrefix(key: Pair<String, String>): String? = when {
+  key == busDepartures -> TRANSIT_PREFIX
+  key.first == "weather" -> WEATHER_PREFIX
+  key == galleryMedia -> GALLERY_PREFIX
+  else -> null
+}
+
 /** L'indirizzo [open] e' ammesso per la vista [key]? Ogni vista ha la sua destinazione, nella sua forma esatta. */
 private fun opens(key: Pair<String, String>, open: String): Boolean = when {
   key == busDepartures -> open.length <= 36 && transitStop.matches(open)
-  // R36 · FW-05: tutte le viste meteo aprono la pagina di FluidWeather.
+  // R36 · FW-05 + R38 · FW-16 (3): tutte le viste meteo aprono la pagina di FluidWeather (placeId numerico o `gps`).
   key.first == "weather" -> open.length <= WEATHER_OPEN_MAX &&
-    weatherPage.matchEntire(open)?.groupValues?.get(1)?.let { place -> place.isEmpty() || place.toLongOrNull() != null } == true
+    weatherPage.matchEntire(open)?.groupValues?.get(1)?.let { place ->
+      place.isEmpty() || place == ToolCard.WEATHER_PLACE_GPS || place.toLongOrNull() != null
+    } == true
   key == galleryMedia -> open.length <= GALLERY_PREFIX.length + GALLERY_ID_MAX && galleryItem.matches(open)
   else -> false
 }

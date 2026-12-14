@@ -41,6 +41,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val MAX_PROTOCOL`
   - `const val CAP_TYPED_RESULTS`
   - `const val CAP_OPERATION_ID`
+  - `const val CAP_CARD_VIEWS` — R38 · FW-16 (1) · Capacita' del ponte che elenca le viste [ToolCard] e le destinazioni `open` ammesse dall'ospite.
   - `val CAPABILITIES: Set<String>`
   - `const val METHOD_NEGOTIATE`
   - `fun negotiationRequest(): JsonObject`
@@ -95,7 +96,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class Status(val state: String, val detail: String?, val progress: Double?, val text: String?, val escalate: Boolean, val parts: List<RemotePart>, val result: dev.antigravity.fluidengine.ai.tools.ToolResultDetails? = null) : RemoteResult`
   - `data class Error(val message: String) : RemoteResult`
 - `fun JsonArray?.strings(): List<String>` — Per i test e per chi vuole leggere un `parameters` senza il registry.
-- `data class BridgeNegotiation(val protocol: Int = 1, val capabilities: Set<String> = emptySet())` — Negotiated transport features, available to app capability gates. No durable dedup capability exists.
+- `data class BridgeNegotiation(val protocol: Int = 1, val capabilities: Set<String> = emptySet(), val cardViews: ToolCardCapabilities? = null)` — Negotiated transport features, available to app capability gates. No durable dedup capability exists. R38 · FW-16 (1): [cardViews] elenca le viste [ToolCard] e le destinazioni `open` dichiarate dall'ospite quando la capacita' [BridgeProtocol.CAP_CARD_VIEWS] e' stata negoziata; null per ospiti pre-R38.
+  - `fun copy(protocol: Int = this.protocol, capabilities: Set<String> = this.capabilities): BridgeNegotiation` — **DEPRECATO: Retained for binary compatibility**
+  - `val hasCardViews: Boolean get()` — Vero se l'ospite ha negoziato [BridgeProtocol.CAP_CARD_VIEWS] con un elenco valido di viste.
   - `fun toJson(): JsonObject`
 
 ## `engine-ai-bridge/ai/bridge/RemoteTools.kt`

@@ -21,9 +21,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -38,11 +41,15 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -99,6 +106,7 @@ class FluidSketchMapEngine(
 
   private val styleFailureListeners = ArrayList<(String) -> Boolean>()
   private val tileFailureListeners = ArrayList<(String) -> Boolean>()
+  private val tileEventListeners = ArrayList<(FluidMapTileEvent) -> Boolean>()
 
   /**
    * FW-02 · Fa come uno stile che non arriva: ogni mappa composta adesso con questo motore chiama il suo
@@ -127,6 +135,33 @@ class FluidSketchMapEngine(
     return told
   }
 
+  /**
+   * R38 · FW-18 · Simula un evento di tessera ([kind]) per uno strato raster dell'app ([rasterLayerId]) o per la mappa
+   * (null): lo consegna a `onTileEvent`, e se [kind] e' `Error` o un caricamento riuscito (`LoadedFromNetwork`,
+   * `LoadedFromCache`, `ParseFinished`) aggiorna anche la porta degli errori/recupero (`onLoadFailed` / `onLoadRecovered`).
+   * Vero se almeno una superficie ha ricevuto l'evento o un cambio di stato. Dal thread principale.
+   */
+  fun emitTileEvent(
+    kind: FluidMapTileEventKind,
+    rasterLayerId: String? = null,
+    zoom: Int = 0,
+    x: Int = 0,
+    y: Int = 0,
+  ): Boolean {
+    val sourceId = rasterLayerId?.let { FluidMapRasterPrefix + it } ?: BaseLayer
+    val event = FluidMapTileEvent(kind, sourceId, rasterLayerId, zoom, x, y)
+    var delivered = false
+    for (listener in tileEventListeners.toList()) if (listener(event)) delivered = true
+    return delivered
+  }
+
+  /**
+   * R38 · FW-18 · Scorciatoia di prova: simula una tessera caricata dalla rete ([FluidMapTileEventKind.LoadedFromNetwork])
+   * per [rasterLayerId] (o per la mappa se null), facendo scattare `onLoadRecovered` se la sorgente era in errore.
+   */
+  fun succeedTileLoad(rasterLayerId: String? = null): Boolean =
+    emitTileEvent(FluidMapTileEventKind.LoadedFromNetwork, rasterLayerId)
+
   @Composable
   override fun Surface(state: FluidMapState, style: FluidMapStyle, dark: Boolean, modifier: Modifier) {
     Surface(state, style, dark, modifier, emptyList(), null)
@@ -137,6 +172,7 @@ class FluidSketchMapEngine(
     val session = FluidMapStyleSession<FluidSketchRasterStyle>(targetFor = { it }, isLoaded = { true }, onError = { rasterFailed(it) })
     var key: Pair<FluidMapStyle, Boolean>? = null
     val tiles = FluidMapTileFailureGate()
+    var styleHadFailure = false
   }
 
   /**
@@ -154,7 +190,7 @@ class FluidSketchMapEngine(
     rasterLayers: List<FluidMapRasterLayer>,
     onStyleLoadFailed: ((String) -> Unit)?,
   ) {
-    SketchSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, null, null)
+    SketchSurface(state, style, dark, modifier, rasterLayers, onStyleLoadFailed, null, null, null, null)
   }
 
   /**
@@ -173,11 +209,31 @@ class FluidSketchMapEngine(
     onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
     onMapLongClick: ((FluidGeoPoint) -> Unit)?,
   ) {
-    SketchSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick)
+    SketchSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick, null, null)
+  }
+
+  /**
+   * R38 · FW-18 · Il disegno con eventi di tessera ([onTileEvent]), recupero dopo errore ([onLoadRecovered]), motivo
+   * tipato ([onLoadFailed]) e pressione lunga ([onMapLongClick]). Scrive da se' `sizePx`, `density`, `reducedMotion` e
+   * `renderCount` su [state] anche quando e' usato senza [FluidMap].
+   */
+  @Composable
+  override fun Surface(
+    state: FluidMapState,
+    style: FluidMapStyle,
+    dark: Boolean,
+    modifier: Modifier,
+    rasterLayers: List<FluidMapRasterLayer>,
+    onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
+    onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+    onTileEvent: ((FluidMapTileEvent) -> Unit)?,
+    onLoadRecovered: ((FluidMapLoadRecovery) -> Unit)?,
+  ) {
+    SketchSurface(state, style, dark, modifier, rasterLayers, null, onLoadFailed, onMapLongClick, onTileEvent, onLoadRecovered)
   }
 
   @Composable
-  private fun SketchSurface(
+  internal fun SketchSurface(
     state: FluidMapState,
     style: FluidMapStyle,
     dark: Boolean,
@@ -186,31 +242,81 @@ class FluidSketchMapEngine(
     onStyleLoadFailed: ((String) -> Unit)?,
     onLoadFailed: ((FluidMapLoadFailure) -> Unit)?,
     onMapLongClick: ((FluidGeoPoint) -> Unit)?,
+    onTileEvent: ((FluidMapTileEvent) -> Unit)?,
+    onLoadRecovered: ((FluidMapLoadRecovery) -> Unit)?,
   ) {
+    val density = LocalDensity.current.density
+    val reduced = LocalFluidMotionPolicy.current.reducedMotion
+    var lastSize by remember { mutableStateOf(IntSize.Zero) }
+    SideEffect {
+      state.reducedMotion = reduced
+      if (lastSize != IntSize.Zero) state.reportViewport(lastSize, density) else state.density = density
+    }
     val holder = remember { SketchStyleHolder() }
     val styleFailed = rememberUpdatedState(onStyleLoadFailed)
     val loadFailed = rememberUpdatedState(onLoadFailed)
     val longClick = rememberUpdatedState(onMapLongClick)
+    val tileEvent = rememberUpdatedState(onTileEvent)
+    val loadRecovered = rememberUpdatedState(onLoadRecovered)
     DisposableEffect(this) {
       val listener: (String) -> Boolean = { reason ->
         holder.session.styleFailed().also { fresh ->
           if (fresh) {
+            holder.styleHadFailure = true
             styleFailed.value?.invoke(reason)
             loadFailed.value?.invoke(FluidMapLoadFailure(FluidMapLoadFailureKind.Style, fluidMapLoadFailureMessage(reason)))
           }
         }
       }
       val tiles: (String) -> Boolean = { sourceId ->
-        val tell = loadFailed.value
-        val failure = if (tell != null) holder.tiles.failed(sourceId, holder.session.layers) else null
-        if (failure != null) tell?.invoke(failure)
+        val rasterId = fluidMapRasterIdFromSource(sourceId)
+        tileEvent.value?.invoke(FluidMapTileEvent(FluidMapTileEventKind.Error, sourceId, rasterId))
+        val failure = if (loadFailed.value != null || loadRecovered.value != null) {
+          holder.tiles.failed(sourceId, holder.session.layers)
+        } else {
+          null
+        }
+        if (failure != null) loadFailed.value?.invoke(failure)
         failure != null
+      }
+      val events: (FluidMapTileEvent) -> Boolean = { event ->
+        var hit = false
+        tileEvent.value?.let {
+          it(event)
+          hit = true
+        }
+        when (event.kind) {
+          FluidMapTileEventKind.Error -> {
+            if (loadFailed.value != null || loadRecovered.value != null) {
+              val failure = holder.tiles.failed(event.sourceId, holder.session.layers)
+              if (failure != null) {
+                loadFailed.value?.invoke(failure)
+                hit = true
+              }
+            }
+          }
+          FluidMapTileEventKind.LoadedFromNetwork,
+          FluidMapTileEventKind.LoadedFromCache,
+          FluidMapTileEventKind.ParseFinished -> {
+            val recovery = holder.tiles.succeeded(event.sourceId, holder.session.layers)
+            if (recovery != null) {
+              loadRecovered.value?.invoke(recovery)
+              hit = true
+            }
+          }
+          else -> Unit
+        }
+        hit
       }
       styleFailureListeners += listener
       tileFailureListeners += tiles
+      tileEventListeners += events
       onDispose {
         styleFailureListeners -= listener
         tileFailureListeners -= tiles
+        tileEventListeners -= events
+        holder.tiles.reset()
+        holder.styleHadFailure = false
       }
     }
     SideEffect {
@@ -223,9 +329,14 @@ class FluidSketchMapEngine(
         holder.tiles.styleRequested()
       }
       session.setLayers(rasterLayers)
+      holder.tiles.syncLayers(rasterLayers)
       if (reload) {
         holder.key = key
         session.styleLoaded(FluidSketchRasterStyle())
+        if (holder.styleHadFailure) {
+          holder.styleHadFailure = false
+          loadRecovered.value?.invoke(FluidMapLoadRecovery(FluidMapLoadFailureKind.Style))
+        }
       }
       rasters = session.stats.copy(layers = session.mounted, stack = session.loadedStyle?.stack().orEmpty())
     }
@@ -238,6 +349,10 @@ class FluidSketchMapEngine(
     Canvas(
       modifier
         .fillMaxSize()
+        .onSizeChanged { size ->
+          lastSize = size
+          state.reportViewport(size, density)
+        }
         .pointerInput(state) {
           var lastTapAt = 0L
           var lastTapPosition = Offset.Zero
@@ -343,6 +458,7 @@ class FluidSketchMapEngine(
     ) {
       val projector = FluidMapProjector(state.camera, size.width, size.height, density)
       drawSketch(projector, colors)
+      state.reportRendered()
     }
   }
 

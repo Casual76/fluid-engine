@@ -137,16 +137,25 @@ class AiAssistFirstUseTest {
     // R38 · P-35: `image_fetch_failed` si riprova di serie (rete, galleria bloccata, NAS irraggiungibile); formato
     // sbagliato, troppo grande e rifiutato no.
     val imagesAgain = setOf(AiAssistError.ImageFetchFailed)
+    // R38 · P-36b / P-39: il nano sul dispositivo. Batteria, temperatura, occupato e limite 6 ore sono passeggeri;
+    // modello mancante, dispositivo non adatto, primo piano negato e pezzi fuori ordine o > 35 s no.
+    val deviceAgain = setOf(AiAssistError.DeviceBusy, AiAssistError.DeviceTimeLimit, AiAssistError.Battery, AiAssistError.Thermal)
+    val deviceNever = setOf(
+      AiAssistError.ModelNotInstalled, AiAssistError.DeviceUnsupported, AiAssistError.ForegroundNotAllowed,
+      AiAssistError.ChunkOutOfOrder, AiAssistError.ChunkTooLong,
+    )
     imageAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     imageNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     imagesAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    deviceAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    deviceNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     assertFalse(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchUnsupported).retryable)
     assertFalse(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchTooLarge).retryable)
     assertFalse(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchRefused).retryable)
     assertTrue(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchNetwork).retryable)
     assertTrue(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchLocked).retryable)
     assertTrue(AiAssistError(AiAssistError.ImageFetchFailed, reason = AiAssistImages.FetchUnreachable).retryable)
-    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever + imageAgain + imageNever + imagesAgain)
+    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever + resultAgain + resultNever + imageAgain + imageNever + imagesAgain + deviceAgain + deviceNever)
     resultAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     resultNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     fileAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }

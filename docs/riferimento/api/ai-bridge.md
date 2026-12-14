@@ -335,6 +335,95 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class AiAssistCorrectHost(private val corrector: AiAssistCorrector, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO), private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) : AiAssistHostPart()` — P-40. Risposta sul canale della sola chiamata, senza cronologia.
 - `suspend fun AiAssistClient.correctTranscript(request: AiAssistCorrectRequest): AiAssistCorrection` — Solleva [AiAssistException] all'errore. Nessun secondo invio, neppure se si perde il canale.
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistDictateChunks.kt`
+
+- `object AiAssistDictateChunks` — Costanti, limiti e calcoli puri della dettatura a pezzi col nano (R38, P-39).
+  - `const val Version` — La versione del blocco `dictateChunks` in `negotiate` e `assist_scope`.
+  - `val KnownVersions: Set<Int>` — Le versioni del blocco `dictateChunks` che questo engine conosce.
+  - `const val Block` — Chiave del blocco in `negotiate` e `assist_scope`.
+  - `const val MethodOpen`
+  - `const val MethodChunk`
+  - `const val MethodClose`
+  - `const val MethodCancel`
+  - `const val MethodStatus`
+  - `val Methods: Set<String>`
+  - `const val MaxRtf` — Soglia massima di RTF per la dettatura dal vivo (V2-14, P-39 § 3): oltre, `device_unsupported`.
+  - `const val MaxChunkMillis` — Durata massima consigliata di un pezzo (sotto i 35 s della finestra del nano).
+  - `const val HardMaxChunkMillis` — Limite duro accettato sul filo: oltre 35 s l'ospite rifiuta con `chunk_too_long` senza leggere l'audio.
+  - `const val MinChunkMillis` — Durata minima di un pezzo (tranne l'ultimo allo stop).
+  - `const val MinTargetMillis` — Intervallo del `targetMillis` calcolato (`1,5 s / rtf` in 6..30 s).
+  - `const val DefaultTargetMillis`
+  - `const val MaxChunkWavBytes: Long` — 44 byte di intestazione + 35 s * 16.000 campioni/s * 2 byte = 1.120.044 byte.
+  - `const val MaxChunksPerSession` — Limiti di sessione (P-39 § 5): al piu' 60 minuti e 360 pezzi.
+  - `const val MaxSessionMillis`
+  - `const val BehindThreshold` — Coda di attesa dei pezzi (P-39 § 5): da 4 in su evento `behind`, oltre 6 `busy` sul pezzo.
+  - `const val MaxWaitingChunks`
+  - `const val ChunkComputeTimeoutMillis` — Limite di calcolo per un singolo pezzo: oltre, `chunk` `failed` / `timeout`.
+  - `const val IdleTimeoutMillis` — Sessione ferma senza pezzi ne' `close`: PampAI la chiude dopo 60 s.
+  - `const val KeepMillis` — Quanto PampAI tiene la sessione finita per `dictate_session_status` dopo la morte della tastiera (1 minuto).
+  - `fun targetMillis(rtf: Double?, minMillis: Long = MinTargetMillis, maxMillis: Long = MaxChunkMillis): Long` — Calcola `targetMillis = 1,5 s / rtf`, limitato fra [minMillis] (6 s) e [maxMillis] (30 s).
+- `data class AiAssistDictateChunksLimits(val maxChunkMillis: Long = AiAssistDictateChunks.MaxChunkMillis, val hardMaxChunkMillis: Long = AiAssistDictateChunks.HardMaxChunkMillis, val minChunkMillis: Long = AiAssistDictateChunks.MinChunkMillis, val maxChunkWavBytes: Long = AiAssistDictateChunks.MaxChunkWavBytes, val maxChunks: Int = AiAssistDictateChunks.MaxChunksPerSession, val maxSessionMillis: Long = AiAssistDictateChunks.MaxSessionMillis, val behindThreshold: Int = AiAssistDictateChunks.BehindThreshold, val maxWaitingChunks: Int = AiAssistDictateChunks.MaxWaitingChunks, val chunkTransferMillis: Long = 15_000L, val chunkComputeTimeoutMillis: Long = AiAssistDictateChunks.ChunkComputeTimeoutMillis, val idleTimeoutMillis: Long = AiAssistDictateChunks.IdleTimeoutMillis, val keepMillis: Long = AiAssistDictateChunks.KeepMillis, val maxRtf: Double = AiAssistDictateChunks.MaxRtf)` — R38 · P-39 § 5 · I limiti della dettatura a pezzi, tenuti fuori da [AiAssistLimits] per preservare le firme JVM.
+- `data class AiAssistDictateChunksCapabilities(val version: Int = AiAssistDictateChunks.Version, val ready: Boolean = false, val reason: String? = null, val install: String? = if (reason == AiAssistError.ModelNotInstalled)…, val model: String = AiAssistTranscribe.DefaultNanoModel, val clean: Boolean = true, val rtf: Double? = null, val languages: List<String> = AiAssistTranscribe.NanoLanguages, val auto: Boolean = true)` — R38 · P-39 § 2 · Il blocco `dictateChunks` di `assist_scope`: letto prima di aprire una sessione, senza caricare il modello sul dispositivo.
+  - `fun speaks(language: String): Boolean` — Vero se il nano supporta [language] (una delle 14 lingue, oppure `auto` con [auto]).
+- `data class AiAssistDictateChunksDeviceInfo(val model: String, val rtf: Double?, val clean: Boolean, val targetMillis: Long, val maxMillis: Long = AiAssistDictateChunks.MaxChunkMillis, val minMillis: Long = AiAssistDictateChunks.MinChunkMillis)` — Informazioni del modello restituite da `dictate_session_open` (P-39 § 2).
+- `class AiAssistDictateChunksOpenRequest(val language: String = "it", val style: String = AiAssistDictation.StyleClean, val instruction: String? = null, val raw: Boolean = false, val vocabulary: List<String> = emptyList(), val context: AiAssistDictationContext? = null, val uiLanguage: String = FluidLanguage.current.tag, val sessionId: String = AiAssistDictation.newOpId())` — Richiesta di apertura di una sessione di dettatura a pezzi (`dictate_session_open`, P-39 § 2).
+- `data class AiAssistDictateChunksChunkAck(val accepted: Boolean, val error: AiAssistError? = null)` — Risposta immediata di `dictate_session_chunk`.
+- `data class AiAssistDictateChunksChunkResult(val index: Int, val startMillis: Long = 0L, val endMillis: Long = 0L, val receivedBytes: Long? = null, val rawText: String? = null, val text: String = "", val words: List<AiAssistTimedWord> = emptyList(), val empty: Boolean = false, val fixed: Boolean = false, val failedCode: String? = null)` — Stato di un singolo pezzo della sessione, costruito dagli eventi in ordine di indice.
+  - `val settled: Boolean get()` — Vero se PampAI ha finito di produrre l'esito del pezzo (`clean`/`fixed` oppure `failed`).
+  - `val replacesPhoneText: Boolean get()` — Vero se il testo del nano deve sostituire il riconoscitore del telefono (P-39 § 2 S-17).
+- `data class AiAssistDictateChunksProgress(val sessionId: String, val chunks: List<AiAssistDictateChunksChunkResult> = emptyList(), val waitingBehind: Int? = null, val styledText: String? = null, val totalChunks: Int = 0, val failedIndices: List<Int> = emptyList(), val rtf: Double? = null, val done: Boolean = false, val cancelled: Boolean = false, val error: AiAssistError? = null, val known: Boolean = true)` — Stato intero e immutabile di una sessione di dettatura a pezzi.
+  - `val finished: Boolean get()`
+  - `val combinedText: String` — Testo completo corrente (stile applicato se presente, altrimenti i pezzi non vuoti in ordine).
+- `sealed interface AiAssistDictateChunksOpenResult` — Esito di `AiAssistClient.openDictationSession`.
+  - `val sessionId: String`
+  - `class Opened(val session: AiAssistDictateChunksSession) : AiAssistDictateChunksOpenResult`
+  - `data class Refused(override val sessionId: String, val error: AiAssistError, val install: String? = null) : AiAssistDictateChunksOpenResult`
+- `class AiAssistLocalChunkCall(val sessionId: String, val caller: AiAssistCaller, val index: Int, val startMillis: Long, val endMillis: Long, val audio: File, val bytes: Long, val language: String?, val mode: String, val wantRaw: Boolean)` — Un pezzo audio pronto per il nano ([AiAssistLocalDictationEngine.transcribe]): WAV PCM16LE 16 kHz mono gia' verificato nella copia locale di PampAI (cancellata subito dopo la chiamata).
+- `class AiAssistLocalChunkTranscript(val text: String, val words: List<AiAssistTimedWord> = emptyList(), val rawText: String? = null, val measuredRtf: Double? = null)` — Esito del nano su un singolo pezzo; i tempi delle [words] sono relativi al pezzo (l'ospite somma `startMillis`).
+- `interface AiAssistLocalDictationEngine` — R38 · P-39 · Il motore locale (il nano di `engine-ai-local`, condiviso tramite `LocalSpeechPool`) collegato da PampAI ad [AiAssistDictateChunksHost].
+  - `fun capabilities(caller: AiAssistCaller): AiAssistDictateChunksCapabilities` — Stato del nano e del dispositivo per [caller]: **non deve caricare il modello** (P-39 § 8 prova 14).
+  - `suspend fun load()` — Pre-carica il modello all'apertura della sessione (`dictate_session_open`), cosi' il primo pezzo non aspetta.
+  - `suspend fun transcribe(call: AiAssistLocalChunkCall): AiAssistLocalChunkTranscript` — Trascrive un pezzo WAV (<= 35 s). L'ospite cancella [AiAssistLocalChunkCall.audio] subito al ritorno.
+- `interface AiAssistVoiceDetector` — R38 · P-39 § 2 (rilievo S-17, prova 13) · Rilevatore di voce semplice eseguito prima del nano su PCM 16 kHz mono: scarta silenzio e rumore d'ambiente costante/fruscio senza chiamare il nano (`empty = true`), cosi' il nano non inventa parole nel rumore al posto del testo del telefono.
+  - `fun hasVoice(pcm16: ShortArray): Boolean` — Vero se [pcm16] (campioni 16-bit a 16 kHz) contiene parlato reale, falso per silenzio o solo rumore d'ambiente.
+  - `companion object`
+    - `const val BlockSamples`
+    - `const val DefaultSpeechRmsThreshold`
+    - `const val DefaultMaxSpeechZcr`
+    - `const val DefaultMinConsecutiveFrames`
+    - `val Default: AiAssistVoiceDetector` — Rilevatore di serie basato su energia RMS + tasso di attraversamento dello zero (ZCR) su blocchi da 20 ms.
+    - `fun isFillerOnly(text: String): Boolean` — Vero se [text] e' vuoto o composto esclusivamente da riempitivi («ehm», «uhm»…; P-39 § 8 prova 13).
+- `class EnergyZcrVoiceDetector(private val rmsThreshold: Double = AiAssistVoiceDetector.DefaultSpeechRmsThreshold, private val maxZcr: Double = AiAssistVoiceDetector.DefaultMaxSpeechZcr, private val minConsecutiveFrames: Int = AiAssistVoiceDetector.DefaultMinConsecutiveFram…) : AiAssistVoiceDetector` — Rilevatore di voce energia + ZCR su blocchi da 20 ms (Kotlin puro).
+- `data class AiAssistChunkCut(val index: Int, val startMillis: Long, val endMillis: Long, val last: Boolean = false)` — Un taglio prodotto da [AiAssistChunker] in tempo di sessione (millisecondi).
+  - `val durationMillis: Long get()`
+- `class AiAssistChunker(targetMillis: Long = AiAssistDictateChunks.DefaultTargetMillis, val minMillis: Long = AiAssistDictateChunks.MinChunkMillis, val maxMillis: Long = AiAssistDictateChunks.MaxChunkMillis, val pauseMillis: Long = 250L, val leadingSilenceMillis: Long = 200L, val fallbackWindowMillis: Long = 2_000L, val fallbackSubWindowMillis: Long = 100L, val speechRmsThreshold: Double = AiAssistVoiceDetector.DefaultSpeechRmsThreshold)` — R38 · P-39 § 3 (prove 7 e 11) · **Tagliatore puro Kotlin per la tastiera**: riceve l'energia RMS a blocchi di 20 ms e decide dove tagliare i pezzi: - non manda il silenzio in testa: ogni pezzo comincia al piu' [leadingSilenceMillis] (200 ms) prima della voce; - cerca la prima pausa di almeno [pauseMillis] (250 ms) dopo il 70% di [targetMillis];
+  - `val targetMillis: Long`
+  - `val positionMillis: Long get()` — Tempo corrente raggiunto dai blocchi alimentati (ms).
+  - `fun pushBlock(rmsEnergy: Double): AiAssistChunkCut?` — Alimenta un blocco di 20 ms con la sua energia RMS. Ritorna un [AiAssistChunkCut] se e' scattato un taglio, altrimenti null.
+  - `fun pushPcm16(samples: ShortArray, offset: Int = 0, length: Int = samples.size - offset): List<AiAssistChunkCut>` — Comodo per alimentare direttamente campioni PCM16 a 16 kHz (multipli di 320 campioni = 20 ms).
+  - `fun finish(): AiAssistChunkCut?` — Chiamato allo stop dell'utente: emette subito quello che resta con `last = true` (anche sotto [minMillis]), oppure null se dopo l'ultimo taglio non c'e' stata altra voce.
+  - `companion object`
+    - `const val BlockMillis`
+    - `const val BlockSamples`
+- `val AiAssistStatus.dictateChunks: AiAssistDictateChunksCapabilities?` — R38 · P-39 · Il blocco `dictateChunks` di `assist_scope` letto da [AiAssistStatus] (zero campi aggiunti).
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistDictateChunksClient.kt`
+
+- `class AiAssistDictateChunksSession internal constructor(val sessionId: String, val requestId: String, val device: AiAssistDictateChunksDeviceInfo, private val client: AiAssistClient, private val host: AiAssistHostInfo, private val connection: AiAssistConnection, private val inbox: Channel<String>, private val hostDied: CompletableDeferred<Unit>, private val limits: AiAssistDictateChunksLimits = AiAssistDictateChunksLimits())` — R38 · P-39 · **Sessione attiva lato cliente** per `assist_dictate_chunks`: - tiene aperto il `ContentProviderClient` ([connection]) **per tutta la sessione** (rilievo R-14), cosi' Android mantiene PampAI alla priorita' della tastiera finche' il nano lavora; - chiude l'indirizzo usa e getta di ogni pezzo appena arriva `chunk received`, o all'annullamento/fine; - espone [progress] con gli esiti in ordine di indice.
+  - `val progress: StateFlow<AiAssistDictateChunksProgress>`
+  - `val isConnectionOpen: Boolean get()` — Vero finche' il `ContentProviderClient` e' tenuto aperto per la sessione (R-14).
+  - `suspend fun sendChunk(index: Int, startMillis: Long, endMillis: Long, audio: AiAssistDictationAudio, last: Boolean = false): AiAssistDictateChunksChunkAck` — Manda un pezzo audio WAV (`dictate_session_chunk`): l'indirizzo usa e getta nasce qui e si chiude appena PampAI conferma `chunk received` (o subito in caso di rifiuto).
+  - `suspend fun close(): Boolean` — Segnala la fine della registrazione (`dictate_session_close`): dopo l'ultimo pezzo arriva `session_done`.
+  - `suspend fun cancel(): Boolean` — Annulla subito tutta la sessione (`dictate_session_cancel`), chiude tutti gli indirizzi e rilascia la connessione.
+- `suspend fun AiAssistClient.openDictationSession(request: AiAssistDictateChunksOpenRequest = AiAssistDictateChunksOpenRequest()): AiAssistDictateChunksOpenResult` — R38 · P-39 · Apre una sessione di dettatura a pezzi col nano (`dictate_session_open`): negozia `assist_dictate_chunks` PRIMA di creare qualsiasi indirizzo audio; se manca, risponde `needs_update` (`needs = [dictate_chunks]`). Tiene aperto il `ContentProviderClient` per tutta la sessione (R-14).
+- `suspend fun AiAssistClient.dictationSessionStatus(sessionId: String, after: Long = 0L): AiAssistDictateChunksProgress` — R38 · P-39 · Legge lo stato corrente della sessione (`dictate_session_status`), anche da un nuovo processo dopo la morte della tastiera (finche' PampAI tiene la sessione: 1 minuto dopo la fine).
+- `fun AiAssistClient.observeDictationSession(sessionId: String, pollIntervalMillis: Long = 300L): Flow<AiAssistDictateChunksProgress>` — R38 · P-39 · Osserva una sessione esistente tramite polling su `dictate_session_status` (riaggancio dopo la morte della tastiera finche' PampAI tiene la sessione).
+- `suspend fun AiAssistClient.cancelDictationSession(sessionId: String): Boolean` — R38 · P-39 · Annulla una sessione dal suo [sessionId] (`dictate_session_cancel`), anche dopo un riavvio.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistDictateChunksHost.kt`
+
+- `class AiAssistDictateChunksHost(val engine: AiAssistLocalDictationEngine, val reader: AiAssistFileReader, val temps: AiAssistAudioTemps, val corrector: AiAssistCorrector? = null, val voiceDetector: AiAssistVoiceDetector = AiAssistVoiceDetector.Default, val limits: AiAssistDictateChunksLimits = AiAssistDictateChunksLimits(), private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.De…, private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, private val io: CoroutineDispatcher = Dispatchers.IO) : AiAssistHostPart()` — R38 · P-39 · **L'ospite della dettatura a pezzi col nano** (`assist_dictate_chunks`), registrato da PampAI come pezzo di [AiAssistHost] (`parts = listOf(..., AiAssistDictateChunksHost(...))`).
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistDictation.kt`
 
 - `object AiAssistDictation` — I numeri e le parole fisse della dettatura (K-01, F8.64).
@@ -909,6 +998,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val retryable: Boolean` — Se ha senso offrire «Riprova» con la stessa domanda (F9.1d). Sì quando la stessa domanda puo' andare dopo: [Timeout], [Interrupted], [Failed] (e ogni codice sconosciuto), [Busy] e [LimitReached] (dopo [retryAfterMillis]), [ConsentRequired] (riprovare riapre il foglio del sì).
   - `val needsHistory: Boolean get()` — F8.63 (K-05): PampAI va aggiornata al protocollo 5 per questa app o questa domanda ([NeedsHistory]).
   - `val needsDictate: Boolean get()` — F8.64 (K-01): PampAI va aggiornata per la dettatura ([NeedsDictate]).
+  - `val needsDictateChunks: Boolean get()` — R38 · P-39: PampAI va aggiornata per la dettatura a pezzi col nano ([NeedsDictateChunks]).
   - `companion object`
     - `const val NotInstalled`
     - `const val NeedsUpdate`
@@ -963,12 +1053,24 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `val ImageEditCodes: Set<String>` — I codici della modifica delle foto (R38, P-32).
     - `const val ImageFetchFailed` — R38 · P-35 § 9 · Scaricamento o consegna dell'immagine intera fallito (`images_fetch`): con [reason] in [AiAssistImages.FetchReasons] (`network`, `unsupported`, `too_large`, `locked`, `unreachable`, `refused`).
     - `val ImagesCodes: Set<String>` — I codici delle immagini per la tastiera (R38, P-35).
+    - `const val ModelNotInstalled` — Il modello locale (nano) non e' installato in PampAI (con collegamento `install`).
+    - `const val DeviceUnsupported` — Il dispositivo non puo' eseguire il nano (ABI, RAM o RTF sopra la soglia).
+    - `const val ForegroundNotAllowed` — Android ha rifiutato l'avvio del servizio in primo piano per la trascrizione sul dispositivo.
+    - `const val DeviceBusy` — Il modello locale e' occupato (es. dettatura a pezzi in corso o altra sessione attiva).
+    - `const val DeviceTimeLimit` — Scaduto il limite Android di 6 ore (`Service.onTimeout` su `mediaProcessing`).
+    - `const val Battery` — Pausa o rifiuto per batteria scarica (< 20% non in carica) o risparmio energetico attivo.
+    - `const val Thermal` — Pausa o rifiuto per stato termico `SEVERE` o peggiore.
+    - `val DeviceCodes: Set<String>` — I codici del nano sul dispositivo (R38, P-36b e P-39).
+    - `const val ChunkOutOfOrder` — Un pezzo della dettatura e' arrivato con un buco nell'indice.
+    - `const val ChunkTooLong` — Un pezzo della dettatura supera i 35 s o il tetto WAV equivalente.
+    - `val DictateChunksCodes: Set<String>` — I codici propri della dettatura a pezzi (R38, P-39).
     - `val Codes: Set<String>` — I codici che questa versione conosce; un codice sconosciuto si legge come [Failed].
     - `const val NeedsApp` — Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b).
     - `const val NeedsPage` — Manca il sì per la pagina.
     - `const val NeedsFile` — Manca il sì per i file (F9.13); con [NeedsUpdate], manca la 4.
     - `const val NeedsHistory` — F8.63 (K-05): con [NeedsUpdate], PampAI non parla il protocollo 5 (`history`, le chat di testo, gli strumenti della tastiera). L'app non le manda niente e mostra «Aggiorna PampAI».
     - `const val NeedsDictate` — F8.64 (K-01): con [NeedsUpdate], PampAI non sa la dettatura (`assist_dictate`): l'app non crea l'indirizzo dell'audio, non manda niente e mostra «Aggiorna PampAI».
+    - `const val NeedsDictateChunks` — R38 · P-39: con [NeedsUpdate], PampAI non sa la dettatura a pezzi col nano (`assist_dictate_chunks`): l'app non crea indirizzi audio, non manda niente e mostra «Aggiorna PampAI». Non aggiunge un foglio di consenso nuovo.
     - `const val NeedsUntrusted` — F8.123 (M-15): con [NeedsUpdate], PampAI non capisce le domande non fidate (`assist_untrusted`): l'app non le manda la domanda (che PampAI farebbe come fidata) e mostra «Aggiorna PampAI».
     - `const val NeedsImageEdit` — Il sì per modificare le foto con Aria (P-32). Con [NeedsUpdate]: PampAI non sa `assist_image_edit`.
     - `const val NeedsImages` — Il sì perche' Aria cerchi immagini per l'app (P-35).
@@ -1192,17 +1294,27 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val Lifetime`
   - `const val ReceiptLifetime`
   - `const val MaxWaiting`
+  - `const val WhereCloud`
+  - `const val WhereDevice`
+  - `const val DefaultInstallUri`
+  - `const val DefaultNanoModel`
+  - `val NanoLanguages: List<String>`
   - `val Formats`
   - `val Timings`
   - `fun cuts(durationMillis: Long, silences: List<Long>): List<Long>` — Punti di taglio per il preparatore. Gli estremi sono inclusi, i pezzi sono intervalli semiaperti.
 - `data class AiAssistTranscribeBudget(val key: String? = null, val label: String? = null, val maxMicros: Long? = null, val currency: String? = null, val onUnknownCharge: String = "stop")`
 - `data class AiAssistTranscribeUi(val choices: String = "pampai", val bell: Boolean = false)`
   - `val answerIn: String get()`
-- `data class AiAssistTranscribeRequest(val jobId: String, val mime: String, val durationMillis: Long? = null, val language: String = "auto", val mode: String = "verbatim", val vocabulary: List<String> = emptyList(), val timestamps: String = "word", val onWordsQuota: String = "ask", val budget: AiAssistTranscribeBudget = AiAssistTranscribeBudget(), val ui: AiAssistTranscribeUi = AiAssistTranscribeUi(), val uiLanguage: String = dev.antigravity.fluidengine.foundation.FluidLan…)`
+- `data class AiAssistTranscribeRequest(val jobId: String, val mime: String, val durationMillis: Long? = null, val language: String = "auto", val mode: String = "verbatim", val vocabulary: List<String> = emptyList(), val timestamps: String = "word", val onWordsQuota: String = "ask", val budget: AiAssistTranscribeBudget = AiAssistTranscribeBudget(), val ui: AiAssistTranscribeUi = AiAssistTranscribeUi(), val uiLanguage: String = dev.antigravity.fluidengine.foundation.FluidLan…, val where: String = AiAssistTranscribe.WhereCloud)`
+  - `fun copy(jobId: String = this.jobId, mime: String = this.mime, durationMillis: Long? = this.durationMillis, language: String = this.language, mode: String = this.mode, vocabulary: List<String> = this.vocabulary, timestamps: String = this.timestamps, onWordsQuota: String = this.onWordsQuota, budget: AiAssistTranscribeBudget = this.budget, ui: AiAssistTranscribeUi = this.ui, uiLanguage: String = this.uiLanguage)` — **DEPRECATO: Firma R38 precedente.**
 - `data class AiAssistTranscribeService(val service: String, val model: String, val timing: String, val cost: String, val vocabulary: Boolean = false, val auto: Boolean = false, val microsPerMinute: Long? = null, val maxBytes: Long = 25_000_000, val billing: AiKeyBilling = AiKeyBilling.Unknown, val keyRevision: Long = 0, val minimumBillableMillis: Long = 0)` — Tariffa per minuto arrotondata per eccesso. null su un modello a pagamento indica prezzo sconosciuto.
   - `fun copy(service: String = this.service, model: String = this.model, timing: String = this.timing, cost: String = this.cost, vocabulary: Boolean = this.vocabulary, auto: Boolean = this.auto, microsPerMinute: Long? = this.microsPerMinute, maxBytes: Long = this.maxBytes, billing: AiKeyBilling = this.billing, keyRevision: Long = this.keyRevision)` — **DEPRECATO: Firma precedente.**
   - `fun copy(service: String = this.service, model: String = this.model, timing: String = this.timing, cost: String = this.cost, vocabulary: Boolean = this.vocabulary, auto: Boolean = this.auto, microsPerMinute: Long? = this.microsPerMinute, maxBytes: Long = this.maxBytes, billing: AiKeyBilling = this.billing)` — **DEPRECATO: Firma R38 precedente.**
-- `data class AiAssistTranscribeCapabilities(val services: List<AiAssistTranscribeService>, val currency: String, val freeOnly: Boolean = true, val ready: Boolean = true, val reason: String? = null, val running: Int = 0, val waiting: Int = 0)`
+- `data class AiAssistTranscribeDeviceCapabilities(val ready: Boolean, val reason: String? = null, val install: String? = if (reason == AiAssistError.ModelNotInstalled)…, val model: String = AiAssistTranscribe.DefaultNanoModel, val languages: List<String> = AiAssistTranscribe.NanoLanguages, val timing: String = "word", val modes: List<String> = listOf("verbatim", "clean"), val auto: Boolean = true)` — R38 · P-36b · Stato del nano sul dispositivo nel blocco `transcribe.device` di `assist_scope`.
+  - `val installed: Boolean` — Vero se il modello e' installato sul dispositivo (anche con blocco passeggero come battery/thermal/device_busy).
+  - `fun speaks(language: String): Boolean` — Vero se il nano supporta [language] (una delle 14 lingue, oppure `auto` con [auto]).
+- `data class AiAssistTranscribeCapabilities(val services: List<AiAssistTranscribeService>, val currency: String, val freeOnly: Boolean = true, val ready: Boolean = true, val reason: String? = null, val running: Int = 0, val waiting: Int = 0, val device: AiAssistTranscribeDeviceCapabilities? = null, val cloudReady: Boolean = ready, val cloudReason: String? = reason)`
+  - `fun copy(services: List<AiAssistTranscribeService> = this.services, currency: String = this.currency, freeOnly: Boolean = this.freeOnly, ready: Boolean = this.ready, reason: String? = this.reason, running: Int = this.running, waiting: Int = this.waiting)` — **DEPRECATO: Firma R38 precedente.**
   - `val where get()`
   - `val maxPerApp get()`
   - `val version get()`
@@ -1211,7 +1323,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val maxDurationMillis get()`
   - `val timestamps get()`
 - `data class AiAssistTranscriptionReceipt(val currency: String, val spentMicros: Long = 0, val reservedMicros: Long = 0, val uncertainMicros: Long = 0, val uncertainChunks: Int = 0, val skippedChunks: Int = 0, val chunks: Int = 0, val spent: Boolean = false, val cost: String = "free")`
-- `data class AiAssistTranscriptionStatus(val jobId: String, val state: String, val reason: String? = null, val position: Int? = null, val preparedMillis: Long = 0, val durationMillis: Long? = null, val chunksDone: Int = 0, val chunksTotal: Int = 0, val coveredMillis: Long = 0, val audioReleased: Boolean = false, val eligibleAt: Long? = null, val expiresAt: Long = 0, val choices: List<String> = emptyList(), val answerIn: String? = null, val confirmUri: String? = null, val fallback: String? = null, val receipt: AiAssistTranscriptionReceipt? = null, val result: AiAssistResultRef? = null, val resultGone: Boolean = false, val error: AiAssistError? = null, val expectedCurrency: String? = null, val decisionId: String? = null, val estimatedMicros: Long? = null)`
+- `data class AiAssistTranscriptionStatus(val jobId: String, val state: String, val reason: String? = null, val position: Int? = null, val preparedMillis: Long = 0, val durationMillis: Long? = null, val chunksDone: Int = 0, val chunksTotal: Int = 0, val coveredMillis: Long = 0, val audioReleased: Boolean = false, val eligibleAt: Long? = null, val expiresAt: Long = 0, val choices: List<String> = emptyList(), val answerIn: String? = null, val confirmUri: String? = null, val fallback: String? = null, val receipt: AiAssistTranscriptionReceipt? = null, val result: AiAssistResultRef? = null, val resultGone: Boolean = false, val error: AiAssistError? = null, val expectedCurrency: String? = null, val decisionId: String? = null, val estimatedMicros: Long? = null, val install: String? = null, val where: String = AiAssistTranscribe.WhereCloud)`
+  - `fun copy(jobId: String = this.jobId, state: String = this.state, reason: String? = this.reason, position: Int? = this.position, preparedMillis: Long = this.preparedMillis, durationMillis: Long? = this.durationMillis, chunksDone: Int = this.chunksDone, chunksTotal: Int = this.chunksTotal, coveredMillis: Long = this.coveredMillis, audioReleased: Boolean = this.audioReleased, eligibleAt: Long? = this.eligibleAt, expiresAt: Long = this.expiresAt, choices: List<String> = this.choices, answerIn: String? = this.answerIn, confirmUri: String? = this.confirmUri, fallback: String? = this.fallback, receipt: AiAssistTranscriptionReceipt? = this.receipt, result: AiAssistResultRef? = this.result, resultGone: Boolean = this.resultGone, error: AiAssistError? = this.error, expectedCurrency: String? = this.expectedCurrency, decisionId: String? = this.decisionId, estimatedMicros: Long? = this.estimatedMicros)` — **DEPRECATO: Firma R38 precedente.**
   - `fun copy(jobId: String = this.jobId, state: String = this.state, reason: String? = this.reason, position: Int? = this.position, preparedMillis: Long = this.preparedMillis, durationMillis: Long? = this.durationMillis, chunksDone: Int = this.chunksDone, chunksTotal: Int = this.chunksTotal, coveredMillis: Long = this.coveredMillis, audioReleased: Boolean = this.audioReleased, eligibleAt: Long? = this.eligibleAt, expiresAt: Long = this.expiresAt, choices: List<String> = this.choices, answerIn: String? = this.answerIn, confirmUri: String? = this.confirmUri, fallback: String? = this.fallback, receipt: AiAssistTranscriptionReceipt? = this.receipt, result: AiAssistResultRef? = this.result, resultGone: Boolean = this.resultGone, error: AiAssistError? = this.error, expectedCurrency: String? = this.expectedCurrency)` — **DEPRECATO: Firma R38 precedente.**
   - `val finished get()`
   - `val needsChoice get()`
@@ -1229,11 +1342,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `suspend fun AiAssistClient.transcriptionStatus(jobId: String, partial: Boolean = false)`
 - `fun AiAssistClient.observeTranscription(jobId: String): Flow<AiAssistTranscriptionStatus>` — Il campanello è un invito a rileggere. Anche senza callback, dopo la morte di un processo, lo stato è durevole.
 - `suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null)` — **DEPRECATO: Firma R38 precedente.**
-- `suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null, decisionId: String? = null)` — Per una spesa incerta usare il decisionId della pausa mostrata, anche dopo un riavvio.
+- `suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null, decisionId: String? = null)` — **DEPRECATO: Firma R38 precedente.**
+- `suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null, decisionId: String? = null, resume: Boolean = false)` — Per una spesa incerta o una ripresa dispositivo usare il decisionId della pausa mostrata, anche dopo un riavvio.
 - `suspend fun AiAssistClient.cancelTranscription(jobId: String)`
 - `suspend fun AiAssistClient.releaseTranscription(jobId: String)`
 - `suspend fun AiAssistClient.transcriptions(): List<AiAssistTranscriptionSummary>`
-- `suspend fun AiAssistClient.transcriptionEstimate(durationMillis: Long, timestamps: String = "word"): AiAssistTranscriptionEstimate`
+- `suspend fun AiAssistClient.transcriptionEstimate(durationMillis: Long, timestamps: String = "word"): AiAssistTranscriptionEstimate` — **DEPRECATO: Firma R38 precedente.**
+- `suspend fun AiAssistClient.transcriptionEstimate(durationMillis: Long, timestamps: String = "word", where: String = AiAssistTranscribe.WhereCloud): AiAssistTranscriptionEstimate`
 - `suspend fun AiAssistClient.budgetStatus(key: String? = null, kind: String = "transcribe"): AiAssistBudgetStatus`
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistTranscribeHost.kt`
@@ -1245,6 +1360,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun raiseJobCap(packageName: String, jobId: String, maxMicros: Long, currency: String): Boolean` — Solo PampAI, dopo il sì nel foglio. La ripetizione del lavoro originale non cambia mai il tetto.
   - `fun choose(packageName: String, jobId: String, choice: String)` — Scelte mostrate da PampAI. La vecchia firma non può autorizzare una ripetizione a pagamento.
   - `fun choose(packageName: String, jobId: String, choice: String, decisionId: String?)`
+  - `fun onDeviceTimeout(packageName: String, jobId: String)` — R38 · P-36b · Chiamato da `Service.onTimeout` (Android 15+, limite 6 ore `mediaProcessing`): ferma il pezzo locale in corso senza spesa incerta e mette il lavoro in `paused / device_time_limit` con `needsChoice = true`.
+  - `fun onDevicePaused(packageName: String, jobId: String, reason: String)` — R38 · P-36b · Segnala una pausa del servizio o del dispositivo su un lavoro `where = device` (`waiting_foreground`, `device_time_limit`, `battery`, `thermal`, `device_busy`, `model_not_installed`).
   - `fun sweep()` — Chiamare anche alla pulizia periodica di PampAI e al raggiungimento dell'ora di schermo acceso.
   - `suspend fun runWorker(): Boolean` — Un giro di WorkManager, al massimo otto minuti. true se restano lavori per un altro giro.
   - `suspend fun step(): Boolean` — Al massimo un checkpoint di preparazione o una richiesta. Le due corsie hanno ciascuna un posto.
@@ -1277,6 +1394,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun transcribe(attempt: AiAssistTranscribeAttempt, onDispatch: () -> Unit): AiAssistPiece` — Una sola richiesta. Eseguire onDispatch dopo le ammissioni, immediatamente prima del primo byte, e fermarsi se lancia. Non usarlo come pre-ammissione. Per un diniego certo senza rete si usa AiAssistNotDispatched. Correlare attemptId al tentativo fisico e chiudere una sola prenotazione.
   - `fun approved(packageName: String, service: AiAssistTranscribeService): Boolean` — Il sì permanente, per app e modello, letto da PampAI.
   - `fun blockedBy(job: AiAssistTranscribeJob): String?`
+- `class AiAssistDevicePause(val reason: String) : Exception()` — R38 · P-36b · Pausa recuperabile del trascrittore locale (`where = device`): batteria, temperatura, dettatura in corso, limite di 6 ore Android (`onTimeout`), primo piano rifiutato o modello rimosso a metà.
+- `interface AiAssistDeviceTranscriber` — R38 · P-36b · Il motore locale sul dispositivo (il nano, `engine-ai-local`) collegato da PampAI a [AiAssistTranscriptionHost]. Non usa mai rete ne' spesa; condivide il modello con la dettatura a pezzi (P-39).
+  - `fun capabilities(packageName: String): AiAssistTranscribeDeviceCapabilities` — Stato del nano sul dispositivo per [packageName], senza caricare il modello ne' aprire audio.
+  - `fun startForeground(packageName: String, jobId: String): Boolean` — Avvia o verifica il servizio in primo piano legato al tocco (`mediaProcessing` API 35+ / `dataSync` API <= 34). Falso se Android rifiuta (`ForegroundServiceStartNotAllowedException`): all'accettazione da' `foreground_not_allowed` prima di leggere l'audio; alla ripresa in secondo piano `waiting_foreground`.
+  - `fun blockedBy(job: AiAssistTranscribeJob): String?` — Controllo prima di ogni pezzo (batteria, temperatura, stato del modello, primo piano). null se si puo' procedere, altrimenti il motivo di pausa (`battery`, `thermal`, `device_busy`, `device_time_limit`, `waiting_foreground`, `model_not_installed`, `device_unsupported`).
+  - `suspend fun transcribe(attempt: AiAssistTranscribeAttempt): AiAssistPiece` — Trascrive un pezzo (<= 10 min, tagliato dal motore in finestre <= 30 s con taglio del silenzio in testa). Per pause recuperabili lanciare [AiAssistDevicePause].
+  - `fun detectLanguage(text: String): String?` — Rileva la lingua dal testo uscito quando `language = "auto"` (in PampAI: `TextClassifier.detectLanguage`, API 29+). Ritorna un BCP-47 valido o null (`languageSource = "detected_text"`).
 - `class AiAssistSpendQuote(val service: String, val model: String, val keyRevision: Long, val estimatedMicros: Long?, val currency: String)` — Solo per il foglio in PampAI. La revisione è un contatore opaco, mai il nome o il contenuto della chiave.
 - `data class AiAssistTranscribeControl(val decisionId: String? = null, val quotas: Map<String, AiAssistServiceQuota> = emptyMap(), val previousResults: Map<String, Long> = emptyMap(), val quote: AiAssistSpendQuote? = null, val waitRoute: String? = null, val consentRevision: Long = 0, val fallbackRoute: String? = null, val checkAt: Long? = null, val approvedCeilings: Map<String, Long> = emptyMap(), val waitTiming: String? = null)` — Salvare con la riga anche le scelte. [waitRoute] identifica il modello atteso, con revisione per la quota di una chiave o con suffisso @* per la sola precisione. [checkAt] è un orario di riesame indipendente da quel vincolo. Conservarlo durante la prenotazione anticipata di una revisione diversa e nelle due metà di un pezzo diviso.
   - `fun copy(decisionId: String? = this.decisionId, quotas: Map<String, AiAssistServiceQuota> = this.quotas, previousResults: Map<String, Long> = this.previousResults, quote: AiAssistSpendQuote? = this.quote, waitRoute: String? = this.waitRoute)` — **DEPRECATO: Firma precedente.**

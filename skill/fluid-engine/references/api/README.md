@@ -70,7 +70,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai: provider e modelli](ai-provider.md) | 19 | 213 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 300 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
-| [engine-ai-bridge](ai-bridge.md) | 44 | 969 |
+| [engine-ai-bridge](ai-bridge.md) | 47 | 1064 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -633,6 +634,61 @@ class AiAssistHost(
 
   internal val supportsHistory get() = texts != null
   internal fun readyForAssist() = ready().ready
+  internal fun isBlocked(packageName: String): Boolean = blocked(packageName)
+
+  /**
+   * R38 · P-39 § 4 · Pulizia nello stile chiesto (Chat, Email, Note, Personalizzato) sul testo intero alla chiusura
+   * della dettatura a pezzi, con `AiAssistDictation.prompt` e `history = none` (niente storia in PampAI).
+   */
+  internal suspend fun cleanDictationStyle(
+    caller: AiAssistCaller,
+    requestId: String,
+    text: String,
+    style: String,
+    instruction: String?,
+    language: String?,
+    vocabulary: List<String>,
+    context: String?,
+    uiLanguage: String,
+  ): String? {
+    if (!readyForAssist()) return null
+    val prompt = AiAssistDictation.prompt(text, style, instruction, language, vocabulary, context)
+    if (prompt.length > limits.maxInputChars) return null
+    val task = AiAssistTask(AiAssistTask.KindDictate, text, style, instruction = instruction, textLanguage = language)
+    val call = AiAssistCall(
+      requestId = requestId,
+      caller = caller,
+      task = task,
+      page = null,
+      tools = AiAssistRequest.ToolsNone,
+      language = uiLanguage,
+      timeoutMillis = limits.dictateCleanMillis,
+      chat = null,
+      history = AiAssistRequest.HistoryNone,
+      prompt = prompt,
+    )
+    val out = StringBuilder()
+    val sink = object : AiAssistSink {
+      @Deprecated("Dalla R4 le righe di stato sono fisse")
+      override fun status(line: String, app: String?) {}
+      override fun text(delta: String) {
+        val room = limits.maxOutputChars - out.length
+        if (room > 0) out.append(if (delta.length <= room) delta else delta.substring(0, room))
+      }
+      override fun receipt(receipt: AiAssistReceipt) {}
+    }
+    val ok = try {
+      withTimeoutOrNull(limits.dictateCleanMillis) { executor.execute(call, sink); true } == true
+    } catch (_: TimeoutCancellationException) {
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      false
+    }
+    if (!ok) return null
+    return AiAssistRedaction.scrub(out.toString().trim()).takeIf { it.isNotBlank() }
+  }
 
   /** R38 · P-31a · Il metodo [method] di un pezzo, se c'e'. */
   internal fun partMethod(method: String): AiAssistPartMethod? = partMethods[method]

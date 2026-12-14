@@ -506,6 +506,8 @@ data class AiAssistError(
       NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong -> false
       // R38 · P-31a: un risultato che non c'e' piu' si richiede (non si rifa' la stessa lettura); lo spazio va liberato prima.
       ResultGone, NoSpace, in TranscriptionCodes -> false
+      // R38 · P-36b / P-39: il modello mancante, il dispositivo non adatto, il primo piano negato e un pezzo fuori ordine o oltre 35 s non cambiano riprovando uguale.
+      ModelNotInstalled, DeviceUnsupported, ForegroundNotAllowed, ChunkOutOfOrder, ChunkTooLong -> false
       // R38 · P-32: nessun modello, «Solo gratuiti», il rifiuto del servizio: la stessa modifica darebbe lo stesso esito.
       ImageNoModel, ImageFreeOnly, ImageRefused -> false
       // R38 · P-35: uno scaricamento fallito per rete, galleria bloccata o NAS irraggiungibile si puo' riprovare;
@@ -519,6 +521,9 @@ data class AiAssistError(
 
   /** F8.64 (K-01): PampAI va aggiornata per la dettatura ([NeedsDictate]). */
   val needsDictate: Boolean get() = code == NeedsUpdate && NeedsDictate in needs
+
+  /** R38 · P-39: PampAI va aggiornata per la dettatura a pezzi col nano ([NeedsDictateChunks]). */
+  val needsDictateChunks: Boolean get() = code == NeedsUpdate && NeedsDictateChunks in needs
 
   companion object {
     const val NotInstalled = "not_installed"
@@ -672,8 +677,47 @@ data class AiAssistError(
     /** I codici delle immagini per la tastiera (R38, P-35). */
     val ImagesCodes: Set<String> = setOf(ImageFetchFailed)
 
+    // ── R38 · P-36b / P-39 · il nano sul dispositivo (`where = device`, `assist_dictate_chunks`) ─────────────────
+
+    /** Il modello locale (nano) non e' installato in PampAI (con collegamento `install`). */
+    const val ModelNotInstalled = "model_not_installed"
+
+    /** Il dispositivo non puo' eseguire il nano (ABI, RAM o RTF sopra la soglia). */
+    const val DeviceUnsupported = "device_unsupported"
+
+    /** Android ha rifiutato l'avvio del servizio in primo piano per la trascrizione sul dispositivo. */
+    const val ForegroundNotAllowed = "foreground_not_allowed"
+
+    /** Il modello locale e' occupato (es. dettatura a pezzi in corso o altra sessione attiva). */
+    const val DeviceBusy = "device_busy"
+
+    /** Scaduto il limite Android di 6 ore (`Service.onTimeout` su `mediaProcessing`). */
+    const val DeviceTimeLimit = "device_time_limit"
+
+    /** Pausa o rifiuto per batteria scarica (< 20% non in carica) o risparmio energetico attivo. */
+    const val Battery = "battery"
+
+    /** Pausa o rifiuto per stato termico `SEVERE` o peggiore. */
+    const val Thermal = "thermal"
+
+    /** I codici del nano sul dispositivo (R38, P-36b e P-39). */
+    val DeviceCodes: Set<String> = setOf(
+      ModelNotInstalled, DeviceUnsupported, ForegroundNotAllowed, DeviceBusy, DeviceTimeLimit, Battery, Thermal,
+    )
+
+    // ── R38 · P-39 · la dettatura a pezzi col nano (`assist_dictate_chunks`) ─────────────────────────────────────
+
+    /** Un pezzo della dettatura e' arrivato con un buco nell'indice. */
+    const val ChunkOutOfOrder = "chunk_out_of_order"
+
+    /** Un pezzo della dettatura supera i 35 s o il tetto WAV equivalente. */
+    const val ChunkTooLong = "chunk_too_long"
+
+    /** I codici propri della dettatura a pezzi (R38, P-39). */
+    val DictateChunksCodes: Set<String> = setOf(ChunkOutOfOrder, ChunkTooLong)
+
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes + ImageEditCodes + ImagesCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes + ImageEditCodes + ImagesCodes + DeviceCodes + DictateChunksCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"
@@ -695,6 +739,12 @@ data class AiAssistError(
      * dell'audio, non manda niente e mostra «Aggiorna PampAI».
      */
     const val NeedsDictate = "dictate"
+
+    /**
+     * R38 · P-39: con [NeedsUpdate], PampAI non sa la dettatura a pezzi col nano (`assist_dictate_chunks`): l'app
+     * non crea indirizzi audio, non manda niente e mostra «Aggiorna PampAI». Non aggiunge un foglio di consenso nuovo.
+     */
+    const val NeedsDictateChunks = "dictate_chunks"
 
     /**
      * F8.123 (M-15): con [NeedsUpdate], PampAI non capisce le domande non fidate (`assist_untrusted`): l'app non le manda

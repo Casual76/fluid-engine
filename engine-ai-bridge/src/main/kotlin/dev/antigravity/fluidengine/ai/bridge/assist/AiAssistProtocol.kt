@@ -68,6 +68,9 @@ internal object AiAssistProtocol {
 
   /** F8.64 (K-01): la dettatura (`dictate`, `dictate_status`, `dictate_cancel`). Solo col 5. */
   const val CAP_DICTATE = "assist_dictate"
+
+  /** R38 · P-39: la dettatura a pezzi col nano (`dictate_session_*`, separata da `dictate` v1). Solo col 5. */
+  const val CAP_DICTATE_CHUNKS = "assist_dictate_chunks"
   const val CAP_TRANSCRIBE = "assist_transcribe"
   const val CAP_CORRECT = "assist_correct"
 
@@ -863,7 +866,8 @@ internal object AiAssistProtocol {
   fun needsOf(array: JsonArray?): Set<String> =
     array.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
       .filterTo(LinkedHashSet()) {
-        AiAssistConsentNeeds.known(it) || it == AiAssistError.NeedsHistory || it == AiAssistError.NeedsDictate || it == AiAssistError.NeedsUntrusted
+        AiAssistConsentNeeds.known(it) || it == AiAssistError.NeedsHistory || it == AiAssistError.NeedsDictate ||
+          it == AiAssistError.NeedsDictateChunks || it == AiAssistError.NeedsUntrusted
       }
 
   // ── gli eventi ────────────────────────────────────────────────────────────────────────────────────────────
@@ -946,7 +950,12 @@ internal object AiAssistFeatures {
   /** R38 · P-35 (H3): la ricerca web di testo per la tastiera (`web`). */
   val Web = AiAssistFeature(AiAssistProtocol.CAP_WEB, "web", AiAssistWeb.Version, setOf(1), AiAssistError.NeedsWeb, results = false)
 
-  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct, ImageEdit, Images, Web)
+  /** R38 · P-39: la dettatura a pezzi col nano (`dictateChunks`, separata da `dictate` v1). */
+  val DictateChunks = AiAssistFeature(
+    AiAssistProtocol.CAP_DICTATE_CHUNKS, "dictateChunks", 1, setOf(1), AiAssistError.NeedsDictateChunks, results = false,
+  )
+
+  val Known: List<AiAssistFeature> = listOf(Transcribe, Correct, ImageEdit, Images, Web, DictateChunks)
 }
 
 /**

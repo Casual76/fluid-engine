@@ -67,6 +67,8 @@ class AiAssistCorrectHost(
   internal var budget: AiAssistCorrectionBudget? = null
     private set
 
+  internal val correctorRef: AiAssistCorrector get() = corrector
+
   constructor(
     corrector: AiAssistCorrector, budget: AiAssistCorrectionBudget,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),

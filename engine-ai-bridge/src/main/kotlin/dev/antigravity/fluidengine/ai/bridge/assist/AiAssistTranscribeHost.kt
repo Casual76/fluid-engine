@@ -16,6 +16,20 @@ class AiAssistTranscriptionHost(
   private val events: AiAssistTranscribeEvents,
   private val clock: () -> Long = System::currentTimeMillis,
 ) : AiAssistHostPart() {
+  private var device: AiAssistDeviceTranscriber? = null
+
+  /** R38 · P-36b · Forma con trascrittore sul dispositivo (`where = "device"`), compatibile col lambda `clock` finale. */
+  constructor(
+    jobs: AiAssistTranscribeJobs,
+    cloud: AiAssistLongTranscriber,
+    temps: AiAssistTranscribeTemps,
+    events: AiAssistTranscribeEvents,
+    device: AiAssistDeviceTranscriber?,
+    clock: () -> Long = System::currentTimeMillis,
+  ) : this(jobs, cloud, temps, events, clock) {
+    this.device = device
+  }
+
   internal override val feature = AiAssistFeatures.Transcribe
   private val need = setOf(feature.needs)
   private lateinit var host: AiAssistHost
@@ -30,6 +44,8 @@ class AiAssistTranscriptionHost(
   // consegna del suo esito. Dopo la morte del processo non esiste più un proprietario locale.
   private var ownerId: String? = null
   private var ownerWithdrawal: String? = null
+  /** R38 · P-39 / P-36b: vero mentre una dettatura a pezzi col nano e' aperta (ha precedenza sui lavori device). */
+  private var dictationActive = false
 
   private class Progress(val listener: AiAssistListener, var seq: Long = 0, var last: Long = -1000L)
 
@@ -67,15 +83,30 @@ class AiAssistTranscriptionHost(
   private fun capabilities(pkg: String): AiAssistTranscribeCapabilities {
     val c = cloud.capabilities(pkg)
     val rows = jobs.all().filter { it.packageName == pkg && !it.finished && !revoked(it) }
-    val reason = when {
-      host.consentRefusal(pkg, need) != null -> "consent_required"
+    val consentBlocked = host.consentRefusal(pkg, need) != null
+    val cloudReason = when {
+      consentBlocked -> "consent_required"
       !host.readyForAssist() || !c.ready -> c.reason ?: "not_ready"
       c.services.isEmpty() -> "no_key"
       c.freeOnly && c.services.none { it.effectiveCost in setOf("free", "ask") } -> "free_only_blocked"
       else -> null
     }
+    val cloudReady = cloudReason == null
+    val devCaps = device?.let { dev ->
+      val raw = dev.capabilities(pkg)
+      when {
+        consentBlocked -> raw.copy(ready = false, reason = "consent_required")
+        dictationActive && raw.ready -> raw.copy(ready = false, reason = AiAssistError.DeviceBusy)
+        else -> raw
+      }
+    }
+    val ready = cloudReady || devCaps?.ready == true
+    val reason = if (ready) null else cloudReason ?: devCaps?.reason
     val busy = if (rows.any { it.state == "transcribing" }) 1 else 0
-    return c.copy(ready = reason == null, reason = reason, running = busy, waiting = rows.size - busy)
+    return c.copy(
+      ready = ready, reason = reason, running = busy, waiting = rows.size - busy,
+      device = devCaps, cloudReady = cloudReady, cloudReason = cloudReason,
+    )
   }
 
   override fun scopeBlock(caller: AiAssistCaller, entry: AiAssistPolicy.Entry): JsonObject? = synchronized(jobs) {
@@ -92,6 +123,9 @@ class AiAssistTranscriptionHost(
         buildJsonObject {
           AiAssistProtocol.errorResponse(e.error).forEach { (k, v) -> put(k, v) }; put("type", "refused")
           if (e.error.code == "budget_invalid") put("expectedCurrency", cloud.capabilities(pkg).currency)
+          if (e.error.code == AiAssistError.ModelNotInstalled) {
+            put("install", device?.capabilities(pkg)?.install ?: AiAssistTranscribe.DefaultInstallUri)
+          }
         }
       }
       AiAssistHost.AskOutcome(answer, null)
@@ -125,8 +159,20 @@ class AiAssistTranscriptionHost(
       "transcribe_estimate" -> {
         val duration = o.number("durationMillis") ?: assistFail("failed")
         if (duration !in 1..AiAssistTranscribe.MaxDurationMillis) assistFail("audio_too_long")
-        if ("where" in o && o.string("where") != "cloud") assistFail("not_ready")
+        val where = if ("where" in o) o.string("where") ?: assistFail("failed") else AiAssistTranscribe.WhereCloud
+        if (where !in setOf(AiAssistTranscribe.WhereCloud, AiAssistTranscribe.WhereDevice)) assistFail("not_ready")
         val c = capabilities(pkg)
+        if (where == AiAssistTranscribe.WhereDevice) {
+          val dev = device ?: assistFail(AiAssistError.DeviceUnsupported)
+          val dc = dev.capabilities(pkg)
+          if (dc.reason == AiAssistError.ModelNotInstalled) assistFail(AiAssistError.ModelNotInstalled)
+          if (dc.reason == AiAssistError.DeviceUnsupported) assistFail(AiAssistError.DeviceUnsupported)
+          if (!dc.ready && !dc.installed) assistFail(dc.reason ?: AiAssistError.NotReady)
+          return buildJsonObject {
+            put("minMicros", 0L); put("maxMicros", 0L)
+            put("unknown", false); put("currency", c.currency); put("service", AiAssistTranscribe.WhereDevice)
+          }
+        }
         val r = AiAssistTranscribeRequest(AiAssistDictation.newOpId(), "audio/mp4", duration,
           timestamps = o.string("timestamps") ?: "word")
         r.check()
@@ -186,7 +232,7 @@ class AiAssistTranscriptionHost(
   private fun options(
     pkg: String, r: AiAssistTranscribeRequest, c: AiAssistTranscribeCapabilities, estimate: Boolean = false,
   ): List<AiAssistTranscribeService> {
-    if (!c.ready) assistFail("not_ready")
+    if (!c.cloudReady) assistFail("not_ready")
     if ((r.budget.maxMicros != null || r.budget.currency != null) && r.budget.currency != c.currency) assistFail("budget_invalid")
     var rows = c.services.filter { !c.freeOnly || it.effectiveCost in setOf("free", "ask") }
     if (!estimate && r.language == "auto") rows = rows.filter { it.auto }.ifEmpty { assistFail("language_unsupported") }
@@ -206,6 +252,31 @@ class AiAssistTranscriptionHost(
   private fun accept(pkg: String, r: AiAssistTranscribeRequest, a: AiAssistTranscribeAudio): AiAssistTranscribeJob {
     val c = capabilities(pkg)
     if (c.waiting >= AiAssistTranscribe.MaxWaiting) assistFail("queue_full")
+    if (r.where == AiAssistTranscribe.WhereDevice) {
+      val dev = device ?: assistFail(AiAssistError.DeviceUnsupported)
+      val dc = dev.capabilities(pkg)
+      if (dc.reason == AiAssistError.ModelNotInstalled) assistFail(AiAssistError.ModelNotInstalled)
+      if (dc.reason == AiAssistError.DeviceUnsupported) assistFail(AiAssistError.DeviceUnsupported)
+      if (dc.reason == AiAssistError.ForegroundNotAllowed) assistFail(AiAssistError.ForegroundNotAllowed)
+      if (!dc.ready && !dc.installed) assistFail(dc.reason ?: AiAssistError.NotReady)
+      if (!dc.speaks(r.language)) assistFail(AiAssistError.LanguageUnsupported)
+      if (r.mode !in dc.modes) assistFail("failed")
+      if (!dev.startForeground(pkg, r.jobId)) assistFail(AiAssistError.ForegroundNotAllowed)
+      val missing = spaceFor(r.durationMillis) - temps.availableBytes().coerceAtLeast(0)
+      if (missing > 0) throw AiAssistException(AiAssistError(AiAssistError.NoSpace, maxBytes = missing))
+      val row = AiAssistTranscribeJob(pkg, r.jobId, clock(), r, a, AiAssistTranscriptionReceipt(c.currency),
+        control = AiAssistTranscribeControl(consentRevision = revision(pkg)))
+      if (revoked(row)) assistFail("consent_required")
+      reserve(row)
+      try {
+        val j = save(row)
+        events.enqueue(pkg, r.jobId, clock())
+        return j
+      } catch (e: Exception) {
+        reservations.remove(row.key)?.close()
+        throw e
+      }
+    }
     val services = options(pkg, r, c)
     val missing = spaceFor(r.durationMillis) - temps.availableBytes().coerceAtLeast(0)
     if (missing > 0) throw AiAssistException(AiAssistError(AiAssistError.NoSpace, maxBytes = missing))
@@ -251,6 +322,13 @@ class AiAssistTranscriptionHost(
     }
   }
 
+  private fun deviceCanTakeOver(j: AiAssistTranscribeJob): Boolean {
+    val dev = device ?: return false
+    val dc = dev.capabilities(j.packageName)
+    val lang = j.request?.language ?: "auto"
+    return dc.installed && dc.speaks(lang)
+  }
+
   private fun status(j: AiAssistTranscribeJob, partial: Boolean = false): JsonObject {
     val stamp = host.admissionStamp(j.packageName, feature.needs)
     if (!j.released && revoked(j)) assistFail("not_authorized")
@@ -258,16 +336,24 @@ class AiAssistTranscriptionHost(
     val result = if (show && !j.released) result(j, stamp) else null
     val choices = when (j.reason) {
       "uncertain_spend" -> listOf("retry", "skip")
-      "words_quota" -> listOfNotNull("wait", "continue_without_words", "other_service".takeIf { j.fallback != null })
+      "words_quota" -> listOfNotNull(
+        "wait", "continue_without_words",
+        AiAssistTranscribe.WhereDevice.takeIf { deviceCanTakeOver(j) },
+        "other_service".takeIf { j.fallback != null },
+      )
+      "waiting_foreground", AiAssistError.DeviceTimeLimit -> listOf("resume")
       "key_billing" -> listOf("free", "billing", "billing_assumed")
       "price_confirm" -> listOf("confirm", "cancel")
       else -> emptyList()
     }
     val answer = when (j.reason) {
       "price_confirm", "key_billing" -> "pampai"
-      "words_quota", "uncertain_spend" -> j.request?.ui?.answerIn
+      "words_quota", "uncertain_spend", "waiting_foreground", AiAssistError.DeviceTimeLimit -> j.request?.ui?.answerIn
       else -> null
     }
+    val install = if (j.reason == AiAssistError.ModelNotInstalled) {
+      device?.capabilities(j.packageName)?.install ?: AiAssistTranscribe.DefaultInstallUri
+    } else null
     val position = if (j.finished || j.state == "transcribing") null else jobs.all()
       .filter { it.packageName == j.packageName && !it.finished && !revoked(it) }.indexOfFirst { it.key == j.key } + 1
     val s = AiAssistTranscriptionStatus(j.jobId, j.state, j.reason, position, j.parts.lastOrNull()?.endMillis ?: 0,
@@ -275,7 +361,8 @@ class AiAssistTranscriptionHost(
       j.audioReleased, j.eligibleAt, j.expiresAt, choices, answer,
       if (answer == "pampai") events.confirmUri(j.packageName, j.jobId) else null,
       j.fallback, j.receipt, resultGone = j.released, decisionId = j.control.decisionId,
-      estimatedMicros = j.control.quote?.estimatedMicros)
+      estimatedMicros = j.control.quote?.estimatedMicros, install = install,
+      where = j.request?.where ?: AiAssistTranscribe.WhereCloud)
     val ref = result?.let {
       val now = clock()
       val ttl = minOf((it.expiresAtMillis - now).coerceAtLeast(0L), registry.limits.transcriptGrantMillis)
@@ -422,7 +509,8 @@ class AiAssistTranscriptionHost(
     val old = jobs.get(j.packageName, j.jobId)
     val changed = old?.state != j.state || old.reason != j.reason ||
       old.fallback != j.fallback || old.control.fallbackRoute != j.control.fallbackRoute
-    val attention = changed && (j.reason in AiAssistTranscribe.Choices || j.reason in setOf("uri_lost", "charge_unresolved", "budget"))
+    val attention = changed && (j.reason in AiAssistTranscribe.Choices ||
+      j.reason in setOf("uri_lost", "charge_unresolved", "budget", AiAssistError.ModelNotInstalled))
     val notify = attention && j.request?.ui?.answerIn != "app"
     val id = when {
       j.reason !in AiAssistTranscribe.Choices -> null
@@ -558,25 +646,97 @@ class AiAssistTranscriptionHost(
 
   fun choose(packageName: String, jobId: String, choice: String, decisionId: String?) = synchronized(jobs) {
     val row = jobs.get(packageName, jobId) ?: return@synchronized
-    if (row.finished || row.reason !in setOf("words_quota", "uncertain_spend") || stopIfDue(row)) return@synchronized
+    if (row.finished || row.reason !in setOf("words_quota", "uncertain_spend", "waiting_foreground", AiAssistError.DeviceTimeLimit) || stopIfDue(row)) return@synchronized
     resume(row, buildJsonObject {
       decisionId?.let { put("decisionId", it) }
-      put(if (row.reason == "words_quota") "words" else "uncertain", choice)
+      when (row.reason) {
+        "words_quota" -> put("words", choice)
+        "uncertain_spend" -> put("uncertain", choice)
+        "waiting_foreground", AiAssistError.DeviceTimeLimit -> {
+          if (choice != "resume") assistFail("failed")
+          put("resume", true)
+        }
+      }
     }, false)
     Unit
   }
 
+  /**
+   * R38 · P-36b · Chiamato da `Service.onTimeout` (Android 15+, limite 6 ore `mediaProcessing`): ferma il pezzo
+   * locale in corso senza spesa incerta e mette il lavoro in `paused / device_time_limit` con `needsChoice = true`.
+   */
+  fun onDeviceTimeout(packageName: String, jobId: String) =
+    onDevicePaused(packageName, jobId, AiAssistError.DeviceTimeLimit)
+
+  /**
+   * R38 · P-36b · Segnala una pausa del servizio o del dispositivo su un lavoro `where = device`
+   * (`waiting_foreground`, `device_time_limit`, `battery`, `thermal`, `device_busy`, `model_not_installed`).
+   */
+  fun onDevicePaused(packageName: String, jobId: String, reason: String) {
+    require(reason in setOf(
+      AiAssistError.Battery, AiAssistError.Thermal, AiAssistError.DeviceBusy,
+      AiAssistError.DeviceTimeLimit, "waiting_foreground", AiAssistError.ModelNotInstalled,
+      AiAssistError.DeviceUnsupported,
+    ))
+    synchronized(jobs) {
+      val j = jobs.get(packageName, jobId) ?: return@synchronized
+      if (j.finished || revoked(j) || j.request?.where != AiAssistTranscribe.WhereDevice) return@synchronized
+      running[j.key]?.cancel()
+      val cleared = if (j.attempt != null) j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)) else j
+      pause(cleared, reason, settlement = if (j.attempt != null) "NOT_DISPATCHED" else null)
+    }
+  }
+
+  /** R38 · P-39 / P-36b · Vero mentre una dettatura a pezzi col nano e' aperta. */
+  internal fun isDictationActive(): Boolean = synchronized(jobs) { dictationActive }
+
+  /** R38 · P-39 / P-36b · La dettatura col nano ha la precedenza: mette in pausa `device_busy` i lavori locali. */
+  internal fun onDictationStarted() = synchronized(jobs) {
+    dictationActive = true
+    for (j in jobs.all()) {
+      if (!j.finished && !revoked(j) && j.request?.where == AiAssistTranscribe.WhereDevice &&
+        j.audioReleased && j.state in setOf("transcribing", "queued")) {
+        running[j.key]?.cancel()
+        val cleared = if (j.attempt != null) j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)) else j
+        pause(cleared, AiAssistError.DeviceBusy, settlement = if (j.attempt != null) "NOT_DISPATCHED" else null)
+      }
+    }
+  }
+
+  /** R38 · P-39 / P-36b · Finita o annullata la dettatura col nano: riprendono i lavori fermi in `device_busy`. */
+  internal fun onDictationFinished() = synchronized(jobs) {
+    dictationActive = false
+    for (j in jobs.all()) {
+      if (!j.finished && !revoked(j) && j.reason == AiAssistError.DeviceBusy) {
+        wake(j)
+      }
+    }
+  }
+
   private fun resume(j: AiAssistTranscribeJob, o: JsonObject, fromApp: Boolean): AiAssistTranscribeJob {
-    if (j.state != "paused" || listOf("uri", "uncertain", "words").count { it in o } != 1) assistFail("failed")
-    if (j.reason in setOf("uncertain_spend", "words_quota") && (j.control.decisionId == null || j.control.decisionId != o.string("decisionId"))) {
+    if (j.state != "paused" || listOf("uri", "uncertain", "words", "resume").count { it in o } != 1) assistFail("failed")
+    if (j.reason in setOf("uncertain_spend", "words_quota", "waiting_foreground", AiAssistError.DeviceTimeLimit) &&
+      (j.control.decisionId == null || j.control.decisionId != o.string("decisionId"))) {
       return j // tocco obsoleto o duplicato, anche dopo un riavvio
     }
-    if (fromApp && j.reason != "uri_lost" && j.request?.ui?.answerIn != "app") assistFail("not_authorized")
+    if (fromApp && j.reason !in setOf("uri_lost", AiAssistError.ModelNotInstalled) && j.request?.ui?.answerIn != "app") {
+      assistFail("not_authorized")
+    }
     return when (j.reason) {
       "uri_lost" -> {
         val uri = o.string("uri") ?: assistFail("failed")
         AiAssistTranscribe.checkUri(j.packageName, uri)
         wake(j.copy(audio = j.audio!!.copy(uri = uri)))
+      }
+      "waiting_foreground", AiAssistError.DeviceTimeLimit, AiAssistError.ModelNotInstalled -> {
+        if (o.flag("resume") != true) assistFail("failed")
+        val dev = device ?: assistFail(AiAssistError.DeviceUnsupported)
+        val dc = dev.capabilities(j.packageName)
+        if (dc.reason == AiAssistError.ModelNotInstalled) assistFail(AiAssistError.ModelNotInstalled)
+        if (dc.reason == AiAssistError.DeviceUnsupported) assistFail(AiAssistError.DeviceUnsupported)
+        if (!dc.ready && !dc.installed) assistFail(dc.reason ?: AiAssistError.NotReady)
+        if (!dev.startForeground(j.packageName, j.jobId)) assistFail(AiAssistError.ForegroundNotAllowed)
+        wake(j)
       }
       "words_quota" -> when (o.string("words")) {
         "wait" -> {
@@ -603,6 +763,19 @@ class AiAssistTranscriptionHost(
             else -> pause(j.copy(request = request, control = j.control.copy(fallbackRoute = null,
               waitTiming = "segment")), "waiting_quota", j.eligibleAt)
           }
+        }
+        AiAssistTranscribe.WhereDevice -> {
+          val dev = device ?: assistFail(AiAssistError.DeviceUnsupported)
+          val dc = dev.capabilities(j.packageName)
+          if (dc.reason == AiAssistError.ModelNotInstalled) assistFail(AiAssistError.ModelNotInstalled)
+          if (!dc.installed) assistFail(dc.reason ?: AiAssistError.DeviceUnsupported)
+          if (!dc.speaks(j.request!!.language)) assistFail(AiAssistError.LanguageUnsupported)
+          if (!dev.startForeground(j.packageName, j.jobId)) assistFail(AiAssistError.ForegroundNotAllowed)
+          wake(j.copy(
+            request = j.request.copy(where = AiAssistTranscribe.WhereDevice),
+            preferred = null,
+            control = j.control.copy(waitRoute = null, fallbackRoute = null, checkAt = null, waitTiming = null),
+          ))
         }
         "other_service" -> {
           val request = j.request!!.copy(timestamps = "word")
@@ -1028,7 +1201,7 @@ class AiAssistTranscriptionHost(
       val j = if (storedRow.control.waitRoute == null && storedRow.control.checkAt != null) {
         storedRow.copy(control = storedRow.control.copy(waitRoute = lastModel(storedRow)))
       } else storedRow
-      if (j.reason in AiAssistTranscribe.Choices || j.reason == "uri_lost") continue
+      if (j.reason in AiAssistTranscribe.Choices || j.reason == "uri_lost" || j.reason == AiAssistError.ModelNotInstalled) continue
       if (stopIfDue(j)) continue
       if (j.attempt != null) {
         // Il mutex degli invii è nostro. Una prenotazione rimasta dopo un commit dall'esito
@@ -1037,6 +1210,10 @@ class AiAssistTranscriptionHost(
         continue
       }
       val r = j.request!!
+      if (r.where == AiAssistTranscribe.WhereDevice) {
+        nextDeviceAttempt(j)?.let { return it }
+        continue
+      }
       val caps = capabilities(j.packageName)
       if (caps.currency != j.receipt.currency) { pause(j, "budget"); continue }
       val services = try { options(j.packageName, r, caps) } catch (_: AiAssistException) {
@@ -1120,7 +1297,64 @@ class AiAssistTranscriptionHost(
   private fun current(a: AiAssistTranscribeAttempt) =
     jobs.get(a.packageName, a.jobId)?.takeIf { it.attempt?.attemptId == a.attemptId }
 
+  private fun nextDeviceAttempt(j: AiAssistTranscribeJob): AiAssistTranscribeAttempt? {
+    val r = j.request!!
+    val dev = device ?: run { pause(j, AiAssistError.DeviceUnsupported); return null }
+    if (dictationActive) { pause(j, AiAssistError.DeviceBusy); return null }
+    val dc = dev.capabilities(j.packageName)
+    if (dc.reason == AiAssistError.ModelNotInstalled) { pause(j, AiAssistError.ModelNotInstalled); return null }
+    if (dc.reason == AiAssistError.DeviceUnsupported) { pause(j, AiAssistError.DeviceUnsupported); return null }
+    if (!dc.ready) {
+      pause(j, dc.reason?.takeIf { it in DevicePauseReasons } ?: AiAssistError.NotReady)
+      return null
+    }
+    if (!dc.speaks(r.language)) { finish(j, "failed", AiAssistError.LanguageUnsupported); return null }
+    val blocked = dev.blockedBy(j)
+    if (blocked != null) {
+      pause(j, blocked.takeIf { it in DevicePauseReasons } ?: AiAssistError.NotReady)
+      return null
+    }
+    try { reserve(j) } catch (_: AiAssistException) { pause(j, "no_space"); return null }
+    if (stopIfDue(j)) return null
+    val index = j.chunks.size
+    val part = j.parts[index]
+    val deviceService = AiAssistTranscribeService(
+      service = AiAssistTranscribe.WhereDevice, model = dc.model, timing = dc.timing, cost = "free",
+      vocabulary = false, auto = dc.auto, maxBytes = AiAssistTranscribe.MaxBytes,
+    )
+    // Il nano non accetta vocabolario (P-36 § 2): lo si passa vuoto e la correzione passa da P-40.
+    val a = AiAssistTranscribeAttempt(
+      AiAssistDictation.newOpId(), j.packageName, j.jobId, index, part, deviceService, 0L,
+      r.copy(vocabulary = emptyList()),
+    )
+    val proposed = j.copy(
+      attempt = a, state = "transcribing", reason = null, eligibleAt = null,
+      preferred = deviceService.key, receipt = j.receipt.copy(reservedMicros = 0L), resumed = false,
+    )
+    val outcome = if (jobs is AiAssistAtomicTranscribeJobs) jobs.reserve(proposed) else try {
+      save(proposed)
+      AiAssistAdmission.Committed
+    } catch (e: AiAssistException) {
+      if (e.error.code !in setOf("budget", "busy") || jobs.get(j.packageName, j.jobId) != j) throw e
+      AiAssistAdmission.Refused(e.error.code)
+    }
+    if (outcome is AiAssistAdmission.Refused) {
+      check(jobs.get(j.packageName, j.jobId)?.attempt == null)
+      pause(j, outcome.reason)
+      return null
+    }
+    val stored = current(a)
+    check(stored != null && stored.attempt?.dispatched == false) { "Prenotazione locale non confermata" }
+    if (stopIfDue(stored)) return null
+    settlements.bind(a, stored.control.consentRevision)
+    return a
+  }
+
   private suspend fun sendPiece(a: AiAssistTranscribeAttempt) {
+    if (a.request.where == AiAssistTranscribe.WhereDevice) {
+      sendDevicePiece(a)
+      return
+    }
     var returned = false
     try {
       withTimeout(300_000L) {
@@ -1138,7 +1372,7 @@ class AiAssistTranscriptionHost(
             // La chiave, il servizio o il prezzo possono essere cambiati durante la prenotazione.
             val caps = capabilities(a.packageName)
             val same = caps.services.any { it == a.service }
-            if (!caps.ready || !same || caps.currency != j.receipt.currency || caps.freeOnly && a.service.effectiveCost != "free") {
+            if (!caps.cloudReady || !same || caps.currency != j.receipt.currency || caps.freeOnly && a.service.effectiveCost != "free") {
               pause(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), "not_ready", settlement = "NOT_DISPATCHED")
               throw CancellationException()
             }
@@ -1171,6 +1405,126 @@ class AiAssistTranscriptionHost(
       synchronized(jobs) { capture(result) }
       if (e is CancellationException && e !is TimeoutCancellationException) throw e
     }
+  }
+
+  private suspend fun sendDevicePiece(a: AiAssistTranscribeAttempt) {
+    val dev = device ?: return
+    val ok = synchronized(jobs) {
+      val j = current(a) ?: return@synchronized false
+      ownerWithdrawal?.let { reason ->
+        cancel(j, reason)
+        return@synchronized false
+      }
+      if (stopIfDue(j)) return@synchronized false
+      if (dictationActive) {
+        pause(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), AiAssistError.DeviceBusy, settlement = "NOT_DISPATCHED")
+        return@synchronized false
+      }
+      val dc = dev.capabilities(a.packageName)
+      if (!dc.ready) {
+        val reason = dc.reason?.takeIf { it in DevicePauseReasons } ?: AiAssistError.NotReady
+        pause(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), reason, settlement = "NOT_DISPATCHED")
+        return@synchronized false
+      }
+      true
+    }
+    if (!ok) return
+    try {
+      val rawPiece = withTimeout(600_000L) { dev.transcribe(a) }
+      val detected = if (rawPiece.language == null && a.request.language == "auto" && rawPiece.text.isNotBlank()) {
+        runCatching { dev.detectLanguage(rawPiece.text) }.getOrNull()?.takeIf { AiAssistWriting.validLanguage(it) }
+      } else null
+      val piece = if (detected != null) {
+        AiAssistPiece(rawPiece.text, rawPiece.segments, detected, chargedMicros = 0L, languageSource = "detected_text", timing = rawPiece.timing)
+      } else rawPiece
+      synchronized(jobs) {
+        val j = current(a) ?: return@synchronized
+        val withdrawal = ownerWithdrawal
+        if (withdrawal != null || j.state == "cancelled" || revoked(j)) {
+          val reason = withdrawal ?: if (j.state == "cancelled") j.reason else "consent_revoked"
+          finish(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), "cancelled", reason, "NOT_DISPATCHED")
+          return@synchronized
+        }
+        receivedDevice(j, a, piece)
+      }
+    } catch (e: AiAssistDevicePause) {
+      synchronized(jobs) {
+        val j = current(a) ?: return@synchronized
+        if (j.state == "cancelled" || revoked(j)) {
+          finish(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), "cancelled", j.reason ?: "consent_revoked", "NOT_DISPATCHED")
+        } else {
+          pause(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), e.reason, settlement = "NOT_DISPATCHED")
+        }
+      }
+    } catch (e: CancellationException) {
+      synchronized(jobs) {
+        val j = current(a) ?: return@synchronized
+        if (ownerWithdrawal != null) {
+          cancel(j, ownerWithdrawal!!)
+        } else if (j.state == "cancelled") {
+          finish(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), "cancelled", j.reason, "NOT_DISPATCHED")
+        } else if (revoked(j)) {
+          finish(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), "cancelled", "consent_revoked", "NOT_DISPATCHED")
+        } else if (dictationActive) {
+          pause(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), AiAssistError.DeviceBusy, settlement = "NOT_DISPATCHED")
+        } else if (!j.finished) {
+          wake(j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0)), settlement = "NOT_DISPATCHED")
+        }
+      }
+      if (e !is TimeoutCancellationException) throw e
+    } catch (e: Exception) {
+      val code = (e as? AiAssistException)?.error?.code
+      synchronized(jobs) {
+        val j = current(a) ?: return@synchronized
+        val closed = j.copy(attempt = null, receipt = j.receipt.copy(reservedMicros = 0))
+        when {
+          j.state == "cancelled" -> finish(closed, "cancelled", j.reason, "NOT_DISPATCHED")
+          revoked(j) -> finish(closed, "cancelled", "consent_revoked", "NOT_DISPATCHED")
+          code != null && code in DevicePauseReasons -> pause(closed, code, settlement = "NOT_DISPATCHED")
+          code != null -> finish(closed, "failed", code, "NOT_DISPATCHED")
+          else -> finish(closed, "failed", "failed", "NOT_DISPATCHED")
+        }
+      }
+    }
+  }
+
+  private fun receivedDevice(j: AiAssistTranscribeJob, a: AiAssistTranscribeAttempt, piece: AiAssistPiece) {
+    // Su dispositivo nessuna spesa ne' rete: conserviamo spent/cost di eventuali pezzi cloud precedenti.
+    val receipt = j.receipt.copy(reservedMicros = 0)
+    val from = a.part.startMillis
+    val segments = piece.segments.map { s ->
+      s.copy(startMillis = from + s.startMillis, endMillis = from + s.endMillis, chunk = a.index,
+        words = s.words.map { it.copy(startMillis = from + it.startMillis, endMillis = from + it.endMillis) })
+    }
+    fun normalized(text: String) = text.filter { it.isLetterOrDigit() }.lowercase()
+    val coverage = when {
+      segments.isEmpty() -> "none"
+      segments.any { it.words.isNotEmpty() } && segments.all { it.text.isBlank() || it.words.isNotEmpty() } &&
+        normalized(piece.text) == normalized(segments.flatMap { it.words }.joinToString("") { it.text }) -> "word"
+      else -> "segment"
+    }
+    val timing = listOfNotNull(coverage, piece.timing).minBy { AiAssistTranscribe.Timings.indexOf(it) }
+    val chunk = AiAssistTranscriptionChunk(a.index, from, a.part.endMillis, "done", a.service.service, a.service.model, timing, piece.text)
+    val language = piece.language?.let { tag ->
+      tag.takeIf { AiAssistWriting.validLanguage(it) } ?: java.util.Locale.getISOLanguages().firstOrNull {
+        java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH).equals(tag, ignoreCase = true)
+      }
+    }
+    val requested = j.request!!.language.takeUnless { it == "auto" }
+    val origins = listOf("unknown", "requested", "detected_text", "service")
+    val takeNew = language != null && origins.indexOf(piece.languageSource) >= origins.indexOf(j.languageSource)
+    val next = j.copy(
+      receipt = receipt,
+      attempt = null, chunks = j.chunks + chunk, segments = j.segments + segments,
+      language = if (takeNew) language else j.language ?: requested,
+      languageSource = when {
+        takeNew -> piece.languageSource
+        j.language != null -> j.languageSource
+        requested != null -> "requested"
+        else -> "unknown"
+      },
+    )
+    advance(next, "RESPONSE_RECEIVED")
   }
 
   private fun capture(result: AiAssistTransportResult) {
@@ -1496,7 +1850,9 @@ class AiAssistTranscriptionHost(
     // Mai dedurre un addebito dal marcatore finché esiste una liquidazione non confermata.
     if (settlements.pending(a.attemptId) != null) throw AiAssistSettlementPending()
     val receipt = j.receipt.copy(reservedMicros = 0)
-    if (!a.dispatched) return j.copy(attempt = null, receipt = receipt) to "NOT_DISPATCHED"
+    if (!a.dispatched || a.request.where == AiAssistTranscribe.WhereDevice) {
+      return j.copy(attempt = null, receipt = receipt) to "NOT_DISPATCHED"
+    }
     return j.copy(attempt = null, receipt = receipt.copy(
       spent = true, cost = if (a.service.price(1) == null) "unknown" else if (a.service.effectiveCost == "free") receipt.cost else "paid",
       spentMicros = receipt.spentMicros + a.reservedMicros, uncertainMicros = receipt.uncertainMicros + a.reservedMicros,
@@ -1506,8 +1862,21 @@ class AiAssistTranscriptionHost(
 
   private fun interrupted(j: AiAssistTranscribeJob) {
     val (row, settlement) = closeAttempt(j)
+    if (j.attempt?.request?.where == AiAssistTranscribe.WhereDevice) {
+      // Un pezzo locale interrotto non crea mai uncertain_spend ne' waiting_network: riparte dal pezzo giusto.
+      wake(row, settlement)
+      return
+    }
     if (j.attempt?.dispatched != true) pause(row, "waiting_network", settlement = settlement)
     else uncertain(row, settlement)
+  }
+
+  private companion object {
+    val DevicePauseReasons = setOf(
+      AiAssistError.Battery, AiAssistError.Thermal, AiAssistError.DeviceBusy,
+      AiAssistError.DeviceTimeLimit, "waiting_foreground", AiAssistError.ModelNotInstalled,
+      AiAssistError.DeviceUnsupported,
+    )
   }
 
   private fun uncertain(row: AiAssistTranscribeJob, settlement: String?) {

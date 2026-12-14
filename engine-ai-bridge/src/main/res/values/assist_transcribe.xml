@@ -8,4 +8,15 @@
   <string name="fluid_assist_transcribe_unresolved">This part may have been charged. If you retry, you could pay twice.</string>
   <string name="fluid_assist_transcribe_confirm">Transcribe</string>
   <string name="fluid_assist_transcribe_cancel">Cancel</string>
+  <string name="fluid_assist_transcribe_device_choice">Transcribe on this device</string>
+  <string name="fluid_assist_transcribe_resume">Tap to resume</string>
+  <string name="fluid_assist_transcribe_install_model">Install in PampAI</string>
+  <string name="fluid_assist_transcribe_model_not_installed">Install the transcription model in PampAI</string>
+  <string name="fluid_assist_transcribe_waiting_foreground">Tap to resume transcription on this device</string>
+  <string name="fluid_assist_transcribe_device_time_limit">Android’s 6-hour limit was reached. Tap to resume.</string>
+  <string name="fluid_assist_transcribe_foreground_not_allowed">Android blocked starting transcription in the foreground. Open PampAI and try again.</string>
+  <string name="fluid_assist_transcribe_device_busy">Paused while dictation uses the local model</string>
+  <string name="fluid_assist_transcribe_battery">Paused because battery is low or battery saver is on</string>
+  <string name="fluid_assist_transcribe_thermal">Paused while the device cools down</string>
+  <string name="fluid_assist_transcribe_device_unsupported">This device can’t run the local transcription model</string>
 </resources>

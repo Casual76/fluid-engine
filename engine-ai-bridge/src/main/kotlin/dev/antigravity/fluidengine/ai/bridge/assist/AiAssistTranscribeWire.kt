@@ -12,7 +12,7 @@ internal object AiAssistTranscribeWire {
       put("running", c.running); put("waiting", c.waiting); put("maxPerApp", AiAssistTranscribe.MaxWaiting)
     })
     put("cloud", buildJsonObject {
-      put("ready", c.ready); put("reason", c.reason); put("freeOnly", c.freeOnly)
+      put("ready", c.cloudReady); put("reason", c.cloudReason); put("freeOnly", c.freeOnly)
       put("timestamps", JsonArray(c.timestamps.map(::JsonPrimitive)))
       put("services", buildJsonArray {
         c.services.forEach { s -> add(buildJsonObject {
@@ -26,22 +26,56 @@ internal object AiAssistTranscribeWire {
         }) }
       })
     })
+    c.device?.let { d ->
+      put("device", buildJsonObject {
+        put("ready", d.ready)
+        put("reason", d.reason)
+        d.install?.let { put("install", it) }
+        put("model", d.model)
+        put("languages", JsonArray(d.languages.map(::JsonPrimitive)))
+        put("timing", d.timing)
+        put("modes", JsonArray(d.modes.map(::JsonPrimitive)))
+        put("auto", d.auto)
+      })
+    }
   }
 
   fun capabilitiesOf(o: JsonObject): AiAssistTranscribeCapabilities? = runCatching {
     val cloud = o.getValue("cloud").jsonObject
     val queue = o.getValue("queue").jsonObject
-    require("cloud" in o.strings("where"))
+    val where = o.strings("where")
+    require(AiAssistTranscribe.WhereCloud in where)
     val services = cloud.getValue("services").jsonArray.map { it.jsonObject.run {
       AiAssistTranscribeService(string("service")!!, string("model")!!, string("timing")!!, string("cost")!!,
         flag("vocabulary") == true, flag("auto") == true)
     } }
-    AiAssistTranscribeCapabilities(services, o.string("currency")!!, cloud.flag("freeOnly") != false,
-      cloud.flag("ready") == true, cloud.string("reason"), queue.number("running")!!.toInt(), queue.number("waiting")!!.toInt())
+    val cloudReady = cloud.flag("ready") == true
+    val cloudReason = cloud.string("reason")
+    val device = if (AiAssistTranscribe.WhereDevice in where) {
+      (o["device"] as? JsonObject)?.run {
+        AiAssistTranscribeDeviceCapabilities(
+          ready = flag("ready") == true,
+          reason = string("reason"),
+          install = string("install"),
+          model = string("model") ?: AiAssistTranscribe.DefaultNanoModel,
+          languages = if ("languages" in this) strings("languages") else AiAssistTranscribe.NanoLanguages,
+          timing = string("timing") ?: "word",
+          modes = if ("modes" in this) strings("modes") else listOf("verbatim", "clean"),
+          auto = flag("auto") != false,
+        )
+      }
+    } else null
+    val ready = if ("ready" in o) o.flag("ready") == true else cloudReady
+    val reason = if ("ready" in o) o.string("reason") else cloudReason
+    AiAssistTranscribeCapabilities(
+      services, o.string("currency")!!, cloud.flag("freeOnly") != false,
+      ready, reason, queue.number("running")!!.toInt(), queue.number("waiting")!!.toInt(),
+      device = device, cloudReady = cloudReady, cloudReason = cloudReason,
+    )
   }.getOrNull()
 
   fun request(r: AiAssistTranscribeRequest, a: AiAssistTranscribeAudio) = buildJsonObject {
-    put("protocol", 5); put("jobId", r.jobId); put("where", "cloud")
+    put("protocol", 5); put("jobId", r.jobId); put("where", r.where)
     put("language", r.language); put("mode", r.mode); put("uiLanguage", r.uiLanguage)
     put("timestamps", r.timestamps); put("onWordsQuota", r.onWordsQuota)
     put("vocabulary", JsonArray(r.vocabulary.map(::JsonPrimitive)))
@@ -59,7 +93,8 @@ internal object AiAssistTranscribeWire {
 
   fun requestOf(pkg: String, o: JsonObject): Pair<AiAssistTranscribeRequest, AiAssistTranscribeAudio> {
     if (o.toString().length > 60_000) assistFail("too_large")
-    if ("where" in o && o.string("where") != "cloud") assistFail("not_ready")
+    val where = if ("where" in o) o.string("where") ?: assistFail("failed") else AiAssistTranscribe.WhereCloud
+    if (where !in setOf(AiAssistTranscribe.WhereCloud, AiAssistTranscribe.WhereDevice)) assistFail("not_ready")
     val a = o["audio"] as? JsonObject ?: assistFail("audio_unreadable")
     val budget = o["budget"] as? JsonObject ?: if ("budget" in o) assistFail("budget_invalid") else JsonObject(emptyMap())
     val ui = o["ui"] as? JsonObject
@@ -81,6 +116,7 @@ internal object AiAssistTranscribeWire {
       AiAssistTranscribeBudget(budget.string("key"), budget.string("label"), budget.number("maxMicros"),
         budget.string("currency"), budget.string("onUnknownCharge") ?: "stop"),
       AiAssistTranscribeUi(ui?.string("choices") ?: "pampai", ui?.flag("bell") == true), o.string("uiLanguage") ?: "en",
+      where = where,
     )
     r.check()
     return r to AiAssistTranscribeAudio(uri, bytes, fingerprint)
@@ -96,6 +132,8 @@ internal object AiAssistTranscribeWire {
     s.reason?.let { put("reason", it) }; s.action?.let { put("action", it) }
     s.eligibleAt?.let { put("eligibleAt", it) }; s.answerIn?.let { put("answerIn", it) }
     s.confirmUri?.let { put("confirmUri", it) }; s.fallback?.let { put("fallback", it) }
+    s.install?.let { put("install", it) }
+    if (s.where != AiAssistTranscribe.WhereCloud) put("where", s.where)
     if (s.needsChoice) put("choices", JsonArray(s.choices.map(::JsonPrimitive)))
     result?.let { put("result", it) }
     s.receipt?.let { r ->
@@ -112,7 +150,10 @@ internal object AiAssistTranscribeWire {
 
   fun statusOf(id: String, o: JsonObject): AiAssistTranscriptionStatus {
     AiAssistProtocol.errorOf(o)?.let {
-      return AiAssistTranscriptionStatus(id, "refused", error = it.forTranscription(), expectedCurrency = o.string("expectedCurrency"))
+      return AiAssistTranscriptionStatus(
+        id, "refused", error = it.forTranscription(), expectedCurrency = o.string("expectedCurrency"),
+        install = o.string("install"), where = o.string("where") ?: AiAssistTranscribe.WhereCloud,
+      )
     }
     if (id != o.string("jobId")) assistFail("failed")
     val r = (o["receipt"] as? JsonObject)?.run {
@@ -126,7 +167,8 @@ internal object AiAssistTranscribeWire {
       o.flag("audioReleased") == true, o.number("eligibleAt"), o.number("expiresAt") ?: 0,
       o.strings("choices"), o.string("answerIn"), o.string("confirmUri"), o.string("fallback"), r,
       AiAssistResultRef.of(o["result"] as? JsonObject), o.flag("resultGone") == true, decisionId = o.string("decisionId"),
-      estimatedMicros = o.number("estimatedMicros"))
+      estimatedMicros = o.number("estimatedMicros"), install = o.string("install"),
+      where = o.string("where") ?: AiAssistTranscribe.WhereCloud)
   }
 }
 

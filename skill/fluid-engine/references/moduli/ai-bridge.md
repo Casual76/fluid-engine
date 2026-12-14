@@ -1389,6 +1389,75 @@ La ricostruzione delle righe usa i dati fissi dello scenario. Le altre prove del
 Rimangono all'integrazione con le app la prova Binder tra processi Android, i permessi di sistema al
 riavvio del telefono, Room con il registro delle spese, codec, pianificazione, fogli e notifiche.
 
+### R38 · P-36b · Trascrizione lunga sul dispositivo (`where = "device"`)
+
+Estende `assist_transcribe` (versione 1 del blocco `transcribe`, retrocompatibile al 100% con P-36a) per
+eseguire i lavori di Pampa Notes **sul telefono** con il nano di `engine-ai-local` tramite
+`AiAssistDeviceTranscriber`, passato tramite il costruttore secondario di `AiAssistTranscriptionHost`
+(costruttore primario a 5 parametri invariato, compatibile col lambda `clock` finale).
+
+- **Blocco `assist_scope.transcribe`.** Quando `device` è configurato, `where` diventa `["cloud", "device"]`,
+  `transcribe.device` (`AiAssistTranscribeDeviceCapabilities`) espone `ready`, `reason`, `install`
+  (`pampai://modelli/trascrizione`), `model` (`cohere-transcribe-2-nano`), le 14 `languages`, `timing`,
+  `modes` (`verbatim`, `clean`) e `auto`; `transcribe.ready` è vero se pronto cloud **o** dispositivo
+  (`cloudReady`/`cloudReason` distinguono il cloud). Senza `device`, `where` resta `["cloud"]` e `"device"` è omesso.
+- **Rifiuti prima di leggere l'audio.** Per `where = "device"`: `model_not_installed` (con `install`),
+  `device_unsupported`, `foreground_not_allowed` (da `AiAssistDeviceTranscriber.startForeground`),
+  `language_unsupported`. Nessuna chiamata cloud, nessuna chiave cloud richiesta, nessun blocco da `freeOnly`,
+  budget o lavori cloud in `uncertain_spend`, e il vocabolario viene rimosso dal tentativo (passa poi da P-40).
+- **Pause, precedenza e ripresa.** Pause recuperabili senza spesa incerta (`AiAssistDevicePause` o
+  `blockedBy`/`onDevicePaused`/`onDeviceTimeout`): `battery`, `thermal`, `device_busy` (quando parte una
+  dettatura P-39; riprende automaticamente dal pezzo successivo a dettatura finita), `model_not_installed`
+  (disinstallazione a metà), e le pause con scelta utente (`needsChoice = true`, `choices = ["resume"]`,
+  azione `"resume"` «Tocca per riprendere»): `waiting_foreground` e `device_time_limit` (`Service.onTimeout`
+  su Android 15+ `mediaProcessing` 6 ore). Ripresa con `AiAssistClient.resumeTranscription(..., resume = true)`
+  (con `decisionId` per `waiting_foreground`/`device_time_limit`); se Android nega ancora il primo piano,
+  risponde `foreground_not_allowed` lasciando il lavoro in pausa.
+- **Passaggio da `words_quota`.** In `words_quota`, la scelta `"device"` («Trascrivi qui col nano») è offerta
+  **solo** se il nano è installato (`AiAssistTranscribeDeviceCapabilities.installed`) e supporta la lingua del
+  lavoro; al tocco (`resumeTranscription(jobId, words = "device", decisionId = …)`), i pezzi rimanenti passano
+  sul dispositivo senza ulteriori chiamate cloud.
+- **Lingua, stima e recupero.** Con `language = "auto"`, `AiAssistDeviceTranscriber.detectLanguage` imposta
+  `languageSource = "detected_text"`; `AiAssistClient.transcriptionEstimate(..., where = "device")` rende costo 0
+  (`unknown = false`, `service = "device"`); un pezzo locale interrotto da un crash riparte in coda senza
+  `uncertain_spend` né `waiting_network`. Testi IT/EN in `AiAssistTexts` e in `res/values*/assist_transcribe.xml`.
+
+## R38 · P-39 · Dettatura a pezzi col nano (`assist_dictate_chunks`)
+
+Capacità **separata** `assist_dictate_chunks` nel protocollo 5 con `assist_history`, col blocco
+`dictateChunks: {"version": 1}` (`AiAssistDictateChunks.Version = 1`). **`dictate.version` resta 1**: le
+tastiere già installate che conoscono solo `assist_dictate` v1 continuano a funzionare invariate.
+
+- **Scope, consenso e `assist_scope`.** Usa lo stesso ambito `AiAssistPolicy.ScopeDictate` e lo stesso consenso
+  della dettatura (`AiAssistError.NeedsApp`, nessun nuovo foglio di consenso). `AiAssistStatus.dictateChunks`
+  (`AiAssistDictateChunksCapabilities`) legge stato, motivo (`model_not_installed` con `install`,
+  `device_unsupported` se `rtf > 0.2`, `battery`, `thermal`, `device_busy`), modello, `clean` e `rtf` **senza
+  caricare il modello**. Senza la capacità negoziata, `AiAssistClient.openDictationSession` risponde
+  `needs_update` (`needs = [dictate_chunks]`) senza creare indirizzi audio.
+- **I 5 metodi.** `dictate_session_open` (controlla dispositivo e lingua prima di chiamare
+  `AiAssistLocalDictationEngine.load`, pre-carica il modello, mette in pausa `device_busy` i lavori locali di
+  `AiAssistTranscriptionHost` e restituisce `targetMillis = 1,5 s / rtf` in 6..30 s), `dictate_session_chunk`
+  (WAV canonico 16 kHz mono; indici da 0; doppioni idempotenti con una sola trascrizione; buchi →
+  `chunk_out_of_order`; > 35 s o > 1.120.044 byte → `chunk_too_long` senza aprire l'URI; fino a 6 pezzi in
+  attesa: da 4 evento `behind`, oltre 6 `busy`), `dictate_session_close`, `dictate_session_cancel` (ferma tutto
+  subito, zero eventi dopo, cancella i temporanei e rilascia la precedenza su Notes) e `dictate_session_status`
+  (riaggancio dopo la morte della tastiera per `keepMillis = 60 s` dopo la fine).
+- **Ordine, voce, vocabolario e stili.** Gli eventi `chunk` `received` escono subito (la tastiera cancella il
+  WAV); `raw`, `clean`, `fixed` e `failed` escono **rigorosamente in ordine di indice** con `words` in tempo di
+  sessione (`+ startMillis`) e `startMillis`/`endMillis` ripetuti. `AiAssistVoiceDetector` (`EnergyZcrVoiceDetector`)
+  scarta silenzio e rumore d'ambiente prima del nano (`empty = true`, 0 chiamate); solo riempitivi in `clean`
+  escono `empty = true`. Con vocabolario non vuoto e Aria pronta, `AiAssistDictateChunksHost` applica P-40
+  (`AiAssistCorrect` / `AiAssistCorrector`) filtrando solo sostituzioni verso parole del vocabolario (0 chiamate
+  se vuoto; `fixed` solo se cambia). Per stili diversi da `clean` emette `styled` alla chiusura tramite
+  `AiAssistDictation.prompt` con `history = none`.
+- **Connessione, limiti e tagliatore.** `AiAssistDictateChunksSession` tiene aperto il `ContentProviderClient`
+  per tutta la sessione (R-14); `AiAssistDictateChunksHost.askLoad` è 0 (una sessione aperta non blocca le 2
+  domande contemporanee di «Chiedi ad Aria»); timeout per pezzo 20 s (`chunk` `failed`/`timeout`), sessione ferma
+  60 s, massimo 360 pezzi / 60 minuti (`AiAssistDictateChunksLimits`). `AiAssistChunker` (Kotlin puro) taglia su
+  blocchi RMS da 20 ms: silenzio in testa ≤ 200 ms, pausa ≥ 250 ms dopo il 70% di `targetMillis`, fallback nei
+  100 ms più silenziosi degli ultimi 2 s a 30 s, mai sotto 1 s tranne l'ultimo (`finish()`). Tutti i nuovi tipi
+  redigono `toString()` senza testi o vocabolari.
+
 ## R38 · La modifica delle foto (P-32, `assist_image_edit`)
 
 Una capacità negoziata dentro il protocollo 5, come la dettatura: `assist_image_edit` col blocco `imageEdit`
@@ -1914,6 +1983,7 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - **La modifica delle foto (P-32).** `R38P32ImageEditTest` (41) e `R38P32RevisioneTest` (6, le prove della revisione: il sì all'invio, il lavoratore fermato e rilanciato prima e durante la chiamata, la memoria finita, la maschera persa nella riduzione, i limiti con richieste insieme). In `R38P32ImageEditTest`: negoziazione e scope (needs_update senza indirizzo, Notes non autorizzata, il blocco tipizzato, «Solo gratuiti» che spegne il tasto, la `.debug`), il foglio unico, le revoche durante la modifica, il sì (A2: ogni volta a pagamento, non fidata e secondo piano; il «no» non spende; il sì dopo 90 s; il posto dopo il sì), `image_no_model`/`image_free_only` prima della rete, la guardia all'invio, il cancello della foto (peso, formato, 50 MP, proprietario, sensibile), `image deleted` a ogni esito, il risultato riapribile fino al rilascio e alla scadenza, l'impronta, nessun byte sul filo, niente EXIF, annullare prima e dopo, i doppioni, coda/`busy`/minuto/giorno/posti delle domande, la privacy, la tastiera, la maschera (§ 11.1–8, 14, 15) e P-31a 5–5f con le ricevute vere e il lavoro accelerato finto; il registro della R37 «non concesso»; le azioni degli errori. `R38P32CompatTest` (4): i clienti di prima non vedono niente, il pezzo senza registro, le firme di prima e le nuove a riflessione.
 - **I pezzi comuni della R38 (P-31a, P-31c).** `R38P31aResultProviderTest` (18, Robolectric nel modulo): il permesso solo a chi ha chiesto (anche nel provider, con l'uid di Binder finto: sola lettura, `getType` e `query` solo a lui, il salto nel file vero); `once` e la seconda apertura; `ttl` con la lettura a metà; il rilascio ripetuto; col lavoratore finto la galleria che muore, PampAI in cache, PampAI chiusa dopo la consegna, uccisa durante `editing` col rilancio (una sola chiamata) e la quota finita; Notes che rinasce col permesso nuovo; la morte della tastiera; l'impronta nel cliente; l'avvio; i tetti; la revoca; niente indirizzi nei registri. `R38P31aCompatTest` (10): le quattro combinazioni di versioni, il blocco sconosciuto, solo nel 5, `result_release` dopo il cancello, la revoca, le firme della R37 di `AiAssistHost`, le parole nuove. `R38P31cConsentNeedsTest` (11, Robolectric): le sei risposte con una sola strada, il foglio unico, l'app che non allarga, la galleria come interruttore, l'inglese, gli Intent della R37 identici, la lettura della richiesta di prima, gli extra del risultato, i due registri, le firme della R37. Dopo la revisione di `04fa7f85`: `R38P31aRobustnessTest` (12, Robolectric: l'indice illeggibile all'avvio che non fa cancellare i file pagati e si riprova, l'indice che non scrive in `publish`, la seconda pulizia d'avvio, i tre tetti fino in fondo, i tempi che non crescono, il percorso fuori, l'app reinstallata, il nome del file, il file sparito prima dell'apertura, `once` dal provider, aperture, rinnovi e rilasci in parallelo); `R38P31cRobustnessTest` (3: il registro della R37 fail-closed, il foglio che non chiede quello che non si tiene, il foglio vecchio); `R38P31aHooksTest` (10: la prenotazione, i 200 MiB per byte, la revoca per bisogno, `consentChanged` prima della revoca, `publishResult` con la revoca durante, la morte dell'app ai pezzi, `inFlight` e `cancelAll`, i blocchi in `AiAssistStatus` con le firme della R37, il tetto del lettore, `supportsNeed`); `R38P31aRecordedR37Test` (2: la negoziazione registrata della R37 e la lettura dei codici nuovi come `failed`, provata **anche sulla R37**).
 - **Immagini e ricerca web nella tastiera (P-35).** `R38P35KeyboardToolsTest` (19, JVM col tempo virtuale): policy (`ScopeImages`/`ScopeWeb` fuori da `AllScopes`), negoziazione `assist_images`/`assist_web`, prova 34 completa (`AiAssistToolRules` su `caller`/`caller_only`/`none`/`keyboard`/`untrusted`/futura + `"tools": "keyboard"` dal client → `needs_update` su v3/v4/v5), prove 1–40 applicabili all'engine (`accept`, 8 strumenti, evento `images` senza byte, miniature ≤ 320 px, Openverse/Brave, vista modello senza titoli né domini V3-7, `images_fetch` con EXIF strip/`once`/MIME spoof/50 MP/1 ora/morte/isolamento cross-app, `startImageEditFor` asincrona/1 per domanda/`Solo gratuiti`/V2-3/V3-5, H2 raffiche e Gallery A2, bit `touched` su chat/riavvio/fermata/PampAI/campo V2-4/`origin` assente V2-10, H4 `unknown` prima volta e `price_unknown_with_cap` senza leggere, V3-15 modifica del risultato dopo `release`, `AiAssistBraveQuota`, `AiAssistKeyboardWebPolicy` V3-14, `AiAssistWebGuard` SSRF/redirect/V3-9, redazione chiave Brave `BSA…`, streaming con `accept`, recinto `<web-…>`, `assist_scope.web` e tetti `cerca_web`/`images_fetch`). `R38P35GalleryMediaTest` (2, con `FluidFakeMediaSource` di `engine-media` solo in test): `deliver(withoutLocation = true)` + ricodifica EXIF, modello senza album/persone/nomi file, `assist_scope.images.gallery.reason = locked` senza aprire la galleria e domanda finita bene (prove 4, 7, 8, 20, 21, 22). `R38P35CompatTest` (4): cliente vecchio con ospite nuovo, cliente nuovo con `accept` verso ospite vecchio senza `needs_update`, verifica a riflessione di tutte le firme JVM precedenti, requisito registro P-31a. `R38P35RevisioneTest` (9, dopo la revisione di `acd8ce3c`): approvazione H4 solo dopo avviso V3-13, `editNow` `model_changed` su `unknown` non approvato e `free` → `paid` sullo stesso servizio, Brave `Stream` > 256 caratteri senza spazi + `edit_started.instruction` redatto + `toString()` redatti, `SourceEdit` prima di `TYPE_DONE` e `editItem` sul filo, SSRF ottali/hex/NAT64/6to4/Teredo, revoca consenso immediata su `images_fetch` in corso, `cleanTemps` in `attach`/`protocol` obbligatorio/potatura mappe e 12 varianti spoofing `tools`. Aggiornati `K03KeyboardPolicyTest` e `AiAssistFirstUseTest`.
+- **Dispositivo-ponte (P-36b e P-39).** `R38P36bDeviceTest` (16, JVM col tempo virtuale): codici/testi IT+EN, wire `where = "device"`, `model_not_installed` + `install` / `foreground_not_allowed` / `device_unsupported` / `language_unsupported` prima di leggere l'audio, zero chiamate cloud anche senza chiavi o con `uncertain_spend`, `languageSource = "detected_text"` su `auto`, precedenza dettatura (`device_busy` → ripresa), `battery`/`thermal`, `onTimeout` (`device_time_limit`) e `waiting_foreground` con `needsChoice`/`resume`/`decisionId`, disinstallazione modello a metà + reinstallazione, scelta `"device"` in `words_quota` solo col nano installato, recupero crash senza `uncertain_spend`, `transcribe_estimate(where = "device")`, revoca consenso, `toString()` redatti e compatibilità cloud (`where = {"cloud"}`). `R38P39ChunksTest` (21, JVM col tempo virtuale): registrazione `assist_dictate_chunks` senza toccare `dictate` v1, tastiera vecchia su PampAI nuova e viceversa (`needs_update` senza URI), pezzi finiti fuori ordine emessi in ordine con `words` spostati a tempo di sessione, `dictate_session_cancel` che ferma tutto senza eventi dopo e cancella i temporanei, doppioni idempotenti, `chunk_out_of_order`, `chunk_too_long` (> 35 s / > 1.120.044 byte) senza leggere, `model_not_installed`/`battery`/`thermal`/`language_unsupported`/`rtf > 0.2` senza caricare il modello, `AiAssistChunker` (tagli nelle pause 8..30 s, fallback quietest 100 ms in ultimi 2 s, silenzio in testa ≤ 200 ms, ultimo pezzo < 1 s), vocabolario vuoto (0 chiamate Aria) e vocabolario P-40 solo verso voci del vocabolario + stili (`styled`, `history = none`), precedenza su lavori Notes `device`, rumore d'ambiente e soli riempitivi (`empty = true`), sessione aperta che non blocca 2 domande a «Chiedi ad Aria», `behind`/`busy`/timeout pezzo/idle timeout/morte tastiera (`dictate_session_status` entro `keepMillis`), consenso, `toString()` redatti e conteggio campi ABI. Aggiornato `AiAssistFirstUseTest` con i nuovi codici `DeviceCodes` e `DictateChunksCodes`.
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo. R38: `AiAssistResultReader.copyTo` con un `ContentResolver` vero fra due app (la copia e il controllo dell'indirizzo sono provati da soli) e `AiAssistResults.registry` col `PackageManager` vero.
 
 ## Dove guardare
@@ -1934,6 +2004,8 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - `.../assist/AiAssistImages.kt`, `AiAssistImagesHost.kt`, `AiAssistImagesWire.kt`, `AiAssistImagesClient.kt` — R38 · P-35: immagini e ricerca web nella tastiera (`assist_images`, `assist_web`, `images_fetch`, `startImageEditFor`, `AiAssistWebGuard`, `AiAssistKeyboardModelView`, `AiAssistKeyboardWebPolicy`, `AiAssistBraveQuota`, `AiAssistImageEditApprovals`).
 - `.../assist/AiAssistHostParts.kt` — R38 · P-31a: i pezzi dell'ospite (le capacità nuove dei pacchetti dopo); la tabella delle capacità del cliente è in `AiAssistProtocol.kt` (`AiAssistFeature`, `AiAssistFeatures`).
 - `.../assist/AiAssistDictation.kt`, `AiAssistDictationWire.kt` — F8.64: la dettatura (gli stili, i passi, gli esiti, il WAV canonico e il cancello dell'audio, le regole della pulizia, il vocabolario, le parti di PampAI, le ricevute; il filo e l'assemblatore). La strada nell'ospite sta in `AiAssistHost.kt` («la dettatura»), il cliente in `AiAssistClient.kt`.
+- `.../assist/AiAssistDictateChunks.kt`, `AiAssistDictateChunksWire.kt`, `AiAssistDictateChunksHost.kt`, `AiAssistDictateChunksClient.kt` — R38 · P-39: la dettatura a pezzi col nano (`assist_dictate_chunks`, i 5 metodi `dictate_session_*`, `AiAssistChunker`, `AiAssistVoiceDetector`, `AiAssistLocalDictationEngine`, `AiAssistDictateChunksHost`, `AiAssistDictateChunksSession`).
+- `.../assist/AiAssistTranscribe.kt`, `AiAssistTranscribeWire.kt`, `AiAssistTranscribeJobs.kt`, `AiAssistTranscribeHost.kt`, `AiAssistTranscribeClient.kt` — R38 · P-36a e P-36b: la trascrizione lunga cloud e `where = "device"` (`AiAssistDeviceTranscriber`, `AiAssistTranscribeDeviceCapabilities`, `AiAssistDevicePause`, `resumeTranscription(..., resume = true)`).
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.
 - `sample/src/main/kotlin/.../novita/F8p65KeyboardPampai.kt` — F8.65: il PampAI finto per la tastiera (le simulazioni, le risposte prevedibili, il servizio di trascrizione finto, le ricevute nel file, cosa ha salvato, i comandi di scena, il pannello); l'ospite si costruisce in `F9p1Scenes.kt` (`F9p1FakePampai`), il ricevitore sta in `sample/src/debug/AndroidManifest.xml`.
 - `sample/src/testDebug/.../AiToolHostProviderGuardTest.kt` — l'unico esempio eseguibile di una sottoclasse (il sample non espone tool veri).

@@ -151,6 +151,55 @@ interface AiAssistLongTranscriber {
   fun blockedBy(job: AiAssistTranscribeJob): String? = null
 }
 
+/**
+ * R38 · P-36b · Pausa recuperabile del trascrittore locale (`where = device`): batteria, temperatura,
+ * dettatura in corso, limite di 6 ore Android (`onTimeout`), primo piano rifiutato o modello rimosso a metà.
+ */
+class AiAssistDevicePause(val reason: String) : Exception() {
+  init {
+    require(reason in setOf(
+      AiAssistError.Battery, AiAssistError.Thermal, AiAssistError.DeviceBusy,
+      AiAssistError.DeviceTimeLimit, "waiting_foreground", AiAssistError.ModelNotInstalled,
+      AiAssistError.DeviceUnsupported,
+    ))
+  }
+}
+
+/**
+ * R38 · P-36b · Il motore locale sul dispositivo (il nano, `engine-ai-local`) collegato da PampAI a
+ * [AiAssistTranscriptionHost]. Non usa mai rete ne' spesa; condivide il modello con la dettatura a pezzi (P-39).
+ */
+interface AiAssistDeviceTranscriber {
+  /** Stato del nano sul dispositivo per [packageName], senza caricare il modello ne' aprire audio. */
+  fun capabilities(packageName: String): AiAssistTranscribeDeviceCapabilities
+
+  /**
+   * Avvia o verifica il servizio in primo piano legato al tocco (`mediaProcessing` API 35+ / `dataSync` API <= 34).
+   * Falso se Android rifiuta (`ForegroundServiceStartNotAllowedException`): all'accettazione da'
+   * `foreground_not_allowed` prima di leggere l'audio; alla ripresa in secondo piano `waiting_foreground`.
+   */
+  fun startForeground(packageName: String, jobId: String): Boolean = true
+
+  /**
+   * Controllo prima di ogni pezzo (batteria, temperatura, stato del modello, primo piano).
+   * null se si puo' procedere, altrimenti il motivo di pausa (`battery`, `thermal`, `device_busy`,
+   * `device_time_limit`, `waiting_foreground`, `model_not_installed`, `device_unsupported`).
+   */
+  fun blockedBy(job: AiAssistTranscribeJob): String? = null
+
+  /**
+   * Trascrive un pezzo (<= 10 min, tagliato dal motore in finestre <= 30 s con taglio del silenzio in testa).
+   * Per pause recuperabili lanciare [AiAssistDevicePause].
+   */
+  suspend fun transcribe(attempt: AiAssistTranscribeAttempt): AiAssistPiece
+
+  /**
+   * Rileva la lingua dal testo uscito quando `language = "auto"` (in PampAI: `TextClassifier.detectLanguage`,
+   * API 29+). Ritorna un BCP-47 valido o null (`languageSource = "detected_text"`).
+   */
+  fun detectLanguage(text: String): String? = null
+}
+
 /** Solo per il foglio in PampAI. La revisione è un contatore opaco, mai il nome o il contenuto della chiave. */
 class AiAssistSpendQuote(
   val service: String, val model: String, val keyRevision: Long, val estimatedMicros: Long?, val currency: String,

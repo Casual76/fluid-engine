@@ -42,6 +42,8 @@ object AiAssistTexts {
         AiAssistError.NeedsHistory in error.needs -> if (en) "To use Aria from this app, PampAI needs an update" else "Per usare Aria da quest'app, PampAI va aggiornata"
         // F8.64: PampAI parla il 5 ma non sa la dettatura (`assist_dictate`).
         AiAssistError.NeedsDictate in error.needs -> if (en) "To dictate with Aria, PampAI needs an update" else "Per dettare con Aria, PampAI va aggiornata"
+        // R38 · P-39: PampAI parla il 5 ma non sa la dettatura a pezzi col nano (`assist_dictate_chunks`).
+        AiAssistError.NeedsDictateChunks in error.needs -> if (en) "To dictate with the on-device model, PampAI needs an update" else "Per dettare con il modello sul dispositivo, PampAI va aggiornata"
         // R38 · P-31c: una capacita' nuova che PampAI non sa ancora.
         else -> AiAssistConsentNeeds.Extended.firstOrNull { it in error.needs }?.let { AiAssistConsentNeeds.updateText(it, en) }
           ?: if (en) "PampAI needs an update" else "PampAI va aggiornata"
@@ -106,6 +108,16 @@ object AiAssistTexts {
         if (en) "Free up ${megabytes(b)} MB and try again" else "Libera ${megabytes(b)} MB e riprova"
       } ?: if (en) "There's no room left in PampAI for Aria's results: try again later" else "In PampAI non c'è più posto per i risultati di Aria: riprova più tardi"
       in AiAssistError.TranscriptionCodes -> transcription(error.code, language)
+      // ── R38 · P-36b / P-39 · il nano sul dispositivo ──
+      AiAssistError.ModelNotInstalled -> if (en) "Install the transcription model in PampAI" else "Installa il modello di trascrizione in PampAI"
+      AiAssistError.DeviceUnsupported -> if (en) "This device can't run the local transcription model" else "Questo dispositivo non può usare il modello di trascrizione locale"
+      AiAssistError.ForegroundNotAllowed -> if (en) "Android blocked starting transcription in the foreground: open PampAI and try again" else "Android ha bloccato l'avvio della trascrizione in primo piano: apri PampAI e riprova"
+      AiAssistError.DeviceBusy -> if (en) "The local model is busy with another dictation" else "Il modello sul dispositivo è occupato con un'altra dettatura"
+      AiAssistError.DeviceTimeLimit -> if (en) "Android's 6-hour limit was reached. Tap to resume." else "Raggiunto il limite di 6 ore di Android. Tocca per riprendere."
+      AiAssistError.Battery -> if (en) "Paused because battery is low or battery saver is on" else "In pausa per batteria scarica o risparmio energetico attivo"
+      AiAssistError.Thermal -> if (en) "Paused while the device cools down" else "In pausa finché il dispositivo si raffredda"
+      AiAssistError.ChunkOutOfOrder -> if (en) "A dictation piece arrived out of order" else "Un pezzo della dettatura è arrivato fuori ordine"
+      AiAssistError.ChunkTooLong -> if (en) "The dictation piece is too long (35 seconds at most)" else "Il pezzo della dettatura è troppo lungo (massimo 35 secondi)"
       AiAssistError.QueueFull -> if (en) "Wait for another transcription to finish" else "Aspetta che finisca un'altra trascrizione"
       AiAssistError.FileExpired -> if (en) "The file is no longer in PampAI: send it again with your question" else "Il file non è più in PampAI: rimandalo con la domanda"
       AiAssistError.ChatNotFound -> if (en) "The conversation is no longer in PampAI" else "La conversazione non c'è più in PampAI"
@@ -171,6 +183,11 @@ object AiAssistTexts {
       "by_app", "cancelled" -> if (en) "Transcription cancelled" else "Trascrizione annullata"
       "no_key" -> if (en) "Add a key in PampAI" else "Aggiungi una chiave in PampAI"
       "free_only_blocked" -> if (en) "No free service available" else "Nessun servizio gratuito disponibile"
+      // R38 · P-36b: stati e pause del nano sul dispositivo.
+      "waiting_foreground" -> if (en) "Tap to resume transcription on this device" else "Tocca per riprendere la trascrizione su questo dispositivo"
+      AiAssistError.ModelNotInstalled, AiAssistError.DeviceUnsupported, AiAssistError.ForegroundNotAllowed,
+      AiAssistError.DeviceBusy, AiAssistError.DeviceTimeLimit, AiAssistError.Battery, AiAssistError.Thermal ->
+        message(AiAssistError(code), language)
       else -> message(AiAssistError(code), language)
     }
   }
@@ -192,6 +209,9 @@ object AiAssistTexts {
       "continue_without_words" -> if (en) "Continue without word timings" else "Continua senza tempi per parola"
       "wait" -> if (en) "Wait" else "Aspetta"
       "other_service" -> if (en) "Use another service" else "Usa un altro servizio"
+      // R38 · P-36b: scelta nano in words_quota e ripresa manuale dopo waiting_foreground / device_time_limit.
+      "device" -> if (en) "Transcribe on this device" else "Trascrivi qui col nano"
+      "resume" -> if (en) "Tap to resume" else "Tocca per riprendere"
       AiAssistEntry.ActionInstall -> if (en) "Install PampAI" else "Installa PampAI"
       AiAssistEntry.ActionUpdate -> if (en) "Update PampAI" else "Aggiorna PampAI"
       else -> if (en) "Open PampAI" else "Apri PampAI"

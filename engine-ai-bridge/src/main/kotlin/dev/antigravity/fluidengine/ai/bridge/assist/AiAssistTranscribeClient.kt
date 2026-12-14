@@ -27,6 +27,7 @@ private suspend fun AiAssistClient.jobCall(
         "too_large", "job_conflict", "audio_unreadable", "audio_changed", "audio_too_large", "audio_too_long",
         "not_ready", "consent_required", "not_authorized", "queue_full", "budget_invalid", "price_unknown_with_cap",
         "no_space", "language_unsupported", "needs_update",
+        AiAssistError.ModelNotInstalled, AiAssistError.DeviceUnsupported, AiAssistError.ForegroundNotAllowed,
       ))) request.onRefused()
     AiAssistTranscribeWire.statusOf(id, json)
   }
@@ -86,15 +87,22 @@ fun AiAssistClient.observeTranscription(jobId: String): Flow<AiAssistTranscripti
 
 @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
 suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null) =
-  resumeTranscription(jobId, uri, uncertain, words, null)
+  resumeTranscription(jobId, uri, uncertain, words, null, false)
 
-/** Per una spesa incerta usare il decisionId della pausa mostrata, anche dopo un riavvio. */
+@Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
 suspend fun AiAssistClient.resumeTranscription(
   jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null, decisionId: String? = null,
+) = resumeTranscription(jobId, uri, uncertain, words, decisionId, false)
+
+/** Per una spesa incerta o una ripresa dispositivo usare il decisionId della pausa mostrata, anche dopo un riavvio. */
+suspend fun AiAssistClient.resumeTranscription(
+  jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null, decisionId: String? = null,
+  resume: Boolean = false,
 ) = jobCall(jobId, "transcribe_resume") {
     jobRequest(jobId) {
       decisionId?.let { put("decisionId", it) }
       uri?.let { put("uri", it) }; uncertain?.let { put("uncertain", it) }; words?.let { put("words", it) }
+      if (resume) put("resume", true)
     }
   }
 
@@ -115,11 +123,17 @@ suspend fun AiAssistClient.transcriptions(): List<AiAssistTranscriptionSummary> 
     }
   }
 
+@Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
 suspend fun AiAssistClient.transcriptionEstimate(durationMillis: Long, timestamps: String = "word"): AiAssistTranscriptionEstimate =
+  transcriptionEstimate(durationMillis, timestamps, AiAssistTranscribe.WhereCloud)
+
+suspend fun AiAssistClient.transcriptionEstimate(
+  durationMillis: Long, timestamps: String = "word", where: String = AiAssistTranscribe.WhereCloud,
+): AiAssistTranscriptionEstimate =
   withFeature(AiAssistFeatures.Transcribe) { _, connection ->
     val reply = try {
       connection.call("transcribe_estimate", buildJsonObject {
-        put("protocol", 5); put("durationMillis", durationMillis); put("where", "cloud"); put("timestamps", timestamps)
+        put("protocol", 5); put("durationMillis", durationMillis); put("where", where); put("timestamps", timestamps)
       }).checked()
     } catch (e: AiAssistException) { throw AiAssistException(e.error.forTranscription()) }
     AiAssistTranscriptionEstimate(reply.number("minMicros"), reply.number("maxMicros"), reply.flag("unknown") != false,

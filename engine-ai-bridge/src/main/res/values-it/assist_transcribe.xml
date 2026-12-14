@@ -7,4 +7,15 @@
   <string name="fluid_assist_transcribe_unresolved">Questo pezzo potrebbe essere già stato addebitato. Se riprovi potresti pagare due volte.</string>
   <string name="fluid_assist_transcribe_confirm">Trascrivi</string>
   <string name="fluid_assist_transcribe_cancel">Annulla</string>
+  <string name="fluid_assist_transcribe_device_choice">Trascrivi qui col nano</string>
+  <string name="fluid_assist_transcribe_resume">Tocca per riprendere</string>
+  <string name="fluid_assist_transcribe_install_model">Installa in PampAI</string>
+  <string name="fluid_assist_transcribe_model_not_installed">Installa il modello di trascrizione in PampAI</string>
+  <string name="fluid_assist_transcribe_waiting_foreground">Tocca per riprendere la trascrizione su questo dispositivo</string>
+  <string name="fluid_assist_transcribe_device_time_limit">Raggiunto il limite di 6 ore di Android. Tocca per riprendere.</string>
+  <string name="fluid_assist_transcribe_foreground_not_allowed">Android ha bloccato l’avvio della trascrizione in primo piano. Apri PampAI e riprova.</string>
+  <string name="fluid_assist_transcribe_device_busy">In pausa mentre la dettatura usa il modello sul dispositivo</string>
+  <string name="fluid_assist_transcribe_battery">In pausa per batteria scarica o risparmio energetico attivo</string>
+  <string name="fluid_assist_transcribe_thermal">In pausa finché il dispositivo si raffredda</string>
+  <string name="fluid_assist_transcribe_device_unsupported">Questo dispositivo non può usare il modello di trascrizione locale</string>
 </resources>

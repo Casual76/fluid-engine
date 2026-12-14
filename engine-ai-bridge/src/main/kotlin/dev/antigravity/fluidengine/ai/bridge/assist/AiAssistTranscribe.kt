@@ -14,10 +14,15 @@ object AiAssistTranscribe {
   const val Lifetime = 7L * 86_400_000
   const val ReceiptLifetime = 30L * 86_400_000
   const val MaxWaiting = 20
+  const val WhereCloud = "cloud"
+  const val WhereDevice = "device"
+  const val DefaultInstallUri = "pampai://modelli/trascrizione"
+  const val DefaultNanoModel = "cohere-transcribe-2-nano"
+  val NanoLanguages: List<String> = listOf("it", "en", "fr", "de", "es", "pt", "nl", "pl", "el", "zh", "ja", "ko", "vi", "ar")
   val Formats = setOf("audio/mp4", "audio/aac", "audio/mpeg", "audio/ogg", "audio/flac", "audio/wav",
     "audio/3gpp", "audio/amr-wb", "audio/webm")
   val Timings = listOf("none", "segment", "word")
-  internal val Choices = setOf("price_confirm", "key_billing", "words_quota", "uncertain_spend")
+  internal val Choices = setOf("price_confirm", "key_billing", "words_quota", "uncertain_spend", "waiting_foreground", "device_time_limit")
   internal val End = setOf("done", "cancelled", "failed")
 
   /** Punti di taglio per il preparatore. Gli estremi sono inclusi, i pezzi sono intervalli semiaperti. */
@@ -64,11 +69,43 @@ data class AiAssistTranscribeRequest(
   val budget: AiAssistTranscribeBudget = AiAssistTranscribeBudget(),
   val ui: AiAssistTranscribeUi = AiAssistTranscribeUi(),
   val uiLanguage: String = dev.antigravity.fluidengine.foundation.FluidLanguage.current.tag,
+  val where: String = AiAssistTranscribe.WhereCloud,
 ) {
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    jobId: String,
+    mime: String,
+    durationMillis: Long? = null,
+    language: String = "auto",
+    mode: String = "verbatim",
+    vocabulary: List<String> = emptyList(),
+    timestamps: String = "word",
+    onWordsQuota: String = "ask",
+    budget: AiAssistTranscribeBudget = AiAssistTranscribeBudget(),
+    ui: AiAssistTranscribeUi = AiAssistTranscribeUi(),
+    uiLanguage: String = dev.antigravity.fluidengine.foundation.FluidLanguage.current.tag,
+  ) : this(jobId, mime, durationMillis, language, mode, vocabulary, timestamps, onWordsQuota, budget, ui, uiLanguage, AiAssistTranscribe.WhereCloud)
+
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    jobId: String = this.jobId,
+    mime: String = this.mime,
+    durationMillis: Long? = this.durationMillis,
+    language: String = this.language,
+    mode: String = this.mode,
+    vocabulary: List<String> = this.vocabulary,
+    timestamps: String = this.timestamps,
+    onWordsQuota: String = this.onWordsQuota,
+    budget: AiAssistTranscribeBudget = this.budget,
+    ui: AiAssistTranscribeUi = this.ui,
+    uiLanguage: String = this.uiLanguage,
+  ) = AiAssistTranscribeRequest(jobId, mime, durationMillis, language, mode, vocabulary, timestamps, onWordsQuota, budget, ui, uiLanguage, where)
+
   override fun toString() = "AiAssistTranscribeRequest()"
 
   internal fun check() {
-    if (!AiAssistDictation.validOpId(jobId) || mode !in setOf("verbatim", "clean") ||
+    if (!AiAssistDictation.validOpId(jobId) || where !in setOf(AiAssistTranscribe.WhereCloud, AiAssistTranscribe.WhereDevice) ||
+      mode !in setOf("verbatim", "clean") ||
       timestamps !in AiAssistTranscribe.Timings || onWordsQuota !in setOf("ask", "wait", "continue_without_words") ||
       ui.choices !in setOf("app", "pampai") || uiLanguage.length > 35) assistFail("failed")
     if (mime !in AiAssistTranscribe.Formats) assistFail("audio_unreadable")
@@ -187,6 +224,39 @@ data class AiAssistTranscribeService(
   override fun toString() = "AiAssistTranscribeService()"
 }
 
+/** R38 · P-36b · Stato del nano sul dispositivo nel blocco `transcribe.device` di `assist_scope`. */
+data class AiAssistTranscribeDeviceCapabilities(
+  val ready: Boolean,
+  val reason: String? = null,
+  val install: String? = if (reason == AiAssistError.ModelNotInstalled) AiAssistTranscribe.DefaultInstallUri else null,
+  val model: String = AiAssistTranscribe.DefaultNanoModel,
+  val languages: List<String> = AiAssistTranscribe.NanoLanguages,
+  val timing: String = "word",
+  val modes: List<String> = listOf("verbatim", "clean"),
+  val auto: Boolean = true,
+) {
+  init {
+    require(timing in AiAssistTranscribe.Timings)
+    require(model.length in 1..200)
+    require(modes.all { it in setOf("verbatim", "clean") })
+  }
+
+  /** Vero se il modello e' installato sul dispositivo (anche con blocco passeggero come battery/thermal/device_busy). */
+  val installed: Boolean
+    get() = ready || reason in setOf(
+      AiAssistError.Battery, AiAssistError.Thermal, AiAssistError.DeviceBusy, AiAssistError.DeviceTimeLimit,
+    )
+
+  /** Vero se il nano supporta [language] (una delle 14 lingue, oppure `auto` con [auto]). */
+  fun speaks(language: String): Boolean = when {
+    language == AiAssistDictation.LanguageAuto -> auto
+    languages.isEmpty() -> true
+    else -> languages.any { AiAssistDictation.primaryLanguage(it) == AiAssistDictation.primaryLanguage(language) }
+  }
+
+  override fun toString() = "AiAssistTranscribeDeviceCapabilities(ready=$ready, reason=$reason)"
+}
+
 data class AiAssistTranscribeCapabilities(
   val services: List<AiAssistTranscribeService>,
   val currency: String,
@@ -195,8 +265,33 @@ data class AiAssistTranscribeCapabilities(
   val reason: String? = null,
   val running: Int = 0,
   val waiting: Int = 0,
+  val device: AiAssistTranscribeDeviceCapabilities? = null,
+  val cloudReady: Boolean = ready,
+  val cloudReason: String? = reason,
 ) {
-  val where get() = setOf("cloud")
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    services: List<AiAssistTranscribeService>,
+    currency: String,
+    freeOnly: Boolean = true,
+    ready: Boolean = true,
+    reason: String? = null,
+    running: Int = 0,
+    waiting: Int = 0,
+  ) : this(services, currency, freeOnly, ready, reason, running, waiting, null, ready, reason)
+
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    services: List<AiAssistTranscribeService> = this.services,
+    currency: String = this.currency,
+    freeOnly: Boolean = this.freeOnly,
+    ready: Boolean = this.ready,
+    reason: String? = this.reason,
+    running: Int = this.running,
+    waiting: Int = this.waiting,
+  ) = AiAssistTranscribeCapabilities(services, currency, freeOnly, ready, reason, running, waiting, device, ready, reason)
+
+  val where get() = if (device != null) setOf(AiAssistTranscribe.WhereCloud, AiAssistTranscribe.WhereDevice) else setOf(AiAssistTranscribe.WhereCloud)
   val maxPerApp get() = AiAssistTranscribe.MaxWaiting
   val version get() = 1
   val formats get() = AiAssistTranscribe.Formats
@@ -245,7 +340,43 @@ data class AiAssistTranscriptionStatus(
   val expectedCurrency: String? = null,
   val decisionId: String? = null,
   val estimatedMicros: Long? = null,
+  val install: String? = null,
+  val where: String = AiAssistTranscribe.WhereCloud,
 ) {
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    jobId: String, state: String, reason: String? = null, position: Int? = null, preparedMillis: Long = 0,
+    durationMillis: Long? = null, chunksDone: Int = 0, chunksTotal: Int = 0, coveredMillis: Long = 0,
+    audioReleased: Boolean = false, eligibleAt: Long? = null, expiresAt: Long = 0,
+    choices: List<String> = emptyList(), answerIn: String? = null, confirmUri: String? = null,
+    fallback: String? = null, receipt: AiAssistTranscriptionReceipt? = null, result: AiAssistResultRef? = null,
+    resultGone: Boolean = false, error: AiAssistError? = null, expectedCurrency: String? = null,
+    decisionId: String? = null, estimatedMicros: Long? = null,
+  ) : this(
+    jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
+    audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
+    error, expectedCurrency, decisionId, estimatedMicros, null, AiAssistTranscribe.WhereCloud,
+  )
+
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    jobId: String = this.jobId, state: String = this.state, reason: String? = this.reason,
+    position: Int? = this.position, preparedMillis: Long = this.preparedMillis,
+    durationMillis: Long? = this.durationMillis, chunksDone: Int = this.chunksDone,
+    chunksTotal: Int = this.chunksTotal, coveredMillis: Long = this.coveredMillis,
+    audioReleased: Boolean = this.audioReleased, eligibleAt: Long? = this.eligibleAt,
+    expiresAt: Long = this.expiresAt, choices: List<String> = this.choices, answerIn: String? = this.answerIn,
+    confirmUri: String? = this.confirmUri, fallback: String? = this.fallback,
+    receipt: AiAssistTranscriptionReceipt? = this.receipt, result: AiAssistResultRef? = this.result,
+    resultGone: Boolean = this.resultGone, error: AiAssistError? = this.error,
+    expectedCurrency: String? = this.expectedCurrency, decisionId: String? = this.decisionId,
+    estimatedMicros: Long? = this.estimatedMicros,
+  ) = AiAssistTranscriptionStatus(
+    jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
+    audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
+    error, expectedCurrency, decisionId, estimatedMicros, install, where,
+  )
+
   @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
   constructor(
     jobId: String, state: String, reason: String? = null, position: Int? = null, preparedMillis: Long = 0,
@@ -257,7 +388,7 @@ data class AiAssistTranscriptionStatus(
   ) : this(
     jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
     audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
-    error, expectedCurrency, null,
+    error, expectedCurrency, null, null, null, AiAssistTranscribe.WhereCloud,
   )
 
   @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
@@ -275,7 +406,7 @@ data class AiAssistTranscriptionStatus(
   ) = AiAssistTranscriptionStatus(
     jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
     audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
-    error, expectedCurrency, decisionId, estimatedMicros,
+    error, expectedCurrency, decisionId, estimatedMicros, install, where,
   )
 
   val finished get() = state in AiAssistTranscribe.End || state == "refused"
@@ -283,6 +414,7 @@ data class AiAssistTranscriptionStatus(
   private val code get() = reason ?: error?.code ?: state
   val action get() = when {
     answerIn == "pampai" -> AiAssistEntry.ActionOpen
+    code in setOf("waiting_foreground", AiAssistError.DeviceTimeLimit) -> "resume"
     needsChoice -> "choose"
     code == "uri_lost" -> "renew"
     code in setOf("consent_required", "consent_revoked") -> "consent"
@@ -291,9 +423,11 @@ data class AiAssistTranscriptionStatus(
     code in setOf("audio_changed", "job_conflict", "audio_unreadable", "audio_too_large", "audio_too_long") -> "select_audio"
     code == "language_unsupported" -> "select_language"
     code == "expired" && !resultGone -> "save_partial"
-    code in setOf("waiting_quota", "queue_full", "waiting_network", "busy") -> "wait"
+    code in setOf("waiting_quota", "queue_full", "waiting_network", "busy",
+      AiAssistError.Battery, AiAssistError.Thermal, AiAssistError.DeviceBusy) -> "wait"
     code in setOf("budget", "not_ready", "price_unknown_with_cap", "no_space", "budget_invalid",
-      "charge_unresolved", "no_key", "free_only_blocked") -> AiAssistEntry.ActionOpen
+      "charge_unresolved", "no_key", "free_only_blocked",
+      AiAssistError.ModelNotInstalled, AiAssistError.DeviceUnsupported, AiAssistError.ForegroundNotAllowed) -> AiAssistEntry.ActionOpen
     else -> null
   }
 

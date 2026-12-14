@@ -1092,6 +1092,38 @@ class AiAssistClient internal constructor(
   /** F8.63: «PampAI va aggiornata» per il 5. */
   private fun needsHistory() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsHistory))
 
+  internal val clientIo: CoroutineDispatcher get() = io
+  internal val clientBackground: CoroutineScope get() = background
+
+  internal fun offerDictationAudio(source: AiAssistFileSource, host: AiAssistHostInfo, ttlMillis: Long): AiAssistAttachmentHandle =
+    attacher.offerAudio(source, host, ttlMillis)
+
+  /**
+   * R38 · P-39 (R-14) · Apre una connessione persistente negoziata per [feature]: chi chiama la tiene aperta per
+   * tutta la sessione e la chiude alla fine o all'errore.
+   */
+  internal suspend fun openFeature(feature: AiAssistFeature): Pair<AiAssistHostInfo, AiAssistConnection> = withContext(io) {
+    val host = when (val located = locate()) {
+      is Located.Found -> located.host
+      is Located.Missing -> throw AiAssistException(located.error)
+    }
+    val connection = connector.open(host) ?: throw AiAssistException(AiAssistError(AiAssistError.NotInstalled))
+    try {
+      val negotiated = negotiateAgreement(connection)
+      if (negotiated is Negotiated.Refused) throw AiAssistException(negotiated.error)
+      val agreed = negotiated as Negotiated.Agreed
+      if (!agreed.agreement.history) throw AiAssistException(needsHistory())
+      if (!agreed.agreement.has(feature)) {
+        if (feature.capability in agreed.denied) throw AiAssistException(AiAssistError(AiAssistError.NotAuthorized))
+        throw AiAssistException(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(feature.needs)))
+      }
+      host to connection
+    } catch (e: Throwable) {
+      connection.close()
+      throw e
+    }
+  }
+
   /** Trasporto delle capacità del 5. Mai ricreare o rimandare un lavoro dopo un errore del trasporto. */
   internal suspend fun <T> withFeature(
     feature: AiAssistFeature,

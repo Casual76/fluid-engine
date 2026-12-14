@@ -191,6 +191,20 @@ internal class GlassAdaptiveFilter(
     lastFlipAt = Long.MIN_VALUE
   }
 
+  /**
+   * R38 · MG-16 · Riporta il filtro sul lato del tema [initialDark] senza sostituire il filtro né la sonda:
+   * la prima lettura del nuovo fondale deciderà subito da [initialDark], senza trascinare la media né la permanenza
+   * del tema precedente.
+   */
+  fun reset(initialDark: Boolean) {
+    dark = initialDark
+    measured = false
+    mean = 0f
+    meanAt = 0L
+    held = 0f
+    lastFlipAt = Long.MIN_VALUE
+  }
+
   /** Nessuna lettura nuova: la media è andata avanti da sola fino a [nowMillis]. Dice se il lato è cambiato. */
   fun advance(nowMillis: Long): Boolean {
     if (!measured) return false

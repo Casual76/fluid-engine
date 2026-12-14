@@ -103,6 +103,7 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.GlassSamplePlacement
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerRevisionListener
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
+import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -630,6 +631,14 @@ internal class GlassProbeState(
     private set
 
   /**
+   * R38 · MG-16 · Generazione del tema: cresce a ogni cambio di `initialDark` in volo ([onInitialDarkChanged]) così il
+   * nodo della sonda scarta le letture partite sul tema precedente e chiede subito una lettura fresca senza cambiare
+   * identità allo stato.
+   */
+  internal var themeGeneration: Int = 0
+    private set
+
+  /**
    * M1c2 · Quando è arrivata la prima lettura consegnata (`SystemClock.uptimeMillis`), o `Long.MIN_VALUE`. Uno stato: chi
    * aspetta la prima misura (la sonda ferma di un foglio che sale, [LocalGlassProbeShared]) lo segue con `snapshotFlow`.
    */
@@ -704,6 +713,19 @@ internal class GlassProbeState(
 
   /** Quando richiamare [advance] se non arriva niente. */
   internal fun nextDeadlineMillis(): Long = filter.nextDeadlineMillis()
+
+  /**
+   * R38 · MG-16 · Aggiorna lo stato sul posto al cambio tema Chiaro <-> Scuro ([initialDark]), mantenendo la stessa
+   * identità dell'oggetto (`GlassProbeState` / `GlassAdaptiveState` / `GlassLiquidSurface` / `SharedGlassShadow` non
+   * vengono ricreati). Allinea subito il lato del bersaglio al tema nuovo e incrementa [themeGeneration].
+   */
+  internal fun onInitialDarkChanged(initialDark: Boolean) {
+    themeGeneration++
+    filter.reset(initialDark)
+    stats = null
+    target = GlassAdaptiveTarget.unmeasured(initialDark)
+    readings = 0
+  }
 }
 
 /**
@@ -801,13 +823,17 @@ internal fun rememberGlassProbeState(initialDark: Boolean): GlassProbeState {
   // F7.33d (review R4, W5, difetto 5): alla ricreazione (la rotazione) la sonda nasceva sul lato del tema e ci restava
   // fino alla prima lettura, fino a qualche decimo di secondo: una barra girata sopra una foto scura tornava chiara per
   // un attimo e poi scattava. Ora l'ultima decisione (il lato e la media, due numeri) si salva e la sonda riparte da lì.
-  // R38 · MG-16: la memoria salvata vale solo a parità di tema ([savedTheme]): al cambio tema Chiaro <-> Scuro la sonda
-  // rinasce subito sul lato del tema nuovo, evitando che il titolo resti del vecchio inchiostro per ~0,9 s.
-  val themeCode = if (initialDark) 1 else 0
+  // R38 · MG-16: la memoria salvata vale solo a parità di tema dell'app ([LocalFluidThemeSides], distinto dal lato
+  // locale del contenuto come `FluidFileViewer` o `FluidContentTheme` che cambia in volo mentre la sonda misura lo
+  // sfondo): al cambio tema Chiaro <-> Scuro lo stato viene aggiornato sul posto (stessa identità d'oggetto per non
+  // ricreare GlassAdaptiveState/GlassLiquidSurface/SharedGlassShadow), allineando subito il lato al tema nuovo ed
+  // evitando che il titolo resti del vecchio inchiostro per ~0,9 s.
+  val appThemeDark = LocalFluidThemeSides.current?.isDark ?: initialDark
+  val themeCode = if (appThemeDark) 1 else 0
   val savedTheme = rememberSaveable { mutableStateOf(themeCode) }
   val savedSide = rememberSaveable { mutableStateOf(GlassProbeNoSavedSide) }
   val savedLuminance = rememberSaveable { mutableStateOf(Float.NaN) }
-  val state = remember(initialDark) {
+  val state = remember {
     if (savedTheme.value != themeCode) {
       savedTheme.value = themeCode
       savedSide.value = GlassProbeNoSavedSide
@@ -822,10 +848,18 @@ internal fun rememberGlassProbeState(initialDark: Boolean): GlassProbeState {
       }
     }
   }
+  var lastThemeDark by remember { mutableStateOf(appThemeDark) }
+  if (lastThemeDark != appThemeDark) {
+    lastThemeDark = appThemeDark
+    savedTheme.value = themeCode
+    savedSide.value = GlassProbeNoSavedSide
+    savedLuminance.value = Float.NaN
+    state.onInitialDarkChanged(initialDark)
+  }
   LaunchedEffect(state) {
     snapshotFlow { state.target }.collect { target ->
       if (target.measured) {
-        savedTheme.value = themeCode
+        savedTheme.value = if (lastThemeDark) 1 else 0
         savedSide.value = if (target.dark) 1 else 0
         savedLuminance.value = target.smoothedLuminance
       }
@@ -874,6 +908,7 @@ private class GlassProbeElement(
   val state: GlassProbeState?,
   val onReading: GlassProbeListener?,
   val region: (() -> Rect?)? = null,
+  val themeGeneration: Int = state?.themeGeneration ?: 0,
 ) : ModifierNodeElement<GlassProbeNode>() {
 
   override fun create(): GlassProbeNode =
@@ -892,7 +927,7 @@ private class GlassProbeElement(
     if (this === other) return true
     if (other !is GlassProbeElement) return false
     return backdrop == other.backdrop && state === other.state && onReading === other.onReading &&
-      region === other.region
+      region === other.region && themeGeneration == other.themeGeneration
   }
 
   override fun hashCode(): Int {
@@ -900,6 +935,7 @@ private class GlassProbeElement(
     result = 31 * result + (state?.hashCode() ?: 0)
     result = 31 * result + (onReading?.hashCode() ?: 0)
     result = 31 * result + (region?.hashCode() ?: 0)
+    result = 31 * result + themeGeneration
     return result
   }
 }
@@ -972,8 +1008,10 @@ internal class GlassProbeNode(
   private var pumpPosted = false
   private var revisionSeen = false
   private var timerAt = Long.MAX_VALUE
-  /** R38 · MG-16 · Lo stato per cui è partita la lettura in volo; se la sonda cambia stato (cambio tema), la lettura vecchia si scarta. */
+  /** R38 · MG-16 · Generazione del tema vista dal nodo e stato/generazione della lettura in volo. */
+  private var seenThemeGeneration: Int = state.themeGeneration
   private var inFlightState: GlassProbeState? = null
+  private var inFlightGeneration: Int = -1
 
   /**
    * F7.25e (review R3, difetto 1) · Se la sonda è iscritta alle sorgenti ([subscribe]). Si iscrive quando il suo vetro è
@@ -1033,11 +1071,15 @@ internal class GlassProbeNode(
     region: (() -> Rect?)? = null,
   ) {
     this.onReading = onReading
-    if (state != null && state !== this.state) {
-      this.state = state
-      // R38 · MG-16: la sonda ha cambiato stato (es. cambio tema Chiaro <-> Scuro): invalida le letture in volo sul tema
-      // di prima, azzera il riposo e la miniatura, e chiede subito una lettura fresca del fondale corrente.
+    val stateChanged = state != null && state !== this.state
+    if (stateChanged) this.state = state!!
+    val generationChanged = this.state.themeGeneration != seenThemeGeneration
+    if (stateChanged || generationChanged) {
+      seenThemeGeneration = this.state.themeGeneration
+      // R38 · MG-16: la sonda ha cambiato stato o tema (es. cambio tema Chiaro <-> Scuro): invalida le letture in volo
+      // sul tema di prima, azzera il riposo e la miniatura, e chiede subito una lettura fresca del fondale corrente.
       inFlightState = null
+      inFlightGeneration = -1
       rest = GlassProbeRest()
       thumbnailDirty = true
       recordedGeometry = null
@@ -1083,6 +1125,7 @@ internal class GlassProbeNode(
 
   override fun onDetach() {
     inFlightState = null
+    inFlightGeneration = -1
     FluidGlassProbeDiagnostics.onProbeAttached(-1)
     unsubscribe()
     handler.removeCallbacks(pumpMessage)
@@ -1320,6 +1363,7 @@ internal class GlassProbeNode(
       val urgent = state.urgentFirstReading && state.readings == 0
       val urgentDelay = FluidGlassProbeDiagnostics.thumbnailUrgentDelayMillisForTesting
       inFlightState = state
+      inFlightGeneration = state.themeGeneration
       handler.postDelayed({
         if (isAttached) {
           if (rgba != null) onProbeResult(GlassProbeOutcome.Read, glassProbeStats(rgba))
@@ -1340,6 +1384,7 @@ internal class GlassProbeNode(
       FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
       FluidGlassProbeDiagnostics.onRequest()
       inFlightState = state
+      inFlightGeneration = state.themeGeneration
       handler.post {
         if (isAttached) {
           val stats = if (fakeAt != null && where != null) glassProbeStatsOfRegion(where, fakeAt)
@@ -1372,9 +1417,11 @@ internal class GlassProbeNode(
     FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
     if (rerecord) thumbnailDirty = true
     inFlightState = state
+    inFlightGeneration = state.themeGeneration
     // Una richiesta che il lettore non accetta chiude subito la lettura: una sonda «in volo» per sempre non legge più.
     if (!reader.request(slot, urgent = state.urgentFirstReading && state.readings == 0)) {
       inFlightState = null
+      inFlightGeneration = -1
       scheduler.onReadDone(now, GlassProbeOutcome.Failed)
     }
   }
@@ -1433,6 +1480,7 @@ internal class GlassProbeNode(
     }
     val now = SystemClock.uptimeMillis()
     inFlightState = null
+    inFlightGeneration = -1
     // Una lettura chiesta e non tornata non tornerà più a questa sonda (la casella ha un'altra generazione): lo
     // schedulatore la conta saltata, così l'evento resta in attesa e la sonda non resta «in volo» per sempre.
     scheduler?.let { if (it.inFlight) it.onReadDone(now, GlassProbeOutcome.Skipped) }
@@ -1571,9 +1619,11 @@ internal class GlassProbeNode(
     val scheduler = scheduler ?: return
     val now = SystemClock.uptimeMillis()
     val readState = inFlightState
+    val readGeneration = inFlightGeneration
     inFlightState = null
-    if (readState !== state) {
-      // R38 · MG-16: lettura partita prima di un cambio stato (cambio tema): non pubblica sullo stato nuovo, ma libera
+    inFlightGeneration = -1
+    if (readState !== state || readGeneration != state.themeGeneration) {
+      // R38 · MG-16: lettura partita prima di un cambio stato/tema: non pubblica sullo stato nuovo, ma libera
       // lo schedulatore e chiede subito una lettura fresca.
       scheduler.onReadDone(now, GlassProbeOutcome.Skipped)
       signal()

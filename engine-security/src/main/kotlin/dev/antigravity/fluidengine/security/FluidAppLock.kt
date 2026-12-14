@@ -18,6 +18,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -130,9 +131,11 @@ class FluidAppLock internal constructor(
 
   private val _state = MutableStateFlow<FluidAppLockState>(FluidAppLockState.Loading)
   private val _settings = MutableStateFlow(FluidAppLockSettings())
+  private val stateLock = Any()
   private var hiddenAt: Long? = null
   private var leaveUntil: Long = Long.MIN_VALUE
   private var leftSinceAllowance = false
+  private var backgroundLockJob: Job? = null
 
   /** Bloccata, aperta, o ancora da leggere. */
   val state: StateFlow<FluidAppLockState> = _state.asStateFlow()
@@ -184,9 +187,21 @@ class FluidAppLock internal constructor(
       }
       if (loaded != null) {
         _settings.value = loaded
-        if (_state.value == FluidAppLockState.Loading) {
-          if (loaded.enabled) engage() else _state.value = FluidAppLockState.Unlocked
+        var lockVault = false
+        synchronized(stateLock) {
+          if (_state.value == FluidAppLockState.Loading) {
+            if (loaded.enabled) {
+              backgroundLockJob?.cancel()
+              backgroundLockJob = null
+              lockCount++
+              _state.value = FluidAppLockState.Locked
+              lockVault = lockVaultOnLock
+            } else {
+              _state.value = FluidAppLockState.Unlocked
+            }
+          }
         }
+        if (lockVault) vault?.lockAll()
         return
       }
       delay(wait)
@@ -201,14 +216,53 @@ class FluidAppLock internal constructor(
   suspend fun setEnabled(enabled: Boolean) {
     section.values.putString(KeyEnabled, if (enabled) "1" else "0")
     _settings.value = _settings.value.copy(enabled = enabled)
-    if (!enabled) _state.value = FluidAppLockState.Unlocked
+    if (!enabled) {
+      synchronized(stateLock) {
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
+        hiddenAt = null
+        if (leftSinceAllowance) {
+          leaveUntil = Long.MIN_VALUE
+          leftSinceAllowance = false
+        }
+        _state.value = FluidAppLockState.Unlocked
+      }
+    }
   }
 
-  /** Dopo quanto fuori, al rientro, l'app si blocca. */
+  /** Dopo quanto fuori, al rientro o in background, l'app si blocca. */
   suspend fun setTimeout(timeout: Duration) {
     require(!timeout.isNegative()) { "tempo negativo" }
     section.values.putString(KeyTimeout, timeout.inWholeMilliseconds.toString())
-    _settings.value = _settings.value.copy(timeout = timeout)
+    var lockVault = false
+    synchronized(stateLock) {
+      val updated = _settings.value.copy(timeout = timeout)
+      _settings.value = updated
+      val at = hiddenAt
+      if (at != null && updated.enabled && _state.value == FluidAppLockState.Unlocked) {
+        val now = clock()
+        val allowed = leftSinceAllowance && now <= leaveUntil
+        if (FluidAppLockRules.shouldLockOnReturn(updated.enabled, now - at, timeout, allowed)) {
+          backgroundLockJob?.cancel()
+          backgroundLockJob = null
+          lockCount++
+          _state.value = FluidAppLockState.Locked
+          lockVault = lockVaultOnLock
+        } else {
+          val lockAt = computeLockAtLocked(at, now, timeout)
+          if (lockAt <= now) {
+            backgroundLockJob?.cancel()
+            backgroundLockJob = null
+            lockCount++
+            _state.value = FluidAppLockState.Locked
+            lockVault = lockVaultOnLock
+          } else {
+            scheduleBackgroundLockLocked(lockAt, now)
+          }
+        }
+      }
+    }
+    if (lockVault) vault?.lockAll()
   }
 
   /**
@@ -262,6 +316,40 @@ class FluidAppLock internal constructor(
     return FluidPinCheck.Wrong(next, FluidAppLockRules.pinWaitUntil(next, now, now))
   }
 
+  /**
+   * R38 · M-159 · Vero se l'app è bloccata adesso, rivalutando in modo deterministico anche il tempo trascorso in
+   * background quando i timer sono congelati (Doze). Se il blocco è acceso, l'app è in background e il timeout è
+   * scaduto senza un permesso [allowLeaving] ancora valido, blocca subito ([engage]) e torna `true`, senza consumare
+   * prematuramente un permesso [allowLeaving] ancora in corso.
+   *
+   * Durante [FluidAppLockState.Loading] (avvio a freddo prima del caricamento iniziale o Direct Boot prima dello
+   * sblocco del dispositivo) torna `false`: chi in background desidera un controllo fail-closed anche in caricamento
+   * verifichi `isLockedNow() || state.value != FluidAppLockState.Unlocked`.
+   */
+  fun isLockedNow(): Boolean {
+    var lockVault = false
+    val locked = synchronized(stateLock) {
+      if (_state.value == FluidAppLockState.Locked) return@synchronized true
+      if (_state.value != FluidAppLockState.Unlocked) return@synchronized false
+      val at = hiddenAt ?: return@synchronized false
+      val now = clock()
+      val allowed = leftSinceAllowance && now <= leaveUntil
+      val s = _settings.value
+      if (FluidAppLockRules.shouldLockOnReturn(s.enabled, now - at, s.timeout, allowed)) {
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
+        lockCount++
+        _state.value = FluidAppLockState.Locked
+        lockVault = lockVaultOnLock
+        true
+      } else {
+        false
+      }
+    }
+    if (lockVault) vault?.lockAll()
+    return locked
+  }
+
   /** Blocca subito (un tasto «Blocca ora», o lo schermo che si spegne con il tempo «Subito»). */
   fun lock() {
     if (!_settings.value.enabled) return
@@ -270,7 +358,16 @@ class FluidAppLock internal constructor(
 
   /** Apre l'app: dopo un'autenticazione riuscita (il dialogo di sistema, il PIN). */
   fun unlock() {
-    _state.value = FluidAppLockState.Unlocked
+    synchronized(stateLock) {
+      backgroundLockJob?.cancel()
+      backgroundLockJob = null
+      hiddenAt = null
+      if (leftSinceAllowance) {
+        leaveUntil = Long.MIN_VALUE
+        leftSinceAllowance = false
+      }
+      _state.value = FluidAppLockState.Unlocked
+    }
   }
 
   /**
@@ -278,17 +375,28 @@ class FluidAppLock internal constructor(
    * fotocamera di sistema. Il permesso vale per un rientro solo e al più per [within].
    */
   fun allowLeaving(within: Duration = FluidAppLockDefaults.LeaveAllowance) {
-    leaveUntil = clock() + within.inWholeMilliseconds
-    leftSinceAllowance = false
+    synchronized(stateLock) {
+      val now = clock()
+      val withinMs = within.inWholeMilliseconds
+      leaveUntil = if (withinMs > 0L && Long.MAX_VALUE - now < withinMs) Long.MAX_VALUE else now + withinMs
+      leftSinceAllowance = false
+    }
   }
 
   /** Toglie il permesso di [allowLeaving] prima del tempo (l'uscita non c'è stata). */
   fun cancelLeaving() {
-    leaveUntil = Long.MIN_VALUE
+    synchronized(stateLock) {
+      leaveUntil = Long.MIN_VALUE
+      leftSinceAllowance = false
+    }
   }
 
   /** Stacca il blocco dal conto delle attività: per un blocco che vive meno dell'app (una scena della galleria). */
   fun close() {
+    synchronized(stateLock) {
+      backgroundLockJob?.cancel()
+      backgroundLockJob = null
+    }
     FluidAppForeground.detach(this)
     scope.cancel()
   }
@@ -296,36 +404,115 @@ class FluidAppLock internal constructor(
   // --- il ciclo di vita -------------------------------------------------------------------------------------------
 
   internal fun onAppHidden() {
-    hiddenAt = clock()
-    if (leaveUntil != Long.MIN_VALUE) leftSinceAllowance = true
+    var lockVault = false
+    synchronized(stateLock) {
+      backgroundLockJob?.cancel()
+      backgroundLockJob = null
+      val now = clock()
+      hiddenAt = now
+      if (leaveUntil != Long.MIN_VALUE) leftSinceAllowance = true
+      val s = _settings.value
+      if (s.enabled && _state.value == FluidAppLockState.Unlocked) {
+        val allowed = leftSinceAllowance && now <= leaveUntil
+        if (!allowed && s.timeout == Duration.ZERO) {
+          lockCount++
+          _state.value = FluidAppLockState.Locked
+          lockVault = lockVaultOnLock
+        } else {
+          val lockAt = computeLockAtLocked(now, now, s.timeout)
+          if (lockAt <= now) {
+            lockCount++
+            _state.value = FluidAppLockState.Locked
+            lockVault = lockVaultOnLock
+          } else {
+            scheduleBackgroundLockLocked(lockAt, now)
+          }
+        }
+      }
+    }
+    if (lockVault) vault?.lockAll()
   }
 
   internal fun onAppShown() {
-    val at = hiddenAt ?: return
-    hiddenAt = null
-    val now = clock()
-    val allowed = leftSinceAllowance && now <= leaveUntil
-    if (leftSinceAllowance) leaveUntil = Long.MIN_VALUE
-    leftSinceAllowance = false
-    val s = _settings.value
-    if (_state.value == FluidAppLockState.Unlocked &&
-      FluidAppLockRules.shouldLockOnReturn(s.enabled, now - at, s.timeout, allowed)
-    ) {
-      engage()
+    var lockVault = false
+    synchronized(stateLock) {
+      backgroundLockJob?.cancel()
+      backgroundLockJob = null
+      val at = hiddenAt ?: return
+      hiddenAt = null
+      val now = clock()
+      val allowed = leftSinceAllowance && now <= leaveUntil
+      if (leftSinceAllowance) leaveUntil = Long.MIN_VALUE
+      leftSinceAllowance = false
+      val s = _settings.value
+      if (_state.value == FluidAppLockState.Unlocked &&
+        FluidAppLockRules.shouldLockOnReturn(s.enabled, now - at, s.timeout, allowed)
+      ) {
+        lockCount++
+        _state.value = FluidAppLockState.Locked
+        lockVault = lockVaultOnLock
+      }
     }
+    if (lockVault) vault?.lockAll()
   }
 
   /** L'attività è tornata in primo piano senza essere uscita: un permesso di uscire non usato si toglie. */
   internal fun onAppResumed() {
-    // Il permesso c'era ma l'app non è uscita (un pannello che la copre solo in parte, un dialogo): non deve valere
-    // per un'uscita vera più tardi.
-    if (leaveUntil != Long.MIN_VALUE && !leftSinceAllowance) leaveUntil = Long.MIN_VALUE
+    synchronized(stateLock) {
+      // Il permesso c'era ma l'app non è uscita (un pannello che la copre solo in parte, un dialogo): non deve valere
+      // per un'uscita vera più tardi.
+      if (leaveUntil != Long.MIN_VALUE && !leftSinceAllowance) leaveUntil = Long.MIN_VALUE
+    }
+  }
+
+  private fun computeLockAtLocked(at: Long, now: Long, timeout: Duration): Long {
+    val timeoutMs = timeout.inWholeMilliseconds
+    val timeoutAt = if (timeoutMs > 0L && Long.MAX_VALUE - at < timeoutMs) Long.MAX_VALUE else at + timeoutMs
+    val allowed = leftSinceAllowance && now <= leaveUntil
+    val allowanceExpiresAt = when {
+      !allowed -> now
+      leaveUntil == Long.MAX_VALUE -> Long.MAX_VALUE
+      else -> leaveUntil + 1L
+    }
+    return maxOf(timeoutAt, allowanceExpiresAt)
+  }
+
+  private fun scheduleBackgroundLockLocked(lockAt: Long, now: Long) {
+    backgroundLockJob?.cancel()
+    val initialWaitMs = lockAt - now
+    if (initialWaitMs <= 0L) {
+      backgroundLockJob = null
+      return
+    }
+    backgroundLockJob = scope.launch {
+      var waitMs = initialWaitMs
+      var lastNow = now
+      while (waitMs > 0L) {
+        delay(waitMs)
+        if (isLockedNow()) return@launch
+        val next = synchronized(stateLock) {
+          if (_state.value != FluidAppLockState.Unlocked || !_settings.value.enabled) return@synchronized 0L
+          val at = hiddenAt ?: return@synchronized 0L
+          val currentNow = clock()
+          if (currentNow <= lastNow) return@synchronized 0L
+          lastNow = currentNow
+          val nextLockAt = computeLockAtLocked(at, currentNow, _settings.value.timeout)
+          (nextLockAt - currentNow).coerceAtLeast(0L)
+        }
+        waitMs = next
+      }
+    }
   }
 
   private fun engage() {
-    lockCount++
-    _state.value = FluidAppLockState.Locked
-    if (lockVaultOnLock) vault?.lockAll()
+    val lockVault = synchronized(stateLock) {
+      backgroundLockJob?.cancel()
+      backgroundLockJob = null
+      lockCount++
+      _state.value = FluidAppLockState.Locked
+      lockVaultOnLock
+    }
+    if (lockVault) vault?.lockAll()
   }
 
   private fun encodeFailureTime(now: Long): String = "$now:${bootMarker()}"

@@ -115,7 +115,7 @@ class FluidNotifyChannel(
 /** F8.53 · La frase di serie che raccoglie più notifiche di un filo, nella lingua [language]. */
 internal fun defaultChannelSummary(language: FluidLanguage): (count: Int) -> String =
   if (language == FluidLanguage.Italian) {
-    { count -> "$count notifiche" }
+    { count -> if (count == 1) "1 notifica" else "$count notifiche" }
   } else {
     { count -> if (count == 1) "1 notification" else "$count notifications" }
   }

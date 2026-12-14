@@ -20,9 +20,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `var lockCount: Int` — Quante volte l'app si è bloccata (per i test e per far ripartire il dialogo automatico).
   - `fun canEnable(context: Context): Boolean` — Vero se il blocco si può accendere: c'è un blocco schermo sicuro o un PIN dell'app.
   - `suspend fun setEnabled(enabled: Boolean)` — Accende o spegne il blocco. Acceso, l'app resta aperta adesso: si blocca al prossimo rientro.
-  - `suspend fun setTimeout(timeout: Duration)` — Dopo quanto fuori, al rientro, l'app si blocca.
+  - `suspend fun setTimeout(timeout: Duration)` — Dopo quanto fuori, al rientro o in background, l'app si blocca.
   - `suspend fun setPin(pin: CharArray?)` — Imposta il PIN dell'app ([pin], solo cifre, 4–8), o lo toglie (null). Si tiene solo la sua impronta (PBKDF2 con un sale, calcolato su `Dispatchers.Default`), mai il PIN. Chi lo passa lo azzera dopo. Se il telefono non offre un blocco schermo, togliere il PIN spegne prima il blocco dell'app.
   - `suspend fun checkPin(pin: CharArray): FluidPinCheck` — Controlla il PIN dell'app. Giusto: l'app si apre. Sbagliato: conta, e dal quinto errore di fila fa aspettare come iPhone ([FluidAppLockDefaults.pinDelay]), anche dopo un riavvio. Il PBKDF2 gira su `Dispatchers.Default`. Chi passa [pin] lo azzera dopo.
+  - `fun isLockedNow(): Boolean` — R38 · M-159 · Vero se l'app è bloccata adesso, rivalutando in modo deterministico anche il tempo trascorso in background quando i timer sono congelati (Doze). Se il blocco è acceso, l'app è in background e il timeout è scaduto senza un permesso [allowLeaving] ancora valido, blocca subito ([engage]) e torna `true`, senza consumare prematuramente un permesso [allowLeaving] ancora in corso.
   - `fun lock()` — Blocca subito (un tasto «Blocca ora», o lo schermo che si spegne con il tempo «Subito»).
   - `fun unlock()` — Apre l'app: dopo un'autenticazione riuscita (il dialogo di sistema, il PIN).
   - `fun allowLeaving(within: Duration = FluidAppLockDefaults.LeaveAllowance)` — La prossima uscita dall'app non la blocca: si chiama prima di aprire una condivisione, una scelta di file, la fotocamera di sistema. Il permesso vale per un rientro solo e al più per [within].

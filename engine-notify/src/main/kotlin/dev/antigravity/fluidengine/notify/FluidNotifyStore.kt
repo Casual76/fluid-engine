@@ -92,6 +92,9 @@ internal class FluidNotifyStore(private val file: File?) {
   /** Vero se [dirty] porta un cambio venuto dopo [started]. */
   private var dirtyClears = false
 
+  /** R38 · M-160 · Vero mentre [writeDirty] sta scrivendo e spostando il file su disco (sotto il monitor dello store). */
+  private var writing = false
+
   /** Chiamata (da un filo qualsiasi) quando [writeFailed] o [unreadable] cambiano. */
   @Volatile
   var onTrouble: (() -> Unit)? = null
@@ -141,18 +144,29 @@ internal class FluidNotifyStore(private val file: File?) {
   private fun writeDirty() {
     var clears = false
     val memory = synchronized(this) {
+      val next = dirty ?: return
       clears = dirtyClears
       dirtyClears = false
-      dirty.also { dirty = null }
-    } ?: return
-    val target = file ?: return
-    val ok = runCatching {
-      target.parentFile?.mkdirs()
-      val temp = File(target.parentFile, target.name + ".tmp")
-      temp.writeText(FluidNotifyCodec.encode(memory))
-      // In un colpo solo: niente «cancella e rinomina», che con una morte in mezzo lasciava la memoria vuota.
-      Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    }.isSuccess
+      dirty = null
+      writing = true
+      next
+    }
+    val target = file
+    if (target == null) {
+      synchronized(this) { writing = false }
+      return
+    }
+    val ok = try {
+      runCatching {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, target.name + ".tmp")
+        temp.writeText(FluidNotifyCodec.encode(memory))
+        // In un colpo solo: niente «cancella e rinomina», che con una morte in mezzo lasciava la memoria vuota.
+        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+      }.isSuccess
+    } finally {
+      synchronized(this) { writing = false }
+    }
     // Una scrittura riuscita riscrive tutto: dopo l'avvio spegne anche la spia del file rovinato (R2 n. 11, R4).
     val healed = ok && clears && unreadable != 0
     if (healed) unreadable = 0
@@ -167,6 +181,10 @@ internal class FluidNotifyStore(private val file: File?) {
     if (file == null) return
     runCatching { Writer.submit(Runnable {}).get(5, TimeUnit.SECONDS) }
   }
+
+  /** Vero se ci sono scritture su disco ancora in sospeso o in corso per questo file. */
+  @Synchronized
+  fun hasPendingWrites(): Boolean = file != null && (dirty != null || writing)
 
   /** Esegue [done] sul filo delle scritture, dopo quelle già chieste. */
   fun afterWrites(done: () -> Unit) {

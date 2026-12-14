@@ -30,8 +30,14 @@ sezione all'impronta della cassaforte, che il blocco richiude insieme all'app.
 
 Uno per app, creato all'avvio: conta da sé le attività aperte (come `ProcessLifecycleOwner`, senza la libreria).
 
-- **Al rientro** dopo almeno `timeout` fuori (di serie «Subito», come «Richiedi Face ID»: l'app «si blocca di nuovo da
-  sola quando la chiudi»; poi 1, 5, 15 minuti, un'ora). Allo **schermo spento** l'app esce, quindi con «Subito» si blocca.
+- **In background e al rientro** (R38 · M-159): con «Subito» (`Duration.ZERO`) e senza un permesso `allowLeaving` valido,
+  `FluidAppLock` si blocca **subito** all'uscita in background (`onAppHidden()`) invece di restare `Unlocked` finché il
+  processo vive in background; con un `timeout > 0` (o durante un permesso `allowLeaving` attivo che scade) avvia un timer
+  cancellabile sullo scope che blocca automaticamente allo scadere (annullato su rientro, `unlock()`, `close()` o nuova
+  uscita). Per worker e notifiche in background — anche durante Doze con timer congelati — usare **`isLockedNow()`**, che
+  rivaluta deterministicamente il tempo trascorso e chiama subito il blocco se scaduto, senza consumare prematuramente un
+  permesso `allowLeaving` ancora valido (durante `FluidAppLockState.Loading` torna `false`: chi vuole un controllo
+  fail-closed in avvio a freddo o Direct Boot usi `isLockedNow() || state.value != FluidAppLockState.Unlocked`).
 - **All'avvio** a freddo, se acceso.
 - **Mai durante una condivisione o una scelta di file**: `allowLeaving()` prima di aprirle (lo fanno
   `rememberFluidLockSafeLauncher` e `startExternal`), e il rientro da lì non blocca. Il permesso vale per un rientro solo,
@@ -151,7 +157,9 @@ spento, al blocco dell'app).
 - `engine-security/src/test` (JVM): `FluidAppLockTest` (quando si blocca, «dopo 5 minuti», l'uscita permessa che vale
   una volta, quella non usata, quella scaduta, la cassaforte richiusa, il PIN come impronta con l'attesa di iPhone, le
   parole dei tempi); `FluidAppLockR2Test` (il PIN dopo un riavvio e con l'ora spostata, il PBKDF2 fuori dal filo di chi
-  chiama, le impostazioni illeggibili per un momento e col Keystore azzerato).
+  chiama, le impostazioni illeggibili per un momento e col Keystore azzerato); `R38M159AppLockBackgroundTest` (R38 · M-159:
+  blocco immediato su `onAppHidden()`, timer cancellabile con `timeout > 0`, `allowLeaving` valido senza consumo prematuro
+  e blocco alla scadenza, `isLockedNow()` deterministico a timer congelati tipo Doze, rientro anticipato e `close()`).
 - `engine-security/src/testDebug` (Robolectric): `R38K08AppLockLockedTest` (R38 · K-08), il telefono acceso e non
   ancora sbloccato per dieci minuti (`ShadowUserManager`, contati almeno otto tentativi): l'app resta coperta, nessun
   ripiego su «spento» nemmeno col blocco spento, e dopo lo sblocco il blocco è chiuso, il PIN sbagliato non apre e

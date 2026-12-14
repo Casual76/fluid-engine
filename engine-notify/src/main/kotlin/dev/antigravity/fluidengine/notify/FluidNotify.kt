@@ -35,7 +35,17 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import java.time.ZoneId
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 // F8.19 · `notifiche-di-sistema`: il kit delle notifiche vere di Android (quelle dentro l'app sono `FluidNotificationHost`
 // di engine-ui). Canali con parole comuni, notifiche raccolte per filo («3 nuovi voti» invece di tre sveglie), risposte
@@ -89,6 +99,12 @@ class FluidNotifyResult private constructor(val name: String) {
  * @param launchActivity l'attività da aprire al tocco di una notifica; di serie quella di avvio dell'app.
  * @param liveOnly R38 · MG-14 · se `true`, l'engine crea solo il canale Live (`fluid.live`) e non aggiunge «Promemoria»
  *   (`fluid.reminders`) né «Riepilogo» (`fluid.digest`). Di serie `false` (tutti e tre i canali dell'engine).
+ * @param onEventAsync R38 · M-160 · gestore asincrono facoltativo per gli eventi delle notifiche: quando un tocco arriva
+ *   in [FluidNotifyReceiver], il ricevitore tiene vivo il processo con `goAsync()` fino al completamento di questo
+ *   callback (entro il timeout di sicurezza), così l'app può finire scritture asincrone su Room/clipboard a processo
+ *   freddo. [onEvent] continua a girare in modo sincrono sul thread principale.
+ * @param onBeforeOpenSettings R38 · M-161 · hook facoltativo invocato da `FluidNotifyCenter.open(fix)` subito prima di
+ *   aprire le impostazioni di sistema (`startActivity`), così un'app con `FluidAppLock` può chiamare `allowLeaving()`.
  */
 class FluidNotifyConfig(
   val channels: List<FluidNotifyChannel> = emptyList(),
@@ -98,6 +114,8 @@ class FluidNotifyConfig(
   val onEvent: (FluidNotifyEvent) -> Unit = {},
   val launchActivity: Class<out Activity>? = null,
   val liveOnly: Boolean = false,
+  val onEventAsync: (suspend (FluidNotifyEvent) -> Unit)? = null,
+  val onBeforeOpenSettings: (() -> Unit)? = null,
 ) {
   @Deprecated("Compatibilità binaria R37", level = DeprecationLevel.HIDDEN)
   constructor(
@@ -107,7 +125,18 @@ class FluidNotifyConfig(
     labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current),
     onEvent: (FluidNotifyEvent) -> Unit = {},
     launchActivity: Class<out Activity>? = null,
-  ) : this(channels, smallIcon, color, labels, onEvent, launchActivity, liveOnly = false)
+  ) : this(channels, smallIcon, color, labels, onEvent, launchActivity, liveOnly = false, onEventAsync = null, onBeforeOpenSettings = null)
+
+  @Deprecated("Compatibilità binaria R38 MG-14", level = DeprecationLevel.HIDDEN)
+  constructor(
+    channels: List<FluidNotifyChannel> = emptyList(),
+    smallIcon: Int = 0,
+    color: Int? = null,
+    labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current),
+    onEvent: (FluidNotifyEvent) -> Unit = {},
+    launchActivity: Class<out Activity>? = null,
+    liveOnly: Boolean = false,
+  ) : this(channels, smallIcon, color, labels, onEvent, launchActivity, liveOnly = liveOnly, onEventAsync = null, onBeforeOpenSettings = null)
 }
 
 /**
@@ -137,6 +166,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     private set
 
   internal val handler = Handler(Looper.getMainLooper())
+  internal val eventScope: CoroutineScope = CoroutineScope(SupervisorJob() + HandlerDispatcher(handler))
+  internal var receiverTimeoutMs: Long = DefaultReceiverTimeoutMs
   internal val store = FluidNotifyStore(File(this.context.noBackupFilesDir, "fluid_notify.json"))
   internal var poster: FluidNotifyPoster = FluidNotifyPoster.System(this.context)
   internal val gate = FluidNotifyGate(clock = { elapsedNow() }, schedule = { delay, block -> handler.postDelayed(block, delay) })
@@ -167,6 +198,9 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   /** Vero quando la configurazione l'ha data l'app ([install]), falso per quella di serie di [get]. */
   private var installedByApp = false
+
+  /** R38 · M-160 · Raccoglitore dei job asincroni avviati durante il blocco corrente di [FluidNotifyReceiver]. Solo sul principale. */
+  private var activeAsyncCollector: MutableList<Job>? = null
 
   /** Le attività vive fuori dall'app. */
   val liveUpdates: FluidLiveUpdates = FluidLiveUpdates(this)
@@ -289,6 +323,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
           onEvent = previous.onEvent,
           launchActivity = previous.launchActivity,
           liveOnly = previous.liveOnly,
+          onEventAsync = previous.onEventAsync,
+          onBeforeOpenSettings = previous.onBeforeOpenSettings,
         )
       }
       store.update { memory ->
@@ -391,7 +427,9 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     digestPublished.remove(messageId)
     val thread = active().firstOrNull { it.tag == MessageTagPrefix + messageId }?.notification?.group
     poster.cancel(MessageTagPrefix + messageId, MessageNotificationId)
-    store.update { it.copy(digestQueue = it.digestQueue.filterNot { q -> q.id == messageId }) }
+    if (store.read().digestQueue.any { it.id == messageId }) {
+      store.update { it.copy(digestQueue = it.digestQueue.filterNot { q -> q.id == messageId }) }
+    }
     thread?.let { summaryLater(it) }
     tidyConversations()
   }
@@ -657,10 +695,6 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   }
 
   /**
-   * Il riassunto del filo [group]: con due o più notifiche a schermo, una notifica che le raccoglie («3 nuovi voti», la
-   * frase del canale), che non suona mai; con una sola, niente riassunto.
-   */
-  /**
    * Il riassunto passa anche lui dalla porta del ritmo: tre messaggi in raffica ne chiedono uno solo, l'ultimo. Il gruppo
    * del riepilogo ha il suo riassunto ([refreshDigestSummary]): prima una notifica tolta dal riepilogo gliene faceva
    * pubblicare un secondo, «di filo», nello stesso gruppo (R5 · C5).
@@ -672,14 +706,24 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   }
 
   private fun refreshSummary(group: String, alert: Boolean) {
-    val children = active().filter {
+    val onScreen = active()
+    val children = onScreen.filter {
       it.notification.group == group && (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
     }
     val tag = SummaryTagPrefix + group
-    if (children.size < 2) {
+    if (children.isEmpty()) {
       poster.cancel(tag, SummaryNotificationId)
       return
     }
+    // R38 · M-165 (Pampa Mail F6.6 C2 · CRITICO): non cancellare mai il riassunto sul passaggio 2 -> 1 perché Android
+    // esegue il cascade-delete del figlio superstite. Se il riassunto non è ancora a schermo con 1 solo figlio non si
+    // pubblica; se invece è già attivo lo si aggiorna in silenzio finché `children.isEmpty()` (coerente con
+    // `refreshDigestSummary`).
+    val summaryActive = onScreen.any { it.tag == tag && it.id == SummaryNotificationId }
+    if (children.size == 1 && !summaryActive) {
+      return
+    }
+    val effectiveAlert = if (children.size == 1) false else alert
     val newest = children.maxByOrNull { it.notification.`when` }!!.notification
     val channel = channel(newest.channelId) ?: return
     val style = NotificationCompat.InboxStyle()
@@ -693,8 +737,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       .setStyle(style)
       .setGroup(group)
       .setGroupSummary(true)
-      .setGroupAlertBehavior(if (alert) NotificationCompat.GROUP_ALERT_SUMMARY else NotificationCompat.GROUP_ALERT_CHILDREN)
-      .setOnlyAlertOnce(!alert)
+      .setGroupAlertBehavior(if (effectiveAlert) NotificationCompat.GROUP_ALERT_SUMMARY else NotificationCompat.GROUP_ALERT_CHILDREN)
+      .setOnlyAlertOnce(!effectiveAlert)
       .setAutoCancel(true)
       .setNumber(children.size)
       .setPriority(channel.importance.priority)
@@ -927,19 +971,78 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   internal fun dispatch(event: FluidNotifyEvent) = onMain {
     if (installedByApp) {
-      config.onEvent(event)
+      val cfg = config
+      cfg.onEvent(event)
+      cfg.onEventAsync?.let { asyncHandler ->
+        val job = launchEventAsync(asyncHandler, event)
+        activeAsyncCollector?.add(job)
+      }
     } else if (earlyEvents.size < MaxEarlyEvents) {
       // L'app non ha ancora installato engine-notify: l'evento aspetta il suo gestore (R2).
       earlyEvents += event
     }
   }
 
-  /** L'app ha installato engine-notify: gli eventi arrivati prima vanno al suo gestore. */
+  /**
+   * R38 · M-160 · Esegue [block] sul thread principale raccogliendo eventuali job [FluidNotifyConfig.onEventAsync]
+   * avviati durante il blocco; chiama [onDone] solo quando tutti i job asincroni hanno terminato (anche con errore).
+   */
+  internal fun runWithAsyncEvents(block: () -> Unit, onDone: () -> Unit): List<Job> {
+    val jobs = ArrayList<Job>()
+    val previous = activeAsyncCollector
+    activeAsyncCollector = jobs
+    try {
+      block()
+    } finally {
+      activeAsyncCollector = previous
+    }
+    val pendingJobs = jobs.filter { !it.isCompleted }
+    if (pendingJobs.isEmpty()) {
+      onDone()
+    } else {
+      val remaining = AtomicInteger(pendingJobs.size)
+      pendingJobs.forEach { job ->
+        job.invokeOnCompletion {
+          if (remaining.decrementAndGet() == 0) onDone()
+        }
+      }
+    }
+    return jobs
+  }
+
+  private fun launchEventAsync(asyncHandler: suspend (FluidNotifyEvent) -> Unit, event: FluidNotifyEvent): Job =
+    eventScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      try {
+        asyncHandler(event)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Throwable) {
+        // Un errore nel gestore asincrono dell'app non deve bloccare pending.finish() né chiudere lo scope.
+      }
+    }
+
+  /** L'app ha installato engine-notify: gli eventi arrivati prima vanno al suo gestore (sincrono e asincrono). */
   private fun installedNow() = onMain {
     installedByApp = true
     val early = earlyEvents.toList()
     earlyEvents.clear()
-    early.forEach { config.onEvent(it) }
+    val cfg = config
+    early.forEach { cfg.onEvent(it) }
+    val asyncHandler = cfg.onEventAsync
+    if (asyncHandler != null && early.isNotEmpty()) {
+      val job = eventScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        for (event in early) {
+          try {
+            asyncHandler(event)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Throwable) {
+            // Ogni evento precoce è isolato: un errore non salta i successivi.
+          }
+        }
+      }
+      activeAsyncCollector?.add(job)
+    }
   }
 
   internal fun onMessageAction(id: String, key: String) {
@@ -1086,6 +1189,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
     /** Quanti eventi aspettano al più l'install dell'app: un'app che non installa mai non accumula senza fine. */
     private const val MaxEarlyEvents = 32
+    /** R38 · M-160 · Timeout di sicurezza per `goAsync()` in [FluidNotifyReceiver] (Android ANR scatta a ~10 s). */
+    internal const val DefaultReceiverTimeoutMs = 8_000L
 
     @Volatile
     private var instance: FluidNotify? = null
@@ -1131,6 +1236,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
     internal fun reset() {
       instance?.let {
+        it.eventScope.cancel()
         it.handler.removeCallbacksAndMessages(null)
         // Le scritture già chieste finiscono su disco: il «processo nuovo» delle prove le ritrova.
         it.store.flush()
@@ -1181,6 +1287,15 @@ internal interface FluidNotifyPoster {
 
     override fun active(): List<StatusBarNotification> =
       runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
+  }
+}
+
+/** Dispatcher sul [Handler] principale dell'engine senza dipendere da `kotlinx-coroutines-android`. */
+private class HandlerDispatcher(private val handler: Handler) : CoroutineDispatcher() {
+  override fun dispatch(context: CoroutineContext, block: Runnable) {
+    if (!handler.post(block)) {
+      Dispatchers.IO.dispatch(context, block)
+    }
   }
 }
 

@@ -177,11 +177,19 @@ class FluidNotifyAndroidTest {
     assertEquals("3 nuovi voti", summary.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
     assertEquals("il riassunto non suona mai", NotificationCompat.GROUP_ALERT_CHILDREN, summary.groupAlertBehavior)
     assertEquals(3, notify.badgeCount())
-    // Uno tolto: «2 nuovi voti»; poi uno solo: niente riassunto.
+    // Uno tolto: «2 nuovi voti»; sul passaggio 2 -> 1 (M-165) il riassunto resta aggiornato in silenzio senza
+    // cancellarsi (evita il cascade-delete di Android sul figlio superstite) e se ne va solo a 0 figli.
     notify.cancel("v3")
     idle(2_000)
     assertEquals("2 nuovi voti", shown("fluid.sum/fluid.thread/voti")!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
     notify.cancel("v2")
+    idle(2_000)
+    assertNotNull("il figlio superstite v1 resta intatto", shown("fluid.msg/v1"))
+    val sum1 = shown("fluid.sum/fluid.thread/voti")
+    assertNotNull("su 2 -> 1 il riassunto resta attivo in silenzio", sum1)
+    assertEquals("1 nuovi voti", sum1!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+    assertTrue((sum1.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0)
+    notify.cancel("v1")
     idle(2_000)
     assertNull(shown("fluid.sum/fluid.thread/voti"))
   }

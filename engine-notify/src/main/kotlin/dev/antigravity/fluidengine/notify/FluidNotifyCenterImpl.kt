@@ -216,6 +216,11 @@ internal class FluidNotifyCenterImpl(private val notify: FluidNotify) : FluidNot
       // La pagina dell'app ha sempre «Batteria» (One UI: «Senza restrizioni»): c'è su ogni telefono.
       add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)))
     }
+    if (intents.isEmpty()) return false
+    // R38 · M-161 · Invoca l'hook una sola volta prima del ciclo `startActivity` (es. appLock.allowLeaving()), così
+    // funziona sempre anche su Android 11+ senza `<queries>` o in Robolectric senza ombre PackageManager, preservando
+    // l'intera catena di fallback degli intent.
+    runCatching { notify.config.onBeforeOpenSettings?.invoke() }
     for (intent in intents) {
       val opened = runCatching {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

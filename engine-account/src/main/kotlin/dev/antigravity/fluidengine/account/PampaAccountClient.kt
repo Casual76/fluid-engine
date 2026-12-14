@@ -182,6 +182,8 @@ class PampaAccountClient(
    * [unfinishedExit] quando non c'è la copia locale. Sotto [sessionLock].
    */
   private var exitSeen: Long = 0
+  /** R38 · FW-13 · Ritmo d'attesa in memoria dopo un [onWiped] fallito (sotto [sessionLock]). */
+  private var wipeBackoff: WipeBackoff? = null
   @Volatile private var host: StoreHost? = null
   @Volatile private var capabilities: Set<String> = emptySet()
 
@@ -225,7 +227,7 @@ class PampaAccountClient(
       hostRefresh?.takeIf { it.isActive } ?: run {
         if (closed.isCompleted) return AccountState.NoStore
         if (host != null) return _state.value
-        scope.async { refresh() }.also { d ->
+        scope.async { refreshForHost() }.also { d ->
           hostRefresh = d
           d.invokeOnCompletion { synchronized(hostRefreshLock) { if (hostRefresh === d) hostRefresh = null } }
         }
@@ -264,7 +266,13 @@ class PampaAccountClient(
    * all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
    */
   suspend fun refresh(): AccountState {
-    syncRemoteWipe()
+    syncRemoteWipe(WipeBackoffMode.InMemory)
+    return _state.value
+  }
+
+  /** R38 · FW-13 · Rilettura implicita da `ensureHost()` (`token`, `places`, `appKey`, `callPeople`): rispetta anche il backoff durevole. */
+  private suspend fun refreshForHost(): AccountState {
+    syncRemoteWipe(WipeBackoffMode.Durable)
     return _state.value
   }
 
@@ -282,15 +290,23 @@ class PampaAccountClient(
    * [RemoteWipeSyncResult.Confirmed] con lo stato di adesso. Senza nessun gestore registrato resta `PendingWipe`, come
    * con un'uscita viva, finché non se ne registra uno. Senza copia locale non c'è niente di durevole: vale solo l'uscita
    * dell'ultima lettura con lo Store vivo, e solo per lo Store che non c'è o è troppo vecchio.
+   *
+   * **Ritmo dopo un `onWiped` fallito** (R38 · FW-13). Se un gestore lancia in pulizia, il cliente salva un ritmo
+   * esponenziale con tetto (`1 s`, `2 s`, `4 s`, …, fino a `60 s`) in memoria e nella chiave durevole accanto a
+   * `exitPendingAt`, così chiamate ravvicinate a [token], [places], [appKey], [callPeople] o [refresh] non rilanciano la
+   * pulizia dentro la finestra. A pulizia riuscita il ritmo si azzera. Senza gestori registrati resta `PendingWipe` senza
+   * attivare alcun ritmo.
    */
-  suspend fun syncRemoteWipe(): RemoteWipeSyncResult = withContext(Dispatchers.IO) {
+  suspend fun syncRemoteWipe(): RemoteWipeSyncResult = syncRemoteWipe(WipeBackoffMode.None)
+
+  private suspend fun syncRemoteWipe(backoffMode: WipeBackoffMode): RemoteWipeSyncResult = withContext(Dispatchers.IO) {
     if (inWipeHandler()) return@withContext RemoteWipeSyncResult.PendingWipe
     when (val read = sessionLock.withLock { refreshStore() }) {
       StoreRead.Unsure -> RemoteWipeSyncResult.Inconclusive
-      is StoreRead.Settled -> settle(read.state, live = false)
+      is StoreRead.Settled -> settle(read.state, live = false, backoffMode = backoffMode)
       is StoreRead.Live ->
-        if (read.exit != null && !wipeIfConfirmed(read.exit)) RemoteWipeSyncResult.PendingWipe
-        else settle(read.state, live = true)
+        if (read.exit != null && !wipeIfConfirmed(read.exit, backoffMode)) RemoteWipeSyncResult.PendingWipe
+        else settle(read.state, live = true, backoffMode = backoffMode)
     }
   }
 
@@ -298,12 +314,12 @@ class PampaAccountClient(
    * R37 · revisione · Dopo la lettura (e la pulizia dell'uscita che lo Store dice adesso, se c'era): se c'è un'uscita
    * vista e non finita ([unfinishedExit]) la si finisce ([finishPendingExit]) prima di rispondere [RemoteWipeSyncResult.Confirmed].
    */
-  private suspend fun settle(state: AccountState, live: Boolean): RemoteWipeSyncResult {
+  private suspend fun settle(state: AccountState, live: Boolean, backoffMode: WipeBackoffMode): RemoteWipeSyncResult {
     val at = unfinishedExit(live)
     if (at == 0L) return RemoteWipeSyncResult.Confirmed(state)
     // Senza copia locale (solo le prove) non c'e' niente di durevole: con lo Store che non c'e' si resta in attesa.
     if (cache == null) return RemoteWipeSyncResult.PendingWipe
-    return if (finishPendingExit(at)) RemoteWipeSyncResult.Confirmed(state) else RemoteWipeSyncResult.PendingWipe
+    return if (finishPendingExit(at, backoffMode)) RemoteWipeSyncResult.Confirmed(state) else RemoteWipeSyncResult.PendingWipe
   }
 
   private suspend fun refreshStore(): StoreRead {
@@ -439,7 +455,7 @@ class PampaAccountClient(
    * lettura dallo Store ([refresh], a ogni avvio e a ogni avviso) li rifà tutti. Dopo la lettura del segno su disco
    * si riconferma la stessa uscita. Pubblicazione e accesso alle credenziali aspettano che i lavori siano finiti.
    */
-  private suspend fun wipeIfConfirmed(exit: RemoteExit): Boolean {
+  private suspend fun wipeIfConfirmed(exit: RemoteExit, backoffMode: WipeBackoffMode): Boolean {
     val saved = try {
       cache?.read(CACHE_WIPED)?.toLongOrNull()
     } catch (e: CancellationException) {
@@ -447,6 +463,7 @@ class PampaAccountClient(
     } catch (_: Exception) {
       null
     }
+    val durableBackoff = readWipeBackoff()
     return sessionLock.withLock {
       if (host != exit.host || exit.signInGeneration != signInGeneration || _state.value != AccountState.SignedOut) {
         return@withLock false
@@ -457,11 +474,12 @@ class PampaAccountClient(
         wipeHandlers.isEmpty().also { wipePending = it }
       }
       if (waitingForHandler) return@withLock false
+      if (isWipeBackedOff(exit.at, elapsed(), backoffMode, durableBackoff)) return@withLock false
 
       val latest = call(AccountProtocol.METHOD_STATE) ?: return@withLock false
       if (remoteExitAt(latest) != exit.at) return@withLock false
       wipeGeneration++
-      withContext(WipeHandler(this)) { wipeLocked(exit.at) }
+      withContext(WipeHandler(this)) { wipeLocked(exit.at, durableBackoff) }
     }
   }
 
@@ -495,16 +513,18 @@ class PampaAccountClient(
    * di prima vanno tolti anche se adesso lo Store non c'è o ne dice un'altra. Vero se la pulizia è finita e registrata.
    * Senza gestori registrati non fa niente (falso) e ricorda di rileggere alla prima registrazione ([onWiped]).
    */
-  private suspend fun finishPendingExit(at: Long): Boolean {
+  private suspend fun finishPendingExit(at: Long, backoffMode: WipeBackoffMode): Boolean {
     val saved = readCache(CACHE_WIPED)?.toLongOrNull() ?: 0L
+    val durableBackoff = readWipeBackoff()
     return sessionLock.withLock {
       if (at <= maxOf(saved, wipedHandled)) return@withLock true
       val waitingForHandler = synchronized(wipeHandlers) {
         wipeHandlers.isEmpty().also { wipePending = it }
       }
       if (waitingForHandler) return@withLock false
+      if (isWipeBackedOff(at, elapsed(), backoffMode, durableBackoff)) return@withLock false
       wipeGeneration++
-      withContext(WipeHandler(this)) { wipeLocked(at) }
+      withContext(WipeHandler(this)) { wipeLocked(at, durableBackoff) }
     }
   }
 
@@ -549,7 +569,7 @@ class PampaAccountClient(
     }
   }
 
-  private suspend fun wipeLocked(at: Long): Boolean {
+  private suspend fun wipeLocked(at: Long, durableBackoff: WipeBackoff?): Boolean {
     var failed = false
     var completed = 0
     while (true) {
@@ -567,18 +587,96 @@ class PampaAccountClient(
       }
       completed += batch.size
     }
-    if (failed) return false
+    if (failed) {
+      recordWipeFailure(at, durableBackoff)
+      return false
+    }
     try {
       cache?.write(CACHE_WIPED, at.toString())
     } catch (e: CancellationException) {
       throw e
     } catch (_: Exception) {
+      recordWipeFailure(at, durableBackoff)
       return false
     }
     wipedHandled = at
     clearExitSeen(at)
+    clearWipeBackoff(at)
     return cache != null
   }
+
+  private fun effectiveBackoff(at: Long, mode: WipeBackoffMode, durable: WipeBackoff?): WipeBackoff? {
+    val mem = wipeBackoff?.takeIf { it.exitAt == at }
+    val disk = durable?.takeIf { it.exitAt == at }
+    return when (mode) {
+      WipeBackoffMode.None -> null
+      WipeBackoffMode.InMemory -> mem
+      WipeBackoffMode.Durable -> when {
+        mem == null -> disk
+        disk == null -> mem
+        else -> if (disk.failures >= mem.failures && disk.nextRetryAt >= mem.nextRetryAt) disk else mem
+      }
+    }
+  }
+
+  private fun isWipeBackedOff(at: Long, now: Long, mode: WipeBackoffMode, durable: WipeBackoff?): Boolean {
+    val active = effectiveBackoff(at, mode, durable) ?: return false
+    // Se l'orologio monotono è tornato indietro (riavvio del telefono), non resta mai bloccato.
+    if (now < active.failedAt) return false
+    return now < active.nextRetryAt
+  }
+
+  private suspend fun recordWipeFailure(at: Long, durable: WipeBackoff?) {
+    val now = elapsed()
+    val mem = wipeBackoff?.takeIf { it.exitAt == at && now >= it.failedAt }
+    val disk = durable?.takeIf { it.exitAt == at && now >= it.failedAt }
+    val prevFailures = maxOf(mem?.failures ?: 0, disk?.failures ?: 0)
+    val failures = (prevFailures + 1).coerceAtMost(MAX_WIPE_BACKOFF_FAILURES)
+    val delay = wipeBackoffDelayMs(failures)
+    val next = WipeBackoff(exitAt = at, failures = failures, failedAt = now, nextRetryAt = now + delay)
+    wipeBackoff = next
+    writeWipeBackoff(next)
+  }
+
+  private suspend fun readWipeBackoff(): WipeBackoff? {
+    val raw = readCache(CACHE_EXIT_BACKOFF) ?: return null
+    val parts = raw.split(':')
+    if (parts.size != 4) return null
+    val exitAt = parts[0].toLongOrNull() ?: return null
+    val failures = parts[1].toIntOrNull() ?: return null
+    val failedAt = parts[2].toLongOrNull() ?: return null
+    val nextRetryAt = parts[3].toLongOrNull() ?: return null
+    if (exitAt <= 0L || failures < 1 || nextRetryAt < failedAt || nextRetryAt - failedAt > WIPE_BACKOFF_MAX_MS) return null
+    return WipeBackoff(exitAt, failures, failedAt, nextRetryAt)
+  }
+
+  private suspend fun writeWipeBackoff(backoff: WipeBackoff) {
+    val c = cache ?: return
+    try {
+      c.write(CACHE_EXIT_BACKOFF, "${backoff.exitAt}:${backoff.failures}:${backoff.failedAt}:${backoff.nextRetryAt}")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // Resta comunque in memoria ([wipeBackoff]) per questo processo.
+    }
+  }
+
+  private suspend fun clearWipeBackoff(upTo: Long) {
+    if (wipeBackoff?.let { it.exitAt <= upTo } == true) wipeBackoff = null
+    val c = cache ?: return
+    try {
+      val stored = readWipeBackoff() ?: return
+      if (stored.exitAt <= upTo) c.write(CACHE_EXIT_BACKOFF, null)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // Non blocca il completamento della pulizia.
+    }
+  }
+
+  private data class WipeBackoff(val exitAt: Long, val failures: Int, val failedAt: Long, val nextRetryAt: Long)
+
+  private enum class WipeBackoffMode { None, InMemory, Durable }
 
   /**
    * R37 · FW-13 · Com'è andata la rilettura dallo Store ([refreshStore]): non tutti i «niente» sono uguali, e
@@ -813,6 +911,16 @@ class PampaAccountClient(
     private const val CACHE_WIPED = "wipedHandledAt"
     /** R37 · revisione · L'uscita da remoto vista e non ancora finita: si toglie solo a pulizia registrata in [CACHE_WIPED]. */
     private const val CACHE_EXIT = "exitPendingAt"
+    /** R38 · FW-13 · Ritmo d'attesa durevole dopo un `onWiped` fallito, accanto a [CACHE_EXIT]. */
+    private const val CACHE_EXIT_BACKOFF = "exitPendingBackoff"
+    private const val WIPE_BACKOFF_INITIAL_MS = 1_000L
+    private const val WIPE_BACKOFF_MAX_MS = 60_000L
+    private const val MAX_WIPE_BACKOFF_FAILURES = 30
+
+    private fun wipeBackoffDelayMs(failures: Int): Long {
+      val shift = (failures - 1).coerceIn(0, 20)
+      return (WIPE_BACKOFF_INITIAL_MS shl shift).coerceAtMost(WIPE_BACKOFF_MAX_MS)
+    }
 
     internal fun stateFrom(s: JsonObject): AccountState {
       if ((s["signedIn"] as? JsonPrimitive)?.booleanOrNull != true) return AccountState.SignedOut

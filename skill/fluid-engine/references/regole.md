@@ -1329,6 +1329,26 @@ schermo, a fotogrammi a 120 Hz: nel viaggio della pillola nessun passo da 100 ms
 `tools/glassbench/glassjerk.py` lo segnala come `LUNGO`; vedi `tools/glassbench/SCATTI.md`). **Se la violi.** La pillola parte, si ferma per un decimo o due di secondo a metà, e
 riparte: il cambio di scheda sembra lento anche su un tablet veloce.
 
+## Le app: spezzare le lambda `suspend` molto grandi (4.0)
+
+Il compilatore Kotlin traduce ogni funzione o lambda `suspend` in una macchina a stati unica (`invokeSuspend`) con una
+tabella `switch` per ogni punto di sospensione, salvataggi di tutte le variabili locali vive e gestori `try`/`catch`
+duplicati lungo i rami. Quando una singola lambda o funzione `suspend` supera qualche decina di migliaia di unità di
+codice dex, nelle build **`debug`** (senza l'ottimizzazione di R8) ART può fallire l'esecuzione o la verifica con
+`Unexpected instruction: unused-eb`.
+
+**Caso reale (PampAI).** `AssistantEngine$answer$2.invokeSuspend` è cresciuta fino a circa **198.000 unità dex** e
+**1.067 gestori `catch`**, causando un crash di ART in `debug` mentre la `release` offuscata/compattata non mostrava il
+problema.
+
+**La regola.** Spezzare le funzioni e le lambda `suspend` lunghe (orchestratori, pipeline con molti `when`, cicli con
+molti `try`/`catch` e punti di sospensione) in funzioni `suspend` più piccole — una per fase o ramo — mantenendo ogni
+singola `invokeSuspend` ben sotto qualche decina di migliaia di unità dex.
+
+**Come si verifica.** Con `dexdump` (o APK Analyzer) sull'APK `debug`, cercando metodi `invokeSuspend` con `insns_size`
+sopra qualche decina di migliaia di unità o centinaia di `tries`/`catch`. **Se la violi.** L'app compila ma cade a
+runtime su ART nelle build `debug` con `Unexpected instruction: unused-eb`.
+
 ## Il piano flottante: gli attributi prima del vetro, e il vetro di un contenitore è del contenitore (4.0)
 
 `fluidGlassId`, `fluidGlassUnion` e `fluidGlassTransition` valgono per il `fluidGlass` (o il tasto di vetro

@@ -90,7 +90,10 @@ L'app conserva la lista degli account e lascia fuori i canali rimossi quando pre
 **Raccolte per filo.** Le notifiche con lo stesso `thread` stanno sotto un riassunto («3 nuovi voti», la frase
 `summary` del canale) da due in su. Suona la prima; quelle che arrivano entro **2 minuti** dall'ultima che ha suonato
 tacciono (`GROUP_ALERT_SUMMARY`) e il riassunto non suona mai (`GROUP_ALERT_CHILDREN`). È l'idea del «notification
-cooldown» di Android 15, per filo.
+cooldown» di Android 15, per filo. Sul passaggio `2 → 1` (R38 · M-165), il riassunto **non viene mai cancellato**
+(cancellarlo su Android provoca il cascade-delete del figlio superstite): se è già attivo viene aggiornato in silenzio
+(`onlyAlertOnce`) e viene rimosso solo quando il filo torna a `0` figli; con un solo figlio iniziale il riassunto non
+viene pubblicato.
 
 Se l'utente ha già tolto tutto il filo, la notifica dopo suona di nuovo anche dentro i 2 minuti: la raffica si decide al
 turno della porta del ritmo, guardando cosa c'è a schermo.
@@ -144,6 +147,18 @@ privati. La risposta rapida usa un `PendingIntent` esplicito e mutabile per perm
 Dopo una risposta rapida o un tasto di un promemoria, la notifica se ne va. Se il tocco fa ripartire il processo prima
 di `install`, l'evento aspetta e arriva al gestore all'`install`. Possono aspettare fino a 32 eventi in memoria.
 Una chiusura del processo prima dell'installazione li perde.
+
+**Ricevitori protetti con `goAsync()` e callback `onEventAsync` (R38 · M-160).** `FluidNotifyReceiver` protegge con
+`goAsync()` (timeout di sicurezza `8 s`, `pending.finish()` garantito una sola volta anche in caso di eccezione) tutte
+le azioni utente (`ActionMessageAction`, `ActionReply`, `ActionMessageDismissed`, `ActionReminderAction`,
+`ActionLiveAction`, `ActionLiveDismissed`). Chi deve completare scritture asincrone su Room o clipboard a processo freddo
+può impostare `FluidNotifyConfig(..., onEventAsync = { event -> … })`: il ricevitore attende il completamento prima di
+chiamare `finish()`, mantenendo `onEvent` sincrono invariato.
+
+**Hook prima delle impostazioni di sistema (R38 · M-161).** `FluidNotifyConfig(..., onBeforeOpenSettings = { … })` viene
+invocato da `FluidNotifyCenter.open(fix)` una sola volta subito prima del ciclo `startActivity(...)` (es. per chiamare
+`appLock.allowLeaving()`), preservando l'intera catena di fallback degli intent anche su Android 11+ senza `<queries>`.
+I costruttori JVM precedenti di `FluidNotifyConfig` (6 e 7 parametri) restano nel bytecode come `@Deprecated(HIDDEN)`.
 
 **L'indirizzo** (`open`) si apre nell'app se una sua attività lo apre. Toccando il corpo, un `http`/`https` che
 l'app non apre va al browser. Un tasto che apre l'app usa l'attività di avvio quando l'indirizzo è esterno.
@@ -379,5 +394,9 @@ privato dell'app senza scadenza.
   gli orari del riepilogo che non si fondono e non si scavalcano.
 - **R37** (`R37IsShowingTest`, Robolectric): `isShowing` per un messaggio pubblicato (anche in un filo), tolto con `cancel`,
   tolto dall'utente, un id con lo stesso suffisso, un promemoria con lo stesso id e `active()` che lancia.
+- **R38** (`R38MG14LiveOnlyTest`, `R38M165SummaryCascadeTest`, `R38M160NotifyGoAsyncTest`, `R38M161NotifyBeforeOpenSettingsTest`,
+  Robolectric): canale solo Live `liveOnly`, passaggio `2 → 1 → 0` del riassunto senza cascade-delete, `goAsync()` con
+  attesa di `onEventAsync`, timeout di sicurezza `8 s` ed eccezioni, hook `onBeforeOpenSettings` prima di `startActivity`
+  e compatibilità binaria dei costruttori precedenti di `FluidNotifyConfig`.
 - **F8.112** (`FluidNotifyConversationTest`, Robolectric): due omonimi con identificatori diversi, la stessa
   conversazione dopo la ricreazione del modulo, i canali di un gruppo rimossi e l'immagine nella `Person`.

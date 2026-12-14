@@ -113,6 +113,13 @@ ancora registrato). Allora i dati da cancellare sono ancora sul telefono, e apri
   con un'uscita viva; la prima registrazione di `onWiped` fa partire da sola una rilettura che la finisce. Un'app che non
   registra mai un gestore non esce da `PendingWipe` finche' c'e' un'uscita in sospeso: ne registri uno, anche vuoto, se non ha
   niente da cancellare.
+- **Ritmo dopo un `onWiped` fallito (R38 · FW-13).** Se un gestore lancia durante `wipeLocked` / `finishPendingExit`, il
+  cliente salva un backoff esponenziale con tetto (`1 s`, `2 s`, `4 s`, …, fino a `60 s`) in memoria e nella chiave
+  durevole `exitPendingBackoff` accanto a `exitPendingAt` (usando l'orologio iniettabile `elapsed`). Dentro la finestra
+  di attesa le chiamate ravvicinate a `token()`, `places()`, `appKey()`, `callPeople()` e `refresh()` non rilanciano la
+  pulizia; dopo la finestra il tentativo riparte, dopo un riavvio dell'orologio monotono non resta bloccato e a pulizia
+  riuscita il backoff si azzera insieme a `exitPendingAt`. `PendingWipe` senza gestori registrati resta invariato e non
+  attiva alcun backoff.
 - **Perche' fare la pulizia e non aspettare lo Store.** Aspettarlo (restare in `PendingWipe` finche' non torna) riporterebbe
   l'app sulla schermata vuota che FW-13 voleva togliere: se l'utente non reinstalla lo Store, non esce mai. La pulizia sono
   cancellazioni: rifarle non fa danni (il lavoro lo deve poter fare, come per le uscite vive). **Con un altro account già
@@ -451,6 +458,10 @@ token che lo Store da' qui, e questo modulo resta senza rete (R9).
   riavvio nel mezzo lascia la chiave e il processo nuovo la finisce; con lo Store sparito per sempre la pulizia si fa
   lo stesso e poi e' `Confirmed(NoStore)`; un'uscita piu' nuova di quella in sospeso le copre tutte e due; la chiave che
   non si scrive non fa cadere la lettura; senza copia locale niente di piu' di prima.
+- `R38FW13WipeBackoffTest` (R38 · FW-13, Robolectric): gestore `onWiped` che lancia sempre con 10 `token()` di fila
+  (`places()`, `appKey()`, `callPeople()`) che eseguono una sola pulizia nella finestra, crescita esponenziale fino al
+  tetto `60 s`, persistenza durevole e sblocco dopo riavvio dell'orologio, azzeramento del backoff a pulizia riuscita e
+  stato `PendingWipe` senza gestori invariato.
 - `PampaAppearanceTest` (F10.8): le chiavi del contratto, la regola di chi vince, i valori che non si capiscono.
 - `PampaAppIconsTest` (F10.8, Robolectric): l'app chiusa cambia subito, quella aperta al sottofondo; il `PackageManager`
   vero con gli alias trovati dal meta-data.

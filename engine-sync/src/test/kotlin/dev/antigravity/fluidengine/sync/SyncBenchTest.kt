@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -16,6 +17,10 @@ import org.junit.Test
  * testi lunghi, il sigillo.
  */
 class SyncBenchTest {
+  /** R38 · Le frasi di serie di [SyncPhrases] seguono la lingua della JVM: la prova le vuole italiane. */
+  @get:Rule
+  val italianLocale = ItalianDefaultLocale()
+
   private val world = BenchWorld()
 
   @After fun close() {
@@ -499,6 +504,10 @@ class SyncBenchTest {
 
 /** F8.21 · Senza la chiave dell'account il sigillo non si fa: le modifiche aspettano sul telefono, poi partono. */
 class SyncSealWaitTest {
+  /** R38 · Le frasi di serie di [SyncPhrases] seguono la lingua della JVM: la prova le vuole italiane. */
+  @get:Rule
+  val italianLocale = ItalianDefaultLocale()
+
   @Test fun `senza la chiave le modifiche restano in attesa e lo stato lo dice, poi partono`() {
     val world = BenchWorld()
     var unlocked = false

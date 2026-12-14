@@ -146,7 +146,7 @@ class PampaAccountClient(
   private val transport: AccountTransport,
   private val cache: AccountCache? = null,
   private val clientVersion: String = "engine-account/4.0.0",
-  private val elapsed: () -> Long = { SystemClock.elapsedRealtime() },
+  private val elapsed: () -> Long = { defaultElapsedMillis() },
 ) {
   private val _state = MutableStateFlow<AccountState>(AccountState.NoStore)
   private val _appearance = MutableStateFlow(SharedAppearance.EMPTY)
@@ -474,7 +474,7 @@ class PampaAccountClient(
         wipeHandlers.isEmpty().also { wipePending = it }
       }
       if (waitingForHandler) return@withLock false
-      if (isWipeBackedOff(exit.at, elapsed(), backoffMode, durableBackoff)) return@withLock false
+      if (isWipeBackedOff(exit.at, backoffMode, durableBackoff)) return@withLock false
 
       val latest = call(AccountProtocol.METHOD_STATE) ?: return@withLock false
       if (remoteExitAt(latest) != exit.at) return@withLock false
@@ -522,7 +522,7 @@ class PampaAccountClient(
         wipeHandlers.isEmpty().also { wipePending = it }
       }
       if (waitingForHandler) return@withLock false
-      if (isWipeBackedOff(at, elapsed(), backoffMode, durableBackoff)) return@withLock false
+      if (isWipeBackedOff(at, backoffMode, durableBackoff)) return@withLock false
       wipeGeneration++
       withContext(WipeHandler(this)) { wipeLocked(at, durableBackoff) }
     }
@@ -619,8 +619,9 @@ class PampaAccountClient(
     }
   }
 
-  private fun isWipeBackedOff(at: Long, now: Long, mode: WipeBackoffMode, durable: WipeBackoff?): Boolean {
+  private fun isWipeBackedOff(at: Long, mode: WipeBackoffMode, durable: WipeBackoff?): Boolean {
     val active = effectiveBackoff(at, mode, durable) ?: return false
+    val now = elapsed()
     // Se l'orologio monotono è tornato indietro (riavvio del telefono), non resta mai bloccato.
     if (now < active.failedAt) return false
     return now < active.nextRetryAt
@@ -916,6 +917,14 @@ class PampaAccountClient(
     private const val WIPE_BACKOFF_INITIAL_MS = 1_000L
     private const val WIPE_BACKOFF_MAX_MS = 60_000L
     private const val MAX_WIPE_BACKOFF_FAILURES = 30
+    private val jvmFallbackStartNanos: Long = System.nanoTime()
+
+    private fun defaultElapsedMillis(): Long = try {
+      SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+      // Prove pure JVM senza Robolectric (es. engine-account-testing): android.jar lancia "not mocked".
+      (System.nanoTime() - jvmFallbackStartNanos) / 1_000_000L
+    }
 
     private fun wipeBackoffDelayMs(failures: Int): Long {
       val shift = (failures - 1).coerceIn(0, 20)

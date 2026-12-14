@@ -823,7 +823,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data object Offline : GoogleTokenResult`
   - `data object SignedOut : GoogleTokenResult`
   - `data object NoStore : GoogleTokenResult`
-- `class PampaAccountClient(private val locate: () -> StoreHost?, private val transport: AccountTransport, private val cache: AccountCache? = null, private val clientVersion: String = "engine-account/4.0.0", private val elapsed: () -> Long = { SystemClock.elapsedRealtime() })` — Il cliente dell'account dentro un'app: trova lo Store ([StoreLocator]), negozia, e chiede. **Non usa mai la rete** (R9): tutto passa dal provider dello Store sul telefono. Non si fida del contenuto dei broadcast: a ogni avviso rilegge dal provider (`b\api.md` § 5.4).
+- `class PampaAccountClient(private val locate: () -> StoreHost?, private val transport: AccountTransport, private val cache: AccountCache? = null, private val clientVersion: String = "engine-account/4.0.0", private val elapsed: () -> Long = { defaultElapsedMillis() })` — Il cliente dell'account dentro un'app: trova lo Store ([StoreLocator]), negozia, e chiede. **Non usa mai la rete** (R9): tutto passa dal provider dello Store sul telefono. Non si fida del contenuto dei broadcast: a ogni avviso rilegge dal provider (`b\api.md` § 5.4).
   - `fun addChangeListener(listener: suspend (List<String>) -> Unit)` — F10.6 · Un lavoro da fare a ogni avviso `CHANGED`, con i suoi `what` (lo usa [PampaPeople] per `share`).
   - `val state: StateFlow<AccountState>`
   - `val appearance: StateFlow<SharedAppearance>`

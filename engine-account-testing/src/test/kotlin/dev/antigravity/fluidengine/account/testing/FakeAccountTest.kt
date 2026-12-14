@@ -88,6 +88,26 @@ class FakeAccountTest {
   }
 
   @Test
+  fun remoteExitFailureBackoffWorksOnPureJvmWithoutRobolectric() = runBlocking {
+    store.signIn()
+    store.remoteWipe()
+    val restarted = FakeChatStore(store.clock, store.disk)
+    val reopened = PampaAccountClient({ restarted.host }, restarted)
+    var attempts = 0
+    reopened.onWiped {
+      attempts++
+      throw IllegalStateException("pulizia fallita in prova JVM")
+    }
+    try {
+      reopened.refresh()
+      reopened.refresh()
+      assertEquals(1, attempts)
+    } finally {
+      reopened.close()
+    }
+  }
+
+  @Test
   fun signInEmitsStateAndOrdinarySignOutDoesNotMarkRemoteExit() {
     val notices = mutableListOf<List<String>>()
     store.onNotice = { notices += it; runBlocking { client.onChanged(it) } }

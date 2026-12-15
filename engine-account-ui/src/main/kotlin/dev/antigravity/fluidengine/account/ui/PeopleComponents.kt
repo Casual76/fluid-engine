@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.account.PampaPeople
@@ -202,9 +203,11 @@ fun FluidPeopleRow(
           FluidAvatar(name = e.name, key = e.mineral ?: e.id, onClick = { onPick(e) }, contentDescription = e.name)
         }
         Spacer(Modifier.height(6.dp))
+        // R39 · M-170: il nome su due righe sta in mezzo sotto l'avatar, non attaccato a sinistra.
         Text(
           if (e.kind == PeopleRowKind.DEVICES) labels.devices else e.name,
           style = MaterialTheme.typography.labelSmall,
+          textAlign = TextAlign.Center,
           maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
@@ -214,7 +217,7 @@ fun FluidPeopleRow(
       Column(Modifier.width(68.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FluidAvatar(name = labels.more, key = "pampa-more", onClick = onMore, contentDescription = labels.more)
         Spacer(Modifier.height(6.dp))
-        Text(labels.more, style = MaterialTheme.typography.labelSmall)
+        Text(labels.more, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
       }
     }
   }

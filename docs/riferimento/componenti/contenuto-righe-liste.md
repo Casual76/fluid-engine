@@ -117,7 +117,9 @@ FluidListRow(
 - `FluidSectionHeader(title, detail)` è la didascalia quieta sopra un gruppo: titolo in maiuscolo nel colore secondario (un'intestazione in accento fa concorrenza al contenuto e rende «affollata» una pagina di
   impostazioni); è `heading()` per TalkBack dalla 3.0.4, il `detail` no.
 - `FluidSectionFootnote(text)` è la nota sotto il gruppo, per la spiegazione che un sottotitolo renderebbe troppo lunga.
-- `FluidEmptyState(title, detail, illustration)` dice **perché** non c'è niente e cosa si può fare. Con `illustration` la colonna si centra e prende più aria (24 dp di margine verticale invece di 12); senza è allineata
+- `FluidEmptyState(title, detail = null, modifier, centered = false, illustration = null)` dice **perché** non c'è niente e cosa si può fare. **`detail` è facoltativo** (R39 · FY-76): senza (o vuoto) la riga sotto il titolo non si disegna, e prima di
+  questa versione un `detail` vuoto lasciava una riga vuota. **`centered`** centra la colonna **anche senza illustrazione** (con 12 dp di margine verticale, non 24): per un vuoto breve in mezzo a una pagina. L'ultimo
+  parametro resta la lambda `illustration`, quindi `centered` sta **prima** di lei: sono overload nuovi, e le chiamate di prima (anche con la lambda finale) compilano e si risolvono come prima. Con `illustration` la colonna si centra e prende più aria (24 dp di margine verticale invece di 12); senza è allineata
   a sinistra come una riga. L'illustrazione eredita `onSurfaceVariant` ed è **muta** per TalkBack (decorazione: il titolo dice tutto). L'engine non decide cosa disegnare, dà solo il posto (dalla 3.0.0).
 - `FluidLoadingBlock(minHeight = 180.dp)` è uno spinner centrato in un blocco *dentro lo scroll*, sotto il titolo: l'intestazione resta ferma e la schermata non salta quando arrivano i dati.
 
@@ -803,7 +805,10 @@ della stessa pagina senza guardarla: sono due pannelli di vetro uno sull'altro.
 
 **Versione.** `glass` dalla 1.5.0; `enabled` 3.0.1; `sampleOnce`/`resampleIntervalMillis` 3.0.4.
 
-Gli altri riquadri di `theme/`: `FluidMetricTile(label, value, detail, tone, onClick, glass)` è una tessera di dato (etichetta maiuscola, valore `headlineSmall` grassetto nel colore del tono, dettaglio); con `glass = true` tiene il colore del
+Gli altri riquadri di `theme/`: `FluidMetricTile(label, value, detail = null, modifier, tone, onClick, animatePress, glass, locale = fluidFormatLocale())` è una tessera di dato (etichetta maiuscola, valore `headlineSmall` grassetto nel colore del tono, dettaglio).
+**`detail` è facoltativo** (R39 · FY-77): senza (o vuoto) la riga non si disegna e la tessera si accorcia di una riga. **L'etichetta si scrive in maiuscolo con la `locale`**, non con quella della JVM: un'app con le etichette in turco passa
+`locale = Locale.forLanguageTag("tr")` e la «i» diventa «İ» (e la «ı» senza punto «I»); di serie `fluidFormatLocale()`, cioè italiano o inglese come prima, **e un telefono turco con un'app in italiano o inglese resta in inglese** (le parole dell'engine sono
+solo it/en): chi scrive in turco deve passarla lui; con `glass = true` tiene il colore del
 tono al 34% sul vetro, così una tessera `Warning` resta riconoscibile. `FluidEditorialCard(color, contentColor)` è un riempimento da 20 dp senza vetro né pressione (nessuna ombra: un gruppo si stacca dallo sfondo per colore, l'ombra è per le cose che
 galleggiano davvero); i testi in accento dell'engine dentro di lei si leggono a 4,5:1 sul suo `color` (R7-C3). Le due non hanno `enabled` né `sampleOnce`.
 

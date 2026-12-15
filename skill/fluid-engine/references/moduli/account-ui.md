@@ -86,7 +86,9 @@ val account = rememberPampaAccountMenuAction(state = client.state, storeIntent =
 ## Le persone (F10.6)
 
 - **`FluidPeopleRow`**: «I tuoi dispositivi» per primi (scelta Q1), poi fino a otto persone e gruppi nell'ordine dello
-  Store, e «Altri…». Senza voci non disegna niente (P1). Scorre col dito ed è nitida.
+  Store, e «Altri…». Senza voci non disegna niente (P1). Scorre col dito ed è nitida. **Il nome sotto l'avatar** (fino a due righe) e «Altri…»
+  sono **centrati** sotto il cerchio (R39 · M-170: prima un nome che andava a capo restava allineato a sinistra, e la seconda riga
+  sembrava slittata rispetto all'avatar).
 - **`FluidSharedWithYou`**: la sezione, con l'avatar, «Da Alessio · ieri» e il titolo; le quattro voci anche dal tocco
   lungo della riga. Vuota non compare (scelta D8).
 - **`FluidAttribution`**: il chip «Da Alessio» con l'avatar; un tocco apre il foglio di vetro con Rispondi, Apri la

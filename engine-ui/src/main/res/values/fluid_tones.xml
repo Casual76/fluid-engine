@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R39 · M-153 · Names of the tones, read by TalkBack on the default icon of FluidInlineMessage. -->
+  <string name="fluid_tone_information">Information</string>
+  <string name="fluid_tone_warning">Warning</string>
+  <string name="fluid_tone_error">Error</string>
+  <string name="fluid_tone_success">Success</string>
+</resources>

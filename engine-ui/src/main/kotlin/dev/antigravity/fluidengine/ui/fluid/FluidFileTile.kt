@@ -73,6 +73,10 @@ sealed interface FluidFileStatus {
  * [contentPadding] (R37 · P-09) è la spaziatura interna della tessera, [FluidFileTileDefaults.ContentPadding] di serie
  * (16 dp ai lati e 12 sopra e sotto, come prima): serve a chi mette le tessere sotto un titolo senza rientro. Sta in coda
  * perché le chiamate posizionali di prima restino quelle di prima.
+ * [statusText] (R39 · M-156) è la scritta di stato decisa dall'app («Pronto: parte con la mail»): sta nella riga sotto il
+ * nome, dopo il peso, **al posto** della parola di stato dell'engine («Scaricato», «Da scaricare», «Errore», «In corso»), e
+ * è la stessa frase che legge TalkBack. Di serie `null`: la riga è quella di sempre; vuota o di soli spazi vale come `null`.
+ * Non cambia ciò che la tessera fa: [status] decide ancora il tocco, la barra d'avanzamento e i tasti.
  */
 @Composable
 fun FluidFileTile(
@@ -89,11 +93,13 @@ fun FluidFileTile(
   trailingMenu: (@Composable () -> Unit)? = null,
   locale: Locale = fluidFormatLocale(),
   contentPadding: PaddingValues = FluidFileTileDefaults.ContentPadding,
+  statusText: String? = null,
 ) {
   val labels = LocalFluidLabels.current
   val kind = remember(name, mimeType) { FluidFileKind.from(mimeType, name) }
   val size = remember(sizeBytes, locale) { sizeBytes?.let { fluidFormatFileSize(it, locale) } }
-  val stateLabel = when (status) {
+  // La parola di stato: quella dell'app se ce n'e' una (M-156), altrimenti quella dell'engine.
+  val stateLabel = statusText?.takeIf { it.isNotBlank() } ?: when (status) {
     FluidFileStatus.Remote -> labels.fileRemote
     FluidFileStatus.Ready -> labels.fileReady
     FluidFileStatus.Failed -> labels.fileFailed
@@ -143,6 +149,40 @@ fun FluidFileTile(
   }
 }
 
+/** La firma della R37, con `contentPadding` e senza `statusText`: resta nel bytecode per chi è già compilato contro la R37 o la R38. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidFileTile(
+  name: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  mimeType: String? = null,
+  sizeBytes: Long? = null,
+  status: FluidFileStatus = FluidFileStatus.Ready,
+  onCancel: (() -> Unit)? = null,
+  onRetry: (() -> Unit)? = null,
+  onRemove: (() -> Unit)? = null,
+  thumbnail: (@Composable () -> Unit)? = null,
+  trailingMenu: (@Composable () -> Unit)? = null,
+  locale: Locale = fluidFormatLocale(),
+  contentPadding: PaddingValues = FluidFileTileDefaults.ContentPadding,
+) = FluidFileTile(
+  name = name,
+  onClick = onClick,
+  modifier = modifier,
+  mimeType = mimeType,
+  sizeBytes = sizeBytes,
+  status = status,
+  onCancel = onCancel,
+  onRetry = onRetry,
+  onRemove = onRemove,
+  thumbnail = thumbnail,
+  trailingMenu = trailingMenu,
+  locale = locale,
+  contentPadding = contentPadding,
+  statusText = null,
+)
+
 /** La firma della R36, senza `contentPadding`: resta nel bytecode per chi è già compilato contro la R36. */
 @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
@@ -173,6 +213,7 @@ fun FluidFileTile(
   trailingMenu = trailingMenu,
   locale = locale,
   contentPadding = FluidFileTileDefaults.ContentPadding,
+  statusText = null,
 )
 
 /**

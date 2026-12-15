@@ -458,6 +458,30 @@ dicono «che tipo di cosa sono» senza dipingersi da soli. Colori (contenitore �
 **`Success` e `Warning` sono colori fissi**: non seguono il marchio ne' il colore dinamico (un verde e un arancio devono restare
 verde e arancio). Gli altri quattro si tingono col tema.
 
+**I colori dei toni sono pubblici** (R39 · M-157, `FluidToneColors.kt`). Prima li leggeva solo l'engine (`toneColors` era privata) e
+un'app che voleva un avviso arancio nel suo grafico o un errore rosso in una sua pillola rifaceva i valori a occhio, quasi sempre
+sbagliando il contrasto. Ora:
+
+```kotlin
+@Composable fun fluidToneColor(tone: FluidTone): FluidToneColor       // un tono, letto dal tema com'e' adesso
+@Composable fun fluidToneColors(): FluidToneColors                      // tutti e sei; colors[FluidTone.Warning]
+fun fluidToneColorsFor(colorScheme: ColorScheme, isDark: Boolean): FluidToneColors   // senza composizione (widget, prove)
+// FluidToneColor(color, onColor, container, onContainer)
+```
+
+- **`color`** e' il «segno» (l'icona, il bordo, il valore: i valori della tabella sopra, **invariati**); **`container`** e' il fondo
+  (la colonna «contenitore»); **`onColor`** e' il testo leggibile **sopra `color`** (il nero o il bianco col contrasto migliore, per
+  una pillola piena); **`onContainer`** e' il testo leggibile **sopra `container`** e sulle superfici dove l'engine lo mette (card,
+  fondo, gruppo): vale `color` dove arriva gia' a 4,5:1 e, solo per `Danger` (l'`error` del tema non arriva a 4,5:1 su almeno uno di quei fondi, nei tre temi: lo misura la prova), e' lo stesso rosso spinto verso il nero (chiaro) o il bianco (scuro) quanto basta. **Scrivi il testo in `onContainer`,
+  il segno in `color`.**
+- **Chiaro, scuro e AMOLED.** I valori dipendono dal lato **al momento della lettura** (`MaterialTheme.colorScheme` e il lato del vetro,
+  `FluidContentTheme`), non da un colore messo in cima: un pannello di vetro che inverte il lato dentro una pagina chiara da' i toni
+  scuri. L'AMOLED e' lo scuro con le superfici nere: stessi valori dello scuro.
+- **Contrasto verificato** (`R39M157ToneColorsTest`, tutti gli accenti dell'engine piu' uno quasi nero, i tre temi): il testo
+  (`onColor` su `color`, `onContainer` su contenitore, card, fondo e gruppo) **almeno 4,5:1**, i segni (`color` come icona sulle
+  superfici e sulla piastrella del tono) **almeno 3:1**.
+- Un'app **non puo' costruirli** (costruttori interni) ne' aggiungere un tono: sono il risultato, non un ingresso.
+
 **Il contenuto di `Warning` in chiaro e' `#B64000`** (F8.40, richiesta M-11 di Pampa Mail; prima `#E65100`): la stessa tinta
 arancio, piu' scura quanto basta per **4,5:1 su ogni superficie chiara che lo porta** (5,1:1 sul suo contenitore, da 4,5 a 5,6:1 su
 card in evidenza, fondo e gruppi, anche con l'accento piu' scuro, che tinge le superfici). `#E65100` stava fra 3,0 e 3,8:1: un titolo
@@ -827,11 +851,19 @@ FluidInlineMessage(
   title: String? = null, tone: FluidTone = FluidTone.Info,
   onDismiss: (() -> Unit)? = null, onClick: (() -> Unit)? = null,
   action: String? = null, leading: (@Composable () -> Unit)? = null, glass: Boolean = false,
+  statusIcon: Boolean = true,   // R39 · M-153
 )
 ```
 
 **Comportamento.**
 
+- **L'icona di serie del tono** (R39 · M-153). Senza `leading`, il messaggio mette davanti un'icona nella piastrella del tono:
+  `Info` → informazione, `Warning` → avviso, `Danger` → errore, `Success` → spunta; `Neutral` e `Primary` nessuna. TalkBack legge il
+  **nome del tono** («Informazione», «Avviso», «Errore», «Successo») prima del titolo e della frase: un errore non si distingue piu'
+  da un avviso solo per il colore. I nomi sono le parole del componente (`FluidToneStrings`: `values/` e `values-it/` come
+  `fluid_tones.xml`, `of(lingua)`, **non** `FluidLabels`). **Cambia a vista** per ogni `FluidInlineMessage` che non passa `leading`
+  (il tono di serie e' `Info`, che ora ha l'icona): chi vuole il messaggio com'era passa `statusIcon = false`; chi passa `leading` vede
+  quello che passa, come prima.
 - Con `onClick` **tutto il messaggio e' un bersaglio** (cede sotto il dito, ruolo pulsante, chevron a destra): un avviso toccabile
   senza un segno e' una promessa che nessuno scopre. `action` («Apri le impostazioni») e' una riga nel colore del tono, e **conta solo con
   `onClick`**: da sola sarebbe una riga di testo che finge di essere cliccabile.

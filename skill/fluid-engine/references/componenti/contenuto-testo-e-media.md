@@ -925,7 +925,7 @@ come prima. Un contenuto che unisce già i suoi discendenti (una riga cliccabile
 **Cos'è.** Un file dentro un gruppo di contenuto: l'allegato di un messaggio, un documento condiviso, un'esportazione. `FluidFileTile` è la riga (icona o miniatura, nome fino a due righe, dimensione, stato, azioni);
 `FluidFileChip` è la versione compatta per righe dense. File: `FluidFileTile.kt`, `FluidFileInfo.kt`.
 
-**Firma essenziale.** `FluidFileTile(name, onClick, modifier, mimeType = null, sizeBytes: Long? = null, status = FluidFileStatus.Ready, onCancel = null, onRetry = null, onRemove = null, thumbnail = null, trailingMenu = null, locale, contentPadding = FluidFileTileDefaults.ContentPadding)` (`contentPadding` dalla R37);
+**Firma essenziale.** `FluidFileTile(name, onClick, modifier, mimeType = null, sizeBytes: Long? = null, status = FluidFileStatus.Ready, onCancel = null, onRetry = null, onRemove = null, thumbnail = null, trailingMenu = null, locale, contentPadding = FluidFileTileDefaults.ContentPadding, statusText: String? = null)` (`contentPadding` dalla R37, `statusText` dalla R39);
 `FluidFileChip(name, onClick, modifier, mimeType = null)`; `fluidFormatFileSize(bytes, locale)`.
 
 **Lo stato lo decide l'app.** `FluidFileStatus.Remote` (da scaricare), `Ready`, `Transferring(progress: () -> Float?)`, `Failed`. **L'engine non scarica niente, non apre URI e non carica immagini**: `onClick` scarica un `Remote` o
@@ -943,6 +943,9 @@ apre un `Ready`, durante il trasferimento e dopo un errore è spento. Il progres
 - **La spaziatura interna è dell'app** (R37 · P-09, Pampa Mail). `contentPadding: PaddingValues` si passa in coda; di serie è `FluidFileTileDefaults.ContentPadding`, **16 dp ai lati e 12 sopra e sotto, come prima**:
   senza il parametro le misure sono quelle della R36. Una tessera sotto un titolo senza rientro («Allegati» di Mail) passa `PaddingValues(horizontal = 0.dp, vertical = 12.dp)` e il suo contenuto parte dallo stesso filo
   del titolo; `start` ed `end` seguono la direzione del testo. La firma della R36 resta nel bytecode (nascosta), così un'app non ancora ricompilata continua a funzionare; nel sorgente una chiamata di prima compila senza ambiguità.
+- **Una riga di stato scritta dall'app** (R39 · M-156, Pampa Mail). `statusText: String? = null` in coda: se c'e' (e non e' vuoto) **sostituisce la parola di stato dell'engine** («Scaricato», «Da scaricare», «In corso», «Errore») sotto il nome, ad
+  esempio «Pronto: parte con la mail» o «Resta sul dispositivo»; la dimensione resta davanti (`1,2 MB · Pronto: parte con la mail`) e **la stessa frase e' quella che TalkBack legge** al posto della parola di stato. L'engine non la interpreta ne' la
+  traduce: e' dell'app. Non cambia il comportamento di `status` (pulsanti, progresso, errore, tono d'avviso dell'eseguibile). Senza il parametro (o `null`/vuoto) il tile e' quello di prima. Le firme della R36 e della R37 restano nel bytecode (nascoste).
 - **Il chip** ha il bersaglio da 48 dp espanso **fuori dal layout** (`ViewConfiguration`): la superficie è più bassa, il dito la prende lo stesso. Il gesto cede agli scroll degli antenati.
 
 **Accessibilità.** Il nome del tile è un nodo solo: «nome, tipo, dimensione, stato» (`FluidLabels.fileKind` e le parole dei file, `FluidLabels.fileRemote`, `fileTransferring`, `fileFailed`, `fileExecutable`: «Eseguibile o

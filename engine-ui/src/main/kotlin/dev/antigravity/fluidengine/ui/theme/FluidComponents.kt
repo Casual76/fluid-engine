@@ -554,17 +554,28 @@ internal fun fluidLegibleInk(background: Color): Color {
   return if (ratio(Color.Black) >= ratio(Color.White)) Color.Black else Color.White
 }
 
+/**
+ * Un numero con la sua etichetta, su un riquadro nel colore del tono.
+ *
+ * @param detail la riga sotto il valore (R39 · FY-77). Facoltativa: senza (o vuota) la riga non si disegna e il riquadro si
+ *   accorcia di una riga e di uno spazio.
+ * @param locale la Locale con cui l'etichetta si scrive in maiuscolo (R39 · FY-77). Di serie [fluidFormatLocale], quella della
+ *   lingua delle parole dell'engine (it o en: il maiuscolo non cambia rispetto a prima). Un'app con le etichette in turco
+ *   passa `Locale.forLanguageTag("tr")`: la «i» punteggiata diventa «İ» e la «ı» senza punto «I», che il maiuscolo senza
+ *   Locale scambiava.
+ */
 @Composable
 fun FluidMetricTile(
   label: String,
   value: String,
-  detail: String,
+  detail: String? = null,
   modifier: Modifier = Modifier,
   tone: FluidTone = FluidTone.Neutral,
   onClick: (() -> Unit)? = null,
   animatePress: Boolean = true,
   /** See [fluidContentGlass]. */
   glass: Boolean = false,
+  locale: Locale = fluidFormatLocale(),
 ) {
   val colors = toneColors(tone)
   val shape = ContinuousCornerShape(FluidRadius.Card)
@@ -592,7 +603,7 @@ fun FluidMetricTile(
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Text(
-        text = label.uppercase(),
+        text = label.uppercase(locale),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -602,14 +613,40 @@ fun FluidMetricTile(
         fontWeight = FontWeight.Bold,
         color = colors.content,
       )
-      Text(
-        text = detail,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      if (!detail.isNullOrBlank()) {
+        Text(
+          text = detail,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     }
   }
 }
+
+/** La firma della R38, senza `locale` e con `detail` obbligatorio: resta nel bytecode per chi è già compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidMetricTile(
+  label: String,
+  value: String,
+  detail: String,
+  modifier: Modifier = Modifier,
+  tone: FluidTone = FluidTone.Neutral,
+  onClick: (() -> Unit)? = null,
+  animatePress: Boolean = true,
+  glass: Boolean = false,
+) = FluidMetricTile(
+  label = label,
+  value = value,
+  detail = detail,
+  modifier = modifier,
+  tone = tone,
+  onClick = onClick,
+  animatePress = animatePress,
+  glass = glass,
+  locale = fluidFormatLocale(),
+)
 
 @Composable
 fun FluidCard(
@@ -1161,12 +1198,17 @@ private fun FluidSyncDetails(
  *   nel colore del tono sotto la frase. Conta solo con [onClick]: da sola non sarebbe cliccabile,
  *   quindi sarebbe una riga di testo che finge di esserlo. Dalla 3.0.
  * @param leading un'icona davanti al titolo, nella piastrella del tono ([FluidToneTile]): il segno
- *   che distingue un avviso da un errore senza leggere. Dalla 3.0.
+ *   che distingue un avviso da un errore senza leggere. Dalla 3.0. Senza [leading] c'e' l'icona di serie del tono
+ *   (R39 · M-153, [statusIcon]); chi lo passa vede quello che passa, come prima.
  * @param onDismiss il tasto "Nascondi". Con [onClick] sostituisce la freccia: un messaggio che si
  *   puo' chiudere e toccare tiene la chiusura, che e' l'azione che non si puo' sbagliare.
  * @param glass il riquadro di vetro dove la pagina ha un canvas da attraversare, come [FluidCard] e
  *   `FluidListGroup` (3.0.1): era l'unico gruppo opaco su una pagina di vetro. Senza canvas, o sotto API 31,
  *   resta la superficie di sempre.
+ * @param statusIcon l'icona di serie del tono quando [leading] e' nullo (R39 · M-153): l'informazione, l'avviso, l'errore
+ *   e il successo ne hanno una, nella piastrella del tono; `Neutral` e `Primary` nessuna. TalkBack legge il nome del tono
+ *   («Avviso», «Errore»: [FluidToneStrings]) prima del titolo e della frase, cosi' un errore non si distingue da un avviso
+ *   solo per il colore. Di serie accesa; `false` la spegne per chi vuole il messaggio com'era (solo testo).
  */
 @Composable
 fun FluidInlineMessage(
@@ -1179,8 +1221,11 @@ fun FluidInlineMessage(
   action: String? = null,
   leading: (@Composable () -> Unit)? = null,
   glass: Boolean = false,
+  statusIcon: Boolean = true,
 ) {
   val toneColor = toneColors(tone).content
+  val toneIcon = if (leading == null && statusIcon) fluidToneIcon(tone) else null
+  val toneName = if (toneIcon != null) fluidToneStrings().nameOf(tone) else null
   FluidCard(
     modifier = if (onClick != null) modifier.semantics { role = Role.Button } else modifier,
     highlighted = tone != FluidTone.Neutral,
@@ -1193,7 +1238,11 @@ fun FluidInlineMessage(
       // Senza titolo la frase puo' essere piu' bassa dell'icona e della X: si centrano l'una sulle altre.
       verticalAlignment = if (title == null) Alignment.CenterVertically else Alignment.Top,
     ) {
-      if (leading != null) FluidToneTile(tone = tone, content = leading)
+      if (leading != null) {
+        FluidToneTile(tone = tone, content = leading)
+      } else if (toneIcon != null) {
+        FluidToneTile(tone = tone) { FluidIcon(imageVector = toneIcon, contentDescription = toneName, size = 19.dp) }
+      }
       Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1236,6 +1285,32 @@ fun FluidInlineMessage(
     }
   }
 }
+
+/** La firma della R38, senza `statusIcon`: resta nel bytecode per chi è già compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidInlineMessage(
+  message: String,
+  modifier: Modifier = Modifier,
+  title: String? = null,
+  tone: FluidTone = FluidTone.Info,
+  onDismiss: (() -> Unit)? = null,
+  onClick: (() -> Unit)? = null,
+  action: String? = null,
+  leading: (@Composable () -> Unit)? = null,
+  glass: Boolean = false,
+) = FluidInlineMessage(
+  message = message,
+  modifier = modifier,
+  title = title,
+  tone = tone,
+  onDismiss = onDismiss,
+  onClick = onClick,
+  action = action,
+  leading = leading,
+  glass = glass,
+  statusIcon = true,
+)
 
 fun SyncStatus.lastSyncLabel(
   nowEpochMillis: Long = System.currentTimeMillis(),
@@ -2459,47 +2534,16 @@ private data class ToneColors(
   val content: Color,
 )
 
+/**
+ * I colori dei toni dei componenti di questo file: li legge da [fluidToneColor] (R39 · M-157), che e' il posto pubblico dove
+ * nascono. Il lato (chiaro, scuro, AMOLED) lo decide il tema, non il sistema: l'app puo' forzare Light, Dark o AMOLED
+ * indipendentemente dal tema del telefono, e un'app che dipinge un'immagine dietro le pagine lascia `background`
+ * trasparente (luminanza zero: "scuro" ovunque, e il tema chiaro prendeva contenitori scuri con testo chiaro).
+ */
 @Composable
 private fun toneColors(tone: FluidTone): ToneColors {
-  // The app can force Light, Dark or AMOLED independently from the operating-system theme, so
-  // this cannot ask the system. It used to ask `background.luminance()` instead, which is worse:
-  // an app that paints an image behind its pages leaves `background` transparent so the image can
-  // show through, and a transparent colour has luminance zero — so this said "dark" on every side
-  // and the light theme got dark containers with light text in them. The theme knows which side it
-  // resolved to, and that answer cannot be faked.
-  val isDark = dev.antigravity.fluidengine.ui.fluid.GlassDefaults.isDarkSurface()
-  return when (tone) {
-    FluidTone.Primary -> ToneColors(
-      MaterialTheme.colorScheme.primaryContainer,
-      MaterialTheme.colorScheme.onPrimaryContainer,
-    )
-    FluidTone.Success -> if (isDark) {
-      ToneColors(Color(0xFF0F2D1D), Color(0xFF81C784))
-    } else {
-      ToneColors(Color(0xFFE8F5E9), Color(0xFF1B5E20))
-    }
-    // F8.40 (M-11, Pampa Mail): in chiaro l'arancio e' #B64000, la stessa tinta di #E65100 (21 gradi) piu' scura quanto
-    // basta per 4,5:1 su ogni superficie chiara che lo porta: 5,1:1 sul suo contenitore, 4,5:1 sulla card in evidenza
-    // anche con l'accento piu' scuro. #E65100 stava fra 3,0 e 3,8:1. Lo scuro non cambia.
-    FluidTone.Warning -> if (isDark) {
-      ToneColors(Color(0xFF332000), Color(0xFFFFB74D))
-    } else {
-      ToneColors(Color(0xFFFFF3E0), Color(0xFFB64000))
-    }
-    // Il contenuto e' `error`, non `onErrorContainer`: questo colore va sulla piastrella di una riga
-    // e sul suo occhiello, sopra il gruppo, e `onErrorContainer` sul chiaro e' un bruno quasi nero.
-    // Una verifica o una nota disciplinare finivano con la piastrella grigio scuro accanto al badge
-    // rosso della stessa riga: due segni per la stessa cosa, di due colori diversi.
-    FluidTone.Danger -> ToneColors(
-      MaterialTheme.colorScheme.errorContainer,
-      MaterialTheme.colorScheme.error,
-    )
-    FluidTone.Info -> ToneColors(
-      MaterialTheme.colorScheme.secondaryContainer,
-      MaterialTheme.colorScheme.onSecondaryContainer,
-    )
-    FluidTone.Neutral -> ToneColors(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant)
-  }
+  val colors = fluidToneColor(tone)
+  return ToneColors(colors.container, colors.color)
 }
 
 /**
@@ -2632,6 +2676,8 @@ fun FluidStatChip(
 /**
  * Uno stato vuoto: dice **perche'** non c'e' niente e cosa si puo' fare.
  *
+ * @param detail la frase sotto il titolo. Facoltativa (R39 · FY-76): senza (o vuota, o di soli spazi) la riga non si
+ *   disegna e non lascia lo spazio che le era riservato: un titolo che dice tutto non ha bisogno di una seconda frase.
  * @param illustration un disegno sopra il titolo: un'icona grande, un vettoriale, qualunque cosa
  *   l'app abbia per riconoscere quella schermata vuota. Dalla 3.0. MyCloud si era scritto una
  *   vista tutta sua per averlo, e l'engine non puo' decidere cosa disegnare (non conosce il
@@ -2639,15 +2685,44 @@ fun FluidStatChip(
  *   disegno si aspetta, e prende un po' piu' di aria; senza, e' quella di sempre, allineata a
  *   sinistra come una riga. L'illustrazione eredita un colore quieto (`onSurfaceVariant`) e
  *   non e' letta da TalkBack: e' decorazione, il titolo dice tutto.
+ *
+ * Per centrare il testo **senza** illustrazione (R39 · FY-76) c'e' l'overload con `centered`
+ * (`FluidEmptyState(title, detail, modifier, centered = true)`). Non e' un parametro in coda a questo, di proposito:
+ * l'ultimo parametro di questa funzione e' la lambda dell'[illustration], e chi la passa come lambda finale
+ * (`FluidEmptyState(t, d) { Icon(…) }`) l'avrebbe vista finire su un `centered` che non e' una lambda, e la chiamata
+ * non compilerebbe piu'. Qui le chiamate di prima restano quelle di prima, byte per byte.
  */
 @Composable
 fun FluidEmptyState(
   title: String,
-  detail: String,
+  detail: String? = null,
   modifier: Modifier = Modifier,
   illustration: (@Composable () -> Unit)? = null,
 ) {
-  FluidEmptyStateContent(title, detail, modifier, illustration, actionLabel = null, onAction = null)
+  FluidEmptyStateContent(title, detail, modifier, illustration, centered = false, actionLabel = null, onAction = null)
+}
+
+/**
+ * [FluidEmptyState] con la scelta di centrare il testo anche senza illustrazione (R39 · FY-76).
+ *
+ * @param centered il titolo, la frase e l'eventuale tasto stanno al centro della colonna invece che a sinistra, come
+ *   quando c'e' un'illustrazione. Di serie falso: la colonna senza disegno e' allineata a sinistra come una riga. Con
+ *   un'illustrazione la colonna e' centrata comunque, qualunque sia il valore. Cambia solo l'allineamento: il margine
+ *   sopra e sotto resta quello della colonna senza disegno (12 dp), perche' un titolo centrato senza disegno e' ancora una
+ *   riga e non una pagina vuota.
+ *
+ * Ha il suo overload, e non un parametro in coda a quello di prima, per la lambda finale: vedi [FluidEmptyState] con
+ * `illustration`. `centered` sta prima dell'illustrazione, che resta l'ultima.
+ */
+@Composable
+fun FluidEmptyState(
+  title: String,
+  detail: String? = null,
+  modifier: Modifier = Modifier,
+  centered: Boolean = false,
+  illustration: (@Composable () -> Unit)? = null,
+) {
+  FluidEmptyStateContent(title, detail, modifier, illustration, centered, actionLabel = null, onAction = null)
 }
 
 /**
@@ -2663,17 +2738,36 @@ fun FluidEmptyState(
  * Il tasto e' un [FluidButton] tinto, sotto il testo, allineato come il testo (al centro con l'illustrazione, a
  * sinistra senza), alto almeno 48 dp; a testo grande va a capo invece di tagliarsi. E' lui il controllo per
  * TalkBack, il titolo resta il titolo.
+ *
+ * [detail] e' facoltativo come nella forma senza azione (R39 · FY-76).
  */
 @Composable
 fun FluidEmptyState(
   title: String,
-  detail: String,
+  detail: String? = null,
   actionLabel: String,
   onAction: () -> Unit,
   modifier: Modifier = Modifier,
   illustration: (@Composable () -> Unit)? = null,
 ) {
-  FluidEmptyStateContent(title, detail, modifier, illustration, actionLabel, onAction)
+  FluidEmptyStateContent(title, detail, modifier, illustration, centered = false, actionLabel, onAction)
+}
+
+/**
+ * [FluidEmptyState] con l'azione e la scelta di centrare il testo anche senza illustrazione (R39 · FY-76): `centered` come
+ * nella forma senza azione, prima dell'illustrazione, che resta l'ultima.
+ */
+@Composable
+fun FluidEmptyState(
+  title: String,
+  detail: String? = null,
+  actionLabel: String,
+  onAction: () -> Unit,
+  modifier: Modifier = Modifier,
+  centered: Boolean = false,
+  illustration: (@Composable () -> Unit)? = null,
+) {
+  FluidEmptyStateContent(title, detail, modifier, illustration, centered, actionLabel, onAction)
 }
 
 /**
@@ -2683,31 +2777,34 @@ fun FluidEmptyState(
 @Composable
 internal fun FluidEmptyStateWithAction(
   title: String,
-  detail: String,
+  detail: String?,
   modifier: Modifier,
   illustration: (@Composable () -> Unit)?,
   action: (@Composable () -> Unit)?,
 ) {
-  FluidEmptyStateContent(title, detail, modifier, illustration, actionLabel = null, onAction = null, actionSlot = action)
+  FluidEmptyStateContent(title, detail, modifier, illustration, centered = false, actionLabel = null, onAction = null, actionSlot = action)
 }
 
 @Composable
 private fun FluidEmptyStateContent(
   title: String,
-  detail: String,
+  detail: String?,
   modifier: Modifier,
   illustration: (@Composable () -> Unit)?,
+  centered: Boolean,
   actionLabel: String?,
   onAction: (() -> Unit)?,
   actionSlot: (@Composable () -> Unit)? = null,
 ) {
-  val centered = illustration != null
-  val textAlign = if (centered) TextAlign.Center else TextAlign.Start
+  // Con l'illustrazione la colonna e' centrata e prende piu' aria; senza, e' centrata solo se l'app lo chiede (`centered`).
+  val illustrated = illustration != null
+  val isCentered = illustrated || centered
+  val textAlign = if (isCentered) TextAlign.Center else TextAlign.Start
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .padding(horizontal = 4.dp, vertical = if (centered) 24.dp else 12.dp),
-    horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+      .padding(horizontal = 4.dp, vertical = if (illustrated) 24.dp else 12.dp),
+    horizontalAlignment = if (isCentered) Alignment.CenterHorizontally else Alignment.Start,
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     if (illustration != null) {
@@ -2727,12 +2824,14 @@ private fun FluidEmptyStateContent(
       fontWeight = FontWeight.SemiBold,
       textAlign = textAlign,
     )
-    Text(
-      text = detail,
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = textAlign,
-    )
+    if (!detail.isNullOrBlank()) {
+      Text(
+        text = detail,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = textAlign,
+      )
+    }
     if (actionLabel != null && onAction != null) {
       FluidButton(
         text = actionLabel,

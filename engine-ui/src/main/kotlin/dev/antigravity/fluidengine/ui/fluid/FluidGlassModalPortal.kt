@@ -113,16 +113,27 @@ enum class FluidGlassModalPresentation {
  * Dalla 4.0 (F5A.3) i campi nuovi — [subtitle], [children], [keepsMenuOpen] — stanno **prima** di [onClick], come
  * `startsSection` e `selected`, cosi' la lambda in coda resta l'azione. La chiamata a sette argomenti per posizione
  * della 3.x (`FluidContextAction("X", null, false, true, false, false, {})`) passerebbe la lambda a [subtitle]: la
- * tiene viva il costruttore secondario, con quella firma esatta. Cosa cambia della data class: `copy` per nome
+ * tiene viva il costruttore secondario, con quella firma esatta. Cosa cambio' della data class: `copy` per nome
  * compila come prima (per posizione no: il settimo e' [subtitle]); `component7` e' [subtitle] e [onClick] e'
  * `component10`, quindi una destrutturazione a sette non e' piu' l'azione; `equals` e `hashCode` contano anche i
  * tre campi nuovi, e due voci uguali in tutto il resto ma con figli diversi sono diverse.
  *
  * F8.40 (M-06, Pampa Mail): [leading], il segno a inizio riga, sta anch'esso prima di [onClick]. [onClick] diventa
  * `component11` (il decimo e' [leading]); le chiamate per nome, a sette per posizione e con la lambda in coda restano.
+ *
+ * R39 · E-144 (Archive, F8.6b): [disabledReason], il **motivo** di una voce spenta, sta anch'esso prima di [onClick],
+ * e la classe non e' piu' una `data class` (come `FluidSearchSpec` in M-144): un campo in piu' avrebbe cambiato le
+ * firme JVM di `copy`, `copy$default` e dei `componentN`. Qui sono scritti a mano come li scriveva il compilatore:
+ * il `copy` a undici della R38 resta nascosto per i binari di prima, `component11` resta [onClick] (una
+ * destrutturazione a undici e' quella di sempre) e [disabledReason] e' `component12`; `equals`, `hashCode` e
+ * `toString` contano anche il campo nuovo. Il costruttore a undici della R38 resta **visibile**, con i suoi valori di
+ * serie: tiene viva la chiamata a undici per posizione con la lambda dentro le parentesi (l'undicesimo del primario
+ * ora e' [disabledReason]) e, come quello a sette, Kotlin lo sceglie quando la chiamata non passa il motivo; la voce
+ * che ne esce e' identica. Le chiamate per nome, con la lambda in coda e per posizione compilano tutte come prima;
+ * `copy` per posizione no, come gia' dalla F5A.3.
  */
 @Immutable
-data class FluidContextAction(
+class FluidContextAction(
   val label: String,
   val icon: ImageVector? = null,
   /** Deletes, revokes, removes. Drawn in the error colour, and worth at most one per menu. */
@@ -164,12 +175,21 @@ data class FluidContextAction(
    * Nelle tessere della fila in cima non si disegna. Null: niente segno, la riga di sempre.
    */
   val leading: FluidContextLeading? = null,
+  /**
+   * Perche' la voce e' spenta (R39 · E-144, Archive F8.6b), una frase breve gia' tradotta dall'app: «Serve la
+   * connessione», «Solo il proprietario puo' eliminarla». Conta solo con `enabled = false`: la voce resta spenta e
+   * attenuata, TalkBack legge «disattivato» e poi il motivo, e il tocco sulla voce o il rilascio del dito che ha
+   * aperto il menu sopra di lei **mostrano il motivo** in un fumetto accanto alla voce invece di non fare nulla.
+   * [onClick] non parte mai e il menu resta aperto: chi tocca una voce spenta sta ancora scegliendo, e il motivo
+   * parla di una voce che ha sotto gli occhi. Null (di serie): la voce spenta di sempre, muta al tocco.
+   */
+  val disabledReason: String? = null,
   val onClick: () -> Unit,
 ) {
   /**
    * La firma della 3.x, sette argomenti per posizione: la chiamata `FluidContextAction("X", null, false, true,
    * false, false, {})` e quella con tutti e sette i nomi risolvono qui (Kotlin preferisce il candidato che non usa
-   * valori di serie), e i tre campi nuovi prendono i loro.
+   * valori di serie), e i campi nuovi prendono i loro.
    */
   constructor(
     label: String,
@@ -189,8 +209,128 @@ data class FluidContextAction(
     subtitle = null,
     children = emptyList(),
     keepsMenuOpen = false,
+    leading = null,
+    disabledReason = null,
     onClick = onClick,
   )
+
+  /**
+   * La firma della R38 (F8.40), senza [disabledReason]: la chiamata a undici per posizione con la lambda dentro le
+   * parentesi risolve qui, e i binari di prima trovano il costruttore e la sua variante coi valori di serie. Non e'
+   * nascosta apposta: nascosta, quella chiamata passerebbe la lambda a [disabledReason] e non compilerebbe piu'.
+   * Senza motivo Kotlin sceglie questa (usa meno valori di serie del primario): la voce e' la stessa.
+   */
+  constructor(
+    label: String,
+    icon: ImageVector? = null,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    startsSection: Boolean = false,
+    selected: Boolean = false,
+    subtitle: String? = null,
+    children: List<FluidContextAction> = emptyList(),
+    keepsMenuOpen: Boolean = false,
+    leading: FluidContextLeading? = null,
+    onClick: () -> Unit,
+  ) : this(
+    label = label,
+    icon = icon,
+    destructive = destructive,
+    enabled = enabled,
+    startsSection = startsSection,
+    selected = selected,
+    subtitle = subtitle,
+    children = children,
+    keepsMenuOpen = keepsMenuOpen,
+    leading = leading,
+    disabledReason = null,
+    onClick = onClick,
+  )
+
+  operator fun component1(): String = label
+  operator fun component2(): ImageVector? = icon
+  operator fun component3(): Boolean = destructive
+  operator fun component4(): Boolean = enabled
+  operator fun component5(): Boolean = startsSection
+  operator fun component6(): Boolean = selected
+  operator fun component7(): String? = subtitle
+  operator fun component8(): List<FluidContextAction> = children
+  operator fun component9(): Boolean = keepsMenuOpen
+  operator fun component10(): FluidContextLeading? = leading
+  /** [onClick], come nella data class della R38: una destrutturazione a undici resta l'azione. */
+  operator fun component11(): () -> Unit = onClick
+  /** [disabledReason] (R39 · E-144), dopo [onClick] solo qui, per non spostare `component11`. */
+  operator fun component12(): String? = disabledReason
+
+  /** Una copia con i campi cambiati, come la `copy` di una data class. */
+  fun copy(
+    label: String = this.label,
+    icon: ImageVector? = this.icon,
+    destructive: Boolean = this.destructive,
+    enabled: Boolean = this.enabled,
+    startsSection: Boolean = this.startsSection,
+    selected: Boolean = this.selected,
+    subtitle: String? = this.subtitle,
+    children: List<FluidContextAction> = this.children,
+    keepsMenuOpen: Boolean = this.keepsMenuOpen,
+    leading: FluidContextLeading? = this.leading,
+    disabledReason: String? = this.disabledReason,
+    onClick: () -> Unit = this.onClick,
+  ): FluidContextAction = FluidContextAction(
+    label = label, icon = icon, destructive = destructive, enabled = enabled, startsSection = startsSection,
+    selected = selected, subtitle = subtitle, children = children, keepsMenuOpen = keepsMenuOpen, leading = leading,
+    disabledReason = disabledReason, onClick = onClick,
+  )
+
+  /** La `copy` della R38, senza [disabledReason] (che resta quello di questa voce): per i binari di prima. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    label: String = this.label,
+    icon: ImageVector? = this.icon,
+    destructive: Boolean = this.destructive,
+    enabled: Boolean = this.enabled,
+    startsSection: Boolean = this.startsSection,
+    selected: Boolean = this.selected,
+    subtitle: String? = this.subtitle,
+    children: List<FluidContextAction> = this.children,
+    keepsMenuOpen: Boolean = this.keepsMenuOpen,
+    leading: FluidContextLeading? = this.leading,
+    onClick: () -> Unit = this.onClick,
+  ): FluidContextAction = copy(
+    label = label, icon = icon, destructive = destructive, enabled = enabled, startsSection = startsSection,
+    selected = selected, subtitle = subtitle, children = children, keepsMenuOpen = keepsMenuOpen, leading = leading,
+    disabledReason = disabledReason, onClick = onClick,
+  )
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is FluidContextAction) return false
+    return label == other.label && icon == other.icon && destructive == other.destructive && enabled == other.enabled &&
+      startsSection == other.startsSection && selected == other.selected && subtitle == other.subtitle &&
+      children == other.children && keepsMenuOpen == other.keepsMenuOpen && leading == other.leading &&
+      disabledReason == other.disabledReason && onClick == other.onClick
+  }
+
+  override fun hashCode(): Int {
+    var result = label.hashCode()
+    result = 31 * result + (icon?.hashCode() ?: 0)
+    result = 31 * result + destructive.hashCode()
+    result = 31 * result + enabled.hashCode()
+    result = 31 * result + startsSection.hashCode()
+    result = 31 * result + selected.hashCode()
+    result = 31 * result + (subtitle?.hashCode() ?: 0)
+    result = 31 * result + children.hashCode()
+    result = 31 * result + keepsMenuOpen.hashCode()
+    result = 31 * result + (leading?.hashCode() ?: 0)
+    result = 31 * result + (disabledReason?.hashCode() ?: 0)
+    result = 31 * result + onClick.hashCode()
+    return result
+  }
+
+  override fun toString(): String =
+    "FluidContextAction(label=$label, icon=$icon, destructive=$destructive, enabled=$enabled, " +
+      "startsSection=$startsSection, selected=$selected, subtitle=$subtitle, children=$children, " +
+      "keepsMenuOpen=$keepsMenuOpen, leading=$leading, disabledReason=$disabledReason, onClick=$onClick)"
 }
 
 /**

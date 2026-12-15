@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -84,6 +85,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -419,22 +421,39 @@ private fun FluidMenuLayerContent(
   val shownCells = remember { arrayOfNulls<List<FluidMenuEntry>>(1) }
   val targetPanel = remember { arrayOfNulls<Rect>(1) }
 
+  // R39 · E-144: il motivo di una voce spenta, nel fumetto dell'engine (`FluidDisabledReason.kt`). L'origine dell'host nella
+  // radice la scrive l'host qui sotto: le celle della scelta sono in pixel della radice, il fumetto in quelli dell'host.
+  val reasons = rememberFluidDisabledReasonState()
+  val reasonHostOrigin = remember { arrayOf(Offset.Zero) }
+
   // Una scelta: un colpo (Tap), poi secondo la cella. L'intestazione di un sottomenu torna indietro, una voce coi figli
   // apre il sottomenu dentro lo stesso vetro, una voce che lascia il menu aperto fa la sua azione e basta; le altre
-  // chiedono il congedo e fanno l'azione, come prima. Una voce spenta, un menu in uscita o a meta' di un cambio di
-  // livello: niente.
-  val pick: (Int) -> Unit = remember(entry, haptics, levels, scope, reducedMotion) {
+  // chiedono il congedo e fanno l'azione, come prima. Un menu in uscita o a meta' di un cambio di livello: niente.
+  // Una voce spenta: niente, e se ha un motivo (R39 · E-144) lo mostra accanto a se', col colpo del rifiuto, senza
+  // chiamare `onClick` e **senza chiudere il menu**: chi tocca una voce spenta sta ancora scegliendo, il motivo parla
+  // di una voce che ha sotto gli occhi, e chiuso il menu il fumetto non avrebbe piu' niente accanto a cui stare.
+  val pick: (Int) -> Unit = remember(entry, haptics, levels, scope, reducedMotion, reasons) {
     { index ->
       val cell = shownCells[0]?.getOrNull(index)
-      if (entry.visible && cell != null && cell.enabled && !levels.swapping) {
-        haptics.play(FluidHapticEvent.Tap)
-        when {
-          cell.kind == FluidMenuCellKind.Header -> levels.change(-1, targetPanel[0], scope, reducedMotion)
-          cell.opensSubmenu -> levels.change(cell.source, targetPanel[0], scope, reducedMotion)
-          cell.action.keepsMenuOpen -> cell.action.onClick()
-          else -> {
-            entry.onDismissRequest()
-            cell.action.onClick()
+      if (entry.visible && cell != null && !levels.swapping) {
+        if (cell.enabled) {
+          reasons.dismiss()
+          haptics.play(FluidHapticEvent.Tap)
+          when {
+            cell.kind == FluidMenuCellKind.Header -> levels.change(-1, targetPanel[0], scope, reducedMotion)
+            cell.opensSubmenu -> levels.change(cell.source, targetPanel[0], scope, reducedMotion)
+            cell.action.keepsMenuOpen -> cell.action.onClick()
+            else -> {
+              entry.onDismissRequest()
+              cell.action.onClick()
+            }
+          }
+        } else if (cell.explainsDisabled) {
+          val reason = cell.action.disabledReason
+          val rect = selection.geometry?.cells?.getOrNull(index)?.takeIf { !it.isEmpty }
+          if (reason != null && rect != null) {
+            haptics.play(FluidHapticEvent.Reject)
+            reasons.show(reason, rect.translate(-reasonHostOrigin[0]))
           }
         }
       }
@@ -442,8 +461,15 @@ private fun FluidMenuLayerContent(
   }
   SideEffect {
     selection.touchSlop = touchSlop
-    selection.onTick = { haptics.play(FluidHapticEvent.Tick) }
+    // R39 · E-144: la voce spenta col motivo si sceglie (per mostrarlo) ma non si accende: niente tick passandoci sopra.
+    selection.onTick = {
+      if (shownCells[0]?.getOrNull(selection.hovered)?.explainsDisabled != true) haptics.play(FluidHapticEvent.Tick)
+    }
     selection.onPick = pick
+  }
+  // Il fumetto se ne va al primo dito che torna sul menu (il tocco dopo), come un avviso che si e' letto.
+  LaunchedEffect(selection, reasons) {
+    snapshotFlow { selection.held }.collect { if (it) reasons.dismiss() }
   }
 
   val focusRequester = remember { FocusRequester() }
@@ -541,9 +567,12 @@ private fun FluidMenuLayerContent(
     val visibleOutside = entry.visible
     val openedOutside = entry.openedAt
     FluidMenuBodyHost(parking, afterMeasure = { if (entry.visible) journey.attachAnchorPhase() }) {
+    // R39 · A11-E27: l'ancora di fuoco serve alla tastiera (il fuoco entra nel menu da qui), non a TalkBack: senza
+    // `hideFromAccessibility` era un nodo focalizzabile senza nome, muto, in cima a ogni menu. Il fuoco non cambia.
     Box(
       modifier = Modifier
         .size(1.dp)
+        .semantics { hideFromAccessibility() }
         .focusRequester(focusRequester)
         .focusable(),
     )
@@ -565,10 +594,13 @@ private fun FluidMenuLayerContent(
       modifier = Modifier.fillMaxSize().onGloballyPositioned {
         val origin = it.localToRoot(Offset.Zero)
         if (origin != hostRootOffset) hostRootOffset = origin
+        reasonHostOrigin[0] = origin
       },
       contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
       val host = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+      // R39 · E-144: il fumetto del motivo, ancorato a questo host (le celle meno [hostRootOffset]). Via col menu.
+      FluidDisabledReasonBubble(reasons, visible = (if (parking == null) entry.visible else visibleOutside) && !bodyParked)
       // Un'apertura si prepara una volta (la sequenza la distingue dalla riapertura e dalle
       // ricomposizioni); in uscita non si tocca niente: il viaggio torna dove era partito. Un'apertura nuova riparte
       // dal primo livello (F5A.3), anche se il menu di prima si era chiuso dentro un sottomenu.
@@ -718,13 +750,14 @@ private fun FluidMenuLayerContent(
           )
         }
         val g = selection.geometry
-        val enabled = shownStructure.entries.map { it.enabled }
+        // R39 · E-144: le voci spente col motivo si scelgono (il loro rilascio mostra il motivo), come nel pannello.
+        val enabled = fluidMenuPickable(shownStructure.entries, explains = true)
         // M-145a: la scelta parla in pixel della radice, come il pannello di vetro e il dito.
         val panelInRoot = fluidMenuPanelInRoot(panel, hostRootOffset)
         if (g == null || g.panel != panelInRoot || g.enabled != enabled || g.cells.size != shownStructure.size) {
           // Subito, prima del layout del pannello: il dito passato si muove gia' adesso.
           // F8.71b: un pannello che scorre tiene lo scorrimento di adesso (lo corregge il pannello alla misura).
-          selection.geometry = shownStructure.geometry(panelInRoot, g?.scrollPx ?: 0f)
+          selection.geometry = shownStructure.pickableGeometry(panelInRoot, g?.scrollPx ?: 0f, explains = true)
         }
       } else if (levels.driving) {
         // Congedo a meta' di un cambio di livello: il ritorno lo fa il viaggio, dalla sagoma del livello di arrivo.
@@ -761,6 +794,8 @@ private fun FluidMenuLayerContent(
           shape = lift?.previewShape,
           opacity = previewAlpha,
         )
+        // R39 · N-E3: quello che sporge dall'elemento (la puntina della codina) oltre la cornice della card.
+        FluidLiftedPreviewOverflow(preview = preview, bounds = previewBounds, physics = previewPhysics, opacity = previewAlpha)
       }
 
       // Expand: la sagoma E' il tasto alla partenza e al ritorno, a piena forza (il tasto vero e'
@@ -994,6 +1029,8 @@ private fun FluidMenuLayerContent(
         outgoing = outgoing,
         // In chiusura il pannello non prende il dito: un tocco sul tasto lo riapre (S4i).
         interactive = visible,
+        // R39 · E-144: le voci spente col motivo prendono il tocco, e `pick` mostra il motivo.
+        explainsDisabled = true,
         parked = bodyParked,
         // F8.71b: un menu capovolto che scorre parte dalla fine, dove sta la sua prima voce.
         scrollFromEnd = reversed,

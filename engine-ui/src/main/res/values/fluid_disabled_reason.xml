@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R39 · E-144 · TalkBack action label on the bubble that explains why a menu item (or a button) is disabled. -->
+  <string name="fluid_disabled_reason_dismiss">Dismiss</string>
+</resources>

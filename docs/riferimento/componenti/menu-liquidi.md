@@ -35,6 +35,9 @@ Il portale, l'host dei modali, l'avviso e i fogli stanno in [menu-modali.md](men
 | una voce che apre altre voci («Ordina ›») | `FluidContextAction(children = listOf(…))`: il sottomenu si apre dentro lo stesso vetro |
 | una seconda riga sotto l'etichetta («Ordina» / «Per data») | `FluidContextAction(subtitle = …)` |
 | un interruttore, o «+»/«−», che non chiude il menu | `FluidContextAction(keepsMenuOpen = true)` dentro `FluidMenuActions { … }` |
+| una voce spenta che **dice perché** («Serve la connessione») | `FluidContextAction(enabled = false, disabledReason = …)` (R39, E-144) |
+| un elemento il cui tocco apre il menu, che deve rispondere **subito** al dito | `Modifier.fluidContextMenuAnchor(menu, press = FluidContextAnchorPress.Immediate)` (R39, P-81) |
+| un elemento che non deve **gonfiarsi** sotto il dito (un fumetto con la coda) | `Modifier.fluidContextMenuAnchor(menu, press = FluidContextAnchorPress.GlowOnly)` |
 | la fila di simboli in cima («Condividi, Preferiti, Modifica») | `FluidMenuActions(elementSize = FluidMenuElementSize.Small)` (o `Medium`, con l'etichetta) |
 | le prime voci vicino al dito quando il menu si apre verso l'alto | `FluidMenuActions(order = FluidMenuOrder.Priority)` |
 | aprire il menu da una scorciatoia, senza un tasto | `FluidMorphMenuState.open(bounds, text, icon, items)` (si sceglie con un tocco) |
@@ -64,7 +67,7 @@ ripiegare sul suo click lungo).
 **Cos'è.** Una voce: etichetta, icona facoltativa, e cosa fare. È la stessa classe per tutti gli ingressi.
 
 ```kotlin
-data class FluidContextAction(
+class FluidContextAction(              // dalla R39 non più una data class: copy e componentN scritti a mano (sotto)
   val label: String,
   val icon: ImageVector? = null,
   val destructive: Boolean = false,    // colore d'errore, al più una per menu
@@ -75,11 +78,14 @@ data class FluidContextAction(
   val children: List<FluidContextAction> = emptyList(), // sottomenu, un livello
   val keepsMenuOpen: Boolean = false,  // la scelta non chiude il menu
   val leading: FluidContextLeading? = null, // segno a inizio riga: icona, pallino di colore (F8.40) o avatar (F8.71)
+  val disabledReason: String? = null,  // R39 (E-144): perché è spenta; il tocco lo mostra, TalkBack lo legge
   val onClick: () -> Unit,
 ) {
   // La firma della 3.x, sette argomenti: la chiamata per posizione resta valida.
   constructor(label: String, icon: ImageVector?, destructive: Boolean, enabled: Boolean,
     startsSection: Boolean, selected: Boolean, onClick: () -> Unit)
+  // La firma della R38, undici argomenti coi valori di serie: la chiamata a undici per posizione resta valida.
+  constructor(label: String, icon: ImageVector? = null, …, leading: FluidContextLeading? = null, onClick: () -> Unit)
 }
 ```
 
@@ -126,6 +132,25 @@ private fun demoActions(pick: (String) -> Unit): List<FluidContextAction> = list
   ```kotlin
   FluidContextAction("mario@pampa.dev", leading = FluidContextLeading.Dot(account.color)) { switchTo(account) }
   FluidContextAction(profile.name, subtitle = "Account Pampa", leading = FluidContextLeading.Avatar(profile.name, key = profile.id)) { … }
+  ```
+- **`disabledReason`** (R39, E-144, Archive F8.6b) è il **perché** di una voce spenta, una frase breve già tradotta
+  dall'app («Serve la connessione», «Solo il proprietario può eliminarla»). Conta solo con `enabled = false`:
+  - la voce resta spenta e attenuata come ogni voce spenta: niente goccia, niente tick passandoci sopra;
+  - TalkBack legge l'etichetta, il motivo (come `stateDescription`) e «disattivato»;
+  - il **tocco** sulla voce e il **rilascio** del dito che ha aperto il menu sopra di lei mostrano il motivo in un fumetto
+    dell'engine sopra la voce (sotto, se sopra non c'è posto), col colpo del rifiuto (`Reject`), e **non** chiamano mai
+    `onClick`;
+  - il menu **resta aperto**: chi tocca una voce spenta sta ancora scegliendo, e il motivo parla di una voce che ha sotto gli
+    occhi. Il fumetto se ne va da solo dopo 4 s (di più per un motivo lungo, e quanto chiedono le impostazioni di
+    accessibilità), al tocco dopo sul menu, al cambio di livello e quando il menu si chiude. Non prende né il dito né il
+    fuoco: un tocco dove sta passa al menu sotto.
+  Senza motivo (`null`, di serie) la voce spenta è quella di sempre, muta al tocco. Il fumetto lo mostra l'host dei modali
+  (menu contestuale, `Expand`, azioni della barra); nel tasto che si trasforma (`FluidMorphMenuHost`) TalkBack legge il
+  motivo ma il tocco non lo mostra ancora.
+
+  ```kotlin
+  FluidContextAction("Elimina", icon = FluidIcons.Delete, destructive = true, enabled = online,
+    disabledReason = if (online) null else stringResource(R.string.needs_connection)) { delete() }
   ```
 - **`destructive`** è un colore, non una conferma: l'azione parte alla scelta. Per una cosa che non si disfa, la voce apre un
   `FluidConfirmSheet` o un `FluidAlert`.
@@ -174,6 +199,15 @@ preferisce il candidato che non usa valori di serie). Della data class cambiano 
 compila come prima e porta i campi nuovi (per posizione il settimo è `subtitle`); la destrutturazione a sette non è più l'azione
 (`component7` è `subtitle`, `onClick` è `component10`); `equals` e `hashCode` contano i campi nuovi. Per la JVM cambia il
 costruttore con i valori di serie: un modulo già compilato va ricompilato. Lo fissa `GlassCompatSignaturesTest`.
+
+**R39 (E-144): non più una data class.** `disabledReason` sta anch'esso prima di `onClick`, e la classe tiene a mano quello che
+il compilatore scriveva (come `FluidSearchSpec` in M-144): `component1`…`component11` sono quelli della R38 (`component11` è ancora
+`onClick`, la destrutturazione a undici resta l'azione) e `disabledReason` è `component12`; `copy` ha il dodicesimo campo, e il
+`copy` a undici della R38 resta nascosto per i binari di prima; `equals`, `hashCode` e `toString` contano anche il motivo. Il
+costruttore a undici della R38 resta **visibile** coi suoi valori di serie: tiene viva la chiamata a undici per posizione con la
+lambda dentro le parentesi (sul primario l'undicesimo ora è `disabledReason`), e Kotlin lo sceglie per ogni chiamata che non passa
+il motivo (usa meno valori di serie): la voce che ne esce è identica. Per la JVM non cambia niente: tutte le firme della R38 ci
+sono. Lo fissano `R39E144ContextActionSignatureTest` (riflessione) e `R39E144ContextActionSourceTest` (le chiamate).
 
 ## La struttura: `FluidMenuActions`, `FluidMenuOrder`, `FluidMenuElementSize`
 
@@ -618,7 +652,12 @@ fun rememberFluidContextMenu(
 ): FluidContextMenuController
 
 @Composable
-fun Modifier.fluidContextMenuAnchor(controller: FluidContextMenuController): Modifier
+fun Modifier.fluidContextMenuAnchor(
+  controller: FluidContextMenuController,
+  press: FluidContextAnchorPress = FluidContextAnchorPress.Delayed, // R39 (P-81): come risponde al dito prima del menu
+): Modifier
+
+class FluidContextAnchorPress { companion object { val Delayed; val Immediate; val GlowOnly } }
 
 class FluidContextMenuController { val isOpen: Boolean; fun open(): Boolean; fun dismiss() }
 ```
@@ -686,6 +725,29 @@ Box(
 - **L'ancora registra solo mentre un dito è giù.** `fluidContextMenuAnchor` osserva il tocco nel passaggio *Initial* senza consumare
   niente, e dipinge l'elemento in un `GraphicsLayer` fra il tocco e il rilascio: a riposo una lista di ancore non costa nulla. Mentre
   il dito è giù l'elemento si gonfia del 2% e accende la luce dei controlli di vetro (con il movimento ridotto non si gonfia).
+- **Bagliore e gonfiore aspettano il dito fermo, su ogni ancora** (R39, P-81 di PampAI). Il modello è quello di iOS: un tocco
+  breve o uno scorrimento non fanno gonfiare niente, la reazione arriva quando parte la pressione lunga. Di serie
+  (`press = FluidContextAnchorPress.Delayed`) ogni ancora fa come le righe di lista (sotto): bagliore e gonfiore partono dopo
+  `FluidContextRowHighlightDelayMillis` (80 ms) di dito fermo e non partono se il dito si alza o scorre prima. Prima di
+  R39 un'ancora qualsiasi premeva al contatto: la risposta di Aria, un elemento grande, sobbalzava a ogni tocco e a ogni
+  scorrimento che partiva dal testo. Il gonfiore ha anche un **tetto in dp**: il 2%, ma il lato lungo cresce al più di 6 dp
+  (`FluidContextAnchorSwellCapDp`; fino a 300 dp vale il 2% di sempre, una risposta alta 800 dp cresce di 6 dp invece che di
+  16). Per i casi particolari:
+  - `FluidContextAnchorPress.Immediate`: bagliore e gonfiore al contatto, come prima, per un elemento il cui tocco apre il
+    menu (i tasti della barra e l'unità di `FluidUnitField` lo usano già: registrano la faccia al sollevamento);
+  - `FluidContextAnchorPress.GlowOnly`: solo il bagliore, dopo gli stessi 80 ms, e mai il gonfiore (un fumetto con la coda,
+    una cella di una griglia fitta).
+  Con il movimento ridotto nessun gonfiore, in tutti e tre. `Modifier.fluidContextMenu` usa il ritardato di serie. La firma
+  di prima, senza `press`, resta nel bytecode (nascosta).
+- **Quello che sporge resta nella card** (R39, N-E3). Un elemento che disegna un poco oltre il suo nodo (la puntina di
+  1 × 4 dp della codina della domanda di `FluidQuestion`, P-83) sollevato perdeva la sporgenza: la registrazione la tiene (un
+  `GraphicsLayer` non ritaglia ai suoi limiti), ma la card ritaglia l'immagine alla sua forma. Ora quello che sta **fuori dal
+  rettangolo** dell'elemento, fino a 6 dp (`FluidLiftedPreviewBleed`), si disegna accanto alla card con la stessa mappa
+  (`FluidLiftedPreviewOverflow`): cornice, forma e angoli della card non cambiano, e un elemento che non sporge è identico al
+  pixel. Il limite: quello che sta dentro il rettangolo ma fuori dalla forma (l'angolo arrotondato) resta tagliato, perché è
+  il ritaglio che arrotonda gli angoli di una riga; chi disegna una sporgenza su un angolo passa una `previewShape` che la
+  comprende. Il primo pixel attorno al rettangolo resta alla card (`FluidLiftedPreviewEdgePx`): disegnato due volte, il
+  bordo antialiasato faceva un filo lungo i lati, oltre gli angoli arrotondati.
 - **Aperto senza un dito sull'ancora** (4.0, F8.67, richiesta M-76 di Pampa Mail): se `open()` arriva da un altro bersaglio
   (il tocco su un elemento della barra che sta sopra il contenuto, un tasto accanto) o da TalkBack, niente è stato registrato
   durante la pressione, e l'ancora registra la sua faccia **una volta al sollevamento**. Prima la card sollevata era vuota
@@ -922,14 +984,16 @@ anche il sollevamento che chiude l'hand-off, o `clickable` lo leggerebbe come un
 ### L'aptica
 
 Un momento, un colpo: `Open` all'apertura (**uno solo, e solo se il menu si apre**: lo suona il gesto che apre, mai il layer), `Tick`
-per ogni voce **abilitata** attraversata, `Tap` alla scelta (anche quella che apre un sottomenu o lascia il menu aperto), **niente al
-congedo**. Sui tasti resta il `PressDown` al contatto: è del tasto, non del menu.
+per ogni voce **abilitata** attraversata, `Tap` alla scelta (anche quella che apre un sottomenu o lascia il menu aperto), `Reject`
+al tocco o al rilascio su una voce spenta col motivo (R39, E-144), **niente al congedo**. Sui tasti resta il `PressDown` al contatto: è del tasto, non del menu.
 
 ### Accessibilità
 
 Ogni voce è un `clickable(role = Button)` per TalkBack e tastiera (dal dito il click non scatta mai: il pannello consuma il down prima,
-e la scelta la fa la selezione, una volta sola); la voce `selected` dice «selezionato», la voce spenta lo dice, una tessera della fila
-dice la sua etichetta. Il pannello è un `isTraversalGroup` con `paneTitle` = il tuo, o `LocalFluidLabels.current.actions` («Azioni»).
+e la scelta la fa la selezione, una volta sola); la voce `selected` dice «selezionato», la voce spenta lo dice (e col
+`disabledReason` dice anche perché, R39), una tessera della fila dice la sua etichetta. L'ancora di fuoco da 1 dp in cima al menu
+(da lì la tastiera entra nelle voci) è nascosta a TalkBack (`hideFromAccessibility`, R39, A11-E27): prima era un nodo
+focalizzabile senza nome, muto, il primo del menu. Il fuoco della tastiera non cambia. Il pannello è un `isTraversalGroup` con `paneTitle` = il tuo, o `LocalFluidLabels.current.actions` («Azioni»).
 Il **back** dentro un sottomenu torna al menu di prima, al primo livello congeda (col gesto predittivo). Durante il gesto **il vetro
 segue il dito** verso la sua sorgente (`FluidMenuJourney.backPull`, `fluidMenuBackPullSlab`): la sagoma del primo tratto del congedo,
 proporzionale al gesto addolcito, col bordo lontano che cede di `FluidMenuBackPullFarEdge` (0,13) dell'altezza ma almeno di
@@ -1044,6 +1108,14 @@ Puri, in `engine-ui` (JVM):
   menu, con «Altro» della barra (il trabocco) al passo del tasto.
 - `FluidMenuSelectionTest`: il dito che decide, lo slop, l'armo che resta, la voce spenta, il rilascio che lascia aperto, l'hover che
   arriva prima della geometria, un proprietario alla volta.
+- R39: `R39P81AnchorSwellTest` (il gonfiore col tetto in dp, i tre `FluidContextAnchorPress`, la firma di prima dell'ancora),
+  `R39E144ContextActionSignatureTest` (le firme JVM della R38 di `FluidContextAction`) e `R39E144ContextActionSourceTest` (le
+  chiamate di prima e quelle col motivo, `copy`, `componentN`, `equals`). In `sample` (Robolectric): `R39P81ContextMenuAnchorTest`
+  (tocco breve e scorrimento senza gonfiore, la pressione lunga che gonfia dopo l'attesa, il tetto su un elemento alto, il moto
+  ridotto), `R39P81ContextMenuAnchorPressTest` (`Immediate`, `GlowOnly`, `Delayed` coi pixel del bagliore), `R39NE3MenuPreviewTest`
+  (un contenuto che sporge di 1 dp e 4 dp resta nella card sollevata, dal dito e da `open()`), `R39A11E27MenuAnchorTest` (l'ancora
+  di fuoco nascosta a TalkBack, col fuoco) e `R39E144MenuReasonTest` (tocco, rilascio, TalkBack, il fumetto che se ne va, il
+  pannello che scorre).
 - `FluidMenuGeometryTest`: il hit-test (padding e separatore non sono celle, i confini vanno alla riga sotto), il centro della goccia.
 - `FluidMenuRelayTest`: il consumo già nell'Initial, il click lungo che scatta durante un evento, il sollevamento consumato, il puntatore
   che sparisce = annullo.
@@ -1178,7 +1250,8 @@ proprietario fra tasto e finestra, il menu dal vero a 120 Hz, il costo della len
 | `fluid/FluidGlassMenuPanel.kt` | il pannello, le voci (righe, tessere della fila, intestazione del sottomenu), i separatori, la goccia, l'area dei gesti |
 | `glass/field/GlassContentLensShader.kt` | la lente delle voci |
 | `fluid/FluidGlassModalPortal.kt` | `FluidContextAction`, `FluidGlassModalPresentation` |
-| `fluid/FluidContextMenu.kt` | `FluidContextMenuController`, `rememberFluidContextMenu`, `fluidContextMenuAnchor`, `fluidContextMenu`; il sollevamento e la sua geometria |
+| `fluid/FluidContextMenu.kt` | `FluidContextMenuController`, `rememberFluidContextMenu`, `fluidContextMenuAnchor` e `FluidContextAnchorPress` (R39), `fluidContextMenu`; il sollevamento e la sua geometria, il gonfiore col tetto (`fluidContextAnchorScale`), la sporgenza della card (`FluidLiftedPreviewOverflow`) |
+| `fluid/FluidDisabledReason.kt` | interno (R39, E-144): il fumetto che dice perché un comando è spento (`FluidDisabledReasonState`, `FluidDisabledReasonBubble`, `fluidDisabledReason`, `fluidDisabledReasonTap`), per le voci del menu e i tasti della barra |
 | `fluid/FluidLiftedPreview.kt` | la card sollevata e l'anteprima personalizzata |
 | `fluid/FluidGlassModalScrim.kt` | lo scrim e i livelli dello sfondo del contestuale |
 | `fluid/FluidScreen.kt` | `FluidBarAction(actions, opensOn)` |

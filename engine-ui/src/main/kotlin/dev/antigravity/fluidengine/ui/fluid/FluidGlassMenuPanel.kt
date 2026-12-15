@@ -30,6 +30,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -208,9 +209,19 @@ internal class FluidMenuDropState(drag: GlassDragAnimation, count: Int) {
   }
 }
 
-/** Una goccia per pannello, che segue [FluidMenuSelection.hovered]. */
+/**
+ * Una goccia per pannello, che segue [FluidMenuSelection.hovered].
+ *
+ * R39 · E-144: [silent] dice le celle su cui la goccia non va anche se il dito ci sta sopra: le voci spente col motivo, che
+ * il dito puo' scegliere (per mostrare il motivo) ma che restano spente alla vista, come ogni voce spenta.
+ */
 @Composable
-internal fun rememberFluidMenuDropState(selection: FluidMenuSelection, count: Int): FluidMenuDropState {
+internal fun rememberFluidMenuDropState(
+  selection: FluidMenuSelection,
+  count: Int,
+  silent: (Int) -> Boolean = { false },
+): FluidMenuDropState {
+  val silentNow = rememberUpdatedState(silent)
   val scope = rememberCoroutineScope()
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val state = remember(scope, count) {
@@ -233,7 +244,7 @@ internal fun rememberFluidMenuDropState(selection: FluidMenuSelection, count: In
     val effect = this
     var engaged = false
     var fade: Job? = null
-    snapshotFlow { selection.hovered }.collect { index ->
+    snapshotFlow { selection.hovered.let { if (it >= 0 && silentNow.value(it)) -1 else it } }.collect { index ->
       if (index >= 0) {
         if (!engaged) {
           // La prima entrata: la goccia nasce SOTTO il dito, non ci scivola da un'altra voce.
@@ -291,6 +302,9 @@ internal fun rememberFluidMenuDropState(selection: FluidMenuSelection, count: In
  *   finiva sul pannello che se ne andava.
  * @param parked il menu e' parcheggiato fra due aperture (F7.30, `FluidMenuReadiness`): la goccia, che e' vetro, non si
  *   compone, e rinasce fresca all'apertura dopo. Le voci restano.
+ * @param explainsDisabled (R39 · E-144) le voci spente con un motivo ([FluidContextAction.disabledReason]) si scelgono: il
+ *   tocco e il rilascio del dito arrivano a [onPick] (o a [FluidMenuSelection.onPick]) per mostrare il motivo, senza goccia.
+ *   Lo passa l'host dei modali, che il motivo lo mostra; falso (di serie) per chi non lo mostra, come prima.
  */
 @Composable
 internal fun FluidGlassMenuPanel(
@@ -317,6 +331,7 @@ internal fun FluidGlassMenuPanel(
    * capovolto, che ha la prima voce in fondo, accanto al dito).
    */
   scrollFromEnd: Boolean = false,
+  explainsDisabled: Boolean = false,
 ) {
   val density = LocalDensity.current
   val coordinates = remember { FluidMenuCoordinates() }
@@ -324,8 +339,11 @@ internal fun FluidGlassMenuPanel(
   // stessa aritmetica, quindi le stesse celle (e la stessa goccia) di prima.
   val cells = structure ?: remember(actions, layout) { fluidMenuStructureOfLayout(actions, requireNotNull(layout)) }
   val plain = structure == null
-  val enabled = remember(cells) { cells.entries.map { it.enabled } }
-  val drop = rememberFluidMenuDropState(selection, cells.size)
+  val enabled = remember(cells, explainsDisabled) { fluidMenuPickable(cells.entries, explainsDisabled) }
+  val drop = rememberFluidMenuDropState(
+    selection, cells.size,
+    silent = { explainsDisabled && cells.entries.getOrNull(it)?.explainsDisabled == true },
+  )
   val uniform = remember(cells) { fluidMenuCellsUniform(cells) }
   // F8.71b (M-98): il pannello che scorre quando le celle sono piu' alte di lui (testo molto grande, tante voci). Prima
   // usciva dallo schermo. Il pannello e lo scorrimento con cui e' stata scritta la geometria del dito, per riscriverla.
@@ -333,7 +351,7 @@ internal fun FluidGlassMenuPanel(
   val scrolledPanel = remember { mutableStateOf<Rect?>(null) }
   val republish: () -> Unit = {
     scrolledPanel.value?.let { panel ->
-      selection.geometry = cells.geometry(panel, scroll.offsetPx.toFloat())
+      selection.geometry = cells.pickableGeometry(panel, scroll.offsetPx.toFloat(), explainsDisabled)
       // Le celle sono passate sotto un dito fermo: la voce accesa e' quella che ci sta sotto adesso.
       selection.refresh()
     }
@@ -418,7 +436,7 @@ internal fun FluidGlassMenuPanel(
         if (current == null || current.panel != panel || current.enabled != enabled || current.cells.size != cells.size ||
           current.scrollPx != wanted
         ) {
-          selection.geometry = cells.geometry(panel, offset)
+          selection.geometry = cells.pickableGeometry(panel, offset, explainsDisabled)
         }
       }
       .semantics {
@@ -590,7 +608,7 @@ internal fun FluidGlassMenuPanel(
           FluidMenuCells(
             cells, plain = plain, tileLabels = tileLabels, weight = { drop.weight(it) },
             onPick = { index -> if (selection.owner != FluidMenuOwner.HandOff) onPick(index) },
-            interactive = interactive, hidden = parked,
+            interactive = interactive, hidden = parked, explainsDisabled = explainsDisabled,
           )
         }
       }
@@ -722,6 +740,8 @@ private fun FluidMenuCells(
   interactive: Boolean = true,
   /** F7.30: il menu è parcheggiato (`FluidMenuReadiness`): le celle non dicono niente, nemmeno nell'albero non unito. */
   hidden: Boolean = false,
+  /** R39 · E-144: le voci spente col motivo prendono il tocco, per mostrarlo ([FluidGlassMenuPanel]). */
+  explainsDisabled: Boolean = false,
 ) {
   val density = LocalDensity.current
   // F8.40 (M-06): se una riga del livello ha il segno a inizio riga, la colonna c'e' per tutte (le etichette allineate).
@@ -738,6 +758,7 @@ private fun FluidMenuCells(
         modifier = Modifier.fluidMenuTileCell(cells, index),
         interactive = interactive,
         hidden = hidden,
+        explains = explainsDisabled && entry.explainsDisabled,
       )
     } else {
       FluidGlassMenuRow(
@@ -754,6 +775,7 @@ private fun FluidMenuCells(
         header = entry.kind == FluidMenuCellKind.Header,
         interactive = interactive,
         hidden = hidden,
+        explains = explainsDisabled && entry.explainsDisabled,
         leadingColumn = leadingColumn,
         // F8.71 (M-80): le righe misurate per la cella, le stesse da cui viene la sua altezza.
         labelLines = cells.labelLines.getOrElse(index) { 1 },
@@ -935,6 +957,8 @@ private fun FluidGlassMenuRow(
   header: Boolean = false,
   interactive: Boolean = true,
   hidden: Boolean = false,
+  /** R39 · E-144: la voce e' spenta col motivo e il menu lo mostra al tocco: il `clickable` resta acceso, la semantica no. */
+  explains: Boolean = false,
   /** F8.40 (M-06): la colonna del segno a inizio riga, anche vuota se una sorella ce l'ha. */
   leadingColumn: Boolean = false,
   /**
@@ -955,11 +979,16 @@ private fun FluidGlassMenuRow(
       .then(if (!interactive) Modifier else Modifier.clickable(
         interactionSource = null,
         indication = null,
-        enabled = action.enabled || header,
+        enabled = action.enabled || header || explains,
         role = Role.Button,
         onClick = onClick,
       ))
-      .semantics { if (action.selected && !header && !hidden) selected = true }
+      .semantics {
+        if (action.selected && !header && !hidden) selected = true
+        // R39 · E-144: spenta col motivo, TalkBack legge «disattivato» e il motivo (anche dove il tocco non lo mostra).
+        val reason = action.disabledReason
+        if (!action.enabled && !header && !hidden && reason != null) fluidDisabledReason(reason)
+      }
       .drawWithContent {
         // La voce sotto la goccia si fa avanti di un 5%, dal bordo d'attacco: e' la goccia che la
         // solleva. Solo in disegno — niente layer, niente ricomposizione mentre il dito scorre. Non
@@ -1077,6 +1106,8 @@ private fun FluidGlassMenuTile(
   modifier: Modifier,
   interactive: Boolean = true,
   hidden: Boolean = false,
+  /** R39 · E-144: come nella riga, la tessera spenta col motivo prende il tocco per mostrarlo. */
+  explains: Boolean = false,
 ) {
   val action = entry.action
   val base = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
@@ -1086,7 +1117,7 @@ private fun FluidGlassMenuTile(
       .then(if (!interactive) Modifier else Modifier.clickable(
         interactionSource = null,
         indication = null,
-        enabled = action.enabled,
+        enabled = action.enabled || explains,
         role = Role.Button,
         onClick = onClick,
       ))
@@ -1094,6 +1125,8 @@ private fun FluidGlassMenuTile(
         // L'etichetta che non si vede si legge lo stesso; quella che si vede la legge gia' il suo testo. Parcheggiata niente.
         if (!hidden && !labeled && action.icon != null) contentDescription = action.label
         if (!hidden && action.selected) selected = true
+        val reason = action.disabledReason
+        if (!hidden && !action.enabled && reason != null) fluidDisabledReason(reason)
       }
       .drawWithContent {
         // La tessera sotto la goccia si fa avanti dal centro, come un pulsante dell'avviso.
@@ -1256,3 +1289,28 @@ private const val FluidMenuSubtitleAlpha = 0.6f
 
 /** Il pallino di colore a inizio riga ([FluidContextLeading.Dot], F8.40): 12 dp al centro della colonna da 22. */
 internal val FluidMenuLeadingDot = 12.dp
+
+// --- R39 · E-144: le voci spente che dicono perche' ------------------------------------------------------------------
+
+/**
+ * La cella e' una voce spenta **col motivo** ([FluidContextAction.disabledReason]): il dito la puo' scegliere, per mostrare il
+ * motivo, ma resta spenta (attenuata, senza goccia, senza tick, «disattivato» per TalkBack). Un'intestazione non lo e' mai.
+ */
+internal val FluidMenuEntry.explainsDisabled: Boolean
+  get() = kind != FluidMenuCellKind.Header && !action.enabled && action.disabledReason != null
+
+/**
+ * Le celle che il dito puo' scegliere: le abilitate ([FluidMenuEntry.enabled]) e, con [explains], anche le spente col motivo.
+ * E' la lista `enabled` della geometria del dito ([pickableGeometry]); senza [explains] e' quella di sempre.
+ */
+internal fun fluidMenuPickable(entries: List<FluidMenuEntry>, explains: Boolean): List<Boolean> =
+  entries.map { it.enabled || (explains && it.explainsDisabled) }
+
+/**
+ * La geometria del dito ([FluidMenuStructure.geometry]) con le voci spente col motivo fra quelle che si scelgono, se
+ * [explains]: il loro rilascio arriva a [FluidMenuSelection.onPick], e chi sceglie mostra il motivo invece dell'azione.
+ */
+internal fun FluidMenuStructure.pickableGeometry(panel: Rect, scrollPx: Float, explains: Boolean): FluidMenuGeometry {
+  val g = geometry(panel, scrollPx)
+  return if (explains && entries.any { it.explainsDisabled }) g.copy(enabled = fluidMenuPickable(entries, true)) else g
+}

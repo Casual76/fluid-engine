@@ -7,6 +7,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -14,17 +17,21 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -37,12 +44,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidDropWarp
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsState
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassTouchHighlight
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -305,10 +316,61 @@ fun rememberFluidContextMenu(
  * from it — which is the entire reason the capture is separate from the gesture.
  *
  * Recording only runs between touch-down and touch-up, so a list of these costs nothing at rest.
+ *
+ * R39 · P-81 (PampAI): [press] dice come l'elemento risponde al dito prima che il menu si apra. Di serie
+ * ([FluidContextAnchorPress.Delayed]) il bagliore e il gonfiore partono solo se il dito resta fermo per
+ * [FluidContextRowHighlightDelayMillis] (80 ms), come sulle righe di lista: un tocco o uno scorrimento non li
+ * accendono mai. Il gonfiore e' del 2%, ma mai piu' di 6 dp sul lato lungo, e sotto il moto ridotto non c'e'.
  */
 @Composable
+fun Modifier.fluidContextMenuAnchor(
+  controller: FluidContextMenuController,
+  press: FluidContextAnchorPress = FluidContextAnchorPress.Delayed,
+): Modifier = contextMenuAnchor(controller, listRow = false, group = null, press = press)
+
+/** La firma di prima della R39 (P-81), senza `press`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
 fun Modifier.fluidContextMenuAnchor(controller: FluidContextMenuController): Modifier =
-  contextMenuAnchor(controller, listRow = false, group = null)
+  fluidContextMenuAnchor(controller, press = FluidContextAnchorPress.Delayed)
+
+/**
+ * Come l'elemento di un menu contestuale risponde al dito **prima** che il menu si apra (R39 · P-81, PampAI):
+ * il punto luce sotto il dito (il bagliore) e il gonfiore del 2% che dice «sto per sollevarmi».
+ *
+ * Una classe con i valori nel `companion` e non un `enum`, perche' un valore in piu' domani non rompa le `when`
+ * delle app.
+ */
+@Immutable
+class FluidContextAnchorPress private constructor(
+  private val name: String,
+  /** Bagliore e gonfiore aspettano che il dito resti fermo per [FluidContextRowHighlightDelayMillis]. */
+  internal val delayed: Boolean,
+  /** L'elemento si gonfia sotto il dito (il 2%, al massimo [FluidContextAnchorSwellCapDp] sul lato lungo). */
+  internal val swells: Boolean,
+) {
+  override fun toString(): String = "FluidContextAnchorPress.$name"
+
+  companion object {
+    /**
+     * Di serie: bagliore e gonfiore partono solo dopo 80 ms di dito fermo. Un tocco rapido o uno scorrimento non li
+     * accendono mai: niente lampo e niente elemento che pulsa a ogni tocco o mentre si scorre una lista.
+     */
+    val Delayed: FluidContextAnchorPress = FluidContextAnchorPress("Delayed", delayed = true, swells = true)
+
+    /**
+     * Bagliore e gonfiore partono al primo contatto, come prima della R39: per un elemento il cui tocco **apre** il
+     * menu (un tasto «Altro»), dove la risposta immediata e' il segno che il tocco e' arrivato.
+     */
+    val Immediate: FluidContextAnchorPress = FluidContextAnchorPress("Immediate", delayed = false, swells = true)
+
+    /**
+     * Solo il bagliore, dopo gli stessi 80 ms di [Delayed], e mai il gonfiore: per un elemento che non deve cambiare
+     * misura sotto il dito (un fumetto di chat con una coda, una cella di una griglia fitta).
+     */
+    val GlowOnly: FluidContextAnchorPress = FluidContextAnchorPress("GlowOnly", delayed = true, swells = false)
+  }
+}
 
 @Composable
 internal fun Modifier.contextMenuAnchor(
@@ -321,7 +383,15 @@ internal fun Modifier.contextMenuAnchor(
    * serie lo e' chi registra la faccia al sollevamento ([captureOnLift]): sono proprio i tasti (la barra, l'unita').
    */
   fromButton: Boolean = captureOnLift,
+  /**
+   * R39 · P-81: come l'elemento risponde al dito prima del menu. Di serie ritardato ([FluidContextAnchorPress.Delayed]);
+   * i tasti che aprono il menu al tocco ([captureOnLift]: la barra, l'unita') restano immediati come prima.
+   */
+  press: FluidContextAnchorPress = if (captureOnLift) FluidContextAnchorPress.Immediate else FluidContextAnchorPress.Delayed,
 ): Modifier {
+  // F8.129 per le righe di lista, R39 · P-81 per ogni ancora di serie: bagliore e gonfiore aspettano il dito fermo.
+  val delayed = listRow || press.delayed
+  val swells = press.swells
   // La riga sollevata lascia il suo posto vuoto. La pagina sottostante continua a essere campionata
   // anche dopo il rilascio del dito, fino alla riconsegna o alla rimozione dell’ancora.
   if (group != null && controller.entry.lifted) {
@@ -338,7 +408,7 @@ internal fun Modifier.contextMenuAnchor(
   // was even received — and half a second of nothing is how long it takes to decide a control
   // is broken and lift your finger off it.
   val onDark = GlassDefaults.isDarkSurface()
-  val highlight = remember(scope, reducedMotion, onDark, controller, listRow) {
+  val highlight = remember(scope, reducedMotion, onDark, controller, delayed) {
     GlassTouchHighlight(
       animationScope = scope,
       // Il bagliore è esterno alla registrazione: durante lo scambio altrimenti disegna ancora
@@ -348,12 +418,20 @@ internal fun Modifier.contextMenuAnchor(
     ).apply {
       // F8.129 (M-126 / M-138): su una riga di lista un rilascio prima dell'arrivo inverte subito
       // invece di salire fino al gonfiore pieno (1,02x) e al punto luce dopo che il dito si e' alzato.
-      if (listRow) waitsForArrival = false
+      // R39 · P-81: lo stesso per ogni ancora ritardata.
+      if (delayed) waitsForArrival = false
     }
   }
   // La scala viva per la card (F5A.4): la stessa formula del `graphicsLayer` qui sotto, letta dall'host.
-  val anchorScale = remember(highlight, reducedMotion) {
-    { if (reducedMotion) 1f else fluidContextAnchorScale(highlight.pressProgress) }
+  // R39 · P-81: il 2% ha un tetto in dp sul lato lungo, cosi' un elemento alto quanto lo schermo non cresce di 16 dp
+  // (8 per lato, oltre la colonna della chat); GlowOnly e il moto ridotto non gonfiano affatto.
+  val longSide = remember { mutableFloatStateOf(0f) }
+  val swellCapPx = with(LocalDensity.current) { FluidContextAnchorSwellCapDp.dp.toPx() }
+  val anchorScale = remember(highlight, reducedMotion, swells, swellCapPx) {
+    {
+      if (reducedMotion || !swells) 1f
+      else fluidContextAnchorScale(highlight.pressProgress, longSide.floatValue, swellCapPx)
+    }
   }
   val clipPressedRow = if (listRow) remember(anchorScale) { derivedStateOf { anchorScale() > 1f } } else null
   SideEffect {
@@ -365,12 +443,13 @@ internal fun Modifier.contextMenuAnchor(
       val rect = it.boundsInRoot()
       controller.entry.previewSize = rect
       controller.entry.origin = { rect }
+      longSide.floatValue = max(it.size.width, it.size.height).toFloat()
     }
     // Il relè del dito, prima di qualunque gesto dell'elemento (3.0): e' sul percorso che Compose ha
     // scelto al down, l'unico che vede i movimenti dopo che il menu e' comparso sopra. Mentre il menu
     // ha il dito, consuma: la lista attorno resta ferma.
     .fluidMenuPointerRelay(controller.handOff)
-    .pointerInput(controller, group, highlight, listRow) {
+    .pointerInput(controller, group, highlight, delayed) {
       try {
         coroutineScope {
           awaitPointerEventScope {
@@ -391,7 +470,7 @@ internal fun Modifier.contextMenuAnchor(
               if (!held) {
                 pendingHighlight?.cancel()
                 pendingHighlight = null
-                if (listRow && highlightStarted) {
+                if (delayed && highlightStarted) {
                   highlight.endPress()
                   highlightStarted = false
                 }
@@ -404,7 +483,7 @@ internal fun Modifier.contextMenuAnchor(
                 val origin = down
                 if (origin == null) {
                   down = change.position
-                  if (listRow) {
+                  if (delayed) {
                     pendingHighlight?.cancel()
                     highlightStarted = false
                     pendingHighlight = launch {
@@ -418,7 +497,7 @@ internal fun Modifier.contextMenuAnchor(
                   } else {
                     group?.press(controller)
                   }
-                } else if (listRow && highlightStarted && !taken) {
+                } else if (delayed && highlightStarted && !taken) {
                   highlight.movePress(change.position)
                 }
                 // Alla prima passata consumata dallo scroll la lista riprende la catena ordinaria.
@@ -428,7 +507,7 @@ internal fun Modifier.contextMenuAnchor(
                 val takenAway = changes.size > 1 || final.any { it.isConsumed && it.pressed && it.previousPressed }
                 val movedForHighlight = origin != null && !fluidRowFingerStill(origin, change.position, viewConfiguration.touchSlop)
                 val movedPastSlop = origin != null && (change.position - origin).getDistance() > viewConfiguration.touchSlop
-                if (listRow && (takenAway || movedForHighlight)) {
+                if (delayed && (takenAway || movedForHighlight)) {
                   pendingHighlight?.cancel()
                   pendingHighlight = null
                 }
@@ -438,7 +517,7 @@ internal fun Modifier.contextMenuAnchor(
                 // La luce e la scala del dito si spengono qui, per ogni ancora: dentro `FluidListGroup`, dentro
                 // `fluidGroupedItems` e da sola. Mai a menu aperto: li' il dito e' del menu, che consuma, e la
                 // card parte dalla scala di adesso.
-                if ((takenAway || (listRow && movedPastSlop)) && !taken && !controller.entry.lifted) {
+                if ((takenAway || (delayed && movedPastSlop)) && !taken && !controller.entry.lifted) {
                   taken = true
                   pendingHighlight?.cancel()
                   pendingHighlight = null
@@ -472,7 +551,7 @@ internal fun Modifier.contextMenuAnchor(
     // still: record the glow too and the lifted pane arrives with a bright smear frozen onto it,
     // sitting wherever the finger happened to be on the frame the press was recognised.
     .then(highlight.modifier)
-    .then(if (listRow) Modifier else highlight.gestureModifier)
+    .then(if (delayed) Modifier else highlight.gestureModifier)
     .then(if (listRow) Modifier.drawListPreview(controller) else Modifier.recordContextPreview(controller, captureOnLift))
 }
 
@@ -597,6 +676,71 @@ fun Modifier.fluidContextMenu(
     }
 }
 
+/**
+ * R39 · N-E3: quanto del contenuto che **sporge** dall'elemento la card sollevata tiene, oltre la sua cornice. La punta della
+ * codina della domanda (P-83) sporge di 1 dp a lato e 4 dp sotto; 6 dp bastano con margine, e un'ombra lunga
+ * dell'elemento resta comunque fuori.
+ */
+internal val FluidLiftedPreviewBleed = 6.dp
+
+/**
+ * R39 · N-E3: la parte della registrazione dell'elemento che sta **fuori** dalla sua cornice, disegnata accanto alla card
+ * sollevata ([FluidLiftedPreview]) con la stessa mappa (traslazione, scala, opacita') e senza ritaglio.
+ *
+ * La registrazione ([recordContextPreview]) non taglia niente: un `GraphicsLayer` non ritaglia ai suoi limiti, e quello
+ * che un figlio disegna oltre il nodo (la puntina di 1 × 4 dp della codina di `FluidQuestion`) c'e'. Lo taglia la card,
+ * che ritaglia l'immagine alla sua forma per arrotondare gli angoli di una riga rettangolare. Questo pezzo disegna solo
+ * quello che sta fuori dal rettangolo dell'elemento (e dentro [FluidLiftedPreviewBleed]): la cornice, la forma e gli
+ * angoli della card restano quelli di prima, e un elemento che non sporge non cambia di un pixel.
+ *
+ * Il limite, scritto: quello che sta **dentro** il rettangolo ma fuori dalla forma (l'angolo arrotondato) resta tagliato
+ * dalla forma, perche' e' proprio il ritaglio che arrotonda gli angoli di una riga. Chi disegna una sporgenza su un angolo
+ * passa una `previewShape` che la comprende.
+ *
+ * Il primo pixel attorno al rettangolo resta alla card ([FluidLiftedPreviewEdgePx]): il bordo dell'elemento cade a
+ * meta' di un pixel quando la card e' in scala, e disegnato anche qui (antialiasato due volte) faceva un filo sottile
+ * lungo i lati, che usciva oltre gli angoli arrotondati della card. Una sporgenza di 1 dp perde quel pixel, non di piu'.
+ */
+@Composable
+internal fun FluidLiftedPreviewOverflow(
+  preview: GraphicsLayer?,
+  bounds: Rect?,
+  physics: FluidPhysicsState,
+  opacity: () -> Float = { 1f },
+) {
+  if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) return
+  if (preview == null) return
+  val density = LocalDensity.current
+  val bleedPx = with(density) { FluidLiftedPreviewBleed.toPx() }
+  Box(
+    modifier = Modifier
+      .absoluteOffset { IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()) }
+      .size(with(density) { bounds.width.toDp() }, with(density) { bounds.height.toDp() })
+      .graphicsLayer {
+        // La stessa mappa dell'immagine della card: sporgenza e card restano un oggetto solo in ogni fotogramma.
+        val map = fluidLiftContentMap(bounds, physics.contentBoundsNow())
+        translationX = map.translation.x
+        translationY = map.translation.y
+        scaleX = map.scale
+        scaleY = map.scale
+        alpha = opacity().coerceIn(0f, 1f)
+      }
+      .drawBehind {
+        if (preview.isReleased) return@drawBehind
+        // Il rettangolo dell'elemento: il piu' grande fra questo riquadro (arrotondato ai dp) e la registrazione.
+        val w = max(size.width, preview.size.width.toFloat())
+        val h = max(size.height, preview.size.height.toFloat())
+        val edge = FluidLiftedPreviewEdgePx
+        clipRect(-bleedPx, -bleedPx, w + bleedPx, h + bleedPx) {
+          clipRect(-edge, -edge, w + edge, h + edge, ClipOp.Difference) { drawLayer(preview) }
+        }
+      },
+  )
+}
+
+/** R39 · N-E3: il pixel attorno al rettangolo dell'elemento che [FluidLiftedPreviewOverflow] lascia alla card. */
+internal const val FluidLiftedPreviewEdgePx = 1f
+
 // ---------------------------------------------------------------------------------------------
 // La geometria del sollevamento (F5A.4): funzioni pure, provate da `FluidContextLiftTest`.
 // ---------------------------------------------------------------------------------------------
@@ -607,6 +751,22 @@ internal const val FluidContextAnchorSwell = 0.02f
 /** La scala dell'elemento tenuto premuto, alla corsa [pressProgress] della pressione (0..1). */
 internal fun fluidContextAnchorScale(pressProgress: Float): Float =
   1f + FluidContextAnchorSwell * pressProgress.coerceIn(0f, 1f)
+
+/**
+ * R39 · P-81: il gonfiore massimo, in dp, che il lato lungo dell'elemento guadagna sotto il dito. Fino a 300 dp il 2%
+ * ci sta (6 dp su 300); oltre, la scala scende perche' la crescita resti questa. Una risposta alta 800 dp cresceva di 16 dp,
+ * 8 per lato: il sobbalzo che PampAI vedeva a ogni tocco.
+ */
+internal const val FluidContextAnchorSwellCapDp = 6f
+
+/**
+ * La scala dell'elemento tenuto premuto con il tetto in dp (R39 · P-81): il 2% di [FluidContextAnchorSwell], ma la
+ * crescita del lato lungo [longSidePx] non supera [capPx]. Con un lato non ancora misurato (0) resta il 2%.
+ */
+internal fun fluidContextAnchorScale(pressProgress: Float, longSidePx: Float, capPx: Float): Float {
+  val swell = if (longSidePx <= 0f) FluidContextAnchorSwell else minOf(FluidContextAnchorSwell, capPx / longSidePx)
+  return 1f + swell * pressProgress.coerceIn(0f, 1f)
+}
 
 /** How much the lifted row grows. Any more and it stops being the row and becomes a card. */
 internal const val FluidLiftedPreviewScale = 1.03f

@@ -19,7 +19,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun open(): Boolean` — Raises the menu. Returns false when there is nothing to show, so the caller can fall through.
   - `fun dismiss()`
 - `@Composable fun rememberFluidContextMenu(actions: () -> List<FluidContextAction>, tint: Color? = null, previewShape: Shape? = null, preview: (@Composable () -> Unit)? = null): FluidContextMenuController` — The state behind a context menu, so a component that owns its own gestures can raise one.
-- `@Composable fun Modifier.fluidContextMenuAnchor(controller: FluidContextMenuController): Modifier` — Marks the element a [FluidContextMenuController] belongs to.
+- `@Composable fun Modifier.fluidContextMenuAnchor(controller: FluidContextMenuController, press: FluidContextAnchorPress = FluidContextAnchorPress.Delayed): Modifier` — Marks the element a [FluidContextMenuController] belongs to.
+- `@Composable fun Modifier.fluidContextMenuAnchor(controller: FluidContextMenuController): Modifier` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — La firma di prima della R39 (P-81), senza `press`: mantenuta per la compatibilita' binaria.
+- `class FluidContextAnchorPress private constructor(private val name: String, internal val delayed: Boolean, internal val swells: Boolean)` — Come l'elemento di un menu contestuale risponde al dito **prima** che il menu si apra (R39 · P-81, PampAI): il punto luce sotto il dito (il bagliore) e il gonfiore del 2% che dice «sto per sollevarmi».
+  - `companion object`
+    - `val Delayed: FluidContextAnchorPress` — Di serie: bagliore e gonfiore partono solo dopo 80 ms di dito fermo. Un tocco rapido o uno scorrimento non li accendono mai: niente lampo e niente elemento che pulsa a ogni tocco o mentre si scorre una lista.
+    - `val Immediate: FluidContextAnchorPress` — Bagliore e gonfiore partono al primo contatto, come prima della R39: per un elemento il cui tocco **apre** il menu (un tasto «Altro»), dove la risposta immediata e' il segno che il tocco e' arrivato.
+    - `val GlowOnly: FluidContextAnchorPress` — Solo il bagliore, dopo gli stessi 80 ms di [Delayed], e mai il gonfiore: per un elemento che non deve cambiare misura sotto il dito (un fumetto di chat con una coda, una cella di una griglia fitta).
 - `@Composable fun Modifier.fluidContextMenu(actions: () -> List<FluidContextAction>, enabled: Boolean = true, previewShape: Shape? = null, preview: (@Composable () -> Unit)? = null): Modifier` — Long-press this element to raise a menu of actions anchored to it.
 
 ## `engine-ui/ui/fluid/FluidDateTimeSheet.kt`
@@ -71,7 +77,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `enum class FluidPresentationMode` — Un compito modale oscura e blocca la pagina. Un compito parallelo lascia la pagina attiva.
 - `enum class FluidOutsideTouch` — F8.101 · Che cosa fa un gesto che comincia **fuori** dal pannello di un compito parallelo ([FluidPresentationMode.Parallel]: un popover con una sorgente, la card della pillola, la conferma sopra il comando).
 - `enum class FluidGlassModalPresentation` — How a modal arranges itself once it has finished arriving.
-- `data class FluidContextAction(val label: String, val icon: ImageVector? = null, val destructive: Boolean = false, val enabled: Boolean = true, val startsSection: Boolean = false, val selected: Boolean = false, val subtitle: String? = null, val children: List<FluidContextAction> = emptyList(), val keepsMenuOpen: Boolean = false, val leading: FluidContextLeading? = null, val onClick: () -> Unit)` — One action in a context menu.
+- `class FluidContextAction(val label: String, val icon: ImageVector? = null, val destructive: Boolean = false, val enabled: Boolean = true, val startsSection: Boolean = false, val selected: Boolean = false, val subtitle: String? = null, val children: List<FluidContextAction> = emptyList(), val keepsMenuOpen: Boolean = false, val leading: FluidContextLeading? = null, val disabledReason: String? = null, val onClick: () -> Unit)` — One action in a context menu.
+  - `operator fun component1(): String`
+  - `operator fun component2(): ImageVector?`
+  - `operator fun component3(): Boolean`
+  - `operator fun component4(): Boolean`
+  - `operator fun component5(): Boolean`
+  - `operator fun component6(): Boolean`
+  - `operator fun component7(): String?`
+  - `operator fun component8(): List<FluidContextAction>`
+  - `operator fun component9(): Boolean`
+  - `operator fun component10(): FluidContextLeading?`
+  - `operator fun component11(): () -> Unit` — [onClick], come nella data class della R38: una destrutturazione a undici resta l'azione.
+  - `operator fun component12(): String?` — [disabledReason] (R39 · E-144), dopo [onClick] solo qui, per non spostare `component11`.
+  - `fun copy(label: String = this.label, icon: ImageVector? = this.icon, destructive: Boolean = this.destructive, enabled: Boolean = this.enabled, startsSection: Boolean = this.startsSection, selected: Boolean = this.selected, subtitle: String? = this.subtitle, children: List<FluidContextAction> = this.children, keepsMenuOpen: Boolean = this.keepsMenuOpen, leading: FluidContextLeading? = this.leading, disabledReason: String? = this.disabledReason, onClick: () -> Unit = this.onClick): FluidContextAction` — Una copia con i campi cambiati, come la `copy` di una data class.
+  - `fun copy(label: String = this.label, icon: ImageVector? = this.icon, destructive: Boolean = this.destructive, enabled: Boolean = this.enabled, startsSection: Boolean = this.startsSection, selected: Boolean = this.selected, subtitle: String? = this.subtitle, children: List<FluidContextAction> = this.children, keepsMenuOpen: Boolean = this.keepsMenuOpen, leading: FluidContextLeading? = this.leading, onClick: () -> Unit = this.onClick): FluidContextAction` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — La `copy` della R38, senza [disabledReason] (che resta quello di questa voce): per i binari di prima.
 - `sealed interface FluidContextLeading` — Il segno a inizio riga di una voce di menu ([FluidContextAction.leading], 4.0, F8.40): sta nella colonna da 22 dp delle icone delle voci, a 16 dp dal bordo e a 12 dall'etichetta. In una voce spenta si attenua con lei.
   - `data class Icon(val icon: ImageVector, val tint: Color = Color.Unspecified) : FluidContextLeading` — Un'icona. Di serie ha l'inchiostro della voce (il rosso di una voce distruttiva); [tint] la colora, per un'icona che porta un colore suo (la cartella di un colore scelto).
   - `data class Dot(val color: Color) : FluidContextLeading` — Un pallino pieno da 12 dp del colore dato: il colore e' un dato (l'account, l'etichetta, il calendario), non un tono dell'engine. Non dice niente a TalkBack: il nome lo dice gia' l'etichetta, e il colore da solo non basta mai.

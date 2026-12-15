@@ -686,6 +686,12 @@ Il perché, una cosa per volta:
   dalle voci, su un separatore o su una voce spenta, lascia il menu aperto e si sceglie con un tocco.
   Una volta superato lo slop il dito è «armato» e resta tale anche se torna dov'era: ha deciso di
   scegliere. Un rilascio veloce, lontano dall'ultimo movimento, conta come mosso.
+- **una voce spenta col motivo lo dice, e non chiude niente** (R39, E-144). `FluidContextAction(enabled =
+  false, disabledReason = …)`: il tocco e il rilascio sopra di lei mostrano il motivo in un fumetto
+  dell'engine (`FluidDisabledReason.kt`), col colpo `Reject`, e non chiamano mai `onClick`; il menu resta
+  aperto, perché chi tocca una voce spenta sta ancora scegliendo. La voce resta spenta alla vista e per
+  TalkBack (niente goccia, niente tick; «disattivato» e il motivo). Un tasto spento col motivo (la barra,
+  R39-D) usa lo stesso fumetto: un'app non se ne fa uno suo con un `Toast`.
 - **il relè sta in testa all'ancora e consuma nell'Initial.** I tasti tengono il dito ma leggono nel
   Main, dopo l'Initial dei genitori: senza un consumo già nell'Initial il tasto nascosto continuava a seguire il
   dito sul menu e a suonare la sua grana sotto i tick delle voci. Il relè legge tutto *ignorando il

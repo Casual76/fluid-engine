@@ -124,6 +124,8 @@ UI_FLUID_FILES = {
         "FluidGlassSheet",
         "FluidMenu", "FluidMenuJourney", "FluidMenuBirth", "FluidMenuLayer", "FluidSteadyFrameClock",
         "FluidGlassMenuPanel", "FluidGlassMenuButton", "FluidSheet", "FluidSheetScaffold",
+        # il «motivo» di una voce o di un tasto spento (R39 · E-144), condiviso fra menu e barra
+        "FluidDisabledReason",
         "FluidPromptAlert", "FluidNotification", "FluidNotificationPlacement", "FluidNotificationSource", "FluidSourceJourney", "FluidUndoCountdown", "FluidDrawer", "FluidDateTimeSheet",
         "FluidDateTimeMath",
         # le pagine dentro un foglio (F8.10)

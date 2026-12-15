@@ -761,17 +761,34 @@ fa** ogni opera (`FluidLicense.role`) e non solo chi l'ha scritta: per una pagin
 
 Tre pagine intere (`FluidScreen`) per le notifiche vere di Android, che leggono un `FluidNotifyCenter` (lo dà
 `engine-notify`: `FluidNotify.get(context).center`; il tipo sta in `engine-foundation`, quindi engine-ui non dipende da
-engine-notify). Righe di impostazioni, niente vetro. Rileggono lo stato alla ripresa (al ritorno dalle impostazioni di
+engine-notify). Righe di impostazioni, **di serie senza vetro** (R39 · M-163: `ambient` e `glass` in coda lo accendono). Rileggono lo stato alla ripresa (al ritorno dalle impostazioni di
 Android); il segno a destra delle righe cambia **sfocato** quando lo cambia l'app (`FluidGlassContentTransition`), il
 numero in attesa scorre (`FluidNumericText`); con «Riduci movimento» cambia di colpo.
 
 | pagina | cosa c'è | come iOS |
 |---|---|---|
-| `FluidNotificationSettingsPage(center, onBack, onOpenUpcoming, onOpenHealth)` | «Attiva le notifiche» col permesso dal tasto (`rememberFluidPermission`), i canali con parole comuni e la loro consegna (Subito, Nel riepilogo, Sempre subito, spento in Android: la riga porta alla pagina del canale), il **riepilogo programmato spento di serie** (due orari, i canali che ci vanno), i Live Update di Android 16, Non disturbare, i rimandi | le impostazioni delle notifiche di un'app, «Consegna» e Riepilogo programmato |
+| `FluidNotificationSettingsPage(center, onBack, onOpenUpcoming, onOpenHealth)` | «Attiva le notifiche» col permesso dal tasto (`rememberFluidPermission`), i canali con parole comuni e la loro consegna (Subito, Nel riepilogo, Sempre subito, spento in Android: la riga porta alla pagina del canale; **i canali di un gruppo stanno sotto l'intestazione col nome del gruppo**, R39 · M-163), il **riepilogo programmato spento di serie** (due orari, i canali che ci vanno), i Live Update di Android 16, Non disturbare, i rimandi | le impostazioni delle notifiche di un'app, «Consegna» e Riepilogo programmato |
 | `FluidUpcomingRemindersPage(center, onBack)` | «Cosa succederà»: i promemoria in programma (oggi alle 20:00 · al minuto o entro 10 minuti · Ogni giorno), «Togli» nel menu della riga e come azione di TalkBack; sotto, quelli arrivati col ritardo vero e il perché | — |
 | `FluidNotificationHealthPage(center, onBack)` | «Le notifiche non arrivano?»: i controlli, prima ciò che non va (notifiche spente, app sospesa da One UI, un canale spento, allarmi esatti, Non disturbare, Live Update), ogni riga porta nel punto giusto; il segno sta nella piastrella a sinistra, a destra solo «A posto» (R4: niente seconda spunta) | — |
 
 Le parole: `FluidNotifyPageLabels` (`english()`). I tag dei test: `FluidNotifyPageTags`.
+
+**R39 · M-163 (`ENG-F6-02`, Pampa Mail).**
+- **I gruppi di canali.** Un canale con `group` (`FluidNotifyChannelInfo.group`, il nome: in `engine-notify` quello di
+  `FluidNotifyChannelGroup`) sta sotto un'intestazione col nome del gruppo. Con due account che hanno ognuno i suoi «Messaggi»
+  e «Agenda» la pagina ha due intestazioni, e i canali omonimi non sembrano più doppioni. I canali **senza** gruppo vengono
+  per primi, sotto «Cosa arriva» come prima; poi un gruppo alla volta, nell'ordine in cui compaiono. Senza gruppi la pagina è
+  identica a quella di prima. Col riepilogo acceso la lista «Nel riepilogo» fa lo stesso: «Nel riepilogo · Mario»,
+  «Nel riepilogo · Giulia» (nessuna parola nuova: la parola è quella di sempre e il nome del gruppo).
+- **In coda a tutte e due le pagine** (`FluidNotificationSettingsPage`, `FluidNotificationHealthPage`): `ambient:
+  FluidAmbient? = null` e `glass: Boolean = false` (i gruppi e i messaggi della pagina diventano di vetro sul fondale: serve
+  `ambient`, senza fondale `glass` non fa niente, come per ogni `FluidListGroup`); `footer: (LazyListScope.() -> Unit)? =
+  null` (le righe che l'app mette **in fondo alla lista**, dentro lo scorrimento: la versione, un link; `item { … }`);
+  `contentMaxWidth: Dp = FluidScreenDefaults.ContentMaxWidth` (la larghezza di lettura su un tablet: è quella di
+  `FluidScreen`, 760 dp, che le pagine avevano già; ora la si può cambiare). Le firme di prima restano come
+  `@Deprecated(HIDDEN)`. Di serie niente cambia su un telefono.
+- `FluidNotifyConfig(usesLiveUpdates = false)` (in `engine-notify`, vedi [../moduli/notify.md](../moduli/notify.md)):
+  la riga «Live Update» e il controllo «live» della salute non compaiono.
 
 ## Il Laboratorio: FluidLab, FluidLabPage, FluidLabRow (F8.24)
 

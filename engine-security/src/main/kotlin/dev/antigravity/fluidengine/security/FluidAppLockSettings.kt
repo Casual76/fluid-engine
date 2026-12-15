@@ -36,6 +36,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.icons.Fingerprint
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Key
+import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidCodeFieldState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -71,12 +72,15 @@ object FluidAppLockSettingsTags {
  * né codice. Accendere il blocco e scegliere il primo PIN non chiedono niente. Un salvataggio che la cassaforte rifiuta
  * lo dice ([FluidSecurityLabels.settingSaveFailed]), e la scelta del PIN resta aperta.
  *
- * Il selettore del tempo è un [FluidPickerRow]: serve un `FluidGlassModalHost` alla radice, come per ogni portale.
+ * Il selettore del tempo è un [FluidPickerRow]: serve un `FluidGlassModalHost` alla radice, come per ogni portale. Ha
+ * l'icona dell'orologio come le righe vicine hanno la loro (R39 · M-162).
  *
  * @param timeouts le scelte di «Blocca»; di serie [FluidAppLockDefaults.Timeouts].
  * @param pinLength le cifre di un PIN nuovo.
  * @param authenticator il dialogo che conferma chi sei prima di spegnere il blocco o di cambiare il PIN; di serie quello
  *   di sistema dell'attività. Null: solo il PIN di adesso (e niente se non c'è un PIN). Dalla 4.0 (R2).
+ * @param glass il gruppo di vetro dentro una pagina con il fondale (`FluidScreen(ambient = …)`), come `FluidListGroup`; di
+ *   serie `false`, l'opaco di sempre. Senza un fondale non fa niente. Dalla 4.0 (R39 · M-162).
  */
 @Composable
 fun FluidAppLockSettingsGroup(
@@ -87,6 +91,7 @@ fun FluidAppLockSettingsGroup(
   pinLength: Int = FluidAppLockDefaults.PinLength,
   labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
   authenticator: FluidLockAuthenticator? = rememberFluidSystemAuthenticator(labels)?.asLockAuthenticator(),
+  glass: Boolean = false,
 ) {
   val settings by lock.settings.collectAsState()
   val context = LocalContext.current
@@ -131,7 +136,7 @@ fun FluidAppLockSettingsGroup(
     }
   }
 
-  FluidListGroup(modifier) {
+  FluidListGroup(modifier, glass = glass) {
     FluidToggleRow(
       title = labels.settingTitle,
       subtitle = if (canEnable || settings.enabled) labels.settingSubtitle.format(appName) else labels.settingUnavailable,
@@ -149,6 +154,7 @@ fun FluidAppLockSettingsGroup(
         options = (timeouts + settings.timeout).distinct().sorted().map { FluidPickerOption(it, labels.timeout(it)) },
         onSelected = { chosen -> save { lock.setTimeout(chosen) } },
         modifier = Modifier.testTag(FluidAppLockSettingsTags.Timeout),
+        leading = { FluidIcon(FluidIcons.Schedule, contentDescription = null) },
       )
     }
     FluidListDivider()
@@ -239,6 +245,19 @@ fun FluidAppLockSettingsGroup(
     }
   }
 }
+
+/** La firma di prima della R39 · M-162, senza `glass`: mantenuta per la compatibilità binaria. Il gruppo è opaco, come sempre. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAppLockSettingsGroup(
+  lock: FluidAppLock,
+  modifier: Modifier = Modifier,
+  appName: String = rememberAppName(),
+  timeouts: List<Duration> = FluidAppLockDefaults.Timeouts,
+  pinLength: Int = FluidAppLockDefaults.PinLength,
+  labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
+  authenticator: FluidLockAuthenticator? = rememberFluidSystemAuthenticator(labels)?.asLockAuthenticator(),
+) = FluidAppLockSettingsGroup(lock, modifier, appName, timeouts, pinLength, labels, authenticator, glass = false)
 
 /** Sceglie un PIN in due passi (scrivilo, scrivilo di nuovo), o lo toglie. [error]: la frase di un tentativo rifiutato. */
 @Composable

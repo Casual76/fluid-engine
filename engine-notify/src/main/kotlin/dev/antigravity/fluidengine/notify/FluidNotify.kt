@@ -105,6 +105,10 @@ class FluidNotifyResult private constructor(val name: String) {
  *   freddo. [onEvent] continua a girare in modo sincrono sul thread principale.
  * @param onBeforeOpenSettings R38 · M-161 · hook facoltativo invocato da `FluidNotifyCenter.open(fix)` subito prima di
  *   aprire le impostazioni di sistema (`startActivity`), così un'app con `FluidAppLock` può chiamare `allowLeaving()`.
+ * @param usesLiveUpdates R39 · M-163 · falso per un'app che non pubblica mai Live Update: su Android 16+ la pagina delle
+ *   impostazioni non mostra la riga «Live Update» e «Le notifiche non arrivano?» non ha il controllo «live» (il centro dice
+ *   che non ci sono). Di serie `true`, come prima: la riga e il controllo compaiono su Android 16+. Non cambia ciò che
+ *   `FluidLiveUpdates` pubblica.
  */
 class FluidNotifyConfig(
   val channels: List<FluidNotifyChannel> = emptyList(),
@@ -116,7 +120,24 @@ class FluidNotifyConfig(
   val liveOnly: Boolean = false,
   val onEventAsync: (suspend (FluidNotifyEvent) -> Unit)? = null,
   val onBeforeOpenSettings: (() -> Unit)? = null,
+  val usesLiveUpdates: Boolean = true,
 ) {
+  @Deprecated("Compatibilità binaria R38 M-161", level = DeprecationLevel.HIDDEN)
+  constructor(
+    channels: List<FluidNotifyChannel> = emptyList(),
+    smallIcon: Int = 0,
+    color: Int? = null,
+    labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current),
+    onEvent: (FluidNotifyEvent) -> Unit = {},
+    launchActivity: Class<out Activity>? = null,
+    liveOnly: Boolean = false,
+    onEventAsync: (suspend (FluidNotifyEvent) -> Unit)? = null,
+    onBeforeOpenSettings: (() -> Unit)? = null,
+  ) : this(
+    channels, smallIcon, color, labels, onEvent, launchActivity, liveOnly, onEventAsync, onBeforeOpenSettings,
+    usesLiveUpdates = true,
+  )
+
   @Deprecated("Compatibilità binaria R37", level = DeprecationLevel.HIDDEN)
   constructor(
     channels: List<FluidNotifyChannel> = emptyList(),
@@ -325,6 +346,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
           liveOnly = previous.liveOnly,
           onEventAsync = previous.onEventAsync,
           onBeforeOpenSettings = previous.onBeforeOpenSettings,
+          usesLiveUpdates = previous.usesLiveUpdates,
         )
       }
       store.update { memory ->

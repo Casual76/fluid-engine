@@ -125,6 +125,12 @@ telefono o al PIN dell'app (R2: prima restava chiusa). Senza riserva resta `Fail
 - **Il blocco schermo si rilegge al ritorno**: messo nelle impostazioni del telefono, l'interruttore si accende senza
   ricreare la schermata.
 
+**R39 · M-162 (`ENG-F6-01`, Pampa Mail).** `FluidAppLockSettingsGroup` prende in coda `glass: Boolean = false`, che passa a
+`FluidListGroup`: dentro una pagina con il fondale (`FluidScreen(ambient = …)`) il gruppo diventa di vetro come gli altri
+della pagina; di serie resta opaco. La riga «Blocca» ha ora l'icona dell'orologio (`FluidIcons.Schedule`), come
+«Richiedi l'impronta» (l'impronta) e «PIN dell'app» (la chiave): il suo titolo parte dalla stessa riga di testo. La firma di
+prima (7 parametri) resta come `@Deprecated(HIDDEN)`.
+
 Con R4, togliere il PIN dopo la conferma spegne anche il blocco dell'app quando manca un codice schermo.
 La schermata avvisa prima dell'azione. Con un codice schermo disponibile, il blocco resta attivo e usa
 l'autenticazione di sistema.

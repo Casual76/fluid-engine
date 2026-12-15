@@ -158,7 +158,15 @@ chiamare `finish()`, mantenendo `onEvent` sincrono invariato.
 **Hook prima delle impostazioni di sistema (R38 · M-161).** `FluidNotifyConfig(..., onBeforeOpenSettings = { … })` viene
 invocato da `FluidNotifyCenter.open(fix)` una sola volta subito prima del ciclo `startActivity(...)` (es. per chiamare
 `appLock.allowLeaving()`), preservando l'intera catena di fallback degli intent anche su Android 11+ senza `<queries>`.
-I costruttori JVM precedenti di `FluidNotifyConfig` (6 e 7 parametri) restano nel bytecode come `@Deprecated(HIDDEN)`.
+I costruttori JVM precedenti di `FluidNotifyConfig` (6, 7 e 9 parametri) restano nel bytecode come `@Deprecated(HIDDEN)`.
+
+**L'app che non usa i Live Update (R39 · M-163).** Su Android 16+ la pagina delle impostazioni mostrava sempre la riga «Live
+Update» e «Le notifiche non arrivano?» il controllo «live», anche per un'app che non li pubblica mai.
+`FluidNotifyConfig(..., usesLiveUpdates = false)` (in coda, di serie `true`: l'aspetto di oggi) li toglie tutti e due: il
+centro dice che i Live Update non ci sono (`center.settings.value.live.supported == false`), e le pagine di engine-ui non
+disegnano né la riga né il controllo. Non cambia niente per chi li pubblica: `FluidLiveUpdates` funziona come prima.
+Le pagine hanno in più i gruppi di canali, `ambient`/`glass`, `footer` e `contentMaxWidth`
+([../componenti/impostazioni.md](../componenti/impostazioni.md)).
 
 **L'indirizzo** (`open`) si apre nell'app se una sua attività lo apre. Toccando il corpo, un `http`/`https` che
 l'app non apre va al browser. Un tasto che apre l'app usa l'attività di avvio quando l'indirizzo è esterno.
@@ -398,5 +406,9 @@ privato dell'app senza scadenza.
   Robolectric): canale solo Live `liveOnly`, passaggio `2 → 1 → 0` del riassunto senza cascade-delete, `goAsync()` con
   attesa di `onEventAsync`, timeout di sicurezza `8 s` ed eccezioni, hook `onBeforeOpenSettings` prima di `startActivity`
   e compatibilità binaria dei costruttori precedenti di `FluidNotifyConfig`.
+- **R39** (`R39M163NotifyConfigTest`, Robolectric con Android 14): `usesLiveUpdates` di serie `true`, il flag che resta dopo
+  `removeChannelGroup` e i costruttori di prima nel bytecode (6, 7 e 9 parametri). `R39M163NotifyLiveUpdatesAndroid16Test`
+  (Android 16, come `FluidNotifyAndroid16Test`: gira solo dove c'è un JDK 21, `-Pnotify.testJdk=<cartella del JDK 21>`): di
+  serie la riga e il controllo «live» ci sono, con `false` né l'una né l'altro.
 - **F8.112** (`FluidNotifyConversationTest`, Robolectric): due omonimi con identificatori diversi, la stessa
   conversazione dopo la ricreazione del modulo, i canali di un gruppo rimossi e l'immagine nella `Person`.

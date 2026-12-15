@@ -21,7 +21,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
 | [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 50 |
 | [Vetro](vetro.md) | 36 | 288 |
-| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 127 |
+| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 129 |
 | [Tema, forma, tipo](tema.md) | 12 | 168 |
 | [Icone (FluidIcons)](icone.md) | 5 | 232 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
@@ -38,7 +38,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-wear-sync](wear-sync.md) | 8 | 92 |
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |
-| [engine-security](security.md) | 7 | 82 |
+| [engine-security](security.md) | 7 | 83 |
 | [engine-viewer](viewer.md) | 65 | 523 |
 | [engine-sync](sync.md) | 13 | 179 |
 | [engine-revisions](revisions.md) | 2 | 18 |

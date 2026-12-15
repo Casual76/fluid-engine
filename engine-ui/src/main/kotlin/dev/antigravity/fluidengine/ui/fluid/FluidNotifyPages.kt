@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -30,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
+import dev.antigravity.fluidengine.foundation.notify.FluidNotifyChannelInfo
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCheck
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyFix
 import dev.antigravity.fluidengine.foundation.notify.FluidReminderDelivery
@@ -59,7 +61,8 @@ import java.util.Locale
 // dell'app, «Cosa succederà» e «Le notifiche non arrivano?». Leggono un [FluidNotifyCenter] (lo dà engine-notify,
 // `FluidNotify.get(context).center`), quindi engine-ui non dipende da engine-notify. Il riferimento Apple sono le
 // impostazioni delle notifiche di un'app in iOS (Consegna «Immediata» o «Riepilogo programmato», gli stili) e la pagina
-// del Riepilogo programmato: righe di impostazioni, niente vetro (sono pagine, non elementi che galleggiano).
+// del Riepilogo programmato: righe di impostazioni, di serie niente vetro (sono pagine, non elementi che galleggiano); con un
+// fondale (`ambient`) e `glass` i gruppi diventano di vetro come nelle altre pagine dell'engine (R39 · M-163).
 //
 // Ciò che cambia da solo (lo stato riletto al ritorno dalle impostazioni, un promemoria che arriva mentre la pagina è
 // aperta) cambia sfocato, come vuole la regola di F8 («ciò che muove l'app si sfoca»): il segno a destra delle righe
@@ -213,9 +216,34 @@ private fun rememberSettingsOpener(center: FluidNotifyCenter): SettingsOpener {
 }
 
 /** Il messaggio del tocco che non ha aperto le impostazioni, in cima alla pagina. */
-private fun LazyListScope.openFailedItem(opener: SettingsOpener, labels: FluidNotifyPageLabels) {
+private fun LazyListScope.openFailedItem(opener: SettingsOpener, labels: FluidNotifyPageLabels, glass: Boolean) {
   if (opener.failed) {
-    item(key = "open-failed") { FluidInlineMessage(message = labels.openFailed, tone = FluidTone.Warning) }
+    item(key = "open-failed") { FluidInlineMessage(message = labels.openFailed, tone = FluidTone.Warning, glass = glass) }
+  }
+}
+
+/**
+ * R39 · M-163 · Una sezione dell'elenco dei canali: le righe di un gruppo sotto l'intestazione col suo nome ([group]), o i
+ * canali che non ne hanno ([group] nullo, sotto «Cosa arriva» come prima).
+ */
+internal class FluidNotifyChannelSection(val group: String?, val channels: List<FluidNotifyChannelInfo>) {
+  /** La chiave dell'elemento della lista: quella di prima per i canali senza gruppo. */
+  val key: String get() = if (group == null) "channels" else "channels:$group"
+}
+
+/**
+ * R39 · M-163 · I canali raccolti per gruppo (`FluidNotifyChannelInfo.group`): prima quelli senza gruppo (un nome vuoto vale
+ * come nessun gruppo), poi un gruppo alla volta nell'ordine in cui compare, ognuno coi suoi canali nell'ordine dell'app. Due
+ * account con canali omonimi hanno così due sezioni, e senza gruppi la sezione è una sola, come prima. Pura.
+ */
+internal fun fluidNotifyChannelSections(channels: List<FluidNotifyChannelInfo>): List<FluidNotifyChannelSection> {
+  if (channels.isEmpty()) return emptyList()
+  val loose = channels.filter { it.group.isNullOrBlank() }
+  // `groupBy` tiene l'ordine di prima comparsa.
+  val grouped = channels.filter { !it.group.isNullOrBlank() }.groupBy { it.group!! }
+  return buildList {
+    if (loose.isNotEmpty()) add(FluidNotifyChannelSection(null, loose))
+    grouped.forEach { (name, list) -> add(FluidNotifyChannelSection(name, list)) }
   }
 }
 
@@ -251,6 +279,17 @@ private fun StatusMark(ok: Boolean, text: String, icon: Boolean = true) {
  *
  * I canali non si accendono e spengono qui: lo decide Android, e la riga porta nella pagina del canale. Qui si sceglie
  * solo se un canale arriva subito o nel riepilogo, come la «Consegna» di iOS.
+ *
+ * I canali con un gruppo (`FluidNotifyChannelInfo.group`) stanno sotto un'intestazione col nome del gruppo: con due account
+ * che hanno ognuno i suoi canali, i due «Messaggi» non sembrano doppioni (R39 · M-163). Senza gruppi la pagina è quella di
+ * sempre.
+ *
+ * @param ambient il fondale della pagina (di serie nessuno, la pagina piatta di sempre), come [FluidScreen].
+ * @param glass i gruppi e i messaggi della pagina di vetro sul fondale; di serie `false`. Serve [ambient]: senza fondale non
+ *   fa niente.
+ * @param footer le righe che l'app mette in fondo alla lista, dentro lo scorrimento (`item { … }`): la versione, un link.
+ * @param contentMaxWidth la larghezza di lettura su un tablet: oltre questa misura la colonna resta centrata e il margine
+ *   cresce; di serie quella di [FluidScreen] ([FluidScreenDefaults.ContentMaxWidth]).
  */
 @Composable
 fun FluidNotificationSettingsPage(
@@ -260,6 +299,10 @@ fun FluidNotificationSettingsPage(
   onOpenUpcoming: (() -> Unit)? = null,
   onOpenHealth: (() -> Unit)? = null,
   labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
+  ambient: FluidAmbient? = null,
+  glass: Boolean = false,
+  footer: (LazyListScope.() -> Unit)? = null,
+  contentMaxWidth: Dp = FluidScreenDefaults.ContentMaxWidth,
 ) {
   RefreshOnResume(center)
   val settings by center.settings.collectAsStateWithLifecycle()
@@ -274,12 +317,18 @@ fun FluidNotificationSettingsPage(
       .map { minutes -> FluidPickerOption(minutes, fluidNotifyDigestTime(minutes, locale)) }
   }
   val opener = rememberSettingsOpener(center)
-  FluidScreen(title = labels.settingsTitle, onBack = onBack, modifier = modifier.testTag(FluidNotifyPageTags.Settings)) {
-    openFailedItem(opener, labels)
+  FluidScreen(
+    title = labels.settingsTitle,
+    onBack = onBack,
+    modifier = modifier.testTag(FluidNotifyPageTags.Settings),
+    contentMaxWidth = contentMaxWidth,
+    ambient = ambient,
+  ) {
+    openFailedItem(opener, labels, glass)
     if (!settings.notificationsAllowed) {
       item(key = "off") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          FluidInlineMessage(message = labels.offDetail, title = labels.off, tone = FluidTone.Warning)
+          FluidInlineMessage(message = labels.offDetail, title = labels.off, tone = FluidTone.Warning, glass = glass)
           FluidButton(
             text = labels.turnOn,
             onClick = { permission.request { center.refresh() } },
@@ -289,12 +338,13 @@ fun FluidNotificationSettingsPage(
         }
       }
     }
-    if (settings.channels.isNotEmpty()) {
-      item(key = "channels") {
+    // R39 · M-163: i canali di un gruppo stanno sotto il nome del gruppo; senza gruppi una sezione sola, come prima.
+    fluidNotifyChannelSections(settings.channels).forEach { section ->
+      item(key = section.key) {
         Column {
-          FluidSectionHeader(labels.channelsHeader)
-          FluidListGroup {
-            settings.channels.forEachIndexed { index, channel ->
+          FluidSectionHeader(section.group ?: labels.channelsHeader)
+          FluidListGroup(glass = glass) {
+            section.channels.forEachIndexed { index, channel ->
               if (index > 0) FluidListDivider()
               val delivery = when {
                 !channel.enabled -> labels.channelOffMark
@@ -321,7 +371,7 @@ fun FluidNotificationSettingsPage(
     item(key = "digest") {
       Column {
         FluidSectionHeader(labels.digestHeader)
-        FluidListGroup {
+        FluidListGroup(glass = glass) {
           FluidToggleRow(
             title = labels.digestToggle,
             subtitle = if (settings.digest.enabled) labels.digestDetail else labels.digestOffDetail,
@@ -368,10 +418,12 @@ fun FluidNotificationSettingsPage(
         }
         if (settings.digest.enabled) {
           val digestible = settings.channels.filter { !it.urgent }
-          if (digestible.isNotEmpty()) {
-            FluidSectionHeader(labels.digestChannels)
-            FluidListGroup {
-              digestible.forEachIndexed { index, channel ->
+          // R39 · M-163: coi gruppi, ogni lista dice di quale gruppo è («Nel riepilogo · Mario»): due «Messaggi» di due
+          // account non si confondono. Senza gruppi una lista sola, come prima.
+          fluidNotifyChannelSections(digestible).forEach { section ->
+            FluidSectionHeader(if (section.group == null) labels.digestChannels else "${labels.digestChannels} · ${section.group}")
+            FluidListGroup(glass = glass) {
+              section.channels.forEachIndexed { index, channel ->
                 if (index > 0) FluidListDivider()
                 FluidToggleRow(
                   title = channel.name,
@@ -390,7 +442,7 @@ fun FluidNotificationSettingsPage(
       item(key = "live") {
         Column {
           FluidSectionHeader(labels.liveHeader)
-          FluidListGroup {
+          FluidListGroup(glass = glass) {
             FluidListRow(
               title = labels.liveRow,
               subtitle = if (settings.live.allowed) labels.liveOn else labels.liveOff,
@@ -409,6 +461,7 @@ fun FluidNotificationSettingsPage(
           message = labels.focusOn, tone = FluidTone.Info,
           leading = { FluidIcon(FluidIcons.Bedtime, contentDescription = null) },
           onClick = { opener.open(FluidNotifyFix.Focus) },
+          glass = glass,
         )
       }
     }
@@ -416,7 +469,7 @@ fun FluidNotificationSettingsPage(
       item(key = "more") {
         Column {
           FluidSectionHeader(labels.moreHeader)
-          FluidListGroup {
+          FluidListGroup(glass = glass) {
             onOpenUpcoming?.let {
               FluidListRow(title = labels.upcomingRow, subtitle = labels.upcomingRowDetail, onClick = it)
             }
@@ -428,8 +481,24 @@ fun FluidNotificationSettingsPage(
         }
       }
     }
+    footer?.invoke(this)
   }
 }
+
+/** La firma di prima della R39 · M-163, senza `ambient`, `glass`, `footer` e `contentMaxWidth`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidNotificationSettingsPage(
+  center: FluidNotifyCenter,
+  onBack: (() -> Unit)?,
+  modifier: Modifier = Modifier,
+  onOpenUpcoming: (() -> Unit)? = null,
+  onOpenHealth: (() -> Unit)? = null,
+  labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
+) = FluidNotificationSettingsPage(
+  center, onBack, modifier, onOpenUpcoming, onOpenHealth, labels,
+  ambient = null, glass = false, footer = null, contentMaxWidth = FluidScreenDefaults.ContentMaxWidth,
+)
 
 /** «oggi alle 20:00», «domani alle 8:00», «3 dic alle 9:00». Con il formatore di Java (quello di Android sul telefono). */
 internal fun fluidNotifyWhen(millis: Long, nowMillis: Long, zone: ZoneId, locale: Locale, labels: FluidNotifyPageLabels): String {
@@ -568,6 +637,10 @@ private fun ReminderRow(
  * sistemare: le notifiche spente, l'app messa a dormire da One UI («App in sospensione») o da Android, un canale spento,
  * il permesso degli allarmi esatti, Non disturbare, i Live Update. Ogni riga porta nel punto giusto delle impostazioni;
  * quella delle notifiche spente, da Android 13, chiede il permesso dal tasto.
+ *
+ * Come le impostazioni (R39 · M-163): [ambient] e [glass] (i controlli di vetro sul fondale, di serie la pagina piatta di
+ * sempre), [footer] (le righe che l'app mette in fondo alla lista, dentro lo scorrimento) e [contentMaxWidth] (la
+ * larghezza di lettura su un tablet, di serie quella di [FluidScreen]).
  */
 @Composable
 fun FluidNotificationHealthPage(
@@ -575,6 +648,10 @@ fun FluidNotificationHealthPage(
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
   labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
+  ambient: FluidAmbient? = null,
+  glass: Boolean = false,
+  footer: (LazyListScope.() -> Unit)? = null,
+  contentMaxWidth: Dp = FluidScreenDefaults.ContentMaxWidth,
 ) {
   RefreshOnResume(center)
   val health by center.health.collectAsStateWithLifecycle()
@@ -582,13 +659,19 @@ fun FluidNotificationHealthPage(
     center.refresh()
   }
   val opener = rememberSettingsOpener(center)
-  FluidScreen(title = labels.healthTitle, onBack = onBack, modifier = modifier.testTag(FluidNotifyPageTags.Health)) {
-    openFailedItem(opener, labels)
+  FluidScreen(
+    title = labels.healthTitle,
+    onBack = onBack,
+    modifier = modifier.testTag(FluidNotifyPageTags.Health),
+    contentMaxWidth = contentMaxWidth,
+    ambient = ambient,
+  ) {
+    openFailedItem(opener, labels, glass)
     item(key = "intro") { FluidSectionFootnote(labels.healthIntro, modifier = Modifier.padding(bottom = 4.dp)) }
     item(key = "checks") {
       Column {
         FluidSectionHeader(if (health.allGood) labels.allGood else labels.toFix)
-        FluidListGroup {
+        FluidListGroup(glass = glass) {
           health.checks.forEachIndexed { index, check ->
             if (index > 0) FluidListDivider()
             HealthRow(check, labels, onFix = {
@@ -601,8 +684,22 @@ fun FluidNotificationHealthPage(
         }
       }
     }
+    footer?.invoke(this)
   }
 }
+
+/** La firma di prima della R39 · M-163, senza `ambient`, `glass`, `footer` e `contentMaxWidth`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidNotificationHealthPage(
+  center: FluidNotifyCenter,
+  onBack: (() -> Unit)?,
+  modifier: Modifier = Modifier,
+  labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
+) = FluidNotificationHealthPage(
+  center, onBack, modifier, labels,
+  ambient = null, glass = false, footer = null, contentMaxWidth = FluidScreenDefaults.ContentMaxWidth,
+)
 
 @Composable
 private fun HealthRow(check: FluidNotifyCheck, labels: FluidNotifyPageLabels, onFix: () -> Unit, modifier: Modifier) {

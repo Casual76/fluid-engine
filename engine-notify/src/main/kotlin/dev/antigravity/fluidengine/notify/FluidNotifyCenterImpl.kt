@@ -232,6 +232,9 @@ internal class FluidNotifyCenterImpl(private val notify: FluidNotify) : FluidNot
   }
 
   private fun liveState(): FluidNotifyLiveState = when {
+    // R39 · M-163: un'app che non pubblica Live Update non li fa comparire (né la riga delle impostazioni né il controllo
+    // «live» della salute, che guardano tutti e due `supported`).
+    !notify.config.usesLiveUpdates -> FluidNotifyLiveState.NotSupported
     notify.sdk < 36 -> FluidNotifyLiveState.NotSupported
     notify.liveUpdates.canPromote() -> FluidNotifyLiveState.Allowed
     else -> FluidNotifyLiveState.Off

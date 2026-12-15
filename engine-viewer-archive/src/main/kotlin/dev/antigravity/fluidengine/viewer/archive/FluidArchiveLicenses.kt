@@ -23,9 +23,11 @@ val FluidArchiveLicensesItalian: List<FluidLicense> = buildList {
     "https://github.com/Mbed-TLS/mbedtls", "Supporto crittografico di libarchive."))
   if (SevenZipAes.available) {
     add(FluidLicense("Apache Commons Compress, IO, Codec e Lang", "Apache Software Foundation", "Apache-2.0",
-      "https://commons.apache.org/", "Ripiego per i 7z cifrati e relative dipendenze."))
+      "https://commons.apache.org/", "Ripiego per i 7z cifrati e relative dipendenze.",
+      maven = "org.apache.commons:commons-compress, commons-io:commons-io, commons-codec:commons-codec, org.apache.commons:commons-lang3"))
     add(FluidLicense("XZ for Java", "Tukaani Project", "0BSD",
-      "https://tukaani.org/xz/java.html", "Decodifica LZMA nei 7z cifrati."))
+      "https://tukaani.org/xz/java.html", "Decodifica LZMA nei 7z cifrati.",
+      maven = "org.tukaani:xz"))
   }
 }
 

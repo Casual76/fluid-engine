@@ -201,7 +201,8 @@ private fun Location.ageMillis(): Long =
  */
 val FluidMapLicenses: List<FluidLicense> = listOf(
   FluidLicense("MapLibre Native", "MapLibre contributors", "BSD-2-Clause",
-    "https://github.com/maplibre/maplibre-native", "Il motore che disegna la mappa"),
+    "https://github.com/maplibre/maplibre-native", "Il motore che disegna la mappa",
+    maven = "org.maplibre.gl:android-sdk-opengl"),
   FluidLicense("OpenStreetMap", "© contributori di OpenStreetMap", "ODbL-1.0",
     "https://www.openstreetmap.org/copyright", "I dati della mappa"),
   FluidLicense("OpenFreeMap", "Hyperknot Software Kft.", "Servizio gratuito (termini d'uso)",

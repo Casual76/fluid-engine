@@ -148,5 +148,6 @@ val FluidPlaybackLicenses: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/androidx/media",
     role = "La riproduzione fuori dall'app: la sessione, la notifica, la schermata di blocco, il lettore.",
+    maven = "androidx.media3:media3-session, androidx.media3:media3-exoplayer",
   ),
 )

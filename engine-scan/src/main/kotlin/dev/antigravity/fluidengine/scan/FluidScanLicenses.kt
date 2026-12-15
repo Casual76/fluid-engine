@@ -16,5 +16,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidLicense
  */
 val FluidScanLicenses: List<FluidLicense> = listOf(
   FluidLicense("AndroidX CameraX", "Android Open Source Project", "Apache-2.0",
-    "https://developer.android.com/jetpack/androidx/releases/camera", "La fotocamera dello scanner di documenti"),
+    "https://developer.android.com/jetpack/androidx/releases/camera", "La fotocamera dello scanner di documenti",
+    maven = "androidx.camera:camera-core, androidx.camera:camera-camera2, androidx.camera:camera-lifecycle, androidx.camera:camera-view"),
 )

@@ -13,6 +13,7 @@ val FluidSemanticSearchLicenses: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google-ai-edge/LiteRT-LM",
     role = "Il motore che fa girare sul telefono il modello del significato della ricerca.",
+    maven = "com.google.ai.edge.litertlm:litertlm-android",
   ),
   FluidLicense(
     name = "EmbeddingGemma 2",

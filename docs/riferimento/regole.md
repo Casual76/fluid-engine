@@ -1477,3 +1477,26 @@ e i blocchi `withContext(Dispatchers.IO)` o `launch(Dispatchers.…)` che assegn
 stato. **Se la violi.** Una prova che cade solo sotto carico con una `ConcurrentModificationException` da
 `StateListIterator`, un pannello con le righe a metà, un numero che torna indietro per un fotogramma, un salvataggio
 che perde l'ultima modifica.
+
+## Aprire un collegamento: una strada sola, che non lancia (4.0, R39 · E-152)
+
+`UriHandler.openUri` lancia quando nessuna app apre l'indirizzo (un `git@github.com:….git`, un telefono senza browser, un'app
+disattivata): Compose 1.11 trasforma l'`ActivityNotFoundException` in un `IllegalArgumentException`, e se nessuno lo prende
+l'app si chiude. Il motore apre i link in più punti (la lista delle licenze e «Sorgenti», il Markdown, la privacy di ARCore, il
+visore dati), e ognuno aveva, o non aveva, la sua protezione.
+
+1. **Un componente che apre un link passa da `rememberFluidSafeUriOpener(onOpenFailed)`**, mai da `LocalUriHandler.current.openUri`
+   nudo. Non lancia (la parte pura è `FluidSafeUri.open(handler, uri)`, che prende le `RuntimeException` e mai un `Error`) e, se
+   non riesce, dice **«Nessuna app apre questo collegamento»**: la card dell'engine se la pagina ha l'host degli avvisi, se no
+   un `Toast`. Dentro una finestra a parte (un avviso `Dialog`, un foglio) la card starebbe dietro il velo:
+   `useNotificationHost = false`, e l'avviso è un `Toast`.
+2. **Chi vuole dirlo a modo suo passa `onOpenFailed`** (nei componenti che l'hanno: `fluidLicensesSection`,
+   `FluidLicenseGroup`, `FluidLicenseDetails`): riceve l'indirizzo e l'engine tace. Un `runCatching` che inghiotte l'errore
+   senza dire niente lascia la persona con un tocco che non fa nulla.
+3. **Il link del Markdown senza `onLinkClick` passa dallo stesso aiuto**, con l'aspetto di sempre; con `onLinkClick` il tocco è
+   dell'app.
+
+**Come si verifica.** `R39E152SafeUriTest` (la parte pura) e `R39E152SafeUriUiTest` / `R39E152OnOpenFailedUiTest` (la riga, «Sorgenti»,
+la sezione, il Markdown, con un gestore che rifiuta tutto). Per cercare i punti: `grep -rn "openUri" --include=*.kt engine-*/src/main`.
+**Se la violi.** L'app si chiude al tocco di un link su un telefono senza l'app giusta; o il tocco non fa niente e nessuno sa
+perché.

@@ -38,9 +38,11 @@ import kotlin.math.ceil
 /** Licenze da aggiungere alla lista di [dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection]. */
 val FluidGraphicsViewerLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("AndroidSVG", "Paul LeBeau", "Apache-2.0", "https://github.com/BigBadaboom/androidsvg",
-    "Anteprima vettoriale SVG e SVGZ"),
+    "Anteprima vettoriale SVG e SVGZ",
+    maven = "com.caverock:androidsvg-aar"),
   FluidLicense("AndroidX ExifInterface", "Android Open Source Project", "Apache-2.0",
-    "https://developer.android.com/jetpack/androidx/releases/exifinterface", "Dati della fotocamera nelle foto RAW"),
+    "https://developer.android.com/jetpack/androidx/releases/exifinterface", "Dati della fotocamera nelle foto RAW",
+    maven = "androidx.exifinterface:exifinterface"),
 )
 
 /** F8.52 · Le stesse licenze di [FluidGraphicsViewerLicensesItalian] in inglese, per i crediti di un'app in inglese. */

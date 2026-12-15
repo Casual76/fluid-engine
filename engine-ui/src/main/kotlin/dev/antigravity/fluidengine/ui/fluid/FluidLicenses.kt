@@ -10,7 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +36,12 @@ import java.util.Locale
  * R37 · E-114: [sourceUrl] is where the **source code** is, for a work whose licence asks that it be offered (GPL-3.0,
  * GPL-2.0-only): the list shows it as a «Sorgenti» link ([FluidLabels.licensesSources]) beside the row's own link, [url].
  * Null (the default): no link, the row is as it always was.
+ *
+ * R39 · E-153: [maven] is the **Maven coordinates** (`group:name`) of the library, for a work an app gets from a Maven
+ * repository. It is data, not text on the row: an app that builds its own «Libraries» list from a `licensee` report uses it
+ * to leave out what the engine already lists, so ARCore, CameraX, Filament, XZ and the others do not appear twice
+ * ([mavenCoordinates] splits it). Null (the default): not a Maven library (a model, a font, native code copied into the
+ * module, a service) or not known.
  */
 @Immutable
 data class FluidLicense(
@@ -48,22 +53,47 @@ data class FluidLicense(
   val role: String,
   /** R37 · E-114 · Where the source code of this work is, or null. Shown as the «Sorgenti» link. */
   val sourceUrl: String? = null,
+  /**
+   * R39 · E-153 · The Maven coordinates, `group:name` (for example `com.google.zxing:core`), or null. A work that is
+   * several artifacts of one project lists them all, separated by a comma: `androidx.camera:camera-core,
+   * androidx.camera:camera-view`. Not shown on the row.
+   */
+  val maven: String? = null,
 ) {
-  // R37 · E-114: `sourceUrl` e' l'ultimo campo, quindi i `componentN` di prima restano dove erano. Il costruttore a cinque
-  // campi e `copy` della R36 restano sul JVM per i binari gia' compilati; nascosti al sorgente con
-  // `DeprecationLevel.HIDDEN`, che vede solo il costruttore e la `copy` con `sourceUrl`.
-  @Deprecated("La firma della R36, per i binari gia' compilati: usa il costruttore con sourceUrl", level = DeprecationLevel.HIDDEN)
-  constructor(name: String, author: String, licence: String, url: String, role: String) :
-    this(name, author, licence, url, role, null)
+  /** R39 · E-153 · [maven] as a list of `group:name`, each one trimmed; empty when [maven] is null or blank. */
+  val mavenCoordinates: List<String>
+    get() = maven?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
-  @Deprecated("La firma della R36, per i binari gia' compilati: usa copy con sourceUrl", level = DeprecationLevel.HIDDEN)
+  // R37 · E-114 / R39 · E-153: ogni campo nuovo e' l'ultimo, quindi i `componentN` di prima restano dove erano. I costruttori
+  // e le `copy` delle versioni precedenti (a cinque campi della R36, a sei con `sourceUrl` della R37) restano sul JVM per i
+  // binari gia' compilati, ciascuno col suo ponte dei valori di serie; nascosti al sorgente con `DeprecationLevel.HIDDEN`,
+  // che vede solo il costruttore e la `copy` con `maven`.
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa il costruttore con maven", level = DeprecationLevel.HIDDEN)
+  constructor(name: String, author: String, licence: String, url: String, role: String) :
+    this(name, author, licence, url, role, null, null)
+
+  @Deprecated("La firma della R37, per i binari gia' compilati: usa il costruttore con maven", level = DeprecationLevel.HIDDEN)
+  constructor(name: String, author: String, licence: String, url: String, role: String, sourceUrl: String? = null) :
+    this(name, author, licence, url, role, sourceUrl, null)
+
+  @Deprecated("La firma della R36, per i binari gia' compilati: usa copy con maven", level = DeprecationLevel.HIDDEN)
   fun copy(
     name: String = this.name,
     author: String = this.author,
     licence: String = this.licence,
     url: String = this.url,
     role: String = this.role,
-  ): FluidLicense = FluidLicense(name, author, licence, url, role, sourceUrl)
+  ): FluidLicense = FluidLicense(name, author, licence, url, role, sourceUrl, maven)
+
+  @Deprecated("La firma della R37, per i binari gia' compilati: usa copy con maven", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    name: String = this.name,
+    author: String = this.author,
+    licence: String = this.licence,
+    url: String = this.url,
+    role: String = this.role,
+    sourceUrl: String? = this.sourceUrl,
+  ): FluidLicense = FluidLicense(name, author, licence, url, role, sourceUrl, maven)
 }
 
 /**
@@ -163,6 +193,10 @@ val FluidEngineLicenses: List<FluidLicense> = listOf(
  *   `<key>-footnote`). Di serie `fluid-licences`, cioe' le chiavi di sempre. **Due sezioni nella stessa `LazyColumn`**
  *   (le licenze dell'engine e quelle dei programmi dell'app, o due gruppi di programmi) vogliono due chiavi diverse:
  *   con la stessa Compose lancia «Key … was already used».
+ * @param onOpenFailed R39 · E-152 · cosa fare quando un link (la riga della licenza, «Sorgenti») non si apre perché nessuna
+ *   app lo apre. Di serie null: lo dice l'engine, «Nessuna app apre questo collegamento» (la card di vetro se la pagina ha
+ *   l'host degli avvisi, se no un `Toast`). Con una funzione, riceve l'indirizzo e decide l'app: l'engine non mostra niente.
+ *   In ogni caso il tocco non chiude l'app.
  */
 fun LazyListScope.fluidLicensesSection(
   title: String = LicenseTextFromResources,
@@ -170,13 +204,14 @@ fun LazyListScope.fluidLicensesSection(
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
   key: String = FluidLicensesDefaultKey,
+  onOpenFailed: ((String) -> Unit)? = null,
 ) {
   val keys = fluidLicensesItemKeys(key)
   item(key = keys[0]) {
     FluidSectionHeader(title = if (title === LicenseTextFromResources) LocalFluidLabels.current.licensesTitle else title)
   }
   item(key = keys[1]) {
-    FluidLicenseGroup(licences = licences, glass = glass)
+    FluidLicenseGroup(licences = licences, glass = glass, onOpenFailed = onOpenFailed)
   }
   if (footnote != null) {
     item(key = keys[2]) {
@@ -185,15 +220,26 @@ fun LazyListScope.fluidLicensesSection(
   }
 }
 
-// La firma della R36, per i binari gia' compilati (con il suo ponte dei valori di serie): senza `key`, quindi con le
-// chiavi di sempre. Nascosta al sorgente: chi compila vede solo quella con `key`.
-@Deprecated("La firma della R36, per i binari gia' compilati: usa quella con key", level = DeprecationLevel.HIDDEN)
+// La firma della R37 (con `key`, senza `onOpenFailed`), per i binari gia' compilati e il suo ponte dei valori di serie.
+// Nascosta al sorgente: chi compila vede solo quella con `onOpenFailed`.
+@Deprecated("La firma della R37, per i binari gia' compilati: usa quella con onOpenFailed", level = DeprecationLevel.HIDDEN)
 fun LazyListScope.fluidLicensesSection(
   title: String = LicenseTextFromResources,
   footnote: String? = LicenseTextFromResources,
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
-) = fluidLicensesSection(title, footnote, licences, glass, FluidLicensesDefaultKey)
+  key: String = FluidLicensesDefaultKey,
+) = fluidLicensesSection(title, footnote, licences, glass, key, null)
+
+// La firma della R36, per i binari gia' compilati (con il suo ponte dei valori di serie): senza `key`, quindi con le
+// chiavi di sempre. Nascosta al sorgente: chi compila vede solo quella con `onOpenFailed`.
+@Deprecated("La firma della R36, per i binari gia' compilati: usa quella con key e onOpenFailed", level = DeprecationLevel.HIDDEN)
+fun LazyListScope.fluidLicensesSection(
+  title: String = LicenseTextFromResources,
+  footnote: String? = LicenseTextFromResources,
+  licences: List<FluidLicense> = FluidEngineLicenses,
+  glass: Boolean = false,
+) = fluidLicensesSection(title, footnote, licences, glass, FluidLicensesDefaultKey, null)
 
 /** R37 · E-114 · Il prefisso di serie delle chiavi di una sezione: quello che le chiavi avevano prima del parametro `key`. */
 private const val FluidLicensesDefaultKey = "fluid-licences"
@@ -212,15 +258,20 @@ private val LicenseTextFromResources = String(charArrayOf())
 private fun fluidLicensesFootnote(labels: FluidLabels): String =
   String.format(Locale.ROOT, labels.licensesFootnote, EngineBuild.VERSION)
 
-/** The same list outside a lazy layout, for a page built out of a `Column`. [glass]: vedi [fluidLicensesSection]. */
+/**
+ * The same list outside a lazy layout, for a page built out of a `Column`. [glass] e [onOpenFailed]: vedi
+ * [fluidLicensesSection]. R39 · E-152: la riga e «Sorgenti» aprono il link con [rememberFluidSafeUriOpener], quindi
+ * un indirizzo che nessuna app apre non chiude l'app.
+ */
 @Composable
 @Suppress("ModifierParameter") // firma pubblicata: la posizione di `modifier` e' compatibilita' sorgente (le protegge Compat*), spostarla rompe le chiamate posizionali
 fun FluidLicenseGroup(
   licences: List<FluidLicense> = FluidEngineLicenses,
   modifier: Modifier = Modifier,
   glass: Boolean = false,
+  onOpenFailed: ((String) -> Unit)? = null,
 ) {
-  val uriHandler = LocalUriHandler.current
+  val open = rememberFluidSafeUriOpener(onOpenFailed)
   val sourcesWord = LocalFluidLabels.current.licensesSources
   FluidListGroup(modifier = modifier, glass = glass) {
     licences.forEachIndexed { index, licence ->
@@ -235,7 +286,7 @@ fun FluidLicenseGroup(
           {
             FluidButton(
               text = sourcesWord,
-              onClick = { uriHandler.openUri(source) },
+              onClick = { open(source) },
               modifier = Modifier.semantics { contentDescription = "$sourcesWord, ${licence.name}" },
               style = FluidButtonStyle.Plain,
               size = FluidButtonSize.Small,
@@ -245,24 +296,37 @@ fun FluidLicenseGroup(
         },
         // Nessun "Apri" scritto: la riga ha gia' il chevron, e una riga di lista che dice due volte
         // la stessa cosa e' la cosa piu' facile da aggiungere e la piu' difficile da giustificare.
-        onClick = { uriHandler.openUri(licence.url) },
+        onClick = { open(licence.url) },
       )
     }
   }
 }
 
+// La firma della R37 (senza `onOpenFailed`), per i binari gia' compilati, col suo ponte dei valori di serie. Nascosta al
+// sorgente: chi compila vede solo quella con `onOpenFailed`.
+@Composable
+@Deprecated("La firma della R37, per i binari gia' compilati: usa quella con onOpenFailed", level = DeprecationLevel.HIDDEN)
+@Suppress("ModifierParameter")
+fun FluidLicenseGroup(
+  licences: List<FluidLicense> = FluidEngineLicenses,
+  modifier: Modifier = Modifier,
+  glass: Boolean = false,
+) = FluidLicenseGroup(licences, modifier, glass, null)
+
 /**
  * The long form: what each work does, not only who wrote it.
  *
- * For an app that wants a real credits page rather than a compliance list.
+ * For an app that wants a real credits page rather than a compliance list. R39 · E-152: «Sorgenti» apre il link con
+ * [rememberFluidSafeUriOpener]; [onOpenFailed] come in [fluidLicensesSection].
  */
 @Composable
 @Suppress("ModifierParameter") // firma pubblicata: la posizione di `modifier` e' compatibilita' sorgente (le protegge Compat*), spostarla rompe le chiamate posizionali
 fun FluidLicenseDetails(
   licences: List<FluidLicense> = FluidEngineLicenses,
   modifier: Modifier = Modifier,
+  onOpenFailed: ((String) -> Unit)? = null,
 ) {
-  val uriHandler = LocalUriHandler.current
+  val open = rememberFluidSafeUriOpener(onOpenFailed)
   val sourcesWord = LocalFluidLabels.current.licensesSources
   Column(
     modifier = modifier.fillMaxWidth(),
@@ -291,7 +355,7 @@ fun FluidLicenseDetails(
           Text(
             text = sourcesWord,
             modifier = Modifier
-              .fluidPressable(onClick = { uriHandler.openUri(source) }, role = Role.Button, pressedScale = 1f)
+              .fluidPressable(onClick = { open(source) }, role = Role.Button, pressedScale = 1f)
               .semantics { contentDescription = "$sourcesWord, ${licence.name}" }
               .padding(vertical = 6.dp),
             style = MaterialTheme.typography.labelLarge,
@@ -303,3 +367,13 @@ fun FluidLicenseDetails(
     }
   }
 }
+
+// La firma della R37 (senza `onOpenFailed`), per i binari gia' compilati, col suo ponte dei valori di serie. Nascosta al
+// sorgente: chi compila vede solo quella con `onOpenFailed`.
+@Composable
+@Deprecated("La firma della R37, per i binari gia' compilati: usa quella con onOpenFailed", level = DeprecationLevel.HIDDEN)
+@Suppress("ModifierParameter")
+fun FluidLicenseDetails(
+  licences: List<FluidLicense> = FluidEngineLicenses,
+  modifier: Modifier = Modifier,
+) = FluidLicenseDetails(licences, modifier, null)

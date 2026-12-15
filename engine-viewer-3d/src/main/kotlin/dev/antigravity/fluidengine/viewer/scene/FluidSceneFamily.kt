@@ -45,7 +45,8 @@ import java.text.NumberFormat
 /** Licenze da aggiungere alla lista di [dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection]. */
 val FluidSceneViewerLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("Filament, gltfio e Filament Utils", "Google", "Apache-2.0",
-    "https://github.com/google/filament/blob/v1.71.5/LICENSE", "Modelli 3D, materiali e luce"),
+    "https://github.com/google/filament/blob/v1.71.5/LICENSE", "Modelli 3D, materiali e luce",
+    maven = "com.google.android.filament:filament-android, com.google.android.filament:gltfio-android, com.google.android.filament:filament-utils-android"),
 )
 
 /** F8.52 · Le stesse licenze di [FluidSceneViewerLicensesItalian] in inglese, per i crediti di un'app in inglese. */

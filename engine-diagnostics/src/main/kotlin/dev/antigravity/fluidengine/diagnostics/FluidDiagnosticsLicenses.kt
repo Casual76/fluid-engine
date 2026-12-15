@@ -10,5 +10,6 @@ val FluidDiagnosticsLicenses: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://developer.android.com/jetpack/androidx/releases/metrics",
     role = "Il conto dei fotogrammi lenti di ogni pagina, per la diagnostica.",
+    maven = "androidx.metrics:metrics-performance",
   ),
 )

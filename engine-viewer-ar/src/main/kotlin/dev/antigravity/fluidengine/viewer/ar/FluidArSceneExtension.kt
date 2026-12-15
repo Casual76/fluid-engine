@@ -16,7 +16,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -27,6 +26,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidLicense
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSafeUriOpener
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
 import dev.antigravity.fluidengine.viewer.scene.FluidSceneModel
@@ -37,7 +37,8 @@ import kotlinx.coroutines.CancellationException
 /** Licenze e condizioni per la sezione licenze dell'app che include questo modulo. */
 val FluidArViewerLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("ARCore SDK for Android", "Google", "ARCore Additional Terms of Service",
-    "https://developers.google.com/ar/develop/terms", "Posa dei modelli nello spazio"),
+    "https://developers.google.com/ar/develop/terms", "Posa dei modelli nello spazio",
+    maven = "com.google.ar:core"),
 )
 
 /** F8.52 · Le stesse licenze di [FluidArViewerLicensesItalian] in inglese, per i crediti di un'app in inglese. */
@@ -126,7 +127,9 @@ internal class ArSceneControls(
         ),
       )
       ArStep.PermissionExplanation -> {
-        val uri = LocalUriHandler.current
+        // R39 · E-152: un telefono senza browser non chiude più il visore. L'avviso è un Toast, non la card dell'engine: l'avviso
+        // sta in una finestra a parte e la card dell'host degli avvisi starebbe dietro, sotto il velo.
+        val openLink = rememberFluidSafeUriOpener(useNotificationHost = false)
         FluidAlert(
           onDismissRequest = entry::close,
           title = stringResource(R.string.ar_permission_title),
@@ -138,7 +141,7 @@ internal class ArSceneControls(
             }, FluidAlertAction.Emphasis.Preferred),
           ),
           content = {
-            FluidGlassButton(stringResource(R.string.ar_privacy), { uri.openUri("https://policies.google.com/privacy") })
+            FluidGlassButton(stringResource(R.string.ar_privacy), { openLink("https://policies.google.com/privacy") })
           },
         )
       }

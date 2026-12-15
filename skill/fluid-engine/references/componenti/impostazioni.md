@@ -675,6 +675,7 @@ fun LazyListScope.fluidLicensesSection(
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
   key: String = "fluid-licences", // R37 · E-114: il prefisso delle chiavi delle tre voci
+  onOpenFailed: ((String) -> Unit)? = null, // R39 · E-152: cosa fare se il link non si apre (null: lo dice l'engine)
 )
 ```
 
@@ -699,7 +700,31 @@ riga è quella di sempre; le licenze dell'engine non ne hanno. `sourceUrl` è l'
 cinque campi e `copy` della R36 restano. La firma di `fluidLicensesSection` della R36 resta per i binari già compilati.
 Prove: `R37E114LicensesTest` (engine-ui), `R37E114LicensesUiTest` (galleria).
 
-`FluidLicenseGroup(licences, modifier, glass)` e' la stessa lista fuori da una lazy list (pagina fatta di `Column`); `FluidLicenseDetails(licences, modifier)` e' la forma lunga, con **cosa
+**Un link che nessuna app apre non chiude l'app** (R39 · E-152, Pampa Archive). La riga della licenza e «Sorgenti» (in
+`fluidLicensesSection`, `FluidLicenseGroup` e `FluidLicenseDetails`) aprono l'indirizzo con `rememberFluidSafeUriOpener`:
+se nessuna app lo apre (un `git@github.com:….git`, un telefono senza browser) Compose 1.11 lancia un
+`IllegalArgumentException` e, senza protezione, l'app si chiudeva. Ora il tocco non lancia e la persona legge **«Nessuna app
+apre questo collegamento»** (in inglese «No app opens this link»): la card di vetro dell'engine se la pagina ha l'host degli
+avvisi (`LocalFluidNotificationHostState`), se no un `Toast`. **`onOpenFailed: ((String) -> Unit)?`** è l'ultimo parametro
+delle tre funzioni, di serie `null`: con una funzione, l'app riceve l'indirizzo che non si è aperto e decide lei; l'engine non
+mostra niente. Le firme di prima (R36 e R37) restano per i binari già compilati e nascoste al sorgente. Lo stesso aiuto
+(`FluidSafeUri.open(handler, uri)` per la parte pura, `rememberFluidSafeUriOpener(onOpenFailed, noAppText,
+useNotificationHost)` per un componente) è pubblico, per un'app che apre un link di un'altra fonte; il link del Markdown, il
+visore dati e la privacy di ARCore passano da lì. Prove: `R39E152SafeUriTest`, `R39ISignaturesTest` (engine-ui),
+`R39E152SafeUriUiTest`, `R39E152OnOpenFailedUiTest` (galleria).
+
+**Le coordinate Maven** (R39 · E-153, Pampa Archive). `FluidLicense.maven: String? = null` (ultimo campo, dopo `sourceUrl`) è
+`gruppo:nome` della libreria quando l'opera si prende da un repository Maven (`com.google.zxing:core`); un'opera fatta di più
+artefatti li scrive separati da una virgola (`mavenCoordinates` li restituisce uno per uno). **Non si vede sulla riga**: è un
+dato, per l'app che costruisce la sua lista «Librerie» dal resoconto di `licensee` e deve togliere quello che l'engine
+elenca già (ARCore, CameraX, Filament, XZ, Commons, ExifInterface, JavaCPP…) senza mostrarlo due volte. Le voci delle liste
+dei moduli che sono librerie Maven lo hanno; i modelli, i dati, i caratteri, il codice nativo copiato nel modulo (libarchive,
+PDFium, Tesseract data) e le licenze di `FluidEngineLicenses` (Haze, ThumbHash e il vetro sono sorgenti portati) no. Il
+costruttore a cinque e a sei campi, le due `copy` di prima e i `componentN` da 1 a 6 restano. Prove: `R39ISignaturesTest`
+(engine-ui), `R39E153MavenListsTest` (galleria), `R39E153ArMavenTest` (viewer-ar), `R39E153EditorSelectMavenTest`
+(editor-select).
+
+`FluidLicenseGroup(licences, modifier, glass, onOpenFailed)` e' la stessa lista fuori da una lazy list (pagina fatta di `Column`); `FluidLicenseDetails(licences, modifier, onOpenFailed)` e' la forma lunga, con **cosa
 fa** ogni opera (`FluidLicense.role`) e non solo chi l'ha scritta: per una pagina di crediti vera invece di un elenco di conformita'.
 
 **Perche' e' obbligatoria dalla 3.0.** *Non e' una cortesia: e' una condizione di licenza.*
@@ -714,7 +739,7 @@ fa** ogni opera (`FluidLicense.role`) e non solo chi l'ha scritta: per una pagin
 
 **Comportamento.**
 
-- Ogni riga e' una `FluidListRow` (titolo = nome, sottotitolo = «autore · licenza», chevron) che apre l'indirizzo con `LocalUriHandler.openUri`: senza «Apri» scritto (la chevron lo
+- Ogni riga e' una `FluidListRow` (titolo = nome, sottotitolo = «autore · licenza», chevron) che apre l'indirizzo con `rememberFluidSafeUriOpener` (R39 · E-152: mai un'eccezione): senza «Apri» scritto (la chevron lo
   dice gia').
 - **Il default di `footnote` dice che l'app e' GPL-3.0** e include la versione dell'engine (`EngineBuild.VERSION`). **Un'app che passa una `footnote` sua deve aggiungere la frase nella
   sua lingua**: passare un testo che non la contiene toglie dalla pagina proprio l'avviso per cui la sezione e' obbligatoria. `footnote = null` la toglie del tutto.

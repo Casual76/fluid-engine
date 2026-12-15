@@ -267,6 +267,8 @@ fun FluidHealthPrivacyPage(
  */
 val FluidHealthLicenses: List<FluidLicense> = listOf(
   FluidLicense("AndroidX Health Connect", "Android Open Source Project", "Apache-2.0",
-    "https://developer.android.com/jetpack/androidx/releases/health-connect", "I dati di salute e movimento"),
-  FluidLicense("Guava", "Google", "Apache-2.0", "https://github.com/google/guava", "Portata da Health Connect"),
+    "https://developer.android.com/jetpack/androidx/releases/health-connect", "I dati di salute e movimento",
+    maven = "androidx.health.connect:connect-client"),
+  FluidLicense("Guava", "Google", "Apache-2.0", "https://github.com/google/guava", "Portata da Health Connect",
+    maven = "com.google.guava:guava"),
 )

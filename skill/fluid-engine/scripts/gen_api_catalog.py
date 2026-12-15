@@ -176,6 +176,8 @@ UI_FLUID_FILES = {
     "impostazioni": [
         "FluidAppearance", "FluidUpdateController", "FluidUpdateModel", "FluidUpdateUi",
         "FluidLabels", "FluidLabelResources", "FluidLicenses",
+        # R39 · E-152: aprire un collegamento senza che l'app si chiuda (le licenze, i link del Markdown, i viewer)
+        "FluidSafeUri",
         # F8.19: le pagine delle notifiche (impostazioni, «Cosa succedera'», «Le notifiche non arrivano?»)
         "FluidNotifyPages",
     ],

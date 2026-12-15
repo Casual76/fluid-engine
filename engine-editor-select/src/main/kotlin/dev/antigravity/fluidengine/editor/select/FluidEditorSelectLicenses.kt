@@ -14,6 +14,7 @@ val FluidEditorSelectLicensesItalian: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google-ai-edge/mediapipe",
     role = "Il motore nativo che esegue sul dispositivo la selezione interattiva dei soggetti nell'editor.",
+    maven = "com.google.mediapipe:tasks-vision, com.google.mediapipe:tasks-core",
   ),
   FluidLicense(
     name = "MagicTouch (Interactive Segmenter)",
@@ -28,6 +29,7 @@ val FluidEditorSelectLicensesItalian: List<FluidLicense> = listOf(
     licence = "BSD-3-Clause",
     url = "https://github.com/protocolbuffers/protobuf",
     role = "Serializzazione delle opzioni e dei tratti passati al motore nativo MediaPipe.",
+    maven = "com.google.protobuf:protobuf-javalite",
   ),
   FluidLicense(
     name = "Guava",
@@ -35,6 +37,7 @@ val FluidEditorSelectLicensesItalian: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google/guava",
     role = "Collezioni immutabili usate dalle API Java di MediaPipe Tasks.",
+    maven = "com.google.guava:guava",
   ),
   FluidLicense(
     name = "Flogger",
@@ -42,6 +45,7 @@ val FluidEditorSelectLicensesItalian: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google/flogger",
     role = "Logging interno di MediaPipe Tasks.",
+    maven = "com.google.flogger:flogger, com.google.flogger:flogger-system-backend",
   ),
 )
 
@@ -53,6 +57,7 @@ val FluidEditorSelectLicensesEnglish: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google-ai-edge/mediapipe",
     role = "Native on-device runtime for interactive subject selection in the photo editor.",
+    maven = "com.google.mediapipe:tasks-vision, com.google.mediapipe:tasks-core",
   ),
   FluidLicense(
     name = "MagicTouch (Interactive Segmenter)",
@@ -67,6 +72,7 @@ val FluidEditorSelectLicensesEnglish: List<FluidLicense> = listOf(
     licence = "BSD-3-Clause",
     url = "https://github.com/protocolbuffers/protobuf",
     role = "Serialization of options and stroke prompts for the MediaPipe native runtime.",
+    maven = "com.google.protobuf:protobuf-javalite",
   ),
   FluidLicense(
     name = "Guava",
@@ -74,6 +80,7 @@ val FluidEditorSelectLicensesEnglish: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google/guava",
     role = "Immutable collections used by the MediaPipe Tasks Java API.",
+    maven = "com.google.guava:guava",
   ),
   FluidLicense(
     name = "Flogger",
@@ -81,6 +88,7 @@ val FluidEditorSelectLicensesEnglish: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/google/flogger",
     role = "Internal logging backend for MediaPipe Tasks.",
+    maven = "com.google.flogger:flogger, com.google.flogger:flogger-system-backend",
   ),
 )
 

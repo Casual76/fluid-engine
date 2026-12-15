@@ -598,6 +598,12 @@ fun FluidTransfersPage(
 data class FluidTransferFailureAction(val label: String, val onClick: () -> Unit)
 
 /**
+ * R39 · E-143 · Il nome comune dell'azione che l'app dà a una riga: [FluidTransferFailureAction] per una riga «Non riuscito»
+ * (`failureAction`) e per una riga «In attesa» (`waitingAction`). È la stessa classe: un nome in più, nessuna firma cambiata.
+ */
+typealias FluidTransferAppAction = FluidTransferFailureAction
+
+/**
  * F8.121 · La pagina «Trasferimenti» con un'azione dell'app accanto a «Riprova».
  *
  * @param failureAction chiamata per le righe [FluidTransferState.Failed]. Restituisce il tasto dell'app, o null per la riga
@@ -610,6 +616,40 @@ fun FluidTransfersPage(
   items: List<FluidTransferItem>,
   controls: FluidTransferControls,
   failureAction: (FluidTransferItem) -> FluidTransferFailureAction?,
+  openFailed: Boolean = false,
+  modifier: Modifier = Modifier,
+  onBack: (() -> Unit)? = null,
+  title: String? = null,
+  onOpen: ((FluidTransferItem) -> Unit)? = null,
+) = FluidTransfersPage(
+  items, controls, waitingAction = { null }, failureAction = failureAction, openFailed = openFailed,
+  modifier = modifier, onBack = onBack, title = title, onOpen = onOpen,
+)
+
+/**
+ * R39 · E-143 (Pampa Archive, E-C11) · La pagina «Trasferimenti» con un'azione dell'app anche sulle righe «In attesa».
+ *
+ * Una conversione ferma in attesa dei motori deve dire «Scarica…» e aprire una domanda dell'app (motore, peso, dati
+ * mobili), non «Fallo comunque», che forza. Con [waitingAction] l'app dà alla riga la sua azione.
+ *
+ * @param waitingAction chiamata per le righe [FluidTransferState.Waiting], con la stessa forma di [failureAction]: il tasto
+ *   dell'app ([FluidTransferAppAction], l'etichetta già tradotta e il comando), o null per la riga di sempre. Con un'azione
+ *   dell'app la riga «In attesa» **non offre «Fallo comunque»**: al suo posto c'è il tasto dell'app (la sua etichetta, lo
+ *   stesso nome in TalkBack, a capo se manca spazio) e il suo `onClick`; `controls.force` non si chiama mai. Una riga che non
+ *   si può forzare ([FluidTransferItem.canForce] falso, il suo tasto è «Pausa» o «Annulla») non perde il tasto e riceve
+ *   quello dell'app accanto. **Qui non ha un valore di serie**: è ciò che distingue questa pagina da quella di prima, che
+ *   resta com'è. Un `{ null }` di serie in coda alle firme di prima avrebbe preso il posto della lambda finale di chi
+ *   scrive `FluidTransfersPage(items, controls) { item -> apri(item) }` (era [onOpen]).
+ * @param failureAction chiamata per le righe [FluidTransferState.Failed], come nella pagina di prima. Di serie `{ null }`.
+ * @param openFailed come nella pagina di prima: il tocco su una riga non riuscita chiama [onOpen].
+ * @param onOpen come nella pagina di prima.
+ */
+@Composable
+fun FluidTransfersPage(
+  items: List<FluidTransferItem>,
+  controls: FluidTransferControls,
+  waitingAction: (FluidTransferItem) -> FluidTransferAppAction?,
+  failureAction: (FluidTransferItem) -> FluidTransferFailureAction? = { null },
   openFailed: Boolean = false,
   modifier: Modifier = Modifier,
   onBack: (() -> Unit)? = null,
@@ -636,7 +676,7 @@ fun FluidTransfersPage(
     }
     if (running.isNotEmpty()) {
       item(key = "in-corso") {
-        FluidTransferSection(labels.inProgress, running, controls, onOpen)
+        FluidTransferSection(labels.inProgress, running, controls, onOpen, waitingAction = waitingAction)
       }
     }
     if (review.isNotEmpty()) {
@@ -673,6 +713,7 @@ private fun FluidTransferSection(
   controls: FluidTransferControls,
   onOpen: ((FluidTransferItem) -> Unit)?,
   failureAction: ((FluidTransferItem) -> FluidTransferFailureAction?)? = null,
+  waitingAction: ((FluidTransferItem) -> FluidTransferAppAction?)? = null,
 ) {
   Column {
     FluidSectionHeader(title = title)
@@ -683,7 +724,10 @@ private fun FluidTransferSection(
           val open = onOpen?.takeIf {
             item.state == FluidTransferState.Completed || item.state.attention || item.state == FluidTransferState.Failed
           }
-          FluidTransferRowContent(item, controls, Modifier, open?.let { { it(item) } }, failureAction?.invoke(item))
+          // R39 · E-143: la domanda all'app, per ogni riga, solo per lo stato che quel resolver riguarda.
+          val appAction = failureAction?.invoke(item)
+            ?: if (item.state == FluidTransferState.Waiting) waitingAction?.invoke(item) else null
+          FluidTransferRowContent(item, controls, Modifier, open?.let { { it(item) } }, appAction)
         }
       }
     }
@@ -700,7 +744,7 @@ fun FluidTransferRow(
   controls: FluidTransferControls,
   modifier: Modifier = Modifier,
   onOpen: (() -> Unit)? = null,
-) = FluidTransferRowContent(item, controls, modifier, onOpen, failureAction = null)
+) = FluidTransferRowContent(item, controls, modifier, onOpen, appAction = null)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -709,7 +753,7 @@ private fun FluidTransferRowContent(
   controls: FluidTransferControls,
   modifier: Modifier,
   onOpen: (() -> Unit)?,
-  failureAction: FluidTransferFailureAction?,
+  appAction: FluidTransferAppAction?,
 ) {
   val labels = LocalFluidTransferLabels.current
   val scheme = MaterialTheme.colorScheme
@@ -728,15 +772,21 @@ private fun FluidTransferRowContent(
   val phrases = fluidTransferPhrases(current, labels)
   val action = fluidTransferAction(item, labels, canOpen = onOpen != null)
   val spoken = fluidTransferSpoken(current, phrases, labels)
-  val textMaxLines = if (failureAction == null) 1 else Int.MAX_VALUE
+  val textMaxLines = if (appAction == null) 1 else Int.MAX_VALUE
+  // R39 · E-143 · Una riga «In attesa» che «Fallo comunque» farebbe partire: l'azione dell'app prende il suo posto.
+  val replaces = appAction != null && item.state == FluidTransferState.Waiting && item.canForce
   val accessibility = buildList {
     for (each in fluidTransferAccessibilityActions(item, labels, canOpen = onOpen != null)) {
       if (item.state == FluidTransferState.Review && each.opens) continue
+      if (replaces && each.forces && appAction != null) {
+        add(CustomAccessibilityAction(appAction.label) { appAction.onClick(); true })
+        continue
+      }
       add(CustomAccessibilityAction(each.label) { if (each.opens) onOpen?.invoke() else each.run(controls, item.id); true })
     }
-    if (failureAction != null) {
-      add(CustomAccessibilityAction(failureAction.label) {
-        failureAction.onClick()
+    if (appAction != null && !replaces) {
+      add(CustomAccessibilityAction(appAction.label) {
+        appAction.onClick()
         true
       })
     }
@@ -749,7 +799,7 @@ private fun FluidTransferRowContent(
       .testTag(FluidTransferTags.row(item.id))
       .then(if (onOpen != null) Modifier.fluidPressable(onClick = onOpen, pressedScale = 1f) else Modifier)
       .padding(horizontal = 16.dp, vertical = 12.dp),
-    verticalAlignment = if (failureAction == null) Alignment.CenterVertically else Alignment.Top,
+    verticalAlignment = if (appAction == null) Alignment.CenterVertically else Alignment.Top,
   ) {
     FluidIcon(
       fluidTransferIcon(item.direction, labels),
@@ -846,27 +896,31 @@ private fun FluidTransferRowContent(
           overflow = TextOverflow.Ellipsis,
         )
       }
-      if (failureAction != null) {
+      if (appAction != null) {
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           // Il tasto centra il riquadro di testo. Le lettere partono dal bordo del riquadro anche quando FlowRow
           // offre più spazio della larghezza del tasto.
-          if (action != null) {
+          if (action != null && !replaces) {
             FluidTransferRowButton(
               action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id)), textAlign = TextAlign.Start,
             ) {
               action.run(controls, item.id)
             }
           }
+          // Al posto di «Fallo comunque» (E-143) il tasto è il principale della riga, col suo identificativo; accanto a
+          // «Riprova» (F8.121) o a un tasto che resta («Pausa», «Annulla») è un secondo tasto.
           FluidTransferRowButton(
-            failureAction.label, primary = false, textAlign = TextAlign.Start, onClick = failureAction.onClick,
+            appAction.label, primary = replaces,
+            modifier = if (replaces) Modifier.testTag(FluidTransferTags.action(item.id)) else Modifier,
+            textAlign = TextAlign.Start, onClick = appAction.onClick,
           )
         }
       }
     }
-    if (failureAction == null && action != null) {
+    if (appAction == null && action != null) {
       Spacer(Modifier.width(8.dp))
       FluidTransferRowButton(
         action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id)),
@@ -1027,6 +1081,8 @@ internal class FluidTransferAction(
   val primary: Boolean,
   val cancels: Boolean = false,
   val opens: Boolean = false,
+  /** R39 · E-143 · È «Fallo comunque»: l'azione dell'app per una riga «In attesa» ne prende il posto. */
+  val forces: Boolean = false,
   val run: (FluidTransferControls, String) -> Unit,
 )
 
@@ -1045,7 +1101,7 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
   return when (item.state) {
     FluidTransferState.Running, FluidTransferState.Queued -> pause ?: cancel
     FluidTransferState.Paused -> FluidTransferAction(labels.resume, true) { c, id -> c.resume(id) }
-    FluidTransferState.Waiting -> if (item.canForce) FluidTransferAction(labels.force, true) { c, id -> c.force(id) } else pause ?: cancel
+    FluidTransferState.Waiting -> if (item.canForce) FluidTransferAction(labels.force, true, forces = true) { c, id -> c.force(id) } else pause ?: cancel
     FluidTransferState.Failed -> FluidTransferAction(labels.retry, true) { c, id -> c.retry(id) }
     FluidTransferState.Conflict -> if (canOpen) FluidTransferAction(labels.choose, true, opens = true) { _, _ -> } else cancel
     FluidTransferState.Review -> if (canOpen) FluidTransferAction(labels.check, true, opens = true) { _, _ -> } else null

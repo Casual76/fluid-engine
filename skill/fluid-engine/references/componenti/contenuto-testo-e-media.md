@@ -441,8 +441,8 @@ voce e il contenuto del recinto restano indipendenti da questo margine visivo.
   al nodo sintetico. Le etichette dei tasti sono escluse dalla selezione.
   Il tasto «copia» **non compare finché il blocco è aperto e il testo sta arrivando** (copierebbe mezza funzione). Raggio `FluidRadius.Control`.
 - **Tabelle** scorrono in orizzontale: ogni colonna ha almeno 128 dp e la tabella mai meno dello schermo (colonne dividendo lo schermo restavano larghe un pollice con il contenuto nei puntini); intestazione semigrassetto, righe separate da un filo.
-- **Link**: colore `linkColor` sottolineato; con `onLinkClick = null` apre l'indirizzo col gestore di sistema; con la callback il tocco va **solo a lei** (aprirlo è affar tuo).
-- **`selectable`** (di serie no, spento durante lo stream): in una card o in una bolla la selezione si prenderebbe il tocco lungo del contenitore.
+- **Link**: colore `linkColor` sottolineato; con `onLinkClick = null` apre l'indirizzo col gestore di sistema **senza mai lanciare** (R39 · E-152: se nessuna app lo apre, per esempio un `git@github.com:….git`, l'app non si chiude e la persona legge «Nessuna app apre questo collegamento», con la card dell'engine se la pagina ha l'host degli avvisi, se no con un `Toast`; l'aspetto del link non cambia); con la callback il tocco va **solo a lei** (aprirlo è affar tuo: se vuole la stessa protezione usa `rememberFluidSafeUriOpener`).
+- **`selectable`** (di serie no, spento durante lo stream): in una card o in una bolla la selezione si prenderebbe il tocco lungo del contenitore. **Con la tastiera fisica** (`InputMode.Keyboard`, R39 · P-87) il testo selezionabile **non prende il fuoco**: Tab passa oltre e Invio arriva al `clickable` che lo contiene, come se il testo non fosse selezionabile; tocco, mouse e Ctrl+C come prima. Nessun parametro in più.
 - **`FluidMarkdownStyle`**: chi vuole il testo su un altro fondo (sopra un cielo di onboarding, dentro una bolla colorata) cambia `textColor` e `mutedColor` e il resto segue. Un'app tradotta passa tutte le `FluidMarkdownStrings`.
 
 **Trappole.**

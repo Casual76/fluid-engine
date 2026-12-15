@@ -59,5 +59,6 @@ val FluidQrLicenses: List<FluidLicense> = listOf(
     licence = "Apache License 2.0",
     url = "https://github.com/zxing/zxing",
     role = "Il codice QR di un link o di un testo, nel foglio di condivisione.",
+    maven = "com.google.zxing:core",
   ),
 )

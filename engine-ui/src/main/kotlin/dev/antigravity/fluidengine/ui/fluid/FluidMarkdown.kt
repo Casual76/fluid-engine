@@ -37,7 +37,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -387,9 +391,13 @@ object FluidMarkdownDefaults {
  * @param streaming il testo sta ancora arrivando: i caratteri nuovi arrivano sfocati, uno dopo l'altro.
  * @param animateFirst anche il primo testo si rivela (la risposta e' appena nata); falso per una
  *   risposta vecchia riaperta, che e' gia' letta e non si anima.
- * @param onLinkClick cosa fa un tocco su un link; null apre l'indirizzo col gestore di sistema.
+ * @param onLinkClick cosa fa un tocco su un link; null apre l'indirizzo col gestore di sistema, **in sicurezza** (R39 · E-152):
+ *   se nessuna app lo apre l'app non si chiude e l'engine lo dice («Nessuna app apre questo collegamento», [FluidSafeUri]).
  * @param selectable il testo si puo' selezionare e copiare (una nota, un changelog). Di serie no: in una
  *   card o in una bolla la selezione si prenderebbe il tocco lungo che e' del contenitore.
+ *   R39 · P-87: con la tastiera fisica (`InputMode.Keyboard`) il testo selezionabile **non e' una fermata del Tab** e non
+ *   prende Invio: dentro una scheda toccabile (un `clickable` esterno) il Tab passa oltre e Invio arriva alla scheda. Tocco,
+ *   mouse e Ctrl+C restano quelli di sempre (appena si usa il dito o il mouse il testo torna a prendere il fuoco).
  * @param arrival come arriva il testo (M7): di serie carattere per carattere, qualche millisecondo dietro a quello
  *   arrivato. Un'app che vuole i blocchi gia' calcolati quando il testo appare (PampAI) chiede un ritardo piu' lungo
  *   (`FluidTextArrival.Streaming.copy(lagMillis = 300)`); `exit` dice cosa fa il testo vecchio di un blocco che cambia.
@@ -429,6 +437,9 @@ fun FluidMarkdown(
   arrival: FluidTextArrival = FluidTextArrival.Streaming,
 ) {
   val blocks = remember(markdown, options) { FluidMarkdownParser.parse(markdown, options) }
+  // R39 · E-152 · Senza `onLinkClick` il link lo apre l'engine, in sicurezza: l'indirizzo che nessuna app apre non chiude l'app.
+  val safeOpen = rememberFluidSafeUriOpener()
+  val openLink: (String) -> Unit = onLinkClick ?: safeOpen
   // Il passaggio in cui `streaming` torna falso porta spesso l'ultimo pezzo: anche i blocchi nati lì arrivano (M7).
   val was = remember { MarkdownStreamMemory() }
   SideEffect { was.streaming = streaming }
@@ -446,9 +457,20 @@ fun FluidMarkdown(
   // R38 · E-139 (revisione B2) · Dentro un visore sigillato (`FluidViewerPolicy.sealed`) il Markdown non si seleziona,
   // qualunque cosa chieda chi lo compone: la selezione della piattaforma porta Copia e Condividi.
   if (selectable && !streaming && !currentFluidViewerSealed()) {
-    SelectionContainer(modifier) { MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, Modifier.fillMaxWidth()) }
+    // R39 · P-87 · Con la tastiera fisica il contenitore della selezione non e' un punto del fuoco: ne' una fermata del Tab ne'
+    // un posto dove va Invio, che resta del `clickable` esterno. Col dito o il mouse (`InputMode.Touch`) e' quello di sempre.
+    // Se ha gia' il fuoco (si e' selezionato col mouse e si preme Ctrl+C) lo tiene: Ctrl+C si legge su di lui.
+    val inputModes = LocalInputModeManager.current
+    var holdsFocus by remember { mutableStateOf(false) }
+    SelectionContainer(
+      modifier
+        .focusProperties { canFocus = holdsFocus || inputModes.inputMode != InputMode.Keyboard }
+        .onFocusChanged { holdsFocus = it.hasFocus },
+    ) {
+      MarkdownBlocks(blocks, firstCount, reveal, style, strings, openLink, Modifier.fillMaxWidth())
+    }
   } else {
-    MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, if (options.lightweight) modifier else modifier.fillMaxWidth())
+    MarkdownBlocks(blocks, firstCount, reveal, style, strings, openLink, if (options.lightweight) modifier else modifier.fillMaxWidth())
   }
 }
 

@@ -863,6 +863,30 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   )
   ```
 
+- Con `waitingAction` (R39 · E-143, Pampa Archive), l'app può dare un'azione anche alla riga **«In attesa»**. È un'altra
+  firma di `FluidTransfersPage`, in cui `waitingAction` è il terzo parametro e **non ha un valore di serie** (le firme di prima
+  restano come sono; un `{ null }` di serie in coda avrebbe preso il posto della lambda finale di chi scrive
+  `FluidTransfersPage(items, controls) { item -> apri(item) }`). Ha la forma di `failureAction`
+  (`(FluidTransferItem) -> FluidTransferAppAction?`); `FluidTransferAppAction` è un altro nome di `FluidTransferFailureAction`:
+  la stessa classe, l'etichetta tradotta e il comando dell'app. Una conversione ferma in attesa dei motori deve dire
+  «Scarica…» e aprire una domanda dell'app (motore, peso, dati mobili), non forzare: se l'app restituisce un'azione,
+  **prende il posto di «Fallo comunque»** in quella riga, e il tocco chiama il suo `onClick` e **mai** `controls.force`.
+  TalkBack legge la sua etichetta al posto di «Fallo comunque» (con «Annulla» come prima), e un'etichetta lunga va a capo.
+  Se la funzione restituisce `null` per una riga, quella riga è quella di sempre. Se la riga non si può forzare
+  (`FluidTransferItem.canForce` falso: ha «Pausa» o «Annulla» e non «Fallo comunque»), l'azione dell'app non toglie niente e
+  si **aggiunge** accanto al tasto. La domanda si fa solo per le righe «In attesa»; `failureAction` (di serie `{ null }`) solo
+  per quelle «Non riuscito». Prove: `R39E143WaitingActionUiTest` (galleria), `R39ISignaturesTest`.
+
+  ```kotlin
+  FluidTransfersPage(
+    items = items,
+    controls = ops.transfers.controls,
+    waitingAction = { item ->
+      if (item.id in conversioniInAttesaDeiMotori) FluidTransferAppAction(testoScarica) { chiediDiScaricare(item.id) } else null
+    },
+  )
+  ```
+
 - **La barra indeterminata e il passo** (R37 · E-113, Pampa Archive). Un lavoro che **corre** senza una frazione nota
   (`bytesTotal` ignoto: una conversione di durata incerta) ha la barra indeterminata (`FluidIndeterminateBar`, alta come
   l'altra, 4 dp), non una barra vuota che sembra ferma; appena il peso si sa, la barra è quella di sempre, con la sua

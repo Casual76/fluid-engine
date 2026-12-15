@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -47,6 +46,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Code
 import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Image
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidSafeUriOpener
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidWebContentState
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerCustomScope
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerTypeActions
@@ -174,21 +174,23 @@ internal object DataMarkdown {
   }
 }
 
-/** Apre un collegamento della pagina: quello dell'app, o il gestore di sistema per http, https, mailto e tel. */
+/**
+ * Apre un collegamento della pagina: quello dell'app, o il gestore di sistema per http, https, mailto e tel.
+ *
+ * R39 · E-152: il gestore di sistema passa da `rememberFluidSafeUriOpener`. Prima un indirizzo che nessuna app apre non
+ * chiudeva il visore (c'era un `try`), ma la persona non sentiva niente; ora vede «Nessuna app apre questo collegamento».
+ */
 @Composable
 internal fun rememberDataLinkOpener(settings: FluidDataSettings): (String) -> Unit {
-  val handler = LocalUriHandler.current
+  val safeOpen = rememberFluidSafeUriOpener()
   // R38 · E-139: nel visore sigillato un collegamento non porta fuori (né al gestore di sistema né all'app).
   val sealed = dataSealed()
-  return remember(settings, handler, sealed) {
+  return remember(settings, safeOpen, sealed) {
     { url: String ->
       val scheme = Uri.parse(url).scheme?.lowercase(Locale.ROOT)
       if (!sealed && scheme in setOf("http", "https", "mailto", "tel", "geo")) {
         val custom = settings.openLink
-        if (custom != null) custom(url) else try {
-          handler.openUri(url)
-        } catch (_: Exception) {
-        }
+        if (custom != null) custom(url) else safeOpen(url)
       }
     }
   }

@@ -58,6 +58,22 @@ Prima, a coda finita e dopo Stop, restava in primo piano per i 10 minuti di seri
 ricordati in tutti i casi: Play nell'app (o dalle cuffie, con la ripresa di sistema) riparte da lì, e Media3 rimette il
 servizio in primo piano.
 
+**Un avvio tardivo di Media3 dopo Stop (R39 · E-159, confermata sul Tab S9 da Pampa Archive).** Con la 1.11.1 il gestore delle
+notifiche di Media3 può richiamare `startForegroundService` con il proprio intento **dopo** lo `stopSelf()` di sopra. Nel
+`PlaybackSystemDeviceTest` di Archive, dopo Stop e dopo il cestino, la musica si fermava e le notifiche sparivano, ma il
+servizio restava avviato senza clienti (`startRequested=true`, `primo piano=false`, `collegamenti=0`, `notifiche: []`) fino al
+`stopService` della prova; e su Android 12+ una `startForegroundService` che non vede un `startForeground` in pochi secondi
+chiude l'app con `ForegroundServiceDidNotStartInTimeException`. Ora `FluidPlaybackService.onStartCommand`, **con l'ascolto
+già chiuso** e **solo** per l'intento che il gestore delle notifiche manda a sé (esplicito verso la classe del servizio, anche
+quella di un'app che lo estende; **senza azione e senza dato**), ferma il servizio come fa `MediaSessionService.stopSelfSafely()`
+della 1.11.1 (privato, quindi rifatto qui): entra in primo piano con una notifica muta di tipo `mediaPlayback` (numero 20938,
+quello di Media3; sul canale `default_channel_id`, creato se manca), ne esce togliendola, e chiama `stopSelf(startId)`, che
+non ferma se nel frattempo è arrivato un altro avvio. **Mai** per `ACTION_MEDIA_BUTTON`, per i tasti della notifica o per le
+azioni personalizzate (hanno un'azione), né se il lettore è ripartito (anche un attimo prima che il servizio se ne accorga):
+quelli li gestisce Media3. La coda e il punto restano ricordati: Play riparte da lì. Con la 1.5.1 l'intento è lo stesso,
+senza l'uid dell'istanza che la 1.11.1 aggiunge, e vale lo stesso. Prova: `R39E159LateStartStopTest` (con l'intento vero del
+gestore di Media3).
+
 Come lo fa: con l'ascolto chiuso, al **controllo della notifica** di Media3 (quello con cui Media3 legge il lettore per la
 notifica e per il primo piano, `MediaSession.mediaNotificationControllerInfo`) il servizio toglie `COMMAND_GET_TIMELINE` e
 `COMMAND_GET_CURRENT_MEDIA_ITEM` (`setAvailableCommands`). Media3 vede la coda vuota, toglie la notifica ed esce dal primo
@@ -156,6 +172,11 @@ finito si ricorda dall'inizio, e Play da in fondo riparte da capo (trovati sul T
   il controllo vero sopra un lettore loro con `FluidPlaybackController.forTesting(player)` (F8.60, E-50 di Pampa Archive:
   un `SimpleBasePlayer` finto o un `ExoPlayer`). I comandi dell'engine (timer, salto dei silenzi) lì non passano: vogliono
   un `MediaController`.
+- **Il servizio non si ferma più da solo dopo uno Stop?** Controlla che un'app che estende `FluidPlaybackService` non
+  sovrascriva `onStartCommand` senza chiamare `super`: Media3 tiene lì il conto dell'avvio, e l'intento interno di
+  `startForegroundService` si riconosce da lì (R39 · E-159). Un'app che manda un proprio `startForegroundService(Intent(contesto,
+  ServizioDellApp::class.java))` senza azione e senza dato, con l'ascolto chiuso, lo vede fermarsi subito (con la notifica muta
+  di chiusura): se serve un avvio vero, l'intento porta un'azione.
 - **Un controllo di un'altra app dell'ecosistema** (un widget di Pampa Notes in un'altra app, per esempio) non si collega:
   il servizio è dell'app che lo porta. Per comandarlo da fuori passa dall'app (un `PendingIntent`, un ponte).
 
@@ -173,7 +194,7 @@ durate che si salta lo stesso, senza suonare né prepararsi (R3). `F8p60Playback
 Media3): dopo Stop e a coda finita il servizio esce subito dal primo piano, toglie la notifica e si ferma; in pausa resta in
 primo piano; `isCurrent` si legge come stato di Compose e avvisa chi lo legge quando la coda cambia; `stop()`, `currentId` e il tempo
 che scorre fotogramma per fotogramma. `F8p60PlaybackForTestingTest` (sample, fuori dal modulo): `forTesting` sopra un
-lettore finto, e la composizione che si ridisegna quando la coda passa a un altro elemento. `F8p96PlaybackErrorTest` (F8.96, E-73): l'errore del lettore è la frase per una persona per ogni famiglia di codici, in
+lettore finto, e la composizione che si ridisegna quando la coda passa a un altro elemento. `R39E159LateStartStopTest` (R39 · E-159, 6): l'intento vero di Media3 (letto dal gestore stesso) dopo Stop, a coda finita e con il servizio di un'app che estende quello dell'engine → notifica muta di tipo `mediaPlayback`, fuori dal primo piano, `stopSelf(startId)`; un tasto delle cuffie, un intento con un'azione e l'ascolto in corso → nessun cambiamento. `F8p96PlaybackErrorTest` (F8.96, E-73): l'errore del lettore è la frase per una persona per ogni famiglia di codici, in
 italiano e in inglese, e un codice dell'app tiene il suo messaggio. `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
 JSON una volta sola e fuori dal filo principale anche con salti e cambi di elemento, una coda nuova prende il posto della
 vecchia nell'ordine giusto, una coda salvata prima di R4 si riprende. `R36PlaybackDefectsTest` (R36): Play dopo il timer a

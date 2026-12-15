@@ -120,6 +120,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -277,12 +279,24 @@ fun FluidAttachmentPanelHost(
   val heightPx = if (state.keyboardPx > 0) state.keyboardPx else defaultPx
   val reserve = remember { Animatable(if (state.isOpen) heightPx.toFloat() else 0f) }
   val currentHeight by rememberUpdatedState(heightPx)
-  // La quota della tastiera: l'ultima altezza ferma. E il campo toccato col pannello aperto: quando la tastiera e'
-  // arrivata, il pannello lascia il posto (senza salto, perche' fino a li' la tastiera lo copriva).
+  // R39 (P-93) · La quota della tastiera: l'ultima altezza ferma. `snapshotFlow` non emette due valori uguali di fila, quindi
+  // «uguale al precedente» non si avvera mai: si ricorda quando la tastiera si ferma (nessun cambio per un attimo) e quando
+  // comincia a calare dal punto piu' alto (si chiude, o il «+» la nasconde). Vedi `FluidKeyboardMemory`.
+  LaunchedEffect(state, ime, density) {
+    val memory = FluidKeyboardMemory()
+    snapshotFlow { ime.getBottom(density) }.collectLatest { now ->
+      memory.onInset(now)?.let { state.keyboardPx = it }
+      if (now > 0) {
+        delay(FluidKeyboardMemory.SettleMillis)
+        memory.onSettled(now)?.let { state.keyboardPx = it }
+      }
+    }
+  }
+  // E il campo toccato col pannello aperto: quando la tastiera e' arrivata, il pannello lascia il posto (senza salto,
+  // perche' fino a li' la tastiera lo copriva).
   LaunchedEffect(state, ime, density) {
     var previous = -1
     snapshotFlow { ime.getBottom(density) }.collect { now ->
-      if (now > 0 && now == previous) state.keyboardPx = now
       if (state.isOpen && now > 0 && now > previous && previous >= 0 && now >= currentHeight * 0.98f) {
         state.close()
         reserve.snapTo(0f)
@@ -338,6 +352,54 @@ fun FluidAttachmentPanelHost(
       contentPlaceable.place(0, 0)
       panelPlaceable.place(0, full - reserved)
     }
+  }
+}
+
+/**
+ * R39 · P-93 · La memoria dell'altezza della tastiera del pannello degli allegati: quale altezza ricordare, dai valori
+ * dell'inset `ime` così come arrivano (uno nuovo solo quando cambia, fotogramma per fotogramma mentre la tastiera si muove).
+ *
+ * Due momenti, e vince l'ultimo:
+ *  - **si ferma** ([onSettled]): il valore positivo non cambia da [SettleMillis]: l'animazione degli inset è finita, quella è
+ *    l'altezza (una tastiera che cambia, per un'altra o per la rotazione, si ferma a un valore nuovo e lo sostituisce);
+ *  - **comincia a calare** ([onInset]): il primo valore più basso dopo una salita o dopo una sosta ricorda quello di prima, il
+ *    punto più alto raggiunto. Serve quando la tastiera sparisce subito dopo essersi aperta (il «+» la nasconde) senza
+ *    che [SettleMillis] sia passato. I valori di mezzo di una discesa non si ricordano mai.
+ *
+ * Una tastiera che si chiude prima di fermarsi ricorda il punto raggiunto; la prossima apertura, ferma, lo corregge.
+ */
+internal class FluidKeyboardMemory {
+  private var previous = 0
+  private var falling = false
+
+  /** Un valore nuovo dell'inset, in px. Torna l'altezza da ricordare adesso, o `null`. */
+  fun onInset(now: Int): Int? {
+    val last = previous
+    previous = now
+    return when {
+      now > last -> {
+        falling = false
+        null
+      }
+      now < last -> {
+        val started = !falling
+        // A zero la discesa e' finita: la prossima apertura riparte da capo.
+        falling = now > 0
+        last.takeIf { started && it > 0 }
+      }
+      else -> null
+    }
+  }
+
+  /** Il valore [now] e' fermo da [SettleMillis]: se c'e' una tastiera, e' la sua altezza. */
+  fun onSettled(now: Int): Int? {
+    falling = false
+    return now.takeIf { it > 0 }
+  }
+
+  companion object {
+    /** Quanto deve restare fermo un inset positivo perche' si dica che la tastiera ha finito di muoversi. */
+    const val SettleMillis: Long = 120L
   }
 }
 

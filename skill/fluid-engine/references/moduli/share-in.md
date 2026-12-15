@@ -57,6 +57,21 @@ dichiara in `trustedAuthorities`. «Servito dall'app stessa» lo dice il `Packag
 quindi vale anche per un provider dell'app con un'autorità che non comincia col nome del pacchetto; il prefisso del
 pacchetto resta come ripiego (R2).
 
+**I nomi di ciò che non è arrivato (R39 · E-157).** Quando **nessun** Uri passa (un `SEND` o un `SEND_MULTIPLE` tutto rifiutato,
+un «apri con» rifiutato), `Unsupported(UnsafeUri)` porta in coda **`names: List<String>`** (vuoto di serie): i nomi ripuliti di
+quello che non è arrivato, nell'ordine, al massimo venti, così la riga può dire «Non arrivati: prova-arrivo.bin (non
+sicuro)» (F3.4b M12 di Archive) invece di un «non sicuro» senza nome. Vuoto per ogni altro motivo, e per un indirizzo di cui
+non si legge un nome. **Perché è sicuro:** il nome viene **solo** da `uri.lastPathSegment`, il testo dell'indirizzo che l'altra
+app ha scritto; **mai una `query` al `ContentResolver`**, quindi nessun provider (suo o nostro) viene aperto, nessun file
+letto, nessun codice altrui eseguito (la prova ha un provider che conta ogni chiamata: zero). Lo stesso testo, se l'altra app
+lo ha scritto, lo vede già la persona nel foglio di condivisione di Android. È ripulito come `fluidDisplayName` (controlli e
+cambi di direzione del testo diventano `_`: «fattura‮fdp.exe» non si legge «fatturaexe.pdf»), senza percorsi (solo l'ultimo
+pezzo: `a%2Fb%2F..%2Fpassw.txt` è `passw.txt`), senza punti e spazi ai bordi, nei 255 byte di Android con l'estensione intera.
+`..` e i nomi di soli spazi non sono nomi. Il foglio (`FluidShareInSheet`) per ora mostra ancora «Non arrivati: non sicuro»:
+l'app che vuole la riga col nome legge `names` e la compone da sé (un seguito della R39 la porta nella riga di stato del
+foglio). Compatibilità: `Unsupported(problem)` e `Unsupported(problem, detail)` restano (costruttore `@Deprecated(HIDDEN)`
+a due parametri, compreso quello con la maschera dei valori di serie); la firma nuova ha `names` per ultimo.
+
 ## Chi ha condiviso: il deputato confuso (F8.88, E-57)
 
 Un'app che **non può** leggere un file non deve poterlo far leggere a un'app Pampa che invece può (Pampa Archive ha
@@ -590,4 +605,4 @@ con l'impronta che non combacia tenuto e mai pubblicato; il pezzo a metà tolto 
 lettura dell'indice della R28; un tentativo andato male, col pezzo che non si chiude o la voce che non si scrive, che
 lascia la cartella vuota come prima; `release` che non tocca i file, ripetuto, estraneo, con l'indice che non si legge, la copia
 rilasciata e spostata che torna col suo nome, la voce verificata non ancora rinominata lasciata stare).
-R38 (E-112, M-149), in `engine-share-in/src/test`: `R38E112ShareInActionsTest` (azioni sotto le destinazioni che ricevono `FluidShareInContent` con `nameOf`, blocco `Saving` su Annulla/Back/scrim, ripristino su errore, firma JVM della R37 preservata come `@Deprecated(HIDDEN)`) e `R38M149ShareInSafetyTest` (`file://` e provider stesso pacchetto in lista mista marcati `refused = true` e `notGranted = true`, `FluidShareIn.isUnsafeUri`/`fluidUnsafeUri`, `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_PROCESS_TEXT` sicuri con `BadParcelableException` e tipi errati, tetti `MaxTextChars`/`MaxSubjectChars`/`MaxUrlChars` senza spezzare surrogate UTF-16).
+R39 (E-157), in `engine-share-in/src/test`: `R39E157RefusedNamesTest` (un `file://`, più Uri tutti rifiutati, un provider esterno senza concessione che **non viene mai interrogato** — un provider finto che conta ogni chiamata —, un «apri con» rifiutato; nomi ripuliti da controlli, cambi di direzione e percorsi, tetto dei 255 byte e dei 20 nomi, nome mancante, firme di prima del costruttore). R38 (E-112, M-149), in `engine-share-in/src/test`: `R38E112ShareInActionsTest` (azioni sotto le destinazioni che ricevono `FluidShareInContent` con `nameOf`, blocco `Saving` su Annulla/Back/scrim, ripristino su errore, firma JVM della R37 preservata come `@Deprecated(HIDDEN)`) e `R38M149ShareInSafetyTest` (`file://` e provider stesso pacchetto in lista mista marcati `refused = true` e `notGranted = true`, `FluidShareIn.isUnsafeUri`/`fluidUnsafeUri`, `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_PROCESS_TEXT` sicuri con `BadParcelableException` e tipi errati, tetti `MaxTextChars`/`MaxSubjectChars`/`MaxUrlChars` senza spezzare surrogate UTF-16).

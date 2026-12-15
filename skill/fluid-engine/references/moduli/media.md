@@ -205,6 +205,15 @@ Due presentazioni dello stesso contenuto (le foto recenti in cima, poi le fonti)
   resta fermo mentre la tastiera scende; toccando il campo la tastiera sale sopra il pannello e quando è arrivata il
   pannello lascia il posto. Senza tastiera sale con la molla dei fogli (0,86 / 380). La quota e la parte riservata si
   leggono in misura: la tastiera che si muove non ricompone la schermata.
+  **L'ultima altezza vista (R39 · P-93).** Prima della R39 l'altezza non si ricordava mai: la riga che la scriveva
+  (`now == previous`) non si avverava, perché `snapshotFlow` non emette due valori uguali di fila, e riaprendo «+» a
+  tastiera chiusa il pannello tornava ai 300 dp (nella ripresa del Tab S9: ~670 px invece dei 765 px della tastiera; in
+  orizzontale su un telefono sarebbe stato un salto verso l'alto). Ora una regola a parte (`FluidKeyboardMemory`) guarda i
+  valori dell'inset `ime` e ricorda **l'altezza quando la tastiera si ferma** (nessun cambio per 120 ms: l'animazione
+  degli inset è finita; una tastiera diversa o la rotazione la sostituiscono) **e il punto più alto quando comincia a calare**
+  (si chiude, o il «+» la nasconde prima che passi quel tempo). I valori di mezzo di una salita o di una discesa non si
+  ricordano mai; una tastiera richiusa prima di fermarsi ricorda il punto raggiunto, e la prossima apertura ferma lo corregge.
+  Niente fotogrammi a riposo: è una coroutine che aspetta, e il movimento ridotto non cambia niente.
 
 La **striscia delle recenti**: 30 foto da 84 dp con 2 dp fra l'una e l'altra (il selettore compatto di iOS 17); un tocco **allega subito** (la sorgente consegna quell'elemento,
 `onAttach`) e la foto porta il **numero** del vassoio finché è fra gli allegati (`attached`, le chiavi in ordine), un altro
@@ -263,6 +272,9 @@ suo per `ACTION_IMAGE_CAPTURE`, i file `OpenMultipleDocuments`, la posizione il 
   non arrivano non si tengono come nessun album). R3: nel MediaStore finto una pagina e gli album che lanciano o col
   cursore nullo lanciano anche dalla sorgente; nel contratto la risposta `error` di pagine e album è un errore, non un
   vuoto, e l'accesso resta pieno.
+- R39 · P-93: `R39P93KeyboardMemoryTest` (la regola pura sulle sequenze di valori: 0 → 765 → 0, la salita e la discesa a
+  fotogrammi, una tastiera che cambia altezza, una richiusa a metà) e `R39P93KeyboardHeightTest` (Robolectric, con gli inset
+  `ime` veri mandati alla vista di Compose: 0 → 765 → 765 → 0 poi «+» → pannello alto 765 px, la tastiera ferma, una che cambia).
 - `engine-ui`: `FluidSelectionLimitTest` (l'ordine dei tocchi, il tetto, il salvataggio, le parole del numero).
 - `sample`: `F8p14MediaUiTest`, col dito vero e il vetro vero (la scelta col numero e lo scalare, il dito di lato, il tetto,
   la foto sola, gli album di due sorgenti, la ricerca per significato, il permesso negato e «solo alcune» col dialogo di

@@ -1,13 +1,19 @@
 package dev.antigravity.fluidengine.playback
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -71,6 +77,13 @@ import org.json.JSONObject
  *  - **in pausa** fa quello che decide Media3: dalla 1.6 resta in primo piano fino a 10 minuti, così Play nella notifica
  *    o sulle cuffie riprende anche con l'app in secondo piano (da Android 12 un servizio fuori dal primo piano non ci
  *    può tornare da solo); con la 1.5.1 esce subito dal primo piano e la notifica resta, da togliere col dito.
+ *
+ * **Un avvio tardivo di Media3 dopo Stop** (R39, E-159). Con la 1.11.1 Media3 può richiamare `startForegroundService` dopo
+ * che il servizio si è fermato da sé: lo trova avviato, fuori dal primo piano e senza clienti. Con l'ascolto già chiuso e
+ * per il solo intento che il gestore delle notifiche manda a sé, [onStartCommand] ferma il servizio come
+ * `MediaSessionService.stopSelfSafely()` (primo piano con una notifica muta, poi fuori, poi `stopSelf`): niente
+ * `ForegroundServiceDidNotStartInTimeException` su Android 12+. Un tasto delle cuffie o un'azione della notifica non
+ * cambiano.
  *
  * Media3 1.5.1 crede al nome del pacchetto che un controllo dice di avere (e da quel nome decide «fidato»): qui il nome
  * deve essere di chi chiama.
@@ -239,6 +252,100 @@ open class FluidPlaybackService : MediaSessionService() {
       current.setAvailableCommands(notification, AppSessionCommands, notificationPlayerCommands(hide))
     }
     if (hide) stopSelf()
+  }
+
+  /**
+   * R39 · E-159 (Pampa Archive, confermata sul Tab S9) · Un avvio tardivo di Media3 con l'ascolto già chiuso.
+   *
+   * Quando Media3 1.11.1 porta il servizio in primo piano chiama `startForegroundService` con il proprio intento, e può
+   * farlo **dopo** lo `stopSelf()` di [followClosed]: la notifica si è appena tolta, ma la richiesta di avvio era già
+   * partita. Il servizio resta avviato, fuori dal primo piano e senza clienti (`startRequested=true`, `primo piano=false`,
+   * `collegamenti=0`), finché non lo ferma qualcun altro; e Android 12+ chiude l'app con
+   * `ForegroundServiceDidNotStartInTimeException` se una `startForegroundService` non vede un `startForeground` in pochi
+   * secondi.
+   *
+   * Qui, con la notifica già chiusa ([notificationClosed], e il lettore ancora chiuso: se intanto è ripartito, non si
+   * tocca niente) e solo per l'intento che il gestore delle notifiche manda a sé ([isMediaNotificationStart]), il servizio
+   * si ferma **come `MediaSessionService.stopSelfSafely()`** della 1.11.1 (privato, quindi rifatto qui): prima in primo
+   * piano con una notifica muta e subito tolta, poi fuori dal primo piano, poi `stopSelf`. Mai per `ACTION_MEDIA_BUTTON`,
+   * per le azioni dei tasti della notifica o per quelle personalizzate: quelle hanno un'azione, e le gestisce Media3.
+   *
+   * `super` va sempre per primo: Media3 tiene lì il conto dell'avvio e, con un intento vecchio di un'altra istanza, si
+   * ferma da sé (il passaggio sicuro qui sotto, ripetuto, non fa danni). Con la 1.5.1 l'intento è lo stesso, solo senza
+   * l'uid: vale lo stesso.
+   */
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val result = super.onStartCommand(intent, flags, startId)
+    if (notificationClosed && closed && isMediaNotificationStart(intent)) {
+      stopSelfSafely(startId)
+      // Se il processo muore prima che il sistema abbia fermato il servizio, non lo si ricrea per niente.
+      return START_NOT_STICKY
+    }
+    return result
+  }
+
+  /**
+   * R39 · E-159 · Vero per l'intento che il gestore delle notifiche di Media3 manda al servizio per entrare in primo piano
+   * (`startSelfIntent`): esplicito verso **questa** classe (anche quella di un'app che estende il servizio), **senza
+   * azione e senza dato**. Dalla 1.11 porta anche l'uid dell'istanza, ma non lo si controlla: senza azione né dato, per
+   * Media3 non c'è niente da eseguire, qualunque cosa porti. Un tasto delle cuffie (`ACTION_MEDIA_BUTTON`), un'azione
+   * della notifica o un comando personalizzato hanno un'azione: non sono mai questo.
+   */
+  internal fun isMediaNotificationStart(intent: Intent?): Boolean {
+    if (intent == null || intent.action != null || intent.data != null) return false
+    val target = intent.component ?: return false
+    return target.className == javaClass.name && target.packageName == packageName
+  }
+
+  /**
+   * R39 · E-159 · Ferma il servizio come `MediaSessionService.stopSelfSafely()` (Media3 1.11.1), che è privato:
+   * 1. entra in primo piano con una notifica muta, di tipo `mediaPlayback` (da Android 10; prima senza tipo): chi ha
+   *    chiamato `startForegroundService` ottiene il suo `startForeground` in tempo;
+   * 2. esce dal primo piano togliendo la notifica;
+   * 3. `stopSelf(startId)`: si ferma solo se nessun altro avvio è arrivato nel frattempo (un tasto delle cuffie che
+   *    ripartisse subito non si perde).
+   * Se Android non lascia entrare in primo piano (da Android 12, `ForegroundServiceStartNotAllowedException`), si ferma
+   * lo stesso: è un'eccezione di stato, come per Media3. Il registro porta solo il nome del tipo di eccezione.
+   */
+  private fun stopSelfSafely(startId: Int) {
+    try {
+      ensureShutdownChannel()
+      val notification = shutdownNotification()
+      if (Build.VERSION.SDK_INT >= 29) {
+        startForeground(ShutdownNotificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+      } else {
+        startForeground(ShutdownNotificationId, notification)
+      }
+      stopForeground(STOP_FOREGROUND_REMOVE)
+    } catch (e: RuntimeException) {
+      Log.w(LogTag, "Chiusura sicura del servizio: ${e.javaClass.simpleName}")
+    } finally {
+      stopSelf(startId)
+    }
+  }
+
+  /** R39 · E-159 · Il canale di Media3 (`default_channel_id`), se manca: la notifica di chiusura deve averne uno (Android 8+). */
+  private fun ensureShutdownChannel() {
+    val manager = getSystemService(NotificationManager::class.java) ?: return
+    if (manager.getNotificationChannel(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID) != null) return
+    val channel = NotificationChannel(
+      DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID,
+      getString(R.string.fluid_playback_channel),
+      NotificationManager.IMPORTANCE_LOW,
+    )
+    if (Build.VERSION.SDK_INT <= 27) channel.setShowBadge(false)
+    manager.createNotificationChannel(channel)
+  }
+
+  /** R39 · E-159 · La notifica di chiusura, come quella di Media3: muta, segreta, non fissa, rimandata (Android 12+). */
+  private fun shutdownNotification(): Notification {
+    val builder = Notification.Builder(this, DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID)
+      .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+      .setOnlyAlertOnce(true)
+      .setVisibility(Notification.VISIBILITY_SECRET)
+      .setOngoing(false)
+    if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED)
+    return builder.build()
   }
 
   override fun onDestroy() {
@@ -416,6 +523,13 @@ open class FluidPlaybackService : MediaSessionService() {
 
   internal companion object {
     const val SessionId = "fluid-playback"
+
+    /**
+     * R39 · E-159 · Il numero della notifica di chiusura: lo stesso che usa Media3 (`SHUTDOWN_NOTIFICATION_ID`, 1.11.1), così
+     * se la chiusura la fa anche lui le due si sostituiscono invece di sommarsi.
+     */
+    const val ShutdownNotificationId = 20938
+    private const val LogTag = "FluidPlayback"
 
     /**
      * F8.60 (E-41) · L'ascolto è chiuso: la coda è finita ([Player.STATE_ENDED]), o il lettore è tornato fermo

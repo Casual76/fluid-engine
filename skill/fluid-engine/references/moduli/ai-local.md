@@ -160,6 +160,23 @@ P-38a § 2.4). L'engine dà:
   notifica sempre lì finché il servizio gira, la barra con o senza misura (`notification(context, progress)`). Le parole
   sono del modulo, in italiano e in inglese.
 
+**Come entrare in primo piano (R39 · E-158): la funzione della piattaforma, non `ServiceCompat`.** Nel servizio:
+
+```kotlin
+val notification = LocalSpeechForeground.notification(this)
+if (Build.VERSION.SDK_INT >= 29) {
+  startForeground(LocalSpeechForeground.NotificationId, notification, LocalSpeechForeground.serviceType())
+} else {
+  startForeground(LocalSpeechForeground.NotificationId, notification)   // minSdk 26: prima di Android 10 non c'è il tipo
+}
+```
+
+`ServiceCompat.startForeground(…, type)` di `androidx.core` 1.18 (`ServiceCompat$Api34Impl`) applica al tipo la maschera
+`type & 0x40000FFF`, cioè solo i tipi di Android 14: **azzera `mediaProcessing` (`0x2000`, Android 15)** e su Android 15 e
+dopo `startForeground` lancia `InvalidForegroundServiceTypeException`. `Service.startForeground(id, notification, type)` della
+piattaforma passa il tipo com'è. (Nell'engine non c'è nessun'altra chiamata a `ServiceCompat.startForeground`: l'esempio del
+KDoc di `LocalSpeechForeground` era l'unico.)
+
 ## La telemetria di ONNX Runtime
 
 L'AAR di ONNX Runtime 1.32.0 dichiara un `ContentProvider` (`ai.onnxruntime.TelemetryInitializer`) che parte **a ogni

@@ -72,7 +72,8 @@ enum class FluidShareInProblem {
 
   /**
    * Un `file://`, un Uri dell'app stessa, o (F8.88, E-57) un Uri che chi ha condiviso non poteva farci leggere: mai letti,
-   * sono la strada per far leggere all'app file che non deve dare.
+   * sono la strada per far leggere all'app file che non deve dare. Quando nessuno e' arrivato, [FluidIncoming.Unsupported.names]
+   * (R39, E-157) porta i nomi ripuliti, letti solo dal testo degli indirizzi.
    */
   UnsafeUri,
 
@@ -101,8 +102,25 @@ sealed class FluidIncoming {
    */
   class Files(val files: List<FluidIncomingFile>, val text: String? = null, val viewed: Boolean = false) : FluidIncoming()
 
-  /** Niente da tenere, e perche'. */
-  class Unsupported(val problem: FluidShareInProblem, val detail: String = "") : FluidIncoming()
+  /**
+   * Niente da tenere, e perche'. [detail] e' un'indicazione tecnica (lo schema dell'indirizzo rifiutato, l'azione sconosciuta).
+   *
+   * **R39 · E-157 · [names]:** con [FluidShareInProblem.UnsafeUri] (nessun indirizzo concesso: un solo `SEND`, un
+   * `SEND_MULTIPLE`, un «apri con» rifiutato) sono i nomi di quello che non e' arrivato, **ripuliti**, per dire «Non
+   * arrivati: prova-arrivo.bin (non sicuro)» invece di un «non sicuro» senza nome. Vuoto per ogni altro motivo, e quando
+   * dell'indirizzo non si legge un nome. Sono nell'ordine dell'arrivo, al massimo [FluidShareIn.MaxRefusedNames] (venti).
+   *
+   * Perche' e' sicuro: il nome viene **solo** da `uri.lastPathSegment`, il testo dell'indirizzo che l'altra app ha scritto, mai
+   * da una `query` al `ContentResolver` (che aprirebbe il provider dell'altra app, o uno nostro non dichiarato fidato): nessun
+   * codice altrui gira e nessun dato nostro viene letto. E' ripulito come i nomi mostrati dal foglio (`fluidDisplayName`: niente
+   * caratteri di controllo ne' cambi di direzione del testo), senza percorsi (solo l'ultimo pezzo, anche dopo `%2F` e `\`),
+   * senza punti e spazi ai bordi e nei 255 byte di Android. Non porta niente piu' di quello che l'altra app ha scritto: la
+   * persona legge un nome che l'altra app ha dato, accanto a «non sicuro».
+   */
+  class Unsupported(val problem: FluidShareInProblem, val detail: String = "", val names: List<String> = emptyList()) : FluidIncoming() {
+    @Deprecated("Aggiunto `names` in coda: la firma di prima resta per chi e' gia' compilato.", level = DeprecationLevel.HIDDEN)
+    constructor(problem: FluidShareInProblem, detail: String = "") : this(problem, detail, emptyList())
+  }
 }
 
 /**
@@ -133,6 +151,9 @@ object FluidShareIn {
   /** R38 · M-149 · Tetto di lunghezza di serie per un URL condiviso (`ACTION_VIEW` o link in `EXTRA_TEXT`). */
   const val MaxUrlChars: Int = 8 * 1024
 
+  /** R39 · E-157 · Quanti nomi al massimo porta [FluidIncoming.Unsupported.names] (i primi, nell'ordine dell'arrivo). */
+  internal const val MaxRefusedNames: Int = 20
+
   /**
    * R38 · M-149 · Vero se [uri] non va mai aperto per questa app: schema diverso da `content://` (es. `file://`),
    * autorità mancante, o provider appartenente a questa stessa app non dichiarato in [FluidShareInPolicy.trustedAuthorities].
@@ -157,7 +178,8 @@ object FluidShareIn {
    * nella lista solo per mostrare cosa non è arrivato, sempre con [FluidIncomingFile.refused] e
    * [FluidIncomingFile.notGranted] a `true`: [copy] lo scarta come [FluidShareInProblem.UnsafeUri], e chi copia da sé
    * deve saltarlo sempre (e usare [isUnsafeUri] / [fluidUnsafeUri] prima di aprire qualsiasi Uri). Se nessuno passa,
-   * restituisce [FluidIncoming.Unsupported] con `UnsafeUri`. Anche `EXTRA_TEXT`, `EXTRA_SUBJECT` ed `EXTRA_PROCESS_TEXT`
+   * restituisce [FluidIncoming.Unsupported] con `UnsafeUri`, e (R39, E-157) con [FluidIncoming.Unsupported.names]: i nomi
+   * ripuliti presi dal solo testo degli indirizzi, senza interrogare nessun provider. Anche `EXTRA_TEXT`, `EXTRA_SUBJECT` ed `EXTRA_PROCESS_TEXT`
    * sono letti in modo protetto da extra di tipo errato o `Bundle` guasti, e limitati a [MaxTextChars] / [MaxSubjectChars].
    */
   suspend fun read(
@@ -238,9 +260,9 @@ internal fun fluidIncomingShape(
           if (url.length > FluidShareIn.MaxUrlChars) FluidIncoming.Unsupported(FluidShareInProblem.TooLarge)
           else FluidIncoming.Link(url, null)
         }
-        "content" -> if (unsafe(data) || !granted(data)) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri)
+        "content" -> if (unsafe(data) || !granted(data)) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, "", fluidRefusedNames(listOf(data)))
         else FluidIncoming.Files(listOf(FluidIncomingFile(data, type, null, null)), viewed = true)
-        else -> FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, data.scheme.orEmpty())
+        else -> FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, data.scheme.orEmpty(), fluidRefusedNames(listOf(data)))
       }
     }
     else -> {
@@ -255,7 +277,8 @@ internal fun fluidIncomingShape(
           // R2, R38 (M-149) · Tutti insicuri: niente da tenere. Alcuni: restano nella lista con `notGranted = true` e
           // `refused = true` cosi' sia `FluidShareIn.copy` sia chi copia da se' li scartano sempre, mentre la persona
           // legge quali non sono arrivati invece di vederli sparire.
-          if (refused.size + denied.size == uris.size) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, uris.first().scheme.orEmpty())
+          // R39 (E-157) · Con i nomi ripuliti dal solo testo degli indirizzi: mai una query a chi li ha mandati.
+          if (refused.size + denied.size == uris.size) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, uris.first().scheme.orEmpty(), fluidRefusedNames(uris))
           else FluidIncoming.Files(uris.map { uri ->
             when (uri) {
               in refused -> FluidIncomingFile(uri, null, uri.lastPathSegment, null, notGranted = true, refused = true)
@@ -272,6 +295,28 @@ internal fun fluidIncomingShape(
       }
     }
   }
+}
+
+/**
+ * R39 · E-157 · I nomi mostrabili degli indirizzi rifiutati in blocco ([FluidIncoming.Unsupported.names]): quelli che hanno
+ * un nome, nell'ordine, i primi [FluidShareIn.MaxRefusedNames]. Vedi [fluidRefusedName].
+ */
+internal fun fluidRefusedNames(uris: List<Uri>): List<String> =
+  uris.asSequence().mapNotNull(::fluidRefusedName).take(FluidShareIn.MaxRefusedNames).toList()
+
+/**
+ * R39 · E-157 · Il nome mostrabile di un indirizzo rifiutato, **solo** dal suo `lastPathSegment` (il testo dell'indirizzo, già
+ * decodificato: `%2F` diventa `/`): mai una `query` al `ContentResolver`, mai un provider interrogato, mai un file aperto.
+ * Ripulito come `fluidDisplayName` (controlli, cambi di direzione e a capo diventano `_`), senza percorsi (dopo l'ultimo `/` o
+ * `\`), senza punti e spazi ai bordi, nei 255 byte di Android con l'estensione intera. Nullo se non c'è un nome (un
+ * indirizzo senza percorso, `..`, solo spazi).
+ */
+internal fun fluidRefusedName(uri: Uri): String? {
+  val segment = runCatching { uri.lastPathSegment }.getOrNull() ?: return null
+  val last = segment.substringAfterLast('/').substringAfterLast('\\')
+  val clean = fluidCleanControls(last).trim().trim('.', ' ')
+  if (clean.isEmpty()) return null
+  return fluidFitName(clean, FluidShareInNameMaxBytes)
 }
 
 /** R38 · M-149 · Un testo letto in modo protetto da un extra, con l'indicazione se è stato tagliato al tetto. */

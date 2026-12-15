@@ -10,7 +10,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `class Text(val text: String, val subject: String?, val selection: Boolean = false, val readOnly: Boolean = true) : FluidIncoming()` — Un testo; [selection] vero se viene dal menu del testo selezionato (`PROCESS_TEXT`), [readOnly] se non si puo' sostituire.
   - `class Link(val url: String, val title: String?) : FluidIncoming()` — Un link, col titolo che l'app di partenza gli da' (Chrome lo mette nell'oggetto).
   - `class Files(val files: List<FluidIncomingFile>, val text: String? = null, val viewed: Boolean = false) : FluidIncoming()` — Dei file, con il testo che li accompagna se c'e'. [viewed] vero per «apri con» (`VIEW`).
-  - `class Unsupported(val problem: FluidShareInProblem, val detail: String = "") : FluidIncoming()` — Niente da tenere, e perche'.
+  - `class Unsupported(val problem: FluidShareInProblem, val detail: String = "", val names: List<String> = emptyList()) : FluidIncoming()` — Niente da tenere, e perche'. [detail] e' un'indicazione tecnica (lo schema dell'indirizzo rifiutato, l'azione sconosciuta).
 - `object FluidShareIn` — Lettura e copia degli arrivi da altre app (4.0, F8.10). Il flusso di un'attivita' che riceve:
   - `val Actions: Set<String>` — Le azioni che l'engine sa leggere.
   - `const val UnknownCaller: Int` — F8.88 (E-57) · «Non si sa chi ha mandato l'intent»: `Process.INVALID_UID`.

@@ -20,10 +20,20 @@ import androidx.core.app.NotificationCompat
  * - prima: nessun tipo.
  *
  * ```
- * // nel servizio di PampAI
- * ServiceCompat.startForeground(this, LocalSpeechForeground.NotificationId, LocalSpeechForeground.notification(this),
- *   LocalSpeechForeground.serviceType())
+ * // nel servizio di PampAI: la funzione della piattaforma, protetta dal livello di Android (minSdk 26)
+ * val notification = LocalSpeechForeground.notification(this)
+ * if (Build.VERSION.SDK_INT >= 29) {
+ *   startForeground(LocalSpeechForeground.NotificationId, notification, LocalSpeechForeground.serviceType())
+ * } else {
+ *   startForeground(LocalSpeechForeground.NotificationId, notification)
+ * }
  * ```
+ *
+ * **Perche' non `ServiceCompat.startForeground`** (R39, E-158): in `androidx.core` 1.18 `ServiceCompat$Api34Impl` applica ai
+ * tipi la maschera `type & 0x40000FFF`, cioe' solo i tipi di Android 14. `mediaProcessing` (`0x2000`, Android 15) viene
+ * azzerato e `startForeground` lancia `InvalidForegroundServiceTypeException` su Android 15 e dopo. `Service.startForeground(id,
+ * notification, type)` della piattaforma (da Android 10, API 29) passa il tipo cosi' com'e'; prima di Android 10 non c'e'
+ * tipo e basta la forma a due parametri.
  */
 object LocalSpeechForeground {
   /** Il canale, silenzioso. */

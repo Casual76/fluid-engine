@@ -492,6 +492,7 @@ ready.provider.stream(request).collect { delta ->
   when (delta) {
     is ChatDelta.Text -> out.append(delta.text)
     is ChatDelta.ToolCallPart -> assembler.add(delta)
+    is ChatDelta.Thinking -> Unit         // R39: un pezzo di pensiero del modello, MAI nel testo (vedi sotto)
     is ChatDelta.Raw -> Unit              // da conservare in Message.Assistant.raw se si continua il giro
     is ChatDelta.Finish -> Unit           // reason, usage, rateLimit, citations
   }
@@ -505,8 +506,18 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
 - `Message.Assistant.raw` / `rawProvider`: cio' che **quel provider pretende di rivedere identico** al giro dopo — le thought signature di Gemini sulle `functionCall`, i
   `reasoning_details` di OpenRouter. Un adattatore li rimanda solo se `rawProvider` e' il suo; altrimenti li ignora e ricostruisce (Gemini: con `GeminiCodec.SKIP_SIGNATURE`).
 - `ReasoningLevel` (`NONE`, `LOW`, `MEDIUM`, `HIGH`) si traduce per provider e, dalla 4.0 (F9.10d), **per famiglia di modelli** (`ModelProfiles`, la sezione sotto): Groq `reasoning_effort`
-  (+ `reasoning_format: hidden` se il modello ragiona, perche' con i tool Groq accetta solo `parsed` o `hidden`; gpt-oss `include_reasoning: false`), Gemini `thinkingConfig.thinkingLevel`
-  (o `thinkingBudget` sui 2.5), OpenRouter `reasoning.effort` con `exclude: true` (il testo del ragionamento non serve, solo i dettagli da rimandare).
+  (+ `reasoning_format` se il modello ragiona, perche' con i tool Groq accetta solo `parsed` o `hidden`; gpt-oss `include_reasoning`), Gemini `thinkingConfig.thinkingLevel`
+  (o `thinkingBudget` sui 2.5), OpenRouter `reasoning.effort`.
+- **I pensieri del modello (R39, P-94): `ChatDelta.Thinking(text, summary)`.** Nello **stream** ogni adattatore li chiede e li manda a parte, mai come `Text`:
+  OpenRouter senza `reasoning.exclude` (riassunti e tracce di Claude, OpenAI, DeepSeek, Qwen…), Groq con `reasoning_format: "parsed"` (gpt-oss
+  `include_reasoning: true`), Gemini con `thinkingConfig.includeThoughts: true` quando il modello pensa davvero (non con un budget 0). Il codec li legge da
+  `delta.reasoning_details` (`reasoning.summary`, `reasoning.text`; `reasoning.encrypted` no), `delta.reasoning` e `delta.reasoning_content`, nell'ordine e una volta sola
+  (OpenRouter ripete lo stesso testo in due campi: `OpenAiCompatCodec.thinking(delta)`); Gemini dalle parti `thought: true` (`summary = true`), che restano fuori dalle
+  parti grezze da rimandare come prima. **Senza stream** (il router, il riassunto della storia, la riprova dopo uno stream rotto) tutto resta com'era: `exclude: true`,
+  `hidden`, `include_reasoning: false`, niente `includeThoughts`. Un Gemini che rifiuta `includeThoughts` per nome riprova senza (solo quello: il livello resta) e lo ricorda.
+  Un servizio che non manda pensieri da' gli stessi pezzi di prima. Il `toString` di `Thinking` dice solo la lunghezza (SEC-35): **chi consuma lo stream non mette mai un
+  pensiero nel testo, nei titoli, nella memoria ne' in un registro**. L'orchestratore li divide in passi ([ai-orchestrator.md](ai-orchestrator.md), «I pensieri del modello»).
+  Le voci `reasoning_details` di OpenRouter (ora anche col testo) restano nelle parti grezze per il giro dopo, in memoria, come le firme.
 - `ChatRequest.reasoningMaxTokens` (4.0, F9.10d): il posto per il ragionamento **sopra** `maxOutputTokens`, che resta per la risposta. I tre servizi contano il ragionamento dentro il
   tetto d'uscita; l'adattatore somma i due solo quando il modello ragiona davvero (`ModelProfile.thinks`). OpenRouter da' al ragionamento una quota di `max_tokens` (alto 80%, medio 50%,
   basso 20%): il tetto lascia comunque alla risposta i suoi `maxOutputTokens` (1.500 allo sforzo alto = 7.500). Null = come prima, un tetto solo. L'orchestratore lo riempie da
@@ -556,8 +567,8 @@ class RejectedFields { fun of(provider, endpoint, model): Set<String>; fun remem
 
 | servizio | famiglia | ragionamento (`NONE`, `LOW`, `MEDIUM`, `HIGH`) | altro |
 |---|---|---|---|
-| Groq | gpt-oss | `low`, `low`, `medium`, `high` (non si spegne) | `include_reasoning: false` al posto di `reasoning_format`; schema stretto |
-| Groq | Qwen 3.8 e dopo | `none`, `low`, `medium`, `high` | `reasoning_format: hidden`; schema senza `strict` |
+| Groq | gpt-oss | `low`, `low`, `medium`, `high` (non si spegne) | `include_reasoning` (`true` nello stream, R39; `false` senza) al posto di `reasoning_format`; schema stretto |
+| Groq | Qwen 3.8 e dopo | `none`, `low`, `medium`, `high` | `reasoning_format` (`parsed` nello stream, R39; `hidden` senza); schema senza `strict` |
 | Groq | Qwen 3 (`qwen3-32b`) | `none`, poi `default` | come sopra |
 | Groq | Llama 3, Gemma, Mistral | niente | `json_object` per il router |
 | Groq | Llama 4, Kimi | niente | schema senza `strict` |
@@ -750,6 +761,10 @@ Questi sono default di **prodotto**, rivisti a ogni release dell'engine: un'app 
   Qwen spento restano a 120.
 - `WebSearchCodecTest`: plugin `web` solo con la ricerca (accanto al parser PDF), Groq su GPT OSS senza strumenti locali, fonti da `annotations` / `search_results` / `groundingChunks` senza doppioni, accumulo nello stream.
 - `StreamTimeoutTest` (in `net`): il timeout della richiesta arriva alla socket, in stream e senza; un `tool_use_failed` non passa dall'auto-riparazione anche se nomina un campo.
+- R39 · P-94: `R39P94ThinkingWireTest`, con stream finti scritti a mano (niente rete, niente chiavi): OpenRouter chiede i pensieri solo nello stream (senza `exclude`) e manda
+  la traccia di Claude come `Thinking` una volta sola anche se arriva in `reasoning` e in `reasoning_details`; i riassunti di OpenAI con `summary`, le voci cifrate non lette ma
+  rimandate; Groq `parsed` e `include_reasoning: true` nello stream, `hidden` e `false` senza; `reasoning_content` di DeepSeek e Qwen; un servizio senza pensieri da' gli stessi
+  pezzi; Gemini `includeThoughts` solo nello stream e non con budget 0, le parti `thought` fuori da testo e parti grezze, la riprova senza `includeThoughts`; il `toString`.
 - **Non coperto**: le chiamate di rete vere ai quattro servizi (i test usano un server locale e fixture); il comportamento di Gemini con le thought signature reali.
 
 ## Dove guardare

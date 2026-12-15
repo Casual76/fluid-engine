@@ -25,6 +25,7 @@ import dev.antigravity.fluidengine.ai.provider.ToolChoice
 import dev.antigravity.fluidengine.ai.provider.ToolSpec
 import dev.antigravity.fluidengine.ai.provider.Usage
 import dev.antigravity.fluidengine.ai.provider.displayName
+import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import dev.antigravity.fluidengine.ai.tools.AiTool
 import dev.antigravity.fluidengine.ai.tools.AiToolCategory
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
@@ -79,9 +80,52 @@ data class AskResult(
    * Li disegna l'app (PampAI: nello slot `below` di `FluidAssistantBubble`).
    */
   val followUps: List<AnswerChip> = emptyList(),
+  /**
+   * R39 · P-94 · La sequenza intera del ragionamento della domanda, nell'ordine: i pensieri del modello divisi in passi
+   * (per titolo in grassetto, per paragrafo, per giro fra uno strumento e l'altro) e uno strumento per passo, con l'app di
+   * [AskInput.toolApp]. Va in `AssistantState.Done.reasoning`, e PampAI la salva nel `Run` e la mostra in
+   * `FluidAssistantReasoning`. Con un servizio che non manda pensieri ci sono solo gli strumenti. **Non e' la risposta**:
+   * non entra in [answer], nello scambio salvato, nel riassunto della storia, nella memoria ne' in [log]; il `toString` dei
+   * passi non porta i pensieri (SEC-35).
+   */
+  val reasoning: List<AiStatusStep> = emptyList(),
 ) {
   /** F9.13 · Letti piu' scritti dell'ultima chiamata; null se il servizio non li ha detti. */
   val lastCallTokens: Int? get() = lastCallUsage?.let { it.promptTokens + it.completionTokens }
+
+  /** La firma di R38, senza [reasoning] (R39, P-94): resta per chi e' compilato su R38. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    answer: String,
+    chips: List<AnswerChip>,
+    provider: ProviderId,
+    usage: Usage?,
+    toolsUsed: List<String>,
+    log: AiRequestLog,
+    tierReached: ModelTier,
+    lastCallUsage: Usage? = null,
+    lastCallModel: String? = null,
+    lastCallContextWindow: Int? = null,
+    followUps: List<AnswerChip> = emptyList(),
+  ) : this(answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, followUps, emptyList())
+
+  /** La `copy` di R38, senza [reasoning] (R39, P-94): la sequenza di questo risultato resta com'era. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    answer: String = this.answer,
+    chips: List<AnswerChip> = this.chips,
+    provider: ProviderId = this.provider,
+    usage: Usage? = this.usage,
+    toolsUsed: List<String> = this.toolsUsed,
+    log: AiRequestLog = this.log,
+    tierReached: ModelTier = this.tierReached,
+    lastCallUsage: Usage? = this.lastCallUsage,
+    lastCallModel: String? = this.lastCallModel,
+    lastCallContextWindow: Int? = this.lastCallContextWindow,
+    followUps: List<AnswerChip> = this.followUps,
+  ): AskResult = AskResult(
+    answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, followUps, reasoning,
+  )
 
   /** La firma di R37, senza [followUps] (R38, P-46): resta per chi e' compilato su R37. */
   @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -96,7 +140,7 @@ data class AskResult(
     lastCallUsage: Usage? = null,
     lastCallModel: String? = null,
     lastCallContextWindow: Int? = null,
-  ) : this(answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, emptyList())
+  ) : this(answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, emptyList(), emptyList())
 
   /** La `copy` di R37, senza [followUps] (R38, P-46): i suggerimenti di questo risultato restano com'erano. */
   @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -112,7 +156,7 @@ data class AskResult(
     lastCallModel: String? = this.lastCallModel,
     lastCallContextWindow: Int? = this.lastCallContextWindow,
   ): AskResult = AskResult(
-    answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, followUps,
+    answer, chips, provider, usage, toolsUsed, log, tierReached, lastCallUsage, lastCallModel, lastCallContextWindow, followUps, reasoning,
   )
 }
 
@@ -240,7 +284,51 @@ class AskInput<C>(
    * `FluidMarkdownOptions.chipTypes`. [chipFilter] sceglie poi, fra i tipi riconosciuti, quali chip tenere.
    */
   val chipTypes: Set<String> = ChipParser.KnownTypes,
+  /**
+   * R39 · P-94 · L'app di uno strumento, per i passi della sequenza del ragionamento ([AskResult.reasoning],
+   * `AssistantState.Working.reasoning`): riceve il nome dello strumento e da' il pacchetto (per l'icona) e l'etichetta,
+   * come `resolveToolApp` di `toAiStatusStep`. Di serie nessuna: la frase fissa del catalogo e il glifo dell'ambito.
+   */
+  val toolApp: (String) -> AiStatusToolApp? = { null },
 ) {
+  /** La firma di R38, senza [toolApp] (R39, P-94): resta per chi e' compilato su R38. */
+  @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+  constructor(
+    question: String,
+    mode: AskMode,
+    language: String,
+    settings: AiSettings,
+    providers: List<ReadyProvider>,
+    toolContext: C,
+    systemPrompt: String,
+    conversation: Conversation,
+    actionsEnabled: Boolean,
+    forceFinalPrompt: String = AiPrompts.forceFinal(language),
+    preselectedGroups: Set<AiToolGroup>? = null,
+    routerHint: Set<AiToolGroup> = emptySet(),
+    deepRequested: Boolean = false,
+    chipFilter: (AnswerChip) -> Boolean = { true },
+    attachmentFallback: suspend (ContentPart) -> String? = { null },
+    attachments: List<ContentPart> = emptyList(),
+    pinProvider: Boolean = false,
+    onModelUnavailable: (ProviderId, String) -> Unit = { _, _ -> },
+    prepareToolExecution: suspend (ToolCall) -> ToolExecution = { ToolExecution(UUID.randomUUID().toString()) },
+    onToolOutput: suspend (ToolCall, ToolExecution?, ToolOutput) -> Unit = { _, _, _ -> },
+    prepareToolParts: suspend (List<ContentPart>) -> List<ContentPart> = { it },
+    strictToolExecution: Boolean = false,
+    skipRouter: Boolean = false,
+    turnContext: String = "",
+    fileTokens: Int = 0,
+    nativeDocuments: Boolean = false,
+    followUps: Int = 0,
+    chipTypes: Set<String> = ChipParser.KnownTypes,
+  ) : this(
+    question, mode, language, settings, providers, toolContext, systemPrompt, conversation, actionsEnabled, forceFinalPrompt,
+    preselectedGroups, routerHint, deepRequested, chipFilter, attachmentFallback, attachments, pinProvider, onModelUnavailable,
+    prepareToolExecution, onToolOutput, prepareToolParts, strictToolExecution, skipRouter, turnContext, fileTokens,
+    nativeDocuments, followUps, chipTypes, { null },
+  )
+
   /** La firma di R37, senza [followUps] e [chipTypes] (R38): resta per chi e' compilato su R37. */
   @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
   constructor(
@@ -274,7 +362,7 @@ class AskInput<C>(
     question, mode, language, settings, providers, toolContext, systemPrompt, conversation, actionsEnabled, forceFinalPrompt,
     preselectedGroups, routerHint, deepRequested, chipFilter, attachmentFallback, attachments, pinProvider, onModelUnavailable,
     prepareToolExecution, onToolOutput, prepareToolParts, strictToolExecution, skipRouter, turnContext, fileTokens,
-    nativeDocuments, 0,
+    nativeDocuments, 0, ChipParser.KnownTypes, { null },
   )
 }
 
@@ -675,6 +763,8 @@ class AiOrchestrator<C>(
     val conversation = input.conversation
     if (input.providers.isEmpty()) throw AssistantFailure(FailureKind.NO_KEYS, null)
     val attempt = Attempt(providersOf(input).first())
+    // R39 · P-94: i pensieri del modello e gli strumenti, a passi, per Working, AskResult e Done. Mai nella risposta.
+    val trail = ReasoningTrail(input.language, question.hashCode(), input.toolApp)
     val toolTraces = mutableListOf<ToolTrace>()
     var usageTotal: Usage? = null
     // F9.13: l'ultima chiamata della risposta (non la somma), e il modello vero che l'ha servita.
@@ -730,7 +820,7 @@ class AiOrchestrator<C>(
       val covered = HistoryCompactor.covered(conversation)
       val fold = historyFoldPoint(input, conversation, attempt.provider, tier)
       if (fold > covered) {
-        state.value = AssistantState.Working(question, 0, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
+        state.value = AssistantState.Working.thinking(question, 0, config.maxRounds, attempt.provider.provider.id, tier, trail.steps())
         val (summary, usage) = summarize(input, attempt, conversation, covered, fold)
         conversation.summary = summary
         summarized = fold - covered
@@ -820,12 +910,12 @@ class AiOrchestrator<C>(
         // F9.13: un PDF che il modello legge cosi' com'e' (OpenRouter `native`).
         pdfEngine = if (input.nativeDocuments) ChatRequest.PdfEngineNative else null,
       )
-      state.value = AssistantState.Working(question, step, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
+      state.value = AssistantState.Working.thinking(question, step, config.maxRounds, attempt.provider.provider.id, tier, trail.steps())
       if (step == 1 && onRequestPrepared != null) {
         onRequestPrepared(requestPreview(input, attempt.provider, request.model, request.messages, request.tools, historyEnd))
       }
       val outcome = runTurnWithFailover(
-        input, attempt, budget, state, request, messages, tier, forceFinal, ::trimForContext,
+        input, attempt, budget, state, request, messages, tier, forceFinal, ::trimForContext, trail,
         routedFrom = routed.takeIf { it != model },
         onUnkept = { kept.remove(keptKey) },
       ) { s ->
@@ -868,9 +958,10 @@ class AiOrchestrator<C>(
       val assistant = Message.Assistant(outcome.text, outcome.calls, raw = outcome.raw, rawProvider = attempt.provider.provider.id)
       messages += assistant
       toolRound += assistant
+      trail.tools(outcome.calls.map { it.name })
       state.value = AssistantState.Working.forTool(
         question, step, config.maxRounds, statusKeyFor(outcome.calls), outcome.calls.size - 1,
-        attempt.provider.provider.id, tier, toolName = outcome.calls.firstOrNull()?.name,
+        attempt.provider.provider.id, tier, toolName = outcome.calls.firstOrNull()?.name, reasoning = trail.steps(),
       )
 
       // Le aperture di categorie e sottocategorie si decidono prima di eseguire: il testo che
@@ -1107,6 +1198,7 @@ class AiOrchestrator<C>(
       cleanText, chips, answerProvider, usageTotal, toolTraces.map { it.name }.distinct(), log, tierReached,
       lastCallUsage = lastCallUsage, lastCallModel = lastCallModel, lastCallContextWindow = lastWindow,
       followUps = parsed.followUps,
+      reasoning = trail.close(),
     )
   }
 
@@ -1778,6 +1870,8 @@ class AiOrchestrator<C>(
     startTier: ModelTier,
     forceFinal: Boolean,
     trim: () -> Unit,
+    /** R39 · P-94: la sequenza del ragionamento della domanda, che i pensieri di questo giro fanno crescere. */
+    trail: ReasoningTrail,
     /** F9.12: il router di modelli da cui viene il modello di [request], tenuto per la domanda; null se non e' tenuto. */
     routedFrom: String? = null,
     /** F9.12: chiamata quando il modello tenuto si lascia e il giro torna al router. */
@@ -1830,7 +1924,7 @@ class AiOrchestrator<C>(
     while (true) {
       val started = clock()
       val outcome: TurnOutcome? = try {
-        runTurn(attempt, attempt.provider, current, input, state, tier, started)
+        runTurn(attempt, attempt.provider, current, input, state, tier, started, trail)
       } catch (e: CancellationException) {
         throw e
       } catch (e: AssistantFailure) {
@@ -2003,7 +2097,13 @@ class AiOrchestrator<C>(
     state: MutableStateFlow<AssistantState>,
     tier: ModelTier,
     startedAt: Long,
+    trail: ReasoningTrail,
   ): TurnOutcome {
+    // R39 · P-94: ogni chiamata e' un giro nuovo dei pensieri, anche una riprova o un altro servizio.
+    trail.breakRound()
+    fun working() = AssistantState.Working.thinking(input.question, 0, config.maxRounds, ready.provider.id, tier, trail.steps())
+    // Quando la sequenza e' stata mostrata l'ultima volta: i pensieri aggiornano lo stato al piu' ogni THOUGHT_PUBLISH_MILLIS.
+    var thoughtShownAt: Long? = null
     val assembler = ToolCallAssembler()
     val text = StringBuilder()
     var firstTextAt = 0L
@@ -2032,7 +2132,17 @@ class AiOrchestrator<C>(
               // Il testo era un preambolo ("controllo..."): torna il lavoro, non la risposta.
               published = false
               shownAt = null
-              state.value = AssistantState.Working(input.question, 0, config.maxRounds, "thinking", 0, ready.provider.id, tier)
+              state.value = working()
+            }
+          }
+          is ChatDelta.Thinking -> {
+            // R39 · P-94: il pensiero va nella sequenza, mai nel testo. Si mostra mentre si pensa (non sopra una risposta
+            // gia' in arrivo), al piu' ogni THOUGHT_PUBLISH_MILLIS: uno stream manda decine di pezzi al secondo.
+            trail.think(delta.text)
+            val now = clock()
+            if (!published && (thoughtShownAt.let { it == null || now - it >= THOUGHT_PUBLISH_MILLIS })) {
+              thoughtShownAt = now
+              state.value = working()
             }
           }
           is ChatDelta.Raw -> raw = delta.raw
@@ -2047,7 +2157,8 @@ class AiOrchestrator<C>(
         (e is AiError.Network || e is AiError.Timeout || e is AiError.Server || e is AiError.Parse)
       if (!brokenMidway) throw e
       usageEvent(attempt, input, ready, request.model, tier, startedAt, null, RateLimitInfo.EMPTY, e, firstDeltaAt?.let { it - startedAt })
-      state.value = AssistantState.Working(input.question, 0, config.maxRounds, "thinking", 0, ready.provider.id, tier)
+      trail.breakRound()
+      state.value = working()
       val retryStarted = clock()
       val turn = ready.provider.complete(request)
       usageEvent(attempt, input, ready, request.model, tier, retryStarted, turn.usage, turn.rateLimit, servedModel = turn.servedModel)
@@ -2277,6 +2388,12 @@ private fun builtIn(text: String, escalate: Boolean = false): ToolOutput =
 
 /** Sotto questo tetto un risultato di tool accorciato non dice piu' niente: e' il pavimento di [AiOrchestrator]'s trim. */
 private const val TRIMMED_TOOL_TEXT_MIN = 400
+
+/**
+ * R39 · P-94: ogni quanto, al massimo, i pensieri del modello aggiornano [AssistantState.Working]. Uno stream ne manda
+ * decine al secondo; cinque aggiornamenti al secondo bastano a vederli arrivare senza ricomporre la UI a ogni pezzo.
+ */
+private const val THOUGHT_PUBLISH_MILLIS = 200L
 
 /**
  * La fine di una domanda che non ha risposta: la sessione la traduce in [AssistantState.Failed].

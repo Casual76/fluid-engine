@@ -24,7 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private class GroqProfileProbe : GroqProvider(AiHttp("test"), "k") {
-  fun wire(request: ChatRequest): JsonObject = body(request, stream = true, dropped = emptySet())
+  fun wire(request: ChatRequest, stream: Boolean = true): JsonObject = body(request, stream = stream, dropped = emptySet())
 }
 
 private class OpenRouterProfileProbe : OpenRouterProvider(AiHttp("test"), "k", "https://example.test", "Test") {
@@ -68,7 +68,9 @@ class ModelProfileWireTest {
     val none = GroqProfileProbe().wire(chat("openai/gpt-oss-120b", ReasoningLevel.NONE))
     assertEquals("low", none["reasoning_effort"].string())
     assertNull(none["reasoning_format"])
-    assertEquals("false", none["include_reasoning"].toString())
+    // R39 · P-94: in streaming il ragionamento arriva (per mostrarlo a passi); senza streaming resta spento come prima.
+    assertEquals("true", none["include_reasoning"].toString())
+    assertEquals("false", GroqProfileProbe().wire(chat("openai/gpt-oss-120b", ReasoningLevel.NONE), stream = false)["include_reasoning"].toString())
     assertEquals("medium", GroqProfileProbe().wire(chat("openai/gpt-oss-20b"))["reasoning_effort"].string())
     // Il router su gpt-oss tiene lo schema stretto: e' l'unica famiglia di Groq che lo regge.
     val strict = GroqProfileProbe().wire(router("openai/gpt-oss-20b"))
@@ -80,11 +82,15 @@ class ModelProfileWireTest {
   fun `Qwen su Groq e un modello che non si conosce ricevono quello di prima`() {
     val qwen = GroqProfileProbe().wire(chat("qwen/qwen3.8-27b"))
     assertEquals("medium", qwen["reasoning_effort"].string())
-    assertEquals("hidden", qwen["reasoning_format"].string())
+    // R39 · P-94: in streaming il ragionamento arriva separato dalla risposta (`parsed`); senza streaming resta nascosto.
+    assertEquals("parsed", qwen["reasoning_format"].string())
+    assertEquals("hidden", GroqProfileProbe().wire(chat("qwen/qwen3.8-27b"), stream = false)["reasoning_format"].string())
     assertEquals("none", GroqProfileProbe().wire(chat("qwen/qwen3.8-27b", ReasoningLevel.NONE))["reasoning_effort"].string())
+    assertNull("a ragionamento spento non si chiede il formato", GroqProfileProbe().wire(chat("qwen/qwen3.8-27b", ReasoningLevel.NONE))["reasoning_format"])
     val unknown = GroqProfileProbe().wire(chat("nuovo/modello-x"))
     assertEquals("medium", unknown["reasoning_effort"].string())
-    assertEquals("hidden", unknown["reasoning_format"].string())
+    assertEquals("parsed", unknown["reasoning_format"].string())
+    assertEquals("hidden", GroqProfileProbe().wire(chat("nuovo/modello-x"), stream = false)["reasoning_format"].string())
   }
 
   @Test

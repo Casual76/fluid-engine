@@ -79,7 +79,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun parseResponse(body: JsonElement?, rateLimit: RateLimitInfo): ChatTurn`
   - `fun citations(candidate: JsonElement?): List<Citation>` — Le fonti della ricerca di Google: i `groundingChunks` del candidato che vengono dal web.
   - `class StreamState`
-    - `val parts`
+    - `val parts` — Le parti del modello da rimandare (le firme comprese). Mai il testo dei pensieri (R39, P-94).
     - `var callIndex`
     - `var finish: FinishReason?`
     - `var usage: Usage?`
@@ -152,6 +152,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class Text(val text: String) : ChatDelta`
   - `data class ToolCallPart(val index: Int, val id: String?, val name: String?, val argumentsFragment: String?, val thoughtSignature: String? = null) : ChatDelta` — Un frammento di tool call; l'indice tiene insieme i pezzi della stessa chiamata.
   - `data class Raw(val raw: JsonElement) : ChatDelta` — Parti grezze del provider da conservare (thought signature, reasoning_details).
+  - `data class Thinking(val text: String, val summary: Boolean = false) : ChatDelta` — R39 · P-94 · Un pezzo del **ragionamento** del modello, mentre arriva: il riassunto dei pensieri (Gemini con `includeThoughts`, i `reasoning.summary` di OpenAI) o la loro traccia (`reasoning`/`reasoning_content` di Groq, DeepSeek, Qwen, i `reasoning.text` di Claude su OpenRouter). [summary] vero se e' un riassunto, falso se e' la traccia o non si sa.
   - `data class Finish(val reason: FinishReason, val usage: Usage?, val rateLimit: RateLimitInfo, val citations: List<Citation> = emptyList(), val servedModel: String? = null) : ChatDelta`
 - `enum class TranscriptionTiming` — Precisione richiesta e massima precisione dichiarata da un modello di trascrizione.
 - `data class TranscriptWord(val text: String, val startMillis: Long, val endMillis: Long)`
@@ -192,7 +193,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ai/ai/provider/ModelProfiles.kt`
 
 - `enum class StructuredOutput` — Come un servizio vuole il JSON del router per una famiglia di modelli (4.0, F9.10d).
-- `enum class ReasoningVisibility` — Come Groq nasconde il ragionamento (4.0, F9.10d): con `reasoning_format`, con `include_reasoning`, o non serve.
+- `enum class ReasoningVisibility` — Con quale campo Groq decide se il ragionamento si vede (4.0, F9.10d): `reasoning_format`, `include_reasoning`, o nessuno. I nomi dicono il valore senza stream, quello di prima; dalla R39 (P-94) nello stream il ragionamento si fa mandare a parte.
 - `data class ModelProfile(val family: String, val reasoning: Map<ReasoningLevel, String>, val thinkingBudget: Map<ReasoningLevel, Int>? = null, val acceptsTemperature: Boolean = true, val structuredOutput: StructuredOutput = StructuredOutput.STRICT_SCHEMA, val reasoningVisibility: ReasoningVisibility = ReasoningVisibility.FORMAT_HIDDEN)` — Come parlare a una famiglia di modelli (4.0, F9.10d). Prima ogni adattatore mandava a tutti i modelli la stessa forma, e quella che un modello non conosceva era un 400 e una riprova, a ogni domanda: `minimal` ai Gemini Pro e ai Flash dal 3.7, il livello del pensiero ai Gemini 2.5 (che vogliono un budget), `reasoning_effort` e lo schema `strict` al router Llama di Groq, `reasoning_format` a gpt-oss.
   - `fun reasoningValue(level: ReasoningLevel): String?` — Il valore del ragionamento da mandare per [level]; null = il campo non parte.
   - `fun thinks(level: ReasoningLevel): Boolean` — Vero se con [level] il modello ragiona davvero: allora il tetto d'uscita gli fa posto (`ChatRequest.reasoningMaxTokens`).
@@ -235,6 +236,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `val citations`
     - `var model: String?` — Il modello che il servizio dice di usare, dal primo pezzo che lo porta (4.0, F9.10j).
   - `fun parseStreamChunk(payload: String, state: StreamState): List<ChatDelta>` — Un pezzo di stream -> i delta che contiene. Un `error` a stream gia' aperto (Groq lo fa) e un choice con `finish_reason: "error"` (OpenRouter) sono errori, non testo: del server in generale, un [AiError.BadRequest] col suo perche' quando si sa leggere (2.8.0) — il `tool_use_failed` di Groq arriva proprio cosi', a stream aperto.
+  - `fun thinking(delta: JsonElement?): ChatDelta.Thinking?` — R39 · P-94 · Il pezzo di ragionamento di un `delta` di stream, nei tre dialetti, o null se non ce n'e': - `reasoning_details` (OpenRouter): le voci `reasoning.summary` (il campo `summary`) e `reasoning.text` (il campo `text`), nell'ordine; quelle `reasoning.encrypted` non si leggono (restano solo nelle parti grezze da rimandare);
   - `fun rawFromStream(state: StreamState): JsonObject?` — Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream.
 
 ## `engine-ai/ai/provider/OpenAiCompatProvider.kt`

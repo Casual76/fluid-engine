@@ -49,8 +49,11 @@ class GeminiProvider(
 
   private fun headers(): Map<String, String> = mapOf("x-goog-api-key" to apiKey)
 
-  /** Le degradazioni successive quando un 400 nomina un campo: prima il livello, poi via tutto. */
-  private enum class Fallback { NONE, THINKING_LOW, NO_THINKING, OPENAPI_SCHEMA }
+  /**
+   * Le degradazioni successive quando un 400 nomina un campo: prima il livello, poi via tutto. R39 · P-94: [NO_THOUGHTS]
+   * toglie solo `includeThoughts`, se un modello lo rifiuta per nome; il pensiero resta chiesto com'era.
+   */
+  private enum class Fallback { NONE, THINKING_LOW, NO_THINKING, OPENAPI_SCHEMA, NO_THOUGHTS }
 
   private fun checkChat(model: String) {
     if (ModelCatalog.geminiId(model) == null || ModelCatalog.geminiImage(model)) throw ProviderAdmissionDenied("not_ready")
@@ -61,7 +64,7 @@ class GeminiProvider(
     var fallbacks = remembered(request)
     while (true) {
       try {
-        val payload = body(request, fallbacks)
+        val payload = body(request, fallbacks, stream = false)
         val turn = ProviderWireAttempt.begin(request, dispatch(request, fallbacks), payload, false).execute {
           val result = http.postJson(url(request.model, "generateContent"), headers(), payload, request.readTimeoutMillis,
             onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) })
@@ -86,7 +89,7 @@ class GeminiProvider(
       var rateLimit = RateLimitInfo.EMPTY
       val state = GeminiCodec.StreamState()
       try {
-        val payloadBody = body(request, fallbacks)
+        val payloadBody = body(request, fallbacks, stream = true)
         ProviderWireAttempt.begin(request, dispatch(request, fallbacks), payloadBody, true).execute {
           try {
             http.postJsonStream(
@@ -124,6 +127,7 @@ class GeminiProvider(
     if (e.reason != BadReason.GENERIC) return null
     val message = e.message.orEmpty().lowercase()
     return when {
+      ("includethoughts" in message || "include_thoughts" in message) && Fallback.NO_THOUGHTS !in current -> current + Fallback.NO_THOUGHTS
       "thinking" in message && Fallback.THINKING_LOW !in current -> current + Fallback.THINKING_LOW
       "thinking" in message && Fallback.NO_THINKING !in current -> current + Fallback.NO_THINKING
       ("schema" in message || "response_json" in message) && Fallback.OPENAPI_SCHEMA !in current -> current + Fallback.OPENAPI_SCHEMA
@@ -143,18 +147,27 @@ class GeminiProvider(
    * ai Pro e ai Flash dal 3.7), il budget per i 2.5, niente per chi non pensa. Poi i ripieghi di un 400: il livello basso,
    * poi niente. Null = niente `thinkingConfig`.
    */
-  private fun thinking(request: ChatRequest, fallbacks: Set<Fallback>): JsonObject? {
+  private fun thinking(request: ChatRequest, fallbacks: Set<Fallback>, thoughts: Boolean = false): JsonObject? {
     if (Fallback.NO_THINKING in fallbacks) return null
+    // R39 · P-94: con [thoughts] (lo stream) e un modello che pensa davvero, Gemini manda anche i riassunti dei pensieri
+    // (le parti con `thought: true`), che diventano ChatDelta.Thinking. Un budget 0 (un Flash 2.5 spento) non pensa.
+    val show = thoughts && Fallback.NO_THOUGHTS !in fallbacks
     val profile = ModelProfiles.gemini(request.model)
     profile.thinkingBudget?.let { budgets ->
       val budget = budgets[if (Fallback.THINKING_LOW in fallbacks) ReasoningLevel.LOW else request.reasoning] ?: return null
-      return buildJsonObject { put("thinkingBudget", budget) }
+      return buildJsonObject {
+        put("thinkingBudget", budget)
+        if (show && budget > 0) put("includeThoughts", true)
+      }
     }
     val level = if (Fallback.THINKING_LOW in fallbacks) "low" else profile.reasoningValue(request.reasoning) ?: return null
-    return buildJsonObject { put("thinkingLevel", level) }
+    return buildJsonObject {
+      put("thinkingLevel", level)
+      if (show) put("includeThoughts", true)
+    }
   }
 
-  private fun body(request: ChatRequest, fallbacks: Set<Fallback>): JsonObject = buildJsonObject {
+  private fun body(request: ChatRequest, fallbacks: Set<Fallback>, stream: Boolean = false): JsonObject = buildJsonObject {
     GeminiCodec.systemInstruction(request.messages)?.let { put("systemInstruction", it) }
     put("contents", GeminiCodec.contents(request.messages))
     // Le funzioni dell'app e la ricerca di Google sono due voci dello stesso elenco.
@@ -173,7 +186,7 @@ class GeminiProvider(
     put(
       "generationConfig",
       buildJsonObject {
-        val thinking = thinking(request, fallbacks)
+        val thinking = thinking(request, fallbacks, thoughts = stream)
         thinking?.let { put("thinkingConfig", it) }
         val profile = ModelProfiles.gemini(request.model)
         // F9.10d: il pensiero sta dentro maxOutputTokens; il suo posto si somma a quello della risposta quando pensa davvero.
@@ -514,6 +527,7 @@ object GeminiCodec {
   }
 
   class StreamState {
+    /** Le parti del modello da rimandare (le firme comprese). Mai il testo dei pensieri (R39, P-94). */
     val parts = mutableListOf<JsonElement>()
     var callIndex = 0
     var finish: FinishReason? = null
@@ -529,7 +543,12 @@ object GeminiCodec {
     val deltas = mutableListOf<ChatDelta>()
     val candidate = chunk["candidates"].at(0)
     candidate["content"]["parts"].asArray().forEach { part ->
-      if (part["thought"].string()?.toBooleanStrictOrNull() == true) return@forEach
+      if (part["thought"].string()?.toBooleanStrictOrNull() == true) {
+        // R39 · P-94: un riassunto dei pensieri (con `includeThoughts`) e' un ChatDelta.Thinking, non testo. Come prima non
+        // entra nelle parti da rimandare: le firme che Gemini vuole rivedere stanno sulle parti di risposta e di funzione.
+        part["text"].string()?.takeIf { it.isNotEmpty() }?.let { deltas += ChatDelta.Thinking(it, summary = true) }
+        return@forEach
+      }
       state.parts += part
       part["text"].string()?.takeIf { it.isNotEmpty() }?.let { deltas += ChatDelta.Text(it) }
       part["functionCall"]?.let { call ->

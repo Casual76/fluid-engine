@@ -207,6 +207,51 @@ object AiStatusPhrases {
     return if (title == null && text.isEmpty()) null else AiStatusThought(title, text.ifEmpty { null })
   }
 
+  /**
+   * R39 · P-94 · Il ragionamento [text] **diviso in passi**, nell'ordine: un passo per ogni titolo in grassetto con cui
+   * comincia un blocco («**Controllo i voti**», il titolo prende il paragrafo che lo segue) e uno per ogni altro paragrafo
+   * (separati da una riga vuota). Ogni passo e' come quello di [thought]: il titolo su una riga, il testo su una riga senza i
+   * segni del markdown, al piu' [maxChars] caratteri tagliati fra due parole («…» in fondo). Vuota se non resta niente.
+   *
+   * Si chiama sul testo che cresce: un titolo non ancora chiuso in fondo («**Contr») non si mostra finche' non si chiude,
+   * poi diventa il suo titolo (niente passo che compare e sparisce). La divisione fra un giro e l'altro (uno strumento in
+   * mezzo) la fa chi accumula: qui c'e' un giro solo. E' solo la forma, come [thought]: le chiavi e i nomi dei modelli li guarda chi manda i passi fuori dall'app.
+   */
+  fun thoughtSteps(text: String, maxChars: Int = ThoughtTextMaxChars): List<AiStatusThought> {
+    val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+    val out = ArrayList<AiStatusThought>()
+    var pendingTitle: String? = null
+    val blocks = normalized.split(StepBreak)
+    blocks.forEachIndexed { index, block ->
+      if (block.isBlank()) return@forEachIndexed
+      if (index == blocks.lastIndex && OpenTitle.matches(block)) return@forEachIndexed
+      val match = LeadingTitle.find(block)
+      val title = match?.groupValues?.get(1)?.let { oneLine(it) }?.takeIf { it.isNotEmpty() }
+      val body = clip(oneLine(if (match != null) block.substring(match.range.last + 1) else block), maxChars)
+      if (title != null) {
+        pendingTitle?.let { out += AiStatusThought(it, null) }
+        if (body.isEmpty()) pendingTitle = title else { out += AiStatusThought(title, body); pendingTitle = null }
+      } else if (body.isNotEmpty()) {
+        out += AiStatusThought(pendingTitle, body)
+        pendingTitle = null
+      }
+    }
+    pendingTitle?.let { out += AiStatusThought(it, null) }
+    return out
+  }
+
+  /** Un titolo in grassetto ancora aperto in fondo al testo che cresce: «**Contr», «**Controllo i voti*». */
+  private val OpenTitle = Regex("\\s*\\*\\*[^*\\n]{0,160}\\*?\\s*")
+
+  /** Un paragrafo, o una riga che e' tutta un titolo in grassetto anche senza la riga vuota prima. */
+  private val StepBreak = Regex("\\n\\s*\\n|\\n(?=[ \\t]*\\*\\*[^*\\n]{2,160}?\\*\\*[ \\t]*(?:\\n|$))")
+
+  private fun clip(text: String, maxChars: Int): String {
+    if (text.length <= maxChars) return text
+    val cut = text.lastIndexOf(' ', maxChars - 1).takeIf { it > maxChars / 2 } ?: (maxChars - 1)
+    return text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-', '\n') + "…"
+  }
+
   /** Su una riga, senza i segni del markdown (tolti, non sostituiti: «*peso*:» resta «peso:»). */
   private fun oneLine(text: String): String = text.replace(Control, " ").replace(Markup, "").replace(Space, " ").trim()
 
@@ -665,6 +710,14 @@ data class AiStatusStep(
 
   /** Vero se c'e' un riassunto del ragionamento da mostrare. */
   val hasThought: Boolean get() = title != null || text != null
+
+  /**
+   * R39 · P-94 · Senza il riassunto: [title] e [text] sono pensieri del modello (testo della persona e del modello), e un
+   * passo stampato in un registro non li porta con se' (SEC-35). Restano la frase fissa, l'app e l'icona.
+   */
+  override fun toString(): String =
+    "AiStatusStep(kind=$kind, line=$line, app=$app, icon=$icon, title=${title?.let { "<${it.length} caratteri>" }}, " +
+      "text=${text?.let { "<${it.length} caratteri>" }})"
 
   companion object {
     /** Quanti passi tiene una sequenza: oltre, i piu' vecchi lasciano il posto. Una domanda dura al piu' 120 s. */

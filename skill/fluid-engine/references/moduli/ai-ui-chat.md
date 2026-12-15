@@ -504,6 +504,12 @@ Alto come le altre pillole (30 dp in `FluidComposer`, 40 nel composer del campo)
 disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgress` di `engine-ai-bridge`, [ai-bridge.md](ai-bridge.md), «Le righe di stato e il ragionamento»):
 `FluidAssistantReasoning(steps = p.steps, working = !p.finished, workMillis = p.workMillis)`. Sono le scelte di Alessio del 27/11/2026, sul modello di ChatGPT web.
 
+**Dentro PampAI** (R39, P-94) la sequenza viene dall'orchestratore: mentre lavora `FluidAssistantReasoning(steps = working.reasoning, working = true)` (i pensieri
+veri del modello divisi in passi, e gli strumenti con l'app di `AskInput.toolApp`), a risposta finita `FluidAssistantReasoning(steps = done.reasoning, working = false,
+workMillis = …)`, con la sequenza salvata nel `Run` ([ai-orchestrator.md](ai-orchestrator.md), «I pensieri del modello»). La riga chiusa mentre pensa la da'
+`working.toAiStatusStep(language, resolveToolApp = …)`: col pensiero di adesso (`Working.currentThought`) al posto della sola frase fissa. Un servizio che non manda
+pensieri lascia la riga e la sequenza com'erano (solo gli strumenti).
+
 - **Da chiuso** è un'intestazione alta 40 dp con una freccia, **subito dopo il testo** in tutti e due gli stati (R5 C3, come ChatGPT web: prima, mentre
   lavorava, stava sul bordo destro e a lavoro finito correva accanto a «Ci ho lavorato»). Mentre PampAI lavora mostra il passo in corso, **su una riga sola, troncata coi puntini**: l'icona
   dell'app (o il glifo, che pulsa mentre pensa) e la frase fissa, o l'inizio del riassunto del ragionamento (il suo titolo, se c'è). A lavoro finito dice
@@ -524,6 +530,10 @@ disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgre
 - **Il movimento**: aprire e chiudere lo chiede il dito e resta nitido, in altezza con la molla della chrome (niente rimbalzo); i passi che arrivano a
   sequenza aperta li porta l'app ed entrano sfocati; l'altezza segue la sequenza senza salti, quindi la risposta sotto resta attaccata, scende e risale in una
   direzione sola e torna dov'era. «Riduci movimento»: si apre e si chiude fermo.
+- **Il tocco** (R39, P-95): l'intestazione è una pressione Fluid (`fluidPressable`, cede appena sotto il dito, un colpo leggero; dentro una chat che scorre il dito
+  resta alla pagina, `FluidPressGrip.YieldsToScroll`), **senza l'onda di Material**: prima era l'unico `clickable` del modulo con l'indicazione di serie, e al tocco
+  disegnava un rettangolo grigio su «Ci ho lavorato… ⌄». La freccia è una sola e **gira di mezzo giro** con la molla della chrome mentre la sequenza si apre o si
+  chiude (prima saltava fra due icone); con «Riduci movimento» gira ferma.
 - **TalkBack**: l'intestazione è un tasto («Mostra il ragionamento» / «Nascondi il ragionamento», stato «Aperto» / «Chiuso») che legge la frase di PampAI
   o «Ci ho lavorato …», non il riassunto che cresce; la regione viva la mette chi chiama in `headerModifier`. Le parole in `FluidAssistantReasoningStrings`
   (`english()`: «Worked for 8s»).
@@ -535,8 +545,10 @@ disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgre
   scuola, la posta con quella del meteo.
 
 `FluidAssistantStatusRow(step, modifier, style, color, iconTint, iconSize = 20.dp)` è la sola riga chiusa, per chi non vuole il blocco. Per le prove:
-`FluidAssistantStatusShown` (cosa dice la riga), `FluidAssistantStatusAppIcon` (l'icona d'app disegnata), `FluidAssistantReasoningOpen` (la sequenza aperta);
-TalkBack non le legge.
+`FluidAssistantStatusShown` (cosa dice la riga), `FluidAssistantStatusAppIcon` (l'icona d'app disegnata), `FluidAssistantReasoningOpen` (la sequenza aperta),
+`FluidAssistantReasoningChevron` (R39: di quanti gradi è girata la freccia, 0 chiusa e 180 aperta); TalkBack non le legge. `R39P95ReasoningHeaderTest` prova che
+l'intestazione non usa l'indicazione del tema (una spia al posto dell'onda), che la freccia passa per gli angoli di mezzo e che in tutto `engine-ai-ui` nessun
+`clickable`, `combinedClickable`, `selectable` o `toggleable` disegna l'onda.
 
 ## Il composer dentro il campo
 

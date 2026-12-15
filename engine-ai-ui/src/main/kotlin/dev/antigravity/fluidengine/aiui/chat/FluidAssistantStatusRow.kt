@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
@@ -15,7 +16,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -68,11 +69,13 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidArrivingText
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
+import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.FluidRevealingText
 import dev.antigravity.fluidengine.ui.fluid.FluidSymbol
 import dev.antigravity.fluidengine.ui.fluid.FluidSymbolEffect
 import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.AccountBalance
 import dev.antigravity.fluidengine.ui.fluid.icons.Apps
@@ -90,7 +93,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.DocumentScanner
 import dev.antigravity.fluidengine.ui.fluid.icons.Download
 import dev.antigravity.fluidengine.ui.fluid.icons.Draft
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
-import dev.antigravity.fluidengine.ui.fluid.icons.ExpandLess
 import dev.antigravity.fluidengine.ui.fluid.icons.ExpandMore
 import dev.antigravity.fluidengine.ui.fluid.icons.Favorite
 import dev.antigravity.fluidengine.ui.fluid.icons.FlashlightOn
@@ -363,15 +365,21 @@ fun FluidAssistantReasoning(
   val iconTint = MaterialTheme.colorScheme.primary
   val current = steps.last()
   val label = if (working) current.line else workMillis?.let { strings.workedFor(it) } ?: strings.show
+  val toggle = {
+    if (!expanded) seen = steps.size
+    expanded = !expanded
+  }
+  val action = if (expanded) strings.hide else strings.show
   Column(modifier.fillMaxWidth()) {
     Row(
       headerModifier
         .fillMaxWidth()
         .heightIn(min = 40.dp)
-        .clickable(role = Role.Button, onClickLabel = if (expanded) strings.hide else strings.show) {
-          if (!expanded) seen = steps.size
-          expanded = !expanded
-        }
+        // R39 · P-95: niente onda Material (il rettangolo grigio di `clickable`). La pressione Fluid: la riga cede appena
+        // sotto il dito e un colpo leggero; dentro una chat che scorre il dito resta alla pagina. L'etichetta del tocco
+        // («Mostra», «Nascondi») la dice la semantica, come in `FluidQuestion`.
+        .semantics { onClick(label = action) { toggle(); true } }
+        .fluidPressable(onClick = toggle, role = Role.Button, pressedScale = ReasoningPressScale, grip = FluidPressGrip.YieldsToScroll)
         .semantics(mergeDescendants = true) {
           contentDescription = label
           stateDescription = if (expanded) strings.expanded else strings.collapsed
@@ -384,7 +392,7 @@ fun FluidAssistantReasoning(
         ArrivingLine(label, style, secondary, maxLines = 1, animate = false, modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { this[FluidAssistantStatusShown] = label })
       }
       Spacer(Modifier.width(4.dp))
-      FluidIcon(if (expanded) FluidIcons.ExpandLess else FluidIcons.ExpandMore, contentDescription = null, tint = secondary, size = 18.dp)
+      ReasoningChevron(expanded, reduced, secondary)
     }
     AnimatedVisibility(
       visible = expanded,
@@ -407,6 +415,32 @@ fun FluidAssistantReasoning(
     }
   }
 }
+
+/**
+ * R39 · P-95 · La freccia dell'intestazione: una sola, che gira di mezzo giro con la molla della chrome mentre la sequenza
+ * si apre (prima saltava fra due icone). Con «Riduci movimento» si gira ferma. Ha la sua funzione perche' ogni fotogramma
+ * della rotazione ricomponga solo lei, non la sequenza.
+ */
+@Composable
+private fun ReasoningChevron(expanded: Boolean, reduced: Boolean, tint: Color) {
+  val turn by animateFloatAsState(
+    targetValue = if (expanded) ReasoningChevronOpenDegrees else 0f,
+    animationSpec = if (reduced) snap() else spring(FluidMotion.DampingChrome, FluidMotion.ResponseStandard),
+    label = "reasoning chevron",
+  )
+  // Letta qui, non solo nel disegno: anche la semantica delle prove segue la rotazione. Ricompone questa funzione e basta.
+  val angle = turn
+  FluidIcon(
+    FluidIcons.ExpandMore, contentDescription = null, tint = tint, size = 18.dp,
+    modifier = Modifier.graphicsLayer { rotationZ = angle }.semantics { this[FluidAssistantReasoningChevron] = angle },
+  )
+}
+
+/** Quanto cede l'intestazione sotto il dito: meno di una superficie (0,974), perche' e' una riga di testo larga. */
+private const val ReasoningPressScale = 0.985f
+
+/** Di quanto gira la freccia a sequenza aperta: mezzo giro, la punta in su. */
+private const val ReasoningChevronOpenDegrees = 180f
 
 /** Un passo della sequenza aperta. */
 @Composable
@@ -441,6 +475,12 @@ val FluidAssistantStatusAppIcon = SemanticsPropertyKey<String>("FluidAssistantSt
 
 /** Vero sulla sequenza aperta di [FluidAssistantReasoning]: per le prove. */
 val FluidAssistantReasoningOpen = SemanticsPropertyKey<Boolean>("FluidAssistantReasoningOpen")
+
+/**
+ * R39 · P-95 · Di quanti gradi e' girata adesso la freccia di [FluidAssistantReasoning] (0 chiusa, 180 aperta, in mezzo
+ * mentre gira): per le prove, TalkBack non la legge.
+ */
+val FluidAssistantReasoningChevron = SemanticsPropertyKey<Float>("FluidAssistantReasoningChevron")
 
 /**
  * L'icona di un passo: quella dell'app, se c'e' e si vede, altrimenti il glifo di [icon] (che pulsa mentre pensa).

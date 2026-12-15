@@ -15,12 +15,18 @@ enum class StructuredOutput {
   JSON_OBJECT,
 }
 
-/** Come Groq nasconde il ragionamento (4.0, F9.10d): con `reasoning_format`, con `include_reasoning`, o non serve. */
+/**
+ * Con quale campo Groq decide se il ragionamento si vede (4.0, F9.10d): `reasoning_format`, `include_reasoning`, o nessuno.
+ * I nomi dicono il valore senza stream, quello di prima; dalla R39 (P-94) nello stream il ragionamento si fa mandare a parte.
+ */
 enum class ReasoningVisibility {
-  /** `reasoning_format: "hidden"` quando il modello ragiona (Qwen; con gli strumenti Groq vuole parsed o hidden). */
+  /**
+   * `reasoning_format` quando il modello ragiona (Qwen; con gli strumenti Groq vuole parsed o hidden): `"hidden"` senza stream,
+   * `"parsed"` nello stream (R39, P-94: il campo `reasoning` del delta).
+   */
   FORMAT_HIDDEN,
 
-  /** `include_reasoning: false` (gpt-oss, che `reasoning_format` non lo accetta). */
+  /** `include_reasoning` (gpt-oss, che `reasoning_format` non lo accetta): falso senza stream, vero nello stream (R39, P-94). */
   INCLUDE_FALSE,
 
   /** Nessun campo: il modello non ragiona a comando. */

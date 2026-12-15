@@ -70,15 +70,15 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-health](health.md) | 8 | 148 |
 | [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 73 |
-| [engine-ai: provider e modelli](ai-provider.md) | 19 | 213 |
-| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 300 |
+| [engine-ai: provider e modelli](ai-provider.md) | 19 | 215 |
+| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 303 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
 | [engine-ai-bridge](ai-bridge.md) | 47 | 1064 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |
 | [engine-ai-live](ai-live.md) | 5 | 120 |
-| [engine-ai-ui](ai-ui.md) | 50 | 503 |
+| [engine-ai-ui](ai-ui.md) | 50 | 504 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

@@ -237,6 +237,21 @@ sealed interface ChatDelta {
   /** Parti grezze del provider da conservare (thought signature, reasoning_details). */
   data class Raw(val raw: JsonElement) : ChatDelta
 
+  /**
+   * R39 · P-94 · Un pezzo del **ragionamento** del modello, mentre arriva: il riassunto dei pensieri (Gemini con
+   * `includeThoughts`, i `reasoning.summary` di OpenAI) o la loro traccia (`reasoning`/`reasoning_content` di Groq,
+   * DeepSeek, Qwen, i `reasoning.text` di Claude su OpenRouter). [summary] vero se e' un riassunto, falso se e' la traccia
+   * o non si sa.
+   *
+   * **Non e' la risposta**: non entra mai nel testo di [Text], nelle parti grezze, nella storia, nei titoli, nella memoria
+   * ne' nei registri. Lo legge solo l'orchestratore, che lo divide in passi per la sequenza del ragionamento
+   * (`AssistantState.Working.reasoning`, `AskResult.reasoning`). Un servizio che non manda pensieri non ne emette, e tutto
+   * resta come prima. Il [toString] dice solo quanto e' lungo (SEC-35: niente contenuto nei log).
+   */
+  data class Thinking(val text: String, val summary: Boolean = false) : ChatDelta {
+    override fun toString(): String = "Thinking(${text.length} caratteri, summary=$summary)"
+  }
+
   data class Finish(
     val reason: FinishReason,
     val usage: Usage?,

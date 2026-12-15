@@ -259,6 +259,8 @@ object OpenAiCompatCodec {
     val deltas = mutableListOf<ChatDelta>()
     val choice = chunk["choices"].at(0)
     val delta = choice["delta"]
+    // R39 · P-94: il ragionamento arriva prima della risposta e a parte, mai nel testo.
+    thinking(delta)?.let { deltas += it }
     delta["content"].string()?.takeIf { it.isNotEmpty() }?.let { deltas += ChatDelta.Text(it) }
     delta["tool_calls"].asArray().forEachIndexed { position, call ->
       deltas += ChatDelta.ToolCallPart(
@@ -277,6 +279,29 @@ object OpenAiCompatCodec {
     usage(chunk["usage"])?.let { state.usage = it }
     (chunk["usage"] ?: chunk["x_groq"]["usage"])?.let { usage(it)?.let { u -> state.usage = u } }
     return deltas
+  }
+
+  /**
+   * R39 · P-94 · Il pezzo di ragionamento di un `delta` di stream, nei tre dialetti, o null se non ce n'e':
+   * - `reasoning_details` (OpenRouter): le voci `reasoning.summary` (il campo `summary`) e `reasoning.text` (il campo
+   *   `text`), nell'ordine; quelle `reasoning.encrypted` non si leggono (restano solo nelle parti grezze da rimandare);
+   * - `reasoning` (OpenRouter, Groq con `reasoning_format: "parsed"` e gpt-oss con `include_reasoning`);
+   * - `reasoning_content` (DeepSeek, Qwen e i servizi che ne copiano il formato).
+   *
+   * OpenRouter manda lo stesso testo sia in `reasoning` sia in `reasoning_details`: vale il primo dei tre che porta testo,
+   * cosi' nessun pezzo arriva due volte.
+   */
+  fun thinking(delta: JsonElement?): ChatDelta.Thinking? {
+    val parts = delta["reasoning_details"].asArray().mapNotNull { detail ->
+      when (detail["type"].string()) {
+        "reasoning.summary" -> detail["summary"].string()?.let { it to true }
+        "reasoning.text" -> detail["text"].string()?.let { it to false }
+        else -> null
+      }
+    }.filter { it.first.isNotEmpty() }
+    if (parts.isNotEmpty()) return ChatDelta.Thinking(parts.joinToString("") { it.first }, summary = parts.all { it.second })
+    val plain = delta["reasoning"].string()?.takeIf { it.isNotEmpty() } ?: delta["reasoning_content"].string()?.takeIf { it.isNotEmpty() }
+    return plain?.let { ChatDelta.Thinking(it) }
   }
 
   /** Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream. */

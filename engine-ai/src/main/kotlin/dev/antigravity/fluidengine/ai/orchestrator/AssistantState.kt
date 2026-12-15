@@ -4,6 +4,8 @@ import dev.antigravity.fluidengine.ai.net.AiError
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.Usage
+import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
+import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 
 /** Quanto forte si sta sentendo, e se in questo istante e' parlato: la materia dell'aureola. */
 data class MicLevel(val level: Float = 0f, val speaking: Boolean = false)
@@ -69,6 +71,15 @@ sealed interface AssistantState {
     val tier: ModelTier,
     /** Nome della prima chiamata del giro, se si stanno eseguendo strumenti. */
     val toolName: String?,
+    /**
+     * R39 · P-94 · La sequenza del ragionamento della domanda **fin qui**, nell'ordine: i pensieri del modello divisi in
+     * passi (per titolo in grassetto, per paragrafo, per giro fra uno strumento e l'altro: [AiStatusPhrases.thoughtSteps]) e
+     * uno strumento per passo. Si da' cosi' com'e' a `FluidAssistantReasoning(steps = reasoning, working = true)`: non serve
+     * `AiStatusStep.append`. Vuota con un servizio che non manda pensieri e prima del primo strumento. A lavoro finito la
+     * sequenza intera sta in [Done.reasoning] (da `AskResult.reasoning`). I pensieri non sono la risposta: mai nella
+     * storia, nei titoli, nella memoria o nei registri.
+     */
+    val reasoning: List<AiStatusStep>,
   ) : AssistantState {
     constructor(
       question: String,
@@ -78,9 +89,9 @@ sealed interface AssistantState {
       statusExtra: Int,
       provider: ProviderId,
       tier: ModelTier = ModelTier.CHAT,
-    ) : this(question, step, maxSteps, statusKey, statusExtra, provider, tier, null)
+    ) : this(question, step, maxSteps, statusKey, statusExtra, provider, tier, null, emptyList())
 
-    // Conserva copy e copy$default usati dai binari compilati prima di toolName.
+    // Conserva copy e copy$default usati dai binari compilati prima di toolName (la sequenza resta com'era).
     fun copy(
       question: String = this.question,
       step: Int = this.step,
@@ -89,13 +100,28 @@ sealed interface AssistantState {
       statusExtra: Int = this.statusExtra,
       provider: ProviderId = this.provider,
       tier: ModelTier = this.tier,
-    ): Working = Working(question, step, maxSteps, statusKey, statusExtra, provider, tier, toolName)
+    ): Working = Working(question, step, maxSteps, statusKey, statusExtra, provider, tier, toolName, reasoning)
+
+    /**
+     * R39 · P-94 · Il pensiero che il modello sta scrivendo adesso, se c'e': l'ultimo passo di [reasoning] mentre si pensa
+     * (non mentre girano gli strumenti). E' quello che la riga di stato mostra al posto della frase fissa
+     * (`toAiStatusStep`). Null con un servizio che non manda pensieri.
+     */
+    val currentThought: AiStatusStep?
+      get() = reasoning.lastOrNull()?.takeIf { toolName == null && statusKey == ThinkingKey && it.thinking && it.hasThought }
 
     internal companion object {
+      const val ThinkingKey = "thinking"
+
       fun forTool(
         question: String, step: Int, maxSteps: Int, statusKey: String, statusExtra: Int,
-        provider: ProviderId, tier: ModelTier, toolName: String?,
-      ): Working = Working(question, step, maxSteps, statusKey, statusExtra, provider, tier, toolName)
+        provider: ProviderId, tier: ModelTier, toolName: String?, reasoning: List<AiStatusStep> = emptyList(),
+      ): Working = Working(question, step, maxSteps, statusKey, statusExtra, provider, tier, toolName, reasoning)
+
+      /** Un giro in cui il modello pensa, con la sequenza fin qui (R39, P-94). */
+      fun thinking(
+        question: String, step: Int, maxSteps: Int, provider: ProviderId, tier: ModelTier, reasoning: List<AiStatusStep>,
+      ): Working = Working(question, step, maxSteps, ThinkingKey, 0, provider, tier, null, reasoning)
     }
   }
 
@@ -130,7 +156,47 @@ sealed interface AssistantState {
      * `FluidAssistantBubble`). Vuota se l'app non li ha chiesti (`AskInput.followUps`, di serie 0).
      */
     val followUps: List<AnswerChip> = emptyList(),
+    /**
+     * R39 · P-94 · La sequenza intera del ragionamento (da `AskResult.reasoning`): i pensieri del modello divisi in passi e
+     * gli strumenti, nell'ordine. L'app la salva con la risposta (PampAI: nel `Run`) e la mostra in
+     * `FluidAssistantReasoning(steps = reasoning, working = false, workMillis = durationMillis)`. Senza pensieri ci sono
+     * solo gli strumenti (vuota se non ce ne sono stati): l'app tiene la sequenza di prima ([AiStatusStep.hasThought] su
+     * nessun passo). Mai nella risposta, nei titoli, nella memoria o nei registri.
+     */
+    val reasoning: List<AiStatusStep> = emptyList(),
   ) : AssistantState {
+    /** La firma di R38, senza [reasoning] (R39, P-94): resta per chi e' compilato su R38. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(
+      question: String,
+      answer: String,
+      chips: List<AnswerChip>,
+      provider: ProviderId,
+      mode: AskMode,
+      usage: Usage?,
+      toolsUsed: List<String>,
+      durationMillis: Long,
+      tierReached: ModelTier = ModelTier.CHAT,
+      switches: List<ProviderSwitch> = emptyList(),
+      followUps: List<AnswerChip> = emptyList(),
+    ) : this(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, followUps, emptyList())
+
+    /** La `copy` di R38, senza [reasoning] (R39, P-94): la sequenza di questo stato resta com'era. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    fun copy(
+      question: String = this.question,
+      answer: String = this.answer,
+      chips: List<AnswerChip> = this.chips,
+      provider: ProviderId = this.provider,
+      mode: AskMode = this.mode,
+      usage: Usage? = this.usage,
+      toolsUsed: List<String> = this.toolsUsed,
+      durationMillis: Long = this.durationMillis,
+      tierReached: ModelTier = this.tierReached,
+      switches: List<ProviderSwitch> = this.switches,
+      followUps: List<AnswerChip> = this.followUps,
+    ): Done = Done(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, followUps, reasoning)
+
     /** La firma di R37, senza [followUps] (R38, P-46): resta per chi e' compilato su R37. */
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
     constructor(
@@ -144,7 +210,7 @@ sealed interface AssistantState {
       durationMillis: Long,
       tierReached: ModelTier = ModelTier.CHAT,
       switches: List<ProviderSwitch> = emptyList(),
-    ) : this(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, emptyList())
+    ) : this(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, emptyList(), emptyList())
 
     /** La `copy` di R37, senza [followUps] (R38, P-46): i suggerimenti di questo stato restano com'erano. */
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
@@ -159,7 +225,7 @@ sealed interface AssistantState {
       durationMillis: Long = this.durationMillis,
       tierReached: ModelTier = this.tierReached,
       switches: List<ProviderSwitch> = this.switches,
-    ): Done = Done(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, followUps)
+    ): Done = Done(question, answer, chips, provider, mode, usage, toolsUsed, durationMillis, tierReached, switches, followUps, reasoning)
   }
 
   /**

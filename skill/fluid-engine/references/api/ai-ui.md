@@ -163,6 +163,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `val FluidAssistantStatusShown` — La frase che la riga mostra in questo momento (la frase fissa o l'inizio del riassunto): per le prove, TalkBack non la legge.
 - `val FluidAssistantStatusAppIcon` — Il pacchetto dell'app di cui la riga mostra l'icona, quando l'icona c'e' (non il glifo): per le prove, TalkBack non la legge.
 - `val FluidAssistantReasoningOpen` — Vero sulla sequenza aperta di [FluidAssistantReasoning]: per le prove.
+- `val FluidAssistantReasoningChevron` — R39 · P-95 · Di quanti gradi e' girata adesso la freccia di [FluidAssistantReasoning] (0 chiusa, 180 aperta, in mezzo mentre gira): per le prove, TalkBack non la legge.
 
 ## `engine-ai-ui/aiui/chat/FluidChatActions.kt`
 

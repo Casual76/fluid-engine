@@ -142,8 +142,10 @@ open class OpenRouterProvider(
               ReasoningLevel.HIGH -> "high"
             },
           )
-          // Il testo del ragionamento non serve a nessuno qui: solo i dettagli da rimandare.
-          put("exclude", true)
+          // R39 · P-94: nello stream il ragionamento torna (riassunti e tracce di Claude, OpenAI, DeepSeek, Qwen…) e
+          // l'orchestratore lo mostra a passi, mai nella risposta. Senza stream (il router, il riassunto della storia,
+          // la riprova dopo uno stream rotto) nessuno lo legge: resta escluso come prima, solo i dettagli da rimandare.
+          if (!stream) put("exclude", true)
         },
       )
     }

@@ -13,7 +13,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Barre di navigazione e di azione](barre.md) | 27 | 414 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 613 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
-| [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 79 |
+| [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 82 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
 | [Controlli](controlli.md) | 32 | 406 |
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 206 |

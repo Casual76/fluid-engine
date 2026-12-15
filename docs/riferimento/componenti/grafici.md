@@ -100,7 +100,8 @@ vuole barre separate col denominatore dichiarato.
   una pila sono dati non validi.
 - **Etichette e testo grande.** Le etichette delle caselle vanno a capo su due righe e **si diradano** (una ogni `stride`) finché tutte quelle scritte stanno nello spazio che hanno, a capo senza spezzare una parola: al 200% ne restano
   meno, **mai sovrapposte**, e il numero di ogni barra è nella descrizione. Il valore si scrive sulla barra quando c'è posto (in cima, o dentro il segmento di una pila). Le barre orizzontali hanno l'etichetta a sinistra (anche su tre
-  righe) e il valore alla fine.
+  righe) e il valore alla fine. **La scala orizzontale sta sulla pista** (R39 · M-176): il minimo (di serie lo `0`) cade all'inizio delle barre e il massimo alla fine della pista, **non** sotto la colonna delle etichette; con valori
+  negativi lo `0` si scrive nel punto dove le barre cambiano verso (se c'è posto fra i due estremi). Righe e scala leggono le stesse misure (`HorizontalBarsInset`, `HorizontalBarsGap`, peso 36/64), così non si separano mai.
 - **Selezione.** Un tocco su una casella (o sulla sua riga, in orizzontale) la evidenzia e scrive sotto il suo testo completo; il bersaglio è tutta la casella e il tocco fuori la toglie. `selectedIndex` + `onSelectedChange` la
   controllano. La riga sotto il grafico (il testo della scelta, o la `scaleLabel`) è **sempre riservata**: la scelta non sposta la pagina.
 - Spessore massimo di una barra verticale: una barra non diventa una lastra con poche voci. Lo spazio fra barre, fette e segmenti è **spazio**, non un bordo: la separazione non dipende dal colore.
@@ -112,8 +113,10 @@ vuole barre separate col denominatore dichiarato.
   **Il campionamento (50.000 record in 30 punti) lo fa chi chiama, fuori dal disegno.**
 - **Asse.** La scala include lo zero (`startAtZero = true`, di serie) e finisce su un numero tondo; con `fill` (area) lo zero è **sempre** incluso, perché l'area è la distanza dallo zero. Spegnere `startAtZero` è una scelta di chi sa
   che un asse che non parte da zero non inganna (un andamento di temperature, non di conteggi). Le etichette di `xLabels` si diradano e vanno a capo senza sovrapporsi, anche al 200%.
-- **La curva non inventa picchi.** Fra due punti la linea è una curva **monotona** (`fluidMonotoneTangents`, interna): non supera mai i due valori misurati. Una spline qualunque «rimbalza» e disegna un massimo che i dati non hanno.
-- **Selezione.** Un tocco su un punto (la sua colonna) lo evidenzia e scrive sotto «etichetta – valori»; con TalkBack si esplora punto per punto.
+- **La curva non inventa picchi.** Fra due punti la linea è una curva **monotona** (`fluidMonotoneTangents`, interna): non supera mai i due valori misurati. Una spline qualunque «rimbalza» e disegna un massimo che i dati non hanno. R39 · M-172 l'ha misurato con una serie «0, 1, 0, 0, 1, 1, 0» e passi diversi sull'asse x (`R39M172CurveGeometryTest`, geometria senza finestra, anche 4.000 casi casuali): la curva di una serie non esce mai dai suoi due valori
+  e fra due giorni uguali resta piatta. Quello che può sembrare «sotto lo zero» è lo spessore del tratto (metà tratto attorno alla linea). **Una fascia** (`FluidChartBand`) ha invece due bordi, ciascuno monotono per conto suo, e fra due punti
+  i due bordi possono **incrociarsi** (fino a circa il 3% del campo): non è un'uscita dai dati, ma la fascia fa un nodo; da guardare in una prossima passata.
+- **Selezione.** Un tocco su un punto (la sua colonna) lo evidenzia e scrive sotto «etichetta – valori»; con TalkBack si esplora punto per punto con «Valore successivo» e «Valore precedente» (vedi «Accessibilità»).
 
 ## Da toccare: lo scrubber (4.0, F8.6)
 
@@ -138,7 +141,7 @@ Il riferimento è Swift Charts con `chartXSelection` e le annotazioni, il gesto 
 - **Costo.** Lo stato dello scrubber è letto **solo** dal suo livello (un `graphicsLayer` suo: linea, fascia, punto) e dalla capsula: il piano del grafico, i tracciati e le etichette non si ricompongono e non si ridisegnano mentre il
   dito scorre; la capsula si ricompone una volta per punto, non per pixel. Il piano è sorgente di vetro della capsula solo mentre la capsula c'è (`rememberGlassBackdrop`, su richiesta). A dito fermo nessuno scrive.
 - **Non c'è** sulla ciambella (il dito che gira intorno all'anello litiga con lo scorrimento) né sulle barre orizzontali (stanno in una colonna che scorre, e le righe si toccano già una per una). Niente suono alla «Audio
-  Graphs»: TalkBack legge già i valori punto per punto, un nodo per colonna.
+  Graphs»: TalkBack legge già i valori punto per punto, con le azioni «Valore successivo» e «Valore precedente» del grafico.
 
 ## Il quadrante: `FluidGauge` (4.0, F8.6)
 
@@ -164,12 +167,19 @@ di un andamento). **`accessible = false`** la nasconde a TalkBack, da usare quan
 
 ## Accessibilità: il testo è generato dai dati
 
-Un grafico è un nodo con **una sintesi** che TalkBack legge per prima, e **una frase per voce** che si esplora una a una. Il testo è **generato dai dati** (non scritto dall'app) e usa i valori **scritti a schermo**, nella lingua
+**Un grafico è un solo punto di sosta per TalkBack** (R39 · M-177): un nodo con **la sintesi** (nome, quante voci, minimo e massimo, ultimo valore; per la ciambella la più grande, la più piccola e il totale). I dati si esplorano **uno alla volta**
+con le azioni personalizzate **«Valore successivo» e «Valore precedente»** (l'azione si offre solo dove c'è un dato da raggiungere: senza scelta si parte dal primo o dall'ultimo); ogni azione sposta la selezione, scrive la frase
+della voce sotto il grafico e la annuncia come stato del nodo. Il dito non cambia: un tocco sceglie la voce, come prima. Le voci restano anche come nodi propri nell'albero **non unito** (per i test), ma TalkBack non le vede come fermate: un
+grafico non costa più di una fermata (prima erano 30, una per giorno). Le voci dei dati **non** dicono più «selezionato / non selezionato» come un interruttore: lo stato «selezionato» compare solo sulla voce scelta (`stateDescription`), mai «[unchecked]».
+La legenda che accende e spegne una serie (`onItemClick`) resta **un interruttore per voce** con il suo stato vero. Il testo è **generato dai dati** (non scritto dall'app) e usa i valori **scritti a schermo**, nella lingua
 di `LocalFluidChartLocale` (di serie la lingua del telefono: un'app con una lingua sua diversa dal sistema la mette lì, insieme a `LocalFluidLabels`, così frasi e cifre sono della stessa lingua).
 
-- Ciambella: «Arrivi per categoria. Ripartizione in 5 parti. La più grande: Principale, 62%.» e per fetta «Principale: 620 (62%)». Il `contentDescription` (di cosa parla il grafico) viene **prima** della sintesi.
-- Barre: tipo, numero di voci, serie, valore più alto, scala dichiarata, e una frase per casella con i valori di **tutte** le serie.
-- Andamento: punti, prima e ultima etichetta, serie, minimo e massimo, e una frase per punto con i valori di tutte le serie (un buco dice «nessun dato»).
+- Ciambella: «Arrivi per categoria. Ripartizione in 3 parti. La più grande: Principale, 62%. La più piccola: Social, 17%. Totale: 100.» e per fetta «Principale: 620 (62%)». Il `contentDescription` (di cosa parla il grafico) viene **prima** della sintesi.
+  Il totale non si ripete se l'app lo scrive già nel foro (`centerValue`).
+- Barre: tipo, numero di voci, serie, valore più alto, **più basso** (dalla seconda casella), **ultimo valore**, scala dichiarata, e una frase per casella con i valori di **tutte** le serie.
+- Andamento: punti, prima e ultima etichetta, serie, minimo e massimo, **ultimo valore** (l'ultimo punto che ha un dato: un buco in fondo non lo è) e una frase per punto con i valori di tutte le serie (un buco dice «nessun dato»).
+- Le parole nuove sono **`FluidChartStrings`** (non `FluidLabels`): «Valore successivo», «Valore precedente», «Il valore più basso», «Ultimo valore», «La più piccola», «Totale». `FluidChartStrings()` è l'italiano, `english()` l'inglese, `of(language)` quelle di una
+  lingua; di serie seguono la lingua dei grafici (`LocalFluidChartLocale`), un'app con parole sue le dà con **`LocalFluidChartStrings`**. I segnaposto (`%1$s`) restano nelle frasi.
 - Stati: `FluidChartSkeleton` dice «caricamento» **una volta sola** (`FluidLabels.chartLoading`); il vuoto è `FluidLabels.chartNoData`. Le parole sono `FluidLabels` (italiano di serie, inglese in `FluidLabels.english()`).
 
 ## Colori: portati a 3:1
@@ -205,7 +215,7 @@ un solo fotogramma di crescita. L'evidenza di una voce scelta cresce e torna con
   una fetta sola e un valore enorme fra minuscoli; le percentuali che sommano 100, «meno dell'1%», i separatori per lingua e i numeri grandi; gli angoli che chiudono il cerchio con lo spazio fra le fette, il tocco su una fetta (gli spazi sono
   di un vicino, il foro e il fuori di nessuno), l'anello che si assottiglia col testo, l'ingresso intero con movimento ridotto; le barre (centrate, mai più spesse del massimo, le pile da zero, la scala di una pila, il denominatore e il valore
   sopra, i dati sbagliati), il buco che spezza la linea e la curva monotona; i colori di serie e **tutta la palette a 3:1 su ogni superficie nei due temi**, cinquecento colori casuali portati del minimo, il testo degli assi a 4,5:1.
-- **`FluidChartsTest`** (`sample`, Robolectric, 30): ciambella letta come sintesi + un nodo per fetta (in italiano e inglese), percentuali che sommano cento, la selezione con TalkBack, col tocco e dalla legenda (riga da 48 dp), controllata o no,
+- **`FluidChartsTest`** (`sample`, Robolectric, 30): ciambella letta come sintesi (in italiano e inglese) con una fetta per nodo nell'albero non unito, e nessuna fermata per fetta nell'albero di TalkBack, percentuali che sommano cento, la selezione con TalkBack, col tocco e dalla legenda (riga da 48 dp), controllata o no,
   vuoto e tutto zero nelle due lingue, il valore negativo e il totale mancato (con `Normalize` si disegna), «Altro», barre orizzontali col denominatore, valore sopra il denominatore «non valido» e non tagliato, pile, negativi ed enormi,
   l'andamento con buchi e due serie, le etichette dell'asse che si diradano a 200%, ciambella e barre che **crescono in altezza** a 200% invece di tagliare, il movimento ridotto, il tema scuro, la demo.
 - **`F8p6ChartTouchMathTest`** (`engine-ui`, JVM, 4.0 F8.6): la colonna sotto il dito (e l'estremo fuori dall'area), l'intervallo di due dita, cosa scrive la capsula (valore, buco, differenza con la percentuale, più serie), il meno
@@ -217,8 +227,16 @@ un solo fotogramma di crescita. L'evidenza di una voce scelta cresce e torna con
 - **`F8p6ChartsUiTest`** (`sample`, Robolectric, dito vero e vetro vero): lo scrubber preso di lato e col dito fermo, sul punto giusto, una tacca per punto, la capsula dentro il grafico sul primo e sull'ultimo punto, la linea nei
   pixel, due dita con la differenza e l'intervallo, il dito in verticale che fa scorrere la pagina e il tocco che sceglie ancora, **il piano mai ricomposto** sotto il dito e nessuna scrittura a riposo, «Riduci movimento», le barre; il
   quadrante col suo nodo (valore, intervallo, soglia, soglia superata), la lambda che non ricompone chi chiama, anello e barra.
+- **R39 · R39-S** (prove nuove):
+  - **`R39M172CurveGeometryTest`** (`engine-ui`, JVM, 7): le cubiche come le fa `lineArt`, serie «0, 1, 0, 0, 1, 1, 0» con passi uguali e diversi, 4.000 casi casuali, il piatto fra giorni uguali, ogni tratto monotono, i due bordi di una fascia ciascuno fra i suoi valori.
+  - **`R39M175PlaceholderColorTest`** (`engine-ui`, JVM, 7): il segnaposto a 4,5:1 su ogni coppia di grigi (pozzo, pagina) con ogni testo secondario, uguale se ci arriva già, il pozzo velato letto sulla pagina, il pozzo scuro in gruppo che non è più chiaro della pellicola.
+  - **`R39M175FieldOnGlassTest`** (`sample`, Robolectric, PixelCopy, 4): il campo vero in gruppo sul vetro e fuori, chiaro e scuro: colore del pozzo e contrasto del segnaposto sui pixel (scuro in gruppo 7,08:1, chiaro in gruppo 4,65:1, fuori chiaro 4,61:1, fuori scuro 4,89:1).
+  - **`R39M176HorizontalScaleTest`** (`sample`, Robolectric, 2): lo `0` della scala sta dove cominciano le barre (284 px), il massimo dove finisce la pista; con valori negativi lo zero in mezzo sta dove le barre cambiano verso.
+  - **`R39M177ChartA11yTest`** (`sample`, Robolectric, 11): fermate per TalkBack (1 per grafico, mai più di 12), riassunto esatto in italiano e inglese di andamento, barre verticali e orizzontali e ciambella, le azioni che spostano la selezione e ne annunciano la voce, il tocco col dito, nessun `Selected` né `ToggleableState` sui segni di dato, la legenda con una fermata per voce e lo stato vero.
+  - **`R39M177ChartWordsTest`** (`engine-ui`, JVM, 21): lo spostamento della selezione e i bordi, le frasi in più dei riassunti, i segnaposto uguali in italiano e inglese.
+  - **`R39SChartsFieldSignaturesTest`** (`engine-ui`, JVM, 3): ogni firma pubblica di `FluidCharts.kt`, `FluidChartMath.kt`, `FluidChartScrub.kt` e `FluidTextField.kt` di `2f13ea06d` esiste ancora identica (riflessione).
 - **`EngineWidgetGaugeTest`** (`engine-widget`, Robolectric + `glance-appwidget-testing`): Glance compone anello, arco e barra col numero e la frase; le maschere si disegnano davvero (pista, valore fino alla frazione, segni).
-- **Non provato da test**: l'aspetto vero (la curva, le ombre, il vetro sotto un grafico) e TalkBack su un telefono.
+- **Non provato da test**: l'aspetto vero (la curva, le ombre, il vetro sotto un grafico, l'incavo del campo in scuro) e TalkBack su un telefono (se la voce scelta si annuncia davvero dopo ogni azione).
 
 ## Dove guardare
 

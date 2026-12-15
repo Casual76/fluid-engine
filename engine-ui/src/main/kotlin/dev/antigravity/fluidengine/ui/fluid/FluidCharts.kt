@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -57,15 +58,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
@@ -82,6 +84,8 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.output.LocalFluidPrinting
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
@@ -104,8 +108,10 @@ import kotlin.math.roundToInt
 // sempre 100; un buco nei dati spezza la linea.
 //
 // **Il colore non e' l'unica informazione.** Le fette e le barre sono separate da spazio; ogni voce ha il suo testo
-// (legenda con valore e percentuale, valori sulle barre quando c'e' posto); TalkBack legge una descrizione
-// generata dai dati e permette di esplorare fetta per fetta, barra per barra, punto per punto, senza trascinare.
+// (legenda con valore e percentuale, valori sulle barre quando c'e' posto). **TalkBack (R39 · M-177): un grafico e' una
+// fermata sola**, come in Swift Charts: una descrizione generata dai dati (nome, quanti dati, minimo, massimo, ultimo
+// valore, il totale per la ciambella) e due azioni, «Valore successivo» e «Valore precedente», che spostano la
+// selezione e la annunciano; mai una fermata per punto, mai uno stato «unchecked» sui segni di dato.
 //
 // **Il lavoro e' fuori dal disegno.** I conti (`FluidChartMath.kt`), le misure del testo e i percorsi si fanno in
 // `remember` con chiavi sui dati e sulla misura; il disegno legge solo la frazione d'ingresso e la selezione.
@@ -202,6 +208,57 @@ data class FluidChartBand(
  */
 val LocalFluidChartLocale = staticCompositionLocalOf<Locale?> { null }
 
+/**
+ * R39 · M-177 · Le parole che i grafici aggiungono per TalkBack: le due azioni con cui si esplorano i dati uno alla volta e le
+ * frasi del riassunto che le parole di [FluidLabels] non dicono (il più basso, l'ultimo valore, la più piccola fetta, il
+ * totale). Sono a parte da [FluidLabels] di proposito: cambiarne il costruttore sarebbe una rottura (lo ha insegnato E-114).
+ *
+ * Di serie seguono la **lingua dei grafici** ([LocalFluidChartLocale], o quella del telefono): italiano se è italiano,
+ * altrimenti inglese, così le frasi di [FluidLabels] e queste stanno nella stessa lingua anche quando un'app ha una sua lingua.
+ * `FluidChartStrings()` è l'italiano, [english] l'inglese, [of] quelle di una lingua; un'app in un'altra lingua ne dà una sua
+ * con [LocalFluidChartStrings]. I segnaposto (`%1$s`) restano nelle frasi, così si traducono come risorse.
+ */
+@Immutable
+data class FluidChartStrings(
+  /** L'azione di TalkBack che porta la selezione al dato dopo: «Valore successivo». */
+  val nextValue: String = "Valore successivo",
+  /** L'azione di TalkBack che la porta al dato prima: «Valore precedente». */
+  val previousValue: String = "Valore precedente",
+  /** Il valore più basso di un grafico a barre: `%1$s` è la casella, `%2$s` il valore scritto. */
+  val lowest: String = "Il valore più basso: %1\$s, %2\$s.",
+  /** L'ultimo valore: `%1$s` è la casella con i suoi valori («g30, 1»). */
+  val last: String = "Ultimo valore: %1\$s.",
+  /** La fetta più piccola di una ciambella: `%1$s` è il nome, `%2$s` la percentuale. */
+  val smallest: String = "La più piccola: %1\$s, %2\$s.",
+  /** Il totale di una ciambella: `%1$s` è il numero scritto. */
+  val total: String = "Totale: %1\$s.",
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidChartStrings() }, { english() })
+
+    /** Le parole di una lingua: `FluidChartStrings()` in italiano, [english] in inglese. Di serie i grafici usano quelle della loro lingua. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidChartStrings = ByLanguage.of(language)
+
+    /** Le stesse parole in inglese. */
+    fun english(): FluidChartStrings = FluidChartStrings(
+      nextValue = "Next value",
+      previousValue = "Previous value",
+      lowest = "Lowest value: %1\$s, %2\$s.",
+      last = "Latest value: %1\$s.",
+      smallest = "Smallest: %1\$s, %2\$s.",
+      total = "Total: %1\$s.",
+    )
+  }
+}
+
+/** Le parole dei grafici per TalkBack date dall'app; `null` (di serie): quelle della lingua dei grafici. Vedi [FluidChartStrings]. */
+val LocalFluidChartStrings = staticCompositionLocalOf<FluidChartStrings?> { null }
+
+@Composable
+internal fun fluidChartStrings(locale: Locale): FluidChartStrings =
+  LocalFluidChartStrings.current ?: FluidChartStrings.of(FluidLanguage.of(locale))
+
 @Composable
 internal fun fluidChartLocale(): Locale {
   LocalFluidChartLocale.current?.let { return it }
@@ -290,15 +347,38 @@ internal fun rememberFluidChartNeutral(): Color {
  * La selezione di un grafico: l'indice scelto (o null) e come si cambia. Un tocco sulla voce scelta la toglie, un
  * tocco fuori da ogni voce pure; ogni scelta suona un colpo aptico (`Tap`), mai due.
  */
-internal class FluidChartSelection(
+internal class FluidChartSelection @JvmOverloads constructor(
   val index: Int?,
   private val commit: (Int?) -> Unit,
   private val onTap: () -> Unit,
+  /** Quante voci ha il grafico: i limiti dello spostamento ([step]). */
+  val count: Int = 0,
 ) {
   fun tap(target: Int?) {
     val next = if (target == null || target == index) null else target
     if (next == index) return
     if (next != null) onTap()
+    commit(next)
+  }
+
+  /** Se la selezione può spostarsi di [delta] (+1 dopo, -1 prima): senza scelta si parte dalla prima o dall'ultima voce. */
+  fun canStep(delta: Int): Boolean {
+    val current = index
+    return count > 0 && (current == null || (if (delta > 0) current < count - 1 else current > 0))
+  }
+
+  /**
+   * R39 · M-177 · Sposta la selezione di una voce (le azioni «Valore successivo» e «Valore precedente» di TalkBack): da
+   * nessuna scelta alla prima (dopo) o all'ultima (prima). Ai bordi non fa niente. Suona il colpo aptico di una scelta.
+   */
+  fun step(delta: Int) {
+    if (!canStep(delta)) return
+    val current = index
+    val next = when {
+      current == null -> if (delta > 0) 0 else count - 1
+      else -> current + (if (delta > 0) 1 else -1)
+    }
+    onTap()
     commit(next)
   }
 }
@@ -330,6 +410,7 @@ internal fun rememberFluidChartSelection(
       }
     },
     onTap = { haptics.play(FluidHapticEvent.Tap) },
+    count = count,
   )
 }
 
@@ -382,6 +463,34 @@ internal fun rememberFluidChartEmphasis(selected: Int?): Pair<State<Float>, Stat
     }
   }
   return emphasis.asState() to shown
+}
+
+/**
+ * R39 · M-177 · Il nodo unico di un grafico per TalkBack, come un grafico di Swift Charts: una sola fermata con la descrizione
+ * ([summary]: nome, quanti dati, minimo, massimo, ultimo valore), e i dati si esplorano con due azioni, «Valore successivo» e
+ * «Valore precedente», che spostano la selezione. La voce scelta si **annuncia** nello stato del nodo (`stateDescription` è
+ * il testo della voce, che TalkBack legge quando cambia); a niente di scelto lo stato non c'è, e «selezionato» non si dice mai
+ * a vuoto.
+ *
+ * `clearAndSetSemantics` toglie dall'albero di TalkBack tutto quello che sta dentro (le voci, la legenda, le etichette degli
+ * assi): restano nell'albero non unito, dove le prove le trovano, e il tocco col dito non cambia.
+ */
+internal fun Modifier.fluidChartNode(
+  summary: String,
+  items: List<String>,
+  selection: FluidChartSelection,
+  strings: FluidChartStrings,
+): Modifier {
+  val chosen = selection.index?.let { items.getOrNull(it) }
+  val actions = buildList {
+    if (selection.canStep(-1)) add(CustomAccessibilityAction(strings.previousValue) { selection.step(-1); true })
+    if (selection.canStep(1)) add(CustomAccessibilityAction(strings.nextValue) { selection.step(1); true })
+  }
+  return clearAndSetSemantics {
+    contentDescription = summary
+    if (chosen != null) stateDescription = chosen
+    customActions = actions
+  }
 }
 
 // --- Stati: vuoto, errore, caricamento ----------------------------------------------------------------------
@@ -483,6 +592,7 @@ fun FluidChartLegend(
 ) {
   val colors = rememberFluidChartColors(items.map { it.color })
   val scheme = MaterialTheme.colorScheme
+  val labels = LocalFluidLabels.current
   val muted = rememberFluidChartMuted()
   val plate = scheme.onSurface.copy(alpha = 0.08f)
   val shape = ContinuousCornerShape(FluidRadius.Small)
@@ -502,6 +612,8 @@ fun FluidChartLegend(
           role = Role.Button,
           haptic = null,
         )
+        // R39 · M-177: la voce scelta lo dice, le altre no (mai un «non selezionato» a vuoto, mai un «unchecked»).
+        .then(if (selected) Modifier.semantics { stateDescription = labels.selected } else Modifier)
     }
     Row(
       modifier = entry.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -575,6 +687,7 @@ private fun joinSentences(vararg parts: String?): String =
  * piu' grande: Principale, 62%.» e per ogni fetta «Principale: 620 (62%)». Valori e percentuali sono quelli scritti
  * a schermo, nella lingua di [locale].
  */
+@JvmOverloads
 internal fun fluidDonutText(
   slices: List<FluidDonutSlice>,
   values: List<String>,
@@ -584,6 +697,7 @@ internal fun fluidDonutText(
   title: String?,
   centerValue: String?,
   centerLabel: String?,
+  extras: List<String> = emptyList(),
 ): FluidChartText {
   val largest = slices.indices.maxByOrNull { slices[it].fraction } ?: 0
   val center = when {
@@ -596,6 +710,7 @@ internal fun fluidDonutText(
     center,
     fluidChartFormat(locale, if (slices.size == 1) labels.chartDonutSummaryOne else labels.chartDonutSummary, slices.size),
     fluidChartFormat(locale, labels.chartLargest, slices[largest].label, percents[largest]),
+    *extras.toTypedArray(),
   )
   val items = slices.mapIndexed { i, slice ->
     if (values[i].isBlank()) {
@@ -614,6 +729,7 @@ internal fun fluidDonutText(
  * @param texts i valori scritti, `texts[gruppo][serie]`.
  * @param highest la casella col valore piu' alto e il suo valore scritto, o null.
  */
+@JvmOverloads
 internal fun fluidBarsText(
   groups: List<FluidBarGroup>,
   series: List<FluidChartSeries>,
@@ -624,6 +740,7 @@ internal fun fluidBarsText(
   labels: FluidLabels,
   locale: Locale,
   title: String?,
+  extras: List<String> = emptyList(),
 ): FluidChartText {
   val summary = joinSentences(
     title,
@@ -639,6 +756,7 @@ internal fun fluidBarsText(
     ),
     if (series.size > 1) fluidChartFormat(locale, labels.chartSeriesCount, series.size) else null,
     highest?.let { fluidChartFormat(locale, labels.chartHighest, groups[it.first].label, it.second) },
+    *extras.toTypedArray(),
     scaleLabel?.let { fluidChartFormat(locale, labels.chartScale, it) },
   )
   val items = groups.mapIndexed { g, group ->
@@ -658,6 +776,7 @@ internal fun fluidBarsText(
  *
  * @param texts i valori scritti, `texts[serie][punto]`, null per un buco.
  */
+@JvmOverloads
 internal fun fluidLineText(
   xLabels: List<String>,
   series: List<FluidChartSeries>,
@@ -667,6 +786,7 @@ internal fun fluidLineText(
   labels: FluidLabels,
   locale: Locale,
   title: String?,
+  extras: List<String> = emptyList(),
 ): FluidChartText {
   val noValue = labels.chartNoValue
   val summary = joinSentences(
@@ -678,6 +798,7 @@ internal fun fluidLineText(
     },
     if (series.size > 1) fluidChartFormat(locale, labels.chartSeriesCount, series.size) else null,
     range?.let { fluidChartFormat(locale, labels.chartRange, it.first, it.second) },
+    *extras.toTypedArray(),
     scaleLabel?.let { fluidChartFormat(locale, labels.chartScale, it) },
   )
   val items = xLabels.indices.map { x ->
@@ -691,6 +812,76 @@ internal fun fluidLineText(
   return FluidChartText(summary, items)
 }
 
+/**
+ * R39 · M-177 · Le frasi di una ciambella che il riassunto del nodo unico aggiunge a [fluidDonutText]: la fetta più piccola
+ * (se non è anche la più grande) e il **totale** (se l'app non lo scrive già nel foro, dove il riassunto lo dice).
+ */
+internal fun fluidDonutExtras(
+  slices: List<FluidDonutSlice>,
+  percents: List<String>,
+  strings: FluidChartStrings,
+  locale: Locale,
+  centerValue: String?,
+): List<String> {
+  val largest = slices.indices.maxByOrNull { slices[it].fraction } ?: 0
+  val smallest = slices.indices.minByOrNull { slices[it].fraction } ?: 0
+  return buildList {
+    if (slices.size > 1 && smallest != largest) {
+      add(fluidChartFormat(locale, strings.smallest, slices[smallest].label, percents[smallest]))
+    }
+    if (centerValue.isNullOrBlank()) {
+      add(fluidChartFormat(locale, strings.total, fluidFormatNumber(slices.sumOf { it.value.toDouble() }, locale)))
+    }
+  }
+}
+
+/**
+ * R39 · M-177 · Le frasi di un grafico a barre che il riassunto del nodo unico aggiunge a [fluidBarsText]: il valore più
+ * basso (come «il più alto») e l'**ultimo** valore, con tutte le serie della sua casella.
+ *
+ * @param lowest la casella col valore più basso e il suo valore scritto, o null.
+ */
+internal fun fluidBarsExtras(
+  groups: List<FluidBarGroup>,
+  series: List<FluidChartSeries>,
+  texts: List<List<String>>,
+  lowest: Pair<Int, String>?,
+  strings: FluidChartStrings,
+  locale: Locale,
+): List<String> = buildList {
+  lowest?.let { add(fluidChartFormat(locale, strings.lowest, groups[it.first].label, it.second)) }
+  val g = groups.lastIndex
+  if (g >= 0) {
+    val values = if (series.size <= 1) {
+      texts[g].firstOrNull().orEmpty()
+    } else {
+      series.indices.joinToString(", ") { s -> "${series[s].label} ${texts[g][s]}" }
+    }
+    add(fluidChartFormat(locale, strings.last, "${groups[g].label}, $values"))
+  }
+}
+
+/**
+ * R39 · M-177 · La frase di un andamento che il riassunto del nodo unico aggiunge a [fluidLineText]: l'**ultimo** valore, cioè
+ * l'ultimo punto che ha un dato in qualche serie (un buco in fondo non è un ultimo valore), con tutte le serie.
+ */
+internal fun fluidLineExtras(
+  xLabels: List<String>,
+  series: List<FluidChartSeries>,
+  texts: List<List<String?>>,
+  noValue: String,
+  strings: FluidChartStrings,
+  locale: Locale,
+): List<String> {
+  val x = xLabels.indices.lastOrNull { i -> texts.any { it.getOrNull(i) != null } } ?: return emptyList()
+  val values = if (series.size <= 1) {
+    texts[0][x] ?: noValue
+  } else {
+    series.indices.joinToString(", ") { s -> "${series[s].label} ${texts[s][x] ?: noValue}" }
+  }
+  return listOf(fluidChartFormat(locale, strings.last, "${xLabels[x]}, $values"))
+}
+
 // --- Ciambella ----------------------------------------------------------------------------------------------
 
 /**
@@ -700,7 +891,8 @@ internal fun fluidLineText(
  * (categorie di arrivo, spesa per fornitore, tempo per materia), e quasi sempre la risposta e' un cerchio
  * disegnato a mano con un colore scritto nel composable e senza una parola per TalkBack. Qui i colori sono
  * quelli della palette d'identita', gli spazi separano le fette (il colore non e' l'unica informazione), la legenda
- * scrive valore e percentuale di ogni voce, e TalkBack esplora fetta per fetta.
+ * scrive valore e percentuale di ogni voce, e TalkBack legge un riassunto (nome, parti, la piu' grande e la piu' piccola, il
+ * totale) ed esplora fetta per fetta con «Valore successivo» e «Valore precedente».
  *
  * **La ciambella e' una promessa: le parti fanno il tutto.** Usala solo per voci **disgiunte** (ogni elemento in
  * una sola voce). Etichette che si sovrappongono (un messaggio puo' averne due) non sommano al 100% e vanno in
@@ -813,8 +1005,12 @@ private fun DonutContent(
   val values = remember(slices, valueText, locale) {
     slices.map { valueText?.invoke(it) ?: fluidFormatNumber(it.value.toDouble(), locale) }
   }
-  val text = remember(slices, values, percents, labels, locale, contentDescription, centerValue, centerLabel) {
-    fluidDonutText(slices, values, percents, labels, locale, contentDescription, centerValue, centerLabel)
+  val strings = fluidChartStrings(locale)
+  val text = remember(slices, values, percents, labels, locale, strings, contentDescription, centerValue, centerLabel) {
+    fluidDonutText(
+      slices, values, percents, labels, locale, contentDescription, centerValue, centerLabel,
+      extras = fluidDonutExtras(slices, percents, strings, locale, centerValue),
+    )
   }
   val selection = rememberFluidChartSelection(slices.size, selectedIndex, onSelectedChange)
   val legendItems = remember(slices, colors, values, percents) {
@@ -828,9 +1024,10 @@ private fun DonutContent(
   }
 
   Column(
+    // R39 · M-177: un nodo solo per TalkBack (riassunto + azioni), le fette restano per il dito e per le prove.
     modifier = modifier
       .fillMaxWidth()
-      .semantics { this.contentDescription = text.summary },
+      .fluidChartNode(text.summary, text.items, selection, strings),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -854,7 +1051,7 @@ private fun DonutContent(
         vertical = true,
         selectedIndex = selection.index,
         onItemClick = { selection.tap(it) },
-        // Le stesse voci sono gia' i nodi della ciambella: leggerle due volte e' rumore.
+        // Le stesse voci stanno gia' nel riassunto e nelle azioni del nodo della ciambella: leggerle due volte e' rumore.
         accessible = false,
       )
     }
@@ -963,7 +1160,8 @@ private fun DonutPlot(
       DonutCenter(main = main, sub = sub, width = holeDp, modifier = Modifier.semantics { hideFromAccessibility() })
     }
 
-    // Un nodo per fetta, per TalkBack: il rettangolo dell'arco, l'azione di scelta, lo stato.
+    // Un nodo per fetta, per le prove e per chi cerca una fetta nell'albero non unito: il rettangolo dell'arco e l'azione di
+    // scelta. Per TalkBack c'e' il nodo unico della ciambella (R39 · M-177): qui sotto `clearAndSetSemantics` non si sente.
     Box(modifier = Modifier.size(side)) {
       slices.forEachIndexed { i, _ ->
         val (start, sweep) = geometry.angles[i]
@@ -985,7 +1183,7 @@ private fun DonutPlot(
             .semantics {
               this.contentDescription = itemTexts[i]
               role = Role.Button
-              this.selected = isSelected
+              // R39 · M-177: niente `selected` (TalkBack lo leggeva «unchecked» su ogni fetta): «selezionato» solo se lo è.
               if (isSelected) stateDescription = labels.selected
               collectionItemInfo = CollectionItemInfo(i, 1, 0, 1)
               onClick {
@@ -1146,7 +1344,8 @@ private fun planCartesian(
 /**
  * Lo scheletro comune di barre verticali e andamento: la colonna dei valori, le linee guida, le etichette
  * delle caselle che si diradano, la selezione per casella (un tocco, senza trascinare) e un nodo per casella
- * per TalkBack. Il disegno specifico lo da' [art], costruito **una volta** per misura e dati.
+ * (per le prove: TalkBack sente il nodo unico del grafico, R39 · M-177). Il disegno specifico lo da' [art], costruito
+ * **una volta** per misura e dati.
  */
 @Composable
 private fun FluidCartesian(
@@ -1301,7 +1500,7 @@ private fun FluidCartesian(
       }
       // La capsula di vetro dello scrubber, sopra tutto il resto del grafico.
       if (scrub != null) FluidChartScrubCapsule(scrubState, plan, scrub, capsuleBackdrop, widthPx, rise, fall)
-      // Un nodo per casella, per TalkBack: lo stesso rettangolo del tocco.
+      // Un nodo per casella, nell'albero non unito: lo stesso rettangolo del tocco (TalkBack sente il nodo unico del grafico).
       Box(
         modifier = Modifier
           .matchParentSize()
@@ -1319,7 +1518,7 @@ private fun FluidCartesian(
               .semantics {
                 this.contentDescription = itemTexts[index]
                 role = Role.Button
-                this.selected = isSelected
+                // R39 · M-177: niente `selected` (letto «unchecked» da TalkBack): «selezionato» solo se lo è.
                 if (isSelected) stateDescription = labels.selected
                 collectionItemInfo = CollectionItemInfo(index, 1, 0, 1)
                 onClick {
@@ -1441,8 +1640,17 @@ fun FluidBarChart(
     val top = totals.indices.maxByOrNull { totals[it] }
     top?.let { it to format(totals[it].toFloat()) }
   }
-  val text = remember(groups, series, texts, stacked, highest, scaleLabel, labels, locale, contentDescription) {
-    fluidBarsText(groups, series, texts, stacked, highest, scaleLabel, labels, locale, contentDescription)
+  val lowest = remember(groups, stacked, valueText, locale) {
+    val floors = groups.map { g -> if (stacked) g.values.sumOf { it.toDouble() } else (g.values.minOrNull() ?: 0f).toDouble() }
+    val bottom = floors.indices.minByOrNull { floors[it] }
+    bottom?.let { it to format(floors[it].toFloat()) }
+  }
+  val strings = fluidChartStrings(locale)
+  val text = remember(groups, series, texts, stacked, highest, lowest, scaleLabel, labels, locale, strings, contentDescription) {
+    fluidBarsText(
+      groups, series, texts, stacked, highest, scaleLabel, labels, locale, contentDescription,
+      extras = fluidBarsExtras(groups, series, texts, lowest.takeIf { groups.size > 1 }, strings, locale),
+    )
   }
   val selection = rememberFluidChartSelection(groups.size, selectedIndex, onSelectedChange)
   val dataLabels = LocalFluidDataLabels.current
@@ -1472,9 +1680,10 @@ fun FluidBarChart(
   }
 
   Column(
+    // R39 · M-177: un nodo solo per TalkBack (riassunto + azioni), le barre restano per il dito e per le prove.
     modifier = modifier
       .fillMaxWidth()
-      .semantics { this.contentDescription = text.summary },
+      .fluidChartNode(text.summary, text.items, selection, strings),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     if (horizontal) {
@@ -1657,22 +1866,56 @@ private class PlacedBar(
   }
 }
 
+// R39 · M-176 · La geometria delle righe delle barre orizzontali, una sola per le righe e per la scala: la scala sta sotto la
+// pista delle barre (la colonna a destra delle etichette), non sotto tutta la riga. Stessi margini, stesso varco, stessi pesi.
+private val HorizontalBarsInset = 8.dp
+private val HorizontalBarsGap = 12.dp
+private const val HorizontalBarsLabelWeight = 0.36f
+private const val HorizontalBarsTrackWeight = 0.64f
+
+/**
+ * La scala delle barre orizzontali, **sotto la pista delle barre**: il minimo comincia dove cominciano le barre (dopo la colonna
+ * delle etichette) e il massimo finisce dove finisce la pista. Prima la riga «min … max» si apriva su tutta la larghezza e lo
+ * `0` finiva sotto le etichette, lontano dall'origine delle barre (R39 · M-176). Con valori negativi anche lo zero in mezzo ha
+ * il suo numero, dove le barre cambiano verso, se c'è posto fra il minimo e il massimo.
+ */
 @Composable
 private fun HorizontalScale(scale: FluidNiceScale, locale: Locale, valueText: ((Float) -> String)?) {
   val format: (Double) -> String = { v ->
     if (valueText != null) valueText(v.toFloat()) else fluidFormatNumber(v, locale, compactFrom = 10_000.0)
   }
-  Row(modifier = Modifier.fillMaxWidth().semantics { hideFromAccessibility() }, horizontalArrangement = Arrangement.SpaceBetween) {
-    Text(
-      text = format(scale.min),
-      style = MaterialTheme.typography.labelSmall,
-      color = rememberFluidChartMuted(),
-    )
-    Text(
-      text = format(scale.max),
-      style = MaterialTheme.typography.labelSmall,
-      color = rememberFluidChartMuted(),
-    )
+  val style = MaterialTheme.typography.labelSmall
+  val muted = rememberFluidChartMuted()
+  val measurer = rememberTextMeasurer()
+  val pad = with(LocalDensity.current) { 6.dp.toPx() }
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = HorizontalBarsInset)
+      .semantics { hideFromAccessibility() },
+    horizontalArrangement = Arrangement.spacedBy(HorizontalBarsGap),
+  ) {
+    Spacer(Modifier.weight(HorizontalBarsLabelWeight))
+    BoxWithConstraints(modifier = Modifier.weight(HorizontalBarsTrackWeight)) {
+      val trackPx = constraints.maxWidth.toFloat()
+      val minText = format(scale.min)
+      val maxText = format(scale.max)
+      Text(text = minText, style = style, color = muted, maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.CenterStart))
+      Text(text = maxText, style = style, color = muted, maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.CenterEnd))
+      if (scale.min < 0.0 && scale.max > 0.0) {
+        val zeroText = format(0.0)
+        fun widthOf(text: String) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
+        val zeroWidth = widthOf(zeroText)
+        val left = scale.fraction(0.0) * trackPx - zeroWidth / 2f
+        val fits = left >= widthOf(minText) + pad && left + zeroWidth <= trackPx - widthOf(maxText) - pad
+        if (fits) {
+          Text(
+            text = zeroText, style = style, color = muted, maxLines = 1, softWrap = false,
+            modifier = Modifier.align(Alignment.CenterStart).offset { IntOffset(left.roundToInt(), 0) },
+          )
+        }
+      }
+    }
   }
 }
 
@@ -1718,13 +1961,13 @@ private fun HorizontalBars(
           .fluidPressable(onClick = { selectedBy.tap(g) }, role = Role.Button, haptic = null)
           .semantics(mergeDescendants = true) {
             this.contentDescription = itemTexts[g]
-            this.selected = isSelected
+            // R39 · M-177: niente `selected` (letto «unchecked» da TalkBack): «selezionato» solo se lo è.
             if (isSelected) stateDescription = labels.selected
             collectionItemInfo = CollectionItemInfo(g, 1, 0, 1)
           }
-          .padding(horizontal = 8.dp, vertical = 4.dp),
+          .padding(horizontal = HorizontalBarsInset, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(HorizontalBarsGap),
       ) {
         Text(
           text = group.label,
@@ -1732,9 +1975,9 @@ private fun HorizontalBars(
           color = scheme.onSurface,
           maxLines = maxLines,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(0.36f).semantics { hideFromAccessibility() },
+          modifier = Modifier.weight(HorizontalBarsLabelWeight).semantics { hideFromAccessibility() },
         )
-        BoxWithConstraints(modifier = Modifier.weight(0.64f)) {
+        BoxWithConstraints(modifier = Modifier.weight(HorizontalBarsTrackWeight)) {
           val trackPx = constraints.maxWidth.toFloat()
           val bars = if (stacked) 1 else group.values.size
           val gap = 4.dp
@@ -1841,7 +2084,7 @@ private fun HorizontalBars(
  * misurati (una spline qualunque «rimbalza» e disegna un massimo che i dati non hanno).
  *
  * **Selezione.** Un tocco su un punto (la sua colonna) lo evidenzia e scrive sotto «etichetta – valori»; la
- * stessa cosa si esplora con TalkBack punto per punto.
+ * stessa cosa si esplora con TalkBack punto per punto con «Valore successivo» e «Valore precedente» (un nodo solo, R39 · M-177).
  *
  * **Da toccare (4.0, F8.6).** Il dito che scorre di lato sull'andamento, o che resta fermo per
  * [FluidChartTouchDefaults.HoldMillis], prende lo **scrubber**, come `chartXSelection` di Swift Charts e il grafico di
@@ -1926,11 +2169,13 @@ fun FluidLineChart(
       if (valueText != null) valueText(tick.toFloat()) else fluidFormatNumber(tick, locale, compactFrom = 10_000.0)
     }
   }
-  val text = remember(xLabels, series, texts, finiteValues, scaleLabel, labels, locale, contentDescription) {
+  val strings = fluidChartStrings(locale)
+  val text = remember(xLabels, series, texts, finiteValues, scaleLabel, labels, locale, strings, contentDescription) {
     fluidLineText(
       xLabels, series, texts,
       range = format(finiteValues.min()) to format(finiteValues.max()),
       scaleLabel = scaleLabel, labels = labels, locale = locale, title = contentDescription,
+      extras = fluidLineExtras(xLabels, series, texts, labels.chartNoValue, strings, locale),
     )
   }
   val selection = rememberFluidChartSelection(xLabels.size, selectedIndex, onSelectedChange)
@@ -1957,9 +2202,10 @@ fun FluidLineChart(
   }
 
   Column(
+    // R39 · M-177: un nodo solo per TalkBack (riassunto + azioni), i punti restano per il dito e per le prove.
     modifier = modifier
       .fillMaxWidth()
-      .semantics { this.contentDescription = text.summary },
+      .fluidChartNode(text.summary, text.items, selection, strings),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     FluidCartesian(

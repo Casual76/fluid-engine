@@ -1024,8 +1024,13 @@ FluidTextField(
   sopra il vetro il pozzo è un fondo *opaco*, del colore del pannello (`GlassDefaults.glassFilm()`) scurito del 18% verso `onSurface` (misurato:
   un decimo lo lasciava sei punti sotto il pannello, meno stacco di prima; 18 centesimi danno circa 210 contro i 230 del pannello). Con
   `isError` sul vetro il pozzo tende al `error` per 22%, su pagina piatta è `error` al 10%.
+  **In scuro il pozzo sul vetro è un incavo, non una piastra** (R39 · M-175, `fluidTextFieldWellColor`): la pellicola va verso il **nero** del 40% (`FluidTextFieldDarkRecess`), non verso `onSurface`; prima si **schiariva**
+  (`#5C5C61` sulla pellicola di un gruppo), cioè un riquadro più chiaro del pannello che non sembrava un campo e col segnaposto a 2,88:1. In chiaro resta com'era (pellicola verso `onSurface` del 18%). Vale uguale dentro un
+  `FluidListGroup` (che mette il canvas a vetro) e fuori; il campo a codice e quello della password usano la stessa funzione, quindi seguono.
 - **Segnaposto**: appare solo con testo vuoto, `bodyLarge` `onSurfaceVariant`; a una riga si tronca con i puntini (3.0.4), non va a capo né
   allarga il campo.
+  **Si legge a 4,5:1** contro il suo pozzo, in chiaro e in scuro, dentro e fuori da un gruppo (R39 · M-175, `fluidTextFieldPlaceholderColor`): se `onSurfaceVariant` ci arriva già resta com'è; altrimenti si porta **del minimo che serve**
+  verso `onSurface` (o verso nero e bianco se nemmeno quello basta), quindi resta lo stesso grigio, solo più netto. Sul vetro vero (`useRealGlass`, il pozzo non è un colore piatto) non cambia.
 - **Tasto che svuota**: un cerchio disegnato (17 dp, nella casella da 28 dp) con una croce, `onSurface` al 28%; area di tocco da 48 dp che non
   occupa spazio. Compare (dissolvenza + scala da 0,6) solo con testo non vuoto e campo abilitato; per TalkBack è un pulsante col nome
   `FluidLabels.clear` («Cancella»). Appare solo se `showClearButton && oneLine && !secret`: `showClearButton` di serie segue `singleLine`, ma
@@ -1084,7 +1089,7 @@ Row {
 testo da 17 pt, l'icona a 13 pt dal bordo e il testo a 37. Il campo a una riga ora è quello: **capsula da 40 dp** (`FluidTextFieldDefaults.MinHeight`),
 margini di 8 dp sopra e sotto e 12 ai lati (icona a 12, testo a 38), riempimento `onSurface` all'**8% sul chiaro e al 12% sullo scuro** (prima un
 rettangolo di 44 dp, raggio 12, velo del 6%). Su più righe (`singleLine = false` o `minLines > 1`) è un rettangolo arrotondato col raggio della
-capsula a una riga (`FluidTextFieldDefaults.MultilineRadius`, 20 dp). Sopra un vetro il pozzo opaco resta quello di prima. Lo slot a destra resta di
+capsula a una riga (`FluidTextFieldDefaults.MultilineRadius`, 20 dp). Sopra un vetro il pozzo opaco resta quello di prima in chiaro; in scuro è un incavo (R39 · M-175, vedi «Il pozzo sul vetro»). Lo slot a destra resta di
 24 dp: è il contenuto di un campo da 40 meno gli 8 dp sopra e sotto. Un'app che voleva i 44 dp li chiede con `minHeight = 44.dp`.
 
 **Non usarlo quando.** Una ricerca (`FluidSearchField`: lente, crocetta, contatore dei risultati e frecce); un valore fra pochi scelti
@@ -1193,7 +1198,7 @@ FluidSuggestionRow(title, subtitle = null, leading = null, onClick, modifier, en
   la tastiera non si chiude mentre si sceglie. L'`id` stabile evita che un aggiornamento della lista faccia scegliere un'altra riga.
 - **`onEditToken`** (opzionale): se c'è, toccare un gettone lo rimette in modifica; l'app decide se rimuoverlo e mettere la sua etichetta nella bozza. Per TalkBack ogni gettone ha le azioni «modifica» (se c'è
   `onEditToken`) e «rimuovi» (`FluidLabels.tokenEdit`, `FluidLabels.tokenRemove`).
-- Il pozzo del campo, su un canvas di vetro, è la pellicola del vetro schiarita (`glassFilm` verso `onSurface`); su pagina piatta un velo di `onSurface` al 6%.
+- Il pozzo del campo, su un canvas di vetro, è la pellicola del vetro scurita in scuro (verso il nero, R39 · M-175) e schiarita in chiaro (`glassFilm` verso `onSurface`); su pagina piatta un velo di `onSurface`.
 
 **Stato e salvataggio.** `FluidTokenFieldValue(tokens, draft, selectedTokenId)` è un **valore**: lo stato lo tiene l'app (un ViewModel o `rememberSaveable(stateSaver = FluidTokenFieldValue.Saver)`). Il `Saver` salva anche il
 cursore, gli errori e la selezione del gettone; la **composizione IME è transiente e non si ripristina** dopo la morte del processo.

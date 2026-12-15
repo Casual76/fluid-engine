@@ -11,7 +11,7 @@ riservato** sotto un velo (`Modifier.fluidPrivate`), una **copia che si cancella
 della password, forza, generazione) sta in `engine-foundation` ([../moduli/foundation.md](../moduli/foundation.md)).
 
 **Nessuno ha un aspetto suo.** Ogni campo è il campo di testo dell'engine ([controlli.md](controlli.md), `FluidTextField`):
-la capsula da 40 dp, il pozzo velato sulla pagina e opaco sopra il vetro. Le caselle del codice sono lo stesso pozzo,
+la capsula da 40 dp, il pozzo velato sulla pagina e opaco sopra il vetro (in scuro un incavo, non una piastra più chiara: R39 · M-175). Le caselle del codice sono lo stesso pozzo,
 alte quanto il campo di vetro di F6B.15 (52 dp). I tasti (incolla, copia, «Usa password forte») sono i tasti di vetro
 dell'engine. Catalogo delle firme: [../api/controlli.md](../api/controlli.md) e [../api/foundation.md](../api/foundation.md).
 

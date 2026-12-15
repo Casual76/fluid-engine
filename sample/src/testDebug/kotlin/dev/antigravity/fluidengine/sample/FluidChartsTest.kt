@@ -24,7 +24,6 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -111,33 +110,45 @@ class FluidChartsTest {
     FluidChartEntry("Social", 170f),
   )
 
-  private fun isSelected(value: Boolean) = SemanticsMatcher.expectValue(SemanticsProperties.Selected, value)
+  /**
+   * R39 · M-177: i segni di dato (fette, barre, punti) non dicono piu' `Selected` (TalkBack lo leggeva «unchecked» su ognuno):
+   * «selezionato» e' lo stato descritto, e c'e' solo se la voce lo e' davvero.
+   */
+  private fun isSelected(value: Boolean) =
+    if (value) SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selezionato")
+    else SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+
+  /**
+   * R39 · M-177: il grafico e' un nodo solo per TalkBack (albero unito); le voci stanno nell'albero non unito, e le prove le
+   * cercano li'. Il riassunto sta in tutti e due.
+   */
+  private fun onNodeWithContentDescription(text: String) =
+    compose.onNode(hasContentDescription(text), useUnmergedTree = true)
   private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
   private fun semanticsClick(description: String) {
-    compose.onNodeWithContentDescription(description).performSemanticsAction(SemanticsActions.OnClick)
+    onNodeWithContentDescription(description).performSemanticsAction(SemanticsActions.OnClick)
     compose.waitForIdle()
   }
 
   // --- Ciambella: cio' che TalkBack legge --------------------------------------------------------------------
 
   @Test
-  fun `a donut is read as a summary and each slice is its own node - italian`() {
+  fun `a donut is read as one summary node and its slices are not stops - italian`() {
     show {
       FluidDonutChart(entries = mail, contentDescription = "Arrivi per categoria", modifier = Modifier.testTag("donut"))
     }
 
-    compose.onNodeWithContentDescription(
-      "Arrivi per categoria. Ripartizione in 3 parti. La più grande: Principale, 62%.",
+    onNodeWithContentDescription(
+      "Arrivi per categoria. Ripartizione in 3 parti. La più grande: Principale, 62%. La più piccola: Social, 17%. Totale: 1.000.",
     ).assertExists()
-    compose.onNodeWithContentDescription("Principale: 620, 62%").assert(hasRole(Role.Button))
-    compose.onNodeWithContentDescription("Promozioni: 210, 21%").assertExists()
-    compose.onNodeWithContentDescription("Social: 170, 17%").assertExists()
-    // Tre fette, tre nodi: la legenda non ripete le voci per TalkBack.
-    assertEquals(
-      3,
-      compose.onAllNodes(hasRole(Role.Button).and(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))).fetchSemanticsNodes().size,
-    )
+    onNodeWithContentDescription("Principale: 620, 62%").assert(hasRole(Role.Button))
+    onNodeWithContentDescription("Promozioni: 210, 21%").assertExists()
+    onNodeWithContentDescription("Social: 170, 17%").assertExists()
+    // Tre fette nell'albero non unito, nessuna fermata per TalkBack: l'albero unito ha il riassunto e basta.
+    val isSlice = hasRole(Role.Button).and(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
+    assertEquals(3, compose.onAllNodes(isSlice, useUnmergedTree = true).fetchSemanticsNodes().size)
+    assertEquals(0, compose.onAllNodes(isSlice).fetchSemanticsNodes().size)
   }
 
   @Test
@@ -146,9 +157,9 @@ class FluidChartsTest {
       FluidDonutChart(entries = mail, centerValue = "1,000", centerLabel = "Mail")
     }
 
-    compose.onNodeWithContentDescription("Mail – 1,000. Breakdown in 3 parts. The largest: Principale, 62%.").assertExists()
-    compose.onNodeWithContentDescription("Principale: 620 (62%)").assertExists()
-    compose.onNodeWithContentDescription("Social: 170 (17%)").assertExists()
+    onNodeWithContentDescription("Mail – 1,000. Breakdown in 3 parts. The largest: Principale, 62%. Smallest: Social, 17%.").assertExists()
+    onNodeWithContentDescription("Principale: 620 (62%)").assertExists()
+    onNodeWithContentDescription("Social: 170 (17%)").assertExists()
   }
 
   @Test
@@ -156,9 +167,9 @@ class FluidChartsTest {
     val thirds = listOf(FluidChartEntry("A", 1f), FluidChartEntry("B", 1f), FluidChartEntry("C", 1f))
     show { FluidDonutChart(entries = thirds, valueText = { "" }) }
 
-    compose.onNodeWithContentDescription("A: 34%").assertExists()
-    compose.onNodeWithContentDescription("B: 33%").assertExists()
-    compose.onNodeWithContentDescription("C: 33%").assertExists()
+    onNodeWithContentDescription("A: 34%").assertExists()
+    onNodeWithContentDescription("B: 33%").assertExists()
+    onNodeWithContentDescription("C: 33%").assertExists()
   }
 
   @Test
@@ -176,9 +187,9 @@ class FluidChartsTest {
       )
     }
 
-    compose.onNodeWithContentDescription("Promozioni: 210, 21%").assert(isSelected(false))
+    onNodeWithContentDescription("Promozioni: 210, 21%").assert(isSelected(false))
     semanticsClick("Promozioni: 210, 21%")
-    compose.onNodeWithContentDescription("Promozioni: 210, 21%")
+    onNodeWithContentDescription("Promozioni: 210, 21%")
       .assert(isSelected(true))
       .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selezionato"))
     compose.onNodeWithText("21%", useUnmergedTree = true).assertExists()
@@ -186,7 +197,7 @@ class FluidChartsTest {
 
     // La stessa fetta, di nuovo: si toglie.
     semanticsClick("Promozioni: 210, 21%")
-    compose.onNodeWithContentDescription("Promozioni: 210, 21%").assert(isSelected(false))
+    onNodeWithContentDescription("Promozioni: 210, 21%").assert(isSelected(false))
     assertEquals(listOf<Int?>(1, null), chosen)
   }
 
@@ -195,10 +206,10 @@ class FluidChartsTest {
     show { FluidDonutChart(entries = mail) }
 
     semanticsClick("Social: 170, 17%")
-    compose.onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(true))
+    onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(true))
     semanticsClick("Principale: 620, 62%")
-    compose.onNodeWithContentDescription("Principale: 620, 62%").assert(isSelected(true))
-    compose.onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(false))
+    onNodeWithContentDescription("Principale: 620, 62%").assert(isSelected(true))
+    onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(false))
   }
 
   @Test
@@ -219,17 +230,17 @@ class FluidChartsTest {
     // Ore 9: la seconda fetta (223..299 gradi) copre la sinistra.
     compose.onNodeWithTag("donut").performTouchInput { click(Offset(cx - mid, cy)) }
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Promozioni: 210, 21%").assert(isSelected(true))
+    onNodeWithContentDescription("Promozioni: 210, 21%").assert(isSelected(true))
 
     // Ore 3: la prima.
     compose.onNodeWithTag("donut").performTouchInput { click(Offset(cx + mid, cy)) }
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Principale: 620, 62%").assert(isSelected(true))
+    onNodeWithContentDescription("Principale: 620, 62%").assert(isSelected(true))
 
     // Il foro: nessuna.
     compose.onNodeWithTag("donut").performTouchInput { click(Offset(cx, cy)) }
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Principale: 620, 62%").assert(isSelected(false))
+    onNodeWithContentDescription("Principale: 620, 62%").assert(isSelected(false))
   }
 
   @Test
@@ -238,7 +249,7 @@ class FluidChartsTest {
 
     compose.onNodeWithText("Social", useUnmergedTree = true).assertExists().performClick()
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(true))
+    onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(true))
     val rows = compose.onAllNodes(hasText("Social"), useUnmergedTree = true).fetchSemanticsNodes()
     assertTrue(rows.isNotEmpty())
   }
@@ -297,17 +308,17 @@ class FluidChartsTest {
         sumPolicy = FluidChartSumPolicy.Normalize,
       )
     }
-    compose.onNodeWithContentDescription("A: 60, 67%").assertExists()
+    onNodeWithContentDescription("A: 60, 67%").assertExists()
   }
 
   @Test
   fun `tiny slices read as Other with the right share`() {
     val entries = listOf(FluidChartEntry("Grande", 900f), FluidChartEntry("B", 60f), FluidChartEntry("C", 25f), FluidChartEntry("D", 15f))
     show { FluidDonutChart(entries = entries) }
-    compose.onNodeWithContentDescription("Altro: 40, 4%").assertExists()
-    compose.onNodeWithContentDescription("C: 25, 3%").assertDoesNotExist()
+    onNodeWithContentDescription("Altro: 40, 4%").assertExists()
+    onNodeWithContentDescription("C: 25, 3%").assertDoesNotExist()
     show(english = true) { FluidDonutChart(entries = entries) }
-    compose.onNodeWithContentDescription("Other: 40 (4%)").assertExists()
+    onNodeWithContentDescription("Other: 40 (4%)").assertExists()
   }
 
   // --- Barre -------------------------------------------------------------------------------------------------
@@ -331,11 +342,11 @@ class FluidChartsTest {
       )
     }
 
-    compose.onNodeWithContentDescription(
-      "Grafico a barre, 3 voci. Il valore più alto: Lavoro, 412. Scala: su 1.240 mail.",
+    onNodeWithContentDescription(
+      "Grafico a barre, 3 voci. Il valore più alto: Lavoro, 412. Il valore più basso: Casa, 90. Ultimo valore: Casa, 90. Scala: su 1.240 mail.",
     ).assertExists()
-    compose.onNodeWithContentDescription("Lavoro: 412").assertExists()
-    compose.onNodeWithContentDescription("Casa: 90").assertExists()
+    onNodeWithContentDescription("Lavoro: 412").assertExists()
+    onNodeWithContentDescription("Casa: 90").assertExists()
     // La scala dichiarata sta scritta sotto il grafico, finche' non si sceglie una barra.
     compose.onNodeWithText("su 1.240 mail", useUnmergedTree = true).assertExists()
   }
@@ -347,16 +358,16 @@ class FluidChartsTest {
     }
     compose.onNodeWithText("Lavoro: 412", useUnmergedTree = true).assertDoesNotExist()
 
-    compose.onNodeWithContentDescription("Clienti: 380").performClick()
+    onNodeWithContentDescription("Clienti: 380").performClick()
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Clienti: 380").assert(isSelected(true))
+    onNodeWithContentDescription("Clienti: 380").assert(isSelected(true))
     compose.onNodeWithText("Clienti: 380", useUnmergedTree = true).assertExists()
     // Il testo della scala ha ceduto il posto alla casella scelta.
     compose.onNodeWithText("su 1.240 mail", useUnmergedTree = true).assertDoesNotExist()
 
-    compose.onNodeWithContentDescription("Clienti: 380").performClick()
+    onNodeWithContentDescription("Clienti: 380").performClick()
     compose.waitForIdle()
-    compose.onNodeWithContentDescription("Clienti: 380").assert(isSelected(false))
+    onNodeWithContentDescription("Clienti: 380").assert(isSelected(false))
   }
 
   @Test
@@ -379,12 +390,13 @@ class FluidChartsTest {
       )
     }
 
-    compose.onNodeWithContentDescription(
-      "Grafico a barre impilate, 2 voci. 2 serie. Il valore più alto: Mar, 12. Scala: mail al mese.",
+    onNodeWithContentDescription(
+      "Grafico a barre impilate, 2 voci. 2 serie. Il valore più alto: Mar, 12. Il valore più basso: Apr, 10. " +
+        "Ultimo valore: Apr, Ricevute 8, Inviate 2. Scala: mail al mese.",
     ).assertExists()
-    compose.onNodeWithContentDescription("Mar: Ricevute 5, Inviate 7").assert(hasRole(Role.Button))
+    onNodeWithContentDescription("Mar: Ricevute 5, Inviate 7").assert(hasRole(Role.Button))
     semanticsClick("Apr: Ricevute 8, Inviate 2")
-    compose.onNodeWithContentDescription("Apr: Ricevute 8, Inviate 2").assert(isSelected(true))
+    onNodeWithContentDescription("Apr: Ricevute 8, Inviate 2").assert(isSelected(true))
     compose.onNodeWithText("Apr: Ricevute 8, Inviate 2", useUnmergedTree = true).assertExists()
     // La legenda delle serie c'e', per gli occhi.
     compose.onNodeWithText("Ricevute", useUnmergedTree = true).assertExists()
@@ -417,7 +429,7 @@ class FluidChartsTest {
         horizontal = true,
       )
     }
-    compose.onNodeWithContentDescription("Enorme: 4,2T").assertExists()
+    onNodeWithContentDescription("Enorme: 4,2T").assertExists()
 
     show {
       FluidBarChart(
@@ -425,7 +437,7 @@ class FluidChartsTest {
         series = mailSeries,
       )
     }
-    compose.onNodeWithContentDescription("Uscite: -45").assertExists()
+    onNodeWithContentDescription("Uscite: -45").assertExists()
   }
 
   @Test
@@ -433,8 +445,10 @@ class FluidChartsTest {
     show(english = true) {
       FluidBarChart(groups = labelGroups, series = mailSeries, scaleLabel = "of 1,240 mail")
     }
-    compose.onNodeWithContentDescription("Bar chart, 3 items. Highest value: Lavoro, 412. Scale: of 1,240 mail.").assertExists()
-    compose.onNodeWithContentDescription("Casa – 90").assertExists()
+    onNodeWithContentDescription(
+      "Bar chart, 3 items. Highest value: Lavoro, 412. Lowest value: Casa, 90. Latest value: Casa, 90. Scale: of 1,240 mail.",
+    ).assertExists()
+    onNodeWithContentDescription("Casa – 90").assertExists()
   }
 
   // --- Andamento ---------------------------------------------------------------------------------------------
@@ -452,13 +466,13 @@ class FluidChartsTest {
       )
     }
 
-    compose.onNodeWithContentDescription(
-      "Andamento, 3 punti, da 1 mar a 3 mar. Minimo 10, massimo 30. Scala: mail al giorno.",
+    onNodeWithContentDescription(
+      "Andamento, 3 punti, da 1 mar a 3 mar. Minimo 10, massimo 30. Ultimo valore: 3 mar, 30. Scala: mail al giorno.",
     ).assertExists()
-    compose.onNodeWithContentDescription("1 mar: 10").assertExists()
-    compose.onNodeWithContentDescription("2 mar: nessun dato").assertExists()
+    onNodeWithContentDescription("1 mar: 10").assertExists()
+    onNodeWithContentDescription("2 mar: nessun dato").assertExists()
     semanticsClick("3 mar: 30")
-    compose.onNodeWithContentDescription("3 mar: 30").assert(isSelected(true))
+    onNodeWithContentDescription("3 mar: 30").assert(isSelected(true))
     compose.onNodeWithText("3 mar: 30", useUnmergedTree = true).assertExists()
   }
 
@@ -471,8 +485,8 @@ class FluidChartsTest {
         xLabels = threeDays,
       )
     }
-    compose.onNodeWithContentDescription("2 mar – Sent 2, Received no data").assertExists()
-    compose.onNodeWithContentDescription("1 mar – Sent 1, Received 4").assertExists()
+    onNodeWithContentDescription("2 mar – Sent 2, Received no data").assertExists()
+    onNodeWithContentDescription("1 mar – Sent 1, Received 4").assertExists()
   }
 
   @Test
@@ -490,10 +504,10 @@ class FluidChartsTest {
   @Test
   fun `a trend of one single point and of enormous values composes`() {
     show { FluidLineChart(series = mailSeries, points = listOf(listOf(7f)), xLabels = listOf("Oggi")) }
-    compose.onNodeWithContentDescription("Oggi: 7").assertExists()
+    onNodeWithContentDescription("Oggi: 7").assertExists()
 
     show { FluidLineChart(series = mailSeries, points = listOf(listOf(1e30f, 5f, 2f)), xLabels = threeDays, fill = true) }
-    compose.onNodeWithContentDescription("1 mar: 1E30").assertExists()
+    onNodeWithContentDescription("1 mar: 1E30").assertExists()
   }
 
   // --- Testo al 200% -------------------------------------------------------------------------------------------
@@ -539,8 +553,8 @@ class FluidChartsTest {
       }
     }
     // Il numero di ogni settimana c'e' comunque, nella descrizione.
-    compose.onNodeWithContentDescription("Gen: 88").assertExists()
-    compose.onNodeWithContentDescription("Ago: 58").assertExists()
+    onNodeWithContentDescription("Gen: 88").assertExists()
+    onNodeWithContentDescription("Ago: 58").assertExists()
   }
 
   @Test
@@ -567,7 +581,7 @@ class FluidChartsTest {
     compose.onNodeWithTag("donut").assertHeightIsAtLeast(240.dp)
     compose.onNodeWithTag("bars").assertHeightIsAtLeast(96.dp)
     compose.onNodeWithText("1.240", useUnmergedTree = true).assertExists()
-    compose.onNodeWithContentDescription("Fatture, ricevute e documenti contabili dei clienti: 412").assertExists()
+    onNodeWithContentDescription("Fatture, ricevute e documenti contabili dei clienti: 412").assertExists()
   }
 
   // --- Movimento ridotto e ingresso ---------------------------------------------------------------------------
@@ -581,7 +595,7 @@ class FluidChartsTest {
     }
     semanticsClick("Social: 170, 17%")
     compose.onNodeWithText("17%", useUnmergedTree = true).assertExists()
-    compose.onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(true))
+    onNodeWithContentDescription("Social: 170, 17%").assert(isSelected(true))
   }
 
   // --- Tema scuro ------------------------------------------------------------------------------------------
@@ -595,9 +609,9 @@ class FluidChartsTest {
         FluidLineChart(series = mailSeries, points = listOf(listOf(1f, 2f, 3f)), xLabels = threeDays)
       }
     }
-    compose.onNodeWithContentDescription("Principale: 620, 62%").assertExists()
-    compose.onNodeWithContentDescription("Casa: 90").assertExists()
-    compose.onNodeWithContentDescription("2 mar: 2").assertExists()
+    onNodeWithContentDescription("Principale: 620, 62%").assertExists()
+    onNodeWithContentDescription("Casa: 90").assertExists()
+    onNodeWithContentDescription("2 mar: 2").assertExists()
   }
 
   // --- La demo ---------------------------------------------------------------------------------------------
@@ -619,7 +633,7 @@ class FluidChartsTest {
     compose.onNodeWithText("Riprova").performScrollTo().performClick()
     compose.waitForIdle()
     compose.onNodeWithText("Riprovato 1 volte").assertExists()
-    compose.onAllNodes(hasContentDescription("Forum: 23, 2%"))[0].assertExists()
+    compose.onAllNodes(hasContentDescription("Forum: 23, 2%"), useUnmergedTree = true)[0].assertExists()
   }
 
   @Test
@@ -630,7 +644,7 @@ class FluidChartsTest {
       }
     }
     compose.onNodeWithTag("charts-category-selected").assert(hasText("Nessuna fetta scelta"))
-    compose.onAllNodes(hasContentDescription("Promozioni: 238, 23%"))[0].assertExists()
+    compose.onAllNodes(hasContentDescription("Promozioni: 238, 23%"), useUnmergedTree = true)[0].assertExists()
     compose.onAllNodes(hasText("Promozioni"), useUnmergedTree = true)[0].performClick()
     compose.waitForIdle()
     compose.onNodeWithTag("charts-category-selected").assert(hasText("Scelta: Promozioni"))

@@ -57,7 +57,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
@@ -489,6 +491,11 @@ internal fun fluidTextFieldResolveGlass(
  * Il pozzo del campo di testo, del colore che [FluidTextField] si dà dove sta: velato sulla pagina, opaco del colore del
  * pannello sopra il vetro, tinto d'errore con [isError]. Lo usano i campi che disegnano più pozzi (il campo a codice,
  * F8.3), così una casella del codice è lo stesso incavo del campo accanto.
+ *
+ * **Sopra il vetro è un incavo, in tutti e due i temi (R39 · M-175).** In chiaro è la pellicola scurita verso l'inchiostro
+ * (come prima); in scuro è la pellicola scurita verso il nero ([FluidTextFieldDarkRecess]). Prima in scuro andava verso
+ * `onSurface`, cioè si **schiariva** (`#5C5C61` sulla pellicola): una piastra più chiara del pannello, non un incavo, e col
+ * testo secondario a 2,88:1. Il segnaposto lo porta a 4,5:1 contro questo colore [fluidTextFieldPlaceholderColor].
  */
 @Composable
 internal fun fluidTextFieldWellColor(isError: Boolean): Color {
@@ -497,9 +504,51 @@ internal fun fluidTextFieldWellColor(isError: Boolean): Color {
   val film = GlassDefaults.glassFilm()
   return when {
     onGlass && isError -> lerp(film, scheme.error, 0.22f)
-    onGlass -> lerp(film, scheme.onSurface, 0.18f)
+    onGlass -> if (GlassDefaults.isDarkSurface()) lerp(film, Color.Black, FluidTextFieldDarkRecess) else lerp(film, scheme.onSurface, 0.18f)
     isError -> scheme.error.copy(alpha = 0.10f)
     else -> scheme.onSurface.copy(alpha = fluidQuietFillAlpha(GlassDefaults.isDarkSurface()))
+  }
+}
+
+/** Quanto la pellicola del vetro scuro si scurisce verso il nero per fare l'incavo del campo (R39 · M-175). */
+internal const val FluidTextFieldDarkRecess: Float = 0.40f
+
+/**
+ * Il contrasto che il segnaposto raggiunge contro il pozzo: 4,5:1 (WCAG 1.4.3) più un filo, perché il bordo sfumato del
+ * testo non lo porti sotto la soglia quando lo si misura sui pixel.
+ */
+internal const val FluidTextFieldPlaceholderContrast: Float = 4.6f
+
+/**
+ * Il colore del segnaposto di un campo con un pozzo piatto (R39 · M-175): [base] (di serie `onSurfaceVariant`) se contro il pozzo
+ * fa già [FluidTextFieldPlaceholderContrast]; altrimenti **del minimo che serve** verso [onSurface], o verso il nero o il
+ * bianco se nemmeno `onSurface` ci arriva, così resta lo stesso grigio, solo più netto. Pura: aritmetica di colori.
+ *
+ * @param well il pozzo; se è velato (fuori dal vetro) si legge composto su [ground].
+ * @param ground la pagina sotto un pozzo velato (`surface`).
+ */
+internal fun fluidTextFieldPlaceholderColor(base: Color, well: Color, ground: Color, onSurface: Color): Color {
+  val seen = well.compositeOver(ground)
+  fun ratio(c: Color) = fluidContrastRatio(c, seen)
+  if (ratio(base) >= FluidTextFieldPlaceholderContrast) return base
+  val extreme = if (seen.luminance() > 0.18f) Color.Black else Color.White
+  val target = if (ratio(onSurface) >= FluidTextFieldPlaceholderContrast) onSurface else extreme
+  var low = 0f
+  var high = 1f
+  repeat(14) {
+    val mid = (low + high) / 2f
+    if (ratio(lerp(base, target, mid)) >= FluidTextFieldPlaceholderContrast) high = mid else low = mid
+  }
+  return lerp(base, target, high)
+}
+
+/** Il segnaposto di un campo: [fluidTextFieldPlaceholderColor] sul suo pozzo piatto, o `onSurfaceVariant` se il pozzo è vetro vero. */
+@Composable
+private fun fluidTextFieldPlaceholder(well: Color?): Color {
+  val scheme = MaterialTheme.colorScheme
+  if (well == null) return scheme.onSurfaceVariant
+  return remember(scheme.onSurfaceVariant, scheme.onSurface, scheme.surface, well) {
+    fluidTextFieldPlaceholderColor(scheme.onSurfaceVariant, well, scheme.surface, scheme.onSurface)
   }
 }
 
@@ -871,6 +920,8 @@ internal fun FluidTextFieldCore(
     canvasBackdrop = currentCanvasBackdrop(),
     chromeBackdrop = LocalGlassBackdrop.current,
   )
+  // R39 · M-175: sul pozzo piatto (dentro un gruppo sul vetro, o fuori dal vetro) il segnaposto arriva a 4,5:1 contro il pozzo.
+  val placeholderColor = fluidTextFieldPlaceholder(if (useRealGlass) null else wellColor)
   val resolvedBackdrop = availableBackdrop ?: currentGlassBackdrop()
   val neutralTint = GlassDefaults.floatingTint()
   val fieldTint = remember(isError, scheme.error, darkSide, wellColor, neutralTint) {
@@ -969,7 +1020,7 @@ internal fun FluidTextFieldCore(
                   Text(
                     text = placeholder,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurfaceVariant,
+                    color = placeholderColor,
                     maxLines = if (oneLine) 1 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
                   )
@@ -1020,6 +1071,7 @@ internal fun FluidTextFieldCore(
             FluidTextFieldInnerRow(
               value = value,
               placeholder = placeholder,
+              placeholderColor = placeholderColor,
               oneLine = oneLine,
               leading = leading,
               trailing = trailing,
@@ -1064,6 +1116,7 @@ internal fun FluidTextFieldCore(
 private fun FluidTextFieldInnerRow(
   value: TextFieldValue,
   placeholder: String?,
+  placeholderColor: Color,
   oneLine: Boolean,
   leading: (@Composable () -> Unit)?,
   trailing: (@Composable () -> Unit)?,
@@ -1091,7 +1144,7 @@ private fun FluidTextFieldInnerRow(
         Text(
           text = placeholder,
           style = MaterialTheme.typography.bodyLarge,
-          color = scheme.onSurfaceVariant,
+          color = placeholderColor,
           maxLines = if (oneLine) 1 else Int.MAX_VALUE,
           overflow = TextOverflow.Ellipsis,
         )

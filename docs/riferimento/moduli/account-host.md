@@ -61,8 +61,8 @@ appena trova anche la custodia salvata.
 **Il provider** (`AccountHostProvider`). `exported="true"` **senza** `android:permission`, autorita'
 `<applicationId>.account`, meta-data `dev.pampa.account.HOST = 1`. A ogni chiamata: la firma di chi chiama
 (`checkSignatures(callingUid, myUid)`, altrimenti `SecurityException`, che l'app legge come «Store assente»), il
-pacchetto da `getPackagesForUid` (dal sistema; un UID condiviso e' rifiutato), poi la tabella delle app (`AppPolicy`,
-uguale a `contract/v1/apps.json`). `negotiate`, `state` e `appearance` rispondono a ogni app con la firma dello Store;
+pacchetto da `getPackagesForUid` (dal sistema; un UID condiviso e' rifiutato), poi la tabella delle app (`AppPolicy`).
+`negotiate`, `state` e `appearance` rispondono a ogni app con la firma dello Store;
 token, chiavi e luoghi solo a chi e' nella tabella, e solo per cio' che e' suo (K3). R36 · FW-12: un `token` o un
 `appKey` riuscito porta anche `accountId`, lo stesso di `state`, letto prima e dopo il lavoro; se nel frattempo l'account
 e' cambiato manca (come da uno Store di prima), e un no non lo porta mai. Lo Store ha `sync.places`,
@@ -70,6 +70,10 @@ e' cambiato manca (come da uno Store di prima), e un no non lo porta mai. Lo Sto
 Da F10.14 nella tabella c'e' anche **Pampa Archive** (`AppPolicy.ARCHIVE`, `dev.pampa.archive`): pubblico `sync` con
 `sync.data` (preferiti, etichette, elenco dei server) e `sync.backup`, niente luoghi ne' persone; e' la stessa riga di
 `apps.json` del server dalla F10.14. La parte di Aria dell'archivio e' un'altra tabella (`AiAssistPolicy`, F10.13).
+
+**R39 · FY-84 · Varianti di prova.** Solo con `AppPolicy(devBuild = true)` lo Store riconosce i suffissi
+`.debug`, `.dev` ed `.e4`. Per `dev.pampa.fluidify.e4` usa i permessi di `dev.pampa.fluidify` (solo `sync.backup`)
+e conserva il nome completo della variante. Di serie `devBuild` è `false` e il nome deve corrispondere alla tabella.
 
 **F10.9 · Il relay e' comune.** `AccountSyncRelay` (i luoghi) tiene le sue firme e passa dal relay di
 [account-sync](account-sync.md) (`PampaSyncRelay`, col cliente dello Store adattato da `asPampaServer`): lo stesso che le
@@ -116,7 +120,7 @@ comune le arriva come a ogni app firmata dallo Store (`appearance`, anche fuori 
 nell'`apps.json` del server (lavoro per Pampa-account). La parte di Aria della tastiera e' in `AiAssistPolicy` ([ai-bridge](ai-bridge.md)).
 
 **Le capacita' della Chat (F10.17, M-18 e S7).** In `AppPolicy.AppEntry` c'e' `capabilities`: le sei `chat*` di
-[account](account.md) le ha **solo Pampa Mail** (`dev.pampa.mail`; le `.debug` e `.dev` solo nello Store di sviluppo).
+[account](account.md) le ha **solo Pampa Mail** (`dev.pampa.mail`, con `.debug`, `.dev` ed `.e4` solo nello Store di sviluppo).
 Il campo sta **solo nella tabella del telefono**, come i luoghi: riguarda il canale fra due app, e in `apps.json` non
 c'e'. A ogni `chat.*` il gestore controlla, dopo firma e pacchetto, `allowsCapability` con la capacita' del metodo (una
 figlia vale solo insieme alla base): chi non l'ha riceve `not_allowed`, anche senza account e anche se lo Store la Chat
@@ -348,7 +352,8 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
 - F8.126b: `VeroF8126bTest` (Robolectric), B06 con testi che una busta vera può portare: 60 messaggi da 16 380 byte in
   UTF-8, a pagine tutte sotto i 256 KB col provider vero. Lo Store dell'imbracatura si collega con `attach`, smista
   ciò che era rimasto anche col server vuoto, e in `E04` salta solo l'esempio di `wipe.done` (M-48).
-- `AppPolicyTest`: la tabella e' quella di `contract/v1/apps.json`. `F10p14ArchivePolicyTest` (F10.14): la riga di Pampa
+- `R39FY84AppPolicyTest` controlla i permessi di Fluidify `.e4` nello Store di prova e il rifiuto nello Store pubblico.
+- `AppPolicyTest` confronta la tabella con `contract/v1/apps.json`. `F10p14ArchivePolicyTest` (F10.14): la riga di Pampa
   Archive, i due ambiti accettati, gli altri ambiti e pubblici rifiutati, `.debug`/`.dev` solo nello Store di sviluppo,
   le due chiavi di lavoro solo se l'archivio e' installato. `K03KeyboardAccountTest` (F8.63): la riga di Fluid Keyboard,
   i token per gli spazi e il backup e nient'altro, i nomi degli spazi validi per il server, le due chiavi di lavoro, la

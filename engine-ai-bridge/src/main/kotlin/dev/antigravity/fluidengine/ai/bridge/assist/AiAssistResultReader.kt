@@ -67,7 +67,17 @@ data class AiAssistResultRef(
  * oltre il tetto: `too_large`, senza leggere niente.
  */
 internal object AiAssistResultCopy {
-  fun copyTo(ref: AiAssistResultRef, input: InputStream, target: File, maxBytes: Long = AiAssistResultReader.maxBytesOf(ref.kind)): AiAssistError? {
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copyTo(ref: AiAssistResultRef, input: InputStream, target: File, maxBytes: Long = AiAssistResultReader.maxBytesOf(ref.kind)): AiAssistError? =
+    copyTo(ref, input, target, maxBytes, beforeOpen = null)
+
+  fun copyTo(
+    ref: AiAssistResultRef,
+    input: InputStream,
+    target: File,
+    maxBytes: Long = AiAssistResultReader.maxBytesOf(ref.kind),
+    beforeOpen: (() -> Boolean)? = null,
+  ): AiAssistError? {
     // Oltre il tetto dell'app: non si legge nemmeno.
     if (ref.bytes > maxBytes) {
       runCatching { input.close() }
@@ -78,9 +88,9 @@ internal object AiAssistResultCopy {
     val temp = File(dir, ".${target.name}.${System.nanoTime()}.part")
     val digest = MessageDigest.getInstance("SHA-256")
     var total = 0L
-    val error: AiAssistError? = try {
-      FileOutputStream(temp).use { out ->
-        input.use { inp ->
+    try {
+      val error = input.use { inp ->
+        FileOutputStream(temp).use { out ->
           val buffer = ByteArray(64 * 1024)
           var over = false
           while (true) {
@@ -101,25 +111,26 @@ internal object AiAssistResultCopy {
           }
         }
       }
-    } catch (e: FileNotFoundException) {
-      AiAssistError(AiAssistError.ResultGone)
-    } catch (e: IOException) {
-      AiAssistError(AiAssistError.Interrupted)
-    }
-    if (error != null) {
-      temp.delete()
-      return error
-    }
-    if (!temp.renameTo(target)) {
-      target.delete()
+      if (error != null) return error
+      // Durante la lettura l'app può essersi bloccata. La copia precedente resta al suo posto.
+      if (!beforeOpen.allowsCopy()) return AiAssistError(AiAssistError.Withdrawn)
       if (!temp.renameTo(target)) {
-        temp.delete()
-        return AiAssistError(AiAssistError.Failed)
+        target.delete()
+        if (!temp.renameTo(target)) return AiAssistError(AiAssistError.Failed)
       }
+      return null
+    } catch (e: FileNotFoundException) {
+      return AiAssistError(AiAssistError.ResultGone)
+    } catch (e: IOException) {
+      return AiAssistError(AiAssistError.Interrupted)
+    } finally {
+      temp.delete()
     }
-    return null
   }
 }
+
+private fun (() -> Boolean)?.allowsCopy(): Boolean =
+  if (this == null) true else try { invoke() } catch (_: Exception) { false }
 
 /**
  * R38 · P-31a · **Il lettore dei risultati**, nell'app: apre l'indirizzo del provider di PampAI, legge con un tetto di byte,
@@ -141,24 +152,40 @@ internal object AiAssistResultCopy {
 class AiAssistResultReader(context: Context, private val hostPackage: String) {
   private val app = context.applicationContext ?: context
 
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  suspend fun copyTo(ref: AiAssistResultRef, target: File, maxBytes: Long = maxBytesOf(ref.kind)): AiAssistError? =
+    copyTo(ref, target, maxBytes, beforeOpen = null)
+
   /**
-   * Copia il risultato [ref] in [target] (scritto solo se tutto torna); null se e' andata bene, altrimenti l'errore. Il tetto
-   * [maxBytes] lo decide l'app; di serie quello fisso del tipo ([maxBytesOf]), non il peso che dice PampAI.
+   * Copia il risultato [ref] in [target] solo se tutto torna. Restituisce null se la copia riesce, altrimenti l'errore.
+   * Il tetto [maxBytes] lo decide l'app. Di serie vale quello fisso del tipo ([maxBytesOf]).
+   *
+   * R39 · MG-26. Dopo la verifica dell'indirizzo e del proprietario, esegue [beforeOpen] su [Dispatchers.IO] subito
+   * prima dell'apertura e di nuovo prima di sostituire [target]. Con `false` o un'eccezione restituisce
+   * [AiAssistError.Withdrawn]. Al primo controllo non apre il risultato, al secondo elimina il temporaneo.
+   * Di serie [beforeOpen] è null e la copia procede senza questi controlli.
    */
-  suspend fun copyTo(ref: AiAssistResultRef, target: File, maxBytes: Long = maxBytesOf(ref.kind)): AiAssistError? = withContext(Dispatchers.IO) {
+  suspend fun copyTo(
+    ref: AiAssistResultRef,
+    target: File,
+    maxBytes: Long = maxBytesOf(ref.kind),
+    beforeOpen: (() -> Boolean)? = null,
+  ): AiAssistError? = withContext(Dispatchers.IO) {
     checkUri(hostPackage, ref.uri, ref.id)?.let { return@withContext it }
     val uri = Uri.parse(ref.uri)
     @Suppress("DEPRECATION")
     val owner = runCatching { app.packageManager.resolveContentProvider(uri.authority ?: "", 0)?.packageName }.getOrNull()
     if (owner != hostPackage) return@withContext AiAssistError(AiAssistError.NotAuthorized)
     val input = try {
-      app.contentResolver.openInputStream(uri) ?: return@withContext AiAssistError(AiAssistError.ResultGone)
+      val resolver = app.contentResolver
+      if (!beforeOpen.allowsCopy()) return@withContext AiAssistError(AiAssistError.Withdrawn)
+      resolver.openInputStream(uri) ?: return@withContext AiAssistError(AiAssistError.ResultGone)
     } catch (e: FileNotFoundException) {
       return@withContext AiAssistError(AiAssistError.ResultGone)
     } catch (e: SecurityException) {
       return@withContext AiAssistError(AiAssistError.NotAuthorized)
     }
-    AiAssistResultCopy.copyTo(ref, input, target, maxBytes)
+    AiAssistResultCopy.copyTo(ref, input, target, maxBytes, beforeOpen)
   }
 
   companion object {

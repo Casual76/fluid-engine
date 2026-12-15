@@ -31,8 +31,60 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 
-/** Chi sta chiamando e come: il pacchetto, la lingua, se la conferma e' gia' stata data. */
-data class RemoteCall(val callingPackage: String?, val language: String, val confirmed: Boolean, val requestId: String)
+/**
+ * Chi sta chiamando e come. [clientCapabilities] contiene le capacità concordate per questa richiesta di
+ * `run` o `status` (R39 · FW-23). È vuoto per il protocollo 1 o se l'elenco manca o è malformato.
+ */
+class RemoteCall(
+  val callingPackage: String?,
+  val language: String,
+  val confirmed: Boolean,
+  val requestId: String,
+  val clientCapabilities: Set<String> = emptySet(),
+) {
+  // Come FluidSearchSpec, conserva le firme della data class precedente, inclusa copy$default.
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(callingPackage: String?, language: String, confirmed: Boolean, requestId: String) :
+    this(callingPackage, language, confirmed, requestId, emptySet())
+
+  operator fun component1(): String? = callingPackage
+  operator fun component2(): String = language
+  operator fun component3(): Boolean = confirmed
+  operator fun component4(): String = requestId
+  operator fun component5(): Set<String> = clientCapabilities
+
+  fun copy(
+    callingPackage: String? = this.callingPackage,
+    language: String = this.language,
+    confirmed: Boolean = this.confirmed,
+    requestId: String = this.requestId,
+    clientCapabilities: Set<String> = this.clientCapabilities,
+  ): RemoteCall = RemoteCall(callingPackage, language, confirmed, requestId, clientCapabilities)
+
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    callingPackage: String? = this.callingPackage,
+    language: String = this.language,
+    confirmed: Boolean = this.confirmed,
+    requestId: String = this.requestId,
+  ): RemoteCall = copy(callingPackage, language, confirmed, requestId, clientCapabilities)
+
+  override fun equals(other: Any?): Boolean = other is RemoteCall && callingPackage == other.callingPackage &&
+    language == other.language && confirmed == other.confirmed && requestId == other.requestId &&
+    clientCapabilities == other.clientCapabilities
+
+  override fun hashCode(): Int {
+    var hash = callingPackage.hashCode()
+    hash = 31 * hash + language.hashCode()
+    hash = 31 * hash + confirmed.hashCode()
+    hash = 31 * hash + requestId.hashCode()
+    return 31 * hash + clientCapabilities.hashCode()
+  }
+
+  override fun toString(): String =
+    "RemoteCall(callingPackage=$callingPackage, language=$language, confirmed=$confirmed, " +
+      "requestId=$requestId, clientCapabilities=$clientCapabilities)"
+}
 
 /** L'ospite e' pronto a rispondere? (loggato, con dati, con il motore avviato). */
 data class ReadyState(val ready: Boolean, val reason: String? = null)
@@ -76,6 +128,12 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
 
   /** Il contesto con cui girano i tool per questa chiamata, con il gate gia' confermato. */
   abstract suspend fun context(call: RemoteCall): C
+
+  /**
+   * R39 · FW-23. L'app può scegliere la forma della scheda per chi ritira il risultato, anche con `status`.
+   * Di serie la scheda e il suo indirizzo restano intatti. Non modifica il risultato salvato del lavoro.
+   */
+  protected open fun cardForClient(call: RemoteCall, card: ToolCard): ToolCard = card
 
   /** Il prefisso dei nomi nel registry del cliente (`cv`, `meteo`, `bus`, `convert`, `store`). */
   abstract fun domain(): String
@@ -196,14 +254,22 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
     if (tool.needsConfirmation && !confirmed) return BridgeProtocol.errorResponse("conferma richiesta: il chiamante deve chiedere all'utente prima di eseguire $name")
     val state = ready()
     if (!state.ready) return BridgeProtocol.errorResponse(state.reason ?: "${appLabel()} non è pronta: apri l'app e riprova")
-    val call = RemoteCall(callingPackage, language, confirmed, requestId)
+    val call = RemoteCall(callingPackage, language, confirmed, requestId, BridgeProtocol.clientCapabilities(request))
     if (tool.longRunning) {
-      val jobId = jobs.start { execute(tool, args, call) }
+      val jobId = jobs.start(call) { execute(tool, args, call) }
       return BridgeProtocol.jobResponse(jobId)
     }
     val output = runBlocking(Dispatchers.IO) { withTimeoutOrNull(minOf(callTimeoutMillis, tool.timeoutMillis ?: callTimeoutMillis).coerceAtLeast(1L)) { execute(tool, args, call) } }
       ?: return BridgeProtocol.errorResponse("$name non ha risposto entro ${callTimeoutMillis / 1000} secondi")
-    return BridgeProtocol.withResult(BridgeProtocol.resultResponse(output.text, output.escalate, export(requestId, output.parts)), output, request)
+    val reply = BridgeProtocol.resultResponse(output.text, output.escalate, export(requestId, output.parts))
+    return BridgeProtocol.withResult(reply, forClient(call, output), request)
+  }
+
+  private fun forClient(call: RemoteCall, output: ToolOutput): ToolOutput {
+    val result = output.result ?: return output
+    val card = result.card ?: return output
+    val chosen = cardForClient(call, card)
+    return if (chosen === card) output else output.copy(result = result.copy(card = chosen))
   }
 
   private suspend fun execute(tool: AiTool<C>, args: JsonObject, call: RemoteCall): ToolOutput {
@@ -223,7 +289,15 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
     val output = job.output
     return when {
       job.failure != null -> BridgeProtocol.statusResponse(BridgeProtocol.STATE_FAILED, job.failure, null, null, false, emptyList())
-      output != null -> BridgeProtocol.withResult(BridgeProtocol.statusResponse(BridgeProtocol.STATE_DONE, null, 1.0, output.text, output.escalate, export(jobId, output.parts)), output, request)
+      output != null -> {
+        // Il lavoro gira una volta sola. Chi lo ritira può avere capacità diverse da chi l'ha avviato.
+        val call = checkNotNull(job.call).copy(
+          callingPackage = callingPackage,
+          clientCapabilities = BridgeProtocol.clientCapabilities(request),
+        )
+        val reply = BridgeProtocol.statusResponse(BridgeProtocol.STATE_DONE, null, 1.0, output.text, output.escalate, export(jobId, output.parts))
+        BridgeProtocol.withResult(reply, forClient(call, output), request)
+      }
       else -> BridgeProtocol.statusResponse(BridgeProtocol.STATE_RUNNING, job.detail, job.progress, null, false, emptyList())
     }
   }
@@ -275,6 +349,8 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
  */
 class BridgeJobs {
   class Entry(val job: Job) {
+    // Impostata prima di pubblicare il lavoro. Solo i lavori del provider hanno una chiamata di origine.
+    internal var call: RemoteCall? = null
     @Volatile var output: ToolOutput? = null
     @Volatile var failure: String? = null
     @Volatile var detail: String? = null
@@ -285,7 +361,9 @@ class BridgeJobs {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val entries = ConcurrentHashMap<String, Entry>()
 
-  fun start(block: suspend () -> ToolOutput): String {
+  fun start(block: suspend () -> ToolOutput): String = start(null, block)
+
+  internal fun start(call: RemoteCall?, block: suspend () -> ToolOutput): String {
     prune()
     val id = UUID.randomUUID().toString()
     lateinit var entry: Entry
@@ -300,7 +378,7 @@ class BridgeJobs {
         entry.finishedAt = System.currentTimeMillis()
       }
     }
-    entry = Entry(job)
+    entry = Entry(job).also { it.call = call }
     entries[id] = entry
     job.start()
     return id

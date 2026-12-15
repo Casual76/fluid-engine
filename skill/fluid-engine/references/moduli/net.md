@@ -81,7 +81,9 @@ class FakeHttp(private val body: String) : EngineHttp() {
   protocol»), come un `tel:`, un `data:` o un `content:`. Su Android `file:`, `ftp:` e `jar:` hanno un gestore e danno `IllegalArgumentException` come sulla JVM.
   In ogni caso la richiesta non parte e niente si scrive: chi vuole distinguere i due errori li prende tutti e due (`MalformedURLException` e
   `IllegalArgumentException` sono entrambe eccezioni di «indirizzo sbagliato»), e il lavoro dell'engine li mette in un `Result`.
-- Aggiunge `Accept: application/json` **dopo** i tuoi header: se ne passi uno `Accept` tuo, vince quello dell'engine. Imposta anche `User-Agent`.
+- R39 · FW-21. `readText` usa il formato richiesto dall'app, anche con il nome dell'intestazione in minuscolo.
+  Per un feed Atom puoi scrivere `http.readText(url, mapOf("accept" to "application/atom+xml"))`.
+  Se manca `Accept`, invia `application/json`. Imposta anche `User-Agent`.
 - Legge **tutto il corpo in memoria** come `String` (UTF-8), **al piu' 8 MiB**: oltre lancia `IllegalStateException("Risposta troppo grande.")` (un manifest
   sbagliato o compromesso non esaurisce la memoria). Per un manifest va bene; non e' fatto per file grandi.
 - **Qualunque codice fuori da 200–299 lancia** `IllegalStateException("Richiesta non riuscita (<codice>).")`; il corpo dell'errore **non si legge** (R2: uno enorme
@@ -93,7 +95,7 @@ class FakeHttp(private val body: String) : EngineHttp() {
   (`http` → `https`): un URL `http://` che reindirizza a `https://` finisce in «Richiesta non riuscita (301)». Usa direttamente `https://`.
 
 **Comportamento — `get` (R36 · FW-10).** La lettura di `readText` con la risposta intera, per una config o un manifest
-che si rilegge **solo se è cambiato**. `readText` non cambia.
+che si rilegge **solo se è cambiato**.
 
 ```kotlin
 class EngineHttpResponse(
@@ -119,7 +121,7 @@ val testo = if (risposta.notModified) salvata!!.testo
 - Le regole di `readText`: niente rete in una domanda non fidata (`SecurityException` prima di aprire qualunque
   cosa, F8.123b); il corpo **al più 8 MiB** («Risposta troppo grande.»); un codice fuori da 200–299 e diverso da 304
   lancia «Richiesta non riuscita (<codice>).» **senza leggere il corpo dell'errore**; i timeout del costruttore
-  (`connectTimeoutMillis`, `readTimeoutMillis`). `Accept: application/json` di serie, ma qui **un `Accept` tuo vince**.
+  (`connectTimeoutMillis`, `readTimeoutMillis`). Come `readText`, usa `application/json` solo se manca `Accept`.
 - **I rinvii come `download`**, non come `readText`: a mano, fino a 5, anche fra http e https; la `Location` relativa si
   risolve; le credenziali (`Authorization`, `Proxy-Authorization`, `Cookie`) non vanno a un'altra origine; da https a
   http (o verso un protocollo che non è http) si rifiuta. `If-None-Match` e `If-Modified-Since` seguono il rinvio, e un
@@ -267,6 +269,8 @@ if (permit.waiting) mostraIlPerche(permit.reasons)          // e «Fallo comunqu
 
 ## Cosa e' verificato dai test
 
+- `R39FW21ReadTextTest` controlla su un server locale che arrivi un solo valore per `Accept`, con il formato
+  scelto dall'app anche per `accept` e con JSON in assenza dell'intestazione.
 - `EngineNetworkTest` (JVM, tempo delle coroutine): la regola (validata, non validata, portale, sospesa, roaming, la VPN
   sopra un Wi-Fi con e senza internet, sopra i dati, con Wi-Fi e dati insieme), le reti finte passo per passo, la tenuta
   (una micro-caduta e il cambio di rete non si vedono, una caduta vera si vede dopo 2,5 s e il ritorno subito, la tenuta

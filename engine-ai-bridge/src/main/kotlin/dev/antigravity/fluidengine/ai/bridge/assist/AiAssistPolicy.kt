@@ -158,7 +158,7 @@ class AiAssistPolicy(
       else -> null
     }
 
-    val DEV_SUFFIXES = listOf(".debug", ".dev")
+    val DEV_SUFFIXES = listOf(".debug", ".dev", ".e4")
 
     private val Answering = setOf(ScopeAnswer, ScopeTools, ScopePage)
 

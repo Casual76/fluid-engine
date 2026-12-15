@@ -72,9 +72,19 @@ object BridgeProtocol {
     }
   }
 
-  fun typedRequested(request: JsonObject?): Boolean =
-    (request?.get("protocol") as? JsonPrimitive)?.content == "2" &&
-      CAP_TYPED_RESULTS in (request["capabilities"] as? JsonArray).strings()
+  // FW-23. In run e status il cliente rimanda solo i nomi concordati, senza la tabella card_views dell'ospite.
+  internal fun clientCapabilities(request: JsonObject?): Set<String> {
+    if (request?.get("protocol") != JsonPrimitive(2)) return emptySet()
+    val values = request["capabilities"] as? JsonArray ?: return emptySet()
+    return buildSet {
+      for (value in values) {
+        if (value !is JsonPrimitive || !value.isString || value.content.isBlank()) return emptySet()
+        if (value.content in CAPABILITIES) add(value.content)
+      }
+    }
+  }
+
+  fun typedRequested(request: JsonObject?): Boolean = CAP_TYPED_RESULTS in clientCapabilities(request)
 
   fun withResult(envelope: JsonObject, output: dev.antigravity.fluidengine.ai.tools.ToolOutput, request: JsonObject?): JsonObject =
     if (typedRequested(request) && output.result != null) JsonObject(envelope + ("result" to TypedResultCodec.encode(output.result!!))) else envelope

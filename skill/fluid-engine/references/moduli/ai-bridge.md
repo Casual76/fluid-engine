@@ -75,8 +75,8 @@ piu' nuovo del suo **ignora** l'app (`AiToolClient.catalog` restituisce `null` s
 | `catalog` | — | `{protocol, appId, domain, appLabel, appVersion, hint, vocabulary, categories, groups, tools}` |
 | `ready` | — | `{ready, reason}` |
 | `describe` | `{name, args, lang}` | `{title, detail}` (vuoto se il tool non ha parole sue) |
-| `run` | `{name, args, confirmed, requestId, lang}` | `{text, escalate, parts:[{kind, uri, mime, name}]}` **oppure** `{jobId}`; per un tool `action`/`needsConfirmation` senza `requestId` l'ospite risponde `{error: "operation identity required for writes"}` (3.0.6) |
-| `status` | `{jobId}` | `{state: running/done/failed/unknown, detail, progress, text, escalate, parts}` |
+| `run` | `{name, args, confirmed, requestId, lang, protocol?, capabilities?}` | `{text, escalate, parts:[{kind, uri, mime, name}]}` **oppure** `{jobId}`; per un tool `action`/`needsConfirmation` senza `requestId` l'ospite risponde `{error: "operation identity required for writes"}` (3.0.6) |
+| `status` | `{jobId, protocol?, capabilities?}` | `{state: running/done/failed/unknown, detail, progress, text, escalate, parts}` |
 | `cancel` | `{jobId}` | `{state: failed, detail: annullato}` |
 | `negotiate` | `{versions:[1,2], capabilities:[…]}` | `{protocol, capabilities:[…], card_views?:{views:[…], open:{…}}}` (protocollo 2: `typed_results`, `operation_identity`, R38 `card_views`) |
 
@@ -107,6 +107,7 @@ il registry, il contesto dei tool e le parole di se stessa.
 abstract class AiToolHostProvider<C> : ContentProvider() {
   abstract fun registry(): ToolRegistry<C>                      // lo stesso dell'assistente interno
   abstract suspend fun context(call: RemoteCall): C             // contesto dei tool per questa chiamata, gate GIA' confermato
+  protected open fun cardForClient(call: RemoteCall, card: ToolCard): ToolCard  // di serie restituisce card
   abstract fun domain(): String                                 // prefisso dei nomi nel cliente: "agenda" → agenda_<tool>
   open fun appLabel(): String                                   // di serie l'etichetta dell'app
   open fun routerHint(): String?                                // una riga per il router del cliente: cosa sa fare l'app
@@ -116,8 +117,23 @@ abstract class AiToolHostProvider<C> : ContentProvider() {
   open fun partsAuthority(): String?                            // il FileProvider per le parti; null = le parti si scartano
   open fun isCallerTrusted(callingUid: Int): Boolean            // di serie: stessa firma
 }
-data class RemoteCall(val callingPackage: String?, val language: String, val confirmed: Boolean, val requestId: String)
+class RemoteCall(val callingPackage: String?, val language: String, val confirmed: Boolean, val requestId: String,
+  val clientCapabilities: Set<String> = emptySet())
 data class ReadyState(val ready: Boolean, val reason: String? = null)
+```
+
+**R39 · FW-23 · Scegliere la scheda per chi la riceve.** In `context(call)` l'ospite legge
+`call.clientCapabilities` di `run`. La lista delle capacità è vuota se manca, è malformata o il protocollo
+non è il 2. Per scegliere la scheda anche quando un lavoro lungo viene ritirato con `status`, l'app può
+ridefinire `cardForClient`. Ogni consegna usa le capacità di quella richiesta. Il ponte lascia intatto
+il collegamento scelto dall'app e conserva il risultato originale per la lettura successiva.
+
+```kotlin
+// In FluidWeather, per la scheda della pioggia nella posizione attuale
+override fun cardForClient(call: RemoteCall, card: ToolCard): ToolCard =
+  if (card.open == "fluidweather://open/nowcast?placeId=gps" && BridgeProtocol.CAP_CARD_VIEWS !in call.clientCapabilities)
+    card.copy(open = "fluidweather://open/nowcast")
+  else card
 ```
 
 **Uso.**
@@ -309,7 +325,7 @@ class PampaiAssistHost : AiAssistHostProvider() { override fun host() = graph().
 
 **I ricordi delle altre app** (F9.3, R3-S1b): i metodi di `AiMemoryProtocol` (`memory_propose`, `memory_answer`, `memory_undo`, `memory_forget_mine`) passano dalla stessa porta e dallo stesso cancello, se la sottoclasse dà la memoria: `override suspend fun memory(method, json, caller)` (in PampAI `AiMemoryInbox.handle` di `engine-ai-memory`; di serie null, e i metodi rispondono «metodo sconosciuto»). Prima di chiamarla il provider guarda **il «no» di F9.1**: un'app rifiutata o bloccata riceve `not_allowed`. La tabella delle app che propongono, i loro argomenti e il blocco della memoria li decide la memoria. Si chiama sul filo di Binder, al più per `AiAssistHostProvider.MemoryTimeoutMillis` (10 s). Vedi [ai-memory.md](ai-memory.md).
 
-**Chi chiama: l'identita' dal sistema.** `AiAssistHostProvider.call`, l'unica porta, **prima di leggere la richiesta e su ogni metodo**: (1) `checkSignatures(callingUid, myUid) == SIGNATURE_MATCH`, altrimenti `SecurityException` (l'app vede `not_authorized`); (2) `getPackagesForUid(uid)` deve dare **un pacchetto solo** (niente uid condivisi), e il nome scritto dall'app non conta: il formato non ha un campo per chi chiama; (3) la tabella (`AiAssistPolicy`), il blocco dell'utente e il sì per la pagina, in `AiAssistHost`. Le varianti `.debug`/`.dev` contano solo se PampAI e' una build di sviluppo. **Il controllo inverso**: `AiAssistClient` parla solo con il pacchetto atteso, col provider `<pacchetto>.ai.assist` e il meta-data, e **la stessa firma dell'app**; una PampAI firmata da altri «non c'e'». Il canale di ritorno accetta solo l'uid di PampAI (o il proprio processo).
+**Chi chiama: l'identita' dal sistema.** `AiAssistHostProvider.call`, l'unica porta, **prima di leggere la richiesta e su ogni metodo**: (1) `checkSignatures(callingUid, myUid) == SIGNATURE_MATCH`, altrimenti `SecurityException` (l'app vede `not_authorized`); (2) `getPackagesForUid(uid)` deve dare **un pacchetto solo** (niente uid condivisi), e il nome scritto dall'app non conta: il formato non ha un campo per chi chiama; (3) la tabella (`AiAssistPolicy`), il blocco dell'utente e il sì per la pagina, in `AiAssistHost`. Per l'accesso, `AiAssistPolicy.entryFor` riconosce le varianti `.debug`, `.dev` ed `.e4` (R39 · FY-84) solo con `devBuild = true`. Di serie vale `false`. Fluidify offre strumenti, ma la tabella di serie non le permette di fare domande ad Aria. **Il controllo inverso**: `AiAssistClient` parla solo con il pacchetto atteso, col provider `<pacchetto>.ai.assist` e il meta-data, e **la stessa firma dell'app**; una PampAI firmata da altri «non c'e'». Il canale di ritorno accetta solo l'uid di PampAI (o il proprio processo).
 
 **L'ambito.** `AiAssistPolicy.Scope*`: `answer` (una domanda), `rewrite` (gli stili di Writing Tools: `StyleProofread`, `StyleRewrite`, `StyleFriendly`, `StyleProfessional`, `StyleConcise`), `summarize` (`FormSummary`, `FormKeyPoints`, `FormList`, `FormTable`), `tools` (PampAI usa i tool **dell'app che chiama**: l'ospite dei tool del suo pacchetto, trovato da PampAI, arriva all'esecutore in `AiAssistCall.caller.toolsAuthority`), `page`. La tabella di serie: ClasseViva, Pampa Notes e Pampa Mail hanno tutti gli ambiti di testo e anche `file` (ClasseViva anche `import`); Fluid Transit, Fluid Weather, MyCloud Gallery e Universal Converter `answer`, `tools`, `page`, con `file` per MyCloud Gallery e `chat` per Fluid Weather (R36, sotto «I file di MyCloud Gallery e di Pampa Notes» e «`history` e le chat di testo»). `AiAssistRequest.tools`: `ToolsCaller` (di serie: i tool dell'app sono la base, le altre app raggiungibili ma non caricate), `ToolsCallerOnly`, `ToolsNone`; riscrivere e riassumere non usano mai tool. Un compito o uno stile sconosciuti: `needs_update`.
 
@@ -816,6 +832,25 @@ val ref = AiAssistResultRef.of(json["result"] as JsonObject) ?: return
 val error = AiAssistResultReader(context, pampai.host()!!.packageName).copyTo(ref, File(cacheDir, "aria/foto.png"))
 if (error == null) pampai.releaseResults(listOf(ref.id))
 ```
+
+**Controllare la foto subito prima della copia (R39 · MG-26).** Se la foto può essere nascosta o l'app
+può bloccarsi mentre si cerca PampAI, passa un controllo rapido che legga lo stato aggiornato.
+
+```kotlin
+val host = pampai.host() ?: return
+val reader = AiAssistResultReader(context, host.packageName)
+val error = reader.copyTo(ref, file, beforeOpen = { delivery.allowedNow() })
+```
+
+`copyTo` verifica prima l'indirizzo e il proprietario. Subito prima di aprire il risultato esegue
+`beforeOpen` in modo sincrono su `Dispatchers.IO`. Con `false` o un'eccezione restituisce
+`AiAssistError.Withdrawn` (`withdrawn`) senza aprire il risultato né creare file. Di serie `beforeOpen`
+è `null` e la copia procede come prima.
+
+Se la lettura e la verifica dei dati riescono, `copyTo` ripete il controllo appena prima di dare al file
+il nome definitivo. Usa un controllo che si possa ripetere. Se nel frattempo la foto è stata nascosta,
+il risultato è `Withdrawn` e l'eventuale copia precedente rimane intatta. In caso di rinuncia o errore
+il lettore elimina il file temporaneo `.part`.
 
 **Le regole.**
 - **Il permesso va solo al pacchetto che ha chiesto** (`grantUriPermission`, sola lettura), e `openFile` ricontrolla l'uid
@@ -2037,6 +2072,11 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 
 ## Cosa e' verificato dai test
 
+- `R39FW23ClientCapabilitiesTest` verifica la scelta della scheda in `run` e `status` con clienti diversi,
+  l'assenza di riscritture automatiche, i dati malformati e le firme precedenti di `RemoteCall`.
+- `R39MG26BeforeOpenTest` verifica con Robolectric l'ordine dei controlli, le aperture e i file, la copia
+  con e senza `beforeOpen`, la revoca durante la lettura, la pulizia del temporaneo e le firme precedenti. `R39FY84AiAssistPolicyTest` verifica i permessi
+  della variante `.e4` e il nome di Fluidify nella riga di stato in sviluppo.
 - `BridgeProtocolTest` (4): il catalogo fa il giro per JSON (categorie, gruppi, tool, flag di conferma/azione/lungo); `resultOf` legge ogni forma (`Done`, `Job`, `Status`, `Error`, e `null` per `{}` o testo non JSON); un catalogo senza `protocol` e' `null`; `RemoteToolSet` prefissa nomi e mantiene la gerarchia.
 - `RemoteToolOrchestrationTest` (6, 3.0.6): una scrittura remota con conferma eseguita **dall'orchestratore** arriva all'ospite una volta, con `confirmed = true` e l'identita' preparata (prima della correzione non partiva); senza gancio dell'app l'identita' c'e' comunque; una conferma rifiutata non raggiunge l'ospite; dopo un errore di rete la ripetizione porta la stessa identita' che l'app ha conservato; chiamate diverse (in parallelo o in giri diversi con lo stesso `call_0`) hanno identita' diverse; `run(args, ctx)` su una scrittura resta rifiutato.
 - `RemoteToolTest` (12): la conferma la chiede il chiamante e passa all'ospite; una conferma rifiutata non raggiunge l'ospite; azioni spente fermano la chiamata prima che esca dall'app; un lavoro lungo si segue fino alla fine; un lavoro fallito e' un errore; le parti tornano come contenuto per il modello; un errore dell'ospite resta un errore.

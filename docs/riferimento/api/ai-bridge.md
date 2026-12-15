@@ -17,7 +17,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai-bridge/ai/bridge/AiToolHostProvider.kt`
 
-- `data class RemoteCall(val callingPackage: String?, val language: String, val confirmed: Boolean, val requestId: String)` — Chi sta chiamando e come: il pacchetto, la lingua, se la conferma e' gia' stata data.
+- `class RemoteCall(val callingPackage: String?, val language: String, val confirmed: Boolean, val requestId: String, val clientCapabilities: Set<String> = emptySet())` — Chi sta chiamando e come. [clientCapabilities] contiene le capacità concordate per questa richiesta di `run` o `status` (R39 · FW-23). È vuoto per il protocollo 1 o se l'elenco manca o è malformato.
+  - `operator fun component1(): String?`
+  - `operator fun component2(): String`
+  - `operator fun component3(): Boolean`
+  - `operator fun component4(): String`
+  - `operator fun component5(): Set<String>`
+  - `fun copy(callingPackage: String? = this.callingPackage, language: String = this.language, confirmed: Boolean = this.confirmed, requestId: String = this.requestId, clientCapabilities: Set<String> = this.clientCapabilities): RemoteCall`
+  - `fun copy(callingPackage: String? = this.callingPackage, language: String = this.language, confirmed: Boolean = this.confirmed, requestId: String = this.requestId): RemoteCall` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
 - `data class ReadyState(val ready: Boolean, val reason: String? = null)` — L'ospite e' pronto a rispondere? (loggato, con dati, con il motore avviato).
 - `abstract class AiToolHostProvider<C> : ContentProvider()` — L'ospite: un `ContentProvider` che espone i tool dell'app a un assistente esterno con lo stesso firmatario. L'app dichiara il provider nel manifest con l'autorita' `<applicationId>.ai.tools`, `exported="true"` **senza `android:permission`** e il meta-data [BridgeProtocol.META_TOOL_HOST], e in una sottoclasse da' il registry, il contesto dei tool e le parole di se stessa.
   - `abstract fun registry(): ToolRegistry<C>` — Il registry dell'app: lo stesso del suo assistente interno.
@@ -1176,7 +1183,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun of(json: JsonObject?): AiAssistResultRef?` — Il riferimento letto dal filo, tollerante e prudente: null se manca un campo, se il gettone non ha la sua forma, se l'indirizzo non e' `content://<qualcosa>.ai.result/r/<gettone>` col gettone di [id], se l'impronta non e' uno SHA-256. Chi legge controlla poi che l'autorita' sia quella della PampAI trovata ([AiAssistResultReader]).
 - `class AiAssistResultReader(context: Context, private val hostPackage: String)` — R38 · P-31a · **Il lettore dei risultati**, nell'app: apre l'indirizzo del provider di PampAI, legge con un tetto di byte, ricalcola l'impronta e copia nel file dell'app ([copyTo]). E' l'accordo del 9/12 con Fluid Keyboard e MyCloud Gallery: leggere una volta, controllare l'impronta, copiare nella propria cache, poi `result_release` ([AiAssistClient.releaseResults], o il rilascio della capacita': `image_edit_release`…
-  - `suspend fun copyTo(ref: AiAssistResultRef, target: File, maxBytes: Long = maxBytesOf(ref.kind)): AiAssistError?` — Copia il risultato [ref] in [target] (scritto solo se tutto torna); null se e' andata bene, altrimenti l'errore. Il tetto [maxBytes] lo decide l'app; di serie quello fisso del tipo ([maxBytesOf]), non il peso che dice PampAI.
+  - `suspend fun copyTo(ref: AiAssistResultRef, target: File, maxBytes: Long = maxBytesOf(ref.kind)): AiAssistError?` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
+  - `suspend fun copyTo(ref: AiAssistResultRef, target: File, maxBytes: Long = maxBytesOf(ref.kind), beforeOpen: (() -> Boolean)? = null): AiAssistError?` — Copia il risultato [ref] in [target] solo se tutto torna. Restituisce null se la copia riesce, altrimenti l'errore. Il tetto [maxBytes] lo decide l'app. Di serie vale quello fisso del tipo ([maxBytesOf]).
   - `companion object`
     - `const val MaxImageBytes: Long` — Il tetto di serie di una foto modificata e di un'immagine intera: 20 MiB (l'uscita delle modifiche, Allegato A § 3.3).
     - `const val MaxThumbBytes: Long` — Il tetto di serie di una miniatura: 2 MiB.

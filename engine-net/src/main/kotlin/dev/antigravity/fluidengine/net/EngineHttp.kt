@@ -33,13 +33,17 @@ open class EngineHttp(
   /**
    * Reads a small document (a manifest, a config) as UTF-8 text. At most 8 MiB: a bigger body is not a
    * manifest, and reading it whole could run the app out of memory. An error's body is not read at all.
+   * Defaults to `Accept: application/json` only when [headers] has no `Accept` header, ignoring case.
    */
   open suspend fun readText(url: String, headers: Map<String, String> = emptyMap()): String =
     withContext(Dispatchers.IO) {
       // F8.123b: niente rete per una domanda non fidata di Aria (FluidUntrusted), prima di aprire qualunque cosa.
       FluidUntrusted.deny(FluidUntrusted.Use.Network, "rete")
       requireHttpScheme(url)
-      val connection = open(url, headers + ("Accept" to "application/json"))
+      val sent = if (headers.keys.none { it.equals("Accept", ignoreCase = true) }) {
+        headers + ("Accept" to "application/json")
+      } else headers
+      val connection = open(url, sent)
       try {
         val code = connection.responseCode
         if (code !in 200..299) {

@@ -32,7 +32,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -79,6 +83,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.TextStyle
@@ -93,6 +100,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastFirstOrNull
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDragAnimation
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropFaces
@@ -132,6 +142,12 @@ enum class FluidButtonStyle {
  * 29/11): un `FluidButton` senza `size` prende la taglia d'ambiente dei tasti ([LocalFluidGlassSize]), come `controlSize` di
  * SwiftUI vale per tutti i tasti, pieni compresi. Compact → [Small], Regular → [Medium], Large → [Large]
  * ([FluidButtonDefaults.sizeFor]). Una taglia scritta vince sempre.
+ *
+ * **Il bersaglio di [Small] è di 48 dp** (R39 · M-167 di Pampa Mail, verificato): la capsula è alta 40 dp a vista, ma il
+ * tasto è cliccabile (`clickable`, `Role.Button`) e Compose ne allarga il bersaglio fino a `minimumTouchTargetSize`
+ * (48 × 48 dp) senza spostare il disegno: il dito colpisce fino a 4 dp sopra e sotto la capsula, e TalkBack e i controlli
+ * ATF vedono un nodo di 48 dp. Per questo il tasto non ha un `minimumInteractiveComponentSize()`: occuperebbe 48 dp nel
+ * layout e cambierebbe il posto dei tasti (`R39M167SmallButtonTargetTest`, `R6c4bButtonHeightsTest`).
  */
 enum class FluidButtonSize { Large, Medium, Small }
 
@@ -272,6 +288,48 @@ object FluidButtonDefaults {
   fun shape(size: FluidButtonSize): Shape = FluidCapsuleShape
 }
 
+/**
+ * R39 · Le parole che i controlli di questo file dicono da sé (per ora una: lo stato di un [FluidButton] che lavora, FY-79).
+ * Come le altre `Fluid*Strings`: `FluidControlStrings()` è l'italiano, [english] l'inglese, [of] quelle di una lingua,
+ * [fromResources] quelle delle risorse Android dell'app (`values/` e `values-it/`, `fluid_controls.xml`). Di serie i
+ * controlli usano [LocalFluidControlStrings], che segue [LocalFluidLanguage]; un'app tradotta le passa lì.
+ *
+ * Non stanno in [FluidLabels]: cambiarne il costruttore è una rottura (E-114).
+ */
+@Immutable
+data class FluidControlStrings(
+  /**
+   * Lo stato di un [FluidButton] con `loading = true`, per TalkBack: «In corso». Il tasto resta non attivabile, ma non si
+   * dice «disattivato» (FY-79).
+   */
+  val inProgress: String = "In corso",
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidControlStrings() }, { english() })
+
+    /** Le parole di una lingua: `FluidControlStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidControlStrings = ByLanguage.of(language)
+
+    /** Le parole nelle risorse Android dell'app (`fluid_controls.xml`), con l'inglese di ripiego. */
+    @JvmStatic
+    fun fromResources(resources: Resources): FluidControlStrings = FluidControlStrings(
+      inProgress = resources.getString(R.string.fluid_controls_in_progress),
+    )
+
+    /** Le stesse parole in inglese. */
+    @JvmStatic
+    fun english(): FluidControlStrings = FluidControlStrings(inProgress = "In progress")
+  }
+}
+
+/**
+ * Le parole dei controlli in uso (R39). Di serie quelle della lingua di [LocalFluidLanguage]: italiano se è italiano,
+ * altrimenti inglese. Quelle date dall'app vincono.
+ */
+val LocalFluidControlStrings: ProvidableCompositionLocal<FluidControlStrings> =
+  compositionLocalWithComputedDefaultOf { FluidControlStrings.of(LocalFluidLanguage.currentValue) }
+
 /** Il posto dell'icona accanto all'etichetta, e lo spazio fra le due. */
 private val ButtonIconSlot = 18.dp
 private val ButtonIconGap = 6.dp
@@ -408,10 +466,25 @@ internal fun FluidButtonWithLabelAlignment(
   }
   val shape = FluidButtonDefaults.shape(size)
   val tinted = style == FluidButtonStyle.Filled && rememberFluidTintedGlassActive()
+  // R39 · FY-79: mentre lavora il tasto non si attiva, ma per TalkBack non e' «disattivato»: e' un tasto «in corso». La
+  // semantica del tocco (spento, quindi `disabled`) e quella dell'etichetta si sostituiscono con il nome, il ruolo e lo
+  // stato, senza l'azione del tocco. Spento davvero (`enabled = false`) resta «disattivato», com'era.
+  val busy = loading && enabled
+  val inProgress = if (busy) LocalFluidControlStrings.current.inProgress else null
+  val busySemantics = if (inProgress != null) {
+    Modifier.clearAndSetSemantics {
+      role = Role.Button
+      this.text = AnnotatedString(text)
+      stateDescription = inProgress
+    }
+  } else {
+    Modifier
+  }
 
   Box(
     modifier = modifier
       .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+      .then(busySemantics)
       .fluidDimmed(enabled, 0.4f)
       .fluidPressable(
         onClick = onClick,
@@ -1095,6 +1168,11 @@ internal val SegmentDropShape: Shape = FluidCapsuleShape
  * Dalla 4.0 (F6B.8) il chip sa anche essere la **sorgente di un menu**: e' quello che fa
  * [FluidFilterChips] col tasto «Filtri · 2» e con la pillola a piu' valori. Chi chiama [FluidChip]
  * non vede differenze: la sorgente e' un aggancio interno ([FluidChipMenuSource]).
+ *
+ * **Il chip che si sceglie e il chip d'azione (R39 · A11-E18 di Archive, N-E1 di PampAI).** Di serie il chip e' un filtro
+ * che si accende e si spegne, e TalkBack dice «selezionato» o «non selezionato». Un chip che **fa una cosa** (apre una
+ * pagina, «Apri Meteo», «Sposta in…») non ha uno stato da dire: passa `selectable = false` e TalkBack lo legge come un
+ * tasto, senza «non selezionato» (prima si sentiva `[unchecked]`). Con `selectable = false` [selected] resta solo l'aspetto.
  */
 @Composable
 fun FluidChip(
@@ -1106,6 +1184,33 @@ fun FluidChip(
   leading: (@Composable () -> Unit)? = null,
 ) {
   FluidChipCore(label = label, selected = selected, onClick = onClick, modifier = modifier, enabled = enabled, leading = leading)
+}
+
+/**
+ * [FluidChip] che dice se e' **un chip che si sceglie** ([selectable], di serie vero: il chip di sempre, con lo stato
+ * «selezionato» o «non selezionato» per TalkBack) o **un chip d'azione** (`selectable = false`: un tasto, senza stato di
+ * selezione nella semantica; [selected] resta solo l'aspetto). R39 · A11-E18 / N-E1.
+ *
+ * La firma di prima (senza [selectable]) resta **visibile, non nascosta**, di proposito: qui l'ultimo parametro prima di
+ * [selectable] e' la lambda [leading], e con la firma di prima nascosta una chiamata `FluidChip(…) { icona }` passerebbe la
+ * lambda a [selectable] e non compilerebbe piu'. Con le due firme visibili Kotlin sceglie da solo quella di prima per ogni
+ * chiamata che non scrive [selectable] (usa meno valori di serie), e nessuna chiamata cambia. Chi scrive [selectable]
+ * passa l'icona per nome (`leading = { … }`).
+ */
+@Composable
+fun FluidChip(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  leading: (@Composable () -> Unit)? = null,
+  selectable: Boolean = true,
+) {
+  FluidChipCore(
+    label = label, selected = selected, onClick = onClick, modifier = modifier, enabled = enabled, leading = leading,
+    selectable = selectable,
+  )
 }
 
 /** Il margine orizzontale dell'etichetta di un [FluidChip] (anche per misurarlo senza comporlo, F6B.8). */
@@ -1152,9 +1257,12 @@ internal fun FluidChipCore(
   leading: (@Composable () -> Unit)? = null,
   trailing: (@Composable () -> Unit)? = null,
   menu: FluidChipMenuSource? = null,
+  selectable: Boolean = true,
 ) {
   val scheme = MaterialTheme.colorScheme
   val glass = fluidControlGlassBackdrop()
+  // R39 · A11-E18 / N-E1: un chip d'azione (`selectable = false`) non dice lo stato di selezione, solo il ruolo di tasto.
+  val selection = if (selectable) Modifier.semantics { this.selected = selected } else Modifier
   // F6B.16: scelto, il chip è vetro tinto (vero dove c'è un vetro da attraversare, dipinto altrove), con l'inchiostro
   // adattivo del vetro tinto. Col vetro di prima resta com'era.
   val tinted = selected && rememberFluidTintedGlassActive()
@@ -1240,7 +1348,7 @@ internal fun FluidChipCore(
         .then(menuGate)
         .fluidDimmed(enabled, 0.4f)
         .defaultMinSize(minHeight = FluidChipMinTarget)
-        .semantics { this.selected = selected }
+        .then(selection)
         .glassControlSurfaceInked(
           backdrop = glass,
           shape = FluidCapsuleShape,
@@ -1303,7 +1411,7 @@ internal fun FluidChipCore(
       .then(menuGate)
       .fluidDimmed(enabled, 0.4f)
       .defaultMinSize(minHeight = FluidChipMinTarget)
-      .semantics { this.selected = selected }
+      .then(selection)
       // Outside the clip and the fill, so the pill is what grows (2.11.0): inside them only the
       // label moved, and a chip pressed under a thumb showed nothing at all.
       .fluidPressable(

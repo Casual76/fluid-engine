@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
+import dev.antigravity.fluidengine.ui.fluid.icons.Error
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import androidx.compose.foundation.border
@@ -23,16 +24,65 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Gettone di dominio neutro. L'app assegna ID univoci e decide validità e normalizzazione. */
-data class FluidToken(val id: String, val label: String, val isError: Boolean = false) {
+/**
+ * Gettone di dominio neutro. L'app assegna ID univoci e decide validità e normalizzazione.
+ *
+ * @property detail (R39 · M-155 di Pampa Mail) cosa TalkBack legge **dopo** [label], per esempio l'indirizzo di un
+ *   contatto: «Anna Rossi, anna@esempio.it». Non si disegna: il gettone mostra solo [label]. Null (di serie): TalkBack legge
+ *   solo [label], com'era.
+ */
+class FluidToken(val id: String, val label: String, val isError: Boolean = false, val detail: String? = null) {
   init { require(id.isNotEmpty()) { "FluidToken richiede un ID non vuoto" } }
+
+  /** La firma di prima della R39 (senza [detail]): mantenuta per la compatibilità binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(id: String, label: String, isError: Boolean = false) : this(id, label, isError, null)
+
+  // R39 · M-155: non più una `data class`, come `FluidSearchSpec` in M-144. Un campo in coda a una data class cambia le
+  // firme JVM di `copy` e `copy$default`, e un binario della R38 che le chiama cadrebbe (NoSuchMethodError). Qui ci sono a
+  // mano, come le scriveva il compilatore, accanto a quelle di prima ([copy] nascosto); uguaglianza, hash e testo contano
+  // anche [detail].
+  operator fun component1(): String = id
+  operator fun component2(): String = label
+  operator fun component3(): Boolean = isError
+  operator fun component4(): String? = detail
+
+  /** Una copia con i campi cambiati, come la `copy` di una data class. */
+  fun copy(id: String = this.id, label: String = this.label, isError: Boolean = this.isError, detail: String? = this.detail): FluidToken =
+    FluidToken(id, label, isError, detail)
+
+  /** La `copy` della R38, senza [detail] (che resta quello di questo gettone): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(id: String = this.id, label: String = this.label, isError: Boolean = this.isError): FluidToken =
+    FluidToken(id, label, isError, this.detail)
+
+  override fun equals(other: Any?): Boolean =
+    this === other || (other is FluidToken && id == other.id && label == other.label && isError == other.isError && detail == other.detail)
+
+  override fun hashCode(): Int {
+    var result = id.hashCode()
+    result = 31 * result + label.hashCode()
+    result = 31 * result + isError.hashCode()
+    result = 31 * result + (detail?.hashCode() ?: 0)
+    return result
+  }
+
+  override fun toString(): String = "FluidToken(id=$id, label=$label, isError=$isError, detail=$detail)"
 }
+
+/** R39 · M-155 · Cosa TalkBack legge di [token]: l'etichetta e, se c'è, il [FluidToken.detail] («Anna Rossi, anna@…»). */
+internal fun fluidTokenSpokenLabel(token: FluidToken): String =
+  token.detail?.takeIf { it.isNotBlank() }?.let { "${token.label}, $it" } ?: token.label
 
 /** Bozza completa e selezione a due tempi; composizione IME transiente, mai ripristinata dopo morte processo. */
 data class FluidTokenFieldValue(
@@ -41,12 +91,17 @@ data class FluidTokenFieldValue(
   val selectedTokenId: String? = null,
 ) {
   companion object {
-    /** Per rememberSaveable(stateSaver = Saver): salva anche cursore, errori e selezione del gettone. */
+    /**
+     * Per rememberSaveable(stateSaver = Saver): salva anche cursore, errori, selezione del gettone e (R39 · M-155) il
+     * [FluidToken.detail] di ogni gettone (vuoto per nessuno).
+     */
     val Saver = listSaver<FluidTokenFieldValue, Any>(
       save = { value -> listOf(value.draft.text, value.draft.selection.start, value.draft.selection.end,
-        value.selectedTokenId.orEmpty()) + value.tokens.flatMap { listOf(it.id, it.label, it.isError) } },
+        value.selectedTokenId.orEmpty()) + value.tokens.flatMap { listOf(it.id, it.label, it.isError, it.detail.orEmpty()) } },
       restore = { saved -> FluidTokenFieldValue(
-        tokens = saved.drop(4).chunked(3).map { FluidToken(it[0] as String, it[1] as String, it[2] as Boolean) },
+        tokens = saved.drop(4).chunked(4).map {
+          FluidToken(it[0] as String, it[1] as String, it[2] as Boolean, (it[3] as String).takeIf { d -> d.isNotEmpty() })
+        },
         draft = TextFieldValue(saved[0] as String, TextRange(saved[1] as Int, saved[2] as Int)),
         selectedTokenId = (saved[3] as String).takeIf { it.isNotEmpty() },
       ) },
@@ -121,6 +176,45 @@ data class FluidTokenSuggestion(
  * Una sentinella invisibile consente di osservare deleteSurroundingText della tastiera a input vuoto.
  * Separatori sintattici dentro nomi composti richiedono una policy/parsing dell'app prima dell'inserimento.
  */
+@Composable
+fun FluidTokenField(
+  value: FluidTokenFieldValue,
+  onValueChange: (FluidTokenFieldValue) -> Unit,
+  createToken: (String, List<FluidToken>) -> FluidToken?,
+  modifier: Modifier = Modifier,
+  label: String? = null,
+  placeholder: String? = null,
+  separators: Set<Char> = FluidTokenFieldDefaults.Separators,
+  enabled: Boolean = true,
+  keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+  onEditToken: ((FluidToken) -> Unit)? = null,
+  suggestions: List<FluidTokenSuggestion> = emptyList(),
+  onSuggestionClick: (FluidTokenSuggestion) -> Unit = {},
+) = FluidTokenField(
+  value, onValueChange, createToken, modifier, label, placeholder, separators, enabled, keyboardOptions, onEditToken,
+  suggestions, onSuggestionClick, inputFocusRequester = null,
+)
+
+/**
+ * [FluidTokenField] con [inputFocusRequester] (R39 · M-155 di Pampa Mail): **il fuoco sul campo di testo, a richiesta
+ * dell'app**. Passato, il campo di testo lo usa al posto del suo: `requester.requestFocus()` porta il fuoco (e il cursore)
+ * nel campo, per esempio dopo un indirizzo non valido scritto con la tastiera fisica, quando il fuoco era passato al primo
+ * gettone. Null (di serie): il campo usa un suo `FocusRequester`, com'era.
+ *
+ * La firma di prima (senza [inputFocusRequester]) resta **visibile, non nascosta**, di proposito: il suo ultimo parametro
+ * è la lambda [onSuggestionClick], e con la firma di prima nascosta una chiamata con la lambda finale andrebbe al parametro
+ * nuovo e non compilerebbe più. Con le due firme visibili Kotlin sceglie quella di prima per ogni chiamata che non scrive
+ * [inputFocusRequester] (usa meno valori di serie).
+ *
+ * In più, dalla R39, per ogni [FluidTokenField]:
+ * - **il gettone non valido ha un segno**, non solo il colore (M-154): un piccolo ⓘ d'errore prima dell'etichetta, per chi
+ *   non distingue i colori; TalkBack dice già «non valido»;
+ * - **TalkBack legge l'etichetta e il [FluidToken.detail]** del gettone, se c'è (M-155);
+ * - **il campo di testo va sulla riga sotto quando il segnaposto non sta accanto ai gettoni** (M-155, col testo grande):
+ *   è largo almeno quanto il segnaposto su una riga (al più tutta la riga), mai meno di 80 dp come prima;
+ * - **i suggerimenti non sono «spuntabili»** (M-155): [FluidSuggestionRow] non ha più uno stato di selezione nella
+ *   semantica, e TalkBack non dice «non selezionato».
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FluidTokenField(
@@ -136,10 +230,13 @@ fun FluidTokenField(
   onEditToken: ((FluidToken) -> Unit)? = null,
   suggestions: List<FluidTokenSuggestion> = emptyList(),
   onSuggestionClick: (FluidTokenSuggestion) -> Unit = {},
+  inputFocusRequester: FocusRequester? = null,
 ) {
   val colors = MaterialTheme.colorScheme
   val labels = LocalFluidLabels.current
-  val inputFocus = remember { FocusRequester() }
+  val ownFocus = remember { FocusRequester() }
+  val inputFocus = inputFocusRequester ?: ownFocus
+  val inputMinWidth = tokenFieldInputMinWidth(placeholder)
   var focused by remember { mutableStateOf(false) }
   var activeSuggestion by remember { mutableStateOf<String?>(null) }
   fun commit() = onValueChange(FluidTokenFieldDefaults.update(value,
@@ -159,7 +256,7 @@ fun FluidTokenField(
             .clip(ContinuousCornerShape(FluidRadius.Control)).background(background)
             .then(if (selected) Modifier.border(1.5.dp, foreground, ContinuousCornerShape(FluidRadius.Control)) else Modifier)
             .semantics(mergeDescendants = true) {
-              contentDescription = token.label
+              contentDescription = fluidTokenSpokenLabel(token)
               this.selected = selected
               if (token.isError) { error(labels.tokenInvalid); stateDescription = labels.tokenInvalid }
               if (!enabled) disabled()
@@ -169,7 +266,13 @@ fun FluidTokenField(
             }, verticalAlignment = Alignment.CenterVertically) {
             val edit = if (onEditToken != null) Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).fluidPressable(enabled = enabled,
               onClick = { onEditToken(token); inputFocus.requestFocus() }, grip = FluidPressGrip.YieldsToScroll).clearAndSetSemantics {} else Modifier
-            Text(token.label, Modifier.weight(1f, fill = false).then(edit).padding(12.dp),
+            // R39 · M-154: il gettone non valido ha anche un segno, non solo il colore (TalkBack dice già «non valido»).
+            if (token.isError) {
+              FluidIcon(FluidIcons.Error, null, tint = foreground,
+                modifier = Modifier.padding(start = 12.dp).size(TokenErrorMarkSize).testTag(FluidTokenFieldTags.ErrorMark))
+            }
+            Text(token.label, Modifier.weight(1f, fill = false).then(edit)
+              .padding(start = if (token.isError) TokenErrorMarkGap else 12.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
               color = foreground, style = MaterialTheme.typography.bodyMedium,
               maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Box(Modifier.size(48.dp).fluidPressable(enabled = enabled, onClick = {
@@ -195,7 +298,8 @@ fun FluidTokenField(
           }
           activeSuggestion = null
         },
-        modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 48.dp).weight(1f)
+        // R39 · M-155: largo almeno quanto il segnaposto, così col testo grande va sulla riga sotto invece di spezzarlo.
+        modifier = Modifier.widthIn(min = inputMinWidth).heightIn(min = 48.dp).weight(1f)
           .semantics { contentDescription = label ?: placeholder.orEmpty(); stateDescription = "${labels.tokenCount}: ${value.tokens.size}" }
           .focusRequester(inputFocus)
           .onFocusChanged { state ->
@@ -261,8 +365,10 @@ fun FluidSuggestionRow(
   selected: Boolean = false,
 ) {
   val colors = MaterialTheme.colorScheme
+  // R39 · M-155: un suggerimento si tocca, non si spunta: niente stato di selezione per TalkBack («non selezionato»).
+  // [selected] resta l'aspetto della riga scelta con le frecce della tastiera.
   Row(modifier.fillMaxWidth().heightIn(min = 48.dp).focusProperties { canFocus = false }
-    .semantics(mergeDescendants = true) { this.selected = selected }
+    .semantics(mergeDescendants = true) { }
     .background(if (selected) colors.secondaryContainer else colors.surfaceContainerLow)
     .fluidPressable(onClick = onClick, enabled = enabled, role = Role.Button, grip = FluidPressGrip.YieldsToScroll)
     .padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -272,6 +378,38 @@ fun FluidSuggestionRow(
       subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
     }
   }
+}
+
+/** R39 · M-154 · Il segno del gettone non valido: 16 dp, e 6 dp fino all'etichetta. */
+private val TokenErrorMarkSize: Dp = 16.dp
+private val TokenErrorMarkGap: Dp = 6.dp
+
+/** R39 · M-155 · La larghezza minima del campo di testo fra i gettoni, prima della R39 e senza segnaposto. */
+internal val TokenFieldInputMinWidth: Dp = 80.dp
+
+/** Lo spazio per il cursore accanto al segnaposto misurato. */
+private val TokenFieldCursorRoom: Dp = 2.dp
+
+/**
+ * R39 · M-155 · La larghezza minima del campo di testo: quella del [placeholder] su una riga, col corpo e la scala di
+ * adesso, più il posto del cursore; mai meno di [TokenFieldInputMinWidth]. Nella `FlowRow` un campo più largo dello spazio
+ * che resta accanto ai gettoni va sulla riga sotto (e se è più largo della riga intera, la riga lo stringe).
+ */
+@Composable
+private fun tokenFieldInputMinWidth(placeholder: String?): Dp {
+  if (placeholder.isNullOrEmpty()) return TokenFieldInputMinWidth
+  val measurer = rememberTextMeasurer()
+  val style = MaterialTheme.typography.bodyLarge
+  val density = LocalDensity.current
+  return remember(placeholder, style, density) {
+    val width = measurer.measure(placeholder, style, maxLines = 1, softWrap = false, density = density).size.width
+    with(density) { width.toDp() } + TokenFieldCursorRoom
+  }.coerceAtLeast(TokenFieldInputMinWidth)
+}
+
+/** R39 · I segni del campo a gettoni, per le prove. */
+internal object FluidTokenFieldTags {
+  const val ErrorMark = "fluid_token_error_mark"
 }
 
 // Il buffer IME contiene un carattere di guardia, il modello pubblico e il testo disegnato no. EditableText espone la guardia al servizio di accessibilit?; collaudare TalkBack.

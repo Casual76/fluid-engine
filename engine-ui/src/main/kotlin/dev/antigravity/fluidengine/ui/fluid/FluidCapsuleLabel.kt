@@ -99,6 +99,13 @@ internal fun Density.fluidTextLine(style: TextStyle): Dp {
  * quanto sarà alto. Se il contenuto viene più alto per altro (un'icona grande), la curva si riconta con l'altezza vera e il
  * margine cresce dove c'è posto. Il contenuto sta al centro, in orizzontale e in verticale. [minHeight] è l'altezza minima
  * della capsula; [vertical] il margine sopra e sotto.
+ *
+ * - **A capo, il margine verticale della taglia** (R39 · P-84 di PampAI). Fino alla R38 il margine sopra e sotto era
+ *   [vertical] anche su più righe, cioè 0 dp nei tasti a capsula: al 200% su 320 dp la capsula era alta quanto il testo e
+ *   le righe toccavano il bordo. Ora, quando l'etichetta va a capo, la capsula tiene sopra e sotto il margine che la sua
+ *   taglia ha attorno a una riga col testo di serie ([capsuleSizeVertical]: 12,5 dp in un tasto da 48 col corpo da 23,
+ *   9,5 in uno da 40, 15,5 in uno da 54), o [vertical] se è di più; il testo resta al centro. Su una riga non cambia
+ *   niente, al pixel: la riga sta già in [minHeight] con quel margine, e col testo grande su una riga resta [vertical].
  */
 internal fun Modifier.fluidCapsuleLabelPadding(
   comfortable: Dp,
@@ -113,35 +120,65 @@ internal fun Modifier.fluidCapsuleLabelPadding(
   val estimatedHeight = max(minH.toFloat(), estimate + 2f * v)
   var floor = ceil(capsuleCurveInset(estimatedHeight, estimate) + clearance).toInt()
   val comfy = max(comfortable.roundToPx(), floor)
+  // R39 · P-84: il margine sopra e sotto quando l'etichetta va a capo, quello della taglia (mai meno di [vertical]).
+  val wrappedV = max(v, capsuleSizeVertical(minHeight.toPx(), singleLine.toSp().value.dp.toPx()).toInt())
   val bounded = constraints.hasBoundedWidth
-  val side = if (bounded) measurable.wrappedSide(constraints.maxWidth, floor, comfy, minH, v, estimate, clearance) else floor
+  val wrap = if (bounded) {
+    measurable.wrappedSide(constraints.maxWidth, floor, comfy, minH, wrappedV, estimate, clearance)
+  } else {
+    WrappedSide(floor, wraps = false, known = true)
+  }
+  val side = wrap.side
   floor = max(floor, side)
   val inner = Constraints(
     minWidth = 0,
     maxWidth = if (bounded) (constraints.maxWidth - 2 * side).coerceAtLeast(0) else Constraints.Infinity,
     minHeight = 0,
-    maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - 2 * v).coerceAtLeast(0) else Constraints.Infinity,
+    maxHeight = if (constraints.hasBoundedHeight) {
+      (constraints.maxHeight - 2 * (if (wrap.wraps) wrappedV else v)).coerceAtLeast(0)
+    } else {
+      Constraints.Infinity
+    },
   )
   val placeable = measurable.measure(inner)
+  // A capo lo dicono le misure intrinseche; un contenuto che non le sa dare va a capo se viene alto almeno una riga e mezza.
+  val wrapped = wrap.wraps || (!wrap.known && placeable.height > estimate * 1.5f)
+  val vUsed = if (wrapped) wrappedV else v
   if (placeable.height > estimate + 1f) {
     // Più alto della stima (due righe, un'icona grande): la curva all'altezza vera.
-    val height = max(minH, placeable.height + 2 * v)
+    val height = max(minH, placeable.height + 2 * vUsed)
     floor = max(floor, ceil(capsuleCurveInset(height.toFloat(), placeable.height.toFloat()) + clearance).toInt())
   }
   val spare = if (bounded) ((constraints.maxWidth - placeable.width) / 2).coerceAtLeast(0) else Int.MAX_VALUE
   val pad = min(max(comfy, floor), spare)
   val width = (placeable.width + 2 * pad).coerceIn(constraints.minWidth, constraints.maxWidth)
-  val height = max(minH, placeable.height + 2 * v).coerceIn(constraints.minHeight, constraints.maxHeight)
+  val height = max(minH, placeable.height + 2 * vUsed).coerceIn(constraints.minHeight, constraints.maxHeight)
   layout(width, height) {
     placeable.place((width - placeable.width) / 2, (height - placeable.height) / 2)
   }
 }
 
 /**
+ * R39 · P-84 · Il margine verticale di una taglia di capsula: quello che una capsula alta [minHeight] lascia sopra e sotto
+ * una riga alta [referenceLine] **col testo di serie**, `(minHeight − riga) / 2`, mai negativo. È il margine che
+ * [fluidCapsuleLabelPadding] tiene quando l'etichetta va a capo. Col testo grande la riga si riporta alla scala di serie
+ * prima del conto (`toSp`), così al 200% il margine resta quello della taglia e non si annulla. Pura, in qualunque unità.
+ */
+internal fun capsuleSizeVertical(minHeight: Float, referenceLine: Float): Float =
+  ((minHeight - referenceLine) / 2f).coerceAtLeast(0f)
+
+/**
+ * Il margine laterale con cui misurare il contenuto di [fluidCapsuleLabelPadding] ([side]), se andrà a capo ([wraps]) e se
+ * le misure intrinseche l'hanno potuto dire ([known]).
+ */
+private class WrappedSide(val side: Int, val wraps: Boolean, val known: Boolean)
+
+/**
  * Il margine con cui misurare il contenuto di [fluidCapsuleLabelPadding] largo al più [maxWidth]: [floor] (quello di una
  * riga) se il contenuto ci sta su una riga o prende i puntini; se andrà a capo, [comfy] o quello di
  * [capsuleWrappedPadding], ricontato due volte perché un margine più largo può portare una riga in più. Lo dicono le misure
  * intrinseche; un contenuto che non le sa dare (una `SubcomposeLayout` dell'app) resta col margine di una riga, com'era.
+ * [vertical] è il margine sopra e sotto della capsula a capo (R39 · P-84: quello della taglia).
  */
 private fun IntrinsicMeasurable.wrappedSide(
   maxWidth: Int,
@@ -151,13 +188,14 @@ private fun IntrinsicMeasurable.wrappedSide(
   vertical: Int,
   line: Float,
   clearance: Float,
-): Int = try {
+): WrappedSide = try {
   if (maxIntrinsicWidth(Constraints.Infinity) <= maxWidth - 2 * floor) {
-    floor
+    WrappedSide(floor, wraps = false, known = true)
   } else {
     var side = floor
     var tall = minIntrinsicHeight((maxWidth - 2 * comfy).coerceAtLeast(0))
-    if (tall > line + 1f) {
+    val wraps = tall > line + 1f
+    if (wraps) {
       side = comfy
       var rounds = 2
       while (rounds-- > 0) {
@@ -168,8 +206,8 @@ private fun IntrinsicMeasurable.wrappedSide(
         tall = minIntrinsicHeight((maxWidth - 2 * side).coerceAtLeast(0))
       }
     }
-    side
+    WrappedSide(side, wraps, known = true)
   }
 } catch (_: IllegalStateException) {
-  floor
+  WrappedSide(floor, wraps = false, known = false)
 }

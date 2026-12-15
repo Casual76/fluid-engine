@@ -253,8 +253,8 @@ Indietro. `FluidGlassButtonStylesUiTest` prova anche il tocco S5 a 2 dp fuori da
 
 | componente | nodo |
 |---|---|
-| `FluidButton`, tasti di vetro | `Role.Button`; il nome è il testo (o il `contentDescription` dell'icona nel contenuto) |
-| `FluidChip` | `Role.Button` + `selected` |
+| `FluidButton`, tasti di vetro | `Role.Button`; il nome è il testo (o il `contentDescription` dell'icona nel contenuto). `FluidButton(loading = true)`: nome, `Role.Button` e lo stato «In corso» (R39 · FY-79), non «disattivato» |
+| `FluidChip` | `Role.Button` + `selected`; il chip d'azione (`selectable = false`, R39 · A11-E18) solo `Role.Button`, senza «non selezionato» |
 | `FluidColorDot` | `Role.RadioButton` + `selected`, nome = `label` |
 | `FluidSegmentedControl` | ogni segmento `Role.Tab` + `selected` dentro un `selectableGroup`; con `content` il nome è `label(option)` |
 | `FluidSwitch` | `Role.Switch` (`toggleable`) **senza nome**; vedi le trappole |
@@ -263,7 +263,9 @@ Indietro. `FluidGlassButtonStylesUiTest` prova anche il tocco S5 a 2 dp fuori da
 | `FluidTextField` | il campo di testo; segreto = password; tasto «cancella» e occhio sono pulsanti con nome da `FluidLabels` |
 
 Le parole che l'engine dice da sé (`clear`, `showSecret`, `hideSecret`) sono in `FluidLabels` (italiano di serie,
-`FluidLabels.english()` per l'inglese): un'app tradotta le passa una volta alla radice.
+`FluidLabels.english()` per l'inglese): un'app tradotta le passa una volta alla radice. «In corso» del tasto che lavora
+(R39 · FY-79) sta nelle parole del componente, `FluidControlStrings` (`LocalFluidControlStrings`, `of(lingua)`,
+`fromResources`, `english()`; risorsa `fluid_controls_in_progress` in `values/` e `values-it/`), non in `FluidLabels`.
 
 ---
 
@@ -364,9 +366,19 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
   15,7 dp alla cima delle lettere, il pieno a 25,5. Lo dicono le misure intrinseche prima della misura: un'etichetta
   dell'app che non le sa dare (una `SubcomposeLayout`) resta col margine di una riga. `R6c4CapsuleWrapTest` lo prova al
   100% e al 200%.
+  **A capo la capsula tiene anche il margine verticale della sua taglia** (dalla 4.0, R39 · P-84 di PampAI): sopra e
+  sotto le righe resta lo spazio che la capsula lascia attorno a una riga col testo di serie, `(altezza − riga a scala 1)
+  / 2`: 12,5 dp nel medio e nel vetro `Regular` (48 − 23), 9,5 nello `Small`/`Compact`, 15,5 nel `Large`, e il testo sta
+  al centro. Fino alla R38 a capo la capsula era alta quanto il testo (al 200% su 320 dp le righe toccavano il bordo).
+  **Su una riga non cambia niente**, al 100% e al 200%. Vale per `FluidButton` e per `FluidGlassButton` (lo stesso
+  `fluidCapsuleLabelPadding`); nel tasto di vetro le righe si allineano ancora a sinistra dentro il blocco centrato.
+  `R39P84CapsuleWrapMarginTest`.
 - **`loading`**: il pulsante smette di rispondere (`enabled && !loading`) ma **non sfuma** (l'opacità dipende solo da
   `enabled`); lo spinner (16 dp in un riquadro da 18) prende il posto di `leading` e *non* sostituisce il testo, così
-  la larghezza non cambia e la riga non si ridispone nel momento in cui parte il lavoro.
+  la larghezza non cambia e la riga non si ridispone nel momento in cui parte il lavoro. **Per TalkBack è «in corso»**
+  (dalla 4.0, R39 · FY-79 di Fluidify): il nodo ha il nome, `Role.Button` e lo stato «In corso» («In progress» in
+  inglese, `FluidControlStrings.inProgress`), e non ha l'azione del tocco; fino alla R38 TalkBack diceva «disattivato».
+  Spento davvero (`enabled = false`, anche con `loading`) resta «disattivato». `R39FY79LoadingButtonTest`.
 - **La pressione sta fuori da clip e sfondo** (dalla 2.11.0): è il contenitore che cresce. Prima restava dentro e
   cedeva solo l'etichetta, il contenitore non si muoveva mai.
 - **`labelPlacement`** (dalla 4.0, F8.26c): `Beside` di serie. `Below` mette l'icona sopra e l'etichetta sotto, **su una
@@ -897,8 +909,13 @@ FluidChip(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   leading: (@Composable () -> Unit)? = null,   // icona 15 dp
+  selectable: Boolean = true,                  // false = chip d'azione, senza stato di selezione (R39 · A11-E18)
 )
 ```
+
+La firma senza `selectable` resta pubblica e visibile accanto a questa: le chiamate di prima, anche con l'icona come
+lambda finale (`FluidChip("Filtri", acceso, onClick) { FluidIcon(…) }`), compilano e si comportano come prima. Chi
+scrive `selectable` passa l'icona per nome (`leading = { … }`).
 
 **Uso** (da `ControlsTab`).
 
@@ -925,14 +942,26 @@ LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 - **Cede il dito alla fila** (`YieldsToScroll`): in una `LazyRow` che scorre il chip si scioglie e non clicca; un tocco
   clicca una volta, con i tre colpi.
 - Semantica: `Role.Button` e `selected`. Non è un `Checkbox` né un `RadioButton` per TalkBack.
+- **Il chip d'azione** (dalla 4.0, R39 · A11-E18 di Archive e N-E1 di PampAI): un chip che **fa una cosa** («Apri Meteo»,
+  «Sposta in…») non ha uno stato da dire. Con `selectable = false` il nodo è un tasto (`Role.Button`, si tocca) **senza
+  `selected`**: TalkBack non dice «non selezionato» e il dump di accessibilità non mostra più `[unchecked]`. `selected`
+  resta l'aspetto (il chip acceso si disegna acceso). Sul vetro e sulla pastiglia opaca. Di serie (`selectable = true`)
+  il chip è il filtro di sempre. I chip che aprono un menu (`FluidFilterChips`) restano filtri: «Filtri · 2» acceso dice
+  «selezionato» quando un filtro è attivo. `R39A11E18ActionChipTest`.
+- **In una riga che scorre** (`Row` + `horizontalScroll`, R39 · M-152 di Pampa Mail): nelle prove il chip è
+  nell'albero di TalkBack, visibile e con l'etichetta disegnata già dal primo fotogramma, sulla pagina, sul canvas di
+  vetro e nella capsula flottante, col vetro vero e col ripiego (`R39M152ChipScrollRowTest`). L'etichetta vuota vista
+  nella barra di Mail («Sposta in…») **non si riproduce in Robolectric**: va guardata sul dispositivo.
 
 **Trappole.** Non c'è un parametro `haptic` né `grip`. Il chip cede il dito **ovunque** stia, anche fuori da una riga:
 un dito che parte su di lui può far scorrere la pagina (a differenza di un pulsante, che la tiene ferma).
 
-**Non usarlo quando.** Una scelta esclusiva di 2-4 voci corte (`FluidSegmentedControl`); un'azione (`FluidGlassButton`).
+**Non usarlo quando.** Una scelta esclusiva di 2-4 voci corte (`FluidSegmentedControl`); un'azione isolata
+(`FluidGlassButton`). Un'azione che sta in una fila di filtri o di pillole va bene come chip, ma con `selectable = false`.
 `FluidQuickAction` è deprecato e delega a `FluidChip(selected = false)`.
 
-**Versione.** Tasto di vetro: 3.0 (fase 9); cede il dito: 3.0; cresce col contenitore: 2.11.0.
+**Versione.** Tasto di vetro: 3.0 (fase 9); cede il dito: 3.0; cresce col contenitore: 2.11.0; chip d'azione
+(`selectable`): 4.0 (R39).
 
 ---
 
@@ -1175,8 +1204,9 @@ FluidTokenField(
   enabled = true, keyboardOptions = KeyboardOptions.Default,
   onEditToken: ((FluidToken) -> Unit)? = null,
   suggestions: List<FluidTokenSuggestion> = emptyList(), onSuggestionClick: (FluidTokenSuggestion) -> Unit = {},
+  inputFocusRequester: FocusRequester? = null,         // R39 · M-155: il fuoco nel campo di testo, a richiesta dell'app
 )
-FluidToken(id, label, isError = false)                 // id unico, deciso dall'app
+FluidToken(id, label, isError = false, detail = null)  // id unico, deciso dall'app; detail = cosa TalkBack legge dopo label
 FluidSuggestionRow(title, subtitle = null, leading = null, onClick, modifier, enabled = true, selected = false)
 ```
 
@@ -1186,13 +1216,28 @@ FluidSuggestionRow(title, subtitle = null, leading = null, onClick, modifier, en
 - **`createToken` vede anche i gettoni appena aggiunti** nella stessa passata, quindi la deduplica è interamente dell'app (incollare «a@x.it, a@x.it» si deduplica se la tua funzione lo decide). `null` **conserva il testo
   rifiutato**, separatore compreso: nessun dato non riconosciuto va perso in silenzio.
 - **Un gettone non valido** (`isError = true`) resta, col colore d'errore (`errorContainer`). Lo decide l'app: `createToken` può restituirlo non valido invece di `null`. Per TalkBack il gettone dice «non valido» (`FluidLabels.tokenInvalid`, errore semantico),
-  quindi il segnale non è solo il colore. Ogni gettone ha anche la sua «x» da 48 dp per rimuoverlo.
+  quindi il segnale non è solo il colore. **A vista ha anche un segno** (dalla 4.0, R39 · M-154 di Pampa Mail): l'icona ⓘ
+  d'errore da 16 dp prima dell'etichetta, nel colore del testo del gettone, per chi non distingue il rosso; TalkBack non
+  la legge (dice già «non valido»). Il gettone non valido è largo 22 dp in più. Ogni gettone ha anche la sua «x» da 48 dp per rimuoverlo.
+- **TalkBack legge il nome e il `detail`** del gettone (dalla 4.0, R39 · M-155): con `FluidToken(id, "Anna", detail =
+  indirizzo)` legge «Anna, indirizzo», così due «Anna» si distinguono. A vista il gettone mostra solo `label`. Senza
+  `detail` (di serie) legge solo `label`, come prima. `FluidToken` non è più una `data class` (come `FluidSearchSpec`):
+  `copy`, `componentN`, uguaglianza e testo ci sono a mano, e la `copy` di prima tiene il `detail`.
+- **Il fuoco nel campo, a richiesta dell'app** (dalla 4.0, R39 · M-155): passa un `FocusRequester` in
+  `inputFocusRequester` e `requester.requestFocus()` porta il fuoco e il cursore nel campo di testo, per esempio dopo un
+  indirizzo non valido scritto con la tastiera fisica. Null (di serie): il campo usa un suo `FocusRequester`, com'era.
+- **Col testo grande il campo va sotto i gettoni** (dalla 4.0, R39 · M-155): il campo di testo è largo almeno quanto il
+  segnaposto su una riga (mai meno di 80 dp, al più la riga intera), quindi quando il segnaposto non sta accanto
+  all'ultimo gettone il campo va sulla riga sotto, invece di spezzare il segnaposto su più righe. Quando ci sta, resta
+  accanto come prima.
 - **Cancellazione in due tempi**: la prima pressione di cancella, a bozza vuota, **seleziona** l'ultimo gettone (bordo da 1,5 dp, non solo colore); la seconda lo rimuove. Con testo o una composizione in corso, cancella agisce
   sul testo. Per osservare `deleteSurroundingText` della tastiera a input vuoto il campo mette una **sentinella invisibile** (zero-width space) in testa all'editor, nascosta dalla trasformazione visiva: `FluidTokenFieldValue.draft`
   è la bozza **senza** sentinella, e il cursore dell'app non la vede.
 - **Suggerimenti in pagina, non a comparsa.** `suggestions` sono dati della query corrente, pilotati dall'app: l'app scarta le risposte obsolete e gestisce caricamento ed errore. Compaiono sotto il campo come
   `FluidSuggestionRow` (`FluidTokenSuggestion(id, title, subtitle, leading)`); le frecce su/giù ne scelgono uno, Invio lo accetta **senza spostare il fuoco dall'input**, e le righe non prendono fuoco (`canFocus = false`):
   la tastiera non si chiude mentre si sceglie. L'`id` stabile evita che un aggiornamento della lista faccia scegliere un'altra riga.
+  Un suggerimento **si tocca, non si spunta** (dalla 4.0, R39 · M-155): `FluidSuggestionRow` è un tasto senza stato di
+  selezione, e TalkBack non dice più «non selezionato»; `selected` resta l'aspetto della riga scelta con le frecce.
 - **`onEditToken`** (opzionale): se c'è, toccare un gettone lo rimette in modifica; l'app decide se rimuoverlo e mettere la sua etichetta nella bozza. Per TalkBack ogni gettone ha le azioni «modifica» (se c'è
   `onEditToken`) e «rimuovi» (`FluidLabels.tokenEdit`, `FluidLabels.tokenRemove`).
 - Il pozzo del campo, su un canvas di vetro, è la pellicola del vetro scurita in scuro (verso il nero, R39 · M-175) e schiarita in chiaro (`glassFilm` verso `onSurface`); su pagina piatta un velo di `onSurface`.
@@ -1266,7 +1311,15 @@ I numeri di slider, interruttore e scrubber sono in [controlli-gesto.md](control
 - **`FluidGapsTest`, `FluidGlassFreeSizeTest`** (`sample`): un tasto tondo da 40 dp occupa 48 dp e il margine clicca; il tasto con testo non è mai più basso di 48; il campo segreto è una password finché non si tocca l'occhio, e con una tastiera scelta dal chiamante resta nascosto; un campo normale non ha l'occhio; la misura libera: vetro di `size` dp, riquadro ≥ 48, una taglia dell'enum e la stessa misura in dp sono lo stesso tasto.
 - **`FluidTokenFieldTest`** (`engine-ui`, 9): `update` conferma solo porzioni terminate da separatore e mai durante la composizione, `commitRemainder`, deduplica vista da `createToken`, `null` che conserva il testo con il separatore,
   cancellazione a due tempi (seleziona, poi rimuove; non agisce con testo o composizione). **`FluidTokenFieldInteractionTest`** (`sample`, 7): suggerimenti in pagina, frecce e Invio senza perdere il fuoco, azioni di TalkBack del gettone.
-- **Non provato dai test**: il vetro dei controlli guardato in mano (D1 in `docs/10-coerenza.md`), `FluidBarAction(opensOn = FluidMenuOpensOn.Tap)` (solo la demo), il passaggio dal vetro del tasto alla superficie fisica in una barra, la luce additiva di un tasto di vetro a luce chiara, il tasto «cancella» di un campo `readOnly`.
+- **R39-F** (4.0): `R39A11E18ActionChipTest` (il chip d'azione senza `selected`, sul vetro e opaco; di serie come prima),
+  `R39FY79LoadingButtonTest` («In corso» / «In progress», non «disattivato», e non si attiva), `R39P84CapsuleWrapMarginTest`
+  (a capo il margine della taglia sopra e sotto, al centro; su una riga le misure di prima), `R39M154TokenErrorMarkTest`
+  (il segno del gettone non valido), `R39M155TokenFieldTest` (nome e indirizzo, fuoco a richiesta, campo sotto i gettoni
+  al 200%, suggerimenti non spuntabili), `R39M167SmallButtonTargetTest` (il tasto `Small` a vista 40 dp, bersaglio 48),
+  `R39M152ChipScrollRowTest` (il chip in una riga che scorre, dal primo fotogramma, in cinque ambienti: una guardia,
+  perché l'etichetta vuota di M-152 qui non si riproduce); in `engine-ui`
+  `R39ControlsSignatureTest` (le firme JVM della R38 di `FluidChip`, `FluidTokenField` e `FluidToken`).
+- **Non provato dai test**: il vetro dei controlli guardato in mano (D1 in `docs/10-coerenza.md`), `FluidBarAction(opensOn = FluidMenuOpensOn.Tap)` (solo la demo), il passaggio dal vetro del tasto alla superficie fisica in una barra, la luce additiva di un tasto di vetro a luce chiara, il tasto «cancella» di un campo `readOnly`, il chip nella barra di selezione di Pampa Mail sul dispositivo (M-152).
 
 ## Dove guardare
 

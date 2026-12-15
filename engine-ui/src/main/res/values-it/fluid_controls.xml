@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R39 · FY-79 · Stato TalkBack di un FluidButton con loading = true: non si attiva, ma non è «disattivato». -->
+  <string name="fluid_controls_in_progress">In corso</string>
+</resources>

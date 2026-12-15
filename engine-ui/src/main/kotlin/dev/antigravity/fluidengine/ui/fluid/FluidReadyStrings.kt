@@ -6,7 +6,8 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * Le parole del testo che si muove (F8.1), che [FluidLabels] porta in `FluidLabels.liveText`. Di serie (F8.53) seguono la
- * lingua del telefono come il resto di [FluidLabels]: italiano se è italiano, altrimenti inglese; `FluidLiveTextStrings()`
+ * **lingua dell'app** (R39 · FY-80: quella delle risorse, non quella del sistema) come il resto di [FluidLabels]: italiano se
+ * è italiano, altrimenti inglese; `FluidLiveTextStrings()`
  * resta l'italiano, [english] l'inglese. Le frasi con un segnaposto (`%1$s`) restano stringhe, così un'app le traduce come
  * le sue risorse.
  */
@@ -36,7 +37,7 @@ data class FluidLiveTextStrings(
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidLiveTextStrings() }, { english() })
 
-    /** F8.53 · Le parole di una lingua: `FluidLiveTextStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    /** F8.53 · Le parole di una lingua: `FluidLiveTextStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua dell'app. */
     @JvmStatic
     fun of(language: FluidLanguage): FluidLiveTextStrings = ByLanguage.of(language)
 
@@ -58,7 +59,8 @@ data class FluidLiveTextStrings(
 
 /**
  * Le parole degli stati pronti di una pagina (F8.1, `stati-pronti`): `FluidLabels.contentStates`. Di serie (F8.53) seguono
- * la lingua del telefono: italiano se è italiano, altrimenti inglese; `FluidContentStateStrings()` resta l'italiano,
+ * la **lingua dell'app** (R39 · FY-80: quella delle risorse del `Context`, non quella del sistema): italiano se è italiano,
+ * altrimenti inglese; `FluidContentStateStrings()` resta l'italiano,
  * [english] l'inglese. I titoli e le frasi sono quelli di `ContentUnavailableView` di Apple, detti come li direbbe una
  * persona.
  */
@@ -102,7 +104,7 @@ data class FluidContentStateStrings(
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidContentStateStrings() }, { english() })
 
-    /** F8.53 · Le parole di una lingua: `FluidContentStateStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    /** F8.53 · Le parole di una lingua: `FluidContentStateStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua dell'app. */
     @JvmStatic
     fun of(language: FluidLanguage): FluidContentStateStrings = ByLanguage.of(language)
 

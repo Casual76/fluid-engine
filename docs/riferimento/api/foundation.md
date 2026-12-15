@@ -219,7 +219,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-foundation/foundation/FluidLanguage.kt`
 
-- `enum class FluidLanguage(val tag: String)` — F8.53 · La lingua delle parole che l'engine dice da sé: **l'italiano su un telefono (o un'app) in italiano, l'inglese in tutti gli altri casi**. È la regola delle app Pampa (scelta di Alessio del 1/12/2026): la lingua di ripiego è sempre l'inglese.
+- `enum class FluidLanguage(val tag: String)` — F8.53 · La lingua delle parole che l'engine dice da sé: **l'italiano in un'app in italiano, l'inglese in tutti gli altri casi** (R39 · FY-80: conta la lingua **dell'app**, quella delle risorse, anche se il sistema ne ha un'altra: app italiana su un telefono in inglese → italiano; app inglese su un telefono italiano → inglese).
   - `val locale: Locale get()` — La Locale della lingua, senza paese: per i plurali e per scegliere le parole.
   - `fun <T> pick(italian: T, english: T): T` — Uno dei due valori, secondo la lingua.
   - `fun formatLocale(phone: Locale?): Locale` — La Locale per scrivere date e numeri dentro una frase in questa lingua: quella del telefono ([phone]) se è della stessa lingua (it-CH, en-GB restano tali), altrimenti la lingua da sola. Su un telefono francese l'inglese scrive «Nov 24», non «24 nov.»: le parole e i nomi dei mesi non si mescolano.

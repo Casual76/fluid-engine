@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Bundle
 import android.view.View
 import android.view.Window
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -58,10 +59,38 @@ internal fun ObserveGlassWindow(activityToo: Boolean = false) {
 
 /** Segnale diretto dello scroll Compose, inclusa l'inerzia. Un solo handle per gesto, condiviso fra host annidati. */
 @Composable
-internal fun ObserveGlassScroll(list: LazyListState) {
-  if (LocalInspectionMode.current || !list.isScrollInProgress) return
+internal fun ObserveGlassScroll(list: LazyListState) = FluidObserveGlassScroll(list)
+
+/**
+ * R39 · MG-21 · Dice al vetro che [state] sta scorrendo, **senza far ricomporre il contenuto**: il vetro (la finestra) passa
+ * in moto per tutto il gesto e per l'inerzia che segue (la politica vota i fotogrammi, il vetro rimanda alla posa i suoi
+ * cambi), e torna a riposo quando lo scorrimento finisce. Più liste che scorrono insieme (host annidati, una lista e una
+ * griglia) contano come un solo gesto: la finestra torna a riposo quando l'ultima si ferma.
+ *
+ * **Perché una funzione a parte.** Chi legge `state.isScrollInProgress` dentro il proprio composable lo ricompone a ogni
+ * inizio e fine di scorrimento, e con lui tutto ciò che contiene. Questa funzione non restituisce niente, quindi ha un
+ * ambito di ricomposizione suo, e lo stato si legge **là dentro**: la lista, le celle e tutto il resto restano fermi. È ciò che
+ * la `FluidScreen` fa per le sue liste (`ObserveGlassScroll`); serve a chi scrive una lista, una griglia, un pager o un
+ * `Modifier.verticalScroll` suo, su vetro, e vuole lo stesso trattamento.
+ *
+ * ```kotlin
+ * val grid = rememberLazyGridState()
+ * FluidObserveGlassScroll(grid)          // una riga, accanto alla griglia: niente altro da fare
+ * LazyVerticalGrid(GridCells.Fixed(4), state = grid) { items(12_000) { Cella(it) } }
+ * ```
+ *
+ * Va chiamata **una volta per contenitore** e può stare dove si vuole nella stessa composizione (non deve avvolgere la lista).
+ * In anteprima (`LocalInspectionMode`) non fa niente. Dentro una `Dialog` Compose conta la finestra della Dialog, non quella
+ * dell'Activity sotto: la risolve dalla vista della composizione.
+ *
+ * @param state lo stato di scorrimento: `LazyListState`, `LazyGridState`, `ScrollState`, `PagerState`, qualunque
+ *   [ScrollableState].
+ */
+@Composable
+fun FluidObserveGlassScroll(state: ScrollableState) {
+  if (LocalInspectionMode.current || !state.isScrollInProgress) return
   val view = LocalView.current
-  DisposableEffect(view, list) {
+  DisposableEffect(view, state) {
     val lease = glassWindowFor(view, true)?.let { FluidGlassResources.get(view.context).scrollStarted(it) }
     onDispose { lease?.close() }
   }

@@ -35,6 +35,7 @@ il selettore da cui di solito arriva la foto: [`media.md`](media.md).
 | la forma di un widget (2:1) | `FluidCropAspect.custom(2, 1)` fra gli `aspects` |
 | «Modifica» nel visore dei file | `val edit = rememberFluidImageEditTool()` e `tools = { fluidImageEditTool(edit, source = { i -> … }) { i, ricetta -> … } }` |
 | «Modifica» nel visore che riapre una modifica (R37) | `fluidImageEditTool(edit, source = { i -> … }, resume = { i -> ricetta della foto i, o null }) { i, ricetta -> … }`: `resume` è per pagina, come `initial`, e vale come quello dell'editor |
+| esportare una foto **senza nessun metadato** (nessun EXIF, nessun GPS, nessuna data o fotocamera: un'immagine da pubblicare) (R39 · MG-22) | `FluidImageExport.export(context, source, edit, file, copyMetadata = false)` (anche la variante con `Uri`): il file esce senza il blocco EXIF, col verso già applicato ai pixel; `copyMetadata = true` di serie è com'era |
 | passare la foto modificata al disegno (`engine-ink`) | `onMarkup = { scope.launch { state.export(png, FluidImageExport.Format.Png); annota(Uri.fromFile(png)) } }`: un file PNG nella cache dell'app |
 | selezionare una zona col pennello o toccando un oggetto (R38 · P-34) | scheda `FluidEditorMode.Select` nell'editor; senza `engine-editor-select` funziona col solo pennello; con `subjectSelector = FluidMagicTouchSelector(…)` aggiunge «Tocca un oggetto» ([`editor-select.md`](editor-select.md)); `state.exportMask(file)` o `FluidImageExport.exportMask(…)` esporta la maschera PNG a 8 bit in scala di grigi nelle coordinate e nell'orientamento della foto mostrata |
 | salvare senza l'editor (una ricetta salvata, un lotto in Universal Converter) | `FluidImageExport.export(context, FluidEditorSource.uri(uri), ricetta, file)` |
@@ -161,6 +162,11 @@ negativa è rifiutata dal costruttore di `FluidCropGeometry` (`IllegalArgumentEx
   obiettivo, esposizione) e la posizione (di serie sì, come Foto di iOS; `keepLocation = false` la toglie, R3); il
   verso dell'EXIF si scrive normale (la rotazione è nei pixel). **Non resta l'HDR** delle foto Ultra HDR: il file esce
   SDR.
+- **Nessun metadato (R39 · MG-22).** `copyMetadata: Boolean = true` è in coda alle due `FluidImageExport.export(…)` (file e `Uri`;
+  le firme di prima restano, nascoste, e chiamano la nuova): con `false` non si copia **niente** del file di partenza (né EXIF, né
+  GPS, né data o fotocamera, né il verso: la rotazione è già nei pixel) e `keepLocation` non conta più; il profilo colore resta. Con
+  `true` (di serie) e `keepLocation` valgono le regole di prima. `FluidImageEditorState.export(…)` non ha ancora il parametro: chi lo
+  vuole dallo stato chiama `FluidImageExport.export` come nella ricetta «senza l'editor».
 
 ## Lo strumento del visore: `fluidImageEditTool`
 

@@ -758,6 +758,24 @@ italiano); dalla F8.53 lo sono anche le parole scritte in Kotlin, le liste `*Lab
   (`FluidPdfStrings.current = …`) restano le sue. I costruttori non cambiano: `X()` è l'italiano, `X.english()` l'inglese,
   `X.of(lingua)` quelle di una lingua. `LocalFluidLanguage` guida le liste Kotlin e i formati. Per fissare anche tutte
   le parole di `LocalFluidLabels` a una lingua puoi passare `FluidLabels.of(lingua)`.
+- **Lingua dell'app, non del sistema (R39 · FY-80, decisione D-2 = A: solo italiano e inglese).** Un componente dice le sue
+  parole di serie nella lingua **dell'app** (le risorse del `Context`, `fluidLanguage()`), mai in quella di `Locale.getDefault()`
+  o del sistema: un'app in italiano su un telefono in inglese parla italiano, un'app in inglese su un telefono in italiano
+  parla inglese (provato in Robolectric, `R39FY80AppLanguageWordsTest`, su `FluidDisclosureGroup`, `FluidActionButton`,
+  `FluidContentStateStrings` e `FluidLabels`). `FluidLanguage.current` (la lingua del processo) e' solo per le parole senza
+  `Context` e senza composizione; dove c'e' un `Context` o una composizione non si usa. La `FluidLanguage` resta di **due**
+  valori: nessuna lingua nuova nell'enum (francese, spagnolo… sono una decisione a parte).
+- **Un'app con piu' lingue sue** (una lingua scelta *dentro* l'app, o altre oltre a italiano e inglese) ha oggi tre strade, dalla
+  piu' larga alla piu' stretta, e i componenti le seguono senza altro:
+  1. **La lingua**, alla radice: `CompositionLocalProvider(LocalFluidLanguage provides FluidLanguage.English) { App() }`. Muove
+     tutte le liste in Kotlin (`FluidActionLabels`, `FluidDisclosureLabels`, `FluidContentStateStrings` di `contentStates`…) e i formati.
+  2. **Le parole di una lista**, alla radice o su un ramo: `CompositionLocalProvider(LocalFluidActionLabels provides
+     FluidActionLabels(send = FluidActionWords("Envoyer", "Envoi…", "Envoye", "Envoi impossible", "Envoi annule"), stop = "Arreter"))`,
+     oppure `LocalFluidLabels provides FluidLabels.of(lingua).copy(…)` per le parole dell'engine. Ogni lista ha `X()` (italiano),
+     `X.english()` e `X.of(lingua)`: si parte da quella piu' vicina e si cambiano i campi con `copy`.
+  3. **Il parametro del componente**: `FluidDisclosureGroup(labels = …)`, `FluidFastScroller(contentDescription = …)`, ecc.
+  Le parole date dall'app vincono sempre sulla lingua. Resta fuori il caso **«lingua che l'engine non conosce»** (le risorse
+  `values-fr` dell'engine non ci sono: le parole di serie di `FluidLabels` restano inglesi): l'app le dà lei con la strada 2.
 - **Una lista nuova** ha il suo `english()` completo (ogni campo, anche le lambda e le liste annidate), il suo `of(lingua)` e
   la voce in `F8p53WordsEnglishTest` (galleria); i suoi valori di serie seguono la lingua come sopra. Mai
   `if (locale.language == "it") italiano else inglese` dentro un componente: le parole vengono dalla lista.

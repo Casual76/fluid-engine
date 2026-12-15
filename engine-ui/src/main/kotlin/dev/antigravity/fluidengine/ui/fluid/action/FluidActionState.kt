@@ -221,6 +221,14 @@ internal object FluidActionProfile {
   const val DigitsFill: Float = 0.74f
 
   /**
+   * R39 · FY-68 · Il segno di stop dentro l'anello, quando il lavoro si puo' interrompere: un quadratino a spigoli
+   * arrotondati, il lato 0,42 della taglia dell'icona (≈12 dp su 28, dentro l'anello da 36), l'angolo 0,24 del lato. Il
+   * segno che i lettori e i download di tutti i sistemi usano per «ferma»; a occhio, da guardare sul telefono.
+   */
+  const val StopScale: Float = 0.42f
+  const val StopCorner: Float = 0.24f
+
+  /**
    * TalkBack dice l'avanzamento a passi del 25%: con un'area viva, a ogni punto sarebbe un fiume di annunci. A occhio,
    * da provare con TalkBack in F6B.14.
    */
@@ -248,9 +256,15 @@ data class FluidActionWords @JvmOverloads constructor(
 )
 
 /**
- * Le parole dei preset. Di serie (F8.53) seguono la lingua del telefono come [dev.antigravity.fluidengine.ui.fluid.FluidLabels]:
- * italiano se è italiano, altrimenti inglese; `FluidActionLabels()` resta l'italiano, [english] l'inglese. Un'app tradotta
- * in un'altra lingua le passa una volta alla radice con [LocalFluidActionLabels]. Un preset su misura porta le sue.
+ * Le parole dei preset. Di serie (F8.53) seguono la **lingua dell'app** (quella delle risorse del `Context`, non quella del
+ * sistema: R39 · FY-80) come [dev.antigravity.fluidengine.ui.fluid.FluidLabels]: italiano se è italiano, altrimenti inglese;
+ * `FluidActionLabels()` resta l'italiano, [english] l'inglese. Un'app con altre lingue, o con una lingua scelta dentro
+ * l'app, le passa una volta alla radice con [LocalFluidActionLabels] (o dà solo la lingua con
+ * `LocalFluidLanguage provides …`). Un preset su misura porta le sue.
+ *
+ * R39 · FY-68: [stop] e' la parola dell'azione «interrompi» che TalkBack legge sul tasto che si puo' fermare
+ * (`FluidActionButton(onCancel = …)`); e' l'ultimo campo, quindi i `componentN`, il costruttore e `copy` di prima restano
+ * dove erano.
  */
 @Immutable
 data class FluidActionLabels(
@@ -275,11 +289,40 @@ data class FluidActionLabels(
   ),
   /** Come si dice l'avanzamento: «42%». */
   val percent: (Int) -> String = { "$it%" },
+  /** R39 · FY-68 · L'azione di TalkBack sul tasto che si puo' interrompere in `Working` («Interrompi», in inglese «Stop»). */
+  val stop: String = "Interrompi",
 ) {
+  // R39 · FY-68: `stop` e' l'ultimo campo. Il costruttore a otto campi e `copy` della R38 restano sul JVM per i binari gia'
+  // compilati (anche il costruttore «con i valori di serie» che il compilatore genera per chi ne dava solo alcuni); nascosti al
+  // sorgente con `DeprecationLevel.HIDDEN`, che vede solo quelli con `stop`.
+  @Deprecated("La firma della R38, per i binari gia' compilati: usa il costruttore con stop", level = DeprecationLevel.HIDDEN)
+  constructor(
+    send: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).send,
+    save: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).save,
+    copy: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).copy,
+    download: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).download,
+    upload: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).upload,
+    favorite: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).favorite,
+    unfavorite: FluidActionWords = ByLanguage.of(FluidLanguage.Italian).unfavorite,
+    percent: (Int) -> String = ByLanguage.of(FluidLanguage.Italian).percent,
+  ) : this(send, save, copy, download, upload, favorite, unfavorite, percent, ByLanguage.of(FluidLanguage.Italian).stop)
+
+  @Deprecated("La firma della R38, per i binari gia' compilati: usa copy con stop", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    send: FluidActionWords = this.send,
+    save: FluidActionWords = this.save,
+    copy: FluidActionWords = this.copy,
+    download: FluidActionWords = this.download,
+    upload: FluidActionWords = this.upload,
+    favorite: FluidActionWords = this.favorite,
+    unfavorite: FluidActionWords = this.unfavorite,
+    percent: (Int) -> String = this.percent,
+  ): FluidActionLabels = FluidActionLabels(send, save, copy, download, upload, favorite, unfavorite, percent, stop)
+
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidActionLabels() }, { english() })
 
-    /** F8.53 · Le parole di una lingua: `FluidActionLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    /** F8.53 · Le parole di una lingua: `FluidActionLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua dell'app. */
     @JvmStatic
     fun of(language: FluidLanguage): FluidActionLabels = ByLanguage.of(language)
 
@@ -298,11 +341,12 @@ data class FluidActionLabels(
         "Removing canceled", "Paused",
       ),
       percent = { "$it%" },
+      stop = "Stop",
     )
   }
 }
 
-/** Le parole dei preset per l'albero: di serie (F8.53) quelle della lingua del telefono ([LocalFluidLanguage]). */
+/** Le parole dei preset per l'albero: di serie (F8.53) quelle della lingua dell'app ([LocalFluidLanguage]). */
 val LocalFluidActionLabels: ProvidableCompositionLocal<FluidActionLabels> = compositionLocalWithComputedDefaultOf {
   FluidActionLabels.of(LocalFluidLanguage.currentValue)
 }
@@ -478,6 +522,8 @@ internal data class FluidActionFace(
   val ink: FluidActionInk = FluidActionInk.Content,
   val iconScale: Float = 1f,
   val paused: Boolean = false,
+  /** R39 · FY-68 · Il segno di stop al posto dell'icona e delle cifre, dentro l'anello: il lavoro si puo' interrompere. */
+  val stop: Boolean = false,
 )
 
 /** La fase di [state] per [preset]: l'ottimistico al lavoro dice già la riuscita. Pura. */
@@ -514,6 +560,18 @@ internal fun fluidActionFace(preset: FluidActionPreset, state: FluidActionState)
     }
   }
 }
+
+/**
+ * R39 · FY-68 · Se il lavoro di [state] si puo' interrompere dal tasto: solo mentre **si vede** (l'anello c'e': non sotto
+ * soglia, non in un preset che non lo mostra come Copia, non nell'ottimistico come Preferito, che gia' dice la riuscita), e
+ * anche da fermo («in pausa»). Con il lavoro non ancora visibile il tasto resta spento: un doppio tocco su «Invia» non deve
+ * annullare l'invio appena partito. Pura.
+ */
+internal fun fluidActionCancellable(preset: FluidActionPreset, state: FluidActionState): Boolean =
+  state is FluidActionState.Working && !state.pending && fluidActionFace(preset, state).ring != FluidActionRing.None
+
+/** R39 · FY-68 · La faccia col segno di stop: niente icona, niente cifre; l'anello (e la sua pausa) restano. Pura. */
+internal fun FluidActionFace.asStop(): FluidActionFace = copy(icon = null, digits = false, stop = true)
 
 /**
  * Cosa dice TalkBack in [state]: il nome dell'azione a riposo, poi «Invio in corso…», «Inviato», «Invio non riuscito».

@@ -416,3 +416,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun current(): FluidGlassResources` — Registro inizializzato da Startup o da get(context), anche per gli adattatori che ricevono solo un File.
     - `fun get(context: Context): FluidGlassResources` — Inizializzazione sincrona, idempotente anche nei processi secondari senza AndroidX Startup.
+
+## `engine-ui/ui/glass/quality/android/GlassInstallation.kt`
+
+- `@Composable fun FluidObserveGlassScroll(state: ScrollableState)` — R39 · MG-21 · Dice al vetro che [state] sta scorrendo, **senza far ricomporre il contenuto**: il vetro (la finestra) passa in moto per tutto il gesto e per l'inerzia che segue (la politica vota i fotogrammi, il vetro rimanda alla posa i suoi cambi), e torna a riposo quando lo scorrimento finisce.

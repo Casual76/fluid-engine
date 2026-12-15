@@ -5,8 +5,9 @@ import android.os.LocaleList
 import java.util.Locale
 
 /**
- * F8.53 · La lingua delle parole che l'engine dice da sé: **l'italiano su un telefono (o un'app) in italiano, l'inglese in
- * tutti gli altri casi**. È la regola delle app Pampa (scelta di Alessio del 1/12/2026): la lingua di ripiego è sempre
+ * F8.53 · La lingua delle parole che l'engine dice da sé: **l'italiano in un'app in italiano, l'inglese in tutti gli altri
+ * casi** (R39 · FY-80: conta la lingua **dell'app**, quella delle risorse, anche se il sistema ne ha un'altra: app italiana su un
+ * telefono in inglese → italiano; app inglese su un telefono italiano → inglese). È la regola delle app Pampa (scelta di Alessio del 1/12/2026): la lingua di ripiego è sempre
  * l'inglese.
  *
  * Di serie le liste di parole (`FluidLabels` e le altre `*Labels` e `*Strings`) seguono questa lingua: un'app che non passa
@@ -63,6 +64,10 @@ enum class FluidLanguage(
      * La lingua del processo, per le parole che non hanno né un `Context` né una composizione (le liste globali come
      * `FluidPdfStrings.current`, i messaggi d'errore, i valori di serie delle funzioni senza `Context`). È quella di
      * `Locale.getDefault()`, che Android tiene uguale alla lingua scelta per le risorse dell'app.
+     *
+     * R39 · FY-80 · **Dove c'è un `Context` o una composizione non va usata**: è la lingua del processo, che coincide con
+     * quella dell'app solo di norma (un `Context` con una configurazione sua, una `Locale.setDefault` dell'app e una prova
+     * possono discordare). Lì la lingua dell'app è [of] con il `Context`, o `fluidLanguage()` in una composizione.
      */
     @JvmStatic
     val current: FluidLanguage get() = of(Locale.getDefault())

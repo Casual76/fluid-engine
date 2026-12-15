@@ -120,6 +120,12 @@ object FluidImageExport {
    *
    * @param keepLocation se la posizione GPS dello scatto resta nella copia: di serie **sì**, come Foto di iOS (R3);
    *   `false` la toglie, campo GPS per campo GPS (un allegato che parte senza il foglio di condivisione).
+   * @param copyMetadata (R39 · MG-22) di serie **sì**: la copia tiene i metadati di scatto della foto di partenza (date,
+   *   fotocamera, obiettivo, esposizione e, se [keepLocation], la posizione), come sempre. Con **`false` non si copia
+   *   niente**: né EXIF né GPS né altri metadati, e [keepLocation] non conta più; il file esce come lo scrive il
+   *   codificatore, col verso già applicato ai pixel (la rotazione non e' un'etichetta). Il profilo colore resta, perché
+   *   serve a rendere i colori giusti, non descrive la persona né lo scatto. Per l'immagine che si pubblica, o che parte
+   *   verso chi non deve sapere dove e quando e' stata scattata.
    */
   suspend fun export(
     context: Context,
@@ -129,6 +135,7 @@ object FluidImageExport {
     format: Format = Format.jpeg(),
     maxPixels: Long = defaultMaxPixels(context),
     keepLocation: Boolean = KeepLocationByDefault,
+    copyMetadata: Boolean = true,
   ): Result = withContext(Dispatchers.Default) {
     val rendered = renderFull(context, source, edit, maxPixels)
     val temp = File(target.absoluteFile.parentFile, ".${target.name}.${System.nanoTime()}.tmp")
@@ -140,7 +147,9 @@ object FluidImageExport {
       }
       // R3: `compress` dice falso (non lancia) quando lo scrittore fallisce a meta': prima usciva un successo col file tronco.
       if (!written) throw IOException("La foto non si è scritta per intero (il disco è pieno?): ${target.name}")
-      source.uri?.let { copyMetadata(context, it, temp, keepLocation, rendered.width, rendered.height) }
+      if (copyMetadata) {
+        source.uri?.let { copyExif(context, it, temp, keepLocation, rendered.width, rendered.height) }
+      }
       replace(temp, target)
     } finally {
       temp.delete()
@@ -148,9 +157,23 @@ object FluidImageExport {
     Result(rendered.width, rendered.height, rendered.reduced, target.length(), format.mimeType)
   }
 
+  /** R39 · MG-22 · La firma di prima (R38), tenuta per la compatibilita' binaria: chiama la nuova con `copyMetadata = true`. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  suspend fun export(
+    context: Context,
+    source: FluidEditorSource,
+    edit: FluidImageEdit,
+    target: File,
+    format: Format = Format.jpeg(),
+    maxPixels: Long = defaultMaxPixels(context),
+    keepLocation: Boolean = KeepLocationByDefault,
+  ): Result = export(context, source, edit, target, format, maxPixels, keepLocation, copyMetadata = true)
+
   /**
    * Salva in un indirizzo dell'app ([target], aperto in scrittura: un file del MediaStore appena creato, un documento
    * scelto con «Salva come»). Passa da un file nella cache, per poter scrivere i metadati.
+   *
+   * @param copyMetadata come nell'overload con il file (R39 · MG-22): `false` non copia nessun metadato.
    */
   suspend fun export(
     context: Context,
@@ -160,10 +183,11 @@ object FluidImageExport {
     format: Format = Format.jpeg(),
     maxPixels: Long = defaultMaxPixels(context),
     keepLocation: Boolean = KeepLocationByDefault,
+    copyMetadata: Boolean = true,
   ): Result = withContext(Dispatchers.IO) {
     val temp = File.createTempFile("fluid-edit", ".tmp", context.cacheDir)
     try {
-      val result = export(context, source, edit, temp, format, maxPixels, keepLocation)
+      val result = export(context, source, edit, temp, format, maxPixels, keepLocation, copyMetadata)
       val out = context.contentResolver.openOutputStream(target, "wt") ?: throw IOException("Impossibile scrivere in $target")
       out.use { o -> temp.inputStream().use { it.copyTo(o) } }
       result
@@ -171,6 +195,18 @@ object FluidImageExport {
       temp.delete()
     }
   }
+
+  /** R39 · MG-22 · La firma di prima (R38), tenuta per la compatibilita' binaria: chiama la nuova con `copyMetadata = true`. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  suspend fun export(
+    context: Context,
+    source: FluidEditorSource,
+    edit: FluidImageEdit,
+    target: Uri,
+    format: Format = Format.jpeg(),
+    maxPixels: Long = defaultMaxPixels(context),
+    keepLocation: Boolean = KeepLocationByDefault,
+  ): Result = export(context, source, edit, target, format, maxPixels, keepLocation, copyMetadata = true)
 
   /**
    * La foto modificata in memoria, col lato lungo al piu' [maxSide]: per passarla a un'altra fase senza un file (il
@@ -392,7 +428,7 @@ object FluidImageExport {
   }
 
   /** I metadati di scatto che restano (mai il verso, mai le misure vecchie, la posizione solo se [keepLocation]). */
-  private fun copyMetadata(context: Context, uri: Uri, target: File, keepLocation: Boolean, w: Int, h: Int) {
+  private fun copyExif(context: Context, uri: Uri, target: File, keepLocation: Boolean, w: Int, h: Int) {
     runCatching {
       val from = EditorDecode.open(context, uri).use { ExifInterface(it) }
       val to = ExifInterface(target.absolutePath)

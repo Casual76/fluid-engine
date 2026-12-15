@@ -104,11 +104,38 @@ internal fun fluidSkeletonRowMinHeight(lines: Int): Dp = 56.dp + 16.dp * (lines.
  * — ne creano **uno** e lo danno a tutti, e una lista di dieci righe ne ha dieci invece di
  * cinquanta. Battono comunque insieme fra gruppi diversi, perche' il respiro parte dall'orologio
  * ([fluidPulsePhaseOffsetMillis]).
+ *
+ * `internal` (R39 · FY-78) solo perche' una prova lo legge e confronta il respiro che due blocchi ricevono: l'app usa
+ * [FluidSkeletonGroup].
  */
-private val LocalSkeletonPulse = compositionLocalOf<State<Float>?> { null }
+internal val LocalSkeletonPulse = compositionLocalOf<State<Float>?> { null }
 
+/**
+ * R39 · FY-78 · Il respiro condiviso per i [FluidSkeleton] **liberi**: tutto cio' che sta dentro respira insieme, con **un**
+ * respiro solo invece di uno per blocco.
+ *
+ * Le forme pronte ([FluidSkeletonText], [FluidSkeletonRow], [FluidSkeletonTile], [FluidSkeletonList]) lo fanno gia' da sole;
+ * chi disegna una forma sua con piu' blocchi (una scheda con un'immagine, un titolo e tre righe, una griglia di
+ * segnaposto) la avvolge qui:
+ *
+ * ```kotlin
+ * FluidSkeletonGroup {
+ *   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+ *     FluidSkeleton(Modifier.fillMaxWidth(), height = 120.dp)
+ *     FluidSkeleton(Modifier.fillMaxWidth(0.6f), height = FluidSkeletonDefaults.TitleHeight)
+ *     FluidSkeletonRow()                 // una forma pronta dentro: usa il respiro del gruppo, non ne fa un altro
+ *   }
+ * }
+ * ```
+ *
+ * - **Un respiro dentro un gruppo aperto non si crea.** Se un gruppo c'e' gia' (un altro `FluidSkeletonGroup` piu' fuori, o una
+ *   forma pronta che lo contiene), il respiro e' il suo: il gruppo interno passa il contenuto com'e'.
+ * - **Fra gruppi diversi** battono comunque insieme: il respiro parte dall'orologio ([fluidPulsePhaseOffsetMillis]).
+ * - **Animazioni ridotte**: nessun respiro, i blocchi stanno al velo fermo ([FluidSkeletonDefaults.RestAlpha]).
+ * - Non disegna niente di suo e non cambia la misura: e' solo il respiro. Muto per TalkBack come i blocchi.
+ */
 @Composable
-private fun SkeletonGroup(content: @Composable () -> Unit) {
+fun FluidSkeletonGroup(content: @Composable () -> Unit) {
   // Se un gruppo c'e' gia', e' suo il respiro: non se ne crea un secondo dentro.
   if (LocalSkeletonPulse.current != null) {
     content()
@@ -171,7 +198,7 @@ fun FluidSkeletonText(
   lastLineFraction: Float = 0.64f,
 ) {
   viewerEntranceLoading { lines > 0 }
-  SkeletonGroup {
+  FluidSkeletonGroup {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
       fluidSkeletonLineFractions(lines, lastLineFraction).forEach { fraction ->
         FluidSkeleton(modifier = Modifier.fillMaxWidth(fraction), height = lineHeight)
@@ -196,7 +223,7 @@ fun FluidSkeletonRow(
   trailing: Boolean = false,
   variant: Int = 0,
 ) {
-  SkeletonGroup {
+  FluidSkeletonGroup {
     Row(
       modifier = modifier
         .fillMaxWidth()
@@ -250,7 +277,7 @@ fun FluidSkeletonTile(
   caption: Boolean = true,
   shape: Shape = FluidSkeletonDefaults.TileShape,
 ) {
-  SkeletonGroup {
+  FluidSkeletonGroup {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
       SkeletonSurface(
         modifier = Modifier.fillMaxWidth().aspectRatio(aspectRatio.coerceAtLeast(0.1f)),
@@ -278,7 +305,7 @@ fun FluidSkeletonList(
   trailing: Boolean = false,
   label: String? = null,
 ) {
-  SkeletonGroup {
+  FluidSkeletonGroup {
     Column(
       modifier = modifier.then(
         if (label != null) Modifier.semantics { contentDescription = label } else Modifier,

@@ -1087,6 +1087,22 @@ FluidFastScroller(
 - Maniglia = **goccia** (`glassDrop`): piena a riposo, lente e +15% sotto il dito; senza `backdrop` o sotto API 31 e' una pastiglia dipinta. Bolla = pannello compatto
   (`panelOptics(compact = true, overSharpPage = true)`), solo durante la trascinata. Misure: 28×52 dp, 4 dp dal bordo, 10 dp alla bolla.
 - Sui bersagli Compose (`LazyListState` e `LazyGridState`) il salto durante il trascinamento avviene in modo **sincrono** nello stesso fotogramma (`requestScrollToItem`, R38 · MG-17) con un solo indice (`requestedIndex`, allineato anche in fondo) e deduplicazione per evitare lavoro ripetuto; per i bersagli personalizzati e TalkBack `setProgress` resta il canale **conflated**. La posizione verticale della bolla si legge solo nel piazzamento (zero rimisure di vetro/testo per pixel, posizionata esplicitamente sul lato corretto anche in RTL) e la molla di velocità gira solo quando il vetro della goccia è attivo.
+- **Una griglia tua da 10.000 celle e piu' (R39 · MG-20).** `ImmediateFluidFastScrollTarget` e' **pubblica** (stesso nome e stessi membri `scrollKey` e `requestScrollToIndex` di prima, nessun altro cambio): un bersaglio che l'app scrive per un suo contenitore salta nello stesso fotogramma del dito, come le liste e le griglie di Compose, invece di passare dal canale. Senza, il gesto su una libreria enorme resta indietro. I due bersagli di `rememberFluidFastScrollTarget` restano interni.
+
+  ```kotlin
+  class MiaGrigliaTarget(private val state: LazyGridState) : ImmediateFluidFastScrollTarget {
+    override val scrollKey: Any get() = state               // chi ascolta lo scorrimento rapido (la testata sticky) si riconosce da questa chiave
+    override val totalItems get() = state.layoutInfo.totalItemsCount
+    override val visibleItems get() = state.layoutInfo.visibleItemsInfo.size
+    override val firstIndex get() = state.firstVisibleItemIndex
+    override val fractionalFirstIndex get() = firstIndex + 0f   // o FluidFastScroll.fractionalFirstIndex(...) se le celle sono alte
+    override val isScrollInProgress get() = state.isScrollInProgress
+    override fun requestScrollToIndex(index: Int) = state.requestScrollToItem(index)   // sincrono: niente coroutine
+    override suspend fun scrollToIndex(index: Int) = state.scrollToItem(index)         // per TalkBack e `setProgress`
+  }
+  FluidFastScroller(target = remember(grid) { MiaGrigliaTarget(grid) }, label = { i -> mesi[i] })
+  ```
+- **Una lista o griglia che il vetro deve sentire senza ricomporre (R39 · MG-21).** `FluidObserveGlassScroll(state: ScrollableState)` fa sapere al vetro che quello scorre, inerzia compresa (la finestra e' in moto: la politica vota i fotogrammi e il vetro rimanda alla posa i suoi cambi, come durante ogni scorrimento), **senza** che il contenuto si ricomponga: lo stato di scorrimento si legge in un suo ambito (una funzione che non ritorna niente ha il suo, e si riavvia da sola), non nel tuo. Va chiamata una volta per lista/griglia/pager che l'app scrive per conto suo (dentro la `FluidScreen` la fa gia' la schermata). `ObserveGlassScroll(LazyListState)` resta com'era.
 - **Una vibrazione per momento**: `GestureStart` alla presa, un `Tick` per ogni **etichetta** attraversata (non per pixel ne' per elemento: tre righe con la stessa etichetta fanno un colpo),
   niente al rilascio. Animazioni ridotte: niente dissolvenza.
 - **TalkBack**: un cursore sempre presente (striscia di 48 dp, MG-04, senza tocchi propri) con l'etichetta come stato e `setProgress`.

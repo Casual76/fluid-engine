@@ -131,7 +131,7 @@ internal object FluidDisclosureMotion {
 
 /**
  * Le parole di [FluidDisclosureGroup] per TalkBack: lo stato della riga e le due azioni. **F8.53 · Di serie seguono la
- * lingua del telefono**: italiano se e' italiano, altrimenti inglese. `FluidDisclosureLabels()` resta l'italiano,
+ * lingua dell'app** (R39 · FY-80: quella delle risorse del `Context`, non quella del sistema): italiano se e' italiano, altrimenti inglese. `FluidDisclosureLabels()` resta l'italiano,
  * [english] l'inglese, [of] quelle di una lingua.
  */
 @Immutable
@@ -144,7 +144,7 @@ data class FluidDisclosureLabels(
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidDisclosureLabels() }, { english() })
 
-    /** F8.53 · Le parole di una lingua: `FluidDisclosureLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    /** F8.53 · Le parole di una lingua: `FluidDisclosureLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua dell'app. */
     @JvmStatic
     fun of(language: FluidLanguage): FluidDisclosureLabels = ByLanguage.of(language)
 
@@ -196,7 +196,7 @@ private object DisclosurePiece {
  * @param leading cio' che sta prima del titolo (una piastrella, un'icona), o null.
  * @param backdrop cio' che i due vetri rifrangono; null li fa superfici piene.
  * @param onExpandedChange chiamata dopo ogni cambio fatto dal dito o da TalkBack, col valore nuovo.
- * @param labels le parole per TalkBack; di serie (F8.53) quelle della lingua del telefono ([FluidDisclosureLabels.of]).
+ * @param labels le parole per TalkBack; di serie (F8.53) quelle della lingua dell'app ([FluidDisclosureLabels.of] su [fluidLanguage]); un'app con altre lingue passa le sue.
  * @param content il contenuto aperto, in una colonna larga quanto la sezione.
  */
 @Composable

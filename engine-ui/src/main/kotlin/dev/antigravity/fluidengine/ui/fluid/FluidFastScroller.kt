@@ -139,9 +139,41 @@ fun rememberFluidFastScrollTarget(state: LazyGridState): FluidFastScrollTarget =
 /**
  * R38 · MG-17 · Bersaglio che può saltare in modo sincrono nello stesso fotogramma (`requestScrollToItem`), evitando il
  * ritardo del canale asincrono durante il trascinamento veloce su liste molto grandi.
+ *
+ * R39 · MG-20 · **Pubblico**, per chi ha una griglia o un contenitore suo da 10.000 celle e più: un bersaglio che lo
+ * implementa è mosso dal dito **nello stesso fotogramma** ([requestScrollToIndex], senza coroutine né canale), come i due di
+ * Compose; uno che implementa solo [FluidFastScrollTarget] funziona lo stesso, ma salta dal canale e su una libreria enorme resta
+ * indietro al dito. I due bersagli di [rememberFluidFastScrollTarget] restano interni. Stesso nome e stessi membri di prima.
+ *
+ * ```kotlin
+ * class MiaGrigliaTarget(private val state: LazyGridState) : ImmediateFluidFastScrollTarget {
+ *   override val scrollKey: Any get() = state
+ *   override val totalItems get() = state.layoutInfo.totalItemsCount
+ *   override val visibleItems get() = state.layoutInfo.visibleItemsInfo.size
+ *   override val firstIndex get() = state.firstVisibleItemIndex
+ *   override val fractionalFirstIndex get() = state.firstVisibleItemIndex.toFloat()
+ *   override val isScrollInProgress get() = state.isScrollInProgress
+ *   override fun requestScrollToIndex(index: Int) = state.requestScrollToItem(index)
+ *   override suspend fun scrollToIndex(index: Int) = state.scrollToItem(index)
+ * }
+ * FluidFastScroller(target = remember(grid) { MiaGrigliaTarget(grid) }, label = { index -> mese(index) })
+ * ```
+ *
+ * Come per [FluidFastScrollTarget], tutto ciò che si legge dev'essere stato di snapshot.
  */
-internal interface ImmediateFluidFastScrollTarget : FluidFastScrollTarget {
+@Stable
+interface ImmediateFluidFastScrollTarget : FluidFastScrollTarget {
+  /**
+   * La chiave di chi si muove: di serie lo stato (`LazyGridState`), così chi ascolta lo scorrimento rapido (la testata di
+   * `FluidPreviewGrid`) sa che quella griglia è in mano alla maniglia e tiene la data nitida e senza dissolvenza incrociata.
+   * Due bersagli sullo stesso contenitore danno la stessa chiave.
+   */
   val scrollKey: Any
+
+  /**
+   * Porta [index] in cima **subito**, senza sospendere (`requestScrollToItem`): il fotogramma che segue il dito lo mostra già.
+   * Chiamato dal thread principale a ogni movimento del dito, quindi dev'essere leggero e tollerare lo stesso indice più volte.
+   */
   fun requestScrollToIndex(index: Int)
 }
 
@@ -358,7 +390,8 @@ object FluidFastScrollerDefaults {
  * [backdrop] va passato solo se si disegna dal `overlay` di `FluidScreen`: una maniglia dentro il corpo
  * registrato campionerebbe se stessa.
  *
- * @param target la lista ([rememberFluidFastScrollTarget]), o i due overload con lo stato.
+ * @param target la lista ([rememberFluidFastScrollTarget]), o i due overload con lo stato; per un contenitore tuo, un
+ *   [FluidFastScrollTarget] (o, se deve saltare nello stesso fotogramma del dito, un [ImmediateFluidFastScrollTarget]).
  * @param label l'etichetta di un elemento, dal suo indice: il mese, la lettera iniziale. Null o vuota: la
  *   bolla non c'e' (e non suona niente) per quel punto.
  * @param minItems sotto questa lunghezza non compare; [FluidFastScrollerDefaults.MinItems].

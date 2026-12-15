@@ -52,6 +52,7 @@ Le regole di fondo (vetro, movimento, aptica): [`../regole.md`](../regole.md) e 
 | mostrare un HTML ricevuto (mail, newsletter) senza che faccia niente | `FluidWebContent` — [`contenuto-web.md`](contenuto-web.md) |
 | ripartizione, confronto, andamento | `FluidDonutChart` (solo voci disgiunte) / `FluidBarChart` / `FluidLineChart` — [`grafici.md`](grafici.md) |
 | «sto caricando» di una lista o di una griglia | `FluidSkeletonList` / `FluidSkeletonTile` / `FluidSkeletonText` (stessa altezza della riga vera: niente salto) |
+| più `FluidSkeleton` liberi (una forma che le righe pronte non hanno) che devono respirare **insieme** (R39 · FY-78) | `FluidSkeletonGroup { FluidSkeleton(…); FluidSkeleton(…) }`: un respiro solo per tutti, anche con una riga pronta o un altro gruppo dentro (il più esterno vince); con le animazioni ridotte è il velo fermo |
 | «sto caricando» di una schermata di cui non so la forma | `FluidLoadingBlock` (un `FluidSpinner` in un blocco da almeno 180 dp) |
 | un'operazione senza durata nota | `FluidIndeterminateBar` o `FluidSpinner`; con una durata nota, `FluidProgressBar` |
 | una procedura a passi | `FluidStepProgress(step, steps)` — **non** una `FluidProgressBar` con un testo a mano |

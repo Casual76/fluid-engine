@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -285,6 +286,16 @@ internal fun FluidActionFaceDrawing(
         }
         FluidActionRing.None -> Unit
       }
+      if (face.stop) {
+        // R39 · FY-68 · Il segno di stop: un quadratino a spigoli arrotondati al centro dell'anello, nell'inchiostro della faccia.
+        val side = look.iconSize.toPx() * FluidActionProfile.StopScale
+        drawRoundRect(
+          color = color,
+          topLeft = Offset((size.width - side) / 2f, (size.height - side) / 2f),
+          size = Size(side, side),
+          cornerRadius = CornerRadius(side * FluidActionProfile.StopCorner),
+        )
+      }
       if (digits != null) {
         val text = digits.measurer.measure("${fluidActionPercent(progress.read())}%", digits.style)
         drawText(text, color, Offset((size.width - text.size.width) / 2f, (size.height - text.size.height) / 2f))
@@ -355,9 +366,16 @@ internal fun FluidActionGlyphContent(
   presentation: FluidActionPresentation,
   look: FluidActionLook,
   modifier: Modifier = Modifier,
+  /**
+   * R39 · FY-68 · Il lavoro si puo' interrompere da questo tasto: mentre si vede (anello) il segno di stop sta al posto
+   * dell'icona e delle cifre. Il cambio fra le facce e' lo scambio sfocato, non il glifo animato del preset (che non conosce lo stop).
+   */
+  stoppable: Boolean = false,
 ) {
-  val face = fluidActionFace(preset, state)
-  val glyph = fluidActionGlyph(preset.kind)
+  val base = fluidActionFace(preset, state)
+  val stopping = stoppable && fluidActionCancellable(preset, state)
+  val face = if (stopping) base.asStop() else base
+  val glyph = if (stopping) FluidActionSwapGlyph else fluidActionGlyph(preset.kind)
   val iconPx = with(LocalDensity.current) { look.iconSize.toPx() }
   glyph.Content(face, presentation.progress, look, modifier.graphicsLayer {
     translationX = if (look.reducedMotion) 0f else fluidActionShake(presentation.shake.value) * iconPx
@@ -396,12 +414,14 @@ internal fun fluidActionDescribe(
   labels: FluidActionLabels,
   name: String?,
   spokenProgress: String?,
+  /** R39 · FY-68 · Il lavoro si puo' interrompere: il tasto non e' spento mentre lavora (c'e' l'azione «Interrompi»). */
+  cancellable: Boolean = false,
 ) {
   with(receiver) {
     contentDescription = fluidActionSpoken(preset, state, labels, name)
     if (state != FluidActionState.Idle) liveRegion = LiveRegionMode.Polite
     if (spokenProgress != null) stateDescription = spokenProgress
-    if (!state.acceptsTap) disabled()
+    if (!state.acceptsTap && !cancellable) disabled()
   }
 }
 
@@ -422,7 +442,8 @@ internal fun fluidActionDescribe(
  *
  * - **Lo stato è dell'app** ([state]): il tasto non ha logica, e la rotazione non lo azzera.
  * - **Mentre lavora è spento**: non risponde al tocco (né al doppio tocco di TalkBack) e non cresce sotto il dito; non si
- *   vela, perché l'anello è il suo riscontro.
+ *   vela, perché l'anello è il suo riscontro. Con [onCancel] (R39 · FY-68) invece **si interrompe da qui**: il segno di stop
+ *   al posto dell'icona, il tocco chiama [onCancel], TalkBack ha l'azione «Interrompi».
  * - **La misura è fissa**: il vetro è quello del tasto ([size]) in ogni stato; anello e cifre ci stanno dentro.
  * - **L'esito negativo** fa tremare solo il contenuto, nella tinta d'errore; il vetro resta fermo.
  * - **TalkBack** dice «Invio in corso…», «Inviato», «Invio non riuscito» con un'area viva. Con il movimento ridotto
@@ -437,6 +458,13 @@ internal fun fluidActionDescribe(
  * @param style lo stile del vetro ([FluidGlassButtonStyle]); su [FluidGlassButtonStyle.Prominent] il fallimento resta
  *   nell'inchiostro della tinta, perché il rosso sull'accento non si legge.
  * @param size la taglia del vetro.
+ * @param undo per una finestra di Annulla nello stesso vetro. L'app gestisce azione e navigazione.
+ * @param onCancel (R39 · FY-68) di serie `null`: il tasto e' spento mentre lavora, come sempre. Con una funzione, **in
+ *   [FluidActionState.Working] col lavoro visibile** (l'anello c'e': non sotto soglia e non in un preset che il lavoro non lo
+ *   mostra, [FluidActionPreset.Copy]) il tasto resta toccabile, mostra il segno di stop sopra l'anello (che continua) al
+ *   posto dell'icona e delle cifre, e il tocco chiama [onCancel] **al posto di** [onClick]. TalkBack dice ancora «in corso»
+ *   e ha l'azione «Interrompi» ([FluidActionLabels.stop]); anche con il lavoro in pausa. Fare davvero fermare il lavoro e
+ *   portare lo stato a [FluidActionState.Cancelled] e' dell'app (con l'esecutore, `runner.cancel()`).
  */
 @Composable
 fun FluidActionButton(
@@ -449,27 +477,31 @@ fun FluidActionButton(
   style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
   size: FluidGlassSize = LocalFluidGlassSize.current,
   backdrop: GlassBackdropState = currentGlassBackdrop(),
-  /** Per una finestra di Annulla nello stesso vetro. L'app gestisce azione e navigazione. */
   undo: FluidUndoCountdown? = null,
+  onCancel: (() -> Unit)? = null,
 ) {
   val presentation = rememberFluidActionPresentation(preset, state, live = true)
   val labels = LocalFluidActionLabels.current
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val error = MaterialTheme.colorScheme.error
-  val busy = !state.acceptsTap
   val undoSlot = rememberFluidUndoSlot(undo)
   val pending = undoSlot?.active
+  // R39 · FY-68: con `onCancel` il lavoro che si vede si puo' interrompere dal tasto (di serie niente: `onCancel` e' null).
+  val cancellable = onCancel != null && enabled && pending == null && fluidActionCancellable(preset, state)
+  val busy = !state.acceptsTap && !cancellable
   val undoDescription = rememberFluidUndoDescription(pending)
   val spokenProgress = rememberFluidActionSpokenProgress(preset, state, presentation, labels)
-  // Un doppio tocco di TalkBack su un tasto che lavora non fa niente: il tasto è spento.
+  // Un doppio tocco di TalkBack su un tasto che lavora non fa niente: il tasto è spento (salvo `onCancel`: allora interrompe).
   val tap: () -> Unit = {
-    if (pending != null) pending.undo() else if (state.acceptsTap) onClick()
+    if (pending != null) pending.undo() else if (state.acceptsTap) onClick() else if (cancellable) onCancel?.invoke()
   }
   val semantics = Modifier.clearAndSetSemantics {
     role = Role.Button
-    if (enabled && (!busy || pending != null)) this.onClick(action = { tap(); true })
+    if (enabled && (!busy || pending != null)) {
+      this.onClick(label = if (cancellable) labels.stop else null, action = { tap(); true })
+    }
     if (undoDescription != null) fluidUndoDescription(undoDescription)
-    else fluidActionDescribe(this, preset, state, labels, label, spokenProgress)
+    else fluidActionDescribe(this, preset, state, labels, label, spokenProgress, cancellable)
     if (!enabled) disabled()
   }
   Box(modifier, propagateMinConstraints = true) {
@@ -499,7 +531,7 @@ fun FluidActionButton(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               val iconSize = if (label == null) LocalFluidIconSize.current else size.buttonLeading
               FluidActionGlyphContent(preset, state, presentation,
-                FluidActionLook(iconSize, ink, if (style.isProminent) ink else error, reduced))
+                FluidActionLook(iconSize, ink, if (style.isProminent) ink else error, reduced), stoppable = cancellable)
               if (label != null) Text(label, style = labelStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
@@ -517,7 +549,7 @@ fun FluidActionButton(
       ) {
         val ink = LocalContentColor.current
         FluidActionGlyphContent(preset, state, presentation,
-          FluidActionLook(LocalFluidIconSize.current, ink, if (style.isProminent) ink else error, reduced))
+          FluidActionLook(LocalFluidIconSize.current, ink, if (style.isProminent) ink else error, reduced), stoppable = cancellable)
       }
     } else {
       FluidGlassButton(
@@ -533,7 +565,7 @@ fun FluidActionButton(
         leading = {
           val ink = LocalContentColor.current
           FluidActionGlyphContent(preset, state, presentation,
-            FluidActionLook(LocalFluidIconSize.current, ink, if (style.isProminent) ink else error, reduced))
+            FluidActionLook(LocalFluidIconSize.current, ink, if (style.isProminent) ink else error, reduced), stoppable = cancellable)
         },
       )
     }
@@ -546,6 +578,27 @@ fun FluidActionButton(
       })
     }
   }
+}
+
+/**
+ * R39 · FY-68 · La firma della R38, tenuta per la compatibilita' binaria (un binario gia' compilato la cerca): chiama la
+ * nuova con `onCancel = null`, cioe' com'era.
+ */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidActionButton(
+  preset: FluidActionPreset,
+  state: FluidActionState,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  label: String? = null,
+  enabled: Boolean = true,
+  style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
+  size: FluidGlassSize = LocalFluidGlassSize.current,
+  backdrop: GlassBackdropState = currentGlassBackdrop(),
+  undo: FluidUndoCountdown? = null,
+) {
+  FluidActionButton(preset, state, onClick, modifier, label, enabled, style, size, backdrop, undo, onCancel = null)
 }
 
 /**

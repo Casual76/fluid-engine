@@ -185,7 +185,17 @@ download.run {
   percentInRing)`, con lo scambio sfocato di R7 al posto del glifo.
 - **La pausa** è dell'app: `FluidActionState.Working(progress, paused = true)` ferma la percentuale e tiene il tasto spento.
   Con l'esecutore, si mette sopra il suo stato (la scena della galleria lo fa così).
-- **Le parole** per TalkBack: `LocalFluidActionLabels` (`FluidActionLabels`, `FluidActionWords`), di serie in italiano.
+- **Interrompere il lavoro (R39 · FY-68).** `FluidActionButton(…, onCancel = { runner.cancel() })` (in coda, di serie `null`): in
+  `Working` col lavoro **visibile** (l'anello c'e': non sotto i 300 ms) il tasto resta toccabile, al posto di icona e percentuale
+  mostra il segno di stop (un quadratino di vetro arrotondato dentro l'anello, che continua a girare o a riempirsi) e il tocco
+  chiama `onCancel`. TalkBack dice ancora «in corso» e aggiunge l'azione **«Interrompi»** («Stop» in inglese: la parola e'
+  `FluidActionLabels.stop`, mai in `FluidLabels`). Senza `onCancel` e' com'era: spento mentre lavora. Restano spenti anche col
+  lavoro appena partito (un doppio tocco non annulla subito) e nei preset che non mostrano il lavoro (`Copy`, `Favorite`).
+  Sullo scaricamento e sul caricamento la percentuale a vista lascia il posto allo stop (TalkBack la dice sempre). Il tasto a goccia
+  (`FluidDropletActionButton`) non ha ancora `onCancel`.
+- **Le parole** per TalkBack: `LocalFluidActionLabels` (`FluidActionLabels`, `FluidActionWords`), di serie nella **lingua dell'app**
+  (italiano o inglese, vedi [regole](../regole.md)); un'app con altre lingue le da' lei: `CompositionLocalProvider(LocalFluidActionLabels
+  provides miePerLaLingua) { … }`, con `FluidActionLabels(send = FluidActionWords("Envoyer", …), stop = "Arrêter", …)`.
 
 **Le scelte di Alessio.**
 - I preset della prima versione: invia, salva, copia, scarica/carica, preferito (11 novembre).

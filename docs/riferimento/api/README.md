@@ -60,7 +60,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 8 | 83 |
 | [engine-files](files.md) | 6 | 166 |
-| [engine-audio](audio.md) | 4 | 43 |
+| [engine-audio](audio.md) | 5 | 49 |
 | [engine-playback](playback.md) | 3 | 44 |
 | [engine-transcript](transcript.md) | 2 | 28 |
 | [engine-search](search.md) | 8 | 159 |
@@ -73,7 +73,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai: provider e modelli](ai-provider.md) | 19 | 215 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 303 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
-| [engine-ai-bridge](ai-bridge.md) | 47 | 1066 |
+| [engine-ai-bridge](ai-bridge.md) | 47 | 1071 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |

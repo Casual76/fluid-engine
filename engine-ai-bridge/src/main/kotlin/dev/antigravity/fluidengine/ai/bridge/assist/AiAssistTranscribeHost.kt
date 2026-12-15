@@ -32,7 +32,8 @@ class AiAssistTranscriptionHost(
 
   internal override val feature = AiAssistFeatures.Transcribe
   private val need = setOf(feature.needs)
-  private lateinit var host: AiAssistHost
+  @Volatile private lateinit var host: AiAssistHost
+  private var dataReady: () -> Boolean = { true }
   private val registry get() = checkNotNull(host.results)
   private val settlements get() = registry.transcriptionSettlements
   private val listeners = mutableMapOf<Pair<String, String>, Progress>()
@@ -49,12 +50,26 @@ class AiAssistTranscriptionHost(
 
   private class Progress(val listener: AiAssistListener, var seq: Long = 0, var last: Long = -1000L)
 
+  /**
+   * Prima di passare la parte ad AiAssistHost, rinvia la lettura finché [ready] è falsa.
+   * Utile se un deposito in apertura mostrerebbe un elenco vuoto provvisorio.
+   * Di serie si tenta subito. Dopo il primo avvio riuscito la condizione non serve più.
+   */
+  fun deferUntil(ready: () -> Boolean): AiAssistTranscriptionHost = apply {
+    check(!::host.isInitialized)
+    dataReady = ready
+  }
+
+  /** Avvia o riprova dopo l'apertura dei dati. Anche richieste e worker lo fanno automaticamente. */
+  fun retryAttach(): Boolean = ::host.isInitialized && host.ensureAttached(this)
+
   override fun attach(host: AiAssistHost) {
     this.host = host
     require(host.results != null) { "assist_transcribe richiede il registro dei risultati" }
+    check(dataReady())
     synchronized(jobs) {
       // Il consenso e il termine originali precedono qualsiasi avanzamento, anche un ultimo gap.
-      sweep()
+      sweepJobs()
       val owners = buildMap {
         for (j in jobs.all().filterNot { it.released || revoked(it) }) {
           j.resultId?.let { put(it, j.key) }
@@ -295,7 +310,12 @@ class AiAssistTranscriptionHost(
   }
 
   private fun approval(j: AiAssistTranscribeJob, services: List<AiAssistTranscribeService>): AiAssistTranscribeJob? {
-    if (services.first().effectiveCost == "ask") return pause(j, "key_billing")
+    val first = services.first()
+    if (first.effectiveCost == "ask") {
+      // La pausa identifica la chiave di quel momento anche se cambia l'ordine dei servizi.
+      val quote = AiAssistSpendQuote(first.service, first.model, first.keyRevision, null, j.receipt.currency)
+      return pause(j.copy(control = j.control.copy(quote = quote)), "key_billing")
+    }
     val candidates = services.filter { service ->
       val billed = service.service.lowercase() in setOf("gemini", "groq") && service.effectiveCost == "paid"
       val unknown = service.price(1) == null
@@ -362,7 +382,8 @@ class AiAssistTranscriptionHost(
       if (answer == "pampai") events.confirmUri(j.packageName, j.jobId) else null,
       j.fallback, j.receipt, resultGone = j.released, decisionId = j.control.decisionId,
       estimatedMicros = j.control.quote?.estimatedMicros, install = install,
-      where = j.request?.where ?: AiAssistTranscribe.WhereCloud)
+      where = j.request?.where ?: AiAssistTranscribe.WhereCloud,
+      service = j.control.quote?.service.takeIf { j.reason == "key_billing" })
     val ref = result?.let {
       val now = clock()
       val ttl = minOf((it.expiresAtMillis - now).coerceAtLeast(0L), registry.limits.transcriptGrantMillis)
@@ -517,7 +538,8 @@ class AiAssistTranscriptionHost(
       changed || j.control.decisionId == null -> AiAssistDictation.newOpId()
       else -> j.control.decisionId
     }
-    val next = j.copy(control = j.control.copy(decisionId = id, quote = j.control.quote.takeIf { j.reason == "price_confirm" }))
+    val next = j.copy(control = j.control.copy(decisionId = id,
+      quote = j.control.quote.takeIf { j.reason == "price_confirm" || j.reason == "key_billing" }))
     val updated = if (attention) next.copy(pauseScreenMillis = events.screenMillis(), read = false, notified = notify) else next
     // Le letture del deposito e del consenso possono attendere. Solo dopo l'ultima lettura si può
     // decidere e calcolare una proroga. Per la scrittura vale ancora il termine della riga iniziale.
@@ -612,6 +634,7 @@ class AiAssistTranscriptionHost(
     confirmPrice(packageName, jobId, approved, null)
 
   fun confirmPrice(packageName: String, jobId: String, approved: Boolean, decisionId: String?) = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized
     val j = jobs.get(packageName, jobId)?.takeIf { it.reason == "price_confirm" } ?: return@synchronized
     if (stopIfDue(j) || decisionId == null || decisionId != j.control.decisionId) return@synchronized
     if (approved) {
@@ -627,12 +650,14 @@ class AiAssistTranscriptionHost(
 
   /** Dopo la scelta in Chiavi. Prima di spendere si rilegge comunque la chiave corrente. */
   fun billingChanged(packageName: String, jobId: String) = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized
     jobs.get(packageName, jobId)?.takeIf { it.reason == "key_billing" && !stopIfDue(it) }?.let { wake(it) }
     Unit
   }
 
   /** Solo PampAI, dopo il sì nel foglio. La ripetizione del lavoro originale non cambia mai il tetto. */
   fun raiseJobCap(packageName: String, jobId: String, maxMicros: Long, currency: String): Boolean = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized false
     val j = jobs.get(packageName, jobId)?.takeIf { it.reason == "budget" } ?: return@synchronized false
     val r = j.request ?: return@synchronized false
     val old = r.budget.maxMicros ?: return@synchronized false
@@ -645,6 +670,7 @@ class AiAssistTranscriptionHost(
   fun choose(packageName: String, jobId: String, choice: String) = choose(packageName, jobId, choice, null)
 
   fun choose(packageName: String, jobId: String, choice: String, decisionId: String?) = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized
     val row = jobs.get(packageName, jobId) ?: return@synchronized
     if (row.finished || row.reason !in setOf("words_quota", "uncertain_spend", "waiting_foreground", AiAssistError.DeviceTimeLimit) || stopIfDue(row)) return@synchronized
     resume(row, buildJsonObject {
@@ -678,6 +704,7 @@ class AiAssistTranscriptionHost(
       AiAssistError.DeviceTimeLimit, "waiting_foreground", AiAssistError.ModelNotInstalled,
       AiAssistError.DeviceUnsupported,
     ))
+    if (!retryAttach()) return
     synchronized(jobs) {
       val j = jobs.get(packageName, jobId) ?: return@synchronized
       if (j.finished || revoked(j) || j.request?.where != AiAssistTranscribe.WhereDevice) return@synchronized
@@ -693,6 +720,7 @@ class AiAssistTranscriptionHost(
   /** R38 · P-39 / P-36b · La dettatura col nano ha la precedenza: mette in pausa `device_busy` i lavori locali. */
   internal fun onDictationStarted() = synchronized(jobs) {
     dictationActive = true
+    if (!retryAttach()) return@synchronized
     for (j in jobs.all()) {
       if (!j.finished && !revoked(j) && j.request?.where == AiAssistTranscribe.WhereDevice &&
         j.audioReleased && j.state in setOf("transcribing", "queued")) {
@@ -706,6 +734,7 @@ class AiAssistTranscriptionHost(
   /** R38 · P-39 / P-36b · Finita o annullata la dettatura col nano: riprendono i lavori fermi in `device_busy`. */
   internal fun onDictationFinished() = synchronized(jobs) {
     dictationActive = false
+    if (!retryAttach()) return@synchronized
     for (j in jobs.all()) {
       if (!j.finished && !revoked(j) && j.reason == AiAssistError.DeviceBusy) {
         wake(j)
@@ -751,12 +780,14 @@ class AiAssistTranscriptionHost(
           val services = try { options(j.packageName, request, capabilities(j.packageName)) }
             catch (_: AiAssistException) { emptyList() }
           val candidates = available(services)
-          val segment = segmentOption(j, candidates)
           val offer = Alternatives.decode(j.control.fallbackRoute)
+          val segment = segmentOption(j, candidates)
+            ?: candidates.firstOrNull { it.choiceKey == offer?.word }
+            ?: candidates.firstOrNull()
           // La risposta riguarda la precisione. Anche il servizio già scelto può aver perso le
           // parole. Se nel frattempo è cambiata l'alternativa, serve una decisione nuova.
           when {
-            offer == null || offer.segment != segment?.choiceKey -> offerWords(j, candidates, j.eligibleAt)
+            offer == null || (offer.segment ?: offer.word) != segment?.choiceKey -> offerWords(j, candidates, j.eligibleAt)
             segment != null -> wake(j.copy(request = request, preferred = segment.key,
               control = j.control.copy(waitRoute = null, fallbackRoute = segment.choiceKey,
                 checkAt = null, waitTiming = "segment")))
@@ -947,6 +978,7 @@ class AiAssistTranscriptionHost(
         settlements.remember(withdrawn(proof, "consent_revoked", clock()))
       }
     }
+    if (!retryAttach()) return@synchronized false
     var complete = true
     for (j in jobs.all()) {
       if (j.packageName == pkg && !j.released && revoked(j) && !removeRevokedRow(j)) complete = false
@@ -959,6 +991,7 @@ class AiAssistTranscriptionHost(
   }
 
   override fun inFlight(packageName: String) = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized 0
     jobs.all().count { it.packageName == packageName && !it.finished && !revoked(it) }
   }
 
@@ -989,6 +1022,7 @@ class AiAssistTranscriptionHost(
     withdrawCopies()
     if (ownerId != null) ownerWithdrawal = "by_app"
     running.values.toList().forEach { it.cancel() }
+    check(retryAttach()) // requestList resta pendente anche con il deposito in apertura
     completeRetirements()
   }
 
@@ -1048,7 +1082,11 @@ class AiAssistTranscriptionHost(
   }
 
   /** Chiamare anche alla pulizia periodica di PampAI e al raggiungimento dell'ora di schermo acceso. */
-  fun sweep() = synchronized(jobs) {
+  fun sweep() {
+    if (retryAttach()) synchronized(jobs) { sweepJobs() }
+  }
+
+  private fun sweepJobs() {
     reconcilePending()
     val now = clock()
     registry.transcriptionLedger.transfer(emptyMap(), now)
@@ -1089,6 +1127,7 @@ class AiAssistTranscriptionHost(
 
   /** Un giro di WorkManager, al massimo otto minuti. true se restano lavori per un altro giro. */
   suspend fun runWorker(): Boolean {
+    if (!retryAttach()) return true // il deposito non ha ancora confermato che la coda sia vuota
     val start = System.nanoTime()
     // Lascia fino a cinque minuti all'ultimo invio. Non ciclare su un errore prima della rete.
     while ((System.nanoTime() - start) / 1_000_000 < 180_000 && step()) {
@@ -1100,6 +1139,7 @@ class AiAssistTranscriptionHost(
 
   /** Al massimo un checkpoint di preparazione o una richiesta. Le due corsie hanno ciascuna un posto. */
   suspend fun step(): Boolean = supervisorScope {
+    if (!retryAttach()) return@supervisorScope false
     sweep()
     val child = async {
       if (preparing.tryLock()) {
@@ -1719,8 +1759,10 @@ class AiAssistTranscriptionHost(
       return j.copy(control = j.control.copy(quotas = limits))
     }
     val waitFor = if (r.onWordsQuota in setOf("ask", "wait")) route else null
+    // Un altro 429 non annulla la rinuncia ai tempi delle parole già accettata.
+    val timing = if (r.timestamps == "segment" && j.control.waitTiming == "segment") "segment" else a.service.timing
     return j.copy(control = j.control.copy(quotas = limits, waitRoute = waitFor,
-      waitTiming = a.service.timing, fallbackRoute = null))
+      waitTiming = timing, fallbackRoute = null))
   }
 
   // Il pezzo già consegnato conserva servizio e modello, senza la revisione della chiave.
@@ -1756,7 +1798,8 @@ class AiAssistTranscriptionHost(
   }
 
   private fun segmentOption(j: AiAssistTranscribeJob, choices: List<AiAssistTranscribeService>) =
-    choices.firstOrNull { it.key == j.preferred && it.timing != "word" } ?: choices.firstOrNull { it.timing != "word" }
+    choices.firstOrNull { it.key == j.preferred && it.timing != "word" }
+      ?: choices.firstOrNull { it.timing != "word" }
 
   private fun offerWords(
     j: AiAssistTranscribeJob, choices: List<AiAssistTranscribeService>, at: Long?, settlement: String? = null,
@@ -1787,8 +1830,11 @@ class AiAssistTranscriptionHost(
     val others = available(candidates).filter { it.route != route }
     if (r.timestamps == "word" && a.service.timing == "word" && r.onWordsQuota == "ask") {
       offerWords(row, others.sortedByDescending { it.model == "cohere/transcribe-2" }, real, "RESPONSE_RECEIVED")
-    } else if (r.onWordsQuota == "continue_without_words" && others.any { it.timing != "word" }) {
-      wake(row.copy(request = r.copy(timestamps = "segment"), preferred = others.first { it.timing != "word" }.key), "RESPONSE_RECEIVED")
+    } else if (r.onWordsQuota == "continue_without_words" && others.isNotEmpty()) {
+      val next = segmentOption(row, others) ?: others.first()
+      wake(row.copy(request = r.copy(timestamps = "segment"), preferred = next.key,
+        control = row.control.copy(waitTiming = "segment", waitRoute = null, checkAt = null,
+          fallbackRoute = next.choiceKey)), "RESPONSE_RECEIVED")
     } else waitForQuota(row, if (others.isEmpty()) candidates.ifEmpty { listOf(a.service) } else listOf(a.service), "RESPONSE_RECEIVED")
   }
 
@@ -1808,9 +1854,12 @@ class AiAssistTranscriptionHost(
       return
     }
     val from = a.part.startMillis
+    val withoutWords = a.request.timestamps == "segment" && j.control.waitTiming == "segment"
     val segments = piece.segments.map { s ->
       s.copy(startMillis = from + s.startMillis, endMillis = from + s.endMillis, chunk = a.index,
-        words = s.words.map { it.copy(startMillis = from + it.startMillis, endMillis = from + it.endMillis) })
+        words = if (withoutWords) emptyList() else s.words.map {
+          it.copy(startMillis = from + it.startMillis, endMillis = from + it.endMillis)
+        })
     }
     // Come Transcript.timing in P-37. Le parole parziali restano consultabili, senza
     // dichiarare una precisione superiore alla copertura effettiva del parlato.

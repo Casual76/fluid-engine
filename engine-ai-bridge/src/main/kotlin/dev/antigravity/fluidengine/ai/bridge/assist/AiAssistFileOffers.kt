@@ -29,8 +29,14 @@ class AiAssistAudioOffer internal constructor(
   override fun toString() = "AiAssistAudioOffer(bytes=$bytes)"
 }
 
-/** Primo e ultimo MiB (anche se si sovrappongono), poi la dimensione in otto byte big endian. */
-internal fun audioFingerprint(channel: FileChannel): String {
+/**
+ * Impronta P-31b/P-36 dell'originale. SHA-256 esadecimale minuscolo dei primi e degli ultimi
+ * 1.048.576 byte, in quest'ordine, seguiti dalla dimensione in otto byte big endian.
+ * Le finestre sovrapposte contano entrambe. Fino a un MiB si legge due volte tutto il file.
+ * [channel] deve permettere letture posizionali e resta aperto con la posizione invariata.
+ * Non sostituisce lo SHA-256 integrale di ciascun pezzo preparato.
+ */
+fun audioFingerprint(channel: FileChannel): String {
   val sha = MessageDigest.getInstance("SHA-256")
   val size = channel.size()
   val length = minOf(size, 1_048_576L).toInt()

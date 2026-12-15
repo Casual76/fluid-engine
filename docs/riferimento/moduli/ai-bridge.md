@@ -1017,6 +1017,49 @@ anche dopo il riavvio del telefono. Un altro audio per lo stesso lavoro dà `job
 dell'originale dà `audio_changed`. Con `check().transcription` si leggono disponibilità, motivo, servizi,
 tempi, formati e valuta. Qui è disponibile solo il cloud. I massimi sono 4 GiB e 24 ore.
 
+### R39 · Avvio, impronta e pause della trascrizione (P-97, P-98, P-100, P-101, P-102)
+
+**Avvio.** Di serie ogni parte si aggancia alla nascita di `AiAssistHost`. Il registro dei risultati
+P-31a resta obbligatorio per le parti che lo richiedono. Se il deposito non è disponibile,
+Aria continua a rispondere alle domande. Quando Room può restituire un elenco vuoto provvisorio,
+rinviare la lettura **prima** di costruire l'ospite. La condizione deve essere veloce e visibile
+anche dagli altri thread.
+
+```kotlin
+val trascrizione = AiAssistTranscriptionHost(jobs, cloud, temps, events)
+  .deferUntil { archivioPronto.get() }
+val host = AiAssistHost(executor, consents, texts = texts, results = results, parts = listOf(trascrizione))
+// Quando Room è pronto, su un thread di lavoro
+trascrizione.retryAttach()
+```
+
+Basta lo stesso ospite. Il controllo delle capacità, le richieste e il lavoratore riprovano anche da soli.
+Prima dell'aggancio il blocco `transcribe` dichiara `ready = false`, motivo `not_ready`, nessun servizio
+e valuta provvisoria `XXX`. Una richiesta autorizzata restituisce `refused`, `not_ready` e
+`retryAfterMillis = 1000`. Usare `AiAssistTranscriptionStatus.retryable`, `message()` e `actionLabel()`
+per offrire «Riprova» con lo stesso identificativo. Il campo generico `AiAssistError.retryable`
+mantiene il significato delle domande ad Aria. Un giro di `runWorker()` restituisce `true` se
+l'archivio è ancora indisponibile. Riprogrammarlo con attesa. All'avvio riuscito valgono le solite
+verifiche su scadenza, revoca e invii precedenti. Gli altri lavori riprendono dalla loro riga.
+
+**Impronta.** `audioFingerprint(channel)` legge un `FileChannel` posizionabile senza spostarlo o
+chiuderlo. Calcola SHA-256 in esadecimale minuscolo concatenando i primi e gli ultimi 1.048.576 byte
+e la dimensione totale in otto byte big endian. I byte comuni alle due finestre contano due volte.
+Per un file fino a un MiB si usa due volte l'intero contenuto. È l'impronta dell'originale.
+Ogni pezzo AAC ha invece il proprio SHA-256 integrale, calcolato anche dal
+[preparatore di engine-audio](audio.md#r39--pezzi-aac-per-la-trascrizione-p-99).
+
+**Fatturazione.** In `key_billing`, `AiAssistTranscriptionStatus.service` identifica il servizio
+della pausa anche dopo un riavvio. Il campo JSON è facoltativo. Con una vecchia pausa può mancare.
+In PampAI leggere dalla riga `control.quote` per distinguere modello e revisione numerica della
+chiave. Questi dettagli restano locali. Se manca la scelta originale, riesaminare i servizi prima di
+chiedere conferma. Una volta aggiornata la chiave, chiamare `billingChanged`. La spesa resta separata.
+
+**Prove delle app.** Con le `testFixtures` del ponte, nel pacchetto `ai.bridge.assist.testing`,
+`AiAssistTranscribeFixtures.request(request, audio)`, `capabilities(caps)` e `status(state)`
+costruiscono il JSON con le funzioni del protocollo. Per il riferimento al risultato usare
+`status(state, resultJson)`.
+
 ### Come PampAI ospita il lavoro
 
 Passa ad `AiAssistHost` i testi del 5, il registro P-31a e, in `parts`, `AiAssistTranscriptionHost` e/o
@@ -1035,7 +1078,9 @@ Passa ad `AiAssistHost` i testi del 5, il registro P-31a e, in `parts`, `AiAssis
   rinomina atomica, nome privato, SHA-256 e intervalli contigui. Il checkpoint contiene tutti i pezzi
   preparati finora. Ripartire dall'ultimo estremo, restituire un avanzamento entro due minuti.
   `AiAssistTranscribe.cuts` sceglie i silenzi entro 30 secondi dal taglio ogni dieci minuti.
-  Per il cloud usare AAC-LC mono 16 kHz a 48 kbps. Il ponte chiede un solo frazionamento per il 413
+  Per il cloud usare AAC-LC mono 16 kHz a 48 kbps. Dalla R39, `FluidTranscriptionAudio.prepareLong`
+  di `engine-audio` accetta anche il descrittore verificato e taglia ogni dieci minuti.
+  L'adattatore di PampAI gestisce i checkpoint e le riprese. Il ponte chiede un solo frazionamento per il 413
   o oltre il 90% del limite del servizio. Togliere solo le cartelle orfane all'avvio.
 - `AiAssistLongTranscriber` espone i servizi nell'ordine scelto, le chiavi tramite `AiKeyBilling` e le
   cifre del registro di PampAI. Invia un pezzo in cinque minuti al massimo, senza ripetizioni interne.
@@ -1358,8 +1403,13 @@ rimane separata.
 
 La risposta `continue_without_words` consente di usare i segmenti anche quando il modello
 compatibile è proprio quello già preferito. La scelta sostituisce il precedente vincolo di attesa.
-Il ponte controlla di nuovo revisione, prezzo, tetto e conferme. Se il ripiego cambia prima
-dell'invio, occorre una nuova scelta. La precisione nel risultato è quella effettiva.
+Dalla R39, se restano solo servizi con tempi per parola, si può usare l'alternativa con parole
+offerta nella pausa. Il ponte chiede i segmenti e scarta i tempi delle singole parole dai nuovi
+pezzi. Conserva testo, intervalli dei segmenti e pezzi precedenti. Anche la preferenza automatica
+`onWordsQuota = "continue_without_words"` ammette questa strada dopo un 429. Se nessun servizio
+è disponibile si aspetta la quota. Restano distinti `wait` e `other_service`, che mantengono
+la richiesta di tempi per parola. Il ponte controlla di nuovo revisione, prezzo, tetto e conferme.
+Se il ripiego scelto cambia prima dell'invio, occorre una nuova scelta.
 
 Con tempi per parola richiesti, se il modello con parole è in quota si applica `onWordsQuota` anche
 quando il limite viene da un altro lavoro. Prima di ridurre la precisione occorre il permesso di

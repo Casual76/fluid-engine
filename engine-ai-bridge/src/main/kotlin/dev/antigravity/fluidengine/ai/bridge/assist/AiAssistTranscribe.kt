@@ -57,6 +57,12 @@ data class AiAssistTranscribeUi(val choices: String = "pampai", val bell: Boolea
   val answerIn: String get() = if (bell && choices == "app") "app" else "pampai"
 }
 
+/**
+ * Con tempi per parola e quota esaurita [onWordsQuota] chiede di serie la scelta ("ask").
+ * "wait" aspetta il modello. "continue_without_words" accetta i segmenti anche da un
+ * servizio che produce parole, senza usare i tempi delle parole dopo il passaggio.
+ * Restano validi quota, consenso alla spesa e tetti.
+ */
 data class AiAssistTranscribeRequest(
   val jobId: String,
   val mime: String,
@@ -342,7 +348,44 @@ data class AiAssistTranscriptionStatus(
   val estimatedMicros: Long? = null,
   val install: String? = null,
   val where: String = AiAssistTranscribe.WhereCloud,
+  /** Servizio della pausa key_billing. Assente sui ponti precedenti. Nessuna credenziale sul filo. */
+  val service: String? = null,
 ) {
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    jobId: String, state: String, reason: String? = null, position: Int? = null, preparedMillis: Long = 0,
+    durationMillis: Long? = null, chunksDone: Int = 0, chunksTotal: Int = 0, coveredMillis: Long = 0,
+    audioReleased: Boolean = false, eligibleAt: Long? = null, expiresAt: Long = 0,
+    choices: List<String> = emptyList(), answerIn: String? = null, confirmUri: String? = null,
+    fallback: String? = null, receipt: AiAssistTranscriptionReceipt? = null, result: AiAssistResultRef? = null,
+    resultGone: Boolean = false, error: AiAssistError? = null, expectedCurrency: String? = null,
+    decisionId: String? = null, estimatedMicros: Long? = null, install: String? = null,
+    where: String = AiAssistTranscribe.WhereCloud,
+  ) : this(
+    jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
+    audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
+    error, expectedCurrency, decisionId, estimatedMicros, install, where, null,
+  )
+
+  @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    jobId: String = this.jobId, state: String = this.state, reason: String? = this.reason,
+    position: Int? = this.position, preparedMillis: Long = this.preparedMillis,
+    durationMillis: Long? = this.durationMillis, chunksDone: Int = this.chunksDone,
+    chunksTotal: Int = this.chunksTotal, coveredMillis: Long = this.coveredMillis,
+    audioReleased: Boolean = this.audioReleased, eligibleAt: Long? = this.eligibleAt,
+    expiresAt: Long = this.expiresAt, choices: List<String> = this.choices, answerIn: String? = this.answerIn,
+    confirmUri: String? = this.confirmUri, fallback: String? = this.fallback,
+    receipt: AiAssistTranscriptionReceipt? = this.receipt, result: AiAssistResultRef? = this.result,
+    resultGone: Boolean = this.resultGone, error: AiAssistError? = this.error,
+    expectedCurrency: String? = this.expectedCurrency, decisionId: String? = this.decisionId,
+    estimatedMicros: Long? = this.estimatedMicros, install: String? = this.install, where: String = this.where,
+  ) = AiAssistTranscriptionStatus(
+    jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
+    audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
+    error, expectedCurrency, decisionId, estimatedMicros, install, where, service,
+  )
+
   @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
   constructor(
     jobId: String, state: String, reason: String? = null, position: Int? = null, preparedMillis: Long = 0,
@@ -374,7 +417,7 @@ data class AiAssistTranscriptionStatus(
   ) = AiAssistTranscriptionStatus(
     jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
     audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
-    error, expectedCurrency, decisionId, estimatedMicros, install, where,
+    error, expectedCurrency, decisionId, estimatedMicros, install, where, service,
   )
 
   @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
@@ -406,13 +449,17 @@ data class AiAssistTranscriptionStatus(
   ) = AiAssistTranscriptionStatus(
     jobId, state, reason, position, preparedMillis, durationMillis, chunksDone, chunksTotal, coveredMillis,
     audioReleased, eligibleAt, expiresAt, choices, answerIn, confirmUri, fallback, receipt, result, resultGone,
-    error, expectedCurrency, decisionId, estimatedMicros, install, where,
+    error, expectedCurrency, decisionId, estimatedMicros, install, where, service,
   )
 
   val finished get() = state in AiAssistTranscribe.End || state == "refused"
   val needsChoice get() = state == "paused" && reason in AiAssistTranscribe.Choices
   private val code get() = reason ?: error?.code ?: state
+  private val starting get() = error?.code == AiAssistError.NotReady && error.retryAfterMillis != null
+  /** Per i rifiuti della trascrizione. Durante l'avvio riprovare con lo stesso jobId dopo retryAfterMillis. */
+  val retryable get() = starting || error?.retryable == true
   val action get() = when {
+    starting -> "retry_transcribe"
     answerIn == "pampai" -> AiAssistEntry.ActionOpen
     code in setOf("waiting_foreground", AiAssistError.DeviceTimeLimit) -> "resume"
     needsChoice -> "choose"
@@ -433,6 +480,7 @@ data class AiAssistTranscriptionStatus(
 
   /** Usare questo testo anche per i rifiuti. La dettatura ha un limite diverso. */
   fun message(language: String = dev.antigravity.fluidengine.foundation.FluidLanguage.current.tag): String = when {
+    starting -> AiAssistTexts.transcription("transcribe_starting", language)
     code == "price_confirm" && estimatedMicros != null -> AiAssistTexts.transcription("confirm_estimate", language)
     error != null -> error.forTranscription().message(language)
     else -> AiAssistTexts.transcription(code, language)

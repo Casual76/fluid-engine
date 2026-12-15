@@ -127,6 +127,7 @@ internal object AiAssistTranscribeWire {
     put("preparedMillis", s.preparedMillis); put("durationMillis", s.durationMillis)
     put("chunksDone", s.chunksDone); put("chunksTotal", s.chunksTotal); put("coveredMillis", s.coveredMillis)
     put("audioReleased", s.audioReleased); put("needsChoice", s.needsChoice); put("resultGone", s.resultGone)
+    if (s.reason == "key_billing") s.service?.let { put("service", it) }
     s.estimatedMicros?.let { put("estimatedMicros", it) }
     s.decisionId?.let { put("decisionId", it) }
     s.reason?.let { put("reason", it) }; s.action?.let { put("action", it) }
@@ -168,7 +169,8 @@ internal object AiAssistTranscribeWire {
       o.strings("choices"), o.string("answerIn"), o.string("confirmUri"), o.string("fallback"), r,
       AiAssistResultRef.of(o["result"] as? JsonObject), o.flag("resultGone") == true, decisionId = o.string("decisionId"),
       estimatedMicros = o.number("estimatedMicros"), install = o.string("install"),
-      where = o.string("where") ?: AiAssistTranscribe.WhereCloud)
+      where = o.string("where") ?: AiAssistTranscribe.WhereCloud,
+      service = o.string("service")?.takeIf { o.string("reason") == "key_billing" && it.length in 1..64 })
   }
 }
 

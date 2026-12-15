@@ -8,6 +8,7 @@ import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidUntrusted
 import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -263,6 +264,24 @@ class AiAssistHost(
   /** F9.13: i giorni della copia di un file dall'ultima domanda (per il foglio del sì). */
   val fileKeepDays: Int get() = limits.fileKeepDays
 
+  // Assente = da agganciare, false = avvio in corso, true = pronto. Nessun lock dell'ospite
+  // durante la lettura del deposito. Una chiamata concorrente o rientrante può riprovare.
+  private val attached = ConcurrentHashMap<AiAssistHostPart, Boolean>()
+
+  internal fun ensureAttached(part: AiAssistHostPart): Boolean {
+    attached.putIfAbsent(part, false)?.let { return it }
+    try {
+      part.attach(this)
+      attached[part] = true
+      return true
+    } catch (failure: Exception) {
+      attached.remove(part)
+      // Il registro P-31a mancante è un errore di configurazione permanente del costruttore.
+      if (failure is IllegalArgumentException && results == null && part.feature.results) throw failure
+      return false
+    }
+  }
+
   /** R38 · P-31a: i metodi dei pezzi (nome → chi risponde), controllati alla nascita. */
   private val partMethods: Map<String, AiAssistPartMethod> = buildMap {
     if (parts.any { it is AiAssistTranscriptionHost || it is AiAssistCorrectHost }) {
@@ -273,14 +292,22 @@ class AiAssistHost(
     for (part in parts) {
       for ((name, method) in part.methods) {
         require(name !in CoreMethods && name !in this) { "metodo del ponte gia' usato: $name" }
-        put(name, method)
+        put(name, AiAssistPartMethod { caller, request, listener ->
+          if (ensureAttached(part)) method.call(caller, request, listener)
+          else {
+            val refusal = consentRefusal(caller.packageName, setOf(part.feature.needs))
+              ?: AiAssistError(AiAssistError.NotReady, retryAfterMillis = 1_000,
+                needs = if (part is AiAssistTranscriptionHost) setOf(AiAssistError.NeedsTranscribe) else emptySet())
+            AskOutcome(JsonObject(AiAssistProtocol.errorResponse(refusal) + ("type" to JsonPrimitive("refused"))), null)
+          }
+        })
       }
     }
   }
 
   init {
     require(parts.map { it.feature.capability }.distinct().size == parts.size) { "due pezzi con la stessa capacita'" }
-    parts.forEach { it.attach(this) }
+    parts.forEach { ensureAttached(it) }
     // All'avvio di PampAI si puliscono le chat in attesa e i temporanei rimasti, e si tolgono le copie scadute (§ 8.1).
     // F8.63: anche le chat di testo mai partite.
     if (files != null || texts != null) runCatching { sweepFiles(startup = true) }
@@ -624,6 +651,7 @@ class AiAssistHost(
     consentRefusal(pkg, setOf(kind))?.let { return AiAssistProtocol.errorResponse(it) }
     val key = request.string("key")
     if ("key" in request && (key.isNullOrBlank() || key.length > 256)) return deny(AiAssistError.BudgetInvalid)
+    if (!ensureAttached(part)) return deny(AiAssistError.NotReady)
     val b = when (part) {
       is AiAssistCorrectHost -> part.budget?.status(pkg, key)
       is AiAssistTranscriptionHost -> part.budget(pkg, key)
@@ -772,7 +800,16 @@ class AiAssistHost(
     )
     // R38 · P-31a: i blocchi dei pezzi (`imageEdit`, `transcribe`, …), solo col 5. Un cliente di prima li ignora.
     if (!v5 || parts.isEmpty()) return response
-    val blocks = parts.mapNotNull { part -> runCatching { part.scopeBlock(caller, entry) }.getOrNull()?.let { part.feature.block to it } }
+    val blocks = parts.mapNotNull { part ->
+      val block = when {
+        ensureAttached(part) -> runCatching { part.scopeBlock(caller, entry) }.getOrNull()
+        part is AiAssistTranscriptionHost && AiAssistPolicy.ScopeTranscribe in entry.scopes ->
+          AiAssistTranscribeWire.capabilities(AiAssistTranscribeCapabilities(
+            emptyList(), "XXX", ready = false, reason = AiAssistError.NotReady))
+        else -> null
+      }
+      block?.let { part.feature.block to it }
+    }
     return if (blocks.isEmpty()) response else JsonObject(response + blocks)
   }
 
@@ -1468,6 +1505,7 @@ class AiAssistHost(
     val opId = derivedEditOpId(caller.packageName, discriminator, held.resultId, held.itemId)
     val editHost = parts.filterIsInstance<AiAssistImageEditHost>().firstOrNull()
       ?: return AiAssistImageEditStart.Refused(opId, AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsImageEdit)))
+    if (!ensureAttached(editHost)) return AiAssistImageEditStart.Refused(opId, AiAssistError(AiAssistError.NotReady))
     val session = requestId?.let { id -> synchronized(lock) { sessions[id] } }
     if (session != null) {
       val prev = synchronized(lock) { session.startedEditOpId }
@@ -1753,10 +1791,10 @@ class AiAssistHost(
     val imagesHost = parts.filterIsInstance<AiAssistImagesHost>().firstOrNull()
     val webHost = parts.filterIsInstance<AiAssistWebHost>().firstOrNull()
     val imagesEnabled = !untrusted && raw.kind == AiAssistTask.KindAnswer && ask.images?.accept == true &&
-      AiAssistPolicy.ScopeImages in entry.scopes && imagesHost != null &&
+      AiAssistPolicy.ScopeImages in entry.scopes && imagesHost != null && ensureAttached(imagesHost) &&
       needConsent(pkg, AiAssistError.NeedsImages) == AiAssistConsentState.Allowed
     val webEnabled = !untrusted && raw.kind == AiAssistTask.KindAnswer && ask.webAccept &&
-      AiAssistPolicy.ScopeWeb in entry.scopes && webHost != null &&
+      AiAssistPolicy.ScopeWeb in entry.scopes && webHost != null && ensureAttached(webHost) &&
       needConsent(pkg, AiAssistError.NeedsWeb) == AiAssistConsentState.Allowed
     val callImages = if (imagesEnabled) {
       val galleryAllowed = needConsent(pkg, AiAssistError.NeedsGallery) == AiAssistConsentState.Allowed

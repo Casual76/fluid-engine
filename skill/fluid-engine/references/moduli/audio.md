@@ -95,6 +95,45 @@ tutti i campi non passa. Non passano i pezzi che parlano di tempi del file inter
 etichette (`LIST`/`adtl`), `smpl`, `iXML`, `_PMX`, e quelli che il modulo non conosce. Un WAV in virgola mobile,
 compresso o rovinato non si taglia: `trim` è falso e il file resta com'era.
 
+## R39 · Pezzi AAC per la trascrizione (P-99)
+
+`FluidTranscriptionAudio` legge la prima traccia audio con i codec di Android. Converte il PCM
+a 16 bit in mono a 16 kHz e produce file M4A con AAC-LC a 48 kbit/s. Scegliere la durata in base
+al lavoro.
+
+| Funzione | Tagli | Uso |
+|---|---|---|
+| `prepare(file, directory)` | 30 secondi | Pezzi AAC brevi sotto i 35 secondi |
+| `prepareLong(file, directory)` | 10 minuti | Trascrizione lunga P-36 |
+| `prepareLong(fileDescriptor, directory)` | 10 minuti | Originale già aperto e verificato da PampAI |
+
+I 35 secondi sono il massimo per la **dettatura** P-39, che sul ponte usa WAV. Per P-36 i pezzi
+originali devono durare almeno un minuto salvo l'ultimo, come previsto dalla stima del costo.
+Gli intervalli partono da zero, sono contigui e si misurano sui campioni, senza sovrapposizioni.
+L'ultimo pezzo può essere più corto. Il limite complessivo è 24 ore. Per il descrittore il chiamante
+verifica prima il peso (al massimo 4 GiB) e lo chiude alla fine.
+
+```kotlin
+audio.open(context, packageName).use { fd ->
+  FluidTranscriptionAudio.prepareLong(fd.fileDescriptor, cartellaDelLavoro) { pezzo ->
+    salvaPezzo(pezzo.file, pezzo.startMillis, pezzo.endMillis, pezzo.bytes, pezzo.sha256)
+  }
+}
+```
+
+Usare una cartella privata esistente per ogni lavoro. Si procede in flusso su `Dispatchers.IO`.
+Il destinatario riceve ogni file dopo la chiusura, il calcolo dello SHA-256 integrale e la rinomina
+atomica. Al suo ritorno il file passa all'app. Se il destinatario lancia un'eccezione, l'engine
+rimuove quel file. Annullando la coroutine si scarta il pezzo in corso e restano quelli già
+consegnati. PampAI tiene i checkpoint, controlla il tempo per passo e gestisce il frazionamento
+chiesto dal servizio. Vedi [la trascrizione lunga](ai-bridge.md#come-pampai-ospita-il-lavoro).
+
+Se l'app ha già i campioni, usare `FluidAacWriter(file, sampleRate, bitRate)` su un solo thread
+di lavoro. Passare a `write(samples, count)` campioni mono PCM a 16 bit nell'ordine di registrazione.
+Chiudere con `finish()`, oppure chiamare `abandon()` per scartare tutto. Un ingresso bloccato,
+un flusso vuoto e una fine mai confermata danno un errore. I tentativi di lettura e scrittura del
+codec sono limitati. Un errore di chiusura elimina il file incompleto.
+
 ## La qualità (F8.13b)
 
 Quattro preimpostazioni in `engine-foundation` (`FluidRecordingQuality`), tutte mono a 48 kHz. Scelta di Alessio del 25
@@ -155,10 +194,15 @@ campioni a 48 kHz, nella versione 2 perde la loudness e torna alla 1, e un `bext
 (`sample/src/testDebug/.../F8p13AudioUiTest.kt`) il registratore vero dietro il pannello, coi tocchi veri. Sul tablet: un
 memo vero, registrato e riascoltato.
 
+Le prove R39 `R39P99AacTest` e `R39P99PartsTest` simulano il codec con Robolectric.
+Verificano chiusura, fine mancante, flusso vuoto, intervalli, impronte, annullamento e pulizia.
+La qualità del suono e il comportamento dei codificatori dei telefoni richiedono una prova reale.
+
 ## Dove guardare
 
 - `engine-audio/src/main/kotlin/dev/antigravity/fluidengine/audio/FluidAudioRecorder.kt` — il registratore e la cattura.
 - `FluidMicrophone.kt` — il microfono, il fuoco audio, il microfono zittito.
+- `FluidTranscriptionAudio.kt` — taglio e conversione in flusso per la trascrizione.
 - `FluidAudioWriters.kt` — l'AAC con `MediaCodec`/`MediaMuxer` e il WAV scritto mentre si registra.
 - `FluidAudioEnvelopes.kt` — l'onda dai file, salvata accanto; il taglio (`FluidAudioTrim`).
 - `engine-foundation/.../foundation/audio/` — l'inviluppo, la scala che non satura, i silenzi.

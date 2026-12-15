@@ -47,6 +47,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `enum class FluidRecordingFormat(val extension: String, val mimeType: String)` — In che file finisce una registrazione. Nuovo nella 4.0 (F8.13).
   - `companion object`
     - `fun of(quality: FluidRecordingQuality): FluidRecordingFormat` — Il formato di una preimpostazione: WAV per quella senza perdita, AAC per le altre.
+- `class FluidAacWriter(private val file: File, private val sampleRate: Int, bitRate: Int) : FluidAudioWriter` — L'AAC in M4A scritto mentre si registra: il codificatore di Android in modo sincrono sul thread della cattura, e il contenitore MP4 di `MediaMuxer`. I tempi dei pacchetti vengono dal conto dei campioni scritti, quindi una pausa non lascia buchi nel file.
 
 ## `engine-audio/audio/FluidMicrophone.kt`
 
@@ -61,3 +62,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `val speech: FluidMicrophoneConfig` — Il microfono di un assistente: la sorgente del riconoscimento, col soppressore e il guadagno (come `engine-ai`).
 - `class FluidMicrophone(context: Context, private val config: FluidMicrophoneConfig = FluidMicrophoneConfig()) : FluidPcmSource` — Il microfono vero: `AudioRecord` a 16 bit mono, il thread di lettura alla priorità audio (rimessa com'era a fine lettura), e le due interruzioni che Android sa dire: - il **fuoco audio** perso (un'altra app comincia a suonare, una chiamata): [onInterrupted];
+
+## `engine-audio/audio/FluidTranscriptionAudio.kt`
+
+- `class FluidTranscriptionPart internal constructor(val file: File, val startMillis: Long, val endMillis: Long, val bytes: Long, val sha256: String)` — Un M4A chiuso e rinominato. Intervallo `[startMillis, endMillis)` nella registrazione originale.
+- `object FluidTranscriptionAudio` — Prepara AAC-LC mono a 16 kHz, 48 kbit/s dalla prima traccia audio del file. Lavora su Dispatchers.IO in flusso, senza sovrapposizioni. Usare una cartella privata per lavoro. Il destinatario riceve un file alla volta su IO e ne assume la gestione al ritorno. Annullare la coroutine per interrompere. L'errore o l'annullamento elimina il pezzo non consegnato. Un flusso vuoto o senza conferma di fine è un errore.
+  - `suspend fun prepare(source: File, directory: File, onPart: (FluidTranscriptionPart) -> Unit)` — Pezzi brevi da 30 s, sotto il limite di 35 s. La dettatura P-39 richiede invece WAV.
+  - `suspend fun prepareLong(source: File, directory: File, onPart: (FluidTranscriptionPart) -> Unit)` — Trascrizione lunga P-36. Tagli ogni dieci minuti, salvo l'ultimo pezzo.
+  - `suspend fun prepareLong(source: FileDescriptor, directory: File, onPart: (FluidTranscriptionPart) -> Unit)` — Come [prepareLong] sul descrittore dell'originale già verificato da PampAI. Lo chiude il chiamante.

@@ -129,7 +129,9 @@ object AiAssistTexts {
       AiAssistError.AudioTooLong -> if (error.reason == AiAssistError.NeedsTranscribe) transcription(error.code, language)
         else if (en) "The dictation is too long for Aria (5 minutes at most)" else "La dettatura è troppo lunga per Aria (massimo 5 minuti)"
       AiAssistError.AudioUnreadable -> if (en) "Aria couldn't receive the audio" else "Aria non è riuscita a ricevere l'audio"
-      AiAssistError.NotReady -> error.reason?.takeIf { it.isNotBlank() }?.let { if (en) "Aria isn't ready: $it" else "Aria non è pronta: $it" }
+      AiAssistError.NotReady -> if (AiAssistError.NeedsTranscribe in error.needs && error.retryAfterMillis != null) {
+        transcription("transcribe_starting", language)
+      } else error.reason?.takeIf { it.isNotBlank() }?.let { if (en) "Aria isn't ready: $it" else "Aria non è pronta: $it" }
         ?: if (en) "Aria isn't ready: open PampAI and add a key" else "Aria non è pronta: apri PampAI e aggiungi una chiave"
       AiAssistError.LimitReached -> if (en) "Limit reached: try again ${retry(error.retryAfterMillis, true)}" else "Limite raggiunto: riprova ${retry(error.retryAfterMillis, false)}"
       AiAssistError.Busy -> if (en) "Aria is busy: try again ${retry(error.retryAfterMillis, true)}" else "Aria è occupata: riprova ${retry(error.retryAfterMillis, false)}"
@@ -153,6 +155,8 @@ object AiAssistTexts {
   fun transcription(code: String, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     return when (code) {
+      "transcribe_starting" -> if (en) "Transcription isn’t ready yet. Try again shortly."
+        else "La trascrizione non è ancora pronta. Riprova tra poco."
       "queued" -> if (en) "Waiting to transcribe" else "In coda per la trascrizione"
       "preparing" -> if (en) "Preparing the recording" else "Preparo la registrazione"
       "transcribing" -> if (en) "Transcribing" else "Trascrivo"
@@ -207,6 +211,7 @@ object AiAssistTexts {
       // R38 · P-32: «Riprova» di una modifica delle foto (mai partita da sola).
       AiAssistImageEdit.ActionRetry -> if (en) "Try again" else "Riprova"
       "skip" -> if (en) "Skip this part" else "Salta il pezzo"
+      "retry_transcribe" -> if (en) "Try again" else "Riprova"
       "continue_without_words" -> if (en) "Continue without word timings" else "Continua senza tempi per parola"
       "wait" -> if (en) "Wait" else "Aspetta"
       "other_service" -> if (en) "Use another service" else "Usa un altro servizio"

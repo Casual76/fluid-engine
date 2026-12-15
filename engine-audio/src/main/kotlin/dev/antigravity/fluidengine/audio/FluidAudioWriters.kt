@@ -143,10 +143,14 @@ internal fun wavHeader(dataSize: Int, sampleRate: Int, channels: Int = 1): ByteA
  * contenitore MP4 di `MediaMuxer`. I tempi dei pacchetti vengono dal conto dei campioni scritti, quindi una pausa non
  * lascia buchi nel file.
  *
+ * Usare su un solo thread di lavoro. [file] è una destinazione nuova, [sampleRate] è in Hz e
+ * [bitRate] in bit al secondo. Passare a [write] campioni PCM mono a 16 bit. Chiamare [finish]
+ * una volta, oppure [abandon] in caso di annullamento o errore di scrittura.
+ *
  * L'indice del contenitore MP4 si scrive solo a [finish]: se il processo muore registrando, il file M4A resta sul disco
  * ma non si apre (per una lezione lunga da non perdere c'è il WAV, che si salva ogni secondo).
  */
-internal class FluidAacWriter(
+class FluidAacWriter(
   private val file: File,
   private val sampleRate: Int,
   bitRate: Int,
@@ -156,12 +160,14 @@ internal class FluidAacWriter(
   private val info = MediaCodec.BufferInfo()
   private var track = -1
   private var muxing = false
+  private var wroteAudio = false
   private var samples = 0L
 
   /** Vero quando codificatore e contenitore sono già liberati ([finish], anche fallito): [abandon] non li rilibera. */
   private var released = false
 
   init {
+    require(sampleRate > 0 && bitRate > 0)
     val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1).apply {
       setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
       setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
@@ -190,18 +196,19 @@ internal class FluidAacWriter(
     muxer = container
   }
 
+  /** Scrive i primi [count] campioni di [samples]. */
+  @Throws(IOException::class)
   override fun write(samples: ShortArray, count: Int) {
+    check(!released)
+    require(count in 0..samples.size)
     var offset = 0
     while (offset < count) {
-      val index = codec.dequeueInputBuffer(TimeoutUs)
-      if (index < 0) {
-        drain(endOfStream = false)
-        continue
-      }
-      val buffer = codec.getInputBuffer(index) ?: continue
+      val index = inputIndex()
+      val buffer = codec.getInputBuffer(index) ?: throw IOException("AAC senza buffer di ingresso")
       buffer.clear()
       buffer.order(ByteOrder.LITTLE_ENDIAN)
       val room = minOf(count - offset, buffer.remaining() / 2)
+      if (room == 0) throw IOException("buffer AAC troppo piccolo")
       buffer.asShortBuffer().put(samples, offset, room)
       val time = this.samples * 1_000_000L / sampleRate
       codec.queueInputBuffer(index, 0, room * 2, time, 0)
@@ -211,73 +218,87 @@ internal class FluidAacWriter(
     }
   }
 
-  override fun finish() {
-    try {
-      // Il segnale di fine, poi tutto quello che il codificatore ha ancora dentro.
-      var index = codec.dequeueInputBuffer(TimeoutUs)
-      var tries = 0
-      while (index < 0 && tries++ < 50) {
-        drain(endOfStream = false)
-        index = codec.dequeueInputBuffer(TimeoutUs)
-      }
-      if (index >= 0) codec.queueInputBuffer(index, 0, 0, samples * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-      drain(endOfStream = true)
-    } finally {
-      // R1: il codificatore e il contenitore si liberano anche quando la chiusura fallisce (l'indice finale su un disco
-      // pieno: `MediaMuxer.stop()` lancia `IllegalStateException`). L'errore arriva al registratore, che lo dice.
-      runCatching { codec.stop() }
-      runCatching { codec.release() }
-      try {
-        if (muxing) muxer.stop()
-      } finally {
-        runCatching { muxer.release() }
-        released = true
-      }
+  private fun inputIndex(): Int {
+    repeat(MaxPolls) {
+      val index = codec.dequeueInputBuffer(TimeoutUs)
+      if (index >= 0) return index
+      drain(endOfStream = false)
     }
-    if (!muxing) throw IOException("il codificatore AAC non ha prodotto niente")
+    throw IOException("ingresso AAC bloccato")
   }
 
-  override fun abandon() {
-    if (!released) {
-      runCatching { codec.stop() }
-      runCatching { codec.release() }
-      runCatching { if (muxing) muxer.stop() }
-      runCatching { muxer.release() }
-      released = true
+  /** Conclude il contenitore. Flusso vuoto o fine non confermata danno un errore e il file viene rimosso. */
+  @Throws(IOException::class)
+  override fun finish() {
+    check(!released)
+    var complete = false
+    try {
+      if (samples == 0L) throw IOException("audio vuoto")
+      codec.queueInputBuffer(inputIndex(), 0, 0, samples * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+      drain(endOfStream = true)
+      if (!wroteAudio) throw IOException("il codificatore AAC non ha prodotto niente")
+      // Un errore dell'indice MP4 deve raggiungere anche il registratore.
+      muxing = false
+      muxer.stop()
+      complete = true
+    } finally {
+      release()
+      if (!complete) file.delete()
     }
+  }
+
+  private fun release() {
+    if (released) return
+    runCatching { codec.stop() }
+    runCatching { codec.release() }
+    runCatching { if (muxing) muxer.stop() }
+    runCatching { muxer.release() }
+    released = true
+  }
+
+  /** Libera le risorse e cancella la destinazione. */
+  override fun abandon() {
+    release()
     file.delete()
   }
 
   private fun drain(endOfStream: Boolean) {
-    var idle = 0
-    while (true) {
+    // Limitare anche i buffer vuoti ripetuti. Solo il flag EOS prova che la coda è completa.
+    repeat(MaxPolls) {
       val index = codec.dequeueOutputBuffer(info, if (endOfStream) TimeoutUs else 0L)
       when {
-        index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-          if (!endOfStream || ++idle > 100) return
-        }
+        index == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
         index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
           track = muxer.addTrack(codec.outputFormat)
           muxer.start()
           muxing = true
         }
         index >= 0 -> {
-          val data = codec.getOutputBuffer(index)
-          val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-          if (data != null && info.size > 0 && !config && muxing) {
-            data.position(info.offset)
-            data.limit(info.offset + info.size)
-            muxer.writeSampleData(track, data, info)
+          try {
+            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+              if (!muxing) throw IOException("formato AAC mancante")
+              val data = codec.getOutputBuffer(index) ?: throw IOException("dati AAC mancanti")
+              data.position(info.offset)
+              data.limit(info.offset + info.size)
+              muxer.writeSampleData(track, data, info)
+              wroteAudio = true
+            }
+          } finally {
+            codec.releaseOutputBuffer(index, false)
           }
-          codec.releaseOutputBuffer(index, false)
-          if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+          if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+            if (!endOfStream) throw IOException("fine AAC prematura")
+            return
+          }
         }
       }
     }
+    throw IOException("fine AAC non confermata")
   }
 
   private companion object {
     const val TimeoutUs = 10_000L
     const val InputBytes = 16 * 1024
+    const val MaxPolls = 250
   }
 }

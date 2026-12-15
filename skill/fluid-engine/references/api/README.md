@@ -13,7 +13,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 82 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
 | [Controlli](controlli.md) | 32 | 406 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 206 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 207 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
 | [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 50 |

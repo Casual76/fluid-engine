@@ -461,9 +461,12 @@ fun FluidDrawer(
       )
 
       // Il bersaglio invisibile del fuoco: senza, il primo movimento da tastiera finirebbe nella pagina.
+      // R39 · A11-E27: non è un nodo di TalkBack (era un quadratino senza nome dove TalkBack si fermava); il fuoco della
+      // tastiera ci arriva come prima.
       Box(
         modifier = Modifier
           .size(1.dp)
+          .semantics { hideFromAccessibility() }
           .focusRequester(focusTarget)
           .focusable(),
       )

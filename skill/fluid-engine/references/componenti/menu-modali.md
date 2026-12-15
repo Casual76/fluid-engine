@@ -173,12 +173,40 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   all'apertura di un compito **modale**: senza, il primo movimento da tastiera o D-pad finiva nella pagina sotto. Un compito
   in parallelo (il popover dalla sorgente, la conferma sopra il comando, un foglio sotto `undimmedUpTo`) non lo prende: la
   pagina resta raggiungibile, perché è davvero usabile. `paneTitle` (o `LocalFluidLabels.current.actions`, «Azioni», per i
-  menu) è l'annuncio del pannello.
+  menu) è l'annuncio del pannello. Il bersaglio da 1 dp dell'host e quello del cassetto **non sono nodi di TalkBack**
+  (R39, A11-E27: `hideFromAccessibility()`; prima TalkBack ci si fermava, «senza etichetta»); il fuoco della tastiera ci
+  arriva come prima. Quello dei menu è in `FluidMenuLayer` (R39-J). Nelle prove di un'app: a modale o cassetto aperto i
+  nodi con `HideFromAccessibility` sono uno in più (la pagina **e** l'ancora); per trovare la pagina si cerca il nodo
+  nascosto che la contiene (`hidden and hasAnyDescendant(…)`), non «l'unico nodo nascosto».
+- **Il pannello modale come su iOS** (R39, P-74; richiesta di PampAI col menu «+» della barra di scrittura). Un pannello
+  dell'host che blocca la pagina (popover **modale**, foglio, pagina intera) con la tastiera:
+  - all'apertura il fuoco entra nel contenuto, sul primo elemento (in modalità tocco resta sul bersaglio da 1 dp: un campo
+    di testo aprirebbe la tastiera a schermo);
+  - il Tab gira dentro il contenuto e non arriva mai alla pagina sotto (Maiusc+Tab all'indietro); le frecce non escono;
+  - **Esc** chiude (al rilascio, come il cassetto; Esc e Indietro sono consumati una volta sola) e così **Indietro**;
+  - alla chiusura il fuoco torna al tasto che ha aperto il modale, **se la pagina porta
+    `fluidGlassModalObscured(descendants = true)`** (vedi sotto): è quel contenitore a ricordarlo. Torna al figlio diretto
+    del contenitore che aveva il fuoco: se il tasto sta dentro un altro gruppo di fuoco (una lista che scorre), il fuoco
+    torna al gruppo, cioè al suo primo elemento, a meno che quel gruppo porti `Modifier.focusRestorer()`. Un pannello
+    aperto sopra un altro ridà il fuoco al pannello sotto.
+  Il popover **parallelo** (quello con la sorgente, di serie) resta com'era: non prende il fuoco e lascia la pagina. Per
+  TalkBack il popover modale con la pagina nascosta coi figli è l'unica cosa che si legge, nell'ordine: il primo passo è nel
+  contenuto, e il tasto che l'ha aperto (sotto) non si raggiunge finché è aperto. Come funziona: due sentinelle da 1 dp ai
+  capi del contenuto (l'ancora prima, una seconda dopo), su cui il fuoco passa con `moveFocus`; solo API pubbliche di
+  Compose. Prove: `R39P74PopoverKeyboardTest`, `R39P74PopoverReturnFocusTest`, `R39P74PopoverTalkBackTest` (`sample`).
 - **La pagina sotto** va nascosta all'accessibilità con `Modifier.fluidGlassModalObscured()` (da mettere su quello che
   sta sotto l'host): un pop-up traslucido che lascia camminare il fuoco nella pagina è peggio di uno opaco, perché la
   pagina si vede e niente avvisa che non è raggiungibile. La nasconde solo mentre è aperto un compito **modale**, e smette
   **nell'istante in cui si chiede la chiusura**: va bene per l'accessibilità, è sbagliato per quello che il pannello ha
   preso in prestito dalla pagina (per quello c'è `isOnScreen`).
+- **Quale delle due firme** (R39, A11-E6). `Modifier.fluidGlassModalObscured()`, quella di sempre, nasconde solo il
+  contenitore (vedi «Cosa vuol dire nascosta»): resta identica, per le app che hanno prove o strumenti che leggono i nodi
+  della pagina a modale aperto. `Modifier.fluidGlassModalObscured(descendants = true)` è quella da usare nelle app nuove e
+  dove conta TalkBack: a modale aperto la pagina esce dall'albero **coi figli**, come la chrome dell'engine, e torna alla
+  chiusura; in più il contenitore è un gruppo di fuoco in cui il fuoco non entra finché un modale blocca la pagina, e che
+  ridà il fuoco al tasto che ha aperto il modale (P-74, sopra). Con `descendants = false` è la firma di sempre. Un popover
+  parallelo non nasconde niente con nessuna delle due. Prova: `R39A11E6ObscuredDescendantsTest` (`sample`); le firme in
+  `R39ModalObscuredCompatTest` (`engine-ui`).
 - **La barra delle schede si nasconde da sé** (4.0, F8.48, richiesta M-56 di Pampa Mail). `FluidFloatingTabBar` (e quindi
   `FluidTabBar`) e `FluidTabRail` stanno di solito **accanto** alla scatola delle pagine, non dentro: con un menu o un
   modale aperto le schede e il tondo («Scrivi») restavano nell'albero di TalkBack, dietro il menu. Ora, con un
@@ -197,6 +225,53 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   (`FluidHostContentColorTest`).
 - **Parole.** Le etichette che l'engine dice da sé (`close`, `actions`, `notification…`) vengono da `LocalFluidLabels`,
   italiano di serie.
+
+### Le sezioni `Trace` dei modali in Perfetto (R39, FY-73)
+
+Ogni voce dell'host (pannello, foglio, popover, menu, avviso) apre tre sezioni **asincrone** (`Trace.beginAsyncSection`,
+da API 29; prima niente), con lo stesso identificativo (il `cookie`, sempre nuovo, uno per ogni apertura):
+
+| Sezione | Da | A |
+|---|---|---|
+| `fluid.modal.open` | la richiesta di apertura (la voce diventa visibile) | la richiesta di chiusura |
+| `fluid.modal.firstFrame` | la richiesta di apertura | subito dopo il primo fotogramma disegnato col modale |
+| `fluid.modal.close` | la richiesta di chiusura | la fine dell'uscita (niente più pixel sullo schermo) |
+
+A tracciamento spento (`Trace.isEnabled()` falso) non parte nessuna chiamata: la sola spesa è quella lettura, una volta
+all'apertura e una alla chiusura, mai per fotogramma. Si chiude solo quello che si è aperto.
+
+**Come leggerle.** Le sezioni sono dell'app (`TRACE_TAG_APP`): nella configurazione di Perfetto (o di
+`record_android_trace`) serve la categoria dell'app, cioè `atrace_apps: "<pacchetto>"` (o `"*"`) nel blocco
+`linux.ftrace`. Le sezioni asincrone compaiono come tracce **del processo**, non del filo: in ui.perfetto.dev sotto il
+processo dell'app, una riga per nome (Perfetto mette su righe diverse le sezioni con lo stesso nome che si accavallano,
+per esempio un menu aperto sopra un foglio). Il `cookie` non si vede nel nome: per legare le tre sezioni dello stesso
+modale si guarda la sovrapposizione nel tempo, o si interroga la tabella `slice` (le sezioni asincrone stanno in
+`process_track`, una traccia per nome e cookie). Per esempio, quanto costa il primo fotogramma di ogni modale:
+
+```sql
+select s.ts, s.dur / 1e6 as ms
+from slice s join process_track t on s.track_id = t.id
+where s.name = 'fluid.modal.firstFrame' order by s.ts;
+```
+
+`firstFrame` contiene la composizione, la misura e il disegno del contenuto del modale (il costo dell'app) e del vetro
+(il costo dell'engine): dentro, le sezioni sincrone del filo principale (`Choreographer#doFrame`, `Compose:recompose`, e
+quelle del vetro, `FluidGlass.start`, `FluidGlass.step`) aiutano a separare le due parti. `close` dice quanto dura
+l'uscita animata.
+
+**I nomi dei composable.** Perché Perfetto mostri anche i nomi delle funzioni `@Composable` (la «composition tracing»
+di Android), è l'**app**, non l'engine, che:
+- aggiunge `implementation("androidx.compose.runtime:runtime-tracing")` (la versione viene dal BOM di Compose; serve un
+  dispositivo con API 30 o più);
+- prima di registrare, accende il tracciamento nel suo processo con
+  `adb shell am broadcast -a androidx.tracing.perfetto.action.ENABLE_TRACING <pacchetto>/androidx.tracing.perfetto.TracingReceiver`
+  (Android Studio lo fa da sé nel profilatore);
+- registra con la sorgente `track_event` nella configurazione di Perfetto, oltre alle categorie di `atrace`.
+Non servono flag di compilazione nuovi: il compilatore Compose di Kotlin 2.x scrive i marcatori di traccia di serie
+(`includeTraceMarkers` è vero di serie nel plugin `org.jetbrains.kotlin.plugin.compose`); un'app che li avesse spenti li
+riaccende con `composeCompiler { includeTraceMarkers = true }` nel suo `build.gradle.kts`. L'engine non tocca queste
+impostazioni. Prove: `R39FY73ModalTraceUnitTest` (`engine-ui`, tracciatore finto) e `R39FY73ModalTraceTest` (`sample`,
+`ShadowTrace` acceso e spento).
 
 ### Aptica, movimento ridotto
 
@@ -851,6 +926,19 @@ Le prove: `M1bSheetsTest` (sample, Robolectric, 16 ms), `M1bLargeFirstReadingTes
 sale già del suo lato, `M1c2ViewerShareGlassTest`, `M1c2SheetBirthReadTest`, `M1c3SheetTitleInkTest` e
 `M1cSheetGlassTest` (sample).
 
+#### Il foglio largo sul tablet sta in mezzo (R39, FY-83: non riprodotto)
+
+La segnalazione (collaudo di Fluidify sul Tab S9): il foglio «Aggiungi a playlist», coi detent e aperto dalla voce di un
+menu, compariva in basso a sinistra invece che in mezzo, anche passando dalla finestra Media alla Grande. Rifatta in
+Robolectric (`R39FY83SheetCenterTest`, sample) nella stessa forma: `FluidGlassSheet(detents = setOf(Medium, Large))`
+aperto dalla voce di un `FluidGlassMenuButton`, schermo a 1205 × 753 dp (orizzontale) e a 753 × 1205 dp (verticale), e un
+riquadro dell'app (con dentro l'host) che passa da 753 a 1205 dp e torna a foglio aperto. Il foglio è largo **620 dp** e
+il suo bordo sinistro sta a `(larghezza − 620) / 2` in tutti i casi: **292,5 dp** a 1205 dp (detent Medio e Grande),
+**66,5 dp** a 753 dp, anche dopo il cambio di larghezza nelle due direzioni e, in orizzontale, in ogni fotogramma della
+salita dal menu (60 fotogrammi da 16 ms). Il difetto quindi qui non si vede: la posa non è cambiata e la prova resta come
+guardia. Se si rivede sul dispositivo servono com'è montato l'host (alla radice o dentro un pannello, con o senza rail
+accanto) e la larghezza vera della finestra in quel momento.
+
 ### `FluidSheetScaffold`
 
 **Cos'è.** Il *contenuto* di un foglio o di un pop-up di vetro: una testata (con la piastrella dell'icona, se c'è), un
@@ -1296,7 +1384,7 @@ pannello riceve davvero, al 100, 85, 130, 200 e 240%) e `F8p128PanelOpticsTest` 
 **Movimento.** La molla è `FluidMotion.DrawerTravel` (quella delle pagine, criticamente smorzata: non rimbalza). Col movimento ridotto il pannello c'è o non c'è, in un fotogramma; il dito lo segue lo stesso. **Nessuna
 vibrazione**: il momento è il tocco sul ☰, che ha il suo colpo.
 
-**Accessibilità.** All'apertura il fuoco entra nel pannello (un bersaglio invisibile, come nei modali) e TalkBack annuncia `paneTitle` (di serie `FluidLabels.drawer`); il pannello è un gruppo di attraversamento e di fuoco,
+**Accessibilità.** All'apertura il fuoco entra nel pannello (un bersaglio invisibile da 1 dp, come nei modali; dalla R39, A11-E27, non è un nodo di TalkBack) e TalkBack annuncia `paneTitle` (di serie `FluidLabels.drawer`); il pannello è un gruppo di attraversamento e di fuoco,
 ha l'azione «chiudi» e chiude con Esc. **`Modifier.fluidDrawerObscured(state)`** sul contenitore della pagina e della barra nasconde a TalkBack ciò che sta sotto mentre il pannello è aperto: senza, TalkBack cammina nella
 pagina che si intravede, ed è peggio di un pannello opaco perché niente avvisa che quello su cui si è arrivati non si può toccare. Le righe da toccare col dito vanno a 48 dp
 (`FluidSidebarRow(minHeight = FluidSidebarDefaults.ComfortableRowHeight)`; la barra laterale resta a 44). Il contenuto scorre: il testo al 200% allunga la lista e non taglia niente. `returnFocusTo` riporta il fuoco al ☰
@@ -1501,6 +1589,23 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   conferma, giorni locali a cavallo dell'ora legale e della mezzanotte, minuto iniziale dentro i limiti; la conferma una volta sola con la zona, l'annullo che non conferma, l'orologio riletto alla conferma, il foglio a testo grande, scuro,
   movimento ridotto e inglese, il back che annulla, lo stato che sopravvive al ripristino.
 - `R38E116SearchPickerTest` (`sample`, R38 · E-116) e `R38ArchiveUiComponentsTest` (`engine-ui`): 380 voci con «Consigliati» (`featured = true`) in cima, badge ad alto contrasto, filtro chip categoria, ricerca senza accenti, voci disabilitate, semantica TalkBack (`Heading`, `Role.Button`, `Disabled`, `LiveRegion`) e regola del fuoco di E-108 bis (nessun furto di fuoco all'apertura di serie e nessuna riapertura tastiera su ricomposizione con `autoFocus = true`).
+- `R39P74PopoverKeyboardTest`, `R39P74PopoverReturnFocusTest`, `R39P74PopoverTalkBackTest` (`sample`, R39 · P-74): col
+  popover modale (portale di base e menu «+» della barra di scrittura) il fuoco della tastiera entra nella prima riga, il Tab
+  e Maiusc+Tab girano dentro le righe senza toccare la pagina, Esc e Indietro chiudono e, con
+  `fluidGlassModalObscured(descendants = true)`, il fuoco torna al tasto «Aggiungi» (anche a chiusura chiesta dall'app);
+  il popover parallelo resta com'era; per TalkBack, a popover aperto, solo le righe, nell'ordine, e nessun nodo da 1 dp.
+- `R39A11E6ObscuredDescendantsTest` (`sample`) e `R39ModalObscuredCompatTest` (`engine-ui`), R39 · A11-E6: la variante coi
+  discendenti toglie a TalkBack i tasti della pagina sotto un modale e li ridà alla chiusura; la firma di sempre (e
+  `descendants = false`) nasconde solo il contenitore; un popover parallelo non nasconde niente; le due firme JVM ci sono.
+- `R39A11E27FocusAnchorTest` (`sample`, R39 · A11-E27): l'ancora da 1 dp dell'host e del cassetto prende il fuoco come
+  prima (modalità tocco e tastiera) e non è un nodo che TalkBack raggiunge.
+- `R39FY73ModalTraceUnitTest` (`engine-ui`) e `R39FY73ModalTraceTest` (`sample`), R39 · FY-73: le tre sezioni asincrone
+  per modale si aprono e si chiudono in coppia con lo stesso identificativo (anche chiudendo prima del primo fotogramma,
+  riaprendo durante l'uscita, togliendo la voce), identificativi diversi per modali diversi; a tracciamento spento
+  nessuna chiamata.
+- `R39FY83SheetCenterTest` (`sample`, R39 · FY-83): sul tablet (1205 × 753 e 753 × 1205 dp) il foglio coi detent aperto
+  dalla voce di un menu è largo 620 dp e sta a `(larghezza − 620) / 2` a ogni detent, dopo il passaggio della finestra da
+  Media a Grande e ritorno, e in ogni fotogramma della salita.
 **Non è provato da nessun test**: il vetro (gli host dei test hanno fondale nullo), i fotogrammi dell'arrivo e
 dell'uscita sul dispositivo (il banco li rende dalle funzioni, non dal disegno vero), la goccia dei pulsanti dell'avviso
 sul vetro, il trascinamento fra i pulsanti, la tastiera sopra un `FluidPromptAlert` nell'host, il back predittivo durante

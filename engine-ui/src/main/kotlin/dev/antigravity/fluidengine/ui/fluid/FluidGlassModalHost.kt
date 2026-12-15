@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.os.Build
+import android.os.Trace
+import android.view.View
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.animation.core.Animatable
@@ -38,8 +41,22 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -76,6 +93,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import java.util.concurrent.atomic.AtomicInteger
 
 // Il lato della radice di un modale: lo stato dell'host, la voce che ogni modale vi registra, l'host che li
 // disegna e i layer per famiglia (avviso, menu, pannello di contenuto). Prima di F5A.0 stava tutto in
@@ -192,7 +210,20 @@ class FluidGlassModalHostState internal constructor() {
 
   internal fun unregister(entry: FluidGlassModalEntry) {
     if (entries.removeAll { it === entry }) entry.saved?.let { orphans += it.name }
+    // FY-73: una voce tolta (il portale è uscito dalla composizione) non lascia sezioni `Trace` aperte.
+    entry.trace.dispose()
   }
+
+  /**
+   * R39 · P-74 · I custodi del fuoco: i contenitori che possono ridare il fuoco a chi l'aveva prima di un modale (le
+   * pagine con `fluidGlassModalObscured(descendants = true)`, e i pannelli aperti sotto un altro modale). Una lista
+   * semplice, non uno stato: la scrivono gli effetti e la leggono solo gli effetti.
+   */
+  internal val focusKeepers = ArrayList<FluidModalFocusKeeper>()
+
+  /** Chi dei custodi ha il fuoco adesso lo ricorda (prima che un modale lo prenda): sono quelli da cui tornare. */
+  internal fun saveFocus(except: FluidModalFocusKeeper?): List<FluidModalFocusKeeper> =
+    focusKeepers.filter { it !== except && runCatching { it.requester.saveFocusedChild() }.getOrDefault(false) }
 
   /**
    * Il primo nome libero per una voce dichiarata in [declaration]: il punto, e un numero per due voci nate nello stesso
@@ -301,7 +332,23 @@ internal class FluidGlassModalEntry(
   /** Il nome dello stato salvato dentro il modale: lo dà l'host alla registrazione ([FluidModalSavedKey]). */
   var saved: FluidModalSavedKey? = null
   val rootOnScreen get() = atRoot && (visible || lifted || retiring)
-  var visible by mutableStateOf(false)
+
+  /**
+   * R39 · FY-73 · Le sezioni `Trace` asincrone di questa voce (`fluid.modal.open`, `.firstFrame`, `.close`): le muovono le
+   * scritture di [visible] e di [lifted], qualunque famiglia le faccia (pannello, menu, avviso). A tracciamento spento
+   * non fa niente oltre a leggere `Trace.isEnabled()` all'apertura e alla chiusura.
+   */
+  internal val trace = FluidModalTraceSpan()
+
+  private val visibleState = mutableStateOf(false)
+  var visible: Boolean
+    get() = visibleState.value
+    set(value) {
+      val was = Snapshot.withoutReadObservation { visibleState.value }
+      visibleState.value = value
+      if (value == was) return
+      if (value) trace.opened() else trace.closing(onScreen = Snapshot.withoutReadObservation { liftedState.value })
+    }
   var openedAt by mutableIntStateOf(0)
   /**
    * F8.116 (FY-52 di Fluidify) · Le funzioni che il portale scrive a ogni composizione ([onDismissRequest], [origin],
@@ -367,7 +414,15 @@ internal class FluidGlassModalEntry(
    * requested, the last 130 ms of every exit would show the row and its own lifted copy at once,
    * one of them sliding.
    */
-  var lifted by mutableStateOf(false)
+  private val liftedState = mutableStateOf(false)
+  var lifted: Boolean
+    get() = liftedState.value
+    set(value) {
+      val was = Snapshot.withoutReadObservation { liftedState.value }
+      liftedState.value = value
+      // FY-73: la voce chiusa ha finito di uscire (non ha più pixel sullo schermo): finisce `fluid.modal.close`.
+      if (was && !value && !Snapshot.withoutReadObservation { visibleState.value }) trace.exited()
+    }
 
   /** Context menus and expanding buttons: the actions to offer, and the picture of the row. */
   var preview: GraphicsLayer? by mutableStateOf(null)
@@ -423,12 +478,60 @@ internal class FluidGlassModalEntry(
  * il nodo, non i suoi figli (`SemanticsNode.isHidden` non guarda i genitori): chi legge l'albero saltando i rami invisibili
  * (`agent-device`, UiAutomator) non vede la pagina, ma i figli restano nell'albero. Resta così di proposito: togliere i
  * discendenti farebbe sparire i nodi della pagina anche dalle prove di Compose mentre un menu è aperto o si chiude.
+ *
+ * **Quale usare** (R39, A11-E6):
+ * - questa, la firma di sempre, se l'app ha prove o strumenti che leggono i nodi della pagina mentre un modale è aperto
+ *   (con `onNodeWithText`, con `agent-device` saltando i rami invisibili): TalkBack però raggiunge ancora i tasti della
+ *   pagina sotto il modale;
+ * - `fluidGlassModalObscured(descendants = true)` per le app nuove e dove conta TalkBack: sotto un modale la pagina
+ *   sparisce intera, figli compresi, come un dialogo copre la finestra sotto (è quello che fa già la chrome dell'engine), e
+ *   in più il contenitore ricorda dove stava il fuoco della tastiera e glielo ridà alla chiusura del modale.
  */
 @Composable
 fun Modifier.fluidGlassModalObscured(): Modifier {
   val host = LocalFluidGlassModalHostState.current ?: return this
   if (!host.blocksPage) return this
   return this.semantics { hideFromAccessibility() }
+}
+
+/**
+ * R39 · A11-E6 · Come [fluidGlassModalObscured], ma con [descendants] vero toglie a TalkBack **anche i figli** del
+ * contenitore finché un modale blocca la pagina (un foglio, una pagina intera, un popover modale, un avviso, un menu), e li
+ * ridà quando si chiude. Un popover parallelo non blocca la pagina e non nasconde niente.
+ *
+ * Con [descendants] vero il contenitore fa anche tre cose per la tastiera (P-74):
+ * - è un gruppo di fuoco (`focusGroup`);
+ * - finché un modale blocca la pagina il fuoco non ci può entrare (né col Tab né con le frecce né chiedendolo);
+ * - all'apertura di un modale ricorda quale dei suoi figli diretti aveva il fuoco, e alla chiusura, se il fuoco era nel
+ *   modale e si usa la tastiera, glielo ridà: il fuoco torna al tasto che ha aperto il modale. Se il tasto sta dentro un
+ *   contenitore che fa da gruppo di fuoco (una lista che scorre, per esempio), il fuoco torna al contenitore, cioè al suo
+ *   primo elemento: per tornare proprio al tasto si mette `Modifier.focusRestorer()` su quel contenitore.
+ *
+ * Con [descendants] falso è la firma di sempre, identica. Quando usare l'una o l'altra: vedi [fluidGlassModalObscured].
+ * Si mette sul contenitore delle pagine, accanto al [FluidGlassModalHost] (non dentro). Senza un host non aggiunge niente.
+ * Lo stato dell'host si osserva dal nodo, non in composizione: aprire un modale rifà la semantica e non ricompone la pagina.
+ */
+@Composable
+fun Modifier.fluidGlassModalObscured(descendants: Boolean): Modifier {
+  if (!descendants) return fluidGlassModalObscured()
+  val host = LocalFluidGlassModalHostState.current ?: return this
+  val keeper = remember(host) { FluidModalFocusKeeper() }
+  DisposableEffect(host, keeper) {
+    host.focusKeepers += keeper
+    onDispose { host.focusKeepers -= keeper }
+  }
+  return this then FluidModalObscuredElement(host) then
+    Modifier.focusProperties { onEnter = { if (host.blocksPage) cancelFocusChange() } }
+      .focusRequester(keeper.requester)
+      .focusGroup()
+}
+
+/** R39 · P-74 · Un contenitore che ricorda il figlio col fuoco prima di un modale e glielo ridà dopo. */
+internal class FluidModalFocusKeeper {
+  val requester = FocusRequester()
+
+  /** Ridà il fuoco al figlio ricordato; falso se non ce n'è uno (o non si può più). */
+  fun restore(): Boolean = runCatching { requester.restoreFocusedChild() }.getOrDefault(false)
 }
 
 /**
@@ -664,6 +767,12 @@ private fun FluidGlassModalLayer(
     },
   )
   val restored = rememberFluidModalRestored(entry)
+  // FY-73: la composizione che mostra il modale chiede di chiudere `fluid.modal.firstFrame` dopo il suo fotogramma (per
+  // tutte e tre le famiglie). Senza una sezione aperta è un controllo e basta.
+  if (entry.visible) {
+    val view = LocalView.current
+    SideEffect { entry.trace.awaitFirstFrame(view) }
+  }
   when {
     alert != null -> FluidAlertLayer(entry, alert, backdrop, host, sourceJourney, restored)
     hasActions ->
@@ -892,6 +1001,34 @@ private fun FluidGlassModalPaneLayer(
     onDispose { anchorNode?.hidden = false }
   }
 
+  // R39 · P-74 · Il fuoco di un pannello che blocca la pagina (popover modale, foglio, pagina intera), prima del ritorno
+  // qui sotto: la chiusura deve poter ridare il fuoco anche se il layer smette di comporsi.
+  val inputModes = LocalInputModeManager.current
+  val focusManager = LocalFocusManager.current
+  val focus = remember { FluidModalFocusTrap() }
+  // Il pannello trattiene il fuoco solo se è aperto, blocca la pagina ed è quello in cima (un menu o un popover aperto
+  // da lui deve poterlo prendere). Letto al momento, nei gestori del fuoco: non ricompone niente.
+  val trapping: () -> Boolean = { entry.visible && entry.blocksPage && host.topEntry() === entry }
+  LaunchedEffect(entry.visible) {
+    if (entry.visible) {
+      if (!entry.blocksPage) return@LaunchedEffect
+      // Prima di spostarlo: chi ha il fuoco adesso (il tasto che ha aperto) lo ricorda nel suo custode.
+      focus.returnTo = host.saveFocus(except = focus.keeper)
+      focus.backwards = false
+      runCatching { focus.anchor.requestFocus() }
+      // Con la tastiera il fuoco entra nel contenuto, sul primo elemento (come su iOS). In modalità tocco no: un campo di
+      // testo prenderebbe il fuoco e aprirebbe la tastiera a schermo.
+      if (inputModes.inputMode == InputMode.Keyboard) focus.enterFirst(focusManager)
+    } else {
+      val keepers = focus.returnTo
+      focus.returnTo = emptyList()
+      // Alla chiusura, se il fuoco era ancora nel pannello e si usa la tastiera, torna dov'era prima dell'apertura.
+      if (keepers.isNotEmpty() && focus.holds && inputModes.inputMode == InputMode.Keyboard) {
+        keepers.firstOrNull { it.restore() }
+      }
+    }
+  }
+
   // The fade is short and the springs are not, and a sheet slides out on the springs. Dropping
   // the layer the moment the alpha reached zero cut every exit in half.
   if (!entry.visible && (sourceJourney?.returned ?: exitFinished)) {
@@ -906,11 +1043,6 @@ private fun FluidGlassModalPaneLayer(
       anchorNode = null
     }
     return
-  }
-
-  val focusRequester = remember { FocusRequester() }
-  LaunchedEffect(entry.visible) {
-    if (entry.visible && entry.blocksPage) runCatching { focusRequester.requestFocus() }
   }
 
   // Predictive back drives the same retreat the drag does, so letting go halfway puts the modal
@@ -936,10 +1068,33 @@ private fun FluidGlassModalPaneLayer(
     null
   }
 
+  val focusScope = androidx.compose.runtime.rememberCoroutineScope()
+  // Il pannello in scena è anche un custode: un modale aperto sopra di lui gli ridà il fuoco alla chiusura.
+  DisposableEffect(host, focus) {
+    host.focusKeepers += focus.keeper
+    onDispose { host.focusKeepers -= focus.keeper }
+  }
   Box(
     modifier = Modifier
       .fillMaxSize()
       .semantics { isTraversalGroup = true }
+      // P-74 · La trappola: finché il pannello trattiene il fuoco, niente esce (le frecce, una richiesta della pagina). Il
+      // Tab non arriva fin qui: lo fermano le due sentinelle ai capi del contenuto (sotto).
+      .focusProperties { onExit = { if (trapping()) cancelFocusChange() } }
+      .onFocusChanged { focus.holds = it.hasFocus }
+      .onPreviewKeyEvent { event ->
+        // Il verso dell'ultimo Tab, per la sentinella d'inizio: Maiusc+Tab dal primo elemento torna sull'ultimo.
+        if (event.type == KeyEventType.KeyDown && event.key == Key.Tab) focus.backwards = event.isShiftPressed
+        false
+      }
+      .onKeyEvent { event ->
+        // P-74 · Esc chiude, al rilascio (come il cassetto); si consumano pressione e rilascio, così sul dispositivo Esc non
+        // ricade anche su Indietro.
+        if (event.key != Key.Escape || !entry.visible || host.topEntry() !== entry) return@onKeyEvent false
+        if (event.type == KeyEventType.KeyUp) entry.onDismissRequest()
+        true
+      }
+      .focusRequester(focus.keeper.requester)
       .focusGroup(),
   ) {
     FluidPresentationScrim(
@@ -967,12 +1122,36 @@ private fun FluidGlassModalPaneLayer(
     // An invisible focus target inside the overlay: without one, the first D-pad or keyboard move
     // after opening lands somewhere in the page underneath — the same failure the accessibility
     // rule on [fluidGlassModalObscured] is about.
+    // A11-E27 · Non è un nodo di TalkBack (era un quadratino senza nome dove TalkBack si fermava); il fuoco della tastiera ci
+    // arriva come prima. P-74 · È anche la sentinella d'inizio della trappola: Maiusc+Tab dal primo elemento del contenuto
+    // arriva qui, e il fuoco passa all'ultimo.
     Box(
       modifier = Modifier
         .size(1.dp)
-        .focusRequester(focusRequester)
+        .semantics { hideFromAccessibility() }
+        .onFocusChanged { state ->
+          focus.anchorFocused = state.isFocused
+          if (state.isFocused && focus.backwards) focusScope.launch { focus.wrapToLast(focusManager, trapping) }
+        }
+        .focusRequester(focus.anchor)
         .focusable(),
     )
+    // P-74 · La sentinella di fine, dopo il contenuto: il Tab dall'ultimo elemento arriva qui, e il fuoco torna al primo.
+    // Si può raggiungere solo mentre il pannello trattiene il fuoco; per TalkBack non c'è.
+    val endSentinel: @Composable () -> Unit = {
+      Box(
+        modifier = Modifier
+          .size(1.dp)
+          .semantics { hideFromAccessibility() }
+          .focusProperties { canFocus = trapping() }
+          .onFocusChanged { state ->
+            focus.endFocused = state.isFocused
+            if (state.isFocused) focusScope.launch { focus.wrapToFirst(focusManager, trapping) }
+          }
+          .focusRequester(focus.end)
+          .focusable(),
+      )
+    }
 
     if (fluidModalSlidesUp(entry.presentation)) {
       FluidGlassModalSheet(
@@ -994,6 +1173,7 @@ private fun FluidGlassModalPaneLayer(
         sheetBackground = entry.sheetBackground,
         page = entry.pageSheet,
       )
+      endSentinel()
       return@Box
     }
 
@@ -1049,6 +1229,59 @@ private fun FluidGlassModalPaneLayer(
     ) {
       lastContent()
     }
+    endSentinel()
+  }
+}
+
+/**
+ * R39 · P-74 · Il fuoco di un pannello che blocca la pagina: l'ancora (sentinella d'inizio), la sentinella di fine, il
+ * custode del pannello (per un modale aperto sopra di lui) e i custodi a cui ridare il fuoco alla chiusura.
+ *
+ * Solo API pubbliche di Compose: le sentinelle sono due `focusable` da 1 dp ai due capi del contenuto, e il fuoco ci
+ * passa sopra con `moveFocus` (come le trappole del fuoco del web). Le mosse si fanno in una coroutine, dopo il cambio di
+ * fuoco che le ha chieste, e ognuna ricontrolla che il fuoco sia ancora lì.
+ */
+internal class FluidModalFocusTrap {
+  val anchor = FocusRequester()
+  val end = FocusRequester()
+  val keeper = FluidModalFocusKeeper()
+  var anchorFocused = false
+  var endFocused = false
+
+  /** Il pannello (un suo discendente) ha il fuoco. */
+  var holds = false
+
+  /** L'ultimo Tab dentro il pannello era all'indietro (Maiusc+Tab). */
+  var backwards = false
+
+  /** I custodi che avevano il fuoco quando il pannello si è aperto. */
+  var returnTo: List<FluidModalFocusKeeper> = emptyList()
+
+  /** Dall'ancora al primo elemento del contenuto; se non ce n'è nessuno, il fuoco resta sull'ancora. */
+  fun enterFirst(focusManager: androidx.compose.ui.focus.FocusManager) {
+    if (!anchorFocused) return
+    backwards = false
+    runCatching { focusManager.moveFocus(FocusDirection.Next) }
+    if (endFocused) runCatching { anchor.requestFocus() }
+  }
+
+  /** Il Tab dall'ultimo elemento è arrivato alla sentinella di fine: il fuoco torna al primo. */
+  fun wrapToFirst(focusManager: androidx.compose.ui.focus.FocusManager, trapping: () -> Boolean) {
+    if (!endFocused) return
+    if (!trapping()) return
+    runCatching { anchor.requestFocus() }
+    enterFirst(focusManager)
+  }
+
+  /** Maiusc+Tab dal primo elemento è arrivato all'ancora: il fuoco va all'ultimo (se non ce n'è nessuno, resta qui). */
+  fun wrapToLast(focusManager: androidx.compose.ui.focus.FocusManager, trapping: () -> Boolean) {
+    backwards = false
+    if (!anchorFocused || !trapping()) return
+    runCatching { end.requestFocus() }
+    if (!endFocused) return
+    runCatching { focusManager.moveFocus(FocusDirection.Previous) }
+    // Il contenuto non ha niente da prendere il fuoco: torna all'ancora.
+    if (endFocused) runCatching { anchor.requestFocus() }
   }
 }
 
@@ -1215,5 +1448,129 @@ private class FluidParallelModalTapNode(
   override fun onCancelPointerInput() {
     pointer = null
     held = false
+  }
+}
+
+/**
+ * R39 · FY-73 · Le sezioni `Trace` **asincrone** dei modali, per separare nelle tracce Perfetto il costo dell'app da quello
+ * dell'engine. Tre nomi, e per ogni modale un identificativo suo (il `cookie` della sezione, sempre nuovo):
+ * - [Open], `fluid.modal.open`: dalla richiesta di apertura (la voce diventa visibile) a quella di chiusura;
+ * - [FirstFrame], `fluid.modal.firstFrame`: dalla richiesta di apertura al primo fotogramma disegnato col modale (si chiude
+ *   subito dopo quel fotogramma, sul filo principale);
+ * - [Close], `fluid.modal.close`: dalla richiesta di chiusura alla fine dell'uscita (la voce non ha più pixel sullo schermo).
+ *
+ * Solo da API 29 (`Trace.beginAsyncSection` c'è da lì); prima, niente. A tracciamento spento (`Trace.isEnabled()` falso)
+ * nessuna chiamata: la sola spesa è quella lettura, all'apertura e alla chiusura di un modale, mai per fotogramma. Si chiude
+ * solo quello che si è aperto: un tracciamento acceso a modale già aperto ne vede solo la chiusura.
+ */
+internal object FluidModalTrace {
+  const val Open = "fluid.modal.open"
+  const val FirstFrame = "fluid.modal.firstFrame"
+  const val Close = "fluid.modal.close"
+
+  /** Il tracciatore: quello di Android di serie, uno finto nelle prove di unità. */
+  interface Backend {
+    val enabled: Boolean
+    fun begin(name: String, cookie: Int)
+    fun end(name: String, cookie: Int)
+  }
+
+  private object Platform : Backend {
+    override val enabled: Boolean get() = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
+
+    override fun begin(name: String, cookie: Int) {
+      if (Build.VERSION.SDK_INT >= 29) Trace.beginAsyncSection(name, cookie)
+    }
+
+    override fun end(name: String, cookie: Int) {
+      if (Build.VERSION.SDK_INT >= 29) Trace.endAsyncSection(name, cookie)
+    }
+  }
+
+  @Volatile internal var backend: Backend = Platform
+
+  private val cookies = AtomicInteger(0)
+
+  fun nextCookie(): Int = cookies.incrementAndGet()
+}
+
+/**
+ * R39 · FY-73 · Le sezioni di una voce dell'host ([FluidGlassModalEntry.trace]). Le chiamate arrivano dal filo principale
+ * (le scritture di `visible` e `lifted`, il fotogramma dopo la composizione).
+ */
+internal class FluidModalTraceSpan {
+  private var cookie = 0
+  private var open = false
+  private var firstFrame = false
+  private var close = false
+  private var framePosted = false
+
+  /** La voce è diventata visibile: comincia `open` e `firstFrame`, con un identificativo nuovo. */
+  fun opened() {
+    endClose()
+    framePosted = false
+    val backend = FluidModalTrace.backend
+    if (!backend.enabled) return
+    cookie = FluidModalTrace.nextCookie()
+    backend.begin(FluidModalTrace.Open, cookie)
+    open = true
+    backend.begin(FluidModalTrace.FirstFrame, cookie)
+    firstFrame = true
+  }
+
+  /** Il primo fotogramma col modale è disegnato: finisce `firstFrame` (le volte dopo, niente). */
+  fun firstFrameDrawn() {
+    if (!firstFrame) return
+    firstFrame = false
+    FluidModalTrace.backend.end(FluidModalTrace.FirstFrame, cookie)
+  }
+
+  /**
+   * Chiede di chiudere `firstFrame` dopo il fotogramma in corso: la chiama l'host in un `SideEffect` della composizione che
+   * mostra il modale; il messaggio arriva al filo principale dopo il disegno di quel fotogramma. Senza una sezione aperta
+   * non fa niente (nemmeno il messaggio).
+   */
+  fun awaitFirstFrame(view: View) {
+    if (!firstFrame || framePosted) return
+    framePosted = true
+    val expected = cookie
+    view.post { if (cookie == expected) firstFrameDrawn() }
+  }
+
+  /** La voce si chiude: finiscono `open` (e `firstFrame`, se il fotogramma non è arrivato) e comincia `close`. */
+  fun closing(onScreen: Boolean) {
+    firstFrameDrawn()
+    val backend = FluidModalTrace.backend
+    if (open) {
+      open = false
+      backend.end(FluidModalTrace.Open, cookie)
+    }
+    if (close || !backend.enabled) return
+    if (cookie == 0) cookie = FluidModalTrace.nextCookie()
+    backend.begin(FluidModalTrace.Close, cookie)
+    close = true
+    // Una voce che non è mai salita sullo schermo non ha un'uscita da aspettare.
+    if (!onScreen) endClose()
+  }
+
+  /** L'uscita è finita: finisce `close`. */
+  fun exited() = endClose()
+
+  /** La voce se ne va: finisce tutto quello che è ancora aperto. */
+  fun dispose() {
+    firstFrameDrawn()
+    if (open) {
+      open = false
+      FluidModalTrace.backend.end(FluidModalTrace.Open, cookie)
+    }
+    endClose()
+  }
+
+  private fun endClose() {
+    if (!close) return
+    close = false
+    FluidModalTrace.backend.end(FluidModalTrace.Close, cookie)
+    // Il prossimo giro (una nuova apertura, o una chiusura a tracciamento acceso dopo) prende un identificativo nuovo.
+    cookie = 0
   }
 }

@@ -62,6 +62,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun rememberFluidGlassModalHostState(): FluidGlassModalHostState`
 - `val LocalFluidGlassModalHostState: ProvidableCompositionLocal<FluidGlassModalHostState?>` — Lets any feature declare a modal without owning, or duplicating, the single root host.
 - `@Composable fun Modifier.fluidGlassModalObscured(): Modifier` — Hides everything under it from accessibility while a modal is open.
+- `@Composable fun Modifier.fluidGlassModalObscured(descendants: Boolean): Modifier` — R39 · A11-E6 · Come [fluidGlassModalObscured], ma con [descendants] vero toglie a TalkBack **anche i figli** del contenitore finché un modale blocca la pagina (un foglio, una pagina intera, un popover modale, un avviso, un menu), e li ridà quando si chiude. Un popover parallelo non blocca la pagina e non nasconde niente.
 - `@Composable fun FluidGlassModalHost(state: FluidGlassModalHostState, backdrop: GlassBackdropState?, modifier: Modifier = Modifier)` — The host. One per app, at the root, next to [FluidNotificationHost].
 
 ## `engine-ui/ui/fluid/FluidGlassModalPortal.kt`

@@ -485,7 +485,10 @@ class FluidDrawerTest {
     val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
     compose.onAllNodes(hidden).assertCountEquals(0)
     openWithButton()
-    compose.onNode(hidden).assert(hasAnyDescendant(hasText("Casa")))
+    // La pagina sotto è nascosta. R39 · A11-E27: lo è anche l'ancora del fuoco da 1 dp del pannello (non è un nodo di
+    // TalkBack), quindi i nodi nascosti sono due: la pagina e l'ancora.
+    compose.onNode(hidden and hasAnyDescendant(hasText("Casa"))).assertExists()
+    compose.onAllNodes(hidden).assertCountEquals(2)
 
     val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Cartelle")
     compose.onNode(pane)

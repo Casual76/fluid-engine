@@ -169,7 +169,8 @@ object FluidAriaMarkDefaults {
  * - **Il costo.** Da piccola (fino a 26 dp) non legge lo sfondo. A riposo respira piano, a trenta fotogrammi al
  *   secondo: da grande sempre, da media e da piccola solo sul gradino più alto della scala automatica del vetro e
  *   senza risparmio energetico (F9.15c); sugli altri gradini non chiede fotogrammi, sta ferma e si sveglia per un
- *   gesto ogni sei o sette secondi. I passi del respiro si segnano come vita d'ambiente: per il vetro la pagina resta
+ *   gesto ogni sei o sette secondi; chi la vuole viva anche lì lo chiede con [breathe] (R39, K-11). I passi del
+ *   respiro si segnano come vita d'ambiente: per il vetro la pagina resta
  *   ferma. In [FluidAriaState.Done] e [FluidAriaState.Error], finito l'arrivo, sta ferma e si sveglia
  *   per il suo segnale (un cerchio o un battito ogni due secondi e mezzo, un piccolo no ogni tre): tre volte, poi
  *   resta ferma. Quando non si vede (fuori dallo schermo, pagina in secondo piano) il ciclo si ferma.
@@ -207,6 +208,22 @@ object FluidAriaMarkDefaults {
  * @param announce vero perché TalkBack dica lo stato; falso dove un testo accanto lo dice già, se no lo si sente due
  *   volte (la pillola di stato in chat).
  * @param shadow che cosa la goccia posa fuori da sé: di serie la luce che passa, senza ombra scura.
+ * @param poke R39 (K-11) · **il tuffo a richiesta**: a ogni cambio di questo valore (confrontato con `equals`) la
+ *   Perla fa una volta il tuffo del riposo, la piccola che si tuffa nella grande e riesce, in mezzo secondo. Va bene
+ *   qualunque valore che cambia quando serve: un contatore che sale a ogni tocco, l'id di un evento. Il valore con cui
+ *   la Perla nasce non conta (niente tuffo vecchio quando arriva); col movimento ridotto, fuori dallo schermo, con la
+ *   pagina in secondo piano, con [animated] falso o se non è la Perla che si muove nella pagina il cambio passa senza
+ *   tuffo, e non si recupera dopo. Si vede a riposo ([FluidAriaState.Idle]), che è la posa del tuffo. È lo stesso
+ *   tuffo che «Chiedi ad Aria» fa per il logo toccato: se i due arrivano nello stesso fotogramma il tuffo è uno.
+ *   Di serie `null`, e la Perla non tuffa mai a richiesta.
+ * @param breathe R39 (K-11) · **il respiro esplicito**: vero perché la Perla respiri a riposo anche da piccola e da
+ *   media **senza il gradino più alto del vetro** (sui dispositivi senza sfocatura il gradino non arriva mai). È lo
+ *   stesso respiro della Perla grande, allo stesso ritmo e allo stesso costo: trenta passi al secondo segnati come vita
+ *   d'ambiente, nessun fotogramma in più fra un passo e l'altro (lo misura `R39K11BreathCostTest`). Restano le regole
+ *   di ogni movimento della Perla: niente col movimento ridotto, fuori dallo schermo, in secondo piano o con [animated]
+ *   falso, e solo a riposo (in «finito», da piccola e da media, tre segnali e poi ferma). Non guarda il risparmio
+ *   energetico: è una scelta dell'app. Di serie falso: il respiro segue il gradino del vetro, com'era (F9.15c); da
+ *   grande respira sempre.
  */
 @Composable
 fun FluidAriaMark(
@@ -219,6 +236,8 @@ fun FluidAriaMark(
   announce: Boolean = true,
   strings: FluidAriaStrings = FluidAriaStrings.of(fluidLanguage()),
   shadow: FluidAriaShadow = FluidAriaMarkDefaults.Shadow,
+  poke: Any? = null,
+  breathe: Boolean = false,
 ) {
   val density = LocalDensity.current.density
   val motion = LocalFluidMotionPolicy.current
@@ -232,8 +251,9 @@ fun FluidAriaMark(
   // il vetro concede la vita d'ambiente, cioè sul gradino più alto della sua scala automatica e senza risparmio
   // energetico. Sugli altri gradini la Perla sta ferma fra un gesto e l'altro, com'era. In «finito», da media e da
   // piccola, non respira su nessun gradino: il segnale torna tre volte e poi è ferma (lo decide la simulazione).
+  // R39 (K-11): con `breathe` l'app lo chiede lei, senza il gradino; il permesso del vetro allora non si legge nemmeno.
   val ambient = rememberFluidGlassAmbient()
-  val breathing = sizeClass == AriaPearlSize.Large || ambient.allowed
+  val breathing = sizeClass == AriaPearlSize.Large || breathe || ambient.allowed
   pearl.ambient = ambient
   // Il verdetto del compilatore sul corpo della goccia, qui e non nel disegno: la prima volta può compilare (una volta
   // per processo), poi è una lettura. Falso sotto Android 13 o su un rifiuto: il disegno a sagome.
@@ -265,14 +285,13 @@ fun FluidAriaMark(
   val probe = LocalAriaPearlProbe.current
   if (probe != null) SideEffect { probe(pearl) }
   // F9.16d · Il tuffo a richiesta: chi impagina la Perla alza il contatore (`LocalAriaPearlCue`), e lei lo fa una volta.
-  // Il contatore che c'era quando è nata non conta: una Perla che arriva non ripete un tuffo vecchio.
+  // R39 (K-11): lo stesso con `poke`, pubblico. I valori che c'erano quando è nata non contano: una Perla che arriva non
+  // ripete un tuffo vecchio. Un effetto solo per i due, così due cambi nello stesso fotogramma fanno un tuffo solo; un
+  // cambio mentre la Perla non può muoversi si consuma senza tuffo. `pearl` è la stessa per tutta la vita del nodo.
   val cue = LocalAriaPearlCue.current
-  val cued = remember(pearl) { intArrayOf(cue) }
-  LaunchedEffect(pearl, cue, canMove) {
-    if (cue != cued[0]) {
-      cued[0] = cue
-      if (canMove) pearl.cue()
-    }
+  val asked = remember(pearl) { AriaPearlRequests(cue, poke) }
+  LaunchedEffect(cue, poke, canMove) {
+    if (asked.take(cue, poke) && canMove) pearl.cue()
   }
 
   // La lente: solo dove si vede (da media in su), dove c'è qualcosa da piegare e dove il dispositivo la sa disegnare.
@@ -333,6 +352,38 @@ fun FluidAriaMark(
   }
 }
 
+/** La firma della R38, senza `poke` e `breathe` (R39, K-11): mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAriaMark(
+  state: FluidAriaState,
+  modifier: Modifier = Modifier,
+  size: Dp = FluidAriaMarkDefaults.Medium,
+  level: () -> Float = FluidAriaMarkDefaults.Silent,
+  backdrop: GlassBackdropState? = currentCanvasBackdrop() ?: LocalGlassBackdrop.current,
+  animated: Boolean = true,
+  announce: Boolean = true,
+  strings: FluidAriaStrings = FluidAriaStrings.of(fluidLanguage()),
+  shadow: FluidAriaShadow = FluidAriaMarkDefaults.Shadow,
+) = FluidAriaMark(
+  state = state, modifier = modifier, size = size, level = level, backdrop = backdrop, animated = animated,
+  announce = announce, strings = strings, shadow = shadow, poke = null, breathe = false,
+)
+
+/**
+ * R39 (K-11) · Le due richieste di tuffo che la Perla ha già visto: il contatore di «Chiedi ad Aria»
+ * (`LocalAriaPearlCue`) e il `poke` dell'app. Nasce coi valori della nascita, che quindi non contano.
+ */
+private class AriaPearlRequests(private var cue: Int, private var poke: Any?) {
+  /** Vero se almeno uno dei due è cambiato da quello visto l'ultima volta; da qui in poi conta come visto. */
+  fun take(cue: Int, poke: Any?): Boolean {
+    val changed = cue != this.cue || poke != this.poke
+    this.cue = cue
+    this.poke = poke
+    return changed
+  }
+}
+
 /**
  * Prepara la Perla prima che compaia: chiede al riscaldamento del vetro di compilare il programma della goccia (e
  * della lente, con [lens]: serve solo a una Perla da 27 dp in su con uno sfondo da piegare), fuori schermo e a finestra
@@ -362,7 +413,8 @@ internal val LocalAriaPearlProbe = staticCompositionLocalOf<((AriaPearl) -> Unit
 
 /**
  * F9.16d · Il tuffo a richiesta: un contatore che chi impagina la Perla alza quando vuole la posa breve del riposo (la
- * piccola che si tuffa nella grande e riesce). Lo usa «Chiedi ad Aria» per il logo toccato: una chat nuova.
+ * piccola che si tuffa nella grande e riesce). Lo usa «Chiedi ad Aria» per il logo toccato: una chat nuova. Per le
+ * app la stessa cosa è pubblica come parametro, `FluidAriaMark(poke = …)` (R39, K-11): questo resta interno.
  */
 internal val LocalAriaPearlCue = androidx.compose.runtime.compositionLocalOf { 0 }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -26,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.Shader
@@ -40,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
@@ -48,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +61,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
@@ -79,6 +85,7 @@ import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -131,6 +138,18 @@ import kotlinx.coroutines.launch
  * sistema ([LocalFluidSystemContrast]). Il testo grande al 200 % allarga le righe e l'area: il componente cresce in
  * altezza e non taglia niente.
  *
+ * **La lucentezza** (R39, K-16, [processing]): mentre l'app ripulisce o invia le parole (la dettatura avanzata, l'invio),
+ * una fascia del colore [FluidLiveDictationColors.accent] scorre sulle lettere nel verso della lettura, in
+ * [FluidLiveDictationDefaults.ShineMillis], poi una pausa di [FluidLiveDictationDefaults.ShinePauseMillis] e di nuovo. È
+ * disegnata **dentro** il componente, sulle sole lettere e sopra alone e inchiostro già composti: l'alone non si accende
+ * e non serve uno `SrcAtop` da fuori (che prenderebbe anche l'alone, perché alone e inchiostro stanno nello stesso
+ * livello). Costa un livello con la sagoma delle lettere, registrato una volta per testo, e a ogni fotogramma del
+ * passaggio la registrazione di due operazioni (la sagoma e la fascia); niente misure, l'alone non si registra di nuovo,
+ * e nella pausa nessun fotogramma. Col **movimento ridotto** non si muove: le lettere prendono una tinta ferma del
+ * colore della parola nuova, senza fotogrammi. Col **contrasto alto** del sistema non c'è né luce né tinta, come per la
+ * parola nuova. TalkBack la dice come stato del pulsante («in elaborazione», [processingLabel]), senza regione viva.
+ * Spenta (di serie) il componente disegna come prima e non chiede fotogrammi.
+ *
  * **Dentro la zona della tastiera** (PampAI) il tocco arriva attraverso la parte non toccabile della finestra della
  * tastiera, quindi con `MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED`. L'app **non** deve mettere
  * `filterTouchesWhenObscured` (né sulla vista che ospita il componente né sulla finestra), se no Android butta via
@@ -152,6 +171,11 @@ import kotlinx.coroutines.launch
  * @param enabled falso: il tocco e l'azione di TalkBack non ci sono (resta un pulsante disabilitato, senza azione di tocco).
  * @param reducedMotion forza il movimento ridotto anche se la policy del tema lo consente.
  * @param commitLabel l'azione detta da TalkBack («Tocca due volte per …»).
+ * @param processing R39 (K-16) · vero mentre l'app ripulisce o invia le parole (nella Fluid Keyboard gli stati
+ *   `CLEANING` e `SENDING`; nel ponte la fase `cleaning` della dettatura avanzata): la lucentezza scorre sulle lettere
+ *   (vedi sopra). Di serie falso: niente luce e nessun fotogramma in più.
+ * @param processingLabel lo stato detto da TalkBack quando [processing] è vero: di serie «in elaborazione»
+ *   («processing» in inglese), dalle risorse dell'engine.
  */
 @Composable
 fun FluidLiveDictationText(
@@ -165,10 +189,13 @@ fun FluidLiveDictationText(
   enabled: Boolean = true,
   reducedMotion: Boolean = false,
   commitLabel: String = stringResource(R.string.fluid_live_dictation_commit),
+  processing: Boolean = false,
+  processingLabel: String = stringResource(R.string.fluid_live_dictation_processing),
 ) {
   val policy = LocalFluidMotionPolicy.current
   val still = reducedMotion || policy.reducedMotion
-  val plainInk = still || LocalFluidSystemContrast.current >= FluidSystemContrast.High
+  val highContrast = LocalFluidSystemContrast.current >= FluidSystemContrast.High
+  val plainInk = still || highContrast
   val specScale = policy.specScale
   val measurer = rememberTextMeasurer(cacheSize = 0)
   val scope = rememberCoroutineScope()
@@ -213,6 +240,19 @@ fun FluidLiveDictationText(
     Modifier.drawBehind { model.draw(this, baseLayer, accentLayer, wordsLayer, leavingLayer) }
   }
 
+  // R39 (K-16) · La lucentezza. I suoi due livelli nascono solo la prima volta che serve (un testo dal vivo che non la
+  // accende mai non li ha) e vivono finché vive il componente. Il passaggio della fascia gira solo se si muove.
+  val shine = when {
+    !processing || highContrast -> LiveShine.Off
+    still -> LiveShine.Still
+    else -> LiveShine.Moving
+  }
+  val graphics = LocalGraphicsContext.current
+  SideEffect { model.shine(shine, graphics) }
+  DisposableEffect(model) { onDispose { model.releaseShine() } }
+  val sweeps = shine == LiveShine.Moving && text.isNotBlank()
+  LaunchedEffect(model, sweeps, specScale) { model.sweep(sweeps, specScale) }
+
   val band = Modifier
     // Un RenderNode suo: una luce che si muove accanto o sotto non fa ridisegnare le parole.
     .graphicsLayer()
@@ -220,6 +260,7 @@ fun FluidLiveDictationText(
       if (text.isBlank()) Modifier else Modifier.semantics {
         role = Role.Button
         contentDescription = text.trim()
+        if (processing) stateDescription = processingLabel
         if (enabled) onClick(label = commitLabel) { commit(); true } else disabled()
       },
     )
@@ -266,6 +307,28 @@ fun FluidLiveDictationText(
     layout(width, height) { child.place(0, bandTop) }
   }
 }
+
+/** La firma della R38, senza `processing` e `processingLabel` (R39, K-16): mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidLiveDictationText(
+  text: String,
+  haloColor: Color,
+  onCommit: () -> Unit,
+  modifier: Modifier = Modifier,
+  latestWord: TextRange? = FluidLiveDictation.latestWord(text),
+  colors: FluidLiveDictationColors = FluidLiveDictationDefaults.colors(),
+  style: TextStyle = FluidLiveDictationDefaults.textStyle(),
+  enabled: Boolean = true,
+  reducedMotion: Boolean = false,
+  commitLabel: String = stringResource(R.string.fluid_live_dictation_commit),
+) = FluidLiveDictationText(
+  text = text, haloColor = haloColor, onCommit = onCommit, modifier = modifier, latestWord = latestWord, colors = colors,
+  style = style, enabled = enabled, reducedMotion = reducedMotion, commitLabel = commitLabel, processing = false,
+)
+
+/** R39 (K-16) · La lucentezza: spenta, ferma (movimento ridotto: una tinta) o in passaggio. */
+private enum class LiveShine { Off, Still, Moving }
 
 /** I colori del testo dal vivo. L'alone ha il suo parametro, `haloColor`, perché viene dal foglio dell'app. */
 @Immutable
@@ -330,6 +393,15 @@ object FluidLiveDictationDefaults {
 
   /** L'opacità dell'alone sotto il dito nel tema scuro (inchiostro chiaro): 18 %. */
   const val PressAlphaDark: Float = .18f
+
+  /**
+   * R39 (K-16) · Quanto ci mette la lucentezza di `processing` ad attraversare le parole, da un bordo all'altro (scelta
+   * dell'engine: un passaggio calmo, più lento della parola nuova). Segue la scala delle animazioni del sistema.
+   */
+  const val ShineMillis: Int = 1_200
+
+  /** R39 (K-16) · La pausa fra un passaggio della lucentezza e il successivo: in pausa nessun fotogramma. */
+  const val ShinePauseMillis: Int = 600
 
   /**
    * Lo stile di serie: la famiglia dei titoli del tema a 24 sp, seminero (scelta dell'engine: il prototipo non dice il
@@ -571,6 +643,52 @@ private class LiveDictationModel {
   private var pressBrushRadius = Float.NaN
   private var pressBrush: PressRadialBrush? = null
 
+  // R39 (K-16) · La lucentezza: il modo (uno stato, così cambiarlo ridisegna), i due livelli (nascono la prima volta che
+  // servono), il passaggio della fascia da 0 a 1, e quello che è già registrato, per non registrarlo di nuovo.
+  private var shineMode by mutableStateOf(LiveShine.Off)
+  private var graphics: GraphicsContext? = null
+  private var maskLayer: GraphicsLayer? = null
+  private var shineLayer: GraphicsLayer? = null
+  private val sweepProgress = Animatable(0f)
+  private var maskVis: TextLayoutResult? = null
+  private var maskSize = IntSize.Zero
+  private var maskX = Float.NaN
+  private var maskY = Float.NaN
+  private var shineRecorded = LiveShine.Off
+  private var shineColor = Color.Unspecified
+  private var shineLeft = Float.NaN
+  private var shineBrush: Brush? = null
+  private var shineBrushColor = Color.Unspecified
+  private var shineBrushWidth = Float.NaN
+  private var shineWidth = 0f
+  private var shineHeight = 0f
+  private var shineDensity: Density? = null
+  private var wordsHasShine = false
+
+  /** Il passaggio della fascia, registrato senza allocare: la sagoma delle lettere e sopra, solo dentro, la fascia. */
+  private val drawSweep: DrawScope.() -> Unit = {
+    val mask = maskLayer
+    val brush = shineBrush
+    if (mask != null && brush != null) {
+      drawLayer(mask)
+      val left = shineLeft
+      // Il pennello è legato alla tela: spostando la tela la fascia si sposta, il rettangolo (che copre tutto il
+      // livello, così dove la fascia è trasparente la sagoma si cancella) torna al suo posto.
+      translate(left = left) {
+        drawRect(brush, topLeft = Offset(-left, 0f), size = Size(shineWidth, shineHeight), blendMode = BlendMode.SrcIn)
+      }
+    }
+  }
+
+  /** La tinta ferma del movimento ridotto: la sagoma delle lettere tinta tutta allo stesso modo. */
+  private val drawTint: DrawScope.() -> Unit = {
+    val mask = maskLayer
+    if (mask != null) {
+      drawLayer(mask)
+      drawRect(color = shineColor, alpha = ShineStillAlpha, blendMode = BlendMode.SrcIn)
+    }
+  }
+
   private class Rise(
     val from: Float,
     val progress: Animatable<Float, *>,
@@ -586,6 +704,62 @@ private class LiveDictationModel {
   }
 
   fun measuredVisible(): TextLayoutResult? = cachedVisible
+
+  /** R39 (K-16) · Il modo della lucentezza; la prima volta che serve nascono i suoi due livelli. */
+  fun shine(mode: LiveShine, context: GraphicsContext) {
+    if (mode != LiveShine.Off && shineLayer == null) {
+      graphics = context
+      maskLayer = context.createGraphicsLayer()
+      // Fuori schermo: la fascia entra solo dove ci sono le lettere (SrcIn sulla sagoma), poi il livello si posa sopra.
+      shineLayer = context.createGraphicsLayer().also { it.compositingStrategy = CompositingStrategy.Offscreen }
+    }
+    shineMode = mode
+  }
+
+  /** R39 (K-16) · Il componente esce: i due livelli della lucentezza tornano al sistema. */
+  fun releaseShine() {
+    val context = graphics ?: return
+    shineLayer?.let(context::releaseGraphicsLayer)
+    maskLayer?.let(context::releaseGraphicsLayer)
+    shineLayer = null
+    maskLayer = null
+    graphics = null
+  }
+
+  /**
+   * R39 (K-16) · Il passaggio della fascia: da un bordo all'altro in [FluidLiveDictationDefaults.ShineMillis], poi la
+   * pausa (nessun fotogramma), e di nuovo, finché [moves] resta vero. Con [moves] falso torna all'inizio e non chiede
+   * niente.
+   */
+  suspend fun sweep(moves: Boolean, specScale: Float) {
+    if (!moves) {
+      sweepProgress.snapTo(0f)
+      return
+    }
+    val millis = (FluidLiveDictationDefaults.ShineMillis * specScale).toInt()
+    if (millis <= 0) return
+    val pause = (FluidLiveDictationDefaults.ShinePauseMillis * specScale).toLong().coerceAtLeast(1L)
+    while (true) {
+      sweepProgress.snapTo(0f)
+      sweepProgress.animateTo(1f, tween(millis, easing = LinearEasing))
+      delay(pause)
+    }
+  }
+
+  private fun ensureShineBrush(color: Color, band: Float): Brush {
+    val cached = shineBrush
+    if (cached != null && color == shineBrushColor && band == shineBrushWidth) return cached
+    // Trasparente ai due lati dello stesso colore: la sfumatura non scurisce i bordi della fascia.
+    return Brush.horizontalGradient(
+      listOf(color.copy(alpha = 0f), color.copy(alpha = color.alpha * ShinePeak), color.copy(alpha = 0f)),
+      startX = 0f,
+      endX = band,
+    ).also {
+      shineBrush = it
+      shineBrushColor = color
+      shineBrushWidth = band
+    }
+  }
 
   fun measure(
     measurer: TextMeasurer,
@@ -828,13 +1002,63 @@ private class LiveDictationModel {
     val weight = if (visWord == null) 0f else (accentWeight?.value ?: 0f).coerceIn(0f, 1f)
     accent.alpha = weight
     val hasAccent = visWord != null
-    if (!hasWordsRecorded || layerSize != wordsSize || hasAccent != wordsHasAccent) {
+
+    // R39 (K-16) · La lucentezza: la sagoma delle sole lettere, registrata una volta per testo, e sopra la fascia (o la
+    // tinta ferma) solo dentro la sagoma. Sta nel livello delle parole sopra alone e inchiostro già composti: si stringe
+    // col dito e sale con le righe come loro, e l'alone non la vede.
+    val mode = shineMode
+    val mask = maskLayer
+    val shine = shineLayer
+    val hasShine = mode != LiveShine.Off && mask != null && shine != null
+    if (mode != LiveShine.Off && mask != null && shine != null) {
+      if (vis !== maskVis || layerSize != maskSize || inLayerX != maskX || inLayerY != maskY) {
+        FluidLiveDictationDiagnostics.recordings++
+        record(mask, layerSize) {
+          translate(inLayerX, inLayerY) { drawText(vis, color = Color.Black, shadow = Shadow.None, drawStyle = Fill) }
+        }
+        maskVis = vis
+        maskSize = layerSize
+        maskX = inLayerX
+        maskY = inLayerY
+        shineRecorded = LiveShine.Off
+      }
+      val layerDensity = shineDensity?.takeIf { it.density == density && it.fontScale == fontScale }
+        ?: Density(density, fontScale).also { shineDensity = it }
+      if (mode == LiveShine.Still) {
+        if (shineRecorded != LiveShine.Still || colors.accent != shineColor) {
+          shineColor = colors.accent
+          shine.record(layerDensity, layoutDirection, layerSize, drawTint)
+          shineRecorded = LiveShine.Still
+        }
+      } else {
+        // Il verso della lettura: da sinistra, o da destra in una lingua che si scrive da destra. Ai due capi del
+        // passaggio la fascia è tutta fuori dal livello, quindi la ripartenza e la pausa non si vedono.
+        val width = layerSize.width.toFloat()
+        val band = max(width * ShineBandFraction, ShineBandMin.toPx())
+        val travel = width + band
+        val p = sweepProgress.value
+        val left = if (layoutDirection == LayoutDirection.Rtl) width - p * travel else p * travel - band
+        if (shineRecorded != LiveShine.Moving || colors.accent != shineColor || left != shineLeft) {
+          shineColor = colors.accent
+          ensureShineBrush(colors.accent, band)
+          shineLeft = left
+          shineWidth = width
+          shineHeight = layerSize.height.toFloat()
+          shine.record(layerDensity, layoutDirection, layerSize, drawSweep)
+          shineRecorded = LiveShine.Moving
+        }
+      }
+    }
+
+    if (!hasWordsRecorded || layerSize != wordsSize || hasAccent != wordsHasAccent || hasShine != wordsHasShine) {
       record(words, layerSize) {
         drawLayer(base)
         if (hasAccent) drawLayer(accent)
+        if (hasShine && shine != null) drawLayer(shine)
       }
       wordsSize = layerSize
       wordsHasAccent = hasAccent
+      wordsHasShine = hasShine
       hasWordsRecorded = true
     }
 
@@ -940,6 +1164,16 @@ private class LiveDictationModel {
 }
 
 private val PressRadialStops = listOf(0f, .55f, 1f)
+
+/** R39 (K-16) · La fascia della lucentezza: quattro decimi della larghezza delle parole, e mai meno di 64 dp. */
+private const val ShineBandFraction = .4f
+private val ShineBandMin = 64.dp
+
+/** R39 (K-16) · Quanto è piena la fascia al centro: le lettere prendono quasi tutto il colore della parola nuova. */
+private const val ShinePeak = .9f
+
+/** R39 (K-16) · La tinta ferma del movimento ridotto: un terzo del colore della parola nuova sulle lettere. */
+private const val ShineStillAlpha = .35f
 
 private class PressRadialBrush(
   private val center: Offset,

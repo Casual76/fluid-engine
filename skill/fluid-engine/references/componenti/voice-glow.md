@@ -230,6 +230,20 @@ Box(Modifier.fillMaxWidth().height(zona)) {
   né sfumatura animata, pressione senza scala con l'alone subito pieno, e **nessuna parola colorata**: ferma,
   salterebbe di parola in parola e sarebbe la parte meno leggibile. Lo stesso col contrasto alto del sistema
   (`LocalFluidSystemContrast`). Al 200 % del testo le righe e l'area crescono.
+- **La lucentezza** (R39, K-16, `processing = true`): mentre l'app ripulisce o invia le parole (nella Fluid Keyboard
+  gli stati `CLEANING` e `SENDING`; nel ponte la fase `AiAssistDictation.PhaseCleaning`) una fascia del colore `accent` scorre sulle lettere nel verso della lettura in 1,2 s
+  (`FluidLiveDictationDefaults.ShineMillis`), poi 0,6 s di pausa (`ShinePauseMillis`) senza fotogrammi, e di nuovo.
+  È disegnata **dentro** il componente, sulle sole lettere e sopra alone e inchiostro già composti: l'alone non si
+  accende, e non serve (né funziona bene) uno `SrcAtop` da fuori. Col movimento ridotto una tinta ferma (un terzo
+  di `accent`) e nessun fotogramma; col contrasto alto né luce né tinta. TalkBack la dice come stato del pulsante,
+  «in elaborazione» («processing»; `processingLabel` per un'altra lingua). Di serie è spenta e non costa niente.
+
+  ```kotlin
+  FluidLiveDictationText(
+    text = parole, haloColor = foglio, onCommit = { inserisciCosiComE() },
+    processing = ripulisce || invia,   // R39 · K-16
+  )
+  ```
 
 **Dentro la zona della tastiera** (PampAI, `canvas` del contratto) il tocco passa attraverso la parte non toccabile
 della finestra della tastiera e arriva con `MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED`. Non mettere
@@ -242,8 +256,13 @@ quattro righe (mai tutta la dettatura e mai lo schermo intero). Salita, pression
 proprietà dei livelli (`alpha`, traslazione, scala), senza ricomporre maschere a ogni fotogramma; l'eventuale riga che
 esce in alto viene registrata una volta sola e sfuma cambiando `alpha`. Con le parole ferme il componente non misura,
 non registra e non ridisegna, anche se la luce sotto si muove a ogni fotogramma (`LiveDictationTextTest`, coi contatori
-di `FluidLiveDictationDiagnostics`).
+di `FluidLiveDictationDiagnostics`). La lucentezza accesa aggiunge un livello con la sagoma delle lettere, registrato
+una volta per testo, e a ogni fotogramma del passaggio due operazioni registrate (la sagoma e la fascia): niente
+misure, l'alone non si registra di nuovo (`R39K16LiveDictationShineTest`).
 
 La scena «Elementi nuovi» → «Dettatura dal vivo» → «Testo dal vivo» (`novita.scene = testo-dal-vivo`) detta una frase
 simulata sopra la luce. Le prove sono `FluidLiveDictationTextTest` (engine-ui) e `LiveDictationTextTest` (sample:
 righe, colore, pressione, TalkBack, movimento ridotto, contrasto alto, RTL, 200 %, leggibilità a pixel, scena e costo).
+Per la lucentezza (R39): `R39K16LiveDictationShineTest` (sample: spenta identica a prima e senza fotogrammi, la fascia
+che scorre e la pausa, RTL, movimento ridotto, contrasto alto, TalkBack) e `R39K16LiveDictationSignatureTest`
+(engine-ui: firme JVM, la vecchia nascosta, e la parola nuova in italiano e in inglese).

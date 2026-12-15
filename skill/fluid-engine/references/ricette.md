@@ -272,6 +272,14 @@ che si trasforma, «Chiedi ad Aria», la ricerca, i fogli e i menu funzionano; i
    e sotto si comporta come senza proprietario (i componenti funzionano, l'indietro non li chiude).
 3. **Nei componenti dell'app** che possono finire in un servizio, `FluidBackHandler` al posto di `BackHandler`.
 
+**La Perla e il testo dal vivo nella tastiera (R39, K-11 e K-16).** La Perla piccola della barra in alto si tiene viva
+con due parametri, senza rimedi suoi: `FluidAriaMark(state, size = FluidAriaMarkDefaults.Small, poke = tocchi,
+breathe = true)`, dove `poke` fa il tuffo a ogni cambio e `breathe` la fa respirare anche dove il vetro non arriva al
+gradino alto ([ai-ui-perla.md](moduli/ai-ui-perla.md)). Mentre la dettatura ripulisce o invia,
+`FluidLiveDictationText(..., processing = true)` fa scorrere la lucentezza sulle lettere da dentro il componente, al
+posto di uno `SrcAtop` da fuori ([voice-glow.md](componenti/voice-glow.md)). Tutti e tre rispettano «Riduci
+animazioni» e di serie sono spenti.
+
 Prove: `F8p67NoBackOwnerTest` (sample: «Chiedi ad Aria» e il menu che si trasforma in una finestra senza proprietario
 del back) e `F8p67FluidBackHandlerTest`. Le altre richieste della tastiera (il campo esterno di «Chiedi ad Aria», i
 margini nella finestra della tastiera) sono in `qa/T0/k07.md` del suo repo.

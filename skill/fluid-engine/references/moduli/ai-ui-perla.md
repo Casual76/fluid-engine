@@ -55,6 +55,8 @@ fun FluidAriaMark(
   announce: Boolean = true,
   strings: FluidAriaStrings = FluidAriaMarkDefaults.Strings,
   shadow: FluidAriaShadow = FluidAriaMarkDefaults.Shadow,
+  poke: Any? = null,          // R39 · K-11
+  breathe: Boolean = false,   // R39 · K-11
 )
 ```
 
@@ -68,6 +70,13 @@ fun FluidAriaMark(
 | `announce` | vero perché TalkBack dica lo stato; falso dove un testo accanto lo dice già |
 | `strings` | le frasi per TalkBack (`FluidAriaStrings`, con `english()`) |
 | `shadow` | che cosa la goccia posa fuori da sé (`FluidAriaShadow`): di serie `OfLight` |
+| `poke` | R39 (K-11) · **il tuffo a richiesta**: a ogni cambio del valore (con `equals`) la Perla fa una volta il tuffo del riposo, la piccola nella grande e fuori, in mezzo secondo. Il valore con cui nasce non conta; col movimento ridotto, fuori schermo, in secondo piano, con `animated = false` o se non è la Perla che si muove nella pagina il cambio passa senza tuffo (e non si recupera). Si vede a riposo. È lo stesso tuffo del logo toccato in «Chiedi ad Aria»: due cambi nello stesso fotogramma fanno un tuffo solo. Di serie `null` |
+| `breathe` | R39 (K-11) · **il respiro esplicito**: vero perché a riposo respiri anche da piccola e da media **senza il gradino alto del vetro**, allo stesso ritmo e costo della grande (trenta passi al secondo, segnati come vita d'ambiente). Solo a riposo; niente col movimento ridotto, fuori schermo o in secondo piano; non guarda il risparmio energetico. Di serie falso: il respiro segue il gradino del vetro (F9.15c) |
+
+**Nella tastiera (K-11, Fluid Keyboard).** La Perla piccola della barra in alto: `FluidAriaMark(state, size =
+FluidAriaMarkDefaults.Small, poke = tocchi, breathe = true)`, con `tocchi` un contatore che l'app alza quando vuole il
+tuffo. Sostituisce il rimedio `bar/PearlLife.kt` della tastiera (respiro suo a 30 passi e rimbalzo con anello): il
+respiro è quello della Perla, e sui Samsung senza sfocatura respira lo stesso.
 
 **Trappola: il `backdrop` non deve contenere la Perla.** Una goccia che piega una registrazione in cui c'è lei stessa è
 un riflesso che non si ferma (è la stessa regola delle superfici di contenuto, [vetro](../componenti/vetro.md)). Il valore
@@ -191,7 +200,8 @@ automatico». Il livello è quello che il vetro calcola già per la sua finestra
 | vetro `Pieno` | respira | **respira** |
 | vetro `Ridotto` o `Protetto`: il dispositivo fatica, è caldo, ha poca memoria, o non è fra quelli che partono dal gradino alto | respira | ferma fra un gesto e l'altro |
 | risparmio energetico acceso (il vetro scende a `Ridotto`) | respira | ferma fra un gesto e l'altro |
-| «Riduci movimento», `animated = false`, una Perla che non è la prima della pagina | ferma | ferma |
+| `breathe = true` (R39, K-11), su qualunque gradino e anche col risparmio energetico | respira | **respira** |
+| «Riduci movimento», `animated = false`, una Perla che non è la prima della pagina | ferma | ferma (anche con `breathe`) |
 
 - **La porta è `rememberFluidGlassAmbient()`**, nuova in `engine-ui` (`FluidGlassAmbient`): `allowed` è il permesso,
   uno stato di Compose. Quando la scala del vetro scende la Perla si posa e dorme; quando risale riprende a respirare.
@@ -341,6 +351,13 @@ quadrato arrotondato. Lo strato davanti si rifà con `strumenti/icona.py` della 
   nel ripiego a sagome. `FluidGlassAmbientTest` (`engine-ui`): la regola del permesso. Nella galleria
   `F9p15AriaUiTest` (l'interruttore «Gradino basso (prova)») e `F9p15cBreathCostTest` (il costo, col banco dei
   bilanci).
+- **R39 (K-11).** `R39K11AriaPokeTest`: un cambio di `poke` fa un tuffo, il valore della nascita nessuno, il movimento
+  ridotto e il fuori schermo nessuno (e nessun tuffo vecchio tornando in vista), il contatore di «Chiedi ad Aria» e
+  `poke` insieme un tuffo solo; `breathe` fa respirare la piccola sul gradino basso coi passi segnati, allo stesso
+  ritmo della grande, non col movimento ridotto e non in «finito»; le firme JVM, la vecchia nascosta. Nella galleria
+  `R39K11BreathCostTest`: il costo di `breathe` sul gradino basso col banco dei bilanci, uguale a quello del gradino
+  alto di `F9p15cBreathCostTest`. **Non visto su un dispositivo**: il tuffo e il respiro della Perla piccola nella
+  barra della tastiera si guardano sul Tab S9.
 - **Sul PC, con lo shader vero**: le tavole e i video della consegna sono resi con skia dalle due sorgenti AGSL e dalle
   pose della simulazione (`strumenti/` della sessione). È lo stesso compilatore di Android, ma non è un telefono.
 - **Non verificato:** niente di tutto questo è stato visto su un dispositivo. Il respiro da media e da piccola sul

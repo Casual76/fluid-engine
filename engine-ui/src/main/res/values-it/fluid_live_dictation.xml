@@ -2,4 +2,6 @@
 <resources>
   <!-- K-14 · L'azione di TalkBack sul testo dal vivo della dettatura: «Tocca due volte per inserire così com'è». -->
   <string name="fluid_live_dictation_commit">inserire così com\'è</string>
+  <!-- R39 · K-16 · Lo stato detto da TalkBack mentre l'app ripulisce o invia le parole (la lucentezza di `processing`). -->
+  <string name="fluid_live_dictation_processing">in elaborazione</string>
 </resources>

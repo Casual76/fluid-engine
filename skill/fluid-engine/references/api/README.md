@@ -16,7 +16,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 206 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
-| [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 47 |
+| [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 50 |
 | [Vetro](vetro.md) | 36 | 288 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 127 |
 | [Tema, forma, tipo](tema.md) | 12 | 168 |

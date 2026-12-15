@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fluid_wear_confirm">Conferma</string>
+    <string name="fluid_wear_cancel">Annulla</string>
+    <string name="fluid_wear_done">Fatto</string>
+</resources>

@@ -66,4 +66,9 @@ dependencies {
   testImplementation "androidx.wear.tiles:tiles-renderer:${engine.wearTiles}"
   testImplementation "androidx.wear.tiles:tiles-testing:${engine.wearTiles}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  // R39-N (FY-70, FY-71): la riga con interruttore e i dialoghi si provano come si vedono, in Robolectric, con la regola
+  // di Compose e il suo orologio di prova. Solo nelle prove, come negli altri moduli (engine-scan).
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
 }

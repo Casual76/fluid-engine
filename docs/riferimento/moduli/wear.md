@@ -43,6 +43,9 @@ telefono in [`../design-system.md`](../design-system.md) e [`../regole.md`](../r
 | un segno che compare e svanisce sopra un'immagine (il glifo di play/pausa al tocco) | `FluidGlassBadge(backdrop)` (non e' un bottone) |
 | una pillola di vetro in una home su pagina nera (Cerca, Libreria) | `FluidWearPill(onClick)`: ha gia' un backdrop vuoto di serie e `FluidWearGlass.pageTint()` |
 | un avviso breve al centro («non e' andata») | `FluidWearToast(message)`; il chiamante decide quando sparisce (`null`) |
+| una riga con interruttore (impostazioni, preferenze) | `FluidWearToggleRow(label, checked, onCheckedChange)`; **non** `SwitchButton` di Wear M3 (R39 · FY-70) |
+| chiedere «sei sicuro?» prima di un'azione | `FluidWearConfirmDialog(show, onDismissRequest, title, onConfirm)`, `destructive = true` se cancella; **non** `AlertDialog` di Wear M3 (R39 · FY-71) |
+| dire «fatto» e chiudersi da solo | `FluidWearSuccessDialog(show, onDismissRequest)`; **non** `SuccessConfirmationDialog` di Wear M3 (R39 · FY-71) |
 | l'avanzamento attorno al bordo | `FluidEdgeProgressRing` (anello inset, sul nero) o `FluidEdgeGlowRing` (sul bordo vero, con alone e testa, per una copertina) |
 | un livello che si vede solo mentre cambia (volume, luminosita') | `FluidEdgeLevelArc(level)` su un tratto del bordo |
 | una fila di azioni piccole sotto il contenuto | `FluidArcRow` (segue la ghiera) con `edgeClearance = FluidWearDimens.ArcEdgeClearance`; **non** una `Row` (taglia il cerchio con una retta) |
@@ -768,6 +771,99 @@ LaunchedEffect(avviso) { if (avviso != null) { delay(2_500); avviso = null } }  
 
 **Versione.** 3.0.4.
 
+## `FluidWearToggleRow` (R39 · FY-70)
+
+**Cos'e'.** Una riga con interruttore: l'etichetta, forse una seconda riga, forse un'icona, e a destra l'interruttore. Prende il posto di
+`SwitchButton` di Wear M3. Lo stile e' quello di `FluidWearListRow`: **senza contenitore**, su nero, risponde al dito con la scala di
+pressione dell'engine (`fluidPressable`).
+
+```kotlin
+var vibrazione by remember { mutableStateOf(true) }
+FluidWearToggleRow(
+  label = "Vibrazione",
+  secondaryLabel = if (vibrazione) "Attiva" else "Spenta",   // facoltativa
+  checked = vibrazione,
+  onCheckedChange = { vibrazione = it },                     // il valore NUOVO: la riga non tiene stato
+  icon = { Icon(VibrationGlyph, contentDescription = null) }, // facoltativa, 24 dp
+)
+```
+
+**Comportamento.**
+
+- **Il tocco e' su tutta la riga**, non solo sull'interruttore: altezza minima 48 dp (`FluidWearDimens.MinTouchTarget`), larghezza piena.
+  `onCheckedChange` riceve il contrario di `checked`; non e' mai chiamata con `enabled = false`.
+- **Una vibrazione sola per cambio**, quella dell'interruttore: `ToggleOn` o `ToggleOff` secondo dove va, come `FluidToggleRow` del telefono
+  (`fluidPressable(haptic = null)`: la riga non suona anche il `Tap`).
+- **TalkBack**: un nodo solo, `Role.Switch` con `ToggleableState` (il sistema dice «attivo» / «non attivo» nella lingua del telefono), il nome e la
+  seconda riga letti insieme. Spenta: `disabled`, lo stato resta leggibile, la riga sfuma al 38%.
+- **Disegno**: pista 40 x 24 dp (accento acceso, `onSurface` al 28% spento) e pomello da 18 dp, tutto disegnato: **nessun vetro** (quello del telefono e'
+  64 dp con la lente, e un vetro che si ricattura a ogni cambio costa batteria per un segno che dice «si» o «no»). Etichetta `titleMedium`
+  (due righe, ellipsis), seconda riga `bodySmall` su `onSurfaceVariant` (due righe). L'icona prende l'accento quando e' acceso.
+- **Movimento**: il pomello scivola con `FluidMotion.snappy()` e il colore va con lui; con **«Riduci animazioni»** (`LocalFluidMotionPolicy.reducedMotion`) arriva subito
+  (`snap()`). Lo stato dell'animazione si legge solo nel layout e nel disegno: la riga **non si ricompone** a ogni fotogramma, e a riposo non disegna niente.
+
+**Trappole.** La riga **non tiene lo stato**: se `onCheckedChange` non aggiorna `checked`, il pomello torna dov'era. L'icona e' una lambda
+composable (come `leading` di `FluidWearListRow`): metti `contentDescription = null`, il nome lo dice gia' la riga. Come per tutto il modulo, la scala di animazione di
+sistema a zero arriva ai componenti solo se la radice e' dentro `FluidMotionPolicyProvider` (vedi «Movimento ridotto» sotto).
+
+**Versione.** 4.0 (R39 · FY-70).
+
+## `FluidWearConfirmDialog` e `FluidWearSuccessDialog` (R39 · FY-71)
+
+**Cosa sono.** Due dialoghi a tutto schermo nello stile Fluid dell'orologio, **senza dipendere dai dialoghi di Wear M3** (`AlertDialog`,
+`SuccessConfirmationDialog`): una finestra (`androidx.compose.ui.window.Dialog`) sul nero del tema, il vetro di `FluidWearGlass`, e per lo
+scorrimento a destra solo il `BasicSwipeToDismissBox` della libreria di base di Wear (`compose-foundation`). Come ogni dialogo di Wear hanno
+`show`: **non si chiudono da soli**, e chi li usa porta `show` a falso dentro `onConfirm` / `onDismissRequest`.
+
+```kotlin
+var chiedi by remember { mutableStateOf(false) }
+var fatto by remember { mutableStateOf(false) }
+
+FluidWearConfirmDialog(
+  show = chiedi,
+  onDismissRequest = { chiedi = false },          // croce, scorrimento a destra, Indietro, azione «Chiudi» di TalkBack
+  title = "Eliminare la sveglia?",
+  text = "Non si puo' annullare.",                 // facoltativo
+  destructive = true,                              // la spunta prende il colore dell'errore
+  onConfirm = { chiedi = false; elimina(); fatto = true },
+)
+
+FluidWearSuccessDialog(
+  show = fatto,
+  onDismissRequest = { fatto = false },            // si chiama da sola dopo 4 s, o con lo scorrimento
+  message = "Sveglia eliminata",                   // di serie «Fatto» / «Done»
+)
+```
+
+**`FluidWearConfirmDialog`.**
+
+- Titolo (`titleMedium`, tre righe), testo facoltativo (`bodySmall`, quattro righe, poi scorre), icona facoltativa sopra (24 dp), e **due dischi di vetro** da
+  48 dp: a sinistra la croce (`onDismissRequest`), a destra la spunta (`onConfirm`). Ognuno chiama **solo la sua** lambda.
+- Sullo schermo i tasti hanno il segno e non la parola (su un cerchio da 200 dp due parole affiancate non ci stanno): la parola e' il nome per TalkBack
+  (`confirmLabel`, di serie «Conferma» / «Confirm»; `cancelLabel`, «Annulla» / «Cancel»). Il pannello ha `paneTitle = title`, annunciato all'apertura.
+- `destructive = true`: spunta e tinta del disco nel colore dell'errore del tema (`FluidWearTheme` lo mappa da quello del telefono), per un'azione che cancella.
+- Si chiude, chiamando `onDismissRequest`, con la croce, con lo **scorrimento a destra**, con Indietro e con l'azione `Dismiss` di TalkBack.
+
+**`FluidWearSuccessDialog`.**
+
+- Un disco di vetro da 64 dp con la spunta (o la tua `icon`, 30 dp) e il `message` sotto (`titleMedium`, tre righe). **Si chiude da solo**: dopo `durationMillis`
+  (di serie `FluidWearDialogDefaults.SuccessDurationMillis` = 4000 ms, come `SuccessConfirmationDialog`) chiama `onDismissRequest`. Se chi lo usa lo chiude prima il
+  conto si ferma; riaperto, riparte da zero.
+- Il disco entra da scala 0,8 e sfumato (`FluidMotion.snappy()`) e un lampo di luce parte dal centro (`FluidGlassBurst`). **Col movimento ridotto e in ambient non
+  anima e non lampeggia**: compare finito. Dopo l'entrata non disegna piu' niente. **TalkBack**: `liveRegion = Polite` sul messaggio, annunciato appena compare.
+
+**Le parole.** `FluidWearStrings` (`confirm`, `cancel`, `done`): `FluidWearStrings()` e' l'italiano, `english()` l'inglese, `of(lingua)` quelle di una lingua,
+`fromResources(resources)` le risorse `fluid_wear_confirm`, `fluid_wear_cancel`, `fluid_wear_done` (`values/` inglese, `values-it/` italiano: come per ogni parola dell'engine,
+telefono o app in italiano → italiano, altre lingue → inglese). Di serie i dialoghi le leggono da `LocalFluidWearStrings`, che segue la lingua dell'app; un'app che
+vuole altre lingue aggiunge le stesse tre voci nel suo `values-xx/`, o passa le parole al componente (`confirmLabel`, `cancelLabel`, `message`).
+
+**Trappole.** I dialoghi sono **finestre**: sopra l'app, con il loro nero; quello che sta dietro si vede solo mentre si scorre a destra. Un testo molto lungo nel
+dialogo di conferma scorre (a un dito, o con la corona se l'app ne ha messa una). Il disco di successo ha il vetro vero con un backdrop vuoto: sul nero mostra bordo
+e luce, non rifrange niente. Non e' stato visto su un orologio vero (la VM non ha dispositivi): la disposizione sul cerchio da 192-240 dp (margini 24 / 30 dp)
+e' da guardare sul dispositivo.
+
+**Versione.** 4.0 (R39 · FY-71).
+
 ## Always-on (ambient)
 
 In ambient lo schermo si aggiorna **circa una volta al minuto**, il touch e' spento e su molti pannelli solo una frazione di pixel puo' restare
@@ -933,7 +1029,7 @@ non si tarano dall'app. Se serve cambiarle e' una modifica all'engine.
 
 ## Cosa e' verificato dai test
 
-Otto file in `engine-wear/src/test`, tutti senza dispositivo (`returnDefaultValues = true`); **nessun test visivo, nessun test strumentato** del vetro:
+Undici file in `engine-wear/src/test`, tutti senza dispositivo (`returnDefaultValues = true`); **nessun test visivo, nessun test strumentato** del vetro (i tre di R39 provano i componenti in Robolectric con la regola di Compose, senza guardarli su un orologio):
 
 - `FluidWearListPlanTest` (8): cosa va in quale riga e in che ordine per ogni stato, e soprattutto «fallito» contro «ho gia' qualcosa» (l'avviso `Stale` tiene gli elementi).
 - `FluidEdgeProgressRingTest`: progresso sicuro con durata sconosciuta, sweep, il passo di mezzo pixel (~60 ms per un brano di tre minuti), il limite 16 ms - 1 s,
@@ -944,6 +1040,8 @@ Otto file in `engine-wear/src/test`, tutti senza dispositivo (`returnDefaultValu
 - `FluidWearColorSchemeTest`: sfondo nero con i default, ruoli presi dal telefono, contrasto >= 4,5 di testo su sfondo, `*Dim` fra il ruolo e il fondo.
 - `FluidWearAccentTest`: un colore quasi nero viene alzato finche' si vede (luminanza > 0,15) restando nella famiglia, uno chiaro non si tocca.
 - `FluidWearMotionTest`: avviso con movimento ridotto senza scala; nessun `tween`/`spring`/`keyframes`/`infiniteRepeatable` nei sorgenti del modulo.
+- `R39FY70ToggleRowTest` (9, Robolectric + regola di Compose, R39 · FY-70): il tocco su tutta la riga (anche ai bordi e sulla seconda riga) dice il valore nuovo; `Role.Switch` e `ToggleableState` letti, nome e seconda riga in un nodo solo; spenta non risponde ne' vibra; bersaglio >= 48 dp; `ToggleOn` / `ToggleOff` e nessun `Tap`; il pomello scivola, e con la scala di animazione a zero arriva subito (la sua posizione dopo due fotogrammi, con l'orologio di prova).
+- `R39FY71DialogsTest` (21) e `R39FY71StringsTest` (5), R39 · FY-71: la conferma (titolo, testo, i due tasti con le parole di serie in inglese e in italiano, le parole cambiate, ogni tasto chiama la sua lambda, `show` falso non disegna, lo scorrimento a destra e l'azione `Dismiss` chiudono, `paneTitle`, bersagli >= 48 dp, il colore dell'errore per il tasto distruttivo); il successo (il messaggio, «Done» / «Fatto», quattro secondi di serie e regolabili, il conto si ferma se lo si chiude e riparte da zero, `liveRegion`, il movimento ridotto); le parole (`of`, `english`, le risorse in `en`, `it` e in una lingua che non c'e').
 - `FluidTileTest` (5, Robolectric, F8.25): il layout di ProtoLayout (disco col ripiego del vetro e raggio a meta' del diametro, anello fino al 40% nell'accento, tasto che apre l'attivita', frase per TalkBack), lo stato vecchio, i colori sul nero e leggibili con un accento chiaro e uno scuro e col telefono in chiaro, e **la Tile disegnata dal renderer di Wear OS** (`tiles-renderer`, solo nelle prove) a 225 e 192 dp: l'anello a ore dodici, il disco, il valore scritto, il tasto con l'etichetta. Le immagini in `engine-wear/build/f8-25-tile/`.
 - `FluidComplicationsTest` (5, Robolectric, F8.25): testo breve (tagliato a 7), lungo, intervallo con la rampa, lo stato vecchio, `NoData`, e la Tile di uno stato servita da `Material3TileService` col client di prova di Tiles: «In attesa», poi lo stato tenuto dal ponte.
 
@@ -960,6 +1058,7 @@ Radice `engine-wear/src/main/kotlin/dev/antigravity/fluidengine/wear/`:
 - `components/FluidEdgeProgressRing.kt`: l'anello, `FluidEdgeGlowRing`, `drawGlowArc` (alone, testa), e le funzioni pure testate; `FluidEdgeLevelArc.kt`.
 - `components/FluidArcRow.kt`: layout e matematica dell'arco. `components/FluidRotary.kt`: `fluidRotarySteps` e `RotaryAccumulator`.
 - `components/FluidWearList.kt`: l'elenco, lo scope, gli stati e `fluidWearListPlan`. `FluidWearRows.kt`: `FluidWearListRow`, `FluidWearPill`. `FluidWearToast.kt`.
+- `components/FluidWearToggleRow.kt`: la riga con interruttore (R39 · FY-70). `components/FluidWearDialogs.kt`: `FluidWearConfirmDialog`, `FluidWearSuccessDialog`, `FluidWearDialogDefaults` (R39 · FY-71). `components/FluidWearStrings.kt`: le parole di serie dei dialoghi e `LocalFluidWearStrings`; le risorse in `engine-wear/src/main/res/values{,-it}/fluid_wear_strings.xml`.
 - `ambient/FluidAmbient.kt`: `FluidAmbientState`, `rememberFluidAmbientState`, `fluidBurnInShift`.
 - `tiles/FluidTileColors.kt`, `FluidTile.kt`, `FluidTileService.kt`, `FluidComplications.kt`: le Tile e le complicazioni (F8.25).
 - Build: `engine-wear/build.gradle` (dipendenze `api`), `versions.gradle` (`wearCompose`, `wear`), `tools/engine-install.ps1` (`$OptInModules`).

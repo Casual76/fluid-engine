@@ -38,6 +38,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `@Composable fun Modifier.fluidRotarySteps(onSteps: (Int) -> Unit, enabled: Boolean = true): Modifier` — Turns the bezel or the crown into steps.
 
+## `engine-wear/wear/components/FluidWearDialogs.kt`
+
+- `object FluidWearDialogDefaults` — I valori di serie dei dialoghi dell'orologio.
+  - `const val SuccessDurationMillis: Long` — Quanto resta aperto [FluidWearSuccessDialog] prima di chiudersi da solo: quattro secondi, come `SuccessConfirmationDialog` di Wear M3 (`ConfirmationDialogDefaults.DurationMillis`).
+- `@Composable fun FluidWearConfirmDialog(show: Boolean, onDismissRequest: () -> Unit, title: String, onConfirm: () -> Unit, modifier: Modifier = Modifier, text: String? = null, icon: (@Composable () -> Unit)? = null, destructive: Boolean = false, confirmLabel: String = LocalFluidWearStrings.current.confirm, cancelLabel: String = LocalFluidWearStrings.current.cancel)` — R39 · FY-71. Il dialogo di conferma dell'orologio: un titolo, un testo se serve, e due tasti rotondi di vetro, la spunta che conferma e la croce che rinuncia. Prende il posto di `AlertDialog` di Wear M3 nello stile Fluid.
+- `@Composable fun FluidWearSuccessDialog(show: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, message: String = LocalFluidWearStrings.current.done, icon: (@Composable () -> Unit)? = null, durationMillis: Long = FluidWearDialogDefaults.SuccessDurationMillis)` — R39 · FY-71. Il dialogo di successo dell'orologio: un disco di vetro con un segno di spunta (o la tua [icon]) e il [message] sotto, che **si chiude da solo** dopo [durationMillis]. Prende il posto di `SuccessConfirmationDialog` di Wear M3 nello stile Fluid, e come quello non dipende da altri dialoghi: finestra a tutto schermo, vetro e colori di `FluidWearTheme`.
+
 ## `engine-wear/wear/components/FluidWearList.kt`
 
 - `@Composable fun FluidWearList(title: String?, modifier: Modifier = Modifier, content: FluidWearListScope.() -> Unit)` — Una schermata a elenco per l'orologio: una testata, le righe, la ghiera che le scorre, l'indicatore sul bordo destro e l'ora che si nasconde mentre si scorre — il modo di fare di Wear (la libreria di Spotify) in una chiamata sola.
@@ -67,9 +74,22 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun FluidWearListRow(title: String, modifier: Modifier = Modifier, subtitle: String? = null, onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, selected: Boolean = false)` — A row of a watch list: a cover or an icon, a title, maybe a line under it.
 - `@Composable fun FluidWearPill(onClick: () -> Unit, modifier: Modifier = Modifier, backdrop: GlassBackdropState = rememberEmptyGlassBackdrop(), label: String? = null, grip: FluidPressGrip = FluidPressGrip.HoldsFinger, icon: @Composable () -> Unit)` — A pill of glass with an icon and an optional label: the Search and Library buttons at the top of a watch home.
 
+## `engine-wear/wear/components/FluidWearStrings.kt`
+
+- `data class FluidWearStrings(val confirm: String = "Conferma", val cancel: String = "Annulla", val done: String = "Fatto")` — R39 · FY-71. Le parole di serie dei dialoghi dell'orologio ([FluidWearConfirmDialog], [FluidWearSuccessDialog]).
+  - `companion object`
+    - `fun of(language: FluidLanguage): FluidWearStrings` — Le parole di una lingua: `FluidWearStrings()` in italiano, [english] in inglese.
+    - `fun english(): FluidWearStrings` — Le stesse parole in inglese.
+    - `fun fromResources(resources: Resources): FluidWearStrings` — Le parole delle risorse in uso (`fluid_wear_confirm`, `fluid_wear_cancel`, `fluid_wear_done`).
+- `val LocalFluidWearStrings: ProvidableCompositionLocal<FluidWearStrings>` — Le parole dei dialoghi dell'orologio per il sottoalbero. Di serie quelle delle risorse del contesto, che seguono la lingua del telefono o dell'app; per fissarle: `CompositionLocalProvider(LocalFluidWearStrings provides FluidWearStrings.of(lingua))`.
+
 ## `engine-wear/wear/components/FluidWearToast.kt`
 
 - `@Composable fun FluidWearToast(message: String?, modifier: Modifier = Modifier, icon: ImageVector? = null)` — A short notice in the middle of the screen: something the person asked for did not happen.
+
+## `engine-wear/wear/components/FluidWearToggleRow.kt`
+
+- `@Composable fun FluidWearToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, secondaryLabel: String? = null, icon: (@Composable () -> Unit)? = null, enabled: Boolean = true)` — R39 · FY-70. Una riga con interruttore sull'orologio: l'etichetta, forse una seconda riga, forse un'icona, e a destra l'interruttore. Prende il posto di `SwitchButton` di Wear M3 nello stile Fluid.
 
 ## `engine-wear/wear/glass/FluidGlassBadge.kt`
 

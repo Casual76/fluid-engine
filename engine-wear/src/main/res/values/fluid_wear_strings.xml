@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  R39-N (FY-71): le parole di serie dei dialoghi dell'orologio (FluidWearConfirmDialog, FluidWearSuccessDialog). Inglese in
+  values/, italiano in values-it/. Le legge FluidWearStrings.fromResources(resources); un'app le cambia con le sue
+  risorse (values-xx/) o passando le parole al componente.
+-->
+<resources>
+    <string name="fluid_wear_confirm">Confirm</string>
+    <string name="fluid_wear_cancel">Cancel</string>
+    <string name="fluid_wear_done">Done</string>
+</resources>

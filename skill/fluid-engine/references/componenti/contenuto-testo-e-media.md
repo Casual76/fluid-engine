@@ -722,9 +722,11 @@ lato. La sfocatura dell'arrivo vuole Android 12; prima è la sola dissolvenza.
 FluidImageViewer(visible: Boolean, onDismissRequest: () -> Unit, pageCount: Int = 1, initialPage: Int = 0,
   onPageChange: (Int) -> Unit = {}, title: (page, pageCount) -> String? = /* "2 di 5" se più di una */, maxScale: Float = FluidZoom.DefaultMaxScale,
   contentAspectRatio: (page: Int) -> Float? = { null }, strings = LocalFluidLabels.current.viewer.imageViewer, background: Color? = null,
+  pageDescription: (page: Int, pageCount: Int) -> String? = /* «Foto», «Foto 2 di 5» */,   // R39 · A11-E24
   page: @Composable (page: Int) -> Unit)
 
-Modifier.fluidZoomable(state: FluidZoomState, contentAspectRatio: Float? = null, enabled = true, onTap: (() -> Unit)? = null, strings = LocalFluidLabels.current.viewer.imageViewer)
+Modifier.fluidZoomable(state: FluidZoomState, contentAspectRatio: Float? = null, enabled = true, onTap: (() -> Unit)? = null, strings = LocalFluidLabels.current.viewer.imageViewer,
+  contentDescription: String? = null)   // contentDescription dalla R39
 rememberFluidZoomState(maxScale = FluidZoom.DefaultMaxScale)
 ```
 
@@ -747,6 +749,17 @@ Serve un `FluidGlassModalHost` in scope: senza non si apre e **non va in crash**
   `zoomTo` anima con una molla critica (un'immagine che ingrandisce non rimbalza), a movimento ridotto arriva subito.
 - **Congedo**: la pagina intera segue il dito e al rilascio parte dalla sua velocità; si chiude oltre **110 dp** o con una spinta, altrimenti torna con una molla. Una pagina che si lascia indietro torna a scala 1.
 - **Accessibilità**: due azioni per TalkBack, «Ingrandisci» e «Riduci» (`FluidImageViewerStrings`), **a gradini** (1 → 2,5 → massimo), e lo zoom come stato («Zoom 250%»). Il tasto indietro (anche predittivo), il fuoco, la pagina dietro nascosta ai servizi di accessibilità e il tasto di chiusura in cima sono del portale.
+  **R39 · A11-E24 (registro di Pampa Archive)**: fino alla R38 le azioni stavano sul contenitore della pagina, grande quanto
+  la finestra, con dei figli e senza nome: TalkBack non si ferma mai su un nodo così, e **con TalkBack una foto non si
+  ingrandiva**. Ora ogni pagina ha sotto il contenuto una **foglia** grande quanto la pagina con il nome (`pageDescription`:
+  di serie «Foto», o «Foto 2 di 5»; le parole sono in `values/fluid_zoom.xml` e `values-it/`), lo stato dello zoom e le due
+  azioni: TalkBack ci si ferma anche a tutto schermo e con la foto ingrandita, e l'esplorazione al tatto trova prima i nodi
+  della pagina. Il dito resta del contenitore. Dai a `pageDescription` il nome del file o una didascalia.
+- **`fluidZoomable` e TalkBack.** Il nodo dice lo stato e ha le azioni, e da R39 anche un nome (`contentDescription`, di
+  serie nessuno, come prima). TalkBack non si ferma su un nodo grande quanto la finestra che ha dei figli: su un'immagine a
+  tutto schermo con dentro altri nodi, preferisci `FluidImageViewer` o lascia l'immagine come foglia che parla.
+- **Il visore dei file** (foto di `FluidViewerContent.Image`): dalla R39 il nome («Foto»), lo stato e le azioni stanno sullo
+  **strato della foto** (`fluidZoomLayer`, grande quanto la foto), non più sulla pagina intera; i video restano come prima.
 - **Dove sta**: il visore è nello slot dei tasti fermi (`footer`) del portale a pagina intera, **non nel corpo**: il corpo di una pagina intera scorre e un contenuto che deve riempire lo spazio non ha un'altezza da scorrere.
 
 **Trappole.**
@@ -758,7 +771,7 @@ Serve un `FluidGlassModalHost` in scope: senza non si apre e **non va in crash**
 
 **Non usarlo quando.** Vuoi un'immagine ingrandibile **dentro** una tua pagina (usa `Modifier.fluidZoomable` direttamente) o hai bisogno di un fondo che si schiarisce col dito. Per un file qualunque (video, audio, PDF, testo, sconosciuto, e con i moduli di famiglia anche Office, archivi, dati, immagini speciali, font e 3D) su una rotta vera, con il ritorno nella miniatura, le barre al tocco, il pannello info e gli strumenti, c'è il telaio dei visori: [`visori.md`](visori.md) (i moduli: [`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md)). Dalla 4.0 `FluidImageViewer` usa le stesse pagine del suo preset immagine.
 
-**Versione.** 3.0.0; `background` 3.0.1.
+**Versione.** 3.0.0; `background` 3.0.1; `pageDescription`, `fluidZoomable(contentDescription)` e il nodo dello zoom raggiungibile R39 (4.0.0).
 
 ### `FluidBeforeAfter`: il confronto a tendina (F8.15, 4.0)
 
@@ -822,7 +835,9 @@ qui gesto, moto, aptica e matematica sono uno solo e funzionano allo stesso modo
 **Firma essenziale.**
 ```kotlin
 val reorder = rememberFluidReorderState(listState /* o gridState */, onMove = { from, to -> … }, onDragEnd = { … }, canMoveTo = { index -> true })
-LazyItemScope.fluidReorderable(state, key: Any, enabled = true, shape: Shape = ContinuousCornerShape(FluidRadius.Card), strings = FluidReorderStrings()): Modifier   // anche LazyGridItemScope
+LazyItemScope.fluidReorderable(state, key: Any, enabled = true, shape: Shape = ContinuousCornerShape(FluidRadius.Card), strings = FluidReorderStrings.of(fluidLanguage()),
+  longPressToLift: Boolean = true): Modifier   // anche LazyGridItemScope; longPressToLift dalla R39
+Modifier.fluidReorderHandle(state, key: Any, enabled = true, strings = FluidReorderStrings.of(fluidLanguage())): Modifier   // R39 · FY-69
 fun <T> List<T>.fluidMoved(from: Int, to: Int): List<T>
 ```
 
@@ -847,6 +862,28 @@ il dito è dell'elemento nel passaggio `Initial`, **prima** che lo veda un disce
 Un solo elemento alla volta. Si scambia quando il **centro** della sagoma trascinata entra nel riquadro di un vicino (a metà della corsa, dove una mano se l'aspetta; niente oscillazioni, senza bisogno di isteresi: dopo lo scambio il centro è dentro il *suo* riquadro, non in quello lasciato).
 In una lista a un asse conta solo quell'asse, in una griglia tutti e due; fra due elementi (la spaziatura) non c'è nessuno e non si scambia.
 
+**La maniglia (R39 · FY-69, richiesta di Fluidify).** `Modifier.fluidReorderHandle(reorder, key)` su un pezzo dell'elemento
+(di solito l'icona `FluidIcons.DragHandle`) **solleva al primo tocco**, senza pressione lunga: serve dove la pressione lunga
+sulla riga litiga con un pannello che si trascina di lato, o dove la riga ha già il suo tenuto premuto.
+```kotlin
+Row(fluidReorderable(reorder, key = row.id, longPressToLift = false).fillMaxWidth()) {
+  Text(row.title, Modifier.weight(1f))
+  FluidIcon(FluidIcons.DragHandle, null, Modifier.fluidReorderHandle(reorder, key = row.id))
+}
+```
+- Il trascinamento è **quello dell'elemento**: la stessa goccia, la stessa ombra, la stessa aptica e la stessa posa. Come
+  funziona: la maniglia (più interna) prende il dito nel passaggio `Main`, prima del gesto dell'elemento, e il gesto
+  dell'elemento, allo stesso «giù», solleva subito invece di aspettare.
+- **Il resto della riga**: con `longPressToLift = false` non solleva più niente (il tenuto premuto e il trascinamento di lato
+  restano della riga e del pannello); di serie (`true`) la pressione lunga funziona ancora, come prima.
+- **Un pannello attorno** che si trascina di lato non si confonde: dal primo movimento il dito della maniglia è dell'elemento
+  (passaggio `Initial`, prima del pannello e della lista); un trascinamento che parte dal resto della riga resta del pannello.
+- **Bersaglio di 48 dp** per lato (`FluidMetrics.TouchTarget`) anche attorno a un'icona da 24, che resta della sua misura al
+  centro. Il modificatore va **prima** di una misura fissa (`Modifier.fluidReorderHandle(…).size(24.dp)`), non dopo.
+- **TalkBack** si ferma sulla maniglia («Riordina», `FluidReorderStrings.handle`) e ci trova «Sposta prima» e «Sposta dopo».
+- `enabled` della maniglia segue quello dell'elemento (fuori dalla modalità «ordina» spegni tutti e due).
+- Il tocco sulla maniglia non è un click della riga: il «giù» è consumato e il rilascio è dell'elemento.
+
 **Aptica.** Un momento, un colpo: `GestureStart` al sollevamento, un `Tick` per ogni posto attraversato (lo scorrimento automatico ne può attraversare uno a fotogramma: il cancello dei `Tick`, 40 ms, li dirada da solo), `GestureEnd` alla posa. `moveBy` suona un solo `Tick`.
 
 **Il moto.** L'elemento sollevato è una **goccia di vetro** (`glassDrop`) dove c'è un canvas ambientale e il vetro è disponibile (dietro l'elemento si apre la goccia; a riposo non c'è nulla); dove non c'è (sotto API 31, senza canvas, movimento ridotto) cresce e proietta un'ombra di
@@ -859,18 +896,26 @@ scambio che gli cambia posto o uno scorrimento che glielo sposta sotto i piedi n
 fino a 900 dp/s (`AutoScrollMaxSpeed`, più di quattro righe al secondo). Il ciclo parte solo quando la sagoma è vicina a un bordo e finisce da solo (un orologio sempre acceso farebbe una schermata mai a riposo).
 
 **Accessibilità.** Per chi non può trascinare (TalkBack, tastiera, interruttore) l'elemento ha due **azioni** personalizzate, «Sposta prima» e «Sposta dopo» (`FluidReorderStrings`), che chiamano `FluidReorderState.moveBy(key, ±1)` (rispettano `canMoveTo` e i limiti: il primo non va prima dell'inizio). Sono azioni del nodo, non tasti da disegnare.
+**R39 · A11-E26**: l'elemento **unisce il suo contenuto** (`mergeDescendants`), così TalkBack si ferma sulla riga, ne legge
+il testo («Riga B, Dettaglio B») e ci trova le due azioni. Prima stavano su un involucro senza nome che TalkBack saltava:
+leggeva il testo (un nodo a parte, senza azioni) e le azioni non le offriva mai. Spento (`enabled = false`) non unisce niente,
+come prima. Un contenuto che unisce già i suoi discendenti (una riga cliccabile, un `FluidListRow`) resta un nodo suo: metti
+`fluidReorderable` sul `modifier` della riga stessa, o usa la maniglia, che ha le stesse azioni.
 
 **Trappole.**
 - *Sintomo*: i vicini non scalano o l'elemento sbagliato si solleva → mancano le **chiavi** in `items(key = …)` (la lista non sa quale elemento è dove) o la `key` di `fluidReorderable` è diversa da quella dell'`item`.
 - *Sintomo*: l'ombra o la crescita vengono tagliate → la lista (o il suo contenitore) clippa: dai un po' di `contentPadding`.
 - *Sintomo*: il tenuto premuto non fa niente su una riga con un menu → un elemento con `onLongClick` suo (o `contextActions`) è riordinabile **solo da disabilitato**: usa `enabled` per una modalità «ordina», fuori dalla quale il tenuto premuto resta alla riga.
+- *Sintomo*: con TalkBack la riga si legge ma «Sposta prima/dopo» non compaiono → il contenuto dentro l'elemento è un nodo
+  cliccabile suo (unisce già i suoi discendenti): `fluidReorderable` va sulla riga cliccabile stessa, o aggiungi la maniglia.
+- *Sintomo*: la maniglia ha un bersaglio piccolo → `fluidReorderHandle` sta **dopo** `size(…)`: mettilo prima.
 - *Sintomo*: nessuno scambio con una `LazyColumn` dentro `fluidGlassGroups` → le righe di un pannello non sono item della lista (vedi «Liste lunghe di vetro» in [`contenuto-righe-liste.md`](contenuto-righe-liste.md)).
 - `onMove` può arrivare più volte per un solo trascinamento (uno per posto): non salvare lì.
 - Se i dati cambiano sotto il dito e l'elemento sollevato sparisce dalla lista, viene lasciato andare (`onDragEnd` chiamato, stato azzerato).
 
 **Non usarlo quando.** L'ordine si cambia con due frecce senza trascinamento (`FluidReorderState.moveBy` dal tuo pulsante) o la lista non è pigra.
 
-**Versione.** 3.0.0.
+**Versione.** 3.0.0; maniglia `fluidReorderHandle`, `longPressToLift` e azioni sul nodo unito R39 (4.0.0).
 
 
 ## File: `FluidFileTile` e `FluidFileChip` (Fase 1 di Pampa Mail, 3.1.0)

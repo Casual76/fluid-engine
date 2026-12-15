@@ -15,9 +15,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,12 +37,22 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.fluid.viewer.LocalViewerPage
 import dev.antigravity.fluidengine.ui.fluid.viewer.rememberViewerPage
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -180,6 +193,15 @@ class FluidZoomState internal constructor(
   /** Il rapporto d'aspetto del contenuto, se lo si conosce; vedi [FluidZoom.fitSize]. */
   internal var contentAspectRatio: Float? = null
 
+  /**
+   * R39 · A11-E24 · Ciò che TalkBack deve trovare sullo strato dello zoom ([fluidZoomLayer]): lo scrive [fluidZoomInput].
+   * Null quando il nodo per TalkBack è un altro (le pagine di [FluidImageViewer]).
+   */
+  internal var a11y by mutableStateOf<FluidZoomA11y?>(null)
+
+  /** R39 · A11-E24 · Quanti strati [fluidZoomLayer] ha questo zoom: con uno strato, le azioni stanno lì. */
+  internal var layers by mutableIntStateOf(0)
+
   private var animation: Job? = null
 
   val isZoomed: Boolean get() = FluidZoom.isZoomed(scale)
@@ -274,12 +296,16 @@ fun rememberFluidZoomState(maxScale: Float = FluidZoom.DefaultMaxScale): FluidZo
  * contenitore ([FluidZoom.clampPan]).
  *
  * **Accessibilita'**: due azioni, «Ingrandisci» e «Riduci» ([FluidImageViewerStrings]), a gradini, e lo
- * zoom come stato («Zoom 250%»).
+ * zoom come stato («Zoom 250%»), con il nome [contentDescription] se c'è (R39 · A11-E24). TalkBack si ferma su un nodo
+ * che parla e **non** su un contenitore grande quanto la finestra con dei figli: su un'immagine a tutto schermo con
+ * dentro altri nodi, dai un nome e lascia un nodo che parla (o usa [FluidImageViewer], che ha già il suo).
  *
  * Va messo su un nodo che ha le misure del contenitore (il contenuto, dentro, e' adattato).
  *
  * @param contentAspectRatio larghezza su altezza del contenuto, se si sa: i limiti dello spostamento
  *   seguono l'immagine e non il riquadro. Nullo: il riquadro intero.
+ * @param contentDescription R39 · A11-E24: il nome del nodo dello zoom per TalkBack (il nome del file, «Foto»…); null
+ *   come prima, senza nome.
  */
 @Composable
 fun Modifier.fluidZoomable(
@@ -288,31 +314,70 @@ fun Modifier.fluidZoomable(
   enabled: Boolean = true,
   onTap: (() -> Unit)? = null,
   strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
+  contentDescription: String? = null,
 ): Modifier {
-  return fluidZoomInput(state, contentAspectRatio, enabled, onTap, strings).fluidZoomLayer(state)
+  return fluidZoomInput(state, contentAspectRatio, enabled, onTap, strings, contentDescription = contentDescription,
+    defaultName = false).fluidZoomLayer(state)
 }
 
-/** Keep player controls outside the scaled layer while sharing the image gesture recognizer. */
+/** R39 · A11-E24: la firma di prima, senza `contentDescription`, per chi è compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun Modifier.fluidZoomable(
+  state: FluidZoomState,
+  contentAspectRatio: Float? = null,
+  enabled: Boolean = true,
+  onTap: (() -> Unit)? = null,
+  strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
+): Modifier = fluidZoomable(state, contentAspectRatio, enabled, onTap, strings, contentDescription = null)
+
+/** R39 · A11-E24 · Il nome, le parole e se le azioni ci sono: ciò che TalkBack trova sul nodo dello zoom. */
+@Immutable
+internal class FluidZoomA11y(val strings: FluidImageViewerStrings, val enabled: Boolean, val name: String?)
+
+/** R39 · A11-E24 · Il nome, lo stato e le due azioni dello zoom su questo nodo. */
+private fun SemanticsPropertyReceiver.zoomSemantics(state: FluidZoomState, a11y: FluidZoomA11y) {
+  a11y.name?.let { contentDescription = it }
+  stateDescription = a11y.strings.zoomState((state.scale * 100f).roundToInt())
+  if (a11y.enabled) {
+    customActions = listOf(
+      CustomAccessibilityAction(a11y.strings.zoomIn) { state.stepZoom(zoomIn = true); true },
+      CustomAccessibilityAction(a11y.strings.zoomOut) { state.stepZoom(zoomIn = false); true },
+    )
+  }
+}
+
+/**
+ * Keep player controls outside the scaled layer while sharing the image gesture recognizer.
+ *
+ * R39 · A11-E24 · **Dove stanno le azioni di TalkBack.** Con uno strato [fluidZoomLayer] (la foto del visore dei file)
+ * il nome, lo stato e le azioni stanno sullo strato: è grande quanto la foto, non quanto la finestra, e TalkBack ci si
+ * ferma. Senza strato restano su questo nodo, come prima. Con [describe] falso non stanno né qui né sullo strato: le
+ * mette chi chiama su un nodo suo ([FluidZoomA11yNode], le pagine di [FluidImageViewer]).
+ *
+ * @param contentDescription il nome; null con [defaultName] vuol dire «Foto» per una foto ([immediateTap] falso) e
+ *   nessun nome per un video.
+ */
 @Composable
 internal fun Modifier.fluidZoomInput(
   state: FluidZoomState, contentAspectRatio: Float?, enabled: Boolean = true,
   onTap: (() -> Unit)? = null, strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
-  immediateTap: Boolean = false,
+  immediateTap: Boolean = false, describe: Boolean = true, contentDescription: String? = null,
+  defaultName: Boolean = true,
 ): Modifier {
   state.contentAspectRatio = contentAspectRatio
   val haptics = rememberFluidHaptics()
   val currentOnTap by rememberUpdatedState(onTap)
   val hasTap = onTap != null
+  val photo = fluidZoomWords().photo
+  val name = contentDescription ?: if (defaultName && !immediateTap) photo else null
+  val a11y = remember(strings, enabled, name) { FluidZoomA11y(strings, enabled, name) }
+  SideEffect { state.a11y = if (describe) a11y else null }
   return this
     .onSizeChanged { state.containerSize = Size(it.width.toFloat(), it.height.toFloat()) }
     .semantics {
-      stateDescription = strings.zoomState((state.scale * 100f).roundToInt())
-      if (enabled) {
-        customActions = listOf(
-          CustomAccessibilityAction(strings.zoomIn) { state.stepZoom(zoomIn = true); true },
-          CustomAccessibilityAction(strings.zoomOut) { state.stepZoom(zoomIn = false); true },
-        )
-      }
+      // Con uno strato le tiene lo strato (vedi sopra); qui solo se lo strato non c'è.
+      if (describe && state.layers == 0) zoomSemantics(state, a11y)
     }
     // I gesti fuori dal layer, nelle coordinate del contenitore: dentro il layer ingrandito il dito, visto
     // dall'immagine, correrebbe a una velocita' diversa da quella a cui si muove sullo schermo.
@@ -346,6 +411,104 @@ internal fun Modifier.fluidZoomLayer(state: FluidZoomState): Modifier = graphics
   scaleY = state.scale
   translationX = state.panX
   translationY = state.panY
+}.then(FluidZoomLayerElement(state))
+
+/**
+ * R39 · A11-E24 · Lo strato dello zoom per TalkBack: si conta in [FluidZoomState.layers] finché è attaccato, e porta il
+ * nome, lo stato e le azioni che [fluidZoomInput] gli lascia ([FluidZoomState.a11y]). Le letture stanno nella semantica:
+ * lo zoom che cambia la ricalcola, non ricompone niente.
+ */
+private class FluidZoomLayerElement(private val state: FluidZoomState) : ModifierNodeElement<FluidZoomLayerNode>() {
+  override fun create(): FluidZoomLayerNode = FluidZoomLayerNode(state)
+
+  override fun update(node: FluidZoomLayerNode) = node.follow(state)
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidZoomLayer"
+  }
+
+  override fun equals(other: Any?): Boolean = other is FluidZoomLayerElement && other.state === state
+
+  override fun hashCode(): Int = System.identityHashCode(state)
+}
+
+private class FluidZoomLayerNode(private var state: FluidZoomState) : Modifier.Node(), SemanticsModifierNode {
+  override fun onAttach() {
+    state.layers++
+  }
+
+  override fun onDetach() {
+    state.layers--
+  }
+
+  fun follow(next: FluidZoomState) {
+    if (next === state) return
+    if (isAttached) state.layers--
+    state = next
+    if (isAttached) state.layers++
+    invalidateSemantics()
+  }
+
+  override fun SemanticsPropertyReceiver.applySemantics() {
+    val a11y = state.a11y ?: return
+    zoomSemantics(state, a11y)
+  }
+}
+
+/**
+ * R39 · A11-E24 · **Il nodo dello zoom per TalkBack**, sotto il contenuto di una pagina: una foglia grande quanto la
+ * pagina con il nome ([name]), lo stato dello zoom e «Ingrandisci»/«Riduci». Una foglia che parla è un nodo su cui
+ * TalkBack si ferma sempre, anche grande quanto la finestra e anche con la foto ingrandita: il contenitore della pagina,
+ * con dei figli, non lo era mai. Sta sotto il contenuto, così l'esplorazione al tatto trova prima i nodi della pagina
+ * (un tasto di un video, un'immagine col suo nome) e il dito resta del contenitore.
+ */
+@Composable
+internal fun FluidZoomA11yNode(
+  state: FluidZoomState,
+  name: String?,
+  strings: FluidImageViewerStrings,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+) {
+  val a11y = remember(strings, enabled, name) { FluidZoomA11y(strings, enabled, name) }
+  Box(modifier.semantics { zoomSemantics(state, a11y) })
+}
+
+/**
+ * R39 · A11-E24 · Il nome di serie del nodo dello zoom: «Foto», «Foto 2 di 5». Dalle risorse dell'app (`values/`,
+ * `values-it/`), come le altre parole del visore; nella lingua dell'engine se l'app ne ha scelta un'altra (F8.53).
+ */
+private class FluidZoomWords(val photo: String, val photoOf: (page: Int, count: Int) -> String) {
+  companion object {
+    val ByLanguage = FluidLanguageWords(
+      { FluidZoomWords("Foto") { page, count -> "Foto $page di $count" } },
+      { FluidZoomWords("Photo") { page, count -> "Photo $page of $count" } },
+    )
+  }
+}
+
+@Composable
+private fun fluidZoomWords(): FluidZoomWords {
+  val language = fluidLanguage()
+  val context = LocalContext.current
+  val resources = LocalResources.current
+  val configuration = LocalConfiguration.current
+  return remember(language, context, resources, configuration) {
+    if (language != FluidLanguage.of(context)) {
+      FluidZoomWords.ByLanguage.of(language)
+    } else {
+      FluidZoomWords(resources.getString(R.string.fluid_zoom_photo)) { page, count ->
+        resources.getString(R.string.fluid_zoom_photo_of, page, count)
+      }
+    }
+  }
+}
+
+/** Il nome di serie di una pagina di [FluidImageViewer]: «Foto» con un'immagine sola, «Foto 2 di 5» con più. */
+@Composable
+private fun rememberImageViewerPageDescription(): (page: Int, pageCount: Int) -> String? {
+  val words = fluidZoomWords()
+  return remember(words) { { page: Int, count: Int -> if (count > 1) words.photoOf(page + 1, count) else words.photo } }
 }
 
 /** Il pizzico e lo spostamento: vedi [fluidZoomable] per di chi e' il dito. */
@@ -453,6 +616,9 @@ data class FluidImageViewerStrings(
  * @param background il fondo al posto della pagina del tema (3.0.1): `Color.Black` per le foto, come la
  *   galleria del telefono. Il titolo e la chiusura in cima prendono il colore che ci si legge sopra. Null: il
  *   tema.
+ * @param pageDescription R39 · A11-E24: il nome della pagina `n` per TalkBack (il nome del file, una didascalia), che
+ *   sta sul nodo dello zoom insieme allo stato e a «Ingrandisci»/«Riduci». Di serie «Foto», o «Foto 2 di 5» con più
+ *   immagini; null: nessun nome (TalkBack legge solo lo zoom).
  * @param page l'immagine della pagina `n`: riempie il contenitore, e il visualizzatore la adatta.
  */
 @Composable
@@ -468,6 +634,7 @@ fun FluidImageViewer(
   contentAspectRatio: (page: Int) -> Float? = { null },
   strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
   background: Color? = null,
+  pageDescription: (page: Int, pageCount: Int) -> String? = rememberImageViewerPageDescription(),
   page: @Composable (page: Int) -> Unit,
 ) {
   if (pageCount <= 0) return
@@ -495,6 +662,7 @@ fun FluidImageViewer(
         maxScale = maxScale,
         contentAspectRatio = contentAspectRatio,
         strings = strings,
+        pageDescription = pageDescription,
         modifier = modifier,
         page = page,
       )
@@ -503,12 +671,34 @@ fun FluidImageViewer(
   )
 }
 
+/** R39 · A11-E24: la firma di prima, senza `pageDescription`, per chi è compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidImageViewer(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  modifier: Modifier = Modifier,
+  pageCount: Int = 1,
+  initialPage: Int = 0,
+  onPageChange: (page: Int) -> Unit = {},
+  title: (page: Int, pageCount: Int) -> String? = rememberImageViewerTitle(),
+  maxScale: Float = FluidZoom.DefaultMaxScale,
+  contentAspectRatio: (page: Int) -> Float? = { null },
+  strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
+  background: Color? = null,
+  page: @Composable (page: Int) -> Unit,
+) = FluidImageViewer(
+  visible, onDismissRequest, modifier, pageCount, initialPage, onPageChange, title, maxScale, contentAspectRatio,
+  strings, background, rememberImageViewerPageDescription(), page,
+)
+
 @Composable
 private fun FluidImageViewerPager(
   pagerState: androidx.compose.foundation.pager.PagerState,
   maxScale: Float,
   contentAspectRatio: (Int) -> Float?,
   strings: FluidImageViewerStrings,
+  pageDescription: (page: Int, pageCount: Int) -> String?,
   modifier: Modifier,
   page: @Composable (Int) -> Unit,
 ) {
@@ -520,13 +710,19 @@ private fun FluidImageViewerPager(
     // La pagina del preset immagine del visore (F6C.2), la stessa del telaio: uno zoom per pagina che torna a
     // scala 1 quando la pagina si lascia, e il «ferma» che fa partire un'immagine animata solo qui.
     val pageScope = rememberViewerPage(pagerState, index, zoomable = true, bar = null, maxScale = maxScale)
+    val zoom = pageScope.zoom
+    // R39 · A11-E24: il dito resta del contenitore (lo zoom di `fluidZoomable`, diviso in due); il nome, lo stato e le
+    // azioni stanno su una foglia sotto il contenuto, su cui TalkBack si ferma anche a tutto schermo e da ingrandita.
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .fluidZoomable(pageScope.zoom, contentAspectRatio = contentAspectRatio(index), strings = strings),
+        .fluidZoomInput(zoom, contentAspectRatio(index), strings = strings, describe = false),
       contentAlignment = Alignment.Center,
     ) {
-      CompositionLocalProvider(LocalViewerPage provides pageScope) { page(index) }
+      FluidZoomA11yNode(zoom, pageDescription(index, pagerState.pageCount), strings, Modifier.matchParentSize())
+      Box(Modifier.matchParentSize().fluidZoomLayer(zoom), contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalViewerPage provides pageScope) { page(index) }
+      }
     }
   }
 }

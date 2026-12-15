@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- R39 · A11-E24 · Nome TalkBack del nodo dello zoom di una foto (FluidImageViewer, FluidFileViewer). -->
+  <string name="fluid_zoom_photo">Foto</string>
+  <!-- R39 · A11-E24 · Nome TalkBack del nodo dello zoom di una foto fra più: la pagina, poi quante sono. -->
+  <string name="fluid_zoom_photo_of">Foto %1$d di %2$d</string>
+</resources>

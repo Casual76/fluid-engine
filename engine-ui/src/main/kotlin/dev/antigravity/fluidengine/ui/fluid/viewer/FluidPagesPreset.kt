@@ -347,6 +347,9 @@ private fun FluidPagesPresetImpl(
         scale = next
       }
     }
+    // R39 · A11-E24: lo zoom visto dalle pagine, per le azioni di TalkBack sulla pagina che legge.
+    val currentZoomTo by rememberUpdatedState(zoomTo)
+    val pageZoom = remember(strings) { ViewerPageZoom({ scale }, { currentZoomTo(it) }, strings) }
     // F6C.19: le azioni del tipo in «•••» (Anteprima e Keynote di iOS 26): vai a una pagina o a una slide, le miniature,
     // le note del relatore se la sorgente le conosce (`FluidPageNotes`), e da ingranditi «Adatta alla larghezza».
     var goingTo by rememberSaveable { mutableStateOf(false) }
@@ -581,7 +584,7 @@ private fun FluidPagesPresetImpl(
                 match?.takeIf { finding && it.page == index },
                 entrance = if (entrance != null && index == pages.firstVisibleItemIndex) entrance else null,
                 onScreen = onScreen, signals = pageSignals, overlays = cache.overlays, settled = !preview && active,
-                features = features, onPaperPlaced = onPaperPlaced)
+                features = features, onPaperPlaced = onPaperPlaced, zoom = pageZoom)
             }
           }
         }
@@ -747,6 +750,37 @@ private class ViewerColumnPadding(private val edge: Dp, private val top: () -> D
 
 private class ViewerPageReaders { val reads = mutableSetOf<FluidPageRead>() }
 
+/**
+ * R39 · A11-E24 (registro di Pampa Archive) · **Lo zoom del documento sulla pagina che TalkBack legge.** «Ingrandisci» e
+ * «Riduci» stavano solo sulla lista delle pagine, un contenitore senza nome grande quanto la finestra su cui TalkBack non
+ * si ferma: con TalkBack un PDF non si ingrandiva. Ora ogni pagina disegnata («Pagina 2 di 9», una foglia su cui TalkBack
+ * si ferma) ha le stesse due azioni, con le stesse regole della lista (niente «Riduci» a 100%, niente «Ingrandisci» al
+ * massimo), e, mentre il documento è ingrandito, lo zoom come seconda parte del nome («Pagina 2 di 9, Zoom 250%»).
+ *
+ * Lo stato dello zoom come `stateDescription` resta solo sulla lista (uno solo per documento, come prima). Le letture
+ * della scala stanno nella semantica: il pizzico non ricompone le pagine per questo.
+ */
+@Stable
+private class ViewerPageZoom(
+  private val scale: () -> Float,
+  private val zoomTo: (Float) -> Unit,
+  private val strings: FluidPagesPresetStrings,
+) {
+  fun describe(receiver: SemanticsPropertyReceiver, description: String) = with(receiver) {
+    val now = scale()
+    val zoomed = FluidZoom.isZoomed(now)
+    role = Role.Image
+    this[SemanticsProperties.ContentDescription] =
+      if (zoomed) listOf(description, strings.zoom((now * 100f).roundToInt())) else listOf(description)
+    customActions = buildList {
+      if (zoomed) add(CustomAccessibilityAction(strings.zoomOut) { zoomTo(FluidZoom.step(now, zoomIn = false)); true })
+      if (now < FluidZoom.DefaultMaxScale) {
+        add(CustomAccessibilityAction(strings.zoomIn) { zoomTo(FluidZoom.step(now, zoomIn = true)); true })
+      }
+    }
+  }
+}
+
 @Composable
 private fun ViewerPage(
   cache: ViewerPageRenderCache, index: Int, width: Int, preview: Boolean, thumbnail: Boolean,
@@ -754,6 +788,7 @@ private fun ViewerPage(
   entrance: ViewerEntranceClaim? = null, onScreen: Boolean = true, signals: ViewerPageSignals,
   overlays: FluidPageOverlays? = null, settled: Boolean = false,
   features: ViewerPageFeatures? = null, onPaperPlaced: (() -> Unit)? = null,
+  zoom: ViewerPageZoom? = null,
 ) {
   val visible = signals.uiVisible.value && (onScreen || signals.prefetchAllowed.value)
   val owners = remember(cache, index, visible, onScreen) { ViewerPageReaders() }
@@ -814,7 +849,9 @@ private fun ViewerPage(
   val backing = if (waiting) Modifier else Modifier.background(paper)
   Box(Modifier.fillMaxWidth().aspectRatio(ratio).then(placed).then(backing), contentAlignment = Alignment.Center) {
     if (shown != null) {
-      Image(shown, description, Modifier.fillMaxSize().drawWithContent {
+      // R39 · A11-E24: con lo zoom il nome, il ruolo e le azioni li mette [ViewerPageZoom] (il nome con lo zoom dentro).
+      val zoomed = if (zoom != null && description != null) Modifier.semantics { zoom.describe(this, description) } else null
+      Image(shown, if (zoomed != null) null else description, Modifier.fillMaxSize().then(zoomed ?: Modifier).drawWithContent {
         drawContent()
         match?.bounds?.forEach { rect ->
           drawRect(FluidFindDefaults.CurrentHighlight.copy(alpha = .48f),

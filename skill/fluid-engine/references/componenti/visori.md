@@ -866,6 +866,13 @@ una sorgente dell'app o un'altra famiglia può dare le stesse.
 - **La pagina in vista** (R38, E-126): `FluidPagesPreset(…, onPageChange = { pagina -> … })` la dice all'app (da 0) la prima
   volta e a ogni cambio, anche mentre si scorre: la stessa del contatore. `FluidFileViewer(onPageChange)` resta l'indice
   del **file**. Si passa dal `renderContent` del visore.
+- **Lo zoom con TalkBack** (R39, A11-E24 di Pampa Archive): ogni pagina disegnata («Pagina 2 di 9», la foglia su cui
+  TalkBack si ferma) ha «Ingrandisci» e «Riduci», con le stesse regole della lista delle pagine (niente «Riduci» a 100%,
+  niente «Ingrandisci» al massimo); mentre il documento è ingrandito lo zoom è la seconda parte del nome («Pagina 2 di 9,
+  Zoom 250%»). Prima le azioni stavano solo sulla lista, un contenitore grande quanto la finestra su cui TalkBack non si
+  ferma: con TalkBack un PDF non si ingrandiva. Lo stato «Zoom 100%» come `stateDescription` resta solo sulla lista, uno
+  per documento. Nel visore dei file anche la foto ha il suo nodo raggiungibile (vedi `FluidImageViewer` in
+  [`contenuto-testo-e-media.md`](contenuto-testo-e-media.md)).
 
 ### La regola del visore: sigillo e stampa (R38, E-137 ed E-139 di Pampa Archive)
 

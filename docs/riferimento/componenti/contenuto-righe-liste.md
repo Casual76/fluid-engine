@@ -530,6 +530,11 @@ FluidScreen(title = "Foto", listState = list, itemSpacing = 2.dp,
 - **Lo stesso gesto della griglia**, per costruzione: `FluidPreviewGrid` e `fluidPinchColumns` chiamano la stessa funzione (`fluidPinchDensityGesture`). Le densità di serie (3, 5, 9), il cambio a metà strada in scala geometrica (`SwitchAtFraction`), la soglia del pizzico (`PinchSlop`), l'elastico oltre le densità estreme, la molla del ritorno (`Settle`), il tic a ogni cambio, «Riduci movimento» (niente scala) e le azioni «Più colonne» e «Meno colonne» di TalkBack.
 - **L'elemento sotto le dita resta sotto le dita** al cambio di densità, alla stessa altezza dentro la sua fila: le file dicono dove sono, il modificatore trova quella sotto le dita e sposta la lista della pagina. L'altezza della fila nuova è quella misurata l'ultima volta a quel numero di colonne (la prima volta, stimata in proporzione).
 - **Si ingrandiscono solo le file**, attorno al punto fra le dita e solo nel disegno: il titolo, la barra e gli altri item della pagina restano fermi.
+- **TalkBack** (R39, A11-E25 di Pampa Archive): «Meno colonne» e «Più colonne» stanno sulla **prima fila in vista**, che
+  ha un nome (`fluidPinchColumns(…, contentDescription = "Foto di Roma")`; di serie «Griglia», «Grid» in inglese) e il numero
+  delle colonne come stato («5 colonne»): un nodo su cui TalkBack si ferma, prima delle celle, uno solo anche dopo uno
+  scorrimento. Prima stavano sulla pagina intera, grande quanto la finestra e senza nome, dove TalkBack non si ferma mai.
+  Senza file di `fluidPinchRows` in vista (una griglia dell'app) nome, stato e azioni restano sul nodo del modificatore.
 - `itemSpacing` della pagina uguale a `spacing` delle file, per lo stesso spazio di lato e fra le file. Gli altri item (un'intestazione, «Caricamento») stanno prima o dopo le file, come sempre.
 - **Quale fila è** (F8.56, richiesta E-39 di Pampa Archive): `fluidPinchRowOf(item.key)` dice di un item della lista se è una fila di `fluidPinchRows` e quale: `FluidPinchRow(columns, row)`, con `firstIndex` il posto del suo primo elemento; null per il titolo e gli altri item. Serve per tenere il punto della lista e per la bolla dello scorrimento rapido. La chiave in sé è un dettaglio dell'engine: non leggerne il testo.
 

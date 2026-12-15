@@ -14,7 +14,10 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,9 +40,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import kotlinx.coroutines.CoroutineScope
@@ -184,6 +190,22 @@ class FluidPinchColumnsState(initialDensity: Int = FluidPreviewGridDefaults.Init
   /** Quanti elementi hanno le file (lo scrive [fluidPinchRows]). */
   internal var itemCount = 0
 
+  /**
+   * R39 · A11-E25 · Il nome, il numero di colonne e le due azioni di TalkBack della griglia (li scrive
+   * [fluidPinchColumns]): le file li mettono sulla prima fila in vista ([anchor]).
+   */
+  internal var a11y by mutableStateOf<FluidPinchA11y?>(null)
+
+  /**
+   * R39 · A11-E25 · La chiave della prima fila di [fluidPinchRows] in vista nella lista della pagina, o null (nessuna
+   * fila in vista, o file in un'altra lista): lì stanno le azioni di TalkBack. Si calcola solo quando qualcuno legge la
+   * semantica (un servizio di accessibilità acceso, una prova).
+   */
+  internal var anchor by mutableStateOf<State<Any?>?>(null)
+
+  /** La fila [key] tiene le azioni di TalkBack della griglia? */
+  internal fun holdsA11y(key: String): Boolean = anchor?.value == key
+
   companion object {
     val Saver: Saver<FluidPinchColumnsState, *> = listSaver(
       save = { listOf(it.density) },
@@ -205,6 +227,31 @@ class FluidPinchColumnsState(initialDensity: Int = FluidPreviewGridDefaults.Init
     }
 
     private const val RowKeyPrefix = "fluid-pinch-row:"
+  }
+}
+
+/**
+ * R39 · A11-E25 · Ciò che TalkBack trova sul nodo della griglia: il nome, le parole del numero di colonne e le azioni
+ * «Meno colonne» e «Più colonne».
+ */
+@Immutable
+internal class FluidPinchA11y(
+  val name: String,
+  val columns: List<Int>,
+  val columnsWords: (Int) -> String,
+  val actions: List<CustomAccessibilityAction>,
+) {
+  /** Le parole del numero di colonne alla densità [density]. */
+  fun state(density: Int): String = columnsWords(columns[density.coerceIn(0, columns.size - 1)])
+}
+
+/** R39 · A11-E25 · Il nome di serie della griglia e il numero delle colonne, nelle due lingue dell'engine (F8.53). */
+private class FluidPinchWords(val grid: String, val columns: (Int) -> String) {
+  companion object {
+    val ByLanguage = FluidLanguageWords(
+      { FluidPinchWords("Griglia") { n -> if (n == 1) "1 colonna" else "$n colonne" } },
+      { FluidPinchWords("Grid") { n -> if (n == 1) "1 column" else "$n columns" } },
+    )
   }
 }
 
@@ -242,8 +289,16 @@ fun rememberFluidPinchColumnsState(initialDensity: Int = FluidPreviewGridDefault
  *
  * Il titolo, la barra e gli item della pagina che non sono file non si ingrandiscono: si ingrandiscono solo le file.
  *
+ * **TalkBack** (R39 · A11-E25): «Meno colonne» e «Più colonne» stanno sulla **prima fila in vista** della griglia, che ha
+ * il nome [contentDescription] («Griglia» di serie) e il numero delle colonne come stato («5 colonne»): un nodo su cui
+ * TalkBack si ferma, prima delle celle. Prima stavano sulla pagina intera, grande quanto la finestra e senza nome, dove
+ * TalkBack non si ferma mai. Senza file di [fluidPinchRows] in vista (una griglia fatta dall'app) le azioni, il nome e lo
+ * stato restano sul nodo di questo modificatore.
+ *
  * @param columns le densità fra cui si pizzica, dalla più grande alla più fitta: le stesse di [fluidPinchRows].
  * @param labels le parole delle due azioni di TalkBack.
+ * @param contentDescription R39 · A11-E25: il nome della griglia per TalkBack (per esempio «Foto» o il nome della
+ *   cartella); null per quello di serie, «Griglia» («Grid» in inglese).
  */
 @Composable
 fun Modifier.fluidPinchColumns(
@@ -251,6 +306,7 @@ fun Modifier.fluidPinchColumns(
   listState: LazyListState,
   columns: List<Int> = FluidPreviewGridDefaults.Columns,
   labels: FluidPreviewGridLabels = FluidPreviewGridLabels.of(fluidLanguage()),
+  contentDescription: String? = null,
 ): Modifier {
   require(columns.isNotEmpty()) { "fluidPinchColumns: servono delle colonne" }
   val currentColumns by rememberUpdatedState(columns)
@@ -294,14 +350,15 @@ fun Modifier.fluidPinchColumns(
     currentHaptics.play(FluidHapticEvent.Tick)
   }
 
-  return this
-    .onPlaced { coordinates ->
-      val at = coordinates.positionInRoot()
-      origin[0] = at.x
-      origin[1] = at.y
-    }
-    .semantics {
-      customActions = listOf(
+  // R39 · A11-E25: il nome, lo stato e le azioni della griglia, per la prima fila in vista (o per questo nodo).
+  val words = FluidPinchWords.ByLanguage.of(fluidLanguage())
+  val name = contentDescription ?: words.grid
+  val a11y = remember(state, labels, name, words, columns) {
+    FluidPinchA11y(
+      name = name,
+      columns = columns,
+      columnsWords = words.columns,
+      actions = listOf(
         CustomAccessibilityAction(labels.fewerColumns) {
           val next = state.density - 1
           if (next >= 0) { state.density = next; true } else false
@@ -310,7 +367,32 @@ fun Modifier.fluidPinchColumns(
           val next = state.density + 1
           if (next < currentColumns.size) { state.density = next; true } else false
         },
-      )
+      ),
+    )
+  }
+  val anchor = remember(state, listState) {
+    derivedStateOf {
+      listState.layoutInfo.visibleItemsInfo.firstOrNull { FluidPinchColumnsState.parseRowKey(it.key) != null }?.key
+    }
+  }
+  SideEffect {
+    state.a11y = a11y
+    state.anchor = anchor
+  }
+
+  return this
+    .onPlaced { coordinates ->
+      val at = coordinates.positionInRoot()
+      origin[0] = at.x
+      origin[1] = at.y
+    }
+    .semantics {
+      // Con una fila in vista le tiene lei; altrimenti (prima della misura, o una griglia dell'app) restano qui.
+      if (anchor.value == null) {
+        this.contentDescription = a11y.name
+        stateDescription = a11y.state(state.density)
+        customActions = a11y.actions
+      }
     }
     .pointerInput(state, listState) {
       fluidPinchDensityGesture(
@@ -324,6 +406,16 @@ fun Modifier.fluidPinchColumns(
       )
     }
 }
+
+/** R39 · A11-E25: la firma di prima, senza `contentDescription`, per chi è compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun Modifier.fluidPinchColumns(
+  state: FluidPinchColumnsState,
+  listState: LazyListState,
+  columns: List<Int> = FluidPreviewGridDefaults.Columns,
+  labels: FluidPreviewGridLabels = FluidPreviewGridLabels.of(fluidLanguage()),
+): Modifier = fluidPinchColumns(state, listState, columns, labels, contentDescription = null)
 
 /**
  * **Le file di una griglia col pizzico** dentro una `FluidScreen` (F8.43, E-22), con [fluidPinchColumns] sulla pagina:
@@ -375,6 +467,15 @@ private fun Modifier.fluidPinchRow(state: FluidPinchColumnsState, key: String, c
       val size = coordinates.size
       state.places[key] = PinchRowPlace(position.y, position.x, size.width.toFloat(), size.height.toFloat())
       if (size.height > 0) state.rowHeights[columns] = size.height.toFloat()
+    }
+    // R39 · A11-E25: la prima fila in vista è il nodo della griglia per TalkBack (nome, colonne, azioni). Le letture
+    // stanno nel blocco della semantica: uno scorrimento la fa ricalcolare, non ricompone la fila.
+    .semantics {
+      val a11y = state.a11y ?: return@semantics
+      if (!state.holdsA11y(key)) return@semantics
+      contentDescription = a11y.name
+      stateDescription = a11y.state(state.density)
+      customActions = a11y.actions
     }
     .graphicsLayer {
       val s = state.scale.value

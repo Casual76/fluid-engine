@@ -26,15 +26,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.antigravity.fluidengine.foundation.FluidLanguage
@@ -70,7 +75,19 @@ import kotlinx.coroutines.launch
 data class FluidReorderStrings(
   val moveBefore: String = "Sposta prima",
   val moveAfter: String = "Sposta dopo",
+  /** R39 · FY-69 · Il nome della maniglia ([fluidReorderHandle]) per TalkBack. */
+  val handle: String = "Riordina",
 ) {
+  // R39 · FY-69: le firme di prima, senza [handle], restano nel bytecode (costruttore e `copy`, con e senza la maschera
+  // dei valori di serie). component1 e component2 sono quelli della data class.
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(moveBefore: String = "Sposta prima", moveAfter: String = "Sposta dopo") :
+    this(moveBefore, moveAfter, handle = "Riordina")
+
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(moveBefore: String = this.moveBefore, moveAfter: String = this.moveAfter): FluidReorderStrings =
+    FluidReorderStrings(moveBefore, moveAfter, handle)
+
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidReorderStrings() }, { english() })
 
@@ -82,6 +99,7 @@ data class FluidReorderStrings(
     fun english(): FluidReorderStrings = FluidReorderStrings(
       moveBefore = "Move earlier",
       moveAfter = "Move later",
+      handle = "Reorder",
     )
   }
 }
@@ -376,6 +394,30 @@ class FluidReorderState internal constructor(
   private var pendingTo: Int? = null
   private var pendingWaits = 0
 
+  // R39 · FY-69 · Il dito che la maniglia ([fluidReorderHandle]) ha appena preso, e di quale elemento: il gesto
+  // dell'elemento lo legge sullo stesso «giù» e solleva subito, senza la pressione lunga. Non è stato di snapshot: si
+  // scrive e si legge nello stesso evento del dito.
+  private var handleKey: Any? = null
+  private var handlePointer: PointerId? = null
+
+  /** FY-69 · La maniglia di [key] ha preso il dito [pointer] (lo chiama la maniglia, nel passaggio `Main`). */
+  internal fun armHandle(key: Any, pointer: PointerId) {
+    handleKey = key
+    handlePointer = pointer
+  }
+
+  /**
+   * FY-69 · Vero se il dito [pointer] che è sceso su [key] l'ha preso la sua maniglia. Lo chiama il gesto dell'elemento
+   * a ogni «giù», e consuma la presa: una presa vecchia (una maniglia fuori da un elemento riordinabile) non vale per il
+   * dito dopo.
+   */
+  internal fun takeHandle(key: Any, pointer: PointerId): Boolean {
+    val armed = handlePointer == pointer && handleKey == key
+    handleKey = null
+    handlePointer = null
+    return armed
+  }
+
   /** Quanto e' sollevato, per il disegno: la scala della goccia per l'elemento sollevato, 1 per gli altri. */
   internal fun liftScale(key: Any): Float = if (key == draggingKey && !reducedMotion()) drop.scaleX else 1f
 
@@ -667,7 +709,9 @@ private fun rememberFluidReorderStateFor(
  *  - **La lista scorre da sola** vicino ai bordi (`FluidReorder.autoScrollDelta`: il bordo della sagoma,
  *    non il dito; piano all'ingresso, pieno al bordo).
  *  - **Si posa dalla velocita' del dito**, con una molla critica: l'elemento non rimbalza nel suo posto.
- *  - **Per TalkBack due azioni**, «Sposta prima» e «Sposta dopo» ([FluidReorderStrings]).
+ *  - **Per TalkBack due azioni**, «Sposta prima» e «Sposta dopo» ([FluidReorderStrings]), sul nodo dell'elemento
+ *    unito al suo contenuto (R39 · A11-E26): TalkBack si ferma sulla riga, ne legge il testo e trova le azioni.
+ *  - **Una maniglia, se serve** (R39 · FY-69): [fluidReorderHandle] su un pezzo dell'elemento solleva al primo tocco.
  *
  * `onMove(from, to)` arriva con gli **indici della lista pigra**: se prima degli elementi riordinabili ci
  * sono altri `item` (una testata), vanno tolti. Lo scambio avviene **a ogni posto passato**, non al
@@ -682,6 +726,9 @@ private fun rememberFluidReorderStateFor(
  * @param enabled falso fuori dalla modalita' «ordina»: il tenuto premuto resta alla riga (un menu, una
  *   selezione). Un elemento con `onLongClick` suo e' un elemento che e' riordinabile solo da disabilitato.
  * @param shape la forma della goccia e dell'ombra: quella dell'elemento.
+ * @param longPressToLift R39 · FY-69: la pressione lunga sulla riga solleva l'elemento (di serie, come prima). Falso
+ *   quando l'elemento ha la sua maniglia ([fluidReorderHandle]): la riga non solleva più niente, il dito sulla maniglia
+ *   solleva subito. TalkBack ha le due azioni in tutti e due i casi.
  */
 @Composable
 @Suppress("ModifierFactoryExtensionFunction") // firma pubblicata: l'estensione sullo scope della lista serve ad animateItem, cambiare il ricevitore rompe i chiamanti
@@ -691,12 +738,14 @@ fun LazyItemScope.fluidReorderable(
   enabled: Boolean = true,
   shape: Shape = ContinuousCornerShape(FluidRadius.Card),
   strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
+  longPressToLift: Boolean = true,
 ): Modifier = Modifier.fluidReorderableChain(
   state = state,
   key = key,
   enabled = enabled,
   shape = shape,
   strings = strings,
+  longPressToLift = longPressToLift,
   animate = { spec ->
     Modifier.animateItem(
       fadeInSpec = FluidMotion.fadeIn(),
@@ -715,12 +764,14 @@ fun LazyGridItemScope.fluidReorderable(
   enabled: Boolean = true,
   shape: Shape = ContinuousCornerShape(FluidRadius.Card),
   strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
+  longPressToLift: Boolean = true,
 ): Modifier = Modifier.fluidReorderableChain(
   state = state,
   key = key,
   enabled = enabled,
   shape = shape,
   strings = strings,
+  longPressToLift = longPressToLift,
   animate = { spec ->
     Modifier.animateItem(
       fadeInSpec = FluidMotion.fadeIn(),
@@ -730,6 +781,96 @@ fun LazyGridItemScope.fluidReorderable(
   },
 )
 
+/** R39 · FY-69: la firma di prima, senza `longPressToLift`, per chi è compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+@Suppress("ModifierFactoryExtensionFunction")
+fun LazyItemScope.fluidReorderable(
+  state: FluidReorderState,
+  key: Any,
+  enabled: Boolean = true,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
+): Modifier = fluidReorderable(state, key, enabled, shape, strings, longPressToLift = true)
+
+/** R39 · FY-69: la firma di prima, senza `longPressToLift`, per chi è compilato contro la R38. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+@Suppress("ModifierFactoryExtensionFunction")
+fun LazyGridItemScope.fluidReorderable(
+  state: FluidReorderState,
+  key: Any,
+  enabled: Boolean = true,
+  shape: Shape = ContinuousCornerShape(FluidRadius.Card),
+  strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
+): Modifier = fluidReorderable(state, key, enabled, shape, strings, longPressToLift = true)
+
+/**
+ * R39 · FY-69 (Fluidify) · **La maniglia del riordino**: da mettere su un pezzo dentro l'elemento di [fluidReorderable]
+ * (di solito l'icona `FluidIcons.DragHandle`). Il dito che scende sulla maniglia **solleva subito** l'elemento [key],
+ * senza la pressione lunga: la stessa goccia, la stessa ombra, la stessa aptica (`GestureStart`, un `Tick` a ogni posto,
+ * `GestureEnd`) e la stessa posa del trascinamento di sempre, perché il trascinamento resta quello dell'elemento.
+ *
+ * ```
+ * items(rows, key = { it.id }) { row ->
+ *   Row(fluidReorderable(reorder, key = row.id, longPressToLift = false).fillMaxWidth()) {
+ *     Text(row.title, Modifier.weight(1f))
+ *     FluidIcon(FluidIcons.DragHandle, null, Modifier.fluidReorderHandle(reorder, key = row.id))
+ *   }
+ * }
+ * ```
+ *
+ * - **Il resto della riga.** Con `longPressToLift = false` su [fluidReorderable] la riga non solleva più niente (il
+ *   tenuto premuto resta suo, un trascinamento di lato resta del pannello attorno); di serie (`true`) la pressione lunga
+ *   sulla riga funziona ancora, come prima.
+ * - **Un pannello attorno.** Dal primo movimento il dito è dell'elemento (nel passaggio `Initial`, prima di una lista o
+ *   di un pannello che scorre di lato): un trascinamento che parte dalla maniglia non sposta il pannello, e uno che parte
+ *   dal resto della riga non solleva l'elemento.
+ * - **Il bersaglio** è di almeno 48 dp per lato ([FluidMetrics.TouchTarget]) anche attorno a un'icona da 24: il
+ *   contenuto resta della sua misura, al centro. Il modificatore va **prima** di una misura fissa (`size`), non dopo.
+ * - **TalkBack** si ferma sulla maniglia ([FluidReorderStrings.handle], «Riordina») e ci trova «Sposta prima» e «Sposta
+ *   dopo», come sulla riga.
+ *
+ * [key] è la stessa di [fluidReorderable]. Con [enabled] falso la maniglia non prende il dito e non ha azioni (si spegne
+ * insieme all'elemento, fuori dalla modalità «ordina»).
+ */
+@Composable
+fun Modifier.fluidReorderHandle(
+  state: FluidReorderState,
+  key: Any,
+  enabled: Boolean = true,
+  strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
+): Modifier {
+  if (!enabled) return this
+  return this
+    .semantics(mergeDescendants = true) {
+      contentDescription = strings.handle
+      customActions = listOf(
+        CustomAccessibilityAction(strings.moveBefore) { state.moveBy(key, -1) },
+        CustomAccessibilityAction(strings.moveAfter) { state.moveBy(key, +1) },
+      )
+    }
+    // Nel passaggio `Main` i nodi più interni vengono prima: la maniglia dice «questo dito è mio» prima che il gesto
+    // dell'elemento (più esterno) legga lo stesso «giù». Il «giù» si consuma: una riga cliccabile attorno non lo prende.
+    .pointerInput(state, key) {
+      awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        state.armHandle(key, down.id)
+        down.consume()
+      }
+    }
+    .reorderHandleTarget()
+}
+
+/** Il bersaglio della maniglia: almeno 48 dp per lato, il contenuto della sua misura al centro. */
+private fun Modifier.reorderHandleTarget(): Modifier = layout { measurable, constraints ->
+  val min = FluidMetrics.TouchTarget.roundToPx()
+  val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+  val width = constraints.constrainWidth(max(placeable.width, min))
+  val height = constraints.constrainHeight(max(placeable.height, min))
+  layout(width, height) { placeable.place((width - placeable.width) / 2, (height - placeable.height) / 2) }
+}
+
 @Composable
 private fun Modifier.fluidReorderableChain(
   state: FluidReorderState,
@@ -737,6 +878,7 @@ private fun Modifier.fluidReorderableChain(
   enabled: Boolean,
   shape: Shape,
   strings: FluidReorderStrings,
+  longPressToLift: Boolean,
   animate: (FiniteAnimationSpec<IntOffset>?) -> Modifier,
 ): Modifier {
   val lifted = state.draggingKey == key
@@ -748,6 +890,9 @@ private fun Modifier.fluidReorderableChain(
   // Un nome che non e' quello della proprieta' del `GraphicsLayerScope` dentro cui lo si usa.
   val liftShape = shape
 
+  // R39 · FY-69: letto dal gesto, che non riparte se l'app cambia idea (la riga con o senza pressione lunga).
+  val longPress by rememberUpdatedState(longPressToLift)
+
   // Un elemento sollevato a cui la lista toglie il posto non puo' piu' essere tenuto.
   DisposableEffect(state, key) {
     onDispose { state.itemGone(key) }
@@ -758,9 +903,14 @@ private fun Modifier.fluidReorderableChain(
     // del layer che si muove sotto il dito. Se stesse dentro il layer traslato, l'elemento seguirebbe il dito
     // e il dito, visto dall'elemento, non si muoverebbe mai.
     .then(
-      if (enabled) Modifier.pointerInput(state, key) { reorderGesture(state, key) } else Modifier,
+      if (enabled) Modifier.pointerInput(state, key) { reorderGesture(state, key) { longPress } } else Modifier,
     )
-    .semantics {
+    // R39 · A11-E26: le due azioni stanno sul nodo dell'elemento **unito al suo contenuto**: TalkBack si ferma sulla riga,
+    // ne legge il testo e ci trova le azioni. Prima stavano su un involucro senza nome che TalkBack saltava (leggeva il
+    // testo, un nodo a parte, senza azioni). Un contenuto che unisce già i suoi discendenti (una riga cliccabile) resta un
+    // nodo suo: in quel caso `fluidReorderable` va sulla riga stessa, o le azioni si trovano sulla maniglia. Spento non
+    // unisce niente, come prima.
+    .semantics(mergeDescendants = enabled) {
       if (enabled) {
         customActions = listOf(
           CustomAccessibilityAction(strings.moveBefore) { state.moveBy(key, -1) },
@@ -820,12 +970,16 @@ private fun Modifier.fluidReorderableChain(
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.reorderGesture(
   state: FluidReorderState,
   key: Any,
+  longPressToLift: () -> Boolean,
 ) {
   awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
+    // R39 · FY-69: il dito preso dalla maniglia solleva subito; senza maniglia, la pressione lunga se la riga la vuole.
+    val fromHandle = state.takeHandle(key, down.id)
     if (!state.canLift(key)) return@awaitEachGesture
+    if (!fromHandle && !longPressToLift()) return@awaitEachGesture
 
-    val held = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+    val held = fromHandle || withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
       while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false

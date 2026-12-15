@@ -11,7 +11,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 19 | 209 |
 | [Barre di navigazione e di azione](barre.md) | 27 | 414 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 613 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 620 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 82 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |

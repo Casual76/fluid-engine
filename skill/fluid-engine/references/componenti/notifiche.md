@@ -125,6 +125,8 @@ precedente è davvero finita (`AnimatedVisibility` assestata), non a tempo: una 
 class FluidNotificationHostState {
   suspend fun show(notification: FluidNotification): FluidNotificationDelivery   // Presented | Rejected
   fun dismissCurrent()
+  fun cancel(id: String): Boolean        // R39 · FY-75
+  val isOnScreen: Boolean                // R39 · MG-23, osservabile da Compose
 }
 @Composable fun rememberFluidNotificationHostState(): FluidNotificationHostState
 val LocalFluidNotificationHostState: ProvidableCompositionLocal<FluidNotificationHostState?>
@@ -142,6 +144,15 @@ val LocalFluidNotificationHostState: ProvidableCompositionLocal<FluidNotificatio
 - **Un solo consumatore alla volta**: se monti due `FluidNotificationHost` sullo stesso stato, il secondo aspetta che il primo se ne sia
   andato del tutto (un mutex), altrimenti due lettori scambierebbero l'ordine.
 - `dismissCurrent()` chiude la card in scena (la stessa cosa che fanno il tasto di chiusura, un'azione e il gesto). Non fa niente se non c'è.
+- **`cancel(id)` (R39 · FY-75, Fluidify)** ritira una card diventata falsa prima che tocchi a lei («Sessione scaduta», e la
+  sessione è già rientrata): **non ancora comparsa** (in coda, o in scena ma non ancora disegnata da un host attivo) esce
+  dalla coda e non si vede mai, `show` risponde `Rejected` e `showForResult` `Dismissed`; **a schermo** fa come
+  `dismissCurrent()`, con l'uscita di sempre. Lo stesso `id` si può pubblicare di nuovo ed è una card nuova. Risponde
+  `false` se non c'era niente da ritirare (un `id` sconosciuto, una card già in uscita). Sul thread UI.
+- **`isOnScreen` (R39 · MG-23, MyCloud Gallery)**: una card è a schermo adesso, cioè disegnata da un host attivo (quella
+  che `show` conta come presentata), dal primo fotogramma fino a quando comincia a uscire. Non lo è una card in coda, né
+  una in scena che nessuno ha ancora visto, né una che esce. Si legge da Compose come uno stato, senza tenerne una copia
+  nell'app: `val avvisoAperto = LocalFluidNotificationHostState.current?.isOnScreen == true`.
 
 **Quando conta il tempo.** La notifica è «attiva» solo mentre **l'host è attivo**: ciclo di vita almeno `RESUMED` *e* finestra con il fuoco. Il
 conto del tempo di lettura parte dopo la presentazione e scorre solo in quello stato (e **solo a card libera e chiusa**): app in secondo piano,
@@ -193,7 +204,10 @@ fun FluidNotificationHost(
   l'allungamento del dito è un cambio di *layout*, non di layer. Il contenuto non si disegna sotto un'opacità di 0,004: il primo e l'ultimo
   fotogramma di vita di un nodo possono uscire con le proprietà di default, cioè opachi e al loro posto.
 - **Il tasto di chiusura** (un `FluidGlassIconButton` che rifrange la card, non la pagina: la card pubblica il suo materiale) c'è sempre. Le azioni sono
-  `FluidGlassButton`.
+  `FluidGlassButton`. **La «×» prende l'inchiostro del vetro del tasto** (R39 · M-150): niente `onSurfaceVariant` fisso, che su
+  una card schiarita da una pagina bianca in tema scuro (o scurita da una nera in tema chiaro) lasciava un segno quasi
+  invisibile. Prova `R39M150NotificationCloseInkTest` (segno ≥ 3:1 sul suo fondo, pagina bianca, nera e di testo, tema
+  chiaro e scuro).
 - **Il testo** ha colore `onSurface` anche fuori da una `Surface` (3.0.1).
 
 ### Il gesto
@@ -291,8 +305,8 @@ card in coda non si aggiorna, si pubblica di nuovo. `showForResult` aspetta come
 
 **Cos'è.** Dalla F8.106 (D-90 di Alessio, M-109 di Pampa Mail) un avviso con almeno un'**azione in linea** — «Archiviata ·
 Annulla» — compare **in basso**, vicino al pollice, invece che in cima: dopo uno scorrimento a metà lista, con una mano sola su
-un telefono grande, un «Annulla» in alto è lontano. Un avviso che informa e basta («Posta aggiornata») **resta in alto**, al
-pixel di prima. Nessuna app deve fare niente: Mail pubblica il suo avviso come prima e l'host montato in alto lo posa in basso.
+un telefono grande, un «Annulla» in alto è lontano. Un avviso che informa e basta («Posta aggiornata») **resta in alto** (dalla R39, M-171,
+sotto la riga dei tasti della barra: sotto, «La conferma non copre la barra»). Nessuna app deve fare niente: Mail pubblica il suo avviso come prima e l'host montato in alto lo posa in basso.
 
 ```kotlin
 enum class FluidNotificationPlacement { Automatic, Top, Bottom }
@@ -304,9 +318,21 @@ fun Modifier.fluidNotificationAvoidance(): Modifier                       // un 
 | avviso | dove sta |
 |---|---|
 | con `inlineActions` (l'«Annulla»), `placement` di serie | **in basso** |
-| senza `inlineActions` (anche con `actions`, che si vedono solo a card aperta) | in alto, come sempre |
+| senza `inlineActions` ma con `actions` (si vedono solo a card aperta) | in alto, come sempre |
+| senza nessuna azione (una conferma: «Messaggio spostato»), `placement` di serie | in alto, **sotto la riga dei tasti della barra** (R39 · M-171) |
 | `placement = Top` / `Bottom` | dove dice, azioni o no |
 | con una `source` risolta (l'avviso che nasce dal tasto) | vicino al tasto: il posto non conta |
+
+**La conferma non copre la barra (R39 · M-171, Pampa Mail).** Fino alla R38 la card in alto si posava 8 dp sotto la barra
+di stato, cioè sopra la riga dei tasti della barra: per i suoi secondi di lettura il dito su Indietro o su un'azione della
+barra toccava la card. Ora una card che non ha niente da far fare (nessuna azione, né in linea né all'apertura, e
+`placement` di serie) si posa **8 dp sotto la riga dei tasti** (`FluidScreenDefaults.ControlRowHeight`, 46 dp, più la fascia
+della capsula delle schede in alto se l'host ci sta dentro): copre il titolo grande o la prima riga del contenuto, mai
+Indietro e le azioni. Una card con azioni resta in cima (chi la legge ha qualcosa da fare lì) e così una con
+`placement = Top`, che resta il modo per avere il posto di prima. Il tocco fuori dalla card passava già sotto: l'host non
+prende niente fuori dalla card. Prova `R39M171NotificationTopBarTest` (sample: Indietro e l'azione toccati col dito, a card
+in scena). Da sapere: l'host sta alla radice e non sa se la schermata ha una barra; una schermata senza barra vede la
+conferma 46 dp più in basso.
 
 **Dove si posa in basso.** Il fondo della card sta **8 dp sopra il pezzo più alto** fra quelli in basso che le stanno sotto in
 larghezza; senza niente in basso, **16 dp sopra i tasti di sistema** (dove si posa una capsula), e mai meno di **8 dp sopra la
@@ -498,7 +524,7 @@ sorgente. Quello che un'app può regolare è nel dato: `FluidNotification.durati
   alta, un pezzo che non sta sotto la card o nella metà alta non conta) e in quale colonna sta. `F8p106BottomNoticeTest` (sample,
   Robolectric, con l'host alla radice come nelle app): in basso 8 dp sopra la pillola col mini player, 8 dp sopra la tastiera, segue
   la pillola che si piega, il gesto specchiato (giù chiude, su apre), `updateCurrent` non la sposta, due di fila, movimento ridotto,
-  in orizzontale, sul tablet nella colonna; guardie: l'avviso senza azione resta in alto 8 dp sotto la barra di stato, la pillola e il
+  in orizzontale, sul tablet nella colonna; guardie: l'avviso senza azione resta in alto, 8 dp sotto la riga dei tasti della barra dalla R39 (M-171), la pillola e il
   mini player restano toccabili, «Annulla» ≥ 48 dp e area viva, il dito ferma il conto. `F8BalanceTest.f8p106`: il bilancio del
   vetro della scena (`f8p106.bilancio`, F8.106b). `F8p106NoticeSceneTest`: la scena della
   galleria «Avvisi in basso».

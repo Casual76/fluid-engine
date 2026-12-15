@@ -49,6 +49,10 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrain
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -556,12 +560,19 @@ internal fun SizedMorphMenuButton(
 /**
  * L'host: da montare alla radice, sopra il contenuto e sotto niente. A riposo compone un nodo vuoto
  * (niente gesti, niente disegno) che tiene le misure per l'apertura sincrona.
+ *
+ * @param legibilityVeil (R39 · MG-24) il **velo di leggibilità**, per un menu che sta sopra foto e video (il visore di
+ *   una galleria): il pannello prende la pellicola fitta per le foto ([GlassDefaults.paneTintOnPhoto]) invece di quella
+ *   dei pannelli, e il testo delle voci sta ad almeno 4,5:1 anche su una foto tutta bianca o tutta nera. Il vetro resta
+ *   vetro (la sfocatura e la lente sono quelle di sempre); la pellicola è fissa, quindi non gira col fondo e le voci
+ *   tengono l'inchiostro del tema. Falso, di serie: il menu di prima.
  */
 @Composable
 fun FluidMorphMenuHost(
   state: FluidMorphMenuState,
   backdrop: GlassBackdropState,
   modifier: Modifier = Modifier,
+  legibilityVeil: Boolean = false,
 ) {
   state.liquidMenu = fluidMenuUsesField()
   val pointOfLight = LocalFluidMenuPointOfLight.current
@@ -717,7 +728,8 @@ fun FluidMorphMenuHost(
               ink = menuInk,
               state = state.physics,
               backdrop = backdrop,
-              tint = GlassDefaults.panelTint(),
+              // MG-24: col velo, la pellicola fitta per le foto (fissa: le voci tengono l'inchiostro del tema).
+              tint = if (legibilityVeil) GlassDefaults.paneTintOnPhoto() else GlassDefaults.panelTint(),
               role = GlassRole.Modal,
               // Il pannello flottante, compatto: un menu di poche righe.
               optics = GlassDefaults.panelOptics(compact = true),
@@ -761,9 +773,11 @@ fun FluidMorphMenuHost(
 
         // Le voci: arrivano attaccate alla superficie e, al ritorno, la seguono finche' si spengono.
         GlassInkContent(menuInk, LocalContentColor.current) {
+          // MG-24: il pannello nelle coordinate del nodo delle voci, che sta al pixel più vicino ([morphMenuPixelFrame]).
+          val panelPixels = morphMenuPixelFrame(panel)
           val panelInLayout = panel.translate(
-            panel.left.toInt() - panel.left,
-            panel.top.toInt() - panel.top,
+            panelPixels.left - panel.left,
+            panelPixels.top - panel.top,
           )
           val lens = if (state.journey.liquidMenu) FluidMenuLens(state.journey, state.physics, panelInLayout) else null
           val baseAlpha: () -> Float = {
@@ -789,10 +803,11 @@ fun FluidMorphMenuHost(
           }
           val tileLabels = placed.elementSize == FluidMenuElementSize.Medium
           val outgoing = placed.previous?.let { (oldCells, oldFrame) ->
+            val oldPixels = morphMenuPixelFrame(oldFrame)
             FluidMenuOutgoingLevel(
               structure = oldCells,
-              offset = IntOffset(oldFrame.left.toInt() - panel.left.toInt(), oldFrame.top.toInt() - panel.top.toInt()),
-              size = IntSize(oldFrame.width.roundToInt(), oldFrame.height.roundToInt()),
+              offset = IntOffset(oldPixels.left - panelPixels.left, oldPixels.top - panelPixels.top),
+              size = IntSize(oldPixels.width, oldPixels.height),
               tileLabels = tileLabels,
               alpha = { baseAlpha() * fluidMenuLevelExitAlpha(levels.swap.value, blurAvailable) },
               scale = { fluidMenuLevelExitScale(levels.swap.value) },
@@ -837,6 +852,14 @@ fun FluidMorphMenuHost(
   }
 }
 
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidMorphMenuHost(
+  state: FluidMorphMenuState,
+  backdrop: GlassBackdropState,
+  modifier: Modifier = Modifier,
+) = FluidMorphMenuHost(state = state, backdrop = backdrop, modifier = modifier, legibilityVeil = false)
+
 @Composable
 private fun MorphMenuAnchorLabel(text: String?, icon: ImageVector?, color: Color) {
   if (icon != null) {
@@ -858,16 +881,35 @@ private fun MorphMenuFrameBox(frame: Rect, content: @Composable () -> Unit) {
   }
 }
 
-/** Posa un nodo esattamente su [frame], in pixel dell'host. */
-@Composable
+/**
+ * Posa un nodo su [frame], in pixel dell'host: ogni bordo al pixel più vicino ([morphMenuPixelFrame]).
+ *
+ * R39 · MG-24 (MyCloud Gallery) · Fino alla R38 la posizione si troncava (`toInt()`) e la misura si arrotondava da sola
+ * (`toDp()` e ritorno): il nodo delle voci stava fino a un pixel a sinistra e in alto del vetro, che si disegna sul
+ * rettangolo coi decimali, e il ritaglio del viaggio (sul vetro) gli toglieva fino a un pixel sull'altro lato. A `mdpi`,
+ * la densità di serie di Robolectric, un pixel è un dp: è il dp mancante visto dall'app. Arrotondati per bordo, nodo e
+ * vetro coincidono entro mezzo pixel a ogni densità.
+ */
 private fun Modifier.frame(frame: Rect): Modifier {
-  val density = LocalDensity.current
+  val pixels = morphMenuPixelFrame(frame)
   return this
-    .absoluteOffset { IntOffset(frame.left.toInt(), frame.top.toInt()) }
-    .size(
-      width = with(density) { frame.width.toDp() },
-      height = with(density) { frame.height.toDp() },
-    )
+    .absoluteOffset { IntOffset(pixels.left, pixels.top) }
+    .layout { measurable, constraints ->
+      // Come `size()` prima: la misura esatta, dentro i vincoli che arrivano.
+      val placeable = measurable.measure(constraints.constrain(Constraints.fixed(pixels.width, pixels.height)))
+      layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+}
+
+/**
+ * R39 · MG-24 · I bordi di [frame] al pixel più vicino, ognuno per conto suo (non la posizione troncata più la misura
+ * arrotondata): ogni lato del nodo sta entro mezzo pixel dal lato del vetro. Pura.
+ */
+internal fun morphMenuPixelFrame(frame: Rect): IntRect {
+  fun px(value: Float): Int = if (value.isFinite()) value.roundToInt() else 0
+  val left = px(frame.left)
+  val top = px(frame.top)
+  return IntRect(left, top, maxOf(left, px(frame.right)), maxOf(top, px(frame.bottom)))
 }
 
 /**

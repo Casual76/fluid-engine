@@ -156,6 +156,18 @@ internal fun fluidNotificationAtBottom(notification: FluidNotification): Boolean
 }
 
 /**
+ * R39 · M-171 (Pampa Mail) · La card in alto lascia libera la riga dei tasti della barra (Indietro e le azioni)? Sì per
+ * una card che non ha niente da far fare, cioè una conferma («Messaggio spostato»): nessuna azione, né in linea né
+ * all'apertura, e il posto di serie ([FluidNotificationPlacement.Automatic]). Si posa sotto la riga dei tasti invece
+ * che sopra, e per i suoi secondi di lettura Indietro e le azioni restano da toccare. Una card con azioni resta dov'era
+ * (chi la legge ha qualcosa da fare lì), e così una card con [FluidNotificationPlacement.Top] scelto dall'app. Pura.
+ */
+internal fun fluidNotificationClearsTopBar(notification: FluidNotification): Boolean =
+  notification.placement == FluidNotificationPlacement.Automatic &&
+    notification.actions.isEmpty() &&
+    notification.inlineActions.isEmpty()
+
+/**
  * Un'azione della notifica: in [FluidNotification.actions] compare all'apertura;
  * in [FluidNotification.inlineActions] e' subito visibile.
  *
@@ -375,6 +387,28 @@ class FluidNotificationHostState internal constructor() {
   internal val currentNotification: FluidNotification?
     get() = presentation.notification.takeIf { presentation.visible }
 
+  // R39 · MG-23 · L'id della scheda che un host attivo ha disegnato davvero ([markPresented]); azzerato a ogni giro.
+  private var presentedId by mutableStateOf<String?>(null)
+
+  /**
+   * R39 · MG-23 (MyCloud Gallery) · Un avviso è **a schermo** adesso: una scheda disegnata da un host attivo (quella che
+   * [show] conta come presentata), dal primo fotogramma fino a quando comincia a uscire (chiusa, scaduta, sostituita).
+   * Non lo è una scheda in coda, né una in scena che nessuno ha ancora visto (la finestra senza fuoco), né una che sta
+   * uscendo. Con la finestra che perde il fuoco dopo la comparsa resta vero: la scheda è ancora in scena e il suo tempo
+   * di lettura è fermo.
+   *
+   * Si legge da Compose come uno stato (chi lo legge si ricompone quando cambia), così l'app non tiene una copia sua:
+   *
+   * ```kotlin
+   * val noticeOnScreen = LocalFluidNotificationHostState.current?.isOnScreen == true
+   * ```
+   */
+  val isOnScreen: Boolean
+    get() {
+      val id = presentedId ?: return false
+      return presentation.visible && presentation.notification?.id == id
+    }
+
   // F8.106 · Quello che sta in basso (la pillola delle schede col mini player, la barra in basso, una capsula, il campo di
   // ricerca in basso) e la colonna del contenuto, nelle coordinate della finestra. Lo dicono i pezzi stessi
   // ([fluidNotificationAvoidance]), perché l'host sta alla radice e non li vede; la card in basso li legge in layout.
@@ -412,7 +446,8 @@ class FluidNotificationHostState internal constructor() {
     // Prima di sospendere: dopo la pubblicazione il chiamante può togliere il compositore.
     val source = notification.source?.let(FluidNotificationSource::capture)
     return queueMutex.withLock {
-      pendingRequests[notification.id]?.let { return@withLock it }
+      // FY-75: una richiesta ritirata con [cancel] e rimasta nella mappa (il lucchetto era preso) non conta più.
+      pendingRequests[notification.id]?.takeUnless { it.replaced.isCompleted }?.let { return@withLock it }
       val request = FluidNotificationRequest(notification, source)
       val group = notification.replaceGroup
       val replacesCurrent = group != null && currentRequest?.notification?.replaceGroup == group
@@ -463,6 +498,8 @@ class FluidNotificationHostState internal constructor() {
     if (isHostActive && presentation.visible && request?.notification?.id == id) {
       request.presented.complete(Unit)
       request.completion.complete(FluidNotificationRequestCompletion.Presented)
+      // MG-23: una scheda già chiusa (ritirata prima del primo fotogramma, FY-75) non diventa «a schermo».
+      if (!request.result.isCompleted && presentedId != id) presentedId = id
     }
   }
 
@@ -483,6 +520,50 @@ class FluidNotificationHostState internal constructor() {
 
   fun dismissCurrent() {
     currentNotification?.id?.let(dismissals::trySend)
+  }
+
+  /**
+   * R39 · FY-75 (Fluidify) · Ritira la scheda [id]: un avviso diventato falso prima che tocchi a lui («Sessione
+   * scaduta», e la sessione è già rientrata) non deve lampeggiare.
+   *
+   * - **Non ancora comparsa** (in coda, o in scena ma non ancora disegnata da un host attivo): esce dalla coda e non si
+   *   vede mai. Chi l'aspettava con [show] riceve [FluidNotificationDelivery.Rejected] (non è stata presentata), chi con
+   *   [showForResult] riceve [FluidNotificationResult.Dismissed]. Lo stesso [id] si può pubblicare di nuovo: è una scheda
+   *   nuova.
+   * - **A schermo**: come [dismissCurrent], con l'uscita di sempre.
+   *
+   * Risponde `false` se non c'era niente da ritirare: un id sconosciuto, o una scheda che sta già uscendo. Va chiamato
+   * sul thread UI, come gli altri mutatori dello stato.
+   */
+  fun cancel(id: String): Boolean {
+    val current = currentRequest
+    if (current != null && current.notification.id == id) {
+      if (current.result.isCompleted) return false
+      if (current.presented.isCompleted) {
+        dismissals.trySend(id)
+      } else {
+        // In scena ma mai disegnata: si chiude senza farla vedere. Prima la consegna (non presentata), poi l'esito.
+        current.completion.complete(FluidNotificationRequestCompletion.Rejected)
+        current.result.complete(FluidNotificationResult.Dismissed)
+      }
+      return true
+    }
+    // Il lucchetto serializza i produttori sospesi; sul thread UI è libero (nessuna sospensione dentro i suoi blocchi).
+    // Se non lo fosse, la richiesta si segna comunque come sostituita: la coda la salta e `enqueue` non la riusa.
+    val locked = queueMutex.tryLock()
+    try {
+      val pending = pendingRequests[id]?.takeUnless { it.replaced.isCompleted } ?: return false
+      pending.completion.complete(FluidNotificationRequestCompletion.Rejected)
+      pending.result.complete(FluidNotificationResult.Dismissed)
+      pending.replaced.complete(Unit)
+      if (locked) {
+        pendingRequests.remove(id)
+        if (retryFirst === pending) retryFirst = null
+      }
+      return true
+    } finally {
+      if (locked) queueMutex.unlock()
+    }
   }
 
   /**
@@ -532,7 +613,14 @@ class FluidNotificationHostState internal constructor() {
         val request = queueMutex.withLock {
           retryFirst?.also { retryFirst = null }
         } ?: requests.receive()
-        if (request.replaced.isCompleted) continue
+        if (request.replaced.isCompleted) {
+          // FY-75: una richiesta ritirata mentre il lucchetto era preso è rimasta nella mappa; qui se ne va.
+          queueMutex.withLock {
+            val id = request.notification.id
+            if (pendingRequests[id] === request) pendingRequests.remove(id)
+          }
+          continue
+        }
         runRequest(request, recommendedTimeout, monotonicTimeMillis)
       }
     } finally {
@@ -548,6 +636,8 @@ class FluidNotificationHostState internal constructor() {
     val notification = request.notification
     try {
       currentRequest = request
+      // MG-23: un giro nuovo non è a schermo finché l'host non lo disegna, anche con lo stesso id di prima.
+      presentedId = null
       // Il dito e l'apertura sono della card che c'era: la nuova parte da ferma. L'attesa di un posto la dice il layout.
       isTouched = false
       isExpanded = false
@@ -805,11 +895,16 @@ fun FluidNotificationHost(
     // Il layout chiede la forma con un flusso (la misura non scrive stati); qui diventa lo stato che la card compone.
     LaunchedEffect(bottomForm) { bottomForm.wanted.collect { bottomForm.compact = it } }
     val compactWanted = atBottom && bottomForm.compact
+    // R39 · M-171: una conferma in alto si posa sotto la riga dei tasti della barra (quella di `FluidScreen`, più la fascia
+    // della capsula delle schede in alto se l'host ci sta dentro), non sopra Indietro e le azioni.
+    val clearsTopBar = !atBottom && presentation.notification?.let(::fluidNotificationClearsTopBar) == true
+    val topBarRow = FluidScreenDefaults.ControlRowHeight + LocalFluidTopChromeBand.current
     Box(
       modifier = if (atBottom) {
         modifier.fluidNotificationBottomArea(state, bottomForm)
       } else {
         modifier.fluidNotificationTopArea(state)
+          .then(if (clearsTopBar) Modifier.padding(top = topBarRow) else Modifier)
       },
       contentAlignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter,
     ) {
@@ -1715,10 +1810,11 @@ internal fun FluidNotificationCard(
               }
             }
             FluidGlassIconButton(onClick = onDismiss, enabled = interactive) {
+              // R39 · M-150: l'inchiostro del vetro del tasto (`LocalContentColor`, come ogni tasto di vetro), non la tinta
+              // fissa `onSurfaceVariant`: il vetro della «×» ha il suo lato, e con la tinta fissa era un cerchio senza segno.
               FluidIcon(
                 imageVector = FluidIcons.Close,
                 contentDescription = labels.notificationClose,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
@@ -1829,11 +1925,8 @@ private fun FluidNotificationCompactRow(
       }
     }
     FluidGlassIconButton(onClick = onDismiss, enabled = interactive) {
-      FluidIcon(
-        imageVector = FluidIcons.Close,
-        contentDescription = closeLabel,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      // R39 · M-150: l'inchiostro del vetro del tasto, come la «×» della card in alto.
+      FluidIcon(imageVector = FluidIcons.Close, contentDescription = closeLabel)
     }
   }
 }

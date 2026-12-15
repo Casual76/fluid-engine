@@ -42,7 +42,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun rememberFluidMorphMenuState(): FluidMorphMenuState`
 - `val LocalFluidMorphMenuState: ProvidableCompositionLocal<FluidMorphMenuState?>` — Lo stato del menu che si trasforma dell'app, per chi sta lontano dalla radice (3.0.1).
 - `@Composable fun FluidMorphMenuButton(state: FluidMorphMenuState = LocalFluidMorphMenuState.current ?: rememberFlu…, actions: () -> List<FluidContextAction>, onClick: () -> Unit, modifier: Modifier = Modifier, text: String? = null, icon: ImageVector? = null, backdrop: GlassBackdropState, enabled: Boolean = true, opensOnTap: Boolean = false)` — L'ancora: una capsula di vetro coi gesti dei tasti — tocco per l'azione, tenuto premuto diventa il menù (un `Open`, uno solo, e il dito passa al menu). Mentre il menù è in scena l'ancora non disegna niente: al suo posto, allo stesso pixel, sta la superficie dell'host — la stessa capsula, che parte per il viaggio.
-- `@Composable fun FluidMorphMenuHost(state: FluidMorphMenuState, backdrop: GlassBackdropState, modifier: Modifier = Modifier)` — L'host: da montare alla radice, sopra il contenuto e sotto niente. A riposo compone un nodo vuoto (niente gesti, niente disegno) che tiene le misure per l'apertura sincrona.
+- `@Composable fun FluidMorphMenuHost(state: FluidMorphMenuState, backdrop: GlassBackdropState, modifier: Modifier = Modifier, legibilityVeil: Boolean = false)` — L'host: da montare alla radice, sopra il contenuto e sotto niente. A riposo compone un nodo vuoto (niente gesti, niente disegno) che tiene le misure per l'apertura sincrona.
+- `@Composable fun FluidMorphMenuHost(state: FluidMorphMenuState, backdrop: GlassBackdropState, modifier: Modifier = Modifier)` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.**
 
 ## `engine-ui/ui/fluidphysics/FluidPhysicsClip.kt`
 

@@ -880,9 +880,16 @@ private fun glassRecipeSide(
   // risoluzione della cattura (vedi `captureScale`). Il cursore dell'utente non ci entra: la risoluzione la fissa
   // l'innesto in composizione dal ruolo, e la ricetta deve dire lo stesso numero.
   val roleBlur = frost.blur.value * glassOpticsFrost(optics.blurScale, glassLiquidRoleBlurScale(role))
+  // Quanto la lastra è «grande» (0 fino a 48 dp di lato corto, 1 da 96): dalla taglia, o il peso che passa una superficie
+  // che viaggia ([largeVeil], guidato nel tempo). Lo usano la smerigliatura dei `Modal` qui sotto e il velo dei grandi.
+  val largeWeight = if (largeVeil.isFinite()) clampGlassUnit(largeVeil) else glassLiquidLargeVeilGain(short)
+  // R39 · FY-82: un pannello `Modal` (menu, foglio, popover, notifica) smeriglia di più ([GlassLiquidProfile.modalFrost],
+  // D-1 = A), a peso [largeWeight]. Non entra nella smerigliatura del ruolo: la cattura resta alla risoluzione decisa in
+  // composizione, quella di prima, dalla parte sicura (una sfocatura più larga ne chiederebbe di meno).
+  val modalBlur = frost.blur.value * glassLiquidRoleFrost(role, optics, profile, large = largeWeight)
   // A metà corsa il cursore vale uno, e per uno si moltiplica al bit.
   val frostScale = glassPreferenceFrost(preference, pref, short, sensedTexture)
-  val fullBlur = roleBlur * (1f + profile.growth.frost * gain) * frostScale
+  val fullBlur = modalBlur * (1f + profile.growth.frost * gain) * frostScale
   out.blurDp = fullBlur * (FluidGlassBlurFloor + (1f - FluidGlassBlurFloor) * q)
   val prefMix = glassPreferenceMix(preference, pref, short)
   val baseMix = if (clear) 1f else clampGlassUnit(if (prefMix == 0f) frost.mix else frost.mix + prefMix)
@@ -914,7 +921,7 @@ private fun glassRecipeSide(
   // (dove `frostScale == 1f`), zero per ogni controllo standard con lente, e fermo mentre `sensed.texture` scorre
   // durante lo scorrimento (invariante 1: nessuna ricattura).
   val paddingFrost = if (frostScale == 1f) 1f else max(frostScale, glassPreferenceFrost(preference, pref, short, texture = 1f))
-  val paddingBlur = if (paddingFrost == frostScale) fullBlur else roleBlur * (1f + profile.growth.frost * gain) * paddingFrost
+  val paddingBlur = if (paddingFrost == frostScale) fullBlur else modalBlur * (1f + profile.growth.frost * gain) * paddingFrost
   out.paddingDp = max(0f, paddingBlur - band)
   out.captureScale = max(
     glassResolutionScale(roleBlur) * optics.backdropResolution,
@@ -926,7 +933,7 @@ private fun glassRecipeSide(
   // stesso), senza scatti: un tasto largo e una card piccola restano vicini.
   val veil = profile.veil(darkSide)
   val bigVeil = profile.largeVeil(darkSide)
-  var large = if (largeVeil.isFinite()) clampGlassUnit(largeVeil) else glassLiquidLargeVeilGain(short)
+  var large = largeWeight
   val prefLarge = glassPreferenceLargeGain(short, largeVeil)
   // Il velo scuro dei piccoli passa a quello dei grandi sopra uno sfondo che ha una parte chiara (F2.2): sul chiaro
   // `largeVeil` è lo stesso velo dei piccoli, e qui non cambia niente.
@@ -1208,6 +1215,45 @@ internal fun glassOpticsFrost(blurScale: Float, roleBlurScale: Float): Float = w
  */
 internal fun glassLiquidRoleBlurScale(role: GlassRole): Float = GlassLiquidRoleBlurScales[role.ordinal]
 
+/**
+ * R39 · FY-82 · La smerigliatura di una superficie di ruolo [role] con l'ottica [optics], in volte quella del profilo:
+ * [glassOpticsFrost] (gli attenuatori e la crescita oltre il ruolo), più la smerigliatura di serie dei pannelli `Modal`
+ * ([GlassLiquidProfile.modalFrost], la scelta D-1 = A: menu e fogli dietro cui si vedono colori e forme, non parole).
+ *
+ * Per i ruoli che non sono `Modal`, o con `modalFrost` a 1, è [glassOpticsFrost] com'era, al bit. Per un `Modal` la
+ * smerigliatura in più va col peso [large] della lastra, lo stesso del velo dei grandi ([glassLiquidLargeVeilGain]):
+ * - un **pannello** (un menu, un foglio, un popover, una notifica: da 96 dp di lato corto in su) l'ha piena; sotto i
+ *   48 dp non ne ha, e in mezzo sale senza scalini. Un `Modal` piccolo come un tasto resta il vetro di prima;
+ * - una sagoma che **viaggia** (Fluid-physics: il menu che nasce da un tasto) passa il peso guidato nel tempo
+ *   (`PhysicsLargeVeil`), che va dal tasto al pannello a passo costante e non salta quando la forma cambia modo.
+ *   Il primo fotogramma, dove la sagoma è il tasto, ha la ricetta del tasto fermo; l'ultimo quella del pannello fermo.
+ *   Non dipende dalla mescola delle ottiche: dove la mescola salta (due forme uguali) la smerigliatura non salta;
+ * - un velo che non è un pannello, cioè lo **scrim** dei modali, resta com'era: la smerigliatura in più segue
+ *   `sizeResponse` come la regola della taglia, e lo scrim ne è fuori (0) perché deve restare appena sfocato;
+ * - un'ottica che chiede **meno** della soglia degli attenuatori ne ha la stessa frazione, quindi zero resta zero;
+ * - un'ottica che chiede **più** del ruolo (il pannello del lettore di Fluidify, ×2) ha il più largo fra la sua
+ *   richiesta e la serie nuova, mai meno di prima. Le due non si moltiplicano: ×2 sopra ×2,6 sarebbe un pannello che
+ *   trasmette solo la sua media.
+ *
+ * Con [large] a 1 (di serie) è il pannello pieno: lo usa il margine della cattura in viaggio ([glassTravelPaddingDp]),
+ * che deve coprire il raggio più largo.
+ */
+internal fun glassLiquidRoleFrost(
+  role: GlassRole,
+  optics: GlassOptics,
+  profile: GlassLiquidProfile,
+  roleBlurScale: Float = glassLiquidRoleBlurScale(role),
+  large: Float = 1f,
+): Float {
+  val requested = glassOpticsFrost(optics.blurScale, roleBlurScale)
+  val stock = if (role == GlassRole.Modal) profile.modalFrost else 1f
+  if (!(stock > 0f) || stock == 1f || !stock.isFinite()) return requested
+  val weight = clampGlassUnit(optics.sizeResponse) * (if (large.isFinite()) clampGlassUnit(large) else 1f)
+  if (weight == 0f) return requested
+  val modal = 1f + (stock - 1f) * weight
+  return if (requested > 1f) max(requested, modal) else requested * modal
+}
+
 private val GlassLiquidRoleBlurScales: FloatArray by lazy {
   FloatArray(GlassRole.entries.size) { index ->
     val role = GlassRole.entries[index]
@@ -1295,7 +1341,8 @@ internal fun glassTravelPaddingDp(
 ): Float {
   val roleScale = glassLiquidRoleBlurScale(role)
   fun full(o: GlassOptics): Float =
-    profile.frost.blur.value * glassOpticsFrost(o.blurScale, roleScale) * (1f + max(profile.growth.frost, 0f))
+    profile.frost.blur.value * glassLiquidRoleFrost(role, o, profile, roleScale) *
+      (1f + max(profile.growth.frost, 0f))
   var widest = max(full(optics), opticsFrom?.let(::full) ?: 0f)
   if (journey != null && journey.frost > 0f) widest *= 1f + journey.frost
   return if (widest.isFinite()) max(widest, 0f) else 0f

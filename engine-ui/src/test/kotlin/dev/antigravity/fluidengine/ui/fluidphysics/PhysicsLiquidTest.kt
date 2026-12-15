@@ -18,6 +18,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassDrawInputs
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldMaxPieces
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
+import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidModalFrost
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidTravels
 import dev.antigravity.fluidengine.ui.glass.field.GlassRecipe
@@ -389,8 +390,9 @@ class PhysicsLiquidTest {
   fun theCapturePaddingDoesNotMoveAlongAJourney() {
     val padding = glassTravelPaddingDp(GlassRole.Modal, panelOptics, button)
     val profile = GlassLiquidProfile.Shipped
-    // È la sfocatura piena alla crescita massima: 4,5 dp per una volta e mezza.
-    assertEquals(profile.frost.blur.value * (1f + profile.growth.frost), padding, 1e-4f)
+    // È la sfocatura piena alla crescita massima: 4,5 dp per una volta e mezza, per la smerigliatura dei `Modal` di serie
+    // (R39 · FY-82, D-1 = A: 2,6 volte, il capo d'arrivo è un pannello).
+    assertEquals(profile.frost.blur.value * GlassLiquidModalFrost * (1f + profile.growth.frost), padding, 1e-4f)
     // Copre il margine di ogni lastra ferma che il viaggio attraversa, a ogni taglia e a ogni miscela.
     var short = 8f
     while (short <= 400f) {
@@ -418,7 +420,7 @@ class PhysicsLiquidTest {
     assertEquals(setOf(floor(padding * density)), seen)
     // Con la smerigliatura larga delle manopole il margine cresce, ma resta uno.
     val wide = GlassLiquidProfile.Shipped.copy(frost = dev.antigravity.fluidengine.ui.glass.field.GlassLiquidFrosts.WideMixed)
-    assertEquals(36f * 1.5f, glassTravelPaddingDp(GlassRole.Modal, panelOptics, button, wide), 1e-3f)
+    assertEquals(36f * GlassLiquidModalFrost * 1.5f, glassTravelPaddingDp(GlassRole.Modal, panelOptics, button, wide), 1e-3f)
   }
 
   // ---- Il cursore dell'utente (giro di correzione di F2, D-R1 e B-R4) ------------------------------------------

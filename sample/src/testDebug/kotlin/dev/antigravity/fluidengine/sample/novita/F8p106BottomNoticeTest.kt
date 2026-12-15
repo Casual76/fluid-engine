@@ -52,6 +52,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidNavigationSidebar
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
+import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationAction
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHost
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationHostState
@@ -330,11 +331,17 @@ class F8p106BottomNoticeTest {
 
   // --- Le guardie: passano sulla base e dopo --------------------------------------------------------------------------
 
+  /**
+   * R39 · M-171 (Pampa Mail): l'avviso senza azione resta in alto, ma sotto la riga dei tasti della barra (46 dp), non
+   * sopra Indietro e le azioni: 8 dp sotto quella riga invece che 8 dp sotto la barra di stato.
+   */
+  private val plainTop = 8f + FluidScreenDefaults.ControlRowHeight.value
+
   @Test fun `l'avviso senza azione resta in alto dov'era`() {
     phone()
     publish(plain())
     val card = cardBounds()
-    assertEquals("l'avviso senza azione non è più in cima: ${dp(card.top)} dp", 8f, dp(card.top), 0.6f)
+    assertEquals("l'avviso senza azione non è più in cima: ${dp(card.top)} dp", plainTop, dp(card.top), 0.6f)
   }
 
   @Test fun `dopo l'avviso con Annulla, quello senza azione torna in alto`() {
@@ -344,7 +351,7 @@ class F8p106BottomNoticeTest {
     compose.runOnUiThread { host.dismissCurrent() }
     frames(1500)
     compose.onNodeWithText("Posta aggiornata").assertExists()
-    assertEquals("il secondo avviso non è in cima: ${dp(cardBounds().top)} dp", 8f, dp(cardBounds().top), 0.6f)
+    assertEquals("il secondo avviso non è in cima: ${dp(cardBounds().top)} dp", plainTop, dp(cardBounds().top), 0.6f)
   }
 
   @Test fun `la pillola e il mini player restano scoperti e toccabili`() {

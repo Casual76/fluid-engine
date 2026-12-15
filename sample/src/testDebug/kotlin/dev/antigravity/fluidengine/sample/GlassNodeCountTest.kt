@@ -1316,6 +1316,13 @@ class GlassNodeCountTest {
     // M5 (unione R9, 29/11): `tab-bar/monta` e `tab-bar/fermo` da 2 a 3 layer espliciti. Il terzo è `lensRow`
     // (`ExpandedTabs`), la riga nascosta che la lente limpida della bolla premuta guarda (la scelta di Alessio: la bolla
     // come nell'engine 3). Si ricorda sempre e si registra solo mentre c'è pressione: a riposo è vuoto (0 × 0 px).
+    // R39 · R39-E (FY-82, D-1 = A, 15/12): i pannelli `Modal` grandi smerigliano 2,6 volte (fino a 17,55 dp invece di
+    // 6,75) e il margine della cattura segue il raggio. Crescono solo le taglie, non i conteggi: `menu-tasto/apre` e
+    // `chiude` cattura e finitura da 652 × 684 a 738 × 770 px (il viaggio dal tasto usa da subito il margine del pannello
+    // pieno); `menu-gruppo/apre` la finitura e `menu-gruppo/chiude` cattura e finitura da 476 × 428 a 530 × 482;
+    // `contestuale/apre` e `chiude` la larghezza di cattura e finitura da 812 a 834; `popover/monta` cattura e finitura
+    // da 812 × 1292 a 834 × 1314 (17 px oltre la finestra per lato invece di 6) e i layer espliciti da 406 × 646 a
+    // 417 × 657. Catture nella fase uguali o minori (menu-tasto/apre 37 contro 47, contestuale/apre 40 contro 64).
     // Massimi osservati a 800 × 1280 px con il clock della prova. Ordine di Peak.counters:
     // Liquid/nodi/ombre · layer cattura/posa/materiale/ombra · catture/frame e a piena finestra ·
     // cattura L/H · finiture/frame, L/H e a piena finestra · catture totali · layer espliciti e
@@ -1331,21 +1338,21 @@ class GlassNodeCountTest {
       gruppo/fermo                 1/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      0/0    0/0
       menu-tasto/monta             1/1/1   1/1/0/1   1/0     95/46      0/0/0/0         1      2/0    0/0
       menu-tasto/fermo             1/1/1   1/1/0/1   0/0     0/0        0/0/0/0         0      2/0    0/0
-      menu-tasto/apre              3/3/2   3/3/0/2   2/0     652/684    1/652/684/0     47     4/1    800/1280
+      menu-tasto/apre              3/3/2   3/3/0/2   2/0     738/770    1/738/770/0     47     4/1    800/1280
       menu-tasto/dopo-apre         3/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      3/1    800/1280
-      menu-tasto/chiude            3/3/2   3/3/0/2   2/0     652/684    1/652/684/0     17     4/1    800/1280
+      menu-tasto/chiude            3/3/2   3/3/0/2   2/0     738/770    1/738/770/0     17     4/1    800/1280
       menu-tasto/dopo-chiude       1/1/1   1/1/0/1   0/0     0/0        0/0/0/0         0      2/1    800/1280
       menu-gruppo/monta            2/4/1   4/4/0/1   2/1     800/1280   0/0/0/0         4      8/0    800/110
       menu-gruppo/fermo            1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    800/110
-      menu-gruppo/apre             3/5/2   5/5/0/2   4/0     620/992    1/476/428/0     72     11/1   800/1280
+      menu-gruppo/apre             3/5/2   5/5/0/2   4/0     620/992    1/530/482/0     72     11/1   800/1280
       menu-gruppo/dopo-apre        3/5/2   5/5/0/2   1/0     244/44     0/0/0/0         6      10/1    800/1280
-      menu-gruppo/chiude           3/5/2   5/5/0/2   2/0     476/428    1/476/428/0     17     11/1   800/1280
+      menu-gruppo/chiude           3/5/2   5/5/0/2   2/0     530/482    1/530/482/0     17     11/1   800/1280
       menu-gruppo/dopo-chiude      1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    800/110
       contestuale/monta            1/3/0   3/3/0/0   2/1     800/1280   0/0/0/0         3      6/0    0/0
       contestuale/fermo            0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      4/0    0/0
-      contestuale/apre             3/5/1   5/5/0/1   4/1     812/1292   1/812/1292/0    64     9/1    800/1280
+      contestuale/apre             3/5/1   5/5/0/1   4/1     834/1292   1/834/1292/0    64     9/1    800/1280
       contestuale/dopo-apre        3/5/1   5/5/0/1   0/0     0/0        0/0/0/0         0      7/1    800/1280
-      contestuale/chiude           3/5/1   5/5/0/1   3/1     812/1292   2/812/1292/0    21     9/1    800/1280
+      contestuale/chiude           3/5/1   5/5/0/1   3/1     834/1292   2/834/1292/0    21     9/1    800/1280
       contestuale/dopo-chiude      0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      4/0    760/72
       foglio-trascinato/monta      1/2/1   2/2/0/1   2/0     800/486    0/0/0/0         27     6/0    0/0
       foglio-trascinato/fermo      1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    0/0
@@ -1353,7 +1360,7 @@ class GlassNodeCountTest {
       foglio-trascinato/dopo-su    1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    0/0
       foglio-trascinato/giu        1/2/1   2/2/0/1   1/0     452/927    0/0/0/0         49     6/0    0/0
       foglio-trascinato/dopo-giu   0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      3/0    0/0
-      popover/monta                1/2/0   2/2/0/0   2/1     812/1292   1/812/1292/1    4      3/0    406/646
+      popover/monta                1/2/0   2/2/0/0   2/1     834/1314   1/834/1314/1    4      3/0    417/657
       popover/fermo                1/2/0   2/2/0/0   0/0     0/0        0/0/0/0         0      2/0    0/0
       tab-bar/monta                2/3/2   3/3/0/2   3/0     199/54     0/0/0/0         41     3/0    264/54
       tab-bar/fermo                2/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      3/0    264/54

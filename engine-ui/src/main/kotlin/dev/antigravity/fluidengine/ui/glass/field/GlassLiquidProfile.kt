@@ -783,6 +783,25 @@ internal object GlassLiquidFrosts {
 }
 
 /**
+ * R39 · FY-82 · **La smerigliatura dei pannelli `Modal`** (menu, fogli, popover, alert, notifiche), in volte quella del profilo: la
+ * proposta D-1 scelta da Alessio (A, 15 dicembre 2026): menu e fogli più smerigliati, così sotto si vedono colori e
+ * forme e non parole, come su iPhone; la pillola `Floating` resta com'è. È **il solo valore** della proposta: a 1 è
+ * spenta.
+ *
+ * Il collaudo del Tab S9 (Fluidify) leggeva come testo la riga sotto il menu del brano e sotto il foglio «Aggiungi a
+ * playlist» al livello Medio. Con la D di serie ([GlassLiquidFrosts.Ios26]) ogni ruolo sfocava 4,5 dp, fino a 6,75 sui
+ * pannelli grandi: il raggio di una capsula, sotto lettere da 17 sp (la diagnosi coi numeri è in
+ * `R39FY82GlassLegibilityTest`). Il vetro di prima dichiarava per un `Modal` 17,5 dp
+ * ([dev.antigravity.fluidengine.ui.fluid.GlassSizeBlurBoost]), e 2,6 volte la D ci riporta lì: circa 12 dp a 96 dp di
+ * lato corto, 17,55 da 320 dp. Vale piena da 96 dp in su (ogni menu, foglio, popover, alert e notifica), sale da 48 a
+ * 96 dp col peso del velo dei grandi, e sotto i 48 dp non c'è: un `Modal` grande come un tasto (la sagoma del menu che
+ * nasce da un tasto, al primo fotogramma) resta il vetro di prima. La risoluzione della cattura resta quella del ruolo,
+ * decisa in composizione: una sfocatura più larga ne chiederebbe meno, quindi dalla parte sicura. Lo scrim dei modali
+ * ne è fuori ([glassLiquidRoleFrost]).
+ */
+internal const val GlassLiquidModalFrost: Float = 2.6f
+
+/**
  * Le tre proposte per la **lente** (tavola «la lente»; né R4 né R5 la misurano: a occhio, F1A.2). La leggera
  * lascia fermo il 68% centrale di una lente tonda (R4 A2, bassa: ≈60%), la media il 52%; la marcata su una
  * capsula da 56 dp è la lente del ruolo `Floating` di oggi (19 dp di banda, 24 di spostamento). Sotto la
@@ -1636,6 +1655,14 @@ internal data class GlassLiquidProfile(
   val adaptive: GlassLiquidAdaptive = GlassLiquidAdaptives.Shipped,
   val preference: GlassLiquidPreference = GlassLiquidPreferences.Shipped,
   val journey: GlassLiquidJourney = GlassLiquidJourneys.Shipped,
+  /**
+   * R39 · FY-82 (scelta D-1 = A di Alessio) · Di quante volte la smerigliatura di [frost] cresce per un pannello `Modal`
+   * (menu, fogli, popover, alert, notifiche; non lo scrim): **il solo valore** che accende o spegne la proposta. Uno: spenta, ogni ruolo sfoca come gli altri (4,5 dp, fino a 6,75 sui pannelli grandi). Di serie
+   * [GlassLiquidModalFrost].
+   *
+   * Vedi [glassLiquidRoleFrost] per come si combina con un'ottica che chiede più o meno smerigliatura.
+   */
+  val modalFrost: Float = 1f,
 ) {
 
   fun edge(darkSide: Boolean): GlassLiquidEdge = if (darkSide) darkEdge else lightEdge
@@ -1702,6 +1729,7 @@ internal data class GlassLiquidProfile(
       lightNesting = GlassLiquidNestings.Light,
       darkNesting = GlassLiquidNestings.Dark,
       travel = GlassLiquidTravels.Soft,
+      modalFrost = GlassLiquidModalFrost,
     )
 
     /**
@@ -1721,6 +1749,8 @@ internal data class GlassLiquidProfile(
       growth = GlassLiquidGrowths.Step,
       lightNesting = GlassLiquidNestings.Unchanged,
       darkNesting = GlassLiquidNestings.Unchanged,
+      // Prima delle scelte la smerigliatura era 12 dp per tutti: la crescita dei `Modal` non c'era.
+      modalFrost = 1f,
     )
 
     /** [smallShadow] «come Apple»: sotto un tasto resta un quarto dell'ombra della barra (0,8% a 0,03 D). */
@@ -1913,6 +1943,8 @@ internal object GlassLiquidTuning {
     "veilalpha" to Knob(0f, 1f) { p, v -> p.copy(lightVeil = p.lightVeil.copy(color = p.lightVeil.color.copy(alpha = v))) },
     "adapt" to Knob(0f, 1f) { p, v -> p.copy(lightVeil = p.lightVeil.copy(adapt = v)) },
     "blur" to Knob(0f, 64f) { p, v -> p.copy(frost = p.frost.copy(blur = v.dp)) },
+    // R39 · FY-82: la smerigliatura dei `Modal` in volte quella del profilo (1 = la proposta D-1 spenta).
+    "modalfrost" to Knob(1f, 6f) { p, v -> p.copy(modalFrost = v) },
     "mix" to Knob(0f, 1f) { p, v -> p.copy(frost = p.frost.copy(mix = v)) },
     "bend" to Knob(0f, 3f) { p, v -> p.copy(lens = p.lens.copy(bend = v)) },
     "shadowscale" to Knob(0f, 8f) { p, v ->

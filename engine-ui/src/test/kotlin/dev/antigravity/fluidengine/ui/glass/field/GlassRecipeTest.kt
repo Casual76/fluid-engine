@@ -77,10 +77,13 @@ class GlassRecipeTest {
     assertEquals(0f, capsule().shadowContactAlpha, 0f)
 
     // Un pannello col lato corto oltre 320 dp ha il guadagno pieno: un passo in più è una volta e mezza la
-    // sfocatura; l'ombra larga cresce appena (raggi e scostamento per 1,3, alfa per 1,2).
+    // sfocatura; l'ombra larga cresce appena (raggi e scostamento per 1,3, alfa per 1,2). R39 · FY-82: i `Modal` di
+    // serie partono da 2,6 volte la smerigliatura del profilo (D-1 = A), quindi 4,5 · 2,6 · 1,5 = 17,55 dp, i 17,5
+    // dichiarati dal vetro di prima.
     val big = panel()
     assertEquals(1f, glassSizeGain(330f), 0f)
-    assertEquals(6.75f, big.blurDp, 1e-4f)
+    assertEquals(4.5f * GlassLiquidModalFrost * 1.5f, big.blurDp, 1e-4f)
+    assertEquals(6.75f, panel(profile = default.copy(modalFrost = 1f)).blurDp, 1e-4f)
     assertEquals(34f * 1.3f, big.shadowAmbientRadiusDp, 1e-4f)
     assertEquals(0f, big.shadowContactRadiusDp, 0f)
     assertEquals(6.7f * 1.3f, big.shadowOffsetYDp, 1e-4f)
@@ -89,14 +92,14 @@ class GlassRecipeTest {
     // In mezzo, il guadagno è quello della regola di oggi, non uno scalino.
     val gain = glassSizeGain(170f)
     assertTrue(gain > 0.3f && gain < 0.45f)
-    assertEquals(4.5f * (1f + 0.5f * gain), menu().blurDp, 1e-4f)
+    assertEquals(4.5f * GlassLiquidModalFrost * (1f + 0.5f * gain), menu().blurDp, 1e-4f)
     assertEquals(34f * (1f + 0.3f * gain), menu().shadowAmbientRadiusDp, 1e-4f)
 
     // «Come una barra», il passo tarato sull'ombra corta e «due passi in più» sono lo stesso conto con altri numeri.
-    assertEquals(4.5f, panel(profile = default.copy(growth = GlassLiquidGrowths.None)).blurDp, 1e-4f)
+    assertEquals(4.5f * GlassLiquidModalFrost, panel(profile = default.copy(growth = GlassLiquidGrowths.None)).blurDp, 1e-4f)
     assertEquals(34f, panel(profile = default.copy(growth = GlassLiquidGrowths.None)).shadowAmbientRadiusDp, 1e-4f)
     assertEquals(68f, panel(profile = default.copy(growth = GlassLiquidGrowths.Step)).shadowAmbientRadiusDp, 1e-4f)
-    assertEquals(9f, panel(profile = default.copy(growth = GlassLiquidGrowths.TwoSteps)).blurDp, 1e-4f)
+    assertEquals(9f * GlassLiquidModalFrost, panel(profile = default.copy(growth = GlassLiquidGrowths.TwoSteps)).blurDp, 1e-4f)
     assertEquals(102f, panel(profile = default.copy(growth = GlassLiquidGrowths.TwoSteps)).shadowAmbientRadiusDp, 1e-4f)
 
     // Un'ottica che spegne la regola (`sizeResponse` zero: lo scrim di un modale) resta quella di una barra.
@@ -461,7 +464,9 @@ class GlassRecipeTest {
     val reference = glassRecipe(GlassRole.Floating, 200f, 100f, darkSide = false)
     for ((role, optics) in all) {
       val recipe = glassRecipe(role, 200f, 100f, darkSide = false, optics = optics)
-      assertEquals(reference.blurDp, recipe.blurDp, 0f)
+      // R39 · FY-82 (D-1 = A): la sola differenza voluta fra i ruoli è la smerigliatura dei `Modal`, 2,6 volte.
+      val frost = if (role == GlassRole.Modal) GlassLiquidModalFrost else 1f
+      assertEquals(reference.blurDp * frost, recipe.blurDp, 1e-4f)
       assertEquals(reference.saturation, recipe.saturation, 1e-6f)
       assertEquals(reference.thicknessDp, recipe.thicknessDp, 0f)
       assertEquals(reference.refractionDp, recipe.refractionDp, 0f)
@@ -497,18 +502,27 @@ class GlassRecipeTest {
   fun aHandWrittenOpticsThatAsksForMoreFrostGetsMore() {
     // Il pannello del lettore di Fluidify: `Modal` con `blurScale` 7, il doppio del ruolo. Prima della F1A.5c il
     // materiale nuovo lo ignorava (attenuatore a uno) e il pannello usciva meno smerigliato del vetro di ieri.
+    // R39 · FY-82: le regole della crescita si provano col profilo senza la smerigliatura dei `Modal` (D-1 spenta)…
+    val before = default.copy(modalFrost = 1f)
+    val stock = panel(profile = before)
     val fluidify = GlassDefaults.panelOptics().copy(blurScale = 7f)
-    val asked = glassRecipe(GlassRole.Modal, 360f, 420f, darkSide = false, optics = fluidify)
+    val asked = glassRecipe(GlassRole.Modal, 360f, 420f, darkSide = false, optics = fluidify, profile = before)
     assertEquals(3.5f, glassLiquidRoleBlurScale(GlassRole.Modal), 0f)
-    assertEquals(panel().blurDp * 2f, asked.blurDp, 1e-4f)
+    assertEquals(stock.blurDp * 2f, asked.blurDp, 1e-4f)
+    // … e di serie la richiesta e la serie nuova non si moltiplicano: vale la più larga (2,6 contro 2), mai meno di prima.
+    val shipped = glassRecipe(GlassRole.Modal, 360f, 420f, darkSide = false, optics = fluidify)
+    assertEquals(panel().blurDp, shipped.blurDp, 1e-4f)
+    assertTrue(shipped.blurDp > asked.blurDp)
     // La crescita è della smerigliatura e basta: lente, velo, bordo e ombra restano quelli del ruolo.
-    assertEquals(panel().thicknessDp, asked.thicknessDp, 0f)
-    assertEquals(panel().veilColor, asked.veilColor)
-    assertEquals(panel().rimDark, asked.rimDark)
-    assertEquals(panel().shadowAmbientAlpha, asked.shadowAmbientAlpha, 0f)
+    assertEquals(stock.thicknessDp, asked.thicknessDp, 0f)
+    assertEquals(stock.veilColor, asked.veilColor)
+    assertEquals(stock.rimDark, asked.rimDark)
+    assertEquals(stock.shadowAmbientAlpha, asked.shadowAmbientAlpha, 0f)
     // La risoluzione della cattura segue la sfocatura del ruolo, cresciuta: 9 dp.
-    assertEquals(glassRecipe(GlassRole.Modal, 0f, 0f, false, optics = fluidify).captureScale, asked.captureScale, 0f)
-    assertTrue(asked.captureScale < panel().captureScale)
+    assertEquals(
+      glassRecipe(GlassRole.Modal, 0f, 0f, false, optics = fluidify, profile = before).captureScale, asked.captureScale, 0f,
+    )
+    assertTrue(asked.captureScale < stock.captureScale)
 
     // Monotona in `blurScale`, dal vetro limpido al tetto; e mai oltre il tetto.
     var previous = -1f
@@ -516,12 +530,13 @@ class GlassRecipeTest {
     while (scale <= 16f) {
       val blur = glassRecipe(
         GlassRole.Modal, 360f, 420f, darkSide = false, optics = GlassDefaults.panelOptics().copy(blurScale = scale),
+        profile = before,
       ).blurDp
       assertTrue("blurScale $scale", blur >= previous)
       previous = blur
       scale += 0.25f
     }
-    assertEquals(panel().blurDp * GlassLiquidFrostRequestMax, previous, 1e-4f)
+    assertEquals(stock.blurDp * GlassLiquidFrostRequestMax, previous, 1e-4f)
     assertEquals(GlassLiquidFrostRequestMax, glassOpticsFrost(100f, 1.8f), 0f)
     assertEquals(2f, glassOpticsFrost(7f, 3.5f), 0f)
     assertEquals(1f, glassOpticsFrost(3.5f, 3.5f), 0f)

@@ -48,6 +48,11 @@ d'avvio di Android non si tocca.
   fermo in basso. Le misure (`FluidWelcomeDefaults`) vengono dallo schermo di benvenuto di **Password di iOS 18**, misurato
   in punti: icona da 56 dp e 33 sopra il titolo, 40 fra titolo e righe, 25 fra le righe, la colonna delle icone centrata a
   60 dp dal bordo e il testo da 98; quello che lo schermo non mostra viene da WhatsNewKit (65 dp in cima).
+- **Dentro il foglio niente tela di vetro** (R39 · M-164, Fluid Keyboard). Il foglio è opaco, quindi il contenuto di un
+  passo vede `LocalFluidCanvasBackdrop` a `null` e `LocalFluidCanvasIsGlass` a `false`, come dentro ogni contenitore
+  opaco (regola FY-58). Un `FluidListGroup(glass = true)` dentro un passo disegna il gruppo opaco di sempre, senza la
+  cucitura che lasciava campionando il vetro coperto dell'host o la schermata sotto il foglio. Prova
+  `R39M164WelcomeGroupTest` (sample).
 - **Le righe entrano una dopo l'altra**: salgono di 14 dp e si mettono a fuoco (σ 6 dp), dalla prima a 250 ms con un passo
   di 90 ms. Le muove l'app, quindi si sfocano; col movimento ridotto sono già ferme. Solo nel primo passo e alla prima
   composizione.

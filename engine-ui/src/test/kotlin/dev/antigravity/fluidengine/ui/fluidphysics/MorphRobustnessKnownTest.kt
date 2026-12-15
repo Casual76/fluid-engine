@@ -42,6 +42,21 @@ package dev.antigravity.fluidengine.ui.fluidphysics
  * quindi il salto d'alfa della stessa posa attesa sale da 0,11 a 0,24 (61 livelli su 255 invece di 28) e 4 chiavi
  * POSA_ATTESA che avevano solo i grigi del velo passano a `passo-zero:velo-a`: `uno-due-inverso` e `uno-otto-inverso`,
  * `goccia-interrompi50`, 60 e 120 Hz, scuro. Stessa causa e stessa classe delle 62 di G1, non un regresso del collo.
+ *
+ * R39 · R39-E (FY-82, D-1 = A: menu e fogli più smerigliati; corsa r39-e-verdi-3, 15/12): 1510 chiavi, erano 1454. In
+ * 160 chiavi c'è `passo-zero:sfocatura` in più: 56 nuove, 104 allargate. La smerigliatura in più dei `Modal` grandi
+ * (×2,6) segue il peso dei grandi, lo stesso del velo, e il banco gli passa `largeVeil` come il disegno vero. Due cause,
+ * tutte e due già note:
+ * - 136 POSA_ATTESA, tutte `goccia-interrompi25/50/75`, nei due temi. La cancellazione porta a riposo e
+ *   `PhysicsLargeVeil.settle` posa il peso di colpo; con lui salta la smerigliatura, da 0,10 a 6,2 dp, nello stesso
+ *   istante del salto noto di `passo-zero:velo-a` (66 chiavi scure su 66 che li hanno tutti e due). Nel tema chiaro prima
+ *   non saltava niente, perché il velo chiaro dei grandi è quello dei piccoli: da qui le 56 chiavi nuove. 20 chiavi
+ *   passano da RITARGETING e 2 da SOGLIA_ACCELERAZIONE a POSA_ATTESA, e `classification` conta anche la sfocatura.
+ * - 24 RITARGETING, le stelle (`stella5-stella12`, `stella5-stella12-inverso`, `triangolo-stella5-inverso`) in `doppio`,
+ *   `goccia-doppio`, `terza25` e `goccia-terza25`. Il salto della regola della taglia quando l'anello si ricampiona c'era
+ *   già, sotto la soglia (0,02–0,04 dp); per 2,6 diventa 0,05–0,11 dp, sopra lo 0,05. 8 chiavi passano da
+ *   SOGLIA_ACCELERAZIONE a RITARGETING. Erano le stesse 24 anche con la prima versione di FY-82 (×2,6 a ogni taglia),
+ *   che in più faceva partire il viaggio con la smerigliatura del pannello (scartata).
  */
 internal object MorphRobustnessKnown {
   private val records = listOf(
@@ -314,14 +329,18 @@ internal object MorphRobustnessKnown {
     gruppo-poly-inverso/goccia-doppio/120/scuro|passo-zero:area,passo-zero:baricentro-x,passo-zero:baricentro-y|RITARGETING
     gruppo-poly-inverso/goccia-doppio/60/chiaro|passo-zero:area,passo-zero:baricentro-x,passo-zero:baricentro-y|RITARGETING
     gruppo-poly-inverso/goccia-doppio/60/scuro|passo-zero:area,passo-zero:baricentro-x,passo-zero:baricentro-y|RITARGETING
-    gruppo-poly-inverso/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly-inverso/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly-inverso/goccia-interrompi50/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    gruppo-poly-inverso/goccia-interrompi50/120/scuro|accelerazione:rifrazione,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly-inverso/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly-inverso/goccia-interrompi75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    gruppo-poly-inverso/goccia-interrompi75/120/scuro|accelerazione:rifrazione,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly-inverso/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi50/120/chiaro|accelerazione:rifrazione,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi50/120/scuro|accelerazione:rifrazione,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi75/120/chiaro|accelerazione:rifrazione,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi75/120/scuro|accelerazione:rifrazione,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly-inverso/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     gruppo-poly-inverso/goccia-inverti50/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/goccia-inverti50/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/goccia-inverti75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -344,12 +363,12 @@ internal object MorphRobustnessKnown {
     gruppo-poly-inverso/goccia-zero/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/goccia/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/goccia/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     gruppo-poly-inverso/inverti50/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/inverti50/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/inverti75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/inverti75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-  """,
-  """
     gruppo-poly-inverso/inverti75/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/inverti75/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly-inverso/terza25/120/chiaro|passo-zero:area,passo-zero:baricentro-x,passo-zero:baricentro-y|RITARGETING
@@ -368,18 +387,18 @@ internal object MorphRobustnessKnown {
     gruppo-poly-inverso/zero/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly/diretto/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly/diretto/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    gruppo-poly/goccia-interrompi25/120/chiaro|passo-zero:area|RITARGETING
-    gruppo-poly/goccia-interrompi25/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly/goccia-interrompi25/60/chiaro|passo-zero:area|RITARGETING
-    gruppo-poly/goccia-interrompi25/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly/goccia-interrompi50/120/chiaro|passo-zero:area|RITARGETING
-    gruppo-poly/goccia-interrompi50/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly/goccia-interrompi50/60/chiaro|passo-zero:area|RITARGETING
-    gruppo-poly/goccia-interrompi50/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly/goccia-interrompi75/120/chiaro|accelerazione:rifrazione,passo-zero:area|RITARGETING
-    gruppo-poly/goccia-interrompi75/120/scuro|accelerazione:rifrazione,passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    gruppo-poly/goccia-interrompi75/60/chiaro|passo-zero:area|RITARGETING
-    gruppo-poly/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly/goccia-interrompi25/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly/goccia-interrompi25/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly/goccia-interrompi25/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly/goccia-interrompi25/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly/goccia-interrompi50/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly/goccia-interrompi50/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly/goccia-interrompi50/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly/goccia-interrompi50/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly/goccia-interrompi75/120/chiaro|accelerazione:rifrazione,passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly/goccia-interrompi75/120/scuro|accelerazione:rifrazione,passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    gruppo-poly/goccia-interrompi75/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    gruppo-poly/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     gruppo-poly/goccia-inverti25/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly/goccia-inverti25/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     gruppo-poly/goccia-inverti50/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -496,12 +515,12 @@ internal object MorphRobustnessKnown {
     larghezza-zero/goccia-interrompi50/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     larghezza-zero/goccia-interrompi50/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     larghezza-zero/goccia-interrompi50/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     larghezza-zero/goccia-interrompi75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     larghezza-zero/goccia-interrompi75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     larghezza-zero/goccia-interrompi75/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     larghezza-zero/goccia-interrompi75/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-  """,
-  """
     larghezza-zero/goccia-inverti25/120/chiaro|accelerazione:baricentro-x,accelerazione:baricentro-y,accelerazione:rifrazione,contorno-incroci,contorno-verso,esplosione:baricentro-y|GEOMETRIA
     larghezza-zero/goccia-inverti25/120/scuro|accelerazione:baricentro-x,accelerazione:baricentro-y,accelerazione:rifrazione,contorno-incroci,contorno-verso,esplosione:baricentro-y|GEOMETRIA
     larghezza-zero/goccia-inverti25/60/chiaro|accelerazione:baricentro-y,accelerazione:rifrazione,contorno-incroci,contorno-verso,esplosione:baricentro-y|GEOMETRIA
@@ -622,12 +641,18 @@ internal object MorphRobustnessKnown {
     lastra-capsula/terza50/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lastra-capsula/terza75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lastra-capsula/terza75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    lontanissimi-inverso/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi-inverso/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi-inverso/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi-inverso/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi-inverso/goccia-interrompi75/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi-inverso/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi75/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi75/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi-inverso/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     lontanissimi-inverso/goccia-inverti25/120/chiaro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/goccia-inverti25/120/scuro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/goccia-inverti50/120/chiaro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -642,6 +667,8 @@ internal object MorphRobustnessKnown {
     lontanissimi-inverso/goccia-terza75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/inverti25/120/chiaro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/inverti25/120/scuro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     lontanissimi-inverso/inverti50/120/chiaro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/inverti50/120/scuro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/inverti75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -652,14 +679,18 @@ internal object MorphRobustnessKnown {
     lontanissimi-inverso/terza50/120/scuro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/terza75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi-inverso/terza75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-  """,
-  """
-    lontanissimi/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi/goccia-interrompi75/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    lontanissimi/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi/goccia-interrompi75/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi/goccia-interrompi75/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    lontanissimi/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    lontanissimi/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     lontanissimi/goccia-inverti25/120/chiaro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi/goccia-inverti25/120/scuro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     lontanissimi/goccia-inverti50/120/chiaro|accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -788,6 +819,8 @@ internal object MorphRobustnessKnown {
     proporzioni-1-12-inverso/irregolare/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12-inverso/terza25/120/chiaro|accelerazione:area,accelerazione:baricentro-x,accelerazione:baricentro-y,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12-inverso/terza25/120/scuro|accelerazione:area,accelerazione:baricentro-x,accelerazione:baricentro-y,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     proporzioni-1-12-inverso/terza25/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12-inverso/terza25/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12-inverso/terza50/120/chiaro|accelerazione:baricentro-x,accelerazione:baricentro-y,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -804,8 +837,6 @@ internal object MorphRobustnessKnown {
     proporzioni-1-12/diretto/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12/diretto/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12/diretto/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-  """,
-  """
     proporzioni-1-12/goccia-interrompi25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12/goccia-interrompi25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     proporzioni-1-12/goccia-interrompi25/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -940,6 +971,8 @@ internal object MorphRobustnessKnown {
     raggi-asimmetrici/goccia-terza75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggi-asimmetrici/inverti25/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggi-asimmetrici/inverti25/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     raggi-asimmetrici/inverti50/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggi-asimmetrici/inverti50/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggi-asimmetrici/inverti75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -956,8 +989,6 @@ internal object MorphRobustnessKnown {
     raggio-oltre-meta-inverso/goccia-terza25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggio-oltre-meta-inverso/goccia-terza50/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggio-oltre-meta-inverso/goccia-terza50/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-  """,
-  """
     raggio-oltre-meta-inverso/goccia-terza75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggio-oltre-meta-inverso/goccia-terza75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggio-oltre-meta-inverso/inverti25/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1022,12 +1053,18 @@ internal object MorphRobustnessKnown {
     raggio-oltre-meta/terza50/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggio-oltre-meta/terza75/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     raggio-oltre-meta/terza75/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    sovrapposti-inverso/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti-inverso/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti-inverso/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti-inverso/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti-inverso/goccia-interrompi75/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti-inverso/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi75/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi75/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti-inverso/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     sovrapposti-inverso/goccia-inverti25/120/chiaro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti-inverso/goccia-inverti25/120/scuro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti-inverso/goccia-inverti25/60/chiaro|accelerazione:area|SOGLIA_ACCELERAZIONE
@@ -1060,12 +1097,18 @@ internal object MorphRobustnessKnown {
     sovrapposti-inverso/terza50/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti-inverso/terza75/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti-inverso/terza75/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    sovrapposti/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti/goccia-interrompi75/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    sovrapposti/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti/goccia-interrompi75/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti/goccia-interrompi75/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    sovrapposti/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    sovrapposti/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     sovrapposti/goccia-inverti25/120/chiaro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti/goccia-inverti25/120/scuro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti/goccia-inverti50/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1080,6 +1123,8 @@ internal object MorphRobustnessKnown {
     sovrapposti/goccia-terza75/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti/inverti25/120/chiaro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti/inverti25/120/scuro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     sovrapposti/inverti50/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti/inverti50/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     sovrapposti/inverti75/120/chiaro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1094,10 +1139,10 @@ internal object MorphRobustnessKnown {
     stella5-stella12-inverso/doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     stella5-stella12-inverso/goccia-doppio/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     stella5-stella12-inverso/goccia-doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    stella5-stella12-inverso/goccia-terza25/120/chiaro|passo-zero:area|RITARGETING
-    stella5-stella12-inverso/goccia-terza25/120/scuro|passo-zero:area|RITARGETING
-    stella5-stella12-inverso/goccia-terza25/60/chiaro|passo-zero:area|RITARGETING
-    stella5-stella12-inverso/goccia-terza25/60/scuro|passo-zero:area|RITARGETING
+    stella5-stella12-inverso/goccia-terza25/120/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
+    stella5-stella12-inverso/goccia-terza25/120/scuro|passo-zero:area,passo-zero:sfocatura|RITARGETING
+    stella5-stella12-inverso/goccia-terza25/60/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
+    stella5-stella12-inverso/goccia-terza25/60/scuro|passo-zero:area,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/goccia-terza50/120/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/goccia-terza50/120/scuro|passo-zero:area,passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/goccia-terza50/60/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
@@ -1106,12 +1151,10 @@ internal object MorphRobustnessKnown {
     stella5-stella12-inverso/goccia-terza75/120/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/goccia-terza75/60/chiaro|passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/goccia-terza75/60/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
-    stella5-stella12-inverso/terza25/120/chiaro|passo-zero:area|RITARGETING
-    stella5-stella12-inverso/terza25/120/scuro|passo-zero:area|RITARGETING
-  """,
-  """
-    stella5-stella12-inverso/terza25/60/chiaro|passo-zero:area|RITARGETING
-    stella5-stella12-inverso/terza25/60/scuro|passo-zero:area|RITARGETING
+    stella5-stella12-inverso/terza25/120/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
+    stella5-stella12-inverso/terza25/120/scuro|passo-zero:area,passo-zero:sfocatura|RITARGETING
+    stella5-stella12-inverso/terza25/60/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
+    stella5-stella12-inverso/terza25/60/scuro|passo-zero:area,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/terza50/120/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/terza50/120/scuro|passo-zero:area,passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/terza50/60/chiaro|passo-zero:area,passo-zero:sfocatura|RITARGETING
@@ -1120,10 +1163,14 @@ internal object MorphRobustnessKnown {
     stella5-stella12-inverso/terza75/120/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/terza75/60/chiaro|passo-zero:sfocatura|RITARGETING
     stella5-stella12-inverso/terza75/60/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
-    stella5-stella12/doppio/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    stella5-stella12/doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    stella5-stella12/goccia-doppio/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    stella5-stella12/goccia-doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+    stella5-stella12/doppio/120/chiaro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    stella5-stella12/doppio/120/scuro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    stella5-stella12/doppio/60/chiaro|passo-zero:sfocatura|RITARGETING
+    stella5-stella12/doppio/60/scuro|passo-zero:sfocatura|RITARGETING
+    stella5-stella12/goccia-doppio/120/chiaro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    stella5-stella12/goccia-doppio/120/scuro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    stella5-stella12/goccia-doppio/60/chiaro|passo-zero:sfocatura|RITARGETING
+    stella5-stella12/goccia-doppio/60/scuro|passo-zero:sfocatura|RITARGETING
     stella5-stella12/goccia-terza25/120/chiaro|passo-zero:sfocatura|RITARGETING
     stella5-stella12/goccia-terza25/120/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     stella5-stella12/goccia-terza25/60/chiaro|passo-zero:sfocatura|RITARGETING
@@ -1228,6 +1275,8 @@ internal object MorphRobustnessKnown {
     taglia-24-600/goccia-interrompi75/120/scuro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia-interrompi75/60/chiaro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia-interrompi75/60/scuro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
+  """,
+  """
     taglia-24-600/goccia-inverti25/120/chiaro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia-inverti25/120/scuro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia-inverti25/60/chiaro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
@@ -1260,8 +1309,6 @@ internal object MorphRobustnessKnown {
     taglia-24-600/goccia-zero/120/scuro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia-zero/60/chiaro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia-zero/60/scuro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
-  """,
-  """
     taglia-24-600/goccia/120/chiaro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia/120/scuro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
     taglia-24-600/goccia/60/chiaro|accelerazione:rifrazione,esplosione:rifrazione|VELOCITA
@@ -1298,12 +1345,18 @@ internal object MorphRobustnessKnown {
     taglia-24-600/zero/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglia-24-600/zero/60/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglia-24-600/zero/60/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    taglie-diverse-inverso/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    taglie-diverse-inverso/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    taglie-diverse-inverso/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    taglie-diverse-inverso/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    taglie-diverse-inverso/goccia-interrompi75/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    taglie-diverse-inverso/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi75/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi75/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse-inverso/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
     taglie-diverse-inverso/goccia-inverti25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse-inverso/goccia-inverti25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse-inverso/goccia-terza25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1312,6 +1365,10 @@ internal object MorphRobustnessKnown {
     taglie-diverse-inverso/inverti25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse-inverso/terza25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse-inverso/terza25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+    taglie-diverse/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse/goccia-interrompi25/120/scuro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    taglie-diverse/goccia-interrompi25/60/scuro|passo-zero:sfocatura|POSA_ATTESA
     taglie-diverse/goccia-inverti25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse/goccia-inverti25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse/goccia-terza25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1320,10 +1377,14 @@ internal object MorphRobustnessKnown {
     taglie-diverse/inverti25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse/terza25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     taglie-diverse/terza25/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    triangolo-stella5-inverso/doppio/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    triangolo-stella5-inverso/doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    triangolo-stella5-inverso/goccia-doppio/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-    triangolo-stella5-inverso/goccia-doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+    triangolo-stella5-inverso/doppio/120/chiaro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/doppio/120/scuro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/doppio/60/chiaro|passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/doppio/60/scuro|passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/goccia-doppio/120/chiaro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/goccia-doppio/120/scuro|accelerazione:rifrazione,passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/goccia-doppio/60/chiaro|passo-zero:sfocatura|RITARGETING
+    triangolo-stella5-inverso/goccia-doppio/60/scuro|passo-zero:sfocatura|RITARGETING
     triangolo-stella5-inverso/goccia-terza25/120/chiaro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     triangolo-stella5-inverso/goccia-terza25/120/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     triangolo-stella5-inverso/goccia-terza25/60/chiaro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
@@ -1366,6 +1427,8 @@ internal object MorphRobustnessKnown {
     triangolo-stella5/terza75/60/scuro|passo-zero:ombra-ambiente,passo-zero:sfocatura|RITARGETING
     un-pixel-inverso/diretto/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/diretto/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
+  """,
+  """
     un-pixel-inverso/goccia-doppio/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/goccia-doppio/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/goccia-interrompi25/120/chiaro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1412,8 +1475,6 @@ internal object MorphRobustnessKnown {
     un-pixel-inverso/irregolare/120/scuro|accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/terza25/120/chiaro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/terza25/120/scuro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
-  """,
-  """
     un-pixel-inverso/terza25/60/chiaro|accelerazione:area|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/terza25/60/scuro|accelerazione:area|SOGLIA_ACCELERAZIONE
     un-pixel-inverso/terza50/120/chiaro|accelerazione:area,accelerazione:baricentro-x,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
@@ -1480,44 +1541,56 @@ internal object MorphRobustnessKnown {
     un-pixel/terza75/120/scuro|accelerazione:area,accelerazione:rifrazione|SOGLIA_ACCELERAZIONE
     un-pixel/terza75/60/chiaro|accelerazione:area|SOGLIA_ACCELERAZIONE
     un-pixel/terza75/60/scuro|accelerazione:area|SOGLIA_ACCELERAZIONE
-    uno-due-inverso/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due-inverso/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due-inverso/goccia-interrompi50/120/chiaro|passo-zero:area|RITARGETING
-    uno-due-inverso/goccia-interrompi50/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due-inverso/goccia-interrompi50/60/chiaro|passo-zero:area|RITARGETING
-    uno-due-inverso/goccia-interrompi50/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due-inverso/goccia-interrompi75/120/chiaro|passo-zero:area|RITARGETING
-    uno-due-inverso/goccia-interrompi75/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due-inverso/goccia-interrompi75/60/chiaro|passo-zero:area|RITARGETING
-    uno-due-inverso/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due/goccia-interrompi25/120/chiaro|passo-zero:area|RITARGETING
-    uno-due/goccia-interrompi25/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due/goccia-interrompi25/60/chiaro|passo-zero:area|RITARGETING
-    uno-due/goccia-interrompi25/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due/goccia-interrompi50/120/chiaro|passo-zero:area|RITARGETING
-    uno-due/goccia-interrompi50/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due/goccia-interrompi50/60/chiaro|passo-zero:area|RITARGETING
-    uno-due/goccia-interrompi50/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due/goccia-interrompi75/120/chiaro|passo-zero:area|RITARGETING
-    uno-due/goccia-interrompi75/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-due/goccia-interrompi75/60/chiaro|passo-zero:area|RITARGETING
-    uno-due/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto-inverso/goccia-interrompi25/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto-inverso/goccia-interrompi25/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto-inverso/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto-inverso/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto-inverso/goccia-interrompi75/120/chiaro|passo-zero:area|RITARGETING
-    uno-otto-inverso/goccia-interrompi75/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto-inverso/goccia-interrompi75/60/chiaro|passo-zero:area|RITARGETING
-    uno-otto-inverso/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto/goccia-interrompi25/120/chiaro|passo-zero:area|RITARGETING
-    uno-otto/goccia-interrompi25/120/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto/goccia-interrompi25/60/chiaro|passo-zero:area|RITARGETING
-    uno-otto/goccia-interrompi25/60/scuro|passo-zero:area,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto/goccia-interrompi50/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto/goccia-interrompi50/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto/goccia-interrompi75/120/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
-    uno-otto/goccia-interrompi75/60/scuro|passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi50/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi50/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi50/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi50/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi75/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi75/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi75/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due-inverso/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due/goccia-interrompi25/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due/goccia-interrompi25/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due/goccia-interrompi25/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due/goccia-interrompi25/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due/goccia-interrompi50/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due/goccia-interrompi50/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due/goccia-interrompi50/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due/goccia-interrompi50/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due/goccia-interrompi75/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due/goccia-interrompi75/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-due/goccia-interrompi75/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-due/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi25/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi25/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi25/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi25/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi75/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi75/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi75/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-otto-inverso/goccia-interrompi75/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto/goccia-interrompi25/120/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-otto/goccia-interrompi25/120/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+  """,
+  """
+    uno-otto/goccia-interrompi25/60/chiaro|passo-zero:area,passo-zero:sfocatura|POSA_ATTESA
+    uno-otto/goccia-interrompi25/60/scuro|passo-zero:area,passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto/goccia-interrompi50/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto/goccia-interrompi50/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto/goccia-interrompi50/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto/goccia-interrompi50/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto/goccia-interrompi75/120/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto/goccia-interrompi75/120/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
+    uno-otto/goccia-interrompi75/60/chiaro|passo-zero:sfocatura|POSA_ATTESA
+    uno-otto/goccia-interrompi75/60/scuro|passo-zero:sfocatura,passo-zero:velo-a,passo-zero:velo-b,passo-zero:velo-g,passo-zero:velo-r|POSA_ATTESA
   """
   ).flatMap { it.trimIndent().lines().filter { line -> line.isNotBlank() } }.associate { line ->
     val fields=line.split('|'); require(fields.size==3) { line }; fields[0] to (fields[1].split(',').toSet() to fields[2])
@@ -1527,7 +1600,7 @@ internal object MorphRobustnessKnown {
     observed.isEmpty() -> "PASS"
     key !in records -> "NUOVO"
     observed.any { it.startsWith("contorno") } -> "GEOMETRIA"
-    "interrompi" in key && observed.any { it.startsWith("passo-zero:velo-") } -> "POSA_ATTESA"
+    "interrompi" in key && observed.any { it.startsWith("passo-zero:velo-") || it == "passo-zero:sfocatura" } -> "POSA_ATTESA"
     observed.any { it.startsWith("passo-zero:") } -> "RITARGETING"
     observed.any { it.startsWith("esplosione:") } -> "VELOCITA"
     observed.isNotEmpty() -> "SOGLIA_ACCELERAZIONE"

@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.glass.field.trace
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.glass.field.GlassBody1ShaderString
 import dev.antigravity.fluidengine.ui.glass.field.GlassLight1ShaderString
+import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidModalFrost
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -132,12 +133,14 @@ class GlassSceneExportTest {
       assertEquals(name, 1, shadow.size)
     }
     // La smerigliatura D (4,5 dp), che i grandi fanno crescere di un passo (fino a 6,75 dp a guadagno pieno).
+    // R39 · FY-82 (D-1 = A): menu e pannello sono `Modal` grandi (lato corto da 96 dp), e smerigliano 2,6 volte.
+    val modal = GlassLiquidModalFrost.toDouble()
     val blur = names.associateWith { number(capture(element(sample, it))["blurDp"]) }
     assertEquals(4.5, blur.getValue("tasto"), 1e-6)
     assertEquals(4.5, blur.getValue("capsula"), 1e-6)
     assertEquals(4.5, blur.getValue("barra"), 1e-6)
-    assertTrue(blur.getValue("menu") > 4.5 && blur.getValue("menu") < 6.75)
-    assertEquals(6.75, blur.getValue("pannello"), 1e-6)
+    assertTrue(blur.getValue("menu") > 4.5 * modal && blur.getValue("menu") < 6.75 * modal)
+    assertEquals(6.75 * modal, blur.getValue("pannello"), 1e-5)
     // A riposo, di serie, `w` è zero; e con 4,5 dp la banda della lente copre tutta la sfocatura: nessun margine.
     assertEquals(0.0, number(capture(element(sample, "tasto"))["w"]), 0.0)
     assertEquals(0.0, number(capture(element(sample, "tasto"))["paddingDp"]), 0.0)

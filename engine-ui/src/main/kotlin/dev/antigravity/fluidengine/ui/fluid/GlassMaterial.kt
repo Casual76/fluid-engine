@@ -1357,6 +1357,66 @@ object GlassDefaults {
     if (isDarkSurface()) darkFloatingTint() else lightFloatingTint()
 
   /**
+   * R39 · FY-67 · Un **tasto o un badge sopra una foto o un video**, dal lato del tema: accanto a [barTintOnPhoto] e
+   * [floatingTintOnPhoto], al posto dei `GlassButton`/`GlassSurface` fatti a mano.
+   *
+   * [controlTint] è fatta per stare su un vetro che è già vetro: quasi niente pellicola, un quinto d'accento. Sopra una
+   * foto quella pellicola non trattiene niente, e il segno del tasto sparisce dove la foto ha il colore dell'inchiostro.
+   * Questa è una pellicola fissa (il vetro non gira col fondo, l'inchiostro resta quello del tema), del peso che serve a
+   * tenere il segno di un controllo ad almeno 3:1 (WCAG 1.4.11) anche sulla foto più sfavorevole: nero al 50% sotto
+   * l'inchiostro chiaro (una foto bianca resta a 3,6:1), bianco al 60% sotto lo scuro (una foto nera a 6,5:1).
+   *
+   * Si passa al tasto come `tint`:
+   *
+   * ```kotlin
+   * // Un tasto sopra una foto
+   * FluidGlassIconButton(onClick = onShare, backdrop = photoBackdrop, tint = GlassDefaults.controlTintOnPhoto()) {
+   *   FluidIcon(FluidIcons.Share, contentDescription = "Condividi")
+   * }
+   * ```
+   *
+   * Per un pannello con del testo sopra una foto (un popover, un menu nel visore) c'è [paneTintOnPhoto], più fitta.
+   */
+  @Composable
+  fun controlTintOnPhoto(): GlassTint = if (isDarkSurface()) {
+    GlassTint(
+      overlay = Color.Black.copy(alpha = 0.50f),
+      fallback = Color(0xFF141416).copy(alpha = 0.95f),
+      hairline = Color.White.copy(alpha = 0.16f),
+    )
+  } else {
+    GlassTint(
+      overlay = Color.White.copy(alpha = 0.60f),
+      fallback = Color(0xFFFDFDFF).copy(alpha = 0.96f),
+      hairline = Color.Black.copy(alpha = 0.18f),
+    )
+  }.forSystemContrast()
+
+  /**
+   * R39 · FY-67 · Un **pannello con del testo sopra una foto** (un popover, il menu del visore, una scheda sopra un video),
+   * dal lato del tema. Come [controlTintOnPhoto], più fitta: qui sopra c'è del testo, e il testo vuole 4,5:1 (WCAG 1.4.3)
+   * sulla foto più sfavorevole. Nero al 62% sotto l'inchiostro chiaro del tema scuro (una foto bianca resta a 5,5:1),
+   * bianco al 72% sotto quello scuro del tema chiaro (una foto nera a 9:1). Sul lato scuro è il vincolo più stretto: è
+   * l'inchiostro chiaro su una foto bianca a decidere il peso, non il rapporto fra i due lati delle altre tinte su foto.
+   *
+   * È il velo di leggibilità di `FluidMorphMenuHost(legibilityVeil = true)` (MG-24).
+   */
+  @Composable
+  fun paneTintOnPhoto(): GlassTint = if (isDarkSurface()) {
+    GlassTint(
+      overlay = Color.Black.copy(alpha = 0.62f),
+      fallback = Color(0xFF141416).copy(alpha = 0.96f),
+      hairline = Color.White.copy(alpha = 0.16f),
+    )
+  } else {
+    GlassTint(
+      overlay = Color.White.copy(alpha = 0.72f),
+      fallback = Color(0xFFFDFDFF).copy(alpha = 0.97f),
+      hairline = Color.Black.copy(alpha = 0.18f),
+    )
+  }.forSystemContrast()
+
+  /**
    * The light twin of [darkBarTint]: a white scrim, at the weight a photograph asks for.
    *
    * Denser than a mirror of its dark twin would be, and the ratio is not invented here — it is the

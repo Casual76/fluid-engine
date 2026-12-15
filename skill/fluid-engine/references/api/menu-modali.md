@@ -155,10 +155,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data object Rejected : FluidNotificationResult` — ID o messaggio vuoto.
 - `enum class FluidNotificationDelivery` — A durable producer acknowledges only after the card has been genuinely presented.
 - `class FluidNotificationHostState internal constructor()` — A small FIFO for transient, app-wide messages.
+  - `val isOnScreen: Boolean` — R39 · MG-23 (MyCloud Gallery) · Un avviso è **a schermo** adesso: una scheda disegnata da un host attivo (quella che [show] conta come presentata), dal primo fotogramma fino a quando comincia a uscire (chiusa, scaduta, sostituita). Non lo è una scheda in coda, né una in scena che nessuno ha ancora visto (la finestra senza fuoco), né una che sta uscendo.
   - `suspend fun show(notification: FluidNotification): FluidNotificationDelivery` — Suspends until this ID is actually laid out by an active host. Concurrent calls for the same ID await the same delivery instead of duplicating the banner. A host lifecycle interruption transparently re-enqueues an unpresented request.
   - `suspend fun showForResult(notification: FluidNotification): FluidNotificationResult` — Attende l'esito condiviso dagli osservatori dello stesso ID. Cancellare l'attesa non ritira la card.
   - `fun updateCurrent(notification: FluidNotification): Boolean` — Aggiorna solo la card visibile con lo stesso ID/gruppo, senza riavviare il budget di lettura. Un nuovo durationMillis non modifica il timeout gia' avviato. L'app rimuove qui le azioni scadute e rivalida la propria transazione anche nel callback. Va chiamato sul thread UI, come gli altri mutatori dello stato di presentazione.
   - `fun dismissCurrent()`
+  - `fun cancel(id: String): Boolean` — R39 · FY-75 (Fluidify) · Ritira la scheda [id]: un avviso diventato falso prima che tocchi a lui («Sessione scaduta», e la sessione è già rientrata) non deve lampeggiare.
 - `@Composable fun rememberFluidNotificationHostState(): FluidNotificationHostState`
 - `val LocalFluidNotificationHostState: ProvidableCompositionLocal<FluidNotificationHostState?>` — Lets any feature publish into the single root host without owning or duplicating its UI.
 - `@Composable fun FluidNotificationHost(state: FluidNotificationHostState, modifier: Modifier = Modifier, backdrop: GlassBackdropState? = null)` — A top-of-app notice inspired by iOS banners, hosted outside navigation content.

@@ -40,6 +40,7 @@ tutti questo campo di testo, senza un aspetto loro.
 | Un pulsante **ripetuto su ogni riga** di una lista che scorre, o dentro un pager | `grip = FluidPressGrip.YieldsToScroll` (su `FluidButton`, `FluidGlassButton`, `FluidGlassIconButton`). **Non** lasciare il default: il dito resterebbe del pulsante e la lista non scorrerebbe mai partendo da lì |
 | Un'azione con testo sopra una foto, una mappa, un hero, una barra | `FluidGlassButton` |
 | Un'azione solo icona sopra qualcosa (chrome, overlay, composer) | `FluidGlassIconButton` (taglie `FluidGlassSize.Compact`/`Regular`/`Large`) |
+| Un tasto di vetro sopra una **foto** che non sia sempre scura o sempre chiara (il tasto «Indietro» sopra la copertina) | `FluidGlassIconButton(…, tint = GlassDefaults.controlTintOnPhoto())`; per una fila di tasti `FluidGlassButtonGroup(…, tint = …)` (R39 · FY-67). `tint = null`, il default, è la tinta di sempre |
 | Un tasto tondo di una misura che non è 40/46/54 dp (disco di un player, hero) | `FluidGlassIconButton(onClick, size = 76.dp)` (l'overload con `Dp`) |
 | L'azione principale sopra una foto, una mappa, una barra (Fatto, Invia) | `FluidGlassButton(…, style = FluidGlassButtonStyle.Prominent)`: l'accento pieno quanto serve all'etichetta. Uno per schermata |
 | Un tasto di vetro sopra una foto o un video, con contenuto chiaro e marcato | `style = FluidGlassButtonStyle.Clear` |
@@ -236,6 +237,7 @@ propria ottica: da solo, senza chiederlo.
 |---|---|---|
 | `FluidGlassIconButton` (e `FluidBarAction`, l'indietro di `FluidScreen`) | vetro 40 / 46 / 54 dp, o `size: Dp` | `max(vetro, 48 dp)` in layout; il dito lo colpisce tutto |
 | `FluidGlassButton` | altezza 40 / 48 / 54 dp | sotto i 48 dp il layout occupa comunque 48 dp d'altezza (`fluidTouchTarget`); il dito lo colpisce tutto |
+| voce di `FluidGlassButtonGroup` | 44 × 40 dp (`Compact`), 48 × 44 (`Regular`), 52 × 52 (`Large`), nel corpo che aggiunge 4 dp per lato | il dito arriva a 48 dp con l'estensione di Compose (`minimumTouchTargetSize`); il nodo che TalkBack e gli strumenti di accessibilità misurano resta la voce (R39 · M-174, seguito) |
 | `FluidChip` | alto almeno 48 dp (`defaultMinSize`) | 48 dp |
 | `FluidColorDot` | cerchio 30 dp | `max(48 dp, size + 10 dp)` |
 | `FluidSlider`, `FluidScrubber` | pista 6 dp | riga alta 48 dp |
@@ -248,6 +250,12 @@ Nei tasti di vetro il gesto e l'azione di TalkBack occupano il **riquadro misura
 alla lente clicca anche quando l'app riduce `ViewConfiguration.minimumTouchTargetSize`. Il bagliore legge il punto
 di contatto nelle coordinate del vetro. Vale per ogni taglia, per le misure libere, per i tasti con testo e per
 Indietro. `FluidGlassButtonStylesUiTest` prova anche il tocco S5 a 2 dp fuori dal disco `Compact`.
+
+**La taglia `Compact` (R39 · M-174, Pampa Mail).** Il tasto tondo e il tasto con testo `Compact` hanno il vetro da 40 dp
+e il nodo da 48 dp: il dito a 23 dp dal centro, sopra, sotto e ai lati, li clicca. Nelle voci di un
+`FluidGlassButtonGroup` il dito arriva a 48 dp solo con l'estensione automatica di Compose, e il nodo resta la voce
+(44 × 40 dp in `Compact`): allargarlo senza cambiare la misura a vista vuol dire toccare la spaziatura fra le voci
+(2 dp), ed è un seguito. Prova: `R39M174CompactTouchTargetTest` (misure in `sample/build/reports/r39-m174/`).
 
 ### TalkBack
 
@@ -514,7 +522,10 @@ fun BarraConferma(onShare: () -> Unit, onCancel: () -> Unit, onConfirm: () -> Un
 - **`FluidGlassButton`**: altezza `buttonHeight`, padding laterale 16 / 20 / 24 dp, icona `leading` 18 / 20 / 22 dp,
   etichetta `bodyMedium` (Compact) o `bodyLarge`, SemiBold, spazio fra icona e testo 8 dp. Colore del contenuto
   `onSurface`, e `onPrimaryContainer` se `selected`. `maxLines = 1` tronca con i puntini; senza tetto un'etichetta a
-  capo **fa crescere** il tasto oltre l'altezza (minimo, non misura).
+  capo **fa crescere** il tasto oltre l'altezza (minimo, non misura), con le righe **al centro** (R39 · P-84, come
+  `FluidButton`; vale anche per `FluidGlassButtonGroupItem` con `maxLines` oltre 1). Con una riga sola il tasto non
+  cambia misura: la casella del testo è la riga arrotondata al pixel, e la riga si sposta di meno di un pixel
+  (`R39P84GlassButtonTwoLinesTest`).
 - **`selected`**: l'accento *si unisce al materiale* (overlay accento al 36%, bordo al 45%), non lo sostituisce con un
   riempimento: sopra una foto il vetro continua a far vedere la foto. Il contrasto segue il contrasto di sistema.
 - **`onLongClick`** (solo icona): il click lungo suona `longClickHaptic` (default `GestureStart`; `null` se il click

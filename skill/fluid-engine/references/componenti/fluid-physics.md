@@ -290,7 +290,9 @@ Box(
   scuro, che fra un piccolo e un grande va da quello della partenza a quello dell'arrivo in 0,3 s, al primo fotogramma
   del viaggio è ancora quello della superficie ferma: il suo tempo parte quando cambia la meta. Richiudendo, il velo
   torna a quello del tasto seguendo il verso del gesto (la risalita della molla di chiusura non è una riapertura), e
-  con `snapTo` o col movimento ridotto si posa subito.
+  con `snapTo` o col movimento ridotto si posa subito. Dalla R39 (FY-82) segue lo stesso peso, in tutti e due i temi,
+  anche la smerigliatura in più dei `Modal` grandi (2,6 volte, vedi «Menu e fogli più smerigliati» nella scheda del
+  vetro): il menu che nasce da un tasto parte con la smerigliatura del tasto e si posa con quella del pannello.
 - **Col vetro di prima** a riposo è una lastra della 3.0: la stessa funzione di `glassSurface` di prima per sfocatura,
   lente, frangia e pressione (`physicsLensUniforms`), il bordo e l'ombra registrati con la ricetta del renderer. Che la
   taglia che conta sia quella della **sagoma** (non del nodo) vale per i due materiali: è la «regola della taglia» di
@@ -465,7 +467,10 @@ val LocalFluidMorphMenuState: ProvidableCompositionLocal<FluidMorphMenuState?>  
   text: String? = null, icon: ImageVector? = null, backdrop: GlassBackdropState,
   enabled: Boolean = true, opensOnTap: Boolean = false,
 )
-@Composable fun FluidMorphMenuHost(state: FluidMorphMenuState, backdrop: GlassBackdropState, modifier: Modifier = Modifier)
+@Composable fun FluidMorphMenuHost(
+  state: FluidMorphMenuState, backdrop: GlassBackdropState, modifier: Modifier = Modifier,
+  legibilityVeil: Boolean = false,                             // R39 · MG-24: il velo per le foto
+)
 
 class FluidMorphMenuState {
   var isOpen: Boolean; var isOnScreen: Boolean         // sola lettura per i chiamanti
@@ -473,6 +478,22 @@ class FluidMorphMenuState {
   fun open(bounds: Rect, text: String?, icon: ImageVector?, items: List<FluidContextAction>, content: (@Composable () -> Unit)? = null)
 }
 ```
+
+**Il velo di leggibilità (R39 · MG-24, MyCloud Gallery).** Sopra una griglia di foto la tinta di serie del menu
+(`panelTint()`) lascia passare abbastanza foto da far cadere le voci sotto 4,5:1 dove una foto bianca sta sotto un
+tema chiaro o una nera sotto un tema scuro. `legibilityVeil = true` dà al pannello la pellicola più fitta di
+`GlassDefaults.paneTintOnPhoto()` ([vetro.md](vetro.md), «Un tasto o un pannello sopra una foto»): ogni voce ≥ 4,5:1
+su foto bianche e nere, tema chiaro e scuro (`R39MG24MorphMenuVeilTest`: senza velo 3,52:1 nel tema scuro su foto
+bianca e 3,78:1 nel chiaro su foto nera, col velo almeno 5,54:1). Di serie è spento: il menu sopra una pagina
+resta com'era. Il velo vale per il menu che l'host disegna, non per la forma del tasto.
+
+**Il pannello al pixel del vetro (R39 · MG-24).** Fino alla R38 il pannello delle voci e la faccia del tasto si
+posavano troncando la posizione (`toInt()`), mentre il vetro si disegna sul rettangolo coi decimali: il nodo stava
+fino a un pixel più a sinistra e più in alto del vetro, e il ritaglio della goccia in viaggio gli toglieva fino a un
+pixel sull'altro lato. A `mdpi`, la densità di serie di Robolectric, è il dp mancante visto da MyCloud Gallery. Ora
+ogni bordo va al pixel più vicino, e nodo e vetro coincidono entro mezzo pixel a ogni densità
+(`R39MG24MorphMenuClipTest`, a `mdpi` e `xhdpi`, e a `mdpi` con l'ancora a 0,6 px da un pixel intero: sulla base lì
+restavano 0,6 px di vetro senza voci).
 
 **Uso** (`catalog/MenusDemo.kt`, `GalleryActivity.kt`):
 

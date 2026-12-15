@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -269,6 +270,18 @@ fun FluidGlassButtonGroups(
  * @param size taglia delle voci ([FluidGlassSize]); di serie quella d'ambiente o del contenitore [FluidGlassButtonGroups].
  * @param style stile del vetro ([FluidGlassButtonStyle]); supporta `Glass`, `Clear`, `Prominent`, `Filled`.
  * @param label titolo opzionale per TalkBack (`paneTitle` del gruppo).
+ * @param tint (R39 · FY-67) la tinta del corpo di vetro al posto di quella dei controlli ([GlassDefaults.controlTint]);
+ *   lo stile la usa come base. Null, di serie: quella di sempre. Il caso per cui c'è, **una fila di tasti sopra una
+ *   foto** (il visore, la copertina del lettore):
+ *
+ *   ```kotlin
+ *   FluidGlassButtonGroup(backdrop = photoBackdrop, tint = GlassDefaults.controlTintOnPhoto()) {
+ *     FluidGlassButtonGroupItem(FluidIcons.Edit, contentDescription = "Modifica", onClick = onEdit)
+ *     FluidGlassButtonGroupItem(FluidIcons.Share, contentDescription = "Condividi", onClick = onShare)
+ *   }
+ *   ```
+ *
+ *   Un gruppo annidato in un altro non ha un vetro suo: la tinta che conta è quella del gruppo esterno.
  */
 @Composable
 fun FluidGlassButtonGroup(
@@ -283,6 +296,7 @@ fun FluidGlassButtonGroup(
   bodyPadding: Dp = FluidGlassButtonGroupDefaults.BodyPadding,
   itemSpacing: Dp = FluidGlassButtonGroupDefaults.ItemSpacing,
   label: String? = null,
+  tint: GlassTint? = null,
   content: @Composable () -> Unit,
 ) {
   // Protezione anti vetro-su-vetro: un gruppo annidato direttamente dentro un altro gruppo non crea
@@ -325,7 +339,7 @@ fun FluidGlassButtonGroup(
   val shape = remember(orientation, size, bodyPadding) {
     FluidGlassButtonGroupDefaults.containerShape(orientation, size, bodyPadding)
   }
-  val look = rememberFluidGlassButtonLook(style)
+  val look = rememberFluidGlassButtonLook(style, tint)
   val ink = rememberGlassInk()
   if (look.glassless) ink.selectedTintInk = Color.Unspecified
   val ambientInk = MaterialTheme.colorScheme.onSurface
@@ -384,6 +398,26 @@ fun FluidGlassButtonGroup(
     }
   }
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidGlassButtonGroup(
+  modifier: Modifier = Modifier,
+  backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop(),
+  orientation: FluidGlassButtonGroupOrientation =
+    LocalFluidGlassButtonGroupsDefaults.current?.orientation ?: FluidGlassButtonGroupOrientation.Horizontal,
+  size: FluidGlassSize = LocalFluidGlassButtonGroupsDefaults.current?.size ?: LocalFluidGlassSize.current,
+  style: FluidGlassButtonStyle =
+    LocalFluidGlassButtonGroupsDefaults.current?.style ?: LocalFluidGlassButtonStyle.current,
+  enabled: Boolean = LocalFluidGlassButtonGroupsDefaults.current?.enabled ?: true,
+  bodyPadding: Dp = FluidGlassButtonGroupDefaults.BodyPadding,
+  itemSpacing: Dp = FluidGlassButtonGroupDefaults.ItemSpacing,
+  label: String? = null,
+  content: @Composable () -> Unit,
+) = FluidGlassButtonGroup(
+  modifier = modifier, backdrop = backdrop, orientation = orientation, size = size, style = style, enabled = enabled,
+  bodyPadding = bodyPadding, itemSpacing = itemSpacing, label = label, tint = null, content = content,
+)
 
 @Composable
 private fun GroupItemsLayout(
@@ -592,6 +626,9 @@ fun FluidGlassButtonGroupItem(
         color = itemInk,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
+        // R39 · P-84: con `maxLines` oltre 1 le righe stanno al centro della voce; una riga sola si sposta di meno di un
+        // pixel (la casella del testo è la riga arrotondata al pixel).
+        textAlign = TextAlign.Center,
       )
     }
   }

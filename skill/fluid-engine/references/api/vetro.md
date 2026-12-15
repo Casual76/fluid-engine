@@ -160,6 +160,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `@Composable fun darkFloatingTint(): GlassTint` — Floating navigation, when what it floats over is a picture.
   - `@Composable fun barTintOnPhoto(): GlassTint` — The bar over a picture, on the side the page is actually on.
   - `@Composable fun floatingTintOnPhoto(): GlassTint` — [barTintOnPhoto] for the floating family. Use the pair together or neither.
+  - `@Composable fun controlTintOnPhoto(): GlassTint` — R39 · FY-67 · Un **tasto o un badge sopra una foto o un video**, dal lato del tema: accanto a [barTintOnPhoto] e [floatingTintOnPhoto], al posto dei `GlassButton`/`GlassSurface` fatti a mano.
+  - `@Composable fun paneTintOnPhoto(): GlassTint` — R39 · FY-67 · Un **pannello con del testo sopra una foto** (un popover, il menu del visore, una scheda sopra un video), dal lato del tema. Come [controlTintOnPhoto], più fitta: qui sopra c'è del testo, e il testo vuole 4,5:1 (WCAG 1.4.3) sulla foto più sfavorevole.
   - `@Composable fun lightBarTint(): GlassTint` — The light twin of [darkBarTint]: a white scrim, at the weight a photograph asks for.
   - `@Composable fun lightFloatingTint(): GlassTint` — The light twin of [darkFloatingTint]. One step denser, for that one's reason.
   - `@Composable fun floatingTint(): GlassTint` — Floating navigation: a little denser, because it travels over arbitrary content.

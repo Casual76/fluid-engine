@@ -47,6 +47,7 @@ del vetro di prima e le alfa delle pellicole.
 | un pannello flottante nuovo (popover, callout, foglio…) | `GlassDefaults.panelOptics(compact, overSharpPage)` + `GlassDefaults.panelTint(colour)`. Mai sfocatura, lente o bordo propri |
 | la tinta giusta per una barra, una capsula, un controllo, una card, un modale | `GlassDefaults.barTint()`, `floatingTint()`, `controlTint()`, `contentTint()`, `modalTint()`: tabella sotto. **Seguono il contrasto di sistema da sole** |
 | la barra sopra una fotografia | `barTintOnPhoto()` e `floatingTintOnPhoto()`, **insieme o per niente** |
+| un tasto o un mio pannello sopra una fotografia (il tasto «Indietro» sopra la copertina) | `FluidGlassIconButton(…, tint = GlassDefaults.controlTintOnPhoto())`, `FluidGlassButtonGroup(…, tint = …)`; un pannello con testo: `glassSurface(…, tint = GlassDefaults.paneTintOnPhoto())` (R39 · FY-67) |
 | un modale che porta il colore della cosa da cui nasce | `GlassDefaults.tintedModalTint(colour)` (o `panelTint(colour)`) |
 | un tono mio su una lastra, che resti com'è col materiale nuovo | `GlassDefaults.barTint().copy(overlay = colore)` (o una `GlassTint` a tre argomenti): un colore cambiato si dipinge com'è. Sezione «Due materiali», «Le tinte» |
 | il vetro di prima su una schermata, o su tutta l'app | `CompositionLocalProvider(LocalFluidGlassModel provides FluidGlassModel.Classic) { … }` attorno ad essa (o alla radice) |
@@ -189,10 +190,13 @@ stessa frazione, a zero niente. Quindi:
 - **chiedere più sfocatura del ruolo dà di più**, ed è l'unica eccezione agli attenuatori: un `blurScale` oltre quello
   di serie del ruolo (il più alto fra le ottiche di serie che l'engine usa con quel ruolo: `Bar` 5, `Modal` 3,5,
   `Floating` e `Content` 1,8, `Interactive` 1,4) fa crescere la smerigliatura del profilo nella stessa proporzione,
-  fino a tre volte. Un pannello `Modal` che chiede `blurScale = 7` per nascondere una copertina ha due volte la
-  smerigliatura di un pannello di serie (9 dp prima della regola della taglia, 13,5 dp a pannello pieno), ma meno
-  della 3.x: il pannello del lettore di Fluidify esce a 11,5 dp contro i suoi 17,5 (sotto, «I limiti dichiarati oggi»). Le altre
-  voci dell'ottica non crescono: lente, bordo e ombra restano quelli del profilo;
+  fino a tre volte. Fino alla R38 un pannello `Modal` che chiedeva `blurScale = 7` per nascondere una copertina aveva
+  due volte la smerigliatura di un pannello di serie (9 dp prima della regola della taglia, 13,5 dp a pannello pieno).
+  Dalla R39 (FY-82, sotto «Menu e fogli più smerigliati») i `Modal` hanno di serie 2,6 volte la smerigliatura del
+  profilo (da 96 dp di lato corto in su), e vale la più alta fra le due: lo stesso pannello prende quella dei modali
+  (circa 12 dp a 96 dp, 17,55 dp a pannello pieno), e il pannello del lettore di Fluidify esce a circa 15 dp contro i 17,5 della 3.x
+  e gli 11,5 della R38 (sotto, «I limiti dichiarati oggi»). Le altre voci dell'ottica non
+  crescono: lente, bordo e ombra restano quelli del profilo;
 - `vibrancy` non è un attenuatore: 1 resta «nessun filtro», 1,6 (quella di ogni ruolo) dà la saturazione del profilo,
   di più dà di più. `dispersion`, `pressedDepthBoost`, `edgeFloor`, `backdropResolution` (con un pavimento: la
   cattura non scende sotto il 40% della risoluzione) e `sizeResponse` valgono come prima;
@@ -330,6 +334,39 @@ mezzo pannello), e la cupola sparisce sopra i 120 dp: un pannello non è una goc
   un riflesso più tenue e meno profondo (a 26 dp il 51% della forza, rientro 4,2 dp invece di 7): senza, il riflesso
   pensato per un tasto faceva dentro il filo un anello chiaro vistoso e l'ombra era più grande dell'oggetto. Il filo
   resta quello di tutti.
+
+**Menu e fogli più smerigliati** (R39 · FY-82, decisione D-1 = A di Alessio). Con la smerigliatura di iOS 26 (4,5 dp,
+6,75 a pannello pieno) dietro un menu o un foglio a livello Medio le parole della lista sotto si leggevano ancora:
+due testi uno sopra l'altro. Dalla R39 i pannelli `Modal` grandi del materiale nuovo (menu, menu morph a riposo,
+fogli, notifiche, popover, cassetto, pannelli dell'app con ruolo `Modal`) hanno **2,6 volte** la smerigliatura del
+profilo: circa 12 dp a 96 dp di lato corto, 17,55 dp da 320 dp in su. La smerigliatura in più segue il **peso dei
+grandi**, lo stesso del velo scuro dei grandi: piena da 96 dp di lato corto, nulla sotto i 48 dp, e in mezzo sale con
+un passo morbido. Così un tasto o una pillola col ruolo `Modal` restano com'erano, e il menu che nasce da un tasto
+parte dalla smerigliatura del tasto e arriva a quella del pannello: nel viaggio il peso è quello guidato nel tempo da
+Fluid-physics (`largeVeil`, lo stesso del velo), non la mescola delle ottiche, quindi il primo fotogramma è il tasto
+fermo e l'ultimo il pannello fermo, senza scatti. Il margine della cattura segue il raggio, come sempre (nel viaggio
+quello del caso peggiore): a densità 1 sale da 6 a 17 px per lato, ed è il costo di questa scelta (`vetro.bilancio`:
+un popover a tutta finestra da 15172 a 15759 KiB, il menu dal tasto in viaggio da 4404 a 5679 KiB; il numero delle
+catture non cresce). La **risoluzione** della cattura no: resta quella del ruolo, decisa in composizione (una
+sfocatura più larga ne chiederebbe meno: dalla parte sicura). Non cambiano `Bar`, `Content`, `Floating` (la pillola
+Home in basso resta com'è, come ha scelto Alessio), `Interactive` (i tasti) né lo **scrim** dei modali, che deve
+restare appena sfocato: la smerigliatura in più segue anche `sizeResponse`, e lo scrim ha zero. Chi chiede di più con
+un'ottica scritta a mano prende il più alto fra ciò che chiede e i 2,6 dei modali; chi chiede meno (attenuatore) ne ha
+di meno, come prima. È **un solo valore**: `GlassLiquidProfile.modalFrost` (di serie `GlassLiquidModalFrost` = 2,6;
+1 spegne tutto e torna al vetro della R38, e il profilo `BeforeChoices` lo tiene a 1), con la manopola `modalfrost`
+(1..6) nella build di debug. La diagnosi in Robolectric col vetro vero (`R39FY82GlassLegibilityTest`, uscite in
+`sample/build/reports/r39-fy82/`):
+- **il campione di pagina è al suo posto**: su una scacchiera il punto a metà del gradino cade entro 0,6 px dal bordo
+  vero (in orizzontale si fa la media dei due versi del bordo, perché il tono sposta il punto di metà verso il nero) e
+  segue al pixel uno scorrimento di 24 dp;
+- **la sfocatura arriva a quella dichiarata**: sigma misurata 7,1–7,3 px contro 7,41 (menu), 4,7 contro 5,70 (pillola),
+  7,0 contro 8,29 (foglio), cioè l'83–98%;
+- **pesava il raggio piccolo**: del dettaglio delle lettere del testo nudo passava lo 0,8% (menu), l'1,1% (pillola) e lo
+  0,6% (foglio); senza sfocatura il 40–53%, senza pellicola l'1,2–2,6%. La pellicola dimezza, la sfocatura fa il resto;
+- **dopo (D-1 = A)**: sigma 18,5 px nel menu (misurata 18,4–18,8) e 20,8 nel foglio (misurata 16,3–17,5, l'80%). Con
+  le righe mediate a 4 dp, che tolgono il gradino degli 8 bit della luma sfocata (vedi la prova), passa lo 0,24% delle
+  lettere nel menu (era lo 0,87%) e lo 0,18% nel foglio (era lo 0,54%): quanto lascia una sfocatura gaussiana ideale
+  dello stesso raggio, cioè niente da leggere. La pillola resta all'1,11%, come prima. La soglia della prova è lo 0,35%.
 
 **Il vetro annidato** (un tasto dentro una notifica, un'azione su un foglio, un `glassSurface` che un'app mette dentro
 un altro) campiona il materiale del pannello che lo contiene, che ha già il suo velo: posarne un secondo pieno
@@ -919,7 +956,7 @@ della 4.0:
   velo scuro dei tasti e dei grandi, il vetro annidato `nested=on|off`, il materiale in viaggio
   `travel=off|soft|strong` e il ritaglio emulato delle superfici fisiche `travelclip=on|off`, che è una manopola di
   diagnosi; in più `knobrim=on|off` (di serie `off`), che non è un numero del profilo ma la scelta della goccia: `on`
-  rimette filo e riflesso sul pomello a riposo; diciannove a numero, fra cui `nestedveil`, `nestedlightveil`, `nestedshadow` e, per il viaggio,
+  rimette filo e riflesso sul pomello a riposo; poi quelle a numero, fra cui `modalfrost` (la smerigliatura dei modali, 1..6, R39 · FY-82), `nestedveil`, `nestedlightveil`, `nestedshadow` e, per il viaggio,
   `travelclear` (quanto nitido entra nella mescola a moto pieno, 0..1), `travelbend` (di quanto cresce lo spostamento
   della lente, 0..3) e `travelneck` (per quanta parte del viaggio il collo nasce e muore, 0,05..0,5));
   per il **carattere del viaggio del piano flottante** (F3.9, agganciato al palco da F3.10) le varianti
@@ -1011,11 +1048,12 @@ aprire la schermata da guardare.
   vecchio vero e un dispositivo diverso dal Tab S9 (l'S25 è della fase S5). Visti dopo il giro di correzione: due
   bagliori insieme (ognuno col suo punto luce), la comparsa con `intensity` (filo e corpo dal primo
   fotogramma) e la pressione di un tasto (± 5 livelli a fotogramma, nessun lampo).
-- **Un'app che dipende da una ottica scritta per nascondere lo sfondo ne ottiene meno di prima.** Il pannello del
-  lettore di Fluidify (`Modal`, `blurScale` 7) esce a 11,5 dp di smerigliatura contro i 17,5 della 3.x, e la scheda del
-  titolo (`Modal` di serie con una pellicola sua) a 4,5 contro 8,75: il materiale nuovo smeriglia un pannello quanto
-  un tasto e la crescita oltre il ruolo non basta a riportarla (`tavole/f1a/compatibilita.md`). Una schermata che
-  dipende da copertine nascoste può tenere `Classic`; su copertine vere non si è guardato.
+- **Un'app che dipende da una ottica scritta per nascondere lo sfondo ne ottiene un poco meno della 3.x.** Fino alla
+  R38 il pannello del lettore di Fluidify (`Modal`, `blurScale` 7) usciva a 11,5 dp di smerigliatura contro i 17,5 della
+  3.x, e la scheda del titolo (`Modal` di serie con una pellicola sua) a 4,5 contro 8,75 (`tavole/f1a/compatibilita.md`).
+  Dalla R39 (FY-82) i modali hanno la smerigliatura loro: il pannello del lettore sale a circa 15 dp, la scheda del
+  titolo a 11,7 dp (più della 3.x). Una schermata che dipende da copertine nascoste può ancora tenere `Classic`; su
+  copertine vere non si è guardato.
 - **I tasti di vetro dell'assistente restano alla misura vecchia.** In `engine-ai-ui` il dock ha tre
   `FluidGlassIconButton` con l'icona a 22, 22 e 20 dp, nell'accento; il composer, tondi da 40 dp con l'icona a 20 dp,
   nell'inchiostro del testo salvo l'azione principale (l'invio nell'accento, la fine dell'ascolto in rosso). Le barre
@@ -1544,6 +1582,10 @@ farebbe ripassare dalla stessa rilevazione chiaro/scuro che una `surface` traslu
 | `darkFloatingTint()` | nero 0,48 | `0xFF141416` 0,95 | bianco 0,16 |
 | `lightBarTint()` | bianco 0,56 | `0xFFFBFBFD` 0,96 | nero 0,16 |
 | `lightFloatingTint()` | bianco 0,64 | `0xFFFDFDFF` 0,96 | nero 0,20 |
+| `controlTintOnPhoto()`, braccio scuro | nero 0,50 | `0xFF141416` 0,95 | bianco 0,16 |
+| `controlTintOnPhoto()`, braccio chiaro | bianco 0,60 | `0xFFFDFDFF` 0,96 | nero 0,18 |
+| `paneTintOnPhoto()`, braccio scuro | nero 0,62 | `0xFF141416` 0,96 | bianco 0,16 |
+| `paneTintOnPhoto()`, braccio chiaro | bianco 0,72 | `0xFFFDFDFF` 0,97 | nero 0,18 |
 
 `barTintOnPhoto()` / `floatingTintOnPhoto()` scelgono il braccio dal lato (`isDarkSurface()`). Il braccio chiaro
 è più denso del gemello speculare perché l'inchiostro scuro ha bisogno di più foto tolta di quanto ne serva alla
@@ -1554,6 +1596,16 @@ le lettere scure): nero 0,42 risponde a bianco 0,56. Misurato: per un'app sul ch
 tutta la famiglia o niente**: una app che scurisce la barra e lascia la pillola ha costruito la giunzione che
 voleva nascondere (`FluidFloatingTabBar`, la barra e la finestra che ne nasce devono essere lo stesso materiale).
 `darkBarTint`/`darkFloatingTint` sono il braccio scuro e non guardano il lato dell'app (dalla 2.4.0 esiste il chiaro).
+
+**Un tasto o un pannello sopra una foto (R39 · FY-67).** `controlTintOnPhoto()` è per un tasto di vetro sopra una
+foto (il tasto «Indietro» o «Altro» sopra la copertina di un album), `paneTintOnPhoto()` per un pannello che porta testo
+sopra una foto (un menu, una didascalia). Come le altre `…OnPhoto` scelgono il braccio dal lato, sono in modo `Fixed`
+e seguono il contrasto di sistema. I numeri tengono il caso peggiore, la foto dello stesso colore dell'inchiostro
+(nera sotto inchiostro chiaro, bianca sotto inchiostro scuro), senza contare la smerigliatura: tasto 3,55:1 sul
+braccio scuro e 6,6:1 sul chiaro (≥ 3:1, è un segno grafico), pannello 5,6:1 e 9,4:1 (≥ 4,5:1, è testo). Il pannello è
+più fitto del tasto perché porta lettere piccole. Un tasto le riceve con `tint` (`FluidGlassIconButton`, i due overload,
+e `FluidGlassButtonGroup`; `null`, il default, è il `controlTint()` di prima); il menu morph le riceve con
+`legibilityVeil = true` ([fluid-physics.md](fluid-physics.md)). Prova `R39FY67TintOnPhotoTest`.
 
 ## Il contrasto del testo sul vetro
 
@@ -2314,7 +2366,7 @@ foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), �
 - Interne del materiale nuovo, da conoscere: il profilo `GlassLiquidProfile` (i numeri di gusto, con le varianti), `glassRecipe`, le soglie degli attenuatori (`GlassLiquidFullBlurScale` 0,8, `GlassLiquidFullRefractionHeightDp` 7, `GlassLiquidFullRefractionAmountDp` 9,
   `GlassLiquidFullHighlightAlpha` 0,45, `GlassLiquidFullShadowAlpha` 0,36), il tetto della sfocatura chiesta in più (`GlassLiquidFrostRequestMax` 3), il velo scuro dei grandi (`GlassLiquidDarkLargeStartDp` 48, `GlassLiquidDarkLargeEndDp` 96), i piccolissimi (`GlassLiquidTinyBelowDp` 44, `GlassLiquidTinyReflexFloor` 0,35 da 20 dp, `GlassLiquidTinyReflexDepthFraction` 0,16), `GlassLiquidMinCaptureScale` 0,4, `GlassSmoothedClipScale` 0,98, `GlassWarmUpQuietMillis` 120.
 - `GlassDefaults`: `optics(role)`, `buttonOptics()`, `stackedContentOptics()`, `panelOptics(compact, overSharpPage)`; le tinte della tabella (`barTint`, `darkBarTint`, `floatingTint`,
-  `darkFloatingTint`, `lightBarTint`, `lightFloatingTint`, `barTintOnPhoto`, `floatingTintOnPhoto`, `controlTint`, `selectionTint`, `contentTint`, `stackedContentTint`, `modalTint`,
+  `darkFloatingTint`, `lightBarTint`, `lightFloatingTint`, `barTintOnPhoto`, `floatingTintOnPhoto`, `controlTintOnPhoto`, `paneTintOnPhoto`, `controlTint`, `selectionTint`, `contentTint`, `stackedContentTint`, `modalTint`,
   `tintedModalTint`, `panelTint`); `isDarkSurface()` (pubblico dalla 2.10.0, per gli effetti che si disegnano *sopra* il vetro e devono girare col materiale come il suo bordo).
 - `FluidSystemContrast`: `Standard` 0, `Medium` 0,5, `High` 1, `level(raw)`, `veil(contrast)`.
 - `FluidGlassQuality`: `FullQualityVelocity` 24, `MinQualityVelocity` 140, `ScrollingFloor` 0,25.

@@ -506,13 +506,22 @@ fun FluidWelcomeSheet(
   ) {
     // Il back di un foglio tenuto: preso qui (sopra quello dell'host) e lasciato cadere, senza l'anteprima del ritorno.
     FluidBackHandler(enabled = holding) {}
-    FluidWelcomeContent(
-      pages = pages,
-      onFinish = onFinish,
-      modifier = modifier.fillMaxWidth().weight(1f),
-      privacyNote = privacyNote,
-      onPrivacyClick = onPrivacyClick,
-    )
+    // R39 · M-164 (Pampa Mail): il foglio al detent `Large` è opaco, e un contenitore opaco non offre tele da campionare
+    // (la regola di FY-58). Al contenuto arrivava il vetro del foglio (con l'host che ha un fondale, `chrome.backdrop`) o
+    // la tela della schermata sotto: un `FluidListGroup(glass = true)` in una pagina la campionava e al centro delle
+    // schede si vedeva una cucitura di rifrazione. Senza tela il gruppo è il fondo pieno di sempre.
+    CompositionLocalProvider(
+      LocalFluidCanvasBackdrop provides null,
+      LocalFluidCanvasIsGlass provides false,
+    ) {
+      FluidWelcomeContent(
+        pages = pages,
+        onFinish = onFinish,
+        modifier = modifier.fillMaxWidth().weight(1f),
+        privacyNote = privacyNote,
+        onPrivacyClick = onPrivacyClick,
+      )
+    }
   }
 }
 

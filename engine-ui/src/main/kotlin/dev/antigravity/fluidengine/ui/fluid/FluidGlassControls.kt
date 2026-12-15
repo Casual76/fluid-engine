@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -912,6 +913,19 @@ internal fun Modifier.fluidStaticGlassSurfaceClassic(
  *   [FluidGlassButtonStyle.Glass] se nessuno lo fornisce). Con [FluidGlassButtonStyle.Prominent] l'icona prende
  *   l'inchiostro che sulla tinta si legge meglio. Dalla 4.0 (F6.4). La taglia di serie e' quella d'ambiente
  *   ([LocalFluidGlassSize]).
+ * @param tint (R39 · FY-67) la tinta del vetro del tasto al posto di quella dei controlli ([GlassDefaults.controlTint]);
+ *   lo stile la usa come base (il limpido la schiarisce, l'evidenza ci posa l'accento). Null, di serie: quella di sempre.
+ *   Il caso per cui c'è, **un tasto sopra una foto**:
+ *
+ *   ```kotlin
+ *   FluidGlassIconButton(
+ *     onClick = onShare,
+ *     backdrop = photoBackdrop,
+ *     tint = GlassDefaults.controlTintOnPhoto(),
+ *   ) {
+ *     FluidIcon(FluidIcons.Share, contentDescription = "Condividi")
+ *   }
+ *   ```
  */
 @Composable
 fun FluidGlassIconButton(
@@ -931,6 +945,7 @@ fun FluidGlassIconButton(
   longClickHaptic: FluidHapticEvent? = FluidHapticEvent.GestureStart,
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
   style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
+  tint: GlassTint? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   // One press for the click and the glass: the lens swells, leans and lights up on the same
@@ -951,9 +966,32 @@ fun FluidGlassIconButton(
     press = press,
     grip = grip,
     style = style,
+    tint = tint,
     content = content,
   )
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidGlassIconButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  backdrop: GlassBackdropState = currentGlassBackdrop(),
+  enabled: Boolean = true,
+  selected: Boolean = false,
+  shape: Shape = FluidCapsuleShape,
+  onLongClick: (() -> Unit)? = null,
+  size: FluidGlassSize = LocalFluidGlassSize.current,
+  haptic: FluidHapticEvent? = FluidHapticEvent.Tap,
+  longClickHaptic: FluidHapticEvent? = FluidHapticEvent.GestureStart,
+  grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
+  style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
+  content: @Composable BoxScope.() -> Unit,
+) = FluidGlassIconButton(
+  onClick = onClick, modifier = modifier, backdrop = backdrop, enabled = enabled, selected = selected, shape = shape,
+  onLongClick = onLongClick, size = size, haptic = haptic, longClickHaptic = longClickHaptic, grip = grip,
+  style = style, tint = null, content = content,
+)
 
 /**
  * Un tasto tondo di vetro di una misura qualunque (3.0): i 62 e i 76 dp dei dischi del trasporto di un
@@ -976,6 +1014,8 @@ fun FluidGlassIconButton(
  *
  * @param size il lato del vetro, positivo. La misura scritta non segue la taglia d'ambiente.
  * @param style lo stile, di serie quello d'ambiente: vedi l'altro overload. Dalla 4.0 (F6.4).
+ * @param tint (R39 · FY-67) la tinta del vetro, per esempio [GlassDefaults.controlTintOnPhoto] per un disco del trasporto
+ *   sopra la copertina: vedi l'altro overload. Null, di serie: quella dei controlli.
  * @see FluidGlassIconButton la versione con le tre taglie, e gli altri parametri.
  */
 @Composable
@@ -992,6 +1032,7 @@ fun FluidGlassIconButton(
   longClickHaptic: FluidHapticEvent? = FluidHapticEvent.GestureStart,
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
   style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
+  tint: GlassTint? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val press = rememberFluidPressState(FluidPressFeedback.ExpandRound)
@@ -1011,9 +1052,32 @@ fun FluidGlassIconButton(
     grip = grip,
     lens = size,
     style = style,
+    tint = tint,
     content = content,
   )
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidGlassIconButton(
+  onClick: () -> Unit,
+  size: Dp,
+  modifier: Modifier = Modifier,
+  backdrop: GlassBackdropState = currentGlassBackdrop(),
+  enabled: Boolean = true,
+  selected: Boolean = false,
+  shape: Shape = FluidCapsuleShape,
+  onLongClick: (() -> Unit)? = null,
+  haptic: FluidHapticEvent? = FluidHapticEvent.Tap,
+  longClickHaptic: FluidHapticEvent? = FluidHapticEvent.GestureStart,
+  grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
+  style: FluidGlassButtonStyle = LocalFluidGlassButtonStyle.current,
+  content: @Composable BoxScope.() -> Unit,
+) = FluidGlassIconButton(
+  onClick = onClick, size = size, modifier = modifier, backdrop = backdrop, enabled = enabled, selected = selected,
+  shape = shape, onLongClick = onLongClick, haptic = haptic, longClickHaptic = longClickHaptic, grip = grip,
+  style = style, tint = null, content = content,
+)
 
 /**
  * Il tasto tondo di vetro, con i ganci che servono a un'ancora di menu (3.0, fase 7): la pressione
@@ -1051,13 +1115,15 @@ internal fun FluidGlassIconButtonCore(
    * contenuto dice il nome, come prima.
    */
   accessibleName: String? = null,
+  /** R39 · FY-67 · La tinta di base del vetro al posto di [GlassDefaults.controlTint]; null, quella di sempre. */
+  tint: GlassTint? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   // F2.3: il contenuto del tasto segue l'inchiostro del lato del vetro, e solo cosi' il vetro gira con lo sfondo. Sul
   // lato del tema l'inchiostro e' quello che il tasto trova intorno, come prima.
   val ink = rememberGlassInk()
   val ambientInk = LocalContentColor.current
-  val look = rememberFluidGlassButtonLook(style)
+  val look = rememberFluidGlassButtonLook(style, tint)
   if (look.glassless) ink.selectedTintInk = Color.Unspecified
   // Il `modifier` dell'app sta sul riquadro del tocco, fuori dal vetro: gli attributi del piano scritti lì (`fluidGlassId`,
   // …) sono del vetro qui dentro (F3.2).
@@ -1228,9 +1294,13 @@ internal fun fluidFilledInk(fill: Color, requested: Color): Color {
 internal fun Modifier.filledButtonFill(look: FluidGlassButtonLook, shape: Shape): Modifier =
   if (look.fill.isSpecified) this.background(look.fill, shape) else this
 
+/**
+ * @param tint (R39 · FY-67) la tinta di base al posto di [GlassDefaults.controlTint], per esempio
+ *   [GlassDefaults.controlTintOnPhoto] per un tasto sopra una foto; null, quella di sempre.
+ */
 @Composable
-internal fun rememberFluidGlassButtonLook(style: FluidGlassButtonStyle): FluidGlassButtonLook {
-  val base = GlassDefaults.controlTint()
+internal fun rememberFluidGlassButtonLook(style: FluidGlassButtonStyle, tint: GlassTint? = null): FluidGlassButtonLook {
+  val base = tint ?: GlassDefaults.controlTint()
   val accent = MaterialTheme.colorScheme.primary
   val tinted = style.isProminent && rememberFluidTintedGlassActive()
   return remember(style, base, accent, tinted) { resolveFluidGlassButtonLook(style, base, accent, tinted) }
@@ -1428,6 +1498,9 @@ fun FluidGlassButton(
           style = labelStyle.copy(fontWeight = FontWeight.SemiBold),
           maxLines = maxLines,
           overflow = TextOverflow.Ellipsis,
+          // R39 · P-84 (PampAI): un'etichetta che va a capo ha le righe al centro del tasto, come `FluidButton`. Su una riga
+          // la casella del testo è larga quanto la riga arrotondata al pixel: la riga si sposta di meno di un pixel.
+          textAlign = TextAlign.Center,
         )
       }
       val lineHeight = labelStyle.lineHeight

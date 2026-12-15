@@ -82,9 +82,9 @@ class FluidComplicationsTest {
   }
 
   @Test
-  fun `senza avanzamento l'intervallo non c'e', e i tipi che non sa dare neanche`() {
+  fun `senza avanzamento resta l'intervallo, senza icona mancano i tipi immagine`() {
     val noProgress = status.copy(progress = null)
-    assertTrue(FluidComplications.dataFor(ComplicationType.RANGED_VALUE, noProgress, 0) is NoDataComplicationData)
+    assertTrue(FluidComplications.dataFor(ComplicationType.RANGED_VALUE, noProgress, 0) is RangedValueComplicationData)
     assertTrue(FluidComplications.dataFor(ComplicationType.SMALL_IMAGE, status, 0) is NoDataComplicationData)
     for (type in FluidComplications.SupportedTypes) {
       assertEquals(type, FluidComplications.preview(type).type)

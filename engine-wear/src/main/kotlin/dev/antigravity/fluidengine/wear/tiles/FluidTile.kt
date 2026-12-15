@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.wear.tiles
 
 import android.content.ComponentName
 import androidx.wear.protolayout.ActionBuilders
+import androidx.wear.protolayout.ColorBuilders.argb
 import androidx.wear.protolayout.DimensionBuilders.degrees
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
@@ -19,7 +20,6 @@ import androidx.wear.protolayout.material3.ButtonColors
 import androidx.wear.protolayout.modifiers.LayoutModifier
 import androidx.wear.protolayout.modifiers.background
 import androidx.wear.protolayout.modifiers.border
-import androidx.wear.protolayout.modifiers.clickable
 import androidx.wear.protolayout.modifiers.clip
 import androidx.wear.protolayout.modifiers.contentDescription
 import androidx.wear.protolayout.modifiers.loadAction
@@ -46,7 +46,7 @@ import dev.antigravity.fluidengine.wear.sync.FluidWearStatus
  * @property action il tasto sul bordo in basso, facoltativo.
  * @property onClick il tocco sul resto della Tile (apre l'app): di serie ricarica la Tile.
  * @property stale vero se il valore non è più attuale: il disco resta, il testo si spegne e la riga sotto dice
- * [StaleDetail], come la Smart Stack che non mente su un dato vecchio.
+ * [StaleDetail]. L’anello sparisce anche per una copia con `stale = true`.
  * @property contentDescription la frase per TalkBack; di serie titolo, valore e riga sotto.
  */
 data class FluidTileContent(
@@ -65,7 +65,7 @@ data class FluidTileContent(
 
   /** La frase per TalkBack. */
   val spoken: String
-    get() = contentDescription ?: listOfNotNull(title, value, if (stale) StaleDetail else detail).joinToString(". ")
+    get() = contentDescription ?: if (stale) "$title. $StaleDetail" else listOfNotNull(title, value, detail).joinToString(". ")
 
   companion object {
     /** Oltre questi caratteri il valore scende dal carattere numerale a quello del titolo, per stare nel disco. */
@@ -78,30 +78,55 @@ data class FluidTileContent(
      * La Tile di uno stato pubblicato dal telefono ([FluidWearStatus]): titolo, valore, riga sotto, anello. A [nowMillis]
      * oltre [FluidWearStatus.staleAfterMillis] la Tile si spegne.
      */
-    fun of(status: FluidWearStatus, nowMillis: Long, action: FluidTileAction? = null, onClick: ActionBuilders.Action? = null) =
-      FluidTileContent(
+    fun of(status: FluidWearStatus, nowMillis: Long, action: FluidTileAction? = null, onClick: ActionBuilders.Action? = null): FluidTileContent {
+      val stale = status.isStale(nowMillis)
+      return FluidTileContent(
         title = status.title,
         value = status.value,
         detail = status.detail,
-        progress = status.progress,
+        progress = if (stale) null else status.progress,
         action = action,
         onClick = onClick,
-        stale = status.isStale(nowMillis),
+        stale = stale,
       )
+    }
   }
 }
 
 /**
  * Il tasto sul bordo in basso: [label] corta («Apri», «Chiedi», «Pausa»). [launch] è l'attività che apre (dell'app
  * dell'orologio); `null` ricarica la Tile con l'id [id] (lo legge `requestParams.currentState.lastClickableId`).
+ *
+ * [deepLink] indica la pagina dentro [launch]. ProtoLayout avvia un’attività esplicita, senza Intent.data:
+ * l’attività legge la destinazione con `intent.getStringExtra(FluidTileAction.DeepLinkExtra)`.
  */
 data class FluidTileAction(
   val label: String,
   val launch: ComponentName? = null,
   val id: String = "fluid-tile-action",
+  val deepLink: String? = null,
 ) {
+  init {
+    require(deepLink == null || (launch != null && deepLink.isNotBlank())) { "deepLink richiede un link e un’attività" }
+  }
+
+  @Deprecated("Firma precedente al link", level = DeprecationLevel.HIDDEN)
+  constructor(label: String, launch: ComponentName? = null, id: String = "fluid-tile-action") : this(label, launch, id, null)
+
+  @Deprecated("Firma precedente al link", level = DeprecationLevel.HIDDEN)
+  fun copy(label: String = this.label, launch: ComponentName? = this.launch, id: String = this.id): FluidTileAction =
+    FluidTileAction(label, launch, id, deepLink)
+
   /** L'azione di ProtoLayout. */
-  fun toAction(): ActionBuilders.Action = launch?.let { fluidTileLaunch(it) } ?: loadAction()
+  fun toAction(): ActionBuilders.Action = when {
+    launch == null -> loadAction()
+    deepLink == null -> fluidTileLaunch(launch)
+    else -> ActionBuilders.launchAction(launch, mapOf(DeepLinkExtra to ActionBuilders.stringExtra(deepLink)))
+  }
+
+  companion object {
+    const val DeepLinkExtra: String = "dev.antigravity.fluidengine.wear.DEEP_LINK"
+  }
 }
 
 /** L'azione che apre l'attività [activity] dalla Tile. */
@@ -156,7 +181,7 @@ fun MaterialScope.fluidTile(content: FluidTileContent, colors: FluidTileColors =
       .setOnClick(content.onClick ?: loadAction())
       .build(),
   )
-  val ring = content.progress?.let { fluidTileEdgeRing(it, colors) }
+  val ring = if (content.stale) null else content.progress?.let { fluidTileEdgeRing(it, colors) }
   return box(
     *listOfNotNull(ring, layout).toTypedArray(),
     width = expand(),
@@ -218,7 +243,7 @@ fun fluidTileEdgeRing(progress: Float, colors: FluidTileColors = fluidTileColors
       LayoutElementBuilders.ArcLine.Builder()
         .setLength(degrees(sweep))
         .setThickness(dp(FluidTileDimens.RingStroke))
-        .setColor(colors.ring.prop)
+        .setColor(argb(colors.ring.staticArgb))
         .setStrokeCap(if (sweep in 1f..359f) LayoutElementBuilders.STROKE_CAP_ROUND else LayoutElementBuilders.STROKE_CAP_BUTT)
         .build(),
     )
@@ -230,7 +255,7 @@ fun fluidTileEdgeRing(progress: Float, colors: FluidTileColors = fluidTileColors
       LayoutElementBuilders.ArcLine.Builder()
         .setLength(degrees(360f))
         .setThickness(dp(FluidTileDimens.RingStroke))
-        .setColor(colors.ringTrack.prop)
+        .setColor(argb(colors.ringTrack.staticArgb))
         .build(),
     )
     .build()

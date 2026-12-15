@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,22 +22,33 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.minimumInteractiveComponentSize
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
-import dev.antigravity.fluidengine.ui.fluid.FluidRadius
-import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
+import dev.antigravity.fluidengine.ui.fluid.FluidDisclosureLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowDown
+import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowUp
 import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.wear.glass.FluidWearGlass
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
 
@@ -50,6 +63,9 @@ import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
  * @param selected the row that is the current one — the song playing in a queue, the device the
  *   sound comes out of: its title takes the accent and, with no [trailing] of its own, a check.
  *   Since 2.11.0.
+ * @param subtitleMaxLines massimo di righe del sottotitolo, una di serie.
+ * @param detail se presente, il tocco apre e richiude questo testo senza tagli. [onClick], se fornito,
+ *   riceve anche quel tocco. TalkBack ha le azioni Espandi e Comprimi e legge lo stato della riga.
  */
 @Composable
 fun FluidWearListRow(
@@ -61,11 +77,31 @@ fun FluidWearListRow(
   leading: (@Composable () -> Unit)? = null,
   trailing: (@Composable RowScope.() -> Unit)? = null,
   selected: Boolean = false,
+  subtitleMaxLines: Int = 1,
+  detail: String? = null,
 ) {
+  require(subtitleMaxLines > 0)
+  val expanded = if (detail.isNullOrBlank()) null else rememberSaveable(title, detail) { mutableStateOf(false) }
+  val open = expanded?.value == true
+  val labels = if (expanded != null) FluidDisclosureLabels.of(fluidLanguage()) else null
+  val click: (() -> Unit)? = if (expanded == null) onClick else {
+    {
+      expanded.value = !expanded.value
+      onClick?.invoke()
+    }
+  }
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .then(if (onClick != null || onLongClick != null) Modifier.fluidPressable(onClick, onLongClick) else Modifier)
+      .semantics(mergeDescendants = true) {
+        this.selected = selected
+        if (labels != null && expanded != null) {
+          stateDescription = if (open) labels.expanded else labels.collapsed
+          if (open) collapse(labels.collapse) { expanded.value = false; true }
+          else expand(labels.expand) { expanded.value = true; true }
+        }
+      }
+      .then(if (click != null || onLongClick != null) Modifier.fluidPressable(click, onLongClick) else Modifier)
       .padding(vertical = RowVerticalPadding),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(RowGap),
@@ -91,9 +127,12 @@ fun FluidWearListRow(
           text = subtitle,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
+          maxLines = subtitleMaxLines,
           overflow = TextOverflow.Ellipsis,
         )
+      }
+      if (open && detail != null) {
+        Text(text = detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
       }
     }
     when {
@@ -104,9 +143,28 @@ fun FluidWearListRow(
         tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(FluidWearDimens.IconSmall),
       )
+      expanded != null -> Icon(
+        imageVector = if (open) FluidIcons.KeyboardArrowUp else FluidIcons.KeyboardArrowDown,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(FluidWearDimens.IconSmall),
+      )
     }
   }
 }
+
+@Deprecated("Firma precedente al dettaglio espandibile", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWearListRow(
+  title: String,
+  modifier: Modifier = Modifier,
+  subtitle: String? = null,
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  leading: (@Composable () -> Unit)? = null,
+  trailing: (@Composable RowScope.() -> Unit)? = null,
+  selected: Boolean = false,
+) = FluidWearListRow(title, modifier, subtitle, onClick, onLongClick, leading, trailing, selected, 1, null)
 
 /** A plain check mark, drawn here so the engine needs no icon set. */
 private val SelectedCheck: ImageVector by lazy {
@@ -155,6 +213,9 @@ fun FluidWearPill(
   val press = rememberFluidPressState(FluidPressFeedback.Expand)
   Row(
     modifier = modifier
+      // Il gesto abbraccia anche i 2 dp trasparenti sopra e sotto il vetro.
+      .fluidPressable(onClick = onClick, pressState = press, grip = grip)
+      .minimumInteractiveComponentSize()
       .height(FluidWearDimens.PillHeight)
       .glassControlSurface(
         backdrop = backdrop,
@@ -163,7 +224,6 @@ fun FluidWearPill(
         optics = FluidWearGlass.WideOptics,
         pressState = press,
       )
-      .fluidPressable(onClick = onClick, pressState = press, grip = grip)
       .padding(horizontal = PillPadding),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(RowGap, Alignment.CenterHorizontally),

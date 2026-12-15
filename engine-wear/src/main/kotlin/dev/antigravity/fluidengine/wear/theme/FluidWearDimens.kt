@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.wear.theme
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -13,6 +14,18 @@ import androidx.compose.ui.unit.dp
  * size by hand.
  */
 object FluidWearDimens {
+  /** Margini laterali, in frazione del diametro, come ScreenScaffold di Wear M3. */
+  const val RoundHorizontalFraction: Float = 0.052f
+
+  /** Margini in cima e in fondo a uno schermo tondo. */
+  const val RoundVerticalFraction: Float = 0.10f
+
+  /** Per le schermate personalizzate. [diameter] è la larghezza utile, in dp. */
+  fun roundPadding(diameter: Dp): PaddingValues = PaddingValues(
+    horizontal = diameter * RoundHorizontalFraction,
+    vertical = diameter * RoundVerticalFraction,
+  )
+
   /** The main action on a screen: play/pause. */
   val DiscLarge: Dp = 64.dp
 

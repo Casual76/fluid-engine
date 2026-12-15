@@ -63,3 +63,28 @@ val LocalFluidWearStrings: ProvidableCompositionLocal<FluidWearStrings> = compos
   LocalConfiguration.currentValue
   FluidWearStrings.fromResources(LocalContext.currentValue.resources)
 }
+
+/** Azione e stato di aggiornamento della lista per TalkBack. */
+@Immutable
+data class FluidWearRefreshStrings(
+  val refresh: String = "Aggiorna",
+  val refreshing: String = "Aggiornamento in corso",
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidWearRefreshStrings() }, { english() })
+
+    fun of(language: FluidLanguage): FluidWearRefreshStrings = ByLanguage.of(language)
+    fun english() = FluidWearRefreshStrings("Refresh", "Refreshing")
+
+    fun fromResources(resources: Resources) = FluidWearRefreshStrings(
+      resources.getString(R.string.fluid_wear_refresh),
+      resources.getString(R.string.fluid_wear_refreshing),
+    )
+  }
+}
+
+/** Di serie le risorse dell'app. Si può fornire `FluidWearRefreshStrings.of(lingua)` per il sottoalbero. */
+val LocalFluidWearRefreshStrings: ProvidableCompositionLocal<FluidWearRefreshStrings> = compositionLocalWithComputedDefaultOf {
+  LocalConfiguration.currentValue
+  FluidWearRefreshStrings.fromResources(LocalContext.currentValue.resources)
+}

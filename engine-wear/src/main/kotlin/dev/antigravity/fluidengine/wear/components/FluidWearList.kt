@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.Icon
@@ -30,6 +31,18 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.TransformationSpec
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+
+/**
+ * Posizione salvabile della lista. [initialItem] conta da zero, titolo incluso se presente.
+ * Di serie (-1) Wear allinea l'inizio della lista. [initialOffset] è in pixel.
+ * Per saltare a una lezione dopo il caricamento usare `state.scrollToItem(indice)`, senza animazione.
+ */
+@Composable
+fun rememberFluidWearListState(initialItem: Int = -1, initialOffset: Int = 0): TransformingLazyColumnState {
+  require(initialItem >= -1)
+  return rememberTransformingLazyColumnState(initialItem, initialOffset)
+}
 
 /**
  * Una schermata a elenco per l'orologio: una testata, le righe, la ghiera che le scorre, l'indicatore
@@ -45,6 +58,10 @@ import androidx.wear.compose.material3.lazy.transformedHeight
  * che un elenco e una copertina si leggano l'uno attraverso l'altro per tutta la transizione. E' la
  * stessa regola delle pagine del telefono.
  *
+ * Con [onRefresh] si tira dalla cima col dito o con la ghiera. Il rilascio dopo la soglia fa vibrare
+ * e chiede i dati una volta. L'app tiene [refreshing] vero fino alla risposta. TalkBack offre la stessa
+ * azione senza gesto. Senza [onRefresh] non si intercetta alcun movimento.
+ *
  * Nasce da `WatchList` di Fluidify, dove stava con i quattro stati degli elenchi che si riempiono da un
  * telefono lontano (vedi [noticeItem], [loadingItem], [failedItem], [staleItem] e [statusItems]).
  */
@@ -52,12 +69,19 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 fun FluidWearList(
   title: String?,
   modifier: Modifier = Modifier,
+  state: TransformingLazyColumnState = rememberFluidWearListState(),
+  onRefresh: (() -> Unit)? = null,
+  refreshing: Boolean = false,
   content: FluidWearListScope.() -> Unit,
 ) {
-  val state = rememberTransformingLazyColumnState()
   val spec = rememberTransformationSpec()
+  val refresh = if (onRefresh == null) null else rememberWearRefresh(state, onRefresh, refreshing)
   ScreenScaffold(scrollState = state, modifier = modifier.background(MaterialTheme.colorScheme.background)) { padding ->
-    TransformingLazyColumn(state = state, contentPadding = padding) {
+    TransformingLazyColumn(
+      state = state,
+      contentPadding = padding,
+      modifier = refresh?.modifier ?: Modifier,
+    ) {
       val scope = FluidWearListScope(this, spec)
       if (title != null) {
         scope.item {
@@ -66,8 +90,28 @@ fun FluidWearList(
       }
       scope.content()
     }
+    refresh?.Indicator()
   }
 }
+
+/** Anche la forma posizionale `FluidWearList(titolo, modifier, righe)` resta valida. */
+@Composable
+fun FluidWearList(
+  title: String?,
+  modifier: Modifier = Modifier,
+  rows: FluidWearListScope.() -> Unit,
+  state: TransformingLazyColumnState = rememberFluidWearListState(),
+  onRefresh: (() -> Unit)? = null,
+  refreshing: Boolean = false,
+) = FluidWearList(title, modifier, state, onRefresh, refreshing, rows)
+
+@Deprecated("Firma precedente allo stato della lista", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWearList(
+  title: String?,
+  modifier: Modifier = Modifier,
+  content: FluidWearListScope.() -> Unit,
+) = FluidWearList(title, modifier, rememberFluidWearListState(), null, false, content)
 
 /**
  * Lo scope della colonna con ogni elemento dentro la trasformazione dello schermo tondo: la parte
@@ -99,6 +143,10 @@ private fun TransformingLazyColumnItemScope.Transformed(
   spec: TransformationSpec,
   content: @Composable TransformingLazyColumnItemScope.() -> Unit,
 ) {
+  if (LocalFluidMotionPolicy.current.reducedMotion) {
+    content()
+    return
+  }
   Box(
     Modifier
       .transformedHeight(this, spec)

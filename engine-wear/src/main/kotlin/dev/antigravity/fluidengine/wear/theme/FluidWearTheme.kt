@@ -1,13 +1,18 @@
 package dev.antigravity.fluidengine.wear.theme
 
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.material3.ColorScheme as PhoneColorScheme
+import androidx.compose.material3.LocalContentColor as PhoneContentColor
+import androidx.compose.material3.MaterialTheme as PhoneMaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.wear.compose.material3.ColorScheme as WearColorScheme
+import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Shapes as WearShapes
 import androidx.wear.compose.material3.Typography as WearTypography
@@ -23,8 +28,8 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModel
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
 import dev.antigravity.fluidengine.ui.theme.FluidDefaultBrand
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
-import androidx.compose.material3.ColorScheme as PhoneColorScheme
-import androidx.compose.material3.MaterialTheme as PhoneMaterialTheme
+import dev.antigravity.fluidengine.ui.theme.FluidTone
+import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 
 /**
  * The settings a watch starts from.
@@ -79,6 +84,18 @@ fun FluidWearTheme(
     CompositionLocalProvider(LocalFluidGlassModel provides FluidGlassModel.Classic) {
       WearMaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
     }
+  }
+}
+
+/** La tessera da 40 dp di una riga, con forma, velo e colore del tono del telefono anche per le icone Wear. */
+@Composable
+fun FluidWearToneTile(
+  tone: FluidTone,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit,
+) {
+  FluidToneTile(tone, modifier, size = FluidWearDimens.RowArtwork) {
+    CompositionLocalProvider(LocalContentColor provides PhoneContentColor.current, content = content)
   }
 }
 

@@ -32,7 +32,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-wear/wear/components/FluidEdgeProgressRing.kt`
 
 - `@Composable fun FluidEdgeProgressRing(positionMs: () -> Long, durationMs: Long, running: Boolean, modifier: Modifier = Modifier, ambient: Boolean = false, color: Color = MaterialTheme.colorScheme.primary, trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha…, stroke: Dp = FluidWearDimens.RingStroke, inset: Dp = FluidWearDimens.RingInset, clearTop: Dp = 0.dp, glow: Dp = 0.dp, head: Boolean = false)` — How far a song has gone, drawn around the edge of a round screen.
-- `@Composable fun FluidEdgeGlowRing(positionMs: () -> Long, durationMs: Long, running: Boolean, modifier: Modifier = Modifier, ambient: Boolean = false, color: Color = MaterialTheme.colorScheme.primary, clearTop: Dp = 0.dp)` — [FluidEdgeProgressRing] as a cover screen wants it: on the very edge of the glass, thin, with a halo that grows inwards as the song fills and a lit head, leaving room for a clock at twelve.
+- `@Composable fun FluidEdgeGlowRing(positionMs: () -> Long, durationMs: Long, running: Boolean, modifier: Modifier = Modifier, ambient: Boolean = false, color: Color = MaterialTheme.colorScheme.primary, clearTop: Dp = 0.dp, listState: TransformingLazyColumnState? = null)` — [FluidEdgeProgressRing] as a cover screen wants it: on the very edge of the glass, thin, with a halo that grows inwards as the song fills and a lit head, leaving room for a clock at twelve.
+- `@Composable fun FluidEdgeGlowRing(positionMs: () -> Long, durationMs: Long, running: Boolean, modifier: Modifier = Modifier, ambient: Boolean = false, color: Color = MaterialTheme.colorScheme.primary, clearTop: Dp = 0.dp)` — **DEPRECATO: Firma precedente al coordinamento con la lista**
 
 ## `engine-wear/wear/components/FluidRotary.kt`
 
@@ -47,7 +48,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-wear/wear/components/FluidWearList.kt`
 
-- `@Composable fun FluidWearList(title: String?, modifier: Modifier = Modifier, content: FluidWearListScope.() -> Unit)` — Una schermata a elenco per l'orologio: una testata, le righe, la ghiera che le scorre, l'indicatore sul bordo destro e l'ora che si nasconde mentre si scorre — il modo di fare di Wear (la libreria di Spotify) in una chiamata sola.
+- `@Composable fun rememberFluidWearListState(initialItem: Int = -1, initialOffset: Int = 0): TransformingLazyColumnState` — Posizione salvabile della lista. [initialItem] conta da zero, titolo incluso se presente. Di serie (-1) Wear allinea l'inizio della lista. [initialOffset] è in pixel. Per saltare a una lezione dopo il caricamento usare `state.scrollToItem(indice)`, senza animazione.
+- `@Composable fun FluidWearList(title: String?, modifier: Modifier = Modifier, state: TransformingLazyColumnState = rememberFluidWearListState(), onRefresh: (() -> Unit)? = null, refreshing: Boolean = false, content: FluidWearListScope.() -> Unit)` — Una schermata a elenco per l'orologio: una testata, le righe, la ghiera che le scorre, l'indicatore sul bordo destro e l'ora che si nasconde mentre si scorre — il modo di fare di Wear (la libreria di Spotify) in una chiamata sola.
+- `@Composable fun FluidWearList(title: String?, modifier: Modifier = Modifier, rows: FluidWearListScope.() -> Unit, state: TransformingLazyColumnState = rememberFluidWearListState(), onRefresh: (() -> Unit)? = null, refreshing: Boolean = false)` — Anche la forma posizionale `FluidWearList(titolo, modifier, righe)` resta valida.
+- `@Composable fun FluidWearList(title: String?, modifier: Modifier = Modifier, content: FluidWearListScope.() -> Unit)` — **DEPRECATO: Firma precedente allo stato della lista**
 - `class FluidWearListScope internal constructor(private val inner: TransformingLazyColumnScope, private val spec: TransformationSpec)` — Lo scope della colonna con ogni elemento dentro la trasformazione dello schermo tondo: la parte del contenitore (larghezza e posizione) fuori, quella del contenuto (scala e dissolvenza) dentro, come annidano i pulsanti di Wear.
   - `fun item(key: Any? = null, content: @Composable TransformingLazyColumnItemScope.() -> Unit)`
   - `fun <T> items(items: List<T>, key: ((item: T) -> Any)? = null, itemContent: @Composable TransformingLazyColumnItemScope.(item: T) -> Unit)`
@@ -71,7 +75,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-wear/wear/components/FluidWearRows.kt`
 
-- `@Composable fun FluidWearListRow(title: String, modifier: Modifier = Modifier, subtitle: String? = null, onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, selected: Boolean = false)` — A row of a watch list: a cover or an icon, a title, maybe a line under it.
+- `@Composable fun FluidWearListRow(title: String, modifier: Modifier = Modifier, subtitle: String? = null, onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, selected: Boolean = false, subtitleMaxLines: Int = 1, detail: String? = null)` — A row of a watch list: a cover or an icon, a title, maybe a line under it.
+- `@Composable fun FluidWearListRow(title: String, modifier: Modifier = Modifier, subtitle: String? = null, onClick: (() -> Unit)? = null, onLongClick: (() -> Unit)? = null, leading: (@Composable () -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, selected: Boolean = false)` — **DEPRECATO: Firma precedente al dettaglio espandibile**
 - `@Composable fun FluidWearPill(onClick: () -> Unit, modifier: Modifier = Modifier, backdrop: GlassBackdropState = rememberEmptyGlassBackdrop(), label: String? = null, grip: FluidPressGrip = FluidPressGrip.HoldsFinger, icon: @Composable () -> Unit)` — A pill of glass with an icon and an optional label: the Search and Library buttons at the top of a watch home.
 
 ## `engine-wear/wear/components/FluidWearStrings.kt`
@@ -82,6 +87,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun english(): FluidWearStrings` — Le stesse parole in inglese.
     - `fun fromResources(resources: Resources): FluidWearStrings` — Le parole delle risorse in uso (`fluid_wear_confirm`, `fluid_wear_cancel`, `fluid_wear_done`).
 - `val LocalFluidWearStrings: ProvidableCompositionLocal<FluidWearStrings>` — Le parole dei dialoghi dell'orologio per il sottoalbero. Di serie quelle delle risorse del contesto, che seguono la lingua del telefono o dell'app; per fissarle: `CompositionLocalProvider(LocalFluidWearStrings provides FluidWearStrings.of(lingua))`.
+- `data class FluidWearRefreshStrings(val refresh: String = "Aggiorna", val refreshing: String = "Aggiornamento in corso")` — Azione e stato di aggiornamento della lista per TalkBack.
+  - `companion object`
+    - `fun of(language: FluidLanguage): FluidWearRefreshStrings`
+    - `fun english()`
+    - `fun fromResources(resources: Resources)`
+- `val LocalFluidWearRefreshStrings: ProvidableCompositionLocal<FluidWearRefreshStrings>` — Di serie le risorse dell'app. Si può fornire `FluidWearRefreshStrings.of(lingua)` per il sottoalbero.
 
 ## `engine-wear/wear/components/FluidWearToast.kt`
 
@@ -133,6 +144,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-wear/wear/theme/FluidWearDimens.kt`
 
 - `object FluidWearDimens` — The measures of a round watch screen.
+  - `const val RoundHorizontalFraction: Float` — Margini laterali, in frazione del diametro, come ScreenScaffold di Wear M3.
+  - `const val RoundVerticalFraction: Float` — Margini in cima e in fondo a uno schermo tondo.
+  - `fun roundPadding(diameter: Dp): PaddingValues` — Per le schermate personalizzate. [diameter] è la larghezza utile, in dp.
   - `val DiscLarge: Dp` — The main action on a screen: play/pause.
   - `val DiscMedium: Dp` — A secondary action beside it: previous, next.
   - `val DiscSmall: Dp` — A small action on the bottom arc. Still a full touch target.
@@ -161,6 +175,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `object FluidWearDefaults` — The settings a watch starts from.
   - `val settings: EngineSettings`
 - `@Composable fun FluidWearTheme(brand: AccentPreset = FluidDefaultBrand, settings: EngineSettings = FluidWearDefaults.settings, content: @Composable () -> Unit)` — The Fluid design system on a watch.
+- `@Composable fun FluidWearToneTile(tone: FluidTone, modifier: Modifier = Modifier, content: @Composable () -> Unit)` — La tessera da 40 dp di una riga, con forma, velo e colore del tono del telefono anche per le icone Wear.
 - `fun fluidWearColorScheme(phone: PhoneColorScheme): WearColorScheme` — The Wear colour roles, read off the phone's.
 - `fun fluidWearTypography(): WearTypography` — Wear's type scale, set in Inter.
 - `fun fluidWearShapes(): WearShapes` — Wear's shape slots, in continuous corners.
@@ -169,10 +184,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `object FluidComplications` — Le complicazioni Fluid: i dati di uno stato ([FluidWearStatus]) nella forma che chiede il quadrante.
   - `const val ShortTextMaxChars: Int` — Il limite del testo breve sui quadranti (documentazione di `ShortTextComplicationData`: «up to 7 characters»).
-  - `val SupportedTypes: List<ComplicationType>` — I tipi che le complicazioni Fluid sanno dare.
-  - `fun dataFor(type: ComplicationType, status: FluidWearStatus, nowMillis: Long, colors: FluidTileColors = fluidTileColors(), tapAction: PendingIntent? = null): ComplicationData` — I dati di [status] per il tipo [type] a [nowMillis], con il tocco [tapAction]. `NoData` per un tipo che non c'è in [SupportedTypes], o se il tipo è l'intervallo e lo stato non ha un avanzamento.
+  - `val SupportedTypes: List<ComplicationType>` — I tipi disponibili anche senza icona.
+  - `val SupportedTypesWithIcon: List<ComplicationType>` — Con un’icona scelta sul polso si possono dichiarare anche i due tipi di sola immagine.
+  - `fun dataFor(type: ComplicationType, status: FluidWearStatus, nowMillis: Long, colors: FluidTileColors = fluidTileColors(), tapAction: PendingIntent? = null): ComplicationData` — **DEPRECATO: Firma precedente all’icona**
+  - `fun dataFor(type: ComplicationType, status: FluidWearStatus, nowMillis: Long, colors: FluidTileColors = fluidTileColors(), tapAction: PendingIntent? = null, icon: Icon? = null): ComplicationData` — Dati per il tipo richiesto dal quadrante, con il tocco [tapAction]. Per un intervallo senza avanzamento lo zero tiene vuota la pista ma conserva tipo, testo e tocco. Senza [icon] i tipi di sola immagine restituiscono `NoData`, come gli altri tipi non supportati.
   - `fun accentRamp(colors: FluidTileColors = fluidTileColors()): ColorRamp` — La rampa dell'accento per un intervallo: dall'accento spento all'accento pieno, sfumata.
-  - `fun preview(type: ComplicationType, colors: FluidTileColors = fluidTileColors()): ComplicationData` — L'anteprima di un tipo, per il selettore delle complicazioni del quadrante.
+  - `fun preview(type: ComplicationType, colors: FluidTileColors = fluidTileColors()): ComplicationData` — **DEPRECATO: Firma precedente all’icona**
+  - `fun preview(type: ComplicationType, colors: FluidTileColors = fluidTileColors(), icon: Icon? = null): ComplicationData` — L'anteprima di un tipo, per il selettore delle complicazioni del quadrante.
 - `abstract class FluidStatusComplicationService(private val key: String, private val brand: AccentPreset = FluidDefaultBrand) : SuspendingComplicationDataSourceService()` — Il servizio di una complicazione che mostra lo stato [key] pubblicato dal telefono (`engine-wear-sync`): legge l'archivio locale del ponte, quindi risponde subito e anche ad app chiusa. Si dichiara nel manifest come ogni sorgente di complicazioni (`android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST`, i tipi in `SUPPORTED_TYPES`: `SHORT_TEXT,LONG_TEXT,RANGED_VALUE`, `UPDATE_PERIOD_SECONDS` a 0:…
 
 ## `engine-wear/wear/tiles/FluidTile.kt`
@@ -182,9 +200,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `const val ValueMaxChars: Int` — Oltre questi caratteri il valore scende dal carattere numerale a quello del titolo, per stare nel disco.
     - `const val StaleDetail: String` — La riga di uno stato vecchio.
-    - `fun of(status: FluidWearStatus, nowMillis: Long, action: FluidTileAction? = null, onClick: ActionBuilders.Action? = null)` — La Tile di uno stato pubblicato dal telefono ([FluidWearStatus]): titolo, valore, riga sotto, anello. A [nowMillis] oltre [FluidWearStatus.staleAfterMillis] la Tile si spegne.
-- `data class FluidTileAction(val label: String, val launch: ComponentName? = null, val id: String = "fluid-tile-action")` — Il tasto sul bordo in basso: [label] corta («Apri», «Chiedi», «Pausa»). [launch] è l'attività che apre (dell'app dell'orologio); `null` ricarica la Tile con l'id [id] (lo legge `requestParams.currentState.lastClickableId`).
+    - `fun of(status: FluidWearStatus, nowMillis: Long, action: FluidTileAction? = null, onClick: ActionBuilders.Action? = null): FluidTileContent` — La Tile di uno stato pubblicato dal telefono ([FluidWearStatus]): titolo, valore, riga sotto, anello. A [nowMillis] oltre [FluidWearStatus.staleAfterMillis] la Tile si spegne.
+- `data class FluidTileAction(val label: String, val launch: ComponentName? = null, val id: String = "fluid-tile-action", val deepLink: String? = null)` — Il tasto sul bordo in basso: [label] corta («Apri», «Chiedi», «Pausa»). [launch] è l'attività che apre (dell'app dell'orologio); `null` ricarica la Tile con l'id [id] (lo legge `requestParams.currentState.lastClickableId`).
+  - `fun copy(label: String = this.label, launch: ComponentName? = this.launch, id: String = this.id): FluidTileAction` — **DEPRECATO: Firma precedente al link**
   - `fun toAction(): ActionBuilders.Action` — L'azione di ProtoLayout.
+  - `companion object`
+    - `const val DeepLinkExtra: String`
 - `fun fluidTileLaunch(activity: ComponentName): ActionBuilders.Action` — L'azione che apre l'attività [activity] dalla Tile.
 - `object FluidTileDimens` — Le misure della Tile Fluid, in dp e in frazioni dello schermo.
   - `const val DiscFraction: Float` — Il diametro del disco, in frazione della larghezza dello schermo: 0,42 senza riga sotto, 0,36 con. A occhio, 26/11/2026 (sta nello slot principale di `primaryLayout` a 192 dp col tasto sul bordo).

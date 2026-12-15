@@ -51,6 +51,8 @@ dependencies {
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  // Il DataHolder Android di Play services non supera la verifica del bytecode della JVM desktop.
+  testImplementation 'io.mockk:mockk:1.13.12'
   // Solo nei test: le richieste e le DataMap dell'adattatore si costruiscono davvero.
   testImplementation "com.google.android.gms:play-services-wearable:${engine.playServicesWearable}"
 }

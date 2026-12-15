@@ -3,4 +3,6 @@
     <string name="fluid_wear_confirm">Conferma</string>
     <string name="fluid_wear_cancel">Annulla</string>
     <string name="fluid_wear_done">Fatto</string>
+    <string name="fluid_wear_refresh">Aggiorna</string>
+    <string name="fluid_wear_refreshing">Aggiornamento in corso</string>
 </resources>

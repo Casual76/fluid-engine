@@ -8,4 +8,6 @@
     <string name="fluid_wear_confirm">Confirm</string>
     <string name="fluid_wear_cancel">Cancel</string>
     <string name="fluid_wear_done">Done</string>
+    <string name="fluid_wear_refresh">Refresh</string>
+    <string name="fluid_wear_refreshing">Refreshing</string>
 </resources>

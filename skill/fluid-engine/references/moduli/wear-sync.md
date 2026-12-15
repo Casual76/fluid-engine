@@ -64,6 +64,29 @@ Catalogo delle firme: [`../api/wear-sync.md`](../api/wear-sync.md) (generato). L
   `statuses` **una mappa o una lista immutabile nuova, intera** (la regola degli stati scritti in sottofondo,
   `regole.md`); in Compose si leggono con `collectAsState`.
 
+## Previsioni e altri stati ricchi (R39 · FW-19)
+
+Il telefono può aggiungere a `FluidWearStatus` un `payload: String? = null`. È testo UTF-8, fino a
+`FluidWearStatus.MaxPayloadBytes` (65.536 byte). Nel testo l'app sceglie la propria versione.
+Per esempio, una schermata meteo può leggere le previsioni dal medesimo stato di cui la Tile mostra
+la temperatura. Titolo, valore e orario non rischiano di arrivare separati dalle previsioni.
+
+```kotlin
+val meteo = FluidWearStatus(
+  key = "meteo", title = "Oggi", value = "9°", updatedAtMillis = ora,
+  staleAfterMillis = scadenza,
+  payload = """{"v":1,"ore":[8,9,10],"allerte":[]}""",
+)
+telefono.publish(meteo)
+val testo = orologio.sync.statuses.get("meteo")?.payload
+```
+
+La versione di FWS resta **1**. Il campo 9 dello stato è assente per `null`, presente anche per il testo
+vuoto. Un lettore vecchio scarta il campo 9 e legge il riepilogo. Il nuovo legge anche uno stato vecchio
+senza campo 9. Gli stati con documento seguono le stesse regole di data, salvataggio e ritiro.
+Il limite riguarda i byte del documento, non il numero di caratteri. Lo stato intero deve stare nel
+limite del Data Layer insieme al resto del messaggio.
+
 ## Il Data Layer (l'app porta Play services)
 
 `play-services-wearable` è **gratuito ma non open source** (Android Software Development Kit License): l'engine lo
@@ -115,6 +138,28 @@ sync.outbox.enqueue("preferito", """{"brano":"42"}""")
 FluidWearDataLayer(Wearable.getDataClient(context), sync).flush()
 ```
 
+### Uscita dall'account e nuovo abbinamento (R39 · CV-06)
+
+```kotlin
+// Sul telefono, quando si esce dall'account, per ciascuna chiave pubblicata:
+telefono.withdraw("meteo")
+// Sul polso, all'avvio o quando si ripristina il collegamento:
+val cambi = orologio.pullStatuses()
+if (cambi > 0) aggiornaTileEQuadrante()
+```
+
+Una lettura riuscita e completa toglie le chiavi assenti, anche quando il risultato è vuoto.
+Il numero restituito include aggiunte, aggiornamenti e rimozioni. Dopo un nuovo abbinamento il confronto
+riguarda gli stati visibili sul Data Layer in quel momento. Una vecchia voce ancora pubblicata rimane
+presente finché il telefono non la ritira. L'assenza del telefono da sola non equivale a un logout.
+
+Se la richiesta fallisce, l'eccezione risale all'app. Se il buffer segnala errore, il conto è zero.
+Un elemento illeggibile, con indirizzo discordante o un conteggio incompleto lascia passare gli
+aggiornamenti validi ma impedisce le rimozioni. L'archivio applica l'intera lettura in una scrittura,
+proteggendo le chiavi aggiornate o ritirate mentre la richiesta era in corso. La coda degli eventi
+e le ricevute restano separate. Le notifiche di ritiro in diretta continuano ad arrivare a
+`onStatusRemoved`. Dopo un `pullStatuses` il ridisegno spetta all'app.
+
 ## Trappole
 
 - **`onEvent` di serie torna `false`**: un'app che non lo scrive risponde «Non registrato» a tutto, che è la verità.
@@ -130,6 +175,10 @@ FluidWearDataLayer(Wearable.getDataClient(context), sync).flush()
   dall'adattatore si rilascia se chi aspetta se n'è andato.
 
 ## Verifica
+
+- `R39CV06PullStatusesTest` prova letture complete, vuote, parziali, in errore e notifiche concorrenti
+  passando per `pullStatuses`, con un buffer simulato e DataMap vere.
+- `R39FW19PayloadTest` controlla formato, tetto in byte, riavvio su file, ritiro e firme precedenti.
 
 - `FluidWearFormatTest` (8): andata e ritorno, il numero della consegna, i campi sconosciuti saltati, le versioni future
   (con l'id), i byte rotti, l'esito sconosciuto mai «Registrato», i tetti.

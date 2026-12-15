@@ -1,15 +1,21 @@
 package dev.antigravity.fluidengine.wear.tiles
 
 import android.app.PendingIntent
+import android.graphics.drawable.Icon
 import androidx.wear.watchface.complications.data.ColorRamp
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationText
 import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.LongTextComplicationData
+import androidx.wear.watchface.complications.data.MonochromaticImage
+import androidx.wear.watchface.complications.data.MonochromaticImageComplicationData
 import androidx.wear.watchface.complications.data.NoDataComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
+import androidx.wear.watchface.complications.data.SmallImage
+import androidx.wear.watchface.complications.data.SmallImageComplicationData
+import androidx.wear.watchface.complications.data.SmallImageType
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
@@ -34,16 +40,32 @@ object FluidComplications {
   /** Il limite del testo breve sui quadranti (documentazione di `ShortTextComplicationData`: «up to 7 characters»). */
   const val ShortTextMaxChars: Int = 7
 
-  /** I tipi che le complicazioni Fluid sanno dare. */
+  /** I tipi disponibili anche senza icona. */
   val SupportedTypes: List<ComplicationType> = listOf(
     ComplicationType.SHORT_TEXT,
     ComplicationType.LONG_TEXT,
     ComplicationType.RANGED_VALUE,
   )
 
+  /** Con un’icona scelta sul polso si possono dichiarare anche i due tipi di sola immagine. */
+  val SupportedTypesWithIcon: List<ComplicationType> = SupportedTypes + listOf(
+    ComplicationType.MONOCHROMATIC_IMAGE,
+    ComplicationType.SMALL_IMAGE,
+  )
+
+  @Deprecated("Firma precedente all’icona", level = DeprecationLevel.HIDDEN)
+  fun dataFor(
+    type: ComplicationType,
+    status: FluidWearStatus,
+    nowMillis: Long,
+    colors: FluidTileColors = fluidTileColors(),
+    tapAction: PendingIntent? = null,
+  ): ComplicationData = dataFor(type, status, nowMillis, colors, tapAction, null)
+
   /**
-   * I dati di [status] per il tipo [type] a [nowMillis], con il tocco [tapAction]. `NoData` per un tipo che non c'è in
-   * [SupportedTypes], o se il tipo è l'intervallo e lo stato non ha un avanzamento.
+   * Dati per il tipo richiesto dal quadrante, con il tocco [tapAction]. Per un intervallo senza avanzamento
+   * lo zero tiene vuota la pista ma conserva tipo, testo e tocco. Senza [icon] i tipi di sola immagine
+   * restituiscono `NoData`, come gli altri tipi non supportati.
    */
   fun dataFor(
     type: ComplicationType,
@@ -51,15 +73,18 @@ object FluidComplications {
     nowMillis: Long,
     colors: FluidTileColors = fluidTileColors(),
     tapAction: PendingIntent? = null,
+    icon: Icon? = null,
   ): ComplicationData {
     val stale = status.isStale(nowMillis)
     val value = if (stale) StaleShort else status.value
     val spoken = text(
       listOfNotNull(status.title, value, if (stale) FluidTileContent.StaleDetail else status.detail).joinToString(". "),
     )
+    val mono = icon?.let { MonochromaticImage.Builder(it).build() }
     return when (type) {
       ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text(value.take(ShortTextMaxChars)), spoken)
         .setTitle(text(status.title))
+        .setMonochromaticImage(mono)
         .setTapAction(tapAction)
         .build()
       ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
@@ -71,20 +96,24 @@ object FluidComplications {
         .setTitle(text(status.title))
         .setTapAction(tapAction)
         .build()
-      ComplicationType.RANGED_VALUE -> {
-        val progress = status.progress ?: return NoDataComplicationData()
-        RangedValueComplicationData.Builder(
-          value = if (stale) 0f else progress,
-          min = 0f,
-          max = 1f,
-          contentDescription = spoken,
-        )
-          .setText(text(value.take(ShortTextMaxChars)))
-          .setTitle(text(status.title))
-          .setColorRamp(accentRamp(colors))
-          .setTapAction(tapAction)
-          .build()
-      }
+      ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(
+        value = if (stale) 0f else status.progress ?: 0f,
+        min = 0f,
+        max = 1f,
+        contentDescription = spoken,
+      )
+        .setText(text(value.take(ShortTextMaxChars)))
+        .setTitle(text(status.title))
+        .setMonochromaticImage(mono)
+        .setColorRamp(accentRamp(colors))
+        .setTapAction(tapAction)
+        .build()
+      ComplicationType.MONOCHROMATIC_IMAGE -> MonochromaticImageComplicationData.Builder(
+        mono ?: return NoDataComplicationData(), spoken,
+      ).setTapAction(tapAction).build()
+      ComplicationType.SMALL_IMAGE -> SmallImageComplicationData.Builder(
+        SmallImage.Builder(icon ?: return NoDataComplicationData(), SmallImageType.ICON).build(), spoken,
+      ).setTapAction(tapAction).build()
       else -> NoDataComplicationData()
     }
   }
@@ -93,9 +122,13 @@ object FluidComplications {
   fun accentRamp(colors: FluidTileColors = fluidTileColors()): ColorRamp =
     ColorRamp(intArrayOf(colors.argb.accentDim, colors.argb.accent), interpolated = true)
 
-  /** L'anteprima di un tipo, per il selettore delle complicazioni del quadrante. */
+  @Deprecated("Firma precedente all’icona", level = DeprecationLevel.HIDDEN)
   fun preview(type: ComplicationType, colors: FluidTileColors = fluidTileColors()): ComplicationData =
-    dataFor(type, PreviewStatus, nowMillis = 0, colors = colors)
+    preview(type, colors, null)
+
+  /** L'anteprima di un tipo, per il selettore delle complicazioni del quadrante. */
+  fun preview(type: ComplicationType, colors: FluidTileColors = fluidTileColors(), icon: Icon? = null): ComplicationData =
+    dataFor(type, PreviewStatus, nowMillis = 0, colors = colors, icon = icon)
 
   private fun text(value: String): ComplicationText = PlainComplicationText.Builder(value).build()
 
@@ -127,12 +160,18 @@ abstract class FluidStatusComplicationService(
   /** Il tocco: di serie nessuno (il quadrante apre il selettore). Un'app passa l'attività che apre lo stato. */
   protected open fun tapAction(): PendingIntent? = null
 
+  /** L’icona locale della chiave, anche in anteprima. Il quadrante tinge la versione monocromatica. */
+  protected open fun iconFor(key: String): Icon? = null
+
   override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
     val sync = FluidWearSync.get(this, FluidWearRole.Watch)
     val status = sync.statuses.get(key) ?: return NoDataComplicationData()
-    return FluidComplications.dataFor(request.complicationType, status, sync.now(), fluidTileColors(brand), tapAction())
+    return FluidComplications.dataFor(request.complicationType, status, sync.now(), fluidTileColors(brand), tapAction(), iconFor(key))
   }
 
-  override fun getPreviewData(type: ComplicationType): ComplicationData? =
-    if (type in FluidComplications.SupportedTypes) FluidComplications.preview(type, fluidTileColors(brand)) else null
+  override fun getPreviewData(type: ComplicationType): ComplicationData? {
+    val icon = iconFor(key)
+    val types = if (icon == null) FluidComplications.SupportedTypes else FluidComplications.SupportedTypesWithIcon
+    return if (type in types) FluidComplications.preview(type, fluidTileColors(brand), icon) else null
+  }
 }

@@ -41,6 +41,7 @@ object FluidWearFormat {
   private const val TagStatusUpdatedAt = 6
   private const val TagStatusStaleAfter = 7
   private const val TagStatusOpenUri = 8
+  private const val TagStatusPayload = 9
 
   private const val TagEventId = 1
   private const val TagEventType = 2
@@ -63,6 +64,7 @@ object FluidWearFormat {
     long(TagStatusUpdatedAt, status.updatedAtMillis)
     status.staleAfterMillis?.let { long(TagStatusStaleAfter, it) }
     status.openUri?.let { text(TagStatusOpenUri, it) }
+    status.payload?.let { text(TagStatusPayload, it) }
   }
 
   /**
@@ -115,6 +117,10 @@ object FluidWearFormat {
             updatedAtMillis = fields.long(TagStatusUpdatedAt),
             staleAfterMillis = fields[TagStatusStaleAfter]?.let { readLong(it) },
             openUri = fields.textOrNull(TagStatusOpenUri),
+            payload = fields[TagStatusPayload]?.let {
+              require(it.size <= FluidWearStatus.MaxPayloadBytes)
+              it.decodeToString(throwOnInvalidSequence = true)
+            },
           ),
         )
         KindEvent -> FluidWearDecoded.Event(

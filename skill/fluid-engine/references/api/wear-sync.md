@@ -9,7 +9,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun withdraw(key: String)` — Telefono: toglie lo stato [key] (non è più vero e non c'è niente da mostrare).
   - `suspend fun flush(resendAll: Boolean = false): Int` — Polso: consegna al Data Layer gli eventi in coda che lo aspettano ([FluidWearOutbox.due]). Torna quanti. Un `putDataItem` che non riesce lascia l'evento in coda: si riprova al prossimo [flush].
   - `suspend fun sendReceipt(receipt: FluidWearReceipt)` — Telefono: rimanda la ricevuta [receipt].
-  - `suspend fun pullStatuses(): Int` — Polso: legge gli stati già sul Data Layer (quelli arrivati prima che l'app fosse installata o mentre il servizio non girava) e li tiene. Torna quanti sono cambiati.
+  - `suspend fun pullStatuses(): Int` — Polso: all'avvio o dopo un nuovo abbinamento confronta l'archivio con gli stati del Data Layer. Torna il numero di chiavi aggiunte, aggiornate o rimosse. Se al logout il telefono ha chiamato [withdraw], anche un elenco vuoto riuscito recupera le cancellazioni perse.
   - `suspend fun forget(eventId: String)` — Toglie dal Data Layer l'evento [eventId] e la sua ricevuta, quando l'evento è chiuso: gli elementi non scadono da soli, e senza pulizia resterebbero per sempre su tutti e due i dispositivi.
   - `fun handle(events: Iterable<DataEvent>): List<FluidWearRouted>` — Smista gli eventi di `onDataChanged`. Va chiamato dentro il callback: il buffer vale solo lì.
   - `companion object`
@@ -62,7 +62,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-wear-sync/wear/sync/FluidWearMessages.kt`
 
-- `data class FluidWearStatus(val key: String, val title: String, val value: String, val detail: String? = null, val progress: Float? = null, val updatedAtMillis: Long, val staleAfterMillis: Long? = null, val openUri: String? = null)` — Uno stato che il telefono pubblica e l'orologio mostra anche ad app chiusa: la prossima lezione, le mail non lette, il timer in corso. L'orologio tiene l'ultimo per ogni [key] (un aggiornamento più vecchio di quello tenuto si scarta: i messaggi del Data Layer non arrivano sempre in ordine) e lo mostra nelle Tile e nelle complicazioni di `engine-wear`.
+- `data class FluidWearStatus(val key: String, val title: String, val value: String, val detail: String? = null, val progress: Float? = null, val updatedAtMillis: Long, val staleAfterMillis: Long? = null, val openUri: String? = null, val payload: String? = null)` — Uno stato che il telefono pubblica e l'orologio mostra anche ad app chiusa: la prossima lezione, le mail non lette, il timer in corso. L'orologio tiene l'ultimo per ogni [key] (un aggiornamento più vecchio di quello tenuto si scarta: i messaggi del Data Layer non arrivano sempre in ordine) e lo mostra nelle Tile e nelle complicazioni di `engine-wear`.
+  - `fun copy(key: String = this.key, title: String = this.title, value: String = this.value, detail: String? = this.detail, progress: Float? = this.progress, updatedAtMillis: Long = this.updatedAtMillis, staleAfterMillis: Long? = this.staleAfterMillis, openUri: String? = this.openUri): FluidWearStatus` — **DEPRECATO: Firma precedente al contenuto facoltativo**
+  - `companion object`
+    - `const val MaxPayloadBytes: Int`
   - `fun isStale(nowMillis: Long): Boolean` — Vero se a [nowMillis] lo stato non è più attuale ([staleAfterMillis] passato).
 - `data class FluidWearEvent(val id: String, val type: String, val payload: String, val createdAtMillis: Long, val expiresAtMillis: Long? = null)` — Un evento salvato al polso: un brano messo fra i preferiti, un giro finito, «segna come letto». Nasce sull'orologio, resta nella sua coda ([FluidWearOutbox]) anche col telefono lontano e si dice «Registrato» solo quando il telefono rimanda la [FluidWearReceipt].
   - `fun isExpired(nowMillis: Long): Boolean` — Vero se a [nowMillis] l'evento è scaduto.

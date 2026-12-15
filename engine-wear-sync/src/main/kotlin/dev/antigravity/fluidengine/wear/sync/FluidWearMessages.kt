@@ -19,6 +19,8 @@ package dev.antigravity.fluidengine.wear.sync
  * @property staleAfterMillis da quando non è più vero (la lezione è finita): l'orologio lo mostra spento con «Non
  * aggiornato». `null` se non scade.
  * @property openUri il link che il tocco apre sull'orologio (l'app dell'orologio lo risolve), facoltativo.
+ * @property payload testo UTF-8 facoltativo per l'app sul polso, fino a 64 KiB. La versione e il contenuto
+ * (per esempio un JSON con le previsioni) li decide l'app. Tile e quadrante leggono ancora il riepilogo.
  */
 data class FluidWearStatus(
   val key: String,
@@ -29,10 +31,44 @@ data class FluidWearStatus(
   val updatedAtMillis: Long,
   val staleAfterMillis: Long? = null,
   val openUri: String? = null,
+  val payload: String? = null,
 ) {
   init {
     require(key.isNotBlank() && FluidWearPaths.isSafeSegment(key)) { "chiave non valida: «$key»" }
     require(progress == null || progress in 0f..1f) { "progress fuori da 0..1: $progress" }
+    require(payload == null || payload.toByteArray(Charsets.UTF_8).size <= MaxPayloadBytes) {
+      "payload dello stato oltre $MaxPayloadBytes byte"
+    }
+  }
+
+  // Il campo è in coda, quindi component1..8 restano identici. Anche i vecchi binari possono copiare
+  // uno stato ricevuto senza perdere il documento che ancora non conoscono.
+  @Deprecated("Firma precedente al contenuto facoltativo", level = DeprecationLevel.HIDDEN)
+  constructor(
+    key: String,
+    title: String,
+    value: String,
+    detail: String? = null,
+    progress: Float? = null,
+    updatedAtMillis: Long,
+    staleAfterMillis: Long? = null,
+    openUri: String? = null,
+  ) : this(key, title, value, detail, progress, updatedAtMillis, staleAfterMillis, openUri, null)
+
+  @Deprecated("Firma precedente al contenuto facoltativo", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    key: String = this.key,
+    title: String = this.title,
+    value: String = this.value,
+    detail: String? = this.detail,
+    progress: Float? = this.progress,
+    updatedAtMillis: Long = this.updatedAtMillis,
+    staleAfterMillis: Long? = this.staleAfterMillis,
+    openUri: String? = this.openUri,
+  ): FluidWearStatus = FluidWearStatus(key, title, value, detail, progress, updatedAtMillis, staleAfterMillis, openUri, payload)
+
+  companion object {
+    const val MaxPayloadBytes: Int = FluidWearEvent.MaxPayloadBytes
   }
 
   /** Vero se a [nowMillis] lo stato non è più attuale ([staleAfterMillis] passato). */

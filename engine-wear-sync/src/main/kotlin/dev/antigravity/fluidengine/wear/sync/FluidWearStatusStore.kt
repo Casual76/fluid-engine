@@ -44,6 +44,37 @@ class FluidWearStatusStore(private val store: FluidWearStore) {
     true
   }
 
+  /**
+   * Un solo salvataggio per tutto il pull, anche con più documenti da 64 KiB. Il confronto con
+   * [before] avviene sotto lo stesso lucchetto di put/remove: una notifica arrivata nel frattempo
+   * non va cancellata e una chiave appena ritirata non deve risorgere.
+   */
+  internal fun applyPull(
+    before: Map<String, FluidWearStatus>,
+    received: Map<String, FluidWearStatus>,
+    complete: Boolean,
+  ): Int = synchronized(lock) {
+    val next = LinkedHashMap(state.value)
+    var changes = 0
+    for ((key, status) in received) {
+      val held = next[key]
+      if (held == null && key in before) continue
+      if (held != null && (held.updatedAtMillis > status.updatedAtMillis || held == status)) continue
+      next[key] = status
+      changes++
+    }
+    if (complete) {
+      for ((key, previous) in before) {
+        if (key !in received && next[key] === previous) {
+          next.remove(key)
+          changes++
+        }
+      }
+    }
+    if (changes > 0) commit(next)
+    changes
+  }
+
   private fun commit(next: Map<String, FluidWearStatus>) {
     val frozen = java.util.Collections.unmodifiableMap(LinkedHashMap(next))
     store.write(FileName, encode(frozen.values))

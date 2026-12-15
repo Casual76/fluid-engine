@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.material3.MaterialTheme
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
 import kotlinx.coroutines.delay
@@ -241,6 +242,8 @@ internal fun DrawScope.drawGlowArc(
  * [FluidEdgeProgressRing] as a cover screen wants it: on the very edge of the glass, thin, with a
  * halo that grows inwards as the song fills and a lit head, leaving room for a clock at twelve.
  *
+ * @param listState lo stesso stato di [FluidWearList]. Durante lo scorrimento il bordo resta
+ *   all'indicatore di Wear e l'anello smette anche di campionare la posizione. Nessuna dissolvenza.
  * @param clearTop the clock's width; see [FluidEdgeProgressRing]. Add
  *   [FluidWearDimens.EdgeRingClockMargin] on each side yourself if the clock has no margin of its own.
  */
@@ -253,7 +256,9 @@ fun FluidEdgeGlowRing(
   ambient: Boolean = false,
   color: Color = MaterialTheme.colorScheme.primary,
   clearTop: Dp = 0.dp,
+  listState: TransformingLazyColumnState? = null,
 ) {
+  if (listState?.isScrollInProgress == true) return
   FluidEdgeProgressRing(
     positionMs = positionMs,
     durationMs = durationMs,
@@ -269,6 +274,18 @@ fun FluidEdgeGlowRing(
     head = true,
   )
 }
+
+@Deprecated("Firma precedente al coordinamento con la lista", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidEdgeGlowRing(
+  positionMs: () -> Long,
+  durationMs: Long,
+  running: Boolean,
+  modifier: Modifier = Modifier,
+  ambient: Boolean = false,
+  color: Color = MaterialTheme.colorScheme.primary,
+  clearTop: Dp = 0.dp,
+) = FluidEdgeGlowRing(positionMs, durationMs, running, modifier, ambient, color, clearTop, null)
 
 /**
  * The angle, in degrees, a chord of half-width [halfWidthPx] cuts out of a circle of [radiusPx].

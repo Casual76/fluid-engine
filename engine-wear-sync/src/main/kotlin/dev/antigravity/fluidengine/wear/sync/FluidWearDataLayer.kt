@@ -15,6 +15,8 @@ import com.google.android.gms.wearable.WearableListenerService
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -73,22 +75,40 @@ class FluidWearDataLayer(
   }
 
   /**
-   * Polso: legge gli stati già sul Data Layer (quelli arrivati prima che l'app fosse installata o mentre il servizio non
-   * girava) e li tiene. Torna quanti sono cambiati.
+   * Polso: all'avvio o dopo un nuovo abbinamento confronta l'archivio con gli stati del Data Layer.
+   * Torna il numero di chiavi aggiunte, aggiornate o rimosse. Se al logout il telefono ha chiamato
+   * [withdraw], anche un elenco vuoto riuscito recupera le cancellazioni perse.
+   *
+   * Un errore del client si propaga. Un buffer in errore non cambia nulla. Una lettura incompleta
+   * può aggiungere gli stati leggibili, ma non autorizza mai a togliere quelli assenti.
    */
   suspend fun pullStatuses(): Int {
+    if (sync.role != FluidWearRole.Watch) return 0
+    val before = sync.statuses.statuses.value
     val buffer = dataClient.getDataItems(wildcard(FluidWearPaths.StatusPrefix), DataClient.FILTER_PREFIX).await()
-    var changed = 0
+    val received = mutableMapOf<String, FluidWearStatus>()
+    var complete = true
     try {
+      if (!buffer.status.isSuccess) return 0
+      var read = 0
       for (item in buffer) {
-        val path = item.uri.path ?: continue
-        val bytes = bytesOf(item) ?: continue
-        if (sync.route(path, bytes) is FluidWearRouted.StatusChanged) changed++
+        read++
+        val bytes = if (item.isDataValid) bytesOf(item) else null
+        val status = (bytes?.let(FluidWearFormat::decode) as? FluidWearDecoded.Status)?.status
+        if (status == null || item.uri.path != FluidWearPaths.status(status.key)) {
+          complete = false
+          continue
+        }
+        // Più dispositivi possono pubblicare la stessa chiave.
+        val seen = received[status.key]
+        if (seen == null || seen.updatedAtMillis <= status.updatedAtMillis) received[status.key] = status
       }
+      if (read != buffer.count) complete = false
     } finally {
       buffer.release()
     }
-    return changed
+    currentCoroutineContext().ensureActive()
+    return sync.statuses.applyPull(before, received, complete)
   }
 
   /**

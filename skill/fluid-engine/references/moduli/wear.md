@@ -277,7 +277,8 @@ che si muove, e tutto cio' che sta vicino al bordo e' tagliato dalla ghiera a me
 | `TimePillPaddingHorizontal` / `Vertical` / `Top` | 10 / 3 / 6 | imbottitura dell'ora e distanza dalla cima |
 | `CapsulePaddingHorizontal` / `Vertical` | 14 / 6 | imbottitura di una capsula |
 | `RowArtwork` | 40 | la piastrella di copertina/icona di una riga |
-| `PillHeight` | 44 | altezza di una pillola (Cerca, Libreria) |
+| `PillHeight` | 44 | altezza visibile della pillola, tocco di almeno 48 × 48 dp |
+| `RoundHorizontalFraction` e `RoundVerticalFraction` | 0,052 e 0,10 | margine per lato e per estremità del diametro |
 
 Dalla 3.0.4 (KDoc: 2.11.0), salvo `DiscLarge/Medium/Small`, `MinTouchTarget`, `Ring*`, `Capsule*`, `RowArtwork`, `PillHeight`, che sono della 2.10.0.
 
@@ -484,7 +485,7 @@ una testa luminosa, lasciando un varco per l'ora a ore dodici.
   glow: Dp = 0.dp,                              // alone verso l'interno; 0 = nessun alone
   head: Boolean = false,                        // punto luminoso in fondo all'arco
 )
-@Composable fun FluidEdgeGlowRing(positionMs, durationMs, running, modifier, ambient, color, clearTop)
+@Composable fun FluidEdgeGlowRing(positionMs, durationMs, running, modifier, ambient, color, clearTop, listState = null)
 // = stroke EdgeRingStroke (3), inset 0, glow EdgeRingGlow (18), head = true, traccia al 10%
 ```
 
@@ -643,7 +644,53 @@ FluidWearList(title = "Elementi") {
 }
 ```
 
-**Comportamento.**
+**Aprire sulla lezione in corso (R39 · CV-07).** L'indice parte da zero e include la testata, se presente.
+`rememberFluidWearListState()` restituisce lo stato salvabile di Wear (`TransformingLazyColumnState`).
+Di serie lascia a Wear l'allineamento iniziale (`initialItem = -1`, `initialOffset = 0` pixel).
+
+```kotlin
+val stato = rememberFluidWearListState(initialItem = indiceLezione + 1)
+Box {
+  FluidWearList(title = "Orario", state = stato) {
+    items(lezioni, key = { it.id }) { FluidWearListRow(title = it.materia) }
+  }
+  FluidEdgeGlowRing({ trascorso }, durata, inCorso, listState = stato)
+}
+// Se l'orario arriva dopo, dentro una coroutine, quando la riga esiste:
+stato.scrollToItem(indiceLezione + 1)
+```
+
+Durante lo scorrimento l'anello con lo stesso stato scompare e smette di leggere la posizione.
+Il bordo resta all'indicatore dello `ScreenScaffold`. Senza `listState` l'anello è indipendente.
+Il salto con `scrollToItem` e il cambio di visibilità sono immediati. Con movimento ridotto l'elenco
+salta anche le trasformazioni decorative ai bordi. Per leggere la posizione usa `stato.anchorItemIndex`.
+
+### Tirare per aggiornare (R39 · FW-22)
+
+```kotlin
+// Lo stato resta nell'app fino alla ricevuta o alla chiusura della richiesta.
+FluidWearList(
+  title = "Meteo",
+  onRefresh = { chiediPrevisioniAlTelefono() },
+  refreshing = inAttesaDiRicevuta,
+) {
+  items(ore) { ora -> FluidWearListRow(title = ora.titolo, subtitle = ora.previsione) }
+}
+```
+
+Dalla cima tira verso il basso per 48 dp oltre l'inizio dello scorrimento. Puoi anche girare indietro
+la corona di 48 dp o fare tre scatti su una ghiera a bassa risoluzione. La pausa di 220 ms dopo l'ultimo
+scatto vale come rilascio. Se arrivi alla soglia, al rilascio senti una vibrazione e parte una richiesta.
+Tornando indietro sotto soglia col dito puoi annullarla.
+
+L'arco tra le undici e l'una segue la tirata e lascia libero il lato dell'indicatore. Finché
+`refreshing = true` resta pieno, senza animazione continua, e non partono altre richieste.
+Con movimento ridotto anche l'alone si spegne. TalkBack offre l'azione **Aggiorna** e annuncia
+**Aggiornamento in corso**. Le parole sono in `values` e `values-it`. Per fissare la lingua usa
+`LocalFluidWearRefreshStrings provides FluidWearRefreshStrings.of(lingua)`.
+Di serie `onRefresh = null` e `refreshing = false`. Senza callback non ci sono gesti né azioni aggiuntive.
+
+### Comportamento della lista
 
 - E' un `ScreenScaffold` + `TransformingLazyColumn` di Wear: ghiera, indicatore di scorrimento e `TimeText` sono quelli di Wear (la
   ghiera **non** passa da `fluidRotarySteps`). Il KDoc promette «l'ora che si nasconde mentre si scorre»: il modulo non crea un
@@ -710,10 +757,34 @@ FluidWearListRow(
 )
 ```
 
-**Comportamento.** Titolo `titleMedium` (due righe, ellipsis), sottotitolo `bodySmall` su `onSurfaceVariant` (una riga). `selected`:
+**Comportamento.** Titolo `titleMedium` (due righe, ellipsis), sottotitolo `bodySmall` su `onSurfaceVariant` (una riga di serie). `selected`:
 il titolo prende l'accento e, **se non c'e' un `trailing`**, compare un segno di spunta (disegnato nel modulo, nessun set di icone).
 Con `onClick`/`onLongClick` risponde con la scala di pressione (`fluidPressable`, senza ruolo). `trailing` e' una lambda `RowScope`
 che sostituisce la spunta. Imbottitura verticale 6 dp, spazio 10 dp.
+
+**Compiti lunghi (R39 · CV-08).** `subtitleMaxLines` deve essere positivo. Se `detail` contiene testo,
+un tocco apre il dettaglio completo e un secondo lo richiude. Se passi anche `onClick`, il tocco chiama
+anche quello. Lascia libero il tocco per leggere il compito se l'altra azione cambierebbe schermata.
+TalkBack riceve la selezione, lo stato e le azioni Espandi e Comprimi nella lingua di
+`FluidDisclosureLabels.of(fluidLanguage())`. La scelta si conserva nella lista con chiavi stabili.
+Per un interruttore usa `FluidWearToggleRow`, che ha già il ruolo Switch e lo stato.
+
+```kotlin
+FluidWearListRow(
+  title = "Italiano", subtitle = "Esercizi per lunedì", subtitleMaxLines = 2,
+  detail = "Pagina 63, esercizi 1, 2 e 3. Porta il quaderno.", selected = corrente,
+  leading = { FluidWearToneTile(FluidTone.Warning) { Icon(avviso, contentDescription = null) } },
+)
+```
+
+**Cerchio e colori (R39 · CV-09).** `FluidWearToneTile` in `wear.theme` usa il tono e il velo del telefono
+e passa il colore alle icone Wear, sul lato da 40 dp di una riga. Per una schermata personalizzata usa
+le stesse proporzioni di Wear M3. `FluidWearList` ha già i margini dello scaffold.
+
+```kotlin
+val diametro = LocalConfiguration.current.screenWidthDp.dp
+Box(Modifier.padding(FluidWearDimens.roundPadding(diametro))) { Contenuto() }
+```
 
 **Versione.** 2.10.0; `selected` dalla 3.0.4.
 
@@ -727,7 +798,7 @@ tocco, cioe' il materiale senza niente da piegare; sopra un'immagine rifrange.
 FluidWearPill(onClick = onSearch, label = "Cerca") { Icon(SearchGlyph, contentDescription = null) }
 ```
 
-**Comportamento.** Altezza 44 dp (`PillHeight`), imbottitura orizzontale 16. Tinta `FluidWearGlass.pageTint()` e lente `WideOptics`
+**Comportamento.** Vetro alto 44 dp (`PillHeight`), tocco di almeno 48 × 48 dp, imbottitura orizzontale 16. Lascia al contenitore lo spazio per il tocco. Tinta `FluidWearGlass.pageTint()` e lente `WideOptics`
 (senza dispersione) dalla 3.0.4, non piu' la pellicola di controllo del telefono. Una pressione sola per vetro e click
 (`FluidPressFeedback.Expand`): la pillola cresce e si accende sulla stessa linea del tempo in cui il tocco e' confermato, non con il vetro
 che si gonfia mentre l'etichetta dentro si restringeva per conto suo. `grip` come il disco (`YieldsToScroll` per una pillola in un pager o in
@@ -939,14 +1010,14 @@ fun fluidTileColors(brand: AccentPreset = FluidDefaultBrand, settings: EngineSet
 data class FluidTileContent(val title: String, val value: String, val detail: String? = null, val progress: Float? = null,
   val action: FluidTileAction? = null, val onClick: ActionBuilders.Action? = null, val stale: Boolean = false, val contentDescription: String? = null)
   // FluidTileContent.of(status: FluidWearStatus, nowMillis, action, onClick)
-data class FluidTileAction(val label: String, val launch: ComponentName? = null, val id: String = "fluid-tile-action")
+data class FluidTileAction(val label: String, val launch: ComponentName? = null, val id: String = "fluid-tile-action", val deepLink: String? = null)
 fun MaterialScope.fluidTile(content: FluidTileContent, colors: FluidTileColors = fluidTileColors()): LayoutElement
 fun fluidTileEdgeRing(progress: Float, colors: FluidTileColors = fluidTileColors()): LayoutElement
 
 abstract class FluidTileService(brand: AccentPreset = FluidDefaultBrand) : Material3TileService   // content(request)
 abstract class FluidStatusTileService(key: String, brand, action, waiting) : FluidTileService      // lo stato del ponte
 abstract class FluidStatusComplicationService(key: String, brand) : SuspendingComplicationDataSourceService
-object FluidComplications { fun dataFor(type, status, nowMillis, colors, tapAction): ComplicationData; fun accentRamp(colors); fun preview(type, colors) }
+object FluidComplications { fun dataFor(type, status, nowMillis, colors, tapAction, icon = null): ComplicationData; fun accentRamp(colors); fun preview(type, colors, icon = null) }
 object FluidWearSurfaces { fun refresh(context, tiles: List<Class<out TileService>>, complications: List<Class<*>>) }
 ```
 
@@ -983,7 +1054,7 @@ sorgente di complicazioni (`android.support.wearable.complications.ACTION_COMPLI
   senso orario, tratto **4 dp** (`FluidWearDimens.RingStroke`), capi tondi; senza alone (ProtoLayout non sfuma).
   `progress = null` lo toglie.
 - **Uno stato vecchio** (`staleAfterMillis` passato, o `stale = true`): il disco resta, il testo si spegne e la riga
-  sotto dice «Non aggiornato». La complicazione dice «—» nel testo breve e «Non aggiornato» nel lungo, l'intervallo va a
+  sotto dice «Non aggiornato». L’anello sparisce anche su una copia marcata scaduta. La complicazione dice «—» nel testo breve e «Non aggiornato» nel lungo, l'intervallo va a
   zero: mai un dato falso.
 - **TalkBack**: la Tile ha una frase sola («Matematica. 10:00. Aula 3»); le complicazioni hanno la stessa frase come
   `contentDescription`.
@@ -996,6 +1067,58 @@ sorgente di complicazioni (`android.support.wearable.complications.ACTION_COMPLI
 - **Le misure del dispositivo**: `primaryLayout` legge `DeviceParameters` (larghezza, densita', **scala del carattere**).
   Il sistema le passa sempre; in una prova vanno messe tutte (con `fontScale` a zero i testi che non si ingrandiscono,
   numeri ed etichette, si dividono per zero e spariscono: e' successo).
+
+### Dati del telefono, scadenza e tasto di bordo (R39 · CV-06, CV-10, FW-19)
+
+```kotlin
+// Sul telefono. La versione nel testo la sceglie l'app.
+ponteTelefono.publish(FluidWearStatus("meteo", "Oggi", "9°", updatedAtMillis = ora,
+  staleAfterMillis = scadenza, payload = """{"v":1,"ore":[8,9,10]}"""))
+// Sull'orologio, all'apertura o dopo un nuovo abbinamento.
+if (pontePolso.pullStatuses() > 0) FluidWearSurfaces.refresh(context, tiles, complicazioni)
+val previsioni = pontePolso.sync.statuses.get("meteo")?.payload
+// Sul telefono, all'uscita dall'account.
+ponteTelefono.withdraw("meteo")
+```
+
+Il testo facoltativo di 64 KiB al massimo viaggia con il riepilogo. Dopo una lettura completa spariscono anche
+i dati ritirati mentre il polso era spento. Un errore o una lettura parziale non autorizza cancellazioni.
+Vedi [il ponte](wear-sync.md) per i dettagli.
+
+```kotlin
+val tasto = FluidTileAction("Apri", ComponentName(context, AgendaActivity::class.java),
+  deepLink = "agenda://oggi/3")
+val tessera = FluidTileContent.of(stato, nowMillis = ora, action = tasto)
+// In AgendaActivity, sia all'avvio sia quando riceve un nuovo Intent:
+val pagina = intent.getStringExtra(FluidTileAction.DeepLinkExtra)
+```
+
+ProtoLayout apre l'attività esplicita. L'app interpreta il link ricevuto come extra e controlla che la
+pagina sia ammessa. Basta il solo `launch` per aprire un'attività. Senza attività il pulsante ricarica la Tile,
+senza `action` il tasto manca. `onClick` riguarda il resto della Tile. Il link non viene preso automaticamente
+dal telefono. `of` valuta la scadenza quando costruisce la Tile, senza un timer sul polso.
+
+### Quadrante senza lezione e con icona (R39 · CV-11, FW-20)
+
+```kotlin
+val dati = FluidComplications.dataFor(ComplicationType.RANGED_VALUE,
+  stato.copy(progress = null, value = "Pausa"), ora, tapAction = apriOrario)
+
+class Meteo : FluidStatusComplicationService("meteo") {
+  override fun iconFor(key: String): Icon? = when (key) {
+    "meteo" -> Icon.createWithResource(this, R.drawable.ic_meteo)
+    else -> null
+  }
+}
+```
+
+Senza avanzamento, il tipo richiesto resta `RANGED_VALUE` con zero, titolo, testo breve e il tocco fornito
+dall'app. Un dato scaduto mostra il trattino. Se lo stato manca del tutto, il servizio risponde `NoData`.
+Per l'icona usa `android.graphics.drawable.Icon` dell'app Wear, disponibile anche in anteprima. Con
+`iconFor` o `dataFor(..., icon = icona)`, testo breve e intervallo ricevono la versione monocromatica,
+che il quadrante può tingere. Per i soli disegni dichiara anche `MONOCHROMATIC_IMAGE` e `SMALL_IMAGE`
+nel manifest del servizio (`SupportedTypesWithIcon`). La piccola immagine usa `SmallImageType.ICON`.
+Senza icona restano i tre tipi di `SupportedTypes`. I due tipi di sola immagine ricevono `NoData`.
 
 **Trappole.**
 - **Tiles 1.6 chiede compileSdk 35 e AGP 8.6** all'app dell'orologio (metadati dell'AAR); ProtoLayout e le complicazioni
@@ -1026,8 +1149,38 @@ non si tarano dall'app. Se serve cambiarle e' una modifica all'engine.
 
 ## Cosa e' verificato dai test
 
-Undici file in `engine-wear/src/test`, tutti senza dispositivo (`returnDefaultValues = true`); **nessun test visivo, nessun test strumentato** del vetro (i tre di R39 provano i componenti in Robolectric con la regola di Compose, senza guardarli su un orologio):
+### Scatti tondi e Tile (R39 · CV-12)
 
+Nell'app con Robolectric, risorse Android abilitate (`unitTests.includeAndroidResources = true`) e regola
+Compose, aggiungi `testImplementation testFixtures(project(':engine-wear'))` alle dipendenze di prova.
+Il kit porta anche `tiles-renderer` e le risorse di `protolayout-renderer`. Per un'app senza il kit puoi
+dichiarare direttamente nelle prove `androidx.wear.tiles:tiles-renderer:1.6.2` e
+`androidx.wear.protolayout:protolayout-renderer:1.4.2`.
+
+```kotlin
+// @RunWith(RobolectricTestRunner::class)
+// @GraphicsMode(GraphicsMode.Mode.NATIVE)
+// @Config(sdk = [35], qualifiers = "w192dp-h192dp-round-xhdpi")
+@get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+@Test fun orario() {
+  compose.setContent { FluidWearTheme { Orario() } }
+  compose.waitForIdle()
+  val scatto = FluidWearCapture.round(compose.activity.window)
+  assertEquals(384, scatto.width)
+}
+```
+
+`dev.antigravity.fluidengine.wear.testing.FluidWearCapture` usa PixelCopy sul thread principale di
+Robolectric. Esegue i callback già pronti, segnala subito un errore e applica una maschera circolare
+con angoli trasparenti. Su una finestra rettangolare ritaglia il quadrato centrale. Le prove
+`R39CV12CaptureTest` controllano 192 e 227 dp a densità doppia.
+
+### Prove del modulo
+
+- `R39FW22RefreshTest` prova dito, ghiera simulata, soglia, aptica, stato e TalkBack a 192 e 225 dp.
+- `R39CV07ListTest`, `R39CV08RowTest`, `R39CV09TokensTest` controllano posizione, bordo, testi, selezione, toni e tocchi reali sui margini della pillola.
+- `R39CV10TileTest`, `R39CV11RangedValueTest`, `R39FW20IconTest`, `R39CVSignaturesTest` verificano scadenza, destinazione, intervallo con tocco, immagini e firme precedenti.
 - `FluidWearListPlanTest` (8): cosa va in quale riga e in che ordine per ogni stato, e soprattutto «fallito» contro «ho gia' qualcosa» (l'avviso `Stale` tiene gli elementi).
 - `FluidEdgeProgressRingTest`: progresso sicuro con durata sconosciuta, sweep, il passo di mezzo pixel (~60 ms per un brano di tre minuti), il limite 16 ms - 1 s,
   il varco (un accordo lungo come il raggio taglia sessanta gradi) e il tetto di mezzo cerchio, l'alone che si illumina.

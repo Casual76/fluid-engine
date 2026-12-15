@@ -230,11 +230,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun host(): AiAssistHostInfo?` — PampAI, se c'e' e ha la firma giusta.
   - `suspend fun check(): AiAssistStatus` — Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina. F9.13: con una PampAI che parla la 4, anche le capacita' dei file ([AiAssistStatus.files]) per il modello della prossima domanda.
   - `fun ask(request: AiAssistRequest): Flow<AiAssistProgress>` — Chiede a PampAI. Il primo stato e' quello vuoto (la domanda e' partita, o sta per), poi uno a ogni novita'; l'ultimo e' finito ([AiAssistProgress.finished]). F9.13: solo per le domande di testo; una domanda con una chat o un file va con [start].
-  - `fun ask(request: AiAssistRequest, sendId: String?): Flow<AiAssistProgress>` — R38 · P-35 § 10 (V3-5) · Come [ask], ma con il [sendId] dell'invio (ripetuto solo quando l'app rimanda la stessa domanda dopo un errore, cosi' una modifica avviata nella domanda non parte due volte).
+  - `fun ask(request: AiAssistRequest, sendId: String?): Flow<AiAssistProgress>` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
+  - `fun ask(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): Flow<AiAssistProgress>` — Come [ask], con il [sendId] dell'invio. Ripetilo solo per rimandare la stessa domanda dopo un errore (P-35). R39 · MG-25. [beforeSend] viene eseguito sul filo del produttore subito prima dell'invio. Se restituisce `false` o lancia un'eccezione, la domanda resta nell'app e il flusso termina con [AiAssistError.Withdrawn].
   - `suspend fun run(request: AiAssistRequest): AiAssistProgress` — Chiede e aspetta la fine: l'ultimo stato.
   - `suspend fun answer(question: String, page: AiAssistPage? = null): AiAssistProgress` — Una domanda libera, con la pagina se c'e'.
   - `suspend fun start(request: AiAssistRequest): AiAssistStart` — **Avvia** una domanda con una chat ([AiAssistRequest.chat]) e, se c'e', un file ([AiAssistRequest.file]): torna il biglietto ([AiAssistStart.Started]) o il rifiuto ([AiAssistStart.Refused]). La domanda va avanti da sola: la si segue con [observe] e la si ferma solo con [cancel].
-  - `suspend fun start(request: AiAssistRequest, sendId: String?): AiAssistStart` — R38 · P-35 § 10 (V3-5) · Come [start], ma con il [sendId] scelto dall'app per l'invio (ripetuto solo rimandando la stessa domanda, mai per una domanda nuova con la stessa frase).
+  - `suspend fun start(request: AiAssistRequest, sendId: String?): AiAssistStart` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
+  - `suspend fun start(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): AiAssistStart` — Come [start], con il [sendId] scelto dall'app solo per questa domanda (P-35). R39 · MG-25. [beforeSend] si esegue sul filo dell'invio prima di ogni tentativo, anche dopo una risposta persa. Con `false` o un'eccezione salta quel tentativo, chiude l'allegato e restituisce [AiAssistStart.Refused] con [AiAssistError.Withdrawn].
   - `fun observe(ticket: AiAssistTicket): Flow<AiAssistProgress>` — **Osserva** una domanda avviata con [start]: gli stati interi, l'ultimo finito. Smettere di raccogliere **non** ferma la domanda (la X, il visore chiuso): la fermano solo [cancel], la revoca, il blocco o il tempo. Su un biglietto di un altro processo (l'app riaperta) si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la fine);
   - `suspend fun cancel(ticket: AiAssistTicket): Boolean` — **Ferma** la domanda del biglietto (solo Ferma): `assist_cancel` a PampAI, che smette di lavorare; un file non ancora intero si butta con la chat in attesa. Vero se PampAI l'ha fermata.
   - `suspend fun chatInfo(chatId: String): AiAssistChatInfo` — F9.13 · Una chat dei file vista dall'app proprietaria (`assist_chat`): se c'e', la copia del file, l'ultima domanda e la sua risposta. A un'app bloccata o non autorizzata, solo `not_authorized` ([AiAssistChatInfo.error]).
@@ -1009,6 +1011,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val Busy`
     - `const val TooLarge`
     - `const val Cancelled`
+    - `const val Withdrawn` — R39 · MG-25. L'app ha ritirato l'invio. È un esito locale, escluso da [Codes] per non accettarlo dall'ospite.
     - `const val Timeout`
     - `const val Interrupted`
     - `const val Failed`
@@ -1064,7 +1067,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ChunkOutOfOrder` — Un pezzo della dettatura e' arrivato con un buco nell'indice.
     - `const val ChunkTooLong` — Un pezzo della dettatura supera i 35 s o il tetto WAV equivalente.
     - `val DictateChunksCodes: Set<String>` — I codici propri della dettatura a pezzi (R38, P-39).
-    - `val Codes: Set<String>` — I codici che questa versione conosce; un codice sconosciuto si legge come [Failed].
+    - `val Codes: Set<String>` — I codici usati dal protocollo. Un codice sconosciuto si legge come [Failed].
     - `const val NeedsApp` — Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b).
     - `const val NeedsPage` — Manca il sì per la pagina.
     - `const val NeedsFile` — Manca il sì per i file (F9.13); con [NeedsUpdate], manca la 4.

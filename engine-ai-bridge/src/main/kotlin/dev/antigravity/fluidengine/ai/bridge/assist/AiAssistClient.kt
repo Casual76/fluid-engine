@@ -264,11 +264,15 @@ class AiAssistClient internal constructor(
    */
   fun ask(request: AiAssistRequest): Flow<AiAssistProgress> = ask(request, sendId = null)
 
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun ask(request: AiAssistRequest, sendId: String?): Flow<AiAssistProgress> = ask(request, sendId, beforeSend = null)
+
   /**
-   * R38 · P-35 § 10 (V3-5) · Come [ask], ma con il [sendId] dell'invio (ripetuto solo quando l'app rimanda la stessa
-   * domanda dopo un errore, cosi' una modifica avviata nella domanda non parte due volte).
+   * Come [ask], con il [sendId] dell'invio. Ripetilo solo per rimandare la stessa domanda dopo un errore (P-35).
+   * R39 · MG-25. [beforeSend] viene eseguito sul filo del produttore subito prima dell'invio. Se restituisce
+   * `false` o lancia un'eccezione, la domanda resta nell'app e il flusso termina con [AiAssistError.Withdrawn].
    */
-  fun ask(request: AiAssistRequest, sendId: String?): Flow<AiAssistProgress> {
+  fun ask(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): Flow<AiAssistProgress> {
     require(request.chat == null && request.file == null) { "una domanda con una chat o un file passa da start() (F9.13)" }
     checkV5(request)
     require(request.history != AiAssistRequest.HistoryFull) { "history = full vuole una chat: passa da start() (F8.63)" }
@@ -276,19 +280,23 @@ class AiAssistClient internal constructor(
       val assembler = AiAssistAssembler()
       suspend fun fail(code: String) { assembler.fail(AiAssistError(code)); send(assembler.progress) }
 
+      currentCoroutineContext().ensureActive()
       val host = when (val l = locate()) {
         is Located.Found -> l.host
         is Located.Missing -> { assembler.fail(l.error); send(assembler.progress); return@channelFlow }
       }
+      currentCoroutineContext().ensureActive()
       val connection = connector.open(host) ?: run { fail(AiAssistError.NotInstalled); return@channelFlow }
       var requestId: String? = null
       // Vero se la fine l'ha decisa l'app (tempo scaduto, PampAI muta o morta) e non PampAI: allora va annullata li'.
       var endedHere = false
       try {
+        currentCoroutineContext().ensureActive()
         val agreement = when (val n = negotiateAgreement(connection)) {
           is Negotiated.Agreed -> n.agreement
           is Negotiated.Refused -> { assembler.fail(n.error); send(assembler.progress); return@channelFlow }
         }
+        currentCoroutineContext().ensureActive()
         // F8.63: una domanda con `history` non parte verso un PampAI che non parla il 5 (salverebbe tutto).
         if (request.v5 && !agreement.history) { assembler.fail(needsHistory()); send(assembler.progress); return@channelFlow }
         // F8.123 (M-15): una domanda non fidata non parte verso un PampAI che la farebbe come fidata.
@@ -299,12 +307,8 @@ class AiAssistClient internal constructor(
         val inbox = Channel<String>(Channel.UNLIMITED)
         val hostDied = CompletableDeferred<Unit>()
         val polled = config.pollIntervalMillis > 0
-        val reply = connection.call(
-          AiAssistProtocol.METHOD_ASK,
-          AiAssistProtocol.askRequest(wireRequest, sendId),
-          onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
-          onHostDied = { hostDied.complete(Unit) },
-        )
+        val reply = askOn(connection, AiAssistProtocol.askRequest(wireRequest, sendId), inbox, hostDied, polled, beforeSend)
+          ?: run { fail(AiAssistError.Withdrawn); return@channelFlow }
         val json = (reply as? AiAssistReply.Ok)?.json
         val refused = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(json) else reply.error()
         if (refused != null) { assembler.fail(refused); send(assembler.progress); return@channelFlow }
@@ -318,6 +322,29 @@ class AiAssistClient internal constructor(
         if (id != null && (!assembler.progress.finished || endedHere)) cancelQuietly(connection, id) else connection.close()
       }
     }.flowOn(io)
+  }
+
+  /** Un solo punto di invio per ask, start e il suo secondo tentativo. Null se l'app ritira questo invio. */
+  private suspend fun askOn(
+    connection: AiAssistConnection,
+    json: JsonObject,
+    inbox: Channel<String>,
+    hostDied: CompletableDeferred<Unit>,
+    polled: Boolean,
+    beforeSend: (() -> Boolean)?,
+  ): AiAssistReply? {
+    currentCoroutineContext().ensureActive()
+    if (beforeSend != null) {
+      val allowed = try { beforeSend() } catch (_: Exception) { false }
+      // Anche il controllo dell'app può aver richiesto tempo o annullato la domanda.
+      currentCoroutineContext().ensureActive()
+      if (!allowed) return null
+    }
+    return connection.call(
+      AiAssistProtocol.METHOD_ASK, json,
+      onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
+      onHostDied = { hostDied.complete(Unit) },
+    )
   }
 
   /**
@@ -433,11 +460,15 @@ class AiAssistClient internal constructor(
    */
   suspend fun start(request: AiAssistRequest): AiAssistStart = start(request, sendId = null)
 
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  suspend fun start(request: AiAssistRequest, sendId: String?): AiAssistStart = start(request, sendId, beforeSend = null)
+
   /**
-   * R38 · P-35 § 10 (V3-5) · Come [start], ma con il [sendId] scelto dall'app per l'invio (ripetuto solo rimandando la
-   * stessa domanda, mai per una domanda nuova con la stessa frase).
+   * Come [start], con il [sendId] scelto dall'app solo per questa domanda (P-35). R39 · MG-25. [beforeSend] si
+   * esegue sul filo dell'invio prima di ogni tentativo, anche dopo una risposta persa. Con `false` o un'eccezione
+   * salta quel tentativo, chiude l'allegato e restituisce [AiAssistStart.Refused] con [AiAssistError.Withdrawn].
    */
-  suspend fun start(request: AiAssistRequest, sendId: String?): AiAssistStart = withContext(io) {
+  suspend fun start(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): AiAssistStart = withContext(io) {
     val chat = request.chat
     require(chat != null) { "start() vuole una chat: AiAssistChat.New col file, o AiAssistChat.Existing" }
     checkV5(request)
@@ -449,90 +480,94 @@ class AiAssistClient internal constructor(
       require(chat !is AiAssistChat.New || request.file != null) { "una chat nuova nasce col file (versione 1), o senza file col protocollo 5" }
     }
     val file = request.file
-    fun refused(error: AiAssistError): AiAssistStart { file?.source?.let { runCatching { it.close() } }; return AiAssistStart.Refused(error) }
-    // La cartella sicura non esce in nessuna forma, nemmeno verso una PampAI che c'e'.
-    if (file?.source?.sensitive == true) return@withContext refused(AiAssistError(AiAssistError.FileSensitive))
-    val host = when (val l = locate()) {
-      is Located.Found -> l.host
-      is Located.Missing -> return@withContext refused(l.error)
-    }
-    var connection = connector.open(host) ?: return@withContext refused(AiAssistError(AiAssistError.NotInstalled))
-    val agreement = when (val n = negotiateAgreement(connection)) {
-      is Negotiated.Agreed -> n.agreement
-      is Negotiated.Refused -> { connection.close(); return@withContext refused(n.error) }
-    }
-    if (request.v5 && !agreement.history) {
-      // F8.63: il rifiuto verso un ospite senza il 5: niente assist_ask, niente testo.
-      connection.close()
-      return@withContext refused(needsHistory())
-    }
-    if (!request.v5 && !agreement.files) {
-      // Il rifiuto verso un ospite 3: niente indirizzo, niente assist_ask (§ 3). È una regola dell'engine, provata.
-      connection.close()
-      return@withContext refused(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
-    }
-    if (request.untrusted && !agreement.untrusted) {
-      // F8.123 (M-15): un PampAI che non capisce `untrusted` la farebbe come fidata: niente indirizzo, niente assist_ask.
-      connection.close()
-      return@withContext refused(needsUntrusted())
-    }
-    val handle = try {
-      file?.let { attacher.offer(it.source, host) }
-    } catch (e: AiAssistAttachmentRefused) {
-      connection.close()
-      return@withContext AiAssistStart.Refused(e.error)
-    }
-    val effectiveSendId = sendId?.takeIf { AiAssistChatIds.valid(it) }
-      ?: Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { random.nextBytes(it) })
-    val wireRequest = filterKeyboardCapabilities(request, agreement)
-    val json = AiAssistProtocol.askRequest(wireRequest, effectiveSendId, handle?.uri)
-    val inbox = Channel<String>(Channel.UNLIMITED)
-    val hostDied = CompletableDeferred<Unit>()
-    val polled = config.pollIntervalMillis > 0
-    fun askOn(c: AiAssistConnection) = c.call(
-      AiAssistProtocol.METHOD_ASK, json,
-      onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
-      onHostDied = { hostDied.complete(Unit) },
-    )
-    var reply = askOn(connection)
-    if (reply is AiAssistReply.Failed) {
-      // La risposta persa: una volta sola, lo stesso sendId (e lo stesso indirizzo, mai aperto se PampAI non l'ha letta).
-      connection.close()
-      connection = connector.open(host) ?: run { handle?.close(); return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.Interrupted)) }
-      reply = askOn(connection)
-    }
-    val body = (reply as? AiAssistReply.Ok)?.json
-    val error = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else reply.error()
-    val requestId = AiAssistProtocol.requestIdOf(body)
-    if (error != null || requestId == null) {
-      handle?.close()
-      connection.close()
-      return@withContext AiAssistStart.Refused(error ?: AiAssistError(AiAssistError.Failed))
-    }
-    val chatId = AiAssistProtocol.chatIdOf(body) ?: (chat as? AiAssistChat.Existing)?.chatId
-    val ticket = AiAssistTicket(effectiveSendId, requestId, chatId)
-    val live = LiveTicket(ticket, connection, handle)
-    tickets[effectiveSendId] = live
-    live.job = background.launch {
-      var endedHere = false
-      try {
-        live.state.value = live.assembler.progress
-        endedHere = follow(connection, requestId, live.assembler, inbox, hostDied, polled, guardMillis(request)) { p ->
-          // La ricevuta: PampAI ha letto, controllato e salvato il file. L'indirizzo si chiude subito.
-          if (p.fileReceivedBytes != null) live.handle?.close()
-          live.state.value = p
-        }
-      } finally {
-        live.handle?.close()
-        val finished = live.assembler.progress.finished
-        if (!finished || endedHere) cancelQuietly(connection, requestId) else connection.close()
-        live.state.value = live.assembler.progress
-        live.closed = true
-        // Il biglietto resta un minuto, per un observe che arriva tardi; poi c'e' assist_chat.
-        background.launch { delay(config.limits.keepMillis); tickets.remove(effectiveSendId, live) }
+    // Prima di offer la sorgente è nostra, poi la chiude l'indirizzo. Solo un biglietto prende in carico entrambi
+    // i riferimenti aperti (connessione e indirizzo). Ogni altra uscita, anche l'annullamento, passa dal finally.
+    var unofferedSource = file?.source
+    var connection: AiAssistConnection? = null
+    var handle: AiAssistAttachmentHandle? = null
+    try {
+      if (unofferedSource?.sensitive == true) return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.FileSensitive))
+      currentCoroutineContext().ensureActive()
+      val host = when (val l = locate()) {
+        is Located.Found -> l.host
+        is Located.Missing -> return@withContext AiAssistStart.Refused(l.error)
       }
+      currentCoroutineContext().ensureActive()
+      connection = connector.open(host) ?: return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.NotInstalled))
+      currentCoroutineContext().ensureActive()
+      val agreement = when (val n = negotiateAgreement(connection)) {
+        is Negotiated.Agreed -> n.agreement
+        is Negotiated.Refused -> return@withContext AiAssistStart.Refused(n.error)
+      }
+      currentCoroutineContext().ensureActive()
+      if (request.v5 && !agreement.history) return@withContext AiAssistStart.Refused(needsHistory())
+      if (!request.v5 && !agreement.files) {
+        // Senza la 4 nessun indirizzo e nessun assist_ask.
+        return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
+      }
+      if (request.untrusted && !agreement.untrusted) return@withContext AiAssistStart.Refused(needsUntrusted())
+      if (file != null) {
+        unofferedSource = null
+        handle = try {
+          attacher.offer(file.source, host)
+        } catch (e: AiAssistAttachmentRefused) {
+          return@withContext AiAssistStart.Refused(e.error)
+        }
+      }
+      val effectiveSendId = sendId?.takeIf { AiAssistChatIds.valid(it) }
+        ?: Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { random.nextBytes(it) })
+      val wireRequest = filterKeyboardCapabilities(request, agreement)
+      val json = AiAssistProtocol.askRequest(wireRequest, effectiveSendId, handle?.uri)
+      val inbox = Channel<String>(Channel.UNLIMITED)
+      val hostDied = CompletableDeferred<Unit>()
+      val polled = config.pollIntervalMillis > 0
+      var reply = askOn(connection, json, inbox, hostDied, polled, beforeSend)
+      if (reply is AiAssistReply.Failed) {
+        // Risposta persa. Un solo nuovo tentativo con lo stesso sendId e lo stesso indirizzo.
+        connection.close()
+        connection = null
+        currentCoroutineContext().ensureActive()
+        connection = connector.open(host) ?: return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.Interrupted))
+        reply = askOn(connection, json, inbox, hostDied, polled, beforeSend)
+      }
+      if (reply == null) return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.Withdrawn))
+      val body = (reply as? AiAssistReply.Ok)?.json
+      val error = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else reply.error()
+      val requestId = AiAssistProtocol.requestIdOf(body)
+      if (error != null || requestId == null) {
+        return@withContext AiAssistStart.Refused(error ?: AiAssistError(AiAssistError.Failed))
+      }
+      val chatId = AiAssistProtocol.chatIdOf(body) ?: (chat as? AiAssistChat.Existing)?.chatId
+      val ticket = AiAssistTicket(effectiveSendId, requestId, chatId)
+      val live = LiveTicket(ticket, connection, handle)
+      connection = null
+      handle = null
+      tickets[effectiveSendId] = live
+      live.job = background.launch {
+        var endedHere = false
+        try {
+          live.state.value = live.assembler.progress
+          endedHere = follow(live.connection, requestId, live.assembler, inbox, hostDied, polled, guardMillis(request)) { p ->
+            // La ricevuta: PampAI ha letto, controllato e salvato il file. L'indirizzo si chiude subito.
+            if (p.fileReceivedBytes != null) live.handle?.close()
+            live.state.value = p
+          }
+        } finally {
+          live.handle?.close()
+          val finished = live.assembler.progress.finished
+          if (!finished || endedHere) cancelQuietly(live.connection, requestId) else live.connection.close()
+          live.state.value = live.assembler.progress
+          live.closed = true
+          // Il biglietto resta un minuto, per un observe che arriva tardi; poi c'e' assist_chat.
+          background.launch { delay(config.limits.keepMillis); tickets.remove(effectiveSendId, live) }
+        }
+      }
+      AiAssistStart.Started(ticket)
+    } finally {
+      handle?.close()
+      connection?.close()
+      unofferedSource?.let { runCatching { it.close() } }
     }
-    AiAssistStart.Started(ticket)
   }
 
   /**

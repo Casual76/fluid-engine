@@ -135,6 +135,7 @@ object AiAssistTexts {
       AiAssistError.Busy -> if (en) "Aria is busy: try again ${retry(error.retryAfterMillis, true)}" else "Aria è occupata: riprova ${retry(error.retryAfterMillis, false)}"
       AiAssistError.TooLarge -> if (en) "The text is too long for Aria" else "Il testo è troppo lungo per Aria"
       AiAssistError.Cancelled -> if (en) "Cancelled" else "Annullata"
+      AiAssistError.Withdrawn -> if (en) "The page changed. Sending stopped" else "La pagina è cambiata. Invio interrotto"
       AiAssistError.Timeout -> if (en) "Aria didn't answer in time" else "Aria non ha risposto in tempo"
       AiAssistError.Interrupted -> if (en) "Aria stopped" else "Aria si è fermata"
       // R38 · P-32: la maschera vuota, prima di chiamare il servizio.

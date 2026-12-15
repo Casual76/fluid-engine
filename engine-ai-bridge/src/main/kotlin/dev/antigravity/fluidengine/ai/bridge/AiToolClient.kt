@@ -19,6 +19,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 enum class RemoteAvailability { INSTALLED_OK, NEEDS_UPDATE, NOT_INSTALLED, NO_PERMISSION, NOT_READY }
 
+/** R39 · P-96. Il manifest può dichiarare un intero o un booleano. Una lettura tipizzata avviserebbe per l'altro tipo. */
+@Suppress("DEPRECATION")
+internal fun Bundle?.isToolHost(): Boolean = when (val value = this?.get(BridgeProtocol.META_TOOL_HOST)) {
+  is Int -> value == 1
+  is Boolean -> value
+  else -> false
+}
+
 /**
  * Il cliente: trova le app che espongono tool ([discover]) e le chiama. Ogni chiamata passa da un
  * `ContentProviderClient` *unstable*, cosi' un ospite che muore a meta' non uccide il cliente: si
@@ -39,7 +47,7 @@ class AiToolClient(private val context: Context) : BridgeCalls {
     val pm = context.packageManager
     val providers = runCatching { pm.queryContentProviders(null, 0, PackageManager.GET_META_DATA) }.getOrNull().orEmpty()
     return providers
-      .filter { it.metaData?.getInt(BridgeProtocol.META_TOOL_HOST, 0) == 1 }
+      .filter { it.metaData.isToolHost() }
       .map { info -> RemoteHost(info.packageName, info.authority, info.loadLabel(pm).toString()) }
       .distinctBy { it.authority }
   }

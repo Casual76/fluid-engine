@@ -151,6 +151,10 @@ class AgendaToolHostProvider : AiToolHostProvider<AgendaToolContext>() {      //
 <!-- res/xml/file_paths.xml:  <cache-path name="ai-bridge" path="ai-bridge/" /> -->
 ```
 
+Per `TOOL_HOST` usa `android:value="1"` come nell'esempio. Android lo legge come intero. Dalla R39 sia
+`AiToolClient.discover()` sia `AiAssistHostProvider` accettano anche il booleano `true`. Ogni altro valore,
+compresa la stringa `"1"` dentro un `Bundle`, lascia gli strumenti disattivati.
+
 **Comportamento — cosa fa `call`.**
 - **Cancello**, poi dispatch su `method`; qualunque eccezione dentro il dispatch (non quella del cancello) diventa `{error: "<appLabel> non ha risposto: <messaggio>"}`; un metodo sconosciuto e' `{error: "metodo sconosciuto: ..."}`.
 - **`call` blocca un thread Binder.** `describe` e `run` usano `runBlocking(Dispatchers.IO)` con `withTimeoutOrNull(callTimeoutMillis)`: **25 s** di serie, poi il cliente riceve `{error: "<tool> non ha risposto entro N secondi"}` (non «in corso»: non esiste uno stato intermedio per i tool non lunghi). Per un'attesa piu' lunga si **sovrascrive `callTimeoutMillis`**
@@ -224,7 +228,7 @@ da dare al modello. Il registry esclude quei nomi anche dalla ricerca. Se il mod
 l'orchestratore restituisce il motivo senza chiedere conferma o chiamare l'app che espone lo strumento.
 
 **Comportamento.**
-- **`discover()`** elenca i provider con il meta-data `TOOL_HOST` valorizzato a `1` (uno per autorita'); se `queryContentProviders` fallisce restituisce lista vuota. **`availability`** controlla prima che il pacchetto sia installato (`NOT_INSTALLED`), poi chiama `ready`:
+- **`discover()`** elenca i provider con il meta-data `TOOL_HOST` impostato a `1` (intero) o `true` (booleano), uno per autorità; se `queryContentProviders` fallisce restituisce lista vuota. **`availability`** controlla prima che il pacchetto sia installato (`NOT_INSTALLED`), poi chiama `ready`:
   `SecurityException` → `NO_PERMISSION`; provider assente → `NEEDS_UPDATE` (app installata ma senza provider: una versione vecchia); altro errore → `NOT_READY`; `ready: false` → `NOT_READY`.
 - **Nomi e gerarchia.** `RemoteToolSet.of` prefissa con il dominio: tool `agenda_<nome>`, gruppo `agenda_<id>` (con `remoteId` = l'id originale); le **categorie** dell'ospite restano quelle (non prefissate); un gruppo senza categoria, o con una che non c'e', va sotto la prima, e un ospite senza categorie ne riceve una costruita dal dominio
   (cosi' nel router ogni app e' una porta). La descrizione di ogni tool diventa «descrizione (Etichetta app)». I gruppi padre si risolvono dopo averli creati tutti; un tool il cui gruppo non c'e' viene scartato.
@@ -273,6 +277,25 @@ val riassunto = pampai.run(AiAssistRequest(AiAssistTask.summarize(circolare, AiA
 launcher.launch(pampai.consentIntent()); /* nel risultato: */ AiAssistConsent.resultOf(resultCode, data)
 ```
 
+**Controllare la pagina subito prima dell'invio (R39 · MG-25).** Se una foto può diventare privata mentre
+l'app si collega a PampAI, passa a `ask` o `start` un controllo rapido che legga lo stato aggiornato della pagina.
+
+```kotlin
+val domanda = AiAssistRequest(AiAssistTask.answer("Quali foto sono di oggi?"), page = page)
+pampai.ask(domanda, sendId = null, beforeSend = { pageWatch.allowedNow() })
+  .collect { stato -> mostra(stato) }
+
+// Per una domanda con chat o file
+val avvio = pampai.start(domandaConChat, sendId = null, beforeSend = { pageWatch.allowedNow() })
+```
+
+Di serie `beforeSend` è `null` e l'invio resta quello di prima. Il ponte esegue il controllo una volta sullo stesso
+filo che sta per chiamare `assist_ask`. Se `start` perde la risposta, lo ripete prima del secondo tentativo.
+Con `false` o un'eccezione il ponte salta quel tentativo, chiude la connessione e libera l'eventuale allegato.
+`ask` termina con `AiAssistError.Withdrawn` (`withdrawn`) e `start` restituisce `AiAssistStart.Refused` con lo stesso
+errore locale. Non offrire «Riprova» (`retryable = false`). Il blocco del secondo tentativo non annulla il primo,
+che PampAI potrebbe avere già ricevuto.
+
 **Uso, lato PampAI.**
 
 ```kotlin
@@ -295,7 +318,7 @@ class PampaiAssistHost : AiAssistHostProvider() { override fun host() = graph().
 
 **La pagina** (`AiAssistPage`): titolo (120), tipo (40), fino a 8 righe da 160, selezione (2000), **in tutto 2400 caratteri di testo**. F8.122 aggiunge l'indirizzo facoltativo descritto sotto; cio' che sfora si taglia e `truncated` lo dice; `preview()` e' il testo che passa e che il chip mostra. Parte **solo dentro una domanda**. **Il sì** lo chiede PampAI la prima volta (`AiAssistConsent.begin(callerOf(activity))` → `Step.Ask.question` → `answer`), mai l'app; prima del sì una domanda con la pagina riceve `consent_required` e **all'esecutore non arriva niente**. Dalle impostazioni di PampAI: `host.setPageConsent(pkg, Denied)` (ferma le domande in corso con la pagina), `host.setBlocked(pkg, true)` (ferma tutte le sue domande), `host.forget(pkg)`. **La revoca e l'ammissione sono in fila** (R3): le tre scrivono sotto il lucchetto delle domande, e una domanda rilegge i sì sotto lo stesso lucchetto prima di registrarsi; il lavoro parte solo dopo aver avuto il suo `Job`. Così un no detto mentre la domanda passa da `ready` la ferma prima che l'esecutore veda la pagina. **R36 (P-30b): anche le importazioni.** Per ogni app il «no» (`setAppConsent(pkg, Denied)`, quindi anche `setBlocked`) e la fine di un'importazione (`AiAssistChatImporter.saveComplete`) passano uno alla volta: un filo già ricomposto dalla casella delle importazioni ma non ancora accolto, quando arriva il no, resta fuori (`not_authorized`, l'archivio non lo riceve); un salvataggio già cominciato finisce prima che `setAppConsent` ritorni, e dopo non entra più niente. Per questo il no può aspettare la transazione di un filo in corso.
 
-**Il risultato.** `Flow<AiAssistProgress>`: `text` (a parole intere), `status` (una **frase fissa** `line` e `app` per l'icona: «Leggo il meteo» con l'icona di Fluid Weather, F9.4; dalla R4 anche `kind`, `icon`, `thought`, `title`), `steps` e `workMillis` (R4, vedi «Le righe di stato e il ragionamento»), `receipts` (`line`, `app`, `outcome` `done`/`uncertain`/`failed`), `done`, `error`. Gli errori sono **codici fissi** (`AiAssistError.*`) con le parole dell'engine (`message()`, italiano e inglese): `not_installed` «PampAI non c'è», `needs_update`, `not_authorized`, `consent_required`, `not_ready` (con la riga di PampAI), `limit_reached` (con `retryAfterMillis`: «riprova fra 2 minuti»), `busy`, `too_large`, `cancelled` «Annullata», `timeout` «Aria non ha risposto in tempo», `interrupted` «Aria si è fermata», `failed` (dalla F9.11 l'assistente che parla è Aria, sotto «Aria e PampAI»). Un'eccezione dell'esecutore esce come `failed` **senza il suo messaggio**; l'esecutore da' un codice con `AiAssistException`. **«Riprova» solo dove serve** (F9.1d): `AiAssistError.retryable` e' vero per `timeout`, `interrupted`, `failed` (e un codice sconosciuto), `busy` e `limit_reached` (dopo `retryAfterMillis`), `consent_required` (riprovare riapre il foglio del sì); falso per `not_authorized` (il tasto e' gia' spento, e non si rivela altro), `not_installed`, `needs_update`, `not_ready` (prima l'azione del tasto spento), `too_large` e `cancelled`. Un'app che fa molte domande di fila (una misura, un lotto) aspetta `retryAfterMillis` quando arriva `limit_reached`, e la rifa'. **Dopo una scrittura** (R3): `AiAssistProgress.retryable` è come quello dell'errore, ma falso se c'è una ricevuta fatta o da verificare (un tool ha già scritto, e la stessa domanda lo rifarebbe): è quello da usare per il tasto «Riprova».
+**Il risultato.** `Flow<AiAssistProgress>`: `text` (a parole intere), `status` (una **frase fissa** `line` e `app` per l'icona: «Leggo il meteo» con l'icona di Fluid Weather, F9.4; dalla R4 anche `kind`, `icon`, `thought`, `title`), `steps` e `workMillis` (R4, vedi «Le righe di stato e il ragionamento»), `receipts` (`line`, `app`, `outcome` `done`/`uncertain`/`failed`), `done`, `error`. Gli errori sono **codici fissi** (`AiAssistError.*`) con le parole dell'engine (`message()`, italiano e inglese): `not_installed` «PampAI non c'è», `needs_update`, `not_authorized`, `consent_required`, `not_ready` (con la riga di PampAI), `limit_reached` (con `retryAfterMillis`: «riprova fra 2 minuti»), `busy`, `too_large`, `cancelled` «Annullata», `timeout` «Aria non ha risposto in tempo», `interrupted` «Aria si è fermata», `failed` (dalla F9.11 l'assistente che parla è Aria, sotto «Aria e PampAI»). Un'eccezione dell'esecutore esce come `failed` **senza il suo messaggio**; l'esecutore da' un codice con `AiAssistException`. **«Riprova» solo dove serve** (F9.1d): `AiAssistError.retryable` e' vero per `timeout`, `interrupted`, `failed` (e un codice sconosciuto), `busy` e `limit_reached` (dopo `retryAfterMillis`), `consent_required` (riprovare riapre il foglio del sì); falso per `not_authorized` (il tasto e' gia' spento, e non si rivela altro), `not_installed`, `needs_update`, `not_ready` (prima l'azione del tasto spento), `too_large`, `cancelled` e `withdrawn`. Un'app che fa molte domande di fila (una misura, un lotto) aspetta `retryAfterMillis` quando arriva `limit_reached`, e la rifa'. **Dopo una scrittura** (R3): `AiAssistProgress.retryable` è come quello dell'errore, ma falso se c'è una ricevuta fatta o da verificare (un tool ha già scritto, e la stessa domanda lo rifarebbe): è quello da usare per il tasto «Riprova».
 
 **Comportamento: i tempi e l'annullamento.** `assist_ask` risponde subito; la domanda ha un tempo massimo (di serie 60 s, tenuto fra 1 e 120 s) allo scadere del quale l'ospite chiude con `timeout` **all'ora giusta anche se l'esecutore non si ferma** (e lo cancella). L'app ha la sua guardia: tempo + `graceMillis` (5 s). Cancellare chi raccoglie manda `assist_cancel` (al massimo 2 s di attesa); se l'app muore il canale muore e l'ospite annulla; se PampAI muore il gettone muore e l'app chiude con `interrupted`. Se PampAI tace per 2 s l'app controlla con `assist_poll` (un tool lungo, o un invio perso: anche la fine persa arriva cosi').
 

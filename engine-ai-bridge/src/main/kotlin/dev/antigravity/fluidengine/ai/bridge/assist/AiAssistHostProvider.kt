@@ -12,6 +12,7 @@ import android.os.Parcel
 import android.os.Process
 import android.os.RemoteException
 import dev.antigravity.fluidengine.ai.bridge.BridgeProtocol
+import dev.antigravity.fluidengine.ai.bridge.isToolHost
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProposalResult
 import dev.antigravity.fluidengine.ai.memory.AiMemoryProtocol
 import kotlinx.coroutines.CancellationException
@@ -214,7 +215,7 @@ abstract class AiAssistHostProvider : ContentProvider() {
   protected open fun toolsAuthorityOf(packageName: String): String? {
     val pm = context?.packageManager ?: return null
     val info = pm.getPackageInfo(packageName, PackageManager.GET_PROVIDERS or PackageManager.GET_META_DATA)
-    return info.providers?.firstOrNull { it.metaData?.getInt(BridgeProtocol.META_TOOL_HOST, 0) == 1 }?.authority?.substringBefore(';')
+    return info.providers?.firstOrNull { it.metaData.isToolHost() }?.authority?.substringBefore(';')
   }
 
   companion object {

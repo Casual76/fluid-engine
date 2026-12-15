@@ -494,12 +494,12 @@ data class AiAssistError(
    * [Interrupted], [Failed] (e ogni codice sconosciuto), [Busy] e [LimitReached] (dopo [retryAfterMillis]),
    * [ConsentRequired] (riprovare riapre il foglio del sì). No quando non cambierebbe niente: [NotAuthorized] (PampAI o
    * l'utente hanno detto di no, e il tasto si spegne: [AiAssistEntry]), [NotInstalled], [NeedsUpdate] e [NotReady] (serve
-   * prima l'azione del tasto spento), [TooLarge] (la stessa domanda sarebbe ancora troppo lunga) e [Cancelled] (l'ha
-   * fermata l'utente).
+   * prima l'azione del tasto spento), [TooLarge] (la stessa domanda sarebbe ancora troppo lunga), [Cancelled] (l'ha
+   * fermata l'utente) e [Withdrawn] (la pagina è cambiata prima dell'invio).
    */
   val retryable: Boolean
     get() = when (code) {
-      NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled, ImportUnsupported -> false
+      NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled, Withdrawn, ImportUnsupported -> false
       // F9.13: questi chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
       FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
       // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).
@@ -535,6 +535,8 @@ data class AiAssistError(
     const val Busy = "busy"
     const val TooLarge = "too_large"
     const val Cancelled = "cancelled"
+    /** R39 · MG-25. L'app ha ritirato l'invio. È un esito locale, escluso da [Codes] per non accettarlo dall'ospite. */
+    const val Withdrawn = "withdrawn"
     const val Timeout = "timeout"
     const val Interrupted = "interrupted"
     const val Failed = "failed"
@@ -716,7 +718,7 @@ data class AiAssistError(
     /** I codici propri della dettatura a pezzi (R38, P-39). */
     val DictateChunksCodes: Set<String> = setOf(ChunkOutOfOrder, ChunkTooLong)
 
-    /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
+    /** I codici usati dal protocollo. Un codice sconosciuto si legge come [Failed]. */
     val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed, ImportUnsupported) + FileCodes + DictationCodes + ResultCodes + TranscriptionCodes + ImageEditCodes + ImagesCodes + DeviceCodes + DictateChunksCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */

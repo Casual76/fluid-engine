@@ -1401,7 +1401,7 @@ quando la finestra si allarga: `snapTo(false)` o toglierlo.
 
 ## Il foglio data e ora: `FluidDateTimeSheet` (Fase 1 di Pampa Mail, 3.1.0)
 
-**Cos'è.** Il foglio di vetro per scegliere **un istante**: proposte rapide dell'app («Stasera», «Domani alle 9»), una griglia del mese e l'ora, minuti compresi. Serve a posticipare un messaggio, programmare un invio,
+**Cos'è.** Il foglio di vetro per scegliere **un istante**: proposte rapide dell'app («Stasera», «Domani alle 9»), una griglia del mese e l'ora, minuti compresi (due **ruote**, come su iPhone, dalla R39). Serve a posticipare un messaggio, programmare un invio,
 fissare una scadenza. Non è un selettore di Material: righe, pressione e foglio sono quelli dell'engine (`FluidGlassModalPortal(presentation = Sheet)`), quindi il vetro, il back e il fuoco sono già giusti. File:
 `FluidDateTimeSheet.kt`, `FluidDateTimeMath.kt` (calcolo, interno).
 
@@ -1426,6 +1426,17 @@ FluidDateTimeSelection(instant: Instant, zone: ZoneId)           // il risultato
   `zone` in cui è stato scelto; programmare l'invio resta dell'app.
 - **Le proposte sono dell'app.** L'engine non inventa tempi relativi specifici di un dominio («Dopo pranzo»): l'app li calcola come `Instant` (con la sua zona e il suo orologio) e li passa con etichetta e dettaglio. Senza
   proposte il foglio si apre direttamente sulla scelta personalizzata.
+- **Calendario e ora si portano in vista, e «Conferma» aspetta di averli visti** (R39 · M-151, Pampa Mail). Toccando «Scegli data e ora» (o aprendo il foglio senza proposte) il calendario si porta in vista nel corpo che scorre, senza
+  restare sotto i tasti. Con data e ora scelte a mano «Conferma» **resta spento finché il calendario e l'ora non sono comparsi sullo schermo almeno una volta**, o finché il dito non li ha toccati (un giorno scelto, un'ora girata, anche
+  da TalkBack): mai un'ora che chi la conferma non ha visto. «Comparso» vuol dire che la parte che se ne vede, ritagliata dal corpo che scorre, copre il **mezzo** del blocco con 32 dp di margine: per la ruota è la fascia del valore
+  scelto. Una proposta rapida accende «Conferma» subito, come prima; tornare dalla proposta a «Scegli data e ora» non fa perdere quello che si è visto. Il visto si azzera a ogni apertura del foglio e sopravvive al ripristino dello stato.
+  Su un telefono calendario e ora non stanno insieme nel foglio (640 dp al massimo, meno testata e tasti): si vede il calendario, e l'ora quando si scorre di poco.
+- **Ore e minuti sono ruote** (R39 · M-151): `FluidTimeWheel` ([controlli-gesto.md](controlli-gesto.md)) al posto dei tasti «−» e «+», che cambiavano di uno (37 tocchi per +37 minuti). A 24 ore due ruote (ore, minuti), a 12 ore tre
+  (ore, minuti e AM/PM, nell'ordine della lingua). Ogni ruota è un nodo regolabile per TalkBack: il nome (`FluidLabels.dateTime.hour` e `.minute`; AM/PM prende il suo dalla lingua), il valore, l'intervallo, «Aumenta» e «Diminuisci»
+  (`increase`, `decrease`), come prima. Un'ora che non esiste (il salto dell'ora legale) o che si ripete si tratta come prima. Nessuna firma pubblica cambia.
+- **Il sottotitolo di serie non porta i secondi** (R39 · M-151). Una proposta senza `detail` mostra la data media e l'ora senza secondi, nel formato dell'ora scelto (24 o 12 ore): «9 nov 2026, 12:00», «Nov 9, 2026, 12:00 PM». Prima
+  l'ora era `FormatStyle.MEDIUM` e scriveva «08:00:00». Un `detail` dato dall'app si mostra com'è.
+- **Il giorno scelto si vede anche al buio** (R39 · M-151): sul tema scuro e in AMOLED il giorno scelto del calendario è un cerchio pieno nell'accento, col numero `onPrimary` ([date.md](date.md)).
 - **Precisione al minuto.** I controlli personalizzati scelgono minuti interi (le proposte rapide valgono invece **all'istante esatto** che l'app ha passato, secondi compresi); un intervallo che non contiene nessun minuto intero non ha selezione personalizzata (le proposte rapide, esatte, restano usabili).
 - **La griglia del mese è il calendario in pagina** (4.0, F8.8): `FluidCalendar` con un giorno solo, la testata col mese e le frecce, il mese che cambia anche col dito, oggi nell'accento ([date.md](date.md)). TalkBack legge il giorno intero, con l'anno.
 - **Testo grande.** La griglia del mese ha sette colonne vere: a testo grande le celle crescono e la griglia **scorre di lato** invece di stringere i bersagli sotto i 48 dp o di tagliare i numeri; il mese allora cambia con le frecce.
@@ -1588,6 +1599,10 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
 - `FluidDrawerRulesTest` (`engine-ui`, 12) e `FluidDrawerTest` (`sample`, 17; 3.1.0): la larghezza (85% al massimo, mai negativa), il rilascio con la regola del back delle pagine (lento = distanza, spinta = chiude, contraria = tiene
   aperto), lo stato che salva solo «aperto o chiuso»; poi il comportamento: si apre col tasto e si chiude toccando la pagina oscurata, il back chiude il pannello e non la pagina, **menu → pannello → selezione → pagina**, riaperto torna
   davanti alla selezione, il dito lo segue 1:1 (anche dalla pagina oscurata) e verso destra non si muove, **nessun gesto dal bordo lo apre**, movimento ridotto, TalkBack (pagina nascosta, annuncio, «chiudi»), ricreazione, tolto da aperto.
+- `R39M151DateTimeSheetTest` (`sample`, R39 · M-151, Robolectric): il calendario portato in vista, «Conferma» spento finché l'ora non è stata in vista e acceso dopo, acceso da una proposta e da un tocco sull'ora, il giorno scelto nei
+  pixel veri sul tema scuro e in AMOLED, il sottotitolo senza secondi in italiano, in inglese e a 24 ore, le ruote al posto di «+» e «−», ore e minuti a 24 ore, AM/PM a 12 ore, «Aumenta» e «Diminuisci» per TalkBack;
+  `R39M151SelectedDayContrastTest` (`engine-ui`: segno ≥ 3:1 e numero ≥ 4,5:1 su ogni accento e su ogni fondo, scuro e AMOLED), `R39M151BlockSeenTest` (quando un blocco conta come visto) e `R39M151SignatureTest` (le firme
+  JVM della R38 restano).
 - `FluidDateTimeMathTest` (`engine-ui`, 6) e `FluidDateTimeSheetTest` (`sample`, 10): salti e ripetizioni dell'ora legale, anni bisestili e confini di mese, primo giorno della settimana per lingua, limiti e riverifica del passato alla
   conferma, giorni locali a cavallo dell'ora legale e della mezzanotte, minuto iniziale dentro i limiti; la conferma una volta sola con la zona, l'annullo che non conferma, l'orologio riletto alla conferma, il foglio a testo grande, scuro,
   movimento ridotto e inglese, il back che annulla, lo stato che sopravvive al ripristino.

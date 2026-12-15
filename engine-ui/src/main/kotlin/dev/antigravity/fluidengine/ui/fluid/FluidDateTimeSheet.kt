@@ -2,9 +2,13 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -14,11 +18,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
@@ -30,6 +41,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.min
 
 /** A caller-resolved proposal. The engine never invents domain-specific relative times. */
 @Immutable
@@ -49,6 +61,12 @@ data class FluidDateTimeSelection(val instant: Instant, val zone: ZoneId)
  * minute has no custom selection (exact quick instants remain usable). Confirmation re-reads [clock], so a stale selection cannot escape validation.
  * [locale] controls week start and date formats; the system controls 12/24h unless overridden.
  * No Material picker is used: the existing Fluid rows, press feedback and sheet own the presentation.
+ *
+ * **R39 · M-151.** «Choose date and time» scrolls the calendar into view inside the sheet. «Confirm» is on for a quick
+ * proposal, but with a custom date and time it turns on only after the calendar and the time have been on screen at least
+ * once (or touched): never a time the person has not seen. Hours and minutes are wheels, as on iPhone ([FluidTimeWheel]),
+ * with AM/PM in 12-hour mode; TalkBack keeps the value and «increase»/«decrease» on each wheel. The default subtitle of a
+ * proposal has no seconds. No parameter changed.
  */
 @Composable
 fun FluidDateTimeSheet(
@@ -125,20 +143,31 @@ private fun DateTimeBody(
   var offsetText by state.offset
   var delivered by state.delivered
   var rejected by remember { mutableStateOf(false) }
+  // M-151: con data e ora scelte a mano «Conferma» aspetta che calendario e ora siano stati in vista (o toccati).
+  val seenMargin = with(LocalDensity.current) { FluidDateTimeSheetDefaults.SeenMargin.toPx() }
+  val calendarRequester = remember { BringIntoViewRequester() }
+  // Il calendario si porta in vista appena si sceglie «Scegli data e ora» (e all'apertura, senza proposte). Dopo un
+  // fotogramma: prima il calendario non e' ancora posato, e la richiesta non sa dove portarlo. Gia' in vista non sposta niente.
+  LaunchedEffect(custom) {
+    if (!custom) return@LaunchedEffect
+    withFrameNanos { }
+    calendarRequester.bringIntoView()
+  }
   val offsets = zone.rules.getValidOffsets(local)
   val instant = if (custom) FluidDateTimeMath.resolve(local, zone, offsetText?.let(ZoneOffset::of))
     else quick?.let(Instant::parse)
   val valid = FluidDateTimeMath.valid(instant, now, min, max)
+  val seen = !custom || (state.calendarSeen.value && state.timeSeen.value)
   fun update(value: LocalDateTime) { localText = value.toString(); offsetText = null; rejected = false }
   FluidSheetScaffold(
     title = title, message = message,
     actions = {
       FluidButton(words.confirm, {
-        if (!delivered && FluidDateTimeMath.valid(instant, clock.instant(), min, max)) {
+        if (!delivered && seen && FluidDateTimeMath.valid(instant, clock.instant(), min, max)) {
           delivered = true
           confirm(FluidDateTimeSelection(instant!!, zone))
-        } else { now = clock.instant(); rejected = true }
-      }, enabled = valid && !delivered, fillWidth = true, size = FluidButtonSize.Large)
+        } else if (seen) { now = clock.instant(); rejected = true }
+      }, enabled = valid && seen && !delivered, fillWidth = true, size = FluidButtonSize.Large)
       FluidButton(words.cancel, dismiss, style = FluidButtonStyle.Plain, fillWidth = true, size = FluidButtonSize.Large)
     },
   ) {
@@ -147,7 +176,7 @@ private fun DateTimeBody(
         if (index > 0) FluidListDivider()
         DateTimeChoiceRow(option.label, !custom && quick == option.instant.toString(), {
           custom = false; quick = option.instant.toString(); rejected = false
-        }, subtitle = option.detail ?: option.instant.atZone(zone).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM).withLocale(locale)),
+        }, subtitle = option.detail ?: fluidDateTimeProposalSubtitle(option.instant, zone, locale, use24Hour),
           enabled = FluidDateTimeMath.valid(option.instant, now, min, max))
       }
       FluidListDivider()
@@ -159,9 +188,10 @@ private fun DateTimeBody(
       FluidCalendarContent(
         selection = FluidDateSelection.Single(local.toLocalDate()),
         onSelectionChange = { picked ->
+          state.calendarSeen.value = true
           (picked as? FluidDateSelection.Single)?.date?.let { update(LocalDateTime.of(it, local.toLocalTime())) }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(calendarRequester).seenWhenShown(state.calendarSeen, seenMargin),
         state = calendar,
         marks = null,
         minDate = null,
@@ -175,9 +205,20 @@ private fun DateTimeBody(
       val pattern = DateFormat.getBestDateTimePattern(locale, if (use24Hour) "Hm" else "hm")
       Text(local.format(DateTimeFormatter.ofPattern(pattern, locale)) + " / " + zone.id,
         style = MaterialTheme.typography.titleMedium)
-      TimeAdjuster(words.hour, local.hour, 23, words,
-        if (use24Hour) local.hour.toString() else local.format(DateTimeFormatter.ofPattern("h a", locale))) { update(local.withHour(it)) }
-      TimeAdjuster(words.minute, local.minute, 59, words) { update(local.withMinute(it)) }
+      // R39 · M-151: ore e minuti (e AM/PM) sono ruote come su iPhone; prima erano due coppie di tasti «-» e «+» che
+      // cambiavano di uno (37 tocchi per +37 minuti). La ruota ha il nome, il valore, «aumenta» e «diminuisci» per TalkBack.
+      FluidTimeWheel(
+        time = local.toLocalTime(),
+        onTimeChange = { picked ->
+          state.timeSeen.value = true
+          update(LocalDateTime.of(local.toLocalDate(), picked))
+        },
+        modifier = Modifier.seenWhenShown(state.timeSeen, seenMargin),
+        use24Hour = use24Hour,
+        locale = locale,
+        hourDescription = words.hour,
+        minuteDescription = words.minute,
+      )
       if (offsets.isEmpty()) Text(words.gap, color = MaterialTheme.colorScheme.error)
       if (offsets.size > 1) {
         Text(words.overlap)
@@ -189,27 +230,6 @@ private fun DateTimeBody(
       }
     }
     if (rejected || (instant != null && !valid)) Text(words.invalid, color = MaterialTheme.colorScheme.error)
-  }
-}
-
-@Composable
-private fun TimeAdjuster(label: String, value: Int, maximum: Int, words: FluidDateTimeLabels, displayValue: String = value.toString(), change: (Int) -> Unit) {
-  val haptics = rememberFluidHaptics()
-  fun adjust(delta: Int): Boolean { change(Math.floorMod(value + delta, maximum + 1)); haptics.play(FluidHapticEvent.Tick); return true }
-  Column(Modifier.fillMaxWidth().semantics {
-    contentDescription = label
-    stateDescription = displayValue
-    progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..maximum.toFloat(), maximum - 1)
-    setProgress { requested -> change(requested.toInt().coerceIn(0, maximum)); haptics.play(FluidHapticEvent.Tick); true }
-    customActions = listOf(CustomAccessibilityAction(words.increase) { adjust(1) }, CustomAccessibilityAction(words.decrease) { adjust(-1) })
-  }) {
-    Text("$label: $displayValue", style = MaterialTheme.typography.bodyLarge)
-    Row {
-      FluidButton("-", { adjust(-1) }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = "${words.decrease} $label" },
-        style = FluidButtonStyle.Plain, haptic = null, grip = FluidPressGrip.YieldsToScroll)
-      FluidButton("+", { adjust(1) }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = "${words.increase} $label" },
-        style = FluidButtonStyle.Plain, haptic = null, grip = FluidPressGrip.YieldsToScroll)
-    }
   }
 }
 
@@ -238,17 +258,84 @@ private class DateTimeState(localText: String, customOnly: Boolean) {
   val quick = mutableStateOf<String?>(null)
   val offset = mutableStateOf<String?>(null)
   val delivered = mutableStateOf(false)
+  /** M-151: il calendario e l'ora sono stati in vista (o toccati) in questa apertura; si azzera a ogni apertura. */
+  val calendarSeen = mutableStateOf(false)
+  val timeSeen = mutableStateOf(false)
   fun reset(text: String, customOnly: Boolean) {
     local.value = text; month.value = YearMonth.from(LocalDateTime.parse(text)).toString()
     custom.value = customOnly; quick.value = null; offset.value = null; delivered.value = false
+    calendarSeen.value = false; timeSeen.value = false
   }
   companion object {
     val Saver = listSaver<DateTimeState, String>(
-      save = { listOf(it.local.value, it.month.value, it.custom.value.toString(), it.quick.value.orEmpty(), it.offset.value.orEmpty(), it.delivered.value.toString()) },
+      save = {
+        listOf(it.local.value, it.month.value, it.custom.value.toString(), it.quick.value.orEmpty(), it.offset.value.orEmpty(),
+          it.delivered.value.toString(), it.calendarSeen.value.toString(), it.timeSeen.value.toString())
+      },
       restore = { saved -> DateTimeState(saved[0], saved[2].toBoolean()).apply {
         month.value = saved[1]; quick.value = saved[3].ifEmpty { null }
         offset.value = saved[4].ifEmpty { null }; delivered.value = saved[5].toBoolean()
+        // Lo stato salvato da una versione di prima non ha questi due: li' non si e' visto niente.
+        calendarSeen.value = saved.getOrNull(6).toBoolean(); timeSeen.value = saved.getOrNull(7).toBoolean()
       } },
     )
+  }
+}
+
+/** Le misure del foglio data e ora (R39 · M-151). */
+internal object FluidDateTimeSheetDefaults {
+  /**
+   * Quanto del mezzo di un blocco deve stare in vista perche' il blocco conti come visto: 32 dp sopra e sotto il centro.
+   * Nella ruota il centro e' la fascia del valore scelto (alta 34 dp, 53 al testo piu' grande: mezza fascia sta in 27 dp),
+   * quindi il valore scelto sta in vista per intero; nel calendario sono le righe di mezzo.
+   */
+  val SeenMargin: Dp = 32.dp
+}
+
+/**
+ * Un blocco che va da [top] a [bottom] (pixel della radice, anche fuori dalla parte visibile) e' stato in vista quando la
+ * parte che se ne vede, da [visibleTop] a [visibleBottom], copre il suo mezzo con [margin] da ogni lato (un blocco piu'
+ * basso di due margini deve vedersi tutto). Per l'ora vuol dire la fascia della ruota, cioe' il valore scelto; non basta
+ * una punta che sbuca sotto il calendario.
+ */
+internal fun fluidDateTimeBlockSeen(top: Float, bottom: Float, visibleTop: Float, visibleBottom: Float, margin: Float): Boolean {
+  if (bottom <= top || visibleBottom <= visibleTop) return false
+  val middle = (top + bottom) / 2f
+  val reach = min(margin, (bottom - top) / 2f)
+  return visibleTop <= middle - reach && visibleBottom >= middle + reach
+}
+
+/**
+ * Segna [seen] quando il blocco e' stato in vista nel foglio che scorre ([fluidDateTimeBlockSeen], sul rettangolo
+ * ritagliato dai suoi genitori) o quando lo si tocca: un dito sul blocco lo ha visto, anche se i tasti ne coprono un pezzo.
+ * Visto una volta, resta visto per questa apertura: il modificatore non fa piu' niente.
+ */
+private fun Modifier.seenWhenShown(seen: MutableState<Boolean>, margin: Float): Modifier =
+  if (seen.value) this else this
+    .onGloballyPositioned { coordinates ->
+      if (!seen.value && coordinates.isAttached) {
+        val top = coordinates.positionInRoot().y
+        val shown = coordinates.boundsInRoot()
+        if (fluidDateTimeBlockSeen(top, top + coordinates.size.height, shown.top, shown.bottom, margin)) seen.value = true
+      }
+    }
+    .pointerInput(seen) {
+      awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        seen.value = true
+      }
+    }
+
+/**
+ * Il sottotitolo di serie di una proposta senza `detail`: data media e ora **senza secondi**, nel formato dell'ora della
+ * riga del calendario (24 o 12 ore). Prima era `FormatStyle.MEDIUM` anche per l'ora, che i secondi li scrive («08:00:00»).
+ */
+internal fun fluidDateTimeProposalSubtitle(instant: Instant, zone: ZoneId, locale: Locale, use24Hour: Boolean): String {
+  val dateTime = instant.atZone(zone)
+  return runCatching {
+    val pattern = DateFormat.getBestDateTimePattern(locale, if (use24Hour) "yMMMdHm" else "yMMMdhm")
+    dateTime.format(DateTimeFormatter.ofPattern(pattern, locale))
+  }.getOrElse {
+    dateTime.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale))
   }
 }

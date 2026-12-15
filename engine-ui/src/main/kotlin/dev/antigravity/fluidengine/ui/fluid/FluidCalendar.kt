@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -482,6 +484,9 @@ fun rememberFluidCalendarState(
  * - **Un intervallo** (F8.35) e' una capsula piena nell'accento per ogni riga, tonda all'inizio, alla fine e dove va a
  *   capo a fine settimana o a fine mese; un giorno solo e' un cerchio. Tutti i giorni dentro hanno lo stesso numero,
  *   nell'inchiostro del tema sull'accento (`onPrimary`, almeno 4,5:1), e «oggi» resta in semigrassetto.
+ * - **Il giorno scelto** e' un cerchio con l'accento al 12% e il numero nell'accento; «oggi» scelto e' un cerchio pieno.
+ *   **Sul tema scuro e in AMOLED** (R39, M-151) anche il giorno scelto e' un cerchio pieno nell'accento col numero
+ *   `onPrimary`: il 12% stava a 1,2:1 sul fondo e il giorno si perdeva. Il segno sta a 3:1 o piu', il numero a 4,5:1.
  * - **Il mese cambia col dito**, scorrendo di lato: la pagina segue il dito, nitida, e si posa sul mese giusto (al piu'
  *   uno piu' in la', come una pagina di `UIScrollView`), o con le frecce della testata. Fra i limiti [minDate] e
  *   [maxDate] non si esce: oltre, la pagina resiste.
@@ -531,6 +536,9 @@ internal class FluidCalendarCells {
   var describe by mutableStateOf<(LocalDate) -> String>({ it.toString() })
   var numbers by mutableStateOf<Array<String>>(Array(31) { (it + 1).toString() })
   var onTap: (LocalDate) -> Unit = {}
+
+  /** Vero se il calendario sta su una superficie scura (M-151): il giorno scelto e' un cerchio pieno, come oggi. */
+  var darkSurface by mutableStateOf(false)
 
   /** I segni che stanno entrando (sfocati), animati da un solo orologio per tutto il calendario. */
   val reveals = ArrayList<FluidCalendarMarkReveal>()
@@ -606,6 +614,7 @@ internal fun FluidCalendarContent(
   // Le celle leggono queste scritture nella stessa composizione: e' il disegno di `rememberUpdatedState`.
   cells.selection = selection
   cells.today = today.toEpochDay()
+  cells.darkSurface = GlassDefaults.isDarkSurface()
   cells.marks = marks
   cells.labels = labels
   cells.enabled = remember(minDate, maxDate, isDateEnabled) {
@@ -1228,14 +1237,16 @@ private fun CalendarDay(
   val accent = scheme.primary
   val inRange = style and (FluidCalendarStyle.RangeStart or FluidCalendarStyle.RangeEnd or FluidCalendarStyle.InRange) != 0
   val selected = style and FluidCalendarStyle.Selected != 0
-  // Il cerchio pieno di un giorno scelto (uno solo, o uno dei giorni sparsi) quando e' oggi, come `DatePicker`.
-  val solid = selected && isToday
+  // Il cerchio pieno di un giorno scelto (uno solo, o uno dei giorni sparsi) quando e' oggi, come `DatePicker`; dalla
+  // R39 (M-151) anche sul tema scuro, dove il cerchio al 12% non si distingue (vedi [fluidCalendarSelectedLook]).
+  val look = fluidCalendarSelectedLook(scheme, isToday, cells.darkSurface)
+  val solid = selected && look.solid
   // F8.35: nel periodo tutti i giorni hanno lo stesso numero, il primo e l'ultimo come quelli in mezzo, nell'inchiostro
   // che il tema mette sull'accento (`onPrimary`). Col verde di serie e' quello scuro: il bianco farebbe 3,35:1 in chiaro
   // e 1,81:1 in scuro, questo 5,5:1 e 10,2:1. Un giorno spento dentro il periodo resta a meta'.
   val ink = when {
     inRange -> if (enabled) scheme.onPrimary else scheme.onPrimary.copy(alpha = 0.5f)
-    solid -> scheme.onPrimary
+    solid -> look.ink
     !enabled -> scheme.onSurface.copy(alpha = 0.3f)
     selected || isToday -> accent
     else -> scheme.onSurface
@@ -1251,14 +1262,14 @@ private fun CalendarDay(
   }
   // R6 (w4 sol 5): un giorno che e' inizio e fine ha lo stato suo, cosi' il secondo tocco si sente.
   val rangeState = if (outside) null else labels.rangeState(style)
-  val tint = accent.copy(alpha = FluidCalendarDefaults.SelectedTintAlpha)
+  val fill = look.fill
   val withMarks = marks != null
   val base = Modifier
     .size(column, row)
     .then(
       if (!selected) Modifier else Modifier.drawBehind {
         val r = circle.toPx() / 2f
-        drawCircle(if (solid) accent else tint, r, Offset(size.width / 2f, size.height / 2f))
+        drawCircle(fill, r, Offset(size.width / 2f, size.height / 2f))
       },
     )
   val cell = if (outside) {
@@ -1306,6 +1317,27 @@ private fun CalendarDay(
     }
   }
 }
+
+/**
+ * Come si disegna un giorno scelto (M-151): il riempimento del cerchio e l'inchiostro del numero.
+ *
+ * Sul chiaro e' quello di sempre: un cerchio con l'accento al 12% e il numero nell'accento; «oggi» e' pieno nell'accento,
+ * col numero `onPrimary`. **Sullo scuro e in AMOLED il 12% non basta**: il cerchio sta a 1,2:1 sul fondo, e il giorno
+ * scelto si perdeva fra gli altri (Mail, F5.6). Li' anche il giorno scelto e' un cerchio pieno nell'accento col numero
+ * `onPrimary`: il segno sta ad almeno 3:1 sul fondo (la soglia dei segni di stato) e il numero ad almeno 4,5:1 sul cerchio
+ * (quella dei testi), su ogni accento e su ogni fondo del tema (`R39M151SelectedDayContrastTest`).
+ */
+internal fun fluidCalendarSelectedLook(scheme: ColorScheme, isToday: Boolean, dark: Boolean): FluidCalendarSelectedLook =
+  if (isToday || dark) FluidCalendarSelectedLook(fill = scheme.primary, ink = scheme.onPrimary, solid = true)
+  else FluidCalendarSelectedLook(
+    fill = scheme.primary.copy(alpha = FluidCalendarDefaults.SelectedTintAlpha),
+    ink = scheme.primary,
+    solid = false,
+  )
+
+/** Il disegno del giorno scelto: il cerchio ([fill], pieno se [solid]) e il numero ([ink]). */
+@Immutable
+internal class FluidCalendarSelectedLook(val fill: Color, val ink: Color, val solid: Boolean)
 
 @Composable
 private fun CalendarMark(mark: FluidCalendarMark, color: Color, reveal: FluidCalendarMarkReveal, modifier: Modifier) {

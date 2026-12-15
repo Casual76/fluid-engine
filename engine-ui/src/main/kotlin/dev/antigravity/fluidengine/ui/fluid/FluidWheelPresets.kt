@@ -142,7 +142,7 @@ fun FluidDurationWheel(
 /**
  * L'ora a ruota di `UIDatePicker` (`.time`, stile `.wheels`): ore e minuti, e in 12 ore anche AM e PM, nell'ordine della
  * lingua (in coreano e in giapponese AM e PM vengono prima). Fatta per stare in un foglio o in una riga che si apre, e
- * per prendere il posto dei tasti «−» e «+» di `FluidDateTimeSheet` (F8.8).
+ * per prendere il posto dei tasti «−» e «+» di `FluidDateTimeSheet` (F8.8, e dalla R39 · M-151 e' quello che il foglio usa).
  *
  * **Le colonne sono collegate**, come in iOS: in 12 ore la ruota delle ore che passa da 11 a 12 (o torna da 12 a 11)
  * gira anche AM e PM. Il verso e' quello del moto vero della colonna, contato in voci (F8.2d): 8 AM portate avanti di
@@ -219,6 +219,8 @@ fun FluidTimeWheel(
       selected = if (shown.hour < 12) 0 else 1,
       onSelectedChange = { p -> propose(current.withHour(current.hour % 12 + if (p == 0) 0 else 12)) },
       label = remember(symbols) { { i: Int -> symbols[i] } },
+      // R39 (M-151): la ruota di AM e PM ha un nome per TalkBack, preso dalla lingua («AM/PM»): senza, leggeva solo il valore.
+      contentDescription = symbols[0] + "/" + symbols[1],
       textAlign = TextAlign.Start,
     )
     if (periodFirst) listOf(periodColumn, hourColumn, minuteColumn) else listOf(hourColumn, minuteColumn, periodColumn)

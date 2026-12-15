@@ -612,7 +612,8 @@ PM**, come in iOS; i minuti non portano le ore. **Il verso viene dal moto vero d
 le voci fatte col segno, quindi 8 AM portate avanti di 6 voci fanno le 2 PM e indietro di 6 le 2 AM, un lancio lungo
 gira AM e PM a ogni passaggio fra 11 e 12, e un giro intero gira solo AM e PM. Fino a F8.2c il verso era la strada corta
 fra due voci, ambigua su 6 voci e sbagliata oltre. È fatta per prendere il posto dei tasti «−» e «+» di
-`FluidDateTimeSheet` (F8.8).
+`FluidDateTimeSheet` (F8.8), e dalla R39 (M-151) è quello che il foglio usa: ore e minuti girano col dito, a 12 ore con la
+ruota di AM e PM, che per TalkBack si chiama «AM/PM» (le due parole della lingua, senza parole nuove).
 
 **Trappole.**
 

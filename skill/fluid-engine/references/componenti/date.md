@@ -7,8 +7,9 @@ pannello **«Ripeti»** (`FluidRecurrenceSheet`). Stanno in `engine-ui`, pacchet
 La regola della ricorrenza, la sua frase, l'intervallo di giorni e il primo giorno della settimana sono dati puri di
 `engine-foundation` ([../moduli/foundation.md](../moduli/foundation.md), «Date e ricorrenze»).
 
-Il foglio data e ora (`FluidDateTimeSheet`, [menu-modali.md](menu-modali.md)) usa lo stesso calendario per la sua griglia.
-La ruota della durata e dell'ora sono quelle dei controlli a gesto ([controlli-gesto.md](controlli-gesto.md)). Catalogo
+Il foglio data e ora (`FluidDateTimeSheet`, [menu-modali.md](menu-modali.md)) usa lo stesso calendario per la sua griglia,
+e dalla R39 le ruote dell'ora per ore e minuti. La ruota della durata e dell'ora sono quelle dei controlli a gesto
+([controlli-gesto.md](controlli-gesto.md)). Catalogo
 delle firme: [../api/controlli.md](../api/controlli.md) e [../api/foundation.md](../api/foundation.md).
 
 ## Scegliere in fretta
@@ -86,7 +87,10 @@ selezioni di iOS. Un periodo di un giorno, e l'inizio prima che ci sia la fine, 
 
 **L'aspetto** (misure di `DatePicker` e delle HIG, `FluidCalendarDefaults`):
 - la colonna è la larghezza diviso sette, al più 64 dp; cerchio e riga sono 0,82 della colonna, mai sotto i 44 dp;
-- il giorno scelto ha il cerchio nell'accento al 12% e il numero nell'accento, semibold e più grande del 7%;
+- il giorno scelto ha il cerchio nell'accento al 12% e il numero nell'accento, semibold e più grande del 7%; **sul tema
+  scuro e in AMOLED** (R39, M-151) è un cerchio **pieno** nell'accento col numero `onPrimary`, come oggi scelto: il 12%
+  stava a 1,2:1 sul fondo e il giorno si perdeva. Ora il segno sta ad almeno 3:1 e il numero ad almeno 4,5:1, su ogni
+  accento e su ogni fondo del tema (`R39M151SelectedDayContrastTest`); sul chiaro non cambia niente;
 - oggi ha il numero nell'accento senza cerchio; oggi scelto, il cerchio pieno col numero nell'inchiostro sull'accento;
 - un periodo è una capsula piena per riga (sopra, «Il periodo»);
 - **la fila delle iniziali cresce col testo** (4.0, R6 C4b): è alta 20 dp (`FluidCalendarDefaults.WeekdayRowHeight`) o

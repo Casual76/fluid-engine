@@ -550,11 +550,11 @@ object FluidMarkdownParser {
     val out = StringBuilder(text.length)
     var from = 0
     for (span in inlineCodeSpans(text)) {
-      out.append(withoutMarkers(text.substring(from, span.first), markers))
+      out.append(withoutMarkers(text.substring(from, span.first), markers, startsLine = from == 0))
       out.append(text, span.first, span.last + 1)
       from = span.last + 1
     }
-    out.append(withoutMarkers(text.substring(from), markers))
+    out.append(withoutMarkers(text.substring(from), markers, startsLine = from == 0))
     return out.toString()
   }
 
@@ -562,18 +562,102 @@ object FluidMarkdownParser {
    * Toglie i marcatori da un pezzo di testo fuori dal codice. Uno tolto lascia un segno e, se stava dentro un altro
    * (`[[segue:[[apri:X]]]]`), il guscio che resta se ne va con lui (al piu' tre livelli); un `[[segue:]]` scritto da solo non e' un
    * guscio e resta. Come in `ChipParser`, in `engine-ai`.
+   *
+   * R39 · P-86 (N-E2): a meta' frase il marcatore si porta dietro uno dei due spazi che aveva intorno, e quello davanti alla
+   * punteggiatura (vedi [dropGone]); la stessa regola di `ChipParser`, perche' il testo mostrato e quello salvato restino uguali.
+   *
+   * @param startsLine vero se il pezzo comincia dove comincia il testo; falso se prima c'e' uno spezzone di codice in linea
+   *   sulla stessa riga, che conta come testo.
    */
-  private fun withoutMarkers(segment: String, markers: ChipMarkerSet): String {
+  private fun withoutMarkers(segment: String, markers: ChipMarkerSet, startsLine: Boolean = true): String {
     if (!segment.contains("[[")) return segment
     val gone = ChipGone.toString()
     var s = markers.marker.replace(segment, gone)
     if (s == segment) return segment
     repeat(3) {
       val next = markers.shell.replace(s, gone)
-      if (next == s) return s.replace(gone, "")
+      if (next == s) return dropGone(s, startsLine)
       s = next
     }
-    return s.replace(gone, "")
+    return dropGone(s, startsLine)
+  }
+
+  /** La punteggiatura che si attacca alla parola di prima: davanti non resta lo spazio che c'era per il marcatore. */
+  private const val ChipClosingPunctuation = ".,;:!?)]}\u2026\u00bb\u201d\u2019%"
+
+  /**
+   * Toglie i segni lasciati dai marcatori e, **solo accanto a ciascuno**, sistema gli spazi (e i tab): fra due parole ne resta
+   * uno (si toglie quello dopo), davanti alla punteggiatura nessuno. Se prima del marcatore non c'e' testo (e' a inizio riga,
+   * magari dopo il segno di una voce o di una citazione) non si tocca niente. Come `ChipParser.dropGone`, in `engine-ai`.
+   */
+  private fun dropGone(s: String, startsLine: Boolean): String {
+    if (s.indexOf(ChipGone) < 0) return s
+    val out = StringBuilder(s.length)
+    var i = 0
+    while (i < s.length) {
+      val c = s[i]
+      if (c != ChipGone) {
+        out.append(c)
+        i++
+        continue
+      }
+      i++
+      var right = i
+      while (right < s.length && (s[right] == ' ' || s[right] == '\t')) right++
+      var left = out.length
+      while (left > 0 && (out[left - 1] == ' ' || out[left - 1] == '\t')) left--
+      val hasLeft = left < out.length
+      val hasRight = right > i
+      if (!hasLeft || !textBeforeMarker(out, left, startsLine)) continue
+      val punctuation = right < s.length && s[right] in ChipClosingPunctuation
+      if (punctuation) out.setLength(left)
+      if (hasRight) i = right
+    }
+    return out.toString()
+  }
+
+  /** C'e' testo sulla riga prima di [end] (gli spazi finali gia' esclusi)? Il solo segno di una voce o di una citazione non lo e'. */
+  private fun textBeforeMarker(out: CharSequence, end: Int, startsLine: Boolean): Boolean {
+    var start = end
+    while (start > 0 && out[start - 1] != '\n') start--
+    var from = start
+    while (from < end && (out[from] == ' ' || out[from] == '\t')) from++
+    if (from == end) return start == 0 && !startsLine
+    return !onlyListOrQuoteSign(out.subSequence(from, end).toString())
+  }
+
+  /**
+   * Una riga fatta solo del segno di una citazione (`>`, anche piu' di uno) e di una voce (`-`, `*`, `+`, `•`, `1.`, `1)`), con
+   * spazi. Come `ChipParser.onlySign`, in `engine-ai`: a mano, perche' un'espressione con un gruppo ripetuto fa traboccare la pila.
+   */
+  private fun onlyListOrQuoteSign(s: String): Boolean {
+    var i = 0
+    fun blanks() {
+      while (i < s.length && (s[i] == ' ' || s[i] == '\t')) i++
+    }
+    blanks()
+    while (i < s.length && s[i] == '>') {
+      i++
+      blanks()
+    }
+    if (i < s.length) {
+      val c = s[i]
+      if (c == '-' || c == '*' || c == '+' || c == '\u2022') {
+        i++
+      } else if (c in '0'..'9') {
+        var digits = 0
+        while (i < s.length && s[i] in '0'..'9' && digits < 5) {
+          i++
+          digits++
+        }
+        if (digits > 4 || i == s.length || (s[i] != '.' && s[i] != ')')) return false
+        i++
+      } else {
+        return false
+      }
+      blanks()
+    }
+    return i == s.length
   }
 
   /** Dove stanno gli spezzoni di codice in linea di [text], come intervalli di indici (estremi compresi). */

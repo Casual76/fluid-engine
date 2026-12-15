@@ -113,7 +113,7 @@ class R38MdChipBlocksTest {
   @Test
   fun `un apice per voce non si chiude fra le voci, e in un paragrafo si`() {
     val list = parse("- usa ` qui\n- poi $outside e ` la").single() as FluidMdBlock.ListBlock
-    assertEquals(listOf(listOf(t("usa ` qui")), listOf(t("poi  e ` la"))), list.items.map { it.inlines })
+    assertEquals(listOf(listOf(t("usa ` qui")), listOf(t("poi e ` la"))), list.items.map { it.inlines })
     // Un numero che non e uno non interrompe il paragrafo: lo spezzone si chiude e il marcatore dentro resta.
     assertEquals(listOf("[[apri:Dentro]]"), survivors("testo ` qui\n3. poi $inside e ` la"))
   }

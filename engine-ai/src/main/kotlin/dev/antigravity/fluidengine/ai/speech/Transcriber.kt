@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ai.speech
 
 import dev.antigravity.fluidengine.ai.net.AiError
+import dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.ReadyProvider
 import dev.antigravity.fluidengine.ai.provider.TranscribeOptions
@@ -36,6 +37,11 @@ data class Transcription(
  * (ad esempio chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve) devono
  * intercettare [dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied] **prima** di
  * [kotlinx.coroutines.CancellationException].
+ *
+ * **R39 · P-88:** il diniego porta il servizio che l'ha pronunciato
+ * ([dev.antigravity.fluidengine.ai.provider.ProviderAdmissionDenied.provider]): per i log di un'app con piu' servizi,
+ * `denied.provider` dice se a dire no e' stato Groq, Gemini, OpenRouter o Mistral. Se chi l'ha lanciato non lo sapeva,
+ * lo mette qui `Transcriber`, dal servizio che stava interrogando.
  */
 class Transcriber(private val providers: suspend () -> List<ReadyProvider>) {
 
@@ -69,6 +75,10 @@ class Transcriber(private val providers: suspend () -> List<ReadyProvider>) {
         val options = TranscribeOptions(model, language, hint, timestamps, longJob)
         val transcript = ready.provider.transcribe(audio, mime, options)
         return Transcription(transcript.text.trim(), ready.provider.id, transcript.servedModel ?: model, transcript)
+      } catch (denied: ProviderAdmissionDenied) {
+        // R39 · P-88: un diniego di chi non sapeva di che servizio fosse (il registro del budget dell'app) lo impara qui,
+        // da chi stava chiedendo. Lo stesso oggetto, lo stesso giro che si ferma: il servizio dopo non parte.
+        throw denied.attributedTo(ready.provider.id)
       } catch (e: AiError) {
         if (longJob || e is AiError.Unauthorized || e is AiError.Parse ||
           (e is AiError.BadRequest && e.reason != BadReason.MODEL_UNAVAILABLE)) throw e

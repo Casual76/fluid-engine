@@ -155,6 +155,15 @@ di fatturazione (`key_billing`) o di selezione (`selection_changed`) non venga m
 altri provider cloud: i chiamanti che hanno `catch (e: CancellationException) { throw e }` e vogliono gestire
 `key_billing` (ad esempio chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve)
 devono intercettare `ProviderAdmissionDenied` **prima** di `CancellationException`.
+**Il servizio nel diniego** (R39 · P-88, PampAI 14/12): `ProviderAdmissionDenied(reason, provider: ProviderId? = null)` porta il
+`ProviderId` che ha negato l'ammissione, per i log di un'app con piu' servizi (`DualSttEngine`): `denied.provider` dice se a dire no
+e' stato Groq, Gemini, OpenRouter o Mistral. **Il costruttore `(reason)` di R38 resta com'era nel bytecode** (`@JvmOverloads`),
+`provider` e' nullo di serie, `message` resta il solo `reason` (niente chiavi, niente dati dell'utente) e il diniego e' sempre una
+`CancellationException`. Lo mette chi lancia il diniego quando lo sa (la fabbrica, `OpenRouterProvider`, `GeminiProvider`); se chi lo
+lancia non lo sa (il registro del budget dell'app in `ProviderAttemptLifecycle.beforeAttempt`, la revisione della scelta) lo mette il
+primo passaggio che lo sa: il tentativo (`ProviderAttempt.dispatch.provider`), la fabbrica o `Transcriber`. **Il primo che lo sa
+vince**: un diniego che porta gia' un servizio non viene corretto. Resta nullo solo per un diniego creato a mano e mai passato da un
+tentativo, dalla fabbrica o da `Transcriber`. Prova: `R39P88AdmissionServiceTest`.
 Le immagini Gemini con chiave gratuita danno `image_no_model` finché l'elenco
 esplicito dei modelli gratuiti resta vuoto. Le chiavi sconosciute per immagini contano a pagamento.
 Su OpenRouter le voci `prompt`, `completion`, `request`, `image`, `image_output`, `image_token` e `web_search`

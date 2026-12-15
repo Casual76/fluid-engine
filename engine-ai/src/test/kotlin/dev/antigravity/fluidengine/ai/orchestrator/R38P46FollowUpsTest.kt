@@ -112,7 +112,7 @@ class R38P46FollowUpsTest {
   fun `a in mezzo al testo non vale e sparisce dal testo mostrato`() {
     val parsed = parse("Prima. [[segue:Nel mezzo]] ancora testo.\n\nDopo.\n\n[[segue:In fondo]]")
     assertEquals(listOf(segue("In fondo")), parsed.followUps)
-    assertEquals("Prima.  ancora testo.\n\nDopo.", parsed.text)
+    assertEquals("Prima. ancora testo.\n\nDopo.", parsed.text)
     val onlyMiddle = parse("Prima.\n\n[[segue:Nel mezzo]]\n\nDopo.")
     assertTrue(onlyMiddle.followUps.isEmpty())
     assertEquals("Prima.\n\nDopo.", onlyMiddle.text)

@@ -59,7 +59,7 @@ class R38P60MarkdownChipTest {
       listOf(t("Usa "), code(inside), t(" ora ")),
       inlines("Usa `$inside` ora [[apri:Meteo]]"),
     )
-    assertEquals(listOf(t("Apri la pagina  ora")), inlines("Apri la pagina [[apri:voti]] ora"))
+    assertEquals(listOf(t("Apri la pagina ora")), inlines("Apri la pagina [[apri:voti]] ora"))
   }
 
   @Test
@@ -70,12 +70,12 @@ class R38P60MarkdownChipTest {
 
   @Test
   fun `l'apice solo non apre un codice e il marcatore dopo sparisce`() {
-    assertEquals(listOf(t("Un apice ` solo  fine")), inlines("Un apice ` solo [[apri:Meteo]] fine"))
+    assertEquals(listOf(t("Un apice ` solo fine")), inlines("Un apice ` solo [[apri:Meteo]] fine"))
   }
 
   @Test
   fun `l'apice con la barra rovescia non apre un codice`() {
-    assertEquals(listOf(t("Scrivi `prima  e dopo` fine")), inlines("Scrivi \\`prima [[apri:Meteo]] e dopo\\` fine"))
+    assertEquals(listOf(t("Scrivi `prima e dopo` fine")), inlines("Scrivi \\`prima [[apri:Meteo]] e dopo\\` fine"))
   }
 
   @Test
@@ -101,7 +101,7 @@ class R38P60MarkdownChipTest {
   @Test
   fun `i tipi conosciuti spariscono, anche con le maiuscole, e promemoria anche senza i due punti`() {
     assertEquals(
-      listOf(t("a  b  c  d  e  f  g  h  i")),
+      listOf(t("a b c d e f g h i")),
       inlines("a [[apri:x]] b [[segue:y]] c [[conversazione:z]] d [[IMPOSTAZIONI:w]] e [[url:https://example.com/a?b=1]] f [[luogo:Bologna]] g [[promemoria]] h [[promemoria:domani]] i"),
     )
     // Gli altri senza i due punti restano testo.

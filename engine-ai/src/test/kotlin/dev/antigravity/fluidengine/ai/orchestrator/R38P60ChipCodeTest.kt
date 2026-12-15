@@ -122,7 +122,7 @@ class R38P60ChipCodeTest {
   fun `l'apice con la barra rovescia non apre un codice`() {
     val (clean, chips) = extract("Scrivi \\`prima [[apri:Meteo]] e dopo\\` fine")
     assertEquals(listOf(AnswerChip("apri", "Meteo")), chips)
-    assertEquals("Scrivi \\`prima  e dopo\\` fine", clean)
+    assertEquals("Scrivi \\`prima e dopo\\` fine", clean)
   }
 
   @Test

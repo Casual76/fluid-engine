@@ -14,7 +14,8 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
  *
  * @param tagline una riga che dice a che servizio serve e cosa costa.
  * @param consoleUrl dove si crea la chiave; [consoleHost] e' lo stesso, scritto per un tasto.
- * @param placeholder l'inizio di una chiave, per il segnaposto del campo.
+ * @param placeholder l'inizio di una chiave, per il segnaposto del campo. Un servizio che non ha un inizio noto (Mistral) porta
+ *   solo «…» (o niente): il segnaposto si dice allora senza, «Incolla la chiave…» (R39 · P-86).
  * @param steps i passi, nell'ordine; l'ultimo e' sempre "incollala qui sotto".
  */
 @Immutable

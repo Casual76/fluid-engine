@@ -126,7 +126,7 @@ class FluidMarkdownParserTest {
   @Test
   fun `i marcatori dei chip spariscono quando l'assistente lo chiede`() {
     val chips = FluidMarkdownOptions(hideChipMarkers = true)
-    assertEquals(listOf(t("Apri la pagina  ora")), FluidMarkdownParser.inlines("Apri la pagina [[apri:voti]] ora", chips))
+    assertEquals(listOf(t("Apri la pagina ora")), FluidMarkdownParser.inlines("Apri la pagina [[apri:voti]] ora", chips))
     assertEquals(listOf(t("x ")), FluidMarkdownParser.inlines("x [[segue:a]]", chips))
   }
 

@@ -560,6 +560,10 @@ class Transcriber(providers: suspend () -> List<ReadyProvider>) {
   altri provider cloud. I chiamanti che hanno `catch (e: CancellationException) { throw e }` e vogliono gestire
   `key_billing` (ad esempio chiedere lo stato della chiave o ripiegare su STT locale/Android nella dettatura breve)
   devono intercettare `ProviderAdmissionDenied` **prima** di `CancellationException`.
+- **Il servizio che ha negato** (R39 · P-88): `ProviderAdmissionDenied.provider` e' il `ProviderId` del servizio che ha detto no
+  (nullo se non si sa), per i log multi-servizio di `DualSttEngine`. `Transcriber` lo mette da se' se chi ha lanciato il diniego
+  non lo sapeva (il servizio che stava interrogando), e il giro si ferma come prima: il servizio dopo non parte. Scheda
+  [ai-provider.md](ai-provider.md).
 - Per i lavori lunghi passare `timestamps` a `transcribe`, anche `NONE`, oppure usare direttamente il provider con
   `TranscribeOptions(..., longJob = true)`. Un solo tentativo per pezzo, anche in caso di errore o disponibilità di
   budget. La scelta di riprovare spetta all'ospite. Per segnalare la partenza al ponte installare

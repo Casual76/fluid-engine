@@ -72,7 +72,7 @@ class R38ChipTypesAppTest {
   @Test
   fun `l'elenco e tutto quello che l'app riconosce, e quello che non e dentro resta testo`() {
     val parsed = parse("Ecco [[radar]] e [[apri:Meteo]] e [[promemoria]].", setOf("radar"))
-    assertEquals("Ecco  e [[apri:Meteo]] e [[promemoria]].", parsed.text)
+    assertEquals("Ecco e [[apri:Meteo]] e [[promemoria]].", parsed.text)
     assertEquals(listOf(AnswerChip("radar", null)), parsed.chips)
     val none = parse("Ecco [[radar]] e [[apri:Meteo]].", emptySet())
     assertEquals("Ecco [[radar]] e [[apri:Meteo]].", none.text)
@@ -82,7 +82,7 @@ class R38ChipTypesAppTest {
   @Test
   fun `i nomi si leggono senza badare alle maiuscole e agli spazi, e i segni speciali non sono espressioni`() {
     val parsed = parse("Ecco [[RADAR]] e [[a.b:x]] e [[axb:y]].", setOf(" Radar ", "a.b", "", "con:due", "con[quadra"))
-    assertEquals("Ecco  e  e [[axb:y]].", parsed.text)
+    assertEquals("Ecco e e [[axb:y]].", parsed.text)
     assertEquals(listOf(AnswerChip("radar", null), AnswerChip("a.b", "x")), parsed.chips)
   }
 
@@ -129,7 +129,7 @@ class R38ChipTypesAppTest {
     // `apri` e `url` vogliono un valore anche se l'app li mette nell'elenco; `promemoria` no; `radar` e' dell'app.
     val types = ChipParser.KnownTypes + setOf("apri", "url", "radar")
     val parsed = parse("a [[apri]] b [[url]] c [[promemoria]] d [[radar]] e [[apri:x]] f [[radar:y]] g [[url:]]", types)
-    assertEquals("a [[apri]] b [[url]] c  d  e  f  g [[url:]]", parsed.text)
+    assertEquals("a [[apri]] b [[url]] c d e f g [[url:]]", parsed.text)
     assertEquals(listOf(AnswerChip("promemoria", null), AnswerChip("radar", null), AnswerChip("apri", "x"), AnswerChip("radar", "y")), parsed.chips)
   }
 
@@ -148,7 +148,7 @@ class R38ChipTypesAppTest {
   fun `tanti elenchi diversi non rompono niente`() {
     repeat(200) { n ->
       val parsed = parse("Ecco [[t$n]] fine", setOf("t$n"))
-      assertEquals("Ecco  fine", parsed.text)
+      assertEquals("Ecco fine", parsed.text)
     }
   }
 

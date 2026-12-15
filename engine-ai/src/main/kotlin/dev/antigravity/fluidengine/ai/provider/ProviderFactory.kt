@@ -196,7 +196,7 @@ class ProviderFactory(
         if (baseline.modelStyle.freeOnly != current.modelStyle.freeOnly || freeBypass || voiceChanged || routerChanged || exclusionsChanged ||
           (built is OpenRouterProvider && !sameCatalogue(kind, raw, built.lastCatalogue)) ||
           !sameCatalogue(kind, raw, catalogStore?.forSelection(provider, snapshot)) || !keys.isCurrent(provider, snapshot)) {
-          throw ProviderAdmissionDenied("selection_changed")
+          throw ProviderAdmissionDenied("selection_changed", provider)
         }
         read.check()
         read
@@ -297,8 +297,8 @@ private open class FreeOnlyChatProvider(
   protected val catalogue get() = policy.catalogue
 
   protected suspend fun <T> guarded(kind: ProviderAttemptKind, block: suspend () -> T): T {
-    if (!policy.verified) throw ProviderAdmissionDenied("not_ready")
-    policy.check.validate(kind)
+    if (!policy.verified) throw ProviderAdmissionDenied("not_ready", id)
+    id.naming { policy.check.validate(kind) }
     return withContext(policy.check) { block() }
   }
 
@@ -309,21 +309,21 @@ private open class FreeOnlyChatProvider(
 
   override suspend fun complete(request: ChatRequest): ChatTurn {
     checkModel(request)
-    policy.check.validate(ProviderAttemptKind.CHAT)
+    id.naming { policy.check.validate(ProviderAttemptKind.CHAT) }
     return withContext(policy.check) { inner.complete(request) }
   }
 
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
     checkModel(request)
-    policy.check.validate(ProviderAttemptKind.CHAT)
+    id.naming { policy.check.validate(ProviderAttemptKind.CHAT) }
     emitAll(inner.stream(request))
   }.flowOn(policy.check)
 
   private fun checkModel(request: ChatRequest) {
-    val target = id.catalogId(request.model) ?: throw ProviderAdmissionDenied("not_ready")
+    val target = id.catalogId(request.model) ?: throw ProviderAdmissionDenied("not_ready", id)
     if (catalogue?.chat?.isEmpty() == true || id == ProviderId.MISTRAL ||
       (policy.requireListedChat && catalogue?.chat(target) == null) ||
-      (id == ProviderId.GEMINI && ModelCatalog.geminiImage(request.model))) throw ProviderAdmissionDenied("not_ready")
+      (id == ProviderId.GEMINI && ModelCatalog.geminiImage(request.model))) throw ProviderAdmissionDenied("not_ready", id)
     if (!AiFreeOnly.applies(settings, id)) return
     if (request.webSearch) reject("la ricerca web di OpenRouter ha un costo separato")
     if (hasFreeChat && AiFreeOnly.isFree(request.model, catalogue)) return
@@ -334,12 +334,12 @@ private open class FreeOnlyChatProvider(
     val cost = TranscriptionModels.cost(id, billing, options.model, catalogue)
     // P-31c / P-37: ProviderAdmissionDenied estende intenzionalmente CancellationException per impedire failover silenziosi;
     // chi vuole gestire `key_billing` deve intercettare ProviderAdmissionDenied prima di CancellationException.
-    if (cost == AiKeyCost.Ask && (settings.modelStyle.freeOnly || options.longJob)) throw ProviderAdmissionDenied("key_billing")
+    if (cost == AiKeyCost.Ask && (settings.modelStyle.freeOnly || options.longJob)) throw ProviderAdmissionDenied("key_billing", id)
     if (settings.modelStyle.freeOnly && cost != AiKeyCost.Free) reject("il modello di trascrizione non risulta gratuito")
-    if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("not_ready")
+    if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("not_ready", id)
     val model = catalogue?.stt?.singleOrNull { it.id == options.model }
     if (id == ProviderId.OPENROUTER && model != null && options.timestamps > model.timing) {
-      throw ProviderAdmissionDenied("timing_unavailable")
+      throw ProviderAdmissionDenied("timing_unavailable", id)
     }
     return guarded(ProviderAttemptKind.TRANSCRIPTION) { inner.transcribe(audio, mime, options) }
   }
@@ -382,10 +382,10 @@ private class GuardedImageProvider(
 
   override suspend fun editImage(request: ImageEditRequest): ImageEditResult {
     val cost = imageCost(id, request.model, catalogue, billing)
-    if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("image_no_model")
-    if (settings.modelStyle.freeOnly && cost != AiKeyCost.Free) throw ProviderAdmissionDenied("image_free_only")
+    if (cost == AiKeyCost.Unavailable) throw ProviderAdmissionDenied("image_no_model", id)
+    if (settings.modelStyle.freeOnly && cost != AiKeyCost.Free) throw ProviderAdmissionDenied("image_free_only", id)
     val info = catalogue?.image?.singleOrNull { it.id == request.model }
-    if (catalogue != null && info == null) throw ProviderAdmissionDenied("image_no_model")
+    if (catalogue != null && info == null) throw ProviderAdmissionDenied("image_no_model", id)
     val effective = if (info == null || request.imageOnly == info.imageOnly) request else ImageEditRequest(
       request.model, request.bytes, request.mime, request.instruction, request.mask, request.size, info.imageOnly, request.lifecycle,
     )

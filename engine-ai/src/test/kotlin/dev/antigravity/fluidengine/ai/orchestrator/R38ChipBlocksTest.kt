@@ -63,7 +63,7 @@ class R38ChipBlocksTest {
     // Le due righe sono una citazione sola: l'apice della prima si chiude su quello della seconda.
     assertAllKept("> usa ` qui\n> poi $inside e ` la")
     // Un apice in una citazione non copre il testo fuori dalla citazione.
-    assertOnlyOutsideGoes("> usa ` qui\n\npoi  e ` la", "> usa ` qui\n\npoi $outside e ` la")
+    assertOnlyOutsideGoes("> usa ` qui\n\npoi e ` la", "> usa ` qui\n\npoi $outside e ` la")
   }
 
   @Test
@@ -92,8 +92,8 @@ class R38ChipBlocksTest {
   @Test
   fun `gli spezzoni di un elenco si cercano voce per voce`() {
     // Un apice per voce non si chiude fra le voci: il marcatore della seconda e' testo.
-    assertOnlyOutsideGoes("- usa ` qui\n- poi  e ` la", "- usa ` qui\n- poi $outside e ` la")
-    assertOnlyOutsideGoes("1. usa ` qui\n2. poi  e ` la", "1. usa ` qui\n2. poi $outside e ` la")
+    assertOnlyOutsideGoes("- usa ` qui\n- poi e ` la", "- usa ` qui\n- poi $outside e ` la")
+    assertOnlyOutsideGoes("1. usa ` qui\n2. poi e ` la", "1. usa ` qui\n2. poi $outside e ` la")
     // Dentro la stessa voce, anche su piu' righe rientrate, lo spezzone si chiude.
     assertAllKept("- usa ` qui\n  poi $inside e ` la")
   }
@@ -101,7 +101,7 @@ class R38ChipBlocksTest {
   @Test
   fun `un numero che non e uno non interrompe un paragrafo, uno si`() {
     assertAllKept("testo ` qui\n3. poi $inside e ` la")
-    assertOnlyOutsideGoes("testo ` qui\n1. poi  e ` la", "testo ` qui\n1. poi $outside e ` la")
+    assertOnlyOutsideGoes("testo ` qui\n1. poi e ` la", "testo ` qui\n1. poi $outside e ` la")
   }
 
   @Test
@@ -122,7 +122,7 @@ class R38ChipBlocksTest {
   fun `gli spezzoni di una tabella si cercano cella per cella`() {
     val head = "| a | b |\n|---|---|\n"
     assertOnlyOutsideGoes("$head| `x | ` |", "$head| `x | $outside` |")
-    assertOnlyOutsideGoes("$head| `a$inside` |  |", "$head| `a$inside` | $outside |")
+    assertOnlyOutsideGoes("$head| `a$inside` | |", "$head| `a$inside` | $outside |")
     // Senza la riga dei trattini non e' una tabella: e' un paragrafo, e lo spezzone si chiude.
     assertAllKept("a | `x | $inside` |")
   }

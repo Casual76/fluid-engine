@@ -510,7 +510,7 @@ object ChipParser {
         at = end
         continue
       }
-      val removed = row?.cleaned ?: removeMarkers(line, markers)
+      val removed = row?.cleaned ?: removeMarkers(line, markers, startsLine = at > 0 || startsLine)
       val changed = removed.length != line.length
       val sign = wholeLine && changed && removed.isNotBlank() && onlySign(removed)
       val close = row?.closeFence
@@ -809,18 +809,69 @@ object ChipParser {
    * Toglie i marcatori da una riga. Uno tolto lascia un segno (`Gone`) e, se stava dentro un altro (`[[segue:[[apri:X]]]]`), il
    * guscio che resta (`[[segue:Gone]]`) se ne va con lui (al piu' tre livelli); un `[[segue:]]` scritto da solo, senza niente
    * tolto dentro, non e' un guscio e resta.
+   *
+   * R39 · P-86 (N-E2): a meta' frase il marcatore si porta dietro uno dei due spazi che aveva intorno, e quello davanti alla
+   * punteggiatura (vedi [dropGone]).
+   *
+   * @param startsLine vero se la riga comincia dove comincia la riga del testo; falso se prima c'e' altro sulla stessa riga
+   *   (uno spezzone di codice in linea), che conta come testo.
    */
-  private fun removeMarkers(line: String, markers: Markers): String {
+  private fun removeMarkers(line: String, markers: Markers, startsLine: Boolean = true): String {
     if (!line.contains("[[")) return line
     val gone = Gone.toString()
     var s = markers.marker.replace(line, gone)
     if (s == line) return line
     repeat(3) {
       val next = markers.shell.replace(s, gone)
-      if (next == s) return s.replace(gone, "")
+      if (next == s) return dropGone(s, startsLine)
       s = next
     }
-    return s.replace(gone, "")
+    return dropGone(s, startsLine)
+  }
+
+  /** La punteggiatura che si attacca alla parola di prima: davanti non resta lo spazio che c'era per il marcatore. */
+  private const val ClosingPunctuation = ".,;:!?)]}\u2026\u00bb\u201d\u2019%"
+
+  /**
+   * Toglie i segni `Gone` lasciati dai marcatori e, **solo accanto a ciascuno**, sistema gli spazi (e i tab): fra due parole
+   * ne resta uno (si toglie quello dopo), davanti alla punteggiatura nessuno. Se prima del marcatore non c'e' testo (e' a
+   * inizio riga, magari dopo il segno di una voce o di una citazione) non si tocca niente: li' gli spazi sono un rientro e
+   * decidono cosa e' una voce. Gli spazi a fine riga li toglie [trailingBlanks]; gli altri spazi del testo restano.
+   */
+  private fun dropGone(s: String, startsLine: Boolean): String {
+    if (s.indexOf(Gone) < 0) return s
+    val out = StringBuilder(s.length)
+    var i = 0
+    while (i < s.length) {
+      val c = s[i]
+      if (c != Gone) {
+        out.append(c)
+        i++
+        continue
+      }
+      i++
+      var right = i
+      while (right < s.length && (s[right] == ' ' || s[right] == '\t')) right++
+      var left = out.length
+      while (left > 0 && (out[left - 1] == ' ' || out[left - 1] == '\t')) left--
+      val hasLeft = left < out.length
+      val hasRight = right > i
+      if (!hasLeft || !textBefore(out, left, startsLine)) continue
+      val punctuation = right < s.length && s[right] in ClosingPunctuation
+      if (punctuation) out.setLength(left)
+      if (hasRight) i = right
+    }
+    return out.toString()
+  }
+
+  /** C'e' testo sulla riga prima di [end] (gli spazi finali gia' esclusi)? Il solo segno di una voce o di una citazione non lo e'. */
+  private fun textBefore(out: CharSequence, end: Int, startsLine: Boolean): Boolean {
+    var start = end
+    while (start > 0 && out[start - 1] != '\n') start--
+    var from = start
+    while (from < end && (out[from] == ' ' || out[from] == '\t')) from++
+    if (from == end) return start == 0 && !startsLine
+    return !onlySign(out.subSequence(from, end).toString())
   }
 
   // --- I suggerimenti ---------------------------------------------------------------------------------------------------------

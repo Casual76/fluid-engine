@@ -51,7 +51,7 @@ class R38ChipTypesTest {
   @Test
   fun `un tipo senza valore vale anche senza i due punti, gli altri no`() {
     val bare = parse("Ricordami [[promemoria]] e anche [[promemoria:domani alle 9]] e [[Promemoria]].")
-    assertEquals("Ricordami  e anche  e .", bare.text)
+    assertEquals("Ricordami e anche e.", bare.text)
     assertEquals(listOf(AnswerChip("promemoria", null), AnswerChip("promemoria", "domani alle 9")), bare.chips)
     // Gli altri tipi senza i due punti restano testo.
     val text = "Prova [[apri]] e [[url]] e [[luogo]] e [[conversazione]] e [[impostazioni]] e [[segue]] e [[apri Meteo]]."
@@ -72,7 +72,7 @@ class R38ChipTypesTest {
   @Test
   fun `il tipo comincia subito dopo le parentesi e si legge senza badare alle maiuscole`() {
     val parsed = parse("Ecco [[ apri:Spazio]] e [[Apri:Meteo]] e [[CONVERSAZIONE:Radar]] e [[ promemoria]]")
-    assertEquals("Ecco [[ apri:Spazio]] e  e  e [[ promemoria]]", parsed.text)
+    assertEquals("Ecco [[ apri:Spazio]] e e e [[ promemoria]]", parsed.text)
     assertEquals(listOf(AnswerChip("apri", "Meteo"), AnswerChip("conversazione", "Radar")), parsed.chips)
   }
 
@@ -85,7 +85,7 @@ class R38ChipTypesTest {
     assertTrue(parsed.followUps.isEmpty())
     // Un tipo senza valore, invece, anche con i due punti vuoti.
     val bare = parse("Ecco [[promemoria:]] e [[promemoria: ]] fine")
-    assertEquals("Ecco  e  fine", bare.text)
+    assertEquals("Ecco e fine", bare.text)
     assertEquals(listOf(AnswerChip("promemoria", null)), bare.chips)
   }
 
@@ -137,6 +137,6 @@ class R38ChipTypesTest {
     val (clean, chips) = ChipParser.extract(text)
     assertEquals(parse(text).text, clean)
     assertEquals(parse(text).chips, chips)
-    assertEquals("Ecco  e [[1, 2]] e  e", clean)
+    assertEquals("Ecco e [[1, 2]] e e", clean)
   }
 }

@@ -29,7 +29,7 @@ class R38MdChipTypesTest {
   @Test
   fun `un tipo dell'app dichiarato si toglie, con e senza i due punti`() {
     val options = FluidMarkdownOptions(hideChipMarkers = true, chipTypes = app)
-    assertEquals(listOf(t("a  b  c  d  e")), inlines("a [[radar]] b [[page:voti]] c [[radar:Bologna]] d [[luogo:nome]] e", options))
+    assertEquals(listOf(t("a b c d e")), inlines("a [[radar]] b [[page:voti]] c [[radar:Bologna]] d [[luogo:nome]] e", options))
   }
 
   @Test
@@ -42,7 +42,7 @@ class R38MdChipTypesTest {
   @Test
   fun `l'elenco e tutto quello che l'app riconosce`() {
     val only = FluidMarkdownOptions(hideChipMarkers = true, chipTypes = setOf("radar"))
-    assertEquals(listOf(t("a  b [[apri:x]] c [[promemoria]]")), inlines("a [[radar]] b [[apri:x]] c [[promemoria]]", only))
+    assertEquals(listOf(t("a b [[apri:x]] c [[promemoria]]")), inlines("a [[radar]] b [[apri:x]] c [[promemoria]]", only))
     val none = FluidMarkdownOptions(hideChipMarkers = true, chipTypes = emptySet())
     assertEquals(listOf(t("a [[radar]] b [[apri:x]]")), inlines("a [[radar]] b [[apri:x]]", none))
   }
@@ -50,7 +50,7 @@ class R38MdChipTypesTest {
   @Test
   fun `i nomi si leggono senza badare alle maiuscole e agli spazi, e i segni speciali non sono espressioni`() {
     val options = FluidMarkdownOptions(hideChipMarkers = true, chipTypes = setOf(" Radar ", "a.b", "", "con:due", "con[quadra"))
-    assertEquals(listOf(t("a  b  c [[axb:y]]")), inlines("a [[RADAR]] b [[a.b:x]] c [[axb:y]]", options))
+    assertEquals(listOf(t("a b c [[axb:y]]")), inlines("a [[RADAR]] b [[a.b:x]] c [[axb:y]]", options))
   }
 
   @Test
@@ -79,7 +79,7 @@ class R38MdChipTypesTest {
     val options = FluidMarkdownOptions(hideChipMarkers = true)
     val text = "a [[apri:]] b [[apri:   ]] c [[url:]] d [[segue:]]"
     assertEquals(listOf(t(text)), inlines(text, options))
-    assertEquals(listOf(t("a  b  c")), inlines("a [[promemoria:]] b [[promemoria: ]] c", options))
+    assertEquals(listOf(t("a b c")), inlines("a [[promemoria:]] b [[promemoria: ]] c", options))
   }
 
   @Test
@@ -93,7 +93,7 @@ class R38MdChipTypesTest {
   fun `un tipo di serie che l'app ripassa resta col suo comportamento, e un elenco vuoto spegne tutto`() {
     val options = FluidMarkdownOptions(hideChipMarkers = true, chipTypes = FluidMarkdownOptions.DefaultChipTypes + setOf("apri", "url", "radar"))
     assertEquals(
-      listOf(t("a [[apri]] b [[url]] c  d  e  f  g [[url:]]")),
+      listOf(t("a [[apri]] b [[url]] c d e f g [[url:]]")),
       inlines("a [[apri]] b [[url]] c [[promemoria]] d [[radar]] e [[apri:x]] f [[radar:y]] g [[url:]]", options),
     )
     val none = FluidMarkdownOptions(hideChipMarkers = true, chipTypes = emptySet())

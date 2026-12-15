@@ -182,7 +182,7 @@ open class OpenRouterProvider(
     if (ModelCatalog.vectorOnly(request.model) || catalogue?.imageRetryAtMillis != null ||
       (catalogue != null && info == null) || (info != null && info.imageOnly != request.imageOnly) ||
       (request.imageOnly && info?.imageOutputFormat !in ModelCatalog.rasterFormats)) {
-      throw ProviderAdmissionDenied("image_no_model")
+      throw ProviderAdmissionDenied("image_no_model", id)
     }
     val path = if (request.imageOnly) "images" else "chat/completions"
     val body = ImageEditCodec.router(request, dataPolicy, routing, info?.imageOutputFormat)
@@ -285,7 +285,7 @@ open class OpenRouterProvider(
       "audio/flac", "audio/x-flac" -> "flac"
       "audio/webm" -> "webm"
       "audio/aac" -> "aac"
-      else -> throw ProviderAdmissionDenied("audio_unsupported")
+      else -> throw ProviderAdmissionDenied("audio_unsupported", id)
     }
     val info = lastCatalogue?.stt?.singleOrNull { it.id == options.model }
     val terms = info?.keytermLimit?.let { limit ->

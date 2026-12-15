@@ -191,6 +191,19 @@ FluidAiKeySetup(provider = ProviderId.GROQ, state = keyState, saveAndVerify = ac
 - Il campo e' `FluidTextField(secret = true)`: una chiave e' una password, non si mostra e la tastiera non la impara; l'occhio la mostra. **La chiave salvata non si
   ri-mostra mai**: campo vuoto = «lascia quella salvata»; il segnaposto lo dice (`keyPlaceholderKeep`). «Verifica» compare se c'e' testo **o** una chiave salvata;
   «Rimuovi» solo con una chiave salvata e il campo vuoto.
+- **Il segnaposto del campo** (R39 · P-86, onboarding P-37): con una chiave gia' salvata e' `keyPlaceholderKeep`; altrimenti
+  `keyPlaceholderNew` con l'inizio della chiave della guida («Incolla la chiave gsk_…»). Un servizio **senza un inizio noto**
+  (Mistral: la guida porta solo «…», o niente) non ha niente da mettere nel posto dell'inizio: la frase si dice senza e i puntini
+  si attaccano alla parola prima, senza lo spazio che c'era per l'inizio («Incolla la chiave…», «Paste the key…»; prima
+  «Incolla la chiave …»). Vale anche per la guida di un'app tradotta con «…», «...» o niente. I dati della guida non cambiano.
+  Prova: `R39P86OnboardingTest`.
+- **Le schede in un onboarding** (R39 · P-86). Quattro schede (con Mistral) in una colonna che scorre, su un telefono medio (411 × 914 dp),
+  si raggiungono fino in fondo e l'ultimo tasto della scheda sta sopra la barra dei gesti, se la colonna rispetta le barre di sistema
+  (`systemBarsPadding()`, o `FluidScreen`, che lo fa da se'). **Il tasto «Continua» in fondo alla pagina non e' del motore**: lo posa
+  l'app, e deve stare sopra la barra di navigazione con `navigationBarsPadding()` (o con `WindowInsets.navigationBars` nel padding del
+  suo contenitore), non a un'altezza fissa dal bordo. `FluidWelcomeContent` (il benvenuto del motore) tiene il tasto a 24 dp dal fondo e
+  non legge gli inset: dentro un foglio va bene, perche' il foglio e' gia' scostato dalla barra; a tutto schermo lo scostamento e' di chi
+  lo contiene.
 - Ogni carattere digitato passa da `FluidKeyShape.clean`: toglie spazi e a capo (in testa, in coda e **dentro**: una copia dal terminale a capo li porta), virgolette,
   `Authorization:` e `Bearer `. La chiave non ha mai spazi.
 - **Avviso prima del giro di rete**: la chiave di un altro servizio incollata nel campo sbagliato e' l'errore piu' comune, e «il servizio l'ha rifiutata» non dice perche'.

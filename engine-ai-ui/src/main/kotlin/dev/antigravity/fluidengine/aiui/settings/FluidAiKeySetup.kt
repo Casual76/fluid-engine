@@ -27,6 +27,7 @@ import dev.antigravity.fluidengine.ai.keys.KeyState
 import dev.antigravity.fluidengine.ai.keys.VerifyResult
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
+import dev.antigravity.fluidengine.aiui.strings.FluidProviderGuide
 import dev.antigravity.fluidengine.aiui.strings.fluidFormat
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -151,7 +152,7 @@ fun FluidAiKeySetup(
     FluidTextField(
       value = input,
       onValueChange = { input = FluidKeyShape.clean(it); outcome = null },
-      placeholder = if (state.present) strings.keyPlaceholderKeep else fluidFormat(strings.keyPlaceholderNew, guide.placeholder),
+      placeholder = keyFieldPlaceholder(strings, guide, state.present),
       secret = true,
       isError = outcomeError,
       modifier = Modifier.fillMaxWidth(),
@@ -251,4 +252,20 @@ internal fun keyHint(check: FluidKeyCheck, provider: ProviderId, strings: FluidA
   is FluidKeyCheck.UnexpectedShape -> fluidFormat(strings.keyUnexpectedShape, provider.label, check.expectedPrefix)
   FluidKeyCheck.TooShort -> strings.keyTooShort
   FluidKeyCheck.Empty, FluidKeyCheck.Looks -> null
+}
+
+/**
+ * Il segnaposto del campo della chiave. Con una chiave gia' salvata e' [FluidAiSettingsStrings.keyPlaceholderKeep]; altrimenti
+ * la frase di [FluidAiSettingsStrings.keyPlaceholderNew] con l'inizio della chiave della guida («Incolla la chiave gsk_…»).
+ *
+ * **R39 · P-86 (onboarding P-37).** Un servizio senza un inizio noto (Mistral: la guida porta solo «…», o niente) non ha
+ * niente da mettere nel posto dell'inizio: la frase si dice senza, e i puntini si attaccano alla parola prima, senza lo
+ * spazio che c'era per l'inizio («Incolla la chiave…», «Paste the key…»). Vale anche per la guida di un'app tradotta.
+ */
+internal fun keyFieldPlaceholder(strings: FluidAiSettingsStrings, guide: FluidProviderGuide, present: Boolean): String {
+  if (present) return strings.keyPlaceholderKeep
+  val hint = guide.placeholder.trim()
+  if (hint.any { it != '\u2026' && it != '.' }) return fluidFormat(strings.keyPlaceholderNew, guide.placeholder)
+  val sentence = fluidFormat(strings.keyPlaceholderNew, "").replace(Regex("[ \\t]{2,}"), " ").trim()
+  return if (sentence.endsWith('\u2026')) sentence else sentence + '\u2026'
 }

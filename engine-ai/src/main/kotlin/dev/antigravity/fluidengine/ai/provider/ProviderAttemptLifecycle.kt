@@ -55,8 +55,36 @@ class ProviderTransportStart(
  * I chiamanti che usano `catch (e: CancellationException) { throw e }` e vogliono gestire `key_billing` (ad esempio
  * chiedere lo stato di fatturazione della chiave o ripiegare su STT locale/Android nella dettatura breve) devono
  * intercettare [ProviderAdmissionDenied] **prima** di [CancellationException].
+ *
+ * **R39 · P-88 · Il servizio.** [provider] dice quale servizio ha negato l'ammissione, per i log di un'app con piu' servizi
+ * (`DualSttEngine`). Lo mette chi lancia il diniego quando lo sa; se chi lo lancia non lo sa (un `SelectionRevision`, il
+ * registro del budget dell'app) lo mette il primo passaggio che lo sa: il tentativo (`ProviderAttempt.dispatch`), la
+ * costruzione del servizio (`ProviderFactory`) o [dev.antigravity.fluidengine.ai.speech.Transcriber]. Resta nullo solo per
+ * un diniego che non ha attraversato nessuno di questi. Il messaggio resta il solo [reason]: niente chiavi, niente dati
+ * dell'utente. Il costruttore `(reason)` di R38 resta com'era nel bytecode.
  */
-class ProviderAdmissionDenied(val reason: String) : CancellationException(reason)
+class ProviderAdmissionDenied @JvmOverloads constructor(
+  val reason: String,
+  provider: ProviderId? = null,
+) : CancellationException(reason) {
+  /** Il servizio che ha negato, se si sa. Si scrive una sola volta: il primo che lo sa vince. */
+  @Volatile var provider: ProviderId? = provider
+    private set
+
+  /** Mette il servizio se non c'e' ancora, e ritorna lo stesso diniego (stessa traccia dello stack, stesso oggetto). */
+  internal fun attributedTo(service: ProviderId?): ProviderAdmissionDenied {
+    if (provider == null && service != null) provider = service
+    return this
+  }
+}
+
+/** R39 · P-88: dentro [block] un diniego senza servizio prende questo. Rilancia lo stesso oggetto. */
+internal inline fun <T> ProviderId.naming(block: () -> T): T =
+  try {
+    block()
+  } catch (denied: ProviderAdmissionDenied) {
+    throw denied.attributedTo(this)
+  }
 
 /** Control signal raised when an app-owned attempt observer fails; crosses cancellation barriers without replay. */
 class ProviderObserverFailure(val attemptId: String, cause: Throwable) : CancellationException("Provider observer failed for $attemptId") {
@@ -181,7 +209,9 @@ internal class ProviderWireAttempt private constructor(
   val transport = HttpStart {
     val context = currentCoroutineContext()
     context.ensureActive()
-    val read = context[DispatchCheck]?.validate?.invoke(attempt.kind)
+    // R39 · P-88: la revisione della scelta non sa di che servizio e'; lo sa il tentativo.
+    val service = attempt.dispatch.provider
+    val read = service.naming { context[DispatchCheck]?.validate?.invoke(attempt.kind) }
     context.ensureActive()
     try {
       context[ProviderTransportStart]?.onDispatch?.invoke(attempt)
@@ -191,7 +221,7 @@ internal class ProviderWireAttempt private constructor(
       throw ProviderObserverFailure(attempt.attemptId, e)
     }
     context.ensureActive()
-    if (read == null) markPossibleDispatch() else read.handOff(this, context)
+    if (read == null) markPossibleDispatch() else service.naming { read.handOff(this, context) }
   }
 
   internal fun markPossibleDispatch() {
@@ -314,7 +344,7 @@ internal class ProviderWireAttempt private constructor(
         context?.beforeDispatch?.invoke(attempt.dispatch)
         beforeDispatch?.invoke(attempt.dispatch)
       } catch (t: Throwable) {
-        if (t is CancellationException) throw t
+        if (t is CancellationException) throw (t as? ProviderAdmissionDenied)?.attributedTo(attempt.dispatch.provider) ?: t
         throw ProviderObserverFailure(attempt.attemptId, t)
       }
       val admitted = mutableListOf<ProviderAttemptLifecycle>()
@@ -328,6 +358,7 @@ internal class ProviderWireAttempt private constructor(
           admitted += it
         }
       } catch (t: Throwable) {
+        (t as? ProviderAdmissionDenied)?.attributedTo(attempt.dispatch.provider)
         wire.settle(ProviderAttemptOutcome.NOT_DISPATCHED, t)
         if (t is CancellationException) throw t
         throw ProviderObserverFailure(attempt.attemptId, t)

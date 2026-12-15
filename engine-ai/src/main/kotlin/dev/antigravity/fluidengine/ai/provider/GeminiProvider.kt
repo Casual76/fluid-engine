@@ -56,7 +56,7 @@ class GeminiProvider(
   private enum class Fallback { NONE, THINKING_LOW, NO_THINKING, OPENAPI_SCHEMA, NO_THOUGHTS }
 
   private fun checkChat(model: String) {
-    if (ModelCatalog.geminiId(model) == null || ModelCatalog.geminiImage(model)) throw ProviderAdmissionDenied("not_ready")
+    if (ModelCatalog.geminiId(model) == null || ModelCatalog.geminiImage(model)) throw ProviderAdmissionDenied("not_ready", id)
   }
 
   override suspend fun complete(request: ChatRequest): ChatTurn {

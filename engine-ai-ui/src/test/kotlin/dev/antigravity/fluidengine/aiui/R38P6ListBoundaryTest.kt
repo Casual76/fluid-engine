@@ -52,8 +52,8 @@ class R38P6ListBoundaryTest {
         }
       }
     }
-    assertEquals("Prima  dopo", ChipParser.parse("Prima $x dopo").text)
-    assertEquals("Prima `a`  dopo", ChipParser.parse("Prima `a` $x dopo").text)
+    assertEquals("Prima dopo", ChipParser.parse("Prima $x dopo").text)
+    assertEquals("Prima `a` dopo", ChipParser.parse("Prima `a` $x dopo").text)
   }
 
   @Test fun onlyAnExternalLineLosesTheSeparatorAfterItsChip() {

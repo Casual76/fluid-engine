@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -144,6 +145,7 @@ internal enum class FluidSearchTrailingKind { Clear, Send, Voice, Stop }
  *   Di serie a riposo.
  * @property stopLabel il nome dello stop per TalkBack; null: «Interrompi» ([FluidSearchLabels.stop]).
  * @property stopIcon il simbolo dello stop; null: il quadrato pieno.
+ * @property voiceLabel il nome del microfono per TalkBack. Null usa [FluidSearchLabels.dictate].
  */
 @Immutable
 class FluidSearchTrailing private constructor(
@@ -153,10 +155,11 @@ class FluidSearchTrailing private constructor(
   val sending: FluidActionState = FluidActionState.Idle,
   val stopLabel: String? = null,
   val stopIcon: ImageVector? = null,
+  val voiceLabel: String? = null,
 ) {
   override fun equals(other: Any?): Boolean = this === other || other is FluidSearchTrailing && other.kind == kind &&
     other.onVoice === onVoice && other.onStop === onStop && other.sending == sending && other.stopLabel == stopLabel &&
-    other.stopIcon == stopIcon
+    other.stopIcon == stopIcon && other.voiceLabel == voiceLabel
 
   override fun hashCode(): Int {
     var h = kind.hashCode()
@@ -164,7 +167,8 @@ class FluidSearchTrailing private constructor(
     h = 31 * h + System.identityHashCode(onStop)
     h = 31 * h + sending.hashCode()
     h = 31 * h + (stopLabel?.hashCode() ?: 0)
-    return 31 * h + (stopIcon?.hashCode() ?: 0)
+    h = 31 * h + (stopIcon?.hashCode() ?: 0)
+    return 31 * h + (voiceLabel?.hashCode() ?: 0)
   }
 
   override fun toString(): String = "FluidSearchTrailing.$kind"
@@ -182,10 +186,14 @@ class FluidSearchTrailing private constructor(
 
     /**
      * Il tasto del composer (F6B.7): il microfono a campo vuoto ([onVoice]), «Invia» appena c'è del testo, sulla stessa
-     * sagoma. C'è anche a riposo.
+     * sagoma. C'è anche a riposo. [label] sostituisce «Dettatura» per TalkBack.
      */
+    fun voice(onVoice: () -> Unit, sending: FluidActionState = FluidActionState.Idle, label: String? = null): FluidSearchTrailing =
+      FluidSearchTrailing(FluidSearchTrailingKind.Voice, onVoice = onVoice, sending = sending, voiceLabel = label)
+
+    @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
     fun voice(onVoice: () -> Unit, sending: FluidActionState = FluidActionState.Idle): FluidSearchTrailing =
-      FluidSearchTrailing(FluidSearchTrailingKind.Voice, onVoice = onVoice, sending = sending)
+      voice(onVoice, sending, label = null)
 
     /**
      * Lo stop sulla stessa sagoma (F6B.7): l'assistente lavora, o si sta ascoltando. [label] e [icon] cambiano nome e
@@ -449,9 +457,9 @@ fun Modifier.fluidComposerTrayScroll(state: ScrollState, enabled: Boolean = true
  *   Null (di serie): le chiusure sono quelle di sempre. Non arriva quando è l'app a chiudere il campo (`active = false`), e
  *   nella ricerca principale non c'è mai [FluidSearchCloseReason.KeyboardDismissed].
  */
-@Immutable
+@Stable
 class FluidSearchSpec(
-  val query: String,
+  query: String,
   val onQueryChange: (String) -> Unit,
   val placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
   val behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
@@ -476,6 +484,22 @@ class FluidSearchSpec(
   val onCloseClick: (() -> Unit)? = null,
   val onClose: ((FluidSearchCloseReason) -> Unit)? = null,
 ) {
+  private val fixedQuery = query
+  // Impostato soltanto sulla copia appena creata, prima di restituirla. La sorgente non si sostituisce
+  // su una specifica già in uso: identità e hash restano fermi durante la digitazione.
+  private var queryState: State<String>? = null
+
+  /** Il testo attuale. Con [withQuery] solo chi lo legge osserva la bozza. */
+  val query: String get() = queryState?.value ?: fixedQuery
+
+  /**
+   * R39 · P-89. Una copia che legge il testo da [state] direttamente nel campo. [onQueryChange] aggiorna lo stesso
+   * stato. Una [copy] che cambia il testo torna a un valore fisso. Per cambiare la sorgente basta richiamare [withQuery].
+   */
+  fun withQuery(state: State<String>): FluidSearchSpec = copy(query = "").also { it.queryState = state }
+
+  internal val hasLiveQuery: Boolean get() = queryState != null
+
   init {
     require(maxLines >= 1) { "maxLines deve essere almeno 1: $maxLines" }
     require(tokens.map { it.id }.toSet().size == tokens.size) { "FluidSearchSpec: gli id dei gettoni devono essere unici" }
@@ -604,7 +628,7 @@ class FluidSearchSpec(
     navigation = navigation, onSubmit = onSubmit, maxLines = maxLines, icon = icon, trailing = trailing, showsAtRest = showsAtRest,
     composer = composer, tokens = tokens, onTokensChange = onTokensChange, filters = filters, onCloseClick = onCloseClick,
     onClose = onClose,
-  )
+  ).also { copy -> copy.queryState = queryState?.takeIf { it.value == query } }
 
   /** La `copy` della R36, con [onCloseClick] e senza [onClose] (che resta quello di questa specifica): firma JVM mantenuta. */
   @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
@@ -676,7 +700,7 @@ class FluidSearchSpec(
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is FluidSearchSpec) return false
-    if (query != other.query) return false
+    if (queryState != other.queryState || queryState == null && fixedQuery != other.fixedQuery) return false
     if (onQueryChange != other.onQueryChange) return false
     if (placement != other.placement) return false
     if (behavior != other.behavior) return false
@@ -704,7 +728,7 @@ class FluidSearchSpec(
   }
 
   override fun hashCode(): Int {
-    var result = query.hashCode()
+    var result = queryState?.hashCode() ?: fixedQuery.hashCode()
     result = 31 * result + (onQueryChange.hashCode())
     result = 31 * result + (placement.hashCode())
     result = 31 * result + (behavior.hashCode())

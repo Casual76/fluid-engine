@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -56,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableIntStateOf
@@ -122,6 +124,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPaneDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchBehavior
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchExpansion
+import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchLabels
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchPresetPrompt
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchFieldDefaults
@@ -199,6 +202,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.isFinite
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerHalo
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
@@ -327,6 +331,10 @@ internal fun rememberToolbarSearchInk(active: Boolean): State<Float> {
 }
 
 internal val LocalPrincipalSearchActive = compositionLocalOf { false }
+
+// P-90: l'host porta con sé il contesto della pagina. Un campo fuori da FluidScreen non ha un limite.
+internal val LocalBottomSearchWidth = compositionLocalOf { Dp.Infinity }
+
 /**
  * F8.52 · Le parole della ricerca della barra: quelle di `FluidLabels.search`. Di serie (F8.53) nella lingua del telefono:
  * «Close search» e «Clear» su un telefono che non è in italiano (M-73 di Pampa Mail).
@@ -340,7 +348,10 @@ private val SearchOnly = buildFluidToolbar(null) {}
 internal fun rememberOwnedSearch(spec: FluidSearchSpec?): FluidSearchSpec? {
   if (spec == null) return null
   var localActive by rememberSaveable { mutableStateOf(spec.active) }
-  return if (spec.onActiveChange != null) spec else spec.copy(active = localActive, onActiveChange = { localActive = it })
+  if (spec.onActiveChange != null) return spec
+  val active = localActive
+  // La copia conserva la sorgente della bozza, senza iscrivere la schermata al testo.
+  return Snapshot.withoutReadObservation { spec.copy(active = active, onActiveChange = { localActive = it }) }
 }
 
 /** Testo, selezione e composizione IME hanno lo stesso proprietario anche nella barra di un altro sottalbero. */
@@ -349,17 +360,24 @@ internal fun rememberToolbarSearch(spec: FluidSearchSpec?, width: Dp, declared: 
   if (spec == null) return null
   val bar = searchBar(spec.placement, width) ?: return null
   val editor = rememberSaveable(stateSaver = TextFieldValue.Saver) {
-    mutableStateOf(TextFieldValue(spec.query, TextRange(spec.query.length)))
+    val initial = Snapshot.withoutReadObservation { spec.query }
+    mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
   }
   // Il campo che cresce (F6B.7) vive con la schermata, non con la sovrapposizione che lo disegna: la lista lo legge per
   // lasciargli il posto in fondo (F6B.13), anche quando il campo lo disegna l'host delle pagine.
   val growth = remember { ToolbarSearchGrowth() }
-  // La pagina riconcilia anche cancellazioni e trasformazioni richieste dall'app. Un normale eco della
-  // query conserva sia la selezione sia la regione di composizione che Gboard ha appena consegnato.
-  if (editor.value.text != spec.query) SideEffect {
-    editor.value = TextFieldValue(spec.query, editor.value.selection)
-  }
+  SyncToolbarEditor(editor, spec)
   return ToolbarSearch(spec, bar, declared, editor, growth, titleWidthDp)
+}
+
+// P-89: un ambito di ricomposizione proprio. L'eco normale lascia intatti selezione e composizione IME.
+// Anche la cancellazione da fuori (invio) e un testo trasformato dall'app arrivano al campo nell'host.
+@Composable
+private fun SyncToolbarEditor(editor: MutableState<TextFieldValue>, spec: FluidSearchSpec) {
+  val query = spec.query
+  if (editor.value.text != query) SideEffect {
+    editor.value = TextFieldValue(query, editor.value.selection)
+  }
 }
 
 internal data class ToolbarSearch(
@@ -710,9 +728,14 @@ internal fun FluidToolbarSearchOverlay(
       else Modifier.windowInsetsPadding(keyboardDock.insets).padding(bottom = FluidKeyboardSearchClearance)
     // F8.62 (E-47 di Pampa Archive): la riga del campo comincia dove comincia la riga dei tasti della barra, non dove
     // finisce la barra di stato ancora da consumare. Vedi [toolbarSearchTopInset].
+    val topInset = toolbarSearchTopInset(declaration)
+    val limit = LocalBottomSearchWidth.current
+    // Il piano tiene già un margine per lato. Solo il vetro e i suoi eventuali vicini stanno nella colonna.
+    val column = if (bottom && limit.isFinite) Modifier.wrapContentWidth()
+      .widthIn(max = limit.coerceAtLeast(0.dp) + metrics.edgeMarginDp.dp * 2).fillMaxSize() else Modifier
     BoxWithConstraints(Modifier.toolbarSearchHidden(hidden).toolbarSearchLeaving(outgoing).fillMaxSize()
-      .padding(top = toolbarSearchTopInset(declaration))
-      .navigationBarsPadding().then(viewport)
+      .padding(top = topInset)
+      .navigationBarsPadding().then(viewport).then(column)
       .onPlaced { tokens.root = it }) {
       val available = constraints.maxHeight
       val page = declaration ?: SearchOnly
@@ -727,6 +750,12 @@ internal fun FluidToolbarSearchOverlay(
       // La crescita (F6B.7): il bersaglio è il contenuto naturale del campo meno la sua riga. Una riga in più mentre si
       // scrive è un cambio del contenitore che il piano segue senza viaggio; aprire e chiudere viaggiano come sempre.
       val grows = fluidSearchGrows(search.spec)
+      // P-92: il viewport ha già tolto la tastiera (anche se consumata dal genitore), la distanza e la fascia
+      // sopra i tasti. In basso resta da togliere la riga dei tasti e la coda effettiva del velo.
+      val excluded = if (grows && bottom) with(LocalDensity.current) {
+        (FluidScreenDefaults.topOverlayInset() - topInset).roundToPx()
+      } else 0
+      val fieldRoom = (available - excluded.coerceAtLeast(0)).coerceAtLeast(0)
       val target = if (grows && !pose.hidden) fluidSearchFieldExtraPx(growth.contentPx, growth.rowPx, pose.compact).toFloat() else 0f
       val posed = ToolbarSearchGrowthKey(pose.compact, pose.hidden, active, pose.left, pose.width)
       val poseChanged = growth.posed != null && growth.posed != posed
@@ -759,7 +788,7 @@ internal fun FluidToolbarSearchOverlay(
           FluidToolbarGroups(page, pose.neighbours, reduced, interactive = true, searchActive = active) { namespace ->
             frame.bind(LocalFluidGlassContainer.current, namespace)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-              if (!pose.hidden) ToolbarSearchField(search, pose, namespace, Modifier, growth, frame, tokens, barWidthDp)
+              if (!pose.hidden) ToolbarSearchField(search, pose, namespace, Modifier, growth, frame, tokens, barWidthDp, fieldRoom)
               leaving.ghost?.let { ghost -> key(ghost.serial) { ToolbarSearchGhost(ghost, namespace, search.occupiesBottom) { leaving.finish(ghost) } } }
             }
           }
@@ -1380,8 +1409,11 @@ internal fun toolbarSearchShowsVoiceLine(spec: FluidSearchSpec, pose: ToolbarSea
  * ritagliato dal vetro: mentre il vetro cresce, la riga di sopra (o il vassoio) entra dal bordo che sale. Dice a [report]
  * l'altezza naturale.
  */
-internal fun Modifier.toolbarSearchNatural(upward: Boolean, report: (Int) -> Unit): Modifier = layout { measurable, constraints ->
-  val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+internal fun Modifier.toolbarSearchNatural(upward: Boolean, report: (Int) -> Unit): Modifier =
+  toolbarSearchNatural(upward, Constraints.Infinity, report)
+
+private fun Modifier.toolbarSearchNatural(upward: Boolean, room: Int, report: (Int) -> Unit): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = room))
   report(placeable.height)
   val width = constraints.constrainWidth(placeable.width)
   val height = if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height
@@ -1496,7 +1528,7 @@ internal fun toolbarSearchKeyFace(spec: FluidSearchSpec): ToolbarSearchKeyFace? 
   FluidSearchTrailingKind.Voice -> if (fluidSearchCanSend(spec)) ToolbarSearchKeyFace.Send else ToolbarSearchKeyFace.Voice
   FluidSearchTrailingKind.Stop -> ToolbarSearchKeyFace.Stop
   FluidSearchTrailingKind.Clear, FluidSearchTrailingKind.Send -> when {
-    !spec.active -> null
+    !spec.active && !(spec.hasLiveQuery && spec.composer != null && fluidSearchCanSend(spec)) -> null
     fluidSearchCanSend(spec) -> ToolbarSearchKeyFace.Send
     else -> ToolbarSearchKeyFace.Close
   }
@@ -1654,6 +1686,7 @@ private fun ToolbarSearchField(
   growth: ToolbarSearchGrowth, frame: ToolbarSearchFieldFrame, tokens: ToolbarSearchTokenStage,
   /** F8.87 · La larghezza della riga della barra, in dp: quando cambia, il campo segue senza viaggio. */
   barWidthDp: Float,
+  fieldRoom: Int,
 ) {
   val spec = search.spec
   val active = spec.active
@@ -1859,28 +1892,34 @@ private fun ToolbarSearchField(
       val accessory = composer?.beforeTrailing?.takeUnless { pose.compact || pose.hidden }
       val folded = spec.foldsCommands(pose)
       var expanded by remember(folded) { mutableStateOf(false) }
-      Box(Modifier.width(width.dp).toolbarSearchGrowth(height, { growth.extra.value }, upward)
+      val rowPx = with(density) { height.roundToPx() }
+      val room = with(density) { fieldRoom.toDp() }
+      val extra = { growth.extra.value.coerceAtMost((fieldRoom - rowPx).coerceAtLeast(0).toFloat()) }
+      Box(Modifier.width(width.dp).toolbarSearchGrowth(height, extra, upward)
         .onPlaced(frame::placed)
-        .toolbarSearchOverflowTaps(upward, { growth.extra.value }, height) { if (active) { focus.requestFocus(); keyboard?.show() } else toggle(true) }
+        .toolbarSearchOverflowTaps(upward, extra, height) { if (active) { focus.requestFocus(); keyboard?.show() } else toggle(true) }
         .fluidGlassId(ToolbarFieldId, namespace)
         .fluidGlassContentAnchor(FluidGlassContentAnchor.Start).fluidGlass(FluidGlass.Regular, shape)
         .fluidSearchReadingSurface(LocalContentColor.current, if (pose.compact) null else FluidComposerTray.FieldRadius) { reading.value }
         // Il ritaglio sul disegno, non su un livello (F6B.8b): il tocco raggiunge i bersagli da 48 dp dei comandi.
         .fluidDrawClip(shape)) {
         val ink = LocalContentColor.current
-        val rowPx = with(density) { height.roundToPx() }
-        Column(Modifier.fillMaxWidth().then(bornLayer).toolbarSearchNatural(upward) { growth.report(it, rowPx) }) {
+        Column(Modifier.fillMaxWidth().then(bornLayer).toolbarSearchNatural(upward, fieldRoom) { growth.report(it, rowPx) }) {
           // Il vassoio degli allegati, sopra il testo (F6B.7): quando l'app lo toglie il suo contenuto esce sfocato, poi
           // il vetro si richiude dal bordo di sopra.
           val tray = rememberLastSlot(composer?.attachments.takeUnless { pose.compact })
           // F8.34: il vassoio ha un margine solo, sopra e ai lati (6 dp, o 16 con gli allegati). F8.34b: una fila che scorre
           // fino al bordo (`fluidComposerTrayScroll`) è larga quanto il vetro e tiene da sé il margine ai lati.
           val trayRoom = remember { ToolbarSearchTrayRoom() }
-          FluidGlassContentTransition(tray.shown, contentAlignment = Alignment.BottomStart) { shown ->
+          // Riservare prima una riga di scrittura. Il vassoio e i comandi ripiegati usano lo spazio restante.
+          val spare = (room - line.row).coerceAtLeast(0.dp)
+          val commands = folded && expanded && accessory != null
+          val trayMax = if (commands) (spare - line.row).coerceAtLeast(0.dp) else spare
+          FluidGlassContentTransition(tray.shown, modifier = Modifier.heightIn(max = trayMax), contentAlignment = Alignment.BottomStart) { shown ->
             if (shown) ToolbarSearchTray(trayRoom, Modifier.fillMaxWidth().padding(bottom = ToolbarSearchTrayGap)) { tray.last() }
           }
           if (folded && expanded && accessory != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = ToolbarSearchTrailingInset).height(line.row),
+            Row(Modifier.fillMaxWidth().padding(horizontal = ToolbarSearchTrailingInset).height(minOf(spare, line.row)),
               verticalAlignment = Alignment.CenterVertically) {
               composer?.leading?.let { ToolbarComposerCommand(it) }
               Spacer(Modifier.weight(1f))
@@ -1919,7 +1958,8 @@ private fun ToolbarSearchField(
               val voice = rememberLastSlot(composer?.voiceLine.takeIf { toolbarSearchShowsVoiceLine(spec, pose) })
               // F8.34: il margine sopra e sotto il testo mette il centro della riga (e del cursore) sulla linea dei tasti, su
               // una riga e sull'ultima di più righe; prima 8 dp, e il testo stava 6,5 dp più in alto del «+».
-              Box(Modifier.fillMaxWidth().padding(vertical = line.padding)
+              val padding = (line.padding - (line.row - room).coerceAtLeast(0.dp) / 2).coerceAtLeast(0.dp)
+              Box(Modifier.fillMaxWidth().padding(vertical = padding)
                 .toolbarSearchVoiceSwap(voice.shown), contentAlignment = Alignment.CenterStart) {
                 if (spec.query.isEmpty()) FluidGlassContentTransition(if (!pose.compact) prompt else null,
                   contentAlignment = Alignment.CenterStart) { hint ->
@@ -2175,9 +2215,9 @@ private fun ToolbarSearchTrailingKey(
       }
     // Il microfono del composer invia anche a riposo, con una bozza; «Invia» della ricerca solo a campo aperto.
     ToolbarSearchKeyFace.Send -> SearchSendButton(SearchLabels.send,
-      if (active || trailing.kind == FluidSearchTrailingKind.Voice) submit else null,
+      if (active || trailing.kind == FluidSearchTrailingKind.Voice || spec.hasLiveQuery && spec.composer != null) submit else null,
       sending = trailing.sending, stateful = trailing != FluidSearchTrailing.Send)
-    ToolbarSearchKeyFace.Voice -> FluidCapsuleAction(FluidIcons.Mic, SearchLabels.dictate,
+    ToolbarSearchKeyFace.Voice -> FluidCapsuleAction(FluidIcons.Mic, trailing.voiceLabel ?: SearchLabels.dictate,
       { if (gate.tapAllowed()) trailing.onVoice?.invoke() }, size = actionSize, tint = ink)
     ToolbarSearchKeyFace.Stop -> FluidCapsuleAction(trailing.stopIcon ?: FluidIcons.Filled.Stop,
       trailing.stopLabel ?: SearchLabels.stop, { if (gate.tapAllowed()) trailing.onStop?.invoke() }, size = actionSize, tint = ink)

@@ -48,10 +48,10 @@ elimina nascono **in un vetro solo** (sono icone vicine), la conferma nasce tint
 |---|---|---|
 | `back(onClick, label?, id = FluidToolbarIds.Back)` | il chevron in un tondo di vetro, a sinistra. Con `FluidScreen(onBack = …)` e senza un `back` o un `close` dichiarati lo mette la barra | a sé |
 | `close(onClick, label?, id = FluidToolbarIds.Close, placement = Navigation)` | la X in un tondo di vetro, di serie dove sta l'indietro | a sé |
-| `confirm(onClick, label?, id = FluidToolbarIds.Confirm, enabled, tint)` | la **spunta tinta** (di serie l'accento, icona chiara), a destra: l'azione principale | a sé |
-| `primary(id, icon, label, onClick, enabled, tint)` | l'azione principale con un'icona sua, vetro tinto | a sé |
-| `button(id, icon, label, onClick, placement, priority, role, tint, selected, enabled, badge, badgeDot, sharedBackground)` | un tasto con un'icona (28 dp) | con le icone vicine dello stesso lato |
-| `text(id, text, onClick, placement, priority, role, tint, enabled)` | un tasto con una scritta («Seleziona»), largo quanto la scritta misurata più 16 dp per lato | a sé (testo e icone mai insieme) |
+| `confirm(onClick, label?, id = FluidToolbarIds.Confirm, enabled, tint, action, state, disabledReason)` | la **spunta tinta** (di serie l'accento, icona chiara), a destra: l'azione principale | a sé |
+| `primary(id, icon, label, onClick, enabled, tint, action, state, undo, disabledReason)` | l'azione principale con un'icona sua, vetro tinto | a sé |
+| `button(id, icon, label, onClick, placement, priority, role, tint, selected, enabled, badge, badgeDot, sharedBackground, action, state, undo, caption, disabledReason)` | un tasto con un'icona (28 dp) | con le icone vicine dello stesso lato |
+| `text(id, text, onClick, placement, priority, role, tint, enabled, disabledReason)` | un tasto con una scritta («Seleziona»), largo quanto la scritta misurata più 16 dp per lato | a sé (testo e icone mai insieme) |
 | `item(id, label?, width = 46.dp, placement, priority, onClick?, menu?, opensOn) { … }` | un elemento **libero col suo vetro** per ciò che la DSL non copre (un avatar, un indicatore); con `menu` apre il suo menu **dal suo vetro**; senza nome, tocco e menu è un controllo suo (vedi «L'elemento libero: il menu, i controlli suoi, la sincronizzazione», F8.67) | a sé |
 | `sync(status, onRetry?, id = FluidToolbarIds.Sync, placement, priority = High)` | **l'indicatore della sincronizzazione**: il glifo di `FluidSyncIndicator` col suo vetro, che al tocco apre il dettaglio di `FluidSyncAction` (F8.67) | a sé |
 | `spacer(width?)` | uno spazio fisso: spezza un gruppo in due vetri (di serie 12 dp, la distanza fra due gruppi) | — |
@@ -62,8 +62,8 @@ elimina nascono **in un vetro solo** (sono icone vicine), la conferma nasce tint
 | `search(spec)` | la ricerca della pagina (vedi «La ricerca») | — |
 | `selection(state, count, onSelectAll, onDone, placement, labels, doneId, captions) { … }`, `selectButton(onClick)` | la barra in selezione e il tasto «Seleziona» (vedi «La selezione», F6B.1; `captions` le scritte sotto le icone della capsula, F8.110) | il conteggio al centro, «Fine» e «Seleziona tutto» a sé; le azioni nei loro gruppi |
 | `undoCountdown(id, countdown, placement, priority)` | un «Annulla» temporaneo col suo vetro, che si riempie e poi esce (vedi «Il contatore Annulla», F6B.4) | a sé |
-| `split(id, text, onClick, label, menuLabel, placement, priority, enabled, menu)`, `split(id, icon, label, onClick, …)` | il **tasto diviso**: l'azione e la freccia in un vetro solo, divise da un filo (vedi «Il tasto diviso», F6B.11) | a sé |
-| `action(id, icon, label, onClick, placement, priority, enabled, menu)` | un'icona col menu nascosto: tocco = azione, pressione lunga = menu (R1 N5, F6B.11). La forma senza `onClick`, col solo menu, è quella di F5A | con le icone vicine |
+| `split(id, text, onClick, label, menuLabel, placement, priority, enabled, disabledReason, menu)`, `split(id, icon, label, onClick, …)` | il **tasto diviso**: l'azione e la freccia in un vetro solo, divise da un filo (vedi «Il tasto diviso», F6B.11) | a sé |
+| `action(id, icon, label, onClick, placement, priority, enabled, disabledReason, menu)` | un'icona col menu nascosto: tocco = azione, pressione lunga = menu (R1 N5, F6B.11). La forma senza `onClick`, col solo menu, è quella di F5A | con le icone vicine |
 | `keyboard(context, alwaysVisible, fieldFocused) { … }` | la **barra sopra la tastiera**, una per campo: `context` è la chiave di contesto (vedi «La barra sopra la tastiera», F6B.9) | la sua barra |
 | `activity(hidden = false, placement = FluidActivityPlacement.Title)` | dove questa pagina mostra la **pillola di attività**: di serie al posto del titolo; `hidden` la toglie, `Trailing` la tiene fra i tasti (vedi «La pillola di attività», F6B.10) | al posto del titolo |
 
@@ -72,6 +72,12 @@ del tasto una conferma o un Chiudi; `Cancel` lo mette a sinistra. `placement` (`
 (`FluidToolbarPriority`: `Low`, `Automatic`, `High`) sono quelli di SwiftUI; `Principal` mette un elemento **al centro, al
 posto del titolo**. `id` diversi per tasti diversi: due tasti con lo stesso `id`, o due azioni principali (una conferma
 **e** una principale), sono un errore del modello.
+
+**Spiegare un tasto spento (R39, E-144).** Su `button`, `text`, `primary`, `confirm`, `action` con azione
+principale e `split`, passa `enabled = false, disabledReason = motivo`. Il tasto resta attenuato. TalkBack
+annuncia che è disattivato e legge il motivo. Il tocco mostra lo stesso fumetto delle voci di menu, senza
+eseguire il comando. Vale anche in `selection { … }` e per il tasto finito in «Altro». Di serie il motivo
+è `null`. Un testo vuoto o un tasto acceso non mostrano il fumetto.
 
 ## Che cosa fa da sola
 
@@ -211,6 +217,13 @@ aperto il tasto è **consumato**: la sua faccia (l'icona) non si disegna, il vet
 sotto lo scrim, come in Mail (WWDC25 284, 14:07). Vedi [menu-modali.md](menu-modali.md), «Il foglio che nasce dal tasto».
 
 ## La ricerca
+
+**Testo e misure (R39).** Con `spec.withQuery(stato)` il campo legge uno `State<String>` e la pagina può
+restare ferma a ogni carattere (P-89). Aggiorna lo stesso stato in `onQueryChange`. Se la pagina legge a sua
+volta `stato.value` si aggiorna anch'essa. La forma con una stringa resta disponibile. Il campo in basso si
+centra entro `FluidScreen.contentMaxWidth` insieme ai comandi vicini (P-90). La crescita si ferma nello spazio
+che resta fra il velo in alto e la tastiera, anche con una riga sola (P-92). Il microfono accetta
+`FluidSearchTrailing.voice(onVoice, label = nome)`. Senza nome usa ancora `FluidSearchLabels.dictate` (P-91).
 
 La pagina passa `FluidScreen(search = FluidSearchSpec(…))` oppure `search(spec)` nella dichiarazione della toolbar, che ha precedenza. `query` e `onQueryChange` restano dell’app. Per controllare l’apertura dall’esterno si passano insieme `active` e `onActiveChange`. Altrimenti la schermata conserva lo stato anche alla ricreazione dell’Activity.
 

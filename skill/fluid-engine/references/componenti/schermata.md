@@ -78,6 +78,7 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 | tasti in alto che cambiano con lo stato (sfoglia → seleziona), una conferma tinta, un menu «Altro» | `FluidScreen(toolbar = { … })`, la barra dichiarata — [toolbar.md](toolbar.md) |
 | «Non cosi'»: due `LazyColumn` annidate, una `Surface` attorno a una `FluidScreen`, un `Scaffold` con `bottomBar` per la tab bar | emettere item nella lista della pagina; lo `Scaffold` toglie spazio alla pagina mentre la tab bar deve galleggiare **sopra** (vedi `ADOZIONE.md`, fase 5) |
 | un titolo grande su più righe (l'oggetto lungo di una mail) | `FluidScreen(…, largeTitleMaxLines = 4)` (R36): senza, due righe come sempre (`FluidScreenDefaults.LargeTitleMaxLines`) |
+| una pillola nitida subito sotto i tasti, anche con la tastiera aperta | `FluidScreen(…, overlayAboveChrome = { … })` (R39, P-77) |
 | il velo in alto che non copre il composer con la tastiera aperta | `FluidScreen(…, topVeilWithIme = FluidTopVeilWithIme.ControlRow)` o `controlRowWhenTight(…)` (R38, P-77): di serie il velo resta intero |
 
 **R36 · Il bordo elastico e il dito.** Dentro `FluidScreen` il bordo che si allunga in cima o in fondo non rientra mai col dito appoggiato, nemmeno fermo (il tiro per aggiornare resta armato anche oltre 1,2 s), e rientra appena la lista si ferma quando lo scorrimento arriva senza dito e senza lancio (TalkBack, `ScrollByOffset`, la rotella; MG-02). Una pagina web che scorre dentro la lista ha la precedenza sul bordo in fondo finché ha strada (M-34, [contenuto-web.md](contenuto-web.md)).
@@ -196,6 +197,9 @@ fun FluidScreen(
   search: FluidSearchSpec? = null,                                    // 4.0: la ricerca della pagina
   barMinimize: FluidBarMinimizeBehavior = FluidBarMinimizeBehavior.Automatic,
   barMinimizeAdjustsInsets: Boolean = true,
+  largeTitleMaxLines: Int = FluidScreenDefaults.LargeTitleMaxLines,
+  topVeilWithIme: FluidTopVeilWithIme = FluidTopVeilWithIme.Unchanged,
+  overlayAboveChrome: (@Composable BoxScope.(GlassBackdropState) -> Unit)? = null,
   content: LazyListScope.() -> Unit,
 )
 ```
@@ -282,15 +286,16 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   un lato sono piu' larghi, la loro misura + 8 dp, **uguale sui due lati** perche' il titolo resta al centro (3.0.1:
   prima con tre azioni un titolo lungo correva sotto i tasti).
 - *`contentMaxWidth`*: oltre quella larghezza il margine cresce e la colonna resta centrata, **titolo grande
-  compreso** (e' un item). Non riguarda la barra agganciata e `overlay`, che appartengono allo schermo. Se la
+  compreso**. Dalla R39 anche il campo in basso con gli eventuali tasti vicini rispetta questo limite (P-90).
+  La barra agganciata e i due overlay restano larghi quanto lo schermo. Se la
   colonna risulta piu' larga di 760 dp (hai passato un `contentMaxWidth` piu' grande, p.es.
   `FluidColumnsDefaults.WideContentMaxWidth`) la schermata spegneva da se' il motivo del fondale
   (`FluidAmbient.showMotif = false`); dalla 4.0 (R5 C9) il motivo non c'e' piu' e la lavata resta come sempre.
 - *`overlay`*: chrome flottante che deve campionare la pagina **senza farne parte** (indici, scorrimento rapido,
   capsule, controlli contestuali). Riceve il backdrop del corpo. Il contenuto normale va in `content` e resta
   solido; un indice dentro `content` campionerebbe se stesso. Dentro l'overlay `LocalFluidPageBar` e' nullo.
-  **L'overlay sta sotto la barra e sotto il suo velo** (il bordo dello scorrimento che scende 1,4 × `FluidScrollEdgeDefaults.ControlHeight` sotto i tasti):
-  nell'host delle pagine (`FluidNavHost`, `FluidPageHost`) la barra si disegna sopra le pagine. Un pezzo in alto (la
+  **Nell'host delle pagine** l'overlay sta sotto la barra e sotto il suo velo (il bordo dello scorrimento
+  che scende 1,4 × `FluidScrollEdgeDefaults.ControlHeight` sotto i tasti). Nell'host (`FluidNavHost`, `FluidPageHost`) la barra si disegna sopra le pagine. Un pezzo in alto (la
   `FluidJumpPill` «N nuove ↑») va da `FluidScreenDefaults.topOverlayInset()` in giù (F8.62, M-78 di Pampa Mail): dove
   finisce il velo, con la barra di stato, la fascia della tab bar in alto, la riga dei tasti (anche con la ricerca nella
   barra, col rail) e la coda del velo di quel materiale. Sopra quel bordo un overlay non si vede ma si tocca.
@@ -307,10 +312,16 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   passa con la tastiera. Se l'app restringe la schermata con la tastiera (`imePadding()`), `controlRowWhenTight` la conta
   due volte.
   Vale nella schermata da sola e nella barra dell'host delle pagine; `FluidScreenDefaults.topOverlayInset()` segue la
-  fine vera del velo, anche a metà. Il parametro **non ha valore di serie** (come `largeTitleMaxLines`): si sceglie
-  scrivendolo, `FluidScreen(…, topVeilWithIme = FluidTopVeilWithIme.ControlRow) { … }`. Non riguarda
-  `FluidCollapsingHeader` né la barra di una pagina che non è una `FluidScreen`. Un posto dell'overlay **sopra** il velo
-  per i controlli nitidi (la strada b di P-77) non c'è ancora: arriva dopo la R38, con P-74.
+  fine vera del velo, anche a metà. Per accorciarlo usa `topVeilWithIme = FluidTopVeilWithIme.ControlRow`.
+  La scelta riguarda solo la schermata che la dichiara.
+- *`overlayAboveChrome`* (R39, P-77 b). Qui stanno i controlli che devono rimanere nitidi nella coda del velo,
+  per esempio la pillola «Modifico il messaggio». Il riquadro comincia a `FluidScreenDefaults.topBarHeight()`
+  e finisce in fondo alla schermata. Non aggiungere un secondo margine in alto. La parte che sconfina oltre
+  i tasti viene tagliata. Lo slot riceve lo stesso fondale di `overlay`, si può usare anche senza accorciare
+  il velo e di serie è `null`. Nell'host i tocchi restano nella pagina e la barra ridisegna sopra il velo
+  solo la parte coperta.
+- *TalkBack* (R39, A11-E7). Indietro e le azioni formano un gruppo che precede la lista. Il titolo si legge
+  una volta sola, come intestazione della lista quando è grande e nella barra quando è agganciato.
 - *Colore del contenuto*: la schermata provvede `LocalContentColor = onBackground`, barra compresa. Senza, fuori da una
   `Surface` il testo e' nero e su AMOLED il titolo grande e' nero su nero.
 - *Qualita' del vetro*: provvede `LocalFluidGlassQuality`; il vetro si assottiglia mentre la pagina corre e torna intero
@@ -422,6 +433,12 @@ sfocatura viene da Haze (Apache-2.0, `LICENSES/Haze.md`, con la sua voce in
 il bordo morbido anche in basso; `Hard` e' una fascia del colore del fondo che nasconde il contenuto, con un passaggio in
 meno di 0,2 `H`, per le pagine con un'intestazione fissa sotto la barra (le colonne di una tabella); `Hidden` non disegna
 niente, e il contenuto passa nitido sotto i tasti (`scrollEdgeEffectHidden`).
+
+**Barra di stato (R39, P-106).** Quando il contenuto scorre sotto la barra, dietro l'orologio e le icone di
+sistema il fondo è pieno. Si raccorda gradualmente alla striscia fino al centro dei tasti. Fra quel punto e la
+pagina resta il profilo morbido di sempre. La sfumatura usa il colore del lato corrente della barra e segue la
+divisione fra due pagine durante il cambio. Senza barra di stato o senza scorrimento non aggiunge colore.
+La regola vale per la barra in alto. Chi usa direttamente `FluidScrollEdge` mantiene il profilo descritto sotto.
 
 **Il velo: leggero e progressivo (scelta di Alessio).** Sul tablet il primo profilo, preso dai ritagli attorno ai tasti, era
 «spintissimo»: il velo verso il bianco o il nero del tema arrivava fino al 70%, un tetto che non veniva da nessuna misura di

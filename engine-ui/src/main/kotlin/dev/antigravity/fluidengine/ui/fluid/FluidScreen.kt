@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,8 +74,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +112,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -138,6 +149,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarMinimizeState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarSearchOverlay
 import dev.antigravity.fluidengine.ui.fluid.toolbar.ToolbarSearch
+import dev.antigravity.fluidengine.ui.fluid.toolbar.LocalBottomSearchWidth
 import dev.antigravity.fluidengine.ui.fluid.toolbar.LocalToolbarSearch
 import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberOwnedSearch
 import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberToolbarSearch
@@ -169,6 +181,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -1254,6 +1267,7 @@ private fun TextUnit.scaleBy(factor: Float): TextUnit = if (isSpecified) this * 
  * quando il contenuto passa davvero sotto un elemento fissato. Sotto Android 13 e con `FluidGlassModel.Classic` resta
  * la fascia di vetro di sempre, e in basso niente.
  */
+@JvmName("FluidScreenAboveChrome")
 @Composable
 fun FluidScreen(
   title: String,
@@ -1275,7 +1289,7 @@ fun FluidScreen(
    * La misura di lettura: oltre questa larghezza il contenuto resta centrato e il margine cresce.
    *
    * Vale per la lista, titolo grande compreso, perche' il titolo e' un item della lista e sta
-   * allineato con quello che introduce. Non vale per la barra agganciata e per l'[overlay], che
+   * allineato con quello che introduce. Vale anche per il campo in basso. La barra agganciata e l'[overlay]
    * appartengono allo schermo e non alla colonna. Vedi [fluidScreenPadding].
    */
   contentMaxWidth: Dp = FluidScreenDefaults.ContentMaxWidth,
@@ -1327,19 +1341,22 @@ fun FluidScreen(
   /**
    * R36 (Pampa Mail) · Quante righe tiene il titolo grande prima dei puntini. Una pagina di lettura (l'oggetto lungo di una
    * mail) ne chiede di più; di serie le due righe di sempre ([FluidScreenDefaults.LargeTitleMaxLines]). Con più di una
-   * riga il titolo non si trasforma in quello agganciato: sfuma, come già con due. In questa firma ha un valore di serie
-   * perché la sceglie già [topVeilWithIme], scritto; nella firma della R36 resta obbligatorio.
+   * riga il titolo non si trasforma in quello agganciato: sfuma, come già con due.
    */
   largeTitleMaxLines: Int = FluidScreenDefaults.LargeTitleMaxLines,
   /**
    * R38 · P-77 (PampAI) · Il velo in alto della barra mentre la tastiera è aperta: di serie
    * ([FluidTopVeilWithIme.Unchanged]) quello di sempre; [FluidTopVeilWithIme.ControlRow] lo accorcia alla riga dei tasti,
    * [FluidTopVeilWithIme.controlRowWhenTight] solo quando sotto il velo non resta lo spazio chiesto. Vale anche nella
-   * barra dell'host delle pagine, e [FluidScreenDefaults.topOverlayInset] lo segue. **Senza valore di serie, di
-   * proposito**, come [largeTitleMaxLines] nella R36: nessuna chiamata di prima arriva qui, e questa firma si sceglie solo
-   * scrivendolo.
+   * barra dell'host delle pagine, e [FluidScreenDefaults.topOverlayInset] lo segue.
    */
-  topVeilWithIme: FluidTopVeilWithIme,
+  topVeilWithIme: FluidTopVeilWithIme = FluidTopVeilWithIme.Unchanged,
+  /**
+   * R39 · P-77. Controlli sopra il velo, anche nell'host delle pagine. Il riquadro comincia subito sotto la
+   * riga dei tasti ([FluidScreenDefaults.topBarHeight]) e arriva al fondo. Non aggiungere di nuovo il margine
+   * in alto. Il disegno è ritagliato al riquadro. Null lascia solo [overlay], nella sua posizione di sempre.
+   */
+  overlayAboveChrome: (@Composable BoxScope.(GlassBackdropState) -> Unit)? = null,
   content: LazyListScope.() -> Unit,
 ) {
   // La barra si rilegge a ogni composizione, come il contenuto di un `if`: il modello che ne esce e' strutturale. In
@@ -1366,7 +1383,10 @@ fun FluidScreen(
     val floatingSearch = rememberToolbarSearch(spec, maxWidth, declaration != null, dockedTitleWidth)
     // R38 · P-77: sempre fornito, anche di serie, perché una schermata dentro un'altra non erediti il velo accorciato.
     val veilShortening = rememberFluidTopVeilShortening(topVeilWithIme, maxHeight)
-    CompositionLocalProvider(LocalFluidTopVeilShortening provides veilShortening) {
+    CompositionLocalProvider(
+      LocalFluidTopVeilShortening provides veilShortening,
+      LocalBottomSearchWidth provides contentMaxWidth,
+    ) {
     FluidScreenLayout(
       floatingSearch = floatingSearch,
       title = title,
@@ -1388,6 +1408,7 @@ fun FluidScreen(
         if (wide) it.copy(showMotif = false) else it
       },
       overlay = overlay,
+      overlayAboveChrome = overlayAboveChrome,
       toolbar = declaration,
       search = spec,
       barMinimize = barMinimize,
@@ -1398,6 +1419,79 @@ fun FluidScreen(
     }
   }
 }
+
+// Anche la chiamata R38 interamente per posizione, con il contenuto dentro le parentesi, resta valida.
+// Solo qui il nuovo slot segue il corpo. Per la normale lambda in coda vale la firma documentata sopra.
+@JvmName("FluidScreenAboveChrome")
+@Composable
+fun FluidScreen(
+  title: String,
+  modifier: Modifier,
+  subtitle: String?,
+  onBack: (() -> Unit)?,
+  actions: @Composable RowScope.() -> Unit,
+  titleFacets: List<String>,
+  listState: LazyListState,
+  isRefreshing: Boolean,
+  onRefresh: (() -> Unit)?,
+  horizontalPadding: Dp,
+  contentMaxWidth: Dp,
+  itemSpacing: Dp,
+  extraBottomPadding: Dp,
+  ambient: FluidAmbient?,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit,
+  metrics: FluidScreenMetrics?,
+  toolbar: (FluidToolbarScope.() -> Unit)?,
+  search: FluidSearchSpec?,
+  barMinimize: FluidBarMinimizeBehavior,
+  barMinimizeAdjustsInsets: Boolean,
+  largeTitleMaxLines: Int,
+  topVeilWithIme: FluidTopVeilWithIme,
+  body: LazyListScope.() -> Unit,
+  overlayAboveChrome: (@Composable BoxScope.(GlassBackdropState) -> Unit)? = null,
+) = FluidScreen(
+  title = title, modifier = modifier, subtitle = subtitle, onBack = onBack, actions = actions, titleFacets = titleFacets,
+  listState = listState, isRefreshing = isRefreshing, onRefresh = onRefresh, horizontalPadding = horizontalPadding,
+  contentMaxWidth = contentMaxWidth, itemSpacing = itemSpacing, extraBottomPadding = extraBottomPadding, ambient = ambient,
+  overlay = overlay, metrics = metrics, toolbar = toolbar, search = search, barMinimize = barMinimize,
+  barMinimizeAdjustsInsets = barMinimizeAdjustsInsets, largeTitleMaxLines = largeTitleMaxLines,
+  topVeilWithIme = topVeilWithIme, overlayAboveChrome = overlayAboveChrome, content = body,
+)
+
+@Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidScreen(
+  title: String,
+  modifier: Modifier = Modifier,
+  subtitle: String? = null,
+  onBack: (() -> Unit)? = null,
+  actions: @Composable RowScope.() -> Unit = {},
+  titleFacets: List<String> = emptyList(),
+  listState: LazyListState = rememberLazyListState(),
+  isRefreshing: Boolean = false,
+  onRefresh: (() -> Unit)? = null,
+  horizontalPadding: Dp = FluidScreenDefaults.HorizontalPadding,
+  contentMaxWidth: Dp = FluidScreenDefaults.ContentMaxWidth,
+  itemSpacing: Dp = FluidScreenDefaults.ItemSpacing,
+  extraBottomPadding: Dp = 0.dp,
+  ambient: FluidAmbient? = null,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
+  metrics: FluidScreenMetrics? = null,
+  toolbar: (FluidToolbarScope.() -> Unit)? = null,
+  search: FluidSearchSpec? = null,
+  barMinimize: FluidBarMinimizeBehavior = FluidBarMinimizeBehavior.Automatic,
+  barMinimizeAdjustsInsets: Boolean = true,
+  largeTitleMaxLines: Int = FluidScreenDefaults.LargeTitleMaxLines,
+  topVeilWithIme: FluidTopVeilWithIme,
+  content: LazyListScope.() -> Unit,
+) = FluidScreen(
+  title = title, modifier = modifier, subtitle = subtitle, onBack = onBack, actions = actions, titleFacets = titleFacets,
+  listState = listState, isRefreshing = isRefreshing, onRefresh = onRefresh, horizontalPadding = horizontalPadding,
+  contentMaxWidth = contentMaxWidth, itemSpacing = itemSpacing, extraBottomPadding = extraBottomPadding, ambient = ambient,
+  overlay = overlay, metrics = metrics, toolbar = toolbar, search = search, barMinimize = barMinimize,
+  barMinimizeAdjustsInsets = barMinimizeAdjustsInsets, largeTitleMaxLines = largeTitleMaxLines,
+  topVeilWithIme = topVeilWithIme, overlayAboveChrome = null, content = content,
+)
 
 /**
  * [FluidScreen] con quante righe tiene il titolo grande (R36), col velo in alto di sempre anche a tastiera aperta: la firma
@@ -1512,6 +1606,7 @@ private fun FluidScreenLayout(
   extraBottomPadding: Dp,
   ambient: FluidAmbient?,
   overlay: @Composable BoxScope.(GlassBackdropState) -> Unit,
+  overlayAboveChrome: (@Composable BoxScope.(GlassBackdropState) -> Unit)?,
   toolbar: FluidToolbarDeclaration?,
   search: FluidSearchSpec?,
   floatingSearch: ToolbarSearch?,
@@ -1893,7 +1988,15 @@ private fun FluidScreenLayout(
     fluidGlassQualityScrollConnection(glassQuality)
   }
 
+  // Una barra che si ritira ha già il velo nella pagina. Solo l'host col velo sopra la pagina deve
+  // riportare la parte coperta dei controlli sopra la sua striscia.
+  val veil = LocalFluidTopVeilShortening.current
+  val hosted = if (overlayAboveChrome != null && pageBarSlot != null && minimize == null) {
+    val layer = rememberGraphicsLayer()
+    remember(veil, layer) { HostedScreenVeil(veil, layer) }
+  } else null
   CompositionLocalProvider(
+    LocalFluidTopVeilShortening provides (hosted ?: veil),
     LocalContentColor provides MaterialTheme.colorScheme.onBackground,
     LocalFluidCanvasBackdrop provides canvasBackdrop,
     LocalFluidGlassQuality provides glassQuality,
@@ -1940,6 +2043,7 @@ private fun FluidScreenLayout(
       LazyColumn(
         modifier = Modifier
           .fillMaxSize()
+          .semantics { isTraversalGroup = true }
           // MG-02 (R36): solo osserva, nel passo Initial, prima della lista e dei suoi figli (AndroidView comprese).
           .fluidScreenPointerGuard(pointerGuard)
           .nestedScroll(overscroll)
@@ -2161,7 +2265,15 @@ private fun FluidScreenLayout(
     if (dockingSearch != null && LocalFluidPageBar.current == null) {
       FluidToolbarSearchOverlay(dockingSearch, toolbar, chromeBackdrop, minimize)
     }
-    CompositionLocalProvider(LocalFluidPageBar provides null) { overlay(chromeBackdrop) }
+    CompositionLocalProvider(LocalFluidPageBar provides null) {
+      overlay(chromeBackdrop)
+      if (overlayAboveChrome != null) {
+        Box(Modifier.matchParentSize().padding(top = topBarHeight).clipToBounds()
+          .then(if (hosted != null) with(hosted) { Modifier.hostedOverlay() } else Modifier)) {
+          overlayAboveChrome(chromeBackdrop)
+        }
+      }
+    }
   }
   }
 }
@@ -2644,7 +2756,10 @@ internal fun FluidLargeTitle(
         // F6B.11: col selettore il titolo è largo quanto la sua scritta (è la sorgente) e lascia lo spazio del disco.
         .then(if (selector != null) Modifier.wrapContentWidth(Alignment.Start) else Modifier)
         // Il titolo grande e' l'intestazione della pagina: TalkBack lo trova scorrendo per titoli.
-        .semantics { heading() }
+        .semantics {
+          heading()
+          if (collapseProgress.value >= 0.5f && !standsAlone()) hideFromAccessibility()
+        }
         // F6B.11: il bersaglio comprende lo spazio del disco, dopo la scritta.
         .fluidTitleSelectorTarget(selector, FluidTitleSpot.Large, { largeLayout[0] }, largeFontPx, outset = titleTarget)
         .then(if (selector != null) Modifier.padding(end = selectorReserve) else Modifier)
@@ -2960,6 +3075,7 @@ internal fun BoxScope.FluidTopBarBackground(
 ) {
   if (!scrollEdge) {
     FluidTopBarGlass(backdrop = backdrop, tint = tint, intensity = intensity, exports = exports, shortening = shortening)
+    if (shortening is HostedScreenVeil) with(shortening) { AboveVeil() }
     return
   }
   val statusBar = fluidTopChromeInset()
@@ -2980,7 +3096,7 @@ internal fun BoxScope.FluidTopBarBackground(
     backdrop = backdrop,
     edge = FluidScrollEdgeSide.Top,
     height = statusBar + FluidScreenDefaults.ControlRowHeight,
-    modifier = Modifier.align(Alignment.TopCenter),
+    modifier = Modifier.align(Alignment.TopCenter).fluidStatusBarFade(shade, intensity, split),
     style = FluidScrollEdgeStyle.Automatic,
     exports = exports,
     intensity = intensity,
@@ -2991,6 +3107,91 @@ internal fun BoxScope.FluidTopBarBackground(
     veil = shade.veil,
     shortening = shortening,
   )
+  if (shortening is HostedScreenVeil) with(shortening) { AboveVeil() }
+}
+
+/**
+ * P-106. La striscia morbida da sola conserva il colore medio della pagina anche sotto l'orologio.
+ * Solo la barra conosce l'inserto di sistema. Lo chiude col fondo del lato corrente e lo raccorda alla
+ * striscia entro il centro dei tasti. Dal centro in giù restano il velo e la sfocatura di sempre.
+ */
+@Composable
+private fun Modifier.fluidStatusBarFade(
+  shade: FluidScrollEdgeShade,
+  intensity: () -> Float,
+  split: () -> GlassScrollEdgeSplit?,
+): Modifier {
+  val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  if (status <= 0.dp) return this
+  val ground = fluidOpaqueThemeBackground()
+  val dark = fluidOpaqueThemeBackground(darkSide = true, background = Color.Unspecified)
+  return drawWithCache {
+    val color = shade.veil?.invoke() ?: lerp(ground, dark, shade.darkContent())
+    val end = (status + FluidScreenDefaults.ControlRowHeight / 2).toPx()
+    val fade = Brush.verticalGradient(
+      0f to color, 0.25f to color.copy(alpha = 0.844f), 0.5f to color.copy(alpha = 0.5f),
+      0.75f to color.copy(alpha = 0.156f), 1f to color.copy(alpha = 0f),
+      startY = status.toPx(), endY = end,
+    )
+    onDrawWithContent {
+      drawContent()
+      // Durante il passaggio fra pagine l'intensità sui due lati segue la stessa divisione della striscia.
+      fun drawRange(left: Float, right: Float, amount: Float) {
+        if (right > left && amount > 0f) {
+          drawRect(fade, Offset(left, 0f), Size(right - left, end), alpha = amount.coerceAtMost(1f))
+        }
+      }
+      val cut = split()
+      if (cut == null || cut.to < cut.from) {
+        drawRange(0f, size.width, intensity())
+      } else {
+        val left = cut.from.coerceIn(0f, size.width)
+        val right = cut.to.coerceIn(left, size.width)
+        drawRange(0f, left, cut.outside)
+        drawRange(left, right, cut.inside)
+        drawRange(right, size.width, cut.outside)
+      }
+    }
+  }
+}
+
+/**
+ * P-77. Il velo della pagina viaggia già con la sua registrazione nella barra dell'host. Quando ci sono
+ * controlli sopra il velo, gli associamo il loro disegno. Si compongono una sola volta nella pagina, che
+ * conserva le interazioni, il fuoco e le coordinate. La barra riporta solo la parte coperta, esclusa
+ * dal disegno della pagina per non raddoppiare trasparenze e ombre. Le posizioni si leggono nel disegno.
+ */
+private class HostedScreenVeil(
+  private val shortening: State<Float>,
+  private val layer: GraphicsLayer,
+) : State<Float> by shortening, () -> Float {
+  override fun invoke(): Float = shortening.value
+
+  private var origin by mutableStateOf(Offset.Zero)
+  private var band by mutableStateOf<Rect?>(null)
+
+  fun Modifier.hostedOverlay(): Modifier = onGloballyPositioned { origin = it.positionInRoot() }.drawWithContent {
+    layer.record { this@drawWithContent.drawContent() }
+    val covered = band
+    if (covered == null) drawLayer(layer) else {
+      clipRect(top = (covered.bottom - origin.y).coerceIn(0f, size.height)) { drawLayer(layer) }
+    }
+  }
+
+  @Composable
+  fun BoxScope.AboveVeil() {
+    val row = FluidScreenDefaults.topBarHeight()
+    DisposableEffect(this@HostedScreenVeil) { onDispose { band = null } }
+    Box(Modifier.matchParentSize().onGloballyPositioned {
+      band = Rect(it.positionInRoot(), it.size.toSize())
+    }.drawWithContent {
+      val target = band ?: return@drawWithContent
+      val offset = origin - target.topLeft
+      clipRect(top = row.toPx()) {
+        translate(offset.x, offset.y) { drawLayer(layer) }
+      }
+    })
+  }
 }
 
 private val NoTopBarSplit: () -> GlassScrollEdgeSplit? = { null }
@@ -3002,7 +3203,11 @@ private val NoTopBarShortening: () -> Float = { 0f }
  */
 @Composable
 internal fun rememberFluidTopBarShortening(state: State<Float>?): () -> Float =
-  if (state == null || state === NoTopVeilShortening) NoTopBarShortening else remember(state) { { state.value } }
+  when {
+    state == null || state === NoTopVeilShortening -> NoTopBarShortening
+    state is HostedScreenVeil -> state
+    else -> remember(state) { { state.value } }
+  }
 
 /**
  * Il lato della striscia in alto (F2.5): sopra un contenuto scuro, in tema chiaro, la striscia **scurisce** invece di
@@ -3405,7 +3610,12 @@ internal fun FluidTopBarRow(
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .height(statusBar + FluidScreenDefaults.ControlRowHeight),
+      .height(statusBar + FluidScreenDefaults.ControlRowHeight)
+      // A11-E7: un solo gruppo per tutti i tasti, fratello della lista che parte anch'essa da y = 0.
+      .semantics {
+        isTraversalGroup = true
+        traversalIndex = -1f
+      },
   ) {
     Spacer(Modifier.height(statusBar))
     Box(
@@ -3433,7 +3643,10 @@ internal fun FluidTopBarRow(
                   role = Role.Button,
                   onClick = onTapTitle,
                 )
-                .semantics { contentDescription = scrollToTopLabel }
+                .semantics {
+                  contentDescription = scrollToTopLabel
+                  traversalIndex = 1f
+                }
             } else {
               Modifier
             },
@@ -3927,6 +4140,10 @@ internal fun FluidTopBarTitle(
     Text(
       text = title,
       modifier = Modifier
+        // A11-E7: quando il titolo grande lascia la lista, la sua copia agganciata diventa l'intestazione.
+        .semantics {
+          if (collapseProgress.value < 0.5f || hidden) hideFromAccessibility() else heading()
+        }
         .fluidTitleSelectorTarget(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx,
           selectorEnabled && !hidden)
         // F6B.11: il bersaglio comprende il disco, che sta dopo la scritta; lo spazio è sui due lati, così la scritta resta

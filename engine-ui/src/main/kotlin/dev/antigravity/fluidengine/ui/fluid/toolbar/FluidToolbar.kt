@@ -127,6 +127,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidBadge
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCompactAdaptation
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidDisabledReasonBubble
+import dev.antigravity.fluidengine.ui.fluid.FluidDisabledReasonState
+import dev.antigravity.fluidengine.ui.fluid.fluidDisabledReason
+import dev.antigravity.fluidengine.ui.fluid.fluidDisabledReasonTap
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidDisabledReasonState
 import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidTintedGlassColorOf
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidTintedGlassInkOf
@@ -397,12 +402,13 @@ class FluidToolbarScope internal constructor() {
     action: FluidActionPreset? = null,
     /** Lo stato del tasto con esito, dell'app o di un [dev.antigravity.fluidengine.ui.fluid.action.FluidActionRunner]. */
     state: FluidActionState = FluidActionState.Idle,
+    disabledReason: String? = null,
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = FluidToolbarRole.Confirm, placement = FluidToolbarPlacement.ConfirmationAction,
       icon = FluidIcons.Check, label = label, onClick = onClick, enabled = enabled, tint = tint,
       defaultLabel = FluidToolbarDefaultLabel.Confirm, overflow = inOverflow, type = fluidToolbarActionType(action, state),
-    )
+    ).explaining(disabledReason)
   }
 
   /**
@@ -422,6 +428,7 @@ class FluidToolbarScope internal constructor() {
     state: FluidActionState = FluidActionState.Idle,
     /** Finestra di annullamento temporanea, conservando ID, posto e azione a riposo. */
     undo: FluidUndoCountdown? = null,
+    disabledReason: String? = null,
   ) {
     val pending = undo?.takeIf { it.state.isActive }
     entries += FluidToolbarButtonEntry(
@@ -430,7 +437,7 @@ class FluidToolbarScope internal constructor() {
       label = pending?.accessibilityLabel ?: label, onClick = pending?.tap() ?: onClick,
       enabled = enabled, tint = tint, overflow = inOverflow,
       type = if (pending == null) fluidToolbarActionType(action, state) else null, undo = pending,
-    )
+    ).explaining(disabledReason)
   }
 
   /**
@@ -444,6 +451,8 @@ class FluidToolbarScope internal constructor() {
    *   [FluidButtonRole.Confirm] e [FluidButtonRole.Close] ne fanno una conferma o un Chiudi (gruppo a sé),
    *   [FluidButtonRole.Cancel] lo mette a sinistra.
    * @param tint il colore dell'icona; di serie l'inchiostro della barra.
+   * @param disabledReason se spento, TalkBack legge anche il motivo e il tocco lo mostra senza eseguire l'azione.
+   *   Null o testo vuoto conserva il comportamento di sempre. Vale anche nella barra di selezione e in «Altro».
    * @param selected la selezione **di questo tasto**: una pellicola dietro la sua icona e l'icona nell'accento, anche in un
    *   gruppo di più icone (non passa agli altri).
    * @param badge un numero sopra l'icona (0 o meno: niente); [badgeDot] un pallino senza numero.
@@ -480,6 +489,7 @@ class FluidToolbarScope internal constructor() {
      * TalkBack è sempre [label]. Null (di serie): solo l'icona. I preset di [FluidSelectionActions] la danno.
      */
     caption: String? = null,
+    disabledReason: String? = null,
   ) {
     val pending = undo?.takeIf { it.state.isActive }
     entries += FluidToolbarButtonEntry(
@@ -491,7 +501,7 @@ class FluidToolbarScope internal constructor() {
       sharedBackground = sharedBackground, destructive = role == FluidButtonRole.Destructive, overflow = inOverflow,
       type = if (pending == null) fluidToolbarActionType(action, state) else null, undo = pending,
       caption = caption.takeIf { pending == null && action == null },
-    )
+    ).explaining(disabledReason)
   }
 
   /** Un contatore con un vetro proprio. Alla fine esce con la lente del piano. */
@@ -541,12 +551,13 @@ class FluidToolbarScope internal constructor() {
     placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
     priority: FluidToolbarPriority = FluidToolbarPriority.High,
     enabled: Boolean = true,
+    disabledReason: String? = null,
     menu: () -> List<FluidContextAction>,
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = FluidToolbarRole.Action, placement = placement, priority = priority,
       icon = icon, label = label, onClick = onClick, enabled = enabled, overflow = inOverflow, menu = menu,
-    )
+    ).explaining(disabledReason)
   }
 
   /**
@@ -568,13 +579,14 @@ class FluidToolbarScope internal constructor() {
     placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
     priority: FluidToolbarPriority = FluidToolbarPriority.High,
     enabled: Boolean = true,
+    disabledReason: String? = null,
     menu: () -> List<FluidContextAction>,
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = FluidToolbarRole.Text, placement = placement, priority = priority, text = text, label = label,
       onClick = onClick, enabled = enabled, overflow = inOverflow, menu = menu,
       type = FluidToolbarSplitType(FluidToolbarSplitKind(text, iconWidthDp = null), menuLabel),
-    )
+    ).explaining(disabledReason)
   }
 
   /** Il tasto diviso con un'icona al posto della scritta ([label] è il suo nome per TalkBack): vedi l'altra [split]. */
@@ -587,13 +599,14 @@ class FluidToolbarScope internal constructor() {
     placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
     priority: FluidToolbarPriority = FluidToolbarPriority.High,
     enabled: Boolean = true,
+    disabledReason: String? = null,
     menu: () -> List<FluidContextAction>,
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = FluidToolbarRole.Text, placement = placement, priority = priority, icon = icon, label = label,
       onClick = onClick, enabled = enabled, overflow = inOverflow, menu = menu,
       type = FluidToolbarSplitType(FluidToolbarSplitKind(icon, iconWidthDp = FluidMetrics.GlassButtonLens.value), menuLabel),
-    )
+    ).explaining(disabledReason)
   }
 
   /** Un tasto con una scritta («Seleziona», «Fine»): ha sempre il suo vetro, e non sta in un gruppo con le icone. */
@@ -606,13 +619,171 @@ class FluidToolbarScope internal constructor() {
     role: FluidButtonRole? = null,
     tint: Color = Color.Unspecified,
     enabled: Boolean = true,
+    disabledReason: String? = null,
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = if (role == FluidButtonRole.Confirm || role == FluidButtonRole.Close) role.toolbarRole(FluidToolbarRole.Text) else FluidToolbarRole.Text,
       placement = role.placementFor(placement), priority = priority, text = text, label = text, onClick = onClick,
       tint = tint, enabled = enabled, destructive = role == FluidButtonRole.Destructive, overflow = inOverflow,
-    )
+    ).explaining(disabledReason)
   }
+
+  // Forma per posizione della R38 con la lambda dentro le parentesi. Con la lambda in coda si usano
+  // le firme sopra, che tengono il menu per ultimo.
+  fun action(
+    id: Any,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    placement: FluidToolbarPlacement,
+    priority: FluidToolbarPriority,
+    enabled: Boolean,
+    choices: () -> List<FluidContextAction>,
+    disabledReason: String? = null,
+  ) = action(
+    id, icon, label, onClick, placement, priority, enabled, disabledReason, choices,
+  )
+
+  fun split(
+    id: Any,
+    text: String,
+    onClick: () -> Unit,
+    label: String,
+    menuLabel: String?,
+    placement: FluidToolbarPlacement,
+    priority: FluidToolbarPriority,
+    enabled: Boolean,
+    choices: () -> List<FluidContextAction>,
+    disabledReason: String? = null,
+  ) = split(
+    id, text, onClick, label, menuLabel, placement, priority, enabled, disabledReason, choices,
+  )
+
+  fun split(
+    id: Any,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    menuLabel: String?,
+    placement: FluidToolbarPlacement,
+    priority: FluidToolbarPriority,
+    enabled: Boolean,
+    choices: () -> List<FluidContextAction>,
+    disabledReason: String? = null,
+  ) = split(
+    id, icon, label, onClick, menuLabel, placement, priority, enabled, disabledReason, choices,
+  )
+
+  // E-144. Le stesse firme e maschere dei valori di serie usate dalle app già compilate.
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun confirm(
+    onClick: () -> Unit,
+    label: String? = null,
+    id: Any = FluidToolbarIds.Confirm,
+    enabled: Boolean = true,
+    tint: Color = Color.Unspecified,
+    action: FluidActionPreset? = null,
+    state: FluidActionState = FluidActionState.Idle,
+  ) = confirm(
+    onClick, label, id, enabled, tint, action, state, null,
+  )
+
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun primary(
+    id: Any,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color = Color.Unspecified,
+    action: FluidActionPreset? = null,
+    state: FluidActionState = FluidActionState.Idle,
+    undo: FluidUndoCountdown? = null,
+  ) = primary(
+    id, icon, label, onClick, enabled, tint, action, state, undo, null,
+  )
+
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun button(
+    id: Any,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
+    priority: FluidToolbarPriority = FluidToolbarPriority.Automatic,
+    role: FluidButtonRole? = null,
+    tint: Color = Color.Unspecified,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    badge: Int? = null,
+    badgeDot: Boolean = false,
+    sharedBackground: Boolean = true,
+    action: FluidActionPreset? = null,
+    state: FluidActionState = FluidActionState.Idle,
+    undo: FluidUndoCountdown? = null,
+    caption: String? = null,
+  ) = button(
+    id, icon, label, onClick, placement, priority, role, tint, selected, enabled,
+    badge, badgeDot, sharedBackground, action, state, undo, caption, null,
+  )
+
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun action(
+    id: Any,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
+    priority: FluidToolbarPriority = FluidToolbarPriority.High,
+    enabled: Boolean = true,
+    menu: () -> List<FluidContextAction>,
+  ) = action(
+    id, icon, label, onClick, placement, priority, enabled, null, menu,
+  )
+
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun split(
+    id: Any,
+    text: String,
+    onClick: () -> Unit,
+    label: String = text,
+    menuLabel: String? = null,
+    placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
+    priority: FluidToolbarPriority = FluidToolbarPriority.High,
+    enabled: Boolean = true,
+    menu: () -> List<FluidContextAction>,
+  ) = split(
+    id, text, onClick, label, menuLabel, placement, priority, enabled, null, menu,
+  )
+
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun split(
+    id: Any,
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    menuLabel: String? = null,
+    placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
+    priority: FluidToolbarPriority = FluidToolbarPriority.High,
+    enabled: Boolean = true,
+    menu: () -> List<FluidContextAction>,
+  ) = split(
+    id, icon, label, onClick, menuLabel, placement, priority, enabled, null, menu,
+  )
+
+  @Deprecated("Firma della R38.", level = DeprecationLevel.HIDDEN)
+  fun text(
+    id: Any,
+    text: String,
+    onClick: () -> Unit,
+    placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
+    priority: FluidToolbarPriority = FluidToolbarPriority.Automatic,
+    role: FluidButtonRole? = null,
+    tint: Color = Color.Unspecified,
+    enabled: Boolean = true,
+  ) = text(
+    id, text, onClick, placement, priority, role, tint, enabled, null,
+  )
 
   /**
    * Un elemento libero, **col suo vetro**, per ciò che la DSL non copre (un avatar, un indicatore): [content] sta in un
@@ -795,7 +966,15 @@ internal class FluidToolbarButtonEntry(
   val caption: String? = null,
   /** F8.110 (M-120) · La scritta al posto dell'icona, quando c'è posto («Seleziona tutto»). */
   val richText: String? = null,
-) : FluidToolbarEntry
+) : FluidToolbarEntry {
+  var disabledReason: String? = null
+    private set
+
+  /** Solo durante la dichiarazione. Un tasto acceso non ha mai un motivo, nemmeno se poi sta lavorando. */
+  fun explaining(reason: String?): FluidToolbarButtonEntry = apply {
+    disabledReason = reason?.takeIf { !enabled && it.isNotBlank() }
+  }
+}
 
 /** Cosa sa la barra di un [FluidToolbarScope.sync]: lo stato da dire e da mostrare, e il «Riprova adesso». */
 internal class FluidToolbarSync(val status: SyncStatus, val onRetry: (() -> Unit)?)
@@ -1164,6 +1343,9 @@ internal fun fluidToolbarComposeOrder(
  */
 @Stable
 internal class FluidToolbarMemory {
+  // Un solo motivo per barra, anche quando il tasto cambia gruppo.
+  var lastReason: FluidDisabledReasonState? = null
+
   var resolved: FluidToolbarResolved? = null
     private set
   var glassIds: Map<FluidToolbarGroupId, FluidToolbarGlassId> = emptyMap()
@@ -1839,7 +2021,7 @@ internal fun FluidToolbarGroups(
           val icon = entry.icon ?: continue
           val element = resolved.element(id) ?: continue
           key(id) {
-            FluidToolbarTravellingButton(trip, element, entry, icon, resolved, selection, interactive,
+            FluidToolbarTravellingButton(trip, element, entry, icon, resolved, selection, interactive, memory,
               namespace, plane, effects, Modifier.align(Alignment.CenterStart))
           }
         }
@@ -1850,7 +2032,7 @@ internal fun FluidToolbarGroups(
 @Composable
 private fun FluidToolbarTravellingButton(
   trip: FluidToolbarTransfer, element: FluidToolbarElement, entry: FluidToolbarButtonEntry, icon: ImageVector,
-  resolved: FluidToolbarResolved, selection: Map<Any, State<Float>>, interactive: Boolean,
+  resolved: FluidToolbarResolved, selection: Map<Any, State<Float>>, interactive: Boolean, memory: FluidToolbarMemory,
   namespace: FluidGlassNamespace, plane: FluidGlassContainerState?, effects: FluidToolbarEffects, modifier: Modifier,
 ) {
   val id = element.item.id
@@ -1911,7 +2093,8 @@ private fun FluidToolbarTravellingButton(
     alpha = fluidToolbarTransientFaceAlpha(source, if (entry.enabled) 1f else FluidToolbarDefaults.DisabledAlpha, "travel")
   }.then(if (touchable) Modifier.fluidToolbarTarget(
     // M2: anche in viaggio fra due barre il tasto tiene il dito; il suo vetro è del piano, e qui la pressione non si vede.
-    group = null, enabled = entry.enabled && entry.type?.acceptsTap != false, onClick = {
+    group = null, memory = memory, reason = entry.disabledReason,
+    enabled = entry.enabled && entry.type?.acceptsTap != false, onClick = {
       haptics.play(FluidHapticEvent.Tap)
       entry.onClick?.invoke()
     },
@@ -2173,15 +2356,43 @@ private fun rememberFluidToolbarGroupPress(interactive: Boolean, count: Int): Fl
 @Composable
 private fun Modifier.fluidToolbarTarget(
   group: FluidToolbarGroupPress?,
+  memory: FluidToolbarMemory,
   enabled: Boolean,
+  reason: String? = null,
   onClick: () -> Unit,
   onLongClick: (() -> Unit)? = null,
   onLongClickLabel: String? = null,
 ): Modifier {
+  // E-144. Il fumetto è figlio dello stesso riquadro del bersaglio. Anche per le due zone del tasto
+  // diviso e per un tasto in viaggio misuriamo il bersaglio al tocco, nelle coordinate del genitore.
+  if (!enabled && reason != null) {
+    val reasons = key(reason) { rememberFluidDisabledReasonState() }
+    val haptics = LocalFluidHaptics.current
+    val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    FluidDisabledReasonBubble(reasons)
+    DisposableEffect(reasons) {
+      onDispose { if (memory.lastReason === reasons) memory.lastReason = null }
+    }
+    return this.onPlaced { here[0] = it }
+      .fluidDisabledReason(false, reason)
+      .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
+        memory.lastReason?.dismiss()
+        memory.lastReason = reasons
+        val shown = fluidDisabledReasonTap(false, reason, reasons, anchor = {
+          val target = here[0]?.takeIf { it.isAttached }
+          target?.parentLayoutCoordinates?.localBoundingBoxOf(target, clipBounds = false)
+        }, onClick = {})
+        if (shown) haptics.play(FluidHapticEvent.Reject)
+      }
+  }
   val shared = group?.press
   // Senza un vetro che reagisce (un tasto senza sfondo, un tasto in viaggio fra due barre) la pressione non si disegna.
   val press = shared ?: rememberFluidPressState(FluidPressFeedback.None)
-  val currentClick by rememberUpdatedState(onClick)
+  val click = {
+    memory.lastReason?.dismiss()
+    if (enabled) onClick()
+  }
+  val currentClick by rememberUpdatedState(click)
   val currentLongClick by rememberUpdatedState(onLongClick)
   val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
   val toGlass: (Offset) -> Offset = remember(group) {
@@ -2200,7 +2411,7 @@ private fun Modifier.fluidToolbarTarget(
       indication = null,
       enabled = enabled,
       role = Role.Button,
-      onClick = onClick,
+      onClick = click,
     )
     .semantics {
       if (enabled && onLongClick != null) {
@@ -2598,7 +2809,8 @@ private fun FluidToolbarSlot(
       (active == null || declaredMenu?.anchor === active) && item.id !in memory.transfers
     if (targetsShown && zone != null) {
       FluidToolbarSplitTargets(
-        width = width, zone = zone, enabled = enabled, hideSemantics = active != null, label = label, menuName = menuName,
+        width = width, zone = zone, enabled = enabled, memory = memory, reason = entry?.disabledReason,
+        hideSemantics = active != null, label = label, menuName = menuName,
         onAction = primaryAction!!, onMenu = openDeclaredMenu,
         describe = { typeSlot?.describe(this, label) },
         groupPress = groupPress,
@@ -2614,15 +2826,17 @@ private fun FluidToolbarSlot(
           when {
             declaredMenu != null -> Modifier.fluidToolbarTarget(
               group = groupPress,
+              memory = memory, reason = entry?.disabledReason,
               enabled = enabled,
               onClick = primaryAction ?: openDeclaredMenu,
               onLongClick = openDeclaredMenu,
               onLongClickLabel = if (primaryAction != null) menuName else null,
             )
-            menu != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = true, onClick = {
+            menu != null -> Modifier.fluidToolbarTarget(group = groupPress, memory = memory, enabled = true, onClick = {
               if (menu.open()) haptics.play(FluidHapticEvent.Open)
             })
-            tap != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = enabled && accepts, onClick = {
+            tap != null -> Modifier.fluidToolbarTarget(group = groupPress, memory = memory,
+              reason = entry?.disabledReason, enabled = enabled && accepts, onClick = {
               // Anche il doppio tocco di TalkBack: un tasto con esito che lavora non riparte.
               if (accepts) {
                 haptics.play(FluidHapticEvent.Tap)
@@ -2664,6 +2878,8 @@ private fun FluidToolbarSplitTargets(
   width: Dp,
   zone: Dp,
   enabled: Boolean,
+  memory: FluidToolbarMemory,
+  reason: String?,
   hideSemantics: Boolean,
   label: String?,
   menuName: String,
@@ -2678,7 +2894,7 @@ private fun FluidToolbarSplitTargets(
     Modifier
       .fluidTargetAt(targets.actionLeft.dp, targets.actionWidth.dp)
       .then(if (hideSemantics) Modifier.clearAndSetSemantics { } else Modifier)
-      .fluidToolbarTarget(group = groupPress, enabled = enabled, onClick = onAction, onLongClick = onMenu, onLongClickLabel = menuName)
+      .fluidToolbarTarget(group = groupPress, memory = memory, reason = reason, enabled = enabled, onClick = onAction, onLongClick = onMenu, onLongClickLabel = menuName)
       .semantics {
         if (label != null) contentDescription = label
         describe()
@@ -2688,7 +2904,7 @@ private fun FluidToolbarSplitTargets(
     Modifier
       .fluidTargetAt(targets.menuLeft.dp, targets.menuWidth.dp)
       .then(if (hideSemantics) Modifier.clearAndSetSemantics { } else Modifier)
-      .fluidToolbarTarget(group = groupPress, enabled = enabled, onClick = onMenu)
+      .fluidToolbarTarget(group = groupPress, memory = memory, reason = reason, enabled = enabled, onClick = onMenu)
       .semantics { contentDescription = menuName },
   )
 }
@@ -2898,6 +3114,7 @@ private fun FluidToolbarButtonEntry.contextAction(
     icon = icon,
     destructive = destructive,
     enabled = enabled && opens != null && type?.acceptsTap != false,
+    disabledReason = disabledReason,
     selected = selected,
     onClick = { opens?.invoke() },
   )

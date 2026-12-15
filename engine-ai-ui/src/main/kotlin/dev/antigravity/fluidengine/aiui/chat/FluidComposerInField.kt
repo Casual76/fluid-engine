@@ -18,6 +18,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -169,8 +170,11 @@ fun fluidAssistantField(
   val startVoice = remember(micGranted, requestMicPermission, micLauncher) {
     { if (micGranted || !requestMicPermission) currentVoice() else micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
   }
+  // P-89: la lettura della bozza, compresa la scelta fra microfono e invio, spetta al campo. Con Send e una
+  // bozza il campo mostra Invia anche a riposo. Qui serve solo il tasto da mostrare a campo vuoto.
+  val question = remember(state) { derivedStateOf { state.text } }
   val trailing = fluidAssistantFieldTrailing(
-    action = action, hasInput = state.text.isNotBlank(), strings = strings, sending = sending,
+    action = action, hasInput = false, strings = strings, sending = sending,
     onVoice = startVoice, onStop = onStop, onStopListening = onStopListening, onMute = onMute,
   )
   val fieldHalo = if (halo) rememberFluidAssistantFieldHalo(fluidAssistantFieldMood(action, failed), focused = active, level = level) else null
@@ -194,7 +198,7 @@ fun fluidAssistantField(
     { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { voiceLine() } }
   } else null
   return FluidSearchSpec.assistant(
-    question = state.text,
+    question = "",
     onQuestionChange = { state.text = it },
     onAsk = onSend,
     prompt = prompt,
@@ -207,7 +211,7 @@ fun fluidAssistantField(
     composer = FluidComposerSlots(
       leading = plus, attachments = tray, trailing = trailing, voiceLine = line, halo = fieldHalo, beforeTrailing = beforeTrailing,
     ),
-  )
+  ).withQuery(question)
 }
 
 /** Il lato del «+» nel campo: quello dei comandi del campo (40 dp). */
@@ -237,8 +241,8 @@ fun fluidAssistantFieldTrailing(
   onStopListening: () -> Unit,
   onMute: () -> Unit,
 ): FluidSearchTrailing = when (action) {
-  FluidComposerAction.Voice -> FluidSearchTrailing.voice(onVoice, sending)
-  FluidComposerAction.Send -> if (hasInput) FluidSearchTrailing.voice(onVoice, sending) else FluidSearchTrailing.send(sending)
+  FluidComposerAction.Voice -> FluidSearchTrailing.voice(onVoice, sending, label = strings.voiceStart)
+  FluidComposerAction.Send -> if (hasInput) FluidSearchTrailing.voice(onVoice, sending, label = strings.voiceStart) else FluidSearchTrailing.send(sending)
   FluidComposerAction.Stop, FluidComposerAction.StopAndQueue -> FluidSearchTrailing.stop(onStop, strings.stop)
   FluidComposerAction.StopListening -> FluidSearchTrailing.stop(onStopListening, strings.voiceStop)
   FluidComposerAction.Mute -> FluidSearchTrailing.stop(onMute, strings.mute, FluidIcons.VolumeOff)

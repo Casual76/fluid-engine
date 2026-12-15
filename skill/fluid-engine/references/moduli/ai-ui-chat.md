@@ -591,6 +591,11 @@ lato fino al bordo del vetro, `fluidComposerTrayScroll`, F8.34b: mentre scorre g
 campo, da ferma la fila sta a 16 dp alle due estremità, anche con una foto per ultima, F8.34c), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
 alla faccia «Invia» lo stato del tasto con esito (l'anello mentre lavora). `halo = false` toglie l'alone.
 
+**Digitazione e microfono (R39, P-89 e P-91).** `fluidAssistantField` legge `state.text` dentro il campo.
+Passa lo stato alla funzione e leggi il testo dentro `onSend`. Se lo leggi anche nella pagina, la pagina si
+aggiornerà a ogni tasto. Anche `state.sent()` e `state.fill(…)` aggiornano l'editor. TalkBack usa
+`strings.voiceStart` per il microfono («Parla» in italiano, «Speak» in inglese).
+
 **Un comando prima del tasto finale (R38, P-70).** Passa a `fluidAssistantField` lo slot `beforeTrailing`.
 Con spazio sufficiente resta accanto al microfono, a Invia e a Ferma anche a riposo e con la riga della voce.
 Se lo spazio manca, «Mostra comandi del campo» apre la fila dei comandi opzionali. L'app sceglie

@@ -9,7 +9,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 
 | famiglia | file | dichiarazioni |
 |---|---|---|
-| [Schermata e scheletro](schermata.md) | 19 | 209 |
+| [Schermata e scheletro](schermata.md) | 19 | 212 |
 | [Barre di navigazione e di azione](barre.md) | 27 | 414 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 620 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |

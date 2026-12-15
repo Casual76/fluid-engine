@@ -955,7 +955,7 @@ private val RefreshIndicatorSize: Dp = 24.dp
 @Stable
 internal class FluidTitleMorphState(
   expandedLeftInScreen: Float,
-  private val expandedTopInScreen: Float,
+  expandedTopInScreen: Float,
 ) {
   /**
    * F8.93 · Il margine sinistro del titolo grande. Cambia con la larghezza della schermata (oltre la misura di lettura il
@@ -967,8 +967,21 @@ internal class FluidTitleMorphState(
    */
   var expandedLeftInScreen by mutableFloatStateOf(expandedLeftInScreen)
 
-  var restingBaselineInScreen by mutableFloatStateOf(Float.NaN)
-    private set
+  /**
+   * R39 · E-155 · La cima del titolo grande a riposo: la barra in alto più [FluidScreenDefaults.TitleTopSpacing]. Come
+   * [expandedLeftInScreen] si **aggiorna al suo posto**: sul tablet la fascia sopra la pagina (`LocalFluidTopChromeBand`,
+   * il campo di ricerca della forma in alto) cambia a ogni fotogramma mentre la barra laterale si apre o si chiude, e
+   * quando era una chiave dello stato lo stato si rifaceva a ogni fotogramma (lo stesso guasto di F8.93, in verticale):
+   * dentro le pagine di un host col vetro nuovo la copia della barra restava sull'ancora vecchia, e per una decina di
+   * fotogrammi si vedevano due titoli, il secondo più in basso, sopra i chip.
+   */
+  var expandedTopInScreen by mutableFloatStateOf(expandedTopInScreen)
+
+  /** La prima linea di base dentro il titolo grande, dal suo layout; con [expandedTopInScreen] dà l'ancora di riposo. */
+  private var expandedFirstBaseline by mutableFloatStateOf(Float.NaN)
+
+  /** L'ancora di riposo del titolo grande: calcolata, mai misurata (vedi sopra). NaN prima del primo layout del titolo. */
+  val restingBaselineInScreen: Float get() = expandedTopInScreen + expandedFirstBaseline
   var compactLeftInScreen by mutableFloatStateOf(Float.NaN)
     private set
   /** R38 · MG-19 · Larghezza della schermata in pixel, per ancorare il bordo destro (inizio) del titolo in RTL. */
@@ -1041,7 +1054,17 @@ internal class FluidTitleMorphState(
 
   fun onExpandedTextLayout(result: TextLayoutResult) {
     expandedLineCount = result.lineCount
-    restingBaselineInScreen = expandedTopInScreen + result.firstBaseline
+    expandedFirstBaseline = result.firstBaseline
+  }
+
+  /**
+   * R39 · FY-66 · Dove sta [coordinates] nelle coordinate della schermata (quelle delle ancore), o null finché la
+   * schermata non è posata. Per il controllo di `FluidCollapsingTitle` nelle build di debug.
+   */
+  fun positionInScreen(coordinates: LayoutCoordinates): Offset? {
+    val screen = screenCoordinates ?: return null
+    if (!screen.isAttached || !coordinates.isAttached) return null
+    return screen.localPositionOf(coordinates, Offset.Zero)
   }
 
   fun onCompactTextLayout(result: TextLayoutResult) {
@@ -1586,13 +1609,15 @@ private fun FluidScreenLayout(
   val bottomPadding = FluidScreenDefaults.bottomContentPadding(extraBottomPadding) + bottomExtra
   val titleLeftPx = with(density) { horizontalPadding.toPx() }
   val titleTopPx = with(density) { (topBarHeight + FluidScreenDefaults.TitleTopSpacing).toPx() }
-  val titleMorphState = remember(title, density.fontScale, titleTopPx) {
+  val titleMorphState = remember(title, density.fontScale) {
     FluidTitleMorphState(expandedLeftInScreen = titleLeftPx, expandedTopInScreen = titleTopPx)
   }
   // F8.93: il margine segue la larghezza (la misura di lettura) senza rifare lo stato, e le ancore misurate restano. Scritto
   // in composizione: i layer del titolo lo rileggono quando la composizione si applica, prima del disegno dello stesso
-  // fotogramma.
+  // fotogramma. R39 · E-155: lo stesso per la cima, che segue la fascia sopra la pagina (il campo della forma in alto del
+  // tablet che sale o scende mentre si apre la barra laterale).
   titleMorphState.expandedLeftInScreen = titleLeftPx
+  titleMorphState.expandedTopInScreen = titleTopPx
 
   titleMorphState.FollowPageHost()
 

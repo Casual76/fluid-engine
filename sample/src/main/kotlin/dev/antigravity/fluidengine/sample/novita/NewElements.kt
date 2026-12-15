@@ -95,6 +95,8 @@ internal val NewElementSections: List<NewElementSection> = listOf(
   F8p106Section,
   VoiceGlowSection,
   LiveDictationSection,
+  // R39 · E-155 (Pampa Archive): il titolo grande fermo mentre la fascia in alto del tablet cambia.
+  R39TitleBandSection,
 )
 
 /** Gli extra di lancio della pagina (solo nella build di debug). */

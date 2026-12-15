@@ -5,12 +5,15 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidTitleSelectorState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
 import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberFluidTitleSelector
 import dev.antigravity.fluidengine.ui.fluid.toolbar.buildFluidToolbar
+import android.content.pm.ApplicationInfo
+import android.util.Log
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,10 +22,18 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -119,14 +130,15 @@ fun rememberFluidTitleCollapse(
   val density = LocalDensity.current
   val titleLeftPx = with(density) { horizontalPadding.toPx() }
   val titleTopPx = with(density) { (topBarHeight + FluidScreenDefaults.TitleTopSpacing).toPx() }
-  val morph = remember(title, density.fontScale, titleTopPx) {
+  val morph = remember(title, density.fontScale) {
     FluidTitleMorphState(expandedLeftInScreen = titleLeftPx, expandedTopInScreen = titleTopPx)
   }
   // F8.93: come in FluidScreen, il margine dell'app si aggiorna senza rifare lo stato delle ancore. Un margine che cambia con
   // la larghezza (una colonna di lettura centrata, la lista accanto alla barra laterale del tablet che si ripiega) lo rifaceva
   // a ogni fotogramma, e il titolo spariva: la copia della barra con le ancore nuove non misurate, quella della lista ancora
-  // con le vecchie.
+  // con le vecchie. R39 · E-155: lo stesso per la cima (un'altezza della barra che segue la fascia sopra la pagina).
   morph.expandedLeftInScreen = titleLeftPx
+  morph.expandedTopInScreen = titleTopPx
   // Dentro un host di pagine (3.0) le ancore si misurano solo a pagina ferma e davanti: la barra
   // sta nell'host e la pagina si muove sotto. Vedi FluidTitleMorphState.frozen.
   morph.FollowPageHost()
@@ -246,19 +258,122 @@ fun FluidCollapsingTitle(
   subtitle: String? = null,
 ) {
   val density = LocalDensity.current
-  FluidLargeTitle(
-    title = title,
-    subtitle = subtitle,
-    style = androidx.compose.material3.MaterialTheme.typography.displayLarge,
-    collapseProgress = collapse.progress,
-    morphState = collapse.morph,
-    fontScale = density.fontScale,
-    reducedMotion = LocalFluidMotionPolicy.current.reducedMotion,
-    // F6B.11: il selettore della barra, se la barra ne dichiara uno.
-    selector = collapse.titleSelector,
-    // R5 (w4 opus 2): sopra lo sfondo vivo di FluidAmbientSurface il sottotitolo non resta nel grigio del tema.
-    vivid = LocalFluidVividCanvas.current,
-  )
+  val context = LocalContext.current
+  // R39 · FY-66: solo nelle build di debug dell'app il titolo controlla di stare sull'ancora di
+  // rememberFluidTitleCollapse. In rilascio non c'è niente in più: né il riquadro né il controllo.
+  val watch = remember(context) { (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
+  val largeTitle = @Composable {
+    FluidLargeTitle(
+      title = title,
+      subtitle = subtitle,
+      style = androidx.compose.material3.MaterialTheme.typography.displayLarge,
+      collapseProgress = collapse.progress,
+      morphState = collapse.morph,
+      fontScale = density.fontScale,
+      reducedMotion = LocalFluidMotionPolicy.current.reducedMotion,
+      // F6B.11: il selettore della barra, se la barra ne dichiara uno.
+      selector = collapse.titleSelector,
+      // R5 (w4 opus 2): sopra lo sfondo vivo di FluidAmbientSurface il sottotitolo non resta nel grigio del tema.
+      vivid = LocalFluidVividCanvas.current,
+    )
+  }
+  if (watch) {
+    Box(rememberFluidCollapsingTitleAnchorWatch(title, collapse)) { largeTitle() }
+  } else {
+    largeTitle()
+  }
+}
+
+/**
+ * R39 · FY-66 (Fluidify) · Il controllo di debug di [FluidCollapsingTitle]: la copia del titolo nella lista dell'app deve
+ * stare dove [rememberFluidTitleCollapse] calcola l'ancora, cioè `horizontalPadding` a sinistra e `topBarHeight` in alto
+ * (più lo scorrimento già fatto). Se l'app passa a [rememberFluidTitleCollapse] un margine o un'altezza diversi da quelli
+ * della sua lista, la copia sta altrove: con la trasformazione accesa il titolo atterra fuori posto, e con la
+ * trasformazione spenta (testo dal 130%, «Rimuovi animazioni», titolo su due righe) si vede il titolo della lista
+ * spostato rispetto a quello della barra. Un `Log.w` lo dice, **una volta sola** per titolo nel processo.
+ *
+ * Si misura solo a lista ferma per [FluidCollapsingTitleAnchorSettleMillis] (il rimbalzo del bordo elastico e lo
+ * scorrimento passano senza avvisi), con il titolo in cima alla lista e la pagina ferma nel suo host.
+ */
+@Composable
+private fun rememberFluidCollapsingTitleAnchorWatch(title: String, collapse: FluidTitleCollapse): Modifier {
+  val density = LocalDensity.current
+  val measured = remember(collapse) { mutableStateOf<Offset?>(null) }
+  val spacingPx = with(density) { FluidScreenDefaults.TitleTopSpacing.toPx() }
+  val tolerancePx = with(density) { FluidCollapsingTitleAnchorTolerance.toPx() }
+  LaunchedEffect(collapse, title, spacingPx, tolerancePx) {
+    snapshotFlow {
+      val morph = collapse.morph
+      val scroll = collapse.scroll
+      val at = measured.value
+      if (at == null || morph.frozen() || !scroll.hasItems || scroll.firstVisibleItemIndex != 0) {
+        null
+      } else {
+        // L'ancora del riquadro del titolo: quella del testo meno l'aria sopra (che il titolo mette dentro di sé).
+        val anchor = Offset(
+          morph.expandedLeftInScreen,
+          morph.expandedTopInScreen - spacingPx - scroll.firstVisibleItemScrollOffset,
+        )
+        at to anchor
+      }
+    }.collectLatest { pair ->
+      val (at, anchor) = pair ?: return@collectLatest
+      delay(FluidCollapsingTitleAnchorSettleMillis)
+      if (fluidCollapsingTitleOffAnchor(at, anchor, tolerancePx)) {
+        FluidCollapsingTitleDiagnostics.warnOnce(title, fluidCollapsingTitleAnchorMessage(title, at, anchor, density.density))
+      }
+    }
+  }
+  return Modifier.onGloballyPositioned { coordinates ->
+    measured.value = collapse.morph.positionInScreen(coordinates)
+  }
+}
+
+/** R39 · FY-66 · Quanto la copia del titolo può stare lontana dall'ancora prima dell'avviso: oltre l'arrotondamento. */
+internal val FluidCollapsingTitleAnchorTolerance: Dp = 2.dp
+
+/** R39 · FY-66 · Quanto la lista deve restare ferma prima del controllo, perché un rimbalzo non sembri un errore. */
+internal const val FluidCollapsingTitleAnchorSettleMillis: Long = 500L
+
+/** R39 · FY-66 · Vero se la copia del titolo in [at] sta oltre [tolerancePx] dall'ancora [anchor], su un asse. Pura. */
+internal fun fluidCollapsingTitleOffAnchor(at: Offset, anchor: Offset, tolerancePx: Float): Boolean =
+  at.x.isFinite() && at.y.isFinite() && anchor.x.isFinite() && anchor.y.isFinite() &&
+    (abs(at.x - anchor.x) > tolerancePx || abs(at.y - anchor.y) > tolerancePx)
+
+/** R39 · FY-66 · Il testo dell'avviso, in dp: dove sta la copia, dove la vuole l'ancora e che cosa controllare. Pura. */
+internal fun fluidCollapsingTitleAnchorMessage(title: String, at: Offset, anchor: Offset, density: Float): String {
+  fun dp(px: Float) = (px / density).roundToInt()
+  return "FluidCollapsingTitle «$title» sta a (${dp(at.x)}, ${dp(at.y)}) dp, ma l'ancora di rememberFluidTitleCollapse " +
+    "è a (${dp(anchor.x)}, ${dp(anchor.y)}) dp: passa a rememberFluidTitleCollapse lo stesso horizontalPadding e lo " +
+    "stesso topBarHeight della tua lista (il margine orizzontale e la cima del contentPadding), e metti il titolo come " +
+    "primo elemento. Con la trasformazione spenta (testo grande, animazioni rimosse, titolo su due righe) il titolo si " +
+    "vede fuori posto."
+}
+
+/**
+ * R39 · FY-66 · L'avviso di [FluidCollapsingTitle], una volta sola per titolo nel processo (una pagina che si riapre non
+ * lo ripete). Interno: le prove leggono [warnings] e lo azzerano.
+ */
+internal object FluidCollapsingTitleDiagnostics {
+  const val LogTag: String = "FluidCollapsingTitle"
+  private val warned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+  private val count = java.util.concurrent.atomic.AtomicInteger()
+
+  /** Gli avvisi scritti nel processo. */
+  val warnings: Int get() = count.get()
+
+  /** Scrive [message] se [key] non l'ha già scritto. Vero se l'ha scritto ora. */
+  fun warnOnce(key: String, message: String): Boolean {
+    if (!warned.add(key)) return false
+    count.incrementAndGet()
+    Log.w(LogTag, message)
+    return true
+  }
+
+  fun resetForTesting() {
+    warned.clear()
+    count.set(0)
+  }
 }
 
 /**

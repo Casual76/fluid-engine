@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -30,6 +33,42 @@ fun rememberFluidEdgeOverscroll(
 ): FluidEdgeOverscrollState {
   val reducedMotion = rememberFluidMotionPolicy().reducedMotion
   return remember(reducedMotion) {
+    FluidEdgeOverscrollState(reducedMotion = reducedMotion, canScroll = canScroll)
+  }
+}
+
+/**
+ * R39 · FY-65 · Il bordo elastico per una [LazyColumn][androidx.compose.foundation.lazy.LazyColumn] (o una `LazyRow`)
+ * dell'app: `canScroll` lo ricava dallo stato della lista, come fa [FluidScreen]
+ * (`canScrollForward || canScrollBackward`). Su una pagina più corta della finestra il bordo in fondo non cede (il
+ * contenuto non sale sotto il titolo) e non serve scriverlo a mano; il bordo in cima cede sempre, come in [FluidScreen]
+ * (è quello del tiro per aggiornare). La firma con `canScroll` resta com'è, col suo valore di serie.
+ */
+@Composable
+fun rememberFluidEdgeOverscroll(state: LazyListState): FluidEdgeOverscrollState =
+  rememberFluidEdgeOverscrollFor(state) { state.canScrollForward || state.canScrollBackward }
+
+/** R39 · FY-65 · Lo stesso per una griglia pigra ([LazyGridState]): `canScroll` viene dalla griglia. */
+@Composable
+fun rememberFluidEdgeOverscroll(state: LazyGridState): FluidEdgeOverscrollState =
+  rememberFluidEdgeOverscrollFor(state) { state.canScrollForward || state.canScrollBackward }
+
+/**
+ * R39 · FY-65 · Lo stesso per un contenitore con `Modifier.verticalScroll(state)` ([ScrollState]): `canScroll` viene
+ * dallo scorrimento (vero quando il contenuto è più alto della finestra).
+ */
+@Composable
+fun rememberFluidEdgeOverscroll(state: ScrollState): FluidEdgeOverscrollState =
+  rememberFluidEdgeOverscrollFor(state) { state.canScrollForward || state.canScrollBackward }
+
+/**
+ * Lo stato si rifà se cambia lo stato dello scorrimento (una lista nuova) o il movimento ridotto; la domanda legge lo
+ * stato a ogni gesto, quindi segue la lista che si allunga o si accorcia senza ricomporre.
+ */
+@Composable
+private fun rememberFluidEdgeOverscrollFor(scroll: Any, canScroll: () -> Boolean): FluidEdgeOverscrollState {
+  val reducedMotion = rememberFluidMotionPolicy().reducedMotion
+  return remember(scroll, reducedMotion) {
     FluidEdgeOverscrollState(reducedMotion = reducedMotion, canScroll = canScroll)
   }
 }

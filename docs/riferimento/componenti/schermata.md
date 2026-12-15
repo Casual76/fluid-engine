@@ -63,7 +63,7 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 | tira per aggiornare | `FluidScreen(isRefreshing, onRefresh)`; l'app deve far passare `isRefreshing` da `true` a `false` |
 | aggiornare da tastiera (Ctrl+R / F5) | `FluidChromeController.refreshFront()` dal gestore dei tasti |
 | titolo che si ritira + barra su una pagina che **non** puo' essere una `FluidScreen` (griglia propria, foto in testa) | `rememberFluidTitleCollapse` + `FluidCollapsingTitle` + `FluidCollapsingTopBar` + `fluidTitleCollapseOrigin` + `rememberFluidTitleSnapFling` |
-| bordo elastico su una lista mia | `rememberFluidEdgeOverscroll` + `fluidOverscrollEdge` + `fluidOverscrollContent`, e `overscrollEffect = null` |
+| bordo elastico su una lista mia | `rememberFluidEdgeOverscroll(listState)` (o griglia, o `ScrollState`) + `fluidOverscrollEdge` + `fluidOverscrollContent`, e `overscrollEffect = null` |
 | una pagina che sulla tavoletta resta una colonna di lettura | niente: `contentMaxWidth` (760 dp) e' gia' il default di `FluidScreen` |
 | lo stesso, ma per un elemento fuori da `FluidScreen` (pannello, overlay, corpo di una pagina intera) | `Modifier.fluidReadingWidth(max)` |
 | sezioni brevi in 1–3 colonne secondo la larghezza | `rememberFluidScreenMetrics` → `FluidScreen(metrics = …)` + `fluidColumns` |
@@ -235,7 +235,13 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   lista accanto alla barra laterale del tablet che si ripiega): il margine del titolo grande, che oltre la misura di
   lettura cresce con la larghezza, si aggiorna al suo posto e lo stato delle ancore non si rifà. Prima si rifaceva a ogni
   fotogramma, e il titolo spariva: la copia della barra (ancore nuove, non ancora misurate) e quella della lista
-  (ricomposta un fotogramma dopo) erano spente tutte e due.
+  (ricomposta un fotogramma dopo) erano spente tutte e due. **Lo stesso per la cima** (R39, E-155 di Pampa Archive): sul
+  tablet, aprendo o chiudendo la barra laterale dalla forma in alto, la fascia sopra le pagine (`LocalFluidTopChromeBand`,
+  il campo della ricerca che sale nella riga della capsula) cambia a ogni fotogramma, e con lei l'altezza della barra della
+  schermata. Lo stato delle ancore si rifaceva a ogni fotogramma, e dentro le pagine di un host col vetro nuovo la copia
+  della barra restava sull'ancora vecchia: per una decina di fotogrammi si vedevano due «Cerca», il secondo una
+  trentina di px più a destra e 17 px più in basso, sopra i chip. Ora anche la cima si aggiorna al suo posto e il titolo è
+  uno solo, fermo sopra i chip. La scena è in «Elementi nuovi» → R39 · Titolo grande e fascia del tablet.
 - *Col telefono in orizzontale il titolo parte agganciato* (F8.107, M-111 di Pampa Mail, scelta D-92 di Alessio). Con la
   finestra **più bassa di 480 dp e più larga che alta** (il confine dell'altezza compatta: un telefono in orizzontale; il
   Tab S9 in orizzontale, alto 753 dp, e un pieghevole aperto no) il titolo grande non si mostra: il titolo sta nella barra
@@ -655,7 +661,16 @@ lista ne ha uno: il titolo agganciato e' saldato anche al suo rimbalzo.
   l'ancora a riposo e' calcolata da essi, non misurata. Dalla F8.93 `horizontalPadding` puo' cambiare con la larghezza
   (per esempio `fluidScreenPadding(maxWidth, …)` dentro un `BoxWithConstraints`, la colonna di lettura): si aggiorna al suo
   posto e il titolo non sparisce mentre la pagina cambia larghezza. Prima lo stato delle ancore si rifaceva a ogni cambio
-  del margine, e mentre la pagina si allargava o si stringeva oltre gli 800 dp il titolo spariva.
+  del margine, e mentre la pagina si allargava o si stringeva oltre gli 800 dp il titolo spariva. Dalla R39 (E-155) vale
+  anche per `topBarHeight`: un'altezza della barra che segue la fascia sopra la pagina si aggiorna al suo posto.
+- **Il controllo di debug (R39 · FY-66).** Nelle build di debug dell'app (`ApplicationInfo.FLAG_DEBUGGABLE`)
+  `FluidCollapsingTitle` misura dove sta la sua copia nella lista, a lista ferma per mezzo secondo e col titolo in cima, e
+  se dista più di 2 dp dall'ancora di `rememberFluidTitleCollapse` scrive **un** `Log.w` (tag `FluidCollapsingTitle`, una
+  volta per titolo nel processo) con le due posizioni in dp e che cosa controllare. Il caso tipico: la lista ha
+  `contentPadding(top = …)` diverso dal `topBarHeight` passato (o un margine diverso da `horizontalPadding`), oppure il
+  titolo non è il primo elemento. Con la trasformazione accesa il titolo atterra fuori posto; con la trasformazione spenta
+  (testo dal 130%, «Rimuovi animazioni», titolo su due righe) il titolo della lista si vede spostato. In rilascio non c'è
+  niente: né il controllo né il riquadro che misura.
 - Il backdrop **non deve contenere la barra** (la barra che sfoca la foto di se stessa) e deve essere opaco dove lo e' la pagina
   (sfocare trasparenza lascia un alone che l'originale nitido attraversa).
 - Senza `rememberFluidTitleSnapFling` il titolo puo' fermarsi a meta' sopra la barra: lo stato piu' evidentemente non finito.
@@ -674,7 +689,9 @@ nello spazio che lo spostamento apre.
 **Firma essenziale.**
 
 ```kotlin
-val overscroll = rememberFluidEdgeOverscroll(canScroll = { listState.canScrollForward || listState.canScrollBackward })
+val overscroll = rememberFluidEdgeOverscroll(listState)       // R39: canScroll dallo stato, come FluidScreen
+// anche rememberFluidEdgeOverscroll(gridState: LazyGridState) e rememberFluidEdgeOverscroll(scrollState: ScrollState)
+// la firma di prima resta: rememberFluidEdgeOverscroll(canScroll = { … }), di serie { true }
 LazyColumn(
   state = listState,
   overscrollEffect = null,                                     // o la piattaforma stira sotto di noi
@@ -711,6 +728,14 @@ spazio a lavoro finito.
 sfondo opaco: un fondo dentro il layer che trasla trascina una banda trasparente da sotto la barra, e la barra di
 vetro sfoca un buco. `canScroll` e' catturata nel `remember` (chiave: movimento ridotto): passa una lambda che *legge stato*
 a ogni chiamata, non un valore catturato.
+
+**Con lo stato dello scorrimento (R39 · FY-65).** `rememberFluidEdgeOverscroll(state)` per una `LazyColumn`/`LazyRow`
+(`LazyListState`), una griglia pigra (`LazyGridState`) o una colonna con `verticalScroll` (`ScrollState`) ricava `canScroll`
+come `FluidScreen`: `canScrollForward || canScrollBackward`, letto a ogni gesto. `canScroll` decide il bordo **in fondo**:
+su una pagina più corta della finestra il dito che spinge in su non fa più salire il contenuto (con la firma di serie
+`{ true }` sale, e porta su anche quello che ha in cima, titolo compreso); il bordo in cima cede sempre, perché è da lì che
+si tira per aggiornare. Quando la lista si allunga il bordo in fondo torna senza ricomporre. Lo stato si rifà se cambia lo stato dello scorrimento o il movimento ridotto. La firma
+con `canScroll` resta com'è, col suo valore di serie: chi la usa non cambia.
 
 **Versione.** Pubblico dalla 1.14.0 (`rememberFluidEdgeOverscroll` + i due modificatori); in `FluidScreen` c'era dall'inizio.
 

@@ -114,6 +114,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidOverscroll.kt`
 
 - `@Composable fun rememberFluidEdgeOverscroll(canScroll: () -> Boolean = { true }): FluidEdgeOverscrollState` — The elastic edge, for a screen that is not a [FluidScreen].
+- `@Composable fun rememberFluidEdgeOverscroll(state: LazyListState): FluidEdgeOverscrollState` — R39 · FY-65 · Il bordo elastico per una [LazyColumn][androidx.compose.foundation.lazy.LazyColumn] (o una `LazyRow`) dell'app: `canScroll` lo ricava dallo stato della lista, come fa [FluidScreen] (`canScrollForward || canScrollBackward`). Su una pagina più corta della finestra il bordo in fondo non cede (il contenuto non sale sotto il titolo) e non serve scriverlo a mano;
+- `@Composable fun rememberFluidEdgeOverscroll(state: LazyGridState): FluidEdgeOverscrollState` — R39 · FY-65 · Lo stesso per una griglia pigra ([LazyGridState]): `canScroll` viene dalla griglia.
+- `@Composable fun rememberFluidEdgeOverscroll(state: ScrollState): FluidEdgeOverscrollState` — R39 · FY-65 · Lo stesso per un contenitore con `Modifier.verticalScroll(state)` ([ScrollState]): `canScroll` viene dallo scorrimento (vero quando il contenuto è più alto della finestra).
 - `fun Modifier.fluidOverscrollEdge(state: FluidEdgeOverscrollState): Modifier` — Put on the scrolling container: it takes what the list could not use, and learns how tall the viewport is so the give is a fraction of it rather than a fixed number of pixels.
 - `fun Modifier.fluidOverscrollContent(state: FluidEdgeOverscrollState): Modifier` — Put on what should actually move — and only on that.
 

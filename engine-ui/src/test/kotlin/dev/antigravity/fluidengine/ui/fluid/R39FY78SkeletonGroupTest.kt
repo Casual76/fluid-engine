@@ -6,17 +6,20 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import java.time.Duration
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * R39 · FY-78 (Fluidify). `FluidSkeletonGroup { … }` è pubblico: dà **un respiro solo** ai `FluidSkeleton` liberi che
@@ -29,6 +32,23 @@ import org.robolectric.annotation.Config
 class R39FY78SkeletonGroupTest {
 
   private val motion = FluidMotionPolicy(durationScale = 1f)
+
+  private var wasPaused = false
+  private lateinit var frameDelay: Duration
+
+  @Before fun preparaFotogrammi() {
+    // Con la consegna immediata dei fotogrammi, il respiro infinito riempie la coda
+    // dentro idleFor senza mai lasciargli raggiungere il termine dei 64 ms.
+    wasPaused = ShadowChoreographer.isPaused()
+    frameDelay = ShadowChoreographer.getFrameDelay()
+    ShadowChoreographer.setPaused(true)
+    ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+  }
+
+  @After fun ripristinaFotogrammi() {
+    ShadowChoreographer.setFrameDelay(frameDelay)
+    ShadowChoreographer.setPaused(wasPaused)
+  }
 
   /** Compone [content] in un'attività vera e dice cosa hanno visto i posti, nell'ordine in cui li ha composti. */
   private fun compose(content: @androidx.compose.runtime.Composable () -> Unit) {

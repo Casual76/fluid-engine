@@ -3,9 +3,15 @@ package dev.antigravity.fluidengine.ui.fluid
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.State
 import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -51,13 +57,29 @@ class R39FY78SkeletonGroupTest {
   }
 
   /** Compone [content] in un'attività vera e dice cosa hanno visto i posti, nell'ordine in cui li ha composti. */
-  private fun compose(content: @androidx.compose.runtime.Composable () -> Unit) {
-    val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    controller.get().setContent {
-      CompositionLocalProvider(LocalFluidMotionPolicy provides motion) { content() }
+  private fun compose(policy: FluidMotionPolicy = motion, content: @androidx.compose.runtime.Composable () -> Unit) {
+    // Il dispatcher della finestra sopravvive al reset del looper di Robolectric. Come in
+    // GlassHostLifecycleTest, diamo alla scena una composizione e un orologio solo suoi.
+    val clock = BroadcastFrameClock()
+    val scope = CoroutineScope(Dispatchers.Main.immediate + clock)
+    val recomposer = Recomposer(scope.coroutineContext)
+    scope.launch { recomposer.runRecomposeAndApplyChanges() }
+    val main = shadowOf(Looper.getMainLooper())
+    try {
+      Robolectric.buildActivity(ComponentActivity::class.java).setup().use { controller ->
+        controller.get().setContent(parent = recomposer) {
+          CompositionLocalProvider(LocalFluidMotionPolicy provides policy) { content() }
+        }
+        repeat(4) { frame ->
+          clock.sendFrame((frame + 1) * 16_000_000L)
+          main.idleFor(Duration.ofMillis(16))
+        }
+      }
+    } finally {
+      recomposer.cancel()
+      scope.cancel()
+      main.idle()
     }
-    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
-    controller.pause().stop().destroy()
   }
 
   @Test fun `fuori da un gruppo nessuno ha un respiro in prestito`() {
@@ -120,14 +142,9 @@ class R39FY78SkeletonGroupTest {
 
   @Test fun `con le animazioni ridotte il gruppo non respira e lo scheletro resta un velo fermo`() {
     var seen: State<Float>? = null
-    val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    controller.get().setContent {
-      CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = 0f)) {
-        FluidSkeletonGroup { seen = LocalSkeletonPulse.current }
-      }
+    compose(FluidMotionPolicy(durationScale = 0f)) {
+      FluidSkeletonGroup { seen = LocalSkeletonPulse.current }
     }
-    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(64))
     assertNull("senza movimento non c'è respiro: `fluidSkeletonAlpha(null)` è il velo fermo", seen)
-    controller.pause().stop().destroy()
   }
 }

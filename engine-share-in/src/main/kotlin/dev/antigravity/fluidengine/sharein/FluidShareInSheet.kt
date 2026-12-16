@@ -940,8 +940,13 @@ internal fun statusText(state: FluidShareInState, labels: FluidShareInLabels, fa
     FluidShareInPhase.Saving -> labels.saving
     FluidShareInPhase.Saved -> labels.saved
     FluidShareInPhase.Nothing -> when (val problem = (state.incoming as? FluidIncoming.Unsupported)?.problem) {
-      // Gli URI scartati prima di leggere i metadati non hanno un nome mostrabile.
-      FluidShareInProblem.UnsafeUri -> labels.rejected.format(labels.unsafe)
+      FluidShareInProblem.UnsafeUri -> {
+        val names = (state.incoming as? FluidIncoming.Unsupported)?.names.orEmpty()
+        labels.rejected.format(
+          if (names.isEmpty()) labels.unsafe
+          else names.joinToString(", ") { "${fluidDisplayName(it)} (${labels.unsafe})" },
+        )
+      }
       null -> labels.nothing
       else -> "${labels.nothing} (${problemText(problem, labels)})"
     }

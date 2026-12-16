@@ -67,9 +67,9 @@ letto, nessun codice altrui eseguito (la prova ha un provider che conta ogni chi
 lo ha scritto, lo vede già la persona nel foglio di condivisione di Android. È ripulito come `fluidDisplayName` (controlli e
 cambi di direzione del testo diventano `_`: «fattura‮fdp.exe» non si legge «fatturaexe.pdf»), senza percorsi (solo l'ultimo
 pezzo: `a%2Fb%2F..%2Fpassw.txt` è `passw.txt`), senza punti e spazi ai bordi, nei 255 byte di Android con l'estensione intera.
-`..` e i nomi di soli spazi non sono nomi. Il foglio (`FluidShareInSheet`) per ora mostra ancora «Non arrivati: non sicuro»:
-l'app che vuole la riga col nome legge `names` e la compone da sé (un seguito della R39 la porta nella riga di stato del
-foglio). Compatibilità: `Unsupported(problem)` e `Unsupported(problem, detail)` restano (costruttore `@Deprecated(HIDDEN)`
+`..` e i nomi di soli spazi non sono nomi. Il foglio (`FluidShareInSheet`) elenca i nomi in ordine
+insieme al motivo del rifiuto. Se mancano tutti i nomi mostra soltanto il motivo.
+Compatibilità: `Unsupported(problem)` e `Unsupported(problem, detail)` restano (costruttore `@Deprecated(HIDDEN)`
 a due parametri, compreso quello con la maschera dei valori di serie); la firma nuova ha `names` per ultimo.
 
 ## Chi ha condiviso: il deputato confuso (F8.88, E-57)

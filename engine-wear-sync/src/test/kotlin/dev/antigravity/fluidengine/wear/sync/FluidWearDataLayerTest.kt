@@ -44,10 +44,14 @@ class FluidWearDataLayerTest {
   }
 
   @Test
-  fun `l'indirizzo per tutti i dispositivi non ha nodo`() {
+  fun `l'indirizzo per tutti i dispositivi ha il nodo jolly`() {
     val uri = FluidWearDataLayer.wildcard(FluidWearPaths.StatusPrefix)
     assertEquals(PutDataRequest.WEAR_URI_SCHEME, uri.scheme)
-    assertTrue(uri.host.isNullOrEmpty())
+    assertEquals("wear://*/fluid-wear/status/", uri.toString())
+    assertEquals("*", uri.authority)
+    assertEquals("wear://*/fluid-wear/status/meteo", FluidWearDataLayer.wildcard(FluidWearPaths.status("meteo")).toString())
+    assertEquals("wear://*/fluid-wear/event/42", FluidWearDataLayer.wildcard(FluidWearPaths.event("42")).toString())
+    assertEquals("wear://*/fluid-wear/receipt/42", FluidWearDataLayer.wildcard(FluidWearPaths.receipt("42")).toString())
     assertEquals("/fluid-wear/status/", uri.path)
   }
 

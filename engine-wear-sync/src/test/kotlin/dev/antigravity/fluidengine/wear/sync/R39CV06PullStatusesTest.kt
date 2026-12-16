@@ -137,7 +137,7 @@ class R39CV06PullStatusesTest {
   private class Reader(private val read: () -> Task<DataItemBuffer>) :
     DataClient(RuntimeEnvironment.getApplication(), GoogleApi.Settings.DEFAULT_SETTINGS) {
     override fun getDataItems(uri: Uri, filterType: Int): Task<DataItemBuffer> {
-      assertEquals(FluidWearPaths.StatusPrefix, uri.path)
+      assertEquals("wear://*/fluid-wear/status/", uri.toString())
       assertEquals(FILTER_PREFIX, filterType)
       return read()
     }

@@ -152,8 +152,8 @@ class FluidWearDataLayer(
       null
     }
 
-    /** L'indirizzo [path] su tutti i dispositivi (nessun nodo nell'indirizzo). */
-    fun wildcard(path: String): Uri = Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).path(path).build()
+    /** L'indirizzo [path] su tutti i dispositivi (nodo jolly `*`). */
+    fun wildcard(path: String): Uri = Uri.Builder().scheme(PutDataRequest.WEAR_URI_SCHEME).authority("*").path(path).build()
   }
 }
 

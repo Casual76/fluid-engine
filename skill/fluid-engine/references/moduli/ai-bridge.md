@@ -1574,6 +1574,52 @@ di prima non la offre: l'app riceve `needs_update` con `needs = [image_edit]` e 
 della tabella con `ScopeImageEdit` sono MyCloud Gallery e Fluid Keyboard (A8); per le altre `not_authorized`, e
 `assist_scope` non ha il blocco. Contratto completo: proposta § P-32 e Allegato A.
 
+### R39 · Modificare una foto e aprire il foglio di PampAI (P-108, P-109, P-110, P-111, P-113)
+
+Il protocollo resta il 5, il blocco `imageEdit` resta alla versione 1 e le ricevute R38 restano leggibili.
+La galleria può inviare la maschera PNG. La tastiera riceve `maskAccepted = false`. Una maschera presente
+senza indirizzo, peso o dimensioni validi, oppure inviata dalla tastiera, ferma la richiesta con `file_unsupported`
+e motivo `mask` prima di aprire la foto. Per indicare un tocco dalla tastiera passare esplicitamente
+`origin = AiAssistOrigin.Foreground`. Se manca, il cliente omette il campo. Anche un ospite R38 tratta
+la tastiera come in secondo piano e la galleria come in primo piano.
+
+In PampAI, `AiAssistImageEditor.prepare(call)` riceve lo stesso lavoro di `edit(call)`, con `opId`,
+`service`, `model` e `cost` accettati. Qui si fanno i controlli locali senza chiamare la rete.
+Restituire un `AiAssistError` per fermarsi senza spesa. Si conservano solo codici e motivi noti.
+Con `null` (di serie) l'ospite scrive `editing` prima della rete. Se la scrittura fallisce, l'app riceve
+`failed` con `reason = not_sent` e `spent = false`. In `edit` usare la scelta controllata in `prepare`.
+
+Per far aprire la conferma dall'app in primo piano, PampAI può aggiungere al suo editor
+
+```kotlin
+override fun confirmUri(packageName: String, opId: String) = AiAssistImageEdit.newConfirmUri()
+```
+
+Il gettone è casuale, monouso e valido solo per questa attesa. PampAI registra la sua attività per
+`ACTION_VIEW` e la categoria `DEFAULT` su `pampai://image-edit/confirm/` con il gettone nel percorso. Lo stato e l'evento
+`confirm waiting` possono portare `confirmUri`. In Gallery o nella tastiera, dal thread principale
+e una sola volta per attesa, chiamare `client.openImageEditConfirmation(activity, progress)`.
+Il cliente ricontrolla l'attesa sulla connessione verificata e apre solo il pacchetto di quell'ospite.
+Se torna `false`, se il cliente è vecchio o se l'editor non offre l'indirizzo (di serie), resta la notifica.
+
+Nell'attività di PampAI si verifica il chiamante dal sistema. Se una verifica fallisce, chiudere il foglio.
+
+```kotlin
+val pkg = AiAssistConsent.callerOf(this, host.policy) ?: return finish()
+val opId = edits.claimConfirmation(pkg, intent.dataString ?: return finish()) ?: return finish()
+mostraDomandaInAttesa(pkg, opId)
+```
+
+L'apertura consuma il gettone. Solo la risposta dell'utente dentro PampAI risolve `confirm`.
+Un'apertura ripetuta, scaduta o di un'altra app non può riutilizzare il gettone.
+Non registrare il testo, gli indirizzi o gli identificativi.
+
+In caso di caduta fra pubblicazione e ricevuta finale, l'ospite recupera dall'indice il risultato
+`edit` della stessa app e dello stesso `opId` e rinnova il permesso solo alla richiesta di stato autorizzata.
+La scadenza resta quella originale. Se manca la scrittura dell'indice, lo stato può riprovarla finché
+la foto è ancora disponibile. La modifica non viene ripetuta. In produzione servono sia l'indice sia
+le ricevute durevoli di PampAI.
+
 ### Nell'app (MyCloud Gallery, Fluid Keyboard)
 
 ```kotlin
@@ -1639,8 +1685,8 @@ val host = AiAssistHost(executor, consents, …, texts = texts, results = result
   Android 12 `getForegroundInfo` con la notifica muta `dataSync` (`fluid_assist_image_edit_foreground`). Rifiutato o non
   partito in 10 s: `busy` senza spesa, prima di `editing`.
 - **Le ricevute** (`AiAssistImageEditReceipt`, senza contenuto): `accepted` → `scheduled` → `editing` (con `spent`,
-  **scritta prima della rete**) → `done` (col gettone del risultato) o `failed`. All'avvio una presa e non finita diventa
-  `interrupted` (spesa se era in `editing`) e niente riparte da solo; un lavoratore rilanciato da WorkManager la trova
+  **scritta prima della rete**) → `done` (col gettone del risultato) o `failed`. All'avvio una presa e non finita senza
+  risultato recuperabile diventa `interrupted` (spesa se era in `editing`). Un lavoratore rilanciato da WorkManager la trova
   chiusa (o ancora in `editing`) e torna `Failure` senza chiamare il servizio. Le ricevute restano 24 ore.
 - I limiti in `AiAssistImageEditLimits` (A5): 20 MiB e 50 MP in arrivo, maschera 4 MiB, 20 MiB in uscita, una modifica in
   corso in tutto (presa dopo il sì), in coda una per app e due in tutto per 60 s, 6 partenze al minuto e 30 al giorno per
@@ -1683,7 +1729,9 @@ ricodifica senza EXIF: `same` dà PNG per un PNG e JPEG per il resto; un PNG olt
 - **Le proporzioni del modello prima della spesa.** Se il ritaglio non arriva a una delle proporzioni dichiarate (entro il
   2%) neanche accorciando l'altro lato, `failed` col motivo `crop_aspect`, senza spesa.
 - **I pixel.** `file_too_large` col motivo `pixels` (oltre 50 MP o 12.000 px di lato) non dice piu' un tetto in byte.
-- **Le modifiche finite** escono dalla memoria un minuto dopo la fine (con l'istruzione): lo stato viene dalla ricevuta.
+- **Le modifiche finite** perdono subito istruzione e indirizzi in ingresso. Alla pulizia dopo un minuto resta la ricevuta.
+  La scadenza di lettura chiude anche una sorgente ferma. Se la tastiera lavora, una sola foto della galleria
+  può aspettare con i limiti di serie. Si ricontrolla il posto anche dopo la conferma.
 - **L'evento `image deleted`** arriva a ogni esito, anche quando la copia si toglie prima della chiamata.
 - **L'evento `confirm waiting`** porta `remainingMillis` (i 120 s del servizio, fermi durante l'attesa) e
   `confirmRemainingMillis`.
@@ -2093,6 +2141,10 @@ virtuale), e dai controlli nei moduli: `F8p123bUntrustedGatesTest` e `F8p123cUnt
 - **Il seguito della review (F8.123b).** `F8p123bFollowUpTest` (JVM col tempo virtuale): un esecutore senza contratto che non riceve niente nel 3, 4 e 5 (e il cliente che non manda); il catalogo montato come in PampAI, filtrato e poi tracciato (la lettura di Mail arriva al modello in `<tool-…>`), intero e tracciato (zero chiamate, nemmeno la scrittura col sì), o chiamato fuori dall'orchestratore; il segno della chat nel 4 e nel 5, anche riaperta, e nella cronologia; il turno incorniciato del 4 (il file come dato, il sigillo tolto dal testo) e del 5; due conferme da 90 s nel tetto di 120 s; il cliente che recupera più conferme insieme; l'insieme che le conta. Con `F8p123bUntrustedGatesTest`, `F8p123bMemoryGateTest`, `F8p123bMcpGateTest` e `F8p123bNetGateTest` per i controlli nei moduli.
 - **Il secondo seguito (F8.123c).** `F8p123cFollowUpTest` (JVM col tempo virtuale): la domanda in coda dietro una marcata, nel 4 e nel 5, col segno e il turno protetto; il turno rifatto del 5 sotto lo stesso tetto (`too_large`); gli strumenti spenti nel 3 (`none`, un riassunto), nel 4 e nel 5 con la lettura dell'app chiamata da sé (zero chiamate, `failed`); la conferma che finisce quando il tetto è consumato (`timeout` a 120,5 s); il segno nella voce di «Dalle app» del 3. `F8p123cUntrustedFilesTest` (`engine-ai`): gli allegati di uno strumento, della domanda e della storia solo nei blocchi `<file-…>`, ogni foto dopo il suo blocco; uno strumento con lo stesso nome e un involucro muto che non girano. `F8p123cMcpCloseTest` (`engine-ai-mcp`): `close()` col segno non manda niente e la sessione resta.
 - **Il terzo seguito (F8.123d).** `F8p123dHistoryFenceTest` (`engine-ai`): due turni veri dello stesso orchestratore con due sigilli; al secondo la domanda, il risultato dello strumento e il file di riserva del primo tornano nei blocchi del sigillo nuovo, e il sigillo vecchio non c'è più; il riassunto messo insieme dall'engine nel suo blocco `<history-…>`; il PDF letto dal modello col nome neutro e il nome vero solo nel blocco.
+- **R39 · La modifica delle foto.** `R39P108ImageEditTest` verifica i rifiuti locali e la ricevuta prima della rete,
+  `R39P109ImageEditTest` il recupero, `R39P110ImageEditTest` maschera, origine e scambi con R38,
+  `R39P111ImageEditTest` i posti, la lettura ferma e la pulizia del testo. `R39P113ImageEditTest` e
+  `R39P113ImageEditOpenTest` verificano attesa, uso singolo, compatibilità e apertura in PampAI.
 - **La modifica delle foto (P-32).** `R38P32ImageEditTest` (41) e `R38P32RevisioneTest` (6, le prove della revisione: il sì all'invio, il lavoratore fermato e rilanciato prima e durante la chiamata, la memoria finita, la maschera persa nella riduzione, i limiti con richieste insieme). In `R38P32ImageEditTest`: negoziazione e scope (needs_update senza indirizzo, Notes non autorizzata, il blocco tipizzato, «Solo gratuiti» che spegne il tasto, la `.debug`), il foglio unico, le revoche durante la modifica, il sì (A2: ogni volta a pagamento, non fidata e secondo piano; il «no» non spende; il sì dopo 90 s; il posto dopo il sì), `image_no_model`/`image_free_only` prima della rete, la guardia all'invio, il cancello della foto (peso, formato, 50 MP, proprietario, sensibile), `image deleted` a ogni esito, il risultato riapribile fino al rilascio e alla scadenza, l'impronta, nessun byte sul filo, niente EXIF, annullare prima e dopo, i doppioni, coda/`busy`/minuto/giorno/posti delle domande, la privacy, la tastiera, la maschera (§ 11.1–8, 14, 15) e P-31a 5–5f con le ricevute vere e il lavoro accelerato finto; il registro della R37 «non concesso»; le azioni degli errori. `R38P32CompatTest` (4): i clienti di prima non vedono niente, il pezzo senza registro, le firme di prima e le nuove a riflessione.
 - **I pezzi comuni della R38 (P-31a, P-31c).** `R38P31aResultProviderTest` (18, Robolectric nel modulo): il permesso solo a chi ha chiesto (anche nel provider, con l'uid di Binder finto: sola lettura, `getType` e `query` solo a lui, il salto nel file vero); `once` e la seconda apertura; `ttl` con la lettura a metà; il rilascio ripetuto; col lavoratore finto la galleria che muore, PampAI in cache, PampAI chiusa dopo la consegna, uccisa durante `editing` col rilancio (una sola chiamata) e la quota finita; Notes che rinasce col permesso nuovo; la morte della tastiera; l'impronta nel cliente; l'avvio; i tetti; la revoca; niente indirizzi nei registri. `R38P31aCompatTest` (10): le quattro combinazioni di versioni, il blocco sconosciuto, solo nel 5, `result_release` dopo il cancello, la revoca, le firme della R37 di `AiAssistHost`, le parole nuove. `R38P31cConsentNeedsTest` (11, Robolectric): le sei risposte con una sola strada, il foglio unico, l'app che non allarga, la galleria come interruttore, l'inglese, gli Intent della R37 identici, la lettura della richiesta di prima, gli extra del risultato, i due registri, le firme della R37. Dopo la revisione di `04fa7f85`: `R38P31aRobustnessTest` (12, Robolectric: l'indice illeggibile all'avvio che non fa cancellare i file pagati e si riprova, l'indice che non scrive in `publish`, la seconda pulizia d'avvio, i tre tetti fino in fondo, i tempi che non crescono, il percorso fuori, l'app reinstallata, il nome del file, il file sparito prima dell'apertura, `once` dal provider, aperture, rinnovi e rilasci in parallelo); `R38P31cRobustnessTest` (3: il registro della R37 fail-closed, il foglio che non chiede quello che non si tiene, il foglio vecchio); `R38P31aHooksTest` (10: la prenotazione, i 200 MiB per byte, la revoca per bisogno, `consentChanged` prima della revoca, `publishResult` con la revoca durante, la morte dell'app ai pezzi, `inFlight` e `cancelAll`, i blocchi in `AiAssistStatus` con le firme della R37, il tetto del lettore, `supportsNeed`); `R38P31aRecordedR37Test` (2: la negoziazione registrata della R37 e la lettura dei codici nuovi come `failed`, provata **anche sulla R37**).
 - **Immagini e ricerca web nella tastiera (P-35).** `R38P35KeyboardToolsTest` (19, JVM col tempo virtuale): policy (`ScopeImages`/`ScopeWeb` fuori da `AllScopes`), negoziazione `assist_images`/`assist_web`, prova 34 completa (`AiAssistToolRules` su `caller`/`caller_only`/`none`/`keyboard`/`untrusted`/futura + `"tools": "keyboard"` dal client → `needs_update` su v3/v4/v5), prove 1–40 applicabili all'engine (`accept`, 8 strumenti, evento `images` senza byte, miniature ≤ 320 px, Openverse/Brave, vista modello senza titoli né domini V3-7, `images_fetch` con EXIF strip/`once`/MIME spoof/50 MP/1 ora/morte/isolamento cross-app, `startImageEditFor` asincrona/1 per domanda/`Solo gratuiti`/V2-3/V3-5, H2 raffiche e Gallery A2, bit `touched` su chat/riavvio/fermata/PampAI/campo V2-4/`origin` assente V2-10, H4 `unknown` prima volta e `price_unknown_with_cap` senza leggere, V3-15 modifica del risultato dopo `release`, `AiAssistBraveQuota`, `AiAssistKeyboardWebPolicy` V3-14, `AiAssistWebGuard` SSRF/redirect/V3-9, redazione chiave Brave `BSA…`, streaming con `accept`, recinto `<web-…>`, `assist_scope.web` e tetti `cerca_web`/`images_fetch`). `R38P35GalleryMediaTest` (2, con `FluidFakeMediaSource` di `engine-media` solo in test): `deliver(withoutLocation = true)` + ricodifica EXIF, modello senza album/persone/nomi file, `assist_scope.images.gallery.reason = locked` senza aprire la galleria e domanda finita bene (prove 4, 7, 8, 20, 21, 22). `R38P35CompatTest` (4): cliente vecchio con ospite nuovo, cliente nuovo con `accept` verso ospite vecchio senza `needs_update`, verifica a riflessione di tutte le firme JVM precedenti, requisito registro P-31a. `R38P35RevisioneTest` (9, dopo la revisione di `acd8ce3c`): approvazione H4 solo dopo avviso V3-13, `editNow` `model_changed` su `unknown` non approvato e `free` → `paid` sullo stesso servizio, Brave `Stream` > 256 caratteri senza spazi + `edit_started.instruction` redatto + `toString()` redatti, `SourceEdit` prima di `TYPE_DONE` e `editItem` sul filo, SSRF ottali/hex/NAT64/6to4/Teredo, revoca consenso immediata su `images_fetch` in corso, `cleanTemps` in `attach`/`protocol` obbligatorio/potatura mappe e 12 varianti spoofing `tools`. Aggiornati `K03KeyboardPolicyTest` e `AiAssistFirstUseTest`.

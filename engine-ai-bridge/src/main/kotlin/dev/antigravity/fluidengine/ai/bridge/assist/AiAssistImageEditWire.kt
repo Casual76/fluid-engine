@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -25,19 +26,32 @@ internal object AiAssistImageEditWire {
     val language: String,
     val untrusted: Boolean,
     val origin: String,
-    val instruction: String?,
-    val image: File?,
-    val mask: File?,
+    instruction: String?,
+    image: File?,
+    mask: File?,
     val maskOrigin: String?,
     val output: String,
     val sourceKey: String?,
   ) {
-    override fun toString(): String = "Parsed(opId=…, output=$output, mask=${mask != null})"
+    var instruction = instruction
+      private set
+    var image = image
+      private set
+    var mask = mask
+      private set
+
+    fun forgetInputs() {
+      instruction = null
+      image = null
+      mask = null
+    }
+
+    override fun toString(): String = "Parsed(mask=${mask != null})"
   }
 
   /** Un file della richiesta, sul filo: l'indirizzo usa e getta e cio' che l'app dichiara. */
   class File(val uri: String, val mime: String, val size: Long, val width: Int, val height: Int) {
-    override fun toString(): String = "File(mime=$mime, size=$size)"
+    override fun toString(): String = "File(size=$size)"
   }
 
   // ── la richiesta ───────────────────────────────────────────────────────────────────────────────────────────
@@ -48,12 +62,13 @@ internal object AiAssistImageEditWire {
     put("history", AiAssistRequest.HistoryNone)
     put("lang", r.language)
     put("untrusted", r.untrusted)
-    put("origin", r.origin)
+    r.declaredOrigin?.let { put("origin", it) }
     put("imageEdit", buildJsonObject {
       put("instruction", r.instruction)
       put("image", file(imageUri, r.image))
-      if (r.mask != null && maskUri != null) put("mask", buildJsonObject {
-        file(maskUri, r.mask).forEach { (k, v) -> put(k, v) }
+      if (r.mask != null) put("mask", buildJsonObject {
+        val uri = maskUri?.takeIf(::validAddress) ?: invalidMask()
+        file(uri, r.mask).forEach { (k, v) -> put(k, v) }
         put("origin", r.maskOrigin)
       })
       put("output", buildJsonObject { put("mime", r.output) })
@@ -63,6 +78,13 @@ internal object AiAssistImageEditWire {
   private fun file(uri: String, f: AiAssistImageEditInput) = buildJsonObject {
     put("uri", uri); put("mime", f.mime); put("size", f.size); put("width", f.width); put("height", f.height)
   }
+
+  private fun invalidMask(): Nothing =
+    throw AiAssistException(AiAssistError(AiAssistError.FileUnsupported, reason = AiAssistImageEdit.ReasonMask))
+
+  private fun validAddress(uri: String) = uri.length <= AiAssistProtocol.MaxUriChars &&
+    uri.startsWith("content://") && uri.removePrefix("content://").substringBefore('/').isNotBlank() &&
+    uri.none { it.isWhitespace() || it.isISOControl() }
 
   /**
    * L'origine di una richiesta: quella dichiarata; **senza** un `origin` esplicito, per la tastiera ([keyboard]) vale
@@ -79,6 +101,15 @@ internal object AiAssistImageEditWire {
     val opId = json["opId"].str()?.takeIf { AiAssistDictation.validOpId(it) } ?: return null
     val edit = json["imageEdit"] as? JsonObject
     val source = edit?.get("source") as? JsonObject
+    // Anche JsonNull è una chiave presente. Mai degradare una maschera illeggibile a modifica della foto intera.
+    val mask = edit?.get("mask")?.let { value ->
+      val obj = value as? JsonObject ?: invalidMask()
+      fun number(key: String) = (obj[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: invalidMask()
+      if (keyboard || number("size") <= 0 || number("width") !in 1L..Int.MAX_VALUE.toLong() ||
+        number("height") !in 1L..Int.MAX_VALUE.toLong()) invalidMask()
+      fileOf(obj)?.takeIf { validAddress(it.uri) && AiAssistFileTypes.baseMime(it.mime) == AiAssistFileTypes.Png }
+        ?: invalidMask()
+    }
     return Parsed(
       opId = opId,
       protocol = json["protocol"].long(),
@@ -88,7 +119,7 @@ internal object AiAssistImageEditWire {
       origin = originOf(json, keyboard),
       instruction = edit?.get("instruction").str(),
       image = fileOf(edit?.get("image") as? JsonObject),
-      mask = fileOf(edit?.get("mask") as? JsonObject),
+      mask = mask,
       maskOrigin = (edit?.get("mask") as? JsonObject)?.get("origin").str()?.take(16),
       output = (edit?.get("output") as? JsonObject)?.get("mime").str() ?: AiAssistImageEdit.OutputSame,
       sourceKey = sourceKeyOf(source),
@@ -129,7 +160,11 @@ internal object AiAssistImageEditWire {
 
   // ── il blocco di assist_scope ──────────────────────────────────────────────────────────────────────────────
 
-  fun scope(caps: AiAssistImageEditCapabilities, consent: AiAssistConsentState, limits: AiAssistImageEditLimits, reason: String?): JsonObject = buildJsonObject {
+  @Deprecated("Firma R38 mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun scope(caps: AiAssistImageEditCapabilities, consent: AiAssistConsentState, limits: AiAssistImageEditLimits, reason: String?): JsonObject =
+    scope(caps, consent, limits, reason, maskAllowed = true)
+
+  fun scope(caps: AiAssistImageEditCapabilities, consent: AiAssistConsentState, limits: AiAssistImageEditLimits, reason: String?, maskAllowed: Boolean = true): JsonObject = buildJsonObject {
     put("version", AiAssistImageEdit.Version)
     put("ready", caps.ready)
     put("reason", reason)
@@ -150,7 +185,7 @@ internal object AiAssistImageEditWire {
       put("longSide", caps.longSide)
       put("maxOutputPixels", limits.maxOutputPixels)
     })
-    put("mask", buildJsonObject { put("accepted", true); put("native", caps.nativeMask); put("maxBytes", limits.maskMaxBytes) })
+    put("mask", buildJsonObject { put("accepted", maskAllowed); put("native", maskAllowed && caps.nativeMask); put("maxBytes", limits.maskMaxBytes) })
     put("cost", caps.cost)
     caps.service?.let { put("service", it.take(80)) }
     caps.model?.let { put("model", it.take(80)) }
@@ -271,13 +306,15 @@ internal object AiAssistImageEditWire {
     val id = o["opId"].str()?.takeIf { it.isNotEmpty() } ?: opId
     AiAssistProtocol.errorOf(o)?.let { return AiAssistImageEditProgress(id, error = it) }
     val received = o["received"] as? JsonObject
+    val waiting = o["awaitingConfirmation"].bool() == true && "done" !in o && "failure" !in o
     return AiAssistImageEditProgress(
       opId = id,
       known = o["known"].bool() != false,
       phase = o["phase"].str(),
       accepted = o["accepted"].bool() == true,
       spent = o["spent"].bool() == true,
-      awaitingConfirmation = o["awaitingConfirmation"].bool() == true,
+      awaitingConfirmation = waiting,
+      confirmUri = if (waiting) AiAssistImageEdit.validConfirmUri(o["confirmUri"].str()) else null,
       position = o["position"].long()?.toInt(),
       receivedBytes = received?.get("bytes").long(),
       width = received?.get("width").long()?.toInt(),
@@ -350,20 +387,23 @@ internal object AiAssistImageEditWire {
         AiAssistProtocol.TYPE_PHASE -> {
           val phase = e["phase"].str()
           s.copy(
-            phase = phase, accepted = true, spent = s.spent || e["spent"].bool() == true, awaitingConfirmation = false,
+            phase = phase, accepted = true, spent = s.spent || e["spent"].bool() == true, awaitingConfirmation = false, confirmUri = null,
             position = if (phase == AiAssistImageEdit.PhaseQueued) e["position"].long()?.toInt() else null,
           )
         }
-        AiAssistProtocol.TYPE_CONFIRM -> s.copy(awaitingConfirmation = e["state"].str() == AiAssistProtocol.CONFIRM_WAITING)
+        AiAssistProtocol.TYPE_CONFIRM -> {
+          val waiting = e["state"].str() == AiAssistProtocol.CONFIRM_WAITING
+          s.copy(awaitingConfirmation = waiting, confirmUri = if (waiting) AiAssistImageEdit.validConfirmUri(e["confirmUri"].str()) else null)
+        }
         TypeImage -> when (e["state"].str()) {
           ImageReceived -> s.copy(receivedBytes = e["bytes"].long(), width = e["width"].long()?.toInt(), height = e["height"].long()?.toInt())
           ImageDeleted -> s.copy(imageDeleted = true)
           else -> s
         }
-        AiAssistProtocol.TYPE_DONE -> s.copy(result = resultOf(e), phase = AiAssistImageEdit.PhaseDelivering, spent = true, awaitingConfirmation = false)
+        AiAssistProtocol.TYPE_DONE -> s.copy(result = resultOf(e), phase = AiAssistImageEdit.PhaseDelivering, spent = true, awaitingConfirmation = false, confirmUri = null)
         AiAssistProtocol.TYPE_FAILED -> s.copy(
           error = AiAssistProtocol.errorOf(e) ?: AiAssistError(AiAssistError.Failed),
-          accepted = e["accepted"].bool() ?: s.accepted, spent = e["spent"].bool() ?: s.spent, awaitingConfirmation = false,
+          accepted = e["accepted"].bool() ?: s.accepted, spent = e["spent"].bool() ?: s.spent, awaitingConfirmation = false, confirmUri = null,
         )
         else -> s
       }

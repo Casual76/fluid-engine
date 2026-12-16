@@ -43,7 +43,7 @@ object AiAssistImageEdit {
   /** Il lavoro accelerato e' chiesto ad Android, non ancora partito. Dopo un riavvio: `interrupted` senza spesa. */
   const val StateScheduled = "scheduled"
 
-  /** Il servizio sta per essere chiamato o e' chiamato: **scritto prima della rete**. Dopo un riavvio: `interrupted` con spesa. */
+  /** Scritto prima della rete. Al riavvio si recupera la foto indicizzata, altrimenti `interrupted` con spesa. */
   const val StateEditing = "editing"
 
   /** Finita col risultato (pubblicato nel provider dei risultati). */
@@ -94,11 +94,14 @@ object AiAssistImageEdit {
    */
   const val ReasonModelChanged = "model_changed"
 
+  /** La ricevuta prima dell'invio non è stata salvata. Il servizio non è stato chiamato. */
+  const val ReasonNotSent = "not_sent"
+
   /** `failed`: la zona non si ritaglia nelle proporzioni che il modello accetta. Chiusa prima della rete. */
   const val ReasonCropAspect = "crop_aspect"
 
   /** I motivi che passano dall'ospite all'app: gli altri (la frase di un servizio) non escono mai. */
-  internal val Reasons: Set<String> = setOf(ReasonMask, ReasonMaskSize, ReasonMaskEmpty, ReasonMisaligned, ReasonPixels, ReasonMemory, ReasonModelChanged, ReasonCropAspect)
+  internal val Reasons: Set<String> = setOf(ReasonMask, ReasonMaskSize, ReasonMaskEmpty, ReasonMisaligned, ReasonPixels, ReasonMemory, ReasonModelChanged, ReasonNotSent, ReasonCropAspect)
 
   // Le azioni dei tasti accanto all'errore ([actionFor]).
   /** «Apri PampAI»: scegliere un modello, spegnere «Solo gratuiti», aggiungere una chiave, liberare spazio. */
@@ -131,7 +134,7 @@ object AiAssistImageEdit {
     AiAssistError.ImageNoResult, AiAssistError.Busy, AiAssistError.LimitReached, AiAssistError.Timeout, AiAssistError.Interrupted ->
       ActionRetry
     AiAssistError.Failed -> when (error.reason) {
-      ReasonModelChanged -> ActionRetry
+      ReasonModelChanged, ReasonNotSent -> ActionRetry
       in Reasons -> null
       else -> ActionRetry
     }
@@ -142,6 +145,12 @@ object AiAssistImageEdit {
 
   /** Un identificativo nuovo per una modifica: 128 bit a caso (22 caratteri). */
   fun newOpId(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { random.nextBytes(it) })
+
+  /** Un indirizzo nuovo per una sola attesa. Il gettone casuale non contiene né l'opId né dati della foto. */
+  fun newConfirmUri(): String = "pampai://image-edit/confirm/${newOpId()}"
+
+  private val confirmation = Regex("pampai://image-edit/confirm/[A-Za-z0-9_-]{22}")
+  internal fun validConfirmUri(value: String?): String? = value?.takeIf { confirmation.matches(it) }
 
   /** La chiave della ricevuta: l'impronta di pacchetto e identificativo (come la dettatura). */
   internal fun receiptKey(packageName: String, opId: String): String = AiAssistDictation.receiptKey("image_edit|$packageName", opId)
@@ -258,7 +267,7 @@ class AiAssistImageEditInput(
   val width: Int,
   val height: Int,
 ) {
-  override fun toString(): String = "AiAssistImageEditInput(mime=$mime, size=$size, ${width}x$height)"
+  override fun toString(): String = "AiAssistImageEditInput(size=$size, ${width}x$height)"
 }
 
 /**
@@ -278,20 +287,29 @@ class AiAssistImageEditRequest(
   val maskOrigin: String = AiAssistImageEdit.OriginBrush,
   val output: String = AiAssistImageEdit.OutputSame,
   val untrusted: Boolean = false,
-  val origin: String = AiAssistOrigin.Foreground,
+  origin: String = "",
   val language: String = FluidLanguage.current.tag,
   val opId: String = AiAssistImageEdit.newOpId(),
 ) {
+  internal val declaredOrigin: String? = origin.takeIf { it == AiAssistOrigin.Foreground || it == AiAssistOrigin.Background }
+
+  /** Il valore letto dal codice R38 resta Foreground. Sul filo decide l'ospite se l'app non lo specifica. */
+  val origin: String = origin.ifEmpty { AiAssistOrigin.Foreground }
+
   override fun toString(): String =
-    "AiAssistImageEditRequest(instructionChars=${instruction.length}, image=$image, mask=${mask != null}, output=$output, untrusted=$untrusted, origin=$origin)"
+    "AiAssistImageEditRequest(instructionChars=${instruction.length}, image=$image, mask=${mask != null}, untrusted=$untrusted)"
 }
 
 /** R38 · P-32 · L'esito dell'invio: partita ([duplicate]: PampAI l'aveva gia') o rifiutata subito con l'errore. */
 sealed interface AiAssistImageEditStart {
   val opId: String
 
-  data class Started(override val opId: String, val duplicate: Boolean = false) : AiAssistImageEditStart
-  data class Refused(override val opId: String, val error: AiAssistError) : AiAssistImageEditStart
+  data class Started(override val opId: String, val duplicate: Boolean = false) : AiAssistImageEditStart {
+    override fun toString() = "Started(duplicate=$duplicate)"
+  }
+  data class Refused(override val opId: String, val error: AiAssistError) : AiAssistImageEditStart {
+    override fun toString() = "Refused()"
+  }
 }
 
 /**
@@ -345,7 +363,7 @@ data class AiAssistImageEditResult(
     recompressed: Boolean = this.recompressed,
   ): AiAssistImageEditResult = AiAssistImageEditResult(ref, width, height, text, service, model, cost, spent, mask, recompressed, editItem)
 
-  override fun toString(): String = "AiAssistImageEditResult(ref=$ref, ${width}x$height, cost=$cost, mask=$mask, recompressed=$recompressed, hasEditItem=${editItem != null})"
+  override fun toString(): String = "AiAssistImageEditResult(${width}x$height, recompressed=$recompressed, hasEditItem=${editItem != null})"
 }
 
 /**
@@ -372,9 +390,30 @@ data class AiAssistImageEditProgress(
   val imageDeleted: Boolean = false,
   val result: AiAssistImageEditResult? = null,
   val error: AiAssistError? = null,
+  /** Solo in attesa del sì. Usare [openImageEditConfirmation] dall'app in primo piano. */
+  val confirmUri: String? = null,
 ) {
+  @Deprecated("Firma R38 mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    opId: String, known: Boolean = true, phase: String? = null, accepted: Boolean = false,
+    spent: Boolean = false, awaitingConfirmation: Boolean = false, position: Int? = null,
+    receivedBytes: Long? = null, width: Int? = null, height: Int? = null, imageDeleted: Boolean = false,
+    result: AiAssistImageEditResult? = null, error: AiAssistError? = null,
+  ) : this(opId, known, phase, accepted, spent, awaitingConfirmation, position, receivedBytes, width, height,
+    imageDeleted, result, error, null)
+
+  @Deprecated("Firma R38 mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    opId: String = this.opId, known: Boolean = this.known, phase: String? = this.phase, accepted: Boolean = this.accepted,
+    spent: Boolean = this.spent, awaitingConfirmation: Boolean = this.awaitingConfirmation, position: Int? = this.position,
+    receivedBytes: Long? = this.receivedBytes, width: Int? = this.width, height: Int? = this.height,
+    imageDeleted: Boolean = this.imageDeleted, result: AiAssistImageEditResult? = this.result, error: AiAssistError? = this.error,
+  ) = AiAssistImageEditProgress(opId, known, phase, accepted, spent, awaitingConfirmation, position, receivedBytes,
+    width, height, imageDeleted, result, error, confirmUri.takeIf { awaitingConfirmation && opId == this.opId && result == null && error == null })
+
   val done: Boolean get() = result != null
   val finished: Boolean get() = done || error != null
+  override fun toString() = "AiAssistImageEditProgress(known=$known, accepted=$accepted, spent=$spent, awaiting=$awaitingConfirmation, finished=$finished)"
 }
 
 /**
@@ -408,7 +447,9 @@ data class AiAssistImageEditScope(
   val transferMillis: Long = 0,
   val editMillis: Long = 0,
   val deliverMillis: Long = 0,
-)
+) {
+  override fun toString() = "AiAssistImageEditScope(ready=$ready, maskAccepted=$maskAccepted)"
+}
 
 /**
  * R38 · P-32 · Il blocco `imageEdit` di [AiAssistStatus.blocks], letto: null se PampAI non ha concordato
@@ -473,6 +514,8 @@ data class AiAssistImageEditCapabilities(
    */
   val spendingCapActive: Boolean = false,
 ) {
+  override fun toString() = "AiAssistImageEditCapabilities(ready=$ready, nativeMask=$nativeMask)"
+
   /** La firma di P-32 (11 parametri), senza [spendingCapActive]: mantenuta per la compatibilita' binaria. */
   @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
   constructor(
@@ -527,7 +570,7 @@ class AiAssistImageEditConfirmation internal constructor(
     AiAssistTexts.imageEditConfirmation(caller.label, service, cost, language, unknownPriceFirstTime)
 
   override fun toString(): String =
-    "AiAssistImageEditConfirmation(app=${caller.packageName}, cost=$cost, untrusted=$untrusted, background=$background, unknownPriceFirstTime=$unknownPriceFirstTime)"
+    "AiAssistImageEditConfirmation(app=${caller.packageName}, untrusted=$untrusted, background=$background, unknownPriceFirstTime=$unknownPriceFirstTime)"
 }
 
 /**
@@ -550,9 +593,19 @@ class AiAssistImageEditCall internal constructor(
   val mask: ByteArray?,
   val maskMode: String?,
   val untrusted: Boolean,
+  /** Il servizio, il modello e la classe di costo accettati, uguali in [AiAssistImageEditor.prepare] e nell'invio. */
+  val service: String? = null,
+  val model: String? = null,
+  val cost: String = AiAssistImageEdit.CostUnknown,
 ) {
+  @Deprecated("Firma R38 mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  internal constructor(
+    caller: AiAssistCaller, opId: String, instruction: String, prompt: String, image: ByteArray, mime: String,
+    width: Int, height: Int, mask: ByteArray?, maskMode: String?, untrusted: Boolean,
+  ) : this(caller, opId, instruction, prompt, image, mime, width, height, mask, maskMode, untrusted, null, null, AiAssistImageEdit.CostUnknown)
+
   override fun toString(): String =
-    "AiAssistImageEditCall(app=${caller.packageName}, ${width}x$height, mime=$mime, bytes=${image.size}, mask=$maskMode, untrusted=$untrusted)"
+    "AiAssistImageEditCall(app=${caller.packageName}, ${width}x$height, bytes=${image.size}, mask=${mask != null}, untrusted=$untrusted)"
 }
 
 /**
@@ -568,7 +621,7 @@ class AiAssistImageEditOutput(
   val model: String? = null,
   val cost: String = AiAssistImageEdit.CostUnknown,
 ) {
-  override fun toString(): String = "AiAssistImageEditOutput(mime=$mime, bytes=${image.size}, cost=$cost)"
+  override fun toString(): String = "AiAssistImageEditOutput(bytes=${image.size})"
 }
 
 /**
@@ -585,7 +638,21 @@ class AiAssistImageEditOutput(
 interface AiAssistImageEditor {
   fun capabilities(caller: AiAssistCaller): AiAssistImageEditCapabilities
 
+  /**
+   * Restituire [AiAssistImageEdit.newConfirmUri] per offrire anche l'apertura dall'app in primo piano.
+   * Un indirizzo nuovo per attesa, mai riusato. Null lascia la conferma di [confirm] con la notifica di riserva.
+   * L'attività di PampAI deve usare [AiAssistImageEditHost.claimConfirmation] prima di mostrare il foglio.
+   */
+  fun confirmUri(packageName: String, opId: String): String? = null
+
   suspend fun confirm(request: AiAssistImageEditConfirmation): Boolean
+
+  /**
+   * Ultimo controllo locale del lavoro, senza rete né addebiti. Verificare tetto, servizio, modello e costo
+   * e usare la stessa scelta in [edit]. Un errore chiude senza spesa. Null autorizza a scrivere la ricevuta
+   * prima dell'invio. Di serie si prosegue come nella R38. Non conservare la chiamata dopo il lavoro.
+   */
+  suspend fun prepare(call: AiAssistImageEditCall): AiAssistError? = null
 
   suspend fun edit(call: AiAssistImageEditCall): AiAssistImageEditOutput
 }
@@ -653,8 +720,8 @@ enum class AiAssistImageEditWorkResult { Success, Failure }
  * `resultId` e `itemId`). Mai l'istruzione, la foto, un indirizzo o la frase del modello.
  *
  * **La regola del lavoratore** (V3-1): la ricevuta passa a `editing` (con `spent`) **prima** della rete; un lavoratore che
- * la trova gia' in `editing` (o spesa) chiude `interrupted` senza richiamare il servizio. Dopo un riavvio di PampAI, una
- * ricevuta presa e non finita e' `interrupted` (con la spesa se era in `editing`).
+ * la trova già in `editing` (o spesa) non richiama il servizio. Al riavvio PampAI recupera il risultato indicizzato
+ * della stessa app e dello stesso lavoro. In mancanza di un risultato chiude `interrupted` (con la spesa se era in `editing`).
  */
 data class AiAssistImageEditReceipt(
   val key: String,
@@ -683,7 +750,7 @@ data class AiAssistImageEditReceipt(
   val finished: Boolean get() = state == AiAssistImageEdit.StateDone || state == AiAssistImageEdit.StateFailed
 
   override fun toString(): String =
-    "AiAssistImageEditReceipt(package=$packageName, state=$state, accepted=$accepted, spent=$spent, outcome=$outcome, reason=$reason)"
+    "AiAssistImageEditReceipt(package=$packageName, accepted=$accepted, spent=$spent, finished=$finished)"
 }
 
 /**

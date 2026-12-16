@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import android.app.Activity
+import android.content.Intent
+import androidx.core.net.toUri
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,6 +127,35 @@ fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgres
  * falso: PampAI non la conosce (mai presa, niente speso).
  */
 suspend fun AiAssistClient.imageEditStatus(opId: String): AiAssistImageEditProgress = call(opId, AiAssistImageEdit.MethodStatus)
+
+/**
+ * R39 · P-113. Da chiamare dall'attività in primo piano sul thread principale. Rilegge lo stato dalla connessione
+ * verificata e apre solo il foglio ancora atteso di quella PampAI. [requestCode] permette ad Android di comunicare
+ * a PampAI il pacchetto del chiamante. Il risultato dell'attività non concede il sì, che resta in PampAI.
+ * Se l'indirizzo è assente, scaduto o non si può aprire, torna false e resta disponibile la notifica.
+ */
+suspend fun AiAssistClient.openImageEditConfirmation(
+  activity: Activity,
+  progress: AiAssistImageEditProgress,
+  requestCode: Int = 0,
+): Boolean {
+  if (!progress.awaitingConfirmation || progress.finished || requestCode !in 0..65535 || !AiAssistDictation.validOpId(progress.opId)) return false
+  val uri = AiAssistImageEdit.validConfirmUri(progress.confirmUri) ?: return false
+  return try {
+    val verified = withFeature(AiAssistFeatures.ImageEdit) { host, connection ->
+      val reply = connection.call(AiAssistImageEdit.MethodStatus, AiAssistImageEditWire.statusRequest(progress.opId))
+      val current = AiAssistImageEditWire.progressOf("", (reply as? AiAssistReply.Ok)?.json)
+      host.takeIf { current.known && current.accepted && current.opId == progress.opId && current.confirmUri == uri }
+    } ?: return false
+    if (activity.isFinishing || activity.isDestroyed || host() != verified) return false
+    // Nessun Intent dal filo. Con startActivityForResult PampAI può verificare callingPackage.
+    val intent = Intent(Intent.ACTION_VIEW, uri.toUri()).setPackage(verified.packageName)
+    activity.startActivityForResult(intent, requestCode)
+    true
+  } catch (_: Exception) {
+    false
+  }
+}
 
 /**
  * R38 · P-32 · **Annulla** una modifica: prima che PampAI l'abbia presa non parte piu' (PampAI se lo ricorda: «annullata

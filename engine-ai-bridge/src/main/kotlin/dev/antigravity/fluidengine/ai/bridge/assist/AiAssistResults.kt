@@ -705,6 +705,15 @@ class AiAssistResultRegistry(
     entries.values.filter { readable(it) && it.record.packageName == packageName && it.record.opId == opId }.map { it.result() }
   }
 
+  /** P-109. Solo una modifica viva e già indicizzata. L'ospite legge l'intestazione fuori dal lock per
+   * completare anche una ricevuta R38 interrotta. Il permesso per l'app passa sempre da [regrant]. */
+  internal fun savedEditFile(packageName: String, opId: String, id: String): File? = locked {
+    entries[id]?.takeIf {
+      it.durable && readable(it) && it.record.kind == AiAssistResult.KindEdit &&
+        it.record.packageName == packageName && it.record.opId == opId
+    }?.file
+  }
+
   /**
    * **Un permesso nuovo** per il risultato [id] di [packageName] (lo stato di una modifica o di una trascrizione dopo una
    * caduta dell'app, di PampAI o un riavvio del telefono): lo stesso indirizzo, di nuovo leggibile; per una trascrizione

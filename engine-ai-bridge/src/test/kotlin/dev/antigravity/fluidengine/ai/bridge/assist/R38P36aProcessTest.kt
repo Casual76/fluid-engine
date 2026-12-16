@@ -4,6 +4,7 @@ import java.io.*
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -35,7 +36,7 @@ class R38P36aProcessTest {
   @Test fun saldoAllaScadenzaPrimaPuliziaFraProcessi() = saldoAllaScadenza("sweep")
 
   // Un limite di tempo per ordine, con gli stessi 19 casi e una JVM distinta per ciascuno.
-  private fun saldoAllaScadenza(first: String) = runTest {
+  private fun saldoAllaScadenza(first: String) = runTest(timeout = 120.seconds) {
     for (mode in listOf("paid", "zero", "uncertain", "veto", "crash", "revoked", "failedDenial",
       "need0", "need7", "app0", "app7", "cancel0", "cancel7", "retry", "retry7", "lostProof",
       "beforeProposal", "beforeSave", "lostRead")) {

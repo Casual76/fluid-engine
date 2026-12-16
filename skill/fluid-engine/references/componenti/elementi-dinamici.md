@@ -704,6 +704,21 @@ prende la pillola è l'attività della card aperta, poi un esito in vista, poi l
 arrivata; le altre sono il contatore («+2»). Con due barre in vista (lista e dettaglio) la pillola è **una sola**, di serie
 in quella del dettaglio (`pane`).
 
+**Quanto resta «Fatto» (E-174).** A scheda aperta l'esito resta finché la persona la chiude. Per chiuderla
+dall'app si usa `attivita.collapse()`. A scheda chiusa «Fatto» dura 1,6 secondi, l'errore 3,2 secondi. Se la scheda
+era aperta, il tempo riparte per intero dalla chiusura. I valori sono interni all'engine, in `FluidActivity.kt`
+(`FluidActivityProfile.SuccessHoldMs` e `FailureHoldMs`). L'app può togliere subito l'attività con `attivita.remove(id)`.
+
+**Lasciare liberi i comandi della pagina Trasferimenti.** Se la pagina dichiara la propria barra, scrivere
+`toolbar = { activity(hidden = true) }` in `FluidScreen`. La scelta riguarda quella barra. Con due pannelli
+la pillola può passare all'altra barra. Se si entra nella pagina da «Apri», la scheda si chiude da sola.
+Se si entra per un'altra strada con la scheda ancora aperta, l'app può chiamare `attivita.collapse()`.
+
+La pagina pronta `FluidTransfersPage` dichiara da sé la barra con la pillola fra i tasti (`Trailing`).
+Non espone un'opzione per nasconderla. Se l'app vuole sospendere la pillola dei trasferimenti ovunque mentre
+mostra quella pagina, può comporre `FluidTransferActivity` alla radice solo fuori dalla pagina. Uscendo dalla
+composizione si ritira anche l'eventuale copia pubblicata tramite `mirrorOutside`. I lavori della coda continuano.
+
 **Il tocco fuori dalla card** (F8.101, E-76 di Pampa Archive). La card è un popover parallelo: niente velo, la pagina si
 legge e si aggiorna sotto, TalkBack ci arriva. I suoi tasti prendono il dito (F8.95). Di serie il primo gesto fuori dalla
 card la chiude **e basta** (`cardOutsideTouch = FluidOutsideTouch.Dismiss`): niente del gesto arriva alla pagina, né il
@@ -854,8 +869,11 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   Per una pulizia ferma perché manca l'accesso a una cartella, Archive può mostrare «Dai l’accesso» e aprire il proprio
   percorso per scegliere la cartella e concedere il permesso. L'app decide in base al lavoro e alla causa che conosce,
   e fornisce l'etichetta tradotta. Se restituisce `null`, la riga ha «Riprova» come prima. Quando lo spazio si stringe,
-  i due tasti vanno su righe diverse. TalkBack li offre con le stesse etichette. `openFailed` può restare attivo per il
-  tocco sulla riga.
+  i due tasti vanno su righe diverse. Con `openFailed = true` (R39 · E-169) «Riprova» e il comando dell'app sono
+  anche due pulsanti distinti per TalkBack, ciascuno di almeno 48 × 48 dp, con l'etichetta intera. Il testo della
+  riga apre il dettaglio se c'è `onOpen`. Il menu delle azioni della riga conserva una voce per comando.
+  Con `openFailed = false` (di serie) restano le azioni della riga. Anche «Pausa» e «Riprendi» si trovano
+  fra le azioni della rispettiva riga (E-173).
 
   ```kotlin
   FluidTransfersPage(
@@ -912,9 +930,8 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   un'app con una coda sua la usa uguale.
 - **I numeri cambiano da soli**, quindi scorrono sfocati (`FluidNumericText`) e **al più una volta al secondo**, come in
   Safari (a occhio); la barra segue ogni avanzamento. Lo stato cambia subito.
-- **TalkBack**: una riga è un nodo solo (nome, stato, quantità, velocità) con le azioni (il tasto, «Annulla», «Apri») come
-  azioni di accessibilità. Il tasto visibile resta per il dito, fuori dall'albero di TalkBack: «Pausa» non c'è più due
-  volte (R2).
+- **TalkBack** legge insieme nome, stato, quantità e velocità. Le azioni della riga seguono lo stato del lavoro.
+  «Controlla» e i due pulsanti di un fallimento con `openFailed = true` hanno anche bersagli propri.
 - **La pillola** (`FluidTransferActivity`): pubblica `FluidActivity.transfer` col titolo del trasferimento (o «3
   trasferimenti»), l'avanzamento da uno stato (niente ripubblicazioni a ogni byte), pausa, riprendi, annulla e «Apri»; si
   ripubblica solo quando cambia cosa dice; alla fine si chiude con la spunta **solo se il trasferimento che mostrava è
@@ -967,10 +984,14 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   tasto è **«Scegli»** o **«Controlla»** e apre `onOpen`, il foglio dell'app (anche il tocco sulla riga e l'azione di
   TalkBack, senza un «Apri» doppione); senza `onOpen` il conflitto offre «Annulla» e l'esito niente. Non sono attivi né
   finiti (`state.attention`, `overview.attention`): «Togli i completati» non li tocca, e la pillola resta, ferma e senza
-  «Riprendi», finché ci sono. **Non sono in pausa** (F8.111, E-81 di Pampa Archive): la card dice «Serve una scelta» o
-  «Da controllare», col segno dell'operazione e non quello della pausa, TalkBack lo dice come stato («Serve una scelta,
-  0%», `FluidActivity.attention`) e la notifica viva non scrive «In pausa» davanti. La pausa della pillola è quella del
-  lavoro che mostra (`FluidTransferState.Paused`), non più «nessun lavoro attivo».
+  «Riprendi», finché ci sono. La scheda dice «Serve una scelta» o «Da controllare», con il segno dell'operazione.
+  TalkBack legge lo stato (`FluidActivity.attention`). Solo `FluidTransferState.Paused` dà «In pausa» (F8.111, E-81).
+- **Esiti da controllare (R39 · E-170).** Con uno o più `Review` da soli, la pillola mostra l'icona ferma, senza
+  anello. Restano il titolo, «Da controllare» e, se l'app dà `onOpen`, «Apri» nella scheda. I byte dei tentativi
+  finiti non producono una percentuale. Anche quando il conteggio include sia lavori sia esiti, la pillola,
+  la scheda e TalkBack omettono la percentuale. Con un lavoro e quattro esiti si legge «5 trasferimenti».
+  I comandi agiscono ancora sul lavoro. Tolto l'ultimo esito, se restano lavori, torna la percentuale calcolata
+  sui lavori attivi e in pausa. Se la lista si svuota, la pillola sparisce senza spunta.
 - **La pillola dice cosa fa** (F8.36): con un'operazione sola in corso il dettaglio è il suo «in corso» («Eliminazione in
   corso»), e un'attesa dice la frase dell'app. Per una coda dell'app (non quella di `engine-transfer`) è anche ciò che
   dice la notifica viva che la specchia (`mirrorOutside`). Le prove: `F8p36TransferOperationsTest` (engine-ui),

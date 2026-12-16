@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluid.transfer
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -545,7 +546,8 @@ internal fun fluidTransferLineFit(widths: IntArray, ranks: IntArray, available: 
  *   piu' una volta al secondo, come in Safari; la barra segue ogni avanzamento.
  * - **Un trasferimento che aspetta** dice il perche' («Aspetto il Wi-Fi · Rete a consumo») e offre «Fallo comunque»
  *   quando si puo' forzare; uno non riuscito dice il motivo e offre «Riprova».
- * - **TalkBack**: una riga e' un nodo solo (nome, stato, avanzamento) con le azioni come azioni di accessibilita'.
+ * - **TalkBack** legge insieme nome, stato e avanzamento. «Pausa» e «Riprendi» sono azioni della riga.
+ *   «Controlla» ha un bersaglio proprio, come i due pulsanti di un fallimento con `openFailed = true`.
  * - **Le operazioni** (F8.33, F8.36): Copia, Sposta, Comprimi, Estrai, Elimina nel cestino, Ripristina, Svuota, Proteggi,
  *   Pubblica, Taglia e quelle dell'app ([FluidTransferOperation]) hanno la loro icona e le loro parole.
  * - **Chi aspetta la persona** (F8.36): un conflitto ([FluidTransferState.Conflict]) sta fra quelli in corso e offre
@@ -609,6 +611,7 @@ typealias FluidTransferAppAction = FluidTransferFailureAction
  * @param failureAction chiamata per le righe [FluidTransferState.Failed]. Restituisce il tasto dell'app, o null per la riga
  *   di sempre. L'etichetta è anche il nome dell'azione in TalkBack. Quando manca spazio, i tasti vanno a capo.
  * @param openFailed se vero, il tocco su una riga non riuscita chiama [onOpen] e TalkBack offre «Apri».
+ *   R39 · E-169 · Con i due tasti, ciascuno è anche un pulsante autonomo di almeno 48 dp. Il menu della riga resta.
  * @param onOpen apre il dettaglio del lavoro selezionato. Il tasto dell'app e «Riprova» hanno comandi propri.
  */
 @Composable
@@ -686,7 +689,7 @@ fun FluidTransfersPage(
     }
     if (failed.isNotEmpty()) {
       item(key = "non-riusciti") {
-        FluidTransferSection(labels.failedSection, failed, controls, onOpen.takeIf { openFailed }, failureAction)
+        FluidTransferSection(labels.failedSection, failed, controls, onOpen, failureAction, openFailed = openFailed)
       }
     }
     if (finished.isNotEmpty()) {
@@ -714,6 +717,7 @@ private fun FluidTransferSection(
   onOpen: ((FluidTransferItem) -> Unit)?,
   failureAction: ((FluidTransferItem) -> FluidTransferFailureAction?)? = null,
   waitingAction: ((FluidTransferItem) -> FluidTransferAppAction?)? = null,
+  openFailed: Boolean = false,
 ) {
   Column {
     FluidSectionHeader(title = title)
@@ -722,12 +726,12 @@ private fun FluidTransferSection(
         if (index > 0) FluidListDivider()
         androidx.compose.runtime.key(item.id) {
           val open = onOpen?.takeIf {
-            item.state == FluidTransferState.Completed || item.state.attention || item.state == FluidTransferState.Failed
+            item.state == FluidTransferState.Completed || item.state.attention || (openFailed && item.state == FluidTransferState.Failed)
           }
           // R39 · E-143: la domanda all'app, per ogni riga, solo per lo stato che quel resolver riguarda.
           val appAction = failureAction?.invoke(item)
             ?: if (item.state == FluidTransferState.Waiting) waitingAction?.invoke(item) else null
-          FluidTransferRowContent(item, controls, Modifier, open?.let { { it(item) } }, appAction)
+          FluidTransferRowContent(item, controls, Modifier, open?.let { { it(item) } }, appAction, openFailed)
         }
       }
     }
@@ -754,6 +758,7 @@ private fun FluidTransferRowContent(
   modifier: Modifier,
   onOpen: (() -> Unit)?,
   appAction: FluidTransferAppAction?,
+  openFailed: Boolean = false,
 ) {
   val labels = LocalFluidTransferLabels.current
   val scheme = MaterialTheme.colorScheme
@@ -808,16 +813,14 @@ private fun FluidTransferRowContent(
       tint = if (item.state == FluidTransferState.Failed) scheme.error else scheme.primary,
     )
     Spacer(Modifier.width(12.dp))
-    Column(
-      modifier = Modifier
-        .weight(1f)
-        .clearAndSetSemantics {
-          contentDescription = spoken
-          stateDescription = phrases.status
-          customActions = accessibility
-        },
-      verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    // E-169 · Il riassunto sostituisce solo i testi. I tasti sono suoi fratelli, con i clic propri di FluidButton.
+    val summary = Modifier.clearAndSetSemantics {
+      contentDescription = spoken
+      stateDescription = phrases.status
+      customActions = accessibility
+    }
+    val spacing = Arrangement.spacedBy(4.dp)
+    val details: @Composable ColumnScope.() -> Unit = {
       Text(
         item.title,
         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
@@ -896,7 +899,12 @@ private fun FluidTransferRowContent(
           overflow = TextOverflow.Ellipsis,
         )
       }
-      if (appAction != null) {
+    }
+    if (appAction == null) {
+      Column(Modifier.weight(1f).then(summary), verticalArrangement = spacing, content = details)
+    } else {
+      Column(Modifier.weight(1f), verticalArrangement = spacing) {
+        Column(Modifier.fillMaxWidth().then(summary), verticalArrangement = spacing, content = details)
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -905,7 +913,8 @@ private fun FluidTransferRowContent(
           // offre più spazio della larghezza del tasto.
           if (action != null && !replaces) {
             FluidTransferRowButton(
-              action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id)), textAlign = TextAlign.Start,
+              action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id)),
+              textAlign = TextAlign.Start, accessible = openFailed,
             ) {
               action.run(controls, item.id)
             }
@@ -915,7 +924,7 @@ private fun FluidTransferRowContent(
           FluidTransferRowButton(
             appAction.label, primary = replaces,
             modifier = if (replaces) Modifier.testTag(FluidTransferTags.action(item.id)) else Modifier,
-            textAlign = TextAlign.Start, onClick = appAction.onClick,
+            textAlign = TextAlign.Start, accessible = openFailed, onClick = appAction.onClick,
           )
         }
       }
@@ -947,7 +956,7 @@ private fun FluidTransferRowButton(
     textAlign = textAlign,
     style = if (primary) FluidButtonStyle.Tinted else FluidButtonStyle.Plain,
     size = FluidButtonSize.Small,
-    // «Controlla» ha un bersaglio suo. Le altre azioni rimangono nel menu di TalkBack della riga.
+    // «Controlla» e i due tasti del fallimento apribile hanno bersagli propri. Gli altri sono azioni della riga.
     modifier = if (accessible) modifier.widthIn(min = 48.dp).heightIn(min = 48.dp)
     else Modifier.widthIn(min = 44.dp).then(modifier).clearAndSetSemantics { },
   )
@@ -1129,6 +1138,9 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
  * sparito dalla lista o se è finito in un altro modo, la pillola si chiude senza esito. L'esito di un altro trasferimento
  * della lista non conta.
  *
+ * R39 · E-170 · Con soli esiti da controllare resta l'icona, senza anello. Se il totale comprende anche esiti
+ * da controllare, la percentuale dei soli lavori in corso o in pausa non descrive il totale e viene omessa.
+ *
  * @param onOpen «Apri» nella card: di solito la pagina «Trasferimenti».
  */
 @Composable
@@ -1142,14 +1154,22 @@ fun FluidTransferActivity(
   val labels = LocalFluidTransferLabels.current
   val activityLabels = LocalFluidActivityLabels.current
   val progress = remember { mutableFloatStateOf(0f) }
-  val lead = overview.running ?: overview.active.firstOrNull() ?: overview.paused.firstOrNull() ?: overview.attention.firstOrNull()
-  val around = overview.active.size + overview.paused.size + overview.attention.size
-  val fraction = overview.progress ?: lead?.progress ?: 0f
-  // L'avanzamento lo legge la pillola mentre disegna: si scrive dopo la composizione, non durante.
-  SideEffect { progress.floatValue = fraction }
+  val active = overview.active
+  val paused = overview.paused
+  val attention = overview.attention
+  val lead = overview.running ?: active.firstOrNull() ?: paused.firstOrNull() ?: attention.firstOrNull()
+  val around = active.size + paused.size + attention.size
+  // E-170 · I byte dei tentativi conclusi non misurano il lavoro rimasto. Il conflitto conserva la sua frazione.
+  val showProgress = attention.none { it.state == FluidTransferState.Review }
+  if (showProgress) {
+    val fraction = overview.progress ?: lead?.progress ?: 0f
+    // Scriviamo dopo la composizione. Nel passaggio a «Da controllare» la vecchia faccia non torna allo zero.
+    SideEffect { progress.floatValue = fraction }
+  }
   val face = lead?.let { item ->
     FluidTransferFace(
       leadId = item.id,
+      showProgress = showProgress,
       title = if (around > 1) labels.count(around) else item.title,
       upload = item.direction == FluidTransferDirection.Upload,
       icon = fluidTransferIcon(item.direction, labels),
@@ -1163,7 +1183,7 @@ fun FluidTransferActivity(
         FluidTransferState.Paused -> labels.paused
         FluidTransferState.Conflict -> labels.conflict
         FluidTransferState.Review -> labels.review
-        else -> item.title.takeIf { overview.active.size > 1 } ?: labels.operation(item)?.running?.takeIf { around == 1 }
+        else -> item.title.takeIf { active.size > 1 } ?: labels.operation(item)?.running?.takeIf { around == 1 }
       },
     )
   }
@@ -1175,23 +1195,23 @@ fun FluidTransferActivity(
   LaunchedEffect(face) {
     if (face != null) {
       shown.id = face.leadId
-      activities.publish(
-        FluidActivity.transfer(
-          id = id,
-          progress = { progress.floatValue },
-          title = face.title,
-          upload = face.upload,
-          icon = face.icon,
-          detail = face.detail,
-          paused = face.paused,
-          attention = face.attention,
-          onPause = if (face.canPause) ({ currentControls.pause(face.leadId) }) else null,
-          onResume = if (face.canResume) ({ currentControls.resume(face.leadId) }) else null,
-          onCancel = if (face.canCancel) ({ currentControls.cancel(face.leadId) }) else null,
-          onOpen = currentOpen?.let { open -> { open() } },
-          labels = activityLabels,
-        ),
+      val transfer = FluidActivity.transfer(
+        id = id,
+        progress = { progress.floatValue },
+        title = face.title,
+        upload = face.upload,
+        icon = face.icon,
+        detail = face.detail,
+        paused = face.paused,
+        attention = face.attention,
+        onPause = if (face.canPause) ({ currentControls.pause(face.leadId) }) else null,
+        onResume = if (face.canResume) ({ currentControls.resume(face.leadId) }) else null,
+        onCancel = if (face.canCancel) ({ currentControls.cancel(face.leadId) }) else null,
+        onOpen = currentOpen?.let { open -> { open() } },
+        labels = activityLabels,
       )
+      // Senza sorgente, niente cifre nella barra, nella scheda, nell'annuncio e nello specchio esterno.
+      activities.publish(if (face.showProgress) transfer else transfer.copy(progress = null))
     } else {
       val ended = shown.id?.let { leadId -> overview.items.firstOrNull { it.id == leadId } }
       shown.id = null
@@ -1212,6 +1232,7 @@ fun FluidTransferActivity(
 @Immutable
 private data class FluidTransferFace(
   val leadId: String,
+  val showProgress: Boolean,
   val title: String,
   val upload: Boolean,
   val icon: ImageVector,

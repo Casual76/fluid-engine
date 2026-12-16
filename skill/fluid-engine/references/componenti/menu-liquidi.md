@@ -41,7 +41,7 @@ Il portale, l'host dei modali, l'avviso e i fogli stanno in [menu-modali.md](men
 | spegnere il punto di luce della goccia | `CompositionLocalProvider(LocalFluidMenuPointOfLight provides false) { … }` |
 | **non così**: `FluidGlassMenuButton` | deprecato: `FluidMorphMenuButton` + `FluidMorphMenuHost` |
 | **non così**: un pannello di contenuto fatto con `FluidGlassModalPortal(presentation = ContextMenu)` per «fare un menu» | non ha il viaggio, la goccia né la scelta col dito |
-| **non così**: molte voci | il menu non scorre: una riga è 48 dp e il pannello è alto quanto tutte le sue righe. Per una lista lunga, un foglio o `FluidPickerRow` |
+| molte voci | il menu scorre se serve. Per scegliere fra molti valori si può usare un foglio o `FluidPickerRow` |
 
 ## Gli ingressi
 
@@ -174,20 +174,25 @@ private fun demoActions(pick: (String) -> Unit): List<FluidContextAction> = list
   senza inset coincide al bit con l'intera finestra): il pannello non entra mai nella barra di stato né in quella di
   navigazione, nemmeno col testo al 200% su una riga alta. Un menu più alto dell'area sicura (testo molto grande, tante
   voci) non esce più dallo schermo: il pannello è alto al più l'area sicura meno i margini (`fluidMenuViewportHeight`) e
-  le voci scorrono dentro di lui, ritagliate sul suo bordo. Si scorre in due modi: il **dito che sceglie**, tenuto nei
+  le voci scorrono dentro di lui, ritagliate sul suo bordo. Si può trascinare la lista delle voci. Il **dito che sceglie**,
+  passato al menu dal tasto o dalla riga di partenza e tenuto nei
   56 dp vicino al bordo alto o basso (ridotti al 35% dell'altezza sui pannelli bassi in orizzontale, fino a 112 dp), fa
   scorrere il menu (più veloce più è vicino, fino a ~900 dp al secondo; la goccia e il tick seguono la voce che passa
-  sotto il dito fermo, e al rilascio si sceglie quella), e **TalkBack** (il pannello ha l'azione di scorrimento e la sua
-  misura). Un menu capovolto (aperto verso l'alto, la prima voce accanto al dito) parte dalla fine. Il dito sceglie solo
-  le voci che si vedono. Un menu che ci sta resta com'era, al bit: stesso pannello, stesse celle, nessun ritaglio. Non
-  c'è (ancora) lo scorrimento a trascinamento libero, perché sul pannello il trascinamento è la scelta con la goccia.
+  sotto il dito fermo, e al rilascio si sceglie quella). **TalkBack** trova sul pannello l'azione di scorrimento e la sua
+  misura. Un menu capovolto (aperto verso l'alto, la prima voce accanto al dito) parte dalla fine. Il dito sceglie solo
+  le voci che si vedono.
+
+  **R39 · E-162.** Quando entrano tutte le voci ma manca spazio per i due margini interni di 6 dp, il pannello
+  riduce quei margini e centra le voci. Conserva l'altezza dei comandi, le separazioni e l'area sicura. Se occorre
+  scorrere, una sfumatura sul vetro, alta al massimo 18 dp, indica dove continuano le voci. Arrivati in fondo,
+  la sfumatura in basso sparisce e l'ultima voce ha tutto il suo spazio. L'app decide ancora le voci e il loro ordine.
 
   **Provarlo in Robolectric**: il testo che va a capo ha bisogno della grafica vera, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`
   sulla classe di prova; senza, il testo non ha misure vere e una frase lunga «sta» su una riga. Il testo grande si dà
   con `CompositionLocalProvider(LocalDensity provides Density(densità, fontScale = 2f))` attorno al tema. Per dire se
   una voce è intera non usare `TextLayoutResult.hasVisualOverflow` (vale `true` anche per una riga coi puntini che ci
   sta): contano `multiParagraph.didExceedMaxLines`, `didOverflowHeight` e `isLineEllipsized(ultima)`. Esempi:
-  `F8p71MenuWrapUiTest` e `F8p71bMenuScrollUiTest` della galleria.
+  `F8p71MenuWrapUiTest`, `F8p71bMenuScrollUiTest` e `R39E162MoreMenuTest` della galleria.
 
 **La firma e la compatibilità.** Tutti i campi con un valore di serie stanno **prima** di `onClick`, perché la lambda in coda resti
 l'azione. La chiamata della 3.x a sette argomenti per posizione (`FluidContextAction("X", null, false, true, false, false, {})`)

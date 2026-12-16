@@ -295,7 +295,8 @@ class FluidActivityAction(
  * stato di Compose (si ridisegna da solo quando cambia); un valore che non lo è viene riletto dieci volte al secondo.
  *
  * @param kind il genere: l'icona, l'importanza, l'anello o l'icona.
- * @param progress l'avanzamento, da 0 a 1, o null per un lavoro senza misura (l'anello gira).
+ * @param progress l'avanzamento, da 0 a 1, o null per un lavoro senza misura. Un trasferimento in [attention]
+ *   senza misura mostra solo l'icona, ferma.
  * @param title la frase breve della pillola («Sincronizzazione»), e il titolo della card.
  * @param actions i comandi della card estesa.
  * @param detail la riga sotto il titolo nella card («3 di 10 messaggi»).
@@ -1173,7 +1174,11 @@ internal fun fluidToolbarWithActivity(
   val now = host.now()
   val readout = remember(display.activity, revision) { fluidActivityReadout(display.activity, now) }
   val widthDp = fluidActivityPillWidthDp(display, styles, now)
-  return fluidToolbarWithActivityOf(declaration, display, labels, widthDp, readout, minimalOnly) { host.toggle(source) }
+  // E-174 · Durante il prestito la barra ritaglia il posto della pillola, ma la sua ombra va oltre quel posto.
+  // Teniamo lo stesso tasto come origine del ritorno e lasciamo il vetro alla scheda fino alla restituzione.
+  return fluidToolbarWithActivityOf(declaration, display, labels, widthDp, readout, minimalOnly, source.isHidden) {
+    host.toggle(source)
+  }
 }
 
 /** Se la barra [declaration] accoglie la pillola: non ce l'ha già e la pagina non l'ha nascosta. Pura. */
@@ -1191,6 +1196,18 @@ internal fun fluidToolbarWithActivityOf(
   compactDp: Float,
   readout: FluidActivityReadout,
   minimalOnly: Boolean,
+  onTap: () -> Unit,
+): FluidToolbarDeclaration =
+  fluidToolbarWithActivityOf(declaration, display, labels, compactDp, readout, minimalOnly, sourceHidden = false, onTap)
+
+private fun fluidToolbarWithActivityOf(
+  declaration: FluidToolbarDeclaration,
+  display: FluidActivityDisplay,
+  labels: FluidActivityLabels,
+  compactDp: Float,
+  readout: FluidActivityReadout,
+  minimalOnly: Boolean,
+  sourceHidden: Boolean,
   onTap: () -> Unit,
 ): FluidToolbarDeclaration {
   // F6B.11: un titolo che è un selettore è un comando, e non cede il posto: la pillola gli sta accanto, minima, fra i tasti.
@@ -1210,6 +1227,7 @@ internal fun fluidToolbarWithActivityOf(
     placement = if (inTitle) FluidToolbarPlacement.Principal else FluidToolbarPlacement.Automatic,
     priority = FluidToolbarPriority.High,
     label = fluidActivityPhrase(display),
+    sharedBackground = !sourceHidden,
     onClick = onTap,
     type = type,
   )
@@ -1983,7 +2001,9 @@ private fun FluidActivityGlyph(
     outcome != null -> Box(Modifier.requiredSize(size).then(layer), contentAlignment = Alignment.Center) {
       FluidIcon(if (outcome.failed) FluidIcons.Error else FluidIcons.Check, null, tint = if (outcome.failed) error else ink, size = size)
     }
-    activity.kind.ring -> FluidActivityRing(activity, size, ink, meter, reduced, layer)
+    // E-170 · Un esito da controllare ha finito di lavorare. Niente anello indeterminato, nemmeno a barra ritirata.
+    activity.kind.ring && !(activity.kind == FluidActivityKind.Transfer && activity.attention && !meter.determinate) ->
+      FluidActivityRing(activity, size, ink, meter, reduced, layer)
     else -> Box(Modifier.requiredSize(size).then(layer), contentAlignment = Alignment.Center) {
       val icon = if (activity.paused) FluidIcons.Pause else activity.icon ?: activity.kind.icon
       FluidIcon(icon, null, tint = if (activity.kind.alert && !activity.paused) error else ink, size = size * 0.92f)

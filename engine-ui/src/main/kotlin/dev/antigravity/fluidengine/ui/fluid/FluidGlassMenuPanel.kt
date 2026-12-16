@@ -37,12 +37,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
@@ -351,7 +354,8 @@ internal fun FluidGlassMenuPanel(
   val scrolledPanel = remember { mutableStateOf<Rect?>(null) }
   val republish: () -> Unit = {
     scrolledPanel.value?.let { panel ->
-      selection.geometry = cells.pickableGeometry(panel, scroll.offsetPx.toFloat(), explainsDisabled)
+      val offset = cells.trimmedPaddingPx(panel.height.roundToInt()) ?: scroll.offsetPx
+      selection.geometry = cells.pickableGeometry(panel, offset.toFloat(), explainsDisabled)
       // Le celle sono passate sotto un dito fermo: la voce accesa e' quella che ci sta sotto adesso.
       selection.refresh()
     }
@@ -428,9 +432,9 @@ internal fun FluidGlassMenuPanel(
         val topLeft = c.localToRoot(Offset.Zero)
         val panel = Rect(topLeft, Size(c.size.width.toFloat(), c.size.height.toFloat()))
         // F8.71b: quanto puo' scorrere, dalle celle e dal pannello di adesso (zero per un menu che ci sta).
-        scroll.measure(cells.height, panel.height, scrollFromEnd)
+        val trim = cells.measureScroll(scroll, panel.height.roundToInt(), scrollFromEnd)
         if (scrolledPanel.value != panel) scrolledPanel.value = panel
-        val offset = scroll.offsetPx.toFloat()
+        val offset = (trim ?: scroll.offsetPx).toFloat()
         val current = selection.geometry
         val wanted = if (fluidMenuScrolls(cells.height, panel.height)) offset else 0f
         if (current == null || current.panel != panel || current.enabled != enabled || current.cells.size != cells.size ||
@@ -596,11 +600,12 @@ internal fun FluidGlassMenuPanel(
           .matchParentSize()
           // F8.71b: un pannello che scorre ritaglia le sue celle sul bordo, dentro lo strato delle voci (la lente le riceve
           // gia' ritagliate). Un menu che ci sta non ritaglia niente, come prima.
-          .graphicsLayer { clip = scroll.max > 0f },
+          .graphicsLayer { clip = scroll.max > 0f }
+          .then(if (scrolling) Modifier.menuScrollHint(scroll, separator) else Modifier),
       ) {
         Box(
           Modifier
-            .fluidMenuScrolledCells(cells.height, scroll, scrollFromEnd)
+            .fluidMenuScrolledCells(cells, scroll, scrollFromEnd)
             .drawBehind {
               drawMenuSeparators(cells, { drop.weight(it) }, separator, band, insetPx, tileInsetPx, hairlinePx)
             },
@@ -711,23 +716,50 @@ private fun ContentDrawScope.drawInMenuSilhouette(lens: FluidMenuLens, travelCli
 }
 
 /**
- * F8.71b (M-98): le celle alte [contentHeight] dentro un pannello che puo' essere piu' basso: misurate alla loro altezza e
- * posate su di [scroll] (letto in piazzamento: scorrere non ricompone). Un menu che ci sta e' misurato e posato come prima.
+ * E-162 · Se per far entrare tutte le voci basta ridurre i due margini interni, le centriamo senza accorciare
+ * nessun bersaglio. Contano i pixel posati da FluidMenuCells, comprese le bande tra sezioni. Null se serve scorrere.
  */
-private fun Modifier.fluidMenuScrolledCells(contentHeight: Float, scroll: FluidMenuScroll, fromEnd: Boolean): Modifier =
+private fun FluidMenuStructure.trimmedPaddingPx(viewport: Int): Int? {
+  if (size == 0 || !fluidMenuScrolls(height, viewport.toFloat())) return 0
+  val top = tops.first().roundToInt()
+  val bottom = tops.last().roundToInt() + heights.last().roundToInt()
+  val free = viewport - (bottom - top)
+  return if (free >= 0) top - free / 2 else null
+}
+
+/** Lo stesso spostamento fisso per disegno e dito. Quando serve scorrere restano i margini interi a entrambi i capi. */
+private fun FluidMenuStructure.measureScroll(scroll: FluidMenuScroll, viewport: Int, fromEnd: Boolean): Int? {
+  val trim = trimmedPaddingPx(viewport)
+  scroll.measure(if (trim == null) height else viewport.toFloat(), viewport.toFloat(), fromEnd)
+  return trim
+}
+
+private fun Modifier.fluidMenuScrolledCells(cells: FluidMenuStructure, scroll: FluidMenuScroll, fromEnd: Boolean): Modifier =
   this.layout { measurable, constraints ->
     // Qui, prima di posare: un menu capovolto che scorre e' gia' in fondo al primo fotogramma, senza un salto dopo.
-    scroll.measure(contentHeight, constraints.maxHeight.toFloat(), fromEnd)
-    val height = if (fluidMenuScrolls(contentHeight, constraints.maxHeight.toFloat())) {
-      ceil(contentHeight).toInt()
-    } else {
-      constraints.maxHeight
-    }
+    val trim = cells.measureScroll(scroll, constraints.maxHeight, fromEnd)
+    val height = maxOf(constraints.maxHeight, ceil(cells.height).toInt())
     val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
     layout(constraints.maxWidth, constraints.maxHeight) {
-      placeable.place(0, -scroll.offsetPx)
+      placeable.place(0, -(trim ?: scroll.offsetPx))
     }
   }
+
+/** La tinta del separatore sfuma sul bordo dal quale possono ancora arrivare voci. Nessun livello o timer nuovo. */
+private fun Modifier.menuScrollHint(scroll: FluidMenuScroll, ink: Color): Modifier = drawWithCache {
+  val depth = minOf(18.dp.toPx(), size.height / 4f)
+  val clear = ink.copy(alpha = 0f)
+  val top = Brush.verticalGradient(listOf(ink, clear), endY = depth)
+  val bottom = Brush.verticalGradient(listOf(clear, ink), startY = size.height - depth, endY = size.height)
+  val radius = CornerRadius(FluidRadius.Group.toPx())
+  onDrawWithContent {
+    drawContent()
+    if (scroll.offsetPx > 0) clipRect(bottom = depth) { drawRoundRect(top, cornerRadius = radius) }
+    if (scroll.offsetPx < scroll.max.roundToInt()) {
+      clipRect(top = size.height - depth) { drawRoundRect(bottom, cornerRadius = radius) }
+    }
+  }
+}
 
 /** Le celle di un livello: le righe alle loro quote, le tessere nella loro parte di fila. */
 @Composable

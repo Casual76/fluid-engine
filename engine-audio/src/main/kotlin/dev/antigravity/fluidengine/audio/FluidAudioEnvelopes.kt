@@ -585,7 +585,12 @@ object FluidAudioTrim {
         val time = extractor.sampleTime
         if (time > endUs) break
         if (time >= startUs) {
-          info.set(0, size, time - startUs, extractor.sampleFlags)
+          // I bit di MediaExtractor e MediaCodec non coincidono: un frammento non è un fine flusso.
+          val sample = extractor.sampleFlags
+          var flags = 0
+          if (sample and MediaExtractor.SAMPLE_FLAG_SYNC != 0) flags = flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+          if (sample and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME != 0) flags = flags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+          info.set(0, size, time - startUs, flags)
           muxer.writeSampleData(out, buffer, info)
           wrote = true
         }

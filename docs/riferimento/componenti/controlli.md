@@ -972,7 +972,7 @@ un dito che parte su di lui può far scorrere la pagina (a differenza di un puls
 
 **Non usarlo quando.** Una scelta esclusiva di 2-4 voci corte (`FluidSegmentedControl`); un'azione isolata
 (`FluidGlassButton`). Un'azione che sta in una fila di filtri o di pillole va bene come chip, ma con `selectable = false`.
-`FluidQuickAction` è deprecato e delega a `FluidChip(selected = false)`.
+`FluidQuickAction` è deprecato e delega a `FluidChip(selected = false, selectable = false)`.
 
 **Versione.** Tasto di vetro: 3.0 (fase 9); cede il dito: 3.0; cresce col contenitore: 2.11.0; chip d'azione
 (`selectable`): 4.0 (R39).

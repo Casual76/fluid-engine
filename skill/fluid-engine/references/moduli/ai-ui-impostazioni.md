@@ -199,11 +199,9 @@ FluidAiKeySetup(provider = ProviderId.GROQ, state = keyState, saveAndVerify = ac
   Prova: `R39P86OnboardingTest`.
 - **Le schede in un onboarding** (R39 · P-86). Quattro schede (con Mistral) in una colonna che scorre, su un telefono medio (411 × 914 dp),
   si raggiungono fino in fondo e l'ultimo tasto della scheda sta sopra la barra dei gesti, se la colonna rispetta le barre di sistema
-  (`systemBarsPadding()`, o `FluidScreen`, che lo fa da se'). **Il tasto «Continua» in fondo alla pagina non e' del motore**: lo posa
-  l'app, e deve stare sopra la barra di navigazione con `navigationBarsPadding()` (o con `WindowInsets.navigationBars` nel padding del
-  suo contenitore), non a un'altezza fissa dal bordo. `FluidWelcomeContent` (il benvenuto del motore) tiene il tasto a 24 dp dal fondo e
-  non legge gli inset: dentro un foglio va bene, perche' il foglio e' gia' scostato dalla barra; a tutto schermo lo scostamento e' di chi
-  lo contiene.
+  (`systemBarsPadding()`, o `FluidScreen`, che lo fa da se'). Se l’app posa un suo tasto «Continua», usa
+  `navigationBarsPadding()` per tenerlo sopra la barra dei gesti. `FluidWelcomeContent` lo fa già e mantiene i 24 dp
+  di margine. Lo spazio già riservato dal contenitore viene contato una sola volta.
 - Ogni carattere digitato passa da `FluidKeyShape.clean`: toglie spazi e a capo (in testa, in coda e **dentro**: una copia dal terminale a capo li porta), virgolette,
   `Authorization:` e `Bearer `. La chiave non ha mai spazi.
 - **Avviso prima del giro di rete**: la chiave di un altro servizio incollata nel campo sbagliato e' l'errore piu' comune, e «il servizio l'ha rifiutata» non dice perche'.

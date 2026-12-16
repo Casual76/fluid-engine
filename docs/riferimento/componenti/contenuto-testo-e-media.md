@@ -761,8 +761,9 @@ Serve un `FluidGlassModalHost` in scope: senza non si apre e **non va in crash**
 - **`fluidZoomable` e TalkBack.** Il nodo dice lo stato e ha le azioni, e da R39 anche un nome (`contentDescription`, di
   serie nessuno, come prima). TalkBack non si ferma su un nodo grande quanto la finestra che ha dei figli: su un'immagine a
   tutto schermo con dentro altri nodi, preferisci `FluidImageViewer` o lascia l'immagine come foglia che parla.
-- **Il visore dei file** (foto di `FluidViewerContent.Image`): dalla R39 il nome («Foto»), lo stato e le azioni stanno sullo
-  **strato della foto** (`fluidZoomLayer`, grande quanto la foto), non più sulla pagina intera; i video restano come prima.
+- **Il visore dei file** (foto di `FluidViewerContent.Image`): il nome, lo stato e le azioni dello zoom hanno un nodo dedicato,
+  come in `FluidImageViewer`. TalkBack lo raggiunge anche quando la foto ingrandita ha una descrizione propria.
+  I video restano come prima.
 - **Dove sta**: il visore è nello slot dei tasti fermi (`footer`) del portale a pagina intera, **non nel corpo**: il corpo di una pagina intera scorre e un contenuto che deve riempire lo spazio non ha un'altezza da scorrere.
 
 **Trappole.**

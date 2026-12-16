@@ -1,6 +1,8 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.content.res.Configuration
 import android.view.WindowManager
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -38,10 +42,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.R
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+/** Legge le parole del componente anche quando l’app sceglie una lingua diversa da quella di Android. */
+@Composable
+internal fun disabledReasonString(@StringRes id: Int): String {
+  val context = LocalContext.current
+  val configuration = LocalConfiguration.current
+  val language = fluidLanguage()
+  if (language == FluidLanguage.of(context)) return stringResource(id)
+  return remember(context, configuration, language, id) {
+    val localized = Configuration(configuration).apply { setLocale(language.locale) }
+    context.createConfigurationContext(localized).getString(id)
+  }
+}
 
 // R39 · E-144 (Archive, F8.6b): il **motivo** di un comando spento, detto a chi lo tocca. Un file a se', interno, perche'
 // lo usano piu' componenti: le voci del menu (`FluidMenuLayer`, qui nella R39-J) e i tasti della barra (R39-D, dopo).
@@ -172,7 +190,7 @@ internal fun FluidDisabledReasonBubble(state: FluidDisabledReasonState, visible:
   LaunchedEffect(shown.serial, reducedMotion) {
     if (reducedMotion) appear.snapTo(1f) else appear.animateTo(1f, FluidMotion.fadeIn(FluidDisabledReasonDefaults.FadeInMillis))
   }
-  val dismissLabel = stringResource(R.string.fluid_disabled_reason_dismiss)
+  val dismissLabel = disabledReasonString(R.string.fluid_disabled_reason_dismiss)
   Popup(
     popupPositionProvider = position,
     onDismissRequest = { state.dismiss(shown.serial) },

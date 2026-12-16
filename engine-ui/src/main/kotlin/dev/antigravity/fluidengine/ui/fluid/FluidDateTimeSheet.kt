@@ -23,7 +23,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.toSize
 import dev.antigravity.fluidengine.ui.R
 import androidx.compose.ui.Modifier
@@ -94,6 +93,7 @@ fun FluidDateTimeSheet(
   val labels = LocalFluidLabels.current.dateTime
   // F8.53 (M-63): la griglia del mese prende le parole dalla stessa lista di quelle del foglio, non dalla Locale.
   val calendarWords = LocalFluidLabels.current.calendar
+  val language = fluidLanguage()
   val density = LocalDensity.current
   val policy = LocalFluidMotionPolicy.current
   val seed = remember(visible, zone, initialInstant, minimumInstant, maximumInstant, clock) {
@@ -115,7 +115,11 @@ fun FluidDateTimeSheet(
     presentation = FluidGlassModalPresentation.Sheet, paneTitle = title,
   ) { kept ->
     // Portal content runs at the host: preserve feature-local accessibility and motion settings.
-    CompositionLocalProvider(LocalDensity provides density, LocalFluidMotionPolicy provides policy) {
+    CompositionLocalProvider(
+      LocalDensity provides density,
+      LocalFluidMotionPolicy provides policy,
+      LocalFluidLanguage provides language,
+    ) {
       DateTimeBody(kept.options, kept.initial, kept.min, kept.max, kept.zone, kept.clock,
         kept.locale, kept.use24Hour, kept.title, kept.message, kept.words, kept.calendarWords, state, onDismissRequest, onConfirm)
     }
@@ -168,7 +172,7 @@ private fun DateTimeBody(
   FluidSheetScaffold(
     title = title, message = message,
     actions = {
-      val reason = if (!seen && valid && !delivered) stringResource(R.string.fluid_date_time_check_before_confirm) else null
+      val reason = if (!seen && valid && !delivered) disabledReasonString(R.string.fluid_date_time_check_before_confirm) else null
       Box {
         FluidButton(words.confirm, {
           if (!delivered && seen && FluidDateTimeMath.valid(instant, clock.instant(), min, max)) {

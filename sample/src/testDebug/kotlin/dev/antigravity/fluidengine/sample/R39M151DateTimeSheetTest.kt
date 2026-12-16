@@ -39,6 +39,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.unit.Density
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidDateTimeSheet
 import dev.antigravity.fluidengine.ui.fluid.FluidDateTimeSelection
@@ -110,6 +112,7 @@ class R39M151DateTimeSheetTest {
         CompositionLocalProvider(
           LocalFluidGlassModalHostState provides host,
           LocalDensity provides Density(density.density, 1f),
+          LocalFluidLanguage provides if (english) FluidLanguage.English else FluidLanguage.Italian,
           LocalFluidLabels provides if (english) FluidLabels.english() else FluidLabels(),
           LocalFluidMotionPolicy provides FluidMotionPolicy(0f),
         ) {
@@ -148,6 +151,26 @@ class R39M151DateTimeSheetTest {
     compose.waitForIdle()
     assertTrue("il giorno scelto sta tutto in vista", fullyInView(compose.onNode(selectedDay)))
     assertTrue("la testata del calendario sta tutta in vista", fullyInView(compose.onNodeWithContentDescription("Mese successivo")))
+  }
+
+  @Test
+  @Config(qualifiers = "it-rIT-w400dp-h480dp-xhdpi", sdk = [35])
+  fun laLinguaIngleseDellAppPrevaleSulTelefonoItaliano() {
+    checkLanguage(true, "Scroll to check the date and time.", "Dismiss")
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w400dp-h480dp-xhdpi", sdk = [35])
+  fun laLinguaItalianaDellAppPrevaleSulTelefonoInglese() {
+    checkLanguage(false, "Scorri per controllare la data e l’ora.", "Chiudi")
+  }
+
+  private fun checkLanguage(english: Boolean, reason: String, dismiss: String) {
+    show(custom = true, english = english)
+    confirm(english).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reason))
+    confirm(english).performTouchInput { click() }
+    val bubble = compose.onNodeWithText(reason).assertIsDisplayed().fetchSemanticsNode()
+    assertEquals(dismiss, bubble.config[SemanticsActions.OnClick].label)
   }
 
   // -------- 2. «Conferma» su un'ora vista --------

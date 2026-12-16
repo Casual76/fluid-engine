@@ -117,7 +117,7 @@ class AndroidKeystoreDeviceKey(
       .setDigests(KeyProperties.DIGEST_SHA256)
     if (KeyClassPolicy.classOf(CustodyKeyKind.DEVICE_KEY, choice) == KeyClass.MOTHER && Build.VERSION.SDK_INT >= 35) builder.setUnlockedDeviceRequired(true)
     attestationChallenge?.let(builder::setAttestationChallenge)
-    if (useStrongBox) {
+    if (useStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       try {
         builder.setIsStrongBoxBacked(true)
         return KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").run {

@@ -130,6 +130,7 @@ class FluidPlaybackController internal constructor(
   }
 
   /** Comincia ad ascoltare il lettore. [close] smette e scollega. */
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
   fun attach() {
     if (attached) return
     attached = true

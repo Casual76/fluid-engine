@@ -29,6 +29,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommands
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -507,7 +508,7 @@ open class FluidPlaybackService : MediaSessionService() {
       when (customCommand.customAction) {
         FluidPlayback.CommandSleepTimer -> setSleepTimer(args.getInt(FluidPlayback.ArgMinutes, 0), args.getBoolean(FluidPlayback.ArgEndOfItem, false))
         FluidPlayback.CommandSkipSilence -> setSkipSilence(args.getBoolean(FluidPlayback.ArgEnabled, false))
-        else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+        else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
       }
       return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
@@ -696,6 +697,7 @@ internal class FluidPlaybackStore(context: Context) {
     return true
   }
 
+  @OptIn(UnstableApi::class)
   fun load(): MediaSession.MediaItemsWithStartPosition? {
     flush()
     val raw = queuePrefs.getString(KeyQueue, null)

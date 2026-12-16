@@ -20,7 +20,7 @@ internal class GlassWindow(
   private val window: Window,
   val policy: GlassQualityPolicy,
 ) : DisplayManager.DisplayListener {
-  val render = GlassRenderState(policy.decision.optics)
+  val render = GlassRenderState(policy)
   var owners = 0
   var visibleDenied = false
   var scrollSources = 0

@@ -30,6 +30,7 @@ package dev.antigravity.fluidengine.ui.glass.backdrop
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryBudget
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryCategory
 import dev.antigravity.fluidengine.foundation.memory.fluidSurfaceBytes
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassQuality
 import dev.antigravity.fluidengine.ui.fluid.GlassRenderQuality
 import dev.antigravity.fluidengine.ui.fluid.LocalCoveredGlassView
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassFrontLayer
@@ -56,6 +57,9 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.runtime.mutableFloatStateOf
@@ -390,6 +394,9 @@ fun Modifier.drawBackdrop(
             )
         )
 }
+
+/** CV-05 · Distingue il materiale Classic dagli effetti liberi delle app e dai filtri per i glifi. */
+internal class ClassicGlassEffects(block: BackdropEffectScope.() -> Unit) : (BackdropEffectScope) -> Unit by block
 
 /** Primo pixel utile della striscia inferiore esportata, letto dopo l'aggiornamento degli uniform. */
 internal open class ScrollEdgeBackdropEffects(
@@ -922,7 +929,8 @@ private class DrawBackdropNode(
             override val fallbackBody = GlassBodyFallback()
             override val optics get() = renderState.optics
             override val inMotion get() = glassMoving()
-            override val glassmorphism get() = floor
+            override val glassmorphism get() = floor || detail == 0f
+            override val opticalDetail get() = if (floor) 0f else detail
 
             override val shape: Shape get() = shapeProvider.innerShape
 
@@ -1258,6 +1266,49 @@ private class DrawBackdropNode(
         currentValueOf(LocalFluidGlassQuality)?.let { it.scrolling || it.level < 1f } == true ||
         currentValueOf(LocalFluidPageTransition)?.isMoving == true || frozen() ||
         (onDrawBackdrop as? GlassTravelCapture)?.travelling == true
+
+    // CV-05 · Il gradino della GPU sceglie la ricetta di F7.26f, mai il credito eccezionale di floor.
+    // Alla prima cattura il profilo è già quello giusto. Se cambia, si tiene la posa del gesto, poi
+    // si muovono solo gli effetti con la rampa dello scroll. La risoluzione cambia una volta sola.
+    private var simple = false
+    private var detail = 1f
+    private var detailJob: Job? = null
+
+    private fun updateProfile() {
+        val wanted = renderState.simpleGlass &&
+            (onDrawLight is GlassLightDraw || onDrawLight === NativeGlassFinish || effects is ClassicGlassEffects)
+        if (wanted == simple) return
+        if (sampled && (!sampledBackdrop.isReadyToSample() || renderState.scrolling || renderState.windowMotion ||
+                currentValueOf(LocalFluidGlassQuality)?.scrolling == true ||
+                currentValueOf(LocalFluidPageTransition)?.isMoving == true)) return
+        simple = wanted
+        detailJob?.cancel()
+        effectsUpdates.invalidate()
+        exportDirty = true
+        if (!sampled || floor || currentValueOf(LocalFluidMotionPolicy).reducedMotion) {
+            detail = if (simple) 0f else 1f
+            return
+        }
+        detailJob = coroutineScope.launch {
+            var progress = if (simple) 1f - detail else detail
+            while (progress < 1f) {
+                withFrameNanos { }
+                progress = FluidGlassQuality.recoveryStep(progress)
+                detail = if (simple) 1f - progress else progress
+                effectsUpdates.invalidate()
+                exportDirty = true
+                requestRedraw("profile")
+            }
+        }
+    }
+
+    private fun resetProfile() {
+        detailJob?.cancel()
+        detailJob = null
+        if (detail != 1f) effectsUpdates.invalidate()
+        simple = false
+        detail = 1f
+    }
 
     private var resident: FluidMemoryBudget.Resident? = null
     private var residentSize = IntSize.Zero
@@ -1659,6 +1710,13 @@ private class DrawBackdropNode(
 
     private fun captureScale(width: Float, height: Float, commit: Boolean): Float {
         if (sharpBottomEdge) return fitToTexture(backdropScale, width, height)
+        if (simple && layerBlock == null) {
+            // Le matrici di layerBlock si invertono a densità nativa. Nel viaggio la sorgente
+            // viene già dimezzata separatamente: metà uscita dà un quarto di campione.
+            if (commit) nativeRoleCeiling = 1f
+            val ceiling = if (onDrawBackdrop is GlassTravelCapture) 0.5f else 0.25f
+            return minOf(ceiling, fitToTexture(backdropScale, width, height))
+        }
         val local = roleScale(width, height, commit)
         // Il palco fisico include il filo nel corpo. Il campione separato riceve il tetto.
         if (onDrawBackdrop is GlassTravelCapture || onDrawLight === NativeGlassFinish) {
@@ -1994,10 +2052,10 @@ private class DrawBackdropNode(
         val layer = graphicsLayer ?: return false
         // F7.26f: al gradino più basso la cattura ridotta sta dentro la sagoma vera ritagliata a piena risoluzione, con
         // un filo chiaro da un pixel sopra ([GlassFloorEdge]). Una sagoma che scolpisce lo shader (in moto) resta com'è.
-        val edge = if (floor) floorEdge() else null
+        val edge = if (floor || (detail < 1f && onDrawLight != null)) floorEdge() else null
         if (edge != null) {
             clipPath(edge) { drawCapturedLayer(layer) }
-            drawPath(edge, GlassFloorEdge.RimColor, style = GlassFloorEdge.Rim)
+            drawPath(edge, GlassFloorEdge.RimColor, alpha = 1f - effectScope.opticalDetail, style = GlassFloorEdge.Rim)
         } else {
             drawCapturedLayer(layer)
         }
@@ -2137,6 +2195,7 @@ private class DrawBackdropNode(
         adoptFallbacks()
         if (containerDirty) resolveContainer()
         if (sharpBottomEdge && floor) leaveFloor()
+        updateProfile()
         val target = captureScale(size.width, size.height, commit = true)
         if (target != budgetTarget || size != budgetExtent) {
             if (size != budgetExtent) forgetRejectedUpgrade()
@@ -2271,8 +2330,10 @@ private class DrawBackdropNode(
         // Fluid Engine addition (F1A.6): la luce, sopra il materiale e sotto il contenuto. Non entra
         // nell'export qui sotto: vedi `drawBackdrop(onDrawLight)`.
         // F7.26f: il gradino più basso non ha luce.
-        val light = if (floor) null else onDrawLight
-        if (floor) bindMotionLight(null)
+        val light = if (effectScope.glassmorphism) {
+            bindMotionLight(null)
+            null
+        } else onDrawLight
         if (light is GlassLightDraw) {
             val environment = currentValueOf(LocalGlassLightEnvironment)?.takeIf {
                 (renderState.optics == GlassOptics.Full || !glassMoving()) &&
@@ -2530,6 +2591,7 @@ private class DrawBackdropNode(
      * glass stopped updating", and sometimes like "this tile has no glass at all".
      */
     override fun onReset() {
+        resetProfile()
         outlineOnly = false
         touch = null
         forgetRejectedUpgrade()
@@ -2556,6 +2618,7 @@ private class DrawBackdropNode(
     }
 
     override fun onDetach() {
+        resetProfile()
         outlineOnly = false
         touch = null
         GlassStateDump.unregister(this)

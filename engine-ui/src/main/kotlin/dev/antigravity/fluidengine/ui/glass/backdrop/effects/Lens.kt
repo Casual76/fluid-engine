@@ -49,7 +49,8 @@ fun BackdropEffectScope.lens(
 ) {
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
     // Fluid Engine addition (F7.26f): il gradino più basso è il glassmorphism, sfocatura e vividezza senza lente.
-    if ((this as? GlassRenderQuality)?.glassmorphism == true) return
+    val detail = (this as? GlassRenderQuality)?.opticalDetail ?: 1f
+    if (detail == 0f) return
     // Fluid Engine change: the API-level guard became the verdict of this lens's own source. On a device
     // whose compiler refuses it, the lens takes the branch it already has below API 33 — no refraction,
     // padding untouched, blur and vibrancy kept — instead of throwing from inside the draw on every glass
@@ -78,7 +79,7 @@ fun BackdropEffectScope.lens(
                 setFloatUniform("offset", -padding, -padding)
                 setFloatUniform("cornerRadii", cornerRadii)
                 setFloatUniform("refractionHeight", refractionHeight)
-                setFloatUniform("refractionAmount", -refractionAmount)
+                setFloatUniform("refractionAmount", -refractionAmount * detail)
                 setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
                 if (disperse) {
                     setFloatUniform("chromaticAberration", 1f)

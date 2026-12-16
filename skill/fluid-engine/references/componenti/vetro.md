@@ -2050,7 +2050,7 @@ contesto EGL. Una tabella di prefissi e cifre (`GlassGpuTable`, interna) dà qua
 |---|---|---|---|
 | Alta | Snapdragon da SM8550 in poi (Tab S9, S25), Exynos 2400 e 2500, Dimensity 9300 e dopo | come prima: Ridotto (Pieno solo con la classe multimediale e i verdetti degli shader già dati) | spente (accese se il vetro scende a Protetto) |
 | Media | Snapdragon 8 Gen 1, 8+ Gen 1, 888, le «s»; Exynos 2200, 2100, 990; Dimensity 9000 e 9200; Tensor | Ridotto | accese |
-| Bassa | Snapdragon 7, 6, 4 (il 778G dell'A52s), Exynos 1xxx e 8xx, il resto dei MediaTek | **Protetto**, risale coi fotogrammi | accese |
+| Bassa | Snapdragon 7, 6, 4 (720G dell'A52, 778G dell'A52s), Exynos 1xxx e 8xx, il resto dei MediaTek | **Protetto**, risale coi fotogrammi | accese |
 | Sconosciuta | nessun nome, o un nome che la tabella non conosce | Ridotto | accese finché il vetro non arriva a Pieno coi fotogrammi misurati |
 
 La classe non tocca la riga della memoria (quella protegge dalla memoria che manca) ed è solo la prima ipotesi: un
@@ -2080,6 +2080,20 @@ Protetto in 56 s (`C8bAmbientPageTest`). Un moto vero sopra lo sfondo vota coi s
 build di prova la riga dei voti conta le epoche e i cambi di frequenza (`epoche=`, `frequenze=`). `glassBudgetStart` scrive il SoC letto, la classe e quanto è costata la lettura
 (`socReadNs`).
 
+**Vetro semplice a Protetto sulle GPU di fascia bassa** (R39, CV-05). La scelta è automatica. Sul Galaxy A52
+(SM7125, scheda `atoll`), sull'A52s e sulle altre GPU `Low`, il livello Protetto usa la sfocatura, la tinta e il filo
+del vetro semplice. Si spengono lente, cupola, dispersione e riflesso vivo. La cattura lavora al massimo a un quarto
+per lato, con il raggio riportato alla scala del campione. Il ritaglio del pannello e il filo restano alla risoluzione
+dello schermo. Nel viaggio di Fluid-physics il campione è già dimezzato, quindi basta dimezzare l'uscita. Restano
+alla loro scala le trasformazioni da invertire a densità nativa e il bordo dello scorrimento, con le sue due passate
+sul testo. Menu e fogli conservano la smerigliatura di FY-82. Le catture restano nel normale bilancio della memoria.
+
+La lente torna con la rampa della posa se i fotogrammi autorizzano la salita a Ridotto. Una discesa in mezzo al gesto
+attende la posa per cambiare il materiale già in vista. Con «Riduci animazioni» il cambio alla posa è immediato.
+La stessa discesa a Protetto su GPU di fascia alta, media o sconosciuta conserva il vetro abituale. Per le app
+non serve cambiare le chiamate. Il profilo si può disattivare nell'engine con `SimpleGlassOnLowGpu` in
+`GlassQualityPolicy.kt`.
+
 **La vita d'ambiente ha una porta pubblica** (F9.15c): `rememberFluidGlassAmbient()` dà un `FluidGlassAmbient` a un
 componente che a pagina ferma vuole muoversi da solo, piano (un respiro, un luccichio). `allowed` è vero solo sul gradino
 `Pieno` di questa scala (che col risparmio energetico o col telefono caldo non c'è), ed è uno stato di Compose: segue la
@@ -2093,7 +2107,9 @@ dispositivo: `FluidGlassDiagnostics.simulateAmbient(context, allowed)`, solo nel
 **Il telefono debole simulato** (F7.26, solo debug e bench, niente proprietà di sistema): l'extra
 `fluid.glass.device` della prima Activity applica un profilo prima del suo contenuto, quindi prima della prima cattura.
 `adb shell am start -n <pacchetto>/<attività> --es fluid.glass.device a52s,load=160@20-50,thermal=severe@70-90`.
-Profili: `a52s` (6 GB, heap 256, 778G), `a52s8`, `s22`, `tabs9`, `s25`, `4gb`, `go`, `ignoto`, `vero` (nessun cambio,
+Per simulare l'A52 aggiungere `--es fluid.glass.device a52`. Il profilo usa il 720G e il taglio da 6 GB.
+I 5,5 GiB visti da Android e i 256 MiB di heap sono una stima presa dall'A52s da 6 GB. La GPU che disegna
+resta quella del dispositivo di prova. Gli altri profili sono `a52s` (6 GB, heap 256, 778G), `a52s8`, `s22`, `tabs9`, `s25`, `4gb`, `go`, `ignoto`, `vero` (nessun cambio,
 solo le righe); voci `ram=`, `heap=`, `lowram=`, `soc=`, `gpu=`, `mpc=`; a tempo, in secondi dall'avvio, `thermal=…@da-a`,
 `load=<iterazioni>@da-a` (uno shader invisibile sopra la finestra che la GPU paga davvero, così si scende per i
 ritardi misurati) e `late@da-a` (ritardi finti); `fonte=piatta` toglie la texture fuori schermo della sorgente a schermo

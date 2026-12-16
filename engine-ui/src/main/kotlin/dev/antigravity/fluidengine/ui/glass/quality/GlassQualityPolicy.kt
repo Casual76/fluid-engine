@@ -12,6 +12,9 @@ package dev.antigravity.fluidengine.ui.glass.quality
  */
 internal val LowGpuSignalCeiling: GlassOptics = GlassOptics.Protected
 
+/** CV-05 · Un solo interruttore per il vetro semplice. Non modifica i voti, il freno o la riga della memoria. */
+private const val SimpleGlassOnLowGpu = true
+
 /** Politica F7.10. Un solo proprietario serializza letture, frame ed eventi di finestra F7.11.
  * Il costruttore produce la prima [decision] anche prima che esista una finestra. I metodi
  * restituiscono il motivo solo quando cambia lo snapshot. Nessun timer, lavoro Android o lettura nel draw.
@@ -27,6 +30,7 @@ internal class GlassQualityPolicy(
   appCeiling: GlassOptics = GlassOptics.Full,
 ) {
   private var device = capacity
+  internal val lowGpuProfile get() = SimpleGlassOnLowGpu && device.gpu == GlassGpuClass.Low
   private var signals = conditions
   private var technicalLimit = shaderCeiling
   private var appLimit = appCeiling

@@ -938,6 +938,7 @@ internal class GlassTravelCapture(
   override val optics get() = (parent as? GlassRenderQuality)?.optics ?: ResourceOptics.Full
   override val inMotion get() = travelling || (parent as? GlassRenderQuality)?.inMotion == true
   override val glassmorphism get() = (parent as? GlassRenderQuality)?.glassmorphism == true
+  override val opticalDetail get() = (parent as? GlassRenderQuality)?.opticalDetail ?: 1f
 
   var sampleScale = ordinaryScale
     private set
@@ -1092,25 +1093,27 @@ internal fun BackdropEffectScope.glassBody(inputs: GlassDrawInputs, chain: Glass
     if (inputs.blurPx > 0f && inputs.mix < 1f) inputs.mix = 0f
     if (quality.optics == ResourceOptics.Protected) inputs.shadowAmbientAlpha = 0f
   }
-  if (quality?.glassmorphism == true) {
+  val detail = quality?.opticalDetail ?: 1f
+  if (detail < 1f) {
     // F7.26f: il gradino più basso, sfocatura e tinta col filo. Niente lente, niente luce.
-    inputs.refraction = 0f
-    inputs.dome = 0f
-    inputs.dispersion = 0f
-    inputs.magnify = 0f
-    if (inputs.blurPx > 0f) inputs.mix = 0f
-    inputs.shadowAmbientAlpha = 0f
-    inputs.reflexStrength = 0f
-    inputs.glow = 0f
-    inputs.glowFill = 0f
+    inputs.refraction *= detail
+    inputs.dome *= detail
+    inputs.dispersion *= detail
+    inputs.magnify *= detail
+    if (inputs.blurPx > 0f) inputs.mix *= detail
+    inputs.shadowAmbientAlpha *= detail
+    inputs.reflexStrength *= detail
+    inputs.glow *= detail
+    inputs.glowFill *= detail
     // La sagoma netta la dà il ritaglio a piena risoluzione del nodo: qui il corpo si allarga di [GlassFloorInflatePx]
     // pixel della cattura, perché alla scala ridotta il suo bordo sfumato non cada dentro il ritaglio.
+    val margin = GlassFloorInflatePx * (1f - detail)
     val body = inputs.body
     for (i in 0 until body.count) {
       val at = i * GlassFieldGeometry.FloatsPerPiece
-      body.rects[at + 2] += GlassFloorInflatePx
-      body.rects[at + 3] += GlassFloorInflatePx
-      for (corner in 0 until 4) body.radii[at + corner] += GlassFloorInflatePx
+      body.rects[at + 2] += margin
+      body.rects[at + 3] += margin
+      for (corner in 0 until 4) body.radii[at + corner] += margin
     }
   }
   glassBodyProbe?.invoke(this, inputs)
@@ -1718,6 +1721,7 @@ internal class GlassLiquidSurface(
    * primo giro, quando lo scope non ha ancora una taglia e il corpo non si costruisce.
    */
   val effects: BackdropEffectScope.() -> Unit = {
+    lightDetail = (this as? GlassRenderQuality)?.opticalDetail ?: 1f
     noteNesting(this)
     if (fillBody(size, this, layoutDirection)) glassBody(inputs, chain)
   }
@@ -1757,11 +1761,13 @@ internal class GlassLiquidSurface(
     return true
   }
 
+  private var lightDetail = 1f
   private var stillLight: GlassStillLight? = null
 
   /** `onDrawLight` di `drawBackdrop`. */
   val onDrawLight = GlassLightDraw light@{ angle ->
     if (!fillLight(size, this, layoutDirection)) return@light
+    if (lightDetail < 1f) inputs.lightMaterialize *= lightDetail
     if (!inputs.drawsGlowing && !inputs.drawsRim) return@light
     val shader = lightShader ?: return@light
     val brush = lightBrush ?: return@light

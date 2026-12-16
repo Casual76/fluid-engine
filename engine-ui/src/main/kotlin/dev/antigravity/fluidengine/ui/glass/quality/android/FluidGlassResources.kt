@@ -34,7 +34,17 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Letto dal renderer. Una variazione invalida anche un vetro fermo. */
 internal class GlassRenderState(optics: GlassOptics) {
+  constructor(policy: GlassQualityPolicy) : this(policy.decision.optics) { update(policy) }
+
   var optics by mutableStateOf(optics)
+  private var lowGpuProfile by mutableStateOf(false)
+  val simpleGlass get() = lowGpuProfile && optics == GlassOptics.Protected
+
+  fun update(policy: GlassQualityPolicy) {
+    lowGpuProfile = policy.lowGpuProfile
+    optics = policy.decision.optics
+  }
+
   var scrolling by mutableStateOf(false)
   var windowMotion by mutableStateOf(false)
   /** F7.38b (C8b): i fotogrammi chiesti da uno sfondo vivo, che il rilevatore del moto non conta ([GlassAmbientFrames]). */
@@ -57,7 +67,7 @@ class FluidGlassResources private constructor(private val app: Application) {
     if (processDenied) it.setVisibleBudgetDenied(System.nanoTime(), true)
   }
   private val initial = newPolicy()
-  private val initialRender = GlassRenderState(initial.decision.optics)
+  private val initialRender = GlassRenderState(initial)
   private val windows = LinkedHashMap<Window, GlassWindow>()
   private var row = initial.decision.memoryProfile
   private var heap = initial.decision.heapReferenceBytes
@@ -419,10 +429,10 @@ class FluidGlassResources private constructor(private val app: Application) {
     var nextHeap = Long.MAX_VALUE
     var nextOptics = GlassOptics.Full
     var prefetch = sessionCeiling == GlassOptics.Full && !pressured && !hidden
-    initialRender.optics = initial.decision.optics
+    initialRender.update(initial)
     for (window in windows.values) {
       val decision = window.policy.decision
-      window.render.optics = decision.optics
+      window.render.update(window.policy)
       if (!window.visible) continue
       nextRow = minOf(nextRow, decision.memoryProfile)
       nextHeap = minOf(nextHeap, decision.heapReferenceBytes)

@@ -47,12 +47,16 @@ internal interface GlassRenderQuality {
   val limitDecorations: Boolean get() = optics != ResourceOptics.Full && inMotion
 
   /**
-   * F7.26f · **Il gradino più basso è il glassmorphism** (la scelta di Alessio, 27 novembre 2026). Vero quando il
+   * F7.26f · **Il gradino più basso è il glassmorphism** (la scelta di Alessio, 27 novembre 2026). Da CV-05
+   * anche il profilo leggero usa questa ricetta, dentro il registro e senza simulare un rifiuto. Vero anche quando il
    * registro ha negato anche la cattura minima e il vetro si disegna da una cattura minuscola fuori dal registro: chi
    * costruisce la catena degli effetti lascia solo la sfocatura, la tinta e il filo, senza rifrazione, cupola,
    * dispersione, riflesso, bagliore né ombra ambientale. «Niente vetro» resta solo dove Android non sa sfocare.
    */
   val glassmorphism: Boolean get() = false
+
+  /** CV-05 · Frazione degli effetti ottici durante la posa. La tinta e la sfocatura restano intere. */
+  val opticalDetail: Float get() = if (glassmorphism) 0f else 1f
 }
 
 /**
@@ -190,8 +194,7 @@ class FluidGlassQuality internal constructor(
             again = true
             break
           }
-          val next = _ceilingSeen + (1f - _ceilingSeen) * RecoveryRate
-          _ceilingSeen = if (next >= 1f - SettledEpsilon) 1f else next
+          _ceilingSeen = recoveryStep(_ceilingSeen)
         }
         // Un movimento nuovo a metà rampa: chi disegna intanto prende il tetto (e lo fa ricordare), la rampa riparte dopo.
         if (!again) break
@@ -254,8 +257,7 @@ class FluidGlassQuality internal constructor(
 
   /** Un fotogramma della rampa di [onSettled]. */
   internal fun settleFrame() {
-    val next = _level + (1f - _level) * RecoveryRate
-    _level = if (next >= 1f - SettledEpsilon) 1f else next
+    _level = recoveryStep(_level)
   }
 
   companion object {
@@ -288,6 +290,11 @@ class FluidGlassQuality internal constructor(
 
     /** R6-C3 · Quanti fotogrammi in più si aspetta che scada anche il tetto sull'orologio di sistema. */
     private const val ClockLagFrames: Int = 4
+
+    internal fun recoveryStep(level: Float): Float {
+      val next = level + (1f - level) * RecoveryRate
+      return if (next >= 1f - SettledEpsilon) 1f else next
+    }
 
     internal fun targetLevel(speedPxPerFrame: Float): Float {
       if (!speedPxPerFrame.isFinite()) return 1f

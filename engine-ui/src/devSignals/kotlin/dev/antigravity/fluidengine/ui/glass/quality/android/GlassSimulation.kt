@@ -110,6 +110,8 @@ internal class GlassSimulation(
      */
     val presets: Map<String, GlassSimulation> get() = mapOf(
       "vero" to GlassSimulation("vero", clock = Still),
+      // CV-05 · A52 da 6 GB (SM7125, scheda atoll). MemTotal e heap stimati dal profilo A52s da 6 GB.
+      "a52" to GlassSimulation("a52", gib(5.5), 256, false, null, "SM7125", 0, clock = Still),
       "a52s" to GlassSimulation("a52s", gib(5.5), 256, false, null, "SM7325", 0, clock = Still),
       "a52s8" to GlassSimulation("a52s8", gib(7.3), 256, false, null, "SM7325", 0, clock = Still),
       "s22" to GlassSimulation("s22", gib(7.3), 512, false, null, "s5e9925", 0, clock = Still),

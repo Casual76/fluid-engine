@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.BackdropEffectScope
+import dev.antigravity.fluidengine.ui.glass.backdrop.ClassicGlassEffects
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassLayerProbe
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
@@ -1907,7 +1908,7 @@ internal fun Modifier.glassSurfaceFitted(
   val currentFallback by rememberUpdatedState(tint.fallback)
 
   val effects: BackdropEffectScope.() -> Unit = remember(resolved, blurRadius, quality, lensAvailable) {
-    {
+    ClassicGlassEffects {
       val amount = clampGlassUnit(currentIntensity())
       if (amount > 0.001f) {
         deniedFill(currentFallback.copy(alpha = currentFallback.alpha * amount))

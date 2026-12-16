@@ -665,6 +665,20 @@ Il bordo resta all'indicatore dello `ScreenScaffold`. Senza `listState` l'anello
 Il salto con `scrollToItem` e il cambio di visibilità sono immediati. Con movimento ridotto l'elenco
 salta anche le trasformazioni decorative ai bordi. Per leggere la posizione usa `stato.anchorItemIndex`.
 
+**Ritorno con lo scorrimento.** Dentro `SwipeToDismissBox` la schermata di sfondo viene composta **due volte**,
+prima come sfondo e poi come contenuto. Se lo stato vive lì, in `rememberSaveable` o in un `SaveableStateProvider`
+con la stessa chiave, la lista può apparire al punto giusto e tornare in cima mezzo secondo dopo. Col tasto Indietro
+non succede. Tieni lo stato della lista **sopra il contenitore** oppure avvolgi la schermata in un `movableContentOf`.
+Nell’esempio `righe` contiene le voci dell’orario e `dettaglio` indica se la lezione è aperta.
+
+```kotlin
+val stato = rememberFluidWearListState()
+BasicSwipeToDismissBox(onDismissed = { dettaglio = false }, userSwipeEnabled = dettaglio) { sfondo ->
+  if (sfondo || !dettaglio) FluidWearList("Orario", state = stato, content = righe)
+  else DettaglioLezione()
+}
+```
+
 ### Tirare per aggiornare (R39 · FW-22)
 
 ```kotlin

@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
@@ -86,13 +89,13 @@ object FluidWearDialogDefaults {
  * parola: su un cerchio da 200 dp due parole affiancate non ci stanno), e il pannello ha come titolo [title], che viene
  * annunciato all'apertura. Ogni tasto ha un bersaglio di almeno 48 dp.
  *
- * Se il testo è lungo il dialogo scorre; col movimento ridotto non cambia niente (non anima).
+ * Titolo, frase e tasti scorrono insieme con il dito o la ghiera, anche con testo grande.
  *
  * @param show falso: non disegna niente.
  * @param onDismissRequest chiamata dalla croce, dallo scorrimento a destra, da Indietro e dall'azione «Chiudi».
- * @param title il titolo: tre righe al massimo.
+ * @param title il titolo completo.
  * @param onConfirm chiamata dalla spunta.
- * @param text una frase sotto il titolo (quattro righe, poi scorre).
+ * @param text una frase facoltativa sotto il titolo, senza limite di righe.
  * @param icon un'icona sopra il titolo (24 dp). Senza, il titolo sta da solo.
  * @param destructive vero: la spunta ha il colore dell'errore (un'azione che cancella e non si annulla).
  * @param confirmLabel il nome della spunta; di serie «Conferma» / «Confirm» ([FluidWearStrings.confirm]).
@@ -115,9 +118,13 @@ fun FluidWearConfirmDialog(
     val scheme = MaterialTheme.colorScheme
     val accent = fluidWearConfirmAccent(scheme, destructive)
     val backdrop = rememberEmptyGlassBackdrop()
+    val scroll = rememberScrollState()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
     Column(
       modifier = Modifier
-        .verticalScroll(rememberScrollState())
+        .rotaryScrollable(RotaryScrollableDefaults.behavior(scroll), focus)
+        .verticalScroll(scroll)
         .padding(horizontal = DialogPaddingHorizontal, vertical = DialogPaddingVertical),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -130,8 +137,6 @@ fun FluidWearConfirmDialog(
         style = MaterialTheme.typography.titleMedium,
         color = scheme.onSurface,
         textAlign = TextAlign.Center,
-        maxLines = TitleMaxLines,
-        overflow = TextOverflow.Ellipsis,
       )
       if (!text.isNullOrEmpty()) {
         Spacer(Modifier.height(GapSmall))
@@ -140,8 +145,6 @@ fun FluidWearConfirmDialog(
           style = MaterialTheme.typography.bodySmall,
           color = scheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
-          maxLines = TextMaxLines,
-          overflow = TextOverflow.Ellipsis,
         )
       }
       Spacer(Modifier.height(GapLarge))
@@ -347,7 +350,6 @@ internal fun fluidWearConfirmAccent(scheme: ColorScheme, destructive: Boolean): 
 
 private const val EnterScale = 0.8f
 private const val TitleMaxLines = 3
-private const val TextMaxLines = 4
 private val DialogPaddingHorizontal = 24.dp
 private val DialogPaddingVertical = 30.dp
 private val GapSmall = 4.dp

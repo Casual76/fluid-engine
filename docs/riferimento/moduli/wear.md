@@ -932,7 +932,8 @@ FluidWearSuccessDialog(
 
 **`FluidWearConfirmDialog`.**
 
-- Titolo (`titleMedium`, tre righe), testo facoltativo (`bodySmall`, quattro righe, poi scorre), icona facoltativa sopra (24 dp), e **due dischi di vetro** da
+- Titolo (`titleMedium`) e testo facoltativo (`bodySmall`) si leggono per intero. Il dito e la ghiera fanno scorrere
+  lo stesso contenuto fino ai tasti. Sopra il titolo può esserci un’icona da 24 dp. In fondo ci sono **due dischi di vetro** da
   48 dp: a sinistra la croce (`onDismissRequest`), a destra la spunta (`onConfirm`). Ognuno chiama **solo la sua** lambda.
 - Sullo schermo i tasti hanno il segno e non la parola (su un cerchio da 200 dp due parole affiancate non ci stanno): la parola e' il nome per TalkBack
   (`confirmLabel`, di serie «Conferma» / «Confirm»; `cancelLabel`, «Annulla» / «Cancel»). Il pannello ha `paneTitle = title`, annunciato all'apertura.

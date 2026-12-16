@@ -21,6 +21,17 @@ class R39SavedStateCompatibilityTest {
     )
   }
 
+  @Test fun bozzaR38SenzaGettoneSelezionato() {
+    for (count in listOf(0, 1, 2, 4)) {
+      val tokens = (1..count).map { FluidToken("id$it", "Nome $it") }
+      val saved = listOf("bozza", 5, 5, "") + tokens.flatMap { listOf(it.id, it.label, false) }
+      assertEquals(
+        FluidTokenFieldValue(tokens, TextFieldValue("bozza", TextRange(5))),
+        FluidTokenFieldValue.Saver.restore(saved),
+      )
+    }
+  }
+
   @Test fun unGettoneR38() = legacy(1)
   @Test fun quattroGettoniR38ConLunghezzaMultiplaAncheDiQuattro() = legacy(4)
 

@@ -45,8 +45,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Warning
  * - [container]: il velo tenue del tono, il fondo di una pillola o di una piastrella.
  * - [onContainer]: il testo **sopra il [container]** e sulle card che lo portano. Fa almeno 4,5:1. Coincide con [color] per
  *   tutti i toni che ci arrivano già; per `Danger` il rosso di `error` non arriva a 4,5:1 su almeno uno di quei fondi (la prova lo misura nei tre temi), quindi qui sta un rosso
- *   appena più scuro (tema chiaro) o più chiaro (scuro): [color] resta il rosso di sempre, e i componenti dell'engine
- *   continuano a usare quello.
+ *   appena più scuro (tema chiaro) o più chiaro (scuro): [color] resta il rosso dei segni e delle icone.
  */
 @Immutable
 class FluidToneColor internal constructor(

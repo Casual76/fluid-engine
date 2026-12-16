@@ -493,7 +493,7 @@ fun FluidStatusBadge(
       .padding(horizontal = 10.dp, vertical = 4.dp),
     style = MaterialTheme.typography.labelMedium,
     fontWeight = FontWeight.SemiBold,
-    color = colors.content,
+    color = colors.onContainer,
     maxLines = 1,
   )
 }
@@ -611,7 +611,7 @@ fun FluidMetricTile(
         text = value,
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.Bold,
-        color = colors.content,
+        color = colors.onContainer,
       )
       if (!detail.isNullOrBlank()) {
         Text(
@@ -982,7 +982,7 @@ fun FluidSyncNotice(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = toneColors(tone).content,
+            color = toneColors(tone).onContainer,
           )
           Text(
             text = if (notStarted) "$message $guidance" else message,
@@ -1223,7 +1223,7 @@ fun FluidInlineMessage(
   glass: Boolean = false,
   statusIcon: Boolean = true,
 ) {
-  val toneColor = toneColors(tone).content
+  val toneColor = toneColors(tone).onContainer
   val toneIcon = if (leading == null && statusIcon) fluidToneIcon(tone) else null
   val toneName = if (toneIcon != null) fluidToneStrings().nameOf(tone) else null
   FluidCard(
@@ -2405,7 +2405,7 @@ internal fun FluidListRowLayout(
           {
             Text(
               text = it,
-              color = colors.content,
+              color = colors.onContainer,
               style = MaterialTheme.typography.labelMedium,
               fontWeight = FontWeight.SemiBold,
             )
@@ -2533,6 +2533,7 @@ fun FluidToneTile(
 private data class ToneColors(
   val container: Color,
   val content: Color,
+  val onContainer: Color,
 )
 
 /**
@@ -2544,7 +2545,7 @@ private data class ToneColors(
 @Composable
 private fun toneColors(tone: FluidTone): ToneColors {
   val colors = fluidToneColor(tone)
-  return ToneColors(colors.container, colors.color)
+  return ToneColors(colors.container, colors.color, colors.onContainer)
 }
 
 /**

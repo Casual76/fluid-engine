@@ -138,10 +138,14 @@ object AiAssistTexts {
       AiAssistError.TooLarge -> if (en) "The text is too long for Aria" else "Il testo è troppo lungo per Aria"
       AiAssistError.Cancelled -> if (en) "Cancelled" else "Annullata"
       AiAssistError.Withdrawn -> if (en) "The page changed. Sending stopped" else "La pagina è cambiata. Invio interrotto"
-      AiAssistError.Timeout -> if (en) "Aria didn't answer in time" else "Aria non ha risposto in tempo"
+      AiAssistError.Timeout -> when (error.reason) {
+        AiAssistImageEdit.ReasonDeliveryTimeout -> if (en) "The photo may arrive shortly" else "La foto potrebbe arrivare fra poco"
+        else -> if (en) "Aria didn't answer in time" else "Aria non ha risposto in tempo"
+      }
       AiAssistError.Interrupted -> if (en) "Aria stopped" else "Aria si è fermata"
       // R38 · P-32: la maschera vuota, prima di chiamare il servizio.
       AiAssistError.Failed -> when (error.reason) {
+        AiAssistImageEdit.ReasonNotSent -> if (en) "Nothing was sent" else "Non è partito niente"
         AiAssistImageEdit.ReasonMaskEmpty -> if (en) "The mask is empty: mark the area to change" else "La maschera è vuota: segna la zona da cambiare"
         AiAssistImageEdit.ReasonModelChanged -> if (en) "The model chosen in PampAI changed: try again to confirm" else "Il modello scelto in PampAI è cambiato: riprova per confermare"
         AiAssistImageEdit.ReasonCropAspect -> if (en) "Aria can't crop this area to the model's proportions: mark a smaller area" else "Aria non riesce a ritagliare questa zona nelle proporzioni del modello: segna una zona più piccola"

@@ -164,15 +164,15 @@ class AiAssistImageEditHost(
 
   /** L'indice durevole lega già pacchetto, opId e foto. Se la seconda scrittura fallisce si può usare
    * quell'abbinamento anche al riavvio, senza inventare un nuovo risultato o rinnovare il permesso qui. */
-  private fun saveDone(receipt: AiAssistImageEditReceipt) {
+  private fun saveDone(receipt: AiAssistImageEditReceipt, op: Op? = null) {
     try {
-      receipts.put(receipt)
+      if (op == null) receipts.put(receipt) else advanceReceipt(op, receipt)
     } catch (_: Exception) {
       note("image_edit: ricevuta da completare dall'indice")
     }
   }
 
-  private fun recover(r: AiAssistImageEditReceipt, retryIndex: Boolean = false): AiAssistImageEditReceipt? {
+  private fun recover(r: AiAssistImageEditReceipt, retryIndex: Boolean = false, forRelease: Boolean = false): AiAssistImageEditReceipt? {
     if (!r.accepted || r.released || !::host.isInitialized) return null
     // Anche se all'avvio l'indice non era ancora disponibile, o il vecchio ospite ha già scritto interrupted.
     if (r.state != AiAssistImageEdit.StateEditing &&
@@ -181,6 +181,10 @@ class AiAssistImageEditHost(
     val result = registry.forOp(r.packageName, r.opId).singleOrNull {
       it.kind == AiAssistResult.KindEdit && (r.resultId == null || r.resultId == it.id)
     } ?: return null
+    // Per scartare basta il gettone, anche se la voce è solo in memoria. Non dare un permesso
+    // e non scrivere una ricevuta di consegna nel mezzo di un annullamento.
+    if (forRelease) return r.copy(state = AiAssistImageEdit.StateFailed, outcome = AiAssistError.ResultGone,
+      spent = true, reason = null, resultId = result.id, expiresAtMillis = result.expiresAtMillis)
     fun saved() = registry.savedEditFile(r.packageName, r.opId, result.id)
     val file = saved() ?: if (retryIndex) {
       // regrant ritenta anche la scrittura dell'indice. Solo nello stato richiesto dall'app con il sì.
@@ -190,7 +194,7 @@ class AiAssistImageEditHost(
     val info = if (r.width == null || r.height == null) runCatching { AiAssistImageHeader.read(head(file)) }.getOrNull() else null
     return r.copy(state = AiAssistImageEdit.StateDone, spent = true, outcome = null, reason = null,
       resultId = result.id, expiresAtMillis = result.expiresAtMillis, mime = result.mime,
-      width = r.width ?: info?.shownWidth, height = r.height ?: info?.shownHeight).also(::saveDone)
+      width = r.width ?: info?.shownWidth, height = r.height ?: info?.shownHeight).also { saveDone(it) }
   }
 
   override fun scopeBlock(caller: AiAssistCaller, entry: AiAssistPolicy.Entry): JsonObject? {
@@ -299,25 +303,10 @@ class AiAssistImageEditHost(
         jobs[key] = it
       }
     }
-    fun withdraw(e: AiAssistError): AiAssistHost.AskOutcome {
-      op.reservation?.cancel()
-      synchronized(lock) { if (jobs[key] === op) jobs.remove(key) }
-      return refuse(e)
+    when (val start = accept(op)) {
+      is AiAssistImageEditStart.Refused -> return refuse(start.error)
+      is AiAssistImageEditStart.Started -> if (start.duplicate) return AiAssistHost.AskOutcome(duplicate(r.opId, null), null)
     }
-    // 7 bis. Il posto per il risultato, prima di spendere (P-31a): prenotato.
-    when (val a = registry.admit(pkg, AiAssistResult.KindEdit, limits.outputMaxBytes, AiAssistError.NeedsImageEdit)) {
-      is AiAssistResultAdmission.Refused -> return withdraw(a.error)
-      is AiAssistResultAdmission.Admitted -> op.reservation = a.reservation
-    }
-    val receipt = AiAssistImageEditReceipt(key, pkg, r.opId, op.acceptedAt, AiAssistImageEdit.StateAccepted, sourceKey = r.sourceKey)
-    try {
-      receipts.put(receipt)
-    } catch (e: Exception) {
-      return withdraw(AiAssistError(AiAssistError.Failed))
-    }
-    synchronized(lock) { op.receipt = receipt }
-    note("image_edit: presa")
-    op.task = scope.launch { process(op) }
     val session = AiAssistHost.Session(requestId, caller, false, listener)
     return AiAssistHost.AskOutcome(buildJsonObject { put("requestId", requestId); put("opId", r.opId) }, session)
   }
@@ -394,23 +383,34 @@ class AiAssistImageEditHost(
         jobs[key] = it
       }
     }
-    fun withdraw(e: AiAssistError): AiAssistImageEditStart {
+    return accept(op)
+  }
+
+  /** Sia per gli indirizzi sia per le foto già in PampAI. Dopo l'ingresso in jobs, un annullo
+   * si vede sulla ricevuta oppure ferma il lavoro in memoria. Nessuna lettura o scrittura sotto lock. */
+  private fun accept(op: Op): AiAssistImageEditStart {
+    val pkg = op.caller.packageName
+    val opId = op.request.opId
+    fun withdraw(error: AiAssistError?): AiAssistImageEditStart {
       op.reservation?.cancel()
-      synchronized(lock) { if (jobs[key] === op) jobs.remove(key) }
-      return refuseStart(e)
+      synchronized(lock) { if (jobs[op.key] === op) jobs.remove(op.key) }
+      return if (error == null) AiAssistImageEditStart.Started(opId, duplicate = true)
+      else AiAssistImageEditStart.Refused(opId, error)
     }
     when (val a = registry.admit(pkg, AiAssistResult.KindEdit, limits.outputMaxBytes, AiAssistError.NeedsImageEdit)) {
       is AiAssistResultAdmission.Refused -> return withdraw(a.error)
       is AiAssistResultAdmission.Admitted -> op.reservation = a.reservation
     }
-    val receipt = AiAssistImageEditReceipt(key, pkg, opId, op.acceptedAt, AiAssistImageEdit.StateAccepted, sourceKey = sourceKey)
+    val receipt = AiAssistImageEditReceipt(op.key, pkg, opId, op.acceptedAt, AiAssistImageEdit.StateAccepted, sourceKey = op.request.sourceKey)
     try {
-      receipts.put(receipt)
+      receipts.get(op.key)?.let { old ->
+        return withdraw(if (!old.accepted && old.outcome == AiAssistError.Cancelled) AiAssistError(AiAssistError.Cancelled) else null)
+      }
+      if (!advanceReceipt(op, receipt)) return withdraw(op.error ?: AiAssistError(AiAssistError.Cancelled))
     } catch (_: Exception) {
       return withdraw(AiAssistError(AiAssistError.Failed))
     }
-    synchronized(lock) { op.receipt = receipt }
-    note("image_edit(held): presa")
+    note("image_edit: presa")
     op.task = scope.launch { process(op) }
     return AiAssistImageEditStart.Started(opId, duplicate = false)
   }
@@ -467,6 +467,7 @@ class AiAssistImageEditHost(
 
   private suspend fun process(op: Op) {
     try {
+      if (synchronized(lock) { op.finished }) return
       phase(op, AiAssistImageEdit.PhaseAccepted)
       phase(op, AiAssistImageEdit.PhaseReceiving)
       val readError = if (op.heldSource != null) {
@@ -977,8 +978,9 @@ class AiAssistImageEditHost(
       }
     } catch (e: CancellationException) {
       runCatching { file.delete() }
-      if (synchronized(lock) { op.finished }) published?.let { registry.release(op.caller.packageName, listOf(it.id)) }
-      throw e
+      // WorkManager può fermare il lavoratore mentre withContext restituisce la foto già pubblicata.
+      // Da qui alla consegna non ci sono altre sospensioni. L'annullo esplicito ha precedenza.
+      published ?: throw e
     } catch (e: AiAssistException) {
       runCatching { file.delete() }
       return fail(op, e.error)
@@ -987,10 +989,19 @@ class AiAssistImageEditHost(
       return fail(op, AiAssistError(AiAssistError.NoSpace))
     }
     val paired = metadata.copy(resultId = result.id, expiresAtMillis = result.expiresAtMillis)
-    if (registry.savedEditFile(paired.packageName, paired.opId, result.id) == null) {
-      // Una voce solo in memoria non basta per done. Lo stato potrà riprovare l'indice senza rifare la modifica.
-      synchronized(lock) { if (!op.finished) op.receipt = paired }
-      return fail(op, AiAssistError(AiAssistError.NoSpace))
+    val stopped = synchronized(lock) {
+      if (!op.finished) op.receipt = paired
+      op.finished
+    }
+    if (stopped) {
+      registry.release(paired.packageName, listOf(result.id))
+      return
+    }
+    fun saved() = registry.savedEditFile(paired.packageName, paired.opId, result.id) != null
+    if (!saved()) {
+      // Una sola seconda scrittura dell'indice. Nessun nuovo invio al servizio.
+      registry.regrant(paired.packageName, result.id)
+      if (!saved()) return fail(op, AiAssistError(AiAssistError.NoSpace))
     }
     val text = out.text?.let { AiAssistRedaction.scrub(it).take(MaxTextChars) }?.takeIf { it.isNotBlank() }
     val now = wallClock()
@@ -1017,11 +1028,11 @@ class AiAssistImageEditHost(
       paired.service, paired.model, paired.cost ?: AiAssistImageEdit.CostUnknown, paired.mask, built.recompressed, editItem,
     )
     val finalReceipt = paired.copy(state = AiAssistImageEdit.StateDone)
-    saveDone(finalReceipt)
+    saveDone(finalReceipt, op)
     val listener: AiAssistListener?
     val cancelled = synchronized(lock) {
       listener = op.listener
-      if (op.finished) op.receipt else {
+      if (op.finished) true else {
         op.receipt = finalReceipt
         op.result = result
         op.request.forgetInputs()
@@ -1029,14 +1040,13 @@ class AiAssistImageEditHost(
         op.finishedAt = clock()
         op.phase = AiAssistImageEdit.PhaseDelivering
         op.listener = null
-        null
+        false
       }
     }
-    if (cancelled != null) {
-      // Annullo o revoca durante la pubblicazione. Sistemare file, permessi e ricevuta fuori dal lock.
+    if (cancelled) {
+      // Annullo o revoca durante la consegna. La ricevuta è già stata ripristinata da advanceReceipt.
       runCatching { registry.release(op.caller.packageName, listOf(result.id)) }
       if (editItem != null) runCatching { imagesHost?.removeEditResult(op.caller.packageName, op.request.opId) }
-      runCatching { receipts.put(cancelled) }
       return
     }
     phaseTo(op, listener, AiAssistImageEdit.PhaseDelivering)
@@ -1133,7 +1143,9 @@ class AiAssistImageEditHost(
       op.awaiting = false
       op.confirmUri = null
       op.request.forgetInputs()
-      op.receipt = op.receipt?.copy(state = AiAssistImageEdit.StateFailed, outcome = error.code,
+      val previous = op.receipt ?: AiAssistImageEditReceipt(op.key, op.caller.packageName, op.request.opId,
+        op.acceptedAt, AiAssistImageEdit.StateFailed, accepted = false)
+      op.receipt = previous.copy(state = AiAssistImageEdit.StateFailed, outcome = error.code,
         reason = error.reason, retryAfterMillis = error.retryAfterMillis, spent = op.spent)
       val listener = op.listener
       op.listener = null
@@ -1199,10 +1211,11 @@ class AiAssistImageEditHost(
     files.forEach { runCatching { it.delete() } }
   }
 
-  /** Ferma [op] con [error]: il lavoro, la prenotazione, i file; il risultato gia' consegnato resta solo se [keepResult]. */
+  /** Ferma il lavoro e ritira anche una foto già pubblicata mentre si scrive la ricevuta finale. */
   private fun stop(op: Op, error: AiAssistError) {
-    val already = synchronized(lock) { op.finished }
-    if (!already) fail(op, error)
+    fail(op, error)
+    val pending = synchronized(lock) { op.receipt?.takeIf { it.state == AiAssistImageEdit.StateFailed }?.resultId }
+    if (pending != null) registry.release(op.caller.packageName, listOf(pending))
     op.task?.cancel()
     op.worker?.cancel()
     op.started.complete(Unit)
@@ -1254,7 +1267,10 @@ class AiAssistImageEditHost(
     val live = synchronized(lock) {
       pruneLocked()
       val op = jobs[key]
-      if (op != null && (!op.finished || op.result == null && op.error?.code != AiAssistError.NoSpace)) return opStatus(op)
+      if (op != null) {
+        val recoverable = op.spent && (op.error?.code == AiAssistError.NoSpace || op.error?.code == AiAssistError.Interrupted)
+        if (!op.finished || (op.result == null && !recoverable)) return opStatus(op)
+      }
       op?.receipt
     }
     val stored = runCatching { receipts.get(key) }.getOrNull() ?: live
@@ -1297,7 +1313,7 @@ class AiAssistImageEditHost(
 
   private fun opStatus(op: Op): JsonObject = synchronized(lock) {
     val state = AiAssistImageEditWire.status(
-      op.request.opId, true, op.phase, true, op.spent, op.awaiting, op.position, op.receivedBytes,
+      op.request.opId, true, op.phase, op.receipt?.accepted ?: true, op.spent, op.awaiting, op.position, op.receivedBytes,
       op.info?.shownWidth, op.info?.shownHeight, op.imageDeleted, error = op.error,
     )
     op.confirmUri?.takeIf { op.awaiting }?.let { JsonObject(state + ("confirmUri" to JsonPrimitive(it))) } ?: state
@@ -1310,21 +1326,30 @@ class AiAssistImageEditHost(
     gate(pkg, json)?.let { return AiAssistProtocol.errorResponse(it) }
     val opId = opIdOf(json) ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed))
     val key = AiAssistImageEdit.receiptKey(pkg, opId)
-    val op = synchronized(lock) { jobs[key] }
-    if (op != null) {
-      if (!op.finished) stop(op, AiAssistError(AiAssistError.Cancelled))
-      else (op.result?.id ?: op.receipt?.resultId)?.let { runCatching { registry.release(pkg, listOf(it)) }; markReleased(op) }
+    fun cancelLive(op: Op): JsonObject {
+      if (!synchronized(lock) { op.finished }) stop(op, AiAssistError(AiAssistError.Cancelled))
+      val receipt = synchronized(lock) { op.receipt }
+      if (receipt != null && receipt.outcome != AiAssistError.Cancelled) {
+        val paired = recover(receipt, forRelease = true) ?: receipt
+        paired.resultId?.let {
+          registry.release(pkg, listOf(it))
+          markReleased(op, paired)
+        }
+      }
       return opStatus(op)
     }
+    synchronized(lock) { jobs[key] }?.let { return cancelLive(it) }
     val r = runCatching { receipts.get(key) }.getOrNull()
     if (r == null) {
       // Prima dell'accettazione: PampAI se lo ricorda, e la stessa richiesta arrivata dopo si rifiuta prima di leggere.
       runCatching {
         receipts.put(AiAssistImageEditReceipt(key, pkg, opId, wallClock(), AiAssistImageEdit.StateFailed, accepted = false, outcome = AiAssistError.Cancelled))
       }
-      return AiAssistImageEditWire.status(opId, true, null, accepted = false, spent = false, error = AiAssistError(AiAssistError.Cancelled))
     }
-    val paired = recover(r) ?: r
+    // Mentre leggevamo o scrivevamo la ricevuta, la richiesta può essere entrata in jobs.
+    synchronized(lock) { jobs[key] }?.let { return cancelLive(it) }
+    if (r == null) return AiAssistImageEditWire.status(opId, true, null, accepted = false, spent = false, error = AiAssistError(AiAssistError.Cancelled))
+    val paired = recover(r, forRelease = true) ?: r
     if (paired.resultId != null) {
       runCatching { registry.release(pkg, listOf(paired.resultId)) }
       runCatching { receipts.put(paired.copy(released = true)) }
@@ -1339,21 +1364,22 @@ class AiAssistImageEditHost(
     val opId = opIdOf(json) ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed))
     val key = AiAssistImageEdit.receiptKey(pkg, opId)
     val op = synchronized(lock) { jobs[key] }
-    val r = runCatching { receipts.get(key) }.getOrNull()?.let { recover(it) ?: it }
+    val r = runCatching { receipts.get(key) }.getOrNull()?.let { recover(it, forRelease = true) ?: it }
     val id = op?.result?.id ?: r?.resultId
     val n = id?.let { runCatching { registry.release(pkg, listOf(it)) }.getOrDefault(0) } ?: 0
-    op?.let { markReleased(it) }
-    r?.takeIf { it.state == AiAssistImageEdit.StateDone }?.let { runCatching { receipts.put(it.copy(released = true)) } }
+    if (op != null) markReleased(op, r)
+    else r?.takeIf { it.resultId != null }?.let { runCatching { receipts.put(it.copy(released = true)) } }
     return AiAssistResultProtocol.releaseResponse(n)
   }
 
-  private fun markReleased(op: Op) {
+  private fun markReleased(op: Op, paired: AiAssistImageEditReceipt? = null) {
     val r = synchronized(lock) {
       op.result = null
+      op.receipt = (paired?.takeIf { it.resultId != null } ?: op.receipt)?.copy(released = true)
       if (op.receipt?.resultId != null || op.error == null) op.error = AiAssistError(AiAssistError.ResultGone)
       op.receipt
     }
-    r?.let { runCatching { receipts.put(it.copy(released = true)) } }
+    r?.let { runCatching { receipts.put(it) } }
   }
 
   // ── la vita dell'ospite ───────────────────────────────────────────────────────────────────────────────────

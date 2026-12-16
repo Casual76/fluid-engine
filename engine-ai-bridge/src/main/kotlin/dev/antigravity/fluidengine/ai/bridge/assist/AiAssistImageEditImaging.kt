@@ -80,7 +80,7 @@ object AiAssistBitmapImageCodec : AiAssistImageCodec {
 
 /**
  * R38 · P-32 · L'intestazione di un'immagine, letta dai byte (Kotlin puro): il tipo vero, la misura nel file, l'orientamento
- * EXIF (JPEG e WebP; 1 se manca) e, per un PNG, il tipo di colore (4 e 6 hanno l'alfa: per una maschera conta l'alfa).
+ * EXIF (JPEG e WebP; 1 se manca) e, per un PNG, il tipo di colore (4 e 6 hanno l'alfa, vedi [AiAssistMask.of]).
  * **Limite:** per HEIC e HEIF la rotazione (`irot`) non si legge: vale la prima cintura, la galleria che manda la foto gia'
  * dritta (Allegato A § 6.4).
  */
@@ -378,12 +378,19 @@ internal class AiAssistMask(val width: Int, val height: Int, val bits: BooleanAr
   fun raster(): AiAssistRaster = AiAssistRaster(width, height, IntArray(bits.size) { if (bits[it]) -1 else 0xFF000000.toInt() })
 
   companion object {
-    /** La soglia: un pixel ≥ 128 e' da cambiare. Con l'alfa ([alpha]: PNG di tipo 4 o 6) conta l'alfa, se no la luminanza. */
-    fun of(r: AiAssistRaster, alpha: Boolean): AiAssistMask = AiAssistMask(r.width, r.height, BooleanArray(r.pixels.size) {
-      val p = r.pixels[it]
-      val v = if (alpha) p ushr 24 else (((p shr 16) and 0xFF) * 299 + ((p shr 8) and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
-      v >= 128
-    })
+    /** Soglia inclusiva 128. Si usa l'alfa del PNG se presente, salvo le maschere tutte opache
+     * (alfa 255 ovunque) a luminosità variabile. In quel caso, come senza alfa, conta la luminosità. */
+    fun of(r: AiAssistRaster, alpha: Boolean): AiAssistMask {
+      val pixels = r.pixels
+      val first = brightness(pixels[0])
+      val useAlpha = alpha && (pixels.any { (it ushr 24) != 255 } || pixels.all { brightness(it) == first })
+      return AiAssistMask(r.width, r.height, BooleanArray(pixels.size) {
+        (if (useAlpha) pixels[it] ushr 24 else brightness(pixels[it])) >= 128
+      })
+    }
+
+    private fun brightness(p: Int) =
+      (((p shr 16) and 0xFF) * 299 + ((p shr 8) and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
   }
 }
 

@@ -95,10 +95,16 @@ suspend fun AiAssistClient.editImage(request: AiAssistImageEditRequest): AiAssis
  * di nuovo con `image_edit_status` finche' non e' finita: PampAI riconsegna il risultato con un permesso nuovo.
  */
 fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgress> = flow {
+  // La foto può essere già pronta anche se è mancata la ricevuta finale. Verificare una volta
+  // prima di mostrare un errore che suggerirebbe di rifare un lavoro a pagamento.
+  suspend fun checked(state: AiAssistImageEditProgress): AiAssistImageEditProgress {
+    if (!state.spent || (state.error?.code != AiAssistError.NoSpace && state.error?.code != AiAssistError.Interrupted)) return state
+    return imageEditStatus(opId).takeIf { it.opId == opId && it.done } ?: state
+  }
   val live = imageEdits[opId]
   if (live != null) {
     var current = live.state.value
-    emit(current)
+    emit(checked(current))
     while (!current.finished) {
       // Gli invii di PampAI; se tacciono per un po' (PampAI morta, un invio perso), lo stato chiesto di nuovo.
       val next = withTimeoutOrNull(ImageEditIdleMillis) { live.state.first { it != current } }
@@ -107,14 +113,14 @@ fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgres
         if (polled.finished) synchronized(live) { if (!live.state.value.finished) live.state.value = polled }
       }
       val now = live.state.value
-      if (now != current) { current = now; emit(now) }
+      if (now != current) { current = now; emit(checked(now)) }
     }
     return@flow
   }
   var wait = 250L
   while (true) {
     val s = imageEditStatus(opId)
-    emit(s)
+    emit(checked(s))
     if (s.finished || !s.known) break
     delay(wait)
     wait = (wait * 2).coerceAtMost(5_000L)
@@ -129,7 +135,8 @@ fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgres
 suspend fun AiAssistClient.imageEditStatus(opId: String): AiAssistImageEditProgress = call(opId, AiAssistImageEdit.MethodStatus)
 
 /**
- * R39 · P-113. Da chiamare dall'attività in primo piano sul thread principale. Rilegge lo stato dalla connessione
+ * R39 · P-113. Serve un'[Activity] in primo piano sul thread principale. La tastiera è un servizio e deve
+ * passare da una propria attività d'appoggio. Senza attività resta la notifica. Rilegge lo stato dalla connessione
  * verificata e apre solo il foglio ancora atteso di quella PampAI. [requestCode] permette ad Android di comunicare
  * a PampAI il pacchetto del chiamante. Il risultato dell'attività non concede il sì, che resta in PampAI.
  * Se l'indirizzo è assente, scaduto o non si può aprire, torna false e resta disponibile la notifica.

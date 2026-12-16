@@ -101,15 +101,45 @@ class R39P113ImageEditTest {
   @Test fun clienteR38IgnoraIlCampoEAttendeLaRispostaInPampAI() = runTest {
     val editor = Editor(AiAssistImageEdit.newConfirmUri())
     val b = EditBench(this, dir.root, editor)
+    // Il lettore degli eventi comuni e il suo assemblatore sono quelli della R38. Il loro
+    // AiAssistWireEvent non ha confirmUri. Passano dal JSON originale, senza togliere il campo.
+    val reader = AiAssistAssembler()
+    var consumed = 0
+    fun receive() {
+      while (consumed < b.kit.wire.size) {
+        val batch = AiAssistProtocol.batchOf(b.kit.wire[consumed++])!!
+        reader.add(batch.events)
+      }
+    }
     b.start()
     runCurrent()
-    // La R38 legge solo type e state. La risposta rimane possibile dalla notifica.
-    fun waiting() = b.events().last { it["type"] == JsonPrimitive("confirm") }["state"] == JsonPrimitive("waiting")
-    assertTrue(waiting())
+    assertTrue(b.kit.wire.any { "confirmUri" in it })
+    receive()
+    assertEquals(1, reader.confirmations)
+    assertTrue(reader.awaitingConfirmation)
+    assertFalse(reader.finished)
+    assertEquals(0, editor.calls)
     editor.answer.complete(true)
     runCurrent()
-    assertFalse(waiting())
+    receive()
+    assertEquals(2, reader.confirmations)
+    assertFalse(reader.awaitingConfirmation)
+    assertTrue(reader.progress.done)
     assertEquals(1, editor.calls)
+  }
+
+  @Test fun revocaGiaScrittaPrimaDellaNotificaAllOspiteBloccaIlGettone() = runTest {
+    val uri = AiAssistImageEdit.newConfirmUri()
+    val editor = Editor(uri)
+    val b = EditBench(this, dir.root, editor)
+    b.start()
+    runCurrent()
+    val store = b.kit.consents
+    store.setNeedConsent(P32.Gallery, AiAssistError.NeedsImageEdit, AiAssistConsentState.Denied)
+    assertNull(b.part.claimConfirmation(P32.Gallery, uri))
+    assertEquals(0, editor.calls)
+    editor.answer.complete(false)
+    runCurrent()
   }
 
   @Test fun dopoTimeoutEConIndirizzoNonValidoNonSiApre() = runTest {

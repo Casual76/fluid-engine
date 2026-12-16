@@ -277,6 +277,9 @@ class AiAssistImageEditInput(
  * ([untrusted]: PampAI chiede sempre il sì), l'origine ([AiAssistOrigin]: in secondo piano PampAI chiede il sì), la lingua
  * dei messaggi e l'identificativo ([opId], 128 bit a caso: serve per i doppioni, lo stato e l'annullamento).
  *
+ * Una maschera PNG con alfa usa l'alfa, salvo quando è 255 ovunque e la luminosità varia. In quel caso,
+ * come nei PNG senza alfa, si cambia la zona con luminosità ≥ 128. Con alfa variabile resta la soglia 128 sull'alfa.
+ *
  * Sempre `history: none`: la foto e l'istruzione non vanno in una chat ne' in «Dalle app» (A4). [toString] non dice ne'
  * l'istruzione ne' i file.
  */

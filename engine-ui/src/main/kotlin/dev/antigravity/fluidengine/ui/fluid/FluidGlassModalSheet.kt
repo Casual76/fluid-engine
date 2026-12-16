@@ -41,6 +41,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -681,6 +682,9 @@ private class FluidSheetRestMemory(private var pending: FluidSheetDetent? = null
   }
 }
 
+/** E-176. Il foglio ha sotto un altro pannello dell'host, con immagini e testo propri. */
+internal val LocalFluidStackedSheet = compositionLocalOf { false }
+
 /** Il marcatore dell'unico «detent» di un foglio alto quanto il suo contenuto. */
 private val FluidSheetContentDetents: List<FluidSheetDetent> = listOf(FluidSheetDetent.Large)
 
@@ -756,8 +760,17 @@ private fun FluidSheetPane(
   // tasto messi nel foglio rifrangono il foglio, non la pagina dietro lo scrim. Registrato solo se
   // dentro c'e' del vetro che lo campiona.
   val sheetGlass = rememberGlassBackdrop()
-  // F2.3b: il foglio possiede il suo contenuto e scurisce in continuo (un grande, `Modal`); il contenuto lo segue.
-  val sheetInk = rememberGlassInk()
+  // E-176. Sul foglio di sotto possono esserci colori opposti. La pellicola fissa protegge anche
+  // onSurfaceVariant (#68686E sul bianco al 92% sopra nero, #AAAAB2 sul nero al 76% sopra bianco:
+  // almeno 4,6:1). Come nel menu su foto, il colore del testo rimane quello della pellicola.
+  // Una tinta esplicita dell'app e un foglio singolo mantengono il comportamento adattivo.
+  val protectedSheet = LocalFluidStackedSheet.current && !page && backdrop != null && paneTint == null
+  val sheetInk = rememberGlassInk(large = if (protectedSheet) false else null)
+  val sheetTint = if (protectedSheet) {
+    val tint = GlassDefaults.paneTintOnPhoto()
+    val minimum = if (GlassDefaults.isDarkSurface()) 0.76f else 0.92f
+    tint.copy(overlay = tint.overlay.copy(alpha = max(tint.overlay.alpha, minimum)))
+  } else GlassDefaults.panelTint(paneTint)
   // Senza fondo il foglio e' pieno (4.0.0, F1A.13): col materiale nuovo pubblica il proprio colore e fa da
   // contenitore, come la notifica senza fondo, perche' il vetro che ci sta dentro sia vetro su vetro e non un
   // tasto che campiona il niente.
@@ -1180,7 +1193,7 @@ private fun FluidSheetPane(
           }
           .then(
             if (sharedMaterial || pageSheet) Modifier
-            else sheetBaseMaterial(capturedBackdrop, sheetFill, sheetGlass, sheetInk, paneTint, shape, motion, opaqueColor),
+            else sheetBaseMaterial(capturedBackdrop, sheetFill, sheetGlass, sheetInk, sheetTint, shape, motion, opaqueColor),
           )
           .semantics {
             paneTitle?.let { this.paneTitle = it }
@@ -1193,7 +1206,7 @@ private fun FluidSheetPane(
           Box(
             Modifier.matchParentSize()
               .glassMaterialSource(sheetGlass)
-              .then(sheetBaseMaterial(scene?.backdrop ?: capturedBackdrop, sheetFill, null, sheetInk, paneTint, shape, motion, opaqueColor))
+              .then(sheetBaseMaterial(scene?.backdrop ?: capturedBackdrop, sheetFill, null, sheetInk, sheetTint, shape, motion, opaqueColor))
               .drawWithCache {
                 val outline = shape.createOutline(size, layoutDirection, this)
                 onDrawBehind {
@@ -1421,7 +1434,7 @@ private fun sheetBaseMaterial(
   sheetFill: GlassBackdropState?,
   exports: GlassBackdropState?,
   ink: GlassInk,
-  paneTint: Color?,
+  tint: GlassTint,
   shape: Shape,
   motion: FluidSheetMotion,
   opaqueColor: Color,
@@ -1429,7 +1442,7 @@ private fun sheetBaseMaterial(
   Modifier.glassSurfaceInked(
     ink = ink,
     state = backdrop,
-    tint = GlassDefaults.panelTint(paneTint),
+    tint = tint,
     shape = shape,
     role = GlassRole.Modal,
     optics = GlassDefaults.panelOptics(),

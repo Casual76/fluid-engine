@@ -1598,7 +1598,7 @@ voleva nascondere (`FluidFloatingTabBar`, la barra e la finestra che ne nasce de
 foto (il tasto «Indietro» o «Altro» sopra la copertina di un album), `paneTintOnPhoto()` per un pannello che porta testo
 sopra una foto (un menu, una didascalia). Come le altre `…OnPhoto` scelgono il braccio dal lato, sono in modo `Fixed`
 e seguono il contrasto di sistema. I numeri tengono il caso peggiore, la foto dello stesso colore dell'inchiostro
-(nera sotto inchiostro chiaro, bianca sotto inchiostro scuro), senza contare la smerigliatura: tasto 3,55:1 sul
+(bianca sotto inchiostro chiaro, nera sotto inchiostro scuro), senza contare la smerigliatura: tasto 3,55:1 sul
 braccio scuro e 6,6:1 sul chiaro (≥ 3:1, è un segno grafico), pannello 5,6:1 e 9,4:1 (≥ 4,5:1, è testo). Il pannello è
 più fitto del tasto perché porta lettere piccole. Un tasto le riceve con `tint` (`FluidGlassIconButton`, i due overload,
 e `FluidGlassButtonGroup`; `null`, il default, è il `controlTint()` di prima); il menu morph le riceve con

@@ -1162,6 +1162,10 @@ Tre richieste di Pampa Mail (M-89, M-90, M-91, dal suo F3.2), per una navigazion
   rifrange lei**, non il fondale di riserva; una pagina di dettaglio sopra (un `FluidScreen` registrato dopo, davanti) vince
   l'elezione come prima, e chiusa torna la destinazione. È davanti quando la sua pagina è davanti (`LocalFluidRouteFront`,
   per esempio la rotta di un `FluidNavHost`). Dentro una `FluidScreen` che serve già lo stesso registro non si registra.
+- **La barra laterale dietro un foglio (R39 · E-177).** Il fondale che la navigazione offre al registro esterno
+  include il rail o la barra laterale, anche con le sezioni. Il vetro della barra continua a leggere la pagina.
+  Un foglio che sfoca lo sfondo sfoca anche la barra. Un `FluidGlassSheet` che scurisce soltanto applica lo stesso
+  velo a entrambi. La pillola del telefono e la barra in alto conservano il fondale di prima.
 
 Le prova `F8p77MailNavigationTest` (sample): la pillola sale di quanto è alta la barra (24 e 48 dp) e la pagina resta a
 finestra intera; con la barra già tolta al contenitore sale di 24, non di 48; un `scrollToItem(0)` riapre la pillola e il

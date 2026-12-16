@@ -94,6 +94,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.scrimBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
 import dev.antigravity.fluidengine.ui.page.FluidPageBarGlass
 import dev.antigravity.fluidengine.ui.page.FluidPageBarNavigation
@@ -551,6 +552,8 @@ internal fun AdaptiveFullScreenRequest(enabled: Boolean, fileViewer: Boolean): B
  * suo, in cui la pillola trova la capsula della selezione. La navigazione stessa si registra in quello di fuori
  * ([LocalFluidChromeController], per esempio della radice dell'app) come una pagina col fondale del suo contenuto: i modali
  * e gli avvisi montati alla radice con `activeBackdrop` di quel registro, sopra una destinazione, rifrangono lei.
+ * Sul tablet il fondale esterno comprende anche il rail o la barra laterale. La barra stessa continua
+ * a leggere la sola pagina.
  *
  * **In cima la pillola è aperta** (F8.77, M-90 di Pampa Mail): quando la lista della `FluidScreen` davanti torna in cima,
  * anche con un salto programmato che non passa dallo scorrimento annidato, la pillola ripiegata si riapre.
@@ -654,7 +657,7 @@ fun FluidAdaptiveNavigation(
     userCollapsed = false
     overlayOpen = false
   }
-  val backdrop = rememberGlassBackdrop()
+  val published = rememberGlassBackdrop()
   val namespace = rememberFluidGlassNamespace()
   // La navigazione adattiva è una shell: il pannello pubblica qui la sostituzione.
   // Solo la forma Bottom monta una tab bar e la prende, anche in una galleria con una shell esterna.
@@ -681,10 +684,10 @@ fun FluidAdaptiveNavigation(
   if (publishes && outerChrome != null) {
     val registration = remember { Any() }
     DisposableEffect(outerChrome, registration) {
-      outerChrome.registerBackdrop(registration, backdrop)
+      outerChrome.registerBackdrop(registration, published)
       onDispose { outerChrome.unregisterBackdrop(registration) }
     }
-    SideEffect { outerChrome.updateBackdrop(registration, backdrop) }
+    SideEffect { outerChrome.updateBackdrop(registration, published) }
     val front by LocalFluidRouteFront.current
     LaunchedEffect(outerChrome, registration, front) { outerChrome.setBackdropFront(registration, front) }
   }
@@ -711,13 +714,20 @@ fun FluidAdaptiveNavigation(
     if (consumedOutside.value != it) consumedOutside.value = it
   }) {
    val window = maxHeight
+   val form = adaptiveForm(maxWidth, sidebar, options.keepRailOnWideScreens, sections = sections != null)
+   // E-177. La barra laterale legge la pagina. Chi sta sopra la navigazione legge invece la scena
+   // intera, barra compresa, nelle coordinate della finestra. Si registra solo su richiesta e si
+   // riproduce lo stesso disegno a schermo. La barra in basso e quella in alto usano la sola pagina.
+   val separate = publishes && (form == AdaptiveForm.Rail || form == AdaptiveForm.Sections || form == AdaptiveForm.Sidebar)
+   val backdrop = if (separate) rememberGlassBackdrop() else published
+   val scene = if (separate) Modifier.graphicsLayer().scrimBackdrop(checkNotNull(published.layerBackdrop)) else Modifier
    // La barra di stato (scelta di Alessio del 22 novembre 2026, sulle riprese di F6B.12: il rail saliva sotto l'ora).
    // Il riquadro interno è più basso della finestra di quanto resta della barra dopo ciò che gli antenati hanno già
    // consumato: la chrome vive lì dentro, la pagina torna a finestra intera. Si legge in misura, giusto dal primo
    // fotogramma; senza barra di stato (o già consumata) tutto è com'era.
    // F8.57: dopo tutto il resto la pagina che copre la navigazione (vedi AdaptiveFullScreen.drawPortal). Si registra nel suo
    // host e si disegna qui, dove l'host l'ha posata; i tocchi e TalkBack la trovano al suo posto nel contenuto.
-   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+   BoxWithConstraints(Modifier.fillMaxSize().then(scene).windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
      .then(if (items.isEmpty()) Modifier else Modifier.onGloballyPositioned {
        it.positionInRoot().let { at -> if (fullScreen.drawerAt != at) fullScreen.drawerAt = at }
      }.drawWithContent {
@@ -725,7 +735,6 @@ fun FluidAdaptiveNavigation(
        with(fullScreen) { drawPortal() }
      })) {
     val statusTop = (window - maxHeight).value.coerceAtLeast(0f).dp
-    val form = adaptiveForm(maxWidth, sidebar, options.keepRailOnWideScreens, sections = sections != null)
     val wide = form == AdaptiveForm.Top || form == AdaptiveForm.Sidebar
     val reduced = LocalFluidMotionPolicy.current.reducedMotion
     // F8.81: aperta accanto alla pagina se l'app la vuole aperta, se non l'hanno ripiegata a mano e se la finestra ha posto

@@ -169,6 +169,14 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   solo con una chiusura che controlla qualcosa catturato (il Wrapped di Fluidify: «è ancora l'apertura di adesso?»).
 - **Voci in pila.** «Più recente» = aperta per ultima, non dichiarata per ultima. Un menu aperto da dentro un modale
   sta **sopra** il modale, non lo sostituisce.
+- **Un foglio sopra l'altro (R39 · E-176).** Con lo stesso `FluidGlassModalHost`, il secondo foglio lascia il primo
+  visibile e scurito. Il vetro legge anche i colori e il contenuto del primo, fino alla fine della chiusura.
+  Vale sia per `FluidGlassSheet` sia per `FluidGlassModalPortal(presentation = FluidGlassModalPresentation.Sheet)`.
+  Il portale mantiene l'altezza del contenuto. Non serve impostare `mode` o montare un secondo host.
+  Sul secondo foglio senza `paneTint` il velo del vetro è più fitto per proteggere il testo secondario
+  (bianco almeno al 92% in chiaro, nero almeno al 76% in scuro). Il velo dietro il foglio resta al 23% o al 31%.
+  Un `FluidAlert` nell'host sopra una pagina `FullScreen` vede la pagina aperta, comprese le modifiche di un editor.
+  Il dialogo in una finestra di sistema (`inHost = false`) segue le regole della piattaforma.
 - **Fuoco e TalkBack.** Ogni layer è un `isTraversalGroup` + `focusGroup` con un bersaglio da 1 dp che prende il fuoco
   all'apertura di un compito **modale**: senza, il primo movimento da tastiera o D-pad finiva nella pagina sotto. Un compito
   in parallelo (il popover dalla sorgente, la conferma sopra il comando, un foglio sotto `undimmedUpTo`) non lo prende: la

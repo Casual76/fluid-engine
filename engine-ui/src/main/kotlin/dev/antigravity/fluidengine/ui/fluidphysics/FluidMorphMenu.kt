@@ -76,7 +76,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMenuPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuSelection
 import dev.antigravity.fluidengine.ui.fluid.FluidOutsideTapCatcher
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassAppearance
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSurfaceSide
+import dev.antigravity.fluidengine.ui.fluid.fluidContrastRatio
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -563,9 +566,9 @@ internal fun SizedMorphMenuButton(
  *
  * @param legibilityVeil (R39 · MG-24) il **velo di leggibilità**, per un menu che sta sopra foto e video (il visore di
  *   una galleria): il pannello prende la pellicola fitta per le foto ([GlassDefaults.paneTintOnPhoto]) invece di quella
- *   dei pannelli, e il testo delle voci sta ad almeno 4,5:1 anche su una foto tutta bianca o tutta nera. Il vetro resta
- *   vetro (la sfocatura e la lente sono quelle di sempre); la pellicola è fissa, quindi non gira col fondo e le voci
- *   tengono l'inchiostro del tema. Falso, di serie: il menu di prima.
+ *   dei pannelli. La pellicola copre tutta l'area, anche col menu a cavallo fra nero e foto chiara (E-175).
+ *   Testo e icone delle voci attive usano il colore del tema locale del visore, con contrasto di almeno 4,5:1
+ *   nei temi chiaro e scuro dell'engine. La sfocatura e la lente restano quelle di sempre. Di serie è spento.
  */
 @Composable
 fun FluidMorphMenuHost(
@@ -682,14 +685,21 @@ fun FluidMorphMenuHost(
   // la goccia. Il contenuto e' in nodi fratelli della superficie, quindi lo dichiara con
   // `glassContainer`. Si registra solo mentre la goccia lo campiona.
   val menuGlass = rememberGlassBackdrop()
-  // F2.3b: il pannello possiede le sue voci e scurisce in continuo (un grande, `Modal`); le voci lo seguono. La faccia
-  // del tasto in viaggio resta del tasto.
-  val menuInk = rememberGlassInk()
-
-  // Il colore del testo sul pannello (3.0.1): l'host sta alla radice, fuori da una `Surface`, dove
-  // `LocalContentColor` vale nero. Le voci hanno il loro colore, ma una faccia del tasto o un'icona
-  // senza `tint` ereditano questo.
-  CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+  // E-175. Con il velo la tinta è fissa. Il modo continuo dei grandi avrebbe comunque cambiato
+  // l'inchiostro a seconda della foto. Con large = false la tinta Fixed tiene entrambi sullo stesso
+  // lato. La taglia ottica resta Modal, compresa la smerigliatura. Senza velo vale il ruolo di prima.
+  val menuInk = rememberGlassInk(large = if (legibilityVeil) false else null)
+  // Una tavolozza Material scura nel visore può ereditare il lato chiaro dell'app. Scegliamo il velo
+  // per il colore effettivo delle righe, anche quando il fondale cambia mentre il menu è aperto.
+  val ink = MaterialTheme.colorScheme.onSurface
+  val dark = if (legibilityVeil) {
+    fluidContrastRatio(ink, Color.Black) > fluidContrastRatio(ink, Color.White)
+  } else LocalFluidSurfaceSide.current
+  CompositionLocalProvider(
+    LocalContentColor provides ink,
+    LocalFluidSurfaceSide provides dark,
+    LocalFluidGlassAppearance provides if (legibilityVeil) null else LocalFluidGlassAppearance.current,
+  ) {
     Box(
       modifier = modifier
         .fillMaxSize()

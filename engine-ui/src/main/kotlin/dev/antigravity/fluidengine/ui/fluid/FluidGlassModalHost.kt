@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -640,6 +641,8 @@ private class FluidModalObscuredNode(var host: FluidGlassModalHostState) :
  * The host. One per app, at the root, next to [FluidNotificationHost].
  *
  * @param backdrop what the scrim refracts: the chrome's backdrop, which contains the whole page.
+ *   Un foglio o un avviso aperto sopra un altro foglio o una pagina intera vede anche quel pannello,
+ *   con il suo contenuto. Vale anche per [FluidGlassModalPortal] con presentazione Sheet.
  */
 @Composable
 fun FluidGlassModalHost(
@@ -699,12 +702,33 @@ fun FluidGlassModalHost(
       // sits over it instead of replacing it. An entry that is closed and finished animating draws
       // nothing at all and costs one float animation.
       FluidLayerModalBackScope(state) {
-        state.entries.sortedBy { it.openedAt }.forEach { entry ->
+        val ordered = state.entries.sortedBy { it.openedAt }
+        // E-176. Un foglio o un avviso legge anche i pannelli che lo precedono, fino alla fine
+        // dell'uscita. Senza un lettore sopra, nessuna registrazione in più sul foglio.
+        val lastReader = ordered.indexOfLast {
+          (it.visible || it.lifted) && (it.alert != null || it.presentation == FluidGlassModalPresentation.Sheet && !it.pageSheet)
+        }
+        var scene = backdrop
+        var overPane = false
+        ordered.forEachIndexed { index, entry ->
           if (outsideTap != null && overModal && entry === parallel) {
             key(FluidParallelOutsideTapsKey) { FluidParallelOutsideTaps(outsideTap) }
           }
           key(entry.saved ?: entry) {
-            FluidModalSavedState(saved, entry) { FluidGlassModalLayer(entry = entry, backdrop = backdrop, host = state) }
+            val pane = fluidModalSlidesUp(entry.presentation) && (entry.visible || entry.lifted)
+            val input = if (pane || entry.alert != null) scene else backdrop
+            val stackedSheet = overPane && pane && entry.presentation == FluidGlassModalPresentation.Sheet
+            val export = if (pane && index < lastReader && input != null) {
+              val layer = rememberGlassBackdrop()
+              scene = rememberCombinedGlassBackdrop(input, layer)
+              layer
+            } else null
+            if (pane) overPane = true
+            FluidModalSavedState(saved, entry) {
+              CompositionLocalProvider(LocalFluidStackedSheet provides stackedSheet) {
+                FluidGlassModalLayer(entry, input, state, export)
+              }
+            }
           }
         }
       }
@@ -822,6 +846,7 @@ private fun FluidGlassModalLayer(
   entry: FluidGlassModalEntry,
   backdrop: GlassBackdropState?,
   host: FluidGlassModalHostState,
+  export: GlassBackdropState?,
 ) {
   // Tre famiglie, un host (3.0, fase 7): l'avviso, i menu (contestuale ed Expand con azioni: il
   // pannello unico, il viaggio unico, la goccia) e i pannelli di contenuto di sempre.
@@ -852,7 +877,7 @@ private fun FluidGlassModalLayer(
     alert != null -> FluidAlertLayer(entry, alert, backdrop, host, sourceJourney, restored)
     hasActions ->
       FluidMenuLayer(entry = entry, backdrop = backdrop, host = host)
-    else -> FluidGlassModalPaneLayer(entry, backdrop, host, sourceJourney, restored)
+    else -> FluidGlassModalPaneLayer(entry, backdrop, host, sourceJourney, export, restored)
   }
 }
 
@@ -883,6 +908,7 @@ private fun FluidGlassModalPaneLayer(
   backdrop: GlassBackdropState?,
   host: FluidGlassModalHostState,
   sourceJourney: FluidSourceJourney?,
+  export: GlassBackdropState?,
   /** M1b · La voce era aperta prima della ricreazione dell'attività: parte al suo posto ([rememberFluidModalRestored]). */
   restored: Boolean = false,
 ) {
@@ -1138,6 +1164,9 @@ private fun FluidGlassModalPaneLayer(
   Box(
     modifier = Modifier
       .fillMaxSize()
+      // Si registra il pannello finito, velo e contenuto compresi, prima del fratello che lo legge.
+      // Lo strato conserva la registrazione anche quando si muove solo il foglio di sopra.
+      .then(export?.layerBackdrop?.let { Modifier.graphicsLayer().scrimBackdrop(it) } ?: Modifier)
       .semantics { isTraversalGroup = true }
       .then(rememberFluidModalFocusModifier(focus)),
   ) {
@@ -1160,7 +1189,8 @@ private fun FluidGlassModalPaneLayer(
       } else {
         { presence() * (1f - backProgress * 0.6f) }
       },
-      plain = entry.mode != null,
+      // Anche un portale Sheet senza mode scurisce il primo foglio come FluidGlassSheet.
+      plain = entry.mode != null || LocalFluidStackedSheet.current,
     )
 
     // An invisible focus target inside the overlay: without one, the first D-pad or keyboard move

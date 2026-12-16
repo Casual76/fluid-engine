@@ -484,13 +484,16 @@ class FluidMorphMenuState {
 }
 ```
 
-**Il velo di leggibilità (R39 · MG-24, MyCloud Gallery).** Sopra una griglia di foto la tinta di serie del menu
-(`panelTint()`) lascia passare abbastanza foto da far cadere le voci sotto 4,5:1 dove una foto bianca sta sotto un
-tema chiaro o una nera sotto un tema scuro. `legibilityVeil = true` dà al pannello la pellicola più fitta di
-`GlassDefaults.paneTintOnPhoto()` ([vetro.md](vetro.md), «Un tasto o un pannello sopra una foto»): ogni voce ≥ 4,5:1
-su foto bianche e nere, tema chiaro e scuro (`R39MG24MorphMenuVeilTest`: senza velo 3,52:1 nel tema scuro su foto
-bianca e 3,78:1 nel chiaro su foto nera, col velo almeno 5,54:1). Di serie è spento: il menu sopra una pagina
-resta com'era. Il velo vale per il menu che l'host disegna, non per la forma del tasto.
+**Il velo di leggibilità (R39 · MG-24 ed E-175).** Nel visore di foto o video usa
+`FluidMorphMenuHost(state, backdrop, legibilityVeil = true)`. La pellicola di
+[`GlassDefaults.paneTintOnPhoto()`](vetro.md) copre tutto il pannello. Il menu la sceglie in base al colore delle
+voci nel tema locale, anche se il visore è scuro dentro un'app chiara. Testo e icone a destra mantengono lo stesso
+colore quando il video cambia o il menu attraversa il confine fra nero e foto chiara. La lente e la sfocatura restano
+quelle del menu. Il tasto da cui parte conserva la propria tinta.
+
+Di serie il velo è spento. La tinta adattiva delle pagine può scendere sotto 4,5:1 su una foto. Con il velo le prove
+`R39MG24MorphMenuVeilTest` e `R39E175MorphMenuGlassTest` controllano almeno 4,5:1 sulle voci attive, anche con sei e sette
+righe sullo stesso fotogramma, nei due temi.
 
 **Il pannello al pixel del vetro (R39 · MG-24).** Fino alla R38 il pannello delle voci e la faccia del tasto si
 posavano troncando la posizione (`toInt()`), mentre il vetro si disegna sul rettangolo coi decimali: il nodo stava

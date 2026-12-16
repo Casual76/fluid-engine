@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.wear.components
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +50,7 @@ import org.robolectric.annotation.GraphicsMode
 class R39FW22RefreshTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private var calls = 0
+  private lateinit var listState: TransformingLazyColumnState
   private var refreshing by mutableStateOf(false)
   private val events = mutableListOf<FluidHapticEvent>()
   private val haptics = object : FluidHaptics {
@@ -58,14 +62,15 @@ class R39FW22RefreshTest {
     SemanticsProperties.StateDescription, "Aggiornamento in corso",
   ))
 
-  private fun show(reduced: Boolean = false, enabled: Boolean = true, initialItem: Int = -1) {
+  private fun show(reduced: Boolean = false, enabled: Boolean = true, initialItem: Int = -1, bezel: Boolean = true) {
     val refresh: () -> Unit = { calls++; refreshing = true }
     compose.setContent {
       FluidWearTheme {
         FluidMotionPolicyProvider(FluidMotionPolicy(durationScale = if (reduced) 0f else 1f)) {
           CompositionLocalProvider(LocalFluidHaptics provides haptics) {
-            FluidWearList(null, state = rememberFluidWearListState(initialItem),
-              onRefresh = if (enabled) refresh else null, refreshing = refreshing) {
+            listState = rememberFluidWearListState(initialItem)
+            FluidWearList(null, state = listState,
+              onRefresh = if (enabled) refresh else null, refreshing = refreshing, refreshFromBezel = bezel) {
               items((1..25).toList()) { Box(Modifier.fillMaxWidth().height(40.dp)) }
             }
           }
@@ -120,8 +125,11 @@ class R39FW22RefreshTest {
   @Test @Config(qualifiers = "it-w225dp-h225dp-round-xhdpi")
   fun ghiera225ConMovimentoRidotto() { show(reduced = true); crown() }
 
-  @Test fun azioneTalkBackUnaVoltaFinoAllaRicevuta() {
-    show()
+  @Test fun ditoAncheSenzaAggiornamentoDallaGhiera() { show(bezel = false); finger() }
+  @Test fun azioneTalkBackAncheSenzaAggiornamentoDallaGhiera() { show(bezel = false); talkBack() }
+  @Test fun azioneTalkBackUnaVoltaFinoAllaRicevuta() { show(); talkBack() }
+
+  private fun talkBack() {
     val action = list.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == "Aggiorna" }
     compose.runOnIdle { assertTrue(action.action()) }
     busy.assertExists()
@@ -164,6 +172,104 @@ class R39FW22RefreshTest {
     assertEquals(1, calls)
   }
 
+  private fun watch(initialItem: Int = -1) {
+    shadowOf(RuntimeEnvironment.getApplication().packageManager).setSystemFeature("android.hardware.rotaryencoder.lowres", false)
+    show(initialItem = initialItem)
+    compose.mainClock.autoAdvance = false
+  }
+
+  // Il Watch 7 invia AXIS_SCROLL = 1. La conversione in pixel la fa la vista Android di Compose.
+  private fun detent() {
+    compose.runOnUiThread {
+      val now = SystemClock.uptimeMillis()
+      val event = MotionEvent.obtain(
+        now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(MotionEvent.PointerProperties().apply { id = 0 }),
+        arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, 1f) }),
+        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0,
+      )
+      try {
+        compose.activity.dispatchGenericMotionEvent(event)
+      } finally {
+        event.recycle()
+      }
+    }
+    compose.mainClock.advanceTimeBy(32)
+  }
+
+  @Test fun watch7SoloScorrimentoNonMostraLArcoNeAvviaLAggiornamento() {
+    show(bezel = false)
+    compose.mainClock.autoAdvance = false
+    val window = compose.activity.window
+    val before = FluidWearCapture.round(window)
+    repeat(10) {
+      detent()
+      val frame = FluidWearCapture.round(window)
+      val d = frame.width
+      for (y in 0 until d / 12) for (x in d / 4 until 3 * d / 4) {
+        assertEquals("scatto ${it + 1}, pixel $x,$y", before.getPixel(x, y), frame.getPixel(x, y))
+      }
+    }
+    compose.mainClock.advanceTimeBy(600)
+    assertEquals(0, calls)
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun watch7SenzaLowresServonoTreScatti() {
+    watch()
+    for (count in 1..3) {
+      repeat(count) { detent() }
+      compose.mainClock.advanceTimeBy(600)
+      assertEquals("scatti $count", if (count < 3) 0 else 1, calls)
+    }
+    assertEquals(listOf(FluidHapticEvent.Threshold), events)
+  }
+
+  @Test fun watch7RisalendoInFrettaServeUnaPausaInCima() {
+    watch(initialItem = 6)
+    assertTrue(listState.canScrollBackward)
+    compose.runOnUiThread { listState.dispatchRawDelta(-10000f) }
+    compose.mainClock.advanceTimeBy(32)
+    assertTrue("lista arrivata in cima", !listState.canScrollBackward)
+    repeat(5) { detent() }
+    compose.mainClock.advanceTimeBy(500)
+    assertTrue(events.isEmpty())
+    assertEquals(0, calls)
+    repeat(3) { detent() }
+    compose.mainClock.advanceTimeBy(400)
+    assertEquals(1, calls)
+  }
+
+  @Test fun watch7ArcoGradualeEAlRilascioRientra() {
+    watch()
+    val window = compose.activity.window
+    val before = FluidWearCapture.round(window)
+    fun pixels(): Int {
+      compose.waitForIdle()
+      val current = FluidWearCapture.round(window)
+      val d = current.width
+      // Solo i pixel illuminati, il binario tenue resta fuori dalla misura.
+      return (0 until d / 8).sumOf { y ->
+        (d / 4 until 3 * d / 4).count { x ->
+          val color = current.getPixel(x, y)
+          color != before.getPixel(x, y) && android.graphics.Color.green(color) > 85
+        }
+      }
+    }
+    detent()
+    compose.mainClock.advanceTimeBy(32)
+    val start = pixels()
+    compose.mainClock.advanceTimeBy(112)
+    val peak = pixels()
+    compose.mainClock.advanceTimeBy(128)
+    val returning = pixels()
+    compose.mainClock.advanceTimeBy(800)
+    val rest = pixels()
+    assertTrue("crescita: $start → $peak", start in 1 until peak)
+    assertTrue("ritorno: $peak → $returning → $rest", returning in 1 until peak)
+    assertEquals(0, rest)
+    assertEquals(0, calls)
+  }
+
   @Test fun arcoVisibileSoloInAltoFinoAllaRicevuta() {
     show()
     val window = compose.activity.window
@@ -186,6 +292,10 @@ class R39FW22RefreshTest {
   @Test fun elencoConAggiornamentoFacoltativoInCoda() {
     val type = Class.forName("dev.antigravity.fluidengine.wear.components.FluidWearListKt")
     val int = Int::class.javaPrimitiveType
+    type.getMethod(
+      "FluidWearList", String::class.java, Modifier::class.java, TransformingLazyColumnState::class.java,
+      Function0::class.java, Boolean::class.javaPrimitiveType, Function1::class.java, Composer::class.java, int, int,
+    )
     type.getMethod(
       "FluidWearList", String::class.java, Modifier::class.java, Function1::class.java,
       TransformingLazyColumnState::class.java, Function0::class.java, Boolean::class.javaPrimitiveType,

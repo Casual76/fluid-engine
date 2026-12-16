@@ -679,7 +679,11 @@ FluidWearList(
 ```
 
 Dalla cima tira verso il basso per 48 dp oltre l'inizio dello scorrimento. Puoi anche girare indietro
-la corona di 48 dp o fare tre scatti su una ghiera a bassa risoluzione. La pausa di 220 ms dopo l'ultimo
+la corona di 48 dp o fare tre scatti con la ghiera, anche su Watch 7 senza `rotaryencoder.lowres`.
+Se risali in fretta, fermati in cima per 220 ms prima di contare gli scatti. L’arco segue la ghiera
+con una molla e rientra se ti fermi sotto soglia. Con movimento ridotto il livello cambia subito.
+Con `refreshFromBezel = false` la ghiera scorre soltanto. Il dito e TalkBack restano attivi.
+La pausa di 220 ms dopo l'ultimo
 scatto vale come rilascio. Se arrivi alla soglia, al rilascio senti una vibrazione e parte una richiesta.
 Tornando indietro sotto soglia col dito puoi annullarla.
 

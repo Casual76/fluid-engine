@@ -47,6 +47,8 @@ class R39CVSignaturesTest {
 @Suppress("unused")
 private fun OldCalls(content: FluidWearListScope.() -> Unit) {
   FluidWearList("A", Modifier, content)
+  FluidWearList("A", Modifier, rememberFluidWearListState(), {}, false, content)
+  FluidWearList("A", Modifier, content, rememberFluidWearListState(), {}, false)
   FluidWearList(title = "B", content = content)
   FluidWearList(null) { item { FluidWearListRow("C", Modifier, null, null, null, null, null, true) } }
   FluidEdgeGlowRing({ 0L }, 1L, false)

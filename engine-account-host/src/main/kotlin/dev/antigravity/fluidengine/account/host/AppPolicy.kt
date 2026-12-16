@@ -68,7 +68,7 @@ class AppPolicy(val apps: Map<String, AppEntry> = DEFAULT, val devBuild: Boolean
     }
 
   companion object {
-    val DEV_SUFFIXES = listOf(".debug", ".dev", ".e4")
+    val DEV_SUFFIXES = listOf(".debug", ".dev")
 
     /** I pacchetti dello Store: il vero e quello di sviluppo (critica M9). */
     const val STORE = "com.pampa.store"

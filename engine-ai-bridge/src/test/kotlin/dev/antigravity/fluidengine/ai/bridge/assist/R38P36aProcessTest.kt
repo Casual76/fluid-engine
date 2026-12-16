@@ -30,81 +30,84 @@ class R38P36aProcessTest {
 
   private fun folder() = Files.createTempDirectory(File("build").toPath(), "p7-jvm").toFile()
 
-  @Test fun saldoAllaScadenzaNeiDueOrdiniFraProcessi() = runTest {
+  @Test fun saldoAllaScadenzaPrimaRispostaFraProcessi() = saldoAllaScadenza("answer")
+
+  @Test fun saldoAllaScadenzaPrimaPuliziaFraProcessi() = saldoAllaScadenza("sweep")
+
+  // Un limite di tempo per ordine, con gli stessi 19 casi e una JVM distinta per ciascuno.
+  private fun saldoAllaScadenza(first: String) = runTest {
     for (mode in listOf("paid", "zero", "uncertain", "veto", "crash", "revoked", "failedDenial",
       "need0", "need7", "app0", "app7", "cancel0", "cancel7", "retry", "retry7", "lostProof",
       "beforeProposal", "beforeSave", "lostRead")) {
-      for (first in listOf("answer", "sweep")) {
-        val root = folder()
-        try {
-          child(root, "$mode-$first", 54, LateAnswerChild::class.java.name)
-          val r = RecoveryRig(root, this)
-          DataInputStream(File(root, "late").inputStream()).use { input ->
-            r.now = input.readLong()
-            val expected = input.readLong()
-            val attemptId = input.readUTF()
-            val settlement = input.readUTF()
-            if (settlement.isNotEmpty()) r.settled.add(settlement)
-            val receipt = AiAssistTranscriptionReceipt("EUR", input.readLong(), input.readLong(), input.readLong(),
-              input.readInt(), chunks = 2, spent = input.readBoolean(), cost = input.readUTF())
-            val limits = buildMap {
-              repeat(input.readInt()) {
-                put(input.readUTF(), AiAssistServiceQuota(input.readLong(), input.readLong(), input.readInt()))
-              }
+      val root = folder()
+      try {
+        child(root, "$mode-$first", 54, LateAnswerChild::class.java.name)
+        val r = RecoveryRig(root, this)
+        DataInputStream(File(root, "late").inputStream()).use { input ->
+          r.now = input.readLong()
+          val expected = input.readLong()
+          val attemptId = input.readUTF()
+          val settlement = input.readUTF()
+          if (settlement.isNotEmpty()) r.settled.add(settlement)
+          val receipt = AiAssistTranscriptionReceipt("EUR", input.readLong(), input.readLong(), input.readLong(),
+            input.readInt(), chunks = 2, spent = input.readBoolean(), cost = input.readUTF())
+          val limits = buildMap {
+            repeat(input.readInt()) {
+              put(input.readUTF(), AiAssistServiceQuota(input.readLong(), input.readLong(), input.readInt()))
             }
-            val request = r.request.copy(onWordsQuota = "wait")
-            val pending = if (attemptId.isBlank()) null else
-              AiAssistTranscribeAttempt(attemptId, NotesP7, First, 0, r.parts.first(), r.paid, 11, request, true)
-            val released = input.readBoolean()
-            r.jobs.put(AiAssistTranscribeJob(NotesP7, First, r.now - AiAssistTranscribe.Lifetime,
-              request.takeUnless { released }, r.audio.takeUnless { released }, receipt, state = input.readUTF(),
-              reason = input.readUTF().ifEmpty { null }, released = released,
-              parts = if (released) emptyList() else r.parts, audioReleased = true, expiresAt = expected,
-              finishedAt = input.readLong().takeIf { it > 0 }, attempt = pending,
-              control = AiAssistTranscribeControl(quotas = limits)))
           }
-          repeat(2) { r.restart(true); r.worker.runWorker() }
-          val revoked = mode == "revoked" || mode == "failedDenial"
-          val returned = mode.last().isDigit()
-          val reason = when {
-            mode.startsWith("cancel") -> "by_app"
-            returned || revoked -> "consent_revoked"
-            else -> "expired"
-          }
-          assertEquals(reason, r.row().reason)
-          if (returned) assertTrue(r.row().released && r.row().chunks.isEmpty() && r.row().attempt == null)
-          if (mode == "failedDenial") {
-            assertEquals(AiAssistConsentState.Denied, r.host.needConsent(NotesP7, "transcribe"))
-            assertTrue(r.row().released)
-            r.host.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Allowed)
-            r.restart()
-            assertNull(r.state().result)
-          }
-          val uncertain = mode == "uncertain" || mode == "crash" || mode == "lostProof" || mode == "lostRead" || revoked
-          assertEquals(if (uncertain) 11L else 0L, r.row().receipt.uncertainMicros)
-          assertEquals(if (uncertain) 11L else if (mode in setOf("paid", "retry", "beforeProposal", "beforeSave") || mode.endsWith("7")) 7L else 0L, r.row().receipt.spentMicros)
-          assertEquals(0L, r.row().receipt.reservedMicros)
-          assertEquals(when {
-            uncertain -> "MAY_HAVE_DISPATCHED"
-            mode == "veto" -> "NOT_DISPATCHED"
-            else -> "RESPONSE_RECEIVED"
-          }, r.settled.single())
+          val request = r.request.copy(onWordsQuota = "wait")
+          val pending = if (attemptId.isBlank()) null else
+            AiAssistTranscribeAttempt(attemptId, NotesP7, First, 0, r.parts.first(), r.paid, 11, request, true)
+          val released = input.readBoolean()
+          r.jobs.put(AiAssistTranscribeJob(NotesP7, First, r.now - AiAssistTranscribe.Lifetime,
+            request.takeUnless { released }, r.audio.takeUnless { released }, receipt, state = input.readUTF(),
+            reason = input.readUTF().ifEmpty { null }, released = released,
+            parts = if (released) emptyList() else r.parts, audioReleased = true, expiresAt = expected,
+            finishedAt = input.readLong().takeIf { it > 0 }, attempt = pending,
+            control = AiAssistTranscribeControl(quotas = limits)))
+        }
+        repeat(2) { r.restart(true); r.worker.runWorker() }
+        val revoked = mode == "revoked" || mode == "failedDenial"
+        val returned = mode.last().isDigit()
+        val reason = when {
+          mode.startsWith("cancel") -> "by_app"
+          returned || revoked -> "consent_revoked"
+          else -> "expired"
+        }
+        assertEquals(reason, r.row().reason)
+        if (returned) assertTrue(r.row().released && r.row().chunks.isEmpty() && r.row().attempt == null)
+        if (mode == "failedDenial") {
+          assertEquals(AiAssistConsentState.Denied, r.host.needConsent(NotesP7, "transcribe"))
+          assertTrue(r.row().released)
+          r.host.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Allowed)
+          r.restart()
+          assertNull(r.state().result)
+        }
+        val uncertain = mode == "uncertain" || mode == "crash" || mode == "lostProof" || mode == "lostRead" || revoked
+        assertEquals(if (uncertain) 11L else 0L, r.row().receipt.uncertainMicros)
+        assertEquals(if (uncertain) 11L else if (mode in setOf("paid", "retry", "beforeProposal", "beforeSave") || mode.endsWith("7")) 7L else 0L, r.row().receipt.spentMicros)
+        assertEquals(0L, r.row().receipt.reservedMicros)
+        assertEquals(when {
+          uncertain -> "MAY_HAVE_DISPATCHED"
+          mode == "veto" -> "NOT_DISPATCHED"
+          else -> "RESPONSE_RECEIVED"
+        }, r.settled.single())
+        assertTrue(r.calls.isEmpty())
+        if (!returned && !revoked && mode !in setOf("crash", "lostProof", "lostRead", "veto")) {
+          val end = r.now + 900_000
+          r.start(r.request.copy(jobId = Second, onWordsQuota = "wait"))
+          r.steps(2)
+          assertEquals(end, r.client.transcriptionStatus(Second).eligibleAt)
+          r.now = end - 1
+          r.restart()
+          r.worker.runWorker()
           assertTrue(r.calls.isEmpty())
-          if (!returned && !revoked && mode !in setOf("crash", "lostProof", "lostRead", "veto")) {
-            val end = r.now + 900_000
-            r.start(r.request.copy(jobId = Second, onWordsQuota = "wait"))
-            r.steps(2)
-            assertEquals(end, r.client.transcriptionStatus(Second).eligibleAt)
-            r.now = end - 1
-            r.restart()
-            r.worker.runWorker()
-            assertTrue(r.calls.isEmpty())
-            r.now++
-            r.worker.runWorker()
-            assertEquals("done", r.client.transcriptionStatus(Second).state)
-          }
-        } finally { root.deleteRecursively() }
-      }
+          r.now++
+          r.worker.runWorker()
+          assertEquals("done", r.client.transcriptionStatus(Second).state)
+        }
+      } finally { root.deleteRecursively() }
     }
   }
 

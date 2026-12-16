@@ -1356,10 +1356,10 @@ fun SyncStatus.lastSyncLabel(
  * Deprecata e non cancellata (la rimozione è prevista per la 3.0).
  */
 @Deprecated(
-  message = "Era una AssistChip di Material; adesso è un FluidChip non selezionato. Usa FluidChip " +
+  message = "Era una AssistChip di Material; adesso è un FluidChip di azione. Usa FluidChip con selectable = false " +
     "(o FluidButton con stile Tinted, se l'azione deve spiccare).",
   replaceWith = ReplaceWith(
-    "FluidChip(label = label, selected = false, onClick = onClick, modifier = modifier)",
+    "FluidChip(label = label, selected = false, onClick = onClick, modifier = modifier, selectable = false)",
     "dev.antigravity.fluidengine.ui.fluid.FluidChip",
   ),
 )
@@ -1374,6 +1374,7 @@ fun FluidQuickAction(
     selected = false,
     onClick = onClick,
     modifier = modifier,
+    selectable = false,
   )
 }
 

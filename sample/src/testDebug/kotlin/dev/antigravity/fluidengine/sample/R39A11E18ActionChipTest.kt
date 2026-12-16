@@ -38,6 +38,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Folder
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.ui.theme.FluidQuickAction
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +87,22 @@ class R39A11E18ActionChipTest {
         FluidIcon(FluidIcons.Folder, null)
       }
     }
+  }
+
+  @Suppress("DEPRECATION")
+  @Test fun ancheLaVecchiaAzioneRapidaRestaUnTastoSenzaSelezione() {
+    compose.setContent {
+      FluidTheme(EngineSettings()) {
+        FluidQuickAction("Apri", Modifier.testTag("rapida")) { clicks++ }
+      }
+    }
+    compose.frames(10)
+    val action = node("rapida")
+    assertFalse(SemanticsProperties.Selected in action.config)
+    assertEquals(Role.Button, action.config.getOrNull(SemanticsProperties.Role))
+    compose.onNodeWithTag("rapida").performTouchInput { click() }
+    compose.frames(20)
+    assertEquals(1, clicks)
   }
 
   private fun show(glass: Boolean) {

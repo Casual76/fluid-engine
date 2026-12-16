@@ -962,7 +962,7 @@ titolo appena questo viaggia al centro della barra. Un rosso che non si puo' int
 | nome vecchio | cosa e' adesso |
 |---|---|
 | `FluidTopHeader` | ancora una `LargeTopAppBar` di Material, senza vetro e col titolo che si ripiega nella barra invece che nella pagina. **Non delega.** → `FluidScreen`, o `FluidCollapsingTitle` + `FluidCollapsingTopBar` |
-| `FluidQuickAction(label, onClick)` | delega a `FluidChip(selected = false)`: pillola quieta alta ≥ 48 dp, una riga sola (una `AssistChip` ne disegnava 32 in un bersaglio da 48). Per un'azione che deve spiccare: `FluidButton(style = Tinted)` |
+| `FluidQuickAction(label, onClick)` | delega a `FluidChip(selected = false, selectable = false)`: pillola quieta alta ≥ 48 dp, una riga sola (una `AssistChip` ne disegnava 32 in un bersaglio da 48). Per un'azione che deve spiccare: `FluidButton(style = Tinted)` |
 | `FluidHeroCard` | **non delega**: una `Surface` col `MaterialTheme.shapes.extraLarge` (circolare) e un'icona di default da laureato (un'idea di dominio che l'engine non dovrebbe avere). → `FluidHero`, o `FluidCard(highlighted = true)` |
 | `FluidListItem(title, subtitle, supporting, trailing)` | delega a `FluidListRow`: il vecchio `subtitle` e' l'`eyebrow`, `supporting` e' il `subtitle`, `trailing` e' il `badge` (e **sostituisce** la chevron: `disclosure = trailing == null`) |
 

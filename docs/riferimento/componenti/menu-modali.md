@@ -1110,12 +1110,14 @@ fun FluidAlert(
   actions: List<FluidAlertAction>,
   inHost: Boolean = true,
   content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
 )
 // lo stesso con `source: FluidTransitionSource?` prima del contenuto, e la forma a dato:
 fun <T : Any> FluidAlert(
   item: T?, onDismissRequest: () -> Unit, title: (T) -> String, modifier: Modifier = Modifier,
   message: ((T) -> String?)? = null, actions: (T) -> List<FluidAlertAction>, inHost: Boolean = true,
   source: FluidTransitionSource? = null, content: (@Composable ColumnScope.(T) -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
 )
 
 data class FluidAlertAction(
@@ -1182,9 +1184,13 @@ if (mostra) {
   d'errore, `enabled = false` al 35%.
 - **Sopra la tastiera** (`imePadding`), quindi con un campo nel `content` non gli finisce sotto.
 - **A11y**: i pulsanti sono `clickable(role = Button)` per TalkBack e tastiera (dal dito sceglie la selezione: il pannello consuma il
-  down prima, un click solo); il titolo è il `paneTitle`; il fuoco entra nella card e lo prende il primo figlio che lo vuole (il
-  campo di un `FluidPromptAlert`, e con lui la tastiera). Tab, frecce, Esc e ritorno del fuoco sono quelli degli altri
-  modali (P-74, § «Il fuoco, il back, la semantica»).
+  down prima, un click solo). Il titolo è il `paneTitle`.
+- **Fuoco iniziale (R39 · E-168).** Se passi un contenuto, di serie il fuoco resta sulla card
+  (`FluidAlertInitialFocus.Card`). Il campo aspetta il tocco o il Tab. Se serve scrivere subito, metti il campo
+  come primo controllo e passa `initialFocus = FluidAlertInitialFocus.FirstControl`. Vale anche con icona,
+  sorgente, dato, finestra separata e alla ricreazione. Le chiamate con il contenuto fra graffe in fondo
+  restano valide. Gli avvisi con soli comandi si comportano come prima.
+- **Tab, frecce, Esc e ritorno del fuoco** sono quelli degli altri modali (P-74, § «Il fuoco, il back, la semantica»).
 - **Senza host, o `inHost = false`**: il `Dialog` di piattaforma — vetro dipinto, arriva da 1,12 (scende a 1), card ≤ 280 dp.
 
 **Trappole.** Una `FluidAlert` con zero azioni ha come unica uscita lo scrim e il back. Con una azione sola sta in pila,
@@ -1275,6 +1281,7 @@ fun FluidPromptAlert(
   selectAll: Boolean = true,
   singleLine: Boolean = true,
   initialSelection: TextRange? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.FirstControl,
 )
 ```
 
@@ -1303,8 +1310,9 @@ if (overlay == DemoOverlay.Calibrate) {
 - **Validazione e conferma vedono lo stesso testo** (`fluidPromptText`): se la validazione guardasse il campo grezzo e la
   conferma quello ritagliato, «  » sarebbe valido e confermerebbe una stringa vuota.
 - **L'invio conferma**, solo se la validazione lo permette (`ImeAction.Done`; `Go` o `Send` se lo dai a `keyboardOptions`).
-- **Si apre pronto a scrivere**: il campo prende il fuoco da solo (con `runCatching`: una finestra non pronta non fa cadere
-  l'app) e con `selectAll` il testo iniziale è tutto selezionato.
+- **Si apre pronto a scrivere.** Di serie il campo prende il fuoco da solo. Con `selectAll` il testo iniziale è
+  tutto selezionato. Per attendere un tocco o il Tab passa `initialFocus = FluidAlertInitialFocus.Card`.
+  La scelta vale anche alla ricreazione. Chiudere la tastiera e aggiornare il testo lascia la tastiera chiusa.
 - **Rinomina senza l’estensione** (F8.46): per `"Vacanze.zip"` passa `initialSelection = TextRange(0, 7)` e
   scrivere «Mare» dà `"Mare.zip"`. La selezione esplicita prevale su `selectAll`. Un intervallo vuoto posiziona il
   cursore e quello già salvato si ripristina insieme al testo.

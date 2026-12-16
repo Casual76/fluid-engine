@@ -353,6 +353,22 @@ mentre salva lo prende il foglio e non fa niente (R4); prima e fuori dal salvata
 Android e l'attività si chiudeva senza che l'app lo sapesse). A salvataggio finito, o mentre il foglio si sta già
 chiudendo, Indietro torna ad Android come sempre. La destinazione scelta si salva per chiave e resta dopo una rotazione.
 
+**La destinazione (R39 · E-165).** Usa un ID stabile per ogni cartella. Finché nessuno ha scelto, il foglio segue
+`initialDestination` o la prima proposta disponibile. Una scelta a mano o restituita da «Scegli…» vale per ID anche
+se cambiano l'ordine, le altre cartelle o la proposta iniziale. «Salva» aspetta la risposta. Annullare conserva
+la spunta precedente. Una cartella esterna appare una volta sola. Se una cartella scelta sparisce, il foglio spiega
+il motivo e disattiva «Salva» fino a una nuova scelta. `onSave` riceve la destinazione con la spunta.
+
+**Durante la copia (R39 · E-164, E-172).** La riga «Copio…» con la barra e il campo «Nome» del file singolo
+si dividono lo stesso spazio. Anche con più file lo spazio della barra resta a copia finita. Con le stesse
+destinazioni il dito ritrova la stessa riga. Un errore che aggiunge un messaggio o «Riprova» richiede spazio
+proprio. Quando ci sono altre righe, il bordo inferiore sfuma. In fondo la sfumatura sparisce e resta spazio
+sotto «Scegli…», sopra la barra dei gesti.
+
+**Più file (R39 · E-163).** Le anteprime si dividono la larghezza se ciascuna ha almeno 180 dp a testo normale.
+Con i caratteri ingranditi la misura cresce. Quando serve scorrere in orizzontale, il bordo verso gli altri file
+sfuma. Ogni anteprima mostra il nome anche su più righe, la misura se nota e lo stato. TalkBack li legge insieme.
+
 **Una ricreazione non interrompe il lavoro** (R5, Sol W4 3). Dentro un'attività `rememberFluidShareInState` tiene lo
 stato, la copia e il salvataggio in una sessione dell'arrivo che sopravvive alla ricreazione (un `ViewModel` con la
 chiave della cartella dell'arrivo). Una rotazione, il tema o la lingua che cambiano in un'app che lascia ad Android la
@@ -369,7 +385,9 @@ ricreazione lo cancellava, il foglio ripartiva da «Leggo…» e lasciava salvar
 - **Vetro fermo.** Il foglio vive nella finestra trasparente di un'attività sopra un'altra app: lì il vetro non può
   piegare ciò che sta sotto, perché l'altra app non si cattura. Il foglio è il materiale del modale dell'engine sopra il
   velo dei fogli (23%, 31% sullo scuro), e dietro la finestra Android sfoca l'altra app (`FLAG_BLUR_BEHIND`, 24 dp) dove
-  può (Android 12 e oltre, sfocatura fra finestre accesa). Dove non può, il film è pieno.
+  può (Android 12 e oltre, sfocatura fra finestre accesa). Dalla R39 (E-161) il riempimento copre il 95% anche
+  quando Android dichiara la sfocatura attiva, perché questa indicazione da sola non garantisce che le lettere
+  dietro siano sfocate. A sfocatura spenta copre il 97%. Il foglio segue il cambio anche a finestra aperta.
 - **Sotto il bordo.** Il foglio continua 48 dp sotto il bordo dello schermo, come i fogli dell'engine: il bordo in basso
   del vetro, che campiona oltre se stesso, resta fuori vista, e la barra di navigazione sta dentro il materiale. Il
   contenuto resta sopra la barra coi suoi margini.

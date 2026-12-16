@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,6 +22,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.translate
@@ -331,6 +336,23 @@ data class FluidAlertAction(
   enum class Emphasis { Normal, Preferred, Destructive }
 }
 
+/** Dove entra il fuoco all'apertura di un avviso con contenuto, anche dopo una ricreazione. */
+@Immutable
+class FluidAlertInitialFocus private constructor() {
+  companion object {
+    /** L'avviso attende un tocco o il Tab. Di serie in [FluidAlert]. */
+    val Card = FluidAlertInitialFocus()
+
+    /** Il primo controllo che accetta il fuoco, per esempio il campo di [FluidPromptAlert]. */
+    val FirstControl = FluidAlertInitialFocus()
+  }
+}
+
+// Il richiedente precede il modificatore della card. Se manca un bersaglio proprio,
+// il gruppo inoltra la richiesta al primo controllo. Gli avvisi di soli comandi restano invariati.
+private fun Modifier.alertTarget(initialFocus: FluidAlertInitialFocus, hasContent: Boolean): Modifier =
+  if (hasContent && initialFocus == FluidAlertInitialFocus.Card) focusable() else this
+
 /**
  * Dialogo di avviso moderno (4.0, F8.136).
  *
@@ -347,6 +369,8 @@ data class FluidAlertAction(
  * esce con `1,0 → 0,97` in `150 ms` anche dopo la rimozione dalla composizione. Senza host, o con [inHost]
  * falso, usa la `Dialog` di piattaforma con lo stesso identico layout e vetro dipinto.
  *
+ * @param initialFocus con un contenuto, [FluidAlertInitialFocus.Card] attende il tocco o il Tab.
+ *   Per scrivere subito, metti il campo per primo e passa [FluidAlertInitialFocus.FirstControl].
  * @param inHost falso per restare nella finestra di piattaforma anche con l'host. Dalla 3.0.
  */
 @Composable
@@ -358,8 +382,9 @@ fun FluidAlert(
   actions: List<FluidAlertAction>,
   inHost: Boolean = true,
   content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
 ) = FluidAlert(
-  onDismissRequest, title, modifier, message, actions, inHost, source = null, content = content,
+  onDismissRequest, title, modifier, message, actions, inHost, source = null, content = content, initialFocus = initialFocus,
 )
 
 /** Un avviso che prende il posto di [source] mentre chiede una decisione e vi rientra al congedo. */
@@ -373,6 +398,7 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource?,
   content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
 ) = FluidAlert(
   onDismissRequest = onDismissRequest,
   title = title,
@@ -383,6 +409,7 @@ fun FluidAlert(
   inHost = inHost,
   source = source,
   content = content,
+  initialFocus = initialFocus,
 )
 
 /** Un avviso moderno con icona opzionale in testa (4.0, F8.136). */
@@ -397,7 +424,9 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
 ) {
+  val card = modifier.alertTarget(initialFocus, content != null)
   val host = LocalFluidGlassModalHostState.current
   if (inHost && host != null) {
     FluidAlertInHost(
@@ -408,14 +437,14 @@ fun FluidAlert(
         message = message,
         actions = actions,
         content = content,
-        modifier = modifier,
+        modifier = card,
         icon = icon,
       ),
       source = source,
     )
     return
   }
-  FluidAlertDialog(onDismissRequest, title, modifier, message, actions, content, icon = icon)
+  FluidAlertDialog(onDismissRequest, title, card, message, actions, content, icon = icon)
 }
 
 /** L'avviso compare quando [item] è presente. Il dato mostrato resta disponibile durante l'uscita. */
@@ -430,21 +459,132 @@ fun <T : Any> FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   content: (@Composable ColumnScope.(T) -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
 ) {
   var lastItem by remember { mutableStateOf(item) }
   if (item != null) lastItem = item
   val shown = lastItem ?: return
   val spec = FluidAlertSpec(
     title(shown), message?.invoke(shown), actions(shown),
-    content?.let { body -> { body(shown) } }, modifier,
+    content?.let { body -> { body(shown) } }, modifier.alertTarget(initialFocus, content != null),
   )
   val host = LocalFluidGlassModalHostState.current
   if (inHost && host != null) {
     FluidAlertInHost(host, onDismissRequest, spec, source, visible = item != null)
   } else if (item != null) {
-    FluidAlertDialog(onDismissRequest, spec.title, modifier, spec.message, spec.actions, spec.content)
+    FluidAlertDialog(onDismissRequest, spec.title, spec.modifier, spec.message, spec.actions, spec.content)
   }
 }
+
+// Anche FluidAlert(…) { … } resta valido. Il corpo è obbligatorio qui, così le chiamate
+// senza contenuto e quelle con content = … scelgono sempre le firme sopra.
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  body: (@Composable ColumnScope.() -> Unit),
+) = FluidAlert(
+  onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus,
+)
+
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  icon: ImageVector?,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  body: (@Composable ColumnScope.() -> Unit),
+) = FluidAlert(
+  onDismissRequest, title, icon, modifier, message, actions, inHost, source, body, initialFocus,
+)
+
+@Composable
+fun <T : Any> FluidAlert(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  title: (T) -> String,
+  modifier: Modifier = Modifier,
+  message: ((T) -> String?)? = null,
+  actions: (T) -> List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  body: (@Composable ColumnScope.(T) -> Unit),
+) = FluidAlert(
+  item, onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
+) = FluidAlert(
+  onDismissRequest, title, modifier, message, actions, inHost, content, FluidAlertInitialFocus.Card,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource?,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
+) = FluidAlert(
+  onDismissRequest, title, modifier, message, actions, inHost, source, content, FluidAlertInitialFocus.Card,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  icon: ImageVector?,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
+) = FluidAlert(
+  onDismissRequest, title, icon, modifier, message, actions, inHost, source, content, FluidAlertInitialFocus.Card,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun <T : Any> FluidAlert(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  title: (T) -> String,
+  modifier: Modifier = Modifier,
+  message: ((T) -> String?)? = null,
+  actions: (T) -> List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  content: (@Composable ColumnScope.(T) -> Unit)? = null,
+) = FluidAlert(
+  item, onDismissRequest, title, modifier, message, actions, inHost, source, content, FluidAlertInitialFocus.Card,
+)
 
 /**
  * L'avviso nell'host: una voce dell'host che dura quanto la composizione del chiamante, e un po' di
@@ -560,8 +700,15 @@ internal fun FluidAlertDialog(
       window.setDimAmount(paintedDialogDim(liquid, darkSide, platformDim ?: window.attributes.dimAmount))
     }
     val alertShape = FluidAlertDefaults.PanelShape
+    // La finestra separata ha un albero del fuoco proprio. Chiedilo qui una sola volta,
+    // quando il contenuto è montato, mai al ritorno da Indietro o dopo una modifica del testo.
+    val card = if (content == null) modifier else {
+      val requester = remember { FocusRequester() }
+      LaunchedEffect(Unit) { runCatching { requester.requestFocus() } }
+      Modifier.focusRequester(requester).then(modifier).focusGroup()
+    }
     Column(
-      modifier = modifier
+      modifier = card
         .graphicsLayer {
           val s = fluidAlertEnterScaleAt(scaleProgress.value)
           scaleX = s

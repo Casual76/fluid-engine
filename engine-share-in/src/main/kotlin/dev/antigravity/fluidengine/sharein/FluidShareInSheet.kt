@@ -16,10 +16,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,12 +37,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,22 +58,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -79,6 +89,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -91,10 +102,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChoiceRow
+import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.FluidFileStatus
 import dev.antigravity.fluidengine.ui.fluid.FluidFileTile
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
@@ -105,7 +118,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidFileGlyph
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
@@ -120,6 +136,8 @@ import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidTone
+import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +145,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
+import java.util.function.Consumer
 
 /** Dove l'app puo' mettere cio' che arriva: un quaderno, un album, una cartella del NAS. */
 @Immutable
@@ -541,6 +559,21 @@ data class FluidShareInLabels(
   }
 }
 
+// Le parole aggiunte dopo la R38 vivono fuori dal costruttore e da copy di FluidShareInLabels.
+private object ShareInDestinationStrings {
+  @Composable
+  fun of(language: FluidLanguage): String =
+    if (language == FluidLanguage.of(LocalContext.current)) {
+      stringResource(R.string.fluid_share_in_destination_unavailable)
+    } else {
+      // La lingua scelta dentro l'app può anche essere assente dalle risorse installate.
+      language.pick(
+        "La destinazione non è più disponibile. Scegline un’altra.",
+        "This destination is no longer available. Choose another one.",
+      )
+    }
+}
+
 /** I tag dei test e delle riprese. */
 object FluidShareInTags {
   const val Sheet = "fluid-share-in:foglio"
@@ -549,6 +582,10 @@ object FluidShareInTags {
   const val Cancel = "fluid-share-in:annulla"
   const val Preview = "fluid-share-in:anteprima"
   const val Status = "fluid-share-in:stato"
+
+  /** Sfumature visibili finché resta altro da scorrere. */
+  const val MoreRows = "fluid-share-in:altre-righe"
+  const val MoreFiles = "fluid-share-in:altri-file"
 
   /** F8.88 · Il campo del nome di un file solo. */
   const val Name = "fluid-share-in:nome"
@@ -644,19 +681,41 @@ fun FluidShareInSheet(
   val appear = remember { Animatable(if (reduced) 1f else 0f) }
   val drag = remember { Animatable(0f) }
   var sheetHeight by remember { mutableStateOf(0) }
-  // R2 · La destinazione scelta si salva per chiave: resta dopo una rotazione.
-  var chosenId by rememberSaveable(destinations.map { it.id }, initialDestination) {
-    mutableStateOf((destinations.firstOrNull { it.id == initialDestination } ?: destinations.firstOrNull())?.id)
+  // E-165 · Un solo stato per arrivo, anche mentre «Scegli…» aspetta. Finché nessuno ha scelto
+  // seguiamo la scorciatoia. Dopo una scelta, null significa che occorre sceglierne un'altra.
+  var manual by rememberSaveable(state) { mutableStateOf(false) }
+  var chosenId by rememberSaveable(state) { mutableStateOf<String?>(null) }
+  fun select(id: String) {
+    manual = true
+    chosenId = id
   }
-  // F8.88 (E-54) · La cartella data da «Scegli…» sta nello stato dell'arrivo (resta dopo una ricreazione, come la copia)
-  // e si mette in fondo alla lista, se l'app non l'ha già fra le sue.
-  val picked = state.picked?.takeIf { p -> onChooseDestination != null && destinations.none { it.id == p.id } }
-  val shown = if (picked != null) destinations + picked else destinations
-  val chosen = shown.firstOrNull { it.id == chosenId } ?: shown.firstOrNull()
+  val proposals by rememberUpdatedState(destinations)
+  val external = state.picked
+  val shown = when {
+    external == null -> destinations
+    destinations.any { it.id == external.id } -> {
+      // Da qui in poi l'app ne dichiara la disponibilità. Non far riemergere una copia
+      // obsoleta della cartella se in seguito scompare dalle proposte.
+      SideEffect { state.picked = null }
+      destinations
+    }
+    onChooseDestination != null -> destinations + external
+    else -> destinations
+  }
+  val chosen = if (manual) {
+    shown.firstOrNull { it.id == chosenId }
+  } else {
+    shown.firstOrNull { it.id == initialDestination } ?: shown.firstOrNull()
+  }
+  val unavailable = if (manual && chosen == null) {
+    // Se il volume ricompare non riattivare «Salva» senza una conferma.
+    if (chosenId != null) SideEffect { chosenId = null }
+    ShareInDestinationStrings.of(fluidLanguage())
+  } else null
   val renaming = editableName && state.single != null
   val nameOk = !renaming || state.singleName() != null
-  var choosing by remember { mutableStateOf(false) }
-  val blur = remember(context) { FluidShareInWindow.blurAvailable(context) }
+  var choosing by remember(state) { mutableStateOf(false) }
+  val blur = rememberShareInBlur(context)
 
   LaunchedEffect(Unit) { if (!reduced) appear.animateTo(1f, FluidMotion.PopoverOpenY) }
 
@@ -725,6 +784,7 @@ fun FluidShareInSheet(
   }
 
   fun save() {
+    if (choosing) return
     val target = chosen ?: return
     launchSaveWork { saving -> onSave(target, saving) }
   }
@@ -742,8 +802,11 @@ fun FluidShareInSheet(
     scope.launch {
       try {
         pick()?.let { destination ->
-          state.picked = destination
-          chosenId = destination.id
+          // Un ID proposto non deve rinascere come cartella esterna se il volume viene tolto.
+          state.picked = destination.takeIf {
+            destinations.none { it.id == destination.id } && proposals.none { it.id == destination.id }
+          }
+          select(destination.id)
         }
       } catch (c: CancellationException) {
         throw c
@@ -844,86 +907,166 @@ fun FluidShareInSheet(
           { save() },
           style = FluidButtonStyle.Filled,
           size = FluidButtonSize.Small,
-          enabled = state.phase == FluidShareInPhase.Ready && chosen != null && nameOk,
+          enabled = state.phase == FluidShareInPhase.Ready && !choosing && chosen != null && nameOk,
           loading = state.phase == FluidShareInPhase.Saving,
-          modifier = Modifier.testTag(FluidShareInTags.Save),
+          modifier = Modifier.testTag(FluidShareInTags.Save)
+            .semantics { if (unavailable != null) stateDescription = unavailable },
         )
       }
-      Column(
-        Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Spacer(Modifier.height(4.dp))
-        IncomingPreview(state, labels)
-        if (renaming) {
-          val copy = state.single
-          if (copy != null) SingleNameField(state, copy, labels)
-        }
-        // Lo stato lo cambia l'app (la copia che avanza, il salvataggio): entra sfocato e lo legge TalkBack.
-        FluidGlassContentTransition(
-          targetState = statusText(state, labels, state.failed),
-          modifier = Modifier.fillMaxWidth().testTag(FluidShareInTags.Status).semantics { liveRegion = LiveRegionMode.Polite },
-          blurReference = 20.dp,
-          contentAlignment = Alignment.CenterStart,
-        ) { text ->
-          if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        val progress = state.progress
-        if (state.phase == FluidShareInPhase.Copying) {
-          FluidProgressBar(progress = { progress?.fraction ?: 0f }, modifier = Modifier.fillMaxWidth())
-        }
-        val idle = state.phase == FluidShareInPhase.Ready || state.phase == FluidShareInPhase.Nothing
-        if (showRetry && idle && state.retryable.isNotEmpty()) {
-          FluidButton(labels.retry, { retry() }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Small,
-            leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) }, modifier = Modifier.testTag(FluidShareInTags.Retry))
-        }
-        if ((shown.isNotEmpty() || onChooseDestination != null) && state.phase != FluidShareInPhase.Nothing) {
-          Text(labels.destination, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          FluidListGroup {
-            shown.forEachIndexed { index, destination ->
-              if (index > 0) FluidListDivider()
-              FluidChoiceRow(
-                title = destination.title,
-                subtitle = destination.subtitle,
-                selected = chosen?.id == destination.id,
-                onSelect = { chosenId = destination.id },
-                modifier = Modifier.testTag(FluidShareInTags.destination(destination.id)),
-                leading = destination.icon?.let { icon -> @Composable { FluidIcon(icon, contentDescription = null) } },
-              )
-            }
-            if (onChooseDestination != null) {
-              if (shown.isNotEmpty()) FluidListDivider()
-              FluidListRow(
-                title = labels.choose,
-                subtitle = "",
-                leading = { FluidIcon(FluidIcons.Folder, contentDescription = null) },
-                onClick = { choose() },
-                modifier = Modifier.testTag(FluidShareInTags.Choose),
-              )
+      val scroll = rememberScrollState()
+      Box(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+        Column(
+          Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Spacer(Modifier.height(4.dp))
+          IncomingPreview(state, labels)
+          CopyAndName(state, labels, editableName)
+          val idle = state.phase == FluidShareInPhase.Ready || state.phase == FluidShareInPhase.Nothing
+          if (showRetry && idle && state.retryable.isNotEmpty()) {
+            FluidButton(labels.retry, { retry() }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Small,
+              leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) }, modifier = Modifier.testTag(FluidShareInTags.Retry))
+          }
+          if (unavailable != null) {
+            Text(unavailable, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+          }
+          if ((shown.isNotEmpty() || onChooseDestination != null) && state.phase != FluidShareInPhase.Nothing) {
+            Text(labels.destination, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FluidListGroup {
+              shown.forEachIndexed { index, destination ->
+                if (index > 0) FluidListDivider()
+                FluidChoiceRow(
+                  title = destination.title,
+                  subtitle = destination.subtitle,
+                  selected = chosen?.id == destination.id,
+                  onSelect = { select(destination.id) },
+                  modifier = Modifier.testTag(FluidShareInTags.destination(destination.id)),
+                  leading = destination.icon?.let { icon -> @Composable { FluidIcon(icon, contentDescription = null) } },
+                )
+              }
+              if (onChooseDestination != null) {
+                if (shown.isNotEmpty()) FluidListDivider()
+                FluidListRow(
+                  title = labels.choose,
+                  subtitle = "",
+                  leading = { FluidIcon(FluidIcons.Folder, contentDescription = null) },
+                  onClick = { choose() },
+                  modifier = Modifier.testTag(FluidShareInTags.Choose),
+                )
+              }
             }
           }
-        }
-        if (actions.isNotEmpty() && state.phase != FluidShareInPhase.Nothing) {
-          val actionEnabled = state.phase == FluidShareInPhase.Ready && nameOk && state.content != null
-          FluidListGroup {
-            actions.forEachIndexed { index, action ->
-              if (index > 0) FluidListDivider()
-              FluidListRow(
-                title = action.title,
-                subtitle = action.subtitle,
-                leading = action.icon?.let { icon -> @Composable { FluidIcon(icon, contentDescription = null) } },
-                onClick = if (actionEnabled) ({ runAction(action) }) else null,
-                modifier = Modifier
-                  .testTag(FluidShareInTags.action(action.id))
-                  .then(if (!actionEnabled) Modifier.semantics { disabled() } else Modifier)
-                  .graphicsLayer { alpha = if (actionEnabled) 1f else 0.45f },
-              )
+          if (actions.isNotEmpty() && state.phase != FluidShareInPhase.Nothing) {
+            val actionEnabled = state.phase == FluidShareInPhase.Ready && nameOk && state.content != null
+            FluidListGroup {
+              actions.forEachIndexed { index, action ->
+                if (index > 0) FluidListDivider()
+                FluidListRow(
+                  title = action.title,
+                  subtitle = action.subtitle,
+                  leading = action.icon?.let { icon -> @Composable { FluidIcon(icon, contentDescription = null) } },
+                  onClick = if (actionEnabled) ({ runAction(action) }) else null,
+                  modifier = Modifier
+                    .testTag(FluidShareInTags.action(action.id))
+                    .then(if (!actionEnabled) Modifier.semantics { disabled() } else Modifier)
+                    .graphicsLayer { alpha = if (actionEnabled) 1f else 0.45f },
+                )
+              }
             }
           }
+          // Oltre agli inset di navigazione e tastiera del foglio, resta spazio per il dito.
+          Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(12.dp))
+        if (scroll.canScrollForward) MoreContent(horizontal = false)
       }
     }
+  }
+}
+
+// E-172, E-163 · La sfumatura segue il bordo verso cui si può scorrere. Non prende il tocco
+// e non cambia la misura del contenuto. A fine corsa non copre più l'ultima voce.
+@Composable
+private fun BoxScope.MoreContent(horizontal: Boolean) {
+  val surface = MaterialTheme.colorScheme.surface
+  val colors = listOf(surface.copy(alpha = 0f), surface)
+  Box(Modifier.matchParentSize()) {
+    if (horizontal) {
+      val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+      Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(32.dp)
+        .testTag(FluidShareInTags.MoreFiles)
+        .background(Brush.horizontalGradient(if (rtl) colors.reversed() else colors)))
+    } else {
+      Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp)
+        .testTag(FluidShareInTags.MoreRows)
+        .background(Brush.verticalGradient(colors)))
+    }
+  }
+}
+
+// Misura le alternative con i vincoli e i caratteri reali, ma colloca solo quella visibile.
+// Nessuna correzione al fotogramma dopo e nessun secondo bersaglio per il dito o TalkBack.
+@Composable
+private fun SharedSpace(
+  showFirst: Boolean,
+  first: @Composable () -> Unit,
+  second: @Composable () -> Unit,
+) {
+  val hidden = Modifier.clearAndSetSemantics {}
+  Layout(content = {
+    Box(if (showFirst) Modifier else hidden) { first() }
+    Box(if (showFirst) hidden else Modifier) { second() }
+  }) { items, constraints ->
+    val a = items[0].measure(constraints)
+    val b = items[1].measure(constraints)
+    val active = if (showFirst) a else b
+    val h = maxOf(a.height, b.height)
+    layout(maxOf(a.width, b.width), h) {
+      active.placeRelative(0, (h - active.height) / 2)
+    }
+  }
+}
+
+@Composable
+private fun CopyAndName(state: FluidShareInState, labels: FluidShareInLabels, editableName: Boolean) {
+  val status = statusText(state, labels, state.failed)
+  val files = (state.incoming as? FluidIncoming.Files)?.files
+  val copying = state.phase == FluidShareInPhase.Copying
+  if (files == null || state.phase == FluidShareInPhase.Nothing) {
+    ShareStatus(status)
+    return
+  }
+  // E-164 · «Copio…» e «Nome» occupano lo stesso posto. Anche senza campo conserviamo
+  // la riga e la barra. La fine della copia non può spostare «Dove» sotto un dito già posato.
+  SharedSpace(showFirst = copying, first = {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      if (copying) {
+        ShareStatus(status)
+        FluidProgressBar(progress = { state.progress?.fraction ?: 0f })
+      } else {
+        Text(labels.copying.format(files.size, files.size), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(4.dp))
+      }
+    }
+  }, second = {
+    if (editableName && files.size == 1) {
+      Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SingleNameField(state, state.single?.file?.name.orEmpty(), labels)
+      }
+    }
+  })
+  if (!copying && status.isNotEmpty()) ShareStatus(status)
+}
+
+@Composable
+private fun ShareStatus(status: String) {
+  FluidGlassContentTransition(
+    targetState = status,
+    modifier = Modifier.fillMaxWidth().testTag(FluidShareInTags.Status).semantics { liveRegion = LiveRegionMode.Polite },
+    blurReference = 20.dp,
+    contentAlignment = Alignment.CenterStart,
+  ) { text ->
+    if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
 }
 
@@ -997,38 +1140,75 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
         Text(now.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
-    is FluidIncoming.Files -> Row(
-      Modifier.testTag(FluidShareInTags.Preview).fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      now.files.forEach { file ->
-        val copy = state.copies.firstOrNull { it.source.uri == file.uri }
-        val name = fluidDisplayName(file.name)
-        Column(Modifier.width(220.dp).semantics(mergeDescendants = true) { contentDescription = name }) {
-          FluidFileTile(
-            name = name,
-            onClick = {},
-            mimeType = file.mimeType,
-            sizeBytes = file.sizeBytes,
-            status = when {
-              copy?.ok == true -> FluidFileStatus.Ready
-              copy != null || file.refused || file.notGranted -> FluidFileStatus.Failed
-              else -> FluidFileStatus.Remote
-            },
-            locale = locale,
-          )
-          if (copy?.ok == false) {
-            Text(
-              copyProblemText(state, copy, labels),
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.error,
-              modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
-            )
+    is FluidIncoming.Files -> BoxWithConstraints(Modifier.fillMaxWidth()) {
+      val scroll = rememberScrollState()
+      val gap = 8.dp
+      val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+      val many = now.files.size > 1
+      // E-163 · I pesi ripartiscono anche i pixel dispari. Su uno schermo stretto una
+      // scheda non supera mai la larghezza della finestra che la mostra.
+      val fits = !many || (180.dp * scale + gap) * now.files.size <= maxWidth + gap
+      val cardWidth = minOf(maxWidth, 220.dp * scale)
+      Row(
+        Modifier.testTag(FluidShareInTags.Preview).fillMaxWidth()
+          .then(if (fits) Modifier else Modifier.horizontalScroll(scroll)),
+        horizontalArrangement = Arrangement.spacedBy(gap),
+      ) {
+        now.files.forEach { file ->
+          val copy = state.copies.firstOrNull { it.source.uri == file.uri }
+          val name = fluidDisplayName(file.name)
+          val status = when {
+            copy?.ok == true -> FluidFileStatus.Ready
+            copy != null || file.refused || file.notGranted -> FluidFileStatus.Failed
+            else -> FluidFileStatus.Remote
+          }
+          val width = if (fits) Modifier.weight(1f) else Modifier.width(cardWidth)
+          Column(width.semantics(mergeDescendants = true) {}) {
+            if (many) {
+              MultipleFilePreview(name, file.mimeType, file.sizeBytes?.let { fluidFormatFileSize(it, locale) }, status)
+            } else {
+              FluidFileTile(name, onClick = {}, mimeType = file.mimeType, sizeBytes = file.sizeBytes, status = status, locale = locale)
+            }
+            if (copy?.ok == false) {
+              Text(
+                copyProblemText(state, copy, labels),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+              )
+            }
           }
         }
       }
+      if (!fits && scroll.canScrollForward) MoreContent(horizontal = true)
     }
     else -> Unit
+  }
+}
+
+// Una sola lettura per scheda, senza un falso pulsante «Apri». Il nome può occupare
+// tutte le righe necessarie, compresa l'estensione. Anche la misura e lo stato vanno a capo.
+@Composable
+private fun MultipleFilePreview(name: String, mime: String?, size: String?, status: FluidFileStatus) {
+  val labels = LocalFluidLabels.current
+  val kind = remember(name, mime) { FluidFileKind.from(mime, name) }
+  val warning = kind == FluidFileKind.Executable
+  Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FluidToneTile(if (warning) FluidTone.Warning else FluidTone.Primary) {
+      FluidIcon(fluidFileGlyph(kind, name, mime), contentDescription = null)
+    }
+    Column(Modifier.weight(1f)) {
+      Text(name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+      if (warning) Text(labels.fileExecutable, style = MaterialTheme.typography.bodySmall)
+      val style = MaterialTheme.typography.bodySmall
+      val color = MaterialTheme.colorScheme.onSurfaceVariant
+      val waiting = if (status == FluidFileStatus.Failed) labels.fileFailed else labels.fileRemote
+      SharedSpace(showFirst = status == FluidFileStatus.Ready, first = {
+        Text(listOfNotNull(size, labels.fileReady).joinToString(" · "), style = style, color = color)
+      }, second = {
+        Text(listOfNotNull(size, waiting).joinToString(" · "), style = style, color = color)
+      })
+    }
   }
 }
 
@@ -1037,8 +1217,8 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
  * e il cursore non ci entra. Il testo sta nello stato dell'arrivo (resta dopo una ricreazione, come la copia).
  */
 @Composable
-private fun SingleNameField(state: FluidShareInState, copy: FluidCopiedFile, labels: FluidShareInLabels) {
-  val (stem, extension) = remember(copy.file) { fluidSplitName(copy.file!!.name) }
+private fun SingleNameField(state: FluidShareInState, fileName: String, labels: FluidShareInLabels) {
+  val (stem, extension) = remember(fileName) { fluidSplitName(fileName) }
   val tint = MaterialTheme.colorScheme.onSurfaceVariant
   val suffix = remember(extension, tint) { FluidShareInExtensionSuffix(extension, tint) }
   Text(labels.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1092,9 +1272,26 @@ internal val FluidShareInDismissDistance = 110.dp
 internal val FluidShareInOverhang = 48.dp
 internal val FluidShareInDismissVelocity = 900.dp
 
-/** Il film sotto il vetro: piu' leggero dove Android sfoca l'app dietro, pieno dove non puo'. A occhio, 24 novembre 2026. */
-internal const val FluidShareInFrostedFill: Float = 0.62f
+// E-161 · Android dichiara la disponibilità, non la resa sulle lettere dell'altra finestra.
+// Anche senza sfocatura, col velo chiaro al 23% restano al massimo 10 livelli su 255 fra nero e bianco.
+internal const val FluidShareInFrostedFill: Float = 0.95f
 internal const val FluidShareInSolidFill: Float = 0.97f
+
+@Composable
+private fun rememberShareInBlur(context: Context): Boolean {
+  if (Build.VERSION.SDK_INT < 31) return false
+  var enabled by remember(context) { mutableStateOf(FluidShareInWindow.blurAvailable(context)) }
+  DisposableEffect(context) {
+    val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+    val listener = Consumer<Boolean> { enabled = it }
+    val registered = wm != null && runCatching { wm.addCrossWindowBlurEnabledListener(listener) }.isSuccess
+    if (!registered) enabled = false
+    onDispose {
+      if (registered) runCatching { wm?.removeCrossWindowBlurEnabledListener(listener) }
+    }
+  }
+  return enabled
+}
 
 /**
  * La finestra dell'attivita' che riceve (4.0, F8.10): trasparente sopra l'app di partenza, da bordo a bordo, con la
@@ -1120,7 +1317,9 @@ object FluidShareInWindow {
       window.isNavigationBarContrastEnforced = false
       window.isStatusBarContrastEnforced = false
     }
-    if (Build.VERSION.SDK_INT >= 31 && blurAvailable(activity)) {
+    // Lascia la richiesta alla finestra anche se Android parte col risparmio energetico:
+    // quando riattiva la sfocatura può applicarla subito, senza ricreare la decorazione.
+    if (Build.VERSION.SDK_INT >= 31) {
       window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
       window.attributes = window.attributes.also {
         it.blurBehindRadius = (BlurDp * activity.resources.displayMetrics.density).toInt()
@@ -1128,7 +1327,7 @@ object FluidShareInWindow {
     }
   }
 
-  /** Vero se Android sfoca dietro la finestra (Android 12 e oltre, sfocatura fra finestre accesa). */
+  /** Vero se Android dichiara attiva la sfocatura fra finestre (Android 12 e oltre). */
   fun blurAvailable(context: Context): Boolean {
     if (Build.VERSION.SDK_INT < 31) return false
     val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return false

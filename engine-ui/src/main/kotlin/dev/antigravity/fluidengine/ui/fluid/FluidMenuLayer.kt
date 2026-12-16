@@ -1593,9 +1593,8 @@ private fun FluidAlertLayerContent(
   }
 
   FluidBackHandler(enabled = entry.visible) { entry.onDismissRequest() }
-  // Il fuoco entra nella card, non in un segnaposto: e' un gruppo, quindi lo prende il suo primo
-  // figlio che lo vuole — il campo di un `FluidPromptAlert` (e con lui la tastiera), un pulsante con
-  // la tastiera fisica. Un fotogramma dopo: il contenuto e' composto nell'host, non dal chiamante.
+  // E-168 · La card può accogliere il fuoco prima del gruppo (Card) o lasciarlo al primo
+  // controllo (FirstControl). Una richiesta per apertura, dopo il montaggio nell'host.
   val focusRequester = remember { FocusRequester() }
   // R39 · P-74 · La stessa trappola dei fogli: Tab e frecce girano nell'avviso, Esc è Indietro, e alla chiusura il fuoco
   // torna a chi l'aveva.
@@ -1605,7 +1604,7 @@ private fun FluidAlertLayerContent(
     if (entry.visible) {
       if (entry.blocksPage) focus.returnTo = host.saveFocus(except = focus.keeper)
       withFrameNanos { }
-      runCatching { focusRequester.requestFocus() }
+      if (entry.visible && host.topEntry() === entry) runCatching { focusRequester.requestFocus() }
     } else {
       focus.giveBack(keyboard = inputModes.inputMode == InputMode.Keyboard)
     }
@@ -1805,13 +1804,13 @@ private fun FluidAlertCard(
           renderEffect = contentEffect?.invoke(this, map)
         }
         // Il fondo lo disegna la superficie di vetro sotto (senza fondale, il suo ripiego opaco): qui solo il contenuto.
+        .focusRequester(focusRequester)
         .then(spec.modifier)
         .onGloballyPositioned {
           card.value = it
           refresh()
         }
         .semantics { if (spec.title.isNotBlank()) paneTitle = spec.title }
-        .focusRequester(focusRequester)
         .focusGroup(),
       actionsAreaModifier = Modifier
         .onGloballyPositioned { area.value = it }

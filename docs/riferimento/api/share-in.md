@@ -87,6 +87,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val Cancel`
   - `const val Preview`
   - `const val Status`
+  - `const val MoreRows` — Sfumature visibili finché resta altro da scorrere.
+  - `const val MoreFiles`
   - `const val Name` — F8.88 · Il campo del nome di un file solo.
   - `const val Choose` — F8.88 · La riga «Scegli…».
   - `const val Retry` — F8.88 · Il tasto «Riprova».
@@ -97,7 +99,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `object FluidShareInWindow` — La finestra dell'attivita' che riceve (4.0, F8.10): trasparente sopra l'app di partenza, da bordo a bordo, con la sfocatura di sistema dietro (Android 12 e oltre, `FLAG_BLUR_BEHIND`) quando il dispositivo la permette. Da chiamare in `onCreate`, prima di `setContent`, in un'attivita' col tema `Theme.FluidShareIn`.
   - `const val BlurDp: Float` — Il raggio della sfocatura dietro, a occhio (24 novembre 2026): quanto basta perche' il testo dietro non si legga.
   - `fun install(activity: Activity)`
-  - `fun blurAvailable(context: Context): Boolean` — Vero se Android sfoca dietro la finestra (Android 12 e oltre, sfocatura fra finestre accesa).
+  - `fun blurAvailable(context: Context): Boolean` — Vero se Android dichiara attiva la sfocatura fra finestre (Android 12 e oltre).
 - `object FluidShareInShortcuts` — Le scorciatoie di condivisione (4.0, F8.10): le ultime destinazioni scelte compaiono in alto nel foglio di Android, come i suggerimenti di iOS. L'ordine lo decide Android, non l'app. L'app dichiara in `res/xml/shortcuts.xml` un `<share-target>` con la sua attivita' e la stessa [category], e mette il meta-data `android.app.shortcuts` su un'attivita' di lancio.
   - `fun publish(context: Context, destination: FluidShareInDestination, activity: Class<out Activity>, category: String)` — Pubblica (o rinfresca) [destination] come destinazione di condivisione verso [activity].
   - `fun destinationOf(intent: Intent?): String?` — La destinazione chiesta dalla scorciatoia che ha aperto l'attivita', se e' una delle nostre.

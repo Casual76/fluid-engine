@@ -5,15 +5,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -89,7 +85,8 @@ internal fun fluidPromptInitialSelection(
  * [keyboardOptions] — fa quello che il tasto di conferma fa, e solo se la validazione lo permette. Un
  * avviso in cui ci si ferma a cercare il tasto sopra la tastiera e' un avviso che costa un tocco in piu'.
  *
- * **Si apre pronto a scrivere.** Il campo prende il fuoco da solo. Si apre con [initialSelection]
+ * **Si apre pronto a scrivere.** Di serie il campo prende il fuoco da solo.
+ * Con [initialFocus] impostato a [FluidAlertInitialFocus.Card] la tastiera aspetta il tocco. Si apre con [initialSelection]
  * se indicata, altrimenti con il testo iniziale tutto selezionato se [selectAll] è vero. Si può
  * sostituire subito ciò che è selezionato, o toccare per spostare il cursore.
  *
@@ -130,6 +127,7 @@ fun FluidPromptAlert(
   selectAll: Boolean = true,
   singleLine: Boolean = true,
   initialSelection: TextRange? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.FirstControl,
 ) {
   // F8.29b · Il testo scritto si salva dove l'avviso e' dichiarato: dopo una ricreazione (una rotazione senza
   // `configChanges`, il ritorno con «Non conservare attivita'») l'avviso che l'app riapre ha ancora il testo di prima.
@@ -147,14 +145,10 @@ fun FluidPromptAlert(
   val canConfirm = validation is FluidPromptValidation.Valid
   val confirm: () -> Unit = { if (canConfirm) onConfirm(text) }
 
-  val focus = remember { FocusRequester() }
-  // Un avviso che non prende il fuoco non deve far cadere l'app: se la finestra non e' ancora pronta
-  // il campo resta com'e', e si tocca. Il fuoco e' una cortesia, non una condizione.
-  LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-
   FluidAlert(
     onDismissRequest = onDismissRequest,
     title = title,
+    initialFocus = initialFocus,
     modifier = modifier,
     message = message,
     actions = listOf(
@@ -170,7 +164,7 @@ fun FluidPromptAlert(
     FluidTextField(
       value = field,
       onValueChange = { field = it },
-      modifier = Modifier.padding(top = 8.dp).focusRequester(focus),
+      modifier = Modifier.padding(top = 8.dp),
       placeholder = placeholder,
       singleLine = singleLine,
       isError = validation is FluidPromptValidation.Invalid,
@@ -180,3 +174,29 @@ fun FluidPromptAlert(
     )
   }
 }
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidPromptAlert(
+  title: String,
+  onDismissRequest: () -> Unit,
+  onConfirm: (String) -> Unit,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  initialValue: String = "",
+  placeholder: String? = null,
+  confirmLabel: String = LocalFluidLabels.current.save,
+  cancelLabel: String = LocalFluidLabels.current.cancel,
+  validate: (String) -> FluidPromptValidation = ::fluidPromptNotBlank,
+  keyboardOptions: KeyboardOptions = KeyboardOptions(
+    capitalization = KeyboardCapitalization.Sentences,
+    imeAction = ImeAction.Done,
+  ),
+  trim: Boolean = true,
+  selectAll: Boolean = true,
+  singleLine: Boolean = true,
+  initialSelection: TextRange? = null,
+) = FluidPromptAlert(
+  title, onDismissRequest, onConfirm, modifier, message, initialValue, placeholder, confirmLabel, cancelLabel,
+  validate, keyboardOptions, trim, selectAll, singleLine, initialSelection, FluidAlertInitialFocus.FirstControl,
+)

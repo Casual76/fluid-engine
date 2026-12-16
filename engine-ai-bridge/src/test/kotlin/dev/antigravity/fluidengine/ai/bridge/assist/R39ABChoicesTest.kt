@@ -1,0 +1,112 @@
+package dev.antigravity.fluidengine.ai.bridge.assist
+
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** R39-AB · Una scelta fatta mentre PampAI apre i suoi archivi non si perde in silenzio: chi la mostra lo sa. */
+class R39ABChoicesTest {
+  private val applied = AiAssistChoiceOutcome.Applied
+  private val notReady = AiAssistChoiceOutcome.NotReady
+  private val stale = AiAssistChoiceOutcome.Stale
+
+  private fun RecoveryRig.deferred(store: AiAssistConsentStore = consent, ready: () -> Boolean) {
+    worker = AiAssistTranscriptionHost(jobs, cloud, temps, events) { now }.deferUntil { ready() }
+    host = scope.p7Host(worker, store, results)
+    client = scope.p7Client(host)
+  }
+
+  /** Un registro dei consensi senza le revisioni della trascrizione, come quello di una PampAI di prima. */
+  private fun plainStore(base: AiAssistConsentStore = InMemoryAiAssistConsentStore()) = object : AiAssistConsentStore by base {}
+
+  @Test fun laConfermaDelPrezzoDiceSeValeESiRipete() = runTest {
+    for (approved in listOf(true, false)) scenario {
+      services = listOf(paid.copy(microsPerMinute = null))
+      start()
+      steps()
+      assertEquals("price_confirm", state().reason)
+      val decision = state().decisionId
+      var ready = false
+      deferred { ready }
+      assertEquals(notReady, worker.confirmPrice(NotesP7, First, approved, decision))
+      ready = true
+      assertEquals("la scelta non e' applicata di nascosto", "price_confirm", state().reason)
+      assertEquals(0, calls.size)
+      assertEquals(stale, worker.confirmPrice(NotesP7, First, approved, "synthetic0000009"))
+      assertEquals(stale, worker.confirmPrice(NotesP7, First, approved))
+      assertEquals(applied, worker.confirmPrice(NotesP7, First, approved, decision))
+      assertEquals("gia' risposto", stale, worker.confirmPrice(NotesP7, First, approved, decision))
+      worker.runWorker()
+      assertEquals(if (approved) "done" else "cancelled", state().state)
+      assertEquals(if (approved) 2 else 0, calls.size)
+    }
+  }
+
+  @Test fun laFatturazioneELeScelteDiconoSeValgono() = runTest {
+    scenario {
+      start()
+      var ready = false
+      deferred { ready }
+      assertEquals(notReady, worker.billingChanged(NotesP7, First))
+      assertEquals(notReady, worker.choose(NotesP7, First, "retry", "synthetic0000009"))
+      ready = true
+      assertEquals("non e' in attesa", stale, worker.billingChanged(NotesP7, First))
+      assertEquals(stale, worker.choose(NotesP7, First, "retry", "synthetic0000009"))
+    }
+    scenario {
+      start(request.copy(ui = AiAssistTranscribeUi("pampai", true)))
+      steps()
+      pending(sent = true)
+      restart()
+      assertEquals("uncertain_spend", state().reason)
+      assertEquals("decisione superata", stale, worker.choose(NotesP7, First, "retry", "synthetic0000009"))
+      assertEquals(applied, worker.choose(NotesP7, First, "skip", state().decisionId))
+    }
+  }
+
+  @Test fun ilPrimoConsentiDiceSeESalvatoEIlFoglioPuoRipetere() = runTest {
+    scenario {
+      val store = plainStore()
+      var ready = false
+      deferred(store) { ready }
+      val consent = AiAssistConsent(host)
+      val ask = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      val allow = ask.choices.first()
+      assertEquals(notReady, host.setAppConsent(NotesP7, AiAssistConsentState.Allowed))
+      assertEquals(notReady, host.setBlocked(NotesP7, false))
+      val lost = consent.answer(ask, allow)
+      assertEquals(AiAssistConsentState.NotAsked, lost.app)
+      assertTrue("il foglio lo sa: ${lost.notSaved}", AiAssistError.NeedsApp in lost.notSaved)
+      ready = true
+      val saved = consent.answer(ask, allow)
+      assertEquals(AiAssistConsentState.Allowed, saved.app)
+      assertEquals(AiAssistConsentState.Allowed, store.appConsent(NotesP7))
+      assertEquals(emptySet<String>(), saved.notSaved.filterTo(HashSet()) { store.supportsNeed(it) })
+      assertEquals(applied, host.setAppConsent(NotesP7, AiAssistConsentState.Allowed))
+    }
+  }
+
+  @Test fun ilNoNonAspettaLArchivio() = runTest {
+    scenario {
+      val ask = run {
+        deferred(InMemoryAiAssistConsentStore()) { false }
+        AiAssistConsent(host).begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      }
+      val decided = AiAssistConsent(host).answer(ask, ask.choices.last())
+      assertEquals(AiAssistConsentState.Denied, decided.app)
+      assertEquals(emptySet<String>(), decided.notSaved)
+      assertEquals(applied, host.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Denied))
+    }
+  }
+
+  @Test fun unRegistroCheNonTieneIlBisognoLoDice() = runTest {
+    scenario {
+      val legacy = object : AiAssistConsentStore by InMemoryAiAssistConsentStore() {
+        override fun supportsNeed(need: String) = need != "transcribe"
+      }
+      deferred(legacy) { true }
+      assertEquals(AiAssistChoiceOutcome.Unsupported, host.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Allowed))
+    }
+  }
+}

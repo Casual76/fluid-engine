@@ -483,22 +483,41 @@ class AiAssistConsent(private val host: AiAssistHost) {
     /**
      * Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file. R38 · P-31c: [needs], le risposte per i
      * bisogni nuovi chiesti ([AiAssistConsentNeeds.Extended]); vuoto per una richiesta della forma di prima.
+     *
+     * R39-AB · [notSaved]: i sì dati in questo foglio e non salvati, perché Aria sta ancora aprendo i suoi archivi o perché
+     * la scelta è cambiata altrove. Se non è vuoto il foglio non si chiude come fatto: si richiama [answer] con la stessa
+     * risposta, che scrive solo ciò che è ancora da chiedere.
      */
     data class Decided(
       val app: AiAssistConsentState,
       val page: AiAssistConsentState,
       val file: AiAssistConsentState = AiAssistConsentState.NotAsked,
       val needs: Map<String, AiAssistConsentState> = emptyMap(),
+      val notSaved: Set<String> = emptySet(),
     ) : Step {
+      /** Senza [notSaved]: mantenuta per la compatibilita' binaria. */
+      @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+      constructor(
+        app: AiAssistConsentState, page: AiAssistConsentState, file: AiAssistConsentState = AiAssistConsentState.NotAsked,
+        needs: Map<String, AiAssistConsentState> = emptyMap(),
+      ) : this(app, page, file, needs, emptySet())
+
+      /** La `copy` senza [notSaved], che resta quello di questa decisione. */
+      @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+      fun copy(
+        app: AiAssistConsentState = this.app, page: AiAssistConsentState = this.page, file: AiAssistConsentState = this.file,
+        needs: Map<String, AiAssistConsentState> = this.needs,
+      ): Decided = Decided(app, page, file, needs, notSaved)
+
       /** La firma della R37, senza [needs]: mantenuta per la compatibilita' binaria. */
       @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
       constructor(app: AiAssistConsentState, page: AiAssistConsentState, file: AiAssistConsentState = AiAssistConsentState.NotAsked) :
-        this(app, page, file, emptyMap())
+        this(app, page, file, emptyMap(), emptySet())
 
       /** La `copy` della R37: [needs] restano quelli di questa decisione. */
       @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
       fun copy(app: AiAssistConsentState = this.app, page: AiAssistConsentState = this.page, file: AiAssistConsentState = this.file): Decided =
-        Decided(app, page, file, needs)
+        Decided(app, page, file, needs, notSaved)
 
       /** R38 · P-31c · La risposta per [need], uno qualunque di [AiAssistConsentNeeds.All]. */
       fun state(need: String): AiAssistConsentState = when (need) {
@@ -588,7 +607,12 @@ class AiAssistConsent(private val host: AiAssistHost) {
     }
     val asked = ask.requested + ask.needs
     val needs = if (asked.isEmpty()) emptyMap() else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { host.needConsent(pkg, it) }
-    return Step.Decided(host.needConsent(pkg, AiAssistError.NeedsApp), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
+    val decided = Step.Decided(host.needConsent(pkg, AiAssistError.NeedsApp), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
+    // R39-AB: un sì puo' non essere stato scritto (setAppConsent non ancora pronto). Il no all'app invece lascia gli altri da chiedere.
+    val unsaved = ask.asked.filterTo(LinkedHashSet()) {
+      it in allowed && decided.state(it) == AiAssistConsentState.NotAsked && (it !in ask.needs || host.consents.supportsNeed(it))
+    }
+    return if (unsaved.isEmpty() || decided.app == AiAssistConsentState.Denied) decided else decided.copy(notSaved = unsaved)
   }
 
   companion object {

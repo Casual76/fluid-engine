@@ -876,6 +876,24 @@ data class AiAssistProgress(
 enum class AiAssistConsentState { NotAsked, Allowed, Denied }
 
 /**
+ * R39-AB · Che cosa è stato di una scelta fatta in PampAI (il sì di un'app, la conferma di un prezzo). Solo con [Applied] il
+ * foglio si può chiudere come fatto: gli altri esiti non cambiano niente e non autorizzano nessuna spesa.
+ */
+enum class AiAssistChoiceOutcome {
+  /** La scelta è salvata. */
+  Applied,
+
+  /** Aria sta ancora aprendo i suoi archivi, o non li legge: la scelta non è salvata. Tenere il foglio e riprovare. */
+  NotReady,
+
+  /** La domanda non c'è più o è cambiata (un'altra scelta, una revoca, un altro prezzo): rileggere e chiedere di nuovo. */
+  Stale,
+
+  /** Il registro dei consensi di PampAI non sa tenere questo bisogno. */
+  Unsupported,
+}
+
+/**
  * Cosa l'app puo' fare con PampAI adesso (`AiAssistClient.check`): se e' pronta, quali compiti puo' chiedere, se puo'
  * usare i suoi tool e mandare la pagina, il sì per la pagina e (F9.1b) il sì per usare PampAI. Con [error] il tasto
  * «Chiedi ad Aria» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo

@@ -641,13 +641,18 @@ class AiAssistTranscriptionHost(
   }
 
   /** Solo dal foglio di PampAI, mai da una scelta passata sul filo. Il sì riguarda i modelli mostrati. */
-  fun confirmPrice(packageName: String, jobId: String, approved: Boolean) =
+  fun confirmPrice(packageName: String, jobId: String, approved: Boolean): AiAssistChoiceOutcome =
     confirmPrice(packageName, jobId, approved, null)
 
-  fun confirmPrice(packageName: String, jobId: String, approved: Boolean, decisionId: String?) = synchronized(jobs) {
-    if (!retryAttach()) return@synchronized
-    val j = jobs.get(packageName, jobId)?.takeIf { it.reason == "price_confirm" } ?: return@synchronized
-    if (stopIfDue(j) || decisionId == null || decisionId != j.control.decisionId) return@synchronized
+  /**
+   * R39-AB · L'esito dice se la risposta è salvata. Con [AiAssistChoiceOutcome.NotReady] (Aria sta aprendo i suoi archivi) il
+   * lavoro è ancora in pausa e niente si spende: tenere il foglio e riprovare. Con [AiAssistChoiceOutcome.Stale] il prezzo
+   * mostrato non vale più: rileggere il lavoro.
+   */
+  fun confirmPrice(packageName: String, jobId: String, approved: Boolean, decisionId: String?): AiAssistChoiceOutcome = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized AiAssistChoiceOutcome.NotReady
+    val j = jobs.get(packageName, jobId)?.takeIf { it.reason == "price_confirm" } ?: return@synchronized AiAssistChoiceOutcome.Stale
+    if (stopIfDue(j) || decisionId == null || decisionId != j.control.decisionId) return@synchronized AiAssistChoiceOutcome.Stale
     if (approved) {
       val estimate = j.control.quote?.estimatedMicros
       val ceilings = if (estimate == null) j.control.approvedCeilings else {
@@ -656,15 +661,31 @@ class AiAssistTranscriptionHost(
       wake(j.copy(approvedModels = j.approvedModels + j.confirmModels, confirmModels = emptySet(),
         control = j.control.copy(approvedCeilings = ceilings)))
     } else cancel(j, "price_refused")
-    Unit
+    AiAssistChoiceOutcome.Applied
   }
 
-  /** Dopo la scelta in Chiavi. Prima di spendere si rilegge comunque la chiave corrente. */
-  fun billingChanged(packageName: String, jobId: String) = synchronized(jobs) {
-    if (!retryAttach()) return@synchronized
-    jobs.get(packageName, jobId)?.takeIf { it.reason == "key_billing" && !stopIfDue(it) }?.let { wake(it) }
-    Unit
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("confirmPrice")
+  fun confirmPriceWithoutOutcome(packageName: String, jobId: String, approved: Boolean) { confirmPrice(packageName, jobId, approved) }
+
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("confirmPrice")
+  fun confirmPriceWithoutOutcome(packageName: String, jobId: String, approved: Boolean, decisionId: String?) {
+    confirmPrice(packageName, jobId, approved, decisionId)
   }
+
+  /** Dopo la scelta in Chiavi. Prima di spendere si rilegge comunque la chiave corrente. L'esito come in [confirmPrice]. */
+  fun billingChanged(packageName: String, jobId: String): AiAssistChoiceOutcome = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized AiAssistChoiceOutcome.NotReady
+    val j = jobs.get(packageName, jobId)?.takeIf { it.reason == "key_billing" && !stopIfDue(it) }
+      ?: return@synchronized AiAssistChoiceOutcome.Stale
+    wake(j)
+    AiAssistChoiceOutcome.Applied
+  }
+
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("billingChanged")
+  fun billingChangedWithoutOutcome(packageName: String, jobId: String) { billingChanged(packageName, jobId) }
 
   /** Solo PampAI, dopo il sì nel foglio. La ripetizione del lavoro originale non cambia mai il tetto. */
   fun raiseJobCap(packageName: String, jobId: String, maxMicros: Long, currency: String): Boolean = synchronized(jobs) {
@@ -678,13 +699,14 @@ class AiAssistTranscriptionHost(
   }
 
   /** Scelte mostrate da PampAI. La vecchia firma non può autorizzare una ripetizione a pagamento. */
-  fun choose(packageName: String, jobId: String, choice: String) = choose(packageName, jobId, choice, null)
+  fun choose(packageName: String, jobId: String, choice: String): AiAssistChoiceOutcome = choose(packageName, jobId, choice, null)
 
-  fun choose(packageName: String, jobId: String, choice: String, decisionId: String?) = synchronized(jobs) {
-    if (!retryAttach()) return@synchronized
-    val row = jobs.get(packageName, jobId) ?: return@synchronized
-    if (row.finished || row.reason !in setOf("words_quota", "uncertain_spend", "waiting_foreground", AiAssistError.DeviceTimeLimit) || stopIfDue(row)) return@synchronized
-    resume(row, buildJsonObject {
+  /** L'esito come in [confirmPrice]. Una scelta che il lavoro non ammette resta un'[AiAssistException], come prima. */
+  fun choose(packageName: String, jobId: String, choice: String, decisionId: String?): AiAssistChoiceOutcome = synchronized(jobs) {
+    if (!retryAttach()) return@synchronized AiAssistChoiceOutcome.NotReady
+    val row = jobs.get(packageName, jobId) ?: return@synchronized AiAssistChoiceOutcome.Stale
+    if (row.finished || row.reason !in setOf("words_quota", "uncertain_spend", "waiting_foreground", AiAssistError.DeviceTimeLimit) || stopIfDue(row)) return@synchronized AiAssistChoiceOutcome.Stale
+    val next = resume(row, buildJsonObject {
       decisionId?.let { put("decisionId", it) }
       when (row.reason) {
         "words_quota" -> put("words", choice)
@@ -695,7 +717,18 @@ class AiAssistTranscriptionHost(
         }
       }
     }, false)
-    Unit
+    // resume lascia la riga com'è solo per una risposta a una decisione superata.
+    if (next === row) AiAssistChoiceOutcome.Stale else AiAssistChoiceOutcome.Applied
+  }
+
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("choose")
+  fun chooseWithoutOutcome(packageName: String, jobId: String, choice: String) { choose(packageName, jobId, choice) }
+
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("choose")
+  fun chooseWithoutOutcome(packageName: String, jobId: String, choice: String, decisionId: String?) {
+    choose(packageName, jobId, choice, decisionId)
   }
 
   /**

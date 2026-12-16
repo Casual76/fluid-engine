@@ -1394,6 +1394,22 @@ Anche se falliscono elenco, lettura e scrittura, una risposta successiva lascia 
 dati necessari al saldo e alla quota. Un sì successivo non ripristina parole, testo o lingua.
 La notifica tardiva del no riconosce la nuova generazione e ne rispetta i risultati.
 
+**Se un sì non si salva (R39-AB).** `setAppConsent`, `setBlocked`, `setNeedConsent`, `confirmPrice`, `billingChanged` e
+`choose` tornano un `AiAssistChoiceOutcome`. Solo `Applied` vuol dire fatto. `NotReady`: Aria sta ancora aprendo i suoi
+archivi, la scelta **non** è salvata e niente si spende: tenere il foglio aperto, dirlo e riprovare fra poco. `Stale`: la
+domanda non c'è più o è cambiata (un'altra scelta, una revoca, un altro prezzo): rileggere e chiedere di nuovo.
+`Unsupported`: il registro dei consensi di PampAI non tiene quel bisogno. Nel foglio del sì,
+`AiAssistConsent.answer` mette in `Step.Decided.notSaved` i sì dati e non salvati: se non è vuoto, non chiudere e richiamare
+`answer` con la stessa risposta. Il ponte non ricorda il sì da solo: chi lo mostra lo richiede.
+
+```kotlin
+when (transcriptions.confirmPrice(pkg, jobId, approved = true, decisionId)) {
+  AiAssistChoiceOutcome.Applied -> closeSheet()
+  AiAssistChoiceOutcome.NotReady -> showRetry()   // il lavoro è ancora in pausa
+  else -> reload(jobId)                           // il prezzo mostrato non vale più
+}
+```
+
 **Se il diniego non si salva.** Per un bisogno supportato, `setNeedConsent` segnala con
 `IllegalStateException` il fallimento del deposito. Non mostrare la scelta come salvata. Il ponte
 nega comunque l'accesso locale, ritira i riferimenti e tenta di pulire le righe. Nella radice privata

@@ -336,21 +336,26 @@ class AiAssistHost(
    * salvataggio di un filo della stessa app (`AiAssistChatImporter.saveComplete`) passano uno alla volta: un filo non
    * ancora accolto resta fuori, e uno gia' in salvataggio finisce prima che questa chiamata ritorni (che quindi puo'
    * aspettare quella transazione).
+   *
+   * R39-AB · Torna l'esito: un sì dato mentre la trascrizione apre il suo archivio può non essere salvato
+   * ([AiAssistChoiceOutcome.NotReady]), e allora va chiesto di nuovo.
    */
-  fun setAppConsent(packageName: String, consent: AiAssistConsentState) {
+  fun setAppConsent(packageName: String, consent: AiAssistConsentState): AiAssistChoiceOutcome {
     val need = AiAssistError.NeedsApp
     if (consent == AiAssistConsentState.Allowed) {
-      if (!changeConsent(packageName, need, consent) { consents.setAppConsent(packageName, consent) }) return
-      parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
-      return
+      val outcome = changeConsent(packageName, need, consent) { consents.setAppConsent(packageName, consent) }
+      if (outcome == AiAssistChoiceOutcome.Applied) parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
+      return outcome
     }
     // Come per la revoca dell'importazione, la scrittura è in fila con l'ultimo salvataggio.
     // Anche se fallisce si interrompono gli accessi, ma il chiamante riceve il fallimento.
     val retiring = ArrayList<AiAssistResultRegistry.Entry>()
+    var outcome = AiAssistChoiceOutcome.Applied
     try {
       importInbox.revoke(packageName) {
-        changeConsent(packageName, need, consent, retiring) { consents.setAppConsent(packageName, consent) }
+        outcome = changeConsent(packageName, need, consent, retiring) { consents.setAppConsent(packageName, consent) }
       }
+      return outcome
     } finally {
       stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
       parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
@@ -358,9 +363,17 @@ class AiAssistHost(
     }
   }
 
-  /** Blocca (il «no» di [setAppConsent]) o sblocca (il sì) un'app. */
-  fun setBlocked(packageName: String, blocked: Boolean) =
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("setAppConsent")
+  fun setAppConsentWithoutOutcome(packageName: String, consent: AiAssistConsentState) { setAppConsent(packageName, consent) }
+
+  /** Blocca (il «no» di [setAppConsent]) o sblocca (il sì) un'app. L'esito è quello di [setAppConsent]. */
+  fun setBlocked(packageName: String, blocked: Boolean): AiAssistChoiceOutcome =
     setAppConsent(packageName, if (blocked) AiAssistConsentState.Denied else AiAssistConsentState.Allowed)
+
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("setBlocked")
+  fun setBlockedWithoutOutcome(packageName: String, blocked: Boolean) { setBlocked(packageName, blocked) }
 
   /** Il sì per la pagina di un'app. Toglierlo ferma le sue domande in corso che hanno una pagina. */
   fun setPageConsent(packageName: String, consent: AiAssistConsentState) {
@@ -399,8 +412,10 @@ class AiAssistHost(
    * `page` e `file` passano dai loro metodi di sempre (con le loro revoche); per i bisogni nuovi una revoca toglie subito i
    * risultati di quel bisogno ([AiAssistConsentNeeds.resultKinds]) e lo dice ai pezzi, che fermano il lavoro in corso. Lo
    * scrivono il foglio del sì ([AiAssistConsent.answer]) e «App che usano PampAI».
+   *
+   * R39-AB · Torna l'esito, come [setAppConsent].
    */
-  fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState) {
+  fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState): AiAssistChoiceOutcome {
     when (need) {
       AiAssistError.NeedsApp -> return setAppConsent(packageName, consent)
       AiAssistError.NeedsPage -> setPageConsent(packageName, consent)
@@ -409,19 +424,25 @@ class AiAssistHost(
         require(AiAssistConsentNeeds.known(need)) { "bisogno sconosciuto" }
         val retiring = ArrayList<AiAssistResultRegistry.Entry>()
         try {
-          if (!changeConsent(packageName, need, consent, retiring) {
-              consents.setNeedConsent(packageName, need, consent)
-            }) return
+          val outcome = changeConsent(packageName, need, consent, retiring) { consents.setNeedConsent(packageName, need, consent) }
+          if (outcome != AiAssistChoiceOutcome.Applied) return outcome
         } finally {
           if (consent != AiAssistConsentState.Allowed) {
             parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
             results?.retire(retiring)
           }
         }
-        if (consent != AiAssistConsentState.Allowed) return
+        if (consent != AiAssistConsentState.Allowed) return AiAssistChoiceOutcome.Applied
       }
     }
     parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
+    return AiAssistChoiceOutcome.Applied
+  }
+
+  @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  @JvmName("setNeedConsent")
+  fun setNeedConsentWithoutOutcome(packageName: String, need: String, consent: AiAssistConsentState) {
+    setNeedConsent(packageName, need, consent)
   }
 
   /**
@@ -432,26 +453,26 @@ class AiAssistHost(
   private fun changeConsent(
     pkg: String, need: String, consent: AiAssistConsentState,
     retiring: MutableList<AiAssistResultRegistry.Entry> = ArrayList(), write: () -> Unit,
-  ): Boolean {
+  ): AiAssistChoiceOutcome {
     val grant = consent == AiAssistConsentState.Allowed
     // Anche supportsNeed può attendere. Un sì deve portare la generazione che aveva all'ingresso.
     val stamp = if (grant) admissionStamp(pkg, need) else null
     val supported = need == AiAssistError.NeedsApp || consents.supportsNeed(need)
-    if (grant && !supported) return false
+    if (grant && !supported) return AiAssistChoiceOutcome.Unsupported
     if (grant && (need == AiAssistError.NeedsTranscribe || need == AiAssistError.NeedsApp)) {
       val clean = denials.denied(pkg, need) ||
         (consents.transcriptionRevisionOf(pkg) == null && consents.needConsent(pkg, need) != AiAssistConsentState.Allowed)
-      if (clean && parts.filterIsInstance<AiAssistTranscriptionHost>().any { !it.removeRevoked(pkg) }) return false
+      if (clean && parts.filterIsInstance<AiAssistTranscriptionHost>().any { !it.removeRevoked(pkg) }) return AiAssistChoiceOutcome.NotReady
     }
     synchronized(lock) {
-      if (stamp != null && stamp != revokedSnapshotLocked(pkg, need)) return false
+      if (stamp != null && stamp != revokedSnapshotLocked(pkg, need)) return AiAssistChoiceOutcome.Stale
       if (!grant) {
         revokedLocked(pkg, need)
         if (need == AiAssistError.NeedsApp || need == AiAssistError.NeedsTranscribe) {
           results?.transcriptionSettlements?.revoke(pkg)
         }
         retiring += results?.beginRevocation(pkg, need).orEmpty()
-        if (!supported) return false
+        if (!supported) return AiAssistChoiceOutcome.Unsupported
         denials.beginDenial(pkg, need)
       }
       try {
@@ -463,7 +484,7 @@ class AiAssistHost(
         throw IllegalStateException("Scelta di consenso non salvata")
       }
     }
-    return true
+    return AiAssistChoiceOutcome.Applied
   }
 
   internal fun admissionStamp(pkg: String, need: String) = synchronized(lock) { revokedSnapshotLocked(pkg, need) }

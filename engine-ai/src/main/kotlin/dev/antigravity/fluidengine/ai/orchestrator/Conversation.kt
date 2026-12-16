@@ -27,6 +27,7 @@ data class Exchange(
    * marcatori dei chip). Lo scrive l'orchestratore alla fine della domanda, e la storia lunga lo ripete identico alle
    * domande dopo: cosi' la richiesta nuova comincia con la richiesta di prima e i fornitori la riprendono dalla cache.
    * Vuoto in uno scambio ricostruito dall'app: allora tornano la domanda e la risposta, intere.
+   * R39-AB · Senza i pensieri del modello, quindi si puo' salvare com'e'.
    */
   val messages: List<Message> = emptyList(),
   /**
@@ -68,6 +69,16 @@ data class Exchange(
     messages: List<Message> = this.messages,
     fence: String? = this.fence,
   ): Exchange = Exchange(question, answer, chips, provider, atMillis, attachments, messages, fence, followUps)
+}
+
+/**
+ * R39-AB · I messaggi di una domanda finita, senza i pensieri del modello. I `reasoning_details` di OpenRouter (col testo e
+ * le firme) si rimandano solo finche' la domanda gira fra uno strumento e l'altro: dopo non servono al servizio e non devono
+ * uscire verso l'app, che puo' salvare i messaggi. Le parti di Gemini restano: portano le firme e mai i pensieri
+ * (`GeminiCodec.StreamState.parts`).
+ */
+internal fun List<Message>.withoutReasoning(): List<Message> = map { message ->
+  if (message is Message.Assistant && message.rawProvider == ProviderId.OPENROUTER) message.copy(raw = null, rawProvider = null) else message
 }
 
 /**

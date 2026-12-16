@@ -523,7 +523,9 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
   `hidden`, `include_reasoning: false`, niente `includeThoughts`. Un Gemini che rifiuta `includeThoughts` per nome riprova senza (solo quello: il livello resta) e lo ricorda.
   Un servizio che non manda pensieri da' gli stessi pezzi di prima. Il `toString` di `Thinking` dice solo la lunghezza (SEC-35): **chi consuma lo stream non mette mai un
   pensiero nel testo, nei titoli, nella memoria ne' in un registro**. L'orchestratore li divide in passi ([ai-orchestrator.md](ai-orchestrator.md), «I pensieri del modello»).
-  Le voci `reasoning_details` di OpenRouter (ora anche col testo) restano nelle parti grezze per il giro dopo, in memoria, come le firme.
+  Le voci `reasoning_details` di OpenRouter (ora anche col testo) restano nelle parti grezze per il giro dopo, in memoria, come le firme,
+  **solo finche' la domanda gira fra uno strumento e l'altro** (R39-AB): finita la domanda l'orchestratore le toglie da `Exchange.messages`. Il `toString` di
+  `ChatDelta.Raw` e di `Message.Assistant` non dice ne' i pensieri ne' il testo.
 - `ChatRequest.reasoningMaxTokens` (4.0, F9.10d): il posto per il ragionamento **sopra** `maxOutputTokens`, che resta per la risposta. I tre servizi contano il ragionamento dentro il
   tetto d'uscita; l'adattatore somma i due solo quando il modello ragiona davvero (`ModelProfile.thinks`). OpenRouter da' al ragionamento una quota di `max_tokens` (alto 80%, medio 50%,
   basso 20%): il tetto lascia comunque alla risposta i suoi `maxOutputTokens` (1.500 allo sforzo alto = 7.500). Null = come prima, un tetto solo. L'orchestratore lo riempie da

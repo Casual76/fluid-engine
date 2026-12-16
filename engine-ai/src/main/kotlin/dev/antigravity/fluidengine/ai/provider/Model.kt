@@ -57,7 +57,11 @@ sealed interface Message {
     /** Le parti grezze del provider che le ha prodotte, da rimandare intatte; null se non servono. */
     val raw: JsonElement? = null,
     val rawProvider: ProviderId? = null,
-  ) : Message
+  ) : Message {
+    /** R39-AB · Niente testo ne' argomenti, e di [raw] (puo' portare i pensieri del modello) solo se c'e' (SEC-35). */
+    override fun toString(): String =
+      "Assistant(text=${text?.length} caratteri, toolCalls=${toolCalls.map { it.name }}, raw=${raw != null}, rawProvider=$rawProvider)"
+  }
 
   data class ToolResult(val callId: String, val name: String, val content: String) : Message
 }
@@ -235,7 +239,10 @@ sealed interface ChatDelta {
   ) : ChatDelta
 
   /** Parti grezze del provider da conservare (thought signature, reasoning_details). */
-  data class Raw(val raw: JsonElement) : ChatDelta
+  data class Raw(val raw: JsonElement) : ChatDelta {
+    /** R39-AB · Puo' portare i pensieri del modello: mai nei log (SEC-35). */
+    override fun toString(): String = "Raw()"
+  }
 
   /**
    * R39 · P-94 · Un pezzo del **ragionamento** del modello, mentre arriva: il riassunto dei pensieri (Gemini con

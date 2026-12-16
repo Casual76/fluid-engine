@@ -500,7 +500,10 @@ l'app usa `turnContext`; col solo engine, al 62%.
 - **ogni scambio torna com'e' partito** (`Exchange.messages`, scritto dall'orchestratore alla fine della domanda): la
   domanda col suo contesto, le chiamate e i risultati come li ha letti il modello (interi, non a `historyToolResultChars`),
   la risposta come l'ha scritta (coi marcatori dei chip, i rientri e gli spazi finali). Il messaggio
-  dell'assistente compare una volta sola. La richiesta di una domanda comincia quindi con l'ultima della
+  dell'assistente compare una volta sola. **I pensieri non ci sono** (R39-AB): i `reasoning_details` di OpenRouter tornano al
+  servizio fra uno strumento e l'altro della stessa domanda, poi si tolgono da `Exchange.messages`, che un'app puo' quindi
+  salvare; se stanno in uno scambio salvato prima, non si rimandano. Le firme di Gemini, senza pensieri, restano.
+  La richiesta di una domanda comincia quindi con l'ultima della
   domanda prima, e la cache la riprende: la storia cresce solo in coda. Gli allegati dell'utente tornano interi con
   l'ultimo scambio, poi una riga (`AiPrompts.attachmentEarlier`); quelli dei tool, come sempre, con la loro riga;
 - **quando non ci sta piu'**, all'inizio della domanda gli scambi vecchi vanno in un **riassunto** (`Conversation.summary`,

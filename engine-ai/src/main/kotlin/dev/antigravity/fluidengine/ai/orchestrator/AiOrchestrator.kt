@@ -1156,12 +1156,13 @@ class AiOrchestrator<C>(
     val chips = parsed.chips
     conversation.exchanges += Exchange(
       question, cleanText, chips, answerProvider, clock(), attachments = input.attachments,
-      messages = sentTurn(messages.drop(historyEnd), userTurn, finalAnswer, mark),
+      // R39-AB: i pensieri servono solo fra uno strumento e l'altro di questa domanda.
+      messages = sentTurn(messages.drop(historyEnd), userTurn, finalAnswer, mark).withoutReasoning(),
       // F8.123d: il sigillo di questo turno, per rifare i suoi blocchi quando lo si rilegge.
       fence = mark?.fence,
       followUps = parsed.followUps,
     )
-    conversation.lastToolRound = toolRound.toList()
+    conversation.lastToolRound = toolRound.withoutReasoning()
     conversation.lastToolNames = tools.map { it.name }
     conversation.lastActivityMillis = clock()
     conversation.provider = answerProvider
@@ -1271,7 +1272,8 @@ class AiOrchestrator<C>(
       )
     }
     return mutableListOf<Message>(Message.System(input.systemPrompt)).apply {
-      addAll(fit(history, capabilities(ready, tier), input.language, mark))
+      // Uno scambio salvato prima della R39-AB puo' ancora averli.
+      addAll(fit(history.withoutReasoning(), capabilities(ready, tier), input.language, mark))
       add(Message.User(userTurn.parts))
     }
   }

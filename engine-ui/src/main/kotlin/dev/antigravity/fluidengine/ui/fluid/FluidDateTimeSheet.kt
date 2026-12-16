@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.toSize
+import dev.antigravity.fluidengine.ui.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -162,12 +168,28 @@ private fun DateTimeBody(
   FluidSheetScaffold(
     title = title, message = message,
     actions = {
-      FluidButton(words.confirm, {
-        if (!delivered && seen && FluidDateTimeMath.valid(instant, clock.instant(), min, max)) {
-          delivered = true
-          confirm(FluidDateTimeSelection(instant!!, zone))
-        } else if (seen) { now = clock.instant(); rejected = true }
-      }, enabled = valid && seen && !delivered, fillWidth = true, size = FluidButtonSize.Large)
+      val reason = if (!seen && valid && !delivered) stringResource(R.string.fluid_date_time_check_before_confirm) else null
+      Box {
+        FluidButton(words.confirm, {
+          if (!delivered && seen && FluidDateTimeMath.valid(instant, clock.instant(), min, max)) {
+            delivered = true
+            confirm(FluidDateTimeSelection(instant!!, zone))
+          } else if (seen) { now = clock.instant(); rejected = true }
+        }, modifier = Modifier.fluidDisabledReason(seen, reason),
+          enabled = valid && seen && !delivered, fillWidth = true, size = FluidButtonSize.Large)
+        if (reason != null) {
+          val reasons = rememberFluidDisabledReasonState()
+          val haptics = rememberFluidHaptics()
+          // Il tasto resta disabilitato. Il tocco spiega il motivo senza attivare la conferma.
+          Spacer(Modifier.matchParentSize().pointerInput(reason) {
+            detectTapGestures {
+              reasons.show(reason, Rect(Offset.Zero, size.toSize()))
+              haptics.play(FluidHapticEvent.Reject)
+            }
+          })
+          FluidDisabledReasonBubble(reasons)
+        }
+      }
       FluidButton(words.cancel, dismiss, style = FluidButtonStyle.Plain, fillWidth = true, size = FluidButtonSize.Large)
     },
   ) {

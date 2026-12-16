@@ -2,4 +2,5 @@
 <resources>
   <!-- R39 · E-144 · Etichetta TalkBack sul fumetto che dice perche' una voce di menu (o un tasto) e' spenta. -->
   <string name="fluid_disabled_reason_dismiss">Chiudi</string>
+  <string name="fluid_date_time_check_before_confirm">Scorri per controllare la data e l’ora.</string>
 </resources>

@@ -2,4 +2,5 @@
 <resources>
   <!-- R39 · E-144 · TalkBack action label on the bubble that explains why a menu item (or a button) is disabled. -->
   <string name="fluid_disabled_reason_dismiss">Dismiss</string>
+  <string name="fluid_date_time_check_before_confirm">Scroll to check the date and time.</string>
 </resources>

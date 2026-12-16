@@ -29,6 +29,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assert
@@ -148,6 +151,29 @@ class R39M151DateTimeSheetTest {
   }
 
   // -------- 2. «Conferma» su un'ora vista --------
+
+  @Test
+  @Config(qualifiers = "it-rIT-w400dp-h480dp-xhdpi", sdk = [35])
+  fun laConfermaSpiegaAlToccoCheMancaLaVerifica() {
+    show(custom = true)
+    val reason = "Scorri per controllare la data e l’ora."
+    confirm().assertIsNotEnabled().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reason))
+    confirm().performTouchInput { click() }
+    compose.onNodeWithText(reason).assertIsDisplayed()
+    assertTrue(results.isEmpty())
+    hour().performScrollTo()
+    confirm().assertIsEnabled().assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+    compose.onAllNodesWithText(reason).assertCountEquals(0)
+  }
+
+  @Test
+  @Config(qualifiers = "en-rUS-w400dp-h480dp-xhdpi", sdk = [35])
+  fun ilMotivoInIngleseSiLeggeAncheConTalkBack() {
+    show(custom = true, english = true)
+    confirm(english = true).assertIsNotEnabled().assert(
+      SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Scroll to check the date and time."),
+    )
+  }
 
   @Test
   @Config(qualifiers = "w400dp-h480dp-xhdpi", sdk = [35])

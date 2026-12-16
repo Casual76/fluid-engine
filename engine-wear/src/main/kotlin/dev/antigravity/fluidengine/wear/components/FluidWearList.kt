@@ -61,7 +61,7 @@ fun rememberFluidWearListState(initialItem: Int = -1, initialOffset: Int = 0): T
  * Con [onRefresh] si tira dalla cima col dito o con la ghiera. Il rilascio dopo la soglia fa vibrare
  * e chiede i dati una volta. L'app tiene [refreshing] vero fino alla risposta. TalkBack offre la stessa
  * azione senza gesto. Con `refreshFromBezel = false` la ghiera scorre soltanto, anche in cima.
- * Senza [onRefresh] non si intercetta alcun movimento.
+ * Senza [onRefresh] non si intercetta alcun movimento. Il titolo occupa al massimo [titleMaxLines] righe.
  *
  * Nasce da `WatchList` di Fluidify, dove stava con i quattro stati degli elenchi che si riempiono da un
  * telefono lontano (vedi [noticeItem], [loadingItem], [failedItem], [staleItem] e [statusItems]).
@@ -74,8 +74,10 @@ fun FluidWearList(
   onRefresh: (() -> Unit)? = null,
   refreshing: Boolean = false,
   refreshFromBezel: Boolean = true,
+  titleMaxLines: Int = 2,
   content: FluidWearListScope.() -> Unit,
 ) {
+  require(titleMaxLines > 0)
   val spec = rememberTransformationSpec()
   val refresh = if (onRefresh == null) null else rememberWearRefresh(state, onRefresh, refreshing, refreshFromBezel)
   ScreenScaffold(scrollState = state, modifier = modifier.background(MaterialTheme.colorScheme.background)) { padding ->
@@ -87,7 +89,7 @@ fun FluidWearList(
       val scope = FluidWearListScope(this, spec)
       if (title != null) {
         scope.item {
-          ListHeader { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+          ListHeader { Text(title, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
         }
       }
       scope.content()
@@ -106,7 +108,8 @@ fun FluidWearList(
   onRefresh: (() -> Unit)? = null,
   refreshing: Boolean = false,
   refreshFromBezel: Boolean = true,
-) = FluidWearList(title, modifier, state, onRefresh, refreshing, refreshFromBezel, rows)
+  titleMaxLines: Int = 2,
+) = FluidWearList(title, modifier, state, onRefresh, refreshing, refreshFromBezel, titleMaxLines, rows)
 
 /** La chiamata per posizione con le righe dentro le parentesi, dopo lo stato e i due parametri di aggiornamento. */
 @Composable
@@ -118,7 +121,8 @@ fun FluidWearList(
   refreshing: Boolean,
   items: FluidWearListScope.() -> Unit,
   refreshFromBezel: Boolean = true,
-) = FluidWearList(title, modifier, state, onRefresh, refreshing, refreshFromBezel, items)
+  titleMaxLines: Int = 2,
+) = FluidWearList(title, modifier, state, onRefresh, refreshing, refreshFromBezel, titleMaxLines, items)
 
 @Deprecated("Firma precedente a refreshFromBezel", level = DeprecationLevel.HIDDEN)
 @Composable
@@ -129,7 +133,7 @@ fun FluidWearList(
   onRefresh: (() -> Unit)? = null,
   refreshing: Boolean = false,
   content: FluidWearListScope.() -> Unit,
-) = FluidWearList(title, modifier, state, onRefresh, refreshing, true, content)
+) = FluidWearList(title, modifier, state, onRefresh, refreshing, true, 2, content)
 
 @Deprecated("Firma posizionale precedente a refreshFromBezel", level = DeprecationLevel.HIDDEN)
 @Composable
@@ -140,7 +144,7 @@ fun FluidWearList(
   state: TransformingLazyColumnState = rememberFluidWearListState(),
   onRefresh: (() -> Unit)? = null,
   refreshing: Boolean = false,
-) = FluidWearList(title, modifier, state, onRefresh, refreshing, true, rows)
+) = FluidWearList(title, modifier, state, onRefresh, refreshing, true, 2, rows)
 
 @Deprecated("Firma precedente allo stato della lista", level = DeprecationLevel.HIDDEN)
 @Composable
@@ -148,7 +152,7 @@ fun FluidWearList(
   title: String?,
   modifier: Modifier = Modifier,
   content: FluidWearListScope.() -> Unit,
-) = FluidWearList(title, modifier, rememberFluidWearListState(), null, false, true, content)
+) = FluidWearList(title, modifier, rememberFluidWearListState(), null, false, true, 2, content)
 
 /**
  * Lo scope della colonna con ogni elemento dentro la trasformazione dello schermo tondo: la parte

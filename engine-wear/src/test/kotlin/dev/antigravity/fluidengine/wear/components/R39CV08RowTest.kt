@@ -4,7 +4,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -59,7 +58,7 @@ class R39CV08RowTest {
       FluidWearTheme { FluidWearListRow("Geografia", detail = detail, onClick = { clicks++ }) }
     }
     val row = compose.onNodeWithText("Geografia")
-    row.assertIsNotSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Compresso"))
+    row.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Compresso"))
     compose.onNodeWithText(detail).assertDoesNotExist()
     row.performClick()
     compose.onNodeWithText(detail).assertExists()

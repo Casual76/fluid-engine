@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.graphicsLayer
@@ -70,6 +71,8 @@ import kotlin.math.roundToInt
  * @param icon un'icona davanti all'etichetta (24 dp), nel colore dell'accento quando è acceso. Senza: la riga parte
  *   dall'etichetta.
  * @param enabled falso: la riga non risponde e sfuma.
+ * @param labelMaxLines righe massime del nome.
+ * @param secondaryLabelMaxLines righe massime della seconda etichetta.
  */
 @Composable
 fun FluidWearToggleRow(
@@ -80,7 +83,10 @@ fun FluidWearToggleRow(
   secondaryLabel: String? = null,
   icon: (@Composable () -> Unit)? = null,
   enabled: Boolean = true,
+  labelMaxLines: Int = 2,
+  secondaryLabelMaxLines: Int = 2,
 ) {
+  require(labelMaxLines > 0 && secondaryLabelMaxLines > 0)
   val haptics = LocalFluidHaptics.current
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   // Lo stato dell'animazione, non il suo valore: lo leggono il layout e il disegno dell'interruttore, e la riga non si
@@ -112,7 +118,7 @@ fun FluidWearToggleRow(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(RowGap),
   ) {
-    if (icon != null) {
+    if (icon != null && LocalDensity.current.fontScale < WearIconFontScaleLimit) {
       Box(Modifier.size(FluidWearDimens.IconMedium), contentAlignment = Alignment.Center) {
         val tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         CompositionLocalProvider(LocalContentColor provides tint) { icon() }
@@ -123,7 +129,7 @@ fun FluidWearToggleRow(
         text = label,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
+        maxLines = labelMaxLines,
         overflow = TextOverflow.Ellipsis,
       )
       if (!secondaryLabel.isNullOrEmpty()) {
@@ -131,7 +137,7 @@ fun FluidWearToggleRow(
           text = secondaryLabel,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 2,
+          maxLines = secondaryLabelMaxLines,
           overflow = TextOverflow.Ellipsis,
         )
       }
@@ -139,6 +145,18 @@ fun FluidWearToggleRow(
     FluidWearSwitchMark(position)
   }
 }
+
+@Deprecated("Firma precedente ai limiti delle etichette", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWearToggleRow(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  secondaryLabel: String? = null,
+  icon: (@Composable () -> Unit)? = null,
+  enabled: Boolean = true,
+) = FluidWearToggleRow(label, checked, onCheckedChange, modifier, secondaryLabel, icon, enabled, 2, 2)
 
 /** L'interruttore: una pista e un pomello, disegnati. Non ha un nodo suo per TalkBack: lo dice la riga. */
 @Composable

@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.selected
@@ -60,9 +62,10 @@ import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
  * scale, and the leading tile carries the shape so the eye still finds an edge.
  *
  * @param leading the 40 dp tile at the start: a cover, an icon tile. Clipped to a continuous corner.
- * @param selected the row that is the current one — the song playing in a queue, the device the
- *   sound comes out of: its title takes the accent and, with no [trailing] of its own, a check.
- *   Since 2.11.0.
+ * @param selected null per una riga normale. Passa true o false per una scelta. Se selezionata,
+ *   la riga prende l’accento e mostra una spunta quando manca [trailing].
+ * @param role ruolo di una riga toccabile. Per una scelta esclusiva usa [Role.RadioButton].
+ * @param titleMaxLines numero massimo di righe del titolo, due di serie.
  * @param subtitleMaxLines massimo di righe del sottotitolo, una di serie.
  * @param detail se presente, il tocco apre e richiude questo testo senza tagli. [onClick], se fornito,
  *   riceve anche quel tocco. TalkBack ha le azioni Espandi e Comprimi e legge lo stato della riga.
@@ -76,11 +79,13 @@ fun FluidWearListRow(
   onLongClick: (() -> Unit)? = null,
   leading: (@Composable () -> Unit)? = null,
   trailing: (@Composable RowScope.() -> Unit)? = null,
-  selected: Boolean = false,
+  selected: Boolean? = null,
   subtitleMaxLines: Int = 1,
   detail: String? = null,
+  role: Role = Role.Button,
+  titleMaxLines: Int = 2,
 ) {
-  require(subtitleMaxLines > 0)
+  require(titleMaxLines > 0 && subtitleMaxLines > 0)
   val expanded = if (detail.isNullOrBlank()) null else rememberSaveable(title, detail) { mutableStateOf(false) }
   val open = expanded?.value == true
   val labels = if (expanded != null) FluidDisclosureLabels.of(fluidLanguage()) else null
@@ -94,19 +99,19 @@ fun FluidWearListRow(
     modifier = modifier
       .fillMaxWidth()
       .semantics(mergeDescendants = true) {
-        this.selected = selected
+        if (selected != null) this.selected = selected
         if (labels != null && expanded != null) {
           stateDescription = if (open) labels.expanded else labels.collapsed
           if (open) collapse(labels.collapse) { expanded.value = false; true }
           else expand(labels.expand) { expanded.value = true; true }
         }
       }
-      .then(if (click != null || onLongClick != null) Modifier.fluidPressable(click, onLongClick) else Modifier)
+      .then(if (click != null || onLongClick != null) Modifier.fluidPressable(click, onLongClick, role = role) else Modifier)
       .padding(vertical = RowVerticalPadding),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(RowGap),
   ) {
-    if (leading != null) {
+    if (leading != null && LocalDensity.current.fontScale < WearIconFontScaleLimit) {
       Box(
         modifier = Modifier
           .size(FluidWearDimens.RowArtwork)
@@ -118,8 +123,8 @@ fun FluidWearListRow(
       Text(
         text = title,
         style = MaterialTheme.typography.titleMedium,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
+        color = if (selected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        maxLines = titleMaxLines,
         overflow = TextOverflow.Ellipsis,
       )
       if (!subtitle.isNullOrEmpty()) {
@@ -137,7 +142,7 @@ fun FluidWearListRow(
     }
     when {
       trailing != null -> trailing.invoke(this)
-      selected -> Icon(
+      selected == true -> Icon(
         imageVector = SelectedCheck,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.primary,
@@ -153,6 +158,25 @@ fun FluidWearListRow(
   }
 }
 
+/** Dal 150% di testo le righe riservano la larghezza della tessera alle parole. */
+internal const val WearIconFontScaleLimit = 1.5f
+
+@Deprecated("Firma precedente alla selezione facoltativa", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWearListRow(
+  title: String,
+  modifier: Modifier = Modifier,
+  subtitle: String? = null,
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  leading: (@Composable () -> Unit)? = null,
+  trailing: (@Composable RowScope.() -> Unit)? = null,
+  selected: Boolean = false,
+  subtitleMaxLines: Int = 1,
+  detail: String? = null,
+) = FluidWearListRow(title, modifier, subtitle, onClick, onLongClick, leading, trailing,
+  selected.takeIf { it }, subtitleMaxLines, detail)
+
 @Deprecated("Firma precedente al dettaglio espandibile", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidWearListRow(
@@ -164,7 +188,7 @@ fun FluidWearListRow(
   leading: (@Composable () -> Unit)? = null,
   trailing: (@Composable RowScope.() -> Unit)? = null,
   selected: Boolean = false,
-) = FluidWearListRow(title, modifier, subtitle, onClick, onLongClick, leading, trailing, selected, 1, null)
+) = FluidWearListRow(title, modifier, subtitle, onClick, onLongClick, leading, trailing, selected.takeIf { it }, 1, null)
 
 /** A plain check mark, drawn here so the engine needs no icon set. */
 private val SelectedCheck: ImageVector by lazy {

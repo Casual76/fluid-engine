@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.audio
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import dev.antigravity.fluidengine.foundation.audio.FluidRecordingQuality
@@ -48,6 +49,23 @@ internal interface FluidAudioWriter {
 
   /** Butta tutto (una registrazione scartata): il file si cancella. */
   fun abandon()
+}
+
+/**
+ * R39-AB · Com'è andata la chiusura di una registrazione. [samples] sono i campioni che il file fa riascoltare, 0 se il
+ * file non si apre. [complete] è vero se ci sono tutti. [error] dice che cosa è andato storto.
+ */
+internal class FluidClosedAudio(val samples: Long, val complete: Boolean, val error: Throwable? = null)
+
+/**
+ * R39-AB · La chiusura del registratore: il file è l'unica copia, quindi qui non si cancella mai dell'audio. Se qualcosa va
+ * storto si chiude quel che c'è e si dice quanto ne resta. Si cancella solo un file in cui non è entrato neanche un suono.
+ * [FluidAudioWriter.finish] resta severo, per chi l'originale ce l'ha ancora (i pezzi da trascrivere).
+ */
+internal fun FluidAudioWriter.closeKeeping(): FluidClosedAudio = when (this) {
+  is FluidWavWriter -> keep()
+  is FluidAacWriter -> keep()
+  else -> error("scrittore sconosciuto")
 }
 
 /**
@@ -114,6 +132,15 @@ internal class FluidWavWriter(private val file: File, private val sampleRate: In
     out.close()
   }
 
+  /** Vedi [closeKeeping]. Se l'intestazione finale non si scrive, sul disco c'è quella dell'ultimo secondo. */
+  fun keep(): FluidClosedAudio = try {
+    finish()
+    FluidClosedAudio(dataBytes / 2, complete = true)
+  } catch (error: Exception) {
+    runCatching { out.close() }
+    FluidClosedAudio(headerBytes / 2, complete = false, error)
+  }
+
   override fun abandon() {
     runCatching { out.close() }
     file.delete()
@@ -149,6 +176,9 @@ internal fun wavHeader(dataSize: Int, sampleRate: Int, channels: Int = 1): ByteA
  *
  * L'indice del contenitore MP4 si scrive solo a [finish]: se il processo muore registrando, il file M4A resta sul disco
  * ma non si apre (per una lezione lunga da non perdere c'è il WAV, che si salva ogni secondo).
+ *
+ * [finish] è severo: senza la conferma di fine il file si cancella, perché un pezzo da trascrivere a metà non deve partire.
+ * [FluidAudioRecorder] non passa di lì: il suo file è l'unica copia, e quel che c'è resta (R39-AB).
  */
 class FluidAacWriter(
   private val file: File,
@@ -162,6 +192,9 @@ class FluidAacWriter(
   private var muxing = false
   private var wroteAudio = false
   private var samples = 0L
+
+  /** R39-AB · Fin dove arriva l'audio già nel contenitore, in microsecondi. */
+  private var muxedMicros = 0L
 
   /** Vero quando codificatore e contenitore sono già liberati ([finish], anche fallito): [abandon] non li rilibera. */
   private var released = false
@@ -247,6 +280,58 @@ class FluidAacWriter(
     }
   }
 
+  /**
+   * Vedi [closeKeeping]. La fine si chiede e si aspetta come in [finish], ma se non arriva (o se il codificatore si è
+   * fermato) si scrive lo stesso l'indice dei pacchetti già nel contenitore. Se anche l'indice dà errore il file resta: si
+   * guarda se si apre, perché a disco pieno Android può averlo scritto nello spazio riservato e dare comunque errore.
+   */
+  internal fun keep(): FluidClosedAudio {
+    check(!released)
+    if (samples == 0L) {
+      abandon()
+      return FluidClosedAudio(0L, complete = false, IOException("audio vuoto"))
+    }
+    var error: Exception? = null
+    try {
+      codec.queueInputBuffer(inputIndex(), 0, 0, samples * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+      drain(endOfStream = true)
+    } catch (failure: Exception) {
+      error = failure
+    }
+    if (!wroteAudio) {
+      abandon()
+      return FluidClosedAudio(0L, complete = false, error ?: IOException("il codificatore AAC non ha prodotto niente"))
+    }
+    var indexed = false
+    try {
+      muxing = false
+      muxer.stop()
+      indexed = true
+    } catch (failure: Exception) {
+      if (error == null) error = failure
+    } finally {
+      release()
+    }
+    if (indexed && error == null) return FluidClosedAudio(samples, complete = true)
+    val micros = if (indexed) muxedMicros else readableMicros()
+    return FluidClosedAudio((micros * sampleRate / 1_000_000L).coerceAtMost(samples), complete = false, error)
+  }
+
+  /** Quanto dura il file sul disco per chi lo apre, 0 se non si apre. */
+  private fun readableMicros(): Long {
+    val extractor = MediaExtractor()
+    return try {
+      extractor.setDataSource(file.path)
+      (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+        .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+        ?.takeIf { it.containsKey(MediaFormat.KEY_DURATION) }?.getLong(MediaFormat.KEY_DURATION) ?: 0L
+    } catch (_: Exception) {
+      0L
+    } finally {
+      runCatching { extractor.release() }
+    }
+  }
+
   private fun release() {
     if (released) return
     runCatching { codec.stop() }
@@ -282,6 +367,7 @@ class FluidAacWriter(
               data.limit(info.offset + info.size)
               muxer.writeSampleData(track, data, info)
               wroteAudio = true
+              muxedMicros = maxOf(muxedMicros, info.presentationTimeUs + PacketSamples * 1_000_000L / sampleRate)
             }
           } finally {
             codec.releaseOutputBuffer(index, false)
@@ -302,3 +388,13 @@ class FluidAacWriter(
     const val MaxPolls = 250
   }
 }
+
+/** I campioni di un pacchetto AAC-LC. */
+private const val PacketSamples = 1_024L
+
+/**
+ * R39-AB · Quanto posto deve restare sul disco per poter chiudere un M4A di [samples] campioni: l'indice finale (al più 16
+ * byte a pacchetto) e 2 MB per quel che è ancora in viaggio. Sotto questa soglia la registrazione si ferma da sola, finché
+ * si può ancora chiudere: a disco pieno l'indice non si scriverebbe, e senza indice un M4A non si apre.
+ */
+internal fun aacClosingBytes(samples: Long): Long = 2_000_000L + samples / PacketSamples * 16L

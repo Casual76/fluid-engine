@@ -49,7 +49,10 @@ data class FluidRecorderConfig(
   )
 }
 
-/** Una registrazione finita: il file, quanto dura, la sua onda. */
+/**
+ * Una registrazione finita: il file, quanto dura, la sua onda. [durationMillis] ed [envelope] dicono quel che il file fa
+ * riascoltare davvero, anche quando non è [complete].
+ */
 data class FluidRecording(
   val file: File,
   val durationMillis: Long,
@@ -57,7 +60,24 @@ data class FluidRecording(
   val format: FluidRecordingFormat,
   /** Vero se a [FluidAudioRecorder.stop] si sono tolti silenzi in testa o in coda. */
   val trimmed: Boolean = false,
-)
+  /**
+   * R39-AB · Falso se la registrazione si apre ma può mancare qualcosa: la cattura si era fermata da sola (disco pieno,
+   * codificatore rotto), oppure il codificatore non ha confermato la fine entro pochi secondi. L'app la salva come le
+   * altre e, se vuole, lo dice alla persona.
+   */
+  val complete: Boolean = true,
+) {
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    file: File, durationMillis: Long, envelope: FluidAudioEnvelope, format: FluidRecordingFormat, trimmed: Boolean = false,
+  ) : this(file, durationMillis, envelope, format, trimmed, true)
+
+  @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    file: File = this.file, durationMillis: Long = this.durationMillis, envelope: FluidAudioEnvelope = this.envelope,
+    format: FluidRecordingFormat = this.format, trimmed: Boolean = this.trimmed,
+  ): FluidRecording = FluidRecording(file, durationMillis, envelope, format, trimmed, complete)
+}
 
 /** Dove è un [FluidAudioRecorder]. */
 sealed interface FluidRecorderStatus {
@@ -101,6 +121,12 @@ sealed interface FluidRecorderStatus {
  * fin lì resta finché l'app decide: [stop] lo chiude e lo consegna; [discard], [reset] o un nuovo [start] lo buttano
  * (scelta di Alessio del 26 novembre 2026: un file a metà che nessuno ha chiesto non resta sul disco).
  *
+ * **[stop] non butta mai l'audio** (R39-AB). Se il codificatore non conferma la fine, o si era fermato, il file si chiude
+ * con quel che c'è e si consegna, con [FluidRecording.complete] falso. Se il file non si riesce a rendere apribile (l'indice
+ * dell'M4A che non si scrive) [stop] torna null, lo stato è [FluidRecorderStatus.Failed], e il file resta dove l'app l'aveva
+ * chiesto. L'AAC si ferma da solo poco prima che il disco finisca, finché si può ancora chiudere: lo stato è `Failed` e
+ * [stop] consegna la registrazione fino a lì.
+ *
  * **Se il processo muore registrando** (il sistema chiude l'app, un crash altrove, la batteria): il WAV
  * ([FluidRecordingFormat.Wav]) resta sul disco e si ascolta fino all'ultimo secondo, perché le misure dell'intestazione si
  * riscrivono ogni secondo; l'AAC ([FluidRecordingFormat.Aac]) resta sul disco ma non si apre, perché il contenitore MP4
@@ -135,6 +161,12 @@ class FluidAudioRecorder(
   val envelope: FluidGrowingAudioEnvelope = FluidGrowingAudioEnvelope(config.frameMillis)
 
   private val lock = Any()
+
+  /** Il posto libero dove si registra, in byte. 0 o meno: non si sa. Le prove lo cambiano. */
+  internal var freeSpace: (File) -> Long = { it.absoluteFile.parentFile?.usableSpace ?: 0L }
+
+  /** Vero se all'inizio il disco ha detto quanto posto ha: solo allora un posto finito ferma l'AAC ([spaceLeft]). */
+  private var measured = false
 
   /** La configurazione della registrazione in corso: [config], con la qualità passata a [start] se c'era. */
   @Volatile private var active: FluidRecorderConfig = config
@@ -181,7 +213,9 @@ class FluidAudioRecorder(
     closeLeftover()
     active = if (quality != null) config.with(quality) else config
     target.parentFile?.mkdirs()
+    measured = freeSpace(target) > 0L
     val opened = try {
+      if (!spaceLeft(target, 0L)) throw IOException(NoSpace)
       openWriter(target)
     } catch (error: Exception) {
       _status.value = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, error)
@@ -215,29 +249,31 @@ class FluidAudioRecorder(
   }
 
   /**
-   * Finisce: chiude il file, toglie i silenzi se richiesto, salva l'onda accanto. Torna la registrazione, o null se non
-   * ce n'era una o il file non si è chiuso ([status] lo dice). Sospende sul thread di IO.
+   * Finisce: chiude il file, toglie i silenzi se richiesto, salva l'onda accanto. Torna la registrazione, anche quando
+   * manca qualcosa ([FluidRecording.complete] falso), o null se non ce n'era una o il file non si apre ([status] lo dice).
+   * Non cancella mai dell'audio: un file che non si apre resta sul disco. Sospende sul thread di IO.
    */
   suspend fun stop(): FluidRecording? = withContext(Dispatchers.IO) {
-    val (target, output) = synchronized(lock) {
+    val (target, output, whole) = synchronized(lock) {
       val target = file ?: return@withContext null
       val output = writer ?: return@withContext null
       halt()
       file = null
       writer = null
-      target to output
+      // Una cattura che si era fermata da sola ha perso almeno il blocco che non si è scritto.
+      Triple(target, output, _status.value !is FluidRecorderStatus.Failed)
     }
-    try {
-      output.finish()
-    } catch (error: Exception) {
-      // Non solo IOException (R1): `MediaMuxer.stop()` lancia IllegalStateException sull'indice che non si scrive. Lo
-      // scrittore ha già liberato codificatore e contenitore; qui si butta il file e si dice perché.
-      output.abandon()
-      _status.value = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, error)
+    val closed = output.closeKeeping()
+    if (closed.samples == 0L && !closed.complete) {
+      _status.value = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, closed.error)
       return@withContext null
     }
     var shape: FluidAudioEnvelope = envelope.snapshot()
     var duration = written * 1000L / active.sampleRate
+    if (!closed.complete) {
+      duration = minOf(duration, closed.samples * 1000L / active.sampleRate)
+      shape = FluidAudioEnvelopes.slice(shape, 0L, duration)
+    }
     var trimmed = false
     if (config.trimSilence) {
       val bounds = FluidAudioSilence.trimBounds(shape)
@@ -251,12 +287,12 @@ class FluidAudioRecorder(
       }
     }
     if (!target.isFile) {
-      _status.value = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, IOException("Registrazione non disponibile: ${target.name}"))
+      _status.value = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, IOException("Registrazione non disponibile"))
       return@withContext null
     }
     if (config.saveEnvelope) runCatching { FluidAudioEnvelopes.save(target, shape) }
     accumulatedNanos = duration * 1_000_000L
-    val recording = FluidRecording(target, duration, shape, active.format, trimmed)
+    val recording = FluidRecording(target, duration, shape, active.format, trimmed, complete = whole && closed.complete)
     _status.value = FluidRecorderStatus.Finished(recording)
     recording
   }
@@ -318,6 +354,13 @@ class FluidAudioRecorder(
   }
 
   /**
+   * R39-AB · Vero se c'è ancora il posto per chiudere un file di [samples] campioni ([aacClosingBytes]). Il WAV non ne ha
+   * bisogno: la sua intestazione sta già sul disco. Un disco che non dice quanto posto ha non ferma niente.
+   */
+  private fun spaceLeft(target: File, samples: Long): Boolean =
+    !measured || active.format != FluidRecordingFormat.Aac || freeSpace(target) >= aacClosingBytes(samples)
+
+  /**
    * Fa partire il thread della cattura; il microfono lo apre lui. Vero se il microfono è partito, e allora [recording]
    * scrive lo stato prima che la cattura cominci (R1): un microfono perso o un file che non si scrive al primo blocco
    * trovano già `Recording`, e il loro `Paused` o `Failed` non si perde sotto un `Recording` scritto dopo.
@@ -373,6 +416,8 @@ class FluidAudioRecorder(
     var bucketFill = 0
     var bucketSum = 0.0
     var silentReads = 0
+    // Il posto sul disco si guarda una volta per secondo di audio.
+    var spaceCheck = written + active.sampleRate
     while (running) {
       val n = source.read(frame)
       if (n < 0) {
@@ -388,6 +433,10 @@ class FluidAudioRecorder(
       }
       silentReads = 0
       try {
+        if (written >= spaceCheck) {
+          spaceCheck = written + active.sampleRate
+          if (file?.let { spaceLeft(it, written) } == false) throw IOException(NoSpace)
+        }
         writer?.write(frame, n)
       } catch (error: Exception) {
         // Anche le eccezioni del codificatore (IllegalStateException, CodecException): sul thread della cattura una
@@ -440,6 +489,9 @@ class FluidAudioRecorder(
   private companion object {
     /** Letture vuote di fila prima di dire perso il microfono: mezzo secondo a 20 ms. */
     const val EmptyReadsLimit = 25
+
+    /** Lo stesso testo del sistema, così un'app riconosce il disco pieno in un modo solo. */
+    const val NoSpace = "ENOSPC (No space left on device)"
 
     /** Quanto resta acceso l'avviso del suono che taglia dopo l'ultimo campione tagliato. */
     const val ClipHoldNanos = 1_000_000_000L

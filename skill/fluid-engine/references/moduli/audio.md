@@ -61,8 +61,24 @@ un nuovo `start()` lo buttano (scelta di Alessio del 26 novembre 2026: un file a
 disco). La cattura comincia solo dopo che lo stato dice `Recording`: un
 microfono perso o un file che non si scrive già al primo blocco danno `Paused` o `Failed`, mai un `Recording` fermo. Se l'apertura dell'AAC fallisce a metà (il contenitore su una
 destinazione non scrivibile, il codificatore che rifiuta il formato) il codificatore e il contenitore già nati si liberano
-subito; se la chiusura fallisce (`MediaMuxer.stop()` sull'indice finale, un disco pieno) si liberano lo stesso e `stop()`
-torna null con `Failed`, invece di lanciare.
+subito; se la chiusura fallisce si liberano lo stesso, e `stop()` non lancia.
+
+**`stop()` non butta mai l'audio** (R39-AB). Il file del registratore è l'unica copia, quindi si tiene quel che c'è:
+
+| che cosa succede | il file | `stop()` |
+|---|---|---|
+| tutto bene | intero | la registrazione, `complete` vero |
+| il codificatore AAC non conferma la fine entro pochi secondi | chiuso, si ascolta | la registrazione, `complete` falso |
+| il codificatore si è rotto mentre registrava (`Failed`) | chiuso fin dove era arrivato | la registrazione, `complete` falso |
+| il disco sta per finire (AAC) o è finito (WAV): `Failed` | chiuso fino a lì | la registrazione, `complete` falso |
+| l'indice finale dell'M4A non si scrive e il file non si apre | resta sul disco, com'è | null, stato `Failed` |
+| nessun suono registrato | tolto: è vuoto | null, stato `Failed` (il WAV vuoto si consegna come prima) |
+
+`durationMillis` e `envelope` dicono sempre quel che il file fa riascoltare davvero. Con `complete` falso l'app salva la
+registrazione come le altre e, se vuole, avverte che può mancare la fine. Con null e `Failed` il file è ancora dove l'app
+l'aveva chiesto a `start()`: prima di toglierlo, chiederlo alla persona. **L'AAC si ferma da solo** (`Failed`, la causa dice
+`ENOSPC`) quando sul disco restano circa 2 MB più 16 byte a pacchetto: a disco pieno l'indice non si scriverebbe, e senza
+indice un M4A non si apre. Con meno posto di così `start()` è falso.
 
 **Se il processo muore registrando** (il sistema chiude l'app, un crash altrove, la batteria). Il **WAV** resta sul disco e
 si ascolta fino all'ultimo secondo: le due misure dell'intestazione si riscrivono ogni secondo di audio (senza `fsync`, che
@@ -132,7 +148,8 @@ Se l'app ha già i campioni, usare `FluidAacWriter(file, sampleRate, bitRate)` s
 di lavoro. Passare a `write(samples, count)` campioni mono PCM a 16 bit nell'ordine di registrazione.
 Chiudere con `finish()`, oppure chiamare `abandon()` per scartare tutto. Un ingresso bloccato,
 un flusso vuoto e una fine mai confermata danno un errore. I tentativi di lettura e scrittura del
-codec sono limitati. Un errore di chiusura elimina il file incompleto.
+codec sono limitati. Un errore di chiusura elimina il file incompleto: vale per i pezzi da trascrivere, dove l'originale c'è
+ancora. Il registratore non passa da `finish()` e tiene quel che c'è (sopra, «`stop()` non butta mai l'audio»).
 
 ## La qualità (F8.13b)
 
@@ -182,7 +199,9 @@ pausa il microfono è spento e il tempo è fermo; un'interruzione va in pausa e 
 lato, con l'onda tagliata insieme; il WAV stereo si legge in un'onda mescolata; un WAV che si sta registrando dice sul disco
 quanto audio contiene, al più un secondo indietro; dopo una cattura fallita `reset()` e `start()` buttano il file a metà, e `stop()` lo
 consegna chiuso (R1). `FluidAacWriterTest.kt` (Robolectric, col codificatore e il contenitore contati): un contenitore che non si apre libera
-il codificatore; uno che non si chiude libera tutti e due, e `stop()` torna null con `Failed` (R1). `FluidAudioWavTest.kt`
+il codificatore; uno che non si chiude libera tutti e due, e `stop()` torna null con `Failed` (R1). `R39ABRecorderKeepsTest.kt`
+(Robolectric): fine mai confermata, codificatore morto durante la registrazione o allo stop, indice finale non scritto, disco
+quasi pieno, intestazione WAV non riscritta. In tutti i casi il file resta, e l'esito dice se è intero. `FluidAudioWavTest.kt`
 (R3, coi WAV scritti byte per byte nella prova): un WAV a 24 bit stereo con `LIST` prima dei dati, uno a 32 bit con
 `bext`, `fact` e un `JUNK` dispari, il formato esteso col PCM si tagliano tenendo il formato vero e i byte giusti, col
 riempimento di un tratto dispari; virgola mobile, ADPCM, dati prima del formato, niente dati e un file che non è un WAV

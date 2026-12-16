@@ -156,12 +156,12 @@ class R38P70BeforeTrailingTest {
 
   @Test fun idleAndVoiceKeepIndependentTargets() {
     start()
-    val key = bounds("Dettatura")
+    val key = bounds("Parla")
     accessory = true
     settle()
-    checkPair("Dettatura")
+    checkPair("Parla")
     assertFalse(active)
-    assertEquals(key, bounds("Dettatura"))
+    assertEquals(key, bounds("Parla"))
     compose.onNode(hasSetTextAction()).assertDoesNotExist()
     compose.onRoot().performTouchInput { click(key.center) }
     settle()
@@ -280,7 +280,7 @@ class R38P70BeforeTrailingTest {
     active = true
     accessory = true
     start(rtl = true, neighbours = 1)
-    val mic = bounds("Dettatura")
+    val mic = bounds("Parla")
     val expand = bounds("Mostra comandi del campo")
     val ime = WindowInsetsCompat.Type.ime()
     compose.runOnUiThread {
@@ -346,7 +346,7 @@ class R38P70BeforeTrailingTest {
     state.text = ""
     action = FluidComposerAction.Voice
     settle()
-    assertEquals(send.center.x, bounds("Dettatura").center.x, 1f)
+    assertEquals(send.center.x, bounds("Parla").center.x, 1f)
     action = FluidComposerAction.StopListening
     settle()
     assertEquals(send.center.x, bounds("Smetti di ascoltare").center.x, 1f)
@@ -431,7 +431,7 @@ class R38P70BeforeTrailingTest {
     state.text = ""
     action = FluidComposerAction.Voice
     settle()
-    assertEquals(key, bounds("Dettatura"))
+    assertEquals(key, bounds("Parla"))
     assertEquals(option, bounds("Opzioni"))
     state.text = "Un messaggio su molte righe. ".repeat(20)
     action = FluidComposerAction.Send

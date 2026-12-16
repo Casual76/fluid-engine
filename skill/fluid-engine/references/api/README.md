@@ -31,7 +31,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-config](config.md) | 2 | 11 |
 | [engine-update](update.md) | 2 | 14 |
 | [engine-widget](widget.md) | 8 | 107 |
-| [engine-wear](wear.md) | 24 | 143 |
+| [engine-wear](wear.md) | 24 | 145 |
 | [engine-wear-sync](wear-sync.md) | 8 | 92 |
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |

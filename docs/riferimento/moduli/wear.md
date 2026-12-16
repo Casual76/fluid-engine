@@ -668,6 +668,20 @@ Il bordo resta all'indicatore dello `ScreenScaffold`. Senza `listState` l'anello
 Il salto con `scrollToItem` e il cambio di visibilità sono immediati. Con movimento ridotto l'elenco
 salta anche le trasformazioni decorative ai bordi. Per leggere la posizione usa `stato.anchorItemIndex`.
 
+**Ritorno con lo scorrimento.** Dentro `SwipeToDismissBox` la schermata di sfondo viene composta **due volte**,
+prima come sfondo e poi come contenuto. Se lo stato vive lì, in `rememberSaveable` o in un `SaveableStateProvider`
+con la stessa chiave, la lista può apparire al punto giusto e tornare in cima mezzo secondo dopo. Col tasto Indietro
+non succede. Tieni lo stato della lista **sopra il contenitore** oppure avvolgi la schermata in un `movableContentOf`.
+Nell’esempio `righe` contiene le voci dell’orario e `dettaglio` indica se la lezione è aperta.
+
+```kotlin
+val stato = rememberFluidWearListState()
+BasicSwipeToDismissBox(onDismissed = { dettaglio = false }, userSwipeEnabled = dettaglio) { sfondo ->
+  if (sfondo || !dettaglio) FluidWearList("Orario", state = stato, content = righe)
+  else DettaglioLezione()
+}
+```
+
 ### Tirare per aggiornare (R39 · FW-22)
 
 ```kotlin
@@ -764,10 +778,14 @@ FluidWearListRow(
 )
 ```
 
-**Comportamento.** Titolo `titleMedium` (due righe, ellipsis), sottotitolo `bodySmall` su `onSurfaceVariant` (una riga di serie). `selected`:
-il titolo prende l'accento e, **se non c'e' un `trailing`**, compare un segno di spunta (disegnato nel modulo, nessun set di icone).
-Con `onClick`/`onLongClick` risponde con la scala di pressione (`fluidPressable`, senza ruolo). `trailing` e' una lambda `RowScope`
-che sostituisce la spunta. Imbottitura verticale 6 dp, spazio 10 dp.
+**Comportamento.** Una riga normale omette `selected` (di serie `null`). Per una scelta passa
+`selected = true` o `false`. Quando è selezionata, il titolo prende l’accento e compare la spunta se manca
+`trailing`. La riga toccabile usa `Role.Button` di serie. Puoi usare `role = Role.RadioButton` per una scelta
+esclusiva. La riga senza interazione resta senza ruolo. Il margine verticale è di 6 dp e lo spazio fra gli elementi di 10 dp.
+
+Il titolo della riga e quello di `FluidWearList` hanno `titleMaxLines = 2` di serie. Il sottotitolo della riga
+ha `subtitleMaxLines = 1`. I limiti sono positivi e il testo in eccesso si chiude con i puntini. Dal 150% di
+dimensione del testo la tessera iniziale lascia spazio alle parole.
 
 **Compiti lunghi (R39 · CV-08).** `subtitleMaxLines` deve essere positivo. Se `detail` contiene testo,
 un tocco apre il dettaglio completo e un secondo lo richiude. Se passi anche `onClick`, il tocco chiama
@@ -856,7 +874,7 @@ pressione dell'engine (`fluidPressable`).
 var vibrazione by remember { mutableStateOf(true) }
 FluidWearToggleRow(
   label = "Vibrazione",
-  secondaryLabel = if (vibrazione) "Attiva" else "Spenta",   // facoltativa
+  secondaryLabel = "Sul polso",                              // facoltativa
   checked = vibrazione,
   onCheckedChange = { vibrazione = it },                     // il valore NUOVO: la riga non tiene stato
   icon = { Icon(VibrationGlyph, contentDescription = null) }, // facoltativa, 24 dp
@@ -873,7 +891,9 @@ FluidWearToggleRow(
   seconda riga letti insieme. Spenta: `disabled`, lo stato resta leggibile, la riga sfuma al 38%.
 - **Disegno**: pista 40 x 24 dp (accento acceso, `onSurface` al 28% spento) e pomello da 18 dp, tutto disegnato: **nessun vetro** (quello del telefono e'
   64 dp con la lente, e un vetro che si ricattura a ogni cambio costa batteria per un segno che dice «si» o «no»). Etichetta `titleMedium`
-  (due righe, ellipsis), seconda riga `bodySmall` su `onSurfaceVariant` (due righe). L'icona prende l'accento quando e' acceso.
+  (`labelMaxLines = 2`), seconda riga `bodySmall` su `onSurfaceVariant` (`secondaryLabelMaxLines = 2`). Entrambi i limiti
+  sono positivi. Dal 150% di dimensione del testo l’icona lascia spazio alle parole. Evita di ripetere “attivo” o “spento”
+  nella seconda riga, perché TalkBack legge già lo stato dell’interruttore.
 - **Movimento**: il pomello scivola con `FluidMotion.snappy()` e il colore va con lui; con **«Riduci animazioni»** (`LocalFluidMotionPolicy.reducedMotion`) arriva subito
   (`snap()`). Lo stato dell'animazione si legge solo nel layout e nel disegno: la riga **non si ricompone** a ogni fotogramma, e a riposo non disegna niente.
 

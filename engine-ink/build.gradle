@@ -47,6 +47,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // La consegna (PNG, PDF) passa dalle bitmap e dal PdfDocument veri di Android: si prova in Robolectric.
       includeAndroidResources = true
     }

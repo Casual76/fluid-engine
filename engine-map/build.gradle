@@ -46,6 +46,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // I comandi, i segnaposto, la cartolina e l'attribuzione si provano col dito vero sul disegno dell'engine
       // (Robolectric, grafica nativa). MapLibre non si disegna in Robolectric: la mappa vera si prova sul telefono.
       includeAndroidResources = true

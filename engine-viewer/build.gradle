@@ -40,6 +40,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // F8.49: il menu del file si prova anche toccandolo, col visore vero (Robolectric e ui-test).
       includeAndroidResources = true
       // Come engine-ui: i test sono logica pura, ma i tipi della piattaforma (Uri, Looper) compaiono nelle firme.

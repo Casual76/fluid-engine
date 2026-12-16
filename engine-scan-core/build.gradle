@@ -35,6 +35,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // I bordi, il raddrizzamento e i filtri si provano sulle bitmap vere di Android (Robolectric, grafica nativa).
       includeAndroidResources = true
     }

@@ -43,6 +43,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Lo scanner e il PDF si provano sulle bitmap vere di Android (Robolectric, grafica nativa).
       includeAndroidResources = true
     }

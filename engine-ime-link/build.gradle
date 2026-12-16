@@ -27,6 +27,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Il campo Compose vero (InterceptPlatformTextInput) e le firme col PackageManager di Robolectric.
       includeAndroidResources = true
     }

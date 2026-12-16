@@ -38,6 +38,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // L'adattatore del Data Layer si prova in Robolectric (Uri, DataMap): il nucleo e' JVM puro.
       includeAndroidResources = true
     }

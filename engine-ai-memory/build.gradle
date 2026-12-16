@@ -42,6 +42,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // L'indice e' SQLite FTS4 vero e la memoria di prima e' un database di Room vero: si provano in Robolectric.
       includeAndroidResources = true
     }

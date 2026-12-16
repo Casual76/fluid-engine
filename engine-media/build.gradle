@@ -49,6 +49,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Il contratto fra app passa da un ContentProvider vero e dai Bundle di Android: si prova in Robolectric.
       includeAndroidResources = true
     }

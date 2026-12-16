@@ -30,6 +30,7 @@ android {
   }
   buildFeatures { compose = true }
   // Le prove leggono le immagini di prova e il modello dagli asset del modulo (Robolectric).
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   testOptions.unitTests.includeAndroidResources = true
   compileOptions {
     sourceCompatibility engine.javaVersion

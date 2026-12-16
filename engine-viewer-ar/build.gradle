@@ -26,6 +26,7 @@ android {
     targetCompatibility engine.javaVersion
   }
   kotlinOptions { jvmTarget = engine.jvmTarget }
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   testOptions.unitTests.includeAndroidResources = true
 }
 

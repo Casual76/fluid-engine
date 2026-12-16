@@ -25,6 +25,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       returnDefaultValues = true
       // F8.25: le Tile e le complicazioni si provano in Robolectric (il layout di ProtoLayout, i dati delle complicazioni,
       // e la Tile disegnata dal renderer di Wear OS in una bitmap).

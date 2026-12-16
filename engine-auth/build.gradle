@@ -27,6 +27,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Robolectric per gli errori (KeyguardManager, la versione di Android, un'Activity vera).
       includeAndroidResources = true
     }

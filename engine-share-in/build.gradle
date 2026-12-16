@@ -25,6 +25,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // F8.88 · La copia, «Riprova» e la cartella delle copie si provano in Robolectric, con un provider finto «altra app»;
       // il foglio col dito vero sta nelle prove della galleria.
       includeAndroidResources = true

@@ -17,6 +17,7 @@ android {
   buildFeatures { compose = true }
   sourceSets.test.resources.srcDir "src/androidTest/assets"
   // F6C.20: la prova di «•••» compone il provino nel visore vero, con le risorse di engine-ui.
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   testOptions.unitTests.includeAndroidResources = true
   compileOptions {
     sourceCompatibility engine.javaVersion

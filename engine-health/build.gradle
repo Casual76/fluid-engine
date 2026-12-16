@@ -41,6 +41,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Gli anelli, le card e i permessi si provano col dito finto e TalkBack (Robolectric, grafica nativa); l'unione delle
       // fonti, la sincronizzazione e la cifratura sulla JVM; il ponte con Health Connect con un client finto che
       // implementa l'interfaccia vera (connect-testing pretende una connect-client alpha).

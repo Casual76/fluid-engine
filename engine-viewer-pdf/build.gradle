@@ -34,6 +34,7 @@ android {
 
   buildFeatures { compose = true }
   // Le prove JVM con Robolectric: il preset delle pagine con una sorgente finta e il protocollo del processo isolato.
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   testOptions.unitTests.includeAndroidResources = true
   // L'APK di prova sul dispositivo dichiara un Android attuale: con il pavimento (26) Android 15 mostra l'avviso
   // «app per una versione vecchia», che ruba il fuoco alla prova (e gli appunti non si leggono senza fuoco).

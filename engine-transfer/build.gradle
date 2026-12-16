@@ -36,6 +36,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // La coda su SQLite e il lavoro di WorkManager si provano in Robolectric.
       includeAndroidResources = true
     }

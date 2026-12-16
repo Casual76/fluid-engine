@@ -42,6 +42,7 @@ android {
     // L'APK delle prove si comporta come un'app d'oggi (WebView, avvisi di sistema): targetSdk quello di compilazione.
     targetSdk = engine.compileSdk
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // I lettori sono Kotlin puro; XmlPullParser, Base64 e BitmapFactory vengono da Robolectric nelle prove che li usano.
       includeAndroidResources = true
     }

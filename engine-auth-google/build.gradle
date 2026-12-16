@@ -26,6 +26,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       includeAndroidResources = true
     }
   }

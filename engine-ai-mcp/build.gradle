@@ -39,6 +39,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // La pagina «Connettori» si prova in Robolectric (TalkBack, «Riduci movimento»); il protocollo sul JVM, contro
       // un server finto in memoria e uno vero su una porta libera del computer.
       includeAndroidResources = true

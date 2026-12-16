@@ -37,6 +37,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Le notifiche, gli allarmi e i ricevitori si provano in Robolectric (ShadowNotificationManager, ShadowAlarmManager).
       includeAndroidResources = true
     }

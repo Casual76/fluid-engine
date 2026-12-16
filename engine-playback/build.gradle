@@ -48,6 +48,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // La sessione, il lettore e il servizio si provano in Robolectric, con la versione di Media3 dei test.
       includeAndroidResources = true
     }

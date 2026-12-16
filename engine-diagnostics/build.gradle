@@ -39,6 +39,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Le prove del crash, della coda e delle chiusure di sistema girano in Robolectric (Context, SharedPreferences,
       // ActivityManager con le ApplicationExitInfo finte, ShadowTrace per le tracce).
       includeAndroidResources = true

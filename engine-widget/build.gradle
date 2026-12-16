@@ -29,6 +29,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // F8.6: il quadrante del widget si prova in Robolectric (le maschere si disegnano davvero, Glance compone).
       includeAndroidResources = true
     }

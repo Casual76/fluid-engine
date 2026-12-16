@@ -11,6 +11,7 @@ plugins {
 apply from: "${projectDir}/../versions.gradle"
 
 android {
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   namespace = 'dev.antigravity.fluidengine.vault'
   compileSdk engine.compileSdk
 

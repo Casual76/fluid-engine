@@ -44,7 +44,7 @@ android {
       includeAndroidResources = true
       all {
         // Il banco delle persone apre molte chiavi: un po' di memoria in piu' del minimo di Gradle.
-        maxHeapSize = '1g'
+        maxHeapSize = '2g'
         // F8.115c · Il banco lungo del rito (`-PriteLungo`), come in engine-account-testing.
         systemProperty 'rite.lungo', project.hasProperty('riteLungo')
       }

@@ -48,6 +48,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Le bitmap, il Canvas e l'ExifInterface veri di Android: si provano in Robolectric (grafica nativa).
       includeAndroidResources = true
     }

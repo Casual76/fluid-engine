@@ -41,6 +41,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // La prova di S7 legge il manifest unito, con quelli di Firebase.
       includeAndroidResources = true
     }

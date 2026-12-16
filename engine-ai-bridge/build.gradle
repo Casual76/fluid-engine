@@ -10,6 +10,7 @@ apply from: "${projectDir}/../versions.gradle"
 def hasMedia = rootProject.findProject(':engine-media') != null
 
 android {
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   namespace = 'dev.antigravity.fluidengine.ai.bridge'
   compileSdk engine.compileSdk
 

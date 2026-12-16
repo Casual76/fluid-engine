@@ -47,6 +47,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // L'indice e' SQLite FTS4 vero e il ponte un ContentProvider vero: si provano in Robolectric.
       includeAndroidResources = true
       all { test -> test.systemProperty 'fluid.search.benchmark', System.getProperty('fluid.search.benchmark', 'false') }

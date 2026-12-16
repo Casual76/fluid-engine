@@ -19,6 +19,7 @@ android {
   }
   kotlinOptions { jvmTarget = engine.jvmTarget }
   buildFeatures { compose = true }
+  testOptions.unitTests.all { it.maxHeapSize = '2g' }
   testOptions { unitTests.includeAndroidResources = true }
   sourceSets.androidTest.assets.srcDir 'src/test/resources/corpus'
 }

@@ -27,6 +27,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Come engine-ui: i test restano logica pura, ma un `AnnotatedString` o un `Path` di Compose
       // possono toccare android.graphics, che sul JVM non esiste. Qui devono solo non esplodere.
       returnDefaultValues = true

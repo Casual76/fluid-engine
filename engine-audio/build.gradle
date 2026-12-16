@@ -37,6 +37,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // Il registratore si prova con un microfono finto e il WAV; i tipi di Android delle firme (Context) con Robolectric.
       includeAndroidResources = true
     }

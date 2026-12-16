@@ -24,6 +24,7 @@ android {
 
   testOptions {
     unitTests {
+      all { it.maxHeapSize = '2g' }
       // F8.20: la lettura delle condizioni (risparmio dati ed energetico, corrente) si prova in Robolectric.
       includeAndroidResources = true
     }

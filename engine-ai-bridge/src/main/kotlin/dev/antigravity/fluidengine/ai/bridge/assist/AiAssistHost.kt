@@ -293,16 +293,22 @@ class AiAssistHost(
       for ((name, method) in part.methods) {
         require(name !in CoreMethods && name !in this) { "metodo del ponte gia' usato: $name" }
         put(name, AiAssistPartMethod { caller, request, listener ->
-          if (ensureAttached(part)) method.call(caller, request, listener)
-          else {
-            val refusal = consentRefusal(caller.packageName, setOf(part.feature.needs))
-              ?: AiAssistError(AiAssistError.NotReady, retryAfterMillis = 1_000,
-                needs = if (part is AiAssistTranscriptionHost) setOf(AiAssistError.NeedsTranscribe) else emptySet())
-            AskOutcome(JsonObject(AiAssistProtocol.errorResponse(refusal) + ("type" to JsonPrimitive("refused"))), null)
-          }
+          val refused = if (ensureAttached(part)) null else openingRefusal(part, caller.packageName, name, request)
+          if (refused == null) method.call(caller, request, listener)
+          else AskOutcome(JsonObject(AiAssistProtocol.errorResponse(refused) + ("type" to JsonPrimitive("refused"))), null)
         })
       }
     }
+  }
+
+  /** Il pezzo non e' ancora agganciato: il rifiuto per l'app, o null se l'aggancio e' finito proprio adesso. */
+  private fun openingRefusal(part: AiAssistHostPart, packageName: String, method: String, request: JsonObject?): AiAssistError? {
+    consentRefusal(packageName, setOf(part.feature.needs))?.let { return it }
+    val kept = part.whileOpening(packageName, method, request)
+    // R39-AB: chi ha ricordato la richiesta riprova l'aggancio: se e' finito nel frattempo, il metodo risponde davvero.
+    if (attached[part] == true || kept != null && ensureAttached(part)) return null
+    return kept ?: AiAssistError(AiAssistError.NotReady, retryAfterMillis = 1_000,
+      needs = if (part is AiAssistTranscriptionHost) setOf(AiAssistError.NeedsTranscribe) else emptySet())
   }
 
   init {

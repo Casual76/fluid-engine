@@ -95,6 +95,17 @@ class AiAssistTranscriptionHost(
     }
   }
 
+  /**
+   * R39-AB · Lo stop di un lavoro mentre l'archivio si apre. Lo si ricorda (anche su disco) e lo si applica in [sweepJobs],
+   * che viene prima di ogni invio. La risposta resta un rifiuto temporaneo, perché com'è il lavoro ancora non si sa.
+   */
+  internal override fun whileOpening(packageName: String, method: String, request: JsonObject?): AiAssistError? {
+    val id = request?.string("jobId").orEmpty()
+    if (method != "transcribe_cancel" || !host.supportsHistory || request?.number("protocol") != 5L ||
+      !AiAssistDictation.validOpId(id) || host.results?.transcriptionLedger?.keepStop(packageName, id) != true) return null
+    return AiAssistError(AiAssistError.NotReady, retryAfterMillis = 1_000, reason = AiAssistTranscribe.ReasonStopKept, needs = need)
+  }
+
   private fun capabilities(pkg: String): AiAssistTranscribeCapabilities {
     val c = cloud.capabilities(pkg)
     val rows = jobs.all().filter { it.packageName == pkg && !it.finished && !revoked(it) }
@@ -1088,6 +1099,10 @@ class AiAssistTranscriptionHost(
 
   private fun sweepJobs() {
     reconcilePending()
+    // R39-AB: se un annullamento non riesce l'errore risale, e in questo giro non parte nessun invio.
+    registry.transcriptionLedger.applyStops { stopped ->
+      for (j in jobs.all()) if (!j.released && stopped(j.packageName, j.jobId)) cancel(j, "by_app")
+    }
     val now = clock()
     registry.transcriptionLedger.transfer(emptyMap(), now)
     for (row in jobs.all()) {

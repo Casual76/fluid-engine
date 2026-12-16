@@ -117,4 +117,75 @@ class R39ABTranscriptionTest {
       assertFalse(job.isActive)
     }
   }
+
+  @Test fun loStopDuranteLAperturaFermaPrimaDiSpendere() = runTest {
+    for (killed in listOf(false, true)) for (done in 0..1) scenario {
+      start()
+      if (done == 1) steps(2)
+      val before = calls.size
+      assertEquals(done, before)
+      var ready = false
+      deferred { ready }
+      val answer = client.cancelTranscription(First)
+      assertEquals("refused", answer.state)
+      assertEquals(AiAssistError.NotReady, answer.error?.code)
+      assertEquals(AiAssistTranscribe.ReasonStopKept, answer.error?.reason)
+      assertFalse("non c'e' niente da riprovare", answer.retryable)
+      assertEquals(null, answer.action)
+      assertEquals("Aria si sta avviando. La trascrizione si ferma appena è pronta.", answer.message("it"))
+      assertEquals("Aria is starting. The transcription stops as soon as she’s ready.", answer.message("en"))
+      assertFalse("nessun identificativo nei nomi dei file", root.walk().any { First in it.name || NotesP7 in it.name })
+      if (killed) restart() else ready = true
+      worker.runWorker()
+      assertEquals("nessun invio dopo lo stop", before, calls.size)
+      assertEquals("cancelled", state().state)
+      assertEquals("by_app", state().reason)
+      assertTrue("il segno si toglie", root.walk().none { it.name.startsWith(".stop-") })
+    }
+  }
+
+  @Test fun loStopNonToccaGliAltriLavoriNeUnaRichiestaNuova() = runTest {
+    scenario {
+      start()
+      var ready = false
+      deferred { ready }
+      client.cancelTranscription(Second)
+      ready = true
+      worker.runWorker()
+      assertEquals("done", state().state)
+      start(request.copy(jobId = Second))
+      worker.runWorker()
+      assertEquals("done", client.transcriptionStatus(Second).state)
+    }
+  }
+
+  @Test fun seLAnnullamentoNonRiesceNonParteNiente() = runTest {
+    scenario {
+      start()
+      var ready = false
+      deferred { ready }
+      client.cancelTranscription(First)
+      ready = true
+      before = { if (it.state == "cancelled") throw java.io.IOException("disco") }
+      assertTrue("resta da fare", worker.runWorker())
+      assertEquals(0, calls.size)
+      before = {}
+      worker.runWorker()
+      assertEquals(0, calls.size)
+      assertEquals("cancelled", state().state)
+    }
+  }
+
+  @Test fun senzaConsensoOConUnaRichiestaVecchiaLoStopNonSiPromette() = runTest {
+    scenario {
+      start()
+      deferred { false }
+      val old = AiAssistHostProvider.dispatchExtension("transcribe_cancel", host, NotesCaller,
+        kotlinx.serialization.json.Json.parseToJsonElement("""{"protocol":4,"jobId":"$First"}""") as JsonObject, null).response
+      assertFalse("stop_kept" in old.toString())
+      consent.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Denied)
+      assertEquals(AiAssistError.ConsentRequired, client.cancelTranscription(First).error?.code)
+      assertTrue(root.walk().none { it.name.startsWith(".stop-") })
+    }
+  }
 }

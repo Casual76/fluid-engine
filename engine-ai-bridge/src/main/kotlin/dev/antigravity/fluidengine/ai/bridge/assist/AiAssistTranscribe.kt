@@ -14,6 +14,11 @@ object AiAssistTranscribe {
   const val Lifetime = 7L * 86_400_000
   const val ReceiptLifetime = 30L * 86_400_000
   const val MaxWaiting = 20
+  /**
+   * R39-AB · Il motivo di un `not_ready` in risposta a `cancelTranscription` mentre Aria apre i suoi archivi: lo stop è
+   * preso e vale anche dopo un riavvio. Il lavoro si ferma prima di altri invii, senza chiederlo di nuovo.
+   */
+  const val ReasonStopKept = "stop_kept"
   const val WhereCloud = "cloud"
   const val WhereDevice = "device"
   const val DefaultInstallUri = "pampai://modelli/trascrizione"
@@ -456,9 +461,13 @@ data class AiAssistTranscriptionStatus(
   val needsChoice get() = state == "paused" && reason in AiAssistTranscribe.Choices
   private val code get() = reason ?: error?.code ?: state
   internal val starting get() = error?.code == AiAssistError.NotReady && error.retryAfterMillis != null
+
+  /** R39-AB · Lo stop chiesto mentre Aria si avvia: preso, da applicare appena l'archivio è aperto. Niente da riprovare. */
+  private val stopKept get() = starting && error?.reason == AiAssistTranscribe.ReasonStopKept
   /** Per i rifiuti della trascrizione. Durante l'avvio riprovare con lo stesso jobId dopo retryAfterMillis. */
-  val retryable get() = starting || error?.retryable == true
+  val retryable get() = starting && !stopKept || error?.retryable == true
   val action get() = when {
+    stopKept -> null
     starting -> "retry_transcribe"
     answerIn == "pampai" -> AiAssistEntry.ActionOpen
     code in setOf("waiting_foreground", AiAssistError.DeviceTimeLimit) -> "resume"
@@ -480,6 +489,7 @@ data class AiAssistTranscriptionStatus(
 
   /** Usare questo testo anche per i rifiuti. La dettatura ha un limite diverso. */
   fun message(language: String = dev.antigravity.fluidengine.foundation.FluidLanguage.current.tag): String = when {
+    stopKept -> AiAssistTexts.transcription(AiAssistTranscribe.ReasonStopKept, language)
     starting -> AiAssistTexts.transcription("transcribe_starting", language)
     code == "price_confirm" && estimatedMicros != null -> AiAssistTexts.transcription("confirm_estimate", language)
     error != null -> error.forTranscription().message(language)

@@ -1074,7 +1074,11 @@ Prima dell'aggancio il blocco `transcribe` dichiara `ready = false`, motivo `not
 e valuta provvisoria `XXX`. Una richiesta autorizzata restituisce `refused`, `not_ready` e
 `retryAfterMillis = 1000`. Usare `AiAssistTranscriptionStatus.retryable`, `message()` e `actionLabel()`
 per offrire «Riprova» con lo stesso identificativo. Il campo generico `AiAssistError.retryable`
-mantiene il significato delle domande ad Aria. Un giro di `runWorker()` restituisce `true` se
+mantiene il significato delle domande ad Aria. `cancelTranscription` in quel momento non si perde (R39-AB):
+la risposta resta `refused` / `not_ready`, con `error.reason = AiAssistTranscribe.ReasonStopKept`, niente
+«Riprova» e il testo «La trascrizione si ferma appena è pronta». Lo stop è su disco e vale anche se il processo
+di PampAI muore: il lavoro passa a `cancelled` / `by_app` prima di qualunque invio. Senza quel motivo lo stop
+non è garantito e va chiesto di nuovo. Un giro di `runWorker()` restituisce `true` se
 l'archivio è ancora indisponibile. Riprogrammarlo con attesa. All'avvio riuscito valgono le solite
 verifiche su scadenza, revoca e invii precedenti. Gli altri lavori riprendono dalla loro riga.
 

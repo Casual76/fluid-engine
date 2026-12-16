@@ -35,6 +35,13 @@ abstract class AiAssistHostPart internal constructor() {
   /** Il pezzo riceve l'ospite, una volta, alla sua nascita (per il registro dei risultati, il sì, la tabella). */
   internal open fun attach(host: AiAssistHost) {}
 
+  /**
+   * R39-AB · Un metodo arrivato prima che il pezzo sia agganciato (il suo archivio si sta aprendo), da un'app che ha il sì.
+   * Il pezzo può ricordare la richiesta per l'aggancio, senza aspettarlo e senza leggere l'archivio, e torna il rifiuto che
+   * lo dice all'app. Null: niente da ricordare, l'app riceve il solito «non ancora pronto».
+   */
+  internal open fun whileOpening(packageName: String, method: String, request: JsonObject?): AiAssistError? = null
+
   /** Il blocco di `assist_scope` per [caller] (gia' nella tabella, non bloccato), col 5; null: niente. */
   internal open fun scopeBlock(caller: AiAssistCaller, entry: AiAssistPolicy.Entry): JsonObject? = null
 

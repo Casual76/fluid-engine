@@ -130,7 +130,7 @@ object AiAssistTexts {
         else if (en) "The dictation is too long for Aria (5 minutes at most)" else "La dettatura è troppo lunga per Aria (massimo 5 minuti)"
       AiAssistError.AudioUnreadable -> if (en) "Aria couldn't receive the audio" else "Aria non è riuscita a ricevere l'audio"
       AiAssistError.NotReady -> if (AiAssistError.NeedsTranscribe in error.needs && error.retryAfterMillis != null) {
-        transcription("transcribe_starting", language)
+        transcription(error.reason.takeIf { it == AiAssistTranscribe.ReasonStopKept } ?: "transcribe_starting", language)
       } else error.reason?.takeIf { it.isNotBlank() }?.let { if (en) "Aria isn't ready: $it" else "Aria non è pronta: $it" }
         ?: if (en) "Aria isn't ready: open PampAI and add a key" else "Aria non è pronta: apri PampAI e aggiungi una chiave"
       AiAssistError.LimitReached -> if (en) "Limit reached: try again ${retry(error.retryAfterMillis, true)}" else "Limite raggiunto: riprova ${retry(error.retryAfterMillis, false)}"
@@ -161,6 +161,8 @@ object AiAssistTexts {
     return when (code) {
       "transcribe_starting" -> if (en) "Transcription isn’t ready yet. Try again shortly."
         else "La trascrizione non è ancora pronta. Riprova tra poco."
+      AiAssistTranscribe.ReasonStopKept -> if (en) "Aria is starting. The transcription stops as soon as she’s ready."
+        else "Aria si sta avviando. La trascrizione si ferma appena è pronta."
       "queued" -> if (en) "Waiting to transcribe" else "In coda per la trascrizione"
       "preparing" -> if (en) "Preparing the recording" else "Preparo la registrazione"
       "transcribing" -> if (en) "Transcribing" else "Trascrivo"

@@ -56,6 +56,41 @@ internal class AiAssistTranscribeLedger(private val directory: File?) {
     if (grant) blockedReads.remove(id)
   }
 
+  // R39-AB · Gli stop chiesti mentre il deposito si apre: solo l'impronta di «pacchetto|lavoro».
+  private val stops: MutableSet<String> by lazy {
+    ConcurrentHashMap.newKeySet<String>().apply {
+      directory?.list()?.filter { it.startsWith(StopPrefix) }?.forEach { add(it.removePrefix(StopPrefix)) }
+    }
+  }
+
+  /** Ricorda lo stop di un lavoro. Vero se è su disco: allora vale anche se il processo muore. */
+  fun keepStop(pkg: String, jobId: String): Boolean {
+    val id = hash("$pkg|$jobId")
+    stops.add(id)
+    if (directory == null) return false
+    return try {
+      directory.mkdirs()
+      FileOutputStream(File(directory, StopPrefix + id)).use { it.fd.sync() }
+      true
+    } catch (_: IOException) {
+      false
+    }
+  }
+
+  /**
+   * Applica gli stop ricordati. [visit] riceve chi riconosce i lavori da fermare: se fallisce non si dimentica nulla, e il
+   * giro dopo ripete. Uno stop senza il suo lavoro si toglie: lo stesso identificativo può tornare in una richiesta nuova.
+   */
+  fun applyStops(visit: ((pkg: String, jobId: String) -> Boolean) -> Unit) {
+    val kept = stops.toSet()
+    if (kept.isEmpty()) return
+    visit { pkg, jobId -> hash("$pkg|$jobId") in kept }
+    for (id in kept) {
+      stops.remove(id)
+      runCatching { directory?.let { File(it, StopPrefix + id).delete() } }
+    }
+  }
+
   // Solo i termini ancora validi al ritiro della ricevuta. L'impronta comprende modello e revisione.
   private val file get() = File(checkNotNull(directory), ".quota")
   private var retained: Map<String, AiAssistServiceQuota>? = null
@@ -129,5 +164,9 @@ internal class AiAssistTranscribeLedger(private val directory: File?) {
       } finally { temp.delete() }
     }
     retained = kept
+  }
+
+  private companion object {
+    const val StopPrefix = ".stop-"
   }
 }

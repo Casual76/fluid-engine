@@ -91,9 +91,13 @@ suspend fun AiAssistClient.editImage(request: AiAssistImageEditRequest): AiAssis
 }
 
 /**
- * R38 · P-32 · **Segue** una modifica: gli stati interi, l'ultimo finito (il risultato o l'errore). Per una modifica avviata
- * da questo cliente, gli invii di PampAI; per una di un altro processo (l'app ricreata dopo una caduta), lo stato chiesto
- * di nuovo con `image_edit_status` finche' non e' finita: PampAI riconsegna il risultato con un permesso nuovo.
+ * Segue la modifica fino al risultato o all'errore. Dopo `delivery_timeout` il flusso si chiude.
+ * Richiedere `imageEditStatus(opId)` con lo stesso identificativo per ritrovare la foto quando è pronta.
+ * Non proporre «Riprova». Un cliente R38 non riconosce questo motivo e mostra ancora «Riprova».
+ * Aggiornare le app insieme a PampAI per evitare una seconda spesa.
+ *
+ * Per una modifica avviata da questo cliente riceve gli stati da PampAI. Dopo la ricreazione dell'app
+ * chiede lo stato fino alla fine del lavoro. PampAI riconsegna il risultato con un permesso nuovo.
  */
 fun AiAssistClient.observeImageEdit(opId: String): Flow<AiAssistImageEditProgress> = flow {
   // La foto può essere già pronta anche se è mancata la ricevuta finale. Verificare una volta
@@ -176,8 +180,9 @@ suspend fun AiAssistClient.cancelImageEdit(opId: String): AiAssistImageEditProgr
 }
 
 /**
- * R38 · P-32 · L'app ha copiato il risultato (o l'utente ha scelto «Scarta»): PampAI toglie il permesso e cancella il file.
- * Si può ripetere. Vero se PampAI ha risposto. Durante la modifica il rilascio non ha effetto.
+ * Chiamare a lavoro finito dopo aver copiato o scartato la foto. Durante il lavoro non libera nulla
+ * e va richiamato alla fine. Restituisce `true` se PampAI ha risposto senza errori, anche con zero rilasci.
+ * Quando rilascia il risultato, PampAI toglie il permesso e cancella il file.
  * Per interrompere il lavoro usare [cancelImageEdit].
  */
 suspend fun AiAssistClient.releaseImageEdit(opId: String): Boolean = try {

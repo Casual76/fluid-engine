@@ -987,10 +987,8 @@ class AiAssistImageEditHost(
       return fail(op, AiAssistError(AiAssistError.ImageNoResult))
     }
     // Si salvano le caratteristiche prima di pubblicare, ancora in editing. Nessun contenuto nella ricevuta.
-    val editing = synchronized(lock) {
-      if (op.finished) return
-      op.receipt!!
-    }
+    if (discardRequested(op)) return
+    val editing = synchronized(lock) { op.receipt!! }
     val metadata = editing.copy(service = out.service ?: caps.service, model = out.model ?: caps.model,
       cost = out.cost.takeIf { it == AiAssistImageEdit.CostFree || it == AiAssistImageEdit.CostPaid } ?: caps.cost,
       mask = plan.maskMode, recompressed = built.recompressed, mime = built.mime, width = built.width, height = built.height)
@@ -998,11 +996,11 @@ class AiAssistImageEditHost(
     val result = try {
       file.writeBytes(built.bytes)
       try {
-        if (!advanceReceipt(op, metadata)) return registry.discard(file, op.reservation)
+        advanceReceipt(op, metadata)
       } catch (_: Exception) {
         note("image_edit: misura recuperabile dalla foto")
       }
-      if (synchronized(lock) { op.finished }) return registry.discard(file, op.reservation)
+      if (discardRequested(op)) return registry.discard(file, op.reservation)
       host.publishResult(
         op.caller.packageName, AiAssistError.NeedsImageEdit, AiAssistResult.KindEdit, built.mime, file,
         ttlMillis = limits.deliverMillis, opId = op.request.opId, reservation = op.reservation,
@@ -1118,6 +1116,7 @@ class AiAssistImageEditHost(
   private class Built(val bytes: ByteArray, val mime: String, val width: Int, val height: Int, val recompressed: Boolean)
 
   private fun build(op: Op, plan: Plan, out: AiAssistImageEditOutput): Built {
+    val mask = synchronized(lock) { op.mask }
     val response = try { codec.decode(out.image, limits.maxOutputPixels) } catch (e: Exception) {
       throw AiAssistException(AiAssistError(AiAssistError.ImageNoResult))
     }
@@ -1133,7 +1132,7 @@ class AiAssistImageEditHost(
       }
       val fitted = AiAssistImageOps.resize(response, rect.width, rect.height)
       val original = plan.original!!
-      AiAssistCompositor.composite(original, op.mask!!, rect, fitted, AiAssistCompositor.feather(original.width, original.height))
+      AiAssistCompositor.composite(original, mask!!, rect, fitted, AiAssistCompositor.feather(original.width, original.height))
     }
     return encode(raster, outMime)
   }

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.glass.backdrop.BackdropEffectScopeImpl
+import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFloorEdge
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -939,6 +940,7 @@ internal class GlassTravelCapture(
   override val inMotion get() = travelling || (parent as? GlassRenderQuality)?.inMotion == true
   override val glassmorphism get() = (parent as? GlassRenderQuality)?.glassmorphism == true
   override val opticalDetail get() = (parent as? GlassRenderQuality)?.opticalDetail ?: 1f
+  override val inflateBody get() = (parent as? GlassRenderQuality)?.inflateBody != false
 
   var sampleScale = ordinaryScale
     private set
@@ -1107,7 +1109,8 @@ internal fun BackdropEffectScope.glassBody(inputs: GlassDrawInputs, chain: Glass
     inputs.glowFill *= detail
     // La sagoma netta la dà il ritaglio a piena risoluzione del nodo: qui il corpo si allarga di [GlassFloorInflatePx]
     // pixel della cattura, perché alla scala ridotta il suo bordo sfumato non cada dentro il ritaglio.
-    val margin = GlassFloorInflatePx * (1f - detail)
+    // Su GlassUnclippedShape il margine sarebbe visibile e sparirebbe di colpo alla fine del rilascio.
+    val margin = if (quality?.inflateBody == false) 0f else GlassFloorInflatePx * (1f - detail)
     val body = inputs.body
     for (i in 0 until body.count) {
       val at = i * GlassFieldGeometry.FloatsPerPiece
@@ -1767,7 +1770,15 @@ internal class GlassLiquidSurface(
   /** `onDrawLight` di `drawBackdrop`. */
   val onDrawLight = GlassLightDraw light@{ angle ->
     if (!fillLight(size, this, layoutDirection)) return@light
-    if (lightDetail < 1f) inputs.lightMaterialize *= lightDetail
+    if (lightDetail == 0f) {
+      // Il solo filo di GlassFloorEdge, sulla sagoma flessa che fillLight ha appena calcolato.
+      inputs.drawsGlowing = false
+      inputs.drawsRim = true
+      inputs.rimDark = GlassFloorEdge.RimColor
+      inputs.rimWidth = GlassFloorEdge.Rim.width
+      inputs.rimLift = 0f
+      inputs.rimFeather = 0f
+    } else if (lightDetail < 1f) inputs.lightMaterialize *= lightDetail
     if (!inputs.drawsGlowing && !inputs.drawsRim) return@light
     val shader = lightShader ?: return@light
     val brush = lightBrush ?: return@light

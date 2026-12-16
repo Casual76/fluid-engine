@@ -44,6 +44,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallback
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
 import dev.antigravity.fluidengine.ui.glass.field.NativeGlassFinish
 import dev.antigravity.fluidengine.ui.glass.field.GlassTravelCapture
+import dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageTransition
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.glass.field.GlassLightDraw
@@ -931,6 +932,7 @@ private class DrawBackdropNode(
             override val inMotion get() = glassMoving()
             override val glassmorphism get() = floor || detail == 0f
             override val opticalDetail get() = if (floor) 0f else detail
+            override val inflateBody get() = (floor && !simple) || shape !== GlassUnclippedShape
 
             override val shape: Shape get() = shapeProvider.innerShape
 
@@ -984,7 +986,7 @@ private class DrawBackdropNode(
     }
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
-        clip = shapeProvider.innerShape !== dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape
+        clip = shapeProvider.innerShape !== GlassUnclippedShape
         // Fluid Engine change: the *layer* is clipped by the shape's rounded-rect reading, not by
         // its exact path. A `RenderNode` clipped to a generic path cannot use the hardware's
         // rounded-rect clip and falls back to masking the whole node offscreen — per pane, per
@@ -2039,7 +2041,7 @@ private class DrawBackdropNode(
         if (!color.isSpecified || color.alpha <= 0f) return false
         val shape = shapeProvider.innerShape
         // Una sagoma che la scolpisce lo shader (Fluid-physics) non ha un contorno da riempire qui.
-        if (shape === dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape) return false
+        if (shape === GlassUnclippedShape) return false
         GlassFrameDiagnostics.event("glassDeniedFill", this@DrawBackdropNode) { "color=$color" }
         drawOutline(shape.createOutline(size, layoutDirection, this), color)
         return true
@@ -2092,7 +2094,7 @@ private class DrawBackdropNode(
      */
     private fun DrawScope.floorEdge(): androidx.compose.ui.graphics.Path? {
         val shape = shapeProvider.innerShape
-        if (shape === dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape) return null
+        if (shape === GlassUnclippedShape) return null
         floorEdgePath.reset()
         floorEdgePath.addOutline(shape.createOutline(size, layoutDirection, this))
         return floorEdgePath
@@ -2332,6 +2334,9 @@ private class DrawBackdropNode(
         // F7.26f: il gradino più basso non ha luce.
         val light = if (effectScope.glassmorphism) {
             bindMotionLight(null)
+            // CV-05 · Il filo di un tasto premuto segue la deformazione, che solo il campo conosce.
+            // Una sola passata sul tasto, senza sensore, riflesso o bagliore. A riposo basta il Path.
+            if (simple && shapeProvider.innerShape === GlassUnclippedShape) (onDrawLight as? GlassLightDraw)?.invoke(this)
             null
         } else onDrawLight
         if (light is GlassLightDraw) {

@@ -22,6 +22,7 @@ import dev.antigravity.fluidengine.foundation.memory.FluidMemoryBudget
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryLimits
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryCategory
 import dev.antigravity.fluidengine.ui.glass.quality.GlassGpuClass
+import dev.antigravity.fluidengine.ui.glass.quality.GlassLowGpuTrial
 import dev.antigravity.fluidengine.ui.glass.quality.GlassMemoryProfile
 import dev.antigravity.fluidengine.ui.glass.quality.GlassOptics
 import dev.antigravity.fluidengine.ui.glass.quality.GlassQualityDecision
@@ -63,7 +64,8 @@ class FluidGlassResources private constructor(private val app: Application) {
   private var reading = signals.read()
   private val sessionCeiling = if (signals.previousExit == null) GlassOptics.Full else GlassOptics.Protected
   private var processDenied = false
-  private fun newPolicy() = GlassQualityPolicy(reading.capacity, reading.conditions, reading.ceiling, sessionCeiling).also {
+  private val lowGpuTrial = GlassLowGpuTrial()
+  private fun newPolicy() = GlassQualityPolicy(reading.capacity, reading.conditions, reading.ceiling, sessionCeiling, lowGpuTrial).also {
     if (processDenied) it.setVisibleBudgetDenied(System.nanoTime(), true)
   }
   private val initial = newPolicy()

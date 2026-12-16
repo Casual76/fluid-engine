@@ -152,7 +152,7 @@ class GlassSignalRecoveryTest {
 
   /**
    * F7.26g ([LowGpuSignalCeiling] a Protetto, la decisione del 27 novembre): una GPU bassa parte Protetta e se lo
-   * guadagna col moto, a 120 Hz come a 60. La prima posa breve non cambia niente; trenta secondi buoni sì, un gradino.
+   * guadagna col moto, a 120 Hz come a 60. CV-05 · Il primo gradino ora chiede quattro minuti di moto, anche a segnali sani.
    */
   @Test fun unaGpuBassaPartitaProtettaSeLoGuadagnaColMoto() {
     val a52s = GlassDeviceCapacity(5 * gib + 500 * mib, 256 * mib, 256, false, 0, false, GlassGpuClass.Low)
@@ -160,7 +160,8 @@ class GlassSignalRecoveryTest {
     assertEquals(Protected, r.optics)
     assertNull("la partenza prudente non è una discesa da segnale", r.gesture(1.0))
     assertEquals(Protected, r.optics)
-    assertEquals(GlassQualityReason.SettledRecovery, r.gesture(31.0))
+    assertNull(r.gesture(31.0))
+    assertEquals(GlassQualityReason.SettledRecovery, r.gesture(210.0))
     assertEquals(Reduced, r.optics)
   }
 }

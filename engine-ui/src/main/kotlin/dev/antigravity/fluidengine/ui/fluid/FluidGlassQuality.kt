@@ -57,6 +57,9 @@ internal interface GlassRenderQuality {
 
   /** CV-05 · Frazione degli effetti ottici durante la posa. La tinta e la sfocatura restano intere. */
   val opticalDetail: Float get() = if (glassmorphism) 0f else 1f
+
+  /** CV-05 · Il corpo può debordare sotto un ritaglio. Senza ritaglio è lui stesso il contorno. */
+  val inflateBody: Boolean get() = true
 }
 
 /**

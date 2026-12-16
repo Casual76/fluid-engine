@@ -92,19 +92,20 @@ class GlassGpuClassTest {
     assertEquals(GlassOptics.Protected, policy.decision.optics)
     val period = 8_333_333L
     var now = 6_000_000_000L
-    fun calm() {
+    fun calm(frames: Int) {
       policy.onWindow(now, true, true, 0, period)
-      repeat(3_700) {
+      repeat(frames) {
         now += period
         policy.onFrame(now, now, period / 2, period, period / 2, GlassFrameEvidence.MeasuredApp)
       }
       policy.onWindow(now, true, false, 0, period)
       now += 6_000_000_000L
     }
-    calm()
-    assertEquals("trenta secondi buoni e la posa: un livello", GlassOptics.Reduced, policy.decision.optics)
+    // CV-05 · La prima uscita da Protetto costa quattro minuti, la seconda salita resta a trenta secondi.
+    calm(28_900)
+    assertEquals("quattro minuti buoni e la posa: un livello", GlassOptics.Reduced, policy.decision.optics)
     assertEquals(GlassQualityReason.SettledRecovery, policy.lastReason)
-    calm()
+    calm(3_700)
     assertEquals(GlassOptics.Full, policy.decision.optics)
     assertEquals("la riga non si muove con l'ottica", GlassMemoryProfile.Reduced, policy.decision.memoryProfile)
   }

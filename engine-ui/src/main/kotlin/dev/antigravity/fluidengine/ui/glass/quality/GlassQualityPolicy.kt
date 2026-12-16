@@ -2,8 +2,9 @@ package dev.antigravity.fluidengine.ui.glass.quality
 
 /**
  * F7.26e–g · **Fin dove una GPU di fascia bassa ([GlassGpuClass.Low]) sale senza la prova dei fotogrammi.** Parte
- * Protetta ([GlassQualityPolicy.decision] d'avvio) e da lì sale **solo coi fotogrammi**: alla posa, dopo trenta secondi
- * di moto e tre finestre buone, come voleva F7. È la scelta più prudente sui telefoni che non reggono.
+ * Protetta ([GlassQualityPolicy.decision] d'avvio) e da lì sale **solo coi fotogrammi**. Con il vetro semplice
+ * (CV-05) servono quattro minuti di moto e tre finestre buone prima di lasciare Protetto. Una ricaduta rapida per
+ * i fotogrammi chiude la prova per l'intero processo. A profilo spento restano i trenta secondi e il freno F7.26h2.
  *
  * La storia: in F7.26e valeva [GlassOptics.Reduced] (la GPU bassa saliva alla prima posa coi soli segnali), perché a
  * 120 Hz la risalita coi fotogrammi non arrivava mai. F7.26g (review R3, D2) ha corretto la regola delle finestre sopra i
@@ -12,8 +13,16 @@ package dev.antigravity.fluidengine.ui.glass.quality
  */
 internal val LowGpuSignalCeiling: GlassOptics = GlassOptics.Protected
 
-/** CV-05 · Un solo interruttore per il vetro semplice. Non modifica i voti, il freno o la riga della memoria. */
+/** CV-05 · Un solo interruttore per la ricetta semplice e il suo freno. */
 private const val SimpleGlassOnLowGpu = true
+
+/** Una sola risposta per il processo. La custodisce FluidGlassResources sotto lo stesso lock delle politiche. */
+internal class GlassLowGpuTrial(val enabled: Boolean = SimpleGlassOnLowGpu) {
+  var refused = false
+    private set
+
+  fun refuse() { refused = true }
+}
 
 /** Politica F7.10. Un solo proprietario serializza letture, frame ed eventi di finestra F7.11.
  * Il costruttore produce la prima [decision] anche prima che esista una finestra. I metodi
@@ -24,13 +33,24 @@ private const val SimpleGlassOnLowGpu = true
  * non abilita una ricetta che il tier effettivo ha escluso.
  */
 internal class GlassQualityPolicy(
-  capacity: GlassDeviceCapacity = GlassDeviceCapacity(),
-  conditions: GlassConditions = GlassConditions(),
-  shaderCeiling: GlassOptics? = null,
-  appCeiling: GlassOptics = GlassOptics.Full,
+  capacity: GlassDeviceCapacity,
+  conditions: GlassConditions,
+  shaderCeiling: GlassOptics?,
+  appCeiling: GlassOptics,
+  private val trial: GlassLowGpuTrial,
 ) {
+  constructor(
+    capacity: GlassDeviceCapacity = GlassDeviceCapacity(),
+    conditions: GlassConditions = GlassConditions(),
+    shaderCeiling: GlassOptics? = null,
+    appCeiling: GlassOptics = GlassOptics.Full,
+  ) : this(capacity, conditions, shaderCeiling, appCeiling, GlassLowGpuTrial())
+
+  constructor() : this(GlassDeviceCapacity())
+
   private var device = capacity
-  internal val lowGpuProfile get() = SimpleGlassOnLowGpu && device.gpu == GlassGpuClass.Low
+  internal val lowGpuProfile get() = trial.enabled && device.gpu == GlassGpuClass.Low
+  private val riseBlocked get() = lowGpuProfile && trial.refused
   private var signals = conditions
   private var technicalLimit = shaderCeiling
   private var appLimit = appCeiling
@@ -55,7 +75,7 @@ internal class GlassQualityPolicy(
 
   internal fun budgetRollbackAt(now: Long) = now >= 0 && rollbackAt == now
   private fun recentlyPromoted(now: Long) = promotedAt >= 0 && now - promotedAt in 0..5_000_000_000L
-  internal val nextOptics get() = minOf(decision.optics.higher(), technicalLimit ?: GlassOptics.Full, appLimit)
+  internal val nextOptics get() = if (riseBlocked) decision.optics else minOf(decision.optics.higher(), technicalLimit ?: GlassOptics.Full, appLimit)
   /** Alla posa di recupero la pressione passata si toglie, se non ce n'è una nuova (vedi [publish]). */
   internal val nextMemoryProfile get() = memoryRow(memoryPressured && criticalReason() != null)
 
@@ -161,26 +181,43 @@ internal class GlassQualityPolicy(
    * moto (e il doppio ancora a ogni ricaduta, fino a [MaxRecoveryBrake] volte, quattro minuti). Una risalita che regge più
    * di un minuto toglie il freno: alla posa dopo quel minuto, o alla discesa dopo. Le discese e le risalite da segnale non
    * lo toccano.
+   *
+   * CV-05 · Solo per uscire dal vetro semplice si parte direttamente dal massimo. I fotogrammi buoni con
+   * la ricetta economica dicono poco su quella di Ridotto. Se una discesa misurata riporta a Protetto entro
+   * [QuickFallNs], [trial] impedisce un altro tentativo in tutte le finestre, anche future. Sopra Protetto
+   * resta il freno normale. Un ritorno dopo una pressione di memoria o calore non apre una nuova prova.
    */
+  private var firstLowRise = true
   private var frameRiseAt = -1L
   private var recoveryBrake = 1
+
+  init { updateRecoveryTime() }
+
+  private fun updateRecoveryTime() {
+    val brake = if (lowGpuProfile && firstLowRise && frameLevel == GlassOptics.Protected) MaxRecoveryBrake else recoveryBrake
+    frames.recoveryNs = GlassFrameHistory.RecoveryNs * brake
+  }
 
   /** Una risalita coi fotogrammi che ha retto più di [QuickFallNs] toglie il freno, anche senza una discesa. */
   private fun releaseBrake(nowNs: Long) {
     if (recoveryBrake == 1 || frameRiseAt < 0 || nowNs - frameRiseAt <= QuickFallNs) return
     recoveryBrake = 1
-    frames.recoveryNs = GlassFrameHistory.RecoveryNs
+    updateRecoveryTime()
   }
 
   private fun brakeOnFall() {
     if (frameRiseAt < 0) return
-    recoveryBrake = if (clock - frameRiseAt <= QuickFallNs) minOf(MaxRecoveryBrake, recoveryBrake * 2) else 1
+    val elapsed = clock - frameRiseAt
+    // Solo il ritorno misurato da Ridotto a Protetto risponde alla prova. Un Ridotto imposto dal
+    // risparmio energetico sopra un livello Pieno già guadagnato non è una promozione da Protetto.
+    if (lowGpuProfile && decision.optics == GlassOptics.Reduced && frameLevel == GlassOptics.Reduced &&
+      elapsed in 0..QuickFallNs) trial.refuse()
+    recoveryBrake = if (elapsed <= QuickFallNs) minOf(MaxRecoveryBrake, recoveryBrake * 2) else 1
     frameRiseAt = -1L
-    frames.recoveryNs = GlassFrameHistory.RecoveryNs * recoveryBrake
   }
 
   /** Il livello più alto che i segnali di adesso lascerebbero, sotto il tetto dei fotogrammi e i tetti tecnici. */
-  private val signalCeiling get() = minOf(frameLevel, technicalLimit ?: GlassOptics.Full, appLimit)
+  private val signalCeiling get() = if (riseBlocked) decision.optics else minOf(frameLevel, technicalLimit ?: GlassOptics.Full, appLimit)
 
   /** Una discesa da segnale aspetta ancora la risalita: un livello sotto il tetto, la riga in pressione, il prefetch fermo. */
   private val signalPending get() = decision.optics < signalCeiling || memoryPressured || !prefetch
@@ -193,8 +230,8 @@ internal class GlassQualityPolicy(
 
   /** Una nuova lettura Android può riaprire la risalita. Il veto del lettore ha un rilascio esplicito. */
   internal val needsRecoveryReading: Boolean
-    get() = !budgetDenied && (decision.optics < minOf(technicalLimit ?: GlassOptics.Full, appLimit) || !prefetch ||
-      memoryPressured)
+    get() = !budgetDenied && (!prefetch || memoryPressured ||
+      (!riseBlocked && decision.optics < minOf(technicalLimit ?: GlassOptics.Full, appLimit)))
 
   /** Unica base tempi (ns monotoni) per le chiamate. Un riavvio del clock apre una nuova epoca. */
   private fun observeClock(nowNs: Long): Boolean {
@@ -245,14 +282,22 @@ internal class GlassQualityPolicy(
 
   fun updateCapacity(nowNs: Long, value: GlassDeviceCapacity): GlassQualityReason? {
     if (!observeClock(nowNs)) return null
+    val alreadyLow = lowGpuProfile
+    val previousMemory = physicalProfile()
     device = value
     lowRamSeen = lowRamSeen || value.lowRamDevice == true
     // Una capacità che scende abbassa anche il tetto dei fotogrammi; una che sale no: quello si guadagna col moto.
-    if (physicalProfile() == GlassMemoryProfile.Protected) {
-      frameLevel = GlassOptics.Protected
-    } else if (value.gpu == GlassGpuClass.Low) {
-      frameLevel = minOf(frameLevel, LowGpuSignalCeiling)
+    // La rilettura periodica dello stesso Low non cancella il livello guadagnato. Altrimenti, passato il
+    // calore, la finestra dovrebbe pagare di nuovo quattro minuti per tornare alla ricetta che già reggeva.
+    if (!alreadyLow || !lowGpuProfile || physicalProfile() < previousMemory) {
+      if (physicalProfile() == GlassMemoryProfile.Protected) {
+        frameLevel = GlassOptics.Protected
+      } else if (value.gpu == GlassGpuClass.Low) {
+        frameLevel = minOf(frameLevel, LowGpuSignalCeiling)
+      }
     }
+    if (!lowGpuProfile) firstLowRise = true
+    updateRecoveryTime()
     return applyLimits(GlassQualityReason.Capacity)
   }
 
@@ -340,12 +385,17 @@ internal class GlassQualityPolicy(
     if (!changed && wasMoving && !moving && canRecover && cooldownOver() &&
       retryFits && (rollbackAt < 0 || nowNs - rollbackAt >= retryDelayNs)) {
       releaseBrake(nowNs)
-      if (frames.recoveryReady) {
+      if (lowGpuProfile && decision.optics < signalCeiling) return signalRise(oneStep = true)
+      if (frames.recoveryReady && !riseBlocked) {
         prefetch = true
         val before = decision.optics
         val reason = publish(nextOptics, GlassQualityReason.SettledRecovery)
         frameLevel = maxOf(frameLevel, decision.optics)
-        if (decision.optics > before) frameRiseAt = nowNs
+        if (decision.optics > before) {
+          frameRiseAt = nowNs
+          if (lowGpuProfile && before == GlassOptics.Protected) firstLowRise = false
+          updateRecoveryTime()
+        }
         return reason
       }
       // F7.26 (R2): la distanza dai segnali si recupera alla posa senza la prova dei fotogrammi. Un livello alla volta,
@@ -390,10 +440,13 @@ internal class GlassQualityPolicy(
     val reason = frames.record(frameTimeNs, period, totalDurationNs, deadlineNs, workNs, evidence, droppedReports, canRecover)
       ?: return null
     if (reason == GlassQualityReason.TwoBadWindows && !cooldownOver()) return null
+    // Già al minimo (anche per calore): un voto negativo non è una ricaduta.
+    if (lowGpuProfile && decision.optics == GlassOptics.Protected) return null
     brakeOnFall()
     val published = publish(decision.optics.lower(), reason)
     // Una discesa da fotogrammi abbassa il tetto dei fotogrammi: da qui si risale solo col moto misurato.
     frameLevel = minOf(frameLevel, decision.optics)
+    updateRecoveryTime()
     return published
   }
 }

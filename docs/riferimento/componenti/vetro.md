@@ -2023,7 +2023,8 @@ popover della capsula della data (19,8 MB) non entrava mai. Quando il tetto è s
   layout che disegna si ridisegna da uno stato letto nel disegno».
 
 **F7.26. La risalita dopo un segnale** (review R2). La politica distingue le due discese. Quella dei **fotogrammi** (tre
-ritardi di fila, due finestre cattive) risale come sempre: alla posa, dopo trenta secondi di moto e tre finestre buone.
+ritardi di fila, due finestre cattive) risale alla posa, di norma dopo trenta secondi di moto e tre finestre buone.
+Per il vetro semplice delle GPU di fascia bassa vale la regola di CV-05 descritta più avanti.
 **Di chi è un ritardo** (F7.26e): un fotogramma in ritardo vota contro il vetro quando il lavoro dell'app (la CPU coi
 comandi, o la GPU se è più lunga) supera la scadenza di Android, ma **mai una scadenza più lunga di tre periodi** del
 pannello (`AttributionPeriods`, la coda di tre buffer). Col carico vero della GPU, sul Tab S9, la scadenza si allungava
@@ -2058,7 +2059,7 @@ contesto EGL. Una tabella di prefissi e cifre (`GlassGpuTable`, interna) dà qua
 
 La classe non tocca la riga della memoria (quella protegge dalla memoria che manca) ed è solo la prima ipotesi: un
 dispositivo che scatta scende comunque (le finestre dei fotogrammi), e una GPU sconosciuta che regge risale alla posa
-dopo trenta secondi buoni; una GPU bassa parte Protetta e risale allo stesso modo, solo coi fotogrammi
+dopo trenta secondi buoni. Una GPU bassa parte Protetta e risale solo coi fotogrammi, con il freno di CV-05
 (`LowGpuSignalCeiling` a `Protected`). In F7.26e la GPU bassa saliva a Ridotto alla prima posa coi soli segnali, perché a
 120 Hz la risalita coi fotogrammi non arrivava mai; F7.26g ha corretto la regola delle finestre sopra i 60 Hz (qui sotto)
 e la salita coi segnali non serve più. **Sopra i 60 Hz** (F7.26g, review R3) una finestra buona si misura su due periodi:
@@ -2066,7 +2067,7 @@ un fotogramma è «lento» se il lavoro dell'app supera due periodi (16,7 ms a 1
 ritardi dell'app su 120 (una cattiva ne vuole quattro). A ogni frequenza un fotogramma non attribuito si salta: non vota
 e non azzera più i trenta secondi. Sui fotogrammi veri del Tab S9 sano la risalita arriva appena maturano i trenta
 secondi; col carico vero della GPU no (`GlassFrameVotesTest`), e lo stesso per una GPU media o sconosciuta, che parte
-Ridotta e arriva a Pieno. **Il freno** (F7.26h2, review R4): se dopo una risalita coi fotogrammi il vetro riscende per i
+Ridotta e arriva a Pieno. **Il freno ordinario** (F7.26h2, review R4): se dopo una risalita coi fotogrammi il vetro riscende per i
 fotogrammi entro un minuto, la risalita dopo vuole il doppio del tempo di moto (e il doppio ancora a ogni ricaduta, fino a
 otto volte, quattro minuti); una risalita che regge più di un minuto lo toglie. Così un telefono fra il 2 e il 3 % di
 scatti non sale e scende ogni mezzo minuto (`GlassRecoveryBrakeTest`). **Un cambio di frequenza** (un pannello adattivo
@@ -2090,6 +2091,16 @@ per lato, con il raggio riportato alla scala del campione. Il ritaglio del panne
 dello schermo. Nel viaggio di Fluid-physics il campione è già dimezzato, quindi basta dimezzare l'uscita. Restano
 alla loro scala le trasformazioni da invertire a densità nativa e il bordo dello scorrimento, con le sue due passate
 sul testo. Menu e fogli conservano la smerigliatura di FY-82. Le catture restano nel normale bilancio della memoria.
+
+Su un tasto o gruppo premuto il corpo segue la deformazione senza il margine riservato al ritaglio. Solo durante la
+pressione e il ritorno il vetro semplice disegna il filo sulla forma flessa, senza riaccendere i riflessi.
+
+**Prima salita e ricaduta** (CV-05). La prima uscita da Protetto sulle GPU Low chiede subito il freno massimo,
+quattro minuti di moto e tre finestre buone. Se i fotogrammi in ritardo lo fanno ricadere a Protetto entro un minuto
+da quella salita, il registro tiene il vetro leggero per il resto del processo. Il ricordo vale anche per le altre
+finestre e per quelle aperte dopo. Non si scrive sul dispositivo. Se Ridotto regge, la salita successiva a Pieno
+segue i tempi ordinari. Una discesa per calore, memoria o risparmio energetico e il successivo recupero non contano
+come risposta del telefono. Spegnere `SimpleGlassOnLowGpu` ripristina anche la regola precedente della risalita.
 
 La lente torna con la rampa della posa se i fotogrammi autorizzano la salita a Ridotto. Una discesa in mezzo al gesto
 attende la posa per cambiare il materiale già in vista. Con «Riduci animazioni» il cambio alla posa è immediato.

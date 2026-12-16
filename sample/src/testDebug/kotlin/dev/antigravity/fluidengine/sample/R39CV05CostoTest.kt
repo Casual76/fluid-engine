@@ -112,6 +112,14 @@ class R39CV05CostoTest {
   @Test @Config(application = CV05S25::class) fun homeS25() = measure(home = true)
   @Test @Config(application = CV05S25::class) fun bachecaS25() = measure(home = false)
 
+  // La Home e la Bacheca del telefono, con il gesto in dp identico al banco mdpi.
+  @Test @Config(qualifiers = Phone) fun homeA52Telefono() = measure(home = true)
+  @Test @Config(qualifiers = Phone) fun bachecaA52Telefono() = measure(home = false)
+  @Test @Config(qualifiers = Phone, application = CV05S25::class) fun homeS25Telefono() = measure(home = true)
+  @Test @Config(qualifiers = Phone, application = CV05S25::class) fun bachecaS25Telefono() = measure(home = false)
+
+  private companion object { const val Phone = "it-w411dp-h914dp-420dpi" }
+
   @Composable private fun Scene(home: Boolean) {
     view = LocalView.current
     val context = LocalGraphicsContext.current
@@ -273,7 +281,10 @@ class R39CV05CostoTest {
     val cache = ReflectionHelpers.getStaticField<MutableMap<String, RuntimeShader>>(SharedRuntimeShaders::class.java, "shaders")
     val inserted = mutableListOf<String>()
     val profile = (compose.activity.application as CV05Phone).profile
-    val name = "$profile-${if (home) "Home" else "Bacheca"}"
+    val metrics = compose.activity.resources.displayMetrics
+    val density = metrics.density
+    val phone = metrics.densityDpi == 420
+    val name = "${if (phone) "420-" else ""}$profile-${if (home) "Home" else "Bacheca"}"
     try {
       ReflectionHelpers.setField(flag, "_value", true)
       diag.resetForTesting()
@@ -321,13 +332,13 @@ class R39CV05CostoTest {
       assertEquals(before, changes())
       assertFalse(logs().drop(quiet).any { " kind=draw " in it.msg })
       val finger = MaterialFinger(view)
-      var at = Offset(180f, 690f)
+      var at = Offset(180f, 690f) * density
       finger.down(at)
       frame()
       val scroll = List(12) { index ->
         val start = logs().size
         val initial = changes()
-        at -= Offset(0f, 36f)
+        at -= Offset(0f, 36f) * density
         finger.move(at)
         frame()
         count("$name scorre-$index", start, initial, false)
@@ -352,7 +363,12 @@ class R39CV05CostoTest {
       val sum = scroll.sumOf { it.total }
       assertTrue("il vetro ha lavorato", sum > 0)
       // 2eb524ca, con a52s,soc=SM7125 (stessi segnali di a52). Il tetto vale per OGNI passo del dito.
-      val base = if (home) listOf(702574, 755566, 769102, 795022, 820942, 846862,
+      // Banco del revisore sulla stessa base, 411 × 914 dp a 420 dpi.
+      val base = if (phone && home) listOf(5340040, 5524720, 5707456, 5892136, 6074872, 6259552,
+        6510320, 6422632, 6422632, 6422632, 6422632, 6422632)
+      else if (phone) listOf(5597626, 5782306, 5965042, 6121078, 6240450, 6336072,
+        6472434, 6313620, 6313620, 6313620, 6313620, 6313620)
+      else if (home) listOf(702574, 755566, 769102, 795022, 820942, 846862,
         855052, 848572, 882124, 869740, 869740, 869740)
       else listOf(755332, 781252, 807172, 828828, 845892, 858422,
         853328, 853328, 853328, 853328, 853328, 853328)

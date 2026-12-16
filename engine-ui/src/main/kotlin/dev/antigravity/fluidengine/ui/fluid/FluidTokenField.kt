@@ -12,7 +12,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,17 +95,51 @@ data class FluidTokenFieldValue(
      * Per rememberSaveable(stateSaver = Saver): salva anche cursore, errori, selezione del gettone e (R39 · M-155) il
      * [FluidToken.detail] di ogni gettone (vuoto per nessuno).
      */
-    val Saver = listSaver<FluidTokenFieldValue, Any>(
-      save = { value -> listOf(value.draft.text, value.draft.selection.start, value.draft.selection.end,
-        value.selectedTokenId.orEmpty()) + value.tokens.flatMap { listOf(it.id, it.label, it.isError, it.detail.orEmpty()) } },
-      restore = { saved -> FluidTokenFieldValue(
-        tokens = saved.drop(4).chunked(4).map {
-          FluidToken(it[0] as String, it[1] as String, it[2] as Boolean, (it[3] as String).takeIf { d -> d.isNotEmpty() })
-        },
-        draft = TextFieldValue(saved[0] as String, TextRange(saved[1] as Int, saved[2] as Int)),
-        selectedTokenId = (saved[3] as String).takeIf { it.isNotEmpty() },
-      ) },
+    val Saver = Saver<FluidTokenFieldValue, Any>(
+      save = { value ->
+        arrayListOf<Any>(value.draft.text, value.draft.selection.start, value.draft.selection.end,
+          value.selectedTokenId.orEmpty()).apply {
+          for (token in value.tokens) {
+            add(token.id)
+            add(token.label)
+            add(token.isError)
+            add(token.detail.orEmpty())
+          }
+        }
+      },
+      restore = { restoreField(it) ?: FluidTokenFieldValue() },
     )
+
+    private fun restoreField(raw: Any): FluidTokenFieldValue? {
+      val saved = raw as? List<*> ?: return null
+      if (saved.size < 4) return null
+      val text = saved[0] as? String ?: return null
+      val start = saved[1] as? Int ?: return null
+      val end = saved[2] as? Int ?: return null
+      val selected = saved[3] as? String ?: return null
+      if (start !in 0..text.length || end !in 0..text.length) return null
+
+      // Dodici valori possono essere tre gettoni R39 oppure quattro R38. Decide la posizione
+      // dei booleani, insieme ai tipi di tutti gli altri campi. Non recuperare liste parziali.
+      fun tokens(width: Int): List<FluidToken>? {
+        if ((saved.size - 4) % width != 0) return null
+        val result = mutableListOf<FluidToken>()
+        for (i in 4 until saved.size step width) {
+          val id = saved[i] as? String ?: return null
+          if (id.isEmpty()) return null
+          val label = saved[i + 1] as? String ?: return null
+          val error = saved[i + 2] as? Boolean ?: return null
+          val detail = if (width == 4) (saved[i + 3] as? String ?: return null).ifEmpty { null } else null
+          result += FluidToken(id, label, error, detail)
+        }
+        return result
+      }
+      return FluidTokenFieldValue(
+        tokens = tokens(4) ?: tokens(3) ?: return null,
+        draft = TextFieldValue(text, TextRange(start, end)),
+        selectedTokenId = selected.ifEmpty { null },
+      )
+    }
   }
 }
 

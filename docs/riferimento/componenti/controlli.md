@@ -1257,7 +1257,8 @@ FluidSuggestionRow(title, subtitle = null, leading = null, onClick, modifier, en
 - Il pozzo del campo, su un canvas di vetro, è la pellicola del vetro scurita in scuro (verso il nero, R39 · M-175) e schiarita in chiaro (`glassFilm` verso `onSurface`); su pagina piatta un velo di `onSurface`.
 
 **Stato e salvataggio.** `FluidTokenFieldValue(tokens, draft, selectedTokenId)` è un **valore**: lo stato lo tiene l'app (un ViewModel o `rememberSaveable(stateSaver = FluidTokenFieldValue.Saver)`). Il `Saver` salva anche il
-cursore, gli errori e la selezione del gettone; la **composizione IME è transiente e non si ripristina** dopo la morte del processo.
+cursore, gli errori e la selezione del gettone. Legge anche le bozze della R38, che non avevano `detail`.
+Se il salvataggio è illeggibile il campo riparte vuoto. La composizione IME è transitoria e non si ripristina dopo la morte del processo.
 
 **Trappole.** Gli id dei gettoni devono essere **unici e stabili** (sono le chiavi della `FlowRow`). Separatori sintattici dentro nomi composti («Rossi, Anna» da una rubrica) richiedono una policy dell'app **prima**
 dell'inserimento: il campo spezza dove trova un separatore. La validità la stabilisce l'app e può cambiare dopo (un indirizzo che il server rifiuta): aggiorna `isError`, non cancellare il gettone. Non c'è limite verticale: dentro

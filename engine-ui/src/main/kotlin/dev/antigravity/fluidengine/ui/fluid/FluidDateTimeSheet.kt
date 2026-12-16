@@ -17,7 +17,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -289,18 +289,36 @@ private class DateTimeState(localText: String, customOnly: Boolean) {
     calendarSeen.value = false; timeSeen.value = false
   }
   companion object {
-    val Saver = listSaver<DateTimeState, String>(
+    val Saver = Saver<DateTimeState, Any>(
       save = {
-        listOf(it.local.value, it.month.value, it.custom.value.toString(), it.quick.value.orEmpty(), it.offset.value.orEmpty(),
+        arrayListOf(it.local.value, it.month.value, it.custom.value.toString(), it.quick.value.orEmpty(), it.offset.value.orEmpty(),
           it.delivered.value.toString(), it.calendarSeen.value.toString(), it.timeSeen.value.toString())
       },
-      restore = { saved -> DateTimeState(saved[0], saved[2].toBoolean()).apply {
-        month.value = saved[1]; quick.value = saved[3].ifEmpty { null }
-        offset.value = saved[4].ifEmpty { null }; delivered.value = saved[5].toBoolean()
-        // Lo stato salvato da una versione di prima non ha questi due: li' non si e' visto niente.
-        calendarSeen.value = saved.getOrNull(6).toBoolean(); timeSeen.value = saved.getOrNull(7).toBoolean()
-      } },
+      // Restituire null lascia a rememberSaveable la creazione di uno stato valido per il foglio.
+      restore = { restoreDate(it) },
     )
+
+    private fun restoreDate(raw: Any): DateTimeState? {
+      val values = raw as? List<*> ?: return null
+      if (values.size != 6 && values.size != 8) return null
+      val saved = values.map { it as? String ?: return null }
+      val custom = saved[2].toBooleanStrictOrNull() ?: return null
+      return try {
+        DateTimeState(saved[0], custom).apply {
+          month.value = YearMonth.parse(saved[1]).toString()
+          quick.value = saved[3].ifEmpty { null }?.also { Instant.parse(it) }
+          offset.value = saved[4].ifEmpty { null }?.also { ZoneOffset.of(it) }
+          delivered.value = saved[5].toBooleanStrictOrNull() ?: return null
+          // R38 salvava solo sei campi. I due blocchi partono da «non ancora visti».
+          if (saved.size == 8) {
+            calendarSeen.value = saved[6].toBooleanStrictOrNull() ?: return null
+            timeSeen.value = saved[7].toBooleanStrictOrNull() ?: return null
+          }
+        }
+      } catch (_: DateTimeException) {
+        null
+      }
+    }
   }
 }
 

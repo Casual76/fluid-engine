@@ -27,7 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -118,19 +123,31 @@ object FluidBubbleDefaults {
  * sotto il raccordo stretto di [FluidBubbleDefaults.TailShape]. È dipinta nello spazio fra i messaggi: la misura e il
  * bersaglio del tocco della bolla restano quelli di prima.
  */
-private fun Modifier.bubbleTail(tint: Color) = drawWithCache {
+private fun Density.bubbleTailPath(size: Size, layoutDirection: LayoutDirection): Path {
   val direction = if (layoutDirection == LayoutDirection.Ltr) 1f else -1f
   val edge = if (direction > 0) size.width else 0f
   fun x(inset: Float) = edge - direction * inset.dp.toPx()
   val bottom = size.height
-  val tail = Path().apply {
+  return Path().apply {
     moveTo(x(15f), bottom - 5.dp.toPx())
     lineTo(x(2f), bottom - 9.dp.toPx())
     cubicTo(x(3f), bottom - 3.dp.toPx(), x(2f), bottom, x(-1f), bottom + 4.dp.toPx())
     cubicTo(x(5f), bottom + 3.dp.toPx(), x(10f), bottom, x(15f), bottom - 5.dp.toPx())
     close()
   }
+}
+
+private fun Modifier.bubbleTail(tint: Color) = drawWithCache {
+  val tail = bubbleTailPath(size, layoutDirection)
   onDrawBehind { drawPath(tail, tint) }
+}
+
+// Il ritaglio del menu comprende anche il tratto di coda dentro l’angolo della bolla.
+private class QuestionPreviewShape(private val body: Shape) : Shape {
+  override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+    val bubble = Path().apply { addOutline(body.createOutline(size, layoutDirection, density)) }
+    return Outline.Generic(Path.combine(PathOperation.Union, bubble, density.bubbleTailPath(size, layoutDirection)))
+  }
 }
 
 @Composable
@@ -172,7 +189,11 @@ internal fun UserQuestion(
   val card = style == FluidMessageStyle.Card
   val menu = rememberFluidContextMenu(
     actions = { actions.map { FluidContextAction(it.label, it.icon, onClick = it.onClick) } },
-    previewShape = if (card) null else shape,
+    previewShape = when {
+      card -> null
+      tail -> remember(shape) { QuestionPreviewShape(shape) }
+      else -> shape
+    },
   )
   val talkBack = actions.map { action -> CustomAccessibilityAction(action.label) { action.onClick(); true } } + extraAccessibilityActions
   val ink = if (card) MaterialTheme.colorScheme.onSurface else colors.content

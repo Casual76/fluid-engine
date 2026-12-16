@@ -142,7 +142,11 @@ object AiAssistTexts {
         AiAssistImageEdit.ReasonDeliveryTimeout -> if (en) "The photo may arrive shortly" else "La foto potrebbe arrivare fra poco"
         else -> if (en) "Aria didn't answer in time" else "Aria non ha risposto in tempo"
       }
-      AiAssistError.Interrupted -> if (en) "Aria stopped" else "Aria si è fermata"
+      AiAssistError.Interrupted -> when (error.reason) {
+        AiAssistError.ReasonSendUnknown -> if (en) "Aria may have received the question. Check in PampAI before asking again"
+          else "Aria potrebbe aver ricevuto la domanda. Controlla in PampAI prima di rifarla"
+        else -> if (en) "Aria stopped" else "Aria si è fermata"
+      }
       // R38 · P-32: la maschera vuota, prima di chiamare il servizio.
       AiAssistError.Failed -> when (error.reason) {
         AiAssistImageEdit.ReasonNotSent -> if (en) "Nothing was sent" else "Non è partito niente"

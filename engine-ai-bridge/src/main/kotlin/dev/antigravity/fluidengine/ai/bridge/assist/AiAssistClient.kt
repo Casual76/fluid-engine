@@ -271,6 +271,7 @@ class AiAssistClient internal constructor(
    * Come [ask], con il [sendId] dell'invio. Ripetilo solo per rimandare la stessa domanda dopo un errore (P-35).
    * R39 · MG-25. [beforeSend] viene eseguito sul filo del produttore subito prima dell'invio. Se restituisce
    * `false` o lancia un'eccezione, la domanda resta nell'app e il flusso termina con [AiAssistError.Withdrawn].
+   * R39-AB · Se la risposta all'invio si perde, l'errore è [AiAssistError.Interrupted] con [AiAssistError.ReasonSendUnknown].
    */
   fun ask(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): Flow<AiAssistProgress> {
     require(request.chat == null && request.file == null) { "una domanda con una chat o un file passa da start() (F9.13)" }
@@ -310,7 +311,11 @@ class AiAssistClient internal constructor(
         val reply = askOn(connection, AiAssistProtocol.askRequest(wireRequest, sendId), inbox, hostDied, polled, beforeSend)
           ?: run { fail(AiAssistError.Withdrawn); return@channelFlow }
         val json = (reply as? AiAssistReply.Ok)?.json
-        val refused = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(json) else reply.error()
+        val refused = when (reply) {
+          is AiAssistReply.Ok -> AiAssistProtocol.errorOf(json)
+          AiAssistReply.Failed -> sendUnknown()
+          else -> reply.error()
+        }
         if (refused != null) { assembler.fail(refused); send(assembler.progress); return@channelFlow }
         val id = AiAssistProtocol.requestIdOf(json) ?: run { fail(AiAssistError.Failed); return@channelFlow }
         requestId = id
@@ -323,6 +328,9 @@ class AiAssistClient internal constructor(
       }
     }.flowOn(io)
   }
+
+  /** La domanda è uscita e non si sa se PampAI l'ha presa. */
+  private fun sendUnknown() = AiAssistError(AiAssistError.Interrupted, reason = AiAssistError.ReasonSendUnknown)
 
   /** Un solo punto di invio per ask, start e il suo secondo tentativo. Null se l'app ritira questo invio. */
   private suspend fun askOn(
@@ -467,6 +475,10 @@ class AiAssistClient internal constructor(
    * Come [start], con il [sendId] scelto dall'app solo per questa domanda (P-35). R39 · MG-25. [beforeSend] si
    * esegue sul filo dell'invio prima di ogni tentativo, anche dopo una risposta persa. Con `false` o un'eccezione
    * salta quel tentativo, chiude l'allegato e restituisce [AiAssistStart.Refused] con [AiAssistError.Withdrawn].
+   *
+   * R39-AB · [AiAssistError.Withdrawn] vuol dire che la domanda non è mai partita. Se un primo invio c'è stato e la sua
+   * risposta si è persa, il rifiuto è [AiAssistError.Interrupted] con [AiAssistError.ReasonSendUnknown]: PampAI può averla
+   * presa. Richiamare [start] con lo stesso [sendId] ritrova quella domanda senza pagarla di nuovo.
    */
   suspend fun start(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): AiAssistStart = withContext(io) {
     val chat = request.chat
@@ -527,8 +539,12 @@ class AiAssistClient internal constructor(
         connection.close()
         connection = null
         currentCoroutineContext().ensureActive()
-        connection = connector.open(host) ?: return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.Interrupted))
+        // Da qui il primo invio resta incerto: solo una risposta di PampAI a questo sendId dice com'è andata.
+        connection = connector.open(host) ?: return@withContext AiAssistStart.Refused(sendUnknown())
         reply = askOn(connection, json, inbox, hostDied, polled, beforeSend)
+        if (reply == null || reply is AiAssistReply.Failed || reply is AiAssistReply.Missing) {
+          return@withContext AiAssistStart.Refused(sendUnknown())
+        }
       }
       if (reply == null) return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.Withdrawn))
       val body = (reply as? AiAssistReply.Ok)?.json

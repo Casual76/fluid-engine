@@ -495,11 +495,13 @@ data class AiAssistError(
    * [ConsentRequired] (riprovare riapre il foglio del sì). No quando non cambierebbe niente: [NotAuthorized] (PampAI o
    * l'utente hanno detto di no, e il tasto si spegne: [AiAssistEntry]), [NotInstalled], [NeedsUpdate] e [NotReady] (serve
    * prima l'azione del tasto spento), [TooLarge] (la stessa domanda sarebbe ancora troppo lunga), [Cancelled] (l'ha
-   * fermata l'utente) e [Withdrawn] (la pagina è cambiata prima dell'invio).
+   * fermata l'utente) e [Withdrawn] (la pagina è cambiata prima dell'invio). R39-AB: no anche per [Interrupted] col motivo
+   * [ReasonSendUnknown]: la domanda può essere arrivata, e rifarla può costare due volte.
    */
   val retryable: Boolean
     get() = when (code) {
       NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled, Withdrawn, ImportUnsupported -> false
+      Interrupted -> reason != ReasonSendUnknown
       // F9.13: questi chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
       FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
       // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).
@@ -647,6 +649,13 @@ data class AiAssistError(
      * di una PampAI mancante. Chi lo legge cambia solo le parole; il codice e il tasto «Installa PampAI» restano.
      */
     const val ReasonSignatureMismatch = "signature_mismatch"
+
+    /**
+     * R39-AB · Il motivo di un [Interrupted] quando la domanda è partita ma la risposta di PampAI si è persa: non si sa se è
+     * arrivata, e può avere già speso. [Withdrawn] invece vuol dire che non è mai partita. Per chiederlo a PampAI senza
+     * pagare due volte si richiama `ask` o `start` con **lo stesso** `sendId`; un `sendId` nuovo è un'altra domanda.
+     */
+    const val ReasonSendUnknown = "send_unknown"
 
     // ── R38 · P-32 · la modifica delle foto (`assist_image_edit`) ─────────────────────────────────────────────────
 

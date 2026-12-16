@@ -306,8 +306,14 @@ Di serie `beforeSend` è `null` e l'invio resta quello di prima. Il ponte esegue
 filo che sta per chiamare `assist_ask`. Se `start` perde la risposta, lo ripete prima del secondo tentativo.
 Con `false` o un'eccezione il ponte salta quel tentativo, chiude la connessione e libera l'eventuale allegato.
 `ask` termina con `AiAssistError.Withdrawn` (`withdrawn`) e `start` restituisce `AiAssistStart.Refused` con lo stesso
-errore locale. Non offrire «Riprova» (`retryable = false`). Il blocco del secondo tentativo non annulla il primo,
-che PampAI potrebbe avere già ricevuto.
+errore locale. Non offrire «Riprova» (`retryable = false`).
+
+**`withdrawn` vuol dire «mai partita» (R39-AB).** Se l'invio c'è stato e la risposta si è persa, non si sa se PampAI ha
+preso la domanda, e può avere già speso. `ask` e `start` lo dicono con `interrupted` e
+`reason = AiAssistError.ReasonSendUnknown` (`send_unknown`): «Aria potrebbe aver ricevuto la domanda. Controlla in PampAI
+prima di rifarla», `retryable = false`. Vale anche se `beforeSend` ferma il secondo tentativo di `start`, o se il
+collegamento non torna. Chi vuole saperlo richiama `ask` o `start` con lo **stesso** `sendId`: finché PampAI lo ricorda,
+risponde con la stessa domanda e non spende di nuovo. Un `sendId` nuovo (anche `null`) è un'altra domanda e si paga.
 
 **Uso, lato PampAI.**
 

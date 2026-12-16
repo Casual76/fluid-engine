@@ -38,6 +38,8 @@ class R39MG25BeforeSendTest {
   private var closes = 0
   private var negotiations = 0
   private var loseFirst = false
+  private var loseAll = false
+  private var refuseSecondOpen = false
   private val asks = mutableListOf<JsonObject>()
   private val sendThreads = mutableListOf<Thread>()
   private var onLocate = {}
@@ -49,8 +51,9 @@ class R39MG25BeforeSendTest {
     AiAssistClientConfig(),
     locate = { onLocate(); AiAssistClient.Located.Found(AiAssistHostInfo("pampai", "pampai.ai.assist", 123)) },
     connector = AiAssistConnector {
-      opens++
       onOpen()
+      if (refuseSecondOpen && opens == 1) return@AiAssistConnector null
+      opens++
       object : AiAssistConnection {
         override fun call(method: String, json: JsonObject, onBatch: ((String) -> Unit)?, onHostDied: (() -> Unit)?): AiAssistReply =
           when (method) {
@@ -62,7 +65,7 @@ class R39MG25BeforeSendTest {
             AiAssistProtocol.METHOD_ASK -> {
               asks += json
               sendThreads += Thread.currentThread()
-              if (loseFirst && asks.size == 1) AiAssistReply.Failed else AiAssistReply.Denied
+              if (loseAll || loseFirst && asks.size == 1) AiAssistReply.Failed else AiAssistReply.Denied
             }
             else -> error("chiamata inattesa $method")
           }
@@ -132,8 +135,35 @@ class R39MG25BeforeSendTest {
     assertFileClosed()
     assertEquals(2, checks.size)
     assertEquals(sendThreads.single(), checks.first())
-    assertEquals("withdrawn", (result as AiAssistStart.Refused).error.code)
-    assertFalse(result.error.retryable)
+    // R39-AB: il primo invio puo' essere arrivato. «Invio interrotto» sarebbe falso.
+    assertUnknown((result as AiAssistStart.Refused).error)
+  }
+
+  private fun assertUnknown(error: AiAssistError?) {
+    assertEquals(AiAssistError(AiAssistError.Interrupted, reason = AiAssistError.ReasonSendUnknown), error)
+    assertFalse("nessun «Riprova»: potrebbe pagare due volte", error!!.retryable)
+    assertEquals("Aria potrebbe aver ricevuto la domanda. Controlla in PampAI prima di rifarla", error.message("it"))
+    assertEquals("Aria may have received the question. Check in PampAI before asking again", error.message("en"))
+  }
+
+  @Test fun rispostaPersaDueVolteOSenzaRiconnessioneNonSiSa() = runBlocking {
+    loseAll = true
+    assertUnknown((client.start(withFile, sendId) as AiAssistStart.Refused).error)
+    assertClosed(sends = 2, connections = 2)
+    assertFileClosed()
+    asks.clear(); opens = 0; closes = 0
+    assertUnknown(client.ask(page, sendId).single().error)
+    assertClosed(sends = 1)
+    asks.clear(); opens = 0; closes = 0
+    refuseSecondOpen = true
+    assertUnknown((client.start(withFile, sendId) as AiAssistStart.Refused).error)
+    assertClosed(sends = 1)
+  }
+
+  @Test fun primaDiOgniInvioResta_Withdrawn() = runBlocking {
+    assertEquals(AiAssistError(AiAssistError.Withdrawn), (client.start(withFile, sendId) { false } as AiAssistStart.Refused).error)
+    assertClosed()
+    assertTrue("una domanda fermata a meta' si puo' ancora riprovare", AiAssistError(AiAssistError.Interrupted).retryable)
   }
 
   @Test fun askControllaUnaVoltaSulFiloDiInvio() = runBlocking {

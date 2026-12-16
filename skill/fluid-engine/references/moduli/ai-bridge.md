@@ -1656,6 +1656,9 @@ resta disponibile per un’ora. L’annullamento esplicito e la revoca del conse
 «La foto potrebbe arrivare fra poco» (`timeout` con `delivery_timeout`). Il secondo messaggio lascia
 il tempo alla consegna e non offre un nuovo invio.
 
+`AiAssistError.retryable` è falso per `delivery_timeout` (R39-AB): la foto è già pagata, un nuovo invio la farebbe pagare
+due volte. Un `timeout` senza quel motivo resta riprovabile.
+
 **Dopo `delivery_timeout`, `observeImageEdit` si chiude.** Conservare l’`opId` e richiedere
 `client.imageEditStatus(opId)` per ritrovare la foto quando è pronta. Non proporre «Riprova» e non
 inviare una nuova modifica che potrebbe costare una seconda volta. **Aggiornare MyCloud Gallery e

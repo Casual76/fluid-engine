@@ -1,7 +1,9 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class R39ImageEditMessagesTest {
@@ -16,6 +18,9 @@ class R39ImageEditMessagesTest {
     assertEquals("La foto potrebbe arrivare fra poco", AiAssistTexts.message(error, "it"))
     assertEquals("The photo may arrive shortly", AiAssistTexts.message(error, "en"))
     assertNull(AiAssistImageEdit.actionFor(error))
+    // R39-AB: chi guarda solo retryable non la fa pagare due volte.
+    assertFalse(error.retryable)
+    assertTrue(AiAssistError(AiAssistError.Timeout).retryable)
     assertEquals("Aria non ha risposto in tempo", AiAssistTexts.message(AiAssistError(AiAssistError.Timeout), "it"))
   }
 }

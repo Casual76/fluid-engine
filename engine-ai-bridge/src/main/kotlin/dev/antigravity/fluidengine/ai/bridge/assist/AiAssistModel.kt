@@ -496,12 +496,14 @@ data class AiAssistError(
    * l'utente hanno detto di no, e il tasto si spegne: [AiAssistEntry]), [NotInstalled], [NeedsUpdate] e [NotReady] (serve
    * prima l'azione del tasto spento), [TooLarge] (la stessa domanda sarebbe ancora troppo lunga), [Cancelled] (l'ha
    * fermata l'utente) e [Withdrawn] (la pagina è cambiata prima dell'invio). R39-AB: no anche per [Interrupted] col motivo
-   * [ReasonSendUnknown]: la domanda può essere arrivata, e rifarla può costare due volte.
+   * [ReasonSendUnknown]: la domanda può essere arrivata, e rifarla può costare due volte; e no per un [Timeout] col motivo
+   * [AiAssistImageEdit.ReasonDeliveryTimeout]: la foto è già pagata e può ancora arrivare, si rilegge lo stato.
    */
   val retryable: Boolean
     get() = when (code) {
       NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled, Withdrawn, ImportUnsupported -> false
       Interrupted -> reason != ReasonSendUnknown
+      Timeout -> reason != AiAssistImageEdit.ReasonDeliveryTimeout
       // F9.13: questi chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
       FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
       // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).

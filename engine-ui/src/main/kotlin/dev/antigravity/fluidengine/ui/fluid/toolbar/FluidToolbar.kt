@@ -561,7 +561,7 @@ class FluidToolbarScope internal constructor() {
   }
 
   /**
-   * **Il tasto diviso** (F6B.11, idea 9 di R8; scelta di Alessio del 21 novembre 2026: «un vetro solo, con un filo sottile fra
+   * **Il tasto diviso** (F6B.11, idea 9 di R8; scelta del 21 novembre 2026: «un vetro solo, con un filo sottile fra
    * azione e freccia»): un vetro solo con due zone, la scritta [text] che fa [onClick] e la freccia che apre [menu] **dallo
    * stesso vetro** (F5A.2). Anche la pressione lunga sulla scritta apre il menu (R1 N5). È un comando solo, quindi un gruppo a
    * sé: non si unisce alle icone vicine. «Invia ▾» con «Programma invio».

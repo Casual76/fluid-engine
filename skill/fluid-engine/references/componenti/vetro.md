@@ -332,7 +332,7 @@ mezzo pannello), e la cupola sparisce sopra i 120 dp: un pannello non è una goc
   pensato per un tasto faceva dentro il filo un anello chiaro vistoso e l'ombra era più grande dell'oggetto. Il filo
   resta quello di tutti.
 
-**Menu e fogli più smerigliati** (R39 · FY-82, decisione D-1 = A di Alessio). Con la smerigliatura di iOS 26 (4,5 dp,
+**Menu e fogli più smerigliati** (R39 · FY-82, decisione D-1 = A). Con la smerigliatura di iOS 26 (4,5 dp,
 6,75 a pannello pieno) dietro un menu o un foglio a livello Medio le parole della lista sotto si leggevano ancora:
 due testi uno sopra l'altro. Dalla R39 i pannelli `Modal` grandi del materiale nuovo (menu, menu morph a riposo,
 fogli, notifiche, popover, cassetto, pannelli dell'app con ruolo `Modal`) hanno **2,6 volte** la smerigliatura del
@@ -346,7 +346,7 @@ quello del caso peggiore): a densità 1 sale da 6 a 17 px per lato, ed è il cos
 un popover a tutta finestra da 15172 a 15759 KiB, il menu dal tasto in viaggio da 4404 a 5679 KiB; il numero delle
 catture non cresce). La **risoluzione** della cattura no: resta quella del ruolo, decisa in composizione (una
 sfocatura più larga ne chiederebbe meno: dalla parte sicura). Non cambiano `Bar`, `Content`, `Floating` (la pillola
-Home in basso resta com'è, come ha scelto Alessio), `Interactive` (i tasti) né lo **scrim** dei modali, che deve
+Home in basso resta com'è, come previsto), `Interactive` (i tasti) né lo **scrim** dei modali, che deve
 restare appena sfocato: la smerigliatura in più segue anche `sizeResponse`, e lo scrim ha zero. Chi chiede di più con
 un'ottica scritta a mano prende il più alto fra ciò che chiede e i 2,6 dei modali; chi chiede meno (attenuatore) ne ha
 di meno, come prima. È **un solo valore**: `GlassLiquidProfile.modalFrost` (di serie `GlassLiquidModalFrost` = 2,6;

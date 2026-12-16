@@ -93,7 +93,7 @@ import org.robolectric.annotation.GraphicsMode
  * - la **pellicola**: quanto dettaglio delle lettere passa col vetro di serie, senza sfocatura (solo velo e pellicola) e
  *   senza velo (solo sfocatura).
  *
- * **La scelta di Alessio (D-1 = A)**: menu e fogli più smerigliati, così sotto si vedono colori e forme e non parole; la
+ * **La scelta (D-1 = A)**: menu e fogli più smerigliati, così sotto si vedono colori e forme e non parole; la
  * pillola resta com'è. [menuEFoglioNonLascianoLeggereLeParole] e [laPillolaRestaComEra] ne sono la soglia. PNG prima e
  * dopo in `build/reports/r39-fy82/`.
  */

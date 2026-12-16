@@ -55,7 +55,7 @@ import org.robolectric.annotation.GraphicsMode
  *
  * **Non si riproduce qui** (R39-B, su `2f13ea06d`): già sulla base il testo nella fascia ha il 19–20% del suo contrasto (0,196
  * a titolo compresso, 0,192 dopo il lancio), e nella copia (`build/r39-fy81/compresso.png`) è sfocato e non si legge. Il velo
- * più forte che chiedeva la richiesta andrebbe contro il tetto 0,36 del velo scelto da Alessio (scheda `schermata.md`, «Il
+ * più forte che chiedeva la richiesta andrebbe contro il tetto 0,36 del velo (scheda `schermata.md`, «Il
  * velo: leggero e progressivo»), e l'engine non cambia: la prova resta di **guardia**, perché quello che oggi non si legge
  * non torni leggibile, e il caso del Tab S9 va guardato sul dispositivo (la qualità del vetro e il materiale della fascia
  * nel momento della cattura).

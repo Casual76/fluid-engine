@@ -784,7 +784,7 @@ internal object GlassLiquidFrosts {
 
 /**
  * R39 · FY-82 · **La smerigliatura dei pannelli `Modal`** (menu, fogli, popover, alert, notifiche), in volte quella del profilo: la
- * proposta D-1 scelta da Alessio (A, 15 dicembre 2026): menu e fogli più smerigliati, così sotto si vedono colori e
+ * proposta D-1 approvata (A, 15 dicembre 2026): menu e fogli più smerigliati, così sotto si vedono colori e
  * forme e non parole, come su iPhone; la pillola `Floating` resta com'è. È **il solo valore** della proposta: a 1 è
  * spenta.
  *
@@ -1656,7 +1656,7 @@ internal data class GlassLiquidProfile(
   val preference: GlassLiquidPreference = GlassLiquidPreferences.Shipped,
   val journey: GlassLiquidJourney = GlassLiquidJourneys.Shipped,
   /**
-   * R39 · FY-82 (scelta D-1 = A di Alessio) · Di quante volte la smerigliatura di [frost] cresce per un pannello `Modal`
+   * R39 · FY-82 (scelta D-1 = A) · Di quante volte la smerigliatura di [frost] cresce per un pannello `Modal`
    * (menu, fogli, popover, alert, notifiche; non lo scrim): **il solo valore** che accende o spegne la proposta. Uno: spenta, ogni ruolo sfoca come gli altri (4,5 dp, fino a 6,75 sui pannelli grandi). Di serie
    * [GlassLiquidModalFrost].
    *

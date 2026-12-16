@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * R39 · FY-82 (Fluidify), scelta D-1 = A di Alessio: menu e fogli (`Modal`) più smerigliati, così dietro si vedono colori
+ * R39 · FY-82 (Fluidify), scelta D-1 = A: menu e fogli (`Modal`) più smerigliati, così dietro si vedono colori
  * e forme e non parole; la pillola `Floating` com'è; `Bar` e `Content` com'erano. Un solo valore interno la accende o la
  * spegne ([GlassLiquidProfile.modalFrost], di serie [GlassLiquidModalFrost]).
  *

@@ -253,7 +253,7 @@ data class AiAssistImageBatch(
 
 /**
  * R38 · P-35 § 6 · L'evento `edit_started`: la modifica e' partita come lavoro asincrono (`opId`), fuori dai 120 s
- * della domanda; la tastiera la segue con `image_edit_status(opId)`. [toString] non espone [instruction].
+ * della domanda; la tastiera la segue con `image_edit_status(opId)`. [toString] omette [instruction] e [opId].
  */
 data class AiAssistImageEditStarted(
   val resultId: String,
@@ -261,7 +261,7 @@ data class AiAssistImageEditStarted(
   val opId: String,
   val instruction: String,
 ) {
-  override fun toString(): String = "AiAssistImageEditStarted(resultId=$resultId, itemId=$itemId, opId=${opId.take(6)}…)"
+  override fun toString(): String = "AiAssistImageEditStarted(resultId=$resultId, itemId=$itemId)"
 }
 
 /** L'esito di `AiAssistClient.fetchImage(resultId, itemId)`. */

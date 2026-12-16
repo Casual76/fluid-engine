@@ -9,22 +9,22 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 
 | famiglia | file | dichiarazioni |
 |---|---|---|
-| [Schermata e scheletro](schermata.md) | 19 | 212 |
-| [Barre di navigazione e di azione](barre.md) | 27 | 414 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 620 |
+| [Schermata e scheletro](schermata.md) | 19 | 217 |
+| [Barre di navigazione e di azione](barre.md) | 27 | 429 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 624 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 82 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
-| [Controlli](controlli.md) | 32 | 406 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 207 |
+| [Controlli](controlli.md) | 32 | 419 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 226 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
 | [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 50 |
-| [Vetro](vetro.md) | 36 | 288 |
-| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 129 |
-| [Tema, forma, tipo](tema.md) | 12 | 168 |
+| [Vetro](vetro.md) | 37 | 291 |
+| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 10 | 138 |
+| [Tema, forma, tipo](tema.md) | 13 | 180 |
 | [Icone (FluidIcons)](icone.md) | 5 | 232 |
-| [Fluid-physics](fluid-physics.md) | 9 | 48 |
+| [Fluid-physics](fluid-physics.md) | 9 | 49 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
@@ -34,7 +34,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-config](config.md) | 2 | 11 |
 | [engine-update](update.md) | 2 | 14 |
 | [engine-widget](widget.md) | 8 | 107 |
-| [engine-wear](wear.md) | 24 | 140 |
+| [engine-wear](wear.md) | 24 | 143 |
 | [engine-wear-sync](wear-sync.md) | 8 | 92 |
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |
@@ -49,7 +49,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ime-link](ime-link.md) | 10 | 177 |
 | [engine-media](media.md) | 14 | 190 |
 | [engine-ink](ink.md) | 12 | 181 |
-| [engine-editor](editor.md) | 15 | 211 |
+| [engine-editor](editor.md) | 15 | 213 |
 | [engine-editor-select](editor-select.md) | 3 | 12 |
 | [engine-notify](notify.md) | 9 | 69 |
 | [engine-account](account.md) | 37 | 1198 |
@@ -78,7 +78,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |
 | [engine-ai-live](ai-live.md) | 5 | 120 |
-| [engine-ai-ui](ai-ui.md) | 50 | 504 |
+| [engine-ai-ui](ai-ui.md) | 50 | 505 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

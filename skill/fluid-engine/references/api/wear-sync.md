@@ -17,7 +17,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val BytesKey: String` — Il campo della `DataMap` coi byte del messaggio.
     - `fun requestFor(path: String, bytes: ByteArray): PutDataRequest` — La richiesta urgente per [path] coi [bytes].
     - `fun bytesOf(item: DataItem): ByteArray?` — I byte del messaggio dentro [item], o `null` se non è un elemento del ponte.
-    - `fun wildcard(path: String): Uri` — L'indirizzo [path] su tutti i dispositivi (nessun nodo nell'indirizzo).
+    - `fun wildcard(path: String): Uri` — L'indirizzo [path] su tutti i dispositivi (nodo jolly `*`).
 - `abstract class FluidWearListenerService : WearableListenerService()` — Il servizio del Data Layer, pronto: smista gli elementi del ponte anche ad app chiusa (Wear OS e Android avviano il servizio quando arriva qualcosa). L'app lo estende, dice il suo [role] e lo dichiara nel manifest:
 
 ## `engine-wear-sync/wear/sync/FluidWearFormat.kt`

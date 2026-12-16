@@ -1068,6 +1068,7 @@ private fun FluidGlassModalPaneLayer(
     null
   }
 
+  val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
   val focusScope = androidx.compose.runtime.rememberCoroutineScope()
   // Il pannello in scena è anche un custode: un modale aperto sopra di lui gli ridà il fuoco alla chiusura.
   DisposableEffect(host, focus) {
@@ -1088,10 +1089,10 @@ private fun FluidGlassModalPaneLayer(
         false
       }
       .onKeyEvent { event ->
-        // P-74 · Esc chiude, al rilascio (come il cassetto); si consumano pressione e rilascio, così sul dispositivo Esc non
-        // ricade anche su Indietro.
+        // Al rilascio, Esc segue gli stessi gestori di Indietro, compresi quelli del contenuto.
+        // Consumiamo entrambi gli eventi per evitare un secondo Indietro sul dispositivo.
         if (event.key != Key.Escape || !entry.visible || host.topEntry() !== entry) return@onKeyEvent false
-        if (event.type == KeyEventType.KeyUp) entry.onDismissRequest()
+        if (event.type == KeyEventType.KeyUp) backDispatcher?.onBackPressed() ?: entry.onDismissRequest()
         true
       }
       .focusRequester(focus.keeper.requester)

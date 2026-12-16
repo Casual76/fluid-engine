@@ -186,7 +186,8 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   - all'apertura il fuoco entra nel contenuto, sul primo elemento (in modalità tocco resta sul bersaglio da 1 dp: un campo
     di testo aprirebbe la tastiera a schermo);
   - il Tab gira dentro il contenuto e non arriva mai alla pagina sotto (Maiusc+Tab all'indietro); le frecce non escono;
-  - **Esc** chiude (al rilascio, come il cassetto; Esc e Indietro sono consumati una volta sola) e così **Indietro**;
+  - al rilascio **Esc** segue **Indietro**. Il foglio torna indietro di una pagina alla volta e rispetta
+    i gestori interni, per esempio la conferma prima di scartare una bozza.
   - alla chiusura il fuoco torna al tasto che ha aperto il modale, **se la pagina porta
     `fluidGlassModalObscured(descendants = true)`** (vedi sotto): è quel contenitore a ricordarlo. Torna al figlio diretto
     del contenitore che aveva il fuoco: se il tasto sta dentro un altro gruppo di fuoco (una lista che scorre), il fuoco

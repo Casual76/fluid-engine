@@ -22,7 +22,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class FluidRecorderConfig(val sampleRate: Int = 48_000, val format: FluidRecordingFormat = FluidRecordingFormat.Aac, val aacBitRate: Int = FluidRecordingQuality.Standard.bitRate, val trimSilence: Boolean = false, val saveEnvelope: Boolean = true, val frameMillis: Int = FluidAudioEnvelope.DefaultBucketMillis, val microphone: FluidMicrophoneConfig = FluidMicrophoneConfig())` — Come si registra con [FluidAudioRecorder].
   - `val quality: FluidRecordingQuality?` — La preimpostazione di questa configurazione, o null se il formato non è una delle quattro.
   - `fun with(quality: FluidRecordingQuality): FluidRecorderConfig` — La stessa configurazione con la qualità [quality]: il formato, i bit al secondo e la frequenza.
-- `data class FluidRecording(val file: File, val durationMillis: Long, val envelope: FluidAudioEnvelope, val format: FluidRecordingFormat, val trimmed: Boolean = false)` — Una registrazione finita: il file, quanto dura, la sua onda.
+- `data class FluidRecording(val file: File, val durationMillis: Long, val envelope: FluidAudioEnvelope, val format: FluidRecordingFormat, val trimmed: Boolean = false, val complete: Boolean = true)` — Una registrazione finita: il file, quanto dura, la sua onda. [durationMillis] ed [envelope] dicono quel che il file fa riascoltare davvero, anche quando non è [complete].
+  - `fun copy(file: File = this.file, durationMillis: Long = this.durationMillis, envelope: FluidAudioEnvelope = this.envelope, format: FluidRecordingFormat = this.format, trimmed: Boolean = this.trimmed): FluidRecording` — **DEPRECATO: Firma mantenuta per la compatibilità binaria.**
 - `sealed interface FluidRecorderStatus` — Dove è un [FluidAudioRecorder].
   - `data object Idle : FluidRecorderStatus` — Niente in corso.
   - `data class Recording(val file: File) : FluidRecorderStatus` — Registra in [file].
@@ -38,7 +39,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun start(target: File, quality: FluidRecordingQuality? = null): Boolean` — Comincia una registrazione in [target] (la cartella si crea). Falso se c'è già una registrazione in corso, se il file non si apre o se il microfono non parte ([status] dice perché).
   - `fun pause()` — Mette in pausa: il microfono si spegne (e con lui l'indicatore della privacy), il file resta aperto.
   - `fun resume(): Boolean` — Riprende dopo una pausa, scrivendo in coda allo stesso file. Falso se il microfono non riparte.
-  - `suspend fun stop(): FluidRecording?` — Finisce: chiude il file, toglie i silenzi se richiesto, salva l'onda accanto. Torna la registrazione, o null se non ce n'era una o il file non si è chiuso ([status] lo dice). Sospende sul thread di IO.
+  - `suspend fun stop(): FluidRecording?` — Finisce: chiude il file, toglie i silenzi se richiesto, salva l'onda accanto. Torna la registrazione, anche quando manca qualcosa ([FluidRecording.complete] falso), o null se non ce n'era una o il file non si apre ([status] lo dice). Non cancella mai dell'audio: un file che non si apre resta sul disco. Sospende sul thread di IO.
   - `fun discard()` — Butta la registrazione in corso: il file si cancella, il registratore torna a riposo.
   - `fun reset()` — Dopo una registrazione finita o fallita, torna a riposo (l'onda resta finché non se ne comincia un'altra). Dopo una cattura fallita da sola, il file scritto fin lì si butta: per tenerlo, [stop] prima.
 

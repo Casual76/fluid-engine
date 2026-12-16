@@ -309,8 +309,14 @@ Di serie `beforeSend` è `null` e l'invio resta quello di prima. Il ponte esegue
 filo che sta per chiamare `assist_ask`. Se `start` perde la risposta, lo ripete prima del secondo tentativo.
 Con `false` o un'eccezione il ponte salta quel tentativo, chiude la connessione e libera l'eventuale allegato.
 `ask` termina con `AiAssistError.Withdrawn` (`withdrawn`) e `start` restituisce `AiAssistStart.Refused` con lo stesso
-errore locale. Non offrire «Riprova» (`retryable = false`). Il blocco del secondo tentativo non annulla il primo,
-che PampAI potrebbe avere già ricevuto.
+errore locale. Non offrire «Riprova» (`retryable = false`).
+
+**`withdrawn` vuol dire «mai partita» (R39-AB).** Se l'invio c'è stato e la risposta si è persa, non si sa se PampAI ha
+preso la domanda, e può avere già speso. `ask` e `start` lo dicono con `interrupted` e
+`reason = AiAssistError.ReasonSendUnknown` (`send_unknown`): «Aria potrebbe aver ricevuto la domanda. Controlla in PampAI
+prima di rifarla», `retryable = false`. Vale anche se `beforeSend` ferma il secondo tentativo di `start`, o se il
+collegamento non torna. Chi vuole saperlo richiama `ask` o `start` con lo **stesso** `sendId`: finché PampAI lo ricorda,
+risponde con la stessa domanda e non spende di nuovo. Un `sendId` nuovo (anche `null`) è un'altra domanda e si paga.
 
 **Uso, lato PampAI.**
 
@@ -1046,7 +1052,11 @@ if (current.audioReleased) AiAssistAttachments.releaseFile(context, jobId)
 ```
 
 Dopo un'interruzione si rilegge lo stato con lo stesso identificativo. `transcriptions()` ritrova i lavori
-senza testo. `observeTranscription` rilegge lo stato a intervalli crescenti. Gli eventi del canale di ritorno
+senza testo. `observeTranscription` rilegge lo stato a intervalli crescenti e si chiude solo con un esito. Mentre Aria
+apre i suoi archivi (`not_ready` con `retryAfterMillis`) o se il suo processo cade, il flusso non emette, aspetta da uno a
+trenta secondi e rilegge (R39-AB; prima si chiudeva e il risultato restava non ritirato). `transcriptionStatus` dice
+subito perché non arriva niente. Un'app compilata con un engine precedente si chiude ancora al primo `not_ready`: deve
+riaprire il flusso. Gli eventi del canale di ritorno
 sono avvisi brevi e possono perdersi. Un rinnovo concede di nuovo il permesso Android con lo stesso gettone,
 anche dopo il riavvio del telefono. Un altro audio per lo stesso lavoro dà `job_conflict`, una modifica
 dell'originale dà `audio_changed`. Con `check().transcription` si leggono disponibilità, motivo, servizi,
@@ -1073,7 +1083,11 @@ Prima dell'aggancio il blocco `transcribe` dichiara `ready = false`, motivo `not
 e valuta provvisoria `XXX`. Una richiesta autorizzata restituisce `refused`, `not_ready` e
 `retryAfterMillis = 1000`. Usare `AiAssistTranscriptionStatus.retryable`, `message()` e `actionLabel()`
 per offrire «Riprova» con lo stesso identificativo. Il campo generico `AiAssistError.retryable`
-mantiene il significato delle domande ad Aria. Un giro di `runWorker()` restituisce `true` se
+mantiene il significato delle domande ad Aria. `cancelTranscription` in quel momento non si perde (R39-AB):
+la risposta resta `refused` / `not_ready`, con `error.reason = AiAssistTranscribe.ReasonStopKept`, niente
+«Riprova» e il testo «La trascrizione si ferma appena è pronta». Lo stop è su disco e vale anche se il processo
+di PampAI muore: il lavoro passa a `cancelled` / `by_app` prima di qualunque invio. Senza quel motivo lo stop
+non è garantito e va chiesto di nuovo. Un giro di `runWorker()` restituisce `true` se
 l'archivio è ancora indisponibile. Riprogrammarlo con attesa. All'avvio riuscito valgono le solite
 verifiche su scadenza, revoca e invii precedenti. Gli altri lavori riprendono dalla loro riga.
 
@@ -1389,6 +1403,22 @@ Anche se falliscono elenco, lettura e scrittura, una risposta successiva lascia 
 dati necessari al saldo e alla quota. Un sì successivo non ripristina parole, testo o lingua.
 La notifica tardiva del no riconosce la nuova generazione e ne rispetta i risultati.
 
+**Se un sì non si salva (R39-AB).** `setAppConsent`, `setBlocked`, `setNeedConsent`, `confirmPrice`, `billingChanged` e
+`choose` tornano un `AiAssistChoiceOutcome`. Solo `Applied` vuol dire fatto. `NotReady`: Aria sta ancora aprendo i suoi
+archivi, la scelta **non** è salvata e niente si spende: tenere il foglio aperto, dirlo e riprovare fra poco. `Stale`: la
+domanda non c'è più o è cambiata (un'altra scelta, una revoca, un altro prezzo): rileggere e chiedere di nuovo.
+`Unsupported`: il registro dei consensi di PampAI non tiene quel bisogno. Nel foglio del sì,
+`AiAssistConsent.answer` mette in `Step.Decided.notSaved` i sì dati e non salvati: se non è vuoto, non chiudere e richiamare
+`answer` con la stessa risposta. Il ponte non ricorda il sì da solo: chi lo mostra lo richiede.
+
+```kotlin
+when (transcriptions.confirmPrice(pkg, jobId, approved = true, decisionId)) {
+  AiAssistChoiceOutcome.Applied -> closeSheet()
+  AiAssistChoiceOutcome.NotReady -> showRetry()   // il lavoro è ancora in pausa
+  else -> reload(jobId)                           // il prezzo mostrato non vale più
+}
+```
+
 **Se il diniego non si salva.** Per un bisogno supportato, `setNeedConsent` segnala con
 `IllegalStateException` il fallimento del deposito. Non mostrare la scelta come salvata. Il ponte
 nega comunque l'accesso locale, ritira i riferimenti e tenta di pulire le righe. Nella radice privata
@@ -1628,6 +1658,9 @@ resta disponibile per un’ora. L’annullamento esplicito e la revoca del conse
 `AiAssistTexts.message` distingue «Non è partito niente» (`failed` con `not_sent`) da
 «La foto potrebbe arrivare fra poco» (`timeout` con `delivery_timeout`). Il secondo messaggio lascia
 il tempo alla consegna e non offre un nuovo invio.
+
+`AiAssistError.retryable` è falso per `delivery_timeout` (R39-AB): la foto è già pagata, un nuovo invio la farebbe pagare
+due volte. Un `timeout` senza quel motivo resta riprovabile.
 
 **Dopo `delivery_timeout`, `observeImageEdit` si chiude.** Conservare l’`opId` e richiedere
 `client.imageEditStatus(opId)` per ritrovare la foto quando è pronta. Non proporre «Riprova» e non

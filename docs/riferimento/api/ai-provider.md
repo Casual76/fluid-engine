@@ -237,7 +237,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `var model: String?` — Il modello che il servizio dice di usare, dal primo pezzo che lo porta (4.0, F9.10j).
   - `fun parseStreamChunk(payload: String, state: StreamState): List<ChatDelta>` — Un pezzo di stream -> i delta che contiene. Un `error` a stream gia' aperto (Groq lo fa) e un choice con `finish_reason: "error"` (OpenRouter) sono errori, non testo: del server in generale, un [AiError.BadRequest] col suo perche' quando si sa leggere (2.8.0) — il `tool_use_failed` di Groq arriva proprio cosi', a stream aperto.
   - `fun thinking(delta: JsonElement?): ChatDelta.Thinking?` — R39 · P-94 · Il pezzo di ragionamento di un `delta` di stream, nei tre dialetti, o null se non ce n'e': - `reasoning_details` (OpenRouter): le voci `reasoning.summary` (il campo `summary`) e `reasoning.text` (il campo `text`), nell'ordine; quelle `reasoning.encrypted` non si leggono (restano solo nelle parti grezze da rimandare);
-  - `fun rawFromStream(state: StreamState): JsonObject?` — Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream.
+  - `fun rawFromStream(state: StreamState): JsonObject?` — Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream, ricomposti ([joined]).
 
 ## `engine-ai/ai/provider/OpenAiCompatProvider.kt`
 

@@ -455,7 +455,7 @@ data class AiAssistTranscriptionStatus(
   val finished get() = state in AiAssistTranscribe.End || state == "refused"
   val needsChoice get() = state == "paused" && reason in AiAssistTranscribe.Choices
   private val code get() = reason ?: error?.code ?: state
-  private val starting get() = error?.code == AiAssistError.NotReady && error.retryAfterMillis != null
+  internal val starting get() = error?.code == AiAssistError.NotReady && error.retryAfterMillis != null
   /** Per i rifiuti della trascrizione. Durante l'avvio riprovare con lo stesso jobId dopo retryAfterMillis. */
   val retryable get() = starting || error?.retryable == true
   val action get() = when {

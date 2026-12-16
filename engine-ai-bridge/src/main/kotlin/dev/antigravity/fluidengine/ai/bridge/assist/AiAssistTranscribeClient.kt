@@ -73,17 +73,38 @@ private fun jobRequest(id: String, extra: JsonObjectBuilder.() -> Unit = {}) = b
 suspend fun AiAssistClient.transcriptionStatus(jobId: String, partial: Boolean = false) =
   jobCall(jobId, "transcribe_status") { jobRequest(jobId) { put("partial", partial) } }
 
-/** Il campanello è un invito a rileggere. Anche senza callback, dopo la morte di un processo, lo stato è durevole. */
+/**
+ * Il campanello è un invito a rileggere. Anche senza callback, dopo la morte di un processo, lo stato è durevole.
+ *
+ * Il flusso si chiude solo con un esito: il lavoro finito, o un rifiuto che rileggere non cambia (consenso tolto, risultato
+ * scaduto, PampAI da installare o aggiornare). R39-AB · Se PampAI sta ancora aprendo i suoi archivi, o il suo processo cade
+ * durante la lettura, il lavoro è ancora vivo: il flusso non emette niente, aspetta e rilegge, ogni volta più di rado (da un
+ * secondo a trenta). Per sapere subito perché non arriva niente c'è [transcriptionStatus].
+ */
 fun AiAssistClient.observeTranscription(jobId: String): Flow<AiAssistTranscriptionStatus> = flow {
-  var wait = 1000L
-  do {
+  var wait = FirstReadMillis
+  var away = false
+  while (true) {
     val state = transcriptionStatus(jobId)
-    emit(state)
-    if (state.finished) break
-    delay(wait)
+    if (state.away) {
+      away = true
+      delay(maxOf(wait, state.error?.retryAfterMillis ?: 0))
+    } else {
+      if (away) wait = FirstReadMillis
+      away = false
+      emit(state)
+      if (state.finished) break
+      delay(wait)
+    }
     wait = (wait * 2).coerceAtMost(30_000)
-  } while (true)
+  }
 }
+
+private const val FirstReadMillis = 1_000L
+
+/** PampAI non ha potuto dire com'è il lavoro: si sta avviando, o la chiamata è caduta. Non è un esito. */
+private val AiAssistTranscriptionStatus.away: Boolean
+  get() = starting || state == "refused" && error?.code == AiAssistError.Interrupted
 
 @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
 suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null) =

@@ -304,11 +304,64 @@ object OpenAiCompatCodec {
     return plain?.let { ChatDelta.Thinking(it) }
   }
 
-  /** Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream. */
+  /** Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream, ricomposti ([joined]). */
   fun rawFromStream(state: StreamState): JsonObject? =
     if (state.reasoningDetails.isEmpty()) {
       null
     } else {
-      buildJsonObject { put("reasoning_details", JsonArray(state.reasoningDetails)) }
+      buildJsonObject { put("reasoning_details", JsonArray(joined(state.reasoningDetails))) }
     }
+
+  /**
+   * R39-AB · I blocchi del ragionamento come li ha generati il modello. Nello stream un blocco arriva a pezzi (testo, testo,
+   * firma), ma OpenRouter vuole rivedere la sequenza intera e nello stesso ordine: un pezzo rimandato da solo e' un blocco
+   * diverso, e la firma resta staccata dal testo che firma. Le regole sono quelle del client ufficiale di OpenRouter:
+   * - si uniscono i pezzi vicini dello stesso tipo, `reasoning.text` (campo `text`) e `reasoning.summary` (campo `summary`);
+   * - una firma chiude il blocco di testo: il testo dopo e' un altro blocco;
+   * - `reasoning.encrypted` e i tipi sconosciuti restano com'erano: sono blocchi interi.
+   *
+   * Due pezzi che dicono un `index` o un `id` diverso sono blocchi diversi. L'`index` uguale invece non basta: molti servizi
+   * mettono 0 dappertutto.
+   */
+  private fun joined(details: List<JsonElement>): List<JsonElement> {
+    val blocks = mutableListOf<JsonElement>()
+    var open: JsonObject? = null
+    var content = StringBuilder()
+    fun close() {
+      open?.let { blocks += JsonObject(it + (contentKey(it)!! to JsonPrimitive(content.toString()))) }
+      open = null
+    }
+    for (detail in details) {
+      val key = contentKey(detail)
+      if (detail !is JsonObject || key == null) {
+        close()
+        blocks += detail
+        continue
+      }
+      val before = open
+      if (before == null || !continues(before, detail)) {
+        close()
+        open = detail
+        content = StringBuilder(detail[key].string().orEmpty())
+      } else {
+        content.append(detail[key].string().orEmpty())
+        // Il formato, la firma e l'id possono arrivare dopo il primo pezzo.
+        open = JsonObject(before + detail.filter { (name, value) -> name != key && value != JsonNull && before[name].blank() })
+      }
+    }
+    close()
+    return blocks
+  }
+
+  private fun contentKey(detail: JsonElement): String? = when (detail["type"].string()) {
+    "reasoning.text" -> "text"
+    "reasoning.summary" -> "summary"
+    else -> null
+  }
+
+  private fun continues(before: JsonObject, next: JsonObject): Boolean =
+    before["type"] == next["type"] && before["signature"].blank() &&
+      listOf("index", "id").all { before[it].blank() || next[it].blank() || before[it] == next[it] }
+
+  private fun JsonElement?.blank(): Boolean = this == null || this == JsonNull || (this is JsonPrimitive && content.isEmpty())
 }

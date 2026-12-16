@@ -523,6 +523,9 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
   `hidden`, `include_reasoning: false`, niente `includeThoughts`. Un Gemini che rifiuta `includeThoughts` per nome riprova senza (solo quello: il livello resta) e lo ricorda.
   Un servizio che non manda pensieri da' gli stessi pezzi di prima. Il `toString` di `Thinking` dice solo la lunghezza (SEC-35): **chi consuma lo stream non mette mai un
   pensiero nel testo, nei titoli, nella memoria ne' in un registro**. L'orchestratore li divide in passi ([ai-orchestrator.md](ai-orchestrator.md), «I pensieri del modello»).
+  I blocchi `reasoning_details` che arrivano a pezzi (testo, testo, firma) si **ricompongono** prima di rimandarli (R39-AB, come il client ufficiale di OpenRouter):
+  pezzi vicini dello stesso tipo (`reasoning.text`, `reasoning.summary`) in un blocco solo, con la firma attaccata al suo testo; una firma chiude il blocco;
+  `reasoning.encrypted` e i tipi sconosciuti passano com'erano, e l'ordine non cambia mai.
   Le voci `reasoning_details` di OpenRouter (ora anche col testo) restano nelle parti grezze per il giro dopo, in memoria, come le firme,
   **solo finche' la domanda gira fra uno strumento e l'altro** (R39-AB): finita la domanda l'orchestratore le toglie da `Exchange.messages`. Il `toString` di
   `ChatDelta.Raw` e di `Message.Assistant` non dice ne' i pensieri ne' il testo.

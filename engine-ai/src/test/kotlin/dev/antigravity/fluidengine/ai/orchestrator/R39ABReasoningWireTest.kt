@@ -106,6 +106,56 @@ class R39ABReasoningWireTest {
   private fun returned(body: JsonElement): JsonArray? =
     (body["messages"] as JsonArray).last { it["role"].string() == "assistant" }["reasoning_details"] as? JsonArray
 
+  @Test fun `fra uno strumento e l'altro torna la sequenza ricomposta, con la firma attaccata al suo testo`() {
+    val (bodies, result) = ask(claude)
+    assertEquals("lo strumento ha girato", listOf("leggi_voti"), result.toolsUsed)
+    assertEquals("La media e' 7.", result.answer)
+    assertEquals(2, bodies.size)
+    assertEquals(
+      Json.parseToJsonElement(
+        """[
+          {"type":"reasoning.text","text":"Cerco i voti $sentinel.","signature":"FIRMA-1","id":null,"format":"anthropic-claude-v1","index":0},
+          {"type":"reasoning.text","text":"Poi la media.","signature":"FIRMA-2","format":"anthropic-claude-v1","index":0},
+          {"type":"reasoning.encrypted","data":"opaco","id":"r-1","format":"anthropic-claude-v1","index":1}
+        ]""",
+      ),
+      returned(bodies[1]),
+    )
+  }
+
+  @Test fun `i riassunti di OpenAI si uniscono e il blocco cifrato resta intero al suo posto`() {
+    val (bodies, _) = ask(
+      details(
+        """{"type":"reasoning.summary","summary":"**Pia","format":"openai-responses-v1","index":0}""",
+        """{"type":"reasoning.summary","summary":"no**","id":"rs_1","format":"openai-responses-v1","index":0}""",
+        """{"type":"reasoning.encrypted","data":"uno","id":"rs_1","format":"openai-responses-v1","index":0}""",
+        """{"type":"reasoning.encrypted","data":"due","id":"rs_2","format":"openai-responses-v1","index":0}""",
+        """{"type":"reasoning.summary","summary":"Altro","format":"openai-responses-v1","index":1}""",
+        """{"type":"reasoning.summary","summary":"Terzo","format":"openai-responses-v1","index":2}""",
+      ) + call,
+    )
+    assertEquals(
+      Json.parseToJsonElement(
+        """[
+          {"type":"reasoning.summary","summary":"**Piano**","format":"openai-responses-v1","index":0,"id":"rs_1"},
+          {"type":"reasoning.encrypted","data":"uno","id":"rs_1","format":"openai-responses-v1","index":0},
+          {"type":"reasoning.encrypted","data":"due","id":"rs_2","format":"openai-responses-v1","index":0},
+          {"type":"reasoning.summary","summary":"Altro","format":"openai-responses-v1","index":1},
+          {"type":"reasoning.summary","summary":"Terzo","format":"openai-responses-v1","index":2}
+        ]""",
+      ),
+      returned(bodies[1]),
+    )
+  }
+
+  @Test fun `un tipo sconosciuto passa com'e', e una risposta gia' intera non cambia`() {
+    val whole = """{"type":"reasoning.text","text":"Intero.","signature":"F","format":"anthropic-claude-v1","index":0}"""
+    val odd = """{"type":"reasoning.futuro","x":[1,2]}"""
+    val state = OpenAiCompatCodec.StreamState()
+    OpenAiCompatCodec.parseStreamChunk("""{"choices":[{"delta":{"reasoning_details":[$whole,$odd,7]}}]}""", state)
+    assertEquals(Json.parseToJsonElement("[$whole,$odd,7]"), OpenAiCompatCodec.rawFromStream(state)!!["reasoning_details"])
+  }
+
   @Test fun `finita la domanda i pensieri non sono in cio' che l'app salva`() {
     val (_, result) = ask(claude)
     assertTrue("la persona li ha visti", result.reasoning.any { it.text?.contains(sentinel) == true })

@@ -1079,9 +1079,16 @@ private fun FluidGlassModalPaneLayer(
     modifier = Modifier
       .fillMaxSize()
       .semantics { isTraversalGroup = true }
-      // P-74 · La trappola: finché il pannello trattiene il fuoco, niente esce (le frecce, una richiesta della pagina). Il
-      // Tab non arriva fin qui: lo fermano le due sentinelle ai capi del contenuto (sotto).
-      .focusProperties { onExit = { if (trapping()) cancelFocusChange() } }
+      // P-74 · Tratteniamo la navigazione da tastiera. Il campo deve poter lasciare il fuoco
+      // (Cerca, Fine) e l'app può chiederlo per un altro campo mentre chiude il pannello.
+      .focusProperties {
+        onExit = {
+          val direction = requestedFocusDirection
+          if (direction != FocusDirection.Exit && direction != FocusDirection.Enter && trapping()) {
+            cancelFocusChange()
+          }
+        }
+      }
       .onFocusChanged { focus.holds = it.hasFocus }
       .onPreviewKeyEvent { event ->
         // Il verso dell'ultimo Tab, per la sentinella d'inizio: Maiusc+Tab dal primo elemento torna sull'ultimo.

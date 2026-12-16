@@ -167,7 +167,8 @@ internal class WearRefresh(
       return true
     }
     rotaryRelease?.cancel()
-    val increment = if (-pixels >= stepPx) 1f / BezelSteps else -pixels / threshold
+    val step = 1f / BezelSteps
+    val increment = if (-pixels >= stepPx) step else minOf(step, -pixels / threshold)
     rotaryLevel = (rotaryLevel + increment).coerceAtMost(1f)
     rotaryRelease = scope.launch {
       delay(RotaryReleaseMillis)

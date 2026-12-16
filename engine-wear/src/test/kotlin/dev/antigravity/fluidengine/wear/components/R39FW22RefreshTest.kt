@@ -179,12 +179,12 @@ class R39FW22RefreshTest {
   }
 
   // Il Watch 7 invia AXIS_SCROLL = 1. La conversione in pixel la fa la vista Android di Compose.
-  private fun detent() {
+  private fun detent(amount: Float = 1f) {
     compose.runOnUiThread {
       val now = SystemClock.uptimeMillis()
       val event = MotionEvent.obtain(
         now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(MotionEvent.PointerProperties().apply { id = 0 }),
-        arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, 1f) }),
+        arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, amount) }),
         0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0,
       )
       try {
@@ -219,6 +219,22 @@ class R39FW22RefreshTest {
     for (x in before.width / 4 until 3 * before.width / 4) {
       assertEquals("L’arco deve sparire", before.getPixel(x, 4), after.getPixel(x, 4))
     }
+  }
+
+  @Test fun unEventoAppenaSottoLoScattoNonAggiorna() {
+    watch()
+    detent(0.9f)
+    compose.mainClock.advanceTimeBy(500)
+    assertEquals(0, calls)
+    assertTrue(events.isEmpty())
+  }
+
+  @Test fun dueMezziScattiNonAggiornano() {
+    watch()
+    repeat(2) { detent(0.5f) }
+    compose.mainClock.advanceTimeBy(500)
+    assertEquals(0, calls)
+    assertTrue(events.isEmpty())
   }
 
   @Test fun watch7SoloScorrimentoNonMostraLArcoNeAvviaLAggiornamento() {

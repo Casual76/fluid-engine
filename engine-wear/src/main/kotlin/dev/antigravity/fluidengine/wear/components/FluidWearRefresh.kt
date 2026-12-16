@@ -108,8 +108,11 @@ internal class WearRefresh(
   val modifier = if (refreshing) Modifier else Modifier
     .nestedScroll(this)
     .onPreRotaryScrollEvent {
-      turning = true
-      refreshFromBezel && turn(it.verticalScrollPixels)
+      // Se il dito ha già tirato l’arco, solo il rilascio del dito conclude il gesto.
+      if (distance > 0f) true else {
+        turning = true
+        refreshFromBezel && turn(it.verticalScrollPixels)
+      }
     }
     .pointerInput(this) {
       awaitEachGesture {
@@ -137,7 +140,7 @@ internal class WearRefresh(
   }
 
   override suspend fun onPreFling(available: Velocity): Velocity {
-    if (turning || distance == 0f) return Velocity.Zero
+    if (distance == 0f) return Velocity.Zero
     val armed = distance >= threshold && !state.canScrollBackward
     distance = 0f
     if (armed) request()

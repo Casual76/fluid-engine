@@ -196,6 +196,31 @@ class R39FW22RefreshTest {
     compose.mainClock.advanceTimeBy(32)
   }
 
+  @Test fun ditoEGhieraConAggiornamentoRotativo() = mixedInputs(true)
+  @Test fun ditoEGhieraSenzaAggiornamentoRotativo() = mixedInputs(false)
+
+  private fun mixedInputs(bezel: Boolean) {
+    show(bezel = bezel)
+    val window = compose.activity.window
+    val before = FluidWearCapture.round(window)
+    list.performTouchInput {
+      down(Offset(center.x, height * 0.22f))
+      moveTo(Offset(center.x, height * 0.78f), 120)
+    }
+    detent()
+    assertEquals(0, calls)
+    list.performTouchInput { up() }
+    compose.mainClock.advanceTimeBy(3000)
+    assertEquals("Il tiro completato dal dito deve contare una volta", 1, calls)
+    assertEquals(listOf(FluidHapticEvent.Threshold), events)
+    compose.runOnIdle { refreshing = false }
+    compose.waitForIdle()
+    val after = FluidWearCapture.round(window)
+    for (x in before.width / 4 until 3 * before.width / 4) {
+      assertEquals("L’arco deve sparire", before.getPixel(x, 4), after.getPixel(x, 4))
+    }
+  }
+
   @Test fun watch7SoloScorrimentoNonMostraLArcoNeAvviaLAggiornamento() {
     show(bezel = false)
     compose.mainClock.autoAdvance = false

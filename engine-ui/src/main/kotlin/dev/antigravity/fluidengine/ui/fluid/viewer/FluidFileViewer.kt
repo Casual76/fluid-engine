@@ -471,7 +471,7 @@ private fun FluidFileViewerFrame(
                 .viewerVerticalInput(hasInfo, infoOpen, { zoom.isZoomed }, openInfo)
               val input = if (item.frameZoomed) {
                 gestures.viewerPinchDismiss(pageSpace, zoom, enabled = !infoOpen)
-                  .fluidZoomInput(zoom, ratio, onTap = tapToggle, immediateTap = video != null)
+                  .fluidZoomInput(zoom, ratio, onTap = tapToggle, immediateTap = video != null, describe = video != null)
               } else {
                 gestures.viewerTap(tapToggle)
               }
@@ -491,6 +491,10 @@ private fun FluidFileViewerFrame(
               }
               Box(input.viewerBackdrop(if (item.blackBackground) Color.Black else theme.surface,
                 documentRoute = documentRoute), contentAlignment = Alignment.Center) {
+                if (item is FluidViewerContent.Image) {
+                  FluidZoomA11yNode(zoom, rememberImageViewerPageDescription()(page, pager.pageCount),
+                    LocalFluidLabels.current.viewer.imageViewer, Modifier.matchParentSize())
+                }
                 val pageInfo = pageDetails[page]
                 // F8.61 (E-46): un'immagine con la trasparenza ha dietro la scacchiera chiara, solo dentro i suoi bordi e
                 // nello strato dello zoom (si ingrandisce con lei). Fuori resta il nero delle foto.

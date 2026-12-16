@@ -506,7 +506,7 @@ private fun fluidZoomWords(): FluidZoomWords {
 
 /** Il nome di serie di una pagina di [FluidImageViewer]: «Foto» con un'immagine sola, «Foto 2 di 5» con più. */
 @Composable
-private fun rememberImageViewerPageDescription(): (page: Int, pageCount: Int) -> String? {
+internal fun rememberImageViewerPageDescription(): (page: Int, pageCount: Int) -> String? {
   val words = fluidZoomWords()
   return remember(words) { { page: Int, count: Int -> if (count > 1) words.photoOf(page + 1, count) else words.photo } }
 }

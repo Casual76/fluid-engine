@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -147,6 +149,27 @@ class R39A11E24ImageViewerPagesZoomTest {
     act(photo, "Ingrandisci")
     assertEquals(250, zoomPercent())
     act(reachablePhoto("Foto"), "Riduci")
+    assertEquals(100, zoomPercent())
+  }
+
+  @Test fun `il nome della foto a tutto schermo non nasconde le azioni dello zoom`() {
+    compose.setContent {
+      FluidTheme(settings = remember { EngineSettings() }) {
+        val photo = remember {
+          FluidViewerContent.Image(0.65f) {
+            Box(Modifier.fillMaxSize().semantics { contentDescription = "Lago al tramonto" })
+          }
+        }
+        FluidFileViewer(count = 1, content = { photo })
+      }
+    }
+    compose.waitForIdle()
+    act(reachablePhoto("Foto"), "Ingrandisci")
+    assertEquals(250, zoomPercent())
+    compose.onAllNodesWithContentDescription("Lago al tramonto").fetchSemanticsNodes().single()
+    val node = reachablePhoto("Foto")
+    assertTrue("Lo zoom ha una foglia propria", node.children.isEmpty())
+    act(node, "Riduci")
     assertEquals(100, zoomPercent())
   }
 

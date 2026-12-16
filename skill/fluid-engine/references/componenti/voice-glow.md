@@ -237,6 +237,8 @@ Box(Modifier.fillMaxWidth().height(zona)) {
   accende, e non serve (né funziona bene) uno `SrcAtop` da fuori. Col movimento ridotto una tinta ferma (un terzo
   di `accent`) e nessun fotogramma; col contrasto alto né luce né tinta. TalkBack la dice come stato del pulsante,
   «in elaborazione» («processing»; `processingLabel` per un'altra lingua). Di serie è spenta e non costa niente.
+  Con `animator_duration_scale = 0` resta la tinta ferma anche durante l’elaborazione. Le immagini di riferimento
+  in chiaro e in scuro sono in `sample/src/testDebug/resources/r39-k16/` (prova `R39K16ProcessingGoldenTest`).
 
   ```kotlin
   FluidLiveDictationText(

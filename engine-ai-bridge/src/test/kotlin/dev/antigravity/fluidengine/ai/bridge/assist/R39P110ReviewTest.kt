@@ -22,11 +22,13 @@ class R39P110ReviewTest {
     assertEquals(AiAssistImageEdit.MaskComposited, call.maskMode)
   }
 
-  @Test fun sogliaLuminositaSoloConAlfaTuttaOpacaEColoriDiLuminositaDiversa() {
+  @Test fun sogliaLuminositaAncheConAlfaTuttaOpacaEColoreUniforme() {
     fun bits(vararg px: Int) = AiAssistMask.of(AiAssistRaster(px.size, 1, px), alpha = true).bits.toList()
     assertEquals(listOf(false, true), bits(0xFF7F7F7F.toInt(), 0xFF808080.toInt()))
     assertEquals(listOf(true, false), bits(0xFF000000.toInt(), 0x7FFFFFFF))
-    assertEquals(listOf(true, true), bits(0xFF000000.toInt(), 0xFF000000.toInt()))
+    assertEquals(listOf(false, false), bits(0xFF000000.toInt(), 0xFF000000.toInt()))
+    assertEquals(listOf(false, false), bits(0xFF7F7F7F.toInt(), 0xFF7F7F7F.toInt()))
+    assertEquals(listOf(true, true), bits(0xFF808080.toInt(), 0xFF808080.toInt()))
     assertEquals(listOf(false, false), bits(0, 0x00FFFFFF))
   }
 

@@ -97,11 +97,15 @@ object AiAssistImageEdit {
   /** La ricevuta prima dell'invio non è stata salvata. Il servizio non è stato chiamato. */
   const val ReasonNotSent = "not_sent"
 
+  /** Il servizio ha già risposto, ma la consegna locale non è finita in 60 secondi. Verificare lo stato
+   * dello stesso lavoro. Un nuovo invio potrebbe costare una seconda volta. */
+  const val ReasonDeliveryTimeout = "delivery_timeout"
+
   /** `failed`: la zona non si ritaglia nelle proporzioni che il modello accetta. Chiusa prima della rete. */
   const val ReasonCropAspect = "crop_aspect"
 
   /** I motivi che passano dall'ospite all'app: gli altri (la frase di un servizio) non escono mai. */
-  internal val Reasons: Set<String> = setOf(ReasonMask, ReasonMaskSize, ReasonMaskEmpty, ReasonMisaligned, ReasonPixels, ReasonMemory, ReasonModelChanged, ReasonNotSent, ReasonCropAspect)
+  internal val Reasons: Set<String> = setOf(ReasonMask, ReasonMaskSize, ReasonMaskEmpty, ReasonMisaligned, ReasonPixels, ReasonMemory, ReasonModelChanged, ReasonNotSent, ReasonCropAspect, ReasonDeliveryTimeout)
 
   // Le azioni dei tasti accanto all'errore ([actionFor]).
   /** «Apri PampAI»: scegliere un modello, spegnere «Solo gratuiti», aggiungere una chiave, liberare spazio. */
@@ -123,7 +127,8 @@ object AiAssistImageEdit {
    * Il tasto da mostrare accanto a [error] (Allegato A § 3.8, § 5 e § 7): `image_free_only`, `image_no_model`,
    * `not_ready` e `no_space` aprono PampAI; `needs_update` aggiorna; `not_installed` installa; `consent_required` apre il
    * foglio del sì; `image_no_result`, `busy`, `limit_reached`, `timeout`, `interrupted` e `failed` (non per una maschera
-   * vuota o sbagliata) riprovano. Null: nessun tasto (`image_refused`: si cambia l'istruzione; `not_authorized`;
+   * vuota o sbagliata) riprovano. Per [ReasonDeliveryTimeout] si rilegge lo stato senza proporre un nuovo invio.
+   * Null: nessun tasto (`image_refused`: si cambia l'istruzione; `not_authorized`;
    * `file_sensitive`; `cancelled`).
    */
   fun actionFor(error: AiAssistError): String? = when (error.code) {
@@ -131,7 +136,8 @@ object AiAssistImageEdit {
     AiAssistError.NeedsUpdate -> ActionUpdate
     AiAssistError.NotInstalled -> ActionInstall
     AiAssistError.ConsentRequired -> ActionConsent
-    AiAssistError.ImageNoResult, AiAssistError.Busy, AiAssistError.LimitReached, AiAssistError.Timeout, AiAssistError.Interrupted ->
+    AiAssistError.Timeout -> if (error.reason == ReasonDeliveryTimeout) null else ActionRetry
+    AiAssistError.ImageNoResult, AiAssistError.Busy, AiAssistError.LimitReached, AiAssistError.Interrupted ->
       ActionRetry
     AiAssistError.Failed -> when (error.reason) {
       ReasonModelChanged, ReasonNotSent -> ActionRetry
@@ -277,8 +283,9 @@ class AiAssistImageEditInput(
  * ([untrusted]: PampAI chiede sempre il sì), l'origine ([AiAssistOrigin]: in secondo piano PampAI chiede il sì), la lingua
  * dei messaggi e l'identificativo ([opId], 128 bit a caso: serve per i doppioni, lo stato e l'annullamento).
  *
- * Una maschera PNG con alfa usa l'alfa, salvo quando è 255 ovunque e la luminosità varia. In quel caso,
- * come nei PNG senza alfa, si cambia la zona con luminosità ≥ 128. Con alfa variabile resta la soglia 128 sull'alfa.
+ * Una maschera PNG senza alfa o con alfa 255 ovunque usa sempre la luminosità, anche se uniforme.
+ * Cambiano i pixel con luminosità ≥ 128. Tutta nera è vuota, tutta bianca è piena. Negli altri PNG
+ * con alfa la soglia è 128 sull'alfa. Usare una maschera dedicata, mai un ritaglio della foto stessa.
  *
  * Sempre `history: none`: la foto e l'istruzione non vanno in una chat ne' in «Dalle app» (A4). [toString] non dice ne'
  * l'istruzione ne' i file.

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonPrimitive
 
 // R38 · P-32 · Il cliente della modifica delle foto, per le app (MyCloud Gallery, Fluid Keyboard): `editImage`,
 // `observeImageEdit`, `imageEditStatus`, `cancelImageEdit`, `releaseImageEdit`. Il risultato si legge con
@@ -176,12 +177,16 @@ suspend fun AiAssistClient.cancelImageEdit(opId: String): AiAssistImageEditProgr
 
 /**
  * R38 · P-32 · L'app ha copiato il risultato (o l'utente ha scelto «Scarta»): PampAI toglie il permesso e cancella il file.
- * Si puo' ripetere. Vero se PampAI ha risposto.
+ * Si può ripetere. Vero se PampAI ha risposto. Durante la modifica il rilascio non ha effetto.
+ * Per interrompere il lavoro usare [cancelImageEdit].
  */
 suspend fun AiAssistClient.releaseImageEdit(opId: String): Boolean = try {
   withFeature(AiAssistFeatures.ImageEdit) { _, connection ->
     val reply = connection.call(AiAssistImageEdit.MethodRelease, AiAssistImageEditWire.statusRequest(opId))
-    imageEdits.remove(opId)?.close()
+    // Un rilascio anticipato non deve chiudere gli indirizzi in lettura o perdere gli eventi.
+    val live = imageEdits[opId]
+    val released = ((reply as? AiAssistReply.Ok)?.json?.get("released") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
+    if (live != null && (released > 0 || live.state.value.finished) && imageEdits.remove(opId, live)) live.close()
     reply is AiAssistReply.Ok && AiAssistProtocol.errorOf(reply.json) == null
   }
 } catch (e: AiAssistException) {

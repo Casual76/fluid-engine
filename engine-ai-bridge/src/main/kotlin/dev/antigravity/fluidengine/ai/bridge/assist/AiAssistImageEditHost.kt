@@ -10,12 +10,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -48,7 +50,8 @@ import kotlinx.serialization.json.put
  * 4. il posto: una modifica in corso in tutto, presa **dopo** il sì; in coda al piu' una per app e due in tutto, per 60 s;
  * 5. il lavoro accelerato ([work]): la ricevuta passa a `scheduled`; se Android non lo prende o non lo fa partire entro
  *    10 s, `busy` senza spesa. In [runWork], dopo [AiAssistImageEditor.prepare], la ricevuta passa a `editing` **prima della rete**, poi il
- *    servizio (120 s), la ricomposizione, la consegna nel provider dei risultati (tipo `edit`, un'ora), `done`.
+ *    servizio (120 s), la ricomposizione e la consegna (insieme al massimo 60 s), `done`.
+ *    Dopo la risposta, lo stop di Android non interrompe la consegna. L'annullamento e la revoca restano validi.
  *
  * **La morte dell'app** non ferma una modifica presa (si riprende con `image_edit_status`, che riconsegna con un permesso
  * nuovo). Se PampAI si chiude, all'avvio recupera una foto già indicizzata. Senza foto la ricevuta incompleta
@@ -177,7 +180,8 @@ class AiAssistImageEditHost(
     // Anche se all'avvio l'indice non era ancora disponibile, o il vecchio ospite ha già scritto interrupted.
     if (r.state != AiAssistImageEdit.StateEditing &&
       !(r.spent && r.state == AiAssistImageEdit.StateFailed &&
-        (r.outcome == AiAssistError.Interrupted || (r.outcome == AiAssistError.NoSpace && r.resultId != null)))) return null
+        (r.outcome == AiAssistError.Interrupted || r.reason == AiAssistImageEdit.ReasonDeliveryTimeout ||
+          (r.outcome == AiAssistError.NoSpace && r.resultId != null)))) return null
     val result = registry.forOp(r.packageName, r.opId).singleOrNull {
       it.kind == AiAssistResult.KindEdit && (r.resultId == null || r.resultId == it.id)
     } ?: return null
@@ -824,6 +828,7 @@ class AiAssistImageEditHost(
 
   /**
    * R38 · P-32 · **Il lavoratore** (V3-1): lo chiama il `doWork` del lavoro accelerato di PampAI, con pacchetto e `opId`.
+   * Se il lavoratore precedente non è ancora terminato, il secondo esce con `Failure` senza interferire.
    * Se la ricevuta è già in `editing` (o spesa), recupera la foto indicizzata o chiude `interrupted` senza nuova spesa. Se è
    * finita, o se la modifica non e' di questo processo (PampAI riavviata: l'istruzione e la foto non c'erano piu'), torna
    * [AiAssistImageEditWorkResult.Failure]. Altrimenti scrive `editing` **prima** della rete, chiama il servizio, ricompone e
@@ -831,21 +836,27 @@ class AiAssistImageEditHost(
    */
   suspend fun runWork(packageName: String, opId: String): AiAssistImageEditWorkResult {
     val key = AiAssistImageEdit.receiptKey(packageName, opId)
+    // Anche un Job già cancellato può stare completando la consegna. Non aspettare una sua scrittura.
+    if (synchronized(lock) { jobs[key]?.worker?.isCompleted == false }) return AiAssistImageEditWorkResult.Failure
     val receipt = runCatching { receipts.get(key) }.getOrNull() ?: return AiAssistImageEditWorkResult.Failure
     if (receipt.finished) return AiAssistImageEditWorkResult.Failure
-    if (receipt.state == AiAssistImageEdit.StateEditing || receipt.spent) {
+    val spent = receipt.state == AiAssistImageEdit.StateEditing || receipt.spent
+    var relaunched: Op? = null
+    val op = synchronized(lock) {
+      val o = jobs[key]
+      // Un altro lavoratore può avere preso il posto durante la lettura della ricevuta.
+      if (o != null && (o.finished || o.worker?.isCompleted == false)) return AiAssistImageEditWorkResult.Failure
+      if (spent || o == null || o.abandoned) null
+      else if (o.started.isCompleted) { relaunched = o; null }
+      else o.also { it.started.complete(Unit); it.worker = coroutineContext[Job] }
+    }
+    if (spent) {
       if (recover(receipt) != null) return AiAssistImageEditWorkResult.Failure
       // Un lavoratore rilanciato dopo la morte del processo: chiude, senza richiamare il servizio.
       runCatching { receipts.put(receipt.copy(state = AiAssistImageEdit.StateFailed, outcome = AiAssistError.Interrupted, spent = true)) }
       synchronized(lock) { jobs[key] }?.let { fail(it, AiAssistError(AiAssistError.Interrupted)) }
       note("image_edit: lavoratore rilanciato, chiusa senza servizio")
       return AiAssistImageEditWorkResult.Failure
-    }
-    var relaunched: Op? = null
-    val op = synchronized(lock) {
-      val o = jobs[key]
-      if (o != null && !o.finished && !o.abandoned && o.started.isCompleted) relaunched = o
-      if (o == null || o.finished || o.abandoned || o.started.isCompleted) null else o.also { it.started.complete(Unit); it.worker = coroutineContext[Job] }
     }
     relaunched?.let {
       // Rilanciato nello stesso processo prima della rete (WorkManager l'aveva fermato): si chiude, senza spesa e senza rete.
@@ -943,10 +954,31 @@ class AiAssistImageEditHost(
       deleteInputs(op)
       return fail(op, AiAssistError(AiAssistError.Failed))
     }
-    // La foto in arrivo se ne va appena il servizio risponde.
+    // La rete è finita. Il lavoro di Android può essere fermato, ma la foto può già essere costata.
+    // La copia e il codec sono bloccanti. Il tempo limita l'attesa anche se l'I/O non risponde
+    // alla cancellazione. Un annullo esplicito sveglia l'attesa tramite ended e chiude l'operazione.
+    val finished = withContext(NonCancellable) {
+      withTimeoutOrNull(DeliveryMillis) {
+        val delivery = scope.async(io) { deliver(op, plan, caps, out) }
+        try {
+          select<Unit> {
+            delivery.onAwait { }
+            op.ended.onAwait { }
+          }
+        } finally {
+          delivery.cancel()
+        }
+      }
+    }
+    if (finished == null) fail(op, AiAssistError(AiAssistError.Timeout, reason = AiAssistImageEdit.ReasonDeliveryTimeout))
+  }
+
+  /** Eseguita sull'I/O dell'ospite. Un ritorno tardivo non può riaprire un lavoro chiuso. */
+  private fun deliver(op: Op, plan: Plan, caps: AiAssistImageEditCapabilities, out: AiAssistImageEditOutput) {
+    if (synchronized(lock) { op.finished }) return
     deleteInputs(op)
     val built = try {
-      withContext(io) { build(op, plan, out) }
+      build(op, plan, out)
     } catch (e: CancellationException) {
       throw e
     } catch (e: AiAssistException) {
@@ -955,37 +987,31 @@ class AiAssistImageEditHost(
       return fail(op, AiAssistError(AiAssistError.ImageNoResult))
     }
     // Si salvano le caratteristiche prima di pubblicare, ancora in editing. Nessun contenuto nella ricevuta.
-    val metadata = op.receipt!!.copy(service = out.service ?: caps.service, model = out.model ?: caps.model,
+    val editing = synchronized(lock) {
+      if (op.finished) return
+      op.receipt!!
+    }
+    val metadata = editing.copy(service = out.service ?: caps.service, model = out.model ?: caps.model,
       cost = out.cost.takeIf { it == AiAssistImageEdit.CostFree || it == AiAssistImageEdit.CostPaid } ?: caps.cost,
       mask = plan.maskMode, recompressed = built.recompressed, mime = built.mime, width = built.width, height = built.height)
     val file = registry.newFile(AiAssistResult.KindEdit)
-    var published: AiAssistResult? = null
     val result = try {
-      withContext(io) {
-        file.writeBytes(built.bytes)
-        val active = try {
-          advanceReceipt(op, metadata)
-        } catch (_: Exception) {
-          note("image_edit: misura recuperabile dalla foto")
-          !synchronized(lock) { op.finished }
-        }
-        if (!active) throw CancellationException()
-        coroutineContext.ensureActive()
-        host.publishResult(
-          op.caller.packageName, AiAssistError.NeedsImageEdit, AiAssistResult.KindEdit, built.mime, file,
-          ttlMillis = limits.deliverMillis, opId = op.request.opId, reservation = op.reservation,
-        ).also { published = it }
+      file.writeBytes(built.bytes)
+      try {
+        if (!advanceReceipt(op, metadata)) return registry.discard(file, op.reservation)
+      } catch (_: Exception) {
+        note("image_edit: misura recuperabile dalla foto")
       }
-    } catch (e: CancellationException) {
-      runCatching { file.delete() }
-      // WorkManager può fermare il lavoratore mentre withContext restituisce la foto già pubblicata.
-      // Da qui alla consegna non ci sono altre sospensioni. L'annullo esplicito ha precedenza.
-      published ?: throw e
+      if (synchronized(lock) { op.finished }) return registry.discard(file, op.reservation)
+      host.publishResult(
+        op.caller.packageName, AiAssistError.NeedsImageEdit, AiAssistResult.KindEdit, built.mime, file,
+        ttlMillis = limits.deliverMillis, opId = op.request.opId, reservation = op.reservation,
+      )
     } catch (e: AiAssistException) {
-      runCatching { file.delete() }
+      registry.discard(file, op.reservation)
       return fail(op, e.error)
     } catch (e: Exception) {
-      runCatching { file.delete() }
+      registry.discard(file, op.reservation)
       return fail(op, AiAssistError(AiAssistError.NoSpace))
     }
     val paired = metadata.copy(resultId = result.id, expiresAtMillis = result.expiresAtMillis)
@@ -994,7 +1020,8 @@ class AiAssistImageEditHost(
       op.finished
     }
     if (stopped) {
-      registry.release(paired.packageName, listOf(result.id))
+      // Alla scadenza la foto già entrata nell'indice resta recuperabile per opId.
+      if (discardRequested(op)) registry.release(paired.packageName, listOf(result.id))
       return
     }
     fun saved() = registry.savedEditFile(paired.packageName, paired.opId, result.id) != null
@@ -1030,7 +1057,7 @@ class AiAssistImageEditHost(
     val finalReceipt = paired.copy(state = AiAssistImageEdit.StateDone)
     saveDone(finalReceipt, op)
     val listener: AiAssistListener?
-    val cancelled = synchronized(lock) {
+    val closed = synchronized(lock) {
       listener = op.listener
       if (op.finished) true else {
         op.receipt = finalReceipt
@@ -1043,10 +1070,11 @@ class AiAssistImageEditHost(
         false
       }
     }
-    if (cancelled) {
-      // Annullo o revoca durante la consegna. La ricevuta è già stata ripristinata da advanceReceipt.
-      runCatching { registry.release(op.caller.packageName, listOf(result.id)) }
-      if (editItem != null) runCatching { imagesHost?.removeEditResult(op.caller.packageName, op.request.opId) }
+    if (closed) {
+      if (discardRequested(op)) {
+        runCatching { registry.release(op.caller.packageName, listOf(result.id)) }
+        if (editItem != null) runCatching { imagesHost?.removeEditResult(op.caller.packageName, op.request.opId) }
+      }
       return
     }
     phaseTo(op, listener, AiAssistImageEdit.PhaseDelivering)
@@ -1215,12 +1243,20 @@ class AiAssistImageEditHost(
   private fun stop(op: Op, error: AiAssistError) {
     fail(op, error)
     val pending = synchronized(lock) { op.receipt?.takeIf { it.state == AiAssistImageEdit.StateFailed }?.resultId }
-    if (pending != null) registry.release(op.caller.packageName, listOf(pending))
+    if (pending != null && discardRequested(op)) registry.release(op.caller.packageName, listOf(pending))
     op.task?.cancel()
     op.worker?.cancel()
     op.started.complete(Unit)
     op.ended.complete(Unit)
     freeSlot(op)
+  }
+
+  /** Una scadenza o un'interruzione del sistema non significano «Scarta». */
+  private fun discardRequested(op: Op): Boolean = synchronized(lock) {
+    op.receipt?.released == true || when (op.error?.code) {
+      AiAssistError.Cancelled, AiAssistError.NotAuthorized, AiAssistError.ConsentRequired, AiAssistError.ResultGone -> true
+      else -> false
+    }
   }
 
   // ── status, cancel, release ───────────────────────────────────────────────────────────────────────────────
@@ -1268,7 +1304,8 @@ class AiAssistImageEditHost(
       pruneLocked()
       val op = jobs[key]
       if (op != null) {
-        val recoverable = op.spent && (op.error?.code == AiAssistError.NoSpace || op.error?.code == AiAssistError.Interrupted)
+        val recoverable = op.spent && (op.error?.code == AiAssistError.NoSpace || op.error?.code == AiAssistError.Interrupted ||
+          op.error?.reason == AiAssistImageEdit.ReasonDeliveryTimeout)
         if (!op.finished || (op.result == null && !recoverable)) return opStatus(op)
       }
       op?.receipt
@@ -1331,10 +1368,8 @@ class AiAssistImageEditHost(
       val receipt = synchronized(lock) { op.receipt }
       if (receipt != null && receipt.outcome != AiAssistError.Cancelled) {
         val paired = recover(receipt, forRelease = true) ?: receipt
-        paired.resultId?.let {
-          registry.release(pkg, listOf(it))
-          markReleased(op, paired)
-        }
+        paired.resultId?.let { registry.release(pkg, listOf(it)) }
+        if (paired.resultId != null || paired.reason == AiAssistImageEdit.ReasonDeliveryTimeout) markReleased(op, paired)
       }
       return opStatus(op)
     }
@@ -1363,7 +1398,11 @@ class AiAssistImageEditHost(
     gate(pkg, json)?.let { return AiAssistProtocol.errorResponse(it) }
     val opId = opIdOf(json) ?: return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed))
     val key = AiAssistImageEdit.receiptKey(pkg, opId)
-    val op = synchronized(lock) { jobs[key] }
+    val op = synchronized(lock) {
+      val current = jobs[key]
+      if (current != null && !current.finished) return AiAssistResultProtocol.releaseResponse(0)
+      current
+    }
     val r = runCatching { receipts.get(key) }.getOrNull()?.let { recover(it, forRelease = true) ?: it }
     val id = op?.result?.id ?: r?.resultId
     val n = id?.let { runCatching { registry.release(pkg, listOf(it)) }.getOrDefault(0) } ?: 0
@@ -1419,6 +1458,9 @@ class AiAssistImageEditHost(
   private fun note(message: String) { log?.let { runCatching { it(message) } } }
 
   companion object {
+    /** Tempo massimo della consegna locale dopo la risposta, indipendente dalla vita del risultato. */
+    private const val DeliveryMillis = 60_000L
+
     /** Quanto resta lo stato in memoria dopo la fine, senza istruzione o frase del modello. */
     internal const val KeepMillis = 60_000L
 

@@ -378,12 +378,11 @@ internal class AiAssistMask(val width: Int, val height: Int, val bits: BooleanAr
   fun raster(): AiAssistRaster = AiAssistRaster(width, height, IntArray(bits.size) { if (bits[it]) -1 else 0xFF000000.toInt() })
 
   companion object {
-    /** Soglia inclusiva 128. Si usa l'alfa del PNG se presente, salvo le maschere tutte opache
-     * (alfa 255 ovunque) a luminosità variabile. In quel caso, come senza alfa, conta la luminosità. */
+    /** Soglia inclusiva 128. Se l'alfa è 255 ovunque conta sempre la luminosità, come senza alfa.
+     * Anche con un solo colore, il nero è vuoto e il bianco è pieno. Altrimenti conta l'alfa. */
     fun of(r: AiAssistRaster, alpha: Boolean): AiAssistMask {
       val pixels = r.pixels
-      val first = brightness(pixels[0])
-      val useAlpha = alpha && (pixels.any { (it ushr 24) != 255 } || pixels.all { brightness(it) == first })
+      val useAlpha = alpha && pixels.any { (it ushr 24) != 255 }
       return AiAssistMask(r.width, r.height, BooleanArray(pixels.size) {
         (if (useAlpha) pixels[it] ushr 24 else brightness(pixels[it])) >= 128
       })

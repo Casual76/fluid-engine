@@ -120,7 +120,7 @@ internal class FluidAssistantFieldGlowPainter {
   private val shader: RuntimeShader? = if (Build.VERSION.SDK_INT >= 33) {
     try { RuntimeShader(GlowShaderSource) } catch (_: Throwable) { null }
   } else null
-  private val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }
+  private val brush: ShaderBrush? = if (Build.VERSION.SDK_INT >= 33) shader?.let { ShaderBrush(it) } else null
   private val path = Path()
   private var pathFor: RoundRect? = null
   private val stops = Array(13) { Color.Transparent }
@@ -147,7 +147,7 @@ internal class FluidAssistantFieldGlowPainter {
     val colourPhase = wrap01(time * FluidAssistantFieldGlowProfile.ColourLapsPerSec)
     val wavePhase = wrap01(time * FluidAssistantFieldGlowProfile.WaveLapsPerSec)
     val s = shader
-    if (s != null && brush != null) {
+    if (Build.VERSION.SDK_INT >= 33 && s != null && brush != null) {
       val radius = glass.topLeftCornerRadius.x
       s.setFloatUniform("box", glass.left, glass.top, glass.right, glass.bottom)
       s.setFloatUniform("radius", radius)

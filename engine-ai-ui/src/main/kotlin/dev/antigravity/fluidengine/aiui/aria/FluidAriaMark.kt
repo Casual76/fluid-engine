@@ -304,7 +304,7 @@ fun FluidAriaMark(
     // Il riscaldamento del vetro: serve alla Perla che arriva dopo (questa, se è già nel primo fotogramma, compila lì).
     val view = LocalView.current
     val lens = lensSource != null
-    remember(view, lens) { FluidGlassPearl.requestWarmUp(view, lens) }
+    LaunchedEffect(view, lens) { FluidGlassPearl.requestWarmUp(view, lens) }
   }
   val description = strings.describeTurn(state, queued)
   Box(
@@ -398,7 +398,7 @@ private class AriaPearlRequests(private var cue: Int, private var poke: Any?) {
 fun FluidAriaWarmUp(lens: Boolean = false) {
   if (!FluidGlassPearl.bodyUsable()) return
   val view = LocalView.current
-  remember(view, lens) { FluidGlassPearl.requestWarmUp(view, lens) }
+  LaunchedEffect(view, lens) { FluidGlassPearl.requestWarmUp(view, lens) }
 }
 
 /** L'attesa appartiene al turno, senza estendere l'enum pubblico della Perla. */

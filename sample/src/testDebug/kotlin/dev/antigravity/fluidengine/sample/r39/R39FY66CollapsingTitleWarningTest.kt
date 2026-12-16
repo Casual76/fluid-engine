@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -20,11 +21,13 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidCollapsingTitle
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidTitleCollapse
 import dev.antigravity.fluidengine.ui.fluid.fluidTitleCollapseOrigin
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidTitleCollapse
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,6 +66,8 @@ class R39FY66CollapsingTitleWarningTest {
 
   /** La pagina che si rifà: la chiave dell'elemento del titolo cambia, il titolo resta lo stesso. */
   private var generation by mutableIntStateOf(0)
+  private var extraHeight by mutableIntStateOf(0)
+  private lateinit var current: FluidTitleCollapse
 
   /**
    * La pagina dell'app: la sua lista, il titolo come primo elemento, la cima del `contentPadding` a [listTop] sotto la barra
@@ -72,8 +77,9 @@ class R39FY66CollapsingTitleWarningTest {
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
         val list = rememberLazyListState()
-        val barHeight = FluidScreenDefaults.topBarHeight()
+        val barHeight = FluidScreenDefaults.topBarHeight() + extraHeight.dp
         val collapse = rememberFluidTitleCollapse(title = title, listState = list, topBarHeight = barHeight)
+        SideEffect { current = collapse }
         Box(Modifier.fillMaxSize().fluidTitleCollapseOrigin(collapse)) {
           LazyColumn(
             state = list,
@@ -99,6 +105,18 @@ class R39FY66CollapsingTitleWarningTest {
   }
 
   private fun warnings(): List<String> = ShadowLog.getLogsForTag("FluidCollapsingTitle").map { it.msg }
+
+  @Test fun laCimaSegueLaBarraSenzaPerdereLeMisureDelTitolo() {
+    debuggable(true)
+    show("Fascia variabile", listTop = 0.dp)
+    val original = current
+    for (height in listOf(48, 12, 0)) {
+      extraHeight = height
+      settle()
+      assertSame(original, current)
+      assertEquals("La cima della lista e quella del titolo devono coincidere a +$height dp", emptyList<String>(), warnings())
+    }
+  }
 
   @Test fun `in debug col cablaggio sbagliato avvisa una volta sola`() {
     debuggable(true)

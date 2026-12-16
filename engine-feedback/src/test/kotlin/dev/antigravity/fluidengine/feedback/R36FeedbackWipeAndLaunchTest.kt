@@ -28,7 +28,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import dev.antigravity.fluidengine.diagnostics.FluidDiagnostics
 import dev.antigravity.fluidengine.diagnostics.FluidReportSections
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
@@ -222,7 +221,7 @@ class R36FeedbackWipeAndLaunchTest {
 
     val sectionEntered = CompletableDeferred<Unit>()
     lateinit var writerJob: Job
-    FluidDiagnostics.addSection("lenta", title = "Lenta") {
+    FluidReportSections.add("lenta", title = "Lenta") {
       sectionEntered.complete(Unit)
       writerJob.cancel()
       "contenuto sensibile"
@@ -343,7 +342,7 @@ class R36FeedbackWipeAndLaunchTest {
     compose.mainClock.autoAdvance = false
     val sectionEntered = CompletableDeferred<Unit>()
     val releaseSection = CompletableDeferred<Unit>()
-    FluidDiagnostics.addSection("lenta", title = "Lenta") {
+    FluidReportSections.add("lenta", title = "Lenta") {
       sectionEntered.complete(Unit)
       releaseSection.await()
       "ok"

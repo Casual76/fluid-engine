@@ -2,7 +2,6 @@ package dev.antigravity.fluidengine.feedback
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import dev.antigravity.fluidengine.diagnostics.FluidLog
 import java.io.File
 import java.util.Locale
 import java.util.zip.ZipInputStream
@@ -31,7 +30,6 @@ class FluidFeedbackR3Test {
 
   @After
   fun tearDown() {
-    FluidLog.clear()
     FluidFeedbackFile.workDir(context).deleteRecursively()
   }
 
@@ -48,25 +46,6 @@ class FluidFeedbackR3Test {
 
   /** [text] scritto per intero, non dentro un'altra parola, un numero o un indirizzo. */
   private fun isolated(text: String) = Regex("(?i)(?<![0-9a-z:.])" + Regex.escape(text) + "(?![0-9a-z]|\\.[0-9a-z])")
-
-  // --- n. 5 · gli IPv6 compressi -------------------------------------------------------------------------------
-
-  @Test
-  fun compressedIpv6IsNotInTheZip() = runBlocking<Unit> {
-    FluidLog.clear()
-    FluidLog.warn("rete", "Timeout verso 2001:db8::1 dopo 15 s")
-    FluidLog.event("rete", "GET http://[2001:db8::42]:8080/v1/students/1234567?x=1")
-    val collected = FluidFeedbackInfo.collect(context, config, diagnostics = null, locale = Locale.ITALY)
-    val draft = FluidFeedbackDraft(description = "Il router fe80::1%wlan0 non risponde, né ::ffff:192.0.2.10")
-    val file = FluidFeedbackFile.writeToFile(context, draft, collected, locale = Locale.ITALY)
-    val all = unzip(file).joinToString("\n") { String(it.second, Charsets.UTF_8) }
-    for (address in listOf("2001:db8::1", "2001:db8::42", "fe80::1", "::ffff:192.0.2.10", "192.0.2.10")) {
-      assertFalse("$address è nello ZIP", isolated(address).containsMatchIn(all))
-    }
-    assertFalse("il percorso è nello ZIP", Regex("(?<!\\d)1234567(?!\\d)").containsMatchIn(all))
-    assertTrue(all.contains("«[ip]»"))
-    file.delete()
-  }
 
   // --- n. 12 · lo screenshot di lavoro ------------------------------------------------------------------------
 

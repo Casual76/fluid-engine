@@ -44,6 +44,8 @@ android {
       java.srcDir hasDiagnostics ? 'src/diagnostics/kotlin' : 'src/noDiagnostics/kotlin'
       java.srcDir hasInk ? 'src/ink/kotlin' : 'src/noInk/kotlin'
     }
+    // Solo le prove che chiamano il registro o FluidDiagnostics richiedono il modulo facoltativo.
+    if (hasDiagnostics) test.java.srcDir 'src/testDiagnostics/kotlin'
   }
 
   defaultConfig {

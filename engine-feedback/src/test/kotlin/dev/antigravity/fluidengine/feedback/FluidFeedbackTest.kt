@@ -2,10 +2,6 @@ package dev.antigravity.fluidengine.feedback
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import dev.antigravity.fluidengine.diagnostics.FluidLog
-import dev.antigravity.fluidengine.foundation.lab.FluidExperiment
-import dev.antigravity.fluidengine.foundation.lab.FluidLab
-import dev.antigravity.fluidengine.foundation.lab.FluidLabStore
 import java.io.File
 import java.net.URI
 import java.net.URLDecoder
@@ -17,7 +13,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,10 +31,6 @@ import org.robolectric.annotation.Config
 class FluidFeedbackTest {
   private val context: Context = ApplicationProvider.getApplicationContext()
   private val github = FluidFeedbackGitHub("Casual76", "fluid-engine", template = "segnalazione.md")
-  private val config = FluidFeedbackConfig("Pampa Notes", github)
-
-  @After
-  fun tearDown() = FluidLog.clear()
 
   private fun info(log: List<String> = listOf("14:03:01 I sync: Sincronizzate 3 note"), crashes: List<String> = emptyList()) = FluidFeedbackInfo(
     appName = "Pampa Notes", appId = "dev.pampa.notes", appVersion = "2.0.0", versionCode = 12, buildType = "release",
@@ -51,24 +42,6 @@ class FluidFeedbackTest {
   private fun query(url: String): Map<String, String> = URI(url).rawQuery.split("&").associate { part ->
     val (k, v) = part.split("=", limit = 2)
     k to URLDecoder.decode(v, "UTF-8")
-  }
-
-  @Test
-  fun collectTakesTheAppThePhoneTheLabAndTheScrubbedLog() {
-    FluidLog.clear()
-    FluidLog.event("sync", "Sincronizzate 3 note")
-    FluidLog.warn("posta", "Invio a marta.rossi@example.com non riuscito")
-    val editor = FluidExperiment("nuovo-editor", "Nuovo editor", "L'editor nuovo.")
-    val lab = FluidLab(listOf(editor), FluidLabStore.inMemory()).apply { setEnabled(editor, true) }
-    val collected = FluidFeedbackInfo.collect(context, config, lab = lab, diagnostics = null, locale = Locale.ITALY)
-    assertEquals("Pampa Notes", collected.appName)
-    assertEquals(context.packageName, collected.appId)
-    assertEquals(listOf("Nuovo editor"), collected.experiments)
-    assertEquals(2, collected.log.size)
-    assertTrue(collected.log.last(), collected.log.last().contains("«[email]»"))
-    assertFalse(collected.log.joinToString().contains("marta"))
-    assertTrue(collected.android.contains("API"))
-    assertEquals("it-IT", collected.language)
   }
 
   @Test
@@ -190,26 +163,6 @@ class FluidFeedbackTest {
     assertFalse(json.containsKey("log"))
     assertEquals(JsonNull, json["screenshot"])
     shot.delete()
-  }
-
-  @Test
-  fun personalDataIsRemovedInsideTheZipToo() = runBlocking<Unit> {
-    FluidLog.clear()
-    FluidLog.warn("posta", "Invio a marta.rossi@example.com non riuscito")
-    FluidLog.event("rete", "GET https://api.classeviva.it/rest/v1/students/1234567/grades token=abc123segretissimo")
-    val collected = FluidFeedbackInfo.collect(context, config, diagnostics = null, locale = Locale.ITALY)
-    val draft = FluidFeedbackDraft(
-      description = "Scrivetemi a luca@example.com o al +39 333 123 4567",
-      credit = "luca@example.com",
-    )
-    val file = FluidFeedbackFile.writeToFile(context, draft, collected, locale = Locale.ITALY)
-    val all = unzip(file).joinToString("\n") { String(it.second, Charsets.UTF_8) }
-    for (secret in listOf("marta", "luca@example.com", "333 123 4567", "1234567", "abc123segretissimo")) {
-      assertFalse("$secret è uscito", all.contains(secret))
-    }
-    assertTrue(all.contains("«[email]»"))
-    assertTrue(all.contains("«[telefono]»"))
-    assertTrue(all.contains("https://api.classeviva.it/«…»"))
   }
 
   @Test

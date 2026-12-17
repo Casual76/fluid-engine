@@ -105,6 +105,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurface
 import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurfaceInked
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -1602,13 +1603,18 @@ private fun FluidAlertLayerContent(
   // R39 · P-74 · La stessa trappola dei fogli: Tab e frecce girano nell'avviso, Esc è Indietro, e alla chiusura il fuoco
   // torna a chi l'aveva.
   val inputModes = LocalInputModeManager.current
-  val focus = remember(host, entry) { FluidModalFocusTrap(host, entry) }
+  // Un campo che l'app ha attivato da sé resta attivo: la card chiede il fuoco solo se dentro non l'ha nessuno.
+  val takeFocus: () -> Unit = remember(entry, focusRequester, pane) {
+    { if (entry.visible && !pane.holdsFocus) runCatching { focusRequester.requestFocus() } }
+  }
+  val focus = remember(host, entry) { FluidModalFocusTrap(host, entry).also { it.refocus = takeFocus } }
   LaunchedEffect(entry.visible) {
     if (entry.visible) {
       if (entry.blocksPage) focus.returnTo = host.saveFocus(except = focus.keeper)
       withFrameNanos { }
-      // Un campo che l'app ha attivato da sé resta attivo: la card chiede il fuoco solo se dentro non l'ha nessuno.
-      if (entry.visible && host.topEntry() === entry && !pane.holdsFocus) runCatching { focusRequester.requestFocus() }
+      // Sotto un altro avviso aspetta il proprio turno, invece di rinunciare.
+      snapshotFlow { host.topEntry() === entry }.first { it }
+      takeFocus()
     } else {
       focus.giveBack(keyboard = inputModes.inputMode == InputMode.Keyboard)
     }

@@ -7,7 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -15,12 +18,14 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
+import dev.antigravity.fluidengine.ui.fluid.FluidPromptAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassModalObscured
@@ -75,6 +80,43 @@ class R39AlertFocusHandoffTest(private val descendants: Boolean) {
 
   @Test fun ilCampoAttivatoDallAppRestaAttivoNellHost() = appAsksForTheField(true)
   @Test fun ilCampoAttivatoDallAppRestaAttivoNellaFinestra() = appAsksForTheField(false)
+
+  /** Il «Scrivi un nome» nasce già sotto un altro avviso. */
+  @Test fun natoSottoUnAvvisoSiApreProntoAScrivereQuandoToccaALui() {
+    var top by mutableStateOf(true)
+    show {
+      FluidPromptAlert("Nome", {}, {}, initialValue = "Lago")
+      if (top) FluidAlert({}, "Attenzione", actions = listOf(FluidAlertAction("OK", {})))
+    }
+    compose.runOnIdle { top = false }
+    compose.waitForIdle()
+    field().assertIsFocused()
+  }
+
+  /** L'altro avviso arriva mentre si scrive, per esempio «Nome già usato». */
+  private fun interrupted(keyboard: Boolean, cardTakesFocus: Boolean) {
+    var top by mutableStateOf(false)
+    show(keyboard) {
+      FluidPromptAlert("Nome", {}, {}, initialValue = "Lago")
+      if (top) {
+        FluidAlert({}, "Nome già usato", actions = listOf(FluidAlertAction("OK", {}))) {
+          if (cardTakesFocus) FluidTextField("Altro", {})
+        }
+      }
+    }
+    field().assertIsFocused()
+    compose.runOnIdle { top = true }
+    compose.waitForIdle()
+    if (cardTakesFocus) compose.onAllNodes(hasSetTextAction())[0].assertIsNotFocused()
+    compose.runOnIdle { top = false }
+    compose.waitForIdle()
+    field().assertIsFocused()
+  }
+
+  @Test fun interrottoDaUnAvvisoConUnCampoTornaProntoAScrivere() = interrupted(keyboard = false, cardTakesFocus = true)
+  @Test fun interrottoDaUnAvvisoDiSoliComandiTornaProntoAScrivere() = interrupted(keyboard = false, cardTakesFocus = false)
+  @Test fun interrottoConLaTastieraFisicaTornaProntoAScrivere() = interrupted(keyboard = true, cardTakesFocus = true)
+  @Test fun interrottoConLaTastieraFisicaDaSoliComandiTornaProntoAScrivere() = interrupted(keyboard = true, cardTakesFocus = false)
 
   companion object {
     @JvmStatic

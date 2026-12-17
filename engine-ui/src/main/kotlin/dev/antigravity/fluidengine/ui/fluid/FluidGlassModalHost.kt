@@ -1222,6 +1222,9 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
    */
   var arrows = false
 
+  /** Come il pannello riprende il fuoco quando si chiude quello che lo copriva. Null: con l'ancora, senza accendere campi. */
+  var refocus: (() -> Unit)? = null
+
   /** Esc è sceso fin qui senza che il contenuto lo usasse: solo allora il rilascio vale Indietro. */
   var escapeDown = false
 
@@ -1268,8 +1271,9 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
 
   /**
    * Alla chiusura, se il fuoco era ancora nel pannello: con la tastiera torna dov'era prima dell'apertura; altrimenti (o se
-   * quel posto non c'è più) va all'ancora del modale rimasto aperto sotto, senza accendere nessun campo. Con un modale
-   * ancora aperto sotto il fuoco torna solo lì, mai nella pagina che quello copre. Senza, non lo prende nessuno.
+   * quel posto non c'è più) va al modale rimasto aperto sotto, come dice il suo [refocus]: un avviso torna com'era
+   * all'apertura, un foglio lo riceve sull'ancora, senza accendere nessun campo. Con un modale ancora aperto sotto il fuoco
+   * torna solo lì, mai nella pagina che quello copre. Senza, non lo prende nessuno.
    */
   fun giveBack(keyboard: Boolean) {
     val keepers = returnTo
@@ -1278,7 +1282,7 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
     val below = host.blockingEntry()
     val places = if (below == null) keepers else keepers.filter { it === below.focusTrap?.keeper }
     if (keyboard && places.any { it.restore() }) return
-    below?.focusTrap?.rest()
+    below?.focusTrap?.let { trap -> trap.refocus?.invoke() ?: trap.rest() }
   }
 
   /** Dall'ancora al primo elemento del contenuto; se non ce n'è nessuno, il fuoco resta sull'ancora. */

@@ -9,6 +9,7 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferOverview
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferState
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.activity.toLiveUpdate
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarTitleMode
 import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransferActivity
 import org.junit.Assert.assertEquals
@@ -50,7 +51,10 @@ class R39TransferPillStillTest : R39TransferScene() {
       for (total in listOf(100L, -1L)) for (order in listOf(present, present.reversed())) {
         items = order.mapIndexed { index, state -> item("$index", state, total) }
         advance(32)
-        if (spins() && FluidTransferState.Running !in present) wrong += "$present peso $total"
+        if (FluidTransferState.Running in present) continue
+        if (spins()) wrong += "$present peso $total"
+        val outside = activities.current!!.toLiveUpdate()
+        if (outside.indeterminate && !outside.paused) wrong += "notifica: $present peso $total"
       }
     }
     assertEquals("gira senza un lavoro in corso", emptyList<String>(), wrong)

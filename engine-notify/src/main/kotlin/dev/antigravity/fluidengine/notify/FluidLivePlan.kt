@@ -131,7 +131,7 @@ internal fun fluidLivePlan(
     update.stages.isNotEmpty() -> {
       val max = update.stages.sumOf { it.length }
       // Senza avanzamento e senza tempo la barra gira, anche con le tappe (il KDoc di `FluidLiveUpdate.progress`; R2).
-      val spinning = update.progress == null && time == null && !update.paused
+      val spinning = update.progress == null && time == null && !update.paused && !update.attention
       FluidLiveBar(
         max = max,
         progress = ((update.progress ?: 0f).coerceIn(0f, 1f) * max).roundToInt(),

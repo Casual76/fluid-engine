@@ -77,6 +77,7 @@ fun FluidTransferOverview.toLiveUpdate(
     paused = running == null && item?.state?.attention != true,
     actions = actions,
     open = open,
+    attention = running == null && item?.state?.attention == true,
   )
 }
 

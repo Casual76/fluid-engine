@@ -51,6 +51,7 @@ fun FluidActivity.toLiveUpdate(open: String? = null): FluidLiveUpdate = FluidLiv
   paused = paused,
   actions = actions.map { FluidLiveAction(it.label, it.onClick, it.destructive) },
   open = open,
+  attention = attention,
 )
 
 private fun FluidActivityTime.toLiveTime(): FluidLiveTime = when {

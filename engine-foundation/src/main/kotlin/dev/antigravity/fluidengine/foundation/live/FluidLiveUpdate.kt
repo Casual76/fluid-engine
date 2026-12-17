@@ -203,6 +203,8 @@ class FluidLiveOrigin private constructor(internal val code: Int) {
  * @param open l'indirizzo da aprire al tocco (un indirizzo di pagina di F8.12); di serie l'app.
  * @param promote vero o falso per forzare la scelta; null la lascia al genere e all'origine.
  * @param origin chi l'ha avviata.
+ * @param attention R39 · E-170 · il lavoro è fermo e aspetta la persona, il Wi-Fi o il suo turno, ma non è in pausa: senza
+ *   misura la barra non gira (non c'è niente che lavora), e [text] dice cosa aspetta.
  */
 data class FluidLiveUpdate(
   val id: String,
@@ -219,7 +221,47 @@ data class FluidLiveUpdate(
   val open: String? = null,
   val promote: Boolean? = null,
   val origin: FluidLiveOrigin = FluidLiveOrigin.User,
+  val attention: Boolean = false,
 ) {
+  // R39 · E-170: `attention` è l'ultimo campo, quindi i `componentN` di prima restano dove erano. Le firme JVM di prima (il
+  // costruttore e `copy`, coi loro valori di serie) restano per i binari già compilati, nascoste al sorgente.
+  @Deprecated("La firma di prima della R39, per i binari già compilati: usa il costruttore con attention", level = DeprecationLevel.HIDDEN)
+  constructor(
+    id: String,
+    kind: FluidLiveKind,
+    title: String,
+    text: String? = null,
+    progress: Float? = null,
+    stages: List<FluidLiveStage> = emptyList(),
+    points: List<FluidLivePoint> = emptyList(),
+    time: FluidLiveTime? = null,
+    chip: String? = null,
+    paused: Boolean = false,
+    actions: List<FluidLiveAction> = emptyList(),
+    open: String? = null,
+    promote: Boolean? = null,
+    origin: FluidLiveOrigin = FluidLiveOrigin.User,
+  ) : this(id, kind, title, text, progress, stages, points, time, chip, paused, actions, open, promote, origin, false)
+
+  @Deprecated("La firma di prima della R39, per i binari già compilati: usa copy con attention", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id,
+    kind: FluidLiveKind = this.kind,
+    title: String = this.title,
+    text: String? = this.text,
+    progress: Float? = this.progress,
+    stages: List<FluidLiveStage> = this.stages,
+    points: List<FluidLivePoint> = this.points,
+    time: FluidLiveTime? = this.time,
+    chip: String? = this.chip,
+    paused: Boolean = this.paused,
+    actions: List<FluidLiveAction> = this.actions,
+    open: String? = this.open,
+    promote: Boolean? = this.promote,
+    origin: FluidLiveOrigin = this.origin,
+  ): FluidLiveUpdate =
+    FluidLiveUpdate(id, kind, title, text, progress, stages, points, time, chip, paused, actions, open, promote, origin, attention)
+
   init {
     require(title.isNotBlank()) { "un'attivita' viva ha un titolo: Android non promuove una notifica senza" }
   }
@@ -227,8 +269,8 @@ data class FluidLiveUpdate(
   /** L'avanzamento come percentuale intera (0–100), o null. */
   val percent: Int? get() = progress?.let { (it.coerceIn(0f, 1f) * 100f).toInt() }
 
-  /** Vero se la barra gira (nessuna misura e nessun tempo). */
-  val indeterminate: Boolean get() = progress == null && time == null && stages.isEmpty()
+  /** Vero se la barra gira (nessuna misura e nessun tempo, e un lavoro che non sta ad aspettare). */
+  val indeterminate: Boolean get() = progress == null && time == null && stages.isEmpty() && !attention
 
   /** Vero se l'attività chiede di diventare Live Update: la scelta esplicita, o genere e origine che lo permettono. */
   val wantsPromotion: Boolean get() = promote ?: (kind.promotable && origin.promotable)

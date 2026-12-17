@@ -36,4 +36,19 @@ class F8p111TransferLiveUpdateTest {
     val waiting = item(FluidTransferState.Waiting).copy(waitingPhrase = "Collega il disco")
     assertTrue(FluidTransferOverview(listOf(waiting)).toLiveUpdate(Controls).paused)
   }
+
+  /** R39 · E-170 · Senza un lavoro in corso la barra della notifica non gira, in nessuna mescolanza e anche senza un peso. */
+  @Test fun `senza un lavoro in corso la barra non gira mai`() {
+    val states = listOf(
+      FluidTransferState.Queued, FluidTransferState.Running, FluidTransferState.Waiting,
+      FluidTransferState.Paused, FluidTransferState.Conflict, FluidTransferState.Review,
+    )
+    for (mask in 1 until (1 shl states.size)) for (total in listOf(9_000_000L, -1L)) {
+      val present = states.filterIndexed { bit, _ -> mask and (1 shl bit) != 0 }
+      val update = FluidTransferOverview(present.map { item(it).copy(id = "$it", bytesTotal = total) }).toLiveUpdate(Controls)
+      if (FluidTransferState.Running !in present) assertFalse("$present peso $total", update.indeterminate && !update.paused)
+    }
+    assertTrue("un lavoro in corso senza peso gira",
+      FluidTransferOverview(listOf(item(FluidTransferState.Running).copy(bytesTotal = -1L))).toLiveUpdate(Controls).indeterminate)
+  }
 }

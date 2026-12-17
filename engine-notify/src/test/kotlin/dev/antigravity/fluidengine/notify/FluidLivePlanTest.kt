@@ -68,6 +68,18 @@ class FluidLivePlanTest {
     assertTrue("senza misura la barra gira", p.bar!!.indeterminate)
   }
 
+  /** R39 · E-170 · «Da controllare» non lavora: nessuna barra che gira, e nemmeno «In pausa». */
+  @Test
+  fun unLavoroCheAspettaLaPersonaNonGira() {
+    val review = FluidLiveUpdate("copia", FluidLiveKind.Transfer, "Foto", text = "Da controllare", attention = true)
+    val p = plan(review, 36)!!
+    assertNull(p.bar)
+    assertEquals("Da controllare", p.text)
+    val stages = plan(review.copy(stages = listOf(FluidLiveStage(1), FluidLiveStage(1))), 36)!!
+    assertFalse(stages.bar!!.indeterminate)
+    assertEquals(40, plan(review.copy(progress = 0.4f), 36)!!.bar!!.progress)
+  }
+
   @Test
   fun unViaggioHaLeTappeEIPunti() {
     val trip = FluidLiveUpdate(

@@ -8,8 +8,10 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +27,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.sample.material.MaterialFinger
 import dev.antigravity.fluidengine.ui.fluid.*
+import dev.antigravity.fluidengine.ui.fluidphysics.*
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -112,6 +115,82 @@ class R39CV05BordoTest {
       assertTrue("fuori dalla sagoma ($dx,$dy)", red(x + dx, y + dy) < 10)
     }
     image.recycle()
+  }
+
+  @Test fun ilBordoDelMenuInViaggioChiaro() = travel(ThemeMode.LIGHT)
+  @Test fun ilBordoDelMenuInViaggioScuro() = travel(ThemeMode.DARK)
+  @Test fun ilBordoDelMenuInViaggioAmoled() = travel(ThemeMode.AMOLED)
+
+  private fun travel(mode: ThemeMode) {
+    val menu = FluidMorphMenuState()
+    var shaders: CV05GroupShaders? = null
+    val diag = FluidGlassDiagnostics
+    val warm = diag.warmUpEnabled
+    try {
+      diag.resetForTesting()
+      diag.forceShaderVerdictsForTesting(true)
+      diag.warmUpEnabled = false
+      shaders = CV05GroupShaders()
+      FluidGlassProbeDiagnostics.resetForTesting()
+      FluidGlassProbeDiagnostics.thumbnailReaderForTesting = R39GlassLegibilityBench::renderThumbnail
+      compose.mainClock.autoAdvance = false
+      compose.setContent {
+        FluidTheme(remember { EngineSettings(themeMode = mode, dynamicColorEnabled = false) }) {
+          view = LocalView.current
+          val page = rememberGlassBackdrop()
+          Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().glassBackdropSource(page).background(MaterialTheme.colorScheme.background))
+            CompositionLocalProvider(LocalFluidMorphMenuState provides menu) {
+              Box(Modifier.align(Alignment.Center).onGloballyPositioned { lens = it.boundsInWindow() }) {
+                FluidMorphMenuButton(actions = { List(3) { FluidContextAction(label = "Voce $it") {} } }, onClick = {},
+                  text = "Ordina", backdrop = page, opensOnTap = true)
+              }
+              FluidMorphMenuHost(state = menu, backdrop = page)
+            }
+          }
+        }
+      }
+      repeat(30) { frame().recycle() }
+      val finger = MaterialFinger(view)
+      finger.down(lens.center)
+      frame().recycle()
+      finger.up(lens.center)
+      var seen = 0
+      repeat(70) { index ->
+        val image = frame()
+        if (menu.isOnScreen) {
+          val bounds = menu.physics.ensurePlan().bounds
+          val y = bounds.center.y.roundToInt()
+          val left = bounds.left.roundToInt()
+          val line = (-14..16).map { image.getPixel(left + it, y) shr 8 and 255 }
+          readable("CV05-bordo $mode $index $bounds $line", mode, line)
+          seen++
+        }
+        image.recycle()
+      }
+      assertTrue("$seen fotogrammi di viaggio", seen > 60)
+      assertTrue(menu.isOnScreen)
+    } finally {
+      shaders?.close()
+      diag.resetForTesting()
+      diag.warmUpEnabled = warm
+      FluidGlassProbeDiagnostics.resetForTesting()
+    }
+  }
+
+  /** Il verde da 14 px fuori a 16 px dentro il fianco: il passaggio sta sulla sagoma, stretto, e si legge. */
+  private fun readable(label: String, mode: ThemeMode, line: List<Int>) {
+    val page = line.first()
+    val panel = line[23]
+    val edge = line.subList(10, 22)
+    if (mode == ThemeMode.LIGHT) {
+      // Pagina e pannello sono quasi uguali: li separa il filo, più scuro di tutti e due.
+      assertTrue(label, edge.any { minOf(page, panel) - it >= 12 })
+    } else assertTrue(label, panel - page >= 18)
+    val first = line.indexOfFirst { abs(it - page) > 4 } - 14
+    val settled = line.indexOfLast { abs(it - panel) > 4 } - 14
+    assertTrue("$label comincia a $first", first in -3..3)
+    assertTrue("$label finisce a $settled", settled in first..6)
   }
 
   @Test fun tondo() = press(false)

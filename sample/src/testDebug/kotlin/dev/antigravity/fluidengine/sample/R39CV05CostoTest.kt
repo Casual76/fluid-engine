@@ -32,12 +32,19 @@ import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.aiui.aria.FluidAriaMark
 import dev.antigravity.fluidengine.aiui.aria.FluidAriaState
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.sample.material.MaterialFinger
+import dev.antigravity.fluidengine.sample.measure.MeasureScenario
+import dev.antigravity.fluidengine.sample.measure.ScenarioActions
+import dev.antigravity.fluidengine.sample.measure.ScenarioScene
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import dev.antigravity.fluidengine.ui.fluid.*
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Search
 import dev.antigravity.fluidengine.ui.glass.backdrop.*
 import dev.antigravity.fluidengine.ui.glass.field.*
+import dev.antigravity.fluidengine.ui.glass.quality.GlassLowGpuTrial
 import dev.antigravity.fluidengine.ui.glass.quality.GlassOptics as ResourceOptics
 import dev.antigravity.fluidengine.ui.glass.quality.android.*
 import dev.antigravity.fluidengine.ui.page.FluidPageHost
@@ -93,6 +100,39 @@ internal open class CV05Phone : Application() {
 internal class CV05S25 : CV05Phone() { override val profile = "s25" }
 
 /**
+ * Come GlassCostScenarioTest: Skia sul PC ha un limite ai cicli srotolati, e il programma dei gruppi (otto pezzi) non
+ * passa. Nelle prove se ne mette in cache uno con meno giri, i più che il PC accetta. Si toglie alla fine.
+ */
+internal class CV05GroupShaders : AutoCloseable {
+  private val cache = ReflectionHelpers.getStaticField<MutableMap<String, RuntimeShader>>(SharedRuntimeShaders::class.java, "shaders")
+  private val inserted = mutableListOf<String>()
+
+  init {
+    for (source in listOf(GlassShaderSources.Body8.text, GlassShaderSources.BodyFilms8.text)) {
+      for (pieces in 8 downTo 1) {
+        try {
+          val shader = RuntimeShader(source.replace("i < 8; ++i", "i < $pieces; ++i"))
+          if (pieces < 8 && cache.putIfAbsent(source, shader) == null) inserted += source
+          break
+        } catch (e: IllegalArgumentException) {
+          if (pieces == 1 || e.message?.contains("program is too large") != true) throw e
+        }
+      }
+    }
+  }
+
+  override fun close() = inserted.forEach { cache.remove(it) }
+}
+
+/** Lo stesso A52 col profilo leggero spento: è la base 2eb524ca, al pixel e nei conti. */
+internal class CV05Spento : CV05Phone() {
+  override fun onCreate() {
+    super.onCreate()
+    ReflectionHelpers.setField(FluidGlassResources.get(this), "lowGpuTrial", GlassLowGpuTrial(enabled = false))
+  }
+}
+
+/**
  * Il conto del grafo, non dei tempi della GPU. Una cattura per registrazione riuscita. Una passata per
  * filtro di sfocatura e una per shader, anche quando il RenderNode si riusa. Il RenderEffect installato
  * sul layer è riportato a parte, senza sommarlo di nuovo. A riposo il banco non provoca un disegno.
@@ -118,7 +158,48 @@ class R39CV05CostoTest {
   @Test @Config(qualifiers = Phone, application = CV05S25::class) fun homeS25Telefono() = measure(home = true)
   @Test @Config(qualifiers = Phone, application = CV05S25::class) fun bachecaS25Telefono() = measure(home = false)
 
-  private companion object { const val Phone = "it-w411dp-h914dp-420dpi" }
+  @Test @Config(qualifiers = Phone) fun zoomCard() = journey(MeasureScenario.ZoomCard)
+  @Test @Config(qualifiers = Phone) fun menuTasto() = journey(MeasureScenario.MenuButton)
+  @Test @Config(qualifiers = Phone) fun menuScuro() = journey(MeasureScenario.MenuButton, ThemeMode.DARK)
+  @Test @Config(qualifiers = Phone) fun menuAmoled() = journey(MeasureScenario.MenuButton, ThemeMode.AMOLED)
+  @Test @Config(qualifiers = Phone) fun barraContesto() = journey(MeasureScenario.BarContext)
+  @Test @Config(qualifiers = Phone) fun tastieraContesto() = journey(MeasureScenario.KeyboardBar)
+  @Test @Config(qualifiers = Phone) fun menuContestuale() = journey(MeasureScenario.ContextMenu)
+  @Test @Config(qualifiers = Tablet) fun zoomCardTablet() = journey(MeasureScenario.ZoomCard)
+  @Test @Config(qualifiers = Phone, application = CV05Spento::class) fun zoomCardBase() = journey(MeasureScenario.ZoomCard)
+  @Test @Config(qualifiers = Phone, application = CV05Spento::class) fun menuTastoBase() = journey(MeasureScenario.MenuButton)
+  @Test @Config(qualifiers = Phone, application = CV05Spento::class) fun barraContestoBase() = journey(MeasureScenario.BarContext)
+  @Test @Config(qualifiers = Phone, application = CV05Spento::class) fun tastieraContestoBase() = journey(MeasureScenario.KeyboardBar)
+  @Test @Config(qualifiers = Phone, application = CV05Spento::class) fun menuContestualeBase() = journey(MeasureScenario.ContextMenu)
+  @Test @Config(qualifiers = Tablet, application = CV05Spento::class) fun zoomCardTabletBase() = journey(MeasureScenario.ZoomCard)
+
+  private companion object {
+    const val Phone = "it-w411dp-h914dp-420dpi"
+    const val Tablet = "it-w753dp-h1205dp-340dpi"
+
+    /**
+     * I viaggi della base, interi: disegni del vetro, passate di shader, pixel lavorati. Le prove «Base» li rimisurano
+     * col profilo spento, così la tabella non può invecchiare in silenzio. Il menu che si chiude ha un margine in più:
+     * lì la base, a corto di memoria, scende a un quarto dei pixel per lato e il bordo si vede a scalini. Il profilo
+     * leggero resta a metà.
+     */
+    val Base = mapOf(
+      "zoom-card apre $Phone" to Travel(89, 555, 44_060_115),
+      "zoom-card chiude $Phone" to Travel(53, 247, 38_558_608),
+      "zoom-card apre $Tablet" to Travel(95, 555, 51_023_916),
+      "zoom-card chiude $Tablet" to Travel(56, 247, 45_217_656),
+      "menu-tasto apre $Phone" to Travel(79, 544, 42_665_998),
+      "menu-tasto chiude $Phone" to Travel(22, 364, 12_912_984, margin = 1.08f),
+      "barra-contesto cambia $Phone" to Travel(8, 349, 27_506_352),
+      "barra-contesto torna $Phone" to Travel(8, 350, 28_956_232),
+      "tastiera-contesto cambia $Phone" to Travel(7, 599, 73_654_108),
+      "tastiera-contesto torna $Phone" to Travel(7, 599, 73_411_934),
+      "contestuale apre $Phone" to Travel(57, 453, 51_244_415),
+      "contestuale chiude $Phone" to Travel(25, 280, 23_787_878),
+    )
+  }
+
+  private class Travel(val draws: Int, val shaders: Int, val pixels: Long, val margin: Float = 1f)
 
   @Composable private fun Scene(home: Boolean) {
     view = LocalView.current
@@ -206,6 +287,9 @@ class R39CV05CostoTest {
     var shaded = 0L
     var effects = 0
     var filtered = 0L
+    var offscreen = 0
+    var draws = 0
+    var live = 0L
     val total get() = captured + blurred + shaded
     fun shader(area: Long, passes: Int = 1) { shaders += passes; shaded += passes * area }
     fun effect(layer: GraphicsLayer) {
@@ -219,6 +303,22 @@ class R39CV05CostoTest {
   private fun logs() = ShadowLog.getLogsForTag("FluidGlassFrame")
   private val dimensions = Regex("""size=(\d+) x (\d+)""")
 
+  // Ritagli e fili non hanno un costo in pixel confrontabile con una sfocatura: si contano. Il profilo leggero non deve
+  // aggiungerne alla base. Il corpo scolpito dallo shader ha già sagoma e filo, la lastra ferma ha già il ritaglio del
+  // layer di posa. Resta un filo arrotondato per lastra, al posto delle due passate della luce.
+  private class Edges(events: List<String>) {
+    private val rim = events.filter { " kind=glassRim " in it }
+    val clips = events.count { " kind=glassClip " in it }
+    val rims = rim.size
+    val curved = rim.count { "generic=true" in it }
+    override fun toString() = "ritagli=$clips fili=$rims filiCurvi=$curved"
+    fun check(label: String, low: Boolean) {
+      assertEquals("$label $this", 0, clips)
+      assertEquals("$label $this", 0, curved)
+      if (!low) assertEquals("$label $this", 0, rims)
+    }
+  }
+
   private fun count(name: String, from: Int, changes: Long, idle: Boolean): Cost {
     val cost = Cost()
     val events = logs().drop(from).map { it.msg }
@@ -229,6 +329,7 @@ class R39CV05CostoTest {
       val scale = if (" travel=true " in event) event.substringAfter(" sample=").substringBefore(' ').toFloat() else 1f
       cost.captured += ceil(width.toFloat() * scale).toLong() * ceil(height.toFloat() * scale).toLong()
     }
+    val changed = events.filter { m -> listOf(" kind=draw ", " kind=installed ", " kind=capture ").any { it in m } }.joinToString("\n")
     val nodes = ReflectionHelpers.getStaticField<Set<GlassStateDump.Probe>>(GlassStateDump::class.java, "probes")
       .filterIsInstance<GlassStateDump.Actionable>()
     val allLayers = layers.live.toMutableSet()
@@ -239,6 +340,7 @@ class R39CV05CostoTest {
       allLayers.add(output)
       if (sample != null) allLayers.add(sample)
       if (idle) continue
+      val before = cost.total
       val scope = node.field<BackdropEffectScope>("effectScope")
       val input = (scope as GlassBodyFallbackScope).fallbackBody?.inputs
       val effects = node.field<Any>("effects")
@@ -261,16 +363,99 @@ class R39CV05CostoTest {
       } else if (effects.javaClass.simpleName.startsWith("AriaPearl") && output.renderEffect != null) {
         cost.shader(output.size.area)
       }
+      // Un nodo fermo si ricompone dalla sua immagine: nei viaggi pesa solo chi cambia in questo fotogramma.
+      if (" id=${System.identityHashCode(node)} " in changed) cost.live += cost.total - before
     }
-    val offscreen = allLayers.count { it.renderEffect != null || it.compositingStrategy == CompositingStrategy.Offscreen }
-    val draws = events.count { " kind=draw " in it }
+    cost.live += cost.captured
+    cost.offscreen = allLayers.count { it.renderEffect != null || it.compositingStrategy == CompositingStrategy.Offscreen }
+    val edges = Edges(events)
+    edges.check(name, low = compose.activity.application.javaClass == CV05Phone::class.java)
+    cost.draws = events.count { " kind=draw " in it }
     println("CV05 $name ${cost.captures} ${cost.captured} ${cost.blurs} ${cost.blurred} ${cost.effects} " +
-      "${cost.filtered} ${cost.shaders} ${cost.shaded} ${FluidGlassDiagnostics.liveSurfaces.values.sum()} $offscreen " +
-      "${changes() - changes} $draws ${cost.total}")
+      "${cost.filtered} ${cost.shaders} ${cost.shaded} ${FluidGlassDiagnostics.liveSurfaces.values.sum()} ${cost.offscreen} " +
+      "${changes() - changes} ${cost.draws} ${cost.total} $edges")
     return cost
   }
 
-  private fun measure(home: Boolean) {
+  private fun journey(scene: MeasureScenario, theme: ThemeMode = ThemeMode.LIGHT) {
+    val actions = ScenarioActions()
+    lateinit var ui: CoroutineScope
+    val previous = glassBodyProbe
+    val low = compose.activity.application !is CV05Spento
+    var bodies = 0
+    var rims = 0
+    try {
+      glassBodyProbe = { _, input ->
+        if (input.lightInBody) {
+          bodies++
+          if (input.bodyRimWidth > 0f && input.rimDark.alpha > 0f) rims++
+        }
+      }
+      bench(content = {
+        FluidTheme(remember { EngineSettings(themeMode = theme, dynamicColorEnabled = false) }) {
+          ui = rememberCoroutineScope()
+          val chrome = rememberFluidChromeController()
+          val host = rememberFluidGlassModalHostState()
+          val fallback = rememberGlassBackdrop()
+          val context = LocalGraphicsContext.current
+          layers = remember(context) { Layers(context) }
+          CompositionLocalProvider(LocalFluidGlassModalHostState provides host, LocalGraphicsContext provides layers) {
+            ProvideFluidChrome(chrome, 0.dp, remember { FluidScrollToTopBus() }) {
+              Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().fluidChromePages()) { ScenarioScene(scene, actions, 0.dp) }
+                FluidGlassModalHost(host, chrome.activeBackdrop.value ?: fallback)
+              }
+            }
+          }
+        }
+      }) { draw ->
+        repeat(50) { draw(true) }
+        assertTrue("scena pronta", actions.ready)
+        val resources = FluidGlassResources.get(compose.activity)
+        assertEquals(ResourceOptics.Protected, resources.decision(compose.activity.window).optics)
+        for (phase in scene.phases) {
+          val label = "${scene.key} ${phase.name} $theme"
+          val start = logs().size
+          bodies = 0
+          rims = 0
+          compose.runOnUiThread { ui.launch { checkNotNull(actions.action(phase.name)).invoke() } }
+          val frames = List(110) {
+            val from = logs().size
+            val initial = changes()
+            draw(true)
+            count("$label $it", from, initial, false)
+          }
+          assertNull(label, actions.failure)
+          val edges = Edges(logs().drop(start).map { it.msg })
+          println("CV05-viaggio $label corpi=$bodies filiShader=$rims $edges")
+          println("CV05-somme $low $label catture=${frames.sumOf { it.captures }} sfocature=${frames.sumOf { it.blurs }} " +
+            "effetti=${frames.sumOf { it.effects }} shader=${frames.sumOf { it.shaders }} layer=${frames.sumOf { it.offscreen }} " +
+            "disegni=${frames.sumOf { it.draws }} px=${frames.sumOf { it.live }}")
+          edges.check(label, low)
+          if (theme == ThemeMode.LIGHT) {
+            val metrics = compose.activity.resources.displayMetrics
+            val base = Base.getValue("${scene.key} ${phase.name} ${if (metrics.densityDpi == 420) Phone else Tablet}")
+            val draws = frames.sumOf { it.draws }
+            val shaders = frames.sumOf { it.shaders }
+            val pixels = frames.sumOf { it.live }
+            if (low) {
+              assertTrue("$label disegni $draws su ${base.draws}", draws <= base.draws)
+              // Uno in più: il pannello può arrivare un fotogramma prima.
+              assertTrue("$label shader $shaders su ${base.shaders}", shaders <= base.shaders + 1)
+              assertTrue("$label pixel $pixels su ${base.pixels}", pixels <= base.pixels * base.margin)
+            } else {
+              assertTrue("$label disegni $draws, tabella ${base.draws}", draws >= base.draws)
+              assertTrue("$label shader $shaders, tabella ${base.shaders}", shaders >= base.shaders)
+              assertTrue("$label pixel $pixels, tabella ${base.pixels}", pixels >= base.pixels)
+            }
+          }
+          assertTrue("manca il bordo dello shader in $label", rims > 0)
+        }
+      }
+    } finally { glassBodyProbe = previous }
+  }
+
+  private fun bench(content: @Composable () -> Unit, run: ((Boolean) -> Unit) -> Unit) {
     val diag = FluidGlassDiagnostics
     val flag = ReflectionHelpers.getStaticField<Lazy<Boolean>>(GlassFrameDiagnostics::class.java, "enabled\$delegate")
     val old = flag.field<Any>("_value")
@@ -278,13 +463,7 @@ class R39CV05CostoTest {
     val enabled = diag.enabled
     val warm = diag.warmUpEnabled
     val target = RenderNode("CV05")
-    val cache = ReflectionHelpers.getStaticField<MutableMap<String, RuntimeShader>>(SharedRuntimeShaders::class.java, "shaders")
-    val inserted = mutableListOf<String>()
-    val profile = (compose.activity.application as CV05Phone).profile
-    val metrics = compose.activity.resources.displayMetrics
-    val density = metrics.density
-    val phone = metrics.densityDpi == 420
-    val name = "${if (phone) "420-" else ""}$profile-${if (home) "Home" else "Bacheca"}"
+    var shaders: CV05GroupShaders? = null
     try {
       ReflectionHelpers.setField(flag, "_value", true)
       diag.resetForTesting()
@@ -293,20 +472,9 @@ class R39CV05CostoTest {
       diag.enabled = true
       diag.warmUpEnabled = false
       diag.forceShaderVerdictsForTesting(true)
-      // Come GlassCostScenarioTest, solo per il censimento. Skia sul PC ha un limite ai cicli srotolati.
-      for (source in listOf(GlassShaderSources.Body8.text, GlassShaderSources.BodyFilms8.text)) {
-        for (pieces in 8 downTo 1) {
-          try {
-            val shader = RuntimeShader(source.replace("i < 8; ++i", "i < $pieces; ++i"))
-            if (pieces < 8 && cache.putIfAbsent(source, shader) == null) inserted += source
-            break
-          } catch (e: IllegalArgumentException) {
-            if (pieces == 1 || e.message?.contains("program is too large") != true) throw e
-          }
-        }
-      }
+      shaders = CV05GroupShaders()
       compose.mainClock.autoAdvance = false
-      compose.setContent { FluidTheme(settings = remember { EngineSettings() }) { Scene(home) } }
+      compose.setContent(content)
       fun frame(draw: Boolean = true) {
         compose.mainClock.advanceTimeByFrame()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
@@ -318,6 +486,27 @@ class R39CV05CostoTest {
           try { decor.draw(canvas) } finally { target.endRecording() }
         }
       }
+      run(::frame)
+    } finally {
+      shaders?.close()
+      target.discardDisplayList()
+      GlassCaptureClock.clockForTesting = clock
+      ReflectionHelpers.setField(flag, "_value", old)
+      diag.resetForTesting()
+      diag.enabled = enabled
+      diag.warmUpEnabled = warm
+    }
+  }
+
+  private fun measure(home: Boolean) {
+    val profile = (compose.activity.application as CV05Phone).profile
+    val metrics = compose.activity.resources.displayMetrics
+    val density = metrics.density
+    val phone = metrics.densityDpi == 420
+    val name = "${if (phone) "420-" else ""}$profile-${if (home) "Home" else "Bacheca"}"
+    bench(content = { FluidTheme(settings = remember { EngineSettings() }) { Scene(home) } }) { draw ->
+      fun frame(force: Boolean = true) = draw(force)
+      val diag = FluidGlassDiagnostics
       repeat(72) { frame() }
       val resources = FluidGlassResources.get(compose.activity)
       val optics = resources.decision(compose.activity.window).optics
@@ -377,14 +566,6 @@ class R39CV05CostoTest {
       } else {
         assertEquals("$name invariato", base.sum().toLong(), sum)
       }
-    } finally {
-      inserted.forEach(cache::remove)
-      target.discardDisplayList()
-      GlassCaptureClock.clockForTesting = clock
-      ReflectionHelpers.setField(flag, "_value", old)
-      diag.resetForTesting()
-      diag.enabled = enabled
-      diag.warmUpEnabled = warm
     }
   }
 }

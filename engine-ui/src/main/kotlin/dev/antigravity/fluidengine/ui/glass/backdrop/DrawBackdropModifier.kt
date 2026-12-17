@@ -85,6 +85,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 // Fluid Engine addition (F1A, voce 18): lo scope degli effetti dice se la superficie sta su un vetro.
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.isSpecified
@@ -932,7 +933,8 @@ private class DrawBackdropNode(
             override val inMotion get() = glassMoving()
             override val glassmorphism get() = floor || detail == 0f
             override val opticalDetail get() = if (floor) 0f else detail
-            override val inflateBody get() = (floor && !simple) || shape !== GlassUnclippedShape
+            override val inflateBody get() =
+                if (shape === GlassUnclippedShape) floor && !simple else floor || !sculpted
 
             override val shape: Shape get() = shapeProvider.innerShape
 
@@ -1567,7 +1569,7 @@ private class DrawBackdropNode(
         val moving = glassMoving()
         val reusable = sampled && budgetScale == 1f && recordedLogicalSize == size
         if (reusable && moving) return nativeSample
-        val ordinary = minOf(scale * nativeRoleCeiling, glassBackgroundScale(scale, level, moving, 0f))
+        val ordinary = minOf(scale * nativeRoleCeiling, glassBackgroundScale(scale, level, moving, 0f), if (simple) 0.25f else 1f)
         val none = ordinary >= scale && budgetScale >= scale
         val wanted = minOf(ordinary / scale, 1f)
         val held = nativeSample
@@ -1710,13 +1712,18 @@ private class DrawBackdropNode(
         }
     }
 
+    /** La sagoma e il filo stanno nel corpo (Fluid-physics): nessun contorno da ritagliare o ripassare qui. */
+    private val sculpted get() = onDrawLight === NativeGlassFinish || onDrawBackdrop is GlassTravelCapture
+
     private fun captureScale(width: Float, height: Float, commit: Boolean): Float {
         if (sharpBottomEdge) return fitToTexture(backdropScale, width, height)
         if (simple && layerBlock == null) {
-            // Le matrici di layerBlock si invertono a densità nativa. Nel viaggio la sorgente
-            // viene già dimezzata separatamente: metà uscita dà un quarto di campione.
-            if (commit) nativeRoleCeiling = 1f
-            val ceiling = if (onDrawBackdrop is GlassTravelCapture) 0.5f else 0.25f
+            // Le matrici di layerBlock si invertono a densità nativa. Una sagoma scolpita dallo shader
+            // ha il bordo sulla griglia di uscita: metà lato, la stessa in viaggio e alla posa, così
+            // l'arrivo non cambia il bordo. Il campione resta a un quarto ([sampleFor]). Su un palco grande in
+            // viaggio scende a un ottavo: è quello a cui il registro portava già la base (25 MiB su A52).
+            if (commit) nativeRoleCeiling = if (onDrawBackdrop is GlassTravelCapture && large(width, height)) 0.25f else 1f
+            val ceiling = if (sculpted) 0.5f else 0.25f
             return minOf(ceiling, fitToTexture(backdropScale, width, height))
         }
         val local = roleScale(width, height, commit)
@@ -2049,19 +2056,37 @@ private class DrawBackdropNode(
 
     // Vero soltanto per un ritaglio o un riempimento nella sagoma effettivi. Una negazione
     // può anche rigiocare una cattura valida o dipingere il corpo completo con lo shader.
-    private fun DrawScope.drawBackdropLayer(): Boolean {
+    private fun DrawScope.drawBackdropLayer(exporting: Boolean = false): Boolean {
         if (!replay) return drawWithoutCapture()
         val layer = graphicsLayer ?: return false
         // F7.26f: al gradino più basso la cattura ridotta sta dentro la sagoma vera ritagliata a piena risoluzione, con
         // un filo chiaro da un pixel sopra ([GlassFloorEdge]). Una sagoma che scolpisce lo shader (in moto) resta com'è.
-        val edge = if (floor || (detail < 1f && onDrawLight != null)) floorEdge() else null
-        if (edge != null) {
-            clipPath(edge) { drawCapturedLayer(layer) }
-            drawPath(edge, GlassFloorEdge.RimColor, alpha = 1f - effectScope.opticalDetail, style = GlassFloorEdge.Rim)
-        } else {
-            drawCapturedLayer(layer)
+        if (floor) {
+            val edge = edgeOutline()
+            if (edge == null) drawCapturedLayer(layer) else {
+                clipToEdge(edge) { drawCapturedLayer(layer) }
+                drawPath(floorEdgePath, GlassFloorEdge.RimColor, alpha = 1f - effectScope.opticalDetail, style = GlassFloorEdge.Rim)
+            }
+            return edge != null
+        }
+        // CV-05: sullo schermo la lastra ferma è già dentro il ritaglio arrotondato del layer di posa, con la stessa
+        // forma: un secondo ritaglio è lavoro che la base non fa. Serve solo nell'export, che quel layer non ce l'ha. Il
+        // filo prende il posto delle due passate della luce e, come la luce, resta fuori dall'export. Una sagoma
+        // scolpita ha già tutto nel corpo.
+        val edge = if (detail < 1f && onDrawLight != null && !sculpted) edgeOutline() else null
+        if (edge == null || !exporting) drawCapturedLayer(layer) else clipToEdge(edge) { drawCapturedLayer(layer) }
+        if (edge != null && !exporting) {
+            GlassFrameDiagnostics.event("glassRim", this@DrawBackdropNode) { "generic=${edge is Outline.Generic}" }
+            drawOutline(edge, GlassFloorEdge.RimColor, alpha = 1f - effectScope.opticalDetail, style = GlassFloorEdge.Rim)
         }
         return edge != null
+    }
+
+    private inline fun DrawScope.clipToEdge(edge: Outline, block: DrawScope.() -> Unit) {
+        GlassFrameDiagnostics.event("glassClip", this@DrawBackdropNode) { "generic=${edge is Outline.Generic} floor=$floor" }
+        floorEdgePath.reset()
+        floorEdgePath.addOutline(edge)
+        clipPath(floorEdgePath) { block() }
     }
 
     // L'ultimo esito serve anche a chi abilita la protezione a disegno fermo.
@@ -2092,12 +2117,10 @@ private class DrawBackdropNode(
      * rilegge a ogni disegno del gradino più basso: la sagoma di Fluid-physics cambia dentro un palco della stessa misura
      * (un popover che cresce), e una sagoma tenuta per misura lasciava fuori dal ritaglio la parte nuova.
      */
-    private fun DrawScope.floorEdge(): androidx.compose.ui.graphics.Path? {
+    private fun DrawScope.edgeOutline(): Outline? {
         val shape = shapeProvider.innerShape
         if (shape === GlassUnclippedShape) return null
-        floorEdgePath.reset()
-        floorEdgePath.addOutline(shape.createOutline(size, layoutDirection, this))
-        return floorEdgePath
+        return shape.createOutline(size, layoutDirection, this)
     }
 
     /**
@@ -2336,7 +2359,9 @@ private class DrawBackdropNode(
             bindMotionLight(null)
             // CV-05 · Il filo di un tasto premuto segue la deformazione, che solo il campo conosce.
             // Una sola passata sul tasto, senza sensore, riflesso o bagliore. A riposo basta il Path.
-            if (simple && shapeProvider.innerShape === GlassUnclippedShape) (onDrawLight as? GlassLightDraw)?.invoke(this)
+            // Prima il tipo, poi la sagoma: letta nel disegno, la sagoma di Fluid-physics lo rifaceva a ogni passo del viaggio.
+            val press = onDrawLight as? GlassLightDraw
+            if (simple && press != null && shapeProvider.innerShape === GlassUnclippedShape) press(this)
             null
         } else onDrawLight
         if (light is GlassLightDraw) {
@@ -2378,7 +2403,7 @@ private class DrawBackdropNode(
                 ExportReads.observer().observeReads(this@DrawBackdropNode, OnExportReadChanged) {
                     recordLayer(this@DrawBackdropNode, export.graphicsLayer) {
                         onDrawBehind?.invoke(this)
-                        drawBackdropLayer()
+                        drawBackdropLayer(exporting = true)
                         onDrawSurface?.invoke(this)
                         onDrawFront?.invoke(this)
                     }

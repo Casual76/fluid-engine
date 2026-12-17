@@ -88,6 +88,10 @@ class R39A11E27MenuAnchorTest {
     }
     step(300)
     compose.runOnIdle { assertTrue(menu.open()) }
+    // Il cambio di stato lo consegna la prova. Da sé passa per il dispatcher di Compose, uno per processo: Robolectric ne
+    // svuota la coda fra una prova e l'altra, e se lì c'era un avviso in attesa il dispatcher si crede occupato per sempre.
+    // Dopo una prova così (`R39A11E18ActionChipTest`) il menu non si componeva mai, per quanto l'orologio andasse avanti.
+    compose.waitForIdle()
     step(900)
     assertTrue("il menu e' aperto", compose.onAllNodesWithText("Copia").fetchSemanticsNodes().isNotEmpty())
   }

@@ -247,4 +247,15 @@ class R39E165DestinationTest {
     show()
     save("1")
   }
+
+  /** Mentre «Scegli…» è aperto la destinazione sta per cambiare: «Salva» aspetta. */
+  @Test fun saveWaitsWhileTheFolderPickerIsOpen() {
+    show()
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsEnabled()
+    compose.onNodeWithTag(FluidShareInTags.Choose).performClick()
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled().performClick()
+    compose.runOnIdle { assertEquals(null, saved) }
+    compose.runOnIdle { result.complete(null) }
+    save("1")
+  }
 }

@@ -155,7 +155,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.function.Consumer
 
-/** Dove l'app puo' mettere cio' che arriva: un quaderno, un album, una cartella del NAS. */
+/**
+ * Dove l'app puo' mettere cio' che arriva: un quaderno, un album, una cartella del NAS.
+ *
+ * @param id l'identità della destinazione, **unica** nell'elenco: la scelta, la spunta e «Salva» seguono lei, non il titolo.
+ */
 @Immutable
 class FluidShareInDestination(val id: String, val title: String, val subtitle: String = "", val icon: ImageVector? = null)
 

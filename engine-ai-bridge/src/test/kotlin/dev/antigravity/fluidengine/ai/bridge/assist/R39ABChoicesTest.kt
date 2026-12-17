@@ -141,4 +141,37 @@ class R39ABChoicesTest {
       assertEquals("waiting_quota", state().reason)
     }
   }
+
+  /** N5 · Due fogli insieme: il sì del primo resta (P-31c), ma chi ha detto no sul secondo lo viene a sapere. */
+  @Test fun unNoCheNonValeNonSiPerdeInSilenzio() = runTest {
+    scenario {
+      val store = InMemoryAiAssistConsentStore()
+      host = scope.p7Host(null, store, results)
+      val consent = AiAssistConsent(host)
+      val a = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      val b = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      assertEquals(emptySet<String>(), consent.answer(a, a.choices.first()).notSaved)
+      val no = consent.answer(b, b.choices.last())
+      assertEquals("il sì di prima resta", AiAssistConsentState.Allowed, no.app)
+      assertEquals(setOf(AiAssistError.NeedsApp, "transcribe"), no.notSaved)
+    }
+  }
+
+  /** N5 · Un interruttore lasciato spento e' un no anche lui; un no scritto, o gia' scritto, non e' perso. */
+  @Test fun ilNoAUnBisognoSoloSiSaSeNonVale() = runTest {
+    scenario {
+      val store = InMemoryAiAssistConsentStore()
+      host = scope.p7Host(null, store, results)
+      store.setAppConsent(NotesP7, AiAssistConsentState.Allowed)
+      val consent = AiAssistConsent(host)
+      val ask = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      store.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Allowed)
+      assertEquals(setOf("transcribe"), consent.answer(ask, emptySet()).notSaved)
+      store.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.NotAsked)
+      val written = consent.answer(ask, emptySet())
+      assertEquals(AiAssistConsentState.Denied, written.state("transcribe"))
+      assertEquals(emptySet<String>(), written.notSaved)
+      assertEquals("due no sono lo stesso no", emptySet<String>(), consent.answer(ask, emptySet()).notSaved)
+    }
+  }
 }

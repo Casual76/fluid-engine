@@ -484,9 +484,14 @@ class AiAssistConsent(private val host: AiAssistHost) {
      * Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file. R38 · P-31c: [needs], le risposte per i
      * bisogni nuovi chiesti ([AiAssistConsentNeeds.Extended]); vuoto per una richiesta della forma di prima.
      *
-     * R39-AB · [notSaved]: i sì dati in questo foglio e non salvati, perché Aria sta ancora aprendo i suoi archivi o perché
-     * la scelta è cambiata altrove. Se non è vuoto il foglio non si chiude come fatto: si richiama [answer] con la stessa
-     * risposta, che scrive solo ciò che è ancora da chiedere.
+     * R39-AB · [notSaved]: i bisogni per cui la risposta di questo foglio, **sì o no**, non è quella salvata. Se non è vuoto
+     * il foglio non si chiude come fatto. [state] dice che cosa fare per ognuno:
+     *
+     * - [AiAssistConsentState.NotAsked]: Aria sta ancora aprendo i suoi archivi. Richiamare [answer] con la stessa risposta,
+     *   che scrive solo ciò che è ancora da chiedere;
+     * - un'altra risposta: la scelta è stata fatta altrove (un altro foglio, «App che usano PampAI») e resta quella.
+     *   Richiamare [answer] non la cambia. Dirlo, soprattutto dopo un «Non consentire» che trova il sì, e offrire
+     *   «App che usano PampAI» per cambiarla.
      */
     data class Decided(
       val app: AiAssistConsentState,
@@ -608,11 +613,13 @@ class AiAssistConsent(private val host: AiAssistHost) {
     val asked = ask.requested + ask.needs
     val needs = if (asked.isEmpty()) emptyMap() else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { host.needConsent(pkg, it) }
     val decided = Step.Decided(host.needConsent(pkg, AiAssistError.NeedsApp), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
-    // R39-AB: un sì puo' non essere stato scritto (setAppConsent non ancora pronto). Il no all'app invece lascia gli altri da chiedere.
+    // R39-AB: il no all'app vale per tutto, e lascia gli altri da chiedere. Ogni altra risposta, sì o no, che non e' quella
+    // scritta si dice: l'archivio non ancora aperto, o una scelta fatta altrove che qui non si cambia (stillOpen).
+    if (ask.askApp && AiAssistError.NeedsApp !in allowed && decided.app == AiAssistConsentState.Denied) return decided
     val unsaved = ask.asked.filterTo(LinkedHashSet()) {
-      it in allowed && decided.state(it) == AiAssistConsentState.NotAsked && (it !in ask.needs || host.consents.supportsNeed(it))
+      decided.state(it) != state(it in allowed) && (it !in ask.needs || host.consents.supportsNeed(it))
     }
-    return if (unsaved.isEmpty() || decided.app == AiAssistConsentState.Denied) decided else decided.copy(notSaved = unsaved)
+    return if (unsaved.isEmpty()) decided else decided.copy(notSaved = unsaved)
   }
 
   companion object {

@@ -1406,8 +1406,14 @@ archivi, la scelta **non** è salvata e niente si spende: tenere il foglio apert
 domanda non c'è più o è cambiata (un'altra scelta, una revoca, un altro prezzo, un altro servizio proposto al posto di
 quello esaurito): rileggere e chiedere di nuovo.
 `Unsupported`: il registro dei consensi di PampAI non tiene quel bisogno. Nel foglio del sì,
-`AiAssistConsent.answer` mette in `Step.Decided.notSaved` i sì dati e non salvati: se non è vuoto, non chiudere e richiamare
-`answer` con la stessa risposta. Il ponte non ricorda il sì da solo: chi lo mostra lo richiede.
+`AiAssistConsent.answer` mette in `Step.Decided.notSaved` i bisogni per cui la risposta data, **sì o no**, non è quella
+salvata. Se non è vuoto, non chiudere come fatto e guardare `decided.state(bisogno)`:
+
+- `NotAsked`: Aria sta ancora aprendo i suoi archivi. Richiamare `answer` con la stessa risposta. Il ponte non la ricorda da
+  solo: chi la mostra la richiede;
+- un'altra risposta: la scelta è stata fatta altrove, per esempio in un secondo foglio rimasto aperto, e resta quella. Un
+  «Non consentire» che trova già il sì **non** toglie il permesso: dirlo alla persona e offrire «App che usano PampAI», dove
+  lo si cambia (`setAppConsent`, `setNeedConsent`).
 
 ```kotlin
 when (transcriptions.confirmPrice(pkg, jobId, approved = true, decisionId)) {

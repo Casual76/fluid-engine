@@ -24,6 +24,10 @@ internal class GlassFrameHistory {
   private var badWindows = 0
   private var activeNs = 0L
 
+  /** CV-05 · Tutto il movimento misurato, con la stessa regola di [activeNs]. Non si azzera mai: chi misura un tratto fa la differenza. */
+  var motionNs = 0L
+    private set
+
   var peakOverrunNs = 0L
     private set
 
@@ -117,9 +121,11 @@ internal class GlassFrameHistory {
       return null
     }
     votes++
-    if (healthy && lastObservation >= 0) {
+    if (lastObservation >= 0) {
       // Un callback dopo una pausa testimonia al più un periodo di moto, mai tutta l'attesa.
-      activeNs = minOf(recoveryNs, activeNs + minOf(period, frameTime - lastObservation))
+      val step = minOf(period, frameTime - lastObservation)
+      motionNs += step
+      if (healthy) activeNs = minOf(recoveryNs, activeNs + step)
     }
     lastObservation = frameTime
     val late = total > deadline

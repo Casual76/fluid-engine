@@ -373,11 +373,20 @@ class F7p26WeakDeviceTest {
       val down = difference(reducedRest, protectedRest)
       println("F726E2E | Ridotto → Protetto alla posa: scarto sotto il pannello media %.2f max %d".format(down.first, down.second))
 
-      // CV-05 · Dopo il rifiuto rapido non si riprova nemmeno oltre il vecchio freno massimo.
+      // CV-05 · Tre ritardi di fila possono essere un inciampo: il primo si perdona, ma costa altri quattro minuti.
       now += 6_000_000_000L
-      gesture("dopo-ricaduta", 29_000)
+      gesture("dopo-ricaduta", 3_700)
       assertEquals(GlassOptics.Protected, owner.policy.decision.optics)
       assertEquals(GlassMemoryProfile.Reduced, owner.policy.decision.memoryProfile)
+      gesture("seconda-prova", 28_900)
+      assertEquals(GlassOptics.Reduced, owner.policy.decision.optics)
+      // Un minuto di lettura non vale come minuto retto. Il secondo inciampo chiude il livello.
+      now += 66_000_000_000L
+      gesture("ricaduta", 600, late = { it in 300..303 })
+      assertEquals(GlassOptics.Protected, owner.policy.decision.optics)
+      now += 6_000_000_000L
+      gesture("dopo-rifiuto", 33_000)
+      assertEquals(GlassOptics.Protected, owner.policy.decision.optics)
 
       // Una finestra creata adesso eredita il rifiuto dalla stessa istanza di FluidGlassResources.
       val dialog = checkNotNull(android.app.Dialog(compose.activity).window)
@@ -390,8 +399,9 @@ class F7p26WeakDeviceTest {
       println("F726E2E | memoria: vetro picco ${budget.usage(glass).peakBytes / 1024} KiB su ${budget.usage(glass).limitBytes / 1024}, " +
         "processo picco ${process.peakBytes / 1024} KiB su ${process.limitBytes / 1024}, rifiuti ${process.refusals}")
       assertTrue(budget.usage(glass).peakBytes <= budget.usage(glass).limitBytes)
-      assertEquals("solo la prova e la ricaduta: $changes", 2, changes.size)
+      assertEquals("due prove e due ricadute: $changes", 4, changes.size)
       assertTrue(changes[1].startsWith("discesa in moto"))
+      assertTrue(changes[3].startsWith("ricaduta in moto"))
     } finally {
       monitor.close()
     }

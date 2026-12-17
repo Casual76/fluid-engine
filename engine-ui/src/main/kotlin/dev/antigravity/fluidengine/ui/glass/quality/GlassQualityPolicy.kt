@@ -3,8 +3,8 @@ package dev.antigravity.fluidengine.ui.glass.quality
 /**
  * F7.26e–g · **Fin dove una GPU di fascia bassa ([GlassGpuClass.Low]) sale senza la prova dei fotogrammi.** Parte
  * Protetta ([GlassQualityPolicy.decision] d'avvio) e da lì sale **solo coi fotogrammi**. Con il vetro semplice
- * (CV-05) servono quattro minuti di moto e tre finestre buone prima di lasciare Protetto. Una ricaduta rapida per
- * i fotogrammi chiude la prova per l'intero processo. A profilo spento restano i trenta secondi e il freno F7.26h2.
+ * (CV-05) servono quattro minuti di moto e tre finestre buone prima di lasciare Protetto, e un livello che non regge
+ * si chiude per l'intero processo ([GlassLowGpuTrial]). A profilo spento restano i trenta secondi e il freno F7.26h2.
  *
  * La storia: in F7.26e valeva [GlassOptics.Reduced] (la GPU bassa saliva alla prima posa coi soli segnali), perché a
  * 120 Hz la risalita coi fotogrammi non arrivava mai. F7.26g (review R3, D2) ha corretto la regola delle finestre sopra i
@@ -16,12 +16,33 @@ internal val LowGpuSignalCeiling: GlassOptics = GlassOptics.Protected
 /** CV-05 · Un solo interruttore per la ricetta semplice e il suo freno. */
 private const val SimpleGlassOnLowGpu = true
 
-/** Una sola risposta per il processo. La custodisce FluidGlassResources sotto lo stesso lock delle politiche. */
+/**
+ * CV-05 · Fin dove una GPU bassa può ancora salire: una sola risposta per il processo, che vale per le finestre aperte e
+ * per le future. La custodisce FluidGlassResources sotto lo stesso lock delle politiche.
+ *
+ * Ogni salita guadagnata coi fotogrammi è una prova del livello raggiunto, e la giudica la discesa misurata. Conta il
+ * tempo di **movimento** passato lassù, mai l'orologio: chi sale, legge per un minuto e crolla al primo gesto ha retto
+ * un istante, non un minuto.
+ *  - Ha retto [ProvenNs] di moto, quanto ne chiede la salita: il livello è buono, la discesa non conta.
+ *  - Prima, con due finestre cattive di fila: non regge, e non ci si riprova.
+ *  - Prima, con tre ritardi di fila: può essere un inciampo (una pagina pesante che si apre). Il primo si perdona, il
+ *    secondo no.
+ */
 internal class GlassLowGpuTrial(val enabled: Boolean = SimpleGlassOnLowGpu) {
-  var refused = false
+  var ceiling = GlassOptics.Full
     private set
+  val refused get() = ceiling == GlassOptics.Protected
+  private val stumbles = IntArray(GlassOptics.entries.size)
 
-  fun refuse() { refused = true }
+  /** [level] è sceso per i fotogrammi dopo [heldNs] di movimento. */
+  fun fell(level: GlassOptics, sustained: Boolean, heldNs: Long) {
+    if (heldNs >= ProvenNs) stumbles[level.ordinal] = 0
+    else if (sustained || ++stumbles[level.ordinal] == 2) refuse(level)
+  }
+
+  fun refuse(level: GlassOptics = GlassOptics.Reduced) { ceiling = minOf(ceiling, level.lower()) }
+
+  companion object { const val ProvenNs = GlassFrameHistory.RecoveryNs * MaxRecoveryBrake }
 }
 
 /** Politica F7.10. Un solo proprietario serializza letture, frame ed eventi di finestra F7.11.
@@ -50,7 +71,8 @@ internal class GlassQualityPolicy(
 
   private var device = capacity
   internal val lowGpuProfile get() = trial.enabled && device.gpu == GlassGpuClass.Low
-  private val riseBlocked get() = lowGpuProfile && trial.refused
+  private val trialCeiling get() = if (lowGpuProfile) trial.ceiling else GlassOptics.Full
+  private val riseBlocked get() = lowGpuProfile && decision.optics >= trial.ceiling
   private var signals = conditions
   private var technicalLimit = shaderCeiling
   private var appLimit = appCeiling
@@ -182,14 +204,19 @@ internal class GlassQualityPolicy(
    * di un minuto toglie il freno: alla posa dopo quel minuto, o alla discesa dopo. Le discese e le risalite da segnale non
    * lo toccano.
    *
-   * CV-05 · Solo per uscire dal vetro semplice si parte direttamente dal massimo. I fotogrammi buoni con
-   * la ricetta economica dicono poco su quella di Ridotto. Se una discesa misurata riporta a Protetto entro
-   * [QuickFallNs], [trial] impedisce un altro tentativo in tutte le finestre, anche future. Sopra Protetto
-   * resta il freno normale. Un ritorno dopo una pressione di memoria o calore non apre una nuova prova.
+   * CV-05 · Per uscire dal vetro semplice si parte sempre dal massimo, anche dopo una ricaduta: i fotogrammi buoni con
+   * la ricetta economica dicono poco su quella di Ridotto. Ogni discesa misurata passa dal giudizio di [trial], che può
+   * chiudere il livello in tutte le finestre, anche future. Qui il minuto del freno si conta in tempo di movimento.
+   * Una discesa per memoria, calore o risparmio non chiude la prova e non ne apre una nuova: il moto già retto resta.
    */
   private var firstLowRise = true
   private var frameRiseAt = -1L
   private var recoveryBrake = 1
+
+  /** CV-05 · Il movimento misurato a un livello, da quando ci si è saliti coi fotogrammi. -1: nessuna prova aperta. */
+  private var reducedHeldNs = -1L
+  private var fullHeldNs = -1L
+  private var frameRiseMotion = 0L
 
   init { updateRecoveryTime() }
 
@@ -200,24 +227,32 @@ internal class GlassQualityPolicy(
 
   /** Una risalita coi fotogrammi che ha retto più di [QuickFallNs] toglie il freno, anche senza una discesa. */
   private fun releaseBrake(nowNs: Long) {
-    if (recoveryBrake == 1 || frameRiseAt < 0 || nowNs - frameRiseAt <= QuickFallNs) return
+    if (recoveryBrake == 1 || frameRiseAt < 0 || sinceRise(nowNs) <= QuickFallNs) return
     recoveryBrake = 1
     updateRecoveryTime()
   }
 
-  private fun brakeOnFall() {
+  private fun sinceRise(nowNs: Long) = if (lowGpuProfile) frames.motionNs - frameRiseMotion else nowNs - frameRiseAt
+
+  private fun brakeOnFall(reason: GlassQualityReason) {
+    if (lowGpuProfile) {
+      val level = decision.optics
+      val held = if (level == GlassOptics.Full) fullHeldNs else reducedHeldNs
+      // Un livello mai guadagnato coi fotogrammi (l'avvio prima di riconoscere la GPU) non era una prova.
+      if (held >= 0) trial.fell(level, reason == GlassQualityReason.TwoBadWindows, held)
+      fullHeldNs = -1L
+      if (level == GlassOptics.Reduced) {
+        reducedHeldNs = -1L
+        firstLowRise = true
+      }
+    }
     if (frameRiseAt < 0) return
-    val elapsed = clock - frameRiseAt
-    // Solo il ritorno misurato da Ridotto a Protetto risponde alla prova. Un Ridotto imposto dal
-    // risparmio energetico sopra un livello Pieno già guadagnato non è una promozione da Protetto.
-    if (lowGpuProfile && decision.optics == GlassOptics.Reduced && frameLevel == GlassOptics.Reduced &&
-      elapsed in 0..QuickFallNs) trial.refuse()
-    recoveryBrake = if (elapsed <= QuickFallNs) minOf(MaxRecoveryBrake, recoveryBrake * 2) else 1
+    recoveryBrake = if (sinceRise(clock) <= QuickFallNs) minOf(MaxRecoveryBrake, recoveryBrake * 2) else 1
     frameRiseAt = -1L
   }
 
   /** Il livello più alto che i segnali di adesso lascerebbero, sotto il tetto dei fotogrammi e i tetti tecnici. */
-  private val signalCeiling get() = if (riseBlocked) decision.optics else minOf(frameLevel, technicalLimit ?: GlassOptics.Full, appLimit)
+  private val signalCeiling get() = minOf(minOf(frameLevel, trialCeiling), technicalLimit ?: GlassOptics.Full, appLimit)
 
   /** Una discesa da segnale aspetta ancora la risalita: un livello sotto il tetto, la riga in pressione, il prefetch fermo. */
   private val signalPending get() = decision.optics < signalCeiling || memoryPressured || !prefetch
@@ -393,7 +428,12 @@ internal class GlassQualityPolicy(
         frameLevel = maxOf(frameLevel, decision.optics)
         if (decision.optics > before) {
           frameRiseAt = nowNs
-          if (lowGpuProfile && before == GlassOptics.Protected) firstLowRise = false
+          frameRiseMotion = frames.motionNs
+          if (lowGpuProfile && before == GlassOptics.Protected) {
+            firstLowRise = false
+            reducedHeldNs = 0L
+          }
+          if (decision.optics == GlassOptics.Full) fullHeldNs = 0L
           updateRecoveryTime()
         }
         return reason
@@ -437,12 +477,16 @@ internal class GlassQualityPolicy(
     evidence: GlassFrameEvidence, droppedReports: Int = 0,
   ): GlassQualityReason? {
     if (!observeClock(nowNs) || !moving || frameTimeNs !in motionStart..nowNs) return null
+    val motionBefore = frames.motionNs
     val reason = frames.record(frameTimeNs, period, totalDurationNs, deadlineNs, workNs, evidence, droppedReports, canRecover)
-      ?: return null
+    val step = frames.motionNs - motionBefore
+    if (reducedHeldNs >= 0 && decision.optics > GlassOptics.Protected) reducedHeldNs += step
+    if (fullHeldNs >= 0 && decision.optics == GlassOptics.Full) fullHeldNs += step
+    if (reason == null) return null
     if (reason == GlassQualityReason.TwoBadWindows && !cooldownOver()) return null
     // Già al minimo (anche per calore): un voto negativo non è una ricaduta.
     if (lowGpuProfile && decision.optics == GlassOptics.Protected) return null
-    brakeOnFall()
+    brakeOnFall(reason)
     val published = publish(decision.optics.lower(), reason)
     // Una discesa da fotogrammi abbassa il tetto dei fotogrammi: da qui si risale solo col moto misurato.
     frameLevel = minOf(frameLevel, decision.optics)
@@ -451,7 +495,7 @@ internal class GlassQualityPolicy(
   }
 }
 
-/** F7.26h2 · Una ricaduta entro un minuto da una risalita coi fotogrammi tira il freno ([GlassQualityPolicy]). */
+/** F7.26h2 · Una ricaduta entro un minuto da una risalita coi fotogrammi tira il freno ([GlassQualityPolicy]). Con CV-05 è di moto. */
 private const val QuickFallNs = 60_000_000_000L
 
 /** F7.26h2 · Il freno arriva al più a otto volte i trenta secondi: quattro minuti di moto. */

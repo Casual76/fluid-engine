@@ -73,6 +73,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertInitialFocus
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
@@ -578,7 +579,7 @@ private fun ArchivePassword(session: ArchiveSession) {
     message = session.problem?.let { strings.problem(it) }, actions = listOf(
       FluidAlertAction(label = strings.cancel, onClick = session::dismissPassword),
       FluidAlertAction(label = strings.open, enabled = value.isNotEmpty(), onClick = submit),
-    )) {
+    ), initialFocus = FluidAlertInitialFocus.FirstControl) {
     FluidTextField(value = value, onValueChange = { if (it.length <= 256 && '\u0000' !in it) value = it },
       label = strings.password, secret = true, showClearButton = false,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),

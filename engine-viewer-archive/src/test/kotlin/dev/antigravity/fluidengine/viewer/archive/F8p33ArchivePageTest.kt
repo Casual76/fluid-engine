@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -129,6 +131,19 @@ class F8p33ArchivePageTest {
     compose.runOnIdle { session.requestExport() }
     compose.waitForIdle()
     assertTrue(extractions.isEmpty())
+    document.close()
+  }
+
+  /** R39 · E-168 · L'avviso della password ha una cosa sola da fare: si apre pronto a scrivere, senza un tocco in più. */
+  @Test fun `la password si chiede col campo pronto a scrivere`() {
+    writeZip("segreto.enc" to "uno")
+    val document = openDocument()
+    show { document }
+    val session = sessions.last()
+    compose.runOnIdle { session.requestExport() }
+    compose.waitForIdle()
+    assertNotNull(session.pending)
+    compose.onNode(hasSetTextAction()).assertIsFocused()
     document.close()
   }
 

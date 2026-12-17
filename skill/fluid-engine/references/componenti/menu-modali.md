@@ -1456,6 +1456,13 @@ FluidDateTimeSelection(instant: Instant, zone: ZoneId)           // il risultato
 - **Ore e minuti sono ruote** (R39 · M-151): `FluidTimeWheel` ([controlli-gesto.md](controlli-gesto.md)) al posto dei tasti «−» e «+», che cambiavano di uno (37 tocchi per +37 minuti). A 24 ore due ruote (ore, minuti), a 12 ore tre
   (ore, minuti e AM/PM, nell'ordine della lingua). Ogni ruota è un nodo regolabile per TalkBack: il nome (`FluidLabels.dateTime.hour` e `.minute`; AM/PM prende il suo dalla lingua), il valore, l'intervallo, «Aumenta» e «Diminuisci»
   (`increase`, `decrease`), come prima. Un'ora che non esiste (il salto dell'ora legale) o che si ripete si tratta come prima. Nessuna firma pubblica cambia.
+- **«Conferma» consegna l'ora che si vede, anche mentre la ruota gira** (R39-AC). Un lancio dura fino a tre secondi e la ruota avvisa solo da ferma: prima, toccando «Conferma» in corsa, si consegnava l'ora di prima del gesto. Ora il dito (o il
+  tasto del mouse) che **scende** su «Conferma» ferma tutte le ruote sulla voce al centro, e quella è l'ora consegnata, una volta sola. La riga sopra le ruote scrive l'ora al centro anche mentre girano. Se il dito lascia il tasto senza
+  premere, l'ora resta quella su cui la ruota si è fermata. Mentre una ruota gira il tasto resta acceso, anche partendo da un'ora che non si può scegliere: se l'ora al centro è passata, fuori dai limiti, saltata o ripetuta, non si
+  consegna niente e il foglio porta in vista il motivo. A 12 ore AM e PM valgono come si vedono in quell'istante.
+- **Con la sola tastiera fisica** (R39-AC): il Tab arriva al calendario, a ogni ruota e a «Conferma»; freccia giù e su cambiano l'ora ([controlli-gesto.md](controlli-gesto.md)). Il fuoco porta in vista la fascia del valore, quindi l'ora
+  conta come vista e «Conferma» si accende; senza essere passati dall'ora resta spento (M-151). Per l'ora il margine di «comparso» è mezza fascia, alla grandezza del testo di chi guarda.
+  **Limite**: col testo al 200% in un foglio bassissimo (telefono in orizzontale, schermo diviso) scorrere col dito il minimo indispensabile può lasciare mezza fascia coperta, e allora il tasto aspetta un altro po' di scorrimento.
 - **Il sottotitolo di serie non porta i secondi** (R39 · M-151). Una proposta senza `detail` mostra la data media e l'ora senza secondi, nel formato dell'ora scelto (24 o 12 ore): «9 nov 2026, 12:00», «Nov 9, 2026, 12:00 PM». Prima
   l'ora era `FormatStyle.MEDIUM` e scriveva «08:00:00». Un `detail` dato dall'app si mostra com'è.
 - **Il giorno scelto si vede anche al buio** (R39 · M-151): sul tema scuro e in AMOLED il giorno scelto del calendario è un cerchio pieno nell'accento, col numero `onPrimary` ([date.md](date.md)).
@@ -1632,6 +1639,9 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   pixel veri sul tema scuro e in AMOLED, il sottotitolo senza secondi in italiano, in inglese e a 24 ore, le ruote al posto di «+» e «−», ore e minuti a 24 ore, AM/PM a 12 ore, «Aumenta» e «Diminuisci» per TalkBack;
   `R39M151SelectedDayContrastTest` (`engine-ui`: segno ≥ 3:1 e numero ≥ 4,5:1 su ogni accento e su ogni fondo, scuro e AMOLED), `R39M151BlockSeenTest` (quando un blocco conta come visto) e `R39M151SignatureTest` (le firme
   JVM della R38 restano).
+- `R39AcDateTimeSheetTest.kt` (`sample`, R39-AC, Robolectric: `R39AcConfirmWhileTurningTest`, `R39AcKeyboardTest`, `R39AcSeenTest`) e `R39AcWheelDriverTest` (`engine-ui`): «Conferma» durante il lancio di ogni ruota, col dito ancora
+  giù, col mouse, da TalkBack, a 12 ore e con le animazioni spente; l'ora che non si può scegliere col suo motivo; il primo dito su un'ora mai vista e il gesto annullato; tutto il foglio con la sola tastiera, l'anello nei pixel, M-151
+  tenuto; telefono dritto e in orizzontale, tablet, schermo diviso, testo al 200%.
 - `FluidDateTimeMathTest` (`engine-ui`, 6) e `FluidDateTimeSheetTest` (`sample`, 10): salti e ripetizioni dell'ora legale, anni bisestili e confini di mese, primo giorno della settimana per lingua, limiti e riverifica del passato alla
   conferma, giorni locali a cavallo dell'ora legale e della mezzanotte, minuto iniziale dentro i limiti; la conferma una volta sola con la zona, l'annullo che non conferma, l'orologio riletto alla conferma, il foglio a testo grande, scuro,
   movimento ridotto e inglese, il back che annulla, lo stato che sopravvive al ripristino.

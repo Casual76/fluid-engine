@@ -219,7 +219,12 @@ sotto lo scrim, come in Mail (WWDC25 284, 14:07). Vedi [menu-modali.md](menu-mod
 restare ferma a ogni carattere (P-89). Aggiorna lo stesso stato in `onQueryChange`. Se la pagina legge a sua
 volta `stato.value` si aggiorna anch'essa. La forma con una stringa resta disponibile. Il campo in basso si
 centra entro `FluidScreen.contentMaxWidth` insieme ai comandi vicini (P-90). La crescita si ferma nello spazio
-che resta fra il velo in alto e la tastiera, anche con una riga sola (P-92). Il microfono accetta
+che resta fra il velo in alto e la tastiera, anche con una riga sola (P-92).
+**Se lì non ci sta nemmeno una riga, vince la riga** (R39-AC): su un telefono in orizzontale o a schermo diviso,
+con la tastiera aperta, il campo sale sopra il velo quanto basta per una riga intera, anche col testo al 200%
+(40 dp; il velo è sfumato e il testo resta leggibile). Prima si stringeva fino a 0 dp e non si vedeva che cosa si
+scriveva. Non esce mai dalla finestra, né il vetro né i suoi limiti: se la finestra è più bassa di una riga il campo
+è alto quanto la finestra. In quel caso il vassoio degli allegati non ha posto e torna appena c'è spazio. Il microfono accetta
 `FluidSearchTrailing.voice(onVoice, label = nome)`. Senza nome usa ancora `FluidSearchLabels.dictate` (P-91).
 
 La pagina passa `FluidScreen(search = FluidSearchSpec(…))` oppure `search(spec)` nella dichiarazione della toolbar, che ha precedenza. `query` e `onQueryChange` restano dell’app. Per controllare l’apertura dall’esterno si passano insieme `active` e `onActiveChange`. Altrimenti la schermata conserva lo stato anche alla ricreazione dell’Activity.

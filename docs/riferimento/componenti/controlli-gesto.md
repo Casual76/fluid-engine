@@ -595,6 +595,14 @@ FluidWheelPicker(
   lo scatto resta; un valore da fuori si posa.
 - **TalkBack**: un nodo per colonna, regolabile (nome, valore detto, intervallo, «imposta», «Aumenta» e «Diminuisci»; su
   una ruota che gira dopo l'ultima viene la prima).
+  «Aumenta», «Diminuisci» e «imposta» su una ruota ancora lanciata la fermano, e il passo parte dalla voce al centro
+  (R39-AC): prima la corsa finiva dopo e riscriveva il valore.
+- **La tastiera fisica** (R39-AC), su ogni ruota dell'engine senza che l'app faccia niente: il Tab arriva a ogni colonna, con
+  un anello da 2 dp nell'accento attorno al valore scelto; **freccia giù porta al centro la voce sotto** (la successiva, come
+  `NumberPicker`), freccia su quella sopra, tenute premute ripetono e la ruota sta dietro al valore; sinistra e destra passano
+  da una colonna all'altra. Il fuoco porta in vista la fascia, non una parte a caso della ruota. Col dito e col mouse la ruota
+  non prende il fuoco. La rotella del mouse scorre la pagina o il foglio, non la ruota.
+- **Un gesto annullato non è un lancio** (R39-AC): se il sistema toglie il dito alla ruota, lei si posa sulla voce al centro.
 - **Il costo**: a riposo nessuna scrittura di stato e nessun ridisegno; mentre gira si ridisegnano solo le voci (la
   posizione si legge in disegno) e il moto non alloca per fotogramma. Le voci si misurano una volta (le liste lunghe in
   un anello delle ultime 48).

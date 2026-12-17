@@ -161,7 +161,7 @@ class AiMemoryExtractor private constructor(
    * lunedì sono in 5F» trovi `scuola.classe` anche quando nessuna parola del messaggio nomina il ricordo di prima.
    */
   fun request(turn: AiMemoryTurn, known: List<AiMemory> = emptyList(), keys: List<String> = emptyList()): ChatRequest {
-    val today = LocalDate.ofInstant(Instant.ofEpochMilli(turn.atMillis), zone)
+    val today = Instant.ofEpochMilli(turn.atMillis).atZone(zone).toLocalDate()
     val italian = turn.language == "it"
     val user = buildString {
       append(if (italian) "Messaggio dell'utente:\n«" else "User message:\n«")

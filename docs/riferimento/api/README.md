@@ -28,7 +28,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 36 | 507 |
+| [engine-foundation](foundation.md) | 36 | 508 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 34 |
 | [engine-config](config.md) | 2 | 11 |

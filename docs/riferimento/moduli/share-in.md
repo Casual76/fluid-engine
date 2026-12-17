@@ -356,16 +356,20 @@ mentre salva lo prende il foglio e non fa niente (R4); prima e fuori dal salvata
 Android e l'attività si chiudeva senza che l'app lo sapesse). A salvataggio finito, o mentre il foglio si sta già
 chiudendo, Indietro torna ad Android come sempre. La destinazione scelta si salva per chiave e resta dopo una rotazione.
 
-**La destinazione (R39 · E-165).** Usa un ID stabile per ogni cartella. Finché nessuno ha scelto, il foglio segue
+**La destinazione (R39 · E-165).** Usa un ID stabile e unico per ogni cartella: con due ID uguali vale la prima. Finché nessuno ha scelto, il foglio segue
 `initialDestination` o la prima proposta disponibile. Una scelta a mano o restituita da «Scegli…» vale per ID anche
 se cambiano l'ordine, le altre cartelle o la proposta iniziale. «Salva» aspetta la risposta. Annullare conserva
 la spunta precedente. Una cartella esterna appare una volta sola. Se una cartella scelta sparisce, il foglio spiega
-il motivo e disattiva «Salva» fino a una nuova scelta. `onSave` riceve la destinazione con la spunta.
+il motivo e disattiva «Salva» fino a una nuova scelta; lo stesso se sparisce la `initialDestination` già mostrata con la
+spunta (una proposta mai comparsa nell'elenco non conta: vale la prima). Un elenco **vuoto** può essere solo in arrivo,
+per esempio quando l'app lo ricarica o dopo una rotazione: la scelta aspetta, «Salva» resta spento, e il foglio dice che
+la cartella non c'è solo se l'elenco resta vuoto per un secondo. `onSave` riceve la destinazione con la spunta.
 
 **Durante la copia (R39 · E-164, E-172).** La riga «Copio…» con la barra e il campo «Nome» del file singolo
 si dividono lo stesso spazio. Anche con più file lo spazio della barra resta a copia finita. Con le stesse
 destinazioni il dito ritrova la stessa riga. Un errore che aggiunge un messaggio o «Riprova» richiede spazio
-proprio. Quando ci sono altre righe, il bordo inferiore sfuma. In fondo la sfumatura sparisce e resta spazio
+proprio. Quando ci sono altre righe, il bordo inferiore sfuma: è il contenuto che svanisce nel materiale del foglio, non
+un colore dipinto sopra, quindi non c'è una fascia in nessun tema. In fondo la sfumatura sparisce e resta spazio
 sotto «Scegli…», sopra la barra dei gesti.
 
 **Più file (R39 · E-163).** Le anteprime si dividono la larghezza se ciascuna ha almeno 180 dp a testo normale.

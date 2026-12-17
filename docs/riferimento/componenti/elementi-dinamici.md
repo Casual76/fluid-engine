@@ -991,8 +991,10 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   TalkBack legge lo stato (`FluidActivity.attention`). Solo `FluidTransferState.Paused` dà «In pausa» (F8.111, E-81).
 - **Esiti da controllare (R39 · E-170).** Con uno o più `Review` da soli, la pillola mostra l'icona ferma, senza
   anello. Restano il titolo, «Da controllare» e, se l'app dà `onOpen`, «Apri» nella scheda. I byte dei tentativi
-  finiti non producono una percentuale. Anche quando il conteggio include sia lavori sia esiti, la pillola,
-  la scheda e TalkBack omettono la percentuale. Con un lavoro e quattro esiti si legge «5 trasferimenti».
+  finiti non producono una percentuale. Anche quando il conteggio include sia lavori sia esiti o conflitti, la pillola,
+  la scheda e TalkBack omettono la percentuale. Con un lavoro e quattro esiti si legge «5 trasferimenti» e, nella
+  scheda, «Da controllare: 4». L'anello senza percentuale gira solo se un lavoro è davvero in corso: se tutti aspettano (il
+  Wi-Fi, il loro turno, la persona) resta l'icona, ferma, e la notifica fuori dall'app non ha la barra che gira.
   I comandi agiscono ancora sul lavoro. Tolto l'ultimo esito, se restano lavori, torna la percentuale calcolata
   sui lavori attivi e in pausa. Se la lista si svuota, la pillola sparisce senza spunta.
 - **La pillola dice cosa fa** (F8.36): con un'operazione sola in corso il dettaglio è il suo «in corso» («Eliminazione in

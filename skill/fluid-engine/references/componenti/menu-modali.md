@@ -1186,7 +1186,10 @@ if (mostra) {
   (`FluidAlertInitialFocus.Card`). Il campo aspetta il tocco o il Tab. Se serve scrivere subito, metti il campo
   come primo controllo e passa `initialFocus = FluidAlertInitialFocus.FirstControl`. Vale anche con icona,
   sorgente, dato, finestra separata e alla ricreazione. Le chiamate con il contenuto fra graffe in fondo
-  restano valide. Gli avvisi con soli comandi si comportano come prima.
+  restano valide. Gli avvisi con soli comandi si comportano come prima. La card chiede il fuoco solo se dentro non
+  l'ha nessuno: un campo che l'app attiva da sé (`LaunchedEffect(Unit) { requester.requestFocus() }`) resta attivo, nell'host
+  e nella finestra separata. Un avviso che nasce sotto un altro aspetta il suo turno, e uno che ne aveva un altro sopra
+  riprende il fuoco come all'apertura quando quello si chiude: un `FluidPromptAlert` torna pronto a scrivere.
 - **Tab, frecce, Esc e ritorno del fuoco** sono quelli degli altri modali (P-74, § «Il fuoco, il back, la semantica»).
 - **Senza host, o `inHost = false`**: il `Dialog` di piattaforma — vetro dipinto, arriva da 1,12 (scende a 1), card ≤ 280 dp.
 
@@ -1622,6 +1625,9 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   conferma, giorni locali a cavallo dell'ora legale e della mezzanotte, minuto iniziale dentro i limiti; la conferma una volta sola con la zona, l'annullo che non conferma, l'orologio riletto alla conferma, il foglio a testo grande, scuro,
   movimento ridotto e inglese, il back che annulla, lo stato che sopravvive al ripristino.
 - `R38E116SearchPickerTest` (`sample`, R38 · E-116) e `R38ArchiveUiComponentsTest` (`engine-ui`): 380 voci con «Consigliati» (`featured = true`) in cima, badge ad alto contrasto, filtro chip categoria, ricerca senza accenti, voci disabilitate, semantica TalkBack (`Heading`, `Role.Button`, `Disabled`, `LiveRegion`) e regola del fuoco di E-108 bis (nessun furto di fuoco all'apertura di serie e nessuna riapertura tastiera su ricomposizione con `autoFocus = true`).
+- `R39AlertFocusHandoffTest` (`sample`, R39 · E-168), con le due firme di `fluidGlassModalObscured`: il campo attivato
+  dall'app resta attivo, nell'host e nella finestra; un `FluidPromptAlert` nato sotto un altro avviso, o interrotto da un
+  altro avviso, torna pronto a scrivere, col dito e con la tastiera fisica.
 - `R39P74PopoverKeyboardTest`, `R39P74PopoverReturnFocusTest`, `R39P74PopoverTalkBackTest` (`sample`, R39 · P-74): col
   popover modale (portale di base e menu «+» della barra di scrittura) il fuoco della tastiera entra nella prima riga, il Tab
   e Maiusc+Tab girano dentro le righe senza toccare la pagina, Esc e Indietro chiudono e, con

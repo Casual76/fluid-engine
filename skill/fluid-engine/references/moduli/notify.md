@@ -264,6 +264,10 @@ ne va e la pillola riprende il posto; l'esito di un'attività finita fuori resta
 (dentro la composizione). L'avanzamento, che fuori nessuno disegna, lo rilegge lo specchio una volta al secondo **solo
 mentre l'app è fuori**.
 
+**Un lavoro che aspetta la persona** («Da controllare», o in coda dietro a un esito) non è in pausa e non lavora:
+`FluidLiveUpdate(attention = true)` (R39 · E-170) toglie la barra che gira quando non c'è una misura, e il testo dice cosa
+aspetta. Lo mettono da sé lo specchio della pillola e `FluidTransferOverview.toLiveUpdate`.
+
 **I comandi** della notifica (Pausa, Annulla, Termina) chiamano la stessa funzione della pillola finché il processo è
 vivo; un tasto di un processo morto toglie la notifica vecchia.
 

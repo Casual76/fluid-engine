@@ -155,6 +155,31 @@ abstract class R39AcSheetFixture {
     swipe(center, center.copy(y = center.y - rows * 160f), 120)
   }
 
+  /**
+   * Un dito per ruota, tutti insieme: ogni ruota gira del numero di voci detto (avanti se positivo), il dito si ferma e si alza
+   * senza lancio. Le ruote partono e si posano negli stessi fotogrammi. A xhdpi una voce e' 64 px; i primi 20 fanno la presa.
+   */
+  protected fun insieme(vararg drags: Pair<String, Int>) {
+    val centres = drags.map { (name, _) -> wheel(name).fetchSemanticsNode().let { it.positionInRoot + Offset(it.size.width / 2f, it.size.height / 2f) } }
+    val origin = wheel(drags[0].first).fetchSemanticsNode().positionInRoot
+    wheel(drags[0].first).performTouchInput {
+      centres.forEachIndexed { i, c -> down(i, c - origin) }
+      fun all(by: (Int) -> Float) { drags.forEachIndexed { i, (_, rows) -> updatePointerBy(i, Offset(0f, -by(rows))) }; move(16) }
+      all { if (it > 0) 20f else -20f }
+      repeat(8) { all { rows -> rows * 8f } }
+      repeat(3) { all { 0.5f }; all { -0.5f } }
+      advanceEventTime(200)
+      centres.indices.forEach { up(it) }
+    }
+  }
+
+  /** Un fotogramma alla volta, a tempo fermo: [each] vede ogni stato in mezzo. */
+  protected fun frames(count: Int, each: (Int) -> Unit = {}) = repeat(count) {
+    compose.runOnUiThread { Snapshot.sendApplyNotifications() }
+    compose.mainClock.advanceTimeByFrame()
+    each(it)
+  }
+
   protected fun settle() {
     compose.mainClock.autoAdvance = true
     compose.waitForIdle()

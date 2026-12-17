@@ -246,13 +246,15 @@ private fun DateTimeBody(
       DateTimeChoiceRow(words.choose, custom, { custom = true })
     }
     if (custom) {
+      // Giorno e ora partono da quello scelto adesso e non da [local], che e' dell'ultima composizione: un giorno toccato
+      // nell'istante in cui la ruota si ferma riportava l'ora a quella di prima (R39-AC).
       // La griglia del mese e' il calendario in pagina (F8.8), con la testata e le frecce sue: un giorno solo, il mese che
       // cambia col dito, le sette colonne vere col testo grande. Le descrizioni restano quelle intere, con l'anno.
       FluidCalendarContent(
         selection = FluidDateSelection.Single(local.toLocalDate()),
         onSelectionChange = { picked ->
           state.calendarSeen.value = true
-          (picked as? FluidDateSelection.Single)?.date?.let { update(LocalDateTime.of(it, local.toLocalTime())) }
+          (picked as? FluidDateSelection.Single)?.date?.let { update(LocalDateTime.of(it, LocalDateTime.parse(localText).toLocalTime())) }
         },
         modifier = Modifier.fillMaxWidth().bringIntoViewRequester(calendarRequester).seenWhenShown(state.calendarSeen, seenMargin),
         state = calendar,
@@ -272,7 +274,7 @@ private fun DateTimeBody(
         time = local.toLocalTime(),
         onTimeChange = { picked ->
           state.timeSeen.value = true
-          update(LocalDateTime.of(local.toLocalDate(), picked))
+          update(LocalDateTime.of(LocalDateTime.parse(localText).toLocalDate(), picked))
         },
         modifier = Modifier.seenWhenShown(state.timeSeen, timeMargin),
         use24Hour = use24Hour,

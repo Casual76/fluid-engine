@@ -10,12 +10,15 @@ import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -24,6 +27,9 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.text.DateFormatSymbols
 import java.time.LocalTime
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Le parole di una durata a ruota: le unita' ferme nella fascia (il timer di Orologio scrive «ore», «min», «s») e i
@@ -131,11 +137,15 @@ internal fun FluidDurationWheelColumns(
   val hours = (clamped / 3600L).toInt()
   val minutes = ((clamped % 3600L) / 60L).toInt()
   val secs = (clamped % 60L).toInt()
-  val current by rememberUpdatedState(clamped)
+  // Le parti come le mostrano le ruote, anche sotto il minimo: zero minuti da soli non valgono, accanto a due ore si'.
+  val latest = rememberFluidWheelLatest(clamped)
   val change by rememberUpdatedState(onSecondsChange)
   fun propose(h: Int, m: Int, s: Int) {
-    val next = fluidDurationClamp(h * 3600L + m * 60L + s, maxHours, showSeconds, interval, minimumSeconds)
-    if (next != current) change(next)
+    val before = fluidDurationClamp(latest.value, maxHours, showSeconds, interval, minimumSeconds)
+    val parts = h * 3600L + m * 60L + s
+    val next = fluidDurationClamp(parts, maxHours, showSeconds, interval, minimumSeconds)
+    latest.propose(parts)
+    if (next != before) change(next)
   }
   val minuteCount = 60 / interval
   val columns = buildList {
@@ -143,7 +153,7 @@ internal fun FluidDurationWheelColumns(
       FluidWheelColumn(
         count = maxHours.coerceAtLeast(0) + 1,
         selected = hours,
-        onSelectedChange = { propose(it, (current % 3600L / 60L).toInt(), (current % 60L).toInt()) },
+        onSelectedChange = { propose(it, (latest.value % 3600L / 60L).toInt(), (latest.value % 60L).toInt()) },
         label = remember { { i: Int -> i.toString() } },
         unit = units.hours,
         contentDescription = units.hoursName,
@@ -153,7 +163,7 @@ internal fun FluidDurationWheelColumns(
       FluidWheelColumn(
         count = minuteCount,
         selected = minutes / interval,
-        onSelectedChange = { propose((current / 3600L).toInt(), it * interval, (current % 60L).toInt()) },
+        onSelectedChange = { propose((latest.value / 3600L).toInt(), it * interval, (latest.value % 60L).toInt()) },
         label = remember(interval) { { i: Int -> (i * interval).toString() } },
         cyclic = cyclic,
         unit = units.minutes,
@@ -165,7 +175,7 @@ internal fun FluidDurationWheelColumns(
         FluidWheelColumn(
           count = 60,
           selected = secs,
-          onSelectedChange = { propose((current / 3600L).toInt(), (current % 3600L / 60L).toInt(), it) },
+          onSelectedChange = { propose((latest.value / 3600L).toInt(), (latest.value % 3600L / 60L).toInt(), it) },
           label = remember { { i: Int -> i.toString() } },
           cyclic = cyclic,
           unit = units.seconds,
@@ -270,15 +280,17 @@ internal fun FluidTimeWheelColumns(
 ) {
   val interval = fluidWheelMinuteInterval(minuteInterval)
   val shown = time.withSecond(0).withNano(0).withMinute(time.minute / interval * interval)
-  val current by rememberUpdatedState(shown)
+  val latest = rememberFluidWheelLatest(shown)
   val change by rememberUpdatedState(onTimeChange)
   fun propose(next: LocalTime) {
-    if (next != current) change(next)
+    if (next == latest.value) return
+    latest.propose(next)
+    change(next)
   }
   val minuteColumn = FluidWheelColumn(
     count = 60 / interval,
     selected = shown.minute / interval,
-    onSelectedChange = { propose(current.withMinute(it * interval)) },
+    onSelectedChange = { propose(latest.value.withMinute(it * interval)) },
     label = remember(interval) { { i: Int -> (i * interval).toString().padStart(2, '0') } },
     cyclic = true,
     contentDescription = minuteDescription,
@@ -291,7 +303,7 @@ internal fun FluidTimeWheelColumns(
       FluidWheelColumn(
         count = 24,
         selected = shown.hour,
-        onSelectedChange = { propose(current.withHour(it)) },
+        onSelectedChange = { propose(latest.value.withHour(it)) },
         label = remember { { i: Int -> i.toString().padStart(2, '0') } },
         cyclic = true,
         contentDescription = hourDescription,
@@ -305,16 +317,16 @@ internal fun FluidTimeWheelColumns(
       count = 12,
       // 12, 1, 2, … 11: la voce 0 e' «12», come in iOS.
       selected = shown.hour % 12,
-      onSelectedChange = { index -> propose(fluidTimeWheelHour12(current, index)) },
+      onSelectedChange = { index -> propose(fluidTimeWheelHour12(latest.value, index)) },
       label = remember { { i: Int -> if (i == 0) "12" else i.toString() } },
       cyclic = true,
       contentDescription = hourDescription,
       textAlign = TextAlign.End,
-    ).withTravel { index, rows -> propose(fluidTimeWheelHour12(current, index, rows)) }
+    ).withTravel { index, rows -> propose(fluidTimeWheelHour12(latest.value, index, rows)) }
     val periodColumn = FluidWheelColumn(
       count = 2,
       selected = if (shown.hour < 12) 0 else 1,
-      onSelectedChange = { p -> propose(current.withHour(current.hour % 12 + if (p == 0) 0 else 12)) },
+      onSelectedChange = { p -> propose(latest.value.let { it.withHour(it.hour % 12 + if (p == 0) 0 else 12) }) },
       label = remember(symbols) { { i: Int -> symbols[i] } },
       // R39 (M-151): la ruota di AM e PM ha un nome per TalkBack, preso dalla lingua («AM/PM»): senza, leggeva solo il valore.
       contentDescription = symbols[0] + "/" + symbols[1],
@@ -327,6 +339,48 @@ internal fun FluidTimeWheelColumns(
     state.Bind(hour = first, minute = first + 1, period = if (use24Hour) -1 else if (periodFirst) 0 else 2, interval = interval)
   }
   FluidWheelColumns(columns, state?.hold, modifier, enabled)
+}
+
+/**
+ * R39-AC · Il valore di piu' ruote affiancate che ne compongono uno solo (un'ora, una durata), da cui ogni ruota parte per
+ * cambiare la parte sua. E' l'**ultimo proposto**, non quello dell'ultima composizione: due ruote che si fermano nello stesso
+ * fotogramma parlano tutt'e due prima che la pagina si ricomponga, e la seconda riportava la prima al valore di prima.
+ *
+ * Il valore vero resta del chiamante. Quando ne compone un altro vale quello; se non accetta (lo rifiuta, o ne tiene uno
+ * uguale a prima) due fotogrammi dopo si torna al suo, lo stesso tempo che aspetta la ruota per tornare indietro.
+ */
+internal class FluidWheelLatest<T>(private var shown: T, private val scope: CoroutineScope) {
+  /** Da qui parte la prossima proposta. Si legge nei gesti, mai nella composizione. */
+  var value: T = shown
+    private set
+
+  private var answer: Job? = null
+
+  /** Una ruota propone [next]. L'attesa e' una sola: quella di prima non deve cancellare una proposta appena fatta. */
+  fun propose(next: T) {
+    value = next
+    answer?.cancel()
+    answer = scope.launch {
+      withFrameNanos { }
+      withFrameNanos { }
+      value = shown
+    }
+  }
+
+  /** Il chiamante mostra [now]. */
+  fun composed(now: T) {
+    if (now == shown) return
+    shown = now
+    value = now
+  }
+}
+
+@Composable
+internal fun <T> rememberFluidWheelLatest(shown: T): FluidWheelLatest<T> {
+  val scope = rememberCoroutineScope()
+  val latest = remember(scope) { FluidWheelLatest(shown, scope) }
+  SideEffect { latest.composed(shown) }
+  return latest
 }
 
 // ---------------------------------------------------------------------------------------------

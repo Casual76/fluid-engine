@@ -710,10 +710,16 @@ fun FluidShareInSheet(
     onChooseDestination != null -> destinations + external
     else -> destinations
   }
-  val chosen = if (manual) {
-    shown.firstOrNull { it.id == chosenId }
-  } else {
-    shown.firstOrNull { it.id == initialDestination } ?: shown.firstOrNull()
+  // La cartella proposta (di solito da una scorciatoia) è già stata mostrata come scelta: se poi sparisce, non si passa
+  // alla prima dell'elenco senza dirlo.
+  var proposed by rememberSaveable(state) { mutableStateOf<String?>(null) }
+  val suggestion = shown.firstOrNull { it.id == initialDestination }
+  if (suggestion != null) SideEffect { proposed = suggestion.id }
+  val suggestionGone = !manual && suggestion == null && proposed != null && proposed == initialDestination && shown.isNotEmpty()
+  val chosen = when {
+    manual -> shown.firstOrNull { it.id == chosenId }
+    suggestionGone -> null
+    else -> suggestion ?: shown.firstOrNull()
   }
   // Un elenco vuoto può essere solo in arrivo (l'app lo ricarica, o il foglio è appena rinato): la scelta aspetta, «Salva»
   // resta spento, e per un istante non si dice che la cartella non c'è più.
@@ -730,6 +736,8 @@ fun FluidShareInSheet(
     // Se il volume ricompare non riattivare «Salva» senza una conferma.
     if (chosenId != null && !awaiting) SideEffect { chosenId = null }
     if (awaiting && !waitedEnough) null else ShareInDestinationStrings.of(fluidLanguage())
+  } else if (suggestionGone) {
+    ShareInDestinationStrings.of(fluidLanguage())
   } else null
   val renaming = editableName && state.single != null
   val nameOk = !renaming || state.singleName() != null

@@ -224,4 +224,27 @@ class R39E165DestinationTest {
     compose.runOnIdle { list = listOf(one, three) }
     save("3")
   }
+
+  /** La cartella della scorciatoia sparisce a foglio aperto: non si salva nella prima dell'elenco senza dirlo. */
+  @Test fun aMissingSuggestionNeverRedirectsSaveAndANewOneIsFollowed() {
+    initial = "3"
+    val restore = show()
+    row("3").assertIsSelected()
+    compose.runOnIdle { list = listOf(one, two) }
+    row("1").assertIsNotSelected()
+    compose.onNodeWithText(gone).assertExists()
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+    restore.emulateSavedInstanceStateRestore()
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+    compose.runOnIdle { initial = "2" }
+    compose.onNodeWithText(gone).assertDoesNotExist()
+    save("2")
+  }
+
+  /** Una proposta che nell'elenco non c'è mai stata non conta: vale la prima, come sempre. */
+  @Test fun aSuggestionNeverSeenFallsBackToTheFirst() {
+    initial = "9"
+    show()
+    save("1")
+  }
 }

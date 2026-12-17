@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.sample.r39
 
 import android.view.View
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -122,7 +123,8 @@ class R39E162MoreMenuTest : R39TransferScene() {
     assertTrue("bersaglio della voce: $cell", cell.height >= 48 * d - 1)
     assertEquals("ultima voce intera", target.size.height.toFloat(), cell.height, 1f)
     val end = shot("menu-$name-fondo")
-    last.performTouchInput { click() }
+    // A 3 px dal suo bordo di sopra: se la geometria del dito non segue i margini ridotti prende la voce prima.
+    last.performTouchInput { click(Offset(centerX, 3f)) }
     advance(600)
     assertEquals(listOf("Dimensione"), calls)
     if (scrolls) {

@@ -60,6 +60,8 @@ class R39TransferPillStillTest : R39TransferScene() {
     assertEquals("gira senza un lavoro in corso", emptyList<String>(), wrong)
   }
 
+  private var where = ""
+
   /** Quanti pixel della pillola cambiano da soli, a riposo. */
   private fun moving(title: String): Int {
     val box = compose.onAllNodesWithContentDescription(title).fetchSemanticsNodes().first().boundsInWindow
@@ -74,13 +76,23 @@ class R39TransferPillStillTest : R39TransferScene() {
     val before = pixels()
     advance(200)
     val after = pixels()
-    return before.indices.count { before[it] != after[it] }
+    val changed = before.indices.filter { before[it] != after[it] }
+    if (changed.isNotEmpty()) {
+      // Se la prova cade: l'anello muove circa 300 pixel a ogni passo; un cambio grande e uno solo non è l'anello.
+      val width = box.width.toInt()
+      val next = List(4) { advance(200); pixels() }
+      val steps = (listOf(after) + next).zipWithNext { a, b -> a.indices.count { a[it] != b[it] } }
+      where = "x ${changed.minOf { it % width }}..${changed.maxOf { it % width }}, y ${changed.first() / width}..${changed.last() / width} " +
+        "su ${width}x${box.height.toInt()}, poi $steps"
+    }
+    return changed.size
   }
 
   @Test fun inAttesaDelWifiConUnEsitoStaFerma() {
     items = listOf(item("a", FluidTransferState.Waiting), item("r", FluidTransferState.Review))
     host(glass = true)
-    assertEquals(0, moving("2 trasferimenti"))
+    val moved = moving("2 trasferimenti")
+    assertEquals("la pillola si muove da ferma: $where", 0, moved)
   }
 
   @Test fun conUnLavoroInCorsoEUnEsitoGira() {

@@ -4237,7 +4237,8 @@ internal fun FluidTopBarTitle(
         // trasformazione, non prima: il nodo è uno, quello del testo, e il suo riquadro è quello della scritta che si vede.
         .semantics {
           testTag = FluidDockedTitleTag
-          if (collapseProgress.value >= 0.5f && !hidden) heading() else hideFromAccessibility()
+          // Una barra senza titolo (la scheda di un file sconosciuto) non ha un'intestazione vuota da far incontrare.
+          if (collapseProgress.value >= 0.5f && !hidden && title.isNotBlank()) heading() else hideFromAccessibility()
         },
       style = compactStyle,
       maxLines = 1,

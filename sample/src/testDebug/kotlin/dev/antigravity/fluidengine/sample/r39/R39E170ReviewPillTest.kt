@@ -142,4 +142,22 @@ class R39E170ReviewPillTest : R39TransferScene() {
     assertEquals(0.5f, activities.current!!.progress!!.invoke(), 0.001f)
     assertTrue(speech("2 trasferimenti").all { "50%" in it })
   }
+
+  @Test fun unAttivoEUnConflittoNonMostranoLaPercentualeDelSoloAttivo() {
+    val conflict = review.copy(id = "c", state = FluidTransferState.Conflict)
+    items = listOf(active, conflict)
+    host()
+    noProgress("2 trasferimenti", reviewOnly = false)
+    // Due conflitti: nessuna delle due frazioni è quella del totale.
+    items = listOf(conflict, conflict.copy(id = "d", bytesDone = 10L))
+    advance(900)
+    noProgress("2 trasferimenti", reviewOnly = false)
+    // Da solo il conflitto tiene la sua misura, e l'attivo da solo riprende la sua.
+    items = listOf(conflict)
+    advance(900)
+    assertEquals(0.75f, activities.current!!.progress!!.invoke(), 0.001f)
+    items = listOf(active)
+    advance(900)
+    assertEquals(0.25f, activities.current!!.progress!!.invoke(), 0.001f)
+  }
 }

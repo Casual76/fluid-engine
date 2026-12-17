@@ -1139,8 +1139,8 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
  * della lista non conta.
  *
  * R39 · E-170 · Con soli esiti da controllare resta l'icona, senza anello. Se il totale comprende anche esiti
- * da controllare, la percentuale dei soli lavori in corso o in pausa non descrive il totale e viene omessa. L'anello senza
- * percentuale gira solo se un lavoro è davvero in corso; se tutti aspettano resta l'icona, ferma.
+ * da controllare o conflitti, la percentuale dei soli lavori in corso o in pausa non descrive il totale e viene omessa.
+ * L'anello senza percentuale gira solo se un lavoro è davvero in corso; se tutti aspettano resta l'icona, ferma.
  *
  * @param onOpen «Apri» nella card: di solito la pagina «Trasferimenti».
  */
@@ -1160,8 +1160,9 @@ fun FluidTransferActivity(
   val attention = overview.attention
   val lead = overview.running ?: active.firstOrNull() ?: paused.firstOrNull() ?: attention.firstOrNull()
   val around = active.size + paused.size + attention.size
-  // E-170 · I byte dei tentativi conclusi non misurano il lavoro rimasto. Il conflitto conserva la sua frazione.
-  val showProgress = attention.none { it.state == FluidTransferState.Review }
+  // E-170 · I byte dei tentativi conclusi non misurano il lavoro rimasto. Il conflitto da solo conserva la sua frazione; in
+  // mezzo ad altri no: il titolo li conta tutti e la percentuale sarebbe solo di una parte.
+  val showProgress = attention.isEmpty() || (around == 1 && attention.none { it.state == FluidTransferState.Review })
   if (showProgress) {
     val fraction = overview.progress ?: lead?.progress ?: 0f
     // Scriviamo dopo la composizione. Nel passaggio a «Da controllare» la vecchia faccia non torna allo zero.

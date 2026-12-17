@@ -612,14 +612,18 @@ ferme nella fascia. Il valore è uno, in secondi; **le colonne sono collegate**:
 secondo, o un minuto senza secondi) non si sceglie, la colonna più piccola sale al minimo, come il `countDownTimer` di
 `UIDatePicker`. I minuti possono andare a passi (un divisore di 60), come in iOS. **Di serie nessuna colonna gira**,
 come il timer di Orologio di iOS 26 e 27 (sopra «0 ore» e «0 s» non c'è niente); con `cyclic = true` minuti e secondi
-girano, come la ruota di `countDownTimer` fino a iOS 13 (F8.2c).
+girano, come la ruota di `countDownTimer` fino a iOS 13 (F8.2c). Il minimo vale per la durata intera: zero minuti accanto a
+due ore restano zero, anche se le due ruote si fermano insieme (R39-AC).
 
 **FluidTimeWheel**: l'ora di `UIDatePicker`, in 24 o 12 ore (di serie quello del sistema), le colonne nell'ordine della
 lingua (AM e PM prima dell'ora in coreano e giapponese). In 12 ore la ruota delle ore che passa da 11 a 12 **gira AM e
 PM**, come in iOS; i minuti non portano le ore. **Il verso viene dal moto vero della colonna** (F8.2d): la ruota conta
 le voci fatte col segno, quindi 8 AM portate avanti di 6 voci fanno le 2 PM e indietro di 6 le 2 AM, un lancio lungo
 gira AM e PM a ogni passaggio fra 11 e 12, e un giro intero gira solo AM e PM. Fino a F8.2c il verso era la strada corta
-fra due voci, ambigua su 6 voci e sbagliata oltre. È fatta per prendere il posto dei tasti «−» e «+» di
+fra due voci, ambigua su 6 voci e sbagliata oltre. **AM e PM girano mentre le ore passano le 12, non quando si fermano**
+(R39-AC): fra 11 e 12 le due ruote fanno il passo insieme, come due ruote dentate, quindi in ogni istante la parte del giorno
+nella fascia è quella che si consegnerebbe. Se il dito gira AM e PM mentre girano anche le ore vince quello che ha messo il
+dito; se l'app rifiuta l'ora tornano indietro tutt'e due. È fatta per prendere il posto dei tasti «−» e «+» di
 `FluidDateTimeSheet` (F8.8), e dalla R39 (M-151) è quello che il foglio usa: ore e minuti girano col dito, a 12 ore con la
 ruota di AM e PM, che per TalkBack si chiama «AM/PM» (le due parole della lingua, senza parole nuove).
 
@@ -631,6 +635,10 @@ ruota di AM e PM, che per TalkBack si chiama «AM/PM» (le due parole della ling
 - **Un tasto dell'app accanto a una ruota** («Avvia» sotto `FluidDurationWheel`) toccato mentre lei gira legge ancora il valore
   di prima: la ruota avvisa da ferma. Dentro l'engine ci pensano il foglio data e ora, «Ripeti», `FluidDurationCapsule` e
   le ruote del calendario (R39-AC, `FluidWheelHold`, `internal`); per le app non c'è ancora un'API pubblica.
+- **Più colonne che fanno un valore solo** (un'ora, una data): due ruote possono fermarsi nello stesso fotogramma, e
+  `onSelectedChange` arriva due volte prima che la pagina si ricomponga. Scrivi le parti in stati separati (come nell'esempio
+  sopra) o parti dallo **stato vivo** (`scelta.value.withMinute(…)`), mai da un valore letto nella composizione: la seconda
+  ruota riporterebbe la prima a com'era. `FluidTimeWheel` e `FluidDurationWheel` lo fanno da sé (R39-AC).
 - Una colonna in cui `isEnabled` spegne tutto non ha dove posarsi: almeno una voce deve potersi scegliere.
 
 **Non usarlo quando.** Poche scelte che stanno in vista (`FluidSegmentedControl`, un menu); un valore continuo

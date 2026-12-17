@@ -263,7 +263,7 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
 - `sample/…/r39/R39AcOtherWheelsTest.kt` (Robolectric, R39-AC): `R39AcRecurrenceTest`, «Fine» durante il lancio del numero, della
   frequenza e di tutt'e due, il dito che scende e lascia, TalkBack, la tastiera, «Annulla», il resto di una regola ricca
   intatto; telefono dritto e in orizzontale, tablet, schermo diviso, testo al 200%. `R39AcClosedWhileTurningTest`, la capsula
-  della durata e le ruote del mese e dell'anno chiuse mentre girano.
+  della durata e le ruote del mese e dell'anno chiuse mentre girano, anche coi limiti del calendario.
 - `sample/…/R5C6CalendarWeekdaysTest` (Robolectric, formato telefono): le iniziali dei giorni fanno almeno 4,5:1 in chiaro
   e in scuro nelle scene «I giorni da giustificare» e «I voti di un periodo».
 - `sample/…/F8p8DatesUiTest` (Robolectric, dito vero): il mese trascinato e lanciato, nessun giorno ricomposto durante il

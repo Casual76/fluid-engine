@@ -1462,7 +1462,8 @@ FluidDateTimeSelection(instant: Instant, zone: ZoneId)           // il risultato
 - **«Conferma» consegna l'ora che si vede, anche mentre la ruota gira** (R39-AC). Un lancio dura fino a tre secondi e la ruota avvisa solo da ferma: prima, toccando «Conferma» in corsa, si consegnava l'ora di prima del gesto. Ora il dito (o il
   tasto del mouse) che **scende** su «Conferma» ferma tutte le ruote sulla voce al centro, e quella è l'ora consegnata, una volta sola. La riga sopra le ruote scrive l'ora al centro anche mentre girano. Se il dito lascia il tasto senza
   premere, l'ora resta quella su cui la ruota si è fermata. Mentre una ruota gira il tasto resta acceso, anche partendo da un'ora che non si può scegliere: se l'ora al centro è passata, fuori dai limiti, saltata o ripetuta, non si
-  consegna niente e il foglio porta in vista il motivo. A 12 ore AM e PM valgono come si vedono in quell'istante.
+  consegna niente e il foglio porta in vista il motivo. A 12 ore mattina e pomeriggio sono quelli che si leggono in quell'istante: AM e PM girano insieme alle ore mentre passano le 12 (prima solo alla posa, e confermare un attimo prima dava 01:30 per
+  13:30). Ora e minuti che si fermano nello stesso fotogramma restano tutt'e due, e un giorno toccato in quell'istante non riporta indietro l'ora.
 - **Con la sola tastiera fisica** (R39-AC): il Tab arriva al calendario, a ogni ruota e a «Conferma»; freccia giù e su cambiano l'ora ([controlli-gesto.md](controlli-gesto.md)). Il fuoco porta in vista la fascia del valore, quindi l'ora
   conta come vista e «Conferma» si accende; senza essere passati dall'ora resta spento (M-151). Per l'ora il margine di «comparso» è mezza fascia, alla grandezza del testo di chi guarda.
   **Limite**: col testo al 200% in un foglio bassissimo (telefono in orizzontale, schermo diviso) scorrere col dito il minimo indispensabile può lasciare mezza fascia coperta, e allora il tasto aspetta un altro po' di scorrimento.
@@ -1645,6 +1646,8 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
 - `R39AcDateTimeSheetTest.kt` (`sample`, R39-AC, Robolectric: `R39AcConfirmWhileTurningTest`, `R39AcKeyboardTest`, `R39AcSeenTest`) e `R39AcWheelDriverTest` (`engine-ui`): «Conferma» durante il lancio di ogni ruota, col dito ancora
   giù, col mouse, da TalkBack, a 12 ore e con le animazioni spente; l'ora che non si può scegliere col suo motivo; il primo dito su un'ora mai vista e il gesto annullato; tutto il foglio con la sola tastiera, l'anello nei pixel, M-151
   tenuto; telefono dritto e in orizzontale, tablet, schermo diviso, testo al 200%.
+- `R39AcTwoWheelsTest` (`sample`, R39-AC): due ruote che si fermano insieme, per l'ora, la durata, il mese e l'anno, «Ripeti»; l'app che rifiuta; il giorno toccato alla posa. `R39AcNoonTest`: a 12 ore tutte le ore nei due versi, in italiano,
+  inglese e coreano, mezzogiorno e mezzanotte a passi di 2 dp, due giri interi, i lanci. `R39AcPeriodWheelTest`: la ruota di AM e PM a ogni fotogramma, `R39AcNoonPureTest` (`engine-ui`) i conti.
 - `FluidDateTimeMathTest` (`engine-ui`, 6) e `FluidDateTimeSheetTest` (`sample`, 10): salti e ripetizioni dell'ora legale, anni bisestili e confini di mese, primo giorno della settimana per lingua, limiti e riverifica del passato alla
   conferma, giorni locali a cavallo dell'ora legale e della mezzanotte, minuto iniziale dentro i limiti; la conferma una volta sola con la zona, l'annullo che non conferma, l'orologio riletto alla conferma, il foglio a testo grande, scuro,
   movimento ridotto e inglese, il back che annulla, lo stato che sopravvive al ripristino.

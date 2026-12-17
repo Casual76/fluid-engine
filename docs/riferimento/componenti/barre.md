@@ -318,6 +318,9 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
     si riduce a 2 dp, come lo spazio libero oltre il bersaglio finale. Le prove a 168, 180 e 232 dp
     verificano un editor largo almeno 48 dp e i due comandi indipendenti di 48 dp.
     Prove `R38P70BeforeTrailingTest` e `R38P70CommandTargetsTest`.
+    Con la tastiera alta in una finestra stretta, dove avanza una riga sola, il campo sale di un'altra riga finché la fila è
+    aperta (R39-AC, prova `R39AcComposerCommandsTest`): prima la fila si apriva alta 0 dp e il tasto sembrava morto. Resta
+    senza posto solo se la finestra sopra la tastiera è più bassa di due righe.
 - **La riga della voce** prende il posto del testo mentre si ascolta; l'editor resta composto, col suo fuoco.
 - **L'alone** (`FluidComposerHalo`: disegna dietro e sopra il vetro, e sa se il campo è aperto) è del composer
   dell'assistente di engine-ai-ui (`fluidAssistantField`): [../moduli/ai-ui-chat.md](../moduli/ai-ui-chat.md).

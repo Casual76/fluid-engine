@@ -41,6 +41,7 @@ import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -72,6 +73,11 @@ data class FluidDateTimeSelection(val instant: Instant, val zone: ZoneId)
  * once (or touched): never a time the person has not seen. Hours and minutes are wheels, as on iPhone ([FluidTimeWheel]),
  * with AM/PM in 12-hour mode; TalkBack keeps the value and «increase»/«decrease» on each wheel. The default subtitle of a
  * proposal has no seconds. No parameter changed.
+ *
+ * **R39-AC.** A wheel can keep turning for a few seconds after a flick. «Confirm» does not wait: touching it stops every wheel
+ * on the row that is in the middle at that moment, and that is the time it delivers, and the line above the wheels always reads the time in
+ * the middle. If that time cannot be chosen (in the past, out of bounds, skipped or repeated by daylight saving) nothing is
+ * delivered and the sheet says why.
  */
 @Composable
 fun FluidDateTimeSheet(
@@ -163,24 +169,60 @@ private fun DateTimeBody(
     withFrameNanos { }
     calendarRequester.bringIntoView()
   }
+  // R39-AC: che ora c'e' al centro delle ruote mentre girano, e dove sta il motivo se quell'ora non si puo' scegliere.
+  val wheel = remember { FluidTimeWheelState() }
+  val problem = remember { BringIntoViewRequester() }
+  val scope = rememberCoroutineScope()
   val offsets = zone.rules.getValidOffsets(local)
   val instant = if (custom) FluidDateTimeMath.resolve(local, zone, offsetText?.let(ZoneOffset::of))
     else quick?.let(Instant::parse)
   val valid = FluidDateTimeMath.valid(instant, now, min, max)
   val seen = !custom || (state.calendarSeen.value && state.timeSeen.value)
   fun update(value: LocalDateTime) { localText = value.toString(); offsetText = null; rejected = false }
+  // Si conferma quello che si vede: gli stati si leggono nell'istante del gesto, non dall'ultima composizione.
+  // L'istante scelto, se si puo' consegnare; se no null, e il foglio porta in vista il motivo. Un'ora saltata o ripetuta
+  // dall'ora legale ha gia' la sua frase.
+  fun deliverable(): Instant? {
+    val picked = if (custom) FluidDateTimeMath.resolve(LocalDateTime.parse(localText), zone, offsetText?.let(ZoneOffset::of))
+      else quick?.let(Instant::parse)
+    if (picked != null && FluidDateTimeMath.valid(picked, clock.instant(), min, max)) return picked
+    now = clock.instant()
+    if (picked != null) rejected = true
+    scope.launch { withFrameNanos { }; withFrameNanos { }; problem.bringIntoView() }
+    return null
+  }
+  // Ferma le ruote sull'ora al centro, che diventa quella scelta. Vero se una girava.
+  fun holdShown(): Boolean {
+    if (!custom || !wheel.turning) return false
+    val chosen = LocalDateTime.parse(localText)
+    val shown = chosen.with(wheel.stop(chosen.toLocalTime()))
+    if (shown != chosen) update(shown)
+    return true
+  }
+  // Il dito che scende su «Conferma» ferma gia' le ruote: fra il tocco e il rilascio un lancio farebbe un'altra voce, e si
+  // consegnerebbe un numero che chi ha premuto non aveva visto. Se lascia il tasto senza premere, l'ora resta quella.
+  val pressed by rememberUpdatedState { if (!delivered && seen && holdShown()) deliverable() }
+  fun confirmShown() {
+    if (delivered || !seen) return
+    holdShown()
+    val picked = deliverable() ?: return
+    delivered = true
+    confirm(FluidDateTimeSelection(picked, zone))
+  }
   FluidSheetScaffold(
     title = title, message = message,
     actions = {
-      val reason = if (!seen && valid && !delivered) disabledReasonString(R.string.fluid_date_time_check_before_confirm) else null
-      Box {
-        FluidButton(words.confirm, {
-          if (!delivered && seen && FluidDateTimeMath.valid(instant, clock.instant(), min, max)) {
-            delivered = true
-            confirm(FluidDateTimeSelection(instant!!, zone))
-          } else if (seen) { now = clock.instant(); rejected = true }
-        }, modifier = Modifier.fluidDisabledReason(seen, reason),
-          enabled = valid && seen && !delivered, fillWidth = true, size = FluidButtonSize.Large)
+      // A ruota lanciata il valore non e' ancora quello che si vede: il tasto resta acceso, e decide il tocco.
+      val ready = valid || custom && wheel.turning
+      val reason = if (!seen && ready && !delivered) disabledReasonString(R.string.fluid_date_time_check_before_confirm) else null
+      Box(Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+          awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+          pressed()
+        }
+      }) {
+        FluidButton(words.confirm, { confirmShown() }, modifier = Modifier.fluidDisabledReason(seen, reason),
+          enabled = ready && seen && !delivered, fillWidth = true, size = FluidButtonSize.Large)
         if (reason != null) {
           val reasons = rememberFluidDisabledReasonState()
           val haptics = rememberFluidHaptics()
@@ -228,12 +270,10 @@ private fun DateTimeBody(
         labels = calendarWords.copy(previousMonth = words.previousMonth, nextMonth = words.nextMonth),
         fullDayDescriptions = true,
       )
-      val pattern = DateFormat.getBestDateTimePattern(locale, if (use24Hour) "Hm" else "hm")
-      Text(local.format(DateTimeFormatter.ofPattern(pattern, locale)) + " / " + zone.id,
-        style = MaterialTheme.typography.titleMedium)
+      DateTimeShownText(local, wheel, zone, locale, use24Hour)
       // R39 · M-151: ore e minuti (e AM/PM) sono ruote come su iPhone; prima erano due coppie di tasti «-» e «+» che
       // cambiavano di uno (37 tocchi per +37 minuti). La ruota ha il nome, il valore, «aumenta» e «diminuisci» per TalkBack.
-      FluidTimeWheel(
+      FluidTimeWheelColumns(
         time = local.toLocalTime(),
         onTimeChange = { picked ->
           state.timeSeen.value = true
@@ -242,21 +282,37 @@ private fun DateTimeBody(
         modifier = Modifier.seenWhenShown(state.timeSeen, seenMargin),
         use24Hour = use24Hour,
         locale = locale,
+        minuteInterval = 1,
         hourDescription = words.hour,
         minuteDescription = words.minute,
+        enabled = true,
+        state = wheel,
       )
-      if (offsets.isEmpty()) Text(words.gap, color = MaterialTheme.colorScheme.error)
+      if (offsets.isEmpty()) Text(words.gap, Modifier.bringIntoViewRequester(problem), color = MaterialTheme.colorScheme.error)
       if (offsets.size > 1) {
         Text(words.overlap)
-        FluidListGroup {
+        FluidListGroup(Modifier.bringIntoViewRequester(problem)) {
           offsets.forEach { offset ->
             DateTimeChoiceRow("UTC$offset", offsetText == offset.id, { offsetText = offset.id })
           }
         }
       }
     }
-    if (rejected || (instant != null && !valid)) Text(words.invalid, color = MaterialTheme.colorScheme.error)
+    if (rejected || (instant != null && !valid)) {
+      Text(words.invalid, Modifier.bringIntoViewRequester(problem), color = MaterialTheme.colorScheme.error)
+    }
   }
+}
+
+/**
+ * L'ora scelta, in cifre, sopra le ruote. R39-AC: mentre una ruota gira e' quella al centro, la stessa che «Conferma»
+ * consegna; prima restava ferma sull'ora vecchia per tutto il lancio. Si ricompone questa riga sola, quando la voce cambia.
+ */
+@Composable
+private fun DateTimeShownText(local: LocalDateTime, wheel: FluidTimeWheelState, zone: ZoneId, locale: Locale, use24Hour: Boolean) {
+  val shown by remember(local, wheel) { derivedStateOf { local.with(wheel.showing(local.toLocalTime())) } }
+  val pattern = DateFormat.getBestDateTimePattern(locale, if (use24Hour) "Hm" else "hm")
+  Text(shown.format(DateTimeFormatter.ofPattern(pattern, locale)) + " / " + zone.id, style = MaterialTheme.typography.titleMedium)
 }
 
 /** Preserve the engine row family while removing its decorative choice fade at motion scale zero. */
@@ -352,10 +408,12 @@ internal fun fluidDateTimeBlockSeen(top: Float, bottom: Float, visibleTop: Float
 /**
  * Segna [seen] quando il blocco e' stato in vista nel foglio che scorre ([fluidDateTimeBlockSeen], sul rettangolo
  * ritagliato dai suoi genitori) o quando lo si tocca: un dito sul blocco lo ha visto, anche se i tasti ne coprono un pezzo.
- * Visto una volta, resta visto per questa apertura: il modificatore non fa piu' niente.
+ * Visto una volta, resta visto per questa apertura: il modificatore non fa piu' niente, ma **resta al suo posto** (R39-AC).
+ * Prima si toglieva nel mezzo del primo tocco: Compose annullava il gesto ai figli, e quel dito muoveva il foglio invece
+ * della ruota.
  */
 private fun Modifier.seenWhenShown(seen: MutableState<Boolean>, margin: Float): Modifier =
-  if (seen.value) this else this
+  this
     .onGloballyPositioned { coordinates ->
       if (!seen.value && coordinates.isAttached) {
         val top = coordinates.positionInRoot().y

@@ -36,6 +36,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -314,20 +315,34 @@ fun FluidWheelPicker(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
 ) {
+  FluidWheelColumns(columns, rememberFluidWheelDrivers(columns), modifier, enabled)
+}
+
+/** Lo stato vivo delle colonne, uno per colonna. Chi lo tiene sa che cosa c'e' al centro adesso ([FluidTimeWheelState]). */
+@Composable
+internal fun rememberFluidWheelDrivers(columns: List<FluidWheelColumn>): List<FluidWheelDriver> {
+  val scope = rememberCoroutineScope()
+  return remember(columns.size, scope) { List(columns.size) { i -> FluidWheelDriver(scope, columns[i]) } }
+}
+
+/** [FluidWheelPicker] con lo stato delle colonne dato da fuori: quanti [columns], tanti [drivers]. */
+@Composable
+internal fun FluidWheelColumns(
+  columns: List<FluidWheelColumn>,
+  drivers: List<FluidWheelDriver>,
+  modifier: Modifier,
+  enabled: Boolean,
+) {
   val scheme = MaterialTheme.colorScheme
   val density = LocalDensity.current
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val haptics = LocalFluidHaptics.current
   val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
   val labels = LocalFluidLabels.current.dateTime
-  val scope = rememberCoroutineScope()
   val rowScale = density.fontScale.coerceIn(1f, FluidWheelLook.MaxRowScale)
   val rowPx = with(density) { FluidWheelDefaults.RowHeight.toPx() } * rowScale
   val bandPx = rowPx + with(density) { FluidWheelLook.BandExtra.toPx() }
 
-  val drivers = remember(columns.size, scope) {
-    List(columns.size) { i -> FluidWheelDriver(scope, columns[i]) }
-  }
   SideEffect {
     for (i in drivers.indices) drivers[i].update(columns[i], rowPx, reducedMotion, haptics, enabled)
   }
@@ -711,6 +726,14 @@ internal class FluidWheelDriver(
   /** Vero mentre si muove da sola (lancio, assestamento, tocco). */
   val moving: Boolean get() = job?.isActive == true
 
+  /**
+   * R39-AC · Vero da quando il dito la prende a quando il chiamante sa dove si e' fermata: in mezzo la voce al centro
+   * ([centred]) e la scelta del chiamante sono due cose diverse, e chi guarda vede la prima. Falso mentre insegue un valore
+   * gia' scelto (l'app, TalkBack, la tastiera). E' uno stato, e cambia due volte a gesto: a riposo non scrive niente.
+   */
+  var turning: Boolean by mutableStateOf(false)
+    private set
+
   /** L'altezza del cilindro, per l'elastico e per il tocco: la scrive il gesto. */
   var heightPx: Float = 0f
 
@@ -729,6 +752,42 @@ internal class FluidWheelDriver(
 
   /** L'indice della voce al centro adesso. */
   val centred: Int get() = indexOf(fluidDetentRound(position))
+
+  /** R39-AC · La riga (senza modulo) su cui fermarsi adesso: quella al centro, o la piu' vicina che si puo' scegliere. */
+  private fun restRow(): Float {
+    val row = fluidDetentRound(position).let { if (cyclic) it else it.coerceIn(0f, lastIndex) }
+    val allowed = isEnabled ?: return row
+    val index = indexOf(row)
+    if (allowed(index)) return row
+    val other = fluidWheelNearestEnabled(index, count, cyclic, allowed)
+    return if (other < 0) row else fluidDetentNearest(row, other, count, cyclic)
+  }
+
+  /**
+   * R39-AC · Ferma qui la ruota che il dito ha lasciato andare: la voce al centro resta al centro, e la corsa non cambia
+   * piu' il valore da sola. Non avvisa il chiamante: lo chiama chi il valore se lo prende adesso («Conferma» del foglio data
+   * e ora). Se nessun gesto e' in corso non fa niente.
+   */
+  fun stopOnCentre() {
+    if (!turning || count <= 0) return
+    val row = restRow()
+    anchorRow = row
+    glideTo(row)
+  }
+
+  /** La ruota raggiunge [row], gia' scelta: un assestamento corto che non avvisa nessuno. */
+  private fun glideTo(row: Float) {
+    job?.cancel()
+    job = null
+    turning = false
+    if (dragging || reducedMotion || rowPx <= 0f || position == row) {
+      inertia.snapTo(row)
+      position = row
+      notches.restart(indexOf(row))
+    } else {
+      run(row, 0f, settle = true, report = false)
+    }
+  }
 
   private fun indexOf(row: Float): Int {
     val r = row.roundToInt()
@@ -751,6 +810,7 @@ internal class FluidWheelDriver(
 
   fun startDrag() {
     dragging = true
+    turning = true
     notches.restart(centred)
   }
 
@@ -767,6 +827,7 @@ internal class FluidWheelDriver(
 
   /** Il dito porta la ruota a [raw] (in voci, senza elastico). */
   fun dragTo(raw: Float, uptimeMillis: Long, speed: Float) {
+    turning = true
     position = if (cyclic || rowPx <= 0f) raw else {
       val dimension = heightPx
       when {
@@ -831,13 +892,19 @@ internal class FluidWheelDriver(
 
   /**
    * TalkBack, un'azione: la voce [index] e' chiesta subito al chiamante; la ruota la segue quando arriva. [rows] sono le
-   * voci fatte per arrivarci (un passo: ±1); di serie la strada corta.
+   * voci fatte per arrivarci (un passo: ±1); di serie la strada corta. R39-AC: se la ruota sta ancora girando per un lancio,
+   * l'azione la ferma; prima la corsa finiva dopo e riscriveva il valore appena scelto.
    */
   fun select(index: Int, rows: Int? = null): Boolean {
     if (!enabled || count <= 0) return false
     val wanted = if (cyclic) fluidDetentWrap(index, count) else index.coerceIn(0, count - 1)
     val allowed = isEnabled
     if (allowed != null && !allowed(wanted)) return false
+    if (turning) {
+      val row = fluidDetentNearest(position, wanted, count, cyclic)
+      anchorRow = row
+      glideTo(row)
+    }
     val travel = onTravel
     if (travel != null) {
       val moved = rows ?: fluidWheelShortestRows(selected, wanted, count, cyclic)
@@ -848,11 +915,15 @@ internal class FluidWheelDriver(
     return true
   }
 
+  /** Un passo di [delta] voci dal valore scelto o, se il dito l'ha lanciata e gira ancora, da quello che sta al centro. */
   fun step(delta: Int): Boolean {
-    if (count <= 0) return false
-    val next = selected + delta
-    if (!cyclic && (next < 0 || next >= count)) return false
-    return select(next, rows = delta)
+    if (!enabled || count <= 0) return false
+    val row = if (turning) restRow() else null
+    val from = if (row != null) indexOf(row) else selected
+    val done = if (row != null) (row - anchorRow).roundToInt() else 0
+    val next = from + delta
+    if (!cyclic && (next < 0 || next >= count)) return row != null && select(from, rows = done)
+    return select(next, rows = done + delta)
   }
 
   // --- Il motore --------------------------------------------------------------------------------
@@ -865,6 +936,7 @@ internal class FluidWheelDriver(
     report: Boolean = true,
   ) {
     job?.cancel()
+    turning = report
     if (settle) inertia.springTo(position, speed, target, rowPx, response) else inertia.flingTo(position, speed, target, rowPx)
     job = scope.launch {
       val self = coroutineContext[Job]
@@ -930,6 +1002,10 @@ internal class FluidWheelDriver(
     anchorRow = landedRow
     if (asked) {
       if (travel != null) travel(landed, rows) else onSelectedChange(landed)
+    }
+    // Da qui la scelta del chiamante e' quella al centro (R39-AC).
+    turning = false
+    if (asked) {
       // Il chiamante puo' rifiutare: due fotogrammi dopo (la ricomposizione e' passata) la ruota torna alla sua voce.
       withFrameNanos(frame)
       withFrameNanos(frame)
@@ -1062,6 +1138,8 @@ private fun Modifier.wheelGesture(driver: FluidWheelDriver): Modifier = fluidFin
             anchorRaw = driver.rawPosition()
           }
           ?: break
+        // R39-AC: un gesto annullato arriva come un dito che si alza, gia' consumato. Non e' un lancio: la ruota si posa.
+        if (!change.pressed && change.isConsumed) return@awaitEachGesture
         if (!change.pressed) {
           tracker.addPosition(change.uptimeMillis, change.position)
           change.consume()

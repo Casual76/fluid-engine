@@ -8,10 +8,14 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -171,6 +175,79 @@ fun FluidTimeWheel(
   minuteDescription: String = LocalFluidLabels.current.dateTime.minute,
   enabled: Boolean = true,
 ) {
+  FluidTimeWheelColumns(time, onTimeChange, modifier, use24Hour, locale, minuteInterval, hourDescription, minuteDescription,
+    enabled, state = null)
+}
+
+/**
+ * R39-AC · Che ora mostra adesso una ruota dell'ora, per chi deve saperlo senza aspettare che si fermi: il foglio data e ora,
+ * quando si tocca «Conferma» a ruota lanciata. [FluidTimeWheel] avvisa solo da ferma, e un lancio dura anche tre secondi.
+ *
+ * [showing] e [turning] leggono stati della ruota: chi li legge nella composizione si aggiorna mentre gira, mai a riposo.
+ */
+@Stable
+internal class FluidTimeWheelState {
+  private class Columns(
+    val hour: FluidWheelDriver, val minute: FluidWheelDriver, val period: FluidWheelDriver?, val interval: Int,
+  )
+
+  private var columns: Columns? by mutableStateOf(null)
+
+  /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
+  val turning: Boolean
+    get() = columns?.run { hour.turning || minute.turning || period?.turning == true } == true
+
+  /**
+   * L'ora al centro della ruota: per una colonna che gira la voce nella fascia adesso, per le altre quella di [chosen], l'ora
+   * gia' scelta. A 12 ore AM e PM valgono come si vedono: li cambia la ruota delle ore solo quando si ferma.
+   */
+  fun showing(chosen: LocalTime): LocalTime {
+    val at = columns ?: return chosen
+    var time = chosen
+    if (at.minute.turning) time = time.withMinute((at.minute.centred * at.interval).coerceIn(0, 59))
+    val period = at.period
+    if (period == null) {
+      if (at.hour.turning) time = time.withHour(at.hour.centred.coerceIn(0, 23))
+    } else if (at.hour.turning || period.turning) {
+      val hour = if (at.hour.turning) at.hour.centred else time.hour % 12
+      val afternoon = if (period.turning) period.centred == 1 else time.hour >= 12
+      time = time.withHour(hour.coerceIn(0, 11) + if (afternoon) 12 else 0)
+    }
+    return time
+  }
+
+  /** Ferma ogni colonna sulla voce che sta al centro e dice che ora fanno. Chi lo chiama ne fa la nuova ora scelta. */
+  fun stop(chosen: LocalTime): LocalTime {
+    val time = showing(chosen)
+    columns?.run { hour.stopOnCentre(); minute.stopOnCentre(); period?.stopOnCentre() }
+    return time
+  }
+
+  /** La ruota composta adesso; finche' resta. */
+  @Composable
+  fun Bind(hour: FluidWheelDriver, minute: FluidWheelDriver, period: FluidWheelDriver?, interval: Int) {
+    DisposableEffect(this, hour, minute, period, interval) {
+      val mine = Columns(hour, minute, period, interval)
+      columns = mine
+      onDispose { if (columns === mine) columns = null }
+    }
+  }
+}
+
+/** [FluidTimeWheel], con [state] che dice l'ora al centro mentre gira. */
+@Composable
+internal fun FluidTimeWheelColumns(
+  time: LocalTime,
+  onTimeChange: (LocalTime) -> Unit,
+  modifier: Modifier,
+  use24Hour: Boolean,
+  locale: Locale,
+  minuteInterval: Int,
+  hourDescription: String,
+  minuteDescription: String,
+  enabled: Boolean,
+  state: FluidTimeWheelState?,
+) {
   val interval = fluidWheelMinuteInterval(minuteInterval)
   val shown = time.withSecond(0).withNano(0).withMinute(time.minute / interval * interval)
   val current by rememberUpdatedState(shown)
@@ -188,6 +265,7 @@ fun FluidTimeWheel(
     textAlign = TextAlign.Start,
     stateDescription = remember(interval) { { i: Int -> (i * interval).toString().padStart(2, '0') } },
   )
+  val periodFirst = if (use24Hour) false else remember(locale) { fluidTimeWheelPeriodFirst(locale) }
   val columns = if (use24Hour) {
     listOf(
       FluidWheelColumn(
@@ -203,7 +281,6 @@ fun FluidTimeWheel(
     )
   } else {
     val symbols = remember(locale) { DateFormatSymbols.getInstance(locale).amPmStrings }
-    val periodFirst = remember(locale) { fluidTimeWheelPeriodFirst(locale) }
     val hourColumn = FluidWheelColumn(
       count = 12,
       // 12, 1, 2, … 11: la voce 0 e' «12», come in iOS.
@@ -225,7 +302,13 @@ fun FluidTimeWheel(
     )
     if (periodFirst) listOf(periodColumn, hourColumn, minuteColumn) else listOf(hourColumn, minuteColumn, periodColumn)
   }
-  FluidWheelPicker(columns = columns, modifier = modifier, enabled = enabled)
+  val drivers = rememberFluidWheelDrivers(columns)
+  if (state != null) {
+    val first = if (periodFirst) 1 else 0
+    state.Bind(hour = drivers[first], minute = drivers[first + 1],
+      period = if (use24Hour) null else drivers[if (periodFirst) 0 else 2], interval = interval)
+  }
+  FluidWheelColumns(columns, drivers, modifier, enabled)
 }
 
 // ---------------------------------------------------------------------------------------------

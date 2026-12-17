@@ -1009,10 +1009,9 @@ convenzione che la schermata deve applicare: scegli un'altra faccia (`if (ambien
   usa un token, come sul telefono.
 - **Cosa sparisce con la scala di animazione a zero**: l'inclinazione del disco e meta' del suo gonfiore, le scintille del burst, la scala d'ingresso del
   toast (resta la dissolvenza). Il resto (anello, ghiera) non anima per decorazione.
-- **Trappola grossa, verificata nel sorgente.** `LocalFluidMotionPolicy` e' una `staticCompositionLocalOf` con **scala 1 di serie**, e **nessun tema dell'engine la fornisce**:
-  ne' `FluidTheme` ne' `FluidWearTheme` mettono un `FluidMotionPolicyProvider` (l'unica definizione e' nel suo file). Quindi con la scala di animazione di
-  sistema a zero i componenti sopra si muovono **comunque**, a meno che l'app avvolga la radice in `FluidMotionPolicyProvider { ... }` (di serie legge la scala dal
-  contesto della coroutine con `rememberFluidMotionPolicy()`). Mettilo subito dentro `FluidWearTheme`.
+- **La politica di movimento la da' il tema.** `FluidWearTheme` avvolge il contenuto in `FluidTheme`, che fornisce `LocalFluidMotionPolicy`: con la scala di
+  animazione di sistema a zero, o con `reducedMotion` nelle `EngineSettings` passate al tema, i componenti sopra riducono il movimento da soli e l'app non deve fare
+  niente. Un `FluidMotionPolicyProvider` serve solo a cio' che sta **fuori** dal tema (li' il valore di serie e' la scala 1), o per una politica propria.
 - `FluidWearAccent` ricostruisce il tema del telefono con `FluidMotionScheme`, cosi' un controllo Material dentro un orologio usa le molle dell'engine.
 
 ## Tile e complicazioni (F8.25)

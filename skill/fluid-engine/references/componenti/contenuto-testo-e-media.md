@@ -166,7 +166,7 @@ usano (la barra laterale annidata, l'azione con avatar, la capsula con azioni ac
 | la lista entra in selezione, con «Seleziona tutto» su una lista paginata | `rememberFluidSelectionState` + `selectAll()` / `countIn(total)` |
 | il back che esce dalla selezione e non dalla pagina | `FluidSelectionBackHandler(state)`, composto nel punto giusto |
 | una cartella dentro una cartella, in una barra laterale | `FluidSidebarRow(level = …)` |
-| l'avatar dell'utente in alto a destra | `FluidBarAction(contentDescription, onClick) { FluidAvatar(…) }` |
+| l'avatar dell'utente in alto a destra | `toolbar = { item("profilo", label = "Profilo", onClick = …) { FluidAvatar(…) } }` ([toolbar.md](toolbar.md)) |
 | un'azione che si accende e si spegne (grassetto, filtro) | `FluidCapsuleAction(selected = …)` |
 
 ### `FluidAvatar`, `FluidAvatarStack`, `fluidMonogram`

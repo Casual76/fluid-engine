@@ -7,8 +7,8 @@
  * dichiarata (`FluidToolbarTravellingButton`) e il contenuto dei pezzi di [FluidGlassContainer] (`driveContents`).
  *
  * Le regole:
- *  - si sfoca solo ciò che cambia posto **da solo**: non chi resta al suo posto in un vetro che respira o rincula, non chi
- *    segue il dito, niente col movimento ridotto (lì non c'è viaggio) e sotto Android 12;
+ *  - si sfoca solo ciò che cambia posto **da solo**: non chi resta al suo posto in un vetro che respira o rincula, non il
+ *    tasto premuto, niente col movimento ridotto (lì non c'è viaggio) e sotto Android 12;
  *  - mai due sfocature sommate: dove il contenuto è già sfocato per conto suo (uno scambio, l'ammorbidimento di chi resta)
  *    si vede la più grande delle due ([fluidMotionBlurExtra]);
  *  - un viaggio interrotto riparte dalla sfocatura che c'era: [FluidMotionBlur] la insegue con [FluidMotionBlurDefaults.TauMs].

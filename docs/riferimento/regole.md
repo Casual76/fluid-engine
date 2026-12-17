@@ -1334,7 +1334,7 @@ quattro voci così vogliono parole più corte, o tre voci («Giorno / Settimana 
 
 Se non ci stanno:
 - una scelta che cambia cosa mostra la pagina (l'ordine, il periodo, la vista) → il menu di un tasto della barra
-  (`FluidBarAction` con `actions = { … }`), come «Ordina per» in File di iOS;
+  (`toolbar = { action(id, icona, nome) { voci } }`), come «Ordina per» in File di iOS;
 - una preferenza in una pagina di impostazioni → righe con la spunta (`FluidChoiceRow` in un `FluidListGroup`), come
   le Impostazioni di iOS;
 - contenuti diversi da sfogliare (Voti / Note / Assenze) → le pagine a schede (`FluidSegmentedPager`): segmenti fino a

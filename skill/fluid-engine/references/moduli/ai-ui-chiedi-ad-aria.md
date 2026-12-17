@@ -17,7 +17,7 @@ La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui
 | chiamare Aria da una pagina o da un visore | `FluidAskAria` nella `Box` sopra la pagina + `rememberFluidAskAriaState()` |
 | chiamarla **dentro un visore** (F9.17) | `FluidAskAria` nello slot `overlay` di `FluidFileViewer`, la goccia in un `item` della sua barra (sotto, «Nel visore») |
 | dire che qui Aria **non si può chiamare**, e perché (PampAI manca, la cartella sicura, «Non sei a casa») | `FluidAskAriaUnavailable(riga, azione)` al posto della goccia (sotto, «La goccia spenta») |
-| dire dove sta la goccia quando è chiusa | `FluidAskAriaHome(state)` dove voglio: fra le azioni della barra, in un angolo, fra i tasti di un visore |
+| dire dove sta la goccia quando è chiusa | `FluidAskAriaHome(state)` dove voglio: in un angolo, sopra il contenuto. **Nella barra** di una schermata o di un visore, un `item` con `FluidAskAriaHomeMark` dentro (sotto, «Uso» e «Nel visore») |
 | la goccia dentro un tasto mio | `FluidAskAriaHomeMark(state)` nel mio tasto, che chiama `state.onHome()` |
 | rimpicciolire Aria quando si tocca la pagina | `Modifier.fluidAskAriaPage(state)` sul contenuto, o `state.onPageInteraction()`. **Non allo scorrere** (F9.16d): la chat resta aperta in basso |
 | una chat nuova | niente: il tocco sul logo di Aria la comincia da sé; l'app dimentica la domanda in `onNewChat` (di serie `onClose`) |
@@ -117,7 +117,9 @@ val list = rememberLazyListState()
 
 FluidScreen(
   title = "Matematica", onBack = onBack, listState = list,
-  actions = { FluidAskAriaHome(aria) },                        // il posto della goccia: lo sceglie la pagina
+  toolbar = {                                                  // il posto della goccia: lo sceglie la pagina
+    item("aria", "Chiedi ad Aria", onClick = { aria.onHome() }) { FluidAskAriaHomeMark(aria, announce = false) }
+  },
   extraBottomPadding = if (aria.isOpen) with(LocalDensity.current) { aria.occupiedHeightPx.toDp() } else 0.dp,
   overlay = { glass ->
     FluidAskAria(

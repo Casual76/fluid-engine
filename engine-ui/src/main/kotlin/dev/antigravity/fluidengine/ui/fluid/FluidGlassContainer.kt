@@ -365,7 +365,8 @@ private fun glassFieldTouchShield(physics: FluidPhysicsState): Modifier {
  *
  * **Il contenuto è già al suo posto d'arrivo** e non si stira mai, ma **si vede solo dentro il suo vetro**: quello di un
  * vetro che nasce o compare arriva sfocato quando il vetro l'ha raggiunto e si fa nitido per ultimo, quello di un vetro
- * che se ne va si sfoca e svanisce dov'era mentre il bordo lo copre, quello di un vetro che resta viaggia nitido con lui.
+ * che se ne va si sfoca e svanisce dov'era mentre il bordo lo copre, quello di un vetro che resta viaggia con lui, e se il
+ * vetro si sposta senza cambiare misura si sfoca con la velocità (R39-AF).
  *
  * **Il lato lo decide il contenitore** (adattamento uniforme): una sonda sola, sotto il grappolo più grande, sceglie
  * chiaro o scuro per tutti i vetri, che girano insieme nello stesso fotogramma. Ed è il **patto dell'inchiostro**: il
@@ -384,9 +385,23 @@ private fun glassFieldTouchShield(physics: FluidPhysicsState): Modifier {
  *
  * **Il viaggio esce dal contenitore** (giro di correzione di F3). Il superamento di chi nasce e la spinta di chi accoglie
  * sono quelli di Apple anche in un contenitore che fascia la sua riga (come qui sopra, o in una barra): il palco disegna
- * oltre il riquadro del contenitore, fino al bordo della **finestra**, e non oltre. Non serve dare al contenitore un
- * riquadro più grande del suo contenuto; serve che un genitore non lo ritagli (un `clip`, una lista che ritaglia il suo
- * riquadro): lì il rimbalzo si taglia col resto.
+ * oltre il riquadro del contenitore, fino al bordo della **finestra**, e non oltre. Per il disegno non serve dare al
+ * contenitore un riquadro più grande del suo contenuto; serve che un genitore non lo ritagli (un `clip`, una lista che
+ * ritaglia il suo riquadro): lì il rimbalzo si taglia col resto.
+ *
+ * **L'inizio del contenitore sta fermo** (CV-20). I posti dei pezzi si misurano dentro il contenitore. Se la riga è
+ * ancorata alla fine o al centro e il contenitore la fascia, un pezzo che entra o esce sposta il contenitore: i vicini,
+ * fermi sullo schermo, scattano di lato e tornano al loro posto viaggiando. Il contenitore prende allora tutto lo spazio
+ * della riga, ed è la riga dentro ad allineare i pezzi:
+ *
+ * ```
+ * FluidGlassContainer(Modifier.fillMaxWidth()) {   // `Modifier.weight(1f)` in una riga con altro accanto
+ *   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing, Alignment.End)) {
+ *     if (editing) FluidGlassIconButton(onClick = undo, modifier = Modifier.fluidGlassId("undo", ns)) { … }
+ *     FluidGlassIconButton(onClick = edit, modifier = Modifier.fluidGlassId("edit", ns)) { … }   // fermo
+ *   }
+ * }
+ * ```
  *
  * **Quando cambia il riquadro e non lo stato** (giro di correzione di F3): se il contenitore riceve vincoli nuovi dal
  * genitore (una rotazione senza ricreazione, lo schermo diviso, la tastiera, una riga che si allarga attorno a lui) o una

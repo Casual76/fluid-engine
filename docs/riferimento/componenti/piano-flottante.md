@@ -86,10 +86,31 @@ e il ritaglio del suo contenuto in volo con lui; prima restava largo com'era, sp
 all'inizio ne usciva da un lato (in Robolectric la lente del campo 40 px fuori dalla capsula). **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
 accoglie arrivano fino al bordo della **finestra**, non del contenitore, quindi un contenitore che fascia la sua riga (il
 caso tipo, e le barre) ha la coreografia intera senza un riquadro inventato; un genitore che ritaglia (`clip`, una lista
-che ritaglia il suo riquadro) la taglia col resto. Un vetro che sta **dentro** un pannello dello stesso contenitore
-non è un pezzo: va in un `FluidGlassNested` (sotto, «I pannelli»), altrimenti è un fratello del pannello e ci si fonde.
+che ritaglia il suo riquadro) la taglia col resto. **L'inizio del contenitore sta fermo** (CV-20; sotto, «Una riga
+ancorata alla fine»): i posti dei pezzi si misurano dentro il contenitore. Un vetro che sta **dentro** un pannello dello
+stesso contenitore non è un pezzo: va in un `FluidGlassNested` (sotto, «I pannelli»), altrimenti è un fratello del pannello e ci si fonde.
 **No** per le superfici che hanno già il loro motore (menu che si trasforma, foglio, pop-up): sono clienti del piano nelle
 fasi che li portano.
+
+### Una riga ancorata alla fine, o centrata
+
+I posti dei pezzi si misurano dentro il contenitore. Se il contenitore fascia una riga **ancorata alla fine o centrata**, un
+pezzo che entra o esce gli cambia misura e quindi posto: i vicini, che sullo schermo non si muovono, scattano di lato e
+tornano viaggiando (due tasti tondi a destra: 56 dp in un fotogramma). Dai al contenitore un **inizio fermo**: prende tutto
+lo spazio della riga, e ad allineare i pezzi è la riga dentro.
+
+```kotlin
+val ns = rememberFluidGlassNamespace()
+FluidGlassContainer(Modifier.fillMaxWidth()) {                // `Modifier.weight(1f)` in una riga con altro accanto
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing, Alignment.End)) {
+    if (editing) FluidGlassIconButton(onClick = undo, modifier = Modifier.fluidGlassId("undo", ns)) { FluidIcon(FluidIcons.Undo, "Annulla") }
+    FluidGlassIconButton(onClick = edit, modifier = Modifier.fluidGlassId("edit", ns)) { FluidIcon(FluidIcons.Edit, "Modifica") }
+  }
+}
+```
+
+«Modifica» resta al suo posto, col solo rinculo di chi fa nascere un vicino (meno di 5 dp). Una riga ancorata **all'inizio**
+non ha il problema: lì il contenitore può fasciarla.
 
 ## Le firme
 
@@ -570,11 +591,21 @@ Richiesta di Alessio (17 dicembre 2026, R39): il contenuto di un pezzo che **il 
 da fermo, si sfoca in proporzione alla velocità e torna nitido all'arrivo, soprattutto nel verso del moto. Lo fa il
 contenitore da solo, senza parametri: vale per le barre, per un gruppo che si divide, per un `FluidGlassContainer` tuo.
 
-- **Non si sfoca** chi non cambia posto, anche se il suo vetro respira, si gonfia o rincula; chi **segue il dito** (un
-  cambio di posto dovuto al layout, una rotazione, il tasto trascinato); niente col movimento ridotto, che non ha viaggi, e
-  niente sotto Android 12.
+- **Non si sfoca** chi non cambia posto, anche se il suo vetro respira, si gonfia o rincula; chi segue il contenitore che
+  cambia misura coi vincoli (una rotazione, lo schermo diviso, la tastiera), perché lì non c'è viaggio; il tasto
+  **premuto**; niente col movimento ridotto, che non ha viaggi, e niente sotto Android 12.
+- **Del dito il contenitore conosce solo il tasto premuto.** Un pezzo che l'app sposta a ogni fotogramma, una fila che
+  scorre dentro il contenitore, i vetri negli `scopes` della ricerca in alto inseguono il dito col volo del piano, e in quel
+  volo si sfocano un poco. Il contenitore va attorno alla barra, non attorno a ciò che scorre.
 - **Un pezzo che cambia misura** (un campo che si apre, una capsula che si allarga, un pannello) non prende questa
-  sfocatura: il suo contenuto resta fermo o cambia con le regole di sopra.
+  sfocatura: il suo contenuto resta fermo o cambia con le regole di sopra, e se oltre a cambiare misura si sposta, viaggia
+  nitido.
+- **Restano fuori**, perché hanno un disegno loro: la piega della tab bar (il glifo che resta) e la riga della ricerca in
+  alto.
+- **I tasti dello slot `actions` di sempre.** Fuori da un `FluidPageHost` non stanno sul piano: se un vicino si allarga
+  scorrono nitidi con lui. Nell'host sì: chi tiene il suo posto nella riga corre sfocato come gli altri; chi cambia posto (un
+  tasto nuovo dopo di lui) non corre, svanisce e ricompare al posto nuovo. Con la barra dichiarata
+  ([toolbar.md](toolbar.md)) decide l'`id`.
 - **Mai due sfocature sommate**: se il contenuto è già sfocato per conto suo (uno scambio di icona, chi resta in un vetro
   che cambia) si vede la più grande delle due. Chi nasce e chi esce ha solo la sua.
 - **Un viaggio interrotto o invertito** riparte dalla sfocatura che c'era.

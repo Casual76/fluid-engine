@@ -58,8 +58,8 @@ object FluidLockedContentTags {
  * @param title il nome di quello che è chiuso, nella frase «%1$s è bloccato» ([FluidSecurityLabels.contentLockedTitle]).
  * @param message una frase al posto della riga sotto il titolo (un errore, l'impronta cambiata).
  * @param enabled R38 · MG-15 · abilita o disabilita il pulsante «Visualizza» (di serie `true`).
- * @param loading R38 · MG-15 · mostra l'indicatore di caricamento sul pulsante «Visualizza» e lo disabilita per i tocchi e
- *   per TalkBack mentre lo sblocco è in corso (di serie `false`).
+ * @param loading R38 · MG-15 · mostra l'indicatore di caricamento sul pulsante «Visualizza» mentre lo sblocco è in corso (di
+ *   serie `false`). Il pulsante non risponde ad altri tocchi; R39 · FY-79: TalkBack lo legge «In corso», non «disattivato».
  */
 @Composable
 fun FluidLockedContent(

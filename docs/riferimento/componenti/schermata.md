@@ -324,7 +324,9 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   il velo e di serie è `null`. Nell'host i tocchi restano nella pagina e la barra ridisegna sopra il velo
   solo la parte coperta.
 - *TalkBack* (R39, A11-E7). Indietro e le azioni formano un gruppo che precede la lista. Il titolo si legge
-  una volta sola, come intestazione della lista quando è grande e nella barra quando è agganciato.
+  una volta sola, come intestazione della lista quando è grande e nella barra quando è agganciato. Nelle prove: quello
+  della barra è un nodo solo, con testo e disposizione del testo; da agganciato è un'intestazione anche lui, quindi
+  `!isHeading()` non lo distingue più da quello grande.
 - *Colore del contenuto*: la schermata provvede `LocalContentColor = onBackground`, barra compresa. Senza, fuori da una
   `Surface` il testo e' nero e su AMOLED il titolo grande e' nero su nero.
 - *Qualita' del vetro*: provvede `LocalFluidGlassQuality`; il vetro si assottiglia mentre la pagina corre e torna intero

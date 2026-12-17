@@ -603,7 +603,7 @@ internal fun toolbarSearchOffset(availablePx: Int, rowPx: Int, fraction: Float):
 /**
  * R39-AC · Quanto puo' essere alto il vetro del campo che cresce, in px. Pura. Di serie lo spazio fra il velo in alto e la
  * tastiera ([underVeilPx], P-92). Quando li' non ci sta nemmeno una riga di scrittura ([rowPx], la riga del campo col testo
- * alla sua scala) **vince la riga**: il campo la tiene intera e sale sopra il velo, come nella R38 (scelta di Alessio del 16
+ * alla sua scala, piu' la fila dei comandi ripiegati se e' aperta) **vince la riga**: il campo la tiene intera e sale sopra il velo, come nella R38 (scelta di Alessio del 16
  * dicembre 2026). Mai oltre [windowPx], la finestra sopra la tastiera: il campo non dichiara limiti fuori dallo schermo.
  */
 internal fun toolbarSearchFieldRoom(underVeilPx: Int, rowPx: Int, windowPx: Int): Int =
@@ -780,7 +780,11 @@ internal fun FluidToolbarSearchOverlay(
       val topInsetPx = with(LocalDensity.current) { topInset.roundToPx() }
       val fieldRoom = toolbarSearchFieldRoom(
         underVeilPx = available - excluded.coerceAtLeast(0),
-        rowPx = if (grows) with(LocalDensity.current) { toolbarSearchOneRow(FluidSearchFieldDefaults.BarFieldHeight).roundToPx() } else 0,
+        // Aperti, i comandi ripiegati sono una riga in piu' da tenere intera, come quella del testo.
+        rowPx = if (grows) with(LocalDensity.current) {
+          toolbarSearchOneRow(FluidSearchFieldDefaults.BarFieldHeight).roundToPx() +
+            if (growth.commandsOpen) toolbarSearchTextLine(FluidSearchFieldDefaults.BarFieldHeight).row.roundToPx() else 0
+        } else 0,
         windowPx = available + topInsetPx,
       )
       val tight = grows && bottom && available < with(LocalDensity.current) { rowHeight.roundToPx() }
@@ -995,6 +999,12 @@ internal class ToolbarSearchGrowth {
 
   /** Il vetro oltre la riga adesso, in px. */
   val extra = Animatable(0f)
+
+  /**
+   * R39-AC · Vero mentre la fila dei comandi ripiegati e' aperta: lo spazio minimo del campo conta anche lei. Con la tastiera alta
+   * in una finestra stretta restava la riga del testo sola, e la fila si apriva alta 0 dp: il tasto sembrava morto.
+   */
+  var commandsOpen by mutableStateOf(false)
 
   /**
    * Lo spazio che la fila delle pillole (i gettoni suggeriti, F6B.8b) prende accanto al campo aperto, in px: la sua
@@ -1943,6 +1953,10 @@ private fun ToolbarSearchField(
           // Riservare prima una riga di scrittura. Il vassoio e i comandi ripiegati usano lo spazio restante.
           val spare = (room - toolbarSearchOneRow(height)).coerceAtLeast(0.dp)
           val commands = folded && expanded && accessory != null
+          DisposableEffect(growth, commands) {
+            growth.commandsOpen = commands
+            onDispose { growth.commandsOpen = false }
+          }
           val trayMax = if (commands) (spare - line.row).coerceAtLeast(0.dp) else spare
           FluidGlassContentTransition(tray.shown, modifier = Modifier.heightIn(max = trayMax), contentAlignment = Alignment.BottomStart) { shown ->
             if (shown) ToolbarSearchTray(trayRoom, Modifier.fillMaxWidth().padding(bottom = ToolbarSearchTrayGap)) { tray.last() }

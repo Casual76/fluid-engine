@@ -301,10 +301,12 @@ class R39AcTabletComposerTest : R39AcTightComposerFixture() {
 
 /**
  * R39-AC · I tasti del campo quando sopra la tastiera resta meno della sua riga: interi e raggiungibili, mai dietro la tastiera
- * ([dev.antigravity.fluidengine.ui.fluid.toolbar] `toolbarSearchTightRow`).
+ * ([dev.antigravity.fluidengine.ui.fluid.toolbar] `toolbarSearchTightRow`); e i comandi ripiegati, che li' si aprono.
  */
 @Config(qualifiers = "it-w800dp-h360dp-land-mdpi")
 class R39AcComposerCommandsTest : R39FieldFixture() {
+  private var added = 0
+  private var dictated = 0
   private var sent = 0
 
   private fun chat(scale: Float = 1f, text: String = "ciao") {
@@ -314,9 +316,9 @@ class R39AcComposerCommandsTest : R39FieldFixture() {
         insetsRoot(LocalView.current)
         CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(0f),
           LocalDensity provides Density(LocalDensity.current.density, scale)) {
-          val spec = fluidAssistantField(draft, FluidComposerAction.Send, onSend = { sent++ }, onAdd = {}, active = true,
+          val spec = fluidAssistantField(draft, FluidComposerAction.Send, onSend = { sent++ }, onAdd = { added++ }, active = true,
             onActiveChange = {}, halo = false, requestMicPermission = false,
-            beforeTrailing = { FluidCapsuleAction(FluidIcons.Add, "Dettatura", {}, size = 40.dp) })
+            beforeTrailing = { FluidCapsuleAction(FluidIcons.Add, "Dettatura", { dictated++ }, size = 40.dp) })
           FluidScreen("Chat", search = spec) { items(20) { Text("Riga $it") } }
         }
       }
@@ -349,6 +351,30 @@ class R39AcComposerCommandsTest : R39FieldFixture() {
   @Test fun laTastieraSaleEScende() = upAndDown(1f)
   @Test fun laTastieraSaleEScendeTestoDoppio() = upAndDown(2f)
   @Test fun laTastieraSaleEScendeSeiRighe() = upAndDown(1f, "a\nb\nc\nd\ne\nf")
+
+  /** In un campo stretto i comandi stanno dietro un tasto: aperti si vedono e si toccano anche quando avanza una riga sola. */
+  private fun folded(ime: Int, scale: Float = 1f) {
+    chat(scale)
+    insets(24, ime)
+    check(ime, "Invia", "Mostra comandi del campo")
+    val send = command("Invia").fetchSemanticsNode().boundsInRoot
+    command("Mostra comandi del campo").performClick()
+    compose.waitForIdle()
+    check(ime, "Invia", "Nascondi comandi del campo", "Aggiungi", "Dettatura")
+    assertEquals("«Invia» non si sposta", send, command("Invia").fetchSemanticsNode().boundsInRoot)
+    command("Aggiungi").performTouchInput { click() }
+    command("Dettatura").performTouchInput { click() }
+    assertEquals(listOf(1, 1), listOf(added, dictated))
+    val open = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+    command("Nascondi comandi del campo").performClick()
+    compose.waitForIdle()
+    command("Aggiungi").assertDoesNotExist()
+    assertEquals("la riga di testo resta dov'era", open, compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot())
+  }
+  @Test @Config(qualifiers = "it-w200dp-h420dp-port-mdpi") fun ripiegatiConUnaRigaSola() = folded(270)
+  @Test @Config(qualifiers = "it-w200dp-h420dp-port-mdpi") fun ripiegatiConUnaRigaSolaTestoDoppio() = folded(270, 2f)
+  @Test @Config(qualifiers = "it-w200dp-h420dp-port-mdpi") fun ripiegatiAMetaVelo() = folded(220)
+  @Test @Config(qualifiers = "it-w200dp-h780dp-port-mdpi") fun ripiegatiConLoSpazio() = folded(270)
 }
 
 class R39P77AboveChromeScreenTest : R39FieldFixture() {

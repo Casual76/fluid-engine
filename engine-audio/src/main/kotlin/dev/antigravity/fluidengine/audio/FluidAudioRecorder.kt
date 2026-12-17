@@ -163,8 +163,9 @@ class FluidAudioRecorder(
 
   /**
    * R39-AB · Vero mentre [stop] chiude il file. Di solito un attimo; qualche secondo se il codificatore non risponde. Il
-   * microfono è spento e [status] resta quello di prima, finché non diventa `Finished` o `Failed`. Intanto [start] e
-   * [resume] sono falsi e [discard] vale ancora. Nell'interfaccia: «Salvo…» col tasto rosso spento e «Annulla» acceso.
+   * microfono si spegne appena finisce l'ultimo blocco (se è il codificatore a tenerlo fermo, al più due secondi e mezzo) e
+   * [status] resta quello di prima, finché non diventa `Finished` o `Failed`. Intanto [start] e [resume] sono falsi e
+   * [discard] vale ancora. Nell'interfaccia: «Salvo…» col tasto rosso spento e «Annulla» acceso.
    */
   val closing: StateFlow<Boolean> = _closing.asStateFlow()
 

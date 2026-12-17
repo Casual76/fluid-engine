@@ -313,10 +313,22 @@ errore locale. Non offrire «Riprova» (`retryable = false`).
 
 **`withdrawn` vuol dire «mai partita» (R39-AB).** Se l'invio c'è stato e la risposta si è persa, non si sa se PampAI ha
 preso la domanda, e può avere già speso. `ask` e `start` lo dicono con `interrupted` e
-`reason = AiAssistError.ReasonSendUnknown` (`send_unknown`): «Aria potrebbe aver ricevuto la domanda. Controlla in PampAI
-prima di rifarla», `retryable = false`. Vale anche se `beforeSend` ferma il secondo tentativo di `start`, o se il
-collegamento non torna. Chi vuole saperlo richiama `ask` o `start` con lo **stesso** `sendId`: finché PampAI lo ricorda,
-risponde con la stessa domanda e non spende di nuovo. Un `sendId` nuovo (anche `null`) è un'altra domanda e si paga.
+`reason = AiAssistError.ReasonSendUnknown` (`send_unknown`): «Aria potrebbe aver ricevuto la domanda. Se la rifai potresti
+pagare due volte.», `retryable = false`. Vale anche se `beforeSend` ferma il secondo tentativo di `start`, o se il
+collegamento non torna. Rifarla lo decide la persona, mai l'app da sola. Il testo è lo stesso per tutte le domande: una
+correzione o una traduzione in PampAI non lascia niente da guardare. Per una domanda in una chat l'app può anche offrire
+«Apri PampAI», dove la chat si vede se è arrivata.
+
+Con lo **stesso** `sendId` PampAI può riconoscere la domanda e rispondere con quella di prima, senza una seconda spesa. Non è
+una garanzia: il ricordo sta solo nella memoria del suo processo.
+
+| rifare con lo stesso `sendId` | che cosa succede |
+|---|---|
+| entro dieci minuti (`AiAssistLimits.sendIdMillis`), PampAI mai chiusa | la stessa domanda, una spesa sola |
+| PampAI si è chiusa o è ripartita, oppure è passato più tempo | una domanda nuova: si può pagare due volte |
+| `ask` senza `history` (protocollo 3) | una domanda nuova: il `sendId` non parte sul filo |
+
+Un `sendId` diverso (anche `null`) è sempre un'altra domanda.
 
 **Uso, lato PampAI.**
 
@@ -484,7 +496,8 @@ when (val s = pampai.start(AiAssistRequest(AiAssistTask.answer("Quando scade la 
   resta l'ultima risposta della chat, un'informazione a parte. **Per PampAI** (F12): la tabella `assist_chats` salva
   anche `last.requestId` (`AiAssistChatLast.requestId`); una riga di prima senza l'identita' vale come risultato mancante.
 - **Il `sendId`.** Se la risposta di `assist_ask` si perde, il cliente richiama **una volta** con lo stesso `sendId`:
-  stessa domanda, stessa chat, niente seconda domanda al fornitore.
+  stessa domanda, stessa chat, niente seconda domanda al fornitore, se il processo di PampAI e' ancora quello di prima (il
+  ricordo non e' su disco).
 - **La guardia dei tempi** somma apertura (60 s) e trasferimento (120 s) del file, la fila (una domanda prima nella
   stessa chat), la risposta e la grazia (`AiAssistLimits.fileOpenMillis`, `fileStallMillis`, `fileTransferMillis`).
 - **La forma.** `AiAssistFileCapabilities.plan` sceglie **una forma sola**: l'originale se il tipo e' fra
@@ -1054,7 +1067,9 @@ if (current.audioReleased) AiAssistAttachments.releaseFile(context, jobId)
 Dopo un'interruzione si rilegge lo stato con lo stesso identificativo. `transcriptions()` ritrova i lavori
 senza testo. `observeTranscription` rilegge lo stato a intervalli crescenti e si chiude solo con un esito. Mentre Aria
 apre i suoi archivi (`not_ready` con `retryAfterMillis`) o se il suo processo cade, il flusso non emette, aspetta da uno a
-trenta secondi e rilegge (R39-AB; prima si chiudeva e il risultato restava non ritirato). `transcriptionStatus` dice
+trenta secondi e rilegge (R39-AB; prima si chiudeva e il risultato restava non ritirato). Lo stesso se PampAI non si trova
+(`not_installed`, anche mentre si aggiorna) o sbaglia una lettura (`failed`): il flusso si chiude con quel rifiuto solo dopo
+almeno tre letture di fila uguali in almeno dieci secondi. `transcriptionStatus` dice
 subito perché non arriva niente. Un'app compilata con un engine precedente si chiude ancora al primo `not_ready`: deve
 riaprire il flusso. Gli eventi del canale di ritorno
 sono avvisi brevi e possono perdersi. Un rinnovo concede di nuovo il permesso Android con lo stesso gettone,
@@ -1085,7 +1100,8 @@ e valuta provvisoria `XXX`. Una richiesta autorizzata restituisce `refused`, `no
 per offrire «Riprova» con lo stesso identificativo. Il campo generico `AiAssistError.retryable`
 mantiene il significato delle domande ad Aria. `cancelTranscription` in quel momento non si perde (R39-AB):
 la risposta resta `refused` / `not_ready`, con `error.reason = AiAssistTranscribe.ReasonStopKept`, niente
-«Riprova» e il testo «La trascrizione si ferma appena è pronta». Lo stop è su disco e vale anche se il processo
+«Riprova» e il testo «La trascrizione si ferma appena è pronta». Un'app con l'engine della R38 legge «Aria non è pronta: la
+trascrizione si ferma appena Aria si avvia»: sul filo il motivo è in parole, e il segno sta in `stopKept`. Lo stop è su disco e vale anche se il processo
 di PampAI muore: il lavoro passa a `cancelled` / `by_app` prima di qualunque invio. Senza quel motivo lo stop
 non è garantito e va chiesto di nuovo. Un giro di `runWorker()` restituisce `true` se
 l'archivio è ancora indisponibile. Riprogrammarlo con attesa. All'avvio riuscito valgono le solite
@@ -1406,10 +1422,17 @@ La notifica tardiva del no riconosce la nuova generazione e ne rispetta i risult
 **Se un sì non si salva (R39-AB).** `setAppConsent`, `setBlocked`, `setNeedConsent`, `confirmPrice`, `billingChanged` e
 `choose` tornano un `AiAssistChoiceOutcome`. Solo `Applied` vuol dire fatto. `NotReady`: Aria sta ancora aprendo i suoi
 archivi, la scelta **non** è salvata e niente si spende: tenere il foglio aperto, dirlo e riprovare fra poco. `Stale`: la
-domanda non c'è più o è cambiata (un'altra scelta, una revoca, un altro prezzo): rileggere e chiedere di nuovo.
+domanda non c'è più o è cambiata (un'altra scelta, una revoca, un altro prezzo, un altro servizio proposto al posto di
+quello esaurito): rileggere e chiedere di nuovo.
 `Unsupported`: il registro dei consensi di PampAI non tiene quel bisogno. Nel foglio del sì,
-`AiAssistConsent.answer` mette in `Step.Decided.notSaved` i sì dati e non salvati: se non è vuoto, non chiudere e richiamare
-`answer` con la stessa risposta. Il ponte non ricorda il sì da solo: chi lo mostra lo richiede.
+`AiAssistConsent.answer` mette in `Step.Decided.notSaved` i bisogni per cui la risposta data, **sì o no**, non è quella
+salvata. Se non è vuoto, non chiudere come fatto e guardare `decided.state(bisogno)`:
+
+- `NotAsked`: Aria sta ancora aprendo i suoi archivi. Richiamare `answer` con la stessa risposta. Il ponte non la ricorda da
+  solo: chi la mostra la richiede;
+- un'altra risposta: la scelta è stata fatta altrove, per esempio in un secondo foglio rimasto aperto, e resta quella. Un
+  «Non consentire» che trova già il sì **non** toglie il permesso: dirlo alla persona e offrire «App che usano PampAI», dove
+  lo si cambia (`setAppConsent`, `setNeedConsent`).
 
 ```kotlin
 when (transcriptions.confirmPrice(pkg, jobId, approved = true, decisionId)) {

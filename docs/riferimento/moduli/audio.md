@@ -30,6 +30,7 @@ Catalogo delle firme: [`../api/audio.md`](../api/audio.md).
 | una lezione lunga da non perdere se l'app muore | il WAV (`FluidRecordingQuality.Lossless`): si ascolta fino all'ultimo secondo |
 | l'interfaccia di Memo Vocali | `FluidVoiceRecorder(phase, onRecord, onPause, onResume, onDone, recorder.envelope, recorder::elapsedMillis)` (engine-ui) |
 | sapere dov'è | `recorder.status` (`FluidRecorderStatus`: `Idle`, `Recording`, `Paused(interrupted)`, `Finished`, `Failed`) |
+| sapere se sta ancora salvando | `recorder.closing` (vero mentre `stop()` chiude il file): «Salvo…», tasto rosso spento, «Annulla» acceso |
 | l'avviso «troppo forte» | `recorder.clipping` (vero per un secondo dopo un campione tagliato) |
 | la qualità (voce per l'IA, standard, alta, senza perdita) | `FluidRecorderConfig().with(FluidRecordingQuality.High)`, o per una registrazione sola `recorder.start(file, FluidRecordingQuality.Lossless)` |
 | far scegliere la qualità all'utente | `FluidRecordingQualityRow(selected, onSelected)` di engine-ui in un `FluidListGroup(glass = true)` (sotto, «La qualità») |
@@ -82,6 +83,19 @@ registrazione come le altre e, se vuole, avverte che può mancare la fine. Con n
 l'aveva chiesto a `start()`: prima di toglierlo, chiederlo alla persona. **L'AAC si ferma da solo** (`Failed`, la causa dice
 `ENOSPC`) quando sul disco restano circa 2 MB più 16 byte a pacchetto: a disco pieno l'indice non si scriverebbe, e senza
 indice un M4A non si apre. Con meno posto di così `start()` è falso.
+
+**Mentre `stop()` chiude** (R39-AB). Di solito è un attimo; se il codificatore non risponde sono alcuni secondi. Intanto
+`closing` è vero e `status` resta quello di prima. Il microfono si spegne appena finisce l'ultimo blocco. Nessun comando aspetta la chiusura, quindi si
+possono chiamare dal thread principale:
+
+| durante la chiusura | che cosa succede |
+|---|---|
+| `start()` | falso, senza cambiare `status`: riprovare quando `closing` è falso |
+| `discard()` | vince sempre: lo stato è subito `Idle`, `stop()` torna null, il file si cancella appena il codificatore lo lascia |
+| un altro `stop()` | aspetta il primo e torna la stessa registrazione |
+| `pause()`, `resume()`, `reset()`, un'interruzione | niente: la chiusura va avanti |
+
+Dopo la consegna (`Finished`) il file è dell'app: `discard()` riporta a riposo il registratore e non lo tocca.
 
 **Se il processo muore registrando** (il sistema chiude l'app, un crash altrove, la batteria). Il **WAV** resta sul disco e
 si ascolta fino all'ultimo secondo: le due misure dell'intestazione si riscrivono ogni secondo di audio (senza `fsync`, che

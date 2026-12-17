@@ -82,7 +82,7 @@ l'aveva chiesto a `start()`: prima di toglierlo, chiederlo alla persona. **L'AAC
 indice un M4A non si apre. Con meno posto di così `start()` è falso.
 
 **Mentre `stop()` chiude** (R39-AB). Di solito è un attimo; se il codificatore non risponde sono alcuni secondi. Intanto
-`closing` è vero, il microfono è spento e `status` resta quello di prima. Nessun comando aspetta la chiusura, quindi si
+`closing` è vero e `status` resta quello di prima. Il microfono si spegne appena finisce l'ultimo blocco. Nessun comando aspetta la chiusura, quindi si
 possono chiamare dal thread principale:
 
 | durante la chiusura | che cosa succede |

@@ -715,10 +715,21 @@ fun FluidShareInSheet(
   } else {
     shown.firstOrNull { it.id == initialDestination } ?: shown.firstOrNull()
   }
+  // Un elenco vuoto può essere solo in arrivo (l'app lo ricarica, o il foglio è appena rinato): la scelta aspetta, «Salva»
+  // resta spento, e per un istante non si dice che la cartella non c'è più.
+  val awaiting = manual && chosenId != null && shown.isEmpty()
+  var waitedEnough by remember(state) { mutableStateOf(false) }
+  LaunchedEffect(awaiting) {
+    waitedEnough = false
+    if (awaiting) {
+      kotlinx.coroutines.delay(FluidShareInEmptyListMillis)
+      waitedEnough = true
+    }
+  }
   val unavailable = if (manual && chosen == null) {
     // Se il volume ricompare non riattivare «Salva» senza una conferma.
-    if (chosenId != null) SideEffect { chosenId = null }
-    ShareInDestinationStrings.of(fluidLanguage())
+    if (chosenId != null && !awaiting) SideEffect { chosenId = null }
+    if (awaiting && !waitedEnough) null else ShareInDestinationStrings.of(fluidLanguage())
   } else null
   val renaming = editableName && state.single != null
   val nameOk = !renaming || state.singleName() != null
@@ -1285,6 +1296,9 @@ private fun hostOf(url: String): String = runCatching { android.net.Uri.parse(ur
 
 /** La pausa sulla spunta di «Salvato» prima di chiudere. A occhio, 24 novembre 2026. */
 internal const val FluidShareInSavedMillis: Long = 500L
+
+/** Quanto un elenco di destinazioni può restare vuoto prima che il foglio dica che la scelta non c'è. A occhio. */
+internal const val FluidShareInEmptyListMillis: Long = 1_000L
 
 /** La molla dell'uscita: smorzamento critico, rigidezza 400 (a occhio, 24 novembre 2026). */
 internal const val FluidShareInExitStiffness: Float = 400f

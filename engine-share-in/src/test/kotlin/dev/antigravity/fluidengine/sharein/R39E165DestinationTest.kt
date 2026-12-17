@@ -181,4 +181,47 @@ class R39E165DestinationTest {
     restore.emulateSavedInstanceStateRestore()
     save("3")
   }
+
+  private val gone = "La destinazione non è più disponibile. Scegline un’altra."
+
+  /** L'app ricarica i volumi: per un istante l'elenco è vuoto. */
+  @Test fun anEmptyListForAnInstantKeepsTheChoiceWithoutSaying() {
+    show()
+    row("3").performClick()
+    compose.mainClock.autoAdvance = false
+    compose.runOnIdle { list = emptyList() }
+    compose.mainClock.advanceTimeBy(300)
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+    compose.onNodeWithText(gone).assertDoesNotExist()
+    compose.runOnIdle { list = listOf(one, three) }
+    compose.mainClock.advanceTimeBy(300)
+    compose.mainClock.autoAdvance = true
+    compose.onNodeWithText(gone).assertDoesNotExist()
+    save("3")
+  }
+
+  /** L'elenco resta vuoto: allora lo dice, «Salva» resta spento, e non sceglie un'altra cartella da sé. */
+  @Test fun anEmptyListThatStaysEmptySaysSoAndNeverRedirects() {
+    show()
+    row("3").performClick()
+    compose.runOnIdle { list = emptyList() }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(2_000)
+    compose.onNodeWithText(gone).assertExists()
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+    compose.runOnIdle { list = listOf(one, two) }
+    row("1").assertIsNotSelected()
+    compose.onNodeWithText(gone).assertExists()
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+  }
+
+  /** Ricreazione con l'elenco che arriva dopo il primo fotogramma, come un Flow che parte vuoto. */
+  @Test fun theChoiceSurvivesARestoreWhoseListArrivesLate() {
+    val restore = show()
+    row("3").performClick()
+    compose.runOnIdle { list = emptyList() }
+    restore.emulateSavedInstanceStateRestore()
+    compose.runOnIdle { list = listOf(one, three) }
+    save("3")
+  }
 }

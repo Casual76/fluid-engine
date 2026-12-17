@@ -599,36 +599,83 @@ Il codice è `ui/page/` e `ui/navigation/`; la ricetta di migrazione sta in `doc
 `FluidRouteMotionHost` resta, deprecato, per chi non migra (non sfoca più né arrotonda): dentro un `FluidNavHost` non va
 messo (vuole un `AnimatedVisibilityScope` che le pagine Fluid non hanno).
 
-## Le pagine: una barra per host (3.0)
+## Le pagine: una barra per host (3.0, coi tasti della 4.0)
 
 Dentro un host di pagine la barra la disegna l'host: una pagina non si disegna una barra sua sopra il contenuto (si
 vedrebbero due barre, e la sua viaggerebbe col dito). Il titolo grande è contenuto e viaggia con la pagina; il titolo
-agganciato, il vetro e il tasto indietro sono chrome e stanno fermi. Si tocca solo a riposo: un gesto partito sulla
-barra è della barra, mai il back. Nessuna pagina sfuma né si sfoca.
+agganciato, il vetro e i tasti sono chrome e stanno fermi. Nessuna pagina sfuma né si sfoca.
 
 Il perché, una cosa per volta:
 
 - **una per host, descritta dalla pagina.** `FluidScreen` e `FluidCollapsingTopBar` non disegnano la barra quando c'è un
-  host: la *registrano* (titolo, azioni, i numeri del titolo agganciato) e l'host ne disegna una sola, sopra le pagine e
-  sotto la chrome dell'app, leggendo tutto in disegno. Fuori da un host disegnano quella di sempre, quindi nessuna firma
-  è cambiata; per una pagina che non è una `FluidScreen` c'è `FluidPageChrome`;
+  host: la *registrano* (titolo, tasti dichiarati, i numeri del titolo agganciato) e l'host ne disegna una sola, sopra le
+  pagine e sotto la chrome dell'app. Fuori da un host disegnano quella di sempre; per una pagina che non è una
+  `FluidScreen` c'è `FluidPageChrome(toolbar = { … })`;
 - **il vetro vede le due pagine insieme.** Mentre le pagine si muovono la barra rifrange la registrazione di tutte e due,
   ognuna al suo offset vivo, e lo stesso impilamento va alla chrome dell'app (la tab bar, con
   `FluidChromeController.setTransitionBackdrop`): una barra che rifrangesse una pagina sola mostrerebbe, sotto il
   vetro, una pagina che sta per essere coperta;
-- **i tasti di vetro passano a quelli della pagina accanto.** Durante il moto il vetro del singolo tasto si spegne e una
-  superficie sola di Fluid-physics, guidata da fuori (`FluidPhysicsState.driveExternally(from, to, progress)` fra gruppi di
-  lastre), porta i pezzi della pagina che esce su quelli della pagina che arriva; il tasto indietro radice↔figlia compreso.
-  Oltre sei pezzi, o con un controllo che non è una capsula di vetro, le icone si incrociano e basta;
+- **i tasti restano al loro posto e diventano quelli della pagina d'arrivo** (4.0, F4A.3): si riconoscono dall'`id`, e il
+  passaggio corre sul tempo del piano flottante, non sul progresso della pagina. Col gesto indietro partono solo al
+  rilascio che conferma. Vale per la barra **dichiarata** (`toolbar`). Lo slot `actions` di prima non ha `id`: lì
+  l'identità di un vetro è il suo posto nella riga, e i tasti in più o in meno compaiono e spariscono dal loro centro. Com'era
+  nella 3.0: [componenti/pagine-back-e-barra.md](componenti/pagine-back-e-barra.md), «Com'era»;
 - **chi ha il dito.** Un gesto che parte sulla riga dei controlli della barra è della barra (serve anche al menu delle
   azioni, che si sceglie trascinando); il back parte dal bordo (3.0.3); con `Anywhere` i tasti dentro la pagina lo lasciano partire dal vuoto. Uno
   scroller orizzontale al suo inizio passa il gesto al back (solo con `Anywhere`); uno slider non lo passa mai.
 
 Provato da `FluidPageHostTest` (il tasto indietro è uno e sta fermo al pixel, il titolo grande viaggia con la sua pagina,
-un gesto che parte sulla barra è della barra, un cursore non porta mai indietro), `FluidPageMotionTest` (il morph dei
-tasti, le icone che non si leggono insieme, l'accoppiamento dei pezzi), `ExternalGroupDriveTest` e
-`FluidChromeTransitionTest`. Quello che nessun test dice è com'è il passaggio dal vetro del tasto alla superficie fisica
-(un lampo di un fotogramma?), il titolo grande in `ShrinkSlide`, la fluidità della ricattura e il back di sistema su One UI.
+un gesto che parte sulla barra è della barra, un cursore non porta mai indietro), `FluidPageBarModelTest` e
+`FluidToolbarPagesTest` (i tasti dichiarati fra due pagine, il gesto tenuto, annullato e confermato) e
+`FluidChromeTransitionTest`. Il titolo grande in `ShrinkSlide`, la fluidità della ricattura e il back di sistema su One UI
+si guardano in mano.
+
+## Un tasto nasce da quello accanto, mai dal niente: prima il morph (4.0, R39)
+
+Regola di Alessio (17 dicembre 2026). Quando si decide **dove** mettere un tasto in una barra, il morph è uno dei criteri, e
+va guardato per primo: **a parità di resto vince il posto dove il tasto nasce da quello accanto**, non quello dove arriva dal
+niente. Non è l'unico criterio: un posto che la persona non capisce resta sbagliato anche se il passaggio è bello.
+
+**Il perché.** Un tasto che si stacca dal vicino, o una capsula che si allarga per fargli posto, dice da solo che la barra
+è la stessa e che cosa è cambiato. Un tasto che compare lontano da tutto è un oggetto nuovo: l'occhio lo deve cercare, e la
+pagina sembra un'altra. All'app non costa niente: il passaggio lo fa la barra, se queste cinque cose sono vere.
+
+1. **`toolbar { … }`, non lo slot `actions`.** Solo la barra dichiarata sa chi è ogni tasto. `actions` resta per le pagine
+   già scritte, non per cose nuove.
+2. **Un host solo, schede comprese.** Ogni `FluidNavHost` o `FluidPageHost` disegna una barra sua. Con un host per scheda
+   le barre sono più d'una, e fra due barre diverse non si trasforma niente
+   ([componenti/pagine.md](componenti/pagine.md), «Le schede e la barra comune»).
+3. **Lo stesso `id` per lo stesso tasto**, in tutte le pagine. L'indietro ce l'ha già.
+4. **Lo stesso lato, e i tasti comuni dichiarati per ultimi** (in testa, per quelli dal lato dell'indietro): così restano
+   accanto al loro bordo e si muovono poco. Un tasto che si allontana dal suo bordo di più di 69 dp, o che ne incrocia un
+   altro, esce e rinasce anche con lo stesso `id` ([componenti/toolbar.md](componenti/toolbar.md), «Lo stesso `id` non
+   basta»).
+5. **La barra intera dal primo fotogramma.** Un tasto dentro `if (dati != null)` nasce a pagina ferma, quando il passaggio è
+   già finito. Se il dato non c'è ancora il tasto si dichiara spento: `enabled = dati != null, disabledReason = "…"`.
+
+```kotlin
+// Home                                                          // Agenda, nello stesso host
+toolbar = {                                                      toolbar = {
+                                                                   button("filtra", …, enabled = voci != null)
+  button("aggiorna", FluidIcons.Refresh, "Aggiorna", …)            button("aggiorna", FluidIcons.Refresh, "Aggiorna", …)
+}                                                                  primary("nuovo", FluidIcons.Add, "Nuovo", …)
+                                                                 }
+```
+
+**Il «+» tinto nasce per ultimo, in fondo.** Dichiararlo `primary(…)` basta: la barra lo mette in fondo da sé, con un vetro
+suo, e gli altri gli fanno posto scivolando. **Senza esagerare:** al più tre gruppi oltre all'indietro (gli altri finiscono
+in «Altro»), un tasto che serve di rado sta in «Altro», e cambiare tutta la barra a ogni pagina è movimento, non continuità.
+
+**Che cosa non si trasforma, oggi.** Una pagina con la **ricerca nella barra in alto**: il campo e i tasti vicini stanno in
+un vetro loro, uno per pagina, che compare al posto della barra di prima ([componenti/toolbar.md](componenti/toolbar.md),
+«Limiti noti»). Col movimento ridotto le barre si dissolvono e basta, ed è voluto.
+
+**Come si verifica.** Nel codice: `grep -rn "actions = {"` fra i parametri di `FluidScreen`, `FluidCollapsingTopBar` e
+`FluidPageChrome` non trova pagine nuove; `grep -rn "FluidNavHost("` ne trova uno solo per finestra; lo stesso tasto ha lo
+stesso `id` in ogni file; nessun tasto dentro un `if` su un dato che si carica. A schermo: si passa da una pagina all'altra
+e si guarda il tasto nuovo, che deve uscire dal fianco di uno che c'era, e quello comune, che non deve mai sparire.
+**Se la violi.** I tasti in alto compaiono tutti insieme, o quello comune sparisce e ricompare uguale pochi punti più in là:
+la pagina sembra un'altra app ([risoluzione-problemi.md](risoluzione-problemi.md), «Comportamento e tatto»).
 
 ## Una vibrazione per momento (e l'eccezione dei tasti)
 
@@ -1220,44 +1267,6 @@ prima dell'altro. A schermo, a fotogrammi (`-fps_mode passthrough`, il rivelator
 l'ombra doppia. **Se la violi.** Un lampo di icone senza vetro alla fine di ogni push e di ogni ritorno, e un bordo più
 scuro (due vetri sovrapposti) nel primo fotogramma del viaggio.
 
-## Dove mettere un tasto nuovo: prima il morph (4.0, R39)
-
-Quando si decide **dove** mettere un tasto nuovo in una barra, il morph è uno dei criteri, e va guardato per primo:
-**a parità di resto vince il posto dove il tasto nasce da quello accanto**, non quello dove arriva dal niente. Non è
-l'unico: un posto che la persona non capisce resta sbagliato anche se il passaggio è bello.
-
-**Il perché.** Un tasto che si stacca dal vicino, o una capsula che si allarga per fargli posto, dice da solo che la
-barra è la stessa e che cosa è cambiato. Un tasto che compare lontano da tutto è un oggetto nuovo: l'occhio lo deve
-cercare, e la pagina sembra un'altra. E la trasformazione non costa niente all'app: la fa la barra, se il posto è giusto.
-
-**In pratica.**
-
-- **La barra si dichiara** (`toolbar = { … }`), non si riempie lo slot `actions`. Solo la barra dichiarata sa chi è ogni
-  tasto: con `actions` l'identità è il posto nella riga, e fra una pagina e l'altra i tasti non si riconoscono.
-- **Lo stesso tasto ha lo stesso `id` in tutte le pagine.** È l'`id` che fa restare fermo «Aggiorna», o lo fa scivolare,
-  invece di farne uscire uno ed entrare un altro. L'indietro ce l'ha già.
-- **Un host solo per le schede.** Ogni `FluidNavHost` o `FluidPageHost` disegna una barra sua: con un host per scheda le
-  barre sono più d'una, e fra due barre diverse non si trasforma niente. Le schede vanno in `FluidTabPages` **dentro**
-  l'host (o nelle destinazioni di un `FluidNavHost` solo), coi dettagli nello stesso host.
-- **Il tasto nuovo va accanto a uno che resta**, dalla stessa parte della barra. Se fra le due pagine non resta nessuno
-  da quel lato, il tasto cresce dal suo centro: è corretto, ma è la seconda scelta.
-- **Il «+» tinto nasce per ultimo, in fondo.** Dichiararlo `primary(…)` basta: la barra lo mette da sé in fondo, con un
-  vetro suo, e gli altri gli fanno posto scivolando. Non forzarlo in testa o al centro, e non mettergli accanto, dalla
-  parte del bordo, un tasto che c'è solo in quella pagina.
-- **Senza esagerare.** Al più tre gruppi, oltre all'indietro: i tasti in più finiscono in «Altro». Un tasto che serve di
-  rado sta in «Altro», non in barra per avere una trasformazione in più; e cambiare tutta la barra a ogni pagina è
-  movimento, non continuità.
-
-**Che cosa non si trasforma, oggi.** Una pagina con la **ricerca nella barra in alto**: il campo e i tasti vicini stanno
-in un vetro loro, uno per pagina, che compare al posto della barra di prima
-([componenti/toolbar.md](componenti/toolbar.md), «Limiti noti»). Le azioni nello slot `actions` (sopra). Col movimento
-ridotto le barre si dissolvono e basta, ed è voluto.
-
-**Come si verifica.** Nel codice: nessun `actions = { … }` nuovo, gli stessi `id` nelle pagine che hanno lo stesso tasto,
-un host solo sopra le schede. A schermo: si passa da una pagina all'altra e si guarda il tasto nuovo: deve uscire dal
-fianco di uno che c'era. **Se la violi.** Il tasto compare dal niente, o quello che c'era sparisce e ricompare uguale
-pochi punti più in là.
-
 ## Un tasto che nasce dal fianco del vicino nasce un dp dentro (4.0)
 
 Un viaggio in cui un tasto **nasce** da quello accanto (un pezzo che da taglia zero cresce attaccato al vicino e se
@@ -1265,8 +1274,9 @@ ne stacca col collo) parte da un **seme posato un dp dentro il fianco del vicino
 disegna pezzi più piccoli di un pixel (`MinSlabSidePx`): un seme posato esattamente sul bordo sporge di quel pixel al
 primo fotogramma, e si vede un punto di vetro fuori dal tasto prima che il viaggio cominci.
 
-Oggi questo viaggio lo costruisce solo il banco (scena `f1b/ponte-stretto`, riga «nascita»); è la regola per chi lo
-costruirà nell'engine (la barra fra le pagine, dove un tasto nuovo nasce dal vicino).
+Nella barra dichiarata lo fa già l'engine, fra uno stato e l'altro e fra le pagine (dalla F4A.3, sul piano flottante): per
+l'app non c'è niente da scrivere. La regola serve a chi costruisce un viaggio di Fluid-physics a mano; la scena del banco è
+`f1b/ponte-stretto`, riga «nascita».
 
 **Come si verifica.** `F1bExportTest`: al progresso zero il seme sta tutto dentro il vicino, e la resa del primo
 fotogramma è quella del vicino da solo. Nel codice: il riquadro di partenza del pezzo che nasce è dentro il riquadro

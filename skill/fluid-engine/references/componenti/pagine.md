@@ -82,19 +82,20 @@ Il mittente per singolo intent è descritto da Android in [ComponentCaller](http
 | migrare un `NavHost` esistente | cambiare `NavHost(` in `FluidNavHost(` e l'import di `composable`; togliere transizioni e `FluidRouteMotionHost` (ricetta sotto) |
 | costruire il grafo a mano (`NavGraph` gia' pronto) | `rememberFluidNavController()` + overload `FluidNavHost(navController, graph)` |
 | passare da una scheda a un'altra tenendo una pila sola | `navController.navigateToPeer(route)` + `peer = FluidPeerMove { from, to -> … }` su `FluidNavHost` |
+| le schede che si ritrovano com'erano, con la barra in alto che si trasforma | **un `FluidNavHost` solo**, `popUpTo(start) { saveState = true }` e `restoreState` (sezione «Le schede e la barra comune»); **non** un host per scheda |
 | una pila di chiavi mia, senza navigation | `FluidPageHost(stack, onBack) { key -> … }` |
 | una pagina che «si chiude da sola» (si rimpicciolisce e scivola via) | `composable(route, transition = FluidPageTransition.ShrinkSlide)` |
-| una pagina che si apre dal punto toccato | `transition = FluidPageTransition.Expand` |
-| una card (o un elemento qualunque) che **diventa la pagina** e ci torna, anche col dito (lo zoom di iOS) | `Modifier.fluidTransitionSource(id, ns)` sulla card + `composable(route, transition = Expand, zoomSource = { entry -> FluidTransitionSource(id, ns) })` (4.0, sezione «Lo zoom dalla sorgente») |
+| **una card che si apre**: diventa la pagina e ci torna, anche col dito (lo zoom di iOS) | `Modifier.fluidZoomSource(id, ns, FluidZoomStyle.Zoom, forma) { apri() }` sulla card e `composable(route, zoomSource = { FluidTransitionSource(id, ns) }, zoom = FluidZoomStyle.Zoom)` (sezione «Un elemento che diventa pagina»); a mano: `Modifier.fluidTransitionSource(id, ns)` sulla card + `composable(route, transition = Expand, zoomSource = { entry -> FluidTransitionSource(id, ns) })` (4.0, sezione «Lo zoom dalla sorgente») |
+| il ripiego quando la sorgente non si può marcare: la pagina si apre dal punto toccato | `transition = FluidPageTransition.Expand` da solo: cresce da lì, ma non dalla card |
 | un mini lettore, una miniatura, una pillola o un tasto della barra che **diventa la pagina** (Musica, Foto, Meteo, Mail) | un preset: `composable(route, zoomSource = …, zoom = FluidZoomStyle.Rise)` + `Modifier.fluidZoomSource(id, ns, FluidZoomStyle.Rise) { … }` (F6B.5c, sezione «Un elemento che diventa pagina») |
 | più pagine affiancate con un segmentato sopra che le segue col dito (Voti / Note / Assenze) | `FluidSegmentedPager(segments) { index, contentPadding -> … }` (F8.4) |
-| le pagine delle schede di una tab bar senza `NavController`, **tenute vive** (tornarci non le ricostruisce, la bolla non si ferma) | `FluidTabPages(selected) { key -> … }` (4.0, M5; sezione «Le pagine delle schede tenute vive») |
+| le pagine delle schede di una tab bar senza `NavController`, **tenute vive** (tornarci non le ricostruisce, la bolla non si ferma) | `FluidTabPages(selected) { key -> … }` (4.0, M5; sezione «Le pagine delle schede tenute vive»), dentro una pagina di un host se i tasti in alto devono trasformarsi |
 | la pagina che si tira indietro da qualunque punto | `backSwipe = FluidBackSwipe.Anywhere` (di serie e' `EdgeOnly`) |
 | una pagina senza gesto indietro col dito | `backSwipe = FluidBackSwipe.Off` (il back di sistema e il tasto restano) |
 | una conferma «uscire senza salvare?» sul back | un `BackHandler` nella pagina: non serve spegnere il gesto |
 | la tab bar che sparisce quando si apre una pagina di dettaglio | `FluidPageHostState.fractionToward { key -> … }` con lo `state` passato all'host |
 | sapere se una pagina e' davanti / coperta | `FluidPageScope.isFront` / `isCovered` (ricevitore del contenuto) |
-| la barra in una pagina che non e' una `FluidScreen` | `FluidPageChrome(title, onBack, …)` |
+| la barra in una pagina che non e' una `FluidScreen` | `FluidPageChrome(title, onBack, toolbar = { … })` |
 | NON cosi': dissolvenze, scale o sfocature fra pagine | non esistono piu': nessuna pagina sfuma, ne' sfoca quella sotto, ne' ha uno scrim |
 | NON cosi': `NavHost` di navigation-compose con `enterTransition`/`popExitTransition` | `FluidNavHost` (il back di `NavHost` corre 2,5 volte il dito) |
 | NON cosi': `FluidRouteMotionHost` attorno alle destinazioni | togliere l'involucro (vedi «Il vecchio, e cosa lo sostituisce») |
@@ -210,8 +211,8 @@ FluidNavHost(navController = navController, startDestination = "elenco", modifie
 3. Via le quattro transizioni e i loro helper. Al loro posto: `composable(route, transition = …, backSwipe = …)`. `FluidPageTransition.Expand` dove si voleva tenere la crescita dal tocco; via la tubatura dell'origine del tocco nel `savedStateHandle`.
 4. Via i `FluidRouteMotionHost` attorno alle destinazioni.
 5. `peer = FluidPeerMove { from, to -> … }` dalla funzione che gia' ordina le schede (positivo se `to` sta dopo `from`, zero se non sono pari).
-6. Il tocco su una scheda diventa `navController.navigateToPeer(route)` (sotto). Le due ricette scritte a mano si rompono: `popUpTo(startDestination)` accumula le schede appena la partenza non e' piu' nella pila (A, B, C, A, B… e il back le ripercorre tutte);
-   `popUpTo(graph.id) { saveState = true }` nelle migrazioni alla 3.0 non ha mai riportato lo stato salvato di una scheda.
+6. Il tocco su una scheda diventa `navController.navigateToPeer(route)` (sotto), o, se ogni scheda deve ritrovarsi com'era, la ricetta con `saveState` di «Le schede e la barra comune». `popUpTo(startDestination)` accumula le schede appena la partenza non e' piu' nella pila (A, B, C, A, B… e il back le ripercorre tutte);
+   `popUpTo(graph.id) { saveState = true }` nelle migrazioni alla 3.0 non riportava lo stato salvato: si usa la partenza, non il grafo.
 7. Una shell con una tab bar che cambia visibilita' fra due pagine legge `FluidPageHostState.fractionToward`; si passa il proprio `state` a `FluidNavHost`.
 8. **Da guardare in mano**: pagine opache, angoli del telefono, la pagina sotto che arretra di un terzo, il back che non corre piu' davanti al dito, la barra ferma; le pagine con un `BackHandler` (editor che chiede conferma);
    le pagine piene di gesti propri (mappe, griglie in selezione, pager) non devono piu' chiedere `EdgeOnly`, che e' di serie.
@@ -244,14 +245,49 @@ navController.navigateToPeer("cerca")
 - se e' nella pila sotto una pagina figlia ci si torna **con la stessa voce** (stesso stato) e si chiudono le figlie, come il tocco sulla scheda di iOS;
 - altrimenti la pila si svuota fino al grafo compreso (`popUpTo(graph.id) { inclusive = true }`) e si apre `route` con `launchSingleTop`.
 - Il `builder` aggiunge opzioni al passo (un'animazione di navigation non conta: le pagine le muove l'host).
-- **Non salva lo stato delle schede lasciate**: una scheda riaperta riparte, come riparte la sua lista. Chi vuole tenere lo stato di ogni scheda tiene **un `FluidNavHost` per scheda**, non una pila sola.
-  Chi usa invece la ricetta di Material (`popUpTo(partenza) { saveState = true }` con `restoreState = true`) dalla R36.1 (PN-05) può toccare una scheda anche a metà di un movimento: la voce ripresa ha l'`id` di quella salvata, e l'host la tratta come la stessa pagina (stessa composizione, stesso scorrimento) invece di comporle tutte e due.
+- **Non salva lo stato delle schede lasciate**: una scheda riaperta riparte, come riparte la sua lista. Per tenerlo si
+  usa la ricetta qui sotto, «Le schede e la barra comune», **non** un `FluidNavHost` per scheda: ogni host ha la sua barra,
+  e i tasti in alto non si trasformano più da una scheda all'altra.
+  Con quella ricetta (`popUpTo(partenza) { saveState = true }` con `restoreState = true`) dalla R36.1 (PN-05) si può toccare una scheda anche a metà di un movimento: la voce ripresa ha l'`id` di quella salvata, e l'host la tratta come la stessa pagina (stessa composizione, stesso scorrimento) invece di comporle tutte e due.
   **Attenzione al ciclo di vita**: quando torna una scheda già vista, la pagina ripresa tiene la sua composizione ma passa al nuovo `NavBackStackEntry`. Il codice dell'app che ha catturato `LocalLifecycleOwner.current` in un `remember {}`, o in un `LaunchedEffect(Unit) { …repeatOnLifecycle… }` senza chiave, resta attaccato al ciclo di vita vecchio. Si usano quindi `collectAsStateWithLifecycle`, oppure effetti con chiave sul proprietario (`LaunchedEffect(lifecycleOwner) { … }`).
 - L'host vede la cima cambiare: con `peer` e' il passo fra schede, senza `peer` e' un push.
 
-**Non usarlo quando.** Servono schede con stato conservato (un host per scheda). La destinazione non e' una scheda ma una pagina figlia (`navigate`).
+**Non usarlo quando.** Servono schede con stato conservato (la ricetta qui sotto). La destinazione non e' una scheda ma una pagina figlia (`navigate`).
 
 **Versione.** Dalla 3.0.1.
+
+## Le schede e la barra comune: un host solo
+
+**Un `FluidNavHost` solo per tutte le schede**, coi dettagli nello stesso grafo. La barra in alto la disegna l'host, una per
+host: con un host per scheda cambiare scheda vuol dire cambiare barra, e i tasti compaiono invece di trasformarsi
+([../regole.md](../regole.md), «Un tasto nasce da quello accanto, mai dal niente»). Fino alla R39 questa scheda e il KDoc di
+`navigateToPeer` consigliavano un host per scheda a chi voleva conservarne lo stato: non serve.
+
+Per ritrovare ogni scheda com'era (la pagina aperta, lo scorrimento):
+
+```kotlin
+fun NavHostController.openTab(route: String) {
+  val start = graph.findStartDestination()
+  navigate(route) {
+    popUpTo(start.id) { saveState = true }          // salva il ramo che si lascia
+    launchSingleTop = true
+    restoreState = route != start.route             // la scheda di partenza no: vedi i limiti
+  }
+}
+```
+
+Provato da `R36p1PN05RestoredTabTest` (cartella aperta e lista scorsa che tornano, anche toccando la scheda a metà di un
+movimento). **I limiti:**
+
+- la **scheda di partenza** resta in fondo alla pila e non si ripristina: toccandola si torna alla sua radice, senza la
+  pagina che ci si era aperta sopra;
+- Indietro da un'altra scheda porta alla scheda di partenza, non fuori dall'app (con `navigateToPeer` esce);
+- la partenza deve restare nella pila: se l'app la toglie (un accesso con `inclusive = true`, un collegamento) le schede si
+  accumulano. Lì si usa `navigateToPeer`.
+
+**Senza `NavController`** c'è `FluidTabPages`, che tiene vive le pagine delle schede. Dà una barra comune solo **dentro una
+pagina di un host** (le zone nella radice di un `FluidNavHost`, i dettagli sopra di loro): lì la barra è dell'host. Da solo,
+fuori da un host, ogni `FluidScreen` disegna la sua barra e i tasti non passano dall'una all'altra.
 
 ## FluidPageHost e FluidPageScope
 

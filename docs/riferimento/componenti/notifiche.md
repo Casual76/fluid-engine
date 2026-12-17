@@ -21,6 +21,7 @@ spariva mentre la si leggeva.
 
 | ho bisogno di… | uso |
 |---|---|
+| **prima chiediti se serve un avviso** | l'esito di un tasto si vede **sul tasto** (`FluidActionButton`, o `action` e `state` nella barra); un'azione da annullare diventa «Annulla» **nel tasto** (`undo = FluidUndoCountdown(…)`): [elementi-dinamici.md](elementi-dinamici.md). L'avviso è per ciò che non ha un tasto a vista |
 | dire «fatto» / «errore» a chi sta guardando l'app, per qualche secondo | `FluidNotification` pubblicata con `FluidNotificationHostState.show` |
 | che la notifica porti uno o due verbi («Annulla», «Apri») | `actions = listOf(FluidNotificationAction(label) { … })`: compaiono a card **aperta** |
 | un verbo che deve essere **subito** toccabile («Annulla invio», «Ripristina»), anche a testo grande | `inlineActions = listOf(…)` (fino a due): sempre visibili (sezione «Azioni in linea, gruppo, esito, aggiornamento»); la card sta **in basso** da sé |

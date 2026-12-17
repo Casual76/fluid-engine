@@ -36,7 +36,8 @@ tutti questo campo di testo, senza un aspetto loro.
 | Un'azione secondaria che merita comunque una superficie | `FluidButton(style = FluidButtonStyle.Tinted)` |
 | Un'azione «di testo», senza sfondo (Annulla, Altro) | `FluidButton(style = FluidButtonStyle.Plain)` |
 | Elimina, revoca, esci | `FluidButton(style = FluidButtonStyle.Destructive)`. Uno per schermata |
-| Un pulsante che avvia un lavoro e deve dirlo | `FluidButton(loading = true)`: lo spinner prende il posto dell'icona, il pulsante non cambia larghezza |
+| Un pulsante che avvia un lavoro che può **riuscire o no** (salva, invia, scarica) | il tasto con esito, `FluidActionButton` con `rememberFluidActionRunner`: mostra il lavoro, poi la spunta o l'errore ([elementi-dinamici.md](elementi-dinamici.md)); nella barra `button(…, action = …, state = …)` |
+| Un pulsante che avvia un lavoro il cui esito si vede **altrove** (si apre una pagina, arriva una lista) | `FluidButton(loading = true)`: lo spinner prende il posto dell'icona, il pulsante non cambia larghezza |
 | Un pulsante **ripetuto su ogni riga** di una lista che scorre, o dentro un pager | `grip = FluidPressGrip.YieldsToScroll` (su `FluidButton`, `FluidGlassButton`, `FluidGlassIconButton`). **Non** lasciare il default: il dito resterebbe del pulsante e la lista non scorrerebbe mai partendo da lì |
 | Un'azione con testo sopra una foto, una mappa, un hero, una barra | `FluidGlassButton` |
 | Un'azione solo icona sopra qualcosa (chrome, overlay, composer) | `FluidGlassIconButton` (taglie `FluidGlassSize.Compact`/`Regular`/`Large`) |
@@ -47,7 +48,7 @@ tutti questo campo di testo, senza un aspetto loro.
 | Il tasto **pieno**, senza vetro, fra due tasti tondi di vetro («Play» bianco della pagina dell'album di Apple Music, iOS 26.4) | `style = FluidGlassButtonStyle.Filled(Color.White, ink = colorePagina)`: l'etichetta prende `ink` se ci fa 4,5:1, se no quella che si legge. Uno per schermata |
 | Una riga di tasti tutti `Compact` (o `Large`), o tutti limpidi | la taglia o lo stile **d'ambiente**: `CompositionLocalProvider(LocalFluidGlassSize provides FluidGlassSize.Compact) { … }`, `LocalFluidGlassButtonStyle` |
 | Due tasti che si dividono una riga (Annulla / Conferma) | `FluidGlassButton(…, Modifier.weight(1f), sizing = FluidButtonSizing.Flexible)` |
-| Un'azione nella barra superiore di una schermata | `FluidBarAction`; con `actions = { … }` il tasto diventa il proprio menu |
+| Un'azione nella barra superiore di una schermata | `toolbar = { button(id, icona, nome, onClick = …) }`, e col menu `toolbar = { action(id, icona, nome) { voci } }` ([toolbar.md](toolbar.md)). `FluidBarAction` solo fuori da una barra dichiarata |
 | Un'azione a vetro con una pillola di più azioni | non è questa scheda: `FluidFloatingCapsule` / `FluidCapsuleAction` |
 | Una scelta esclusiva fra 2–4 voci **corte**, intere a 360 dp anche col testo al 130% | `FluidSegmentedControl` (quante lettere: [regole.md](../regole.md), «Un segmentato tiene poche voci corte») |
 | Filtri che non entrano su una riga, o che si accendono insieme | `FluidChip` (in una `LazyRow`) |
@@ -65,10 +66,10 @@ tutti questo campo di testo, senza un aspetto loro.
 | Un editor di **testo ricco** (grassetto, elenchi, citazioni, link) con barra sopra la tastiera, salvataggio continuo, HTML/Markdown | modulo opt-in `engine-richtext`: `FluidRichTextEditor` → [`moduli/richtext.md`](../moduli/richtext.md). **Non** `FluidTextEdit`, che è solo il Markdown a segni di un campo semplice |
 | Più indirizzi, etichette o destinatari in un campo solo, ciascuno un gettone | `FluidTokenField(value, onValueChange, createToken)` (sezione «FluidTokenField e FluidSuggestionRow») |
 | Un elenco di suggerimenti sotto il campo a gettoni | `FluidSuggestionRow` in pagina, mai un menu a comparsa |
-| L'avatar o una foto come azione della barra superiore | `FluidBarAction(contentDescription, onClick) { FluidAvatar(…) }` |
+| L'avatar o una foto come azione della barra superiore | `toolbar = { item("profilo", label = "Profilo", onClick = …) { FluidAvatar(…) } }`; nello slot `actions` di una pagina già scritta, `FluidBarAction(contentDescription, onClick) { FluidAvatar(…) }` |
 | Il vecchio nome dell'interruttore | non `FluidGlassSwitch` (deprecato, delega): `FluidSwitch` |
 | Vetro dentro un foglio o un dialog di piattaforma (finestra a sé) | `Modifier.fluidStaticGlassSurface`, non `glassControlSurface`: l'altra finestra non può campionare il fondale |
-| Un tasto che si trasforma nel menu che apre | `FluidBarAction(actions = …)` in barra; altrove la scheda dei menu |
+| Un tasto che si trasforma nel menu che apre | in barra `toolbar = { action(id, icona, nome) { voci } }`; altrove la scheda dei menu |
 
 ## Regole comuni
 

@@ -7,8 +7,9 @@ Dalla 4.0 (piano «iOS in Android», F4A.2) i tasti della barra in alto di una `
 dice chi sono (un'icona, una scritta, l'azione principale, la conferma, indietro, Chiudi, uno spazio, un gruppo, ciò che
 sta sempre nel menu «Altro»), e la barra decide da sola gruppi, vetri, misure e trabocco. Ogni cambio di stato della
 pagina (da «sfoglia» a «seleziona», un tasto che diventa principale, un tasto che non ci sta più) **si trasforma da solo
-sul piano flottante**: la pagina non scrive animazioni. È `toolbar { ToolbarItem(…) }` di SwiftUI. Lo slot `actions` di
-sempre resta identico; se la pagina passa `toolbar`, vince `toolbar`.
+sul piano flottante**: la pagina non scrive animazioni. È `toolbar { ToolbarItem(…) }` di SwiftUI. **Ogni pagina nuova la
+usa, anche con un tasto solo.** Lo slot `actions` resta identico per le pagine già scritte, non per cose nuove: i suoi
+tasti non hanno un `id` e fra due pagine non si riconoscono. Se la pagina passa `toolbar`, vince `toolbar`.
 
 Con le altre famiglie: il piano flottante che porta i vetri è in [piano-flottante.md](piano-flottante.md); la schermata,
 il titolo grande e il bordo dello scorrimento in [schermata.md](schermata.md); la barra in basso (tab bar, capsula, campo
@@ -19,6 +20,22 @@ Le firme: [../api/barre.md](../api/barre.md).
 identità fra due stati: **lo stesso `id` è lo stesso tasto**, che resta, si sposta o cambia icona; un `id` nuovo nasce dal
 vicino o compare per lente. La barra fa un vetro per gruppo, e un gruppo che guadagna o perde un'icona è **lo stesso
 vetro** che si allarga o si stringe.
+
+**Lo stesso `id` non basta.** Perché un tasto comune a due stati (o a due pagine) resti lui, e non esca e rinasca, deve anche
+stare **dallo stesso lato**, **non incrociare** un altro tasto comune e non allontanarsi dal suo bordo di più di una volta
+e mezza la sua larghezza (69 dp; il bordo è la fine per i tasti di fine, l'inizio per quelli d'inizio). Quindi **i tasti
+comuni si dichiarano per ultimi** (per primi, dal lato dell'indietro). Con «Aggiorna» comune alle due pagine:
+
+| da | a | che cosa fa «Aggiorna» |
+|---|---|---|
+| aggiorna | cerca, filtra, **aggiorna** | resta fermo al pixel: i tasti nuovi gli nascono accanto |
+| aggiorna | **aggiorna**, cerca | scivola di un posto |
+| aggiorna | **aggiorna**, «+» tinto (`primary`) | scivola e fa posto al «+», che nasce dal suo fianco |
+| aggiorna | **aggiorna**, cerca, filtra | dovrebbe spostarsi di 92 dp: **esce e rinasce** |
+| cerca, aggiorna | **aggiorna**, cerca | si incrociano: **escono e rinascono** |
+| aggiorna, in fondo | **aggiorna**, all'inizio della barra | cambia lato: **esce e rinasce** |
+
+La prova è `R39AfCommonButtonPlaceTest` (`engine-ui`).
 
 ## Il caso tipo
 
@@ -72,6 +89,9 @@ del tasto una conferma o un Chiudi; `Cancel` lo mette a sinistra. `placement` (`
 (`FluidToolbarPriority`: `Low`, `Automatic`, `High`) sono quelli di SwiftUI; `Principal` mette un elemento **al centro, al
 posto del titolo**. `id` diversi per tasti diversi: due tasti con lo stesso `id`, o due azioni principali (una conferma
 **e** una principale), sono un errore del modello.
+
+**Dichiara la barra intera dal primo fotogramma.** Un tasto dentro `if (dati != null)` nasce quando arriva il dato, a pagina
+ferma: spunta da solo e il passaggio fra le pagine è già finito. Meglio dichiararlo subito, spento, col motivo.
 
 **Spiegare un tasto spento (R39, E-144).** Su `button`, `text`, `primary`, `confirm`, `action` con azione
 principale e `split`, passa `enabled = false, disabledReason = motivo`. Il tasto resta attenuato. TalkBack
@@ -211,10 +231,16 @@ L'host usa il contesto della pagina che dichiara la barra, così due pagine poss
 Il riferimento della pagina di partenza torna disponibile quando la pagina riprende il suo posto. Vedi
 [Sorgenti delle transizioni](menu-modali.md#sorgenti-delle-transizioni).
 
-Dalla 4.0 (F5B.3) il riferimento apre un foglio con lo zoom: `FluidGlassSheet(…, source =
-rememberFluidToolbarTransitionSource("sposta"))`. Il vetro nasce dalla capsula del gruppo e ci rientra; mentre il foglio è
-aperto il tasto è **consumato**: la sua faccia (l'icona) non si disegna, il vetro del gruppo e gli altri tasti restano,
-sotto lo scrim, come in Mail (WWDC25 284, 14:07). Vedi [menu-modali.md](menu-modali.md), «Il foglio che nasce dal tasto».
+**Di che cosa è sorgente un tasto della barra**: di un popover (`FluidGlassModalPortal(source = …)`), di una notifica e di
+una pagina (`zoom = FluidZoomStyle.fromToolbar("scrivi")`, [pagine.md](pagine.md)). Può esserlo anche di un avviso
+(`FluidAlert(source = …)`) o di una conferma (`FluidConfirmationDialog(source = …)`), ma non è la regola: di serie stanno
+**al centro**, per scelta di Alessio del 17 dicembre 2026. **Mai di un foglio**: sale sempre dal basso (M1, scelta di Alessio
+del 28 novembre 2026), e il suo `source` è superato e ignorato. Vedi [menu-modali.md](menu-modali.md).
+
+```kotlin
+val filtri = rememberFluidToolbarTransitionSource("filtri")         // nel contesto della pagina che dichiara la barra
+FluidGlassModalPortal(…, source = filtri) { … }                     // il popover nasce dal tasto e ci rientra
+```
 
 ## La ricerca
 
@@ -340,7 +366,7 @@ all'annullo non succede niente (D1). Un cambio di scheda è come un cambio di st
 arriva a metà riparte da dove si trova.
 
 **Dove mettere un tasto nuovo**: prima il morph. Accanto a uno che resta, e la barra lo fa nascere da lui
-([../regole.md](../regole.md), «Dove mettere un tasto nuovo: prima il morph»).
+([../regole.md](../regole.md), «Un tasto nasce da quello accanto, mai dal niente»).
 
 **Perché funzioni, gli `id`.** Lo stesso tasto ha lo stesso `id` in tutte le pagine: `FluidToolbarIds.Back` lo dà la
 DSL all'indietro di ogni pagina, gli altri li sceglie l'app. Chiudi al posto dell'indietro è già lo stesso vetro per la

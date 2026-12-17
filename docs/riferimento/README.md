@@ -91,7 +91,6 @@ configura ferma tutto il build). Tutto sotto `dev.antigravity.fluidengine.*`. De
 | `engine-account-sync` | l'Account Pampa per i dati di un'app: il relay e il sigillo di `sync.data` per `engine-sync`, il backup dell'app col ripristino, il registro che segue l'account (ingresso, uscita, cambio d'account, con la domanda che conta i dati solo locali) (**opt-in**, F10.9) | `moduli/account-sync.md` |
 | `engine-people` | le persone dell'account: la crittografia di Codex (PMX1, CDXB, CDXM, schede, quattro parole con l'impegno), la persona in radice e chiavi di lavoro, la casella con la coda in uscita, gli spazi condivisi sopra `engine-sync`, la vicinanza con la runa (**opt-in**, solo Pampa Store: Pampa Mail passa dal canale `chat.*`) | `moduli/persone.md` |
 | `engine-account-testing` | lo Store finto e il server finto di sync e backup per le prove di un'app (F10.9), e il corredo della Chat per le prove di Pampa Mail: il motore finto dietro la facciata `PampaChats`, i comandi di scena, la piccola Mail di prova, gli esempi JSON con gli schemi chiusi, il corredo del contratto per capacità (**opt-in**, solo `testImplementation`, M-47) | `moduli/account-testing.md` |
-| `engine-people` | le persone dell'account: la crittografia di Codex (PMX1, CDXB, CDXM, schede, quattro parole con l'impegno), la persona in radice e chiavi di lavoro, la casella con la coda in uscita, gli spazi condivisi sopra `engine-sync`, la vicinanza con la runa (**opt-in**, Pampa Store e Pampa Mail) | `moduli/persone.md` |
 | `engine-push-fcm` | il campanello di Pampa Store con Firebase Messaging, spento (FCM e Analytics) fino all'accesso (**opt-in**, solo lo Store) | `moduli/push-fcm.md` |
 | `engine-media` | foto e allegati: il selettore di foto e video di vetro (scelta in ordine, album, ricerca anche per significato, anteprima dalla miniatura, «solo alcune foto»), il contratto delle sorgenti fra app (MyCloud Gallery in F12), il Photo Picker di Android dove basta, il pannello degli allegati del «+» (**opt-in**, dalla 4.0) | `moduli/media.md` |
 | `engine-audio` | la cattura del registratore: il microfono con le interruzioni, pausa e ripresa in un file solo (AAC o WAV), l'onda dal vivo, il suono che taglia, il taglio dei silenzi, l'onda di un file (**opt-in**, dalla 4.0) | `moduli/audio.md` |
@@ -116,6 +115,20 @@ configura ferma tutto il build). Tutto sotto `dev.antigravity.fluidengine.*`. De
 ## Che componente uso per…
 
 La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indirizzamento.
+
+**Le cose che fanno sembrare viva un'app.** Sono quelle che le app saltano più spesso. Prima di scrivere una pagina,
+guarda se una di queste c'è:
+
+| la pagina ha… | si scrive così | dove |
+|---|---|---|
+| dei tasti in alto, anche uno solo | `toolbar = { button("aggiorna", …) }`, mai `actions`: da una pagina all'altra si trasformano | `regole.md`, «Un tasto nasce da quello accanto, mai dal niente»; `componenti/toolbar.md` |
+| una card che si apre | `fluidZoomSource` sulla card e `zoomSource` sulla rotta: la card diventa la pagina | `componenti/pagine.md`, «Un elemento che diventa pagina» |
+| un «sei sicuro?», un avviso | `FluidConfirmationDialog`, `FluidAlert`: di serie al centro | `componenti/menu-modali.md` |
+| un tasto che lavora (salva, invia, scarica) | `FluidActionButton`, o `action` e `state` nella barra: l'esito si vede sul tasto | `componenti/elementi-dinamici.md`, «I tasti con esito» |
+| un'azione da annullare | `undo = FluidUndoCountdown(…)`: il tasto diventa «Annulla» | `componenti/elementi-dinamici.md`, `componenti/toolbar.md` |
+| un numero che cambia, una lista che si carica | `FluidNumericText`; `FluidContentState` con lo scheletro della stessa altezza | `componenti/contenuto-testo-e-media.md`, `componenti/contenuto-righe-liste.md` |
+
+Tutto il resto:
 
 | ho bisogno di… | scheda |
 |---|---|
@@ -268,17 +281,18 @@ Ogni compito ha la sua ricetta con i passi e il perché in `ricette.md`. Qui, il
   androidx o Multiplatform, Compose c'è, AGP/compileSdk, `minSdk ≥ 26`, cartella `engine/` libera). Un'app in
   Compose Multiplatform non può ospitare `engine-ui`: dillo e fermati. Poi submodule, `engine-install.ps1`, dipendenza,
   tema riscrivendo il corpo della funzione di tema esistente.
-- **Aggiungere una schermata** — `FluidScreen(title, subtitle) { item { FluidSectionHeader(...) } item { FluidListGroup { FluidListRow(...) } } }`; scheda `componenti/schermata.md` e `contenuto.md`.
+- **Aggiungere una schermata** — `FluidScreen(title, subtitle, toolbar = { button(…) }) { item { FluidSectionHeader(...) } item { FluidListGroup { FluidListRow(...) } } }`,
+  e per ogni cosa che compare la domanda «da dove nasce?» (`ricette.md`); schede `componenti/schermata.md`, `toolbar.md` e `contenuto.md`.
 - **Aggiungere un tasto a una barra** — **prima il morph**: accanto a uno che resta, nella barra dichiarata (`toolbar`),
-  con lo stesso `id` in tutte le pagine, un host solo per le schede (`regole.md`, «Dove mettere un tasto nuovo: prima il
-  morph»; scheda `componenti/toolbar.md`).
+  con lo stesso `id` in tutte le pagine, un host solo per le schede (`regole.md`, «Un tasto nasce da quello accanto, mai dal
+  niente»; scheda `componenti/toolbar.md`).
 - **Aggiungere un componente all'engine** — solo se è **generico**; in `engine-ui`, prefisso `Fluid`, KDoc che dice
   *perché*, un test se ha logica, una demo nella galleria; poi release e catalogo (`ricette.md`).
-- **Far trasformare il vetro** — dalla 1.9.7 i preset usano già Fluid-physics: un'app che aggiorna ritrova la card
-  che si espande trasformata senza cambiare una riga. Si chiama qualcosa solo per il tasto che si apre nel proprio
-  menu (`FluidMorphMenuButton` + `FluidMorphMenuHost`) o per una forma inventata (`rememberFluidPhysicsState`,
-  `Modifier.fluidPhysicsSurface`). Un menu si sceglie col dito che l'ha aperto; ha un pannello, un viaggio, un
-  materiale (`componenti/menu-modali.md`). **Giudica dai fotogrammi**, mai «giusto per costruzione».
+- **Far trasformare il vetro** — quasi sempre non si chiama niente: lo fanno la barra dichiarata, le pagine con una sorgente,
+  i menu, gli avvisi e le conferme con `source`. Un menu in pagina è `FluidMorphMenuButton` con `FluidMorphMenuHost` alla
+  radice; due o più vetri che si uniscono e si dividono stanno in un `FluidGlassContainer` (`componenti/piano-flottante.md`);
+  una forma inventata è `rememberFluidPhysicsState` con `Modifier.fluidPhysicsSurface` (`componenti/fluid-physics.md`).
+  **Giudica dai fotogrammi**, mai «giusto per costruzione».
 - **Dare un assistente a un'app** — `engine-ai` porta tutto ciò che non sa cosa fa l'app; l'app scrive solo gruppi,
   tool (`AiTool<C>`), prompt, azioni e UI (`ai.md`, `moduli/`).
 - **Aggiungere un feature flag** — `EngineFlag(key, default)` con il default = come si comporta oggi; `remoteConfig.flag(...)`;

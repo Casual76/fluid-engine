@@ -45,7 +45,14 @@ patch (3.0.1–3.0.4) e un'app li ha con un semplice aggiornamento dell'engine, 
 | i menu tagliano la voce più lunga | | 3.0.1: si allargano fino a 340 dp |
 | un campo di testo su più righe si comporta come una riga sola | `singleLine` ha default vero e ignora `minLines` | 2.5.2: `minLines > 1` è su più righe |
 | con testo grande il pulsante taglia l'etichetta | altezza fissa | 3.0.4: l'altezza è un minimo |
-| con le animazioni di sistema a zero l'engine anima lo stesso (burst, toast, pressione del vetro) | `LocalFluidMotionPolicy` vale 1 di serie e nessuno installa `FluidMotionPolicyProvider` (nemmeno `FluidTheme`) | avvolgi la radice dell'app in `FluidMotionPolicyProvider` (`componenti/movimento.md`) |
+| con le animazioni di sistema a zero l'engine anima lo stesso | prima della 4.0 nessuno leggeva la scala di sistema. Dalla 4.0 la legge `FluidTheme`; se succede ancora, il contenuto sta fuori dal tema o l'app fornisce una sua `LocalFluidMotionPolicy` | aggiorna; il contenuto va dentro `FluidTheme`; un `FluidMotionPolicyProvider` attorno non serve più (`componenti/movimento.md`) |
+| passando da una pagina all'altra i tasti in alto compaiono tutti insieme | sono nello slot `actions`, o ogni scheda ha il suo `FluidNavHost` (una barra per host) | `toolbar { … }` e un host solo (`regole.md`, «Un tasto nasce da quello accanto, mai dal niente») |
+| un tasto comune a due pagine sparisce e rinasce | `id` diverso, l'altro lato della barra, o troppo lontano dal suo bordo perché è dichiarato per primo | lo stesso `id`, e i tasti comuni per ultimi (`componenti/toolbar.md`, «Lo stesso `id` non basta») |
+| un tasto in alto spunta a pagina già aperta | è dentro un `if` su un dato che si carica | dichiaralo dal primo fotogramma, `enabled = false` con `disabledReason` |
+| i tasti in alto non si trasformano fra una pagina con la ricerca in alto e un'altra | limite noto: la riga della ricerca è di un contenitore suo | `componenti/toolbar.md`, «Limiti noti» |
+| la pagina non nasce dalla card toccata | c'è solo `FluidPageTransition.Expand`, che parte dal punto toccato | `fluidZoomSource` sulla card e `zoomSource` sulla rotta (`componenti/pagine.md`, «Un elemento che diventa pagina») |
+| un numero che cambia salta invece di scorrere | è un `Text` | `FluidNumericText(value)`; sotto i 300 ms fra un cambio e l'altro cambia di colpo, apposta |
+| un grafico è già intero quando compare | l'ingresso parte quando il grafico si compone, una volta sola, ed è salvato; col movimento ridotto non c'è | al ritorno è voluto; se manca anche la prima volta, il grafico era già composto fuori vista (una scheda nascosta, una pagina preparata): componilo quando si vede (`componenti/grafici.md`) |
 | la tastiera fisica non mostra il fuoco | `indication = null` | 2.7.0: `fluidPressable` si fa avanti del 3% |
 
 ## Vetro e aspetto

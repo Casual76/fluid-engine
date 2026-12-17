@@ -41,9 +41,34 @@ Prima di ogni ricetta: **dove sei?** Dentro `engine/` di un'app non stai lavoran
    e il bordo elastico non si sente. Una griglia diventa *righe di due* dentro la stessa `LazyListScope`.
 4. Colori da `MaterialTheme.colorScheme`, testo da `MaterialTheme.typography`/`FluidTextStyles`, angoli da
    `FluidRadius` con `ContinuousCornerShape`, animazioni da `FluidMotion`: niente valori a mano (`regole.md`).
-5. Se la schermata sta in un `FluidNavHost`, **non disegna la sua barra**: la descrive (una `FluidScreen` la registra da sola) e la
-   disegna l'host (`componenti/pagine.md`).
-6. Verifica: `engine-doctor.ps1`, poi `:app:assembleDebug testDebugUnitTest`, poi **guardala sul dispositivo**
+5. **I tasti in alto si dichiarano con `toolbar { … }`, sempre**, anche se è uno solo e non cambia mai. Solo così passando
+   da una pagina all'altra si trasformano; nello slot `actions` no (resta per le pagine già scritte). Il tasto della pagina
+   va per primo, quello comune per ultimo, con lo stesso `id` in tutte le pagine:
+   ```kotlin
+   FluidScreen(title = "Agenda", onBack = indietro, toolbar = {
+     button("filtra", FluidIcons.Search, "Filtra", onClick = filtra,          // di questa pagina: per primo
+       enabled = voci != null, disabledReason = "Sto caricando")              // c'è dal primo fotogramma, spento
+     button("aggiorna", FluidIcons.Refresh, "Aggiorna", onClick = aggiorna)   // comune: per ultimo, sempre "aggiorna"
+     primary("nuovo", FluidIcons.Add, "Nuovo", onClick = nuovo)               // il «+» tinto: la barra lo mette in fondo
+   }) { … }
+   ```
+   Il perché e le cinque condizioni: `regole.md`, «Un tasto nasce da quello accanto, mai dal niente».
+6. **Da dove nasce?** Per ogni cosa che compare, chiediti da che cosa nasce. Se la risposta è «dal niente», manca un
+   parametro:
+
+   | compare… | nasce da… | il parametro |
+   |---|---|---|
+   | un tasto in alto | quello accanto | `toolbar { … }`, lo stesso `id` |
+   | una pagina | la card toccata | `fluidZoomSource` sulla card, `zoomSource` sulla rotta (`componenti/pagine.md`) |
+   | un esito («Salvato») | il tasto che ha lavorato | `FluidActionButton`, o `action` e `state` nella barra |
+   | una lista che si carica | il suo scheletro | `FluidContentState(stato, loading = { FluidSkeletonList() })` |
+
+   Due eccezioni volute (`componenti/menu-modali.md`): un foglio sale sempre dal basso; un avviso e un «sei sicuro?» stanno
+   al centro (scelta di Alessio, 17 dicembre 2026).
+7. Se la schermata sta in un `FluidNavHost`, **non disegna la sua barra**: la descrive (una `FluidScreen` la registra da sola) e la
+   disegna l'host (`componenti/pagine.md`). L'host è **uno solo, schede comprese**: con un host per scheda le barre sono
+   tante quante le schede, e fra due barre niente si trasforma.
+8. Verifica: `engine-doctor.ps1`, poi `:app:assembleDebug testDebugUnitTest`, poi **guardala sul dispositivo**
    (`strumenti-e-qa.md`): la UI si giudica in mano, non dal codice.
 
 ## Un componente nuovo nell'engine

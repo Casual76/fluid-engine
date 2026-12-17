@@ -581,5 +581,5 @@ del `CHANGELOG.md` sotto «4.0.0 - in lavorazione» marcate R36 dicono cosa è c
 - **Una fase è finita quando la si è guardata sul telefono**, non quando compila.
 - **Un tasto nuovo in una barra: prima il morph.** Si mette dove nasce dal tasto accanto, non dove arriva dal niente; nella
   barra dichiarata, con lo stesso `id` in tutte le pagine e un host solo per le schede. La regola intera, col perché:
-  [`docs/riferimento/regole.md`](docs/riferimento/regole.md), «Dove mettere un tasto nuovo: prima il morph».
+  [`docs/riferimento/regole.md`](docs/riferimento/regole.md), «Un tasto nasce da quello accanto, mai dal niente».
 - Le cinque regole del design system sono in `skill/fluid-engine/references/regole.md`.

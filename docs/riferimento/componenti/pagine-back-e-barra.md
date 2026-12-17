@@ -23,8 +23,8 @@ e [docs/riferimenti-3.0.md](../../riferimenti-3.0.md) sezione 2.
 | «uscire senza salvare?» su un editor | un `BackHandler`/`PredictiveBackHandler` nella pagina, abilitato solo con modifiche da perdere; **non** spegnere il gesto |
 | una pagina piena di gesti propri (mappe, pager, griglie in selezione) | niente: col bordo di serie non c'entrano; se si era messo `EdgeOnly` a mano si toglie |
 | sapere dov'e' il dito / quanto e' avanzata la pagina | `FluidPageHostState.progress`, `isInteractive`, `velocity` (letti in disegno) |
-| la barra di una pagina con titolo grande e azioni | `FluidScreen` (registra da sola); `FluidCollapsingTopBar` |
-| la barra di una pagina che non e' una `FluidScreen` | `FluidPageChrome(title, onBack, backdrop, barTint, actions)` |
+| la barra di una pagina con titolo grande e tasti | `FluidScreen(toolbar = { … })` (registra da sola); `FluidCollapsingTopBar(toolbar = { … })` |
+| la barra di una pagina che non e' una `FluidScreen` | `FluidPageChrome(title, onBack, backdrop, barTint, toolbar = { … })` |
 | una barra mia dentro una pagina | non farlo: due barre; la pagina descrive, l'host disegna |
 | NON cosi': guardare il `progress` del back di sistema per muovere una pagina | la pagina sta sul `touchX` (l'host lo fa gia'); il `progress` serve solo a dedurre un annullo |
 | NON cosi': una `tween` di durata fissa all'uscita | la molla parte dalla velocita' del dito (`FluidPageMotion.page()`) |
@@ -238,13 +238,6 @@ Il posto e' `LocalFluidPageBar` (interno): l'host lo da' a ogni pagina; `FluidSc
   (`FluidChromeController.setTransitionBackdrop`): una barra che rifrangesse una pagina sola mostrerebbe, sotto il vetro, una pagina che sta per essere coperta, e la tab bar non cambia fondale di colpo a meta'. La lettura in disegno fa rifare la cattura a ogni fotogramma del movimento (le pagine si spostano sotto un vetro fermo).
 - **Il titolo grande e' contenuto, quello agganciato e' chrome.** Il titolo grande viaggia con la sua pagina, allo stesso pixel (la barra legge `pageOffsetX`/`pageScale` dello stato, la stessa geometria del layer); dove la pagina sopra copre quella sotto la barra lo ritaglia (`upperCoverage`). Il titolo agganciato resta fermo:
   quello che esce sparisce nella prima meta' e scivola di `BarTitleShiftDp` = 16 dp verso l'uscita; quello che arriva compare dal 40% e arriva dallo stesso lato (`barTitleFrame`). Si ferma prima del tasto indietro e delle azioni (misura di `FluidTopBarControls`, 3.0.1).
-- **Il tasto indietro e' uno, mai ricreato.** Se ce l'hanno tutte e due le pagine sta fermo al pixel, sempre intero; fra radice e figlia nasce (o si spegne) da un **seme** di un pixel; il suo alpha segue `barIconAlpha`.
-- **I tasti di vetro diventano quelli della pagina accanto.** Durante il moto il vetro del singolo tasto si spegne e una superficie sola di Fluid-physics, guidata da fuori (`FluidPhysicsState.driveExternally(from, to, progress)` fra gruppi di lastre), porta i pezzi della pagina che esce su quelli della pagina che arriva.
-  L'accoppiamento (`barPieceJourney`) va dall'esterno verso l'interno: la prima azione da destra con la prima da destra, il tasto indietro col tasto indietro; chi resta senza compagno lo riceve come seme. **Oltre sei pezzi**, o con un controllo che non e' una capsula di vetro, le icone si incrociano e basta.
-  Il raccordo fra le lenti e' piccolo (4 dp) di proposito: ai due capi i pezzi devono essere i tasti, separati come a riposo.
-- **Le icone non si leggono mai insieme.** `barMorph(e)`: fermo nel primo e nell'ultimo 10% (un dito appena posato non deve gia' deformare i tasti), poi una smoothstep; le icone della pagina sopra se ne vanno presto (`1 − m/0,35`), quelle della sotto arrivano tardi (`(m − 0,25)/0,5`).
-  La staffetta del vetro toglie solo il materiale del singolo tasto, lasciando disegnare l'icona: azzerare l'intensita' di `glassSurface` nasconde anche il contenuto e lascia cerchi vuoti per tutto il viaggio.
-- **Il passaggio di consegne fra i tasti e la superficie che viaggia è una decisione sola** (4.0, `journey.active`), letta da tutte e due le parti nella stessa composizione: la superficie la legge nella composizione della barra e disegna col valore di quella composizione, i tasti la leggono nella stessa passata e montano o tolgono il proprio vetro. In ogni fotogramma il vetro lo disegna o la superficie o il tasto, mai nessuno dei due e mai tutti e due, e il vetro torna ai tasti **quando la loro forma è ferma**, non quando la pagina dietro finisce di posarsi. Col materiale nuovo i tasti fermi e la superficie che viaggia sono lo stesso vetro, quindi il passaggio non si vede. Prima i segnali erano due, cambiati in fotogrammi diversi: all'arrivo restava un fotogramma di sole icone, alla partenza uno con due vetri. Il nodo della superficie che viaggia è allargato di quanto arriva la sua ombra (`glassTravelShadowReachDp`), perché col materiale nuovo l'ombra si vede solo dentro il nodo. Regola e verifica: [../regole.md](../regole.md), «Il passaggio di consegne fra il vetro che viaggia e il vetro fermo». Sul Tab S9, dopo il giro di correzione, il vetro c'è in tutti i push e i ritorni sul lato destro della barra. Fra due pagine che hanno entrambe il tasto indietro il suo disco non sparisce più (mancava per 84–108 ms sul tema scuro, 41–42 sul chiaro); sul lato sinistro il rivelatore contava 3 fotogrammi vuoti prima di quella correzione, e la conferma sul tablet è della sessione finale.
 - **La riga dei tasti resta a qualità piena mentre le pagine si muovono.** Durante una transizione la qualità del vetro scende a `FluidGlassQuality.ScrollingFloor` (0,25) per il vetro della barra sotto e per le pagine, ma non per la riga dei tasti (la superficie che viaggia, il tasto indietro e le azioni: `LocalFluidGlassQuality provides null`): a un quarto della risoluzione il filo dei tasti diventava un filo grigio senza la riga chiara per tutto il viaggio, e un tasto nato durante la transizione compariva col bordo a scatto a pagina posata.
 - **Si tocca solo a riposo.** Durante il movimento la riga dei controlli beve tutto prima dei controlli, e il tocco sul titolo (scorrere in cima) non fa niente. Un gesto partito sulla barra e' della barra: mai il back.
 - **Misure.** Altezza dell'area = `statusBars` + `FluidScreenDefaults.ControlRowHeight` (46 dp) + `FluidScreenDefaults.GlassFadeTail` (34 dp); la riga dei controlli e' `statusBars + 46 dp`. Il contenuto di una pagina che non e' una `FluidScreen` deve lasciare lo spazio da se'.
@@ -253,13 +246,11 @@ Il posto e' `LocalFluidPageBar` (interno): l'host lo da' a ogni pagina; `FluidSc
 **Trappole.**
 - Disegnare una barra propria sopra il contenuto di una pagina: due barre, e la tua viaggia col dito.
 - Un `FluidPageChrome` in una pagina dentro un host **non disegna niente da se'**: si descrive e basta. Fuori da un host si disegna in cima a chi lo chiama (da mettere in un `Box` sopra il contenuto).
-- Pagine con un numero diverso di azioni: i tasti si trasformano (e' la demo: una, due, tre azioni); oltre sei pezzi nessun viaggio. Non e' un difetto.
 - Nessun test dice com'e' il passaggio dal vetro del tasto alla superficie fisica (un lampo di un fotogramma?), il titolo grande in `ShrinkSlide`, la fluidita' della ricattura e il back di sistema su One UI: **si guardano in mano**.
 
 **Versione.** Fase 8 della 3.0. 3.0.1: titolo agganciato che si ferma prima dei controlli, colore di base. `ui.page.FluidCornerRadii` si chiama `FluidPageCorners` (il nome era gia' di Fluid-physics).
-Dalla 4.0 (F4A.3), con le pagine che dichiarano la barra, vale la sezione qui sotto. Quella sopra resta per il vetro, il
-titolo e le misure; dalla 4.0 (M3b) i **tasti** delle pagine con lo slot `actions` di sempre non viaggiano più coi semi
-(«Le pagine con lo slot `actions` di sempre», nella sezione qui sotto), e il vetro **nello zoom** è quello di
+Questa sezione vale per il vetro, il titolo e le misure. **I tasti** sono della sezione qui sotto: quelli dichiarati (4.0,
+F4A.3) e quelli dello slot `actions` di sempre (M3b). Come viaggiavano nella 3.0 è in fondo alla scheda, «Com'era». Il vetro **nello zoom** è quello di
 [pagine.md](pagine.md), «La barra durante lo zoom».
 
 ### La barra disegnata dal modello (4.0, F4A.3)
@@ -341,9 +332,6 @@ posto e si trasformano** in quelli della pagina d'arrivo, invece di entrare e us
 **Trappole.**
 - Un `id` diverso per lo stesso tasto in due pagine (un `"more"` qui e un `"menu"` là): sono due tasti, uno muore e uno nasce.
   Lo stesso tasto ha lo stesso `id` in tutte le pagine.
-- Chiudi e indietro hanno `id` di serie diversi (`FluidToolbarIds.Close`, `FluidToolbarIds.Back`): fra una figlia con
-  l'indietro e un foglio con Chiudi nello stesso posto sono due vetri. Per lo stesso vetro con la X che si incrocia col
-  chevron, `close(onClick, id = FluidToolbarIds.Back)` (la prova «Barre fra pagine», pagina «Modifica»).
 - Un'icona che cambia senza un `id` stabile (un `id` calcolato dall'icona) non si incrocia: rinasce.
 
 **Versione.** 4.0 (F4A.3).
@@ -371,7 +359,9 @@ posto e si trasformano** in quelli della pagina d'arrivo, invece di entrare e us
 ```kotlin
 composable("impostazioni") {
   Box(Modifier.fillMaxSize()) {
-    FluidPageChrome(title = "Impostazioni", onBack = { navController.popBackStack() }, actions = { /* FluidBarAction(...) */ })
+    FluidPageChrome(title = "Impostazioni", onBack = { navController.popBackStack() }, toolbar = {
+      button("cerca", FluidIcons.Search, "Cerca", onClick = cerca)
+    })
     // contenuto: padding in alto = statusBars + FluidScreenDefaults.ControlRowHeight
   }
 }
@@ -446,3 +436,18 @@ I controlli della barra rispondono alla cima della pila richiesta anche durante 
 fra schede. Le azioni della pagina uscente continuano a disegnarsi, ma non ricevono input e sono
 escluse dalla semantica. Anche titolo e back risolvono il callback della pagina corrente al momento
 del tocco. Non cambia il blocco degli input del corpo della pagina uscente.
+
+## Com'era: i tasti fra due pagine nella 3.0
+
+Non vale più per le app: dalla 4.0 i tasti stanno sul piano flottante (sopra, «La barra disegnata dal modello»). Questa
+strada resta nel codice solo per i confronti (`FluidPageBarLegacyRow.onPlane = false`, interno), e in parte per la variante
+che segue il dito delle prove.
+
+- **Il tasto indietro e' uno, mai ricreato.** Se ce l'hanno tutte e due le pagine sta fermo al pixel, sempre intero; fra radice e figlia nasce (o si spegne) da un **seme** di un pixel; il suo alpha segue `barIconAlpha`.
+- **I tasti di vetro diventano quelli della pagina accanto.** Durante il moto il vetro del singolo tasto si spegne e una superficie sola di Fluid-physics, guidata da fuori (`FluidPhysicsState.driveExternally(from, to, progress)` fra gruppi di lastre), porta i pezzi della pagina che esce su quelli della pagina che arriva.
+  L'accoppiamento (`barPieceJourney`) va dall'esterno verso l'interno: la prima azione da destra con la prima da destra, il tasto indietro col tasto indietro; chi resta senza compagno lo riceve come seme. **Oltre sei pezzi**, o con un controllo che non e' una capsula di vetro, le icone si incrociano e basta.
+  Il raccordo fra le lenti e' piccolo (4 dp) di proposito: ai due capi i pezzi devono essere i tasti, separati come a riposo.
+- **Le icone non si leggono mai insieme.** `barMorph(e)`: fermo nel primo e nell'ultimo 10% (un dito appena posato non deve gia' deformare i tasti), poi una smoothstep; le icone della pagina sopra se ne vanno presto (`1 − m/0,35`), quelle della sotto arrivano tardi (`(m − 0,25)/0,5`).
+  La staffetta del vetro toglie solo il materiale del singolo tasto, lasciando disegnare l'icona: azzerare l'intensita' di `glassSurface` nasconde anche il contenuto e lascia cerchi vuoti per tutto il viaggio.
+- **Il passaggio di consegne fra i tasti e la superficie che viaggia è una decisione sola** (4.0, `journey.active`), letta da tutte e due le parti nella stessa composizione: la superficie la legge nella composizione della barra e disegna col valore di quella composizione, i tasti la leggono nella stessa passata e montano o tolgono il proprio vetro. In ogni fotogramma il vetro lo disegna o la superficie o il tasto, mai nessuno dei due e mai tutti e due, e il vetro torna ai tasti **quando la loro forma è ferma**, non quando la pagina dietro finisce di posarsi. Col materiale nuovo i tasti fermi e la superficie che viaggia sono lo stesso vetro, quindi il passaggio non si vede. Prima i segnali erano due, cambiati in fotogrammi diversi: all'arrivo restava un fotogramma di sole icone, alla partenza uno con due vetri. Il nodo della superficie che viaggia è allargato di quanto arriva la sua ombra (`glassTravelShadowReachDp`), perché col materiale nuovo l'ombra si vede solo dentro il nodo. Regola e verifica: [../regole.md](../regole.md), «Il passaggio di consegne fra il vetro che viaggia e il vetro fermo». Sul Tab S9, dopo il giro di correzione, il vetro c'è in tutti i push e i ritorni sul lato destro della barra. Fra due pagine che hanno entrambe il tasto indietro il suo disco non sparisce più (mancava per 84–108 ms sul tema scuro, 41–42 sul chiaro); sul lato sinistro il rivelatore contava 3 fotogrammi vuoti prima di quella correzione, e la conferma sul tablet è della sessione finale.
+- Pagine con un numero diverso di azioni: i tasti si trasformano (era la demo: una, due, tre azioni); oltre sei pezzi nessun viaggio. Non e' un difetto.

@@ -1,5 +1,7 @@
 # La coerenza della 3.0: ricette e matrice
 
+> **Questo documento è il contratto della 3.0.** Per scrivere una pagina oggi si parte da [riferimento/ricette.md](riferimento/ricette.md), «Una schermata nuova in un'app»: la barra in alto, i menu e le pagine sono quelli della 4.0.
+
 Questo documento è il contratto della 3.0. Dice **come deve comportarsi ogni elemento dell'engine** —
 cinque ricette — e **dove siamo** per ogni componente, in una matrice che si aggiorna a ogni fase. La
 parte I della 3.0 (il nucleo) è finita quando ogni cella è ✓, o — con il motivo.
@@ -111,7 +113,7 @@ Le transizioni fra destinazioni e il gesto indietro (fase 8: `FluidPageHost`, `F
   passo di 16 dp; segue lo stesso progresso del gesto. **Un gesto che parte sulla barra è della barra** (mai il
   back); i tasti dentro la pagina lasciano partire il back «ovunque», come LibrePods.
 - **Un tasto nuovo: prima il morph.** Fra due pagine il tasto nuovo nasce da quello accanto, quindi si mette accanto a uno
-  che resta: [riferimento/regole.md](riferimento/regole.md), «Dove mettere un tasto nuovo: prima il morph».
+  che resta: [riferimento/regole.md](riferimento/regole.md), «Un tasto nasce da quello accanto, mai dal niente».
 
 ### Il pannello in movimento
 Le forme di vetro che si trasformano (Fluid-physics: card che si espande, menu, Playground).

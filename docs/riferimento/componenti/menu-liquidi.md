@@ -23,8 +23,8 @@ Il portale, l'host dei modali, l'avviso e i fogli stanno in [menu-modali.md](men
 
 | ho bisogno di… | uso |
 |---|---|
-| un tasto che apre un menu **e basta** («Ordina», tre puntini) | `FluidMorphMenuButton(opensOnTap = true)`; nella barra `FluidBarAction(actions = …, opensOn = FluidMenuOpensOn.Tap)` |
-| un tasto con un'azione sua (il tocco) e un menu di varianti (il tenuto premuto) | `FluidMorphMenuButton` o `FluidBarAction(actions = …)` di serie |
+| un tasto che apre un menu **e basta** («Ordina», tre puntini) | nella barra in alto `toolbar { action(id, icon, label) { voci } }`; in pagina `FluidMorphMenuButton(opensOnTap = true)`. `FluidBarAction(actions = …, opensOn = FluidMenuOpensOn.Tap)` solo fuori da una barra dichiarata |
+| un tasto con un'azione sua (il tocco) e un menu di varianti (il tenuto premuto) | nella barra `toolbar { action(id, icon, label, onClick = …) { voci } }`; in pagina `FluidMorphMenuButton` di serie |
 | un menu che usa il vetro di **tutto il gruppo** di una barra dichiarata | `toolbar { group(…) { action(id, icon, label) { voci } } }` |
 | un menu su una riga di lista | `FluidListRow(contextActions = { … })` (anche `FluidVividCard`, `FluidSidebarRow`) |
 | un menu su una tessera, una card, una vista che non ha click propri | `Modifier.fluidContextMenu(actions = { … })` |

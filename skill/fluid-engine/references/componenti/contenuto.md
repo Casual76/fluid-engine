@@ -44,7 +44,7 @@ Le regole di fondo (vetro, movimento, aptica): [`../regole.md`](../regole.md) e 
 | un'etichetta in un colore che sceglie l'utente | `FluidStatusBadge(label, color)`: il testo lo sceglie il contrasto |
 | il cerchio di una persona (monogramma o foto), o un mosaico | `FluidAvatar`, `FluidAvatarStack`; i colori da `FluidIdentityColors` — «Identità e selezione» in [`contenuto-testo-e-media.md`](contenuto-testo-e-media.md) |
 | «ci sono 3 non lette», «c'è qualcosa» | `FluidBadge(count)` o `FluidBadge()` |
-| selezione multipla, «Seleziona tutto» su una lista paginata, il back che esce dalla selezione | `rememberFluidSelectionState`, `FluidSelectionBackHandler` |
+| selezione multipla, «Seleziona tutto» su una lista paginata, il back che esce dalla selezione | prima `toolbar { if (selecting) selection(state, …) { azioni } else selectButton { … } }` con `rememberFluidSelectionState`: porta con sé la tab bar che diventa le azioni, il conteggio e il back ([toolbar.md](toolbar.md), «La selezione»). `FluidSelectionBackHandler` solo se la barra non è dichiarata |
 | un allegato, un file (anche compatto) | `FluidFileTile` / `FluidFileChip` |
 | mostrare un HTML ricevuto (mail, newsletter) senza che faccia niente | `FluidWebContent` — [`contenuto-web.md`](contenuto-web.md) |
 | ripartizione, confronto, andamento | `FluidDonutChart` (solo voci disgiunte) / `FluidBarChart` / `FluidLineChart` — [`grafici.md`](grafici.md) |

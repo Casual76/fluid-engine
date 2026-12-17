@@ -32,8 +32,8 @@ Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md) (e [api/fluid-
 | ho bisogno di… | uso |
 |---|---|
 | far scegliere fra due versioni di un elemento cambiate su dispositivi diversi («Risolvi conflitto»: tieni questa, l'altra, tutte e due) | `FluidVersionChoiceSheet` del modulo opt-in `engine-revisions` → [../moduli/revisions.md](../moduli/revisions.md) |
-| un menu di voci da un tasto il cui **unico** mestiere è il menu («Ordina», «Altro») | `FluidMorphMenuButton(opensOnTap = true)` o `FluidBarAction(actions, opensOn = FluidMenuOpensOn.Tap)` → [menu-liquidi.md](menu-liquidi.md) |
-| un tasto con un'azione sua *e* un menu nascosto | gli stessi, di serie: il tocco è l'azione, il **tenuto premuto** apre il menu |
+| un menu di voci da un tasto il cui **unico** mestiere è il menu («Ordina», «Altro») | nella barra in alto `toolbar { action(id, icon, label) { voci } }`; in pagina `FluidMorphMenuButton(opensOnTap = true)` → [menu-liquidi.md](menu-liquidi.md). `FluidBarAction(actions, opensOn = FluidMenuOpensOn.Tap)` solo fuori da una barra dichiarata |
+| un tasto con un'azione sua *e* un menu nascosto | `toolbar { action(id, icon, label, onClick = …) { voci } }`, o `FluidMorphMenuButton` di serie: il tocco è l'azione, il **tenuto premuto** apre il menu |
 | un menu che usa il vetro di **tutto il gruppo** di una barra dichiarata | `toolbar { group(…) { action(id, icon, label) { voci } } }` → [menu-liquidi.md](menu-liquidi.md) |
 | un menu con la fila di simboli in cima, un sottomenu, voci che lo lasciano aperto, o le prime voci vicino al dito | `FluidMenuActions(order, elementSize) { … }` e i campi `children`, `subtitle`, `keepsMenuOpen` di `FluidContextAction` → [menu-liquidi.md](menu-liquidi.md) |
 | un menu su una riga di lista | `FluidListRow(contextActions = { … })` |
@@ -794,7 +794,6 @@ fun FluidGlassSheet(
   transition: FluidSheetTransition = FluidSheetTransition.Slide,   // o CrossFade (iOS 27)
   paneTitle: String? = null,
   paneTint: Color? = null,
-  source: FluidTransitionSource? = null,             // il tasto da cui nasce con lo zoom
   content: @Composable ColumnScope.() -> Unit,
 )
 // la stessa con `undimmedUpTo: FluidSheetDetent?` prima del contenuto: la pagina attiva fino a quel detent

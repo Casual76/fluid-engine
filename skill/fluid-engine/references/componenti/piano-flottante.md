@@ -557,8 +557,8 @@ resta nitido anche se il vetro intorno corre.
 - La forma del vetro non è affare suo: la cambia il contenitore. Il contenuto sta già al suo posto d'arrivo.
 - **Il contenuto che resta in un vetro che cambia forma** (F4A.5b): nelle clip di Apple a tempo vero il «+» che resta
   mentre la capsula si chiude su di lui si sfoca anche lui (0,8 della sfocatura dello scambio, con la stessa curva) e torna
-  nitido. Nella barra è una variante da scegliere (`gallery.tune barkeep=soft`, di serie `sharp`: nitido, com'era); la
-  regola non è decisa. I tempi dello scambio restano quelli: misurati sulle due clip a tempo vero, coincidono con la curva
+  nitido. Nella barra è di serie (scelta di Alessio del 17 novembre 2026: «morbido, come Apple»); `gallery.tune
+  barkeep=sharp` lo riporta nitido per confronto. I tempi dello scambio restano quelli: misurati sulle due clip a tempo vero, coincidono con la curva
   di serie entro il rumore (F4A.5b, `artifacts/liquid-glass/sessioni/f4a-5b/misure.md`).
 
 ## Le forme concentriche

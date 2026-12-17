@@ -14,8 +14,8 @@ import androidx.navigation.NavOptionsBuilder
  *    (un passo con `inclusive`, un deep link) non toglie piu' niente, e le schede si accumulano: A, B, C,
  *    A, B… e il back le ripercorre tutte;
  *  - `popUpTo(graph.id) { saveState = true }` sembra la ricetta di Material, ma nelle migrazioni alla 3.0 lo
- *    stato salvato di una scheda non e' mai tornato (Pampa sounds, Pampa Store): ogni ritorno ripartiva da
- *    capo, e gli stati salvati restavano li'.
+ *    stato salvato di una scheda non tornava (Pampa sounds, Pampa Store). Con la **partenza** al posto del grafo
+ *    torna: vedi sotto.
  *
  * Qui: se [route] e' gia' in cima non succede niente (il secondo tocco su una scheda e' dell'app: tornare in
  * cima alla lista, per esempio); se e' nella pila sotto una pagina figlia ci si torna **con lo stesso
@@ -24,9 +24,11 @@ import androidx.navigation.NavOptionsBuilder
  * fra schede (13%, la vecchia sfuma), senza e' un push.
  *
  * Non salva lo stato delle schede lasciate: una scheda riaperta riparte, come riparte la sua lista. Chi
- * vuole tenere lo stato di ogni scheda tiene un host per scheda (un `FluidNavHost` dentro ogni scheda), non
- * una pila sola. [builder] aggiunge opzioni al passo (un'animazione di navigation non conta: le pagine le
- * muove l'host).
+ * vuole tenere lo stato di ogni scheda usa, **nello stesso host**, `popUpTo(partenza) { saveState = true }` con
+ * `launchSingleTop` e `restoreState = true` (non sulla scheda di partenza, che resta in fondo alla pila): il ramo
+ * salvato torna con le sue pagine e lo scorrimento (`R36p1PN05RestoredTabTest`). Non un `FluidNavHost` per scheda:
+ * ogni host ha la sua barra in alto, e i tasti non si trasformano piu' da una scheda all'altra. [builder] aggiunge
+ * opzioni al passo (un'animazione di navigation non conta: le pagine le muove l'host).
  */
 fun NavHostController.navigateToPeer(route: String, builder: NavOptionsBuilder.() -> Unit = {}) {
   if (currentDestination?.route == route) return

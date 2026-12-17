@@ -1,5 +1,7 @@
 # 03 · Design system
 
+> **Questo documento racconta la 3.0.** Resta per il perché delle scelte di fondo. Per scrivere una pagina oggi si parte da [riferimento/ricette.md](riferimento/ricette.md), «Una schermata nuova in un'app», e dalle schede di [riferimento/componenti/](riferimento/componenti/): i tasti in alto, i menu e le pagine sono quelli della 4.0.
+
 `engine-ui` è il livello visivo dell'app: non un tema Material con i colori cambiati, ma una superficie disegnata da capo sopra Material 3. Chi ci lavora deve sapere quali sono le regole, perché sono poche e sono tutte deliberate.
 
 ## Le cinque decisioni
@@ -292,7 +294,7 @@ Restano, compilano e funzionano — anche nella 3.0: la rimozione è rimandata a
 - Testo solo da `MaterialTheme.typography` o `FluidTextStyles`. Niente `fontSize` a mano.
 - Angoli da `FluidRadius` attraverso `ContinuousCornerShape`, o da `MaterialTheme.shapes` (che è già mappato su quelli).
 - Animazioni da `FluidMotion`. Una `tween` scritta a mano nel mezzo di una schermata è il modo più rapido per far sembrare quella schermata di un'altra app.
-- **Dove mettere un tasto nuovo: prima il morph.** Meglio il posto dove nasce da quello accanto di quello dove arriva dal niente: [riferimento/regole.md](riferimento/regole.md), «Dove mettere un tasto nuovo: prima il morph».
+- **Dove mettere un tasto nuovo: prima il morph.** Meglio il posto dove nasce da quello accanto di quello dove arriva dal niente: [riferimento/regole.md](riferimento/regole.md), «Un tasto nasce da quello accanto, mai dal niente».
 - Feedback al tocco con `fluidPressable` o `fluidRowPressable` (tinta, per le righe di una lista raggruppata). Una riga che cambia misura rompe la sagoma del gruppo. Un pulsante cresce (`feedback = FluidPressFeedback.Expand`), una superficie cede: vedi "La pressione".
 - Il contrasto è testato: `FluidContrastTest` verifica le coppie. Se aggiungi un ruolo, aggiungi il caso.
 
@@ -449,8 +451,9 @@ e sempre dal bordo; di serie, col bordo, la questione non si pone. **Il back a d
    Se la scheda è sotto una sua pagina figlia ci si torna con la sua voce (lo stato resta), se è già in cima
    non succede niente (il secondo tocco è dell'app). Le due ricette che le app avevano scritto si rompono:
    `popUpTo(startDestination)` accumula le schede appena la partenza non è più nella pila, e
-   `popUpTo(graph.id) { saveState = true }` non ha mai riportato lo stato salvato. Chi vuole lo stato di ogni
-   scheda tiene un `FluidNavHost` per scheda, non una pila sola.
+   `popUpTo(graph.id) { saveState = true }` non riportava lo stato salvato. Chi vuole lo stato di ogni scheda usa la
+   partenza al posto del grafo, sempre con **un host solo**: [riferimento/componenti/pagine.md](riferimento/componenti/pagine.md),
+   «Le schede e la barra comune».
 7. Una shell con una tab bar che cambia visibilità fra due pagine legge `FluidPageHostState.fractionToward
    { key -> … }` (3.0.1: 0 dove la barra c'è, 1 dove non c'è, interpolato mentre le pagine si muovono; prima
    ogni app lo ricalcolava da `from`, `to` e `progress`). Si passa lo `state` a `FluidNavHost`.

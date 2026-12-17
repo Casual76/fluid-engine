@@ -74,8 +74,8 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 | un fondale per una schermata | `FluidScreen(ambient = FluidAmbient(tone, motif))` |
 | salto fra sezioni (mesi, giorni, lettere) su una lista sezionata | `FluidSectionIndex` — **non** scorre, salta |
 | lista lunga da scorrere trascinando una maniglia (con bolla «Marzo 2024») | `FluidFastScroller` — **non** salta fra sezioni, la posizione del dito e' la posizione della lista |
-| un'azione nella barra in alto | `FluidBarAction(icon, contentDescription, onClick)` nello slot `actions` |
-| tasti in alto che cambiano con lo stato (sfoglia → seleziona), una conferma tinta, un menu «Altro» | `FluidScreen(toolbar = { … })`, la barra dichiarata — [toolbar.md](toolbar.md) |
+| i tasti in alto, **anche uno solo**: un'azione, una conferma tinta, un menu, la selezione, «Altro» | `FluidScreen(toolbar = { button("aggiungi", icona, "Aggiungi", onClick = …) })`, la barra dichiarata — [toolbar.md](toolbar.md). Fra una pagina e l'altra i tasti si trasformano da soli |
+| «Non così»: i tasti di una pagina nuova nello slot `actions` (`FluidBarAction`) | `toolbar`: con `actions` l'engine non sa chi è ogni tasto, e fra due pagine i tasti compaiono e spariscono. Lo slot resta per le pagine già scritte |
 | «Non cosi'»: due `LazyColumn` annidate, una `Surface` attorno a una `FluidScreen`, un `Scaffold` con `bottomBar` per la tab bar | emettere item nella lista della pagina; lo `Scaffold` toglie spazio alla pagina mentre la tab bar deve galleggiare **sopra** (vedi `ADOZIONE.md`, fase 5) |
 | un titolo grande su più righe (l'oggetto lungo di una mail) | `FluidScreen(…, largeTitleMaxLines = 4)` (R36): senza, due righe come sempre (`FluidScreenDefaults.LargeTitleMaxLines`) |
 | una pillola nitida subito sotto i tasti, anche con la tastiera aperta | `FluidScreen(…, overlayAboveChrome = { … })` (R39, P-77) |
@@ -144,7 +144,9 @@ fun ElementiScreen(state: ElementiUiState, onOpen: (String) -> Unit, onBack: () 
     title = "Elementi",
     subtitle = "Una riga che spiega la pagina",
     onBack = onBack,
-    actions = { FluidBarAction(Icons.Rounded.Add, "Aggiungi", onClick = state.onAdd) },
+    toolbar = {                                              // i tasti in alto si dichiarano, anche uno solo
+      primary("aggiungi", FluidIcons.Add, "Aggiungi", onClick = state.onAdd)
+    },
     titleFacets = listOf("12 elementi", "Aggiornato ora"),   // ruotano nella barra a titolo agganciato
     isRefreshing = state.isRefreshing,
     onRefresh = state.onRefresh,

@@ -606,7 +606,7 @@ toolbar = {
 > **Provvisorio**, come il resto di F6B.11.
 
 `title(mode, subtitle?, menu = { … })` o `title(mode, subtitle?, panel = { … })` fanno del titolo la **sorgente** di un menu
-o di un pannello; `selectorHint` è l'azione detta da TalkBack («Cambia casella»). Il titolo, in linea e grande, porta accanto
+o di un pannello; `selectorHint` è l'azione detta da TalkBack («Cambia casella»), e il nome del tasto finché il titolo è vuoto (senza, «Mostra opzioni»). Il titolo, in linea e grande, porta accanto
 un piccolo disco con la freccia (misure in frazioni del carattere: il disco del titolo grande è grande, e si trasforma con
 lui quando si aggancia). Si tocca il titolo grande quando si vede, quello agganciato quando è agganciato; il bersaglio
 comprende il disco. Per TalkBack è un «elenco a discesa» (`Role.DropdownList`). Il titolo grande è alto quanto la sua riga

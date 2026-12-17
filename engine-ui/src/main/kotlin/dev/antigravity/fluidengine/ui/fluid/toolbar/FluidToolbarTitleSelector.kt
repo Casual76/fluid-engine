@@ -28,6 +28,8 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -35,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
+import dev.antigravity.fluidengine.ui.R
+import dev.antigravity.fluidengine.ui.fluid.disabledReasonString
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCompactAdaptation
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -301,6 +305,8 @@ internal fun Modifier.fluidTitleSelectorTarget(
   enabled: Boolean = true,
   /** (F6B.8b) quanto il bersaglio esce dalla scritta per arrivare a 48 dp: il titolo grande è alto una riga, ≈41 dp. */
   outset: FluidTargetOutset? = null,
+  /** R39 · A11-E7: il titolo non ha testo. Il tasto prende il nome da [FluidTitleSelector.hint], o una parola nostra. */
+  nameless: Boolean = false,
 ): Modifier {
   if (state == null) return this
   val haptics = LocalFluidHaptics.current
@@ -308,7 +314,9 @@ internal fun Modifier.fluidTitleSelectorTarget(
   val interaction = remember { MutableInteractionSource() }
   val hint = state.selector?.hint
   val target = outset.takeIf { enabled }
+  val name = if (nameless) hint?.takeIf { it.isNotBlank() } ?: disabledReasonString(R.string.fluid_title_selector_open) else null
   return this
+    .then(if (name == null) Modifier else Modifier.semantics { contentDescription = name })
     // F6B.8b: il bersaglio esce dalla scritta (la scritta e il suo posto non si muovono).
     .fluidTargetOutset(target)
     .then(

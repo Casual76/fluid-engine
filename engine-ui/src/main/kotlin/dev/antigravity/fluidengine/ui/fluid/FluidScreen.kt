@@ -2757,12 +2757,14 @@ internal fun FluidLargeTitle(
         // F6B.11: col selettore il titolo è largo quanto la sua scritta (è la sorgente) e lascia lo spazio del disco.
         .then(if (selector != null) Modifier.wrapContentWidth(Alignment.Start) else Modifier)
         // Il titolo grande e' l'intestazione della pagina: TalkBack lo trova scorrendo per titoli.
+        // Senza testo non c'è un'intestazione: resta solo il tasto del selettore, se c'è.
         .semantics {
-          heading()
+          if (title.isNotBlank()) heading() else if (selector == null) hideFromAccessibility()
           if (collapseProgress.value >= 0.5f && !standsAlone()) hideFromAccessibility()
         }
         // F6B.11: il bersaglio comprende lo spazio del disco, dopo la scritta.
-        .fluidTitleSelectorTarget(selector, FluidTitleSpot.Large, { largeLayout[0] }, largeFontPx, outset = titleTarget)
+        .fluidTitleSelectorTarget(selector, FluidTitleSpot.Large, { largeLayout[0] }, largeFontPx, outset = titleTarget,
+          nameless = title.isBlank())
         .then(if (selector != null) Modifier.padding(end = selectorReserve) else Modifier)
         .graphicsLayer {
           morphState.followPageMotion()
@@ -3975,9 +3977,12 @@ internal fun FluidInlineBarTitle(
           { compactLayout[0] },
           compactFontPx,
           selectorEnabled && !hidden,
+          nameless = title.isBlank() && !hasSubtitle,
         )
         .then(if (selector != null) Modifier.minimumInteractiveComponentSize() else Modifier)
-        .semantics(mergeDescendants = true) { heading() }
+        // Senza titolo, sottotitolo né segno non c'è niente da leggere. Il solo segno resta un'intestazione: il suo nome
+        // lo dà l'app.
+        .semantics(mergeDescendants = true) { if (title.isNotBlank() || hasSubtitle || icon != null) heading() }
         .graphicsLayer {
           if (selector != null && !readable.value) alpha = 0f
         },
@@ -4145,7 +4150,7 @@ internal fun FluidTopBarTitle(
       text = title,
       modifier = Modifier
         .fluidTitleSelectorTarget(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx,
-          selectorEnabled && !hidden)
+          selectorEnabled && !hidden, nameless = title.isBlank())
         // F6B.11: il bersaglio comprende il disco, che sta dopo la scritta; lo spazio è sui due lati, così la scritta resta
         // centrata e la trasformazione del titolo grande in quello agganciato non si sposta. La misura minima va prima
         // dello spazio: un `padding` fra lei e il bersaglio rileggerebbe l'altezza già stretta dalla riga della barra (46 dp)
@@ -4237,8 +4242,11 @@ internal fun FluidTopBarTitle(
         // trasformazione, non prima: il nodo è uno, quello del testo, e il suo riquadro è quello della scritta che si vede.
         .semantics {
           testTag = FluidDockedTitleTag
-          // Una barra senza titolo (la scheda di un file sconosciuto) non ha un'intestazione vuota da far incontrare.
-          if (collapseProgress.value >= 0.5f && !hidden && title.isNotBlank()) heading() else hideFromAccessibility()
+          // Una barra senza titolo (la scheda di un file sconosciuto) non ha un'intestazione vuota da far incontrare. Il
+          // selettore senza testo resta un tasto, col nome che gli dà [fluidTitleSelectorTarget].
+          val named = title.isNotBlank()
+          if (collapseProgress.value < 0.5f || hidden || !named && selector == null) hideFromAccessibility()
+          else if (named) heading()
         },
       style = compactStyle,
       maxLines = 1,

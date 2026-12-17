@@ -2,4 +2,6 @@
 <resources>
   <!-- R39 · FY-79 · TalkBack state of a FluidButton with loading = true: it cannot be activated, but it is not "disabled". -->
   <string name="fluid_controls_in_progress">In progress</string>
+  <!-- R39 · A11-E7 · TalkBack name of a title that opens a menu or a panel, when the title has no text and the app gives no hint. -->
+  <string name="fluid_title_selector_open">Show options</string>
 </resources>

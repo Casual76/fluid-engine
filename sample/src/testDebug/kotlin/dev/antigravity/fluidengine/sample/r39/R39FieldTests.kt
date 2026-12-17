@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -470,6 +472,85 @@ class R39A11E7ScreenTest : R39FieldFixture() {
     compose.onNode(hasScrollToIndexAction()).performScrollToIndex(10)
     compose.waitForIdle()
     assertEquals(nav.id, group(heading()).id)
+  }
+}
+
+/** A11-E7 · Senza il testo del titolo: il selettore resta un tasto con un nome, il resto non lascia intestazioni vuote. */
+@Config(qualifiers = "w400dp-h860dp-mdpi")
+class R39A11E7EmptyTitleTest : R39FieldFixture() {
+  @Test @Config(qualifiers = "it-w400dp-h860dp-mdpi") fun ilSelettoreGrandeSenzaTitolo() =
+    checkSelector(FluidToolbarTitleMode.Large, null, "Mostra opzioni")
+  @Test @Config(qualifiers = "en-w400dp-h860dp-mdpi") fun ilSelettoreGrandeSenzaTitoloInInglese() =
+    checkSelector(FluidToolbarTitleMode.Large, null, "Show options")
+  @Test fun ilSelettoreGrandeColNomeDellApp() = checkSelector(FluidToolbarTitleMode.Large, "Cambia casella", "Cambia casella")
+  /** Di lato il titolo parte già nella barra. */
+  @Test @Config(qualifiers = "w800dp-h400dp-land-mdpi") fun ilSelettoreDiLatoColNomeDellApp() =
+    checkSelector(FluidToolbarTitleMode.Large, "Cambia casella", "Cambia casella")
+  @Test fun ilSelettoreInLineaColNomeDellApp() = checkSelector(FluidToolbarTitleMode.Inline, "Cambia casella", "Cambia casella")
+  @Test fun ilSelettoreDellHostColNomeDellApp() =
+    checkSelector(FluidToolbarTitleMode.Large, "Cambia casella", "Cambia casella", host = true)
+  @Test fun ilSelettoreColSegnoColNomeDellApp() =
+    checkSelector(FluidToolbarTitleMode.Inline, "Cambia casella", "Cambia casella", icon = true)
+
+  private fun reachable(matcher: SemanticsMatcher) =
+    compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().filter { node ->
+      generateSequence(node) { it.parent }.none { SemanticsProperties.HideFromAccessibility in it.config }
+    }
+
+  private fun page(host: Boolean, toolbar: FluidToolbarScope.() -> Unit) = screen {
+    val modals = rememberFluidGlassModalHostState()
+    val chrome = rememberFluidChromeController()
+    val fallback = rememberGlassBackdrop()
+    CompositionLocalProvider(LocalFluidGlassModalHostState provides modals) {
+      ProvideFluidChrome(chrome, 0.dp, remember { FluidScrollToTopBus() }) {
+        Box(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize().fluidChromePages()) {
+            val content: @Composable () -> Unit = {
+              FluidScreen("", toolbar = toolbar) { items(40) { Text("Messaggio $it", Modifier.height(48.dp)) } }
+            }
+            if (host) FluidPageHost(stack = listOf("posta"), onBack = {}) { content() } else content()
+          }
+          FluidGlassModalHost(modals, chrome.activeBackdrop.value ?: fallback)
+        }
+      }
+    }
+  }
+
+  private fun checkSelector(mode: FluidToolbarTitleMode, hint: String?, name: String, host: Boolean = false, icon: Boolean = false) {
+    page(host) {
+      title(mode, menu = { listOf(FluidContextAction("Personale") {}) }, selectorHint = hint,
+        icon = if (icon) ({ Box(Modifier.size(12.dp)) }) else null)
+    }
+    val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList)
+    fun check(where: String) {
+      val node = reachable(button).single()
+      assertEquals(where, listOf(name), node.config.getOrNull(SemanticsProperties.ContentDescription))
+      assertTrue(where, SemanticsActions.OnClick in node.config)
+    }
+    check("in cima")
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+    compose.waitForIdle()
+    check("scorsa")
+    val node = reachable(button).single()
+    compose.runOnIdle { node.config[SemanticsActions.OnClick].action!!() }
+    compose.waitForIdle()
+    assertTrue("il menu non si apre", compose.onAllNodesWithText("Personale").fetchSemanticsNodes().isNotEmpty())
+  }
+
+  @Test fun senzaTitoloNessunaIntestazioneVuota() = checkNoHeading(false)
+  @Test fun nellHostSenzaTitoloNessunaIntestazioneVuota() = checkNoHeading(true)
+
+  @Test fun inLineaColSoloSottotitoloLIntestazioneResta() {
+    page(false) { title(FluidToolbarTitleMode.Inline, subtitle = "Tre nuovi", inlineSubtitle = true) }
+    assertEquals(1, reachable(isHeading()).size)
+  }
+
+  private fun checkNoHeading(host: Boolean) {
+    page(host) { title(FluidToolbarTitleMode.Large) }
+    assertEquals("in cima", 0, reachable(isHeading()).size)
+    compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+    compose.waitForIdle()
+    assertEquals("scorsa", 0, reachable(isHeading()).size)
   }
 }
 

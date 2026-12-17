@@ -128,9 +128,12 @@ class F8p60PlaybackTest {
 
   @Test
   fun pausedTheServiceStaysInTheForegroundAsMedia3Wants() {
-    val service = playing()
+    // Dieci minuti: l'audio finto di Robolectric non ha un tempo suo, e un lettore in pausa appena partito ne «suona» anche
+    // un minuto in un colpo. Con un brano corto arrivava in fondo da fermo, e a coda finita il servizio esce davvero.
+    val service = playing(millis = 600_000)
     service.player!!.pause()
     waitFor(2_000L) { false }
+    assertFalse("il brano è finito mentre era in pausa", service.player!!.playbackState == Player.STATE_ENDED)
     // Media3 1.11.1: fino a 10 minuti in primo piano dopo la pausa, per riprendere dalla notifica o dalle cuffie.
     assertFalse("in pausa il servizio è uscito dal primo piano", shadowOf(service).isForegroundStopped)
     assertFalse("in pausa il servizio si è fermato", shadowOf(service).isStoppedBySelf)

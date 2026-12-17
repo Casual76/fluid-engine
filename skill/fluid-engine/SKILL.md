@@ -270,6 +270,9 @@ Ogni compito ha la sua ricetta con i passi e il perché in `references/ricette.m
   Compose Multiplatform non può ospitare `engine-ui`: dillo e fermati. Poi submodule, `engine-install.ps1`, dipendenza,
   tema riscrivendo il corpo della funzione di tema esistente.
 - **Aggiungere una schermata** — `FluidScreen(title, subtitle) { item { FluidSectionHeader(...) } item { FluidListGroup { FluidListRow(...) } } }`; scheda `componenti/schermata.md` e `contenuto.md`.
+- **Aggiungere un tasto a una barra** — **prima il morph**: accanto a uno che resta, nella barra dichiarata (`toolbar`),
+  con lo stesso `id` in tutte le pagine, un host solo per le schede (`regole.md`, «Dove mettere un tasto nuovo: prima il
+  morph»; scheda `componenti/toolbar.md`).
 - **Aggiungere un componente all'engine** — solo se è **generico**; in `engine-ui`, prefisso `Fluid`, KDoc che dice
   *perché*, un test se ha logica, una demo nella galleria; poi release e catalogo (`ricette.md`).
 - **Far trasformare il vetro** — dalla 1.9.7 i preset usano già Fluid-physics: un'app che aggiorna ritrova la card

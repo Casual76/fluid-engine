@@ -1223,6 +1223,44 @@ prima dell'altro. A schermo, a fotogrammi (`-fps_mode passthrough`, il rivelator
 l'ombra doppia. **Se la violi.** Un lampo di icone senza vetro alla fine di ogni push e di ogni ritorno, e un bordo più
 scuro (due vetri sovrapposti) nel primo fotogramma del viaggio.
 
+## Dove mettere un tasto nuovo: prima il morph (4.0, R39)
+
+Quando si decide **dove** mettere un tasto nuovo in una barra, il morph è uno dei criteri, e va guardato per primo:
+**a parità di resto vince il posto dove il tasto nasce da quello accanto**, non quello dove arriva dal niente. Non è
+l'unico: un posto che la persona non capisce resta sbagliato anche se il passaggio è bello.
+
+**Il perché.** Un tasto che si stacca dal vicino, o una capsula che si allarga per fargli posto, dice da solo che la
+barra è la stessa e che cosa è cambiato. Un tasto che compare lontano da tutto è un oggetto nuovo: l'occhio lo deve
+cercare, e la pagina sembra un'altra. E la trasformazione non costa niente all'app: la fa la barra, se il posto è giusto.
+
+**In pratica.**
+
+- **La barra si dichiara** (`toolbar = { … }`), non si riempie lo slot `actions`. Solo la barra dichiarata sa chi è ogni
+  tasto: con `actions` l'identità è il posto nella riga, e fra una pagina e l'altra i tasti non si riconoscono.
+- **Lo stesso tasto ha lo stesso `id` in tutte le pagine.** È l'`id` che fa restare fermo «Aggiorna», o lo fa scivolare,
+  invece di farne uscire uno ed entrare un altro. L'indietro ce l'ha già.
+- **Un host solo per le schede.** Ogni `FluidNavHost` o `FluidPageHost` disegna una barra sua: con un host per scheda le
+  barre sono più d'una, e fra due barre diverse non si trasforma niente. Le schede vanno in `FluidTabPages` **dentro**
+  l'host (o nelle destinazioni di un `FluidNavHost` solo), coi dettagli nello stesso host.
+- **Il tasto nuovo va accanto a uno che resta**, dalla stessa parte della barra. Se fra le due pagine non resta nessuno
+  da quel lato, il tasto cresce dal suo centro: è corretto, ma è la seconda scelta.
+- **Il «+» tinto nasce per ultimo, in fondo.** Dichiararlo `primary(…)` basta: la barra lo mette da sé in fondo, con un
+  vetro suo, e gli altri gli fanno posto scivolando. Non forzarlo in testa o al centro, e non mettergli accanto, dalla
+  parte del bordo, un tasto che c'è solo in quella pagina.
+- **Senza esagerare.** Al più tre gruppi, oltre all'indietro: i tasti in più finiscono in «Altro». Un tasto che serve di
+  rado sta in «Altro», non in barra per avere una trasformazione in più; e cambiare tutta la barra a ogni pagina è
+  movimento, non continuità.
+
+**Che cosa non si trasforma, oggi.** Una pagina con la **ricerca nella barra in alto**: il campo e i tasti vicini stanno
+in un vetro loro, uno per pagina, che compare al posto della barra di prima
+([componenti/toolbar.md](componenti/toolbar.md), «Limiti noti»). Le azioni nello slot `actions` (sopra). Col movimento
+ridotto le barre si dissolvono e basta, ed è voluto.
+
+**Come si verifica.** Nel codice: nessun `actions = { … }` nuovo, gli stessi `id` nelle pagine che hanno lo stesso tasto,
+un host solo sopra le schede. A schermo: si passa da una pagina all'altra e si guarda il tasto nuovo: deve uscire dal
+fianco di uno che c'era. **Se la violi.** Il tasto compare dal niente, o quello che c'era sparisce e ricompare uguale
+pochi punti più in là.
+
 ## Un tasto che nasce dal fianco del vicino nasce un dp dentro (4.0)
 
 Un viaggio in cui un tasto **nasce** da quello accanto (un pezzo che da taglia zero cresce attaccato al vicino e se

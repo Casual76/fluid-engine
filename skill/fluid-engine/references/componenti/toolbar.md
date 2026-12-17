@@ -336,6 +336,9 @@ indietro** solo al rilascio che conferma: durante il trascinamento la barra rest
 all'annullo non succede niente (D1). Un cambio di scheda è come un cambio di stato, senza verso (D4). Un cambio che
 arriva a metà riparte da dove si trova.
 
+**Dove mettere un tasto nuovo**: prima il morph. Accanto a uno che resta, e la barra lo fa nascere da lui
+([../regole.md](../regole.md), «Dove mettere un tasto nuovo: prima il morph»).
+
 **Perché funzioni, gli `id`.** Lo stesso tasto ha lo stesso `id` in tutte le pagine: `FluidToolbarIds.Back` lo dà la
 DSL all'indietro di ogni pagina, gli altri li sceglie l'app. Chiudi al posto dell'indietro è già lo stesso vetro per la
 regola dello stesso posto (F6B.11): `close(onClick, id = FluidToolbarIds.Back)` non serve più, e resta valido.
@@ -667,6 +670,13 @@ tiene fra i tasti e lascia il titolo. La coda, i preset e le forme: [elementi-di
 
 ## Limiti noti
 
+- **Una pagina con la ricerca nella barra in alto non si trasforma** (da correggere nella R40). Quando la pagina dichiara
+  una ricerca in alto (`TopBar`, o `Automatic` da 600 dp in su), la riga intera, cioè il campo e i tasti vicini, non la
+  disegna la barra dell'host: sta in un contenitore del vetro suo, **uno per pagina** (`FluidToolbarSearchOverlay`, sotto
+  `key(overlay.page)` in `FluidPageAnchoredBar.kt`). Passando da una pagina senza ricerca a una con la ricerca, o fra due
+  che ce l'hanno, una riga compare al posto dell'altra: i tasti non scivolano, non nascono dal vicino e non si sfocano
+  muovendosi, anche con lo stesso `id`. Con la ricerca in basso il limite non c'è: la barra in alto è quella di sempre.
+  Dentro la stessa pagina, aprire e chiudere il campo si trasforma come descritto in «La ricerca».
 - **Il menu «Altro»** è il menu contestuale dell'engine (senza un host dei modali non si apre: le azioni restano
   raggiungibili da TalkBack); il menu che nasce dal gruppo è di F5A.
 - **I confronti sul PC** (`tools/glassbench/traces/f4a/`, F4A.5) eseguono risolutore, memoria e conducente Kotlin,

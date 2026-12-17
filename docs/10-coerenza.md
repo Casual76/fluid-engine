@@ -110,6 +110,8 @@ Le transizioni fra destinazioni e il gesto indietro (fase 8: `FluidPageHost`, `F
   superficie Fluid-physics, il titolo grande è contenuto e viaggia con la sua pagina, quello agganciato sfuma e fa il
   passo di 16 dp; segue lo stesso progresso del gesto. **Un gesto che parte sulla barra è della barra** (mai il
   back); i tasti dentro la pagina lasciano partire il back «ovunque», come LibrePods.
+- **Un tasto nuovo: prima il morph.** Fra due pagine il tasto nuovo nasce da quello accanto, quindi si mette accanto a uno
+  che resta: [riferimento/regole.md](riferimento/regole.md), «Dove mettere un tasto nuovo: prima il morph».
 
 ### Il pannello in movimento
 Le forme di vetro che si trasformano (Fluid-physics: card che si espande, menu, Playground).

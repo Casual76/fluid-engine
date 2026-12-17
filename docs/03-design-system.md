@@ -292,6 +292,7 @@ Restano, compilano e funzionano — anche nella 3.0: la rimozione è rimandata a
 - Testo solo da `MaterialTheme.typography` o `FluidTextStyles`. Niente `fontSize` a mano.
 - Angoli da `FluidRadius` attraverso `ContinuousCornerShape`, o da `MaterialTheme.shapes` (che è già mappato su quelli).
 - Animazioni da `FluidMotion`. Una `tween` scritta a mano nel mezzo di una schermata è il modo più rapido per far sembrare quella schermata di un'altra app.
+- **Dove mettere un tasto nuovo: prima il morph.** Meglio il posto dove nasce da quello accanto di quello dove arriva dal niente: [riferimento/regole.md](riferimento/regole.md), «Dove mettere un tasto nuovo: prima il morph».
 - Feedback al tocco con `fluidPressable` o `fluidRowPressable` (tinta, per le righe di una lista raggruppata). Una riga che cambia misura rompe la sagoma del gruppo. Un pulsante cresce (`feedback = FluidPressFeedback.Expand`), una superficie cede: vedi "La pressione".
 - Il contrasto è testato: `FluidContrastTest` verifica le coppie. Se aggiungi un ruolo, aggiungi il caso.
 

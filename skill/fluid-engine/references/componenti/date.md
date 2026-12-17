@@ -121,6 +121,8 @@ ungherese). Girando cambiano il mese mostrato, e la testata lo dice subito; un a
 quel mese. La scelta non cambia. Le ruote stanno nell'altezza della griglia, quindi niente sotto si sposta; le frecce del
 mese spariscono ma tengono il loro posto. I mesi fuori da `minDate` e `maxDate` sono spenti; gli anni vanno dai limiti, o
 da cento anni prima a cento anni dopo oggi.
+- Il titolo toccato mentre una ruota gira ancora la ferma, e la griglia si apre sul mese che stava al centro (R39-AC; vale
+  anche per `state.showMonthYearPicker(false)`). Prima il lancio si perdeva e tornava il mese di partenza.
 - Lo scambio fra griglia e ruote lo fa il tocco, cioè l'app: entra sfocato (`FluidGlassContentTransition`). Le ruote, che
   muove il dito, restano nitide. La freccia gira con la molla dei tasti (0,30 s, `FluidMotion.snappy`), a occhio sul moto
   di iOS.
@@ -171,6 +173,8 @@ restituisce al ritorno; anche sul telefono resta un popover (`FluidCompactAdapta
 - `FluidDurationCapsule` è la stessa capsula per una durata («45 min», «1 h 30 min»): il popover ha la ruota del timer
   (`FluidDurationWheel`, la `UIDatePicker` in modo `countDownTimer`) con l'aptica a scatti, e si chiude toccando fuori.
   La capsula scrive la durata dentro i limiti della ruota (R2): -90 s dicono «1 min», il minimo che la ruota mostra.
+  Se il popover si chiude mentre la ruota gira (un tocco fuori, Indietro), resta scelta la durata che stava al centro e
+  `onSecondsChange` arriva una volta sola (R39-AC). Prima si perdeva, e la capsula tornava alla durata di prima.
 
 ## Il pannello «Ripeti»: `FluidRecurrenceSheet`
 
@@ -185,6 +189,11 @@ sfocate (`FluidGlassContentTransition`).
 **Aperto e chiuso con «Fine» senza toccare niente, restituisce la regola com'era** (R2): la bozza sa dire solo una parte
 di una regola ricca (giorni del mese, mesi, posizioni), e prima «ogni mese il 15» tornava «ogni mese il giorno
 dell'inizio». **La bozza resiste alla rotazione e al processo ucciso** (`rememberSaveable`), come il calendario accanto.
+
+**«Fine» mentre la ruota «Ogni N» gira consegna quello che si vede** (R39-AC). Il dito che **scende** su «Fine» ferma la ruota:
+il numero e la frequenza al centro diventano la regola, e la frase si aggiorna. Prima si consegnava il numero di prima del
+gesto (3 settimane con la ruota ferma su 16), senza un avviso. Vale anche da TalkBack e con la tastiera. Con la tastiera
+fisica il Tab arriva a «Ogni» e a «Frequenza», e le frecce li cambiano.
 
 **Ogni controllo cambia solo la sua parte della regola** (R4, scelta di Alessio). Una regola che il pannello non sa
 mostrare tutta, per esempio «l'ultimo giorno lavorativo del mese» importata da un altro calendario, non si semplifica
@@ -251,6 +260,10 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
 - In `F8p8DatesUiTest` anche le ruote del mese e dell'anno: il titolo toccato, il mese col dito, l'anno con TalkBack, il
   ritorno alla griglia sul mese scelto, «Riduci movimento», e il popover che di serie resta aperto col giorno scelto e si
   chiude al tocco fuori, e con `closeOnSelection = true` si chiude col giorno.
+- `sample/…/r39/R39AcOtherWheelsTest.kt` (Robolectric, R39-AC): `R39AcRecurrenceTest`, «Fine» durante il lancio del numero, della
+  frequenza e di tutt'e due, il dito che scende e lascia, TalkBack, la tastiera, «Annulla», il resto di una regola ricca
+  intatto; telefono dritto e in orizzontale, tablet, schermo diviso, testo al 200%. `R39AcClosedWhileTurningTest`, la capsula
+  della durata e le ruote del mese e dell'anno chiuse mentre girano.
 - `sample/…/R5C6CalendarWeekdaysTest` (Robolectric, formato telefono): le iniziali dei giorni fanno almeno 4,5:1 in chiaro
   e in scuro nelle scene «I giorni da giustificare» e «I voti di un periodo».
 - `sample/…/F8p8DatesUiTest` (Robolectric, dito vero): il mese trascinato e lanciato, nessun giorno ricomposto durante il

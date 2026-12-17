@@ -20,6 +20,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -32,6 +33,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -42,6 +44,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -68,6 +71,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -342,24 +346,72 @@ fun FluidWheelPicker(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
 ) {
-  FluidWheelColumns(columns, rememberFluidWheelDrivers(columns), modifier, enabled)
+  FluidWheelColumns(columns, hold = null, modifier, enabled)
 }
 
-/** Lo stato vivo delle colonne, uno per colonna. Chi lo tiene sa che cosa c'e' al centro adesso ([FluidTimeWheelState]). */
+/**
+ * R39-AC · Che cosa mostra adesso una ruota, per chi deve saperlo senza aspettare che si fermi. La ruota avvisa solo da ferma, e
+ * un lancio dura anche tre secondi: chi ha un tasto che conferma, o la chiude, in mezzo avrebbe ancora il valore di prima del
+ * gesto, mentre chi guarda ne vede un altro.
+ *
+ * Il modo di usarla e' uno: se [turning], leggere [shown] per ogni colonna, chiamare [stop] e fare di quei valori la scelta.
+ * Lo fanno il foglio data e ora, il pannello «Ripeti», la capsula della durata e le ruote del mese e dell'anno.
+ *
+ * [turning] e [shown] leggono stati della ruota: chi li legge nella composizione si aggiorna mentre gira, mai a riposo.
+ */
+@Stable
+internal class FluidWheelHold {
+  private var drivers: List<FluidWheelDriver> by mutableStateOf(emptyList())
+
+  /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
+  val turning: Boolean get() = drivers.any { it.turning }
+
+  /** La voce nella fascia della colonna [column] se gira; se no [chosen], quella gia' scelta. */
+  fun shown(column: Int, chosen: Int): Int = drivers.getOrNull(column)?.takeIf { it.turning }?.centred ?: chosen
+
+  /** Ferma ogni colonna che gira sulla voce che sta al centro, senza avvisare il chiamante: i valori li ha letti da [shown]. */
+  fun stop() = drivers.forEach { it.stopOnCentre() }
+
+  /** La ruota composta adesso; finche' resta. */
+  @Composable
+  fun Bind(drivers: List<FluidWheelDriver>) {
+    DisposableEffect(this, drivers) {
+      this@FluidWheelHold.drivers = drivers
+      onDispose { if (this@FluidWheelHold.drivers === drivers) this@FluidWheelHold.drivers = emptyList() }
+    }
+  }
+}
+
+/**
+ * R39-AC · Il posto di un tasto che conferma quello che mostra una ruota: [onPress] arriva quando il dito (o il tasto del
+ * mouse) **scende** su [content]. Li' si ferma la ruota: fra il tocco e il rilascio un lancio farebbe un'altra voce, e si
+ * consegnerebbe un valore che chi ha premuto non aveva visto. Non consuma niente, il tasto resta com'e'.
+ */
 @Composable
-internal fun rememberFluidWheelDrivers(columns: List<FluidWheelColumn>): List<FluidWheelDriver> {
-  val scope = rememberCoroutineScope()
-  return remember(columns.size, scope) { List(columns.size) { i -> FluidWheelDriver(scope, columns[i]) } }
+internal fun FluidWheelConfirmBox(onPress: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+  val press by rememberUpdatedState(onPress)
+  Box(
+    Modifier.pointerInput(Unit) {
+      awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        press()
+      }
+    },
+    content = content,
+  )
 }
 
-/** [FluidWheelPicker] con lo stato delle colonne dato da fuori: quanti [columns], tanti [drivers]. */
+/** [FluidWheelPicker], con [hold] che dice le voci al centro mentre gira. */
 @Composable
 internal fun FluidWheelColumns(
   columns: List<FluidWheelColumn>,
-  drivers: List<FluidWheelDriver>,
+  hold: FluidWheelHold?,
   modifier: Modifier,
   enabled: Boolean,
 ) {
+  val driverScope = rememberCoroutineScope()
+  val drivers = remember(columns.size, driverScope) { List(columns.size) { i -> FluidWheelDriver(driverScope, columns[i]) } }
+  hold?.Bind(drivers)
   val scheme = MaterialTheme.colorScheme
   val density = LocalDensity.current
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion

@@ -625,6 +625,9 @@ ruota di AM e PM, che per TalkBack si chiama «AM/PM» (le due parole della ling
 - `label` dev'essere una funzione pura dell'indice: le voci si misurano una volta. Se le parole cambiano (un'altra
   lingua), passa una lambda nuova.
 - Le parole di serie di `FluidDurationUnits` sono in italiano («ore», «min», «s»): c'è la forma inglese.
+- **Un tasto dell'app accanto a una ruota** («Avvia» sotto `FluidDurationWheel`) toccato mentre lei gira legge ancora il valore
+  di prima: la ruota avvisa da ferma. Dentro l'engine ci pensano il foglio data e ora, «Ripeti», `FluidDurationCapsule` e
+  le ruote del calendario (R39-AC, `FluidWheelHold`, `internal`); per le app non c'è ancora un'API pubblica.
 - Una colonna in cui `isEnabled` spegne tutto non ha dove posarsi: almeno una voce deve potersi scegliere.
 
 **Non usarlo quando.** Poche scelte che stanno in vista (`FluidSegmentedControl`, un menu); un valore continuo

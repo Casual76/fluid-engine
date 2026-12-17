@@ -200,9 +200,8 @@ private fun DateTimeBody(
     if (shown != chosen) update(shown)
     return true
   }
-  // Il dito che scende su «Conferma» ferma gia' le ruote: fra il tocco e il rilascio un lancio farebbe un'altra voce, e si
-  // consegnerebbe un numero che chi ha premuto non aveva visto. Se lascia il tasto senza premere, l'ora resta quella.
-  val pressed by rememberUpdatedState { if (!delivered && seen && holdShown()) deliverable() }
+  // Il dito che scende su «Conferma» ferma gia' le ruote. Se lascia il tasto senza premere, l'ora resta quella.
+  fun pressed() { if (!delivered && seen && holdShown()) deliverable() }
   fun confirmShown() {
     if (delivered || !seen) return
     holdShown()
@@ -216,12 +215,7 @@ private fun DateTimeBody(
       // A ruota lanciata il valore non e' ancora quello che si vede: il tasto resta acceso, e decide il tocco.
       val ready = valid || custom && wheel.turning
       val reason = if (!seen && ready && !delivered) disabledReasonString(R.string.fluid_date_time_check_before_confirm) else null
-      Box(Modifier.pointerInput(Unit) {
-        awaitEachGesture {
-          awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-          pressed()
-        }
-      }) {
+      FluidWheelConfirmBox({ pressed() }) {
         FluidButton(words.confirm, { confirmShown() }, modifier = Modifier.fluidDisabledReason(seen, reason),
           enabled = ready && seen && !delivered, fillWidth = true, size = FluidButtonSize.Large)
         if (reason != null) {

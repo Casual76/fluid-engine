@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.sample.r39
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -106,11 +107,22 @@ abstract class R39AcSheetFixture {
     initial: Instant = Instant.parse("2026-11-09T11:00:00Z"), use24Hour: Boolean = true, font: Float = 1f,
     mode: ThemeMode = ThemeMode.LIGHT, reduced: Boolean = false, options: List<FluidQuickTimeOption> = emptyList(),
   ) {
+    page(font, mode, reduced) {
+      var open by remember { mutableStateOf(true) }
+      // L'app non chiude il foglio alla conferma: cosi' si vede dove si e' fermata la ruota.
+      FluidDateTimeSheet(open, { open = false }, { results += it }, quickOptions = options, clock = clock,
+        locale = if (use24Hour) Locale.ITALY else Locale.US, zone = rome, initialInstant = initial, use24Hour = use24Hour)
+    }
+  }
+
+  /** Una pagina col suo host dei modali, e [content] sopra. */
+  protected fun page(
+    font: Float = 1f, mode: ThemeMode = ThemeMode.LIGHT, reduced: Boolean = false, content: @Composable () -> Unit,
+  ) {
     compose.setContent {
       modes = LocalInputModeManager.current
       FluidTheme(settings = remember { EngineSettings(themeMode = mode) }) {
         val host = rememberFluidGlassModalHostState()
-        var open by remember { mutableStateOf(true) }
         CompositionLocalProvider(
           LocalFluidGlassModalHostState provides host,
           LocalDensity provides Density(LocalDensity.current.density, font),
@@ -118,9 +130,7 @@ abstract class R39AcSheetFixture {
           LocalFluidMotionPolicy provides FluidMotionPolicy(if (reduced) 0f else 1f),
         ) {
           Box(Modifier.fillMaxSize()) {
-            // L'app non chiude il foglio alla conferma: cosi' si vede dove si e' fermata la ruota.
-            FluidDateTimeSheet(open, { open = false }, { results += it }, quickOptions = options, clock = clock,
-              locale = if (use24Hour) Locale.ITALY else Locale.US, zone = rome, initialInstant = initial, use24Hour = use24Hour)
+            content()
             FluidGlassModalHost(host, backdrop = null)
           }
         }
@@ -148,6 +158,26 @@ abstract class R39AcSheetFixture {
   protected fun settle() {
     compose.mainClock.autoAdvance = true
     compose.waitForIdle()
+  }
+
+  // -------- tastiera fisica --------
+
+  protected fun key(key: Key) { compose.onRoot().performKeyInput { pressKey(key) }; compose.waitForIdle() }
+
+  protected fun keyboard() {
+    compose.runOnUiThread { modes.requestInputMode(InputMode.Keyboard) }
+    compose.waitForIdle()
+  }
+
+  protected fun focused(): String = compose.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString("|") { n ->
+    (n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+      ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }).orEmpty()
+  }
+
+  /** Tab fino a [name]; dice quante fermate. */
+  protected fun tabTo(name: String): Int {
+    repeat(120) { key(Key.Tab); if (focused() == name) return it + 1 }
+    error("il Tab non arriva a «$name»; ora e' su «${focused()}»")
   }
 }
 
@@ -413,24 +443,6 @@ class R39AcConfirmWhileTurningTest : R39AcSheetFixture() {
 
 /** R39-AC, punto 4 del critico: data e ora a mano con la sola tastiera fisica, senza confermare un'ora mai vista (M-151). */
 class R39AcKeyboardTest : R39AcSheetFixture() {
-  private fun key(key: Key) { compose.onRoot().performKeyInput { pressKey(key) }; compose.waitForIdle() }
-
-  private fun keyboard() {
-    compose.runOnUiThread { modes.requestInputMode(InputMode.Keyboard) }
-    compose.waitForIdle()
-  }
-
-  private fun focused(): String = compose.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString("|") { n ->
-    (n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-      ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }).orEmpty()
-  }
-
-  /** Tab fino a [name]; dice quante fermate. */
-  private fun tabTo(name: String): Int {
-    repeat(120) { key(Key.Tab); if (focused() == name) return it + 1 }
-    error("il Tab non arriva a «$name»; ora e' su «${focused()}»")
-  }
-
   /** La fascia del valore scelto sta tutta nella parte visibile del corpo che scorre. */
   private fun bandVisible(name: String, font: Float): Boolean {
     val node = wheel(name).fetchSemanticsNode()

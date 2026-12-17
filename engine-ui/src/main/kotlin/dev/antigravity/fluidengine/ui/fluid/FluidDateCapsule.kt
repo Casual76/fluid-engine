@@ -134,7 +134,8 @@ fun FluidDateCapsule(
 /**
  * La capsula di una durata («45 min», «1 h 30 min»): toccata diventa il popover con la ruota del timer di Orologio
  * ([FluidDurationWheel], F8.2), la `UIDatePicker` in modo `countDownTimer` con l'aptica a scatti. La ruota non e' rifatta:
- * e' quella, con le sue colonne collegate e il suo minimo. Il popover si chiude toccando fuori.
+ * e' quella, con le sue colonne collegate e il suo minimo. Il popover si chiude toccando fuori; se la ruota gira ancora, si
+ * ferma sulla durata al centro e quella resta scelta (R39-AC: prima si perdeva).
  */
 @Composable
 fun FluidDurationCapsule(
@@ -150,17 +151,26 @@ fun FluidDurationCapsule(
   text: (Long) -> String = { fluidDurationText(it, showSeconds, units) },
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
+  val wheel = remember { FluidWheelHold() }
   FluidPickerCapsule(
     // La capsula dice quello che la ruota mostra: la durata portata dentro i suoi limiti (R2: -90 s dava una capsula vuota
     // sopra una ruota al minimo).
     text = text(fluidDurationClamp(seconds, maxHours, showSeconds, minuteInterval, minimumSeconds)),
     label = label,
     open = open,
-    onOpenChange = { open = it },
+    onOpenChange = { opening ->
+      if (!opening && wheel.turning) {
+        val chosen = fluidDurationClamp(seconds, maxHours, showSeconds, minuteInterval, minimumSeconds)
+        val shown = fluidDurationShown(wheel, seconds, maxHours, showSeconds, minuteInterval, minimumSeconds)
+        wheel.stop()
+        if (shown != chosen) onSecondsChange(shown)
+      }
+      open = opening
+    },
     modifier = modifier,
     paneTitle = label,
   ) {
-    FluidDurationWheel(
+    FluidDurationWheelColumns(
       seconds = seconds,
       onSecondsChange = onSecondsChange,
       modifier = Modifier.width(300.dp).padding(vertical = 8.dp),
@@ -169,6 +179,9 @@ fun FluidDurationCapsule(
       minuteInterval = minuteInterval,
       minimumSeconds = minimumSeconds,
       units = units,
+      enabled = true,
+      cyclic = false,
+      hold = wheel,
     )
   }
 }

@@ -161,6 +161,9 @@ fun FluidRecurrenceSheet(
  * - **La frase** della regola («Ogni lun e gio fino al 20 dicembre») e **le prossime date esatte** stanno sopra il tasto
  *   di conferma: le cambia la regola, non il dito, e cambiano sfocate ([FluidGlassContentTransition]).
  *
+ * «Fine» mentre la ruota «Ogni N» gira ancora (R39-AC): il dito che scende sul tasto la ferma, e la regola prende il numero e
+ * la frequenza al centro, quelli che si vedono. Prima consegnava quelli di prima del gesto.
+ *
  * [onConfirm] riceve la regola, o nulla per «Mai»; l'annulla e il back non confermano. Una [initialRule] che il pannello
  * non sa mostrare tutta (importata da un altro calendario) cambia solo nella parte che si tocca (R4).
  *
@@ -184,6 +187,7 @@ fun FluidRecurrenceSheet(
   val draft = rememberSaveable(visible, initialRule, start, saver = fluidRecurrenceDraftSaver(initialRule, start, locale)) {
     FluidRecurrenceDraft(initialRule, start, locale)
   }
+  val wheel = remember { FluidWheelHold() }
   FluidGlassSheet(
     visible = visible,
     onDismissRequest = onDismissRequest,
@@ -193,11 +197,17 @@ fun FluidRecurrenceSheet(
     FluidSheetScaffold(
       title = labels.title,
       actions = {
-        FluidButton(labels.confirm, { onConfirm(draft.rule()) }, fillWidth = true, size = FluidButtonSize.Large)
+        FluidWheelConfirmBox({ draft.holdShown(wheel) }) {
+          FluidButton(labels.confirm, {
+            // TalkBack e la tastiera premono senza un dito che scende.
+            draft.holdShown(wheel)
+            onConfirm(draft.rule())
+          }, fillWidth = true, size = FluidButtonSize.Large)
+        }
         FluidButton(labels.cancel, onDismissRequest, style = FluidButtonStyle.Plain, fillWidth = true, size = FluidButtonSize.Large)
       },
     ) {
-      RecurrenceBody(draft, start, locale, labels, previewCount, calendarWords)
+      RecurrenceBody(draft, wheel, start, locale, labels, previewCount, calendarWords)
     }
   }
 }
@@ -395,6 +405,7 @@ internal fun fluidRecurrencePresetOf(rule: FluidRecurrenceRule?): FluidRecurrenc
 @Composable
 private fun RecurrenceBody(
   draft: FluidRecurrenceDraft,
+  wheel: FluidWheelHold,
   start: LocalDate,
   locale: Locale,
   labels: FluidRecurrenceLabels,
@@ -448,7 +459,7 @@ private fun RecurrenceBody(
     }
   }
 
-  if (draft.preset == FluidRecurrencePreset.Custom) CustomEditor(draft, start, locale, labels)
+  if (draft.preset == FluidRecurrencePreset.Custom) CustomEditor(draft, wheel, start, locale, labels)
 
   if (draft.preset != FluidRecurrencePreset.Never) {
     SectionTitle(labels.end)
@@ -519,11 +530,13 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun CustomEditor(draft: FluidRecurrenceDraft, start: LocalDate, locale: Locale, labels: FluidRecurrenceLabels) {
-  val frequencies = remember { listOf(FluidRecurrenceFrequency.Daily, FluidRecurrenceFrequency.Weekly, FluidRecurrenceFrequency.Monthly, FluidRecurrenceFrequency.Yearly) }
+private fun CustomEditor(
+  draft: FluidRecurrenceDraft, wheel: FluidWheelHold, start: LocalDate, locale: Locale, labels: FluidRecurrenceLabels,
+) {
+  val frequencies = RecurrenceWheelFrequencies
   val interval = draft.interval
   // «Ogni [N] [settimane]»: la ruota di F8.2, due colonne. Le unita' si accordano col numero.
-  FluidWheelPicker(
+  FluidWheelColumns(
     columns = listOf(
       FluidWheelColumn(
         count = 99,
@@ -540,7 +553,9 @@ private fun CustomEditor(draft: FluidRecurrenceDraft, start: LocalDate, locale: 
         contentDescription = labels.unitName,
       ),
     ),
+    hold = wheel,
     modifier = Modifier.fillMaxWidth(),
+    enabled = true,
   )
   when (draft.frequency) {
     FluidRecurrenceFrequency.Daily -> Unit
@@ -577,6 +592,21 @@ private fun CustomEditor(draft: FluidRecurrenceDraft, start: LocalDate, locale: 
       }
     }
   }
+}
+
+/** Le voci della seconda colonna di «Ogni N», nell'ordine della ruota. */
+private val RecurrenceWheelFrequencies = listOf(
+  FluidRecurrenceFrequency.Daily, FluidRecurrenceFrequency.Weekly, FluidRecurrenceFrequency.Monthly, FluidRecurrenceFrequency.Yearly,
+)
+
+/** R39-AC · Se la ruota «Ogni N» gira, la ferma: il numero e la frequenza al centro diventano quelli della bozza. */
+private fun FluidRecurrenceDraft.holdShown(wheel: FluidWheelHold) {
+  if (!wheel.turning) return
+  val number = wheel.shown(0, interval - 1) + 1
+  val unit = RecurrenceWheelFrequencies[wheel.shown(1, RecurrenceWheelFrequencies.indexOf(frequency))]
+  wheel.stop()
+  interval = number
+  frequency = unit
 }
 
 /** I giorni della settimana in capsule, dal primo della lingua: l'ultimo acceso non si spegne. */

@@ -92,6 +92,40 @@ fun FluidDurationWheel(
   enabled: Boolean = true,
   cyclic: Boolean = false,
 ) {
+  FluidDurationWheelColumns(seconds, onSecondsChange, modifier, showSeconds, maxHours, minuteInterval, minimumSeconds, units,
+    enabled, cyclic, hold = null)
+}
+
+/**
+ * R39-AC · La durata al centro di [hold] (ore, minuti, secondi): per una colonna che gira la voce nella fascia adesso, per le
+ * altre quella di [chosen]. Portata dentro gli stessi limiti della ruota da ferma.
+ */
+internal fun fluidDurationShown(
+  hold: FluidWheelHold, chosen: Long, maxHours: Int, showSeconds: Boolean, minuteInterval: Int, minimumSeconds: Long,
+): Long {
+  val interval = fluidWheelMinuteInterval(minuteInterval)
+  val from = fluidDurationClamp(chosen, maxHours, showSeconds, interval, minimumSeconds)
+  val hours = hold.shown(0, (from / 3600L).toInt())
+  val minutes = hold.shown(1, (from % 3600L / 60L).toInt() / interval) * interval
+  val secs = if (showSeconds) hold.shown(2, (from % 60L).toInt()) else 0
+  return fluidDurationClamp(hours * 3600L + minutes * 60L + secs, maxHours, showSeconds, interval, minimumSeconds)
+}
+
+/** [FluidDurationWheel], con [hold] che dice le voci al centro mentre gira. */
+@Composable
+internal fun FluidDurationWheelColumns(
+  seconds: Long,
+  onSecondsChange: (Long) -> Unit,
+  modifier: Modifier,
+  showSeconds: Boolean,
+  maxHours: Int,
+  minuteInterval: Int,
+  minimumSeconds: Long,
+  units: FluidDurationUnits,
+  enabled: Boolean,
+  cyclic: Boolean,
+  hold: FluidWheelHold?,
+) {
   val interval = fluidWheelMinuteInterval(minuteInterval)
   val clamped = fluidDurationClamp(seconds, maxHours, showSeconds, interval, minimumSeconds)
   val hours = (clamped / 3600L).toInt()
@@ -140,7 +174,7 @@ fun FluidDurationWheel(
       )
     }
   }
-  FluidWheelPicker(columns = columns, modifier = modifier, enabled = enabled)
+  FluidWheelColumns(columns, hold, modifier, enabled)
 }
 
 /**
@@ -180,56 +214,42 @@ fun FluidTimeWheel(
 }
 
 /**
- * R39-AC · Che ora mostra adesso una ruota dell'ora, per chi deve saperlo senza aspettare che si fermi: il foglio data e ora,
- * quando si tocca «Conferma» a ruota lanciata. [FluidTimeWheel] avvisa solo da ferma, e un lancio dura anche tre secondi.
- *
- * [showing] e [turning] leggono stati della ruota: chi li legge nella composizione si aggiorna mentre gira, mai a riposo.
+ * R39-AC · Che ora mostra adesso una ruota dell'ora: [FluidWheelHold], che sa leggere le sue colonne come un'ora. La usa il
+ * foglio data e ora quando si tocca «Conferma» a ruota lanciata.
  */
 @Stable
 internal class FluidTimeWheelState {
-  private class Columns(
-    val hour: FluidWheelDriver, val minute: FluidWheelDriver, val period: FluidWheelDriver?, val interval: Int,
-  )
+  /** Quale colonna e' quale: l'ordine lo decide la lingua. [period] e' −1 a 24 ore. */
+  private class Columns(val hour: Int, val minute: Int, val period: Int, val interval: Int)
 
+  internal val hold = FluidWheelHold()
   private var columns: Columns? by mutableStateOf(null)
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
-  val turning: Boolean
-    get() = columns?.run { hour.turning || minute.turning || period?.turning == true } == true
+  val turning: Boolean get() = hold.turning
 
   /**
    * L'ora al centro della ruota: per una colonna che gira la voce nella fascia adesso, per le altre quella di [chosen], l'ora
    * gia' scelta. A 12 ore AM e PM valgono come si vedono: li cambia la ruota delle ore solo quando si ferma.
    */
   fun showing(chosen: LocalTime): LocalTime {
-    val at = columns ?: return chosen
-    var time = chosen
-    if (at.minute.turning) time = time.withMinute((at.minute.centred * at.interval).coerceIn(0, 59))
-    val period = at.period
-    if (period == null) {
-      if (at.hour.turning) time = time.withHour(at.hour.centred.coerceIn(0, 23))
-    } else if (at.hour.turning || period.turning) {
-      val hour = if (at.hour.turning) at.hour.centred else time.hour % 12
-      val afternoon = if (period.turning) period.centred == 1 else time.hour >= 12
-      time = time.withHour(hour.coerceIn(0, 11) + if (afternoon) 12 else 0)
+    val at = columns?.takeIf { hold.turning } ?: return chosen
+    val minute = hold.shown(at.minute, -1).let { if (it < 0) chosen.minute else (it * at.interval).coerceIn(0, 59) }
+    val hour = if (at.period < 0) hold.shown(at.hour, chosen.hour).coerceIn(0, 23) else {
+      hold.shown(at.hour, chosen.hour % 12).coerceIn(0, 11) + if (hold.shown(at.period, chosen.hour / 12) == 1) 12 else 0
     }
-    return time
+    return chosen.withHour(hour).withMinute(minute)
   }
 
   /** Ferma ogni colonna sulla voce che sta al centro e dice che ora fanno. Chi lo chiama ne fa la nuova ora scelta. */
-  fun stop(chosen: LocalTime): LocalTime {
-    val time = showing(chosen)
-    columns?.run { hour.stopOnCentre(); minute.stopOnCentre(); period?.stopOnCentre() }
-    return time
-  }
+  fun stop(chosen: LocalTime): LocalTime = showing(chosen).also { hold.stop() }
 
   /** La ruota composta adesso; finche' resta. */
   @Composable
-  fun Bind(hour: FluidWheelDriver, minute: FluidWheelDriver, period: FluidWheelDriver?, interval: Int) {
+  fun Bind(hour: Int, minute: Int, period: Int, interval: Int) {
     DisposableEffect(this, hour, minute, period, interval) {
-      val mine = Columns(hour, minute, period, interval)
-      columns = mine
-      onDispose { if (columns === mine) columns = null }
+      columns = Columns(hour, minute, period, interval)
+      onDispose { columns = null }
     }
   }
 }
@@ -302,13 +322,11 @@ internal fun FluidTimeWheelColumns(
     )
     if (periodFirst) listOf(periodColumn, hourColumn, minuteColumn) else listOf(hourColumn, minuteColumn, periodColumn)
   }
-  val drivers = rememberFluidWheelDrivers(columns)
   if (state != null) {
     val first = if (periodFirst) 1 else 0
-    state.Bind(hour = drivers[first], minute = drivers[first + 1],
-      period = if (use24Hour) null else drivers[if (periodFirst) 0 else 2], interval = interval)
+    state.Bind(hour = first, minute = first + 1, period = if (use24Hour) -1 else if (periodFirst) 0 else 2, interval = interval)
   }
-  FluidWheelColumns(columns, drivers, modifier, enabled)
+  FluidWheelColumns(columns, state?.hold, modifier, enabled)
 }
 
 // ---------------------------------------------------------------------------------------------

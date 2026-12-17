@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -42,6 +43,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -157,9 +159,14 @@ class FluidCalendarState(initialMonth: YearMonth, collapsed: Boolean = false) {
     if (show) {
       stopPage()
       page.floatValue = 0f
+    } else if (isMonthYearPickerShown) {
+      holdWheels?.invoke()
     }
     isMonthYearPickerShown = show
   }
+
+  /** R39-AC · Se le ruote del mese e dell'anno girano ancora le ferma, e il mese al centro diventa quello mostrato. */
+  internal var holdWheels: (() -> Unit)? = null
 
   /** Vero quando il mese si puo' cambiare col dito: griglia intera o striscia chiusa, mai a meta'. */
   internal val canDrag = derivedStateOf { collapse.floatValue <= 0f || collapse.floatValue >= 1f }
@@ -856,10 +863,27 @@ private fun MonthYearWheels(
     label = yearLabel,
     contentDescription = labels.yearWheel,
   )
+  // Il titolo toccato mentre girano torna alla griglia sul mese che si vede: prima il lancio si perdeva (R39-AC).
+  val wheels = remember { FluidWheelHold() }
+  val hold by rememberUpdatedState {
+    if (wheels.turning) {
+      val year = first + wheels.shown(if (yearFirst) 0 else 1, state.month.year - first)
+      val number = wheels.shown(if (yearFirst) 1 else 0, state.month.monthValue - 1) + 1
+      wheels.stop()
+      state.showMonth(clamp(YearMonth.of(year, number)))
+    }
+  }
+  DisposableEffect(state) {
+    val mine = { hold() }
+    state.holdWheels = mine
+    onDispose { if (state.holdWheels === mine) state.holdWheels = null }
+  }
   Box(modifier, contentAlignment = Alignment.Center) {
-    FluidWheelPicker(
+    FluidWheelColumns(
       columns = if (yearFirst) listOf(yearColumn, monthColumn) else listOf(monthColumn, yearColumn),
+      hold = wheels,
       modifier = Modifier.fillMaxWidth(),
+      enabled = true,
     )
   }
 }

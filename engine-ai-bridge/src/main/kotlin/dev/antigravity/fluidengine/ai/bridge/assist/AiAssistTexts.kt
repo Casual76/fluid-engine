@@ -143,8 +143,8 @@ object AiAssistTexts {
         else -> if (en) "Aria didn't answer in time" else "Aria non ha risposto in tempo"
       }
       AiAssistError.Interrupted -> when (error.reason) {
-        AiAssistError.ReasonSendUnknown -> if (en) "Aria may have received the question. Check in PampAI before asking again"
-          else "Aria potrebbe aver ricevuto la domanda. Controlla in PampAI prima di rifarla"
+        AiAssistError.ReasonSendUnknown -> if (en) "Aria may have received the question. Asking again could cost you twice."
+          else "Aria potrebbe aver ricevuto la domanda. Se la rifai potresti pagare due volte."
         else -> if (en) "Aria stopped" else "Aria si è fermata"
       }
       // R38 · P-32: la maschera vuota, prima di chiamare il servizio.
@@ -158,6 +158,13 @@ object AiAssistTexts {
       else -> if (en) "Aria couldn't answer" else "Aria non è riuscita a rispondere"
     }
   }
+
+  /**
+   * R39-AB · Il motivo dello stop già preso come va sul filo. Le app con l'engine della R38 lo mettono in fila, «Aria non è
+   * pronta: …», quindi sono parole e non un codice. Le altre guardano il segno ([AiAssistProtocol.errorOf]).
+   */
+  internal fun stopKeptLine(language: String = FluidLanguage.current.tag): String =
+    if (en(language)) "the transcription will stop as soon as she starts" else "la trascrizione si ferma appena Aria si avvia"
 
   /** P-36a e P-40. Parole del ponte anche fuori da Android, nella lingua dell'app che ha chiesto. */
   fun transcription(code: String, language: String = FluidLanguage.current.tag): String {

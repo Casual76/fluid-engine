@@ -281,4 +281,18 @@ class R39ABTranscriptionTest {
       job.cancel()
     }
   }
+
+  /** N7 · Un'app con l'engine della R38 mette il motivo in fila: «Aria non è pronta: <motivo>». Mai un codice tecnico. */
+  @Test fun loStopPresoSiLeggeAncheInUnAppDellaR38() = runTest {
+    scenario {
+      start()
+      deferred { false }
+      val wire = AiAssistHostProvider.dispatchExtension("transcribe_cancel", host, NotesCaller,
+        kotlinx.serialization.json.Json.parseToJsonElement("""{"protocol":5,"jobId":"$First"}""") as JsonObject, null).response
+      val reason = (wire["reason"] as kotlinx.serialization.json.JsonPrimitive).content
+      assertTrue(reason, reason in setOf("la trascrizione si ferma appena Aria si avvia", "the transcription will stop as soon as she starts"))
+      assertFalse("nessun codice sul filo: $wire", "stop_kept" in wire.toString())
+      assertEquals("un'app nuova lo riconosce", AiAssistTranscribe.ReasonStopKept, AiAssistProtocol.errorOf(wire)?.reason)
+    }
+  }
 }

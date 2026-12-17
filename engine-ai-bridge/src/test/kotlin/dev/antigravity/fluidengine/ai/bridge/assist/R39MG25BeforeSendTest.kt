@@ -142,8 +142,8 @@ class R39MG25BeforeSendTest {
   private fun assertUnknown(error: AiAssistError?) {
     assertEquals(AiAssistError(AiAssistError.Interrupted, reason = AiAssistError.ReasonSendUnknown), error)
     assertFalse("nessun «Riprova»: potrebbe pagare due volte", error!!.retryable)
-    assertEquals("Aria potrebbe aver ricevuto la domanda. Controlla in PampAI prima di rifarla", error.message("it"))
-    assertEquals("Aria may have received the question. Check in PampAI before asking again", error.message("en"))
+    assertEquals("Aria potrebbe aver ricevuto la domanda. Se la rifai potresti pagare due volte.", error.message("it"))
+    assertEquals("Aria may have received the question. Asking again could cost you twice.", error.message("en"))
   }
 
   @Test fun rispostaPersaDueVolteOSenzaRiconnessioneNonSiSa() = runBlocking {

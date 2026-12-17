@@ -839,7 +839,11 @@ internal object AiAssistProtocol {
   fun errorResponse(error: AiAssistError): JsonObject = buildJsonObject {
     put("error", error.code)
     error.retryAfterMillis?.let { put("retryAfterMillis", it) }
-    error.reason?.let { put("reason", it) }
+    if (error.code == AiAssistError.NotReady && error.reason == AiAssistTranscribe.ReasonStopKept) {
+      // R39-AB: il segno a parte. Un'app della R38 mostra `reason` com'e', e un codice non si fa leggere a nessuno.
+      put(KEY_STOP_KEPT, true)
+      put("reason", AiAssistTexts.stopKeptLine())
+    } else error.reason?.let { put("reason", it) }
     if (error.needs.isNotEmpty()) put("needs", buildJsonArray { error.needs.sorted().forEach { add(JsonPrimitive(it)) } })
     error.maxBytes?.let { put("maxBytes", it) }
     error.pages?.let { put("pages", it) }
@@ -855,12 +859,16 @@ internal object AiAssistProtocol {
     return AiAssistError(
       code = code.takeIf { it in AiAssistError.Codes && it != AiAssistError.FileSensitive } ?: AiAssistError.Failed,
       retryAfterMillis = obj["retryAfterMillis"].long(),
-      reason = obj["reason"].str()?.take(MaxReasonChars),
+      reason = if (code == AiAssistError.NotReady && obj[KEY_STOP_KEPT].bool() == true) AiAssistTranscribe.ReasonStopKept
+        else obj["reason"].str()?.take(MaxReasonChars),
       needs = needsOf(obj["needs"] as? JsonArray),
       maxBytes = obj["maxBytes"].long()?.takeIf { it >= 0 },
       pages = (obj["pages"] as? JsonPrimitive)?.let { it.longOrNull?.toInt() }?.takeIf { it >= 1 },
     )
   }
+
+  /** R39-AB · In un `not_ready`: lo stop della trascrizione è preso ([AiAssistTranscribe.ReasonStopKept]). */
+  private const val KEY_STOP_KEPT = "stopKept"
 
   /** I sì che mancano: solo quelli conosciuti. R38 · P-31c: anche i bisogni nuovi ([AiAssistConsentNeeds.Extended]). */
   fun needsOf(array: JsonArray?): Set<String> =

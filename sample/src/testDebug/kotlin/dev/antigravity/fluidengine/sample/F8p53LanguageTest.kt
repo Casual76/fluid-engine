@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -239,8 +240,9 @@ class F8p53LanguageTest {
     // applica la lingua dell'app. Le parole seguono le risorse del Context, non la lingua del sistema.
     compose.setContent {
       val base = LocalContext.current
-      val english = remember {
-        base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocales(LocaleList(Locale.US)) })
+      val configuration = LocalConfiguration.current
+      val english = remember(base, configuration) {
+        base.createConfigurationContext(Configuration(configuration).apply { setLocales(LocaleList(Locale.US)) })
       }
       CompositionLocalProvider(LocalContext provides english) { seen = LocalFluidLabels.current }
     }
@@ -253,8 +255,9 @@ class F8p53LanguageTest {
   fun `la lingua dell'app conta - italiano su un telefono francese`() {
     compose.setContent {
       val base = LocalContext.current
-      val italian = remember {
-        base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocales(LocaleList(Locale.ITALY)) })
+      val configuration = LocalConfiguration.current
+      val italian = remember(base, configuration) {
+        base.createConfigurationContext(Configuration(configuration).apply { setLocales(LocaleList(Locale.ITALY)) })
       }
       CompositionLocalProvider(LocalContext provides italian) { seen = LocalFluidLabels.current }
     }

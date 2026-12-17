@@ -70,6 +70,7 @@ import dev.antigravity.fluidengine.sample.R
 import dev.antigravity.fluidengine.sample.TryArea
 import dev.antigravity.fluidengine.sample.TryItem
 import dev.antigravity.fluidengine.sample.TryTarget
+import dev.antigravity.fluidengine.sample.viewer.galleryJpeg
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
@@ -604,7 +605,7 @@ private fun TracesScene(onBack: () -> Unit) {
                 val bytes = withContext(Dispatchers.IO) {
                   val t = SystemClock.elapsedRealtime()
                   FluidTrace.section(FluidTraceNames.ReadFile) {
-                    context.resources.openRawResource(R.drawable.viewer_flower).use { it.readBytes() }
+                    galleryJpeg(context).use { it.readBytes() }
                   }.also { readMs = SystemClock.elapsedRealtime() - t }
                 }
                 withContext(Dispatchers.Default) {

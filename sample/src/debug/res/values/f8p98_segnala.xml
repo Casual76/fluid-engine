@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- F8.98 verifica il ripiego sull’inglese fuori da it, de e tr. Vedi R39SampleResourcesTest. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
   <!-- F8.98: le frasi di prova di «Segnala un problema». `values/` è l'inglese dell'app, diverso apposta da quello dell'engine. -->
   <string name="f8p98f_title">Report an issue</string>
   <string name="f8p98f_rowSubtitle">A picture and a few words for the developer</string>

@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.sample.novita
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,7 +117,7 @@ internal fun F8p92ExperimentsScene(
   // F8.99 (FY-30) · Il collegamento alla pagina di una funzione: nella scena un avviso dice dove porterebbe.
   var settingsOf by rememberSaveable { mutableStateOf<String?>(null) }
   // Il file remoto della scena: lo stesso `applyRemote` che chiama `followRemoteConfig` a ogni manifest.
-  remember(lab, killSoloist, hideLyrics) { lab.applyRemote(f8p92Remote(killSoloist, hideLyrics)) }
+  LaunchedEffect(lab, killSoloist, hideLyrics) { lab.applyRemote(f8p92Remote(killSoloist, hideLyrics)) }
   FluidScreen(title = "Impostazioni", onBack = onBack, modifier = Modifier.testTag(F8p92Tags.Screen)) {
     item(key = "intro") {
       FluidSectionFootnote(

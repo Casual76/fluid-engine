@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- I valori di base sono in engine-ui, fluid_labels.xml. Vedi R39SampleResourcesTest. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ExtraTranslation">
     <string name="fluid_label_scroll_to_top">Voltar ao topo</string>
     <string name="fluid_label_sync_updated_on">Atualizado em %1$s</string>
     <string name="fluid_label_date_time_title">Data e hora</string>

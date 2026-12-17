@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.sample
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicText
@@ -45,7 +46,7 @@ class FluidPagePreparationTest {
     compose.setContent {
       FluidPageHost(stack = stack.value, precomposePage = hint.value, onBack = {}) { page ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
-          LazyColumn(Modifier.fillMaxSize()) {
+          LazyColumn(Modifier.fillMaxWidth().height(maxHeight)) {
             items(100) { index ->
               if (index == 0) {
                 val instance = remember { Any() }

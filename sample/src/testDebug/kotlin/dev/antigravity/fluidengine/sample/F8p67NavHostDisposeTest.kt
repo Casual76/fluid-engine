@@ -4,7 +4,6 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
@@ -60,7 +60,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * F8.67 · La richiesta M-75 di Pampa Mail: **smontare un `FluidNavHost` non deve far cadere l'app** con
  * `ConcurrentModificationException`, anche quando nel dispatcher delle pagine restano due o più gestori del back composti in
- * sotto-composizioni (il contenuto di una `FluidScreen`, un `BoxWithConstraints`), e con la ricerca dichiarata nella barra.
+ * sotto-composizioni (il contenuto di una `FluidScreen`, un `SubcomposeLayout`), e con la ricerca dichiarata nella barra.
  *
  * Il difetto è di androidx.navigationevent 1.0.0 (`NavigationEventDispatcher.dispose`, riga 444: scorre i suoi gestori e li
  * toglie dallo stesso insieme che sta scorrendo; la prima prova lo fissa sul dispatcher nudo). L'engine ne cadeva perché
@@ -110,8 +110,11 @@ class F8p67NavHostDisposeTest {
   @Composable
   private fun MailPage() {
     // Due gestori dell'app composti in sotto-composizioni: si smontano dopo il ramo delle pagine che li contiene.
-    BoxWithConstraints { BackHandler { backs++ } }
-    BoxWithConstraints { BackHandler(enabled = false) { backs += 100 } }
+    SubcomposeLayout { constraints ->
+      subcompose("attivo") { BackHandler { backs++ } }
+      subcompose("inattivo") { BackHandler(enabled = false) { backs += 100 } }
+      layout(constraints.minWidth, constraints.minHeight) {}
+    }
     FluidScreen(
       title = "Posta",
       toolbar = {

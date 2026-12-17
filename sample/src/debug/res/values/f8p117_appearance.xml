@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- F8.117 traduce solo in francese e verifica il ripiego nelle altre lingue. Vedi R39SampleResourcesTest. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
   <!-- Keep these three French resources in the APK even when testing the base without engine defaults. -->
   <string name="fluid_appearance_title">Appearance</string>
   <string name="fluid_appearance_theme_system">System</string>

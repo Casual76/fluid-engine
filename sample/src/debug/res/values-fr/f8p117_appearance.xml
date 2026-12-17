@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<!-- I valori di base sono in engine-ui, fluid_appearance.xml. Vedi R39SampleResourcesTest. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="ExtraTranslation">
   <string name="fluid_appearance_title">Apparence</string>
   <string name="fluid_appearance_theme_system">Système</string>
   <string name="fluid_appearance_theme_light">Clair</string>

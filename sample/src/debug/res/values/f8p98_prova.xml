@@ -4,7 +4,8 @@
   dell'app (F8p98ExperimentLanguagesUiTest). Solo nella build di debug: la galleria pubblicata non le porta.
   values/ è l'inglese dell'app (il ripiego), diverso apposta da quello di serie dell'engine.
 -->
-<resources>
+<!-- F8.98 verifica il ripiego sull’inglese fuori da it, de e tr. Vedi R39SampleResourcesTest. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
   <string name="f8p98_soloist_title">Soloist player</string>
   <string name="f8p98_soloist_summary">Plays Spotify with Soloist, Spotify\'s own player.</string>
   <string name="f8p98_soloist_warning">May not work on every phone, and uses your Spotify account.</string>

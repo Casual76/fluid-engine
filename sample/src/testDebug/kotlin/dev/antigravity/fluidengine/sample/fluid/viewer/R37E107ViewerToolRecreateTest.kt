@@ -87,10 +87,12 @@ class R37E107ViewerToolRecreateTest {
     controller.create(saved)
     controller.get().setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
-        val state = rememberFluidViewerToolState(onToolDismissed = { id, reason -> dismissed += id to reason })
+        val viewerTools = rememberFluidViewerToolState(onToolDismissed = { id, reason -> dismissed += id to reason })
         // Lo strumento aperto già nella prima composizione: la prova non dipende da una ricomposizione dopo (in un lotto,
         // dopo le prove con la regola di Compose, le attività fatte a mano di Robolectric non sempre ne ricevono).
-        if (saved == null) remember { state.select("crop") }
+        val state = remember(viewerTools) {
+          viewerTools.apply { if (saved == null) select("crop") }
+        }
         SideEffect { tools = state }
         FluidFileViewer(2, content = { FluidViewerContent.Image {} }, tools = {
           tool("crop", FluidIcons.Info, "Ritaglia", onCloseRequest = { _, _ -> false }) {

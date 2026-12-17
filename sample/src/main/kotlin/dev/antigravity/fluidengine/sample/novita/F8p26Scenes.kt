@@ -82,11 +82,11 @@ import dev.antigravity.fluidengine.map.fluidViewerLocation
 import dev.antigravity.fluidengine.map.rememberFluidMapState
 import dev.antigravity.fluidengine.sample.BuildConfig
 import dev.antigravity.fluidengine.sample.GalleryPage
-import dev.antigravity.fluidengine.sample.R
 import dev.antigravity.fluidengine.sample.TryArea
 import dev.antigravity.fluidengine.sample.TryItem
 import dev.antigravity.fluidengine.sample.TryTarget
 import dev.antigravity.fluidengine.sample.material.isDebuggableApp
+import dev.antigravity.fluidengine.sample.viewer.galleryJpeg
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmSheet
@@ -438,7 +438,7 @@ private fun F8p26ViewerScene(onBack: () -> Unit) {
     value = withContext(Dispatchers.IO) {
       val dir = File(context.cacheDir, "f8p26").apply { mkdirs() }
       val out = File(dir, "boboli.jpg")
-      if (!out.exists()) context.resources.openRawResource(R.drawable.viewer_flower).use { input -> out.outputStream().use { input.copyTo(it) } }
+      if (!out.exists()) galleryJpeg(context).use { input -> out.outputStream().use { input.copyTo(it) } }
       FluidViewerFile(Uri.fromFile(out), "IMG_2026_boboli.jpg", "image/jpeg", out.length(), out.lastModified())
     }
   }
@@ -474,7 +474,7 @@ internal object F8p26Health {
 
   /** Una giornata finta, relativa a oggi: passi di orologio e telefono (sovrapposti), sonno, battito, peso, acqua. */
   fun day(now: Instant, zone: ZoneId): List<FluidHealthSample> {
-    val today = LocalDate.ofInstant(now, zone)
+    val today = now.atZone(zone).toLocalDate()
     fun at(h: Int, m: Int = 0, d: LocalDate = today) = d.atTime(LocalTime.of(h, m)).atZone(zone).toInstant()
     val out = ArrayList<FluidHealthSample>()
     var n = 0
@@ -531,8 +531,8 @@ private class F8p26Day(
 private fun F8p26HealthScene(onBack: () -> Unit) {
   val zone = remember { ZoneId.systemDefault() }
   // Un «adesso» simulato, le 18:30 di oggi: la giornata finta e' la stessa a qualunque ora si apra la scena (anche di notte).
-  val now = remember { LocalDate.now(zone).atTime(18, 30).atZone(zone).toInstant() }
-  val today = remember { LocalDate.ofInstant(now, zone) }
+  val today = remember { LocalDate.now(zone) }
+  val now = remember { today.atTime(18, 30).atZone(zone).toInstant() }
   val gateway = remember {
     FluidMemoryHealthGateway(sourcePriority = F8p26Health.SettingsOrder).apply { grantAll(); put(*F8p26Health.day(now, zone).toTypedArray()) }
   }

@@ -250,9 +250,10 @@ class F8p20NetworkUiTest {
 
   @Test fun `una micro-caduta e il cambio di rete non fanno lampeggiare la capsula`() {
     val nets = FakeNetworks(now = { compose.mainClock.currentTime })
+    val initialNetwork = nets.raw.value
     var appeared = false
     host {
-      val state by remember { nets.states }.collectAsState(initial = nets.raw.value)
+      val state by remember(nets) { nets.states }.collectAsState(initial = initialNetwork)
       if (!state.online) appeared = true
       Box(Modifier.fillMaxSize()) {
         FluidConnectionCapsule(online = state.online, status = SyncStatus(pending = 1), connected = state.connected, modifier = Modifier.align(Alignment.BottomCenter))

@@ -197,10 +197,11 @@ private fun CapsuleScene(onBack: () -> Unit) {
   // Su `Default` l'attesa andava in tempo vero, e la rotella della barra girava nella posa o no secondo il carico del PC.
   val work = LocalDemoSyncDispatcher.current
   val nets = remember { FakeNetworks() }
+  val initialNetwork = remember(nets) { nets.raw.value }
   val relay = remember { FakeSyncRelay(MemorySyncRelay()).apply { latencyMillis = 1_200L } }
   val sync = remember { FluidSync(InMemorySyncStore(), relay, PlainSealer, node = "telefono", dispatcher = work) }
   val notes = remember { sync.space(NotesSpace) }
-  val network by remember { nets.states }.collectAsState(initial = nets.raw.value)
+  val network by remember(nets) { nets.states }.collectAsState(initial = initialNetwork)
   val status by sync.status.collectAsState()
   var simulated by rememberSaveable { mutableStateOf(SimulatedNet.Online) }
   var ground by rememberSaveable { mutableStateOf(NetBackdrop.Page) }

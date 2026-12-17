@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 
 // F6C.5 · I file della galleria «Visori». F6C.15: un file per tipo di ogni famiglia.
 //
@@ -68,6 +69,11 @@ internal data class VisoreFile(
   /** Il file ha una copia nell'APK: «Apri con…» e «Condividi» possono passarlo a un'altra app. */
   val shippable: Boolean get() = resource != null || asset != null
 }
+
+/** I byte JPEG della foto dei fiori di `drawable-nodpi`, col suo indirizzo: `openRawResource` vuole una risorsa di `raw`. */
+internal fun galleryJpeg(context: Context): InputStream = checkNotNull(
+  context.contentResolver.openInputStream(Uri.parse("android.resource://${context.packageName}/${R.drawable.viewer_flower}")),
+)
 
 internal object VisoriFiles {
   /** I sei tipi della prima versione (scelta di Alessio del 21 novembre 2026), più lo sconosciuto e l'eseguibile. */

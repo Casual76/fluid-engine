@@ -3,8 +3,8 @@ package dev.antigravity.fluidengine.sample
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.util.Log
-import androidx.annotation.RequiresApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassWarmUpState
@@ -119,7 +119,7 @@ class GlassShaderCompileInstrumentedTest {
    * rifiutato. Se un giorno passasse, il test di sopra non direbbe più niente su `flat`.
    */
   @Test
-  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  @SdkSuppress(minSdkVersion = Build.VERSION_CODES.TIRAMISU)
   fun theRealCompilerRefusesFlatAsAName() {
     val error = runCatching { RuntimeShader(FlatAsAName) }.exceptionOrNull()
     Log.i(Tag, "`half4 flat = …` sul compilatore vero: ${error?.message ?: "ACCETTATO"}")

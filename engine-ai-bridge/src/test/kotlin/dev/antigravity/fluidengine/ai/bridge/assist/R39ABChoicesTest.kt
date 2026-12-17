@@ -109,4 +109,36 @@ class R39ABChoicesTest {
       assertEquals(AiAssistChoiceOutcome.Unsupported, host.setNeedConsent(NotesP7, "transcribe", AiAssistConsentState.Allowed))
     }
   }
+
+  /** N2 · La risposta e' arrivata, ma l'alternativa non e' piu' quella mostrata: il lavoro aspetta un'altra risposta. */
+  @Test fun unAlternativaCambiataNonEUnaSceltaFatta() = runTest {
+    for (choice in listOf("continue_without_words", "other_service")) scenario {
+      services = listOf(paid, free)
+      start(request.copy(ui = AiAssistTranscribeUi("pampai", true)))
+      answer = { throw AiAssistCloudFailure.refused(429, now + 900_000) }
+      steps(2)
+      assertEquals("words_quota", state().reason)
+      val decision = state().decisionId
+      services = listOf(paid, free.copy(keyRevision = 2))
+      assertEquals(choice, stale, worker.choose(NotesP7, First, choice, decision))
+      assertEquals("la domanda nuova e' li'", "words_quota", state().reason)
+      val again = state().decisionId
+      assertTrue(again != null && again != decision)
+      assertEquals("la stessa risposta alla domanda nuova vale", applied, worker.choose(NotesP7, First, choice, again))
+      assertTrue(state().reason != "words_quota")
+    }
+  }
+
+  /** N2 · «Aspetta» lascia il lavoro in pausa, ed e' proprio la scelta fatta. */
+  @Test fun aspettareRestaUnaSceltaFatta() = runTest {
+    scenario {
+      services = listOf(paid, free)
+      start(request.copy(ui = AiAssistTranscribeUi("pampai", true)))
+      answer = { throw AiAssistCloudFailure.refused(429, now + 900_000) }
+      steps(2)
+      assertEquals(applied, worker.choose(NotesP7, First, "wait", state().decisionId))
+      assertEquals("paused", state().state)
+      assertEquals("waiting_quota", state().reason)
+    }
+  }
 }

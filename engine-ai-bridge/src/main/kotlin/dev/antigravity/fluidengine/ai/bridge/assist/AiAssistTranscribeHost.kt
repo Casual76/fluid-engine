@@ -701,7 +701,11 @@ class AiAssistTranscriptionHost(
   /** Scelte mostrate da PampAI. La vecchia firma non può autorizzare una ripetizione a pagamento. */
   fun choose(packageName: String, jobId: String, choice: String): AiAssistChoiceOutcome = choose(packageName, jobId, choice, null)
 
-  /** L'esito come in [confirmPrice]. Una scelta che il lavoro non ammette resta un'[AiAssistException], come prima. */
+  /**
+   * L'esito come in [confirmPrice]. [AiAssistChoiceOutcome.Stale] anche quando il servizio proposto è cambiato mentre la
+   * persona sceglieva: il lavoro chiede di nuovo, con un altro `decisionId`. Una scelta che il lavoro non ammette resta
+   * un'[AiAssistException], come prima.
+   */
   fun choose(packageName: String, jobId: String, choice: String, decisionId: String?): AiAssistChoiceOutcome = synchronized(jobs) {
     if (!retryAttach()) return@synchronized AiAssistChoiceOutcome.NotReady
     val row = jobs.get(packageName, jobId) ?: return@synchronized AiAssistChoiceOutcome.Stale
@@ -717,8 +721,10 @@ class AiAssistTranscriptionHost(
         }
       }
     }, false)
-    // resume lascia la riga com'è solo per una risposta a una decisione superata.
-    if (next === row) AiAssistChoiceOutcome.Stale else AiAssistChoiceOutcome.Applied
+    // resume lascia la riga com'è solo per una risposta a una decisione superata. N2: se invece l'alternativa mostrata è
+    // cambiata, il lavoro fa la stessa domanda con una decisione nuova, e la risposta data non vale per quella.
+    val askedAgain = next.reason == "words_quota" && next.control.decisionId != row.control.decisionId
+    if (next === row || askedAgain) AiAssistChoiceOutcome.Stale else AiAssistChoiceOutcome.Applied
   }
 
   @Deprecated("Senza esito, mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)

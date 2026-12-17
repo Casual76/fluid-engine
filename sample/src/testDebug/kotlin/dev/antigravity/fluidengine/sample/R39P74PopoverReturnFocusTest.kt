@@ -52,7 +52,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -61,14 +61,14 @@ import org.robolectric.annotation.GraphicsMode
  *
  * La pagina porta `fluidGlassModalObscured(descendants = true)` (A11-E6): il contenitore che nasconde la pagina sotto il
  * modale è anche quello che ricorda dove stava il fuoco, e lo ridà alla chiusura (Esc, Indietro, tocco sul velo). Prima
- * della R39 il nodo col fuoco spariva con il popover e il fuoco non stava più da nessuna parte: il Tab successivo
- * ripartiva dall'inizio della pagina.
+ * della R39 il nodo col fuoco spariva con il popover e il fuoco ripartiva dall'inizio della pagina. Con la firma di sempre
+ * è ancora così, e la prova lo dice.
  */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
-class R39P74PopoverReturnFocusTest {
+class R39P74PopoverReturnFocusTest(private val descendants: Boolean) {
 
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -96,7 +96,7 @@ class R39P74PopoverReturnFocusTest {
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
             Column(
-              Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants = true),
+              Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants),
               verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
               Stop("Prima")
@@ -130,6 +130,9 @@ class R39P74PopoverReturnFocusTest {
     compose.waitForIdle()
   }
 
+  /** La firma di sempre non ricorda il tasto: il fuoco non resta nel pannello chiuso e riparte dall'inizio della pagina. */
+  private val back: String get() = if (descendants) Opener else "Prima"
+
   private fun open() {
     compose.onNodeWithTag(Opener).requestFocus()
     compose.waitForIdle()
@@ -145,27 +148,30 @@ class R39P74PopoverReturnFocusTest {
     open()
     key(Key.Escape)
     assertFalse("Esc chiude", visible.value)
-    assertEquals("dopo Esc il fuoco torna al tasto che ha aperto il popover", Opener, focused())
+    assertEquals("dopo Esc il fuoco torna al tasto che ha aperto il popover", back, focused())
     key(Key.Tab)
-    assertEquals("e il Tab riprende da lì", "Dopo", focused())
+    assertEquals("e il Tab riprende da lì", if (descendants) "Dopo" else Opener, focused())
 
     open()
     compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
     compose.waitForIdle()
     assertFalse("Indietro chiude", visible.value)
-    assertEquals("dopo Indietro il fuoco torna al tasto che ha aperto il popover", Opener, focused())
+    assertEquals("dopo Indietro il fuoco torna al tasto che ha aperto il popover", back, focused())
 
     open()
     compose.runOnIdle { visible.value = false }
     compose.waitForIdle()
-    assertEquals("chiuso dall'app, il fuoco torna al tasto", Opener, focused())
+    assertEquals("chiuso dall'app, il fuoco torna al tasto", back, focused())
   }
 
   @Test fun `popover di base - Esc, Indietro e chiusura riportano il fuoco al tasto`() = check(attachment = false)
 
   @Test fun `menu piu' della barra di scrittura - Esc, Indietro e chiusura riportano il fuoco al tasto`() = check(attachment = true)
 
-  private companion object {
-    const val Opener = "Aggiungi"
+  companion object {
+    @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
+    fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+
+    private const val Opener = "Aggiungi"
   }
 }

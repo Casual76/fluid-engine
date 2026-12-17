@@ -24,6 +24,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidDrawerState
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassModalObscured
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -35,7 +36,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -49,10 +50,10 @@ import org.robolectric.annotation.GraphicsMode
  * fermava («senza etichetta»). Ora porta `hideFromAccessibility()`: il fuoco della tastiera ci arriva come prima (in
  * modalità tocco e in modalità tastiera), TalkBack non lo vede.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
-class R39A11E27FocusAnchorTest {
+class R39A11E27FocusAnchorTest(private val descendants: Boolean) {
 
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -100,7 +101,7 @@ class R39A11E27FocusAnchorTest {
         val host = rememberFluidGlassModalHostState()
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
-            BasicText("La pagina")
+            Box(Modifier.fluidGlassModalObscured(descendants)) { BasicText("La pagina") }
             // Un contenuto senza niente che prenda il fuoco: il fuoco va all'ancora, come prima della R39.
             FluidGlassModalPortal(visible = visible.value, onDismissRequest = { visible.value = false }, paneTitle = "Avviso") {
               BasicText("Solo testo")
@@ -155,5 +156,10 @@ class R39A11E27FocusAnchorTest {
   @Test fun `cassetto in modalità tastiera - il fuoco va all'ancora e TalkBack non la vede`() {
     drawer(keyboard = true)
     assertHidden("cassetto, tastiera", anchor("cassetto, tastiera"))
+  }
+
+  companion object {
+    @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
+    fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
   }
 }

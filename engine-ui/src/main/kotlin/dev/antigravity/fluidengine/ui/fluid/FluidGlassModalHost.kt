@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -42,12 +43,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -220,6 +223,10 @@ class FluidGlassModalHostState internal constructor() {
    * semplice, non uno stato: la scrivono gli effetti e la leggono solo gli effetti.
    */
   internal val focusKeepers = ArrayList<FluidModalFocusKeeper>()
+
+  /** Il modale più recente che blocca quello che ha sotto: è lui a dover avere la tastiera. Null: non ce n'è. */
+  internal fun blockingEntry(): FluidGlassModalEntry? =
+    entries.filter { it.visible && it.blocksPage }.maxByOrNull { it.openedAt }
 
   /** Chi dei custodi ha il fuoco adesso lo ricorda (prima che un modale lo prenda): sono quelli da cui tornare. */
   internal fun saveFocus(except: FluidModalFocusKeeper?): List<FluidModalFocusKeeper> =
@@ -454,6 +461,12 @@ internal class FluidGlassModalEntry(
    */
   var menuHandOff: FluidMenuHandOff? = null
 
+  /**
+   * R39 · P-74 · Il fuoco del pannello di questa voce, mentre è composto: chi sta sotto gli passa la tastiera. Non è uno
+   * stato: lo scrivono gli effetti e lo leggono i gestori dei tasti.
+   */
+  internal var focusTrap: FluidModalFocusTrap? = null
+
   /** Un [FluidAlert] nell'host: titolo, messaggio, pulsanti e contenuto. Null per tutto il resto. */
   var alert: FluidAlertSpec? by mutableStateOf(null)
 
@@ -501,7 +514,9 @@ fun Modifier.fluidGlassModalObscured(): Modifier {
  *
  * Con [descendants] vero il contenitore fa anche tre cose per la tastiera (P-74):
  * - è un gruppo di fuoco (`focusGroup`);
- * - finché un modale blocca la pagina il fuoco non ci può entrare (né col Tab né con le frecce né chiedendolo);
+ * - finché un modale blocca la pagina il fuoco non ci entra né col Tab né con le frecce. Ci entra solo se l'app lo chiede
+ *   (`requestFocus`), per esempio per un tasto del modale che lo chiude e porta il cursore su un campo della pagina. Se il
+ *   fuoco era rimasto nella pagina, Tab e frecce lo portano nel modale;
  * - all'apertura di un modale ricorda quale dei suoi figli diretti aveva il fuoco, e alla chiusura, se il fuoco era nel
  *   modale e si usa la tastiera, glielo ridà: il fuoco torna al tasto che ha aperto il modale. Se il tasto sta dentro un
  *   contenitore che fa da gruppo di fuoco (una lista che scorre, per esempio), il fuoco torna al contenitore, cioè al suo
@@ -516,12 +531,16 @@ fun Modifier.fluidGlassModalObscured(descendants: Boolean): Modifier {
   if (!descendants) return fluidGlassModalObscured()
   val host = LocalFluidGlassModalHostState.current ?: return this
   val keeper = remember(host) { FluidModalFocusKeeper() }
+  val focusManager = LocalFocusManager.current
   DisposableEffect(host, keeper) {
     host.focusKeepers += keeper
     onDispose { host.focusKeepers -= keeper }
   }
   return this then FluidModalObscuredElement(host) then
-    Modifier.focusProperties { onEnter = { if (host.blocksPage) cancelFocusChange() } }
+    Modifier
+      // Si ferma la navigazione, non la richiesta dell'app: nello stesso tocco che chiude il modale l'host blocca ancora.
+      .focusProperties { onEnter = { if (requestedFocusDirection != FocusDirection.Enter && host.blocksPage) cancelFocusChange() } }
+      .onPreviewKeyEvent { event -> event.movesFocus() && host.blockingEntry()?.focusTrap?.takeOver(event, focusManager) == true }
       .focusRequester(keeper.requester)
       .focusGroup()
 }
@@ -1005,10 +1024,7 @@ private fun FluidGlassModalPaneLayer(
   // qui sotto: la chiusura deve poter ridare il fuoco anche se il layer smette di comporsi.
   val inputModes = LocalInputModeManager.current
   val focusManager = LocalFocusManager.current
-  val focus = remember { FluidModalFocusTrap() }
-  // Il pannello trattiene il fuoco solo se è aperto, blocca la pagina ed è quello in cima (un menu o un popover aperto
-  // da lui deve poterlo prendere). Letto al momento, nei gestori del fuoco: non ricompone niente.
-  val trapping: () -> Boolean = { entry.visible && entry.blocksPage && host.topEntry() === entry }
+  val focus = remember(host, entry) { FluidModalFocusTrap(host, entry) }
   LaunchedEffect(entry.visible) {
     if (entry.visible) {
       if (!entry.blocksPage) return@LaunchedEffect
@@ -1020,12 +1036,7 @@ private fun FluidGlassModalPaneLayer(
       // testo prenderebbe il fuoco e aprirebbe la tastiera a schermo.
       if (inputModes.inputMode == InputMode.Keyboard) focus.enterFirst(focusManager)
     } else {
-      val keepers = focus.returnTo
-      focus.returnTo = emptyList()
-      // Alla chiusura, se il fuoco era ancora nel pannello e si usa la tastiera, torna dov'era prima dell'apertura.
-      if (keepers.isNotEmpty() && focus.holds && inputModes.inputMode == InputMode.Keyboard) {
-        keepers.firstOrNull { it.restore() }
-      }
+      focus.giveBack(keyboard = inputModes.inputMode == InputMode.Keyboard)
     }
   }
 
@@ -1068,42 +1079,11 @@ private fun FluidGlassModalPaneLayer(
     null
   }
 
-  val backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-  val focusScope = androidx.compose.runtime.rememberCoroutineScope()
-  // Il pannello in scena è anche un custode: un modale aperto sopra di lui gli ridà il fuoco alla chiusura.
-  DisposableEffect(host, focus) {
-    host.focusKeepers += focus.keeper
-    onDispose { host.focusKeepers -= focus.keeper }
-  }
   Box(
     modifier = Modifier
       .fillMaxSize()
       .semantics { isTraversalGroup = true }
-      // P-74 · Tratteniamo la navigazione da tastiera. Il campo deve poter lasciare il fuoco
-      // (Cerca, Fine) e l'app può chiederlo per un altro campo mentre chiude il pannello.
-      .focusProperties {
-        onExit = {
-          val direction = requestedFocusDirection
-          if (direction != FocusDirection.Exit && direction != FocusDirection.Enter && trapping()) {
-            cancelFocusChange()
-          }
-        }
-      }
-      .onFocusChanged { focus.holds = it.hasFocus }
-      .onPreviewKeyEvent { event ->
-        // Il verso dell'ultimo Tab, per la sentinella d'inizio: Maiusc+Tab dal primo elemento torna sull'ultimo.
-        if (event.type == KeyEventType.KeyDown && event.key == Key.Tab) focus.backwards = event.isShiftPressed
-        false
-      }
-      .onKeyEvent { event ->
-        // Al rilascio, Esc segue gli stessi gestori di Indietro, compresi quelli del contenuto.
-        // Consumiamo entrambi gli eventi per evitare un secondo Indietro sul dispositivo.
-        if (event.key != Key.Escape || !entry.visible || host.topEntry() !== entry) return@onKeyEvent false
-        if (event.type == KeyEventType.KeyUp) backDispatcher?.onBackPressed() ?: entry.onDismissRequest()
-        true
-      }
-      .focusRequester(focus.keeper.requester)
-      .focusGroup(),
+      .then(rememberFluidModalFocusModifier(focus)),
   ) {
     FluidPresentationScrim(
       entry = entry,
@@ -1130,36 +1110,7 @@ private fun FluidGlassModalPaneLayer(
     // An invisible focus target inside the overlay: without one, the first D-pad or keyboard move
     // after opening lands somewhere in the page underneath — the same failure the accessibility
     // rule on [fluidGlassModalObscured] is about.
-    // A11-E27 · Non è un nodo di TalkBack (era un quadratino senza nome dove TalkBack si fermava); il fuoco della tastiera ci
-    // arriva come prima. P-74 · È anche la sentinella d'inizio della trappola: Maiusc+Tab dal primo elemento del contenuto
-    // arriva qui, e il fuoco passa all'ultimo.
-    Box(
-      modifier = Modifier
-        .size(1.dp)
-        .semantics { hideFromAccessibility() }
-        .onFocusChanged { state ->
-          focus.anchorFocused = state.isFocused
-          if (state.isFocused && focus.backwards) focusScope.launch { focus.wrapToLast(focusManager, trapping) }
-        }
-        .focusRequester(focus.anchor)
-        .focusable(),
-    )
-    // P-74 · La sentinella di fine, dopo il contenuto: il Tab dall'ultimo elemento arriva qui, e il fuoco torna al primo.
-    // Si può raggiungere solo mentre il pannello trattiene il fuoco; per TalkBack non c'è.
-    val endSentinel: @Composable () -> Unit = {
-      Box(
-        modifier = Modifier
-          .size(1.dp)
-          .semantics { hideFromAccessibility() }
-          .focusProperties { canFocus = trapping() }
-          .onFocusChanged { state ->
-            focus.endFocused = state.isFocused
-            if (state.isFocused) focusScope.launch { focus.wrapToFirst(focusManager, trapping) }
-          }
-          .focusRequester(focus.end)
-          .focusable(),
-      )
-    }
+    FluidModalFocusStart(focus)
 
     if (fluidModalSlidesUp(entry.presentation)) {
       FluidGlassModalSheet(
@@ -1181,7 +1132,7 @@ private fun FluidGlassModalPaneLayer(
         sheetBackground = entry.sheetBackground,
         page = entry.pageSheet,
       )
-      endSentinel()
+      FluidModalFocusEnd(focus)
       return@Box
     }
 
@@ -1237,7 +1188,7 @@ private fun FluidGlassModalPaneLayer(
     ) {
       lastContent()
     }
-    endSentinel()
+    FluidModalFocusEnd(focus)
   }
 }
 
@@ -1249,7 +1200,7 @@ private fun FluidGlassModalPaneLayer(
  * passa sopra con `moveFocus` (come le trappole del fuoco del web). Le mosse si fanno in una coroutine, dopo il cambio di
  * fuoco che le ha chieste, e ognuna ricontrolla che il fuoco sia ancora lì.
  */
-internal class FluidModalFocusTrap {
+internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, private val entry: FluidGlassModalEntry) {
   val anchor = FocusRequester()
   val end = FocusRequester()
   val keeper = FluidModalFocusKeeper()
@@ -1265,8 +1216,73 @@ internal class FluidModalFocusTrap {
   /** I custodi che avevano il fuoco quando il pannello si è aperto. */
   var returnTo: List<FluidModalFocusKeeper> = emptyList()
 
+  /**
+   * L'ultimo tasto premuto è una freccia: cerca il bersaglio più vicino, e le due sentinelle non sono un posto dove
+   * fermarsi. Senza, dall'ultimo tasto di un avviso «giù» portava il fuoco su un punto invisibile.
+   */
+  var arrows = false
+
+  /** Esc è sceso fin qui senza che il contenuto lo usasse: solo allora il rilascio vale Indietro. */
+  var escapeDown = false
+
+  /**
+   * Il pannello trattiene il fuoco solo se è aperto, blocca la pagina ed è quello in cima (un menu o un popover aperto
+   * da lui deve poterlo prendere). Letto al momento, nei gestori del fuoco: non ricompone niente.
+   */
+  fun trapping(): Boolean = entry.visible && entry.blocksPage && onTop()
+
+  fun onTop(): Boolean = host.topEntry() === entry
+
+  /** Il modale che copre questo pannello, se ce n'è uno. */
+  fun coveredBy(): FluidGlassModalEntry? = host.blockingEntry()?.takeIf { it !== entry && it.openedAt > entry.openedAt }
+
+  /** Il fuoco va all'ancora: nel pannello, senza accendere nessun controllo. */
+  fun rest() {
+    backwards = false
+    arrows = false
+    runCatching { anchor.requestFocus() }
+  }
+
+  /** Un Tab o una freccia premuti sotto questo pannello: il fuoco entra qui, dal capo giusto. Vero se l'ha preso. */
+  fun takeOver(event: KeyEvent, focusManager: FocusManager): Boolean {
+    rest()
+    if (event.key == Key.Tab && event.isShiftPressed) wrapToLast(focusManager) else enterFirst(focusManager)
+    return true
+  }
+
+  fun attach() {
+    entry.focusTrap = this
+    host.focusKeepers += keeper
+  }
+
+  fun detach() {
+    if (entry.focusTrap === this) entry.focusTrap = null
+    host.focusKeepers -= keeper
+  }
+
+  fun answersEscape(): Boolean = entry.visible && onTop()
+
+  fun goBack(dispatcher: androidx.activity.OnBackPressedDispatcher?) {
+    dispatcher?.onBackPressed() ?: entry.onDismissRequest()
+  }
+
+  /**
+   * Alla chiusura, se il fuoco era ancora nel pannello: con la tastiera torna dov'era prima dell'apertura; altrimenti (o se
+   * quel posto non c'è più) va all'ancora del modale rimasto aperto sotto, senza accendere nessun campo. Con un modale
+   * ancora aperto sotto il fuoco torna solo lì, mai nella pagina che quello copre. Senza, non lo prende nessuno.
+   */
+  fun giveBack(keyboard: Boolean) {
+    val keepers = returnTo
+    returnTo = emptyList()
+    if (!holds) return
+    val below = host.blockingEntry()
+    val places = if (below == null) keepers else keepers.filter { it === below.focusTrap?.keeper }
+    if (keyboard && places.any { it.restore() }) return
+    below?.focusTrap?.rest()
+  }
+
   /** Dall'ancora al primo elemento del contenuto; se non ce n'è nessuno, il fuoco resta sull'ancora. */
-  fun enterFirst(focusManager: androidx.compose.ui.focus.FocusManager) {
+  fun enterFirst(focusManager: FocusManager) {
     if (!anchorFocused) return
     backwards = false
     runCatching { focusManager.moveFocus(FocusDirection.Next) }
@@ -1274,15 +1290,16 @@ internal class FluidModalFocusTrap {
   }
 
   /** Il Tab dall'ultimo elemento è arrivato alla sentinella di fine: il fuoco torna al primo. */
-  fun wrapToFirst(focusManager: androidx.compose.ui.focus.FocusManager, trapping: () -> Boolean) {
+  fun wrapToFirst(focusManager: FocusManager) {
     if (!endFocused) return
     if (!trapping()) return
+    arrows = false
     runCatching { anchor.requestFocus() }
     enterFirst(focusManager)
   }
 
   /** Maiusc+Tab dal primo elemento è arrivato all'ancora: il fuoco va all'ultimo (se non ce n'è nessuno, resta qui). */
-  fun wrapToLast(focusManager: androidx.compose.ui.focus.FocusManager, trapping: () -> Boolean) {
+  fun wrapToLast(focusManager: FocusManager) {
     backwards = false
     if (!anchorFocused || !trapping()) return
     runCatching { end.requestFocus() }
@@ -1291,6 +1308,125 @@ internal class FluidModalFocusTrap {
     // Il contenuto non ha niente da prendere il fuoco: torna all'ancora.
     if (endFocused) runCatching { anchor.requestFocus() }
   }
+}
+
+/** Tab e frecce: i tasti che spostano il fuoco. Solo la pressione. */
+private fun KeyEvent.movesFocus(): Boolean = type == KeyEventType.KeyDown &&
+  (key == Key.Tab || key == Key.DirectionUp || key == Key.DirectionDown || key == Key.DirectionLeft || key == Key.DirectionRight)
+
+/**
+ * R39 · P-74 · Il contorno di un pannello dell'host (popover, foglio, pagina intera, avviso) per la tastiera: ne trattiene
+ * Tab e frecce, tiene il fuoco quando il contenuto lo lascia, e porta Esc a Indietro. Lo registra anche come custode: un
+ * modale aperto sopra di lui gli ridà il fuoco alla chiusura.
+ */
+@Composable
+internal fun rememberFluidModalFocusModifier(focus: FluidModalFocusTrap): Modifier {
+  val focusManager = LocalFocusManager.current
+  val dispatcher by rememberUpdatedState(
+    androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher,
+  )
+  DisposableEffect(focus) {
+    focus.attach()
+    onDispose { focus.detach() }
+  }
+  return remember(focus, focusManager) {
+    Modifier
+      .focusProperties {
+        // Sotto un altro modale ci si arriva solo su richiesta dell'app, non col Tab o con le frecce dell'altro.
+        onEnter = { if (requestedFocusDirection != FocusDirection.Enter && focus.coveredBy() != null) cancelFocusChange() }
+        onExit = {
+          if (focus.trapping()) when (requestedFocusDirection) {
+            // L'app chiede il fuoco altrove, di solito mentre chiude il pannello: passa.
+            FocusDirection.Enter -> Unit
+            // Un campo lascia il cursore (Fine, Cerca): lo perde, ma il fuoco resta nel pannello, sull'ancora. Senza, il
+            // Tab dopo ripartirebbe dalla pagina sotto ed Esc non arriverebbe qui.
+            FocusDirection.Exit -> focus.rest()
+            else -> cancelFocusChange()
+          }
+        }
+      }
+      .onFocusChanged { focus.holds = it.hasFocus }
+      .onPreviewKeyEvent { event ->
+        focus.arrows = event.movesFocus() && event.key != Key.Tab
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        // Ogni pressione di Esc comincia da capo: se la usa il contenuto, il suo rilascio non chiude il pannello.
+        if (event.key == Key.Escape) focus.escapeDown = false
+        // Il verso dell'ultimo Tab, per la sentinella d'inizio: Maiusc+Tab dal primo elemento torna sull'ultimo.
+        if (event.key == Key.Tab) focus.backwards = event.isShiftPressed
+        // Un modale aperto col dito può lasciare il cursore qui sotto: Tab e frecce vanno a lui.
+        val above = if (event.movesFocus()) focus.coveredBy()?.focusTrap else null
+        when {
+          above != null -> above.takeOver(event, focusManager)
+          // Dall'ancora (dopo «Fine») indietro non c'è niente: il giro passa subito all'ultimo.
+          focus.backwards && focus.anchorFocused && focus.trapping() -> {
+            focus.wrapToLast(focusManager)
+            true
+          }
+          else -> false
+        }
+      }
+      .onKeyEvent { event ->
+        // Al rilascio, Esc segue gli stessi gestori di Indietro, compresi quelli del contenuto.
+        // Consumiamo entrambi gli eventi per evitare un secondo Indietro sul dispositivo.
+        if (event.key != Key.Escape || !focus.answersEscape()) return@onKeyEvent false
+        if (event.type == KeyEventType.KeyDown) {
+          focus.escapeDown = true
+        } else if (focus.escapeDown) {
+          focus.escapeDown = false
+          focus.goBack(dispatcher)
+        }
+        true
+      }
+      .focusRequester(focus.keeper.requester)
+      .focusGroup()
+  }
+}
+
+/**
+ * Il primo figlio del pannello: l'ancora da 1 dp che prende il fuoco all'apertura.
+ *
+ * A11-E27 · Non è un nodo di TalkBack (era un quadratino senza nome dove TalkBack si fermava); il fuoco della tastiera ci
+ * arriva come prima. P-74 · È anche la sentinella d'inizio della trappola: Maiusc+Tab dal primo elemento del contenuto
+ * arriva qui, e il fuoco passa all'ultimo.
+ */
+@Composable
+internal fun FluidModalFocusStart(focus: FluidModalFocusTrap) {
+  val focusManager = LocalFocusManager.current
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
+  Box(
+    modifier = Modifier
+      .size(1.dp)
+      .semantics { hideFromAccessibility() }
+      .focusProperties { canFocus = !focus.arrows }
+      .onFocusChanged { state ->
+        focus.anchorFocused = state.isFocused
+        if (state.isFocused && focus.backwards) scope.launch { focus.wrapToLast(focusManager) }
+      }
+      .focusRequester(focus.anchor)
+      .focusable(),
+  )
+}
+
+/**
+ * P-74 · L'ultimo figlio del pannello, la sentinella di fine: il Tab dall'ultimo elemento arriva qui, e il fuoco torna al
+ * primo. Si può raggiungere solo mentre il pannello trattiene il fuoco; per TalkBack non c'è.
+ */
+@Composable
+internal fun FluidModalFocusEnd(focus: FluidModalFocusTrap) {
+  val focusManager = LocalFocusManager.current
+  val scope = androidx.compose.runtime.rememberCoroutineScope()
+  Box(
+    modifier = Modifier
+      .size(1.dp)
+      .semantics { hideFromAccessibility() }
+      .focusProperties { canFocus = focus.trapping() && !focus.arrows }
+      .onFocusChanged { state ->
+        focus.endFocused = state.isFocused
+        if (state.isFocused) scope.launch { focus.wrapToFirst(focusManager) }
+      }
+      .focusRequester(focus.end)
+      .focusable(),
+  )
 }
 
 /**

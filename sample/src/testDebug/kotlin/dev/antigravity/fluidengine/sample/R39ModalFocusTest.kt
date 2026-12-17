@@ -13,18 +13,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -34,14 +40,16 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
@@ -56,26 +64,31 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Il fuoco nei modali, con tutte e due le varianti di `fluidGlassModalObscured` sulla pagina sotto. */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
-class R39ModalFocusTest {
+class R39ModalFocusTest(private val descendants: Boolean) {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val open = mutableStateOf(false)
   private val alert = mutableStateOf(false)
+  private val popover = mutableStateOf(false)
   private val page = FocusRequester()
   private var escapePassed = false
+  private var input: InputModeManager? = null
 
   @Before fun start() {
     FluidGlassDiagnostics.resetForTesting()
@@ -83,6 +96,9 @@ class R39ModalFocusTest {
   }
 
   @After fun stop() = FluidGlassDiagnostics.resetForTesting()
+
+  /** La finestra dell'app, che riceve i tasti: col cursore in un campo ce n'è un'altra, la sua maniglia. */
+  private fun window() = compose.onAllNodes(isRoot()).onFirst()
 
   @Composable private fun Stop(name: String, onClick: () -> Unit = {}) {
     BasicText(name, Modifier.testTag(name).size(160.dp, 44.dp).clickable(onClick = onClick))
@@ -95,6 +111,7 @@ class R39ModalFocusTest {
   ) {
     compose.setContent {
       val input = LocalInputModeManager.current
+      SideEffect { this.input = input }
       if (keyboard) SideEffect { input.requestInputMode(InputMode.Keyboard) }
       FluidTheme(settings = remember { EngineSettings() }) {
         val host = rememberFluidGlassModalHostState()
@@ -103,9 +120,9 @@ class R39ModalFocusTest {
             if (it.key == Key.Escape) escapePassed = true
             false
           }) {
-            Column(Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured()) {
+            Column(Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants)) {
               if (keyboard) repeat(12) { Stop("pagina$it") }
-              else BasicTextField("", {}, Modifier.testTag("pagina").size(200.dp, 48.dp).focusRequester(page))
+              else BasicTextField("", {}, Modifier.testTag("pagina").size(200.dp, 48.dp).focusRequester(page), singleLine = true)
             }
             FluidGlassModalPortal(
               visible = open.value, onDismissRequest = { open.value = false },
@@ -113,8 +130,11 @@ class R39ModalFocusTest {
             )
             if (alert.value) FluidAlert(
               onDismissRequest = { alert.value = false }, title = "Eliminare la bozza?",
-              actions = listOf(FluidAlertAction("Annulla", { alert.value = false })),
+              actions = listOf(FluidAlertAction("Annulla", { alert.value = false }), FluidAlertAction("Elimina", { alert.value = false })),
             )
+            FluidGlassModalPortal(visible = popover.value, onDismissRequest = { popover.value = false }, paneTitle = "Allega") {
+              Stop("Foto")
+            }
             FluidGlassModalHost(host, backdrop = null)
           }
         }
@@ -129,7 +149,7 @@ class R39ModalFocusTest {
   private fun clearFocus(presentation: FluidGlassModalPresentation) {
     show(presentation) {
       val manager = LocalFocusManager.current
-      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp))
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
       Stop("Fine") { manager.clearFocus() }
     }
     tap("campo").assertIsFocused()
@@ -149,11 +169,13 @@ class R39ModalFocusTest {
     field.assertIsNotFocused()
   }
 
-  @Test fun rispondiChiudeEPortaIlCursoreNellaPaginaNelloStessoTocco() {
-    show {
-      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp))
+  private fun rispondi(presentation: FluidGlassModalPresentation, clearFirst: Boolean = false) {
+    show(presentation) {
+      val manager = LocalFocusManager.current
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
       Stop("Rispondi") {
         open.value = false
+        if (clearFirst) manager.clearFocus()
         page.requestFocus()
       }
     }
@@ -164,9 +186,175 @@ class R39ModalFocusTest {
     compose.onNodeWithTag("pagina").assertIsFocused()
   }
 
+  @Test fun rispondiDalFoglio() = rispondi(FluidGlassModalPresentation.Sheet)
+  @Test fun rispondiDallaPaginaIntera() = rispondi(FluidGlassModalPresentation.FullScreen)
+  @Test fun rispondiDalPopover() = rispondi(FluidGlassModalPresentation.Popover)
+  @Test fun rispondiDopoAverToltoIlCursore() = rispondi(FluidGlassModalPresentation.Sheet, clearFirst = true)
+
+  /** Il dito e poi la tastiera fisica, come su un tablet. */
+  private fun press(key: Key, shift: Boolean = false) {
+    compose.runOnIdle { input!!.requestInputMode(InputMode.Keyboard) }
+    window().performKeyInput { if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key) }
+    compose.waitForIdle()
+  }
+
+  /** Come si chiama il controllo col fuoco; null per il bersaglio da 1 dp del pannello, o se il fuoco non c'è. */
+  private fun focused(): String? = compose.onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes()
+    .firstNotNullOfOrNull { node ->
+      node.config.getOrNull(SemanticsProperties.TestTag) ?: name(node) ?: "senza nome ${node.boundsInRoot}".takeIf { node.size.width > 2 }
+    }
+
+  private fun name(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+    ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+    ?: node.children.firstNotNullOfOrNull(::name)
+
+  private fun fineColDito(presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Sheet) {
+    clearFocus(presentation)
+    assertEquals("Nessun controllo ha il cursore dopo «Fine»", null, focused())
+  }
+
+  private fun fineETab(presentation: FluidGlassModalPresentation, vararg stops: String) {
+    fineColDito(presentation)
+    val seen = List(6) { press(Key.Tab); focused() }
+    assertEquals("Il Tab resta nel pannello", List(6) { stops[it % stops.size] }, seen)
+  }
+
+  @Test fun dopoFineIlTabRestaNelFoglio() = fineETab(FluidGlassModalPresentation.Sheet, "campo", "Fine")
+  @Test fun dopoFineIlTabRestaNellaPaginaIntera() = fineETab(FluidGlassModalPresentation.FullScreen, "Chiudi", "campo", "Fine")
+  @Test fun dopoFineIlTabRestaNelPopover() = fineETab(FluidGlassModalPresentation.Popover, "campo", "Fine")
+
+  @Test fun dopoFineMaiuscTabVaAllUltimoElementoDelFoglio() {
+    fineColDito()
+    press(Key.Tab, shift = true)
+    assertEquals("Fine", focused())
+  }
+
+  @Test fun dopoFineLeFrecceRestanoNelFoglio() {
+    fineColDito()
+    for (key in listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionUp, Key.DirectionLeft)) {
+      press(key)
+      assertNotEquals("pagina", focused())
+    }
+  }
+
+  @Test fun dopoFineEscChiudeIlFoglio() {
+    fineColDito()
+    press(Key.Escape)
+    assertFalse("Esc deve arrivare al foglio", open.value)
+    assertFalse("Esc non deve passare oltre", escapePassed)
+  }
+
+  @Test fun escUsatoDalCampoNonChiudeAncheIlFoglio() {
+    var text by mutableStateOf("Posta")
+    show {
+      BasicTextField(text, { text = it }, Modifier.testTag("campo").size(200.dp, 48.dp).onKeyEvent {
+        val mine = it.key == Key.Escape && it.type == KeyEventType.KeyDown && text.isNotEmpty()
+        if (mine) text = ""
+        mine
+      })
+    }
+    tap("campo").assertIsFocused()
+    press(Key.Escape)
+    assertEquals("", text)
+    assertTrue("Il primo Esc svuota il campo e basta", open.value)
+    press(Key.Escape)
+    assertFalse("Il secondo chiude il foglio", open.value)
+  }
+
+  /** Il campo usa prima il rilascio e poi la pressione: il foglio non deve unire le due metà di due Esc diversi. */
+  @Test fun dueMetaDiEscDiverseNonChiudonoIlFoglio() {
+    var presses = 0
+    show {
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp).onKeyEvent {
+        if (it.key != Key.Escape) return@onKeyEvent false
+        if (it.type == KeyEventType.KeyDown) presses++
+        if (it.type == KeyEventType.KeyDown) presses == 2 else presses == 1
+      })
+    }
+    tap("campo").assertIsFocused()
+    repeat(2) {
+      press(Key.Escape)
+      assertTrue("Esc ${it + 1} è del campo", open.value)
+    }
+    press(Key.Escape)
+    assertFalse("Il terzo è tutto del foglio", open.value)
+  }
+
+  /** Un avviso sopra il foglio, aperto col dito: il fuoco è ancora nel campo del foglio quando si prende la tastiera. */
+  @Test fun conUnAvvisoSopraIlFoglioIlTabGiraNellAvviso() {
+    show {
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
+      Stop("Apri") { alert.value = true }
+    }
+    tap("campo").assertIsFocused()
+    tap("Apri")
+    compose.waitForIdle()
+    val forward = List(5) { press(Key.Tab); focused() }
+    assertEquals(listOf("Annulla", "Elimina", "Annulla", "Elimina", "Annulla"), forward)
+    val backward = List(3) { press(Key.Tab, shift = true); focused() }
+    assertEquals(listOf("Elimina", "Annulla", "Elimina"), backward)
+    for (key in listOf(Key.DirectionDown, Key.DirectionRight, Key.DirectionUp, Key.DirectionLeft)) repeat(2) {
+      press(key)
+      assertTrue("Le frecce restano nell'avviso · ${focused()}", focused() in listOf("Annulla", "Elimina"))
+    }
+    press(Key.Escape)
+    assertFalse("Esc chiude l'avviso", alert.value)
+    assertTrue("Il foglio resta", open.value)
+    press(Key.Tab)
+    assertTrue("Il Tab è di nuovo nel foglio · ${focused()}", focused() in listOf("campo", "Apri"))
+  }
+
+  @Test fun conUnAvvisoApertoDaTastieraIlFuocoTornaAlTastoDelFoglio() {
+    show(keyboard = true) {
+      Stop("uno")
+      Stop("Apri") { alert.value = true }
+    }
+    press(Key.Tab)
+    assertEquals("Apri", focused())
+    press(Key.Enter)
+    assertTrue(alert.value)
+    assertEquals("Annulla", focused())
+    val seen = List(3) { press(Key.Tab); focused() }
+    assertEquals(listOf("Elimina", "Annulla", "Elimina"), seen)
+    press(Key.Escape)
+    assertFalse(alert.value)
+    assertEquals("Apri", focused())
+  }
+
+  /** Un avviso sopra la pagina, senza foglio: stessa regola. */
+  @Test fun conUnAvvisoSopraLaPaginaIlTabGiraNellAvviso() {
+    show { BasicText("Niente") }
+    compose.runOnIdle { open.value = false }
+    compose.waitForIdle()
+    tap("pagina").assertIsFocused()
+    compose.runOnIdle { alert.value = true }
+    compose.waitForIdle()
+    compose.runOnIdle { input!!.requestInputMode(InputMode.Keyboard) }
+    val seen = List(6) { press(Key.Tab); focused() }
+    // La pagina con la firma di sempre non sa niente del fuoco: il primo Tab può ancora uscire da lei, gli altri no.
+    if (descendants) assertFalse("Il Tab non resta nella pagina · $seen", "pagina" in seen)
+    assertFalse("Il Tab non torna nella pagina · $seen", "pagina" in seen.drop(1))
+    assertTrue("Il Tab arriva all'avviso · $seen", seen.containsAll(listOf("Annulla", "Elimina")))
+  }
+
+  /** Chiuso col dito un popover sopra il foglio, la tastiera riparte dal foglio e non dalla pagina. */
+  @Test fun chiusoColDitoUnPopoverSopraIlFoglioIlTabRestaNelFoglio() {
+    show {
+      Stop("uno")
+      Stop("Allega") { popover.value = true }
+    }
+    tap("Allega")
+    compose.waitForIdle()
+    assertTrue(popover.value)
+    compose.runOnIdle { popover.value = false }
+    compose.waitForIdle()
+    val seen = List(4) { press(Key.Tab); focused() }
+    assertEquals(listOf("uno", "Allega", "uno", "Allega"), seen)
+  }
+
   @Test fun escNonVienePresoDalFoglioSottoUnAvviso() {
     show {
-      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp))
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
       Stop("Elimina") { alert.value = true }
     }
     tap("campo").assertIsFocused()
@@ -189,12 +377,17 @@ class R39ModalFocusTest {
     }
     val seen = mutableSetOf<String>()
     for (key in listOf(Key.DirectionDown, Key.DirectionUp, Key.DirectionLeft, Key.DirectionRight)) repeat(4) {
-      compose.onRoot().performKeyInput { pressKey(key) }
+      window().performKeyInput { pressKey(key) }
       val nodes = compose.onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes()
       assertTrue("Il fuoco è uscito dalla finestra", nodes.isNotEmpty())
       seen += nodes.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
       assertFalse("Le frecce sono arrivate alla pagina sotto · $seen", seen.any { it.startsWith("pagina") })
     }
     assertTrue("Le frecce raggiungono il contenuto · $seen", seen.containsAll(listOf("uno", "due")))
+  }
+
+  companion object {
+    @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
+    fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
   }
 }

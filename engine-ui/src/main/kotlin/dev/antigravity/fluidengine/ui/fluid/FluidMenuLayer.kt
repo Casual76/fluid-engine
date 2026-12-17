@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassFrameMarker
@@ -1514,6 +1516,7 @@ internal fun FluidAlertLayer(
   }
 
   FluidAlertLayerContent(
+    host = host,
     entry = entry,
     spec = shownSpec,
     backdrop = backdrop,
@@ -1542,6 +1545,7 @@ private class FluidAlertPane {
 
 @Composable
 private fun FluidAlertLayerContent(
+  host: FluidGlassModalHostState,
   entry: FluidGlassModalEntry,
   spec: FluidAlertSpec,
   backdrop: GlassBackdropState?,
@@ -1593,10 +1597,17 @@ private fun FluidAlertLayerContent(
   // figlio che lo vuole — il campo di un `FluidPromptAlert` (e con lui la tastiera), un pulsante con
   // la tastiera fisica. Un fotogramma dopo: il contenuto e' composto nell'host, non dal chiamante.
   val focusRequester = remember { FocusRequester() }
+  // R39 · P-74 · La stessa trappola dei fogli: Tab e frecce girano nell'avviso, Esc è Indietro, e alla chiusura il fuoco
+  // torna a chi l'aveva.
+  val inputModes = LocalInputModeManager.current
+  val focus = remember(host, entry) { FluidModalFocusTrap(host, entry) }
   LaunchedEffect(entry.visible) {
     if (entry.visible) {
+      if (entry.blocksPage) focus.returnTo = host.saveFocus(except = focus.keeper)
       withFrameNanos { }
       runCatching { focusRequester.requestFocus() }
+    } else {
+      focus.giveBack(keyboard = inputModes.inputMode == InputMode.Keyboard)
     }
   }
 
@@ -1618,8 +1629,9 @@ private fun FluidAlertLayerContent(
     modifier = Modifier
       .fillMaxSize()
       .semantics { isTraversalGroup = true }
-      .focusGroup(),
+      .then(rememberFluidModalFocusModifier(focus)),
   ) {
+    FluidModalFocusStart(focus)
     if (!inline) {
       FluidPresentationScrim(entry, backdrop, scrimGlass, scrimFade, plain = sourceJourney != null)
     }
@@ -1721,6 +1733,7 @@ private fun FluidAlertLayerContent(
         placeable.place(rect.left.roundToInt(), rect.top.roundToInt())
       }
     }
+    FluidModalFocusEnd(focus)
   }
 }
 

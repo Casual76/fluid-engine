@@ -182,22 +182,29 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   nodi con `HideFromAccessibility` sono uno in più (la pagina **e** l'ancora); per trovare la pagina si cerca il nodo
   nascosto che la contiene (`hidden and hasAnyDescendant(…)`), non «l'unico nodo nascosto».
 - **Il pannello modale come su iOS** (R39, P-74; richiesta di PampAI col menu «+» della barra di scrittura). Un pannello
-  dell'host che blocca la pagina (popover **modale**, foglio, pagina intera) con la tastiera:
+  dell'host che blocca la pagina (popover **modale**, foglio, pagina intera, avviso) con la tastiera:
   - all'apertura il fuoco entra nel contenuto, sul primo elemento (in modalità tocco resta sul bersaglio da 1 dp: un campo
     di testo aprirebbe la tastiera a schermo);
-  - il Tab gira dentro il contenuto e non arriva mai alla pagina sotto (Maiusc+Tab all'indietro); le frecce non escono;
+  - il Tab gira dentro il contenuto e non arriva mai alla pagina sotto (Maiusc+Tab all'indietro); le frecce non escono.
+    Vale anche dopo che un campo ha lasciato il cursore («Fine», «Cerca», `clearFocus()`): il campo lo perde, e il fuoco
+    aspetta sul bersaglio da 1 dp del pannello;
+  - si ferma la navigazione, non l'app: un `requestFocus()` su un campo della pagina passa anche a modale aperto, con
+    tutte e due le firme di `fluidGlassModalObscured`. È il caso di «Rispondi», che chiude il foglio e porta il cursore
+    nella pagina nello stesso tocco;
   - al rilascio **Esc** segue **Indietro**. Il foglio torna indietro di una pagina alla volta e rispetta
-    i gestori interni, per esempio la conferma prima di scartare una bozza.
+    i gestori interni, per esempio la conferma prima di scartare una bozza. Un Esc che il contenuto ha già usato alla
+    pressione (un campo che chiude i suggerimenti) non chiude anche il pannello.
   - alla chiusura il fuoco torna al tasto che ha aperto il modale, **se la pagina porta
     `fluidGlassModalObscured(descendants = true)`** (vedi sotto): è quel contenitore a ricordarlo. Torna al figlio diretto
     del contenitore che aveva il fuoco: se il tasto sta dentro un altro gruppo di fuoco (una lista che scorre), il fuoco
     torna al gruppo, cioè al suo primo elemento, a meno che quel gruppo porti `Modifier.focusRestorer()`. Un pannello
-    aperto sopra un altro ridà il fuoco al pannello sotto.
+    aperto sopra un altro (un avviso sopra un foglio) ridà il fuoco al pannello sotto, mai alla pagina.
   Il popover **parallelo** (quello con la sorgente, di serie) resta com'era: non prende il fuoco e lascia la pagina. Per
   TalkBack il popover modale con la pagina nascosta coi figli è l'unica cosa che si legge, nell'ordine: il primo passo è nel
   contenuto, e il tasto che l'ha aperto (sotto) non si raggiunge finché è aperto. Come funziona: due sentinelle da 1 dp ai
   capi del contenuto (l'ancora prima, una seconda dopo), su cui il fuoco passa con `moveFocus`; solo API pubbliche di
-  Compose. Prove: `R39P74PopoverKeyboardTest`, `R39P74PopoverReturnFocusTest`, `R39P74PopoverTalkBackTest` (`sample`).
+  Compose. Prove: `R39ModalFocusTest`, `R39EscapeBackTest`, `R39P74PopoverKeyboardTest`, `R39P74PopoverReturnFocusTest`
+  (tutte con le due firme di `fluidGlassModalObscured`) e `R39P74PopoverTalkBackTest` (`sample`).
 - **La pagina sotto** va nascosta all'accessibilità con `Modifier.fluidGlassModalObscured()` (da mettere su quello che
   sta sotto l'host): un pop-up traslucido che lascia camminare il fuoco nella pagina è peggio di uno opaco, perché la
   pagina si vede e niente avvisa che non è raggiungibile. La nasconde solo mentre è aperto un compito **modale**, e smette
@@ -207,7 +214,7 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   contenitore (vedi «Cosa vuol dire nascosta»): resta identica, per le app che hanno prove o strumenti che leggono i nodi
   della pagina a modale aperto. `Modifier.fluidGlassModalObscured(descendants = true)` è quella da usare nelle app nuove e
   dove conta TalkBack: a modale aperto la pagina esce dall'albero **coi figli**, come la chrome dell'engine, e torna alla
-  chiusura; in più il contenitore è un gruppo di fuoco in cui il fuoco non entra finché un modale blocca la pagina, e che
+  chiusura; in più il contenitore è un gruppo di fuoco in cui Tab e frecce non entrano finché un modale blocca la pagina, e che
   ridà il fuoco al tasto che ha aperto il modale (P-74, sopra). Con `descendants = false` è la firma di sempre. Un popover
   parallelo non nasconde niente con nessuna delle due. Prova: `R39A11E6ObscuredDescendantsTest` (`sample`); le firme in
   `R39ModalObscuredCompatTest` (`engine-ui`).
@@ -1176,7 +1183,8 @@ if (mostra) {
 - **Sopra la tastiera** (`imePadding`), quindi con un campo nel `content` non gli finisce sotto.
 - **A11y**: i pulsanti sono `clickable(role = Button)` per TalkBack e tastiera (dal dito sceglie la selezione: il pannello consuma il
   down prima, un click solo); il titolo è il `paneTitle`; il fuoco entra nella card e lo prende il primo figlio che lo vuole (il
-  campo di un `FluidPromptAlert`, e con lui la tastiera).
+  campo di un `FluidPromptAlert`, e con lui la tastiera). Tab, frecce, Esc e ritorno del fuoco sono quelli degli altri
+  modali (P-74, § «Il fuoco, il back, la semantica»).
 - **Senza host, o `inHost = false`**: il `Dialog` di piattaforma — vetro dipinto, arriva da 1,12 (scende a 1), card ≤ 280 dp.
 
 **Trappole.** Una `FluidAlert` con zero azioni ha come unica uscita lo scrim e il back. Con una azione sola sta in pila,
@@ -1614,6 +1622,10 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   e Maiusc+Tab girano dentro le righe senza toccare la pagina, Esc e Indietro chiudono e, con
   `fluidGlassModalObscured(descendants = true)`, il fuoco torna al tasto «Aggiungi» (anche a chiusura chiesta dall'app);
   il popover parallelo resta com'era; per TalkBack, a popover aperto, solo le righe, nell'ordine, e nessun nodo da 1 dp.
+- `R39ModalFocusTest` (`sample`, R39 · P-74), con le due firme di `fluidGlassModalObscured`: «Rispondi» porta il cursore nel
+  campo della pagina da foglio, pagina intera e popover; dopo «Fine» Tab, frecce ed Esc restano del pannello; un Esc usato
+  dal campo non chiude anche il foglio; con un avviso sopra un foglio o sopra la pagina il Tab gira nell'avviso, e alla
+  chiusura il fuoco torna al tasto del foglio.
 - `R39A11E6ObscuredDescendantsTest` (`sample`) e `R39ModalObscuredCompatTest` (`engine-ui`), R39 · A11-E6: la variante coi
   discendenti toglie a TalkBack i tasti della pagina sotto un modale e li ridà alla chiusura; la firma di sempre (e
   `descendants = false`) nasconde solo il contenitore; un popover parallelo non nasconde niente; le due firme JVM ci sono.

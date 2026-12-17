@@ -34,21 +34,22 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSheetPages
 import dev.antigravity.fluidengine.ui.fluid.FluidWelcomePage
 import dev.antigravity.fluidengine.ui.fluid.FluidWelcomeSheet
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassModalObscured
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
-class R39EscapeBackTest {
+class R39EscapeBackTest(private val descendants: Boolean) {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private var closed = 0
 
@@ -60,6 +61,7 @@ class R39EscapeBackTest {
         val host = rememberFluidGlassModalHostState()
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().fluidGlassModalObscured(descendants)) { BasicText("Pagina", Modifier.clickable {}) }
             content()
             FluidGlassModalHost(host, backdrop = null)
           }
@@ -122,5 +124,10 @@ class R39EscapeBackTest {
       assertEquals(0, closed)
       compose.onNodeWithText("Avanti").assertIsDisplayed()
     }
+  }
+
+  companion object {
+    @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
+    fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
   }
 }

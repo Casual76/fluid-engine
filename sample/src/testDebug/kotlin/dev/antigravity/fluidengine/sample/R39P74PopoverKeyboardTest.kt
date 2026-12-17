@@ -54,7 +54,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -71,14 +71,16 @@ import org.robolectric.annotation.GraphicsMode
  * - Maiusc+Tab gira all'indietro dentro le righe;
  * - Esc chiude il popover (in Robolectric Esc non ricade su Indietro: lo deve gestire l'host), e così Indietro.
  *
+ * Ogni prova gira con le due varianti di `fluidGlassModalObscured`.
+ *
  * Il popover parallelo (il portale con sorgente, senza `mode`) resta com'era: non prende il fuoco e lascia la pagina.
  * Il ritorno del fuoco al tasto è in [R39P74PopoverReturnFocusTest]; l'albero di TalkBack in [R39P74PopoverTalkBackTest].
  */
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
-class R39P74PopoverKeyboardTest {
+class R39P74PopoverKeyboardTest(private val descendants: Boolean) {
 
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -108,7 +110,7 @@ class R39P74PopoverKeyboardTest {
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
             Column(
-              Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(),
+              Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants),
               verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
               Stop(First)
@@ -195,10 +197,13 @@ class R39P74PopoverKeyboardTest {
     assertTrue("dal tasto il Tab va avanti (pagina o popover): $next", next != null && next != Opener)
   }
 
-  private companion object {
-    const val First = "Prima"
-    const val Opener = "Aggiungi"
-    const val Last = "Dopo"
-    val Rows = listOf("Foto", "File", "Posizione")
+  companion object {
+    @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
+    fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
+
+    private const val First = "Prima"
+    private const val Opener = "Aggiungi"
+    private const val Last = "Dopo"
+    private val Rows = listOf("Foto", "File", "Posizione")
   }
 }

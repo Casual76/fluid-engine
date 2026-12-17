@@ -78,11 +78,13 @@ import dev.antigravity.fluidengine.ui.fluid.FluidOutsideTapCatcher
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassAppearance
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMenuFilm
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSurfaceSide
 import dev.antigravity.fluidengine.ui.fluid.fluidContrastRatio
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.GlassTint
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassInk
 import dev.antigravity.fluidengine.ui.fluid.GlassInkContent
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
@@ -566,9 +568,12 @@ internal fun SizedMorphMenuButton(
  *
  * @param legibilityVeil (R39 · MG-24) il **velo di leggibilità**, per un menu che sta sopra foto e video (il visore di
  *   una galleria): il pannello prende la pellicola fitta per le foto ([GlassDefaults.paneTintOnPhoto]) invece di quella
- *   dei pannelli. La pellicola copre tutta l'area, anche col menu a cavallo fra nero e foto chiara (E-175).
- *   Testo e icone delle voci attive usano il colore del tema locale del visore, con contrasto di almeno 4,5:1
- *   nei temi chiaro e scuro dell'engine. La sfocatura e la lente restano quelle di sempre. Di serie è spento.
+ *   dei pannelli, un po' più piena. La pellicola copre tutta l'area, anche col menu a cavallo fra nero e foto
+ *   chiara (E-175). Ogni voce attiva sta ad almeno 4,5:1 qualunque foto ci sia sotto: etichetta, sottotitolo, icone,
+ *   spunta, gallone e «Elimina» (AA-2). Il colore è quello del tema locale del visore; se non basta si scurisce o si
+ *   schiarisce del minimo che serve. Vale anche per il `tint` di un'icona a inizio riga, non per un pallino o un avatar, che
+ *   sono un dato dell'app. Una voce spenta ha il 38% di quel colore, come ogni comando spento. La sfocatura e la lente
+ *   restano quelle di sempre. Di serie è spento.
  */
 @Composable
 fun FluidMorphMenuHost(
@@ -700,6 +705,8 @@ fun FluidMorphMenuHost(
     LocalFluidSurfaceSide provides dark,
     LocalFluidGlassAppearance provides if (legibilityVeil) null else LocalFluidGlassAppearance.current,
   ) {
+    // MG-24: col velo, la pellicola fitta per le foto (fissa: le voci tengono l'inchiostro del tema).
+    val menuTint = if (legibilityVeil) morphMenuVeilTint(dark == true) else GlassDefaults.panelTint()
     Box(
       modifier = modifier
         .fillMaxSize()
@@ -738,8 +745,7 @@ fun FluidMorphMenuHost(
               ink = menuInk,
               state = state.physics,
               backdrop = backdrop,
-              // MG-24: col velo, la pellicola fitta per le foto (fissa: le voci tengono l'inchiostro del tema).
-              tint = if (legibilityVeil) GlassDefaults.paneTintOnPhoto() else GlassDefaults.panelTint(),
+              tint = menuTint,
               role = GlassRole.Modal,
               // Il pannello flottante, compatto: un menu di poche righe.
               optics = GlassDefaults.panelOptics(compact = true),
@@ -824,7 +830,8 @@ fun FluidMorphMenuHost(
               blurDp = { fluidMenuLevelExitBlur(levels.swap.value) * FluidMenuLevelPeakBlurDp },
             )
           }
-          FluidGlassMenuPanel(
+          CompositionLocalProvider(LocalFluidMenuFilm provides if (legibilityVeil) menuTint.overlay else null) {
+           FluidGlassMenuPanel(
             actions = cells.entries.map { it.action },
             selection = state.selection,
             layout = null,
@@ -855,7 +862,8 @@ fun FluidMorphMenuHost(
             levelBlurDp = { if (levels.swapping) fluidMenuLevelEnterBlur(levels.swap.value) * FluidMenuLevelPeakBlurDp else 0f },
             outgoing = outgoing,
             scrollFromEnd = placed.reversed,
-          )
+           )
+          }
         }
       }
     }
@@ -869,6 +877,17 @@ fun FluidMorphMenuHost(
   backdrop: GlassBackdropState,
   modifier: Modifier = Modifier,
 ) = FluidMorphMenuHost(state = state, backdrop = backdrop, modifier = modifier, legibilityVeil = false)
+
+/**
+ * AA-2 · La pellicola del velo, un po' più piena di quella delle foto. Con quella (nero al 62%, bianco al 72%) solo un testo
+ * quasi bianco o quasi nero arriva a 4,5:1 sulla foto peggiore, e «Elimina» non sarebbe più rossa. Col 76% e l'80% al rosso e
+ * ai sottotitoli basta un piccolo ritocco ([LocalFluidMenuFilm]), e il vetro lascia ancora vedere la foto.
+ */
+@Composable
+private fun morphMenuVeilTint(dark: Boolean): GlassTint {
+  val photo = GlassDefaults.paneTintOnPhoto()
+  return photo.copy(overlay = photo.overlay.copy(alpha = maxOf(photo.overlay.alpha, if (dark) 0.76f else 0.80f)))
+}
 
 @Composable
 private fun MorphMenuAnchorLabel(text: String?, icon: ImageVector?, color: Color) {

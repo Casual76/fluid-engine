@@ -486,14 +486,19 @@ class FluidMorphMenuState {
 
 **Il velo di leggibilità (R39 · MG-24 ed E-175).** Nel visore di foto o video usa
 `FluidMorphMenuHost(state, backdrop, legibilityVeil = true)`. La pellicola di
-[`GlassDefaults.paneTintOnPhoto()`](vetro.md) copre tutto il pannello. Il menu la sceglie in base al colore delle
-voci nel tema locale, anche se il visore è scuro dentro un'app chiara. Testo e icone a destra mantengono lo stesso
-colore quando il video cambia o il menu attraversa il confine fra nero e foto chiara. La lente e la sfocatura restano
+[`GlassDefaults.paneTintOnPhoto()`](vetro.md), un po' più piena (nero al 76%, bianco all'80%), copre tutto il
+pannello. Il menu la sceglie in base al colore delle voci nel tema locale, anche se il visore è scuro dentro un'app
+chiara. Testo e icone a destra mantengono lo stesso colore quando il video cambia o il menu attraversa il confine fra
+nero e foto chiara. Etichetta, sottotitolo, icone, spunta, gallone e «Elimina» stanno ad almeno 4,5:1 anche sotto il
+dito: se il colore del tema non basta, il menu lo scurisce o lo schiarisce del minimo che serve, e il rosso resta rosso.
+Lo stesso vale per il `tint` di `FluidContextLeading.Icon`. `Dot` e `Avatar` restano col colore dell'app, e una voce
+spenta è al 38% come ogni comando spento. La lente e la sfocatura restano
 quelle del menu. Il tasto da cui parte conserva la propria tinta.
 
 Di serie il velo è spento. La tinta adattiva delle pagine può scendere sotto 4,5:1 su una foto. Con il velo le prove
 `R39MG24MorphMenuVeilTest` e `R39E175MorphMenuGlassTest` controllano almeno 4,5:1 sulle voci attive, anche con sei e sette
-righe sullo stesso fotogramma, nei due temi.
+righe sullo stesso fotogramma, nei due temi; `R39AA2MenuVeilRolesTest` misura ogni ruolo e la voce premuta, anche in
+AMOLED, su foto nera, bianca, grigia, a metà e su un video.
 
 **Il pannello al pixel del vetro (R39 · MG-24).** Fino alla R38 il pannello delle voci e la faccia del tasto si
 posavano troncando la posizione (`toInt()`), mentre il vetro si disegna sul rettangolo coi decimali: il nodo stava

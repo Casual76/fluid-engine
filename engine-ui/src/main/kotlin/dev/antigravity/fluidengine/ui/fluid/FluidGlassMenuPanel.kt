@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1000,10 +1003,20 @@ private fun FluidGlassMenuRow(
   labelLines: Int = 1,
   subtitleLines: Int = 1,
 ) {
-  val base = if (action.destructive && !header) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+  val film = LocalFluidMenuFilm.current
+  val base = fluidMenuInkOn(
+    if (action.destructive && !header) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, film,
+  )
   // F7.30: parcheggiato, il testo resta misurato ma senza semantica (vedi `FluidMenuCells`).
   val mute = if (hidden) Modifier.clearAndSetSemantics { } else Modifier
   val tone = if (action.enabled || header) base else base.copy(alpha = base.alpha * 0.38f)
+  // Il sottotitolo e il gallone, più tenui. Col velo si fermano dove si leggono ancora, e da spenti si attenuano come la voce.
+  val faint = if (film == null) {
+    tone.copy(alpha = tone.alpha * FluidMenuSubtitleAlpha)
+  } else {
+    val legible = fluidMenuInkOn(base.copy(alpha = base.alpha * FluidMenuSubtitleAlpha), film)
+    if (action.enabled || header) legible else legible.copy(alpha = legible.alpha * 0.38f)
+  }
   Row(
     modifier = modifier
       // Nel pannello che scorre gestisce anche il tap. Quando il pannello sta tutto a schermo,
@@ -1051,7 +1064,11 @@ private fun FluidGlassMenuRow(
           is FluidContextLeading.Icon -> FluidIcon(
             imageVector = lead.icon,
             contentDescription = null,
-            tint = if (lead.tint.isSpecified) lead.tint.copy(alpha = lead.tint.alpha * dim) else tone,
+            tint = if (lead.tint.isSpecified) {
+              fluidMenuInkOn(lead.tint, film).let { it.copy(alpha = it.alpha * dim) }
+            } else {
+              tone
+            },
             size = FluidMenuRowGlyph,
           )
           is FluidContextLeading.Dot -> Box(
@@ -1094,7 +1111,7 @@ private fun FluidGlassMenuRow(
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodyMedium,
-          color = tone.copy(alpha = tone.alpha * FluidMenuSubtitleAlpha),
+          color = faint,
           maxLines = subtitleLines.coerceAtLeast(1),
           overflow = TextOverflow.Ellipsis,
           modifier = mute,
@@ -1117,7 +1134,7 @@ private fun FluidGlassMenuRow(
       FluidIcon(
         imageVector = FluidIcons.ChevronRight,
         contentDescription = null,
-        tint = tone.copy(alpha = tone.alpha * FluidMenuSubtitleAlpha),
+        tint = faint,
         size = FluidMenuRowGlyph,
         modifier = if (header) Modifier.rotate(90f) else Modifier,
       )
@@ -1142,7 +1159,10 @@ private fun FluidGlassMenuTile(
   explains: Boolean = false,
 ) {
   val action = entry.action
-  val base = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+  val base = fluidMenuInkOn(
+    if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+    LocalFluidMenuFilm.current,
+  )
   val tone = if (action.enabled) base else base.copy(alpha = base.alpha * 0.38f)
   Column(
     modifier = modifier
@@ -1318,6 +1338,36 @@ internal val FluidMenuTileGap = 4.dp
 
 /** Quanto e' tenue il sottotitolo (e il gallone) rispetto all'inchiostro della voce. */
 private const val FluidMenuSubtitleAlpha = 0.6f
+
+/**
+ * AA-2 · La pellicola fissa del pannello quando sta sopra foto e video (il velo di `FluidMorphMenuHost`), o null: il vetro
+ * di sempre, e le voci coi loro colori al pixel. Con la pellicola ogni inchiostro delle voci passa da [fluidMenuInkOn].
+ */
+internal val LocalFluidMenuFilm = compositionLocalOf<Color?> { null }
+
+/**
+ * [ink] leggibile su [film] **qualunque cosa ci sia sotto**: i due fondi peggiori sono la pellicola sul nero e sul bianco, e
+ * ogni foto sta in mezzo. Se [ink] fa già il contrasto su tutti e due resta com'è; se no va verso il nero (pellicola chiara) o
+ * verso il bianco (scura) del minimo che serve, e se è trasparente diventa più pieno. Il rosso di «Elimina» resta rosso.
+ */
+@Composable
+private fun fluidMenuInkOn(ink: Color, film: Color?): Color =
+  if (film == null) ink else remember(ink, film) { fluidInkOnFilm(ink, film) }
+
+internal fun fluidInkOnFilm(ink: Color, film: Color): Color {
+  val grounds = arrayOf(film.compositeOver(Color.Black), film.compositeOver(Color.White))
+  fun worst(candidate: Color) = grounds.minOf { fluidContrastRatio(candidate.compositeOver(it), it) }
+  if (worst(ink) >= FluidMenuFilmContrast) return ink
+  val toward = if (worst(Color.Black) >= worst(Color.White)) Color.Black else Color.White
+  for (step in 1..50) {
+    val candidate = lerp(ink, toward, step / 50f)
+    if (worst(candidate) >= FluidMenuFilmContrast) return candidate
+  }
+  return toward
+}
+
+/** 4,5:1 (WCAG 1.4.3) anche sotto il dito: la goccia scurisce la pellicola chiara e si prende fino al 12% del contrasto. */
+private const val FluidMenuFilmContrast = 5.2f
 
 /** Il pallino di colore a inizio riga ([FluidContextLeading.Dot], F8.40): 12 dp al centro della colonna da 22. */
 internal val FluidMenuLeadingDot = 12.dp

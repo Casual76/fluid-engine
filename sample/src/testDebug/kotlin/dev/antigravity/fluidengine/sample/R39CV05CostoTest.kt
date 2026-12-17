@@ -319,6 +319,26 @@ class R39CV05CostoTest {
     }
   }
 
+  private fun nodes() = ReflectionHelpers.getStaticField<Set<GlassStateDump.Probe>>(GlassStateDump::class.java, "probes")
+    .filterIsInstance<GlassStateDump.Actionable>()
+
+  /**
+   * Le lastre leggere ferme si catturano a un quarto per lato. A metà il lavoro resterebbe sotto il tetto di [measure],
+   * quindi la scala va guardata da sola. Fuori le superfici con una trasformazione propria, che restano a densità nativa.
+   */
+  private fun checkStillPanes(name: String) {
+    val panes = nodes().filter {
+      it.field<Boolean>("simple") && it.field<Boolean>("sampled") && it.field<Any?>("layerBlock") == null &&
+        it.field<Any?>("onDrawLight") !== NativeGlassFinish && it.field<Any?>("onDrawBackdrop") !is GlassTravelCapture
+    }
+    assertTrue("$name: mancano le lastre ferme, ${panes.size}", panes.size >= 2)
+    for (pane in panes) {
+      val packed = pane.field<Long>("placedLayerSize")
+      val placed = IntSize((packed shr 32).toInt(), packed.toInt())
+      assertEquals("$name, lastra di $placed", IntSize(placed.width / 4, placed.height / 4), pane.field<GraphicsLayer>("graphicsLayer").size)
+    }
+  }
+
   private fun count(name: String, from: Int, changes: Long, idle: Boolean): Cost {
     val cost = Cost()
     val events = logs().drop(from).map { it.msg }
@@ -330,8 +350,7 @@ class R39CV05CostoTest {
       cost.captured += ceil(width.toFloat() * scale).toLong() * ceil(height.toFloat() * scale).toLong()
     }
     val changed = events.filter { m -> listOf(" kind=draw ", " kind=installed ", " kind=capture ").any { it in m } }.joinToString("\n")
-    val nodes = ReflectionHelpers.getStaticField<Set<GlassStateDump.Probe>>(GlassStateDump::class.java, "probes")
-      .filterIsInstance<GlassStateDump.Actionable>()
+    val nodes = nodes()
     val allLayers = layers.live.toMutableSet()
     for (node in nodes) {
       if (!node.field<Boolean>("sampled") || !node.field<Boolean>("replay") || node.field<Boolean>("readsSuspended")) continue
@@ -513,6 +532,7 @@ class R39CV05CostoTest {
       println("CV05 $name $optics ${diag.liveSurfaces} ${diag.liveLayers}")
       if (profile == "a52") assertEquals(ResourceOptics.Protected, optics)
       assertTrue(diag.totalCaptures > 0)
+      if (profile == "a52") checkStillPanes("$name ferma")
       val quiet = logs().size
       val before = changes()
       repeat(12) { frame(false) }
@@ -541,6 +561,7 @@ class R39CV05CostoTest {
       repeat(12) { frame(false) }
       assertEquals(posed, changes())
       assertFalse("alla posa", logs().drop(settled).any { " kind=draw " in it.msg || " kind=capture " in it.msg })
+      if (profile == "a52") checkStillPanes("$name alla posa")
       open = true
       repeat(18) { index ->
         val start = logs().size

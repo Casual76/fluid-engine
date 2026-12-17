@@ -2109,8 +2109,29 @@ non c'entrano.
 - Dopo quattro minuti retti la discesa non conta, e i conti ripartono.
 
 Se cede Pieno si resta a Ridotto; se cede Ridotto si resta col vetro leggero. Il ricordo vale per tutte le finestre,
-anche quelle aperte dopo, fino alla fine del processo. Non si scrive sul dispositivo. Una discesa per calore, memoria o
-risparmio energetico e il successivo recupero non contano come risposta del telefono. Spegnere `SimpleGlassOnLowGpu` ripristina anche la regola precedente della risalita.
+anche quelle aperte dopo, fino alla fine del processo. Non si scrive sul dispositivo. Una discesa decisa da calore,
+memoria o risparmio energetico e il successivo recupero non contano come risposta del telefono. I ritardi contano
+sempre, anche a telefono caldo: un caldo moderato che rallenta la GPU può chiudere un livello che a freddo reggerebbe.
+
+**Quanto è severa.** Un telefono debole che ha più di un inciampo ogni quattro–sei minuti di movimento resta sul vetro
+leggero finché il processo dell'app non riparte. Lo stesso vale per i ritardi sparsi: con l'1,5% di fotogrammi in
+ritardo, che per una singola finestra è ancora «buono» (2 su 120), la salita si chiude in pochi minuti di movimento. Sono
+conti del simulatore su due ore di moto, dodici prove per riga, non misure su un A52:
+
+| Disturbo | Telefoni che restano sul vetro leggero | Dopo quanto movimento (mediana) |
+|---|---|---|
+| Un inciampo ogni 2 minuti | 12 su 12 | 20 minuti |
+| ogni 4 minuti | 9 su 12 | 52 minuti |
+| ogni 6 minuti | 6 su 12 | 80 minuti |
+| ogni 10 minuti o più di rado | 0 su 12 | – |
+| Ritardi sparsi, 0,5% | 0 su 12 | – |
+| Ritardi sparsi, 1% | 4 su 12 | – |
+| Ritardi sparsi, 1,5% | 12 su 12 | 8 minuti |
+
+Gli intervalli sono medie: gli inciampi cadono a caso. Si perde solo la lente, il vetro leggero resta. Prima di cambiare
+la soglia va misurato un A52 vero.
+
+Spegnere `SimpleGlassOnLowGpu` ripristina anche la regola precedente della risalita.
 
 La lente torna con la rampa della posa se i fotogrammi autorizzano la salita a Ridotto. Una discesa in mezzo al gesto
 attende la posa per cambiare il materiale già in vista. Con «Riduci animazioni» il cambio alla posa è immediato.

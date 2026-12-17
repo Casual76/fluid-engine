@@ -404,7 +404,8 @@ internal class GlassQualityPolicy(
     if (!observeClock(nowNs)) return null
     // F7.26h2 (review R4, Muse, P1): un altro display o la finestra che torna visibile aprono un'epoca nuova; un cambio di
     // sola frequenza no (GlassFrameHistory.refreshChanged): i trenta secondi e le finestre buone restano.
-    val epochChanged = visible != isVisible || display != displayId
+    val sameDisplay = display == displayId
+    val epochChanged = visible != isVisible || !sameDisplay
     val refreshChanged = period != periodNs
     val changed = epochChanged || refreshChanged
     val wasMoving = moving
@@ -412,7 +413,11 @@ internal class GlassQualityPolicy(
     display = displayId
     period = periodNs
     moving = visible && inMotion && display >= 0 && period in 1..1_000_000_000L
-    if (epochChanged) frames.newEpoch() else if (refreshChanged) frames.refreshChanged()
+    when {
+      epochChanged && lowGpuProfile && sameDisplay -> frames.newEpochKeepingMotion()
+      epochChanged -> frames.newEpoch()
+      refreshChanged -> frames.refreshChanged()
+    }
     if (changed || moving != wasMoving) {
       frames.breakSequence()
       motionStart = nowNs

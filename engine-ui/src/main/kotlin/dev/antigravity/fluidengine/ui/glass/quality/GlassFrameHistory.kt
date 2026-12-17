@@ -78,6 +78,17 @@ internal class GlassFrameHistory {
   }
 
   /**
+   * CV-05 · La finestra che torna sullo stesso schermo apre un'epoca ma conserva il tempo di moto già retto. Con trenta
+   * secondi ricominciare costava poco; coi quattro minuti di una GPU bassa, chi guarda un messaggio e torna non saliva
+   * mai. Le finestre buone ripartono comunque da zero.
+   */
+  fun newEpochKeepingMotion() {
+    val kept = activeNs
+    newEpoch()
+    activeNs = kept
+  }
+
+  /**
    * F7.26h2 (review R4, Muse, P1) · **Un cambio di frequenza non è un'epoca nuova.** Un pannello adattivo (60/90/120 Hz) o
    * il Tab S9, che da fermo scende a 30 Hz, cambia frequenza fra un gesto e l'altro: fino a F7.26h ogni cambio azzerava
    * le finestre buone e i trenta secondi, e con gesti brevi il vetro sceso non risaliva più. Ogni fotogramma si misura già

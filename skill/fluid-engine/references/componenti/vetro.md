@@ -2069,7 +2069,8 @@ fotogrammi entro un minuto, la risalita dopo vuole il doppio del tempo di moto (
 otto volte, quattro minuti); una risalita che regge più di un minuto lo toglie. Così un telefono fra il 2 e il 3 % di
 scatti non sale e scende ogni mezzo minuto (`GlassRecoveryBrakeTest`). **Un cambio di frequenza** (un pannello adattivo
 60/90/120 Hz, il Tab S9 che da fermo scende a 30 Hz) rompe la serie dei ritardi ma non azzera i trenta secondi e le
-finestre buone (F7.26h2, review R4): si riparte da capo solo con un altro display o con la finestra che torna visibile. E
+finestre buone (F7.26h2, review R4): si riparte da capo solo con un altro display o con la finestra che torna visibile
+(sulle GPU basse, con CV-05, il tempo di moto resta). E
 non è una posa (R5): se arriva a fine moto, prima della posa, il moto passa all'ascolto nuovo dei fotogrammi e la posa
 arriva da lui (prima l'ascolto nuovo partiva fermo, e col credito pronto il vetro restava giù fino al gesto dopo;
 `R5RefreshBeforePoseTest`, nei tre ordini). **Uno sfondo vivo da solo non è moto** (C8b): i fotogrammi che chiede
@@ -2084,20 +2085,32 @@ build di prova la riga dei voti conta le epoche e i cambi di frequenza (`epoche=
 **Vetro semplice a Protetto sulle GPU di fascia bassa** (R39, CV-05). La scelta è automatica. Sul Galaxy A52
 (SM7125, scheda `atoll`), sull'A52s e sulle altre GPU `Low`, il livello Protetto usa la sfocatura, la tinta e il filo
 del vetro semplice. Si spengono lente, cupola, dispersione e riflesso vivo. La cattura lavora al massimo a un quarto
-per lato, con il raggio riportato alla scala del campione. Il ritaglio del pannello e il filo restano alla risoluzione
-dello schermo. Nel viaggio di Fluid-physics il campione è già dimezzato, quindi basta dimezzare l'uscita. Restano
-alla loro scala le trasformazioni da invertire a densità nativa e il bordo dello scorrimento, con le sue due passate
+per lato, con il raggio riportato alla scala del campione. Su una lastra ferma il ritaglio e il filo restano alla
+risoluzione dello schermo. Le sagome che cambiano forma (Fluid-physics: menu, barra di contesto, pagina che si apre)
+hanno bordo e filo dentro lo shader, come sempre: lì non si aggiunge né un ritaglio né un filo a `Path`, e l'uscita
+resta a metà lato in viaggio e alla posa. Restano alla loro scala le trasformazioni da invertire a densità nativa e il bordo dello scorrimento, con le sue due passate
 sul testo. Menu e fogli conservano la smerigliatura di FY-82. Le catture restano nel normale bilancio della memoria.
 
 Su un tasto o gruppo premuto il corpo segue la deformazione senza il margine riservato al ritaglio. Solo durante la
 pressione e il ritorno il vetro semplice disegna il filo sulla forma flessa, senza riaccendere i riflessi.
 
-**Prima salita e ricaduta** (CV-05). La prima uscita da Protetto sulle GPU Low chiede subito il freno massimo,
-quattro minuti di moto e tre finestre buone. Se i fotogrammi in ritardo lo fanno ricadere a Protetto entro un minuto
-da quella salita, il registro tiene il vetro leggero per il resto del processo. Il ricordo vale anche per le altre
-finestre e per quelle aperte dopo. Non si scrive sul dispositivo. Se Ridotto regge, la salita successiva a Pieno
-segue i tempi ordinari. Una discesa per calore, memoria o risparmio energetico e il successivo recupero non contano
-come risposta del telefono. Spegnere `SimpleGlassOnLowGpu` ripristina anche la regola precedente della risalita.
+**Dove si sente.** Dove il vetro copre molta superficie: le liste con le righe di vetro, i fogli, i pannelli. In una
+pagina di testo, con il vetro solo nella barra e nella tab bar, la spesa è quasi tutta nel bordo dello scorrimento, che
+non cambia: lì non ci si deve aspettare una differenza.
+
+**Salite e ricadute** (CV-05). Ogni uscita da Protetto sulle GPU Low chiede quattro minuti di movimento e tre finestre
+buone; da Ridotto a Pieno restano i trenta secondi. Uscire un momento dall'app non riporta il conto a zero (le tre
+finestre buone sì). Ogni salita è una prova del livello raggiunto, e conta solo il **movimento** passato lassù: le pause
+non c'entrano.
+
+- Due finestre cattive di fila prima di quattro minuti: quel livello non regge, e non ci si riprova.
+- Tre ritardi di fila prima di quattro minuti: può essere un inciampo, per esempio una pagina pesante che si apre. Il
+  primo si perdona, il secondo chiude il livello.
+- Dopo quattro minuti retti la discesa non conta, e i conti ripartono.
+
+Se cede Pieno si resta a Ridotto; se cede Ridotto si resta col vetro leggero. Il ricordo vale per tutte le finestre,
+anche quelle aperte dopo, fino alla fine del processo. Non si scrive sul dispositivo. Una discesa per calore, memoria o
+risparmio energetico e il successivo recupero non contano come risposta del telefono. Spegnere `SimpleGlassOnLowGpu` ripristina anche la regola precedente della risalita.
 
 La lente torna con la rampa della posa se i fotogrammi autorizzano la salita a Ridotto. Una discesa in mezzo al gesto
 attende la posa per cambiare il materiale già in vista. Con «Riduci animazioni» il cambio alla posa è immediato.

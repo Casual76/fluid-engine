@@ -230,6 +230,95 @@ class R39CV05RisalitaTest {
     assertTrue(trial.refused)
   }
 
+  /** La finestra sparisce e torna sullo stesso schermo: un messaggio, la Home, un'altra app. */
+  private fun Run.leave(seconds: Int = 5, display: Int = 0) {
+    policy.onWindow(now, false, false, 0, period)
+    now += seconds * 1_000_000_000L
+    policy.onWindow(now, true, false, display, period)
+  }
+
+  @Test fun uscireUnAttimoNonRiportaIQuattroMinutiAZero() {
+    val r = Run()
+    // Cinquanta secondi di movimento per volta, poi via dall'app: prima non saliva mai.
+    repeat(4) { r.gesture(50); r.leave() }
+    assertEquals(Protected, r.level)
+    r.gesture(38)
+    assertEquals(Protected, r.level)
+    r.gesture(6)
+    assertEquals(Reduced, r.level)
+  }
+
+  @Test fun alRitornoServonoAncoraTreFinestreBuone() {
+    val r = Run()
+    r.gesture(239)
+    r.leave()
+    // Il tempo c'è, ma del vetro appena tornato si è visto troppo poco.
+    r.gesture(3)
+    assertEquals(Protected, r.level)
+    r.gesture(5)
+    assertEquals(Reduced, r.level)
+  }
+
+  @Test fun uscireNonAzzeraNemmenoLaTenuta() {
+    val trial = GlassLowGpuTrial()
+    val r = Run(GlassQualityPolicy(phone, cool, Full, Reduced, trial))
+    r.gesture(241)
+    repeat(5) { r.gesture(50); r.leave() }
+    r.gesture(8, slow = true)
+    // Quattro minuti retti sopra Protetto, anche se a pezzi: la discesa non chiude la prova.
+    assertEquals(Protected, r.level)
+    assertFalse(trial.refused)
+  }
+
+  @Test fun unAltroSchermoRicominciaDaCapo() {
+    val r = Run()
+    r.gesture(239)
+    r.policy.onWindow(r.now, false, false, 0, period)
+    r.policy.onWindow(r.now, true, false, 1, period)
+    r.policy.onWindow(r.now, true, false, 0, period)
+    r.gesture(200)
+    assertEquals(Protected, r.level)
+  }
+
+  @Test fun leAltreFasceRicomincianoComePrima() {
+    for (gpu in listOf(GlassGpuClass.Unknown, GlassGpuClass.Mid)) {
+      val r = Run(GlassQualityPolicy(phone.copy(gpu = gpu), cool, Full))
+      r.gesture(29)
+      r.leave()
+      r.gesture(29)
+      assertEquals(Reduced, r.level)
+      r.gesture(5)
+      assertEquals(Full, r.level)
+    }
+    val off = Run(GlassQualityPolicy(phone, cool, Full, Full, GlassLowGpuTrial(enabled = false)))
+    off.gesture(29)
+    off.leave()
+    off.gesture(29)
+    assertEquals(Protected, off.level)
+  }
+
+  @Test fun dopoIlRifiutoUnAvvisoDiMemoriaNonRiportaSu() {
+    val trial = GlassLowGpuTrial()
+    val r = Run(GlassQualityPolicy(phone, cool, Full, Full, trial))
+    r.gesture(241)
+    assertEquals(Reduced, r.level)
+    // Un'altra finestra ha scoperto che Ridotto non regge. Questa resta dov'è finché niente la tocca.
+    trial.refuse()
+    r.gesture(8)
+    assertEquals(Reduced, r.level)
+    r.policy.updateConditions(r.now, cool.copy(lowMemory = true))
+    assertEquals(Protected, r.level)
+    r.now += 6_000_000_000L
+    r.policy.updateConditions(r.now, cool)
+    // Né alla posa, né mentre la finestra non si vede.
+    r.gesture(8)
+    assertEquals(Protected, r.level)
+    r.policy.onWindow(r.now, false, false, 0, period)
+    r.policy.riseUnseen(r.now)
+    assertEquals(Protected, r.level)
+    assertTrue(r.policy.decision.allowPrefetch)
+  }
+
   @Test fun spentoMantieneITrentaSecondiEIlFrenoProgressivo() {
     val r = Run(GlassQualityPolicy(phone, cool, Full, Full, GlassLowGpuTrial(enabled = false)))
     r.gesture(31)

@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
@@ -89,6 +90,7 @@ class R39ModalFocusTest(private val descendants: Boolean) {
   private val page = FocusRequester()
   private var escapePassed = false
   private var input: InputModeManager? = null
+  private var manager: FocusManager? = null
 
   @Before fun start() {
     FluidGlassDiagnostics.resetForTesting()
@@ -111,7 +113,11 @@ class R39ModalFocusTest(private val descendants: Boolean) {
   ) {
     compose.setContent {
       val input = LocalInputModeManager.current
-      SideEffect { this.input = input }
+      val manager = LocalFocusManager.current
+      SideEffect {
+        this.input = input
+        this.manager = manager
+      }
       if (keyboard) SideEffect { input.requestInputMode(InputMode.Keyboard) }
       FluidTheme(settings = remember { EngineSettings() }) {
         val host = rememberFluidGlassModalHostState()
@@ -122,7 +128,10 @@ class R39ModalFocusTest(private val descendants: Boolean) {
           }) {
             Column(Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants)) {
               if (keyboard) repeat(12) { Stop("pagina$it") }
-              else BasicTextField("", {}, Modifier.testTag("pagina").size(200.dp, 48.dp).focusRequester(page), singleLine = true)
+              else {
+                BasicTextField("", {}, Modifier.testTag("pagina").size(200.dp, 48.dp).focusRequester(page), singleLine = true)
+                BasicTextField("", {}, Modifier.testTag("pagina-due").size(200.dp, 48.dp), singleLine = true)
+              }
             }
             FluidGlassModalPortal(
               visible = open.value, onDismissRequest = { open.value = false },
@@ -163,7 +172,7 @@ class R39ModalFocusTest(private val descendants: Boolean) {
 
   @Test fun cercaLasciaIlCampoDelFoglio() {
     show { FluidSearchField("Posta", {}, autoFocus = false) }
-    val field = compose.onNode(hasSetTextAction() and !hasTestTag("pagina"))
+    val field = compose.onNode(hasSetTextAction() and !hasTestTag("pagina") and !hasTestTag("pagina-due"))
     field.performTouchInput { click() }.assertIsFocused()
     field.performImeAction()
     field.assertIsNotFocused()
@@ -352,7 +361,29 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     assertEquals(listOf("uno", "Allega", "uno", "Allega"), seen)
   }
 
-  @Test fun escNonVienePresoDalFoglioSottoUnAvviso() {
+  /**
+   * Un tasto consegnato alla finestra come fa il sistema (`ViewRootImpl`), senza passare prima alla tastiera: è il primo
+   * tasto dopo il dito, e può non trovare il fuoco da nessuna parte. `dispatchKeyEvent` salterebbe i tasti non usati.
+   */
+  private fun firstKey(code: Int) {
+    for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+      compose.runOnUiThread {
+        val root = android.view.View::class.java.getMethod("getViewRootImpl").invoke(compose.activity.window.decorView)
+        root.javaClass.getMethod("dispatchInputEvent", android.view.InputEvent::class.java)
+          .invoke(root, android.view.KeyEvent(action, code))
+      }
+      compose.waitForIdle()
+    }
+  }
+
+  private fun escOnAlert(sheet: Boolean) {
+    assertTrue(alert.value)
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    assertFalse("Il primo Esc chiude l'avviso", alert.value)
+    assertEquals("Il foglio resta com'era", sheet, open.value)
+  }
+
+  @Test fun ilPrimoEscChiudeLAvvisoColCursoreNelFoglio() {
     show {
       BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
       Stop("Elimina") { alert.value = true }
@@ -360,14 +391,43 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     tap("campo").assertIsFocused()
     tap("Elimina")
     compose.waitForIdle()
-    assertTrue(alert.value)
-    // Il campo può ancora avere il fuoco mentre l'avviso si apre. Riproduciamo quel momento
-    // anche se l'avviso ha già fatto il primo tentativo di prendere il fuoco.
-    compose.onNodeWithTag("campo").requestFocus().assertIsFocused()
-    compose.onNodeWithTag("campo").performKeyInput { pressKey(Key.Escape) }
+    escOnAlert(sheet = true)
+    assertFalse("Esc è dell'avviso e non passa all'app", escapePassed)
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    assertFalse("Il secondo chiude il foglio", open.value)
+  }
+
+  private fun withoutSheet() {
+    show { BasicText("Niente") }
+    compose.runOnIdle { open.value = false }
     compose.waitForIdle()
-    assertTrue("Il foglio non deve consumare Esc destinato al livello superiore", escapePassed)
-    assertTrue("La bozza è ancora aperta", open.value)
+  }
+
+  @Test fun ilPrimoEscChiudeLAvvisoColCursoreNellaPagina() {
+    withoutSheet()
+    tap("pagina").assertIsFocused()
+    compose.runOnIdle { alert.value = true }
+    compose.waitForIdle()
+    escOnAlert(sheet = false)
+    if (descendants) assertFalse("Esc è dell'avviso e non passa all'app", escapePassed)
+  }
+
+  /** Il caso più comune: si è toccato solo un tasto, e nessuno ha il fuoco. */
+  @Test fun ilPrimoEscChiudeLAvvisoSeNessunoHaIlFuoco() {
+    withoutSheet()
+    compose.runOnIdle { manager!!.clearFocus(force = true) }
+    compose.runOnIdle { alert.value = true }
+    compose.waitForIdle()
+    compose.runOnIdle { manager!!.clearFocus(force = true) }
+    escOnAlert(sheet = false)
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+  }
+
+  @Test fun ilPrimoEscChiudeIlFoglioSeNessunoHaIlFuoco() {
+    show { BasicText("Niente") }
+    compose.runOnIdle { manager!!.clearFocus(force = true) }
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    assertFalse(open.value)
   }
 
   @Test fun leFrecceSiMuovonoNelFoglioESiFermanoAiBordi() {

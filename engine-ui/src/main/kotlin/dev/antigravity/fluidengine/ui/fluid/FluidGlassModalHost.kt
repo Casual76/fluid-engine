@@ -87,6 +87,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
+import androidx.core.view.ViewCompat
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.scrimBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
 import kotlinx.coroutines.CompletableDeferred
@@ -516,7 +517,7 @@ fun Modifier.fluidGlassModalObscured(): Modifier {
  * - è un gruppo di fuoco (`focusGroup`);
  * - finché un modale blocca la pagina il fuoco non ci entra né col Tab né con le frecce. Ci entra solo se l'app lo chiede
  *   (`requestFocus`), per esempio per un tasto del modale che lo chiude e porta il cursore su un campo della pagina. Se il
- *   fuoco era rimasto nella pagina, Tab e frecce lo portano nel modale;
+ *   fuoco era rimasto nella pagina, Tab e frecce lo portano nel modale, ed Esc chiude il modale;
  * - all'apertura di un modale ricorda quale dei suoi figli diretti aveva il fuoco, e alla chiusura, se il fuoco era nel
  *   modale e si usa la tastiera, glielo ridà: il fuoco torna al tasto che ha aperto il modale. Se il tasto sta dentro un
  *   contenitore che fa da gruppo di fuoco (una lista che scorre, per esempio), il fuoco torna al contenitore, cioè al suo
@@ -540,7 +541,15 @@ fun Modifier.fluidGlassModalObscured(descendants: Boolean): Modifier {
     Modifier
       // Si ferma la navigazione, non la richiesta dell'app: nello stesso tocco che chiude il modale l'host blocca ancora.
       .focusProperties { onEnter = { if (requestedFocusDirection != FocusDirection.Enter && host.blocksPage) cancelFocusChange() } }
-      .onPreviewKeyEvent { event -> event.movesFocus() && host.blockingEntry()?.focusTrap?.takeOver(event, focusManager) == true }
+      .onPreviewKeyEvent { event ->
+        // Un modale aperto col dito può lasciare il cursore qui: Tab, frecce ed Esc sono suoi.
+        val above = host.blockingEntry()?.focusTrap
+        when {
+          above == null -> false
+          event.key == Key.Escape -> above.escape(event.type)
+          else -> event.movesFocus() && above.takeOver(event, focusManager)
+        }
+      }
       .focusRequester(keeper.requester)
       .focusGroup()
 }
@@ -1265,8 +1274,23 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
 
   fun answersEscape(): Boolean = entry.visible && onTop()
 
-  fun goBack(dispatcher: androidx.activity.OnBackPressedDispatcher?) {
-    dispatcher?.onBackPressed() ?: entry.onDismissRequest()
+  /** Da dove passa Indietro, scritto dal contorno del pannello. */
+  var dispatcher: () -> androidx.activity.OnBackPressedDispatcher? = { null }
+
+  /**
+   * Esc, da chiunque arrivi: il pannello, il contenuto che ha il cursore sotto di lui, o la finestra se nessuno ha il
+   * fuoco. Vale Indietro al rilascio, con gli stessi gestori, compresi quelli del contenuto. Vero se Esc è di questo
+   * pannello: pressione e rilascio si consumano tutti e due, per non avere un secondo Indietro dal sistema.
+   */
+  fun escape(type: KeyEventType): Boolean {
+    if (!answersEscape()) return false
+    if (type == KeyEventType.KeyDown) {
+      escapeDown = true
+    } else if (escapeDown) {
+      escapeDown = false
+      dispatcher()?.onBackPressed() ?: entry.onDismissRequest()
+    }
+    return true
   }
 
   /**
@@ -1330,8 +1354,19 @@ internal fun rememberFluidModalFocusModifier(focus: FluidModalFocusTrap): Modifi
     androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher,
   )
   DisposableEffect(focus) {
+    focus.dispatcher = { dispatcher }
     focus.attach()
     onDispose { focus.detach() }
+  }
+  // Il primo tasto dopo il dito può non trovare il fuoco da nessuna parte, o trovarlo in una pagina che non sa dei modali:
+  // Esc allora non arriva al pannello, e lo si prende quando nessuno nella finestra l'ha usato. Risponde solo quello in cima.
+  val view = LocalView.current
+  DisposableEffect(view, focus) {
+    val listener = ViewCompat.OnUnhandledKeyEventListenerCompat { _, event ->
+      KeyEvent(event).let { it.key == Key.Escape && focus.escape(it.type) }
+    }
+    ViewCompat.addOnUnhandledKeyEventListener(view, listener)
+    onDispose { ViewCompat.removeOnUnhandledKeyEventListener(view, listener) }
   }
   return remember(focus, focusManager) {
     Modifier
@@ -1352,12 +1387,14 @@ internal fun rememberFluidModalFocusModifier(focus: FluidModalFocusTrap): Modifi
       .onFocusChanged { focus.holds = it.hasFocus }
       .onPreviewKeyEvent { event ->
         focus.arrows = event.movesFocus() && event.key != Key.Tab
+        // Un modale aperto col dito può lasciare il cursore qui sotto: il primo Esc è il suo, come Indietro.
+        if (event.key == Key.Escape && focus.coveredBy()?.focusTrap?.escape(event.type) == true) return@onPreviewKeyEvent true
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         // Ogni pressione di Esc comincia da capo: se la usa il contenuto, il suo rilascio non chiude il pannello.
         if (event.key == Key.Escape) focus.escapeDown = false
         // Il verso dell'ultimo Tab, per la sentinella d'inizio: Maiusc+Tab dal primo elemento torna sull'ultimo.
         if (event.key == Key.Tab) focus.backwards = event.isShiftPressed
-        // Un modale aperto col dito può lasciare il cursore qui sotto: Tab e frecce vanno a lui.
+        // Come Esc, anche Tab e frecce vanno al modale che sta sopra.
         val above = if (event.movesFocus()) focus.coveredBy()?.focusTrap else null
         when {
           above != null -> above.takeOver(event, focusManager)
@@ -1369,18 +1406,7 @@ internal fun rememberFluidModalFocusModifier(focus: FluidModalFocusTrap): Modifi
           else -> false
         }
       }
-      .onKeyEvent { event ->
-        // Al rilascio, Esc segue gli stessi gestori di Indietro, compresi quelli del contenuto.
-        // Consumiamo entrambi gli eventi per evitare un secondo Indietro sul dispositivo.
-        if (event.key != Key.Escape || !focus.answersEscape()) return@onKeyEvent false
-        if (event.type == KeyEventType.KeyDown) {
-          focus.escapeDown = true
-        } else if (focus.escapeDown) {
-          focus.escapeDown = false
-          focus.goBack(dispatcher)
-        }
-        true
-      }
+      .onKeyEvent { event -> event.key == Key.Escape && focus.escape(event.type) }
       .focusRequester(focus.keeper.requester)
       .focusGroup()
   }

@@ -445,6 +445,9 @@ internal class InkCanvasController(val state: FluidInkState, val sheet: FluidInk
     latency.reset()
   }
 
+  // I dati della latenza sono un'API sperimentale di androidx.ink, pubblica ma segnata come interna: si leggono solo nella
+  // misura accesa a mano da adb, mai a riposo. Da qui il permesso, come per la matita in `FluidInkRender`.
+  @android.annotation.SuppressLint("RestrictedApi")
   @OptIn(androidx.ink.authoring.ExperimentalLatencyDataApi::class)
   fun attachNative(view: InProgressStrokesView) {
     native = view

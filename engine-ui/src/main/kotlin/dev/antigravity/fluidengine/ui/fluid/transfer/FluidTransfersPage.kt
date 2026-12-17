@@ -1139,7 +1139,8 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
  * della lista non conta.
  *
  * R39 · E-170 · Con soli esiti da controllare resta l'icona, senza anello. Se il totale comprende anche esiti
- * da controllare, la percentuale dei soli lavori in corso o in pausa non descrive il totale e viene omessa.
+ * da controllare, la percentuale dei soli lavori in corso o in pausa non descrive il totale e viene omessa. L'anello senza
+ * percentuale gira solo se un lavoro è davvero in corso; se tutti aspettano resta l'icona, ferma.
  *
  * @param onOpen «Apri» nella card: di solito la pagina «Trasferimenti».
  */
@@ -1170,6 +1171,9 @@ fun FluidTransferActivity(
     FluidTransferFace(
       leadId = item.id,
       showProgress = showProgress,
+      // Senza misura e senza nessun lavoro in corso l'anello girerebbe a vuoto: chi aspetta il Wi-Fi o il suo turno sta fermo.
+      // In pausa l'anello è già fermo da sé.
+      still = !showProgress && overview.running == null && item.state != FluidTransferState.Paused,
       title = if (around > 1) labels.count(around) else item.title,
       upload = item.direction == FluidTransferDirection.Upload,
       icon = fluidTransferIcon(item.direction, labels),
@@ -1211,7 +1215,7 @@ fun FluidTransferActivity(
         labels = activityLabels,
       )
       // Senza sorgente, niente cifre nella barra, nella scheda, nell'annuncio e nello specchio esterno.
-      activities.publish(if (face.showProgress) transfer else transfer.copy(progress = null))
+      activities.publish(if (face.showProgress) transfer else transfer.copy(progress = null, attention = face.attention || face.still))
     } else {
       val ended = shown.id?.let { leadId -> overview.items.firstOrNull { it.id == leadId } }
       shown.id = null
@@ -1233,6 +1237,7 @@ fun FluidTransferActivity(
 private data class FluidTransferFace(
   val leadId: String,
   val showProgress: Boolean,
+  val still: Boolean,
   val title: String,
   val upload: Boolean,
   val icon: ImageVector,

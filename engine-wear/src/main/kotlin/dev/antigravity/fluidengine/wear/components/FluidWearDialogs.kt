@@ -46,6 +46,7 @@ import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
@@ -89,7 +90,8 @@ object FluidWearDialogDefaults {
  * parola: su un cerchio da 200 dp due parole affiancate non ci stanno), e il pannello ha come titolo [title], che viene
  * annunciato all'apertura. Ogni tasto ha un bersaglio di almeno 48 dp.
  *
- * Titolo, frase e tasti scorrono insieme con il dito o la ghiera, anche con testo grande.
+ * Titolo, frase e tasti scorrono insieme con il dito o la ghiera, anche con testo grande. Quando non ci sta tutto, sul
+ * bordo destro c'è l'indicatore di scorrimento di Wear, fin dall'apertura: dice che c'è altro sotto, di solito i tasti.
  *
  * @param show falso: non disegna niente.
  * @param onDismissRequest chiamata dalla croce, dallo scorrimento a destra, da Indietro e dall'azione «Chiudi».
@@ -168,6 +170,7 @@ fun FluidWearConfirmDialog(
         ) { Icon(imageVector = CheckGlyph, contentDescription = null, modifier = Modifier.size(FluidWearDimens.IconMedium)) }
       }
     }
+    if (scroll.canScrollForward || scroll.canScrollBackward) ScrollIndicator(state = scroll, modifier = Modifier.align(Alignment.CenterEnd))
   }
 }
 

@@ -44,7 +44,7 @@ class R39WearConfirmScrollTest {
   private val scroll get() = compose.onNode(hasScrollAction())
   private val axis get() = scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
 
-  private fun show(fontScale: Float) {
+  private fun show(fontScale: Float, title: String = this.title, text: String? = this.text) {
     compose.setContent {
       FluidWearTheme {
         FluidWearConfirmDialog(true, { cancel++ }, title, { confirm++ }, text = text, destructive = true)
@@ -74,6 +74,37 @@ class R39WearConfirmScrollTest {
     target.parentFile.mkdirs()
     target.outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
     frame.recycle()
+  }
+
+  /** I punti accesi sul bordo destro, a metà altezza: il testo si ferma a 24 dp, lì ci sta solo l'indicatore. */
+  private fun edge(): List<Int> {
+    val frame = FluidWearCapture.round(checkNotNull(ShadowDialog.getLatestDialog().window))
+    val strip = frame.width - frame.width / 14 until frame.width
+    val rows = (frame.height / 4 until frame.height * 3 / 4).filter { y ->
+      strip.any { x -> frame.getPixel(x, y).let { maxOf(it shr 16 and 255, it shr 8 and 255, it and 255) } > 120 }
+    }
+    frame.recycle()
+    return rows
+  }
+
+  @Test @Config(fontScale = 2f) fun quandoNonCiStaTuttoLIndicatoreLoDiceSubitoESegueLoScorrimento() {
+    show(2f)
+    compose.mainClock.advanceTimeBy(5_000)
+    compose.waitForIdle()
+    val start = edge()
+    assertTrue("All'apertura, e anche dopo un po', si deve capire che c'è altro sotto", start.size > 8)
+    compose.runOnIdle { scroll }.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+    compose.mainClock.advanceTimeBy(1_000)
+    compose.waitForIdle()
+    assertEquals(axis.maxValue(), axis.value(), 1f)
+    val end = edge()
+    assertTrue("In fondo il segno è più in basso · ${start.average()} → ${end.average()}", end.average() > start.average() + 8)
+  }
+
+  @Test fun quandoCiStaTuttoNonCEIndicatore() {
+    show(1f, title = "Eliminare?", text = null)
+    assertEquals(0f, axis.maxValue(), 0f)
+    assertEquals(emptyList<Int>(), edge())
   }
 
   @Test fun testoInteroAlCentoPerCento() {

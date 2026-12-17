@@ -933,7 +933,8 @@ FluidWearSuccessDialog(
 **`FluidWearConfirmDialog`.**
 
 - Titolo (`titleMedium`) e testo facoltativo (`bodySmall`) si leggono per intero. Il dito e la ghiera fanno scorrere
-  lo stesso contenuto fino ai tasti. Sopra il titolo può esserci un’icona da 24 dp. In fondo ci sono **due dischi di vetro** da
+  lo stesso contenuto fino ai tasti; quando non ci sta tutto (testo grande, frase lunga) sul bordo destro c'è fin dall'apertura
+  l'indicatore di scorrimento di Wear M3, e quando ci sta non c'è. Sopra il titolo può esserci un’icona da 24 dp. In fondo ci sono **due dischi di vetro** da
   48 dp: a sinistra la croce (`onDismissRequest`), a destra la spunta (`onConfirm`). Ognuno chiama **solo la sua** lambda.
 - Sullo schermo i tasti hanno il segno e non la parola (su un cerchio da 200 dp due parole affiancate non ci stanno): la parola e' il nome per TalkBack
   (`confirmLabel`, di serie «Conferma» / «Confirm»; `cancelLabel`, «Annulla» / «Cancel»). Il pannello ha `paneTitle = title`, annunciato all'apertura.
@@ -954,7 +955,7 @@ telefono o app in italiano → italiano, altre lingue → inglese). Di serie i d
 vuole altre lingue aggiunge le stesse tre voci nel suo `values-xx/`, o passa le parole al componente (`confirmLabel`, `cancelLabel`, `message`).
 
 **Trappole.** I dialoghi sono **finestre**: sopra l'app, con il loro nero; quello che sta dietro si vede solo mentre si scorre a destra. Un testo molto lungo nel
-dialogo di conferma scorre (a un dito, o con la corona se l'app ne ha messa una). Il disco di successo ha il vetro vero con un backdrop vuoto: sul nero mostra bordo
+dialogo di conferma scorre (a un dito o con la ghiera), con l'indicatore sul bordo. Il disco di successo ha il vetro vero con un backdrop vuoto: sul nero mostra bordo
 e luce, non rifrange niente. Non e' stato visto su un orologio vero (la VM non ha dispositivi): la disposizione sul cerchio da 192-240 dp (margini 24 / 30 dp)
 e' da guardare sul dispositivo.
 

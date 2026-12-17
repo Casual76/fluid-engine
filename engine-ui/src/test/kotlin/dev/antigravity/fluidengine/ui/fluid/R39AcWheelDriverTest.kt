@@ -128,4 +128,14 @@ class R39AcWheelDriverTest {
     wheel.frames(300)
     assertEquals(0, wheel.driver.centred % 10)
   }
+
+  @Test fun `una freccia tenuta premuta cambia meta senza aspettare`() {
+    val wheel = Wheel(60, 0)
+    repeat(12) { wheel.driver.step(1); wheel.compose(); wheel.frames(3) }
+    assertEquals(12, wheel.selected)
+    assertTrue("la ruota sta dietro al valore: ${wheel.driver.position}", 12f - wheel.driver.position < 4f)
+    wheel.frames(240)
+    assertEquals(12f, wheel.driver.position, 1e-3f)
+    assertEquals((1..12).toList(), wheel.told)
+  }
 }

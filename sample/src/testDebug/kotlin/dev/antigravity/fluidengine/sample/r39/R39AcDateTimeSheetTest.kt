@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,7 +12,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,15 +30,20 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -400,4 +409,178 @@ class R39AcConfirmWhileTurningTest : R39AcSheetFixture() {
     observer.dispose()
     assertTrue("a riposo scrive solo l'orologio del foglio, una volta al secondo: $writes", writes <= 2)
   }
+}
+
+/** R39-AC, punto 4 del critico: data e ora a mano con la sola tastiera fisica, senza confermare un'ora mai vista (M-151). */
+class R39AcKeyboardTest : R39AcSheetFixture() {
+  private fun key(key: Key) { compose.onRoot().performKeyInput { pressKey(key) }; compose.waitForIdle() }
+
+  private fun keyboard() {
+    compose.runOnUiThread { modes.requestInputMode(InputMode.Keyboard) }
+    compose.waitForIdle()
+  }
+
+  private fun focused(): String = compose.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString("|") { n ->
+    (n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+      ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }).orEmpty()
+  }
+
+  /** Tab fino a [name]; dice quante fermate. */
+  private fun tabTo(name: String): Int {
+    repeat(120) { key(Key.Tab); if (focused() == name) return it + 1 }
+    error("il Tab non arriva a «$name»; ora e' su «${focused()}»")
+  }
+
+  /** La fascia del valore scelto sta tutta nella parte visibile del corpo che scorre. */
+  private fun bandVisible(name: String, font: Float): Boolean {
+    val node = wheel(name).fetchSemanticsNode()
+    val middle = node.positionInRoot.y + node.size.height / 2f
+    val reach = 17f * minOf(font, 1.6f) * 2f
+    return node.boundsInRoot.top <= middle - reach && node.boundsInRoot.bottom >= middle + reach
+  }
+
+  private fun sceltaAMano(font: Float = 1f, mode: ThemeMode = ThemeMode.LIGHT) {
+    show(font = font, mode = mode)
+    keyboard()
+    tabTo("Ora")
+    assertTrue("la fascia delle ore e' in vista", bandVisible("Ora", font))
+    repeat(3) { key(Key.DirectionDown) }
+    assertEquals("freccia giu' porta la voce sotto", "15", value("Ora"))
+    key(Key.DirectionUp)
+    assertEquals("14", value("Ora"))
+    key(Key.Tab)
+    assertEquals("Minuti", focused())
+    assertTrue("la fascia dei minuti e' in vista", bandVisible("Minuti", font))
+    key(Key.DirectionUp)
+    assertEquals("gira: dopo 00 c'e' 59", "59", value("Minuti"))
+    key(Key.DirectionLeft)
+    assertEquals("sinistra passa alle ore", "Ora", focused())
+    confirm().assertIsEnabled()
+    tabTo("Conferma")
+    key(Key.Enter)
+    assertEquals(LocalTime.of(14, 59), delivered())
+  }
+
+  @Test fun telefono() = sceltaAMano()
+  @Test fun telefonoScuro() = sceltaAMano(mode = ThemeMode.DARK)
+  @Test fun telefonoTestoDoppio() = sceltaAMano(font = 2f)
+  @Test @Config(qualifiers = "it-rIT-w400dp-h480dp-xhdpi") fun schermoDiviso() = sceltaAMano()
+  @Test @Config(qualifiers = "it-rIT-w800dp-h360dp-land-xhdpi") fun telefonoOrizzontale() = sceltaAMano()
+  @Test @Config(qualifiers = "it-rIT-w800dp-h360dp-land-xhdpi") fun telefonoOrizzontaleTestoDoppio() = sceltaAMano(font = 2f)
+  @Test @Config(qualifiers = "it-rIT-w1280dp-h800dp-land-xhdpi") fun tablet() = sceltaAMano()
+
+  /** Chi accetta l'ora proposta la deve solo vedere: il Tab ci passa, e basta quello. */
+  private fun soloTab(font: Float = 1f) {
+    show(font = font)
+    keyboard()
+    tabTo("Ora")
+    confirm().assertIsEnabled()
+    tabTo("Conferma")
+    key(Key.Enter)
+    assertEquals(LocalTime.of(12, 0), delivered())
+  }
+
+  @Test fun senzaCambiareNiente() = soloTab()
+  @Test @Config(qualifiers = "it-rIT-w400dp-h480dp-xhdpi") fun senzaCambiareNienteSchermoDiviso() = soloTab()
+  @Test @Config(qualifiers = "it-rIT-w800dp-h360dp-land-xhdpi") fun senzaCambiareNienteOrizzontale() = soloTab()
+  @Test @Config(qualifiers = "it-rIT-w800dp-h360dp-land-xhdpi") fun senzaCambiareNienteOrizzontaleTestoDoppio() = soloTab(2f)
+
+  /** M-151 resta: finche' il fuoco non arriva alle ruote, «Conferma» aspetta. */
+  @Test @Config(qualifiers = "it-rIT-w400dp-h480dp-xhdpi") fun primaDiVedereLOraNonSiConferma() {
+    show()
+    keyboard()
+    repeat(4) { key(Key.Tab) }
+    confirm().assertIsNotEnabled()
+  }
+
+  @Test fun tenutaPremutaLaRuotaStaDietroAlValore() {
+    show()
+    keyboard()
+    tabTo("Minuti")
+    compose.mainClock.autoAdvance = false
+    repeat(12) {
+      compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+      // Col tempo fermo lo dice la prova che qualcosa e' cambiato; sul telefono lo fa il ciclo dei messaggi.
+      compose.runOnUiThread { Snapshot.sendApplyNotifications() }
+      compose.mainClock.advanceTimeBy(48)
+      assertEquals("12:%02d".format(it + 1), written())
+    }
+    assertEquals("12:12", written())
+    compose.runOnUiThread { confirm().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke() }
+    assertEquals(LocalTime.of(12, 12), delivered())
+    settle()
+    assertEquals("12", value("Minuti"))
+  }
+
+  @Test fun aDodiciOreAncheAmEPm() {
+    show(initial = Instant.parse("2026-11-10T10:30:00Z"), use24Hour = false)
+    keyboard()
+    tabTo("Ora")
+    assertEquals("11:30 AM", written().replace('\u202f', ' '))
+    key(Key.DirectionDown)
+    assertEquals("oltre le 11 gira anche AM e PM", "12:30 PM", written().replace('\u202f', ' '))
+    tabTo("AM/PM")
+    key(Key.DirectionUp)
+    assertEquals("12:30 AM", written().replace('\u202f', ' '))
+    tabTo("Conferma")
+    key(Key.Enter)
+    // Mezzanotte e mezza del 10 e' dopo le 11 del 9: si puo'.
+    assertEquals(LocalTime.of(0, 30), delivered())
+  }
+
+  /** L'anello del fuoco nei pixel: attorno al valore scelto della colonna, dell'accento, e via quando il fuoco passa. */
+  private fun ring(mode: ThemeMode, font: Float = 1f) {
+    show(font = font, mode = mode)
+    keyboard()
+    tabTo("Ora")
+    val hour = wheel("Ora").fetchSemanticsNode().boundsInWindow
+    val band = 17f * 2f * minOf(font, 1.6f)
+    fun ink(): Int {
+      repeat(3) { compose.mainClock.advanceTimeByFrame(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+      val image = checkNotNull(R39Pixels.copyWindow(compose.activity))
+      val y = (hour.center.y - band + 2f).toInt()
+      // Il colore pieno dell'anello sul bordo alto della fascia, in mezzo alla colonna.
+      return image.getPixel(hour.center.x.toInt(), y).also { image.recycle() }
+    }
+    val on = ink()
+    key(Key.Tab)
+    val off = ink()
+    fun lum(c: Int) = androidx.compose.ui.graphics.Color(c).luminance()
+    val ratio = (maxOf(lum(on), lum(off)) + 0.05f) / (minOf(lum(on), lum(off)) + 0.05f)
+    println("R39-AC anello $mode: ${Integer.toHexString(on)} su ${Integer.toHexString(off)}, $ratio:1")
+    assertTrue("l'anello si distingue: $ratio", ratio >= 3f)
+  }
+  @Test fun anelloChiaro() = ring(ThemeMode.LIGHT)
+  @Test fun anelloScuro() = ring(ThemeMode.DARK)
+  @Test fun anelloAmoledTestoDoppio() = ring(ThemeMode.AMOLED, 2f)
+
+  @Test fun ilTabTornaIndietro() {
+    show()
+    keyboard()
+    tabTo("Minuti")
+    compose.onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+    compose.waitForIdle()
+    assertEquals("Ora", focused())
+  }
+
+  /** Col dito il foglio si apre com'era: il fuoco non va sulle ruote e il corpo non scorre da solo. */
+  @Test @Config(qualifiers = "it-rIT-w400dp-h480dp-xhdpi") fun colDitoNienteFuoco() {
+    show()
+    assertTrue(focused(), focused() != "Ora")
+    wheel("Ora").performScrollTo()
+    fling("Ora")
+    compose.waitForIdle()
+    assertTrue(focused(), focused() !in listOf("Ora", "Minuti"))
+  }
+}
+
+/** La ruota in vista per un lettore di schermo o col dito basta che mostri il valore scelto, anche a telefono girato. */
+class R39AcSeenTest : R39AcSheetFixture() {
+  private fun reach() {
+    show()
+    wheel("Minuti").performScrollTo()
+    compose.waitForIdle()
+    confirm().assertIsEnabled()
+  }
+  @Test @Config(qualifiers = "it-rIT-w800dp-h360dp-land-xhdpi") fun orizzontale() = reach()
 }

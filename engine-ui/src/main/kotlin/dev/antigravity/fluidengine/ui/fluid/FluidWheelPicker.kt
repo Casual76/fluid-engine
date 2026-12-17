@@ -16,6 +16,7 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -43,16 +46,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -72,6 +93,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.fastFirstOrNull
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
@@ -302,6 +324,11 @@ fun FluidWheelPicker(
  * **TalkBack**: ogni colonna e' un nodo regolabile (il nome, il valore detto, l'intervallo, «aumenta» e «diminuisci»
  * con le parole di `FluidLabels`, che su una ruota che gira all'infinito passano dall'ultima alla prima).
  *
+ * **Tastiera fisica** (R39-AC): il Tab (o il D-pad) arriva a ogni colonna, con un anello dell'accento attorno al valore
+ * scelto; freccia giù porta al centro la voce sotto (come `NumberPicker`), freccia su quella sopra, tenute premute
+ * ripetono; sinistra e destra passano da una colonna all'altra. La fascia si porta in vista da sé. Col dito e col mouse la
+ * ruota non prende il fuoco.
+ *
  * **A riposo non ridisegna niente**; mentre gira si ridisegnano solo le voci (in disegno, nessuna ricomposizione) e il
  * moto non alloca per fotogramma. Le voci si misurano una volta. Le voci restano **nitide** anche durante l'inerzia:
  * le muove il dito (F8.2b).
@@ -339,8 +366,7 @@ internal fun FluidWheelColumns(
   val haptics = LocalFluidHaptics.current
   val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
   val labels = LocalFluidLabels.current.dateTime
-  val rowScale = density.fontScale.coerceIn(1f, FluidWheelLook.MaxRowScale)
-  val rowPx = with(density) { FluidWheelDefaults.RowHeight.toPx() } * rowScale
+  val rowPx = with(density) { fluidWheelRowHeight(density.fontScale).toPx() }
   val bandPx = rowPx + with(density) { FluidWheelLook.BandExtra.toPx() }
 
   SideEffect {
@@ -393,6 +419,7 @@ internal fun FluidWheelColumns(
               .weight(column.weight.coerceAtLeast(0.01f))
               .fillMaxHeight()
               .wheelSemantics(driver, column, enabled, labels.increase, labels.decrease)
+              .wheelKeys(driver, enabled, bandPx, rowPx, scheme.primary)
               .then(if (enabled) Modifier.wheelGesture(driver) else Modifier),
           ) {
             WheelCanvasBox(driver, texts, column, bandPx, ink, isLtr, unitGapPx)
@@ -402,6 +429,13 @@ internal fun FluidWheelColumns(
     }
   }
 }
+
+/** Quanto e' alta una voce col testo a [fontScale]: [FluidWheelDefaults.RowHeight], che cresce fino a [FluidWheelLook.MaxRowScale]. */
+internal fun fluidWheelRowHeight(fontScale: Float): Dp =
+  FluidWheelDefaults.RowHeight * fontScale.coerceIn(1f, FluidWheelLook.MaxRowScale)
+
+/** Quanto e' alta la fascia del valore scelto col testo a [fontScale]. */
+internal fun fluidWheelBandHeight(fontScale: Float): Dp = fluidWheelRowHeight(fontScale) + FluidWheelLook.BandExtra
 
 /**
  * Il margine della fascia (e delle colonne) su una ruota larga [width]: [FluidWheelLook.BandInset], 45 dp come iOS 26,
@@ -867,10 +901,19 @@ internal class FluidWheelDriver(
 
   // --- Da fuori ---------------------------------------------------------------------------------
 
-  /** Il chiamante dice che la voce scelta e' [index]: la ruota ci va, se non c'e' gia' e nessuno la sta muovendo. */
+  /** Il chiamante dice che la voce scelta e' [index]: la ruota ci va, se non c'e' gia' e il dito non la sta muovendo. */
   fun follow(index: Int) {
-    if (dragging || moving || count <= 0) return
+    if (dragging || turning || count <= 0) return
     val wanted = index.coerceIn(0, count - 1)
+    if (moving) {
+      // R39-AC: sta gia' inseguendo una scelta e ne arriva un'altra (una freccia tenuta premuta): cambia meta adesso, dalla
+      // meta di prima, senza aspettare di arrivarci. Se no il valore corre e la ruota mostra ancora quello vecchio.
+      val next = fluidDetentNearest(inertia.target, wanted, count, cyclic)
+      if (next == inertia.target) return
+      anchorRow = next
+      run(next, inertia.velocity, settle = true, response = FluidDetentMotion.FollowResponseSeconds, report = false)
+      return
+    }
     // Una ruota che non gira e sta fuori dalle sue voci (nata fuori, o con meno voci di prima) non mostrerebbe niente:
     // centred, gia' portato dentro, direbbe «ci sono» (R2, difetto 31). Torna dentro di colpo: non e' un moto da vedere.
     val outside = !cyclic && (position < 0f || position > lastIndex)
@@ -1164,6 +1207,62 @@ private fun Modifier.wheelGesture(driver: FluidWheelDriver): Modifier = fluidFin
     }
   }
 }
+
+/**
+ * R39-AC · La tastiera fisica su una colonna: il Tab ci arriva, freccia su e giu' girano di una voce. Come `clickable`, la
+ * colonna e' un punto del fuoco solo con la tastiera: col dito aprire un foglio non deve portare il fuoco (e lo scorrimento)
+ * sulla ruota. Fuoco e modo si leggono nel disegno: nessuna ricomposizione.
+ */
+@Composable
+private fun Modifier.wheelKeys(driver: FluidWheelDriver, enabled: Boolean, bandPx: Float, rowPx: Float, ring: Color): Modifier {
+  val modes = LocalInputModeManager.current
+  val scope = rememberCoroutineScope()
+  val requester = remember { BringIntoViewRequester() }
+  var focused by remember { mutableStateOf(false) }
+  var size by remember { mutableStateOf(Size.Zero) }
+  return this
+    .onSizeChanged { size = it.toSize() }
+    .bringIntoViewRequester(requester)
+    .onFocusChanged { state ->
+      if (state.isFocused && !focused) {
+        // Il fuoco porta in vista la colonna intera; in un corpo piu' basso della ruota se ne vedrebbe un pezzo a caso.
+        // Queste due richieste dicono che cosa conta: la fascia con una voce per lato, o almeno la fascia.
+        for (reach in floatArrayOf(bandPx / 2f + rowPx, bandPx / 2f + rowPx / 4f)) scope.launch {
+          requester.bringIntoView(Rect(0f, size.height / 2f - reach, size.width, size.height / 2f + reach))
+        }
+      }
+      focused = state.isFocused
+    }
+    .drawWithContent {
+      drawContent()
+      if (focused && modes.inputMode == InputMode.Keyboard) {
+        val line = FocusRingWidth.toPx()
+        drawRoundRect(
+          color = ring,
+          topLeft = Offset(line / 2f, (this.size.height - bandPx + line) / 2f),
+          size = Size(this.size.width - line, bandPx - line),
+          cornerRadius = CornerRadius((bandPx - line) / 2f),
+          style = Stroke(line),
+        )
+      }
+    }
+    .onKeyEvent { event ->
+      val delta = when (event.key) {
+        Key.DirectionDown -> 1
+        Key.DirectionUp -> -1
+        else -> return@onKeyEvent false
+      }
+      if (!enabled || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onKeyEvent false
+      // Anche il rilascio e' suo, e cosi' un capo della ruota: se no la freccia sposterebbe il fuoco a meta' di una pressione.
+      if (event.type == KeyEventType.KeyDown) driver.step(delta)
+      true
+    }
+    .focusProperties { canFocus = modes.inputMode == InputMode.Keyboard }
+    .focusable(enabled)
+}
+
+/** Lo spessore dell'anello del fuoco da tastiera: quello della maniglia di `FluidScrubber`. */
+private val FocusRingWidth: Dp = 2.dp
 
 private fun Modifier.wheelSemantics(
   driver: FluidWheelDriver,

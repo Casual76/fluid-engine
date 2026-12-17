@@ -77,7 +77,7 @@ data class FluidDateTimeSelection(val instant: Instant, val zone: ZoneId)
  * **R39-AC.** A wheel can keep turning for a few seconds after a flick. «Confirm» does not wait: touching it stops every wheel
  * on the row that is in the middle at that moment, and that is the time it delivers, and the line above the wheels always reads the time in
  * the middle. If that time cannot be chosen (in the past, out of bounds, skipped or repeated by daylight saving) nothing is
- * delivered and the sheet says why.
+ * delivered and the sheet says why. With a hardware keyboard Tab reaches every wheel and the up and down arrows turn it.
  */
 @Composable
 fun FluidDateTimeSheet(
@@ -161,6 +161,7 @@ private fun DateTimeBody(
   var rejected by remember { mutableStateOf(false) }
   // M-151: con data e ora scelte a mano «Conferma» aspetta che calendario e ora siano stati in vista (o toccati).
   val seenMargin = with(LocalDensity.current) { FluidDateTimeSheetDefaults.SeenMargin.toPx() }
+  val timeMargin = with(LocalDensity.current) { (fluidWheelBandHeight(fontScale) / 2).toPx() }
   val calendarRequester = remember { BringIntoViewRequester() }
   // Il calendario si porta in vista appena si sceglie «Scegli data e ora» (e all'apertura, senza proposte). Dopo un
   // fotogramma: prima il calendario non e' ancora posato, e la richiesta non sa dove portarlo. Gia' in vista non sposta niente.
@@ -279,7 +280,7 @@ private fun DateTimeBody(
           state.timeSeen.value = true
           update(LocalDateTime.of(local.toLocalDate(), picked))
         },
-        modifier = Modifier.seenWhenShown(state.timeSeen, seenMargin),
+        modifier = Modifier.seenWhenShown(state.timeSeen, timeMargin),
         use24Hour = use24Hour,
         locale = locale,
         minuteInterval = 1,
@@ -386,8 +387,9 @@ private class DateTimeState(localText: String, customOnly: Boolean) {
 internal object FluidDateTimeSheetDefaults {
   /**
    * Quanto del mezzo di un blocco deve stare in vista perche' il blocco conti come visto: 32 dp sopra e sotto il centro.
-   * Nella ruota il centro e' la fascia del valore scelto (alta 34 dp, 53 al testo piu' grande: mezza fascia sta in 27 dp),
-   * quindi il valore scelto sta in vista per intero; nel calendario sono le righe di mezzo.
+   * Nel calendario sono le righe di mezzo. Per la ruota il margine e' mezza fascia ([fluidWheelBandHeight]), cioe' il valore
+   * scelto tutto in vista: coi 32 dp di prima, sul telefono in orizzontale (138 dp di ruota su 216) il valore si leggeva e
+   * «Conferma» restava spento (R39-AC).
    */
   val SeenMargin: Dp = 32.dp
 }

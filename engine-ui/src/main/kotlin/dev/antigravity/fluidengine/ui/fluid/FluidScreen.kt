@@ -103,6 +103,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -4137,12 +4139,16 @@ internal fun FluidTopBarTitle(
         label = "docked title crossfade",
       )
     } else null
-    Text(
-      text = title,
+    // La scritta segue la trasformazione della pagina. L’intestazione accessibile e l’eventuale
+    // azione del selettore appartengono alla barra, solo quando il titolo vi si è agganciato.
+    Box(
+      propagateMinConstraints = true,
       modifier = Modifier
-        // A11-E7: quando il titolo grande lascia la lista, la sua copia agganciata diventa l'intestazione.
         .semantics {
-          if (collapseProgress.value < 0.5f || hidden) hideFromAccessibility() else heading()
+          if (collapseProgress.value >= 0.5f && !hidden) {
+            heading()
+            text = AnnotatedString(title)
+          } else hideFromAccessibility()
         }
         .fluidTitleSelectorTarget(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx,
           selectorEnabled && !hidden)
@@ -4233,16 +4239,22 @@ internal fun FluidTopBarTitle(
         translationX = tx
         translationY = ty
       }.fluidTitleSelectorDisc(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx),
-      style = compactStyle,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      onTextLayout = { result ->
-        morphState?.onCompactTextLayout(result)
-        compactLayout[0] = result
-        val now = selector == null || fluidTitleSelectorReadable(result, ellipsisPx, compactFontPx)
-        if (readable.value != now) readable.value = now
-      },
-    )
+    ) {
+      Text(
+        text = title,
+        // Nemmeno il selettore cliccabile deve incorporare una seconda lettura della scritta.
+        modifier = Modifier.semantics(mergeDescendants = true) { hideFromAccessibility() },
+        style = compactStyle,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+          morphState?.onCompactTextLayout(result)
+          compactLayout[0] = result
+          val now = selector == null || fluidTitleSelectorReadable(result, ellipsisPx, compactFontPx)
+          if (readable.value != now) readable.value = now
+        },
+      )
+    }
     Box(
       modifier = if (motion == null) {
         Modifier

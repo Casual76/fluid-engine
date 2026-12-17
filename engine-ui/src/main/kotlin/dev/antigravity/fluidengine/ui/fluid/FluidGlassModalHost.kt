@@ -693,6 +693,7 @@ fun FluidGlassModalHost(
     // il modale sotto la copre è giusto; se è anche lui parallelo, il primo tocco sulla pagina chiude solo il popover di sopra.
     val overModal = parallel != null && state.entries.any { it !== parallel && it.visible }
     if (outsideTap != null && !overModal) FluidParallelOutsideTaps(outsideTap)
+    FluidMenuEscape(state)
     Box(modifier = modifier.fillMaxSize().onPlaced { space.coordinates = it }) {
       // Every registered entry, in the order they were opened, so a menu raised from inside a modal
       // sits over it instead of replacing it. An entry that is closed and finished animating draws
@@ -712,6 +713,31 @@ fun FluidGlassModalHost(
         key(catcher) { FluidOutsideTapStrips(catcher) }
       }
     }
+  }
+}
+
+/**
+ * R39 · P-74 · Esc con un menu in cima: vale Indietro, come per i pannelli (un sottomenu torna al menu di prima). Un menu
+ * non ha il contorno dei pannelli ([rememberFluidModalFocusModifier]), quindi il tasto si prende quando nella finestra non
+ * l'ha usato nessuno. L'ascolto sta nell'host, non nel menu: aprirne uno non costa niente di più.
+ */
+@Composable
+private fun FluidMenuEscape(state: FluidGlassModalHostState) {
+  val view = LocalView.current
+  val dispatcher by rememberUpdatedState(
+    androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher,
+  )
+  DisposableEffect(view, state) {
+    val listener = ViewCompat.OnUnhandledKeyEventListenerCompat { _, native ->
+      val event = KeyEvent(native)
+      val menu = if (event.key != Key.Escape) null else state.topEntry()?.takeIf {
+        it.alert == null && fluidModalShowsActions(it.presentation, it.actions.isNotEmpty())
+      }
+      if (menu != null) state.escape(menu, event.type, dispatcher)
+      menu != null
+    }
+    ViewCompat.addOnUnhandledKeyEventListener(view, listener)
+    onDispose { ViewCompat.removeOnUnhandledKeyEventListener(view, listener) }
   }
 }
 

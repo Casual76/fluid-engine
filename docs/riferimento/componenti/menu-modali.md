@@ -195,7 +195,8 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
     i gestori interni, per esempio la conferma prima di scartare una bozza. Un Esc che il contenuto ha già usato alla
     pressione (un campo che chiude i suggerimenti) non chiude anche il pannello. Vale anche come **primo tasto dopo il
     dito**: con un modale aperto toccando, il cursore può essere rimasto nel foglio o nella pagina sotto, o non essere da
-    nessuna parte, ed Esc chiude comunque il modale in cima;
+    nessuna parte, ed Esc chiude comunque il modale in cima. Anche un **menu**: Esc chiude lui, o torna dal sottomenu al
+    menu di prima, e il foglio da cui è nato resta;
   - **dentro un foglio a pagine** il fuoco segue la pagina in cima: vedi
     [`FluidSheetPages`](#le-pagine-dentro-un-foglio-fluidsheetpages-40-f810);
   - alla chiusura il fuoco torna al tasto che ha aperto il modale, **se la pagina porta
@@ -1664,7 +1665,8 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   campo della pagina da foglio, pagina intera e popover; dopo «Fine» Tab, frecce ed Esc restano del pannello; un Esc usato
   dal campo non chiude anche il foglio; con un avviso sopra un foglio o sopra la pagina il Tab gira nell'avviso, e alla
   chiusura il fuoco torna al tasto del foglio, mai alla pagina sotto il foglio; Esc come primo tasto dopo il dito chiude
-  l'avviso, consegnato alla finestra come fa il sistema; il Tab di un menu non entra nel foglio che copre.
+  l'avviso, consegnato alla finestra come fa il sistema; il Tab di un menu non entra nel foglio che copre, ed
+  Esc chiude il menu (o il suo sottomenu) e lascia il foglio.
 - `R39SheetPagesFocusTest` (`sample`, R39 · P-74), con le due firme e con le animazioni accese e spente: il fuoco nelle
   pagine di un foglio, andando avanti, tornando, con una pagina senza niente da toccare e durante il movimento.
 - `R39A11E6ObscuredDescendantsTest` (`sample`) e `R39ModalObscuredCompatTest` (`engine-ui`), R39 · A11-E6: la variante coi

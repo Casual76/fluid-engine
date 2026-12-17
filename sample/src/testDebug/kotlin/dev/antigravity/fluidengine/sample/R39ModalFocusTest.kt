@@ -446,6 +446,45 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     BasicText("Altro", Modifier.testTag("Altro").size(160.dp, 44.dp).fluidContextMenuAnchor(menu).clickable { menu.open() })
   }
 
+  private fun escOnMenu() {
+    compose.onNodeWithText("Sposta").assertExists()
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    compose.onNodeWithText("Sposta").assertDoesNotExist()
+    assertTrue("Il foglio resta", open.value)
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    assertFalse("Il secondo chiude il foglio", open.value)
+  }
+
+  @Test fun escChiudeIlMenuColCursoreNelFoglio() {
+    show {
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
+      MenuStop()
+    }
+    tap("campo").assertIsFocused()
+    tap("Altro")
+    compose.waitForIdle()
+    escOnMenu()
+  }
+
+  @Test fun escChiudeIlMenuColFuocoSuUnaVoce() {
+    show(keyboard = true) { MenuStop() }
+    assertEquals("Altro", focused())
+    press(Key.Enter)
+    press(Key.Tab)
+    assertTrue("Il fuoco è su una voce · ${focused()}", focused() in listOf("Copia", "Sposta"))
+    escOnMenu()
+  }
+
+  @Test fun escInUnSottomenuTornaAlMenu() {
+    show { MenuStop() }
+    tap("Altro")
+    compose.onNodeWithText("Sposta").performTouchInput { click() }
+    compose.onNodeWithText("Archivio").assertExists()
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    compose.onNodeWithText("Archivio").assertDoesNotExist()
+    escOnMenu()
+  }
+
   /** Esc giù sul foglio, si apre un avviso, Esc su: la pressione è finita, e un rilascio da solo non vale per il foglio. */
   @Test fun unaPressioneDiEscNonRestaSegnataSulFoglio() {
     val down = listOf(android.view.KeyEvent.ACTION_DOWN)

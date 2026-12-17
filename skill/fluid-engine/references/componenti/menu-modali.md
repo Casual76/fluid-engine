@@ -175,6 +175,9 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   Il portale mantiene l'altezza del contenuto. Non serve impostare `mode` o montare un secondo host.
   Sul secondo foglio senza `paneTint` il velo del vetro è più fitto per proteggere il testo secondario
   (bianco almeno al 92% in chiaro, nero almeno al 76% in scuro). Il velo dietro il foglio resta al 23% o al 31%.
+  Vale anche per un foglio sopra una pagina `FullScreen`, come le informazioni sopra un visore: è quasi pieno, non più
+  trasparente come un foglio da solo. Con un `paneTint` dell'app la pellicola fitta non c'è: il contrasto lo garantisce
+  chi sceglie la tinta.
   Il foglio sceglie la pellicola quando entra e la tiene finché non è uscito, quindi l'ordine di chiusura non conta: se
   quello sotto si chiude per primo, quello sopra resta com'è. Un foglio aperto al posto di uno che esce nasce già da
   foglio singolo. Prova `R39AA1StackedSheetOrderTest`.

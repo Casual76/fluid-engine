@@ -15,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -30,6 +33,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -257,6 +261,23 @@ class R39AA1StackedSheetOrderTest : R39TabletGlass() {
       }
     }
     assertTrue(failures.joinToString("\n"), failures.isEmpty())
+  }
+
+  /** AA-5 · Il foglio porta lo strato della registrazione solo se sopra c'è chi lo legge. */
+  @Test @Config(qualifiers = OrderTablet) fun senzaLettoreNienteStrato() {
+    scene()
+    fun SemanticsNode.holds(title: String): Boolean =
+      children.any { it.config.getOrNull(SemanticsProperties.PaneTitle) == title || it.holds(title) }
+    fun recorded(title: String) = R39MG24MorphMenuBench.allNodes(compose).filter { it.holds(title) }
+      .count { node -> node.layoutInfo.getModifierInfo().any { it.modifier.javaClass.simpleName == "LayerBackdropElement" } }
+    open({ one = true })
+    assertEquals("un foglio solo", 0, recorded("Sotto"))
+    open({ one = true }, { two = true })
+    assertEquals("sotto un altro foglio", 1, recorded("Sotto"))
+    assertEquals("quello in cima", 0, recorded("Sopra 260"))
+    ui { two = false }
+    rest()
+    assertEquals("di nuovo solo", 0, recorded("Sotto"))
   }
 
   private companion object {

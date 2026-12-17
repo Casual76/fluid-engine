@@ -704,7 +704,8 @@ fun FluidGlassModalHost(
       FluidLayerModalBackScope(state) {
         val ordered = state.entries.sortedBy { it.openedAt }
         // E-176. Un foglio o un avviso legge anche i pannelli che lo precedono, fino alla fine
-        // dell'uscita. Senza un lettore sopra, nessuna registrazione in più sul foglio.
+        // dell'uscita. Senza un lettore sopra il foglio non ha nemmeno lo strato in cui si registrerebbe (a riposo la
+        // registrazione non parte comunque: è su richiesta).
         val lastReader = ordered.indexOfLast {
           (it.visible || it.lifted) && (it.alert != null || it.presentation == FluidGlassModalPresentation.Sheet && !it.pageSheet)
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,8 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidContextLeading
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassAppearance
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassAppearance
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Star
@@ -33,6 +36,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidMorphMenuHost
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidMorphMenuState
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,6 +61,9 @@ class R39AA2MenuVeilRolesTest : R39TabletGlass() {
   private var look by mutableStateOf(Look.Light)
   private var tick by mutableIntStateOf(0)
   private val failures = mutableListOf<String>()
+
+  /** L'aspetto di un vetro che contiene il menu e ha già scelto il lato opposto a quello del tema (AA-4). */
+  private var around by mutableStateOf<FluidGlassAppearance?>(null)
 
   /** Etichetta e quanti segni ha a destra: icona, spunta, gallone. */
   private val items = listOf(
@@ -95,7 +102,9 @@ class R39AA2MenuVeilRolesTest : R39TabletGlass() {
         Box(Modifier.fillMaxSize()) {
           Box(Modifier.fillMaxSize().glassBackdropSource(backdrop).drawBehind { picture() })
           MaterialTheme(colorScheme = if (look == Look.DarkViewer) darkColorScheme() else MaterialTheme.colorScheme) {
-            FluidMorphMenuHost(menu, backdrop, legibilityVeil = true)
+            CompositionLocalProvider(LocalFluidGlassAppearance provides around) {
+              FluidMorphMenuHost(menu, backdrop, legibilityVeil = true)
+            }
           }
         }
       }
@@ -176,4 +185,38 @@ class R39AA2MenuVeilRolesTest : R39TabletGlass() {
   }
 
   @Test @Config(qualifiers = PortraitS9) fun verticale() = measure()
+
+  /** AA-4 · Dentro un vetro che ha girato contro il tema il velo segue l'inchiostro delle voci, non quel vetro. */
+  @Test @Config(qualifiers = PortraitS9) fun dentroUnVetroDellAltroLato() {
+    scene()
+    for ((mode, frame) in listOf(Look.Light to Photo.Black, Look.Dark to Photo.White)) {
+      val dark = mode == Look.Light
+      compose.runOnUiThread { around = null }
+      open(mode, frame)
+      val alone = shot("ruoli-$mode-da-solo")
+      compose.runOnUiThread { menu.dismiss() }
+      settle()
+      compose.runOnUiThread {
+        around = FluidGlassAppearance(isDark = dark, darkness = if (dark) 1f else 0f, backdropLuminance = .5f, isMeasured = true)
+      }
+      open(mode, frame)
+      val image = shot("ruoli-$mode-dentro-un-vetro")
+      check(image, "$mode dentro un vetro")
+      // Il contrasto da solo non basta: le voci si adattano anche alla pellicola sbagliata. Il menu dev'essere lo stesso.
+      val panel = menu.placement!!.current.frame
+      var off = 0
+      for (x in panel.left.toInt() + 1 until panel.right.toInt() step 3) for (y in panel.top.toInt() + 1 until panel.bottom.toInt() step 3) {
+        val a = alone.getPixel(x, y)
+        val b = image.getPixel(x, y)
+        for (shift in listOf(0, 8, 16)) off = maxOf(off, abs((a shr shift and 255) - (b shr shift and 255)))
+      }
+      println("AA2 $mode dentro un vetro: distanza dal menu da solo $off")
+      if (off > 2) failures += "$mode: dentro un vetro il menu cambia di $off livelli"
+      alone.recycle()
+      image.recycle()
+      compose.runOnUiThread { menu.dismiss() }
+      settle()
+    }
+    assertTrue(failures.joinToString("\n"), failures.isEmpty())
+  }
 }

@@ -725,9 +725,10 @@ fun FluidShareInSheet(
     suggestionGone -> null
     else -> suggestion ?: shown.firstOrNull()
   }
+  // Conta l'elenco dell'app, non [shown]: una cartella di «Scegli…» rimasta da prima non vuol dire che l'elenco è arrivato.
   // Un elenco vuoto può essere solo in arrivo (l'app lo ricarica, o il foglio è appena rinato): la scelta aspetta, «Salva»
   // resta spento, e per un istante non si dice che la cartella non c'è più.
-  val awaiting = manual && chosenId != null && shown.isEmpty()
+  val awaiting = manual && chosenId != null && chosen == null && destinations.isEmpty()
   var waitedEnough by remember(state) { mutableStateOf(false) }
   LaunchedEffect(awaiting) {
     waitedEnough = false

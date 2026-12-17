@@ -190,14 +190,60 @@ class R39E165DestinationTest {
     row("3").performClick()
     compose.mainClock.autoAdvance = false
     compose.runOnIdle { list = emptyList() }
+    compose.waitForIdle()
     compose.mainClock.advanceTimeBy(300)
     compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
     compose.onNodeWithText(gone).assertDoesNotExist()
     compose.runOnIdle { list = listOf(one, three) }
+    compose.waitForIdle()
     compose.mainClock.advanceTimeBy(300)
     compose.mainClock.autoAdvance = true
     compose.onNodeWithText(gone).assertDoesNotExist()
     save("3")
+  }
+
+  /** Prima «Scegli…», poi una cartella dell'app: quella esterna resta fra le righe, ma l'elenco dell'app è comunque vuoto. */
+  private fun chosenAfterAnExternalFolder() {
+    compose.onNodeWithTag(FluidShareInTags.Choose).performClick()
+    compose.runOnIdle { result.complete(two) }
+    row("2").assertIsSelected()
+    row("3").performClick()
+    row("3").assertIsSelected()
+  }
+
+  @Test fun anEmptyListForAnInstantKeepsTheChoiceEvenWithAnExternalFolder() {
+    show()
+    chosenAfterAnExternalFolder()
+    compose.mainClock.autoAdvance = false
+    compose.runOnIdle { list = emptyList() }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(300)
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+    compose.onNodeWithText(gone).assertDoesNotExist()
+    compose.runOnIdle { list = listOf(one, three) }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(300)
+    compose.mainClock.autoAdvance = true
+    compose.onNodeWithText(gone).assertDoesNotExist()
+    save("3")
+  }
+
+  @Test fun theChoiceSurvivesALateListEvenWithAnExternalFolder() {
+    val restore = show()
+    chosenAfterAnExternalFolder()
+    compose.runOnIdle { list = emptyList() }
+    restore.emulateSavedInstanceStateRestore()
+    compose.runOnIdle { list = listOf(one, three) }
+    save("3")
+  }
+
+  /** Con l'elenco dell'app vuoto la cartella di «Scegli…» resta scelta e si può salvare. */
+  @Test fun theExternalFolderStaysChosenWhileTheListIsEmpty() {
+    show()
+    compose.onNodeWithTag(FluidShareInTags.Choose).performClick()
+    compose.runOnIdle { result.complete(two) }
+    compose.runOnIdle { list = emptyList() }
+    save("2")
   }
 
   /** L'elenco resta vuoto: allora lo dice, «Salva» resta spento, e non sceglie un'altra cartella da sé. */

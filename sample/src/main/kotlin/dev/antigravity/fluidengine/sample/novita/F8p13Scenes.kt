@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.sample.novita
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -95,6 +97,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,6 +334,9 @@ private fun MemoScene(onBack: () -> Unit) {
   val recorder = remember { F8p13Audio.recorderFactory(context.applicationContext) }
   val status by recorder.status.collectAsState()
   val clipping by recorder.clipping.collectAsState()
+  // R39-AB: mentre `stop()` chiude il file i tasti sono spenti. Di solito dura un attimo.
+  val saving by recorder.closing.collectAsState()
+  val recorderAlpha by animateFloatAsState(if (saving) 0.5f else 1f, label = "salvo")
   val memos = remember { mutableStateListOf<Memo>() }
   var open by remember { mutableStateOf<String?>(null) }
   val player = rememberLecturePlayer()
@@ -355,7 +361,8 @@ private fun MemoScene(onBack: () -> Unit) {
   }
   DisposableEffect(recorder) {
     onDispose {
-      // Uscendo a meta' registrazione il memo si butta: la galleria non ha un servizio per registrare in sottofondo.
+      // Uscendo a meta' registrazione il memo si butta: la galleria non ha un servizio per registrare in sottofondo. Uno
+      // già salvato con «Fine» resta, anche se si sta ancora chiudendo (`discard` non lo tocca).
       if (recorder.status.value is FluidRecorderStatus.Recording || recorder.status.value is FluidRecorderStatus.Paused) recorder.discard()
     }
   }
@@ -367,6 +374,7 @@ private fun MemoScene(onBack: () -> Unit) {
   }
 
   fun record() {
+    if (recorder.closing.value) return
     microphone.request {
       val index = (memos.size + 1)
       val target = File(folder, "memo-$index-${System.currentTimeMillis() % 100_000}.${FluidRecordingFormat.of(quality).extension}")
@@ -388,7 +396,9 @@ private fun MemoScene(onBack: () -> Unit) {
         onPause = { recorder.pause() },
         onResume = { recorder.resume() },
         onDone = {
-          scope.launch {
+          // Un secondo tocco troverebbe la stessa registrazione, e il memo andrebbe due volte nell'elenco. `UNDISPATCHED`:
+          // la richiesta di salvare parte con il tocco, prima che la pagina possa andarsene.
+          if (!recorder.closing.value) scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val done = recorder.stop()
             if (done != null) {
               memos.add(0, Memo(done.file, done.envelope))
@@ -399,13 +409,14 @@ private fun MemoScene(onBack: () -> Unit) {
         },
         envelope = recorder.envelope,
         elapsedMillis = recorder::elapsedMillis,
-        title = "Nuova registrazione",
+        title = if (saving) "Salvo…" else "Nuova registrazione",
         subtitle = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(startedAt.takeIf { it > 0L } ?: System.currentTimeMillis())),
         backdrop = pageGlass,
         clipping = clipping,
         interrupted = (status as? FluidRecorderStatus.Paused)?.interrupted == true,
         modifier = Modifier
           .align(Alignment.BottomCenter)
+          .graphicsLayer { alpha = recorderAlpha }
           .navigationBarsPadding()
           .padding(bottom = 12.dp)
           .fluidPermissionSource(microphone)

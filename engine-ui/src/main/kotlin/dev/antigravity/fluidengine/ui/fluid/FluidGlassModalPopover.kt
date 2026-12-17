@@ -1468,8 +1468,8 @@ internal fun FluidAnchoredPopover(
         from = startSlab,
         to = endSlab,
         progress = {
-          if (popoverMorph.isAtRest && open() && retreat() == 0f) 1f
-          else maxOf(popoverMorph.lead.value, popoverMorph.cross.value).coerceIn(0f, 1f)
+          if (popoverMorph.isAtRest) 1f
+          else maxOf(popoverMorph.lead.value, popoverMorph.cross.value).coerceIn(0f, FluidPopoverTravelCeiling)
         },
         overshootInflationX = 0f,
         overshootInflationY = 0f,
@@ -1512,6 +1512,15 @@ internal fun FluidAnchoredPopover(
     layout(width, height) { placeable.place(x.roundToInt(), y.roundToInt()) }
   }
 }
+
+/**
+ * Il tetto del progresso finche' il popover viaggia: «1 esatto» vuol dire **fermo** (`largeVeilWeight` in
+ * `FluidPhysicsEffects.kt` posa di colpo il peso dei grandi). Le molle passano l'1 a ~100 ms dall'inizio, col pannello
+ * ancora in moto, e la sfocatura dei modali saltava da 8,8 a 16,3 dp in un fotogramma (R39, FY-82). Sotto il tetto il
+ * peso finisce i suoi 0,3 s, e l'1 arriva con `isAtRest` (anche durante l'Indietro predittivo, che a molle ferme non deve
+ * far ripartire il peso).
+ */
+private const val FluidPopoverTravelCeiling = 0.9999f
 
 /**
  * How small the pop-up starts.

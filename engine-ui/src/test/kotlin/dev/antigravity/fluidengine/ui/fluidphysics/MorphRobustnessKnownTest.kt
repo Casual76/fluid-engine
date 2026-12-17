@@ -47,8 +47,11 @@ package dev.antigravity.fluidengine.ui.fluidphysics
  * 160 chiavi c'è `passo-zero:sfocatura` in più: 56 nuove, 104 allargate. La smerigliatura in più dei `Modal` grandi
  * (×2,6) segue il peso dei grandi, lo stesso del velo, e il banco gli passa `largeVeil` come il disegno vero. Due cause,
  * tutte e due già note:
- * - 136 POSA_ATTESA, tutte `goccia-interrompi25/50/75`, nei due temi. La cancellazione porta a riposo e
- *   `PhysicsLargeVeil.settle` posa il peso di colpo; con lui salta la smerigliatura, da 0,10 a 6,2 dp, nello stesso
+ * - 136 POSA_ATTESA, tutte `goccia-interrompi25/50/75`, nei due temi. Nascono da un `morphTo` **annullato a metà senza
+ *   una meta nuova**: la superficie si ferma dov'è, a riposo, e `PhysicsLargeVeil.settle` posa il peso di colpo. Non è un
+ *   menu aperto e richiuso a metà: menu e pop-up dell'engine non usano `morphTo` ma `driveExternally`, e chiusi a metà
+ *   tornano indietro con continuità (questa serie non li guarda; il pop-up lo guarda `R39FY82PopoverFrostStepTest`, nel
+ *   sample). Col peso salta la smerigliatura, da 0,10 a 6,2 dp, nello stesso
  *   istante del salto noto di `passo-zero:velo-a` (66 chiavi scure su 66 che li hanno tutti e due). Nel tema chiaro prima
  *   non saltava niente, perché il velo chiaro dei grandi è quello dei piccoli: da qui le 56 chiavi nuove. 20 chiavi
  *   passano da RITARGETING e 2 da SOGLIA_ACCELERAZIONE a POSA_ATTESA, e `classification` conta anche la sfocatura.

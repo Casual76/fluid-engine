@@ -8,8 +8,10 @@ import dev.antigravity.fluidengine.foundation.audio.FluidGrowingAudioEnvelope
 import dev.antigravity.fluidengine.foundation.audio.FluidRecordingQuality
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,7 +114,7 @@ sealed interface FluidRecorderStatus {
  * tornano tutti subito (R1, 26 novembre 2026): [start] e [resume] aspettano che il microfono si apra (di solito qualche
  * decina di millisecondi, di più su alcuni telefoni), [pause] e [discard] che il thread della cattura finisca la lettura in
  * corso (al più [FluidRecorderConfig.frameMillis]); [stop] sospende finché il file non è chiuso, e intanto ([closing]) gli
- * altri comandi tornano subito: [start] e [resume] falsi, [discard] vale lo stesso. Dal thread principale è
+ * altri comandi tornano subito: [start] e [resume] falsi, [pause], [discard] e [reset] senza effetto. Dal thread principale è
  * un'attesa breve al tocco; chi non la vuole li chiama da un altro thread, in fila (per esempio
  * `Dispatchers.Default.limitedParallelism(1)`), e legge l'esito da [status]. La lettura del microfono ha un thread suo,
  * alla priorità audio, che scrive il file e l'onda. [status] e [clipping] sono `StateFlow`; il tempo è un orologio
@@ -165,7 +167,8 @@ class FluidAudioRecorder(
    * R39-AB · Vero mentre [stop] chiude il file. Di solito un attimo; qualche secondo se il codificatore non risponde. Il
    * microfono si spegne appena finisce l'ultimo blocco (se è il codificatore a tenerlo fermo, al più due secondi e mezzo) e
    * [status] resta quello di prima, finché non diventa `Finished` o `Failed`. Intanto [start] e [resume] sono falsi e
-   * [discard] vale ancora. Nell'interfaccia: «Salvo…» col tasto rosso spento e «Annulla» acceso.
+   * [discard] non fa niente. Nell'interfaccia: «Salvo…», con «Fine» e il tasto rosso spenti; un «Annulla» acceso chiama
+   * [discardEvenIfSaving], e allora resta vero, con [status] già `Idle`, finché il microfono e il file non sono liberi.
    */
   val closing: StateFlow<Boolean> = _closing.asStateFlow()
 
@@ -174,14 +177,37 @@ class FluidAudioRecorder(
 
   private val lock = Any()
 
-  /** Una chiusura in corso. [discarded] si scrive sotto [lock]: chi ha annullato durante la chiusura vuole il file via. */
+  /** Una chiusura in corso. Finché non è [discarded] il nome [target] è suo; dopo può essere di un altro registratore. */
   private class Closing(val target: File, val output: FluidAudioWriter) {
     val result = CompletableDeferred<FluidRecording?>()
+
+    /** Vero quando uno [stop] la sta facendo. Sotto [lock]. */
+    var taken = false
     @Volatile var discarded = false
+      private set
+
+    /** Fa [change] sul file o accanto, solo se il nome è ancora suo. Solo passi brevi: chi annulla aspetta questi. */
+    @Synchronized fun onDisk(change: () -> Unit) {
+      if (!discarded) change()
+    }
+
+    /** Toglie il file adesso, mentre è ancora suo. Chi ci sta scrivendo finisce su un file senza nome. */
+    @Synchronized fun discard() {
+      if (discarded) return
+      discarded = true
+      target.delete()
+      FluidAudioEnvelopes.sidecar(target).delete()
+    }
   }
 
   /** La chiusura in corso, sotto [lock]. Finché c'è, [file], [writer] e i numeri della registrazione sono solo suoi. */
   private var closingJob: Closing? = null
+
+  /** Gli [stop] chiamati e non ancora arrivati al lavoro in fondo. Si alza senza lucchetto: chi salva non aspetta. */
+  private val saves = AtomicInteger()
+
+  /** Vero da quando si chiede di salvare a quando il file è consegnato. Sotto [lock]. */
+  private val saving: Boolean get() = closingJob != null || saves.get() > 0
 
   /** Il posto libero dove si registra, in byte. 0 o meno: non si sa. Le prove lo cambiano. */
   internal var freeSpace: (File) -> Long = { it.absoluteFile.parentFile?.usableSpace ?: 0L }
@@ -195,7 +221,7 @@ class FluidAudioRecorder(
   /** La configurazione della registrazione in corso (o dell'ultima): [config] con la qualità scelta a [start]. */
   val recordingConfig: FluidRecorderConfig get() = active
   private var file: File? = null
-  private var writer: FluidAudioWriter? = null
+  @Volatile private var writer: FluidAudioWriter? = null
   private var thread: Thread? = null
   @Volatile private var running = false
 
@@ -231,7 +257,7 @@ class FluidAudioRecorder(
    * prima ([closing]): non aspetta e non cambia [status], il microfono resta spento. Riprovare quando [closing] è falso.
    */
   fun start(target: File, quality: FluidRecordingQuality? = null): Boolean = synchronized(lock) {
-    if (closingJob != null) return false
+    if (saving) return false
     if (_status.value is FluidRecorderStatus.Recording || _status.value is FluidRecorderStatus.Paused) return false
     closeLeftover()
     active = if (quality != null) config.with(quality) else config
@@ -267,7 +293,7 @@ class FluidAudioRecorder(
 
   /** Riprende dopo una pausa, scrivendo in coda allo stesso file. Falso se il microfono non riparte, o durante [closing]. */
   fun resume(): Boolean = synchronized(lock) {
-    if (closingJob != null) return false
+    if (saving) return false
     val paused = _status.value as? FluidRecorderStatus.Paused ?: return false
     launch { _status.value = FluidRecorderStatus.Recording(paused.file) }
   }
@@ -275,42 +301,66 @@ class FluidAudioRecorder(
   /**
    * Finisce: chiude il file, toglie i silenzi se richiesto, salva l'onda accanto. Torna la registrazione, anche quando
    * manca qualcosa ([FluidRecording.complete] falso), o null se non ce n'era una, se il file non si apre ([status] lo dice)
-   * o se durante la chiusura [discard] l'ha buttata. Da solo non cancella mai dell'audio: un file che non si apre resta sul
-   * disco. Sospende sul thread di IO; intanto [closing] è vero. Un secondo [stop] aspetta il primo e torna lo stesso.
+   * o se intanto [discardEvenIfSaving] l'ha buttata. Da solo non cancella mai dell'audio: un file che non si apre resta sul
+   * disco. Sospende sul thread di IO; intanto [closing] è vero. Un secondo [stop] aspetta il primo e torna lo stesso: chi
+   * aggiunge il risultato a un elenco lo aggiunga una volta sola.
+   *
+   * **Salvare vale dalla chiamata**, e va fino in fondo anche se la coroutine si annulla (la schermata che si chiude): la
+   * registrazione si ritrova in [status], `Finished`. Dopo, nessuna pulizia la butta: né [discard], né [reset], né [start].
    */
-  suspend fun stop(): FluidRecording? = withContext(Dispatchers.IO) {
+  suspend fun stop(): FluidRecording? {
+    // Prima di cambiare thread: fra qui e il lavoro in fondo la schermata può già chiamare la sua pulizia.
+    val asked = writer != null
+    if (asked) {
+      saves.incrementAndGet()
+      _closing.value = true
+    }
+    return withContext(NonCancellable + Dispatchers.IO) { save(asked) }
+  }
+
+  private suspend fun save(asked: Boolean): FluidRecording? {
     var mine = false
     val job = synchronized(lock) {
-      closingJob ?: run {
-        val target = file ?: return@withContext null
-        val output = writer ?: return@withContext null
+      if (asked) saves.decrementAndGet()
+      val job = closingJob ?: beginClosing()
+      if (job == null) {
+        // Non c'era niente, o l'ha preso chi è arrivato prima.
+        if (saves.get() == 0) _closing.value = false
+      } else if (!job.taken) {
+        job.taken = true
         mine = true
-        Closing(target, output).also {
-          closingJob = it
-          _closing.value = true
-        }
       }
-    }
-    if (!mine) return@withContext job.result.await()
+      job
+    } ?: return null
+    if (!mine) return job.result.await()
     var outcome: FluidRecorderStatus = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown)
     try {
       outcome = close(job)
     } finally {
       settle(job, outcome)
     }
-    job.result.await()
+    return job.result.await()
+  }
+
+  /** La registrazione in corso passa alla chiusura. Null se non c'è. Sotto il lucchetto. */
+  private fun beginClosing(): Closing? {
+    val job = Closing(file ?: return null, writer ?: return null)
+    closingJob = job
+    _closing.value = true
+    return job
   }
 
   /**
    * La chiusura, **fuori dal lucchetto**: può durare secondi (un codificatore che non risponde), e chi tocca «Annulla» sul
    * thread principale non deve aspettarla. Può leggere [written], [envelope] e [active] perché finché [closingJob] c'è nessun
-   * altro comando li cambia, tranne [discard], che butta tutto.
+   * altro comando li cambia, tranne [discardEvenIfSaving], che butta tutto. Da quel momento il percorso può essere di un
+   * altro registratore: ogni cosa che si scrive o si toglie **per nome** passa da [Closing.onDisk].
    */
   private fun close(job: Closing): FluidRecorderStatus {
     halt()
     // Una cattura che si era fermata da sola ha perso almeno il blocco che non si è scritto.
     val whole = _status.value !is FluidRecorderStatus.Failed
-    val closed = job.output.closeKeeping()
+    val closed = job.output.closeKeeping { job.onDisk { job.target.delete() } }
     if (closed.samples == 0L && !closed.complete) {
       return FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, closed.error)
     }
@@ -325,7 +375,7 @@ class FluidAudioRecorder(
     if (config.trimSilence && !job.discarded) {
       val bounds = FluidAudioSilence.trimBounds(shape)
       if (bounds != null && (bounds.first > 0L || bounds.last + 1 < shape.durationMillis)) {
-        val cut = runCatching { FluidAudioTrim.trim(target, active.format, bounds.first, bounds.last + 1) }.getOrDefault(false)
+        val cut = runCatching { FluidAudioTrim.trim(target, active.format, bounds.first, bounds.last + 1, job::onDisk) }.getOrDefault(false)
         if (cut) {
           shape = FluidAudioEnvelopes.slice(shape, bounds.first, bounds.last + 1)
           duration = bounds.last + 1 - bounds.first
@@ -336,13 +386,13 @@ class FluidAudioRecorder(
     if (!target.isFile) {
       return FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, IOException("Registrazione non disponibile"))
     }
-    if (config.saveEnvelope && !job.discarded) runCatching { FluidAudioEnvelopes.save(target, shape) }
+    if (config.saveEnvelope) job.onDisk { runCatching { FluidAudioEnvelopes.save(target, shape) } }
     return FluidRecorderStatus.Finished(
       FluidRecording(target, duration, shape, active.format, trimmed, complete = whole && closed.complete),
     )
   }
 
-  /** Scrive com'è finita la chiusura, in un colpo solo: o [discard] è arrivato prima e il file se ne va, o è consegnato. */
+  /** Scrive com'è finita la chiusura, in un colpo solo: o [discardEvenIfSaving] è arrivato prima, o il file è consegnato. */
   private fun settle(job: Closing, outcome: FluidRecorderStatus) {
     val delivered = synchronized(lock) {
       file = null
@@ -350,22 +400,22 @@ class FluidAudioRecorder(
       closingJob = null
       val recording = (outcome as? FluidRecorderStatus.Finished)?.recording.takeUnless { job.discarded }
       if (job.discarded) {
-        job.target.delete()
-        wipe(job.target)
+        // Il file è già via ([discardEvenIfSaving]): qui il suo nome può essere di un altro. La cattura può avere aggiunto
+        // un ultimo blocco.
+        wipe()
       } else {
         if (recording != null) accumulatedNanos = recording.durationMillis * 1_000_000L
         _status.value = outcome
       }
       // Per ultimo: chi guarda non vede mai «non sto chiudendo» con lo stato di prima.
-      _closing.value = false
+      _closing.value = saves.get() > 0
       recording
     }
     job.result.complete(delivered)
   }
 
-  /** Niente più onda, tempo e file accanto: il registratore è a riposo. Sotto il lucchetto. */
-  private fun wipe(target: File?) {
-    target?.let { FluidAudioEnvelopes.sidecar(it).delete() }
+  /** Niente più onda e tempo: il registratore è a riposo. Sotto il lucchetto. */
+  private fun wipe() {
     envelope.clear()
     written = 0L
     accumulatedNanos = 0L
@@ -373,25 +423,50 @@ class FluidAudioRecorder(
   }
 
   /**
-   * Butta la registrazione in corso: il file si cancella, il registratore torna a riposo. Vince anche su uno [stop] che sta
-   * ancora chiudendo: torna subito, lo stato è [FluidRecorderStatus.Idle], quello [stop] torna null, e il file se ne va
-   * appena il codificatore lo lascia ([closing] torna falso). Una registrazione già consegnata
-   * ([FluidRecorderStatus.Finished]) non si tocca: quel file è dell'app.
+   * Butta la registrazione in corso: il file si cancella, il registratore torna a riposo, e quando torna il microfono è
+   * spento. È anche la pulizia di una schermata che se ne va, quindi **non tocca ciò che si è chiesto di salvare**: dopo
+   * [stop], finché [closing] è vero, non fa niente e il salvataggio va avanti. Una registrazione già consegnata
+   * ([FluidRecorderStatus.Finished]) resta: quel file è dell'app. Per un «Annulla» toccato apposta: [discardEvenIfSaving].
    */
   fun discard() {
     synchronized(lock) {
-      closingJob?.let {
-        it.discarded = true
-        resumedAtNanos = 0L
-        wipe(null)
-        return
-      }
+      if (saving) return
       halt()
       writer?.abandon()
       writer = null
-      val target = file
+      file?.let { FluidAudioEnvelopes.sidecar(it).delete() }
       file = null
-      wipe(target)
+      wipe()
+    }
+  }
+
+  /**
+   * R39-AB · **Butta la registrazione anche mentre [stop] la sta salvando.** Solo per un gesto chiaro della persona (il tasto
+   * «Annulla» accanto a «Salvo…»): mai come pulizia all'uscita di una schermata, dove va [discard].
+   *
+   * Torna subito. Il file si cancella adesso, [status] è [FluidRecorderStatus.Idle] e quello [stop] torna null. Fuori da un
+   * salvataggio fa come [discard]. Falso solo se è arrivato tardi: la registrazione è già consegnata
+   * ([FluidRecorderStatus.Finished]), il file è dell'app e qui non si tocca.
+   *
+   * **Il microfono.** Di solito si spegne entro un blocco ([FluidRecorderConfig.frameMillis]). Se in quel momento è il
+   * codificatore a essere fermo può restare acceso fino a due secondi e mezzo, con [status] già `Idle`; quell'audio si
+   * butta. [closing] lo dice: è spento per certo quando [closing] è falso. Chi mostra la spia del microfono la tenga accesa
+   * finché [closing] è vero; fino ad allora anche [start] è falso.
+   */
+  fun discardEvenIfSaving(): Boolean {
+    synchronized(lock) {
+      if (saving) {
+        val job = closingJob ?: beginClosing()
+        if (job != null) {
+          job.discard()
+          resumedAtNanos = 0L
+          wipe()
+          return true
+        }
+      }
+      if (_status.value is FluidRecorderStatus.Finished) return false
+      discard()
+      return true
     }
   }
 
@@ -401,7 +476,7 @@ class FluidAudioRecorder(
    */
   fun reset() {
     synchronized(lock) {
-      if (closingJob != null) return
+      if (saving) return
       if (_status.value is FluidRecorderStatus.Finished || _status.value is FluidRecorderStatus.Failed) {
         closeLeftover()
         _status.value = FluidRecorderStatus.Idle
@@ -427,7 +502,7 @@ class FluidAudioRecorder(
   }
 
   private fun pauseInternal(interrupted: Boolean) = synchronized(lock) {
-    if (closingJob != null) return@synchronized
+    if (saving) return@synchronized
     val recording = _status.value as? FluidRecorderStatus.Recording ?: return@synchronized
     halt()
     _status.value = FluidRecorderStatus.Paused(recording.file, interrupted)

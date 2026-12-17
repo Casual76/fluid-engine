@@ -50,7 +50,7 @@ class GatedCodec : ShadowMediaCodec() {
   }
 }
 
-/** R39-AB · N1: mentre `stop()` chiude, nessun altro comando mescola due registrazioni e «Annulla» annulla davvero. */
+/** R39-AB · N1: mentre `stop()` chiude, nessun altro comando mescola due registrazioni, e solo `discardEvenIfSaving()` butta. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [GatedCodec::class])
 class R39ABRecorderClosingTest {
@@ -145,11 +145,12 @@ class R39ABRecorderClosingTest {
       GatedCodec.gate = door
       val saving = async(Dispatchers.Default) { recorder.stop() }
       held()
-      quick("discard") { recorder.discard() }
+      quick("discardEvenIfSaving") { assertTrue(recorder.discardEvenIfSaving()) }
+      assertFalse("il file e' gia' via", first.exists())
       assertEquals(FluidRecorderStatus.Idle, recorder.status.value)
       assertEquals(0L, recorder.elapsedMillis())
-      assertTrue("il file si sta ancora togliendo", recorder.closing.value)
-      assertFalse("lo stesso nome si riusa solo dopo", recorder.start(first))
+      assertTrue("il codificatore non ha ancora finito", recorder.closing.value)
+      assertFalse("questo registratore riparte solo dopo", recorder.start(first))
       door.countDown()
       assertNull("chi aspettava la registrazione sa che non c'e'", saving.await())
       assertEquals(FluidRecorderStatus.Idle, recorder.status.value)
@@ -171,10 +172,13 @@ class R39ABRecorderClosingTest {
     delay(100)
     quick("start") { assertFalse(recorder.start(second)) }
     quick("pause") { recorder.pause() }
-    quick("discard") { recorder.discard() }
+    quick("discardEvenIfSaving") { assertTrue(recorder.discardEvenIfSaving()) }
     assertEquals(FluidRecorderStatus.Idle, recorder.status.value)
+    // C2: fermo nel codificatore il microfono e' ancora acceso, e l'app lo sa da `closing`.
+    assertTrue(mic.open && recorder.closing.value)
     gate.countDown()
     assertNull(saving.await())
+    assertFalse(recorder.closing.value)
     assertEquals(FluidRecorderStatus.Idle, recorder.status.value)
     assertFalse(first.exists())
     assertFalse("il microfono e' spento", mic.open)
@@ -205,6 +209,8 @@ class R39ABRecorderClosingTest {
     quick("resume") { assertFalse(recorder.resume()) }
     quick("pause") { recorder.pause() }
     quick("reset") { recorder.reset() }
+    quick("discard") { recorder.discard() }
+    assertTrue("la pulizia non butta ciò che si salva", first.isFile)
     mic.onInterrupted?.invoke()
     assertEquals("il microfono resta spento", 1, mic.starts.get())
     gate.countDown()
@@ -229,5 +235,70 @@ class R39ABRecorderClosingTest {
     assertTrue(recorder.start(second))
     recorder.discard()
     assertTrue(first.isFile)
+  }
+
+  /** C3 · Annullata la prima, un altro registratore usa lo stesso nome mentre la prima finisce: il file e' suo. */
+  @Test fun unAnnullataInRitardoNonToccaIlFileNuovoConLoStessoNome() = runBlocking {
+    for (trim in listOf(false, true)) {
+      GatedCodec.gate = null
+      GatedCodec.waiting.set(0)
+      val door = CountDownLatch(1)
+      val one = recording(trimSilence = trim)
+      one.pause()
+      GatedCodec.gate = door
+      val saving = async(Dispatchers.Default) { one.stop() }
+      held()
+      assertTrue(one.discardEvenIfSaving())
+      GatedCodec.gate = null
+      val two = recording()
+      door.countDown()
+      assertNull(saving.await())
+      assertTrue("il file nuovo c'e' ancora", first.isFile)
+      assertFalse("e non ha accanto l'onda di quella buttata", FluidAudioEnvelopes.sidecar(first).exists())
+      val saved = two.stop()
+      assertNotNull("${two.status.value}", saved)
+      assertTrue(saved!!.complete && first.isFile && first.length() > 0)
+      assertTrue("con la sua onda", FluidAudioEnvelopes.sidecar(first).isFile)
+      first.delete()
+      FluidAudioEnvelopes.sidecar(first).delete()
+    }
+  }
+
+  /** C3 · Lo stesso per il taglio dei silenzi, che finisce mettendo un file al posto di un altro. */
+  @Test fun unTaglioInRitardoNonSostituisceIlFileNuovo() {
+    val file = File(folder.root, "memo.wav")
+    FluidWavWriter(file, 8_000).apply { write(ShortArray(16_000) { 500 }, 16_000); finish() }
+    val before = file.readBytes()
+    assertFalse(FluidAudioTrim.trim(file, FluidRecordingFormat.Wav, 0L, 1_000L) { })
+    assertTrue("intatto", before.contentEquals(file.readBytes()))
+    assertEquals("nessun resto", listOf("memo.wav"), folder.root.list()!!.toList())
+    assertTrue(FluidAudioTrim.trim(file, FluidRecordingFormat.Wav, 0L, 1_000L))
+    assertTrue(file.length() < before.size)
+  }
+
+  /** «Annulla» nei momenti ai bordi: appena chiesto il salvataggio, e quando ormai e' consegnato. */
+  @Test fun annullareAppenaPrimaEAppenaDopo() = runBlocking {
+    repeat(20) {
+      val recorder = recording()
+      val screen = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined)
+      val saving = screen.async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { recorder.stop() }
+      assertTrue("si sa dalla chiamata", recorder.closing.value || recorder.status.value is FluidRecorderStatus.Finished)
+      val thrown = recorder.discardEvenIfSaving()
+      val saved = saving.await()
+      waitFor("la chiusura") { !recorder.closing.value }
+      assertEquals("buttata, oppure consegnata", thrown, saved == null)
+      assertEquals(thrown, !first.exists())
+      assertFalse(mic.open)
+      recorder.reset()
+    }
+    val recorder = recording()
+    val saved = recorder.stop()
+    assertFalse("tardi: il file e' dell'app", recorder.discardEvenIfSaving())
+    assertTrue(first.isFile)
+    assertEquals(FluidRecorderStatus.Finished(saved!!), recorder.status.value)
+    recorder.reset()
+    val again = recording()
+    assertTrue("senza un salvataggio fa come discard()", again.discardEvenIfSaving())
+    assertFalse(first.exists())
   }
 }

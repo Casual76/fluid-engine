@@ -60,11 +60,12 @@ internal class FluidClosedAudio(val samples: Long, val complete: Boolean, val er
 /**
  * R39-AB · La chiusura del registratore: il file è l'unica copia, quindi qui non si cancella mai dell'audio. Se qualcosa va
  * storto si chiude quel che c'è e si dice quanto ne resta. Si cancella solo un file in cui non è entrato neanche un suono.
+ * Lo toglie [remove], perché se intanto si è annullato quel nome può essere di un altro file.
  * [FluidAudioWriter.finish] resta severo, per chi l'originale ce l'ha ancora (i pezzi da trascrivere).
  */
-internal fun FluidAudioWriter.closeKeeping(): FluidClosedAudio = when (this) {
+internal fun FluidAudioWriter.closeKeeping(remove: () -> Unit): FluidClosedAudio = when (this) {
   is FluidWavWriter -> keep()
-  is FluidAacWriter -> keep()
+  is FluidAacWriter -> keep(remove)
   else -> error("scrittore sconosciuto")
 }
 
@@ -285,10 +286,11 @@ class FluidAacWriter(
    * fermato) si scrive lo stesso l'indice dei pacchetti già nel contenitore. Se anche l'indice dà errore il file resta: si
    * guarda se si apre, perché a disco pieno Android può averlo scritto nello spazio riservato e dare comunque errore.
    */
-  internal fun keep(): FluidClosedAudio {
+  internal fun keep(remove: () -> Unit): FluidClosedAudio {
     check(!released)
     if (samples == 0L) {
-      abandon()
+      release()
+      remove()
       return FluidClosedAudio(0L, complete = false, IOException("audio vuoto"))
     }
     var error: Exception? = null
@@ -299,7 +301,8 @@ class FluidAacWriter(
       error = failure
     }
     if (!wroteAudio) {
-      abandon()
+      release()
+      remove()
       return FluidClosedAudio(0L, complete = false, error ?: IOException("il codificatore AAC non ha prodotto niente"))
     }
     var indexed = false

@@ -194,7 +194,7 @@ class R39ABRecorderKeepsTest {
     // Il descrittore chiuso fa fallire la riscrittura finale, come un errore di I/O.
     val out = FluidWavWriter::class.java.getDeclaredField("out").apply { isAccessible = true }.get(writer)
     (out as java.io.RandomAccessFile).close()
-    val closed = writer.closeKeeping()
+    val closed = writer.closeKeeping { }
     assertFalse(closed.complete)
     assertEquals("quel che dice l'intestazione sul disco", 12_000L, closed.samples)
     assertTrue(file.isFile)

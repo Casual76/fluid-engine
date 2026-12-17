@@ -336,7 +336,13 @@ object FluidAudioTrim {
    * Taglia [file] a [fromMillis]..[toMillis]. Se non riesce, restituisce falso e il file resta com'era.
    * Due chiamate sullo stesso file operano in ordine.
    */
-  fun trim(file: File, format: FluidRecordingFormat, fromMillis: Long, toMillis: Long): Boolean {
+  fun trim(file: File, format: FluidRecordingFormat, fromMillis: Long, toMillis: Long): Boolean =
+    trim(file, format, fromMillis, toMillis) { it() }
+
+  /** R39-AB · Come [trim]; [onDisk] esegue la sostituzione del file, o non la esegue se quel nome non è più suo. */
+  internal fun trim(
+    file: File, format: FluidRecordingFormat, fromMillis: Long, toMillis: Long, onDisk: (change: () -> Unit) -> Unit,
+  ): Boolean {
     if (toMillis <= fromMillis) return false
     val source = runCatching { file.canonicalFile }.getOrElse { return false }
     val folder = source.parentFile ?: return false
@@ -353,11 +359,15 @@ object FluidAudioTrim {
             FluidRecordingFormat.Wav -> trimWav(source, temporary, fromMillis, toMillis)
             FluidRecordingFormat.Aac -> trimMp4(source, temporary, fromMillis, toMillis)
           }
+          var replaced = false
           if (done) {
             // Fra i due nomi non c'è un istante senza registrazione. Senza rename atomico il taglio fallisce.
-            Files.move(temporary.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            onDisk {
+              Files.move(temporary.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+              replaced = true
+            }
           }
-          done
+          replaced
         } finally {
           temporary.delete()
         }

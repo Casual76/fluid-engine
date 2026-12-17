@@ -1051,7 +1051,9 @@ if (current.audioReleased) AiAssistAttachments.releaseFile(context, jobId)
 Dopo un'interruzione si rilegge lo stato con lo stesso identificativo. `transcriptions()` ritrova i lavori
 senza testo. `observeTranscription` rilegge lo stato a intervalli crescenti e si chiude solo con un esito. Mentre Aria
 apre i suoi archivi (`not_ready` con `retryAfterMillis`) o se il suo processo cade, il flusso non emette, aspetta da uno a
-trenta secondi e rilegge (R39-AB; prima si chiudeva e il risultato restava non ritirato). `transcriptionStatus` dice
+trenta secondi e rilegge (R39-AB; prima si chiudeva e il risultato restava non ritirato). Lo stesso se PampAI non si trova
+(`not_installed`, anche mentre si aggiorna) o sbaglia una lettura (`failed`): il flusso si chiude con quel rifiuto solo dopo
+almeno tre letture di fila uguali in almeno dieci secondi. `transcriptionStatus` dice
 subito perché non arriva niente. Un'app compilata con un engine precedente si chiude ancora al primo `not_ready`: deve
 riaprire il flusso. Gli eventi del canale di ritorno
 sono avvisi brevi e possono perdersi. Un rinnovo concede di nuovo il permesso Android con lo stesso gettone,

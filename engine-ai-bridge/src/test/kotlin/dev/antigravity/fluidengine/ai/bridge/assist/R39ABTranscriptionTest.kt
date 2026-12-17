@@ -188,4 +188,97 @@ class R39ABTranscriptionTest {
       assertTrue(root.walk().none { it.name.startsWith(".stop-") })
     }
   }
+
+  /** N3 · Un collegamento che si rompe in un modo preciso, come mentre PampAI si aggiorna. */
+  private class Broken(scope: TestScope, host: () -> AiAssistHost) {
+    /** `open`, `missing`, `locate` (PampAI non c'e'), `disk` (un errore suo), o null. */
+    var fault: String? = null
+    val reads = mutableListOf<Long>()
+    private val found = AiAssistClient.Located.Found(AiAssistHostInfo("dev.pampa.pampai", "dev.pampa.pampai.ai.assist", 101))
+    val client = AiAssistClient(
+      AiAssistClientConfig(),
+      {
+        reads += scope.testScheduler.currentTime
+        if (fault == "locate") AiAssistClient.Located.Missing(AiAssistError(AiAssistError.NotInstalled)) else found
+      },
+      AiAssistConnector {
+        if (fault == "open") null else object : AiAssistConnection {
+          override fun close() {}
+          override fun call(method: String, json: JsonObject, onBatch: ((String) -> Unit)?, onHostDied: (() -> Unit)?): AiAssistReply = when {
+            fault == "missing" -> AiAssistReply.Missing
+            method == AiAssistProtocol.METHOD_NEGOTIATE ->
+              AiAssistReply.Ok(AiAssistHostProvider.dispatchImportOrNegotiate(method, host(), NotesP7, json.toString(), null))
+            fault == "disk" -> AiAssistReply.Ok(AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed)))
+            else -> AiAssistReply.Ok(AiAssistHostProvider.dispatchExtension(method, host(), NotesCaller, json, null).response)
+          }
+        }
+      },
+      StandardTestDispatcher(scope.testScheduler),
+    )
+  }
+
+  private val faults = listOf("open", "missing", "locate", "disk")
+
+  @Test fun unAssenzaDiUnMomentoNonChiudeLosservazione() = runTest {
+    for (fault in faults) scenario {
+      start()
+      val line = Broken(scope, { host })
+      val seen = mutableListOf<AiAssistTranscriptionStatus>()
+      // Anche la primissima lettura puo' cadere nel momento sbagliato.
+      for (late in listOf(false, true)) {
+        line.fault = if (late) null else fault
+        val job = scope.launch { line.client.observeTranscription(First).collect { seen += it } }
+        scope.pass(500)
+        line.fault = fault
+        scope.pass(6_000)
+        assertTrue("$fault: il lavoro e' vivo", job.isActive)
+        assertTrue("$fault: nessuno stato finto ${seen.map { it.state }}", seen.none { it.state == "refused" })
+        line.fault = null
+        scope.pass(10_000)
+        assertTrue("$fault: ${seen.map { it.state }}", seen.isNotEmpty() && job.isActive)
+        if (late) {
+          worker.runWorker()
+          scope.pass(60_000)
+          assertEquals(fault, "done", seen.last().state)
+          assertTrue(job.isCompleted)
+        } else job.cancel()
+      }
+    }
+  }
+
+  @Test fun unAssenzaConfermataChiude() = runTest {
+    for (fault in faults) scenario {
+      start()
+      val line = Broken(scope, { host })
+      val seen = mutableListOf<AiAssistTranscriptionStatus>()
+      val job = scope.launch { line.client.observeTranscription(First).collect { seen += it } }
+      scope.pass(500)
+      line.fault = fault
+      line.reads.clear()
+      scope.pass(60_000)
+      assertTrue("$fault: ${line.reads}", job.isCompleted)
+      assertEquals(listOf("refused"), seen.drop(1).map { it.state })
+      assertEquals(if (fault == "disk") AiAssistError.Failed else AiAssistError.NotInstalled, seen.last().error?.code)
+      assertTrue("almeno tre letture: ${line.reads}", line.reads.size >= 3)
+      assertTrue("e almeno dieci secondi: ${line.reads}", line.reads.last() - line.reads.first() >= 10_000)
+    }
+  }
+
+  @Test fun assenzeSeparateNonSiSommano() = runTest {
+    scenario {
+      start()
+      val line = Broken(scope, { host })
+      val seen = mutableListOf<AiAssistTranscriptionStatus>()
+      val job = scope.launch { line.client.observeTranscription(First).collect { seen += it } }
+      repeat(8) {
+        line.fault = "open"
+        scope.pass(6_000)
+        line.fault = null
+        scope.pass(30_000)
+      }
+      assertTrue(job.isActive)
+      assertTrue(seen.none { it.state == "refused" })
+      job.cancel()
+    }
+  }
 }

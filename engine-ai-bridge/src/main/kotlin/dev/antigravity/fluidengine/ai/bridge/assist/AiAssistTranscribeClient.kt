@@ -77,18 +77,29 @@ suspend fun AiAssistClient.transcriptionStatus(jobId: String, partial: Boolean =
  * Il campanello è un invito a rileggere. Anche senza callback, dopo la morte di un processo, lo stato è durevole.
  *
  * Il flusso si chiude solo con un esito: il lavoro finito, o un rifiuto che rileggere non cambia (consenso tolto, risultato
- * scaduto, PampAI da installare o aggiornare). R39-AB · Se PampAI sta ancora aprendo i suoi archivi, o il suo processo cade
- * durante la lettura, il lavoro è ancora vivo: il flusso non emette niente, aspetta e rilegge, ogni volta più di rado (da un
- * secondo a trenta). Per sapere subito perché non arriva niente c'è [transcriptionStatus].
+ * scaduto, PampAI da aggiornare). R39-AB · Se PampAI sta ancora aprendo i suoi archivi, o il suo processo cade durante la
+ * lettura, il lavoro è ancora vivo: il flusso non emette niente, aspetta e rilegge, ogni volta più di rado (da un secondo a
+ * trenta). Se PampAI non si trova ([AiAssistError.NotInstalled], anche mentre si aggiorna) o sbaglia una lettura
+ * ([AiAssistError.Failed]) fa lo stesso, e si chiude con quel rifiuto solo quando è confermato: almeno tre letture di fila
+ * con lo stesso errore, in almeno dieci secondi. Per sapere subito perché non arriva niente c'è [transcriptionStatus].
  */
 fun AiAssistClient.observeTranscription(jobId: String): Flow<AiAssistTranscriptionStatus> = flow {
   var wait = FirstReadMillis
   var away = false
+  var doubt: String? = null
+  var doubts = 0
+  var doubtMillis = 0L
   while (true) {
     val state = transcriptionStatus(jobId)
-    if (state.away) {
+    val code = state.doubt
+    if (code != doubt) { doubt = code; doubts = 0; doubtMillis = 0 }
+    if (code != null) doubts++
+    val confirmed = code != null && doubts >= ConfirmReads && doubtMillis >= ConfirmMillis
+    if (state.away || code != null && !confirmed) {
       away = true
-      delay(maxOf(wait, state.error?.retryAfterMillis ?: 0))
+      val pause = maxOf(wait, state.error?.retryAfterMillis ?: 0)
+      doubtMillis += pause
+      delay(pause)
     } else {
       if (away) wait = FirstReadMillis
       away = false
@@ -102,9 +113,17 @@ fun AiAssistClient.observeTranscription(jobId: String): Flow<AiAssistTranscripti
 
 private const val FirstReadMillis = 1_000L
 
+/** Quante letture uguali, e in quanto tempo, perché un'assenza o un errore di PampAI non siano di un momento. */
+private const val ConfirmReads = 3
+private const val ConfirmMillis = 10_000L
+
 /** PampAI non ha potuto dire com'è il lavoro: si sta avviando, o la chiamata è caduta. Non è un esito. */
 private val AiAssistTranscriptionStatus.away: Boolean
   get() = starting || state == "refused" && error?.code == AiAssistError.Interrupted
+
+/** Un rifiuto che può essere di un momento: PampAI non trovata (si aggiorna) o un suo errore di lettura. Va confermato. */
+private val AiAssistTranscriptionStatus.doubt: String?
+  get() = error?.code?.takeIf { state == "refused" && (it == AiAssistError.NotInstalled || it == AiAssistError.Failed) }
 
 @Deprecated("Firma R38 precedente.", level = DeprecationLevel.HIDDEN)
 suspend fun AiAssistClient.resumeTranscription(jobId: String, uri: String? = null, uncertain: String? = null, words: String? = null) =

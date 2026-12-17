@@ -295,7 +295,9 @@ Box(
   vetro): il menu che nasce da un tasto parte con la smerigliatura del tasto e si posa con quella del pannello.
   Con `driveExternally` un progresso di **1 esatto** (o 0) vuol dire fermo, e il peso si posa in quel fotogramma: chi taglia
   a 1 una molla che lo supera tenga il progresso appena sotto finché si muove, o velo e smerigliatura scattano. Il pop-up
-  lo fa (al più 0,9999 in viaggio); prima la sfocatura passava da 8,8 a 16,3 dp in un fotogramma, a ogni apertura.
+  lo fa (al più 0,9999 in viaggio); prima la sfocatura passava da 8,8 a 16,3 dp in un fotogramma, a ogni
+  apertura da un'origine o da una sorgente. Vale alla velocità normale delle animazioni: con la scala di sistema a metà o meno
+  le molle si posano prima del peso, e uno scatto più piccolo resta.
 - **Col vetro di prima** a riposo è una lastra della 3.0: la stessa funzione di `glassSurface` di prima per sfocatura,
   lente, frangia e pressione (`physicsLensUniforms`), il bordo e l'ombra registrati con la ricetta del renderer. Che la
   taglia che conta sia quella della **sagoma** (non del nodo) vale per i due materiali: è la «regola della taglia» di

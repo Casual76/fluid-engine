@@ -124,6 +124,7 @@ class R39FY82PopoverFrostStepTest(private val scene: String) {
 
   private var frame = 0
   private var shown: FrostProbe.Reading? = null
+  private var previous: FrostProbe.Reading? = null
   private var worst = 0f
   private var worstText = ""
   private var drawn = 0
@@ -206,16 +207,18 @@ class R39FY82PopoverFrostStepTest(private val scene: String) {
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     draw()
     frame++
-    val now = FrostProbe.readings.lastOrNull() ?: return@repeat
+    val now = FrostProbe.readings.lastOrNull() ?: run { previous = null; return@repeat }
     drawn++
-    val before = shown
-    if (before != null && before.surface == now.surface && abs(now.blurDp - before.blurDp) > abs(worst)) {
+    // Anche se la superficie è stata rifatta: a schermo il pannello è lo stesso.
+    val before = previous
+    if (before != null && abs(now.blurDp - before.blurDp) > abs(worst)) {
       worst = now.blurDp - before.blurDp
       worstText = "fotogramma %d: %.2f → %.2f dp, peso %.3f → %.3f, progresso %.4f → %.4f".format(
         Locale.ROOT, frame, before.blurDp, now.blurDp, before.weight, now.weight, before.progress, now.progress,
       )
     }
     shown = now
+    previous = now
   }
 
   /** Robolectric disegna la finestra solo per una cattura: qui si registra il disegno, senza calcolarne i pixel. */

@@ -1268,7 +1268,6 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
   }
 
   fun detach() {
-    if (entry.focusTrap === this) entry.focusTrap = null
     host.focusKeepers -= keeper
   }
 

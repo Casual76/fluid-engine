@@ -44,6 +44,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
@@ -55,12 +56,15 @@ import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidContextMenuAnchor
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassModalObscured
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidContextMenu
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -428,6 +432,66 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     compose.runOnIdle { manager!!.clearFocus(force = true) }
     firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
     assertFalse(open.value)
+  }
+
+  /** Dopo «Fine» il fuoco resta nel foglio: il primo Tab non passa dalla pagina, nemmeno senza cambiare modo prima. */
+  @Test fun dopoFineIlPrimoTabDirettoEntraNelFoglio() {
+    show {
+      val manager = LocalFocusManager.current
+      BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
+      Stop("Fine") { manager.clearFocus() }
+    }
+    tap("campo").assertIsFocused()
+    tap("Fine")
+    window().performKeyInput { pressKey(Key.Tab) }
+    compose.waitForIdle()
+    assertEquals("campo", focused())
+  }
+
+  /** Una pagina con più controlli: il primo Tab entra nell'avviso, non nel controllo accanto al cursore. */
+  @Test fun dallaPaginaIlPrimoTabEntraNellAvviso() {
+    org.junit.Assume.assumeTrue("La firma di sempre non sa niente del fuoco", descendants)
+    withoutSheet()
+    tap("pagina").assertIsFocused()
+    compose.runOnIdle { alert.value = true }
+    compose.waitForIdle()
+    assertEquals(listOf("Annulla", "Elimina", "Annulla"), List(3) { press(Key.Tab); focused() })
+  }
+
+  /** Un menu aperto dal foglio non ha la trappola: il suo Tab però non entra nel foglio che copre. */
+  @Test fun ilTabDelMenuNonEntraNelFoglioSotto() {
+    show(keyboard = true) {
+      Stop("uno")
+      val menu = rememberFluidContextMenu({ listOf(FluidContextAction("Copia") {}, FluidContextAction("Sposta") {}) })
+      BasicText(
+        "Altro",
+        Modifier.testTag("Altro").size(160.dp, 44.dp).fluidContextMenuAnchor(menu).clickable { menu.open() },
+      )
+    }
+    press(Key.Tab)
+    assertEquals("Altro", focused())
+    press(Key.Enter)
+    compose.onNodeWithText("Sposta").assertExists()
+    val seen = List(6) { press(Key.Tab); focused() }
+    assertFalse("Il Tab è entrato nel foglio sotto il menu · $seen", seen.any { it in listOf("uno", "Altro") })
+  }
+
+  /** L'app porta il cursore nella pagina col foglio aperto; un avviso si apre e si chiude: si torna al foglio. */
+  @Test fun chiusoUnAvvisoIlFuocoNonTornaNellaPaginaSottoIlFoglio() {
+    show { Stop("uno") }
+    compose.runOnIdle { page.requestFocus() }
+    compose.waitForIdle()
+    assertEquals("pagina", focused())
+    compose.runOnIdle { input!!.requestInputMode(InputMode.Keyboard) }
+    compose.runOnIdle { alert.value = true }
+    compose.waitForIdle()
+    assertEquals("Annulla", focused())
+    press(Key.Escape)
+    assertFalse(alert.value)
+    assertTrue(open.value)
+    assertEquals("Il fuoco è sul foglio, non nella pagina che copre", null, focused())
+    press(Key.Tab)
+    assertEquals("uno", focused())
   }
 
   @Test fun leFrecceSiMuovonoNelFoglioESiFermanoAiBordi() {

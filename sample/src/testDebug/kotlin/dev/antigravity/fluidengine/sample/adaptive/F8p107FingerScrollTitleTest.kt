@@ -6,9 +6,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import dev.antigravity.fluidengine.sample.isDockedTitle
+import dev.antigravity.fluidengine.sample.isLargeTitle
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,9 +44,9 @@ class F8p107FingerScrollTitleTest : F8p103ShellTest() {
   private fun look(label: String): Pair<Int, String> {
     val image = frame() ?: error("la copia della finestra non riesce")
     val column = listColumn() ?: error("la colonna della lista non c'è")
-    val large = nodes(hasText("Posta in arrivo") and isHeading()).firstOrNull()?.boundsInRoot
+    val large = nodes(hasText("Posta in arrivo") and isLargeTitle).firstOrNull()?.boundsInRoot
     // Il titolo agganciato: nella colonna della lista (la voce della barra laterale ha lo stesso testo) e largo più di zero.
-    val docked = nodes(hasText("Posta in arrivo") and !isHeading()).map { it.boundsInRoot }
+    val docked = nodes(hasText("Posta in arrivo") and isDockedTitle).map { it.boundsInRoot }
       .firstOrNull { it.top < 130f && it.width > 0f && it.left >= column.left }
     val box = docked?.let { pixels(image, Rect(it.left, 0f, it.right, BarRowPx)) }
     val ink = box?.let { ink(image, it) } ?: 0

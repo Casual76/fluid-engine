@@ -39,7 +39,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -47,6 +46,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.sample.isDockedTitle
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigationOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
@@ -556,8 +556,8 @@ class F8p103bJourneyFollowsTest : F8p103bShellTest() {
     return titleCandidates().firstOrNull { it.top < 200f && it.width > 0f && it.right > column.left + 1f }
   }
 
-  /** Tutti i nodi «Posta in arrivo» che non sono un titolo grande, coi loro riquadri: per il registro. */
-  private fun titleCandidates(): List<Rect> = nodes(hasText("Posta in arrivo") and !isHeading()).map { it.boundsInRoot }
+  /** Tutti i titoli agganciati «Posta in arrivo», coi loro riquadri: per il registro. */
+  private fun titleCandidates(): List<Rect> = nodes(hasText("Posta in arrivo") and isDockedTitle).map { it.boundsInRoot }
 
   /**
    * [count] fotogrammi dopo [change], con [during] prima di ognuno: i fotogrammi in cui un contenuto è fuori dal suo vetro,

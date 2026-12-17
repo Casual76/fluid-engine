@@ -150,18 +150,18 @@ class F8p82ZoneSwitchTitleTest {
 
   private fun nodes() = compose.onAllNodes(SemanticsMatcher("ogni nodo") { true }).fetchSemanticsNodes()
 
-  /** Il titolo che la barra dell'host dice (i testi delle zone che non sono un'intestazione). */
-  private fun barTitle(): String = nodes().filter { SemanticsProperties.Heading !in it.config }
+  /** Il titolo che la barra dell'host dice (quello agganciato). */
+  private fun barTitle(): String = nodes().filter { it.dockedTitle }
     .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
     .filter { it in zones.values }.distinct().sorted().joinToString("+")
 
   private fun headingBounds(title: String): Rect = nodes().first { node ->
-    SemanticsProperties.Heading in node.config &&
+    node.largeTitle &&
       node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == title }
   }.boundsInRoot
 
   private fun barTitleBounds(title: String): Rect = nodes().first { node ->
-    SemanticsProperties.Heading !in node.config &&
+    node.dockedTitle &&
       node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == title }
   }.boundsInRoot
 

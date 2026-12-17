@@ -47,6 +47,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.sample.isDockedTitle
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigationOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
@@ -474,7 +475,7 @@ class F8p103DockedTitleDiscTest : F8p103ShellTest() {
   }
 
   private fun look(frame: Int, image: Bitmap): Look? {
-    val node = nodes(hasText("Posta in arrivo") and !isHeading()).firstOrNull { it.boundsInRoot.top < 130f } ?: return null
+    val node = nodes(hasText("Posta in arrivo") and isDockedTitle).firstOrNull { it.boundsInRoot.top < 130f } ?: return null
     val layouts = ArrayList<TextLayoutResult>()
     node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
     val text = layouts.firstOrNull() ?: return null
@@ -740,7 +741,7 @@ class F8p103MailShellDiagTest : F8p103ShellTest() {
     val column = listColumn()
     return "lista=${column?.let { "%.0f..%.0f".format(it.left, it.right) } ?: "-"} " +
       "campo=${at(inBar(hasText("Cerca nella posta", substring = true)))} avatar=${at(inBar(hasContentDescription("Account")))} " +
-      "indietro=${at(inBar(hasContentDescription("Indietro")))} titolo=${at(inBar(hasText("Posta in arrivo") and !isHeading()))} " +
+      "indietro=${at(inBar(hasContentDescription("Indietro")))} titolo=${at(inBar(hasText("Posta in arrivo") and isDockedTitle))} " +
       "chat=${at(inBar(hasText("Chat") and isHeading()))} " +
       "viaggi=${FluidGlassContainerDiagnostics.totalJourneys} ripartiti=${FluidGlassContainerDiagnostics.totalRetargets} " +
       "arrivi=${FluidGlassContainerDiagnostics.totalArrivals} " +

@@ -27,8 +27,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -127,10 +125,7 @@ class FluidActivityPillUiTest {
     settle()
   }
 
-  /** Quante volte TalkBack legge [title]: la scritta animata della barra (R39) è un nodo in più, nascosto. */
-  private fun titles(title: String = "Posta"): Int = compose
-    .onAllNodes(hasText(title) and SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility))
-    .fetchSemanticsNodes().size
+  private fun titles(): Int = compose.onAllNodesWithText("Posta").fetchSemanticsNodes().size
 
   @Test fun `la pillola prende il posto del titolo e TalkBack la legge`() {
     val activities = FluidActivityHostState()
@@ -297,16 +292,16 @@ class FluidActivityPillUiTest {
     }
     settle()
     val half = compose.onRoot().fetchSemanticsNode().boundsInRoot.width / 2f
-    val listTitles = titles("Posta")
-    val detailTitles = titles("Riunione")
+    val listTitles = compose.onAllNodesWithText("Posta").fetchSemanticsNodes().size
+    val detailTitles = compose.onAllNodesWithText("Riunione").fetchSemanticsNodes().size
     activities.publish(FluidActivity.sync())
     settle()
     assertTrue("di serie nella barra del dettaglio", pills().single().boundsInRoot.left >= half)
-    assertEquals("la lista tiene il titolo", listTitles, titles("Posta"))
-    assertEquals(detailTitles - 1, titles("Riunione"))
+    assertEquals("la lista tiene il titolo", listTitles, compose.onAllNodesWithText("Posta").fetchSemanticsNodes().size)
+    assertEquals(detailTitles - 1, compose.onAllNodesWithText("Riunione").fetchSemanticsNodes().size)
     activities.pane = FluidPaneRole.List
     settle()
     assertTrue("l'app la sposta nella lista", pills().single().boundsInRoot.right <= half)
-    assertEquals(detailTitles, titles("Riunione"))
+    assertEquals(detailTitles, compose.onAllNodesWithText("Riunione").fetchSemanticsNodes().size)
   }
 }

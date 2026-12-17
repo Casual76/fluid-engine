@@ -17,12 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.sample.isDockedTitle
+import dev.antigravity.fluidengine.sample.isLargeTitle
 import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
@@ -82,13 +83,13 @@ class R38MG19RtlTitleTest {
   private val screenWidthPx get() = compose.activity.window.decorView.width.toFloat()
 
   private fun barTitleBounds(title: String): Rect =
-    compose.onAllNodes(hasText(title) and !isHeading(), useUnmergedTree = true)
+    compose.onAllNodes(hasText(title) and isDockedTitle, useUnmergedTree = true)
       .fetchSemanticsNodes()
       .single()
       .boundsInRoot
 
   private fun largeTitleBounds(title: String): Rect =
-    compose.onNode(hasText(title) and isHeading(), useUnmergedTree = true)
+    compose.onNode(hasText(title) and isLargeTitle, useUnmergedTree = true)
       .fetchSemanticsNode()
       .boundsInRoot
 

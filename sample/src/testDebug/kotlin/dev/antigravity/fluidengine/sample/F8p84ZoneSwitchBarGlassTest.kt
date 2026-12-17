@@ -149,12 +149,12 @@ class F8p84ZoneSwitchBarGlassTest {
   private fun nodes() = compose.onAllNodes(SemanticsMatcher("ogni nodo") { true }).fetchSemanticsNodes()
 
   private fun headingBounds(title: String): Rect = nodes().first { node ->
-    SemanticsProperties.Heading in node.config &&
+    node.largeTitle &&
       node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == title }
   }.boundsInRoot
 
   private fun barTitleBounds(title: String): Rect = nodes().first { node ->
-    SemanticsProperties.Heading !in node.config &&
+    node.dockedTitle &&
       node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == title }
   }.boundsInRoot
 

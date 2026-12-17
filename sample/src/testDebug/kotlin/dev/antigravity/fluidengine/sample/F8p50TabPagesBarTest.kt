@@ -157,7 +157,7 @@ class F8p50TabPagesBarTest {
 
   private fun bar(): Bar {
     val nodes = compose.onAllNodes(SemanticsMatcher("ogni nodo") { true }).fetchSemanticsNodes()
-    val shown = nodes.filter { SemanticsProperties.Heading !in it.config }
+    val shown = nodes.filter { it.dockedTitle }
       .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
       .filter { it in titles }
     val keys = nodes.flatMap { node -> node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } }
@@ -167,7 +167,7 @@ class F8p50TabPagesBarTest {
 
   /** Il titolo grande della pagina in vista (l'intestazione), se ce n'è uno. */
   private fun headings(): List<String> =
-    compose.onAllNodes(SemanticsMatcher("intestazione") { SemanticsProperties.Heading in it.config })
+    compose.onAllNodes(isLargeTitle)
       .fetchSemanticsNodes()
       .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
 

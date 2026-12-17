@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.sample.isDockedTitle
+import dev.antigravity.fluidengine.sample.isLargeTitle
 import dev.antigravity.fluidengine.sample.novita.NewElementsPageAt
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigationOptions
@@ -553,7 +555,7 @@ class F8p93TitleSameFrameTest {
   private var docked = false
 
   private fun anchor(): Rect {
-    val title = if (docked) hasText("Posta in arrivo") and !isHeading() else hasText("Posta in arrivo") and isHeading()
+    val title = if (docked) hasText("Posta in arrivo") and isDockedTitle else hasText("Posta in arrivo") and isLargeTitle
     return compose.onAllNodes(title, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot
   }
 

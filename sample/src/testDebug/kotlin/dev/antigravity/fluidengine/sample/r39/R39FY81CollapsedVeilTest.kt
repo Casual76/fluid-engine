@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -25,6 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.sample.isDockedTitle
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -108,8 +108,8 @@ class R39FY81CollapsedVeilTest {
     R39Pixels.settle(compose, 800)
   }
 
-  /** Il titolo agganciato: la copia «Statistiche» che non fa da intestazione (quella della barra). */
-  private fun dockedTitle(): SemanticsNode? = compose.onAllNodes(hasText("Statistiche") and isHeading().not(), useUnmergedTree = true)
+  /** Il titolo agganciato: la copia «Statistiche» della barra. */
+  private fun dockedTitle(): SemanticsNode? = compose.onAllNodes(hasText("Statistiche") and isDockedTitle, useUnmergedTree = true)
     .fetchSemanticsNodes().firstOrNull()
 
   private class Reading(val background: Int, val band: Int, val open: Int) {

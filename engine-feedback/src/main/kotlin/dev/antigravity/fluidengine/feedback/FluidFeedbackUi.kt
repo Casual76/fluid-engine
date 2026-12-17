@@ -592,7 +592,7 @@ private fun FeedbackSheet(
   // lo compone l'host dei modali, che non vede una lingua scelta più in basso.
   val configuration = LocalConfiguration.current
   val language = configuration.locales.toLanguageTags()
-  val headings = labels.locale ?: if (configuration.locales.isEmpty) Locale.getDefault() else configuration.locales.get(0)
+  val headings = labels.locale ?: configuration.locales[0] ?: locale
   val visible = state.phase == FeedbackPhase.Composing && state.shareItem == null
   // Le informazioni si raccolgono all'apertura (la coda si legge in sottofondo) e restano per la bozza. F8.98: se la lingua
   // cambia senza ricreare l'attività si raccolgono di nuovo, coi nomi nella lingua nuova.

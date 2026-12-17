@@ -600,6 +600,27 @@ internal fun fluidSearchLegacyActions(
 internal fun toolbarSearchOffset(availablePx: Int, rowPx: Int, fraction: Float): Int =
   ((availablePx - rowPx).coerceAtLeast(0) * fraction.coerceIn(0f, 1f)).roundToInt()
 
+/**
+ * R39-AC · Quanto puo' essere alto il vetro del campo che cresce, in px. Pura. Di serie lo spazio fra il velo in alto e la
+ * tastiera ([underVeilPx], P-92). Quando li' non ci sta nemmeno una riga di scrittura ([rowPx], la riga del campo col testo
+ * alla sua scala) **vince la riga**: il campo la tiene intera e sale sopra il velo, come nella R38 (scelta di Alessio del 16
+ * dicembre 2026). Mai oltre [windowPx], la finestra sopra la tastiera: il campo non dichiara limiti fuori dallo schermo.
+ */
+internal fun toolbarSearchFieldRoom(underVeilPx: Int, rowPx: Int, windowPx: Int): Int =
+  maxOf(underVeilPx, minOf(rowPx, windowPx)).coerceAtLeast(0)
+
+/**
+ * R39-AC · La riga del campo in basso quando sopra la tastiera resta meno della sua altezza (schermo diviso, tastiera alta):
+ * tiene la sua misura [row] e sta appoggiata alla tastiera, salendo fino a [above] px oltre il bordo alto dello spazio.
+ * Schiacciata o posata dall'alto finiva dietro la tastiera.
+ */
+private fun Modifier.toolbarSearchTightRow(row: Dp, above: Int): Modifier = layout { measurable, constraints ->
+  val rowPx = row.roundToPx()
+  val placeable = measurable.measure(constraints.copy(minHeight = rowPx, maxHeight = rowPx))
+  val room = constraints.maxHeight
+  layout(placeable.width, room) { placeable.place(0, maxOf(room - rowPx, -above)) }
+}
+
 /** Altezza utilizzabile in coordinate fisiche, inclusi host già ridimensionati o spostati da Android. */
 internal fun searchImeHeight(hostHeight: Int, hostTop: Int, imeTop: Int, gap: Int): Int =
   (imeTop - hostTop - gap).coerceIn(0, hostHeight)
@@ -751,11 +772,18 @@ internal fun FluidToolbarSearchOverlay(
       // scrive è un cambio del contenitore che il piano segue senza viaggio; aprire e chiudere viaggiano come sempre.
       val grows = fluidSearchGrows(search.spec)
       // P-92: il viewport ha già tolto la tastiera (anche se consumata dal genitore), la distanza e la fascia
-      // sopra i tasti. In basso resta da togliere la riga dei tasti e la coda effettiva del velo.
+      // sopra i tasti. In basso resta da togliere la riga dei tasti e la coda effettiva del velo. Se cosi' non resta
+      // nemmeno una riga, la riga vince sul velo (R39-AC, [toolbarSearchFieldRoom]).
       val excluded = if (grows && bottom) with(LocalDensity.current) {
         (FluidScreenDefaults.topOverlayInset() - topInset).roundToPx()
       } else 0
-      val fieldRoom = (available - excluded.coerceAtLeast(0)).coerceAtLeast(0)
+      val topInsetPx = with(LocalDensity.current) { topInset.roundToPx() }
+      val fieldRoom = toolbarSearchFieldRoom(
+        underVeilPx = available - excluded.coerceAtLeast(0),
+        rowPx = if (grows) with(LocalDensity.current) { toolbarSearchOneRow(FluidSearchFieldDefaults.BarFieldHeight).roundToPx() } else 0,
+        windowPx = available + topInsetPx,
+      )
+      val tight = grows && bottom && available < with(LocalDensity.current) { rowHeight.roundToPx() }
       val target = if (grows && !pose.hidden) fluidSearchFieldExtraPx(growth.contentPx, growth.rowPx, pose.compact).toFloat() else 0f
       val posed = ToolbarSearchGrowthKey(pose.compact, pose.hidden, active, pose.left, pose.width)
       val poseChanged = growth.posed != null && growth.posed != posed
@@ -779,8 +807,9 @@ internal fun FluidToolbarSearchOverlay(
       search.spec.composer?.halo?.let { aura -> SideEffect { aura.fieldActiveChanged(active) } }
       // F8.106 · Il campo in basso si fa conoscere dall'avviso in basso, che gli si posa sopra (anche sopra la tastiera).
       val noticeAvoids = if (bottom && !hidden) Modifier.fluidNotificationAvoidance() else Modifier
-      Box(Modifier.fillMaxWidth().offset { IntOffset(0, toolbarSearchOffset(available, rowHeight.roundToPx(), position.value)) }
-        .height(rowHeight).then(noticeAvoids).then(if (outgoing != null) Modifier.toolbarSearchHoldsTouches() else Modifier)
+      val rowPlace = if (tight) Modifier.toolbarSearchTightRow(rowHeight, topInsetPx)
+        else Modifier.offset { IntOffset(0, toolbarSearchOffset(available, rowHeight.roundToPx(), position.value)) }.height(rowHeight)
+      Box(Modifier.fillMaxWidth().then(rowPlace).then(noticeAvoids).then(if (outgoing != null) Modifier.toolbarSearchHoldsTouches() else Modifier)
         .then(if (active) Modifier else Modifier.fluidToolbarMinimizeLayer(minimize, towardsBottom = search.atBottom))) {
         // L'alone del composer (F6B.7): dietro al vetro e sopra il suo bordo, fuori dal piano e fuori dalla sua cattura.
         if (halo != null) ToolbarSearchHaloLayer(halo, frame, behind = true)
@@ -1912,7 +1941,7 @@ private fun ToolbarSearchField(
           // fino al bordo (`fluidComposerTrayScroll`) è larga quanto il vetro e tiene da sé il margine ai lati.
           val trayRoom = remember { ToolbarSearchTrayRoom() }
           // Riservare prima una riga di scrittura. Il vassoio e i comandi ripiegati usano lo spazio restante.
-          val spare = (room - line.row).coerceAtLeast(0.dp)
+          val spare = (room - toolbarSearchOneRow(height)).coerceAtLeast(0.dp)
           val commands = folded && expanded && accessory != null
           val trayMax = if (commands) (spare - line.row).coerceAtLeast(0.dp) else spare
           FluidGlassContentTransition(tray.shown, modifier = Modifier.heightIn(max = trayMax), contentAlignment = Alignment.BottomStart) { shown ->
@@ -2100,6 +2129,27 @@ private fun toolbarSearchTextLine(height: Dp): ToolbarSearchTextLine {
   }
   return toolbarSearchTextLine(height, line, density)
 }
+
+/**
+ * R39-AC · Quanto e' alto il campo che cresce con **una** riga di testo, in un campo alto [height]: la riga in basso
+ * ([ToolbarSearchTextLine.row]), o di piu' se il testo con la sua aria non ci sta. Col testo grande Android ingrandisce le
+ * misure in modo non lineare, e il testo tiene la proporzione fra interlinea e corpo invece di ingrandire l'interlinea da sola
+ * (al 200%: 40 dp, non 36): 4 dp che in una finestra stretta tagliavano la riga.
+ */
+@Composable
+private fun toolbarSearchOneRow(height: Dp): Dp {
+  val line = toolbarSearchTextLine(height)
+  val style = MaterialTheme.typography.bodyLarge
+  val density = LocalDensity.current
+  if (density.fontScale <= NonLinearFontScale || !style.lineHeight.isSp || !style.fontSize.isSp) return line.row
+  return with(density) {
+    val text = ceil((style.fontSize.toPx() * (style.lineHeight.value / style.fontSize.value)) - 0.01f).toInt()
+    maxOf(line.row, line.padding * 2 + text.toDp())
+  }
+}
+
+/** Da questa scala in su Compose ingrandisce il testo in modo non lineare. */
+private const val NonLinearFontScale = 1.05f
 
 /** Un tema senza interlinea: un'interlinea normale (1,35 volte il corpo), o 24 dp senza nemmeno il corpo. */
 private const val ToolbarSearchFallbackLeading = 1.35f

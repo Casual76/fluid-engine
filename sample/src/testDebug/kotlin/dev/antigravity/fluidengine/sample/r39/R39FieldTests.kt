@@ -70,9 +70,14 @@ abstract class R39FieldFixture {
     compose.waitForIdle()
   }
 
-  protected fun keyboard(px: Int) {
+  protected fun insetsRoot(view: View) { root = view }
+
+  protected fun keyboard(px: Int) = insets(0, px)
+
+  protected fun insets(status: Int, px: Int) {
     compose.runOnIdle {
       ViewCompat.dispatchApplyWindowInsets(root, WindowInsetsCompat.Builder()
+        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, status, 0, 0))
         .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px))
         .setVisible(WindowInsetsCompat.Type.ime(), px > 0).build())
     }
@@ -191,10 +196,16 @@ class R39P91VoiceSearchTest : R39FieldFixture() {
 }
 
 class R39P92LandscapeComposerTest : R39FieldFixture() {
-  @Test fun unaRigaConPocoSpazio() = checkBounds(1, 2f)
-  @Test fun seiRigheConPocoSpazio() = checkBounds(6, 1f)
+  /**
+   * R39-AC · Fino al 16 dicembre 2026 questa prova chiedeva il campo sempre sotto il velo, anche quando li' non ci sta una
+   * riga: col testo al 200% la schiacciava, e con una tastiera piu' alta arrivava a 0 dp. **Scelta di Alessio**: quando non
+   * c'e' posto vince la riga di testo. Il campo la tiene intera e sale sopra il velo, come nella R38; non esce dalla finestra
+   * e non finisce dietro la tastiera.
+   */
+  @Test fun unaRigaConPocoSpazio() = checkBounds(1, 2f, underVeil = false)
+  @Test fun seiRigheConPocoSpazio() = checkBounds(6, 1f, underVeil = true)
 
-  private fun checkBounds(lines: Int, scale: Float) {
+  private fun checkBounds(lines: Int, scale: Float, underVeil: Boolean) {
     var inset = 0.dp
     draft.text = "una\ndue\ntre\nquattro\ncinque\nsei"
     screen {
@@ -208,8 +219,84 @@ class R39P92LandscapeComposerTest : R39FieldFixture() {
     keyboard(ime)
     val editor = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
     println("velo=$inset, editor=$editor, tastiera=${height - ime.dp}")
-    assertTrue(editor.height > 0.dp && editor.top >= inset - 1.dp && editor.bottom <= height - ime.dp)
+    assertTrue("una riga intera", editor.height >= 23.dp * scale.coerceAtMost(1.7f) && editor.bottom <= height - ime.dp)
+    if (underVeil) assertTrue(editor.top >= inset - 1.dp) else assertTrue(editor.top >= 0.dp)
   }
+}
+
+/** R39-AC, punto 5 del critico: poco spazio fra il velo e la tastiera. La riga si legge intera in ogni finestra. */
+abstract class R39AcTightComposerFixture : R39FieldFixture() {
+  /** Con la barra di stato alta [status] e la tastiera alta [ime]; [tray]: con un allegato nel vassoio. */
+  protected fun check(ime: Int, scale: Float = 1f, lines: Int = 6, text: String = "ciao", status: Int = 24,
+    dark: Boolean = false, tray: Boolean = false) {
+    draft.text = text
+    compose.setContent {
+      FluidTheme(settings = remember { EngineSettings(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColorEnabled = false) }, systemBars = false) {
+        insetsRoot(LocalView.current)
+        CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(0f),
+          LocalDensity provides Density(LocalDensity.current.density, scale)) {
+          val spec = if (!tray) assistant(lines) else FluidSearchSpec.assistant(draft.text, { draft.text = it }, {}, active = true,
+            onActiveChange = {}, composer = FluidComposerSlots(attachments = { Box(Modifier.size(80.dp, 60.dp).testTag("vassoio")) }))
+          FluidScreen("Chat", search = spec) {
+            items(20) { Text("Riga $it") }
+          }
+        }
+      }
+    }
+    compose.waitForIdle()
+    val free = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+    insets(status, ime)
+    val height = compose.onRoot().getUnclippedBoundsInRoot().height
+    val node = compose.onNode(hasSetTextAction())
+    val editor = node.getUnclippedBoundsInRoot()
+    val shown = node.fetchSemanticsNode().boundsInRoot
+    println("R39-AC campo finestra=$height tastiera=$ime testo=$scale libero=${free.height} campo=$editor in vista=${shown.height}")
+    val line = if (text.contains('\n')) 23.dp * scale.coerceAtMost(1.7f) else free.height
+    assertTrue("una riga intera: ${editor.height} contro $line", editor.height >= line - 1.dp)
+    assertTrue("tutta in vista: ${shown.height}", shown.height >= line.value - 1f)
+    assertTrue("sopra la tastiera: ${editor.bottom}", editor.bottom <= height - ime.dp)
+    assertTrue("dentro la finestra: ${editor.top}", editor.top >= 0.dp)
+  }
+}
+
+@Config(qualifiers = "w800dp-h360dp-land-mdpi")
+class R39AcLandscapeComposerTest : R39AcTightComposerFixture() {
+  @Test fun tastiera200() = check(200)
+  @Test fun tastiera230() = check(230)
+  @Test fun tastiera230Scuro() = check(230, dark = true)
+  @Test fun tastiera200TestoDoppio() = check(200, 2f)
+  @Test fun tastiera230TestoDoppio() = check(230, 2f)
+  @Test fun tastiera230UnaRigaSola() = check(230, lines = 1)
+  @Test fun tastiera230PiuRighe() = check(230, text = "una\ndue\ntre\nquattro")
+  @Test fun tastiera230ColVassoio() = check(230, tray = true)
+  @Test fun tastiera280() = check(280)
+  @Test fun tastiera280TestoDoppio() = check(280, 2f)
+}
+
+@Config(qualifiers = "w800dp-h411dp-land-mdpi")
+class R39AcTallLandscapeComposerTest : R39AcTightComposerFixture() {
+  @Test fun tastiera220() = check(220)
+  @Test fun tastiera220TestoDoppio() = check(220, 2f)
+}
+
+@Config(qualifiers = "w411dp-h420dp-port-mdpi")
+class R39AcSplitComposerTest : R39AcTightComposerFixture() {
+  @Test fun tastiera270() = check(270)
+  @Test fun tastiera270TestoDoppio() = check(270, 2f)
+  @Test fun tastiera340() = check(340)
+}
+
+@Config(qualifiers = "w412dp-h800dp-port-mdpi")
+class R39AcPortraitComposerTest : R39AcTightComposerFixture() {
+  @Test fun telefono() = check(300)
+  @Test fun telefonoTestoDoppio() = check(300, 2f)
+  @Test fun telefonoPiuRighe() = check(300, text = "una\ndue\ntre\nquattro")
+}
+
+@Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+class R39AcTabletComposerTest : R39AcTightComposerFixture() {
+  @Test fun tablet() = check(360)
+  @Test fun tabletTestoDoppio() = check(360, 2f)
 }
 
 class R39P77AboveChromeScreenTest : R39FieldFixture() {

@@ -1160,6 +1160,7 @@ fun FluidTransferActivity(
   val attention = overview.attention
   val lead = overview.running ?: active.firstOrNull() ?: paused.firstOrNull() ?: attention.firstOrNull()
   val around = active.size + paused.size + attention.size
+  val toReview = attention.count { it.state == FluidTransferState.Review }
   // E-170 · I byte dei tentativi conclusi non misurano il lavoro rimasto. Il conflitto da solo conserva la sua frazione; in
   // mezzo ad altri no: il titolo li conta tutti e la percentuale sarebbe solo di una parte.
   val showProgress = attention.isEmpty() || (around == 1 && attention.none { it.state == FluidTransferState.Review })
@@ -1188,7 +1189,10 @@ fun FluidTransferActivity(
         FluidTransferState.Paused -> labels.paused
         FluidTransferState.Conflict -> labels.conflict
         FluidTransferState.Review -> labels.review
-        else -> item.title.takeIf { active.size > 1 } ?: labels.operation(item)?.running?.takeIf { around == 1 }
+        // Un lavoro solo in corso accanto agli esiti: il titolo conta tutti, la riga dice quanti aspettano la persona.
+        else -> item.title.takeIf { active.size > 1 }
+          ?: "${labels.review}: $toReview".takeIf { toReview > 0 }
+          ?: labels.operation(item)?.running?.takeIf { around == 1 }
       },
     )
   }

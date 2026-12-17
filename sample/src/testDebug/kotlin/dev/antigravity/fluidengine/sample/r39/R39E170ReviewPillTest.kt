@@ -129,7 +129,9 @@ class R39E170ReviewPillTest : R39TransferScene() {
     items = listOf(active) + List(4) { review.copy(id = "r$it") }
     host()
     noProgress("5 trasferimenti", reviewOnly = false)
+    assertEquals("Da controllare: 4", activities.current!!.detail)
     open("5 trasferimenti")
+    assertTrue(compose.onAllNodesWithText("Da controllare: 4").fetchSemanticsNodes().isNotEmpty())
     noProgress("5 trasferimenti", reviewOnly = false)
     compose.onNode(hasText("Pausa") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
     assertEquals(listOf("pause:a"), calls)

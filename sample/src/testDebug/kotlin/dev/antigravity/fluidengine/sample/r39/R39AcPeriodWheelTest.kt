@@ -149,6 +149,22 @@ class R39AcPeriodWheelTest : R39AcSheetFixture() {
     settle()
   }
 
+  /** «Imposta» di TalkBack con la ruota oltre le 12: la strada corta parte dall'ora al centro, non da quella di prima del gesto. */
+  @Test fun talkBackImpostaUnOraOltreLeDodici() {
+    open(LocalTime.of(10, 30))
+    wheel("Ora").performTouchInput { down(center); moveBy(Offset(0f, -20f), 16); repeat(12) { moveBy(Offset(0f, -16f), 16) } }
+    frames(2)
+    assertEquals(LocalTime.of(13, 30), state.showing(time))
+    compose.runOnUiThread { wheel("Ora").fetchSemanticsNode().config[SemanticsActions.SetProgress].action!!.invoke(6f) }
+    frames(2)
+    assertEquals(LocalTime.of(18, 30), time)
+    wheel("Ora").performTouchInput { advanceEventTime(200); up() }
+    frames(120)
+    assertEquals(LocalTime.of(18, 30), time)
+    assertEquals(listOf(6, 1), listOf(hours.centred, period.centred))
+    settle()
+  }
+
   @Test fun talkBackGiraAmEPmMentreLeOreGirano() {
     open(LocalTime.of(10, 30))
     fling("Ora")

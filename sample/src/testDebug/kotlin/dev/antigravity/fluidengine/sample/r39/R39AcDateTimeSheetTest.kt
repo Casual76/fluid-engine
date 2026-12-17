@@ -59,6 +59,8 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
+import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.time.Clock
 import java.time.Instant
@@ -117,7 +119,8 @@ abstract class R39AcSheetFixture {
 
   /** Una pagina col suo host dei modali, e [content] sopra. */
   protected fun page(
-    font: Float = 1f, mode: ThemeMode = ThemeMode.LIGHT, reduced: Boolean = false, content: @Composable () -> Unit,
+    font: Float = 1f, mode: ThemeMode = ThemeMode.LIGHT, reduced: Boolean = false, haptics: FluidHaptics? = null,
+    content: @Composable () -> Unit,
   ) {
     compose.setContent {
       modes = LocalInputModeManager.current
@@ -128,6 +131,7 @@ abstract class R39AcSheetFixture {
           LocalDensity provides Density(LocalDensity.current.density, font),
           LocalFluidLabels provides FluidLabels(),
           LocalFluidMotionPolicy provides FluidMotionPolicy(if (reduced) 0f else 1f),
+          LocalFluidHaptics provides (haptics ?: LocalFluidHaptics.current),
         ) {
           Box(Modifier.fillMaxSize()) {
             content()
@@ -433,6 +437,28 @@ class R39AcConfirmWhileTurningTest : R39AcSheetFixture() {
     assertEquals("la ruota e' ferma li'", seen.take(2), value("Ora"))
   }
 
+  /** La notte in cui le 2 ci sono due volte: i minuti cambiati in corsa fanno richiedere quale delle due, come da fermi. */
+  @Test fun lOraRipetutaSiRichiedeSeIMinutiCambiano() {
+    clock.now = Instant.parse("2026-10-24T10:00:00Z")
+    show(initial = Instant.parse("2026-10-25T00:30:00Z"))
+    compose.onNodeWithText("UTC+01:00").performScrollTo().performClick()
+    compose.waitForIdle()
+    wheel("Minuti").performScrollTo()
+    compose.mainClock.autoAdvance = false
+    wheel("Minuti").performTouchInput { down(center); repeat(8) { moveBy(Offset(0f, -10f), 16) } }
+    compose.mainClock.advanceTimeBy(32)
+    val seen = written()
+    assertNotEquals("02:30", seen)
+    wheel("Minuti").performTouchInput { up() }
+    tapConfirm()
+    settle()
+    assertTrue("prima si sceglie quale delle due", results.isEmpty())
+    compose.onNodeWithText("UTC+01:00").performScrollTo().performClick()
+    confirm().performClick()
+    compose.waitForIdle()
+    assertEquals(Instant.parse("2026-10-25T01:${seen.drop(3)}:00Z"), results.single().instant)
+  }
+
   @Test fun daUnOraPassataIlTastoNonSembraMorto() {
     show()
     wheel("Ora").performScrollTo()
@@ -598,6 +624,34 @@ class R39AcKeyboardTest : R39AcSheetFixture() {
     compose.onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
     compose.waitForIdle()
     assertEquals("Ora", focused())
+  }
+
+  /** Le frecce con Ctrl, Alt o Meta sono scorciatoie di altri: la ruota non gira e non se le tiene. */
+  @Test fun leFrecceConUnModificatoreNonSonoDellaRuota() {
+    show()
+    keyboard()
+    for (modifier in listOf(Key.CtrlLeft, Key.AltLeft, Key.MetaLeft)) for (arrow in listOf(Key.DirectionDown, Key.DirectionUp)) {
+      tabTo("Minuti")
+      compose.onRoot().performKeyInput { withKeyDown(modifier) { pressKey(arrow) } }
+      compose.waitForIdle()
+      assertEquals("$modifier e $arrow", "12:00", written())
+    }
+    tabTo("Minuti")
+    key(Key.DirectionDown)
+    assertEquals("da sola si'", "12:01", written())
+  }
+
+  /** Col dito nessuno mette il fuoco su una ruota, nemmeno chi lo chiede: porterebbe il foglio a scorrere da solo. */
+  @Test fun ilFuocoSullaRuotaSoloConLaTastiera() {
+    show()
+    fun ask() = compose.runOnUiThread { wheel("Minuti").fetchSemanticsNode().config[SemanticsActions.RequestFocus].action!!.invoke() }
+    ask()
+    compose.waitForIdle()
+    assertNotEquals("Minuti", focused())
+    keyboard()
+    ask()
+    compose.waitForIdle()
+    assertEquals("Minuti", focused())
   }
 
   /** Col dito il foglio si apre com'era: il fuoco non va sulle ruote e il corpo non scorre da solo. */

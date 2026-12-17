@@ -32,6 +32,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidCalendarState
 import dev.antigravity.fluidengine.ui.fluid.FluidDateSelection
 import dev.antigravity.fluidengine.ui.fluid.FluidDurationCapsule
 import dev.antigravity.fluidengine.ui.fluid.FluidRecurrenceSheet
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticEngine
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -234,6 +237,62 @@ class R39AcClosedWhileTurningTest : R39AcSheetFixture() {
   @Test fun durataConIndietro() { capsule(); chiudi(::indietro, "Minuti") }
   @Test fun durataOreEMinuti() { capsule(); chiudi(::fuori, "Ore", "Minuti") }
   @Test fun durataAnimazioniSpente() { capsule(reduced = true); chiudi(::indietro, "Ore") }
+
+  /**
+   * La durata chiusa a ruota lanciata: la ruota si ferma li'. Il popover resta ancora un quarto di secondo mentre esce, e se la
+   * ruota corresse il telefono continuerebbe a vibrare a ogni voce di una durata gia' tenuta.
+   */
+  @Test fun chiusaLaDurataLaRuotaNonVibraPiu() {
+    val played = mutableListOf<FluidHapticEvent>()
+    val haptics = object : FluidHaptics {
+      override val engine = FluidHapticEngine.Off
+      override fun play(event: FluidHapticEvent) { played += event }
+    }
+    fun ticks() = played.count { it == FluidHapticEvent.Tick || it == FluidHapticEvent.DragTick }
+    seconds = 5 * 60L
+    page(haptics = haptics) {
+      Box(Modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.TopCenter) { FluidDurationCapsule(seconds, { seconds = it }) }
+    }
+    compose.onNodeWithText("5 min").performClick()
+    compose.waitForIdle()
+    compose.mainClock.autoAdvance = false
+    fling("Minuti")
+    frames(10)
+    assertTrue("mentre gira vibra a ogni voce: $played", ticks() >= 2)
+    indietro()
+    played.clear()
+    frames(8)
+    assertTrue("il popover sta ancora uscendo", compose.onAllNodesWithContentDescription("Minuti", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    frames(60)
+    assertEquals("chiusa, niente tic: $played", 0, ticks())
+    settle()
+  }
+
+  /** Coi limiti del calendario il mese al centro si porta dentro, anche chiudendo le ruote che girano. */
+  private fun limite(min: LocalDate?, max: LocalDate?, rows: Int, wanted: YearMonth) {
+    val state = FluidCalendarState(YearMonth.of(2026, 11))
+    page {
+      var day by remember { mutableStateOf<FluidDateSelection>(FluidDateSelection.Single(LocalDate.of(2026, 11, 9))) }
+      FluidCalendar(day, { day = it }, state = state, locale = Locale.ITALY, today = LocalDate.of(2026, 11, 9), minDate = min, maxDate = max)
+    }
+    compose.onNodeWithText("novembre 2026").performClick()
+    compose.waitForIdle()
+    compose.mainClock.autoAdvance = false
+    // L'anno sotto il dito, una voce piu' in la': quel mese di quell'anno e' fuori dai limiti.
+    wheel("Anno").performTouchInput { down(center); moveBy(Offset(0f, -20f * rows), 16); repeat(8) { moveBy(Offset(0f, -8f * rows), 16) } }
+    frames(2)
+    compose.runOnUiThread {
+      compose.onNode(hasText("novembre 2026") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
+    }
+    frames(2)
+    assertEquals(wanted, state.month)
+    assertEquals(false, state.isMonthYearPickerShown)
+    settle()
+    assertEquals(wanted, state.month)
+  }
+
+  @Test fun calendarioColMassimo() = limite(null, LocalDate.of(2027, 2, 10), 1, YearMonth.of(2027, 2))
+  @Test fun calendarioColMinimo() = limite(LocalDate.of(2025, 12, 20), null, -1, YearMonth.of(2025, 12))
 
   private fun calendario(name: String) {
     val state = FluidCalendarState(YearMonth.of(2026, 11))

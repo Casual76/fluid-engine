@@ -299,6 +299,58 @@ class R39AcTabletComposerTest : R39AcTightComposerFixture() {
   @Test fun tabletTestoDoppio() = check(360, 2f)
 }
 
+/**
+ * R39-AC · I tasti del campo quando sopra la tastiera resta meno della sua riga: interi e raggiungibili, mai dietro la tastiera
+ * ([dev.antigravity.fluidengine.ui.fluid.toolbar] `toolbarSearchTightRow`).
+ */
+@Config(qualifiers = "it-w800dp-h360dp-land-mdpi")
+class R39AcComposerCommandsTest : R39FieldFixture() {
+  private var sent = 0
+
+  private fun chat(scale: Float = 1f, text: String = "ciao") {
+    draft.text = text
+    compose.setContent {
+      FluidTheme(settings = remember { EngineSettings(dynamicColorEnabled = false) }, systemBars = false) {
+        insetsRoot(LocalView.current)
+        CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(0f),
+          LocalDensity provides Density(LocalDensity.current.density, scale)) {
+          val spec = fluidAssistantField(draft, FluidComposerAction.Send, onSend = { sent++ }, onAdd = {}, active = true,
+            onActiveChange = {}, halo = false, requestMicPermission = false,
+            beforeTrailing = { FluidCapsuleAction(FluidIcons.Add, "Dettatura", {}, size = 40.dp) })
+          FluidScreen("Chat", search = spec) { items(20) { Text("Riga $it") } }
+        }
+      }
+    }
+    compose.waitForIdle()
+  }
+
+  private fun command(name: String) = compose.onNode(hasContentDescription(name) and hasClickAction())
+
+  /** [names] interi sopra la tastiera alta [ime], e la riga di testo pure. */
+  private fun check(ime: Int, vararg names: String) {
+    val bottom = compose.onRoot().getUnclippedBoundsInRoot().height.value - ime
+    val editor = compose.onNode(hasSetTextAction())
+    assertTrue("tastiera $ime: la riga sta a ${editor.getUnclippedBoundsInRoot()}", editor.getUnclippedBoundsInRoot().bottom.value <= bottom)
+    assertTrue("tastiera $ime: la riga si legge", editor.fetchSemanticsNode().boundsInRoot.height >= 22.5f)
+    names.forEach { name ->
+      val box = command(name).fetchSemanticsNode().boundsInRoot
+      assertTrue("tastiera $ime: «$name» sta a $box, la tastiera a $bottom", box.height >= 39f && box.top >= 0f && box.bottom <= bottom + 0.5f)
+    }
+  }
+
+  /** La tastiera sale fino a lasciare 60 dp, e scende. */
+  private fun upAndDown(scale: Float, text: String = "ciao") {
+    chat(scale, text)
+    for (ime in (0..300 step 25) + (300 downTo 0 step 50)) { insets(24, ime); check(ime, "Invia", "Dettatura", "Aggiungi") }
+    insets(24, 300)
+    command("Invia").performTouchInput { click() }
+    assertEquals(1, sent)
+  }
+  @Test fun laTastieraSaleEScende() = upAndDown(1f)
+  @Test fun laTastieraSaleEScendeTestoDoppio() = upAndDown(2f)
+  @Test fun laTastieraSaleEScendeSeiRighe() = upAndDown(1f, "a\nb\nc\nd\ne\nf")
+}
+
 class R39P77AboveChromeScreenTest : R39FieldFixture() {
   @After fun reset() = FluidGlassDiagnostics.resetForTesting()
   @Test fun sopraIlVelo() = measure(false)

@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -86,17 +88,32 @@ class R39AcTwoWheelsTest : R39AcSheetFixture() {
     compose.mainClock.autoAdvance = false
     fling("Minuti")
     val days = listOf(16, 17, 18, 20)
-    compose.runOnUiThread { }
+    fun day(i: Int) = compose.onAllNodes(hasContentDescription("${days[i % 4]} novembre 2026", substring = true) and hasClickAction(),
+      useUnmergedTree = true).onFirst().fetchSemanticsNode().config
     repeat(300) { i ->
       frames(1)
-      compose.runOnUiThread {
-        compose.onAllNodes(hasContentDescription("${days[i % 4]} novembre 2026", substring = true) and hasClickAction(), useUnmergedTree = true)
-          .onFirst().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!.invoke()
-      }
+      compose.runOnUiThread { day(i)[SemanticsActions.OnClick].action!!.invoke() }
     }
     settle()
     assertTrue(written(), written() != "12:00")
     assertEquals(written().drop(3), value("Minuti"))
+  }
+
+  /** Il giorno e un passo della ruota nello stesso fotogramma, in un ordine o nell'altro: restano tutt'e due. */
+  @Test fun ilGiornoEUnPassoInsieme() {
+    show()
+    wheel("Minuti").performScrollTo()
+    fun day(d: Int) = compose.onAllNodes(hasContentDescription("$d novembre 2026", substring = true) and hasClickAction(),
+      useUnmergedTree = true).onFirst().fetchSemanticsNode().config
+    val step = wheel("Minuti").fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Aumenta" }
+    val first = day(17)
+    val second = day(18)
+    compose.runOnUiThread { first[SemanticsActions.OnClick].action!!.invoke(); step.action() }
+    compose.waitForIdle()
+    assertEquals("12:01" to true, written() to day(17).getOrNull(SemanticsProperties.Selected))
+    compose.runOnUiThread { step.action(); second[SemanticsActions.OnClick].action!!.invoke() }
+    compose.waitForIdle()
+    assertEquals("12:02" to true, written() to day(18).getOrNull(SemanticsProperties.Selected))
   }
 
   @Test fun laRuotaDaSola() {

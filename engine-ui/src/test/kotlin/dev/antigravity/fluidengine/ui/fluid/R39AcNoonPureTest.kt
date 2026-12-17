@@ -1,7 +1,12 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.runtime.BroadcastFrameClock
 import java.time.LocalTime
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +30,30 @@ class R39AcNoonPureTest {
         last = period
       }
     }
+  }
+
+  /** L'ultima proposta ([FluidWheelLatest]): un'ora tenuta viva finche' il chiamante non risponde, e non un fotogramma di piu'. */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test fun `l'ultima proposta vale due fotogrammi, e una nuova non la cancella l'attesa di prima`() {
+    val clock = BroadcastFrameClock()
+    val dispatcher = StandardTestDispatcher()
+    fun frame() { dispatcher.scheduler.runCurrent(); clock.sendFrame(0L); dispatcher.scheduler.runCurrent() }
+    val latest = FluidWheelLatest("8:30", CoroutineScope(dispatcher + clock + Job()))
+    latest.propose("9:30")
+    frame()
+    latest.propose("9:45")
+    frame()
+    assertEquals("la prima attesa e' finita, la seconda proposta no", "9:45", latest.value)
+    frame()
+    assertEquals("nessuna risposta: torna il valore dell'app", "8:30", latest.value)
+    latest.propose("10:00")
+    latest.composed("10:05")
+    assertEquals("l'app ne ha messo un altro", "10:05", latest.value)
+    frame(); frame()
+    assertEquals("10:05", latest.value)
+    latest.propose("11:00")
+    latest.composed("10:05")
+    assertEquals("ricomposta per altro, la risposta non c'e' ancora", "11:00", latest.value)
   }
 
   @Test fun `l'ora di 24 e' la stessa con e senza i minuti`() {

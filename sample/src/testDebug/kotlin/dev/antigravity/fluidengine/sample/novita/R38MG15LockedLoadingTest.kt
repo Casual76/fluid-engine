@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasText
@@ -51,8 +52,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * R38 · MG-15 (MyCloud Gallery) · `FluidLockedContent(..., enabled = true, loading = false, content)` con ponte
- * `@Deprecated(HIDDEN)` e `FluidVaultContent` che accende `loading` durante `section.unlock` (tasto disabilitato e
- * stato di caricamento esposto a TalkBack).
+ * `@Deprecated(HIDDEN)` e `FluidVaultContent` che accende `loading` durante `section.unlock` (tasto che non si
+ * attiva e stato di caricamento esposto a TalkBack).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -108,7 +109,7 @@ class R38MG15LockedLoadingTest {
     assertTrue("la firma precedente a 7 parametri resta come ponte nascosto", methods.any { it.size == 7 })
   }
 
-  @Test fun `FluidVaultContent accende loading e disabilita il tasto per TalkBack durante section unlock`() {
+  @Test fun `FluidVaultContent accende loading e il tasto non si attiva durante section unlock`() {
     val keystore = MemoryVaultKeystore()
     val vault = FluidVault.create(
       dir = File(compose.activity.noBackupFilesDir, "fluid-vault/mg15-${System.nanoTime()}"),
@@ -150,7 +151,9 @@ class R38MG15LockedLoadingTest {
     awaitMain { calls == 1 }
     repeat(6) { advanceFrame() }
     val during = compose.onNodeWithTag(FluidLockedContentTags.View, useUnmergedTree = false).fetchSemanticsNode()
-    assertNotNull("durante unlock il tasto è spento per TalkBack", during.config.getOrNull(SemanticsProperties.Disabled))
+    // FY-79 (R39): in corso non è «disattivato», ma non si attiva.
+    assertEquals("durante unlock TalkBack dice «In corso»", "In corso", during.config.getOrNull(SemanticsProperties.StateDescription))
+    assertNull("durante unlock il tasto non si attiva", during.config.getOrNull(SemanticsActions.OnClick))
     assertEquals(
       "durante unlock espone il caricamento indeterminato",
       ProgressBarRangeInfo.Indeterminate,

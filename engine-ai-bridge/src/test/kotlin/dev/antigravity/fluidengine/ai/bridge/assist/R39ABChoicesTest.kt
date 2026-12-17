@@ -174,4 +174,28 @@ class R39ABChoicesTest {
       assertEquals("due no sono lo stesso no", emptySet<String>(), consent.answer(ask, emptySet()).notSaved)
     }
   }
+
+  /** C5 · L'app bloccata altrove: niente di questo foglio vale, e riprovare non serve. Lo dice `app`, non un'attesa. */
+  @Test fun conLAppBloccataAltroveIlFoglioHaUnaFine() = runTest {
+    for (yes in listOf(true, false)) scenario {
+      val store = InMemoryAiAssistConsentStore()
+      host = scope.p7Host(null, store, results)
+      store.setAppConsent(NotesP7, AiAssistConsentState.Allowed)
+      val consent = AiAssistConsent(host)
+      val ask = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      host.setAppConsent(NotesP7, AiAssistConsentState.Denied)
+      val decided = consent.answer(ask, if (yes) setOf("transcribe") else emptySet())
+      assertEquals(AiAssistConsentState.Denied, decided.app)
+      assertEquals("un sì non vale, un no c'e' gia'", if (yes) setOf(AiAssistError.NeedsApp) else emptySet(), decided.notSaved)
+      assertTrue("niente da riprovare", decided.notSaved.none { decided.state(it) == AiAssistConsentState.NotAsked })
+    }
+    scenario {
+      host = scope.p7Host(null, InMemoryAiAssistConsentStore(), results)
+      val consent = AiAssistConsent(host)
+      val a = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      val b = consent.begin(NotesP7, setOf("transcribe")) as AiAssistConsent.Step.Ask
+      assertEquals(emptySet<String>(), consent.answer(a, a.choices.last()).notSaved)
+      assertEquals(setOf(AiAssistError.NeedsApp), consent.answer(b, b.choices.first()).notSaved)
+    }
+  }
 }

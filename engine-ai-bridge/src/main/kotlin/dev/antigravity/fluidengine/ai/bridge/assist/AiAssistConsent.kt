@@ -492,6 +492,9 @@ class AiAssistConsent(private val host: AiAssistHost) {
      * - un'altra risposta: la scelta è stata fatta altrove (un altro foglio, «App che usano PampAI») e resta quella.
      *   Richiamare [answer] non la cambia. Dirlo, soprattutto dopo un «Non consentire» che trova il sì, e offrire
      *   «App che usano PampAI» per cambiarla.
+     *
+     * Con l'app bloccata ([app] è [AiAssistConsentState.Denied]) niente di questo foglio vale: dopo un sì [notSaved] contiene
+     * solo [AiAssistError.NeedsApp], dopo un no è vuoto. Chiudere il foglio, non riprovare.
      */
     data class Decided(
       val app: AiAssistConsentState,
@@ -615,7 +618,12 @@ class AiAssistConsent(private val host: AiAssistHost) {
     val decided = Step.Decided(host.needConsent(pkg, AiAssistError.NeedsApp), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
     // R39-AB: il no all'app vale per tutto, e lascia gli altri da chiedere. Ogni altra risposta, sì o no, che non e' quella
     // scritta si dice: l'archivio non ancora aperto, o una scelta fatta altrove che qui non si cambia (stillOpen).
-    if (ask.askApp && AiAssistError.NeedsApp !in allowed && decided.app == AiAssistConsentState.Denied) return decided
+    if (decided.app == AiAssistConsentState.Denied) {
+      // C5: l'app bloccata (qui, o altrove mentre il foglio era aperto) ferma anche il resto, e riprovare non lo cambia. Un
+      // sì che non vale si dice con l'app; un no c'e' gia'.
+      val lostYes = ask.asked.any { it in allowed } && !(ask.askApp && AiAssistError.NeedsApp !in allowed)
+      return if (lostYes) decided.copy(notSaved = setOf(AiAssistError.NeedsApp)) else decided
+    }
     val unsaved = ask.asked.filterTo(LinkedHashSet()) {
       decided.state(it) != state(it in allowed) && (it !in ask.needs || host.consents.supportsNeed(it))
     }

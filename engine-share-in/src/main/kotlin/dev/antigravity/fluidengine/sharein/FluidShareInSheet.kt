@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -58,8 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -916,7 +924,7 @@ fun FluidShareInSheet(
       val scroll = rememberScrollState()
       Box(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
         Column(
-          Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp),
+          Modifier.fillMaxWidth().fadeMore(scroll, horizontal = false).verticalScroll(scroll).padding(horizontal = 16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Spacer(Modifier.height(4.dp))
@@ -984,22 +992,41 @@ fun FluidShareInSheet(
   }
 }
 
-// E-172, E-163 · La sfumatura segue il bordo verso cui si può scorrere. Non prende il tocco
-// e non cambia la misura del contenuto. A fine corsa non copre più l'ultima voce.
+// E-172, E-163 · La sfumatura segue il bordo verso cui si può scorrere. Sfuma il contenuto nel materiale vero del foglio:
+// un colore dipinto sopra non è mai quello del vetro e farebbe una fascia. Non cambia la misura del contenuto, e a fine
+// corsa non c'è più. Va prima dello scorrimento: la maschera resta ferma.
+// La copia a parte si fa nel disegno e non con un livello: un `graphicsLayer` qui dentro restava alla quota di partenza del
+// foglio che sale, e il contenuto spariva sotto lo schermo.
+private fun Modifier.fadeMore(scroll: ScrollState, horizontal: Boolean): Modifier = drawWithContent {
+  if (!scroll.canScrollForward) return@drawWithContent drawContent()
+  val band = minOf(MoreContentFade.toPx(), if (horizontal) size.width else size.height)
+  val colors = listOf(Color.Black, Color.Transparent)
+  drawIntoCanvas { canvas ->
+    canvas.saveLayer(size.toRect(), Paint())
+    drawContent()
+    if (!horizontal) {
+      val top = size.height - band
+      drawRect(Brush.verticalGradient(colors, top, size.height), Offset(0f, top), Size(size.width, band), blendMode = BlendMode.DstIn)
+    } else if (layoutDirection == LayoutDirection.Rtl) {
+      drawRect(Brush.horizontalGradient(colors.reversed(), 0f, band), Offset.Zero, Size(band, size.height), blendMode = BlendMode.DstIn)
+    } else {
+      val left = size.width - band
+      drawRect(Brush.horizontalGradient(colors, left, size.width), Offset(left, 0f), Size(band, size.height), blendMode = BlendMode.DstIn)
+    }
+    canvas.restore()
+  }
+}
+
+private val MoreContentFade = 32.dp
+
+// Dove sta la sfumatura di [fadeMore], per le prove: non disegna e non prende il tocco.
 @Composable
 private fun BoxScope.MoreContent(horizontal: Boolean) {
-  val surface = MaterialTheme.colorScheme.surface
-  val colors = listOf(surface.copy(alpha = 0f), surface)
   Box(Modifier.matchParentSize()) {
     if (horizontal) {
-      val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-      Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(32.dp)
-        .testTag(FluidShareInTags.MoreFiles)
-        .background(Brush.horizontalGradient(if (rtl) colors.reversed() else colors)))
+      Spacer(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(MoreContentFade).testTag(FluidShareInTags.MoreFiles))
     } else {
-      Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(32.dp)
-        .testTag(FluidShareInTags.MoreRows)
-        .background(Brush.verticalGradient(colors)))
+      Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(MoreContentFade).testTag(FluidShareInTags.MoreRows))
     }
   }
 }
@@ -1151,7 +1178,7 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
       val cardWidth = minOf(maxWidth, 220.dp * scale)
       Row(
         Modifier.testTag(FluidShareInTags.Preview).fillMaxWidth()
-          .then(if (fits) Modifier else Modifier.horizontalScroll(scroll)),
+          .then(if (fits) Modifier else Modifier.fadeMore(scroll, horizontal = true).horizontalScroll(scroll)),
         horizontalArrangement = Arrangement.spacedBy(gap),
       ) {
         now.files.forEach { file ->

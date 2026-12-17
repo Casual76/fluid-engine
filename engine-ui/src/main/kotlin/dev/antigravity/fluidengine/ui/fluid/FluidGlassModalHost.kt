@@ -709,7 +709,7 @@ fun FluidGlassModalHost(
           (it.visible || it.lifted) && (it.alert != null || it.presentation == FluidGlassModalPresentation.Sheet && !it.pageSheet)
         }
         var scene = backdrop
-        var overPane = false
+        var overOpen = false
         ordered.forEachIndexed { index, entry ->
           if (outsideTap != null && overModal && entry === parallel) {
             key(FluidParallelOutsideTapsKey) { FluidParallelOutsideTaps(outsideTap) }
@@ -717,13 +717,21 @@ fun FluidGlassModalHost(
           key(entry.saved ?: entry) {
             val pane = fluidModalSlidesUp(entry.presentation) && (entry.visible || entry.lifted)
             val input = if (pane || entry.alert != null) scene else backdrop
-            val stackedSheet = overPane && pane && entry.presentation == FluidGlassModalPresentation.Sheet
+            // AA-1. Il foglio sceglie il suo materiale quando entra in scena e lo tiene finché non ne è uscito. Se lo
+            // cambiasse quando quello sotto ha finito di uscire, passerebbe da quasi pieno a trasparente in un fotogramma.
+            // Conta solo chi resta: un foglio aperto al posto di uno che sta uscendo nasce già da foglio singolo.
+            // Riaperto mentre esce, un foglio torna sopra gli altri: la prende anche lui, se non l'aveva.
+            val protected = remember(pane) { booleanArrayOf(false) }
+            val stackedSheet = remember(pane, entry.openedAt) {
+              protected[0] || overOpen && pane && entry.presentation == FluidGlassModalPresentation.Sheet
+            }
+            protected[0] = stackedSheet
             val export = if (pane && index < lastReader && input != null) {
               val layer = rememberGlassBackdrop()
               scene = rememberCombinedGlassBackdrop(input, layer)
               layer
             } else null
-            if (pane) overPane = true
+            if (pane && entry.visible) overOpen = true
             FluidModalSavedState(saved, entry) {
               CompositionLocalProvider(LocalFluidStackedSheet provides stackedSheet) {
                 FluidGlassModalLayer(entry, input, state, export)

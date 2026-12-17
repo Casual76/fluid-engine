@@ -22,8 +22,8 @@ abstract class R39TabletGlass {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   protected val window get() = compose.activity.window
   protected val density get() = compose.activity.resources.displayMetrics.density
-  protected val width get() = if (compose.activity.resources.configuration.screenWidthDp > 1000) 2560 else 1600
-  protected val height get() = if (width == 1600) 2560 else 1600
+  protected open val width get() = if (compose.activity.resources.configuration.screenWidthDp > 1000) 2560 else 1600
+  protected open val height get() = if (width == 1600) 2560 else 1600
   private var warmUp = true
   private var shaders = emptyList<String>()
 

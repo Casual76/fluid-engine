@@ -1405,21 +1405,28 @@ internal class FluidSheetScene(val backdrop: GlassBackdropState, val source: Mod
 internal fun rememberSheetScene(input: GlassBackdropState): FluidSheetScene {
   var origin by remember { mutableStateOf<LayoutCoordinates?>(null) }
   val texture = rememberGraphicsLayer()
+  // AA-1. La scena non cambia quando un foglio sotto finisce di uscire: la disegna l'ingresso di adesso, nella stessa
+  // texture. Una scena nuova farebbe ripartire il vetro da capo, e per un fotogramma il foglio avrebbe un altro colore.
+  val current = rememberUpdatedState(input)
   val scene = rememberLayerBackdrop(texture) {
     val density = this
-    with(input.backdrop) { drawBackdrop(density, origin, null) }
+    with(current.value.backdrop) { drawBackdrop(density, origin, null) }
   }
-  return remember(input, scene) {
+  // Il vetro conta come lettore delle parti che vede la prima volta: se ne arriva una nuova deve rileggerle.
+  val parts = remember { arrayOf(input.backdrop.stackedBackdrops) }
+  val now = input.backdrop.stackedBackdrops
+  if (!parts[0].containsAll(now)) parts[0] = now
+  return remember(parts[0], input.blurRadius, scene) {
     scene.onDemand = true
     texture.compositingStrategy = CompositingStrategy.Offscreen
     val image = object : Backdrop by scene {
       // Le sonde e il prestito della pagina devono continuare a vedere le sorgenti originali.
-      override val layerSources get() = input.backdrop.layerSources
+      override val layerSources get() = current.value.backdrop.layerSources
       override fun forEachPart(block: (Backdrop) -> Unit) {
         block(scene)
-        input.backdrop.forEachPart(block)
+        current.value.backdrop.forEachPart(block)
       }
-      override fun isReadyToSample() = scene.isReadyToSample() && input.backdrop.isReadyToSample()
+      override fun isReadyToSample() = scene.isReadyToSample() && current.value.backdrop.isReadyToSample()
     }
     FluidSheetScene(
       GlassBackdropState(image, null, input.blurRadius),

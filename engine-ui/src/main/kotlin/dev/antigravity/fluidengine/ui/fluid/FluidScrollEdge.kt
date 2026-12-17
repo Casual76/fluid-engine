@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -43,9 +45,11 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassScrollEdgeSplit
 import dev.antigravity.fluidengine.ui.glass.field.GlassScrollEdgeUniforms
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmUp
+import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import kotlin.math.floor
 import kotlin.math.max
+import kotlinx.coroutines.flow.first
 
 /**
  * Il lato dello schermo su cui sta un bordo dello scorrimento: in alto sotto la barra, in basso sopra la tab bar, la
@@ -279,6 +283,12 @@ internal fun FluidScrollEdgeStrip(
   val baseVeil = if (color.alpha >= 1f) color else fluidOpaqueThemeBackground()
   val currentVeil by rememberUpdatedState(veil)
   val currentIntensity by rememberUpdatedState(intensity)
+  // F8.84 · La barra può restare trasparente a lungo dopo la misura. Alla prima comparsa
+  // della striscia aggiorniamo la lettura scaduta fuori dal disegno. Poi smettiamo di osservare.
+  LaunchedEffect(view) {
+    snapshotFlow { glassScrollEdgeDraws(currentIntensity()) }.first { it }
+    FluidGlassResources.get(view.context).refreshBeforeAllocation()
+  }
   val currentDark by rememberUpdatedState(darkContent)
   val currentSplit by rememberUpdatedState(split)
   val currentHeight by rememberUpdatedState(height)

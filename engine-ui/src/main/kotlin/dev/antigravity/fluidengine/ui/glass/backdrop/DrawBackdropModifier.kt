@@ -1534,6 +1534,8 @@ private class DrawBackdropNode(
     // Un MiB RGBA8: il confine F7.12 si misura prima dei tetti, per contare anche il ripiego.
     private fun large(width: Float, height: Float) = width * height >= LargeCapturePixels
 
+    private fun rowBytes(width: Long) = (width * bytesPerPixel + 63L) / 64L * 64L
+
     private fun reserveCapture(record: IntSize, travel: GlassTravelCapture?): CaptureAdmission {
         val filtered = effectScope.renderEffect != null
         val sampleScale = travel?.sampleScale ?: 0f
@@ -1544,7 +1546,7 @@ private class DrawBackdropNode(
         }
         val width = record.width.toLong()
         val height = record.height.toLong()
-        val stride = (width * bytesPerPixel + 63L) / 64L * 64L
+        val stride = rowBytes(width)
         nextBytes = try {
             val output = fluidSurfaceBytes(width, height, bytesPerPixel, if (filtered) 2 else 1, stride)
             val estimate = Math.addExact(output, travel?.sampleBytes(record, bytesPerPixel) ?: 0L)
@@ -2077,7 +2079,15 @@ private class DrawBackdropNode(
         val placeable = measurable.measure(constraints)
         val placed = IntSize(placeable.width, placeable.height)
         if (placed != placedLayerSize) {
-            if (large(placed.width.toFloat(), placed.height.toFloat())) readBeforeAllocation()
+            // La striscia filtrata paga anche la superficie del filtro. A 800 × 221 supera
+            // il MiB pur restando sotto la soglia se si conta solo la pagina. Prepariamo
+            // la lettura prima del primo disegno, come per le altre catture grandi.
+            val edgeBytes = if (effects is ScrollEdgeBackdropEffects) {
+                rowBytes(placed.width.toLong()) * placed.height * 2
+            } else 0L
+            if (large(placed.width.toFloat(), placed.height.toFloat()) || edgeBytes >= LargeCapturePixels.toLong() * 4) {
+                readBeforeAllocation()
+            }
             placedLayerSize = placed
             sizedLayoutLayerBlock = {
                 // F8.10: dopo l'ultima cattura in movimento di un vetro su vetro, le proprietà si riscrivono davvero.

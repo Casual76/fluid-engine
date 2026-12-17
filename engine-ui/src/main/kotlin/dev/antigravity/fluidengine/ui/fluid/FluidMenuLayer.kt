@@ -1532,6 +1532,9 @@ internal fun FluidAlertLayer(
 private class FluidAlertPane {
   var rect: Rect = Rect.Zero
 
+  /** Il fuoco è già nella card: l'ha preso il contenuto, o la persona. */
+  var holdsFocus: Boolean = false
+
   /** M-145a · Il layout dell'host dell'avviso, per portare [rect] in pixel della radice (dove parla il dito). */
   var host: LayoutCoordinates? = null
 
@@ -1604,7 +1607,8 @@ private fun FluidAlertLayerContent(
     if (entry.visible) {
       if (entry.blocksPage) focus.returnTo = host.saveFocus(except = focus.keeper)
       withFrameNanos { }
-      if (entry.visible && host.topEntry() === entry) runCatching { focusRequester.requestFocus() }
+      // Un campo che l'app ha attivato da sé resta attivo: la card chiede il fuoco solo se dentro non l'ha nessuno.
+      if (entry.visible && host.topEntry() === entry && !pane.holdsFocus) runCatching { focusRequester.requestFocus() }
     } else {
       focus.giveBack(keyboard = inputModes.inputMode == InputMode.Keyboard)
     }
@@ -1804,6 +1808,7 @@ private fun FluidAlertCard(
           renderEffect = contentEffect?.invoke(this, map)
         }
         // Il fondo lo disegna la superficie di vetro sotto (senza fondale, il suo ripiego opaco): qui solo il contenuto.
+        .onFocusChanged { pane.holdsFocus = it.hasFocus }
         .focusRequester(focusRequester)
         .then(spec.modifier)
         .onGloballyPositioned {

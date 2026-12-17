@@ -317,15 +317,18 @@ object FluidGlassDiagnostics {
     // del giro, non numeri del profilo. Senza, il giro di serie.
     val flip = GlassAdaptiveTuning.apply(knobs)
     // La manopola della barra (`barkeep=sharp|soft`, F4A.5b): il contenuto che resta in un gruppo che cambia forma, nitido
-    // o ammorbidito come nel telefono di Apple. Comportamento della barra, non un numero del profilo. Senza, nitido.
+    // o ammorbidito come nel telefono di Apple. Comportamento della barra, non un numero del profilo. Senza, ammorbidito.
     val bar = dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarTuning.apply(knobs)
+    // La sfocatura di ciò che il piano sposta (`barmotion=off|soft|strong`, R39-AF): quanto è morbido un tasto che corre da
+    // un posto a un altro. Comportamento della barra e del piano, non un numero del profilo. Senza, `soft`.
+    val barMotion = dev.antigravity.fluidengine.ui.fluid.FluidMotionBlurTuning.apply(knobs)
     // Lo sfondo del contestuale (`ctxscrim=a|b|c`, correzione dopo S9): le catture a schermo intero dei tre livelli per
     // la scelta di Alessio. Una scelta di gusto ancora aperta, non un numero del profilo. Senza, il livello di serie.
     val scrim = FluidContextScrimTuning.apply(knobs)
     // Il bianco del tasto premuto (`pressglow=b4|vetro`, F7.23): B4 di Apple o un vetro che resta vetro, per il confronto
     // affiancato chiesto ad Alessio. Una scelta di gusto ancora aperta. Senza, B4.
     val glow = dev.antigravity.fluidengine.ui.glass.interaction.FluidPressGlowTuning.apply(knobs)
-    tuning = (tuned?.accepted ?: emptyMap()) + listOfNotNull(rim?.let { GlassDropTuning.Knob to it }) + edge + flip + bar +
+    tuning = (tuned?.accepted ?: emptyMap()) + listOfNotNull(rim?.let { GlassDropTuning.Knob to it }) + edge + flip + bar + barMotion +
       scrim + glow
   }
 

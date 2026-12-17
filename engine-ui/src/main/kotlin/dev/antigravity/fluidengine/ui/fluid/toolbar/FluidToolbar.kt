@@ -60,6 +60,11 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidUndoDescription
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidUndoFill
 import dev.antigravity.fluidengine.ui.fluid.GlassContentRole
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
+import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlur
+import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlurEffects
+import dev.antigravity.fluidengine.ui.glass.field.GlassEdgeBlurKernel
+import dev.antigravity.fluidengine.ui.glass.field.GlassPlanePieceFrame
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -1452,7 +1457,8 @@ internal class FluidToolbarMemory {
         val ride = if (ridesEdge && !cross && resized) fluidToolbarEdgeRide(sourceGroup, targetGroup) else null
         val trip = FluidToolbarTransfer(if (cross && leavesSingle) from else to,
           cross && leavesSingle, cross && entersSingle, start.centerDp, end.centerDp, transfers[end.item.id]?.lastCenter,
-          !cross && resized, targetGroup.widthDp, start.item, ride)
+          !cross && resized, targetGroup.widthDp, start.item, ride,
+          travels = start.centerDp != end.centerDp || active?.travels == true)
         end.item.id to trip
       }.toMap()
       transfers = moving
@@ -1581,6 +1587,11 @@ internal class FluidToolbarTransfer(
   val softened: Boolean, private val targetWidthDp: Float, val startItem: FluidToolbarItem,
   /** Il bordo a cui il tasto fermo è ancorato, se la barra lo chiede: vedi [FluidToolbarEdgeRide]. */
   val ride: FluidToolbarEdgeRide? = null,
+  /**
+   * Il tasto cambia posto in questo viaggio, o lo stava cambiando quando è stato interrotto (R39-AF): si sfoca col movimento.
+   * Un tasto che resta al suo posto no, nemmeno quando va col bordo del suo vetro ([ride]).
+   */
+  val travels: Boolean = startDp != endDp,
 ) {
   var lastCenter: Float? = null
     private set
@@ -2073,18 +2084,24 @@ private fun FluidToolbarTravellingButton(
   val haptics = LocalFluidHaptics.current
   // Un tipo registrato viaggia con la sua faccia; il posto vero, nascosto mentre viaggia, resta quello che suona e dice.
   val typeSlot = entry.type?.resolvedAs(element.item.kind)?.rememberSlot(live = false)
-  Box(modifier.requiredSize(FluidMetrics.TouchTarget).graphicsLayer {
-    fun center(x: Float) = (if (rtl) resolved.widthDp - x else x) * this.density
-    val flight = plane?.flightOf(qualified)
-    val u = flight?.phase ?: if (plane?.measurePending == true) 0f else 1f
-    val x = if (stationary) {
+  // R39-AF: la sfocatura del movimento resta la stessa se il viaggio riparte a metà (il tasto tiene la sua chiave).
+  val motion = remember { FluidMotionBlur() }
+  // Il centro del glifo in questo fotogramma: lo leggono il posto e la sfocatura, che devono dire la stessa cosa.
+  fun centerPx(flight: GlassPlanePieceFrame?, u: Float, scale: Float): Float {
+    fun center(x: Float) = (if (rtl) resolved.widthDp - x else x) * scale
+    return if (stationary) {
       val shift = if (flight == null) 0f else
-        trip.ride?.shiftPx(flight.bounds.left, flight.bounds.right, resolved.widthDp, this.density, rtl) ?: 0f
+        trip.ride?.shiftPx(flight.bounds.left, flight.bounds.right, resolved.widthDp, scale, rtl) ?: 0f
       trip.center(restX, restX, null, null, u, shift)
     } else {
       trip.center(center(trip.startDp), center(trip.endDp), flight?.bounds?.center?.x,
-        flight?.bounds?.width?.div(this.density), u)
+        flight?.bounds?.width?.div(scale), u)
     }
+  }
+  Box(modifier.requiredSize(FluidMetrics.TouchTarget).graphicsLayer {
+    val flight = plane?.flightOf(qualified)
+    val u = flight?.phase ?: if (plane?.measurePending == true) 0f else 1f
+    val x = centerPx(flight, u, this.density)
     val widthPx = (resolved.widthDp * this.density).roundToInt()
     val localCenter = if (stationary) fluidToolbarPlacedIconCenterPx(this.size.width.roundToInt(), glyphWidthPx)
       else this.size.width / 2f
@@ -2106,13 +2123,19 @@ private fun FluidToolbarTravellingButton(
   } else Modifier.clearAndSetSemantics { }), contentAlignment = Alignment.Center) {
     Box(Modifier.fillMaxSize().graphicsLayer {
       if (startColor != endColor) compositingStrategy = CompositingStrategy.Offscreen
-      plane?.flightOf(qualified) // abbonamento al fotogramma del piano anche per una sola sfocatura
+      val flight = plane?.flightOf(qualified) // abbonamento al fotogramma del piano anche per una sola sfocatura
       val elapsed = plane?.contentTimeMs ?: Double.POSITIVE_INFINITY
       val blur = if (soft && android.os.Build.VERSION.SDK_INT >= 31) glassContentBlurRadiusPx(
         glassContentSigmaPx(GlassContentCurves.softBlur((elapsed / GlassContentDefaults.DurationMs).toFloat()) *
           GlassContentDefaults.PeakBlur * GlassContentDefaults.KeptSoftness, size.toPx()))
         else 0f
-      renderEffect = effects.at(blur)
+      val clock = plane?.motionTimeMs ?: Double.NaN
+      if (trip.travels && clock.isFinite()) {
+        val u = flight?.phase ?: if (plane?.measurePending == true) 0f else 1f
+        motion.step(centerPx(flight, u, this.density) / this.density, 0f, clock, moving = true)
+      } else motion.rest()
+      // Mai due sfocature sommate: chi resta nel gruppo che cambia è già morbido, e vale la più grande delle due.
+      renderEffect = effects.at(blur, glassContentSigmaPx(motion.x, size.toPx()), glassContentSigmaPx(motion.y, size.toPx()))
     }.then(if (startColor == endColor) Modifier else Modifier.drawWithContent {
       drawContent()
       val flight = plane?.flightOf(qualified)
@@ -2923,6 +2946,12 @@ private class FluidToolbarEffects(density: Float) {
   fun at(radiusPx: Float): BlurEffect? =
     if (radiusPx <= 0.05f) null else blurs[(radiusPx * 4f).roundToInt().coerceIn(0, blurs.lastIndex)]
 
+  /** [radiusPx] come [at], o la sfocatura del movimento (σ [motionX], [motionY] in px) sull'asse dove è più grande. */
+  fun at(radiusPx: Float, motionX: Float, motionY: Float): RenderEffect? {
+    val sigma = if (radiusPx <= 0.05f) 0f else GlassEdgeBlurKernel.radiusToSigma(radiusPx)
+    if (android.os.Build.VERSION.SDK_INT < 31 || motionX <= sigma && motionY <= sigma) return at(radiusPx)
+    return FluidMotionBlurEffects.at(kotlin.math.max(sigma, motionX), kotlin.math.max(sigma, motionY))
+  }
 }
 
 /**

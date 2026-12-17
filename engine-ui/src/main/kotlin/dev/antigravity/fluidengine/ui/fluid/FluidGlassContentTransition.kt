@@ -1161,7 +1161,8 @@ private fun glassAlphaScale(k: Float): android.graphics.ColorMatrixColorFilter =
  * Il contenuto di un vetro che cambia, alla maniera di Apple (`blurReplace` dentro un vetro, R7 A.2): chi esce si
  * sfoca, rimpicciolisce appena e svanisce; chi entra arriva sfocato e si fa nitido; i due si incrociano al massimo della
  * sfocatura, e la tinta cambia lì dentro. Il contenuto con la **stessa [key]** nei due stati non si tocca: resta
- * nitido anche se il vetro intorno corre (R7 A3, D2 di Alessio).
+ * nitido, anche se il vetro intorno cambia (R7 A3, D2 di Alessio). Se invece il vetro lo **porta in un altro posto** si
+ * sfoca con la velocità, come ogni contenuto del piano (R39-AF, `FluidMotionBlur`): lo fa il contenitore, non lei.
  *
  * Serve una transizione per ogni posto: in una barra di tre icone, tre [FluidGlassContentTransition], così l'icona
  * che resta non si sfoca con le altre. La forma del vetro non è affare suo (il contenitore la fa cambiare); il
@@ -1349,6 +1350,8 @@ internal fun <S> FluidGlassContentTransitionWithShape(
               // Sotto il mezzo pixel di HWUI la copia sfocata si mescola con la nitida, senza scalino (F6.4).
               renderEffect = if (blurAvailable) glassContentBlurEffect(sigmaPx) else null
             }
+            // R39-AF: il pezzo del piano che porta questo contenuto non gli somma la sfocatura del movimento.
+            .fluidGlassOwnBlur { if (blurAvailable) journey.look(layer, nowMs).blur * glyphPx else 0f }
             .padding(marginDp)
         }
         Box(

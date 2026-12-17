@@ -286,7 +286,7 @@ fun Modifier.fluidGlassTransition(transition: FluidGlassTransition): Modifier =
 
 /**
  * Il punto del pezzo che porta il contenuto mentre il vetro cambia larghezza. Il centro conserva il volo del piano;
- * un bordo tiene ferme le icone di una capsula che cresce attorno a loro, senza stirarle (R7: chi resta resta nitido).
+ * un bordo tiene ferme le icone di una capsula che cresce attorno a loro, senza stirarle (R7: chi sta fermo resta nitido).
  * I bordi seguono la direzione del layout; in verticale resta il centro. Il rimbalzo del bordo resta nel contenuto.
  */
 enum class FluidGlassContentAnchor { Center, Start, End }
@@ -884,7 +884,7 @@ class FluidGlassStartRecord internal constructor(val waitMs: Double, val workMs:
 
 /**
  * Il contenuto di un vetro nell'ultimo viaggio partito o ripartito: l'`id` del vetro (o null), la parte che il contenuto
- * fa (`Rest`: resta nitido e viaggia col vetro; `Born`: nasce col vetro; `Lens`: si condensa nella comparsa per lente;
+ * fa (`Rest`: viaggia col vetro, nitido se il vetro non cambia posto; `Born`: nasce col vetro; `Lens`: si condensa nella comparsa per lente;
  * `Recover`: torna nitido da dove si trovava; `Exit`: se ne va; `Hidden`: non si vede) e se è il contenuto di un vetro che
  * non c'è più, disegnato dal contenitore finché non è sparito.
  */
@@ -2191,6 +2191,7 @@ internal fun fluidGlassContentFlightOf(
   press: FluidPressTransform? = null,
   anchor: FluidGlassContentAnchor = FluidGlassContentAnchor.Center,
   layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+  motion: Offset = Offset.Zero,
 ): FluidGlassContentFlight? {
   if (flying.still && look == GlassContentLook.Sharp) return null
   val lens = flying.change == GlassPlaneChange.Materialize || flying.change == GlassPlaneChange.Dematerialize
@@ -2214,6 +2215,7 @@ internal fun fluidGlassContentFlightOf(
     offset = offset,
     clip = drawn.frame.translate(-place.left, -place.top),
     radii = drawn.cornerRadii,
+    motion = motion,
   )
 }
 
@@ -2587,6 +2589,8 @@ internal class FluidGlassContentFlight(
   val offset: Offset = Offset.Zero,
   val clip: Rect? = null,
   val radii: FluidCornerRadii = FluidCornerRadii.Zero,
+  /** La sfocatura del movimento ([FluidMotionBlur]) lungo i due assi, in frazione della sagoma: zero per chi non si sposta. */
+  val motion: Offset = Offset.Zero,
 ) {
   companion object {
     /** Il contenuto di un pezzo che non si vede ancora. */
@@ -2628,6 +2632,9 @@ internal class FluidGlassPieceContent {
   var role: GlassPieceContent = GlassPieceContent.Rest
   var look: GlassContentLook = GlassContentLook.Sharp
 
+  /** Lo spostamento del pezzo nel viaggio in corso, e la sua sfocatura (R39-AF). */
+  val travel = FluidGlassContentTravel()
+
   /** L'aspetto di adesso, letto in disegno: null a riposo (nitido, al suo posto, senza ritaglio). Si scrive con [show]. */
   val flight = mutableStateOf<FluidGlassContentFlight?>(null)
   private var pressure: (() -> FluidPressTransform?)? = null
@@ -2637,7 +2644,7 @@ internal class FluidGlassPieceContent {
     val clip = current.clip ?: return current
     val press = pressure?.invoke() ?: return current
     val drawn = fluidGlassPressedSlab(FluidForm.Slab(clip, current.radii), press)
-    return FluidGlassContentFlight(current.look, current.offset, drawn.frame, drawn.cornerRadii)
+    return FluidGlassContentFlight(current.look, current.offset, drawn.frame, drawn.cornerRadii, current.motion)
   }
 
   /**
@@ -2680,6 +2687,7 @@ internal class FluidGlassPieceContent {
   fun rest() {
     role = GlassPieceContent.Rest
     look = GlassContentLook.Sharp
+    travel.blur.rest()
     show(null)
   }
 
@@ -2717,6 +2725,38 @@ internal class FluidGlassPieceContent {
     graphics = null
   }
 }
+
+/**
+ * Se il pezzo **cambia posto** nel viaggio in corso, e quanto è sfocato dal movimento (R39-AF, [FluidMotionBlur]). Conta il
+ * posto di riposo, quello di prima e quello d'arrivo, non la lastra in volo: un vetro che rincula e torna non sposta il suo
+ * tasto. Un viaggio interrotto resta uno spostamento fino alla posa, anche se torna da dove era partito.
+ */
+internal class FluidGlassContentTravel {
+  val blur = FluidMotionBlur()
+
+  /** Il posto d'arrivo del viaggio in corso, o null prima del primo viaggio. */
+  var home: Rect? = null
+    private set
+
+  /**
+   * Vero se il pezzo si sposta senza cambiare misura. Chi cambia larghezza ha le sue regole (l'ammorbidimento di chi resta,
+   * lo scambio delle scritte, il campo che si apre attorno alla lente): lì il contenuto non corre quanto il vetro.
+   */
+  var moves: Boolean = false
+    private set
+
+  /** Parte o riparte un viaggio da [from] (il riposo di prima, null per chi nasce) a [to]. */
+  fun start(from: Rect?, to: Rect, retarget: Boolean) {
+    val same = from != null && abs(from.width - to.width) <= FluidGlassPlaneTolerancePx &&
+      abs(from.height - to.height) <= FluidGlassPlaneTolerancePx
+    val shifted = from != null && (from.center - to.center).getDistance() > FluidGlassTravelMinPx
+    moves = same && (shifted || retarget && moves)
+    home = to
+  }
+}
+
+/** Uno spostamento più corto di così (px) è un arrotondamento del layout, non un viaggio. */
+internal const val FluidGlassTravelMinPx: Float = 1f
 
 /**
  * Un posto per una superficie del contenitore: il suo riquadro nel contenitore, in pixel, e la chiave del grappolo a riposo
@@ -3292,7 +3332,7 @@ internal class FluidGlassContainerState {
       // Chi vola: lo spostamento del volo resta (vetro e nodo si sono mossi insieme), il ritaglio prende la misura nuova.
       val clip = flight?.clip
       if (clip != null && own.resizes(FluidGlassPlaneTolerancePx)) {
-        content.flight.value = FluidGlassContentFlight(flight.look, flight.offset, own.resize(clip), flight.radii)
+        content.flight.value = FluidGlassContentFlight(flight.look, flight.offset, own.resize(clip), flight.radii, flight.motion)
       }
     }
     for (piece in departed) {
@@ -3420,6 +3460,12 @@ internal class FluidGlassContainerState {
 
   /** Le coordinate pubblicate del pezzo il cui contenuto viaggia fra due gruppi della barra. */
   val contentTimeMs: Double get() = if (stage == null) Double.POSITIVE_INFINITY else driver.elapsedMs
+
+  /**
+   * L'orologio della sfocatura del movimento: il tempo dalla partenza da fermi, che un'interruzione non azzera
+   * ([FluidGlassPlaneDriver.movingMs]). NaN senza viaggio.
+   */
+  val motionTimeMs: Double get() = if (stage == null) Double.NaN else driver.movingMs
 
   fun flightOf(id: FluidGlassQualifiedId): GlassPlanePieceFrame? {
     travelProgress.floatValue
@@ -3873,6 +3919,7 @@ internal class FluidGlassContainerState {
     )
     stageShapes.keys.retainAll(stage!!.fields.mapTo(HashSet()) { it.index })
     noteFinger(retarget)
+    startTravels(retarget)
     startContents()
     driveStage()
     if (!barRow) FluidGlassContainerDiagnostics.onJourney(records(driver.frame), retarget)
@@ -3957,6 +4004,35 @@ internal class FluidGlassContainerState {
     if (films.any { it != first }) return films
     field.liveTint = first
     return null
+  }
+
+  /** Chi cambia posto nel viaggio che parte o riparte adesso, per la sfocatura del movimento: [FluidGlassContentTravel]. */
+  private fun startTravels(retarget: Boolean) {
+    val frame = driver.frame ?: return
+    for (flying in frame.pieces) {
+      val target = flying.flightId.targetKey as? FluidGlassPiece ?: continue
+      val source = flying.flightId.sourceKey as? FluidGlassPiece
+      val travel = target.content.travel
+      val from = if (retarget) travel.home ?: source?.content?.travel?.home
+        else driver.origin?.pieces?.firstOrNull { it.key === source }?.bounds
+      travel.start(from, flying.piece.bounds, retarget)
+    }
+  }
+
+  /**
+   * La sfocatura del movimento di [content] col vetro [flying], in questo fotogramma. Solo chi resta la prende: chi entra o
+   * esce ha la sua. Non i grandi (un pannello non è un tasto), né chi è sotto il dito, che non si muove da solo.
+   */
+  private fun motionOf(content: FluidGlassPieceContent, piece: FluidGlassPiece, flying: GlassPlanePieceFrame): Offset {
+    val blur = content.travel.blur
+    val role = content.role.role
+    val stays = role == GlassPieceContentRole.Rest || role == GlassPieceContentRole.Recover
+    if (!content.travel.moves && blur.sharp) return Offset.Zero
+    val moving = content.travel.moves && stays && motion != null && !pressedNow(piece) && !fluidGlassContainerLarge(
+      declared = looks[piece]?.large, shortSideDp = flying.bounds.minDimension / density.density)
+    val center = flying.bounds.center / density.density
+    blur.step(center.x, center.y, driver.movingMs, moving)
+    return if (blur.sharp) Offset.Zero else Offset(blur.x, blur.y)
   }
 
   /**
@@ -4178,6 +4254,7 @@ internal class FluidGlassContainerState {
       }
       val flight = fluidGlassContentFlightOf(
         flying, role, look, content.place, swell, anchor = piece.attributes.contentAnchor, layoutDirection = layoutDirection,
+        motion = if (blur) motionOf(content, piece, flying) else Offset.Zero,
       )
       if (flight != null || content.flight.value != null) content.show(flight) { pressOf(flying) }
       // M3c: l'azione che esce dallo stesso posto ([swaps]), sulla fase del volo di quella che entra, nello stesso vetro.
@@ -4593,8 +4670,17 @@ private data class FluidGlassPieceContentElement(
 private class FluidGlassPieceContentNode(
   var piece: FluidGlassPiece,
   var labelAnchor: FluidGlassLabelAnchor?,
-) : Modifier.Node(), DrawModifierNode {
+) : Modifier.Node(), DrawModifierNode, FluidGlassOwnBlurHost {
   private val path = Path()
+
+  override val ownBlurs = ArrayList<() -> Float>(0)
+
+  /** La σ più grande con cui il contenuto è già sfocato per conto suo, in pixel ([fluidGlassOwnBlur]). */
+  private val ownBlurPx: () -> Float = {
+    var most = 0f
+    for (index in ownBlurs.indices) most = max(most, ownBlurs[index]())
+    most
+  }
 
   override fun ContentDrawScope.draw() {
     val content = piece.content
@@ -4623,7 +4709,7 @@ private class FluidGlassPieceContentNode(
     val shown = if (held == null) content.obtain(context).also(record) else content.hold(context, record)
     val fade = piece.container.contentFade().fastCoerceIn(0f, 1f)
     if (held == null) {
-      drawGlassPieceContent(content, shown, fade, path, reference, flight)
+      drawGlassPieceContent(content, shown, fade, path, reference, flight, ownBlurPx)
     } else {
       translate(held.x, held.y) { drawGlassPieceContent(content, shown, fade, path, reference) }
     }
@@ -4714,7 +4800,7 @@ internal fun fluidGlassPendingResize(
   if (now.isEmpty || !now.isFinite || shown.isEmpty || abs(now.width - shown.width) <= FluidGlassPlaneTolerancePx) return null
   val glass = flight?.clip?.translate(shown.topLeft) ?: shown
   return FluidGlassContentFlight(flight?.look ?: GlassContentLook.Sharp, glass.center - now.center,
-    glass.translate(-now.topLeft), flight?.radii ?: radii)
+    glass.translate(-now.topLeft), flight?.radii ?: radii, flight?.motion ?: Offset.Zero)
 }
 
 /** Vero se il contenuto di un pezzo, con l'aspetto [flight], non si vede: nascosto, o nato e non ancora comparso. Pura. */
@@ -4736,6 +4822,7 @@ private fun DrawScope.drawGlassPieceContent(
   path: Path,
   referencePx: Float,
   flight: FluidGlassContentFlight? = content.drawnFlight(),
+  ownBlurPx: () -> Float = { 0f },
 ) {
   layer ?: return
   val look = flight?.look ?: GlassContentLook.Sharp
@@ -4747,7 +4834,20 @@ private fun DrawScope.drawGlassPieceContent(
   val sigma = glassContentSigmaPx(look.blur, referencePx)
   // Sotto il mezzo pixel di HWUI la copia sfocata si mescola con la nitida nello stesso effetto: la messa a fuoco
   // arriva a nitida senza lo scalino dell'ultimo fotogramma (F6.4). Sopra, la sfocatura di sempre.
-  layer.renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) glassContentBlurEffect(sigma) else null
+  // Chi si sposta si sfoca col movimento (R39-AF): la più grande fra quella, la sfocatura dell'aspetto e quella che il
+  // contenuto ha già dentro, mai la somma.
+  val motion = flight?.motion ?: Offset.Zero
+  layer.renderEffect = when {
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> null
+    motion == Offset.Zero -> glassContentBlurEffect(sigma)
+    else -> {
+      val own = ownBlurPx()
+      FluidMotionBlurEffects.at(
+        max(sigma, fluidMotionBlurExtra(glassContentSigmaPx(motion.x, referencePx), own)),
+        max(sigma, fluidMotionBlurExtra(glassContentSigmaPx(motion.y, referencePx), own)),
+      )
+    }
+  }
   val offset = flight?.offset ?: Offset.Zero
   val clip = flight?.clip
   if (clip == null) {

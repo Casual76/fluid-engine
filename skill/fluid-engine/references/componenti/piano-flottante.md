@@ -539,8 +539,8 @@ vicino fermo conserva il varco anche quando eredita velocità a metà del cambio
 
 `FluidGlassContentTransition(targetState, modifier, key, blurReference, contentColor, contentAlignment) { stato -> … }`:
 chi esce si sfoca, rimpicciolisce appena e svanisce; chi entra arriva sfocato e si fa nitido; i due si incrociano al
-massimo della sfocatura, e la tinta cambia lì dentro. **Il contenuto con la stessa `key` nei due stati non si tocca**:
-resta nitido anche se il vetro intorno corre.
+massimo della sfocatura, e la tinta cambia lì dentro. **Il contenuto con la stessa `key` nei due stati non si tocca**.
+Se il vetro che lo porta cambia posto, si sfoca con la velocità come ogni contenuto del piano (qui sotto).
 
 - **Una transizione per posto**: in una barra di tre icone, tre transizioni. Una sola per tutta la barra sfocherebbe anche
   l'icona che resta.
@@ -560,6 +560,26 @@ resta nitido anche se il vetro intorno corre.
   nitido. Nella barra è di serie (scelta di Alessio del 17 novembre 2026: «morbido, come Apple»); `gallery.tune
   barkeep=sharp` lo riporta nitido per confronto. I tempi dello scambio restano quelli: misurati sulle due clip a tempo vero, coincidono con la curva
   di serie entro il rumore (F4A.5b, `artifacts/liquid-glass/sessioni/f4a-5b/misure.md`).
+
+## Il contenuto che si sposta si sfoca con la velocità
+
+Richiesta di Alessio (17 dicembre 2026, R39): il contenuto di un pezzo che **il piano porta da un posto a un altro** è nitido
+da fermo, si sfoca in proporzione alla velocità e torna nitido all'arrivo, soprattutto nel verso del moto. Lo fa il
+contenitore da solo, senza parametri: vale per le barre, per un gruppo che si divide, per un `FluidGlassContainer` tuo.
+
+- **Non si sfoca** chi non cambia posto, anche se il suo vetro respira, si gonfia o rincula; chi **segue il dito** (un
+  cambio di posto dovuto al layout, una rotazione, il tasto trascinato); niente col movimento ridotto, che non ha viaggi, e
+  niente sotto Android 12.
+- **Un pezzo che cambia misura** (un campo che si apre, una capsula che si allarga, un pannello) non prende questa
+  sfocatura: il suo contenuto resta fermo o cambia con le regole di sopra.
+- **Mai due sfocature sommate**: se il contenuto è già sfocato per conto suo (uno scambio di icona, chi resta in un vetro
+  che cambia) si vede la più grande delle due. Chi nasce e chi esce ha solo la sua.
+- **Un viaggio interrotto o invertito** riparte dalla sfocatura che c'era.
+- La forza è una costante sola, `FluidMotionBlurDefaults.Peak`. Per confrontare: `gallery.tune barmotion=off|soft|strong`
+  (di serie `soft`). A riposo non c'è nessun effetto, e in viaggio gli effetti escono da una tavola riusata.
+
+Le prove: `FluidMotionBlurTest` (il conto) e `R39AfBarMotionBlurTest` (i pixel della barra: andata, ritorno, inversione,
+destra-sinistra, movimento ridotto).
 
 ## Le forme concentriche
 

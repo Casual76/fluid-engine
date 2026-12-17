@@ -148,6 +148,12 @@ eseguire il comando. Vale anche in `selection { … }` e per il tasto finito in 
   Apple** (0,8 della sfocatura dello scambio, nitida a ~300 ms) e torna: è la scelta di Alessio del 17 novembre 2026
   («morbido, come Apple»), sulle clip del telefono a tempo vero. Con `gallery.tune barkeep=sharp` resta nitida (com'era
   fino a F4A.5). Un’icona che conserva ID e simbolo ha una sola copia visibile lungo tutto lo scambio.
+- **Un tasto che si sposta si sfoca mentre corre** (R39, richiesta di Alessio del 17 dicembre 2026): nitido da fermo, morbido
+  nel verso del moto quando va veloce, nitido all'arrivo. Vale per le icone e per le facce libere (`item`, `sync`), fra due
+  stati e fra due pagine; un tasto che non cambia posto resta nitido al pixel. Nessun parametro. Le regole sono in
+  [piano-flottante.md](piano-flottante.md), «Il contenuto che si sposta si sfoca con la velocità»; per confrontare,
+  `gallery.tune barmotion=off|soft|strong`.
+- **La strada di un'icona che resta.**
   Quando cambia gruppo, l’icona segue la lastra tra il posto iniziale e quello finale. Le icone mantenute nello stesso
   gruppo seguono la larghezza effettiva del vetro tra i propri centri nella barra. Se il posto coincide nei due stati, il
   glifo resta sul pixel di layout anche quando il vetro rincula.

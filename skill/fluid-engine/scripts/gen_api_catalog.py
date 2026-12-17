@@ -169,6 +169,8 @@ UI_FLUID_FILES = {
         "FluidGlassContainer",
         # il contenuto che si sfoca e si incrocia nei cambi di un vetro (4.0, F3.4)
         "FluidGlassContentTransition",
+        # la sfocatura di ciò che il piano sposta, interna (4.0, R39-AF)
+        "FluidMotionBlur",
         # la goccia a pezzi: la porta ai due programmi della Perla di Aria per chi li disegna da un altro modulo (4.0, F9.15b)
         "FluidGlassPearl",
         # la vita d'ambiente: il permesso per un moto lento a pagina ferma, secondo il gradino del vetro (4.0, F9.15c)

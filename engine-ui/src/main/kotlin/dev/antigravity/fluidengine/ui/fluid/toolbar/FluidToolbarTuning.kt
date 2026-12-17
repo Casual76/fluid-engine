@@ -10,8 +10,8 @@
  * resta in un vetro che **cambia forma** (un gruppo che perde o guadagna un tasto)
  *   si ammorbidisce con la curva dello scambio (`GlassContentDefaults.KeptSoftness` del massimo) e torna nitido.
  *
- * La scelta D2 di Alessio resta in tutte e due: la stessa icona in **due vetri diversi** resta nitida e scorre (il suo
- * posto nasce in un vetro nuovo e non ha una forma di prima da cui ammorbidirsi).
+ * La stessa icona in **due vetri diversi** scorre, e mentre corre si sfoca con la velocità (R39-AF, richiesta di Alessio del
+ * 17 dicembre 2026: supera la sua D2, che la voleva nitida). È un'altra manopola, `barmotion`: vedi `FluidMotionBlur.kt`.
  *
  * Come le manopole del velo e del giro, passa da `gallery.tune`, solo nelle build di debug: la porta unica è
  * `FluidGlassDiagnostics.tuneLiquidProfile`, che deve chiamare [FluidToolbarTuning.apply] accanto a

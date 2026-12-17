@@ -666,7 +666,10 @@ internal fun Modifier.gelContent(geometry: FluidGlassPressGeometry, iconBlur: St
     }
   }
   if (iconBlur == null && !GlassFrameDiagnostics.enabled && !GlassStateDump.active) return base
-  return base.graphicsLayer {
+  // R39-AF: la pressione sfoca già l'icona; il pezzo del piano che si sposta non le somma la sfocatura del movimento.
+  val own = if (iconBlur == null) Modifier else
+    Modifier.fluidGlassOwnBlur { density -> iconBlur.value * FluidGel.BlurDp * density }
+  return base.then(own).graphicsLayer {
     renderEffect = if (iconBlur != null && iconBlur.value > 0f) {
       val pose = geometry.pose(size.width, size.height, density)
       iconBlurEffect(iconBlur.value * FluidGel.BlurDp * density, pose.contentScaleX, pose.contentScaleY)

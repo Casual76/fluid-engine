@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -32,12 +33,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -82,6 +98,13 @@ object FluidSheetPagesTags {
  * lo stato `rememberSaveable` di ognuna sopravvive al viaggio; quelle ferme sotto la cima non si misurano, non si
  * disegnano e non ricevono tocchi. Con il movimento ridotto il cambio e' immediato.
  *
+ * R39 · P-74 · **Il fuoco segue la pagina in cima.** Se era nella pagina che si copre, passa a quella nuova senza
+ * accendere nessun controllo: il primo Tab o la prima freccia va al suo primo elemento, e il cursore lascia il campo
+ * nascosto. Tornando indietro con la tastiera torna al controllo da cui si era partiti; col dito nessun campo si
+ * riaccende da solo. Se la pagina nuova attiva da se' un suo campo, il fuoco resta li'; se era fuori dalle pagine (la
+ * testata del foglio) non si muove. Per tornare proprio a un elemento dentro una lista che scorre, la lista vuole
+ * `Modifier.focusRestorer()`.
+ *
  * @param key l'identita' di una pagina; di serie la pagina stessa.
  */
 @Composable
@@ -102,6 +125,8 @@ fun <T : Any> FluidSheetPages(
   val motion = remember { SheetPagesMotion<T>() }
   val keys = pages.map(key)
 
+  val focusManager = LocalFocusManager.current
+
   // Il cambio si legge qui, nella composizione: la corsa di partenza deve esserci gia' al primo fotogramma della pagina
   // nuova, prima che l'effetto parta.
   val change = motion.observe(keys, pages, key)
@@ -114,6 +139,8 @@ fun <T : Any> FluidSheetPages(
     }
     SheetPageChange.None -> Unit
   }
+  if (change != SheetPageChange.None) motion.holder()?.let { motion.from = it }
+  val goingBack = change == SheetPageChange.Pop
   LaunchedEffect(keys, reduced) {
     if (reduced) return@LaunchedEffect
     when {
@@ -193,7 +220,14 @@ fun <T : Any> FluidSheetPages(
         val id = key(page)
         // Il `key` di Compose per nome intero: il parametro `key` lo copre.
         androidx.compose.runtime.key(id) {
-          Box(Modifier.testTag(FluidSheetPagesTags.page(id))) { saveable.SaveableStateProvider(id) { content(page) } }
+          val focus = remember { SheetPageFocus() }
+          DisposableEffect(focus) {
+            motion.focuses[id] = focus
+            onDispose { motion.focuses.remove(id, focus) }
+          }
+          Box(Modifier.testTag(FluidSheetPagesTags.page(id)).sheetPageFocus(focus, focusManager) { motion.isTop(id) }) {
+            saveable.SaveableStateProvider(id) { content(page) }
+          }
         }
       }
     },
@@ -222,7 +256,55 @@ fun <T : Any> FluidSheetPages(
       upper.placeWithLayer(0, 0) { translationX = motion.travel }
     }
   }
+
+  // Dopo le pagine, di proposito: parte dopo gli effetti della pagina nuova, e un campo che lei attiva da se' resta suo.
+  val input = LocalInputModeManager.current
+  LaunchedEffect(keys) { motion.moveFocus(goingBack && input.inputMode == InputMode.Keyboard) }
 }
+
+/** Il fuoco di una pagina: chi ce l'ha, e come la pagina lo prende senza accendere un suo controllo. */
+private class SheetPageFocus {
+  val requester = FocusRequester()
+
+  /** Il fuoco e' sulla pagina stessa, non su un suo elemento. */
+  var here = false
+
+  /** Il fuoco e' sulla pagina o su un suo elemento. */
+  var inside = false
+
+  /** Vero solo mentre il fuoco le viene dato: a riposo la pagina non e' una fermata del Tab. */
+  var landing = false
+
+  /** Il fuoco va alla pagina e a nessun suo controllo. */
+  fun land() {
+    landing = true
+    runCatching { requester.requestFocus() }
+    landing = false
+  }
+
+  /** Il fuoco torna all'elemento che lo aveva quando la pagina e' stata coperta; falso se non c'e' (piu'). */
+  fun takeBack(): Boolean = runCatching { requester.restoreFocusedChild() }.getOrDefault(false)
+}
+
+private fun Modifier.sheetPageFocus(focus: SheetPageFocus, focusManager: FocusManager, top: () -> Boolean): Modifier = this
+  .onFocusChanged {
+    focus.here = it.isFocused
+    focus.inside = it.hasFocus
+  }
+  // Col fuoco sulla pagina Compose cerca le frecce fra i suoi vicini, non dentro di lei. «Su» resta la sua: la testata.
+  .onKeyEvent {
+    focus.here && it.type == KeyEventType.KeyDown &&
+      (it.key == Key.DirectionDown || it.key == Key.DirectionLeft || it.key == Key.DirectionRight) &&
+      focusManager.moveFocus(FocusDirection.Next)
+  }
+  .focusRequester(focus.requester)
+  .focusProperties {
+    canFocus = focus.landing || focus.here
+    // Durante la corsa la pagina coperta si vede ancora: ci entra solo l'app, non il Tab o le frecce.
+    onEnter = { if (requestedFocusDirection != FocusDirection.Enter && !top()) cancelFocusChange() }
+    onExit = { runCatching { focus.requester.saveFocusedChild() } }
+  }
+  .focusTarget()
 
 /** Che cosa e' cambiato nella pila dall'ultima composizione. */
 private enum class SheetPageChange { None, Push, Pop }
@@ -238,6 +320,12 @@ private class SheetPagesMotion<T : Any> {
 
   /** La larghezza delle pagine, scritta dal layout. */
   var width = 0f
+
+  /** Il fuoco delle pagine composte, per identita'. */
+  val focuses = HashMap<Any, SheetPageFocus>()
+
+  /** La pagina che aveva il fuoco quando la pila e' cambiata, finche' [moveFocus] non l'ha spostato. */
+  var from: Any? = null
 
   private var lastKeys: List<Any>? = null
   private var lastPages: List<T> = emptyList()
@@ -265,6 +353,21 @@ private class SheetPagesMotion<T : Any> {
       }
       else -> SheetPageChange.None
     }
+  }
+
+  fun isTop(id: Any): Boolean = lastKeys?.lastOrNull() == id
+
+  /** La pagina col fuoco, se ce n'e' una. */
+  fun holder(): Any? = focuses.entries.firstOrNull { it.value.inside }?.key
+
+  /** Dopo un cambio di pila: il fuoco va alla pagina in cima, se stava in un'altra. [back]: all'elemento di prima. */
+  fun moveFocus(back: Boolean) {
+    val from = from ?: return
+    this.from = null
+    val top = lastKeys?.lastOrNull()?.let(focuses::get) ?: return
+    // L'ha gia' preso un elemento della pagina nuova, o l'app l'ha portato altrove.
+    if (top.inside || focuses[from]?.inside == false) return
+    if (!back || !top.takeBack()) top.land()
   }
 
   /** Porta la corsa a [target] con [spec]; l'ultima richiesta vince. */

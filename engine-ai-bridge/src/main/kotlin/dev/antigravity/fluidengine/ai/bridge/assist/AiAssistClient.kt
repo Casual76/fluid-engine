@@ -271,7 +271,9 @@ class AiAssistClient internal constructor(
    * Come [ask], con il [sendId] dell'invio. Ripetilo solo per rimandare la stessa domanda dopo un errore (P-35).
    * R39 · MG-25. [beforeSend] viene eseguito sul filo del produttore subito prima dell'invio. Se restituisce
    * `false` o lancia un'eccezione, la domanda resta nell'app e il flusso termina con [AiAssistError.Withdrawn].
-   * R39-AB · Se la risposta all'invio si perde, l'errore è [AiAssistError.Interrupted] con [AiAssistError.ReasonSendUnknown].
+   * R39-AB · Se la risposta all'invio si perde, l'errore è [AiAssistError.Interrupted] con [AiAssistError.ReasonSendUnknown],
+   * e rifare la domanda può costare due volte. Il [sendId] la fa riconoscere solo con [AiAssistRequest.history] (protocollo
+   * 5), per dieci minuti e finché il processo di PampAI resta vivo. Senza `history` il [sendId] non parte nemmeno.
    */
   fun ask(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): Flow<AiAssistProgress> {
     require(request.chat == null && request.file == null) { "una domanda con una chat o un file passa da start() (F9.13)" }
@@ -464,7 +466,8 @@ class AiAssistClient internal constructor(
    * Nell'ordine: PampAI con la firma giusta; la negoziazione (`[4, 3]`): **senza la 4, `assist_files` e una
    * `files.version` conosciuta, nessun indirizzo** e `needs_update`; la cartella sicura rifiutata; l'indirizzo usa e
    * getta e il permesso; `assist_ask` col `sendId`. Se la risposta di `assist_ask` si perde (PampAI morta o la
-   * chiamata non andata), si richiama **una volta** con lo stesso `sendId`: PampAI da' la stessa domanda e la stessa chat.
+   * chiamata non andata), si richiama **una volta** con lo stesso `sendId`: PampAI da' la stessa domanda e la stessa chat,
+   * se il suo processo e' ancora quello di prima (R39-AB: il ricordo non e' su disco).
    */
   suspend fun start(request: AiAssistRequest): AiAssistStart = start(request, sendId = null)
 
@@ -478,7 +481,9 @@ class AiAssistClient internal constructor(
    *
    * R39-AB · [AiAssistError.Withdrawn] vuol dire che la domanda non è mai partita. Se un primo invio c'è stato e la sua
    * risposta si è persa, il rifiuto è [AiAssistError.Interrupted] con [AiAssistError.ReasonSendUnknown]: PampAI può averla
-   * presa. Richiamare [start] con lo stesso [sendId] ritrova quella domanda senza pagarla di nuovo.
+   * presa e averla già pagata. Richiamare [start] con lo stesso [sendId] la ritrova solo finché PampAI se ne ricorda: lo
+   * tiene in memoria dieci minuti, e se nel frattempo il suo processo si è chiuso non lo sa più. Allora la domanda riparte,
+   * e può costare una seconda volta.
    */
   suspend fun start(request: AiAssistRequest, sendId: String? = null, beforeSend: (() -> Boolean)? = null): AiAssistStart = withContext(io) {
     val chat = request.chat

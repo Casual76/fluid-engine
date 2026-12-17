@@ -310,10 +310,22 @@ errore locale. Non offrire «Riprova» (`retryable = false`).
 
 **`withdrawn` vuol dire «mai partita» (R39-AB).** Se l'invio c'è stato e la risposta si è persa, non si sa se PampAI ha
 preso la domanda, e può avere già speso. `ask` e `start` lo dicono con `interrupted` e
-`reason = AiAssistError.ReasonSendUnknown` (`send_unknown`): «Aria potrebbe aver ricevuto la domanda. Controlla in PampAI
-prima di rifarla», `retryable = false`. Vale anche se `beforeSend` ferma il secondo tentativo di `start`, o se il
-collegamento non torna. Chi vuole saperlo richiama `ask` o `start` con lo **stesso** `sendId`: finché PampAI lo ricorda,
-risponde con la stessa domanda e non spende di nuovo. Un `sendId` nuovo (anche `null`) è un'altra domanda e si paga.
+`reason = AiAssistError.ReasonSendUnknown` (`send_unknown`): «Aria potrebbe aver ricevuto la domanda. Se la rifai potresti
+pagare due volte.», `retryable = false`. Vale anche se `beforeSend` ferma il secondo tentativo di `start`, o se il
+collegamento non torna. Rifarla lo decide la persona, mai l'app da sola. Il testo è lo stesso per tutte le domande: una
+correzione o una traduzione in PampAI non lascia niente da guardare. Per una domanda in una chat l'app può anche offrire
+«Apri PampAI», dove la chat si vede se è arrivata.
+
+Con lo **stesso** `sendId` PampAI può riconoscere la domanda e rispondere con quella di prima, senza una seconda spesa. Non è
+una garanzia: il ricordo sta solo nella memoria del suo processo.
+
+| rifare con lo stesso `sendId` | che cosa succede |
+|---|---|
+| entro dieci minuti (`AiAssistLimits.sendIdMillis`), PampAI mai chiusa | la stessa domanda, una spesa sola |
+| PampAI si è chiusa o è ripartita, oppure è passato più tempo | una domanda nuova: si può pagare due volte |
+| `ask` senza `history` (protocollo 3) | una domanda nuova: il `sendId` non parte sul filo |
+
+Un `sendId` diverso (anche `null`) è sempre un'altra domanda.
 
 **Uso, lato PampAI.**
 
@@ -481,7 +493,8 @@ when (val s = pampai.start(AiAssistRequest(AiAssistTask.answer("Quando scade la 
   resta l'ultima risposta della chat, un'informazione a parte. **Per PampAI** (F12): la tabella `assist_chats` salva
   anche `last.requestId` (`AiAssistChatLast.requestId`); una riga di prima senza l'identita' vale come risultato mancante.
 - **Il `sendId`.** Se la risposta di `assist_ask` si perde, il cliente richiama **una volta** con lo stesso `sendId`:
-  stessa domanda, stessa chat, niente seconda domanda al fornitore.
+  stessa domanda, stessa chat, niente seconda domanda al fornitore, se il processo di PampAI e' ancora quello di prima (il
+  ricordo non e' su disco).
 - **La guardia dei tempi** somma apertura (60 s) e trasferimento (120 s) del file, la fila (una domanda prima nella
   stessa chat), la risposta e la grazia (`AiAssistLimits.fileOpenMillis`, `fileStallMillis`, `fileTransferMillis`).
 - **La forma.** `AiAssistFileCapabilities.plan` sceglie **una forma sola**: l'originale se il tipo e' fra

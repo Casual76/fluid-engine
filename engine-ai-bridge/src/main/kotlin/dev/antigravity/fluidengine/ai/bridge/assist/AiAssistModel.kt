@@ -654,8 +654,12 @@ data class AiAssistError(
 
     /**
      * R39-AB · Il motivo di un [Interrupted] quando la domanda è partita ma la risposta di PampAI si è persa: non si sa se è
-     * arrivata, e può avere già speso. [Withdrawn] invece vuol dire che non è mai partita. Per chiederlo a PampAI senza
-     * pagare due volte si richiama `ask` o `start` con **lo stesso** `sendId`; un `sendId` nuovo è un'altra domanda.
+     * arrivata, e può avere già speso. [Withdrawn] invece vuol dire che non è mai partita.
+     *
+     * Rifare la domanda **può costare due volte**: lo decide la persona, mai l'app da sola. Con **lo stesso** `sendId` PampAI
+     * riconosce la domanda e risponde con quella di prima, ma solo se valgono tutte: non sono passati dieci minuti, il suo
+     * processo è ancora lo stesso (la memoria non è su disco), e la domanda è di `start` o di `ask` con `history`. Se PampAI
+     * è ripartita, ed è il caso più comune quando una risposta si perde, la domanda è nuova.
      */
     const val ReasonSendUnknown = "send_unknown"
 

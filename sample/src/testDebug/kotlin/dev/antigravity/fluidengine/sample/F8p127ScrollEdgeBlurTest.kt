@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
@@ -49,6 +50,8 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassScrollEdgeProfile
 import dev.antigravity.fluidengine.ui.glass.quality.GlassOptics
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.ui.theme.LocalRouteMotionSignals
+import dev.antigravity.fluidengine.ui.theme.rememberRouteMotionSignals
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -307,22 +310,26 @@ class F8p127ScrollEdgeBlurTest {
     lateinit var list: LazyListState
     var quality: FluidGlassQuality? = null
     compose.setContent {
-      FluidTheme(settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
-        list = rememberLazyListState()
-        LaunchedEffect(Unit) { list.scrollToItem(6) }
-        FluidScreen(title = "Bordo", listState = list, itemSpacing = 0.dp) {
-          items(80) {
-            quality = LocalFluidGlassQuality.current
-            Box(
-              Modifier.fillMaxWidth().height(64.dp).testTag("righe").background(Color.White).drawBehind {
-                var x = 0f
-                val w = StripePx.toFloat()
-                while (x < size.width) {
-                  drawRect(Color.Black, Offset(x, 0f), Size(w, size.height))
-                  x += 2 * w
-                }
-              },
-            )
+      // I segnali di serie sono uno per processo, e Robolectric rimette l'orologio indietro a ogni prova: un timbro
+      // lasciato da una pagina di una classe di prima terrebbe il vetro al minimo, cioè «in moto», anche da fermo (F7.32).
+      CompositionLocalProvider(LocalRouteMotionSignals provides rememberRouteMotionSignals()) {
+        FluidTheme(settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
+          list = rememberLazyListState()
+          LaunchedEffect(Unit) { list.scrollToItem(6) }
+          FluidScreen(title = "Bordo", listState = list, itemSpacing = 0.dp) {
+            items(80) {
+              quality = LocalFluidGlassQuality.current
+              Box(
+                Modifier.fillMaxWidth().height(64.dp).testTag("righe").background(Color.White).drawBehind {
+                  var x = 0f
+                  val w = StripePx.toFloat()
+                  while (x < size.width) {
+                    drawRect(Color.Black, Offset(x, 0f), Size(w, size.height))
+                    x += 2 * w
+                  }
+                },
+              )
+            }
           }
         }
       }

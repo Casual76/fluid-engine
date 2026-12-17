@@ -1277,6 +1277,8 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
 
   fun detach() {
     host.focusKeepers -= keeper
+    // L'host può uscire dalla composizione a modale ancora aperto: nessuno deve più passargli i tasti.
+    if (entry.focusTrap === this) entry.focusTrap = null
   }
 
   fun answersEscape(): Boolean = entry.visible && onTop()

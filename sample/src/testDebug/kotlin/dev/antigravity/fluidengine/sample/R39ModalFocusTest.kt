@@ -91,6 +91,7 @@ class R39ModalFocusTest(private val descendants: Boolean) {
   private val open = mutableStateOf(false)
   private val alert = mutableStateOf(false)
   private val popover = mutableStateOf(false)
+  private val hosted = mutableStateOf(true)
   private val page = FocusRequester()
   private var escapePassed = false
   private var input: InputModeManager? = null
@@ -148,7 +149,7 @@ class R39ModalFocusTest(private val descendants: Boolean) {
             FluidGlassModalPortal(visible = popover.value, onDismissRequest = { popover.value = false }, paneTitle = "Allega") {
               Stop("Foto")
             }
-            FluidGlassModalHost(host, backdrop = null)
+            if (hosted.value) FluidGlassModalHost(host, backdrop = null)
           }
         }
       }
@@ -434,6 +435,26 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     assertFalse(open.value)
   }
 
+  /** Un menu contestuale non ha il contorno dei pannelli: Esc chiude lui, e il foglio sotto resta. */
+  @Composable private fun MenuStop() {
+    val menu = rememberFluidContextMenu({
+      listOf(FluidContextAction("Copia") {}, FluidContextAction("Sposta", children = listOf(FluidContextAction("Archivio") {})) {})
+    })
+    BasicText("Altro", Modifier.testTag("Altro").size(160.dp, 44.dp).fluidContextMenuAnchor(menu).clickable { menu.open() })
+  }
+
+  /** L'app toglie l'host col foglio ancora aperto: la tastiera si muove di nuovo nella pagina. */
+  @Test fun toltoLHostIlTabSiMuoveNellaPagina() {
+    show { Stop("uno") }
+    compose.runOnIdle { hosted.value = false }
+    compose.waitForIdle()
+    compose.runOnIdle { page.requestFocus() }
+    compose.waitForIdle()
+    assertEquals("pagina", focused())
+    press(Key.Tab)
+    assertEquals("pagina-due", focused())
+  }
+
   /** Dopo «Fine» il fuoco resta nel foglio: il primo Tab non passa dalla pagina, nemmeno senza cambiare modo prima. */
   @Test fun dopoFineIlPrimoTabDirettoEntraNelFoglio() {
     show {
@@ -462,11 +483,7 @@ class R39ModalFocusTest(private val descendants: Boolean) {
   @Test fun ilTabDelMenuNonEntraNelFoglioSotto() {
     show(keyboard = true) {
       Stop("uno")
-      val menu = rememberFluidContextMenu({ listOf(FluidContextAction("Copia") {}, FluidContextAction("Sposta") {}) })
-      BasicText(
-        "Altro",
-        Modifier.testTag("Altro").size(160.dp, 44.dp).fluidContextMenuAnchor(menu).clickable { menu.open() },
-      )
+      MenuStop()
     }
     press(Key.Tab)
     assertEquals("Altro", focused())

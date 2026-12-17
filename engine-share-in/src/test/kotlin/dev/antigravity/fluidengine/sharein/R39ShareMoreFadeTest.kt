@@ -20,7 +20,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -51,7 +55,7 @@ import org.robolectric.annotation.GraphicsMode
 class R39ShareMoreFadeTest(private val theme: ThemeMode, private val blur: Boolean) {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-  private fun show(direction: LayoutDirection = LayoutDirection.Ltr) {
+  private fun show(direction: LayoutDirection = LayoutDirection.Ltr, count: Int = 8, named: Boolean = false) {
     val activity = compose.activity
     val manager = object : WindowManager by activity.windowManager {
       override fun isCrossWindowBlurEnabled() = blur
@@ -61,7 +65,7 @@ class R39ShareMoreFadeTest(private val theme: ThemeMode, private val blur: Boole
     val context = object : ContextWrapper(activity) {
       override fun getSystemService(name: String): Any? = if (name == Context.WINDOW_SERVICE) manager else super.getSystemService(name)
     }
-    val files = (1..8).map { FluidIncomingFile(Uri.parse("content://share.example/$it"), "application/pdf", "Vacanza al mare con tutta la famiglia $it.pdf", 5_000_000L) }
+    val files = (1..count).map { FluidIncomingFile(Uri.parse("content://share.example/$it"), "application/pdf", "Vacanza al mare con tutta la famiglia $it.pdf", 5_000_000L) }
     val state = FluidShareInState(FluidShareInPolicy()).apply {
       incoming = FluidIncoming.Files(files)
       copies = files.map { FluidCopiedFile(it, File(requireNotNull(it.name)), null) }
@@ -72,19 +76,25 @@ class R39ShareMoreFadeTest(private val theme: ThemeMode, private val blur: Boole
       FluidTheme(EngineSettings(themeMode = theme, dynamicColorEnabled = false), systemBars = false) {
         Box(Modifier.fillMaxSize().background(if (theme == ThemeMode.LIGHT) Color.White else Color.Black)) {
           CompositionLocalProvider(LocalContext provides context, LocalLayoutDirection provides direction) {
-            FluidShareInSheet(state, targets, { _, _ -> }, {}, "Archivio")
+            FluidShareInSheet(state, targets, { _, _ -> }, {}, "Archivio", editableName = named)
           }
         }
       }
     }
     compose.waitForIdle()
     // La barra dei gesti: sotto l'elenco resta del foglio da confrontare.
+    insets()
+  }
+
+  private fun insets(keyboard: Int = 0) {
     val insets = WindowInsetsCompat.Builder()
       .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+      .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard))
       .setVisible(WindowInsetsCompat.Type.systemBars(), true)
+      .setVisible(WindowInsetsCompat.Type.ime(), keyboard > 0)
       .build()
     compose.runOnIdle {
-      ViewCompat.dispatchApplyWindowInsets(activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
+      ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
     }
     compose.waitForIdle()
   }
@@ -151,6 +161,32 @@ class R39ShareMoreFadeTest(private val theme: ThemeMode, private val blur: Boole
 
   @Test fun allaFineDeiFileSiVedeIlFoglio() = filesFade(LayoutDirection.Ltr)
   @Test fun daDestraASinistraLaSfumaturaEDallAltraParte() = filesFade(LayoutDirection.Rtl)
+
+  /** Quanto si stacca il testo del campo «Nome» dal suo fondo, sulla riga di mezzo. */
+  private fun nameInk(): Int {
+    val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInWindow
+    val y = field.center.y.toInt()
+    return pixels { image ->
+      (y - 8..y + 8).maxOf { row ->
+        (field.left.toInt() until field.right.toInt()).map { image.getPixel(it, row) }.let { line -> line.maxOf { gap(it, line.last()) } }
+      }
+    }
+  }
+
+  /** Telefono di lato con la tastiera aperta: del foglio si vede quasi solo il campo, e mentre ci si scrive si legge intero. */
+  @Test @Config(qualifiers = "it-w800dp-h360dp-land-xhdpi") fun ilCampoDelNomeSiLeggeConLaTastieraAperta() {
+    show(count = 1, named = true)
+    compose.onNode(hasSetTextAction()).performScrollTo().performClick()
+    compose.waitForIdle()
+    val full = nameInk()
+    insets(keyboard = 360)
+    compose.waitForIdle()
+    val typing = nameInk()
+    val field = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInWindow
+    println("campo $theme sfocatura=$blur · $field · inchiostro $full, con la tastiera $typing")
+    assertTrue("c'è altro sotto, quindi la sfumatura c'è", compose.onAllNodesWithTag(FluidShareInTags.MoreRows).fetchSemanticsNodes().isNotEmpty())
+    assertTrue("il testo del campo è sbiadito: $typing su $full", typing >= full * 0.95f)
+  }
 
   companion object {
     @JvmStatic

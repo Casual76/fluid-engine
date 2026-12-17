@@ -1023,7 +1023,8 @@ fun FluidShareInSheet(
 // foglio che sale, e il contenuto spariva sotto lo schermo.
 private fun Modifier.fadeMore(scroll: ScrollState, horizontal: Boolean): Modifier = drawWithContent {
   if (!scroll.canScrollForward) return@drawWithContent drawContent()
-  val band = minOf(MoreContentFade.toPx(), if (horizontal) size.width else size.height)
+  // In una finestra bassa (telefono di lato con la tastiera aperta) la fascia non copre il campo in cui si scrive.
+  val band = minOf(MoreContentFade.toPx(), (if (horizontal) size.width else size.height) / 4f)
   val colors = listOf(Color.Black, Color.Transparent)
   drawIntoCanvas { canvas ->
     canvas.saveLayer(size.toRect(), Paint())

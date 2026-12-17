@@ -77,6 +77,10 @@ class R39SheetPagesFocusTest(private val descendants: Boolean, private val still
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private var open by mutableStateOf(false)
   private var alert by mutableStateOf(false)
+  private var popover by mutableStateOf(false)
+  private var ask: () -> Unit = { alert = true }
+  private var confirm: () -> Unit = { alert = false }
+  private var asked = 0
   private var pages by mutableStateOf(listOf("una"))
   private val header = FocusRequester()
   private var pushed = 0
@@ -113,7 +117,7 @@ class R39SheetPagesFocusTest(private val descendants: Boolean, private val still
                 Column(Modifier.padding(8.dp)) {
                   if (page == "una") {
                     BasicTextField("Bozza", {}, Modifier.testTag("campo").size(200.dp, 48.dp), singleLine = true)
-                    Stop("Avvisa") { alert = true }
+                    Stop("Avvisa") { ask() }
                     Stop("Avanti") {
                       pushed++
                       pages = listOf("una", "due")
@@ -126,8 +130,11 @@ class R39SheetPagesFocusTest(private val descendants: Boolean, private val still
             }
             if (alert) FluidAlert(
               onDismissRequest = { alert = false }, title = "Eliminare la bozza?",
-              actions = listOf(FluidAlertAction("Annulla", { alert = false }), FluidAlertAction("Elimina", { alert = false })),
+              actions = listOf(FluidAlertAction("Annulla", { alert = false }), FluidAlertAction("Elimina", { confirm() })),
             )
+            FluidGlassModalPortal(visible = popover, onDismissRequest = { popover = false }, paneTitle = "Formato") {
+              Stop("Scegli") { confirm() }
+            }
             FluidGlassModalHost(host, backdrop = null)
           }
         }
@@ -316,6 +323,80 @@ class R39SheetPagesFocusTest(private val descendants: Boolean, private val still
     assertFalse(alert)
     assertEquals("Avvisa", focused())
   }
+
+  /** Il tasto col fuoco apre un avviso o un popover; la conferma lo chiude e porta la pila a [to], in [order]. */
+  private fun confirmChangesPage(byPopover: Boolean, to: List<String>, order: ConfirmOrder) {
+    ask = {
+      asked++
+      if (byPopover) popover = true else alert = true
+    }
+    val close = {
+      alert = false
+      popover = false
+    }
+    confirm = {
+      when (order) {
+        ConfirmOrder.Together -> {
+          close()
+          pages = to
+        }
+        ConfirmOrder.PageFirst -> pages = to
+        ConfirmOrder.CloseFirst -> close()
+      }
+    }
+    press(Key.Enter)
+    if (byPopover) assertEquals("Scegli", focused()) else assertEquals(listOf("Annulla", "Elimina"), listOf(focused()) + tabs(1))
+    // La pagina che se ne va si vede ancora per tutta la corsa: nemmeno allora il fuoco può tornarci.
+    compose.mainClock.autoAdvance = false
+    window().performKeyInput { pressKey(Key.Enter) }
+    compose.mainClock.advanceTimeByFrame()
+    compose.runOnIdle { if (order == ConfirmOrder.PageFirst) close() else if (order == ConfirmOrder.CloseFirst) pages = to }
+    val covered = if (to.size > 1) "Avvisa" else "Togli"
+    repeat(6) {
+      compose.mainClock.advanceTimeByFrame()
+      compose.waitForIdle()
+      if (it > 2) assertFalse("Fotogramma $it: il fuoco è sul tasto che non c'è più", focused() == covered)
+    }
+    compose.mainClock.autoAdvance = true
+    compose.waitForIdle()
+    assertEquals(to, pages)
+    assertFalse("Il fuoco è sul tasto coperto", focused() == covered)
+    val shown = if (to.size > 1) listOf("testata", "due-a", "due-b") else listOf("testata", "campo", "Avvisa", "Avanti")
+    if (to.size > 1) {
+      press(Key.Enter)
+      assertEquals("Invio non ripreme il tasto coperto", 1, asked)
+    }
+    val seen = tabs(shown.size)
+    assertEquals("Il Tab gira fra i comandi che si vedono", shown.toSet(), seen.toSet())
+  }
+
+  private fun forward(byPopover: Boolean, order: ConfirmOrder) {
+    show(two)
+    tabs(3)
+    assertEquals("Avvisa", focused())
+    confirmChangesPage(byPopover, listOf("una", "due"), order)
+  }
+
+  private fun backward(byPopover: Boolean, order: ConfirmOrder) {
+    show { Stop("Togli") { ask() } }
+    advance()
+    press(Key.Tab)
+    assertEquals("Togli", focused())
+    confirmChangesPage(byPopover, listOf("una"), order)
+  }
+
+  @Test fun unAvvisoCheMandaAvantiNonRidaIlFuocoAllaPaginaCoperta() = forward(byPopover = false, ConfirmOrder.Together)
+  @Test fun unPopoverCheMandaAvantiNonRidaIlFuocoAllaPaginaCoperta() = forward(byPopover = true, ConfirmOrder.Together)
+  @Test fun unAvvisoChiusoDopoIlCambioDiPagina() = forward(byPopover = false, ConfirmOrder.PageFirst)
+  @Test fun unPopoverChiusoDopoIlCambioDiPagina() = forward(byPopover = true, ConfirmOrder.PageFirst)
+  @Test fun unAvvisoChiusoPrimaDelCambioDiPagina() = forward(byPopover = false, ConfirmOrder.CloseFirst)
+  @Test fun unPopoverChiusoPrimaDelCambioDiPagina() = forward(byPopover = true, ConfirmOrder.CloseFirst)
+  @Test fun unAvvisoCheTornaIndietroNonRidaIlFuocoAllaPaginaCheEsce() = backward(byPopover = false, ConfirmOrder.Together)
+  @Test fun unPopoverCheTornaIndietroNonRidaIlFuocoAllaPaginaCheEsce() = backward(byPopover = true, ConfirmOrder.Together)
+  @Test fun unAvvisoChiusoDopoIlRitorno() = backward(byPopover = false, ConfirmOrder.PageFirst)
+  @Test fun unPopoverChiusoDopoIlRitorno() = backward(byPopover = true, ConfirmOrder.PageFirst)
+
+  private enum class ConfirmOrder { Together, PageFirst, CloseFirst }
 
   /** Mentre la pagina nuova entra, quella di prima si vede ancora: il Tab non ci deve tornare. */
   @Test fun durantelAnimazioneIlTabNonTornaNellaPaginaCoperta() {

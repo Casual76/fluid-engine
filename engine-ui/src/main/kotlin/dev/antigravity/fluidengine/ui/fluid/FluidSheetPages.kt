@@ -300,8 +300,9 @@ private fun Modifier.sheetPageFocus(focus: SheetPageFocus, focusManager: FocusMa
   .focusRequester(focus.requester)
   .focusProperties {
     canFocus = focus.landing || focus.here
-    // Durante la corsa la pagina coperta si vede ancora: ci entra solo l'app, non il Tab o le frecce.
-    onEnter = { if (requestedFocusDirection != FocusDirection.Enter && !top()) cancelFocusChange() }
+    // Durante la corsa la pagina coperta si vede ancora: ci entra solo l'app, non il Tab o le frecce. Un modale che si
+    // chiude non e' l'app: se intanto la pila e' cambiata, il fuoco non torna sull'elemento coperto.
+    onEnter = { if ((requestedFocusDirection != FocusDirection.Enter || FluidModalFocusKeeper.restoring) && !top()) cancelFocusChange() }
     onExit = { runCatching { focus.requester.saveFocusedChild() } }
   }
   .focusTarget()

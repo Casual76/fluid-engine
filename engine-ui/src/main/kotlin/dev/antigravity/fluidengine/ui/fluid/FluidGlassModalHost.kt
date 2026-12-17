@@ -559,7 +559,15 @@ internal class FluidModalFocusKeeper {
   val requester = FocusRequester()
 
   /** Ridà il fuoco al figlio ricordato; falso se non ce n'è uno (o non si può più). */
-  fun restore(): Boolean = runCatching { requester.restoreFocusedChild() }.getOrDefault(false)
+  fun restore(): Boolean {
+    restoring = true
+    return try { runCatching { requester.restoreFocusedChild() }.getOrDefault(false) } finally { restoring = false }
+  }
+
+  companion object {
+    /** Il fuoco sta tornando da un modale chiuso: non è una richiesta dell'app. */
+    var restoring = false
+  }
 }
 
 /**

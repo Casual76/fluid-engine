@@ -30,7 +30,8 @@ Catalogo delle firme: [`../api/audio.md`](../api/audio.md).
 | una lezione lunga da non perdere se l'app muore | il WAV (`FluidRecordingQuality.Lossless`): si ascolta fino all'ultimo secondo |
 | l'interfaccia di Memo Vocali | `FluidVoiceRecorder(phase, onRecord, onPause, onResume, onDone, recorder.envelope, recorder::elapsedMillis)` (engine-ui) |
 | sapere dov'è | `recorder.status` (`FluidRecorderStatus`: `Idle`, `Recording`, `Paused(interrupted)`, `Finished`, `Failed`) |
-| sapere se sta ancora salvando | `recorder.closing` (vero mentre `stop()` chiude il file): «Salvo…», tasto rosso spento, «Annulla» acceso |
+| sapere se sta ancora salvando | `recorder.closing` (vero mentre `stop()` chiude il file): «Salvo…», «Fine» e tasto rosso spenti |
+| un «Annulla» mentre si salva | `recorder.discardEvenIfSaving()`, solo al tocco della persona; all'uscita della schermata va `discard()` |
 | l'avviso «troppo forte» | `recorder.clipping` (vero per un secondo dopo un campione tagliato) |
 | la qualità (voce per l'IA, standard, alta, senza perdita) | `FluidRecorderConfig().with(FluidRecordingQuality.High)`, o per una registrazione sola `recorder.start(file, FluidRecordingQuality.Lossless)` |
 | far scegliere la qualità all'utente | `FluidRecordingQualityRow(selected, onSelected)` di engine-ui in un `FluidListGroup(glass = true)` (sotto, «La qualità») |
@@ -85,15 +86,27 @@ l'aveva chiesto a `start()`: prima di toglierlo, chiederlo alla persona. **L'AAC
 indice un M4A non si apre. Con meno posto di così `start()` è falso.
 
 **Mentre `stop()` chiude** (R39-AB). Di solito è un attimo; se il codificatore non risponde sono alcuni secondi. Intanto
-`closing` è vero e `status` resta quello di prima. Il microfono si spegne appena finisce l'ultimo blocco. Nessun comando aspetta la chiusura, quindi si
-possono chiamare dal thread principale:
+`closing` è vero e `status` resta quello di prima. Il microfono si spegne appena finisce l'ultimo blocco. **Chi ha chiesto di
+salvare non perde la registrazione**: la richiesta vale da quando si chiama `stop()`, e il salvataggio finisce anche se la
+coroutine si annulla perché la schermata si chiude, ruota o va in sfondo. Solo un «Annulla» toccato apposta la butta. Nessun
+comando aspetta la chiusura, quindi si possono chiamare dal thread principale:
 
 | durante la chiusura | che cosa succede |
 |---|---|
 | `start()` | falso, senza cambiare `status`: riprovare quando `closing` è falso |
-| `discard()` | vince sempre: lo stato è subito `Idle`, `stop()` torna null, il file si cancella appena il codificatore lo lascia |
-| un altro `stop()` | aspetta il primo e torna la stessa registrazione |
-| `pause()`, `resume()`, `reset()`, un'interruzione | niente: la chiusura va avanti |
+| `discard()`, `reset()` | niente: la registrazione si salva. Sono la pulizia giusta per `onDispose` e `onCleared` |
+| `discardEvenIfSaving()` | vero: il file si cancella subito, lo stato è `Idle`, `stop()` torna null. Falso se è tardi: la registrazione è già consegnata |
+| un altro `stop()` | aspetta il primo e torna la stessa registrazione: aggiungerla all'elenco **una volta sola** |
+| `pause()`, `resume()`, un'interruzione | niente: la chiusura va avanti |
+
+**Due tocchi su «Fine»** chiamano due volte `stop()`: spegnere il tasto con `closing` e controllarlo anche nel tocco
+(`if (!recorder.closing.value) scope.launch(start = CoroutineStart.UNDISPATCHED) { recorder.stop() … }`). `UNDISPATCHED` fa
+partire la richiesta col tocco, prima che la schermata possa andarsene.
+
+**Dopo `discardEvenIfSaving()` il microfono** si spegne di solito entro un blocco. Se in quel momento è il codificatore a
+essere fermo può restare acceso fino a due secondi e mezzo, con `status` già `Idle`; quell'audio si butta. È spento per
+certo quando `closing` torna falso: tenere accesa la spia del microfono fino ad allora. Anche `start()` è falso fino ad
+allora; un altro registratore può invece usare subito lo stesso file.
 
 Dopo la consegna (`Finished`) il file è dell'app: `discard()` riporta a riposo il registratore e non lo tocca.
 

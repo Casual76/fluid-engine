@@ -60,7 +60,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 8 | 83 |
 | [engine-files](files.md) | 6 | 166 |
-| [engine-audio](audio.md) | 5 | 51 |
+| [engine-audio](audio.md) | 5 | 52 |
 | [engine-playback](playback.md) | 3 | 44 |
 | [engine-transcript](transcript.md) | 2 | 28 |
 | [engine-search](search.md) | 8 | 159 |

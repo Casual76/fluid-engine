@@ -1431,6 +1431,10 @@ salvata. Se non è vuoto, non chiudere come fatto e guardare `decided.state(biso
   «Non consentire» che trova già il sì **non** toglie il permesso: dirlo alla persona e offrire «App che usano PampAI», dove
   lo si cambia (`setAppConsent`, `setNeedConsent`).
 
+**Con l'app bloccata** (`decided.app` è `Denied`, anche se il blocco è arrivato da un'altra parte a foglio aperto) niente di
+quel foglio vale e riprovare non serve. Dopo un sì `notSaved` contiene solo `AiAssistError.NeedsApp`; dopo un no è vuoto.
+Chiudere il foglio e, dopo un sì, dire che l'app è bloccata.
+
 ```kotlin
 when (transcriptions.confirmPrice(pkg, jobId, approved = true, decisionId)) {
   AiAssistChoiceOutcome.Applied -> closeSheet()

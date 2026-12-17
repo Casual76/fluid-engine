@@ -42,6 +42,10 @@ android {
       // Anche le prove del vetro e le tracce lunghe condividono la JVM di Robolectric.
       all { test ->
         test.maxHeapSize = project.findProperty('engineTestHeap') ?: '2g'
+        // Robolectric trattiene risorse fra le classi. Come nel sample, ripartiamo ogni 80.
+        // Per confrontare i tempi con una JVM sola si può usare -PengineTestForkEvery=0.
+        def every = (project.findProperty('engineTestForkEvery') ?: '80') as long
+        if (every > 0) test.forkEvery = every
       }
     }
   }

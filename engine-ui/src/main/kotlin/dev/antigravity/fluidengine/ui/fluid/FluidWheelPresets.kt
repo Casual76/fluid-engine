@@ -27,6 +27,7 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.text.DateFormatSymbols
 import java.time.LocalTime
 import java.util.Locale
+import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -194,7 +195,8 @@ internal fun FluidDurationWheelColumns(
  *
  * **Le colonne sono collegate**, come in iOS: in 12 ore la ruota delle ore che passa da 11 a 12 (o torna da 12 a 11)
  * gira anche AM e PM. Il verso e' quello del moto vero della colonna, contato in voci (F8.2d): 8 AM portate avanti di
- * 6 voci fanno le 2 PM, indietro di 6 le 2 AM, e un lancio lungo gira AM e PM a ogni passaggio fra 11 e 12. Le ore e i
+ * 6 voci fanno le 2 PM, indietro di 6 le 2 AM, e un lancio lungo gira AM e PM a ogni passaggio fra 11 e 12, **mentre**
+ * le ore passano e non quando si fermano (R39-AC): mattina e pomeriggio sono giusti in ogni istante. Le ore e i
  * minuti girano all'infinito; i minuti non portano le ore (59 → 00 resta nella stessa ora, come in iOS).
  *
  * @param time l'ora scelta; i secondi si ignorano.
@@ -240,15 +242,41 @@ internal class FluidTimeWheelState {
 
   /**
    * L'ora al centro della ruota: per una colonna che gira la voce nella fascia adesso, per le altre quella di [chosen], l'ora
-   * gia' scelta. A 12 ore AM e PM valgono come si vedono: li cambia la ruota delle ore solo quando si ferma.
+   * gia' scelta. A 12 ore mattina e pomeriggio sono quelli che si leggono: le ore che passano le 12 girano AM e PM mentre si
+   * muovono, e se il dito gira anche quella ruota vale la voce che ci sta al centro.
    */
   fun showing(chosen: LocalTime): LocalTime {
     val at = columns?.takeIf { hold.turning } ?: return chosen
     val minute = hold.shown(at.minute, -1).let { if (it < 0) chosen.minute else (it * at.interval).coerceIn(0, 59) }
     val hour = if (at.period < 0) hold.shown(at.hour, chosen.hour).coerceIn(0, 23) else {
-      hold.shown(at.hour, chosen.hour % 12).coerceIn(0, 11) + if (hold.shown(at.period, chosen.hour / 12) == 1) 12 else 0
+      val now = turningHour(chosen.hour).let { if (it < 0) chosen.hour else it }
+      now % 12 + if (hold.shown(at.period, now / 12) == 1) 12 else 0
     }
     return chosen.withHour(hour).withMinute(minute)
+  }
+
+  private val hours: FluidWheelDriver? get() = columns?.let { if (it.period < 0) null else hold.drivers.getOrNull(it.hour) }
+
+  /** A 12 ore, l'ora di 24 al centro della ruota delle ore che gira, contata da [chosen] come fara' la posa; −1 se e' ferma. */
+  private fun turningHour(chosen: Int): Int {
+    val driver = hours?.takeIf { it.turning } ?: return -1
+    return fluidTimeWheelHour12(chosen, driver.centred, driver.turnedRows)
+  }
+
+  /** La parte del giorno (0 o 1) delle ore che girano, contate da [chosen]; −1 se sono ferme. */
+  fun turningPeriod(chosen: Int): Int = turningHour(chosen).let { if (it < 0) -1 else it / 12 }
+
+  /** La ruota delle ore che gira porta con se' quella di AM e PM; [chosen] e' l'ora scelta, da cui si contano le voci. */
+  fun gear(chosen: () -> Int): FluidWheelGear = object : FluidWheelGear {
+    private val period: FluidWheelDriver? get() = columns?.let { hold.drivers.getOrNull(it.period) }
+
+    override fun turned() {
+      val hour = turningHour(chosen())
+      val position = hours?.position ?: return
+      if (hour >= 0) period?.gearTo(fluidTimeWheelPeriodRow(hour, position - fluidDetentRound(position)))
+    }
+
+    override fun rested() { period?.gearRest() }
   }
 
   /** Ferma ogni colonna sulla voce che sta al centro e dice che ora fanno. Chi lo chiama ne fa la nuova ora scelta. */
@@ -287,6 +315,8 @@ internal fun FluidTimeWheelColumns(
     latest.propose(next)
     change(next)
   }
+  val wheel = state ?: remember { FluidTimeWheelState() }
+  val gear = remember(wheel, latest) { wheel.gear { latest.value.hour } }
   val minuteColumn = FluidWheelColumn(
     count = 60 / interval,
     selected = shown.minute / interval,
@@ -322,23 +352,29 @@ internal fun FluidTimeWheelColumns(
       cyclic = true,
       contentDescription = hourDescription,
       textAlign = TextAlign.End,
-    ).withTravel { index, rows -> propose(fluidTimeWheelHour12(latest.value, index, rows)) }
+    ).withTravel { index, rows -> propose(fluidTimeWheelHour12(latest.value, index, rows)) }.withGear(gear)
     val periodColumn = FluidWheelColumn(
       count = 2,
       selected = if (shown.hour < 12) 0 else 1,
-      onSelectedChange = { p -> propose(latest.value.let { it.withHour(it.hour % 12 + if (p == 0) 0 else 12) }) },
+      // Se intanto girano anche le ore si cambia la parte del giorno che si legge, non quella dell'ora di partenza.
+      onSelectedChange = { p ->
+        val from = latest.value
+        val now = wheel.turningPeriod(from.hour).let { if (it < 0) from.hour / 12 else it }
+        if (p != now) propose(from.withHour((from.hour + 12) % 24))
+        gear.turned()
+      },
       label = remember(symbols) { { i: Int -> symbols[i] } },
       // R39 (M-151): la ruota di AM e PM ha un nome per TalkBack, preso dalla lingua («AM/PM»): senza, leggeva solo il valore.
       contentDescription = symbols[0] + "/" + symbols[1],
       textAlign = TextAlign.Start,
-    )
+    ).withLive { wheel.turningPeriod(latest.value.hour) }
+    // Un'ora nuova dall'app mentre la ruota gira cambia da dove si contano le voci.
+    SideEffect { gear.turned() }
     if (periodFirst) listOf(periodColumn, hourColumn, minuteColumn) else listOf(hourColumn, minuteColumn, periodColumn)
   }
-  if (state != null) {
-    val first = if (periodFirst) 1 else 0
-    state.Bind(hour = first, minute = first + 1, period = if (use24Hour) -1 else if (periodFirst) 0 else 2, interval = interval)
-  }
-  FluidWheelColumns(columns, state?.hold, modifier, enabled)
+  val first = if (periodFirst) 1 else 0
+  wheel.Bind(hour = first, minute = first + 1, period = if (use24Hour) -1 else if (periodFirst) 0 else 2, interval = interval)
+  FluidWheelColumns(columns, wheel.hold, modifier, enabled)
 }
 
 /**
@@ -430,11 +466,29 @@ internal fun fluidTimeWheelHour12(
   from: LocalTime,
   index: Int,
   rows: Int = fluidWheelShortestRows(from.hour % 12, index, 12, cyclic = true),
-): LocalTime {
-  val hour = Math.floorMod(from.hour + rows, 24)
-  if (hour % 12 == index) return from.withHour(hour)
-  return from.withHour(Math.floorMod(from.hour + fluidWheelShortestRows(from.hour % 12, index, 12, cyclic = true), 24))
+): LocalTime = from.withHour(fluidTimeWheelHour12(from.hour, index, rows))
+
+/** La stessa, sulla sola ora: la legge la ruota di AM e PM a ogni fotogramma, e cosi' non alloca. */
+internal fun fluidTimeWheelHour12(from: Int, index: Int, rows: Int): Int {
+  val hour = Math.floorMod(from + rows, 24)
+  return if (hour % 12 == index) hour else Math.floorMod(from + fluidWheelShortestRows(from % 12, index, 12, cyclic = true), 24)
 }
+
+/**
+ * R39-AC · Dove sta la ruota di AM e PM (0 AM, 1 PM) mentre al centro di quella delle ore c'e' [hour], di 24, spostata di
+ * [offset] voci (da −0,5 a 0,5). Ferma sulla parte del giorno dell'ora, tranne fra 11 e 12: li' fa il suo passo insieme alle
+ * ore, e a meta' strada cambiano tutt'e due. La voce al centro e' **sempre** quella di [hour].
+ */
+internal fun fluidTimeWheelPeriodRow(hour: Int, offset: Float): Float = when {
+  hour == 11 && offset > 0f -> min(offset, PeriodHalf)
+  hour == 0 && offset < 0f -> min(-offset, PeriodHalf)
+  hour == 23 && offset > 0f -> 1f - min(offset, PeriodHalf)
+  hour == 12 && offset < 0f -> 1f - min(-offset, PeriodHalf)
+  else -> if (hour < 12) 0f else 1f
+}
+
+/** Quasi mezza voce: a mezza esatta l'arrotondamento direbbe gia' l'altra. */
+private const val PeriodHalf = 0.499f
 
 /** Vero se nella lingua [locale] AM e PM vengono prima dell'ora («오전 9:41»). */
 internal fun fluidTimeWheelPeriodFirst(locale: Locale): Boolean {

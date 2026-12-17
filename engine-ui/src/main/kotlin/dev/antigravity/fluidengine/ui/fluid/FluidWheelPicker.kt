@@ -162,6 +162,36 @@ class FluidWheelColumn(
 
   /** La stessa colonna, che dice anche le voci fatte a [onTravel]. Solo appena creata: poi la colonna non cambia. */
   internal fun withTravel(onTravel: (index: Int, rows: Int) -> Unit): FluidWheelColumn = apply { this.onTravel = onTravel }
+
+  /** R39-AC · Chi gira insieme a questa colonna ([withGear]). */
+  internal var gear: FluidWheelGear? = null
+    private set
+
+  /** R39-AC · La voce che vale adesso per una colonna mossa da un'altra ([withLive]). */
+  internal var live: (() -> Int)? = null
+    private set
+
+  /** La stessa colonna, che mentre gira per il dito muove anche [gear]. Solo appena creata, come [withTravel]. */
+  internal fun withGear(gear: FluidWheelGear): FluidWheelColumn = apply { this.gear = gear }
+
+  /**
+   * La stessa colonna, mossa da un'altra mentre quella gira ([FluidWheelDriver.gearTo]): [live] dice la voce che vale adesso, o
+   * −1 se l'altra e' ferma e vale [selected]. Quando si posa chiama sempre [onSelectedChange]: decide chi la chiama se cambia
+   * qualcosa. Solo appena creata, come [withTravel].
+   */
+  internal fun withLive(live: () -> Int): FluidWheelColumn = apply { this.live = live }
+}
+
+/**
+ * R39-AC · Una ruota che ne muove un'altra mentre gira per il dito, come due ruote dentate: le ore che passano le 12 girano AM e
+ * PM. Si chiama solo a ruota in moto: a riposo non costa niente.
+ */
+internal interface FluidWheelGear {
+  /** La ruota e' stata presa, o si e' mossa. */
+  fun turned()
+
+  /** Si e' fermata, e il suo valore e' di chi l'ha chiesto. */
+  fun rested()
 }
 
 /** Le misure di serie della ruota, per chi le deve riservare. */
@@ -361,7 +391,8 @@ fun FluidWheelPicker(
  */
 @Stable
 internal class FluidWheelHold {
-  private var drivers: List<FluidWheelDriver> by mutableStateOf(emptyList())
+  internal var drivers: List<FluidWheelDriver> by mutableStateOf(emptyList())
+    private set
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
   val turning: Boolean get() = drivers.any { it.turning }
@@ -773,8 +804,13 @@ internal class FluidWheelDriver(
    * La posizione disegnata, in voci. Letta solo in disegno. Su una ruota che non gira nasce dentro le voci: una scelta
    * fuori (100 su 10 voci) parte dall'ultima, non da una ruota vuota (R2, difetto 31).
    */
-  var position by mutableFloatStateOf(fluidWheelBirthRow(column))
-    private set
+  var position: Float
+    get() = drawn.floatValue
+    private set(value) {
+      drawn.floatValue = value
+      if (turning) gear?.turned()
+    }
+  private val drawn = mutableFloatStateOf(fluidWheelBirthRow(column))
 
   /** Quante volte una colonna e' stata disegnata (per le prove di riposo): non uno stato, non ricompone. */
   var drawnFrames: Int = 0
@@ -789,6 +825,8 @@ internal class FluidWheelDriver(
   private var onSelectedChange: (Int) -> Unit = column.onSelectedChange
   private var onTravel: ((Int, Int) -> Unit)? = column.onTravel
   private var isEnabled: ((Int) -> Boolean)? = column.isEnabled
+  private var gear: FluidWheelGear? = column.gear
+  private var live: (() -> Int)? = column.live
 
   /**
    * La posizione (in voci, senza modulo) della voce scelta, da cui si contano le voci fatte (F8.2d): la ruota che si
@@ -817,8 +855,23 @@ internal class FluidWheelDriver(
    * ([centred]) e la scelta del chiamante sono due cose diverse, e chi guarda vede la prima. Falso mentre insegue un valore
    * gia' scelto (l'app, TalkBack, la tastiera). E' uno stato, e cambia due volte a gesto: a riposo non scrive niente.
    */
-  var turning: Boolean by mutableStateOf(false)
-    private set
+  var turning: Boolean
+    get() = spinning.value
+    private set(value) {
+      if (spinning.value == value) return
+      spinning.value = value
+      if (value) gear?.turned() else gear?.rested()
+    }
+  private val spinning = mutableStateOf(false)
+
+  /** R39-AC · Vero mentre la muove un'altra ruota ([gearTo]): la posizione e' di quella, e nessuna scelta la richiama. */
+  private var geared = false
+
+  /** R39-AC · Le voci fatte dalla scelta a quella al centro, col segno: quelle che la posa dira' a [onTravel]. */
+  val turnedRows: Int get() = (fluidDetentRound(position) - anchorRow).roundToInt()
+
+  /** La voce scelta, o quella che vale adesso se la colonna la muove un'altra. */
+  private fun chosen(index: Int = selected): Int = live?.invoke()?.takeIf { it >= 0 } ?: index
 
   /** L'altezza del cilindro, per l'elastico e per il tocco: la scrive il gesto. */
   var heightPx: Float = 0f
@@ -831,6 +884,8 @@ internal class FluidWheelDriver(
     this.onSelectedChange = column.onSelectedChange
     this.onTravel = column.onTravel
     this.isEnabled = column.isEnabled
+    this.gear = column.gear
+    this.live = column.live
     this.reducedMotion = reducedMotion
     this.haptics = haptics
     this.enabled = enabled
@@ -875,6 +930,37 @@ internal class FluidWheelDriver(
     }
   }
 
+  // --- Mossa da un'altra ruota (R39-AC) --------------------------------------------------------
+
+  /** Un'altra ruota, che gira per il dito, porta questa a [row]. Il dito che la tiene, o il suo lancio, vince. */
+  fun gearTo(row: Float) {
+    if (dragging || turning || count <= 0) return
+    if (!geared) {
+      job?.cancel()
+      job = null
+      geared = true
+    }
+    anchorRow = fluidDetentRound(row)
+    position = row
+  }
+
+  /**
+   * L'altra ruota si e' fermata. Due fotogrammi dopo, quando il chiamante ha risposto, questa va sulla sua scelta: di solito
+   * c'e' gia'; se l'ha rifiutata torna indietro, e se e' rimasta fra due voci finisce il passo.
+   */
+  fun gearRest() {
+    if (!geared) return
+    geared = false
+    inertia.snapTo(position)
+    notches.restart(centred)
+    job = scope.launch {
+      withFrameNanos(frame)
+      withFrameNanos(frame)
+      job = null
+      follow(selected)
+    }
+  }
+
   private fun indexOf(row: Float): Int {
     val r = row.roundToInt()
     return if (cyclic) fluidDetentWrap(r, count) else r.coerceIn(0, max(0, count - 1))
@@ -896,6 +982,7 @@ internal class FluidWheelDriver(
 
   fun startDrag() {
     dragging = true
+    geared = false
     turning = true
     notches.restart(centred)
   }
@@ -955,8 +1042,8 @@ internal class FluidWheelDriver(
 
   /** Il chiamante dice che la voce scelta e' [index]: la ruota ci va, se non c'e' gia' e il dito non la sta muovendo. */
   fun follow(index: Int) {
-    if (dragging || turning || count <= 0) return
-    val wanted = index.coerceIn(0, count - 1)
+    if (dragging || turning || geared || count <= 0) return
+    val wanted = chosen(index).coerceIn(0, count - 1)
     if (moving) {
       // R39-AC: sta gia' inseguendo una scelta e ne arriva un'altra (una freccia tenuta premuta): cambia meta adesso, dalla
       // meta di prima, senza aspettare di arrivarci. Se no il valore corre e la ruota mostra ancora quello vecchio.
@@ -995,6 +1082,9 @@ internal class FluidWheelDriver(
     val wanted = if (cyclic) fluidDetentWrap(index, count) else index.coerceIn(0, count - 1)
     val allowed = isEnabled
     if (allowed != null && !allowed(wanted)) return false
+    // Senza passi, la strada corta: dalla voce scelta o, se la ruota gira, da quella al centro dopo le voci gia' fatte.
+    val moved = rows ?: if (turning) turnedRows + fluidWheelShortestRows(centred, wanted, count, cyclic)
+      else fluidWheelShortestRows(selected, wanted, count, cyclic)
     if (turning) {
       val row = fluidDetentNearest(position, wanted, count, cyclic)
       anchorRow = row
@@ -1002,9 +1092,8 @@ internal class FluidWheelDriver(
     }
     val travel = onTravel
     if (travel != null) {
-      val moved = rows ?: fluidWheelShortestRows(selected, wanted, count, cyclic)
       if (moved != 0) travel(wanted, moved)
-    } else if (wanted != selected) {
+    } else if (wanted != selected || live != null) {
       onSelectedChange(wanted)
     }
     return true
@@ -1014,7 +1103,7 @@ internal class FluidWheelDriver(
   fun step(delta: Int): Boolean {
     if (!enabled || count <= 0) return false
     val row = if (turning) restRow() else null
-    val from = if (row != null) indexOf(row) else selected
+    val from = if (row != null) indexOf(row) else chosen()
     val done = if (row != null) (row - anchorRow).roundToInt() else 0
     val next = from + delta
     if (!cyclic && (next < 0 || next >= count)) return row != null && select(from, rows = done)
@@ -1031,6 +1120,7 @@ internal class FluidWheelDriver(
     report: Boolean = true,
   ) {
     job?.cancel()
+    geared = false
     turning = report
     if (settle) inertia.springTo(position, speed, target, rowPx, response) else inertia.flingTo(position, speed, target, rowPx)
     job = scope.launch {
@@ -1093,7 +1183,7 @@ internal class FluidWheelDriver(
     // Le voci fatte davvero dalla scelta di prima, col segno (F8.2d): un lancio di 6 ore, o di 18, o un giro intero.
     val rows = (landedRow - anchorRow).roundToInt()
     val travel = onTravel
-    val asked = if (travel != null) rows != 0 else landed != selected
+    val asked = if (travel != null) rows != 0 else landed != selected || live != null
     anchorRow = landedRow
     if (asked) {
       if (travel != null) travel(landed, rows) else onSelectedChange(landed)
@@ -1104,7 +1194,7 @@ internal class FluidWheelDriver(
       // Il chiamante puo' rifiutare: due fotogrammi dopo (la ricomposizione e' passata) la ruota torna alla sua voce.
       withFrameNanos(frame)
       withFrameNanos(frame)
-      if (!dragging && selected != landed) {
+      if (!dragging && chosen() != landed) {
         job = null
         follow(selected)
       }

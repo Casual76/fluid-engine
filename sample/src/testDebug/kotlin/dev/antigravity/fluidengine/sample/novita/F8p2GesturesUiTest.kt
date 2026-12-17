@@ -407,9 +407,9 @@ class F8p2GesturesUiTest {
         if (valueAt < 0L && lesson.hour >= 12) valueAt = compose.mainClock.currentTime
       }
     }
-    // La colonna delle ore e' quella che si e' mossa col dito; quella di AM e PM si muove dopo, da sola.
-    val hourTrack = tracks.samples.values.maxBy { track -> track.count { it.first <= up } }
-    val periodTrack = tracks.samples.values.first { track -> track !== hourTrack && track.first().first > up }
+    // La colonna delle ore e' quella che si e' mossa per prima, col dito; quella di AM e PM la muovono le ore (R39-AC).
+    val hourTrack = tracks.samples.values.minBy { track -> track.first().first }
+    val periodTrack = tracks.samples.values.first { track -> track !== hourTrack }
     val pose = poseOf(hourTrack, 64f)
     val beyond = hourTrack.last().second - at(hourTrack, up)
     println("F8p2c ruota: alzata a $up ms (${at(hourTrack, up)}), posa a $pose ms (${hourTrack.last().second}), valore a $valueAt ms ($lesson), AM e PM da ${periodTrack.first().first} ms")
@@ -418,8 +418,11 @@ class F8p2GesturesUiTest {
     assertTrue("il valore e' arrivato", valueAt > 0L)
     assertTrue("il valore non arriva prima della posa ($valueAt, $pose)", valueAt >= pose)
     assertTrue("il valore arriva entro 0,3 s dalla posa: ${valueAt - pose} ms", valueAt - pose <= 300L)
-    // AM e PM partono col valore, non dopo.
-    assertTrue("AM e PM partono ${periodTrack.first().first - valueAt} ms dopo il valore", periodTrack.first().first - valueAt <= 64L)
+    // AM e PM girano mentre le ore passano da 11 a 12, non dopo (R39-AC; fino a F8.2d partivano col valore, alla posa).
+    for ((time, period) in periodTrack) {
+      val hour = at(hourTrack, time)
+      assertEquals("con le ore a $hour", (hour - 11f).coerceIn(0f, 1f), period, 0.01f)
+    }
     assertEquals("AM e PM su PM", 1f, periodTrack.last().second, 1e-3f)
     compose.onNode(hasStateDescription("PM"), useUnmergedTree = true).assertExists()
     assertEquals("scritture a riposo", 0, writesDuring(1000))

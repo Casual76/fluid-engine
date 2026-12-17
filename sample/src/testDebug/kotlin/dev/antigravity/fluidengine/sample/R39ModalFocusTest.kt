@@ -370,8 +370,11 @@ class R39ModalFocusTest(private val descendants: Boolean) {
    * Un tasto consegnato alla finestra come fa il sistema (`ViewRootImpl`), senza passare prima alla tastiera: è il primo
    * tasto dopo il dito, e può non trovare il fuoco da nessuna parte. `dispatchKeyEvent` salterebbe i tasti non usati.
    */
-  private fun firstKey(code: Int) {
-    for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+  private fun firstKey(
+    code: Int,
+    actions: List<Int> = listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP),
+  ) {
+    for (action in actions) {
       compose.runOnUiThread {
         val root = android.view.View::class.java.getMethod("getViewRootImpl").invoke(compose.activity.window.decorView)
         root.javaClass.getMethod("dispatchInputEvent", android.view.InputEvent::class.java)
@@ -441,6 +444,24 @@ class R39ModalFocusTest(private val descendants: Boolean) {
       listOf(FluidContextAction("Copia") {}, FluidContextAction("Sposta", children = listOf(FluidContextAction("Archivio") {})) {})
     })
     BasicText("Altro", Modifier.testTag("Altro").size(160.dp, 44.dp).fluidContextMenuAnchor(menu).clickable { menu.open() })
+  }
+
+  /** Esc giù sul foglio, si apre un avviso, Esc su: la pressione è finita, e un rilascio da solo non vale per il foglio. */
+  @Test fun unaPressioneDiEscNonRestaSegnataSulFoglio() {
+    val down = listOf(android.view.KeyEvent.ACTION_DOWN)
+    val up = listOf(android.view.KeyEvent.ACTION_UP)
+    show { Stop("uno") }
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE, down)
+    compose.runOnIdle { alert.value = true }
+    compose.waitForIdle()
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE, up)
+    assertTrue("La pressione non era dell'avviso", alert.value)
+    compose.runOnIdle { alert.value = false }
+    compose.waitForIdle()
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE, up)
+    assertTrue("Un rilascio da solo non chiude il foglio", open.value)
+    firstKey(android.view.KeyEvent.KEYCODE_ESCAPE)
+    assertFalse("Una pressione intera sì", open.value)
   }
 
   /** L'app toglie l'host col foglio ancora aperto: la tastiera si muove di nuovo nella pagina. */

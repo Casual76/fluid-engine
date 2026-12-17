@@ -281,6 +281,19 @@ class FluidGlassModalHostState internal constructor() {
 
   internal fun nextSequence(): Int = ++sequence
 
+  /**
+   * R39 · P-74 · Il modale in cima quando Esc è sceso senza che il contenuto lo usasse: solo per lui il rilascio vale
+   * Indietro. Una sola pressione per tutto l'host: se intanto si apre o si chiude qualcosa, non resta segnata su nessuno.
+   */
+  internal var escapeDown: FluidGlassModalEntry? = null
+
+  /** Esc per [top], il modale in cima: vale Indietro al rilascio, con gli stessi gestori del gesto. */
+  internal fun escape(top: FluidGlassModalEntry, type: KeyEventType, back: androidx.activity.OnBackPressedDispatcher?) {
+    val pressed = escapeDown
+    escapeDown = if (type == KeyEventType.KeyDown) top else null
+    if (type == KeyEventType.KeyUp && pressed === top) back?.onBackPressed() ?: top.onDismissRequest()
+  }
+
   /** Asks whatever is innermost to close. This is what back and a tap on the scrim call. */
   fun dismissTop() {
     topEntry()?.onDismissRequest?.invoke()
@@ -1242,9 +1255,6 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
   /** Come il pannello riprende il fuoco quando si chiude quello che lo copriva. Null: con l'ancora, senza accendere campi. */
   var refocus: (() -> Unit)? = null
 
-  /** Esc è sceso fin qui senza che il contenuto lo usasse: solo allora il rilascio vale Indietro. */
-  var escapeDown = false
-
   /**
    * Il pannello trattiene il fuoco solo se è aperto, blocca la pagina ed è quello in cima (un menu o un popover aperto
    * da lui deve poterlo prendere). Letto al momento, nei gestori del fuoco: non ricompone niente.
@@ -1283,6 +1293,10 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
 
   fun answersEscape(): Boolean = entry.visible && onTop()
 
+  fun forgetEscape() {
+    host.escapeDown = null
+  }
+
   /** Da dove passa Indietro, scritto dal contorno del pannello. */
   var dispatcher: () -> androidx.activity.OnBackPressedDispatcher? = { null }
 
@@ -1293,12 +1307,7 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
    */
   fun escape(type: KeyEventType): Boolean {
     if (!answersEscape()) return false
-    if (type == KeyEventType.KeyDown) {
-      escapeDown = true
-    } else if (escapeDown) {
-      escapeDown = false
-      dispatcher()?.onBackPressed() ?: entry.onDismissRequest()
-    }
+    host.escape(entry, type, dispatcher())
     return true
   }
 
@@ -1400,7 +1409,7 @@ internal fun rememberFluidModalFocusModifier(focus: FluidModalFocusTrap): Modifi
         if (event.key == Key.Escape && focus.coveredBy()?.focusTrap?.escape(event.type) == true) return@onPreviewKeyEvent true
         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
         // Ogni pressione di Esc comincia da capo: se la usa il contenuto, il suo rilascio non chiude il pannello.
-        if (event.key == Key.Escape) focus.escapeDown = false
+        if (event.key == Key.Escape) focus.forgetEscape()
         // Il verso dell'ultimo Tab, per la sentinella d'inizio: Maiusc+Tab dal primo elemento torna sull'ultimo.
         if (event.key == Key.Tab) focus.backwards = event.isShiftPressed
         // Come Esc, anche Tab e frecce vanno al modale che sta sopra.

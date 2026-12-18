@@ -13,6 +13,7 @@
  *     effect, so the vendored sources pull in no dependency the engine does not already have.
  *   - skip a detached node's draw and refresh its layer on reuse.
  *   - separate the resolution of controls from their backdrop sample (R39-AH).
+ *   - discard held captures that leave part of a moving control uncovered (R39-AH3).
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -437,10 +438,11 @@ internal class WindowedBackdropEffects(
     private val unmeasuredRegion: IntRect?,
     private val resolveRegion: (Size, Float) -> IntRect?,
     private val build: BackdropEffectScope.() -> Unit,
-    val control: Boolean = false,
+    val controlBounds: (() -> Rect?)? = null,
 ) : (BackdropEffectScope) -> Unit {
     // Un controllo che entra già alla risoluzione richiesta conserva la catena ordinaria.
     // Una volta ristretta, la finestra vale finché vive questo campo, anche alla posa.
+    val control get() = controlBounds != null
     private var windowed = !control
 
     var includesGlow = false
@@ -1994,6 +1996,19 @@ private class DrawBackdropNode(
         (bodyInFilter && !layerFiltered ||
             recordedRegion == IntRect.Zero && (effects as? WindowedBackdropEffects)?.region != IntRect.Zero)
 
+    // R39-AH3 · Invertendo la corsa il piano può allargarsi prima che ci sia credito.
+    // Una registrazione filtrata vale ancora se copre la sagoma viva, anche quando il
+    // ritaglio desiderato è cambiato. Contano scala e margine del layer da rigiocare.
+    private fun recordingMissesControl(): Boolean {
+        val region = recordedRegion ?: return false
+        if (!sampled || effectScope.renderEffect == null) return false
+        val bounds = (effects as? WindowedBackdropEffects)?.controlBounds?.invoke() ?: return false
+        val pad = layerPadding.toInt()
+        return !bounds.isEmpty && (bounds.left * layerScale < region.left - pad ||
+            bounds.top * layerScale < region.top - pad || bounds.right * layerScale > region.right + pad ||
+            bounds.bottom * layerScale > region.bottom + pad)
+    }
+
     private var recordingCapture = false
     private val recordBackdropBlock: (DrawScope.() -> Unit) = record@ {
         if (recordedRegion == IntRect.Zero) return@record
@@ -2639,7 +2654,8 @@ private class DrawBackdropNode(
             // pagina nitida e spostata sopra il velo e i comandi: si butta, e si ritenta nello stesso disegno con la memoria che
             // teneva (lo scarto stacca anche il campione: si sceglie da capo). Finché la cattura giusta entra, la nuda resta
             // fino a lei come prima, e la scala scelta dal registro è la stessa.
-            if (admission != CaptureAdmission.Ready && recordingIsBare()) {
+            // R39-AH3 · Anche una cattura che tronca il controllo deve cedere il posto al ripiego.
+            if (admission != CaptureAdmission.Ready && (recordingIsBare() || recordingMissesControl())) {
                 discardRecording(keepLayer = true)
                 continue
             }

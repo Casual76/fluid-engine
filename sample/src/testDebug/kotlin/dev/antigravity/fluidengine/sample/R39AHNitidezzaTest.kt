@@ -9,13 +9,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -33,11 +36,15 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
+import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.NativeGlassFinish
 import dev.antigravity.fluidengine.ui.glass.quality.GlassOptics as ResourceOptics
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import dev.antigravity.fluidengine.ui.page.FluidPageHost
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.ui.theme.FluidListGroup
+import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import java.io.File
 import java.time.Duration
 import org.junit.After
@@ -335,4 +342,103 @@ class R39AHNitidezzaTest {
     checkOutput("A52")
     assertTrue(controls().all { ReflectionHelpers.getField<Float>(it, "recordedSampleScale") in .01f..0.25f })
   }
+
+  // R39-AH3 · Un ritorno prima che il piano abbia finito l'andata ingrandisce il nodo
+  // della barra. A scala 1 il filtro precedente può lasciare fuori l'intero avatar.
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi", application = CV05Phone::class)
+  fun invertendoIlViaggioIlTondoMantieneIlVetroSuA52() = invert("a52")
+
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun invertendoIlViaggioIlTondoMantieneIlVetroSuS25() = invert("s25")
+
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi", application = CV05Phone::class)
+  fun ilRientroCopreAncheIlFondaleABande() = invert("bande", stripes = true)
+
+  private fun invert(name: String, stripes: Boolean = false) {
+    reserve(600_000L)
+    compose.setContent {
+      FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
+        CompositionLocalProvider(LocalFluidGlassModel provides FluidGlassModel.Liquid,
+          LocalFluidGlassQuality provides rememberFluidGlassQuality { quality }) {
+          FluidPageHost(stack = listOf(screen), onBack = {}, peer = { from, to ->
+            if (from == to) 0 else if (to == "Libreria") 1 else -1
+          }) { title ->
+            val ground = rememberGlassBackdrop()
+            val body = rememberGlassBackdrop()
+            val lazy = rememberLazyListState()
+            val collapse = rememberFluidTitleCollapse(title, lazy)
+            Box(Modifier.fillMaxSize()) {
+              Box(Modifier.fillMaxSize().glassBackdropSource(ground).drawBehind {
+                drawRect(if (stripes) Color(0xff192640) else Color(0xffb0b0b0))
+                if (stripes) {
+                  drawRect(Color(0xffffefac), Offset(668f, 0f), Size(116f, size.height))
+                  drawCircle(Color(0xff00bcdc), 53f, Offset(824f, 113f))
+                  for (x in 500..1060 step 14) drawRect(Color.White.copy(alpha = .45f), Offset(x.toFloat(), 20f), Size(5f, 75f))
+                }
+              })
+              CompositionLocalProvider(LocalFluidCanvasBackdrop provides ground) {
+                LazyColumn(Modifier.fillMaxSize().glassBackdropSource(body), state = lazy,
+                  contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 124.dp),
+                  verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                  items(2) { k ->
+                    FluidListGroup(glass = true) { repeat(2) { FluidListRow("Gruppo $k riga $it", "Esempio") } }
+                  }
+                  item { Spacer(Modifier.height(730.dp)) }
+                }
+              }
+              FluidCollapsingTopBar(title, collapse, rememberCombinedGlassBackdrop(ground, body), toolbar = {
+                if (title == "Libreria") {
+                  button("nuova", FluidIcons.Add, "Aggiungi", onClick = {})
+                  action("elenco", FluidIcons.FormatListBulleted, "Elenco") { listOf(FluidContextAction(label = "Elenco") {}) }
+                }
+                item("account", placement = FluidToolbarPlacement.PinnedTrailing, onClick = {}) { Avatar() }
+              })
+            }
+          }
+        }
+      }
+    }
+    val missing = mutableListOf<String>()
+    fun read(label: String) {
+      val shot = R39GlassLegibilityBench.capture(compose.activity.window, File("build/ah3/$name"), label)
+      try {
+        // Punto sotto la foto, ancora all'interno del vetro. Il fondo è uniforme su questa riga
+        // attorno al tondo anche nella variante con bande.
+        val green = shot.getPixel(975, 113) shr 8 and 255
+        val background = if (stripes) 38 else 176
+        println("AH3 $name $label verde=$green fondo=$background")
+        if (shot.getPixel(975, 113) ushr 24 != 255 || kotlin.math.abs(green - background) < 4) missing += label
+      } finally { shot.recycle() }
+    }
+    repeat(18) { frame(16) }
+    read("inizio")
+    screen = "Home"
+    repeat(8) { frame(16) }
+    screen = "Libreria"
+    val shots = setOf(2, 6, 9, 12, 16, 20, 24, 26, 27, 40, 55)
+    repeat(56) { step ->
+      frame(16)
+      for (node in controls()) {
+        val layer = ReflectionHelpers.getField<GraphicsLayer>(node, "graphicsLayer")
+        val body = ReflectionHelpers.getField<GlassBodyFallbackScope>(node, "effectScope").fallbackBody?.inputs?.body ?: continue
+        if (!ReflectionHelpers.getField<Boolean>(node, "replay") || layer.renderEffect == null) continue
+        for (i in 0 until body.count) {
+          val at = i * GlassFieldGeometry.FloatsPerPiece
+          val x = body.rects[at] - layer.topLeft.x
+          val y = body.rects[at + 1] - layer.topLeft.y
+          val w = body.rects[at + 2]
+          val h = body.rects[at + 3]
+          if (x < w || y < h || x + w > layer.size.width || y + h > layer.size.height) {
+            missing += "passo $step pezzo $i fuori da ${layer.size}"
+          }
+        }
+      }
+      if (step in shots) read("passo$step")
+    }
+    frame(200)
+    read("posa")
+    checkOutput("arrivo")
+    assertTrue("$name vetro scoperto $missing", missing.isEmpty())
+  }
+
 }

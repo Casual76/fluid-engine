@@ -298,6 +298,10 @@ Le modifiche fatte finora:
     La risoluzione del campione può scendere mantenendo la finitura alla scala del display.
     Fuori dalla finestra filtrata il nodo disegna l'ombra direttamente sul canvas.
 
+29. **Il filtro rigiocato deve coprire i comandi** (4.0, `DrawBackdropModifier.kt`, R39-AH3).
+    Se la cattura richiesta non entra e quella precedente tronca la sagoma, il nodo la scarta
+    e riprova entro lo stesso limite di memoria.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

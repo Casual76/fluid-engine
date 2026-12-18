@@ -426,7 +426,7 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
           resolved.refractionHeight.value * screenDensity,
           GlassLiquidProfile.Default.lens.band * travelBounds.minDimension,
         ).coerceAtLeast(0f)
-        WindowedBackdropEffects(screenDensity, unmeasuredRegion = null, control = true, resolveRegion = { extent, scale ->
+        WindowedBackdropEffects(screenDensity, unmeasuredRegion = null, controlBounds = probedArea, resolveRegion = { extent, scale ->
           val bounds = state.ensurePlan().bounds
           // Il grappolo incorpora già crescita e deriva di ogni pezzo in fluidGlassPressedSlab.
           // Anche trascinando, includi i limiti reali senza estendere il filtro a tutto il nodo.

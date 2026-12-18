@@ -1887,6 +1887,13 @@ include l'alone di contatto, così il filtro lo aggiorna senza un altro disegno 
 si riprova con l'alone all'esterno. La sfocatura del contenuto che cambia posto nella barra segue ancora
 la velocità. La prova è `R39AHNitidezzaTest` nel sample.
 
+**R39-AH3. Inversione della corsa.** Con poco credito il piano può allargarsi prima che il registro
+ammetta una nuova cattura. Il filtro precedente può essere a scala 1 e lasciare comunque un comando
+fuori dal suo rettangolo. Prima di rigiocarlo si confronta la sagoma dei controlli fisici con la zona
+registrata, compreso il margine, nella scala del layer. Se la sagoma è ancora coperta si conserva
+la cattura. Altrimenti la si scarta e si ritenta nello stesso disegno con i ripieghi e i limiti abituali.
+Si verifica in `R39AHNitidezzaTest` invertendo il passaggio tra Libreria e Home a 600 kB liberi.
+
 **F7.3b. Menu in viaggio.** La capsula o il seme e il pannello definiscono il rettangolo di cattura. Il margine comprende oltrepasso, coda, ombra, rifrazione e sfocatura. Il campione dimezzato e la finitura si allineano alla griglia della finestra. Il campo, il clip delle voci e la sonda mantengono le coordinate del palco. Il velo del menu modale conserva blur e tinta in una texture alla risoluzione del display. Durante la dissolvenza l'alpha agisce sul risultato composto. La texture occupa spazio per tutta la vita del velo e si aggiorna quando il materiale cambia. Il confronto delle fence GPU sul tablet misura il guadagno.
 
 **F7.3d. Dissolvenza del velo.** Nei menu con fondale, `FluidGlassModalScrim` applica l'opacità al layer

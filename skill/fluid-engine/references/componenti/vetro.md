@@ -1866,6 +1866,24 @@ Sul Tab S9 F7.3 isolata porta il p90 del gruppo da 65 a 69 ms (jank 59,21 → 59
 a 814 × 1294 px, mentre la finitura da 1628 × 2588 px resta nei medesimi frame. Le attese dopo l’invio
 alla GPU restano alte. Lo mostrano `sessioni/f7-ab/rapporto.md` e `sessioni/f7-gpu/rapporto.md`.
 
+**R39-AH. Il filo dei tasti sul piano flottante.** Un tasto singolo e un gruppo di tasti fuori dal piano
+hanno la luce sul nodo. Sul piano più pezzi vicini possono condividere una sola superficie fisica Liquid.
+Il rettangolo del nodo comprende anche l'ombra e la massima deriva del dito. Con poco credito il registro
+poteva dimezzarlo due volte, insieme alla sagoma e al riflesso fine, anche con due sole icone a qualità piena.
+La barra ancorata tiene già i tasti a qualità piena quando le pagine si spostano.
+
+Quando la superficie intera entra alla risoluzione richiesta, il controllo conserva la catena ordinaria.
+Al calo di qualità o se manca il credito, prima di abbassare l'uscita il controllo fisico interattivo
+prova a restringere il filtro alla sagoma a riposo o alla traiettoria in viaggio, col margine ottico.
+Fuori dalla finestra la stessa ricetta disegna l'ombra direttamente sul canvas. Il livello
+di qualità può ridurre il campione dietro la lente conservando il filo sulla griglia dello schermo.
+Valgono sempre i limiti di texture, la precedenza del pannello davanti e il tetto di memoria.
+Nel grappolo la finestra include anche la crescita e la deriva della lastra premuta. Se il dito esce,
+si allarga sulla griglia del campione quanto basta per seguire la forma. Nel viaggio col profilo leggero
+include l'alone di contatto, così il filtro lo aggiorna senza un altro disegno del nodo. Se manca memoria
+si riprova con l'alone all'esterno. La sfocatura del contenuto che cambia posto nella barra segue ancora
+la velocità. La prova è `R39AHNitidezzaTest` nel sample.
+
 **F7.3b. Menu in viaggio.** La capsula o il seme e il pannello definiscono il rettangolo di cattura. Il margine comprende oltrepasso, coda, ombra, rifrazione e sfocatura. Il campione dimezzato e la finitura si allineano alla griglia della finestra. Il campo, il clip delle voci e la sonda mantengono le coordinate del palco. Il velo del menu modale conserva blur e tinta in una texture alla risoluzione del display. Durante la dissolvenza l'alpha agisce sul risultato composto. La texture occupa spazio per tutta la vita del velo e si aggiorna quando il materiale cambia. Il confronto delle fence GPU sul tablet misura il guadagno.
 
 **F7.3d. Dissolvenza del velo.** Nei menu con fondale, `FluidGlassModalScrim` applica l'opacità al layer
@@ -2088,7 +2106,8 @@ del vetro semplice. Si spengono lente, cupola, dispersione e riflesso vivo. La c
 per lato, con il raggio riportato alla scala del campione. Su una lastra ferma il ritaglio e il filo restano alla
 risoluzione dello schermo. Le sagome che cambiano forma (Fluid-physics: menu, barra di contesto, pagina che si apre)
 hanno bordo e filo dentro lo shader, come sempre: lì non si aggiunge né un ritaglio né un filo a `Path`, e l'uscita
-resta a metà lato in viaggio e alla posa. Restano alla loro scala le trasformazioni da invertire a densità nativa e il bordo dello scorrimento, con le sue due passate
+resta a metà lato in viaggio e alla posa. Fanno eccezione i controlli interattivi di R39-AH, dove il campione
+ridotto lascia la finitura alla scala del display entro i limiti del registro. Restano alla loro scala le trasformazioni da invertire a densità nativa e il bordo dello scorrimento, con le sue due passate
 sul testo. Menu e fogli conservano la smerigliatura di FY-82. Le catture restano nel normale bilancio della memoria.
 
 Su un tasto o gruppo premuto il corpo segue la deformazione senza il margine riservato al ritaglio. Solo durante la

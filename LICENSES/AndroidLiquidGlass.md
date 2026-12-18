@@ -294,6 +294,10 @@ Le modifiche fatte finora:
     evita di accedere ai `CompositionLocal` e alle risorse già restituite. Se ha saltato il
     disegno, al riattacco chiede una nuova registrazione anche a misura e modificatore invariati.
 
+28. **Il filtro dei controlli fisici segue il vetro** (4.0, `DrawBackdropModifier.kt`, R39-AH).
+    La risoluzione del campione può scendere mantenendo la finitura alla scala del display.
+    Fuori dalla finestra filtrata il nodo disegna l'ombra direttamente sul canvas.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

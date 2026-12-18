@@ -858,14 +858,20 @@ internal class GlassBodyFallback {
 
   /**
    * Falso se il corpo non c'è (shader o ingressi assenti): allora il pieno lo disegna il nodo, nella sagoma.
-   * @param solid l'ingresso pieno (la cattura è negata); falso = l'ingresso trasparente di prima (un fotogramma d'attesa).
+   * @param solid l'ingresso pieno quando la cattura è negata, trasparente nell'attesa e per la sola ombra.
+   * @param shadowOnly il chiamante ha già escluso tutta la superficie filtrata col ritaglio del canvas.
+   * L'ombra esterna non legge l'ingresso e non è un ripiego per una cattura negata.
    */
   @RequiresApi(33)
-  fun draw(scope: DrawScope, scale: Float, padding: Float, solid: Boolean = true): Boolean {
+  fun draw(scope: DrawScope, scale: Float, padding: Float, solid: Boolean = true, shadowOnly: Boolean = false): Boolean {
     val program = shader ?: return false
     val material = inputs ?: return false
     val fill = if (solid) solid() else Color.Unspecified
-    dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("glassSolid", this) { "solid=$fill" }
+    if (shadowOnly) {
+      dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("glassOuterShadow", this)
+    } else {
+      dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("glassSolid", this) { "solid=$fill" }
+    }
     program.setGlassBodyUniforms(material, films)
     program.asAndroidRuntimeShader().setInputShader("content", solidShader(fill))
     if (brushShader !== program) {

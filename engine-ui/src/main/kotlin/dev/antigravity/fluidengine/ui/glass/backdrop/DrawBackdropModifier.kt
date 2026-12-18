@@ -12,6 +12,7 @@
  *   - support for io.github.kyant0:shapes' RoundedRectangularShape was dropped from the lens
  *     effect, so the vendored sources pull in no dependency the engine does not already have.
  *   - skip a detached node's draw and refresh its layer on reuse.
+ *   - separate the resolution of controls from their backdrop sample (R39-AH).
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -42,6 +43,10 @@ import dev.antigravity.fluidengine.ui.glass.quality.android.GlassRenderState
 import dev.antigravity.fluidengine.ui.glass.quality.android.glassWindowFor
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallback
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
+import dev.antigravity.fluidengine.ui.glass.field.GlassJourneyGlowSideMaxDp
+import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
+import dev.antigravity.fluidengine.ui.glass.field.GlassShadowProfile
+import dev.antigravity.fluidengine.ui.glass.field.GlassShadowReachSigmas
 import dev.antigravity.fluidengine.ui.glass.field.NativeGlassFinish
 import dev.antigravity.fluidengine.ui.glass.field.GlassTravelCapture
 import dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape
@@ -94,6 +99,8 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -430,7 +437,23 @@ internal class WindowedBackdropEffects(
     private val unmeasuredRegion: IntRect?,
     private val resolveRegion: (Size, Float) -> IntRect?,
     private val build: BackdropEffectScope.() -> Unit,
+    val control: Boolean = false,
 ) : (BackdropEffectScope) -> Unit {
+    // Un controllo che entra già alla risoluzione richiesta conserva la catena ordinaria.
+    // Una volta ristretta, la finestra vale finché vive questo campo, anche alla posa.
+    private var windowed = !control
+
+    var includesGlow = false
+        private set
+
+    fun cropControl(withGlow: Boolean = false): Boolean {
+        // Se non entra nemmeno la finestra con l'alone, resta la sola zona del vetro.
+        if (windowed && (!includesGlow || withGlow)) return false
+        windowed = true
+        includesGlow = withGlow
+        return true
+    }
+
     var region: IntRect? = unmeasuredRegion
         private set
     private var previousEffect: RenderEffect? = null
@@ -441,7 +464,21 @@ internal class WindowedBackdropEffects(
     override fun invoke(scope: BackdropEffectScope) {
         scope.build()
         val size = scope.size
-        region = if (size.isSpecified) resolveRegion(size, scope.density / screenDensity) else unmeasuredRegion
+        region = if (windowed && size.isSpecified) resolveRegion(size, scope.density / screenDensity) else unmeasuredRegion
+        // Sul profilo leggero resta il solo alone di contatto, che cambia a ogni passo.
+        // Tienilo nel filtro per aggiornarlo al pre-draw senza ridisegnare il nodo. Il raggio
+        // e la discesa sono quelli di glassJourneyRecipe, alla massima taglia prevista.
+        if (includesGlow) region?.let { bounds ->
+            val journey = GlassLiquidProfile.Default.journey
+            val side = GlassJourneyGlowSideMaxDp * scope.density
+            val spread = GlassShadowReachSigmas * GlassShadowProfile.sigma(journey.glowRadius * side)
+            val pad = ceil(spread / 16f).toInt() * 16
+            val below = ceil((spread + journey.glowDrop * side) / 16f).toInt() * 16
+            region = IntRect(
+                maxOf(0, bounds.left - pad), maxOf(0, bounds.top - pad),
+                minOf(size.width.toInt(), bounds.right + pad), minOf(size.height.toInt(), bounds.bottom + below),
+            )
+        }
         val origin = region?.topLeft ?: IntOffset.Zero
         val effect = scope.renderEffect ?: return
         if (origin == IntOffset.Zero) return
@@ -736,7 +773,7 @@ internal class BackdropCaptureResolution {
 
 internal const val ReducedScaleFactor = 0.5f
 internal const val LargeCapturePixels = 262_144f
-private enum class CaptureAdmission { Ready, AwaitReading, Denied }
+private enum class CaptureAdmission { Ready, AwaitReading, CropControl, Denied }
 
 /** Pixels. Half of the 8192 that has been the floor of the Android hardware requirement for years. */
 internal const val MaxBackdropTextureDimension = 4096f
@@ -1663,9 +1700,18 @@ private class DrawBackdropNode(
     private var nativeRoleCeiling = 1f
     private val nativeEffects: BackdropEffectScope.() -> Unit = { effects(this) }
 
+    // R39-AH · Una capsula di tasti sul piano ha il filo nel filtro. La taglia del nodo include
+    // l'ombra e la corsa del dito, e supera spesso la soglia anche con due sole icone.
+    private val physicalControl get() = (effects as? WindowedBackdropEffects)?.control == true
+
+    private val drawsOuterShadow get() = physicalControl && recordedRegion != null &&
+        !(effectScope.glassmorphism && (effects as WindowedBackdropEffects).includesGlow)
+
     private fun sampleFor(size: Size, scale: Float): GlassTravelCapture? {
         (onDrawBackdrop as? GlassTravelCapture)?.let { return it }
-        if (onDrawLight !== NativeGlassFinish || !large(size.width, size.height)) return null
+        if (onDrawLight !== NativeGlassFinish) return null
+        val split = physicalControl && nativeRoleCeiling < 1f
+        if (!split && !large(size.width, size.height)) return null
         // Il palco della finestra può contenere solo una piccola pillola. Vale il campo ritagliato.
         val region = (effects as? WindowedBackdropEffects)?.region
         if (region != null && !large(region.width / scale, region.height / scale) &&
@@ -1673,7 +1719,7 @@ private class DrawBackdropNode(
         val level = renderState.optics
         val moving = glassMoving()
         val reusable = sampled && budgetScale == 1f && recordedLogicalSize == size
-        if (reusable && moving) return nativeSample
+        if (reusable && moving && !split) return nativeSample
         val ordinary = minOf(scale * nativeRoleCeiling, glassBackgroundScale(scale, level, moving, 0f), if (simple) 0.25f else 1f)
         val none = ordinary >= scale && budgetScale >= scale
         val wanted = minOf(ordinary / scale, 1f)
@@ -1750,6 +1796,12 @@ private class DrawBackdropNode(
             GlassFrameDiagnostics.event("glassBudgetReserve", this) { "size=$record bytes=$nextBytes" }
             return CaptureAdmission.Ready
         }
+        // R39-AH · Prima di ridurre il filo prova il solo rettangolo che legge il fondo.
+        // Stessa ammissione e stessi tetti anche al secondo giro, al più una volta per campo.
+        if ((effects as? WindowedBackdropEffects)?.cropControl() == true) {
+            effectsUpdates.invalidate()
+            return CaptureAdmission.CropControl
+        }
         GlassFrameDiagnostics.event("glassBudgetDenied", this) {
             "size=$record bytes=$nextBytes held=$residentBytes limit=${resources.budget.usage(FluidMemoryCategory.GLASS).limitBytes}" +
                 " used=${resources.budget.usage(FluidMemoryCategory.GLASS).usedBytes} out=$effectiveScale sample=${travel?.sampleScale}" +
@@ -1822,6 +1874,25 @@ private class DrawBackdropNode(
 
     private fun captureScale(width: Float, height: Float, commit: Boolean): Float {
         if (sharpBottomEdge) return fitToTexture(backdropScale, width, height)
+        if (physicalControl) {
+            // Le dimensioni del campione sono relative alla finitura. Anche con l'ottica piena
+            // il dimezzamento di F7.2 riguarda solo la sfocatura. Restano i tetti di texture,
+            // la precedenza al pannello davanti e l'ammissione separata delle due superfici.
+            val output = fitToTexture(backdropScale, width, height)
+            val sample = when {
+                !simple -> roleScale(width, height, commit)
+                onDrawBackdrop is GlassTravelCapture && large(width, height) -> 0.125f
+                else -> 0.25f
+            }
+            if (commit) {
+                nativeRoleCeiling = minOf(1f, sample / output)
+                val glow = simple && onDrawBackdrop is GlassTravelCapture
+                if (nativeRoleCeiling < 1f && (effects as WindowedBackdropEffects).cropControl(withGlow = glow)) {
+                    effectsUpdates.invalidate()
+                }
+            }
+            return output
+        }
         if (simple && layerBlock == null) {
             // Le matrici di layerBlock si invertono a densità nativa. Una sagoma scolpita dallo shader
             // ha il bordo sulla griglia di uscita: metà lato, la stessa in viaggio e alla posa, così
@@ -2293,6 +2364,24 @@ private class DrawBackdropNode(
         val contentScale = layerScale
         val origin = recordedRegion?.topLeft ?: IntOffset.Zero
         layer.topLeft = IntOffset(origin.x - padding.toInt(), origin.y - padding.toInt())
+        // R39-AH · La finestra contiene tutta la sagoma, compreso il margine del filtro.
+        // Fuori lo shader legge solo il campo dell'ombra. Lo stesso programma, direttamente
+        // sul canvas, senza allocare una texture grande quanto la corsa del dito e l'ombra.
+        if (drawsOuterShadow && Build.VERSION.SDK_INT >= 33) {
+            val body = effectScope.fallbackBody
+            val reach = (body.inputs?.shadowReach ?: 0f) / contentScale
+            if (reach > 0f) {
+                val left = layer.topLeft.x / contentScale
+                val top = layer.topLeft.y / contentScale
+                val right = (layer.topLeft.x + layer.size.width) / contentScale
+                val bottom = (layer.topLeft.y + layer.size.height) / contentScale
+                clipRect(left - reach, top - reach, right + reach, bottom + reach) {
+                    clipRect(left, top, right, bottom, ClipOp.Difference) {
+                        body.draw(this, contentScale, padding, solid = false, shadowOnly = true)
+                    }
+                }
+            }
+        }
         // `topLeft` is in the layer's own (scaled) coordinates, so the un-scale has to wrap the
         // placement as well as the draw.
         if (contentScale != 1f) {
@@ -2446,9 +2535,10 @@ private class DrawBackdropNode(
         if (sharpBottomEdge && floor) leaveFloor()
         updateProfile()
         val target = captureScale(size.width, size.height, commit = true)
-        if (target != budgetTarget || size != budgetExtent) {
+        val requested = if (physicalControl) target * nativeRoleCeiling else target
+        if (requested != budgetTarget || size != budgetExtent) {
             if (size != budgetExtent) forgetRejectedUpgrade()
-            budgetTarget = target
+            budgetTarget = requested
             budgetExtent = size
             // F7.26h: in moto si resta nel gradino più basso, alla misura nuova; da fermi si esce e si ritenta (D6).
             if (floor && glassMoving()) refreshFloor() else leaveFloor()
@@ -2493,6 +2583,7 @@ private class DrawBackdropNode(
             if (sampleChanged || newPipeline) surfaceDirty = true
             effectsUpdates.onDraw(scopeChanged = changed || sampleChanged || newPipeline)
             val admission = refreshCapture()
+            if (admission == CaptureAdmission.CropControl) continue
             lastAdmission = admission
             if (admission == CaptureAdmission.Ready) {
                 if (nativeSampleLayer != null && travel !== nativeSample && !surfaceDirty) releaseNativeSample()
@@ -2758,8 +2849,16 @@ private class DrawBackdropNode(
     private fun updateEffects() {
         if (!isRenderEffectSupported()) return
 
+        val hadShadow = drawsOuterShadow && (effectScope.fallbackBody.inputs?.shadowReach ?: 0f) > 0f
         effectScope.fallbackBody.shader = null
         effectScope.apply(activeSample?.takeIf { it === nativeSample }?.effects ?: effects)
+        // Se cambia il campo, il pre-draw può sostituire il filtro ma non i comandi
+        // dell'ombra esterna. Il draw li aggiorna riusando la cattura finché la finestra è la stessa.
+        if (physicalControl && (hadShadow || (effects as WindowedBackdropEffects).region != recordedRegion ||
+                drawsOuterShadow && (effectScope.fallbackBody.inputs?.shadowReach ?: 0f) > 0f)) {
+            exportDirty = true
+            requestRedraw("controlShadow")
+        }
         val empty = bodyInFilter && effectScope.renderEffect == null
         if (empty != hollow) {
             hollow = empty

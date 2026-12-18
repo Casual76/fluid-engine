@@ -236,6 +236,7 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
   fieldPressed: (() -> Boolean)? = null,
   menuSource: Rect? = null,
   limitMissingJourney: Boolean = menuSource != null,
+  travelBounds: Rect? = null,
 ): Modifier {
   val resolved = remember(optics) { optics.sanitized() }
   val resolvedFrom = remember(opticsFrom) { opticsFrom?.sanitized() }
@@ -411,6 +412,32 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
         WindowedBackdropEffects(screenDensity, unmeasuredRegion = if (limitMissingJourney) IntRect.Zero else null, resolveRegion = { size, scale ->
           journeyCaptureRegion(state.journeyOriginNow()?.frame, state.journeyTargetNow()?.frame, menuSource,
             opticsMargin, size, scale, useRoute, limitMissingJourney) { state.ensurePlan().bounds }
+        }, build = finish)
+      }
+    } else if (role == GlassRole.Interactive) {
+      // R39-AH · Il fondo serve solo entro la sagoma. Il margine di sfocatura si aggiunge
+      // alla finestra come per il menu. Fuori resta solo l'ombra, disegnata senza texture.
+      remember(surface, finish, state, screenDensity, travelBounds, travelling, pressState) {
+        // Il piano ha già l'inviluppo della corsa. Il margine fisso si somma alla finestra
+        // su entrambi i lati. Come nella lastra, la banda che rifrange verso l'interno
+        // può occupare parte di quel margine senza spostare la sagoma né cambiare il blur.
+        val inset = if (travelBounds == null) 0f else minOf(
+          surface.paddingDp * screenDensity,
+          resolved.refractionHeight.value * screenDensity,
+          GlassLiquidProfile.Default.lens.band * travelBounds.minDimension,
+        ).coerceAtLeast(0f)
+        WindowedBackdropEffects(screenDensity, unmeasuredRegion = null, control = true, resolveRegion = { extent, scale ->
+          val bounds = state.ensurePlan().bounds
+          // Il grappolo incorpora già crescita e deriva di ogni pezzo in fluidGlassPressedSlab.
+          // Anche trascinando, includi i limiti reali senza estendere il filtro a tutto il nodo.
+          // La pressione applicata invece al campo intero ha il gel fuori dai limiti del piano.
+          if ((travelling && travelBounds == null) || pressState != null) null else {
+            val window = travelBounds?.let {
+              Rect(minOf(it.left, bounds.left), minOf(it.top, bounds.top),
+                maxOf(it.right, bounds.right), maxOf(it.bottom, bounds.bottom))
+            } ?: bounds
+            captureRegion(window.inflate(2f - inset), extent, scale)
+          }
         }, build = finish)
       }
     } else finish

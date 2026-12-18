@@ -2976,6 +2976,8 @@ internal class FluidGlassStageField(
    * [FluidGlassRestField.followsContainer].
    */
   val followsContainer: Boolean = false,
+  /** R39-AH · Le posizioni attraversate dal vetro nel nodo, col rigonfiamento al colmo. */
+  val travelBounds: Rect? = null,
 ) {
   var liveTint by mutableStateOf(look.tint)
 
@@ -3997,8 +3999,10 @@ internal class FluidGlassContainerState {
     }
     // Un pezzo premuto parte dalla misura premuta e la rilascia in volo (giro di correzione di F3): il nodo la contiene.
     val pressed = if (lens) 0f else pressReachPx(flights)
+    val node = field.bounds.inflate(margin + grow + pressed).snapped()
     return FluidGlassStageField(
-      index, field.bounds.inflate(margin + grow + pressed).snapped(), look, flights, exports, union = field.union, lens = lens,
+      index, node, look, flights, exports, union = field.union, lens = lens,
+      travelBounds = if (look.role == GlassRole.Interactive) field.bounds.inflate(grow).translate(-node.left, -node.top) else null,
       followsContainer = followsContainer(flights.map { it.targetKey ?: it.sourceKey }),
     )
   }
@@ -4508,6 +4512,7 @@ private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: Fluid
         variant = look.variant,
         // Il carattere del viaggio e la luce del dito (F3.10), col margine della cattura del carattere al colmo.
         planeJourney = true,
+        travelBounds = field.travelBounds,
       ).then(if (shield) glassFieldTouchShield(physics) else Modifier),
   )
 }

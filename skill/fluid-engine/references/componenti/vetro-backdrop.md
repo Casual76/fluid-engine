@@ -150,12 +150,17 @@ fun Modifier.drawBackdrop(
    un `invalidateDraw()` chiesto da un `Handler`, che non porta un disegno di questo nodo. La prova al PC (`F8p10GlassDumpRedrawTest`) vede che lo fa solo il vetro su vetro.
 7. **Una cattura rigiocata sta dove è stata registrata** (4.0, R39-AE). Se la memoria nega la cattura nuova il nodo rigioca la vecchia, sullo schermo e nell'export, col margine, la scala e la zona
    della **sua** registrazione; il filtro, calcolato coi numeri di adesso, si riporta su di lei con due offset opposti, così pagina e sagoma restano tutte e due al loro posto.
-8. **Un corpo che sta tutto nel filtro, senza filtro, non c'è** (4.0, R39-AE). È il caso del materiale nuovo (`NativeGlassFinish`), anche nei palchi di Fluid-physics, a intensità zero. Il vetro di prima resta fuori: senza sfocatura e senza lente può non avere filtro anche a intensità piena, e allora il suo corpo è la pagina limpida; la sua prima cattura nuda non si vede, e toglierla gli costava la mezza scala al posto di un quarto (`R39AEPaginaFermaTest.vetroDiPrimaCosto`). Il nodo non disegna niente; a chi sta sul pannello l'export dà la pagina della
-   sorgente. Un palco a tutta finestra (pop-up, fogli) non cattura e non tiene memoria. Una superficie con una **zona** (menu, popover con una sorgente) fa ancora la sua prima cattura, senza mostrarla: nel
-   menu contestuale la card e il menu si dividono la memoria, e senza quel posto tenuto la card prendeva la piena risoluzione e il menu scendeva a un quarto. Attenzione: un `drawWithContent` che salta `drawContent()` **non** basta a evitare la cattura, perché Compose registra i layer sporchi anche quando il padre non li disegna.
-   Una registrazione nata senza filtro o di una zona vuota non si rigioca come corpo: si butta **prima** di chiedere la memoria per quella giusta, e il campione si sceglie da capo; il layer
-   si svuota a fine disegno, e solo se la cattura nuova non è arrivata (registrarlo due volte nello stesso fotogramma era lavoro buttato). Sul Tab S9 il palco di un pop-up centrato la rigiocava per
-   100–160 ms: pagina nitida spostata di 37 px sopra il velo e i comandi, e testo del pannello senza corpo.
+8. **Un corpo che sta tutto nel filtro, senza filtro, non c'è** (4.0, R39-AE). È il caso delle superfici di Fluid-physics col materiale nuovo (palchi, menu, pannelli: `NativeGlassFinish`) a
+   intensità zero. Il nodo non disegna niente; a chi sta sul pannello l'export dà la pagina della sorgente. Il vetro di prima resta fuori: senza sfocatura e senza lente può non avere filtro anche a
+   intensità piena, e allora il suo corpo è la pagina limpida.
+   Il nodo senza corpo **cattura come prima** (la pagina, senza filtro né margine), e quella cattura non si mostra mai. Non è lavoro buttato: la memoria che tiene fa scegliere al registro, per la
+   cattura vera, la stessa scala di prima. Senza, il vetro di prima prendeva la mezza scala al posto di un quarto (3,3–4,5 MB liberi, +52–59 % di pixel) e il palco del materiale nuovo la piena
+   scala al posto della metà (10–20 MB liberi, picco del vetro da 8,2 a 14 MB). Le prove di costo di `R39AEPaginaFermaTest` tengono i due casi. Attenzione: un `drawWithContent` che salta
+   `drawContent()` **non** basta a evitare la cattura, perché Compose registra i layer sporchi anche quando il padre non li disegna.
+   Una registrazione nata senza filtro (o di una zona vuota) **non si rigioca mai come corpo**. Finché la cattura giusta entra, la nuda resta fino a lei; se la cattura giusta non entra nemmeno alla
+   scala più bassa, la nuda si butta e si ritenta nello stesso disegno con la memoria che teneva (il campione si sceglie da capo, il layer si svuota a fine disegno solo se la cattura nuova non
+   arriva). Sul Tab S9 il palco di un pop-up centrato la rigiocava per 100–160 ms: pagina nitida spostata di 37 px sopra il velo e i comandi, e testo del pannello senza corpo. Dove la base
+   rigiocava la nuda costava un po' meno (fino a +14,5 % di pixel nell'Expand a 3,3 MB): è il prezzo di una cattura giusta al posto di una rotta.
 
 **Il padding è l'unica cosa che invalida la catena.** `updateEffects` rifà il `RenderEffect` ogni volta che i numeri cambiano, ma dirty-a la cattura **solo** se cambia il *padding* (il margine di registrazione che
 serve alla sfocatura perché i bordi non si sporchino). Una sfocatura che sale con uno scorrimento o una lente che si ispessisce all'arrivo di un modale non costano altro che ricostruire l'effetto. Il

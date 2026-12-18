@@ -1815,28 +1815,12 @@ private class DrawBackdropNode(
     private val bodyInFilter get() = onDrawLight === NativeGlassFinish
 
     /**
-     * R39-AE · Il filtro non c'è: la superficie è a intensità zero. Compose registra il suo layer lo stesso, anche se chi la
-     * contiene non la disegna ancora. In un palco grande quanto la finestra nasceva qui una cattura della pagina a piena
-     * misura, senza margine e senza filtro: lavoro buttato, e memoria tolta alla cattura vera del fotogramma dopo.
+     * R39-AE · Il filtro non c'è: la superficie è a intensità zero, e non disegna niente. Compose registra il suo layer lo
+     * stesso, anche se chi la contiene non la disegna ancora, e il nodo cattura come prima: la pagina, senza margine e senza
+     * filtro. Quella cattura non si mostra mai, ma resta: è la memoria che tiene a far scegliere al registro, per la cattura
+     * vera, la stessa scala di prima (senza, fra 10 e 20 MB liberi il palco prendeva la piena scala: +71 % al picco).
      */
     private var hollow = false
-
-    /** R39-AE · Niente da mostrare: niente cattura, niente memoria tenuta e nessuna domanda aperta al registro. */
-    private fun emptyOut() {
-        if (sampled || residentBytes > 0L) discardRecording()
-        forgetRejectedUpgrade()
-        releaseFrontDemand()
-        floor = false
-        budgetScale = 1f
-        outputBudget = 1f
-        desiredBytes = 0L
-        waitForBytes = 0L
-        MainHandler.removeCallbacks(awaitBudget)
-        if (budgetDenied) {
-            budgetDenied = false
-            resources.visibleCaptureDenied(window, false)
-        }
-    }
 
     /**
      * R39-AE · La registrazione non può fare da corpo: nata senza filtro, o di una zona vuota. Rigiocarla mentre quella
@@ -2020,6 +2004,7 @@ private class DrawBackdropNode(
                 try {
                     layer.renderEffect = effectScope.renderEffect
                     filterNeedsCredit = false
+                    layerFiltered = effectScope.renderEffect != null
                     recorded(recordSize)
                 } finally {
                     pending?.close()
@@ -2372,23 +2357,6 @@ private class DrawBackdropNode(
             val changed = effectScope.update(this, effectiveScale)
             if (sampleChanged || newPipeline) surfaceDirty = true
             effectsUpdates.onDraw(scopeChanged = changed || sampleChanged || newPipeline)
-            if (hollow) {
-                val zone = (effects as? WindowedBackdropEffects)?.region
-                // Una zona (i menu, i popover con una sorgente) registra ancora la sua prima cattura, che non si mostra: nel
-                // contestuale la card e il menu si dividono la memoria, e senza quel posto tenuto la prima prendeva la
-                // piena risoluzione e il menu scendeva a un quarto.
-                if (zone == null) emptyOut() else if (!sampled && zone != IntRect.Zero) refreshCapture()
-                // Chi sta su questo pannello continua a vedere la pagina, presa dalla sorgente: si riscrive a ogni disegno.
-                exportDirty = true
-                replay = false
-                break
-            }
-            // R39-AE: prima di chiedere la memoria per la cattura giusta si rende quella della registrazione nuda. Lo scarto
-            // stacca anche il campione scelto qui sopra: si sceglie da capo.
-            if (recordingIsBare()) {
-                discardRecording(keepLayer = true)
-                continue
-            }
             val admission = refreshCapture()
             lastAdmission = admission
             if (admission == CaptureAdmission.Ready) {
@@ -2439,6 +2407,14 @@ private class DrawBackdropNode(
                 discardRecording()
                 budgetScale = minOf(target, renderState.optics.backgroundScaleCeiling)
                 outputBudget = 1f
+                continue
+            }
+            // R39-AE: la cattura giusta non entra nemmeno alla scala più bassa, e quella che c'è è nuda. Rigiocata, era la
+            // pagina nitida e spostata sopra il velo e i comandi: si butta, e si ritenta nello stesso disegno con la memoria che
+            // teneva (lo scarto stacca anche il campione: si sceglie da capo). Finché la cattura giusta entra, la nuda resta
+            // fino a lei come prima, e la scala scelta dal registro è la stessa.
+            if (admission != CaptureAdmission.Ready && recordingIsBare()) {
+                discardRecording(keepLayer = true)
                 continue
             }
             if (admission == CaptureAdmission.Denied && !floor) waitForCaptureBudget()
@@ -2652,12 +2628,10 @@ private class DrawBackdropNode(
         val empty = bodyInFilter && effectScope.renderEffect == null
         if (empty != hollow) {
             hollow = empty
-            surfaceDirty = true
+            // Chi sta su un pannello senza corpo continua a vedere la pagina, presa dalla sorgente ([drawBackdropLayer]).
+            exportDirty = true
             requestRedraw("body")
         }
-        // Il corpo se ne va: il disegno chiesto qui sopra lo toglie. Il filtro non si stacca dalla registrazione, perché
-        // senza filtro sarebbe la pagina nuda.
-        if (empty) return
         graphicsLayer?.let { layer ->
             val effect = effectScope.renderEffect
             // Un filtro può comparire su una registrazione già valida, anche dal pre-draw.

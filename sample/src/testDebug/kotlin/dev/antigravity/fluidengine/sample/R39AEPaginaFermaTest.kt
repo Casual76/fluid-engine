@@ -94,12 +94,14 @@ class R39AEPaginaFermaTest {
   private var sheet by mutableStateOf(false)
   private lateinit var context: FluidContextMenuController
   private var ink = Rect.Zero
-  private var clear = false
+  private var expand by mutableStateOf(false)
+  private var withExpand = false
+  private var anchor = Rect.Zero
 
   private fun scene() {
     compose.setContent {
       FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
-        val page = if (clear) rememberGlassBackdrop(0.dp) else rememberGlassBackdrop()
+        val page = rememberGlassBackdrop()
         val host = rememberFluidGlassModalHostState()
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
@@ -117,7 +119,10 @@ class R39AEPaginaFermaTest {
             FluidGlassModalPortal(visible = sheet, onDismissRequest = { sheet = false },
               presentation = FluidGlassModalPresentation.Sheet, paneTitle = "Foglio") { Content(page) }
             context = rememberFluidContextMenu(actions = { List(4) { FluidContextAction(label = "Voce $it") {} } })
-            Box(Modifier.align(Alignment.Center).size(240.dp, 60.dp).fluidContextMenuAnchor(context).background(Color.Green))
+            Box(Modifier.align(Alignment.Center).size(240.dp, 60.dp).onGloballyPositioned { anchor = it.boundsInWindow() }
+              .fluidContextMenuAnchor(context).background(Color.Green))
+            if (withExpand) FluidGlassModalPortal(visible = expand, onDismissRequest = { expand = false }, origin = { anchor },
+              presentation = FluidGlassModalPresentation.Expand, paneTitle = "Espande") { Content(page) }
             FluidGlassModalHost(host, backdrop = page)
           }
         }
@@ -148,6 +153,7 @@ class R39AEPaginaFermaTest {
     val glass = budget.usage(FluidMemoryCategory.GLASS)
     val free = glass.limitBytes - glass.usedBytes
     held = budget.tryReserve(FluidMemoryCategory.GLASS, free - room)
+    heldBytes = if (held != null) free - room else 0L
     println("AE | posto $room limite ${glass.limitBytes} usati ${glass.usedBytes} tenuti ${held != null}")
   }
 
@@ -165,6 +171,12 @@ class R39AEPaginaFermaTest {
   }
 
   private val faults = mutableListOf<String>()
+  private var heldBytes = 0L
+  private var peak = 0L
+
+  /** I byte del vetro nel registro, senza quelli tenuti dalla prova. */
+  private fun glassUsed(): Long =
+    FluidGlassResources.get(compose.activity).budget.usage(FluidMemoryCategory.GLASS).usedBytes - heldBytes
 
   /** [frames] fotogrammi: in ognuno la pagina sta ferma, la pagina nuda non copre i comandi, il testo ha il suo corpo. */
   private fun watch(name: String, frames: Int, content: Boolean = true) {
@@ -172,6 +184,7 @@ class R39AEPaginaFermaTest {
     val before = faults.size
     repeat(frames) { i ->
       val image = frame()
+      peak = maxOf(peak, glassUsed())
       val out = read(image, 110)
       val moved = out.steps.filter { (it + 1) % Stripe.toInt() > 2 }
       val line = StringBuilder("$name %02d alto ${out.sharp} barra ${out.bar}".format(i))
@@ -271,37 +284,76 @@ class R39AEPaginaFermaTest {
     watch("$it-chiude", 30, content = false)
   }
 
+  private class Cost(val pixels: Long, val peak: Long)
+
   /**
-   * Il vetro di prima non paga la correzione. La sua cattura nuda della prima fase non si è mai vista (vedi
-   * [popUpColVetroDiPrima], verde anche prima), ma teneva la memoria: senza, con 3,3-4,5 MB liberi la cattura vera
-   * prendeva la mezza scala invece di un quarto, per ogni fotogramma del viaggio (+52-59 % di pixel). I tetti sono le
-   * misure della base `2465590f0`: pixel catturati aprendo e chiudendo il pop-up, a ogni livello di memoria.
+   * Il costo della correzione, livello per livello: i pixel catturati (i log `kind=capture`) e il picco dei byte del vetro
+   * nel registro, aprendo e chiudendo con [steps]. Nessuno dei due supera la base `2465590f0` ([ceilings]).
    */
-  @Test fun vetroDiPrimaCosto() {
-    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false)
+  private fun costs(name: String, classic: Boolean, rooms: List<Long>, ceilings: List<Cost>, steps: (String) -> Unit) {
+    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = !classic)
     FluidGlassDiagnostics.enabled = true
     try {
       scene()
       val size = Regex("""size=(\d+) x (\d+)""")
       val over = mutableListOf<String>()
-      for ((room, ceiling) in Rooms.zip(ClassicPixels)) {
+      for ((room, ceiling) in rooms.zip(ceilings)) {
         room(room)
         val from = ShadowLog.getLogsForTag("FluidGlassFrame").size
-        popup = true
-        watch("vecchio-$room-apre", 30)
-        popup = false
-        watch("vecchio-$room-chiude", 30)
+        peak = 0L
+        steps("$name-$room")
         val px = ShadowLog.getLogsForTag("FluidGlassFrame").drop(from).map { it.msg }.filter { " kind=capture " in it }
           .sumOf { line -> size.find(line)?.let { it.groupValues[1].toLong() * it.groupValues[2].toLong() } ?: 0L }
-        println("AE | costo vetro di prima $room: $px px, tetto $ceiling")
-        if (px > ceiling) over += "$room: $px px, tetto $ceiling"
+        println("AE | costo $name $room: $px px, picco $peak, tetto ${ceiling.pixels} px e ${ceiling.peak}")
+        if (px > ceiling.pixels) over += "$room: $px px, tetto ${ceiling.pixels}"
+        if (peak > ceiling.peak) over += "$room: picco $peak, tetto ${ceiling.peak}"
         repeat(30) { frame().recycle() }
       }
       faults.forEach { println("AE | GUASTO $it") }
       assertTrue(faults.joinToString("\n"), faults.isEmpty())
-      assertTrue("il vetro di prima cattura più pixel della base: $over", over.isEmpty())
+      assertTrue("$name costa più della base: $over", over.isEmpty())
     } finally {
       FluidGlassDiagnostics.enabled = false
+    }
+  }
+
+  private val popupSteps: (String) -> Unit = { popup = true; watch("$it-apre", 30); popup = false; watch("$it-chiude", 30) }
+
+  /**
+   * Il vetro di prima non paga la correzione. La sua cattura nuda della prima fase non si è mai vista (vedi
+   * [popUpColVetroDiPrima], verde anche prima), ma teneva la memoria: senza, con 3,3-4,5 MB liberi la cattura vera
+   * prendeva la mezza scala invece di un quarto, per ogni fotogramma del viaggio (+52-59 % di pixel).
+   */
+  @Test fun vetroDiPrimaCosto() = costs("vecchio-popup", classic = true, Rooms, ClassicPopup, popupSteps)
+
+  /** Il vetro di prima nel menu contestuale, con la card che divide la memoria. */
+  @Test fun vetroDiPrimaMenuCosto() = costs("vecchio-menu", classic = true, Rooms, ClassicMenu) {
+    compose.runOnUiThread { context.open() }
+    watch("$it-apre", 40, content = false)
+    compose.runOnUiThread { context.dismiss() }
+    watch("$it-chiude", 30, content = false)
+  }
+
+  /**
+   * Il vetro nuovo, da 0 a 20 MB liberi. Senza la cattura nuda della prima fase, fra 10 e 20 MB liberi il palco prendeva
+   * la piena scala invece della metà: picco del vetro da 8,2 a 14 MB (secondo critico di R39-AE).
+   */
+  @Test fun vetroNuovoCosto() = costs("nuovo-popup", classic = false, AllRooms, NewPopup, popupSteps)
+
+  @Test fun vetroNuovoMenuCosto() = costs("nuovo-menu", classic = false, AllRooms, NewMenu) {
+    compose.runOnUiThread { context.open() }
+    watch("$it-apre", 40, content = false)
+    compose.runOnUiThread { context.dismiss() }
+    watch("$it-chiude", 30, content = false)
+  }
+
+  @Test fun vetroNuovoEspandeCosto() {
+    withExpand = true
+    costs("nuovo-espande", classic = false, AllRooms, NewExpand) {
+      expand = true
+      watch("$it-apre", 30)
+      expand = false
+      watch("$it-chiude", 30)
     }
   }
 
@@ -309,7 +361,37 @@ class R39AEPaginaFermaTest {
     const val Stripe = 80f
     val Rooms = listOf(9_100_000L, 0L, 2_300_000L, 3_300_000L, 3_600_000L, 4_500_000L)
 
-    /** I pixel catturati dal vetro di prima aprendo e chiudendo il pop-up, sulla base `2465590f0`, livello per livello. */
-    val ClassicPixels = listOf(6_479_932L, 1_932_608L, 810_668L, 1_184_764L, 1_184_764L, 2_124_608L)
+    val AllRooms = Rooms + listOf(14_000_000L, 20_000_000L)
+
+    // I costi della base `2465590f0`, livello per livello: pixel catturati e picco del vetro nel registro. Col vetro di prima
+    // la correzione non cambia niente: la stessa misura, al pixel.
+    val ClassicPopup = listOf(
+      Cost(6_479_932, 6_590_464), Cost(1_932_608, 0), Cost(810_668, 2_193_152),
+      Cost(1_184_764, 3_072_000), Cost(1_184_764, 3_072_000), Cost(2_124_608, 3_072_000),
+    )
+    val ClassicMenu = listOf(
+      Cost(15_315_916, 6_387_712), Cost(6_306_284, 0), Cost(3_315_236, 2_234_112),
+      Cost(3_984_668, 3_143_680), Cost(5_218_784, 3_338_240), Cost(5_410_784, 4_096_000),
+    )
+    // Col vetro nuovo, [AllRooms]. Dove c'è «R» la base era rotta (pagina nuda o spostata, testo senza corpo: 15 fotogrammi
+    // nel pop-up, 113 nell'Expand, una ventina nel menu a 2,3 MB, con la pagina nitida dentro il menu) e costava meno
+    // perché rigiocava la cattura nuda: lì il tetto è la misura della correzione, che la butta e ne fa una giusta.
+    /**
+     * Il menu del vetro nuovo a 9,1 e a 14 MB cambia da un giro all'altro con lo stesso motore, secondo le prove girate
+     * prima nello stesso processo (6.709.716 o 7.488.540 px; 8.805.152 o 9.143.100 px): lì si stampa e non si confronta.
+     */
+    private val Unsteady = Cost(Long.MAX_VALUE, Long.MAX_VALUE)
+    val NewPopup = listOf(
+      Cost(2_457_248, 9_048_064), Cost(686_208, 0), Cost(878_208, 2_048_000), Cost(1_070_208, 3_215_360) /* R */,
+      Cost(1_070_208, 3_215_360) /* R */, Cost(1_070_208, 3_215_360), Cost(2_690_028, 8_192_000), Cost(4_746_512, 13_971_200),
+    )
+    val NewMenu = listOf(
+      Unsteady, Cost(3_369_088, 0), Cost(3_452_288, 2_296_832) /* R */, Cost(3_167_360, 3_286_016),
+      Cost(3_224_320, 3_562_496), Cost(3_561_088, 3_974_144), Unsteady, Cost(23_448_336, 14_158_336),
+    )
+    val NewExpand = listOf(
+      Cost(2_468_768, 9_048_064), Cost(697_728, 0), Cost(889_728, 2_048_000), Cost(1_081_728, 3_215_360) /* R */,
+      Cost(1_081_728, 3_215_360) /* R */, Cost(1_081_728, 3_215_360), Cost(2_261_668, 8_192_000), Cost(2_261_668, 8_192_000),
+    )
   }
 }

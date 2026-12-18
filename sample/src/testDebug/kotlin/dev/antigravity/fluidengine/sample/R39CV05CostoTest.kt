@@ -181,7 +181,8 @@ class R39CV05CostoTest {
      * I viaggi della base, interi: disegni del vetro, passate di shader, pixel lavorati. Le prove «Base» li rimisurano
      * col profilo spento, così la tabella non può invecchiare in silenzio. Il menu che si chiude ha un margine in più:
      * lì la base, a corto di memoria, scende a un quarto dei pixel per lato e il bordo si vede a scalini. Il profilo
-     * leggero resta a metà.
+     * leggero resta a metà. Le due righe del contestuale sono scese con R39-AE: chiudendosi, il menu ormai a zero non
+     * cattura più la pagina a vuoto.
      */
     val Base = mapOf(
       "zoom-card apre $Phone" to Travel(89, 555, 44_060_115),
@@ -194,8 +195,8 @@ class R39CV05CostoTest {
       "barra-contesto torna $Phone" to Travel(8, 350, 28_956_232),
       "tastiera-contesto cambia $Phone" to Travel(7, 599, 73_654_108),
       "tastiera-contesto torna $Phone" to Travel(7, 599, 73_411_934),
-      "contestuale apre $Phone" to Travel(57, 453, 51_244_415),
-      "contestuale chiude $Phone" to Travel(25, 280, 23_787_878),
+      "contestuale apre $Phone" to Travel(56, 453, 51_067_045),
+      "contestuale chiude $Phone" to Travel(25, 267, 16_499_534),
     )
   }
 

@@ -151,6 +151,14 @@ fun Modifier.drawBackdrop(
    disegno sfocato di metà zoom (in una serie di aperture a freddo: la prima, poi quasi tutte dall'undicesima); rifare cattura, disegno del vetro, contenuto del tasto e strato del
    foglio non la rimetteva a posto, riscrivere le sole proprietà dello strato di posa sì (con la correzione, 0 sfocate su 12). Il segnale passa da uno **stato** letto nel blocco, non da
    un `invalidateDraw()` chiesto da un `Handler`, che non porta un disegno di questo nodo. La prova al PC (`F8p10GlassDumpRedrawTest`) vede che lo fa solo il vetro su vetro.
+7. **Una cattura rigiocata sta dove è stata registrata** (4.0, R39-AE). Se la memoria nega la cattura nuova il nodo rigioca la vecchia, sullo schermo e nell'export, col margine, la scala e la zona
+   della **sua** registrazione; il filtro, calcolato coi numeri di adesso, si riporta su di lei con due offset opposti, così pagina e sagoma restano tutte e due al loro posto.
+8. **Un corpo che sta tutto nel filtro, senza filtro, non c'è** (4.0, R39-AE). È il caso di Fluid-physics a intensità zero. Il nodo non disegna niente; a chi sta sul pannello l'export dà la pagina della
+   sorgente. Un palco a tutta finestra (pop-up, fogli) non cattura e non tiene memoria. Una superficie con una **zona** (menu, popover con una sorgente) fa ancora la sua prima cattura, senza mostrarla: nel
+   menu contestuale la card e il menu si dividono la memoria, e senza quel posto tenuto la card prendeva la piena risoluzione e il menu scendeva a un quarto. Attenzione: un `drawWithContent` che salta `drawContent()` **non** basta a evitare la cattura, perché Compose registra i layer sporchi anche quando il padre non li disegna.
+   Una registrazione nata senza filtro o di una zona vuota non si rigioca come corpo: si butta **prima** di chiedere la memoria per quella giusta, e il campione si sceglie da capo; il layer
+   si svuota a fine disegno, e solo se la cattura nuova non è arrivata (registrarlo due volte nello stesso fotogramma era lavoro buttato). Sul Tab S9 il palco di un pop-up centrato la rigiocava per
+   100–160 ms: pagina nitida spostata di 37 px sopra il velo e i comandi, e testo del pannello senza corpo.
 
 **Il padding è l'unica cosa che invalida la catena.** `updateEffects` rifà il `RenderEffect` ogni volta che i numeri cambiano, ma dirty-a la cattura **solo** se cambia il *padding* (il margine di registrazione che
 serve alla sfocatura perché i bordi non si sporchino). Una sfocatura che sale con uno scorrimento o una lente che si ispessisce all'arrivo di un modale non costano altro che ricostruire l'effetto. Il

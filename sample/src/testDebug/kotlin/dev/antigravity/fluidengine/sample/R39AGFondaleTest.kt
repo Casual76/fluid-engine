@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
@@ -103,6 +104,10 @@ class R39AGFondaleTest {
   private var stripe = false
   private var vertical = false
   private var horizontalParent = false
+  private var horizontalList = false
+  private var once by mutableStateOf(true)
+  private var alternate by mutableStateOf(false)
+  private val insideCenters = IntArray(2)
   private var initialScroll = 0
   private var birthCards = false
   private var nestedCard = false
@@ -135,6 +140,8 @@ class R39AGFondaleTest {
           LocalFluidMotionPolicy provides if (reduced) FluidMotionPolicy(0f) else FluidMotionPolicy.Default,
         ) {
           Box(Modifier.fillMaxSize().glassBackdropSource(page)) {
+            val other = if (cards) rememberGlassBackdrop() else null
+            if (other != null) Box(Modifier.fillMaxSize().glassBackdropSource(other).background(Color.Green))
             val shift = when {
               stripe -> Modifier.graphicsLayer {
                 if (vertical) translationY = groundShift * size.width else translationX = groundShift * size.width
@@ -169,6 +176,7 @@ class R39AGFondaleTest {
                 val bodyGlass = rememberGlassBackdrop()
                 val bar = rememberCombinedGlassBackdrop(ground, bodyGlass)
                 val canvas = when {
+                  other != null && alternate -> other
                   shared -> rememberGlassBackdrop()
                   combined -> {
                     val extra = rememberGlassBackdrop()
@@ -188,7 +196,22 @@ class R39AGFondaleTest {
                     LocalFluidPageTransition provides if (parentOnly) null else host,
                   ) {
                     list = rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScroll)
-                    LazyColumn(Modifier.fillMaxSize().glassBackdropSource(bodyGlass).padding(horizontal = 20.dp), state = list) {
+                    if (horizontalList) {
+                      LazyRow(Modifier.fillMaxSize().glassBackdropSource(bodyGlass), state = list) {
+                        item { Spacer(Modifier.width(64.dp)) }
+                        item {
+                          Column(Modifier.fillParentMaxWidth()) {
+                            Spacer(Modifier.height(130.dp))
+                            repeat(2) { i ->
+                              FluidListGroup(Modifier.glassFrameMarker("group$i").onGloballyPositioned { panes[i] = it }, glass = true) {
+                                Spacer(Modifier.height(100.dp))
+                              }
+                              Spacer(Modifier.height(20.dp))
+                            }
+                          }
+                        }
+                      }
+                    } else LazyColumn(Modifier.fillMaxSize().glassBackdropSource(bodyGlass).padding(horizontal = 20.dp), state = list) {
                       item { Spacer(Modifier.height(130.dp)) }
                       items(2) { i ->
                         ReusableContent(itemKey) {
@@ -203,7 +226,7 @@ class R39AGFondaleTest {
                               stack = listOf(9), onBack = {}, pageColor = Color.Transparent,
                             ) { card() } else card()
                           } else if (cards) {
-                            FluidCard(tag, glass = true, sampleOnce = i == 0, animateContent = false) {
+                            FluidCard(tag, glass = true, sampleOnce = i == 0 && once, animateContent = false) {
                               Spacer(Modifier.height(80.dp))
                             }
                           } else FluidListGroup(tag, glass = true) {
@@ -341,6 +364,7 @@ class R39AGFondaleTest {
       } else image.width / 5 until image.width * 4 / 5
       val outside = center(range, if (vertical) 10 else first.positionInWindow().y.toInt() + first.size.height + 24)
       val inside = center(range, if (vertical) image.width / 2 else pane.positionInWindow().y.toInt() + pane.size.height / 2)
+      insideCenters[i] = inside
       println("AG $name $label gruppo=$i fuori=${outside / 2f} dentro=${inside / 2f} disegniFonte=$paintings")
       kotlin.math.abs(inside - outside)
     }
@@ -456,6 +480,107 @@ class R39AGFondaleTest {
   @Test fun cicloY() = cycle(axisX = false)
   @Test fun cicloX() = cycle(axisX = true)
   @Test fun cicloLista() = cycle(axisX = false, pure = true)
+
+  // R39-AG4 · A parità di posizione fisica può essere cambiata la parte dovuta alla
+  // lista. Un pixel dopo la pausa il campione deve ancora viaggiare con la riga.
+  private fun compensate(x: Boolean = false, source: Boolean = false, initial: Int = 48, near: Boolean = false) {
+    name = "compensa" + (if (x) "X" else "Y") + (if (source) "Fonte" else "Gruppi") + initial + if (near) "Vicino" else ""
+    stripe = true
+    vertical = !x
+    horizontalList = x
+    initialScroll = initial
+    stack = listOf(1)
+    scene(parentOnly = true)
+    val start = frame("start", inspect = true)
+    scroll(32)
+    val shift = (if (near) -47f else -48f) / host.width
+    if (source) groundShift = -shift else paneShift = shift
+    val outbound = frame("one", inspect = true)
+    counts(2)
+    scroll(48)
+    paneShift = 0f
+    groundShift = 0f
+    val turn = frame("two", 127, inspect = true)
+    counts(if (near) 3 else 2)
+    scroll(-10)
+    val first = frame("sole", inspect = true)
+    val pause = settledFrame()
+    val before = insideCenters.copyOf()
+    val records = captures.count { it.startsWith("group") }
+    scroll(-1)
+    val next = frame("next", inspect = true)
+    val jumps = insideCenters.indices.map { insideCenters[it] - before[it] }
+    scroll(-69)
+    val last = frame("last", inspect = true)
+    println("AG $name salti in mezzi pixel $jumps")
+    assertEquals(initial, list.firstVisibleItemScrollOffset)
+    assertTrue("inizio, andata, inversione e ritorno", (start + outbound + turn + last).all { it <= 3 })
+    assertTrue("un pixel di lista, salti in mezzi pixel $jumps", jumps.all { it in 1..3 })
+    assertTrue("primo passo di sola lista $first, pausa $pause", (first + pause).all { it in 137..143 })
+    assertTrue("secondo passo $next", next.all { it in 135..141 })
+    assertEquals("nessuna cattura dopo il primo passo di sola lista", records, captures.count { it.startsWith("group") })
+    counts(if (near) 4 else 3)
+    assertEquals(1, paintings)
+  }
+
+  @Test fun compensazioneY() = compensate()
+  @Test fun compensazioneFonteY() = compensate(source = true)
+  @Test fun compensazioneX() = compensate(x = true)
+  @Test fun compensazioneFonteX() = compensate(x = true, source = true, initial = 0)
+  @Test fun compensazioneQuasiEsatta() = compensate(near = true)
+
+  @Test fun compensazioneDallaPartenza() {
+    name = "compensaPartenza"
+    stripe = true
+    vertical = true
+    initialScroll = 48
+    stack = listOf(1)
+    scene(parentOnly = true)
+    frame("start", inspect = true)
+    repeat(2) { step ->
+      scroll(48)
+      paneShift = 48f / host.width
+      val out = frame("one$step", inspect = true)
+      scroll(-48)
+      paneShift = 0f
+      val back = frame("back$step", inspect = true)
+      assertTrue((out + back).all { it <= 3 })
+      scroll(1)
+      frame("sole$step")
+      scroll(-1)
+      assertTrue(frame("last$step", inspect = true).all { it <= 3 })
+    }
+    settledFrame()
+    counts(1)
+  }
+
+  @Test fun compensazioneRiuso() {
+    name = "compensaRiuso"
+    stripe = true
+    vertical = true
+    initialScroll = 48
+    stack = listOf(1)
+    scene(parentOnly = true)
+    frame("start", inspect = true)
+    scroll(32)
+    paneShift = -48f / host.width
+    frame("one")
+    scroll(48)
+    paneShift = 0f
+    frame("two", 127)
+    counts(2)
+    itemKey++
+    repeat(3) { frame("nuovo$it") }
+    val start = frame("nuovaPosa", inspect = true)
+    counts(3)
+    scroll(-1)
+    val next = frame("next", inspect = true)
+    scroll(1)
+    val last = frame("last", inspect = true)
+    assertTrue((start + next + last).all { it <= 3 })
+    settledFrame()
+    counts(3)
+  }
 
   private fun edge(mixed: Boolean) {
     name = if (mixed) "bordo" else "bordoSoloLista"
@@ -622,6 +747,76 @@ class R39AGFondaleTest {
     uniform(land())
     quiet()
     counts(2)
+  }
+
+  @Test fun alternaCampioneFermo() {
+    name = "alterna"
+    gradient = true
+    stack = listOf(1)
+    scene(cards = true, parentOnly = true)
+    frame("start", inspect = true)
+    val ref = profile
+    repeat(4) { i ->
+      once = !once
+      frame("modo$i", inspect = true)
+      assertEquals(ref, profile)
+    }
+    settledFrame()
+    counts(1)
+  }
+
+  @Test fun alternaDopoSpostamentoECambioFonte() {
+    name = "alternaFonte"
+    gradient = true
+    stack = listOf(1)
+    scene(cards = true, parentOnly = true)
+    frame("start", inspect = true)
+    val ref = profile
+    paneShift = .08f
+    frame("sposta", inspect = true)
+    val held = profile
+    once = false
+    frame("live", inspect = true)
+    assertTrue("la prima card segue la seconda", held.take(held.size / 2) != profile.take(profile.size / 2))
+    val live = profile
+    counts(2)
+    paneShift = 0f
+    frame("ritorno", inspect = true)
+    assertEquals(ref, profile)
+    // La stessa card alle stesse coordinate, già live prima del movimento.
+    paneShift = .08f
+    frame("riferimento", inspect = true)
+    assertEquals(live, profile)
+    paneShift = 0f
+    frame("torna")
+    once = true
+    alternate = true
+    // Al primo lettore la sorgente su richiesta può non avere ancora una registrazione.
+    frame("richiesta", inspect = true)
+    if (captures.count { it == "group0" } == 5) {
+      assertEquals(ref, profile)
+      frame("altra", inspect = true)
+    }
+    counts(6)
+    val n = ref.size / 2
+    assertTrue(profile.take(n) != ref.take(n) && profile.drop(n) != ref.drop(n))
+    alternate = false
+    frame("originale", inspect = true)
+    assertEquals(ref, profile)
+    settledFrame()
+    counts(7)
+  }
+
+  @Test fun alternaDuranteIngresso() {
+    name = "alternaIngresso"
+    once = false
+    scene(cards = true)
+    push()
+    once = true
+    frame("singola")
+    uniform(land())
+    quiet()
+    assertEquals(2, captures.count { it == "group0" })
   }
 
   @Test fun cardConSceltaEsplicita() {

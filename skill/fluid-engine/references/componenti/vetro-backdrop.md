@@ -148,10 +148,15 @@ fun Modifier.drawBackdrop(
    conserva il campione. Quando si muove anche il contenitore rispetto al canvas, il vetro campiona alle coordinate attuali e ricorda separatamente
    la posizione di scorrimento del campione precedente. Al primo passo di sola lista la ripristina una volta nella nuova posa del contenitore.
    Così il bordo preso a metà scorrimento non resta dentro la lastra al ritorno. I passi successivi di sola lista non richiedono altre catture.
+   **Compensazione esatta** (R39-AG4). Lo scorrimento può annullare esattamente lo spostamento del contenitore o della sorgente.
+   In quel passo la posizione fisica del campione resta valida. Il vetro aggiorna solo la parte dovuta al contenitore e il riferimento dello scroll.
+   Così il ripristino avviene al primo passo di sola lista, anche se il passo successivo arriva dopo una pausa ed è di un solo pixel.
    **Prima cattura della card** (R39-AG3). In `FluidCard`, `sampleOnce = true` (anche di serie) conserva il primo campione valido. Quando la card nasce in una pagina
    in viaggio o coperta, `FluidPageHost` conosce già la posizione di riposo della pagina. Il vetro porta il punto della card dalla pagina impaginata a quella
    posizione per le sole sorgenti esterne. Una sorgente nella stessa pagina è già solidale. Restano inclusi gli spostamenti interni e lo scroll iniziale.
    Il viaggio della pagina non richiede una seconda cattura all'arrivo. Usa `sampleOnce = false` se la card deve seguire un fondale indipendente durante lo spostamento.
+   Dalla R39-AG4, cambiando `sampleOnce` la card conserva il campione se la sorgente e la posizione richiesta dalla nuova modalità coincidono con quelle registrate.
+   Il passaggio al campione singolo tiene conto della posizione di arrivo. Il passaggio al live confronta la posizione attuale.
    Nel sample, `R39AGFondaleTest` misura i pixel e il numero di catture. `R39AG2RientroTest` rende anche il fotogramma in cui la pagina è coperta
    e verifica la perdita delle display list e la loro ricostruzione. Saltando quel rendering, sulla JVM la registrazione iniziale può restare intatta.
 3. **`resampleIntervalMillis`.** Un pavimento sulla frequenza, ma **mai** per una cattura di misura sbagliata o per un pannello sporco.

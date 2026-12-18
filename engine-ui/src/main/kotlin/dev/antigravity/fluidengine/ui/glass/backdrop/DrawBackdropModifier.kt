@@ -1050,6 +1050,7 @@ private class DrawBackdropNode(
 
     /** Vero dopo una cattura **valida**: e' questo, non "abbiamo provato", che spegne `sampleOnce`. */
     private var sampled = false
+    private var lastCardSampleOnce = sampleOnce
     private val borrowedSources = ArrayList<LayerBackdrop>(0)
     private val borrowedShells = ArrayList<LayerBackdrop>(0)
 
@@ -1253,17 +1254,23 @@ private class DrawBackdropNode(
          * Al primo passo di sola lista la ripristiniamo una volta, nella nuova posa del
          * contenitore. Solo la cattura riuscita sostituisce la registrazione precedente.
          */
-        fun prepareCanvasCapture(previous: SamplePositions): Boolean {
-            val canvas = canvasOffsets ?: return true
-            val before = previous.canvasOffsets ?: return true
+        fun prepareCanvasCapture(previous: SamplePositions, moved: Boolean): Boolean {
+            val canvas = canvasOffsets ?: return moved
+            val before = previous.canvasOffsets ?: return moved
             val start = previous.scrollBeforeMotion
             if (!canvas.contentEquals(before)) {
                 if (offsets.indices.any { scroll(it) != (start?.get(it) ?: previous.scroll(it)) }) {
                     scrollBeforeMotion = start ?: LongArray(offsets.size) { previous.scroll(it) }
                 }
-                return true
+                if (!moved) {
+                    // R39-AG4 · Il contenitore e lo scroll si sono compensati. Il campione
+                    // fisico vale ancora, ma il prossimo passo parte da questa scomposizione.
+                    canvas.copyInto(before)
+                    previous.scrollBeforeMotion = scrollBeforeMotion
+                }
+                return moved
             }
-            if (start == null) return false
+            if (!moved || start == null) return false
             for (i in offsets.indices) offsets[i] = (Offset(canvas[i]) + Offset(start[i])).packedValue
             placedForCapture = true
             return true
@@ -2003,6 +2010,17 @@ private class DrawBackdropNode(
             currentOffsets.read(sampledBackdrop, layoutCoordinates, origin, canvas)
             val sameSources = currentOffsets.sameSources(recordedSourceOffsets)
 
+            // R39-AG4 · Cambiando modalità la sorgente resta la stessa. Confrontiamo la posa
+            // richiesta, compresa la proiezione della card che passa a una cattura sola.
+            val card = backdrop as? CardPageBackdrop
+            val switched = card != null && lastCardSampleOnce != sampleOnce
+            if (switched) {
+                lastCardSampleOnce = sampleOnce
+                if (sampleOnce && reader != null) Snapshot.withoutReadObservation {
+                    currentOffsets.placeCard(card.page, reader, origin)
+                }
+            }
+
             // Re-record only when this capture can no longer be the right one. A `RenderNode`
             // display list holds its children by reference, so a source that re-records is picked up
             // by every surface already replaying it — what a surface cannot survive is *moving*.
@@ -2036,10 +2054,10 @@ private class DrawBackdropNode(
             // La pagina coperta riposa a un terzo fuori finestra: conserva il campione di quando
             // era davanti. Fuori dal viaggio segue solo gli spostamenti relativi reali, escluso
             // lo scroll. Si rigiocano le registrazioni, senza ridisegnare il contenuto sorgente.
+            if (switched && moved) surfaceDirty = true
             if (canvas && currentValueOf(LocalFluidPageTransition)?.isMoving != true &&
-                sampled && moved && currentOffsets.valid &&
-                currentValueOf(LocalFluidRouteFront).value &&
-                (!sameSources || currentOffsets.prepareCanvasCapture(recordedSourceOffsets))) {
+                sampled && currentOffsets.valid && currentValueOf(LocalFluidRouteFront).value &&
+                (!sameSources || currentOffsets.prepareCanvasCapture(recordedSourceOffsets, moved))) {
                 // Il registro può rinviare la cattura. Solo una registrazione valida la soddisfa.
                 surfaceDirty = true
             }
@@ -2134,8 +2152,7 @@ private class DrawBackdropNode(
                         layer.renderEffect = effectScope.renderEffect
                         filterNeedsCredit = false
                     }
-                    val card = backdrop as? CardPageBackdrop
-                    if (card != null && reader != null) Snapshot.withoutReadObservation {
+                    if (card != null && sampleOnce && !switched && reader != null) Snapshot.withoutReadObservation {
                         currentOffsets.placeCard(card.page, reader, origin)
                     }
                     recordingCapture = true

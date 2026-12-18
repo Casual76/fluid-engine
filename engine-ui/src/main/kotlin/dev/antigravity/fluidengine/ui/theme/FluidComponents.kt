@@ -206,7 +206,8 @@ private fun Modifier.fluidContentGlass(
   val canvas = LocalFluidCanvasBackdrop.current ?: return this
   // R39-AG3 · La card con true conserva una sola cattura, anche se nasce durante
   // il viaggio. Solo gruppi e tessere seguono poi gli spostamenti del contenitore.
-  val page = if (sampleOnce == true) LocalSharedPage.current else null
+  // R39-AG4 · Il delegato identifica la sorgente della card anche quando passa al live.
+  val page = if (sampleOnce != null) LocalSharedPage.current else null
   val source = when {
     !canvas.supported -> canvas
     sampleOnce == null -> remember(canvas) {

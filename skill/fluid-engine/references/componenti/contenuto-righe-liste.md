@@ -795,6 +795,7 @@ FluidCard(glass = true) {
   Con `resampleIntervalMillis = 0` non c’è un intervallo minimo tra due catture. Il solo intervallo non rende la card sensibile allo spostamento.
   Dalla R39-AG3, se nasce durante un ingresso in `FluidPageHost` o già sotto un'altra pagina, la card campiona il canvas fisso nella posizione che avrà a pagina ferma.
   Un fondale nella stessa pagina mantiene la propria posizione relativa. Vale sia per la scelta di serie sia per `true` esplicito.
+  Dalla R39-AG4 il solo cambio di `sampleOnce` sulla card ferma in pagina non richiede una nuova cattura se restano validi sorgente e posizione del campione.
 - Non ha un `Modifier` per il menu contestuale: per quello `Modifier.fluidContextMenu` (famiglia dei menu).
 
 **Trappole.** `glass = true` senza canvas ambientale è una card opaca, non un errore. Una card di vetro dentro un foglio di vetro diventa vetro impilato (3.0.0). Non annidare una `FluidCard(glass = true)` dentro un `FluidListGroup(glass = true)`

@@ -151,6 +151,7 @@ fun Modifier.drawBackdrop(
    **Compensazione esatta** (R39-AG4). Lo scorrimento può annullare esattamente lo spostamento del contenitore o della sorgente.
    In quel passo la posizione fisica del campione resta valida. Il vetro aggiorna solo la parte dovuta al contenitore e il riferimento dello scroll.
    Così il ripristino avviene al primo passo di sola lista, anche se il passo successivo arriva dopo una pausa ed è di un solo pixel.
+   Se la pausa precede il primo passo di sola lista, quello stesso passo può mostrare la distanza accumulata. Con un fondale vuoto esplicito, una card live può ancora registrare di nuovo il fondale a ogni modifica.
    **Prima cattura della card** (R39-AG3). In `FluidCard`, `sampleOnce = true` (anche di serie) conserva il primo campione valido. Quando la card nasce in una pagina
    in viaggio o coperta, `FluidPageHost` conosce già la posizione di riposo della pagina. Il vetro porta il punto della card dalla pagina impaginata a quella
    posizione per le sole sorgenti esterne. Una sorgente nella stessa pagina è già solidale. Restano inclusi gli spostamenti interni e lo scroll iniziale.

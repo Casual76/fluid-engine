@@ -414,14 +414,6 @@ internal class BottomEdgeBackdropEffects(
     constructor(top: () -> Float, effects: BackdropEffectScope.() -> Unit) : this(top, effects, false)
 }
 
-/**
- * R39-AE · Gli effetti di una superficie che porta nel proprio filtro tutto quello che mostra (Fluid-physics col vetro di
- * prima): senza filtro non c'è niente da disegnare. Il materiale nuovo lo dice già con la sua finitura (`NativeGlassFinish`).
- */
-internal class BodyBackdropEffects(
-    private val build: BackdropEffectScope.() -> Unit,
-) : (BackdropEffectScope) -> Unit by build
-
 /** La fisica e gli shader continuano a lavorare nel sistema di coordinate dell'intera finestra. */
 internal class WindowedBackdropEffects(
     private val screenDensity: Float,
@@ -1814,8 +1806,13 @@ private class DrawBackdropNode(
     private var layerScale = 1f
     private var layerFiltered = false
 
-    /** R39-AE · Il corpo di questa superficie è tutto nel filtro: senza filtro non mostra niente, nemmeno la pagina nuda. */
-    private val bodyInFilter get() = onDrawLight === NativeGlassFinish || effects is BodyBackdropEffects
+    /**
+     * R39-AE · Il corpo di questa superficie è tutto nel filtro (il materiale nuovo, [NativeGlassFinish]): senza filtro non
+     * mostra niente, nemmeno la pagina nuda. Il vetro di prima resta fuori: senza sfocatura e senza lente può non avere
+     * filtro anche a intensità piena, e il suo corpo è la pagina limpida; e la sua cattura nuda della prima fase non si è
+     * mai vista, mentre toglierla gli faceva prendere la mezza scala invece di un quarto (+52-59 % di pixel).
+     */
+    private val bodyInFilter get() = onDrawLight === NativeGlassFinish
 
     /**
      * R39-AE · Il filtro non c'è: la superficie è a intensità zero. Compose registra il suo layer lo stesso, anche se chi la

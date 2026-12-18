@@ -94,11 +94,12 @@ class R39AEPaginaFermaTest {
   private var sheet by mutableStateOf(false)
   private lateinit var context: FluidContextMenuController
   private var ink = Rect.Zero
+  private var clear = false
 
   private fun scene() {
     compose.setContent {
       FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
-        val page = rememberGlassBackdrop()
+        val page = if (clear) rememberGlassBackdrop(0.dp) else rememberGlassBackdrop()
         val host = rememberFluidGlassModalHostState()
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
@@ -270,8 +271,45 @@ class R39AEPaginaFermaTest {
     watch("$it-chiude", 30, content = false)
   }
 
+  /**
+   * Il vetro di prima non paga la correzione. La sua cattura nuda della prima fase non si è mai vista (vedi
+   * [popUpColVetroDiPrima], verde anche prima), ma teneva la memoria: senza, con 3,3-4,5 MB liberi la cattura vera
+   * prendeva la mezza scala invece di un quarto, per ogni fotogramma del viaggio (+52-59 % di pixel). I tetti sono le
+   * misure della base `2465590f0`: pixel catturati aprendo e chiudendo il pop-up, a ogni livello di memoria.
+   */
+  @Test fun vetroDiPrimaCosto() {
+    FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false)
+    FluidGlassDiagnostics.enabled = true
+    try {
+      scene()
+      val size = Regex("""size=(\d+) x (\d+)""")
+      val over = mutableListOf<String>()
+      for ((room, ceiling) in Rooms.zip(ClassicPixels)) {
+        room(room)
+        val from = ShadowLog.getLogsForTag("FluidGlassFrame").size
+        popup = true
+        watch("vecchio-$room-apre", 30)
+        popup = false
+        watch("vecchio-$room-chiude", 30)
+        val px = ShadowLog.getLogsForTag("FluidGlassFrame").drop(from).map { it.msg }.filter { " kind=capture " in it }
+          .sumOf { line -> size.find(line)?.let { it.groupValues[1].toLong() * it.groupValues[2].toLong() } ?: 0L }
+        println("AE | costo vetro di prima $room: $px px, tetto $ceiling")
+        if (px > ceiling) over += "$room: $px px, tetto $ceiling"
+        repeat(30) { frame().recycle() }
+      }
+      faults.forEach { println("AE | GUASTO $it") }
+      assertTrue(faults.joinToString("\n"), faults.isEmpty())
+      assertTrue("il vetro di prima cattura più pixel della base: $over", over.isEmpty())
+    } finally {
+      FluidGlassDiagnostics.enabled = false
+    }
+  }
+
   private companion object {
     const val Stripe = 80f
     val Rooms = listOf(9_100_000L, 0L, 2_300_000L, 3_300_000L, 3_600_000L, 4_500_000L)
+
+    /** I pixel catturati dal vetro di prima aprendo e chiudendo il pop-up, sulla base `2465590f0`, livello per livello. */
+    val ClassicPixels = listOf(6_479_932L, 1_932_608L, 810_668L, 1_184_764L, 1_184_764L, 2_124_608L)
   }
 }

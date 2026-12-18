@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import dev.antigravity.fluidengine.ui.glass.backdrop.deniedFill
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
-import dev.antigravity.fluidengine.ui.glass.backdrop.BodyBackdropEffects
 import dev.antigravity.fluidengine.ui.glass.backdrop.WindowedBackdropEffects
 import dev.antigravity.fluidengine.ui.glass.field.glassTravelShadowReachDp
 import dev.antigravity.fluidengine.ui.glass.field.GlassCostLevers
@@ -485,8 +484,7 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
 
   val effects: BackdropEffectScope.() -> Unit =
     remember(material, blurRadius, quality, state, resolvedTier, tint, tintFrom, pressState) {
-      // R39-AE: a intensità zero non c'è filtro e non c'è niente da mostrare: il nodo non mostra la pagina nuda.
-      BodyBackdropEffects {
+      {
         val amount = clampGlassUnit(currentIntensity())
         if (amount > 0.001f) {
           // F7.18: il ripiego pieno della tinta e' anche il materiale di una cattura negata dal tetto del vetro.

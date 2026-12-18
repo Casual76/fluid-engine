@@ -117,6 +117,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressState
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
+import dev.antigravity.fluidengine.ui.glass.backdrop.PageCanvasBackdrop
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -196,20 +197,25 @@ enum class FluidTone {
 private fun Modifier.fluidContentGlass(
   enabled: Boolean,
   shape: Shape,
-  sampleOnce: Boolean = true,
+  sampleOnce: Boolean? = null,
   resampleIntervalMillis: Long = 0L,
 ): Modifier {
   if (!enabled) return this
   val canvas = LocalFluidCanvasBackdrop.current ?: return this
+  // R39-AG · Solo il campione automatico (gruppi e tessere). FluidCard passa la scelta pubblica,
+  // anche quando è true: chi ha chiesto una cattura sola continua ad averne una sola.
+  val source = if (sampleOnce != null || !canvas.supported) canvas else remember(canvas) {
+    GlassBackdropState(PageCanvasBackdrop(canvas.backdrop), null, canvas.blurRadius)
+  }
   // Vetro su vetro quando il fondale e' gia' un pannello: gli effetti salgono invece di scendere.
   val stacked = LocalFluidCanvasIsGlass.current
   return this.glassSurface(
-    state = canvas,
+    state = source,
     tint = if (stacked) GlassDefaults.stackedContentTint() else GlassDefaults.contentTint(),
     shape = shape,
     role = GlassRole.Content,
     optics = if (stacked) GlassDefaults.stackedContentOptics() else GlassDefaults.optics(GlassRole.Content),
-    sampleOnce = sampleOnce,
+    sampleOnce = sampleOnce ?: true,
     resampleIntervalMillis = resampleIntervalMillis,
   )
 }

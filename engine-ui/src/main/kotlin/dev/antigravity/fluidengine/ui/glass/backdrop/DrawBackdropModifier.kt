@@ -46,6 +46,7 @@ import dev.antigravity.fluidengine.ui.glass.field.NativeGlassFinish
 import dev.antigravity.fluidengine.ui.glass.field.GlassTravelCapture
 import dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageTransition
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.glass.field.GlassLightDraw
 import dev.antigravity.fluidengine.ui.glass.field.GlassLightEnvironment
@@ -396,6 +397,9 @@ fun Modifier.drawBackdrop(
             )
         )
 }
+
+/** R39-AG · Campione automatico di contenuto. Delega al canvas anche sorgenti, pila e disponibilità. */
+internal class PageCanvasBackdrop(backdrop: Backdrop) : Backdrop by backdrop
 
 /** CV-05 · Distingue il materiale Classic dagli effetti liberi delle app e dai filtri per i glifi. */
 internal class ClassicGlassEffects(block: BackdropEffectScope.() -> Unit) : (BackdropEffectScope) -> Unit by block
@@ -1195,6 +1199,7 @@ private class DrawBackdropNode(
     private class SamplePositions {
         var sources = arrayOfNulls<LayerBackdrop>(0)
         var offsets = LongArray(0)
+        var canvasOffsets: LongArray? = null
         var valid = false
 
         fun clear() {
@@ -1203,7 +1208,7 @@ private class DrawBackdropNode(
         }
 
         /** [origin]: dove sta davvero l'angolo di chi campiona, nel suo spazio (F7.31, [GlassSamplePlacement]). */
-        fun read(backdrop: Backdrop, reader: LayoutCoordinates?, origin: Offset = Offset.Zero) {
+        fun read(backdrop: Backdrop, reader: LayoutCoordinates?, origin: Offset, canvas: Boolean) {
             valid = false
             val layers = backdrop.layerSources
             if (layers.isEmpty() || reader == null || !reader.isAttached) return
@@ -1211,12 +1216,16 @@ private class DrawBackdropNode(
                 sources = arrayOfNulls(layers.size)
                 offsets = LongArray(layers.size)
             }
+            if (canvas && canvasOffsets?.size != layers.size) canvasOffsets = LongArray(layers.size)
             for (i in layers.indices) {
                 val source = (layers[i] as? LayerBackdrop)?.sourceFor(reader) ?: return
                 val at = source.layerCoordinates ?: return
                 if (!at.isAttached) return
                 sources[i] = source
                 offsets[i] = try { at.localPositionOf(reader, origin).packedValue } catch (_: Exception) { return }
+                if (canvas) canvasOffsets!![i] = try {
+                    at.localPositionOf(reader, origin, includeMotionFrameOfReference = false).packedValue
+                } catch (_: Exception) { offsets[i] }
             }
             valid = true
         }
@@ -1900,7 +1909,10 @@ private class DrawBackdropNode(
             if (lostLoan) sampled = false
             // F7.31: l'origine del campione di questo fotogramma (zero per un vetro che sta dove dice il suo layout).
             val origin = placement.update(this@DrawBackdropNode, this, size, layerBlock, layoutCoordinates)
-            currentOffsets.read(sampledBackdrop, layoutCoordinates, origin)
+            // Il campione automatico viaggia con la riga della lista. Ignora solo quel moto nel
+            // confronto, non la traslazione della pagina. La registrazione usa sempre la posizione vera.
+            val canvas = backdrop is PageCanvasBackdrop
+            currentOffsets.read(sampledBackdrop, layoutCoordinates, origin, canvas)
             val sameSources = currentOffsets.sameSources(recordedSourceOffsets)
 
             // Re-record only when this capture can no longer be the right one. A `RenderNode`
@@ -1931,6 +1943,18 @@ private class DrawBackdropNode(
             val drawsNothing = sampledBackdrop === EmptyStack && activeSample == null
             val moved = !drawsNothing &&
                 (!sameSources || !currentOffsets.offsets.contentEquals(recordedSourceOffsets.offsets))
+            // R39-AG · Durante un viaggio dell'host si tiene la cattura. Leggere isMoving nel
+            // disegno assicura il controllo alla posa, anche se si muove solo un layer antenato.
+            // La pagina coperta riposa a un terzo fuori finestra: conserva il campione di quando
+            // era davanti. Fuori dal viaggio segue solo gli spostamenti relativi reali, escluso
+            // lo scroll. Si rigiocano le registrazioni, senza ridisegnare il contenuto sorgente.
+            if (canvas && currentValueOf(LocalFluidPageTransition)?.isMoving != true &&
+                sampled && moved && currentOffsets.valid &&
+                (!sameSources || !currentOffsets.canvasOffsets.contentEquals(recordedSourceOffsets.canvasOffsets)) &&
+                currentValueOf(LocalFluidRouteFront).value) {
+                // Il registro può rinviare la cattura. Solo una registrazione valida la soddisfa.
+                surfaceDirty = true
+            }
             val wanted = surfaceDirty ||
                 recordedSize != recordSize ||
                 if (sampleOnce) !sampled else moved

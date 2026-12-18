@@ -138,6 +138,15 @@ fun Modifier.drawBackdrop(
    hanno già la cattura giusta (prima, il confronto sulla posizione assoluta faceva rigiocare lo schermo a ogni fotogramma di ogni swipe). Una trasformazione di layer sul pannello (l'inclinazione di
    un controllo premuto) conta, perché lo sposta rispetto alla sorgente. `layerSources` vuota = ricattura sempre.
 2. **`sampleOnce`.** La posizione smette di essere un motivo: basta **una cattura valida** (`sampled`). «Valida» = il fondale era pronto.
+   **Gruppi e tessere durante un cambio di pagina** (R39-AG). Un `FluidListGroup` o una `FluidMetricTile` di vetro può nascere quando la pagina è ancora in parte fuori dalla finestra.
+   Se il canvas è della finestra, il suo bordo finiva dentro la lastra e ci restava anche a pagina ferma. Il campione automatico osserva in disegno quando finisce il viaggio di
+   `FluidPageHost`, anche dopo un gesto annullato. Al primo disegno a riposo, se le sorgenti o le loro posizioni relative sono cambiate, richiede una nuova cattura.
+   Fuori da una transizione, se un antenato trasla la lastra rispetto al fondale, il riflesso segue la posizione effettiva già durante il moto. Per ciascuna lastra spostata
+   questa precisione costa una cattura locale per posizione. Il vetro rigioca le registrazioni delle sorgenti. Non serve un timer né un altro tocco.
+   La pagina sotto può riposare a un terzo fuori dalla finestra per la parallasse. Se ha già il campione giusto, lo conserva mentre è coperta. Se nasce lì, lo aggiorna al ritorno.
+   Se il canvas viaggia insieme alla lista, la cattura vale ancora. Nel confronto si esclude lo spostamento che Compose attribuisce allo scorrimento della lista.
+   Le coordinate usate per registrare il fondale e la scelta pubblica di `FluidCard` e di `glassSurface` restano invariate.
+   La prova sui pixel e sul numero di catture è `R39AGFondaleTest` nel sample.
 3. **`resampleIntervalMillis`.** Un pavimento sulla frequenza, ma **mai** per una cattura di misura sbagliata o per un pannello sporco.
 4. **`frozen` / `heldWhileMoving`.** Tiene la cattura se c'è, se non è più vecchia di **110 ms** (`HoldRefreshMillis`) e (se il pannello non si è mosso, o `heldWhileMoving`). Uscendo da un
    congelamento si prende **sempre** una cattura fresca: un riflesso tenuto potrebbe altrimenti durare per sempre, perché una pagina ferma non si ridisegna.

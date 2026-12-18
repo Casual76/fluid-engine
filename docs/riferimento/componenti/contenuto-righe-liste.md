@@ -794,8 +794,10 @@ FluidCard(glass = true) {
 - **`sampleOnce` e `resampleIntervalMillis` (3.0.4).** Sono i due parametri del vetro di livello più basso. Di serie la card **campiona il fondale una volta** e tiene la cattura mentre si muove (scorre con la lista): il fondale di una pagina è la
   lavata ferma, e una lavata che viaggia con il pannello non si distingue da una ferma. Se invece la card sta sopra un fondale che **cambia da solo** (un canvas animato, un'immagine che scorre) la cattura vecchia si porterebbe in giro:
   passa `sampleOnce = false`, e per non rifare la cattura a ogni fotogramma aggiungi `resampleIntervalMillis` (100 ms sotto una sfocatura da 10 dp non si distinguono, e costano un dodicesimo; misurato su un Galaxy S25:
-  44 ms a fotogramma con una cattura per pannello, 61 ms con nove vive). Dal sorgente di `drawBackdrop` (dedotto): con `sampleOnce = true` la cattura si rifà solo se cambia la **dimensione** della card, quindi `resampleIntervalMillis` da solo,
-  con `sampleOnce = true`, non cambia niente. Zero vuol dire «quando serve», cioè a ogni fotogramma su un fondale animato.
+  44 ms a fotogramma con una cattura per pannello, 61 ms con nove vive). Con `sampleOnce = true` la card conserva il campione durante lo spostamento. Un cambio di dimensione o di sorgente può richiedere una nuova cattura.
+  Con `resampleIntervalMillis = 0` non c’è un intervallo minimo tra due catture. Il solo intervallo non rende la card sensibile allo spostamento.
+  Dalla R39-AG3, se nasce durante un ingresso in `FluidPageHost` o già sotto un'altra pagina, la card campiona il canvas fisso nella posizione che avrà a pagina ferma.
+  Un fondale nella stessa pagina mantiene la propria posizione relativa. Vale sia per la scelta di serie sia per `true` esplicito.
 - Non ha un `Modifier` per il menu contestuale: per quello `Modifier.fluidContextMenu` (famiglia dei menu).
 
 **Trappole.** `glass = true` senza canvas ambientale è una card opaca, non un errore. Una card di vetro dentro un foglio di vetro diventa vetro impilato (3.0.0). Non annidare una `FluidCard(glass = true)` dentro un `FluidListGroup(glass = true)`

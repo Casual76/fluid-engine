@@ -45,7 +45,9 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
 import dev.antigravity.fluidengine.ui.glass.field.NativeGlassFinish
 import dev.antigravity.fluidengine.ui.glass.field.GlassTravelCapture
 import dev.antigravity.fluidengine.ui.glass.field.GlassUnclippedShape
+import dev.antigravity.fluidengine.ui.page.FluidPageHostState.PageRole
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageTransition
+import dev.antigravity.fluidengine.ui.page.SharedPageSpace
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.glass.field.GlassLightDraw
@@ -121,6 +123,7 @@ import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.recordEmpty
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.isWithin
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerFallbackWriter
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerFallbackWriters
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerFallbackWriterKey
@@ -400,6 +403,9 @@ fun Modifier.drawBackdrop(
 
 /** R39-AG · Campione automatico di contenuto. Delega al canvas anche sorgenti, pila e disponibilità. */
 internal class PageCanvasBackdrop(backdrop: Backdrop) : Backdrop by backdrop
+
+/** R39-AG3 · La singola cattura della card appartiene alla pagina nella sua posa di riposo. */
+internal class CardPageBackdrop(backdrop: Backdrop, val page: SharedPageSpace) : Backdrop by backdrop
 
 /** CV-05 · Distingue il materiale Classic dagli effetti liberi delle app e dai filtri per i glifi. */
 internal class ClassicGlassEffects(block: BackdropEffectScope.() -> Unit) : (BackdropEffectScope) -> Unit by block
@@ -1201,14 +1207,14 @@ private class DrawBackdropNode(
         var offsets = LongArray(0)
         var canvasOffsets: LongArray? = null
         private var scrollBeforeMotion: LongArray? = null
-        var restoringScroll = false
+        var placedForCapture = false
             private set
         var valid = false
 
         fun clear() {
             valid = false
             scrollBeforeMotion = null
-            restoringScroll = false
+            placedForCapture = false
             sources.fill(null)
         }
 
@@ -1216,7 +1222,7 @@ private class DrawBackdropNode(
         fun read(backdrop: Backdrop, reader: LayoutCoordinates?, origin: Offset, canvas: Boolean) {
             valid = false
             scrollBeforeMotion = null
-            restoringScroll = false
+            placedForCapture = false
             if (!canvas) canvasOffsets = null
             val layers = backdrop.layerSources
             if (layers.isEmpty() || reader == null || !reader.isAttached) return
@@ -1259,8 +1265,41 @@ private class DrawBackdropNode(
             }
             if (start == null) return false
             for (i in offsets.indices) offsets[i] = (Offset(canvas[i]) + Offset(start[i])).packedValue
-            restoringScroll = true
+            placedForCapture = true
             return true
+        }
+
+        /**
+         * R39-AG3 · Il contenuto è già impaginato. Per una sorgente esterna alla pagina
+         * proiettiamo il punto dalla pagina all'host senza la trasformazione del viaggio.
+         * Una sorgente interna viaggia con la card e ha già la posizione relativa giusta.
+         * Le coordinate di lista, i margini e le trasformazioni interne restano nel punto.
+         */
+        fun placeCard(page: SharedPageSpace, reader: LayoutCoordinates, origin: Offset) {
+            if (!valid) return
+            var space: SharedPageSpace? = page
+            var from = reader
+            var point = origin
+            while (space != null) {
+                val current = space
+                val host = current.host
+                space = host.enclosingPage
+                if (!host.isMoving && host.roleOf(current.page) == PageRole.Upper) continue
+                val layout = current.coordinates ?: return
+                val parent = host.hostCoordinates ?: return
+                if (!layout.isAttached || !parent.isAttached || !from.isWithin(layout)) return
+                point = layout.localPositionOf(from, point) + host.pageRect(current.page).topLeft
+                from = parent
+                for (i in sources.indices) {
+                    val source = sources[i]?.layerCoordinates ?: continue
+                    if (source.isWithin(layout)) continue
+                    val atRest = source.localPositionOf(parent, point)
+                    if (atRest.packedValue != offsets[i]) {
+                        offsets[i] = atRest.packedValue
+                        placedForCapture = true
+                    }
+                }
+            }
         }
 
         override fun offsetOf(source: LayerBackdrop): Offset? {
@@ -1905,7 +1944,7 @@ private class DrawBackdropNode(
                 // senza chiedere una nuova cattura. La pagina può essere un terzo fuori finestra.
                 // Per sampleOnce rigioca le posizioni fisiche dell'ultima cattura valida.
                 val block = when {
-                    recordingCapture && currentOffsets.restoringScroll ->
+                    recordingCapture && currentOffsets.placedForCapture ->
                         placement.replayBlockFor(layerBlock, currentOffsets)
                     sampleOnce && !recordingCapture && sampled && recordedSourceOffsets.valid ->
                         placement.replayBlockFor(layerBlock, recordedSourceOffsets)
@@ -2094,6 +2133,10 @@ private class DrawBackdropNode(
                     if (filterNeedsCredit) {
                         layer.renderEffect = effectScope.renderEffect
                         filterNeedsCredit = false
+                    }
+                    val card = backdrop as? CardPageBackdrop
+                    if (card != null && reader != null) Snapshot.withoutReadObservation {
+                        currentOffsets.placeCard(card.page, reader, origin)
                     }
                     recordingCapture = true
                     recordLayer(this@DrawBackdropNode, layer, size = recordSize, block = recordBackdropBlock)

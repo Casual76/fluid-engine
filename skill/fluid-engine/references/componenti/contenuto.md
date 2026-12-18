@@ -157,7 +157,8 @@ Parole traducibili (italiano di serie, un'app tradotta le passa tutte): le parol
   la selezione che sopravvive alla ricreazione, righe annidate (16 dp per livello, tetto al sesto), `FluidBarAction` con l'avatar (un bottone con nome e contenuto muto, menu al tocco e al tenuto), `FluidCapsuleAction(selected)` come interruttore.
   `FluidFileInfoTest` (6) e `FluidFileTileTest` (7) (a cui la R37 · P-09 affianca `R37FileTileContentPaddingTest` nel `sample`, per le misure della tessera col suo `contentPadding`, e `R37FileTileSignatureTest` in `engine-ui`, per la firma R36 nel bytecode): tutte le categorie, **l'estensione eseguibile prevale**, dimensioni locali e confini, il troncamento che conserva l'estensione, semantica in italiano e inglese, nome lungo a 200% e scuro, chip
   con bersaglio espanso che cede alla lista, il progresso che non ricompone.
-- **Non provati da test**: `FluidPickerRow` e `FluidSliderRow` (solo la demo `SettingsTab`), `FluidCard` (`enabled`, `sampleOnce`: vetro e costo si guardano in mano), `FluidHero`/`FluidHeroBand`/`FluidVividCard` nel disegno (solo la matematica del colore), il rendering di `FluidMarkdown`, `FluidProgressBar`, `FluidSpinner`, `FluidSkeletonRow` nel layout vero.
+- **Vetro di FluidCard.** `R39AGFondaleTest` e `R39AG2RientroTest` nel sample misurano i pixel e il numero di catture con la scelta di serie e con `sampleOnce` esplicito.
+- **Restano senza una prova dedicata** `FluidPickerRow` e `FluidSliderRow` (solo la demo `SettingsTab`), `FluidCard` (`enabled`), `FluidHero`/`FluidHeroBand`/`FluidVividCard` nel disegno (solo la matematica del colore), il rendering di `FluidMarkdown`, `FluidProgressBar`, `FluidSpinner`, `FluidSkeletonRow` nel layout vero.
 
 ## Dove guardare
 

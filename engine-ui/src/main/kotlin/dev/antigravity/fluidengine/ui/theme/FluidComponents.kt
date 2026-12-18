@@ -117,7 +117,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressState
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
+import dev.antigravity.fluidengine.ui.glass.backdrop.CardPageBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.PageCanvasBackdrop
+import dev.antigravity.fluidengine.ui.page.LocalSharedPage
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -202,10 +204,18 @@ private fun Modifier.fluidContentGlass(
 ): Modifier {
   if (!enabled) return this
   val canvas = LocalFluidCanvasBackdrop.current ?: return this
-  // R39-AG · Solo il campione automatico (gruppi e tessere). FluidCard passa la scelta pubblica,
-  // anche quando è true: chi ha chiesto una cattura sola continua ad averne una sola.
-  val source = if (sampleOnce != null || !canvas.supported) canvas else remember(canvas) {
-    GlassBackdropState(PageCanvasBackdrop(canvas.backdrop), null, canvas.blurRadius)
+  // R39-AG3 · La card con true conserva una sola cattura, anche se nasce durante
+  // il viaggio. Solo gruppi e tessere seguono poi gli spostamenti del contenitore.
+  val page = if (sampleOnce == true) LocalSharedPage.current else null
+  val source = when {
+    !canvas.supported -> canvas
+    sampleOnce == null -> remember(canvas) {
+      GlassBackdropState(PageCanvasBackdrop(canvas.backdrop), null, canvas.blurRadius)
+    }
+    page != null -> remember(canvas, page) {
+      GlassBackdropState(CardPageBackdrop(canvas.backdrop, page), null, canvas.blurRadius)
+    }
+    else -> canvas
   }
   // Vetro su vetro quando il fondale e' gia' un pannello: gli effetti salgono invece di scendere.
   val stacked = LocalFluidCanvasIsGlass.current

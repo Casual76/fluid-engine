@@ -104,6 +104,8 @@ class R39AGFondaleTest {
   private var vertical = false
   private var horizontalParent = false
   private var initialScroll = 0
+  private var birthCards = false
+  private var nestedCard = false
   private val centers = listOf(.68f, 1.46f)
   private var groundShift by mutableFloatStateOf(0f)
   private var paintings = 0
@@ -137,7 +139,7 @@ class R39AGFondaleTest {
               stripe -> Modifier.graphicsLayer {
                 if (vertical) translationY = groundShift * size.width else translationX = groundShift * size.width
               }
-              combined -> Modifier.graphicsLayer { translationX = host.travelPx * .25f }
+              combined && !birthCards -> Modifier.graphicsLayer { translationX = host.travelPx * .25f }
               else -> Modifier
             }
             Box(Modifier.fillMaxSize().background(Color.Red).then(shift)) {
@@ -191,7 +193,16 @@ class R39AGFondaleTest {
                       items(2) { i ->
                         ReusableContent(itemKey) {
                           val tag = Modifier.glassFrameMarker("group$i").onGloballyPositioned { panes[i] = it }
-                          if (cards) {
+                          if (birthCards) {
+                            val card: @Composable () -> Unit = {
+                              if (i == 0) FluidCard(tag, glass = true) { Spacer(Modifier.height(330.dp)) }
+                              else FluidCard(tag, glass = true, sampleOnce = true) { Spacer(Modifier.height(88.dp)) }
+                            }
+                            if (nestedCard) FluidPageHost(
+                              modifier = Modifier.fillMaxWidth().height(if (i == 0) 362.dp else 120.dp),
+                              stack = listOf(9), onBack = {}, pageColor = Color.Transparent,
+                            ) { card() } else card()
+                          } else if (cards) {
                             FluidCard(tag, glass = true, sampleOnce = i == 0, animateContent = false) {
                               Spacer(Modifier.height(80.dp))
                             }
@@ -620,7 +631,116 @@ class R39AGFondaleTest {
     val row = land()
     assertEquals(1, captures.count { it == "group0" })
     assertTrue(captures.count { it == "group1" } > 2)
+    assertTrue("la prima nasce in posa", row[0] <= 4)
     assertTrue("la seconda segue il fondale", row[1] <= 4)
+  }
+
+  // R39-AG3 · La prima card usa il default, la seconda true esplicito. La posizione
+  // di riposo deve essere giusta già con la sola registrazione ammessa da sampleOnce.
+  private fun cardBirth(
+    label: String,
+    below: Boolean = false,
+    shared: Boolean = false,
+    reverse: Boolean = false,
+    flat: Boolean = false,
+  ) {
+    name = label
+    birthCards = true
+    gradient = !flat
+    if (below) stack = listOf(1, 2)
+    scene(shared = shared, combined = reverse)
+    if (below) {
+      frame("attesa", 1420)
+      stack = listOf(1)
+      frame("ritorno")
+      if (!reduced && !flat) frame("stallo", 127)
+    } else {
+      push()
+      if (reverse) {
+        val token = checkNotNull(host.beginDrag(1))
+        host.dragTo(token, host.width * .76f)
+        frame("indietro", inspect = true)
+        host.dragTo(token, host.width * .31f)
+        frame("inverso", inspect = true)
+        host.release(token, 0f, decided = false)
+      }
+    }
+    val first = land(pop = below)
+    val arrival = profile
+    val later = frame("ferma", 2047, inspect = true)
+    val rest = profile
+    counts(1)
+    if (flat) {
+      uniform(first)
+      uniform(later)
+    } else {
+      // Il riferimento è composto solo dopo la prima posa e il riposo senza input.
+      itemKey++
+      repeat(3) { frame("nuove$it") }
+      frame("riferimento", inspect = true)
+      val n = profile.size / 2
+      assertTrue(n > 0)
+      val errors = listOf(arrival, rest).flatMap { sample ->
+        assertEquals(profile.size, sample.size)
+        listOf(0, n).map { offset ->
+          (offset until offset + n).map { k -> kotlin.math.abs(sample[k] - profile[k]) }.average()
+        }
+      }
+      println("AG $name errore RGB $errors")
+      assertTrue("$name scarto $errors", errors.all { it < 1.0 })
+      counts(2)
+    }
+    quiet()
+  }
+
+  @Test fun cardIngresso() = cardBirth("cardIngresso")
+  @Test fun cardSotto() = cardBirth("cardSotto", below = true, flat = true)
+  @Test fun cardStallo() = cardBirth("cardStallo", below = true)
+  @Test fun cardSolidale() = cardBirth("cardSolidale", shared = true)
+  @Test fun cardInversione() = cardBirth("cardInversione", reverse = true)
+
+  @Test fun cardHostAnnidato() {
+    nestedCard = true
+    cardBirth("cardAnnidata")
+  }
+
+  @Test @Config(sdk = [31]) fun cardClassic() {
+    model = FluidGlassModel.Classic
+    cardBirth("cardClassic", below = true, flat = true)
+  }
+
+  @Test fun cardRidotto() {
+    reduced = true
+    cardBirth("cardRidotto", below = true)
+  }
+
+  @Test fun cardListaGiaScorsa() {
+    initialScroll = 48
+    cardBirth("cardLista")
+    repeat(18) {
+      scroll(8)
+      frame("scorre$it")
+    }
+    scroll(-144)
+    frame("origina", inspect = true)
+    quiet()
+    counts(2)
+  }
+
+  @Test fun cardGiaInPosa() {
+    name = "cardFerma"
+    birthCards = true
+    stack = listOf(1)
+    scene(parentOnly = true)
+    uniform(frame("iniziale", inspect = true))
+    repeat(8) {
+      paneShift = (it + 1) * .02f
+      frame("fuori$it")
+    }
+    paneShift = 0f
+    uniform(frame("torna", inspect = true))
+    quiet()
+    counts(1)
   }
 
   @Test fun fonteAssenteAllaPosaERiuso() {

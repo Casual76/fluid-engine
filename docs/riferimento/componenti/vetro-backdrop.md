@@ -163,7 +163,8 @@ fun Modifier.drawBackdrop(
    Una registrazione nata senza filtro (o di una zona vuota) **non si rigioca mai come corpo**. Finché la cattura giusta entra, la nuda resta fino a lei; se la cattura giusta non entra nemmeno alla
    scala più bassa, la nuda si butta e si ritenta nello stesso disegno con la memoria che teneva (il campione si sceglie da capo, il layer si svuota a fine disegno solo se la cattura nuova non
    arriva). Sul Tab S9 il palco di un pop-up centrato la rigiocava per 100–160 ms: pagina nitida spostata di 37 px sopra il velo e i comandi, e testo del pannello senza corpo. Dove la base
-   rigiocava la nuda costava un po' meno (fino a +14,5 % di pixel nell'Expand a 3,3 MB): è il prezzo di una cattura giusta al posto di una rotta.
+   rigiocava la nuda costava meno: fino a +24,3 % di pixel (`Expand` con 1 MB libero) e fino a +12,6 % di picco (`Expand` con 2,8 MB). È il
+   prezzo di una cattura giusta al posto di una rotta; dove la base funzionava il costo è lo stesso o minore.
 
 **Il padding è l'unica cosa che invalida la catena.** `updateEffects` rifà il `RenderEffect` ogni volta che i numeri cambiano, ma dirty-a la cattura **solo** se cambia il *padding* (il margine di registrazione che
 serve alla sfocatura perché i bordi non si sporchino). Una sfocatura che sale con uno scorrimento o una lente che si ispessisce all'arrivo di un modale non costano altro che ricostruire l'effetto. Il

@@ -102,6 +102,8 @@ class R39AGFondaleTest {
   private var profile = emptyList<Int>()
   private var stripe = false
   private var vertical = false
+  private var horizontalParent = false
+  private var initialScroll = 0
   private val centers = listOf(.68f, 1.46f)
   private var groundShift by mutableFloatStateOf(0f)
   private var paintings = 0
@@ -174,7 +176,7 @@ class R39AGFondaleTest {
                   else -> ground
                 }
                 val parent = if (parentOnly) Modifier.graphicsLayer {
-                  if (vertical) translationY = paneShift * size.width else translationX = paneShift * size.width
+                  if (vertical && !horizontalParent) translationY = paneShift * size.width else translationX = paneShift * size.width
                 } else Modifier
                 Box(Modifier.fillMaxSize().then(parent)) {
                   if (!stripe) Box(Modifier.fillMaxSize().then(if (shared) Modifier.glassBackdropSource(canvas) else Modifier)
@@ -183,7 +185,7 @@ class R39AGFondaleTest {
                     LocalFluidCanvasBackdrop provides canvas,
                     LocalFluidPageTransition provides if (parentOnly) null else host,
                   ) {
-                    list = rememberLazyListState()
+                    list = rememberLazyListState(initialFirstVisibleItemScrollOffset = initialScroll)
                     LazyColumn(Modifier.fillMaxSize().glassBackdropSource(bodyGlass).padding(horizontal = 20.dp), state = list) {
                       item { Spacer(Modifier.height(130.dp)) }
                       items(2) { i ->
@@ -389,6 +391,96 @@ class R39AGFondaleTest {
     quiet()
     counts(1)
   }
+
+  // R39-AG2 · Dopo una cattura a lista già spostata la sola lista torna all'origine.
+  // La lastra deve ritrovare il proprio campione, anche senza un altro spostamento del genitore.
+  private fun scroll(px: Int) = assertEquals(px.toFloat(), list.dispatchRawDelta(px.toFloat()), .1f)
+
+  private fun settledFrame(): List<Int> {
+    frame("idle1", 127)
+    val d = draws
+    frame("idle2", 500)
+    val end = frame("idle3", 1420, inspect = true)
+    assertEquals("ridisegni tardivi", d, draws)
+    return end
+  }
+
+  private fun cycle(axisX: Boolean, pure: Boolean = false) {
+    name = when {
+      pure -> "soloLista"
+      initialScroll > 0 -> "inizioLista"
+      axisX -> "mistoX"
+      else -> "mistoY"
+    }
+    stripe = true
+    vertical = true
+    horizontalParent = axisX
+    stack = listOf(1)
+    scene(parentOnly = true)
+    val start = frame("zero", inspect = true)
+    scroll(32)
+    if (!pure) paneShift = .09f
+    val outbound = frame("andata", inspect = true)
+    scroll(48)
+    paneShift = 0f
+    val turn = frame("inversione", inspect = true)
+    if (initialScroll == 0) scroll(-80) else repeat(8) { i ->
+      scroll(-10)
+      if (i < 7) frame("ritorno$i")
+    }
+    val back = frame("zero2", inspect = true)
+    val end = settledFrame()
+    assertEquals(initialScroll, list.firstVisibleItemScrollOffset)
+    assertEquals(1, paintings)
+    assertTrue("residuo in mezzi pixel al ritorno $back a riposo $end", (start + back + end).all { it <= 3 })
+    counts(if (pure) 1 else 4)
+    if (!pure) assertTrue("in moto $outbound $turn", (outbound + turn).all { it <= 3 })
+  }
+
+  @Test fun cicloDaListaGiaScorsa() {
+    initialScroll = 48
+    cycle(axisX = false)
+  }
+
+  @Test fun cicloY() = cycle(axisX = false)
+  @Test fun cicloX() = cycle(axisX = true)
+  @Test fun cicloLista() = cycle(axisX = false, pure = true)
+
+  private fun edge(mixed: Boolean) {
+    name = if (mixed) "bordo" else "bordoSoloLista"
+    stack = listOf(1)
+    scene(parentOnly = true)
+    frame("prima", inspect = true)
+    for ((i, shift) in listOf(.025f, .05f, .075f, .05f, .025f, 0f).withIndex()) {
+      scroll(96)
+      if (mixed) paneShift = shift
+      frame("sale$i", inspect = i == 5)
+    }
+    repeat(6) { i ->
+      scroll(-96)
+      frame("scende$i", inspect = i == 5)
+    }
+    settledFrame()
+    assertEquals(0, list.firstVisibleItemScrollOffset)
+    counts(if (mixed) 8 else 1)
+    itemKey++
+    repeat(4) { frame("nuovo$it") }
+    frame("ref", inspect = true)
+    fun blue(label: String): List<Int> {
+      val image = android.graphics.BitmapFactory.decodeFile("build/r39-ag/$name-$model/$label.png")
+      val row = (420..1290 step 30).map { image.getPixel(540, it) and 255 }
+      image.recycle()
+      println("AG $name $label blu=$row")
+      return row
+    }
+    val ref = blue("ref")
+    for (row in listOf(blue("prima"), blue("scende5"), blue("idle3"))) {
+      assertTrue("fascia dopo il ciclo", row.zip(ref) { a, b -> kotlin.math.abs(a - b) }.max() <= 4)
+    }
+  }
+
+  @Test fun cicloBordo() = edge(mixed = true)
+  @Test fun cicloBordoSoloLista() = edge(mixed = false)
 
   @Test fun soloTinta() {
     name = "tinta"

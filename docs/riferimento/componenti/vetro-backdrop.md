@@ -143,10 +143,18 @@ fun Modifier.drawBackdrop(
    `FluidPageHost`, anche dopo un gesto annullato. Al primo disegno a riposo, se le sorgenti o le loro posizioni relative sono cambiate, richiede una nuova cattura.
    Fuori da una transizione, se un antenato trasla la lastra rispetto al fondale, il riflesso segue la posizione effettiva già durante il moto. Per ciascuna lastra spostata
    questa precisione costa una cattura locale per posizione. Il vetro rigioca le registrazioni delle sorgenti. Non serve un timer né un altro tocco.
-   La pagina sotto può riposare a un terzo fuori dalla finestra per la parallasse. Se ha già il campione giusto, lo conserva mentre è coperta. Se nasce lì, lo aggiorna al ritorno.
-   Se il canvas viaggia insieme alla lista, la cattura vale ancora. Nel confronto si esclude lo spostamento che Compose attribuisce allo scorrimento della lista.
-   Le coordinate usate per registrare il fondale e la scelta pubblica di `FluidCard` e di `glassSurface` restano invariate.
-   La prova sui pixel e sul numero di catture è `R39AGFondaleTest` nel sample.
+   La pagina sotto può riposare a un terzo fuori dalla finestra per la parallasse. Se nasce lì, aggiorna il campione al ritorno. Se era già visibile lo conserva finché è valido.
+   **Rientro dopo la perdita della display list** (R39-AG2). Compose può rieseguire il blocco di registrazione mentre la pagina è ancora spostata.
+   Con `sampleOnce`, quando ricostruisce una cattura valida, il vetro usa per ogni sorgente ancora presente la posizione fisica della registrazione originale.
+   Un campione già giusto prima della copertura torna così al suo posto senza altre catture.
+   **Lista e contenitore in moto insieme** (R39-AG2). Se il canvas viaggia insieme alla lista, la cattura vale ancora. Lo scorrimento della lista da solo
+   conserva il campione. Quando si muove anche il contenitore rispetto al canvas, il vetro campiona alle coordinate attuali e ricorda separatamente
+   la posizione di scorrimento del campione precedente. Al primo passo di sola lista la ripristina una volta nella nuova posa del contenitore.
+   Così il bordo preso a metà scorrimento non resta dentro la lastra al ritorno. I passi successivi di sola lista non richiedono altre catture.
+   In `FluidCard`, `sampleOnce = true` (anche di serie) conserva il primo campione valido. Se la card nasce già spostata rispetto a un canvas fisso, conserva
+   quella posizione anche dopo il viaggio. Usa `sampleOnce = false` se la card deve seguire un fondale indipendente durante lo spostamento.
+   Nel sample, `R39AGFondaleTest` misura i pixel e il numero di catture. `R39AG2RientroTest` rende anche il fotogramma in cui la pagina è coperta
+   e verifica la perdita delle display list e la loro ricostruzione. Saltando quel rendering, sulla JVM la registrazione iniziale può restare intatta.
 3. **`resampleIntervalMillis`.** Un pavimento sulla frequenza, ma **mai** per una cattura di misura sbagliata o per un pannello sporco.
 4. **`frozen` / `heldWhileMoving`.** Tiene la cattura se c'è, se non è più vecchia di **110 ms** (`HoldRefreshMillis`) e (se il pannello non si è mosso, o `heldWhileMoving`). Uscendo da un
    congelamento si prende **sempre** una cattura fresca: un riflesso tenuto potrebbe altrimenti durare per sempre, perché una pagina ferma non si ridisegna.

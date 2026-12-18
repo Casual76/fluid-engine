@@ -22,6 +22,7 @@ import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.traverseAncestors
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.internal.InverseLayerScope
 
 /*
@@ -243,12 +244,18 @@ private class GlassDrawnLayerNode(var block: GlassDrawnLayerBlock) : Modifier.No
   }
 }
 
+/** R39-AG2 · Posizione del campione rispetto alla sorgente effettiva, prima che si perdesse la display list. */
+internal interface GlassRecordedOffsets {
+  fun offsetOf(source: LayerBackdrop): Offset?
+}
+
 /**
  * Il `layerBlock` che il nodo del vetro passa al fondale quando è disegnato lontano dal suo layout: [inner] è il blocco di
  * sempre (l'inversa della scala, in `LayerBackdrop`), [origin] il punto del suo spazio dove sta davvero l'angolo in alto a
  * sinistra di ciò che si vede. `LayerBackdrop` lo usa come punto di partenza di `localPositionOf`.
  */
 internal class GlassPlacedLayerBlock : (GraphicsLayerScope) -> Unit {
+  var recorded: GlassRecordedOffsets? = null
   var inner: (GraphicsLayerScope.() -> Unit)? = null
   var origin: Offset = Offset.Zero
 
@@ -349,6 +356,14 @@ internal class GlassSamplePlacement {
   /** Il blocco da dare al fondale: quello di sempre se il vetro sta dove dice il layout, altrimenti con l'origine. */
   fun blockFor(layerBlock: (GraphicsLayerScope.() -> Unit)?): (GraphicsLayerScope.() -> Unit)? {
     if (shifts.isEmpty() && layerBlock !is GlassDrawnLayerBlock) return layerBlock
+    placed.recorded = null
+    placed.inner = layerBlock
+    placed.origin = origin
+    return placed
+  }
+
+  fun replayBlockFor(layerBlock: (GraphicsLayerScope.() -> Unit)?, recorded: GlassRecordedOffsets): GlassPlacedLayerBlock {
+    placed.recorded = recorded
     placed.inner = layerBlock
     placed.origin = origin
     return placed

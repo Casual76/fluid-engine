@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Density
 import dev.antigravity.fluidengine.ui.fluid.rememberRecordedGraphicsLayer
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
+import dev.antigravity.fluidengine.ui.glass.backdrop.GlassPlacedLayerBlock
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRecordedByDrawBackdropNode
 import dev.antigravity.fluidengine.ui.glass.backdrop.placedInner
 import dev.antigravity.fluidengine.ui.glass.backdrop.placedOrigin
@@ -286,8 +287,9 @@ class LayerBackdrop internal constructor(
             if (inverse != null) {
                 with(obtainInverseLayerScope()) { inverseTransform(density, inverse) }
             }
-            val offset =
-                try {
+            // La ricostruzione tiene la posizione solo per la stessa sorgente, dopo i controlli di sourceFor.
+            val offset = (layerBlock as? GlassPlacedLayerBlock)?.recorded?.offsetOf(source)
+                ?: try {
                     layerCoordinates.localPositionOf(coordinates, origin)
                 } catch (_: Exception) {
                     // TODO: outer transformations lead to wrong position calculation

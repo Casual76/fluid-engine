@@ -1196,20 +1196,28 @@ private class DrawBackdropNode(
      * Null means at least one source has not been positioned yet, or the backdrop cannot say what it
      * is made of — either way the answer is to record, which is what every backdrop did before.
      */
-    private class SamplePositions {
+    private class SamplePositions : GlassRecordedOffsets {
         var sources = arrayOfNulls<LayerBackdrop>(0)
         var offsets = LongArray(0)
         var canvasOffsets: LongArray? = null
+        private var scrollBeforeMotion: LongArray? = null
+        var restoringScroll = false
+            private set
         var valid = false
 
         fun clear() {
             valid = false
+            scrollBeforeMotion = null
+            restoringScroll = false
             sources.fill(null)
         }
 
         /** [origin]: dove sta davvero l'angolo di chi campiona, nel suo spazio (F7.31, [GlassSamplePlacement]). */
         fun read(backdrop: Backdrop, reader: LayoutCoordinates?, origin: Offset, canvas: Boolean) {
             valid = false
+            scrollBeforeMotion = null
+            restoringScroll = false
+            if (!canvas) canvasOffsets = null
             val layers = backdrop.layerSources
             if (layers.isEmpty() || reader == null || !reader.isAttached) return
             if (layers.size != sources.size) {
@@ -1228,6 +1236,36 @@ private class DrawBackdropNode(
                 } catch (_: Exception) { offsets[i] }
             }
             valid = true
+        }
+
+        private fun scroll(i: Int) = (Offset(offsets[i]) - Offset(canvasOffsets!![i])).packedValue
+
+        /**
+         * R39-AG2 · Stesse sorgenti. Finché si sposta anche il contenitore, la lastra
+         * segue il fondale alle coordinate vere. Se intanto scorre la lista, ricordiamo
+         * la parte di posizione che il solo scroll avrebbe lasciato nel campione.
+         * Al primo passo di sola lista la ripristiniamo una volta, nella nuova posa del
+         * contenitore. Solo la cattura riuscita sostituisce la registrazione precedente.
+         */
+        fun prepareCanvasCapture(previous: SamplePositions): Boolean {
+            val canvas = canvasOffsets ?: return true
+            val before = previous.canvasOffsets ?: return true
+            val start = previous.scrollBeforeMotion
+            if (!canvas.contentEquals(before)) {
+                if (offsets.indices.any { scroll(it) != (start?.get(it) ?: previous.scroll(it)) }) {
+                    scrollBeforeMotion = start ?: LongArray(offsets.size) { previous.scroll(it) }
+                }
+                return true
+            }
+            if (start == null) return false
+            for (i in offsets.indices) offsets[i] = (Offset(canvas[i]) + Offset(start[i])).packedValue
+            restoringScroll = true
+            return true
+        }
+
+        override fun offsetOf(source: LayerBackdrop): Offset? {
+            for (i in sources.indices) if (sources[i] === source) return Offset(offsets[i])
+            return null
         }
 
         fun sameSources(other: SamplePositions) = valid && other.valid && sources.contentEquals(other.sources)
@@ -1839,6 +1877,7 @@ private class DrawBackdropNode(
         (bodyInFilter && !layerFiltered ||
             recordedRegion == IntRect.Zero && (effects as? WindowedBackdropEffects)?.region != IntRect.Zero)
 
+    private var recordingCapture = false
     private val recordBackdropBlock: (DrawScope.() -> Unit) = record@ {
         if (recordedRegion == IntRect.Zero) return@record
         val canvas = drawContext.canvas
@@ -1862,8 +1901,18 @@ private class DrawBackdropNode(
             if (origin != IntOffset.Zero) sourceCanvas.translate(-origin.x / scale, -origin.y / scale)
             if (recordedRegion != null) drawContext.size = originalExtent
             try {
+                // R39-AG2 · Se Android scarta la display list, Compose riesegue questo blocco
+                // senza chiedere una nuova cattura. La pagina può essere un terzo fuori finestra.
+                // Per sampleOnce rigioca le posizioni fisiche dell'ultima cattura valida.
+                val block = when {
+                    recordingCapture && currentOffsets.restoringScroll ->
+                        placement.replayBlockFor(layerBlock, currentOffsets)
+                    sampleOnce && !recordingCapture && sampled && recordedSourceOffsets.valid ->
+                        placement.replayBlockFor(layerBlock, recordedSourceOffsets)
+                    else -> placement.blockFor(layerBlock)
+                }
                 with(sampledBackdrop) {
-                    drawBackdrop(density = effectScope, coordinates = layoutCoordinates, layerBlock = placement.blockFor(layerBlock))
+                    drawBackdrop(density = effectScope, coordinates = layoutCoordinates, layerBlock = block)
                 }
             } finally {
                 if (recordedRegion != null) drawContext.size = extent
@@ -1910,7 +1959,7 @@ private class DrawBackdropNode(
             // F7.31: l'origine del campione di questo fotogramma (zero per un vetro che sta dove dice il suo layout).
             val origin = placement.update(this@DrawBackdropNode, this, size, layerBlock, layoutCoordinates)
             // Il campione automatico viaggia con la riga della lista. Ignora solo quel moto nel
-            // confronto, non la traslazione della pagina. La registrazione usa sempre la posizione vera.
+            // confronto, non la traslazione della pagina. Vedi anche prepareCanvasCapture per il moto misto.
             val canvas = backdrop is PageCanvasBackdrop
             currentOffsets.read(sampledBackdrop, layoutCoordinates, origin, canvas)
             val sameSources = currentOffsets.sameSources(recordedSourceOffsets)
@@ -1950,8 +1999,8 @@ private class DrawBackdropNode(
             // lo scroll. Si rigiocano le registrazioni, senza ridisegnare il contenuto sorgente.
             if (canvas && currentValueOf(LocalFluidPageTransition)?.isMoving != true &&
                 sampled && moved && currentOffsets.valid &&
-                (!sameSources || !currentOffsets.canvasOffsets.contentEquals(recordedSourceOffsets.canvasOffsets)) &&
-                currentValueOf(LocalFluidRouteFront).value) {
+                currentValueOf(LocalFluidRouteFront).value &&
+                (!sameSources || currentOffsets.prepareCanvasCapture(recordedSourceOffsets))) {
                 // Il registro può rinviare la cattura. Solo una registrazione valida la soddisfa.
                 surfaceDirty = true
             }
@@ -2046,6 +2095,7 @@ private class DrawBackdropNode(
                         layer.renderEffect = effectScope.renderEffect
                         filterNeedsCredit = false
                     }
+                    recordingCapture = true
                     recordLayer(this@DrawBackdropNode, layer, size = recordSize, block = recordBackdropBlock)
                     layerPadding = padding
                     layerScale = contentScale
@@ -2053,6 +2103,7 @@ private class DrawBackdropNode(
                     alignFilter(layer)
                     recorded(recordSize)
                 } finally {
+                    recordingCapture = false
                     pending?.close()
                     pending = null
                 }

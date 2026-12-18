@@ -450,7 +450,19 @@ internal fun BoxScope.FluidAnchoredBar(
   // e i tasti ospitati cambiavano aspetto nel fotogramma del cambio.
   val shade = if (scrollEdge && barBackdrop != null) {
     key(barBackdrop) {
-      rememberFluidScrollEdgeShade(barBackdrop, seed = restPage?.let { shadeMemory.seedOf(it) }, enterFrom = shadeMemory.shown)
+      val next = rememberFluidScrollEdgeShade(barBackdrop, seed = restPage?.let { shadeMemory.seedOf(it) }, enterFrom = shadeMemory.shown)
+      // R39-AG5 · Fra due schede i comandi restano visibili. Solo il fondale impilato
+      // nasce dal tono mostrato, senza scrivere nella sonda né nella memoria delle pagine.
+      // La prima lettura del nuovo fondale prende il comando con il giro di sempre.
+      if (moving && combined === barBackdrop && state.kind == FluidPageMove.Peer) {
+        remember(next, shadeMemory) {
+          Snapshot.withoutReadObservation {
+            val from = shadeMemory.shown
+            if (from != null && from !== next.host) next.host?.adopt(from, continuous = false)
+          }
+          next
+        }
+      } else next
     }
   } else {
     NoScrollEdgeShade

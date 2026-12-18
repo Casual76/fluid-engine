@@ -16,9 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -33,11 +36,16 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Add
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.FormatListBulleted
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidFormPresets
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsState
+import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurfaceInked
+import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidPhysicsState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
+import dev.antigravity.fluidengine.ui.glass.field.GlassTravelCapture
 import dev.antigravity.fluidengine.ui.glass.field.NativeGlassFinish
 import dev.antigravity.fluidengine.ui.glass.quality.GlassOptics as ResourceOptics
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
@@ -354,8 +362,14 @@ class R39AHNitidezzaTest {
   @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi", application = CV05Phone::class)
   fun ilRientroCopreAncheIlFondaleABande() = invert("bande", stripes = true)
 
-  private fun invert(name: String, stripes: Boolean = false) {
-    reserve(600_000L)
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun ilFiloDelTondoRestaNitidoAnchePrimaDellaPosa() = invert("filo", sharp = true)
+
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun ilRientroABandeNonTrattieneUnSecondoCampione() = invert("filoBande", stripes = true, sharp = true, room = 3_200_000L)
+
+  private fun invert(name: String, stripes: Boolean = false, sharp: Boolean = false, room: Long = 600_000L) {
+    reserve(room)
     compose.setContent {
       FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
         CompositionLocalProvider(LocalFluidGlassModel provides FluidGlassModel.Liquid,
@@ -399,12 +413,20 @@ class R39AHNitidezzaTest {
       }
     }
     val missing = mutableListOf<String>()
+    var direct = 0
     fun read(label: String) {
       val shot = R39GlassLegibilityBench.capture(compose.activity.window, File("build/ah3/$name"), label)
       try {
         // Punto sotto la foto, ancora all'interno del vetro. Il fondo è uniforme su questa riga
         // attorno al tondo anche nella variante con bande.
         val green = shot.getPixel(975, 113) shr 8 and 255
+        if (sharp && !stripes && (label == "passo24" || label == "passo26")) {
+          // A questi passi la foto è già centrata. La luce è in basso, l'ombra a destra.
+          val peak = (112..126).maxOf { shot.getPixel(975, it) shr 8 and 255 }
+          val side = (1027..1045).map { shot.getPixel(it, 60) shr 8 and 255 }
+          val jump = side.zipWithNext().maxOf { it.first - it.second }
+          if (peak < 235 || jump < 35) missing += "$label luce $peak, salto $jump"
+        }
         val background = if (stripes) 38 else 176
         println("AH3 $name $label verde=$green fondo=$background")
         if (shot.getPixel(975, 113) ushr 24 != 255 || kotlin.math.abs(green - background) < 4) missing += label
@@ -422,6 +444,18 @@ class R39AHNitidezzaTest {
         val layer = ReflectionHelpers.getField<GraphicsLayer>(node, "graphicsLayer")
         val body = ReflectionHelpers.getField<GlassBodyFallbackScope>(node, "effectScope").fallbackBody?.inputs?.body ?: continue
         if (!ReflectionHelpers.getField<Boolean>(node, "replay") || layer.renderEffect == null) continue
+        if (sharp) {
+          val scale = ReflectionHelpers.getField<Float>(node, "recordedScale")
+          if (scale != 1f) missing += "passo $step scala $scale"
+          val travel = ReflectionHelpers.getField<GlassTravelCapture?>(node, "recordedPipeline")
+          if (travel?.travelling == true && layer.size.width == 646 && layer.size.height == 198) {
+            val sample = ReflectionHelpers.getField<GraphicsLayer>(travel, "sample")
+            assertEquals("campione ancora vivo", 1, sample.size.width * sample.size.height)
+            assertNull(sample.renderEffect)
+            assertEquals(CompositingStrategy.Auto, sample.compositingStrategy)
+            direct++
+          }
+        }
         for (i in 0 until body.count) {
           val at = i * GlassFieldGeometry.FloatsPerPiece
           val x = body.rects[at] - layer.topLeft.x
@@ -439,6 +473,104 @@ class R39AHNitidezzaTest {
     read("posa")
     checkOutput("arrivo")
     assertTrue("$name vetro scoperto $missing", missing.isEmpty())
+    if (sharp) assertTrue("manca il tratto in viaggio senza campione", direct > 0)
   }
 
+  // Una stessa superficie entra nella via diretta, cambia origine a parità di misura,
+  // poi torna al campione separato. Anche l'export deve tornare al materiale iniziale.
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun ilViaggioRipristinaIlCampioneQuandoLaFinestraSiRestringe() {
+    reserve(600_000L)
+    val small = Rect(350f, 260f, 650f, 432f)
+    val wide = Rect(200f, 260f, 820f, 432f)
+    lateinit var state: FluidPhysicsState
+    compose.setContent {
+      FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
+        val page = rememberGlassBackdrop()
+        val exported = rememberGlassBackdrop()
+        val copy = checkNotNull(exported.layerBackdrop)
+        SideEffect { copy.onDemand = false }
+        state = rememberFluidPhysicsState(FluidFormPresets.capsule(small))
+        Box(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize().glassBackdropSource(page).drawBehind {
+            drawRect(Color(0xff192640))
+            drawRect(Color(0xffffefac), Offset(440f, 0f), Size(116f, size.height))
+          })
+          Box(Modifier.size(390.dp, 320.dp).fluidPhysicsSurfaceInked(
+            state, page, GlassDefaults.controlTint(), role = GlassRole.Interactive,
+            optics = GlassDefaults.buttonOptics(), ink = null, exports = exported,
+            planeJourney = true, travelBounds = small,
+          ))
+          Box(Modifier.offset(y = 360.dp).size(390.dp, 320.dp).drawBehind { drawLayer(copy.graphicsLayer) })
+        }
+      }
+    }
+    repeat(16) { frame(16) }
+    val node = controls().single()
+    val layer = ReflectionHelpers.getField<GraphicsLayer>(node, "graphicsLayer")
+    val travel = ReflectionHelpers.getField<GlassTravelCapture>(node, "recordedPipeline")
+    val sample = ReflectionHelpers.getField<GraphicsLayer>(travel, "sample")
+    fun read(label: String, direct: Boolean): Int {
+      repeat(3) { frame(16) }
+      assertSame(label, travel, ReflectionHelpers.getField<Any>(node, "recordedPipeline"))
+      assertEquals(label, 1f, ReflectionHelpers.getField<Float>(node, "recordedScale"), 0f)
+      assertNotNull(label, layer.renderEffect)
+      if (direct) {
+        assertEquals(label, 1, sample.size.width * sample.size.height)
+        assertNull(label, sample.renderEffect)
+        assertEquals(label, CompositingStrategy.Auto, sample.compositingStrategy)
+      } else {
+        assertTrue(label, sample.size.width > 1)
+        assertNotNull(label, sample.renderEffect)
+        assertEquals(label, CompositingStrategy.Offscreen, sample.compositingStrategy)
+      }
+      val image = R39GlassLegibilityBench.capture(compose.activity.window)
+      try {
+        val original = image.getPixel(500, 346)
+        val copy = image.getPixel(500, 1291)
+        assertEquals(label, original, copy)
+        return copy
+      } finally { image.recycle() }
+    }
+    val first = read("prima", false)
+    repeat(2) {
+      state.snapTo(FluidFormPresets.capsule(wide))
+      read("larga", true)
+      val origin = layer.topLeft
+      val size = layer.size
+      val count = diag.totalCaptures
+      state.snapTo(FluidFormPresets.capsule(wide.translate(16f, 0f)))
+      read("spostata", true)
+      assertEquals(size, layer.size)
+      assertEquals(16, layer.topLeft.x - origin.x)
+      assertEquals(count + 1, diag.totalCaptures)
+      state.snapTo(FluidFormPresets.capsule(small))
+      assertEquals(first, read("ritorno", false))
+    }
+    val settled = diag.totalCaptures
+    repeat(12) { frame(16) }
+    assertEquals(settled, diag.totalCaptures)
+
+    // La finestra richiesta supera il limite con il margine e la griglia. La vecchia
+    // copre ancora la forma. Non perdere il filtro aspettando la lettura del registro.
+    state.snapTo(FluidFormPresets.capsule(wide))
+    read("di nuovo larga", true)
+    val previousSize = layer.size
+    val resources = FluidGlassResources.get(compose.activity)
+    val now = android.os.SystemClock.elapsedRealtimeNanos()
+    ReflectionHelpers.setField(resources, "allocationReadingAtNs", now - 2_000_000_000L)
+    state.snapTo(FluidFormPresets.capsule(wide.copy(left = 192f, right = 828f)))
+    frame(16)
+    assertEquals("AwaitReading", ReflectionHelpers.getField<Any>(node, "lastAdmission").toString())
+    assertTrue(ReflectionHelpers.getField<Boolean>(node, "replay"))
+    assertEquals(previousSize, layer.size)
+    assertNotNull(layer.renderEffect)
+    assertEquals(1, sample.size.width * sample.size.height)
+    assertNull(sample.renderEffect)
+    assertEquals(CompositingStrategy.Auto, sample.compositingStrategy)
+    repeat(8) { frame(16) }
+    assertTrue(ReflectionHelpers.getField<Boolean>(node, "sampled"))
+    assertNotNull(sample.renderEffect)
+    assertEquals(CompositingStrategy.Offscreen, sample.compositingStrategy)
+  }
 }

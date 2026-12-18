@@ -951,8 +951,20 @@ internal class GlassTravelCapture(
   var sampleScale = ordinaryScale
     private set
 
-  fun setBudgetScale(ceiling: Float): Boolean {
-    val next = minOf(ordinaryScale, ceiling)
+  // R39-AH5 · Il viaggio normale campiona al più a metà. A 1 il fondo entra
+  // direttamente nella registrazione del corpo e usa la catena ordinaria.
+  val direct get() = travelling && ordinaryScale < 1f && sampleScale == 1f
+
+  fun setBudgetScale(ceiling: Float): Boolean = selectScale(minOf(ordinaryScale, ceiling))
+
+  fun useDirect(): Boolean {
+    if (!selectScale(1f)) return false
+    sample.renderEffect = null
+    lastFilter = null
+    return true
+  }
+
+  private fun selectScale(next: Float): Boolean {
     if (sampleScale == next) return false
     sampleScale = next
     return true
@@ -965,6 +977,7 @@ internal class GlassTravelCapture(
   fun sharesStorage(other: GlassTravelCapture?) = other != null && other.sample === sample
 
   fun sampleBytes(size: IntSize, bytesPerPixel: Int): Long {
+    if (direct) return 0L
     val width = ceil(size.width * sampleScale).toLong().coerceAtLeast(1L)
     val height = ceil(size.height * sampleScale).toLong().coerceAtLeast(1L)
     val stride = (width * bytesPerPixel + 63L) / 64L * 64L
@@ -999,6 +1012,19 @@ internal class GlassTravelCapture(
   override fun invoke(scope: DrawScope, source: DrawScope.() -> Unit): Unit = with(scope) {
     // Lo scope è il rettangolo intero della registrazione (margine compreso). La sua matrice
     // corrente ha già traslato il margine e scalato per il limite delle texture del dispositivo.
+    if (direct) {
+      // La vecchia display list può ancora tenere la texture del campione. Svuotala
+      // una volta sola. Al ritorno alla catena separata il filtro va reinstallato.
+      if (sample.compositingStrategy != CompositingStrategy.Auto) {
+        sample.compositingStrategy = CompositingStrategy.Auto
+        discard(this, layoutDirection)
+      }
+      GlassLiquidOnDrawBackdrop.invoke(scope, source)
+      return@with
+    }
+    if (travelling && sample.compositingStrategy != CompositingStrategy.Offscreen) {
+      sample.compositingStrategy = CompositingStrategy.Offscreen
+    }
     val extent = size
     val inset = this@GlassTravelCapture.padding
     val outputScale = this@GlassTravelCapture.density / screenDensity
@@ -1128,7 +1154,7 @@ internal fun BackdropEffectScope.glassBody(inputs: GlassDrawInputs, chain: Glass
   glassBodyProbe?.invoke(this, inputs)
   if (!isRuntimeShaderSupported()) return
   padding = inputs.paddingPx
-  val upstream = if (this is GlassTravelCapture) {
+  val upstream = if (this is GlassTravelCapture && !direct) {
     filter(chain, inputs)
     null
   } else chain.upstream(inputs.saturation, inputs.blurPx, inputs.mix)

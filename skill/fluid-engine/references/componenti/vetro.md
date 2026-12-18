@@ -1891,6 +1891,22 @@ registrata, compreso il margine, nella scala del layer. Se la sagoma è ancora c
 la cattura. Altrimenti la si scarta e si ritenta nello stesso disegno con i ripieghi e i limiti abituali.
 Si verifica in `R39AHNitidezzaTest` invertendo il passaggio tra Libreria e Home a 600 kB liberi.
 
+**R39-AH5. Il bordo durante l'inversione.** Quando il registro rifiuta la finestra di un controllo
+fisico Liquid in viaggio, a volte basta eliminare il campione separato per tenere il filo a scala 1.
+Si considera la misura effettiva con i margini e le righe allineate a 64 byte. A 4 byte per pixel
+una finestra di 646 × 198 costa 1.039.104 byte per l'uscita filtrata a doppio buffer. Con il campione
+a metà lato servirebbero altri 266.112 byte. La sola uscita entra nel limite delle piccole catture
+di 1 MiB. Il filtro legge direttamente il fondale a scala 1 e costa più pixel di sfocatura.
+
+Il nodo riprova al massimo una volta per disegno. Svuota il layer del campione e ne toglie il filtro.
+Se cambia la misura rivaluta la cattura ordinaria. Se deve aspettare una lettura della memoria,
+conserva la finestra diretta con il suo filtro solo finché copre la sagoma secondo R39-AH3.
+Un cambio di origine a parità di misura sposta la lettura senza rinegoziare il campione.
+Il profilo semplice, le superfici a 8 byte per pixel e le finestre che raggiungono il limite
+conservano i ripieghi precedenti, compresa la riduzione del bordo.
+`R39AHNitidezzaTest` segue il tondo fotogramma per fotogramma e verifica il ritorno al campione
+separato anche nel materiale esportato.
+
 **F7.3b. Menu in viaggio.** La capsula o il seme e il pannello definiscono il rettangolo di cattura. Il margine comprende oltrepasso, coda, ombra, rifrazione e sfocatura. Il campione dimezzato e la finitura si allineano alla griglia della finestra. Il campo, il clip delle voci e la sonda mantengono le coordinate del palco. Il velo del menu modale conserva blur e tinta in una texture alla risoluzione del display. Durante la dissolvenza l'alpha agisce sul risultato composto. La texture occupa spazio per tutta la vita del velo e si aggiorna quando il materiale cambia. Il confronto delle fence GPU sul tablet misura il guadagno.
 
 **F7.3d. Dissolvenza del velo.** Nei menu con fondale, `FluidGlassModalScrim` applica l'opacità al layer

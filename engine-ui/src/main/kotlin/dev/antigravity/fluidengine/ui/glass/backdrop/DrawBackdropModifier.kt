@@ -14,6 +14,7 @@
  *   - skip a detached node's draw and refresh its layer on reuse.
  *   - separate the resolution of controls from their backdrop sample (R39-AH).
  *   - discard held captures that leave part of a moving control uncovered (R39-AH3).
+ *   - retry a small travelling control without the separate sample after denial (R39-AH5).
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -775,7 +776,7 @@ internal class BackdropCaptureResolution {
 
 internal const val ReducedScaleFactor = 0.5f
 internal const val LargeCapturePixels = 262_144f
-private enum class CaptureAdmission { Ready, AwaitReading, CropControl, Denied }
+private enum class CaptureAdmission { Ready, AwaitReading, CropControl, TryDirect, RestoreSample, Denied }
 
 /** Pixels. Half of the 8192 that has been the floor of the Android hardware requirement for years. */
 internal const val MaxBackdropTextureDimension = 4096f
@@ -1744,8 +1745,17 @@ private class DrawBackdropNode(
 
     private fun rowBytes(width: Long) = (width * bytesPerPixel + 63L) / 64L * 64L
 
-    private fun reserveCapture(record: IntSize, travel: GlassTravelCapture?): CaptureAdmission {
+    private fun reserveCapture(record: IntSize, travel: GlassTravelCapture?, mayTryDirect: Boolean): CaptureAdmission {
         val filtered = effectScope.renderEffect != null
+        // R39-AH5 · Solo la finestra fisica già ritagliata, con il suo margine reale.
+        // Il doppio buffer dell'uscita deve entrare da solo nel limite ordinario.
+        val compact = travel?.travelling == true && travel.ordinaryScale < 1f && physicalControl && !simple && filtered &&
+            effectiveScale == 1f && bytesPerPixel == 4 && (effects as WindowedBackdropEffects).region != null &&
+            record.width <= MaxBackdropTextureDimension && record.height <= MaxBackdropTextureDimension &&
+            rowBytes(record.width.toLong()) * record.height * 2 < FloorCaptureBytes
+        if (travel?.direct == true && (!compact || mayTryDirect && record != recordedSize)) {
+            return CaptureAdmission.RestoreSample
+        }
         val sampleScale = travel?.sampleScale ?: 0f
         val sameStorage = travel?.sharesStorage(residentSample) ?: (residentSample == null)
         if (sameStorage && record == residentSize && filtered == residentFiltered && sampleScale == residentSampleScale) {
@@ -1770,7 +1780,7 @@ private class DrawBackdropNode(
         }
         if (nextBytes == 0L) return CaptureAdmission.Ready
         // F7.26f: al gradino più basso il registro non si chiede: una cattura oltre [FloorCaptureBytes] scende di scala.
-        if (floor) return CaptureAdmission.Denied
+        if (floor) return if (compact && mayTryDirect) CaptureAdmission.TryDirect else CaptureAdmission.Denied
         if (waitForBytes > 0L && nextBytes >= waitForBytes) {
             GlassFrameDiagnostics.event("glassWaitBytes", this) { "bytes=$nextBytes waiting=$waitForBytes denied=$budgetDenied front=$front" }
             return CaptureAdmission.Denied
@@ -1804,6 +1814,7 @@ private class DrawBackdropNode(
             effectsUpdates.invalidate()
             return CaptureAdmission.CropControl
         }
+        if (compact && mayTryDirect && !budgetDenied) return CaptureAdmission.TryDirect
         GlassFrameDiagnostics.event("glassBudgetDenied", this) {
             "size=$record bytes=$nextBytes held=$residentBytes limit=${resources.budget.usage(FluidMemoryCategory.GLASS).limitBytes}" +
                 " used=${resources.budget.usage(FluidMemoryCategory.GLASS).usedBytes} out=$effectiveScale sample=${travel?.sampleScale}" +
@@ -2066,7 +2077,7 @@ private class DrawBackdropNode(
      * (sullo schermo e nel materiale esportato), ma si decide e si rifa' una volta sola per
      * fotogramma: prima la decisione stava dentro il disegno, e l'export la ripeteva.
      */
-    private fun DrawScope.refreshCapture(): CaptureAdmission {
+    private fun DrawScope.refreshCapture(mayTryDirect: Boolean): CaptureAdmission {
         val layer = graphicsLayer
         if (layer != null) {
             val padding = padding
@@ -2215,7 +2226,7 @@ private class DrawBackdropNode(
             }
 
             if (filterNeedsCredit && !needsRecord) {
-                val admission = reserveCapture(recordSize, activeSample)
+                val admission = reserveCapture(recordSize, activeSample, mayTryDirect)
                 if (admission != CaptureAdmission.Ready) return admission
                 try {
                     layer.renderEffect = effectScope.renderEffect
@@ -2229,7 +2240,7 @@ private class DrawBackdropNode(
             }
 
             if (needsRecord) {
-                val admission = reserveCapture(recordSize, activeSample)
+                val admission = reserveCapture(recordSize, activeSample, mayTryDirect)
                 if (admission != CaptureAdmission.Ready) return admission
                 recordedRegion = region
                 originalExtent = Size((fullWidth + border).toFloat(), (fullHeight + border).toFloat())
@@ -2586,6 +2597,15 @@ private class DrawBackdropNode(
                 return
             }
         }
+        // Una sola riprova diretta per disegno. La scelta vale per la registrazione
+        // che l'ha ottenuta, non per un nuovo viaggio o per un'altra taglia.
+        var direct = sampled && recordedPipeline?.direct == true
+        if (direct && recordedPipeline !== onDrawBackdrop) {
+            discardRecording()
+            direct = false
+        }
+        val hadDirect = direct
+        var mayTryDirect = true
         while (replay) {
             val previous = effectiveScale
             val travel = sampleFor(size, target)
@@ -2593,16 +2613,34 @@ private class DrawBackdropNode(
             activeSample = travel
             // F7.18: col campione separato il tetto scende anche sull'uscita ([outputBudget]), non solo sul campione.
             effectiveScale = budgetedScale(target, travel != null, yieldCap)
-            val sampleChanged = travel?.setBudgetScale(minOf(budgetScale, nativeRoleCeiling, yieldCap)) == true
+            val sampleChanged = if (direct) travel?.useDirect() == true
+                else travel?.setBudgetScale(minOf(budgetScale, nativeRoleCeiling, yieldCap)) == true
             val changed = effectScope.update(this, effectiveScale)
             if (sampleChanged || newPipeline) surfaceDirty = true
             effectsUpdates.onDraw(scopeChanged = changed || sampleChanged || newPipeline)
-            val admission = refreshCapture()
+            val admission = refreshCapture(mayTryDirect)
             if (admission == CaptureAdmission.CropControl) continue
+            if (admission == CaptureAdmission.TryDirect) {
+                direct = true
+                mayTryDirect = false
+                continue
+            }
+            if (admission == CaptureAdmission.RestoreSample) {
+                direct = false
+                continue
+            }
             lastAdmission = admission
             if (admission == CaptureAdmission.Ready) {
                 if (nativeSampleLayer != null && travel !== nativeSample && !surfaceDirty) releaseNativeSample()
                 break
+            }
+            if (hadDirect && !direct && sampled) {
+                // Il layer tenuto contiene la sorgente senza blur. Nell'attesa di una
+                // lettura si può rigiocare solo col suo filtro e se copre ancora il campo.
+                if (admission == CaptureAdmission.AwaitReading && travel != null &&
+                    effectiveScale == layerScale && !recordingIsBare() && !recordingMissesControl()) {
+                    effectsUpdates.onDraw(scopeChanged = travel.useDirect())
+                } else discardRecording(keepLayer = true)
             }
             if (sharpBottomEdge) {
                 if (admission == CaptureAdmission.Denied) {

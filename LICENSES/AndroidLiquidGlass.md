@@ -302,6 +302,10 @@ Le modifiche fatte finora:
     Se la cattura richiesta non entra e quella precedente tronca la sagoma, il nodo la scarta
     e riprova entro lo stesso limite di memoria.
 
+30. **Filtro diretto dei piccoli controlli in viaggio** (4.0, `DrawBackdropModifier.kt`, R39-AH5).
+    Dopo il rifiuto della cattura con campione separato il nodo può riprovare con il solo
+    layer di uscita filtrato, entro lo stesso limite. A ogni nuova misura rivaluta il campione.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

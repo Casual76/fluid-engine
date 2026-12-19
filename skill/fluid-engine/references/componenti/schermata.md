@@ -672,6 +672,14 @@ comune (`rememberFluidCollapseScroll(state)` per l'una o l'altra). Il tocco sull
 perche' la pellicola chiara della barra sopra una foto e' sbagliata). `contentTranslation` e' l'offset dell'elastico se la
 lista ne ha uno: il titolo agganciato e' saldato anche al suo rimbalzo.
 
+**Arrivo su una scheda già scorsa (R39 · AG9).** La prima voce della lista o della griglia può contenere
+altro sotto il titolo. Se lo scorrimento ha già coperto tutta la distanza verticale fra le due linee di base,
+il titolo entra insieme alla barra anche quando l'indice della prima voce è ancora zero. Nel passaggio fra
+schede alla pari la pagina si sposta solo in orizzontale. La barra può quindi riconoscere l'aggancio completo
+appena ha la misura verticale. Se manca la misura o il titolo è a metà strada, con indice zero aspetta la
+posa come prima. Le ancore complete si calcolano sempre a pagina ferma e davanti. La stima si usa solo sulla
+scheda in arrivo e decade se un altro movimento interrompe il passaggio.
+
 **Trappole.**
 
 - `FluidCollapsingTitle` **primo e senza niente sopra**: il progresso e' derivato dalla posizione misurata di quell'item.

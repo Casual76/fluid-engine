@@ -210,6 +210,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.page.FluidPageBarSlot
 import dev.antigravity.fluidengine.ui.page.FluidPageBarSpec
+import dev.antigravity.fluidengine.ui.page.FluidPageMove
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageTransition
@@ -1066,6 +1067,25 @@ internal class FluidTitleMorphState(
       compactWidthInScreen.isFinite() &&
       compactLocalBaseline.isFinite()
 
+  var peerArrival: () -> Boolean = { false }
+  private var peerBaseline by mutableFloatStateOf(Float.NaN)
+
+  /**
+   * R39 · AG9. La prima voce può continuare sotto il titolo per centinaia di pixel. Fra schede la
+   * pagina scorre solo in orizzontale, quindi la distanza verticale basta a riconoscere un titolo
+   * già del tutto agganciato. Per le posizioni intermedie servono entrambe le ancore, come prima.
+   */
+  fun collapseProgress(scrolledPx: Float): Float {
+    if (isMeasured) return titleCollapseProgress(scrolledPx, travelPx)
+    if (scrolledPx == Float.POSITIVE_INFINITY) return 1f
+    if (scrolledPx <= 0f || !peerBaseline.isFinite()) return 0f
+    // Se il passo viene interrotto, la scheda in uscita o coperta perde subito la stima.
+    // Davanti, invece, la conserva fino a refresh(), anche nel primo fotogramma a riposo.
+    if (frozen() && !peerArrival()) return 0f
+    val distance = restingBaselineInScreen - peerBaseline
+    return if (distance.isFinite() && distance > 1f && scrolledPx >= distance) 1f else 0f
+  }
+
   fun onExpandedTextLayout(result: TextLayoutResult) {
     expandedLineCount = result.lineCount
     expandedFirstBaseline = result.firstBaseline
@@ -1090,7 +1110,9 @@ internal class FluidTitleMorphState(
 
   fun onScreenPositioned(coordinates: LayoutCoordinates) {
     screenCoordinates = coordinates
-    rebuildCompact()
+    // L'origine viene riposizionata a ogni passo orizzontale. Durante il passo basta la prima
+    // misura verticale. Se cambiano il testo o il posto nella barra, la rifanno i loro callback.
+    if (!peerBaseline.isFinite() || !frozen()) rebuildCompact()
   }
 
   fun onCompactSlotPositioned(coordinates: LayoutCoordinates) {
@@ -1099,7 +1121,8 @@ internal class FluidTitleMorphState(
   }
 
   private fun rebuildCompact() {
-    if (frozen()) return
+    val hold = frozen()
+    if (hold && (!peerArrival() || isMeasured)) return
     val coordinates = compactSlotCoordinates ?: return
     val screen = screenCoordinates ?: return
     if (!coordinates.isAttached || !screen.isAttached || compactTextSize == IntSize.Zero) return
@@ -1110,11 +1133,16 @@ internal class FluidTitleMorphState(
     // navigation rail's inset, a split-screen pane — cancels out instead of becoming a translation.
     val slotTopLeft = screen.localPositionOf(coordinates, Offset.Zero)
     val slotSize = coordinates.size
+    val baseline = slotTopLeft.y + (slotSize.height - compactTextSize.height) / 2f + compactLocalBaseline
+    if (hold) {
+      peerBaseline = baseline
+      return
+    }
     screenWidthInScreen = screen.size.width.toFloat()
     compactWidthInScreen = compactTextSize.width.toFloat()
     compactLeftInScreen = slotTopLeft.x + (slotSize.width - compactTextSize.width) / 2f
-    compactBaselineInScreen =
-      slotTopLeft.y + (slotSize.height - compactTextSize.height) / 2f + compactLocalBaseline
+    compactBaselineInScreen = baseline
+    peerBaseline = Float.NaN
   }
 }
 
@@ -2290,6 +2318,9 @@ internal fun FluidTitleMorphState.FollowPageHost() {
   headingCompensation = remember(pageTransition, page) {
     { if (page != null && pageTransition != null) pageTransition.headingCompensation(page) else 0f }
   }
+  peerArrival = remember(pageTransition, page) {
+    { page != null && pageTransition?.kind == FluidPageMove.Peer && pageTransition.to == page }
+  }
   val routeFront = LocalFluidRouteFront.current
   frozen = if (pageTransition == null) {
     { false }
@@ -2319,13 +2350,7 @@ internal fun rememberCollapseProgress(
     // Before LazyColumn's first layout there is no evidence that the title has collapsed. Reporting
     // one here made the compact title and full-strength blur flash over every entering screen.
     if (listState.layoutInfo.visibleItemsInfo.isEmpty()) return@derivedStateOf 0f
-    if (!titleMorphState.isMeasured) {
-      return@derivedStateOf if (listState.firstVisibleItemIndex > 0) 1f else 0f
-    }
-    titleCollapseProgress(
-      scrolledPx = listState.titleScrollOffsetPx(),
-      travelPx = titleMorphState.travelPx,
-    )
+    titleMorphState.collapseProgress(listState.titleScrollOffsetPx())
   }
 }
 

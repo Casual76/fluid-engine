@@ -147,16 +147,8 @@ fun rememberFluidTitleCollapse(
       // Before the first layout there is no evidence that the title has collapsed. Reporting one
       // here made the compact title and full-strength blur flash over every entering screen.
       if (!scroll.hasItems) return@derivedStateOf 0f
-      if (!morph.isMeasured) {
-        return@derivedStateOf if (scroll.firstVisibleItemIndex > 0) 1f else 0f
-      }
-      titleCollapseProgress(
-        scrolledPx = if (scroll.firstVisibleItemIndex > 0) {
-          Float.POSITIVE_INFINITY
-        } else {
-          scroll.firstVisibleItemScrollOffset.toFloat()
-        },
-        travelPx = morph.travelPx,
+      morph.collapseProgress(
+        if (scroll.firstVisibleItemIndex > 0) Float.POSITIVE_INFINITY else scroll.firstVisibleItemScrollOffset.toFloat(),
       )
     }
   }

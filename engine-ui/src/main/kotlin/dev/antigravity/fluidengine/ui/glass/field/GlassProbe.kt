@@ -699,7 +699,9 @@ internal class GlassProbeState(
     this.stats = stats
     val value = glassFlipValue(stats, by)
     val grouped = if (by == GlassFlipBy.Luminance) group?.value(stats, filter) ?: Float.NaN else Float.NaN
-    filter.sample(nowMillis, if (grouped.isFinite()) grouped else value)
+    val input = if (grouped.isFinite()) grouped else value
+    filter.sample(nowMillis, input)
+    (group as? GlassProbeSamplePhase)?.onSample(input)
     target = filter.target(nowMillis, stats)
     readings++
   }
@@ -744,6 +746,13 @@ internal class GlassProbeCells(val values: FloatArray) {
  */
 internal fun interface GlassProbeGroupReading {
   fun value(stats: GlassBackdropStats, filter: GlassAdaptiveFilter): Float
+}
+
+/** R39-AG8 · Solo la barra fra pari associa alla lettura la fase in cui è stata presa.
+ * Il valore consegnato è lo stesso dato al filtro, compresa la decisione di gruppo. */
+internal interface GlassProbeSamplePhase : GlassProbeGroupReading {
+  fun onThumbnail(ready: Boolean)
+  fun onSample(input: Float)
 }
 
 /**
@@ -1611,6 +1620,7 @@ internal class GlassProbeNode(
       recordedGeometry = geometry
       thumbnailDirty = false
     }
+    (state.group as? GlassProbeSamplePhase)?.onThumbnail(ready = true)
     return true
   }
 
@@ -1636,6 +1646,7 @@ internal class GlassProbeNode(
     // Una lettura che torna senza abbastanza da leggere (una sorgente vuota o non registrata) non è una lettura (F2.3c):
     // per lo schedulatore è a vuoto, e dopo il tetto la cadenza fissa si ferma.
     scheduler.onReadDone(now, if (outcome == GlassProbeOutcome.Read && !delivered) GlassProbeOutcome.Empty else outcome)
+    if (!delivered) (state.group as? GlassProbeSamplePhase)?.onThumbnail(ready = false)
     if (delivered && stats != null) {
       // F7.33d: la lettura vale dal cambio dello sfondo che l'ha chiesta, non da quando arriva: la cadenza della sonda
       // (fino a 120 ms) e il lettore (10–30 ms) non si sommano più all'attesa del filtro.

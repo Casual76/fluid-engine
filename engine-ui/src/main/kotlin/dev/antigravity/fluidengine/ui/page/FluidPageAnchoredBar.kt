@@ -170,6 +170,13 @@ import dev.antigravity.fluidengine.ui.glass.field.glassTravelShadowReachDp
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState.PageRole
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassSharedHost
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
+import dev.antigravity.fluidengine.ui.fluid.fluidScrollEdgeShadeOf
+import dev.antigravity.fluidengine.ui.glass.field.GlassProbeGroupReading
+import dev.antigravity.fluidengine.ui.glass.field.GlassProbeSamplePhase
+import dev.antigravity.fluidengine.ui.glass.field.GlassProbeState
+import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
+import dev.antigravity.fluidengine.ui.fluid.GlassAdaptiveState
+import dev.antigravity.fluidengine.ui.fluid.GlassInk
 import dev.antigravity.fluidengine.ui.fluid.GlassInkContent
 
 /**
@@ -448,13 +455,15 @@ internal fun BoxScope.FluidAnchoredBar(
   // R6-C3d · Quella nata dalla memoria continua da quanta misura mostrava la decisione di prima ([FluidBarShadeMemory.shown]):
   // alla fine dello zoom di «Duna» la decisione della transizione poteva non aver letto, o avere la misura ancora in entrata,
   // e i tasti ospitati cambiavano aspetto nel fotogramma del cambio.
-  val shade = if (scrollEdge && barBackdrop != null) {
+  val seed = if (scrollEdge && restPage != null) shadeMemory.seedOf(restPage) else null
+  val betweenPeers = moving && combined != null && combined === barBackdrop && state.kind == FluidPageMove.Peer
+  val reading = if (scrollEdge && barBackdrop != null) {
     key(barBackdrop) {
-      val next = rememberFluidScrollEdgeShade(barBackdrop, seed = restPage?.let { shadeMemory.seedOf(it) }, enterFrom = shadeMemory.shown)
+      val next = rememberFluidScrollEdgeShade(barBackdrop, seed = seed, enterFrom = shadeMemory.shown)
       // R39-AG5 · Fra due schede i comandi restano visibili. Solo il fondale impilato
       // nasce dal tono mostrato, senza scrivere nella sonda né nella memoria delle pagine.
       // La prima lettura del nuovo fondale prende il comando con il giro di sempre.
-      if (moving && combined === barBackdrop && state.kind == FluidPageMove.Peer) {
+      if (betweenPeers) {
         remember(next, shadeMemory) {
           Snapshot.withoutReadObservation {
             val from = shadeMemory.shown
@@ -467,12 +476,42 @@ internal fun BoxScope.FluidAnchoredBar(
   } else {
     NoScrollEdgeShade
   }
-  SideEffect { shadeMemory.shown = shade.host }
-  if (restPage != null) shadeMemory.Follow(restPage, shade)
+  // R39-AG6 · Solo il primo fondale a riposo dello stesso arrivo fra pari. La pagina,
+  // il suo fondale o il tema possono cambiare anche mentre si aspetta la lettura.
+  val arrival = remember(shadeMemory, upperKey, upperBackdrop) { object { var trip: PeerBarReading? = null } }
+  val probe = reading.probe
+  val group = probe?.group
+  val trip = if (betweenPeers && group != null && upperSpec?.toolbar?.viewerLayout != true && lowerSpec?.toolbar?.viewerLayout != true) {
+    // Conserva il calcolo delle tre zone della striscia, anche nelle ricomposizioni.
+    remember(probe, state) { PeerBarReading(state, probe, group) }.also { probe.group = it }
+  } else null
+  // L'ultima lettura fatta con la nuova pagina davanti vale fino alla prima
+  // decisione propria. La sonda e le icone di sistema restano quelle della pagina.
+  val phase = remember(arrival, reading) {
+    if (!moving && restPage != null && seed == null) arrival.trip?.lastPhase else null
+  }
+  val shade = if (phase != null && reading.host?.appearance?.isMeasured == false) {
+    // Con moto ridotto i due strati coincidono e la sonda può leggere solo
+    // all'inizio della dissolvenza. In quel caso si copre la sola composizione
+    // di ingresso, mai tutta l'attesa se la pagina non risponde.
+    val once = if (phase == PeerBarPhase.Crossfade) remember(arrival, reading) { mutableStateOf(true) } else null
+    if (once?.value == false) reading else {
+      if (once != null) SideEffect { once.value = false }
+      val lightVeil = if (darkTheme) fluidOpaqueThemeBackground(false, Color.Unspecified) else Color.Unspecified
+      remember(arrival, reading) {
+        Snapshot.withoutReadObservation { reading.untilFirstReading(arrival.trip, lightVeil) }
+      }
+    }
+  } else reading
+  SideEffect {
+    arrival.trip = trip
+    shadeMemory.shown = shade.host
+  }
+  if (restPage != null) shadeMemory.Follow(restPage, reading)
   // F7.33f: la pagina di cui la barra legge la registrazione (il visore a riposo) sa la decisione della barra, per l'ora e
   // le icone di sistema. Fra due pagine (le registrazioni impilate) nessuna: la pagina tiene l'ultima decisione.
-  FluidBarShadePublish(shown.lastOrNull { it.second.backdrop === barBackdrop }?.second?.shadeSink, shade)
-  FluidPageBarBackdropTrace.onShade?.let { trace -> SideEffect { trace(shade) } }
+  FluidBarShadePublish(shown.lastOrNull { it.second.backdrop === barBackdrop }?.second?.shadeSink, reading)
+  FluidPageBarBackdropTrace.onShade?.let { trace -> SideEffect { trace(reading) } }
   // La variante del gesto che segue il dito (interruttore delle prove, spento di serie): solo col modello, solo mentre
   // il dito tiene la pagina, e solo fra due pagine che la barra conosce.
   val fingerLayer = followFinger && modelMode && moving && state.kind == FluidPageMove.Back &&
@@ -1675,8 +1714,70 @@ internal object FluidPageBarLegacyRow {
 internal object FluidPageBarBackdropTrace {
   var onBackdrop: ((GlassBackdropState, Boolean) -> Unit)? = null
 
-  /** R6-C3c, per le prove: la decisione della striscia che la barra dà ai suoi tasti, a ogni composizione. */
+  /** La decisione della sonda propria. Prima che legga, la barra può mostrare la misura del viaggio. */
   var onShade: ((dev.antigravity.fluidengine.ui.fluid.FluidScrollEdgeShade) -> Unit)? = null
+}
+
+// R39-AG8 · La sonda legge entrambe le pagine. L'istante che conta è quello
+// della miniatura, anche se il risultato arriva quando la scheda è già davanti.
+private enum class PeerBarPhase { Departure, Crossfade, Arrival }
+
+private class PeerBarReading(
+  private val state: FluidPageHostState,
+  val probe: GlassProbeState,
+  group: GlassProbeGroupReading,
+) : GlassProbeSamplePhase, GlassProbeGroupReading by group {
+  private var captured: PeerBarPhase? = null
+  var arrivalDark: Boolean? = null
+    private set
+  var lastPhase: PeerBarPhase? = null
+    private set
+
+  private fun phase() = Snapshot.withoutReadObservation {
+    when {
+      state.kind != FluidPageMove.Peer -> PeerBarPhase.Departure
+      FluidPageMotion.pageIsFront(state.frontFraction(), isUpper = true) -> PeerBarPhase.Arrival
+      state.crossfading && state.progress > 0f -> PeerBarPhase.Crossfade
+      else -> PeerBarPhase.Departure
+    }
+  }
+
+  override fun onThumbnail(ready: Boolean) {
+    captured = if (ready) phase() else null
+  }
+
+  override fun onSample(input: Float) {
+    // Una lettura diretta, senza miniatura, è presa alla consegna.
+    val at = captured ?: phase()
+    captured = null
+    // Come alla prima lettura della pagina, senza la permanenza del composito.
+    arrivalDark = when {
+      at == PeerBarPhase.Departure -> null
+      input < probe.filter.darkBelow -> true
+      input > probe.filter.lightAbove -> false
+      else -> null
+    }
+    lastPhase = if (arrivalDark == null) null else at
+  }
+}
+
+private fun FluidScrollEdgeShade.untilFirstReading(trip: PeerBarReading?, lightVeil: Color): FluidScrollEdgeShade {
+  val dark = trip?.arrivalDark ?: return this
+  val stats = trip.probe.stats ?: return this
+  val target = trip.probe.target.copy(dark = dark)
+  val visible = GlassAdaptiveState().apply {
+    reset(darkTheme, flipping = true, inking = true)
+    seed(target, stats, darkTheme, continuous = false)
+  }
+  // Il modificatore mantiene la sonda della pagina. In tema scuro il lato
+  // chiaro si ottiene cambiando il velo, come in rememberFluidScrollEdgeShade.
+  return FluidScrollEdgeShade(
+    modifier = modifier,
+    darkContent = if (darkTheme) darkContent else { { fluidScrollEdgeShadeOf(visible.sideNow) } },
+    veil = if (darkTheme && !target.dark) { { lightVeil } } else veil,
+    host = visible, darkTheme = darkTheme,
+    ink = GlassInk(large = false).apply { bind(visible, darkTheme) },
+  )
 }
 
 /**

@@ -237,8 +237,17 @@ Il posto e' `LocalFluidPageBar` (interno): l'host lo da' a ogni pagina; `FluidSc
   Quando la barra comincia a leggere i due fondali impilati, il vetro Liquid parte dal tono già mostrato, se misurato. La sonda nuova decide alla sua prima lettura.
   Se cambia lato, corpo e inchiostro seguono [il giro dei piccoli](vetro.md), con un breve calo di contrasto al centro. Con movimento ridotto passano insieme al lato nuovo, senza sfumare.
   La lettura del viaggio resta fuori dalla memoria delle pagine e dalla decisione per le icone di sistema. A riposo ogni pagina ritrova la propria misura (R6-C3c/d).
-  Una pagina mai letta usa il tema fino alla sua prima misura. Il cambio di tema azzera la memoria (MG-16).
-  `R39AG5PeerShadeTest` controlla la ricetta del corpo, l'inchiostro, il ritorno rapido, le pagine di luminosità opposta e la quiete dopo il viaggio.
+- **Al primo arrivo fra pari** (R39-AG6/7/8), se la scheda non ha ancora una misura propria, la barra Liquid considera la fase in cui è stata presa l'ultima miniatura del viaggio.
+  Conta quale scheda era davanti secondo l'host alla presa, anche quando il dato arriva in ritardo. Il filtro del viaggio può trattenere per un secondo il primo lato scelto.
+  Alla posa la barra valuta il dato più recente preso con la nuova scheda davanti, con le soglie della prima lettura e la regola delle tre zone della striscia.
+  Se il dato indica il lato opposto a quello trattenuto, la barra completa il cambio di lato. Il passaggio può essere netto.
+  Striscia, titolo e comandi restano d'accordo anche quando la lista è già scorsa. La sonda della pagina decide appena è pronta.
+  Se il viaggio non ha letto, ha letto soltanto la partenza o il dato ricade fra le due soglie, vale il tema.
+  Con movimento ridotto una misura presa a dissolvenza già iniziata, prima che la nuova scheda sia davanti, vale al massimo per la composizione d'ingresso.
+  Su due sfondi scuri con tema chiaro il vetro può ancora schiarirsi se manca una misura valida. Nessun timer o sonda aggiuntiva mantiene l'aspetto provvisorio.
+  La memoria della scheda e le icone di sistema aspettano la decisione propria. Un cambio di fondale o di tema interrompe l'attesa. Il cambio di tema azzera la memoria (MG-16).
+  Lo zoom, il visore e i viaggi avanti e indietro nella pila conservano le proprie regole.
+  `R39AG5PeerShadeTest` confronta il corpo e l'inchiostro del comando, il colore del titolo e i parametri della striscia. Copre letture tardive e assenti, ritorno rapido, fondi opposti e lavoro a riposo.
 - **Il titolo grande e' contenuto, quello agganciato e' chrome.** Il titolo grande viaggia con la sua pagina, allo stesso pixel (la barra legge `pageOffsetX`/`pageScale` dello stato, la stessa geometria del layer); dove la pagina sopra copre quella sotto la barra lo ritaglia (`upperCoverage`). Il titolo agganciato resta fermo:
   quello che esce sparisce nella prima meta' e scivola di `BarTitleShiftDp` = 16 dp verso l'uscita; quello che arriva compare dal 40% e arriva dallo stesso lato (`barTitleFrame`). Si ferma prima del tasto indietro e delle azioni (misura di `FluidTopBarControls`, 3.0.1).
 - **La riga dei tasti resta a qualità piena mentre le pagine si muovono.** Durante una transizione la qualità del vetro scende a `FluidGlassQuality.ScrollingFloor` (0,25) per il vetro della barra sotto e per le pagine, ma non per la riga dei tasti (la superficie che viaggia, il tasto indietro e le azioni: `LocalFluidGlassQuality provides null`): a un quarto della risoluzione il filo dei tasti diventava un filo grigio senza la riga chiara per tutto il viaggio, e un tasto nato durante la transizione compariva col bordo a scatto a pagina posata.

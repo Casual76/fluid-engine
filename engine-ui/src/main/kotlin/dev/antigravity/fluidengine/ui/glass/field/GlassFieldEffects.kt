@@ -955,6 +955,9 @@ internal class GlassTravelCapture(
   // direttamente nella registrazione del corpo e usa la catena ordinaria.
   val direct get() = travelling && ordinaryScale < 1f && sampleScale == 1f
 
+  // Solo per provare la via diretta. Il registro controlla di nuovo la misura effettiva.
+  var canTrimWindow = false
+
   fun setBudgetScale(ceiling: Float): Boolean = selectScale(minOf(ordinaryScale, ceiling))
 
   fun useDirect(): Boolean {

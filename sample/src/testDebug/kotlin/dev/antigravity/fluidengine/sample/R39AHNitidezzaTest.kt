@@ -26,6 +26,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -42,6 +45,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurfaceInked
 import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidPhysicsState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
+import dev.antigravity.fluidengine.ui.glass.backdrop.directWindowTrim
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
@@ -368,7 +372,12 @@ class R39AHNitidezzaTest {
   @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
   fun ilRientroABandeNonTrattieneUnSecondoCampione() = invert("filoBande", stripes = true, sharp = true, room = 3_200_000L)
 
-  private fun invert(name: String, stripes: Boolean = false, sharp: Boolean = false, room: Long = 600_000L) {
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun ilRientroConMargineDiGrigliaMantieneIlFilo() = invert("margine", sharp = true, ms = 178)
+
+  private fun invert(
+    name: String, stripes: Boolean = false, sharp: Boolean = false, room: Long = 600_000L, ms: Int = 128,
+  ) {
     reserve(room)
     compose.setContent {
       FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
@@ -435,7 +444,12 @@ class R39AHNitidezzaTest {
     repeat(18) { frame(16) }
     read("inizio")
     screen = "Home"
-    repeat(8) { frame(16) }
+    repeat(ms / 16) { frame(16) }
+    val rest = (ms % 16).toLong()
+    if (rest > 0) {
+      compose.mainClock.advanceTimeBy(rest, ignoreFrameDuration = true)
+      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(rest))
+    }
     screen = "Libreria"
     val shots = setOf(2, 6, 9, 12, 16, 20, 24, 26, 27, 40, 55)
     repeat(56) { step ->
@@ -448,7 +462,8 @@ class R39AHNitidezzaTest {
           val scale = ReflectionHelpers.getField<Float>(node, "recordedScale")
           if (scale != 1f) missing += "passo $step scala $scale"
           val travel = ReflectionHelpers.getField<GlassTravelCapture?>(node, "recordedPipeline")
-          if (travel?.travelling == true && layer.size.width == 646 && layer.size.height == 198) {
+          val expected = if (ms == 178) IntSize(662, 195) else IntSize(646, 198)
+          if (travel?.travelling == true && layer.size == expected) {
             val sample = ReflectionHelpers.getField<GraphicsLayer>(travel, "sample")
             assertEquals("campione ancora vivo", 1, sample.size.width * sample.size.height)
             assertNull(sample.renderEffect)
@@ -474,6 +489,99 @@ class R39AHNitidezzaTest {
     checkOutput("arrivo")
     assertTrue("$name vetro scoperto $missing", missing.isEmpty())
     if (sharp) assertTrue("manca il tratto in viaggio senza campione", direct > 0)
+  }
+
+  @Test fun ilMargineDiGrigliaRispettaLoStrideELeFrazioni() {
+    val region = IntRect(320, 320, 912, 448)
+    fun trim(right: Float, bottom: Float) =
+      directWindowTrim(region, Rect(334.2f, 333.9f, right, bottom), 35)
+
+    // 672 × 195 × 8, oppure 656 × 198 × 8 se manca spazio sul fondo.
+    assertEquals(IntSize(0, 3), trim(902.67f, 437.03f))
+    assertEquals(IntSize(0, 3), trim(903.67f, 438.03f))
+    assertEquals(IntSize(0, 3), trim(912f, 445f))
+    assertEquals(IntSize(6, 0), trim(906f, 445.001f))
+    assertEquals(IntSize.Zero, trim(906.001f, 445.001f))
+    assertEquals(IntSize.Zero, trim(912f, 448f))
+
+    // 512 × 256 × 8 è esattamente il limite. Un pixel in meno a destra
+    // non salva un blocco. Una riga intera in meno invece basta.
+    val exact = IntRect(0, 0, 512, 256)
+    assertEquals(IntSize.Zero, directWindowTrim(exact, Rect(0f, 0f, 511f, 255.001f), 0))
+    assertEquals(IntSize(0, 1), directWindowTrim(exact, Rect(0f, 0f, 511f, 255f), 0))
+    assertEquals(IntSize.Zero, directWindowTrim(exact.copy(bottom = 255), Rect(0f, 0f, 490f, 245f), 0))
+  }
+
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun laGrigliaCedeSoloLeRigheNecessarieAlViaggio() = grid(600_000L, IntSize(662, 195))
+
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun senzaRigheLibereLaGrigliaCedeSoloLeColonneNecessarie() = grid(1_330_559L, IntSize(656, 198), bottom = 444.75f)
+
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun aCreditoEsattoRestanoLaGrigliaInteraEIlCampione() = grid(1_330_560L, IntSize(662, 198))
+
+  // Uscita 662 × 198 più campione 331 × 99. La sagoma viva si deforma anche
+  // di frazioni di pixel durante la corsa. La finestra deve restare stabile.
+  private fun grid(room: Long, expected: IntSize, bottom: Float = 432f) {
+    reserve(room)
+    val envelope = Rect(200f, 260f, 836f, 432f)
+    lateinit var state: FluidPhysicsState
+    compose.setContent {
+      FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
+        val page = rememberGlassBackdrop()
+        val exported = rememberGlassBackdrop()
+        val copy = checkNotNull(exported.layerBackdrop)
+        SideEffect { copy.onDemand = false }
+        state = rememberFluidPhysicsState(FluidFormPresets.capsule(envelope))
+        Box(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize().glassBackdropSource(page).drawBehind {
+            drawRect(Color(0xff192640))
+            drawRect(Color(0xffffefac), Offset(730f, 0f), Size(116f, size.height))
+          })
+          Box(Modifier.size(390.dp, 320.dp).fluidPhysicsSurfaceInked(
+            state, page, GlassDefaults.controlTint(), role = GlassRole.Interactive,
+            optics = GlassDefaults.buttonOptics(), ink = null, exports = exported,
+            planeJourney = true, travelBounds = envelope.copy(bottom = bottom),
+          ))
+          Box(Modifier.offset(y = 360.dp).size(390.dp, 320.dp).drawBehind { drawLayer(copy.graphicsLayer) })
+        }
+      }
+    }
+    repeat(16) { frame(16) }
+    val node: Any = controls().single()
+    val layer = ReflectionHelpers.getField<GraphicsLayer>(node, "graphicsLayer")
+    val travel = ReflectionHelpers.getField<GlassTravelCapture>(node, "recordedPipeline")
+    val sample = ReflectionHelpers.getField<GraphicsLayer>(travel, "sample")
+    val start = diag.totalCaptures
+    repeat(12) { i ->
+      state.snapTo(FluidFormPresets.capsule(envelope.copy(left = 240f + i * 4f, right = 832f + i % 2)))
+      frame(16)
+      assertEquals(1f, ReflectionHelpers.getField<Float>(node, "recordedScale"), 0f)
+      assertEquals(35f, ReflectionHelpers.getField<Float>(node, "layerPadding"), 0f)
+      assertEquals(IntOffset(189, 253), layer.topLeft)
+      assertEquals(expected, layer.size)
+      assertNotNull(layer.renderEffect)
+      if (expected == IntSize(662, 198)) {
+        assertEquals(IntSize(331, 99), sample.size)
+        assertNotNull(sample.renderEffect)
+        assertEquals(CompositingStrategy.Offscreen, sample.compositingStrategy)
+      } else {
+        assertEquals(IntSize(1, 1), sample.size)
+        assertNull(sample.renderEffect)
+        assertEquals(CompositingStrategy.Auto, sample.compositingStrategy)
+      }
+    }
+    assertEquals(start, diag.totalCaptures)
+    val photo = R39GlassLegibilityBench.capture(compose.activity.window)
+    try {
+      for (y in 324..370) for (x in 720..806) {
+        assertEquals(photo.getPixel(x, y), photo.getPixel(x, y + 945))
+      }
+      assertNotEquals(photo.getPixel(600, 346), photo.getPixel(790, 346))
+    } finally { photo.recycle() }
+    repeat(24) { frame(16) }
+    assertEquals(start, diag.totalCaptures)
   }
 
   // Una stessa superficie entra nella via diretta, cambia origine a parità di misura,

@@ -306,6 +306,10 @@ Le modifiche fatte finora:
     Dopo il rifiuto della cattura con campione separato il nodo può riprovare con il solo
     layer di uscita filtrato, entro lo stesso limite. A ogni nuova misura rivaluta il campione.
 
+31. **Arrotondamento della finestra diretta** (4.0, `DrawBackdropModifier.kt`, R39-AH8).
+    Per i controlli in viaggio il nodo può recuperare lo spazio aggiunto dalla griglia
+    sul fondo o a destra. Il limite si applica alla misura finale con margini e allineamento.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

@@ -15,6 +15,7 @@
  *   - separate the resolution of controls from their backdrop sample (R39-AH).
  *   - discard held captures that leave part of a moving control uncovered (R39-AH3).
  *   - retry a small travelling control without the separate sample after denial (R39-AH5).
+ *   - use spare grid pixels only on denied direct travel captures (R39-AH8).
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -505,6 +506,27 @@ internal fun captureRegion(bounds: Rect, size: Size, scale: Float, explicit: Boo
     val rect = IntRect(start(bounds.left, width), start(bounds.top, height), end(bounds.right, width), end(bounds.bottom, height))
     if (explicit) return if (rect.width > 0 && rect.height > 0) rect else IntRect.Zero
     return rect.takeIf { it.width > 0 && it.height > 0 && (it.width < width || it.height < height) }
+}
+
+/**
+ * R39-AH8 · Solo l'avanzo della griglia dopo il bordo ottico. A parità di rettangolo
+ * e margine la taglia dipende dal tetto, mai dalla posizione istantanea del dito.
+ * Prima le righe. Le colonne servono solo se fanno risparmiare un blocco di stride.
+ */
+internal fun directWindowTrim(region: IntRect, optical: Rect, padding: Int): IntSize {
+    val width = region.width + 2 * padding
+    val height = region.height + 2 * padding
+    if (padding < 0 || width !in 1..MaxBackdropTextureDimension.toInt() ||
+        height !in 1..MaxBackdropTextureDimension.toInt() ||
+        optical.isEmpty || optical.left < region.left || optical.top < region.top ||
+        optical.right > region.right || optical.bottom > region.bottom) return IntSize.Zero
+    // RGBA8 filtrato, righe allineate a 64 byte. La via diretta richiede meno di un MiB.
+    val pixels = (FloorCaptureBytes - 1) / 8
+    val rows = height - (pixels / ((width + 15) / 16 * 16)).toInt()
+    if (rows <= 0) return IntSize.Zero
+    if (region.bottom - rows >= optical.bottom) return IntSize(0, rows)
+    val columns = width - (pixels / height / 16 * 16).toInt()
+    return if (region.right - columns >= optical.right) IntSize(columns, 0) else IntSize.Zero
 }
 
 /** I due offset interi sono opposti: anche la grana e la lettura rifratta conservano la fase originale. */
@@ -1752,7 +1774,8 @@ private class DrawBackdropNode(
         val compact = travel?.travelling == true && travel.ordinaryScale < 1f && physicalControl && !simple && filtered &&
             effectiveScale == 1f && bytesPerPixel == 4 && (effects as WindowedBackdropEffects).region != null &&
             record.width <= MaxBackdropTextureDimension && record.height <= MaxBackdropTextureDimension &&
-            rowBytes(record.width.toLong()) * record.height * 2 < FloorCaptureBytes
+            (rowBytes(record.width.toLong()) * record.height * 2 < FloorCaptureBytes ||
+                !travel.direct && travel.canTrimWindow)
         if (travel?.direct == true && (!compact || mayTryDirect && record != recordedSize)) {
             return CaptureAdmission.RestoreSample
         }

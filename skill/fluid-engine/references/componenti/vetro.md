@@ -1907,6 +1907,21 @@ conservano i ripieghi precedenti, compresa la riduzione del bordo.
 `R39AHNitidezzaTest` segue il tondo fotogramma per fotogramma e verifica il ritorno al campione
 separato anche nel materiale esportato.
 
+**R39-AH8. Il margine della griglia.** La finestra del viaggio si arrotonda verso l'esterno
+a multipli di 16 pixel. Dopo il rifiuto della cattura con campione separato, il filtro diretto
+di R39-AH5 può usare meno righe sul fondo oppure meno colonne a destra. Cede solo pixel interi
+esterni alla zona ottica prevista per tutta la corsa. L'origine e il margine del filtro restano
+fissi. Si verifica anche la sagoma viva, comprese le deformazioni inferiori a un pixel. Se occorre
+uscire dalla griglia prevista o lo spazio non basta, vale il ripiego abituale.
+
+Per esempio, una finestra di 662 × 198 con i margini richiede 1.064.448 byte su due buffer
+RGBA8, con righe da 2.688 byte. Se la griglia ha aggiunto almeno tre righe sul fondo, bastano
+662 × 195 e 1.048.320 byte. In alternativa sei colonne libere a destra permettono di scendere
+a 656 × 198 e 1.039.104 byte. Il nodo verifica la misura effettiva prima di registrare.
+Il profilo semplice e le superfici a 8 byte per pixel conservano il percorso precedente.
+`R39AHNitidezzaTest` verifica il confine in byte, le frazioni di pixel, l'export e il ritorno
+fra le schede con 600 kB disponibili.
+
 **F7.3b. Menu in viaggio.** La capsula o il seme e il pannello definiscono il rettangolo di cattura. Il margine comprende oltrepasso, coda, ombra, rifrazione e sfocatura. Il campione dimezzato e la finitura si allineano alla griglia della finestra. Il campo, il clip delle voci e la sonda mantengono le coordinate del palco. Il velo del menu modale conserva blur e tinta in una texture alla risoluzione del display. Durante la dissolvenza l'alpha agisce sul risultato composto. La texture occupa spazio per tutta la vita del velo e si aggiorna quando il materiale cambia. Il confronto delle fence GPU sul tablet misura il guadagno.
 
 **F7.3d. Dissolvenza del velo.** Nei menu con fondale, `FluidGlassModalScrim` applica l'opacità al layer

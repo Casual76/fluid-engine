@@ -56,7 +56,9 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.glass.backdrop.captureRegion
+import dev.antigravity.fluidengine.ui.glass.backdrop.directWindowTrim
 import dev.antigravity.fluidengine.ui.fluid.GlassInk
 import dev.antigravity.fluidengine.ui.fluid.GlassAdaptiveState
 import dev.antigravity.fluidengine.ui.fluid.GlassTintMode
@@ -436,7 +438,18 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
               Rect(minOf(it.left, bounds.left), minOf(it.top, bounds.top),
                 maxOf(it.right, bounds.right), maxOf(it.bottom, bounds.bottom))
             } ?: bounds
-            captureRegion(window.inflate(2f - inset), extent, scale)
+            val optical = window.inflate(2f - inset)
+            val aligned = captureRegion(optical, extent, scale)
+            // Una piccola deformazione può oltrepassare il piano senza cambiare la sua
+            // griglia. Verifica tutto l'inviluppo vivo, anche per frazioni di pixel.
+            if (capture == null || aligned == null || travelBounds == null) aligned else {
+              val trim = if (scale == 1f) directWindowTrim(aligned, optical, capture.padding.toInt()) else IntSize.Zero
+              capture.canTrimWindow = trim != IntSize.Zero && (window == travelBounds ||
+                captureRegion(travelBounds.inflate(2f - inset), extent, scale) == aligned)
+              if (capture.direct && capture.canTrimWindow)
+                aligned.copy(right = aligned.right - trim.width, bottom = aligned.bottom - trim.height)
+              else aligned
+            }
           }
         }, build = finish)
       }

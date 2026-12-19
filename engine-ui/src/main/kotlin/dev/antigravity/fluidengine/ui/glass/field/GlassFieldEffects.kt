@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.glass.backdrop.BackdropEffectScopeImpl
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFloorEdge
@@ -957,6 +958,9 @@ internal class GlassTravelCapture(
 
   // Solo per provare la via diretta. Il registro controlla di nuovo la misura effettiva.
   var canTrimWindow = false
+
+  // AH10 · Vale solo per la stessa griglia in uscita diretta. Si ricontrollano sempre i margini.
+  var columnGrid: IntRect? = null
 
   fun setBudgetScale(ceiling: Float): Boolean = selectScale(minOf(ordinaryScale, ceiling))
 

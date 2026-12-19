@@ -504,6 +504,15 @@ class R39AHNitidezzaTest {
     assertEquals(IntSize.Zero, trim(906.001f, 445.001f))
     assertEquals(IntSize.Zero, trim(912f, 448f))
 
+    // AH10 · Il taglio esistente non ha la precedenza sulla copertura.
+    fun repeatTrim(right: Float, bottom: Float) = directWindowTrim(
+      region, Rect(334.2f, 333.9f, right, bottom), 35, preferColumns = true,
+    )
+    assertEquals(IntSize(6, 0), repeatTrim(902.67f, 437.03f))
+    assertEquals(IntSize(6, 0), repeatTrim(906f, 445f))
+    assertEquals(IntSize(0, 3), repeatTrim(906.001f, 445f))
+    assertEquals(IntSize.Zero, repeatTrim(906.001f, 445.001f))
+
     // 512 × 256 × 8 è esattamente il limite. Un pixel in meno a destra
     // non salva un blocco. Una riga intera in meno invece basta.
     val exact = IntRect(0, 0, 512, 256)
@@ -521,9 +530,12 @@ class R39AHNitidezzaTest {
   @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
   fun aCreditoEsattoRestanoLaGrigliaInteraEIlCampione() = grid(1_330_560L, IntSize(662, 198))
 
+  @Test @Config(qualifiers = "it-w411dp-h891dp-420dpi")
+  fun ilTaglioGiaRegistratoNonOscillaAllaSoglia() = grid(600_000L, IntSize(662, 195), jitter = true)
+
   // Uscita 662 × 198 più campione 331 × 99. La sagoma viva si deforma anche
   // di frazioni di pixel durante la corsa. La finestra deve restare stabile.
-  private fun grid(room: Long, expected: IntSize, bottom: Float = 432f) {
+  private fun grid(room: Long, expected: IntSize, bottom: Float = 432f, jitter: Boolean = false) {
     reserve(room)
     val envelope = Rect(200f, 260f, 836f, 432f)
     lateinit var state: FluidPhysicsState
@@ -582,6 +594,31 @@ class R39AHNitidezzaTest {
     } finally { photo.recycle() }
     repeat(24) { frame(16) }
     assertEquals(start, diag.totalCaptures)
+    if (!jitter) return
+
+    fun pose(right: Float, bottom: Float): IntSize {
+      state.snapTo(FluidFormPresets.capsule(envelope.copy(right = right, bottom = bottom)))
+      // Un passo per pubblicare la forma e uno per disegnarla.
+      repeat(2) { frame(16) }
+      assertEquals(1f, ReflectionHelpers.getField<Float>(node, "recordedScale"), 0f)
+      assertEquals(IntOffset(189, 253), layer.topLeft)
+      assertEquals(35f, ReflectionHelpers.getField<Float>(node, "layerPadding"), 0f)
+      return layer.size
+    }
+    // A 442,501 px servono le tre righe sul fondo. A 442,499 px si possono cedere.
+    // In entrambe le pose avanzano sei colonne a destra.
+    assertEquals(IntSize(662, 195), pose(838f, 442.499f))
+    assertEquals(IntSize(656, 198), pose(838f, 442.501f))
+    val once = diag.totalCaptures
+    val windows = List(16) { i -> pose(838f, if (i % 2 == 0) 442.499f else 442.501f) }
+    assertEquals("non registrare di nuovo il fondale", once, diag.totalCaptures)
+    assertTrue("taglio instabile: $windows", windows.all { it == IntSize(656, 198) })
+    // La finestra a colonne diventa stretta: se tornano sufficienti le righe, usale.
+    assertEquals(IntSize(662, 195), pose(839.501f, 442.499f))
+    val end = diag.totalCaptures
+    assertEquals(once + 1, end)
+    repeat(24) { frame(16) }
+    assertEquals(end, diag.totalCaptures)
   }
 
   // Una stessa superficie entra nella via diretta, cambia origine a parità di misura,

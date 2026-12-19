@@ -513,7 +513,10 @@ internal fun captureRegion(bounds: Rect, size: Size, scale: Float, explicit: Boo
  * e margine la taglia dipende dal tetto, mai dalla posizione istantanea del dito.
  * Prima le righe. Le colonne servono solo se fanno risparmiare un blocco di stride.
  */
-internal fun directWindowTrim(region: IntRect, optical: Rect, padding: Int): IntSize {
+internal fun directWindowTrim(region: IntRect, optical: Rect, padding: Int): IntSize =
+    directWindowTrim(region, optical, padding, preferColumns = false)
+
+internal fun directWindowTrim(region: IntRect, optical: Rect, padding: Int, preferColumns: Boolean): IntSize {
     val width = region.width + 2 * padding
     val height = region.height + 2 * padding
     if (padding < 0 || width !in 1..MaxBackdropTextureDimension.toInt() ||
@@ -524,9 +527,11 @@ internal fun directWindowTrim(region: IntRect, optical: Rect, padding: Int): Int
     val pixels = (FloorCaptureBytes - 1) / 8
     val rows = height - (pixels / ((width + 15) / 16 * 16)).toInt()
     if (rows <= 0) return IntSize.Zero
-    if (region.bottom - rows >= optical.bottom) return IntSize(0, rows)
+    val rowsFit = region.bottom - rows >= optical.bottom
+    if (rowsFit && !preferColumns) return IntSize(0, rows)
     val columns = width - (pixels / height / 16 * 16).toInt()
-    return if (region.right - columns >= optical.right) IntSize(columns, 0) else IntSize.Zero
+    if (region.right - columns >= optical.right) return IntSize(columns, 0)
+    return if (rowsFit) IntSize(0, rows) else IntSize.Zero
 }
 
 /** I due offset interi sono opposti: anche la grana e la lettura rifratta conservano la fase originale. */

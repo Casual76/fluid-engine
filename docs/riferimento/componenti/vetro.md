@@ -1921,6 +1921,10 @@ Per esempio, una finestra di 662 × 198 con i margini richiede 1.064.448 byte su
 RGBA8, con righe da 2.688 byte. Se la griglia ha aggiunto almeno tre righe sul fondo, bastano
 662 × 195 e 1.048.320 byte. In alternativa sei colonne libere a destra permettono di scendere
 a 656 × 198 e 1.039.104 byte. Il nodo verifica la misura effettiva prima di registrare.
+Se ha già tolto le colonne, a parità di griglia controlla che la sagoma rientri ancora nel
+ritaglio. Finché rientra lo mantiene anche se il movimento libera di nuovo le tre righe.
+Se manca spazio a destra riprova sul fondo. Così un movimento inferiore al pixel evita
+di far ripetere la cattura a ogni passaggio della soglia.
 Il profilo semplice e le superfici a 8 byte per pixel conservano il percorso precedente.
 `R39AHNitidezzaTest` verifica il confine in byte, le frazioni di pixel, l'export e il ritorno
 fra le schede con 600 kB disponibili.

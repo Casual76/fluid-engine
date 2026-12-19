@@ -443,12 +443,21 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
             // Una piccola deformazione può oltrepassare il piano senza cambiare la sua
             // griglia. Verifica tutto l'inviluppo vivo, anche per frazioni di pixel.
             if (capture == null || aligned == null || travelBounds == null) aligned else {
-              val trim = if (scale == 1f) directWindowTrim(aligned, optical, capture.padding.toInt()) else IntSize.Zero
+              // Una frazione di pixel può liberare e rioccupare l'ultima riga a ogni passo.
+              // Se il taglio a destra resta valido, non ricreare la cattura per cambiare lato.
+              val direct = capture.direct
+              val trim = if (scale == 1f) directWindowTrim(
+                aligned, optical, capture.padding.toInt(), preferColumns = direct && capture.columnGrid == aligned,
+              ) else IntSize.Zero
               capture.canTrimWindow = trim != IntSize.Zero && (window == travelBounds ||
                 captureRegion(travelBounds.inflate(2f - inset), extent, scale) == aligned)
-              if (capture.direct && capture.canTrimWindow)
+              if (direct && capture.canTrimWindow) {
+                capture.columnGrid = if (trim.width > 0) aligned else null
                 aligned.copy(right = aligned.right - trim.width, bottom = aligned.bottom - trim.height)
-              else aligned
+              } else {
+                capture.columnGrid = null
+                aligned
+              }
             }
           }
         }, build = finish)

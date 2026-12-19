@@ -309,6 +309,7 @@ Le modifiche fatte finora:
 31. **Arrotondamento della finestra diretta** (4.0, `DrawBackdropModifier.kt`, R39-AH8).
     Per i controlli in viaggio il nodo può recuperare lo spazio aggiunto dalla griglia
     sul fondo o a destra. Il limite si applica alla misura finale con margini e allineamento.
+    Da R39-AH10, sulla stessa griglia il nodo conserva il taglio laterale finché basta.
 
 ## Cosa fare in pratica
 

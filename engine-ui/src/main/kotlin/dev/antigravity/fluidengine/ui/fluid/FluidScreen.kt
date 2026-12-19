@@ -1068,6 +1068,7 @@ internal class FluidTitleMorphState(
       compactLocalBaseline.isFinite()
 
   var peerArrival: () -> Boolean = { false }
+  var peerDeparture: () -> Boolean = { false }
   private var peerBaseline by mutableFloatStateOf(Float.NaN)
 
   /**
@@ -1079,9 +1080,9 @@ internal class FluidTitleMorphState(
     if (isMeasured) return titleCollapseProgress(scrolledPx, travelPx)
     if (scrolledPx == Float.POSITIVE_INFINITY) return 1f
     if (scrolledPx <= 0f || !peerBaseline.isFinite()) return 0f
-    // Se il passo viene interrotto, la scheda in uscita o coperta perde subito la stima.
-    // Davanti, invece, la conserva fino a refresh(), anche nel primo fotogramma a riposo.
-    if (frozen() && !peerArrival()) return 0f
+    // Se un altro passaggio interrompe l'arrivo, conserva la distanza già misurata
+    // solo mentre il titolo esce. La pagina coperta la ignora fino alla misura propria.
+    if (frozen() && !peerArrival() && !peerDeparture()) return 0f
     val distance = restingBaselineInScreen - peerBaseline
     return if (distance.isFinite() && distance > 1f && scrolledPx >= distance) 1f else 0f
   }
@@ -2320,6 +2321,12 @@ internal fun FluidTitleMorphState.FollowPageHost() {
   }
   peerArrival = remember(pageTransition, page) {
     { page != null && pageTransition?.kind == FluidPageMove.Peer && pageTransition.to == page }
+  }
+  peerDeparture = remember(pageTransition, page) {
+    {
+      page != null && pageTransition != null && pageTransition.from == page &&
+        (pageTransition.kind == FluidPageMove.Peer || pageTransition.kind == FluidPageMove.Push)
+    }
   }
   val routeFront = LocalFluidRouteFront.current
   frozen = if (pageTransition == null) {

@@ -461,6 +461,44 @@ class R39AG9PeerTitleTest {
     assertEquals(1f, frame("push", 0).compact, 0f)
   }
 
+  // AG11 · Il titolo già comparso deve poter completare l'uscita anche quando la prima
+  // voce della pagina è così alta che l'indice della lista non è ancora cambiato.
+  private fun interruptVisible(index: Int, push: Boolean, grid: Boolean = false): List<Frame> {
+    val label = "uscita-$index-$push-$grid"
+    enter(Scene(label, if (index == 0) 480 else 0, index = index, grid = grid))
+    repeat(3) { tick() }
+    var shown = frame(label, 0)
+    var ticks = 0
+    while (shown.compact < .48f && pages.isMoving && ticks < 24) {
+      tick()
+      shown = frame(label, ++ticks)
+    }
+    assertTrue("interruzione fuori fase $label", shown.moving && !shown.measured && shown.compact >= .48f)
+    val next = if (push) "Dettaglio" else "Libreria"
+    stack = if (push) listOf("Home", next) else listOf(next)
+    val rows = listOf(shown) + List(9) { i -> tick(); frame(label, ticks + i + 1) }
+    assertTrue("semantica doppia $label", rows.all { it.headings <= 1 && it.clicks <= 1 })
+    repeat(45) { tick() }
+    assertTrue(!pages.isMoving && pages.upper == next)
+    if (!push) assertTrue(copies().isEmpty())
+    else if (index == 0) assertEquals(0f, target.collapseProgress, 0f)
+    return rows
+  }
+
+  private fun compareExit(push: Boolean, grid: Boolean = false) {
+    val expected = interruptVisible(1, push, grid)
+    val actual = interruptVisible(0, push, grid)
+    assertTrue("nessuna uscita di riferimento", expected[1].compact > 0f)
+    expected.zip(actual).forEachIndexed { index, (ref, row) ->
+      assertEquals("uscita al passo $index", ref.compact, row.compact, .001f)
+      assertEquals("riappare il titolo grande al passo $index", 0f, row.large, 0f)
+    }
+  }
+
+  @Test fun interrompeConAltraScheda() = compareExit(push = false)
+  @Test fun interrompeConDettaglio() = compareExit(push = true)
+  @Test fun interrompeConGriglia() = compareExit(push = false, grid = true)
+
   @Test fun arrivoInterrottoDaPush() {
     enter(Scene("interruzione", 480))
     repeat(6) { tick() }
@@ -472,9 +510,11 @@ class R39AG9PeerTitleTest {
     assertEquals(FluidPageMove.Push, pages.kind)
     assertSame(arriving, target.morph)
     assertFalse(arriving.isMeasured)
-    assertEquals(0f, frame("copertura", 0).progress, 0f)
+    // La distanza rimane disponibile per l'uscita, senza misurare la scheda coperta.
+    assertEquals(1f, frame("copertura", 0).progress, 0f)
     repeat(60) { tick() }
     assertTrue(pages.upper == "Dettaglio" && !pages.isMoving)
+    assertEquals(0f, target.collapseProgress, 0f)
     stack = listOf("Home")
     repeat(4) { tick() }
     assertEquals(0f, frame("ritornoDaCoperta", 0).progress, 0f)

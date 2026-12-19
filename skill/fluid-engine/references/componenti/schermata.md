@@ -677,8 +677,10 @@ altro sotto il titolo. Se lo scorrimento ha già coperto tutta la distanza verti
 il titolo entra insieme alla barra anche quando l'indice della prima voce è ancora zero. Nel passaggio fra
 schede alla pari la pagina si sposta solo in orizzontale. La barra può quindi riconoscere l'aggancio completo
 appena ha la misura verticale. Se manca la misura o il titolo è a metà strada, con indice zero aspetta la
-posa come prima. Le ancore complete si calcolano sempre a pagina ferma e davanti. La stima si usa solo sulla
-scheda in arrivo e decade se un altro movimento interrompe il passaggio.
+posa come prima. Le ancore complete si calcolano sempre a pagina ferma e davanti. La stima si calcola sulla scheda
+in arrivo. Se si cambia di nuovo scheda o si apre un dettaglio prima della posa, il titolo che esce
+conserva la distanza per finire la dissolvenza (R39 · AG11). A copertura completa e durante il ritorno
+la stima non si usa. Non anticipa la misura delle ancore della pagina coperta.
 
 **Trappole.**
 

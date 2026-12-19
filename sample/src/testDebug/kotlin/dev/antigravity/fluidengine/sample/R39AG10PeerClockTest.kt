@@ -450,6 +450,35 @@ class R39AG10PeerClockTest {
     }
   }
 
+  @Test fun uscitaDelTitoloA200Ms() {
+    // Alla stessa opacità, invertire la scheda o aprire il dettaglio deve lasciar
+    // finire la dissolvenza in uscita, anche se la prima voce è ancora a indice zero.
+    fun curve(offset: Int, push: Boolean): List<Float> {
+      val scene = Scene(120, offset = offset, type = "uscita-$push")
+      show(scene)
+      stack = listOf("Home")
+      val start = now
+      repeat(24) { tick(scene.step) }
+      val last = read(scene.id, start)
+      assertTrue("titolo non ancora visibile", last.kind == FluidPageMove.Peer && last.alpha > .25f)
+      stack = if (push) listOf("Home", "Dettaglio") else listOf("Libreria")
+      val tail = List(15) { tick(scene.step); read(scene.id, start).alpha }
+      // Attesa per isolare la prova successiva. Le opacità sono già fissate ai primi 15 passi.
+      repeat(scene.hz) { tick(scene.step, draw = false) }
+      assertTrue("posa finale: ${pages.kind} ${pages.upper}", !pages.isMoving &&
+        pages.upper == (if (push) "Dettaglio" else "Libreria"))
+      return listOf(last.alpha) + tail
+    }
+    for (push in listOf(false, true)) {
+      val expected = curve(1080, push)
+      val tested = curve(480, push)
+      assertTrue(expected[1] > .25f)
+      expected.zip(tested).forEachIndexed { i, (a, b) ->
+        assertEquals("opacità a 120 Hz, dettaglio=$push, passo=$i", a, b, .001f)
+      }
+    }
+  }
+
   @Test fun cambiaInMovimento() {
     val scene = Scene(60, type = "interrotto")
     show(scene)

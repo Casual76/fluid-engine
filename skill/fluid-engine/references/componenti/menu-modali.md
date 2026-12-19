@@ -185,6 +185,25 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   `R39AA1StackedSheetOrderTest`.
   Un `FluidAlert` nell'host sopra una pagina `FullScreen` vede la pagina aperta, comprese le modifiche di un editor.
   Il dialogo in una finestra di sistema (`inHost = false`) segue le regole della piattaforma.
+- **Il colore del testo (R39 · E-179).** Dentro un foglio, un menu o un avviso leggi `MaterialTheme.colorScheme` e
+  `LocalContentColor`: seguono quello che il testo ha davvero sotto, e non c'è niente da accendere. Sotto la cima di un
+  `FluidGlassSheet` è il vetro, che sopra il nero si fa scuro anche sul tema chiaro; in cima è la pagina piena del tema; nel
+  menu dal tasto, nel menu contestuale e nell'avviso è la loro pellicola, chiara sul tema chiaro anche sopra il nero. Lì
+  il messaggio dell'avviso, i sottotitoli e il rosso di «Elimina» puntano a 4,5:1. Il vetro usa la cella più scura
+  che ha letto e tiene un margine per le fasce sottili che la miniatura può perdere. Per questo anche su una pagina
+  uniforme quei colori possono scurirsi. Nei menu Liquid in tema chiaro aperti dal tasto, dal gruppo o con il gesto
+  contestuale, la sonda del pannello inclina leggermente la griglia per cogliere anche le righe orizzontali. I punti
+  restano 4.096. Con una trama dello stesso passo e inclinazione, le fasce possono ancora sfuggire alla sonda.
+  Sulle trame la tinta del pannello può variare un poco. Per i sottotitoli e il rosso di una voce, una fascia
+  scura isolata aumenta il margine di contrasto in base alla lettura corrente. Questo margine aggiuntivo si annulla
+  sul fondo uniforme. Per il rosso di un’azione distruttiva, in una riga o in una tessera, resta un limite prudente.
+  Con la sonda del menu attiva il calcolo considera al massimo il primo gradino sopra il nero dietro
+  la pellicola. La scritta e l’icona che segue il suo colore appaiono quindi di un rosso più scuro anche
+  sul fondo uniforme. Le icone con un colore proprio e i sottotitoli conservano regole distinte. Sulle trame
+  allineate la misura di un sottotitolo può ancora scendere sotto 4,5:1 anche da fermo.
+  Se lo sfondo cambia di colpo, il testo può scendere sotto 4,5:1 fino
+  alla lettura successiva e al disegno con il nuovo colore. La stima usata dal menu non misura ogni pixel.
+  Salendo e scendendo fra i detent il colore passa una volta, in dissolvenza. Un colore scritto a mano resta quello.
 - **Fuoco e TalkBack.** Ogni layer è un `isTraversalGroup` + `focusGroup` con un bersaglio da 1 dp che prende il fuoco
   all'apertura di un compito **modale**: senza, il primo movimento da tastiera o D-pad finiva nella pagina sotto. Un compito
   in parallelo (il popover dalla sorgente, la conferma sopra il comando, un foglio sotto `undimmedUpTo`) non lo prende: la

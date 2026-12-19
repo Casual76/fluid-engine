@@ -4422,7 +4422,7 @@ private fun rememberLiquidPuck(
     val host = LocalGlassAdaptiveHost.current
     val currentHost by rememberUpdatedState(host)
     val fromHost: (GlassAdaptiveMaterial, Boolean) -> GlassAdaptiveMaterial? = remember {
-        { out, _ -> currentHost?.let { within -> out.unmeasured().also { it.darkness = within.sideNow } } }
+        { out, _ -> currentHost?.let { within -> out.unmeasured().also { it.darkness = within.hostSide } } }
     }
     // La pellicola cambia di rado (e' una scelta dell'app): quando cambia, le superfici si rifanno.
     return remember(tabShape, optics, darkSide, barShortSideDp, quality, screenDensity, film, barFilm, preference) {

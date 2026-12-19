@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -1004,17 +1005,19 @@ private fun FluidGlassMenuRow(
   subtitleLines: Int = 1,
 ) {
   val film = LocalFluidMenuFilm.current
+  val ground = LocalFluidFilmGround.current
   val base = fluidMenuInkOn(
-    if (action.destructive && !header) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, film,
+    if (action.destructive && !header) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, film, ground,
+    destructive = action.destructive && !header,
   )
   // F7.30: parcheggiato, il testo resta misurato ma senza semantica (vedi `FluidMenuCells`).
   val mute = if (hidden) Modifier.clearAndSetSemantics { } else Modifier
   val tone = if (action.enabled || header) base else base.copy(alpha = base.alpha * 0.38f)
   // Il sottotitolo e il gallone, più tenui. Col velo si fermano dove si leggono ancora, e da spenti si attenuano come la voce.
-  val faint = if (film == null) {
+  val faint = if (film == null && !ground.isSpecified) {
     tone.copy(alpha = tone.alpha * FluidMenuSubtitleAlpha)
   } else {
-    val legible = fluidMenuInkOn(base.copy(alpha = base.alpha * FluidMenuSubtitleAlpha), film)
+    val legible = fluidMenuInkOn(base.copy(alpha = base.alpha * FluidMenuSubtitleAlpha), film, ground)
     if (action.enabled || header) legible else legible.copy(alpha = legible.alpha * 0.38f)
   }
   Row(
@@ -1065,7 +1068,7 @@ private fun FluidGlassMenuRow(
             imageVector = lead.icon,
             contentDescription = null,
             tint = if (lead.tint.isSpecified) {
-              fluidMenuInkOn(lead.tint, film).let { it.copy(alpha = it.alpha * dim) }
+              fluidMenuInkOn(lead.tint, film, ground).let { it.copy(alpha = it.alpha * dim) }
             } else {
               tone
             },
@@ -1162,6 +1165,8 @@ private fun FluidGlassMenuTile(
   val base = fluidMenuInkOn(
     if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
     LocalFluidMenuFilm.current,
+    LocalFluidFilmGround.current,
+    destructive = action.destructive,
   )
   val tone = if (action.enabled) base else base.copy(alpha = base.alpha * 0.38f)
   Column(
@@ -1349,10 +1354,30 @@ internal val LocalFluidMenuFilm = compositionLocalOf<Color?> { null }
  * [ink] leggibile su [film] **qualunque cosa ci sia sotto**: i due fondi peggiori sono la pellicola sul nero e sul bianco, e
  * ogni foto sta in mezzo. Se [ink] fa già il contrasto su tutti e due resta com'è; se no va verso il nero (pellicola chiara) o
  * verso il bianco (scura) del minimo che serve, e se è trasparente diventa più pieno. Il rosso di «Elimina» resta rosso.
+ * Senza velo, sotto una pellicola chiara fissa (AD-3) lo stesso contro il fondo vero ([LocalFluidFilmGround]), per 4,5:1.
  */
 @Composable
-private fun fluidMenuInkOn(ink: Color, film: Color?): Color =
-  if (film == null) ink else remember(ink, film) { fluidInkOnFilm(ink, film) }
+private fun fluidMenuInkOn(
+  ink: Color, film: Color?, ground: Color = Color.Unspecified, destructive: Boolean = false,
+): Color = when {
+  film != null -> remember(ink, film) { fluidInkOnFilm(ink, film) }
+  ground.isSpecified && destructive -> {
+    val overlay = LocalGlassAdaptiveHost.current?.takeIf { it.menuProbe }?.film ?: Color.Unspecified
+    remember(ink, ground, overlay) { fluidInkOnFilmGround(ink, menuActionGround(ground, overlay)) }
+  }
+  ground.isSpecified -> remember(ink, ground) { fluidInkOnFilmGround(ink, ground) }
+  else -> ink
+}
+
+// AD-7 · Se lo spazio chiaro fra le lamelle cade sui punti di lettura, la miniatura può
+// sembrare uniforme. Per il solo rosso di un'azione usiamo come limite il primo gradino
+// sopra il nero. Rimane il fondo della pellicola sul nero quando la lettura lo richiede.
+private fun menuActionGround(ground: Color, overlay: Color): Color {
+  if (!overlay.isSpecified) return ground
+  val light = 1f / FluidFilmGroundLevelSteps
+  val bound = overlay.compositeOver(Color(light, light, light))
+  return if (bound.luminance() < ground.luminance()) bound else ground
+}
 
 internal fun fluidInkOnFilm(ink: Color, film: Color): Color {
   val grounds = arrayOf(film.compositeOver(Color.Black), film.compositeOver(Color.White))

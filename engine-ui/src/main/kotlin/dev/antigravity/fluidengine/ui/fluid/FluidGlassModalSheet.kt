@@ -527,7 +527,10 @@ private data class FluidSheetScreen(val size: Size, val cornerPx: Float) {
 }
 
 /** Page colour currently drawn over the sheet's glass, including the live fade while dragging. */
-internal class FluidSheetPageVeil(val color: Color, val alpha: () -> Float, val enlargement: () -> Float)
+internal class FluidSheetPageVeil(val color: Color, val alpha: () -> Float, val enlargement: () -> Float) {
+  /** Il contenuto mescola già da sé vetro e pagina (il pannello info del visore): il vetro non gli cambia lato per lei. */
+  var contentOwnsInk by mutableStateOf(false)
+}
 internal val LocalFluidSheetPageVeil = androidx.compose.runtime.staticCompositionLocalOf<FluidSheetPageVeil?> { null }
 
 /**
@@ -1097,10 +1100,12 @@ private fun FluidSheetPane(
       // Read the same value in the glass painter and in content that needs to adapt its ink.
       fun paintedVeil(height: Float): Float {
         val stops = motion.stops
+        // Letto sempre: `stops` non è uno stato, e chi osserva il velo (l'inchiostro) deve sapere quando arriva.
+        val veil = motion.veil
         return when {
           !sharedMaterial || stops == null -> 0f
-          motion.veil < 0f -> fluidSheetLargeness(height, stops, motion.largePx, FluidSheetOpaqueBand)
-          else -> motion.veil
+          veil < 0f -> fluidSheetLargeness(height, stops, motion.largePx, FluidSheetOpaqueBand)
+          else -> veil
         }
       }
       val pageVeil = remember(motion, sharedMaterial, pageInk, slide) {
@@ -1112,6 +1117,8 @@ private fun FluidSheetPane(
           }
         })
       }
+      // E-179: a tutta altezza il testo sta su questa pagina, non sul vetro che lei copre.
+      if (sheetInk.cover !== pageVeil) sheetInk.cover = pageVeil
       Box(
         propagateMinConstraints = true,
         modifier = Modifier

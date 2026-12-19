@@ -483,11 +483,12 @@ internal fun FluidAlertPanelContent(
           )
         }
         if (hasMessage) {
-          val messageColor = if (highContrast) {
-            scheme.onSurface
-          } else {
-            scheme.onSurfaceVariant
-          }
+          // AD-3 (E-179): sotto la pellicola chiara fissa il messaggio si scurisce quanto serve al fondo vero.
+          val messageColor = fluidInkOnFilmGround(
+            if (highContrast) scheme.onSurface else scheme.onSurfaceVariant,
+            LocalFluidFilmGround.current,
+            FluidFilmGroundMessageContrast,
+          )
           Text(
             text = message!!,
             style = MaterialTheme.typography.bodyMedium,

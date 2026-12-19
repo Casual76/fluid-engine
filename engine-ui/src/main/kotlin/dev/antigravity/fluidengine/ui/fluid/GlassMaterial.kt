@@ -2187,6 +2187,8 @@ internal fun Modifier.glassLiquidSurface(
     flipAllowed = tintMode != GlassTintMode.Fixed,
     large = ink?.large ?: GlassLiquidProfile.Default.adaptive.darkensContinuously(role),
     seedFromProbe = sharedProbe != null,
+    film = if (tintMode == GlassTintMode.Fixed) tint.overlay else Color.Unspecified,
+    cover = ink?.cover,
   )
   val currentHost by rememberUpdatedState(host)
   // Se la lastra sta dentro un vetro: lo risponde il nodo, e la risposta vive qui, accanto alla superficie e non
@@ -2216,7 +2218,7 @@ internal fun Modifier.glassLiquidSurface(
           // Su un ospite che legge lo stesso fondale (la barra): il suo lato e la sua misura (F2.3c).
           within != null && currentShared != null -> within.fill(out)
           // Annidata in un vetro adattivo: nessuna misura, il lato di chi la ospita (in continuo, se lui gira).
-          within != null -> out.unmeasured().also { it.darkness = within.sideNow }
+          within != null -> out.unmeasured().also { it.darkness = within.hostSide }
           // Annidata altrove: il lato del tema, come prima.
           nested -> null
           else -> adaptiveState.fill(out)

@@ -824,7 +824,7 @@ private fun FluidMenuLayerContent(
       }
       // F2.3b: il menu possiede le sue voci e scurisce in continuo (un grande, `Modal`); le voci lo seguono. F7.30: nasce con
       // ogni apertura, come la superficie che lo lega.
-      val menuInk = key(parking?.generation) { rememberGlassInk() }
+      val menuInk = key(parking?.generation) { remember { GlassInk.menu() } }
       FluidMenuReturnSurface(journey.controlledReturn) {
         // F7.30: parcheggiata la finestra non e' vetro (niente nodo, niente sonda, niente materiale pubblicato): rinasce
         // fresca all'apertura, col lato e l'inchiostro del tasto di adesso.

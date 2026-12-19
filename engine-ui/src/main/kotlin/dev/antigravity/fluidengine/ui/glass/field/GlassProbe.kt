@@ -72,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -425,6 +426,18 @@ internal data class GlassBackdropStats(
 
   /** La radice dell'energia dei gradienti, in unità di luminanza. */
   val gradient: Float get() = sqrt(max(gradientEnergy, 0f))
+
+  /**
+   * R39 · AD-4 (E-179) · La luma della cella più scura di [cells]: il fondo più scuro sotto il vetro, a meno di una
+   * cella. NaN senza celle.
+   */
+  val darkestCell: Float
+    get() {
+      val values = cells?.values ?: return Float.NaN
+      var least = Float.NaN
+      for (v in values) if (v.isFinite() && !(least <= v)) least = v
+      return least
+    }
 
   /** Il colore medio (per il colore dell'ombra, F2.2). */
   val color: Color get() = Color(red.coerceIn(0f, 1f), green.coerceIn(0f, 1f), blue.coerceIn(0f, 1f))
@@ -883,6 +896,46 @@ private const val GlassProbeNoSavedSide: Int = -1
 // ------------------------------------------------------------------------------------------------------------
 // Il modificatore e il nodo
 // ------------------------------------------------------------------------------------------------------------
+
+/**
+ * AD-6 · La regione di un menu chiaro. Cambiando modalità cambia la regione ricordata, quindi il nodo
+ * registra di nuovo la miniatura come a ogni cambio di regione. Le altre superfici conservano la griglia diritta.
+ */
+internal fun interface GlassMenuProbeRegion : () -> Rect? {
+  override fun invoke(): Rect?
+}
+
+/**
+ * AD-6 · Le righe di una foto possono cadere tutte fra due file di campioni. Distribuiamo la fase di circa un
+ * passo sull'intero lato. L'angolo è fisso nello spazio della miniatura. Il canvas trasforma la sorgente di
+ * −θ, quindi i punti del lettore risalgono alla foto con +θ, prima di adattarsi alle proporzioni del pannello.
+ *
+ * Il quadrato ruotato ha ingombro lato × (cos θ + sin θ). Lo inscriviamo nell'area lasciando un campione
+ * per bordo, almeno un pixel della sorgente per il filtro bilineare. Ritaglio prima della trasformazione.
+ * Una sola chiamata alla sorgente, sul layer già usato dalla sonda.
+ */
+internal object GlassMenuSampling {
+  private val side = GlassProbeReadSide.toFloat()
+  private val angle = kotlin.math.atan(1.0 / side)
+  private val degrees = Math.toDegrees(angle).toFloat()
+  private val span = side * (kotlin.math.cos(angle) + kotlin.math.sin(angle)).toFloat()
+
+  inline fun draw(canvas: Canvas, area: Rect, drawSource: () -> Unit) {
+    val inset = max(1f, side / min(area.width, area.height))
+    val zoom = span / (side - 2f * inset)
+    canvas.save()
+    try {
+      canvas.clipRect(0f, 0f, side, side)
+      canvas.translate(side / 2f, side / 2f)
+      canvas.rotate(-degrees)
+      canvas.scale(zoom * side / area.width, zoom * side / area.height)
+      canvas.translate(-area.center.x, -area.center.y)
+      drawSource()
+    } finally {
+      canvas.restore()
+    }
+  }
+}
 
 /** Se la sonda può esistere qui: Android 13 e oltre (anche quello simulato in debug), come il materiale nuovo. */
 internal fun glassProbeAvailable(): Boolean = isRuntimeShaderSupported()
@@ -1610,10 +1663,18 @@ internal class GlassProbeNode(
       val scaleX = GlassProbeReadSide / area.width
       val scaleY = GlassProbeReadSide / area.height
       val source = backdrop
+      // Non si può lasciare un pixel per bordo su una sagoma nascente di due pixel o meno.
+      val menu = region is GlassMenuProbeRegion && !sourcesUnannounced && min(area.width, area.height) > 2f
       layer.record(density, LayoutDirection.Ltr, IntSize(GlassProbeReadSide, GlassProbeReadSide)) {
-        scale(scaleX, scaleY, pivot = Offset.Zero) {
-          translate(left = -area.left, top = -area.top) {
+        if (menu) {
+          GlassMenuSampling.draw(drawContext.canvas, area) {
             with(source) { drawBackdrop(density, self, placement.blockFor(null)) }
+          }
+        } else {
+          scale(scaleX, scaleY, pivot = Offset.Zero) {
+            translate(left = -area.left, top = -area.top) {
+              with(source) { drawBackdrop(density, self, placement.blockFor(null)) }
+            }
           }
         }
       }

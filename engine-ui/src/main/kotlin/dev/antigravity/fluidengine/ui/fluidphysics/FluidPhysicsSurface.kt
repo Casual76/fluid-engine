@@ -47,6 +47,7 @@ import dev.antigravity.fluidengine.ui.fluid.glassRimRecipe
 import dev.antigravity.fluidengine.ui.fluid.glassShadowColor
 import dev.antigravity.fluidengine.ui.fluid.sanitized
 import dev.antigravity.fluidengine.ui.glass.backdrop.BackdropEffectScope
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.drawBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.effects.blur
 import dev.antigravity.fluidengine.ui.glass.backdrop.effects.colorControls
@@ -72,6 +73,7 @@ import dev.antigravity.fluidengine.ui.glass.field.glassProbeAvailable
 import dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidOnDrawBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidPanels
+import dev.antigravity.fluidengine.ui.glass.field.GlassMenuProbeRegion
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidVariant
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
@@ -338,6 +340,7 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
       flipAllowed = glassTintLiquidMode(tint) != GlassTintMode.Fixed,
       large = ink?.large ?: GlassLiquidProfile.Default.adaptive.darkensContinuously(role),
       adoptFrom = if (probes) adoptFrom else null,
+      film = if (glassTintLiquidMode(tint) == GlassTintMode.Fixed) tint.overlay else Color.Unspecified,
     )
     if (ink != null) {
       if (probes) ink.bind(adaptiveState, darkSide) else ink.unbind()
@@ -350,14 +353,20 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
           val within = currentHost
           when {
             within != null && currentShared != null -> within.fill(out)
-            within != null -> out.unmeasured().also { it.darkness = within.sideNow }
+            within != null -> out.unmeasured().also { it.darkness = within.hostSide }
             nested -> null
             else -> adaptiveState.fill(out)
           }
         }
       }
     }
-    val probedArea: () -> Rect? = remember(state) { { state.ensurePlan().bounds } }
+    // AD-6 · La geometria resta quella del piano. Cambia solo come la sonda distribuisce i punti nel menu.
+    val menuProbe = probes && ink?.samplesMenu(role, darkSide, tint) == true &&
+      backdrop.backdrop.layerSources.let { layers -> layers.isNotEmpty() && layers.all { it is LayerBackdrop } }
+    adaptiveState.menuProbe = menuProbe
+    val probedArea: () -> Rect? = remember(state, menuProbe) {
+      if (menuProbe) GlassMenuProbeRegion { state.ensurePlan().bounds } else { { state.ensurePlan().bounds } }
+    }
     val surface = remember(
       state, role, material, darkSide, screenDensity, quality, tint, tintFrom, pressState, reducedMotion, adaptive,
       restingFilmYields, preference, variant, planeJourney,

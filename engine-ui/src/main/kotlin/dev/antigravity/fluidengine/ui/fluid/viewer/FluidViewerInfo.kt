@@ -470,6 +470,7 @@ internal fun ViewerInfoBody(info: FluidViewerInfo, backdrop: GlassBackdropState,
     ViewerInfoContents(info, backdrop, strings, close, ColorProducer { glassInk }, null, null, extra)
     return
   }
+  if (!overlay.contentOwnsInk) overlay.contentOwnsInk = true
   val appearance = LocalFluidGlassAppearance.current
   val media = info.file.kind == FluidFileKind.Image || info.file.kind == FluidFileKind.Video
   val glass = if (media && appearance?.isMeasured != true)

@@ -36,6 +36,7 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +48,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.lerp
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveTuning
@@ -56,13 +59,18 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassBackdropStats
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidAdaptiveMillis
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidLargeDarkenMillis
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
+import dev.antigravity.fluidengine.ui.glass.field.GlassProbeReadSide
 import dev.antigravity.fluidengine.ui.glass.field.GlassProbeState
+import dev.antigravity.fluidengine.ui.glass.field.GlassProbeStatsSide
+import dev.antigravity.fluidengine.ui.glass.field.glassAdaptiveDarkLevel
 import dev.antigravity.fluidengine.ui.glass.field.glassBlackShare
+import dev.antigravity.fluidengine.ui.glass.field.glassFilmCeilingAlpha
 import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -454,6 +462,26 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   private val green = GlassChase(GlassLiquidAdaptiveMillis)
   private val blue = GlassChase(GlassLiquidAdaptiveMillis)
 
+  /** AD-6 · Impostato in composizione solo per la sonda del menu chiaro. */
+  internal var menuProbe = false
+
+  /**
+   * AD-4 · Minimo della miniatura per il solo contrasto sulla pellicola. NaN senza celle.
+   * AD-6 · Quando le lamelle sono parallele alla griglia la cella più scura può cogliere solo parte
+   * del nero. Sui bordi isolati riserviamo al massimo una deviazione, solo nella misura in cui la
+   * cella scende oltre una deviazione dalla media. La trama diffusa della foto annulla il margine.
+   * Dipende dalla sola lettura corrente, anche quando si torna al piatto e non ne arriverà un'altra.
+   */
+  private var darkestCell by mutableFloatStateOf(Float.NaN)
+
+  private fun filmDarkLevel(stats: GlassBackdropStats, texture: Float): Float {
+    val low = stats.darkestCell
+    if (!menuProbe || !low.isFinite() || low <= 0f || texture >= 1f) return low
+    val spread = stats.deviation
+    val margin = (stats.luminance - low - spread).coerceIn(0f, spread)
+    return max(0f, low - margin * (1f - texture))
+  }
+
   /**
    * M4 (B2, scelta del 28/11 «l'ombra sul testo sempre in dissolvenza, 300 ms, anche alla prima lettura»): quanta parte
    * dell'ombra sul testo la ricetta mette ([GlassAdaptiveMaterial.onTextFade]). Uno, salvo nei 300 ms dopo la **prima**
@@ -493,7 +521,32 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   private var backdropNow by mutableFloatStateOf(Float.NaN)
 
   /** Il profilo con cui la ricetta disegna questa superficie: serve a stimare il corpo di un grande ([wanted]). */
-  internal var profile: GlassLiquidProfile = GlassLiquidProfile.Default
+  // AD-4: stato, perché [filmGround] lo legge in un `derivedStateOf`.
+  internal var profile: GlassLiquidProfile by mutableStateOf(GlassLiquidProfile.Default)
+
+  /**
+   * R39 · AD-2 (E-179) · La pellicola fissa dipinta al posto del velo (il menu e l'avviso, ogni tinta col contrasto di
+   * sistema alzato), o `Unspecified`. Resta del suo colore anche sopra il nero: l'inchiostro di un grande guarda il corpo
+   * con lei ([glassLargeBodyLuma]).
+   */
+  internal var film: Color by mutableStateOf(Color.Unspecified)
+
+  /** R39 · AD-1 (E-179) · Ciò che la superficie dipinge **sopra** il vetro (la pagina di un foglio a tutta altezza). */
+  internal var cover: FluidSheetPageVeil? by mutableStateOf(null)
+
+  private fun coverShare(): Float =
+    cover?.let { if (it.contentOwnsInk) 0f else it.alpha() }?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+
+  /** Il lato dell'inchiostro di un grande che sta al lato continuo [side], sul corpo che si vede: vetro, pellicola, pagina. */
+  private fun largeInkSide(side: Float, onDark: Boolean): Int {
+    val share = coverShare()
+    val over = cover?.color ?: Color.Unspecified
+    if (share >= 1f && over.isSpecifiedColor()) return glassLargeInkSideByBody(glassLuma(over), onDark)
+    val backdrop = backdropNow
+    if (backdrop.isNaN()) return glassLargeInkSide(side, onDark)
+    val body = glassLargeBodyLuma(backdrop, side, profile, film)
+    return glassLargeInkSideByBody(if (share > 0f) body + (glassLuma(over) - body) * share else body, onDark)
+  }
 
   /**
    * Il movimento ridotto chiesto dall'app o dall'utente (`LocalFluidMotionPolicy`): il giro, l'inchiostro e lo
@@ -590,6 +643,66 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       else -> Float.NaN
     }
 
+  /** AD-2 · La pellicola chiara del tema chiaro, che resta chiara da sola anche sul nero; ogni altra (e il tema scuro) no. */
+  private val filmStaysLight: Boolean
+    get() = drivesDarkness && !themeDark && film.isSpecifiedColor() &&
+      glassLuma(film) * film.alpha >= GlassLargeInkEqualContrastLuma
+
+  /**
+   * AD-3, AD-4 (E-179) · La pellicola chiara sopra la cella più scura dell'ultima lettura. Senza celle si stima
+   * la parte scura da media e deviazione. Quota di nero e livello della cella sono arrotondati per difetto, a
+   * ottavi e sedicesimi. È una stima di zona. Per scegliere il colore del testo si usa [filmInkGround].
+   */
+  val filmGround: Color
+    get() = filmGroundState.value
+
+  private val filmGroundState = derivedStateOf {
+    if (!measured || !filmStaysLight) return@derivedStateOf Color.Unspecified
+    val side = darkness.value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    val dark = darkestCell.takeIf { it.isFinite() }
+      ?: glassAdaptiveDarkLevel(luminance.value, deviation.value, profile.adaptive.darkLevelSpread)
+    if (!dark.isFinite()) return@derivedStateOf Color.Unspecified
+    val share = floor(side * FluidFilmGroundSideSteps) / FluidFilmGroundSideSteps
+    val level = (floor(dark.coerceIn(0f, 1f) * FluidFilmGroundLevelSteps) / FluidFilmGroundLevelSteps)
+    val alpha = film.alpha + (1f - film.alpha) * share
+    film.copy(alpha = alpha).compositeOver(Color(level, level, level))
+  }
+
+  /**
+   * AD-5 · Una fascia può cadere fra i punti della sonda o dividersi fra due celle. Sul lato letto a 64 punti
+   * e ridotto a 16 celle, una riga di campioni su quattro può fare la differenza anche se la lettura sembra
+   * uniforme. Riserviamo quella quota della luce trasmessa e usiamo il peso delle tre righe restanti per
+   * attenuare anche i salti tra letture. Il minimo è la pellicola di serie sul nero, prima del rinforzo animato.
+   * È un margine per il colore del testo. La pellicola disegnata e la frequenza delle letture restano invariate.
+   */
+  val filmInkGround: Color
+    get() {
+      val sampled = filmGround
+      if (!sampled.isSpecified) return sampled
+      val minimum = film.compositeOver(Color.Black)
+      val row = GlassProbeStatsSide.toFloat() / GlassProbeReadSide
+      val reserve = row * (1f - film.alpha)
+      return Color(
+        red = max(minimum.red, sampled.red - reserve),
+        green = max(minimum.green, sampled.green - reserve),
+        blue = max(minimum.blue, sampled.blue - reserve),
+        alpha = 1f - row,
+      ).compositeOver(minimum)
+    }
+
+  /**
+   * Il lato per i vetri **annidati** in questa superficie. È [sideNow], salvo quando una pellicola fissa o la pagina del
+   * foglio (AD-1, AD-2) tengono il corpo dall'altra parte: lì vale il lato dell'inchiostro, o un tasto resterebbe scuro
+   * sotto il testo scuro.
+   */
+  val hostSide: Float
+    get() {
+      val side = sideNow
+      if (!drivesDarkness || (side >= 0.5f) == (body >= 0.5f)) return side
+      val share = if (film.isSpecifiedColor()) 1f else coverShare()
+      return side + (body - side) * share
+    }
+
   /**
    * Riempie [out] coi valori di adesso, per una ricetta. Letture di stato: chiamata dentro un disegno o dagli effetti,
    * li iscrive ai valori, e un'animazione li ridisegna. Restituisce [out].
@@ -612,6 +725,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       )
       out.onTextFade = onText.value
       out.measureShare = measureFade.value
+      out.filmStaysLight = filmStaysLight
     }
     out.darkness = side
     // Un piccolo che non gira (il contenuto non segue l'inchiostro) tiene il lato del tema: sul lato scuro prende il
@@ -697,6 +811,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       drivesDarkness = continuous
       darkness.snap(if (darkSide) 1f else 0f)
       backdropNow = Float.NaN
+      darkestCell = Float.NaN
       chasedAt = Long.MIN_VALUE
       return
     }
@@ -723,6 +838,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     darkness.aim(darkTarget)
     onText.aim(1f)
     backdropNow = stats.luminance
+    darkestCell = filmDarkLevel(stats, target.texture)
     val reduced = reducedNow()
     if (first || !drivesDarkness && continuous || reduced) {
       // La prima misura (e il passaggio a una superficie che scurisce) decidono subito; col movimento ridotto, sempre.
@@ -807,7 +923,9 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   }
 
   /** Il tema di questa superficie, dall'ultimo [reset]: sul tema scuro un grande va sempre al lato scuro ([follow]). */
-  private var themeDark = false
+  // AD-4: stato, perché [filmGround] lo legge in un `derivedStateOf`: da campo semplice, un tema cambiato con la stessa
+  // pellicola lasciava il fondo di prima.
+  private var themeDark by mutableStateOf(false)
 
   /** M6b: falso da [adopt] al primo [fill], cioe' al primo disegno della superficie; chi lo aspetta in [drawWaiter]. */
   private var drawnSinceAdopt = true
@@ -858,6 +976,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     val side = from.sideNow
     darkness.snap(if (side.isFinite()) side.coerceIn(0f, 1f) else from.darkness.value)
     backdropNow = from.backdropNow
+    darkestCell = from.darkestCell
     chasedAt = Long.MIN_VALUE
     measured = true
     drivesDarkness = continuous
@@ -875,8 +994,9 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     // le voci nascono dopo, gia' col colore giusto, e il corpo continua dal lato del tasto e raggiunge il suo. Prima
     // l'inchiostro restava quello del tasto finche' il corpo, inseguito in 1,5 s, non passava meta': sul Tab S9 le voci di
     // «Azione» e «Ordina» in scuro nascevano nere e diventavano bianche fra ~0,9 e ~1,5 s, a menu gia' fermo.
-    if (continuous && themeDark) {
-      val endsDark = glassLargeInkSideByBody(glassLargeBodyLuma(backdropNow, 1f, profile), onDark) == 1
+    // AD-2: lo stesso con una pellicola fissa, che tiene il pannello del suo colore da qualunque tasto nasca.
+    if (continuous && (themeDark || film.isSpecifiedColor())) {
+      val endsDark = largeInkSide(if (themeDark) 1f else darkness.value, onDark) == 1
       if (endsDark != onDark) {
         law.snap(endsDark)
         ink = law.target
@@ -910,6 +1030,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     measureFade.snap(1f)
     darkness.snap(if (darkSide) 1f else glassBlackShare(stats.luminance, stats.variance))
     backdropNow = stats.luminance
+    darkestCell = filmDarkLevel(stats, target.texture)
     chasedAt = Long.MIN_VALUE
     measured = true
     drivesDarkness = continuous
@@ -976,15 +1097,10 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   fun wanted(target: GlassAdaptiveTarget): Int = when {
     !target.measured -> -1
     drivesDarkness -> {
-      val backdrop = backdropNow
       // M6b: mentre il lato di un pannello nato da un tasto raggiunge il suo, l'inchiostro guarda dove va (una volta sola),
       // non dove passa: altrimenti girerebbe due volte, sul lato del tasto e poi sul suo.
       val side = if (catchingUp) darkness.target else darkness.value
-      if (backdrop.isNaN()) {
-        glassLargeInkSide(side, GlassFlipLaw.inkOnDark(ink))
-      } else {
-        glassLargeInkSideByBody(glassLargeBodyLuma(backdrop, side, profile), GlassFlipLaw.inkOnDark(ink))
-      }
+      largeInkSide(side, GlassFlipLaw.inkOnDark(ink))
     }
     else -> if (target.dark) 1 else 0
   }
@@ -1166,6 +1282,9 @@ internal val GlassLargeInkEqualContrastLuma: Float = run {
   if (equal <= 0.0031308f) equal * 12.92f else 1.055f * equal.pow(1f / 2.4f) - 0.055f
 }
 
+/** La luma codificata di un colore, coi pesi dei veli della ricetta. L'alfa non conta. */
+private fun glassLuma(color: Color): Float = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+
 /** Metà della fascia (in luma codificata) in cui l'inchiostro di un grande non cambia: ≈8 livelli per parte. */
 internal const val GlassLargeInkBodyHysteresis: Float = 0.03f
 
@@ -1175,15 +1294,24 @@ internal const val GlassLargeInkBodyHysteresis: Float = 0.03f
  * lo sfondo di luminanza media [backdrop], mescolati per il lato continuo [darkness]. Non è il pixel del corpo (la
  * smerigliatura, l'ombra e il filo non ci sono): serve a decidere **quando** il contenuto cambia tema, cioè quando il
  * corpo passa il punto in cui i due inchiostri hanno lo stesso contrasto ([GlassLargeInkEqualContrastLuma]). Pura.
+ *
+ * Con una pellicola fissa ([film]) i veli non ci sono: il corpo è lei sopra lo sfondo, e sul lato scuro si fa più densa
+ * del suo colore quanto chiede la ricetta ([glassFilmCeilingAlpha]). Una pellicola chiara resta chiara anche sopra il nero.
  */
-internal fun glassLargeBodyLuma(backdrop: Float, darkness: Float, profile: GlassLiquidProfile): Float {
+internal fun glassLargeBodyLuma(
+  backdrop: Float,
+  darkness: Float,
+  profile: GlassLiquidProfile,
+  film: Color = Color.Unspecified,
+): Float {
   val b = if (backdrop.isFinite()) backdrop.coerceIn(0f, 1f) else 0f
   val d = if (darkness.isFinite()) darkness.coerceIn(0f, 1f) else 0f
-  fun over(veil: Color): Float {
-    val veilLuma = 0.2126f * veil.red + 0.7152f * veil.green + 0.0722f * veil.blue
-    return veilLuma * veil.alpha + b * (1f - veil.alpha)
-  }
+  fun over(veil: Color): Float = glassLuma(veil) * veil.alpha + b * (1f - veil.alpha)
   val adapt = profile.adaptive
+  if (film != Color.Unspecified) {
+    val dense = film.copy(alpha = max(film.alpha, glassFilmCeilingAlpha(film, b, adapt.darkCeiling)))
+    return over(film) + (over(dense) - over(film)) * d
+  }
   val light = max(over(profile.lightVeil.color), adapt.lightFloor)
   val dark = over(profile.darkLargeVeil.color).let { if (adapt.darkCeiling < 1f) min(it, adapt.darkCeiling) else it }
   return light + (dark - light) * d
@@ -1276,11 +1404,17 @@ internal fun rememberGlassAdaptiveState(
    * un foglio che sale, che usa la misura condivisa del foglio.
    */
   seedFromProbe: Boolean = false,
+  /** AD-2: la pellicola fissa della superficie, o `Unspecified` ([GlassAdaptiveState.film]). */
+  film: Color = Color.Unspecified,
+  /** AD-1: ciò che è dipinto sopra il vetro ([GlassAdaptiveState.cover]). */
+  cover: FluidSheetPageVeil? = null,
 ): GlassAdaptiveState {
   val adaptive = remember(probe, timing) { GlassAdaptiveState(timing) }
   // Il profilo (per la stima del corpo di un grande) e il movimento ridotto si leggono in composizione: valgono per le
   // letture e i giri che vengono dopo.
-  adaptive.profile = profile
+  if (adaptive.profile != profile) adaptive.profile = profile
+  if (adaptive.film != film) adaptive.film = film
+  if (adaptive.cover !== cover) adaptive.cover = cover
   adaptive.reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val mode = glassInkMode(inkFollows = inkFollows, large = large, flipAllowed = flipAllowed)
   val continuous = mode == GlassInkMode.Continuous
@@ -1367,6 +1501,10 @@ internal fun glassReadingsAlike(
   }
   if (aStats != null && bStats != null) {
     if (!near(aStats.luminance, bStats.luminance, band) || !near(aStats.deviation, bStats.deviation, band)) return false
+    // AD-4: il fondo più scuro sotto una pellicola chiara ([GlassAdaptiveState.filmGround]) viene dalla cella più scura.
+    val aDark = aStats.darkestCell
+    val bDark = bStats.darkestCell
+    if (aDark.isNaN() != bDark.isNaN() || !aDark.isNaN() && !near(aDark, bDark, band)) return false
   }
   return true
 }
@@ -1395,6 +1533,19 @@ internal class GlassInk(
   /** Lo stato della superficie che gira, o null se non gira. Scritto in composizione dalla superficie. */
   var state: GlassAdaptiveState? by mutableStateOf(null)
     private set
+
+  // AD-6 · Solo il pannello delle azioni. Anche l'avviso è Modal con pellicola fissa.
+  private var menuPanel = false
+
+  companion object {
+    fun menu(): GlassInk = GlassInk().apply { menuPanel = true }
+  }
+
+  fun samplesMenu(role: GlassRole, dark: Boolean, tint: GlassTint): Boolean =
+    menuPanel && role == GlassRole.Modal && !dark && glassTintLiquidMode(tint) == GlassTintMode.Fixed
+
+  /** AD-1: la pagina che il componente dipinge sopra il vetro, se c'è ([GlassAdaptiveState.cover]). Scritta in composizione. */
+  var cover: FluidSheetPageVeil? by mutableStateOf(null)
 
   /** L'inchiostro scelto insieme alla tinta del controllo, indipendente dal lato del gruppo. */
   var selectedTintInk: Color by mutableStateOf(Color.Unspecified)
@@ -1453,6 +1604,42 @@ internal class GlassSharedHost(val fade: () -> Float)
 internal val LocalGlassSharedHost: ProvidableCompositionLocal<GlassSharedHost?> = staticCompositionLocalOf { null }
 
 /**
+ * AD-5 (E-179) · Il fondo di riferimento per il testo con una pellicola chiara fissa (il menu dal tasto, il
+ * contestuale, l'avviso): [GlassAdaptiveState.filmInkGround]. Lo mette [GlassInkContent]; `Unspecified` altrove. Chi lo legge
+ * scurisce un colore del minimo che serve per 4,5:1 su quel fondo ([fluidInkOnFilmGround]), e lo lascia com'è se basta.
+ */
+internal val LocalFluidFilmGround = compositionLocalOf { Color.Unspecified }
+
+/** 4,5:1 (WCAG 1.4.3) sul fondo di [LocalFluidFilmGround], con un margine per l'arrotondamento dei pixel. */
+internal const val FluidFilmGroundContrast = 4.55f
+
+/**
+ * AD-4 · I gradini del fondo di [LocalFluidFilmGround]: il lato (la quota di nero) a ottavi, la cella più scura a
+ * sedicesimi. Pochi, perché ogni gradino ricompone il testo e ne cambia il colore mentre lo sfondo si muove.
+ */
+internal const val FluidFilmGroundSideSteps = 8f
+internal const val FluidFilmGroundLevelSteps = 16f
+
+/**
+ * Lo stesso per il messaggio di un avviso: è un testo piccolo e sottile, e i suoi pixel più scuri non arrivano al colore
+ * pieno (sul telefono 4,43 misurati contro 4,55 calcolati). Sopra una pagina bianca il messaggio sta già a ≈4,8.
+ */
+internal const val FluidFilmGroundMessageContrast = 4.75f
+
+/** [ink] col contrasto [target] su [ground] (opaco): com'è se basta, se no verso il nero (o il bianco) del minimo. */
+internal fun fluidInkOnFilmGround(ink: Color, ground: Color, target: Float = FluidFilmGroundContrast): Color {
+  if (!ground.isSpecified || !ink.isSpecified) return ink
+  fun ratio(candidate: Color) = fluidContrastRatio(candidate.compositeOver(ground), ground)
+  if (ratio(ink) >= target) return ink
+  val toward = if (fluidContrastRatio(Color.Black, ground) >= fluidContrastRatio(Color.White, ground)) Color.Black else Color.White
+  for (step in 1..50) {
+    val candidate = lerp(ink, toward, step / 50f)
+    if (ratio(candidate) >= target) return candidate
+  }
+  return toward
+}
+
+/**
  * Il contenuto di un vetro che segue l'inchiostro [ink]: `LocalContentColor` del lato del vetro ([themeInk] sul lato
  * del tema, al pixel di oggi; dall'altro lato [FluidGlassInkOnLight] o [FluidGlassInkOnDark]),
  * [LocalFluidGlassAppearance] e [LocalGlassAdaptiveHost]. La struttura non cambia mai, legato o no: il contenuto non
@@ -1508,6 +1695,7 @@ internal fun GlassInkContent(ink: GlassInk, themeInk: Color, content: @Composabl
       LocalFluidGlassAppearance provides appearance,
       LocalGlassAdaptiveHost provides host,
       LocalGlassInkFade provides fade,
+      LocalFluidFilmGround provides (state?.filmInkGround ?: Color.Unspecified),
       content = content,
     )
   }

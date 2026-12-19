@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
@@ -68,19 +69,22 @@ class R39E176ModalSheetGlassTest : R39TabletGlass() {
     val title = "Sostituire?"
     // Con il ciano acceso l'avviso scuro diventa opaco per proteggere il testo rosso (F6C.20).
     // Rosso scuro e blu permettono di distinguere l'immagine anche dentro il vetro.
-    val edit = Color(0xFFB00000)
+    // AD-2 (E-179): sul tema chiaro la pellicola chiara sopra un fondo scuro è piena, come sopra una foto chiara, e non
+    // lascia vedere niente. Lì l'editor è chiaro, rosa e azzurro: la pellicola resta quella di serie e lo si vede.
+    var edit by mutableStateOf(Color(0xFFB00000))
+    var other by mutableStateOf(Color.Blue)
     compose.setContent {
       FluidTheme(EngineSettings(themeMode = theme, dynamicColorEnabled = false)) {
         val host = rememberFluidGlassModalHostState()
         val photo = rememberGlassBackdrop()
         CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
           Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().glassBackdropSource(photo).colors(Color.Blue, edit))
+            Box(Modifier.fillMaxSize().glassBackdropSource(photo).colors(other, edit))
             FluidGlassModalPortal(
               visible = true, onDismissRequest = {},
               presentation = FluidGlassModalPresentation.FullScreen, paneTitle = "Editor",
             ) {
-              Box(Modifier.fillMaxWidth().height(1300.dp).colors(edit, Color.Blue)) {
+              Box(Modifier.fillMaxWidth().height(1300.dp).colors(edit, other)) {
                 if (asking) FluidAlert(
                   onDismissRequest = { asking = false }, title = title,
                   actions = listOf(FluidAlertAction("Annulla", { asking = false })),
@@ -94,14 +98,20 @@ class R39E176ModalSheetGlassTest : R39TabletGlass() {
     }
     val failures = mutableListOf<String>()
     for (mode in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-      compose.runOnUiThread { theme = mode }
+      val light = mode == ThemeMode.LIGHT
+      compose.runOnUiThread {
+        theme = mode
+        edit = if (light) Color(0xFFFFA8A8) else Color(0xFFB00000)
+        other = if (light) Color(0xFFA8A8FF) else Color.Blue
+      }
       settle()
       val x = width / 2 - 200
       val y = height / 4
       val before = shot("editor-$mode")
       val red = before.getPixel(x, y)
       before.recycle()
-      assertTrue("modifica visibile", Pixel.red(red) == 176 && Pixel.blue(red) < 15)
+      val painted = edit.toArgb()
+      assertTrue("modifica visibile", Pixel.red(red) == Pixel.red(painted) && Pixel.blue(red) < Pixel.blue(painted) + 15)
       compose.runOnUiThread { asking = true }
       settle()
       val titleBox = compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
@@ -112,7 +122,10 @@ class R39E176ModalSheetGlassTest : R39TabletGlass() {
       image.recycle()
       val line = "avviso $mode editor=%08x vetro=%08x/%08x".format(outside, inside, right)
       println(line)
-      if (Pixel.red(outside) !in 100..170 || Pixel.blue(outside) > 30) failures += "editor: $line"
+      // Fuori dall'avviso l'editor si vede scurito dal velo, e resta rosso.
+      val dimmed = if (light) Pixel.red(outside) >= Pixel.red(painted) || Pixel.red(outside) - Pixel.blue(outside) < 20
+        else Pixel.red(outside) !in 100..170 || Pixel.blue(outside) > 30
+      if (dimmed) failures += "editor: $line"
       if (Pixel.red(inside) - Pixel.blue(inside) < 10 || Pixel.blue(right) - Pixel.red(right) < 10) failures += "vetro: $line"
       checkRest(failures)
       compose.runOnUiThread { asking = false }

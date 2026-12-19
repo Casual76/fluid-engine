@@ -243,6 +243,12 @@ internal class GlassAdaptiveMaterial {
   var onTextFade: Float = 1f
   var measureShare: Float = 1f
 
+  /**
+   * R39 · AD-2 (E-179) · La pellicola fissa di questa superficie resta chiara anche sopra il nero, e il suo testo resta
+   * scuro: sul lato scuro è piena, non un grigio medio su cui non si legge né un sottotitolo né una voce in rosso.
+   */
+  var filmStaysLight: Boolean = false
+
   /** Nessuna misura e il lato del tema: la ricetta di oggi. Restituisce sé stesso. */
   fun unmeasured(): GlassAdaptiveMaterial {
     measured = false
@@ -256,6 +262,7 @@ internal class GlassAdaptiveMaterial {
     holdShare = 1f
     onTextFade = 1f
     measureShare = 1f
+    filmStaysLight = false
     return this
   }
 
@@ -983,7 +990,7 @@ private fun glassRecipeSide(
   var filmColor = film
   if (fixedFilm && !clear && sensed != null && darkSide && adapt.darkCeiling < 1f && ceilingShare > 0f) {
     val ceiling = if (filmCeiling.isFinite()) min(filmCeiling, adapt.darkCeiling) else adapt.darkCeiling
-    val need = glassFilmCeilingAlpha(film, sensed.lightLevel, ceiling)
+    val need = if (sensed.filmStaysLight) 1f else glassFilmCeilingAlpha(film, sensed.lightLevel, ceiling)
     if (need > film.alpha) filmColor = film.copy(alpha = glassCeilingAlpha(film.alpha, need, ceilingShare))
   }
   out.veilColor = if (fixedFilm || clear) veilColor.copy(alpha = 0f) else veilColor

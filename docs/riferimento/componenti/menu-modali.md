@@ -1436,12 +1436,13 @@ in `panelOptics`, che usano anche notifica, scorrimento veloce, tendina, spiegaz
 allarga di 12 dp per lato (un'app che l'aveva centrato a mano per i 20 dp lo ritocca). Senza `backdrop` il pannello è la lastra opaca di sempre, senza fondo in più.
 Prove: `R38P55DrawerGlassTest`; il vetro vero e il lato chiaro e scuro vanno guardati sul Tab S9.
 
-**Col testo grande la smerigliatura cresce** (4.0, F8.128, M-125 di Pampa Mail). La smerigliatura è una misura in dp, tarata sul testo di serie; il testo della pagina dietro no:
+**Col testo grande la smerigliatura non scende mai sotto il necessario** (4.0, F8.128, M-125 di Pampa Mail; R39, FY-82). La smerigliatura è una misura in dp, tarata sul testo di serie; il testo della pagina dietro no:
 al 200% le lettere sono larghe il doppio e la stessa sfocatura le lascia leggibili (sul Samsung S25, in chiaro, il titolo grande della Posta e i nomi delle righe dietro le voci
-del pannello Cartelle). Ora la smerigliatura del pannello segue la scala del testo (quella di sistema per quella dell'aspetto dell'app, `textScale`), da uno fino al doppio
-(`glassPanelOpticsForText`, interna): al 130% 1,3 volte, dal 200% il doppio. Il velo resta quello di sempre, e al 100% (o sotto) il pannello è quello di prima. Una sfocatura
-più larga si cattura a risoluzione più bassa (la regola di sempre): nessun costo in più. Prove: `F8p128PanelTextFrostTest` (la smerigliatura che il corpo del vetro del
-pannello riceve davvero, al 100, 85, 130, 200 e 240%) e `F8p128PanelOpticsTest` (i numeri della ricetta).
+del pannello Cartelle). Per questo il pannello chiede una smerigliatura che segue la scala del testo (quella di sistema per quella dell'aspetto dell'app, `textScale`), da uno fino
+al doppio (`glassPanelOpticsForText`, interna). **Dalla R39 un pannello largo ha la stessa smerigliatura a ogni taglia**: i `Modal` da 96 dp di lato corto in su partono già da 2,6 volte
+quella del profilo (FY-82, D-1 = A), e fra la serie e la richiesta vale la più larga, non il prodotto. Sono 17,55 dp da 320 dp di lato corto in su, contro i 6,75 della R38 al 100% e
+i 13,5 al 200%. Il velo resta quello di sempre. Prove: `F8p128PanelTextFrostTest` (la smerigliatura che il corpo del vetro del pannello riceve davvero, al 100, 85, 130, 200 e 240%,
+mai sotto la R38; e la crescita di prima con la serie dei `Modal` spenta) e `F8p128PanelOpticsTest` (i numeri della ricetta).
 
 **Movimento.** La molla è `FluidMotion.DrawerTravel` (quella delle pagine, criticamente smorzata: non rimbalza). Col movimento ridotto il pannello c'è o non c'è, in un fotogramma; il dito lo segue lo stesso. **Nessuna
 vibrazione**: il momento è il tocco sul ☰, che ha il suo colpo.

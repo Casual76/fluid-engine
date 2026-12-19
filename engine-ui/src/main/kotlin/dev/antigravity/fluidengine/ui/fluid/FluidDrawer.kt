@@ -515,7 +515,8 @@ fun FluidDrawer(
                   tint = GlassDefaults.panelTint(),
                   shape = shape,
                   role = GlassRole.Modal,
-                  // F8.128 (M-125): col testo di sistema più grande la smerigliatura cresce con lui, fino al doppio.
+                  // F8.128 (M-125): col testo di sistema più grande la smerigliatura chiesta cresce con lui, fino al doppio.
+                  // R39 · FY-82: di serie i `Modal` larghi partono già da 2,6 volte, e vale la più larga: qui non cresce più.
                   optics = glassPanelOpticsForText(GlassDefaults.panelOptics(overSharpPage = true), LocalDensity.current.fontScale),
                 )
               } else {

@@ -2547,27 +2547,31 @@ internal const val GlassFullQualityBlurDp = 10f
 internal const val GlassMaxBlurScale = 16f
 
 /**
- * F8.128 (M-125 di Pampa Mail) · La smerigliatura di un pannello che sta sopra una pagina nitida **cresce col testo di
- * sistema**: [optics] con il `blurScale` moltiplicato per [fontScale], da uno fino a [GlassPanelTextFrostMax].
+ * F8.128 (M-125 di Pampa Mail) · La smerigliatura **chiesta** da un pannello che sta sopra una pagina nitida cresce col
+ * testo di sistema: [optics] con il `blurScale` moltiplicato per [fontScale], da uno fino a [GlassPanelTextFrostMax].
  *
  * La smerigliatura è una misura assoluta (dp), il testo che sta sotto no: è tarata perché il testo di serie dietro un
  * pannello diventi una macchia, e col testo al 200% le lettere sono larghe il doppio e la stessa sfocatura le lascia
  * leggibili. Sul Samsung S25, al 200% e in chiaro, dietro il pannello Cartelle di Pampa Mail si leggevano il titolo
  * grande della Posta e i nomi delle righe, in concorrenza con le voci del pannello. Su iOS il testo sotto un pannello di
- * vetro si vede appena. Così la sfocatura resta in proporzione alle lettere: al 200% il doppio, come se il testo fosse
+ * vetro si vede appena. Così la richiesta resta in proporzione alle lettere: al 200% il doppio, come se il testo fosse
  * quello di serie. Il velo no: cambierebbe il pannello a ogni taglia, anche al 100%.
  *
- * A testo di serie (o più piccolo) è [optics] stessa: niente cambia. Col modello `Liquid` il `blurScale` sopra quello di
- * serie del ruolo fa crescere la smerigliatura del profilo nella stessa proporzione (`glassOpticsFrost`, fino a tre
- * volte); col vetro di prima moltiplica il raggio di partenza, e la regola della taglia ([glassSizedOptics]) lo allarga
- * poi solo fin dove la lente lo copre, come sempre.
+ * **Col modello `Liquid` un pannello largo non cresce più** (R39 · FY-82, D-1 = A): i `Modal` da 96 dp di lato corto in su
+ * partono già da 2,6 volte la smerigliatura del profilo, e fra quella e la richiesta vale la più larga, non il prodotto
+ * (`glassLiquidRoleFrost`). Il doppio di qui ci sta dentro: la smerigliatura è la stessa a ogni taglia del testo, sopra
+ * quella che la R38 dava al 200%. La richiesta conta ancora dove la serie dei `Modal` non è piena: sotto i 96 dp, o con
+ * `modalFrost` a 1 (`glassOpticsFrost`, fino a tre volte).
+ *
+ * A testo di serie (o più piccolo) è [optics] stessa. Col vetro di prima moltiplica il raggio di partenza, e la regola della
+ * taglia ([glassSizedOptics]) lo allarga poi solo fin dove la lente lo copre, come sempre.
  */
 internal fun glassPanelOpticsForText(optics: GlassOptics, fontScale: Float): GlassOptics {
   val grow = if (fontScale.isFinite()) fontScale.coerceIn(1f, GlassPanelTextFrostMax) else 1f
   return if (grow <= 1f) optics else optics.copy(blurScale = optics.blurScale * grow)
 }
 
-/** F8.128 · Fin dove la smerigliatura di un pannello segue il testo di sistema: due volte, il testo al 200%. */
+/** F8.128 · Fin dove la smerigliatura chiesta da un pannello segue il testo di sistema: due volte, il testo al 200%. */
 internal const val GlassPanelTextFrostMax = 2f
 
 // ---------------------------------------------------------------------------------------------

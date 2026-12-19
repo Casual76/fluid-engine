@@ -1060,12 +1060,13 @@ fun FluidSyncAction(
 }
 
 /**
- * **Il dettaglio della sincronizzazione**, aperto finché [status] non è null (F8.67, richieste M-72 e M-77 di Pampa Mail):
- * lo stesso foglio di [FluidSyncAction] e di `sync` della barra dichiarata, per chi disegna l'indicatore da sé. Il titolo
- * e quando si è aggiornato sono un'intestazione centrata, il resto parte dal bordo del testo della scheda; «Riprova
- * adesso» c'è con [onRetry] (chiude il foglio e poi la chiama). Il foglio di vetro dell'host dei modali se l'app ne ha
- * uno, se no il foglio di piattaforma. [onDismiss]: il foglio chiede di chiudersi (fuori, indietro, «Riprova adesso»);
- * l'app passa `null` a [status]. Chiuso, il foglio esce intero col testo che aveva.
+ * **Il dettaglio della sincronizzazione**, aperto finché [status] non è null: lo stesso foglio di [FluidSyncAction] e di
+ * `sync` della barra dichiarata, per chi disegna l'indicatore da sé. Il titolo e quando si è aggiornato sono
+ * un'intestazione centrata, il resto parte dal bordo del contenuto della scheda: la piastrella del tono se c'è, il testo
+ * se non c'è; «Riprova adesso» c'è con [onRetry] (chiude e poi la chiama). Il foglio di vetro dell'host dei modali se
+ * l'app ne ha uno, se no il foglio di piattaforma. [onDismiss]: il foglio chiede di chiudersi (fuori, indietro, «Riprova
+ * adesso»); l'app passa `null` a [status]. Chiuso, il foglio esce intero col testo che aveva. F8.67, richieste M-72 e
+ * M-77 di Pampa Mail.
  */
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1154,7 +1155,8 @@ private fun FluidSyncDetails(
         },
       )
     }
-    // F8.67 (M-77): le frasi sotto la scheda partono dal bordo del suo testo, come le note sotto una sezione di iOS.
+    // F8.67 (M-77): le frasi sotto la scheda partono dal bordo del suo contenuto, come le note sotto una sezione di iOS:
+    // la piastrella del tono se c'è (R39, M-153), il testo se non c'è.
     if (status.failedSections.isNotEmpty()) {
       Text(
         text = sync.notUpdated(status.failedSections.joinToString(", ")),

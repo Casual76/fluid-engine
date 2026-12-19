@@ -923,8 +923,9 @@ titolo appena questo viaggia al centro della barra. Un rosso che non si puo' int
   `onRetry` (chiude e poi la chiama), uscita intera col testo che aveva.
 - **Gli allineamenti del dettaglio** (4.0, F8.67, richiesta M-77 di Pampa Mail), come nei fogli di iOS: il titolo e la riga
   «Aggiornato …» sono un'**intestazione centrata** (il sottotitolo sotto il titolo); la scheda del messaggio sta a 20 dp
-  dai bordi col testo a 36, e le frasi sotto di lei («Non aggiornate: …», l'anno non aperto, «Tutti i dati risultano
-  aggiornati») partono **dal bordo del testo della scheda**, come le note sotto una sezione. «Riprova adesso» è largo
+  dai bordi col contenuto a 36, e le frasi sotto di lei («Non aggiornate: …», l'anno non aperto, «Tutti i dati risultano
+  aggiornati») partono **dal bordo del contenuto della scheda**, come le note sotto una sezione: la piastrella del tono
+  se c'è (R39, M-153: il testo della scheda comincia dopo, a 80 dp), il testo se non c'è. «Riprova adesso» è largo
   quanto la scheda. Prima la riga «Aggiornato …» e quelle frasi stavano a 20 dp, sotto un titolo centrato e 16 dp prima
   del testo della scheda. Lo misura `F8p67SyncDetailsAlignmentTest` (sample: dove il testo è disegnato davvero).
 - **`SyncStatus.lastSyncLabel(now, strings, locale)`**: `SYNCING` → «in corso»; mai → «Mai aggiornato»; sotto il minuto «adesso»; sotto l'ora «N min fa»;

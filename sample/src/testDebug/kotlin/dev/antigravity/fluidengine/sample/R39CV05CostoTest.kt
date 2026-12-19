@@ -52,6 +52,8 @@ import dev.antigravity.fluidengine.ui.page.FluidPageTransition
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.ui.theme.LocalRouteMotionSignals
+import dev.antigravity.fluidengine.ui.theme.rememberRouteMotionSignals
 import java.time.Duration
 import kotlin.math.ceil
 import kotlin.math.roundToLong
@@ -493,7 +495,11 @@ class R39CV05CostoTest {
       diag.forceShaderVerdictsForTesting(true)
       shaders = CV05GroupShaders()
       compose.mainClock.autoAdvance = false
-      compose.setContent(content)
+      compose.setContent {
+        // Robolectric riporta indietro l'orologio tra due prove. Come in BalanceHarness,
+        // ogni scena conserva i propri timbri di movimento e la propria scadenza.
+        CompositionLocalProvider(LocalRouteMotionSignals provides rememberRouteMotionSignals()) { content() }
+      }
       fun frame(draw: Boolean = true) {
         compose.mainClock.advanceTimeByFrame()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))

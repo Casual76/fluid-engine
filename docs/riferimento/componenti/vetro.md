@@ -1910,6 +1910,26 @@ conservano i ripieghi precedenti, compresa la riduzione del bordo.
 `R39AHNitidezzaTest` segue il tondo fotogramma per fotogramma e verifica il ritorno al campione
 separato anche nel materiale esportato.
 
+**R39-AH7 e R39-AH9. L'ombra esterna dei tasti.** La finestra filtrata può lasciare fuori
+parte dell'ombra. A scala nativa sul canvas accelerato il nodo può disegnare la parte esterna
+con lo stesso pennello in otto rettangoli. Un unico ritaglio delimita il perimetro esterno.
+I quattro lati interni hanno gli stessi estremi della finestra filtrata. Quattro rettangoli
+separati coprono gli angoli. L'area dipinta è la stessa delle quattro fasce di AH7.
+
+Un antenato può ruotare il disegno di un figlio già registrato, anche senza cambiare
+le coordinate di layout. Con le fasce orizzontali estese fino agli angoli, a mezzo pixel
+e 0,001° i lati in comune potevano arrotondarsi in modo diverso e lasciare una riga scoperta
+o doppia. La griglia conserva i segmenti interi anche quando la matrice finale è ignota.
+Il pennello Compose conserva il dithering, la posizione, la scala e il margine del layer
+registrato. Una sola preparazione del programma e dei suoi parametri serve per tutta l'ombra.
+
+Quando la rotazione o l'inclinazione sono già visibili sul canvas o nelle coordinate della pagina,
+il nodo conserva l'esclusione della finestra. Lo stesso vale per l'export, il canvas software,
+le scale ridotte, l'assenza di coordinate valide e le ombre che arrivano al confine del pennello.
+L'evento `glassOuterShadow` riporta `strips=8` per la griglia o `strips=0` per l'esclusione.
+Le prove in `R39AHNitidezzaTest` verificano i comandi, il cambio di matrice di un antenato
+Compose dopo la registrazione e i pixel della trama rigiocata rispetto all'export.
+
 **R39-AH8. Il margine della griglia.** La finestra del viaggio si arrotonda verso l'esterno
 a multipli di 16 pixel. Dopo il rifiuto della cattura con campione separato, il filtro diretto
 di R39-AH5 può usare meno righe sul fondo oppure meno colonne a destra. Cede solo pixel interi

@@ -311,6 +311,11 @@ Le modifiche fatte finora:
     sul fondo o a destra. Il limite si applica alla misura finale con margini e allineamento.
     Da R39-AH10, sulla stessa griglia il nodo conserva il taglio laterale finché basta.
 
+32. **Ombra esterna dei controlli fisici** (4.0, `DrawBackdropModifier.kt`, R39-AH7 e AH9).
+    Sul canvas accelerato a scala nativa con ombra interna al dominio del pennello, il nodo
+    ritaglia il perimetro una sola volta e divide l’ombra esterna in quattro lati e quattro angoli.
+    Conserva il ritaglio per esclusione per le altre scale e per il materiale esportato.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

@@ -15,7 +15,9 @@
  *   - separate the resolution of controls from their backdrop sample (R39-AH).
  *   - discard held captures that leave part of a moving control uncovered (R39-AH3).
  *   - retry a small travelling control without the separate sample after denial (R39-AH5).
+ *   - partition the outer shadow along the axes of a rectangular capture (R39-AH7).
  *   - use spare grid pixels only on denied direct travel captures (R39-AH8).
+ *   - keep the original shadow clip outside native hardware captures (R39-AH9).
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -96,7 +98,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 // Fluid Engine addition (F1A, voce 18): lo scope degli effetti dice se la superficie sta su un vetro.
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.isSpecified
@@ -2378,8 +2382,8 @@ private class DrawBackdropNode(
         // un filo chiaro da un pixel sopra ([GlassFloorEdge]). Una sagoma che scolpisce lo shader (in moto) resta com'è.
         if (floor) {
             val edge = edgeOutline()
-            if (edge == null) drawCapturedLayer(layer) else {
-                clipToEdge(edge) { drawCapturedLayer(layer) }
+            if (edge == null) drawCapturedLayer(layer, exporting) else {
+                clipToEdge(edge) { drawCapturedLayer(layer, exporting) }
                 drawPath(floorEdgePath, GlassFloorEdge.RimColor, alpha = 1f - effectScope.opticalDetail, style = GlassFloorEdge.Rim)
             }
             return edge != null
@@ -2389,7 +2393,7 @@ private class DrawBackdropNode(
         // filo prende il posto delle due passate della luce e, come la luce, resta fuori dall'export. Una sagoma
         // scolpita ha già tutto nel corpo.
         val edge = if (detail < 1f && onDrawLight != null && !sculpted) edgeOutline() else null
-        if (edge == null || !exporting) drawCapturedLayer(layer) else clipToEdge(edge) { drawCapturedLayer(layer) }
+        if (edge == null || !exporting) drawCapturedLayer(layer, exporting) else clipToEdge(edge) { drawCapturedLayer(layer, exporting) }
         if (edge != null && !exporting) {
             GlassFrameDiagnostics.event("glassRim", this@DrawBackdropNode) { "generic=${edge is Outline.Generic}" }
             drawOutline(edge, GlassFloorEdge.RimColor, alpha = 1f - effectScope.opticalDetail, style = GlassFloorEdge.Rim)
@@ -2409,7 +2413,26 @@ private class DrawBackdropNode(
         private set
     var touch: BackdropTouchNode? = null
 
-    private fun DrawScope.drawCapturedLayer(layer: GraphicsLayer) {
+    // R39-AH7 · La matrice del canvas non include gli strati degli antenati.
+    // Riusiamo le due matrici per le sole ombre che escono dalla cattura.
+    private class ShadowAxes {
+        private val page = Matrix()
+        private val canvas = android.graphics.Matrix()
+
+        @Suppress("DEPRECATION")
+        fun aligned(scope: DrawScope, coordinates: LayoutCoordinates): Boolean {
+            scope.drawContext.canvas.nativeCanvas.getMatrix(canvas)
+            if (!canvas.rectStaysRect()) return false
+            page.reset()
+            coordinates.transformToScreen(page)
+            return page[0, 1] == 0f && page[1, 0] == 0f && page[0, 2] == 0f && page[1, 2] == 0f &&
+                page[0, 3] == 0f && page[1, 3] == 0f
+        }
+    }
+
+    private var shadowAxes: ShadowAxes? = null
+
+    private fun DrawScope.drawCapturedLayer(layer: GraphicsLayer, exporting: Boolean) {
         // R39-AE: il margine e la scala con cui è stata registrata. Mentre la cattura nuova aspetta la memoria quelli di
         // adesso sono già cambiati, e la pagina rigiocata scivolava in alto a sinistra della differenza.
         val padding = layerPadding
@@ -2429,7 +2452,16 @@ private class DrawBackdropNode(
                 val top = layer.topLeft.y / contentScale
                 val right = (layer.topLeft.x + layer.size.width) / contentScale
                 val bottom = (layer.topLeft.y + layer.size.height) / contentScale
-                clipRect(left - reach, top - reach, right + reach, bottom + reach) {
+                // La griglia sostituisce il ritaglio solo se tutta l'ombra è nel dominio
+                // del pennello a scala nativa. Negli altri casi serve anche il bordo del nodo.
+                val reader = layoutCoordinates
+                if (!exporting && contentScale == 1f && drawContext.canvas.nativeCanvas.isHardwareAccelerated &&
+                    left - reach > -padding && top - reach > -padding &&
+                    right + reach < size.width + padding && bottom + reach < size.height + padding &&
+                    reader != null && reader.isAttached &&
+                    (shadowAxes ?: ShadowAxes().also { shadowAxes = it }).aligned(this, reader)) {
+                    body.drawShadowStrips(this, contentScale, padding, left, top, right, bottom, reach)
+                } else clipRect(left - reach, top - reach, right + reach, bottom + reach) {
                     clipRect(left, top, right, bottom, ClipOp.Difference) {
                         body.draw(this, contentScale, padding, solid = false, shadowOnly = true)
                     }

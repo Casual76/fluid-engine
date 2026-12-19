@@ -2,6 +2,9 @@
 
 package dev.antigravity.fluidengine.sample
 
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Region
 import android.graphics.RenderNode
 import android.os.Looper
 import android.view.View
@@ -15,10 +18,16 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -29,6 +38,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -44,7 +54,9 @@ import dev.antigravity.fluidengine.ui.fluidphysics.FluidPhysicsState
 import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurfaceInked
 import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidPhysicsState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassStateDump
+import dev.antigravity.fluidengine.ui.glass.backdrop.asAndroidRuntimeShader
 import dev.antigravity.fluidengine.ui.glass.backdrop.directWindowTrim
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyFallbackScope
@@ -69,6 +81,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 
 /**
@@ -717,5 +730,253 @@ class R39AHNitidezzaTest {
     assertTrue(ReflectionHelpers.getField<Boolean>(node, "sampled"))
     assertNotNull(sample.renderEffect)
     assertEquals(CompositingStrategy.Offscreen, sample.compositingStrategy)
+  }
+
+  // Un campo in viaggio che deve ritagliare il filtro. Rimane spazio anche per
+  // l'ombra esterna sui quattro lati, compresi gli angoli.
+  private fun shadowNode(ancestor: Modifier = Modifier, ground: Color = Color(0xff192640)): Any {
+    reserve(600_000L)
+    val slab = Rect(200f, 260f, 820f, 432f)
+    compose.setContent {
+      FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
+        val page = rememberGlassBackdrop()
+        val state = rememberFluidPhysicsState(FluidFormPresets.capsule(slab))
+        Box(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize().glassBackdropSource(page).background(ground))
+          Box(Modifier.size(390.dp, 320.dp).then(ancestor)) {
+            Box(Modifier.fillMaxSize().fluidPhysicsSurfaceInked(
+              state, page, GlassDefaults.controlTint(), role = GlassRole.Interactive,
+              optics = GlassDefaults.buttonOptics(), ink = null, planeJourney = true, travelBounds = slab,
+            ))
+          }
+        }
+      }
+    }
+    repeat(16) { frame(16) }
+    return controls().single()
+  }
+
+  // La matrice appartiene al disegno del padre e può cambiare senza che il figlio
+  // venga registrato di nuovo. Sui tratti diritti l'ombra deve restare continua.
+  @Test fun ilPadreRuotaDopoLaRegistrazioneDelFiglio() = checkParentShadow(0f)
+
+  @Test fun ilPadreDisegnaGiaRuotatoAlPrimoPasso() = checkParentShadow(.001f)
+
+  private fun checkParentShadow(initial: Float) {
+    var angle by mutableFloatStateOf(initial)
+    var shift by mutableFloatStateOf(if (initial == 0f) 0f else .5f)
+    var clipped by mutableStateOf(false)
+    var parentDraws = 0
+    val node = shadowNode(Modifier.drawWithContent {
+      parentDraws++
+      drawContext.canvas.save()
+      try {
+        if (clipped) drawContext.canvas.clipRect(230f, 190f, 770f, 520f)
+        drawContext.canvas.translate(shift, shift)
+        rotate(angle, Offset(509.3f, 339.7f)) { this@drawWithContent.drawContent() }
+      } finally { drawContext.canvas.restore() }
+    }.graphicsLayer {}, Color.White)
+    val captures = diag.totalCaptures
+    val draws = ReflectionHelpers.getField<Int>(node, "debugDraws")
+    val before = parentDraws
+    for (clip in listOf(false, true)) for (degrees in listOf(initial, .001f, 0f, -.001f, 0f)) {
+      clipped = clip
+      shift = .5f
+      angle = degrees
+      repeat(2) { frame(16) }
+      assertSame(node, controls().single())
+      assertEquals(captures, diag.totalCaptures)
+      assertEquals(draws, ReflectionHelpers.getField<Int>(node, "debugDraws"))
+      val image = pixels(target)
+      try {
+        for (x in 330..700) {
+          assertEquals("angolo $degrees, x=$x sopra", 0xfff8f8f8.toInt(), image.getPixel(x, 253))
+          assertEquals("angolo $degrees, x=$x sotto", 0xfff4f4f4.toInt(), image.getPixel(x, 451))
+        }
+      } finally { image.recycle() }
+    }
+    assertTrue("il padre deve ridisegnarsi", parentDraws > before)
+  }
+
+  private fun pixels(node: RenderNode): Bitmap {
+    val render = android.graphics.HardwareRenderer::class.java.getDeclaredMethod(
+      "createHardwareBitmap", RenderNode::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+    )
+    val hw = render.invoke(null, node, 1024, 840) as Bitmap
+    return try { checkNotNull(hw.copy(Bitmap.Config.ARGB_8888, false)) } finally { hw.recycle() }
+  }
+
+  // Il ramo di export registra l'esclusione originale. Si riusano entrambe le liste
+  // cambiando solo la matrice del padre. La trama fa emergere gli errori di fase.
+  @Test fun laTramaRegistrataCoincideConLEsportazione() {
+    val node = shadowNode()
+    val body = checkNotNull(ReflectionHelpers.getField<GlassBodyFallbackScope>(node, "effectScope").fallbackBody)
+    val method = node.javaClass.getDeclaredMethod("drawBackdropLayer", DrawScope::class.java, Boolean::class.javaPrimitiveType)
+    method.isAccessible = true
+    val pattern = Bitmap.createBitmap(127, 83, Bitmap.Config.ARGB_8888)
+    for (x in 0 until pattern.width) for (y in 0 until pattern.height) {
+      pattern.setPixel(x, y, android.graphics.Color.argb(76 + (x * 19 + y * 13) % 103, x * 2, y * 3, (x * 23 + y * 19) % 255))
+    }
+    val repeat = android.graphics.Shader.TileMode.REPEAT
+    val brush = androidx.compose.ui.graphics.ShaderBrush(android.graphics.BitmapShader(pattern, repeat, repeat))
+    val original = ReflectionHelpers.getField<Any?>(body, "brush")
+    val key = ReflectionHelpers.getField<Any?>(body, "brushShader")
+    val captures = diag.totalCaptures
+    val children = List(2) { RenderNode("ombra-$it").apply { setPosition(0, 0, 1024, 840) } }
+    try {
+      ReflectionHelpers.setField(body, "brushShader", body.shader)
+      ReflectionHelpers.setField(body, "brush", brush)
+      for ((i, child) in children.withIndex()) {
+        val canvas = child.beginRecording()
+        try {
+          assertTrue(canvas.isHardwareAccelerated)
+          CanvasDrawScope().draw(Density(2.625f), LayoutDirection.Ltr, Canvas(canvas), Size(1024f, 840f)) {
+            method.invoke(node, this, i == 1)
+          }
+        } finally { child.endRecording() }
+      }
+      fun replay(child: RenderNode, angle: Float): Bitmap {
+        val parent = RenderNode("padre").apply { setPosition(0, 0, 1024, 840) }
+        val canvas = parent.beginRecording()
+        canvas.translate(.5f, -.5f)
+        canvas.rotate(angle, 509.3f, 339.7f)
+        canvas.drawRenderNode(child)
+        parent.endRecording()
+        return try { pixels(parent) } finally { parent.discardDisplayList() }
+      }
+      for (angle in listOf(0f, .001f, -.001f, .25f, 17.25f, 0f)) {
+        val screen = replay(children.first(), angle)
+        val export = replay(children.last(), angle)
+        try {
+          assertNotEquals(0, screen.getPixel(510, 194) ushr 24)
+          assertTrue("rigioco a $angle gradi", screen.sameAs(export))
+        } finally {
+          screen.recycle()
+          export.recycle()
+        }
+      }
+      assertEquals(captures, diag.totalCaptures)
+    } finally {
+      children.forEach { it.discardDisplayList() }
+      ReflectionHelpers.setField(body, "brush", original)
+      ReflectionHelpers.setField(body, "brushShader", key)
+      pattern.recycle()
+    }
+  }
+
+  @Test fun lOmbraEsternaCopreGliAngoliUnaVoltaSola() {
+    val node = shadowNode()
+    val layer = ReflectionHelpers.getField<GraphicsLayer>(node, "graphicsLayer")
+    val scope = ReflectionHelpers.getField<GlassBodyFallbackScope>(node, "effectScope")
+    val body = checkNotNull(scope.fallbackBody)
+    val program = checkNotNull(body.shader).asAndroidRuntimeShader()
+    val reach = checkNotNull(body.inputs).shadowReach
+    val scale = ReflectionHelpers.getField<Float>(node, "layerScale")
+    assertEquals(1f, scale, 0f)
+    assertTrue(reach > 0f && layer.size.width > 0 && layer.size.height > 0)
+    val x = layer.topLeft.x.toFloat()
+    val y = layer.topLeft.y.toFloat()
+    val r = x + layer.size.width
+    val b = y + layer.size.height
+    val clips = mutableListOf<Pair<Region.Op, Rect>>()
+    var used = 0
+    val draws = mutableListOf<Rect>()
+    val tint = Paint().apply { color = 0x80000000.toInt() }
+    val bitmap = Bitmap.createBitmap(1024, 840, Bitmap.Config.ARGB_8888)
+    val canvas = object : android.graphics.Canvas(bitmap) {
+      @Suppress("DEPRECATION")
+      override fun clipRect(left: Float, top: Float, right: Float, bottom: Float, op: Region.Op): Boolean {
+        clips += op to Rect(left, top, right, bottom)
+        return super.clipRect(left, top, right, bottom, op)
+      }
+
+      override fun drawRect(left: Float, top: Float, right: Float, bottom: Float, paint: Paint) {
+        if (paint.shader === program) {
+          assertTrue("il pennello Compose conserva il dithering", paint.isDither)
+          used = clips.size
+          draws += Rect(left, top, right, bottom)
+          super.drawRect(left, top, right, bottom, tint)
+        }
+      }
+    }
+    try {
+      val method = node.javaClass.getDeclaredMethod("drawBackdropLayer", DrawScope::class.java, Boolean::class.javaPrimitiveType)
+      method.isAccessible = true
+      val before = diag.totalCaptures
+      // Qui si verificano anche le coordinate dei comandi. Il percorso del nodo su
+      // RenderNode è verificato dai due antenati e dalla diagnostica di glassOuterShadow.
+      val padding = ReflectionHelpers.getField<Float>(node, "layerPadding")
+      CanvasDrawScope().draw(Density(2.625f), LayoutDirection.Ltr, Canvas(canvas), Size(1024f, 840f)) {
+        body.drawShadowStrips(this, scale, padding, x, y, r, b, reach)
+      }
+      assertEquals(before, diag.totalCaptures)
+      assertTrue("nessun disegno con lo shader del corpo", draws.isNotEmpty())
+      val shadow = clips.take(used)
+      assertFalse("ritaglio sottrattivo dell'ombra $shadow", shadow.any { it.first == Region.Op.DIFFERENCE })
+      val a = x - 2 * reach
+      val c = r + 2 * reach
+      val t = y - 2 * reach
+      val d = b + 2 * reach
+      val expected = listOf(
+        Rect(x - reach, y - reach, r + reach, b + reach),
+        Rect(a, t, x, y), Rect(x, t, r, y), Rect(r, t, c, y),
+        Rect(a, y, x, b), Rect(r, y, c, b),
+        Rect(a, b, x, d), Rect(x, b, r, d), Rect(r, b, c, d),
+      )
+      assertEquals(expected.map { Region.Op.INTERSECT to it }, shadow)
+      for (cx in listOf(x - 1, r + 1)) for (cy in listOf(y - 1, b + 1)) {
+        assertEquals(128, bitmap.getPixel(cx.toInt(), cy.toInt()) ushr 24)
+      }
+      assertEquals(8, draws.size)
+      assertEquals(1, draws.distinct().size)
+      // Sia la tela software, anche in asse, sia l'export usano il ritaglio originale.
+      for ((export, rotated) in listOf(false to false, false to true, true to false)) {
+        clips.clear()
+        draws.clear()
+        canvas.save()
+        if (rotated) canvas.rotate(17.25f, 509.3f, 339.7f)
+        CanvasDrawScope().draw(Density(2.625f), LayoutDirection.Ltr, Canvas(canvas), Size(1024f, 840f)) {
+          method.invoke(node, this, export)
+        }
+        canvas.restore()
+        assertEquals(1, draws.size)
+        assertEquals(listOf(
+          Region.Op.INTERSECT to Rect(x - reach, y - reach, r + reach, b + reach),
+          Region.Op.DIFFERENCE to Rect(x, y, r, b),
+        ), clips.take(used))
+        assertEquals(before, diag.totalCaptures)
+      }
+    } finally { bitmap.recycle() }
+  }
+
+  // La matrice del solo canvas del figlio è ancora l'identità quando cambia il padre.
+  @Test fun ilRitaglioSegueLoStratoDelPadreAncheDopoLaPrimaPosa() {
+    var angle by mutableFloatStateOf(0f)
+    var tilt by mutableFloatStateOf(0f)
+    val node = shadowNode(Modifier.graphicsLayer {
+      rotationZ = angle
+      rotationY = tilt
+      translationX = 0.5f
+      scaleX = 0.875f
+    })
+    val flag = ReflectionHelpers.getStaticField<Lazy<Boolean>>(GlassFrameDiagnostics::class.java, "enabled\$delegate")
+    val saved = ReflectionHelpers.getField<Any>(flag, "_value")
+    try {
+      ReflectionHelpers.setField(flag, "_value", true)
+      fun change(z: Float, y: Float, strips: Int) {
+        val cursor = ShadowLog.getLogsForTag("FluidGlassFrame").size
+        angle = z
+        tilt = y
+        repeat(4) { frame(16) }
+        assertSame(node, controls().single())
+        val shadows = ShadowLog.getLogsForTag("FluidGlassFrame").drop(cursor)
+          .filter { " kind=glassOuterShadow " in it.msg }
+        assertEquals("un solo disegno dell'ombra", 1, shadows.size)
+        assertTrue(shadows.single().msg, "strips=$strips" in shadows.single().msg)
+      }
+      change(17.25f, 0f, 0)
+      change(0f, 24f, 0)
+      change(0f, 0f, 8)
+    } finally { ReflectionHelpers.setField(flag, "_value", saved) }
   }
 }

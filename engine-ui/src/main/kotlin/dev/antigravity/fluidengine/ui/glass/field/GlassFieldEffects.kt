@@ -54,8 +54,10 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.glass.backdrop.BackdropEffectScopeImpl
@@ -865,11 +867,60 @@ internal class GlassBodyFallback {
    */
   @RequiresApi(33)
   fun draw(scope: DrawScope, scale: Float, padding: Float, solid: Boolean = true, shadowOnly: Boolean = false): Boolean {
-    val program = shader ?: return false
-    val material = inputs ?: return false
+    val ink = prepare(solid, shadowOnly, strips = 0) ?: return false
+    val area = Size(scope.size.width * scale + padding * 2, scope.size.height * scale + padding * 2)
+    scope.paintBody(ink, area, scale, padding)
+    return true
+  }
+
+  /** R39-AH9 · Il padre può ruotare il disegno già registrato. Ogni lato interno
+   * deve avere gli stessi estremi della finestra. Si separano perciò i quattro angoli.
+   * Solo il ritaglio comune definisce il limite esterno, oltre il quale proseguono
+   * le celle per non suddividere anche il bordo di quel ritaglio. */
+  @RequiresApi(33)
+  fun drawShadowStrips(
+    scope: DrawScope, scale: Float, padding: Float,
+    left: Float, top: Float, right: Float, bottom: Float, reach: Float,
+  ) {
+    val ink = prepare(solid = false, shadowOnly = true, strips = 8) ?: return
+    val area = Size(scope.size.width * scale + padding * 2, scope.size.height * scale + padding * 2)
+    val x0 = left - 2 * reach
+    val y0 = top - 2 * reach
+    val x1 = right + 2 * reach
+    val y1 = bottom + 2 * reach
+    // Un solo salvataggio per cella. Il pennello conserva l'origine del nodo.
+    fun cell(l: Float, t: Float, r: Float, b: Float) {
+      scope.withTransform({
+        clipRect(l, t, r, b)
+        if (scale != 1f) scale(1f / scale, 1f / scale, Offset.Zero)
+        translate(-padding, -padding)
+      }) { drawRect(ink, size = area) }
+    }
+    scope.clipRect(left - reach, top - reach, right + reach, bottom + reach) {
+      cell(x0, y0, left, top)
+      cell(left, y0, right, top)
+      cell(right, y0, x1, top)
+      cell(x0, top, left, bottom)
+      cell(right, top, x1, bottom)
+      cell(x0, bottom, left, y1)
+      cell(left, bottom, right, y1)
+      cell(right, bottom, x1, y1)
+    }
+  }
+
+  private fun DrawScope.paintBody(ink: ShaderBrush, area: Size, scale: Float, padding: Float) {
+    scale(1f / scale, Offset.Zero) {
+      translate(-padding, -padding) { drawRect(ink, size = area) }
+    }
+  }
+
+  @RequiresApi(33)
+  private fun prepare(solid: Boolean, shadowOnly: Boolean, strips: Int): ShaderBrush? {
+    val program = shader ?: return null
+    val material = inputs ?: return null
     val fill = if (solid) solid() else Color.Unspecified
     if (shadowOnly) {
-      dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("glassOuterShadow", this)
+      dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("glassOuterShadow", this) { "strips=$strips" }
     } else {
       dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("glassSolid", this) { "solid=$fill" }
     }
@@ -879,11 +930,7 @@ internal class GlassBodyFallback {
       brush = ShaderBrush(program.asComposeShader())
       brushShader = program
     }
-    val area = Size(scope.size.width * scale + padding * 2, scope.size.height * scale + padding * 2)
-    scope.scale(1f / scale, Offset.Zero) {
-      translate(-padding, -padding) { drawRect(checkNotNull(brush), size = area) }
-    }
-    return true
+    return checkNotNull(brush)
   }
 
   /** Un solo shader per colore: si rifà solo quando cambia il pieno (l'intensità in dissolvenza), mai per fotogramma fermo. */

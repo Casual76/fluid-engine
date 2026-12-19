@@ -1111,8 +1111,9 @@ fun FluidSyncDetailsSheet(
 }
 
 /**
- * F8.67 (M-77) · Dove comincia il testo dentro una scheda del dettaglio ([FluidInlineMessage]): il margine interno di
- * [FluidCard]. Le frasi fuori dalla scheda partono da qui, non dal bordo della scheda.
+ * F8.67 (M-77) · Dove comincia il contenuto di una scheda del dettaglio ([FluidInlineMessage]): il margine interno di
+ * [FluidCard]. Le frasi fuori dalla scheda partono da qui, non dal bordo della scheda: sotto la piastrella del tono se
+ * c'è (R39, M-153), sotto il testo se non c'è, come le note sotto i gruppi di iOS.
  */
 private val SyncDetailsTextInset = 16.dp
 

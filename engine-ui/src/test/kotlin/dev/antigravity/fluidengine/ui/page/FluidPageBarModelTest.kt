@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.page
 
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.ui.geometry.Rect
+import dev.antigravity.fluidengine.ui.fluid.FluidSteadyMaxStepNanos
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarControls
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.IosShare
@@ -199,6 +200,35 @@ class FluidPageBarModelTest {
     assertEquals(0f, swap.blur("figlia"), 0f)
     assertEquals(0f, swap.step("figlia"), 0f)
     assertEquals(0f, swap.alpha("radice"), 0f)
+  }
+
+  @Test fun `AG10 un passo lungo non prolunga il titolo invisibile e non mostra due scritte nitide`() {
+    val stepMs = FluidSteadyMaxStepNanos / 1_000_000.0
+    for (blur in listOf(true, false)) {
+      for (at in listOf(0.0, 50.0, 95.0, 140.0, 190.0, 285.0, 340.0)) {
+        for (gap in listOf(127.0, 286.0)) {
+          fun change() = FluidBarTitleSwap(blurAvailable = blur).apply {
+            retarget("A", step = 0, snap = false)
+            retarget("B", step = 0, snap = false)
+            advance(at)
+          }
+          val original = change().apply { advance(gap) }
+          val swap = change().apply { advanceAfterStall(gap, stepMs) }
+          repeat(48) {
+            if (original.alpha("B") > 0f) assertTrue(swap.alpha("B") > 0f)
+            if (swap.alpha("A") >= .1f && swap.alpha("B") >= .1f) {
+              // Stessa finestra di FluidGlassContentTransitionTest.noFrameShowsTwoReadableIcons.
+              assertTrue(blur && swap.blur("A") >= .08f && swap.blur("B") >= .08f)
+            }
+            swap.advance(1000.0 / 120)
+            original.advance(1000.0 / 120)
+          }
+          assertTrue(swap.finished)
+          assertEquals(1f, swap.alpha("B"), 0f)
+          assertEquals(0f, swap.alpha("A"), 0f)
+        }
+      }
+    }
   }
 
   @Test

@@ -32,6 +32,8 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidTopChromeBand
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.FluidSteadyMaxStepNanos
+import dev.antigravity.fluidengine.ui.fluid.GlassContentDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassContentJourney
 import dev.antigravity.fluidengine.ui.fluid.GlassContentLayer
 import dev.antigravity.fluidengine.ui.fluid.GlassContentRole
@@ -273,7 +275,11 @@ internal fun BoxScope.FluidAnchoredBar(
       snap = policy.reducedMotion || (followFinger && state.kind == FluidPageMove.Back),
     )
   }
-  FluidBarTitleClock(swap, policy.durationScale)
+  FluidBarTitleClock(
+    swap, policy.durationScale,
+    steady = state.kind == FluidPageMove.Peer && !activityShown &&
+      lowerSpec.hasPlainTitle() && upperSpec.hasPlainTitle(),
+  )
   // F6B.1, D1: mentre un gesto indietro non è confermato la barra in basso che la shell legge
   // (`FluidChromeController.bottomReplacement`) resta quella della pagina in cima, anche quando il «davanti» del vetro
   // passa di mano a metà uscita. La tenuta finisce quando la pila cambia (conferma) o quando l'annullo si è posato.
@@ -1975,6 +1981,18 @@ internal class FluidBarTitleSwap(
     now += ms
   }
 
+  /**
+   * R39 · AG10. Il tempo fino al massimo della sfocatura scorre per intero. Troncare anche
+   * l'attesa iniziale lascerebbe il titolo invisibile a pagina già ferma. Oltre quel punto
+   * limitiamo il salto a un passo dell'orologio costante. Chi rientra può partire
+   * da una frazione [GlassContentLayer.fromU] già avanzata.
+   */
+  fun advanceAfterStall(ms: Double, maxStepMs: Double) {
+    val entering = journey.layers.lastOrNull { it.role != GlassContentRole.Exit } ?: return advance(ms)
+    val peak = entering.startMs + (GlassContentDefaults.PeakAt - entering.fromU) * journey.timing.durationMs
+    advance(minOf(ms, maxOf(peak - now, maxStepMs)))
+  }
+
   /** Lo scambio è finito: resta il titolo d'arrivo, fermo. */
   fun settle() {
     journey = journey.settle()
@@ -2015,10 +2033,21 @@ internal class FluidBarTitleSwap(
   }
 }
 
+// Il tempo dello scambio serve anche alla copertura dei tasti misti e al campo in uscita.
+// La protezione riguarda solo due testate dichiarate con il titolo grande senza altre funzioni.
+private fun FluidPageBarSpec?.hasPlainTitle(): Boolean {
+  val model = this?.toolbar ?: return false
+  return morphState != null && model.titleMode == FluidToolbarTitleMode.Large &&
+    search == null && model.search == null && model.titleSelector == null && subtitle == null &&
+    !model.hasPrincipal && !model.viewerLayout
+}
+
 /** L'orologio di [swap]: conta i fotogrammi solo mentre uno scambio è in corso, alla scala delle animazioni. */
 @Composable
-private fun FluidBarTitleClock(swap: FluidBarTitleSwap, durationScale: Float) {
+private fun FluidBarTitleClock(swap: FluidBarTitleSwap, durationScale: Float, steady: Boolean) {
   val generation = swap.generation
+  // La scelta vale per lo scambio che parte. La posa della pagina può cadere proprio nel
+  // fotogramma lungo e non deve riavviare l'orologio. Un nuovo bersaglio cambia generation.
   LaunchedEffect(swap, generation, durationScale) {
     if (durationScale <= 0f) {
       swap.settle()
@@ -2027,7 +2056,13 @@ private fun FluidBarTitleClock(swap: FluidBarTitleSwap, durationScale: Float) {
     var last = -1L
     while (!swap.finished) {
       val nanos = withFrameNanos { it }
-      if (last >= 0L) swap.advance((nanos - last) / 1_000_000.0 / durationScale)
+      if (last >= 0L) {
+        val delta = nanos - last
+        val ms = delta / 1_000_000.0 / durationScale
+        if (steady && delta > FluidSteadyMaxStepNanos) {
+          swap.advanceAfterStall(ms, FluidSteadyMaxStepNanos / 1_000_000.0 / durationScale)
+        } else swap.advance(ms)
+      }
       last = nanos
     }
     swap.settle()

@@ -310,6 +310,13 @@ posto e si trasformano** in quelli della pagina d'arrivo, invece di entrare e us
   **titolo grande è contenuto** e viaggia nitido con la sua pagina, tagliato dove la pagina sopra lo copre. Una barra
   dichiarata senza titolo (`FluidToolbarTitleMode.None`, o un elemento al centro) non ne disegna. Sotto Android 12 lo scambio
   è una dissolvenza senza sovrapposizione; col movimento ridotto il titolo cambia subito.
+- **Fotogrammi lunghi fra schede (R39 · AG10).** Fra due barre dichiarate con il titolo grande semplice, il titolo
+  già agganciato può finire di comparire dopo che la scheda si è posata. Se un fotogramma salta l'ingresso, lo scambio
+  può raggiungere il massimo della sfocatura sulla curva esistente. Per il resto avanza al massimo del passo costante
+  dell'engine, applicando la scala delle durate una volta. Così evita sia di saltare direttamente alla fine sia di
+  prolungare l'attesa a testo invisibile. La pagina e i tasti mantengono i propri tempi. Restano sul tempo di prima
+  le barre miste, le ricerche, i selettori del titolo, i sottotitoli e i centri occupati. Il movimento ridotto conserva
+  la dissolvenza senza spostamento. Con le animazioni di sistema disabilitate il cambio è immediato.
 - **Gli inset del titolo seguono il bersaglio**, non il fotogramma: la misura d'arrivo dei gruppi del modello
   (`FluidToolbarExtent`), così il titolo non balla mentre un gruppo cambia larghezza.
 - **I comandi** sono quelli della pagina della barra (la cima richiesta): la barra è una, nel contesto di quella pagina

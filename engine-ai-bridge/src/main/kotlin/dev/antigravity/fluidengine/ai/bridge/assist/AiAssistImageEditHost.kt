@@ -178,13 +178,18 @@ class AiAssistImageEditHost(
     }
   }
 
+  /**
+   * Le ricevute che [recover] può far rinascere con la loro foto, anche se all'avvio l'indice non era ancora disponibile, o il
+   * vecchio ospite ha già scritto interrupted. R39.1 · MG-35 · Per queste un annullo o uno scarto si scrive anche senza sapere
+   * quale foto è: con l'indice illeggibile non si trova, e senza il segno tornerebbe appena l'indice si rilegge.
+   */
+  private fun recoverable(r: AiAssistImageEditReceipt): Boolean = r.accepted && !r.released &&
+    (r.state == AiAssistImageEdit.StateEditing || (r.spent && r.state == AiAssistImageEdit.StateFailed &&
+      (r.outcome == AiAssistError.Interrupted || r.reason == AiAssistImageEdit.ReasonDeliveryTimeout ||
+        (r.outcome == AiAssistError.NoSpace && r.resultId != null))))
+
   private fun recover(r: AiAssistImageEditReceipt, retryIndex: Boolean = false, forRelease: Boolean = false): AiAssistImageEditReceipt? {
-    if (!r.accepted || r.released || !::host.isInitialized) return null
-    // Anche se all'avvio l'indice non era ancora disponibile, o il vecchio ospite ha già scritto interrupted.
-    if (r.state != AiAssistImageEdit.StateEditing &&
-      !(r.spent && r.state == AiAssistImageEdit.StateFailed &&
-        (r.outcome == AiAssistError.Interrupted || r.reason == AiAssistImageEdit.ReasonDeliveryTimeout ||
-          (r.outcome == AiAssistError.NoSpace && r.resultId != null)))) return null
+    if (!::host.isInitialized || !recoverable(r)) return null
     val result = registry.forOp(r.packageName, r.opId).singleOrNull {
       it.kind == AiAssistResult.KindEdit && (r.resultId == null || r.resultId == it.id)
     } ?: return null
@@ -1250,7 +1255,13 @@ class AiAssistImageEditHost(
     files.forEach { runCatching { it.delete() } }
   }
 
-  /** Ferma il lavoro e ritira anche una foto già pubblicata mentre si scrive la ricevuta finale. */
+  /**
+   * Ferma il lavoro e ritira anche una foto già pubblicata mentre si scrive la ricevuta finale.
+   *
+   * R39.1 · MG-35 · Chi chiama ha visto il lavoro vivo, ma la scadenza può averlo chiuso un istante prima: allora [fail] non scrive
+   * niente, e la consegna ancora in corso non saprebbe che la foto non si vuole più. Per questo in fondo si ricontrolla, e si
+   * scarta. Solo se [error] significa «scarta»: dopo un'interruzione del sistema o una scadenza la foto resta recuperabile.
+   */
   private fun stop(op: Op, error: AiAssistError) {
     fail(op, error)
     val pending = synchronized(lock) { op.receipt?.takeIf { it.state == AiAssistImageEdit.StateFailed }?.resultId }
@@ -1260,14 +1271,20 @@ class AiAssistImageEditHost(
     op.started.complete(Unit)
     op.ended.complete(Unit)
     freeSlot(op)
+    val missed = synchronized(lock) {
+      // La consegna in ritardo può anche essere appena finita, con la foto già salvata: lo dice il motivo nella ricevuta.
+      val late = op.delivering || op.receipt?.reason == AiAssistImageEdit.ReasonDeliveryTimeout
+      op.finished && late && op.result == null && !discardRequested(op)
+    }
+    if (missed && meansDiscard(error)) discard(op)
   }
 
+  private fun discardRequested(op: Op): Boolean = synchronized(lock) { op.receipt?.released == true || meansDiscard(op.error) }
+
   /** Una scadenza o un'interruzione del sistema non significano «Scarta». */
-  private fun discardRequested(op: Op): Boolean = synchronized(lock) {
-    op.receipt?.released == true || when (op.error?.code) {
-      AiAssistError.Cancelled, AiAssistError.NotAuthorized, AiAssistError.ConsentRequired, AiAssistError.ResultGone -> true
-      else -> false
-    }
+  private fun meansDiscard(error: AiAssistError?): Boolean = when (error?.code) {
+    AiAssistError.Cancelled, AiAssistError.NotAuthorized, AiAssistError.ConsentRequired, AiAssistError.ResultGone -> true
+    else -> false
   }
 
   // ── status, cancel, release ───────────────────────────────────────────────────────────────────────────────
@@ -1396,10 +1413,8 @@ class AiAssistImageEditHost(
     synchronized(lock) { jobs[key] }?.let { return cancelLive(it) }
     if (r == null) return AiAssistImageEditWire.status(opId, true, null, accepted = false, spent = false, error = AiAssistError(AiAssistError.Cancelled))
     val paired = recover(r, forRelease = true) ?: r
-    if (paired.resultId != null) {
-      runCatching { registry.release(pkg, listOf(paired.resultId)) }
-      runCatching { receipts.put(paired.copy(released = true)) }
-    }
+    if (paired.resultId != null) runCatching { registry.release(pkg, listOf(paired.resultId)) }
+    if (paired.resultId != null || recoverable(paired)) runCatching { receipts.put(paired.copy(released = true)) }
     return statusOf(pkg, opId, key, allowResult = false)
   }
 
@@ -1418,7 +1433,7 @@ class AiAssistImageEditHost(
     val id = op?.result?.id ?: r?.resultId
     var n = id?.let { runCatching { registry.release(pkg, listOf(it)) }.getOrDefault(0) } ?: 0
     if (op != null) n += discard(op, r)
-    else r?.takeIf { it.resultId != null }?.let { runCatching { receipts.put(it.copy(released = true)) } }
+    else r?.takeIf { it.resultId != null || recoverable(it) }?.let { runCatching { receipts.put(it.copy(released = true)) } }
     return AiAssistResultProtocol.releaseResponse(n)
   }
 
@@ -1481,7 +1496,11 @@ class AiAssistImageEditHost(
     synchronized(lock) { jobs.values.count { !it.finished && (packageName == null || it.caller.packageName == packageName) } }
 
   override fun cancelAll() {
-    val (alive, late) = synchronized(lock) { jobs.values.filter { !it.finished } to jobs.values.filter { it.finished && it.delivering } }
+    // R39.1 · MG-35 · In ritardo è chi non ha un risultato: `delivering` resta acceso anche mentre si manda `done`, e quella foto
+    // l'app l'ha già avuta.
+    val (alive, late) = synchronized(lock) {
+      jobs.values.filter { !it.finished } to jobs.values.filter { it.finished && it.delivering && it.result == null }
+    }
     alive.forEach { stop(it, AiAssistError(AiAssistError.Cancelled)) }
     late.forEach { discard(it) }
   }

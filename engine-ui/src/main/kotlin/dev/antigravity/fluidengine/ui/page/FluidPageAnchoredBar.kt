@@ -187,11 +187,24 @@ import dev.antigravity.fluidengine.ui.fluid.GlassInkContent
  * con il valore di B. Le due pagine finirebbero nello stesso ViewModelStore durante il push.
  * Solo il provider cambia identità. Contenitore del vetro, memoria dei tasti e uscita della capsula
  * appartengono all'host e proseguono dal fotogramma corrente.
+ *
+ * R39.1 · PS-04 · Vale per **ogni** contesto consegnato da una pagina, anche dentro `key(page)`: con `FluidTabPages` la
+ * pagina dell'host resta la stessa e il contesto passa da una scheda all'altra. Titolo, azioni e campo lo fornivano da
+ * soli, e a ogni cambio la scheda che arrivava si ritrovava scritti i local di quella che usciva: era «coperta» mentre si
+ * vedeva, e al livello protetto restava senza vetro.
+ * La chiave è [owner] (identità stabile della schermata che ha catturato [context]), non [context]: così un cambio di
+ * tema o di un `staticCompositionLocalOf` nella stessa pagina aggiorna i locali in posto senza spostare `movableContentOf`
+ * (che stacca/riattacca i nodi e rompe il fuoco/i `Modifier.Node` come `TextFieldSizeNode`), mentre al cambio di pagina o
+ * scheda cambia chiave e non tocca i `MutableState` dei locali dinamici della pagina precedente.
  */
 @Composable
-private fun HostBarPageContext(context: CompositionLocalContext, content: @Composable () -> Unit) {
+internal fun HostBarPageContext(
+  context: CompositionLocalContext,
+  owner: Any = context,
+  content: @Composable () -> Unit,
+) {
   val bar = remember { movableContentOf<@Composable () -> Unit> { draw -> draw() } }
-  key(context) { CompositionLocalProvider(context) { bar(content) } }
+  key(owner) { CompositionLocalProvider(context) { bar(content) } }
 }
 
 /**
@@ -341,8 +354,9 @@ internal fun BoxScope.FluidAnchoredBar(
   // rifrange ora le pagine **come stanno sullo schermo** ([stack]): un fondale solo dal primo all'ultimo fotogramma.
   val zoomStack = stack?.takeIf { moving && state.zoom != null && (upperBackdrop != null || lowerBackdrop != null) }
   val barBackdrop = zoomStack ?: combined ?: upperBackdrop ?: lowerBackdrop
+  val fallbackContextOwner = remember { Any() }
   if (hostModel) {
-    HostBarPageContext(target.context ?: currentCompositionLocalContext) {
+    HostBarPageContext(target.context ?: currentCompositionLocalContext, target.contextOwner ?: fallbackContextOwner) {
       if (barSpec?.search?.occupiesBottom != true) {
         FluidBottomBar(registeredDeclaration, barBackdrop ?: currentGlassBackdrop(), hostMinimize, Modifier.align(Alignment.BottomCenter))
       }
@@ -670,6 +684,7 @@ internal fun BoxScope.FluidAnchoredBar(
             hostModel = hostModel,
             hostMinimize = hostMinimize,
             context = target.context ?: currentCompositionLocalContext,
+            contextOwner = target.contextOwner ?: fallbackContextOwner,
             controlBackdrop = controlBackdrop,
             shade = shade,
             insets = insets,
@@ -719,6 +734,7 @@ internal fun BoxScope.FluidAnchoredBar(
             ringDeclaration = registeredDeclaration.takeIf { barSpec != null },
             title = (barSpec ?: upperSpec)?.title,
             context = target.context ?: currentCompositionLocalContext,
+            contextOwner = target.contextOwner ?: fallbackContextOwner,
             controlBackdrop = controlBackdrop,
             shade = shade,
             insets = insets,
@@ -766,7 +782,9 @@ internal fun BoxScope.FluidAnchoredBar(
     overlays += FluidBarSearchOverlay(barPage, searchSpec, hidden = keptSpec != null, leaving = false)
   }
   for (overlay in overlays) {
-    key(overlay.page) {
+    // R39.1 · PS-04: chiave per pagina + schermata (senza `movableContentOf` attorno a `BasicTextField`, che su cambio
+    // chiave sposterebbe il nodo causando perdita fuoco o crash `TextFieldSizeNode` al cambio tema/locale statico).
+    key(overlay.page, overlay.spec.contextOwner) {
       CompositionLocalProvider(overlay.spec.context) {
         FluidToolbarSearchOverlay(
           overlay.spec.search!!, overlay.spec.toolbar, controlBackdrop, hostMinimize, hidden = overlay.hidden,
@@ -941,7 +959,7 @@ private fun BoxScope.BarTitle(
   // Il titolo grande cade sotto la riga alta 46 dp. Il filtro richiede un layer grande
   // quanto la sagoma, nelle sue coordinate, altrimenti il RenderEffect taglia il titolo.
   val zoomLayer = if (state.zoom != null && state.upper == page && state.zoomCrossfade) rememberGraphicsLayer() else null
-  CompositionLocalProvider(spec.context) {
+  HostBarPageContext(spec.context, spec.contextOwner) {
     // Il titolo segue il lato della striscia della barra anche col contesto della pagina (dal seguito di F2.5).
     CompositionLocalProvider(LocalContentColor provides fluidScrollEdgeInk(LocalContentColor.current, shade)) {
     // F6B.11: il titolo che diventa selettore, nella barra dell'host. Risponde la pagina in cima, agganciata (col titolo
@@ -1148,7 +1166,7 @@ private fun BarActions(
       journey.recompute()
     }
   }
-  CompositionLocalProvider(spec.context) {
+  HostBarPageContext(spec.context, spec.contextOwner) {
     CompositionLocalProvider(
       LocalGlassBackdrop provides controlBackdrop,
       LocalFluidBarPieceSink provides sink,
@@ -1219,11 +1237,12 @@ private fun LegacyPlaneRow(
   hostModel: Boolean,
   hostMinimize: FluidPageBarMinimize?,
   context: CompositionLocalContext,
+  contextOwner: Any,
   controlBackdrop: GlassBackdropState,
   shade: FluidScrollEdgeShade,
   insets: FluidBarInsets,
 ) {
-  HostBarPageContext(context) {
+  HostBarPageContext(context, contextOwner) {
     CompositionLocalProvider(
       LocalGlassBackdrop provides controlBackdrop,
       // L'inchiostro della striscia della barra, dopo il contesto della pagina (come la barra del modello).
@@ -1528,6 +1547,7 @@ internal fun FluidPageChromeContent(
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val slot = LocalFluidPageBar.current
   if (slot != null) {
+    val contextOwner = remember { Any() }
     RegisterFluidPageBar(
       slot,
       FluidPageBarSpec(
@@ -1536,6 +1556,7 @@ internal fun FluidPageChromeContent(
         onBack = onBack,
         actions = actions,
         context = currentCompositionLocalContext,
+        contextOwner = contextOwner,
         collapseProgress = docked,
         glassIntensity = glass,
         morphState = null,
@@ -2086,6 +2107,7 @@ private fun HostModelBar(
   ringDeclaration: FluidToolbarDeclaration?,
   title: String?,
   context: CompositionLocalContext,
+  contextOwner: Any,
   controlBackdrop: GlassBackdropState,
   shade: FluidScrollEdgeShade,
   insets: FluidBarInsets,
@@ -2094,7 +2116,7 @@ private fun HostModelBar(
   minimize: FluidToolbarMinimizeProgress?,
   trailingOpacity: (() -> Float)?,
 ) {
-  HostBarPageContext(context) {
+  HostBarPageContext(context, contextOwner) {
     val policy = LocalFluidMotionPolicy.current
     CompositionLocalProvider(
       LocalGlassBackdrop provides controlBackdrop,
@@ -2287,10 +2309,10 @@ private fun BoxScope.BarFingerMorph(
         ),
     )
     CompositionLocalProvider(LocalContentColor provides fluidScrollEdgeInk(LocalContentColor.current, shade)) {
-      FingerFaces(fromResolved, fromDeclaration, upper.context) {
+      FingerFaces(fromResolved, fromDeclaration, upper.context, upper.contextOwner) {
         if (finger.overlay()) FluidPageMotion.barIconAlpha(finger.m(), ofLower = false) else 0f
       }
-      FingerFaces(toResolved, toDeclaration, lower.context) {
+      FingerFaces(toResolved, toDeclaration, lower.context, lower.contextOwner) {
         if (finger.overlay()) FluidPageMotion.barIconAlpha(finger.m(), ofLower = true) else 0f
       }
     }
@@ -2303,10 +2325,11 @@ private fun FingerFaces(
   resolved: FluidToolbarResolved,
   declaration: FluidToolbarDeclaration,
   context: CompositionLocalContext,
+  contextOwner: Any,
   alpha: () -> Float,
 ) {
   val ink = LocalContentColor.current
-  CompositionLocalProvider(context) {
+  HostBarPageContext(context, contextOwner) {
     val scheme = MaterialTheme.colorScheme
     val textStyle = FluidToolbarDefaults.textStyle()
     Box(

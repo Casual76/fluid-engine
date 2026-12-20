@@ -156,6 +156,9 @@ class LayerBackdrop internal constructor(
     /** Chiamato quando arriva il primo lettore: il pannello deve tornare a registrare. */
     internal var onFirstReader: (() -> Unit)? = null
 
+    /** R39.1 · PS-04 · Chiamato quando se ne va l'ultimo lettore: il pannello di una pagina coperta può restituire la cattura. */
+    internal var onLastReader: (() -> Unit)? = null
+
     internal fun addReader() {
         val first = readers.add()
         // F8.10, diagnostica: chi guarda un layer su richiesta (il materiale di un pannello, la scena di un foglio).
@@ -169,7 +172,10 @@ class LayerBackdrop internal constructor(
     internal fun removeReader() {
         val last = readers.remove()
         GlassFrameDiagnostics.event("readerRemove", this) { "lettori=${readers.count} ultimo=$last onDemand=$onDemand" }
-        if (last) updatePageDemand()
+        if (last) {
+            updatePageDemand()
+            onLastReader?.invoke()
+        }
     }
 
     /** Se chi esporta in questo layer deve registrarlo a questo fotogramma. */

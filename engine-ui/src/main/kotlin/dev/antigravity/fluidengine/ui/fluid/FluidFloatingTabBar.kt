@@ -239,6 +239,7 @@ import dev.antigravity.fluidengine.ui.glass.field.glassPuckLensDepth
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckOptics
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckProfile
 import dev.antigravity.fluidengine.ui.glass.field.glassShadow as glassFieldShadow
+import dev.antigravity.fluidengine.ui.page.HostBarPageContext
 import dev.antigravity.fluidengine.ui.page.fluidEnclosingPageHosts
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.runtime.Stable
@@ -670,7 +671,7 @@ fun FluidFloatingTabBar(
         minimized
     }
     TabBarFieldHost(shellModifier, backdropState.takeIf { planeEnabled }, sizes, visual, scope, selectedTabKey, accentColor, replacing) {
-    TabBarSelectionHost(chrome, declaration, replacement?.context, replacing, clock.asState(), sizes,
+    TabBarSelectionHost(chrome, declaration, replacement?.context, replacement, replacing, clock.asState(), sizes,
         group = scope.tabs.isNotEmpty(), standalone = scope.standaloneTab != null) {
     SharedTransitionLayout {
         val field = LocalTabBarField.current
@@ -1824,16 +1825,23 @@ private fun Modifier.tabBarWithdrawn(): Modifier = clearAndSetSemantics { }.poin
     }
 }
 
+private class TabBarSelectionTarget(
+    val declaration: FluidToolbarDeclaration,
+    val context: CompositionLocalContext?,
+    val owner: Any?,
+)
+
 @Composable
 private fun TabBarSelectionHost(
     chrome: FluidChromeController?, declaration: FluidToolbarDeclaration?, context: CompositionLocalContext?,
+    contextOwner: Any?,
     replacing: Boolean, clock: State<Float>, sizes: FluidFloatingTabBarSizes, group: Boolean, standalone: Boolean,
     content: @Composable () -> Unit,
 ) {
     if (chrome == null) { content(); return }
     val stage = remember(clock) { TabSelectionStage(clock) }
-    val last = remember { mutableStateOf<Pair<FluidToolbarDeclaration, CompositionLocalContext?>?>(null) }
-    val current = declaration?.let { it to context }
+    val last = remember { mutableStateOf<TabBarSelectionTarget?>(null) }
+    val current = declaration?.let { TabBarSelectionTarget(it, context, contextOwner) }
     SideEffect {
         if (current != null || !replacing) last.value = current
         stage.moving = replacing
@@ -1854,7 +1862,7 @@ private fun TabBarSelectionHost(
             val namespace = field?.namespace ?: rememberFluidGlassNamespace()
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             val seats: @Composable () -> Unit = {
-                val model = fluidToolbarModelOf(shown.first, null)
+                val model = fluidToolbarModelOf(shown.declaration, null)
                 val metrics = fluidBottomBarMetrics()
                 val resolved = remember(model, available, metrics) {
                     // F8.110: con le forme ricche (le scritte sotto le icone) la capsula si fa alta quanto la tab bar.
@@ -1885,7 +1893,7 @@ private fun TabBarSelectionHost(
                     }.clip(FluidCapsuleShape), contentAlignment = Alignment.Center) {
                         Row(Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)
                             .selectionInk(clock, actions = true)) {
-                            FluidToolbarSelectionSlots(shown.first, resolved, items, FluidGlassQualifiedId(namespace, piece),
+                            FluidToolbarSelectionSlots(shown.declaration, resolved, items, FluidGlassQualifiedId(namespace, piece),
                                 interactive = declaration != null && visible)
                         }
                     }
@@ -1895,13 +1903,14 @@ private fun TabBarSelectionHost(
             }
             // matchParentSize: i bersagli non partecipano alla misura della barra di navigazione.
             Box(Modifier.matchParentSize(), propagateMinConstraints = true) {
-                val page = shown.second
+                val page = shown.context
                 val onPlane: @Composable () -> Unit = {
                     CompositionLocalProvider(LocalFluidGlassContainer provides field?.group,
                         LocalContentColor provides floatingBarContentColor(LocalContentColor.current, MaterialTheme.colorScheme),
                         content = seats)
                 }
-                if (page == null) onPlane() else CompositionLocalProvider(page, content = onPlane)
+                // R39.1 · PS-04: la selezione può passare da una pagina all'altra; i local della prima non si riscrivono.
+                if (page == null) onPlane() else HostBarPageContext(page, shown.owner ?: page, onPlane)
             }
         }
     }

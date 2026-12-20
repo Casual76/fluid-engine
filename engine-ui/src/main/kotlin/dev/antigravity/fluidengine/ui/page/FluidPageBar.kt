@@ -82,6 +82,8 @@ internal data class FluidPageBarSpec(
   val onBack: (() -> Unit)?,
   val actions: @Composable RowScope.() -> Unit,
   val context: CompositionLocalContext,
+  /** Identità stabile della schermata che ha catturato [context] (R39.1 · PS-04): resta uguale ai cambi di tema/locali statici, cambia al cambio di scheda o pagina. */
+  val contextOwner: Any = context,
   val collapseProgress: State<Float>,
   val glassIntensity: State<Float>,
   /** Null per una pagina senza titolo grande ([FluidPageChrome]): il titolo e' solo quello agganciato. */
@@ -252,6 +254,8 @@ internal class FluidPageBarTargetMemory {
     private set
   var context: CompositionLocalContext? = null
     private set
+  var contextOwner: Any? = null
+    private set
 
   /**
    * Se l'host disegna dal modello: da quando una delle pagine che mostra ha dichiarato la barra, **e da lì in poi**. Così
@@ -273,7 +277,10 @@ internal class FluidPageBarTargetMemory {
     val next = fluidPageBarTarget(registered, spec, moving, declaration)
     if (registered) this.page = page
     declaration = next
-    if (spec != null) context = spec.context
+    if (spec != null) {
+      context = spec.context
+      contextOwner = spec.contextOwner
+    }
     return next
   }
 }

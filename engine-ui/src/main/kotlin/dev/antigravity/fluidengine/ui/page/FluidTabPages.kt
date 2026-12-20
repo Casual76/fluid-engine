@@ -416,12 +416,13 @@ private fun <K : Any> TabPageSlot(
   ) {
     CompositionLocalProvider(
       LocalFluidPagePreparing provides (!shown || LocalFluidPagePreparing.current),
-      // La pagina di prima è già «coperta» dal fotogramma del cambio (ciclo di vita a `CREATED`, le sonde del vetro lasciano
-      // la casella), come sarà da nascosta: è la regola che la M5c dava alla pagina che sfumava, qui per la consegna (F8.58).
-      // Sono due locali statici: cambiati al fotogramma dopo farebbero ricomporre tutta la pagina (al PC ~4.500 composable,
-      // 4 ms) mentre la bolla si posa; cambiati qui cadono nel fotogramma del cambio, e il passaggio a nascosta cambia solo
-      // la posa.
-      LocalCoveredGlassView provides (if (hidden || handingOver) view else LocalCoveredGlassView.current),
+      // «Coperta» vuol dire che non si vede: la pagina di prima lo è solo da nascosta. Nel fotogramma della consegna è ancora
+      // lei a schermo, opaca; fino alla R39 era già coperta lì, e al livello protetto il suo vetro restituiva la cattura e
+      // spariva per quel fotogramma (R39.1 · PS-04). Il locale è dinamico e lo leggono solo i nodi del vetro e le sonde:
+      // cambiarlo al fotogramma dopo non ricompone la pagina. Il ciclo di vita, che è statico, scende a `CREATED` già nel
+      // fotogramma del cambio ([CappedLifecycle] qui sotto): cambiato dopo farebbe ricomporre tutta la pagina (al PC ~4.500
+      // composable, 4 ms) mentre la bolla si posa.
+      LocalCoveredGlassView provides (if (hidden) view else LocalCoveredGlassView.current),
       LocalFluidRouteFront provides front,
       LocalFluidPageBar provides (pageBar ?: LocalFluidPageBar.current),
       LocalFluidTabPage provides true,

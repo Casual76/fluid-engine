@@ -2890,6 +2890,7 @@ internal fun FluidTopBar(
   // una sola, ferma sopra le pagine che si muovono. Fuori, la barra di sempre.
   val slot = LocalFluidPageBar.current
   if (slot != null) {
+    val contextOwner = remember { Any() }
     // F4A.3: la barra dichiarata arriva all'host come modello (`toolbar`), e l'host la disegna dal modello, una sola fra
     // le pagine: lo slot `actions` allora non conta. Senza `toolbar` la riga delle azioni di sempre.
     RegisterFluidPageBar(
@@ -2902,6 +2903,7 @@ internal fun FluidTopBar(
           Row(Modifier.fluidToolbarMinimizeLayer(minimize), content = actions)
         }),
         context = currentCompositionLocalContext,
+        contextOwner = contextOwner,
         minimize = minimize,
         collapseProgress = collapseProgress,
         glassIntensity = glassIntensity,

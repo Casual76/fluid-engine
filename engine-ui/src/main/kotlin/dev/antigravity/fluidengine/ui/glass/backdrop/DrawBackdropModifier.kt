@@ -1703,6 +1703,37 @@ private class DrawBackdropNode(
         waitForBytes = 0L
     }
 
+    /** R39.1 · PS-04: la pagina di questo vetro è coperta, a qualunque livello. La scrive solo [readCover]. */
+    private var pageCovered = false
+    private val readCover: () -> Unit = {
+        // Tutti e due, senza corto circuito: anche a ottica piena il ritorno della pagina deve arrivare a [watchCover].
+        renderState.optics
+        pageCovered = currentValueOf(LocalCoveredGlassView) === requireView()
+    }
+
+    /**
+     * R39.1 · PS-04 · La pagina coperta e il livello si osservano **qui**, non solo nella misura e nel disegno.
+     *
+     * Una pagina nascosta è misurata e non posata: a un nodo non posato Compose segna la rimisura e la tiene in sospeso, e il
+     * disegno non c'è. Se il livello scendeva con la scheda già nascosta, il nodo non lo sapeva fino al ritorno della pagina e
+     * teneva la cattura. Questo avviso arriva appena la composizione o il livello cambiano, posato o no, prima della misura e
+     * del disegno dello stesso fotogramma. Sta fuori dalle letture della misura: a ottica piena un cambio di scheda non ne
+     * chiede una in più.
+     */
+    private fun watchCover() {
+        val wasCovered = pageCovered
+        Snapshot.withoutReadObservation { ExportReads.observer().observeReads(this, OnCoverChanged, readCover) }
+        updateReaderVisibility()
+        // La pagina torna a vista senza una cattura da mostrare: la memoria si rilegge adesso, fuori dal disegno. Letta alla
+        // prima cattura ([CaptureAdmission.AwaitReading]) il primo fotogramma della pagina era senza vetro.
+        if (wasCovered && !pageCovered && !sampled) readBeforeAllocation()
+    }
+
+    /** Da [ExportReads], sul filo principale: la pagina si è coperta o scoperta, o il livello è cambiato. */
+    fun onCoverChanged() {
+        if (isAttached) watchCover()
+    }
+
     private fun updateReaderVisibility() {
         val suspend = renderState.optics == GlassOptics.Protected &&
             currentValueOf(LocalCoveredGlassView) === requireView() &&
@@ -1725,6 +1756,11 @@ private class DrawBackdropNode(
             containerDirty = true
             exportDirty = true
         }
+        // R39.1 · PS-04: fuori dal disegno, chiede il ridisegno della posa DOPO `registerReads()` così i layer `onDemand`
+        // (es. `wellSource`/`labelsSource` di `FluidSegmentedControl`) entrano in `dirtyLayers` prima della lente;
+        // e alla sospensione svuota le letture di disegno del layer (`state.isMoving`, ecc.) così al risveglio
+        // l'`OwnerSnapshotObserver` non lo accoda prima di `ExportReads`.
+        requestRedraw("visibility")
     }
     private var nativeSampleLayer: GraphicsLayer? = null
     private var nativeSample: GlassTravelCapture? = null
@@ -2557,7 +2593,8 @@ private class DrawBackdropNode(
         measurable: Measurable,
         constraints: Constraints
     ): MeasureResult {
-        updateReaderVisibility()
+        // Anche qui: una misura può venire da una mappa dei locali nuova, che l'osservatore non conosce.
+        watchCover()
         val placeable = measurable.measure(constraints)
         val placed = IntSize(placeable.width, placeable.height)
         if (placed != placedLayerSize) {
@@ -2610,7 +2647,7 @@ private class DrawBackdropNode(
     }
 
     private fun ContentDrawScope.drawGlass() {
-        updateReaderVisibility()
+        Snapshot.withoutReadObservation { updateReaderVisibility() }
         if (readsSuspended) {
             drawContent()
             return
@@ -3034,6 +3071,7 @@ private class DrawBackdropNode(
         // F7.29c: fuori dal disegno (vedi [ExportReads]).
         ExportReads.start()
         readsSuspended = false
+        pageCovered = false
         filterNeedsCredit = false
         window = glassWindowFor(view, true)
         resources = FluidGlassResources.get(view.context)
@@ -3180,6 +3218,7 @@ private class DrawBackdropNode(
         ownMaterial?.let { material ->
             material.layerCoordinates = null
             material.onFirstReader = null
+            material.onLastReader = null
             graphicsContext.releaseGraphicsLayer(material.graphicsLayer)
         }
         ownMaterial = null
@@ -3196,6 +3235,7 @@ private class DrawBackdropNode(
         if (!isAttached) return
         export.ownerNode = this
         export.onFirstReader = wakeExport
+        export.onLastReader = releaseExport
         lastCoordinates?.let { if (it.isAttached) export.layerCoordinates = it }
         // Chi stava sul materiale proprio passa a quello esportato.
         notifyNestedReaders()
@@ -3208,7 +3248,16 @@ private class DrawBackdropNode(
             export.ownerNode = null
         }
         if (export.onFirstReader === wakeExport) export.onFirstReader = null
+        if (export.onLastReader === releaseExport) export.onLastReader = null
         notifyNestedReaders()
+    }
+
+    /**
+     * R39.1 · PS-04: l'ultimo vetro che campionava il materiale se n'è andato. Su una pagina coperta il pannello si guarda
+     * prima dei vetri che ha dentro, li trova ancora lettori e resta sveglio; quando anche loro si sospendono tocca a lui.
+     */
+    private val releaseExport: () -> Unit = {
+        if (isAttached && pageCovered) updateReaderVisibility()
     }
 
     private fun notifyNestedReaders() {
@@ -3382,6 +3431,7 @@ private class DrawBackdropNode(
         val material = materialLayerBackdrop(layer)
         material.ownerNode = this
         material.onFirstReader = wakeExport
+        material.onLastReader = releaseExport
         lastCoordinates?.let { if (it.isAttached) material.layerCoordinates = it }
         ownMaterial = material
         return material
@@ -3427,6 +3477,9 @@ private object ExportReads {
 
 /** Una funzione sola per tutti i nodi: l'osservatore tiene una mappa delle letture per funzione. */
 private val OnExportReadChanged: (DrawBackdropNode) -> Unit = { node -> node.onExportReadChanged() }
+
+/** R39.1 · PS-04: la pagina coperta e il livello ([DrawBackdropNode.onCoverChanged]), sullo stesso osservatore. */
+private val OnCoverChanged: (DrawBackdropNode) -> Unit = { node -> node.onCoverChanged() }
 
 /** Il fondale vuoto: in una pila non disegna niente, quindi non ci entra. */
 private val EmptyStack: Backdrop = emptyBackdrop()

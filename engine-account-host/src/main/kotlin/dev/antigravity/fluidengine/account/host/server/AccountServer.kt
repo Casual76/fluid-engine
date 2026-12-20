@@ -44,6 +44,8 @@ object UrlConnectionHttp : AccountHttp {
       useCaches = false
       connectTimeout = 10_000
       readTimeout = 20_000
+      // R39.1 · E-209 · Senza, Android manda il suo: versione del sistema e modello del telefono.
+      setRequestProperty("User-Agent", "FluidEngine-Account/1")
       for ((k, v) in request.headers) setRequestProperty(k, v)
       if (request.body != null) {
         doOutput = true

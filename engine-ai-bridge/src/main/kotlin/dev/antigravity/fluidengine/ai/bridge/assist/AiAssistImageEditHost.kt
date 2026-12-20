@@ -133,6 +133,9 @@ class AiAssistImageEditHost(
     var reservation: AiAssistResultReservation? = null
     var task: Job? = null
     var worker: Job? = null
+
+    /** R39.1 · MG-35 · La consegna è ancora in corso, anche se la richiesta si è già chiusa con `delivery_timeout`. */
+    var delivering = false
     val started = CompletableDeferred<Unit>()
     val ended = CompletableDeferred<Unit>()
     val slot = CompletableDeferred<Unit>()
@@ -461,10 +464,16 @@ class AiAssistImageEditHost(
     return null
   }
 
-  /** L'istruzione esce subito. Dopo un minuto resta solo la ricevuta. */
+  /**
+   * L'istruzione esce subito. Dopo un minuto resta solo la ricevuta.
+   *
+   * R39.1 · MG-35 (MyCloud Gallery) · Non prima che la consegna sia finita davvero: alla scadenza può ancora scrivere la foto, e
+   * chiede qui ([discardRequested]) se nel frattempo è arrivato un annullo, uno scarto o un «no». Senza il suo lavoro quel
+   * segno non avrebbe dove stare, e la foto scartata si registrerebbe lo stesso.
+   */
   private fun pruneLocked() {
     val now = clock()
-    jobs.values.removeAll { it.finished && now - it.finishedAt > KeepMillis && it.receipt != null }
+    jobs.values.removeAll { it.finished && !it.delivering && now - it.finishedAt > KeepMillis && it.receipt != null }
   }
 
   // ── la strada: lettura, sì, posto, lavoro ──────────────────────────────────────────────────────────────────
@@ -959,7 +968,10 @@ class AiAssistImageEditHost(
     // alla cancellazione. Un annullo esplicito sveglia l'attesa tramite ended e chiude l'operazione.
     val finished = withContext(NonCancellable) {
       withTimeoutOrNull(DeliveryMillis) {
+        synchronized(lock) { op.delivering = true }
         val delivery = scope.async(io) { deliver(op, plan, caps, out) }
+        // Anche se lo scope è già chiuso e il blocco non parte mai: il lavoro non resta in memoria per sempre.
+        delivery.invokeOnCompletion { synchronized(lock) { op.delivering = false } }
         try {
           select<Unit> {
             delivery.onAwait { }

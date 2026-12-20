@@ -48,6 +48,8 @@ class UrlPeopleHttp(private val baseUrl: String, private val storeVersion: Strin
       useCaches = false
       connectTimeout = 10_000
       readTimeout = 20_000
+      // R39.1 · E-209 · Senza, Android manda il suo: versione del sistema e modello del telefono.
+      setRequestProperty("User-Agent", "FluidEngine-Account/1")
       setRequestProperty("accept", "application/json")
       setRequestProperty("pampa-store-version", storeVersion)
       request.token?.let { setRequestProperty("authorization", "Bearer $it") }

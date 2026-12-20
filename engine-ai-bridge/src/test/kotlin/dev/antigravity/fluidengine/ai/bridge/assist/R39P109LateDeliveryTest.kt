@@ -79,6 +79,47 @@ class R39P109LateDeliveryTest {
     assertEquals(0, File(b.kit.dir, "results/edit").list()?.size ?: 0)
   }
 
+  /** R39.1 · MG-35 · La scadenza, più di un minuto di attesa (lo stato riletto, come chiede il contratto), poi [then]. */
+  private suspend fun TestScope.benchAfterAMinute(then: (P32Kit, String) -> Unit) = bench { k, id ->
+    testScheduler.advanceTimeBy(60_001)
+    ask(k, id, AiAssistImageEdit.MethodStatus)
+    then(k, id)
+  }
+
+  private fun ask(k: P32Kit, id: String, method: String) {
+    AiAssistHostProvider.dispatchExtension(method, k.host, P32.caller(P32.Gallery), AiAssistImageEditWire.statusRequest(id), null)
+  }
+
+  private suspend fun nothingLeft(b: Bench) {
+    assertNull(b.client.imageEditStatus(b.id).result)
+    assertTrue(b.kit.index.all().isEmpty())
+    assertEquals(0, File(b.kit.dir, "results/edit").list()?.size ?: 0)
+    assertTrue(b.kit.grants.isEmpty())
+  }
+
+  @Test fun t9c_scadenzaPoiUnMinutoPoiAnnullo() = runTest {
+    nothingLeft(benchAfterAMinute { k, id -> ask(k, id, AiAssistImageEdit.MethodCancel) })
+  }
+
+  @Test fun t9d_scadenzaPoiUnMinutoPoiScarto() = runTest {
+    nothingLeft(benchAfterAMinute { k, id -> ask(k, id, AiAssistImageEdit.MethodRelease) })
+  }
+
+  @Test fun t9e_scadenzaPoiUnMinutoPoiRevoca() = runTest {
+    nothingLeft(benchAfterAMinute { k, _ -> k.host.setNeedConsent(P32.Gallery, AiAssistError.NeedsImageEdit, AiAssistConsentState.Denied) })
+  }
+
+  /** Chi non annulla ritrova la foto come prima, e a consegna finita il lavoro esce dalla memoria. */
+  @Test fun t9f_scadenzaPoiUnMinutoSenzaAnnullo() = runTest {
+    val b = benchAfterAMinute { _, _ -> }
+    assertNotNull(b.client.imageEditStatus(b.id).result)
+    testScheduler.advanceTimeBy(60_001)
+    assertNotNull(b.client.imageEditStatus(b.id).result)
+    val edit = b.kit.host.parts.filterIsInstance<AiAssistImageEditHost>().single()
+    val jobs = AiAssistImageEditHost::class.java.getDeclaredField("jobs").apply { isAccessible = true }.get(edit) as Map<*, *>
+    assertTrue("il lavoro finito resta in memoria", jobs.isEmpty())
+  }
+
   @Test fun t9b_scadenzaInRicomposizionePoiRevoca() = runTest {
     val b = bench { k, _ ->
       k.host.setNeedConsent(P32.Gallery, AiAssistError.NeedsImageEdit, AiAssistConsentState.Denied)

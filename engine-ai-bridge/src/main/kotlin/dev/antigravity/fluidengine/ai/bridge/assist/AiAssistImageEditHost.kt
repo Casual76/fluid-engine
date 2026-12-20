@@ -970,7 +970,7 @@ class AiAssistImageEditHost(
       withTimeoutOrNull(DeliveryMillis) {
         synchronized(lock) { op.delivering = true }
         val delivery = scope.async(io) { deliver(op, plan, caps, out) }
-        // Anche se lo scope è già chiuso e il blocco non parte mai: il lavoro non resta in memoria per sempre.
+        // Vale anche se lo scope è già chiuso e il blocco non parte mai: il segno non resta acceso per sempre.
         delivery.invokeOnCompletion { synchronized(lock) { op.delivering = false } }
         try {
           select<Unit> {
@@ -1380,7 +1380,7 @@ class AiAssistImageEditHost(
       if (receipt != null && receipt.outcome != AiAssistError.Cancelled) {
         val paired = recover(receipt, forRelease = true) ?: receipt
         paired.resultId?.let { registry.release(pkg, listOf(it)) }
-        if (paired.resultId != null || paired.reason == AiAssistImageEdit.ReasonDeliveryTimeout) markReleased(op, paired)
+        if (paired.resultId != null || paired.reason == AiAssistImageEdit.ReasonDeliveryTimeout || synchronized(lock) { op.delivering }) discard(op, paired)
       }
       return opStatus(op)
     }
@@ -1416,10 +1416,25 @@ class AiAssistImageEditHost(
     }
     val r = runCatching { receipts.get(key) }.getOrNull()?.let { recover(it, forRelease = true) ?: it }
     val id = op?.result?.id ?: r?.resultId
-    val n = id?.let { runCatching { registry.release(pkg, listOf(it)) }.getOrDefault(0) } ?: 0
-    if (op != null) markReleased(op, r)
+    var n = id?.let { runCatching { registry.release(pkg, listOf(it)) }.getOrDefault(0) } ?: 0
+    if (op != null) n += discard(op, r)
     else r?.takeIf { it.resultId != null }?.let { runCatching { receipts.put(it.copy(released = true)) } }
     return AiAssistResultProtocol.releaseResponse(n)
+  }
+
+  /**
+   * R39.1 · MG-35 · Scarta un lavoro finito, anche mentre la sua consegna in ritardo sta pubblicando la foto. Prima il segno, poi si
+   * guarda **di nuovo** nel registro: se la foto è entrata prima del segno la toglie questo, se entra dopo la consegna rilegge il
+   * segno ([discardRequested]) e la toglie lei. Cercarla solo prima del segno lasciava in mezzo un momento in cui nessuno dei due
+   * la vedeva, e restava fino alla scadenza. Restituisce quante foto ha tolto.
+   */
+  private fun discard(op: Op, paired: AiAssistImageEditReceipt? = null): Int {
+    markReleased(op, paired)
+    val pkg = op.caller.packageName
+    return runCatching {
+      val late = registry.forOp(pkg, op.request.opId).filter { it.kind == AiAssistResult.KindEdit }.map { it.id }
+      if (late.isEmpty()) 0 else registry.release(pkg, late)
+    }.getOrDefault(0)
   }
 
   private fun markReleased(op: Op, paired: AiAssistImageEditReceipt? = null) {
@@ -1446,7 +1461,11 @@ class AiAssistImageEditHost(
     val mine = synchronized(lock) { jobs.values.filter { it.caller.packageName == packageName } }
     for (op in mine) {
       if (!op.finished) stop(op, error)
-      else op.result?.let { runCatching { registry.release(packageName, listOf(it.id)) }; markReleased(op) }
+      // R39.1 · MG-35 · Anche chi sta ancora consegnando dopo la scadenza: un sì ridato prima della fine non riapre quella foto.
+      else if (synchronized(lock) { op.result != null || op.delivering }) {
+        op.result?.let { runCatching { registry.release(packageName, listOf(it.id)) } }
+        discard(op)
+      }
     }
     note("image_edit: revoca, fermate ${mine.size}")
   }
@@ -1462,8 +1481,9 @@ class AiAssistImageEditHost(
     synchronized(lock) { jobs.values.count { !it.finished && (packageName == null || it.caller.packageName == packageName) } }
 
   override fun cancelAll() {
-    val all = synchronized(lock) { jobs.values.filter { !it.finished } }
-    all.forEach { stop(it, AiAssistError(AiAssistError.Cancelled)) }
+    val (alive, late) = synchronized(lock) { jobs.values.filter { !it.finished } to jobs.values.filter { it.finished && it.delivering } }
+    alive.forEach { stop(it, AiAssistError(AiAssistError.Cancelled)) }
+    late.forEach { discard(it) }
   }
 
   private fun note(message: String) { log?.let { runCatching { it(message) } } }

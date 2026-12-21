@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -36,12 +37,15 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.ParagraphIntrinsics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.resolveDefaults
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -169,10 +173,27 @@ internal fun FluidNumericTextCore(
     ghost.release()
   }
   val spoken = contentDescription ?: text
-  val measurePolicy = remember(text, style, measurer, softWrapOnOverflow, maxLinesOnOverflow, overflow, reduced) {
+  val fontFamilyResolver = LocalFontFamilyResolver.current
+  val measurePolicy = remember(
+    text, style, measurer, fontFamilyResolver, softWrapOnOverflow, maxLinesOnOverflow, overflow, reduced,
+  ) {
     object : MeasurePolicy {
-      private fun fallbackFor(maxWidth: Int, direction: LayoutDirection): TextLayoutResult =
-        roll.cachedOverflow(text, style, maxWidth, direction, softWrapOnOverflow, maxLinesOnOverflow, overflow) {
+      private fun fallbackFor(
+        maxWidth: Int,
+        direction: LayoutDirection,
+        densityScope: Density,
+      ): TextLayoutResult =
+        roll.cachedOverflow(
+          text = text,
+          style = style,
+          maxWidth = maxWidth,
+          direction = direction,
+          density = densityScope.density,
+          fontScale = densityScope.fontScale,
+          softWrap = softWrapOnOverflow,
+          maxLines = maxLinesOnOverflow,
+          overflow = overflow,
+        ) {
           measurer.measure(
             text = text,
             style = style,
@@ -181,6 +202,7 @@ internal fun FluidNumericTextCore(
             overflow = overflow,
             constraints = Constraints(maxWidth = maxWidth),
             layoutDirection = direction,
+            density = densityScope,
           )
         }
 
@@ -193,6 +215,9 @@ internal fun FluidNumericTextCore(
         val raw = progress.value
         val p = if (roll.rapid) 1f else if (roll.started) raw else 0f
         val singleWidth = current?.size?.width ?: 0
+        // R40-B4a giro 3: valuta `overflows` su `fromWidth` costante (non su `animatingWidth` variabile nel tempo),
+        // cosi' una transizione da/verso overflow non commuta mai ramo a meta' corsa senza salti ne' riapparizioni.
+        val fromWidth = if (transition != null && p < 1f) transition.from.size.width else singleWidth
         val animatingWidth = if (transition != null && p < 1f && !reduced) {
           ceil(lerp(transition.from.size.width.toFloat(), transition.to.size.width.toFloat(), p)).roundToInt()
         } else {
@@ -200,9 +225,9 @@ internal fun FluidNumericTextCore(
         }
         val overflows = constraints.hasBoundedWidth &&
           constraints.maxWidth > 0 &&
-          maxOf(singleWidth, animatingWidth) > constraints.maxWidth
+          maxOf(singleWidth, fromWidth) > constraints.maxWidth
         val activeOverflow = if (overflows && current != null) {
-          fallbackFor(constraints.maxWidth, layoutDirection)
+          fallbackFor(constraints.maxWidth, layoutDirection, this)
         } else {
           null
         }
@@ -225,7 +250,14 @@ internal fun FluidNumericTextCore(
 
       override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
         if (softWrapOnOverflow) {
-          measurer.measure(text, style, softWrap = true, maxLines = maxLinesOnOverflow, layoutDirection = layoutDirection).size.width
+          ceil(
+            ParagraphIntrinsics(
+              text = text,
+              style = resolveDefaults(style, layoutDirection),
+              density = this,
+              fontFamilyResolver = fontFamilyResolver,
+            ).minIntrinsicWidth,
+          ).roundToInt()
         } else {
           roll.layout?.size?.width ?: 0
         }
@@ -236,7 +268,7 @@ internal fun FluidNumericTextCore(
       override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
         val current = roll.layout ?: return 0
         if (width != Constraints.Infinity && width > 0 && current.size.width > width) {
-          return fallbackFor(width, layoutDirection).size.height
+          return fallbackFor(width, layoutDirection, this).size.height
         }
         return current.size.height
       }
@@ -426,6 +458,8 @@ internal class NumericRollState {
     val style: TextStyle,
     val maxWidth: Int,
     val direction: LayoutDirection,
+    val density: Float,
+    val fontScale: Float,
     val softWrap: Boolean,
     val maxLines: Int,
     val overflow: TextOverflow,
@@ -436,12 +470,14 @@ internal class NumericRollState {
     style: TextStyle,
     maxWidth: Int,
     direction: LayoutDirection,
+    density: Float,
+    fontScale: Float,
     softWrap: Boolean,
     maxLines: Int,
     overflow: TextOverflow,
     measure: () -> TextLayoutResult,
   ): TextLayoutResult {
-    val key = OverflowCacheKey(text, style, maxWidth, direction, softWrap, maxLines, overflow)
+    val key = OverflowCacheKey(text, style, maxWidth, direction, density, fontScale, softWrap, maxLines, overflow)
     val cached = overflowCacheResult
     if (cached != null && overflowCacheKey == key) return cached
     return measure().also {

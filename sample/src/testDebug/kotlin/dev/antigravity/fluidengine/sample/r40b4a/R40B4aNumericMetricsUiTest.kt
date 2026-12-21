@@ -13,15 +13,18 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -47,6 +52,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
+import dev.antigravity.fluidengine.ui.fluid.FluidNumericTextCore
 import dev.antigravity.fluidengine.ui.fluid.FluidNumericTextDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
@@ -464,5 +470,150 @@ class R40B4aNumericMetricsUiTest {
     compose.onNodeWithText("1.240,50 €").assertExists()
     compose.onNodeWithText("48").assertExists()
     assertEquals("0 scritture a riposo in reducedMotion + RTL", 0, writesDuringFrames(25))
+  }
+
+  @Test
+  fun `E7 transizione dinamica overflow verso fit e viceversa senza salti di larghezza ne' riapparizioni`() {
+    var rowVal by mutableStateOf("1.240,50 €")
+    setHost(fontScale = 2f) {
+      Row {
+        Box(Modifier.width(90.dp).testTag("dyn-box")) {
+          FluidRowValue(text = rowVal, modifier = Modifier.testTag("dyn-val"))
+        }
+        Box(Modifier.width(120.dp).height(70.dp).testTag("dyn-sibling"))
+      }
+    }
+
+    val boxBounds = compose.onNodeWithTag("dyn-box").fetchSemanticsNode().boundsInWindow
+    val siblingBounds = compose.onNodeWithTag("dyn-sibling").fetchSemanticsNode().boundsInWindow
+
+    // Passaggio overflow ("1.240,50 €") -> fit ("48"): larghezza deve restare costante su tutti i 45 fotogrammi.
+    compose.runOnUiThread { rowVal = "48" }
+    stepFrame()
+    val firstFitWidth = compose.onNodeWithTag("dyn-val", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.width
+    val firstFitShot = captureRegion(boxBounds)
+    var maxWidthJump = 0f
+    var maxPixelDelta = 0L
+    var maxSpill = 0
+    repeat(44) {
+      stepFrame()
+      val w = compose.onNodeWithTag("dyn-val", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.width
+      val jump = abs(w - firstFitWidth)
+      if (jump > maxWidthJump) maxWidthJump = jump
+      val shot = captureRegion(boxBounds)
+      val delta = diffScore(firstFitShot, shot)
+      if (delta > maxPixelDelta) maxPixelDelta = delta
+      shot.recycle()
+      val sib = captureRegion(siblingBounds)
+      val spill = countNonWhitePixels(sib)
+      if (spill > maxSpill) maxSpill = spill
+      sib.recycle()
+    }
+    firstFitShot.recycle()
+    println("E7 overflow->fit firstW=$firstFitWidth maxWidthJump=$maxWidthJump maxPixelDelta=$maxPixelDelta maxSpill=$maxSpill")
+    assertEquals("nessun salto di larghezza durante overflow -> fit", 0f, maxWidthJump, 0.5f)
+    assertEquals("nessuna riapparizione del testo vecchio durante overflow -> fit", 0L, maxPixelDelta)
+    assertEquals("0 pixel sbordati sul fratello durante overflow -> fit", 0, maxSpill)
+
+    // Passaggio inverso fit ("48") -> overflow ("1.240,50 €"): sempre dentro 90dp, 0 sbordi e 0 salti.
+    compose.runOnUiThread { rowVal = "1.240,50 €" }
+    stepFrame()
+    val firstOverflowWidth = compose.onNodeWithTag("dyn-val", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.width
+    var maxOverflowJump = 0f
+    var maxOverflowSpill = 0
+    repeat(44) {
+      stepFrame()
+      val w = compose.onNodeWithTag("dyn-val", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.width
+      assertTrue("larghezza entro 90dp durante fit -> overflow: $w vs ${boxBounds.width}", w <= boxBounds.width + 1f)
+      val jump = abs(w - firstOverflowWidth)
+      if (jump > maxOverflowJump) maxOverflowJump = jump
+      val sib = captureRegion(siblingBounds)
+      val spill = countNonWhitePixels(sib)
+      if (spill > maxOverflowSpill) maxOverflowSpill = spill
+      sib.recycle()
+    }
+    println("E7 fit->overflow firstW=$firstOverflowWidth maxJump=$maxOverflowJump maxSpill=$maxOverflowSpill")
+    assertEquals("nessun salto di larghezza durante fit -> overflow", 0f, maxOverflowJump, 0.5f)
+    assertEquals("0 pixel sbordati sul fratello durante fit -> overflow", 0, maxOverflowSpill)
+  }
+
+  @Test
+  fun `E7 cambio dinamico fontScale 1_5 a 2_0 invalida cache overflow e aggiorna altezza FluidMetricTile`() {
+    var dynamicScale by mutableFloatStateOf(1.5f)
+    var showFresh by mutableStateOf(false)
+    compose.setContent {
+      view = LocalView.current
+      val base = LocalDensity.current
+      FluidTheme(
+        settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) },
+        systemBars = false,
+      ) {
+        Box(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
+          Column {
+            CompositionLocalProvider(LocalDensity provides Density(base.density, dynamicScale)) {
+              FluidMetricTile(
+                label = "Dinamico",
+                value = "1.240,50 €",
+                modifier = Modifier.width(120.dp).testTag("tile-dyn-scale"),
+              )
+            }
+            if (showFresh) {
+              CompositionLocalProvider(LocalDensity provides Density(base.density, 2.0f)) {
+                FluidMetricTile(
+                  label = "Dinamico",
+                  value = "1.240,50 €",
+                  modifier = Modifier.width(120.dp).testTag("tile-fresh-scale"),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+    advanceFrames(10)
+    val heightAt15 = compose.onNodeWithTag("tile-dyn-scale").fetchSemanticsNode().boundsInWindow.height
+
+    compose.runOnUiThread {
+      dynamicScale = 2.0f
+      showFresh = true
+    }
+    // Lascia completare `animateContentSize(FluidMotion.intSize())` su FluidMetricTile (~550 ms).
+    advanceFrames(50)
+
+    val heightAt20 = compose.onNodeWithTag("tile-dyn-scale").fetchSemanticsNode().boundsInWindow.height
+    val freshHeightAt20 = compose.onNodeWithTag("tile-fresh-scale").fetchSemanticsNode().boundsInWindow.height
+    println("E7 fontScale 1.5->2.0 h15=$heightAt15 h20=$heightAt20 fresh20=$freshHeightAt20")
+    assertTrue("al passaggio 1.5x -> 2.0x la tile deve crescere davvero", heightAt20 > heightAt15 + 40f)
+    assertEquals("la tile aggiornata dinamicamente a 2.0x deve avere la stessa altezza di quella fresca", freshHeightAt20, heightAt20, 1.5f)
+  }
+
+  @Test
+  fun `E7 minIntrinsicWidth con softWrapOnOverflow coincide con Text dentro Column IntrinsicSize Min`() {
+    setHost(fontScale = 2f) {
+      val style = MaterialTheme.typography.headlineSmall.copy(
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+      )
+      Column {
+        Column(Modifier.width(IntrinsicSize.Min).testTag("intrinsic-numeric")) {
+          FluidNumericTextCore(
+            text = "1.240,50 €",
+            value = 1240.5,
+            style = style,
+            softWrapOnOverflow = true,
+            maxLinesOnOverflow = Int.MAX_VALUE,
+            overflow = TextOverflow.Clip,
+          )
+        }
+        Column(Modifier.width(IntrinsicSize.Min).testTag("intrinsic-text")) {
+          Text(text = "1.240,50 €", style = style)
+        }
+      }
+    }
+
+    val numericWidth = compose.onNodeWithTag("intrinsic-numeric").fetchSemanticsNode().boundsInWindow.width
+    val textWidth = compose.onNodeWithTag("intrinsic-text").fetchSemanticsNode().boundsInWindow.width
+    println("E7 IntrinsicSize.Min numericW=$numericWidth textW=$textWidth")
+    assertEquals("minIntrinsicWidth con softWrapOnOverflow=true deve coincidere con Text", textWidth, numericWidth, 2f)
   }
 }

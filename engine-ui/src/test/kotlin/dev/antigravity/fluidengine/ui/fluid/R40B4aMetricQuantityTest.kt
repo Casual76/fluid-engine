@@ -190,6 +190,25 @@ class R40B4aMetricQuantityTest {
       "2 KB/s deve risultare maggiore di 500 B/s",
       animatedMetricQuantityValue("2 KB/s", it)!! > animatedMetricQuantityValue("500 B/s", it)!!,
     )
+    // R40-B4a giro 3: distinzione case-sensitive mW (milliwatt) vs MW (megawatt) e denominatori mese/anno.
+    val mw500 = animatedMetricQuantityValue("500 mW", it)!!
+    val w1 = animatedMetricQuantityValue("1 W", it)!!
+    val kw1 = animatedMetricQuantityValue("1 kW", it)!!
+    val bigMw1 = animatedMetricQuantityValue("1 MW", it)!!
+    assertTrue("500 mW ($mw500) < 1 W ($w1) < 1 kW ($kw1) < 1 MW ($bigMw1)", mw500 < w1 && w1 < kw1 && kw1 < bigMw1)
+    assertTrue(
+      "500 mHz < 1 Hz < 1 MHz",
+      animatedMetricQuantityValue("500 mHz", it)!! < animatedMetricQuantityValue("1 Hz", it)!! &&
+        animatedMetricQuantityValue("1 Hz", it)!! < animatedMetricQuantityValue("1 MHz", it)!!,
+    )
+    val perDay = animatedMetricQuantityValue("10 €/giorno", it)!!
+    val perMonth = animatedMetricQuantityValue("10 €/mese", it)!!
+    val perYear = animatedMetricQuantityValue("10 €/anno", it)!!
+    assertTrue("10 €/giorno ($perDay) > 10 €/mese ($perMonth) > 10 €/anno ($perYear)", perDay > perMonth && perMonth > perYear)
+    assertTrue(
+      "10 €/month > 10 €/year",
+      animatedMetricQuantityValue("10 €/month", it)!! > animatedMetricQuantityValue("10 €/year", it)!!,
+    )
   }
 
   @Test

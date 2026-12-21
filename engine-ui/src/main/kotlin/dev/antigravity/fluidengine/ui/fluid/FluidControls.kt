@@ -1477,7 +1477,8 @@ private val MetricKnownUnits = setOf(
 ) + MetricCurrencyCodes
 
 private val MetricRateDenominators = setOf(
-  "s", "sec", "min", "h", "hr", "d", "g", "giorno", "day", "sett", "week", "mese", "month", "anno", "year",
+  "s", "sec", "min", "h", "hr", "d", "g", "giorno", "giorni", "day", "days",
+  "sett", "week", "weeks", "mese", "mesi", "mo", "month", "months", "anno", "anni", "yr", "year", "years",
   "km", "m", "mi", "l", "kg", "mb", "gb", "px",
 )
 
@@ -1606,7 +1607,10 @@ private fun metricUnitScale(suffix: String): Double {
       "s", "sec" -> 1.0
       "min" -> 60.0
       "h", "hr" -> 3600.0
-      "d", "g", "giorno", "day" -> 86400.0
+      "d", "g", "giorno", "giorni", "day", "days" -> 86400.0
+      "sett", "week", "weeks" -> 7.0 * 86400.0
+      "mese", "mesi", "mo", "month", "months" -> 30.0 * 86400.0
+      "anno", "anni", "yr", "year", "years" -> 365.0 * 86400.0
       else -> 1.0
     }
     return numScale / denScale
@@ -1621,6 +1625,9 @@ private fun metricSingleUnitScale(unit: String, spaced: Boolean): Double {
     // "5B" attaccato = miliardi (compact scale); "500 B" spaziato = byte (1.0 rispetto a KB/MB/GB).
     "B" -> if (spaced) 1.0 else 1e9
     "T" -> 1e12
+    // Prefissi SI ambigui tra milli (`m`) e mega (`M`): distinti prima del `lowercase()`.
+    "mW", "mHz", "mV", "mA", "mAh", "mJ", "mPa", "mbar" -> 1e-3
+    "MW", "MHz", "MV", "MA", "MJ", "MPa" -> 1e6
     else -> when (unit.lowercase(Locale.ROOT)) {
       "kb", "kib", "kbps", "khz", "kw", "km", "kg", "kj", "kcal", "kpa", "kv" -> 1e3
       "mb", "mib", "mbps", "mhz", "mw" -> 1e6

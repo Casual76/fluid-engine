@@ -346,12 +346,19 @@ class R40B4aBadgeAnimationUiTest {
     compose.runOnUiThread { count = 0 }
     advanceFrames(35)
 
-    // 0 -> 5, avanza fino al picco di overshoot (~10 fotogrammi), poi toggle rapido 0 -> 5 nello stesso torno.
+    // 0 -> 5, avanza fino al picco di overshoot di FluidMotion.fluid() (~282 ms, frame 18, progress ~1.0315 > 1f),
+    // poi toggle 0 -> 5 con 1 ms fra i due stati (ricompone e riavvia LaunchedEffect mentre progress e' ancora > 1f:
+    // una guardia errata `< 1f` salta il rientro e congela il badge sopra scala 1f).
     compose.runOnUiThread { count = 5 }
-    advanceFrames(10)
+    advanceFrames(18)
     compose.runOnUiThread { count = 0 }
-    stepFrame()
+    Snapshot.sendApplyNotifications()
+    compose.mainClock.advanceTimeBy(1L)
+    shadowOf(Looper.getMainLooper()).idle()
     compose.runOnUiThread { count = 5 }
+    Snapshot.sendApplyNotifications()
+    compose.mainClock.advanceTimeBy(1L)
+    shadowOf(Looper.getMainLooper()).idle()
     advanceFrames(45)
     val afterOvershootToggle = captureRegion(stage)
     val settleDiff = diffScore(settledRef, afterOvershootToggle)

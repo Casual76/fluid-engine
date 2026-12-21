@@ -69,7 +69,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -950,34 +949,14 @@ internal fun FluidTextFieldCore(
       },
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    val spokenLabel = label?.takeIf { it.isNotBlank() }
-    if (label != null) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.bodyMedium,
-        color = scheme.onSurfaceVariant,
-        modifier = Modifier
-          .padding(start = 4.dp)
-          // R40 · ST-01: l'etichetta visiva resta cercabile per testo nelle prove (`onNodeWithText`), ma TalkBack la
-          // legge direttamente sul campo (`contentDescription` sotto), evitando sia un campo senza nome sia due fermate.
-          .then(if (spokenLabel != null) Modifier.semantics { hideFromAccessibility() } else Modifier),
-      )
-    }
-
-    val labelSemantics = if (spokenLabel != null) {
-      Modifier.semantics { contentDescription = spokenLabel }
-    } else {
-      Modifier
-    }
-
     BasicTextField(
       value = value,
       onValueChange = onValueChange,
       modifier = if (extras == null) {
-        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(labelSemantics)
+        Modifier.fillMaxWidth().fluidNotificationFocusedField()
       } else {
         val type = extras.contentType
-        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(labelSemantics).then(extras.fieldModifier)
+        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(extras.fieldModifier)
           .then(if (type != null) Modifier.semantics { contentType = type } else Modifier)
       },
       enabled = enabled,
@@ -992,107 +971,128 @@ internal fun FluidTextFieldCore(
       visualTransformation = transformation,
       interactionSource = interactionSource,
       decorationBox = { innerTextField ->
-        if (!useDroplet) {
-          // Percorso senza goccia (multiline, secret, showClearButton = false o clearDroplet = false):
-          // vero vetro liquido AGSL dell'engine quando `useRealGlass`, pozzo piatto classico quando `glass = false` o sopra vetro.
-          val surfaceModifier = if (useRealGlass) {
-            Modifier
-              .fillMaxWidth()
-              .glassSurfaceInked(
-                ink = fieldInk,
-                state = resolvedBackdrop,
-                tint = fieldTint,
-                shape = wellShape,
-                role = GlassRole.Floating,
-                optics = GlassDefaults.optics(GlassRole.Floating),
-              )
-              .fluidClip(wellShape)
-          } else {
-            Modifier
-              .fillMaxWidth()
-              .background(wellColor, wellShape)
-              .fluidClip(wellShape)
-          }
-          Row(
-            modifier = surfaceModifier
-              .heightIn(min = minHeight)
-              .padding(horizontal = FluidTextFieldHorizontalPadding, vertical = FluidTextFieldVerticalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            GlassInkContent(fieldInk, scheme.onSurface) {
-              if (leading != null) {
-                CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
-                  Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) { leading() }
+        val fieldSurface: @Composable () -> Unit = {
+          if (!useDroplet) {
+            // Percorso senza goccia (multiline, secret, showClearButton = false o clearDroplet = false):
+            // vero vetro liquido AGSL dell'engine quando `useRealGlass`, pozzo piatto classico quando `glass = false` o sopra vetro.
+            val surfaceModifier = if (useRealGlass) {
+              Modifier
+                .fillMaxWidth()
+                .glassSurfaceInked(
+                  ink = fieldInk,
+                  state = resolvedBackdrop,
+                  tint = fieldTint,
+                  shape = wellShape,
+                  role = GlassRole.Floating,
+                  optics = GlassDefaults.optics(GlassRole.Floating),
+                )
+                .fluidClip(wellShape)
+            } else {
+              Modifier
+                .fillMaxWidth()
+                .background(wellColor, wellShape)
+                .fluidClip(wellShape)
+            }
+            Row(
+              modifier = surfaceModifier
+                .heightIn(min = minHeight)
+                .padding(horizontal = FluidTextFieldHorizontalPadding, vertical = FluidTextFieldVerticalPadding),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              GlassInkContent(fieldInk, scheme.onSurface) {
+                if (leading != null) {
+                  CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
+                    Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) { leading() }
+                  }
                 }
-              }
-              extras?.leadingWide?.let { wide ->
-                CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) { wide() }
-              }
-              Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (value.text.isEmpty() && placeholder != null) {
-                  Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = placeholderColor,
-                    maxLines = if (oneLine) 1 else Int.MAX_VALUE,
-                    overflow = TextOverflow.Ellipsis,
-                  )
+                extras?.leadingWide?.let { wide ->
+                  CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) { wide() }
                 }
-                innerTextField()
-              }
-              if (clearButton) {
-                AnimatedVisibility(
-                  visible = value.text.isNotEmpty() && enabled && !readOnly,
-                  enter = fadeIn(FluidMotion.fadeIn(140)) + scaleIn(FluidMotion.snappy(), initialScale = 0.6f),
-                  exit = fadeOut(FluidMotion.fadeOut(120)) + scaleOut(FluidMotion.fadeOut(120), targetScale = 0.6f),
-                ) {
-                  FluidClearButton(onClick = { onValueChange(TextFieldValue("")) })
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                  if (value.text.isEmpty() && placeholder != null) {
+                    Text(
+                      text = placeholder,
+                      style = MaterialTheme.typography.bodyLarge,
+                      color = placeholderColor,
+                      maxLines = if (oneLine) 1 else Int.MAX_VALUE,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  innerTextField()
                 }
-              }
-              if (trailing != null) {
-                CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
-                  Box(modifier = Modifier.size(FluidFieldTrailingSize), contentAlignment = Alignment.Center) { trailing() }
+                if (clearButton) {
+                  AnimatedVisibility(
+                    visible = value.text.isNotEmpty() && enabled && !readOnly,
+                    enter = fadeIn(FluidMotion.fadeIn(140)) + scaleIn(FluidMotion.snappy(), initialScale = 0.6f),
+                    exit = fadeOut(FluidMotion.fadeOut(120)) + scaleOut(FluidMotion.fadeOut(120), targetScale = 0.6f),
+                  ) {
+                    FluidClearButton(onClick = { onValueChange(TextFieldValue("")) })
+                  }
                 }
-              }
-              extras?.trailingWide?.let { wide ->
-                CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) { wide() }
-              }
-              if (secret) {
-                CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
-                  FluidRevealButton(revealed = revealed, enabled = enabled, onToggle = { revealed = !revealed })
+                if (trailing != null) {
+                  CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
+                    Box(modifier = Modifier.size(FluidFieldTrailingSize), contentAlignment = Alignment.Center) { trailing() }
+                  }
+                }
+                extras?.trailingWide?.let { wide ->
+                  CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) { wide() }
+                }
+                if (secret) {
+                  CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
+                    FluidRevealButton(revealed = revealed, enabled = enabled, onToggle = { revealed = !revealed })
+                  }
                 }
               }
             }
+          } else {
+            // Percorso a goccia `×`: UNICO campo SDF AGSL `GlassBody8` a 1 o 2 lastre (`fluidPhysicsSurfaceInked` +
+            // `PhysicsPlaneShape`), con palco vetro e contenuto fratelli nello stesso `Layout` (0 ricatture a riposo).
+            FluidDropletTextFieldHost(
+              minHeight = minHeight,
+              maxDropletPx = maxDropletPx,
+              detach = { dropletProgress.value },
+              merging = { merging },
+              dropletInteractive = dropletOut,
+              useRealGlass = useRealGlass,
+              backdrop = resolvedBackdrop,
+              tint = fieldTint,
+              ink = fieldInk,
+              wellColor = wellColor,
+              reducedMotion = reducedMotion,
+              onClear = { onValueChange(TextFieldValue("")) },
+            ) {
+              FluidTextFieldInnerRow(
+                value = value,
+                placeholder = placeholder,
+                placeholderColor = placeholderColor,
+                oneLine = oneLine,
+                leading = leading,
+                trailing = trailing,
+                extras = extras,
+                innerTextField = innerTextField,
+              )
+            }
+          }
+        }
+        if (label != null) {
+          // R40 · ST-01: l'etichetta sta dentro la decorationBox del BasicTextField (pattern Material 3 TextField)
+          // cosi' Compose la lega al nodo EditText per TalkBack senza usare contentDescription (che in Compose 1.10.5
+          // sostituisce EditableText nella navigazione per carattere/parola/riga/pagina e nei campi password).
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = label,
+              style = MaterialTheme.typography.bodyMedium,
+              color = scheme.onSurfaceVariant,
+              modifier = Modifier.padding(start = 4.dp),
+            )
+            fieldSurface()
           }
         } else {
-          // Percorso a goccia `×`: UNICO campo SDF AGSL `GlassBody8` a 1 o 2 lastre (`fluidPhysicsSurfaceInked` +
-          // `PhysicsPlaneShape`), con palco vetro e contenuto fratelli nello stesso `Layout` (0 ricatture a riposo).
-          FluidDropletTextFieldHost(
-            minHeight = minHeight,
-            maxDropletPx = maxDropletPx,
-            detach = { dropletProgress.value },
-            merging = { merging },
-            dropletInteractive = dropletOut,
-            useRealGlass = useRealGlass,
-            backdrop = resolvedBackdrop,
-            tint = fieldTint,
-            ink = fieldInk,
-            wellColor = wellColor,
-            reducedMotion = reducedMotion,
-            onClear = { onValueChange(TextFieldValue("")) },
-          ) {
-            FluidTextFieldInnerRow(
-              value = value,
-              placeholder = placeholder,
-              placeholderColor = placeholderColor,
-              oneLine = oneLine,
-              leading = leading,
-              trailing = trailing,
-              extras = extras,
-              innerTextField = innerTextField,
-            )
-          }
+          fieldSurface()
         }
       },
     )

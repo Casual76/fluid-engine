@@ -169,6 +169,15 @@ internal class FluidPressGesture(
   }
 
   /**
+   * R40 · FW-29 · Disarma il click lungo senza segnare [longPressed]: quando `onLongClick` viene tolto col dito giu'
+   * la scadenza si spegne (niente `withTimeoutOrNull(0L)` ne' click lungo retroattivo) ma il rilascio continua a
+   * consegnare il click normale.
+   */
+  fun disarmLongPress() {
+    armed = false
+  }
+
+  /**
    * Il dito ha percorso [travel] dal contatto (somma degli spostamenti sullo schermo). Oltre lo slop
    * non e' piu' una pressione lunga, e tornare al punto di partenza non la riarma.
    */
@@ -440,18 +449,23 @@ private class FluidButtonGestureNode(
         var clicks = false
         try {
           while (true) {
-            val deadline = gesture.nextDeadline
+            val deadline = if (this@FluidButtonGestureNode.onLongClick != null) gesture.nextDeadline else Long.MAX_VALUE
             val event = if (deadline == Long.MAX_VALUE) {
               awaitPointerEvent()
             } else {
-              withTimeoutOrNull(deadline - lastUptime) { awaitPointerEvent() }
+              val remaining = deadline - lastUptime
+              if (remaining <= 0L) null else withTimeoutOrNull(remaining) { awaitPointerEvent() }
             }
             if (event == null) {
               // Nessun evento per tutto il tempo che serviva: e' il dito fermo, ed e' proprio il
               // caso in cui il tempo decide da solo.
-              lastUptime = deadline
+              lastUptime = max(lastUptime, deadline)
               val longClick = this@FluidButtonGestureNode.onLongClick
-              if (longClick != null && gesture.advance(deadline)) longClick()
+              if (longClick != null) {
+                if (gesture.advance(lastUptime)) longClick()
+              } else {
+                gesture.disarmLongPress()
+              }
               continue
             }
 
@@ -460,7 +474,11 @@ private class FluidButtonGestureNode(
             if (change == null) { endReason = "pointer-gone"; break }
             lastUptime = max(lastUptime, change.uptimeMillis)
             val longClick = this@FluidButtonGestureNode.onLongClick
-            if (longClick != null && gesture.advance(lastUptime)) longClick()
+            if (longClick != null) {
+              if (gesture.advance(lastUptime)) longClick()
+            } else if (lastUptime >= gesture.nextDeadline) {
+              gesture.disarmLongPress()
+            }
 
             if (!change.pressed) {
               if (gesture.longPressed) {

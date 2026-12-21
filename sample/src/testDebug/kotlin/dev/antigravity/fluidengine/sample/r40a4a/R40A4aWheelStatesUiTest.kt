@@ -2,9 +2,12 @@ package dev.antigravity.fluidengine.sample.r40a4a
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -299,5 +302,171 @@ class R40A4aWheelStatesUiTest {
     assertEquals(listOf(seen), compose.runOnIdle { state.stop() })
     frames(180)
     assertEquals(listOf(seen), delivered)
+  }
+
+  // --- R40-A4a · Rilievo 3: chiamante che rifiuta/ignora il valore proposto da stop() ---
+
+  @Test
+  fun `P-119 se il chiamante rifiuta stop() su FluidTimeWheel lo stato torna al valore reale e non resta stantio`() {
+    val initialTime = LocalTime.of(8, 10)
+    val rejectedTimes = mutableListOf<LocalTime>()
+    lateinit var timeState: FluidTimeWheelState
+    show {
+      timeState = rememberFluidTimeWheelState()
+      FluidTimeWheel(
+        time = initialTime,
+        onTimeChange = { rejectedTimes += it }, // ignora/rifiuta: time resta 08:10
+        use24Hour = true,
+        locale = Locale.ITALY,
+        state = timeState,
+      )
+    }
+    fling("Minuti", dy = -260f, durationMs = 80L)
+    frames(15)
+    assertTrue(timeState.turning)
+    val proposedTime = compose.runOnIdle { timeState.stop() }!!
+    assertNotEquals("la proposta deve essere diversa dal valore iniziale", initialTime, proposedTime)
+    assertEquals(listOf(proposedTime), rejectedTimes)
+    frames(120)
+    assertEquals("dopo il rifiuto timeState.time deve tornare al valore reale", initialTime, timeState.time)
+    assertEquals("dopo il rifiuto il secondo stop() deve restituire il valore reale", initialTime, compose.runOnIdle { timeState.stop() })
+  }
+
+  @Test
+  fun `P-119 se il chiamante rifiuta stop() su FluidDurationWheel lo stato torna al valore reale e non resta stantio`() {
+    val initialDuration = 300L
+    val rejectedDurations = mutableListOf<Long>()
+    lateinit var durationState: FluidDurationWheelState
+    show {
+      durationState = rememberFluidDurationWheelState()
+      FluidDurationWheel(
+        seconds = initialDuration,
+        onSecondsChange = { rejectedDurations += it }, // ignora/rifiuta: seconds resta 300L
+        showSeconds = false,
+        minuteInterval = 5,
+        state = durationState,
+      )
+    }
+    fling("Minuti", dy = -240f, durationMs = 80L)
+    frames(12)
+    assertTrue(durationState.turning)
+    val proposedDuration = compose.runOnIdle { durationState.stop() }!!
+    assertNotEquals(initialDuration, proposedDuration)
+    assertEquals(listOf(proposedDuration), rejectedDurations)
+    frames(120)
+    assertEquals("dopo il rifiuto durationState.seconds deve tornare al valore reale", initialDuration, durationState.seconds)
+    assertEquals("dopo il rifiuto il secondo stop() deve restituire il valore reale", initialDuration, compose.runOnIdle { durationState.stop() })
+  }
+
+  @Test
+  fun `P-119 se il chiamante rifiuta stop() su FluidWheelPicker lo stato torna al valore reale e non resta stantio`() {
+    val initialIndex = 5
+    val rejectedIndices = mutableListOf<Int>()
+    lateinit var pickerState: FluidWheelPickerState
+    show {
+      pickerState = rememberFluidWheelPickerState()
+      FluidWheelPicker(
+        count = 60,
+        selected = initialIndex,
+        onSelectedChange = { rejectedIndices += it }, // ignora/rifiuta: selected resta 5
+        label = { it.toString() },
+        cyclic = true,
+        contentDescription = "Valore",
+        state = pickerState,
+      )
+    }
+    fling("Valore", dy = -260f, durationMs = 80L)
+    frames(14)
+    assertTrue(pickerState.turning)
+    val proposedPicker = compose.runOnIdle { pickerState.stop() }
+    assertNotEquals(listOf(initialIndex), proposedPicker)
+    assertEquals(proposedPicker, rejectedIndices)
+    frames(120)
+    assertEquals("dopo il rifiuto pickerState.selectedIndex deve tornare al valore reale", initialIndex, pickerState.selectedIndex)
+    assertEquals("dopo il rifiuto pickerState.indices deve tornare al valore reale", listOf(initialIndex), pickerState.indices)
+    assertEquals("dopo il rifiuto il secondo stop() deve restituire il valore reale", listOf(initialIndex), compose.runOnIdle { pickerState.stop() })
+  }
+
+  // --- R40-A4a · Rilievo 4: fotogramma 0 pronto subito, 0 ricomposizioni extra, 0 scritture snapshot a riposo ---
+
+  @Test
+  fun `P-119 al fotogramma 0 di prima composizione time, seconds e selectedIndex sono gia' pronti con 0 ricomposizioni extra e 0 scritture a riposo`() {
+    val t0 = LocalTime.of(9, 45)
+    val d0 = 600L
+    val p0 = 7
+
+    var timeFrame0: LocalTime? = null
+    var durationFrame0: Long? = null
+    var pickerIndexFrame0: Int? = null
+    var pickerListFrame0: List<Int>? = null
+    var timeReads = 0
+    var durationReads = 0
+    var pickerReads = 0
+
+    compose.mainClock.autoAdvance = false
+    compose.setContent {
+      FluidTheme(settings = remember { EngineSettings() }, systemBars = false) {
+        CompositionLocalProvider(
+          LocalFluidLabels provides FluidLabels(),
+          LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = 1f),
+        ) {
+          Column {
+            val timeState = rememberFluidTimeWheelState()
+            FluidTimeWheel(time = t0, onTimeChange = {}, use24Hour = true, locale = Locale.ITALY, state = timeState)
+            val tNow = timeState.time
+            if (timeReads == 0) timeFrame0 = tNow
+            timeReads++
+            Text("T=$tNow")
+
+            val durationState = rememberFluidDurationWheelState()
+            FluidDurationWheel(seconds = d0, onSecondsChange = {}, showSeconds = false, state = durationState)
+            val dNow = durationState.seconds
+            if (durationReads == 0) durationFrame0 = dNow
+            durationReads++
+            Text("D=$dNow")
+
+            val pickerState = rememberFluidWheelPickerState()
+            FluidWheelPicker(
+              count = 20,
+              selected = p0,
+              onSelectedChange = {},
+              label = { it.toString() },
+              contentDescription = "P",
+              state = pickerState,
+            )
+            val pNow = pickerState.selectedIndex
+            val pList = pickerState.indices
+            if (pickerReads == 0) {
+              pickerIndexFrame0 = pNow
+              pickerListFrame0 = pList
+            }
+            pickerReads++
+            Text("P=$pNow")
+          }
+        }
+      }
+    }
+
+    // Subito al fotogramma 0 (prima di avanzare altri fotogrammi): tutti e tre gia' valorizzati!
+    assertEquals("FluidTimeWheelState.time pronto al fotogramma 0", t0, timeFrame0)
+    assertEquals("FluidDurationWheelState.seconds pronto al fotogramma 0", d0, durationFrame0)
+    assertEquals("FluidWheelPickerState.selectedIndex pronto al fotogramma 0", p0, pickerIndexFrame0)
+    assertEquals("FluidWheelPickerState.indices pronto al fotogramma 0", listOf(p0), pickerListFrame0)
+
+    // Avanza qualche fotogramma: 0 ricomposizioni extra!
+    frames(5)
+    assertEquals("0 ricomposizioni extra su FluidTimeWheelState", 1, timeReads)
+    assertEquals("0 ricomposizioni extra su FluidDurationWheelState", 1, durationReads)
+    assertEquals("0 ricomposizioni extra su FluidWheelPickerState", 1, pickerReads)
+
+    // A riposo: 0 scritture snapshot su 15 fotogrammi.
+    var writes = 0
+    val handle = Snapshot.registerApplyObserver { changed, _ -> writes += changed.size }
+    try {
+      frames(15)
+    } finally {
+      handle.dispose()
+    }
+    assertEquals("0 scritture snapshot a riposo", 0, writes)
   }
 }

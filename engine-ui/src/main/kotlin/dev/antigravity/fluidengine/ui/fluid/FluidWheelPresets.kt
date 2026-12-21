@@ -13,6 +13,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -155,20 +156,46 @@ class FluidDurationWheelState {
   private data class Config(val maxHours: Int, val showSeconds: Boolean, val minuteInterval: Int, val minimumSeconds: Long)
 
   internal val hold = FluidWheelHold()
-  private var config: Config? by mutableStateOf(null)
-  private var boundSeconds: Long? by mutableStateOf(null)
+  private var attached: Boolean = false
+  private var config: Config? = null
+  private var composedSeconds: Long? = null
+  private var snapshotSeconds: Long? by mutableStateOf(null)
+  private var pendingSeconds: Long? by mutableStateOf(null)
+  private var pendingFrom: Long? = null
+  private var attachedVersion: Int by mutableIntStateOf(0)
+  private var readBeforeAttach: Boolean = false
   private var boundLatest: (() -> Long)? = null
   private var onStopCommit: ((Long) -> Unit)? = null
+  private var scope: CoroutineScope? = null
+  private var pendingJob: Job? = null
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
   val turning: Boolean get() = hold.turning
 
   /** La durata (in secondi) al centro della ruota adesso, portata dentro i suoi limiti; nulla se scollegata. */
-  val seconds: Long? get() = boundSeconds?.let { showing(it) }
+  val seconds: Long?
+    get() {
+      @Suppress("UNUSED_VARIABLE")
+      val version = attachedVersion
+      @Suppress("UNUSED_VARIABLE")
+      val snap = snapshotSeconds
+      val pending = pendingSeconds
+      if (!attached) {
+        readBeforeAttach = true
+        return null
+      }
+      val base = if (hold.turning) {
+        composedSeconds
+      } else {
+        pending?.takeIf { pendingFrom == composedSeconds } ?: composedSeconds
+      } ?: return null
+      return showing(base)
+    }
 
   /** La durata al centro della ruota: per le colonne che girano la voce nella fascia adesso, per le altre quella di [chosen]. */
   fun showing(chosen: Long): Long {
-    val cfg = config?.takeIf { hold.turning } ?: return chosen
+    if (!hold.turning) return chosen
+    val cfg = config ?: return chosen
     return fluidDurationShown(hold, chosen, cfg.maxHours, cfg.showSeconds, cfg.minuteInterval, cfg.minimumSeconds)
   }
 
@@ -178,17 +205,40 @@ class FluidDurationWheelState {
   /**
    * Ferma ogni colonna sulla voce al centro, la consegna a `onSecondsChange` se diversa e la restituisce.
    * A ruota ferma restituisce la durata corrente senza chiamare `onSecondsChange`; due conferme di fila danno lo stesso
-   * valore. Nullo solo se lo stato non e' collegato a nessuna [FluidDurationWheel].
+   * valore. Se il chiamante rifiuta/ignora la durata proposta, al rientro della ruota `seconds` e i `stop()` successivi
+   * tornano al valore reale. Nullo solo se lo stato non e' collegato a nessuna [FluidDurationWheel].
    */
   fun stop(): Long? {
-    val base = boundLatest?.invoke() ?: boundSeconds ?: return null
+    if (!attached) return null
+    val base = boundLatest?.invoke() ?: composedSeconds ?: return null
     val result = showing(base)
     if (hold.turning) {
-      hold.stop()
-      boundSeconds = result
+      val changed = result != base
+      hold.stop(recheckRejection = changed)
+      if (changed) setPending(result, composedSeconds)
       onStopCommit?.invoke(result)
     }
     return result
+  }
+
+  private fun setPending(next: Long, from: Long?) {
+    pendingJob?.cancel()
+    pendingFrom = from
+    pendingSeconds = next
+    pendingJob = scope?.launch {
+      withFrameNanos { }
+      withFrameNanos { }
+      pendingJob = null
+      pendingFrom = null
+      if (pendingSeconds != null) pendingSeconds = null
+    }
+  }
+
+  private fun clearPending() {
+    pendingJob?.cancel()
+    pendingJob = null
+    pendingFrom = null
+    if (pendingSeconds != null) pendingSeconds = null
   }
 
   @Composable
@@ -202,18 +252,36 @@ class FluidDurationWheelState {
     commit: (Long) -> Unit,
   ) {
     val next = Config(maxHours, showSeconds, minuteInterval, minimumSeconds)
+    val bindScope = rememberCoroutineScope()
+    val changed = attached && composedSeconds != shown
+    attached = true
+    config = next
+    composedSeconds = shown
+    boundLatest = latest
+    onStopCommit = commit
+    scope = bindScope
     SideEffect {
-      if (config != next) config = next
-      if (boundSeconds != shown) boundSeconds = shown
-      boundLatest = latest
-      onStopCommit = commit
+      if (changed) {
+        clearPending()
+        if (snapshotSeconds != shown) snapshotSeconds = shown
+      } else if (readBeforeAttach) {
+        readBeforeAttach = false
+        if (snapshotSeconds != shown) snapshotSeconds = shown
+        attachedVersion++
+      }
     }
     DisposableEffect(this) {
       onDispose {
+        attached = false
         config = null
-        boundSeconds = null
+        composedSeconds = null
         boundLatest = null
         onStopCommit = null
+        scope = null
+        readBeforeAttach = false
+        clearPending()
+        if (snapshotSeconds != null) snapshotSeconds = null
+        attachedVersion++
       }
     }
   }
@@ -401,19 +469,44 @@ class FluidTimeWheelState {
   private data class Columns(val hour: Int, val minute: Int, val period: Int, val interval: Int)
 
   internal val hold = FluidWheelHold()
-  private var columns: Columns? by mutableStateOf(null)
-  private var boundTime: LocalTime? by mutableStateOf(null)
+  private var attached: Boolean = false
+  private var columns: Columns? = null
+  private var composedTime: LocalTime? = null
+  private var snapshotTime: LocalTime? by mutableStateOf(null)
+  private var pendingTime: LocalTime? by mutableStateOf(null)
+  private var pendingFrom: LocalTime? = null
+  private var attachedVersion: Int by mutableIntStateOf(0)
+  private var readBeforeAttach: Boolean = false
   private var boundLatest: (() -> LocalTime)? = null
   private var onStopCommit: ((LocalTime) -> Unit)? = null
+  private var scope: CoroutineScope? = null
+  private var pendingJob: Job? = null
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
   val turning: Boolean get() = hold.turning
 
   /**
-   * L'ora al centro della ruota adesso: si aggiorna in composizione mentre la ruota gira, mai a riposo. Nullo solo se
-   * lo stato non e' ancora collegato a nessuna [FluidTimeWheel].
+   * L'ora al centro della ruota adesso: pronta gia' al primo fotogramma di composizione, si aggiorna mentre la ruota
+   * gira e non scrive niente a riposo. Nullo solo se lo stato non e' collegato a nessuna [FluidTimeWheel].
    */
-  val time: LocalTime? get() = boundTime?.let { showing(it) }
+  val time: LocalTime?
+    get() {
+      @Suppress("UNUSED_VARIABLE")
+      val version = attachedVersion
+      @Suppress("UNUSED_VARIABLE")
+      val snap = snapshotTime
+      val pending = pendingTime
+      if (!attached) {
+        readBeforeAttach = true
+        return null
+      }
+      val base = if (hold.turning) {
+        composedTime
+      } else {
+        pending?.takeIf { pendingFrom == composedTime } ?: composedTime
+      } ?: return null
+      return showing(base)
+    }
 
   /**
    * L'ora al centro della ruota: per una colonna che gira la voce nella fascia adesso, per le altre quella di [chosen], l'ora
@@ -421,7 +514,8 @@ class FluidTimeWheelState {
    * muovono, e se il dito gira anche quella ruota vale la voce che ci sta al centro.
    */
   fun showing(chosen: LocalTime): LocalTime {
-    val at = columns?.takeIf { hold.turning } ?: return chosen
+    if (!hold.turning) return chosen
+    val at = columns ?: return chosen
     val minute = hold.shown(at.minute, -1).let {
       if (it < 0) chosen.minute / at.interval * at.interval else (it * at.interval).coerceIn(0, 59)
     }
@@ -462,17 +556,40 @@ class FluidTimeWheelState {
   /**
    * R40 · P-119 · Ferma ogni colonna sulla voce al centro, la consegna a `onTimeChange` se diversa e la restituisce.
    * A ruota ferma restituisce l'ora corrente senza richiamare `onTimeChange`; due conferme di fila danno la stessa ora.
-   * Nullo solo se lo stato non e' collegato a nessuna [FluidTimeWheel].
+   * Se il chiamante rifiuta/ignora l'ora proposta, al rientro della ruota `time` e i `stop()` successivi tornano
+   * fedelmente all'ora reale. Nullo solo se lo stato non e' collegato a nessuna [FluidTimeWheel].
    */
   fun stop(): LocalTime? {
-    val base = boundLatest?.invoke() ?: boundTime ?: return null
+    if (!attached) return null
+    val base = boundLatest?.invoke() ?: composedTime ?: return null
     val result = showing(base)
     if (hold.turning) {
-      hold.stop()
-      boundTime = result
+      val changed = result != base
+      hold.stop(recheckRejection = changed)
+      if (changed) setPending(result, composedTime)
       onStopCommit?.invoke(result)
     }
     return result
+  }
+
+  private fun setPending(next: LocalTime, from: LocalTime?) {
+    pendingJob?.cancel()
+    pendingFrom = from
+    pendingTime = next
+    pendingJob = scope?.launch {
+      withFrameNanos { }
+      withFrameNanos { }
+      pendingJob = null
+      pendingFrom = null
+      if (pendingTime != null) pendingTime = null
+    }
+  }
+
+  private fun clearPending() {
+    pendingJob?.cancel()
+    pendingJob = null
+    pendingFrom = null
+    if (pendingTime != null) pendingTime = null
   }
 
   /** La ruota composta adesso; finche' resta. */
@@ -487,18 +604,36 @@ class FluidTimeWheelState {
     commit: (LocalTime) -> Unit,
   ) {
     val next = Columns(hour, minute, period, interval)
+    val bindScope = rememberCoroutineScope()
+    val changed = attached && composedTime != shown
+    attached = true
+    columns = next
+    composedTime = shown
+    boundLatest = latest
+    onStopCommit = commit
+    scope = bindScope
     SideEffect {
-      if (columns != next) columns = next
-      if (boundTime != shown) boundTime = shown
-      boundLatest = latest
-      onStopCommit = commit
+      if (changed) {
+        clearPending()
+        if (snapshotTime != shown) snapshotTime = shown
+      } else if (readBeforeAttach) {
+        readBeforeAttach = false
+        if (snapshotTime != shown) snapshotTime = shown
+        attachedVersion++
+      }
     }
     DisposableEffect(this) {
       onDispose {
+        attached = false
         columns = null
-        boundTime = null
+        composedTime = null
         boundLatest = null
         onStopCommit = null
+        scope = null
+        readBeforeAttach = false
+        clearPending()
+        if (snapshotTime != null) snapshotTime = null
+        attachedVersion++
       }
     }
   }
@@ -632,6 +767,8 @@ internal class FluidWheelLatest<T>(private var shown: T, private val scope: Coro
     if (now == shown) return
     shown = now
     value = now
+    answer?.cancel()
+    answer = null
   }
 }
 

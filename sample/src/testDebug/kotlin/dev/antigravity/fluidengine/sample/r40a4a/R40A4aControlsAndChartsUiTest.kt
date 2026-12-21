@@ -1,10 +1,16 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package dev.antigravity.fluidengine.sample.r40a4a
 
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -39,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -52,18 +59,23 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidUnits
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidBarChart
 import dev.antigravity.fluidengine.ui.fluid.FluidBarGroup
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSizing
 import dev.antigravity.fluidengine.ui.fluid.FluidChartEntry
+import dev.antigravity.fluidengine.ui.fluid.FluidChartSelection
 import dev.antigravity.fluidengine.ui.fluid.FluidChartSeries
 import dev.antigravity.fluidengine.ui.fluid.FluidCodeField
 import dev.antigravity.fluidengine.ui.fluid.FluidDonutChart
@@ -77,16 +89,19 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidPressState
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.FluidUnitField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidChartLocale
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidChartSelection
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidCodeFieldState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import java.math.BigDecimal
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -281,6 +296,110 @@ class R40A4aControlsAndChartsUiTest {
     assertEquals(2, clicks)
   }
 
+  @Test
+  fun `FW-29 togliere onLongClick col dito giu' prima della soglia non crasha e consegna il click al rilascio`() {
+    var hasLongClick by mutableStateOf(true)
+    var clicks = 0
+    var longClicks = 0
+
+    show {
+      val state = rememberFluidPressState(FluidPressFeedback.Expand)
+      Box(
+        Modifier
+          .padding(24.dp)
+          .size(200.dp, 56.dp)
+          .testTag("fw29-long-drop")
+          .fluidPressable(
+            onClick = { clicks++ },
+            onLongClick = if (hasLongClick) ({ longClicks++ }) else null,
+            pressState = state,
+          ),
+      )
+    }
+
+    // Dito giu' con onLongClick attivo -> prima della soglia onLongClick diventa null -> supera la soglia -> rilascia.
+    compose.onNodeWithTag("fw29-long-drop").performTouchInput {
+      down(center)
+      advanceEventTime(100)
+    }
+    compose.runOnIdle { hasLongClick = false }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(800)
+    compose.waitForIdle()
+    compose.onNodeWithTag("fw29-long-drop").performTouchInput {
+      advanceEventTime(800)
+      up()
+    }
+    compose.waitForIdle()
+    assertEquals("onLongClick non deve scattare dopo essere stato rimosso", 0, longClicks)
+    assertEquals("onClick deve scattare normalmente al rilascio", 1, clicks)
+  }
+
+  @Test
+  fun `FW-29 togliere e rimettere onLongClick dopo la soglia col dito giu' non crasha`() {
+    var hasLongClick by mutableStateOf(true)
+    var clicks = 0
+    var longClicks = 0
+
+    show {
+      val state = rememberFluidPressState(FluidPressFeedback.Expand)
+      Box(
+        Modifier
+          .padding(24.dp)
+          .size(200.dp, 56.dp)
+          .testTag("fw29-long-restore")
+          .fluidPressable(
+            onClick = { clicks++ },
+            onLongClick = if (hasLongClick) ({ longClicks++ }) else null,
+            pressState = state,
+          ),
+      )
+    }
+
+    // Caso 1: rimosso prima della soglia, scade la soglia, rimesso dopo la soglia, poi rilascio.
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      down(center)
+      advanceEventTime(100)
+    }
+    compose.runOnIdle { hasLongClick = false }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(700)
+    compose.waitForIdle()
+    compose.runOnIdle { hasLongClick = true }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(200)
+    compose.waitForIdle()
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      moveBy(Offset(2f, 0f), delayMillis = 50)
+      up()
+    }
+    compose.waitForIdle()
+    assertEquals("nessun longClick retroattivo dopo la scadenza disarmata", 0, longClicks)
+    assertEquals("click consegnato al rilascio", 1, clicks)
+
+    // Caso 2: rimosso prima della soglia + piccolo movimento (deadline=MAX_VALUE), poi rimesso dopo la soglia + movimento.
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      down(center)
+      advanceEventTime(100)
+    }
+    compose.runOnIdle { hasLongClick = false }
+    compose.waitForIdle()
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      moveBy(Offset(1f, 0f), delayMillis = 50)
+    }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(700)
+    compose.waitForIdle()
+    compose.runOnIdle { hasLongClick = true }
+    compose.waitForIdle()
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      moveBy(Offset(1f, 0f), delayMillis = 700)
+      up()
+    }
+    compose.waitForIdle()
+    assertTrue("nessun crash e gesto concluso pulitamente", clicks + longClicks >= 2)
+  }
+
   // ==============================================================================================================
   // ST-01 · Etichetta legata al campo per TalkBack su tutte le varianti
   // ==============================================================================================================
@@ -312,15 +431,19 @@ class R40A4aControlsAndChartsUiTest {
 
     val fields = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
     assertEquals(5, fields.size)
-    val expectedLabels = listOf("Indirizzo email", "Chiave API", "Note personali", "Nuova password", "Codice PIN")
-    fields.zip(expectedLabels).forEach { (field, expected) ->
-      val cd = field.config.getOrNull(SemanticsProperties.ContentDescription)
-      assertEquals("campo «$expected» deve avere l'etichetta in ContentDescription", listOf(expected), cd)
+    // I 4 FluidTextField/FluidPasswordField legano l'etichetta fondendola nel nodo editabile (pattern Material 3),
+    // SENZA contentDescription (per non rompere la granularita' di TalkBack); FluidCodeField mantiene contentDescription.
+    val textFieldLabels = listOf("Indirizzo email", "Chiave API", "Note personali", "Nuova password")
+    fields.take(4).zip(textFieldLabels).forEach { (field, expected) ->
+      assertNull("campo «$expected» non deve usare ContentDescription", field.config.getOrNull(SemanticsProperties.ContentDescription))
+      val texts = field.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
+      assertTrue("campo «$expected» deve portare l'etichetta fusa ($texts)", expected in texts)
     }
+    assertEquals(listOf("Codice PIN"), fields[4].config.getOrNull(SemanticsProperties.ContentDescription))
 
     // Nessuna etichetta visiva separata resta fermata TalkBack accanto al campo.
     val stops = talkBackStops()
-    for (lbl in listOf("Indirizzo email", "Chiave API", "Note personali", "Nuova password")) {
+    for (lbl in textFieldLabels) {
       val redundant = stops.filter {
         !it.config.contains(SemanticsActions.SetText) &&
           it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == lbl } == true
@@ -329,6 +452,113 @@ class R40A4aControlsAndChartsUiTest {
       // Ma `onNodeWithText(lbl)` trova esattamente 1 nodo (nessuna rottura o duplicazione per i test esistenti).
       assertEquals("onNodeWithText(\"$lbl\") deve restare unico", 1, compose.onAllNodesWithText(lbl).fetchSemanticsNodes().size)
     }
+  }
+
+  @Test
+  fun `ST-01 AccessibilityNodeInfo reale lega l etichetta per TalkBack senza rompere granularita' carattere parola riga pagina campo vuoto e password`() {
+    lateinit var composeView: View
+    var email by mutableStateOf(TextFieldValue("mario@pampa.it", TextRange.Zero))
+    var secret by mutableStateOf("chiave-segreta")
+    var notes by mutableStateOf("Prima riga\nSeconda riga")
+    var empty by mutableStateOf("")
+    var password by mutableStateOf("Abcdef12")
+    var km by mutableStateOf<BigDecimal?>(BigDecimal("12"))
+
+    show {
+      composeView = LocalView.current
+      Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+        FluidTextField(value = email, onValueChange = { email = it }, label = "Indirizzo email", showClearButton = false)
+        FluidTextField(value = secret, onValueChange = { secret = it }, label = "Chiave API", secret = true)
+        FluidTextField(value = notes, onValueChange = { notes = it }, label = "Note personali", singleLine = false)
+        FluidTextField(value = empty, onValueChange = { empty = it }, label = "Codice fiscale", placeholder = null, showClearButton = false)
+        FluidPasswordField(value = password, onValueChange = { password = it }, label = "Nuova password", rules = null, showStrength = false)
+        FluidUnitField(value = km, onValueChange = { km = it }, unit = FluidUnits.Kilometer, locale = Locale.ITALY, label = "Distanza")
+      }
+    }
+
+    val provider = ViewCompat.getAccessibilityDelegate(composeView)!!.getAccessibilityNodeProvider(composeView)!!
+    fun nodeInfo(node: SemanticsNode): AccessibilityNodeInfoCompat =
+      provider.createAccessibilityNodeInfo(node.id)
+        ?: error("AccessibilityNodeInfo mancante per id=${node.id}")
+
+    val unmergedFields = compose.onAllNodes(hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes()
+    val mergedFields = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+    assertEquals(6, unmergedFields.size)
+    assertEquals(6, mergedFields.size)
+
+    val labels = listOf("Indirizzo email", "Chiave API", "Note personali", "Codice fiscale", "Nuova password", "Distanza")
+
+    // (a) Tutte le varianti: il nodo editabile porta il nome dell'etichetta (fuso nel nodo/sottoalbero EditText)
+    //     SENZA usare ContentDescription (che rompe l'iterazione su EditableText in Compose 1.10.5) e senza duplicare testi.
+    for (i in labels.indices) {
+      val lbl = labels[i]
+      val merged = mergedFields[i]
+      val unmerged = unmergedFields[i]
+      val info = nodeInfo(unmerged)
+      assertTrue("$lbl: deve essere EditText modificabile", info.isEditable)
+      assertNull("$lbl: NON deve avere contentDescription sul BasicTextField", info.contentDescription)
+      val mergedTexts = merged.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
+      assertTrue("$lbl: il nodo editabile deve portare l'etichetta nella semantica fusa ($mergedTexts)", lbl in mergedTexts)
+      val labelUnmerged = compose.onAllNodesWithText(lbl, useUnmergedTree = true).fetchSemanticsNodes().single()
+      val isInsideField = generateSequence(labelUnmerged.parent) { it.parent }.any { it.id == unmerged.id }
+      assertTrue("$lbl: l'etichetta deve stare nel sottoalbero del campo editabile", isInsideField)
+      assertTrue("$lbl: AccessibilityNodeInfo dell'EditText deve includere il figlio etichetta", info.childCount >= 1)
+      assertEquals("$lbl: onNodeWithText(merged) unico", 1, compose.onAllNodesWithText(lbl).fetchSemanticsNodes().size)
+      assertEquals("$lbl: onNodeWithText(unmerged) unico", 1, compose.onAllNodesWithText(lbl, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    // (b) Granularita' carattere e parola sul campo normale: naviga su "mario@pampa.it" e aggiorna la selezione editabile.
+    val emailNode = unmergedFields[0]
+    val emailInfoBefore = nodeInfo(emailNode)
+    assertEquals("mario@pampa.it", emailInfoBefore.text?.toString())
+    val charArgs = Bundle().apply {
+      putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT, AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER)
+    }
+    assertTrue(
+      "navigazione a carattere deve riuscire",
+      compose.runOnIdle { provider.performAction(emailNode.id, AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY, charArgs) },
+    )
+    compose.waitForIdle()
+    val emailAfterChar = nodeInfo(emailNode)
+    assertEquals("selezione editabile deve avanzare di 1 carattere su 'mario@pampa.it'", 1, emailAfterChar.textSelectionStart)
+    assertEquals(1, emailAfterChar.textSelectionEnd)
+
+    val wordArgs = Bundle().apply {
+      putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT, AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD)
+    }
+    assertTrue(
+      "navigazione a parola deve riuscire",
+      compose.runOnIdle { provider.performAction(emailNode.id, AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY, wordArgs) },
+    )
+    compose.waitForIdle()
+    val emailAfterWord = nodeInfo(emailNode)
+    // "mario" finisce a 5 (mentre "Indirizzo" finirebbe a 9): dimostra che itera sul testo digitato, MAI sull'etichetta.
+    assertEquals("navigazione a parola deve fermarsi a fine 'mario' (5), non 'Indirizzo' (9)", 5, emailAfterWord.textSelectionEnd)
+
+    // (c) Multilinea (con fuoco): mantiene le granularita' LINE (4) e PAGE (16).
+    compose.onAllNodes(hasSetTextAction())[2].performClick()
+    compose.waitForIdle()
+    val notesInfo = nodeInfo(unmergedFields[2])
+    assertTrue(
+      "multilinea con fuoco deve esporre MOVEMENT_GRANULARITY_LINE (granularities=${notesInfo.movementGranularities})",
+      (notesInfo.movementGranularities and AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE) != 0,
+    )
+    assertTrue(
+      "multilinea con fuoco deve esporre MOVEMENT_GRANULARITY_PAGE (granularities=${notesInfo.movementGranularities})",
+      (notesInfo.movementGranularities and AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PAGE) != 0,
+    )
+
+    // (d) Campo vuoto senza placeholder: movementGranularities == 0 (non itera sull'etichetta).
+    val emptyInfo = nodeInfo(unmergedFields[3])
+    assertEquals("campo vuoto senza placeholder non deve esporre granularita' sull'etichetta", 0, emptyInfo.movementGranularities)
+
+    // (e) Password: isPassword = true, nessuna contentDescription e testo mascherato (mai l'etichetta).
+    val pwdInfo = nodeInfo(unmergedFields[4])
+    assertTrue("password deve avere isPassword = true", pwdInfo.isPassword)
+    assertNull("password non deve avere contentDescription", pwdInfo.contentDescription)
+    assertFalse("il testo della password non e' l'etichetta", pwdInfo.text?.toString() == "Nuova password")
+    assertFalse("il testo della password non e' in chiaro", pwdInfo.text?.toString() == "Abcdef12")
+    assertEquals("lunghezza testo mascherato pari alla password (8), non all'etichetta (14)", 8, pwdInfo.text?.length)
   }
 
   // ==============================================================================================================
@@ -401,6 +631,54 @@ class R40A4aControlsAndChartsUiTest {
     compose.waitForIdle()
     performChartAction("Valore successivo")
     assertEquals(listOf<Int?>(0, 1, 2, 1, 4, 0), log)
+  }
+
+  @Test
+  fun `P-120 grafico controllato non ricompone due volte dopo step`() {
+    var selected by mutableStateOf<Int?>(null)
+    var selectionCompositions = 0
+    lateinit var sel: FluidChartSelection
+    show {
+      selectionCompositions++
+      sel = rememberFluidChartSelection(count = 3, selectedIndex = selected, onSelectedChange = { selected = it }, dataKey = 3)
+    }
+    val before = selectionCompositions
+    compose.runOnIdle { sel.step(+1) }
+    compose.waitForIdle()
+    assertEquals(0, selected)
+    assertEquals("step(+1) su grafico controllato deve fare 1 sola ricomposizione", before + 1, selectionCompositions)
+    compose.runOnIdle { sel.step(+1) }
+    compose.waitForIdle()
+    assertEquals(1, selected)
+    assertEquals("secondo step(+1) su grafico controllato deve fare 1 sola ricomposizione", before + 2, selectionCompositions)
+  }
+
+  @Test
+  fun `P-120 tap fuori area con selectedIndex null azzera il cursore di accessibilita'`() {
+    var selected: Int? = null
+    show {
+      FluidDonutChart(
+        entries = listOf(FluidChartEntry("A", 40f), FluidChartEntry("B", 60f)),
+        centerValue = "100",
+        centerLabel = "Totale",
+        showLegend = false,
+        selectedIndex = null,
+        onSelectedChange = { selected = it },
+        contentDescription = "Dettaglio",
+        modifier = Modifier.testTag("p120-null-tap"),
+      )
+    }
+    performChartAction("Valore successivo")
+    assertEquals(0, selected)
+    // Tap nel buco centrale della ciambella (fuori da ogni fetta -> hit = -1 -> tap(null)): deve azzerare a11yCursor.
+    compose.onNodeWithTag("p120-null-tap").performTouchInput {
+      down(center)
+      up()
+    }
+    compose.waitForIdle()
+    selected = null
+    performChartAction("Valore successivo")
+    assertEquals("dopo il tap fuori area il cursore deve ripartire da 0 (non da 1)", 0, selected)
   }
 
   @Test

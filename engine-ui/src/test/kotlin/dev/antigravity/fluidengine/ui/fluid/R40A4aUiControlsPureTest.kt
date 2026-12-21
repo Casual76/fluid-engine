@@ -140,6 +140,26 @@ class R40A4aUiControlsPureTest {
     assertEquals(listOf<Int?>(0, null), committed)
   }
 
+  @Test
+  fun `P-120 tap fuori area con index null e cursore attivo azzera il cursore senza chiamare commit ne' Tap`() {
+    var cursor: Int? = 2
+    val committed = mutableListOf<Int?>()
+    var taps = 0
+    val selection = FluidChartSelection(
+      index = null,
+      commit = { committed += it },
+      onTap = { taps++ },
+      count = 4,
+      accessibleIndex = cursor,
+      onAccessibleChange = { cursor = it },
+    )
+    assertTrue("prima del tap fuori il cursore e' attivo", selection.canClear)
+    selection.tap(null)
+    assertNull("tap fuori area deve azzerare a11yCursor", cursor)
+    assertTrue("nessun commit spurio quando index era gia' null", committed.isEmpty())
+    assertEquals("nessun colpo aptico sul tap fuori", 0, taps)
+  }
+
   // ==============================================================================================================
   // P-121 · fluidHorizontalBarX (LTR / RTL)
   // ==============================================================================================================

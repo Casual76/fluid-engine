@@ -478,8 +478,8 @@ internal class FluidChartSelection private constructor(
 
   fun tap(target: Int?) {
     val next = if (target == null || target == index) null else target
+    if (next == null && accessibleIndex != null) onAccessibleChange?.invoke(null)
     if (next == index) return
-    if (next == null) onAccessibleChange?.invoke(null)
     if (next != null) onTap()
     commit(next)
   }
@@ -543,17 +543,18 @@ internal fun rememberFluidChartSelection(
   dataKey: Any?,
 ): FluidChartSelection {
   var own by rememberSaveable { mutableStateOf<Int?>(null) }
-  var a11yCursor by remember(dataKey, count) { mutableStateOf<Int?>(null) }
+  val a11yCursor = remember(dataKey, count) { mutableStateOf<Int?>(null) }
   val haptics = LocalFluidHaptics.current
   val callback by rememberUpdatedState(onSelectedChange)
   val raw = if (onSelectedChange != null) selectedIndex else own
   val current = raw?.takeIf { it in 0 until count }
-  // Se l'app controlla attivamente la selezione con un indice non nullo, il cursore di ripiego si azzera cosi' un
-  // successivo ritorno a `null` non lascia in sospeso la voce precedente.
-  if (current != null && a11yCursor != null) {
-    SideEffect { a11yCursor = null }
+  // R40 · P-120: quando l'app controlla attivamente la selezione (`current != null`), non leggiamo `a11yCursor.value`
+  // in composizione: azzerarlo nel SideEffect (per non lasciare un cursore stantio al ritorno a `null`) non provoca
+  // alcuna ricomposizione superflua sui grafici controllati.
+  val accessible = current ?: a11yCursor.value?.takeIf { it in 0 until count }
+  SideEffect {
+    if (current != null && a11yCursor.value != null) a11yCursor.value = null
   }
-  val accessible = current ?: a11yCursor?.takeIf { it in 0 until count }
   return FluidChartSelection(
     index = current,
     commit = { next ->
@@ -568,7 +569,7 @@ internal fun rememberFluidChartSelection(
     count = count,
     accessibleIndex = accessible,
     onAccessibleChange = { next ->
-      if (callback != null) a11yCursor = next
+      if (callback != null && a11yCursor.value != next) a11yCursor.value = next
     },
   )
 }

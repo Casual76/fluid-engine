@@ -41,6 +41,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -437,21 +438,43 @@ fun FluidWheelPicker(
 @Stable
 class FluidWheelPickerState {
   internal val hold = FluidWheelHold()
+  private var attached: Boolean = false
   private var boundColumns: List<FluidWheelColumn> = emptyList()
-  private var boundSelected: List<Int> by mutableStateOf(emptyList())
+  private var composedSelected: List<Int> = emptyList()
+  private var snapshotSelected: List<Int>? by mutableStateOf(null)
+  private var pendingSelected: List<Int>? by mutableStateOf(null)
+  private var pendingFrom: List<Int>? = null
+  private var attachedVersion: Int by mutableIntStateOf(0)
+  private var readBeforeAttach: Boolean = false
+  private var scope: CoroutineScope? = null
+  private var pendingJob: Job? = null
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
   val turning: Boolean get() = hold.turning
+
+  private fun currentBase(): List<Int> {
+    @Suppress("UNUSED_VARIABLE")
+    val version = attachedVersion
+    @Suppress("UNUSED_VARIABLE")
+    val snap = snapshotSelected
+    val pending = pendingSelected
+    if (!attached) {
+      readBeforeAttach = true
+      return emptyList()
+    }
+    if (hold.turning) return composedSelected
+    return pending?.takeIf { pendingFrom == composedSelected } ?: composedSelected
+  }
 
   /**
    * Gli indici al centro adesso per ogni colonna collegata: per una colonna che gira la voce nella fascia (o la piu' vicina
    * abilitata), per le altre quella gia' scelta. Vuoto se lo stato non e' collegato a nessun [FluidWheelPicker].
    */
   val indices: List<Int>
-    get() = boundSelected.mapIndexed { i, chosen -> showing(i, chosen) }
+    get() = currentBase().mapIndexed { i, chosen -> showing(i, chosen) }
 
   /** L'indice al centro della prima colonna (comodo per un [FluidWheelPicker] a colonna singola); nullo se scollegato. */
-  val selectedIndex: Int? get() = boundSelected.firstOrNull()?.let { showing(0, it) }
+  val selectedIndex: Int? get() = currentBase().firstOrNull()?.let { showing(0, it) }
 
   /** La voce nella fascia della colonna [column] se gira; se no [chosen], quella gia' scelta. */
   fun showing(column: Int, chosen: Int): Int =
@@ -467,13 +490,15 @@ class FluidWheelPickerState {
   /**
    * Ferma ogni colonna che gira sulla voce al centro, la consegna alle callback delle colonne cambiate e restituisce
    * gli indici risultanti. A ruota ferma restituisce gli indici correnti senza richiamare nessuna callback; due conferme
-   * di fila danno gli stessi indici.
+   * di fila danno gli stessi indici. Se il chiamante rifiuta/ignora il valore proposto, al rientro della ruota lo stato
+   * e le chiamate successive a `stop()` tornano fedelmente al valore reale.
    */
   fun stop(): List<Int> {
+    if (!attached) return emptyList()
     val cols = boundColumns
     if (cols.isEmpty()) return emptyList()
     val drivers = hold.drivers
-    val before = boundSelected
+    val before = pendingSelected?.takeIf { pendingFrom == composedSelected } ?: composedSelected
     val turningNow = BooleanArray(cols.size) { i -> drivers.getOrNull(i)?.turning == true }
     val landed = IntArray(cols.size) { i ->
       val d = drivers.getOrNull(i)
@@ -485,8 +510,11 @@ class FluidWheelPickerState {
     }
     val result = landed.toList()
     if (turningNow.any { it }) {
-      hold.stop()
-      boundSelected = result
+      val changed = result != before || turningNow.indices.any { i ->
+        turningNow[i] && cols[i].onTravel != null && travelRows[i] != 0
+      }
+      hold.stop(recheckRejection = changed)
+      if (result != before) setPending(result, composedSelected)
       for (i in cols.indices) {
         if (!turningNow[i]) continue
         val col = cols[i]
@@ -501,17 +529,55 @@ class FluidWheelPickerState {
     return result
   }
 
+  private fun setPending(next: List<Int>, from: List<Int>) {
+    pendingJob?.cancel()
+    pendingFrom = from
+    pendingSelected = next
+    pendingJob = scope?.launch {
+      withFrameNanos { }
+      withFrameNanos { }
+      pendingJob = null
+      pendingFrom = null
+      if (pendingSelected != null) pendingSelected = null
+    }
+  }
+
+  private fun clearPending() {
+    pendingJob?.cancel()
+    pendingJob = null
+    pendingFrom = null
+    if (pendingSelected != null) pendingSelected = null
+  }
+
   @Composable
   internal fun Bind(columns: List<FluidWheelColumn>) {
     val selected = columns.map { it.selected }
+    val bindScope = rememberCoroutineScope()
+    val changed = attached && composedSelected != selected
+    attached = true
+    boundColumns = columns
+    composedSelected = selected
+    scope = bindScope
     SideEffect {
-      boundColumns = columns
-      if (boundSelected != selected) boundSelected = selected
+      if (changed) {
+        clearPending()
+        if (snapshotSelected != selected) snapshotSelected = selected
+      } else if (readBeforeAttach) {
+        readBeforeAttach = false
+        if (snapshotSelected != selected) snapshotSelected = selected
+        attachedVersion++
+      }
     }
     DisposableEffect(this) {
       onDispose {
+        attached = false
         boundColumns = emptyList()
-        boundSelected = emptyList()
+        composedSelected = emptyList()
+        scope = null
+        readBeforeAttach = false
+        clearPending()
+        if (snapshotSelected != null) snapshotSelected = null
+        attachedVersion++
       }
     }
   }
@@ -533,8 +599,17 @@ fun rememberFluidWheelPickerState(): FluidWheelPickerState = remember { FluidWhe
  */
 @Stable
 internal class FluidWheelHold {
-  internal var drivers: List<FluidWheelDriver> by mutableStateOf(emptyList())
-    private set
+  private var boundDrivers: List<FluidWheelDriver> = emptyList()
+  private var driversVersion: Int by mutableIntStateOf(0)
+  private var readBeforeBind: Boolean = false
+
+  internal val drivers: List<FluidWheelDriver>
+    get() {
+      @Suppress("UNUSED_VARIABLE")
+      val version = driversVersion
+      if (boundDrivers.isEmpty()) readBeforeBind = true
+      return boundDrivers
+    }
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
   val turning: Boolean get() = drivers.any { it.turning }
@@ -543,14 +618,28 @@ internal class FluidWheelHold {
   fun shown(column: Int, chosen: Int): Int = drivers.getOrNull(column)?.takeIf { it.turning }?.centred ?: chosen
 
   /** Ferma ogni colonna che gira sulla voce che sta al centro, senza avvisare il chiamante: i valori li ha letti da [shown]. */
-  fun stop() = drivers.forEach { it.stopOnCentre() }
+  @JvmOverloads
+  fun stop(recheckRejection: Boolean = false) = boundDrivers.forEach { it.stopOnCentre(recheckRejection) }
 
   /** La ruota composta adesso; finche' resta. */
   @Composable
   fun Bind(drivers: List<FluidWheelDriver>) {
+    val changed = boundDrivers.isNotEmpty() && boundDrivers !== drivers
+    boundDrivers = drivers
+    SideEffect {
+      if (changed || readBeforeBind) {
+        readBeforeBind = false
+        driversVersion++
+      }
+    }
     DisposableEffect(this, drivers) {
-      this@FluidWheelHold.drivers = drivers
-      onDispose { if (this@FluidWheelHold.drivers === drivers) this@FluidWheelHold.drivers = emptyList() }
+      onDispose {
+        if (boundDrivers === drivers) {
+          boundDrivers = emptyList()
+          readBeforeBind = false
+          driversVersion++
+        }
+      }
     }
   }
 }
@@ -1057,24 +1146,34 @@ internal class FluidWheelDriver(
    * piu' il valore da sola. Non avvisa il chiamante: lo chiama chi il valore se lo prende adesso («Conferma» del foglio data
    * e ora). Se nessun gesto e' in corso non fa niente.
    */
-  fun stopOnCentre() {
+  @JvmOverloads
+  fun stopOnCentre(recheckRejection: Boolean = false) {
     if (!turning || count <= 0) return
     val row = restRow()
     anchorRow = row
-    glideTo(row)
+    glideTo(row, recheckRejection)
   }
 
   /** La ruota raggiunge [row], gia' scelta: un assestamento corto che non avvisa nessuno. */
-  private fun glideTo(row: Float) {
+  private fun glideTo(row: Float, recheckRejection: Boolean = false) {
     job?.cancel()
     job = null
     turning = false
+    val landed = indexOf(row)
     if (dragging || reducedMotion || rowPx <= 0f || position == row) {
       inertia.snapTo(row)
       position = row
-      notches.restart(indexOf(row))
+      notches.restart(landed)
+      if (recheckRejection && !dragging) {
+        job = scope.launch {
+          withFrameNanos(frame)
+          withFrameNanos(frame)
+          job = null
+          if (!dragging && !turning && chosen() != landed) follow(selected)
+        }
+      }
     } else {
-      run(row, 0f, settle = true, report = false)
+      run(row, 0f, settle = true, report = false, recheckDelay = recheckRejection)
     }
   }
 
@@ -1266,6 +1365,7 @@ internal class FluidWheelDriver(
     settle: Boolean,
     response: Double = FluidDetentMotion.SettleResponseSeconds,
     report: Boolean = true,
+    recheckDelay: Boolean = false,
   ) {
     job?.cancel()
     geared = false
@@ -1289,6 +1389,10 @@ internal class FluidWheelDriver(
           land()
         } else {
           notches.restart(centred)
+          if (recheckDelay) {
+            withFrameNanos(frame)
+            withFrameNanos(frame)
+          }
           // R2 (difetto 32): un secondo cambio da fuori arrivato mentre questa molla correva non aveva trovato la ruota
           // libera; a ruota ferma si ricontrolla, e se la scelta non e' quella al centro la ruota la raggiunge.
           if (!dragging) {

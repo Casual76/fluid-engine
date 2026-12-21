@@ -13,3 +13,12 @@ hs_err_pid*.log
 # Cache bytecode Python
 __pycache__/
 *.pyc
+
+# Tracce animate e collage generati dal banco del vetro (si rigenerano con GLASS_*_DIR)
+tools/glassbench/traces/**/trace.json
+tools/glassbench/traces/**/trace.json.gz
+tools/glassbench/traces/**/collage.jpg
+tools/glassbench/traces/f1a/smerigliatura/*.json
+tools/glassbench/traces/f6-5/*.json
+# Eccezione: unica traccia letta da una prova automatica (MenuCaptureWindowTest.kt)
+!tools/glassbench/traces/tasto/apre-gruppo/trace.json

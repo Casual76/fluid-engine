@@ -14,6 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
@@ -123,6 +126,139 @@ class R40B3NavSelectionMotionTest {
     compose.stepFrames(20)
     val motion = compose.profile(view, frames = 15, region = topBarRegion(view)) { route = "b" }
     assertInstantMotion("FluidAdaptiveNavigation top bar reduced motion", motion)
+    assertTrue("movimento ridotto deve aggiornare sul frame 0 ($motion)", motion.deltas[0] > 0L)
+    assertEquals("nessun ritardo sul frame 1 in movimento ridotto ($motion)", 0L, motion.deltas[1])
+  }
+
+  private fun tabBackgroundStripRect(label: String, view: View): Rect {
+    // Fascia alta interna della cella (sopra il testo), sensibile allo sfondo dell'indicatore senza testo dentro.
+    val b = compose.onNodeWithText(label).fetchSemanticsNode().boundsInWindow
+    val padX = ((b.right - b.left) * 0.25f).toInt().coerceAtLeast(4)
+    val h = (b.bottom - b.top).toInt()
+    val top = (b.top.toInt() + (h * 0.08f).toInt().coerceAtLeast(2)).coerceIn(0, view.height - 2)
+    val bottom = (b.top.toInt() + (h * 0.24f).toInt().coerceAtLeast(6)).coerceIn(top + 1, view.height)
+    return Rect(
+      (b.left.toInt() + padX).coerceIn(0, view.width - 2),
+      top,
+      (b.right.toInt() - padX).coerceIn(1, view.width),
+      bottom,
+    )
+  }
+
+  private fun meanLuminance(bitmap: android.graphics.Bitmap): Double {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    var sum = 0.0
+    for (p in pixels) {
+      sum += 0.299 * android.graphics.Color.red(p) +
+        0.587 * android.graphics.Color.green(p) +
+        0.114 * android.graphics.Color.blue(p)
+    }
+    return sum / pixels.size.coerceAtLeast(1)
+  }
+
+  @Test fun tabletTopBarRemovingTabBeforeSelectedDoesNotSlideIndicator() {
+    val extraTab = FluidTabItem("d", "Esplora", FluidIcons.Folder)
+    var currentTabs by mutableStateOf(tabs)
+    var route by mutableStateOf("c")
+    var draws = 0
+    lateinit var view: View
+    compose.setContent {
+      view = LocalView.current
+      FluidTheme(settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }, systemBars = false) {
+        FluidAdaptiveNavigation(
+          items = currentTabs,
+          selectedRoute = route,
+          onSelect = { route = it.route },
+          modifier = Modifier.fillMaxSize().drawWithContent { draws++; drawContent() },
+        ) { Box(Modifier.fillMaxSize()) }
+      }
+    }
+    compose.stepFrames(40)
+    val region = topBarRegion(view)
+    // Caso 1a (stesso numero di schede, 0 resize del vetro): [a, b, c] -> [b, c, d] con selected = "c" (indice 2 -> 1).
+    // L'indicatore deve scattare subito sul posto 1 senza scorrere: 0 fotogrammi in coda dopo il frame 0.
+    val sameSizeShift = compose.profile(view, frames = 25, region = region) {
+      currentTabs = listOf(tabs[1], tabs[2], extraTab)
+    }
+    assertEquals(
+      "spostamento stessa rotta [a,b,c]->[b,c,d] non deve far scorrere l'indicatore ($sameSizeShift)",
+      0L,
+      sameSizeShift.deltas.drop(1).sum(),
+    )
+    compose.assertIdleZeroFrames("FluidAdaptiveNavigation after same-size shift", view, { draws }, region = region)
+
+    // Caso 1b (riduzione di lista): [a, b, c] -> [b, c] con selected = "c" (indice 2 -> 1).
+    // Ripristiniamo [a, b, c] e assestiamo, poi togliamo "a": già al frame 1 "Preferiti" ("c") ha il segno
+    // della selezione (più scuro di "Raccolta" non selezionata), invece di attendere lo scorrimento da 2f.
+    currentTabs = tabs
+    compose.stepFrames(40)
+    currentTabs = listOf(tabs[1], tabs[2])
+    compose.stepFrame()
+    val unselectedShot = compose.captureWindow(view, tabBackgroundStripRect("Raccolta", view))
+    val selectedShot = compose.captureWindow(view, tabBackgroundStripRect("Preferiti", view))
+    val unselectedLum = meanLuminance(unselectedShot)
+    val selectedLum = meanLuminance(selectedShot)
+    unselectedShot.recycle()
+    selectedShot.recycle()
+    assertTrue(
+      "rimozione scheda prima dell'attiva [a,b,c]->[b,c]: 'Preferiti' deve avere subito l'indicatore al frame 1 " +
+        "(unselectedLum=$unselectedLum, selectedLum=$selectedLum)",
+      unselectedLum - selectedLum > 4.0,
+    )
+    compose.stepFrames(40)
+    compose.assertIdleZeroFrames("FluidAdaptiveNavigation after removing leading tab", view, { draws }, region = region)
+  }
+
+  @Test fun tabletTopBarRemovingActiveTabDoesNotGhostFadeOnNeighbor() {
+    val extraTab = FluidTabItem("d", "Esplora", FluidIcons.Folder)
+    var currentTabs by mutableStateOf(tabs)
+    var route by mutableStateOf("b")
+    var draws = 0
+    lateinit var view: View
+    compose.setContent {
+      view = LocalView.current
+      FluidTheme(settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) }, systemBars = false) {
+        FluidAdaptiveNavigation(
+          items = currentTabs,
+          selectedRoute = route,
+          onSelect = { route = it.route },
+          modifier = Modifier.fillMaxSize().drawWithContent { draws++; drawContent() },
+        ) { Box(Modifier.fillMaxSize()) }
+      }
+    }
+    compose.stepFrames(40)
+    val region = topBarRegion(view)
+    // Caso 2a (stesso numero di schede, 0 resize del vetro): rimozione della scheda attiva "b" -> [a, d, c] (selectedIndex = -1).
+    // Nessun fade fantasma su "d" (che eredita lo slot 1): 0 fotogrammi in coda dopo il frame 0.
+    val sameSizeRemove = compose.profile(view, frames = 20, region = region) {
+      currentTabs = listOf(tabs[0], extraTab, tabs[2])
+    }
+    assertEquals(
+      "rimozione scheda attiva [a,b,c]->[a,d,c] non deve fare fade fantasma sullo slot 1 ($sameSizeRemove)",
+      0L,
+      sameSizeRemove.deltas.drop(1).sum(),
+    )
+
+    // Caso 2b (riduzione di lista): [a, b, c] -> [a, c] con selected = "b" (selectedIndex = -1).
+    // Già al frame 1 "Preferiti" ("c", scivolata sullo slot 1 di "b") ha lo stesso sfondo neutro di "Casa" ("a").
+    currentTabs = tabs
+    compose.stepFrames(40)
+    currentTabs = listOf(tabs[0], tabs[2])
+    compose.stepFrame()
+    val casaShot = compose.captureWindow(view, tabBackgroundStripRect("Casa", view))
+    val prefShot = compose.captureWindow(view, tabBackgroundStripRect("Preferiti", view))
+    val casaLum = meanLuminance(casaShot)
+    val prefLum = meanLuminance(prefShot)
+    casaShot.recycle()
+    prefShot.recycle()
+    assertTrue(
+      "nessun fade fantasma su 'Preferiti' dopo rimozione della scheda attiva 'b' " +
+        "(casaLum=$casaLum, prefLum=$prefLum)",
+      kotlin.math.abs(casaLum - prefLum) < 2.0,
+    )
+    compose.stepFrames(40)
+    compose.assertIdleZeroFrames("FluidAdaptiveNavigation after removing active tab", view, { draws }, region = region)
   }
 
   @Test fun navigationSidebarZoneAndSectionSelectionAnimateSmoothlyAndIdleAtZeroFrames() {

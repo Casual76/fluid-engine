@@ -32,8 +32,11 @@ class R40B3QrCornerRadiusTest {
       }
     }
     assertEquals(0f, fluidQrCornerRadiusPx(0f, 21, 12f), 0f)
+    assertEquals(0f, fluidQrCornerRadiusPx(Float.NaN, 21, 12f), 0f)
+    assertEquals(0f, fluidQrCornerRadiusPx(Float.POSITIVE_INFINITY, 21, 12f), 0f)
     assertEquals(0f, fluidQrCornerRadiusPx(200f, 21, 0f), 0f)
     assertEquals(0f, fluidQrCornerRadiusPx(200f, 21, -5f), 0f)
+    assertEquals(0f, fluidQrCornerRadiusPx(200f, 21, Float.NaN), 0f)
   }
 
   @Test fun `la firma precedente a 5 parametri di FluidQrCode resta nel bytecode accanto a quella nuova`() {

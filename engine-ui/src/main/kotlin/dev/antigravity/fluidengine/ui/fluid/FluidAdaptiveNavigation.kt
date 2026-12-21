@@ -1188,6 +1188,13 @@ private fun AdaptiveSidebarLight(stage: AdaptiveStage) {
   Box(Modifier.fillMaxSize().sidebarContentLight({ host }) { stage.poses.unfold(stage.current()) })
 }
 
+private class AdaptiveSelectionTracker(
+  var lastRoute: String?,
+  var hadSelection: Boolean,
+  var lastX: Float,
+  var lastY: Float,
+)
+
 @Composable
 private fun AdaptiveTabs(
   stage: AdaptiveStage, items: List<FluidTabItem>, selected: String?, sidebar: Boolean,
@@ -1205,24 +1212,37 @@ private fun AdaptiveTabs(
   // nella colonna; nel viaggio va dall'una all'altra insieme alle altre voci.
   val across = adaptiveAcrossOrder(items)
   val selectedIndex = items.indexOfFirst { it.route == selected }
+  val maxSlot = items.lastIndex.coerceAtLeast(0).toFloat()
   val targetX = if (selectedIndex >= 0) across[selectedIndex].toFloat() else -1f
   val targetY = selectedIndex.toFloat()
   val indicatorX = remember { Animatable(if (selectedIndex >= 0) targetX else 0f, visibilityThreshold = 0.002f) }
   val indicatorY = remember { Animatable(if (selectedIndex >= 0) targetY else 0f, visibilityThreshold = 0.002f) }
   val indicatorAlpha = remember { Animatable(if (selectedIndex >= 0) 1f else 0f, visibilityThreshold = 0.002f) }
-  var hadSelection by remember { mutableStateOf(selectedIndex >= 0) }
-  LaunchedEffect(targetX, targetY, reduced) {
+  // Holder non-state: traccia rotta e posizione precedenti senza ricomposizioni extra su cambi selezione/lista.
+  val tracker = remember { AdaptiveSelectionTracker(selected, selectedIndex >= 0, targetX, targetY) }
+  val routeChanged = selected != tracker.lastRoute
+  val shiftedSameRoute = selectedIndex >= 0 && tracker.hadSelection && !routeChanged &&
+    (targetX != tracker.lastX || targetY != tracker.lastY)
+  val prevRouteStillAtSameSlot = tracker.lastRoute != null &&
+    items.indexOfFirst { it.route == tracker.lastRoute }.let { idx ->
+      idx >= 0 && across[idx].toFloat() == tracker.lastX && idx.toFloat() == tracker.lastY
+    }
+  val snapHide = selectedIndex < 0 && (reduced || !prevRouteStillAtSameSlot)
+  val snapPos = selectedIndex >= 0 && (reduced || !tracker.hadSelection || shiftedSameRoute)
+  LaunchedEffect(targetX, targetY, selected, reduced) {
+    tracker.lastRoute = selected
+    tracker.hadSelection = selectedIndex >= 0
+    tracker.lastX = if (selectedIndex >= 0) targetX else -1f
+    tracker.lastY = if (selectedIndex >= 0) targetY else -1f
     if (selectedIndex < 0) {
-      hadSelection = false
-      if (reduced) {
+      if (snapHide) {
         if (indicatorAlpha.value != 0f || indicatorAlpha.isRunning) indicatorAlpha.snapTo(0f)
       } else if (indicatorAlpha.value > 0f || indicatorAlpha.isRunning) {
         indicatorAlpha.animateTo(0f, FluidMotion.fadeOut())
       }
-    } else if (reduced || !hadSelection) {
+    } else if (snapPos) {
       if (indicatorX.value != targetX || indicatorX.isRunning) indicatorX.snapTo(targetX)
       if (indicatorY.value != targetY || indicatorY.isRunning) indicatorY.snapTo(targetY)
-      hadSelection = true
       if (reduced) {
         if (indicatorAlpha.value != 1f || indicatorAlpha.isRunning) indicatorAlpha.snapTo(1f)
       } else if (indicatorAlpha.value < 1f || indicatorAlpha.isRunning) {
@@ -1257,15 +1277,23 @@ private fun AdaptiveTabs(
       .horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()).selectableGroup()) {
       Layout(
         modifier = Modifier.drawBehind {
-          val a = .085f * clarity * indicatorAlpha.value
-          if (a <= 0.001f || items.isEmpty()) return@drawBehind
+          if (items.isEmpty()) return@drawBehind
+          val drawAlpha = when {
+            snapHide -> 0f
+            reduced -> if (selectedIndex >= 0) 1f else 0f
+            else -> indicatorAlpha.value
+          }
+          val a = .085f * clarity * drawAlpha
+          if (a <= 0.001f) return@drawBehind
           val w = slots.width.dp.toPx().coerceAtLeast(1f)
           val h = row.dp.toPx()
           val stepX = slots.stepX.dp.toPx()
           val stepY = slots.stepY.dp.toPx()
-          val startX = indicatorX.value * stepX
+          val drawX = (if (reduced || snapPos) targetX else indicatorX.value).coerceIn(0f, maxSlot)
+          val drawY = (if (reduced || snapPos) targetY else indicatorY.value).coerceIn(0f, maxSlot)
+          val startX = drawX * stepX
           val left = if (layoutDirection == LayoutDirection.Ltr) startX else size.width - startX - w
-          val top = indicatorY.value * stepY
+          val top = drawY * stepY
           drawRoundRect(
             color = ink.copy(alpha = a),
             topLeft = Offset(left, top),

@@ -230,7 +230,9 @@ if (Test-Path -LiteralPath $settingsPath) {
 # Controlli informativi sull'uso dell'engine nei sorgenti dell'app (A1-A8).
 # Producono SOLO note informative (Warn): non incrementano mai $problems e non cambiano mai il codice di uscita.
 # Escludono i test (src/test*, src/androidTest*), i file generati (build/) e la cartella dell'engine stesso.
-function Remove-KotlinComments([string]$Source) {
+# Rimuove commenti, stringhe ("..." / """...""") e letterali char ('...') sostituendoli con spazi (preservando \n),
+# ma continua a scansionare il codice Kotlin dentro le espressioni template ${...}.
+function Strip-KotlinNoise([string]$Source) {
   $sb = New-Object System.Text.StringBuilder($Source.Length)
   $stack = New-Object System.Collections.Generic.Stack[object]
   $n = $Source.Length
@@ -240,24 +242,30 @@ function Remove-KotlinComments([string]$Source) {
     $top = if ($stack.Count -gt 0) { $stack.Peek() } else { $null }
     if ($top -eq "str") {
       if ($c -eq '\' -and ($i + 1) -lt $n) {
-        [void]$sb.Append($c); [void]$sb.Append($Source[$i + 1]); $i += 2; continue
+        [void]$sb.Append(' ')
+        if ($Source[$i + 1] -eq "`n") { [void]$sb.Append("`n") } else { [void]$sb.Append(' ') }
+        $i += 2; continue
       }
       if ($c -eq '$' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '{') {
-        [void]$sb.Append('${'); $stack.Push([pscustomobject]@{ Kind = "tpl"; Depth = 1 }); $i += 2; continue
+        [void]$sb.Append('  '); $stack.Push([pscustomobject]@{ Kind = "tpl"; Depth = 1 }); $i += 2; continue
       }
-      [void]$sb.Append($c)
-      if ($c -eq '"' -or $c -eq "`n") { [void]$stack.Pop() }
+      if ($c -eq "`n") {
+        [void]$sb.Append("`n"); [void]$stack.Pop(); $i++; continue
+      }
+      [void]$sb.Append(' ')
+      if ($c -eq '"') { [void]$stack.Pop() }
       $i++; continue
     }
     if ($top -eq "raw") {
       if ($c -eq '$' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '{') {
-        [void]$sb.Append('${'); $stack.Push([pscustomobject]@{ Kind = "tpl"; Depth = 1 }); $i += 2; continue
+        [void]$sb.Append('  '); $stack.Push([pscustomobject]@{ Kind = "tpl"; Depth = 1 }); $i += 2; continue
       }
       if ($c -eq '"' -and ($i + 2) -lt $n -and $Source[$i + 1] -eq '"' -and $Source[$i + 2] -eq '"') {
-        while ($i -lt $n -and $Source[$i] -eq '"') { [void]$sb.Append('"'); $i++ }
+        while ($i -lt $n -and $Source[$i] -eq '"') { [void]$sb.Append(' '); $i++ }
         [void]$stack.Pop(); continue
       }
-      [void]$sb.Append($c); $i++; continue
+      if ($c -eq "`n") { [void]$sb.Append("`n") } else { [void]$sb.Append(' ') }
+      $i++; continue
     }
     if ($c -eq '/' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '/') {
       while ($i -lt $n -and $Source[$i] -ne "`n") { [void]$sb.Append(' '); $i++ }
@@ -278,25 +286,37 @@ function Remove-KotlinComments([string]$Source) {
       continue
     }
     if ($c -eq '"' -and ($i + 2) -lt $n -and $Source[$i + 1] -eq '"' -and $Source[$i + 2] -eq '"') {
-      [void]$sb.Append('"""'); $stack.Push("raw"); $i += 3; continue
+      [void]$sb.Append('   '); $stack.Push("raw"); $i += 3; continue
     }
     if ($c -eq '"') {
-      [void]$sb.Append($c); $stack.Push("str"); $i++; continue
+      [void]$sb.Append(' '); $stack.Push("str"); $i++; continue
     }
     if ($c -eq "'") {
-      [void]$sb.Append($c); $i++
+      [void]$sb.Append(' '); $i++
       while ($i -lt $n) {
-        $ch = $Source[$i]; [void]$sb.Append($ch); $i++
-        if ($ch -eq '\' -and $i -lt $n) { [void]$sb.Append($Source[$i]); $i++ }
-        elseif ($ch -eq "'" -or $ch -eq "`n") { break }
+        $ch = $Source[$i]
+        if ($ch -eq '\' -and ($i + 1) -lt $n) {
+          [void]$sb.Append(' ')
+          if ($Source[$i + 1] -eq "`n") { [void]$sb.Append("`n") } else { [void]$sb.Append(' ') }
+          $i += 2; continue
+        }
+        if ($ch -eq "`n") { [void]$sb.Append("`n"); $i++; break }
+        [void]$sb.Append(' '); $i++
+        if ($ch -eq "'") { break }
       }
       continue
     }
     if ($null -ne $top -and $top.Kind -eq "tpl") {
-      if ($c -eq '{') { $top.Depth++ }
-      elseif ($c -eq '}') {
+      if ($c -eq '{') {
+        $top.Depth++
+        [void]$sb.Append($c); $i++; continue
+      } elseif ($c -eq '}') {
         $top.Depth--
-        if ($top.Depth -eq 0) { [void]$stack.Pop() }
+        if ($top.Depth -eq 0) {
+          [void]$stack.Pop()
+          [void]$sb.Append(' '); $i++; continue
+        }
+        [void]$sb.Append($c); $i++; continue
       }
     }
     [void]$sb.Append($c); $i++
@@ -306,23 +326,9 @@ function Remove-KotlinComments([string]$Source) {
 
 function Find-BalancedEnd([string]$Text, [int]$OpenIndex, [char]$OpenChar, [char]$CloseChar) {
   $depth = 0
-  $inString = $false
-  $inChar = $false
   $n = $Text.Length
   for ($i = $OpenIndex; $i -lt $n; $i++) {
     $c = $Text[$i]
-    if ($inString) {
-      if ($c -eq '\') { $i++; continue }
-      if ($c -eq '"' -or $c -eq "`n") { $inString = $false }
-      continue
-    }
-    if ($inChar) {
-      if ($c -eq '\') { $i++; continue }
-      if ($c -eq "'" -or $c -eq "`n") { $inChar = $false }
-      continue
-    }
-    if ($c -eq '"') { $inString = $true; continue }
-    if ($c -eq "'") { $inChar = $true; continue }
     if ($c -eq $OpenChar) {
       $depth++
     } elseif ($c -eq $CloseChar) {
@@ -342,23 +348,9 @@ function Test-FluidScreenLegacyActions([string]$Code) {
     # Cerca `actions = {` solo al primo livello di parentesi della chiamata FluidScreen(...) (fuori da lambda annidate).
     $paren = 0
     $brace = 0
-    $inString = $false
-    $inChar = $false
     $topLevel = New-Object System.Text.StringBuilder
     for ($i = $openParen + 1; $i -lt $closeParen; $i++) {
       $c = $Code[$i]
-      if ($inString) {
-        if ($c -eq '\') { $i++; continue }
-        if ($c -eq '"' -or $c -eq "`n") { $inString = $false }
-        continue
-      }
-      if ($inChar) {
-        if ($c -eq '\') { $i++; continue }
-        if ($c -eq "'" -or $c -eq "`n") { $inChar = $false }
-        continue
-      }
-      if ($c -eq '"') { $inString = $true; continue }
-      if ($c -eq "'") { $inChar = $true; continue }
       if ($c -eq '(') { $paren++; continue }
       if ($c -eq ')') { $paren--; continue }
       if ($c -eq '{') {
@@ -393,10 +385,10 @@ function Test-AnimatedVisibilityBarButton([string]$Code) {
 }
 
 if (-not $SkipAppAudit) {
-  $enginePrefix = ($engineFull.TrimEnd('\', '/') + '\')
-  $appPrefix = ($appRootFull.TrimEnd('\', '/') + '\')
+  $enginePrefix = ([System.IO.Path]::GetFullPath($engineFull).TrimEnd('\', '/') + '\')
+  $appPrefix = ([System.IO.Path]::GetFullPath($appRootFull).TrimEnd('\', '/') + '\')
   $appKotlinFiles = @(Get-ChildItem -LiteralPath $appRootFull -Recurse -File -Filter "*.kt" -ErrorAction SilentlyContinue | Where-Object {
-    $full = $_.FullName
+    $full = [System.IO.Path]::GetFullPath($_.FullName)
     if ($full.StartsWith($enginePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
     if ($full -match '(?i)[\\/](build|\.gradle|\.git)[\\/]') { return $false }
     return ($full -match '(?i)[\\/]src[\\/]main[\\/]')
@@ -406,13 +398,13 @@ if (-not $SkipAppAudit) {
     $auditNotes = 0
     $navHostsByModule = @{}
     foreach ($file in $appKotlinFiles) {
-      $full = $file.FullName
+      $full = [System.IO.Path]::GetFullPath($file.FullName)
       $rel = if ($full.StartsWith($appPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         $full.Substring($appPrefix.Length)
       } else {
         $file.Name
       }
-      $code = Remove-KotlinComments (Read-TextFile $full)
+      $code = Strip-KotlinNoise (Read-TextFile $full)
 
       if (Test-FluidScreenLegacyActions $code) {
         Warn "uso app ($rel): actions = { ... } dentro FluidScreen - usa toolbar = { ... } per il morph tra schermate."

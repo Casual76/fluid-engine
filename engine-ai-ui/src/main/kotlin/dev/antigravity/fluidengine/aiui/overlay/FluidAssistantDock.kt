@@ -184,10 +184,11 @@ fun FluidAssistantDock(
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   // Se il corpo nasce già pieno al primo passaggio non si espande da zero; quando compare da vuoto si espande
   // dolcemente in altezza e sfuma dentro (n. 16), e quando si svuota smonta subito senza lasciare code sul vetro.
-  var hadBody by remember { mutableStateOf(body.isNotBlank()) }
+  // Holder non-state: aggiorna la memoria senza provocare una ricomposizione extra su vuoto <-> pieno.
   val bodyVisible = body.isNotBlank()
-  val bodyJustAppeared = bodyVisible && !hadBody
-  SideEffect { hadBody = bodyVisible }
+  val bodyPresence = remember { BodyPresence(bodyVisible) }
+  val bodyJustAppeared = bodyVisible && !bodyPresence.present
+  SideEffect { bodyPresence.present = bodyVisible }
   FluidAssistantPanelGlass(modifier) { outer ->
     Column(
       modifier = outer
@@ -452,5 +453,7 @@ internal fun dockStatus(state: AssistantState, strings: FluidAssistantStrings): 
   is AssistantState.Done -> strings.dockDone
   else -> FluidAssistantTexts.statusLine(state, strings) ?: strings.title
 }
+
+private class BodyPresence(var present: Boolean)
 
 private const val AnnounceChars = 600

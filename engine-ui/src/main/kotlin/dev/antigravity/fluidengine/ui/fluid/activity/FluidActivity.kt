@@ -1703,11 +1703,15 @@ internal fun fluidActivityPillWidthDp(display: FluidActivityDisplay, styles: Flu
  * ridotto, e resta fermo a 0 fotogrammi a riposo.
  */
 @Stable
-internal class FluidActivityMeter(initialSource: (() -> Float)?, initialStateBacked: Boolean) {
+internal class FluidActivityMeter(
+  initialSource: (() -> Float)?,
+  initialStateBacked: Boolean,
+  initialReduced: Boolean = false,
+) {
   internal var source by mutableStateOf(initialSource)
   internal var stateBacked by mutableStateOf(initialStateBacked)
   internal val polled = mutableFloatStateOf(initialSource?.let { fluidActivitySanitize(it()) } ?: 0f)
-  internal var reduced by mutableStateOf(false)
+  internal var reduced by mutableStateOf(initialReduced)
   internal val drawn = Animatable(polled.floatValue, visibilityThreshold = FluidProgressVisibilityThreshold)
 
   /** Il valore di destinazione attuale, 0..1 (non inseguito dalla molla). */
@@ -1741,11 +1745,11 @@ private fun rememberFluidActivityMeter(id: String, source: (() -> Float)?, pause
     Snapshot.withoutReadObservation {
       var reads = false
       if (source != null) Snapshot.observe(readObserver = { reads = true }) { source() }
-      FluidActivityMeter(source, reads)
+      FluidActivityMeter(source, reads, reduced)
     }
   }
   SideEffect {
-    meter.reduced = reduced
+    if (meter.reduced != reduced) meter.reduced = reduced
     if (meter.source !== source) {
       Snapshot.withoutReadObservation {
         var reads = false

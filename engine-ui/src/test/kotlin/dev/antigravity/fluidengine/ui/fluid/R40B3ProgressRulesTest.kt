@@ -37,9 +37,13 @@ class R40B3ProgressRulesTest {
     p.floatValue = 0.15f
     assertEquals(0.15f, meter.read(), 1e-5f)
 
-    // Movimento ridotto: read() segue target() immediatamente anche in avanti.
-    meter.reduced = true
+    // Movimento ridotto: anche passato al costruttore fin dal primo ingresso, read() segue target() subito.
+    val reducedMeter = FluidActivityMeter(initialSource = { p.floatValue }, initialStateBacked = true, initialReduced = true)
+    assertTrue(reducedMeter.reduced)
     p.floatValue = 0.92f
+    assertEquals(0.92f, reducedMeter.read(), 1e-5f)
+
+    meter.reduced = true
     assertEquals(0.92f, meter.read(), 1e-5f)
   }
 }

@@ -150,7 +150,7 @@ fun FluidQrCode(
  * moduli scuri del QR. Pura.
  */
 internal fun fluidQrCornerRadiusPx(sidePx: Float, matrixSize: Int, requestedRadiusPx: Float): Float {
-  if (sidePx <= 0f || matrixSize <= 0 || requestedRadiusPx <= 0f) return 0f
+  if (!sidePx.isFinite() || sidePx <= 0f || matrixSize <= 0 || requestedRadiusPx.isNaN() || requestedRadiusPx <= 0f) return 0f
   val totalModules = matrixSize + FluidQrQuietZone * 2
   val safeQuietPx = (floor(FluidQrQuietZone * sidePx / totalModules.toDouble()).toFloat() - 1f).coerceAtLeast(0f)
   val maxRadiusPx = safeQuietPx / (1f + ContinuousCornerShape.IosSmoothing)

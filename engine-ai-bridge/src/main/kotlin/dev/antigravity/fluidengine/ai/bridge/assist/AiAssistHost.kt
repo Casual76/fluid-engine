@@ -347,10 +347,13 @@ class AiAssistHost(
     packageName: String,
     consent: AiAssistConsentState,
     stamp: List<Long>?,
+    onlyIfNotAsked: Boolean = false,
   ): AiAssistChoiceOutcome {
     val need = AiAssistError.NeedsApp
     if (consent == AiAssistConsentState.Allowed) {
-      val outcome = changeConsent(packageName, need, consent, explicitStamp = stamp) { consents.setAppConsent(packageName, consent) }
+      val outcome = changeConsent(packageName, need, consent, explicitStamp = stamp, onlyIfNotAsked = onlyIfNotAsked) {
+        consents.setAppConsent(packageName, consent)
+      }
       if (outcome == AiAssistChoiceOutcome.Applied) parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
       return outcome
     }
@@ -359,8 +362,12 @@ class AiAssistHost(
     val retiring = ArrayList<AiAssistResultRegistry.Entry>()
     var outcome: AiAssistChoiceOutcome? = null
     try {
-      importInbox.revoke(packageName) {
-        outcome = changeConsent(packageName, need, consent, retiring, explicitStamp = stamp) { consents.setAppConsent(packageName, consent) }
+      importInbox.revokeIf(packageName) {
+        val o = changeConsent(packageName, need, consent, retiring, explicitStamp = stamp, onlyIfNotAsked = onlyIfNotAsked) {
+          consents.setAppConsent(packageName, consent)
+        }
+        outcome = o
+        o != AiAssistChoiceOutcome.Stale
       }
       return outcome!!
     } finally {
@@ -393,11 +400,21 @@ class AiAssistHost(
     packageName: String,
     consent: AiAssistConsentState,
     stamp: List<Long>?,
+    onlyIfNotAsked: Boolean = false,
   ): AiAssistChoiceOutcome {
     synchronized(lock) {
-      if (stamp != null && (stamp != revokedSnapshotLocked(packageName, AiAssistError.NeedsPage) ||
-          needConsent(packageName, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed)) {
+      if (onlyIfNotAsked && needConsent(packageName, AiAssistError.NeedsPage) != AiAssistConsentState.NotAsked) {
         return AiAssistChoiceOutcome.Stale
+      }
+      if (stamp != null) {
+        val expected = if (consent == AiAssistConsentState.Allowed) {
+          revokedSnapshotLocked(packageName, AiAssistError.NeedsPage)
+        } else {
+          revokedSnapshotLocked(packageName, AiAssistError.NeedsApp)
+        }
+        if (stamp != expected || needConsent(packageName, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed) {
+          return AiAssistChoiceOutcome.Stale
+        }
       }
       consents.setPageConsent(packageName, consent)
       if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsPage)
@@ -419,11 +436,21 @@ class AiAssistHost(
     packageName: String,
     consent: AiAssistConsentState,
     stamp: List<Long>?,
+    onlyIfNotAsked: Boolean = false,
   ): AiAssistChoiceOutcome {
     synchronized(lock) {
-      if (stamp != null && (stamp != revokedSnapshotLocked(packageName, AiAssistError.NeedsFile) ||
-          needConsent(packageName, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed)) {
+      if (onlyIfNotAsked && needConsent(packageName, AiAssistError.NeedsFile) != AiAssistConsentState.NotAsked) {
         return AiAssistChoiceOutcome.Stale
+      }
+      if (stamp != null) {
+        val expected = if (consent == AiAssistConsentState.Allowed) {
+          revokedSnapshotLocked(packageName, AiAssistError.NeedsFile)
+        } else {
+          revokedSnapshotLocked(packageName, AiAssistError.NeedsApp)
+        }
+        if (stamp != expected || needConsent(packageName, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed) {
+          return AiAssistChoiceOutcome.Stale
+        }
       }
       consents.setFileConsent(packageName, consent)
       if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsFile)
@@ -464,15 +491,16 @@ class AiAssistHost(
     need: String,
     consent: AiAssistConsentState,
     stamp: List<Long>?,
+    onlyIfNotAsked: Boolean = false,
   ): AiAssistChoiceOutcome {
     when (need) {
-      AiAssistError.NeedsApp -> return setAppConsent(packageName, consent, stamp)
+      AiAssistError.NeedsApp -> return setAppConsent(packageName, consent, stamp, onlyIfNotAsked)
       AiAssistError.NeedsPage -> {
-        val outcome = setPageConsent(packageName, consent, stamp)
+        val outcome = setPageConsent(packageName, consent, stamp, onlyIfNotAsked)
         if (outcome != AiAssistChoiceOutcome.Applied) return outcome
       }
       AiAssistError.NeedsFile -> {
-        val outcome = setFileConsent(packageName, consent, stamp)
+        val outcome = setFileConsent(packageName, consent, stamp, onlyIfNotAsked)
         if (outcome != AiAssistChoiceOutcome.Applied) return outcome
       }
       else -> {
@@ -484,6 +512,7 @@ class AiAssistHost(
             packageName, need, consent, retiring,
             explicitStamp = stamp,
             requireAppAllowed = stamp != null,
+            onlyIfNotAsked = onlyIfNotAsked,
           ) { consents.setNeedConsent(packageName, need, consent) }
           if (outcome != AiAssistChoiceOutcome.Applied) return outcome!!
         } finally {
@@ -515,6 +544,7 @@ class AiAssistHost(
     retiring: MutableList<AiAssistResultRegistry.Entry> = ArrayList(),
     explicitStamp: List<Long>? = null,
     requireAppAllowed: Boolean = false,
+    onlyIfNotAsked: Boolean = false,
     write: () -> Unit,
   ): AiAssistChoiceOutcome {
     val grant = consent == AiAssistConsentState.Allowed
@@ -528,7 +558,9 @@ class AiAssistHost(
       if (clean && parts.filterIsInstance<AiAssistTranscriptionHost>().any { !it.removeRevoked(pkg) }) return AiAssistChoiceOutcome.NotReady
     }
     synchronized(lock) {
-      if (stamp != null && stamp != revokedSnapshotLocked(pkg, need)) return AiAssistChoiceOutcome.Stale
+      if (onlyIfNotAsked && needConsent(pkg, need) != AiAssistConsentState.NotAsked) return AiAssistChoiceOutcome.Stale
+      val expectedStamp = if (grant) revokedSnapshotLocked(pkg, need) else revokedSnapshotLocked(pkg, AiAssistError.NeedsApp)
+      if (stamp != null && stamp != expectedStamp) return AiAssistChoiceOutcome.Stale
       if (requireAppAllowed && needConsent(pkg, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed) {
         return AiAssistChoiceOutcome.Stale
       }
@@ -562,6 +594,23 @@ class AiAssistHost(
       consents.pageConsent(packageName),
       consents.fileConsent(packageName),
       needs,
+    )
+  }
+
+  /** R40 · P-116 · Timbri di un foglio scattati in un unico `synchronized(lock)` per evitare skew fra app, pagina, file e bisogni. */
+  internal data class ConsentSheetStamps(
+    val app: List<Long>,
+    val page: List<Long>,
+    val file: List<Long>,
+    val needs: Map<String, List<Long>>,
+  )
+
+  internal fun consentSheetStamps(packageName: String, needs: Set<String>): ConsentSheetStamps = synchronized(lock) {
+    ConsentSheetStamps(
+      app = revokedSnapshotLocked(packageName, AiAssistError.NeedsApp),
+      page = revokedSnapshotLocked(packageName, AiAssistError.NeedsPage),
+      file = revokedSnapshotLocked(packageName, AiAssistError.NeedsFile),
+      needs = if (needs.isEmpty()) emptyMap() else needs.associateWith { revokedSnapshotLocked(packageName, it) },
     )
   }
 

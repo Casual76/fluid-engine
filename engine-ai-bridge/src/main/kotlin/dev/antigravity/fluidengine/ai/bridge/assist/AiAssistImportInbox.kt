@@ -71,6 +71,11 @@ internal class AiAssistImportInbox(private val clock: () -> Long) {
     forget(callerPackage)
   }
 
+  /** Come [revoke], ma butta i blocchi in attesa solo se [write] conferma di aver applicato davvero la revoca. */
+  fun revokeIf(callerPackage: String, write: () -> Boolean) = synchronized(owner(callerPackage)) {
+    if (write()) forget(callerPackage)
+  }
+
   private fun stage(callerPackage: String, chunk: Chunk): Staged {
     val now = clock()
     transfers.values.removeAll { now - it.touchedAt >= KeepMillis }

@@ -318,4 +318,111 @@ class R40P116ConsentRaceTest {
       assertEquals(setOf(AiAssistError.NeedsTranscribe), decided.notSaved)
     }
   }
+
+  @Test fun `negare images gallery e web su foglio secondario li salva tutti Denied con notSaved vuoto`() = runTest {
+    val store = HookedStore()
+    val host = newHost(store)
+    host.setAppConsent(pkg, AiAssistConsentState.Allowed)
+    val flow = AiAssistConsent(host)
+    val ask = flow.begin(
+      pkg,
+      setOf(AiAssistError.NeedsImages, AiAssistError.NeedsGallery, AiAssistError.NeedsWeb),
+    ) as AiAssistConsent.Step.Ask
+    assertFalse(ask.askApp)
+
+    val decided = flow.answer(ask, emptySet())
+    assertEquals(AiAssistConsentState.Denied, decided.state(AiAssistError.NeedsImages))
+    assertEquals(AiAssistConsentState.Denied, decided.state(AiAssistError.NeedsGallery))
+    assertEquals(AiAssistConsentState.Denied, decided.state(AiAssistError.NeedsWeb))
+    assertEquals(emptySet<String>(), decided.notSaved)
+    assertEquals(AiAssistConsentState.Denied, store.base.needConsent(pkg, AiAssistError.NeedsImages))
+    assertEquals(AiAssistConsentState.Denied, store.base.needConsent(pkg, AiAssistError.NeedsGallery))
+    assertEquals(AiAssistConsentState.Denied, store.base.needConsent(pkg, AiAssistError.NeedsWeb))
+  }
+
+  @Test fun `Allowed concorrente fra stillOpen e scrittura Denied non viene sovrascritto su app page file e need`() = runTest {
+    // 1. app (foglio iniziale con app + bisogno): Allowed concorrente vince e il bisogno resta NotAsked.
+    run {
+      val store = HookedStore()
+      val host = newHost(store)
+      val flow = AiAssistConsent(host)
+      val ask = flow.begin(pkg, setOf(AiAssistError.NeedsTranscribe)) as AiAssistConsent.Step.Ask
+      var fired = false
+      store.onAppConsent = {
+        if (!fired) {
+          fired = true
+          host.setAppConsent(pkg, AiAssistConsentState.Allowed)
+        }
+      }
+      val decided = flow.answer(ask, emptySet())
+      assertTrue(fired)
+      assertEquals("Allowed concorrente su app non deve essere sovrascritto", AiAssistConsentState.Allowed, store.base.appConsent(pkg))
+      assertEquals(AiAssistConsentState.Allowed, decided.app)
+      assertEquals("il no sul foglio iniziale non deve negare il bisogno", AiAssistConsentState.NotAsked, store.base.needConsent(pkg, AiAssistError.NeedsTranscribe))
+      assertTrue(AiAssistError.NeedsApp in decided.notSaved)
+    }
+
+    // 2. page (foglio secondario).
+    run {
+      val store = HookedStore()
+      val host = newHost(store)
+      host.setAppConsent(pkg, AiAssistConsentState.Allowed)
+      val flow = AiAssistConsent(host)
+      val ask = flow.begin(pkg, withPage = true) as AiAssistConsent.Step.Ask
+      var fired = false
+      store.onPageConsent = {
+        if (!fired) {
+          fired = true
+          host.setPageConsent(pkg, AiAssistConsentState.Allowed)
+        }
+      }
+      val decided = flow.answer(ask, emptySet())
+      assertTrue(fired)
+      assertEquals("Allowed concorrente su page non deve essere sovrascritto", AiAssistConsentState.Allowed, store.base.pageConsent(pkg))
+      assertEquals(AiAssistConsentState.Allowed, decided.page)
+      assertEquals(setOf(AiAssistError.NeedsPage), decided.notSaved)
+    }
+
+    // 3. file (foglio secondario).
+    run {
+      val store = HookedStore()
+      val host = newHost(store)
+      host.setAppConsent(pkg, AiAssistConsentState.Allowed)
+      val flow = AiAssistConsent(host)
+      val ask = flow.begin(pkg, withFile = true) as AiAssistConsent.Step.Ask
+      var fired = false
+      store.onFileConsent = {
+        if (!fired) {
+          fired = true
+          host.setFileConsent(pkg, AiAssistConsentState.Allowed)
+        }
+      }
+      val decided = flow.answer(ask, emptySet())
+      assertTrue(fired)
+      assertEquals("Allowed concorrente su file non deve essere sovrascritto", AiAssistConsentState.Allowed, store.base.fileConsent(pkg))
+      assertEquals(AiAssistConsentState.Allowed, decided.file)
+      assertEquals(setOf(AiAssistError.NeedsFile), decided.notSaved)
+    }
+
+    // 4. need estesi (foglio secondario).
+    for (need in listOf(AiAssistError.NeedsTranscribe, AiAssistError.NeedsImageEdit)) {
+      val store = HookedStore()
+      val host = newHost(store)
+      host.setAppConsent(pkg, AiAssistConsentState.Allowed)
+      val flow = AiAssistConsent(host)
+      val ask = flow.begin(pkg, setOf(need)) as AiAssistConsent.Step.Ask
+      var fired = false
+      store.onNeedConsent = { n ->
+        if (!fired && n == need) {
+          fired = true
+          host.setNeedConsent(pkg, need, AiAssistConsentState.Allowed)
+        }
+      }
+      val decided = flow.answer(ask, emptySet())
+      assertTrue("$need: gancio non scattato", fired)
+      assertEquals("$need: Allowed concorrente non deve essere sovrascritto", AiAssistConsentState.Allowed, store.base.needConsent(pkg, need))
+      assertEquals(AiAssistConsentState.Allowed, decided.state(need))
+      assertEquals(setOf(need), decided.notSaved)
+    }
+  }
 }

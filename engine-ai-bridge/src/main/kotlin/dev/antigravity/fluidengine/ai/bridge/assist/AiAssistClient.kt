@@ -442,7 +442,10 @@ class AiAssistClient internal constructor(
           return drainAndFail(AiAssistError(AiAssistError.Interrupted), local = true)
         }
         val batch = next as String
-        if (handle(assembler, batch)) emit(assembler.progress)
+        if (handle(assembler, batch)) {
+          pollFailures = 0
+          emit(assembler.progress)
+        }
         // Un invio perso (un buco nei numeri): lo si chiede.
         val gap = assembler.missingAfter
         if (gap != null && !poll(gap)) return false

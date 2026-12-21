@@ -505,12 +505,13 @@ class AiAssistImageEditHost(
     val minuteStarts = ArrayList<Long>()
     val dayStarts = ArrayList<Long>()
     // R40 · P-123: il limite al minuto resta invariato (tutti gli accettati). Per il tetto del giorno contano solo:
-    // operazioni vive, `spent = true`, e chiusure da «no» della persona o conferma scaduta (anti-spam consenso);
-    // esclusi gli altri `spent = false` come `not_sent` senza rete o `busy`. Prima `jobs` (stato più fresco sotto lock).
+    // operazioni vive, `spent = true`, e chiusure legate alla conferma («no» della persona, conferma scaduta o annullo
+    // durante PhaseConfirming, anti-spam consenso); esclusi gli altri `spent = false` (`not_sent`, `busy`, annulli
+    // prima della conferma, `cancelAll` pre-conferma e `Timeout` di `prepare`). Prima `jobs` (stato più fresco sotto lock).
     for (o in jobs.values) {
       if (o.caller.packageName == pkg && o.receipt?.accepted != false && keys.add(o.key)) {
         minuteStarts += o.acceptedAt
-        if (!o.finished || o.spent || o.error?.code == AiAssistError.Cancelled || o.error?.code == AiAssistError.Timeout) {
+        if (!o.finished || o.spent || o.receipt?.reason == ReasonConfirmClosed) {
           dayStarts += o.acceptedAt
         }
       }
@@ -518,7 +519,7 @@ class AiAssistImageEditHost(
     for (r in written) {
       if (r.packageName == pkg && r.accepted && keys.add(r.key)) {
         minuteStarts += r.atMillis
-        if (!r.finished || r.spent || r.outcome == AiAssistError.Cancelled || r.outcome == AiAssistError.Timeout) {
+        if (!r.finished || r.spent || r.reason == ReasonConfirmClosed) {
           dayStarts += r.atMillis
         }
       }
@@ -598,15 +599,15 @@ class AiAssistImageEditHost(
           synchronized(lock) { op.awaiting = false; op.confirmUri = null }
         }
         event(op, AiAssistProtocol.TYPE_CONFIRM, mapOf("state" to AiAssistProtocol.CONFIRM_DONE))
-        if (yes == null) return fail(op, AiAssistError(AiAssistError.Timeout))
-        if (!yes) return fail(op, AiAssistError(AiAssistError.Cancelled))
+        if (yes == null) return fail(op, AiAssistError(AiAssistError.Timeout), confirmClosed = true)
+        if (!yes) return fail(op, AiAssistError(AiAssistError.Cancelled), confirmClosed = true)
+        synchronized(lock) { op.confirmed = true }
         // R38 · P-35 (H4/V3-13): approva permanentemente un modello `unknown` SOLO quando l'utente ha effettivamente
         // visto e accettato il foglio H4/V3-13 («senza un limite di spesa»), mai su conferme puntuali (`touched`,
         // `background` o `raffica`). R40 · P-128: passa anche `opId`.
         if (decision.unknownPriceFirstTime) {
           runCatching { approvals.approve(op.caller.packageName, modelKey(caps), op.request.opId) }
         }
-        synchronized(lock) { op.confirmed = true }
       }
       // Il posto, dopo il sì.
       if (!takeSlot(op)) return fail(op, AiAssistError(AiAssistError.Busy, retryAfterMillis = 5_000L))
@@ -1241,9 +1242,12 @@ class AiAssistImageEditHost(
     retryAfterMillis = error.retryAfterMillis, reason = error.reason?.takeIf { it in AiAssistImageEdit.Reasons },
   )
 
-  private fun fail(op: Op, error: AiAssistError) {
+  private fun fail(op: Op, error: AiAssistError, confirmClosed: Boolean = false) {
     val (listener, receipt, pending) = synchronized(lock) {
       if (op.finished) return
+      val confirmOutcome = confirmClosed ||
+        (!op.confirmed && (error.code == AiAssistError.Cancelled || error.code == AiAssistError.Timeout) &&
+          (op.awaiting || op.phase == AiAssistImageEdit.PhaseConfirming))
       op.finished = true
       op.finishedAt = clock()
       op.error = error
@@ -1252,8 +1256,9 @@ class AiAssistImageEditHost(
       op.request.forgetInputs()
       val previous = op.receipt ?: AiAssistImageEditReceipt(op.key, op.caller.packageName, op.request.opId,
         op.acceptedAt, AiAssistImageEdit.StateFailed, accepted = false)
+      val receiptReason = if (confirmOutcome && error.reason == null) ReasonConfirmClosed else error.reason
       op.receipt = previous.copy(state = AiAssistImageEdit.StateFailed, outcome = error.code,
-        reason = error.reason, retryAfterMillis = error.retryAfterMillis, spent = op.spent)
+        reason = receiptReason, retryAfterMillis = error.retryAfterMillis, spent = op.spent)
       val listener = op.listener
       op.listener = null
       Triple(listener, op.receipt, previous.resultId)
@@ -1429,8 +1434,9 @@ class AiAssistImageEditHost(
       return AiAssistImageEditWire.status(opId, true, AiAssistImageEdit.PhaseDelivering, true, true, imageDeleted = true, done = done)
     }
     if (r.state == AiAssistImageEdit.StateFailed) {
+      val wireReason = r.reason?.takeUnless { it == ReasonConfirmClosed }
       return AiAssistImageEditWire.status(opId, true, null, r.accepted, r.spent, imageDeleted = r.accepted,
-        error = AiAssistError(r.outcome ?: AiAssistError.Failed, retryAfterMillis = r.retryAfterMillis, reason = r.reason))
+        error = AiAssistError(r.outcome ?: AiAssistError.Failed, retryAfterMillis = r.retryAfterMillis, reason = wireReason))
     }
     // Presa in un processo che non c'e' piu' (dovrebbe averla chiusa l'avvio).
     return AiAssistImageEditWire.status(opId, true, null, true, r.spent, error = AiAssistError(AiAssistError.Interrupted))
@@ -1586,6 +1592,9 @@ class AiAssistImageEditHost(
   private fun note(message: String) { log?.let { runCatching { it(message) } } }
 
   companion object {
+    /** R40 · P-123 · Segno interno nella ricevuta per chiusure legate alla conferma (anti-spam); mai esposto sul filo. */
+    private const val ReasonConfirmClosed = "confirm_closed"
+
     /** Tempo massimo della consegna locale dopo la risposta, indipendente dalla vita del risultato. */
     private const val DeliveryMillis = 60_000L
 

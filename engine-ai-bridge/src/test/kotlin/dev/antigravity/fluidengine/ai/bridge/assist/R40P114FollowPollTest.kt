@@ -245,4 +245,28 @@ class R40P114FollowPollTest {
     assertTrue("almeno due poll (uno fallito, uno riuscito)", connector.pollIds.size >= 2)
     assertTrue(connector.cancelIds.isEmpty())
   }
+
+  @Test fun `modalita callback azzera pollFailures all arrivo di batch sani anche dopo 3 errori Idle isolati`() = runTest {
+    val host = host(ScriptedExecutor { _, sink ->
+      for (part in listOf("uno ", "due ", "tre ", "quattro ")) {
+        delay(IdlePollMillis + 500L)
+        sink.text(part)
+      }
+    })
+    val connector = SimulatedConnector(host).apply {
+      failPolls = { AiAssistReply.Failed }
+    }
+    val states = client(connector, AiAssistClientConfig(pollIntervalMillis = 0L))
+      .ask(AiAssistRequest(AiAssistTask.answer("lento"), timeoutMillis = 30_000L, language = "it"))
+      .toList()
+    val last = states.last()
+
+    assertTrue("attesa risposta completa dopo 4 errori Idle isolati separati da batch sani: ${last.error}", last.done)
+    assertNull(last.error)
+    assertEquals("uno due tre quattro ", last.text)
+    assertTrue("devono essere arrivati batch intermedi sani sul callback", states.count { it.text.isNotEmpty() && !it.done } >= 3)
+    assertTrue("almeno 3 poll Idle falliti e tollerati: ${connector.pollIds.size}", connector.pollIds.size >= 3)
+    assertTrue("nessun assist_cancel", connector.cancelIds.isEmpty())
+    assertEquals(connector.opened, connector.closed)
+  }
 }

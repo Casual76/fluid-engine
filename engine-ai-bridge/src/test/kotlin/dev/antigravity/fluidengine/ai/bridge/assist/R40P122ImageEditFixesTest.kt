@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -142,10 +143,140 @@ class R40P122ImageEditFixesTest {
 
     // 4. Ora (anche dopo un minuto) il tetto del giorno è pieno (2/2): la richiesta successiva riceve limit_reached.
     advanceTimeBy(61_000L)
+    // Sul filo i codici di «no» e conferma scaduta restano puliti (nessun reason interno esposto neanche dopo prune).
+    assertNull(c.imageEditStatus(deniedId).error?.reason)
+    assertNull(c.imageEditStatus(expiredId).error?.reason)
     k.editor.answer = { true }
     val refused = c.editImage(imageRequest(small(), 24, 16))
     assertTrue("atteso limit_reached al tetto del giorno, ottenuto $refused", refused is AiAssistImageEditStart.Refused)
     assertEquals(AiAssistError.LimitReached, (refused as AiAssistImageEditStart.Refused).error.code)
+  }
+
+  @Test fun `P-123 cancelImageEdit prima della conferma su modello gratuito non consuma il tetto del giorno`() = runTest {
+    val k = P32Kit(
+      this, dir.newFolder(),
+      editor = FakeAiAssistImageEditor(caps = AiAssistImageEditCapabilities(cost = AiAssistImageEdit.CostFree, perDay = 1)),
+      limits = AiAssistImageEditLimits(perMinute = 6, perDay = 1),
+    )
+    val c = k.client()
+
+    val first = c.editImage(imageRequest(small(), 24, 16))
+    assertTrue(first is AiAssistImageEditStart.Started)
+    // Annulla prima ancora della lettura foto (in PhaseAccepted).
+    val cancelled = c.cancelImageEdit(first.opId)
+    assertEquals(AiAssistError.Cancelled, cancelled.error?.code)
+    assertNull(cancelled.error?.reason)
+    assertFalse(cancelled.spent)
+    runCurrent()
+    assertTrue(k.editor.calls.isEmpty())
+
+    advanceTimeBy(61_000L)
+    val second = c.editImage(imageRequest(small(), 24, 16))
+    assertTrue("cancelImageEdit pre-conferma non deve consumare perDay: $second", second is AiAssistImageEditStart.Started)
+    runCurrent()
+    assertNotNull(c.imageEditStatus(second.opId).result)
+  }
+
+  @Test fun `P-123 cancelAll prima della conferma e timeout di prepare non consumano il tetto del giorno`() = runTest {
+    // 1. cancelAll() su operazione non spesa prima della conferma.
+    run {
+      val k = P32Kit(
+        this, dir.newFolder(),
+        editor = FakeAiAssistImageEditor(caps = AiAssistImageEditCapabilities(cost = AiAssistImageEdit.CostPaid, perDay = 1)),
+        limits = AiAssistImageEditLimits(perMinute = 6, perDay = 1),
+      )
+      val c = k.client()
+      val first = c.editImage(imageRequest(small(), 24, 16))
+      assertTrue(first is AiAssistImageEditStart.Started)
+      k.host.cancelAll()
+      runCurrent()
+      val st = c.imageEditStatus(first.opId)
+      assertEquals(AiAssistError.Cancelled, st.error?.code)
+      assertNull(st.error?.reason)
+      assertFalse(st.spent)
+
+      advanceTimeBy(61_000L)
+      val second = c.editImage(imageRequest(small(), 24, 16))
+      assertTrue("cancelAll() pre-conferma non deve consumare perDay: $second", second is AiAssistImageEditStart.Started)
+      runCurrent()
+      assertNotNull(c.imageEditStatus(second.opId).result)
+    }
+
+    // 2. Timeout locale dentro editor.prepare (spent = false) non consuma perDay.
+    run {
+      var hangPrepare = true
+      val baseEditor = FakeAiAssistImageEditor(caps = AiAssistImageEditCapabilities(cost = AiAssistImageEdit.CostFree, perDay = 1))
+      val hangingEditor = object : AiAssistImageEditor by baseEditor {
+        override suspend fun prepare(call: AiAssistImageEditCall): AiAssistError? =
+          if (hangPrepare) kotlinx.coroutines.awaitCancellation() else null
+      }
+      val kit = P32Kit(this, dir.newFolder(), withPart = false)
+      val part = AiAssistImageEditHost(
+        editor = hangingEditor, reader = kit.reader, temps = kit.temps, receipts = kit.receipts, codec = TestImageCodec,
+        limits = AiAssistImageEditLimits(perMinute = 6, perDay = 1, editMillis = 1_000L),
+        scope = kit.process, clock = { testScheduler.currentTime }, wallClock = kit.now,
+        io = StandardTestDispatcher(testScheduler),
+      )
+      val host = AiAssistHost(
+        ScriptedExecutor { _, _ -> }, kit.consents, scope = kit.process,
+        clock = { testScheduler.currentTime }, wallClock = kit.now, io = StandardTestDispatcher(testScheduler),
+        texts = AiAssistTextChats(InMemoryAiAssistChatStore()), results = kit.results, parts = listOf(part),
+      )
+      fun sendEdit(req: AiAssistImageEditRequest): kotlinx.serialization.json.JsonObject {
+        val handle = kit.sides.getValue(P32.Gallery).offer(req.image.source, P32.PampAI, P32.pampai.uid)
+        return AiAssistHostProvider.dispatchExtension(
+          AiAssistImageEdit.MethodEdit, host, P32.caller(P32.Gallery), AiAssistImageEditWire.request(req, handle.uri, null), null,
+        ).response
+      }
+      val req1 = imageRequest(small(), 24, 16)
+      assertNull(AiAssistProtocol.errorOf(sendEdit(req1)))
+      runCurrent()
+      advanceTimeBy(1_001L)
+      runCurrent()
+      val st1 = AiAssistImageEditWire.progressOf(
+        req1.opId,
+        AiAssistHostProvider.dispatchExtension(
+          AiAssistImageEdit.MethodStatus, host, P32.caller(P32.Gallery), AiAssistImageEditWire.statusRequest(req1.opId), null,
+        ).response,
+      )
+      assertEquals(AiAssistError.Timeout, st1.error?.code)
+      assertNull(st1.error?.reason)
+      assertFalse(st1.spent)
+      assertTrue(baseEditor.calls.isEmpty())
+
+      hangPrepare = false
+      advanceTimeBy(61_000L)
+      val req2 = imageRequest(small(), 24, 16)
+      val reply2 = sendEdit(req2)
+      assertNull("timeout di prepare non deve consumare perDay: $reply2", AiAssistProtocol.errorOf(reply2))
+      runCurrent()
+      assertEquals(1, baseEditor.calls.size)
+    }
+
+    // 3. Annullo durante PhaseConfirming conta invece nel tetto giornaliero (anti-spam consenso).
+    run {
+      val k = P32Kit(
+        this, dir.newFolder(),
+        editor = FakeAiAssistImageEditor(caps = AiAssistImageEditCapabilities(cost = AiAssistImageEdit.CostPaid, perDay = 1)),
+        limits = AiAssistImageEditLimits(perMinute = 6, perDay = 1, confirmMillis = 10_000L),
+      )
+      k.editor.answer = { kotlinx.coroutines.awaitCancellation() }
+      val c = k.client()
+      val first = c.editImage(imageRequest(small(), 24, 16))
+      assertTrue(first is AiAssistImageEditStart.Started)
+      runCurrent()
+      assertEquals(AiAssistImageEdit.PhaseConfirming, c.imageEditStatus(first.opId).phase)
+      val cancelled = c.cancelImageEdit(first.opId)
+      assertEquals(AiAssistError.Cancelled, cancelled.error?.code)
+      assertNull(cancelled.error?.reason)
+      runCurrent()
+
+      advanceTimeBy(61_000L)
+      assertNull(c.imageEditStatus(first.opId).error?.reason)
+      val second = c.editImage(imageRequest(small(), 24, 16))
+      assertTrue("annullo in PhaseConfirming deve contare per anti-spam: $second", second is AiAssistImageEditStart.Refused)
+      assertEquals(AiAssistError.LimitReached, (second as AiAssistImageEditStart.Refused).error.code)
+    }
   }
 
   @Test fun `P-123 il limite al minuto conta comunque anche i tentativi busy e not_sent`() = runTest {

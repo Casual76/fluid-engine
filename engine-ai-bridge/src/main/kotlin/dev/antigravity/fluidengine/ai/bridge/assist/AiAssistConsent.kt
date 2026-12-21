@@ -619,20 +619,29 @@ class AiAssistConsent(private val host: AiAssistHost) {
     fun state(yes: Boolean) = if (yes) AiAssistConsentState.Allowed else AiAssistConsentState.Denied
     // R38 · P-31c: ogni sì si rilegge prima di scriverlo. Un foglio rimasto aperto (o due fogli insieme) non cambia una
     // scelta gia' fatta altrove: il «Non consentire» di un foglio vecchio non blocca l'app che intanto ha detto sì.
-    // R40 · P-116: tutti i timbri si prendono prima di leggere appAllowed e prima di stillOpen / supportsNeed: una revoca
-    // o «Dimentica l'app» arrivata in mezzo rende Stale ogni scrittura seguente (bisogni, pagina, file) senza lasciare orfani.
-    val appStamp = if (ask.askApp) host.admissionStamp(pkg, AiAssistError.NeedsApp) else null
-    val pageStamp = if (ask.askPage) host.admissionStamp(pkg, AiAssistError.NeedsPage) else null
-    val fileStamp = if (ask.askFile) host.admissionStamp(pkg, AiAssistError.NeedsFile) else null
-    val needStamps = if (ask.needs.isEmpty()) emptyMap() else ask.needs.associateWith { host.admissionStamp(pkg, it) }
+    // R40 · P-116: tutti i timbri si scattano in un unico lock prima di leggere appAllowed e prima di stillOpen / supportsNeed:
+    // una revoca o «Dimentica l'app» arrivata in mezzo rende Stale ogni scrittura seguente (bisogni, pagina, file) senza
+    // lasciare orfani; inoltre onlyIfNotAsked ricontrolla NotAsked sotto lock, e i «no» controllano il solo timbro dell'app
+    // così negare più bisogni coperti fra loro (es. images + gallery) sullo stesso foglio non si auto-invalida.
+    val stamps = host.consentSheetStamps(pkg, ask.needs)
     fun stillOpen(need: String) = host.needConsent(pkg, need) == AiAssistConsentState.NotAsked
-    if (ask.askApp && stillOpen(AiAssistError.NeedsApp)) host.setAppConsent(pkg, state(AiAssistError.NeedsApp in allowed), appStamp)
-    val appAllowed = host.needConsent(pkg, AiAssistError.NeedsApp) == AiAssistConsentState.Allowed
-    if (ask.askPage && appAllowed && stillOpen(AiAssistError.NeedsPage)) host.setPageConsent(pkg, state(AiAssistError.NeedsPage in allowed), pageStamp)
-    if (ask.askFile && appAllowed && stillOpen(AiAssistError.NeedsFile)) host.setFileConsent(pkg, state(AiAssistError.NeedsFile in allowed), fileStamp)
+    if (ask.askApp && stillOpen(AiAssistError.NeedsApp)) {
+      host.setAppConsent(pkg, state(AiAssistError.NeedsApp in allowed), stamps.app, onlyIfNotAsked = true)
+    }
+    val appAllowed = !(ask.askApp && AiAssistError.NeedsApp !in allowed) &&
+      host.needConsent(pkg, AiAssistError.NeedsApp) == AiAssistConsentState.Allowed
+    if (ask.askPage && appAllowed && stillOpen(AiAssistError.NeedsPage)) {
+      val yes = AiAssistError.NeedsPage in allowed
+      host.setPageConsent(pkg, state(yes), if (yes) stamps.page else stamps.app, onlyIfNotAsked = true)
+    }
+    if (ask.askFile && appAllowed && stillOpen(AiAssistError.NeedsFile)) {
+      val yes = AiAssistError.NeedsFile in allowed
+      host.setFileConsent(pkg, state(yes), if (yes) stamps.file else stamps.app, onlyIfNotAsked = true)
+    }
     if (appAllowed) {
       ask.needs.filter { host.consents.supportsNeed(it) && stillOpen(it) }.forEach {
-        host.setNeedConsent(pkg, it, state(it in allowed), needStamps[it])
+        val yes = it in allowed
+        host.setNeedConsent(pkg, it, state(yes), if (yes) stamps.needs[it] else stamps.app, onlyIfNotAsked = true)
       }
     }
     val asked = ask.requested + ask.needs

@@ -89,6 +89,7 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
     queued: Boolean = false,
   ) {
     val side = min(1f, max(0f, backdropLum))
+    if (!moving) sim.clearCue()
     val posed = sim.state != state || sim.queued != queued || sim.size != size || sim.still != still || sim.breathing != breathing
     val turned = sim.backdrop != side
     val looked = this.sideDp != sideDp || this.density != density || this.shadow != shadow || this.dense != dense ||
@@ -123,6 +124,11 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
     if (sim.still) return
     sim.cue()
     wake.trySend(Unit)
+  }
+
+  /** R40 · K-18 · Consuma un tuffo in corso quando la Perla smette di muoversi. */
+  fun clearCue() {
+    sim.clearCue()
   }
 
   /** Ricalcola i numeri degli shader dalla simulazione e chiede il disegno. */

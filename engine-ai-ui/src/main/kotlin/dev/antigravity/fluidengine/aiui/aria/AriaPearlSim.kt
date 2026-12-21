@@ -221,6 +221,11 @@ internal class AriaPearlSim(
     cueSince = 0f
   }
 
+  /** R40 · K-18 · Consuma il tuffo in corso quando il moto si ferma, così non si congela per riprendere al ritorno. */
+  fun clearCue() {
+    cueSince = CueSeconds
+  }
+
   /** Vero mentre il tuffo chiesto da fuori è in corso. */
   val cueing: Boolean get() = cueSince < CueSeconds
 
@@ -272,6 +277,7 @@ internal class AriaPearlSim(
   fun snap() {
     sinceChange = SettledAge
     awayCount = 0
+    cueSince = CueSeconds
     targets()
     target.copyInto(p)
     v.fill(0f)

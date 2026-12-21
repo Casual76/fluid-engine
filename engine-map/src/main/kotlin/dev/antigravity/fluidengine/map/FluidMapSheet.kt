@@ -238,7 +238,13 @@ fun FluidMapPlaceCard(
     }
   }
   Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag(FluidMapPlaceTags.Card), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text(place.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(
+      place.title,
+      style = MaterialTheme.typography.headlineSmall,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
     place.subtitle?.let {
       Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
     }
@@ -310,7 +316,9 @@ fun FluidMapPlaceCard(
         .testTag(FluidMapPlaceTags.Coordinates)
         .semantics { liveRegion = LiveRegionMode.Polite },
     )
-    place.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
+    place.detail?.let {
+      Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 6.dp))
+    }
   }
 }
 

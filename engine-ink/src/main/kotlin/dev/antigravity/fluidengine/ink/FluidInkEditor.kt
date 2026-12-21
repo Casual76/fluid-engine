@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,8 +13,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +74,7 @@ object FluidInkEditorTags {
  *
  * [sheet] e' lo stato dell'apertura ([rememberFluidInkImageSheet], [rememberFluidInkPdfSheet]) o un foglio pronto.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FluidInkEditor(
   state: FluidInkState,
@@ -94,8 +98,17 @@ fun FluidInkEditor(
   val barKey = remember { Any() }
   DisposableEffect(state, barKey) { onDispose { state.inkMasks.remove(barKey) } }
 
-  val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-  val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  // R40 · E-213: aperto dal visore con barre di sistema nascoste, gli inset visibili valgono zero e la testata salta
+  // quando ricompaiono. Usiamo `*IgnoringVisibility` (come la capsula in basso del visore), tenendo anche il massimo
+  // con gli inset visibili per test/dispositivi che popolano solo quelli.
+  val top = maxOf(
+    WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+  )
+  val bottom = maxOf(
+    WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding(),
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+  )
   val barRoom = 60.dp
   val titleRoom = if (title != null) 20.dp else 0.dp
   val paletteRoom = FluidInkPaletteDefaults.Height + FluidInkPaletteDefaults.BottomMargin * 2

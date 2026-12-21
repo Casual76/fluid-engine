@@ -666,7 +666,7 @@ private fun BoxScope.AskAriaWhy(
         .semantics { liveRegion = LiveRegionMode.Polite }
         // Il vetro prende i suoi tocchi: senza, un tocco sulla riga passerebbe alla pagina sotto, che la toglierebbe.
         .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
-        .padding(start = 20.dp, end = FluidAskAriaDefaults.ActionInset * 2, top = 4.dp, bottom = 4.dp),
+        .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       FluidAssistantPanelContent {
@@ -1794,7 +1794,7 @@ private fun AskAriaOpen(
       }
     } else if (t.finished && hasAnswer && (panel.onCopy != null || panel.onContinue != null)) {
       // «Copia» e «PampAI ↗» solo se c'è una risposta: sotto una proposta non hanno niente da portare.
-      Row(Modifier.fillMaxWidth().padding(start = FluidAskAriaDefaults.ActionInset, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(Modifier.fillMaxWidth().padding(start = FluidAskAriaDefaults.ActionInset, end = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.weight(1f))
         if (panel.onCopy != null) {
           val copy = rememberAriaCommandOwner(state, t.id, active)

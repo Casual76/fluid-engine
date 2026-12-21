@@ -22,7 +22,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -133,7 +136,10 @@ open class FluidPlaybackService : MediaSessionService() {
     super.onCreate()
     val config = FluidPlayback.config
     store = FluidPlaybackStore(this)
+    val httpFactory = DefaultHttpDataSource.Factory().setUserAgent(MediaUserAgent)
+    val mediaSourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, httpFactory))
     val exo = ExoPlayer.Builder(this)
+      .setMediaSourceFactory(mediaSourceFactory)
       .setAudioAttributes(
         AudioAttributes.Builder()
           .setUsage(C.USAGE_MEDIA)
@@ -524,6 +530,9 @@ open class FluidPlaybackService : MediaSessionService() {
 
   internal companion object {
     const val SessionId = "fluid-playback"
+
+    /** R40 (seguito R39.1) · User-Agent fisso sugli stream HTTP/HTTPS, senza modello del telefono, build né nome app. */
+    const val MediaUserAgent = "FluidEngine-Media/1"
 
     /**
      * R39 · E-159 · Il numero della notifica di chiusura: lo stesso che usa Media3 (`SHUTDOWN_NOTIFICATION_ID`, 1.11.1), così

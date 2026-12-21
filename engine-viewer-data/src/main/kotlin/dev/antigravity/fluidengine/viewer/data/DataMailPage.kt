@@ -302,7 +302,7 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
           themed != null -> FluidWebContent(
             // R38 · E-139: sigillato, il corpo non si seleziona e i collegamenti non portano fuori.
             html = if (dataSealed()) DataWeb.sealed(themed.first) else themed.first,
-            onLinkClick = { open(it.url) },
+            onLinkClick = { handleMailLink(it.url, open) },
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             state = state,
             onRequest = model.policy::handle,
@@ -428,6 +428,9 @@ internal fun dataPreviewFileName(name: String, fallback: String = "allegato"): S
 }
 
 private const val DataForbiddenNameChars = "\\/:*?\"<>|"
+
+/** Gestore dei collegamenti di [DataMailPage]: delega a [openExternal] (schemi bloccati scartati con avviso). */
+internal fun handleMailLink(url: String, openExternal: (String) -> Unit) = openExternal(url)
 
 /** Per le prove: l'indirizzo che il contenitore darebbe a una parte `cid:`. */
 internal fun cidUri(id: String): Uri = Uri.parse("cid:$id")

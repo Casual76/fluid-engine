@@ -261,7 +261,7 @@ fun FluidAriaMark(
 
   var visible by remember { mutableStateOf(false) }
   val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-  val canMove = animated && !reduced && visible && lifecycle.isAtLeast(Lifecycle.State.STARTED)
+  val canMove = animated && !reduced && motion.durationScale > 0f && visible && lifecycle.isAtLeast(Lifecycle.State.STARTED)
   val stage = LocalAriaStage.current
   DisposableEffect(stage, pearl, canMove) {
     if (canMove) stage.enter(pearl)
@@ -291,7 +291,12 @@ fun FluidAriaMark(
   val cue = LocalAriaPearlCue.current
   val asked = remember(pearl) { AriaPearlRequests(cue, poke) }
   LaunchedEffect(cue, poke, canMove) {
-    if (asked.take(cue, poke) && canMove) pearl.cue()
+    val askedNow = asked.take(cue, poke)
+    if (!canMove) {
+      pearl.clearCue()
+    } else if (askedNow) {
+      pearl.cue()
+    }
   }
 
   // La lente: solo dove si vede (da media in su), dove c'è qualcosa da piegare e dove il dispositivo la sa disegnare.

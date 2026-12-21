@@ -154,13 +154,7 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
               // R38 · E-139: sigillato, il capitolo non si seleziona; i collegamenti fra capitoli restano.
               html = if (dataSealed()) DataWeb.sealed(document) else document,
 
-              onLinkClick = { link ->
-                val uri = Uri.parse(link.url)
-                when (val target = DataWeb.target(uri)) {
-                  is DataWebTarget.Local -> book.chapterOf(target.path).takeIf { it >= 0 }?.let { chapter = it }
-                  else -> open(link.url)
-                }
-              },
+              onLinkClick = { link -> handleEpubLink(link.url, book, { chapter = it }, open) },
               modifier = Modifier.fillMaxWidth().height(height),
               state = state,
               onRequest = model.policy::handle,
@@ -208,6 +202,20 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
         }
       }
     }
+  }
+}
+
+/** Gestore dei collegamenti di [DataEpubPage]: i capitoli locali navigano nel libro, il resto passa a [openExternal]. */
+internal fun handleEpubLink(
+  url: String,
+  book: DataEpubBook,
+  onChapter: (Int) -> Unit,
+  openExternal: (String) -> Unit,
+) {
+  val uri = Uri.parse(url)
+  when (val target = DataWeb.target(uri)) {
+    is DataWebTarget.Local -> book.chapterOf(target.path).takeIf { it >= 0 }?.let(onChapter)
+    else -> openExternal(url)
   }
 }
 

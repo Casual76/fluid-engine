@@ -9,16 +9,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -77,6 +82,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidRulerDial
+import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
@@ -185,6 +191,7 @@ fun FluidImageEditor(
  * Il corpo dell'editor. [embedded]: dentro il visore dei file, che ha gia' indietro, il titolo e «Fine» (la riga di
  * «Annulla» e «Fine» non c'e', e in basso resta il posto della capsula del visore).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EditorScaffold(
   state: FluidImageEditorState,
@@ -229,7 +236,22 @@ internal fun EditorScaffold(
     // cambia a ogni valore del righello la trascinava con se' a ogni fotogramma.
     Box(Modifier.fillMaxSize().graphicsLayer().background(scheme.background).glassBackdropSource(backdrop))
     CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
-      Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+      // R40 · E-212 (analogo a F8.62): `statusBarsPadding()` legge solo gli inset non ancora consumati; dentro
+      // `FluidAdaptiveNavigation` (tablet con rail o in orizzontale con tab bar in alto) la barra di stato è consumata
+      // dalla colonna padre e la pagina è rimessa a finestra intera, quindi valeva zero. Usiamo gli inset grezzi (anche
+      // a barre nascoste) più l'eventuale fascia della tab bar in alto.
+      val visibleStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+      val topChromeBand = (FluidScreenDefaults.topBarHeight() - FluidScreenDefaults.ControlRowHeight - visibleStatusTop)
+        .coerceAtLeast(0.dp)
+      val topInset = maxOf(
+        WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
+        visibleStatusTop,
+      ) + topChromeBand
+      val bottomInset = maxOf(
+        WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding(),
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+      )
+      Column(Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)) {
         if (embedded) {
           Spacer(Modifier.height(EditorChromeLook.Row + EditorChromeLook.RowGap))
         } else {

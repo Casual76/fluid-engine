@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.viewer.data
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -35,6 +37,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSheet
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdown
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidNotification
+import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetDetent
 import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonText
@@ -42,6 +46,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidWebContent
 import dev.antigravity.fluidengine.ui.fluid.FluidWebLink
 import dev.antigravity.fluidengine.ui.fluid.FluidWebResponse
 import dev.antigravity.fluidengine.ui.fluid.FluidWebSizing
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Code
 import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -54,6 +60,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.viewer.FluidTextDocument
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -174,23 +181,55 @@ internal object DataMarkdown {
   }
 }
 
+private const val BlockedDataLinkNoticeId = "fluid-viewer-data:collegamento-bloccato"
+private val AllowedDataLinkSchemes = setOf("http", "https", "mailto", "tel", "geo")
+
 /**
- * Apre un collegamento della pagina: quello dell'app, o il gestore di sistema per http, https, mailto e tel.
+ * Apre un collegamento della pagina: quello dell'app, o il gestore di sistema per http, https, mailto, tel e geo.
  *
  * R39 · E-152: il gestore di sistema passa da `rememberFluidSafeUriOpener`. Prima un indirizzo che nessuna app apre non
  * chiudeva il visore (c'era un `try`), ma la persona non sentiva niente; ora vede «Nessuna app apre questo collegamento».
+ *
+ * R40 · E-211: uno schema bloccato (`intent:`, `javascript:`, ecc.) non arriva mai a `openLink` e mostra un avviso
+ * coerente dell'engine (notifica se c'è `LocalFluidNotificationHostState`, altrimenti `Toast`).
  */
 @Composable
 internal fun rememberDataLinkOpener(settings: FluidDataSettings): (String) -> Unit {
   val safeOpen = rememberFluidSafeUriOpener()
   // R38 · E-139: nel visore sigillato un collegamento non porta fuori (né al gestore di sistema né all'app).
   val sealed = dataSealed()
-  return remember(settings, safeOpen, sealed) {
+  val host = LocalFluidNotificationHostState.current
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val words = rememberDataWords(settings.forLanguage(fluidLanguage()))
+  val blockedText = if (words.locale.language == "it") {
+    "Questo collegamento non si può aprire"
+  } else {
+    "This link cannot be opened"
+  }
+  return remember(settings, safeOpen, sealed, host, context, scope, blockedText) {
     { url: String ->
-      val scheme = Uri.parse(url).scheme?.lowercase(Locale.ROOT)
-      if (!sealed && scheme in setOf("http", "https", "mailto", "tel", "geo")) {
-        val custom = settings.openLink
-        if (custom != null) custom(url) else safeOpen(url)
+      if (!sealed) {
+        val scheme = Uri.parse(url).scheme?.lowercase(Locale.ROOT)
+        if (scheme in AllowedDataLinkSchemes) {
+          val custom = settings.openLink
+          if (custom != null) custom(url) else safeOpen(url)
+        } else {
+          if (host != null) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+              host.show(
+                FluidNotification(
+                  id = BlockedDataLinkNoticeId,
+                  title = "",
+                  message = blockedText,
+                  tone = FluidNotificationTone.Info,
+                ),
+              )
+            }
+          } else {
+            runCatching { Toast.makeText(context, blockedText, Toast.LENGTH_SHORT).show() }
+          }
+        }
       }
     }
   }

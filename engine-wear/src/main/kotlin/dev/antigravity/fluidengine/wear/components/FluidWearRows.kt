@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.wear.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -119,25 +120,28 @@ fun FluidWearListRow(
         contentAlignment = Alignment.Center,
       ) { leading() }
     }
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        color = if (selected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        maxLines = titleMaxLines,
-        overflow = TextOverflow.Ellipsis,
-      )
-      if (!subtitle.isNullOrEmpty()) {
+    BoxWithConstraints(modifier = Modifier.weight(1f)) {
+      val fittedTitleStyle = rememberWearFittedTextStyle(title, MaterialTheme.typography.titleMedium, constraints.maxWidth)
+      Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = subtitleMaxLines,
+          text = title,
+          style = fittedTitleStyle,
+          color = if (selected == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+          maxLines = titleMaxLines,
           overflow = TextOverflow.Ellipsis,
         )
-      }
-      if (open && detail != null) {
-        Text(text = detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        if (!subtitle.isNullOrEmpty()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = subtitleMaxLines,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        if (open && detail != null) {
+          Text(text = detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        }
       }
     }
     when {

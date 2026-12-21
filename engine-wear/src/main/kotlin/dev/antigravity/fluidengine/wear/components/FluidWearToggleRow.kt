@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -26,9 +28,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
@@ -73,6 +78,8 @@ import kotlin.math.roundToInt
  * @param enabled falso: la riga non risponde e sfuma.
  * @param labelMaxLines righe massime del nome.
  * @param secondaryLabelMaxLines righe massime della seconda etichetta.
+ * @param labelStyle stile base dell'etichetta; se la parola più lunga non entra nella larghezza disponibile scende di
+ *   passo tipografico fino a un minimo leggibile (R40 · P-117).
  */
 @Composable
 fun FluidWearToggleRow(
@@ -85,6 +92,7 @@ fun FluidWearToggleRow(
   enabled: Boolean = true,
   labelMaxLines: Int = 2,
   secondaryLabelMaxLines: Int = 2,
+  labelStyle: TextStyle = MaterialTheme.typography.titleMedium,
 ) {
   require(labelMaxLines > 0 && secondaryLabelMaxLines > 0)
   val haptics = LocalFluidHaptics.current
@@ -124,27 +132,53 @@ fun FluidWearToggleRow(
         CompositionLocalProvider(LocalContentColor provides tint) { icon() }
       }
     }
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = labelMaxLines,
-        overflow = TextOverflow.Ellipsis,
-      )
-      if (!secondaryLabel.isNullOrEmpty()) {
+    BoxWithConstraints(modifier = Modifier.weight(1f)) {
+      val fittedLabelStyle = rememberWearFittedTextStyle(label, labelStyle, constraints.maxWidth)
+      val secondaryStyle = MaterialTheme.typography.bodySmall
+      val fittedSecondaryStyle = if (!secondaryLabel.isNullOrEmpty()) {
+        rememberWearFittedTextStyle(secondaryLabel, secondaryStyle, constraints.maxWidth)
+      } else {
+        secondaryStyle
+      }
+      Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-          text = secondaryLabel,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = secondaryLabelMaxLines,
+          text = label,
+          style = fittedLabelStyle,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = labelMaxLines,
           overflow = TextOverflow.Ellipsis,
         )
+        if (!secondaryLabel.isNullOrEmpty()) {
+          Text(
+            text = secondaryLabel,
+            style = fittedSecondaryStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = secondaryLabelMaxLines,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
     FluidWearSwitchMark(position)
   }
 }
+
+@Deprecated("Firma precedente allo stile dell'etichetta", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWearToggleRow(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  modifier: Modifier = Modifier,
+  secondaryLabel: String? = null,
+  icon: (@Composable () -> Unit)? = null,
+  enabled: Boolean = true,
+  labelMaxLines: Int = 2,
+  secondaryLabelMaxLines: Int = 2,
+) = FluidWearToggleRow(
+  label, checked, onCheckedChange, modifier, secondaryLabel, icon, enabled,
+  labelMaxLines, secondaryLabelMaxLines, MaterialTheme.typography.titleMedium,
+)
 
 @Deprecated("Firma precedente ai limiti delle etichette", level = DeprecationLevel.HIDDEN)
 @Composable
@@ -156,7 +190,93 @@ fun FluidWearToggleRow(
   secondaryLabel: String? = null,
   icon: (@Composable () -> Unit)? = null,
   enabled: Boolean = true,
-) = FluidWearToggleRow(label, checked, onCheckedChange, modifier, secondaryLabel, icon, enabled, 2, 2)
+) = FluidWearToggleRow(
+  label, checked, onCheckedChange, modifier, secondaryLabel, icon, enabled,
+  2, 2, MaterialTheme.typography.titleMedium,
+)
+
+/**
+ * R40 · P-117 · Adatta [baseStyle] solo quando la parola più lunga di [text] non entra in [maxWidthPx] (es. su
+ * orologio rotondo da 192 dp), scendendo di passo tipografico fino a un minimo leggibile ([WearMinReadableFontDp]).
+ * Quando la parola più lunga entra già, restituisce [baseStyle] invariato (227 dp intatto).
+ */
+@Composable
+internal fun rememberWearFittedTextStyle(
+  text: String,
+  baseStyle: TextStyle,
+  maxWidthPx: Int,
+): TextStyle {
+  if (maxWidthPx <= 0 || text.isBlank() || !baseStyle.fontSize.isSp) return baseStyle
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val typography = MaterialTheme.typography
+  return remember(text, baseStyle, maxWidthPx, density, typography) {
+    val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return@remember baseStyle
+    fun widthOf(word: String, style: TextStyle): Int =
+      measurer.measure(text = word, style = style, maxLines = 1, softWrap = false).size.width
+
+    var widestWord = words[0]
+    var widestPx = widthOf(widestWord, baseStyle)
+    for (i in 1 until words.size) {
+      val w = widthOf(words[i], baseStyle)
+      if (w > widestPx) {
+        widestPx = w
+        widestWord = words[i]
+      }
+    }
+    if (widestPx <= maxWidthPx) return@remember baseStyle
+
+    val basePx = with(density) { baseStyle.fontSize.toPx() }
+    val lineRatio = if (baseStyle.lineHeight.isSpecified && baseStyle.lineHeight.isSp && baseStyle.fontSize.value > 0f) {
+      baseStyle.lineHeight.value / baseStyle.fontSize.value
+    } else {
+      1.25f
+    }
+    val candidates = ArrayList<TextStyle>()
+    fun addIfSmaller(style: TextStyle) {
+      val px = with(density) { style.fontSize.toPx() }
+      if (px < basePx - 0.5f && candidates.none { with(density) { kotlin.math.abs(it.fontSize.toPx() - px) < 0.5f } }) {
+        candidates += style
+      }
+    }
+    // Passi tipografici di Wear M3, preservando peso e famiglia dello stile di partenza.
+    addIfSmaller(
+      baseStyle.copy(
+        fontSize = typography.titleSmall.fontSize,
+        lineHeight = typography.titleSmall.lineHeight,
+        letterSpacing = typography.titleSmall.letterSpacing,
+      ),
+    )
+    addIfSmaller(
+      baseStyle.copy(
+        fontSize = typography.bodySmall.fontSize,
+        lineHeight = typography.bodySmall.lineHeight,
+        letterSpacing = typography.bodySmall.letterSpacing,
+      ),
+    )
+    // Passi intermedi in dp fisici fino al minimo leggibile (copre fontScale 1.15 e 1.3 su 192 dp con icona).
+    val minDp = WearMinReadableFontDp
+    val startDp = with(density) { baseStyle.fontSize.toDp().value }.coerceAtMost(15f)
+    var stepDp = kotlin.math.floor(startDp.toDouble()).toFloat()
+    while (stepDp >= minDp) {
+      val sp = with(density) { stepDp.dp.toSp() }
+      addIfSmaller(baseStyle.copy(fontSize = sp, lineHeight = sp * lineRatio))
+      stepDp -= 1f
+    }
+    val floorSp = with(density) { minDp.dp.toSp() }
+    addIfSmaller(baseStyle.copy(fontSize = floorSp, lineHeight = floorSp * lineRatio))
+    candidates.sortByDescending { with(density) { it.fontSize.toPx() } }
+
+    for (candidate in candidates) {
+      if (widthOf(widestWord, candidate) <= maxWidthPx) return@remember candidate
+    }
+    candidates.lastOrNull() ?: baseStyle
+  }
+}
+
+/** Minimo leggibile in dp fisici sullo schermo dell'orologio (equivalente a ~10 sp a 1.0x). */
+private const val WearMinReadableFontDp = 10f
 
 /** L'interruttore: una pista e un pomello, disegnati. Non ha un nodo suo per TalkBack: lo dice la riga. */
 @Composable

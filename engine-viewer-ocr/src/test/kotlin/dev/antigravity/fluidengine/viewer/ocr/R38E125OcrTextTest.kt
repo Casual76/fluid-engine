@@ -137,7 +137,7 @@ class R38E125OcrTextTest {
     assertTrue("l'altro file resta", FluidLiveText.cached("${key(two)}#0") != null)
   }
 
-  @Test fun `E-138 forget copre anche la lettura in corso - non torna in memoria e non arriva alla pagina`() = runBlocking {
+  @Test fun `E-138 forget copre anche la lettura in corso`() = runBlocking {
     val scan = file("in-corso.pdf")
     val pageKey = "${key(scan)}#0"
     val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)

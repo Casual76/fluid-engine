@@ -38,7 +38,7 @@ class FluidWearSync(
   fun route(path: String, bytes: ByteArray): FluidWearRouted {
     val kind = kindOf(path) ?: return FluidWearRouted.Ignored("fuori da ${FluidWearPaths.Root}: $path")
     if (!kind.belongsTo(role)) return FluidWearRouted.Ignored("non spetta a $role: $path")
-    val tail = path.substringAfterLast('/')
+    val tail = path.removePrefix(kind.prefix)
     return when (val decoded = FluidWearFormat.decode(bytes)) {
       is FluidWearDecoded.Status -> {
         val status = decoded.status
@@ -86,8 +86,10 @@ class FluidWearSync(
     return if (statuses.remove(key)) FluidWearRouted.StatusRemoved(key) else FluidWearRouted.Ignored("stato già assente: $key")
   }
 
-  private enum class Kind {
-    Status, Event, Receipt;
+  private enum class Kind(val prefix: String) {
+    Status(FluidWearPaths.StatusPrefix),
+    Event(FluidWearPaths.EventPrefix),
+    Receipt(FluidWearPaths.ReceiptPrefix);
 
     fun belongsTo(role: FluidWearRole): Boolean = when (this) {
       Status, Receipt -> role == FluidWearRole.Watch

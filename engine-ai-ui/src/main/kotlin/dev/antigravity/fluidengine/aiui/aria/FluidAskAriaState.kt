@@ -286,9 +286,9 @@ object FluidAskAriaDefaults {
   /** Il raggio del campo, anche quando cresce: metà della riga, come in F8.34. */
   val FieldRadius: Dp = 26.dp
 
-  /** I tasti tondi del campo («+», microfono, Invia, Ferma): dischi da 44 dp a 4 dp dal bordo, col centro a 26 dp. */
-  val ActionSize: Dp = 44.dp
-  val ActionInset: Dp = 4.dp
+  /** I tasti tondi del campo («+», microfono, Invia, Ferma) e della testata: bersaglio tattile da 48 dp (R40 · E-214) a 2 dp dal bordo, col centro a 26 dp. */
+  val ActionSize: Dp = 48.dp
+  val ActionInset: Dp = 2.dp
 
   /** Il margine del campo dai lati dello schermo. */
   val SideMargin: Dp = 16.dp

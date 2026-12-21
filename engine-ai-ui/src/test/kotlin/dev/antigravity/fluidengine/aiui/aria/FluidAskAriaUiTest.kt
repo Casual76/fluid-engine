@@ -341,8 +341,9 @@ class FluidAskAriaUiTest {
     advance(600)
     val send = bounds(FluidAskAriaTags.Send)
     val glass = bounds(FluidAskAriaTags.Glass)
-    assertDp(44f, send.width, "Invia largo 44 dp")
-    assertDp(44f, send.height, "Invia alto 44 dp")
+    // R40 · E-214: il bersaglio tattile di Invia è 48×48 dp (disco visivo da 44 dp centrato dentro).
+    assertDp(48f, send.width, "Invia largo 48 dp")
+    assertDp(48f, send.height, "Invia alto 48 dp")
     assertDp(26f, glass.right - send.center.x, "col centro a 26 dp dal bordo destro")
     assertDp(26f, glass.bottom - send.center.y, "e a 26 dp dal fondo del campo")
     assertFalse(exists(FluidAskAriaTags.Voice))
@@ -355,8 +356,8 @@ class FluidAskAriaUiTest {
     advance(900)
     // La misura del nodo, non il riquadro a vista: in 36 dp di schermo il campo è ritagliato, ma il tasto non si restringe.
     val send = compose.onNodeWithTag(FluidAskAriaTags.Send, useUnmergedTree = true).fetchSemanticsNode().size
-    assertDp(44f, send.width.toFloat(), "Invia largo 44 dp con 36 dp di schermo")
-    assertDp(44f, send.height.toFloat(), "Invia alto 44 dp con 36 dp di schermo")
+    assertDp(48f, send.width.toFloat(), "Invia largo 48 dp con 36 dp di schermo")
+    assertDp(48f, send.height.toFloat(), "Invia alto 48 dp con 36 dp di schermo")
   }
 
   @Test fun `un suggerimento toccato parte come domanda`() {
@@ -996,8 +997,8 @@ class FluidAskAriaUiTest {
     open()
     compose.onNodeWithTag(FluidAskAriaTags.Field).performTextInput("Perché")
     advance(600)
-    assertDp(44f, bounds(FluidAskAriaTags.Send).width, "Invia largo 44 dp")
-    assertDp(44f, bounds(FluidAskAriaTags.Send).height, "Invia alto 44 dp")
+    assertDp(48f, bounds(FluidAskAriaTags.Send).width, "Invia largo 48 dp")
+    assertDp(48f, bounds(FluidAskAriaTags.Send).height, "Invia alto 48 dp")
     compose.onNodeWithTag(FluidAskAriaTags.Send).performClick()
     advance(900)
     set(tools())
@@ -1064,7 +1065,7 @@ class FluidAskAriaUiTest {
     val glass = bounds(FluidAskAriaTags.Glass)
     assertDp(308f, screen().bottom - glass.bottom, "il campo a 8 dp dalla tastiera, una volta sola")
     val send = bounds(FluidAskAriaTags.Send)
-    assertDp(44f, send.width, "Invia largo 44 dp")
+    assertDp(48f, send.width, "Invia largo 48 dp")
     assertTrue("Invia sta nel vetro: $send in $glass", glass.contains(send.topLeft) && glass.contains(send.bottomRight - Offset(1f, 1f)))
     // Rimpicciolita, il campo non tiene più la finestra; riaperta, la tiene di nuovo.
     act { onPageInteraction() }
@@ -1153,8 +1154,8 @@ class FluidAskAriaUiTest {
     advance(600)
     val send = compose.onNodeWithTag(FluidAskAriaTags.Send, useUnmergedTree = true).fetchSemanticsNode()
     assertTrue("«Invia» è il disco di vetro tinto di FluidSendKey, non un disco pieno", tinted(send))
-    assertDp(44f, send.boundsInRoot.width, "ed è sempre da 44 dp")
-    assertDp(44f, send.boundsInRoot.height, "tondo")
+    assertDp(48f, send.boundsInRoot.width, "bersaglio tattile da 48 dp")
+    assertDp(48f, send.boundsInRoot.height, "tondo")
     assertEquals("Invia", send.config.getOrNull(SemanticsProperties.ContentDescription)?.first())
   }
 

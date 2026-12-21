@@ -3,8 +3,6 @@ package dev.antigravity.fluidengine.wear.components
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -20,9 +18,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
@@ -104,6 +107,8 @@ internal class WearRefresh(
   private var rotaryRelease: Job? = null
   private var pause: Job? = null
   private var turning = false
+  private var disarmed = false
+  private var releasedNormally = false
 
   val modifier = if (refreshing) Modifier else Modifier
     .nestedScroll(this)
@@ -114,13 +119,7 @@ internal class WearRefresh(
         refreshFromBezel && turn(it.verticalScrollPixels)
       }
     }
-    .pointerInput(this) {
-      awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        turning = false
-        cancel()
-      }
-    }
+    .then(WearRefreshGestureElement(this))
     .semantics {
       customActions = listOf(CustomAccessibilityAction(strings.refresh) {
         cancel()
@@ -131,7 +130,7 @@ internal class WearRefresh(
 
   override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
     // Anche lo scorrimento della ghiera può arrivare come UserInput dalla lista.
-    if (turning || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+    if (turning || disarmed || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
     // Solo il dito oltre la cima. Invertendo il gesto si restituisce subito alla lista il tratto in più.
     if (state.canScrollBackward || (distance == 0f && available.y < 0f)) return Offset.Zero
     val consumed = available.y.coerceAtLeast(-distance)
@@ -140,11 +139,32 @@ internal class WearRefresh(
   }
 
   override suspend fun onPreFling(available: Velocity): Velocity {
-    if (distance == 0f) return Velocity.Zero
+    if (!releasedNormally || disarmed || distance == 0f) {
+      distance = 0f
+      return Velocity.Zero
+    }
     val armed = distance >= threshold && !state.canScrollBackward
     distance = 0f
+    releasedNormally = false
     if (armed) request()
     return Velocity(0f, available.y.coerceAtLeast(0f))
+  }
+
+  internal fun onGestureStart() {
+    turning = false
+    disarmed = false
+    releasedNormally = false
+    cancel()
+  }
+
+  internal fun onGestureRelease() {
+    releasedNormally = true
+  }
+
+  internal fun disarm() {
+    disarmed = true
+    releasedNormally = false
+    cancel()
   }
 
   fun waitForPause() {
@@ -216,5 +236,54 @@ internal class WearRefresh(
       sweepAngle = 60f,
       glow = if (reduced) 0.dp else FluidWearDimens.EdgeRingGlow,
     )
+  }
+}
+
+/**
+ * R40 · FW-30 · Osserva i puntatori in modo sincrono sul passaggio [PointerEventPass.Initial] e in
+ * [PointerInputModifierNode.onCancelPointerInput]: l'annullamento (`ACTION_CANCEL`) e l'arrivo di un secondo dito
+ * disarmano subito [WearRefresh] prima che la lista possa invocare `onPreFling`.
+ */
+private data class WearRefreshGestureElement(
+  val refresh: WearRefresh,
+) : ModifierNodeElement<WearRefreshGestureNode>() {
+  override fun create(): WearRefreshGestureNode = WearRefreshGestureNode(refresh)
+
+  override fun update(node: WearRefreshGestureNode) {
+    node.refresh = refresh
+  }
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "wearRefreshGesture"
+  }
+}
+
+private class WearRefreshGestureNode(
+  var refresh: WearRefresh,
+) : Modifier.Node(), PointerInputModifierNode {
+  private var primaryId: PointerId? = null
+
+  override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+    if (pass != PointerEventPass.Initial) return
+    val pressed = pointerEvent.changes.filter { it.pressed }
+    if (pressed.isEmpty()) {
+      if (primaryId != null) {
+        primaryId = null
+        refresh.onGestureRelease()
+      }
+      return
+    }
+    if (primaryId == null) {
+      primaryId = pressed.first().id
+      refresh.onGestureStart()
+    }
+    if (pressed.size > 1 || pressed.any { it.id != primaryId }) {
+      refresh.disarm()
+    }
+  }
+
+  override fun onCancelPointerInput() {
+    primaryId = null
+    refresh.disarm()
   }
 }

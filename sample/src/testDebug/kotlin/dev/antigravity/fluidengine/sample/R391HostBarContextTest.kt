@@ -22,6 +22,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
@@ -59,6 +60,8 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -72,6 +75,23 @@ import org.robolectric.annotation.GraphicsMode
 private val LocalProbeStatic = staticCompositionLocalOf { 0 }
 private val LocalProbeDynamic = compositionLocalOf { 0 }
 private val LocalTabMarker = compositionLocalOf { "none" }
+
+private class LifecycleCounts {
+  var attaches = 0
+  var detaches = 0
+}
+
+private data class LifecycleProbeElement(val counts: LifecycleCounts) : ModifierNodeElement<LifecycleProbeNode>() {
+  override fun create() = LifecycleProbeNode(counts)
+  override fun update(node: LifecycleProbeNode) { node.counts = counts }
+}
+
+private class LifecycleProbeNode(var counts: LifecycleCounts) : Modifier.Node() {
+  override fun onAttach() { counts.attaches++ }
+  override fun onDetach() { counts.detaches++ }
+}
+
+private fun Modifier.trackLifecycle(counts: LifecycleCounts): Modifier = then(LifecycleProbeElement(counts))
 
 /**
  * R39.1 · PS-04 · Copertura dei siti che rilanciano il `CompositionLocalContext` di una pagina nell'host o nella tab bar:
@@ -96,6 +116,9 @@ class R391HostBarContextTest {
   private var searchSeenStatic = -1
   private var searchSeenDynamic = -1
   private var searchSeenDark: Boolean? = null
+  private var searchSeenToken: Any? = null
+  private var searchInitialToken: Any? = null
+  private var searchLifecycle = LifecycleCounts()
 
   @Before fun start() {
     FluidGlassDiagnostics.resetForTesting()
@@ -112,6 +135,17 @@ class R391HostBarContextTest {
     compose.waitForIdle()
   }
 
+  private fun advanceCheckingFocus(frames: Int = 20) {
+    val field = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+    repeat(frames) {
+      compose.mainClock.advanceTimeByFrame()
+      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+      field.assertIsFocused()
+    }
+    compose.waitForIdle()
+    field.assertIsFocused()
+  }
+
   private fun write(block: () -> Unit) = compose.runOnIdle {
     block()
     Snapshot.sendApplyNotifications()
@@ -121,6 +155,9 @@ class R391HostBarContextTest {
     searchSeenStatic = -1
     searchSeenDynamic = -1
     searchSeenDark = null
+    searchSeenToken = null
+    searchInitialToken = null
+    searchLifecycle = LifecycleCounts()
     compose.setContent {
       FluidTheme(settings = EngineSettings(themeMode = theme, dynamicColorEnabled = false)) {
         FluidPageHost(stack = listOf("a"), onBack = {}, modifier = Modifier.fillMaxSize()) {
@@ -141,6 +178,7 @@ class R391HostBarContextTest {
                     onActiveChange = { active = it },
                     prompt = "Cerca",
                     scopes = {
+                      val token = remember { Any() }
                       val s = LocalProbeStatic.current
                       val d = LocalProbeDynamic.current
                       val dark = LocalFluidThemeSides.current?.isDark
@@ -148,8 +186,9 @@ class R391HostBarContextTest {
                         searchSeenStatic = s
                         searchSeenDynamic = d
                         searchSeenDark = dark
+                        searchSeenToken = token
                       }
-                      Text("scope $s/$d/$dark")
+                      Text("scope $s/$d/$dark", Modifier.trackLifecycle(searchLifecycle))
                     },
                   ),
                 )
@@ -165,14 +204,24 @@ class R391HostBarContextTest {
     write { active = true }
     advance(500)
     compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).assertIsFocused()
+    searchInitialToken = searchSeenToken
+    assertNotNull("il token della ricerca deve essere catturato", searchInitialToken)
+    assertEquals(1, searchLifecycle.attaches)
+    assertEquals(0, searchLifecycle.detaches)
+  }
+
+  private fun assertSearchPreserved() {
+    assertSame("l'overlay ricerca non deve essere ricreato su cambio tema/locale statico", searchInitialToken, searchSeenToken)
+    assertEquals("nessun distacco di Modifier.Node dentro la ricerca", 0, searchLifecycle.detaches)
+    assertEquals(1, searchLifecycle.attaches)
   }
 
   @Test fun topSearch_staticLocalChange_keepsFocusAndUpdates() {
     mountSearch(FluidSearchPlacement.TopBar)
     assertEquals(0, searchSeenStatic)
     write { staticVal = 1 }
-    advance(500)
-    compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).assertIsFocused()
+    advanceCheckingFocus(20)
+    assertSearchPreserved()
     assertEquals("il locale statico si aggiorna dentro la ricerca senza ricrearla", 1, searchSeenStatic)
   }
 
@@ -180,8 +229,8 @@ class R391HostBarContextTest {
     mountSearch(FluidSearchPlacement.TopBar)
     assertEquals(false, searchSeenDark)
     write { theme = ThemeMode.DARK }
-    advance(500)
-    compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).assertIsFocused()
+    advanceCheckingFocus(20)
+    assertSearchPreserved()
     assertEquals("il cambio tema aggiorna la ricerca senza staccare TextFieldSizeNode", true, searchSeenDark)
   }
 
@@ -189,8 +238,8 @@ class R391HostBarContextTest {
     mountSearch(FluidSearchPlacement.TopBar)
     assertEquals(0, searchSeenDynamic)
     write { dynamicVal = 1 }
-    advance(500)
-    compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).assertIsFocused()
+    advanceCheckingFocus(20)
+    assertSearchPreserved()
     assertEquals(1, searchSeenDynamic)
   }
 
@@ -202,8 +251,8 @@ class R391HostBarContextTest {
       theme = ThemeMode.DARK
       staticVal = 2
     }
-    advance(500)
-    compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).assertIsFocused()
+    advanceCheckingFocus(20)
+    assertSearchPreserved()
     assertEquals(2, searchSeenStatic)
     assertEquals(true, searchSeenDark)
   }
@@ -214,11 +263,58 @@ class R391HostBarContextTest {
     for ((i, ch) in listOf("c", "i", "a", "o").withIndex()) {
       field.performTextInput(ch)
       write { staticVal = i + 1 }
-      advance(120)
-      field.assertIsFocused()
+      advanceCheckingFocus(8)
     }
+    assertSearchPreserved()
     assertEquals("ciao", query)
     assertEquals(4, searchSeenStatic)
+  }
+
+  @Test fun hostModelBar_themeAndStaticChange_neverDetachesNodes() {
+    val barLifecycle = LifecycleCounts()
+    var seenStatic = -1
+    var seenDark: Boolean? = null
+
+    compose.setContent {
+      FluidTheme(settings = EngineSettings(themeMode = theme, dynamicColorEnabled = false)) {
+        FluidPageHost(stack = listOf("a"), onBack = {}, modifier = Modifier.fillMaxSize()) {
+          CompositionLocalProvider(LocalProbeStatic provides staticVal) {
+            FluidScreen(
+              title = "Barra",
+              toolbar = {
+                title()
+                item(id = "sonda") {
+                  val s = LocalProbeStatic.current
+                  val dark = LocalFluidThemeSides.current?.isDark
+                  SideEffect {
+                    seenStatic = s
+                    seenDark = dark
+                  }
+                  Text("b-$s-$dark", Modifier.trackLifecycle(barLifecycle))
+                }
+              },
+            ) {
+              item { Text("corpo", Modifier.fillMaxWidth().height(48.dp)) }
+            }
+          }
+        }
+      }
+    }
+    advance(500)
+    assertEquals(1, barLifecycle.attaches)
+    assertEquals(0, barLifecycle.detaches)
+    assertEquals(0, seenStatic)
+    assertEquals(false, seenDark)
+
+    write {
+      staticVal = 1
+      theme = ThemeMode.DARK
+    }
+    advance(400)
+    assertEquals("HostBarPageContext non deve staccare i nodi della barra al cambio tema/locale statico", 0, barLifecycle.detaches)
+    assertEquals(1, barLifecycle.attaches)
+    assertEquals(1, seenStatic)
+    assertEquals(true, seenDark)
   }
 
   @Test fun searchOverlay_keptSpecThroughTabWithoutSearch_preservesDynamicLocal() {
@@ -356,6 +452,7 @@ class R391HostBarContextTest {
     val bodyMarker = mutableMapOf<String, String>()
     var selectionSeenMarker = ""
     var selectionSeenStatic = -1
+    val selLifecycle = LifecycleCounts()
     var chromeRef: dev.antigravity.fluidengine.ui.fluid.FluidChromeController? = null
     val selA = FluidSelectionState<Int>().apply { select(1) }
     val selB = FluidSelectionState<Int>().apply { select(2) }
@@ -393,7 +490,7 @@ class R391HostBarContextTest {
                               selectionSeenMarker = m
                               selectionSeenStatic = s
                             }
-                            Text("sel-$m-$s")
+                            Text("sel-$m-$s", if (tab == "a") Modifier.trackLifecycle(selLifecycle) else Modifier)
                           }
                         }
                       },
@@ -420,9 +517,14 @@ class R391HostBarContextTest {
     assertEquals("a", selectionSeenMarker)
     assertEquals(0, selectionSeenStatic)
 
-    // Cambio locale statico sulla stessa scheda: si aggiorna in posto senza perdere stato.
-    write { staticVal = 1 }
+    // Cambio locale statico sulla stessa scheda: si aggiorna in posto senza staccare il nodo.
+    assertEquals(0, selLifecycle.detaches)
+    write {
+      staticVal = 1
+      theme = ThemeMode.DARK
+    }
     advance(300)
+    assertEquals("TabBarSelectionHost non deve staccare il nodo su cambio locale statico/tema", 0, selLifecycle.detaches)
     assertEquals("a", selectionSeenMarker)
     assertEquals(1, selectionSeenStatic)
 

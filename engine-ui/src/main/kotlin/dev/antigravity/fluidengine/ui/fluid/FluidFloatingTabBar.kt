@@ -1825,7 +1825,7 @@ private fun Modifier.tabBarWithdrawn(): Modifier = clearAndSetSemantics { }.poin
     }
 }
 
-private class TabBarSelectionTarget(
+private data class TabBarSelectionTarget(
     val declaration: FluidToolbarDeclaration,
     val context: CompositionLocalContext?,
     val owner: Any?,

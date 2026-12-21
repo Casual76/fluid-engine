@@ -381,7 +381,15 @@ class R40B1ScreenRefreshLifeTest {
     shoot()
     pull(shoot = true)
     lift()
-    val waiting = List(50) { tick(); if (it in listOf(1, 5, 10, 49)) shoot(); pullBandInk(base) }
+    // A tempo e non a tick: anche le immagini fanno avanzare l'orologio di sistema.
+    val started = android.os.SystemClock.uptimeMillis()
+    val waiting = mutableListOf<Double>()
+    while (android.os.SystemClock.uptimeMillis() - started < 900) {
+      tick()
+      if (waiting.size in listOf(1, 5, 10)) shoot()
+      waiting += pullBandInk(base)
+    }
+    shoot()
     assertEquals(1, refreshCalls)
     assertTrue("in attesa la rotella c'e' sempre: $waiting", waiting.all { it > 50.0 })
     isRefreshing = true
@@ -526,6 +534,7 @@ class R40B1ScreenRefreshLifeTest {
     repeat(3) { tick() }
     assertEquals(0, refreshCalls)
     assertRest("tornando", base)
+    // La pagina nascosta non riceve il rilascio: senza rimedio la sua lista resta sorda a ogni gesto dopo.
     pullPastThresholdAndRelease()
     assertEquals("il gesto dopo funziona", 1, refreshCalls)
     base.recycle()

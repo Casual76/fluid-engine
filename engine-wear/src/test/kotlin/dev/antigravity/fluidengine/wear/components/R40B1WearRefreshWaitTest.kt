@@ -282,10 +282,13 @@ class R40B1WearRefreshWaitTest {
       pullDownAndRelease { frames += capture() }
     }
     assertEquals(1, refreshCalls)
-    val waiting = List(50) {
-      if (it % 12 == 0) frames += capture()
+    // A tempo e non a tick: anche le immagini fanno avanzare l'orologio di sistema.
+    val started = android.os.SystemClock.uptimeMillis()
+    val waiting = mutableListOf<Double>()
+    while (android.os.SystemClock.uptimeMillis() - started < 800) {
+      if (waiting.size % 12 == 0) frames += capture()
       tick()
-      topArcInk(base)
+      waiting += topArcInk(base)
     }
     assertTrue("$name: l'arco non sparisce in attesa: $waiting", waiting.all { it > 1_500.0 })
     assertFalse("$name: in attesa nessun fotogramma", clock.hasAwaiters)

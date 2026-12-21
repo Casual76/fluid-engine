@@ -46,13 +46,17 @@ fun FluidSpinner(
   /** 0..1 — how much of the ring is drawn. Used by pull-to-refresh while the finger is still down. */
   progress: (() -> Float)? = null,
 ) {
-  val transition = rememberInfiniteTransition(label = "spinner")
-  val step by transition.animateFloat(
-    initialValue = 0f,
-    targetValue = SpokeCount.toFloat(),
-    animationSpec = FluidMotion.loop(FluidMotion.SpinnerMillis),
-    label = "spinner step",
-  )
+  // Coi raggi guidati da fuori la rotella non gira, e un dito fermo non deve chiedere fotogrammi (R40-B1).
+  val step = if (progress == null) {
+    rememberInfiniteTransition(label = "spinner").animateFloat(
+      initialValue = 0f,
+      targetValue = SpokeCount.toFloat(),
+      animationSpec = FluidMotion.loop(FluidMotion.SpinnerMillis),
+      label = "spinner step",
+    )
+  } else {
+    null
+  }
 
   Canvas(modifier = modifier.size(size)) {
     val reveal = progress?.invoke()?.coerceIn(0f, 1f) ?: 1f
@@ -62,7 +66,7 @@ fun FluidSpinner(
     val spokeInset = radius * 0.48f
     val strokeWidth = radius * 0.24f
     // Stepping, not sweeping: the index is floored so the ramp jumps one spoke at a time.
-    val current = if (progress == null) floor(step) else 0f
+    val current = step?.let { floor(it.value) } ?: 0f
 
     for (i in 0 until SpokeCount) {
       val revealedSpokes = reveal * SpokeCount

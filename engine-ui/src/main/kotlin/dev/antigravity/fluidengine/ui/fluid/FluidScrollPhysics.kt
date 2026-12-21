@@ -1,34 +1,30 @@
 package dev.antigravity.fluidengine.ui.fluid
 
-import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.compose.animation.core.TargetBasedAnimation
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * How much of the finger's travel the content still follows at the very start of an overscroll.
@@ -59,7 +55,9 @@ internal fun rubberBandTranslation(
   val raw = rawDistancePx.coerceAtLeast(0f)
   val c = resistance.coerceIn(0.01f, 1f)
   if (dimension <= 0f || raw <= 0f) return 0f
-  return raw * dimension * c / (dimension + c * raw)
+  val translation = raw * dimension * c / (dimension + c * raw)
+  // Una distanza enorme (l'inversa al limite rende Float.MAX_VALUE) fa traboccare il prodotto: li' la curva e' l'asintoto.
+  return if (translation.isFinite()) translation else dimension
 }
 
 /** Inverse of [rubberBandTranslation]; recovers the raw drag that produced a visual offset. */
@@ -185,23 +183,6 @@ internal fun compactTitleAlpha(
  *    *velocity* is handed to a critically damped spring instead, which is what turns reaching the
  *    end of a list into one physical excursion.
  */
-/**
- * R40-B1 · n. 13 · Stato unico dell'aggiornamento nel bordo elastico ([FluidEdgeOverscrollState]).
- * [FluidScreen] legge queste fasi solo per disegnare la rotella e non mantiene bandierine parallele.
- */
-internal enum class FluidRefreshPhase {
-  /** A riposo, oppure elastico puro (senza aggiornamento abilitato o sul bordo inferiore). */
-  Idle,
-  /** Tiro manuale attivo sul bordo superiore con aggiornamento abilitato (o rientro sotto soglia). */
-  Pulling,
-  /** Rilascio oltre soglia: spazio trattenuto a `refreshHoldPx` in attesa di `isRefreshing = true` (~1 s). */
-  AwaitingConfirmation,
-  /** Spazio trattenuto confermato dall'app (`isRefreshing = true`). */
-  Refreshing,
-  /** Rientro a zero dello spazio dell'aggiornamento; interrompibile da nuovo trascinamento o conferma. */
-  Closing,
-}
-
 @Stable
 class FluidEdgeOverscrollState(
   private val reducedMotion: Boolean,
@@ -216,31 +197,32 @@ class FluidEdgeOverscrollState(
   private val canScroll: () -> Boolean = { true },
 ) : NestedScrollConnection {
 
-  private var dimensionPx = 0f
-  private var rawDistancePx = 0f
-  private var cachedHandler: Handler? = null
-  private var orphanRunnable: Runnable? = null
-  private var orphanToken: Int = 0
-  private var settleToken: Int = 0
-  private var activeSettleJob: Job? = null
-  private var settleVelocityPxPerSec: Float = 0f
-  private var appRefreshing: Boolean = false
-  private var controllerActive: Boolean = false
-  private var refreshRestartTick by mutableIntStateOf(0)
+  // R40-B1 · Due pezzi che non si conoscono: dove sta il contenuto, e a che punto e' l'aggiornamento. Qui si decide solo
+  // chi muove lo spazio: il dito finche' e' giu', poi una molla verso la meta della fase ([settle]).
+  private val edge = FluidElasticEdge()
+  private val refresh = FluidRefreshCycle(reducedMotion)
 
-  /**
-   * R40-B1 · n. 13 · Fase corrente del ciclo di aggiornamento del bordo elastico.
-   * Letta da `FluidScreenRefreshIndicator` per il solo disegno.
-   */
-  internal var refreshPhase by mutableStateOf(FluidRefreshPhase.Idle)
-    private set
+  /** Dove vivono molle, dissolvenze e attesa dentro `FluidScreen` ([runRefreshController]). Null altrove. */
+  private var host: CoroutineScope? = null
+
+  /** Se la pagina si vede: vedi [setOnScreen]. */
+  private var onScreen by mutableStateOf(true)
+
+  /** Il dito ha tirato in giu' e nessuna molla ha ancora mosso il contenuto: solo cosi' un rilascio chiede qualcosa. */
+  private var pulled = false
+
+  /** [onPreFling] ha visto un rilascio oltre la soglia: vale anche se il lancio della lista dura prima di [onPostFling]. */
+  private var releasedArmed = false
+
+  private var quiet: Job? = null
 
   private val refreshEnabled: Boolean
     get() = onRefresh != null && refreshTriggerPx > 0f
 
-  private val isHoldingSpace: Boolean
-    get() = refreshPhase == FluidRefreshPhase.AwaitingConfirmation ||
-      refreshPhase == FluidRefreshPhase.Refreshing
+  private val armed: Boolean
+    get() = pulled && refreshEnabled && !refresh.holdsSpace && offsetPx >= refreshTriggerPx
+
+  internal val refreshPhase: FluidRefreshPhase get() = refresh.phase
 
   /**
    * MG-02 · Stato opzionale di scorrimento del contenitore: se presente, il rientro da overscroll orfano
@@ -251,30 +233,29 @@ class FluidEdgeOverscrollState(
    */
   internal var isScrollInProgress: (() -> Boolean)? = null
 
-  /**
-   * R36.1 · FY-59 · Quanti contenitori con [fluidOverscrollEdge] hanno un dito giu' adesso. Vale solo per il rientro a
-   * tempo (senza [isScrollInProgress], cioe' fuori da `FluidScreen`): un dito fermo non produce eventi di scorrimento, e
-   * senza questo conto il ritardo fisso riportava il contenuto a 0 sotto il dito.
-   */
+  /** R36.1 · FY-59 · Quanti contenitori hanno un dito giu' adesso: un dito fermo non produce eventi di scorrimento. */
   private var heldPointers = 0
 
-  /**
-   * R36.1 · FY-59 · Vero quando un rientro a tempo e' stato rimandato perche' il dito era giu': solo allora il rilascio lo
-   * riarma. Un tocco fermo mentre il bordo rientra da un lancio (`settleTo`, che non passa di qui) non deve armarne un
-   * secondo, che scriverebbe lo stesso offset e lo farebbe risaltare fuori. Lo spegne [cancelOrphanSettle].
-   */
-  private var settleWaitsForRelease = false
+  /** Il movimento che il dito ha fermato o rimandato: parte quando si alza l'ultimo. Un trascinamento lo cancella. */
+  private var whenReleased: (() -> Unit)? = null
 
   /**
-   * R36.1 · FY-59 · Il dito si appoggia ([down]) o si alza da un contenitore con [fluidOverscrollEdge]. Finche' resta giu'
-   * il rientro a tempo non parte; al rilascio dell'ultimo dito, se un rientro lo aspettava, ricomincia la quiete solita
-   * (160 ms, 1,2 s col tiro per aggiornare), che il lancio del rilascio annulla in `onPreFling` come sempre. Un rientro
-   * gia' in corso non si ferma.
+   * R36.1 · FY-59 · Il dito si appoggia ([down]) o si alza dal contenitore. Finche' resta giu' niente si muove da solo:
+   * una molla in corsa si ferma li' e riprende al rilascio (R40-B1), e il rientro a tempo non parte. Il rilascio di un
+   * tiro lo decide poi [onPostFling]; [onPreFling] annulla la quiete.
    */
   internal fun pointerHeld(down: Boolean) {
     val wasHeld = heldPointers > 0
     heldPointers = if (down) heldPointers + 1 else (heldPointers - 1).coerceAtLeast(0)
-    if (wasHeld && heldPointers == 0 && settleWaitsForRelease) scheduleOrphanSettle()
+    if (!wasHeld && down && edge.springing) {
+      edge.stop()
+      whenReleased = { settle() }
+    } else if (wasHeld && heldPointers == 0) {
+      whenReleased?.let { resume ->
+        whenReleased = null
+        resume()
+      }
+    }
   }
 
   /**
@@ -286,8 +267,7 @@ class FluidEdgeOverscrollState(
   internal var nestedChildClaimsForward: Boolean = false
 
   /** Positive pushes content down (top edge), negative pushes it up (bottom edge). */
-  var offsetPx by mutableFloatStateOf(0f)
-    private set
+  val offsetPx: Float get() = edge.offsetPx
 
   /** Zero disables the gesture entirely, for screens that have nothing to refresh. */
   var refreshTriggerPx: Float = 0f
@@ -298,31 +278,41 @@ class FluidEdgeOverscrollState(
   val refreshPull: Float
     get() = if (refreshTriggerPx <= 0f) 0f else (offsetPx / refreshTriggerPx).coerceIn(0f, 1f)
 
+  /** Quanto si vede la rotella: per il lavoro o per il tiro, chi la mostra di piu'. In chiusura solo per il lavoro. */
+  internal val indicatorAlpha: Float
+    get() {
+      val pull = if (refresh.phase == FluidRefreshPhase.Closing) 0f else smoothStep(refreshPull / RevealFraction)
+      return maxOf(refresh.presence, pull)
+    }
+
+  /** Quanti raggi quando la rotella non gira: quelli del tiro, senza perdere di colpo quelli di un lavoro che sfuma. */
+  internal val indicatorLevel: Float
+    get() = if (onScreen) maxOf(refresh.presence, refreshPull) else 1f
+
+  /** Gira se c'e' lavoro o se sparisce dopo un lavoro. Sotto il dito no, e una pagina nascosta non chiede fotogrammi. */
+  internal val indicatorSpins: Boolean
+    get() = onScreen && (
+      refresh.working || refresh.phase == FluidRefreshPhase.Closing || (refresh.presence > 0f && offsetPx <= 0f)
+      )
+
+  internal val indicatorPresence: Float get() = refresh.presence
+
   fun updateViewport(heightPx: Float) {
-    dimensionPx = (heightPx * MaximumBounceFraction).coerceAtLeast(0f)
+    edge.resize(heightPx)
   }
 
   override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
     if (source != NestedScrollSource.UserInput) return Offset.Zero
     // While a refresh is running the opened space is not the user's to close: the list scrolls
     // under it exactly as it would under any other inset.
-    if (isHoldingSpace) return Offset.Zero
-    val offset = offsetPx
-    if (offset == 0f || available.y == 0f) return Offset.Zero
+    if (refresh.holdsSpace) return Offset.Zero
     // Returning to rest always happens before the list itself moves, so the content never scrolls
     // while it is still displaced — the double movement that makes an elastic edge feel loose.
-    val consumedY = when {
-      offset > 0f && available.y < 0f -> max(available.y, -offset)
-      offset < 0f && available.y > 0f -> min(available.y, -offset)
-      else -> return Offset.Zero
-    }
-    cancelOrphanSettle()
-    cancelActiveSettle()
-    applyOffset(offset + consumedY)
-    if (offsetPx == 0f && (refreshPhase == FluidRefreshPhase.Pulling || refreshPhase == FluidRefreshPhase.Closing)) {
-      refreshPhase = FluidRefreshPhase.Idle
-    }
-    if (offsetPx != 0f) scheduleOrphanSettle()
+    val consumedY = edge.giveBack(available.y)
+    if (consumedY == 0f) return Offset.Zero
+    whenReleased = null
+    if (offsetPx == 0f) onRest()
+    awaitQuiet()
     return Offset(0f, consumedY)
   }
 
@@ -331,363 +321,182 @@ class FluidEdgeOverscrollState(
     available: Offset,
     source: NestedScrollSource,
   ): Offset {
-    if (reducedMotion || dimensionPx <= 0f || isHoldingSpace) return Offset.Zero
+    if (reducedMotion || edge.limitPx <= 0f || refresh.holdsSpace) return Offset.Zero
     // Fling leftovers are deliberately ignored here: they arrive as velocity in onPostFling, where
     // one spring can express the whole excursion instead of a per-frame accumulation.
     if (source != NestedScrollSource.UserInput) return Offset.Zero
     val leftover = available.y
-    if (leftover == 0f) return Offset.Zero
+    if (leftover == 0f || !leftover.isFinite()) return Offset.Zero
     // M-34 (R36) · Il resto in avanti appartiene al figlio che lo rivendica: il bordo in fondo resta fermo.
     if (leftover < 0f && nestedChildClaimsForward) return Offset.Zero
     // The top edge always gives: it is where a refresh is pulled from, whatever the page holds.
     // The bottom edge only exists once there is a bottom to reach.
-    if (leftover < 0f && offsetPx <= 0f && rawDistancePx <= 0f && !canScroll()) return Offset.Zero
-    cancelOrphanSettle()
-    val interruptedSettle = cancelActiveSettle()
-    if (refreshPhase == FluidRefreshPhase.Closing || interruptedSettle) {
-      // Un nuovo trascinamento durante il rientro (o un elastico in corsa) riparte dall'offsetPx attuale senza salti.
-      rawDistancePx = signedInverseRubberBandTranslation(offsetPx, dimensionPx)
-    }
-    rawDistancePx += leftover
-    val nextOffset = signedRubberBandTranslation(rawDistancePx, dimensionPx)
-    offsetPx = nextOffset
-    if (nextOffset > 0f && refreshEnabled && !appRefreshing) {
-      if (refreshPhase == FluidRefreshPhase.Idle || refreshPhase == FluidRefreshPhase.Closing) {
-        refreshPhase = FluidRefreshPhase.Pulling
-      }
-    } else if (nextOffset <= 0f && (refreshPhase == FluidRefreshPhase.Pulling || refreshPhase == FluidRefreshPhase.Closing)) {
-      refreshPhase = FluidRefreshPhase.Idle
-    }
-    scheduleOrphanSettle()
+    if (leftover < 0f && offsetPx <= 0f && !canScroll()) return Offset.Zero
+    whenReleased = null
+    edge.pull(leftover)
+    // Il dito ha ripreso uno spazio che si chiudeva: da qui e' un tiro come gli altri.
+    refresh.spaceReturned()
+    pulled = offsetPx > 0f
+    awaitQuiet()
     return Offset(0f, leftover)
   }
 
   override suspend fun onPreFling(available: Velocity): Velocity {
     // Un fling vero (anche con velocita' zero al rilascio del dito) sta per consegnare il rientro a onPostFling.
-    cancelOrphanSettle()
+    releasedArmed = armed
+    quiet?.cancel()
+    // Se pero' un tocco ferma il lancio della lista, onPostFling non arriva: dentro FluidScreen si torna a guardare.
+    if (isScrollInProgress != null) awaitQuiet()
     return Velocity.Zero
   }
 
   override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-    cancelOrphanSettle()
     val leftover = available.y
-    if (isHoldingSpace) return Velocity(0f, leftover)
-    val refresh = onRefresh
-    if (
-      refreshPhase == FluidRefreshPhase.Pulling &&
-      refresh != null &&
-      refreshTriggerPx > 0f &&
-      !appRefreshing &&
-      offsetPx >= refreshTriggerPx
-    ) {
-      refreshPhase = FluidRefreshPhase.AwaitingConfirmation
-      refreshRestartTick++
-      refresh()
-      if (!controllerActive) {
-        settleTo(refreshHoldPx, velocityY = 0f)
-      }
-      return Velocity(0f, leftover)
-    }
-    if (refreshPhase == FluidRefreshPhase.Closing) {
-      val finished = settleTo(0f, leftover)
-      if (finished && refreshPhase == FluidRefreshPhase.Closing && offsetPx == 0f) {
-        refreshPhase = FluidRefreshPhase.Idle
-      }
-      return Velocity(0f, leftover)
-    }
-    val finished = settleTo(0f, leftover)
-    if (finished && refreshPhase == FluidRefreshPhase.Pulling && offsetPx == 0f) {
-      refreshPhase = FluidRefreshPhase.Idle
+    val caller = currentCoroutineContext()
+    val fire = refreshEnabled && !refresh.holdsSpace && (armed || releasedArmed)
+    releasedArmed = false
+    if (fire) {
+      val request = !refresh.appBusy
+      refreshEvent { released(host) { if (refreshEvent { finish() }) settle() } }
+      if (request) onRefresh?.invoke()
+      settle(caller = caller)?.join()
+    } else if (!refresh.holdsSpace) {
+      settle(if (leftover.isFinite()) leftover else 0f, caller)?.join()
     }
     return Velocity(0f, leftover)
   }
 
-  /**
-   * R40-B1 · n. 13 · Sincronizza il booleano `isRefreshing` dell'app nella macchina a stati del bordo.
-   * Chiamato da `SideEffect` così anche `true -> false` nello stesso fotogramma passa da `Refreshing` a `Closing`.
-   */
+  /** L'`isRefreshing` dell'app, a ogni composizione: anche `true -> false` nello stesso fotogramma passa da `Closing`. */
   internal fun syncRefreshing(refreshing: Boolean) {
-    val previous = appRefreshing
-    appRefreshing = refreshing
-    if (refreshing) {
-      when (refreshPhase) {
-        FluidRefreshPhase.AwaitingConfirmation -> {
-          refreshPhase = FluidRefreshPhase.Refreshing
-          refreshRestartTick++
-        }
-        FluidRefreshPhase.Closing -> {
-          if (offsetPx > 0f) {
-            refreshPhase = FluidRefreshPhase.Refreshing
-            refreshRestartTick++
-          } else {
-            refreshPhase = FluidRefreshPhase.Idle
-          }
-        }
-        FluidRefreshPhase.Idle,
-        FluidRefreshPhase.Pulling,
-        FluidRefreshPhase.Refreshing -> Unit
-      }
-    } else {
-      when (refreshPhase) {
-        FluidRefreshPhase.Refreshing -> {
-          refreshPhase = FluidRefreshPhase.Closing
-          refreshRestartTick++
-        }
-        FluidRefreshPhase.AwaitingConfirmation -> {
-          if (!refreshEnabled) {
-            refreshPhase = FluidRefreshPhase.Closing
-            refreshRestartTick++
-          }
-        }
-        FluidRefreshPhase.Closing -> {
-          if (previous && offsetPx > 0f) {
-            refreshRestartTick++
-          }
-        }
-        FluidRefreshPhase.Idle, FluidRefreshPhase.Pulling -> Unit
-      }
+    if (refreshEvent { appSays(refreshing, refreshEnabled) }) settle()
+  }
+
+  /** Un evento del ciclo. La rotella riparte da quanto si vedeva; rende vero se lo spazio ha una meta nuova. */
+  private inline fun refreshEvent(event: FluidRefreshCycle.() -> Boolean): Boolean {
+    val shown = indicatorAlpha
+    val moved = refresh.event()
+    refresh.updatePresence(host.takeIf { onScreen }, shown)
+    return moved
+  }
+
+  /**
+   * R40-B1 · n. 13 · Presta a `FluidScreen` lo scope in cui vivono molle, dissolvenze e attesa della conferma: annullare
+   * il gesto che le ha chieste non le ferma, e se ne vanno con la schermata.
+   */
+  internal suspend fun runRefreshController(): Unit = coroutineScope {
+    host = this
+    try {
+      awaitCancellation()
+    } finally {
+      host = null
+      quiet?.cancel()
     }
   }
 
   /**
-   * R40-B1 · n. 13 · Coordina gli assestamenti dello spazio dell'aggiornamento e la finestra a tempo
-   * ([RefreshConfirmationTimeoutMillis], tramite `delay` senza richiedere fotogrammi) per `AwaitingConfirmation`.
+   * La pagina si vede o no (scheda nascosta, pagina coperta, app in secondo piano). Quando sparisce il tiro non lasciato
+   * si annulla, senza richieste; il lavoro gia' partito tiene il suo spazio. Finche' e' nascosta niente chiede fotogrammi.
    */
-  internal suspend fun runRefreshController() {
-    controllerActive = true
-    try {
-      snapshotFlow { refreshPhase to refreshRestartTick }.collectLatest { (phase, _) ->
-        when (phase) {
-          FluidRefreshPhase.AwaitingConfirmation -> {
-            coroutineScope {
-              val hold = launch { settleTo(refreshHoldPx, velocityY = settleVelocityPxPerSec) }
-              delay(RefreshConfirmationTimeoutMillis)
-              hold.cancel()
-              if (refreshPhase == FluidRefreshPhase.AwaitingConfirmation) {
-                refreshPhase = FluidRefreshPhase.Closing
-                refreshRestartTick++
-              }
-            }
-          }
-          FluidRefreshPhase.Refreshing -> {
-            settleTo(refreshHoldPx, velocityY = settleVelocityPxPerSec)
-          }
-          FluidRefreshPhase.Closing -> {
-            val finished = settleTo(0f, velocityY = settleVelocityPxPerSec)
-            if (finished && refreshPhase == FluidRefreshPhase.Closing && offsetPx == 0f) {
-              refreshPhase = FluidRefreshPhase.Idle
-            }
-          }
-          FluidRefreshPhase.Idle, FluidRefreshPhase.Pulling -> Unit
-        }
-      }
-    } finally {
-      controllerActive = false
-    }
+  internal fun setOnScreen(visible: Boolean) {
+    if (visible == onScreen) return
+    onScreen = visible
+    if (visible) return
+    heldPointers = 0
+    whenReleased = null
+    releasedArmed = false
+    refresh.finishFade()
+    settle()
   }
 
   /** Called when the work the gesture started has finished, so the opened space can close. */
   suspend fun endRefresh() {
-    if (refreshPhase == FluidRefreshPhase.Idle && offsetPx <= 0f) return
-    if (refreshPhase == FluidRefreshPhase.Pulling) return
-    cancelOrphanSettle()
-    refreshPhase = FluidRefreshPhase.Closing
-    val finished = settleTo(0f, velocityY = settleVelocityPxPerSec)
-    if (finished && refreshPhase == FluidRefreshPhase.Closing && offsetPx == 0f) {
-      refreshPhase = FluidRefreshPhase.Idle
+    if (refreshEvent { finish() }) settle(caller = currentCoroutineContext())?.join()
+  }
+
+  /**
+   * L'unico posto che muove il contenuto da solo: verso la quota trattenuta se la fase tiene lo spazio, verso zero se no.
+   * Col dito giu' aspetta il rilascio; senza una pagina da vedere, o senza animazioni, ci arriva subito.
+   *
+   * [caller] e' il contesto di chi rilascia fuori da `FluidScreen`: la molla ne usa i fotogrammi, non il `Job`. Un
+   * proprietario che annulla il lancio non lascia quindi lo spazio aperto.
+   */
+  private fun settle(velocityPxPerSecond: Float = 0f, caller: CoroutineContext? = null): Job? {
+    quiet?.cancel()
+    val target = if (refresh.holdsSpace) refreshHoldPx else 0f
+    if (reducedMotion || !onScreen) {
+      edge.place(target)
+      onRest()
+      return null
     }
-  }
-
-  private fun applyOffset(value: Float) {
-    val clamped = value.coerceIn(-dimensionPx, dimensionPx)
-    offsetPx = clamped
-    rawDistancePx = signedInverseRubberBandTranslation(clamped, dimensionPx)
-  }
-
-  private fun cancelActiveSettle(): Boolean {
-    val job = activeSettleJob
-    val wasRunning = job != null && job.isActive
-    settleToken++
-    activeSettleJob = null
-    settleVelocityPxPerSec = 0f
-    job?.cancel()
-    return wasRunning
-  }
-
-  private suspend fun settleTo(target: Float, velocityY: Float): Boolean {
-    cancelOrphanSettle()
-    val token = ++settleToken
-    activeSettleJob?.cancel()
-    activeSettleJob = null
-    if (offsetPx == target && velocityY == 0f) {
-      rawDistancePx = signedInverseRubberBandTranslation(target, dimensionPx)
-      settleVelocityPxPerSec = 0f
-      return true
+    if (heldPointers > 0) {
+      edge.stop()
+      whenReleased = { settle() }
+      return null
     }
-    if (reducedMotion || dimensionPx <= 0f) {
-      offsetPx = target
-      rawDistancePx = signedInverseRubberBandTranslation(target, dimensionPx)
-      settleVelocityPxPerSec = 0f
-      return true
-    }
-    val ceiling = dimensionPx
-    var completed = false
-    try {
-      coroutineScope {
-        val job = launch {
-          animate(
-            initialValue = offsetPx,
-            targetValue = target,
-            initialVelocity = velocityY.coerceIn(
-              -MaximumBounceVelocityPxPerSecond,
-              MaximumBounceVelocityPxPerSecond,
-            ),
-            animationSpec = FluidMotion.pixels(FluidMotion.DampingChrome, FluidMotion.ResponseStandard),
-          ) { value, velocity ->
-            if (token != settleToken) throw CancellationException()
-            val clamped = value.coerceIn(-ceiling, ceiling)
-            offsetPx = clamped
-            rawDistancePx = signedInverseRubberBandTranslation(clamped, dimensionPx)
-            settleVelocityPxPerSec = velocity
-          }
-          if (token == settleToken) {
-            offsetPx = target
-            rawDistancePx = signedInverseRubberBandTranslation(target, dimensionPx)
-            settleVelocityPxPerSec = 0f
-            completed = true
-          }
-        }
-        activeSettleJob = job
-        job.join()
-      }
-    } finally {
-      if (token == settleToken) activeSettleJob = null
-    }
-    return completed
+    val scope = host ?: caller?.let { CoroutineScope(it.minusKey(Job)) } ?: looperScope() ?: return null
+    pulled = false
+    return edge.springTo(scope, target, velocityPxPerSecond, ::onRest)
   }
 
-  private fun mainHandler(): Handler? {
-    cachedHandler?.let { return it }
-    val looper = runCatching { Looper.getMainLooper() }.getOrNull() ?: return null
-    return Handler(looper).also { cachedHandler = it }
-  }
-
-  private fun uptimeMillis(): Long =
-    runCatching { SystemClock.uptimeMillis() }.getOrElse { System.nanoTime() / 1_000_000L }
-
-  private fun cancelOrphanSettle() {
-    orphanToken++
-    settleWaitsForRelease = false
-    val pending = orphanRunnable ?: return
-    orphanRunnable = null
-    cachedHandler?.removeCallbacks(pending)
+  private fun onRest() {
+    pulled = false
+    refresh.spaceReturned()
   }
 
   /**
    * MG-02 · Quando lo scorrimento arriva senza una fase di fling (es. `SemanticsActions.ScrollByOffset`,
-   * `performScrollToNode` o un gesto interrotto prima del rilascio), `onPostFling` non viene mai chiamato:
-   * schedula un rientro elastico a 0 dopo la quiete, subito annullato se arriva un nuovo evento di scroll o fling.
+   * `performScrollToNode` o un gesto interrotto prima del rilascio), `onPostFling` non viene mai chiamato: dopo la quiete
+   * il bordo rientra da solo. Un nuovo evento di scroll o di fling ricomincia o annulla l'attesa.
    */
-  private fun scheduleOrphanSettle() {
-    cancelOrphanSettle()
-    if (isHoldingSpace || offsetPx == 0f) return
-    val handler = mainHandler() ?: return
-    val token = ++orphanToken
-    val activeScroll = isScrollInProgress
-    if (activeScroll != null) {
-      val poll = object : Runnable {
-        override fun run() {
-          if (token != orphanToken || isHoldingSpace || offsetPx == 0f) return
-          if (activeScroll()) {
-            orphanRunnable = this
-            handler.postDelayed(this, OrphanFrameMillis)
-          } else {
-            orphanRunnable = null
-            startOrphanSpring()
-          }
-        }
-      }
-      orphanRunnable = poll
-      handler.postDelayed(poll, OrphanFrameMillis)
-      return
-    }
+  private fun awaitQuiet() {
+    quiet?.cancel()
+    if (refresh.holdsSpace || offsetPx == 0f) return
+    val scope = looperScope() ?: return
+    val scrolling = isScrollInProgress
     // R36.1 · FY-59: col dito giu' non si arma niente; la quiete comincia dal rilascio (vedi pointerHeld).
-    if (heldPointers > 0) {
-      settleWaitsForRelease = true
+    if (scrolling == null && heldPointers > 0) {
+      whenReleased = ::awaitQuiet
       return
     }
-    val delayMs = if (offsetPx > 0f && onRefresh != null && refreshTriggerPx > 0f) {
-      RefreshOrphanSettleDelayMillis
-    } else {
-      OrphanSettleDelayMillis
-    }
-    val settle = Runnable {
-      if (token != orphanToken) return@Runnable
-      orphanRunnable = null
-      if (isHoldingSpace || offsetPx == 0f) return@Runnable
-      // Un dito arrivato durante la quiete (dopo ScrollByOffset) tiene il bordo: lo riarma il suo rilascio.
-      if (heldPointers > 0) {
-        settleWaitsForRelease = true
-        return@Runnable
-      }
-      startOrphanSpring()
-    }
-    orphanRunnable = settle
-    handler.postDelayed(settle, delayMs)
-  }
-
-  private fun startOrphanSpring() {
-    if (isHoldingSpace || offsetPx == 0f) {
-      cancelOrphanSettle()
-      return
-    }
-    if (reducedMotion || dimensionPx <= 0f) {
-      offsetPx = 0f
-      rawDistancePx = 0f
-      if (refreshPhase == FluidRefreshPhase.Pulling || refreshPhase == FluidRefreshPhase.Closing) {
-        refreshPhase = FluidRefreshPhase.Idle
-      }
-      return
-    }
-    val handler = mainHandler() ?: return
-    val ceiling = dimensionPx
-    val animation = TargetBasedAnimation(
-      animationSpec = FluidMotion.pixels(FluidMotion.DampingChrome, FluidMotion.ResponseStandard),
-      typeConverter = Float.VectorConverter,
-      initialValue = offsetPx,
-      targetValue = 0f,
-      initialVelocity = 0f,
-    )
-    val startTimeMs = uptimeMillis()
-    val token = ++orphanToken
-    val step = object : Runnable {
-      override fun run() {
-        if (token != orphanToken || isHoldingSpace) return
-        val elapsedNanos = (uptimeMillis() - startTimeMs).coerceAtLeast(0L) * 1_000_000L
-        if (animation.isFinishedFromNanos(elapsedNanos)) {
-          offsetPx = 0f
-          rawDistancePx = 0f
-          orphanRunnable = null
-          if (refreshPhase == FluidRefreshPhase.Pulling || refreshPhase == FluidRefreshPhase.Closing) {
-            refreshPhase = FluidRefreshPhase.Idle
-          }
-        } else {
-          val value = animation.getValueFromNanos(elapsedNanos).coerceIn(-ceiling, ceiling)
-          offsetPx = value
-          rawDistancePx = signedInverseRubberBandTranslation(value, dimensionPx)
-          orphanRunnable = this
-          handler.postDelayed(this, OrphanFrameMillis)
+    quiet = scope.launch {
+      if (scrolling != null) {
+        do delay(FrameMillis) while (scrolling())
+      } else {
+        delay(if (offsetPx > 0f && refreshEnabled) RefreshQuietMillis else QuietMillis)
+        // Un dito arrivato durante la quiete (dopo ScrollByOffset) tiene il bordo: lo riarma il suo rilascio.
+        if (heldPointers > 0) {
+          whenReleased = ::awaitQuiet
+          return@launch
         }
       }
+      quiet = null
+      settle()
     }
-    orphanRunnable = step
-    handler.postDelayed(step, OrphanFrameMillis)
   }
 
   private companion object {
-    const val OrphanSettleDelayMillis: Long = 160L
-    const val RefreshOrphanSettleDelayMillis: Long = 1_200L
-    const val RefreshConfirmationTimeoutMillis: Long = 1_000L
-    const val OrphanFrameMillis: Long = 16L
+    const val QuietMillis: Long = 160L
+    const val RefreshQuietMillis: Long = 1_200L
+
+    /** La parte del tiro in cui la rotella arriva piena. */
+    const val RevealFraction: Float = 0.55f
+  }
+}
+
+private const val FrameMillis: Long = 16L
+
+/**
+ * Per i rientri che nessuna coroutine ha chiesto (TalkBack, la rotella del mouse): il looper principale, con un orologio
+ * a 16 ms. Null nelle prove JVM, dove il looper non c'e'.
+ */
+private fun looperScope(): CoroutineScope? {
+  if (runCatching { Looper.getMainLooper() }.getOrNull() == null) return null
+  return CoroutineScope(Dispatchers.Main + LooperFrameClock)
+}
+
+private object LooperFrameClock : MonotonicFrameClock {
+  override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+    delay(FrameMillis)
+    return onFrame(SystemClock.uptimeMillis() * 1_000_000L)
   }
 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,6 +45,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.antigravity.fluidengine.wear.ambient.LocalFluidWearAmbient
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -54,7 +56,7 @@ import kotlinx.coroutines.launch
 private val RefreshDistance = 48.dp
 private const val BezelSteps = 3
 private const val RotaryReleaseMillis = 220L
-private const val RefreshHandOffTimeoutMillis = 1_000L
+private const val RefreshConfirmationTimeoutMillis = 1_000L
 
 @Composable
 internal fun rememberWearRefresh(
@@ -74,13 +76,10 @@ internal fun rememberWearRefresh(
   val strings = LocalFluidWearRefreshStrings.current
   val callback by rememberUpdatedState(onRefresh)
   val haptics by rememberUpdatedState(LocalFluidHaptics.current)
-  // Sopravvive al cambio `refreshing: false -> true` (e al `DisposableEffect(pull)` che ripulisce l'istanza vecchia)
-  // così il passaggio dal gesto manuale alla fase di caricamento resta diretto senza dissolvenza intermedia.
-  // Se `onRefresh` ignora la richiesta (`refreshing` resta `false`), il testimone scade a tempo con `delay`
-  // senza richiedere fotogrammi.
-  val handOff = remember(state, scope) { WearRefreshHandOff() }
-  val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, handOff) {
-    WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, handOff) {
+  // Vive fuori dalle chiavi di `refreshing`: l'istanza del gesto si rifa' alla conferma, l'attesa no.
+  val wait = remember(state, scope) { WearRefreshWait(scope) }
+  val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, wait) {
+    WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, wait) {
       haptics.play(FluidHapticEvent.Threshold)
       callback()
     }
@@ -94,40 +93,32 @@ internal fun rememberWearRefresh(
       }
     }
   }
-  DisposableEffect(handOff) { onDispose { handOff.clear() } }
+  DisposableEffect(wait) { onDispose { wait.end() } }
   DisposableEffect(pull) { onDispose { pull.cancel() } }
   return pull
 }
 
 /**
- * Passaggio di testimone fra gesto manuale (dito o ghiera) e `refreshing = true`. Vive fuori dalle chiavi di
- * `refreshing` così `DisposableEffect(pull).onDispose { pull.cancel() }` non lo azzera prima del `LaunchedEffect`
- * di `Indicator()`, e scade a tempo ([RefreshHandOffTimeoutMillis], tramite `delay` e zero richieste di fotogrammi)
- * così regge conferme asincrone (1 fotogramma, 100 ms, 500 ms) e tace se `onRefresh` ignora la richiesta.
+ * L'attesa fra il gesto (dito o ghiera) e la conferma dell'app (`refreshing = true`): l'arco resta pieno, fermo, e un
+ * secondo gesto non chiede di nuovo. Se l'app non conferma finisce a tempo ([RefreshConfirmationTimeoutMillis], un
+ * `delay` che non chiede fotogrammi) e l'arco sfuma.
  */
-internal class WearRefreshHandOff {
-  var armed: Boolean = false
+internal class WearRefreshWait(private val scope: CoroutineScope) {
+  var active by mutableStateOf(false)
     private set
   private var expire: Job? = null
 
-  fun arm(scope: CoroutineScope) {
-    armed = true
+  fun start() {
+    active = true
     expire?.cancel()
     expire = scope.launch {
-      delay(RefreshHandOffTimeoutMillis)
-      armed = false
-      expire = null
+      delay(RefreshConfirmationTimeoutMillis)
+      active = false
     }
   }
 
-  fun consume(): Boolean {
-    val was = armed
-    clear()
-    return was
-  }
-
-  fun clear() {
-    armed = false
+  fun end() {
+    active = false
     expire?.cancel()
     expire = null
   }
@@ -142,7 +133,7 @@ internal class WearRefresh(
   private val strings: FluidWearRefreshStrings,
   private val refreshing: Boolean,
   private val refreshFromBezel: Boolean,
-  private val handOff: WearRefreshHandOff,
+  private val wait: WearRefreshWait,
   private val request: () -> Unit,
 ) : NestedScrollConnection {
   private var distance by mutableFloatStateOf(0f)
@@ -166,14 +157,14 @@ internal class WearRefresh(
     .semantics {
       customActions = listOf(CustomAccessibilityAction(strings.refresh) {
         cancel()
-        request()
+        if (!wait.active) request()
         true
       })
     }
 
   override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
     // Anche lo scorrimento della ghiera può arrivare come UserInput dalla lista.
-    if (turning || disarmed || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+    if (wait.active || turning || disarmed || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
     // Solo il dito oltre la cima. Invertendo il gesto si restituisce subito alla lista il tratto in più.
     if (state.canScrollBackward || (distance == 0f && available.y < 0f)) return Offset.Zero
     val consumed = available.y.coerceAtLeast(-distance)
@@ -190,7 +181,7 @@ internal class WearRefresh(
     distance = 0f
     releasedNormally = false
     if (armed) {
-      handOff.arm(scope)
+      wait.start()
       request()
     }
     return Velocity(0f, available.y.coerceAtLeast(0f))
@@ -200,7 +191,6 @@ internal class WearRefresh(
     turning = false
     disarmed = false
     releasedNormally = false
-    handOff.clear()
     cancel()
   }
 
@@ -211,7 +201,6 @@ internal class WearRefresh(
   internal fun disarm() {
     disarmed = true
     releasedNormally = false
-    handOff.clear()
     cancel()
   }
 
@@ -224,7 +213,7 @@ internal class WearRefresh(
   }
 
   private fun turn(pixels: Float): Boolean {
-    if (!pixels.isFinite() || pixels == 0f) return false
+    if (wait.active || !pixels.isFinite() || pixels == 0f) return false
     if (state.canScrollBackward || pixels > 0f) {
       cancel()
       waitForPause()
@@ -244,7 +233,7 @@ internal class WearRefresh(
       rotaryLevel = 0f
       rotaryRelease = null
       if (armed) {
-        handOff.arm(scope)
+        wait.start()
         request()
       }
     }
@@ -263,45 +252,40 @@ internal class WearRefresh(
   @Composable
   fun Indicator() {
     val reduced = LocalFluidMotionPolicy.current.reducedMotion
-    // La molla segue solo la ghiera, anche nel rientro. Il dito comanda direttamente il livello.
-    // Sotto `refreshing = true` (anche con conferma asincrona) si azzera subito senza lasciare awaiter né
-    // bloccare `immediate = true` su un'uscita rapida.
-    val bezel = remember { Animatable(if (refreshing) 0f else rotaryLevel) }
-    LaunchedEffect(rotaryLevel, reduced, refreshing) {
-      val target = if (refreshing) 0f else rotaryLevel
-      if (reduced || refreshing) {
-        if (bezel.value != target || bezel.isRunning) bezel.snapTo(target)
-      } else if (bezel.value != target || bezel.isRunning) {
-        bezel.animateTo(target, FluidMotion.snappy())
-      }
+    // In ambiente lo schermo si ridisegna circa una volta al minuto: una dissolvenza resterebbe a meta'.
+    val still = reduced || LocalFluidWearAmbient.current.isAmbient
+    val waiting = wait.active
+    val working = refreshing || waiting
+    // La molla segue solo la ghiera, anche nel rientro. Il dito comanda direttamente il livello. Col lavoro in corso
+    // l'arco e' gia' pieno: la molla si azzera senza muoversi, e non resta indietro per l'uscita.
+    val bezel = remember { Animatable(if (working) 0f else rotaryLevel) }
+    LaunchedEffect(rotaryLevel, still, working) {
+      val target = if (working) 0f else rotaryLevel
+      if (still || working) bezel.snapTo(target)
+      else if (bezel.value != target || bezel.isRunning) bezel.animateTo(target, FluidMotion.snappy())
     }
-    // R40-B1 · n. 13: il `refreshing` cambiato da codice entra ed esce dolcemente con `crossFade`,
-    // rispettando movimento ridotto e `durationScale == 0f` e restando spento a riposo (0 fotogrammi).
-    val presence = remember { Animatable(if (refreshing) 1f else 0f) }
-    LaunchedEffect(refreshing, reduced) {
-      val target = if (refreshing) 1f else 0f
-      val fromGesture = refreshing && handOff.consume()
-      if (!refreshing) handOff.clear()
-      if (reduced || fromGesture) {
-        presence.snapTo(target)
-      } else if (presence.value != target) {
-        presence.animateTo(target, FluidMotion.crossFade())
-      }
+    // R40-B1 · n. 13: `refreshing` cambiato da codice entra ed esce con `crossFade`. Dopo un gesto l'arco e' gia' pieno.
+    val presence = remember { Animatable(if (working) 1f else 0f) }
+    LaunchedEffect(refreshing, waiting, still) {
+      val target = if (working) 1f else 0f
+      if (still || waiting) presence.snapTo(target)
+      else if (presence.value != target) presence.animateTo(target, FluidMotion.crossFade())
+      if (refreshing) wait.end()
     }
-    val visible by remember(presence) { derivedStateOf { presence.value > 0f } }
-    val gestureLevel = if (distance > 0f) (distance / threshold).coerceAtMost(1f) else if (refreshing) 0f else bezel.value
-    if (!refreshing && !visible && gestureLevel <= 0f) return
-    val level = if (refreshing || visible) maxOf(gestureLevel, 1f) else gestureLevel
+    val fading by remember(presence) { derivedStateOf { presence.value > 0f } }
+    val shown = working || (fading && !still)
+    val gestureLevel = if (distance > 0f) (distance / threshold).coerceAtMost(1f) else if (working) 0f else bezel.value
+    if (!shown && gestureLevel <= 0f) return
     val semantics = if (refreshing) Modifier.semantics {
       liveRegion = LiveRegionMode.Polite
       stateDescription = strings.refreshing
       progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     } else Modifier
-    val immediate = gestureLevel > 0f || (refreshing && (reduced || handOff.armed))
+    val opaque = gestureLevel > 0f || waiting || still
     FluidEdgeLevelArc(
-      level = level,
+      level = if (shown) 1f else gestureLevel,
       modifier = semantics.graphicsLayer {
-        alpha = if (immediate) 1f else presence.value
+        alpha = if (opaque) 1f else presence.value
       },
       startAngle = -120f,
       sweepAngle = 60f,

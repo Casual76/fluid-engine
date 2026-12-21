@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -181,6 +180,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.delay
@@ -778,7 +780,14 @@ internal val LocalFluidBottomSafeAreaCovered: ProvidableCompositionLocal<Boolean
  */
 internal class FluidScreenPointerGuard {
   var pressed: Boolean = false
-    private set
+    private set(value) {
+      if (field == value) return
+      field = value
+      onPressed?.invoke(value)
+    }
+
+  /** R40-B1 · Il dito si appoggia o si alza: [FluidEdgeOverscrollState.pointerHeld], che ferma una molla in corsa. */
+  var onPressed: ((Boolean) -> Unit)? = null
 
   /** Un evento del contenitore: giu' se almeno un puntatore e' premuto (un secondo dito che si alza non basta). */
   fun observe(event: PointerEvent) {
@@ -2004,10 +2013,31 @@ private fun FluidScreenLayout(
     overscroll.refreshTriggerPx = if (onRefresh != null) refreshTriggerPx else 0f
     overscroll.refreshHoldPx = refreshHoldPx
     overscroll.onRefresh = onRefresh
+    pointerGuard.onPressed = overscroll::pointerHeld
     overscroll.syncRefreshing(isRefreshing && onRefresh != null)
   }
   LaunchedEffect(overscroll) {
     overscroll.runRefreshController()
+  }
+  // R40-B1 · Una scheda nascosta o una pagina coperta resta composta, ma il suo ciclo di vita scende sotto STARTED. Un
+  // osservatore e non uno stato letto qui: il cambio di scheda non ricompone la schermata.
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  // Una pagina nascosta col dito giu' non riceve il rilascio, e la sua lista resterebbe «in trascinamento» per sempre,
+  // sorda ai gesti dopo. Togliendole lo scorrimento finche' e' nascosta il gesto finisce. Cambia solo in quel caso.
+  var scrollDropped by remember { mutableStateOf(false) }
+  DisposableEffect(overscroll, lifecycle) {
+    val observer = LifecycleEventObserver { _, _ ->
+      val visible = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+      if (visible) {
+        scrollDropped = false
+      } else {
+        if (pointerGuard.pressed) scrollDropped = true
+        pointerGuard.reset()
+      }
+      overscroll.setOnScreen(visible)
+    }
+    lifecycle.addObserver(observer)
+    onDispose { lifecycle.removeObserver(observer) }
   }
   // Lo stesso aggiornamento, raggiungibile anche senza il dito: vedi [FluidChromeController.refreshFront].
   SideEffect { chromeController?.setRefresh(chromeRegistration, onRefresh.takeUnless { isRefreshing }) }
@@ -2089,6 +2119,7 @@ private fun FluidScreenLayout(
         LocalFluidBottomSafeAreaCovered provides true,
       ) {
       LazyColumn(
+        userScrollEnabled = !scrollDropped,
         modifier = Modifier
           .fillMaxSize()
           .semantics {
@@ -2174,10 +2205,8 @@ private fun FluidScreenLayout(
 
     if (onRefresh != null) {
       FluidScreenRefreshIndicator(
-        isRefreshing = isRefreshing,
         overscroll = overscroll,
         topBarHeight = topBarHeight,
-        reducedMotion = reducedMotion,
       )
     }
 
@@ -2380,81 +2409,14 @@ private fun FluidScreenLayout(
 }
 
 /**
- * R40-B1 · n. 13 · Solo disegno della rotella di aggiornamento di [FluidScreen]:
- * tutti gli stati e i passaggi vivono in [FluidEdgeOverscrollState.refreshPhase].
- * - In [FluidRefreshPhase.Pulling] segue direttamente [FluidEdgeOverscrollState.refreshPull] raggio per raggio.
- * - In [FluidRefreshPhase.AwaitingConfirmation], [FluidRefreshPhase.Refreshing] e sull'ingresso/uscita programmatici
- *   anima dolcemente opacità (e lieve scala a lista ferma) con [FluidMotion.crossFade], senza buchi dal tiro manuale.
- * - A riposo ([FluidRefreshPhase.Idle], `!isRefreshing`, dissolvenza chiusa) non compone [FluidSpinner]: 0 fotogrammi
- *   richiesti, 0 disegni e 0 ricomposizioni.
+ * R40-B1 · n. 13 · Solo il disegno della rotella di [FluidScreen]: opacita', raggi e giro li decide lo stato
+ * ([FluidEdgeOverscrollState.indicatorAlpha] e vicini). A riposo non c'e' nessuna rotella composta.
  */
 @Composable
-private fun BoxScope.FluidScreenRefreshIndicator(
-  isRefreshing: Boolean,
-  overscroll: FluidEdgeOverscrollState,
-  topBarHeight: Dp,
-  reducedMotion: Boolean,
-) {
-  val presence = remember { Animatable(if (isRefreshing) 1f else 0f) }
-  val lastDrawnAlpha = remember { floatArrayOf(if (isRefreshing) 1f else 0f) }
-  val phase = overscroll.refreshPhase
-  val activeSpinner = isRefreshing ||
-    phase == FluidRefreshPhase.AwaitingConfirmation ||
-    phase == FluidRefreshPhase.Refreshing
-
-  LaunchedEffect(
-    activeSpinner,
-    phase == FluidRefreshPhase.Pulling,
-    phase == FluidRefreshPhase.Closing,
-    reducedMotion,
-  ) {
-    when {
-      phase == FluidRefreshPhase.Pulling -> {
-        if (presence.value != 0f || presence.isRunning) presence.snapTo(0f)
-      }
-      activeSpinner -> {
-        if (reducedMotion) {
-          if (presence.value != 1f || presence.isRunning) presence.snapTo(1f)
-        } else {
-          val handOff = lastDrawnAlpha[0]
-          if (phase != FluidRefreshPhase.Idle && handOff > presence.value) {
-            presence.snapTo(handOff)
-          }
-          if (presence.value < 1f) {
-            presence.animateTo(1f, FluidMotion.crossFade())
-          }
-        }
-      }
-      else -> {
-        if (reducedMotion) {
-          if (presence.value != 0f || presence.isRunning) presence.snapTo(0f)
-          lastDrawnAlpha[0] = 0f
-        } else {
-          val handOff = lastDrawnAlpha[0]
-          if (phase == FluidRefreshPhase.Closing && handOff > presence.value) {
-            presence.snapTo(handOff)
-          }
-          if (presence.value > 0f) {
-            presence.animateTo(0f, FluidMotion.crossFade())
-          }
-          lastDrawnAlpha[0] = 0f
-        }
-      }
-    }
-  }
-  val hasPresence by remember(presence) { derivedStateOf { presence.value > 0f } }
-  val shown by remember(overscroll, presence) {
-    derivedStateOf {
-      presence.value > 0f ||
-        (overscroll.refreshPhase == FluidRefreshPhase.Pulling && overscroll.offsetPx > 0f)
-    }
-  }
-  if (!activeSpinner && !shown) {
-    if (phase == FluidRefreshPhase.Idle) lastDrawnAlpha[0] = 0f
-    return
-  }
-  val spinning = activeSpinner || phase == FluidRefreshPhase.Closing ||
-    (phase == FluidRefreshPhase.Idle && hasPresence)
+private fun BoxScope.FluidScreenRefreshIndicator(overscroll: FluidEdgeOverscrollState, topBarHeight: Dp) {
+  val shown by remember(overscroll) { derivedStateOf { overscroll.indicatorAlpha > 0f } }
+  if (!shown) return
+  val spins by remember(overscroll) { derivedStateOf { overscroll.indicatorSpins } }
   // The indicator lives in the space the pull opens, halfway down it, so it arrives *with* the
   // content rather than sliding over the top of it. No floating disc: iOS reveals the spinner's
   // spokes as the finger pulls, in place, with nothing behind it.
@@ -2464,29 +2426,16 @@ private fun BoxScope.FluidScreenRefreshIndicator(
       .padding(top = topBarHeight)
       .graphicsLayer {
         val opened = overscroll.offsetPx.coerceAtLeast(0f)
-        val p = presence.value
-        val currentPhase = overscroll.refreshPhase
-        val resolvedAlpha = when (currentPhase) {
-          FluidRefreshPhase.Pulling -> smoothStep((overscroll.refreshPull / 0.55f).coerceIn(0f, 1f))
-          FluidRefreshPhase.AwaitingConfirmation,
-          FluidRefreshPhase.Refreshing -> maxOf(p, lastDrawnAlpha[0])
-          FluidRefreshPhase.Closing,
-          FluidRefreshPhase.Idle -> p
-        }
-        lastDrawnAlpha[0] = resolvedAlpha
-        alpha = resolvedAlpha
-        val scale = if (reducedMotion || currentPhase == FluidRefreshPhase.Pulling || opened > 0f) {
-          1f
-        } else {
-          lerp(0.85f, 1f, p)
-        }
+        alpha = overscroll.indicatorAlpha
+        // A lista ferma (aggiornamento avviato da codice) entra ed esce crescendo appena.
+        val scale = if (opened > 0f) 1f else lerp(0.85f, 1f, overscroll.indicatorPresence)
         scaleX = scale
         scaleY = scale
         translationY = opened * 0.5f - RefreshIndicatorSize.toPx() * 0.5f
       },
     size = RefreshIndicatorSize,
-    progress = if (spinning) null else {
-      { overscroll.refreshPull }
+    progress = if (spins) null else {
+      { overscroll.indicatorLevel }
     },
   )
 }

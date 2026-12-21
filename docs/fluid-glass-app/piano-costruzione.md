@@ -2,17 +2,18 @@
 
 Come costruire in parallelo l'app descritta in [design.md](design.md), con file che non si toccano fra loro.
 
-- **Stato:** proposta. Si parte solo dopo l'ok di Alessio sul design.
+- **Stato:** la struttura a dieci passi è decisa. Si parte quando Alessio ha scelto la direzione artistica e chi coordina ha deciso
+  sulle due richieste all'engine (E1 ed E2, design 8.2).
 - **Base:** `r40/base`, oggi `0738b4a2b`.
-- **Regola di fondo:** in questo lavoro **non si modifica l'engine**. Chi trova un difetto dell'engine lo scrive nel
-  rapporto e va avanti col ripiego.
+- **Regola di fondo:** chi costruisce l'app **non modifica l'engine**. E1 ed E2, se approvate, sono due pacchetti dell'engine, fatti
+  prima e altrove. Chi trova un difetto lo scrive nel rapporto e va avanti col ripiego.
 
 ## 1. La squadra
 
 | chi | provider sul PC | provider sulla VM | modello | pacchetti |
 |---|---|---|---|---|
-| **Opus 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-opus-5-6` | OP1 base, OP2 Materia, OP3 Regia, OP4 Mondo |
-| **Sonnet 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-sonnet-5-6` | SO1 Luce, SO2 Ritmo, SO3 Aspetto, SO4 prove |
+| **Opus 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-opus-5-6` | OP1 base e vetro-guida, OP2 passi 1, 4 e 5, OP3 Regia, OP4 passi 8, 9 e 10 |
+| **Sonnet 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-sonnet-5-6` | SO1 passi 2 e 3, SO2 passi 6 e 7, SO3 la fine, SO4 prove |
 | **GPT-6.3 Astra** | `codex` | `codex` | `gpt-6.3-astra` | critico; pezzi piccoli |
 | **Gemini 4 Neon** | `antigravity` | `antigravity` | `gemini-4-neon` | critico; pezzi piccoli |
 
@@ -28,20 +29,20 @@ disponibili.
 ## 2. L'ordine
 
 ```
-OP1 base ──┬── OP2 Materia ──┐
-           ├── SO1 Luce ─────┤
-           ├── SO2 Ritmo ────┤
-           ├── SO3 Aspetto ──┼── integrazione ── dispositivi ── tre critici ciechi ── correzioni
-           ├── OP4 Mondo ────┤                                                       │
-           └── SO4 prove ────┘                                          R40: B1, B4b, ondata 2
-                                                                                     │
-                                                                     OP3 Regia ── riprese ── uscita
+E1, E2 (engine) ── OP1 base e vetro-guida ──┬── OP2 passi 1, 4, 5 ───┐
+                                            ├── SO1 passi 2, 3 ──────┤
+                                            ├── SO2 passi 6, 7 ──────┼── integrazione ── i dieci passaggi ── dispositivi
+                                            ├── OP4 passi 8, 9, 10 ──┤                                           │
+                                            ├── SO3 la fine ─────────┤                       tre critici ciechi ─┘
+                                            └── SO4 prove ───────────┘                               │
+                                                                                   correzioni ── OP3 Regia ── riprese ── uscita
 ```
 
 1. **OP1 da solo.** Finché il modulo non compila e i contratti non sono fermi, nessun altro parte.
 2. **Sei pacchetti in parallelo**, ognuno nel suo worktree e nel suo ramo, partendo dal commit di OP1.
-3. **Integrazione**, nell'ordine SO3, SO1, OP2, SO2, OP4, SO4. Non ci devono essere conflitti: se ce n'è uno, qualcuno è
-   uscito dai suoi file.
+3. **Integrazione**, nell'ordine dei passi: SO1, OP2, SO2, OP4, SO3, SO4. Non ci devono essere conflitti: se ce n'è uno, qualcuno è
+   uscito dai suoi file. Poi **OP2 guarda i passaggi tutti insieme**, avanti e indietro, e li accorda: è l'unico momento in cui un
+   pacchetto può chiedere modifiche ai passi degli altri.
 4. **Giro sui dispositivi:** Galaxy S25 e Galaxy Tab S9.
 5. **Revisione cieca** di Opus, Astra e Neon (sezione 8), correzioni, secondo giro.
 6. **OP3 Regia e uscita** quando la R40 è completa. La Regia si può scrivere prima, le riprese no.
@@ -49,13 +50,13 @@ OP1 base ──┬── OP2 Materia ──┐
 **Prima di tutto questo** c'è un giro cieco sulle tre direzioni artistiche, che serve ad Alessio per scegliere. Lo lancia chi
 coordina.
 
-**Se i posti sono pochi:** OP2, SO1 e OP4 prima. Sono i momenti più forti e i più incerti.
+**Se i posti sono pochi:** OP2 e OP4 prima. Hanno l'apertura, le gocce e il luogo: i momenti più forti e i più incerti.
 
 | ramo | pacchetto |
 |---|---|
 | `fg4/base` | integrazione: ci scrive solo chi coordina |
-| `fg4/op1-base`, `fg4/op2-materia`, `fg4/op3-regia`, `fg4/op4-mondo` | Opus |
-| `fg4/so1-luce`, `fg4/so2-ritmo`, `fg4/so3-aspetto`, `fg4/so4-prove` | Sonnet |
+| `fg4/op1-base`, `fg4/op2-gocce`, `fg4/op3-regia`, `fg4/op4-mondo` | Opus |
+| `fg4/so1-luce`, `fg4/so2-ritmo`, `fg4/so3-fine`, `fg4/so4-prove` | Sonnet |
 
 I pezzi piccoli di Astra e Neon entrano nel ramo del pacchetto a cui servono, non in un ramo loro.
 
@@ -64,23 +65,40 @@ I pezzi piccoli di Astra e Neon entrano nel ramo del pacchetto a cui servono, no
 Radice del modulo: `fluid-glass/`. Pacchetto: `dev.antigravity.fluidglass`. Sotto, `K/` sta per
 `fluid-glass/src/main/kotlin/dev/antigravity/fluidglass/`.
 
+**Chi possiede quali passi.** Chi possiede un passo possiede anche il **passaggio che ci arriva**.
+
+| passo | pacchetto | passaggio che ci arriva |
+|---|---|---|
+| 1 Toccalo | OP2 (Opus) | dalla fine, con «Ricomincia» |
+| 2 Fai passare un giorno | SO1 (Sonnet) | la goccia diventa il cursore |
+| 3 Portalo nel buio | SO1 (Sonnet) | il cursore diventa la targa |
+| 4 Staccane una | OP2 (Opus) | la targa si divide in cinque |
+| 5 Disegna col vetro | OP2 (Opus) | le gocce tornano una |
+| 6 Batti il tempo | SO2 (Sonnet) | il tratto diventa quattro tamburi |
+| 7 Lanciala | SO2 (Sonnet) | i tamburi tornano una goccia |
+| 8 Scegli dove andare | OP4 (Opus) | una goccia ne fa tre, e dentro si accendono i luoghi |
+| 9 Resta fino a sera | OP4 (Opus) | la goccia diventa il luogo |
+| 10 Portalo con te | OP4 (Opus) | il cursore si ritira |
+| la fine | SO3 (Sonnet) | le otto gocce diventano i pannelli |
+
 | file | pacchetto |
 |---|---|
 | `settings.gradle` (una riga), `sample/build.gradle`, `fluid-glass/build.gradle`, `proguard-rules.pro`, `lint.xml` | OP1 |
 | `fluid-glass/src/main/AndroidManifest.xml`, `res/xml/`, `res/values/strings.xml`, `res/values-it/strings.xml` | OP1 |
-| `K/MainActivity.kt`, `K/ShowcaseApp.kt`, `K/contract/*`, `K/prefs/*` | OP1 |
-| `K/art/ArtSurface.kt`, `K/art/Hours.kt`, `K/art/Meridiana.kt`, `K/art/Telaio.kt`, `K/art/Calma.kt` | OP1 |
-| `K/materia/*`, `res/values*/strings_materia.xml` | OP2 |
+| `K/MainActivity.kt`, `K/JourneyApp.kt`, `K/contract/*`, `K/prefs/*` | OP1 |
+| `K/guide/*` (il vetro-guida, avanti, indietro, il segno, la ripresa) | OP1 |
+| `K/world/*` (il mondo della direzione scelta: il disegno, le sue immagini, la preparazione) | OP1 |
+| `K/steps/s01/*`, `K/steps/s04/*`, `K/steps/s05/*` | OP2 |
+| `K/steps/s02/*`, `K/steps/s03/*` | SO1 |
+| `K/steps/s06/*`, `K/steps/s07/*` | SO2 |
+| `K/steps/s08/*`, `K/steps/s09/*`, `K/steps/s10/*`, `K/places/*` | OP4 |
+| `K/engine/*`, `K/aspetto/*`, `res/values*/strings_fine.xml`, `res/mipmap*`, `res/drawable*`, `store/` | SO3 |
 | `fluid-glass/src/regia/*`, `fluid-glass/src/senzaRegia/*`, `fluid-glass/tools/*` | OP3 (OP1 crea i segnaposto) |
-| `K/luce/*`, `res/values*/strings_luce.xml` | SO1 |
-| `K/ritmo/*`, `res/values*/strings_ritmo.xml` | SO2 |
-| `K/aspetto/*`, `K/dev/*`, `res/values*/strings_aspetto.xml`, `res/mipmap*`, `res/drawable*`, `store/` | SO3 |
-| `K/mondo/*`, `K/art/places/*`, `res/values*/strings_mondo.xml` | OP4 |
 | `fluid-glass/src/testDebug/*` tranne `…/snippets/` | SO4 |
 | `fluid-glass/src/testDebug/…/snippets/` | SO3 |
 
 **Regole.**
-- Ogni pacchetto tocca **solo** i suoi file. Le stringhe sono divise in un file per pacchetto apposta.
+- Ogni pacchetto tocca **solo** i suoi file. Le undici frasi del percorso stanno tutte in `strings.xml`, scritte da OP1 il primo giorno.
 - I contratti (`K/contract/`) li cambia solo Opus, con un commit su `fg4/base`. Chi ha bisogno di altro lo chiede.
 - Ogni costruttore scrive le prove **logiche** del suo pacchetto nel rapporto; la suite è di SO4.
 - `manifest.json` non si tocca fino alla pubblicazione.
@@ -153,175 +171,146 @@ microfono, notifiche, widget.
 
 ### 4.3 I contratti
 
-Sono le uniche cose che i pacchetti condividono. OP1 li consegna con quattro schermate segnaposto, così tutto compila dal
-primo giorno.
+Sono le uniche cose che i pacchetti condividono. OP1 li consegna con undici passi segnaposto: il percorso si fa già tutto, con forme
+semplici su un mondo finto, dal primo giorno.
 
 ```kotlin
 package dev.antigravity.fluidglass.contract
 
-/** Le quattro schede. [key] e' la rotta della barra, delle prove e della Regia: non cambia mai. */
-enum class Route(val key: String) { Luce("luce"), Materia("materia"), Ritmo("ritmo"), Mondo("mondo") }
+enum class Chapter { Light, Matter, Rhythm, World, Engine }
 
-/** Le destinazioni dell'host. */
-object Destinations {
-  const val Home = "home"
-  const val Place = "place/{id}"
-  fun place(id: String): String = "place/$id"
+/** I passi. [key] serve a prove, Regia e ripresa: non cambia mai. */
+enum class Step(val key: String, val chapter: Chapter) {
+  Touch("touch", Chapter.Light), Day("day", Chapter.Light), Dark("dark", Chapter.Light),
+  Split("split", Chapter.Matter), Draw("draw", Chapter.Matter),
+  Beat("beat", Chapter.Rhythm), Throw("throw", Chapter.Rhythm),
+  Choose("choose", Chapter.World), Stay("stay", Chapter.World), Carry("carry", Chapter.World),
+  Engine("engine", Chapter.Engine),
 }
 
-/** Cio' che l'app ricorda dell'aspetto. L'engine salva [engine]; il resto lo salva l'app. */
+/** Com'e' fatto il vetro-guida quando un passo e' fermo. Le misure sono pixel della finestra. */
 @Immutable
-data class ShowcasePrefs(
-  val engine: EngineSettings = EngineSettings(),
-  val motionLight: Boolean = true,
-  val developer: Boolean = false,
-)
+data class GuidePose(val pieces: List<FluidForm.Slab>, val glass: FluidGlass, val blendRadius: Dp = 22.dp)
 
-/** L'unico posto da cui si legge e si cambia l'aspetto. Vive sopra `FluidTheme`. */
+/** L'unico vetro del percorso. Vive sopra le scene: una scena lo guida, non lo disegna. */
 @Stable
-interface ShowcaseThemeState {
-  val prefs: ShowcasePrefs
-  fun update(transform: (ShowcasePrefs) -> ShowcasePrefs)
-}
-val LocalShowcaseTheme = staticCompositionLocalOf<ShowcaseThemeState> { error("Manca ShowcaseApp") }
-
-/** Il lato del tema per i manifesti. */
-enum class ArtTone { Light, Dark, Black }
-
-/** Un manifesto. Due [BackdropArt] con la stessa [key] sono lo stesso disegno. */
-interface BackdropArt {
-  val key: Any
-  /** Costruisce i tracciati per questa misura. Si chiama quando cambia la misura, mai a ogni fotogramma. */
-  fun prepare(size: Size, density: Density, tone: ArtTone): ArtPicture
+interface GuideGlass {
+  val pieces: List<FluidForm.Slab>          // adesso, per lo sfondo che lo segue
+  fun hold(piece: Int, center: Offset)      // sotto il dito: subito
+  suspend fun settle(pose: GuidePose, velocity: Offset = Offset.Zero)   // al rilascio: con la molla
 }
 
-/** Il disegno pronto. [position] va da 0 a 1 e si legge solo in fase di disegno: scorrimento, ora, dito. */
-fun interface ArtPicture { fun DrawScope.draw(position: Float) }
+/** Quello che il mondo deve sapere a ogni fotogramma. Si legge solo in fase di disegno. */
+@Stable
+interface WorldInput {
+  val hour: Float                           // 0..24
+  val ripples: List<Ripple>                 // al massimo cinque
+  val place: PlaceFrame?                    // il luogo dentro una goccia, o a tutto schermo
+}
 
-/** Quello che una schermata riceve dal guscio. */
-@Immutable
-data class ShowcaseScope(
-  val wide: Boolean,                 // da 1000 dp: due pannelli
-  val openPlace: (String) -> Unit,
-  val openStyle: () -> Unit,
-  val showCode: (String) -> Unit,    // chiave dello snippet
-)
+/** Lo sfondo della direzione scelta. [progress] va da 0 ([from]) a 1 ([to]). */
+interface World {
+  suspend fun prepare(step: Step, size: IntSize)
+  fun DrawScope.draw(from: Step, to: Step, progress: Float, input: WorldInput)
+}
+
+/** Un passo. Esiste solo mentre si vede e durante il passaggio. */
+interface StepScene {
+  val step: Step
+  fun pose(size: IntSize, density: Density): GuidePose
+  @Composable fun Content(scope: StepScope)  // gesti, scritte sul vetro, azioni di TalkBack
+}
+
+@Stable
+interface StepScope {
+  val guide: GuideGlass
+  val input: MutableWorldInput
+  fun done()                                 // il gesto e' riuscito: il segno avanti si accende
+  fun next()                                 // solo per i passi 1 e 8, che vanno avanti da soli
+}
 ```
 
-```kotlin
-package dev.antigravity.fluidglass.art
-
-/** Il manifesto dietro a una pagina: lo dipinge, lo registra per il vetro e lo da' alla FluidScreen che contiene. */
-@Composable
-fun ArtSurface(art: BackdropArt, modifier: Modifier = Modifier, position: () -> Float = { 0f }, content: @Composable () -> Unit)
-
-/** Lo stesso manifesto dentro una card o in testa a una pagina, senza registrazione. */
-@Composable
-fun ArtPoster(art: BackdropArt, modifier: Modifier = Modifier, position: () -> Float = { 0f })
-
-/** Le quattro tavolozze del giorno e la loro miscela. [hour] da 0 a 24. */
-object Hours { fun at(hour: Float, tone: ArtTone): HourPalette }
-```
-
-**Le firme delle schermate**, che il guscio chiama e che ogni pacchetto riempie:
-
-```kotlin
-@Composable fun LuceScreen(scope: ShowcaseScope)
-@Composable fun MateriaScreen(scope: ShowcaseScope)
-@Composable fun RitmoScreen(scope: ShowcaseScope)
-@Composable fun MondoScreen(scope: ShowcaseScope)
-@Composable fun PlaceScreen(id: String, scope: ShowcaseScope, onBack: () -> Unit)
-@Composable fun StyleSheet(visible: Boolean, onDismiss: () -> Unit)
-@Composable fun CodeSheet(snippet: String?, onDismiss: () -> Unit)
-fun FluidToolbarScope.showcaseActions(scope: ShowcaseScope, developer: Boolean, snippet: String)
-```
-
-`showcaseActions` è di SO3 e mette Aspetto, e Codice quando serve, **sempre con gli stessi `id`**. Ogni schermata la chiama
-nella sua `toolbar`: così i due tasti restano fermi fra una scheda e l'altra.
+**Le regole del contratto.**
+- Una scena **non crea** superfici di vetro sue. Se ne serve un'altra, la chiede a OP1.
+- `pose` è una funzione pura: stessa misura, stessa posa. È quella che le prove confrontano.
+- Quando un passaggio comincia, OP1 chiama `settle(pose)` del passo che arriva. Una scena può accompagnarlo, non sostituirlo.
+- `done()` si può chiamare più volte e non torna indietro.
 
 ### 4.4 Il guscio
 
-L'ordine della radice, come nella galleria:
-
 1. `enableEdgeToEdge()`, poi spegnere `window.isNavigationBarContrastEnforced` da Android 10, e di nuovo a ogni cambio di
    configurazione; `fluidFirstFrame()`;
-2. `LocalFluidGlassMotionLight` attorno a `FluidTheme(settings = prefs.engine)`;
-3. `FluidSweepHost`, gli host di fogli, menu e avvisi, `ProvideFluidChrome`;
-4. `FluidAdaptiveNavigation` con dentro `FluidNavHost`: `Home` contiene `FluidTabPages`, `Place` sta sopra. Sul telefono il
-   luogo copre tutto con `FluidAdaptiveNavigationFullScreen`.
+2. `FluidTheme(settings = prefs.engine)`;
+3. il mondo, registrato una volta sola con `glassBackdropSource`;
+4. la scena di adesso e, durante il passaggio, quella che arriva;
+5. il vetro-guida, avanti, indietro, il segno;
+6. `FluidGlassModalHost` per il solo foglio Aspetto.
 
-Preferenze: `EngineSettingsStore` per `EngineSettings`, con `lastKnown()` per partire già col tema giusto; due valori nostri
-in un piccolo file dell'app.
+Non servono barra delle schede, `FluidNavHost` né barra in alto: Indietro è un `BackHandler` che torna al passo prima, e al primo passo
+lascia l'app.
 
-**Fatto quando:** l'app si apre sulle quattro schede vuote coi tre manifesti veri, su telefono e tablet, nei tre temi; da ferma
-fa zero fotogrammi; `lintDebug` è pulito; esiste la foto di ogni manifesto a 00, 06, 12 e 18 da confrontare col design.
+**La preparazione.** Appena un passo è fermo, OP1 chiama `World.prepare` per il successivo e compone la sua scena senza mostrarla.
+**La ripresa.** Si salva il passo a ogni arrivo; chi ha finito riparte dal primo.
+
+**Fatto quando:** il percorso segnaposto si fa tutto, avanti e indietro, su telefono e tablet; un passaggio interrotto a metà non fa
+salti; mai più di due scene composte; da fermo fa zero fotogrammi in ogni passo; `lintDebug` è pulito; il mondo vero è pronto almeno
+per i passi 1, 4 e 9.
 
 ## 5. I pacchetti in parallelo
 
-### OP2 · Materia
+### OP2 · Il tocco e le gocce (passi 1, 4, 5)
 
-Momenti M1–M5 (design 5.2). Ordine consigliato: **M2 Gocce per prima**, perché è la più incerta e la più importante.
+- **Prima il 4**, perché tutto il percorso si regge su come si divide e si unisce il vetro.
+- Il passo 1 è il primo fotogramma di tutta l'app: dev'essere completo subito, senza attese né dissolvenze.
+- Nel passo 5 i pezzi si distribuiscono sul tratto a distanza uguale; quando finiscono, la coda segue la punta.
+- Alla fine accorda i dieci passaggi: stessa durata percepita, stesso peso, nessun cambio di materiale a metà.
 
-- Il palco è **una** superficie `fluidPhysicsSurface`; le gocce sono pezzi di `FluidForm.Group`, non nodi separati.
-- Sotto il dito `snapTo`; al rilascio `morphTo`. Mai `driveExternally` sullo stesso stato: dopo, `morphTo` non si vede più.
-- Il dito lo ascolta un nodo che non si muove.
-- `progress` si legge solo in fase di disegno; in composizione c'è `isMorphing`.
-- Le coordinate delle forme sono pixel: si convertono una volta con la densità.
+**Fatto quando:** si tira, si stacca e si riattacca senza salti; un tratto qualsiasi diventa vetro; l'apertura parte entro un fotogramma
+dal tocco; sotto Android 13 tutto funziona senza ponti.
 
-**Fatto quando:** da una a otto gocce si trascinano e si fondono senza salti; un disegno qualsiasi diventa vetro; ogni gesto ha
-un tasto o un'azione di TalkBack; sotto Android 13 tutto funziona senza ponti.
+### SO1 · Il giorno e il buio (passi 2, 3)
 
-### SO1 · Luce
+- Il cursore è uno solo ed è di SO1: lo usa anche il passo 9.
+- L'ora cambia il mondo solo in fase di disegno: niente ricomposizioni mentre si trascina.
+- Nel passo 3 la scritta cambia **insieme** all'inchiostro, non prima: si ascolta il lato deciso dall'engine.
 
-Momenti L1–L5 e l'apertura (design 5.1 e 6).
+**Fatto quando:** da 00 a 24 senza un fotogramma lungo; la targa gira una volta sola per attraversamento, a tre velocità diverse, e resta
+sopra 4,5:1 anche a cavallo del confine.
 
-- La lista è vuota e alta cinque schermi; il manifesto sta in `ArtSurface` e legge lo scorrimento in fase di disegno.
-- Orologio, sole e luna in un `FluidGlassContainer` nell'`overlay`: serve il contenitore perché l'inchiostro giri. La lente
-  sta fuori.
-- Un `BackHandler` non serve: Luce è la partenza.
+### SO2 · Il battito e il lancio (passi 6, 7)
 
-**Fatto quando:** scorrendo da 00 a 24 il vetro gira **esattamente due volte**, mai di più, a tre velocità diverse; il testo
-dell'orologio resta sopra 4,5:1 alle quattro ore; la lente piega gli anelli in modo visibile in una foto ferma.
+- La fisica del lancio è una classe senza Compose, provabile da sola: posizione, velocità, urti.
+- Le onde sono dati (`Ripple`): le disegna il mondo.
+- Ogni tamburo ha il suo colpo di tatto; quattro colpi a tempo devono sembrare un ritmo, non una raffica.
 
-### SO2 · Ritmo
+**Fatto quando:** dieci colpi in due secondi non perdono fotogrammi né vibrazioni; la goccia non esce mai dallo schermo, neanche girando
+il tablet a metà volo.
 
-Momenti R1–R8 (design 5.3).
+### OP4 · I luoghi (passi 8, 9, 10)
 
-- Prima `DayModel`: una classe senza Compose, provabile da sola, con dati fissi e tutte le regole di collegamento.
-- Le card sono piene. Vetro solo in barra, fogli e comandi.
-- Il timer pubblica una `FluidActivity` con `FluidActivityTime.until(…)`: nessun orologio nostro.
+- **Prima il passaggio dal 8 al 9**, il più importante dell'app: la goccia cresce e il luogo dentro cresce con lei, senza cambiare
+  immagine a metà.
+- I luoghi si disegnano nella registrazione dello sfondo, sotto il vetro: mai un vetro che contiene un altro vetro.
+- Nel passo 10 la misura della goccia segue il dito; lasciata a metà torna su con la sua velocità.
 
-**Fatto quando:** ogni comando cambia almeno un'altra cosa in pagina; il timer si vede cambiando scheda; due fogli sovrapposti
-si chiudono uno alla volta con Indietro; le colonne del tablet non lasciano buchi.
+**Fatto quando:** entrare e uscire funziona anche interrotto; l'ora scorre fluida; con otto luoghi in vista la memoria resta sotto 150 MB
+di immagini.
 
-### SO3 · Aspetto, codice, icona, testi
+### SO3 · La fine, Aspetto, icona, testi
 
-Design 5.5, 5.6 e 2.7. **Parte per primo fra i sei**, perché tutti chiamano `showcaseActions`.
+- La schermata dell'engine (design 4): dieci passi, Codice, Fotogrammi, Componenti, GitHub, Ricomincia.
+- Codice: ogni frammento è una funzione vera nelle prove; una prova confronta il testo mostrato con quello compilato.
+- Fotogrammi: misura con `Window.addOnFrameMetricsAvailableListener`, al massimo due aggiornamenti al secondo, e lo zero scritto una
+  volta sola: non deve essere lui a tenere sveglio lo schermo.
+- Componenti: sei esempi vivi, uno alla volta.
+- Aspetto dietro un tasto solo; licenze e aggiornamento. Due o tre varianti dell'icona per Alessio.
 
-- Onda di colore (A1): misurare per prima cosa il fotogramma a metà onda. Se supera due fotogrammi, l'accento si applica prima.
-- Ogni snippet è una funzione vera nelle prove; una prova confronta il testo mostrato con quello compilato.
-- Due o tre varianti dell'icona, come immagini, da far scegliere ad Alessio.
-- Rilegge i testi inglesi di **tutti** i pacchetti e segnala le correzioni a chi li possiede.
-
-**Fatto quando:** ogni voce del foglio cambia l'app senza chiuderlo; le scelte restano dopo un riavvio; licenze e aggiornamento
-ci sono; con «Per chi sviluppa» spento non si vede nessuna differenza.
-
-### OP4 · Mondo
-
-Momenti W1–W9 e i quattro pittori dei luoghi (design 5.4 e 2.3).
-
-- **Prima i pittori**, con la foto dei dodici luoghi a quattro ore. Regola: media sotto 0,43 o sopra 0,70.
-- Le card usano `fluidGridItems` dentro `FluidScreen`: una griglia pigra dentro la lista non scorre.
-- `fluidZoomSource` va in testa alla catena dei modificatori della card.
-- Le miniature sono immagini pronte grandi quanto la card; nella pagina il luogo si ridisegna con i tracciati già pronti.
-- La cartolina da condividere si disegna fuori dal thread principale e si consegna con `FluidShareItem.file`.
-
-**Fatto quando:** apri, trascina giù e Indietro funzionano anche interrotti a metà; il cursore dell'ora è fluido; la selezione
-trasforma la tab bar e torna; «Annulla» rimette le card dov'erano; sul tablet sdraiato i due pannelli non si coprono.
+**Fatto quando:** da qui si torna a ogni passo e ritorno; da fermo il contatore dice zero; le licenze ci sono; i testi inglesi di tutto
+il percorso sono riletti.
 
 ### SO4 · Le prove
 
-La suite si scrive contro i **contratti**, quindi parte insieme agli altri. Matrice minima, per ogni schermata:
+La suite si scrive contro i **contratti**, quindi parte insieme agli altri. Matrice minima, per ogni passo:
 
 | asse | valori |
 |---|---|
@@ -335,15 +324,17 @@ La suite si scrive contro i **contratti**, quindi parte insieme agli altri. Matr
 Non serve ogni combinazione: si parte da un caso di base e si cambia un asse alla volta.
 
 **Che cosa si prova:**
-- ogni schermata si apre, si scorre, si ricrea e si richiude senza cadere;
-- **zero fotogrammi** nei due secondi dopo l'assestamento, con l'orologio di prova fermo;
-- al massimo otto superfici di vetro;
-- in Luce il lato del vetro gira due volte;
-- contrasto del testo sul vetro alle quattro ore;
-- nessun testo tagliato al 200%;
-- ogni comando ha un nome per TalkBack, e ogni gesto un'alternativa;
-- le chiavi di `values/` e `values-it/` sono le stesse;
-- `Route.key` e `id` dei tasti non sono cambiati.
+- il percorso intero, avanti e indietro, senza cadere; ricreazione dell'attività in ogni passo;
+- **zero fotogrammi** nei due secondi dopo l'assestamento, in ogni passo, con l'orologio di prova fermo;
+- **mai più di due scene** composte; al massimo quattro superfici di vetro in vista;
+- ogni passaggio interrotto al 20, 50 e 80%: la forma del vetro non salta;
+- `pose` di ogni passo nelle tre finestre: tutto dentro lo schermo, comandi compresi;
+- `done()` arriva col gesto giusto e non con uno a caso;
+- la ripresa: chiusa e riaperta, l'app è allo stesso passo;
+- contrasto della frase e delle scritte sul vetro in ogni passo;
+- nessun testo tagliato al 200%; ogni passo ha un nome, uno stato e un'azione per TalkBack;
+- movimento ridotto: il percorso si fa tutto;
+- le chiavi di `values/` e `values-it/` sono le stesse; `Step.key` non cambia.
 
 Vetro nuovo in Robolectric: SDK 35, `@GraphicsMode(NATIVE)` e
 `FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)`. I ripieghi con `@Config(sdk = [32])` e simili.
@@ -361,25 +352,25 @@ interface Regia {
   fun start(intent: Intent?): RegiaStart?              // null: avvio normale
   @Composable fun Overlay()                            // cerchio del dito
 }
-@Immutable data class RegiaStart(val route: Route, val prefs: ShowcasePrefs, val hour: Float?, val hints: Boolean, val script: String?)
+@Immutable data class RegiaStart(val step: Step, val hour: Float?, val place: String?, val phrases: Boolean, val script: String?)
 ```
 
 `src/regia/` e `src/senzaRegia/` definiscono tutte e due `val regia: Regia`; la seconda non fa niente.
 
 | extra di lancio | valori |
 |---|---|
-| `film.scene` | `luce`, `materia.gocce`, `ritmo`, `mondo.aurea`, … |
-| `film.theme` | `light`, `dark`, `amoled` |
-| `film.accent` | `iris`, `fluid`, `ember`, `jade` |
+| `film.step` | le chiavi di `Step`: `touch`, `day`, … |
+| `film.place` | `aurea`, `kessar`, … |
+| `film.phrases` | `0` nasconde le frasi |
 | `film.hour` | da 0 a 24 |
 | `film.touch` | `1` mostra il cerchio |
-| `film.play` | da `v1` a `v8`: rifà i gesti da sola dopo 1 secondo |
+| `film.play` | da `v1` a `v7`, oppure `all`: rifà i gesti da sola dopo 1 secondo |
 
 **I gesti automatici** partono da dentro l'app: a ogni fotogramma dello schermo un punto di una curva diventa un tocco
 consegnato alla finestra. Guidare il telefono dal PC non va bene: fra un comando e l'altro passano da 0,3 a 9 secondi.
 
-**Fatto quando:** V1–V8 partono con un comando; due riprese di fila hanno gli stessi gesti; nell'APK `release` non c'è nessuna
-stringa `film.` né classe della Regia (controllo automatico sul dex).
+**Fatto quando:** V1–V7 partono con un comando, e `all` fa il percorso intero senza fermarsi; due riprese di fila hanno gli stessi
+gesti; nell'APK `release` non c'è nessuna stringa `film.` né classe della Regia (controllo automatico sul dex).
 
 ## 7. Integrazione e dispositivi
 
@@ -393,15 +384,17 @@ l'integrazione.
 
 | | S25 | Tab S9 |
 |---|---|---|
-| i momenti L, M, R, W uno per uno | ✓ | ✓ in piedi e sdraiato |
-| tre temi, luminosità bassa e alta | ✓ | ✓ |
-| Perfetto su Luce, Gocce, apertura di un luogo | ✓ | ✓ |
-| contatore a zero da fermo, in ogni scheda | ✓ | ✓ |
+| i dieci passi e la fine, uno per uno | ✓ | ✓ in piedi e sdraiato |
+| i dieci passaggi, avanti e indietro, anche interrotti | ✓ | ✓ |
+| luminosità bassa e alta, e il sole vero sullo schermo | ✓ | ✓ |
+| Perfetto sui passaggi 1→2, 3→4, 8→9 e sul trascinamento dell'ora | ✓ | ✓ |
+| contatore a zero da fermo, in ogni passo | ✓ | ✓ |
+| memoria dopo tre giri interi | ✓ | ✓ |
 | rotazione e finestra divisa a metà gesto | — | ✓ |
-| L5 con il telefono in mano | ✓ | ✓ |
+| il percorso con una mano sola | ✓ | — |
 
-**Numeri scelti guardando, non calcolando:** raggio del ponte (M2), grandezza della lente (L3), forza della Calma (2.3), fascia di
-passaggio fra le ore (2.2). Si provano due o tre valori e sceglie Alessio.
+**Numeri scelti guardando, non calcolando:** raggio del ponte (passi 4 e 5), durata dei passaggi, velocità del cerchio che si apre
+(passo 1), quanto si deve trascinare per rientrare (passo 10). Si provano due o tre valori e sceglie Alessio.
 
 ## 8. La revisione cieca dei tre critici
 
@@ -425,12 +418,13 @@ Tre critici guardano **lo stesso materiale, ognuno per conto suo**: Opus 5.6, GP
 
 **Che cosa si controlla nel giro 2.**
 
-1. **A prima vista:** ogni schermata regge come immagine di copertina; si capisce che cosa toccare senza leggere.
+1. **A prima vista:** ogni passo regge come immagine di copertina; in tre secondi si capisce che cosa fare; nessun passaggio sembra un
+   taglio o una dissolvenza.
 2. **Architettura:** contratti rispettati, file al loro posto, zero dipendenze di troppo, nessun `INVISIBLE_MEMBER` fuori dalle
    prove.
-3. **Vetro:** nessuna scala o ombra su un nodo di vetro, un solo fondale di pagina, nessun vetro dentro la registrazione che
-   lo contiene, conteggio delle superfici.
-4. **Resa e contrasto** dalle catture, nei tre temi.
+3. **Vetro:** un vetro-guida solo per tutto il percorso, nessuna scala o ombra sul suo nodo, un solo fondale, nessun vetro dentro la
+   registrazione che lo contiene, conteggio delle superfici.
+4. **Resa e contrasto** dalle catture di ogni passo.
 5. **120 Hz:** ricomposizioni durante lo scorrimento, letture di stato fuori dalla fase di disegno, oggetti creati a ogni
    fotogramma.
 6. **Rilascio:** `lintDebug`, `lintVitalRelease`, `assembleRelease` con R8, `tools/allineamento-16kb.py`, firma `pampa.jks` con v1,
@@ -465,10 +459,11 @@ Solo con l'ok esplicito di Alessio, dopo R40 e riprese.
 | rischio | segnale | che cosa si fa |
 |---|---|---|
 | La rinomina rompe qualcosa in `:sample` | una prova che prima passava cade | piano B di 4.1; nessun altro parte finché non è verde |
-| Il raggio del ponte delle gocce non convince | in M2 le gocce scattano o non si tirano | gocce più grandi, più vicine; si sceglie sul telefono |
-| L'onda di colore perde un fotogramma | fotogramma lungo a metà onda | accento applicato prima dell'onda |
-| Un manifesto stanca | troppo contrasto sullo schermo vero | si abbassa la forza degli anelli lontani, non si tornano a usare le sfumature |
-| L'ora del luogo costa troppo | cursore a scatti | colori aggiornati ogni due fotogrammi, tracciati fermi |
+| E1 o E2 non si fanno, o arrivano tardi | OP1 non riesce ad avere il vetro limpido, o le gocce ferme si separano | i ripieghi del design 8.2; si perde un po' di trasparenza, non il percorso |
+| `morphTo` fra gruppi con pezzi in numero diverso non convince | nei passaggi il vetro scatta o si accartoccia | sempre otto pezzi: quelli che non servono stanno dentro agli altri |
+| Il mondo scelto costa troppo durante i passaggi | fotogrammi sopra 8,3 ms su Perfetto | metà risoluzione finché si muove, piena da fermo; poi campi calcolati prima |
+| Un passo non si capisce | alla prova dei tre secondi si sbaglia gesto | si cambia la posa iniziale, non si aggiunge testo |
+| Dieci passi stancano | chi prova salta gli ultimi | si tolgono il 3 e il 6; i contratti non cambiano |
 | La R40 cambia un pezzo usato qui | la compilazione cade allineando | si aggiorna chi possiede il file; nessuna copia dell'engine nell'app |
 | Limite dell'account secondario | Opus e Sonnet fermi | si usa l'altro secondario (PC o VM), poi si aspetta o si chiede ad Alessio; mai il primario da soli. Astra e Neon non prendono i pacchetti grandi al loro posto |
 | I critici non sono davvero ciechi | un rapporto cita un pacchetto, un ramo o un altro critico | quel rapporto si butta e si rifà con un critico nuovo |
@@ -481,11 +476,12 @@ Da copiare, riempiendo le parti fra parentesi quadre.
 > `docs/fluid-glass-app/piano-costruzione.md`, poi la skill `fluid-engine` per i componenti che usi. Parti dal commit **[sha di OP1]** sul
 > ramo **[ramo]**. Tocca **solo** i file del tuo pacchetto (sezione 3 del piano). Non modificare l'engine né `:sample`: se trovi
 > un difetto, scrivilo. Usa solo API che esistono, controllate nei sorgenti. Le build passano dalla coda `gradle-slots`. Niente
-> push e niente tag. Alla fine: commit, elenco dei momenti fatti, foto in chiaro, scuro e AMOLED su telefono e tablet, prove
+> push e niente tag. Alla fine: commit, foto di ogni passo su telefono e tablet, la striscia di ogni passaggio, prove
 > lanciate con il loro esito, e che cosa **non** hai potuto verificare.
 
 ## 12. Che cosa non è verificato in questo piano
 
-- Nessuna build è stata lanciata: la rinomina di `:sample` e il modulo nuovo sono scritti a tavolino.
+- Nessuna build è stata lanciata: la rinomina di `:sample`, il modulo nuovo e i contratti sono scritti a tavolino.
+- Il vetro-guida unico (un `FluidPhysicsState` che attraversa undici scene) è provato nella pagina, non con l'engine.
 - Che l'id impostato per variante passi anche all'APK delle prove su dispositivo va controllato in OP1.
 - Che gli account rispondano viene da chi coordina, non da un controllo fatto qui.

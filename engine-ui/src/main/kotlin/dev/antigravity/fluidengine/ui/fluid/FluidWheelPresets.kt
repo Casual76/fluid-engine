@@ -156,6 +156,7 @@ class FluidDurationWheelState {
   private data class Config(val maxHours: Int, val showSeconds: Boolean, val minuteInterval: Int, val minimumSeconds: Long)
 
   internal val hold = FluidWheelHold()
+  private var bindOwner: Any? = null
   private var attached: Boolean = false
   private var config: Config? = null
   private var composedSeconds: Long? = null
@@ -214,7 +215,7 @@ class FluidDurationWheelState {
     val result = showing(base)
     if (hold.turning) {
       val changed = result != base
-      hold.stop(recheckRejection = changed)
+      hold.stop(recheckRejection = true)
       if (changed) setPending(result, composedSeconds)
       onStopCommit?.invoke(result)
     }
@@ -253,7 +254,9 @@ class FluidDurationWheelState {
   ) {
     val next = Config(maxHours, showSeconds, minuteInterval, minimumSeconds)
     val bindScope = rememberCoroutineScope()
+    val token = remember { Any() }
     val changed = attached && composedSeconds != shown
+    bindOwner = token
     attached = true
     config = next
     composedSeconds = shown
@@ -270,18 +273,21 @@ class FluidDurationWheelState {
         attachedVersion++
       }
     }
-    DisposableEffect(this) {
+    DisposableEffect(this, token) {
       onDispose {
-        attached = false
-        config = null
-        composedSeconds = null
-        boundLatest = null
-        onStopCommit = null
-        scope = null
-        readBeforeAttach = false
-        clearPending()
-        if (snapshotSeconds != null) snapshotSeconds = null
-        attachedVersion++
+        if (bindOwner === token) {
+          bindOwner = null
+          attached = false
+          config = null
+          composedSeconds = null
+          boundLatest = null
+          onStopCommit = null
+          scope = null
+          readBeforeAttach = false
+          clearPending()
+          if (snapshotSeconds != null) snapshotSeconds = null
+          attachedVersion++
+        }
       }
     }
   }
@@ -469,6 +475,7 @@ class FluidTimeWheelState {
   private data class Columns(val hour: Int, val minute: Int, val period: Int, val interval: Int)
 
   internal val hold = FluidWheelHold()
+  private var bindOwner: Any? = null
   private var attached: Boolean = false
   private var columns: Columns? = null
   private var composedTime: LocalTime? = null
@@ -605,7 +612,9 @@ class FluidTimeWheelState {
   ) {
     val next = Columns(hour, minute, period, interval)
     val bindScope = rememberCoroutineScope()
+    val token = remember { Any() }
     val changed = attached && composedTime != shown
+    bindOwner = token
     attached = true
     columns = next
     composedTime = shown
@@ -622,18 +631,21 @@ class FluidTimeWheelState {
         attachedVersion++
       }
     }
-    DisposableEffect(this) {
+    DisposableEffect(this, token) {
       onDispose {
-        attached = false
-        columns = null
-        composedTime = null
-        boundLatest = null
-        onStopCommit = null
-        scope = null
-        readBeforeAttach = false
-        clearPending()
-        if (snapshotTime != null) snapshotTime = null
-        attachedVersion++
+        if (bindOwner === token) {
+          bindOwner = null
+          attached = false
+          columns = null
+          composedTime = null
+          boundLatest = null
+          onStopCommit = null
+          scope = null
+          readBeforeAttach = false
+          clearPending()
+          if (snapshotTime != null) snapshotTime = null
+          attachedVersion++
+        }
       }
     }
   }

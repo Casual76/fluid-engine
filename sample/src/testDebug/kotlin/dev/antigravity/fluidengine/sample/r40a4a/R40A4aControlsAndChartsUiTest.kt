@@ -377,7 +377,8 @@ class R40A4aControlsAndChartsUiTest {
     assertEquals("nessun longClick retroattivo dopo la scadenza disarmata", 0, longClicks)
     assertEquals("click consegnato al rilascio", 1, clicks)
 
-    // Caso 2: rimosso prima della soglia + piccolo movimento (deadline=MAX_VALUE), poi rimesso dopo la soglia + movimento.
+    // Caso 2: rimosso prima della soglia + micro-spostamento 1px, avanza oltre la soglia, poi rimesso dopo la soglia + UP.
+    // Non deve scattare alcun onLongClick retroattivo; al rilascio consegna onClick.
     compose.onNodeWithTag("fw29-long-restore").performTouchInput {
       down(center)
       advanceEventTime(100)
@@ -393,11 +394,35 @@ class R40A4aControlsAndChartsUiTest {
     compose.runOnIdle { hasLongClick = true }
     compose.waitForIdle()
     compose.onNodeWithTag("fw29-long-restore").performTouchInput {
-      moveBy(Offset(1f, 0f), delayMillis = 700)
+      advanceEventTime(700)
       up()
     }
     compose.waitForIdle()
-    assertTrue("nessun crash e gesto concluso pulitamente", clicks + longClicks >= 2)
+    assertEquals("nessun longClick retroattivo dopo micro-spostamento 1px e ripristino dopo soglia", 0, longClicks)
+    assertEquals("click consegnato al rilascio anche nel caso 2", 2, clicks)
+
+    // Caso 3: rimosso prima della soglia + micro-spostamento 1px, ma ripristinato PRIMA della soglia -> longClick scatta.
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      down(center)
+      advanceEventTime(100)
+    }
+    compose.runOnIdle { hasLongClick = false }
+    compose.waitForIdle()
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      moveBy(Offset(1f, 0f), delayMillis = 50)
+    }
+    compose.waitForIdle()
+    compose.runOnIdle { hasLongClick = true }
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(700)
+    compose.waitForIdle()
+    compose.onNodeWithTag("fw29-long-restore").performTouchInput {
+      advanceEventTime(700)
+      up()
+    }
+    compose.waitForIdle()
+    assertEquals("ripristinato prima della soglia con micro-spostamento 1px: longClick scatta regolarmente", 1, longClicks)
+    assertEquals("dopo il longClick del caso 3 non scatta click", 2, clicks)
   }
 
   // ==============================================================================================================
@@ -679,6 +704,45 @@ class R40A4aControlsAndChartsUiTest {
     selected = null
     performChartAction("Valore successivo")
     assertEquals("dopo il tap fuori area il cursore deve ripartire da 0 (non da 1)", 0, selected)
+  }
+
+  @Test
+  fun `P-120 grafico controllato che ignora step() con selectedIndex non nullo non lascia a11yCursor stantio quando passa a null`() {
+    var selected by mutableStateOf<Int?>(2)
+    val groups = listOf(
+      FluidBarGroup("Lun", listOf(10f)),
+      FluidBarGroup("Mar", listOf(20f)),
+      FluidBarGroup("Mer", listOf(30f)),
+      FluidBarGroup("Gio", listOf(40f)),
+      FluidBarGroup("Ven", listOf(50f)),
+    )
+    show {
+      FluidBarChart(
+        groups = groups,
+        series = listOf(FluidChartSeries("Mail")),
+        selectedIndex = selected,
+        onSelectedChange = { /* l'app ignora lo step mentre selected == 2 */ },
+        contentDescription = "Settimana",
+      )
+    }
+
+    // L'app ignora Valore successivo mentre selectedIndex == 2.
+    performChartAction("Valore successivo")
+    assertEquals(2, selected)
+
+    // Poi l'app porta selectedIndex a null sugli stessi dati: non deve riemergere un a11yCursor stantio su 3.
+    compose.runOnIdle { selected = null }
+    compose.waitForIdle()
+
+    val chartNode = chartStops().first { it.config.contains(SemanticsActions.CustomActions) }
+    assertNull(
+      "a selectedIndex=null dopo step ignorato non deve comparire stateDescription stantio",
+      chartNode.config.getOrNull(SemanticsProperties.StateDescription),
+    )
+    assertFalse(
+      "non deve comparire l'azione Togli la scelta su cursore stantio",
+      chartCustomActions().any { it.label == "Togli la scelta" },
+    )
   }
 
   @Test

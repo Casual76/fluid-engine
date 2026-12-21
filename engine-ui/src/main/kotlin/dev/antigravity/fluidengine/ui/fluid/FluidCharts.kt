@@ -569,7 +569,7 @@ internal fun rememberFluidChartSelection(
     count = count,
     accessibleIndex = accessible,
     onAccessibleChange = { next ->
-      if (callback != null && a11yCursor.value != next) a11yCursor.value = next
+      if (current == null && callback != null && a11yCursor.value != next) a11yCursor.value = next
     },
   )
 }

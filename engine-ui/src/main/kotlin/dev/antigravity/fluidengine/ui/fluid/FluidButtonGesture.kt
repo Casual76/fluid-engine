@@ -449,7 +449,7 @@ private class FluidButtonGestureNode(
         var clicks = false
         try {
           while (true) {
-            val deadline = if (this@FluidButtonGestureNode.onLongClick != null) gesture.nextDeadline else Long.MAX_VALUE
+            val deadline = gesture.nextDeadline
             val event = if (deadline == Long.MAX_VALUE) {
               awaitPointerEvent()
             } else {

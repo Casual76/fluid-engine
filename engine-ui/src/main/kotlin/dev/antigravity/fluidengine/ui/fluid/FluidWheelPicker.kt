@@ -438,6 +438,7 @@ fun FluidWheelPicker(
 @Stable
 class FluidWheelPickerState {
   internal val hold = FluidWheelHold()
+  private var bindOwner: Any? = null
   private var attached: Boolean = false
   private var boundColumns: List<FluidWheelColumn> = emptyList()
   private var composedSelected: List<Int> = emptyList()
@@ -553,7 +554,9 @@ class FluidWheelPickerState {
   internal fun Bind(columns: List<FluidWheelColumn>) {
     val selected = columns.map { it.selected }
     val bindScope = rememberCoroutineScope()
+    val token = remember { Any() }
     val changed = attached && composedSelected != selected
+    bindOwner = token
     attached = true
     boundColumns = columns
     composedSelected = selected
@@ -568,16 +571,19 @@ class FluidWheelPickerState {
         attachedVersion++
       }
     }
-    DisposableEffect(this) {
+    DisposableEffect(this, token) {
       onDispose {
-        attached = false
-        boundColumns = emptyList()
-        composedSelected = emptyList()
-        scope = null
-        readBeforeAttach = false
-        clearPending()
-        if (snapshotSelected != null) snapshotSelected = null
-        attachedVersion++
+        if (bindOwner === token) {
+          bindOwner = null
+          attached = false
+          boundColumns = emptyList()
+          composedSelected = emptyList()
+          scope = null
+          readBeforeAttach = false
+          clearPending()
+          if (snapshotSelected != null) snapshotSelected = null
+          attachedVersion++
+        }
       }
     }
   }
@@ -1164,7 +1170,7 @@ internal class FluidWheelDriver(
       inertia.snapTo(row)
       position = row
       notches.restart(landed)
-      if (recheckRejection && !dragging) {
+      if (!dragging && (recheckRejection || chosen() != landed)) {
         job = scope.launch {
           withFrameNanos(frame)
           withFrameNanos(frame)

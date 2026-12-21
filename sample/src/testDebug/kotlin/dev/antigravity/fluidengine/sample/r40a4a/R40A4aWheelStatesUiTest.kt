@@ -1,3 +1,5 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package dev.antigravity.fluidengine.sample.r40a4a
 
 import androidx.activity.ComponentActivity
@@ -9,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
@@ -468,5 +472,100 @@ class R40A4aWheelStatesUiTest {
       handle.dispose()
     }
     assertEquals("0 scritture snapshot a riposo", 0, writes)
+  }
+
+  // --- R40-A4a · Revisione 2, rilievo 1: re-key nello stesso frame con lo stesso state ---
+
+  @Test
+  fun `P-119 re-key nello stesso fotogramma con lo stesso state su tutte e tre le ruote non scollega lo state`() {
+    var gen by mutableIntStateOf(0)
+    val t0 = LocalTime.of(11, 20)
+    val d0 = 420L
+    val p0 = 9
+    lateinit var timeState: FluidTimeWheelState
+    lateinit var durationState: FluidDurationWheelState
+    lateinit var pickerState: FluidWheelPickerState
+
+    show {
+      timeState = rememberFluidTimeWheelState()
+      durationState = rememberFluidDurationWheelState()
+      pickerState = rememberFluidWheelPickerState()
+      key(gen) {
+        Column {
+          FluidTimeWheel(time = t0, onTimeChange = {}, use24Hour = true, locale = Locale.ITALY, state = timeState)
+          FluidDurationWheel(seconds = d0, onSecondsChange = {}, showSeconds = false, state = durationState)
+          FluidWheelPicker(
+            count = 30,
+            selected = p0,
+            onSelectedChange = {},
+            label = { it.toString() },
+            contentDescription = "R",
+            state = pickerState,
+          )
+        }
+      }
+    }
+
+    assertEquals(t0, timeState.time)
+    assertEquals(d0, durationState.seconds)
+    assertEquals(p0, pickerState.selectedIndex)
+
+    compose.runOnIdle { gen = 1 }
+    frames(4)
+
+    assertEquals("FluidTimeWheelState.time deve restare collegato dopo re-key", t0, timeState.time)
+    assertEquals("FluidTimeWheelState.stop() deve restare collegato dopo re-key", t0, compose.runOnIdle { timeState.stop() })
+    assertEquals("FluidDurationWheelState.seconds deve restare collegato dopo re-key", d0, durationState.seconds)
+    assertEquals("FluidDurationWheelState.stop() deve restare collegato dopo re-key", d0, compose.runOnIdle { durationState.stop() })
+    assertEquals("FluidWheelPickerState.selectedIndex deve restare collegato dopo re-key", p0, pickerState.selectedIndex)
+    assertEquals("FluidWheelPickerState.indices deve restare collegato dopo re-key", listOf(p0), pickerState.indices)
+    assertEquals("FluidWheelPickerState.stop() deve restare collegato dopo re-key", listOf(p0), compose.runOnIdle { pickerState.stop() })
+  }
+
+  // --- R40-A4a · Revisione 2, rilievo 2: FluidDurationWheel sotto minimumSeconds con reducedMotion ---
+
+  @Test
+  fun `P-119 FluidDurationWheel sotto minimumSeconds con reducedMotion torna visivamente al minimo dopo stop()`() {
+    var seconds by mutableLongStateOf(60L)
+    lateinit var state: FluidDurationWheelState
+
+    compose.setContent {
+      FluidTheme(settings = remember { EngineSettings() }, systemBars = false) {
+        CompositionLocalProvider(
+          LocalFluidLabels provides FluidLabels(),
+          LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = 0f),
+        ) {
+          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            state = rememberFluidDurationWheelState()
+            FluidDurationWheel(
+              seconds = seconds,
+              onSecondsChange = { seconds = it },
+              showSeconds = false,
+              state = state,
+            )
+          }
+        }
+      }
+    }
+    compose.waitForIdle()
+    compose.mainClock.autoAdvance = false
+
+    // Trascina la colonna Minuti da 1 giu' a 0 (sotto minimumSeconds = 60L) e tienila in giro fino a stop().
+    compose.onNodeWithContentDescription("Minuti").performTouchInput {
+      down(center)
+      moveBy(Offset(0f, 30f), delayMillis = 16)
+      moveBy(Offset(0f, 70f), delayMillis = 16)
+      up()
+    }
+    frames(1)
+    assertTrue("la ruota minuti deve stare ancora girando prima di stop()", state.turning)
+    assertEquals("la colonna minuti e' su 0 prima di stop()", 0, state.hold.drivers[1].centred)
+
+    val stopped = compose.runOnIdle { state.stop() }
+    assertEquals("stop() restituisce il minimo 60L", 60L, stopped)
+    frames(10)
+    assertEquals("dopo il rientro la colonna minuti torna visivamente a 1 (non congelata su 0)", 1, state.hold.drivers[1].centred)
+    assertEquals(60L, state.seconds)
+    assertEquals(60L, seconds)
   }
 }

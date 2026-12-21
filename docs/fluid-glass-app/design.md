@@ -180,7 +180,7 @@ Un fotogramma dura 8,3 ms, vetro compreso. **Niente di questo è stato misurato 
 | **B** | la più pesante per la GPU: rumore, distanza dalle gocce e nove passi d'ombra per pixel | zero | grana già pronta in un'immagine; si ridisegna solo attorno al vetro che si muove; metà risoluzione |
 | **C** | la più leggera per la GPU: due immagini mescolate e una inclinata | zero | il costo è memoria: circa 10 MB per immagine aperta, una dozzina in vista. Si aprono prima quelle del passo dopo |
 
-**Peso nell'APK**, dai file della pagina: A e B circa 0,7 MB di rilievi; C circa 16 MB sul telefono, 20 MB con le immagini
+**Peso nell'APK**, dai file della pagina: A e B circa 0,7 MB di rilievi; C circa 16 MB sul telefono, 21 MB con le immagini
 orizzontali del tablet.
 
 ### 5.2 Come si disegnano gli sfondi

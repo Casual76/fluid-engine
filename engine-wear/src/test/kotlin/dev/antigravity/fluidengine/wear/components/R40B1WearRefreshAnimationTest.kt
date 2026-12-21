@@ -4,23 +4,29 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.RenderNode
 import android.os.Looper
+import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -61,6 +67,7 @@ class R40B1WearRefreshAnimationTest {
     policyScale: Float = 1f,
     systemScale: Float = 1f,
     withScaffold: Boolean = true,
+    refreshFromBezel: Boolean = false,
     onRefreshRequested: (Harness.() -> Unit)? = null,
     body: Harness.() -> Unit,
   ) {
@@ -92,12 +99,13 @@ class R40B1WearRefreshAnimationTest {
                   onRefreshRequested?.invoke(harness)
                 },
                 refreshing = harness.refreshing,
-                refreshFromBezel = false,
+                refreshFromBezel = refreshFromBezel,
               ) {
                 items((1..12).toList()) { Box(Modifier.fillMaxWidth().height(40.dp)) }
               }
             } else {
               val listState = rememberTransformingLazyColumnState()
+              val focus = remember { FocusRequester() }
               val refresh = rememberWearRefresh(
                 state = listState,
                 onRefresh = {
@@ -105,10 +113,19 @@ class R40B1WearRefreshAnimationTest {
                   onRefreshRequested?.invoke(harness)
                 },
                 refreshing = harness.refreshing,
-                refreshFromBezel = false,
+                refreshFromBezel = refreshFromBezel,
               )
+              if (refreshFromBezel) {
+                LaunchedEffect(focus) { focus.requestFocus() }
+              }
               Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                TransformingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(refresh.modifier)) {
+                TransformingLazyColumn(
+                  state = listState,
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .then(refresh.modifier)
+                    .then(if (refreshFromBezel) Modifier.focusRequester(focus).focusable() else Modifier),
+                ) {
                   items(12) { Box(Modifier.fillMaxWidth().height(40.dp)) }
                 }
                 refresh.Indicator()
@@ -174,6 +191,24 @@ class R40B1WearRefreshAnimationTest {
       val up = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_UP, cx, endY, 0)
       try { activity.window.decorView.dispatchTouchEvent(up) } finally { up.recycle() }
       tick()
+    }
+
+    fun bezelDetent(amount: Float = 1f) {
+      eventTimeMs += 16L
+      val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0 })
+      val coords = arrayOf(MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, amount) })
+      val event = MotionEvent.obtain(
+        eventTimeMs, eventTimeMs, MotionEvent.ACTION_SCROLL, 1, props, coords,
+        0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0,
+      )
+      try { activity.dispatchGenericMotionEvent(event) } finally { event.recycle() }
+      tick()
+    }
+
+    fun triggerBezelRefresh() {
+      repeat(3) { bezelDetent(1f) }
+      // Supera RotaryReleaseMillis (220 ms ≈ 14 tick).
+      repeat(16) { tick() }
     }
 
     fun tick(draw: Boolean = true) {
@@ -375,6 +410,106 @@ class R40B1WearRefreshAnimationTest {
           enterWorst / enterTotal < 0.75,
         )
         assertTrue("servono fotogrammi intermedi dopo pull ignorato: mid=$enterMid", enterMid >= 3)
+      } finally {
+        baseline.recycle()
+      }
+    }
+
+  @Test
+  fun `ghiera passa a refreshing senza molla attiva ne crolli su uscita rapida`() =
+    runScenario(withScaffold = false, refreshFromBezel = true, onRefreshRequested = { refreshing = true }) {
+      assertFalse("riposo iniziale 0 awaiter", clock.hasAwaiters)
+      val baseline = capture()
+      try {
+        triggerBezelRefresh()
+        repeat(2) { tick() }
+        assertEquals("la ghiera deve invocare onRefresh", 1, refreshCalls)
+        assertTrue("refreshing attivo dopo ghiera", refreshing)
+        val fullInk = topArcInk(baseline)
+        println("R40B1-WEAR BEZEL-HANDOFF fullInk=$fullInk awaiters=${clock.hasAwaiters}")
+        assertTrue("arco pieno visibile dopo ghiera ($fullInk)", fullInk > 1500.0)
+        assertFalse(
+          "dopo handoff da ghiera la molla bezel non deve restare attiva sotto refreshing=true",
+          clock.hasAwaiters,
+        )
+
+        // Uscita rapida a ~50 ms (3 tick): deve sfumare da arco pieno senza bloccarsi ne' crollare in 1 fotogramma.
+        repeat(3) { tick() }
+        assertFalse("ancora 0 awaiter a 50 ms sotto refreshing=true", clock.hasAwaiters)
+        refreshing = false
+        val exit = mutableListOf(fullInk)
+        repeat(30) {
+          tick()
+          exit += topArcInk(baseline)
+        }
+        val exitWorst = exit.zipWithNext().maxOf { (a, b) -> abs(b - a) }
+        val exitMid = exit.count { it > fullInk * 0.1 && it < fullInk * 0.9 }
+        println("R40B1-WEAR BEZEL-FAST-EXIT start=$fullInk end=${exit.last()} worst=$exitWorst ratio=${exitWorst / fullInk} mid=$exitMid series=${exit.take(18)}")
+        assertEquals("arco spento a fine uscita ghiera", 0.0, exit.last(), 0.01)
+        assertTrue(
+          "uscita rapida dopo ghiera crollata: worst=$exitWorst start=$fullInk ratio=${exitWorst / fullInk} series=${exit.take(18)}",
+          exitWorst / fullInk < 0.75,
+        )
+        assertTrue("servono fotogrammi intermedi in uscita rapida dopo ghiera: mid=$exitMid", exitMid >= 3)
+        assertFalse("0 awaiter a riposo dopo uscita ghiera", clock.hasAwaiters)
+      } finally {
+        baseline.recycle()
+      }
+    }
+
+  @Test
+  fun `conferma asincrona a 1 fotogramma, 100 ms e 500 ms conserva il passaggio di testimone e la scadenza tace`() =
+    runScenario(withScaffold = false, onRefreshRequested = { /* controllato dal test */ }) {
+      assertFalse("riposo iniziale 0 awaiter", clock.hasAwaiters)
+      val baseline = capture()
+      try {
+        // Sonda E2 + conferme ritardate (1 tick, 100 ms ≈ 6 tick, 500 ms ≈ 30 tick).
+        for ((label, waitTicks) in listOf("1frame" to 1, "100ms" to 6, "500ms" to 30)) {
+          val expectedCalls = refreshCalls + 1
+          pullDownAndRelease()
+          assertEquals("[$label] onRefresh invocato", expectedCalls, refreshCalls)
+          repeat(waitTicks) {
+            tick()
+            assertFalse("[$label] durante l'attesa a tempo non deve chiedere fotogrammi", clock.hasAwaiters)
+          }
+          refreshing = true
+          repeat(2) { tick() }
+          val fullInk = topArcInk(baseline)
+          println("R40B1-WEAR ASYNC-$label fullInk=$fullInk awaiters=${clock.hasAwaiters}")
+          assertTrue("[$label] l'handoff deve restare valido e mostrare l'arco pieno ($fullInk)", fullInk > 1500.0)
+          assertFalse("[$label] nessun crossFade in sottofondo dopo conferma ritardata", clock.hasAwaiters)
+          refreshing = false
+          repeat(30) { tick() }
+          assertEquals("[$label] arco spento a fine uscita", 0.0, topArcInk(baseline), 0.01)
+          assertFalse("[$label] 0 awaiter a riposo", clock.hasAwaiters)
+        }
+
+        // Richiesta ignorata: attesa a tempo (~1 s) senza richieste di fotogrammi, poi scade e il programmatico sfuma.
+        val ignoredCalls = refreshCalls + 1
+        pullDownAndRelease()
+        assertEquals("pull ignorato invoca onRefresh", ignoredCalls, refreshCalls)
+        assertFalse("subito dopo rilascio ignorato 0 awaiter", clock.hasAwaiters)
+        repeat(70) {
+          tick(draw = false)
+          assertFalse("durante e dopo scadenza a tempo 0 awaiter (tick=$it)", clock.hasAwaiters)
+        }
+        tick()
+        assertEquals("arco spento dopo scadenza", 0.0, topArcInk(baseline), 0.01)
+        assertFalse("0 awaiter dopo scadenza", clock.hasAwaiters)
+
+        refreshing = true
+        val enter = mutableListOf(0.0)
+        repeat(30) {
+          tick()
+          enter += topArcInk(baseline)
+        }
+        val enterTotal = enter.last()
+        val enterWorst = enter.zipWithNext().maxOf { (a, b) -> abs(b - a) }
+        val enterMid = enter.count { it > enterTotal * 0.1 && it < enterTotal * 0.9 }
+        println("R40B1-WEAR POST-EXPIRY-PROG total=$enterTotal worst=$enterWorst ratio=${enterWorst / enterTotal.coerceAtLeast(1e-6)} mid=$enterMid")
+        assertTrue("arco programmatico visibile ($enterTotal)", enterTotal > 1500.0)
+        assertTrue("programmatico dopo scadenza deve sfumare: ratio=${enterWorst / enterTotal}", enterWorst / enterTotal < 0.75)
+        assertTrue("servono fotogrammi intermedi: mid=$enterMid", enterMid >= 3)
       } finally {
         baseline.recycle()
       }

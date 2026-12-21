@@ -2,8 +2,6 @@ package dev.antigravity.fluidengine.wear.components
 
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,7 +13,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +54,7 @@ import kotlinx.coroutines.launch
 private val RefreshDistance = 48.dp
 private const val BezelSteps = 3
 private const val RotaryReleaseMillis = 220L
+private const val RefreshHandOffTimeoutMillis = 1_000L
 
 @Composable
 internal fun rememberWearRefresh(
@@ -78,7 +76,8 @@ internal fun rememberWearRefresh(
   val haptics by rememberUpdatedState(LocalFluidHaptics.current)
   // Sopravvive al cambio `refreshing: false -> true` (e al `DisposableEffect(pull)` che ripulisce l'istanza vecchia)
   // così il passaggio dal gesto manuale alla fase di caricamento resta diretto senza dissolvenza intermedia.
-  // Se `onRefresh` ignora la richiesta (`refreshing` resta `false`), il testimone scade da solo in due fotogrammi.
+  // Se `onRefresh` ignora la richiesta (`refreshing` resta `false`), il testimone scade a tempo con `delay`
+  // senza richiedere fotogrammi.
   val handOff = remember(state, scope) { WearRefreshHandOff() }
   val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, handOff) {
     WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, handOff) {
@@ -103,7 +102,8 @@ internal fun rememberWearRefresh(
 /**
  * Passaggio di testimone fra gesto manuale (dito o ghiera) e `refreshing = true`. Vive fuori dalle chiavi di
  * `refreshing` così `DisposableEffect(pull).onDispose { pull.cancel() }` non lo azzera prima del `LaunchedEffect`
- * di `Indicator()`, e scade automaticamente dopo due fotogrammi se `onRefresh` ignora la richiesta.
+ * di `Indicator()`, e scade a tempo ([RefreshHandOffTimeoutMillis], tramite `delay` e zero richieste di fotogrammi)
+ * così regge conferme asincrone (1 fotogramma, 100 ms, 500 ms) e tace se `onRefresh` ignora la richiesta.
  */
 internal class WearRefreshHandOff {
   var armed: Boolean = false
@@ -114,8 +114,7 @@ internal class WearRefreshHandOff {
     armed = true
     expire?.cancel()
     expire = scope.launch {
-      withFrameNanos { }
-      withFrameNanos { }
+      delay(RefreshHandOffTimeoutMillis)
       armed = false
       expire = null
     }
@@ -265,11 +264,17 @@ internal class WearRefresh(
   fun Indicator() {
     val reduced = LocalFluidMotionPolicy.current.reducedMotion
     // La molla segue solo la ghiera, anche nel rientro. Il dito comanda direttamente il livello.
-    val bezel by animateFloatAsState(
-      targetValue = rotaryLevel,
-      animationSpec = if (reduced) snap() else FluidMotion.snappy(),
-      label = "fluid wear refresh",
-    )
+    // Sotto `refreshing = true` (anche con conferma asincrona) si azzera subito senza lasciare awaiter né
+    // bloccare `immediate = true` su un'uscita rapida.
+    val bezel = remember { Animatable(if (refreshing) 0f else rotaryLevel) }
+    LaunchedEffect(rotaryLevel, reduced, refreshing) {
+      val target = if (refreshing) 0f else rotaryLevel
+      if (reduced || refreshing) {
+        if (bezel.value != target || bezel.isRunning) bezel.snapTo(target)
+      } else if (bezel.value != target || bezel.isRunning) {
+        bezel.animateTo(target, FluidMotion.snappy())
+      }
+    }
     // R40-B1 · n. 13: il `refreshing` cambiato da codice entra ed esce dolcemente con `crossFade`,
     // rispettando movimento ridotto e `durationScale == 0f` e restando spento a riposo (0 fotogrammi).
     val presence = remember { Animatable(if (refreshing) 1f else 0f) }
@@ -284,7 +289,7 @@ internal class WearRefresh(
       }
     }
     val visible by remember(presence) { derivedStateOf { presence.value > 0f } }
-    val gestureLevel = if (distance > 0f) (distance / threshold).coerceAtMost(1f) else bezel
+    val gestureLevel = if (distance > 0f) (distance / threshold).coerceAtMost(1f) else if (refreshing) 0f else bezel.value
     if (!refreshing && !visible && gestureLevel <= 0f) return
     val level = if (refreshing || visible) maxOf(gestureLevel, 1f) else gestureLevel
     val semantics = if (refreshing) Modifier.semantics {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,6 +63,25 @@ object FluidAppLockSettingsTags {
 }
 
 /**
+ * ST-02 · Le icone delle tre righe di [FluidAppLockSettingsGroup] (interruttore del blocco, tempo di blocco e PIN
+ * dell’app). Di serie l’engine disegna le tre icone di sistema nella piastrella neutra ([leadingTile] `true`).
+ * Un’app che usa piastrelle proprie (es. `FluidToneTile` colorate o icone personalizzate) può sostituire uno o tutti
+ * gli slot e passare `leadingTile = false` per evitare la doppia piastrella grigia sulle righe personalizzate.
+ */
+@Immutable
+class FluidAppLockSettingsIcons(
+  val lock: (@Composable () -> Unit)? = null,
+  val timeout: (@Composable () -> Unit)? = null,
+  val pin: (@Composable () -> Unit)? = null,
+  val leadingTile: Boolean = true,
+) {
+  companion object {
+    /** Le tre icone di serie dell’engine nella piastrella neutra. */
+    val Default: FluidAppLockSettingsIcons = FluidAppLockSettingsIcons()
+  }
+}
+
+/**
  * **La riga pronta delle impostazioni** del blocco (F8.23): un gruppo con l'interruttore «Richiedi l'impronta», la scelta
  * «Blocca» (subito, dopo 1, 5, 15 minuti, dopo un'ora) e il «PIN dell'app» (sceglierlo due volte, cambiarlo,
  * toglierlo), scritto lì nel gruppo con il campo a codice di F8.3. Senza blocco schermo né PIN l'interruttore è spento e
@@ -81,6 +101,8 @@ object FluidAppLockSettingsTags {
  *   di sistema dell'attività. Null: solo il PIN di adesso (e niente se non c'è un PIN). Dalla 4.0 (R2).
  * @param glass il gruppo di vetro dentro una pagina con il fondale (`FluidScreen(ambient = …)`), come `FluidListGroup`; di
  *   serie `false`, l'opaco di sempre. Senza un fondale non fa niente. Dalla 4.0 (R39 · M-162).
+ * @param icons le icone personalizzate dell’app per le tre righe (blocco, tempo, PIN); di serie [FluidAppLockSettingsIcons.Default].
+ *   Dalla 4.0 (R40 · ST-02).
  */
 @Composable
 fun FluidAppLockSettingsGroup(
@@ -92,6 +114,7 @@ fun FluidAppLockSettingsGroup(
   labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
   authenticator: FluidLockAuthenticator? = rememberFluidSystemAuthenticator(labels)?.asLockAuthenticator(),
   glass: Boolean = false,
+  icons: FluidAppLockSettingsIcons = FluidAppLockSettingsIcons.Default,
 ) {
   val settings by lock.settings.collectAsState()
   val context = LocalContext.current
@@ -143,7 +166,8 @@ fun FluidAppLockSettingsGroup(
       checked = settings.enabled,
       enabled = canEnable || settings.enabled,
       onCheckedChange = { on -> if (on) save { lock.setEnabled(true) } else confirm { save { lock.setEnabled(false) } } },
-      leading = { FluidIcon(FluidIcons.Fingerprint, contentDescription = null) },
+      leading = icons.lock ?: { FluidIcon(FluidIcons.Fingerprint, contentDescription = null) },
+      leadingTile = if (icons.lock != null) icons.leadingTile else true,
       modifier = Modifier.testTag(FluidAppLockSettingsTags.Toggle),
     )
     if (settings.enabled) {
@@ -154,7 +178,8 @@ fun FluidAppLockSettingsGroup(
         options = (timeouts + settings.timeout).distinct().sorted().map { FluidPickerOption(it, labels.timeout(it)) },
         onSelected = { chosen -> save { lock.setTimeout(chosen) } },
         modifier = Modifier.testTag(FluidAppLockSettingsTags.Timeout),
-        leading = { FluidIcon(FluidIcons.Schedule, contentDescription = null) },
+        leading = icons.timeout ?: { FluidIcon(FluidIcons.Schedule, contentDescription = null) },
+        leadingTile = if (icons.timeout != null) icons.leadingTile else true,
       )
     }
     FluidListDivider()
@@ -162,7 +187,8 @@ fun FluidAppLockSettingsGroup(
       title = labels.settingPin,
       subtitle = labels.settingPinSubtitle,
       meta = if (settings.hasPin) labels.pinOn else labels.pinOff,
-      leading = { FluidIcon(FluidIcons.Key, contentDescription = null) },
+      leading = icons.pin ?: { FluidIcon(FluidIcons.Key, contentDescription = null) },
+      leadingTile = if (icons.pin != null) icons.leadingTile else true,
       onClick = {
         when {
           editingPin -> editingPin = false
@@ -246,8 +272,8 @@ fun FluidAppLockSettingsGroup(
   }
 }
 
-/** La firma di prima della R39 · M-162, senza `glass`: mantenuta per la compatibilità binaria. Il gruppo è opaco, come sempre. */
-@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+/** La firma della R39 · M-162, senza `icons`: mantenuta per la compatibilità binaria. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidAppLockSettingsGroup(
   lock: FluidAppLock,
@@ -257,7 +283,25 @@ fun FluidAppLockSettingsGroup(
   pinLength: Int = FluidAppLockDefaults.PinLength,
   labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
   authenticator: FluidLockAuthenticator? = rememberFluidSystemAuthenticator(labels)?.asLockAuthenticator(),
-) = FluidAppLockSettingsGroup(lock, modifier, appName, timeouts, pinLength, labels, authenticator, glass = false)
+  glass: Boolean = false,
+) = FluidAppLockSettingsGroup(
+  lock, modifier, appName, timeouts, pinLength, labels, authenticator, glass, icons = FluidAppLockSettingsIcons.Default,
+)
+
+/** La firma di prima della R39 · M-162, senza `glass` né `icons`: mantenuta per la compatibilità binaria. Il gruppo è opaco, come sempre. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAppLockSettingsGroup(
+  lock: FluidAppLock,
+  modifier: Modifier = Modifier,
+  appName: String = rememberAppName(),
+  timeouts: List<Duration> = FluidAppLockDefaults.Timeouts,
+  pinLength: Int = FluidAppLockDefaults.PinLength,
+  labels: FluidSecurityLabels = LocalFluidSecurityLabels.current,
+  authenticator: FluidLockAuthenticator? = rememberFluidSystemAuthenticator(labels)?.asLockAuthenticator(),
+) = FluidAppLockSettingsGroup(
+  lock, modifier, appName, timeouts, pinLength, labels, authenticator, glass = false, icons = FluidAppLockSettingsIcons.Default,
+)
 
 /** Sceglie un PIN in due passi (scrivilo, scrivilo di nuovo), o lo toglie. [error]: la frase di un tentativo rifiutato. */
 @Composable

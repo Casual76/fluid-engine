@@ -8,6 +8,9 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowInsets as AndroidWindowInsets
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -155,20 +158,27 @@ internal fun FluidKeyboardBarContent(
   backdrop: GlassBackdropState,
   modifier: Modifier = Modifier,
 ) {
-  if (!dock.visible) return
-  CompositionLocalProvider(
-    LocalGlassBackdrop provides backdrop,
-    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
-    LocalFluidCanvasBackdrop provides null,
-    LocalFluidGlassQuality provides null,
-    LocalFluidToolbarMinimize provides null,
+  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  AnimatedVisibility(
+    visible = dock.visible,
+    modifier = modifier,
+    enter = if (reducedMotion) EnterTransition.None else FluidFloatingCapsuleDefaults.enter(reducedMotion = false),
+    exit = if (reducedMotion) ExitTransition.None else FluidFloatingCapsuleDefaults.exit(reducedMotion = false),
   ) {
-    FluidToolbarBar(
-      declaration = keyboard.bar,
-      modifier = modifier.navigationBarsPadding().windowInsetsPadding(dock.insets).padding(bottom = KeyboardGap),
-      bar = FluidToolbarBar.Keyboard,
-      keyboardContext = keyboard.context,
-    )
+    CompositionLocalProvider(
+      LocalGlassBackdrop provides backdrop,
+      LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+      LocalFluidCanvasBackdrop provides null,
+      LocalFluidGlassQuality provides null,
+      LocalFluidToolbarMinimize provides null,
+    ) {
+      FluidToolbarBar(
+        declaration = keyboard.bar,
+        modifier = Modifier.navigationBarsPadding().windowInsetsPadding(dock.insets).padding(bottom = KeyboardGap),
+        bar = FluidToolbarBar.Keyboard,
+        keyboardContext = keyboard.context,
+      )
+    }
   }
 }
 

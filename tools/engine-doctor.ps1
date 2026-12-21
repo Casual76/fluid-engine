@@ -16,7 +16,8 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory = $true)][string]$AppRoot
+  [Parameter(Mandatory = $true)][string]$AppRoot,
+  [switch]$SkipAppAudit
 )
 
 $ErrorActionPreference = "Stop"
@@ -224,6 +225,238 @@ if (Test-Path -LiteralPath $settingsPath) {
   }
 } else {
   Bad "nessun settings.gradle in $appRootFull"
+}
+
+# Controlli informativi sull'uso dell'engine nei sorgenti dell'app (A1-A8).
+# Producono SOLO note informative (Warn): non incrementano mai $problems e non cambiano mai il codice di uscita.
+# Escludono i test (src/test*, src/androidTest*), i file generati (build/) e la cartella dell'engine stesso.
+function Remove-KotlinComments([string]$Source) {
+  $sb = New-Object System.Text.StringBuilder($Source.Length)
+  $stack = New-Object System.Collections.Generic.Stack[object]
+  $n = $Source.Length
+  $i = 0
+  while ($i -lt $n) {
+    $c = $Source[$i]
+    $top = if ($stack.Count -gt 0) { $stack.Peek() } else { $null }
+    if ($top -eq "str") {
+      if ($c -eq '\' -and ($i + 1) -lt $n) {
+        [void]$sb.Append($c); [void]$sb.Append($Source[$i + 1]); $i += 2; continue
+      }
+      if ($c -eq '$' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '{') {
+        [void]$sb.Append('${'); $stack.Push([pscustomobject]@{ Kind = "tpl"; Depth = 1 }); $i += 2; continue
+      }
+      [void]$sb.Append($c)
+      if ($c -eq '"' -or $c -eq "`n") { [void]$stack.Pop() }
+      $i++; continue
+    }
+    if ($top -eq "raw") {
+      if ($c -eq '$' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '{') {
+        [void]$sb.Append('${'); $stack.Push([pscustomobject]@{ Kind = "tpl"; Depth = 1 }); $i += 2; continue
+      }
+      if ($c -eq '"' -and ($i + 2) -lt $n -and $Source[$i + 1] -eq '"' -and $Source[$i + 2] -eq '"') {
+        while ($i -lt $n -and $Source[$i] -eq '"') { [void]$sb.Append('"'); $i++ }
+        [void]$stack.Pop(); continue
+      }
+      [void]$sb.Append($c); $i++; continue
+    }
+    if ($c -eq '/' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '/') {
+      while ($i -lt $n -and $Source[$i] -ne "`n") { [void]$sb.Append(' '); $i++ }
+      continue
+    }
+    if ($c -eq '/' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '*') {
+      $depth = 1; [void]$sb.Append('  '); $i += 2
+      while ($i -lt $n -and $depth -gt 0) {
+        if ($Source[$i] -eq '/' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '*') {
+          $depth++; [void]$sb.Append('  '); $i += 2
+        } elseif ($Source[$i] -eq '*' -and ($i + 1) -lt $n -and $Source[$i + 1] -eq '/') {
+          $depth--; [void]$sb.Append('  '); $i += 2
+        } else {
+          if ($Source[$i] -eq "`n") { [void]$sb.Append("`n") } else { [void]$sb.Append(' ') }
+          $i++
+        }
+      }
+      continue
+    }
+    if ($c -eq '"' -and ($i + 2) -lt $n -and $Source[$i + 1] -eq '"' -and $Source[$i + 2] -eq '"') {
+      [void]$sb.Append('"""'); $stack.Push("raw"); $i += 3; continue
+    }
+    if ($c -eq '"') {
+      [void]$sb.Append($c); $stack.Push("str"); $i++; continue
+    }
+    if ($c -eq "'") {
+      [void]$sb.Append($c); $i++
+      while ($i -lt $n) {
+        $ch = $Source[$i]; [void]$sb.Append($ch); $i++
+        if ($ch -eq '\' -and $i -lt $n) { [void]$sb.Append($Source[$i]); $i++ }
+        elseif ($ch -eq "'" -or $ch -eq "`n") { break }
+      }
+      continue
+    }
+    if ($null -ne $top -and $top.Kind -eq "tpl") {
+      if ($c -eq '{') { $top.Depth++ }
+      elseif ($c -eq '}') {
+        $top.Depth--
+        if ($top.Depth -eq 0) { [void]$stack.Pop() }
+      }
+    }
+    [void]$sb.Append($c); $i++
+  }
+  return $sb.ToString()
+}
+
+function Find-BalancedEnd([string]$Text, [int]$OpenIndex, [char]$OpenChar, [char]$CloseChar) {
+  $depth = 0
+  $inString = $false
+  $inChar = $false
+  $n = $Text.Length
+  for ($i = $OpenIndex; $i -lt $n; $i++) {
+    $c = $Text[$i]
+    if ($inString) {
+      if ($c -eq '\') { $i++; continue }
+      if ($c -eq '"' -or $c -eq "`n") { $inString = $false }
+      continue
+    }
+    if ($inChar) {
+      if ($c -eq '\') { $i++; continue }
+      if ($c -eq "'" -or $c -eq "`n") { $inChar = $false }
+      continue
+    }
+    if ($c -eq '"') { $inString = $true; continue }
+    if ($c -eq "'") { $inChar = $true; continue }
+    if ($c -eq $OpenChar) {
+      $depth++
+    } elseif ($c -eq $CloseChar) {
+      $depth--
+      if ($depth -eq 0) { return $i }
+    }
+  }
+  return -1
+}
+
+function Test-FluidScreenLegacyActions([string]$Code) {
+  $matches = [regex]::Matches($Code, '\bFluidScreen\s*\(')
+  foreach ($m in $matches) {
+    $openParen = $m.Index + $m.Length - 1
+    $closeParen = Find-BalancedEnd $Code $openParen '(' ')'
+    if ($closeParen -lt 0) { continue }
+    # Cerca `actions = {` solo al primo livello di parentesi della chiamata FluidScreen(...) (fuori da lambda annidate).
+    $paren = 0
+    $brace = 0
+    $inString = $false
+    $inChar = $false
+    $topLevel = New-Object System.Text.StringBuilder
+    for ($i = $openParen + 1; $i -lt $closeParen; $i++) {
+      $c = $Code[$i]
+      if ($inString) {
+        if ($c -eq '\') { $i++; continue }
+        if ($c -eq '"' -or $c -eq "`n") { $inString = $false }
+        continue
+      }
+      if ($inChar) {
+        if ($c -eq '\') { $i++; continue }
+        if ($c -eq "'" -or $c -eq "`n") { $inChar = $false }
+        continue
+      }
+      if ($c -eq '"') { $inString = $true; continue }
+      if ($c -eq "'") { $inChar = $true; continue }
+      if ($c -eq '(') { $paren++; continue }
+      if ($c -eq ')') { $paren--; continue }
+      if ($c -eq '{') {
+        if ($paren -eq 0 -and $brace -eq 0) { [void]$topLevel.Append('{') }
+        $brace++
+        continue
+      }
+      if ($c -eq '}') { $brace--; continue }
+      if ($paren -eq 0 -and $brace -eq 0) { [void]$topLevel.Append($c) }
+    }
+    if ($topLevel.ToString() -match '\bactions\s*=\s*\{') { return $true }
+  }
+  return $false
+}
+
+function Test-AnimatedVisibilityBarButton([string]$Code) {
+  $barButtonRegex = '\b(FluidBarAction|FluidGlassIconButton|FluidGlassButton|FluidCapsuleAction|FluidToolbarBar|FluidToolbarButton|FluidToolbarIconButton|IconButton)\s*\('
+  $matches = [regex]::Matches($Code, '\bAnimatedVisibility\s*\(')
+  foreach ($m in $matches) {
+    $openParen = $m.Index + $m.Length - 1
+    $closeParen = Find-BalancedEnd $Code $openParen '(' ')'
+    if ($closeParen -lt 0) { continue }
+    $j = $closeParen + 1
+    while ($j -lt $Code.Length -and [char]::IsWhiteSpace($Code[$j])) { $j++ }
+    if ($j -ge $Code.Length -or $Code[$j] -ne '{') { continue }
+    $closeBrace = Find-BalancedEnd $Code $j '{' '}'
+    if ($closeBrace -lt 0) { continue }
+    $body = $Code.Substring($j + 1, $closeBrace - $j - 1)
+    if ($body -match $barButtonRegex) { return $true }
+  }
+  return $false
+}
+
+if (-not $SkipAppAudit) {
+  $enginePrefix = ($engineFull.TrimEnd('\', '/') + '\')
+  $appPrefix = ($appRootFull.TrimEnd('\', '/') + '\')
+  $appKotlinFiles = @(Get-ChildItem -LiteralPath $appRootFull -Recurse -File -Filter "*.kt" -ErrorAction SilentlyContinue | Where-Object {
+    $full = $_.FullName
+    if ($full.StartsWith($enginePrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+    if ($full -match '(?i)[\\/](build|\.gradle|\.git)[\\/]') { return $false }
+    return ($full -match '(?i)[\\/]src[\\/]main[\\/]')
+  })
+
+  if ($appKotlinFiles.Count -gt 0) {
+    $auditNotes = 0
+    $navHostsByModule = @{}
+    foreach ($file in $appKotlinFiles) {
+      $full = $file.FullName
+      $rel = if ($full.StartsWith($appPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $full.Substring($appPrefix.Length)
+      } else {
+        $file.Name
+      }
+      $code = Remove-KotlinComments (Read-TextFile $full)
+
+      if (Test-FluidScreenLegacyActions $code) {
+        Warn "uso app ($rel): actions = { ... } dentro FluidScreen - usa toolbar = { ... } per il morph tra schermate."
+        $auditNotes++
+      }
+      if ($code -match '\bToast\s*\.\s*makeText\s*\(') {
+        Warn "uso app ($rel): Toast.makeText trovato - usa le notifiche o il feedback dell'engine (FluidNotificationHost / FluidBanner)."
+        $auditNotes++
+      }
+      if ($code -match '\bCircularProgressIndicator\s*\(') {
+        Warn "uso app ($rel): CircularProgressIndicator trovato - usa FluidSpinner o FluidProgressBar / FluidIndeterminateBar."
+        $auditNotes++
+      }
+      if (Test-AnimatedVisibilityBarButton $code) {
+        Warn "uso app ($rel): AnimatedVisibility attorno a un tasto di barra - usa toolbar = { ... } o FluidGlassContainer per la comparsa del vetro."
+        $auditNotes++
+      }
+
+      $navCount = ([regex]::Matches($code, '\bFluidNavHost\s*\(')).Count
+      if ($navCount -gt 0) {
+        $srcIdx = $full.IndexOf("\src\main\", [System.StringComparison]::OrdinalIgnoreCase)
+        $moduleDir = if ($srcIdx -gt 0) { $full.Substring(0, $srcIdx) } else { $appRootFull }
+        $moduleRel = if ($moduleDir.Length -gt $appPrefix.Length -and $moduleDir.StartsWith($appPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+          $moduleDir.Substring($appPrefix.Length)
+        } elseif ($moduleDir.Equals($appRootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+          "."
+        } else {
+          Split-Path -Leaf $moduleDir
+        }
+        if (-not $navHostsByModule.ContainsKey($moduleRel)) { $navHostsByModule[$moduleRel] = 0 }
+        $navHostsByModule[$moduleRel] += $navCount
+      }
+    }
+    foreach ($moduleRel in ($navHostsByModule.Keys | Sort-Object)) {
+      $count = $navHostsByModule[$moduleRel]
+      if ($count -gt 1) {
+        Warn "uso app (modulo $moduleRel): trovati $count FluidNavHost nello stesso modulo - tieni un solo host per il morph fra schede."
+        $auditNotes++
+      }
+    }
+    if ($auditNotes -eq 0) {
+      Ok "controlli d'uso app: nessuna nota"
+    }
+  }
 }
 
 Write-Host ""

@@ -1,6 +1,9 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.delay
@@ -65,6 +68,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -772,10 +776,10 @@ private fun SidebarPrimary(action: FluidNavigationPrimaryAction, reveal: () -> F
  * il fuoco da tastiera ci aggiungono il loro.
  */
 private fun Modifier.sidebarWash(
-  reveal: () -> Float, ink: Color, chosen: Boolean, pressed: Boolean, hovered: Boolean, focused: Boolean, focus: Color,
+  reveal: () -> Float, ink: Color, chosen: () -> Float, pressed: Boolean, hovered: Boolean, focused: Boolean, focus: Color,
 ): Modifier = drawBehind {
-  val alpha = (if (chosen) .085f else 0f) + (if (pressed) .06f else if (hovered) .04f else 0f)
-  if (alpha <= 0f && !focused) return@drawBehind
+  val alpha = .085f * chosen().coerceIn(0f, 1f) + (if (pressed) .06f else if (hovered) .04f else 0f)
+  if (alpha <= 0.001f && !focused) return@drawBehind
   val t = reveal().coerceIn(0f, 1f)
   val center = IconCenter.toPx()
   val half = 28.dp.toPx()
@@ -805,6 +809,12 @@ private fun SidebarZoneRow(item: FluidTabItem, selected: Boolean, reveal: () -> 
   val ink = LocalContentColor.current
   val focus = MaterialTheme.colorScheme.primary
   val haptics = LocalFluidHaptics.current
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val chosenAlpha = animateFloatAsState(
+    targetValue = if (selected) 1f else 0f,
+    animationSpec = if (reduced) snap() else FluidMotion.color(),
+    label = "fluidNavigationSidebarZone",
+  )
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
   val hovered by interaction.collectIsHoveredAsState()
@@ -820,7 +830,7 @@ private fun SidebarZoneRow(item: FluidTabItem, selected: Boolean, reveal: () -> 
       .then(if (phrase == null) Modifier else Modifier.semantics { stateDescription = phrase })
       .sidebarReach(reveal, FluidNavigationSidebarDefaults.CollapsedWidth)
       .fillMaxWidth()
-      .sidebarWash(reveal, ink, selected, pressed, hovered, focused, focus)
+      .sidebarWash(reveal, ink, { if (reduced) (if (selected) 1f else 0f) else chosenAlpha.value }, pressed, hovered, focused, focus)
       .heightIn(min = FluidNavigationSidebarDefaults.RowHeight)
       .padding(start = IconStart, end = RowEnd),
     verticalAlignment = Alignment.CenterVertically,
@@ -906,6 +916,18 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
   val dark = GlassDefaults.isDarkSurface()
   val ink = LocalContentColor.current
   val selectedInk = remember(ink, scheme.primary, dark) { sidebarRowSelectedInk(ink, scheme.primary, dark) }
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val washAlpha = animateFloatAsState(
+    targetValue = if (selected) SidebarSelectedWash else 0f,
+    animationSpec = if (reduced) snap() else FluidMotion.color(),
+    label = "fluidNavigationSidebarSectionWash",
+  )
+  val animatedInk by animateColorAsState(
+    targetValue = if (selected) selectedInk else ink,
+    animationSpec = if (reduced) snap() else FluidMotion.color(),
+    label = "fluidNavigationSidebarSectionInk",
+  )
+  val labelInk = if (reduced) (if (selected) selectedInk else ink) else animatedInk
   // F8.109 (M-114 di Pampa Mail): la sezione scelta si porta in vista quando la barra si apre (le sezioni nascono con
   // lei) e quando la scelta cambia. Sul telefono in orizzontale, col testo grande, la casella scelta stava sotto il bordo
   // e «TUTTE LE CASELLE» tagliata a meta'. Dopo un fotogramma: prima la riga non e' ancora posata, e la richiesta non sa
@@ -924,7 +946,13 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
       .testTag(FluidNavigationSidebarTags.section(item.key))
       .padding(horizontal = 8.dp)
       .fillMaxWidth()
-      .background(if (selected) scheme.primary.copy(alpha = SidebarSelectedWash) else Color.Transparent, shape)
+      .drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        onDrawBehind {
+          val a = if (reduced) (if (selected) SidebarSelectedWash else 0f) else washAlpha.value
+          if (a > 0.001f) drawOutline(outline, color = scheme.primary.copy(alpha = a))
+        }
+      }
       // Il dito, il puntatore (mezzo velo) e il fuoco da tastiera come le righe delle liste; un Tap al tocco.
       .fluidRowPressable(onClick = onClick, shape = shape)
       .semantics {
@@ -940,7 +968,7 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
         FluidIcon(item.icon, null, tint = accent, size = 16.dp)
       }
     }
-    CompositionLocalProvider(LocalContentColor provides if (selected) selectedInk else LocalContentColor.current) {
+    CompositionLocalProvider(LocalContentColor provides labelInk) {
       SidebarLabel(item.label, Modifier.weight(1f).padding(start = 4.dp, top = 6.dp, bottom = 6.dp), selected)
     }
     val detail = item.detail

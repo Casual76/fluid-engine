@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
@@ -10,8 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -19,6 +24,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.output.LocalFluidPrinting
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -94,6 +101,18 @@ private const val HalfPi = (PI / 2).toFloat()
  * distingueva da una al 100%. Se [color] gia' basta resta com'e'; altrimenti si scurisce (su fondo
  * chiaro) o si schiarisce (su scuro) del minimo che serve, tenendo la tinta. Vedi [legibleFill].
  */
+internal const val FluidProgressVisibilityThreshold: Float = 0.005f
+
+internal fun fluidSanitizeProgress(value: Float): Float =
+  if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
+/**
+ * R40-B3 · n. 4 · La molla di avanzamento (`FluidGaugeDefaults.valueSpring`) insegue solo il progresso crescente:
+ * se il valore torna indietro o il movimento è ridotto, si aggiorna subito senza molleggiare all'indietro.
+ */
+internal fun fluidProgressChasesForward(drawn: Float, lastTarget: Float, nextTarget: Float, reduced: Boolean): Boolean =
+  !reduced && nextTarget > drawn && nextTarget >= lastTarget
+
 @Composable
 fun FluidProgressBar(
   progress: () -> Float,
@@ -103,6 +122,22 @@ fun FluidProgressBar(
 ) {
   val track = MaterialTheme.colorScheme.onSurface.copy(alpha = FluidProgressTrackAlpha)
   val fill = rememberProgressFill(color)
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion || LocalFluidPrinting.current
+  val currentProgress by rememberUpdatedState(progress)
+  val initial = remember { Snapshot.withoutReadObservation { fluidSanitizeProgress(progress()) } }
+  val drawn = remember { Animatable(initial, visibilityThreshold = FluidProgressVisibilityThreshold) }
+  LaunchedEffect(reduced) {
+    var lastTarget = drawn.value
+    snapshotFlow { fluidSanitizeProgress(currentProgress()) }.collectLatest { target ->
+      val animate = fluidProgressChasesForward(drawn.value, lastTarget, target, reduced)
+      lastTarget = target
+      if (animate) {
+        drawn.animateTo(target, FluidGaugeDefaults.valueSpring())
+      } else if (drawn.value != target || drawn.isRunning) {
+        drawn.snapTo(target)
+      }
+    }
+  }
   Box(
     modifier = modifier
       .fillMaxWidth()
@@ -111,7 +146,8 @@ fun FluidProgressBar(
       .background(track),
   ) {
     Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
-      val fraction = progress().coerceIn(0f, 1f)
+      val raw = fluidSanitizeProgress(currentProgress())
+      val fraction = if (reduced) raw else minOf(drawn.value, raw)
       if (fraction <= 0f) return@Canvas
       val radius = size.height / 2f
       drawRoundRect(

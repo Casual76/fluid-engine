@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.derivedStateOf
@@ -92,16 +93,20 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidCompactAdaptation
+import dev.antigravity.fluidengine.ui.fluid.FluidGaugeDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidOutsideTouch
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidPaneRole
+import dev.antigravity.fluidengine.ui.fluid.FluidProgressVisibilityThreshold
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidPaneRole
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.fluidProgressChasesForward
 import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.output.LocalFluidPrinting
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.smoothStep
 import dev.antigravity.fluidengine.ui.fluid.GlassContentDefaults
@@ -1310,7 +1315,7 @@ internal fun FluidActivityRetractedRing(
   val ink = LocalContentColor.current
   val error = MaterialTheme.colorScheme.error
   val activity = display.activity
-  val meter = rememberFluidActivityMeter(activity.progress, activity.paused)
+  val meter = rememberFluidActivityMeter(activity.id, activity.progress, activity.paused)
   val clock = rememberFluidActivityClock(activity.time)
   val spoken by remember(meter, clock, activity, labels) {
     derivedStateOf { fluidActivitySpokenReadout(activity, meter.spokenPercent(), clock.millis.longValue, labels) }
@@ -1568,7 +1573,7 @@ internal class FluidToolbarActivityType(
   @Composable
   override fun rememberSlot(live: Boolean): FluidToolbarTypeSlot {
     val activity = display.activity
-    val meter = rememberFluidActivityMeter(activity.progress, activity.paused)
+    val meter = rememberFluidActivityMeter(activity.id, activity.progress, activity.paused)
     val clock = rememberFluidActivityClock(activity.time)
     val pulse = if (live) rememberFluidActivityPulse(display.outcome) else null
     val styles = fluidActivityPillStyles()
@@ -1690,18 +1695,37 @@ internal fun fluidActivityPillWidthDp(display: FluidActivityDisplay, styles: Flu
   return fluidActivityPillWidthOf(phrase, readout, counter)
 }
 
-/** L'avanzamento come lo legge la pillola: dallo stato dell'app (si ridisegna da solo) o riletto dieci volte al secondo. */
+/**
+ * L'avanzamento come lo legge la pillola: dallo stato dell'app (si ridisegna da solo) o riletto dieci volte al secondo.
+ *
+ * R40-B3 · n. 4 · Insegue l'avanzamento crescente con la molla di `FluidGauge` (`FluidGaugeDefaults.valueSpring`),
+ * scatta subito quando il valore torna indietro, quando parte una nuova attività (cambio `id`), o con il movimento
+ * ridotto, e resta fermo a 0 fotogrammi a riposo.
+ */
 @Stable
-internal class FluidActivityMeter(private val source: (() -> Float)?, private val stateBacked: Boolean) {
-  internal val polled = mutableFloatStateOf(source?.let { fluidActivitySanitize(it()) } ?: 0f)
+internal class FluidActivityMeter(initialSource: (() -> Float)?, initialStateBacked: Boolean) {
+  internal var source by mutableStateOf(initialSource)
+  internal var stateBacked by mutableStateOf(initialStateBacked)
+  internal val polled = mutableFloatStateOf(initialSource?.let { fluidActivitySanitize(it()) } ?: 0f)
+  internal var reduced by mutableStateOf(false)
+  internal val drawn = Animatable(polled.floatValue, visibilityThreshold = FluidProgressVisibilityThreshold)
 
-  /** L'avanzamento adesso, 0..1. Letto in un disegno, lo ridisegna quando cambia. */
-  fun read(): Float = if (stateBacked && source != null) fluidActivitySanitize(source()) else polled.floatValue
+  /** Il valore di destinazione attuale, 0..1 (non inseguito dalla molla). */
+  fun target(): Float {
+    val src = source ?: return 0f
+    return if (stateBacked) fluidActivitySanitize(src()) else polled.floatValue
+  }
+
+  /** L'avanzamento disegnato adesso, 0..1. Letto in un disegno, lo ridisegna quando cambia. */
+  fun read(): Float {
+    val raw = target()
+    return if (reduced) raw else minOf(drawn.value, raw)
+  }
 
   val determinate: Boolean get() = source != null
 
   /** L'avanzamento a passi di un quarto, per TalkBack. */
-  fun spokenPercent(): Int? = if (source == null) null else ((read() * 4f).toInt().coerceIn(0, 4) * 25)
+  fun spokenPercent(): Int? = if (source == null) null else ((target() * 4f).toInt().coerceIn(0, 4) * 25)
 
   internal val polls: Boolean get() = source != null && !stateBacked
 }
@@ -1709,8 +1733,9 @@ internal class FluidActivityMeter(private val source: (() -> Float)?, private va
 private fun fluidActivitySanitize(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
 
 @Composable
-private fun rememberFluidActivityMeter(source: (() -> Float)?, paused: Boolean): FluidActivityMeter {
-  val meter = remember(source) {
+private fun rememberFluidActivityMeter(id: String, source: (() -> Float)?, paused: Boolean): FluidActivityMeter {
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion || LocalFluidPrinting.current
+  val meter = remember(id, source != null) {
     // Uno stato di Compose letto dalla sorgente ridisegna l'anello da solo; altrimenti si rilegge. La prova e la prima
     // lettura non le vede la composizione: la barra non si ricompone a ogni passo dell'avanzamento.
     Snapshot.withoutReadObservation {
@@ -1719,12 +1744,39 @@ private fun rememberFluidActivityMeter(source: (() -> Float)?, paused: Boolean):
       FluidActivityMeter(source, reads)
     }
   }
+  SideEffect {
+    meter.reduced = reduced
+    if (meter.source !== source) {
+      Snapshot.withoutReadObservation {
+        var reads = false
+        if (source != null) Snapshot.observe(readObserver = { reads = true }) { source() }
+        meter.source = source
+        meter.stateBacked = reads
+        if (source != null) meter.polled.floatValue = fluidActivitySanitize(source())
+      }
+    }
+  }
   if (meter.polls && !paused) {
-    LaunchedEffect(meter) {
+    LaunchedEffect(meter, meter.source) {
       fluidActivityRepeat {
         while (true) {
-          meter.polled.floatValue = fluidActivitySanitize(source!!())
+          val src = meter.source ?: break
+          meter.polled.floatValue = fluidActivitySanitize(src())
           delay(FluidActivityProfile.ProgressPollMs)
+        }
+      }
+    }
+  }
+  if (source != null) {
+    LaunchedEffect(meter, reduced) {
+      var lastTarget = meter.drawn.value
+      snapshotFlow { meter.target() }.collectLatest { next ->
+        val animate = fluidProgressChasesForward(meter.drawn.value, lastTarget, next, reduced)
+        lastTarget = next
+        if (animate) {
+          meter.drawn.animateTo(next, FluidGaugeDefaults.valueSpring())
+        } else if (meter.drawn.value != next || meter.drawn.isRunning) {
+          meter.drawn.snapTo(next)
         }
       }
     }
@@ -2161,7 +2213,7 @@ private fun FluidActivityCardContent(
   val secondary = ink.copy(alpha = ink.alpha * 0.66f)
   val styles = fluidActivityPillStyles()
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
-  val meter = rememberFluidActivityMeter(activity.progress, activity.paused)
+  val meter = rememberFluidActivityMeter(activity.id, activity.progress, activity.paused)
   val clock = rememberFluidActivityClock(activity.time)
   val spoken by remember(meter, clock, activity, labels) {
     derivedStateOf { fluidActivitySpokenReadout(activity, meter.spokenPercent(), clock.millis.longValue, labels) }
@@ -2244,7 +2296,7 @@ private fun FluidActivityCardRow(
   styles: FluidActivityPillStyles,
   reduced: Boolean,
 ) {
-  val meter = rememberFluidActivityMeter(activity.progress, activity.paused)
+  val meter = rememberFluidActivityMeter(activity.id, activity.progress, activity.paused)
   val clock = rememberFluidActivityClock(activity.time)
   Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { }) {
     FluidActivityGlyph(activity, null, FluidActivityProfile.CardRowGlyph, ink, error, meter, reduced)

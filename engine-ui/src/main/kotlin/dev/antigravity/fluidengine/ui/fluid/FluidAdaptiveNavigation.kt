@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -106,8 +108,10 @@ import dev.antigravity.fluidengine.ui.page.fluidEnclosingPageHosts
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.theme.fluidOpaqueThemeBackground
 import androidx.compose.foundation.layout.navigationBars
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -1195,10 +1199,43 @@ private fun AdaptiveTabs(
   val clarity = stage.poses.ink(r)
   val labels = LocalFluidLabels.current
   val ink = adaptiveTabsInk()
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val slots = AdaptiveCells(r, u, primaryAction != null)
   // F8.37: la ricerca sta in fondo alla capsula (la ricerca «fissata» di iPadOS, come il tondo del telefono) e al suo posto
   // nella colonna; nel viaggio va dall'una all'altra insieme alle altre voci.
   val across = adaptiveAcrossOrder(items)
+  val selectedIndex = items.indexOfFirst { it.route == selected }
+  val targetX = if (selectedIndex >= 0) across[selectedIndex].toFloat() else -1f
+  val targetY = selectedIndex.toFloat()
+  val indicatorX = remember { Animatable(if (selectedIndex >= 0) targetX else 0f, visibilityThreshold = 0.002f) }
+  val indicatorY = remember { Animatable(if (selectedIndex >= 0) targetY else 0f, visibilityThreshold = 0.002f) }
+  val indicatorAlpha = remember { Animatable(if (selectedIndex >= 0) 1f else 0f, visibilityThreshold = 0.002f) }
+  var hadSelection by remember { mutableStateOf(selectedIndex >= 0) }
+  LaunchedEffect(targetX, targetY, reduced) {
+    if (selectedIndex < 0) {
+      hadSelection = false
+      if (reduced) {
+        if (indicatorAlpha.value != 0f || indicatorAlpha.isRunning) indicatorAlpha.snapTo(0f)
+      } else if (indicatorAlpha.value > 0f || indicatorAlpha.isRunning) {
+        indicatorAlpha.animateTo(0f, FluidMotion.fadeOut())
+      }
+    } else if (reduced || !hadSelection) {
+      if (indicatorX.value != targetX || indicatorX.isRunning) indicatorX.snapTo(targetX)
+      if (indicatorY.value != targetY || indicatorY.isRunning) indicatorY.snapTo(targetY)
+      hadSelection = true
+      if (reduced) {
+        if (indicatorAlpha.value != 1f || indicatorAlpha.isRunning) indicatorAlpha.snapTo(1f)
+      } else if (indicatorAlpha.value < 1f || indicatorAlpha.isRunning) {
+        indicatorAlpha.animateTo(1f, FluidMotion.fadeIn())
+      }
+    } else {
+      coroutineScope {
+        if (indicatorX.value != targetX || indicatorX.isRunning) launch { indicatorX.animateTo(targetX, FluidMotion.snappy()) }
+        if (indicatorY.value != targetY || indicatorY.isRunning) launch { indicatorY.animateTo(targetY, FluidMotion.snappy()) }
+        if (indicatorAlpha.value < 1f) launch { indicatorAlpha.animateTo(1f, FluidMotion.fadeIn()) }
+      }
+    }
+  }
   // Le icone e le scritte prendono l'inchiostro da qui (FluidIcon e Text leggono LocalContentColor).
   CompositionLocalProvider(LocalContentColor provides ink) {
   Box(Modifier.fillMaxSize().fluidClip(if (u == 0f) FluidCapsuleShape else ContinuousCornerShape(FluidRadius.Group))) {
@@ -1218,40 +1255,58 @@ private fun AdaptiveTabs(
     }
     Box(Modifier.offset(slots.x.dp, slots.y.dp).size(slots.viewportWidth.dp, slots.viewportHeight.dp)
       .horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState()).selectableGroup()) {
-      Layout(content = {
-        items.forEach { item -> key(item.route) {
-          val chosen = item.route == selected
-          val phrase = fluidTabBadgePhrase(item.badge, labels)
-          Row(Modifier.clip(FluidCapsuleShape)
-            .background(ink.copy(alpha = if (chosen) .085f * clarity else 0f))
-            .selectable(chosen, role = Role.Tab, onClick = { select(item) })
-            .then(if (phrase == null) Modifier else Modifier.semantics { stateDescription = phrase })
-            .adaptiveInk(clarity).padding(horizontal = (pad + 6f * u).dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp, BiasAlignment.Horizontal(-u)),
-          ) {
-            // F8.37: nella capsula la ricerca è la lente, senza scritta; il nome per TalkBack sta sul glifo. Cambia al primo
-            // passo della colonna, quando l'inchiostro è già sfocato e spento (ink = u alla fine della prima tratta).
-            val lens = item.role == FluidTabRole.Search && u == 0f
-            if (lens) {
-              val glyph: @Composable () -> Unit = {
-                FluidIcon(item.barIcon, item.label, Modifier.size(FluidMetrics.BarIconSize))
-              }
-              if (item.badge != null) FluidTabBadgeAnchor(item.badge, glyph) else glyph()
-            } else {
-              if (u > 0f) FluidIcon(item.barIcon, null, Modifier.size((FluidMetrics.BarIconSize.value * u).dp))
-              Box(Modifier.padding(start = (8f * u).dp)) {
-                val title: @Composable () -> Unit = {
-                  FloatingTabLabel {
-                    Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                  }
+      Layout(
+        modifier = Modifier.drawBehind {
+          val a = .085f * clarity * indicatorAlpha.value
+          if (a <= 0.001f || items.isEmpty()) return@drawBehind
+          val w = slots.width.dp.toPx().coerceAtLeast(1f)
+          val h = row.dp.toPx()
+          val stepX = slots.stepX.dp.toPx()
+          val stepY = slots.stepY.dp.toPx()
+          val startX = indicatorX.value * stepX
+          val left = if (layoutDirection == LayoutDirection.Ltr) startX else size.width - startX - w
+          val top = indicatorY.value * stepY
+          drawRoundRect(
+            color = ink.copy(alpha = a),
+            topLeft = Offset(left, top),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(h / 2f, h / 2f),
+          )
+        },
+        content = {
+          items.forEach { item -> key(item.route) {
+            val chosen = item.route == selected
+            val phrase = fluidTabBadgePhrase(item.badge, labels)
+            Row(Modifier.clip(FluidCapsuleShape)
+              .selectable(chosen, role = Role.Tab, onClick = { select(item) })
+              .then(if (phrase == null) Modifier else Modifier.semantics { stateDescription = phrase })
+              .adaptiveInk(clarity).padding(horizontal = (pad + 6f * u).dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp, BiasAlignment.Horizontal(-u)),
+            ) {
+              // F8.37: nella capsula la ricerca è la lente, senza scritta; il nome per TalkBack sta sul glifo. Cambia al primo
+              // passo della colonna, quando l'inchiostro è già sfocato e spento (ink = u alla fine della prima tratta).
+              val lens = item.role == FluidTabRole.Search && u == 0f
+              if (lens) {
+                val glyph: @Composable () -> Unit = {
+                  FluidIcon(item.barIcon, item.label, Modifier.size(FluidMetrics.BarIconSize))
                 }
-                if (item.badge != null) FluidTabBadgeAnchor(item.badge, title) else title()
+                if (item.badge != null) FluidTabBadgeAnchor(item.badge, glyph) else glyph()
+              } else {
+                if (u > 0f) FluidIcon(item.barIcon, null, Modifier.size((FluidMetrics.BarIconSize.value * u).dp))
+                Box(Modifier.padding(start = (8f * u).dp)) {
+                  val title: @Composable () -> Unit = {
+                    FloatingTabLabel {
+                      Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    }
+                  }
+                  if (item.badge != null) FluidTabBadgeAnchor(item.badge, title) else title()
+                }
               }
             }
-          }
-        } }
-      }) { children, _ ->
+          } }
+        },
+      ) { children, _ ->
         val w = slots.width.dp.roundToPx().coerceAtLeast(1)
         val h = row.dp.roundToPx()
         val stepX = slots.stepX.dp.toPx()

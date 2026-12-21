@@ -37,15 +37,152 @@ class R391E209UserAgentSourceTest {
   private val header = Regex("""\b(?:set|add)RequestProperty\(\s*"User-Agent"""")
   private val function = Regex("""(?m)^[ \t]*(?:@\w+\s+)*(?:(?:public|private|internal|protected|override|open|suspend|inline|final)\s+)*fun\s""")
 
-  /** Nell'ordine: stringhe triple, stringhe, caratteri, commenti. Chi comincia prima vince: in una stringa `//` non è un commento. */
-  private val token = Regex(
-    "\"{3}[\\s\\S]*?\"{3,}" + """|"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'|/\*[\s\S]*?\*/|//[^\n]*""",
-  )
+  private sealed interface LexMode {
+    data object NormalString : LexMode
+    data object RawString : LexMode
+    class TemplateExpr(var braceDepth: Int = 1) : LexMode
+  }
 
-  /** I commenti diventano spazi: le righe restano le stesse, e un'intestazione scritta solo in un commento non conta. */
-  private fun code(text: String): List<String> = token.replace(text) { m ->
-    if (m.value.startsWith("/")) m.value.replace(Regex("[^\n]"), " ") else m.value
-  }.lines()
+  /**
+   * Scanner lessicale lineare O(n) senza backtracking: sostituisce con spazi solo i commenti di riga (`//`) e di blocco
+   * (anche annidati `/* /* */ */`), gestendo stringhe normali, stringhe triple (`"""`), caratteri (`'...'`) ed
+   * espressioni di template annidate `${ ... }` con stringhe o blocchi al loro interno. Le righe restano intatte.
+   */
+  private fun code(text: String): List<String> {
+    val n = text.length
+    val out = StringBuilder(n)
+    val stack = ArrayDeque<LexMode>()
+    var i = 0
+    while (i < n) {
+      val top = stack.lastOrNull()
+      when (top) {
+        LexMode.NormalString -> {
+          val c = text[i]
+          when {
+            c == '\\' -> {
+              out.append(c)
+              i++
+              if (i < n) {
+                out.append(text[i])
+                i++
+              }
+            }
+            c == '$' && i + 1 < n && text[i + 1] == '{' -> {
+              out.append("\${")
+              i += 2
+              stack.addLast(LexMode.TemplateExpr(1))
+            }
+            c == '"' -> {
+              out.append(c)
+              i++
+              stack.removeLast()
+            }
+            c == '\n' -> {
+              out.append(c)
+              i++
+              stack.removeLast()
+            }
+            else -> {
+              out.append(c)
+              i++
+            }
+          }
+        }
+        LexMode.RawString -> {
+          val c = text[i]
+          when {
+            c == '$' && i + 1 < n && text[i + 1] == '{' -> {
+              out.append("\${")
+              i += 2
+              stack.addLast(LexMode.TemplateExpr(1))
+            }
+            c == '"' && i + 2 < n && text[i + 1] == '"' && text[i + 2] == '"' -> {
+              while (i < n && text[i] == '"') {
+                out.append('"')
+                i++
+              }
+              stack.removeLast()
+            }
+            else -> {
+              out.append(c)
+              i++
+            }
+          }
+        }
+        null, is LexMode.TemplateExpr -> {
+          val c = text[i]
+          when {
+            c == '/' && i + 1 < n && text[i + 1] == '/' -> {
+              while (i < n && text[i] != '\n') {
+                out.append(' ')
+                i++
+              }
+            }
+            c == '/' && i + 1 < n && text[i + 1] == '*' -> {
+              var depth = 1
+              out.append("  ")
+              i += 2
+              while (i < n && depth > 0) {
+                if (text[i] == '/' && i + 1 < n && text[i + 1] == '*') {
+                  depth++
+                  out.append("  ")
+                  i += 2
+                } else if (text[i] == '*' && i + 1 < n && text[i + 1] == '/') {
+                  depth--
+                  out.append("  ")
+                  i += 2
+                } else {
+                  out.append(if (text[i] == '\n') '\n' else ' ')
+                  i++
+                }
+              }
+            }
+            c == '"' && i + 2 < n && text[i + 1] == '"' && text[i + 2] == '"' -> {
+              out.append("\"\"\"")
+              i += 3
+              stack.addLast(LexMode.RawString)
+            }
+            c == '"' -> {
+              out.append(c)
+              i++
+              stack.addLast(LexMode.NormalString)
+            }
+            c == '\'' -> {
+              out.append(c)
+              i++
+              while (i < n) {
+                val ch = text[i]
+                out.append(ch)
+                i++
+                if (ch == '\\' && i < n) {
+                  out.append(text[i])
+                  i++
+                } else if (ch == '\'' || ch == '\n') {
+                  break
+                }
+              }
+            }
+            top is LexMode.TemplateExpr && c == '{' -> {
+              top.braceDepth++
+              out.append(c)
+              i++
+            }
+            top is LexMode.TemplateExpr && c == '}' -> {
+              top.braceDepth--
+              out.append(c)
+              i++
+              if (top.braceDepth == 0) stack.removeLast()
+            }
+            else -> {
+              out.append(c)
+              i++
+            }
+          }
+        }
+      }
+    }
+    return out.toString().lines()
+  }
 
   private fun scan(text: String, name: String): List<Opening> {
     val lines = code(text)
@@ -115,6 +252,35 @@ class R391E209UserAgentSourceTest {
   @Test fun `togliere i commenti lascia il codice dopo una stringa con una barra e un asterisco`() {
     val text = "val a = \"image/*\"\nval b = 1 /* via */\nval c = \"//\" + d // via"
     assertEquals(listOf("val a = \"image/*\"", "val b = 1", "val c = \"//\" + d"), code(text).map { it.trim() })
+  }
+
+  /** Seguito R39.1: una stringa con `//` dentro un'espressione `${ ... }` non tronca il codice sulla stessa riga. */
+  @Test fun stringaDentroUnModello() {
+    val sneaky = listOf(
+      """val c = URL("${'$'}{base.ifEmpty { "https://a.b" }}/p").openConnection()""",
+      """val c = URL("${'$'}{a.ifEmpty { "http://x" } + "/q"}").openConnection()""",
+      """val c = URL("${'$'}{a.ifEmpty { "}" } + "https://a.b"}/p").openConnection()""",
+      """val c = URL("${'$'}{/* } */ base.ifEmpty { "https://a.b" }}/p").openConnection()""",
+      "val c = URL(\"\"\"${'$'}{base.ifEmpty { \"https://a.b\" }}/p\"\"\").openConnection()",
+      """val t = URL("${'$'}{base.ifEmpty { "https://a.b" }}/p").readText()""",
+    )
+    assertEquals("passano inosservate", emptyList<String>(), sneaky.filter { text -> scan(text, "a").none { !it.named } })
+
+    val honest = listOf(
+      "val c = URL(\"${'$'}{base.ifEmpty { \"https://a.b\" }}/p\").openConnection()\nc.setRequestProperty(\"User-Agent\", \"x\")",
+      "val c = URL(\"${'$'}{a.ifEmpty { \"//\" }}/p\").openConnection()\nc.addRequestProperty(\"User-Agent\", \"x\")",
+    )
+    assertEquals("falsi allarmi", emptyList<String>(), honest.filter { text -> scan(text, "a").singleOrNull()?.named != true })
+
+    // Commento reale dopo la stringa con template annidato: la connessione nel commento non conta.
+    val commented = """val s = "${'$'}{base.ifEmpty { "https://a.b" }}/p" // URL(u).openConnection()"""
+    assertEquals("commento dopo template", 0, scan(commented, "a").size)
+
+    // Prestazioni lineari su input lunghi e annidati senza backtracking esponenziale.
+    val deep = "\"" + "${'$'}{".repeat(2_000) + "\"https://a.b\"" + "}".repeat(2_000) + "\"" + "\nval c = URL(u).openConnection()"
+    val longString = "val s = \"" + "a".repeat(100_000) + "//" + "b".repeat(100_000) + "\"\nval c = URL(u).openConnection()"
+    assertTrue("annidato profondo rilevato", scan(deep, "a").single().let { !it.named })
+    assertTrue("stringa lunga rilevata", scan(longString, "a").single().let { !it.named })
   }
 
   @Test fun `nessuna connessione aperta dai moduli resta senza User-Agent`() {

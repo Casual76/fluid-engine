@@ -1,6 +1,9 @@
 package dev.antigravity.fluidengine.aiui.overlay
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +37,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -44,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import dev.antigravity.fluidengine.ai.orchestrator.AnswerChip
 import dev.antigravity.fluidengine.ai.orchestrator.AssistantState
 import dev.antigravity.fluidengine.ai.orchestrator.MicLevel
@@ -64,6 +72,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
@@ -172,6 +181,13 @@ fun FluidAssistantDock(
 
   // La pellicola si legge qui, fuori dal contenitore: è quella del lato del tema, come prima. Il lato lo fa il contenitore.
   val tint = GlassDefaults.floatingTint()
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  // Se il corpo nasce già pieno al primo passaggio non si espande da zero; quando compare da vuoto si espande
+  // dolcemente in altezza e sfuma dentro (n. 16), e quando si svuota smonta subito senza lasciare code sul vetro.
+  var hadBody by remember { mutableStateOf(body.isNotBlank()) }
+  val bodyVisible = body.isNotBlank()
+  val bodyJustAppeared = bodyVisible && !hadBody
+  SideEffect { hadBody = bodyVisible }
   FluidAssistantPanelGlass(modifier) { outer ->
     Column(
       modifier = outer
@@ -232,19 +248,57 @@ fun FluidAssistantDock(
           )
         }
 
-        if (body.isNotBlank()) {
-          FluidHairline(modifier = Modifier.padding(horizontal = 20.dp))
-          // Il corpo prende quello che resta, non uno spazio fisso: vedi la nota sopra.
-          val scroll = rememberScrollState()
+        if (bodyVisible) {
+          val reveal = remember {
+            Animatable(if (reduced || !bodyJustAppeared) 1f else 0f, visibilityThreshold = 0.002f)
+          }
+          LaunchedEffect(reduced) {
+            if (reduced) {
+              if (reveal.value != 1f || reveal.isRunning) reveal.snapTo(1f)
+            } else if (reveal.value < 1f) {
+              reveal.animateTo(1f, FluidMotion.tuned(FluidMotion.DampingChrome, FluidMotion.ResponseStandard))
+            }
+          }
           Column(
             modifier = Modifier
               .fillMaxWidth()
               .weight(1f, fill = false)
-              .heightIn(max = maxBodyHeight)
-              .verticalScroll(scroll)
-              .padding(horizontal = 20.dp, vertical = 12.dp),
+              .clipToBounds()
+              .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val fraction = if (reduced) 1f else reveal.value.coerceIn(0f, 1f)
+                val height = if (fraction >= 1f) placeable.height else (placeable.height * fraction).roundToInt()
+                layout(placeable.width, height) { placeable.placeRelative(0, 0) }
+              }
+              .graphicsLayer { alpha = if (reduced) 1f else reveal.value.coerceIn(0f, 1f) }
+              .then(
+                if (reduced) {
+                  Modifier
+                } else {
+                  Modifier.animateContentSize(
+                    FluidMotion.intSize(FluidMotion.DampingChrome, FluidMotion.ResponseStandard),
+                  )
+                },
+              ),
           ) {
-            FluidMarkdown(body, streaming = state is AssistantState.Answering, animateFirst = false, style = bodyStyle, options = markdownOptions)
+            FluidHairline(modifier = Modifier.padding(horizontal = 20.dp))
+            // Il corpo prende quello che resta, non uno spazio fisso: vedi la nota sopra.
+            val scroll = rememberScrollState()
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxBodyHeight)
+                .verticalScroll(scroll)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+              FluidMarkdown(
+                body,
+                streaming = state is AssistantState.Answering,
+                animateFirst = true,
+                style = bodyStyle,
+                options = markdownOptions,
+              )
+            }
           }
         }
 
@@ -368,8 +422,14 @@ private val DockShape = ContinuousCornerShape(FluidRadius.Sheet)
  */
 @Composable
 fun FluidMicDot(level: Float, speaking: Boolean, busy: Boolean, modifier: Modifier = Modifier) {
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val target = micDotScale(level, speaking, busy)
-  val scale by animateFloatAsState(targetValue = target, animationSpec = FluidMotion.snappy(), label = "micDot")
+  val animatedScale by animateFloatAsState(
+    targetValue = target,
+    animationSpec = if (reduced) snap() else FluidMotion.snappy(),
+    label = "micDot",
+  )
+  val scale = if (reduced) target else animatedScale
   Box(modifier.size(22.dp), contentAlignment = Alignment.Center) {
     Box(
       Modifier

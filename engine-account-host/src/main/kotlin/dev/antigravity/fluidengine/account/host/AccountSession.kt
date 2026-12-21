@@ -12,6 +12,8 @@ import dev.antigravity.fluidengine.account.host.server.SessionStore
 import dev.antigravity.fluidengine.account.host.server.StoredSession
 import dev.antigravity.fluidengine.account.host.server.TokenCache
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -157,7 +159,10 @@ class AccountSession(
 
   /**
    * Il token d'accesso dello Store (`aud: account`), rinnovato se serve. [IOException] senza rete;
-   * [AccountServerException] per il resto. Un `session_revoked` pulisce prima di essere rilanciato.
+   * [AccountServerException] per il resto; [GeneralSecurityException] o [ProviderException] (es.
+   * [java.security.KeyStoreException], [android.security.keystore.UserNotAuthenticatedException]) se il Keystore
+   * fallisce in modo transitorio durante la firma della prova del dispositivo (`R40 · E-215`). Un `session_revoked`
+   * pulisce prima di essere rilanciato.
    */
   suspend fun storeToken(): String = checkNotNull(storeTokenForGeneration(null))
 
@@ -234,6 +239,12 @@ class AccountSession(
         }
       } catch (e: IOException) {
         TokenOutcome.Offline
+      } catch (_: GeneralSecurityException) {
+        // R40 · E-215 · Errore transitorio del Keystore (o telefono bloccato) durante `DeviceProof.create`:
+        // mappato a esito esplicito senza propagare eccezioni non gestite ai chiamanti di background o al provider.
+        TokenOutcome.Unavailable("keystore")
+      } catch (_: ProviderException) {
+        TokenOutcome.Unavailable("keystore")
       } catch (e: AccountServerException) {
         when {
           generationNow() != gen -> null

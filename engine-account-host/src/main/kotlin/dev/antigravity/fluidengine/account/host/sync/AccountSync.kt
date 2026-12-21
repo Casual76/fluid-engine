@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.account.host.sync
 
+import android.security.keystore.UserNotAuthenticatedException
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.account.crypto.PampaEnvelope
 import dev.antigravity.fluidengine.account.crypto.PampaLabels
@@ -28,6 +29,8 @@ import dev.antigravity.fluidengine.sync.SyncSealer
 import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
 import dev.antigravity.fluidengine.sync.SyncSpaceReport
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -237,10 +240,21 @@ class AppearanceSync(
       StoreSyncResult.Ok(changed, pushed, rows.size, rejected)
     } catch (_: IOException) {
       StoreSyncResult.Offline
+    } catch (e: GeneralSecurityException) {
+      // R40 · E-215 · Errore transitorio del Keystore (o dispositivo bloccato con UserNotAuthenticatedException)
+      // durante il rinnovo del token dello Store.
+      if (isUserNotAuthenticated(e)) StoreSyncResult.Locked
+      else StoreSyncResult.Failed(SyncFailure.Rejected("keystore", e.message ?: e.javaClass.simpleName))
+    } catch (e: ProviderException) {
+      if (isUserNotAuthenticated(e)) StoreSyncResult.Locked
+      else StoreSyncResult.Failed(SyncFailure.Rejected("keystore", e.message ?: e.javaClass.simpleName))
     } catch (e: AccountServerException) {
       if (e.code == "unavailable" || e.status >= 500) StoreSyncResult.Offline else StoreSyncResult.Failed(SyncFailure.Rejected(e.code, e.message))
     }
   }
+
+  private fun isUserNotAuthenticated(e: Throwable): Boolean =
+    generateSequence(e) { it.cause.takeIf { c -> c !== it } }.any { it is UserNotAuthenticatedException }
 
   /**
    * Manda [pending]; risponde quante sono passate e quelle rifiutate per l'orologio (`bad_hlc`), da rifare. Le altre

@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import androidx.annotation.RequiresApi
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyKind
@@ -108,9 +109,9 @@ class AndroidKeystoreDeviceKey(
    * sovrascrivere la chiave esistente, così `pampa-device-proof` resta valida anche sulle ripetizioni entro 24h di
    * `/v1/recovery/redeem`.
    */
-  private fun keyPair(): Pair<PrivateKey, ECPublicKey> = synchronized(lock) {
-    stored(regenerateIfInvalidated = true)?.let { return it }
-    generateAndReload()
+  private fun keyPairWithGeneration(): Pair<Pair<PrivateKey, ECPublicKey>, Long> = synchronized(lock) {
+    val pair = stored(regenerateIfInvalidated = true) ?: generateAndReload()
+    pair to destroyGeneration
   }
 
   private fun generateAndReload(): Pair<PrivateKey, ECPublicKey> {
@@ -123,7 +124,7 @@ class AndroidKeystoreDeviceKey(
     val entry = try {
       keyStore.getEntry(alias, null)
     } catch (e: Exception) {
-      if (regenerateIfInvalidated && isIrreversiblyLost(e)) {
+      if (regenerateIfInvalidated && isIrreversiblyLost(e, allowMissing = true)) {
         // R40 · E-215 · Chiave invalidata in modo irreversibile dal Keystore: la rimuoviamo e restituiamo null per
         // rigenerarla. Gli errori transitori non arrivano qui e vengono propagati intatti al chiamante.
         runCatching { keyStore.deleteEntry(alias) }
@@ -141,20 +142,21 @@ class AndroidKeystoreDeviceKey(
   /**
    * R40 · E-215 · Riconosce le sole condizioni chiaramente irreversibili che autorizzano la rigenerazione:
    * - [KeyPermanentlyInvalidatedException] (diretta o nella catena delle cause, es. dentro `UnrecoverableKeyException`);
-   * - da Android 13 (API 33), `android.security.KeyStoreException` non transitoria con codice `ERROR_KEY_CORRUPTED` o
-   *   `ERROR_KEY_DOES_NOT_EXIST`.
+   * - da Android 13 (API 33, isolata in [Api33] per evitare soft verification failure di ART su API 26–32),
+   *   `android.security.KeyStoreException` non transitoria con codice `ERROR_KEY_CORRUPTED`, oppure
+   *   `ERROR_KEY_DOES_NOT_EXIST` solo in lettura ([allowMissing] vero; escluso in [sign] per non rigenerare in corsa
+   *   contro un [destroy] concorrente).
    * Qualunque altro errore del Keystore è trattato come transitorio e propagato senza toccare la chiave esistente.
    */
-  private fun isIrreversiblyLost(e: Throwable): Boolean =
+  private fun isIrreversiblyLost(e: Throwable, allowMissing: Boolean): Boolean =
     generateSequence(e) { it.cause.takeIf { c -> c !== it } }.any { cause ->
       cause is KeyPermanentlyInvalidatedException ||
-        (Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException &&
-          !cause.isTransientFailure &&
-          (cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
-            cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST))
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+          (Api33.isKeyCorrupted(cause) || (allowMissing && Api33.isKeyMissing(cause))))
     }
 
   private val lock = Any()
+  private var destroyGeneration: Long = 0L
 
   private fun generate(useStrongBox: Boolean): KeyPair {
     strongBoxBacked = false
@@ -180,17 +182,21 @@ class AndroidKeystoreDeviceKey(
     }
   }
 
-  override val publicJwk: JsonObject get() = DeviceKey.jwkOf(keyPair().second)
+  override val publicJwk: JsonObject get() = DeviceKey.jwkOf(keyPairWithGeneration().first.second)
 
   override fun sign(data: ByteArray): ByteArray {
-    val pair = keyPair()
+    val (pair, gen) = keyPairWithGeneration()
     return try {
       signWith(pair.first, data)
-    } catch (_: KeyPermanentlyInvalidatedException) {
-      // R40 · E-215 · Su Android `KeyPermanentlyInvalidatedException` può emergere anche solo a `Signature.initSign`
-      // dopo una `getEntry()` riuscita: la chiave è persa per sempre, la eliminiamo e rigeneriamo una sola volta
-      // sotto lucchetto (evitando doppie rigenerazioni se un altro filo l'ha già sostituita).
+    } catch (e: Exception) {
+      if (!isIrreversiblyLost(e, allowMissing = false)) throw e
+      // R40 · E-215 · Su Android Keystore2 (API 33+) `KeyPermanentlyInvalidatedException` o `ERROR_KEY_CORRUPTED`
+      // (in `InvalidKeyException` / `SignatureException`) possono emergere solo a `Signature.initSign()` o
+      // `Signature.sign()` dopo una `getEntry()` riuscita: eliminiamo e rigeneriamo una sola volta sotto lucchetto.
+      // Escludiamo `ERROR_KEY_DOES_NOT_EXIST` e controlliamo `destroyGeneration` per non ricreare la chiave in corsa
+      // contro un `destroy()` concorrente; se un altro filo l'ha già rigenerata riusiamo la nuova coppia.
       val fresh = synchronized(lock) {
+        if (destroyGeneration != gen) throw e
         val current = stored(regenerateIfInvalidated = true)
         if (current == null || DeviceKey.jwkOf(current.second) == DeviceKey.jwkOf(pair.second)) {
           runCatching { keyStore.deleteEntry(alias) }
@@ -211,7 +217,23 @@ class AndroidKeystoreDeviceKey(
   }
 
   override fun destroy() {
-    synchronized(lock) { runCatching { keyStore.deleteEntry(alias) } }
+    synchronized(lock) {
+      destroyGeneration++
+      runCatching { keyStore.deleteEntry(alias) }
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+  private object Api33 {
+    fun isKeyCorrupted(cause: Throwable): Boolean =
+      cause is android.security.KeyStoreException &&
+        !cause.isTransientFailure &&
+        cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED
+
+    fun isKeyMissing(cause: Throwable): Boolean =
+      cause is android.security.KeyStoreException &&
+        !cause.isTransientFailure &&
+        cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST
   }
 }
 

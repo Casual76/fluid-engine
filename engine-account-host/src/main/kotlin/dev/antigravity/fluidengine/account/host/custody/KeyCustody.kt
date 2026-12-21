@@ -316,6 +316,11 @@ class KeyCustody private constructor(
    * chiavi alle mie spalle.
    */
   fun catchUp(view: KeysView, door: DoorSecret): KeyCustody {
+    // R40 · E-216 · Con custodia locale già presente, verifichiamo prima quanto controllabile localmente:
+    // l'epoca del server non può arretrare e nessun `tag` K8 di un'epoca nota può essere falso. Una manomissione
+    // rilevabile localmente deve uscire come CustodyTamperedException generica, mai CustodyWrongDoorSecretException.
+    if (view.epoch < current) throw CustodyTamperedException("l'epoca del server (${view.epoch}) è più vecchia della mia ($current)")
+    verifyKnownDoorTags(view)
     val opened = openWithDoor(accountId, view, door)
     for ((e, cd) in cds) {
       if (e < opened.rootOfChain()) continue
@@ -327,6 +332,19 @@ class KeyCustody private constructor(
     opened.known += known
     opened.device = device
     return opened
+  }
+
+  private fun verifyKnownDoorTags(view: KeysView) {
+    if (view.doors.map { it.doorId }.toSet().size != view.doors.size) {
+      throw CustodyTamperedException("porte duplicate nella vista")
+    }
+    for (d in view.doors) {
+      val cd = cds[d.tagEpoch] ?: continue
+      val tag = runCatching { PampaBase64.decode(d.tag) }.getOrNull()
+      if (tag == null || !PampaCrypto.equal(tag, CustodyMath.tag(cd, d.doorId, d.kind.wire, d.pub, d.salt, d.tagEpoch))) {
+        throw CustodyTamperedException("porta ${d.doorId}: sigillo d'autenticità falso (K8)")
+      }
+    }
   }
 
   /**
@@ -385,15 +403,19 @@ class KeyCustody private constructor(
      * verifica la radice col `check` (K9), la catena dei `link` e i sigilli d'autenticità (K8).
      */
     fun openWithDoor(accountId: String, view: KeysView, door: DoorSecret): KeyCustody {
+      if (view.doors.map { it.doorId }.toSet().size != view.doors.size) {
+        throw CustodyTamperedException("porte duplicate nella vista")
+      }
       val info = view.door(door.doorId) ?: throw CustodyTamperedException("la porta ${door.doorId} non c'è")
       if (info.kind != door.kind) throw CustodyTamperedException("la porta ${door.doorId} è di un altro tipo")
       val salt = runCatching { PampaBase64.decode(info.salt) }.getOrElse { throw CustodyTamperedException("sale illeggibile") }
       val keys = CustodyMath.doorKeys(door.secret, salt)
       if (PampaBase64.encode(keys.publicKey) != info.pub) {
-        // R40 · E-216 · Prima di segnalare «codice/segreto sbagliato» verifichiamo che la porta e la busta del server
-        // siano strutturalmente integre (sale, pubblica X25519 valida, tag, check, catena e sigilli completi). Se
-        // qualcosa è corrotto o mancante esce CustodyTamperedException generica, mai CustodyWrongDoorSecretException.
-        verifyDoorEnvelopeStructure(view, info, salt)
+        // R40 · E-216 · Prima di segnalare «codice/segreto sbagliato» verifichiamo che la vista, tutte le porte e
+        // tutti i sigilli siano strutturalmente integri (epoche >= 1, nessun doorId duplicato, sale/pub/tag/check/link
+        // validi, `enc` X25519 non debole in ogni sigillo HPKE). Qualsiasi corruzione esce come CustodyTamperedException
+        // generica, mai CustodyWrongDoorSecretException.
+        verifyDoorEnvelopeStructure(view)
         throw CustodyWrongDoorSecretException(door.doorId, door.kind)
       }
       // R2 · Si aprono solo i sigilli delle epoche della catena dichiarata, uno per epoca. Per sigillare verso la
@@ -468,36 +490,28 @@ class KeyCustody private constructor(
      * si accetta una chiave dei dati. Che siano legate fra loro lo controlla poi [verifyChain] (K9).
      */
     private fun chainEpochs(view: KeysView): Set<Int> {
+      if (view.epoch < 1) throw CustodyTamperedException("cifratura non ancora avviata")
       val declared = view.epochs.map { it.epoch }
       if (declared.isEmpty()) throw CustodyTamperedException("catena delle epoche vuota")
+      if (declared.any { it < 1 }) throw CustodyTamperedException("epoca non valida nella catena")
       if (declared.toSet().size != declared.size) throw CustodyTamperedException("catena delle epoche con un'epoca ripetuta")
       return declared.toSet()
     }
 
     /**
-     * R40 · E-216 · Controlla l'integrità strutturale della porta e della catena dichiarata quando la pubblica della
-     * porta non coincide con quella derivata dal segreto fornito, così una busta o porta corrotta non viene mai
-     * classificata come «codice sbagliato».
+     * R40 · E-216 · Controlla l'integrità strutturale della catena e di tutte le porte in [view] quando la pubblica
+     * della porta richiesta non coincide con quella derivata dal segreto fornito, così una vista, una busta o una
+     * porta corrotta (inclusa un'altra porta in `view.doors`, `doorId` duplicati, catena con epoca 0 o sigilli HPKE
+     * con `enc` debole/zero) non viene mai classificata come «codice sbagliato».
      */
-    private fun verifyDoorEnvelopeStructure(view: KeysView, info: DoorInfo, salt: ByteArray) {
-      if (salt.size != DOOR_SALT_BYTES || PampaBase64.encode(salt) != info.salt) {
-        throw CustodyTamperedException("sale della porta non valido")
-      }
-      val pub = runCatching { PampaBase64.decode(info.pub) }.getOrElse { throw CustodyTamperedException("pubblica della porta illeggibile") }
-      if (pub.size != X25519_KEY_BYTES || PampaBase64.encode(pub) != info.pub || !isValidX25519PublicKey(pub)) {
-        throw CustodyTamperedException("pubblica della porta non valida")
-      }
-      val tag = runCatching { PampaBase64.decode(info.tag) }.getOrElse { throw CustodyTamperedException("sigillo d'autenticità illeggibile") }
-      if (tag.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(tag) != info.tag) {
-        throw CustodyTamperedException("sigillo d'autenticità non valido")
-      }
-      val check = runCatching { PampaBase64.decode(info.check) }.getOrElse { throw CustodyTamperedException("controllo della radice illeggibile") }
-      if (check.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(check) != info.check) {
-        throw CustodyTamperedException("controllo della radice non valido")
+    private fun verifyDoorEnvelopeStructure(view: KeysView) {
+      if (view.doors.map { it.doorId }.toSet().size != view.doors.size) {
+        throw CustodyTamperedException("porte duplicate nella vista")
       }
       val chain = chainEpochs(view)
       val list = view.epochs.sortedBy { it.epoch }
       val first = list.first()
+      if (first.epoch < 1) throw CustodyTamperedException("epoca radice non valida (${first.epoch})")
       if (first.kind != EpochKind.FIRST && first.kind != EpochKind.RESET) throw CustodyTamperedException("la catena non parte da una radice")
       if (first.link != null) throw CustodyTamperedException("la radice non ha collegamento")
       if (list.last().epoch != view.epoch) throw CustodyTamperedException("catena delle epoche incompleta")
@@ -512,23 +526,44 @@ class KeyCustody private constructor(
         }
       }
       val reference = (list.filter { it.kind != EpochKind.NORMAL }.maxOfOrNull { it.epoch } ?: first.epoch).coerceAtLeast(first.epoch)
-      if (info.tagEpoch !in chain || info.tagEpoch < reference) {
-        throw CustodyTamperedException("porta ${info.doorId}: sigillo d'autenticità di un'epoca non valida")
-      }
-      if (view.epoch > 0 && view.doors.none { it.kind != DoorKind.DEVICE }) {
+      if (view.doors.none { it.kind != DoorKind.DEVICE }) {
         throw CustodyTamperedException("nessuna porta fuori dai dispositivi (K2)")
       }
-      val seenEpochs = HashSet<Int>(info.seals.size)
-      for (s in info.seals) {
-        if (s.epoch !in chain) throw CustodyTamperedException("sigillo dell'epoca ${s.epoch}, fuori dalla catena")
-        if (!seenEpochs.add(s.epoch)) throw CustodyTamperedException("due sigilli per l'epoca ${s.epoch}")
-        val sealed = runCatching { PampaBase64.decode(s.sealed) }.getOrElse { throw CustodyTamperedException("sigillo illeggibile") }
-        if (sealed.size != DOOR_SEAL_BYTES || PampaBase64.encode(sealed) != s.sealed) {
-          throw CustodyTamperedException("sigillo dell'epoca ${s.epoch} non valido")
+      for (d in view.doors) {
+        val dSalt = runCatching { PampaBase64.decode(d.salt) }.getOrElse { throw CustodyTamperedException("sale della porta ${d.doorId} illeggibile") }
+        if (dSalt.size != DOOR_SALT_BYTES || PampaBase64.encode(dSalt) != d.salt) {
+          throw CustodyTamperedException("sale della porta ${d.doorId} non valido")
         }
-      }
-      for (e in chain) {
-        if (e !in seenEpochs) throw CustodyTamperedException("manca il sigillo dell'epoca $e")
+        val dPub = runCatching { PampaBase64.decode(d.pub) }.getOrElse { throw CustodyTamperedException("pubblica della porta ${d.doorId} illeggibile") }
+        if (dPub.size != X25519_KEY_BYTES || PampaBase64.encode(dPub) != d.pub || !isValidX25519PublicKey(dPub)) {
+          throw CustodyTamperedException("pubblica della porta ${d.doorId} non valida")
+        }
+        val dTag = runCatching { PampaBase64.decode(d.tag) }.getOrElse { throw CustodyTamperedException("porta ${d.doorId}: sigillo d'autenticità illeggibile") }
+        if (dTag.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(dTag) != d.tag) {
+          throw CustodyTamperedException("porta ${d.doorId}: sigillo d'autenticità non valido")
+        }
+        if (d.tagEpoch !in chain || d.tagEpoch < reference) {
+          throw CustodyTamperedException("porta ${d.doorId}: sigillo d'autenticità di un'epoca non valida")
+        }
+        val dCheck = runCatching { PampaBase64.decode(d.check) }.getOrElse { throw CustodyTamperedException("porta ${d.doorId}: controllo della radice illeggibile") }
+        if (dCheck.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(dCheck) != d.check) {
+          throw CustodyTamperedException("porta ${d.doorId}: controllo della radice non valido")
+        }
+        val seenEpochs = HashSet<Int>(d.seals.size)
+        for (s in d.seals) {
+          if (s.epoch !in chain) throw CustodyTamperedException("sigillo dell'epoca ${s.epoch}, fuori dalla catena")
+          if (!seenEpochs.add(s.epoch)) throw CustodyTamperedException("due sigilli per l'epoca ${s.epoch}")
+          val sealed = runCatching { PampaBase64.decode(s.sealed) }.getOrElse { throw CustodyTamperedException("sigillo illeggibile") }
+          if (sealed.size != DOOR_SEAL_BYTES ||
+            PampaBase64.encode(sealed) != s.sealed ||
+            !isValidX25519PublicKey(sealed.copyOfRange(0, PampaHpke.ENC_BYTES))
+          ) {
+            throw CustodyTamperedException("sigillo dell'epoca ${s.epoch} non valido")
+          }
+        }
+        for (e in chain) {
+          if (e !in seenEpochs) throw CustodyTamperedException("manca il sigillo dell'epoca $e")
+        }
       }
     }
 

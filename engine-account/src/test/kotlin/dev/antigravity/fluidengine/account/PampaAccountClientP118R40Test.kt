@@ -180,4 +180,67 @@ class PampaAccountClientP118R40Test {
     assertEquals("1764000000000", cache.map["wipedHandledAt"])
     assertEquals(null, cache.map["exitPendingAt"])
   }
+
+  @Test
+  fun `7 - cache che lancia in scrittura su state o appearance - refreshStore e syncRemoteWipe non cadono`() = runBlocking {
+    val appearanceReply = buildJsonObject {
+      put("version", 1L)
+      put("followGlobal", true)
+    }
+    val failingWriteCache = object : AccountCache {
+      override suspend fun read(key: String): String? = null
+      override suspend fun write(key: String, value: String?) {
+        throw IOException("errore scrittura cache: $key")
+      }
+    }
+    val account = PampaAccountClient(
+      locate = { store },
+      transport = { _, method, _ ->
+        when (method) {
+          AccountProtocol.METHOD_NEGOTIATE -> withState("state", "appearance")
+          AccountProtocol.METHOD_APPEARANCE -> CallResult.Ok(appearanceReply)
+          AccountProtocol.METHOD_STATE -> CallResult.Ok(signedIn)
+          else -> CallResult.Failed("nessuna risposta")
+        }
+      },
+      cache = failingWriteCache,
+      elapsed = { 0L },
+    )
+    val result = account.syncRemoteWipe()
+    assertTrue("era $result", result is RemoteWipeSyncResult.Confirmed && result.state is AccountState.SignedIn)
+    assertTrue(account.state.value is AccountState.SignedIn)
+  }
+
+  @Test
+  fun `8 - uscita pre-R37 gia' gestita con wipedHandledAt uguale - non lascia exitPendingAt ne' rilegge wipedHandledAt dopo`() = runBlocking {
+    var wipedReads = 0
+    val map = HashMap<String, String>().apply {
+      put("state", """{"signedIn":false,"remoteExitAt":1764000000000}""")
+      put("wipedHandledAt", "1764000000000")
+    }
+    val countingCache = object : AccountCache {
+      override suspend fun read(key: String): String? {
+        if (key == "wipedHandledAt") wipedReads++
+        return map[key]
+      }
+      override suspend fun write(key: String, value: String?) {
+        if (value == null) map.remove(key) else map[key] = value
+      }
+    }
+
+    val account = client(cache = countingCache, state = { CallResult.Ok(signedIn) })
+    var runs = 0
+    account.onWiped { runs++ }
+
+    val first = account.syncRemoteWipe()
+    assertTrue("era $first", first is RemoteWipeSyncResult.Confirmed && first.state is AccountState.SignedIn)
+    assertEquals(0, runs)
+    assertEquals("non deve persistere exitPendingAt se wipedHandledAt copre già l'uscita", null, map["exitPendingAt"])
+
+    // Al giro successivo (nuova istanza o stessa istanza), nessuna rilettura inutile di `wipedHandledAt`.
+    wipedReads = 0
+    val second = account.syncRemoteWipe()
+    assertTrue("era $second", second is RemoteWipeSyncResult.Confirmed && second.state is AccountState.SignedIn)
+    assertEquals("nessuna rilettura inutile di wipedHandledAt ai giri dopo", 0, wipedReads)
+  }
 }

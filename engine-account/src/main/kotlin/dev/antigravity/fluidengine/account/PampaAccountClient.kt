@@ -368,7 +368,7 @@ class PampaAccountClient(
     if ("appearance" in capabilities) call(AccountProtocol.METHOD_APPEARANCE)?.let { reply ->
       val appearance = appearanceFromReply(reply) ?: return@let
       publishAppearance(appearance)
-      cache?.write(CACHE_APPEARANCE, reply.toString())
+      writeCache(CACHE_APPEARANCE, reply.toString())
     }
     val s = call(AccountProtocol.METHOD_STATE)
     if (s == null || (s["signedIn"] as? JsonPrimitive)?.booleanOrNull == null) {
@@ -391,11 +391,11 @@ class PampaAccountClient(
     // R37 · revisione · L'uscita vista si salva a parte **prima** di sovrascrivere la copia dello stato: uno stato nuovo
     // (uno Store reinstallato, un altro account) senza uscita non la fa dimenticare.
     seenExitAt?.let { recordExitSeen(it) }
-    cache?.write(CACHE_STATE, s.toString())
+    writeCache(CACHE_STATE, s.toString())
     val state = stateFrom(s)
     publish(state)
     val exit = exitAt?.let { RemoteExit(found, it, signInGeneration) }
-    exitSeen = seenExitAt ?: 0L
+    exitSeen = seenExitAt?.takeIf { it > wipedHandled } ?: 0L
     if (exit == null && s["remoteExitAt"]?.let { it !is JsonNull } == true) return StoreRead.Unsure
     return StoreRead.Live(state, exit)
   }
@@ -511,7 +511,15 @@ class PampaAccountClient(
     // Nessuna uscita vista: niente da finire, e il segno di «finita» non serve leggerlo (il caso di tutti i giorni).
     if (known == 0L) return 0L
     val saved = readCache(CACHE_WIPED)?.toLongOrNull() ?: 0L
-    return sessionLock.withLock { if (known > maxOf(saved, wipedHandled)) known else 0L }
+    return sessionLock.withLock {
+      if (saved > wipedHandled) wipedHandled = saved
+      // R40 · P-118 · Se `wipedHandledAt` su disco copre già `exitPendingAt` (es. copia pre-R37 già gestita in un
+      // avvio precedente), rimuoviamo subito `exitPendingAt` sotto `sessionLock` (senza mai leggere `CACHE_WIPED`
+      // sotto lucchetto), evitando riletture inutili di `wipedHandledAt` ai giri successivi.
+      if (kept > 0L && kept <= wipedHandled) clearExitSeen(wipedHandled)
+      if (exitSeen <= wipedHandled) exitSeen = 0L
+      if (known > wipedHandled) known else 0L
+    }
   }
 
   /**
@@ -538,7 +546,8 @@ class PampaAccountClient(
   /**
    * R37 · revisione · Salva a parte l'uscita da remoto vista ([at]), se è più nuova di quella già salvata. Gira dentro la
    * lettura dallo Store (sotto [sessionLock]): non legge il segno di «finita» dal disco, che sta fuori dalla serratura
-   * ([wipeIfConfirmed]); una chiave già finita resta e non conta, perché [unfinishedExit] la confronta col segno.
+   * ([wipeIfConfirmed], [unfinishedExit]); se l'uscita era già coperta da `wipedHandledAt`, [unfinishedExit] toglie
+   * subito la chiave al ritorno dalla lettura.
    */
   private suspend fun recordExitSeen(at: Long) {
     val c = cache ?: return
@@ -573,6 +582,17 @@ class PampaAccountClient(
       throw e
     } catch (_: Exception) {
       null
+    }
+  }
+
+  private suspend fun writeCache(key: String, value: String?) {
+    val c = cache ?: return
+    try {
+      c.write(key, value)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // R40 · P-118 · Un guasto in scrittura della copia locale non fa mai cadere refreshStore().
     }
   }
 

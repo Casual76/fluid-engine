@@ -242,4 +242,141 @@ class KeyCustodyE216R40Test {
       dir.deleteRecursively()
     }
   }
+
+  // ── R40 · E-216 (revisione giro 1): 5 falsi positivi chiusi ──────────────────────────────────────────────────────
+
+  @Test
+  fun `catchUp e CustodyService openWithDoor con custodia locale - pub sostituita con tag K8 falso esce come CustodyTamperedException`() = runBlocking {
+    val (server, phone, code) = accountWithTwoEpochs()
+    val withDevice = phone.createDeviceDoor("dev_locale", server.view())
+    server.putDoor(withDevice.upload)
+    val local = withDevice.custody
+
+    // 1a. Il server sostituisce recovery.pub (con una pubblica X25519 valida ma estranea), invalidando tag K8 rispetto a CD_1 locale.
+    val evilRecoveryPub = PampaBase64.encode(X25519KeyPair.random().publicKey)
+    val tamperedRecoveryView = server.view().let { v ->
+      v.copy(doors = v.doors.map { if (it.doorId == DoorSecret.RECOVERY_DOOR) it.copy(pub = evilRecoveryPub) else it })
+    }
+    assertNotWrongSecretTampered("catchUp recovery.pub sostituita con tag K8 falso") {
+      local.catchUp(tamperedRecoveryView, DoorSecret.recovery(code))
+    }
+
+    // 1b. Il server sostituisce device:<id>.pub (con una pubblica X25519 valida ma estranea), invalidando tag K8 rispetto a CD_1 locale.
+    val evilDevicePub = PampaBase64.encode(X25519KeyPair.random().publicKey)
+    val tamperedDeviceView = server.view().let { v ->
+      v.copy(doors = v.doors.map { if (it.doorId == withDevice.upload.doorId) it.copy(pub = evilDevicePub) else it })
+    }
+    assertNotWrongSecretTampered("catchUp silenzioso device.pub sostituita con tag K8 falso") {
+      local.catchUp(tamperedDeviceView)
+    }
+
+    // 1c. Il server manda un'epoca più vecchia di quella locale insieme a una pubblica estranea.
+    val rollbackView = server.view().let { v ->
+      v.copy(
+        epoch = 1,
+        epochs = v.epochs.filter { it.epoch == 1 },
+        doors = v.doors.map { d ->
+          val base = d.copy(seals = d.seals.filter { it.epoch == 1 })
+          if (d.doorId == DoorSecret.RECOVERY_DOOR) base.copy(pub = evilRecoveryPub) else base
+        },
+      )
+    }
+    assertNotWrongSecretTampered("catchUp con rollback epoca del server") {
+      local.catchUp(rollbackView, DoorSecret.recovery(RecoveryCode.generate()))
+    }
+
+    // 1d. Anche attraverso CustodyService.openWithDoor quando la custodia locale è già presente.
+    val dir = createTempDirectory("r40-e216-catchup").toFile()
+    val fake = FakeAccountHttp()
+    val web = MockWebServer().apply { dispatcher = fake; start() }
+    try {
+      val base = web.url("/").toString().trimEnd('/')
+      val client = AccountServerClient(base, "1.10.0")
+      val vault = MemoryCustodyVault()
+      val keyring = CustodyKeyring(vault, File(dir, "k"))
+      val deviceKey = SoftwareDeviceKey()
+      val session = AccountSession(client, base, SessionStore(vault, File(dir, "s")), deviceKey, TokenCache({ 0L }), keyring, AppPolicy())
+      session.adopt(fake.login(deviceKey.publicJwk), "Alessio", AppPolicy.STORE)
+      val service = CustodyService(client, session, keyring, AppPolicy(), { fake.accountId })
+
+      val good = RecoveryCode.generate()
+      service.startEncryption(good)
+      fake.keys.corruptDoor(DoorSecret.RECOVERY_DOOR) { it.copy(pub = evilRecoveryPub) }
+      assertNotWrongSecretTampered("CustodyService.openWithDoor con pub manomessa e custodia locale") {
+        runBlocking { service.openWithDoor(DoorSecret.recovery(good)) }
+      }
+    } finally {
+      web.shutdown()
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `sigillo HPKE di 80 byte tutti a zero - distinto da CustodyWrongDoorSecretException`() {
+    val (server, _, _) = accountWithTwoEpochs()
+    val zeroSeal = PampaBase64.encode(ByteArray(80))
+    server.corruptDoor(DoorSecret.RECOVERY_DOOR) { d ->
+      d.copy(seals = d.seals.map { if (it.epoch == 1) it.copy(sealed = zeroSeal) else it })
+    }
+    assertNotWrongSecretTampered("sigillo HPKE di 80 byte tutti a zero") {
+      KeyCustody.openWithDoor(server.accountId, server.view(), DoorSecret.recovery(RecoveryCode.generate()))
+    }
+  }
+
+  @Test
+  fun `doorId duplicati in view doors - distinto da CustodyWrongDoorSecretException`() {
+    val (server, _, code) = accountWithTwoEpochs()
+    val honest = server.view()
+    val realRecovery = honest.door(DoorSecret.RECOVERY_DOOR)!!
+    val fakeFirst = realRecovery.copy(pub = PampaBase64.encode(X25519KeyPair.random().publicKey))
+    val dupView = honest.copy(doors = listOf(fakeFirst, realRecovery))
+
+    assertNotWrongSecretTampered("doorId recovery duplicato") {
+      KeyCustody.openWithDoor(server.accountId, dupView, DoorSecret.recovery(code))
+    }
+  }
+
+  @Test
+  fun `altre porte corrotte in view doors con tag illeggibile o tagEpoch superato - distinto da CustodyWrongDoorSecretException`() {
+    val wrong = RecoveryCode.generate()
+
+    // Caso A: un'altra porta (prf) ha tag illeggibile.
+    run {
+      val (server, phone, _) = accountWithTwoEpochs()
+      server.putDoor(phone.buildDoor(DoorSecret.prf("cred1", PampaCrypto.random(32), synced = true), server.view()))
+      server.corruptDoor("prf:cred1") { it.copy(tag = "###tag-illeggibile###") }
+      assertNotWrongSecretTampered("altra porta con tag illeggibile") {
+        KeyCustody.openWithDoor(server.accountId, server.view(), DoorSecret.recovery(wrong))
+      }
+    }
+
+    // Caso B: dopo una rotazione LOST (reference=3), un'altra porta ha tagEpoch < reference.
+    run {
+      val (server, phone, _) = accountWithTwoEpochs()
+      server.putDoor(phone.buildDoor(DoorSecret.prf("cred1", PampaCrypto.random(32), synced = true), server.view()))
+      val lost = phone.rotate(server.view(), EpochKind.LOST)
+      server.postEpoch(lost.upload)
+      server.corruptDoor("prf:cred1") { it.copy(tagEpoch = 1) }
+      assertNotWrongSecretTampered("altra porta con tagEpoch < reference") {
+        KeyCustody.openWithDoor(server.accountId, server.view(), DoorSecret.recovery(wrong))
+      }
+    }
+  }
+
+  @Test
+  fun `catena fittizia con epoch 0 - distinto da CustodyWrongDoorSecretException`() {
+    val (server, _, _) = accountWithTwoEpochs()
+    val real = server.view().door(DoorSecret.RECOVERY_DOOR)!!
+    val epoch0Seal = SealInfo(0, real.seals.first().sealed)
+    val dummyView = KeysView(
+      epoch = 0,
+      root = 0,
+      reference = 0,
+      epochs = listOf(EpochInfo(0, EpochKind.FIRST, null)),
+      doors = listOf(real.copy(tagEpoch = 0, seals = listOf(epoch0Seal))),
+    )
+    assertNotWrongSecretTampered("catena fittizia con epoch 0") {
+      KeyCustody.openWithDoor(server.accountId, dummyView, DoorSecret.recovery(RecoveryCode.generate()))
+    }
+  }
 }

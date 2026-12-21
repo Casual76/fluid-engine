@@ -210,7 +210,7 @@ internal fun rememberWearFittedTextStyle(
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   val typography = MaterialTheme.typography
-  return remember(text, baseStyle, maxWidthPx, density, typography) {
+  return remember(text, baseStyle, maxWidthPx, density, typography, measurer) {
     val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (words.isEmpty()) return@remember baseStyle
     fun widthOf(word: String, style: TextStyle): Int =

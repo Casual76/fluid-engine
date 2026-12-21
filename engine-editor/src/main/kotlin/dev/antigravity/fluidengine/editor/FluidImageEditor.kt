@@ -239,14 +239,15 @@ internal fun EditorScaffold(
       // R40 · E-212 (analogo a F8.62): `statusBarsPadding()` legge solo gli inset non ancora consumati; dentro
       // `FluidAdaptiveNavigation` (tablet con rail o in orizzontale con tab bar in alto) la barra di stato è consumata
       // dalla colonna padre e la pagina è rimessa a finestra intera, quindi valeva zero. Usiamo gli inset grezzi (anche
-      // a barre nascoste) più l'eventuale fascia della tab bar in alto.
+      // a barre nascoste) sommati alla fascia superiore (che in `FluidViewerSheet` è negativa per togliere la status bar
+      // già fuori dal foglio: `.coerceAtLeast(0.dp)` va quindi applicato dopo la somma).
       val visibleStatusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-      val topChromeBand = (FluidScreenDefaults.topBarHeight() - FluidScreenDefaults.ControlRowHeight - visibleStatusTop)
-        .coerceAtLeast(0.dp)
-      val topInset = maxOf(
+      val rawTopBand = FluidScreenDefaults.topBarHeight() - FluidScreenDefaults.ControlRowHeight - visibleStatusTop
+      val statusTop = maxOf(
         WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding(),
         visibleStatusTop,
-      ) + topChromeBand
+      )
+      val topInset = (statusTop + rawTopBand).coerceAtLeast(0.dp)
       val bottomInset = maxOf(
         WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding(),
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),

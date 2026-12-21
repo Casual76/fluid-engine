@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
@@ -10,7 +11,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,8 +25,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -153,24 +160,67 @@ fun FluidBadge(
   glass: Boolean = false,
   backdrop: GlassBackdropState? = null,
 ) {
-  if (count != null && count <= 0) return
+  val targetVisible = count == null || count > 0
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  // R40-B4a · n. 2 · Tiene vivo l'ultimo conteggio visibile durante l'uscita N -> 0 (cosi' non mostra mai "0").
+  val memory = remember { FluidBadgeVisibilityMemory(count) }
+  if (targetVisible) {
+    memory.count = count
+  }
+  val progress = remember { Animatable(if (targetVisible) 1f else 0f) }
+  var mounted by remember { mutableStateOf(targetVisible) }
+  LaunchedEffect(targetVisible, reduced) {
+    if (targetVisible) {
+      mounted = true
+      if (reduced) {
+        progress.snapTo(1f)
+      } else if (progress.value < 1f) {
+        progress.animateTo(1f, FluidMotion.fluid())
+      }
+    } else {
+      if (reduced) {
+        progress.snapTo(0f)
+        mounted = false
+      } else if (progress.value > 0f) {
+        progress.animateTo(0f, FluidMotion.snappy())
+        mounted = false
+      } else {
+        mounted = false
+      }
+    }
+  }
+  if (!targetVisible && (reduced || !mounted)) return
+
+  val shownCount = if (targetVisible) count else memory.count
+  if (shownCount != null && shownCount <= 0) return
+
   val scheme = MaterialTheme.colorScheme
   val base = if (color != Color.Unspecified) color else scheme.primary
   val film = GlassDefaults.glassFilm()
   // Un nodo solo in tutti e due i casi: con la frase, la frase e basta (la cifra «99+» che il disegno
-  // mostra non si legge, o TalkBack direbbe «100 non lette, 99 piu»); muto, niente.
-  val semanticsModifier = if (contentDescription != null) {
+  // mostra non si legge, o TalkBack direbbe «100 non lette, 99 piu»); muto, niente. Durante l'uscita
+  // (`!targetVisible`) il badge non annuncia piu' un conteggio chiuso.
+  val semanticsModifier = if (targetVisible && contentDescription != null) {
     Modifier.clearAndSetSemantics { this.contentDescription = contentDescription }
   } else {
     Modifier.clearAndSetSemantics { }
   }
+  val visibilityLayer = Modifier.graphicsLayer {
+    val p = if (reduced) (if (targetVisible) 1f else 0f) else progress.value
+    val scale = (FluidBadgeEnterMinScale + (1f - FluidBadgeEnterMinScale) * p).coerceAtLeast(0f)
+    transformOrigin = TransformOrigin.Center
+    scaleX = scale
+    scaleY = scale
+    alpha = p.coerceIn(0f, 1f)
+  }
 
   if (!glass) {
     val colors = remember(base, scheme, film) { fluidBadgeColors(base, scheme, film) }
-    if (count == null) {
+    if (shownCount == null) {
       Box(
         modifier = modifier
           .then(semanticsModifier)
+          .then(visibilityLayer)
           .size(FluidBadgeDefaults.DotSize)
           .clip(FluidCapsuleShape)
           .background(colors.fill),
@@ -181,6 +231,7 @@ fun FluidBadge(
     Box(
       modifier = modifier
         .then(semanticsModifier)
+        .then(visibilityLayer)
         .defaultMinSize(minWidth = FluidBadgeDefaults.MinHeight, minHeight = FluidBadgeDefaults.MinHeight)
         .clip(FluidCapsuleShape)
         .background(colors.fill)
@@ -190,8 +241,8 @@ fun FluidBadge(
       // Il numero scorre (F8.1b): solo le cifre cambiate, nel verso del cambio, col blur durante lo scorrimento. Muto per
       // TalkBack come prima: la frase (o il silenzio) l'ha messa il nodo del badge, qui sopra.
       FluidNumericText(
-        text = fluidBadgeText(count, max),
-        value = count.toDouble(),
+        text = fluidBadgeText(shownCount, max),
+        value = shownCount.toDouble(),
         color = colors.ink,
         style = MaterialTheme.typography.labelSmall.copy(
           fontWeight = FontWeight.SemiBold,
@@ -213,10 +264,11 @@ fun FluidBadge(
     fluidGlassBadgeColors(base, scheme, film, dark, reduceTransparency)
   }
 
-  if (count == null) {
+  if (shownCount == null) {
     FluidGlassBadgeContainer(
       modifier = modifier
         .then(semanticsModifier)
+        .then(visibilityLayer)
         .size(FluidBadgeDefaults.GlassDotSize),
       colors = glassColors,
       dark = dark,
@@ -229,6 +281,7 @@ fun FluidBadge(
   FluidGlassBadgeContainer(
     modifier = modifier
       .then(semanticsModifier)
+      .then(visibilityLayer)
       .defaultMinSize(
         minWidth = FluidBadgeDefaults.GlassMinHeight,
         minHeight = FluidBadgeDefaults.GlassMinHeight,
@@ -243,8 +296,8 @@ fun FluidBadge(
       contentAlignment = Alignment.Center,
     ) {
       FluidNumericText(
-        text = fluidBadgeText(count, max),
-        value = count.toDouble(),
+        text = fluidBadgeText(shownCount, max),
+        value = shownCount.toDouble(),
         color = glassColors.ink,
         style = MaterialTheme.typography.labelSmall.copy(
           fontWeight = FontWeight.SemiBold,
@@ -255,6 +308,10 @@ fun FluidBadge(
     }
   }
 }
+
+private const val FluidBadgeEnterMinScale = 0.35f
+
+private class FluidBadgeVisibilityMemory(var count: Int?)
 
 /**
  * Badge di testo breve in stile vetro pulito dell'engine (es. `"Nuovo"`, `"Beta"`, `"Pro"`).

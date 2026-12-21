@@ -113,6 +113,8 @@ import dev.antigravity.fluidengine.ui.glass.interaction.glassDropFaceAlpha
 import dev.antigravity.fluidengine.ui.glass.interaction.glassDropSquash
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -1437,23 +1439,357 @@ internal fun FluidChipCore(
 }
 
 /**
+ * R40-B4a · E7 · Determina se [text] e' una **quantita' numerica** adatta allo scorrimento delle cifre
+ * ([FluidNumericText]) in [FluidRowValue] e [dev.antigravity.fluidengine.ui.theme.FluidMetricTile].
+ *
+ * Accetta un solo numero (intero, decimale o con separatore delle migliaia) con eventuale segno, simbolo/codice
+ * di valuta e unita' breve (es. `42`, `12,5%`, `3,4 GB`, `€ 18,90`, `+12°`, `1.240`).
+ * Esclude testo generico, date (`21/12/2026`, `2026-12-21`, `21 dic 2026`, `21 dic`), orari (`14:30`, `9 AM`),
+ * versioni (`v4.0.0`, `v4.0`, `1.2.0`), indirizzi IP (`192.168.1.1`) e codici/identificativi (`#42`, `00123`, `AB-12`).
+ */
+internal fun isAnimatedMetricQuantity(text: String): Boolean =
+  parseAnimatedMetricQuantity(text, Locale.ROOT) != null
+
+/**
+ * R40-B4a · E7 · Come [isAnimatedMetricQuantity], restituendo il valore numerico (usato da [FluidNumericText] per il
+ * verso di scorrimento delle cifre) oppure `null` se [text] va reso come `Text` statico.
+ */
+internal fun animatedMetricQuantityValue(text: String, locale: Locale = Locale.getDefault()): Double? =
+  parseAnimatedMetricQuantity(text, locale)
+
+private val MetricCurrencyCodes = setOf(
+  "eur", "usd", "gbp", "chf", "jpy", "cad", "aud", "cny", "inr", "brl", "sek", "nok", "dkk", "pln", "czk",
+)
+
+private val MetricKnownUnits = setOf(
+  // Dati e banda
+  "b", "kb", "mb", "gb", "tb", "pb", "kib", "mib", "gib", "tib", "bit", "bps", "kbps", "mbps", "gbps",
+  // Tempo
+  "ns", "us", "µs", "μs", "ms", "s", "sec", "min", "h", "hr", "hrs", "d", "g", "gg",
+  // Frequenza, potenza, grafica, audio, meteo, energia
+  "hz", "khz", "mhz", "ghz", "fps", "bpm", "rpm", "dpi", "dp", "sp", "px", "db",
+  "w", "kw", "mw", "kwh", "wh", "mah", "ah", "v", "mv", "kv", "ma", "ω", "ohm",
+  "lm", "lx", "lux", "hpa", "mbar", "bar", "psi", "pa", "kpa", "cal", "kcal", "j", "kj", "uv",
+  // Distanza, area, volume, massa
+  "mm", "cm", "dm", "m", "km", "in", "ft", "yd", "mi", "nm", "µm", "μm",
+  "mg", "kg", "t", "oz", "lb", "lbs", "ml", "cl", "dl", "l", "gal", "pt", "pts",
+  "mm²", "cm²", "m²", "km²", "cm³", "m³", "ha",
+) + MetricCurrencyCodes
+
+private val MetricRateDenominators = setOf(
+  "s", "sec", "min", "h", "hr", "d", "g", "giorno", "day", "sett", "week", "mese", "month", "anno", "year",
+  "km", "m", "mi", "l", "kg", "mb", "gb", "px",
+)
+
+private val MetricCompactScales = setOf("k", "K", "M", "B", "T")
+
+private val MetricNonUnitWords = setOf(
+  // Mesi italiani e inglesi (abbreviati e completi)
+  "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
+  "jan", "may", "jun", "jul", "aug", "sep", "sept", "oct", "dec",
+  "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+  "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+  "january", "february", "march", "april", "june", "july",
+  "august", "september", "october", "november", "december",
+  // Giorni della settimana
+  "lun", "mer", "gio", "ven", "sab", "dom", "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+  // Meridiem, ere e ordinali
+  "am", "pm", "bc", "ad", "ac", "dc", "st", "nd", "rd", "th", "bis", "ter",
+)
+
+private fun Char.isMetricSpace(): Boolean = this == ' ' || this == '\u00A0' || this == '\u202F'
+
+private fun Char.isMetricCurrencySymbol(): Boolean =
+  Character.getType(this) == Character.CURRENCY_SYMBOL.toInt()
+
+private fun Char.isMetricSignOrApprox(): Boolean =
+  this == '+' || this == '-' || this == '\u2212' || this == '±' || this == '~' || this == '≈' ||
+    this == '<' || this == '>' || this == '≤' || this == '≥'
+
+private fun isMetricPrefixValid(prefix: String): Pair<Boolean, Boolean> {
+  // Restituisce (valido, negativo)
+  var i = 0
+  val n = prefix.length
+  fun skipSpaces() {
+    while (i < n && prefix[i].isMetricSpace()) i++
+  }
+  skipSpaces()
+  var negative = false
+  var sawSign = false
+  if (i < n && prefix[i].isMetricSignOrApprox()) {
+    if (prefix[i] == '-' || prefix[i] == '\u2212') negative = true
+    sawSign = true
+    i++
+    skipSpaces()
+  }
+  if (i < n) {
+    // Valuta opzionale: simbolo singolo (€, $, £...), prefisso 1-2 lettere + simbolo (US$, A$, CA$, R$),
+    // oppure codice ISO a 3 lettere seguito da spazio (EUR , USD ...).
+    val rest = prefix.substring(i)
+    when {
+      rest[0].isMetricCurrencySymbol() -> {
+        i++
+        skipSpaces()
+      }
+      rest.length >= 2 && rest[0].isLetter() && rest[1].isMetricCurrencySymbol() -> {
+        i += 2
+        skipSpaces()
+      }
+      rest.length >= 3 && rest[0].isLetter() && rest[1].isLetter() && rest[2].isMetricCurrencySymbol() -> {
+        i += 3
+        skipSpaces()
+      }
+      rest.length >= 4 && rest.substring(0, 3).lowercase(Locale.ROOT) in MetricCurrencyCodes && rest[3].isMetricSpace() -> {
+        i += 3
+        skipSpaces()
+      }
+    }
+  }
+  if (!sawSign && i < n && prefix[i].isMetricSignOrApprox()) {
+    if (prefix[i] == '-' || prefix[i] == '\u2212') negative = true
+    i++
+    skipSpaces()
+  }
+  return (i == n) to negative
+}
+
+private fun isMetricSuffixValid(suffix: String): Boolean {
+  if (suffix.isEmpty()) return true
+  val spaced = suffix[0].isMetricSpace()
+  val unit = suffix.trim { it.isWhitespace() || it.isMetricSpace() }
+  if (unit.isEmpty()) return true
+  if (unit.length > 12) return false
+  if (unit.any { it.isWhitespace() || it.isMetricSpace() || it in '0'..'9' }) return false
+  // Simboli puri (spaziati o attaccati)
+  if (unit == "%" || unit == "‰" || unit == "°" || unit == "°C" || unit == "°F" || unit == "°K" ||
+    unit == "℃" || unit == "℉" || unit == "′" || unit == "″" || unit == "×" || unit == "x"
+  ) {
+    return true
+  }
+  if (unit.length == 1 && unit[0].isMetricCurrencySymbol()) return true
+  if (unit in MetricCompactScales) return true
+  val lower = unit.lowercase(Locale.ROOT)
+  if (lower in MetricKnownUnits) return true
+  if (spaced && unit == "A") return true
+  // Unita' composte tipo km/h, m/s, MB/s, mm/h, €/mese, /s
+  val slash = unit.indexOf('/')
+  if (slash >= 0 && unit.indexOf('/', slash + 1) < 0) {
+    val left = unit.substring(0, slash)
+    val right = unit.substring(slash + 1).lowercase(Locale.ROOT)
+    val leftOk = left.isEmpty() ||
+      (left.length == 1 && left[0].isMetricCurrencySymbol()) ||
+      left.lowercase(Locale.ROOT) in MetricKnownUnits
+    if (leftOk && right in MetricRateDenominators) return true
+  }
+  // Parole brevi di conteggio solo se separate da spazio (es. "42 elementi", "3 file"),
+  // mai sigle tutte maiuscole sconosciute, mai mesi/giorni/AM/PM.
+  if (spaced && unit.length in 2..10 && unit.all { it.isLetter() }) {
+    val allUpper = unit.all { it.isUpperCase() }
+    if (!allUpper && lower !in MetricNonUnitWords) return true
+  }
+  return false
+}
+
+private fun metricUnitScale(suffix: String): Double {
+  val unit = suffix.trim { it.isWhitespace() || it.isMetricSpace() }
+  if (unit.isEmpty()) return 1.0
+  return when (unit) {
+    "k", "K" -> 1e3
+    "M" -> 1e6
+    "B" -> 1e9
+    "T" -> 1e12
+    else -> when (unit.lowercase(Locale.ROOT)) {
+      "kb", "kib", "kbps", "khz", "kw", "km", "kg", "kj", "kcal", "kpa", "kv" -> 1e3
+      "mb", "mib", "mbps", "mhz", "mw" -> 1e6
+      "gb", "gib", "gbps", "ghz" -> 1e9
+      "tb", "tib" -> 1e12
+      "pb" -> 1e15
+      "ms", "mm", "mg", "ml", "mv", "ma", "mah" -> 1e-3
+      "cm", "cl" -> 1e-2
+      "dm", "dl" -> 1e-1
+      "us", "µs", "μs", "µm", "μm" -> 1e-6
+      "ns", "nm" -> 1e-9
+      "min" -> 60.0
+      "h", "hr", "hrs" -> 3600.0
+      "d", "g", "gg" -> 86400.0
+      else -> 1.0
+    }
+  }
+}
+
+private fun parseAnimatedMetricQuantity(raw: String, locale: Locale): Double? {
+  val s = raw.trim { it.isWhitespace() || it.isMetricSpace() }
+  if (s.isEmpty() || s.length > 32) return null
+  if (s.any { it == ':' || it == '#' || it == '@' || it == '_' }) return null
+  val firstDigit = s.indexOfFirst { it in '0'..'9' }
+  if (firstDigit < 0) return null
+  val lastDigit = s.indexOfLast { it in '0'..'9' }
+  val prefix = s.substring(0, firstDigit)
+  val core = s.substring(firstDigit, lastDigit + 1)
+  val suffix = s.substring(lastDigit + 1)
+
+  val (prefixOk, negative) = isMetricPrefixValid(prefix)
+  if (!prefixOk) return null
+  if (!isMetricSuffixValid(suffix)) return null
+
+  // Verifica caratteri e assenza di separatori consecutivi nel nucleo numerico.
+  var prevSep = false
+  var dotCount = 0
+  var commaCount = 0
+  var spaceCount = 0
+  for (c in core) {
+    when {
+      c in '0'..'9' -> prevSep = false
+      c == '.' -> {
+        if (prevSep) return null
+        prevSep = true
+        dotCount++
+      }
+      c == ',' -> {
+        if (prevSep) return null
+        prevSep = true
+        commaCount++
+      }
+      c.isMetricSpace() || c == '\'' -> {
+        if (prevSep) return null
+        prevSep = true
+        spaceCount++
+      }
+      else -> return null
+    }
+  }
+
+  fun isValidGroupedInteger(groups: List<String>): Boolean {
+    if (groups.isEmpty()) return false
+    val head = groups[0]
+    if (head.isEmpty() || head.length > 3) return false
+    if (head.length > 1 && head[0] == '0') return false
+    for (i in 1 until groups.size) {
+      if (groups[i].length != 3) return false
+    }
+    return true
+  }
+
+  val normalized: String = when {
+    dotCount == 0 && commaCount == 0 && spaceCount == 0 -> {
+      // Intero puro: esclude codici con zero iniziale multi-cifra (es. "00123", "07").
+      if (core.length > 1 && core[0] == '0') return null
+      core
+    }
+    spaceCount > 0 -> {
+      // Raggruppamento con spazio/apostrofo, al piu' un separatore decimale (. o ,) dopo l'ultimo spazio.
+      if (dotCount > 0 && commaCount > 0) return null
+      if (dotCount > 1 || commaCount > 1) return null
+      val decSep = if (dotCount == 1) '.' else if (commaCount == 1) ',' else null
+      val lastSpace = core.indexOfLast { it.isMetricSpace() || it == '\'' }
+      val intPart: String
+      val fracPart: String?
+      if (decSep != null) {
+        val decIdx = core.indexOf(decSep)
+        if (decIdx < lastSpace) return null
+        intPart = core.substring(0, decIdx)
+        fracPart = core.substring(decIdx + 1)
+      } else {
+        intPart = core
+        fracPart = null
+      }
+      val groups = intPart.split(' ', '\u00A0', '\u202F', '\'')
+      if (!isValidGroupedInteger(groups)) return null
+      val digits = groups.joinToString("")
+      if (fracPart != null) "$digits.$fracPart" else digits
+    }
+    dotCount > 0 && commaCount > 0 -> {
+      // Entrambi presenti: l'ultimo e' il separatore decimale, l'altro e' delle migliaia.
+      val lastDot = core.lastIndexOf('.')
+      val lastComma = core.lastIndexOf(',')
+      val decSep: Char
+      val grpSep: Char
+      val decIdx: Int
+      if (lastComma > lastDot) {
+        if (commaCount > 1) return null
+        decSep = ','
+        grpSep = '.'
+        decIdx = lastComma
+      } else {
+        if (dotCount > 1) return null
+        decSep = '.'
+        grpSep = ','
+        decIdx = lastDot
+      }
+      val intPart = core.substring(0, decIdx)
+      val fracPart = core.substring(decIdx + 1)
+      if (fracPart.isEmpty() || fracPart.any { it == grpSep || it == decSep }) return null
+      val groups = intPart.split(grpSep)
+      if (!isValidGroupedInteger(groups)) return null
+      "${groups.joinToString("")}.$fracPart"
+    }
+    else -> {
+      // Un solo tipo di separatore (. oppure ,).
+      val sep = if (dotCount > 0) '.' else ','
+      val parts = core.split(sep)
+      if (parts.size == 2) {
+        val head = parts[0]
+        val tail = parts[1]
+        if (head.length > 1 && head[0] == '0') return null
+        val symbols = DecimalFormatSymbols.getInstance(locale)
+        val treatAsGrouping = tail.length == 3 && head.length in 1..3 && head != "0" &&
+          (sep == symbols.groupingSeparator || (locale == Locale.ROOT && sep == '.'))
+        if (treatAsGrouping) "$head$tail" else "$head.$tail"
+      } else {
+        // 2+ separatori dello stesso tipo: valido SOLO come separatore delle migliaia (gruppi da 3).
+        // Scarta versioni ("1.2.0", "1.2.3"), date ("21.12.2026") e IP ("192.168.1.1").
+        if (!isValidGroupedInteger(parts)) return null
+        // Guardia IPv4 per 4 ottetti da 3 cifre senza prefisso/suffisso (es. "192.168.100.200").
+        if (sep == '.' && parts.size == 4 && prefix.isBlank() && suffix.isBlank() &&
+          parts.all { it.toIntOrNull()?.let { oct -> oct in 0..255 } == true }
+        ) {
+          return null
+        }
+        parts.joinToString("")
+      }
+    }
+  }
+
+  val base = normalized.toDoubleOrNull() ?: return null
+  if (!base.isFinite()) return null
+  val signed = if (negative) -base else base
+  val scaled = signed * metricUnitScale(suffix)
+  return if (scaled.isFinite()) scaled else signed
+}
+
+/**
  * A stepper-free numeric or textual value shown at the trailing edge of a settings row.
  *
  * iOS sets these in the secondary colour, never the accent: the value is information, and the row
  * itself is the thing you tap.
+ *
+ * R40-B4a · E7: le quantità numeriche scorrono dolcemente con [FluidNumericText]; testo generico, date,
+ * orari e versioni restano `Text` statici.
  */
 @Composable
 fun FluidRowValue(
   text: String,
   modifier: Modifier = Modifier,
 ) {
-  Text(
-    text = text,
-    modifier = modifier,
-    style = MaterialTheme.typography.bodyLarge,
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    maxLines = 1,
-  )
+  val locale = fluidFormatLocale()
+  val numericValue = remember(text, locale) { animatedMetricQuantityValue(text, locale) }
+  if (numericValue != null) {
+    FluidNumericText(
+      text = text,
+      value = numericValue,
+      modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+      style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+  } else {
+    Text(
+      text = text,
+      modifier = modifier,
+      style = MaterialTheme.typography.bodyLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+    )
+  }
 }
 
 /** A hairline. 0.5dp is a real width on every screen the app runs on, and it is what iOS draws. */

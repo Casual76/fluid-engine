@@ -1,7 +1,9 @@
 package dev.antigravity.fluidengine.ui.theme
 
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
+import dev.antigravity.fluidengine.ui.fluid.animatedMetricQuantityValue
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -143,6 +145,7 @@ import dev.antigravity.fluidengine.ui.fluid.fluidAccessibilityActions
 import dev.antigravity.fluidengine.ui.fluid.fluidClip
 import dev.antigravity.fluidengine.ui.fluid.fluidClipShape
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -628,12 +631,28 @@ fun FluidMetricTile(
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      Text(
-        text = value,
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold,
-        color = colors.onContainer,
-      )
+      val numericValue = remember(value, locale) { animatedMetricQuantityValue(value, locale) }
+      if (numericValue != null) {
+        FluidNumericText(
+          text = value,
+          value = numericValue,
+          modifier = Modifier.clearAndSetSemantics {
+            this.text = AnnotatedString(value)
+          },
+          style = MaterialTheme.typography.headlineSmall.copy(
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum",
+          ),
+          color = colors.onContainer,
+        )
+      } else {
+        Text(
+          text = value,
+          style = MaterialTheme.typography.headlineSmall,
+          fontWeight = FontWeight.Bold,
+          color = colors.onContainer,
+        )
+      }
       if (!detail.isNullOrBlank()) {
         Text(
           text = detail,

@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -93,6 +95,7 @@ import dev.antigravity.fluidengine.ui.fluid.output.LocalFluidPrinting
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -580,6 +583,57 @@ internal fun fluidChartEnterStart(
   alreadyPlayed: Boolean,
   printing: Boolean = false,
 ): Float = if (reducedMotion || printing || alreadyPlayed) 1f else 0f
+
+/** R40-B4a · n. 11 · Quota minima visibile nel viewport (30%, come `FluidVividCard`) prima di far partire la crescita. */
+internal const val FluidChartEnterMinVisibleFraction: Float = 0.3f
+
+/** Stato d'ingresso guidato dalla visibilita' nel viewport: [progress] (0..1) e [modifier] da posare sul grafico. */
+internal class FluidChartEnter(
+  val progress: State<Float>,
+  val modifier: Modifier,
+  private val onReveal: () -> Unit,
+) {
+  fun reveal() = onReveal()
+}
+
+/**
+ * R40-B4a · n. 11 · Ingresso legato alla visibilita' nel viewport: un grafico sotto la piega resta fermo a 0
+ * (0 fotogrammi a riposo) finche' almeno [FluidChartEnterMinVisibleFraction] (30%) entra in vista, poi cresce
+ * una volta sola (salvata in `rememberSaveable`). Con movimento ridotto o in stampa/export offscreen nasce gia' intero.
+ */
+@Composable
+internal fun rememberFluidChartEnterOnVisible(): FluidChartEnter {
+  val staticEnter = LocalFluidMotionPolicy.current.reducedMotion || LocalFluidPrinting.current
+  var played by rememberSaveable { mutableStateOf(false) }
+  val initial = remember { fluidChartEnterStart(staticEnter, played) }
+  val progress = remember { Animatable(initial) }
+  // Stato non letto in composizione: il cambio `false -> true` sveglia `LaunchedEffect` senza ricomporre il grafico.
+  val revealed = remember { mutableStateOf(initial >= 1f) }
+  LaunchedEffect(staticEnter) {
+    if (staticEnter) {
+      progress.snapTo(1f)
+      played = true
+      revealed.value = true
+    } else if (progress.value < 1f) {
+      snapshotFlow { revealed.value }.first { it }
+      progress.animateTo(1f, FluidMotion.chartEnter())
+      played = true
+    }
+  }
+  val reveal = remember(revealed) {
+    {
+      if (!revealed.value) revealed.value = true
+    }
+  }
+  val visibilityModifier = remember(reveal) {
+    Modifier.onVisibilityChanged(minFractionVisible = FluidChartEnterMinVisibleFraction) { visible ->
+      if (visible) reveal()
+    }
+  }
+  return remember(progress, visibilityModifier, reveal) {
+    FluidChartEnter(progress.asState(), visibilityModifier, reveal)
+  }
+}
 
 /**
  * L'ingresso: una frazione da 0 a 1. **Una volta sola** per grafico (salvata: un grafico in una lista che esce e
@@ -1242,7 +1296,8 @@ private fun DonutPlot(
   regularCount: Int,
 ) {
   val density = LocalDensity.current
-  val enter by rememberFluidChartEnter()
+  val enterState = rememberFluidChartEnterOnVisible()
+  val enter by enterState.progress
   val (emphasisState, shownState) = rememberFluidChartEmphasis(selection.index)
   val scheme = MaterialTheme.colorScheme
   val selectedBy by rememberUpdatedState(selection)
@@ -1268,6 +1323,7 @@ private fun DonutPlot(
   Box(
     modifier = Modifier
       .size(side)
+      .then(enterState.modifier)
       .semantics { collectionInfo = CollectionInfo(rowCount = slices.size, columnCount = 1) },
     contentAlignment = Alignment.Center,
   ) {
@@ -1540,7 +1596,8 @@ private fun FluidCartesian(
   val axisStyle = MaterialTheme.typography.labelSmall
   val scheme = MaterialTheme.colorScheme
   val muted = rememberFluidChartMuted()
-  val enter by rememberFluidChartEnter()
+  val enterState = rememberFluidChartEnterOnVisible()
+  val enter by enterState.progress
   val selectedBy by rememberUpdatedState(selection)
   val artState by rememberUpdatedState(art)
   // F8.6 · Lo scrubber: lo stato e' letto solo dal suo livello e dalla capsula, mai qui.
@@ -1555,7 +1612,7 @@ private fun FluidCartesian(
   // F8.6b · Il verde e il rosso del segno, per le due dita nel modo di Borsa.
   val (rise, fall) = rememberFluidChartSignColors()
 
-  BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+  BoxWithConstraints(modifier = modifier.fillMaxWidth().then(enterState.modifier)) {
     SideEffect { FluidChartDiagnostics.plotCompositions++ }
     val widthPx = constraints.maxWidth.toFloat()
     val plan = remember(widthPx, plotHeight, scale, tickLabels, xLabels, axisStyle, density.density, density.fontScale) {
@@ -2191,7 +2248,8 @@ private fun HorizontalBars(
 ) {
   val scheme = MaterialTheme.colorScheme
   val density = LocalDensity.current
-  val enter by rememberFluidChartEnter()
+  val enterState = rememberFluidChartEnterOnVisible()
+  val enter by enterState.progress
   val measurer = rememberTextMeasurer()
   val valueStyle = MaterialTheme.typography.labelSmall
   val labelStyle = MaterialTheme.typography.bodyMedium
@@ -2217,6 +2275,7 @@ private fun HorizontalBars(
   Column(
     modifier = Modifier
       .fillMaxWidth()
+      .then(enterState.modifier)
       .semantics { collectionInfo = CollectionInfo(rowCount = groups.size, columnCount = 1) },
     verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
@@ -2225,6 +2284,17 @@ private fun HorizontalBars(
       val rowModifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
+        // Per liste orizzontali molto lunghe (> 12 righe, piu' alte di 3x il viewport), la quarta riga interamente
+        // visibile garantisce comunque l'avvio dell'ingresso.
+        .then(
+          if (groups.size > 12 && g == 3) {
+            Modifier.onVisibilityChanged(minFractionVisible = 1f) { visible ->
+              if (visible) enterState.reveal()
+            }
+          } else {
+            Modifier
+          },
+        )
         .clip(plateShape)
         .then(if (isSelected) Modifier.drawBehind { drawRect(plate) } else Modifier)
         // R40 · P-120: le righe stanno dentro `fluidChartNode` (`clearAndSetSemantics`), quindi non devono trattenere il fuoco da tastiera.

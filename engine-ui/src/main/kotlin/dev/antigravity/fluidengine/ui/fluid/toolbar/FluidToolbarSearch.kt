@@ -2762,7 +2762,14 @@ private class ToolbarSearchFollow(var target: Float) {
   /** Lo scarto da mostrare dal cambio al primo passo dell'effetto, nella stessa composizione: il campo non salta. */
   private var held: Float? = null
 
-  fun shownGap(): Float = held ?: gap.value
+  fun shownGap(): Float {
+    // R40-B4a · M-200: leggi sempre `gap.value` anche mentre `held` è attivo. Con `held ?: gap.value`, se una
+    // seconda ricomposizione nello stesso fotogramma (es. `BoxWithConstraints` dopo un cambio simultaneo di larghezza
+    // e titolo/scala testo) rileggeva `shownGap()` prima di `started()`, `gap.value` veniva saltato per short-circuit
+    // e Compose smetteva di osservare `gap`, lasciando il campo congelato alla larghezza di partenza.
+    val live = gap.value
+    return held ?: live
+  }
 
   fun update(to: Float, resized: Boolean) {
     if (to == target) return

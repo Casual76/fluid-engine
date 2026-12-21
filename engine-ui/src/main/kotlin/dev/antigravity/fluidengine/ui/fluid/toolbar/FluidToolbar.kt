@@ -2808,9 +2808,9 @@ private fun FluidToolbarSlot(
       if (shownFace != null) FluidToolbarFaceContent(shownFace, textStyle)
     }
     val badge = item.badge
-    if (active == null && badge != null) {
+    if (active == null) {
       FluidBadge(
-        count = badge.text?.toIntOrNull(),
+        count = if (badge == null) 0 else badge.text?.toIntOrNull(),
         modifier = Modifier
           .align(Alignment.TopEnd)
           .offset(x = -FluidToolbarDefaults.BadgeOffset, y = FluidToolbarDefaults.BadgeOffset),

@@ -178,7 +178,7 @@ class TextRevisionZonesTest {
           assertTrue("$where: la parola che prosegue cade di ${f(drop)} o salta di ${f(climb)}", drop >= -0.02 && climb <= 0.15)
         }
         Kind.Follows -> {
-          val lag = Math.ceilDiv(FluidTextMotion.CharStaggerMillis * hz, 1000)
+          val lag = ceilDiv(FluidTextMotion.CharStaggerMillis * hz, 1000)
           val late = after.minOf { v[it] - c[maxOf(change, it - lag)] }
           assertTrue("$where: arriva prima del controllo di ${f(pop)}", pop <= 0.02)
           assertTrue("$where: resta indietro più di un passo (${f(late)})", late >= -0.02)
@@ -196,6 +196,12 @@ class TextRevisionZonesTest {
         }
       }
     }
+  }
+
+  /** Divisione intera per eccesso compatibile con Java 17 (equivalente a `Math.ceilDiv` di Java 18+). */
+  private fun ceilDiv(a: Int, b: Int): Int {
+    val q = a / b
+    return if ((a xor b) >= 0 && q * b != a) q + 1 else q
   }
 
   private val mondo = listOf(Zone("mondo", 5, 10, 5, 10))

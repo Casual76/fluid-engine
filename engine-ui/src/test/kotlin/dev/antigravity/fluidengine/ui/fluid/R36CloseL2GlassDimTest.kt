@@ -86,7 +86,10 @@ class R36CloseL2GlassDimTest {
   private val root: File = listOf(File(".."), File(".")).first { File(it, "settings.gradle").isFile || File(it, "settings.gradle.kts").isFile }
 
   private val controls: String by lazy {
-    File(root, "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/FluidGlassControls.kt").readText()
+    File(root, "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/FluidGlassControls.kt")
+      .readText()
+      .replace("\r\n", "\n")
+      .replace("\r", "\n")
   }
 
   /** Il corpo di una funzione: dalla firma alla prima riga che chiude un blocco al margine. */

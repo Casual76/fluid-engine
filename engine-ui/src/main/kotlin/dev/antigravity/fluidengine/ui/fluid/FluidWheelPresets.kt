@@ -85,6 +85,9 @@ data class FluidDurationUnits(
  * @param minimumSeconds la durata piu' corta: di serie un secondo, o un minuto senza secondi.
  * @param units le parole: di serie (F8.53) quelle della lingua del telefono ([FluidDurationUnits.of]).
  * @param cyclic minuti e secondi girano all'infinito; di serie no, come il timer di Orologio di iOS 27.
+ * @param state stato pubblico opzionale (R40 · P-119) per sapere se la ruota gira ([FluidDurationWheelState.turning]),
+ *   leggere la durata al centro ([FluidDurationWheelState.seconds]) e fermarla subito su un tasto di conferma
+ *   ([FluidDurationWheelState.stop]).
  */
 @Composable
 fun FluidDurationWheel(
@@ -98,10 +101,127 @@ fun FluidDurationWheel(
   units: FluidDurationUnits = FluidDurationUnits.of(fluidLanguage()),
   enabled: Boolean = true,
   cyclic: Boolean = false,
+  state: FluidDurationWheelState = rememberFluidDurationWheelState(),
 ) {
-  FluidDurationWheelColumns(seconds, onSecondsChange, modifier, showSeconds, maxHours, minuteInterval, minimumSeconds, units,
-    enabled, cyclic, hold = null)
+  FluidDurationWheelColumns(
+    seconds = seconds,
+    onSecondsChange = onSecondsChange,
+    modifier = modifier,
+    showSeconds = showSeconds,
+    maxHours = maxHours,
+    minuteInterval = minuteInterval,
+    minimumSeconds = minimumSeconds,
+    units = units,
+    enabled = enabled,
+    cyclic = cyclic,
+    hold = state.hold,
+    state = state,
+  )
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidDurationWheel(
+  seconds: Long,
+  onSecondsChange: (Long) -> Unit,
+  modifier: Modifier = Modifier,
+  showSeconds: Boolean = true,
+  maxHours: Int = 23,
+  minuteInterval: Int = 1,
+  minimumSeconds: Long = if (showSeconds) 1L else 60L,
+  units: FluidDurationUnits = FluidDurationUnits.of(fluidLanguage()),
+  enabled: Boolean = true,
+  cyclic: Boolean = false,
+) = FluidDurationWheel(
+  seconds = seconds,
+  onSecondsChange = onSecondsChange,
+  modifier = modifier,
+  showSeconds = showSeconds,
+  maxHours = maxHours,
+  minuteInterval = minuteInterval,
+  minimumSeconds = minimumSeconds,
+  units = units,
+  enabled = enabled,
+  cyclic = cyclic,
+  state = rememberFluidDurationWheelState(),
+)
+
+/**
+ * R40 · P-119 · Stato pubblico di [FluidDurationWheel]: dice se la ruota gira ([turning]), quale durata e' al centro
+ * adesso ([seconds], [showing]) e permette di fermarla subito alla conferma ([stop]), senza aspettare la fine del lancio.
+ */
+@Stable
+class FluidDurationWheelState {
+  private data class Config(val maxHours: Int, val showSeconds: Boolean, val minuteInterval: Int, val minimumSeconds: Long)
+
+  internal val hold = FluidWheelHold()
+  private var config: Config? by mutableStateOf(null)
+  private var boundSeconds: Long? by mutableStateOf(null)
+  private var boundLatest: (() -> Long)? = null
+  private var onStopCommit: ((Long) -> Unit)? = null
+
+  /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
+  val turning: Boolean get() = hold.turning
+
+  /** La durata (in secondi) al centro della ruota adesso, portata dentro i suoi limiti; nulla se scollegata. */
+  val seconds: Long? get() = boundSeconds?.let { showing(it) }
+
+  /** La durata al centro della ruota: per le colonne che girano la voce nella fascia adesso, per le altre quella di [chosen]. */
+  fun showing(chosen: Long): Long {
+    val cfg = config?.takeIf { hold.turning } ?: return chosen
+    return fluidDurationShown(hold, chosen, cfg.maxHours, cfg.showSeconds, cfg.minuteInterval, cfg.minimumSeconds)
+  }
+
+  /** Ferma ogni colonna sulla voce al centro e restituisce la durata corrispondente (senza chiamare `onSecondsChange`). */
+  fun stop(chosen: Long): Long = showing(chosen).also { hold.stop() }
+
+  /**
+   * Ferma ogni colonna sulla voce al centro, la consegna a `onSecondsChange` se diversa e la restituisce.
+   * A ruota ferma restituisce la durata corrente senza chiamare `onSecondsChange`; due conferme di fila danno lo stesso
+   * valore. Nullo solo se lo stato non e' collegato a nessuna [FluidDurationWheel].
+   */
+  fun stop(): Long? {
+    val base = boundLatest?.invoke() ?: boundSeconds ?: return null
+    val result = showing(base)
+    if (hold.turning) {
+      hold.stop()
+      boundSeconds = result
+      onStopCommit?.invoke(result)
+    }
+    return result
+  }
+
+  @Composable
+  internal fun Bind(
+    maxHours: Int,
+    showSeconds: Boolean,
+    minuteInterval: Int,
+    minimumSeconds: Long,
+    shown: Long,
+    latest: () -> Long,
+    commit: (Long) -> Unit,
+  ) {
+    val next = Config(maxHours, showSeconds, minuteInterval, minimumSeconds)
+    SideEffect {
+      if (config != next) config = next
+      if (boundSeconds != shown) boundSeconds = shown
+      boundLatest = latest
+      onStopCommit = commit
+    }
+    DisposableEffect(this) {
+      onDispose {
+        config = null
+        boundSeconds = null
+        boundLatest = null
+        onStopCommit = null
+      }
+    }
+  }
+}
+
+/** R40 · P-119 · Crea e ricorda un [FluidDurationWheelState] per leggere o fermare [FluidDurationWheel] alla conferma. */
+@Composable
+fun rememberFluidDurationWheelState(): FluidDurationWheelState = remember { FluidDurationWheelState() }
 
 /**
  * R39-AC · La durata al centro di [hold] (ore, minuti, secondi): per una colonna che gira la voce nella fascia adesso, per le
@@ -132,6 +252,7 @@ internal fun FluidDurationWheelColumns(
   enabled: Boolean,
   cyclic: Boolean,
   hold: FluidWheelHold?,
+  state: FluidDurationWheelState? = null,
 ) {
   val interval = fluidWheelMinuteInterval(minuteInterval)
   val clamped = fluidDurationClamp(seconds, maxHours, showSeconds, interval, minimumSeconds)
@@ -148,6 +269,21 @@ internal fun FluidDurationWheelColumns(
     latest.propose(parts)
     if (next != before) change(next)
   }
+  fun proposeSeconds(nextSeconds: Long) {
+    val before = fluidDurationClamp(latest.value, maxHours, showSeconds, interval, minimumSeconds)
+    val next = fluidDurationClamp(nextSeconds, maxHours, showSeconds, interval, minimumSeconds)
+    latest.propose(next)
+    if (next != before) change(next)
+  }
+  state?.Bind(
+    maxHours = maxHours,
+    showSeconds = showSeconds,
+    minuteInterval = interval,
+    minimumSeconds = minimumSeconds,
+    shown = clamped,
+    latest = { fluidDurationClamp(latest.value, maxHours, showSeconds, interval, minimumSeconds) },
+    commit = ::proposeSeconds,
+  )
   val minuteCount = 60 / interval
   val columns = buildList {
     add(
@@ -208,6 +344,9 @@ internal fun FluidDurationWheelColumns(
  * @param minuteInterval il passo dei minuti (1, 5, 15…), un divisore di 60: l'ora data si arrotonda per difetto.
  * @param hourDescription il nome della colonna delle ore per TalkBack; di serie quello di `FluidLabels`.
  * @param minuteDescription quello dei minuti.
+ * @param state stato pubblico opzionale (R40 · P-119) per leggere l'ora al centro mentre la ruota gira
+ *   ([FluidTimeWheelState.time], [FluidTimeWheelState.turning]) e fermarla subito su un tasto di conferma
+ *   ([FluidTimeWheelState.stop]), anche fuori da [FluidDateTimeSheet].
  */
 @Composable
 fun FluidTimeWheel(
@@ -220,25 +359,61 @@ fun FluidTimeWheel(
   hourDescription: String = LocalFluidLabels.current.dateTime.hour,
   minuteDescription: String = LocalFluidLabels.current.dateTime.minute,
   enabled: Boolean = true,
+  state: FluidTimeWheelState = rememberFluidTimeWheelState(),
 ) {
   FluidTimeWheelColumns(time, onTimeChange, modifier, use24Hour, locale, minuteInterval, hourDescription, minuteDescription,
-    enabled, state = null)
+    enabled, state = state)
 }
 
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidTimeWheel(
+  time: LocalTime,
+  onTimeChange: (LocalTime) -> Unit,
+  modifier: Modifier = Modifier,
+  use24Hour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
+  locale: Locale = fluidFormatLocale(),
+  minuteInterval: Int = 1,
+  hourDescription: String = LocalFluidLabels.current.dateTime.hour,
+  minuteDescription: String = LocalFluidLabels.current.dateTime.minute,
+  enabled: Boolean = true,
+) = FluidTimeWheel(
+  time = time,
+  onTimeChange = onTimeChange,
+  modifier = modifier,
+  use24Hour = use24Hour,
+  locale = locale,
+  minuteInterval = minuteInterval,
+  hourDescription = hourDescription,
+  minuteDescription = minuteDescription,
+  enabled = enabled,
+  state = rememberFluidTimeWheelState(),
+)
+
 /**
- * R39-AC · Che ora mostra adesso una ruota dell'ora: [FluidWheelHold], che sa leggere le sue colonne come un'ora. La usa il
- * foglio data e ora quando si tocca «Conferma» a ruota lanciata.
+ * R39-AC / R40 · P-119 · Stato pubblico di [FluidTimeWheel]: dice se la ruota sta girando ([turning]), quale ora si legge
+ * al centro adesso ([time], [showing]) e permette di fermarla subito su un tasto di conferma ([stop]), sia dentro
+ * [FluidDateTimeSheet] sia fuori dal foglio.
  */
 @Stable
-internal class FluidTimeWheelState {
+class FluidTimeWheelState {
   /** Quale colonna e' quale: l'ordine lo decide la lingua. [period] e' −1 a 24 ore. */
-  private class Columns(val hour: Int, val minute: Int, val period: Int, val interval: Int)
+  private data class Columns(val hour: Int, val minute: Int, val period: Int, val interval: Int)
 
   internal val hold = FluidWheelHold()
   private var columns: Columns? by mutableStateOf(null)
+  private var boundTime: LocalTime? by mutableStateOf(null)
+  private var boundLatest: (() -> LocalTime)? = null
+  private var onStopCommit: ((LocalTime) -> Unit)? = null
 
   /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
   val turning: Boolean get() = hold.turning
+
+  /**
+   * L'ora al centro della ruota adesso: si aggiorna in composizione mentre la ruota gira, mai a riposo. Nullo solo se
+   * lo stato non e' ancora collegato a nessuna [FluidTimeWheel].
+   */
+  val time: LocalTime? get() = boundTime?.let { showing(it) }
 
   /**
    * L'ora al centro della ruota: per una colonna che gira la voce nella fascia adesso, per le altre quella di [chosen], l'ora
@@ -247,7 +422,9 @@ internal class FluidTimeWheelState {
    */
   fun showing(chosen: LocalTime): LocalTime {
     val at = columns?.takeIf { hold.turning } ?: return chosen
-    val minute = hold.shown(at.minute, -1).let { if (it < 0) chosen.minute else (it * at.interval).coerceIn(0, 59) }
+    val minute = hold.shown(at.minute, -1).let {
+      if (it < 0) chosen.minute / at.interval * at.interval else (it * at.interval).coerceIn(0, 59)
+    }
     val hour = if (at.period < 0) hold.shown(at.hour, chosen.hour).coerceIn(0, 23) else {
       val now = turningHour(chosen.hour).let { if (it < 0) chosen.hour else it }
       now % 12 + if (hold.shown(at.period, now / 12) == 1) 12 else 0
@@ -264,10 +441,10 @@ internal class FluidTimeWheelState {
   }
 
   /** La parte del giorno (0 o 1) delle ore che girano, contate da [chosen]; −1 se sono ferme. */
-  fun turningPeriod(chosen: Int): Int = turningHour(chosen).let { if (it < 0) -1 else it / 12 }
+  internal fun turningPeriod(chosen: Int): Int = turningHour(chosen).let { if (it < 0) -1 else it / 12 }
 
   /** La ruota delle ore che gira porta con se' quella di AM e PM; [chosen] e' l'ora scelta, da cui si contano le voci. */
-  fun gear(chosen: () -> Int): FluidWheelGear = object : FluidWheelGear {
+  internal fun gear(chosen: () -> Int): FluidWheelGear = object : FluidWheelGear {
     private val period: FluidWheelDriver? get() = columns?.let { hold.drivers.getOrNull(it.period) }
 
     override fun turned() {
@@ -282,15 +459,54 @@ internal class FluidTimeWheelState {
   /** Ferma ogni colonna sulla voce che sta al centro e dice che ora fanno. Chi lo chiama ne fa la nuova ora scelta. */
   fun stop(chosen: LocalTime): LocalTime = showing(chosen).also { hold.stop() }
 
+  /**
+   * R40 · P-119 · Ferma ogni colonna sulla voce al centro, la consegna a `onTimeChange` se diversa e la restituisce.
+   * A ruota ferma restituisce l'ora corrente senza richiamare `onTimeChange`; due conferme di fila danno la stessa ora.
+   * Nullo solo se lo stato non e' collegato a nessuna [FluidTimeWheel].
+   */
+  fun stop(): LocalTime? {
+    val base = boundLatest?.invoke() ?: boundTime ?: return null
+    val result = showing(base)
+    if (hold.turning) {
+      hold.stop()
+      boundTime = result
+      onStopCommit?.invoke(result)
+    }
+    return result
+  }
+
   /** La ruota composta adesso; finche' resta. */
   @Composable
-  fun Bind(hour: Int, minute: Int, period: Int, interval: Int) {
-    DisposableEffect(this, hour, minute, period, interval) {
-      columns = Columns(hour, minute, period, interval)
-      onDispose { columns = null }
+  internal fun Bind(
+    hour: Int,
+    minute: Int,
+    period: Int,
+    interval: Int,
+    shown: LocalTime,
+    latest: () -> LocalTime,
+    commit: (LocalTime) -> Unit,
+  ) {
+    val next = Columns(hour, minute, period, interval)
+    SideEffect {
+      if (columns != next) columns = next
+      if (boundTime != shown) boundTime = shown
+      boundLatest = latest
+      onStopCommit = commit
+    }
+    DisposableEffect(this) {
+      onDispose {
+        columns = null
+        boundTime = null
+        boundLatest = null
+        onStopCommit = null
+      }
     }
   }
 }
+
+/** R40 · P-119 · Crea e ricorda un [FluidTimeWheelState] per leggere o fermare [FluidTimeWheel] alla conferma. */
+@Composable
+fun rememberFluidTimeWheelState(): FluidTimeWheelState = remember { FluidTimeWheelState() }
 
 /** [FluidTimeWheel], con [state] che dice l'ora al centro mentre gira. */
 @Composable
@@ -373,7 +589,15 @@ internal fun FluidTimeWheelColumns(
     if (periodFirst) listOf(periodColumn, hourColumn, minuteColumn) else listOf(hourColumn, minuteColumn, periodColumn)
   }
   val first = if (periodFirst) 1 else 0
-  wheel.Bind(hour = first, minute = first + 1, period = if (use24Hour) -1 else if (periodFirst) 0 else 2, interval = interval)
+  wheel.Bind(
+    hour = first,
+    minute = first + 1,
+    period = if (use24Hour) -1 else if (periodFirst) 0 else 2,
+    interval = interval,
+    shown = shown,
+    latest = { latest.value },
+    commit = ::propose,
+  )
   FluidWheelColumns(columns, wheel.hold, modifier, enabled)
 }
 

@@ -23,6 +23,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -209,9 +212,10 @@ data class FluidChartBand(
 val LocalFluidChartLocale = staticCompositionLocalOf<Locale?> { null }
 
 /**
- * R39 · M-177 · Le parole che i grafici aggiungono per TalkBack: le due azioni con cui si esplorano i dati uno alla volta e le
- * frasi del riassunto che le parole di [FluidLabels] non dicono (il più basso, l'ultimo valore, la più piccola fetta, il
- * totale). Sono a parte da [FluidLabels] di proposito: cambiarne il costruttore sarebbe una rottura (lo ha insegnato E-114).
+ * R39 · M-177 / R40 · P-120 · Le parole che i grafici aggiungono per TalkBack: le azioni con cui si esplorano i dati uno
+ * alla volta («Valore successivo», «Valore precedente», «Togli la scelta») e le frasi del riassunto che le parole di
+ * [FluidLabels] non dicono (il più basso, l'ultimo valore, la più piccola fetta, il totale). Sono a parte da [FluidLabels]
+ * di proposito: cambiarne il costruttore sarebbe una rottura (lo ha insegnato E-114).
  *
  * Di serie seguono la **lingua dei grafici** ([LocalFluidChartLocale], o quella del telefono): italiano se è italiano,
  * altrimenti inglese, così le frasi di [FluidLabels] e queste stanno nella stessa lingua anche quando un'app ha una sua lingua.
@@ -219,7 +223,7 @@ val LocalFluidChartLocale = staticCompositionLocalOf<Locale?> { null }
  * con [LocalFluidChartStrings]. I segnaposto (`%1$s`) restano nelle frasi, così si traducono come risorse.
  */
 @Immutable
-data class FluidChartStrings(
+class FluidChartStrings(
   /** L'azione di TalkBack che porta la selezione al dato dopo: «Valore successivo». */
   val nextValue: String = "Valore successivo",
   /** L'azione di TalkBack che la porta al dato prima: «Valore precedente». */
@@ -232,7 +236,97 @@ data class FluidChartStrings(
   val smallest: String = "La più piccola: %1\$s, %2\$s.",
   /** Il totale di una ciambella: `%1$s` è il numero scritto. */
   val total: String = "Totale: %1\$s.",
+  /** R40 · P-120 · L'azione di TalkBack che toglie la selezione corrente: «Togli la scelta». */
+  val clearSelection: String = "Togli la scelta",
 ) {
+  /** La firma a 6 campi della R39, mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    nextValue: String = "Valore successivo",
+    previousValue: String = "Valore precedente",
+    lowest: String = "Il valore più basso: %1\$s, %2\$s.",
+    last: String = "Ultimo valore: %1\$s.",
+    smallest: String = "La più piccola: %1\$s, %2\$s.",
+    total: String = "Totale: %1\$s.",
+  ) : this(
+    nextValue = nextValue,
+    previousValue = previousValue,
+    lowest = lowest,
+    last = last,
+    smallest = smallest,
+    total = total,
+    clearSelection = "Togli la scelta",
+  )
+
+  operator fun component1(): String = nextValue
+  operator fun component2(): String = previousValue
+  operator fun component3(): String = lowest
+  operator fun component4(): String = last
+  operator fun component5(): String = smallest
+  operator fun component6(): String = total
+  operator fun component7(): String = clearSelection
+
+  fun copy(
+    nextValue: String = this.nextValue,
+    previousValue: String = this.previousValue,
+    lowest: String = this.lowest,
+    last: String = this.last,
+    smallest: String = this.smallest,
+    total: String = this.total,
+    clearSelection: String = this.clearSelection,
+  ): FluidChartStrings = FluidChartStrings(
+    nextValue = nextValue,
+    previousValue = previousValue,
+    lowest = lowest,
+    last = last,
+    smallest = smallest,
+    total = total,
+    clearSelection = clearSelection,
+  )
+
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    nextValue: String = this.nextValue,
+    previousValue: String = this.previousValue,
+    lowest: String = this.lowest,
+    last: String = this.last,
+    smallest: String = this.smallest,
+    total: String = this.total,
+  ): FluidChartStrings = copy(
+    nextValue = nextValue,
+    previousValue = previousValue,
+    lowest = lowest,
+    last = last,
+    smallest = smallest,
+    total = total,
+    clearSelection = this.clearSelection,
+  )
+
+  override fun equals(other: Any?): Boolean =
+    this === other || (other is FluidChartStrings &&
+      nextValue == other.nextValue &&
+      previousValue == other.previousValue &&
+      lowest == other.lowest &&
+      last == other.last &&
+      smallest == other.smallest &&
+      total == other.total &&
+      clearSelection == other.clearSelection)
+
+  override fun hashCode(): Int {
+    var result = nextValue.hashCode()
+    result = 31 * result + previousValue.hashCode()
+    result = 31 * result + lowest.hashCode()
+    result = 31 * result + last.hashCode()
+    result = 31 * result + smallest.hashCode()
+    result = 31 * result + total.hashCode()
+    result = 31 * result + clearSelection.hashCode()
+    return result
+  }
+
+  override fun toString(): String =
+    "FluidChartStrings(nextValue=$nextValue, previousValue=$previousValue, lowest=$lowest, last=$last, " +
+      "smallest=$smallest, total=$total, clearSelection=$clearSelection)"
+
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidChartStrings() }, { english() })
 
@@ -248,6 +342,7 @@ data class FluidChartStrings(
       last = "Latest value: %1\$s.",
       smallest = "Smallest: %1\$s, %2\$s.",
       total = "Total: %1\$s.",
+      clearSelection = "Clear selection",
     )
   }
 }
@@ -346,40 +441,80 @@ internal fun rememberFluidChartNeutral(): Color {
 /**
  * La selezione di un grafico: l'indice scelto (o null) e come si cambia. Un tocco sulla voce scelta la toglie, un
  * tocco fuori da ogni voce pure; ogni scelta suona un colpo aptico (`Tap`), mai due.
+ *
+ * **R40 · P-120.** Quando l'app fornisce `onSelectedChange` ma tiene `selectedIndex = null` (per esempio apre un
+ * dettaglio senza tenere una selezione visiva sul grafico), [accessibleIndex] ricorda l'ultima voce raggiunta con le
+ * azioni di TalkBack cosi' i passi successivi proseguono da li' (se [index] e' non nullo vince sempre [index]).
+ * [clear] toglie la selezione corrente («Togli la scelta» / «Clear selection»).
  */
-internal class FluidChartSelection @JvmOverloads constructor(
+internal class FluidChartSelection private constructor(
   val index: Int?,
   private val commit: (Int?) -> Unit,
   private val onTap: () -> Unit,
   /** Quante voci ha il grafico: i limiti dello spostamento ([step]). */
-  val count: Int = 0,
+  val count: Int,
+  /** R40 · P-120 · Voce da cui ripartono le azioni di TalkBack; [index] vince sempre se non nullo. */
+  val accessibleIndex: Int?,
+  private val onAccessibleChange: ((Int?) -> Unit)?,
+  @Suppress("UNUSED_PARAMETER") full: Boolean,
 ) {
+  @JvmOverloads
+  constructor(
+    index: Int?,
+    commit: (Int?) -> Unit,
+    onTap: () -> Unit,
+    count: Int = 0,
+  ) : this(index, commit, onTap, count, index, null, true)
+
+  constructor(
+    index: Int?,
+    commit: (Int?) -> Unit,
+    onTap: () -> Unit,
+    count: Int,
+    accessibleIndex: Int?,
+    onAccessibleChange: ((Int?) -> Unit)?,
+  ) : this(index, commit, onTap, count, accessibleIndex, onAccessibleChange, true)
+  private val currentStep: Int? get() = index ?: accessibleIndex
+
   fun tap(target: Int?) {
     val next = if (target == null || target == index) null else target
     if (next == index) return
+    if (next == null) onAccessibleChange?.invoke(null)
     if (next != null) onTap()
     commit(next)
   }
 
   /** Se la selezione può spostarsi di [delta] (+1 dopo, -1 prima): senza scelta si parte dalla prima o dall'ultima voce. */
   fun canStep(delta: Int): Boolean {
-    val current = index
+    val current = currentStep
     return count > 0 && (current == null || (if (delta > 0) current < count - 1 else current > 0))
   }
 
   /**
-   * R39 · M-177 · Sposta la selezione di una voce (le azioni «Valore successivo» e «Valore precedente» di TalkBack): da
-   * nessuna scelta alla prima (dopo) o all'ultima (prima). Ai bordi non fa niente. Suona il colpo aptico di una scelta.
+   * R39 · M-177 / R40 · P-120 · Sposta la selezione di una voce (le azioni «Valore successivo» e «Valore precedente» di
+   * TalkBack): da nessuna scelta alla prima (dopo) o all'ultima (prima). Ai bordi non fa niente. Suona il colpo aptico
+   * di una scelta e aggiorna il cursore di accessibilita' per i grafici con `selectedIndex = null`.
    */
   fun step(delta: Int) {
     if (!canStep(delta)) return
-    val current = index
+    val current = currentStep
     val next = when {
       current == null -> if (delta > 0) 0 else count - 1
       else -> current + (if (delta > 0) 1 else -1)
     }
     onTap()
+    onAccessibleChange?.invoke(next)
     commit(next)
+  }
+
+  /** R40 · P-120 · Vero quando c'e' una voce scelta (o raggiunta da TalkBack) che si puo' togliere con [clear]. */
+  val canClear: Boolean get() = currentStep != null
+
+  /** R40 · P-120 · Toglie la selezione corrente (`commit(null)`), riportando per esempio una ciambella a 1 fetta al totale. */
+  fun clear() {
+    if (currentStep == null) return
+    onAccessibleChange?.invoke(null)
+    commit(null)
   }
 }
 
@@ -393,12 +528,32 @@ internal fun rememberFluidChartSelection(
   count: Int,
   selectedIndex: Int?,
   onSelectedChange: ((Int?) -> Unit)?,
+): FluidChartSelection = rememberFluidChartSelection(count, selectedIndex, onSelectedChange, dataKey = count)
+
+/**
+ * R40 · P-120 · Come [rememberFluidChartSelection], con [dataKey] che azzera il cursore delle azioni di TalkBack al
+ * cambio dati quando l'app tiene [selectedIndex] a `null` (es. apre un dettaglio al tocco). Se l'app passa un indice
+ * non nullo vince sempre quello.
+ */
+@Composable
+internal fun rememberFluidChartSelection(
+  count: Int,
+  selectedIndex: Int?,
+  onSelectedChange: ((Int?) -> Unit)?,
+  dataKey: Any?,
 ): FluidChartSelection {
   var own by rememberSaveable { mutableStateOf<Int?>(null) }
+  var a11yCursor by remember(dataKey, count) { mutableStateOf<Int?>(null) }
   val haptics = LocalFluidHaptics.current
   val callback by rememberUpdatedState(onSelectedChange)
   val raw = if (onSelectedChange != null) selectedIndex else own
   val current = raw?.takeIf { it in 0 until count }
+  // Se l'app controlla attivamente la selezione con un indice non nullo, il cursore di ripiego si azzera cosi' un
+  // successivo ritorno a `null` non lascia in sospeso la voce precedente.
+  if (current != null && a11yCursor != null) {
+    SideEffect { a11yCursor = null }
+  }
+  val accessible = current ?: a11yCursor?.takeIf { it in 0 until count }
   return FluidChartSelection(
     index = current,
     commit = { next ->
@@ -411,6 +566,10 @@ internal fun rememberFluidChartSelection(
     },
     onTap = { haptics.play(FluidHapticEvent.Tap) },
     count = count,
+    accessibleIndex = accessible,
+    onAccessibleChange = { next ->
+      if (callback != null) a11yCursor = next
+    },
   )
 }
 
@@ -466,14 +625,17 @@ internal fun rememberFluidChartEmphasis(selected: Int?): Pair<State<Float>, Stat
 }
 
 /**
- * R39 · M-177 · Il nodo unico di un grafico per TalkBack, come un grafico di Swift Charts: una sola fermata con la descrizione
- * ([summary]: nome, quanti dati, minimo, massimo, ultimo valore), e i dati si esplorano con due azioni, «Valore successivo» e
- * «Valore precedente», che spostano la selezione. La voce scelta si **annuncia** nello stato del nodo (`stateDescription` è
- * il testo della voce, che TalkBack legge quando cambia); a niente di scelto lo stato non c'è, e «selezionato» non si dice mai
+ * R39 · M-177 / R40 · P-120 · Il nodo unico di un grafico per TalkBack, come un grafico di Swift Charts: una sola fermata
+ * con la descrizione ([summary]: nome, quanti dati, minimo, massimo, ultimo valore), e i dati si esplorano con le azioni
+ * «Valore successivo», «Valore precedente» e (quando una voce e' scelta) «Togli la scelta». La voce scelta (o raggiunta
+ * con le azioni quando l'app tiene `selectedIndex = null`) si **annuncia** nello stato del nodo (`stateDescription` è il
+ * testo della voce, che TalkBack legge quando cambia); a niente di scelto lo stato non c'è, e «selezionato» non si dice mai
  * a vuoto.
  *
  * `clearAndSetSemantics` toglie dall'albero di TalkBack tutto quello che sta dentro (le voci, la legenda, le etichette degli
- * assi): restano nell'albero non unito, dove le prove le trovano, e il tocco col dito non cambia.
+ * assi): restano nell'albero non unito, dove le prove le trovano, e il tocco col dito non cambia. Le righe interattive
+ * interne disabilitano il fuoco da tastiera (`focusProperties { canFocus = false }`) cosi' il Tab non cade su nodi
+ * invisibili a TalkBack.
  */
 internal fun Modifier.fluidChartNode(
   summary: String,
@@ -481,10 +643,11 @@ internal fun Modifier.fluidChartNode(
   selection: FluidChartSelection,
   strings: FluidChartStrings,
 ): Modifier {
-  val chosen = selection.index?.let { items.getOrNull(it) }
+  val chosen = selection.accessibleIndex?.let { items.getOrNull(it) }
   val actions = buildList {
     if (selection.canStep(-1)) add(CustomAccessibilityAction(strings.previousValue) { selection.step(-1); true })
     if (selection.canStep(1)) add(CustomAccessibilityAction(strings.nextValue) { selection.step(1); true })
+    if (selection.canClear) add(CustomAccessibilityAction(strings.clearSelection) { selection.clear(); true })
   }
   return clearAndSetSemantics {
     contentDescription = summary
@@ -607,6 +770,8 @@ fun FluidChartLegend(
     if (onItemClick != null) {
       entry = entry
         .heightIn(min = 48.dp)
+        // R40 · P-120: quando la legenda e' nascosta dentro `fluidChartNode`, le sue righe non prendono il fuoco da tastiera.
+        .then(if (!accessible) Modifier.focusProperties { canFocus = false } else Modifier)
         .fluidPressable(
           onClick = { onItemClick(index) },
           role = Role.Button,
@@ -912,7 +1077,10 @@ internal fun fluidLineExtras(
  *
  * **Selezione.** Un tocco su una fetta (o sulla sua riga di legenda) la evidenzia e scrive nel centro la sua
  * percentuale; un tocco sulla stessa, o fuori, la toglie. Gestita dal grafico e salvata, oppure controllata da
- * [selectedIndex] + [onSelectedChange] (in tal caso la sorgente e' [selectedIndex]).
+ * [selectedIndex] + [onSelectedChange] (in tal caso la sorgente e' [selectedIndex]). Per TalkBack le azioni «Valore
+ * successivo», «Valore precedente» e (quando una fetta e' scelta) «Togli la scelta» esplorano le fette e riportano
+ * al totale anche una ciambella con una sola fetta; se l'app tiene [selectedIndex] a `null` per aprire un dettaglio,
+ * il nodo ricorda l'ultima fetta raggiunta con le azioni e si azzera al cambio dati (R40 · P-120).
  *
  * **Testo grande.** Al 200% l'anello si assottiglia e il foro cresce; il valore del centro si riduce per entrare;
  * la legenda va a capo. Tutti i numeri esistono anche come testo, nella legenda.
@@ -1012,7 +1180,7 @@ private fun DonutContent(
       extras = fluidDonutExtras(slices, percents, strings, locale, centerValue),
     )
   }
-  val selection = rememberFluidChartSelection(slices.size, selectedIndex, onSelectedChange)
+  val selection = rememberFluidChartSelection(slices.size, selectedIndex, onSelectedChange, dataKey = slices)
   val legendItems = remember(slices, colors, values, percents) {
     slices.mapIndexed { i, slice ->
       FluidChartLegendItem(
@@ -1162,36 +1330,39 @@ private fun DonutPlot(
 
     // Un nodo per fetta, per le prove e per chi cerca una fetta nell'albero non unito: il rettangolo dell'arco e l'azione di
     // scelta. Per TalkBack c'e' il nodo unico della ciambella (R39 · M-177): qui sotto `clearAndSetSemantics` non si sente.
-    Box(modifier = Modifier.size(side)) {
-      slices.forEachIndexed { i, _ ->
-        val (start, sweep) = geometry.angles[i]
-        val bounds = fluidArcBounds(
-          cx = geometry.sidePx / 2f,
-          cy = geometry.sidePx / 2f,
-          outer = geometry.outer,
-          inner = geometry.inner,
-          startDegrees = start,
-          sweepDegrees = max(sweep, 0.1f),
-        )
-        val width = with(density) { max(bounds[2] - bounds[0], 1f).toDp() }
-        val height = with(density) { max(bounds[3] - bounds[1], 1f).toDp() }
-        val isSelected = selected == i
-        Box(
-          modifier = Modifier
-            .offset { IntOffset(bounds[0].roundToInt(), bounds[1].roundToInt()) }
-            .size(width, height)
-            .semantics {
-              this.contentDescription = itemTexts[i]
-              role = Role.Button
-              // R39 · M-177: niente `selected` (TalkBack lo leggeva «unchecked» su ogni fetta): «selezionato» solo se lo è.
-              if (isSelected) stateDescription = labels.selected
-              collectionItemInfo = CollectionItemInfo(i, 1, 0, 1)
-              onClick {
-                selectedBy.tap(i)
-                true
-              }
-            },
-        )
+    // R40 · P-121: `bounds[0]` e' una coordinata fisica da sinistra, quindi il piano dei nodi resta LTR anche in RTL.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Box(modifier = Modifier.size(side)) {
+        slices.forEachIndexed { i, _ ->
+          val (start, sweep) = geometry.angles[i]
+          val bounds = fluidArcBounds(
+            cx = geometry.sidePx / 2f,
+            cy = geometry.sidePx / 2f,
+            outer = geometry.outer,
+            inner = geometry.inner,
+            startDegrees = start,
+            sweepDegrees = max(sweep, 0.1f),
+          )
+          val width = with(density) { max(bounds[2] - bounds[0], 1f).toDp() }
+          val height = with(density) { max(bounds[3] - bounds[1], 1f).toDp() }
+          val isSelected = selected == i
+          Box(
+            modifier = Modifier
+              .offset { IntOffset(bounds[0].roundToInt(), bounds[1].roundToInt()) }
+              .size(width, height)
+              .semantics {
+                this.contentDescription = itemTexts[i]
+                role = Role.Button
+                // R39 · M-177: niente `selected` (TalkBack lo leggeva «unchecked» su ogni fetta): «selezionato» solo se lo è.
+                if (isSelected) stateDescription = labels.selected
+                collectionItemInfo = CollectionItemInfo(i, 1, 0, 1)
+                onClick {
+                  selectedBy.tap(i)
+                  true
+                }
+              },
+          )
+        }
       }
     }
   }
@@ -1410,123 +1581,127 @@ private fun FluidCartesian(
     val plateColor = scheme.onSurface.copy(alpha = 0.08f)
     val totalDp = with(density) { plan.totalHeight.toDp() }
 
-    Box(modifier = Modifier.fillMaxWidth().height(totalDp)) {
-      // Il piano: guide, casella scelta, disegno. Tutto legge solo l'ingresso e la selezione.
-      Box(
-        modifier = Modifier
-          .matchParentSize()
-          // F8.6b · Con due dita, fuori dall'intervallo il piano sbiadisce: una maschera sul piano gia' registrato.
-          .fluidChartRangeFade(scrubState, plan, scrub)
-          // Il piano e' anche cio' che la capsula di vetro piega: si registra solo mentre la capsula c'e'.
-          .then(if (scrubbing) Modifier.glassBackdropSource(plotSource) else Modifier)
-          .drawBehind {
-            FluidChartDiagnostics.plotDraws++
-            plan.scale.ticks.forEach { tick ->
-              val y = plan.yOf(tick)
-              val isZero = tick == 0.0
-              drawLine(
-                color = if (isZero) zeroColor else gridColor,
-                start = Offset(plan.left, y),
-                end = Offset(plan.right, y),
-                strokeWidth = (if (isZero) 1.5.dp else 1.dp).toPx(),
-              )
+    // R40 · P-121: l'asse cartesiano (tempo/categorie e scrubber) usa coordinate fisiche da sinistra: tenere LTR il solo
+    // piano evita che in RTL le tacche Y e le etichette X si ribaltino sopra le barre o le linee opposte.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+      Box(modifier = Modifier.fillMaxWidth().height(totalDp)) {
+        // Il piano: guide, casella scelta, disegno. Tutto legge solo l'ingresso e la selezione.
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            // F8.6b · Con due dita, fuori dall'intervallo il piano sbiadisce: una maschera sul piano gia' registrato.
+            .fluidChartRangeFade(scrubState, plan, scrub)
+            // Il piano e' anche cio' che la capsula di vetro piega: si registra solo mentre la capsula c'e'.
+            .then(if (scrubbing) Modifier.glassBackdropSource(plotSource) else Modifier)
+            .drawBehind {
+              FluidChartDiagnostics.plotDraws++
+              plan.scale.ticks.forEach { tick ->
+                val y = plan.yOf(tick)
+                val isZero = tick == 0.0
+                drawLine(
+                  color = if (isZero) zeroColor else gridColor,
+                  start = Offset(plan.left, y),
+                  end = Offset(plan.right, y),
+                  strokeWidth = (if (isZero) 1.5.dp else 1.dp).toPx(),
+                )
+              }
+              selection.index?.let { index ->
+                translate(plan.left + index * plan.slot, plan.top) { drawOutlinePlate(plate, plateColor) }
+              }
+              drawing.draw(this, enter, selection.index)
             }
-            selection.index?.let { index ->
-              translate(plan.left + index * plan.slot, plan.top) { drawOutlinePlate(plate, plateColor) }
-            }
-            drawing.draw(this, enter, selection.index)
-          }
-          .pointerInput(plan, scrubbing) {
-            // Un tocco sceglie la colonna (com'era); il dito che scorre di lato o resta fermo prende lo scrubber.
-            fluidChartGesture({ plan }, if (scrubbing) scrubber else null) { selectedBy.tap(it) }
-          },
-      )
-      if (scrub != null) FluidChartScrubLayer(scrubState, plan, scrub, Modifier.matchParentSize(), rise, fall)
+            .pointerInput(plan, scrubbing) {
+              // Un tocco sceglie la colonna (com'era); il dito che scorre di lato o resta fermo prende lo scrubber.
+              fluidChartGesture({ plan }, if (scrubbing) scrubber else null) { selectedBy.tap(it) }
+            },
+        )
+        if (scrub != null) FluidChartScrubLayer(scrubState, plan, scrub, Modifier.matchParentSize(), rise, fall)
 
-      // Le tacche dei valori, a destra nella colonna a sinistra.
-      plan.scale.ticks.forEachIndexed { i, tick ->
-        val y = plan.yOf(tick)
-        Text(
-          text = tickLabels[i],
-          style = axisStyle,
-          color = muted,
-          maxLines = 1,
-          softWrap = false,
-          textAlign = TextAlign.End,
-          modifier = Modifier
-            .width(with(density) { (plan.gutter - plan.gap).toDp() })
-            .offset { IntOffset(0, (y - plan.labelHeight / 2f).roundToInt()) }
-            .semantics { hideFromAccessibility() },
-        )
-      }
-      // Le etichette delle caselle: una ogni `xStride`, a capo su due righe, mai sovrapposte.
-      var shown = 0
-      while (shown < plan.count) {
-        val index = shown
-        val centered = plan.centerX(index) - plan.xLabelWidth / 2f
-        val x = centered.coerceIn(0f, max(0f, widthPx - plan.xLabelWidth))
-        Text(
-          text = xLabels[index],
-          style = axisStyle,
-          color = muted,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-          textAlign = TextAlign.Center,
-          modifier = Modifier
-            .width(with(density) { plan.xLabelWidth.toDp() })
-            .offset { IntOffset(x.roundToInt(), (plan.bottom + plan.gap / 2f).roundToInt()) }
-            .semantics { hideFromAccessibility() },
-        )
-        shown += plan.xStride
-      }
-      // I valori sulle barre, dove c'e' posto.
-      drawing.labels.forEach { label ->
-        Text(
-          text = label.text,
-          style = axisStyle,
-          color = label.color,
-          maxLines = 1,
-          softWrap = false,
-          textAlign = TextAlign.Center,
-          modifier = Modifier
-            .offset {
-              IntOffset(
-                (label.centerX - measurer.measure(label.text, axisStyle, softWrap = false, maxLines = 1).size.width / 2f).roundToInt(),
-                label.top.roundToInt(),
-              )
-            }
-            .semantics { hideFromAccessibility() },
-        )
-      }
-      // La capsula di vetro dello scrubber, sopra tutto il resto del grafico.
-      if (scrub != null) FluidChartScrubCapsule(scrubState, plan, scrub, capsuleBackdrop, widthPx, rise, fall)
-      // Un nodo per casella, nell'albero non unito: lo stesso rettangolo del tocco (TalkBack sente il nodo unico del grafico).
-      Box(
-        modifier = Modifier
-          .matchParentSize()
-          .semantics { collectionInfo = CollectionInfo(rowCount = plan.count, columnCount = 1) },
-      ) {
-        for (index in 0 until plan.count) {
-          val isSelected = selection.index == index
-          Box(
+        // Le tacche dei valori, a destra nella colonna a sinistra.
+        plan.scale.ticks.forEachIndexed { i, tick ->
+          val y = plan.yOf(tick)
+          Text(
+            text = tickLabels[i],
+            style = axisStyle,
+            color = muted,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
             modifier = Modifier
-              .offset { IntOffset((plan.left + index * plan.slot).roundToInt(), plan.top.roundToInt()) }
-              .size(
-                with(density) { max(plan.slot, 1f).toDp() },
-                with(density) { max(plan.height, 1f).toDp() },
-              )
-              .semantics {
-                this.contentDescription = itemTexts[index]
-                role = Role.Button
-                // R39 · M-177: niente `selected` (letto «unchecked» da TalkBack): «selezionato» solo se lo è.
-                if (isSelected) stateDescription = labels.selected
-                collectionItemInfo = CollectionItemInfo(index, 1, 0, 1)
-                onClick {
-                  selectedBy.tap(index)
-                  true
-                }
-              },
+              .width(with(density) { (plan.gutter - plan.gap).toDp() })
+              .offset { IntOffset(0, (y - plan.labelHeight / 2f).roundToInt()) }
+              .semantics { hideFromAccessibility() },
           )
+        }
+        // Le etichette delle caselle: una ogni `xStride`, a capo su due righe, mai sovrapposte.
+        var shown = 0
+        while (shown < plan.count) {
+          val index = shown
+          val centered = plan.centerX(index) - plan.xLabelWidth / 2f
+          val x = centered.coerceIn(0f, max(0f, widthPx - plan.xLabelWidth))
+          Text(
+            text = xLabels[index],
+            style = axisStyle,
+            color = muted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+              .width(with(density) { plan.xLabelWidth.toDp() })
+              .offset { IntOffset(x.roundToInt(), (plan.bottom + plan.gap / 2f).roundToInt()) }
+              .semantics { hideFromAccessibility() },
+          )
+          shown += plan.xStride
+        }
+        // I valori sulle barre, dove c'e' posto.
+        drawing.labels.forEach { label ->
+          Text(
+            text = label.text,
+            style = axisStyle,
+            color = label.color,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+              .offset {
+                IntOffset(
+                  (label.centerX - measurer.measure(label.text, axisStyle, softWrap = false, maxLines = 1).size.width / 2f).roundToInt(),
+                  label.top.roundToInt(),
+                )
+              }
+              .semantics { hideFromAccessibility() },
+          )
+        }
+        // La capsula di vetro dello scrubber, sopra tutto il resto del grafico.
+        if (scrub != null) FluidChartScrubCapsule(scrubState, plan, scrub, capsuleBackdrop, widthPx, rise, fall)
+        // Un nodo per casella, nell'albero non unito: lo stesso rettangolo del tocco (TalkBack sente il nodo unico del grafico).
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .semantics { collectionInfo = CollectionInfo(rowCount = plan.count, columnCount = 1) },
+        ) {
+          for (index in 0 until plan.count) {
+            val isSelected = selection.index == index
+            Box(
+              modifier = Modifier
+                .offset { IntOffset((plan.left + index * plan.slot).roundToInt(), plan.top.roundToInt()) }
+                .size(
+                  with(density) { max(plan.slot, 1f).toDp() },
+                  with(density) { max(plan.height, 1f).toDp() },
+                )
+                .semantics {
+                  this.contentDescription = itemTexts[index]
+                  role = Role.Button
+                  // R39 · M-177: niente `selected` (letto «unchecked» da TalkBack): «selezionato» solo se lo è.
+                  if (isSelected) stateDescription = labels.selected
+                  collectionItemInfo = CollectionItemInfo(index, 1, 0, 1)
+                  onClick {
+                    selectedBy.tap(index)
+                    true
+                  }
+                },
+            )
+          }
         }
       }
     }
@@ -1573,11 +1748,15 @@ private fun rememberTickBudget(plotHeight: Dp): Int {
  * **Etichette e testo grande.** Le etichette delle caselle vanno a capo su due righe e **si diradano** (una ogni
  * tanto) finche' non si sovrappongono; al 200% ne restano meno, mai sovrapposte, e il numero di ogni barra e' nella
  * descrizione. Il valore si scrive sulla barra quando c'e' posto (in cima, o dentro il segmento di una pila).
- * Le barre orizzontali hanno l'etichetta a sinistra (anche su tre righe) e il valore alla fine della barra.
+ * Le barre orizzontali hanno l'etichetta a sinistra (o a destra in RTL, con riempimento dallo zero del lato iniziale:
+ * R40 · P-121) e il valore alla fine della barra; a testo grande o su spazi stretti passano al layout impilato (nome
+ * sopra il binario a tutta larghezza) con spessore del binario adeguato ai numeri misurati (R40 · M-198).
  *
  * **Selezione.** Un tocco su una casella (o sulla sua riga, in orizzontale) la evidenzia e scrive sotto il suo
  * testo completo; il bersaglio e' tutta la casella, e il tocco fuori dall'area la toglie. Come per la ciambella:
- * [selectedIndex] + [onSelectedChange] la controllano.
+ * [selectedIndex] + [onSelectedChange] la controllano; per TalkBack «Valore successivo», «Valore precedente» e
+ * «Togli la scelta» ricordano la voce raggiunta anche con `selectedIndex = null` (si azzerano al cambio dati) e le
+ * righe interne delle barre non prendono il fuoco da tastiera (R40 · P-120).
  *
  * @param groups le caselle, con un valore per serie nell'ordine di [series].
  * @param series le serie (nome e colore); una per un grafico semplice. Con piu' di una compare la legenda.
@@ -1652,7 +1831,7 @@ fun FluidBarChart(
       extras = fluidBarsExtras(groups, series, texts, lowest.takeIf { groups.size > 1 }, strings, locale),
     )
   }
-  val selection = rememberFluidChartSelection(groups.size, selectedIndex, onSelectedChange)
+  val selection = rememberFluidChartSelection(groups.size, selectedIndex, onSelectedChange, dataKey = groups)
   val dataLabels = LocalFluidDataLabels.current
   // Le barre orizzontali stanno in una colonna che scorre: lo scrubber e' solo delle verticali.
   val scrubModel = remember(scrubbing, horizontal, groups, series, stacked, colors, valueText, deltaText, locale, labels, dataLabels, rangeHighlight) {
@@ -1687,17 +1866,37 @@ fun FluidBarChart(
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     if (horizontal) {
-      HorizontalBars(
-        groups = groups,
-        colors = colors,
-        stacked = stacked,
-        scale = scale,
-        texts = texts,
-        itemTexts = text.items,
-        selection = selection,
-        labels = labels,
-      )
-      HorizontalScale(scale = scale, locale = locale, valueText = valueText)
+      val density = LocalDensity.current
+      val measurer = rememberTextMeasurer()
+      val labelStyle = MaterialTheme.typography.bodyMedium
+      BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val availablePx = constraints.maxWidth.toFloat()
+        val stackedRows = remember(groups, availablePx, labelStyle, density.density, density.fontScale) {
+          fluidHorizontalBarsStackRows(
+            labels = groups.map { it.label },
+            availableWidthPx = availablePx,
+            insetPx = with(density) { HorizontalBarsInset.toPx() },
+            gapPx = with(density) { HorizontalBarsGap.toPx() },
+            minSideBySideWidthPx = with(density) { HorizontalBarsMinSideBySideWidth.toPx() },
+            fontScale = density.fontScale,
+            measureWord = { word -> measurer.measure(word, labelStyle, softWrap = false, maxLines = 1).size.width.toFloat() },
+          )
+        }
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          HorizontalBars(
+            groups = groups,
+            colors = colors,
+            stacked = stacked,
+            scale = scale,
+            texts = texts,
+            itemTexts = text.items,
+            selection = selection,
+            labels = labels,
+            stackedRows = stackedRows,
+          )
+          HorizontalScale(scale = scale, locale = locale, valueText = valueText, stackedRows = stackedRows)
+        }
+      }
     } else {
       VerticalBars(
         groups = groups,
@@ -1866,21 +2065,67 @@ private class PlacedBar(
   }
 }
 
-// R39 · M-176 · La geometria delle righe delle barre orizzontali, una sola per le righe e per la scala: la scala sta sotto la
-// pista delle barre (la colonna a destra delle etichette), non sotto tutta la riga. Stessi margini, stesso varco, stessi pesi.
+// R39 · M-176 / R40 · M-198 · La geometria delle righe delle barre orizzontali, una sola per le righe e per la scala:
+// quando c'e' posto la scala sta sotto la pista (colonna 0,64 a destra delle etichette 0,36); a testo grande o su spazi
+// stretti (R40 · M-198) ogni nome sale sopra la sua barra e la pista e la scala prendono tutta la larghezza.
 private val HorizontalBarsInset = 8.dp
 private val HorizontalBarsGap = 12.dp
 private const val HorizontalBarsLabelWeight = 0.36f
 private const val HorizontalBarsTrackWeight = 0.64f
+internal val HorizontalBarsMinSideBySideWidth = 260.dp
+
+/** R40 · P-121 · Coordinata fisica x sulla pista larga [width] per [fraction] (0 = inizio scala, 1 = fine scala). */
+internal fun fluidHorizontalBarX(fraction: Float, width: Float, rtl: Boolean): Float =
+  if (rtl) (1f - fraction) * width else fraction * width
 
 /**
- * La scala delle barre orizzontali, **sotto la pista delle barre**: il minimo comincia dove cominciano le barre (dopo la colonna
- * delle etichette) e il massimo finisce dove finisce la pista. Prima la riga «min … max» si apriva su tutta la larghezza e lo
- * `0` finiva sotto le etichette, lontano dall'origine delle barre (R39 · M-176). Con valori negativi anche lo zero in mezzo ha
- * il suo numero, dove le barre cambiano verso, se c'è posto fra il minimo e il massimo.
+ * R40 · M-198 · Lo spessore di una barra orizzontale: almeno [minThicknessPx] (20 dp), oppure quanto serve a contenere
+ * in verticale il numero misurato ([valueHeightPx]) con [verticalMarginPx] d'aria sopra e sotto. Pura.
+ */
+internal fun fluidHorizontalBarThicknessPx(
+  minThicknessPx: Float,
+  valueHeightPx: Float,
+  verticalMarginPx: Float,
+): Float = max(minThicknessPx, valueHeightPx + verticalMarginPx)
+
+/**
+ * R40 · M-198 · Decide se le barre orizzontali passano al layout impilato (nome sopra la barra) invece di affiancare
+ * etichetta e binario (0,36 / 0,64): vero a testo grande (`fontScale >= 1.5f`), su contenitori stretti, o quando almeno
+ * una parola di [labels] non entra nella colonna laterale del 36% senza spezzarsi a meta'. Pura.
+ */
+internal fun fluidHorizontalBarsStackRows(
+  labels: List<String>,
+  availableWidthPx: Float,
+  insetPx: Float,
+  gapPx: Float,
+  minSideBySideWidthPx: Float,
+  fontScale: Float,
+  measureWord: (String) -> Float,
+): Boolean {
+  if (fontScale >= 1.5f) return true
+  if (availableWidthPx < minSideBySideWidthPx) return true
+  val sideLabelPx = ((availableWidthPx - 2f * insetPx - gapPx).coerceAtLeast(0f)) * HorizontalBarsLabelWeight
+  if (sideLabelPx <= 0f) return true
+  return labels.any { label ->
+    label.split(' ', '\n', '\t').any { word ->
+      word.isNotEmpty() && measureWord(word) > sideLabelPx
+    }
+  }
+}
+
+/**
+ * La scala delle barre orizzontali, **sotto la pista delle barre**: il minimo comincia dove cominciano le barre (dopo la
+ * colonna delle etichette nel modo affiancato, o dal bordo sinistro/iniziale in quello impilato) e il massimo finisce dove
+ * finisce la pista. Con valori negativi anche lo zero in mezzo ha il suo numero, dove le barre cambiano verso, se c'è posto
+ * fra il minimo e il massimo. In RTL la scala parte da destra verso sinistra insieme al riempimento (R40 · P-121).
  */
 @Composable
-private fun HorizontalScale(scale: FluidNiceScale, locale: Locale, valueText: ((Float) -> String)?) {
+private fun HorizontalScale(
+  scale: FluidNiceScale,
+  locale: Locale,
+  valueText: ((Float) -> String)?,
+  stackedRows: Boolean = false,
+) {
   val format: (Double) -> String = { v ->
     if (valueText != null) valueText(v.toFloat()) else fluidFormatNumber(v, locale, compactFrom = 10_000.0)
   }
@@ -1888,15 +2133,8 @@ private fun HorizontalScale(scale: FluidNiceScale, locale: Locale, valueText: ((
   val muted = rememberFluidChartMuted()
   val measurer = rememberTextMeasurer()
   val pad = with(LocalDensity.current) { 6.dp.toPx() }
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = HorizontalBarsInset)
-      .semantics { hideFromAccessibility() },
-    horizontalArrangement = Arrangement.spacedBy(HorizontalBarsGap),
-  ) {
-    Spacer(Modifier.weight(HorizontalBarsLabelWeight))
-    BoxWithConstraints(modifier = Modifier.weight(HorizontalBarsTrackWeight)) {
+  val trackScale: @Composable (Modifier) -> Unit = { trackModifier ->
+    BoxWithConstraints(modifier = trackModifier) {
       val trackPx = constraints.maxWidth.toFloat()
       val minText = format(scale.min)
       val maxText = format(scale.max)
@@ -1917,6 +2155,25 @@ private fun HorizontalScale(scale: FluidNiceScale, locale: Locale, valueText: ((
       }
     }
   }
+  if (stackedRows) {
+    trackScale(
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = HorizontalBarsInset)
+        .semantics { hideFromAccessibility() },
+    )
+  } else {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = HorizontalBarsInset)
+        .semantics { hideFromAccessibility() },
+      horizontalArrangement = Arrangement.spacedBy(HorizontalBarsGap),
+    ) {
+      Spacer(Modifier.weight(HorizontalBarsLabelWeight))
+      trackScale(Modifier.weight(HorizontalBarsTrackWeight))
+    }
+  }
 }
 
 @Composable
@@ -1929,18 +2186,30 @@ private fun HorizontalBars(
   itemTexts: List<String>,
   selection: FluidChartSelection,
   labels: FluidLabels,
+  stackedRows: Boolean = false,
 ) {
   val scheme = MaterialTheme.colorScheme
   val density = LocalDensity.current
   val enter by rememberFluidChartEnter()
   val measurer = rememberTextMeasurer()
   val valueStyle = MaterialTheme.typography.labelSmall
+  val labelStyle = MaterialTheme.typography.bodyMedium
   val plateShape = ContinuousCornerShape(FluidRadius.Small)
   val plate = scheme.onSurface.copy(alpha = 0.08f)
   val track = scheme.onSurface.copy(alpha = 0.06f)
   val selectedBy by rememberUpdatedState(selection)
   val maxLines = if (density.fontScale > 1.3f) 3 else 2
-  val barHeight = FluidChartDefaults.HorizontalBarThickness
+  // R40 · M-198: altezza minima del binario adeguata ai numeri misurati (a 100% resta 20 dp, al 200% cresce col testo).
+  val valueHeightPx = remember(valueStyle, density.density, density.fontScale) {
+    measurer.measure("0", valueStyle, softWrap = false, maxLines = 1).size.height.toFloat()
+  }
+  val barHeight = with(density) {
+    fluidHorizontalBarThicknessPx(
+      minThicknessPx = FluidChartDefaults.HorizontalBarThickness.toPx(),
+      valueHeightPx = valueHeightPx,
+      verticalMarginPx = 4.dp.toPx(),
+    ).toDp()
+  }
   val barRadius = FluidRadius.Small
   val zero = scale.fraction(0.0)
 
@@ -1952,109 +2221,184 @@ private fun HorizontalBars(
   ) {
     groups.forEachIndexed { g, group ->
       val isSelected = selection.index == g
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(min = 48.dp)
-          .clip(plateShape)
-          .then(if (isSelected) Modifier.drawBehind { drawRect(plate) } else Modifier)
-          .fluidPressable(onClick = { selectedBy.tap(g) }, role = Role.Button, haptic = null)
-          .semantics(mergeDescendants = true) {
-            this.contentDescription = itemTexts[g]
-            // R39 · M-177: niente `selected` (letto «unchecked» da TalkBack): «selezionato» solo se lo è.
-            if (isSelected) stateDescription = labels.selected
-            collectionItemInfo = CollectionItemInfo(g, 1, 0, 1)
-          }
-          .padding(horizontal = HorizontalBarsInset, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(HorizontalBarsGap),
-      ) {
-        Text(
-          text = group.label,
-          style = MaterialTheme.typography.bodyMedium,
-          color = scheme.onSurface,
-          maxLines = maxLines,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(HorizontalBarsLabelWeight).semantics { hideFromAccessibility() },
-        )
-        BoxWithConstraints(modifier = Modifier.weight(HorizontalBarsTrackWeight)) {
-          val trackPx = constraints.maxWidth.toFloat()
-          val bars = if (stacked) 1 else group.values.size
-          val gap = 4.dp
-          val blockHeight = barHeight * bars + gap * (bars - 1)
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(blockHeight)
-              .drawBehind {
-                val barPx = barHeight.toPx()
-                val gapPx = gap.toPx()
-                val segGap = FluidChartDefaults.SegmentGap.toPx() / 2f
-                val freeRound = ContinuousCornerShape(topEnd = barRadius, bottomEnd = barRadius)
-                val freeRoundLeft = ContinuousCornerShape(topStart = barRadius, bottomStart = barRadius)
-                val square = ContinuousCornerShape(0.dp, 0.dp, 0.dp, 0.dp)
-                for (bar in 0 until bars) {
-                  val y = bar * (barPx + gapPx)
-                  drawRect(track, Offset(0f, y), Size(size.width, barPx))
-                  if (stacked) {
-                    val edges = fluidStackEdges(group.values)
-                    val lastVisible = edges.indexOfLast { (from, to) -> to > from }
-                    edges.forEachIndexed { s, (from, to) ->
-                      if (to <= from) return@forEachIndexed
-                      val x0 = scale.fraction(from * enter) * size.width + if (s > 0) segGap else 0f
-                      val x1 = scale.fraction(to * enter) * size.width
-                      if (x1 - x0 <= 0f) return@forEachIndexed
-                      val outline = (if (s == lastVisible) freeRound else square).createOutline(Size(x1 - x0, barPx), layoutDirection, this)
-                      translate(x0, y) { drawOutline(outline, colors[s]) }
-                    }
-                  } else {
-                    val value = group.values[bar]
-                    if (value != 0f) {
-                      val end = scale.fraction(value * enter.toDouble()) * size.width
-                      val base = zero * size.width
-                      val x0 = min(base, end)
-                      val x1 = max(base, end)
-                      if (x1 - x0 > 0f) {
-                        val outline = (if (value > 0f) freeRound else freeRoundLeft).createOutline(Size(x1 - x0, barPx), layoutDirection, this)
-                        translate(x0, y) { drawOutline(outline, colors[bar]) }
-                      }
-                    }
-                  }
-                }
-              },
-          ) {
-            // Il valore: dentro la barra se ci sta, altrimenti subito dopo la sua fine.
-            for (bar in 0 until bars) {
-              val total = if (stacked) group.values.sumOf { it.toDouble() } else group.values[bar].toDouble()
-              if (total == 0.0) continue
-              val label = if (stacked) null else texts[g][bar]
-              val written = label ?: texts[g].joinToString(" · ")
-              val textWidth = measurer.measure(written, valueStyle, softWrap = false, maxLines = 1).size.width
-              val baseX = zero * trackPx
-              val endX = scale.fraction(total) * trackPx
-              val barLength = abs(endX - baseX)
-              val pad = with(density) { 6.dp.toPx() }
-              val inside = !stacked && barLength >= textWidth + pad * 2f
-              val x = when {
-                inside && total > 0.0 -> endX - textWidth - pad
-                inside -> endX + pad
-                total > 0.0 -> min(endX + pad, max(trackPx - textWidth, 0f))
-                else -> max(endX - textWidth - pad, 0f)
+      val rowModifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 48.dp)
+        .clip(plateShape)
+        .then(if (isSelected) Modifier.drawBehind { drawRect(plate) } else Modifier)
+        // R40 · P-120: le righe stanno dentro `fluidChartNode` (`clearAndSetSemantics`), quindi non devono trattenere il fuoco da tastiera.
+        .focusProperties { canFocus = false }
+        .fluidPressable(onClick = { selectedBy.tap(g) }, role = Role.Button, haptic = null)
+        .semantics(mergeDescendants = true) {
+          this.contentDescription = itemTexts[g]
+          // R39 · M-177: niente `selected` (letto «unchecked» da TalkBack): «selezionato» solo se lo è.
+          if (isSelected) stateDescription = labels.selected
+          collectionItemInfo = CollectionItemInfo(g, 1, 0, 1)
+        }
+      if (stackedRows) {
+        Column(
+          modifier = rowModifier.padding(horizontal = HorizontalBarsInset, vertical = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = group.label,
+            style = labelStyle,
+            color = scheme.onSurface,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().semantics { hideFromAccessibility() },
+          )
+          HorizontalBarTrack(
+            modifier = Modifier.fillMaxWidth(),
+            group = group,
+            colors = colors,
+            stacked = stacked,
+            scale = scale,
+            zero = zero,
+            enter = enter,
+            track = track,
+            barHeight = barHeight,
+            barRadius = barRadius,
+            valueTexts = texts[g],
+            valueStyle = valueStyle,
+            valueHeightPx = valueHeightPx,
+            measurer = measurer,
+          )
+        }
+      } else {
+        Row(
+          modifier = rowModifier.padding(horizontal = HorizontalBarsInset, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(HorizontalBarsGap),
+        ) {
+          Text(
+            text = group.label,
+            style = labelStyle,
+            color = scheme.onSurface,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(HorizontalBarsLabelWeight).semantics { hideFromAccessibility() },
+          )
+          HorizontalBarTrack(
+            modifier = Modifier.weight(HorizontalBarsTrackWeight),
+            group = group,
+            colors = colors,
+            stacked = stacked,
+            scale = scale,
+            zero = zero,
+            enter = enter,
+            track = track,
+            barHeight = barHeight,
+            barRadius = barRadius,
+            valueTexts = texts[g],
+            valueStyle = valueStyle,
+            valueHeightPx = valueHeightPx,
+            measurer = measurer,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun HorizontalBarTrack(
+  modifier: Modifier,
+  group: FluidBarGroup,
+  colors: List<Color>,
+  stacked: Boolean,
+  scale: FluidNiceScale,
+  zero: Float,
+  enter: Float,
+  track: Color,
+  barHeight: Dp,
+  barRadius: Dp,
+  valueTexts: List<String>,
+  valueStyle: TextStyle,
+  valueHeightPx: Float,
+  measurer: TextMeasurer,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val density = LocalDensity.current
+  BoxWithConstraints(modifier = modifier) {
+    val trackPx = constraints.maxWidth.toFloat()
+    val bars = if (stacked) 1 else group.values.size
+    val gap = 4.dp
+    val blockHeight = barHeight * bars + gap * (bars - 1)
+    val barPx = with(density) { barHeight.toPx() }
+    val gapPx = with(density) { gap.toPx() }
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(blockHeight)
+        .drawBehind {
+          val isRtl = layoutDirection == LayoutDirection.Rtl
+          val segGap = FluidChartDefaults.SegmentGap.toPx() / 2f
+          val freeRound = ContinuousCornerShape(topEnd = barRadius, bottomEnd = barRadius)
+          val freeRoundLeft = ContinuousCornerShape(topStart = barRadius, bottomStart = barRadius)
+          val square = ContinuousCornerShape(0.dp, 0.dp, 0.dp, 0.dp)
+          for (bar in 0 until bars) {
+            val y = bar * (barPx + gapPx)
+            drawRect(track, Offset(0f, y), Size(size.width, barPx))
+            if (stacked) {
+              val edges = fluidStackEdges(group.values)
+              val lastVisible = edges.indexOfLast { (from, to) -> to > from }
+              edges.forEachIndexed { s, (from, to) ->
+                if (to <= from) return@forEachIndexed
+                // R40 · P-121: in RTL il riempimento parte dal lato destro (inizio scala) verso sinistra.
+                val startX = fluidHorizontalBarX(scale.fraction(from * enter), size.width, isRtl)
+                val endX = fluidHorizontalBarX(scale.fraction(to * enter), size.width, isRtl)
+                val x0 = if (isRtl) endX else startX + if (s > 0) segGap else 0f
+                val x1 = if (isRtl) startX - if (s > 0) segGap else 0f else endX
+                if (x1 - x0 <= 0f) return@forEachIndexed
+                val outline = (if (s == lastVisible) freeRound else square).createOutline(Size(x1 - x0, barPx), layoutDirection, this)
+                translate(x0, y) { drawOutline(outline, colors[s]) }
               }
-              val ink = if (inside) fluidReadableOn(colors[bar]).ink else scheme.onSurface
-              if (stacked && barLength < textWidth) continue
-              val y = bar * with(density) { (barHeight + gap).toPx() } + (with(density) { barHeight.toPx() } - measurer.measure("0", valueStyle).size.height) / 2f
-              Text(
-                text = written,
-                style = valueStyle,
-                color = ink,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.semantics { hideFromAccessibility() },
-              )
+            } else {
+              val value = group.values[bar]
+              if (value != 0f) {
+                val end = fluidHorizontalBarX(scale.fraction(value * enter.toDouble()), size.width, isRtl)
+                val base = fluidHorizontalBarX(zero, size.width, isRtl)
+                val x0 = min(base, end)
+                val x1 = max(base, end)
+                if (x1 - x0 > 0f) {
+                  val outline = (if (value > 0f) freeRound else freeRoundLeft).createOutline(Size(x1 - x0, barPx), layoutDirection, this)
+                  translate(x0, y) { drawOutline(outline, colors[bar]) }
+                }
+              }
             }
           }
+        },
+    ) {
+      // Il valore: dentro la barra se ci sta, altrimenti subito dopo la sua fine (`offset` si specchia gia' in RTL).
+      for (bar in 0 until bars) {
+        val total = if (stacked) group.values.sumOf { it.toDouble() } else group.values[bar].toDouble()
+        if (total == 0.0) continue
+        val label = if (stacked) null else valueTexts[bar]
+        val written = label ?: valueTexts.joinToString(" · ")
+        val textWidth = measurer.measure(written, valueStyle, softWrap = false, maxLines = 1).size.width
+        val baseX = zero * trackPx
+        val endX = scale.fraction(total) * trackPx
+        val barLength = abs(endX - baseX)
+        val pad = with(density) { 6.dp.toPx() }
+        val inside = !stacked && barLength >= textWidth + pad * 2f
+        val x = when {
+          inside && total > 0.0 -> endX - textWidth - pad
+          inside -> endX + pad
+          total > 0.0 -> min(endX + pad, max(trackPx - textWidth, 0f))
+          else -> max(endX - textWidth - pad, 0f)
         }
+        val ink = if (inside) fluidReadableOn(colors[bar]).ink else scheme.onSurface
+        if (stacked && barLength < textWidth) continue
+        val y = bar * (barPx + gapPx) + (barPx - valueHeightPx) / 2f
+        Text(
+          text = written,
+          style = valueStyle,
+          color = ink,
+          maxLines = 1,
+          softWrap = false,
+          modifier = Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }.semantics { hideFromAccessibility() },
+        )
       }
     }
   }
@@ -2084,7 +2428,8 @@ private fun HorizontalBars(
  * misurati (una spline qualunque «rimbalza» e disegna un massimo che i dati non hanno).
  *
  * **Selezione.** Un tocco su un punto (la sua colonna) lo evidenzia e scrive sotto «etichetta – valori»; la
- * stessa cosa si esplora con TalkBack punto per punto con «Valore successivo» e «Valore precedente» (un nodo solo, R39 · M-177).
+ * stessa cosa si esplora con TalkBack punto per punto con «Valore successivo», «Valore precedente» e «Togli la scelta»
+ * (un nodo solo, R39 · M-177 / R40 · P-120; con `selectedIndex = null` ricorda la voce raggiunta e si azzera al cambio dati).
  *
  * **Da toccare (4.0, F8.6).** Il dito che scorre di lato sull'andamento, o che resta fermo per
  * [FluidChartTouchDefaults.HoldMillis], prende lo **scrubber**, come `chartXSelection` di Swift Charts e il grafico di
@@ -2178,7 +2523,7 @@ fun FluidLineChart(
       extras = fluidLineExtras(xLabels, series, texts, labels.chartNoValue, strings, locale),
     )
   }
-  val selection = rememberFluidChartSelection(xLabels.size, selectedIndex, onSelectedChange)
+  val selection = rememberFluidChartSelection(xLabels.size, selectedIndex, onSelectedChange, dataKey = xLabels to points)
   val density = LocalDensity.current
   val dataLabels = LocalFluidDataLabels.current
   val scrubModel = remember(scrubbing, xLabels, series, points, colors, valueText, deltaText, locale, labels, dataLabels, rangeHighlight) {

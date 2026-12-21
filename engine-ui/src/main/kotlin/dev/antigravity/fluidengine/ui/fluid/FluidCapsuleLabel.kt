@@ -23,14 +23,28 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Quanto la curva di una capsula alta [height] entra dai lati all'altezza di un contenuto alto [contentHeight] centrato in
- * verticale: `r − √(r² − d²)`, con `r` metà dell'altezza della capsula e `d` metà del contenuto. Zero per un contenuto
- * che sta tutto nella fascia diritta; il raggio intero per un contenuto alto quanto la capsula. Pura, in qualunque unità.
+ * Quanto la curva di una capsula alta [height] e larga [width] entra dai lati all'altezza di un contenuto alto
+ * [contentHeight] centrato in verticale: `r − √(r² − d²)`, con raggio reale `r = min(height, width) / 2` e
+ * `d = max(0, contentHeight / 2 − (height / 2 − r))`.
+ *
+ * - Quando `width >= height` (o non limitata, `Float.POSITIVE_INFINITY`) il raggio è `height / 2` e la fascia diritta
+ *   verticale è zero: risultato identico al pixel a prima.
+ * - **R40 · FW-28:** quando `height > width` (una capsula stretta che cresce su più righe), il raggio della capsula è
+ *   metà della **larghezza**, non metà dell'altezza: senza, il raggio cresceva con le righe finché il margine laterale
+ *   strozzava il testo a una lettera per riga.
+ *
+ * Pura, in qualunque unità.
  */
-internal fun capsuleCurveInset(height: Float, contentHeight: Float): Float {
-  if (height <= 0f) return 0f
-  val r = height / 2f
-  val d = (contentHeight / 2f).coerceIn(0f, r)
+@JvmOverloads
+internal fun capsuleCurveInset(
+  height: Float,
+  contentHeight: Float,
+  width: Float = Float.POSITIVE_INFINITY,
+): Float {
+  if (height <= 0f || width <= 0f) return 0f
+  val r = min(height, width) / 2f
+  val straight = height / 2f - r
+  val d = (contentHeight / 2f - straight).coerceIn(0f, r)
   return r - sqrt(r * r - d * d)
 }
 
@@ -56,13 +70,21 @@ internal const val FluidCapsuleGlyphInset: Float = 0.2f
 
 /**
  * Il margine laterale che tiene fuori dalla curva le lettere di un'etichetta **su più righe** alta [contentHeight] (righe
- * alte [line]) in una capsula alta [height] (R6, w4 opus 1): la curva all'altezza della cima delle lettere della prima riga
- * e della base dell'ultima ([FluidCapsuleGlyphInset] dentro la riga), più [FluidCapsuleCurveClearance]. Non la riga intera,
- * come per una riga sola ([capsuleSafePadding]): con più righe il testo è alto quasi quanto la capsula, e l'angolo della
- * riga starebbe sempre sul raggio pieno. Pura, in qualunque unità (la distanza in più nella stessa).
+ * alte [line]) in una capsula alta [height] e larga [width] (R6, w4 opus 1; R40 · FW-28): la curva all'altezza della cima
+ * delle lettere della prima riga e della base dell'ultima ([FluidCapsuleGlyphInset] dentro la riga), più
+ * [FluidCapsuleCurveClearance]. Non la riga intera, come per una riga sola ([capsuleSafePadding]): con più righe il testo è
+ * alto quasi quanto la capsula, e l'angolo della riga starebbe sempre sul raggio pieno. Pura, in qualunque unità (la
+ * distanza in più nella stessa).
  */
-internal fun capsuleWrappedPadding(height: Float, contentHeight: Float, line: Float, clearance: Float): Float =
-  capsuleCurveInset(height, (contentHeight - 2f * FluidCapsuleGlyphInset * line).coerceAtLeast(0f)) + clearance
+@JvmOverloads
+internal fun capsuleWrappedPadding(
+  height: Float,
+  contentHeight: Float,
+  line: Float,
+  clearance: Float,
+  width: Float = Float.POSITIVE_INFINITY,
+): Float =
+  capsuleCurveInset(height, (contentHeight - 2f * FluidCapsuleGlyphInset * line).coerceAtLeast(0f), width) + clearance
 
 /**
  * L'altezza di una riga di testo dello stile [style]: la sua altezza di riga, o 1,3 volte il corpo se non la dice. Per la
@@ -117,12 +139,13 @@ internal fun Modifier.fluidCapsuleLabelPadding(
   val minH = max(minHeight.roundToPx(), constraints.minHeight)
   val clearance = FluidCapsuleCurveClearance.toPx()
   val estimate = singleLine.toPx()
+  val bounded = constraints.hasBoundedWidth
+  val maxW = if (bounded) constraints.maxWidth.toFloat() else Float.POSITIVE_INFINITY
   val estimatedHeight = max(minH.toFloat(), estimate + 2f * v)
-  var floor = ceil(capsuleCurveInset(estimatedHeight, estimate) + clearance).toInt()
+  var floor = ceil(capsuleCurveInset(estimatedHeight, estimate, maxW) + clearance).toInt()
   val comfy = max(comfortable.roundToPx(), floor)
   // R39 · P-84: il margine sopra e sotto quando l'etichetta va a capo, quello della taglia (mai meno di [vertical]).
   val wrappedV = max(v, capsuleSizeVertical(minHeight.toPx(), singleLine.toSp().value.dp.toPx()).toInt())
-  val bounded = constraints.hasBoundedWidth
   val wrap = if (bounded) {
     measurable.wrappedSide(constraints.maxWidth, floor, comfy, minH, wrappedV, estimate, clearance)
   } else {
@@ -145,9 +168,9 @@ internal fun Modifier.fluidCapsuleLabelPadding(
   val wrapped = wrap.wraps || (!wrap.known && placeable.height > estimate * 1.5f)
   val vUsed = if (wrapped) wrappedV else v
   if (placeable.height > estimate + 1f) {
-    // Più alto della stima (due righe, un'icona grande): la curva all'altezza vera.
+    // Più alto della stima (due righe, un'icona grande): la curva all'altezza vera (R40 · FW-28: col limite di larghezza).
     val height = max(minH, placeable.height + 2 * vUsed)
-    floor = max(floor, ceil(capsuleCurveInset(height.toFloat(), placeable.height.toFloat()) + clearance).toInt())
+    floor = max(floor, ceil(capsuleCurveInset(height.toFloat(), placeable.height.toFloat(), maxW) + clearance).toInt())
   }
   val spare = if (bounded) ((constraints.maxWidth - placeable.width) / 2).coerceAtLeast(0) else Int.MAX_VALUE
   val pad = min(max(comfy, floor), spare)
@@ -200,7 +223,7 @@ private fun IntrinsicMeasurable.wrappedSide(
       var rounds = 2
       while (rounds-- > 0) {
         val capsule = max(minHeight, tall + 2 * vertical).toFloat()
-        val need = ceil(capsuleWrappedPadding(capsule, tall.toFloat(), line, clearance)).toInt()
+        val need = ceil(capsuleWrappedPadding(capsule, tall.toFloat(), line, clearance, maxWidth.toFloat())).toInt()
         if (need <= side) break
         side = need
         tall = minIntrinsicHeight((maxWidth - 2 * side).coerceAtLeast(0))

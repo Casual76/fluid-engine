@@ -60,9 +60,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -297,127 +300,223 @@ internal fun Modifier.fluidButtonGesture(
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
   toGlass: ((Offset) -> Offset)? = null,
   onHeldChange: ((Boolean) -> Unit)? = null,
-): Modifier = this.pointerInput(state, playsHaptics, onLongClick != null, grip) {
-  val longPressMillis =
-    if (onLongClick != null) viewConfiguration.longPressTimeoutMillis else FluidPressGesture.NoLongPress
+): Modifier = this then FluidButtonGestureElement(
+  state = state,
+  playsHaptics = playsHaptics,
+  onLongClick = onLongClick,
+  onClick = onClick,
+  grip = grip,
+  toGlass = toGlass,
+  onHeldChange = onHeldChange,
+)
 
-  awaitEachGesture {
-    // Un down gia' consumato da un discendente (un interruttore, un altro pulsante dentro questo) e'
-    // suo: LibrePods non ha pulsanti dentro pulsanti e legge anche quello, ma qui non e' del tasto.
-    val down = awaitFirstDown(requireUnconsumed = true)
-    // Il tasto destro di un mouse non preme il pulsante: resta com'era, a `clickable`.
-    if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
-    val id = down.id
-    val touchSlop = viewConfiguration.touchSlop
-    val gesture = FluidPressGesture(
-      downUptime = down.uptimeMillis,
-      touchSlop = touchSlop,
-      longPressMillis = longPressMillis,
-      grip = grip,
-      // Un mouse non trema, e il suo slop nelle pagine puo' essere piu' piccolo: prende il dito al primo passo.
-      claimDistance = if (down.type == PointerType.Mouse) 0f else touchSlop * FluidPressGesture.ClaimFraction,
-    )
-    val slack = fluidPressSlack(extendedTouchPadding, FluidPressClickSlack.toPx())
+/**
+ * R40 · FW-29 · Il nodo del gesto dei pulsanti: legge [playsHaptics], [onLongClick], [onClick], [grip], [toGlass] e
+ * [onHeldChange] a runtime senza chiavi su `pointerInput`, così cambiare l'aptica o le callback mentre il dito è già giù
+ * non riavvia la coroutine e non annulla il tocco in corso. Il puntatore si azzera solo se cambia l'istanza di [state].
+ */
+private class FluidButtonGestureElement(
+  val state: FluidPressState,
+  val playsHaptics: Boolean,
+  val onLongClick: (() -> Unit)?,
+  val onClick: () -> Unit,
+  val grip: FluidPressGrip,
+  val toGlass: ((Offset) -> Offset)?,
+  val onHeldChange: ((Boolean) -> Unit)?,
+) : ModifierNodeElement<FluidButtonGestureNode>() {
+  override fun create(): FluidButtonGestureNode = FluidButtonGestureNode(
+    state = state,
+    playsHaptics = playsHaptics,
+    onLongClick = onLongClick,
+    onClick = onClick,
+    grip = grip,
+    toGlass = toGlass,
+    onHeldChange = onHeldChange,
+  )
 
-    state.touchDown(toGlass?.invoke(down.position) ?: down.position, down.uptimeMillis)
-    state.press()
-    onHeldChange?.invoke(true)
-    // Per le sessioni sul dispositivo (F6B.15, «Anna» sul Tab S9): inizio, fine e annullo del gesto, spenti di serie
-    // (`log.tag.FluidGlassFrame`). L'id è quello della pressione, lo stesso della riga `chip.ink`.
-    dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("press.gesture", state) {
-      "start at=${down.position} size=${size.width}x${size.height} grip=$grip"
-    }
-    var endReason = "cancelled"
-    if (playsHaptics) state.haptics.play(FluidHapticEvent.PressDown)
+  override fun update(node: FluidButtonGestureNode) {
+    val stateChanged = node.state !== state
+    node.state = state
+    node.playsHaptics = playsHaptics
+    node.onLongClick = onLongClick
+    node.onClick = onClick
+    node.grip = grip
+    node.toGlass = toGlass
+    node.onHeldChange = onHeldChange
+    if (stateChanged) node.resetPointerInput()
+  }
 
-    var finished = false
-    fun finish(haptic: Boolean) {
-      if (finished) return
-      finished = true
-      dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("press.gesture", state) {
-        "end reason=$endReason haptic=$haptic"
-      }
-      state.touchEnd()
-      state.release()
-      onHeldChange?.invoke(false)
-      if (haptic && playsHaptics && !gesture.longPressed) state.haptics.play(FluidHapticEvent.PressRelease)
-    }
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidButtonGesture"
+    properties["playsHaptics"] = playsHaptics
+    properties["grip"] = grip
+  }
 
-    var lastUptime = down.uptimeMillis
-    var travel = Offset.Zero
-    // Il click che il gesto fa per `clickable`, dopo il rilascio: vedi `FluidPressGesture.clicks`.
-    var clicks = false
-    try {
-      while (true) {
-        val deadline = gesture.nextDeadline
-        val event = if (deadline == Long.MAX_VALUE) {
-          awaitPointerEvent()
-        } else {
-          withTimeoutOrNull(deadline - lastUptime) { awaitPointerEvent() }
+  override fun equals(other: Any?): Boolean =
+    other is FluidButtonGestureElement &&
+      state === other.state &&
+      playsHaptics == other.playsHaptics &&
+      onLongClick == other.onLongClick &&
+      onClick == other.onClick &&
+      grip == other.grip &&
+      toGlass == other.toGlass &&
+      onHeldChange == other.onHeldChange
+
+  override fun hashCode(): Int {
+    var result = state.hashCode()
+    result = 31 * result + playsHaptics.hashCode()
+    result = 31 * result + (onLongClick?.hashCode() ?: 0)
+    result = 31 * result + onClick.hashCode()
+    result = 31 * result + grip.hashCode()
+    result = 31 * result + (toGlass?.hashCode() ?: 0)
+    result = 31 * result + (onHeldChange?.hashCode() ?: 0)
+    return result
+  }
+}
+
+private class FluidButtonGestureNode(
+  var state: FluidPressState,
+  var playsHaptics: Boolean,
+  var onLongClick: (() -> Unit)?,
+  var onClick: () -> Unit,
+  var grip: FluidPressGrip,
+  var toGlass: ((Offset) -> Offset)?,
+  var onHeldChange: ((Boolean) -> Unit)?,
+) : DelegatingNode() {
+
+  private val pointerInputNode = delegate(
+    SuspendingPointerInputModifierNode {
+      awaitEachGesture {
+        // Un down gia' consumato da un discendente (un interruttore, un altro pulsante dentro questo) e'
+        // suo: LibrePods non ha pulsanti dentro pulsanti e legge anche quello, ma qui non e' del tasto.
+        val down = awaitFirstDown(requireUnconsumed = true)
+        // Il tasto destro di un mouse non preme il pulsante: resta com'era, a `clickable`.
+        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+        val id = down.id
+        val pressState = this@FluidButtonGestureNode.state
+        val gestureGrip = this@FluidButtonGestureNode.grip
+        val touchSlop = viewConfiguration.touchSlop
+        val longPressMillis =
+          if (this@FluidButtonGestureNode.onLongClick != null) viewConfiguration.longPressTimeoutMillis else FluidPressGesture.NoLongPress
+        val gesture = FluidPressGesture(
+          downUptime = down.uptimeMillis,
+          touchSlop = touchSlop,
+          longPressMillis = longPressMillis,
+          grip = gestureGrip,
+          // Un mouse non trema, e il suo slop nelle pagine puo' essere piu' piccolo: prende il dito al primo passo.
+          claimDistance = if (down.type == PointerType.Mouse) 0f else touchSlop * FluidPressGesture.ClaimFraction,
+        )
+        val slack = fluidPressSlack(extendedTouchPadding, FluidPressClickSlack.toPx())
+
+        pressState.touchDown(this@FluidButtonGestureNode.toGlass?.invoke(down.position) ?: down.position, down.uptimeMillis)
+        pressState.press()
+        this@FluidButtonGestureNode.onHeldChange?.invoke(true)
+        // Per le sessioni sul dispositivo (F6B.15, «Anna» sul Tab S9): inizio, fine e annullo del gesto, spenti di serie
+        // (`log.tag.FluidGlassFrame`). L'id è quello della pressione, lo stesso della riga `chip.ink`.
+        dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("press.gesture", pressState) {
+          "start at=${down.position} size=${size.width}x${size.height} grip=$gestureGrip"
         }
-        if (event == null) {
-          // Nessun evento per tutto il tempo che serviva: e' il dito fermo, ed e' proprio il
-          // caso in cui il tempo decide da solo.
-          lastUptime = deadline
-          if (gesture.advance(deadline)) onLongClick?.invoke()
-          continue
-        }
+        var endReason = "cancelled"
+        if (this@FluidButtonGestureNode.playsHaptics) pressState.haptics.play(FluidHapticEvent.PressDown)
 
-        // Il puntatore e' sparito senza un rilascio: e' un annullo, e finisce uguale.
-        val change = event.changes.fastFirstOrNull { it.id == id }
-        if (change == null) { endReason = "pointer-gone"; break }
-        lastUptime = max(lastUptime, change.uptimeMillis)
-        if (gesture.advance(lastUptime)) onLongClick?.invoke()
-
-        if (!change.pressed) {
-          if (gesture.longPressed) {
-            // `clickable` clicca solo su un rilascio non consumato: dopo un click lungo questo non
-            // deve essere un click, e consumarlo e' il modo che ha `clickable` di saperlo.
-            change.consume()
-          } else if (!change.isConsumed && gesture.clicks(change.position, size.toSize(), extendedTouchPadding, slack)) {
-            // Il dito ha trascinato (e `clickable` ha annullato vedendo i nostri consumi) e si
-            // solleva sul pulsante: il click e' nostro. Il rilascio si consuma come lo consumerebbe
-            // `clickable`, cosi' un genitore cliccabile non lo legge come un suo tocco.
-            change.consume()
-            clicks = true
+        var finished = false
+        fun finish(haptic: Boolean) {
+          if (finished) return
+          finished = true
+          dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("press.gesture", pressState) {
+            "end reason=$endReason haptic=$haptic"
           }
-          endReason = if (change.isConsumed && !clicks) "up-consumed" else "up"
-          break
+          pressState.touchEnd()
+          pressState.release()
+          this@FluidButtonGestureNode.onHeldChange?.invoke(false)
+          if (haptic && this@FluidButtonGestureNode.playsHaptics && !gesture.longPressed) {
+            pressState.haptics.play(FluidHapticEvent.PressRelease)
+          }
         }
-        // Un discendente se l'e' preso, o un antenato nell'Initial: il gesto e' suo, e finisce qui.
-        if (change.isConsumed) { endReason = "consumed type=${event.type}"; break }
-        // La rotella di un mouse non e' un movimento del dito.
-        if (event.type == PointerEventType.Scroll) continue
 
-        if (change.position != change.previousPosition) {
-          val moved = change.positionChange()
-          travel += moved
-          gesture.moved(travel)
-          state.touchMove(moved, change.uptimeMillis, density, grainEnabled = playsHaptics)
-          gesture.claim(
-            step = moved,
-            insideClickable = fluidPressInside(change.position, size.toSize(), extendedTouchPadding),
-          )
-        }
-        // Il dito e' del pulsante: la pagina, e `clickable`, vedono il cambio consumato. Nel Main,
-        // prima di ogni antenato: per questo lo scorrimento non supera mai il suo slop.
-        if (gesture.claimed) change.consume()
+        var lastUptime = down.uptimeMillis
+        var travel = Offset.Zero
+        // Il click che il gesto fa per `clickable`, dopo il rilascio: vedi `FluidPressGesture.clicks`.
+        var clicks = false
+        try {
+          while (true) {
+            val deadline = gesture.nextDeadline
+            val event = if (deadline == Long.MAX_VALUE) {
+              awaitPointerEvent()
+            } else {
+              withTimeoutOrNull(deadline - lastUptime) { awaitPointerEvent() }
+            }
+            if (event == null) {
+              // Nessun evento per tutto il tempo che serviva: e' il dito fermo, ed e' proprio il
+              // caso in cui il tempo decide da solo.
+              lastUptime = deadline
+              val longClick = this@FluidButtonGestureNode.onLongClick
+              if (longClick != null && gesture.advance(deadline)) longClick()
+              continue
+            }
 
-        if (grip == FluidPressGrip.YieldsToScroll) {
-          // Il Final arriva per ultimo, dopo che la pagina ha deciso: un cambio consumato e' uno
-          // scorrimento partito, e il pulsante lascia andare il dito.
-          val after = awaitPointerEvent(PointerEventPass.Final)
-          val seen = after.changes.fastFirstOrNull { it.id == id }
-          if (seen == null || seen.isConsumed) { endReason = "yielded"; break }
+            // Il puntatore e' sparito senza un rilascio: e' un annullo, e finisce uguale.
+            val change = event.changes.fastFirstOrNull { it.id == id }
+            if (change == null) { endReason = "pointer-gone"; break }
+            lastUptime = max(lastUptime, change.uptimeMillis)
+            val longClick = this@FluidButtonGestureNode.onLongClick
+            if (longClick != null && gesture.advance(lastUptime)) longClick()
+
+            if (!change.pressed) {
+              if (gesture.longPressed) {
+                // `clickable` clicca solo su un rilascio non consumato: dopo un click lungo questo non
+                // deve essere un click, e consumarlo e' il modo che ha `clickable` di saperlo.
+                change.consume()
+              } else if (!change.isConsumed && gesture.clicks(change.position, size.toSize(), extendedTouchPadding, slack)) {
+                // Il dito ha trascinato (e `clickable` ha annullato vedendo i nostri consumi) e si
+                // solleva sul pulsante: il click e' nostro. Il rilascio si consuma come lo consumerebbe
+                // `clickable`, cosi' un genitore cliccabile non lo legge come un suo tocco.
+                change.consume()
+                clicks = true
+              }
+              endReason = if (change.isConsumed && !clicks) "up-consumed" else "up"
+              break
+            }
+            // Un discendente se l'e' preso, o un antenato nell'Initial: il gesto e' suo, e finisce qui.
+            if (change.isConsumed) { endReason = "consumed type=${event.type}"; break }
+            // La rotella di un mouse non e' un movimento del dito.
+            if (event.type == PointerEventType.Scroll) continue
+
+            if (change.position != change.previousPosition) {
+              val moved = change.positionChange()
+              travel += moved
+              gesture.moved(travel)
+              pressState.touchMove(moved, change.uptimeMillis, density, grainEnabled = this@FluidButtonGestureNode.playsHaptics)
+              gesture.claim(
+                step = moved,
+                insideClickable = fluidPressInside(change.position, size.toSize(), extendedTouchPadding),
+              )
+            }
+            // Il dito e' del pulsante: la pagina, e `clickable`, vedono il cambio consumato. Nel Main,
+            // prima di ogni antenato: per questo lo scorrimento non supera mai il suo slop.
+            if (gesture.claimed) change.consume()
+
+            if (gestureGrip == FluidPressGrip.YieldsToScroll) {
+              // Il Final arriva per ultimo, dopo che la pagina ha deciso: un cambio consumato e' uno
+              // scorrimento partito, e il pulsante lascia andare il dito.
+              val after = awaitPointerEvent(PointerEventPass.Final)
+              val seen = after.changes.fastFirstOrNull { it.id == id }
+              if (seen == null || seen.isConsumed) { endReason = "yielded"; break }
+            }
+          }
+          finish(haptic = true)
+          if (clicks) this@FluidButtonGestureNode.onClick()
+        } finally {
+          // Uscita per cancellazione della coroutine (il pulsante lascia la composizione): la pressione
+          // si scioglie, ma niente colpo — nessuno ha sollevato il dito.
+          finish(haptic = false)
         }
       }
-      finish(haptic = true)
-      if (clicks) onClick()
-    } finally {
-      // Uscita per cancellazione della coroutine (il pulsante lascia la composizione): la pressione
-      // si scioglie, ma niente colpo — nessuno ha sollevato il dito.
-      finish(haptic = false)
-    }
+    },
+  )
+
+  fun resetPointerInput() {
+    pointerInputNode.resetPointerInputHandler()
   }
 }
 

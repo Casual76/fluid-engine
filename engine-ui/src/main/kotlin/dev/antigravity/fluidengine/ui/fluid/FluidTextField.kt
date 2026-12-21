@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -949,21 +950,34 @@ internal fun FluidTextFieldCore(
       },
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
+    val spokenLabel = label?.takeIf { it.isNotBlank() }
     if (label != null) {
       Text(
         text = label,
         style = MaterialTheme.typography.bodyMedium,
         color = scheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp),
+        modifier = Modifier
+          .padding(start = 4.dp)
+          // R40 · ST-01: l'etichetta visiva resta cercabile per testo nelle prove (`onNodeWithText`), ma TalkBack la
+          // legge direttamente sul campo (`contentDescription` sotto), evitando sia un campo senza nome sia due fermate.
+          .then(if (spokenLabel != null) Modifier.semantics { hideFromAccessibility() } else Modifier),
       )
+    }
+
+    val labelSemantics = if (spokenLabel != null) {
+      Modifier.semantics { contentDescription = spokenLabel }
+    } else {
+      Modifier
     }
 
     BasicTextField(
       value = value,
       onValueChange = onValueChange,
-      modifier = if (extras == null) Modifier.fillMaxWidth().fluidNotificationFocusedField() else {
+      modifier = if (extras == null) {
+        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(labelSemantics)
+      } else {
         val type = extras.contentType
-        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(extras.fieldModifier)
+        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(labelSemantics).then(extras.fieldModifier)
           .then(if (type != null) Modifier.semantics { contentType = type } else Modifier)
       },
       enabled = enabled,

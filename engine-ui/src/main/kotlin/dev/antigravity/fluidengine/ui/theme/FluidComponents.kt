@@ -502,6 +502,8 @@ fun FluidStatusBadge(
   val colors = toneColors(tone)
   // Not a disabled chip. A chip is a control, and a disabled one is drawn to look unavailable — the
   // wrong signal entirely for a badge, which is a label that was never meant to be tapped.
+  // R40 · M-197: se il nome non entra su una riga mostra i puntini (`TextOverflow.Ellipsis`) invece di troncarsi
+  // di netto; `Text` espone comunque l'intero [label] nella semantica per TalkBack.
   Text(
     text = label,
     modifier = modifier
@@ -512,6 +514,7 @@ fun FluidStatusBadge(
     fontWeight = FontWeight.SemiBold,
     color = colors.onContainer,
     maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
   )
 }
 
@@ -543,6 +546,7 @@ fun FluidStatusBadge(
     fontWeight = FontWeight.SemiBold,
     color = fluidLegibleInk(container),
     maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
   )
 }
 

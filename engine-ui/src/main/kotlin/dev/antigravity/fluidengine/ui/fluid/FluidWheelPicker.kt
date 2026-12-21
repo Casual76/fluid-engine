@@ -296,6 +296,10 @@ internal fun fluidWheelRowStyle(base: TextStyle): TextStyle =
 
 /**
  * Un selettore a ruota di una sola colonna. Vedi l'altra forma di [FluidWheelPicker] per il comportamento.
+ *
+ * @param state stato pubblico opzionale (R40 · P-119) per sapere se la ruota gira ([FluidWheelPickerState.turning]),
+ *   leggere l'indice al centro ([FluidWheelPickerState.selectedIndex]) e fermarla subito su un tasto di conferma
+ *   ([FluidWheelPickerState.stop]).
  */
 @Composable
 fun FluidWheelPicker(
@@ -309,6 +313,7 @@ fun FluidWheelPicker(
   contentDescription: String? = null,
   stateDescription: ((Int) -> String)? = null,
   enabled: Boolean = true,
+  state: FluidWheelPickerState = rememberFluidWheelPickerState(),
 ) {
   FluidWheelPicker(
     columns = listOf(
@@ -325,8 +330,36 @@ fun FluidWheelPicker(
     ),
     modifier = modifier,
     enabled = enabled,
+    state = state,
   )
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWheelPicker(
+  count: Int,
+  selected: Int,
+  onSelectedChange: (Int) -> Unit,
+  label: (Int) -> String,
+  modifier: Modifier = Modifier,
+  cyclic: Boolean = false,
+  unit: String? = null,
+  contentDescription: String? = null,
+  stateDescription: ((Int) -> String)? = null,
+  enabled: Boolean = true,
+) = FluidWheelPicker(
+  count = count,
+  selected = selected,
+  onSelectedChange = onSelectedChange,
+  label = label,
+  modifier = modifier,
+  cyclic = cyclic,
+  unit = unit,
+  contentDescription = contentDescription,
+  stateDescription = stateDescription,
+  enabled = enabled,
+  state = rememberFluidWheelPickerState(),
+)
 
 /**
  * Il selettore a ruota di iOS: una o piu' colonne di voci che girano col dito su un cilindro e si fermano a scatti sotto
@@ -369,15 +402,124 @@ fun FluidWheelPicker(
  *
  * @param columns le colonne, da sinistra (da destra a sinistra si specchiano).
  * @param enabled spenta, la ruota e' a meta' opacita' e non risponde.
+ * @param state stato pubblico opzionale (R40 · P-119) per leggere i valori al centro mentre gira ([FluidWheelPickerState.indices])
+ *   e fermarla subito alla conferma ([FluidWheelPickerState.stop]).
  */
 @Composable
 fun FluidWheelPicker(
   columns: List<FluidWheelColumn>,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
+  state: FluidWheelPickerState = rememberFluidWheelPickerState(),
 ) {
-  FluidWheelColumns(columns, hold = null, modifier, enabled)
+  state.Bind(columns)
+  FluidWheelColumns(columns, hold = state.hold, modifier, enabled)
 }
+
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidWheelPicker(
+  columns: List<FluidWheelColumn>,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+) = FluidWheelPicker(
+  columns = columns,
+  modifier = modifier,
+  enabled = enabled,
+  state = rememberFluidWheelPickerState(),
+)
+
+/**
+ * R40 · P-119 · Stato pubblico di [FluidWheelPicker]: dice se una colonna sta girando ([turning]), quali indici sono al
+ * centro adesso ([indices], [selectedIndex], [showing]) e permette di fermare la ruota al volo alla conferma ([stop]),
+ * senza aspettare la fine dell'inerzia.
+ */
+@Stable
+class FluidWheelPickerState {
+  internal val hold = FluidWheelHold()
+  private var boundColumns: List<FluidWheelColumn> = emptyList()
+  private var boundSelected: List<Int> by mutableStateOf(emptyList())
+
+  /** Vero mentre almeno una colonna gira per il dito e il suo valore non e' ancora arrivato al chiamante. */
+  val turning: Boolean get() = hold.turning
+
+  /**
+   * Gli indici al centro adesso per ogni colonna collegata: per una colonna che gira la voce nella fascia (o la piu' vicina
+   * abilitata), per le altre quella gia' scelta. Vuoto se lo stato non e' collegato a nessun [FluidWheelPicker].
+   */
+  val indices: List<Int>
+    get() = boundSelected.mapIndexed { i, chosen -> showing(i, chosen) }
+
+  /** L'indice al centro della prima colonna (comodo per un [FluidWheelPicker] a colonna singola); nullo se scollegato. */
+  val selectedIndex: Int? get() = boundSelected.firstOrNull()?.let { showing(0, it) }
+
+  /** La voce nella fascia della colonna [column] se gira; se no [chosen], quella gia' scelta. */
+  fun showing(column: Int, chosen: Int): Int =
+    hold.drivers.getOrNull(column)?.takeIf { it.turning }?.restingIndex ?: chosen
+
+  /**
+   * Ferma ogni colonna che gira sulla voce al centro (rispettando `isEnabled`) e restituisce gli indici risultanti,
+   * **senza** richiamare `onSelectedChange`: chi lo chiama adotta gli indici restituiti.
+   */
+  fun stop(chosen: List<Int>): List<Int> =
+    chosen.mapIndexed { i, v -> showing(i, v) }.also { hold.stop() }
+
+  /**
+   * Ferma ogni colonna che gira sulla voce al centro, la consegna alle callback delle colonne cambiate e restituisce
+   * gli indici risultanti. A ruota ferma restituisce gli indici correnti senza richiamare nessuna callback; due conferme
+   * di fila danno gli stessi indici.
+   */
+  fun stop(): List<Int> {
+    val cols = boundColumns
+    if (cols.isEmpty()) return emptyList()
+    val drivers = hold.drivers
+    val before = boundSelected
+    val turningNow = BooleanArray(cols.size) { i -> drivers.getOrNull(i)?.turning == true }
+    val landed = IntArray(cols.size) { i ->
+      val d = drivers.getOrNull(i)
+      if (turningNow[i] && d != null) d.restingIndex else before.getOrElse(i) { cols[i].selected }
+    }
+    val travelRows = IntArray(cols.size) { i ->
+      val d = drivers.getOrNull(i)
+      if (turningNow[i] && d != null) d.restingRows else 0
+    }
+    val result = landed.toList()
+    if (turningNow.any { it }) {
+      hold.stop()
+      boundSelected = result
+      for (i in cols.indices) {
+        if (!turningNow[i]) continue
+        val col = cols[i]
+        val travel = col.onTravel
+        if (travel != null) {
+          if (travelRows[i] != 0) travel(landed[i], travelRows[i])
+        } else if (landed[i] != before.getOrElse(i) { col.selected }) {
+          col.onSelectedChange(landed[i])
+        }
+      }
+    }
+    return result
+  }
+
+  @Composable
+  internal fun Bind(columns: List<FluidWheelColumn>) {
+    val selected = columns.map { it.selected }
+    SideEffect {
+      boundColumns = columns
+      if (boundSelected != selected) boundSelected = selected
+    }
+    DisposableEffect(this) {
+      onDispose {
+        boundColumns = emptyList()
+        boundSelected = emptyList()
+      }
+    }
+  }
+}
+
+/** R40 · P-119 · Crea e ricorda un [FluidWheelPickerState] per leggere o fermare un [FluidWheelPicker] alla conferma. */
+@Composable
+fun rememberFluidWheelPickerState(): FluidWheelPickerState = remember { FluidWheelPickerState() }
 
 /**
  * R39-AC · Che cosa mostra adesso una ruota, per chi deve saperlo senza aspettare che si fermi. La ruota avvisa solo da ferma, e
@@ -893,6 +1035,12 @@ internal class FluidWheelDriver(
 
   /** L'indice della voce al centro adesso. */
   val centred: Int get() = indexOf(fluidDetentRound(position))
+
+  /** R40 · P-119 · L'indice su cui [stopOnCentre] fermera' la colonna (al centro, o la piu' vicina abilitata). */
+  val restingIndex: Int get() = indexOf(restRow())
+
+  /** R40 · P-119 · Le voci fatte dalla scelta fino alla riga su cui [stopOnCentre] si ferma, col segno. */
+  val restingRows: Int get() = (restRow() - anchorRow).roundToInt()
 
   /** R39-AC · La riga (senza modulo) su cui fermarsi adesso: quella al centro, o la piu' vicina che si puo' scegliere. */
   private fun restRow(): Float {

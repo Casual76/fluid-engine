@@ -30,8 +30,8 @@ import org.robolectric.util.ReflectionHelpers
 
 /**
  * R40-B2 · M-195 · Android 8 (API 26): [FluidGlassResources] non deve contenere nel proprio bytecode (né in una sua
- * lambda) riferimenti diretti ad API 29 (`PowerManager.OnThermalStatusChangedListener` / `addThermalStatusListener`) o
- * API 33 (`registerReceiver(..., flags)`), ma isolarli in helper `@RequiresApi` dedicati.
+ * lambda) riferimenti diretti ad API 29 (`PowerManager.OnThermalStatusChangedListener` / `addThermalStatusListener`),
+ * ma isolarli nell'helper `@RequiresApi(29) private object Api29`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE)

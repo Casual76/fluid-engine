@@ -699,6 +699,70 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     assertEquals("opener", focused())
   }
 
+  /**
+   * R40-B2 · D5 (giro 2): foglio composto condizionalmente (`if (open.value) FluidGlassModalPortal(visible = true)`),
+   * chiuso nello stesso fotogramma dell'avviso sopra di lui (`unregister` senza azzerare `entry.visible`): il fuoco
+   * deve comunque risalire la catena dei custodi e tornare a `opener` nella pagina.
+   */
+  @Test fun chiusiInsiemeAvvisoEFoglioCondizionaleIlFuocoTornaAllaPagina() {
+    org.junit.Assume.assumeTrue("La firma di sempre non sa niente del fuoco", descendants)
+    compose.setContent {
+      val input = LocalInputModeManager.current
+      val manager = LocalFocusManager.current
+      SideEffect {
+        this.input = input
+        this.manager = manager
+        input.requestInputMode(InputMode.Keyboard)
+      }
+      FluidTheme(settings = remember { EngineSettings() }) {
+        val host = rememberFluidGlassModalHostState()
+        CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
+          Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants)) {
+              Stop("pagina0")
+              Stop("opener") { open.value = true }
+              Stop("pagina1")
+            }
+            if (open.value) FluidGlassModalPortal(
+              visible = true, onDismissRequest = { open.value = false },
+              presentation = FluidGlassModalPresentation.Sheet, paneTitle = "Scelta",
+            ) {
+              Stop("uno")
+              Stop("Chiedi") { alert.value = true }
+            }
+            if (alert.value) FluidAlert(
+              onDismissRequest = { alert.value = false }, title = "Confermare?",
+              actions = listOf(
+                FluidAlertAction("Annulla", { alert.value = false }),
+                FluidAlertAction("Conferma", { alert.value = false; open.value = false }),
+              ),
+            )
+            FluidGlassModalHost(host, backdrop = null)
+          }
+        }
+      }
+    }
+    compose.waitForIdle()
+    press(Key.Tab)
+    assertEquals("pagina0", focused())
+    press(Key.Tab)
+    assertEquals("opener", focused())
+    press(Key.Enter)
+    assertTrue(open.value)
+    assertEquals("uno", focused())
+    press(Key.Tab)
+    assertEquals("Chiedi", focused())
+    press(Key.Enter)
+    assertTrue(alert.value)
+    assertEquals("Annulla", focused())
+    compose.runOnIdle {
+      alert.value = false
+      open.value = false
+    }
+    compose.waitForIdle()
+    assertEquals("opener", focused())
+  }
+
   companion object {
     @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
     fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))

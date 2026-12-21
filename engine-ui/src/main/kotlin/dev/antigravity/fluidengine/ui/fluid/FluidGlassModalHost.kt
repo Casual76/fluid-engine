@@ -1441,11 +1441,15 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, i
       val k = queue.removeFirst()
       if (!visited.add(k)) continue
       val owner = k.owner
+      // R40-B2 · D5: un portale composto condizionalmente esce tramite `unregister` (tolto da `host.entries` e staccato
+      // dal `focusTrap`) senza azzerare `entry.visible`; consideriamo chiuso il proprietario in tutti e tre i casi.
+      val ownerClosed = owner != null &&
+        (!owner.entry.visible || owner.entry !in host.entries || owner.entry.focusTrap !== owner)
       when {
         below != null -> if (k === below.focusTrap?.keeper) out += k
-          else if (owner != null && !owner.entry.visible) queue.addAll(owner.returnTo)
+          else if (ownerClosed) queue.addAll(owner.returnTo)
         owner == null -> out += k
-        !owner.entry.visible -> queue.addAll(owner.returnTo)
+        ownerClosed -> queue.addAll(owner.returnTo)
       }
     }
     return out

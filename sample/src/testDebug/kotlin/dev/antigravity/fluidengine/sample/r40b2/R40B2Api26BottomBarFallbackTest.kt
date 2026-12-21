@@ -26,7 +26,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -266,6 +269,107 @@ class R40B2Api26BottomBarFallbackTest {
 
   @Config(sdk = [26])
   @Test fun api26ScuroBarraInBassoAttenuaTestoSotto() = runApi26Check(dark = true)
+
+  /**
+   * R40-B2 · M-194 (giro 2): su API 30 durante il trascinamento della barra (`pressProgress -> 1f`), il ramo fallback
+   * traslucido (`colors.backgroundColor.alpha == 0f`) non deve dipingere un'ombra `.shadow(12.dp)` visibile attraverso
+   * la pillola creando un gradiente verticale spurio.
+   */
+  @Config(sdk = [30])
+  @Test fun api30TrascinamentoPillolaSenzaOmbraSpuria() {
+    assertFalse("API 30 non supporta RenderEffect", isRenderEffectSupported())
+    compose.mainClock.autoAdvance = false
+    var tab1Rect by mutableStateOf(Rect.Zero)
+    var tab2Rect by mutableStateOf(Rect.Zero)
+
+    compose.setContent {
+      FluidTheme(remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false, reducedMotion = false) }) {
+        val page = rememberGlassBackdrop()
+        val scroll = rememberFluidFloatingTabBarScrollConnection(inlineBehavior = FluidFloatingTabBarInlineBehavior.Never)
+        Box(Modifier.fillMaxSize()) {
+          Box(Modifier.fillMaxSize().glassBackdropSource(page).background(Color.White))
+          Box(
+            Modifier
+              .align(Alignment.BottomCenter)
+              .padding(bottom = 24.dp)
+              .testTag("tab-bar"),
+          ) {
+            FluidFloatingTabBar(
+              selectedTabKey = "uno",
+              scrollConnection = scroll,
+              backdrop = page,
+            ) {
+              tab(
+                key = "uno",
+                title = {},
+                icon = { Box(Modifier.size(40.dp, 28.dp).onGloballyPositioned { tab1Rect = it.boundsInWindow() }) },
+                onClick = {},
+              )
+              tab(
+                key = "due",
+                title = {},
+                icon = { Box(Modifier.size(40.dp, 28.dp).onGloballyPositioned { tab2Rect = it.boundsInWindow() }) },
+                onClick = {},
+              )
+              tab(key = "tre", title = {}, icon = {}, onClick = {})
+            }
+          }
+        }
+      }
+    }
+    settle()
+    assertFalse(tab1Rect.isEmpty)
+    assertFalse(tab2Rect.isEmpty)
+
+    // Tieni premuto e trascina leggermente verso la seconda scheda per portare `pressProgress` verso 1f.
+    val barNode = compose.onNodeWithTag("tab-bar")
+    val barBounds = barNode.fetchSemanticsNode().boundsInWindow
+    val startLocal = Offset(tab1Rect.center.x - barBounds.left, tab1Rect.center.y - barBounds.top)
+    val midLocal = Offset((tab1Rect.center.x + tab2Rect.center.x) * 0.5f - barBounds.left, startLocal.y)
+    barNode.performTouchInput {
+      down(startLocal)
+      moveTo(midLocal, delayMillis = 64L)
+    }
+    repeat(18) {
+      Snapshot.sendApplyNotifications()
+      compose.mainClock.advanceTimeByFrame()
+      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+    }
+
+    val shot = R39GlassLegibilityBench.capture(compose.activity.window)
+    try {
+      val left = ((tab1Rect.center.x + tab2Rect.center.x) * 0.5f - 20f).roundToInt().coerceIn(0, shot.width - 1)
+      val right = ((tab1Rect.center.x + tab2Rect.center.x) * 0.5f + 20f).roundToInt().coerceIn(left + 1, shot.width)
+      val top = (tab1Rect.top + 4f).roundToInt().coerceIn(0, shot.height - 1)
+      val bottom = (tab1Rect.bottom - 4f).roundToInt().coerceIn(top + 4, shot.height)
+      val w = right - left
+      val h = bottom - top
+      val pixels = IntArray(w * h)
+      shot.getPixels(pixels, 0, w, left, top, w, h)
+      var maxColVertSwing = 0
+      for (x in 0 until w) {
+        var colMin = 255
+        var colMax = 0
+        for (y in 0 until h) {
+          val c = pixels[y * w + x]
+          val l = (0.299f * (c shr 16 and 0xFF) + 0.587f * (c shr 8 and 0xFF) + 0.114f * (c and 0xFF)).roundToInt()
+          if (l < colMin) colMin = l
+          if (l > colMax) colMax = l
+        }
+        val swing = colMax - colMin
+        if (swing > maxColVertSwing) maxColVertSwing = swing
+      }
+      println("M-194 API 30 drag | colVertSwing=$maxColVertSwing box=($left,$top,$right,$bottom)")
+      assertTrue(
+        "Su API 30 in trascinamento la pillola fallback traslucida non deve mostrare il gradiente verticale dell'ombra (colVertSwing=$maxColVertSwing)",
+        maxColVertSwing <= 10,
+      )
+    } finally {
+      barNode.performTouchInput { up() }
+      shadowOf(Looper.getMainLooper()).idle()
+      shot.recycle()
+    }
+  }
 
   @Config(sdk = [35])
   @Test fun api35VetroLiquidInvariato() {

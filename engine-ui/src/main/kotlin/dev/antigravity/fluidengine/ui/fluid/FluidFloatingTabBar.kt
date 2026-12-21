@@ -4150,6 +4150,11 @@ private fun SharedTransitionScope.ExpandedTabs(
                             // velo morbido senza esporre il fondale nitido.
                             puckWash.copy(alpha = puckRestAlpha * (1f - 0.35f * dampedDragAnimation.pressProgress))
                         }
+                        val fallbackElevation = if (colors.backgroundColor.alpha == 0f && !isRenderEffectSupported()) {
+                            0.dp
+                        } else {
+                            elevations.expandedElevation * dampedDragAnimation.pressProgress
+                        }
                         Modifier
                             .graphicsLayer {
                                 scaleX = dampedDragAnimation.scaleX
@@ -4157,7 +4162,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                             }
                             .shadow(
                                 shape = shapes.tabShape,
-                                elevation = elevations.expandedElevation * dampedDragAnimation.pressProgress
+                                elevation = fallbackElevation
                             )
                             .background(fallbackPuck, shapes.tabShape)
                             .clip(shapes.tabShape)

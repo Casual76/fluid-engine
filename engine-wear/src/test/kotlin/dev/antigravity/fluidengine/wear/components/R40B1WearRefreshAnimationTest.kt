@@ -489,10 +489,12 @@ class R40B1WearRefreshAnimationTest {
         pullDownAndRelease()
         assertEquals("pull ignorato invoca onRefresh", ignoredCalls, refreshCalls)
         assertFalse("subito dopo rilascio ignorato 0 awaiter", clock.hasAwaiters)
-        repeat(70) {
+        repeat(55) {
           tick(draw = false)
-          assertFalse("durante e dopo scadenza a tempo 0 awaiter (tick=$it)", clock.hasAwaiters)
+          assertFalse("durante l'attesa a tempo 0 awaiter (tick=$it)", clock.hasAwaiters)
         }
+        // Alla scadenza l'arco, rimasto acceso per tutta l'attesa, sfuma in 200 ms.
+        repeat(30) { tick(draw = false) }
         tick()
         assertEquals("arco spento dopo scadenza", 0.0, topArcInk(baseline), 0.01)
         assertFalse("0 awaiter dopo scadenza", clock.hasAwaiters)

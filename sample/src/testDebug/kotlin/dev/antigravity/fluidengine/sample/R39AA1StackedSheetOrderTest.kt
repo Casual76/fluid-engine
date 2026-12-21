@@ -176,9 +176,9 @@ class R39AA1StackedSheetOrderTest : R39TabletGlass() {
   /** Esegue il passaggio di disegno Compose (backdrop + sonda luminanza) senza rasterizzare una bitmap a schermo intero. */
   private fun drawOnly() {
     val decor = window.decorView
+    clearInvalidated(decor)
     decor.viewTreeObserver.dispatchOnPreDraw()
     UpdateDisplayList.invoke(decor)
-    clearInvalidated(decor)
   }
 
   /** Avanza di 1 fotogramma e dice se stato o vista si sono davvero sporcati. */
@@ -211,9 +211,9 @@ class R39AA1StackedSheetOrderTest : R39TabletGlass() {
       if (!anyInvalidated(window.decorView)) return cached
     }
     val decor = window.decorView
+    clearInvalidated(decor)
     decor.viewTreeObserver.dispatchOnPreDraw()
     val root = UpdateDisplayList.invoke(decor) as RenderNode
-    clearInvalidated(decor)
     val stripTop = (height - (170 * density).roundToInt()).coerceAtLeast(0)
     val stripBottom = (height - (10 * density).roundToInt()).coerceAtMost(decor.height)
     val stripWidth = decor.width.coerceAtLeast(1)

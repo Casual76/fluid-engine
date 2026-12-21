@@ -13,9 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -26,15 +29,24 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
 import dev.antigravity.fluidengine.ui.fluid.FluidNumericTextDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.FluidRowValue
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
@@ -44,6 +56,7 @@ import java.time.Duration
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -164,14 +177,36 @@ class R40B4aNumericMetricsUiTest {
     return StepTrace(moving, total, worst)
   }
 
-  private fun setHost(reducedMotion: Boolean = false, content: @Composable () -> Unit) {
+  private fun countNonWhitePixels(bitmap: Bitmap): Int {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    var count = 0
+    for (c in pixels) {
+      val r = c shr 16 and 0xFF
+      val g = c shr 8 and 0xFF
+      val b = c and 0xFF
+      if (r < 250 || g < 250 || b < 250) count++
+    }
+    return count
+  }
+
+  private fun setHost(
+    reducedMotion: Boolean = false,
+    fontScale: Float? = null,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    content: @Composable () -> Unit,
+  ) {
     compose.setContent {
       view = LocalView.current
+      val baseDensity = LocalDensity.current
+      val activeDensity = if (fontScale != null) Density(baseDensity.density, fontScale) else baseDensity
       FluidTheme(
         settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) },
         systemBars = false,
       ) {
         CompositionLocalProvider(
+          LocalDensity provides activeDensity,
+          LocalLayoutDirection provides layoutDirection,
           LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = if (reducedMotion) 0f else 1f),
         ) {
           Box(Modifier.fillMaxSize().background(Color.White).padding(24.dp)) {
@@ -255,5 +290,179 @@ class R40B4aNumericMetricsUiTest {
     assertEquals("testo Attivo -> Spento deve cambiare in 1 solo fotogramma", 1, wordTrace.movingFrames)
     assertEquals("nessun roll FluidNumericText per orari o testo", rollsBefore, FluidNumericTextDiagnostics.rolls)
     assertEquals("0 scritture a riposo", 0, writesDuringFrames(25))
+  }
+
+  @Test
+  fun `E7 FluidMetricTile 160dp al 200 percento va a capo senza sbordare nel padding ne' mozzarsi`() {
+    setHost(fontScale = 2f) {
+      Column {
+        FluidMetricTile(
+          label = "Totale",
+          value = "1.240,50 €",
+          modifier = Modifier.width(160.dp).testTag("tile-200"),
+        )
+        // Confronto di riferimento con valore corto (1 riga)
+        FluidMetricTile(
+          label = "Corto",
+          value = "12",
+          modifier = Modifier.width(160.dp).testTag("tile-short-200"),
+        )
+      }
+    }
+
+    val tileNode = compose.onNodeWithTag("tile-200", useUnmergedTree = true).fetchSemanticsNode()
+    val shortNode = compose.onNodeWithTag("tile-short-200", useUnmergedTree = true).fetchSemanticsNode()
+    val valueNode = compose.onNodeWithText("1.240,50 €", useUnmergedTree = true).fetchSemanticsNode()
+    val tileBounds = tileNode.boundsInWindow
+    val valueBounds = valueNode.boundsInWindow
+    println("E7 tile-200 tile=$tileBounds value=$valueBounds shortH=${shortNode.boundsInWindow.height}")
+
+    // 16dp padding su entrambi i lati -> il valore deve restare dentro i limiti della card e andare a capo (>= 2 righe).
+    assertTrue("il valore in FluidMetricTile al 200% deve restare nei limiti della card: value=$valueBounds tile=$tileBounds",
+      valueBounds.right <= tileBounds.right - 20f && valueBounds.left >= tileBounds.left + 20f)
+    assertTrue("1.240,50 € in 160dp al 200% deve andare a capo su piu' righe (tileH=${tileBounds.height} vs shortH=${shortNode.boundsInWindow.height})",
+      tileBounds.height > shortNode.boundsInWindow.height + 30f)
+
+    // Verifica pixel nel padding destro (12dp interni al bordo destro) della tile: 0 pixel di testo sbordato.
+    val padRightRect = Rect(tileBounds.right - 24f, valueBounds.top, tileBounds.right - 4f, valueBounds.bottom)
+    val padShot = captureRegion(padRightRect)
+    val baseShot = captureRegion(Rect(tileBounds.right - 24f, tileBounds.top + 4f, tileBounds.right - 4f, tileBounds.top + 16f))
+    val baseColor = baseShot.getPixel(0, 0)
+    var spillPixels = 0
+    for (y in 0 until padShot.height) {
+      for (x in 0 until padShot.width) {
+        val c = padShot.getPixel(x, y)
+        val delta = abs((c shr 16 and 0xFF) - (baseColor shr 16 and 0xFF)) +
+          abs((c shr 8 and 0xFF) - (baseColor shr 8 and 0xFF)) +
+          abs((c and 0xFF) - (baseColor and 0xFF))
+        if (delta > 30) spillPixels++
+      }
+    }
+    padShot.recycle()
+    baseShot.recycle()
+    assertEquals("0 pixel di testo sbordati nel padding destro di FluidMetricTile", 0, spillPixels)
+    assertEquals("0 scritture a riposo al 200%", 0, writesDuringFrames(20))
+  }
+
+  @Test
+  fun `E7 FluidRowValue 90dp al 200 percento e FluidNumericText stretto non dipingono sul fratello adiacente`() {
+    setHost(fontScale = 2f) {
+      Column {
+        Row {
+          Box(Modifier.width(90.dp).testTag("row-narrow")) {
+            FluidRowValue("1.240,50 €")
+          }
+          // Senza sfondo opaco sopra il fratello: qualsiasi sbordo di FluidRowValue diventa visibile qui.
+          Box(Modifier.width(120.dp).height(70.dp).testTag("row-sibling"))
+        }
+        Row {
+          Box(Modifier.width(60.dp)) {
+            FluidNumericText(text = "1.240,50 €", value = 1240.5)
+          }
+          Box(Modifier.width(120.dp).height(70.dp).testTag("direct-sibling"))
+        }
+      }
+    }
+
+    val rowSibling = captureRegion(compose.onNodeWithTag("row-sibling").fetchSemanticsNode().boundsInWindow)
+    val rowSpill = countNonWhitePixels(rowSibling)
+    rowSibling.recycle()
+
+    val directSibling = captureRegion(compose.onNodeWithTag("direct-sibling").fetchSemanticsNode().boundsInWindow)
+    val directSpill = countNonWhitePixels(directSibling)
+    directSibling.recycle()
+
+    val rowValueBounds = compose.onNodeWithText("1.240,50 €", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+    val containerBounds = compose.onNodeWithTag("row-narrow").fetchSemanticsNode().boundsInWindow
+    println("E7 90dp-200 rowSpill=$rowSpill directSpill=$directSpill value=$rowValueBounds box=$containerBounds")
+    assertTrue("FluidRowValue deve rispettare maxWidth del contenitore: $rowValueBounds vs $containerBounds",
+      rowValueBounds.width <= containerBounds.width + 1f)
+    assertEquals("FluidRowValue non deve dipingere nemmeno 1 pixel sopra il fratello adiacente", 0, rowSpill)
+    assertEquals("FluidNumericText non deve dipingere nemmeno 1 pixel sopra il fratello adiacente", 0, directSpill)
+  }
+
+  @Test
+  fun `E7 FluidNumericText espone FirstBaseline e LastBaseline per alignByBaseline in FluidRowValue`() {
+    var numericFirst = AlignmentLine.Unspecified
+    var numericLast = AlignmentLine.Unspecified
+    var textFirst = AlignmentLine.Unspecified
+    var textLast = AlignmentLine.Unspecified
+    setHost {
+      Column {
+        Row {
+          Text("Etichetta", Modifier.alignByBaseline().testTag("lbl-num"))
+          FluidRowValue(
+            text = "42",
+            modifier = Modifier
+              .alignByBaseline()
+              .layout { measurable, constraints ->
+                val p = measurable.measure(constraints)
+                numericFirst = p[FirstBaseline]
+                numericLast = p[LastBaseline]
+                layout(p.width, p.height) { p.place(0, 0) }
+              }
+              .testTag("val-num"),
+          )
+        }
+        Row {
+          Text("Etichetta", Modifier.alignByBaseline().testTag("lbl-txt"))
+          FluidRowValue(
+            text = "Attivo",
+            modifier = Modifier
+              .alignByBaseline()
+              .layout { measurable, constraints ->
+                val p = measurable.measure(constraints)
+                textFirst = p[FirstBaseline]
+                textLast = p[LastBaseline]
+                layout(p.width, p.height) { p.place(0, 0) }
+              }
+              .testTag("val-txt"),
+          )
+        }
+      }
+    }
+
+    println("E7 baselines numeric=($numericFirst,$numericLast) text=($textFirst,$textLast)")
+    assertNotEquals("FluidRowValue numerico deve esporre FirstBaseline", AlignmentLine.Unspecified, numericFirst)
+    assertNotEquals("FluidRowValue numerico deve esporre LastBaseline", AlignmentLine.Unspecified, numericLast)
+    assertTrue("FirstBaseline di FluidRowValue numerico deve coincidere con Text entro 2 px",
+      abs(numericFirst - textFirst) <= 2)
+  }
+
+  @Test
+  fun `E7 reducedMotion e RTL in FluidMetricTile e FluidRowValue senza sbordi e 0 scritture a riposo`() {
+    var tileVal by mutableStateOf("12")
+    var rowVal by mutableStateOf("1.240,50 €")
+    setHost(reducedMotion = true, fontScale = 2f, layoutDirection = LayoutDirection.Rtl) {
+      Column {
+        FluidMetricTile(
+          label = "Saldo",
+          value = tileVal,
+          modifier = Modifier.width(160.dp).testTag("rtl-tile"),
+        )
+        Row {
+          Box(Modifier.width(90.dp).testTag("rtl-row-box")) {
+            FluidRowValue(rowVal)
+          }
+          Box(Modifier.width(120.dp).height(70.dp).testTag("rtl-sibling"))
+        }
+      }
+    }
+
+    // In RTL con 90dp al 200%: nessun pixel sbordato sul fratello adiacente (che in RTL sta a sinistra!).
+    val rtlSiblingShot = captureRegion(compose.onNodeWithTag("rtl-sibling").fetchSemanticsNode().boundsInWindow)
+    val rtlSpill = countNonWhitePixels(rtlSiblingShot)
+    rtlSiblingShot.recycle()
+    assertEquals("in RTL FluidRowValue non deve sbordare sul fratello adiacente", 0, rtlSpill)
+
+    // In reducedMotion il cambio di valore si assesta in dissolvenza breve e torna a 0 scritture a riposo.
+    compose.runOnUiThread {
+      tileVal = "1.240,50 €"
+      rowVal = "48"
+    }
+    advanceFrames(25)
+    compose.onNodeWithText("1.240,50 €").assertExists()
+    compose.onNodeWithText("48").assertExists()
+    assertEquals("0 scritture a riposo in reducedMotion + RTL", 0, writesDuringFrames(25))
   }
 }

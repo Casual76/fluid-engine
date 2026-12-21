@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -30,10 +31,12 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -187,14 +190,34 @@ class R40B4aChartsVisibilityUiTest {
     return MotionTrace(moving, total, worst, span)
   }
 
-  private fun setHost(reducedMotion: Boolean = false, content: @Composable () -> Unit) {
+  private fun countBluePixels(bitmap: Bitmap): Int {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    var count = 0
+    for (c in pixels) {
+      val r = c shr 16 and 0xFF
+      val g = c shr 8 and 0xFF
+      val b = c and 0xFF
+      if (b > 140 && b - r > 50 && b - g > 20) count++
+    }
+    return count
+  }
+
+  private fun setHost(
+    reducedMotion: Boolean = false,
+    fontScale: Float? = null,
+    content: @Composable () -> Unit,
+  ) {
     compose.setContent {
       view = LocalView.current
+      val baseDensity = LocalDensity.current
+      val activeDensity = if (fontScale != null) Density(baseDensity.density, fontScale) else baseDensity
       FluidTheme(
         settings = remember { EngineSettings(themeMode = ThemeMode.LIGHT, dynamicColorEnabled = false) },
         systemBars = false,
       ) {
         CompositionLocalProvider(
+          LocalDensity provides activeDensity,
           LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = if (reducedMotion) 0f else 1f),
         ) {
           Box(Modifier.fillMaxSize().background(Color.White)) {
@@ -267,10 +290,155 @@ class R40B4aChartsVisibilityUiTest {
     compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
     stepFrame()
 
-    val donutTrace = traceTagMotion("donut-below", frames = 45)
-    println("n11 donut-below trace=$donutTrace")
-    assertTrue("la ciambella sotto la piega deve animare all'ingresso in vista: $donutTrace", donutTrace.movingFrames >= 8)
+    val donutBounds = compose.onNodeWithTag("donut-below", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+    val lineBounds = compose.onNodeWithTag("line-below", useUnmergedTree = true).fetchSemanticsNode().boundsInWindow
+    var donutPrev = captureRegion(donutBounds)
+    var linePrev = captureRegion(lineBounds)
+    val donutFirst = donutPrev
+    val lineFirst = linePrev
+    var donutMoving = 0
+    var lineMoving = 0
+    repeat(45) {
+      stepFrame()
+      val dNext = captureRegion(donutBounds)
+      val lNext = captureRegion(lineBounds)
+      if (diffScore(donutPrev, dNext) > 500L) donutMoving++
+      if (diffScore(linePrev, lNext) > 500L) lineMoving++
+      if (donutPrev !== donutFirst) donutPrev.recycle()
+      if (linePrev !== lineFirst) linePrev.recycle()
+      donutPrev = dNext
+      linePrev = lNext
+    }
+    val donutSpan = diffScore(donutFirst, donutPrev)
+    val lineSpan = diffScore(lineFirst, linePrev)
+    if (donutPrev !== donutFirst) donutPrev.recycle()
+    if (linePrev !== lineFirst) linePrev.recycle()
+    donutFirst.recycle()
+    lineFirst.recycle()
+    println("n11 donut-below moving=$donutMoving span=$donutSpan | line-below moving=$lineMoving span=$lineSpan")
+    assertTrue("la ciambella sotto la piega deve animare all'ingresso in vista: moving=$donutMoving span=$donutSpan",
+      donutMoving >= 8 && donutSpan > 5_000L)
+    assertTrue("il grafico a linee sotto la piega deve animare all'ingresso in vista: moving=$lineMoving span=$lineSpan",
+      lineMoving >= 8 && lineSpan > 5_000L)
     assertEquals("0 scritture a riposo dopo la posa", 0, writesDuringFrames(25))
+  }
+
+  @Test
+  @Config(qualifiers = "it-rIT-w800dp-h360dp-land-xhdpi")
+  fun `n11 horizontal bar chart 12 righe al 200 percento in colonna stretta 220dp rivela e disegna le barre`() {
+    // 12 righe con etichette lunghe al 200% in colonna 220dp su finestra 800x360dp:
+    // nodeArea > windowArea e nodeWidth/windowWidth = 204/800 = 0.255 < 0.30.
+    val twelveGroups = (1..12).map { i ->
+      FluidBarGroup("Categoria mensile dettagliata voce numero $i", listOf(80f + i * 25f))
+    }
+    lateinit var scroll: ScrollState
+    setHost(fontScale = 2f) {
+      scroll = rememberScrollState()
+      Column(Modifier.width(220.dp).fillMaxSize().verticalScroll(scroll)) {
+        FluidBarChart(
+          groups = twelveGroups,
+          series = barSeries,
+          horizontal = true,
+          modifier = Modifier.fillMaxWidth().padding(8.dp).testTag("hbar-narrow-12"),
+        )
+      }
+    }
+
+    // Lascia completare l'animazione d'ingresso.
+    advanceFrames(55)
+    val topShot = captureRegion(Rect(0f, 0f, 440f, 720f))
+    val blueTop = countBluePixels(topShot)
+    topShot.recycle()
+
+    compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
+    advanceFrames(10)
+    val botShot = captureRegion(Rect(0f, 0f, 440f, 720f))
+    val blueBot = countBluePixels(botShot)
+    botShot.recycle()
+
+    println("n11 hbar-narrow-12 blueTop=$blueTop blueBot=$blueBot")
+    assertTrue("le barre orizzontali in colonna stretta al 200% devono essere visibili in cima (blueTop=$blueTop)", blueTop > 500)
+    assertTrue("le barre orizzontali in colonna stretta al 200% devono essere visibili in fondo (blueBot=$blueBot)", blueBot > 500)
+    assertEquals("0 scritture a riposo dopo la posa", 0, writesDuringFrames(25))
+  }
+
+  @Test
+  fun `n11 grafico in contenitore scrollabile ritagliato 220dp non parte prima dello scroll`() {
+    lateinit var scroll: ScrollState
+    setHost {
+      scroll = rememberScrollState()
+      Column(
+        Modifier
+          .fillMaxWidth()
+          .height(220.dp)
+          .verticalScroll(scroll)
+          .testTag("clipped-viewport"),
+      ) {
+        Spacer(Modifier.height(300.dp))
+        FluidBarChart(
+          groups = barGroups,
+          series = barSeries,
+          modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("bar-clipped"),
+        )
+      }
+    }
+
+    // Il grafico e' a y=300dp dentro una finestra da 640dp ma ritagliato dal contenitore da 220dp:
+    // NON deve partire prima dello scroll.
+    advanceFrames(5)
+    val writesWhileClipped = writesDuringFrames(55)
+    assertEquals("0 scritture mentre il grafico e' fuori dal contenitore ritagliato da 220dp", 0, writesWhileClipped)
+
+    compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
+    stepFrame()
+
+    val viewportBounds = compose.onNodeWithTag("clipped-viewport").fetchSemanticsNode().boundsInWindow
+    val first = captureRegion(viewportBounds)
+    var prev = first
+    var moving = 0
+    repeat(45) {
+      stepFrame()
+      val next = captureRegion(viewportBounds)
+      if (diffScore(prev, next) > 500L) moving++
+      if (prev !== first) prev.recycle()
+      prev = next
+    }
+    val span = diffScore(first, prev)
+    if (prev !== first) prev.recycle()
+    first.recycle()
+    println("n11 bar-clipped moving=$moving span=$span")
+    assertTrue("dopo lo scroll nel contenitore da 220dp il grafico deve animare: moving=$moving span=$span",
+      moving >= 8 && span > 5_000L)
+    advanceFrames(10)
+    assertEquals("0 scritture a riposo dopo la posa nel contenitore ritagliato", 0, writesDuringFrames(25))
+  }
+
+  @Test
+  fun `n11 horizontal bar chart sotto la piega cresce solo quando entra in vista`() {
+    lateinit var scroll: ScrollState
+    setHost {
+      scroll = rememberScrollState()
+      Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        Spacer(Modifier.height(1000.dp))
+        FluidBarChart(
+          groups = barGroups,
+          series = barSeries,
+          horizontal = true,
+          modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("hbar-below"),
+        )
+        Spacer(Modifier.height(80.dp))
+      }
+    }
+    advanceFrames(5)
+    assertEquals("0 scritture finche' HorizontalBars e' sotto la piega", 0, writesDuringFrames(55))
+    compose.runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue) } }
+    stepFrame()
+    val trace = traceTagMotion("hbar-below", frames = 45)
+    println("n11 hbar-below trace=$trace")
+    assertTrue("HorizontalBars sotto la piega deve animare all'ingresso in vista: $trace", trace.movingFrames >= 8)
+    assertTrue("crescita visibile su HorizontalBars: $trace", trace.startToEndDiff > 5_000L)
+    advanceFrames(10)
+    assertEquals("0 scritture a riposo dopo la posa di HorizontalBars", 0, writesDuringFrames(25))
   }
 
   @Test

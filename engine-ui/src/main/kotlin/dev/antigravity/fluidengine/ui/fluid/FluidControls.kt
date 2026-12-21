@@ -1491,8 +1491,11 @@ private val MetricNonUnitWords = setOf(
   "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
   "january", "february", "march", "april", "june", "july",
   "august", "september", "october", "november", "december",
-  // Giorni della settimana
+  // Giorni della settimana (abbreviati e completi, IT ed EN)
   "lun", "mer", "gio", "ven", "sab", "dom", "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+  "lunedì", "lunedi", "martedì", "martedi", "mercoledì", "mercoledi",
+  "giovedì", "giovedi", "venerdì", "venerdi", "sabato", "domenica",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
   // Meridiem, ere e ordinali
   "am", "pm", "bc", "ad", "ac", "dc", "st", "nd", "rd", "th", "bis", "ter",
 )
@@ -1591,12 +1594,32 @@ private fun isMetricSuffixValid(suffix: String): Boolean {
 }
 
 private fun metricUnitScale(suffix: String): Double {
+  val spaced = suffix.isNotEmpty() && suffix[0].isMetricSpace()
   val unit = suffix.trim { it.isWhitespace() || it.isMetricSpace() }
   if (unit.isEmpty()) return 1.0
+  // Rapporti con `/` (es. "500 MB/s" -> "1,2 GB/s", "500 B/s" -> "2 KB/s", "500 m/s" -> "1 km/s"):
+  // scala il numeratore come unita' fisica (spaziata) e normalizza il denominatore temporale se presente.
+  val slash = unit.indexOf('/')
+  if (slash > 0) {
+    val numScale = metricSingleUnitScale(unit.substring(0, slash), spaced = true)
+    val denScale = when (unit.substring(slash + 1).lowercase(Locale.ROOT)) {
+      "s", "sec" -> 1.0
+      "min" -> 60.0
+      "h", "hr" -> 3600.0
+      "d", "g", "giorno", "day" -> 86400.0
+      else -> 1.0
+    }
+    return numScale / denScale
+  }
+  return metricSingleUnitScale(unit, spaced = spaced)
+}
+
+private fun metricSingleUnitScale(unit: String, spaced: Boolean): Double {
   return when (unit) {
     "k", "K" -> 1e3
     "M" -> 1e6
-    "B" -> 1e9
+    // "5B" attaccato = miliardi (compact scale); "500 B" spaziato = byte (1.0 rispetto a KB/MB/GB).
+    "B" -> if (spaced) 1.0 else 1e9
     "T" -> 1e12
     else -> when (unit.lowercase(Locale.ROOT)) {
       "kb", "kib", "kbps", "khz", "kw", "km", "kg", "kj", "kcal", "kpa", "kv" -> 1e3
@@ -1604,6 +1627,9 @@ private fun metricUnitScale(suffix: String): Double {
       "gb", "gib", "gbps", "ghz" -> 1e9
       "tb", "tib" -> 1e12
       "pb" -> 1e15
+      // Massa: mg = 1e-3, g = 1.0, kg = 1e3, t = 1e6 (giorni sono d / gg = 86400).
+      "g" -> 1.0
+      "t" -> 1e6
       "ms", "mm", "mg", "ml", "mv", "ma", "mah" -> 1e-3
       "cm", "cl" -> 1e-2
       "dm", "dl" -> 1e-1
@@ -1611,7 +1637,7 @@ private fun metricUnitScale(suffix: String): Double {
       "ns", "nm" -> 1e-9
       "min" -> 60.0
       "h", "hr", "hrs" -> 3600.0
-      "d", "g", "gg" -> 86400.0
+      "d", "gg" -> 86400.0
       else -> 1.0
     }
   }
@@ -1774,12 +1800,15 @@ fun FluidRowValue(
   val locale = fluidFormatLocale()
   val numericValue = remember(text, locale) { animatedMetricQuantityValue(text, locale) }
   if (numericValue != null) {
-    FluidNumericText(
+    FluidNumericTextCore(
       text = text,
       value = numericValue,
       modifier = modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
       style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
       color = MaterialTheme.colorScheme.onSurfaceVariant,
+      softWrapOnOverflow = false,
+      maxLinesOnOverflow = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   } else {
     Text(
@@ -1788,6 +1817,7 @@ fun FluidRowValue(
       style = MaterialTheme.typography.bodyLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }

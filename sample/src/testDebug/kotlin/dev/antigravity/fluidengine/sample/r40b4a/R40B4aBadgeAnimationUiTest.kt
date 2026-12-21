@@ -41,6 +41,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidBadge
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
+import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Notifications
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
@@ -312,5 +314,61 @@ class R40B4aBadgeAnimationUiTest {
     assertEquals("con reducedMotion 0 -> 3 cambia in 1 fotogramma", 1, enter.movingFrames)
     assertEquals("con reducedMotion 3 -> 0 sparisce in 1 fotogramma", 1, exit.movingFrames)
     assertEquals("0 scritture a riposo con reducedMotion", 0, writesDuringFrames(20))
+  }
+
+  @Test
+  fun `n2 toggle rapido durante overshoot rientra esattamente a 1f e variante glass anima senza layer a riposo`() {
+    var count by mutableIntStateOf(0)
+    var glassCount by mutableIntStateOf(0)
+    setHost {
+      val backdrop = rememberGlassBackdrop()
+      Box(Modifier.fillMaxSize().glassBackdropSource(backdrop).background(Color.White)) {
+        Box(Modifier.size(96.dp).align(Alignment.TopStart).testTag("overshoot-stage"), contentAlignment = Alignment.Center) {
+          FluidBadge(count = count, color = Color(0xFFE53935), contentDescription = if (count > 0) "$count" else null)
+        }
+        Box(Modifier.size(96.dp).align(Alignment.TopEnd).testTag("glass-stage"), contentAlignment = Alignment.Center) {
+          FluidBadge(
+            count = glassCount,
+            color = Color(0xFFE53935),
+            glass = true,
+            backdrop = backdrop,
+            contentDescription = if (glassCount > 0) "$glassCount" else null,
+          )
+        }
+      }
+    }
+
+    val stage = compose.onNodeWithTag("overshoot-stage").fetchSemanticsNode().boundsInWindow
+    // Riferimento a riposo completo a count = 5.
+    compose.runOnUiThread { count = 5 }
+    advanceFrames(45)
+    val settledRef = captureRegion(stage)
+    compose.runOnUiThread { count = 0 }
+    advanceFrames(35)
+
+    // 0 -> 5, avanza fino al picco di overshoot (~10 fotogrammi), poi toggle rapido 0 -> 5 nello stesso torno.
+    compose.runOnUiThread { count = 5 }
+    advanceFrames(10)
+    compose.runOnUiThread { count = 0 }
+    stepFrame()
+    compose.runOnUiThread { count = 5 }
+    advanceFrames(45)
+    val afterOvershootToggle = captureRegion(stage)
+    val settleDiff = diffScore(settledRef, afterOvershootToggle)
+    settledRef.recycle()
+    afterOvershootToggle.recycle()
+    println("n2 overshoot toggle settleDiff=$settleDiff")
+    assertEquals("dopo un toggle durante l'overshoot il badge deve posarsi esattamente identico a 1f", 0L, settleDiff)
+    assertEquals("0 scritture a riposo dopo overshoot toggle", 0, writesDuringFrames(20))
+
+    // Variante glass = true: 0 -> 3 anima su piu' fotogrammi, 3 -> 0 esce su piu' fotogrammi, 0 scritture a riposo.
+    val glassStage = compose.onNodeWithTag("glass-stage").fetchSemanticsNode().boundsInWindow
+    val glassEnter = traceBounds(glassStage) { glassCount = 3 }
+    val glassExit = traceBounds(glassStage) { glassCount = 0 }
+    println("n2 glass badge enter=$glassEnter exit=$glassExit")
+    assertTrue("FluidBadge(glass=true) 0 -> 3 deve animare su piu' fotogrammi: $glassEnter", glassEnter.movingFrames >= 6)
+    assertTrue("FluidBadge(glass=true) 3 -> 0 deve animare su piu' fotogrammi: $glassExit", glassExit.movingFrames >= 6)
+    advanceFrames(10)
+    assertEquals("0 scritture a riposo su FluidBadge(glass=true)", 0, writesDuringFrames(20))
   }
 }

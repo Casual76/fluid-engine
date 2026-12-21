@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -24,13 +25,24 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.foundation.FluidFormat
@@ -77,6 +89,35 @@ fun FluidNumericText(
   style: TextStyle = FluidTextStyles.numeric,
   color: Color = Color.Unspecified,
   contentDescription: String? = null,
+) = FluidNumericTextCore(
+  text = text,
+  value = value,
+  modifier = modifier,
+  style = style,
+  color = color,
+  contentDescription = contentDescription,
+  softWrapOnOverflow = false,
+  maxLinesOnOverflow = 1,
+  overflow = TextOverflow.Clip,
+)
+
+/**
+ * Variante interna usata da [FluidNumericText], [FluidRowValue] e [dev.antigravity.fluidengine.ui.theme.FluidMetricTile]:
+ * se il testo su una riga supera `constraints.maxWidth`, ripiega nella stessa fase di layout su una misura vincolata
+ * (a capo per le tile metriche, con ellissi per le righe impostazioni) senza mai sbordare, esponendo `FirstBaseline` /
+ * `LastBaseline` e supportando le misure intrinseche (`IntrinsicSize`).
+ */
+@Composable
+internal fun FluidNumericTextCore(
+  text: String,
+  value: Double,
+  modifier: Modifier = Modifier,
+  style: TextStyle = FluidTextStyles.numeric,
+  color: Color = Color.Unspecified,
+  contentDescription: String? = null,
+  softWrapOnOverflow: Boolean = false,
+  maxLinesOnOverflow: Int = 1,
+  overflow: TextOverflow = TextOverflow.Clip,
 ) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val ink = when {
@@ -128,12 +169,95 @@ fun FluidNumericText(
     ghost.release()
   }
   val spoken = contentDescription ?: text
+  val measurePolicy = remember(text, style, measurer, softWrapOnOverflow, maxLinesOnOverflow, overflow, reduced) {
+    object : MeasurePolicy {
+      private fun fallbackFor(maxWidth: Int, direction: LayoutDirection): TextLayoutResult =
+        roll.cachedOverflow(text, style, maxWidth, direction, softWrapOnOverflow, maxLinesOnOverflow, overflow) {
+          measurer.measure(
+            text = text,
+            style = style,
+            softWrap = softWrapOnOverflow,
+            maxLines = maxLinesOnOverflow,
+            overflow = overflow,
+            constraints = Constraints(maxWidth = maxWidth),
+            layoutDirection = direction,
+          )
+        }
+
+      override fun MeasureScope.measure(
+        measurables: List<Measurable>,
+        constraints: Constraints,
+      ): MeasureResult {
+        val current = roll.layout
+        val transition = roll.transition
+        val raw = progress.value
+        val p = if (roll.rapid) 1f else if (roll.started) raw else 0f
+        val singleWidth = current?.size?.width ?: 0
+        val animatingWidth = if (transition != null && p < 1f && !reduced) {
+          ceil(lerp(transition.from.size.width.toFloat(), transition.to.size.width.toFloat(), p)).roundToInt()
+        } else {
+          singleWidth
+        }
+        val overflows = constraints.hasBoundedWidth &&
+          constraints.maxWidth > 0 &&
+          maxOf(singleWidth, animatingWidth) > constraints.maxWidth
+        val activeOverflow = if (overflows && current != null) {
+          fallbackFor(constraints.maxWidth, layoutDirection)
+        } else {
+          null
+        }
+        roll.overflowLayout = activeOverflow
+        val chosen = activeOverflow ?: current
+        val measuredWidth = (if (activeOverflow != null) activeOverflow.size.width else animatingWidth)
+          .coerceIn(constraints.minWidth, constraints.maxWidth.takeIf { it != Constraints.Infinity } ?: Int.MAX_VALUE)
+        val measuredHeight = (chosen?.size?.height ?: 0)
+          .coerceIn(constraints.minHeight, constraints.maxHeight.takeIf { it != Constraints.Infinity } ?: Int.MAX_VALUE)
+        val alignmentLines: Map<AlignmentLine, Int> = if (chosen != null) {
+          mapOf(
+            FirstBaseline to chosen.firstBaseline.roundToInt(),
+            LastBaseline to chosen.lastBaseline.roundToInt(),
+          )
+        } else {
+          emptyMap()
+        }
+        return layout(measuredWidth, measuredHeight, alignmentLines) {}
+      }
+
+      override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        if (softWrapOnOverflow) {
+          measurer.measure(text, style, softWrap = true, maxLines = maxLinesOnOverflow, layoutDirection = layoutDirection).size.width
+        } else {
+          roll.layout?.size?.width ?: 0
+        }
+
+      override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int =
+        roll.layout?.size?.width ?: 0
+
+      override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val current = roll.layout ?: return 0
+        if (width != Constraints.Infinity && width > 0 && current.size.width > width) {
+          return fallbackFor(width, layoutDirection).size.height
+        }
+        return current.size.height
+      }
+
+      override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        minIntrinsicHeight(measurables, width)
+    }
+  }
   Layout(
     content = {},
     modifier = modifier
       // F7.24: il numero che cambia col dito si dice a TalkBack quando il gesto finisce.
       .fluidSettledSemantics { this.contentDescription = spoken }
+      // R40-B4a · E7: non puo' mai dipingere fuori dai propri limiti sui contenitori stretti / 200% fontScale.
+      .clipToBounds()
       .drawBehind {
+        val overflowText = roll.overflowLayout
+        if (overflowText != null) {
+          drawText(overflowText, color = ink)
+          return@drawBehind
+        }
         val transition = roll.transition
         // Letto sempre, anche prima della partenza: è la lettura che iscrive il disegno ai passi dell'animazione.
         val raw = progress.value
@@ -149,22 +273,8 @@ fun FluidNumericText(
           drawRoll(transition, p, ink, style, ghost)
         }
       },
-  ) { _, constraints ->
-    val current = roll.layout
-    val transition = roll.transition
-    val raw = progress.value
-    val p = if (roll.rapid) 1f else if (roll.started) raw else 0f
-    val width = if (transition != null && p < 1f && !reduced) {
-      lerp(transition.from.size.width.toFloat(), transition.to.size.width.toFloat(), p)
-    } else {
-      (current?.size?.width ?: 0).toFloat()
-    }
-    val height = current?.size?.height ?: 0
-    layout(
-      ceil(width).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth.takeIf { it != Constraints.Infinity } ?: Int.MAX_VALUE),
-      height.coerceIn(constraints.minHeight, constraints.maxHeight.takeIf { it != Constraints.Infinity } ?: Int.MAX_VALUE),
-    ) {}
-  }
+    measurePolicy = measurePolicy,
+  )
 }
 
 /**
@@ -305,8 +415,40 @@ internal class NumericRollState {
     private set
   var layout: TextLayoutResult? = null
     private set
+  var overflowLayout: TextLayoutResult? = null
+  private var overflowCacheKey: OverflowCacheKey? = null
+  private var overflowCacheResult: TextLayoutResult? = null
   var transition: NumericTransition? = null
     private set
+
+  private data class OverflowCacheKey(
+    val text: String,
+    val style: TextStyle,
+    val maxWidth: Int,
+    val direction: LayoutDirection,
+    val softWrap: Boolean,
+    val maxLines: Int,
+    val overflow: TextOverflow,
+  )
+
+  fun cachedOverflow(
+    text: String,
+    style: TextStyle,
+    maxWidth: Int,
+    direction: LayoutDirection,
+    softWrap: Boolean,
+    maxLines: Int,
+    overflow: TextOverflow,
+    measure: () -> TextLayoutResult,
+  ): TextLayoutResult {
+    val key = OverflowCacheKey(text, style, maxWidth, direction, softWrap, maxLines, overflow)
+    val cached = overflowCacheResult
+    if (cached != null && overflowCacheKey == key) return cached
+    return measure().also {
+      overflowCacheKey = key
+      overflowCacheResult = it
+    }
+  }
   /** L'istante (`SystemClock.uptimeMillis`) dell'ultimo cambio: un cambio piu' vicino di `DigitMinIntervalMillis` non scorre. */
   private var lastChangeMillis: Long = Long.MIN_VALUE
 

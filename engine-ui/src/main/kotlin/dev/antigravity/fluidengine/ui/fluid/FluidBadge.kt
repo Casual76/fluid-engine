@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
@@ -140,7 +142,12 @@ fun FluidBadge(
  *
  * **Il numero scorre** (F8.1b): quando cambia, scorrono solo le cifre cambiate, in su se cresce e in giu' se cala,
  * sfocate mentre viaggiano ([FluidNumericText], come le cifre di `numericText` di SwiftUI). La capsula segue la larghezza
- * nuova; col movimento ridotto il numero cambia a dissolvenza. Il segno compare e scompare con la riga che lo porta.
+ * nuova; col movimento ridotto il numero cambia a dissolvenza.
+ *
+ * **Entrata e uscita fluide** (R40 · n. 2): il passaggio `0 -> N` (`null -> N` in barra) cresce dal centro con scala e
+ * opacita' ([FluidMotion.fluid]), mentre `N -> 0` rientra dolcemente ([FluidMotion.snappy]) tenendo visibile l'ultimo
+ * valore senza mai mostrare `"0"` e smontandosi a fine corsa (0 fotogrammi e nessuna semantica a riposo; cambio diretto
+ * con movimento ridotto).
  *
  * @param count vedi sopra.
  * @param max oltre questo numero la capsula scrive «max+»; da 1 in su.
@@ -174,14 +181,14 @@ fun FluidBadge(
       mounted = true
       if (reduced) {
         progress.snapTo(1f)
-      } else if (progress.value < 1f) {
+      } else if (progress.value != 1f) {
         progress.animateTo(1f, FluidMotion.fluid())
       }
     } else {
       if (reduced) {
         progress.snapTo(0f)
         mounted = false
-      } else if (progress.value > 0f) {
+      } else if (progress.value != 0f) {
         progress.animateTo(0f, FluidMotion.snappy())
         mounted = false
       } else {
@@ -194,6 +201,11 @@ fun FluidBadge(
   val shownCount = if (targetVisible) count else memory.count
   if (shownCount != null && shownCount <= 0) return
 
+  val animatingProgress by remember {
+    derivedStateOf { progress.value != 1f || progress.isRunning }
+  }
+  val animatingVisibility = !reduced && (!targetVisible || animatingProgress)
+
   val scheme = MaterialTheme.colorScheme
   val base = if (color != Color.Unspecified) color else scheme.primary
   val film = GlassDefaults.glassFilm()
@@ -205,13 +217,22 @@ fun FluidBadge(
   } else {
     Modifier.clearAndSetSemantics { }
   }
-  val visibilityLayer = Modifier.graphicsLayer {
-    val p = if (reduced) (if (targetVisible) 1f else 0f) else progress.value
-    val scale = (FluidBadgeEnterMinScale + (1f - FluidBadgeEnterMinScale) * p).coerceAtLeast(0f)
-    transformOrigin = TransformOrigin.Center
-    scaleX = scale
-    scaleY = scale
-    alpha = p.coerceIn(0f, 1f)
+  val visibilityLayerBlock: (GraphicsLayerScope.() -> Unit)? = if (animatingVisibility) {
+    {
+      val p = progress.value
+      val scale = (FluidBadgeEnterMinScale + (1f - FluidBadgeEnterMinScale) * p).coerceAtLeast(0f)
+      transformOrigin = TransformOrigin.Center
+      scaleX = scale
+      scaleY = scale
+      alpha = p.coerceIn(0f, 1f)
+    }
+  } else {
+    null
+  }
+  val visibilityModifier = if (visibilityLayerBlock != null) {
+    Modifier.graphicsLayer(visibilityLayerBlock)
+  } else {
+    Modifier
   }
 
   if (!glass) {
@@ -220,7 +241,7 @@ fun FluidBadge(
       Box(
         modifier = modifier
           .then(semanticsModifier)
-          .then(visibilityLayer)
+          .then(visibilityModifier)
           .size(FluidBadgeDefaults.DotSize)
           .clip(FluidCapsuleShape)
           .background(colors.fill),
@@ -231,7 +252,7 @@ fun FluidBadge(
     Box(
       modifier = modifier
         .then(semanticsModifier)
-        .then(visibilityLayer)
+        .then(visibilityModifier)
         .defaultMinSize(minWidth = FluidBadgeDefaults.MinHeight, minHeight = FluidBadgeDefaults.MinHeight)
         .clip(FluidCapsuleShape)
         .background(colors.fill)
@@ -268,12 +289,12 @@ fun FluidBadge(
     FluidGlassBadgeContainer(
       modifier = modifier
         .then(semanticsModifier)
-        .then(visibilityLayer)
         .size(FluidBadgeDefaults.GlassDotSize),
       colors = glassColors,
       dark = dark,
       backdrop = activeBackdrop,
       reduceTransparency = reduceTransparency,
+      layerBlock = visibilityLayerBlock,
     ) { }
     return
   }
@@ -281,7 +302,6 @@ fun FluidBadge(
   FluidGlassBadgeContainer(
     modifier = modifier
       .then(semanticsModifier)
-      .then(visibilityLayer)
       .defaultMinSize(
         minWidth = FluidBadgeDefaults.GlassMinHeight,
         minHeight = FluidBadgeDefaults.GlassMinHeight,
@@ -290,6 +310,7 @@ fun FluidBadge(
     dark = dark,
     backdrop = activeBackdrop,
     reduceTransparency = reduceTransparency,
+    layerBlock = visibilityLayerBlock,
   ) {
     Box(
       modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -413,6 +434,7 @@ private fun FluidGlassBadgeContainer(
   dark: Boolean,
   backdrop: GlassBackdropState?,
   reduceTransparency: Boolean,
+  layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
   val useLiveGlass = backdrop != null && !reduceTransparency && isRenderEffectSupported()
@@ -421,6 +443,8 @@ private fun FluidGlassBadgeContainer(
   val surfaceModifier = if (useLiveGlass) {
     // Vero materiale vetro dell'engine (`GlassBody1` + `GlassLight1` + `GlassShadow` in Liquid,
     // lente + bordo speculare nativi in Classic): nessuna ombra finta né bolle dipinte.
+    // Quando l'entrata/uscita anima, la trasformazione sta dentro `layerBlock` così `drawBackdrop`
+    // la inverte campionando lo sfondo reale; a riposo `layerBlock` è null.
     Modifier.glassSurface(
       state = backdrop!!,
       tint = GlassTint(
@@ -432,11 +456,13 @@ private fun FluidGlassBadgeContainer(
       shape = FluidCapsuleShape,
       role = GlassRole.Interactive,
       optics = GlassDefaults.buttonOptics(),
+      layerBlock = layerBlock,
     )
   } else {
     // Ripiego pulito (API < 31, senza fondale o `reduceTransparency`): tinta calibrata + filo sottilissimo
     // dell'engine (`glassRimRecipe`), zero 3D finto e zero gradienti verticali.
     Modifier
+      .then(if (layerBlock != null) Modifier.graphicsLayer(layerBlock) else Modifier)
       .clip(FluidCapsuleShape)
       .background(colors.fill)
       .drawWithContent {

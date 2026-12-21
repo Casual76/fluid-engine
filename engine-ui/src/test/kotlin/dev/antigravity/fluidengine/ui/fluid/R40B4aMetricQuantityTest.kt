@@ -84,6 +84,21 @@ class R40B4aMetricQuantityTest {
       "21 dic",
       "3 mar",
       "12 Jan",
+      "12 lunedì",
+      "12 lunedi",
+      "5 martedì",
+      "3 mercoledì",
+      "4 giovedì",
+      "6 venerdì",
+      "7 sabato",
+      "8 domenica",
+      "5 Monday",
+      "2 Tuesday",
+      "9 Wednesday",
+      "1 Thursday",
+      "3 Friday",
+      "4 Saturday",
+      "6 Sunday",
       "14:30",
       "14:30:05",
       "09:05",
@@ -145,6 +160,35 @@ class R40B4aMetricQuantityTest {
     assertTrue(
       "1,2 GB deve risultare maggiore di 950 MB per scorrere verso l'alto",
       animatedMetricQuantityValue("1,2 GB", it)!! > animatedMetricQuantityValue("950 MB", it)!!,
+    )
+    // R40-B4a giro 2: distinzione B (miliardi attaccato) vs B (byte spaziato), g (grammi) vs kg/mg, e rapporti con `/`.
+    assertTrue(
+      "1 KB deve risultare maggiore di 500 B (spaziato = byte)",
+      animatedMetricQuantityValue("1 KB", it)!! > animatedMetricQuantityValue("500 B", it)!!,
+    )
+    assertTrue(
+      "5B (attaccato = miliardi) deve risultare maggiore di 900M",
+      animatedMetricQuantityValue("5B", it)!! > animatedMetricQuantityValue("900M", it)!!,
+    )
+    assertTrue(
+      "1 kg deve risultare maggiore di 500 g (grammi, non giorni!)",
+      animatedMetricQuantityValue("1 kg", it)!! > animatedMetricQuantityValue("500 g", it)!!,
+    )
+    assertTrue(
+      "1 g deve risultare maggiore di 500 mg",
+      animatedMetricQuantityValue("1 g", it)!! > animatedMetricQuantityValue("500 mg", it)!!,
+    )
+    assertTrue(
+      "1 d (giorno) deve risultare maggiore di 12 h",
+      animatedMetricQuantityValue("1 d", it)!! > animatedMetricQuantityValue("12 h", it)!!,
+    )
+    assertTrue(
+      "1,2 GB/s deve risultare maggiore di 500 MB/s (scala al numeratore)",
+      animatedMetricQuantityValue("1,2 GB/s", it)!! > animatedMetricQuantityValue("500 MB/s", it)!!,
+    )
+    assertTrue(
+      "2 KB/s deve risultare maggiore di 500 B/s",
+      animatedMetricQuantityValue("2 KB/s", it)!! > animatedMetricQuantityValue("500 B/s", it)!!,
     )
   }
 

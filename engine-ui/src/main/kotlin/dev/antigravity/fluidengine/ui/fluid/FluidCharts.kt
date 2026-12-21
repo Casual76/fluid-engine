@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,7 +58,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -591,15 +596,48 @@ internal const val FluidChartEnterMinVisibleFraction: Float = 0.3f
 internal class FluidChartEnter(
   val progress: State<Float>,
   val modifier: Modifier,
-  private val onReveal: () -> Unit,
-) {
-  fun reveal() = onReveal()
+)
+
+/**
+ * R40-B4a · n. 11 · Verifica la visibilita' reale del grafico rispetto ai limiti ritagliati (`boundsInRoot()` applica
+ * `clipBounds = true` su `verticalScroll`, `horizontalScroll`, `LazyColumn`, `clipToBounds()`, `Dialog` e
+ * `FluidGlassSheet`) e rispetto alla radice della finestra. Controllando larghezza e altezza visibili sui rispettivi
+ * riferimenti `min(nodo, viewport)` invece del rapporto `areaVisibile / areaFinestra`, scatta sia su grafici normali
+ * sia su grafici molto alti in colonne strette, e resta fermo quando un contenitore scrollabile ritagliato nasconde il
+ * grafico fuori vista.
+ */
+internal fun isFluidChartCoordinatesVisible(
+  coordinates: LayoutCoordinates,
+  minFraction: Float = FluidChartEnterMinVisibleFraction,
+): Boolean {
+  if (!coordinates.isAttached) return false
+  val nodeW = coordinates.size.width.toFloat()
+  val nodeH = coordinates.size.height.toFloat()
+  if (nodeW <= 0f || nodeH <= 0f) return false
+  val root = coordinates.findRootCoordinates()
+  val rootW = root.size.width.toFloat()
+  val rootH = root.size.height.toFloat()
+  if (rootW <= 0f || rootH <= 0f) return false
+  val clipped = coordinates.boundsInRoot().intersect(Rect(0f, 0f, rootW, rootH))
+  if (clipped.width <= 0f || clipped.height <= 0f) return false
+  var refW = minOf(nodeW, rootW)
+  var refH = minOf(nodeH, rootH)
+  var ancestor = coordinates.parentCoordinates
+  while (ancestor != null && ancestor !== root) {
+    val aw = ancestor.size.width.toFloat()
+    val ah = ancestor.size.height.toFloat()
+    if (aw > 0f && aw < refW) refW = aw
+    if (ah > 0f && ah < refH) refH = ah
+    ancestor = ancestor.parentCoordinates
+  }
+  return clipped.width >= refW * minFraction && clipped.height >= refH * minFraction
 }
 
 /**
- * R40-B4a · n. 11 · Ingresso legato alla visibilita' nel viewport: un grafico sotto la piega resta fermo a 0
- * (0 fotogrammi a riposo) finche' almeno [FluidChartEnterMinVisibleFraction] (30%) entra in vista, poi cresce
- * una volta sola (salvata in `rememberSaveable`). Con movimento ridotto o in stampa/export offscreen nasce gia' intero.
+ * R40-B4a · n. 11 · Ingresso legato alla visibilita' reale nel viewport: un grafico sotto la piega o ritagliato fuori
+ * da un contenitore scrollabile resta fermo a 0 (0 fotogrammi a riposo) finche' almeno [FluidChartEnterMinVisibleFraction]
+ * (30%) di larghezza e altezza di riferimento entra in vista, poi cresce una volta sola (salvata in `rememberSaveable`).
+ * Con movimento ridotto o in stampa/export offscreen nasce gia' intero.
  */
 @Composable
 internal fun rememberFluidChartEnterOnVisible(): FluidChartEnter {
@@ -620,18 +658,26 @@ internal fun rememberFluidChartEnterOnVisible(): FluidChartEnter {
       played = true
     }
   }
-  val reveal = remember(revealed) {
-    {
-      if (!revealed.value) revealed.value = true
+  val coordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  val checkVisible = remember(revealed, coordsHolder) {
+    { coordinates: LayoutCoordinates? ->
+      if (!revealed.value && coordinates != null && isFluidChartCoordinatesVisible(coordinates)) {
+        revealed.value = true
+      }
     }
   }
-  val visibilityModifier = remember(reveal) {
-    Modifier.onVisibilityChanged(minFractionVisible = FluidChartEnterMinVisibleFraction) { visible ->
-      if (visible) reveal()
-    }
+  val visibilityModifier = remember(checkVisible, coordsHolder) {
+    Modifier
+      .onGloballyPositioned { coords ->
+        coordsHolder[0] = coords
+        checkVisible(coords)
+      }
+      .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 0) {
+        checkVisible(coordsHolder[0])
+      }
   }
-  return remember(progress, visibilityModifier, reveal) {
-    FluidChartEnter(progress.asState(), visibilityModifier, reveal)
+  return remember(progress, visibilityModifier) {
+    FluidChartEnter(progress.asState(), visibilityModifier)
   }
 }
 
@@ -2284,17 +2330,6 @@ private fun HorizontalBars(
       val rowModifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 48.dp)
-        // Per liste orizzontali molto lunghe (> 12 righe, piu' alte di 3x il viewport), la quarta riga interamente
-        // visibile garantisce comunque l'avvio dell'ingresso.
-        .then(
-          if (groups.size > 12 && g == 3) {
-            Modifier.onVisibilityChanged(minFractionVisible = 1f) { visible ->
-              if (visible) enterState.reveal()
-            }
-          } else {
-            Modifier
-          },
-        )
         .clip(plateShape)
         .then(if (isSelected) Modifier.drawBehind { drawRect(plate) } else Modifier)
         // R40 · P-120: le righe stanno dentro `fluidChartNode` (`clearAndSetSemantics`), quindi non devono trattenere il fuoco da tastiera.

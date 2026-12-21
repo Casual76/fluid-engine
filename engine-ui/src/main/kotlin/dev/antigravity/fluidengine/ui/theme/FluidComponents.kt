@@ -1,7 +1,7 @@
 package dev.antigravity.fluidengine.ui.theme
 
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
+import dev.antigravity.fluidengine.ui.fluid.FluidNumericTextCore
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.animatedMetricQuantityValue
 
@@ -633,7 +633,7 @@ fun FluidMetricTile(
       )
       val numericValue = remember(value, locale) { animatedMetricQuantityValue(value, locale) }
       if (numericValue != null) {
-        FluidNumericText(
+        FluidNumericTextCore(
           text = value,
           value = numericValue,
           modifier = Modifier.clearAndSetSemantics {
@@ -644,6 +644,9 @@ fun FluidMetricTile(
             fontFeatureSettings = "tnum",
           ),
           color = colors.onContainer,
+          softWrapOnOverflow = true,
+          maxLinesOnOverflow = Int.MAX_VALUE,
+          overflow = TextOverflow.Clip,
         )
       } else {
         Text(

@@ -11,17 +11,19 @@ Come costruire in parallelo l'app descritta in [design.md](design.md), con file 
 
 | chi | provider sul PC | provider sulla VM | modello | pacchetti |
 |---|---|---|---|---|
-| **Opus 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-opus-5-6` | OP1 base, OP2 Materia, OP3 Regia |
-| **Sonnet 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-sonnet-5-6` | SO1 Luce, SO2 Ritmo, SO3 Aspetto |
-| **Gemini 4 Neon** | `antigravity` | `antigravity` | `gemini-4-neon` | NE1 Mondo, NE2 prove |
-| **GPT-6.3 Astra** | `codex` | `codex` | `gpt-6.3-astra` | AS1 revisione |
+| **Opus 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-opus-5-6` | OP1 base, OP2 Materia, OP3 Regia, OP4 Mondo |
+| **Sonnet 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-sonnet-5-6` | SO1 Luce, SO2 Ritmo, SO3 Aspetto, SO4 prove |
+| **GPT-6.3 Astra** | `codex` | `codex` | `gpt-6.3-astra` | critico; pezzi piccoli |
+| **Gemini 4 Neon** | `antigravity` | `antigravity` | `gemini-4-neon` | critico; pezzi piccoli |
+
+**Chi fa che cosa** (scelta di Alessio del 21/12/2026). Opus e Sonnet fanno il 99% del lavoro. Astra e Neon sono lavoratori
+secondari: ricevono solo pezzi piccoli e circoscritti, con un file solo, un esito controllabile e nessuna scelta di design.
+Esempi: controllare che le chiavi di `values/` e `values-it/` siano le stesse, preparare le icone, rifare una serie di foto.
+Quello che consegnano lo rilegge e lo unisce chi possiede il pacchetto.
 
 **Account Claude.** Opus e Sonnet usano **sempre il secondario**, finché Alessio non dice altro. Il primario
-(`claudeAgent`) non si usa, neanche come ripiego.
-
-**Da ricontrollare prima di partire.** Le note di progetto del 21/12/2026 dicono che sulla VM `claude-2` è al limite
-settimanale fino al 25/12 alle 23:00 UTC, e che lì la coda `gradle-slots` è in pausa. Finché è così, Opus e Sonnet lavorano
-sul PC. Neon e Astra non dipendono da quel limite.
+(`claudeAgent`) non si usa, neanche come ripiego. I due account secondari, quello del PC e quello della VM, sono tutti e due
+disponibili.
 
 ## 2. L'ordine
 
@@ -29,29 +31,33 @@ sul PC. Neon e Astra non dipendono da quel limite.
 OP1 base ──┬── OP2 Materia ──┐
            ├── SO1 Luce ─────┤
            ├── SO2 Ritmo ────┤
-           ├── SO3 Aspetto ──┼── integrazione ── dispositivi ── AS1 revisione ── correzioni
-           ├── NE1 Mondo ────┤                                                       │
-           └── NE2 prove ────┘                                          R40: B1, B4b, ondata 2
+           ├── SO3 Aspetto ──┼── integrazione ── dispositivi ── tre critici ciechi ── correzioni
+           ├── OP4 Mondo ────┤                                                       │
+           └── SO4 prove ────┘                                          R40: B1, B4b, ondata 2
                                                                                      │
                                                                      OP3 Regia ── riprese ── uscita
 ```
 
 1. **OP1 da solo.** Finché il modulo non compila e i contratti non sono fermi, nessun altro parte.
 2. **Sei pacchetti in parallelo**, ognuno nel suo worktree e nel suo ramo, partendo dal commit di OP1.
-3. **Integrazione**, nell'ordine SO3, SO1, OP2, SO2, NE1, NE2. Non ci devono essere conflitti: se ce n'è uno, qualcuno è
+3. **Integrazione**, nell'ordine SO3, SO1, OP2, SO2, OP4, SO4. Non ci devono essere conflitti: se ce n'è uno, qualcuno è
    uscito dai suoi file.
 4. **Giro sui dispositivi:** Galaxy S25 e Galaxy Tab S9.
-5. **AS1:** revisione indipendente, correzioni, secondo giro.
+5. **Revisione cieca** di Opus, Astra e Neon (sezione 8), correzioni, secondo giro.
 6. **OP3 Regia e uscita** quando la R40 è completa. La Regia si può scrivere prima, le riprese no.
 
-**Se i posti sono pochi:** OP2, SO1 e NE1 prima. Sono i momenti più forti e i più incerti.
+**Prima di tutto questo** c'è un giro cieco sulle tre direzioni artistiche, che serve ad Alessio per scegliere. Lo lancia chi
+coordina.
+
+**Se i posti sono pochi:** OP2, SO1 e OP4 prima. Sono i momenti più forti e i più incerti.
 
 | ramo | pacchetto |
 |---|---|
 | `fg4/base` | integrazione: ci scrive solo chi coordina |
-| `fg4/op1-base`, `fg4/op2-materia`, `fg4/op3-regia` | Opus |
-| `fg4/so1-luce`, `fg4/so2-ritmo`, `fg4/so3-aspetto` | Sonnet |
-| `fg4/ne1-mondo`, `fg4/ne2-prove` | Neon |
+| `fg4/op1-base`, `fg4/op2-materia`, `fg4/op3-regia`, `fg4/op4-mondo` | Opus |
+| `fg4/so1-luce`, `fg4/so2-ritmo`, `fg4/so3-aspetto`, `fg4/so4-prove` | Sonnet |
+
+I pezzi piccoli di Astra e Neon entrano nel ramo del pacchetto a cui servono, non in un ramo loro.
 
 ## 3. Chi possiede che cosa
 
@@ -69,14 +75,14 @@ Radice del modulo: `fluid-glass/`. Pacchetto: `dev.antigravity.fluidglass`. Sott
 | `K/luce/*`, `res/values*/strings_luce.xml` | SO1 |
 | `K/ritmo/*`, `res/values*/strings_ritmo.xml` | SO2 |
 | `K/aspetto/*`, `K/dev/*`, `res/values*/strings_aspetto.xml`, `res/mipmap*`, `res/drawable*`, `store/` | SO3 |
-| `K/mondo/*`, `K/art/places/*`, `res/values*/strings_mondo.xml` | NE1 |
-| `fluid-glass/src/testDebug/*` tranne `…/snippets/` | NE2 |
+| `K/mondo/*`, `K/art/places/*`, `res/values*/strings_mondo.xml` | OP4 |
+| `fluid-glass/src/testDebug/*` tranne `…/snippets/` | SO4 |
 | `fluid-glass/src/testDebug/…/snippets/` | SO3 |
 
 **Regole.**
 - Ogni pacchetto tocca **solo** i suoi file. Le stringhe sono divise in un file per pacchetto apposta.
 - I contratti (`K/contract/`) li cambia solo Opus, con un commit su `fg4/base`. Chi ha bisogno di altro lo chiede.
-- Ogni costruttore scrive le prove **logiche** del suo pacchetto nel rapporto; la suite è di NE2.
+- Ogni costruttore scrive le prove **logiche** del suo pacchetto nel rapporto; la suite è di SO4.
 - `manifest.json` non si tocca fino alla pubblicazione.
 
 **Lingue.** Il brief chiedeva `values/` in italiano e `values-en/` in inglese. Propongo il contrario: **`values/` in inglese e
@@ -300,7 +306,7 @@ Design 5.5, 5.6 e 2.7. **Parte per primo fra i sei**, perché tutti chiamano `sh
 **Fatto quando:** ogni voce del foglio cambia l'app senza chiuderlo; le scelte restano dopo un riavvio; licenze e aggiornamento
 ci sono; con «Per chi sviluppa» spento non si vede nessuna differenza.
 
-### NE1 · Mondo
+### OP4 · Mondo
 
 Momenti W1–W9 e i quattro pittori dei luoghi (design 5.4 e 2.3).
 
@@ -313,7 +319,7 @@ Momenti W1–W9 e i quattro pittori dei luoghi (design 5.4 e 2.3).
 **Fatto quando:** apri, trascina giù e Indietro funzionano anche interrotti a metà; il cursore dell'ora è fluido; la selezione
 trasforma la tab bar e torna; «Annulla» rimette le card dov'erano; sul tablet sdraiato i due pannelli non si coprono.
 
-### NE2 · Le prove
+### SO4 · Le prove
 
 La suite si scrive contro i **contratti**, quindi parte insieme agli altri. Matrice minima, per ogni schermata:
 
@@ -342,7 +348,7 @@ Non serve ogni combinazione: si parte da un caso di base e si cambia un asse all
 Vetro nuovo in Robolectric: SDK 35, `@GraphicsMode(NATIVE)` e
 `FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)`. I ripieghi con `@Config(sdk = [32])` e simili.
 
-**Una prova vale se sa diventare rossa:** per ogni famiglia NE2 rompe la cosa apposta una volta e lo scrive nel rapporto.
+**Una prova vale se sa diventare rossa:** per ogni famiglia SO4 rompe la cosa apposta una volta e lo scrive nel rapporto.
 
 ## 6. OP3 · La Regia
 
@@ -397,23 +403,50 @@ l'integrazione.
 **Numeri scelti guardando, non calcolando:** raggio del ponte (M2), grandezza della lente (L3), forza della Calma (2.3), fascia di
 passaggio fra le ore (2.2). Si provano due o tre valori e sceglie Alessio.
 
-## 8. AS1 · La revisione di Astra
+## 8. La revisione cieca dei tre critici
 
-Astra riceve design, piano e commit integrato, **senza** il parere di chi ha costruito. Controlla:
+Tre critici guardano **lo stesso materiale, ognuno per conto suo**: Opus 5.6, GPT-6.3 Astra e Gemini 4 Neon.
 
-1. **Architettura:** contratti rispettati, file al loro posto, zero dipendenze di troppo, nessun `INVISIBLE_MEMBER` fuori dalle
+**Le regole della cecità.**
+- Nessuno sa che ci sono gli altri due, né che cosa hanno scritto.
+- Nessuno sa chi ha costruito che cosa. Dal materiale si tolgono sigle dei pacchetti, nomi dei rami, autori dei commit e righe
+  `Co-Authored-By`: si consegna una copia dell'albero, non la storia di git.
+- Il critico Opus **non** è uno di quelli che hanno costruito: è un thread nuovo, senza il contesto del lavoro.
+- Il testo del compito è identico, parola per parola. Non contiene dubbi o difetti già noti a chi coordina.
+- I rapporti si aprono e si confrontano **solo quando ci sono tutti e tre**.
+
+**Quando.**
+
+| giro | materiale | domanda |
+|---|---|---|
+| 1. Direzioni, prima di costruire | la pagina con le tre direzioni, immagini e video | quale regge davvero, e che cosa la indebolisce |
+| 2. App integrata, dopo i dispositivi | design, albero dei sorgenti, APK `film`, catture, misure | l'elenco qui sotto |
+| 3. Dopo le correzioni | lo stesso, aggiornato | i difetti gravi sono chiusi, e ce ne sono di nuovi |
+
+**Che cosa si controlla nel giro 2.**
+
+1. **A prima vista:** ogni schermata regge come immagine di copertina; si capisce che cosa toccare senza leggere.
+2. **Architettura:** contratti rispettati, file al loro posto, zero dipendenze di troppo, nessun `INVISIBLE_MEMBER` fuori dalle
    prove.
-2. **Vetro:** nessuna scala o ombra su un nodo di vetro, un solo fondale di pagina, nessun vetro dentro la registrazione che
+3. **Vetro:** nessuna scala o ombra su un nodo di vetro, un solo fondale di pagina, nessun vetro dentro la registrazione che
    lo contiene, conteggio delle superfici.
-3. **Resa e contrasto** dalle catture, nei tre temi.
-4. **120 Hz:** ricomposizioni durante lo scorrimento, letture di stato fuori dalla fase di disegno, oggetti creati a ogni
+4. **Resa e contrasto** dalle catture, nei tre temi.
+5. **120 Hz:** ricomposizioni durante lo scorrimento, letture di stato fuori dalla fase di disegno, oggetti creati a ogni
    fotogramma.
-5. **Rilascio:** `lintDebug`, `lintVitalRelease`, `assembleRelease` con R8, `tools/allineamento-16kb.py`, firma `pampa.jks` con v1,
+6. **Rilascio:** `lintDebug`, `lintVitalRelease`, `assembleRelease` con R8, `tools/allineamento-16kb.py`, firma `pampa.jks` con v1,
    v2 e v3 (`apksigner verify`), id e versione, Regia assente.
-6. **`:sample` intatto:** stesse prove verdi, stessi id di debug e bench.
+7. **`:sample` intatto:** stesse prove verdi, stessi id di debug e bench.
 
-Esito: elenco con gravità, file e riga, e una prova per ogni difetto grave. Le correzioni le fa chi possiede il file. Il
-secondo giro è una revisione **nuova**, con i rilievi del primo.
+Le build e le prove dei punti 6 e 7 le lancia **una volta sola** chi coordina, e dà ai tre gli stessi esiti.
+
+**Come si confrontano.** Ogni critico consegna un elenco con gravità, file e riga (o immagine e punto), e una prova per ogni
+difetto grave. Chi coordina mette i tre elenchi in una tabella:
+
+- trovato da due o tre: si corregge;
+- trovato da uno solo: si riproduce prima di decidere. Non si scarta perché è solo;
+- pareri opposti sul gusto: decide Alessio, con le due immagini accanto.
+
+Le correzioni le fa chi possiede il file. Il giro 3 usa critici **nuovi**, con i rilievi del giro 2 riuniti e senza firma.
 
 ## 9. L'uscita
 
@@ -437,7 +470,8 @@ Solo con l'ok esplicito di Alessio, dopo R40 e riprese.
 | Un manifesto stanca | troppo contrasto sullo schermo vero | si abbassa la forza degli anelli lontani, non si tornano a usare le sfumature |
 | L'ora del luogo costa troppo | cursore a scatti | colori aggiornati ogni due fotogrammi, tracciati fermi |
 | La R40 cambia un pezzo usato qui | la compilazione cade allineando | si aggiorna chi possiede il file; nessuna copia dell'engine nell'app |
-| Limite dell'account secondario | Opus e Sonnet fermi | si aspetta o si chiede ad Alessio; mai passare al primario da soli |
+| Limite dell'account secondario | Opus e Sonnet fermi | si usa l'altro secondario (PC o VM), poi si aspetta o si chiede ad Alessio; mai il primario da soli. Astra e Neon non prendono i pacchetti grandi al loro posto |
+| I critici non sono davvero ciechi | un rapporto cita un pacchetto, un ramo o un altro critico | quel rapporto si butta e si rifà con un critico nuovo |
 
 ## 11. Il compito da dare a ciascuno
 
@@ -454,4 +488,4 @@ Da copiare, riempiendo le parti fra parentesi quadre.
 
 - Nessuna build è stata lanciata: la rinomina di `:sample` e il modulo nuovo sono scritti a tavolino.
 - Che l'id impostato per variante passi anche all'APK delle prove su dispositivo va controllato in OP1.
-- Lo stato degli account e della coda della VM viene dalle note di progetto, non da un controllo di adesso.
+- Che gli account rispondano viene da chi coordina, non da un controllo fatto qui.

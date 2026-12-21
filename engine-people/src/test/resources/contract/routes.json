@@ -11,6 +11,7 @@
     "refreshIdleDays": 180,
     "strongAuthSeconds": 300,
     "challengeSeconds": 300,
+    "recoveryRetrySeconds": 86400,
     "maxJsonBody": 65536,
     "sync": {
       "perAppBytes": 20971520,
@@ -333,7 +334,7 @@
       "method": "POST",
       "path": "/v1/account/restore",
       "auth": "session",
-      "recovery": false,
+      "recovery": true,
       "strong": true,
       "whileDeleting": true,
       "perMinute": null,

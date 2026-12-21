@@ -107,7 +107,34 @@
       "expiresIn": 900,
       "refreshToken": "b64url",
       "kind": "recovery",
-      "otherDevices": 1
+      "otherDevices": 1,
+      "status": "active"
+    }
+  },
+  "POST /v1/recovery/redeem (account in eliminazione)": {
+    "request": {
+      "auth": "43 caratteri base64url",
+      "device": {
+        "name": "Telefono nuovo",
+        "deviceKey": {}
+      }
+    },
+    "response": {
+      "accountId": "acc_…",
+      "deviceId": "dev_…",
+      "accessToken": "jwt",
+      "expiresIn": 900,
+      "refreshToken": "b64url",
+      "kind": "recovery",
+      "otherDevices": 1,
+      "status": "deleting",
+      "deleteAfter": 1797000000000
+    }
+  },
+  "POST /v1/account/restore": {
+    "request": {},
+    "response": {
+      "status": "active"
     }
   },
   "POST /v1/session/refresh": {

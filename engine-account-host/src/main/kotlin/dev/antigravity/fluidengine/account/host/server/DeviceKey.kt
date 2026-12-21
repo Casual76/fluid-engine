@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
@@ -15,6 +16,7 @@ import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.KeyStoreException
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
@@ -97,21 +99,65 @@ class AndroidKeystoreDeviceKey(
    * pagina d'accesso che chiede [publicJwk] e un rinnovo che chiede [sign]) farebbero nascere due chiavi con lo stesso
    * alias, e il Keystore terrebbe la seconda mentre il server registra la prima. E dopo averla creata la si **rilegge**
    * dal Keystore: si usa sempre quella che c'è davvero, mai quella appena tenuta in mano.
+   *
+   * R40 · E-215 · Rigenera la coppia di chiavi **solo** quando la chiave è davvero assente (`entry == null`) oppure
+   * invalidata in modo irreversibile ([isIrreversiblyLost]: `KeyPermanentlyInvalidatedException`, o su Android 13+
+   * `android.security.KeyStoreException` non transitoria con `ERROR_KEY_CORRUPTED` / `ERROR_KEY_DOES_NOT_EXIST`).
+   * Tutti gli errori transitori del Keystore (`KeyStoreException` / `ProviderException` generiche,
+   * `UnrecoverableKeyException` senza causa irreversibile, dispositivo bloccato) si propagano senza rigenerare né
+   * sovrascrivere la chiave esistente, così `pampa-device-proof` resta valida anche sulle ripetizioni entro 24h di
+   * `/v1/recovery/redeem`.
    */
   private fun keyPair(): Pair<PrivateKey, ECPublicKey> = synchronized(lock) {
-    stored()?.let { return it }
-    generate(strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE))
-    stored() ?: throw IllegalStateException("la chiave del dispositivo non si rilegge dal Keystore")
+    stored(regenerateIfInvalidated = true)?.let { return it }
+    generateAndReload()
   }
 
-  private fun stored(): Pair<PrivateKey, ECPublicKey>? {
-    val entry = runCatching { keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry }.getOrNull() ?: return null
-    return entry.privateKey to (entry.certificate.publicKey as ECPublicKey)
+  private fun generateAndReload(): Pair<PrivateKey, ECPublicKey> {
+    generate(strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE))
+    return stored(regenerateIfInvalidated = false)
+      ?: throw IllegalStateException("la chiave del dispositivo non si rilegge dal Keystore")
   }
+
+  private fun stored(regenerateIfInvalidated: Boolean): Pair<PrivateKey, ECPublicKey>? {
+    val entry = try {
+      keyStore.getEntry(alias, null)
+    } catch (e: Exception) {
+      if (regenerateIfInvalidated && isIrreversiblyLost(e)) {
+        // R40 · E-215 · Chiave invalidata in modo irreversibile dal Keystore: la rimuoviamo e restituiamo null per
+        // rigenerarla. Gli errori transitori non arrivano qui e vengono propagati intatti al chiamante.
+        runCatching { keyStore.deleteEntry(alias) }
+        return null
+      }
+      throw e
+    } ?: return null
+    val privateEntry = entry as? KeyStore.PrivateKeyEntry
+      ?: throw KeyStoreException("voce del Keystore non compatibile per $alias: ${entry.javaClass.simpleName}")
+    val publicKey = privateEntry.certificate?.publicKey as? ECPublicKey
+      ?: throw KeyStoreException("chiave pubblica non EC P-256 nel Keystore per $alias")
+    return privateEntry.privateKey to publicKey
+  }
+
+  /**
+   * R40 · E-215 · Riconosce le sole condizioni chiaramente irreversibili che autorizzano la rigenerazione:
+   * - [KeyPermanentlyInvalidatedException] (diretta o nella catena delle cause, es. dentro `UnrecoverableKeyException`);
+   * - da Android 13 (API 33), `android.security.KeyStoreException` non transitoria con codice `ERROR_KEY_CORRUPTED` o
+   *   `ERROR_KEY_DOES_NOT_EXIST`.
+   * Qualunque altro errore del Keystore è trattato come transitorio e propagato senza toccare la chiave esistente.
+   */
+  private fun isIrreversiblyLost(e: Throwable): Boolean =
+    generateSequence(e) { it.cause.takeIf { c -> c !== it } }.any { cause ->
+      cause is KeyPermanentlyInvalidatedException ||
+        (Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException &&
+          !cause.isTransientFailure &&
+          (cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
+            cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST))
+    }
 
   private val lock = Any()
 
   private fun generate(useStrongBox: Boolean): KeyPair {
+    strongBoxBacked = false
     val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
       .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
       .setDigests(KeyProperties.DIGEST_SHA256)
@@ -137,8 +183,29 @@ class AndroidKeystoreDeviceKey(
   override val publicJwk: JsonObject get() = DeviceKey.jwkOf(keyPair().second)
 
   override fun sign(data: ByteArray): ByteArray {
+    val pair = keyPair()
+    return try {
+      signWith(pair.first, data)
+    } catch (_: KeyPermanentlyInvalidatedException) {
+      // R40 · E-215 · Su Android `KeyPermanentlyInvalidatedException` può emergere anche solo a `Signature.initSign`
+      // dopo una `getEntry()` riuscita: la chiave è persa per sempre, la eliminiamo e rigeneriamo una sola volta
+      // sotto lucchetto (evitando doppie rigenerazioni se un altro filo l'ha già sostituita).
+      val fresh = synchronized(lock) {
+        val current = stored(regenerateIfInvalidated = true)
+        if (current == null || DeviceKey.jwkOf(current.second) == DeviceKey.jwkOf(pair.second)) {
+          runCatching { keyStore.deleteEntry(alias) }
+          generateAndReload()
+        } else {
+          current
+        }
+      }
+      signWith(fresh.first, data)
+    }
+  }
+
+  private fun signWith(privateKey: PrivateKey, data: ByteArray): ByteArray {
     val signer = Signature.getInstance("SHA256withECDSA")
-    signer.initSign(keyPair().first)
+    signer.initSign(privateKey)
     signer.update(data)
     return DeviceKey.derToJose(signer.sign())
   }

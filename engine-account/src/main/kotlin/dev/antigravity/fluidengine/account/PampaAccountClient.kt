@@ -381,14 +381,21 @@ class PampaAccountClient(
       return StoreRead.Unsure
     }
     val exitAt = remoteExitAt(s)
+    // R40 · P-118 · Un'app aggiornata da prima di R37 può avere un'uscita da remoto rimasta a metà solo nella copia
+    // vecchia di `CACHE_STATE` (prima che nascesse `exitPendingAt`). Prima di sovrascriverla con lo stato nuovo dello
+    // Store, leggiamo il suo `remoteExitAt` e lo passiamo a `recordExitSeen`: se la copia è illeggibile o la cache
+    // lancia in lettura, `readCache` restituisce `null` e `refreshStore` non cade. `wipedHandledAt` evita doppie
+    // pulizie per chi aveva già finito.
+    val previousExitAt = readCache(CACHE_STATE)?.let(AccountProtocol::parse)?.let(::remoteExitAt)
+    val seenExitAt = maxOf(exitAt ?: 0L, previousExitAt ?: 0L).takeIf { it > 0L }
     // R37 · revisione · L'uscita vista si salva a parte **prima** di sovrascrivere la copia dello stato: uno stato nuovo
     // (uno Store reinstallato, un altro account) senza uscita non la fa dimenticare.
-    exitAt?.let { recordExitSeen(it) }
+    seenExitAt?.let { recordExitSeen(it) }
     cache?.write(CACHE_STATE, s.toString())
     val state = stateFrom(s)
     publish(state)
     val exit = exitAt?.let { RemoteExit(found, it, signInGeneration) }
-    exitSeen = exitAt ?: 0L
+    exitSeen = seenExitAt ?: 0L
     if (exit == null && s["remoteExitAt"]?.let { it !is JsonNull } == true) return StoreRead.Unsure
     return StoreRead.Live(state, exit)
   }

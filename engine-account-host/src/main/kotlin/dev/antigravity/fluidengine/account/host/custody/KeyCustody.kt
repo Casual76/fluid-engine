@@ -6,12 +6,28 @@ import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.auth.FluidPasskeyResult
 import java.util.SortedMap
 import java.util.TreeMap
+import org.bouncycastle.math.ec.rfc7748.X25519
 
 /**
  * Il server ha mentito, o qualcosa non torna: il telefono **non usa** quello che ha ricevuto e lo segnala
  * (`b\chiavi.md` § 11, punti 2 e 10). Il messaggio dice cosa, mai un segreto.
  */
-class CustodyTamperedException(message: String) : Exception(message)
+open class CustodyTamperedException(message: String) : Exception(message)
+
+/**
+ * R40 · E-216 · La porta richiesta ([doorId], tipo [doorKind]) è presente nella vista del server ed è
+ * strutturalmente integra (sale, pubblica X25519 valida, tag, check, catena e sigilli completi), ma appartiene a un
+ * segreto diverso da quello fornito (es. codice di recupero sbagliato o uscita PRF diversa).
+ *
+ * È una sottoclasse dedicata di [CustodyTamperedException] per mantenere la piena compatibilità sorgente e binaria
+ * con i chiamanti esistenti, permettendo allo Store di distinguere il codice sbagliato da porta mancante, busta
+ * corrotta o errore di decifratura generico senza duplicare `CustodyMath.doorKeys`.
+ */
+class CustodyWrongDoorSecretException @JvmOverloads constructor(
+  val doorId: String,
+  val doorKind: DoorKind,
+  message: String = "la pubblica della porta non è quella del mio segreto (K8)",
+) : CustodyTamperedException(message)
 
 /**
  * Un altro dispositivo ha creato un'epoca nuova ([serverEpoch]) che questa custodia non ha. La si apre con la porta di
@@ -373,7 +389,13 @@ class KeyCustody private constructor(
       if (info.kind != door.kind) throw CustodyTamperedException("la porta ${door.doorId} è di un altro tipo")
       val salt = runCatching { PampaBase64.decode(info.salt) }.getOrElse { throw CustodyTamperedException("sale illeggibile") }
       val keys = CustodyMath.doorKeys(door.secret, salt)
-      if (PampaBase64.encode(keys.publicKey) != info.pub) throw CustodyTamperedException("la pubblica della porta non è quella del mio segreto (K8)")
+      if (PampaBase64.encode(keys.publicKey) != info.pub) {
+        // R40 · E-216 · Prima di segnalare «codice/segreto sbagliato» verifichiamo che la porta e la busta del server
+        // siano strutturalmente integre (sale, pubblica X25519 valida, tag, check, catena e sigilli completi). Se
+        // qualcosa è corrotto o mancante esce CustodyTamperedException generica, mai CustodyWrongDoorSecretException.
+        verifyDoorEnvelopeStructure(view, info, salt)
+        throw CustodyWrongDoorSecretException(door.doorId, door.kind)
+      }
       // R2 · Si aprono solo i sigilli delle epoche della catena dichiarata, uno per epoca. Per sigillare verso la
       // pubblica di una porta non serve nessun segreto: un sigillo in più, per un'epoca fuori dalla catena, sarebbe
       // una chiave dei dati scelta dal server, e diventerebbe l'epoca con cui il telefono scrive.
@@ -452,6 +474,74 @@ class KeyCustody private constructor(
       return declared.toSet()
     }
 
+    /**
+     * R40 · E-216 · Controlla l'integrità strutturale della porta e della catena dichiarata quando la pubblica della
+     * porta non coincide con quella derivata dal segreto fornito, così una busta o porta corrotta non viene mai
+     * classificata come «codice sbagliato».
+     */
+    private fun verifyDoorEnvelopeStructure(view: KeysView, info: DoorInfo, salt: ByteArray) {
+      if (salt.size != DOOR_SALT_BYTES || PampaBase64.encode(salt) != info.salt) {
+        throw CustodyTamperedException("sale della porta non valido")
+      }
+      val pub = runCatching { PampaBase64.decode(info.pub) }.getOrElse { throw CustodyTamperedException("pubblica della porta illeggibile") }
+      if (pub.size != X25519_KEY_BYTES || PampaBase64.encode(pub) != info.pub || !isValidX25519PublicKey(pub)) {
+        throw CustodyTamperedException("pubblica della porta non valida")
+      }
+      val tag = runCatching { PampaBase64.decode(info.tag) }.getOrElse { throw CustodyTamperedException("sigillo d'autenticità illeggibile") }
+      if (tag.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(tag) != info.tag) {
+        throw CustodyTamperedException("sigillo d'autenticità non valido")
+      }
+      val check = runCatching { PampaBase64.decode(info.check) }.getOrElse { throw CustodyTamperedException("controllo della radice illeggibile") }
+      if (check.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(check) != info.check) {
+        throw CustodyTamperedException("controllo della radice non valido")
+      }
+      val chain = chainEpochs(view)
+      val list = view.epochs.sortedBy { it.epoch }
+      val first = list.first()
+      if (first.kind != EpochKind.FIRST && first.kind != EpochKind.RESET) throw CustodyTamperedException("la catena non parte da una radice")
+      if (first.link != null) throw CustodyTamperedException("la radice non ha collegamento")
+      if (list.last().epoch != view.epoch) throw CustodyTamperedException("catena delle epoche incompleta")
+      for (i in 1 until list.size) {
+        val e = list[i]
+        if (e.epoch != list[i - 1].epoch + 1) throw CustodyTamperedException("catena delle epoche con un buco")
+        if (e.kind != EpochKind.NORMAL && e.kind != EpochKind.LOST) throw CustodyTamperedException("epoca ${e.epoch} di un tipo che non sta in mezzo alla catena")
+        val linkRaw = e.link ?: throw CustodyTamperedException("epoca ${e.epoch} senza collegamento")
+        val link = runCatching { PampaBase64.decode(linkRaw) }.getOrElse { throw CustodyTamperedException("collegamento dell'epoca ${e.epoch} illeggibile") }
+        if (link.size != PampaCrypto.KEY_BYTES || PampaBase64.encode(link) != linkRaw) {
+          throw CustodyTamperedException("collegamento dell'epoca ${e.epoch} non valido")
+        }
+      }
+      val reference = (list.filter { it.kind != EpochKind.NORMAL }.maxOfOrNull { it.epoch } ?: first.epoch).coerceAtLeast(first.epoch)
+      if (info.tagEpoch !in chain || info.tagEpoch < reference) {
+        throw CustodyTamperedException("porta ${info.doorId}: sigillo d'autenticità di un'epoca non valida")
+      }
+      if (view.epoch > 0 && view.doors.none { it.kind != DoorKind.DEVICE }) {
+        throw CustodyTamperedException("nessuna porta fuori dai dispositivi (K2)")
+      }
+      val seenEpochs = HashSet<Int>(info.seals.size)
+      for (s in info.seals) {
+        if (s.epoch !in chain) throw CustodyTamperedException("sigillo dell'epoca ${s.epoch}, fuori dalla catena")
+        if (!seenEpochs.add(s.epoch)) throw CustodyTamperedException("due sigilli per l'epoca ${s.epoch}")
+        val sealed = runCatching { PampaBase64.decode(s.sealed) }.getOrElse { throw CustodyTamperedException("sigillo illeggibile") }
+        if (sealed.size != DOOR_SEAL_BYTES || PampaBase64.encode(sealed) != s.sealed) {
+          throw CustodyTamperedException("sigillo dell'epoca ${s.epoch} non valido")
+        }
+      }
+      for (e in chain) {
+        if (e !in seenEpochs) throw CustodyTamperedException("manca il sigillo dell'epoca $e")
+      }
+    }
+
+    private fun isValidX25519PublicKey(pub: ByteArray): Boolean {
+      if (pub.size != X25519_KEY_BYTES) return false
+      val scalar = ByteArray(X25519_KEY_BYTES).also { it[0] = 9 }
+      val shared = ByteArray(X25519_KEY_BYTES)
+      return X25519.calculateAgreement(scalar, 0, pub, 0, shared, 0)
+    }
+
+    private const val DOOR_SALT_BYTES = 16
+    private const val X25519_KEY_BYTES = 32
+    private const val DOOR_SEAL_BYTES = PampaHpke.ENC_BYTES + PampaCrypto.KEY_BYTES + PampaCrypto.TAG_BYTES
     private const val DEVICE_PREFIX = "device:"
   }
 

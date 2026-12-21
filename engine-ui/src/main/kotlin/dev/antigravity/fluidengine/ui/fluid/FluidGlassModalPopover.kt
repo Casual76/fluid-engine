@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import dev.antigravity.fluidengine.ui.glass.backdrop.LocalGlassModalCaptureBounds
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
 import kotlin.coroutines.coroutineContext
 import androidx.compose.runtime.MonotonicFrameClock
@@ -139,6 +140,9 @@ private class FluidPopoverPlacement {
   var startSlab by mutableStateOf<FluidForm.Slab?>(null)
   var endSlab by mutableStateOf<FluidForm.Slab?>(null)
   var availWidth by mutableFloatStateOf(0f)
+
+  /** R40-B2 · L6 · Inviluppo statico di cattura (partenza + pannello + picco d'oltrepasso) per i pop-up senza sorgente. */
+  var captureBounds by mutableStateOf<Rect?>(null)
 }
 
 // --- Fisica MORPH dei Popover ancorati (F8.140) ---------------------------------------------------
@@ -957,75 +961,82 @@ internal fun FluidAnchoredPopover(
     // silhouette (overshootInflation di driveExternally): un moto solo, su tutti i lati.
     // F8.140: per i popover `MORPH` disattiviamo l'anello oscillante `LiquidDrop`, così la sagoma segue
     // esattamente le molle disaccoppiate (apertura pulita in ~250 ms, chiusura calma senza rimbalzo in ~200 ms).
-    FluidMenuReturnSurface(popoverMorph != null || sourceJourney?.controlledReturn == true) {
-      Modifier
-        .fillMaxSize()
-        .drawWithContent {
-          // Il cancello del fotogramma di confine: al primo e all'ultimo fotogramma di vita del
-          // nodo, il layer esterno puo' disegnare con le proprieta' di default — un lampo a
-          // piena intensita', misurato alla luminanza nel video (214.6 -> 190.9 -> 204.1: un
-          // fotogramma di scrim pieno, poi la dissolvenza che riparte da zero). Se il materiale
-          // e' a zero non si disegna NIENTE, e una displaylist vuota non ha lampi da rigiocare.
-          if (windowAmount() > 0.004f) drawContent()
-        }
-        // L'ombra della finestra: senza, il pannello aperto galleggiava piatto. E' quella di ogni
-        // lastra di vetro (colore, peso e distanza di `glassSurface`), ma sfocata una volta sola per
-        // taglia di pannello e stirata sulla sagoma a ogni fotogramma: il renderer la registrerebbe
-        // di nuovo a ogni fotogramma del viaggio, ed era il lag dell'apertura. Vedi
-        // [fluidPhysicsShadow].
-        // Muore CON l'atterraggio, non col proprio orologio: un'ombra ancora accesa attorno a
-        // una sagoma gia' posata sulla riga e' "il tasto resta scurito fino all'ultimo frame".
-        .fluidPhysicsShadow(
-          state = windowPhysics,
-          optics = windowOptics,
-          restSize = { Size(placement.paneWidth, placement.paneHeight) },
-          cornerRadiusPx = paneRadiusPx,
-          amount = windowAmount,
-        )
-        .fluidPhysicsSurfaceInked(
-          ink = popoverInk,
-          state = windowPhysics,
-          // La pagina CRUDA, non il composito pagina+scrim. Gli exports dello scrim registrano
-          // il suo materiale a forza PIENA (l'arrivo dello scrim e' un alpha sul pannello
-          // finito), quindi campionare il composito significava mostrare dentro la card uno
-          // scrim sempre pieno mentre quello sullo schermo sfumava — la card restava SCURA per
-          // tutta la chiusura, misurato sui fotogrammi. Lo scurimento dello scrim la finestra
-          // se lo dipinge da sola, qui sotto, alla forza CORRENTE.
-          backdrop = windowBackdrop ?: backdrop ?: emptyBackdrop,
-          // Il materiale e' quello del pannello flottante, `panelOptics`: la finestra aveva numeri
-          // suoi (sfocatura 2,2, bordo da 1,1 dp al 62%, scelti dopo il verdetto "troppo glassoso"
-          // sulla prima versione) e a riposo non si distingueva da un popover per il motivo
-          // sbagliato: non era la stessa lastra. Il vetro lo fa la rifrazione al bordo, non il
-          // latte, e il bordo e' quello di ogni lastra (`glassRimRecipe`).
-          // La finestra che nasce da una superficie colorata porta il suo colore: e' la stessa
-          // card che si sta trasformando, non un pannello che la contiene.
-          tint = windowPanelTint,
-          role = GlassRole.Modal,
-          optics = windowOptics,
-          tier = if (backdrop == null) FluidPhysicsTier.Lite else null,
-          // F8.8b: con una sorgente, la cattura del fondale nella regione del viaggio e del pannello posato, come i menu,
-          // e non a schermo intero. Una cattura grande quanto lo schermo chiede alla memoria del vetro (F7.12) una texture
-          // che in viaggio non si riduce: sul Tab S9 (24 novembre 2026) il popover della capsula della data non disegnava
-          // il corpo per tutto il viaggio e poi restava fermo sulla goccia, con la pagina nitida sotto il velo. I pop-up
-          // senza sorgente (con `origin` o al centro) restano come prima.
-          menuSource = if (sourceJourney != null || popoverSource != null) sourceBounds else null,
-          limitMissingJourney = (sourceJourney != null || popoverSource != null) && FluidPopoverLimitsCapture,
-          // La pellicola porta anche la quota di scrim che spetta alla finestra, alla forza a
-          // cui lo scrim sta DAVVERO in questo fotogramma: piena a modale aperto, a scalare
-          // lungo le dissolvenze. Cosi' il vetro non e' mai ne' piu' scuro ne' piu' chiaro
-          // della pagina scrimmata che lo circonda.
-          tintFrom = if (modal) windowTintWithScrim else windowPanelTint,
-          tintBlend = { 1f - presence().coerceIn(0f, 1f) },
-          intensity = windowAmount,
-          // Vetro su vetro (2.13.0): la finestra pubblica il proprio materiale, come il pannello
-          // classico. Il contenuto vive in un nodo fratello, quindi non la trova da solo: lo dice
-          // `glassContainer(paneGlass)` qui sotto. Registrato solo se dentro c'e' del vetro.
-          exports = if (backdrop != null) paneGlass else null,
-          // F2.3b: la pellicola con la quota di scrim (`tintFrom`, fissa) vale sul lato del tema; quando la finestra
-          // scurisce sopra uno sfondo scuro cede alla ricetta adattiva, come il foglio. Sul tablet il corpo restava a
-          // 136 sopra il nero col testo gia' bianco.
-          restingFilmYields = true,
-        )
+    val modalCaptureBounds: (() -> Rect?)? = remember(placement, sourceJourney, popoverSource) {
+      if (sourceJourney == null && popoverSource == null && FluidPopoverLimitsCapture) {
+        { placement.captureBounds ?: Rect.Zero }
+      } else null
+    }
+    CompositionLocalProvider(LocalGlassModalCaptureBounds provides modalCaptureBounds) {
+      FluidMenuReturnSurface(popoverMorph != null || sourceJourney?.controlledReturn == true) {
+        Modifier
+          .fillMaxSize()
+          .drawWithContent {
+            // Il cancello del fotogramma di confine: al primo e all'ultimo fotogramma di vita del
+            // nodo, il layer esterno puo' disegnare con le proprieta' di default — un lampo a
+            // piena intensita', misurato alla luminanza nel video (214.6 -> 190.9 -> 204.1: un
+            // fotogramma di scrim pieno, poi la dissolvenza che riparte da zero). Se il materiale
+            // e' a zero non si disegna NIENTE, e una displaylist vuota non ha lampi da rigiocare.
+            if (windowAmount() > 0.004f) drawContent()
+          }
+          // L'ombra della finestra: senza, il pannello aperto galleggiava piatto. E' quella di ogni
+          // lastra di vetro (colore, peso e distanza di `glassSurface`), ma sfocata una volta sola per
+          // taglia di pannello e stirata sulla sagoma a ogni fotogramma: il renderer la registrerebbe
+          // di nuovo a ogni fotogramma del viaggio, ed era il lag dell'apertura. Vedi
+          // [fluidPhysicsShadow].
+          // Muore CON l'atterraggio, non col proprio orologio: un'ombra ancora accesa attorno a
+          // una sagoma gia' posata sulla riga e' "il tasto resta scurito fino all'ultimo frame".
+          .fluidPhysicsShadow(
+            state = windowPhysics,
+            optics = windowOptics,
+            restSize = { Size(placement.paneWidth, placement.paneHeight) },
+            cornerRadiusPx = paneRadiusPx,
+            amount = windowAmount,
+          )
+          .fluidPhysicsSurfaceInked(
+            ink = popoverInk,
+            state = windowPhysics,
+            // La pagina CRUDA, non il composito pagina+scrim. Gli exports dello scrim registrano
+            // il suo materiale a forza PIENA (l'arrivo dello scrim e' un alpha sul pannello
+            // finito), quindi campionare il composito significava mostrare dentro la card uno
+            // scrim sempre pieno mentre quello sullo schermo sfumava — la card restava SCURA per
+            // tutta la chiusura, misurato sui fotogrammi. Lo scurimento dello scrim la finestra
+            // se lo dipinge da sola, qui sotto, alla forza CORRENTE.
+            backdrop = windowBackdrop ?: backdrop ?: emptyBackdrop,
+            // Il materiale e' quello del pannello flottante, `panelOptics`: la finestra aveva numeri
+            // suoi (sfocatura 2,2, bordo da 1,1 dp al 62%, scelti dopo il verdetto "troppo glassoso"
+            // sulla prima versione) e a riposo non si distingueva da un popover per il motivo
+            // sbagliato: non era la stessa lastra. Il vetro lo fa la rifrazione al bordo, non il
+            // latte, e il bordo e' quello di ogni lastra (`glassRimRecipe`).
+            // La finestra che nasce da una superficie colorata porta il suo colore: e' la stessa
+            // card che si sta trasformando, non un pannello che la contiene.
+            tint = windowPanelTint,
+            role = GlassRole.Modal,
+            optics = windowOptics,
+            tier = if (backdrop == null) FluidPhysicsTier.Lite else null,
+            // F8.8b: con una sorgente, la cattura del fondale nella regione del viaggio e del pannello posato, come i menu,
+            // e non a schermo intero. Una cattura grande quanto lo schermo chiede alla memoria del vetro (F7.12) una texture
+            // che in viaggio non si riduce: sul Tab S9 (24 novembre 2026) il popover della capsula della data non disegnava
+            // il corpo per tutto il viaggio e poi restava fermo sulla goccia, con la pagina nitida sotto il velo. I pop-up
+            // senza sorgente (con `origin` o al centro) usano [LocalGlassModalCaptureBounds] (R40-B2, L6).
+            menuSource = if (sourceJourney != null || popoverSource != null) sourceBounds else null,
+            limitMissingJourney = (sourceJourney != null || popoverSource != null) && FluidPopoverLimitsCapture,
+            // La pellicola porta anche la quota di scrim che spetta alla finestra, alla forza a
+            // cui lo scrim sta DAVVERO in questo fotogramma: piena a modale aperto, a scalare
+            // lungo le dissolvenze. Cosi' il vetro non e' mai ne' piu' scuro ne' piu' chiaro
+            // della pagina scrimmata che lo circonda.
+            tintFrom = if (modal) windowTintWithScrim else windowPanelTint,
+            tintBlend = { 1f - presence().coerceIn(0f, 1f) },
+            intensity = windowAmount,
+            // Vetro su vetro (2.13.0): la finestra pubblica il proprio materiale, come il pannello
+            // classico. Il contenuto vive in un nodo fratello, quindi non la trova da solo: lo dice
+            // `glassContainer(paneGlass)` qui sotto. Registrato solo se dentro c'e' del vetro.
+            exports = if (backdrop != null) paneGlass else null,
+            // F2.3b: la pellicola con la quota di scrim (`tintFrom`, fissa) vale sul lato del tema; quando la finestra
+            // scurisce sopra uno sfondo scuro cede alla ricetta adattiva, come il foglio. Sul tablet il corpo restava a
+            // 136 sopra il nero col testo gia' bianco.
+            restingFilmYields = true,
+          )
+      }
     }
     if (popoverSource != null && popoverMorph != null) {
       popoverSource.SourceFace(
@@ -1464,6 +1475,26 @@ internal fun FluidAnchoredPopover(
     placement.startOffsetY = 0f
 
     if (popoverMorph != null && useMorphWindow && placeable.width > 0 && placeable.height > 0) {
+      if (sourceJourney == null && popoverSource == null) {
+        // R40-B2 · L6 · Inviluppo statico del pop-up MORPH senza sorgente (partenza + pannello + respiro trasversale
+        // massimo), così la cattura resta delimitata al pannello e il corpo shader gira a scala nativa `1f`.
+        val padX = paneW * FluidPopoverMorphDefaults.MaxCrossBreath * 0.5f
+        val padY = paneH * FluidPopoverMorphDefaults.MaxCrossBreath * 0.5f
+        val maxLeft = edgeMinPx.coerceAtMost(pane.left)
+        val maxRight = (width.toFloat() - edgeMinPx).coerceAtLeast(pane.right)
+        val blown = Rect(
+          (pane.left - padX).coerceAtLeast(maxLeft),
+          pane.top - padY,
+          (pane.right + padX).coerceAtMost(maxRight),
+          pane.bottom + padY,
+        )
+        placement.captureBounds = Rect(
+          minOf(start.left, blown.left),
+          minOf(start.top, blown.top),
+          maxOf(start.right, blown.right),
+          maxOf(start.bottom, blown.bottom),
+        )
+      }
       windowPhysics.driveExternally(
         from = startSlab,
         to = endSlab,
@@ -1499,6 +1530,17 @@ internal fun FluidAnchoredPopover(
         gain = FluidPopoverWindowPopGain,
         peakOvershoot = FluidPopoverPeakOvershoot,
       )
+      // R40-B2 · L6 · Inviluppo statico per tutta l'apertura/chiusura (partenza + pannello + oltrepasso di picco),
+      // così la regione di cattura non cambia durante la molla e il corpo del pop-up resta a scala nativa `1f`.
+      val padX = paneW * (inflation.x * FluidPopoverPeakOvershoot) * 0.5f
+      val padY = paneH * (inflation.y * FluidPopoverPeakOvershoot) * 0.5f
+      val blown = Rect(pane.left - padX, pane.top - padY, pane.right + padX, pane.bottom + padY)
+      placement.captureBounds = Rect(
+        minOf(start.left, blown.left),
+        minOf(start.top, blown.top),
+        maxOf(start.right, blown.right),
+        maxOf(start.bottom, blown.bottom),
+      )
       windowPhysics.driveExternally(
         from = startSlab,
         to = endSlab,
@@ -1507,6 +1549,8 @@ internal fun FluidAnchoredPopover(
         overshootInflationY = inflation.y,
         startFrame = null,
       )
+    } else if (placeable.width <= 0 || placeable.height <= 0) {
+      placement.captureBounds = null
     }
 
     layout(width, height) { placeable.place(x.roundToInt(), y.roundToInt()) }

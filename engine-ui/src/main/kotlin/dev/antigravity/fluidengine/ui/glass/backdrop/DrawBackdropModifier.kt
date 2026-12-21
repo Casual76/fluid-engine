@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
@@ -154,6 +154,14 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.shadow.InnerShadow
 import dev.antigravity.fluidengine.ui.glass.backdrop.shadow.InnerShadowElement
 import dev.antigravity.fluidengine.ui.glass.backdrop.shadow.Shadow
 import dev.antigravity.fluidengine.ui.glass.backdrop.shadow.ShadowElement
+
+/**
+ * R40-B2 · L6 · Rettangolo logico (coordinate del nodo host) che racchiude un modale centrato o espanso senza
+ * sorgente esplicita (`FluidAnchoredPopover`, `FluidAlertLayerContent`): limita la cattura di `DrawBackdropNode` alla
+ * zona effettiva del pannello (invece dello schermo intero) così il corpo shader di Fluid-physics resta a scala `1f`
+ * anche su schermi grandi (es. Tab S9) evitando angoli a gradini da ~2 px.
+ */
+internal val LocalGlassModalCaptureBounds = compositionLocalOf<(() -> Rect?)?> { null }
 
 private val DefaultHighlight = { Highlight.Default }
 private val DefaultShadow = { Shadow.Default }
@@ -1774,8 +1782,17 @@ private class DrawBackdropNode(
     // l'ombra e la corsa del dito, e supera spesso la soglia anche con due sole icone.
     private val physicalControl get() = (effects as? WindowedBackdropEffects)?.control == true
 
-    private val drawsOuterShadow get() = physicalControl && recordedRegion != null &&
-        !(effectScope.glassmorphism && (effects as WindowedBackdropEffects).includesGlow)
+    // R40-B2 · L6 · Finestra di cattura calcolata da [LocalGlassModalCaptureBounds] per i modali senza sorgente.
+    private var modalRegion: IntRect? = null
+    private var modalPrevEffect: RenderEffect? = null
+    private var modalPrevOrigin = IntOffset.Zero
+    private var modalTranslated: RenderEffect? = null
+
+    private val activeRegion: IntRect?
+        get() = (effects as? WindowedBackdropEffects)?.region ?: modalRegion
+
+    private val drawsOuterShadow get() = (physicalControl || modalRegion != null) && recordedRegion != null &&
+        !(effectScope.glassmorphism && (effects as? WindowedBackdropEffects)?.includesGlow == true)
 
     private fun sampleFor(size: Size, scale: Float): GlassTravelCapture? {
         (onDrawBackdrop as? GlassTravelCapture)?.let { return it }
@@ -1783,7 +1800,7 @@ private class DrawBackdropNode(
         val split = physicalControl && nativeRoleCeiling < 1f
         if (!split && !large(size.width, size.height)) return null
         // Il palco della finestra può contenere solo una piccola pillola. Vale il campo ritagliato.
-        val region = (effects as? WindowedBackdropEffects)?.region
+        val region = activeRegion
         if (region != null && !large(region.width / scale, region.height / scale) &&
             nativeRoleCeiling == 1f && budgetScale >= scale) return null
         val level = renderState.optics
@@ -2073,7 +2090,7 @@ private class DrawBackdropNode(
      */
     private fun recordingIsBare(): Boolean = sampled && effectScope.renderEffect != null &&
         (bodyInFilter && !layerFiltered ||
-            recordedRegion == IntRect.Zero && (effects as? WindowedBackdropEffects)?.region != IntRect.Zero)
+            recordedRegion == IntRect.Zero && activeRegion != IntRect.Zero)
 
     // R39-AH3 · Invertendo la corsa il piano può allargarsi prima che ci sia credito.
     // Una registrazione filtrata vale ancora se copre la sagoma viva, anche quando il
@@ -2152,7 +2169,7 @@ private class DrawBackdropNode(
             // Not named `scale`: that shadows the DrawScope transform of the same name, which is
             // what un-scales the draw below.
             val contentScale = effectiveScale
-            val region = (effects as? WindowedBackdropEffects)?.region
+            val region = activeRegion
             val fullWidth = (size.width * contentScale).toInt()
             val fullHeight = (size.height * contentScale).toInt()
             val border = padding.toInt().toLong() * 2
@@ -2526,7 +2543,7 @@ private class DrawBackdropNode(
     private fun alignFilter(layer: GraphicsLayer) {
         val effect = effectScope.renderEffect ?: return
         if (filterNeedsCredit || !isRenderEffectSupported()) return
-        val now = (effects as? WindowedBackdropEffects)?.region?.topLeft ?: IntOffset.Zero
+        val now = activeRegion?.topLeft ?: IntOffset.Zero
         val then = recordedRegion?.topLeft ?: IntOffset.Zero
         val inset = padding.toInt() - layerPadding.toInt()
         val shift = IntOffset(then.x - now.x + inset, then.y - now.y + inset)
@@ -3003,9 +3020,39 @@ private class DrawBackdropNode(
         val hadShadow = drawsOuterShadow && (effectScope.fallbackBody.inputs?.shadowReach ?: 0f) > 0f
         effectScope.fallbackBody.shader = null
         effectScope.apply(activeSample?.takeIf { it === nativeSample }?.effects ?: effects)
+        val boundsProvider = if (onDrawLight === NativeGlassFinish && effects !is WindowedBackdropEffects) {
+            currentValueOf(LocalGlassModalCaptureBounds)
+        } else null
+        modalRegion = if (boundsProvider != null) {
+            val bounds = boundsProvider()
+            val scopeSize = effectScope.size
+            when {
+                bounds == null -> null
+                bounds.isEmpty -> IntRect.Zero
+                scopeSize.isSpecified -> {
+                    val scale = effectScope.density / requireDensity().density
+                    captureRegion(bounds.inflate(2f), scopeSize, scale, explicit = true)
+                }
+                else -> IntRect.Zero
+            }
+        } else null
+        val modal = modalRegion
+        if (modal != null && modal != IntRect.Zero && Build.VERSION.SDK_INT >= 31) {
+            val origin = modal.topLeft
+            val effect = effectScope.renderEffect
+            if (effect != null && origin != IntOffset.Zero) {
+                if (effect !== modalPrevEffect || origin != modalPrevOrigin) {
+                    modalPrevEffect = effect
+                    modalPrevOrigin = origin
+                    modalTranslated = windowedEffect(effect, origin)
+                }
+                effectScope.renderEffect = modalTranslated
+            }
+        }
         // Se cambia il campo, il pre-draw può sostituire il filtro ma non i comandi
         // dell'ombra esterna. Il draw li aggiorna riusando la cattura finché la finestra è la stessa.
-        if (physicalControl && (hadShadow || (effects as WindowedBackdropEffects).region != recordedRegion ||
+        if ((physicalControl || modalRegion != null || hadShadow) &&
+            (hadShadow || activeRegion != recordedRegion ||
                 drawsOuterShadow && (effectScope.fallbackBody.inputs?.shadowReach ?: 0f) > 0f)) {
             exportDirty = true
             requestRedraw("controlShadow")
@@ -3034,12 +3081,12 @@ private class DrawBackdropNode(
             val edge = (effects as? BottomEdgeBackdropEffects)?.takeIf {
                 effect != null && size.isSpecified && effectScope.padding == 0f
             }
-            val window = effects as? WindowedBackdropEffects
-            val crop = edge != null || (effect != null && window?.region != null) || window?.region == IntRect.Zero
+            val region = activeRegion
+            val crop = edge != null || (effect != null && region != null) || region == IntRect.Zero
             if (edge != null) {
                 val y = (edge.top() * if (edge.fromEdgeProfile) 1f else effectiveScale).coerceIn(0f, size.height)
                 layer.setRectOutline(Offset(0f, y), Size(size.width, size.height - y))
-            } else if (window?.region == IntRect.Zero) {
+            } else if (region == IntRect.Zero) {
                 layer.setRectOutline(Offset.Zero, Size.Zero)
             } else if (layer.clip || crop) {
                 // Ripristina l'intero rettangolo del layer anche nel passaggio da striscia a finestra.
@@ -3144,12 +3191,20 @@ private class DrawBackdropNode(
         recordedSourceOffsets.clear()
         currentOffsets.clear()
         placement.invalidate()
+        modalRegion = null
+        modalPrevEffect = null
+        modalTranslated = null
+        modalPrevOrigin = IntOffset.Zero
     }
 
     override fun onDetach() {
         resetProfile()
         outlineOnly = false
         touch = null
+        modalRegion = null
+        modalPrevEffect = null
+        modalTranslated = null
+        modalPrevOrigin = IntOffset.Zero
         GlassStateDump.unregister(this)
         MainHandler.removeCallbacks(placementSettleCheck)
         forgetRejectedUpgrade()

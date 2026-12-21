@@ -587,6 +587,118 @@ class R39ModalFocusTest(private val descendants: Boolean) {
     assertTrue("Le frecce raggiungono il contenuto · $seen", seen.containsAll(listOf("uno", "due")))
   }
 
+  /** R40-B2 · D4: tolto l'host col fuoco dentro un foglio, il Tab rientra nella pagina. */
+  @Test fun toltoLHostColFuocoNelFoglioIlTabEntraNellaPagina() {
+    org.junit.Assume.assumeTrue("La firma di sempre non sa niente del fuoco", descendants)
+    show(keyboard = true) { Stop("uno") }
+    press(Key.Tab)
+    compose.runOnIdle { hosted.value = false }
+    compose.waitForIdle()
+    press(Key.Tab)
+    assertTrue("Il Tab entra nella pagina · ${focused()}", focused()?.startsWith("pagina") == true)
+  }
+
+  /** R40-B2 · D4 guardia: un menu aperto non ha focusTrap ma continua a bloccare il Tab sulla pagina sotto. */
+  @Test fun conUnMenuApertoIlTabNonEntraNellaPagina() {
+    org.junit.Assume.assumeTrue("La firma di sempre non sa niente del fuoco", descendants)
+    compose.setContent {
+      val input = LocalInputModeManager.current
+      val manager = LocalFocusManager.current
+      SideEffect {
+        this.input = input
+        this.manager = manager
+        input.requestInputMode(InputMode.Keyboard)
+      }
+      FluidTheme(settings = remember { EngineSettings() }) {
+        val host = rememberFluidGlassModalHostState()
+        CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
+          Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants)) {
+              Stop("pagina0")
+              MenuStop()
+              Stop("pagina1")
+            }
+            if (hosted.value) FluidGlassModalHost(host, backdrop = null)
+          }
+        }
+      }
+    }
+    compose.waitForIdle()
+    press(Key.Tab)
+    press(Key.Tab)
+    assertEquals("Altro", focused())
+    press(Key.Enter)
+    compose.onNodeWithText("Sposta").assertExists()
+    val seen = List(6) { press(Key.Tab); focused() }
+    assertFalse("Il Tab non deve tornare nella pagina sotto il menu · $seen", seen.any { it == "pagina0" || it == "pagina1" || it == "Altro" })
+    // Tolto l'host con il menu aperto, il Tab torna a poter entrare nella pagina.
+    compose.runOnIdle { hosted.value = false }
+    compose.waitForIdle()
+    press(Key.Tab)
+    assertTrue("Tolto l'host anche il menu smette di bloccare la pagina · ${focused()}",
+      focused() in listOf("pagina0", "Altro", "pagina1"))
+  }
+
+  /** R40-B2 · D5: chiusi insieme avviso e foglio, il fuoco torna al bottone opener nella pagina. */
+  @Test fun chiusiInsiemeAvvisoEFoglioIlFuocoTornaAllaPagina() {
+    org.junit.Assume.assumeTrue("La firma di sempre non sa niente del fuoco", descendants)
+    compose.setContent {
+      val input = LocalInputModeManager.current
+      val manager = LocalFocusManager.current
+      SideEffect {
+        this.input = input
+        this.manager = manager
+        input.requestInputMode(InputMode.Keyboard)
+      }
+      FluidTheme(settings = remember { EngineSettings() }) {
+        val host = rememberFluidGlassModalHostState()
+        CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
+          Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp).fluidGlassModalObscured(descendants)) {
+              Stop("pagina0")
+              Stop("opener") { open.value = true }
+              Stop("pagina1")
+            }
+            FluidGlassModalPortal(
+              visible = open.value, onDismissRequest = { open.value = false },
+              presentation = FluidGlassModalPresentation.Sheet, paneTitle = "Scelta",
+            ) {
+              Stop("uno")
+              Stop("Chiedi") { alert.value = true }
+            }
+            if (alert.value) FluidAlert(
+              onDismissRequest = { alert.value = false }, title = "Confermare?",
+              actions = listOf(
+                FluidAlertAction("Annulla", { alert.value = false }),
+                FluidAlertAction("Conferma", { alert.value = false; open.value = false }),
+              ),
+            )
+            FluidGlassModalHost(host, backdrop = null)
+          }
+        }
+      }
+    }
+    compose.waitForIdle()
+    press(Key.Tab)
+    assertEquals("pagina0", focused())
+    press(Key.Tab)
+    assertEquals("opener", focused())
+    press(Key.Enter)
+    assertTrue(open.value)
+    assertEquals("uno", focused())
+    press(Key.Tab)
+    assertEquals("Chiedi", focused())
+    press(Key.Enter)
+    assertTrue(alert.value)
+    assertEquals("Annulla", focused())
+    compose.runOnIdle {
+      alert.value = false
+      open.value = false
+    }
+    compose.waitForIdle()
+    assertEquals("opener", focused())
+  }
+
   companion object {
     @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "figli {0}")
     fun variants() = listOf(arrayOf<Any>(false), arrayOf<Any>(true))

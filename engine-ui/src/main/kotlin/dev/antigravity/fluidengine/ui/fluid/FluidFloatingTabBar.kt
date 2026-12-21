@@ -3753,7 +3753,9 @@ private fun SharedTransitionScope.ExpandedTabs(
         // measured at 8ms a frame on the home page, for a tint that only exists
         // while a finger is on the puck. Composed when that happens instead.
         // M5: anche col vetro nuovo, mentre la bolla è premuta: è ciò che la sua lente limpida guarda (vedi sotto).
-        if (backdrop != null && tabsTinted) {
+        // R40-B2 · M-194: sotto API 31 non esiste RenderEffect (niente sfocatura né lente): non registrare né campionare
+        // la pagina nitida in una riga nascosta.
+        if (backdrop != null && isRenderEffectSupported() && tabsTinted) {
             // Dal raggio di base e dal ruolo, come il pannello della barra (`glassSurface` fa la
             // stessa moltiplicazione): una frazione stabile, non qualcosa da ricalcolare a ogni
             // fotogramma. La regola della taglia non entra: e' dinamica, e sotto i 64 dp di una
@@ -4002,10 +4004,12 @@ private fun SharedTransitionScope.ExpandedTabs(
                 .then(
                     // LOCAL CHANGE (F1B.4): la pillola sul materiale nuovo (vedi [LiquidPuck]). Stessa scelta del
                     // fondo del ramo di sempre (pagina, o pagina piu' riga nascosta mentre e' premuta), stessa
-                    // crescita e stesso squash, stesso fermo. Il resto di questo `if` e' com'era.
+                    // crescita e stesso squash, stesso fermo.
+                    // R40-B2 · M-194: sotto API 31 (`!isRenderEffectSupported()`) `drawBackdrop` non sfoca e
+                    // ridisegnerebbe la pagina nitida sopra il ripiego della barra; si usa il ripiego solido/morbido.
                     if (liquidPuck != null) {
                         Modifier
-                    } else if (backdrop != null) {
+                    } else if (backdrop != null && isRenderEffectSupported()) {
                         Modifier.drawBackdrop(
                             // Only combined while the hidden row above exists.
                             // An empty layer has no version for the surface to
@@ -4136,6 +4140,16 @@ private fun SharedTransitionScope.ExpandedTabs(
                             nestInContainer = false,
                         )
                     } else {
+                        val fallbackPuck = if (colors.backgroundColor.alpha > 0f) {
+                            colors.backgroundColor.copy(
+                                alpha = 0.5f + 0.5f * dampedDragAnimation.pressProgress
+                            )
+                        } else {
+                            // R40-B2 · M-194: quando la barra fa il proprio vetro su API < 31, il fondo opaco è già
+                            // disegnato da `floatingTint().fallback`; la pillola di selezione aggiunge solo il proprio
+                            // velo morbido senza esporre il fondale nitido.
+                            puckWash.copy(alpha = puckRestAlpha * (1f - 0.35f * dampedDragAnimation.pressProgress))
+                        }
                         Modifier
                             .graphicsLayer {
                                 scaleX = dampedDragAnimation.scaleX
@@ -4145,12 +4159,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                                 shape = shapes.tabShape,
                                 elevation = elevations.expandedElevation * dampedDragAnimation.pressProgress
                             )
-                            .background(
-                                colors.backgroundColor.copy(
-                                    alpha = 0.5f + 0.5f * dampedDragAnimation.pressProgress
-                                ),
-                                shapes.tabShape
-                            )
+                            .background(fallbackPuck, shapes.tabShape)
                             .clip(shapes.tabShape)
                     }
                 )

@@ -230,6 +230,15 @@ class FluidGlassModalHostState internal constructor() {
   internal fun blockingEntry(): FluidGlassModalEntry? =
     entries.filter { it.visible && it.blocksPage }.maxByOrNull { it.openedAt }
 
+  /**
+   * R40-B2 · D4 · La pagina rifiuta il Tab solo se esiste un modale montato che può ricevere o schermare la tastiera
+   * (una trappola del fuoco attiva o un menu aperto). Se l'host è smontato nessuno dei due è attaccato e il Tab rientra.
+   */
+  internal fun blocksFocus(): Boolean {
+    val top = blockingEntry() ?: return false
+    return top.focusTrap != null || top.menuAttached
+  }
+
   /** Chi dei custodi ha il fuoco adesso lo ricorda (prima che un modale lo prenda): sono quelli da cui tornare. */
   internal fun saveFocus(except: FluidModalFocusKeeper?): List<FluidModalFocusKeeper> =
     focusKeepers.filter { it !== except && runCatching { it.requester.saveFocusedChild() }.getOrDefault(false) }
@@ -482,6 +491,12 @@ internal class FluidGlassModalEntry(
    */
   internal var focusTrap: FluidModalFocusTrap? = null
 
+  /**
+   * R40-B2 · D4 · Vero mentre il layer del menu (`FluidMenuLayer`) è montato nell'host: i menu non usano [focusTrap],
+   * ma finché il menu è montato la pagina sotto non deve ricevere il Tab.
+   */
+  internal var menuAttached: Boolean = false
+
   /** Un [FluidAlert] nell'host: titolo, messaggio, pulsanti e contenuto. Null per tutto il resto. */
   var alert: FluidAlertSpec? by mutableStateOf(null)
 
@@ -554,7 +569,8 @@ fun Modifier.fluidGlassModalObscured(descendants: Boolean): Modifier {
   return this then FluidModalObscuredElement(host) then
     Modifier
       // Si ferma la navigazione, non la richiesta dell'app: nello stesso tocco che chiude il modale l'host blocca ancora.
-      .focusProperties { onEnter = { if (requestedFocusDirection != FocusDirection.Enter && host.blocksPage) cancelFocusChange() } }
+      // R40-B2 · D4: blocca solo finché esiste un pannello con trappola o un menu montato (se l'host è smontato, sblocca).
+      .focusProperties { onEnter = { if (requestedFocusDirection != FocusDirection.Enter && host.blocksFocus()) cancelFocusChange() } }
       .onPreviewKeyEvent { event ->
         // Un modale aperto col dito può lasciare il cursore qui: Tab, frecce ed Esc sono suoi.
         val above = host.blockingEntry()?.focusTrap
@@ -569,7 +585,10 @@ fun Modifier.fluidGlassModalObscured(descendants: Boolean): Modifier {
 }
 
 /** R39 · P-74 · Un contenitore che ricorda il figlio col fuoco prima di un modale e glielo ridà dopo. */
-internal class FluidModalFocusKeeper {
+internal class FluidModalFocusKeeper(
+  /** La trappola del pannello proprietario di questo custode, o null per la pagina sotto l'host (R40-B2 · D5). */
+  val owner: FluidModalFocusTrap? = null,
+) {
   val requester = FocusRequester()
 
   /** Ridà il fuoco al figlio ricordato; falso se non ce n'è uno (o non si può più). */
@@ -1208,25 +1227,27 @@ private fun FluidGlassModalPaneLayer(
     FluidModalFocusStart(focus)
 
     if (fluidModalSlidesUp(entry.presentation)) {
-      FluidGlassModalSheet(
-        paneTitle = lastPaneTitle,
-        visible = entry.visible,
-        paneTint = lastPaneTint,
-        pageColor = lastPageColor,
-        backdrop = popoverBackdrop,
-        // Sheets arrive by *travelling*, not by fading: the spring is the animation, and the alpha
-        // only exists so the last few pixels of the exit do not pop.
-        slide = { scaleY.value },
-        backProgress = { backProgress },
-        reducedMotion = reducedMotion,
-        fullScreen = entry.presentation == FluidGlassModalPresentation.FullScreen,
-        immersive = entry.immersive,
-        onDismiss = entry.onDismissRequest,
-        footer = lastFooter,
-        content = lastContent,
-        sheetBackground = entry.sheetBackground,
-        page = entry.pageSheet,
-      )
+      CompositionLocalProvider(LocalFluidModalFocusTrap provides focus) {
+        FluidGlassModalSheet(
+          paneTitle = lastPaneTitle,
+          visible = entry.visible,
+          paneTint = lastPaneTint,
+          pageColor = lastPageColor,
+          backdrop = popoverBackdrop,
+          // Sheets arrive by *travelling*, not by fading: the spring is the animation, and the alpha
+          // only exists so the last few pixels of the exit do not pop.
+          slide = { scaleY.value },
+          backProgress = { backProgress },
+          reducedMotion = reducedMotion,
+          fullScreen = entry.presentation == FluidGlassModalPresentation.FullScreen,
+          immersive = entry.immersive,
+          onDismiss = entry.onDismissRequest,
+          footer = lastFooter,
+          content = lastContent,
+          sheetBackground = entry.sheetBackground,
+          page = entry.pageSheet,
+        )
+      }
       FluidModalFocusEnd(focus)
       return@Box
     }
@@ -1253,35 +1274,37 @@ private fun FluidGlassModalPaneLayer(
         else -> FluidRadius.Control.toPx()
       }
     }
-    FluidAnchoredPopover(
-      anchor = lastOrigin,
-      paneTitle = lastPaneTitle ?: if (menu || expand) LocalFluidLabels.current.actions else null,
-      // Il menu contestuale no: il colore sta sulla riga sollevata, che e' l'oggetto. Una lista di
-      // azioni tinta come la cosa da cui nasce diventa il secondo oggetto colorato della scena, e
-      // a quel punto non si capisce piu' quale dei due si stia guardando.
-      paneTint = if (menu) null else lastPaneTint,
-      backdrop = popoverBackdrop,
-      compact = menu || expand,
-      // Tutto quello che nasce da un'ancora si apre **sopra di lei**, tranne il menu contestuale:
-      // quello ha la riga sollevata li' accanto, e crescere sopra la riga significherebbe coprire
-      // proprio l'oggetto che il sollevamento sta presentando.
-      overAnchor = !menu,
-      anchorRadiusPx = anchorRadiusPx,
-      outgoing = anchorNode?.layer,
-      windowBackdrop = backdrop,
-      open = { entry.visible },
-      presence = presence,
-      growth = { scaleX.value },
-      growthCross = { scaleY.value },
-      retreat = { backProgress },
-      sourceJourney = sourceJourney,
-      modal = entry.blocksPage,
-      parallelHitArea = entry.outsideTapArea.takeIf { !entry.blocksPage },
-      popoverMorph = popoverMorph,
-      popoverSource = popoverSource,
-      popoverRadius = popoverRadius,
-    ) {
-      lastContent()
+    CompositionLocalProvider(LocalFluidModalFocusTrap provides focus) {
+      FluidAnchoredPopover(
+        anchor = lastOrigin,
+        paneTitle = lastPaneTitle ?: if (menu || expand) LocalFluidLabels.current.actions else null,
+        // Il menu contestuale no: il colore sta sulla riga sollevata, che e' l'oggetto. Una lista di
+        // azioni tinta come la cosa da cui nasce diventa il secondo oggetto colorato della scena, e
+        // a quel punto non si capisce piu' quale dei due si stia guardando.
+        paneTint = if (menu) null else lastPaneTint,
+        backdrop = popoverBackdrop,
+        compact = menu || expand,
+        // Tutto quello che nasce da un'ancora si apre **sopra di lei**, tranne il menu contestuale:
+        // quello ha la riga sollevata li' accanto, e crescere sopra la riga significherebbe coprire
+        // proprio l'oggetto che il sollevamento sta presentando.
+        overAnchor = !menu,
+        anchorRadiusPx = anchorRadiusPx,
+        outgoing = anchorNode?.layer,
+        windowBackdrop = backdrop,
+        open = { entry.visible },
+        presence = presence,
+        growth = { scaleX.value },
+        growthCross = { scaleY.value },
+        retreat = { backProgress },
+        sourceJourney = sourceJourney,
+        modal = entry.blocksPage,
+        parallelHitArea = entry.outsideTapArea.takeIf { !entry.blocksPage },
+        popoverMorph = popoverMorph,
+        popoverSource = popoverSource,
+        popoverRadius = popoverRadius,
+      ) {
+        lastContent()
+      }
     }
     FluidModalFocusEnd(focus)
   }
@@ -1295,10 +1318,13 @@ private fun FluidGlassModalPaneLayer(
  * passa sopra con `moveFocus` (come le trappole del fuoco del web). Le mosse si fanno in una coroutine, dopo il cambio di
  * fuoco che le ha chieste, e ognuna ricontrolla che il fuoco sia ancora lì.
  */
-internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, private val entry: FluidGlassModalEntry) {
+/** R40-B2 · D2 · La trappola del fuoco del pannello che racchiude questo contenuto (es. `FluidSheetPages`). */
+internal val LocalFluidModalFocusTrap = staticCompositionLocalOf<FluidModalFocusTrap?> { null }
+
+internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, internal val entry: FluidGlassModalEntry) {
   val anchor = FocusRequester()
   val end = FocusRequester()
-  val keeper = FluidModalFocusKeeper()
+  val keeper = FluidModalFocusKeeper(owner = this)
   var anchorFocused = false
   var endFocused = false
 
@@ -1319,6 +1345,12 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
 
   /** Come il pannello riprende il fuoco quando si chiude quello che lo copriva. Null: con l'ancora, senza accendere campi. */
   var refocus: (() -> Unit)? = null
+
+  /**
+   * R40-B2 · D2 · Ripresa del fuoco delegata al contenuto (es. `FluidSheetPages`) quando `keeper.restore()` fallisce
+   * perché la pagina in cima è cambiata mentre il fuoco era nel modale sopra. Restituisce vero se ha gestito il fuoco.
+   */
+  var recover: ((keyboard: Boolean) -> Boolean)? = null
 
   /**
    * Il pannello trattiene il fuoco solo se è aperto, blocca la pagina ed è quello in cima (un menu o un popover aperto
@@ -1383,13 +1415,40 @@ internal class FluidModalFocusTrap(private val host: FluidGlassModalHostState, p
    * torna solo lì, mai nella pagina che quello copre. Senza, non lo prende nessuno.
    */
   fun giveBack(keyboard: Boolean) {
+    // R40-B2 · D5: se questo pannello non ha il fuoco (es. foglio chiuso nello stesso fotogramma dell'avviso sopra),
+    // conserva `returnTo` così l'avviso può risalire la catena dei custodi fino alla pagina o al modale rimasto aperto.
+    if (!holds) return
     val keepers = returnTo
     returnTo = emptyList()
-    if (!holds) return
     val below = host.blockingEntry()
-    val places = if (below == null) keepers else keepers.filter { it === below.focusTrap?.keeper }
+    val places = resolveKeepers(keepers, below)
     if (keyboard && places.any { it.restore() }) return
-    below?.focusTrap?.let { trap -> trap.refocus?.invoke() ?: trap.rest() }
+    below?.focusTrap?.let { trap ->
+      // R40-B2 · D2: lascia decidere a `FluidSheetPages` (`takeBack()` / `land()`) prima di ripiegare su `rest()`.
+      if (trap.recover?.invoke(keyboard) == true) return
+      trap.refocus?.invoke() ?: trap.rest()
+    }
+  }
+
+  private fun resolveKeepers(
+    initial: List<FluidModalFocusKeeper>,
+    below: FluidGlassModalEntry?,
+  ): List<FluidModalFocusKeeper> {
+    val out = ArrayList<FluidModalFocusKeeper>(initial.size)
+    val visited = HashSet<FluidModalFocusKeeper>()
+    val queue = ArrayDeque(initial)
+    while (queue.isNotEmpty()) {
+      val k = queue.removeFirst()
+      if (!visited.add(k)) continue
+      val owner = k.owner
+      when {
+        below != null -> if (k === below.focusTrap?.keeper) out += k
+          else if (owner != null && !owner.entry.visible) queue.addAll(owner.returnTo)
+        owner == null -> out += k
+        !owner.entry.visible -> queue.addAll(owner.returnTo)
+      }
+    }
+    return out
   }
 
   /** Dall'ancora al primo elemento del contenuto; se non ce n'è nessuno, il fuoco resta sull'ancora. */

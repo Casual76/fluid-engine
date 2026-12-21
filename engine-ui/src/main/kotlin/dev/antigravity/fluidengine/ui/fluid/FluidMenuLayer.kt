@@ -38,6 +38,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
+import dev.antigravity.fluidengine.ui.glass.backdrop.LocalGlassModalCaptureBounds
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassFrameMarker
 import dev.antigravity.fluidengine.ui.glass.field.glassMenuPointOfLight
 import androidx.compose.ui.layout.Layout
@@ -176,8 +178,12 @@ internal fun FluidMenuLayer(
     }
   }
   // F8.39: l'immagine di una riga uscita resta viva finche' questo layer c'e'; poi si libera (vedi `releaseOnExit`).
+  // R40-B2 · D4: il menu non ha una `FluidModalFocusTrap`, quindi segnala qui la sua presenza viva nell'host così
+  // `blocksFocus()` conserva il blocco del Tab sulla pagina sottostante finché il menu è montato.
   DisposableEffect(entry) {
+    entry.menuAttached = true
     onDispose {
+      entry.menuAttached = false
       entry.releaseOnExit?.invoke()
       entry.releaseOnExit = null
     }
@@ -1531,7 +1537,10 @@ internal fun FluidAlertLayer(
 
 /** Il rettangolo dell'avviso, scritto dalla misura e letto dal disegno e dalla geometria dei pulsanti. */
 private class FluidAlertPane {
-  var rect: Rect = Rect.Zero
+  var rect by mutableStateOf(Rect.Zero)
+
+  /** R40-B2 · L6 · Inviluppo statico di cattura per l'avviso centrato senza sorgente. */
+  var captureBounds by mutableStateOf<Rect?>(null)
 
   /** Il fuoco è già nella card: l'ha preso il contenuto, o la persona. */
   var holdsFocus: Boolean = false
@@ -1644,29 +1653,36 @@ private fun FluidAlertLayerContent(
     if (!inline) {
       FluidPresentationScrim(entry, backdrop, scrimGlass, scrimFade, plain = sourceJourney != null)
     }
-    FluidMenuReturnSurface(sourceJourney?.controlledReturn == true) {
-      Modifier
-        .fillMaxSize()
-        // F8.136c: l'arrivo e la chiusura del dialogo sfumano il pannello di vetro finito in alpha
-        // (come `FluidGlassModalScrim`), tenendo il materiale a intensità piena (`1f`). Ridurre
-        // `intensity` durante la chiusura faceva scendere sfocatura e padding a ogni fotogramma
-        // (forzando ricatture a scala ridotta fino a 0,0625×) ed esponeva opaca la texture
-        // downscalata senza blur sopra la pagina già nitida (in Balanced/Classic e in Liquid).
-        .graphicsLayer {
-          alpha = fluidAlertSurfaceAlpha(materialAlpha())
-        }
-        .drawWithContent { if (fluidAlertSurfaceVisible(materialAlpha())) drawContent() }
-        .fluidPhysicsSurfaceInked(
-          ink = alertInk,
-          state = physics,
-          backdrop = backdrop ?: noBackdrop,
-          tint = windowTint,
-          role = GlassRole.Modal,
-          optics = GlassDefaults.panelOptics(),
-          tier = if (backdrop == null) FluidPhysicsTier.Lite else null,
-          intensity = FluidAlertFullIntensity,
-          exports = if (backdrop != null) alertGlass else null,
-        )
+    val alertCaptureBounds: (() -> Rect?)? = remember(pane, sourceJourney) {
+      if (sourceJourney == null && FluidPopoverLimitsCapture) {
+        { pane.captureBounds ?: Rect.Zero }
+      } else null
+    }
+    CompositionLocalProvider(LocalGlassModalCaptureBounds provides alertCaptureBounds) {
+      FluidMenuReturnSurface(sourceJourney?.controlledReturn == true) {
+        Modifier
+          .fillMaxSize()
+          // F8.136c: l'arrivo e la chiusura del dialogo sfumano il pannello di vetro finito in alpha
+          // (come `FluidGlassModalScrim`), tenendo il materiale a intensità piena (`1f`). Ridurre
+          // `intensity` durante la chiusura faceva scendere sfocatura e padding a ogni fotogramma
+          // (forzando ricatture a scala ridotta fino a 0,0625×) ed esponeva opaca la texture
+          // downscalata senza blur sopra la pagina già nitida (in Balanced/Classic e in Liquid).
+          .graphicsLayer {
+            alpha = fluidAlertSurfaceAlpha(materialAlpha())
+          }
+          .drawWithContent { if (fluidAlertSurfaceVisible(materialAlpha())) drawContent() }
+          .fluidPhysicsSurfaceInked(
+            ink = alertInk,
+            state = physics,
+            backdrop = backdrop ?: noBackdrop,
+            tint = windowTint,
+            role = GlassRole.Modal,
+            optics = GlassDefaults.panelOptics(),
+            tier = if (backdrop == null) FluidPhysicsTier.Lite else null,
+            intensity = FluidAlertFullIntensity,
+            exports = if (backdrop != null) alertGlass else null,
+          )
+      }
     }
     sourceJourney?.SourceFace(physics, progress)
 
@@ -1725,10 +1741,16 @@ private fun FluidAlertLayerContent(
       } else rect
       entry.outsideTapArea.bounds = rect
       if (sourceJourney != null) {
+        pane.captureBounds = null
         sourceJourney.drive(physics, rect, radiusPx, constraints.maxWidth.toFloat(), this, layoutDirection, progress)
       } else {
         val seedScale = FluidMotion.DialogEnterScale
         val overshoot = 1f - FluidMotion.DialogEnterScale
+        val padX = rect.width * overshoot * 0.5f
+        val padY = rect.height * overshoot * 0.5f
+        pane.captureBounds = if (rect.isEmpty) null else Rect(
+          rect.left - padX, rect.top - padY, rect.right + padX, rect.bottom + padY,
+        )
         val seed = fluidMenuSeedFrame(rect, rect.center, seedScale)
         physics.driveExternally(
           from = FluidForm.Slab(seed, FluidCornerRadii.all(radiusPx * seedScale)),

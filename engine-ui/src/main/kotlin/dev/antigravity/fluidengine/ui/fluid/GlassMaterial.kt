@@ -1478,10 +1478,12 @@ object GlassDefaults {
     val film = androidx.compose.ui.graphics.lerp(glassFilm(), scheme.primary, AccentShare)
     return GlassTint(
       overlay = film.copy(alpha = if (dark) 0.34f else 0.38f),
+      // R40-B2 · M-194: sotto API 31 (senza RenderEffect) i controlli in basso / barra usano questo ripiego senza
+      // sfocatura; allineato alla copertura di [floatingTint] (0,96/0,97) per non lasciar leggere il testo sotto.
       fallback = if (dark) {
-        scheme.surface.copy(alpha = 0.88f)
+        scheme.surface.copy(alpha = 0.96f)
       } else {
-        scheme.surface.copy(alpha = 0.90f)
+        scheme.surface.copy(alpha = 0.97f)
       },
       hairline = Color.Transparent,
       mode = GlassTintMode.Neutral,

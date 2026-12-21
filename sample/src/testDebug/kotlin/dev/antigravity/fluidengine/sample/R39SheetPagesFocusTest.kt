@@ -396,6 +396,46 @@ class R39SheetPagesFocusTest(private val descendants: Boolean, private val still
   @Test fun unAvvisoChiusoDopoIlRitorno() = backward(byPopover = false, ConfirmOrder.PageFirst)
   @Test fun unPopoverChiusoDopoIlRitorno() = backward(byPopover = true, ConfirmOrder.PageFirst)
 
+  @Test fun confermatoElimina_IlFuocoTornaAdAvanti() {
+    show { Stop("Togli") { ask() } }
+    advance()
+    press(Key.Tab)
+    assertEquals("Togli", focused())
+    confirm = {
+      alert = false
+      pages = listOf("una")
+    }
+    press(Key.Enter)
+    assertTrue(alert)
+    assertEquals("Annulla", focused())
+    press(Key.Tab)
+    assertEquals("Elimina", focused())
+    press(Key.Enter)
+    assertFalse(alert)
+    assertEquals(listOf("una"), pages)
+    assertEquals("Avanti", focused())
+  }
+
+  @Test fun confermatoAvanti_IlPrimoTabEntraNellaPaginaNuova() {
+    show(two)
+    tabs(3)
+    assertEquals("Avvisa", focused())
+    confirm = {
+      alert = false
+      pages = listOf("una", "due")
+    }
+    press(Key.Enter)
+    assertTrue(alert)
+    assertEquals("Annulla", focused())
+    press(Key.Tab)
+    assertEquals("Elimina", focused())
+    press(Key.Enter)
+    assertFalse(alert)
+    assertEquals(listOf("una", "due"), pages)
+    press(Key.Tab)
+    assertEquals("due-a", focused())
+  }
+
   private enum class ConfirmOrder { Together, PageFirst, CloseFirst }
 
   /** Mentre la pagina nuova entra, quella di prima si vede ancora: il Tab non ci deve tornare. */

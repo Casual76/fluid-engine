@@ -126,6 +126,13 @@ fun <T : Any> FluidSheetPages(
   val keys = pages.map(key)
 
   val focusManager = LocalFocusManager.current
+  val modalTrap = LocalFluidModalFocusTrap.current
+  DisposableEffect(modalTrap, motion) {
+    val trap = modalTrap
+    val handler: (Boolean) -> Boolean = { keyboard -> motion.recoverFocus(keyboard) }
+    if (trap != null) trap.recover = handler
+    onDispose { if (trap?.recover === handler) trap.recover = null }
+  }
 
   // Il cambio si legge qui, nella composizione: la corsa di partenza deve esserci gia' al primo fotogramma della pagina
   // nuova, prima che l'effetto parta.
@@ -139,7 +146,15 @@ fun <T : Any> FluidSheetPages(
     }
     SheetPageChange.None -> Unit
   }
-  if (change != SheetPageChange.None) motion.holder()?.let { motion.from = it }
+  if (change != SheetPageChange.None) {
+    val holder = motion.holder()
+    if (holder != null) {
+      motion.from = holder
+      motion.pendingChange = SheetPageChange.None
+    } else {
+      motion.pendingChange = change
+    }
+  }
   val goingBack = change == SheetPageChange.Pop
   LaunchedEffect(keys, reduced) {
     if (reduced) return@LaunchedEffect
@@ -225,7 +240,13 @@ fun <T : Any> FluidSheetPages(
             motion.focuses[id] = focus
             onDispose { motion.focuses.remove(id, focus) }
           }
-          Box(Modifier.testTag(FluidSheetPagesTags.page(id)).sheetPageFocus(focus, focusManager) { motion.isTop(id) }) {
+          Box(
+            Modifier
+              .testTag(FluidSheetPagesTags.page(id))
+              .sheetPageFocus(focus, focusManager, onEntered = { motion.pendingChange = SheetPageChange.None }) {
+                motion.isTop(id)
+              },
+          ) {
             saveable.SaveableStateProvider(id) { content(page) }
           }
         }
@@ -286,10 +307,16 @@ private class SheetPageFocus {
   fun takeBack(): Boolean = runCatching { requester.restoreFocusedChild() }.getOrDefault(false)
 }
 
-private fun Modifier.sheetPageFocus(focus: SheetPageFocus, focusManager: FocusManager, top: () -> Boolean): Modifier = this
+private fun Modifier.sheetPageFocus(
+  focus: SheetPageFocus,
+  focusManager: FocusManager,
+  onEntered: () -> Unit,
+  top: () -> Boolean,
+): Modifier = this
   .onFocusChanged {
     focus.here = it.isFocused
     focus.inside = it.hasFocus
+    if (it.hasFocus && !focus.landing) onEntered()
   }
   // Col fuoco sulla pagina Compose cerca le frecce fra i suoi vicini, non dentro di lei. «Su» resta la sua: la testata.
   .onKeyEvent {
@@ -328,6 +355,9 @@ private class SheetPagesMotion<T : Any> {
   /** La pagina che aveva il fuoco quando la pila e' cambiata, finche' [moveFocus] non l'ha spostato. */
   var from: Any? = null
 
+  /** R40-B2 · D2 · L'ultimo cambio di pila avvenuto mentre il fuoco era fuori dalle pagine (es. in un avviso sopra). */
+  var pendingChange: SheetPageChange = SheetPageChange.None
+
   private var lastKeys: List<Any>? = null
   private var lastPages: List<T> = emptyList()
   private val mutex = MutatorMutex()
@@ -365,10 +395,27 @@ private class SheetPagesMotion<T : Any> {
   fun moveFocus(back: Boolean) {
     val from = from ?: return
     this.from = null
+    pendingChange = SheetPageChange.None
     val top = lastKeys?.lastOrNull()?.let(focuses::get) ?: return
     // L'ha gia' preso un elemento della pagina nuova, o l'app l'ha portato altrove.
     if (top.inside || focuses[from]?.inside == false) return
     if (!back || !top.takeBack()) top.land()
+  }
+
+  /**
+   * R40-B2 · D2 · Chiamata da `FluidModalFocusTrap.giveBack` quando un modale sopra il foglio si chiude e il controllo
+   * ricordato prima non è più raggiungibile: se la pila è cambiata mentre il fuoco era nel modale, torna al controllo
+   * salvato sulla pagina in cima ([SheetPageFocus.takeBack], tornando indietro con tastiera) oppure posa il fuoco sulla
+   * pagina in cima ([SheetPageFocus.land]), prima di ripiegare sull'ancora del foglio.
+   */
+  fun recoverFocus(keyboard: Boolean): Boolean {
+    val change = pendingChange
+    if (change == SheetPageChange.None) return false
+    pendingChange = SheetPageChange.None
+    val top = lastKeys?.lastOrNull()?.let(focuses::get) ?: return false
+    if (top.inside) return true
+    if (change != SheetPageChange.Pop || !keyboard || !top.takeBack()) top.land()
+    return true
   }
 
   /** Porta la corsa a [target] con [spec]; l'ultima richiesta vince. */

@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.annotation.MainThread
+import androidx.annotation.RequiresApi
 import androidx.annotation.RestrictTo
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryBudget
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryLimits
@@ -204,7 +205,7 @@ class FluidGlassResources private constructor(private val app: Application) {
     else app.registerReceiver(receiver, powerChanges)
     if (Build.VERSION.SDK_INT >= 29) {
       try {
-        signals.power?.addThermalStatusListener { status -> refresh(status) }
+        signals.power?.let { Api29.addThermalStatusListener(it) { status -> refresh(status) } }
       } catch (_: RuntimeException) {
         // Un servizio non disponibile verrà riletto al prossimo ingresso o richiesta grande.
       }
@@ -520,6 +521,18 @@ class FluidGlassResources private constructor(private val app: Application) {
           "ottica=${initial.decision.optics} riga=$row pagine=${if (hardwarePages) "accese" else "spente"} " +
           "letto ${signals.soc} ${usageLine()}"
       }
+    }
+  }
+
+  /**
+   * R40-B2 · M-195 · Isola `PowerManager.addThermalStatusListener` e la sua lambda SAM API 29 fuori da
+   * [FluidGlassResources], evitando `VerifyError` / `NoClassDefFoundError` / soft verification failure su Android 8
+   * (API 26–28).
+   */
+  @RequiresApi(29)
+  private object Api29 {
+    fun addThermalStatusListener(power: PowerManager, onStatus: (Int) -> Unit) {
+      power.addThermalStatusListener { status -> onStatus(status) }
     }
   }
 

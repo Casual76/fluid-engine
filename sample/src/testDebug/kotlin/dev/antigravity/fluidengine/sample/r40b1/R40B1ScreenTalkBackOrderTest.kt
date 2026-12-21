@@ -37,6 +37,9 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
 import dev.antigravity.fluidengine.ui.fluid.FluidBarMinimizeBehavior
+import dev.antigravity.fluidengine.ui.fluid.FluidPaneLayout
+import dev.antigravity.fluidengine.ui.fluid.FluidPaneRole
+import dev.antigravity.fluidengine.ui.fluid.FluidPaneScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchBehavior
@@ -433,5 +436,127 @@ class R40B1ScreenTalkBackOrderTest {
     assertOrder("due pannelli", order, "Barra laterale", backLabel)
     assertOrder("due pannelli", order, backLabel, "Riga 0")
     assertOrder("due pannelli", order, "Aggiungi", "Riga 0")
+  }
+
+  @Test fun paneScaffoldConFluidScreenSinistraEFluidPageHostDestraNonIncrociaTalkBack() {
+    val twoPane = FluidPaneLayout(
+      panes = listOf(FluidPaneRole.List, FluidPaneRole.Detail),
+      showRail = false,
+      railWidth = 0.dp,
+      sideWidth = 0.dp,
+      listWidth = 200.dp,
+      detailWidth = 212.dp,
+      splits = true,
+    )
+    setScene {
+      FluidPaneScaffold(
+        layout = twoPane,
+        list = {
+          FluidScreen(
+            title = "Elenco",
+            actions = { FluidBarAction(Icons.Filled.Add, "Nuovo elenco", {}) },
+          ) {
+            items(4) { Text("Elemento $it", Modifier.fillMaxWidth().height(56.dp)) }
+          }
+        },
+        detail = {
+          FluidPageHost(stack = listOf("dettaglio"), onBack = {}) {
+            FluidScreen(
+              title = "Dettaglio",
+              onBack = {},
+              actions = { FluidBarAction(Icons.Filled.Edit, "Modifica dettaglio", {}) },
+            ) {
+              items(4) { Text("Riga dettaglio $it", Modifier.fillMaxWidth().height(56.dp)) }
+            }
+          }
+        },
+      )
+    }
+
+    val order = talkBackOrder()
+    assertOrder("pane screen+host", order, "Nuovo elenco", "Elemento 0")
+    assertOrder("pane screen+host", order, "Elemento 3", "Modifica dettaglio")
+    assertOrder("pane screen+host", order, "Modifica dettaglio", "Riga dettaglio 0")
+  }
+
+  @Test fun paneScaffoldConDueFluidPageHostAffiancatiNonIncrociaTalkBack() {
+    val twoPane = FluidPaneLayout(
+      panes = listOf(FluidPaneRole.List, FluidPaneRole.Detail),
+      showRail = false,
+      railWidth = 0.dp,
+      sideWidth = 0.dp,
+      listWidth = 200.dp,
+      detailWidth = 212.dp,
+      splits = true,
+    )
+    setScene {
+      FluidPaneScaffold(
+        layout = twoPane,
+        list = {
+          FluidPageHost(stack = listOf("lista"), onBack = {}) {
+            FluidScreen(
+              title = "Elenco host",
+              actions = { FluidBarAction(Icons.Filled.Add, "Aggiungi sinistra", {}) },
+            ) {
+              items(4) { Text("Sinistra $it", Modifier.fillMaxWidth().height(56.dp)) }
+            }
+          }
+        },
+        detail = {
+          FluidPageHost(stack = listOf("destra"), onBack = {}) {
+            FluidScreen(
+              title = "Dettaglio host",
+              onBack = {},
+              actions = { FluidBarAction(Icons.Filled.Edit, "Modifica destra", {}) },
+            ) {
+              items(4) { Text("Destra $it", Modifier.fillMaxWidth().height(56.dp)) }
+            }
+          }
+        },
+      )
+    }
+
+    val order = talkBackOrder()
+    assertOrder("pane host+host", order, "Aggiungi sinistra", "Sinistra 0")
+    assertOrder("pane host+host", order, "Sinistra 3", "Modifica destra")
+    assertOrder("pane host+host", order, "Modifica destra", "Destra 0")
+  }
+
+  @Test fun hostConBarraRitirabileERicercaInBarraInAltoEBarraInBassoRispettaOrdineTalkBack() {
+    setScene {
+      FluidPageHost(stack = listOf("archivio"), onBack = {}) {
+        FluidScreen(
+          title = "Archivio",
+          onBack = {},
+          barMinimize = FluidBarMinimizeBehavior.OnScrollDown,
+          toolbar = {
+            search(
+              FluidSearchSpec(
+                "",
+                {},
+                FluidSearchPlacement.TopBar,
+                FluidSearchBehavior.AlwaysVisible,
+                "Cerca archivio",
+              ),
+            )
+            button(
+              id = "archiviaBasso",
+              icon = Icons.Filled.Archive,
+              label = "Archivia basso",
+              placement = FluidToolbarPlacement.BottomBar,
+              onClick = {},
+            )
+          },
+        ) {
+          items(8) { Text("Voce $it", Modifier.fillMaxWidth().height(56.dp)) }
+        }
+      }
+    }
+
+    val order = talkBackOrder()
+    assertOrder("host minimize+search", order, backLabel, "Cerca archivio")
+    assertOrder("host minimize+search", order, "Cerca archivio", "Archivio")
+    assertOrder("host minimize+search", order, "Archivio", "Voce 0")
+    assertOrder("host minimize+search", order, "Voce 0", "Archivia basso")
   }
 }

@@ -14,6 +14,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isFinite
@@ -141,7 +143,7 @@ fun FluidPaneScaffold(
 ) {
   Row(modifier = modifier.fillMaxSize()) {
     if (layout.showRail && rail != null) {
-      Box(modifier = Modifier.width(layout.railWidth).fillMaxHeight()) { rail() }
+      Box(modifier = Modifier.width(layout.railWidth).fillMaxHeight().semantics { isTraversalGroup = true }) { rail() }
     }
     if (layout.showSide && side != null) {
       FluidPane(role = FluidPaneRole.Side, modifier = Modifier.width(layout.sideWidth), content = side)
@@ -184,7 +186,7 @@ private fun RowScope.FluidPane(
 ) {
   val isFront = remember { mutableStateOf(front) }
   isFront.value = front
-  Box(modifier = modifier.fillMaxHeight()) {
+  Box(modifier = modifier.fillMaxHeight().semantics { isTraversalGroup = true }) {
     CompositionLocalProvider(
       LocalFluidPaneRole provides role,
       LocalFluidRouteFront provides isFront,

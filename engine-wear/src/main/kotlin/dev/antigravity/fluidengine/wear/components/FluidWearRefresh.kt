@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,11 +76,12 @@ internal fun rememberWearRefresh(
   val strings = LocalFluidWearRefreshStrings.current
   val callback by rememberUpdatedState(onRefresh)
   val haptics by rememberUpdatedState(LocalFluidHaptics.current)
-  // Sopravvive al cambio `refreshing: false -> true` così il passaggio dal gesto manuale alla fase di
-  // caricamento resta diretto senza dissolvenza intermedia, mentre il cambio programmatico entra/esce dolce.
-  val gestureArmed = remember(state, scope) { BooleanArray(1) }
-  val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, gestureArmed) {
-    WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, gestureArmed) {
+  // Sopravvive al cambio `refreshing: false -> true` (e al `DisposableEffect(pull)` che ripulisce l'istanza vecchia)
+  // così il passaggio dal gesto manuale alla fase di caricamento resta diretto senza dissolvenza intermedia.
+  // Se `onRefresh` ignora la richiesta (`refreshing` resta `false`), il testimone scade da solo in due fotogrammi.
+  val handOff = remember(state, scope) { WearRefreshHandOff() }
+  val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, handOff) {
+    WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, handOff) {
       haptics.play(FluidHapticEvent.Threshold)
       callback()
     }
@@ -93,8 +95,43 @@ internal fun rememberWearRefresh(
       }
     }
   }
+  DisposableEffect(handOff) { onDispose { handOff.clear() } }
   DisposableEffect(pull) { onDispose { pull.cancel() } }
   return pull
+}
+
+/**
+ * Passaggio di testimone fra gesto manuale (dito o ghiera) e `refreshing = true`. Vive fuori dalle chiavi di
+ * `refreshing` così `DisposableEffect(pull).onDispose { pull.cancel() }` non lo azzera prima del `LaunchedEffect`
+ * di `Indicator()`, e scade automaticamente dopo due fotogrammi se `onRefresh` ignora la richiesta.
+ */
+internal class WearRefreshHandOff {
+  var armed: Boolean = false
+    private set
+  private var expire: Job? = null
+
+  fun arm(scope: CoroutineScope) {
+    armed = true
+    expire?.cancel()
+    expire = scope.launch {
+      withFrameNanos { }
+      withFrameNanos { }
+      armed = false
+      expire = null
+    }
+  }
+
+  fun consume(): Boolean {
+    val was = armed
+    clear()
+    return was
+  }
+
+  fun clear() {
+    armed = false
+    expire?.cancel()
+    expire = null
+  }
 }
 
 /** Il polso ha un solo gesto alla volta. La lista conserva il fuoco e lo scorrimento normale. */
@@ -106,7 +143,7 @@ internal class WearRefresh(
   private val strings: FluidWearRefreshStrings,
   private val refreshing: Boolean,
   private val refreshFromBezel: Boolean,
-  private val gestureArmed: BooleanArray,
+  private val handOff: WearRefreshHandOff,
   private val request: () -> Unit,
 ) : NestedScrollConnection {
   private var distance by mutableFloatStateOf(0f)
@@ -154,7 +191,7 @@ internal class WearRefresh(
     distance = 0f
     releasedNormally = false
     if (armed) {
-      gestureArmed[0] = true
+      handOff.arm(scope)
       request()
     }
     return Velocity(0f, available.y.coerceAtLeast(0f))
@@ -164,7 +201,7 @@ internal class WearRefresh(
     turning = false
     disarmed = false
     releasedNormally = false
-    gestureArmed[0] = false
+    handOff.clear()
     cancel()
   }
 
@@ -175,7 +212,7 @@ internal class WearRefresh(
   internal fun disarm() {
     disarmed = true
     releasedNormally = false
-    gestureArmed[0] = false
+    handOff.clear()
     cancel()
   }
 
@@ -208,7 +245,7 @@ internal class WearRefresh(
       rotaryLevel = 0f
       rotaryRelease = null
       if (armed) {
-        gestureArmed[0] = true
+        handOff.arm(scope)
         request()
       }
     }
@@ -222,13 +259,6 @@ internal class WearRefresh(
     rotaryRelease = null
     rotaryLevel = 0f
     distance = 0f
-    gestureArmed[0] = false
-  }
-
-  private fun consumeGestureArmed(): Boolean {
-    val armed = gestureArmed[0]
-    gestureArmed[0] = false
-    return armed
   }
 
   @Composable
@@ -245,8 +275,8 @@ internal class WearRefresh(
     val presence = remember { Animatable(if (refreshing) 1f else 0f) }
     LaunchedEffect(refreshing, reduced) {
       val target = if (refreshing) 1f else 0f
-      val fromGesture = refreshing && consumeGestureArmed()
-      if (!refreshing) gestureArmed[0] = false
+      val fromGesture = refreshing && handOff.consume()
+      if (!refreshing) handOff.clear()
       if (reduced || fromGesture) {
         presence.snapTo(target)
       } else if (presence.value != target) {
@@ -262,7 +292,7 @@ internal class WearRefresh(
       stateDescription = strings.refreshing
       progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     } else Modifier
-    val immediate = gestureLevel > 0f || (refreshing && (reduced || gestureArmed[0]))
+    val immediate = gestureLevel > 0f || (refreshing && (reduced || handOff.armed))
     FluidEdgeLevelArc(
       level = level,
       modifier = semantics.graphicsLayer {

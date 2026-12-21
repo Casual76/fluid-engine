@@ -4,8 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.RenderNode
 import android.os.Looper
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.BroadcastFrameClock
@@ -20,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.MaterialTheme
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicyProvider
 import dev.antigravity.fluidengine.wear.testing.FluidWearCapture
@@ -54,6 +60,8 @@ class R40B1WearRefreshAnimationTest {
   private fun runScenario(
     policyScale: Float = 1f,
     systemScale: Float = 1f,
+    withScaffold: Boolean = true,
+    onRefreshRequested: (Harness.() -> Unit)? = null,
     body: Harness.() -> Unit,
   ) {
     val clock = BroadcastFrameClock()
@@ -76,13 +84,35 @@ class R40B1WearRefreshAnimationTest {
         FluidWearTheme {
           FluidMotionPolicyProvider(FluidMotionPolicy(durationScale = harness.policyScale)) {
             SideEffect { harness.compositions++ }
-            FluidWearList(
-              title = null,
-              onRefresh = {},
-              refreshing = harness.refreshing,
-              refreshFromBezel = false,
-            ) {
-              items((1..12).toList()) { Box(Modifier.fillMaxWidth().height(40.dp)) }
+            if (withScaffold) {
+              FluidWearList(
+                title = null,
+                onRefresh = {
+                  harness.refreshCalls++
+                  onRefreshRequested?.invoke(harness)
+                },
+                refreshing = harness.refreshing,
+                refreshFromBezel = false,
+              ) {
+                items((1..12).toList()) { Box(Modifier.fillMaxWidth().height(40.dp)) }
+              }
+            } else {
+              val listState = rememberTransformingLazyColumnState()
+              val refresh = rememberWearRefresh(
+                state = listState,
+                onRefresh = {
+                  harness.refreshCalls++
+                  onRefreshRequested?.invoke(harness)
+                },
+                refreshing = harness.refreshing,
+                refreshFromBezel = false,
+              )
+              Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                TransformingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(refresh.modifier)) {
+                  items(12) { Box(Modifier.fillMaxWidth().height(40.dp)) }
+                }
+                refresh.Indicator()
+              }
             }
           }
         }
@@ -116,9 +146,35 @@ class R40B1WearRefreshAnimationTest {
     val policyScale: Float,
   ) {
     var refreshing by mutableStateOf(false)
+    var refreshCalls = 0
     var compositions = 0
     private var now = 1_000_000_000L
     private val stepNs = 16_666_667L
+    private var downTimeMs = 1_000L
+    private var eventTimeMs = 1_000L
+
+    fun pullDownAndRelease() {
+      val w = activity.window.decorView.width.toFloat()
+      val h = activity.window.decorView.height.toFloat()
+      val cx = w * 0.5f
+      val startY = h * 0.22f
+      val endY = h * 0.85f
+      downTimeMs = eventTimeMs
+      val down = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_DOWN, cx, startY, 0)
+      try { activity.window.decorView.dispatchTouchEvent(down) } finally { down.recycle() }
+      tick()
+      for (i in 1..8) {
+        eventTimeMs += 16L
+        val y = startY + (endY - startY) * (i / 8f)
+        val move = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_MOVE, cx, y, 0)
+        try { activity.window.decorView.dispatchTouchEvent(move) } finally { move.recycle() }
+        tick()
+      }
+      eventTimeMs += 16L
+      val up = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_UP, cx, endY, 0)
+      try { activity.window.decorView.dispatchTouchEvent(up) } finally { up.recycle() }
+      tick()
+    }
 
     fun tick(draw: Boolean = true) {
       now += stepNs
@@ -240,4 +296,87 @@ class R40B1WearRefreshAnimationTest {
       }
     }
   }
+
+  @Test
+  fun `pull manuale passa a refreshing senza dissolvenza in sottofondo ne crolli su uscita rapida`() =
+    runScenario(withScaffold = false, onRefreshRequested = { refreshing = true }) {
+      assertFalse("riposo iniziale 0 awaiter", clock.hasAwaiters)
+      val baseline = capture()
+      try {
+        pullDownAndRelease()
+        // Due tick per completare la ricomposizione post-rilascio e il LaunchedEffect di hand-off.
+        repeat(2) { tick() }
+        assertEquals("il tiro deve invocare onRefresh", 1, refreshCalls)
+        assertTrue("refreshing deve essere attivo", refreshing)
+        val fullInk = topArcInk(baseline)
+        assertTrue("arco pieno visibile dopo rilascio ($fullInk)", fullInk > 1500.0)
+        assertFalse(
+          "dopo passaggio da gesto a refreshing non deve partire crossFade in sottofondo",
+          clock.hasAwaiters,
+        )
+
+        // Uscita rapida (~50 ms, dati in cache): deve sfumare da arco pieno senza crollare in 1 fotogramma.
+        repeat(2) { tick() }
+        refreshing = false
+        val exit = mutableListOf(fullInk)
+        repeat(30) {
+          tick()
+          exit += topArcInk(baseline)
+        }
+        val exitWorst = exit.zipWithNext().maxOf { (a, b) -> abs(b - a) }
+        val exitMid = exit.count { it > fullInk * 0.1 && it < fullInk * 0.9 }
+        println("R40B1-WEAR FAST-EXIT start=$fullInk end=${exit.last()} worst=$exitWorst ratio=${exitWorst / fullInk} mid=$exitMid series=${exit.take(16)}")
+        assertEquals("arco spento a fine uscita", 0.0, exit.last(), 0.01)
+        assertTrue(
+          "uscita rapida dopo gesto crollata in un fotogramma: worst=$exitWorst start=$fullInk ratio=${exitWorst / fullInk} series=${exit.take(10)}",
+          exitWorst / fullInk < 0.75,
+        )
+        assertTrue("servono fotogrammi intermedi in uscita rapida: mid=$exitMid", exitMid >= 3)
+        assertFalse("0 awaiter a riposo dopo uscita rapida", clock.hasAwaiters)
+      } finally {
+        baseline.recycle()
+      }
+    }
+
+  @Test
+  fun `pull manuale ignorato da onRefresh non impedisce la dissolvenza di un refreshing programmatico successivo`() =
+    runScenario(onRefreshRequested = { /* throttling: refreshing resta false */ }) {
+      assertFalse("riposo iniziale 0 awaiter", clock.hasAwaiters)
+      val baseline = capture()
+      try {
+        pullDownAndRelease()
+        // Supera l'auto-hide dello ScrollIndicator risvegliato dal tocco sulla lista.
+        repeat(180) { tick(draw = false) }
+        var settle = 0
+        while (clock.hasAwaiters && settle < 120) {
+          tick(draw = false)
+          settle++
+        }
+        tick()
+        assertEquals("onRefresh deve essere chiamato", 1, refreshCalls)
+        assertFalse("refreshing resta false", refreshing)
+        assertEquals("arco tornato a zero", 0.0, topArcInk(baseline), 0.01)
+        assertFalse("0 awaiter dopo pull ignorato", clock.hasAwaiters)
+
+        // Successivo refreshing programmatico: deve entrare gradualmente, non scattare in 1 fotogramma.
+        refreshing = true
+        val enter = mutableListOf(0.0)
+        repeat(30) {
+          tick()
+          enter += topArcInk(baseline)
+        }
+        val enterTotal = enter.last()
+        val enterWorst = enter.zipWithNext().maxOf { (a, b) -> abs(b - a) }
+        val enterMid = enter.count { it > enterTotal * 0.1 && it < enterTotal * 0.9 }
+        println("R40B1-WEAR AFTER-IGNORED ENTER total=$enterTotal worst=$enterWorst ratio=${enterWorst / enterTotal.coerceAtLeast(1e-6)} mid=$enterMid")
+        assertTrue("arco visibile: $enterTotal", enterTotal > 20.0)
+        assertTrue(
+          "refreshing programmatico dopo pull ignorato è scattato in 1 fotogramma: ratio=${enterWorst / enterTotal}",
+          enterWorst / enterTotal < 0.75,
+        )
+        assertTrue("servono fotogrammi intermedi dopo pull ignorato: mid=$enterMid", enterMid >= 3)
+      } finally {
+        baseline.recycle()
+      }
+    }
 }

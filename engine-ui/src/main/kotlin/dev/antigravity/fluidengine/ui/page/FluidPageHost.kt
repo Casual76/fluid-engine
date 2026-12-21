@@ -114,6 +114,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -522,6 +524,9 @@ internal fun <K : Any> FluidPageHostImpl(
 
   Box(
     modifier = modifier
+      // R40-B1 · M-193: confina il gruppo di attraversamento dell'host così la barra in alto (-1) resta
+      // nello stesso gruppo della lista ospitata (A11-E7) ma non scavalca pannelli fratelli.
+      .semantics { isTraversalGroup = true }
       .onPlaced { coordinates -> state.updateGeometry(coordinates, view) }
       .onGloballyPositioned {
         state.resumeRotation { page -> pageKey(page as K) }

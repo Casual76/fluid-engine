@@ -5,6 +5,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.RenderNode
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.PixelCopy
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Spacer
@@ -81,6 +82,8 @@ class R40B1ScreenRefreshAnimationTest {
   private fun runScenario(
     reducedMotion: Boolean = false,
     systemScale: Float = 1f,
+    blankChrome: Boolean = false,
+    onRefreshRequested: (Harness.() -> Unit)? = null,
     body: Harness.() -> Unit,
   ) {
     val clock = BroadcastFrameClock()
@@ -115,11 +118,15 @@ class R40B1ScreenRefreshAnimationTest {
                 harness.compositions++
                 harness.topBarHeightPx = with(density) { barTop.toPx().roundToInt() }
                 harness.boxHalfPx = with(density) { 24.dp.toPx().roundToInt() }
+                harness.pullScanBottomPx = with(density) { 120.dp.toPx().roundToInt() }
               }
               FluidScreen(
-                title = "Posta",
+                title = if (blankChrome) "" else "Posta",
                 isRefreshing = harness.isRefreshing,
-                onRefresh = {},
+                onRefresh = {
+                  harness.refreshCalls++
+                  onRefreshRequested?.invoke(harness)
+                },
               ) {
                 items(10) { Spacer(Modifier.fillMaxWidth().height(56.dp)) }
               }
@@ -148,11 +155,62 @@ class R40B1ScreenRefreshAnimationTest {
     val reducedMotion: Boolean,
   ) {
     var isRefreshing by mutableStateOf(false)
+    var refreshCalls = 0
     var compositions = 0
     var topBarHeightPx = 0
     var boxHalfPx = 48
+    var pullScanBottomPx = 240
     private var now = 1_000_000_000L
     private val stepNs = 16_666_667L
+    private var downTimeMs = 1_000L
+    private var eventTimeMs = 1_000L
+
+    fun touchDown(x: Float, y: Float) {
+      downTimeMs = eventTimeMs
+      val ev = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_DOWN, x, y, 0)
+      try { activity.window.decorView.dispatchTouchEvent(ev) } finally { ev.recycle() }
+    }
+
+    fun touchMove(x: Float, y: Float) {
+      eventTimeMs += 16L
+      val ev = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_MOVE, x, y, 0)
+      try { activity.window.decorView.dispatchTouchEvent(ev) } finally { ev.recycle() }
+    }
+
+    fun touchUp(x: Float, y: Float) {
+      eventTimeMs += 16L
+      val ev = MotionEvent.obtain(downTimeMs, eventTimeMs, MotionEvent.ACTION_UP, x, y, 0)
+      try { activity.window.decorView.dispatchTouchEvent(ev) } finally { ev.recycle() }
+    }
+
+    fun pullBandInk(baseline: Bitmap): Double {
+      val current = capture()
+      return try {
+        val cx = current.width / 2
+        val left = (cx - boxHalfPx).coerceAtLeast(0)
+        val right = (cx + boxHalfPx).coerceAtMost(current.width)
+        val top = (topBarHeightPx - boxHalfPx).coerceAtLeast(0)
+        val bottom = (topBarHeightPx + pullScanBottomPx).coerceAtMost(current.height)
+        var sum = 0.0
+        for (y in top until bottom) {
+          for (x in left until right) {
+            val a = baseline.getPixel(x, y)
+            val b = current.getPixel(x, y)
+            if (a != b) {
+              sum += abs(AndroidColor.red(b) - AndroidColor.red(a)) +
+                abs(AndroidColor.green(b) - AndroidColor.green(a)) +
+                abs(AndroidColor.blue(b) - AndroidColor.blue(a))
+            }
+          }
+        }
+        sum / (255.0 * 3.0)
+      } finally {
+        current.recycle()
+      }
+    }
+
+    val widthPx: Float get() = activity.window.decorView.width.toFloat()
+    val heightPx: Float get() = activity.window.decorView.height.toFloat()
 
     fun tick(draw: Boolean = true) {
       now += stepNs
@@ -286,4 +344,100 @@ class R40B1ScreenRefreshAnimationTest {
       }
     }
   }
+
+  @Test
+  fun `pull manuale rivela i raggi durante il trascinamento, non ha buchi al rilascio ed esce senza scatti`() =
+    runScenario(blankChrome = true, onRefreshRequested = { isRefreshing = true }) {
+      assertFalse("a riposo iniziale 0 awaiter", clock.hasAwaiters)
+      val baseline = capture()
+      try {
+        val cx = widthPx * 0.5f
+        val startY = heightPx * 0.30f
+
+        // 1. Pull annullato prima della soglia: la rotella deve comunque comparire durante il trascinamento e rientrare.
+        touchDown(cx, startY)
+        val cancelDrag = mutableListOf<Double>()
+        for (step in 1..6) {
+          touchMove(cx, startY + step * 35f)
+          tick()
+          cancelDrag += pullBandInk(baseline)
+        }
+        touchUp(cx, startY + 6 * 35f)
+        repeat(45) { tick() }
+        println("R40B1-SCREEN CANCEL-PULL series=$cancelDrag calls=$refreshCalls")
+        assertEquals("pull sotto soglia non deve chiamare onRefresh", 0, refreshCalls)
+        assertTrue("durante il pull sotto soglia la rotella deve comparire: $cancelDrag", cancelDrag.last() > 5.0)
+        assertTrue(
+          "durante il pull sotto soglia l'inchiostro deve crescere: $cancelDrag",
+          cancelDrag.last() > cancelDrag.first() + 2.0,
+        )
+        assertEquals("dopo rilascio sotto soglia la rotella rientra a zero", 0.0, pullBandInk(baseline), 0.01)
+        assertFalse("dopo rientro sotto soglia 0 awaiter", clock.hasAwaiters)
+
+        // 2. Pull manuale completo oltre la soglia: raggi crescenti durante il trascinamento + nessun buco al rilascio.
+        touchDown(cx, startY)
+        val dragInk = mutableListOf<Double>()
+        for (step in 1..12) {
+          touchMove(cx, startY + step * 52f)
+          tick()
+          dragInk += pullBandInk(baseline)
+        }
+        println("R40B1-SCREEN MANUAL-PULL drag=$dragInk")
+        assertTrue("durante il pull manuale la rotella deve comparire prima del rilascio: $dragInk", dragInk.last() > 50.0)
+        assertTrue(
+          "durante il pull manuale la rotella deve crescere progressivamente: $dragInk",
+          dragInk.count { it > 5.0 && it < dragInk.last() * 0.9 } >= 2,
+        )
+
+        val beforeRelease = dragInk.last()
+        touchUp(cx, startY + 12 * 52f)
+        val afterRelease = MutableList(10) {
+          tick()
+          pullBandInk(baseline)
+        }
+        println("R40B1-SCREEN MANUAL-RELEASE before=$beforeRelease after=$afterRelease calls=$refreshCalls")
+        assertEquals("il rilascio oltre soglia deve chiamare onRefresh", 1, refreshCalls)
+        assertTrue("isRefreshing deve essere attivo", isRefreshing)
+        assertTrue(
+          "nessun buco di opacità al rilascio: before=$beforeRelease after=$afterRelease",
+          afterRelease.all { it > beforeRelease * 0.7 },
+        )
+
+        // 3. Uscita da pull manuale (`isRefreshing: true -> false`): dissolvenza continua senza scatto dei raggi
+        //    quando `presence` termina prima di `overscroll.endRefresh()`.
+        isRefreshing = false
+        val exitInk = mutableListOf(afterRelease.last())
+        repeat(45) {
+          tick()
+          exitInk += pullBandInk(baseline)
+        }
+        val exitStart = exitInk.first()
+        val exitWorst = exitInk.zipWithNext().maxOf { (a, b) -> abs(b - a) }
+        val maxRelativeDrop = exitInk.zipWithNext()
+          .filter { (a, _) -> a > 10.0 }
+          .maxOfOrNull { (a, b) -> (a - b) / a } ?: 0.0
+        println("R40B1-SCREEN MANUAL-EXIT start=$exitStart end=${exitInk.last()} worst=$exitWorst maxRelDrop=$maxRelativeDrop series=${exitInk.take(22)}")
+        assertEquals("la rotella deve sparire a fine uscita", 0.0, exitInk.last(), 0.01)
+        assertTrue(
+          "nessun salto brusco dei raggi in uscita: worst=$exitWorst start=$exitStart maxRelDrop=$maxRelativeDrop series=${exitInk.take(22)}",
+          exitWorst / exitStart < 0.75 && maxRelativeDrop < 0.70,
+        )
+        assertFalse("dopo uscita da pull manuale 0 awaiter", clock.hasAwaiters)
+
+        // 4. Secondo pull manuale dopo l'uscita: deve tornare a rivelare i raggi normalmente.
+        touchDown(cx, startY)
+        val secondDrag = mutableListOf<Double>()
+        for (step in 1..8) {
+          touchMove(cx, startY + step * 52f)
+          tick()
+          secondDrag += pullBandInk(baseline)
+        }
+        touchUp(cx, startY + 8 * 52f)
+        repeat(45) { tick() }
+        println("R40B1-SCREEN SECOND-PULL drag=$secondDrag")
+        assertTrue("il secondo pull manuale deve rivelare di nuovo la rotella: $secondDrag", secondDrag.last() > 30.0)
+      } finally {
+        baseline.recycle()
+      }
+    }
 }

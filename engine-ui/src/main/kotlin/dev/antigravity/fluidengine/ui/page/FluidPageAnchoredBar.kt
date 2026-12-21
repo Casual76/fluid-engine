@@ -120,6 +120,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.text.style.TextOverflow
@@ -358,7 +361,17 @@ internal fun BoxScope.FluidAnchoredBar(
   if (hostModel) {
     HostBarPageContext(target.context ?: currentCompositionLocalContext, target.contextOwner ?: fallbackContextOwner) {
       if (barSpec?.search?.occupiesBottom != true) {
-        FluidBottomBar(registeredDeclaration, barBackdrop ?: currentGlassBackdrop(), hostMinimize, Modifier.align(Alignment.BottomCenter))
+        FluidBottomBar(
+          registeredDeclaration,
+          barBackdrop ?: currentGlassBackdrop(),
+          hostMinimize,
+          Modifier
+            .align(Alignment.BottomCenter)
+            .semantics {
+              isTraversalGroup = true
+              traversalIndex = 1f
+            },
+        )
       }
     }
   }
@@ -786,10 +799,23 @@ internal fun BoxScope.FluidAnchoredBar(
     // chiave sposterebbe il nodo causando perdita fuoco o crash `TextFieldSizeNode` al cambio tema/locale statico).
     key(overlay.page, overlay.spec.contextOwner) {
       CompositionLocalProvider(overlay.spec.context) {
-        FluidToolbarSearchOverlay(
-          overlay.spec.search!!, overlay.spec.toolbar, controlBackdrop, hostMinimize, hidden = overlay.hidden,
-          outgoing = if (overlay.leaving) remember(swap, overlay.page) { { swap.alpha(overlay.page) } } else null,
-        )
+        val search = overlay.spec.search!!
+        // R40-B1 · M-193: parità con `FluidScreen`: ricerca in alto (-0.8) prima di titolo ritirabile (-0.5) e lista (0);
+        // ricerca in basso (1) dopo la lista.
+        val searchTraversal = if (search.occupiesBottom) 1f else -0.8f
+        Box(
+          Modifier
+            .matchParentSize()
+            .semantics {
+              isTraversalGroup = true
+              traversalIndex = searchTraversal
+            },
+        ) {
+          FluidToolbarSearchOverlay(
+            search, overlay.spec.toolbar, controlBackdrop, hostMinimize, hidden = overlay.hidden,
+            outgoing = if (overlay.leaving) remember(swap, overlay.page) { { swap.alpha(overlay.page) } } else null,
+          )
+        }
       }
     }
   }

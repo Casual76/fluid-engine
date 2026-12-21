@@ -188,6 +188,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -780,9 +781,19 @@ internal class FluidScreenPointerGuard {
   var pressed: Boolean = false
     private set
 
+  /**
+   * R40-B1 · Contatore incrementato solo all'inizio di un nuovo tocco (`false -> true`): consente a
+   * `FluidScreenRefreshIndicator` di riaprire la modalità pull manuale se l'utente inizia un nuovo trascinamento
+   * mentre `overscroll.endRefresh()` sta ancora rientrando, senza reagire a un dito già posato durante lo scorrimento.
+   */
+  var pressGeneration: Int by mutableIntStateOf(0)
+    private set
+
   /** Un evento del contenitore: giu' se almeno un puntatore e' premuto (un secondo dito che si alza non basta). */
   fun observe(event: PointerEvent) {
-    pressed = event.changes.fastAny { it.pressed }
+    val nowPressed = event.changes.fastAny { it.pressed }
+    if (nowPressed && !pressed) pressGeneration++
+    pressed = nowPressed
   }
 
   /** Il modificatore se ne va (o ricomincia): nessun dito resta giu' per sempre. */
@@ -1982,6 +1993,8 @@ private fun FluidScreenLayout(
 
   // MG-02 (R36): il dito giu' sul contenitore della lista, anche fermo e anche sopra una WebView.
   val pointerGuard = remember { FluidScreenPointerGuard() }
+  val refreshTriggerPx = with(density) { FluidScreenDefaults.RefreshTrigger.toPx() }
+  val refreshHoldPx = with(density) { FluidScreenDefaults.RefreshHold.toPx() }
   val overscroll = remember(reducedMotion, listState) {
     FluidEdgeOverscrollState(
       reducedMotion = reducedMotion,
@@ -1990,10 +2003,12 @@ private fun FluidScreenLayout(
       // Il rientro orfano aspetta la fine vera del gesto invece dei ritardi fissi: un pull-to-refresh tenuto col dito
       // fermo oltre 1,2 s restava armato solo finche' arrivavano eventi di scorrimento.
       it.isScrollInProgress = pointerGuard.scrollInProgress { listState.isScrollInProgress }
+      // R40-B1: inizializza subito le soglie prima della prima composizione dell'indicatore (evita corto-circuito).
+      it.refreshTriggerPx = if (onRefresh != null) refreshTriggerPx else 0f
+      it.refreshHoldPx = refreshHoldPx
+      it.onRefresh = onRefresh
     }
   }
-  val refreshTriggerPx = with(density) { FluidScreenDefaults.RefreshTrigger.toPx() }
-  val refreshHoldPx = with(density) { FluidScreenDefaults.RefreshHold.toPx() }
   // The gesture and the work it starts are separate facts: the edge only knows how far to open and
   // what to call, and closes again when the caller says the work is done.
   SideEffect {
@@ -2171,6 +2186,7 @@ private fun FluidScreenLayout(
       FluidScreenRefreshIndicator(
         isRefreshing = isRefreshing,
         overscroll = overscroll,
+        pointerGuard = pointerGuard,
         topBarHeight = topBarHeight,
         reducedMotion = reducedMotion,
       )
@@ -2387,16 +2403,49 @@ private fun FluidScreenLayout(
 private fun BoxScope.FluidScreenRefreshIndicator(
   isRefreshing: Boolean,
   overscroll: FluidEdgeOverscrollState,
+  pointerGuard: FluidScreenPointerGuard,
   topBarHeight: Dp,
   reducedMotion: Boolean,
 ) {
-  val presence = animateFloatAsState(
-    targetValue = if (isRefreshing) 1f else 0f,
-    animationSpec = if (reducedMotion) snap() else FluidMotion.crossFade(),
-    label = "fluidScreenRefreshPresence",
-  )
+  val presence = remember { Animatable(if (isRefreshing) 1f else 0f) }
+  var wasRefreshing by remember { mutableStateOf(isRefreshing) }
+  var closingRefresh by remember { mutableStateOf(false) }
+  var closingPressGen by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(isRefreshing, reducedMotion) {
+    val justEnded = wasRefreshing && !isRefreshing
+    wasRefreshing = isRefreshing
+    if (isRefreshing) {
+      closingRefresh = false
+      if (reducedMotion) {
+        presence.snapTo(1f)
+      } else {
+        val pullAlpha = smoothStep((overscroll.refreshPull / 0.55f).coerceIn(0f, 1f))
+        if (pullAlpha > presence.value) presence.snapTo(pullAlpha)
+        if (presence.value < 1f) presence.animateTo(1f, FluidMotion.crossFade())
+      }
+    } else {
+      if (justEnded && overscroll.offsetPx > 0f) {
+        closingPressGen = pointerGuard.pressGeneration
+        closingRefresh = true
+      }
+      if (reducedMotion) {
+        presence.snapTo(0f)
+      } else if (presence.value > 0f) {
+        presence.animateTo(0f, FluidMotion.crossFade())
+      }
+    }
+  }
+  LaunchedEffect(closingRefresh, overscroll, pointerGuard) {
+    if (!closingRefresh) return@LaunchedEffect
+    // Riapre la modalità pull manuale appena la molla di `endRefresh()` torna a zero oppure inizia un nuovo tocco.
+    snapshotFlow { overscroll.offsetPx <= 0f || pointerGuard.pressGeneration != closingPressGen }.first { it }
+    closingRefresh = false
+  }
+  // Legge direttamente `overscroll.offsetPx` (stato Compose) per sottoscriversi dal primo fotogramma senza
+  // dipendere dal corto-circuito su `refreshTriggerPx`. Durante `closingRefresh` non riapre la modalità pull.
   val shown by remember(overscroll, presence) {
-    derivedStateOf { presence.value > 0f || overscroll.refreshPull > 0f }
+    derivedStateOf { presence.value > 0f || (!closingRefresh && overscroll.offsetPx > 0f) }
   }
   if (!isRefreshing && !shown) return
   val spinning by remember(isRefreshing, presence) {
@@ -2411,11 +2460,11 @@ private fun BoxScope.FluidScreenRefreshIndicator(
       .padding(top = topBarHeight)
       .graphicsLayer {
         val opened = overscroll.offsetPx.coerceAtLeast(0f)
-        val pull = overscroll.refreshPull
+        val pull = if (closingRefresh) 0f else overscroll.refreshPull
         val pullAlpha = smoothStep((pull / 0.55f).coerceIn(0f, 1f))
         val p = presence.value
         alpha = maxOf(p, pullAlpha)
-        val scale = if (reducedMotion || pull > 0f) 1f else lerp(0.85f, 1f, p)
+        val scale = if (reducedMotion || pull > 0f || opened > 0f) 1f else lerp(0.85f, 1f, p)
         scaleX = scale
         scaleY = scale
         translationY = opened * 0.5f - RefreshIndicatorSize.toPx() * 0.5f

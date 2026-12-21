@@ -1,20 +1,23 @@
 package dev.antigravity.fluidengine.wear.components
 
 import android.view.ViewConfiguration
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -72,8 +75,11 @@ internal fun rememberWearRefresh(
   val strings = LocalFluidWearRefreshStrings.current
   val callback by rememberUpdatedState(onRefresh)
   val haptics by rememberUpdatedState(LocalFluidHaptics.current)
-  val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel) {
-    WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel) {
+  // Sopravvive al cambio `refreshing: false -> true` così il passaggio dal gesto manuale alla fase di
+  // caricamento resta diretto senza dissolvenza intermedia, mentre il cambio programmatico entra/esce dolce.
+  val gestureArmed = remember(state, scope) { BooleanArray(1) }
+  val pull = remember(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, gestureArmed) {
+    WearRefresh(state, scope, threshold, stepPx, strings, refreshing, refreshFromBezel, gestureArmed) {
       haptics.play(FluidHapticEvent.Threshold)
       callback()
     }
@@ -100,6 +106,7 @@ internal class WearRefresh(
   private val strings: FluidWearRefreshStrings,
   private val refreshing: Boolean,
   private val refreshFromBezel: Boolean,
+  private val gestureArmed: BooleanArray,
   private val request: () -> Unit,
 ) : NestedScrollConnection {
   private var distance by mutableFloatStateOf(0f)
@@ -146,7 +153,10 @@ internal class WearRefresh(
     val armed = distance >= threshold && !state.canScrollBackward
     distance = 0f
     releasedNormally = false
-    if (armed) request()
+    if (armed) {
+      gestureArmed[0] = true
+      request()
+    }
     return Velocity(0f, available.y.coerceAtLeast(0f))
   }
 
@@ -154,6 +164,7 @@ internal class WearRefresh(
     turning = false
     disarmed = false
     releasedNormally = false
+    gestureArmed[0] = false
     cancel()
   }
 
@@ -164,6 +175,7 @@ internal class WearRefresh(
   internal fun disarm() {
     disarmed = true
     releasedNormally = false
+    gestureArmed[0] = false
     cancel()
   }
 
@@ -195,7 +207,10 @@ internal class WearRefresh(
       val armed = rotaryLevel >= 1f && !state.canScrollBackward
       rotaryLevel = 0f
       rotaryRelease = null
-      if (armed) request()
+      if (armed) {
+        gestureArmed[0] = true
+        request()
+      }
     }
     return true
   }
@@ -207,6 +222,13 @@ internal class WearRefresh(
     rotaryRelease = null
     rotaryLevel = 0f
     distance = 0f
+    gestureArmed[0] = false
+  }
+
+  private fun consumeGestureArmed(): Boolean {
+    val armed = gestureArmed[0]
+    gestureArmed[0] = false
+    return armed
   }
 
   @Composable
@@ -218,20 +240,34 @@ internal class WearRefresh(
       animationSpec = if (reduced) snap() else FluidMotion.snappy(),
       label = "fluid wear refresh",
     )
-    val level = when {
-      refreshing -> 1f
-      distance > 0f -> (distance / threshold).coerceAtMost(1f)
-      else -> bezel
+    // R40-B1 · n. 13: il `refreshing` cambiato da codice entra ed esce dolcemente con `crossFade`,
+    // rispettando movimento ridotto e `durationScale == 0f` e restando spento a riposo (0 fotogrammi).
+    val presence = remember { Animatable(if (refreshing) 1f else 0f) }
+    LaunchedEffect(refreshing, reduced) {
+      val target = if (refreshing) 1f else 0f
+      val fromGesture = refreshing && consumeGestureArmed()
+      if (!refreshing) gestureArmed[0] = false
+      if (reduced || fromGesture) {
+        presence.snapTo(target)
+      } else if (presence.value != target) {
+        presence.animateTo(target, FluidMotion.crossFade())
+      }
     }
-    if (level <= 0f) return
+    val visible by remember(presence) { derivedStateOf { presence.value > 0f } }
+    val gestureLevel = if (distance > 0f) (distance / threshold).coerceAtMost(1f) else bezel
+    if (!refreshing && !visible && gestureLevel <= 0f) return
+    val level = if (refreshing || visible) maxOf(gestureLevel, 1f) else gestureLevel
     val semantics = if (refreshing) Modifier.semantics {
       liveRegion = LiveRegionMode.Polite
       stateDescription = strings.refreshing
       progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     } else Modifier
+    val immediate = gestureLevel > 0f || (refreshing && (reduced || gestureArmed[0]))
     FluidEdgeLevelArc(
       level = level,
-      modifier = semantics,
+      modifier = semantics.graphicsLayer {
+        alpha = if (immediate) 1f else presence.value
+      },
       startAngle = -120f,
       sweepAngle = 60f,
       glow = if (reduced) 0.dp else FluidWearDimens.EdgeRingGlow,

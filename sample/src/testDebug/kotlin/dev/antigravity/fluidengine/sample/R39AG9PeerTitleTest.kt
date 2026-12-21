@@ -540,6 +540,75 @@ class R39AG9PeerTitleTest {
     assertEquals(1f, frame("pop", 0).compact, 0f)
   }
 
+  /** R40-B1 · D1 · Home non è mai stata ferma davanti: riaprire Dettaglio prima della posa del Pop non deve far saltare il titolo. */
+  @Test fun riapreIlDettaglioPrimaDellaPosa() {
+    enter(Scene("riapertura", 480))
+    repeat(6) { tick() }
+    assertFalse(target.morph.isMeasured)
+    assertEquals(1f, target.collapseProgress, 0f)
+    stack = listOf("Home", "Dettaglio")
+    repeat(60) { tick() }
+    assertTrue(pages.upper == "Dettaglio" && !pages.isMoving)
+    assertFalse(target.morph.isMeasured)
+    stack = listOf("Home")
+    var ticks = 0
+    while (ticks < 15) {
+      tick()
+      ticks++
+      if (pages.kind != FluidPageMove.Pop) break
+    }
+    assertTrue(
+      "ritorno non in corso dopo $ticks tick: kind=${pages.kind} measured=${target.morph.isMeasured}",
+      pages.kind == FluidPageMove.Pop && !target.morph.isMeasured,
+    )
+    val before = frame("primaRiapertura", 0).compact
+    assertEquals(0f, before, 0f)
+    stack = listOf("Home", "Dettaglio")
+    repeat(4) { i ->
+      tick()
+      val row = frame("riapertura", i)
+      assertEquals(FluidPageMove.Push, pages.kind)
+      assertTrue(
+        "salto alla riapertura al passo $i: compact=${row.compact} before=$before",
+        row.compact <= before + .001f,
+      )
+    }
+  }
+
+  /** R40-B1 · D3 · Un gesto indietro avviato durante l'arrivo peer non deve spegnere il titolo in un fotogramma. */
+  @Test fun ilGestoIndietroNonSpegneIlTitolo() {
+    fun backMidArrival(index: Int): List<Frame> {
+      val label = "backArrivo-$index"
+      val scene = Scene(label, if (index == 0) 480 else 0, index = index)
+      startAt(scene, listOf("Dettaglio", "Libreria"))
+      stack = listOf("Dettaglio", "Home")
+      tick()
+      check(pages.kind == FluidPageMove.Peer)
+      repeat(3) { tick() }
+      var shown = frame(label, 0)
+      var ticks = 0
+      while (shown.compact < .48f && pages.isMoving && ticks < 24) {
+        tick()
+        shown = frame(label, ++ticks)
+      }
+      assertTrue("interruzione fuori fase $label", shown.moving && !shown.measured && shown.compact > .4f)
+      val drag = checkNotNull(pages.beginDrag(1))
+      pages.dragTo(drag, pages.width * .2f)
+      val rows = List(6) { i -> tick(); frame(label, ticks + i + 1) }
+      assertEquals(FluidPageMove.Back, pages.kind)
+      pages.release(drag, 0f, decided = false)
+      repeat(60) { tick(draw = false) }
+      return rows
+    }
+    val expected = backMidArrival(1)
+    val actual = backMidArrival(0)
+    assertTrue("partenza sotto soglia: ${expected.first().compact}", expected.first().compact > .4f)
+    expected.zip(actual).forEachIndexed { i, (ref, row) ->
+      assertEquals("gesto indietro al passo $i", ref.compact, row.compact, .001f)
+      assertEquals("riappare il titolo grande al passo $i", 0f, row.large, 0f)
+    }
+  }
+
   @Test fun costo() {
     for ((i, y) in listOf(0 to 0, 0 to 128, 0 to 480, 1 to 0)) {
       val rows = travel(Scene("costo$i-$y", y, index = i, count = true))

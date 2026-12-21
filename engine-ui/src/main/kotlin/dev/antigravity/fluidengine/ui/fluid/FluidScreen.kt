@@ -1072,6 +1072,15 @@ internal class FluidTitleMorphState(
   private var peerBaseline by mutableFloatStateOf(Float.NaN)
 
   /**
+   * R40-B1 · D1: dimentica la misura provvisoria del cambio scheda quando la pagina è ferma dietro a un'altra
+   * (non è né in arrivo né in uscita come scheda). Scrittura sorvegliata: `Float.NaN != Float.NaN` sveglierebbe
+   * comunque gli snapshot a riposo.
+   */
+  internal fun forgetPeer() {
+    if (peerBaseline.isFinite()) peerBaseline = Float.NaN
+  }
+
+  /**
    * R39 · AG9. La prima voce può continuare sotto il titolo per centinaia di pixel. Fra schede la
    * pagina scorre solo in orizzontale, quindi la distanza verticale basta a riconoscere un titolo
    * già del tutto agganciato. Per le posizioni intermedie servono entrambe le ancore, come prima.
@@ -1143,7 +1152,7 @@ internal class FluidTitleMorphState(
     compactWidthInScreen = compactTextSize.width.toFloat()
     compactLeftInScreen = slotTopLeft.x + (slotSize.width - compactTextSize.width) / 2f
     compactBaselineInScreen = baseline
-    peerBaseline = Float.NaN
+    forgetPeer()
   }
 }
 
@@ -2040,6 +2049,10 @@ private fun FluidScreenLayout(
   Box(
     modifier = Modifier
       .fillMaxSize()
+      // R40-B1 · M-193: isola l'ordine di attraversamento della schermata autonoma (barra in alto -1 -> contenuto 0 ->
+      // barra in basso/overlay 1) rispetto a eventuali pannelli fratelli. Dentro un host di pagine la barra sta nell'host
+      // (A11-E7): non si chiude un gruppo qui così lista e barra dell'host restano nello stesso gruppo.
+      .then(if (pageBarSlot == null) Modifier.semantics { isTraversalGroup = true } else Modifier)
       .then(if (keyboard == null) Modifier else Modifier.onFocusChanged { keyboardOwnerFocused = it.hasFocus }.focusGroup())
       // F6B.13: la tastiera che un genitore ha già tolto (imePadding) non si conta due volte nel margine della lista.
       .then(if (searchRoom == null) Modifier else Modifier.fluidConsumedInsets { searchRoom.consumed = it })
@@ -2073,7 +2086,10 @@ private fun FluidScreenLayout(
       LazyColumn(
         modifier = Modifier
           .fillMaxSize()
-          .semantics { isTraversalGroup = true }
+          .semantics {
+            isTraversalGroup = true
+            traversalIndex = 0f
+          }
           // MG-02 (R36): solo osserva, nel passo Initial, prima della lista e dei suoi figli (AndroidView comprese).
           .fluidScreenPointerGuard(pointerGuard)
           .nestedScroll(overscroll)
@@ -2152,23 +2168,11 @@ private fun FluidScreenLayout(
     CompositionLocalProvider(LocalFluidPageBar provides null) { body() }
 
     if (onRefresh != null) {
-      // The indicator lives in the space the pull opens, halfway down it, so it arrives *with* the
-      // content rather than sliding over the top of it. No floating disc: iOS reveals the spinner's
-      // spokes as the finger pulls, in place, with nothing behind it.
-      FluidSpinner(
-        modifier = Modifier
-          .align(Alignment.TopCenter)
-          .padding(top = topBarHeight)
-          .graphicsLayer {
-            val opened = overscroll.offsetPx.coerceAtLeast(0f)
-            val pull = overscroll.refreshPull
-            alpha = if (isRefreshing) 1f else smoothStep((pull / 0.55f).coerceIn(0f, 1f))
-            translationY = opened * 0.5f - RefreshIndicatorSize.toPx() * 0.5f
-          },
-        size = RefreshIndicatorSize,
-        progress = if (isRefreshing) null else {
-          { overscroll.refreshPull }
-        },
+      FluidScreenRefreshIndicator(
+        isRefreshing = isRefreshing,
+        overscroll = overscroll,
+        topBarHeight = topBarHeight,
+        reducedMotion = reducedMotion,
       )
     }
 
@@ -2181,7 +2185,17 @@ private fun FluidScreenLayout(
       if (minimize?.hidden == true) null else FluidScreenBottomEdge(LocalFluidBottomInset.current + bottomExtra, bottomBarHeight),
     )
     if (LocalFluidPageBar.current == null && dockingSearch?.occupiesBottom != true) {
-      FluidBottomBar(toolbar, chromeBackdrop, minimize, Modifier.align(Alignment.BottomCenter))
+      FluidBottomBar(
+        toolbar,
+        chromeBackdrop,
+        minimize,
+        Modifier
+          .align(Alignment.BottomCenter)
+          .semantics {
+            isTraversalGroup = true
+            traversalIndex = 1f
+          },
+      )
     }
     val topBar: @Composable () -> Unit = {
       FluidTopBar(
@@ -2225,7 +2239,8 @@ private fun FluidScreenLayout(
           .align(Alignment.TopCenter)
           .padding(top = fluidTopChromeInset())
           .height(FluidScreenDefaults.ControlRowHeight)
-          .fillMaxWidth(FluidSelectionAnnouncementWidth),
+          .fillMaxWidth(FluidSelectionAnnouncementWidth)
+          .semantics { traversalIndex = -1f },
       )
     }
 
@@ -2243,7 +2258,18 @@ private fun FluidScreenLayout(
           )
         }
       }
-      Box(Modifier.fillMaxSize().padding(top = statusBarHeight).clipToBounds()) {
+      Box(
+        Modifier
+          .fillMaxSize()
+          .padding(top = statusBarHeight)
+          .clipToBounds()
+          // R40-B1 · M-193: titolo grande e ricerca principale della barra ritirabile si leggono dopo i comandi della
+          // barra (-1) e prima della lista (0), pur restando disegnati sopra il contenuto che scorre.
+          .semantics {
+            isTraversalGroup = true
+            traversalIndex = -0.5f
+          },
+      ) {
         if (largeTitleShown) {
           val freeSpacePx = with(density) { FluidScreenDefaults.TitleBottomSpacing.toPx() } + titleGapPx
           Box(
@@ -2290,22 +2316,115 @@ private fun FluidScreenLayout(
     }
 
     if (keyboard != null && keyboardDock != null) {
-      FluidKeyboardBarContent(keyboard, keyboardDock, chromeBackdrop, Modifier.align(Alignment.BottomCenter))
+      FluidKeyboardBarContent(
+        keyboard,
+        keyboardDock,
+        chromeBackdrop,
+        Modifier
+          .align(Alignment.BottomCenter)
+          .semantics {
+            isTraversalGroup = true
+            traversalIndex = 1f
+          },
+      )
     }
     if (dockingSearch != null && LocalFluidPageBar.current == null) {
-      FluidToolbarSearchOverlay(dockingSearch, toolbar, chromeBackdrop, minimize)
+      // R40-B1 · M-193: la ricerca ancorata in alto appartiene alla barra in alto (-0.8, prima della lista); quella
+      // ancorata in basso sta nella fascia inferiore (1, dopo la lista).
+      val searchTraversal = if (dockingSearch.occupiesBottom) 1f else -0.8f
+      Box(
+        Modifier
+          .matchParentSize()
+          .semantics {
+            isTraversalGroup = true
+            traversalIndex = searchTraversal
+          },
+      ) {
+        FluidToolbarSearchOverlay(dockingSearch, toolbar, chromeBackdrop, minimize)
+      }
     }
     CompositionLocalProvider(LocalFluidPageBar provides null) {
-      overlay(chromeBackdrop)
+      Box(
+        Modifier
+          .matchParentSize()
+          .semantics {
+            isTraversalGroup = true
+            traversalIndex = 1f
+          },
+      ) {
+        overlay(chromeBackdrop)
+      }
       if (overlayAboveChrome != null) {
-        Box(Modifier.matchParentSize().padding(top = topBarHeight).clipToBounds()
-          .then(if (hosted != null) with(hosted) { Modifier.hostedOverlay() } else Modifier)) {
+        Box(
+          Modifier
+            .matchParentSize()
+            .padding(top = topBarHeight)
+            .clipToBounds()
+            .semantics {
+              isTraversalGroup = true
+              traversalIndex = 1f
+            }
+            .then(if (hosted != null) with(hosted) { Modifier.hostedOverlay() } else Modifier),
+        ) {
           overlayAboveChrome(chromeBackdrop)
         }
       }
     }
   }
   }
+}
+
+/**
+ * R40-B1 · n. 13 · Rotella di aggiornamento di [FluidScreen]:
+ * - Durante il pull-to-refresh manuale col dito segue direttamente [FluidEdgeOverscrollState.refreshPull] (raggio per
+ *   raggio e opacità immediata, nessun ritardo e nessun buco nel passaggio da pull a `isRefreshing = true`).
+ * - Quando `isRefreshing` entra o esce da codice senza gesto del dito, anima dolcemente opacità e lieve scala con
+ *   [FluidMotion.crossFade] (o [snap] a movimento ridotto).
+ * - A riposo (`!isRefreshing`, dissolvenza chiusa e dito fermo) non compone [FluidSpinner]: 0 fotogrammi richiesti,
+ *   0 disegni e 0 ricomposizioni.
+ */
+@Composable
+private fun BoxScope.FluidScreenRefreshIndicator(
+  isRefreshing: Boolean,
+  overscroll: FluidEdgeOverscrollState,
+  topBarHeight: Dp,
+  reducedMotion: Boolean,
+) {
+  val presence = animateFloatAsState(
+    targetValue = if (isRefreshing) 1f else 0f,
+    animationSpec = if (reducedMotion) snap() else FluidMotion.crossFade(),
+    label = "fluidScreenRefreshPresence",
+  )
+  val shown by remember(overscroll, presence) {
+    derivedStateOf { presence.value > 0f || overscroll.refreshPull > 0f }
+  }
+  if (!isRefreshing && !shown) return
+  val spinning by remember(isRefreshing, presence) {
+    derivedStateOf { isRefreshing || presence.value > 0f }
+  }
+  // The indicator lives in the space the pull opens, halfway down it, so it arrives *with* the
+  // content rather than sliding over the top of it. No floating disc: iOS reveals the spinner's
+  // spokes as the finger pulls, in place, with nothing behind it.
+  FluidSpinner(
+    modifier = Modifier
+      .align(Alignment.TopCenter)
+      .padding(top = topBarHeight)
+      .graphicsLayer {
+        val opened = overscroll.offsetPx.coerceAtLeast(0f)
+        val pull = overscroll.refreshPull
+        val pullAlpha = smoothStep((pull / 0.55f).coerceIn(0f, 1f))
+        val p = presence.value
+        alpha = maxOf(p, pullAlpha)
+        val scale = if (reducedMotion || pull > 0f) 1f else lerp(0.85f, 1f, p)
+        scaleX = scale
+        scaleY = scale
+        translationY = opened * 0.5f - RefreshIndicatorSize.toPx() * 0.5f
+      },
+    size = RefreshIndicatorSize,
+    progress = if (spinning) null else {
+      { overscroll.refreshPull }
+    },
+  )
 }
 
 /**
@@ -2322,11 +2441,10 @@ internal fun FluidTitleMorphState.FollowPageHost() {
   peerArrival = remember(pageTransition, page) {
     { page != null && pageTransition?.kind == FluidPageMove.Peer && pageTransition.to == page }
   }
+  // R40-B1 · D3: in uscita conta solo `from == page`, anche su `Back` o `Pop` iniziati prima della posa.
+  // Accoppiato a D1 (`forgetPeer()` sotto): una pagina coperta senza misura propria non conserva misure vecchie.
   peerDeparture = remember(pageTransition, page) {
-    {
-      page != null && pageTransition != null && pageTransition.from == page &&
-        (pageTransition.kind == FluidPageMove.Peer || pageTransition.kind == FluidPageMove.Push)
-    }
+    { page != null && pageTransition?.from == page }
   }
   val routeFront = LocalFluidRouteFront.current
   frozen = if (pageTransition == null) {
@@ -2336,7 +2454,19 @@ internal fun FluidTitleMorphState.FollowPageHost() {
   }
   if (pageTransition != null) {
     LaunchedEffect(this, pageTransition) {
-      snapshotFlow { frozen() }.collect { stopped -> if (!stopped) refresh() }
+      snapshotFlow {
+        val hold = frozen()
+        when {
+          !hold -> 0
+          !peerArrival() && !peerDeparture() -> 1
+          else -> 2
+        }
+      }.collect { state ->
+        when (state) {
+          0 -> refresh()
+          1 -> forgetPeer()
+        }
+      }
     }
   }
 }
@@ -2972,7 +3102,13 @@ internal fun FluidTopBar(
       // del lato (un'icona in `onSurface` segue anche lei).
       GlassInkContent(shade.ink, LocalContentColor.current) {
       // F6B.10: l'anello della pillola di attività resta, piccolo, mentre la riga si ritira (fuori dal suo livello).
-      FluidActivityRetractedRing(minimize, toolbar, Modifier.padding(top = statusBar + FluidScreenDefaults.ControlRowHeight / 2))
+      FluidActivityRetractedRing(
+        minimize,
+        toolbar,
+        Modifier
+          .padding(top = statusBar + FluidScreenDefaults.ControlRowHeight / 2)
+          .semantics { traversalIndex = -1f },
+      )
       val hidden by remember(minimize) { derivedStateOf { minimize?.hidden == true } }
       if (hidden) return@GlassInkContent
       val controls = remember { FluidTopBarControls() }

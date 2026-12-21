@@ -219,10 +219,11 @@ class R39AG10PeerClockTest {
   private fun tick(step: Long, draw: Boolean = true) {
     now += step
     Snapshot.sendApplyNotifications()
+    main.idleFor(Duration.ofNanos(step))
+    Snapshot.sendApplyNotifications()
     main.idle()
     clock.sendFrame(now)
     Snapshot.sendApplyNotifications()
-    main.idleFor(Duration.ofNanos(step))
     if (draw) {
       display.setPosition(0, 0, window.width, window.height)
       val canvas = display.beginRecording()

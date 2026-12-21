@@ -125,6 +125,9 @@ internal fun interface AiAssistAttacher {
 /** Ogni quanto l'app controlla con `assist_poll` se PampAI tace: un tool lungo, o un invio perso (a occhio, 26/11/2026). */
 internal const val IdlePollMillis = 2_000L
 
+/** R40 · P-114: quanti errori transitori consecutivi su `assist_poll` prima di chiudere localmente con `interrupted`. */
+internal const val MaxPollFailures = 3
+
 /** R38 · P-32: il tempo dell'indirizzo di una foto o di una maschera (aprirlo e leggerlo), come il passo del trasferimento. */
 internal const val ImageEditTransferMillis = 60_000L
 
@@ -373,13 +376,41 @@ class AiAssistClient internal constructor(
     emit: suspend (P) -> Unit,
   ): Boolean {
     var endedHere = false
+    var pollFailures = 0
+    suspend fun drainAndFail(error: AiAssistError, local: Boolean): Boolean {
+      var changed = false
+      while (true) {
+        val rest = inbox.tryReceive().getOrNull() ?: break
+        if (handle(assembler, rest)) changed = true
+      }
+      if (assembler.finished) {
+        if (changed) emit(assembler.progress)
+        return true
+      }
+      if (assembler.fail(error)) {
+        if (local) endedHere = true
+        emit(assembler.progress)
+      } else if (changed) {
+        emit(assembler.progress)
+      }
+      return false
+    }
     suspend fun poll(after: Long): Boolean {
       val r = connection.call(AiAssistProtocol.METHOD_POLL, AiAssistProtocol.pollRequest(id, after))
-      val body = (r as? AiAssistReply.Ok)?.json
-      val error = if (r is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else AiAssistError(AiAssistError.Interrupted)
-      if (error != null) { if (assembler.fail(error)) emit(assembler.progress); return false }
-      if (assembler.add(AiAssistProtocol.eventsOf(body?.get("events") as? JsonArray))) emit(assembler.progress)
-      return true
+      if (r is AiAssistReply.Ok) {
+        pollFailures = 0
+        val body = r.json
+        val error = AiAssistProtocol.errorOf(body)
+        if (error != null) return drainAndFail(error, local = false)
+        if (assembler.add(AiAssistProtocol.eventsOf(body?.get("events") as? JsonArray))) emit(assembler.progress)
+        return true
+      }
+      // R40 · P-114: una singola lettura assist_poll fallita in modo transitorio non chiude la domanda finche'
+      // il servizio e' vivo; se gli errori persistono (o il servizio muore / rifiuta), si chiude qui con
+      // endedHere = true cosi' il collegamento manda assist_cancel prima di chiudersi.
+      val transient = r is AiAssistReply.Failed && !hostDied.isCompleted
+      if (transient && ++pollFailures < MaxPollFailures) return true
+      return drainAndFail(AiAssistError(AiAssistError.Interrupted), local = true)
     }
 
     /**
@@ -390,7 +421,8 @@ class AiAssistClient internal constructor(
       while (!assembler.finished) {
         if (assembler.confirmations != seen) return null
         if (polled) {
-          delay(config.pollIntervalMillis)
+          val died = withTimeoutOrNull(config.pollIntervalMillis) { hostDied.await(); true } == true
+          if (died) return drainAndFail(AiAssistError(AiAssistError.Interrupted), local = true)
           if (!poll(assembler.last)) return false
           continue
         }
@@ -407,11 +439,7 @@ class AiAssistClient internal constructor(
         }
         if (next === HostDied) {
           // PampAI e' morta: forse l'ultimo invio e' gia' nella casella. Se c'era la fine, l'ultimo stato e' lei (R3-S1).
-          var changed = false
-          while (true) { val rest = inbox.tryReceive().getOrNull() ?: break; if (handle(assembler, rest)) changed = true }
-          if (assembler.fail(AiAssistError(AiAssistError.Interrupted))) { endedHere = true; emit(assembler.progress) }
-          else if (changed) emit(assembler.progress)
-          return false
+          return drainAndFail(AiAssistError(AiAssistError.Interrupted), local = true)
         }
         val batch = next as String
         if (handle(assembler, batch)) emit(assembler.progress)

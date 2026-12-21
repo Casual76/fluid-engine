@@ -340,26 +340,35 @@ class AiAssistHost(
    * R39-AB · Torna l'esito: un sì dato mentre la trascrizione apre il suo archivio può non essere salvato
    * ([AiAssistChoiceOutcome.NotReady]), e allora va chiesto di nuovo.
    */
-  fun setAppConsent(packageName: String, consent: AiAssistConsentState): AiAssistChoiceOutcome {
+  fun setAppConsent(packageName: String, consent: AiAssistConsentState): AiAssistChoiceOutcome =
+    setAppConsent(packageName, consent, stamp = null)
+
+  internal fun setAppConsent(
+    packageName: String,
+    consent: AiAssistConsentState,
+    stamp: List<Long>?,
+  ): AiAssistChoiceOutcome {
     val need = AiAssistError.NeedsApp
     if (consent == AiAssistConsentState.Allowed) {
-      val outcome = changeConsent(packageName, need, consent) { consents.setAppConsent(packageName, consent) }
+      val outcome = changeConsent(packageName, need, consent, explicitStamp = stamp) { consents.setAppConsent(packageName, consent) }
       if (outcome == AiAssistChoiceOutcome.Applied) parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
       return outcome
     }
     // Come per la revoca dell'importazione, la scrittura è in fila con l'ultimo salvataggio.
     // Anche se fallisce si interrompono gli accessi, ma il chiamante riceve il fallimento.
     val retiring = ArrayList<AiAssistResultRegistry.Entry>()
-    var outcome = AiAssistChoiceOutcome.Applied
+    var outcome: AiAssistChoiceOutcome? = null
     try {
       importInbox.revoke(packageName) {
-        outcome = changeConsent(packageName, need, consent, retiring) { consents.setAppConsent(packageName, consent) }
+        outcome = changeConsent(packageName, need, consent, retiring, explicitStamp = stamp) { consents.setAppConsent(packageName, consent) }
       }
-      return outcome
+      return outcome!!
     } finally {
-      stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
-      parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
-      results?.retire(retiring)
+      if (outcome != AiAssistChoiceOutcome.Stale) {
+        stopAll(packageName, AiAssistError(AiAssistError.NotAuthorized)) { true }
+        parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
+        results?.retire(retiring)
+      }
     }
   }
 
@@ -377,8 +386,24 @@ class AiAssistHost(
 
   /** Il sì per la pagina di un'app. Toglierlo ferma le sue domande in corso che hanno una pagina. */
   fun setPageConsent(packageName: String, consent: AiAssistConsentState) {
-    synchronized(lock) { consents.setPageConsent(packageName, consent); if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsPage) }
+    setPageConsent(packageName, consent, stamp = null)
+  }
+
+  internal fun setPageConsent(
+    packageName: String,
+    consent: AiAssistConsentState,
+    stamp: List<Long>?,
+  ): AiAssistChoiceOutcome {
+    synchronized(lock) {
+      if (stamp != null && (stamp != revokedSnapshotLocked(packageName, AiAssistError.NeedsPage) ||
+          needConsent(packageName, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed)) {
+        return AiAssistChoiceOutcome.Stale
+      }
+      consents.setPageConsent(packageName, consent)
+      if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsPage)
+    }
     if (consent != AiAssistConsentState.Allowed) stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired)) { it.hasPage }
+    return AiAssistChoiceOutcome.Applied
   }
 
   /**
@@ -387,11 +412,27 @@ class AiAssistHost(
    * continua come vuole.
    */
   fun setFileConsent(packageName: String, consent: AiAssistConsentState) {
-    synchronized(lock) { consents.setFileConsent(packageName, consent); if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsFile) }
+    setFileConsent(packageName, consent, stamp = null)
+  }
+
+  internal fun setFileConsent(
+    packageName: String,
+    consent: AiAssistConsentState,
+    stamp: List<Long>?,
+  ): AiAssistChoiceOutcome {
+    synchronized(lock) {
+      if (stamp != null && (stamp != revokedSnapshotLocked(packageName, AiAssistError.NeedsFile) ||
+          needConsent(packageName, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed)) {
+        return AiAssistChoiceOutcome.Stale
+      }
+      consents.setFileConsent(packageName, consent)
+      if (consent != AiAssistConsentState.Allowed) revokedLocked(packageName, AiAssistError.NeedsFile)
+    }
     if (consent != AiAssistConsentState.Allowed) {
       // F8.63: le chat di testo non hanno file: il sì per i file non le tocca.
       stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsFile))) { it.chatId != null && !it.textChat }
     }
+    return AiAssistChoiceOutcome.Applied
   }
 
   /** Dimentica un'app: tutte le scelte tornano «da chiedere»; le sue domande in corso si fermano. */
@@ -415,19 +456,38 @@ class AiAssistHost(
    *
    * R39-AB · Torna l'esito, come [setAppConsent].
    */
-  fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState): AiAssistChoiceOutcome {
+  fun setNeedConsent(packageName: String, need: String, consent: AiAssistConsentState): AiAssistChoiceOutcome =
+    setNeedConsent(packageName, need, consent, stamp = null)
+
+  internal fun setNeedConsent(
+    packageName: String,
+    need: String,
+    consent: AiAssistConsentState,
+    stamp: List<Long>?,
+  ): AiAssistChoiceOutcome {
     when (need) {
-      AiAssistError.NeedsApp -> return setAppConsent(packageName, consent)
-      AiAssistError.NeedsPage -> setPageConsent(packageName, consent)
-      AiAssistError.NeedsFile -> setFileConsent(packageName, consent)
+      AiAssistError.NeedsApp -> return setAppConsent(packageName, consent, stamp)
+      AiAssistError.NeedsPage -> {
+        val outcome = setPageConsent(packageName, consent, stamp)
+        if (outcome != AiAssistChoiceOutcome.Applied) return outcome
+      }
+      AiAssistError.NeedsFile -> {
+        val outcome = setFileConsent(packageName, consent, stamp)
+        if (outcome != AiAssistChoiceOutcome.Applied) return outcome
+      }
       else -> {
         require(AiAssistConsentNeeds.known(need)) { "bisogno sconosciuto" }
         val retiring = ArrayList<AiAssistResultRegistry.Entry>()
+        var outcome: AiAssistChoiceOutcome? = null
         try {
-          val outcome = changeConsent(packageName, need, consent, retiring) { consents.setNeedConsent(packageName, need, consent) }
-          if (outcome != AiAssistChoiceOutcome.Applied) return outcome
+          outcome = changeConsent(
+            packageName, need, consent, retiring,
+            explicitStamp = stamp,
+            requireAppAllowed = stamp != null,
+          ) { consents.setNeedConsent(packageName, need, consent) }
+          if (outcome != AiAssistChoiceOutcome.Applied) return outcome!!
         } finally {
-          if (consent != AiAssistConsentState.Allowed) {
+          if (consent != AiAssistConsentState.Allowed && outcome != AiAssistChoiceOutcome.Stale) {
             parts.forEach { runCatching { it.consentChanged(packageName, need, consent) } }
             results?.retire(retiring)
           }
@@ -452,11 +512,14 @@ class AiAssistHost(
    */
   private fun changeConsent(
     pkg: String, need: String, consent: AiAssistConsentState,
-    retiring: MutableList<AiAssistResultRegistry.Entry> = ArrayList(), write: () -> Unit,
+    retiring: MutableList<AiAssistResultRegistry.Entry> = ArrayList(),
+    explicitStamp: List<Long>? = null,
+    requireAppAllowed: Boolean = false,
+    write: () -> Unit,
   ): AiAssistChoiceOutcome {
     val grant = consent == AiAssistConsentState.Allowed
-    // Anche supportsNeed può attendere. Un sì deve portare la generazione che aveva all'ingresso.
-    val stamp = if (grant) admissionStamp(pkg, need) else null
+    // Anche supportsNeed può attendere. Un sì deve portare la generazione che aveva all'ingresso (o prima di appAllowed, P-116).
+    val stamp = explicitStamp ?: if (grant) admissionStamp(pkg, need) else null
     val supported = need == AiAssistError.NeedsApp || consents.supportsNeed(need)
     if (grant && !supported) return AiAssistChoiceOutcome.Unsupported
     if (grant && (need == AiAssistError.NeedsTranscribe || need == AiAssistError.NeedsApp)) {
@@ -466,6 +529,9 @@ class AiAssistHost(
     }
     synchronized(lock) {
       if (stamp != null && stamp != revokedSnapshotLocked(pkg, need)) return AiAssistChoiceOutcome.Stale
+      if (requireAppAllowed && needConsent(pkg, AiAssistError.NeedsApp) != AiAssistConsentState.Allowed) {
+        return AiAssistChoiceOutcome.Stale
+      }
       if (!grant) {
         revokedLocked(pkg, need)
         if (need == AiAssistError.NeedsApp || need == AiAssistError.NeedsTranscribe) {
@@ -485,6 +551,18 @@ class AiAssistHost(
       }
     }
     return AiAssistChoiceOutcome.Applied
+  }
+
+  /** R40 · P-116 · Fotografia coerente sotto `lock` dello stato dei consensi per [AiAssistConsent.answer]. */
+  internal fun consentSnapshot(packageName: String, asked: Set<String>): AiAssistConsent.Step.Decided = synchronized(lock) {
+    val needs = if (asked.isEmpty()) emptyMap()
+    else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { needConsent(packageName, it) }
+    AiAssistConsent.Step.Decided(
+      needConsent(packageName, AiAssistError.NeedsApp),
+      consents.pageConsent(packageName),
+      consents.fileConsent(packageName),
+      needs,
+    )
   }
 
   internal fun admissionStamp(pkg: String, need: String) = synchronized(lock) { revokedSnapshotLocked(pkg, need) }

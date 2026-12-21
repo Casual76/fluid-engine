@@ -137,7 +137,8 @@ class InMemoryAiAssistConsentStore : AiAssistConsentStore {
 
 /**
  * Il registro nelle `SharedPreferences` private dell'ospite (un file, [name]). Letture dalla copia in memoria, scritture
- * con `commit` per l'app e la trascrizione, `apply` per gli altri bisogni. Un processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
+ * con `commit` per l'app, la trascrizione e la modifica delle foto (`image_edit`), `apply` per gli altri bisogni. Un
+ * processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
  */
 class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fluid-ai-assist-consents") : AiAssistConsentStore {
   private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -173,6 +174,10 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
       need == AiAssistError.NeedsTranscribe -> synchronized(this) {
         persist(packageName, prefs.edit().putString(needKey(need, packageName), AiAssistProtocol.consentId(consent)),
           consent != AiAssistConsentState.Allowed)
+      }
+      // R40 · P-127: anche il consenso per la modifica delle foto (in particolare il «no») si salva in modo sincrono.
+      need == AiAssistError.NeedsImageEdit -> synchronized(this) {
+        persist(packageName, prefs.edit().putString(needKey(need, packageName), AiAssistProtocol.consentId(consent)), revoke = false)
       }
       supportsNeed(need) -> prefs.edit().putString(needKey(need, packageName), AiAssistProtocol.consentId(consent)).apply()
     }
@@ -487,7 +492,9 @@ class AiAssistConsent(private val host: AiAssistHost) {
      * R39-AB · [notSaved]: i bisogni per cui la risposta di questo foglio, **sì o no**, non è quella salvata. Se non è vuoto
      * il foglio non si chiude come fatto. [state] dice che cosa fare per ognuno:
      *
-     * - [AiAssistConsentState.NotAsked]: Aria sta ancora aprendo i suoi archivi. Richiamare [answer] con la stessa risposta,
+     * - [AiAssistConsentState.NotAsked] (con [app] ancora [AiAssistConsentState.Allowed], oppure su un foglio che chiedeva
+     *   anche l'app `ask.askApp`): Aria sta ancora aprendo i suoi archivi (oppure «Dimentica l'app» è arrivato proprio
+     *   durante [answer] sul foglio iniziale, senza lasciare consensi orfani). Richiamare [answer] con la stessa risposta,
      *   che scrive solo ciò che è ancora da chiedere;
      * - un'altra risposta: la scelta è stata fatta altrove (un altro foglio, «App che usano PampAI») e resta quella.
      *   Richiamare [answer] non la cambia. Dirlo, soprattutto dopo un «Non consentire» che trova il sì, e offrire
@@ -495,6 +502,13 @@ class AiAssistConsent(private val host: AiAssistHost) {
      *
      * Con l'app bloccata ([app] è [AiAssistConsentState.Denied]) niente di questo foglio vale: dopo un sì [notSaved] contiene
      * solo [AiAssistError.NeedsApp], dopo un no è vuoto. Chiudere il foglio, non riprovare.
+     *
+     * R40 · P-116 · **App dimenticata col foglio aperto** ([app] è [AiAssistConsentState.NotAsked] su un foglio secondario
+     * che non chiedeva l'app, `!ask.askApp`): nessun consenso secondario è stato salvato (zero orfani) e [notSaved] elenca
+     * i bisogni del foglio rimasti [AiAssistConsentState.NotAsked]. Richiamare [answer] con lo stesso [Step.Ask] non può
+     * autorizzare l'app e continuerebbe a non salvare nulla: chiudere il foglio (o ripartire da [begin]). Grazie al timbro
+     * preso prima di `appAllowed` e verificato sotto lock per tutti e quattro i tipi di consenso (`app`, `page`, `file`,
+     * bisogni estesi) e alla lettura atomica finale, PampAI non ha bisogno di pulizie postume (`withoutOrphans`) dopo [answer].
      */
     data class Decided(
       val app: AiAssistConsentState,
@@ -605,17 +619,24 @@ class AiAssistConsent(private val host: AiAssistHost) {
     fun state(yes: Boolean) = if (yes) AiAssistConsentState.Allowed else AiAssistConsentState.Denied
     // R38 · P-31c: ogni sì si rilegge prima di scriverlo. Un foglio rimasto aperto (o due fogli insieme) non cambia una
     // scelta gia' fatta altrove: il «Non consentire» di un foglio vecchio non blocca l'app che intanto ha detto sì.
+    // R40 · P-116: tutti i timbri si prendono prima di leggere appAllowed e prima di stillOpen / supportsNeed: una revoca
+    // o «Dimentica l'app» arrivata in mezzo rende Stale ogni scrittura seguente (bisogni, pagina, file) senza lasciare orfani.
+    val appStamp = if (ask.askApp) host.admissionStamp(pkg, AiAssistError.NeedsApp) else null
+    val pageStamp = if (ask.askPage) host.admissionStamp(pkg, AiAssistError.NeedsPage) else null
+    val fileStamp = if (ask.askFile) host.admissionStamp(pkg, AiAssistError.NeedsFile) else null
+    val needStamps = if (ask.needs.isEmpty()) emptyMap() else ask.needs.associateWith { host.admissionStamp(pkg, it) }
     fun stillOpen(need: String) = host.needConsent(pkg, need) == AiAssistConsentState.NotAsked
-    if (ask.askApp && stillOpen(AiAssistError.NeedsApp)) host.setAppConsent(pkg, state(AiAssistError.NeedsApp in allowed))
+    if (ask.askApp && stillOpen(AiAssistError.NeedsApp)) host.setAppConsent(pkg, state(AiAssistError.NeedsApp in allowed), appStamp)
     val appAllowed = host.needConsent(pkg, AiAssistError.NeedsApp) == AiAssistConsentState.Allowed
-    if (ask.askPage && appAllowed && stillOpen(AiAssistError.NeedsPage)) host.setPageConsent(pkg, state(AiAssistError.NeedsPage in allowed))
-    if (ask.askFile && appAllowed && stillOpen(AiAssistError.NeedsFile)) host.setFileConsent(pkg, state(AiAssistError.NeedsFile in allowed))
+    if (ask.askPage && appAllowed && stillOpen(AiAssistError.NeedsPage)) host.setPageConsent(pkg, state(AiAssistError.NeedsPage in allowed), pageStamp)
+    if (ask.askFile && appAllowed && stillOpen(AiAssistError.NeedsFile)) host.setFileConsent(pkg, state(AiAssistError.NeedsFile in allowed), fileStamp)
     if (appAllowed) {
-      ask.needs.filter { host.consents.supportsNeed(it) && stillOpen(it) }.forEach { host.setNeedConsent(pkg, it, state(it in allowed)) }
+      ask.needs.filter { host.consents.supportsNeed(it) && stillOpen(it) }.forEach {
+        host.setNeedConsent(pkg, it, state(it in allowed), needStamps[it])
+      }
     }
     val asked = ask.requested + ask.needs
-    val needs = if (asked.isEmpty()) emptyMap() else AiAssistConsentNeeds.Extended.filter { it in asked }.associateWith { host.needConsent(pkg, it) }
-    val decided = Step.Decided(host.needConsent(pkg, AiAssistError.NeedsApp), host.consents.pageConsent(pkg), host.consents.fileConsent(pkg), needs)
+    val decided = host.consentSnapshot(pkg, asked)
     // R39-AB: il no all'app vale per tutto, e lascia gli altri da chiedere. Ogni altra risposta, sì o no, che non e' quella
     // scritta si dice: l'archivio non ancora aperto, o una scelta fatta altrove che qui non si cambia (stillOpen).
     if (decided.app == AiAssistConsentState.Denied) {

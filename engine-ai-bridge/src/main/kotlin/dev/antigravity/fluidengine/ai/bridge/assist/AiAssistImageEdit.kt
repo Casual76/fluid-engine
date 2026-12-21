@@ -523,8 +523,47 @@ data class AiAssistImageEditCapabilities(
    * leggere l'immagine.
    */
   val spendingCapActive: Boolean = false,
+  /**
+   * R40 · P-126 · Quanto aspettare prima di riprovare quando [ready] e' falso per [AiAssistError.LimitReached] o
+   * [AiAssistError.Busy]: l'ospite lo conserva e lo restituisce all'app invece di azzerarlo.
+   */
+  val retryAfterMillis: Long? = null,
 ) {
   override fun toString() = "AiAssistImageEditCapabilities(ready=$ready, nativeMask=$nativeMask)"
+
+  /** La firma della R39 (12 parametri), senza [retryAfterMillis]: mantenuta per la compatibilita' binaria. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    ready: Boolean = true,
+    refusal: String? = null,
+    reason: String? = null,
+    cost: String = AiAssistImageEdit.CostUnknown,
+    service: String? = null,
+    model: String? = null,
+    nativeMask: Boolean = false,
+    longSide: Int = 2048,
+    inputLongSide: Int = 2048,
+    aspectRatios: List<String> = emptyList(),
+    perDay: Int? = null,
+    spendingCapActive: Boolean = false,
+  ) : this(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, spendingCapActive, null)
+
+  /** La `copy` della R39 (12 parametri): firma JVM mantenuta. */
+  @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    ready: Boolean = this.ready,
+    refusal: String? = this.refusal,
+    reason: String? = this.reason,
+    cost: String = this.cost,
+    service: String? = this.service,
+    model: String? = this.model,
+    nativeMask: Boolean = this.nativeMask,
+    longSide: Int = this.longSide,
+    inputLongSide: Int = this.inputLongSide,
+    aspectRatios: List<String> = this.aspectRatios,
+    perDay: Int? = this.perDay,
+    spendingCapActive: Boolean = this.spendingCapActive,
+  ): AiAssistImageEditCapabilities = AiAssistImageEditCapabilities(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, spendingCapActive, retryAfterMillis)
 
   /** La firma di P-32 (11 parametri), senza [spendingCapActive]: mantenuta per la compatibilita' binaria. */
   @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
@@ -540,7 +579,7 @@ data class AiAssistImageEditCapabilities(
     inputLongSide: Int = 2048,
     aspectRatios: List<String> = emptyList(),
     perDay: Int? = null,
-  ) : this(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, false)
+  ) : this(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, false, null)
 
   /** La `copy` di P-32 (11 parametri): firma JVM mantenuta. */
   @Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
@@ -556,7 +595,7 @@ data class AiAssistImageEditCapabilities(
     inputLongSide: Int = this.inputLongSide,
     aspectRatios: List<String> = this.aspectRatios,
     perDay: Int? = this.perDay,
-  ): AiAssistImageEditCapabilities = AiAssistImageEditCapabilities(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, spendingCapActive)
+  ): AiAssistImageEditCapabilities = AiAssistImageEditCapabilities(ready, refusal, reason, cost, service, model, nativeMask, longSide, inputLongSide, aspectRatios, perDay, spendingCapActive, retryAfterMillis)
 }
 
 /**

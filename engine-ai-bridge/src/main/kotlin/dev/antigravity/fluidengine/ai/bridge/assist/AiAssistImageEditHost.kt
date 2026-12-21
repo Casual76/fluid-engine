@@ -158,13 +158,15 @@ class AiAssistImageEditHost(
   override fun attach(host: AiAssistHost) {
     this.host = host
     require(host.results != null) { "assist_image_edit richiede il registro dei risultati (P-31a)" }
-    // All'avvio di PampAI: via le foto rimaste da una caduta; le ricevute prese e mai finite erano del processo di prima.
+    // All'avvio di PampAI: via le foto rimaste da una caduta e quelle già scartate con indice illeggibile; le ricevute
+    // prese e mai finite erano del processo di prima.
     runCatching { temps.cleanTemps() }
+    sweepReleased()
     runCatching { receipts.removeBefore(wallClock() - limits.receiptMillis) }
     runCatching { receipts.all() }.getOrDefault(emptyList()).filter { it.accepted && !it.finished }.forEach {
       if (recover(it) != null) return@forEach
-      val spent = it.spent || it.state == AiAssistImageEdit.StateEditing
-      runCatching { receipts.put(it.copy(state = AiAssistImageEdit.StateFailed, outcome = AiAssistError.Interrupted, spent = spent)) }
+      // R40 · P-125: una ricevuta rimasta in `editing` con `spent = false` non è mai partita verso il modello/rete.
+      runCatching { receipts.put(it.copy(state = AiAssistImageEdit.StateFailed, outcome = AiAssistError.Interrupted, spent = it.spent)) }
     }
   }
 
@@ -183,8 +185,8 @@ class AiAssistImageEditHost(
    * vecchio ospite ha già scritto interrupted. R39.1 · MG-35 · Per queste un annullo o uno scarto si scrive anche senza sapere
    * quale foto è: con l'indice illeggibile non si trova, e senza il segno tornerebbe appena l'indice si rilegge.
    */
-  private fun recoverable(r: AiAssistImageEditReceipt): Boolean = r.accepted && !r.released &&
-    (r.state == AiAssistImageEdit.StateEditing || (r.spent && r.state == AiAssistImageEdit.StateFailed &&
+  private fun recoverable(r: AiAssistImageEditReceipt): Boolean = r.accepted && !r.released && r.spent &&
+    (r.state == AiAssistImageEdit.StateEditing || (r.state == AiAssistImageEdit.StateFailed &&
       (r.outcome == AiAssistError.Interrupted || r.reason == AiAssistImageEdit.ReasonDeliveryTimeout ||
         (r.outcome == AiAssistError.NoSpace && r.resultId != null))))
 
@@ -212,9 +214,15 @@ class AiAssistImageEditHost(
   override fun scopeBlock(caller: AiAssistCaller, entry: AiAssistPolicy.Entry): JsonObject? {
     if (AiAssistPolicy.ScopeImageEdit !in entry.scopes) return null
     val caps = capabilities(caller)
-    val reason = if (caps.ready) null else caps.reason?.let { AiAssistRedaction.reason(it) }
-      ?: AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady).message()
+    val reason = if (caps.ready) null else caps.reason?.let { AiAssistRedaction.reason(it) } ?: capsRefusal(caps).message()
     return AiAssistImageEditWire.scope(caps, consentOf(caller.packageName), limits, reason, maskAllowed = !entry.requiresHistory)
+  }
+
+  /** R40 · P-126 · Conserva `retryAfterMillis` anche per i rifiuti arrivati da `capabilities` (es. `limit_reached`). */
+  private fun capsRefusal(caps: AiAssistImageEditCapabilities): AiAssistError {
+    val code = caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady
+    val retry = caps.retryAfterMillis?.takeIf { it > 0L }
+    return AiAssistError(code, retryAfterMillis = retry)
   }
 
   /** Il sì per le foto come lo vede l'app: un «no» all'app o alle foto vale «no»; tutti e due sì, sì. */
@@ -268,7 +276,7 @@ class AiAssistImageEditHost(
       if (listener != null && !op.finished) op.listener = listener
       return AiAssistHost.AskOutcome(duplicate(op.request.opId, op.requestId), null)
     }
-    receipts.get(key)?.let { old ->
+    runCatching { receipts.get(key) }.getOrElse { return refuse(AiAssistError(AiAssistError.NotReady)) }?.let { old ->
       if (!old.accepted && old.outcome == AiAssistError.Cancelled) return refuse(AiAssistError(AiAssistError.Cancelled))
       return AiAssistHost.AskOutcome(duplicate(r.opId, null), null)
     }
@@ -277,7 +285,7 @@ class AiAssistImageEditHost(
     sweepReceipts()
     // 5–6. Il modello e «Solo gratuiti», prima della rete.
     val caps = capabilities(caller)
-    if (!caps.ready) return refuse(AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady))
+    if (!caps.ready) return refuse(capsRefusal(caps))
     // R38 · P-35 (H4, V2-9, prova 31): prezzo sconosciuto con tetto in denaro -> price_unknown_with_cap prima di leggere.
     if (caps.cost == AiAssistImageEdit.CostUnknown && caps.spendingCapActive) {
       return refuse(AiAssistError(AiAssistError.PriceUnknownWithCap))
@@ -302,7 +310,8 @@ class AiAssistImageEditHost(
       if (authority == null || runCatching { reader.providerOwner(authority) }.getOrNull() != pkg) return refuse(AiAssistError(AiAssistError.NotAuthorized))
     }
     val requestId = UUID.randomUUID().toString()
-    val receiptsNow = runCatching { receipts.all() }.getOrDefault(emptyList())
+    // R40 · P-129: se il deposito delle ricevute è illeggibile non azzerare i tetti su lista vuota.
+    val receiptsNow = runCatching { receipts.all().toList() }.getOrElse { return refuse(AiAssistError(AiAssistError.NotReady)) }
     val op = synchronized(lock) {
       // Sotto lo stesso lucchetto: i limiti e il posto. Due richieste insieme non passano entrambe dall'ultimo posto, e una
       // richiesta che sta ancora scrivendo la sua ricevuta conta gia' nei limiti al minuto e al giorno.
@@ -344,14 +353,14 @@ class AiAssistImageEditHost(
       ?: return refuseStart(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsImages)))
     val key = AiAssistImageEdit.receiptKey(pkg, opId)
     synchronized(lock) { jobs[key] }?.let { return AiAssistImageEditStart.Started(opId, duplicate = true) }
-    receipts.get(key)?.let { old ->
+    runCatching { receipts.get(key) }.getOrElse { return refuseStart(AiAssistError(AiAssistError.NotReady)) }?.let { old ->
       if (!old.accepted && old.outcome == AiAssistError.Cancelled) return refuseStart(AiAssistError(AiAssistError.Cancelled))
       return AiAssistImageEditStart.Started(opId, duplicate = true)
     }
     if (!host.readyForAssist()) return refuseStart(AiAssistError(AiAssistError.NotReady))
     sweepReceipts()
     val caps = capabilities(caller)
-    if (!caps.ready) return refuseStart(AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady))
+    if (!caps.ready) return refuseStart(capsRefusal(caps))
     if (caps.cost == AiAssistImageEdit.CostUnknown && caps.spendingCapActive) {
       return refuseStart(AiAssistError(AiAssistError.PriceUnknownWithCap))
     }
@@ -384,7 +393,8 @@ class AiAssistImageEditHost(
       sourceKey = sourceKey,
     )
     val requestId = UUID.randomUUID().toString()
-    val receiptsNow = runCatching { receipts.all() }.getOrDefault(emptyList())
+    // R40 · P-129: se il deposito delle ricevute è illeggibile non azzerare i tetti su lista vuota.
+    val receiptsNow = runCatching { receipts.all().toList() }.getOrElse { return refuseStart(AiAssistError(AiAssistError.NotReady)) }
     val op = synchronized(lock) {
       pruneLocked()
       jobs[key]?.let { return AiAssistImageEditStart.Started(opId, duplicate = true) }
@@ -427,11 +437,45 @@ class AiAssistImageEditHost(
     return AiAssistImageEditStart.Started(opId, duplicate = false)
   }
 
+  /**
+   * R40 · Pulizia periodica delle ricevute scadute e delle foto nell'indice la cui ricevuta risulta gia' `released`
+   * (ereditate da uno scarto con indice illeggibile dopo un riavvio).
+   */
+  fun sweep() {
+    if (!::host.isInitialized) return
+    runCatching { registry.sweep() }
+    sweepReleased()
+    val now = wallClock()
+    synchronized(lock) { lastSweep = now }
+    runCatching { receipts.removeBefore(now - limits.receiptMillis) }
+  }
+
+  /** Seguito R39.1: toglie dall'indice e dal disco le foto di modifiche la cui ricevuta risulta già `released`. */
+  private fun sweepReleased() {
+    if (!::host.isInitialized) return
+    val all = runCatching { receipts.all().toList() }.getOrNull() ?: return
+    for (r in all) {
+      if (!r.released) continue
+      val ids = buildSet {
+        r.resultId?.let { add(it) }
+        runCatching {
+          registry.forOp(r.packageName, r.opId)
+            .filter { it.kind == AiAssistResult.KindEdit }
+            .forEach { add(it.id) }
+        }
+      }
+      if (ids.isNotEmpty()) runCatching { registry.release(r.packageName, ids) }
+    }
+  }
+
   /** Le ricevute oltre le 24 ore se ne vanno, al piu' una volta all'ora (e all'avvio). */
   private fun sweepReceipts() {
     val now = wallClock()
     val due = synchronized(lock) { if (now - lastSweep < 3_600_000L) false else { lastSweep = now; true } }
-    if (due) runCatching { receipts.removeBefore(now - limits.receiptMillis) }
+    if (due) {
+      sweepReleased()
+      runCatching { receipts.removeBefore(now - limits.receiptMillis) }
+    }
   }
 
   private var lastSweep = Long.MIN_VALUE / 2
@@ -458,12 +502,30 @@ class AiAssistImageEditHost(
     }
     val now = wallClock()
     val keys = HashSet<String>()
-    val starts = ArrayList<Long>()
-    for (r in written) if (r.packageName == pkg && r.accepted && keys.add(r.key)) starts += r.atMillis
-    for (o in jobs.values) if (o.caller.packageName == pkg && keys.add(o.key)) starts += o.acceptedAt
-    val minute = starts.filter { it > now - 60_000L }
+    val minuteStarts = ArrayList<Long>()
+    val dayStarts = ArrayList<Long>()
+    // R40 · P-123: il limite al minuto resta invariato (tutti gli accettati). Per il tetto del giorno contano solo:
+    // operazioni vive, `spent = true`, e chiusure da «no» della persona o conferma scaduta (anti-spam consenso);
+    // esclusi gli altri `spent = false` come `not_sent` senza rete o `busy`. Prima `jobs` (stato più fresco sotto lock).
+    for (o in jobs.values) {
+      if (o.caller.packageName == pkg && o.receipt?.accepted != false && keys.add(o.key)) {
+        minuteStarts += o.acceptedAt
+        if (!o.finished || o.spent || o.error?.code == AiAssistError.Cancelled || o.error?.code == AiAssistError.Timeout) {
+          dayStarts += o.acceptedAt
+        }
+      }
+    }
+    for (r in written) {
+      if (r.packageName == pkg && r.accepted && keys.add(r.key)) {
+        minuteStarts += r.atMillis
+        if (!r.finished || r.spent || r.outcome == AiAssistError.Cancelled || r.outcome == AiAssistError.Timeout) {
+          dayStarts += r.atMillis
+        }
+      }
+    }
+    val minute = minuteStarts.filter { it > now - 60_000L }
     if (minute.size >= limits.perMinute) return AiAssistError(AiAssistError.LimitReached, retryAfterMillis = (minute.min() + 60_000L - now).coerceAtLeast(1L))
-    val day = starts.filter { it > now - 86_400_000L }
+    val day = dayStarts.filter { it > now - 86_400_000L }
     val cap = caps.perDay ?: limits.perDay
     if (day.size >= cap) return AiAssistError(AiAssistError.LimitReached, retryAfterMillis = (day.min() + 86_400_000L - now).coerceAtLeast(1L))
     return null
@@ -540,9 +602,9 @@ class AiAssistImageEditHost(
         if (!yes) return fail(op, AiAssistError(AiAssistError.Cancelled))
         // R38 · P-35 (H4/V3-13): approva permanentemente un modello `unknown` SOLO quando l'utente ha effettivamente
         // visto e accettato il foglio H4/V3-13 («senza un limite di spesa»), mai su conferme puntuali (`touched`,
-        // `background` o `raffica`).
+        // `background` o `raffica`). R40 · P-128: passa anche `opId`.
         if (decision.unknownPriceFirstTime) {
-          runCatching { approvals.approve(op.caller.packageName, modelKey(caps)) }
+          runCatching { approvals.approve(op.caller.packageName, modelKey(caps), op.request.opId) }
         }
         synchronized(lock) { op.confirmed = true }
       }
@@ -611,7 +673,7 @@ class AiAssistImageEditHost(
   private fun isKeyboardBurst(op: Op): Boolean {
     val pkg = op.caller.packageName
     val cutoff = op.acceptedAt - limits.keyboardBurstWindowMillis
-    val written = runCatching { receipts.all() }.getOrDefault(emptyList())
+    val written = runCatching { receipts.all().toList() }.getOrElse { return true }
     val keys = HashSet<String>()
     var count = 0
     for (r in written) {
@@ -854,20 +916,21 @@ class AiAssistImageEditHost(
     if (synchronized(lock) { jobs[key]?.worker?.isCompleted == false }) return AiAssistImageEditWorkResult.Failure
     val receipt = runCatching { receipts.get(key) }.getOrNull() ?: return AiAssistImageEditWorkResult.Failure
     if (receipt.finished) return AiAssistImageEditWorkResult.Failure
-    val spent = receipt.state == AiAssistImageEdit.StateEditing || receipt.spent
+    val alreadyEditing = receipt.state == AiAssistImageEdit.StateEditing || receipt.spent
     var relaunched: Op? = null
     val op = synchronized(lock) {
       val o = jobs[key]
       // Un altro lavoratore può avere preso il posto durante la lettura della ricevuta.
       if (o != null && (o.finished || o.worker?.isCompleted == false)) return AiAssistImageEditWorkResult.Failure
-      if (spent || o == null || o.abandoned) null
+      if (alreadyEditing || o == null || o.abandoned) null
       else if (o.started.isCompleted) { relaunched = o; null }
       else o.also { it.started.complete(Unit); it.worker = coroutineContext[Job] }
     }
-    if (spent) {
+    if (alreadyEditing) {
       if (recover(receipt) != null) return AiAssistImageEditWorkResult.Failure
       // Un lavoratore rilanciato dopo la morte del processo: chiude, senza richiamare il servizio.
-      runCatching { receipts.put(receipt.copy(state = AiAssistImageEdit.StateFailed, outcome = AiAssistError.Interrupted, spent = true)) }
+      // R40 · P-125: conserva `receipt.spent` senza forzarlo a true se non era mai partito verso la rete.
+      runCatching { receipts.put(receipt.copy(state = AiAssistImageEdit.StateFailed, outcome = AiAssistError.Interrupted, spent = receipt.spent)) }
       synchronized(lock) { jobs[key] }?.let { fail(it, AiAssistError(AiAssistError.Interrupted)) }
       note("image_edit: lavoratore rilanciato, chiusa senza servizio")
       return AiAssistImageEditWorkResult.Failure
@@ -914,7 +977,7 @@ class AiAssistImageEditHost(
   private suspend fun editNow(op: Op, instruction: String) {
     // La guardia all'invio (PA-06): il modello effettivo di adesso, prima della rete.
     val caps = capabilities(op.caller)
-    if (!caps.ready) return fail(op, AiAssistError(caps.refusal?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.NotReady))
+    if (!caps.ready) return fail(op, capsRefusal(caps))
     if (caps.cost == AiAssistImageEdit.CostUnknown && caps.spendingCapActive) {
       return fail(op, AiAssistError(AiAssistError.PriceUnknownWithCap))
     }
@@ -1179,7 +1242,7 @@ class AiAssistImageEditHost(
   )
 
   private fun fail(op: Op, error: AiAssistError) {
-    val (listener, receipt) = synchronized(lock) {
+    val (listener, receipt, pending) = synchronized(lock) {
       if (op.finished) return
       op.finished = true
       op.finishedAt = clock()
@@ -1193,9 +1256,24 @@ class AiAssistImageEditHost(
         reason = error.reason, retryAfterMillis = error.retryAfterMillis, spent = op.spent)
       val listener = op.listener
       op.listener = null
-      listener to op.receipt
+      Triple(listener, op.receipt, previous.resultId)
     }
     op.reservation?.cancel()
+    // R40 · P-122: se l'esito significa scarto/annullo, ritira file e indice PRIMA di scrivere la ricevuta e di emettere
+    // l'evento terminale verso l'app, così una morte del processo subito dopo non lascia foto vive dopo «annullata».
+    if (meansDiscard(error)) {
+      val ids = buildSet {
+        pending?.let { add(it) }
+        if (op.spent) {
+          runCatching {
+            registry.forOp(op.caller.packageName, op.request.opId)
+              .filter { it.kind == AiAssistResult.KindEdit }
+              .forEach { add(it.id) }
+          }
+        }
+      }
+      if (ids.isNotEmpty()) runCatching { registry.release(op.caller.packageName, ids) }
+    }
     receipt?.let { runCatching { receipts.put(it) } }
     cleanInputs(op)
     // A ogni esito la copia di PampAI se ne va, e lo si dice (Allegato A § 10, prova 21), anche prima della chiamata.

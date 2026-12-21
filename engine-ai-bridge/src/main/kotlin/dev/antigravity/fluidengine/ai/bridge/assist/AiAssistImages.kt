@@ -376,6 +376,13 @@ fun interface AiAssistWebProvider {
 interface AiAssistImageEditApprovals {
   fun isApproved(packageName: String, modelKey: String): Boolean
   fun approve(packageName: String, modelKey: String)
+
+  /**
+   * R40 · P-128 · Registra la prima approvazione per [packageName] e [modelKey] portando anche l'[opId] della
+   * modifica confermata dall'utente. Di serie delega ad [approve] senza `opId` per piena compatibilita' binaria.
+   */
+  fun approve(packageName: String, modelKey: String, opId: String) = approve(packageName, modelKey)
+
   fun revoke(packageName: String, modelKey: String? = null)
 }
 

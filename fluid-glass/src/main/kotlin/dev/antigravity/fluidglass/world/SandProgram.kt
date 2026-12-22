@@ -19,6 +19,7 @@ internal enum class SandKind(val code: Int, val flag: String) {
  * @param shadowSteps passi dell'ombra portata: 9 o 5.
  * @param noiseLevels livelli di rumore: 2, o 1.
  * @param patchOnly quando si muove solo il vetro, si ridisegna il riquadro attorno: il resto resta in un'immagine gia' pronta.
+ *   Sul Tab S9 e sull'S25 ha perso piu' fotogrammi della resa intera (22/12/2026): resta solo per il banco.
  * @param scale risoluzione della sabbia rispetto allo schermo: 1, oppure meno e poi ingrandita.
  * @param singleProgram un programma solo per tutte le scene invece di uno per scena: meno compilazioni, piu' lavoro per pixel.
  */
@@ -29,7 +30,15 @@ data class SandOptions(
   val patchOnly: Boolean = false,
   val scale: Float = 1f,
   val singleProgram: Boolean = false,
-)
+) {
+  companion object {
+    /** Oltre questi pixel la sabbia si calcola a tre quarti e si ingrandisce. Il Galaxy S25 ne ha 2,5 milioni, il Tab S9 4,1. */
+    private const val ManyPixels = 3_200_000
+
+    /** La resa di serie per una finestra: conta quanti pixel ci sono da calcolare, non se e' un telefono o un tablet. */
+    fun forWindow(widthPx: Int, heightPx: Int): SandOptions = SandOptions(scale = if (widthPx.toLong() * heightPx > ManyPixels) .75f else 1f)
+  }
+}
 
 /** Che cosa deve saper fare un programma. Dipende solo dai passi e dalle scorciatoie: cosi' si prepara prima. */
 internal data class SandProgramKey(

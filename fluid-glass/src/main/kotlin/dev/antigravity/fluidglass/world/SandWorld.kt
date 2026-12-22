@@ -26,18 +26,24 @@ import kotlinx.coroutines.withContext
  *
  * Si usa dal filo principale, salvo [prepare]. [draw] su un passo mai preparato funziona, ma fa i conti li' per li'.
  *
+ * @param options la resa; nullo, quella di serie per la finestra ([SandOptions.forWindow]).
  * @param density pixel per dp della finestra. @param largeText il testo di sistema e' al 200%: il titolo sale, come nella pagina.
  */
 class SandWorld(
   private val density: Float,
   private val largeText: Boolean = false,
   private val assets: AssetManager? = null,
-  private val options: () -> SandOptions = { SandOptions() },
+  private val options: () -> SandOptions? = { null },
 ) : World {
   private val store = SandStore()
   private val painter: SandPainter? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) SandPainter(store) else null
   private val images = SandImages(assets)
   private var prepared by mutableIntStateOf(0)
+
+  private fun chosen(layout: SandLayout): SandOptions = options() ?: SandOptions.forWindow(layout.widthPx, layout.heightPx)
+
+  /** Solo per il banco: quante volte si disegna tutto ([SandPainter.load]). */
+  internal fun load(times: Int) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) painter?.load = times }
 
   /** Dove stanno pista, cifre, duna e titolo per una finestra di queste misure. */
   fun layout(size: IntSize): SandLayout = store.layout(size.width, size.height, density, largeText)
@@ -46,7 +52,7 @@ class SandWorld(
     if (size.width <= 0 || size.height <= 0) return
     withContext(Dispatchers.Default) {
       val layout = layout(size)
-      if (painter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) painter.prepare(step, layout, options()) else images.prepare(step, layout)
+      if (painter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) painter.prepare(step, layout, chosen(layout)) else images.prepare(step, layout)
     }
     prepared++
   }
@@ -56,7 +62,7 @@ class SandWorld(
     val layout = store.layout(size.width.roundToInt(), size.height.roundToInt(), density, largeText)
     val canvas = drawContext.canvas.nativeCanvas
     if (painter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated) {
-      painter.draw(canvas, layout, options(), from, to, front, input)
+      painter.draw(canvas, layout, chosen(layout), from, to, front, input)
       if (painter.isCold) prepared++
     } else {
       images.draw(canvas, layout, from, to, front, input)

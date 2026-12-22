@@ -37,14 +37,24 @@ internal class SandPainter(private val store: SandStore) {
   /** Programmi pronti ma mai disegnati: il primo disegno li compila per la scheda grafica, e si fa in un angolo coperto. */
   private val cold = ConcurrentLinkedQueue<SandProgramKey>()
 
-  private val whole = SandNode("sabbia")
-  private val still = SandNode("sabbia ferma")
-  private val stillImage = RenderNode("sabbia ferma, immagine").apply { setUseCompositingLayer(true, null) }
-  private val patch = SandNode("sabbia attorno al vetro")
-  private val places = List(3) { SandNode("luogo $it") }
+  /** I nodi di una passata intera. L'app ne usa una; il banco ne usa molte per caricare la scheda grafica. */
+  private inner class Nodes {
+    val whole = SandNode("sabbia")
+    val still = SandNode("sabbia ferma")
+    val stillImage = RenderNode("sabbia ferma, immagine").apply { setUseCompositingLayer(true, null) }
+    val patch = SandNode("sabbia attorno al vetro")
+    val places = List(3) { SandNode("luogo $it") }
+    var stillKey: Any? = null
+    var lastHour = Float.NaN; var lastScroll = Float.NaN
+  }
+  private val passes = ArrayList<Nodes>()
   private val warm = SandNode("sabbia, prova")
-  private var stillKey: Any? = null
-  private var lastHour = Float.NaN; private var lastScroll = Float.NaN
+
+  /**
+   * Quante volte si disegna tutto, una sopra l'altra. Nell'app e' sempre uno. Il banco lo alza per far lavorare la scheda senza pause: solo
+   * cosi' il tempo fra un fotogramma e l'altro dice il lavoro vero, senza le attese che Android conta dentro `GPU_DURATION`.
+   */
+  var load = 1
 
   private val stones = FloatArray(32); private val stoneShapes = FloatArray(32); private val stoneBox = FloatArray(4); private var stoneCount = 0
   private val ripples = FloatArray(24)
@@ -86,53 +96,51 @@ internal class SandPainter(private val store: SandStore) {
   // --- disegno
 
   fun draw(canvas: Canvas, layout: SandLayout, o: SandOptions, from: Step, to: Step, front: Front?, input: WorldInput) {
-    val w = layout.widthPx; val h = layout.heightPx
     warmOne(canvas, layout, o)
+    while (passes.size < load) passes.add(Nodes())
+    while (passes.size > load) passes.removeAt(passes.lastIndex)
+    for (i in 0 until load) draw(canvas, passes[i], layout, o, from, to, front, input)
+  }
+
+  private fun draw(canvas: Canvas, n: Nodes, layout: SandLayout, o: SandOptions, from: Step, to: Step, front: Front?, input: WorldInput) {
+    val w = layout.widthPx; val h = layout.heightPx
     val views = input.place?.views.orEmpty()
     val covered = views.any { covers(it, w, h) }
     if (!covered) {
       readStones(layout, from, to, front, input)
       val p = program(key(from, to, front != null, o))
-      val area = if (o.patchOnly && front == null && input.trace == null && input.ripples.isEmpty() && steady(to, input)) patchArea(layout, to) else null
-      lastHour = input.hour; lastScroll = input.scroll
+      val area = if (o.patchOnly && front == null && input.trace == null && input.ripples.isEmpty() && steady(n, to, input)) patchArea(layout, to) else null
+      n.lastHour = input.hour; n.lastScroll = input.scroll
       if (area == null) {
         bind(p, layout, from, to, front, input, true)
-        whole.record(p, 0, 0, w, h, 0f, 0f, 1f / layout.pxPerDp, o, layout.pxPerDp)
-        whole.drawOn(canvas)
+        n.whole.record(p, 0, 0, w, h, 0f, 0f, layout, o)
+        val gap = hole(views, w, h)
+        if (gap == null) n.whole.drawOn(canvas) else strips(gap, w, h) { a, b, c, d -> n.whole.drawOn(canvas, a, b, c, d) }
       } else {
         val k = listOf(layout, to, o, if (to == Step.Collect) input.hour else 0f, if (to == Step.Engine) input.scroll else 0f)
-        if (k != stillKey) {
-          stillKey = k
+        if (k != n.stillKey) {
+          n.stillKey = k
           bind(p, layout, from, to, null, input, false)
-          still.record(p, 0, 0, w, h, 0f, 0f, 1f / layout.pxPerDp, o, layout.pxPerDp)
-          stillImage.setPosition(0, 0, w, h)
-          still.drawOn(stillImage.beginRecording(w, h)); stillImage.endRecording()
+          n.still.record(p, 0, 0, w, h, 0f, 0f, layout, o)
+          n.stillImage.setPosition(0, 0, w, h)
+          n.still.drawOn(n.stillImage.beginRecording(w, h)); n.stillImage.endRecording()
         }
-        canvas.drawRenderNode(stillImage)
+        canvas.drawRenderNode(n.stillImage)
         if (area[2] > area[0] && area[3] > area[1]) {
           bind(p, layout, from, to, null, input, true)
-          patch.record(p, area[0], area[1], area[2] - area[0], area[3] - area[1], area[0] / layout.pxPerDp, area[1] / layout.pxPerDp, 1f / layout.pxPerDp, o, layout.pxPerDp)
-          patch.drawOn(canvas)
+          n.patch.record(p, area[0], area[1], area[2] - area[0], area[3] - area[1], area[0] / layout.pxPerDp, area[1] / layout.pxPerDp, layout, o)
+          n.patch.drawOn(canvas)
         }
       }
     }
-    views.take(places.size).forEachIndexed { i, v -> drawPlace(canvas, places[i], layout, o, v) }
-  }
-
-  /**
-   * Vero se il luogo copre tutta la finestra: allora la sabbia sotto non si calcola. Un angolo tondo di raggio r lascia scoperto l'angolo della
-   * finestra solo se sporge meno di r * (1 - 1/radice di 2), cioe' 0,293 r.
-   */
-  internal fun covers(v: PlaceView, w: Int, h: Int): Boolean {
-    val c = v.corner * .293f; val b = v.bounds
-    return v.alpha >= 1f && b.left + c <= 0f && b.top + c <= 0f && b.right - c >= w && b.bottom - c >= h
+    n.places.forEachIndexed { i, node -> if (i < views.size) drawPlace(canvas, node, layout, o, views[i]) else node.release() }
   }
 
   /** Vero se attorno al vetro la sabbia non cambia: col sole cambia sempre, col comando solo finche' l'ora si muove, nella fine finche' si scorre. */
-  private fun steady(step: Step, input: WorldInput): Boolean = when (step) {
+  private fun steady(n: Nodes, step: Step, input: WorldInput): Boolean = when (step) {
     Step.Sun -> false
-    Step.Collect -> input.hour == lastHour
-    Step.Engine -> input.scroll == lastScroll
+    Step.Collect -> input.hour == n.lastHour
+    Step.Engine -> input.scroll == n.lastScroll
     else -> true
   }
 
@@ -246,7 +254,7 @@ internal class SandPainter(private val store: SandStore) {
       }
       p.light.set("uBox", NoBox); p.light.set("uPunto", 0f, 0f); p.light.set("uOmV", 0f); p.light.set("uFumo", .34f)
       p.light.set("uLc", layout.width * .4f, layout.height * .35f); p.light.set("uLr", layout.height * 1.3f)
-      node.record(p, x0, y0, x1 - x0, y1 - y0, originX, originY, dpPerPx, o, d)
+      node.record(p, x0, y0, x1 - x0, y1 - y0, originX, originY, layout, o, dpPerPx)
       node.content = content
     }
     node.place(x0, y0)
@@ -278,7 +286,7 @@ internal class SandPainter(private val store: SandStore) {
       for (n in Inputs) s.set(n, SandTables.empty)
       s.set("uGamma", 0f, 1f); s.set("uZT", 2f, 2f); s.set("uZR", 0f, 0f, 1f, 1f)
     }
-    warm.record(p, 0, 0, 8, 8, 0f, 0f, 1f / layout.pxPerDp, o, layout.pxPerDp)
+    warm.record(p, 0, 0, 8, 8, 0f, 0f, layout, o)
     warm.drawOn(canvas)
   }
 
@@ -289,13 +297,14 @@ internal class SandPainter(private val store: SandStore) {
     private val node = RenderNode(name)
     private val paint = Paint().apply { blendMode = BlendMode.SRC; isDither = false }
     private var x = 0; private var y = 0; private var w = 0; private var h = 0; private var stretch = 1f
+    private var roomW = 0; private var roomH = 0
     var content: Any? = null
 
     /**
      * Registra le due passate per un riquadro di [w] x [h] pixel posato in ([x], [y]). Il pixel zero sta a ([originX], [originY]) dp, e
      * ogni pixel vale [dpPerPx] dp. Gli ingressi di scena del programma sono gia' scritti.
      */
-    fun record(p: SandProgram, x: Int, y: Int, w: Int, h: Int, originX: Float, originY: Float, dpPerPx: Float, o: SandOptions, grainDensity: Float) {
+    fun record(p: SandProgram, x: Int, y: Int, w: Int, h: Int, originX: Float, originY: Float, layout: SandLayout, o: SandOptions, dpPerPx: Float = 1f / layout.pxPerDp) {
       this.x = x; this.y = y; this.w = w; this.h = h; content = null; stretch = 1f / o.scale
       val rw = ceil(w * o.scale).toInt(); val rh = ceil(h * o.scale).toInt(); val dp = dpPerPx * stretch; val step = dp * o.heightDivisor
       // Un bordo di 20 dp oltre il riquadro: l'ombra piu' lunga cerca sabbia fino a 17,6.
@@ -305,21 +314,35 @@ internal class SandPainter(private val store: SandStore) {
       p.light.set("uLim", .5f, .5f, hw - .5f, hh - .5f); p.light.set("uPx", dp, dp); p.light.set("uOriPx", originX, originY)
       p.light.set("uSchermo", (x * o.scale).roundToInt().toFloat(), (y * o.scale).roundToInt().toFloat())
       // La grana e' dello schermo, non del luogo: ingrandendo un luogo i granelli restano granelli.
-      p.light.set("grana", store.grain(grainDensity * o.scale), linear = false, repeat = true)
-      val nw = max(rw, hw); val nh = max(rh, hh)
-      node.setPosition(0, 0, nw, nh)
+      p.light.set("grana", store.grain(layout.pxPerDp * o.scale), linear = false, repeat = true)
+      makeRoom(max(rw, hw), max(rh, hh), ceil(layout.widthPx * o.scale).toInt(), ceil(layout.heightPx * o.scale).toInt())
+      node.setPosition(0, 0, roomW, roomH)
       paint.shader = p.height.shader
-      val c = node.beginRecording(nw, nh)
+      val c = node.beginRecording(roomW, roomH)
       c.drawRect(0f, 0f, hw.toFloat(), hh.toFloat(), paint)
       node.endRecording()
       node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(p.light.shader, "altezza"))
     }
 
+    /**
+     * Lo spazio del nodo cresce al piu' una volta. Android rifa' l'immagine di un nodo quando il nodo cambia misura: un luogo che si apre la
+     * cambierebbe a ogni fotogramma. Chi resta piccolo ha lo spazio che gli serve, chi cresce prende subito quello della finestra.
+     */
+    private fun makeRoom(needW: Int, needH: Int, windowW: Int, windowH: Int) {
+      if (needW <= roomW && needH <= roomH) return
+      val first = roomW == 0
+      roomW = if (first) needW + 8 else max(needW, windowW); roomH = if (first) needH + 8 else max(needH, windowH)
+    }
+
+    /** Lascia andare l'immagine: il luogo non c'e' piu'. */
+    fun release() { if (roomW == 0) return; roomW = 0; roomH = 0; content = null; node.discardDisplayList() }
+
     fun place(x: Int, y: Int) { this.x = x; this.y = y }
     fun alpha(a: Float) { node.alpha = a }
 
-    fun drawOn(canvas: Canvas) {
-      canvas.save(); canvas.translate(x.toFloat(), y.toFloat()); canvas.clipRect(0, 0, w, h)
+    /** Disegna il riquadro, o solo la sua parte fra ([left], [top]) e ([right], [bottom]): l'effetto si calcola soltanto li'. */
+    fun drawOn(canvas: Canvas, left: Int = 0, top: Int = 0, right: Int = w, bottom: Int = h) {
+      canvas.save(); canvas.translate(x.toFloat(), y.toFloat()); canvas.clipRect(left, top, right, bottom)
       if (stretch != 1f) canvas.scale(stretch, stretch)
       canvas.drawRenderNode(node); canvas.restore()
     }

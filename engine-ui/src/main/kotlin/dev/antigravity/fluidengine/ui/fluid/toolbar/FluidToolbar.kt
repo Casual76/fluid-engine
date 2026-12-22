@@ -59,7 +59,10 @@ import dev.antigravity.fluidengine.ui.fluid.fluidUndoFill
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidUndoDescription
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidUndoFill
 import dev.antigravity.fluidengine.ui.fluid.GlassContentRole
+import dev.antigravity.fluidengine.ui.fluid.FluidDim
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
+import dev.antigravity.fluidengine.ui.fluid.fluidDimDriver
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidDim
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlur
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlurEffects
 import dev.antigravity.fluidengine.ui.glass.field.GlassEdgeBlurKernel
@@ -1351,6 +1354,15 @@ internal class FluidToolbarMemory {
   // Un solo motivo per barra, anche quando il tasto cambia gruppo.
   var lastReason: FluidDisabledReasonState? = null
 
+  /** Quanto è acceso ogni tasto: una luce per tasto, la stessa nel suo posto e mentre viaggia fra due gruppi (R40, N. 5). */
+  private val dims = HashMap<Any, FluidDim>()
+
+  /** La luce del tasto [id], nuova e già ferma su [enabled] se nello stato di prima il tasto non c'era. */
+  fun dimOf(id: Any, enabled: Boolean): FluidDim {
+    if (id !in previousIds) dims.remove(id)
+    return dims.getOrPut(id) { FluidDim(enabled, FluidToolbarDefaults.DisabledAlpha) }
+  }
+
   var resolved: FluidToolbarResolved? = null
     private set
   var glassIds: Map<FluidToolbarGroupId, FluidToolbarGlassId> = emptyMap()
@@ -2098,7 +2110,9 @@ private fun FluidToolbarTravellingButton(
         flight?.bounds?.width?.div(scale), u)
     }
   }
-  Box(modifier.requiredSize(FluidMetrics.TouchTarget).graphicsLayer {
+  // N. 5: la stessa luce del suo posto, perché un tasto che si accende mentre viaggia non salti.
+  val dim = remember(memory, id) { memory.dimOf(id, entry.enabled) }
+  Box(modifier.requiredSize(FluidMetrics.TouchTarget).fluidDimDriver(dim, entry.enabled).graphicsLayer {
     val flight = plane?.flightOf(qualified)
     val u = flight?.phase ?: if (plane?.measurePending == true) 0f else 1f
     val x = centerPx(flight, u, this.density)
@@ -2107,7 +2121,7 @@ private fun FluidToolbarTravellingButton(
       else this.size.width / 2f
     val base = (if (rtl) widthPx - this.size.width else 0f) + localCenter
     translationX = x - base
-    alpha = fluidToolbarTransientFaceAlpha(source, if (entry.enabled) 1f else FluidToolbarDefaults.DisabledAlpha, "travel")
+    alpha = fluidToolbarTransientFaceAlpha(source, dim.alpha, "travel")
   }.then(if (touchable) Modifier.fluidToolbarTarget(
     // M2: anche in viaggio fra due barre il tasto tiene il dito; il suo vetro è del piano, e qui la pressione non si vede.
     group = null, memory = memory, reason = entry.disabledReason,
@@ -2652,6 +2666,8 @@ private fun FluidToolbarSlot(
     else -> null
   }
   val enabled = entry?.enabled ?: true
+  // N. 5: il tasto risponde e si annuncia subito; la sua faccia si spegne e si accende con una dissolvenza breve.
+  val dimming = remember(memory, item.id) { memory.dimOf(item.id, enabled) }
   // Un tasto con esito che lavora non risponde, ma non si vela: l'anello è il suo riscontro (FluidActionState.Working).
   val accepts = entry?.type?.acceptsTap != false
   val textStyle = FluidToolbarDefaults.textStyle()
@@ -2728,6 +2744,7 @@ private fun FluidToolbarSlot(
     Modifier
       .width(width)
       .height(resolved.metrics.heightDp.dp)
+      .fluidDimDriver(dimming, enabled)
       .then(if (interactive) Modifier.fluidToolbarTransitionSource(
         item.id, pane, modalHandoff,
       ) else Modifier)
@@ -2772,7 +2789,7 @@ private fun FluidToolbarSlot(
           }
         })
         .graphicsLayer {
-          val dim = if (enabled) 1f else FluidToolbarDefaults.DisabledAlpha
+          val dim = dimming.alpha
           // Lo stato vivo, letto qui e non quello della composizione (S4b, NO 4): alla consegna del gruppo (la capsula torna
           // al piano nello stesso fotogramma in cui il menu smette di disegnarla) le icone devono essere piene subito, non
           // alla ricomposizione dopo, che le lasciava spente per 2-3 fotogrammi sopra la capsula vuota.
@@ -3002,7 +3019,9 @@ private fun FluidToolbarFadingFace(
     }, null, fluidToolbarIconSize(item.role))
   val width = element.widthDp.dp
   val blurAvailable = android.os.Build.VERSION.SDK_INT >= 31
+  val dim = rememberFluidDim(item.enabled, FluidToolbarDefaults.DisabledAlpha)
   Box(modifier.size(width, height).clearAndSetSemantics { }
+    .fluidDimDriver(dim, item.enabled)
     .drawWithContent {
       val bounds = if (clipToGlass) plane?.flightOf(qualified)?.bounds else null
       val barWidth = plane?.coordinates?.size?.width ?: 0
@@ -3028,7 +3047,7 @@ private fun FluidToolbarFadingFace(
       val inkPhase = searchInk?.value
       val opacity = if (inkPhase == null) GlassContentCurves.alpha(role, u, blurAvailable)
         else toolbarSearchInkAlpha(inkPhase, overflow)
-      alpha = fluidToolbarTransientFaceAlpha(source, opacity * if (item.enabled) 1f else FluidToolbarDefaults.DisabledAlpha,
+      alpha = fluidToolbarTransientFaceAlpha(source, opacity * dim.alpha,
         if (entering) "arrival" else "exit")
       scaleX = if (inkPhase == null) GlassContentCurves.scale(role, u) else 1f
       scaleY = scaleX

@@ -203,23 +203,15 @@ internal const val FluidGlassButtonDisabledAlpha: Float = 0.38f
  * `RenderEffect`): l'ombra si fermava sul bordo dritto del riquadro, e intorno al tasto tondo spento compariva un alone
  * quadrato. Qui lo strato dell'opacità è grande quanto la sagoma e ritagliato su di lei: dentro, vetro e contenuto si
  * uniscono e sbiadiscono insieme come prima (il glifo non lascia intravedere il vetro, [fluidDimmed]); fuori non si
- * disegna niente, quindi il tasto spento non ha l'ombra, ma nemmeno un bordo dritto. Da attivo non c'è niente.
+ * disegna niente, quindi il tasto spento non ha l'ombra, ma nemmeno un bordo dritto. Da attivo non c'è niente. Fra i due
+ * stati passa la dissolvenza di [fluidDimmed], ombra compresa ([drawFadingInOutline]).
  *
  * Va messo **sul nodo della lente, prima del vetro** ([glassButtonSurface], [filledButtonFill]), così che il vetro e il
- * suo contenuto stiano dentro; la misura del nodo è quella del vetro, non quella del riquadro del tocco.
+ * suo contenuto stiano dentro; la misura del nodo è quella del vetro, non quella del riquadro del tocco. Dentro un
+ * `FluidGlassContainer` il vetro lo disegna il contenitore: il pezzo legge di qui se è spento ([fluidDimmedOf], FW-27).
  */
 internal fun Modifier.fluidDimmedInShape(enabled: Boolean, disabledAlpha: Float, shape: Shape): Modifier =
-  if (enabled) {
-    this
-  } else {
-    drawWithCache {
-      val outline = shape.createOutline(size, layoutDirection, this)
-      val clip = Path().apply { addOutline(outline) }
-      val bounds = outline.bounds
-      val paint = Paint().apply { alpha = disabledAlpha }
-      onDrawWithContent { drawDimmedInOutline(clip, bounds, paint) { drawContent() } }
-    }
-  }
+  this then FluidDimmedElement(enabled, disabledAlpha, shape)
 
 /**
  * R36 · PN-02b · Il disegno di [fluidDimmedInShape]: [content] in uno strato con l'opacità di [paint], grande [bounds] e
@@ -355,6 +347,7 @@ internal fun Modifier.glassControlSurfaceInked(
   val attributes = fluidGlassAttributesOf(this).takeIf { it != FluidGlassAttributes.None }
     ?: forwardedAttributes ?: FluidGlassAttributes.None
   val planeContainer = currentFluidGlassContainer(shape)
+  val dimmed = if (planeContainer == null) null else fluidDimmedOf(this)
   // Dentro la barra ancorata delle pagine (3.0) il tasto dice dove sta la sua lente e, mentre le
   // pagine cambiano, spegne il proprio vetro: lo porta una superficie sola di Fluid-physics, che fa
   // diventare i tasti della pagina che esce quelli della pagina che arriva. Fuori, niente. In un contenitore del piano
@@ -438,6 +431,7 @@ internal fun Modifier.glassControlSurfaceInked(
       ink = ink,
       labelAnchor = labelAnchor,
       iconBlur = iconBlur,
+      dimmed = dimmed,
     )
   }
   // La forma alla taglia del controllo (F1A, giro di correzione): una sola misura, per la scelta di qui e per il
@@ -583,6 +577,7 @@ private fun Modifier.glassControlPiece(
   ink: GlassInk?,
   labelAnchor: FluidGlassLabelAnchor?,
   iconBlur: State<Float>?,
+  dimmed: FluidDimmedElement?,
 ): Modifier {
   val adaptive = container.adaptive
   if (ink != null) {
@@ -597,7 +592,9 @@ private fun Modifier.glassControlPiece(
   val layer = remember(pressGeometry) { pressGeometry?.let(::gelTranslation) }
   // La variante del tasto (F6.4): limpido per lo stile `Clear`, che la fornisce attorno a questa sola chiamata.
   val variant = LocalGlassLiquidVariant.current
-  val look = remember(backdrop, tint, optics, shape, press, touch, layer, pressGeometry, variant) {
+  // FW-27: il contenuto si sbiadisce col suo nodo, il vetro col contenitore; le due luci partono nello stesso fotogramma.
+  val dim = dimmed?.let { rememberFluidDim(it.enabled, it.disabledAlpha) }
+  val look = remember(backdrop, tint, optics, shape, press, touch, layer, pressGeometry, variant, dim) {
     FluidGlassLook(
       backdrop = backdrop,
       tint = tint,
@@ -609,9 +606,11 @@ private fun Modifier.glassControlPiece(
       touch = touch,
       layerBlock = layer,
       pressGeometry = pressGeometry,
+      dim = dim,
     )
   }
   return this
+    .then(if (dim != null) Modifier.fluidDimDriver(dim, dimmed.enabled) else Modifier)
     .then(FluidGlassMarkerElement)
     .fluidGlassPiece(container, look, attributes, labelAnchor)
     .then(if (pressGeometry != null) Modifier.gelContent(pressGeometry, iconBlur, true) else Modifier)

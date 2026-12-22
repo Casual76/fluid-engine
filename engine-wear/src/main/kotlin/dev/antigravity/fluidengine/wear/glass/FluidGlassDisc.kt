@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.wear.glass
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -7,11 +9,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -21,12 +25,14 @@ import androidx.compose.ui.unit.max
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassOptics
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
@@ -144,7 +150,13 @@ fun FluidGlassDisc(
       contentAlignment = Alignment.Center,
     ) {
       // A disc that cannot be pressed says so with its glyph; the glass itself stays the same pane.
-      CompositionLocalProvider(LocalContentColor provides if (enabled) contentColor else contentColor.copy(alpha = DisabledContentAlpha)) {
+      val lit by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0f,
+        animationSpec = if (LocalFluidMotionPolicy.current.reducedMotion) snap() else FluidMotion.fadeOut(EnabledFadeMillis),
+        label = "fluid disc enabled",
+      )
+      val quiet = contentColor.copy(alpha = DisabledContentAlpha)
+      CompositionLocalProvider(LocalContentColor provides if (lit >= 1f) contentColor else lerp(quiet, contentColor, lit)) {
         content()
       }
     }
@@ -152,3 +164,6 @@ fun FluidGlassDisc(
 }
 
 private const val DisabledContentAlpha = 0.38f
+
+/** Quanto dura la dissolvenza di un controllo che si spegne o si accende: come in tutto l'engine (`FluidDimMillis`). */
+private const val EnabledFadeMillis = 150

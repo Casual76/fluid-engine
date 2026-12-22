@@ -1459,6 +1459,8 @@ internal fun glassTravelShadowReachDp(
  * @param glowLevel il livello dell'**alone** (F3.12c, [GlassLiquidJourney.glowLevel]): sale con la luce, resta pieno
  *   fino a ~0,31 del viaggio e si spegne a ~0,69, prima del corpo, come nel render di Apple. Di serie [level]: l'alone
  *   segue la luce, com'era fino a F3.12b, al bit.
+ * @param wireLevel quanto il filo scuro del bordo ha ceduto alla luce (CV-21, [GlassLiquidJourney.wire]). Di serie
+ *   [level]: il filo segue la luce, com'era fino alla R39, al bit.
  */
 internal fun glassJourneyRecipe(
   recipe: GlassRecipe,
@@ -1469,18 +1471,21 @@ internal fun glassJourneyRecipe(
   shortDp: Float = Float.NaN,
   finger: Float = 0f,
   glowLevel: Float = level,
+  wireLevel: Float = level,
 ): GlassRecipe {
   val e = if (level.isFinite()) clampGlassUnit(level) else 0f
-  if (e <= 0f) return recipe
   val side = if (darkSide) clampGlassUnit(journey.darkLight) else 1f
   val regular = variant == GlassLiquidVariant.Regular
+  // Il filo ha la sua curva (CV-21), più lenta della luce e che finisce dopo di lei: di serie quella della luce.
+  val thinned = clampGlassUnit(journey.light) * side * (if (wireLevel.isFinite()) clampGlassUnit(wireLevel) else e)
+  if (regular && thinned > 0f) recipe.rimDark = recipe.rimDark.copy(alpha = recipe.rimDark.alpha * (1f - thinned))
+  if (e <= 0f) return recipe
   val lit = clampGlassUnit(journey.light) * side * e
   if (regular && lit > 0f) {
     val veil = recipe.veilColor
     val toward = lerpSrgb(veil.copy(alpha = 1f), recipe.lightColor.copy(alpha = 1f), lit)
     recipe.veilColor = toward.copy(alpha = veil.alpha + (1f - veil.alpha) * lit)
     recipe.veilAdapt = recipe.veilAdapt * (1f - lit)
-    recipe.rimDark = recipe.rimDark.copy(alpha = recipe.rimDark.alpha * (1f - lit))
     recipe.bodyShade = recipe.bodyShade.copy(alpha = recipe.bodyShade.alpha * (1f - lit))
   }
   // Il filo col dito (F3.12c): il bagliore che il viaggio porta (già sulla curva della luce, `fingerGlow`) toglie anche

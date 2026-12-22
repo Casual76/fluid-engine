@@ -928,6 +928,8 @@ internal fun physicsLiquidRecipe(
    * si spegne prima. Di serie [journeyLight]: l'alone segue la luce, com'era fino a F3.12b, al bit.
    */
   journeyGlow: Float = journeyLight,
+  /** Quanto il filo del bordo ha ceduto alla luce (CV-21, `PhysicsPlaneShape.journeyWire`), 0..1. Di serie [journeyLight]. */
+  journeyWire: Float = journeyLight,
   accessibility: GlassMaterialAccessibility = GlassMaterialAccessibility.Default,
 ): GlassRecipe {
   fun fill(of: GlassTint, out: GlassRecipe): GlassRecipe {
@@ -984,7 +986,7 @@ internal fun physicsLiquidRecipe(
   // il livello è zero e il carattere non tocca niente. Il lato corto dà la geometria dell'alone (F3.12b).
   return glassJourneyRecipe(
     recipe, profile.journey, journeyLight, darkSide, variant, shortDp = shortDp, finger = journeyTouch,
-    glowLevel = journeyGlow,
+    glowLevel = journeyGlow, wireLevel = journeyWire,
   )
 }
 
@@ -1359,6 +1361,8 @@ internal class PhysicsLiquidSurface(
       journeyTouch = if (animatedJourney) planeShape?.touch?.amount ?: 0f else 0f,
       // L'alone ha la sua curva (F3.12c): sale con la luce e si spegne prima.
       journeyGlow = if (animatedJourney) planeShape?.journeyGlow ?: 0f else 0f,
+      // Il filo cede piano e torna piano (CV-21).
+      journeyWire = if (animatedJourney) planeShape?.journeyWire ?: 0f else 0f,
       accessibility = access,
     )
     // La lente della goccia deformata (la nascita del contestuale): solo uniform, e solo mentre la deformazione c'e'.

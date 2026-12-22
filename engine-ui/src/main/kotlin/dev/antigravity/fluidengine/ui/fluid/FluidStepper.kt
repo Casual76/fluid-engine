@@ -179,8 +179,9 @@ fun FluidStepper(
     Box(modifier = modifier.then(semantics), contentAlignment = Alignment.Center) {
       Box(
         modifier = Modifier
-          .fluidDimmed(enabled, FluidStepperDisabledAlpha)
           .size(FluidStepperWidth, FluidStepperHeight)
+          // ST-05: nella sagoma della capsula, non nel suo riquadro.
+          .fluidDimmedInShape(enabled, FluidStepperDisabledAlpha, FluidCapsuleShape)
           .then(sideTracking)
           .glassControlSurfaceInked(
             backdrop = glass,

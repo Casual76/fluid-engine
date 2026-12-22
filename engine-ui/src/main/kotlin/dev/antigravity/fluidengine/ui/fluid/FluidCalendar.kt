@@ -911,7 +911,8 @@ private fun CalendarArrow(
       ),
     contentAlignment = Alignment.Center,
   ) {
-    FluidIcon(icon, contentDescription = null, tint = if (enabled) scheme.primary else scheme.onSurface.copy(alpha = 0.3f), size = 22.dp)
+    FluidIcon(icon, contentDescription = null, size = 22.dp,
+      tint = androidx.compose.ui.graphics.lerp(scheme.onSurface.copy(alpha = 0.3f), scheme.primary, fluidEnabledAmount(enabled)))
   }
 }
 

@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.aiui.settings
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,8 @@ import androidx.compose.ui.zIndex
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.DragHandle
@@ -175,6 +179,12 @@ private const val ArrowDisabledAlpha = 0.38f
 
 @Composable
 private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+  // La dissolvenza breve di tutti i controlli che si spengono o si accendono (R40).
+  val opacity by animateFloatAsState(
+    targetValue = if (enabled) 0.8f else ArrowDisabledAlpha,
+    animationSpec = if (LocalFluidMotionPolicy.current.reducedMotion) snap() else FluidMotion.fadeOut(150),
+    label = "fluid provider arrow",
+  )
   Box(
     modifier = Modifier
       .size(36.dp)
@@ -184,7 +194,7 @@ private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean
     Icon(
       imageVector = icon,
       contentDescription = description,
-      tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.8f else ArrowDisabledAlpha),
+      tint = MaterialTheme.colorScheme.onSurface.copy(alpha = opacity),
       modifier = Modifier.size(20.dp),
     )
   }

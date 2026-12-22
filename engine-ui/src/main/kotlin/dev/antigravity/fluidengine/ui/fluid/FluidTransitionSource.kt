@@ -311,7 +311,7 @@ private data class FluidToolbarTransitionGeometry(
     val rest = plane.clusterOf(piece)?.pieces?.firstOrNull { it.key === piece }
     val flight = piece.content.drawnFlight()
     val clip = flight?.clip
-    val local = clip?.translate(piece.content.place.topLeft) ?: rest?.bounds ?: return null
+    val local = plane.toBox(clip?.translate(piece.content.place.topLeft) ?: rest?.bounds ?: return null)
     if (!local.isUsableSourceBounds()) return null
     val corners = listOf(local.topLeft, local.topRight, local.bottomRight, local.bottomLeft)
       .map(container::localToRoot)

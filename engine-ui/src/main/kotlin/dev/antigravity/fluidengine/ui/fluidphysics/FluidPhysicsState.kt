@@ -973,6 +973,8 @@ internal class PhysicsPlaneShape(
    */
   val recipeShortPx: Float = Float.NaN,
   val softMaterialize: Boolean = false,
+  /** Quanto il filo del bordo ha ceduto alla luce (CV-21, `GlassLiquidJourney.wire`), 0..1. Di serie [journeyLight]. */
+  val journeyWire: Float = journeyLight,
 ) {
   /** La stessa geometria come [FluidForm]: una lastra da sola, un gruppo se sono di più. */
   fun form(): FluidForm = if (slabs.size == 1) slabs.single()

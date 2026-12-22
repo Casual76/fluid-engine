@@ -10,9 +10,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalGraphicsContext
@@ -143,7 +143,7 @@ internal fun FluidNumericTextCore(
   }
   val progress = remember { Animatable(1f) }
   val graphics = LocalGraphicsContext.current
-  val ghost = remember(graphics) { RevealGhost(graphics, 2) }
+  val ghost = remember(graphics) { DigitGhost(graphics) }
   DisposableEffect(ghost) { onDispose { ghost.release() } }
   LaunchedEffect(roll.generation, reduced) {
     if (!roll.moving) return@LaunchedEffect
@@ -282,27 +282,26 @@ internal fun FluidNumericTextCore(
     modifier = modifier
       // F7.24: il numero che cambia col dito si dice a TalkBack quando il gesto finisce.
       .fluidSettledSemantics { this.contentDescription = spoken }
-      // R40-B4a · E7: non puo' mai dipingere fuori dai propri limiti sui contenitori stretti / 200% fontScale.
-      .clipToBounds()
       .drawBehind {
-        val overflowText = roll.overflowLayout
-        if (overflowText != null) {
-          drawText(overflowText, color = ink)
-          return@drawBehind
-        }
-        val transition = roll.transition
-        // Letto sempre, anche prima della partenza: è la lettura che iscrive il disegno ai passi dell'animazione.
-        val raw = progress.value
-        val p = if (roll.rapid) 1f else if (roll.started) raw else 0f
-        if (transition == null || p >= 1f) {
-          drawText(roll.layout ?: return@drawBehind, color = ink)
-          return@drawBehind
-        }
-        if (reduced) {
-          drawText(transition.from, color = ink, alpha = 1f - p)
-          drawText(transition.to, color = ink, alpha = p)
-        } else {
-          drawRoll(transition, p, ink, style, ghost)
+        // Stesso ritaglio anche a 200%, senza il RenderNode permanente di clipToBounds.
+        clipRect {
+          val overflowText = roll.overflowLayout
+          if (overflowText != null) {
+            drawText(overflowText, color = ink)
+            return@clipRect
+          }
+          val transition = roll.transition
+          // La lettura iscrive il disegno ai passi della molla fin dal primo fotogramma.
+          val raw = progress.value
+          val p = if (roll.rapid) 1f else if (roll.started) raw else 0f
+          if (transition == null || p >= 1f) {
+            drawText(roll.layout ?: return@clipRect, color = ink)
+          } else if (reduced) {
+            drawText(transition.from, color = ink, alpha = 1f - p)
+            drawText(transition.to, color = ink, alpha = p)
+          } else {
+            drawRoll(transition, p, ink, style, ghost)
+          }
         }
       },
     measurePolicy = measurePolicy,
@@ -635,7 +634,47 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
 /** Sotto questa σ un glifo si disegna come testo vero, ritagliato: niente salto quando la cifra si ferma. */
 private const val SharpSigmaPx = 0.6f
 
-private fun DrawScope.drawRoll(t: NumericTransition, p: Float, ink: Color, style: TextStyle, ghost: RevealGhost) {
+/**
+ * Se cambiano solo cifre allineate, ciascuna delle due parti sfocate trasla in blocco.
+ * Registriamo i glifi una volta per parte e muoviamo il layer. Un cambio interrotto,
+ * un nuovo colore o un nuovo contesto grafico non devono riusare i glifi precedenti.
+ */
+private class DigitGhost(private val context: GraphicsContext) {
+  private var ghost: RevealGhost? = null
+  private var transition: NumericTransition? = null
+  private var color = Color.Unspecified
+  private var vertical = false
+  private var recorded = 0
+
+  fun layers() = ghost ?: RevealGhost(context, 2).also { ghost = it }
+
+  fun canTranslate(t: NumericTransition, ink: Color): Boolean {
+    if (transition !== t || color != ink) {
+      transition = t
+      color = ink
+      recorded = 0
+      vertical = t.slots.all {
+        it.kind == NumericSlotKind.Static ||
+          (it.kind == NumericSlotKind.Roll && t.fromLeft[it.from] == t.toLeft[it.to])
+      }
+    }
+    return vertical
+  }
+
+  fun needsRecording(layer: Int): Boolean {
+    val bit = 1 shl layer
+    if (recorded and bit != 0) return false
+    recorded = recorded or bit
+    return true
+  }
+
+  fun release() {
+    transition = null
+    ghost?.release()
+  }
+}
+
+private fun DrawScope.drawRoll(t: NumericTransition, p: Float, ink: Color, style: TextStyle, ghost: DigitGhost) {
   val lineHeight = t.to.size.height.toFloat()
   val travel = FluidTextMotion.DigitTravel * lineHeight
   val fontPx = if (style.fontSize.isSpecified) style.fontSize.toPx() else 17.sp.toPx()
@@ -650,10 +689,10 @@ private fun DrawScope.drawRoll(t: NumericTransition, p: Float, ink: Color, style
   // Le cifre ferme e quelle nitide, direttamente; quelle sfocate, ognuna nel livello della sua parte (chi esce, chi entra).
   drawSlots(t, p, travel, ink, sharpOut = !blurOut, sharpIn = !blurIn, outAlpha, inAlpha, drawStatic = true)
   if (blurOut && outAlpha > 0.004f) {
-    blurredSlots(t, p, travel, ink, ghost, layer = 0, out = true, alpha = outAlpha, sigma = outSigma)
+    blurredSlots(t, p, travel, ink, ghost, layer = 0, out = true, alpha = outAlpha, sigma = outSigma, peak = peak)
   }
   if (blurIn && inAlpha > 0.004f) {
-    blurredSlots(t, p, travel, ink, ghost, layer = 1, out = false, alpha = inAlpha, sigma = inSigma)
+    blurredSlots(t, p, travel, ink, ghost, layer = 1, out = false, alpha = inAlpha, sigma = inSigma, peak = peak)
   }
 }
 
@@ -663,23 +702,32 @@ private fun DrawScope.blurredSlots(
   p: Float,
   travel: Float,
   ink: Color,
-  ghost: RevealGhost,
+  ghost: DigitGhost,
   layer: Int,
   out: Boolean,
   alpha: Float,
   sigma: Float,
+  peak: Float,
 ) {
-  val margin = kotlin.math.ceil(travel + sigma * 3f).toInt()
-  val graphics = ghost.layer(layer)
-  graphics.record(IntSize(size.width.toInt() + 2 * margin, size.height.toInt() + 2 * margin)) {
-    translate(margin.toFloat(), margin.toFloat()) {
-      drawSlots(t, p, travel, ink, sharpOut = out, sharpIn = !out, 1f, 1f, drawStatic = false, only = if (out) 1 else 2)
+  val layers = ghost.layers()
+  val graphics = layers.layer(layer)
+  val vertical = ghost.canTranslate(t, ink)
+  val margin = ceil(if (vertical) peak * 3f else travel + sigma * 3f).toInt()
+  val bounds = IntSize(size.width.toInt() + 2 * margin, size.height.toInt() + 2 * margin)
+  if (!vertical || ghost.needsRecording(layer) || graphics.size != bounds) {
+    // Alla posizione di riposo della parte scelta, oppure al passo corrente se cambia anche la geometria.
+    val step = if (!vertical) p else if (out) 0f else 1f
+    graphics.record(bounds) {
+      translate(margin.toFloat(), margin.toFloat()) {
+        drawSlots(t, step, travel, ink, sharpOut = out, sharpIn = !out, 1f, 1f, drawStatic = false, only = if (out) 1 else 2)
+      }
     }
+    graphics.topLeft = IntOffset(-margin, -margin)
   }
-  graphics.topLeft = IntOffset(-margin, -margin)
   graphics.alpha = alpha
-  graphics.renderEffect = ghost.blur(sigma)
-  drawLayer(graphics)
+  graphics.renderEffect = layers.blur(sigma)
+  val dy = if (!vertical) 0f else t.direction * travel * (if (out) -p else 1f - p)
+  translate(top = dy) { drawLayer(graphics) }
 }
 
 /**

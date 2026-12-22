@@ -4,6 +4,8 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferFailure
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,13 +39,19 @@ class R392SevenZipTest {
     val english = FluidArchiveStrings.english()
     assertEquals("Questo archivio usa un tipo di compressione che qui non si apre ancora.", FluidArchiveStrings().unsupported)
     assertEquals("This archive uses a compression method that can't be opened here yet.", english.unsupported)
-    val strings = english.copy(unsupported = "Metodo non disponibile")
+    assertEquals("This file is damaged or has a different password.", english.brokenOrDifferentPassword)
+    val strings = english.copy(unsupported = "Metodo non disponibile", brokenOrDifferentPassword = "Altra chiave?")
+    assertEquals("Altra chiave?", strings.problem(ArchiveProblem.Broken, uncertainOrdinal = 1))
+    assertEquals(english.broken, strings.problem(ArchiveProblem.Broken))
     val file = File("src/test/resources/r392/bcj2-on.7z")
     val locked = index.copy(items = emptyList(), protection = ArchiveProtection.SevenZipHeaders)
     openArchive(FluidViewerSource.of(file), true, ArchiveFormat.SevenZip, R38ListedDecoder(locked),
       null, null, FluidArchiveLimits(), strings).use { archive ->
+      archive.unlock(key.toCharArray())
+      assertTrue(archive.checkPassword(key.toCharArray()))
+      assertFalse(archive.needsPassword())
       try {
-        archive.unlock(key.toCharArray())
+        archive.extract(target = FluidArchiveTarget.streams { error("Nessuna uscita") })
         error("BCJ2 non disponibile")
       } catch (failure: FluidArchiveException) {
         assertEquals(FluidArchiveProblem.Unsupported, failure.problem)
@@ -116,8 +124,13 @@ class R392SevenZipTest {
         val document = kit.open(context, file)
         try {
           val session = kit.session(document)
-          if (headers) session.requestUnlock() else session.requestExport()
-          session.submitPassword(key.toCharArray())
+          if (headers) {
+            session.requestUnlock()
+            session.submitPassword(key.toCharArray())
+          } else {
+            session.requestExport()
+            assertEquals(null, session.pending)
+          }
           session.r38Settle()
           assertEquals("Unsupported", (session.index.problem ?: session.problem)?.name)
           session.requestUnlock()

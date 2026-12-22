@@ -120,7 +120,7 @@ internal fun ArchiveProblem.public(): FluidArchiveProblem = when (this) {
 /** Un errore interno nella forma pubblica, con la frase delle parole dell'app. */
 internal fun Throwable.publicArchiveFailure(strings: FluidArchiveStrings): Throwable = when (this) {
   is CancellationException, is FluidArchiveException -> this
-  is ArchiveReadFailure -> FluidArchiveException(problem, strings.problem(problem), this)
+  is ArchiveReadFailure -> FluidArchiveException(problem, strings.problem(problem, uncertainOrdinal), this)
   is FluidViewerException, is IOException, is SecurityException ->
     FluidArchiveException(ArchiveProblem.Unreadable, strings.problem(ArchiveProblem.Unreadable), this)
   else -> this
@@ -292,6 +292,7 @@ class FluidArchive internal constructor(
   val strings: FluidArchiveStrings,
 ) : Closeable {
   private val lock = Mutex()
+  private val proofs = if (initial.sevenZipFallback) SevenZipProofCache() else null
   @Volatile internal var index: ArchiveIndex = initial
     private set
   @Volatile private var closed = false
@@ -328,22 +329,43 @@ class FluidArchive internal constructor(
 
   /** Serve una password per estrarre [entries]: chiedila prima, anche dopo una ripresa. */
   fun needsPassword(entries: Collection<FluidArchiveEntry> = this.entries): Boolean =
-    index.sevenZipFallback || entries.any { it.encrypted } || needsPasswordToList
+    when {
+      needsPasswordToList -> true
+      !index.sevenZipFallback -> entries.any { it.encrypted }
+      index.blocks == null -> true
+      else -> {
+        val chosen = entries.mapTo(HashSet()) { it.path }
+        index.tree.extractable.any { it.path in chosen && !index.unsupported(it) }
+      }
+    }
 
-  /** Legge l'elenco cifrato di un 7z con [password]. [FluidArchiveProblem.WrongPassword] se non è giusta. */
+  /**
+   * R39.2 · E-224 · Legge l'elenco cifrato di un 7z anche quando qualche voce non si può aprire.
+   * [FluidArchiveProblem.WrongPassword] se [password] non è giusta. Se nessuna voce è leggibile lo indica [problem].
+   */
   suspend fun unlock(password: CharArray) = guarded {
     if (!needsPasswordToList) return@guarded
     val key = password.copyOf()
     try {
       index = ArchiveGuard.sanitize(SevenZipAes.unlock(source, index, key, limits), limits)
+      proofs?.forPassword(key)?.headers = true
     } finally {
       key.fill('\u0000')
     }
   }
 
-  /** R39.2 · E-226b · Prova [password] senza scrivere, sulla più piccola voce cifrata di almeno 16 byte se c'è. */
+  /**
+   * R39.2 · E-225, E-226b · Prova [password] senza scrivere, preferendo una voce di almeno 16 byte. Nei 7z basta
+   * aprire l'elenco cifrato. Con l'elenco in chiaro si provano al massimo due voci leggibili, se possibile di blocchi
+   * diversi. Se entrambe sono guaste la risposta resta falsa. La prova vale finché l'archivio è aperto e si usa
+   * la stessa password. Una password diversa riparte da zero, anche con [extract]. Se l'elenco è in chiaro e tutte
+   * le voci sono sotto i 16 byte si può tentare la lettura, ma nessuna dimostra la password per le letture successive.
+   */
   suspend fun checkPassword(password: CharArray, entries: Collection<FluidArchiveEntry> = this.entries): Boolean = try {
-    guarded { ArchiveExtractor(source, decoder, limits).checkPassword(index, items(entries), ArchiveEncoding.Cp437, password) }
+    guarded {
+      ArchiveExtractor(source, decoder, limits).checkPassword(index, items(entries), ArchiveEncoding.Cp437, password,
+        proof = proofs?.forPassword(password) ?: SevenZipPasswordProof())
+    }
     true
   } catch (failure: FluidArchiveException) {
     if (failure.reason == ArchiveProblem.WrongPassword) false else throw failure
@@ -353,6 +375,11 @@ class FluidArchive internal constructor(
    * Estrae [entries] (di serie tutte) in [target]. [onProgress] dopo ogni voce, sul dispatcher di chi chiama, con la
    * voce appena finita in [FluidArchiveProgress.current]: è lì che un'app salva cosa resta da fare per la ripresa.
    * Annullabile: la voce a metà si toglie. Gli errori sono [FluidArchiveException].
+   *
+   * R39.2 · E-224, E-225 · In un 7z misto si estraggono prima le voci leggibili, poi si segnala il metodo mancante
+   * alla prima voce che la destinazione non salta. Se nessuna è leggibile non si apre alcuna uscita. Dopo una prova
+   * valida su un altro blocco, [FluidArchiveProblem.Broken] può indicare una password diversa: la frase lo dice.
+   * Si può riprovare quella voce con un'altra password. La prova precedente non vale per la nuova password.
    */
   suspend fun extract(
     entries: Collection<FluidArchiveEntry> = this.entries,
@@ -363,7 +390,9 @@ class FluidArchive internal constructor(
     val caller = currentCoroutineContext()[ContinuationInterceptor]
     return guarded {
       val chosen = items(entries)
-      ArchiveExtractor(source, decoder, limits).run(index, chosen, ArchiveEncoding.Cp437, password, target) { progress ->
+      val proof = if (password == null) null else proofs?.forPassword(password)
+      ArchiveExtractor(source, decoder, limits).run(index, chosen, ArchiveEncoding.Cp437, password, target,
+        proof = proof ?: SevenZipPasswordProof()) { progress ->
         if (caller == null) onProgress(progress) else withContext(caller) { onProgress(progress) }
       }
     }
@@ -391,6 +420,7 @@ class FluidArchive internal constructor(
   /** Chiude l'archivio e, se l'ha aperta lui, la sua sorgente (la copia in cache di un flusso). */
   override fun close() {
     closed = true
+    proofs?.close()
     if (ownsSource) source.close()
   }
 
@@ -466,7 +496,7 @@ internal suspend fun openArchive(
   strings: FluidArchiveStrings,
 ): FluidArchive = withContext(Dispatchers.IO) {
   try {
-    val index = ArchiveGuard.sanitize(decoder.index(ArchiveEncoding.Cp437), limits)
+    val index = SevenZipAes.inspect(source, ArchiveGuard.sanitize(decoder.index(ArchiveEncoding.Cp437), limits))
     val fingerprint = archiveFingerprint(source, index, revision)
     if (expected != null && !expected.matches(fingerprint)) throw ArchiveProblem.Changed.error()
     FluidArchive(source, owns, format, decoder, index, fingerprint, limits, strings)

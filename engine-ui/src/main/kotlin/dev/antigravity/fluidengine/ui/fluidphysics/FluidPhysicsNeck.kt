@@ -171,6 +171,57 @@ internal fun physicsNeckAt(elapsed: Float, start: Float, breakAt: Float, bridgeF
   return (-1f + (risen + 1f) * fall).coerceIn(-1f, 1f)
 }
 
+/**
+ * Un viaggio verso un gruppo che resta fuso conserva la salita di [physicsNeckAt], senza la
+ * strozzatura a tempo. La strozzatura viene invece dal varco del fotogramma, fino alla posa.
+ */
+internal fun physicsFusedRise(elapsed: Float, start: Float): Float {
+  if (start >= 1f || elapsed >= PhysicsNeckRise) return 1f
+  val remaining = 1f - (elapsed / PhysicsNeckRise).coerceIn(0f, 1f)
+  return start + (1f - start) * (1f - remaining * remaining * remaining)
+}
+
+/**
+ * Il limite comune è quello dei due pezzi più vicini. [physicsNeckPairBlend] restringe poi
+ * ogni altro collo sul suo varco, così tirare una goccia non stacca il resto del gruppo.
+ */
+internal fun PhysicsRenderPlan.fuseByDistance(ceiling: Float = 1f) {
+  if (pieceCount < 2) return
+  val reach = physicsNeckReachCoordinate(slabMinGap(pieceRects, pieceCount), nominalBlend)
+  fusion = physicsNeckEncode(min(ceiling, reach))
+}
+
+/**
+ * Un bit per coppia in ordine di disegno. Dopo lo strappo serve un piccolo rientro (1% del
+ * raggio del ponte) prima di riattaccarsi. Controlliamo anche il limite geometrico dei lobi,
+ * che per le gocce piccole può precedere la rottura per distanza. Nessun orologio.
+ */
+internal fun PhysicsRenderPlan.trackDetachedPairs(previous: Long): Long {
+  var detached = 0L
+  for (i in 1 until pieceCount) for (j in 0 until i) {
+    val a = 4 * i
+    val b = 4 * j
+    val gap = max(
+      abs(pieceRects[a] - pieceRects[b]) - (pieceRects[a + 2] + pieceRects[b + 2]),
+      abs(pieceRects[a + 1] - pieceRects[b + 1]) - (pieceRects[a + 3] + pieceRects[b + 3]),
+    )
+    if (gap <= 0f) continue
+    val bit = 1L shl (i * PhysicsMaxPieces + j)
+    val probe = if (previous and bit != 0L) gap + nominalBlend * 0.01f else gap
+    // I due limiti di physicsNeckPairBlend, senza ricalcolare la larghezza della vita.
+    if (physicsNeckReachCoordinate(probe, nominalBlend) <= 0f) {
+      detached = detached or bit
+      continue
+    }
+    val ends = physicsNeckCorner(this, i) + physicsNeckCorner(this, j)
+    if (ends <= 0f || physicsNeckFull((ends + probe) / ends) * (ends / 2f) <= 2f * probe) {
+      detached = detached or bit
+    }
+  }
+  detachedPairs = detached
+  return detached
+}
+
 /** Lo smoothstep di uno smoothstep: piano ai due capi, il doppio più ripido in mezzo (2,25 contro 1,5). */
 private fun physicsNeckPinchEase(u: Float): Float {
   val a = u.coerceIn(0f, 1f)
@@ -444,6 +495,7 @@ internal fun physicsTimedNeckBlend(
   val at = index * 4
   var best = Float.NEGATIVE_INFINITY
   var bestEnds = 0f
+  var nearest = 0
   val candidates = if (donor in 0 until index) donor..donor else 0 until index
   for (j in candidates) {
     val bt = j * 4
@@ -452,10 +504,16 @@ internal fun physicsTimedNeckBlend(
     val depth = -max(dx - (plan.pieceRects[at + 2] + plan.pieceRects[bt + 2]), dy - (plan.pieceRects[at + 3] + plan.pieceRects[bt + 3]))
     if (depth > best) {
       best = depth
+      nearest = j
       bestEnds = physicsNeckCorner(plan, index) + physicsNeckCorner(plan, j)
     }
   }
-  return physicsNeckPairBlend(best, bestEnds, nominal, neck, pinch)
+  val blend = physicsNeckPairBlend(best, bestEnds, nominal, neck, pinch)
+  // Sotto 2 × varco il raccordo ritira le punte senza ricreare una vita fra i due pezzi.
+  if (plan.detachedPairs != 0L && plan.detachedPairs and (1L shl (index * PhysicsMaxPieces + nearest)) != 0L) {
+    return min(blend, max(0f, -2f * best - 0.001f))
+  }
+  return blend
 }
 
 /** Il raggio d'angolo medio del pezzo [index] nel campo: quanto sono tondi i suoi capi. */

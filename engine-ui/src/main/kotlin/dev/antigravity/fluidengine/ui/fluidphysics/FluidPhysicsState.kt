@@ -245,7 +245,9 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     val blend = maxOf(groupBlendOf(from), groupBlendOf(to))
     planeDrive = null
     externalDrive = ExternalWindowDrive(
-      transit = SlabTransit(matchSlabPairs(fromSlabs, toSlabs), blend),
+      transit = SlabTransit(matchSlabPairs(fromSlabs, toSlabs), blend).apply {
+        configureFusion(from, to)
+      },
       from = from,
       to = to,
       progress = progress,
@@ -376,6 +378,14 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
    */
   private var heldNeck: Float? = null
 
+  // Solo i gruppi che chiedono il ponte fra pezzi fermi. La memoria passa da un piano
+  // all'altro, anche fra l'ultimo passo di un viaggio e la posa o fra due snapTo del dito.
+  private var detachedPairs = 0L
+
+  private fun trackBridges(plan: PhysicsRenderPlan) {
+    detachedPairs = plan.trackDetachedPairs(detachedPairs)
+  }
+
   /** Il piano della forma ferma che ancora oscilla (il corpo che si posa dopo l'arrivo). */
   private val settlePlan = PhysicsRenderPlan()
   private var settlePlanForm: FluidForm? = null
@@ -435,7 +445,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     // Il collo fra i pezzi non riparte da zero se questo viaggio ne interrompe un altro (4.0).
     transit.fusionStart = activeTransit?.let { it.fusionAt(it.progress.value) } ?: heldFusion
     // Il collo nel tempo (F1B.9) parte da quello che c'era: un viaggio interrotto o invertito non lo fa saltare.
-    transit.neckStart = activeTransit?.let { it.neckAt(it.progress.value) } ?: heldNeck ?: -1f
+    transit.neckStart = activeTransit?.let { it.neckAt(it.progress.value) } ?: heldNeck ?: transit.neckStart
     // L'installazione e il progresso zero DEVONO atterrare nello stesso snapshot, ed è per questo
     // che ogni transito possiede il proprio Animatable, nato a zero: con un progresso condiviso
     // il transito nuovo si mostrava per un fotogramma col valore vecchio (1), cioè con la sagoma
@@ -535,7 +545,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     val transit = if (originSlabs != null && targetSlabs != null) {
       val pairs = matchSlabPairs(originSlabs, targetSlabs)
       val blend = maxOf(groupBlendOf(origin), groupBlendOf(target))
-      SlabTransit(pairs, blend, overshootCapPx = capPx)
+      SlabTransit(pairs, blend, overshootCapPx = capPx).also { it.configureFusion(origin, target) }
     } else {
       // Invariante, non validazione: morphTo instrada le coppie gruppo↔sagoma dallo scalo PRIMA di
       // arrivare qui. Se questo scatta, il bug è a monte.
@@ -664,6 +674,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
         } else {
           buildTransitPlan(transitPlan, drive.transit, t)
         }
+        if (drive.transit.fusedTarget != null) trackBridges(transitPlan)
         transitPlanTransit = drive.transit
         transitPlanStamp = t
         transitPlanStart = startRect
@@ -690,6 +701,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
       if (restPlanForm != form) {
         restPlan.clipToBounds = maskInShader
         buildRestPlan(restPlan, form, heldNeck?.let(::physicsNeckEncode) ?: heldFusion)
+        if (form is FluidForm.Group && form.restFused) trackBridges(restPlan) else detachedPairs = 0L
         restPlanForm = form
       }
       return restPlan
@@ -702,6 +714,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
         buildDropPlan(transitPlan, restSlab)
       } else {
         buildTransitPlan(transitPlan, transit, t)
+        if (transit is SlabTransit && transit.fusedTarget != null) trackBridges(transitPlan)
       }
       transitPlanTransit = transit
       transitPlanStamp = t
@@ -1077,9 +1090,20 @@ internal sealed class Transit(
 
   /**
    * La coordinata del collo a progresso [t] (F1B.9, [physicsNeckAt]), col tempo letto dalla molla in quello stato; null
-   * senza un orologio.
+   * senza un orologio salvo per i gruppi che chiedono il ponte a riposo.
    */
-  fun neckAt(t: Float): Float? = neckClock?.let { physicsNeckAt(it.elapsed(t, progress.velocity), neckStart, neckBreak) }
+  fun neckAt(t: Float): Float? {
+    val clock = neckClock
+    if (this is SlabTransit && fusedTarget != null) {
+      // Il limite di distanza arriva dal piano, anche se la guida è il dito.
+      if (neckStart == 1f) return 1f
+      return physicsFusedRise(clock?.elapsed(t, progress.velocity) ?: t, neckStart)
+    }
+    if (clock == null && (origin as? FluidForm.Group)?.restFused == true) {
+      return physicsNeckAt(t, neckStart, neckBreak)
+    }
+    return clock?.let { physicsNeckAt(it.elapsed(t, progress.velocity), neckStart, neckBreak) }
+  }
 
   /** Cio' che il piano porta in `fusion` a progresso [t]: il collo nel tempo se c'e' un orologio, se no il progresso. */
   fun planFusionAt(t: Float): Float = neckAt(t)?.let(::physicsNeckEncode) ?: fusionAt(t)
@@ -1096,6 +1120,27 @@ internal class SlabTransit(
 ) : Transit(overshootCapPx) {
   override val startFrame: Rect = unionOf(pairs) { it.first.frame }
   override val endFrame: Rect = unionOf(pairs) { it.second.frame }
+
+  var fusedTarget: FluidForm.Group? = null
+    private set
+
+  fun configureFusion(from: FluidForm, to: FluidForm) {
+    if (from is FluidForm.Group && from.restFused) {
+      origin = from
+      neckStart = 1f // Ogni coppia è già limitata dal proprio varco.
+    }
+    if (to is FluidForm.Group && to.restFused) {
+      origin = from
+      fusedTarget = to
+    }
+  }
+
+  fun blendAt(t: Float): Float {
+    val target = fusedTarget ?: return blendRadius
+    val start = (origin as? FluidForm.Group)?.blendRadius ?: target.blendRadius
+    if (t >= 1f) return target.blendRadius
+    return start + (target.blendRadius - start) * t.coerceAtLeast(0f)
+  }
 
   /**
    * La sagoma del campo da cui partono i pezzi di questo viaggio, se ne interrompe un altro (F3.3): per ogni lastra di
@@ -1306,13 +1351,16 @@ internal class PhysicsRenderPlan {
   // --- Cio' che legge solo il materiale nuovo (4.0, F1B.1): il vetro di prima non li guarda -----------------
 
   /**
-   * Quanto e' vivo il collo fra i pezzi, 0..1 ([travelFusion]): zero a riposo, dove i pezzi sono separati del
+   * Quanto e' vivo il collo fra i pezzi, 0..1 ([travelFusion]): di serie zero a riposo, dove i pezzi sono separati del
    * tutto; in viaggio la campana del progresso. Il raggio di fusione del campo e' [pieceBlend] per questo.
    *
    * Nei viaggi di `morphTo` (F1B.9) la stessa casella porta invece il collo nel tempo, spostato in 2..4
    * ([physicsNeckEncode]): una casella sola, cosi' chi copia il piano porta il collo con se'.
    */
   var fusion: Float = 0f
+
+  /** Le coppie che aspettano il riaggancio, solo per [FluidForm.Group.restFused]. */
+  var detachedPairs: Long = 0L
 
   /**
    * Vero se il piano è del piano flottante ([buildPlanePlan], F3.2c): il raccordo di ogni pezzo è
@@ -1451,6 +1499,7 @@ private fun PhysicsRenderPlan.writeFieldPiece(
 private fun PhysicsRenderPlan.finishSlabs(count: Int, blend: Float) {
   mode = PlanModeSlabs
   pieceCount = count
+  detachedPairs = 0L
   planeNeck = false
   neckPinch = PhysicsNeckPinchExponent
   pieceUnion.fill(-1)
@@ -1578,7 +1627,7 @@ internal fun Transit.formAt(t: Float): FluidForm = when (this) {
         cornerRadii = FluidCornerRadii(v[4], v[5], v[6], v[7]),
       )
     }
-    if (slabs.size == 1) slabs[0] else FluidForm.Group(slabs, blendRadius)
+    if (slabs.size == 1) slabs[0] else FluidForm.Group(slabs, blendAt(t), restFused = fusedTarget != null)
   }
 
   is RingTransit -> {
@@ -1601,7 +1650,18 @@ internal fun buildTransitPlan(plan: PhysicsRenderPlan, transit: Transit, t: Floa
   when (transit) {
     // Il collo nel tempo (F1B.9) vive anche all'oltrepasso: la molla non e' posata, e il collo si rompe quando lo
     // dice il suo orologio. Il collo nel progresso li' e' spento, com'era.
-    is SlabTransit -> if (t > 1f) {
+    is SlabTransit -> if (transit.fusedTarget != null) {
+      // Al traguardo usiamo anche l'ordine e il numero di pezzi definitivi (una coppia può
+      // averne duplicato uno). Prima, lo stesso limite si applica alla geometria corrente.
+      if (t == 1f) {
+        buildRestPlan(plan, requireNotNull(transit.fusedTarget))
+      } else {
+        val pairs = if (t > 1f) transit.overshootPairs(t) else transit.pairs
+        buildSlabPlan(plan, pairs, transit.blendAt(t), minOf(t, 1f), fusion = 0f,
+          startField = if (t > 1f) null else transit.startField)
+        plan.fuseByDistance(transit.neckAt(t) ?: 1f)
+      }
+    } else if (t > 1f) {
       buildSlabPlan(plan, transit.overshootPairs(t), transit.blendRadius, 1f, fusion = transit.neckAt(t)?.let(::physicsNeckEncode) ?: 0f)
     } else {
       buildSlabPlan(
@@ -1686,7 +1746,7 @@ internal fun lerpRect(from: Rect, to: Rect, t: Float): Rect = Rect(
  * Il piano di una forma ferma.
  *
  * @param fusion quanto e' vivo il collo fra i pezzi di un gruppo per il materiale nuovo (4.0): zero, cioe' pezzi
- *   separati del tutto, salvo per una forma fermata a meta' viaggio (vedi `FluidPhysicsState`). Il vetro di
+ *   separati del tutto, salvo per [FluidForm.Group.restFused] o una forma fermata a meta' viaggio. Il vetro di
  *   prima non lo legge: il suo gruppo fermo resta fuso col raggio dichiarato, com'era.
  */
 internal fun buildRestPlan(plan: PhysicsRenderPlan, form: FluidForm, fusion: Float = 0f) {
@@ -1705,6 +1765,10 @@ internal fun buildRestPlan(plan: PhysicsRenderPlan, form: FluidForm, fusion: Flo
       }
       plan.finishSlabs(form.pieces.size, form.blendRadius)
       plan.fusion = if (form.pieces.size > 1) physicsNeckSanitize(fusion) else 0f
+      if (form.restFused) {
+        // Una cancellazione durante la salita congela anche la parte di collo già nata.
+        plan.fuseByDistance(if (physicsNeckIsTimed(fusion)) physicsNeckDecode(fusion) else 1f)
+      }
     }
 
     is FluidForm.Poly -> {

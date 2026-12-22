@@ -150,6 +150,7 @@ sealed interface FluidForm {
       union
     }
 
+    /** [fromDp] crea il gruppo con il raggio del ponte in dp e le lastre in pixel. */
     companion object {
       /**
        * Otto dalla 4.0 (erano sei): è il tetto del campo del materiale nuovo, e una barra che cambia contesto

@@ -12,8 +12,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val frame: Rect` — Il rettangolo che la silhouette occupa dentro la superficie.
   - `data class Slab(override val frame: Rect, val cornerRadii: FluidCornerRadii = FluidCornerRadii.Zero, val smoothing: Float = ContinuousCornerShape.IosSmoothing) : FluidForm` — Famiglia A: tutto quello che un campo di distanza a raggi d'angolo sa dire — rettangolo, quadrato, cerchio, capsula, angolo continuo.
   - `data class Poly(override val frame: Rect, val vertices: List<Offset>, val rounding: Float = 0f) : FluidForm` — Famiglia B: una sagoma chiusa qualsiasi — un trapezio, una stella, uno scarabocchio disegnato col dito.
-  - `data class Group(val pieces: List<FluidForm>, val blendRadius: Float = 48f) : FluidForm` — Fino a [MaxPieces] silhouette rese come **una** superficie liquida: pezzi vicini si versano l'uno nell'altro con un ponte di materiale, ed è l'effetto-firma di due tasti che si fondono in un pannello.
-    - `companion object`
+  - `data class Group(val pieces: List<FluidForm>, val blendRadius: Float = 48f, val restFused: Boolean = false) : FluidForm` — Fino a [MaxPieces] silhouette rese come **una** superficie liquida: pezzi vicini si versano l'uno nell'altro con un ponte di materiale, ed è l'effetto-firma di due tasti che si fondono in un pannello.
+    - `fun copy(pieces: List<FluidForm> = this.pieces, blendRadius: Float = this.blendRadius): Group` — **DEPRECATO: Compatibilita' binaria**
+    - `companion object` — [fromDp] crea il gruppo con il raggio del ponte in dp e le lastre in pixel.
   - `companion object`
     - `fun circle(center: Offset, radius: Float): Slab` — Un cerchio perfetto: la forma di riposo del Playground.
     - `fun slabOf(shape: CornerBasedShape, frame: Rect, density: Density, layoutDirection: LayoutDirection): Slab` — Legge una [CornerBasedShape] — comprese le forme di [dev.antigravity.fluidengine.ui.fluid .FluidRadius] — in uno [Slab] posato su [frame], così un componente entra nel motore con la silhouette che aveva già.

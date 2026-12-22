@@ -62,6 +62,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassContentRole
 import dev.antigravity.fluidengine.ui.fluid.FluidDim
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
 import dev.antigravity.fluidengine.ui.fluid.fluidDimDriver
+import dev.antigravity.fluidengine.ui.fluid.fluidDimmed
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidDim
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlur
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlurEffects
@@ -2121,8 +2122,8 @@ private fun FluidToolbarTravellingButton(
       else this.size.width / 2f
     val base = (if (rtl) widthPx - this.size.width else 0f) + localCenter
     translationX = x - base
-    alpha = fluidToolbarTransientFaceAlpha(source, dim.alpha, "travel")
-  }.then(if (touchable) Modifier.fluidToolbarTarget(
+    alpha = fluidToolbarTransientFaceAlpha(source, 1f, "travel")
+  }.fluidDimmed(dim).then(if (touchable) Modifier.fluidToolbarTarget(
     // M2: anche in viaggio fra due barre il tasto tiene il dito; il suo vetro è del piano, e qui la pressione non si vede.
     group = null, memory = memory, reason = entry.disabledReason,
     enabled = entry.enabled && entry.type?.acceptsTap != false, onClick = {
@@ -3047,14 +3048,14 @@ private fun FluidToolbarFadingFace(
       val inkPhase = searchInk?.value
       val opacity = if (inkPhase == null) GlassContentCurves.alpha(role, u, blurAvailable)
         else toolbarSearchInkAlpha(inkPhase, overflow)
-      alpha = fluidToolbarTransientFaceAlpha(source, opacity * dim.alpha,
+      alpha = fluidToolbarTransientFaceAlpha(source, opacity,
         if (entering) "arrival" else "exit")
       scaleX = if (inkPhase == null) GlassContentCurves.scale(role, u) else 1f
       scaleY = scaleX
       val blur = (if (inkPhase == null) GlassContentCurves.blur(role, u)
         else toolbarSearchInkBlur(inkPhase, overflow)) * GlassContentDefaults.PeakBlur
       renderEffect = if (blurAvailable) effects.at(glassContentBlurRadiusPx(glassContentSigmaPx(blur, face.size.toPx()))) else null
-    }, contentAlignment = Alignment.Center) {
+    }.fluidDimmed(dim), contentAlignment = Alignment.Center) {
     FluidToolbarFaceContent(face, FluidToolbarDefaults.textStyle())
   }
 }

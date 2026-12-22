@@ -202,7 +202,7 @@ non c'è (R7-C5).
 l'aspetto passa da uno stato all'altro in 150 ms, in tutte le app e senza scrivere niente: i controlli della tabella, i tasti
 di `FluidToolbar`, i vetri dentro un `FluidGlassContainer`. Cambia **solo** l'aspetto: il controllo risponde (o smette) e lo dice
 a TalkBack subito. Al primo disegno non c'è dissolvenza, e col movimento ridotto il cambio è di colpo. Non animare
-`enabled` dall'app. Le voci di un menu aperto e di una lista di scelta cambiano ancora di colpo.
+`enabled` dall'app. Le voci di un menu aperto, quelle di una lista di scelta e lo scatto dello scanner cambiano ancora di colpo.
 
 **Si spegne senza un fotogramma vuoto (F8.85).** Questi controlli, e con loro `FluidRangeSlider`, `FluidRulerDial`,
 `FluidWheelPicker`, `FluidStepper`, `FluidSegmentedControl`, `FluidCapsuleAction`, il contenuto di una `FluidCard` spenta, la barra di un

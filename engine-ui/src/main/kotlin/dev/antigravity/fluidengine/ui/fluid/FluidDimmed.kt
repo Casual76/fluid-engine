@@ -177,11 +177,18 @@ internal fun Modifier.fluidDimmed(enabled: Boolean, disabledAlpha: Float): Modif
 /** [fluidDimmedInShape] con una luce già di qualcun altro, che la muove: il vetro di un pezzo disegnato dal contenitore (FW-27). */
 internal fun Modifier.fluidDimmedInShape(dim: FluidDim, shape: Shape): Modifier = this then FluidLitInShapeElement(dim, shape)
 
-private data class FluidLitInShapeElement(val dim: FluidDim, val shape: Shape) : ModifierNodeElement<FluidDimmedNode>() {
+/**
+ * [fluidDimmed] con una luce che muove qualcun altro ([fluidDimDriver]). Va dentro il livello di chi viaggia (la faccia di
+ * un tasto della barra), al posto della sua `alpha`: un livello **appena nato** con l'opacità sotto uno esce vuoto al
+ * primo disegno (F8.85), e il tasto spariva per un fotogramma.
+ */
+internal fun Modifier.fluidDimmed(dim: FluidDim): Modifier = this then FluidLitInShapeElement(dim, null)
+
+private data class FluidLitInShapeElement(val dim: FluidDim, val shape: Shape?) : ModifierNodeElement<FluidDimmedNode>() {
   override fun create() = FluidDimmedNode(dim, shape, owns = false)
   override fun update(node: FluidDimmedNode) = node.follow(dim, shape)
   override fun InspectorInfo.inspectableProperties() {
-    name = "fluidDimmedInShape"
+    name = if (shape == null) "fluidDimmed" else "fluidDimmedInShape"
   }
 }
 
@@ -223,7 +230,7 @@ internal class FluidDimmedNode(
   private var clipDirection: LayoutDirection? = null
   private var clipDensity = 0f
 
-  fun follow(dim: FluidDim, shape: Shape) {
+  fun follow(dim: FluidDim, shape: Shape?) {
     reshape(shape)
     if (this.dim !== dim) {
       this.dim = dim

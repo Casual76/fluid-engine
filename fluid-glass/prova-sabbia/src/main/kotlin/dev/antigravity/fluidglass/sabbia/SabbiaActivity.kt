@@ -90,7 +90,7 @@ import kotlinx.coroutines.withContext
  *
  * | extra | valori |
  * |---|---|
- * | `misura` | `sessione` (tutto, con le pause), oppure `base`, `telefono`, `vetro`, `vetrotelefono`, `scorciatoie`, `prova`, anche piu' d'uno con la virgola |
+ * | `misura` | `sessione` (tutto, con le pause), `tablet` (il lavoro vero, nove minuti), oppure `base`, `telefono`, `vetro`, `vetrotelefono`, `scorciatoie`, `prova`, anche piu' d'uno con la virgola |
  * | `calore` | minuti di fila di una scena sola, dopo i giri |
  * | `finestraPiena` | `true`: misura anche dentro una finestra, se e' grande quanto lo schermo; lo scrive nella nota |
  * | `scena` | quale, per `calore`: il nome di un caso, di serie `2 sole` |

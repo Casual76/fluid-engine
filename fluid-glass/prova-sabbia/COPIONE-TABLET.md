@@ -38,8 +38,8 @@ Serve a rispondere a una domanda: quanto pesa la sabbia. Circa 35 minuti da sola
 la finestra è grande esattamente quanto lo schermo, e nella colonna `nota` scrive «FINESTRA PIENA». Lì il tablet non gira da solo: il giro
 `telefono` può uscire «NON MISURATO». Se serve, un giro si lancia anche da solo: `--es misura telefono`.
 
-Se si può leggere, durante i giri 1 e 5 si annota anche la velocità della scheda grafica, che Android abbassa quando il lavoro è poco:
-`adb -s $S shell cat /sys/class/kgsl/kgsl-3d0/gpuclk`, una volta al secondo. Se risponde «Permission denied» si salta e si scrive.
+La velocità della scheda grafica, che Android abbassa quando il lavoro è poco, si legge con `campiona_gpu.sh`
+(`devfreq/cur_freq`; `gpuclk` non si legge). Il banco prova a leggerla anche da solo, e nel file scrive se ci riesce.
 
 Per finire, dieci minuti con Alessio: si apre dall'icona, cursore «Pagina a sinistra, nostra a destra» a metà, i nove passi uno per uno; poi
 «Fronte dal passo prima» avanti e indietro.
@@ -54,11 +54,34 @@ Per finire, dieci minuti con Alessio: si apre dall'icona, cursore «Pagina a sin
 
 ## Come si legge
 
-- `gpu_*` è `GPU_DURATION` di Android. Comprende il riporto sullo schermo: la riga `vuoto` dice quanto costa un fotogramma quasi senza lavoro.
-- Il tempo dipende anche dalla velocità della scheda grafica. Con poco lavoro Android la rallenta, e una scena leggera può sembrare più
-  lenta del vero: per confrontare due rese conta la differenza dalla stessa scena, non il valore da solo.
-- `avvio_massimo` è il fotogramma più lungo del primo mezzo secondo: se supera 16 ms qualcosa si è compilato in vista.
-- «NON MISURATO» dice perché: finestra, schermo in piedi, qualcosa davanti.
+- **`gpu_*` non e' il lavoro della scheda grafica.** E' `GPU_DURATION`, che comprende l'attesa di un fotogramma fermo in coda: puo' valere un
+  periodo intero (8,3 ms) e restare per secondi. Il 22/12 la stessa scena ha dato 9,6 e 15,4 ms in due giri. Non si confronta con i 4 ms.
+- **Il lavoro vero** e' la colonna `lavoro_ms` di `sabbia-<ora>-carico.csv`, solo dove `vale` dice «si». La' la scheda deve stare alla velocita'
+  massima (719 MHz sul Tab S9): si controlla con le colonne `inizio_1`, `fine_1`, `inizio_2`, `fine_2`, che sono secondi dal 1970, lo stesso orologio di
+  `EPOCHREALTIME`.
+- **La fluidita'** e' la colonna `saltati`: fotogrammi persi davvero.
+- `python strumenti/leggi_misure.py <csv> <velocita> 719` da' un tetto del lavoro anche alle corse normali.
+- `avvio_massimo` e' il fotogramma piu' lungo del primo mezzo secondo: se supera 16 ms qualcosa si e' compilato in vista.
+- «NON MISURATO» dice perche': finestra, schermo in piedi, qualcosa davanti.
+
+## La misura che manca (dal 22/12): nove minuti
+
+Dice il lavoro vero di ogni scena, piena e a tre quarti, quello delle tre scorciatoie rimaste, e se le correzioni di entrata e raccolta hanno
+tolto i fotogrammi persi. Il tablet e' sdraiato per tutto il tempo e l'app resta in vista: chiudere la sessione di agent-device la chiuderebbe.
+
+1. Prima si avvia il campionatore: `./campiona_gpu.sh $S velocita-tablet.txt 620`
+2. Poi l'app: `adb -s $S shell am start -S -W -n $P/.SabbiaActivity --es misura tablet`
+3. Finito quando c'e' `FINE.txt`. Con `--ei calore 3` in coda si aggiungono tre minuti di una scena sola: in tutto dodici.
+
+| che cosa | casi | durata |
+|---|---|---|
+| `carico piena`, `carico tre quarti` | dodici scene | 2 min e mezzo |
+| `carico cinque ombre`, `un terzo`, `un rumore` | quattro scene | 1 min e mezzo |
+| `piena`: titolo, 5>6, entrata e raccolta tre volte | otto | 1 min |
+| `tre quarti`: tutte le scene | venti | 2 min e 40 |
+| `tre quarti e goccia`: come `piena`, col vetro vero sopra | otto | 1 min |
+
+**Va bene se**, a tre quarti: `lavoro_ms` sotto 4 in ogni scena e sotto 5 nei fronti, zero `saltati` in entrata e raccolta anche con la goccia.
 
 ## Alla fine
 

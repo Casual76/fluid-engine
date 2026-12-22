@@ -27,6 +27,8 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
   private val ora = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
   private val file = File(cartella, "sabbia-$ora.csv")
   private val crudi = File(cartella, "sabbia-$ora-fotogrammi.csv")
+  private val carichi = File(cartella, "sabbia-$ora-carico.csv")
+  private val velocita = Velocita(File(cartella, "sabbia-$ora-velocita.txt"))
   private val metri = Metri(activity.window)
 
   /** Compare solo quando tutto e' finito: dice quale file guardare. Il log puo' girare, questo resta. */
@@ -58,18 +60,19 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
   }
 
   suspend fun corri(giri: List<Giro>, minutiCalore: Int, sceltaCalore: String) {
-    metri.parti(); fine.delete()
+    metri.parti(); fine.delete(); val legge = velocita.parti()
     try {
       delay(1500) // la rotazione e le barre che se ne vanno
       riga("# ${Build.MODEL}; Android ${Build.VERSION.SDK_INT}; ${Build.DISPLAY}; $ora")
       val m = activity.display?.mode; val b = activity.windowManager.let { if (Build.VERSION.SDK_INT >= 30) it.currentWindowMetrics.bounds else null }
       riga("# pannello ${m?.physicalWidth}x${m?.physicalHeight} a ${m?.refreshRate?.testo(1)} Hz; finestra ${b?.width()}x${b?.height()} pixel; densita' ${activity.resources.displayMetrics.density}; finestra divisa ${activity.isInMultiWindowMode}")
+      riga("# velocita' della scheda grafica: ${if (legge) "la legge l'app" else "Android non la fa leggere all'app, serve il campionatore da adb"}")
       riga(Testata); crudi.appendText("giro;caso;vsync_ns;gpu_ms;principale_ms;resa_ms;totale_ms\n")
       for (g in giri) giro(g)
       if (minutiCalore > 0) calore(minutiCalore, sceltaCalore)
       riga("# FINE")
       fine.writeText("# FINE\n${file.name}\n")
-    } finally { metri.chiudi() }
+    } finally { metri.chiudi(); velocita.chiudi() }
   }
 
   private suspend fun prepara(g: Giro) {
@@ -87,11 +90,40 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     for (c in g.casi) {
       val no = impedimento(g.formato)
       if (no != null) { riga("${g.nome};${c.nome};NON MISURATO: $no"); continue }
-      caso(g, c)
+      if (g.carico != null) carico(g, c, g.carico) else caso(g, c)
     }
   }
 
   private fun opzioni(o: SandOptions) = "1/${o.heightDivisor} ${o.shadowSteps}o ${o.noiseLevels}r${if (o.patchOnly) " riquadro" else ""} x${o.scale.testo()}${if (o.singleProgram) " unico" else ""}"
+
+  /** Secondi dal 1970 dell'istante [vsync]: lo stesso orologio di `EPOCHREALTIME` nella shell, cosi' un campionatore esterno si aggancia da solo. */
+  private fun epoca(vsync: Long) = String.format(Locale.ROOT, "%.3f", System.currentTimeMillis() / 1e3 - (System.nanoTime() - vsync) / 1e9)
+
+  /**
+   * Il lavoro vero di una scena. Disegnata molte volte di fila, la scheda non riposa mai e Android la porta alla velocita' massima: allora il tempo
+   * fra un fotogramma e l'altro e' tutto lavoro. Fra tre e sei volte la differenza e' tre scene esatte, e quello che non e' sabbia si cancella.
+   * Vale solo se gia' il primo carico rallenta lo schermo.
+   */
+  private suspend fun carico(g: Giro, c: Caso, volte: Pair<Int, Int>) {
+    if (!carichi.exists()) carichi.appendText("giro;caso;resa;pixel;volte;passo_ms;volte_2;passo_2_ms;lavoro_ms;vale;inizio_1;fine_1;inizio_2;fine_2;nota\n")
+    val size = mondo()?.second ?: IntSize.Zero; var coperta = false; val passi = ArrayList<Float>(); val quando = ArrayList<String>()
+    for (k in listOf(volte.first, volte.second)) {
+      mondo()?.first?.load(k); banco.t = c.picco ?: 0f; banco.caso = c
+      val inizio = withFrameNanos { it }; val via = inizio + 900_000_000L; val stop = via + 1_700_000_000L
+      while (true) {
+        val n = withFrameNanos { it }; if (n >= stop) break
+        val t = (n - inizio) / 1e9f; banco.t = if (c.picco == null) t else c.picco + .03f * kotlin.math.sin(t * 9f)
+        if (!activity.hasWindowFocus()) coperta = true
+      }
+      mondo()?.first?.load(1); delay(250)
+      val v = metri.fra(via, stop).map { it.vsync }.sorted()
+      passi += if (v.size > 2) (v.last() - v.first()) / 1e6f / (v.size - 1) else 0f
+      quando += epoca(via); quando += epoca(stop)
+    }
+    val periodo = 1000f / (activity.display?.refreshRate ?: 120f); val lavoro = (passi[1] - passi[0]) / (volte.second - volte.first)
+    val s = listOf(g.nome, c.nome, opzioni(g.opzioni), "${size.width}x${size.height}", volte.first, passi[0].testo(), volte.second, passi[1].testo(), lavoro.testo(), if (passi[0] > periodo * 1.15f) "si" else "no: schermo ancora pieno", quando.joinToString(";"), nota(coperta)).joinToString(";")
+    carichi.appendText(s + "\n"); Log.i(Etichetta, s); metri.dimentica(Long.MAX_VALUE)
+  }
 
   private suspend fun caso(g: Giro, c: Caso) {
     val caldo = calore(); val size = mondo()?.second ?: IntSize.Zero
@@ -107,7 +139,7 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     riga(listOf(g.nome, c.nome, opzioni(g.opzioni), if (g.vetro) "si" else "no", "${size.width}x${size.height}", hz.testo(1), ritmo.hz.testo(1), mossi.size,
       gpu.mediana.testo(), gpu.p95.testo(), gpu.massimo.testo(), gpu.oltre(4f), gpu.oltre(5f), gpu.oltre(8.3f),
       p.mediana.testo(), p.p95.testo(), p.massimo.testo(), r.mediana.testo(), r.p95.testo(), r.massimo.testo(), t.mediana.testo(), t.p95.testo(), t.massimo.testo(), t.oltre(8.3f),
-      ritmo.saltati, (avvio.maxOfOrNull { it.totale } ?: 0f).testo(), fermi.size, caldo, calore(), nota(coperta)).joinToString(";"))
+      ritmo.saltati, (avvio.maxOfOrNull { it.totale } ?: 0f).testo(), fermi.size, caldo, calore(), nota(coperta), epoca(via), epoca(fineMoto)).joinToString(";"))
     crudi.appendText(mossi.joinToString("") { "${g.nome};${c.nome};${it.vsync};${it.gpu.testo(3)};${it.principale.testo(3)};${it.resa.testo(3)};${it.totale.testo(3)}\n" })
     metri.dimentica(fineMoto + 2_300_000_000L)
   }
@@ -115,9 +147,9 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
   /** Una scena sola per minuti interi, senza pause: una riga ogni dieci secondi. */
   private suspend fun calore(minuti: Int, scelta: String) {
     val c = Casi.tutti.firstOrNull { it.nome == scelta } ?: Casi.tutti.first { it.nome == "2 sole" }
-    val g = Giro("calore", Formato.Intero, SandOptions(), false, listOf(c)); prepara(g)
+    val s = mondo()?.second ?: IntSize.Zero; val g = Giro("calore", Formato.Intero, SandOptions.forWindow(s.width, s.height), false, listOf(c)); prepara(g)
     impedimento(g.formato)?.let { riga("calore;${c.nome};NON MISURATO: $it"); return }
-    riga("# calore: «${c.nome}» per $minuti minuti"); riga("secondi;gpu_mediana;gpu_95;gpu_massimo;gpu_oltre_4;totale_mediana;totale_95;fotogrammi;hz_veri;gradi;stato;margine;coperta")
+    riga("# calore: «${c.nome}» per $minuti minuti, ${opzioni(g.opzioni)}"); riga("secondi;gpu_mediana;gpu_95;gpu_massimo;gpu_oltre_4;totale_mediana;totale_95;fotogrammi;hz_veri;gradi;stato;margine;coperta")
     banco.t = 0f; banco.caso = c
     val inizio = withFrameNanos { it }; var pezzo = inizio; var coperta = false; val fineMoto = inizio + minuti * 60_000_000_000L
     while (true) {
@@ -137,6 +169,6 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     const val Etichetta = "SabbiaMisura"
     const val Testata = "giro;caso;resa;goccia;pixel;hz;hz_veri;fotogrammi;gpu_mediana;gpu_95;gpu_massimo;gpu_oltre_4;gpu_oltre_5;gpu_oltre_8,3;" +
       "principale_mediana;principale_95;principale_massimo;resa_mediana;resa_95;resa_massimo;totale_mediana;totale_95;totale_massimo;totale_oltre_8,3;" +
-      "saltati;avvio_massimo;fermi;gradi_prima;stato_prima;margine_prima;gradi_dopo;stato_dopo;margine_dopo;nota"
+      "saltati;avvio_massimo;fermi;gradi_prima;stato_prima;margine_prima;gradi_dopo;stato_dopo;margine_dopo;nota;inizio;fine"
   }
 }

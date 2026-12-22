@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-  <!-- Nessun permesso. I risultati vanno nella cartella dell app su /sdcard/Android/data: adb la legge, e la disinstallazione la toglie. -->
+  <!-- Nessun permesso nostro (VIBRATE lo porta engine-ui). I risultati vanno nella cartella dell app su /sdcard/Android/data: adb la legge, e la disinstallazione la toglie. -->
   <application
       android:allowBackup="false"
       android:label="Prova sabbia"

@@ -90,8 +90,9 @@ import kotlinx.coroutines.withContext
  *
  * | extra | valori |
  * |---|---|
- * | `misura` | `base`, `telefono`, `vetro`, `vetrotelefono`, `scorciatoie`, `prova`, anche piu' d'uno con la virgola |
+ * | `misura` | `sessione` (tutto, con le pause), oppure `base`, `telefono`, `vetro`, `vetrotelefono`, `scorciatoie`, `prova`, anche piu' d'uno con la virgola |
  * | `calore` | minuti di fila di una scena sola, dopo i giri |
+ * | `finestraPiena` | `true`: misura anche dentro una finestra, se e' grande quanto lo schermo; lo scrive nella nota |
  * | `scena` | quale, per `calore`: il nome di un caso, di serie `2 sole` |
  */
 class SabbiaActivity : ComponentActivity() {
@@ -125,7 +126,7 @@ class SabbiaActivity : ComponentActivity() {
     var finito by remember(intent) { mutableStateOf(false) }
     LaunchedEffect(intent) {
       barre(false)
-      Misura(this@SabbiaActivity, banco) { mondo[0] }.corri(giri, minuti, intent.getStringExtra("scena").orEmpty())
+      Misura(this@SabbiaActivity, banco, intent.getBooleanExtra("finestraPiena", false)) { mondo[0] }.corri(giri, minuti, intent.getStringExtra("scena").orEmpty())
       finito = true; barre(true)
     }
     Palco(banco) { w, s -> mondo[0] = w to s }
@@ -169,12 +170,12 @@ private fun Scena(banco: Banco, world: SandWorld, size: IntSize) {
   val copione = remember(world, size) { Copione(banco, world, size) }; val fondale = rememberGlassBackdrop()
   Spacer((if (banco.vetro) Modifier.fillMaxSize().glassBackdropSource(fondale) else Modifier.fillMaxSize()).drawBehind {
     val c = banco.caso
-    if (c.moto == Moto.Vuoto) {
+    if (c.moto == Moto.Nero) drawRect(Color.Black) else if (c.moto == Moto.Vuoto) {
       // Il metro: quanto costa un fotogramma che non disegna quasi niente.
       drawRect(Color(0xFFFFEDC6)); val g = copione.goccia(); drawCircle(Color(0xFFB3201C), g.width / 2f, g.center)
     } else with(world) { draw(c.da, c.a, copione.front, copione) }
   })
-  if (banco.vetro) {
+  if (banco.vetro && banco.caso.moto != Moto.Nero) {
     val m = remember(banco.caso, size) { copione.misuraGoccia() }; val d = LocalDensity.current
     Box(Modifier.offset { copione.goccia().let { IntOffset((it.center.x - m.width / 2f).roundToInt(), (it.center.y - m.height / 2f).roundToInt()) } }
       .size(with(d) { m.width.toDp() }, with(d) { m.height.toDp() }).fluidGlass(FluidGlass.Clear, FluidCapsuleShape, fondale))
@@ -197,6 +198,7 @@ private class Cursori : WorldInput {
   var luogo by mutableIntStateOf(-1)
   var quantoLuogo by mutableFloatStateOf(1f)
   var opzioni by mutableStateOf(SandOptions())
+  var scorre by mutableFloatStateOf(0f)
   var confronto by mutableFloatStateOf(0f)
 
   var size by mutableStateOf(IntSize.Zero); var world: SandWorld? = null
@@ -210,6 +212,7 @@ private class Cursori : WorldInput {
     Stone(Offset(p.x * kx, p.y * ky) * d + mosso, androidx.compose.ui.geometry.Size(p.w * k, p.h * k) * d, p.r * k * d, p.b * k * d)
   }
   override val hour get() = ora
+  override val scroll get() = scorre * size.height
   override val light: Offset? get() = if (luceX >= 0f) Offset(luceX * size.width, luceY * size.height) else stones.firstOrNull()?.center
   override val ripples: List<Ripple> get() = if (onde <= 0f) emptyList() else listOf(Ripple(Offset(size.width * .25f, size.height * .3f), onde * 2.6f, 1f), Ripple(Offset(size.width * .8f, size.height * .65f), onde * 1.3f, .7f))
   override val trace: ImageBitmap? = null
@@ -243,6 +246,7 @@ private fun Prova() {
         Cursore("Fronte dal passo prima", c.fronte, 0f..1f) { c.fronte = it }
         Cursore("Vetro, di lato", c.vetroX, -.5f..(.5f)) { c.vetroX = it }; Cursore("Vetro, in alto e in basso", c.vetroY, -.5f..(.5f)) { c.vetroY = it }
         Cursore("Quanti vetri", c.quanti, 0f..1f) { c.quanti = it }
+        if (c.a == Step.Engine) Cursore("Scorri la fine", c.scorre, 0f..1f) { c.scorre = it }
         Cursore("Onde", c.onde, 0f..1f) { c.onde = it }
         Cursore("Luce di lato (tutta a sinistra: dal vetro)", c.luceX, -.05f..1f) { c.luceX = it }; Cursore("Luce in alto e in basso", c.luceY, 0f..1f) { c.luceY = it }
         Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { listOf("Nessun luogo", "Duna", "Cratere", "Costa").forEachIndexed { i, t -> Tasto(t, c.luogo == i - 1) { c.luogo = i - 1 } } }

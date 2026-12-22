@@ -30,6 +30,7 @@ interface WorldInput {
   val ripples: List<Ripple>                 // al massimo sei
   val trace: ImageBitmap?                   // il solco disegnato nel passo 5
   val place: PlaceFrame?                    // il luogo dentro una goccia, in una scheda o a tutto schermo
+  val scroll: Float                         // pixel: di quanto e' scorsa la fine. La sabbia della fine sale con lei
 }
 
 /** Il fronte: il colore nuovo che si allarga da dove si e' toccato. */
@@ -42,7 +43,7 @@ interface World {
   fun DrawScope.draw(from: Step, to: Step, front: Front?, input: WorldInput)
 }
 
-// --- Da qui in giu': tipi che il piano nomina ma non scrive. Proposta di OP5, da confermare in OP1. Misure in pixel della finestra.
+// --- Misure in pixel della finestra, gia' scorse: chi scorre sposta i vetri, la sabbia si sposta da se'.
 
 /** Un vetro posato sulla sabbia. [blend] e' il raggio del ponte col pezzo prima, [presence] va da 0 (non c'e') a 1. */
 @Immutable

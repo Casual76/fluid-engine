@@ -68,6 +68,10 @@ class Copione(private val banco: Banco, private val world: SandWorld, private va
   private val t get() = banco.t
   private val caso get() = banco.caso
 
+  /** Nella fine si scorre, avanti e indietro di 240 dp: vetri e luogo salgono con la pagina. */
+  override val scroll: Float get() = if (caso.a == Step.Engine && caso.moto == Moto.Vetro) 120f * d * (1f - cos(t * 2f * PI.toFloat() / 2.5f)) else 0f
+  private fun su(s: Stone) = s.copy(center = s.center - Offset(0f, scroll))
+
   override val hour: Float get() = when {
     caso.moto == Moto.Vuoto -> 12f
     caso.moto == Moto.Ingresso -> mix(7f, 17.4f, ss(.25f, 2.1f, giro()))
@@ -84,7 +88,7 @@ class Copione(private val banco: Banco, private val world: SandWorld, private va
   }
 
   override val stones: List<Stone> get() {
-    if (caso.moto == Moto.Vuoto || caso.moto == Moto.Luogo) return emptyList()
+    if (caso.moto == Moto.Nero || caso.moto == Moto.Vuoto || caso.moto == Moto.Luogo) return emptyList()
     if (caso.moto == Moto.Ingresso) return posa(Step.Place).mapIndexed { i, s -> if (i == 0) s.copy(size = Size(aperto().width, aperto().height), center = aperto().center) else s.copy(presence = 1f - ss(0f, .35f, giro())) }
     if (caso.moto == Moto.Raccolta) return raccolto().let { listOf(Stone(it.center, it.size, angolo())) }
     val s = posa(caso.a); val w = size.width.toFloat(); val h = size.height.toFloat()
@@ -94,7 +98,8 @@ class Copione(private val banco: Banco, private val world: SandWorld, private va
       Step.Shade -> s.map { it.copy(center = it.center + curva(t, w * .10f, h * .22f)) }
       Step.Split -> s.mapIndexed { i, p -> if (i == 1) p.copy(center = p.center + curva(t, w * .14f, h * .10f)) else p }
       Step.Throw -> s.map { it.copy(center = it.center + curva(t, w * -.25f, h * .20f)) }
-      Step.Collect, Step.Engine, Step.Place -> s
+      Step.Engine -> s.map { su(it) }
+      Step.Collect, Step.Place -> s
       else -> s.map { it.copy(center = it.center + curva(t, w * -.28f, h * .12f)) }
     }
   }
@@ -134,7 +139,7 @@ class Copione(private val banco: Banco, private val world: SandWorld, private va
       Moto.Vetro -> when (caso.a) {
         Step.Place -> PlaceFrame(posa(Step.Place).mapIndexed { i, s -> PlaceView(nomi[i], ore[i], tondo(if (i == 0) s.copy(center = s.center + curva(t, size.width * .04f, size.height * .04f)) else s), s.corner) })
         Step.Collect -> PlaceFrame(listOf(posa(Step.Collect)[0].let { PlaceView("cratere", hour, tondo(it), it.corner) }))
-        Step.Engine -> PlaceFrame(listOf(posa(Step.Engine)[0].let { PlaceView("cratere", (12f + t) % 24f, tondo(it), it.corner) }))
+        Step.Engine -> PlaceFrame(listOf(su(posa(Step.Engine)[0]).let { PlaceView("cratere", (12f + t) % 24f, tondo(it), it.corner) }))
         else -> null
       }
       else -> null
@@ -145,7 +150,7 @@ class Copione(private val banco: Banco, private val world: SandWorld, private va
   fun goccia(): Rect {
     val s = when { caso.moto == Moto.Vuoto || caso.moto == Moto.Luogo -> posa(Step.Drop)[0].let { it.copy(center = it.center + curva(t, size.width * -.28f, size.height * .12f)) }
       caso.a == Step.Split && caso.moto == Moto.Vetro -> stones[1]
-      caso.a == Step.Collect || caso.a == Step.Engine -> posa(caso.a)[1].let { it.copy(center = it.center + curva(t, size.width * .03f, size.height * .03f)) }
+      caso.a == Step.Collect || caso.a == Step.Engine -> su(posa(caso.a)[1]).let { it.copy(center = it.center + curva(t, size.width * .03f, size.height * .03f)) }
       else -> stones[0] }
     val w = min(s.size.width, size.width * .5f); val h = min(s.size.height, size.height * .5f)
     return Rect(Offset(s.center.x - w / 2, s.center.y - h / 2), Size(w, h))

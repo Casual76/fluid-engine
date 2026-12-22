@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 
@@ -98,7 +99,7 @@ sealed interface FluidForm {
    * l'uno nell'altro con un ponte di materiale, ed è l'effetto-firma di due tasti che si fondono in
    * un pannello.
    *
-   * I pezzi sono [Slab] o [Poly], mai altri gruppi: un gruppo è una disposizione locale, non un
+   * I pezzi sono [Slab], mai altri gruppi: un gruppo è una disposizione locale, non un
    * albero. Il ponte esiste solo al tier [FluidPhysicsTier.Full], dove il campo di distanza dei
    * pezzi si fonde con uno smooth minimum; sotto, i pezzi restano geometria separata che si
    * sovrappone — più povero, mai rotto.
@@ -111,7 +112,17 @@ sealed interface FluidForm {
      * nell'altro.
      */
     val blendRadius: Float = 48f,
+    /** Con Liquid a livello Full tiene il ponte anche da fermi, fin dove arriva il raccordo fra i pezzi. */
+    val restFused: Boolean = false,
   ) : FluidForm {
+
+    // Anche le firme con la maschera degli argomenti di serie servono alle app gia' compilate.
+    @Deprecated("Compatibilita' binaria", level = DeprecationLevel.HIDDEN)
+    constructor(pieces: List<FluidForm>, blendRadius: Float = 48f) : this(pieces, blendRadius, false)
+
+    @Deprecated("Compatibilita' binaria", level = DeprecationLevel.HIDDEN)
+    fun copy(pieces: List<FluidForm> = this.pieces, blendRadius: Float = this.blendRadius): Group =
+      Group(pieces, blendRadius, restFused)
 
     init {
       require(pieces.isNotEmpty()) { "Un gruppo vuoto non è una forma." }
@@ -146,6 +157,14 @@ sealed interface FluidForm {
        * sul numero di pezzi vivi: chi ne usa due paga due.
        */
       const val MaxPieces: Int = 8
+
+      /** Converte solo il raggio del ponte. I pezzi sono gia' in pixel, come in [Group]. */
+      fun fromDp(
+        pieces: List<FluidForm>,
+        blendRadius: Dp,
+        density: Density,
+        restFused: Boolean = false,
+      ): Group = Group(pieces, with(density) { blendRadius.toPx() }, restFused)
     }
   }
 

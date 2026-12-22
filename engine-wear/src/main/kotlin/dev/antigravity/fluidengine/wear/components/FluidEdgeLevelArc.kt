@@ -36,6 +36,19 @@ fun FluidEdgeLevelArc(
   sweepAngle: Float = LevelSweepAngle,
   stroke: Dp = FluidWearDimens.EdgeRingStroke,
   glow: Dp = FluidWearDimens.EdgeRingGlow,
+) = FluidEdgeLevelArc({ level }, modifier, color, trackColor, startAngle, sweepAngle, stroke, glow)
+
+/** Lo stesso arco col livello letto nel disegno: chi lo muove a ogni fotogramma ridisegna senza ricomporre. */
+@Composable
+internal fun FluidEdgeLevelArc(
+  level: () -> Float,
+  modifier: Modifier = Modifier,
+  color: Color = MaterialTheme.colorScheme.primary,
+  trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = LevelTrackAlpha),
+  startAngle: Float = LevelStartAngle,
+  sweepAngle: Float = LevelSweepAngle,
+  stroke: Dp = FluidWearDimens.EdgeRingStroke,
+  glow: Dp = FluidWearDimens.EdgeRingGlow,
 ) {
   Canvas(modifier.fillMaxSize()) {
     val strokePx = stroke.toPx() * LevelStrokeScale
@@ -51,7 +64,7 @@ fun FluidEdgeLevelArc(
       size = Size(radius * 2f, radius * 2f),
       style = Stroke(width = strokePx, cap = StrokeCap.Round),
     )
-    val fraction = level.coerceIn(0f, 1f)
+    val fraction = level().coerceIn(0f, 1f)
     drawGlowArc(
       color = color,
       outer = outer,

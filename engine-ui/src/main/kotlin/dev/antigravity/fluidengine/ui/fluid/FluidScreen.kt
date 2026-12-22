@@ -305,7 +305,7 @@ class FluidChromeController internal constructor(
   private val frontKeys = mutableSetOf<Any>()
   private var transitionOwner: Any? = null
   private var transitionBackdrop: GlassBackdropState? = null
-  private val refreshers = HashMap<Any, () -> Unit>()
+  private val refreshers = HashMap<Any, () -> Boolean>()
   private val _activeBackdrop = mutableStateOf<GlassBackdropState?>(null)
   private val _bottomBarOffsetPx = mutableFloatStateOf(0f)
   private var bottomBarTravelPx = 0f
@@ -493,9 +493,9 @@ class FluidChromeController internal constructor(
     electActiveBackdrop()
   }
 
-  /** L'aggiornamento della pagina registrata sotto [key], o null se non ne ha (o ne ha uno in corso). */
-  internal fun setRefresh(key: Any, onRefresh: (() -> Unit)?) {
-    if (onRefresh == null) refreshers.remove(key) else refreshers[key] = onRefresh
+  /** L'aggiornamento della pagina registrata sotto [key], o null se non ne ha. Rende falso se ne ha gia' uno in corso. */
+  internal fun setRefresh(key: Any, request: (() -> Boolean)?) {
+    if (request == null) refreshers.remove(key) else refreshers[key] = request
   }
 
   /**
@@ -506,13 +506,12 @@ class FluidChromeController internal constructor(
    * pagina che sta uscendo resta quella davanti finche' il gesto non si chiude, e il dettaglio di
    * una pagina a due pannelli non si registra, quindi si aggiorna l'elenco — cioe' la sezione.
    *
-   * @return false se la pagina davanti non si aggiorna (non ha un `onRefresh`, o lo sta gia' facendo).
+   * @return false se la pagina davanti non si aggiorna (non ha un `onRefresh`, lo sta gia' facendo, o una richiesta
+   *   appena partita aspetta ancora che l'app la confermi).
    */
   fun refreshFront(): Boolean {
     val key = frontMostBackdropKey(backdrops.keys.toList(), frontKeys) ?: return false
-    val refresh = refreshers[key] ?: return false
-    refresh()
-    return true
+    return refreshers[key]?.invoke() ?: false
   }
 
   fun updateBottomBarTravel(travelPx: Float) {
@@ -2001,7 +2000,7 @@ private fun FluidScreenLayout(
       // Il rientro orfano aspetta la fine vera del gesto invece dei ritardi fissi: un pull-to-refresh tenuto col dito
       // fermo oltre 1,2 s restava armato solo finche' arrivavano eventi di scorrimento.
       it.isScrollInProgress = pointerGuard.scrollInProgress { listState.isScrollInProgress }
-      // R40-B1: inizializza subito le soglie prima della prima composizione dell'indicatore (evita corto-circuito).
+      // Le soglie servono gia' alla prima composizione; i cambi dopo li porta il SideEffect qui sotto.
       it.refreshTriggerPx = if (onRefresh != null) refreshTriggerPx else 0f
       it.refreshHoldPx = refreshHoldPx
       it.onRefresh = onRefresh
@@ -2040,7 +2039,7 @@ private fun FluidScreenLayout(
     onDispose { lifecycle.removeObserver(observer) }
   }
   // Lo stesso aggiornamento, raggiungibile anche senza il dito: vedi [FluidChromeController.refreshFront].
-  SideEffect { chromeController?.setRefresh(chromeRegistration, onRefresh.takeUnless { isRefreshing }) }
+  SideEffect { chromeController?.setRefresh(chromeRegistration, if (onRefresh == null) null else overscroll::requestRefresh) }
 
   // Chi dipinge il fondo dichiara anche il colore di quello che ci va sopra, **barra compresa**.
   //

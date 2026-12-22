@@ -62,11 +62,14 @@ internal class FluidRefreshCycle(private val reducedMotion: Boolean) {
 
   private var fade: Job? = null
   private var fadeTarget = 0f
+
+  /** La richiesta partita e non ancora confermata: finché c'è, nessun'altra strada ne fa una seconda. */
   private var confirmation: Job? = null
 
   /** L'app dice se lavora. Rende vero se lo spazio deve muoversi. */
   fun appSays(busy: Boolean, gestureEnabled: Boolean): Boolean {
     appBusy = busy
+    if (busy || !gestureEnabled) closeRequest()
     val next = when (phase) {
       FluidRefreshPhase.AwaitingConfirmation -> when {
         busy -> FluidRefreshPhase.Refreshing
@@ -81,23 +84,38 @@ internal class FluidRefreshCycle(private val reducedMotion: Boolean) {
   }
 
   /**
-   * Il dito ha lasciato oltre la soglia. Con l'app già al lavoro non c'è niente da chiedere: lo spazio resta aperto per
-   * quel lavoro. Altrimenti si aspetta la conferma, a tempo e non a fotogrammi: uno schermo fermo non ne disegna.
-   * Senza [scope] (fuori da `FluidScreen`) non scade: chiude chi chiama `endRefresh()`.
+   * La porta unica per chiedere un aggiornamento: il rilascio del dito e Ctrl+R. Rende vero se l'app va chiamata adesso,
+   * cioè se non lavora già e se nessuna richiesta aspetta ancora la sua conferma.
+   *
+   * Con [holdSpace] (il dito ha lasciato oltre la soglia) lo spazio resta aperto comunque, anche per un lavoro o una
+   * richiesta partiti da un'altra strada. L'attesa è a tempo e non a fotogrammi: uno schermo fermo non ne disegna. Senza
+   * [scope] (fuori da `FluidScreen`) non scade: chiude chi chiama `endRefresh()`.
    */
-  fun released(scope: CoroutineScope?, onExpired: () -> Unit): Boolean {
-    if (appBusy) return moveTo(FluidRefreshPhase.Refreshing)
-    val moved = moveTo(FluidRefreshPhase.AwaitingConfirmation)
-    confirmation = scope?.launch {
-      delay(ConfirmationTimeoutMillis)
-      confirmation = null
-      onExpired()
+  fun request(scope: CoroutineScope?, holdSpace: Boolean, onExpired: () -> Unit): Boolean {
+    val ask = !appBusy && !holdsSpace && confirmation == null
+    if (holdSpace) moveTo(if (appBusy) FluidRefreshPhase.Refreshing else FluidRefreshPhase.AwaitingConfirmation)
+    if (ask || (holdSpace && !appBusy)) {
+      closeRequest()
+      confirmation = scope?.launch {
+        delay(ConfirmationTimeoutMillis)
+        confirmation = null
+        onExpired()
+      }
     }
-    return moved
+    return ask
   }
 
-  /** Il lavoro è finito, o l'attesa è scaduta. */
-  fun finish(): Boolean = holdsSpace && moveTo(FluidRefreshPhase.Closing)
+  /** L'attesa è finita senza conferma. */
+  fun giveUp(): Boolean {
+    closeRequest()
+    return phase == FluidRefreshPhase.AwaitingConfirmation && moveTo(FluidRefreshPhase.Closing)
+  }
+
+  /** Chi ha avviato il lavoro col gesto dice che è finito. */
+  fun finish(): Boolean {
+    closeRequest()
+    return holdsSpace && moveTo(FluidRefreshPhase.Closing)
+  }
 
   /** Lo spazio non è più dell'aggiornamento: è tornato a zero, o l'ha ripreso il dito. */
   fun spaceReturned() {
@@ -106,10 +124,13 @@ internal class FluidRefreshCycle(private val reducedMotion: Boolean) {
 
   private fun moveTo(next: FluidRefreshPhase): Boolean {
     if (next == phase) return false
-    confirmation?.cancel()
-    confirmation = null
     phase = next
     return true
+  }
+
+  private fun closeRequest() {
+    confirmation?.cancel()
+    confirmation = null
   }
 
   /**
@@ -139,8 +160,6 @@ internal class FluidRefreshCycle(private val reducedMotion: Boolean) {
     fade = null
     presence = fadeTarget
   }
-
-  private companion object {
-    const val ConfirmationTimeoutMillis: Long = 1_000L
-  }
 }
+
+private const val ConfirmationTimeoutMillis: Long = 1_000L

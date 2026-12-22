@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -269,9 +270,17 @@ class FluidEdgeOverscrollState(
   /** Positive pushes content down (top edge), negative pushes it up (bottom edge). */
   val offsetPx: Float get() = edge.offsetPx
 
-  /** Zero disables the gesture entirely, for screens that have nothing to refresh. */
-  var refreshTriggerPx: Float = 0f
+  // Uno stato, non un campo: la rotella deve accorgersi della soglia che torna prima che il dito tiri.
+  private var triggerPx by mutableFloatStateOf(0f)
+
+  /** Zero disables the gesture entirely, for screens that have nothing to refresh. Valori non finiti: zero. */
+  var refreshTriggerPx: Float
+    get() = triggerPx
+    set(value) { triggerPx = value.orZero() }
+
+  /** Quanto resta aperto durante il lavoro. Valori non finiti: zero. */
   var refreshHoldPx: Float = 0f
+    set(value) { field = value.orZero() }
   var onRefresh: (() -> Unit)? = null
 
   /** How close the pull is to arming a refresh, from 0 to 1. Drives the indicator's own reveal. */
@@ -298,7 +307,7 @@ class FluidEdgeOverscrollState(
   internal val indicatorPresence: Float get() = refresh.presence
 
   fun updateViewport(heightPx: Float) {
-    edge.resize(heightPx)
+    edge.resize(heightPx.orZero())
   }
 
   override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -308,7 +317,7 @@ class FluidEdgeOverscrollState(
     if (refresh.holdsSpace) return Offset.Zero
     // Returning to rest always happens before the list itself moves, so the content never scrolls
     // while it is still displaced — the double movement that makes an elastic edge feel loose.
-    val consumedY = edge.giveBack(available.y)
+    val consumedY = edge.giveBack(available.y.orZero())
     if (consumedY == 0f) return Offset.Zero
     whenReleased = null
     if (offsetPx == 0f) onRest()
@@ -325,8 +334,8 @@ class FluidEdgeOverscrollState(
     // Fling leftovers are deliberately ignored here: they arrive as velocity in onPostFling, where
     // one spring can express the whole excursion instead of a per-frame accumulation.
     if (source != NestedScrollSource.UserInput) return Offset.Zero
-    val leftover = available.y
-    if (leftover == 0f || !leftover.isFinite()) return Offset.Zero
+    val leftover = available.y.orZero()
+    if (leftover == 0f) return Offset.Zero
     // M-34 (R36) · Il resto in avanti appartiene al figlio che lo rivendica: il bordo in fondo resta fermo.
     if (leftover < 0f && nestedChildClaimsForward) return Offset.Zero
     // The top edge always gives: it is where a refresh is pulled from, whatever the page holds.
@@ -351,37 +360,53 @@ class FluidEdgeOverscrollState(
   }
 
   override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-    val leftover = available.y
+    val leftover = available.y.orZero()
     val caller = currentCoroutineContext()
     val fire = refreshEnabled && !refresh.holdsSpace && (armed || releasedArmed)
     releasedArmed = false
     if (fire) {
-      val request = !refresh.appBusy
-      refreshEvent { released(host) { if (refreshEvent { finish() }) settle() } }
-      if (request) onRefresh?.invoke()
+      if (refreshEvent { request(host, holdSpace = true, ::confirmationExpired) }) onRefresh?.invoke()
       settle(caller = caller)?.join()
     } else if (!refresh.holdsSpace) {
-      settle(if (leftover.isFinite()) leftover else 0f, caller)?.join()
+      settle(leftover, caller)?.join()
     }
     return Velocity(0f, leftover)
   }
 
-  /** L'`isRefreshing` dell'app, a ogni composizione: anche `true -> false` nello stesso fotogramma passa da `Closing`. */
+  /**
+   * Un aggiornamento chiesto senza il dito (Ctrl+R). Passa dalla stessa porta del gesto ma non apre lo spazio. Rende falso
+   * se non c'e' niente da chiedere: gesto spento, app al lavoro, o una richiesta che aspetta ancora la conferma.
+   */
+  internal fun requestRefresh(): Boolean {
+    if (!refreshEnabled || !refresh.request(host, holdSpace = false, ::confirmationExpired)) return false
+    onRefresh?.invoke()
+    return true
+  }
+
+  private fun confirmationExpired() {
+    if (refreshEvent { giveUp() }) settle()
+  }
+
+  /**
+   * L'`isRefreshing` dell'app, a ogni composizione riuscita. Due valori composti, anche nello stesso fotogramma, passano
+   * tutti e due; due scritture fra una composizione e l'altra no: si vede solo l'ultima, e l'attesa finisce a tempo.
+   */
   internal fun syncRefreshing(refreshing: Boolean) {
     if (refreshEvent { appSays(refreshing, refreshEnabled) }) settle()
   }
 
-  /** Un evento del ciclo. La rotella riparte da quanto si vedeva; rende vero se lo spazio ha una meta nuova. */
+  /** Un evento del ciclo: la rotella riparte da quanto si vedeva. Rende la risposta dell'evento. */
   private inline fun refreshEvent(event: FluidRefreshCycle.() -> Boolean): Boolean {
     val shown = indicatorAlpha
-    val moved = refresh.event()
+    val answer = refresh.event()
     refresh.updatePresence(host.takeIf { onScreen }, shown)
-    return moved
+    return answer
   }
 
   /**
    * R40-B1 · n. 13 · Presta a `FluidScreen` lo scope in cui vivono molle, dissolvenze e attesa della conferma: annullare
-   * il gesto che le ha chieste non le ferma, e se ne vanno con la schermata.
+   * il gesto che le ha chieste non le ferma, e se ne vanno con la schermata. Quando lo scope finisce lo stato arriva
+   * subito dove stava andando: chi lo riattaccasse alla stessa istanza non trova niente a meta'.
    */
   internal suspend fun runRefreshController(): Unit = coroutineScope {
     host = this
@@ -389,7 +414,9 @@ class FluidEdgeOverscrollState(
       awaitCancellation()
     } finally {
       host = null
-      quiet?.cancel()
+      refreshEvent { giveUp() }
+      refresh.finishFade()
+      arrive()
     }
   }
 
@@ -421,13 +448,11 @@ class FluidEdgeOverscrollState(
    * proprietario che annulla il lancio non lascia quindi lo spazio aperto.
    */
   private fun settle(velocityPxPerSecond: Float = 0f, caller: CoroutineContext? = null): Job? {
-    quiet?.cancel()
-    val target = if (refresh.holdsSpace) refreshHoldPx else 0f
     if (reducedMotion || !onScreen) {
-      edge.place(target)
-      onRest()
+      arrive()
       return null
     }
+    quiet?.cancel()
     if (heldPointers > 0) {
       edge.stop()
       whenReleased = { settle() }
@@ -435,7 +460,18 @@ class FluidEdgeOverscrollState(
     }
     val scope = host ?: caller?.let { CoroutineScope(it.minusKey(Job)) } ?: looperScope() ?: return null
     pulled = false
-    return edge.springTo(scope, target, velocityPxPerSecond, ::onRest)
+    return edge.springTo(scope, restPx, velocityPxPerSecond, ::onRest)
+  }
+
+  /** Dove sta il contenuto quando nessuno lo muove. */
+  private val restPx: Float
+    get() = if (refresh.holdsSpace) refreshHoldPx else 0f
+
+  /** Alla meta senza movimento. */
+  private fun arrive() {
+    quiet?.cancel()
+    edge.place(restPx)
+    onRest()
   }
 
   private fun onRest() {
@@ -473,17 +509,18 @@ class FluidEdgeOverscrollState(
       settle()
     }
   }
-
-  private companion object {
-    const val QuietMillis: Long = 160L
-    const val RefreshQuietMillis: Long = 1_200L
-
-    /** La parte del tiro in cui la rotella arriva piena. */
-    const val RevealFraction: Float = 0.55f
-  }
 }
 
+// Fuori dalla classe: le costanti di un companion, anche privato, diventano campi pubblici nel bytecode.
+private const val QuietMillis: Long = 160L
+private const val RefreshQuietMillis: Long = 1_200L
 private const val FrameMillis: Long = 16L
+
+/** La parte del tiro in cui la rotella arriva piena. */
+private const val RevealFraction: Float = 0.55f
+
+/** Gli ingressi pubblici di [FluidEdgeOverscrollState]: un numero non finito non dice niente, e vale zero. */
+private fun Float.orZero(): Float = if (isFinite()) this else 0f
 
 /**
  * Per i rientri che nessuna coroutine ha chiesto (TalkBack, la rotella del mouse): il looper principale, con un orologio

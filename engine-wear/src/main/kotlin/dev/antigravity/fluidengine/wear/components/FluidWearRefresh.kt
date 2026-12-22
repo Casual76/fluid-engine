@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -99,8 +100,8 @@ internal fun rememberWearRefresh(
 }
 
 /**
- * L'attesa fra il gesto (dito o ghiera) e la conferma dell'app (`refreshing = true`): l'arco resta pieno, fermo, e un
- * secondo gesto non chiede di nuovo. Se l'app non conferma finisce a tempo ([RefreshConfirmationTimeoutMillis], un
+ * L'attesa fra la richiesta e la conferma dell'app (`refreshing = true`): l'arco resta pieno, fermo. E' anche la porta
+ * unica di dito, ghiera e accessibilita': finche' una richiesta aspetta, [start] rende falso e non se ne fa un'altra. Se l'app non conferma finisce a tempo ([RefreshConfirmationTimeoutMillis], un
  * `delay` che non chiede fotogrammi) e l'arco sfuma.
  */
 internal class WearRefreshWait(private val scope: CoroutineScope) {
@@ -108,13 +109,14 @@ internal class WearRefreshWait(private val scope: CoroutineScope) {
     private set
   private var expire: Job? = null
 
-  fun start() {
+  fun start(): Boolean {
+    if (active) return false
     active = true
-    expire?.cancel()
     expire = scope.launch {
       delay(RefreshConfirmationTimeoutMillis)
       active = false
     }
+    return true
   }
 
   fun end() {
@@ -157,7 +159,7 @@ internal class WearRefresh(
     .semantics {
       customActions = listOf(CustomAccessibilityAction(strings.refresh) {
         cancel()
-        if (!wait.active) request()
+        ask()
         true
       })
     }
@@ -180,11 +182,13 @@ internal class WearRefresh(
     val armed = distance >= threshold && !state.canScrollBackward
     distance = 0f
     releasedNormally = false
-    if (armed) {
-      wait.start()
-      request()
-    }
+    if (armed) ask()
     return Velocity(0f, available.y.coerceAtLeast(0f))
+  }
+
+  /** Ogni strada che chiede un aggiornamento passa di qui. */
+  private fun ask() {
+    if (wait.start()) request()
   }
 
   internal fun onGestureStart() {
@@ -232,10 +236,7 @@ internal class WearRefresh(
       val armed = rotaryLevel >= 1f && !state.canScrollBackward
       rotaryLevel = 0f
       rotaryRelease = null
-      if (armed) {
-        wait.start()
-        request()
-      }
+      if (armed) ask()
     }
     return true
   }
@@ -264,26 +265,33 @@ internal class WearRefresh(
       if (still || working) bezel.snapTo(target)
       else if (bezel.value != target || bezel.isRunning) bezel.animateTo(target, FluidMotion.snappy())
     }
-    // R40-B1 · n. 13: `refreshing` cambiato da codice entra ed esce con `crossFade`. Dopo un gesto l'arco e' gia' pieno.
+    // Il livello lo legge solo il disegno: qui si ricompone quando l'arco del gesto compare o sparisce.
+    val gestureLevel = { if (distance > 0f) (distance / threshold).coerceAtMost(1f) else bezel.value }
+    val pulling by remember(this, threshold) { derivedStateOf { distance > 0f || bezel.value > 0f } }
+    // Se il lavoro comincia mentre un gesto mostra gia' l'arco, l'arco resta opaco: niente dissolvenza dal vuoto. Il
+    // gesto di prima va ricordato, perche' `refreshing` rifa' questa istanza con la distanza a zero.
+    val pulledBefore = remember { booleanArrayOf(false) }
+    val takesOver = remember(working) { working && pulledBefore[0] }
+    SideEffect { pulledBefore[0] = pulling && !working }
+    // R40-B1 · n. 13: chiesto da codice o dall'accessibilita' entra ed esce con `crossFade`.
     val presence = remember { Animatable(if (working) 1f else 0f) }
-    LaunchedEffect(refreshing, waiting, still) {
+    LaunchedEffect(refreshing, working, still) {
       val target = if (working) 1f else 0f
-      if (still || waiting) presence.snapTo(target)
+      if (still || takesOver) presence.snapTo(target)
       else if (presence.value != target) presence.animateTo(target, FluidMotion.crossFade())
       if (refreshing) wait.end()
     }
     val fading by remember(presence) { derivedStateOf { presence.value > 0f } }
     val shown = working || (fading && !still)
-    val gestureLevel = if (distance > 0f) (distance / threshold).coerceAtMost(1f) else if (working) 0f else bezel.value
-    if (!shown && gestureLevel <= 0f) return
+    if (!shown && !pulling) return
     val semantics = if (refreshing) Modifier.semantics {
       liveRegion = LiveRegionMode.Polite
       stateDescription = strings.refreshing
       progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     } else Modifier
-    val opaque = gestureLevel > 0f || waiting || still
+    val opaque = takesOver || still || (pulling && !working)
     FluidEdgeLevelArc(
-      level = if (shown) 1f else gestureLevel,
+      level = if (shown) FullLevel else gestureLevel,
       modifier = semantics.graphicsLayer {
         alpha = if (opaque) 1f else presence.value
       },
@@ -293,6 +301,8 @@ internal class WearRefresh(
     )
   }
 }
+
+private val FullLevel: () -> Float = { 1f }
 
 /**
  * R40 · FW-30 · Osserva i puntatori in modo sincrono sul passaggio [PointerEventPass.Initial] e in

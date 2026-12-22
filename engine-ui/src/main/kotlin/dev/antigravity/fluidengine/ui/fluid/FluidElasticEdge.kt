@@ -40,7 +40,7 @@ internal class FluidElasticEdge {
   val springing: Boolean get() = spring?.isActive == true
 
   fun resize(viewportPx: Float) {
-    limitPx = if (viewportPx.isFinite()) (viewportPx * MaximumBounceFraction).coerceAtLeast(0f) else 0f
+    limitPx = (viewportPx * MaximumBounceFraction).coerceAtLeast(0f)
   }
 
   /** Il dito tira verso fuori di [deltaPx]: il contenuto segue con la resistenza della gomma. */

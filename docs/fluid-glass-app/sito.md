@@ -20,7 +20,7 @@ Più giù gli otto passi, ognuno sul suo colore come nella pagina di prova, poi 
 barra da copiare, i due comandi per aggiungere l'engine, Android minimo e licenza, letti dal repository come nell'app. In fondo licenze e fonti. Da un
 computer «Scarica» spiega in una riga che serve un telefono Android, senza codice QR finché Alessio non lo decide.
 
-**Leggera.** La pagina di prova intera, con tutti i passi che si toccano, pesa 270 KB. Qui: sotto 200 KB per il primo schermo e
+**Leggera.** La pagina di prova intera, con tutti i passi che si toccano, pesa 400 KB, un terzo per l'icona. Qui: sotto 200 KB per il primo schermo e
 sotto 1 secondo e mezzo su 4G; il vetro in WebGL si carica dopo, solo se serve, e non parte con il movimento ridotto o il
 risparmio dati. Le tre azioni funzionano senza JavaScript. Italiano e inglese. Nessun cookie, nessun tracciamento, nessun
 carattere o script da altri siti.

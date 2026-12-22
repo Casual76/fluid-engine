@@ -4,11 +4,11 @@ L'app di presentazione del Fluid Engine 4.0, disegnata da zero. Il piano per cos
 [piano-costruzione.md](piano-costruzione.md); la pagina web che la accompagna in [sito.md](sito.md).
 
 - **Stato:** Alessio ha scelto il 22/12/2026: **Sabbia, con la luce e i colori di Carta, in otto passi**. Tre critici alla cieca
-  hanno giudicato la prima stesura (7,6 · 7,6 · 6,8); questa è la versione corretta. Prima di costruire Alessio rivede le
-  schermate. Nessun codice dell'app scritto.
+  hanno giudicato la prima stesura (7,6 · 7,6 · 6,8); questa è la versione corretta. **Schermate approvate il 22/12/2026:** l'app si
+  costruisce così com'è nella pagina.
 - **Da guardare:** `D:\fluid-engine-archivio\fluid-glass-4\sabbia\index.html`. Si apre con un doppio clic e si prova con il dito, il
   mouse o la tastiera. La versione di prima è in `…\sabbia-fase2\`, le tre direzioni in `…\direzioni\`.
-- **Base controllata:** `0738b4a2b`. Ogni nome di API citato qui è stato cercato nei sorgenti di quella base.
+- **Base controllata:** `0738b4a2b`; si costruisce su `fg4/base` ([piano](piano-costruzione.md)). Ogni nome di API citato qui è stato cercato nei sorgenti di quella base.
 - **Segno ⏳:** la cosa dipende da un lavoro della R40 non ancora unito (E1 ed E2, sezione 8.2).
 - **Pubblico:** tutti, con un angolo tecnico alla fine.
 
@@ -335,7 +335,7 @@ Le due cose ci sono già, ma chiuse dentro. In più il limpido di oggi è pensat
 **Come si prova.** Con i valori di serie ogni immagine resta uguale **al bit**: `GlassRecipeTest`, `PhysicsLiquidTest` e
 `FluidPhysicsMaterialTest` verdi senza toccarle. Prove nuove: la ricetta di `Clear` in viaggio e da ferma è la stessa; `dimming(0f)` su
 fondo bianco non lo scurisce; una targa che attraversa un confine bianco-nero gira una volta sola, a tre velocità, e il testo resta
-sopra 4,5:1. Poi S25 e Tab S9.
+sopra 4,5:1. Poi Tab S9, e S25 quando c'è.
 
 **Che cosa costa.** Quattro file, tre aggiunte pubbliche, un overload nascosto, cinque o sei prove nuove. In funzione: a chi non lo usa
 zero; a chi lo usa la sonda dello sfondo, la stessa dei menu. Rischio basso per variante e inchiostro, **medio** per riflesso e ingrandimento: cambiano l'aspetto e vanno guardati da Alessio.
@@ -359,7 +359,7 @@ solo la possibilità di chiederlo.
 
 **Come si prova.** Spento: `RestStateDisciplineTest`, `PhysicsNeckTest`, `PhysicsNeckTimeTest` e `PhysicsPlaneNeckTest` verdi senza toccarle.
 Prove nuove: due cerchi a 8 dp restano una sagoma sola due secondi dopo la posa, e l'ultimo fotogramma del viaggio è uguale al primo da
-fermo; allontanandoli, il ponte si rompe una volta e non torna; ombra e bordo seguono il collo; da fermo zero fotogrammi. Poi S25: tira,
+fermo; allontanandoli, il ponte si rompe una volta e non torna; ombra e bordo seguono il collo; da fermo zero fotogrammi. Poi Tab S9: tira,
 rilascia, aspetta.
 
 **Che cosa costa.** Quattro file, un campo pubblico, quattro o cinque prove nuove: più piccolo di E1. In funzione: a chi non lo usa zero;
@@ -376,6 +376,10 @@ da fermo niente in più, perché il campo a più pezzi si calcola già così. Ri
 - **La maniglia che diventa lente** quando la si tiene è quella del `FluidSlider`: nell'app la fa l'engine, con la sua molla.
 - **Il codice** nella pagina si prende col tasto Copia (e lo leggono tastiera e lettore di schermo); nell'app si seleziona anche col dito.
 - **«Misura»** nella pagina misura il browser; nell'app legge `FrameMetrics`.
+- **L'icona usa la rifrazione al contrario, apposta.** È resa con lo shader dell'engine, ma con `refraction` **positiva** e pari a
+  ingrandimento × raggio; nella ricetta di serie è negativa (`-0,9 × spessore`). Così sul bordo gli strati dentro la goccia si riattaccano a
+  quelli fuori. **Non è un errore e non va portata nell'app:** lì il vetro resta quello della ricetta. Anche riflessi, bordo, ombra e luce
+  sulla sabbia dell'icona sono una rifinitura solo sua (`sorgenti/prove/icona-vetro.js`).
 - **Il tratto del passo 5** nella pagina è un disegno ricalcato a ogni movimento; nell'app va in un'immagine a parte, che cresce.
 
 ## 9. Tabella di copertura
@@ -431,7 +435,7 @@ Niente telefono attorno, niente barra di stato, niente testi oltre a quelli dell
 | **V9** | fine | 30 s | l'ora della foto, due scatti; la camera si avvicina e torna |
 | **V10** | — | 37 s | torna *Fluid Glass*, e sotto **pampa-apps.com** |
 
-- **Riprese vere:** S25 e Tab S9, quando app, E1 ed E2 sono pronte. V10 solo quando pampa-apps.com risponde ([sito.md](sito.md)).
+- **Riprese vere:** Tab S9, e S25 quando c'è, con app, E1 ed E2 pronte. V10 solo quando pampa-apps.com risponde ([sito.md](sito.md)).
 - **Musica:** un colpo su ogni cambio di colore; sono nove e cadono a distanze quasi regolari. Da scegliere, con licenza.
 - **Taglio da 20 secondi:** V1, V2, V4, V7, V10.
 
@@ -443,21 +447,36 @@ rifanno dall'app con la Regia.
 
 ### 11.3 L'icona
 
-**Una goccia sugli strati di sabbia:** mare, oro, arancio e rosso, e una lente che li sposta. È la stessa idea del passo 1, senza lettere.
-- Icona adattiva: gli strati sono il livello dietro, la goccia quello davanti, tutta dentro il cerchio sicuro di 66 dp.
-- Una versione a tinta unica per le icone a tema.
-- Si riconosce ancora a 24 px. File di prova in `…\sabbia\icona\`.
+**Scelta da Alessio il 22/12/2026: la A, «Vetro vero».** Una goccia sugli strati di sabbia (mare, oro, arancio e rosso): la lente li ingrandisce al
+centro e li piega sul bordo. È la stessa idea del passo 1, senza lettere. Si vede in `…\sabbia\17-icona.jpg`.
 
-## 12. Che cosa decide Alessio
+File di partenza in `…\sabbia\icona\vetro-A\`:
 
-1. **Le schermate**, una per una, dalla pagina o dalle immagini. È l'unica cosa che ferma la costruzione.
-2. **Riflesso e ingrandimento del limpido** (E1): sono valori d'aspetto, li conferma sul telefono.
-3. **L'icona** (11.3): va bene questa, o ne servono altre due da confrontare? *Consiglio: questa.*
-4. **Fermo o in moto da solo?** Oggi nell'app niente si muove finché non si tocca, a parte l'invito. *Consiglio: lasciarlo così.*
+| file | a che cosa serve |
+|---|---|
+| `intera-2048.png` | l'originale, 108 dp a 2048 px: da qui si ricavano tutte le densità |
+| `davanti-432.png` | il livello davanti dell'icona adattiva, **già completo**: goccia, strati, ombra e luce |
+| `sfondo-432.png` | il livello dietro, i soli strati: si vede solo se il telefono sposta i livelli |
+| `una-tinta-432.png` | il livello `monochrome`, per le icone a tema |
+| `icona-512.png` | la scheda dello store |
+| `piccola-432.png` | una resa apposta per 48 px e meno, **solo dove il file lo scegliamo noi** (sito, segno nella scheda del browser). Android rimpicciolisce da solo quella grande |
+
+- La goccia sta tutta nel cerchio sicuro di 66 dp. Niente dipende dal movimento dei livelli.
+- La B, più bombata, resta in archivio in `vetro-B`; la prima, piatta, in `prima-piatta`. Non si usano.
+
+## 12. Che cosa ha deciso Alessio, e che cosa resta
+
+**Deciso il 22/12/2026:** le schermate, così come sono nella pagina; l'icona A (11.3); si costruisce.
+
+**Resta da vedere sul dispositivo:**
+1. **Riflesso e ingrandimento del limpido** (E1): sono valori d'aspetto.
+2. **«All'ombra» a cavallo del confine** (5.4): 3,03 dove serve 3, va rimisurata sulla cattura vera.
+
+Nell'app niente si muove finché non si tocca, a parte l'invito e la goccia che rotola all'apertura.
 
 ## 13. Che cosa non è verificato
 
-- Niente è stato visto su un telefono. La pagina è stata provata su un PC con una scheda video potente: 69 fotogrammi al secondo.
+- Niente è stato visto su un dispositivo Android. Il primo è il Tab S9; l'S25 arriva quando lo dice Alessio. La pagina è stata provata su un PC con una scheda video potente: 69 fotogrammi al secondo.
 - I costi della sezione 5.2 sono ragionamenti sullo shader della pagina, non misure. È il rischio più grande del progetto.
 - I passaggi con `morphTo` fra gruppi con un numero diverso di pezzi: provati nella pagina, non con l'engine.
 - La prova dei tre secondi e i tempi: da fare con persone vere.

@@ -6,7 +6,7 @@ combinazioni, mettere la resa accanto alle immagini di riferimento, produrre le 
 
   python banco.py compila
   python banco.py immagini <alto|largo> [nomi...]
-  python banco.py resa <valori.json> <uscita.png> <scena> [densita] [chiave=valore ...]     altezza=3 ombre=5 rumore=1 pietre=0
+  python banco.py resa <valori.json> <uscita.png> <scena> [densita] [chiave=valore ...]     scala=0.75 altezza=3 ombre=5 rumore=1 pietre=0
 
 Python: quello del banco del vetro (`tools/glassbench/requirements.txt`), piu' scipy.
 """
@@ -255,4 +255,8 @@ if __name__ == "__main__":
             f = dove / ("%s-%s.webp" % (n, sys.argv[2])); immagine(voci, n, largo).save(f, quality=72, method=6); print(f.name, f.stat().st_size // 1024, "KB")
     elif sys.argv[1] == "resa":
         _, _, val, out, nome, *r = sys.argv; d = float(r[0]) if r else 3.; op = dict(x.split("=") for x in r[1:]); v = json.load(open(val))[nome]; R = Path(val).parent
-        im = rendi(v, d, int(op.get("altezza", 2)), int(op.get("ombre", 9)), int(op.get("rumore", 2)), op.get("pietre", "1") == "1", R / "cifre.json", R / "titolo.json", re.sub(r"\d+$", "", nome)); im.save(out, skia.kPNG); print(nome, im.width(), im.height())
+        k = float(op.get("scala", 1)); im = rendi(v, d * k, int(op.get("altezza", 2)), int(op.get("ombre", 9)), int(op.get("rumore", 2)), op.get("pietre", "1") == "1", R / "cifre.json", R / "titolo.json", re.sub(r"\d+$", "", nome))
+        if k != 1:  # come sul dispositivo: calcolata piu' piccola, ingrandita dalla scheda grafica con una sfumatura lineare
+            g = skia.Surface(round(v["w"] * d), round(v["h"] * d)); g.getCanvas().scale(1 / k, 1 / k)
+            g.getCanvas().drawImage(im, 0, 0, skia.SamplingOptions(skia.FilterMode.kLinear)); im = g.makeImageSnapshot()
+        im.save(out, skia.kPNG); print(nome, im.width(), im.height())

@@ -13,7 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.CompositionTracer
+import androidx.compose.runtime.ExperimentalComposeRuntimeApi
+import androidx.compose.runtime.InternalComposeApi
+import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +40,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicyProvider
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidChromeController
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.page.FluidTabPages
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
@@ -68,6 +75,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
+@OptIn(InternalComposeTracingApi::class, InternalComposeApi::class, ExperimentalComposeRuntimeApi::class)
 class R40B1ScreenRefreshLifeTest {
 
   private val warm = FluidGlassDiagnostics.warmUpEnabled
@@ -117,7 +125,12 @@ class R40B1ScreenRefreshLifeTest {
               reducedMotion = harness.reducedMotion,
             ),
           ) {
-            CompositionLocalProvider(LocalRouteMotionSignals provides rememberRouteMotionSignals()) {
+            val chrome = rememberFluidChromeController()
+            SideEffect { harness.command = chrome::refreshFront }
+            CompositionLocalProvider(
+              LocalRouteMotionSignals provides rememberRouteMotionSignals(),
+              LocalFluidChromeController provides if (harness.withChrome) chrome else null,
+            ) {
               val density = LocalDensity.current
               val barTop = FluidScreenDefaults.topBarHeight()
               SideEffect {
@@ -141,7 +154,7 @@ class R40B1ScreenRefreshLifeTest {
                       Unit
                     }),
                   ) {
-                    items(10) { index ->
+                    items(42) { index ->
                       Spacer(Modifier.fillMaxWidth().height(56.dp).then(
                         if(index==0) Modifier.onGloballyPositioned {
                           if(page==0) harness.firstItemTopPx=it.positionInRoot().y
@@ -159,6 +172,8 @@ class R40B1ScreenRefreshLifeTest {
       activity.setContentView(content)
       }
       bind(activity)
+      harness.background = { controller.pause().stop() }
+      harness.foreground = { controller.restart().start().resume() }
       harness.rotate={
         content.disposeComposition()
         org.robolectric.RuntimeEnvironment.setQualifiers("+w800dp-h400dp-land")
@@ -186,7 +201,12 @@ class R40B1ScreenRefreshLifeTest {
     var activity: ComponentActivity,
     val reducedMotion: Boolean,
   ) {
-    lateinit var rotate:()->Unit
+    lateinit var rotate: () -> Unit
+    lateinit var background: () -> Unit
+    lateinit var foreground: () -> Unit
+    /** Ctrl+R: `FluidChromeController.refreshFront`. */
+    lateinit var command: () -> Boolean
+    var withChrome by mutableStateOf(false)
     var tab by mutableStateOf(0)
     var generation by mutableStateOf(0)
     var mounted by mutableStateOf(true)
@@ -491,6 +511,109 @@ class R40B1ScreenRefreshLifeTest {
       assertEquals(0, refreshCalls)
     }
     base.recycle()
+  }
+
+  // Giro 5 · dalla seconda revisione -------------------------------------------------------------------------------------
+
+  @Test fun `una richiesta in attesa vale per il dito e per la tastiera`() = runScenario {
+    withChrome = true
+    val base = settleIn()
+    pullPastThresholdAndRelease()
+    repeat(18) { tick() }
+    assertFalse("Ctrl+R in attesa del tiro", command())
+    assertEquals(1, refreshCalls)
+    isRefreshing = true
+    repeat(35) { tick() }
+    assertFalse("Ctrl+R a lavoro in corso", command())
+    isRefreshing = false
+    repeat(75) { tick() }
+    assertRest("finito", base)
+
+    assertTrue("Ctrl+R da fermo", command())
+    assertEquals(2, refreshCalls)
+    repeat(5) { tick() }
+    assertFalse("Ctrl+R due volte", command())
+    assertEquals("la tastiera non apre la lista", 0f, overscrollOffsetPx, 0.1f)
+    pullPastThresholdAndRelease()
+    assertEquals("il tiro durante l'attesa di Ctrl+R non chiede di nuovo", 2, refreshCalls)
+    assertTrue("ma tiene lo spazio e la rotella", overscrollOffsetPx > 60f && pullBandInk(base) > 50.0)
+    repeat(140) { tick() }
+    assertRest("mai confermato", base)
+    assertTrue("dopo la scadenza Ctrl+R torna", command())
+    assertEquals(3, refreshCalls)
+    base.recycle()
+  }
+
+  @Test fun `rimesso onRefresh il primo tiro mostra subito la rotella`() {
+    for (early in listOf(true, false)) runScenario {
+      enabled = false
+      val base = settleIn()
+      if (early) { enabled = true; repeat(10) { tick() } }
+      pull()
+      if (!early) enabled = true
+      repeat(10) { tick() }
+      assertTrue("prima del tiro=$early, sotto il dito: ${pullBandInk(base)}", pullBandInk(base) > 50.0)
+      lift()
+      repeat(5) { tick() }
+      assertEquals(1, refreshCalls)
+      base.recycle()
+    }
+  }
+
+  @Test fun `in secondo piano col dito giu e ritorno, la lista risponde ancora`() = runScenario {
+    val base = settleIn()
+    pull()
+    background()
+    repeat(20) { tick() }
+    lift()
+    foreground()
+    repeat(40) { tick() }
+    assertRest("tornando", base)
+    pullPastThresholdAndRelease()
+    assertEquals(1, refreshCalls)
+    base.recycle()
+  }
+
+  @Test fun `a riposo, scorrendo e a lavoro avviato la schermata non ricompone`() = runScenario {
+    settleIn().recycle()
+    fun quiet(what: String, block: () -> Unit) {
+      val before = compositions
+      val counts = compositionsOf(block)
+      assertTrue("$what: $counts", counts.isEmpty())
+      assertEquals(what, before, compositions)
+    }
+    quiet("a riposo") { repeat(30) { tick() } }
+    touchDown(widthPx / 2f, heightPx * 0.8f)
+    quiet("scorrendo") { repeat(36) { touchMove(widthPx / 2f, heightPx * 0.8f - 20f * (it + 1)); tick() } }
+    touchUp(widthPx / 2f, heightPx * 0.8f - 720f)
+    repeat(130) { tick() }
+    isRefreshing = true
+    repeat(45) { tick() }
+    quiet("al lavoro") { repeat(45) { tick() } }
+  }
+
+  @Test fun `il tiro ricompone la rotella solo quando compare`() = runScenario {
+    settleIn().recycle()
+    val counts = compositionsOf { pull() }
+    lift()
+    assertTrue("$counts", counts.isNotEmpty() && counts.values.all { it <= 2 })
+  }
+
+  /** Quante volte Compose esegue la schermata, la rotella e il suo contenitore durante [block]. */
+  private fun compositionsOf(block: () -> Unit): Map<String, Int> {
+    val counts = sortedMapOf<String, Int>()
+    Composer.setTracer(object : CompositionTracer {
+      override fun isTraceInProgress() = true
+      override fun traceEventEnd() = Unit
+      override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+        if (listOf("RefreshIndicator", "FluidSpinner", "FluidScreenLayout").any { it in info }) {
+          val name = info.substringBefore(" (").substringAfterLast("fluid.")
+          counts[name] = (counts[name] ?: 0) + 1
+        }
+      }
+    })
+    try { block() } finally { Composer.setTracer(null) }
+    return counts
   }
 
   // Schede -------------------------------------------------------------------------------------------------------------

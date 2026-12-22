@@ -6,6 +6,8 @@ import android.graphics.RenderNode
 import android.os.Looper
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -14,7 +16,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.CompositionTracer
+import androidx.compose.runtime.ExperimentalComposeRuntimeApi
+import androidx.compose.runtime.InternalComposeApi
+import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.SideEffect
@@ -28,7 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -62,6 +73,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "it-w192dp-h192dp-round-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(InternalComposeTracingApi::class, InternalComposeApi::class, ExperimentalComposeRuntimeApi::class)
 class R40B1WearRefreshWaitTest {
 
   private fun runScenario(
@@ -116,7 +128,7 @@ class R40B1WearRefreshWaitTest {
               ) {
                 items(12) { Box(Modifier.fillMaxWidth().height(40.dp)) }
               }
-              CompositionLocalProvider(LocalFluidWearAmbient provides FluidAmbientState.preview(ambient)) {
+              CompositionLocalProvider(LocalFluidWearAmbient provides FluidAmbientState.preview(ambient || harness.dimmed)) {
                 refresh.Indicator()
               }
             }
@@ -152,6 +164,7 @@ class R40B1WearRefreshWaitTest {
     val policyScale: Float,
   ) {
     var refreshing by mutableStateOf(false)
+    var dimmed by mutableStateOf(false)
     var refreshCalls = 0
     var compositions = 0
     private var now = 1_000_000_000L
@@ -216,6 +229,8 @@ class R40B1WearRefreshWaitTest {
         try { decor.draw(canvas) } finally { display.endRecording() }
       }
     }
+
+    val window get() = activity.window
 
     fun capture(): Bitmap = FluidWearCapture.round(activity.window)
 
@@ -323,6 +338,126 @@ class R40B1WearRefreshWaitTest {
     pullDownAndRelease()
     assertEquals("e il gesto torna", 2, refreshCalls)
     base.recycle()
+  }
+
+  // Giro 5 · dalla seconda revisione -------------------------------------------------------------------------------------
+
+  @Test fun `l app che parte col dito giu tiene l arco pieno dal primo disegno`() = runScenario {
+    val base = capture()
+    val samples = mutableListOf<Double>()
+    pullDownAndRelease {
+      samples += topArcInk(base)
+      refreshing = true
+      repeat(15) { tick(); samples += topArcInk(base) }
+    }
+    repeat(20) { tick(); samples += topArcInk(base) }
+    assertEquals("nessuna richiesta doppia", 0, refreshCalls)
+    assertTrue("l'arco non scende mai: $samples", samples.first() > 1_500.0 && samples.all { it >= samples.first() - 1.0 })
+    refreshing = false
+    repeat(40) { tick() }
+    assertEquals(0.0, topArcInk(base), 0.01)
+    base.recycle()
+  }
+
+  @Test fun `l app che parte a ghiera girata a meta non fa sparire l arco`() = runScenario(refreshFromBezel = true) {
+    val base = capture()
+    bezelDetent()
+    repeat(8) { tick() }
+    val before = topArcInk(base)
+    refreshing = true
+    val samples = List(20) { tick(); topArcInk(base) }
+    assertTrue("l'arco non scende sotto $before: $samples", before > 0.0 && samples.all { it >= before - 1.0 })
+    assertEquals(0, refreshCalls)
+    base.recycle()
+  }
+
+  private fun Harness.refreshAction(): CustomAccessibilityAction {
+    val found = mutableListOf<CustomAccessibilityAction>()
+    fun walk(view: View) {
+      if (view is RootForTest) view.semanticsOwner.getAllSemanticsNodes(false).forEach { node ->
+        if (SemanticsActions.CustomActions in node.config) found += node.config[SemanticsActions.CustomActions]
+      }
+      if (view is ViewGroup) repeat(view.childCount) { walk(view.getChildAt(it)) }
+    }
+    walk(window.decorView)
+    return found.single()
+  }
+
+  @Test fun `due azioni di accessibilita durante l attesa chiedono una volta sola e l arco entra sfumando`() = runScenario {
+    val base = capture()
+    refreshAction().action()
+    val enter = List(20) { tick(); topArcInk(base) }
+    refreshAction().action()
+    pullDownAndRelease()
+    assertEquals("una richiesta in attesa vale per tutte le strade", 1, refreshCalls)
+    assertTrue("l'attesa si vede: $enter", enter.last() > 1_500.0)
+    assertTrue("entra sfumando, non c'era niente prima: $enter", enter.count { it > 1.0 && it < enter.last() * 0.9 } >= 3)
+    repeat(90) { tick() }
+    refreshAction().action()
+    assertEquals("dopo la scadenza si puo' richiedere", 2, refreshCalls)
+    base.recycle()
+  }
+
+  @Test fun `il livello dell arco non ricompone a ogni passo`() = runScenario(refreshFromBezel = true) {
+    repeat(35) { tick() }
+    val detent = compositionsOf { bezelDetent(); repeat(52) { tick() } }
+    assertTrue("uno scatto: $detent", detent.values.all { it <= 5 })
+    val finger = compositionsOf { pullDownAndRelease() }
+    assertTrue("un tiro di otto movimenti: $finger", finger.values.all { it <= 4 })
+    assertTrue("il tracciatore vede l'indicatore: $detent $finger", detent.keys.any { "Indicator" in it })
+  }
+
+  /** Quante volte Compose esegue l'indicatore e l'arco durante [block]. */
+  private fun compositionsOf(block: () -> Unit): Map<String, Int> {
+    val counts = sortedMapOf<String, Int>()
+    Composer.setTracer(object : CompositionTracer {
+      override fun isTraceInProgress() = true
+      override fun traceEventEnd() = Unit
+      override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+        if ("WearRefresh.Indicator" in info || "EdgeLevelArc" in info) {
+          val name = info.substringBefore(" (").substringAfterLast("components.")
+          counts[name] = (counts[name] ?: 0) + 1
+        }
+      }
+    })
+    try { block() } finally { Composer.setTracer(null) }
+    return counts
+  }
+
+  @Test fun `entrare in ambiente a meta scatto ferma la molla e l avvio dopo e subito pieno`() =
+    runScenario(refreshFromBezel = true) {
+      val base = capture()
+      bezelDetent()
+      repeat(3) { tick() }
+      dimmed = true
+      repeat(4) { tick() }
+      assertTrue("la molla non continua", List(7) { tick(); clock.hasAwaiters }.count { it } <= 1)
+      repeat(45) { tick() }
+      refreshing = true
+      tick()
+      assertTrue("pieno al primo disegno", topArcInk(base) > 1_500.0)
+      assertFalse(clock.hasAwaiters)
+      base.recycle()
+    }
+
+  @Test fun `col movimento ridotto e senza, dito e ghiera scadono a zero e accettano un altro gesto`() {
+    for (scale in listOf(0f, 1f)) for (bezel in listOf(false, true)) {
+      runScenario(policyScale = scale, refreshFromBezel = bezel) {
+        val base = capture()
+        if (bezel) triggerBezelRefresh() else pullDownAndRelease()
+        repeat(45) { tick() }
+        // Col movimento ridotto l'arco non ha l'alone, e misura meno.
+        val waiting = topArcInk(base)
+        assertTrue("scala=$scale ghiera=$bezel in attesa: $waiting", waiting > if (scale == 0f) 20.0 else 1_500.0)
+        assertFalse(clock.hasAwaiters)
+        repeat(50) { tick() }
+        assertEquals("scala=$scale ghiera=$bezel scaduto", 0.0, topArcInk(base), 0.01)
+        assertFalse(clock.hasAwaiters)
+        if (bezel) triggerBezelRefresh() else pullDownAndRelease()
+        assertEquals(2, refreshCalls)
+        base.recycle()
+      }
+    }
   }
 
   @Test fun `tre scatti e uno indietro non chiedono, ghiera e dito insieme chiedono una volta`() =

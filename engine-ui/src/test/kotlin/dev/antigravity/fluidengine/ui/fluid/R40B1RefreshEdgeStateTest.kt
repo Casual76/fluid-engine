@@ -42,9 +42,14 @@ class R40B1RefreshEdgeStateTest {
       it.onRefresh = { calls++ }
     }
     private var nanos = ts.currentTime * 1_000_000L
-    private val controller = if (inScreen) ts.backgroundScope.launch(context) { edge.runRefreshController() } else null
+    private var controller: Job? = null
 
-    init { pump() }
+    init { if (inScreen) attach() else pump() }
+
+    fun attach() {
+      controller = ts.backgroundScope.launch(context) { edge.runRefreshController() }
+      pump()
+    }
 
     fun pump() = repeat(3) { Snapshot.sendApplyNotifications(); ts.runCurrent() }
 
@@ -429,6 +434,171 @@ class R40B1RefreshEdgeStateTest {
       assertRest("in cima")
       assertEquals(0, calls)
       stop()
+    }
+  }
+
+  // Giro 5 · dalla seconda revisione -------------------------------------------------------------------------------------
+
+  @Test
+  fun `gli ingressi pubblici non finiti non escono da nessuna parte`() = runTest {
+    for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) with(Rig(this)) {
+      val returned = edge.onPostFling(Velocity.Zero, Velocity(0f, bad))
+      assertEquals("velocita' $bad resa al chiamante", 0f, returned.y, 0f)
+      assertEquals(Offset.Zero, edge.onPreScroll(Offset(0f, bad), User))
+      assertEquals(Offset.Zero, edge.onPostScroll(Offset.Zero, Offset(0f, bad), User))
+      edge.refreshTriggerPx = bad
+      drag(40f)
+      assertEquals("soglia $bad: gesto spento", 0f, edge.refreshPull, 0f)
+      drag(-40f)
+      edge.refreshTriggerPx = 76f
+      drag(400f)
+      release()
+      edge.refreshHoldPx = bad
+      edge.setOnScreen(false)
+      assertEquals("quota $bad: nessuno spazio trattenuto", 0f, edge.offsetPx, 0f)
+      edge.updateViewport(bad)
+      assertTrue(state(), edge.offsetPx.isFinite() && edge.indicatorAlpha.isFinite())
+      stop()
+    }
+  }
+
+  @Test
+  fun `riattaccare lo scope alla stessa istanza non lascia molle sospese`() = runTest {
+    for (mode in 0..3) with(Rig(this)) {
+      drag(if (mode == 0) 80f else 400f)
+      release()
+      frames(3)
+      if (mode == 2) { sync(true); sync(false) }
+      if (mode == 3) sync(true)
+      stop()
+      attach()
+      sync()
+      waitMs(2_500)
+      if (mode == 3) {
+        assertEquals("il lavoro in corso tiene lo spazio", 56f, edge.offsetPx, 0f)
+        sync(false)
+        waitMs(900)
+      }
+      assertRest("caso $mode")
+      stop()
+    }
+  }
+
+  @Test
+  fun `un rilascio che arriva dopo che la pagina si e nascosta non chiede niente`() = runTest {
+    with(Rig(this)) {
+      drag(400f)
+      edge.onPreFling(Velocity.Zero)
+      edge.setOnScreen(false)
+      edge.setOnScreen(true)
+      backgroundScope.launch(context) { edge.onPostFling(Velocity.Zero, Velocity.Zero) }
+      waitMs(900)
+      assertEquals(0, calls)
+      assertRest("tornando")
+      stop()
+    }
+  }
+
+  @Test
+  fun `piu ordini dell app nello stesso fotogramma, vince l ultimo`() = runTest {
+    for (lastBusy in listOf(false, true)) with(Rig(this)) {
+      drag(400f)
+      release()
+      sync(true); sync(false); sync(true); sync(lastBusy)
+      waitMs(1_200)
+      assertEquals(if (lastBusy) 56f else 0f, edge.offsetPx, 0f)
+      assertEquals(1, calls)
+      assertFalse(clock.hasAwaiters)
+      sync(false)
+      waitMs(900)
+      assertRest("ultimo=$lastBusy")
+      stop()
+    }
+  }
+
+  @Test
+  fun `la scadenza e la conferma tardiva col dito giu aspettano il rilascio`() = runTest {
+    with(Rig(this)) {
+      drag(400f)
+      release()
+      waitMs(880)
+      edge.pointerHeld(true)
+      waitMs(180)
+      assertEquals(56f, edge.offsetPx, 0f)
+      sync(true)
+      edge.pointerHeld(false)
+      waitMs(900)
+      assertEquals(56f, edge.offsetPx, 0f)
+      assertEquals(1f, edge.indicatorAlpha, 0f)
+      sync(false)
+      waitMs(900)
+      assertRest("alla fine")
+      stop()
+    }
+  }
+
+  /** Tutte le coppie ordinate di 13 eventi, da sei punti di partenza: 1.014 combinazioni (seconda revisione). */
+  @Test
+  fun everyPairOfEvents() = runTest {
+    val events = listOf(
+      "conferma", "fine", "scadenza", "giu", "su", "altezza", "spegni", "accendi", "nascondi", "mostra", "sostituisci",
+      "tira", "restituisci",
+    )
+    for (stage in 0..5) for (first in events) for (second in events) {
+      var rig = Rig(this)
+      var down = false
+      var visible = true
+      fun apply(event: String) {
+        with(rig) {
+          val before = calls
+          when (event) {
+            "conferma" -> sync(true)
+            "fine" -> sync(false)
+            "scadenza" -> waitMs(1_020)
+            "giu" -> if (visible && !down) { edge.pointerHeld(true); down = true }
+            "su" -> if (down) { edge.pointerHeld(false); down = false; release() }
+            "altezza" -> edge.updateViewport(510f)
+            "spegni" -> sync(on = false)
+            "accendi" -> sync(on = true)
+            "nascondi" -> { visible = false; down = false; edge.setOnScreen(false) }
+            "mostra" -> { visible = true; edge.setOnScreen(true) }
+            "sostituisci" -> {
+              stop()
+              rig = Rig(this@runTest)
+              rig.edge.setOnScreen(visible)
+              rig.sync(busy, enabled)
+              down = false
+            }
+            "tira", "restituisci" -> if (visible) {
+              if (!down) { down = true; edge.pointerHeld(true) }
+              drag(if (event == "tira") 400f else -21f)
+            }
+          }
+          pump()
+          val what = "$stage $first $second $event ${state()}"
+          assertTrue(what, edge.offsetPx.isFinite() && edge.indicatorAlpha in 0f..1f && edge.indicatorLevel in 0f..1f)
+          assertTrue(what, calls == before || (event == "su" && !busy && enabled && calls == before + 1))
+          if (!visible) {
+            frames(2)
+            assertFalse(what, edge.indicatorSpins || clock.hasAwaiters)
+          }
+        }
+      }
+      if (stage == 1) apply("tira")
+      if (stage in 2..4) { apply("tira"); apply("su"); rig.frames(4) }
+      if (stage in 3..4) apply("conferma")
+      if (stage == 4) apply("fine")
+      if (stage == 5) { rig.release(4_000f); rig.frames(4) }
+      for (event in listOf(first, second, "mostra", "su", "fine", "accendi")) apply(event)
+      with(rig) {
+        waitMs(2_400)
+        assertRest("$stage $first $second")
+        val before = calls
+        drag(440f)
+        release()
+        assertEquals("$stage $first $second: il gesto dopo", before + 1, calls)
+        stop()
+      }
     }
   }
 

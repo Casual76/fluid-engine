@@ -549,16 +549,11 @@ fun FluidComposerField(
 }
 
 /**
- * Variante di [FluidComposerField] con [TextFieldValue] (R39.2 · P-142): permette all'app di leggere
- * selezione e intervallo in composizione (`value.composition`), per esempio per non inviare da tastiera
- * fisica mentre l'IME sta componendo un accento.
- *
- * @param maxLines quante righe il campo puo' crescere prima di scorrere.
- * @param enterAction che cosa fa il tasto Invio della tastiera sullo schermo ([FluidComposerEnterAction.Send]
- *   di serie, [FluidComposerEnterAction.NewLine] per andare a capo senza chiamare [onSend]).
+ * [FluidComposerField] con [TextFieldValue]: il campo osservato di `onComposingChange` (R39.2 · P-142). Interno apposta: una
+ * seconda firma pubblica renderebbe ambiguo `::FluidComposerField` nelle app gia' scritte.
  */
 @Composable
-fun FluidComposerField(
+internal fun FluidComposerField(
   value: TextFieldValue,
   onValueChange: (TextFieldValue) -> Unit,
   placeholder: String,

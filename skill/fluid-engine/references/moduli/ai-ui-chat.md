@@ -433,7 +433,7 @@ FluidComposer(
   e' lo stop dell'assistente e il campo tornava, mentre la riga ha la sua scritta «Trascrivo…». Passa `state.isVoiceActive()` (vero in `Listening` e
   `Transcribing`) per tenerla anche li'. Senza `voiceLine` il campo resta.
 - `resampleIntervalMillis`: ogni quanto, al massimo, la capsula rifa' la sua cattura; zero e' «quando serve». Sopra un fondale animato lo alza chi anima il fondale.
-- **Tasto Invio e composizione IME (R39.2 · P-142).** `enterAction: FluidComposerEnterAction = FluidComposerEnterAction.Send` sceglie cosa fa il tasto Invio della tastiera sullo schermo (`Send` di serie, `NewLine` per andare a capo senza chiamare `onSend` dalla tastiera, restando sempre a piu' righe). `onComposingChange: ((Boolean) -> Unit)? = null` (su `FluidComposer` e `FluidComposerField`) segnala quando l'IME ha una parola o un accento in composizione (`true`) e quando si chiude o il testo cambia da fuori (`false`); con `null` non aggiunge stato ne' ricomposizioni. Per il controllo diretto della selezione c'e' anche la variante `FluidComposerField` con `TextFieldValue`.
+- **Tasto Invio e composizione IME (R39.2 · P-142).** `enterAction: FluidComposerEnterAction = FluidComposerEnterAction.Send` sceglie cosa fa il tasto Invio della tastiera sullo schermo (`Send` di serie, `NewLine` per andare a capo senza chiamare `onSend` dalla tastiera, restando sempre a piu' righe). `onComposingChange: ((Boolean) -> Unit)? = null` (su `FluidComposer` e `FluidComposerField`) segnala quando l'IME ha una parola o un accento in composizione (`true`) e quando si chiude o il testo cambia da fuori (`false`); con `null` non aggiunge stato ne' ricomposizioni. Decidi una volta sola se passarlo: da `null` a un osservatore a campo aperto il campo rinasce.
 
 **Trappole.**
 
@@ -474,7 +474,7 @@ tiene accanto.
 
 ### I pezzi
 
-`FluidComposerField` (campo sul vetro, `FluidComposerEnterAction.Send` di serie o `NewLine`, `onComposingChange` facoltativo e variante `TextFieldValue`), `FluidComposerChip(label, onClick)` (30 dp, con freccia), `FluidComposerPill(icon, label, onClick, accent, removable,
+`FluidComposerField` (campo sul vetro, `FluidComposerEnterAction.Send` di serie o `NewLine`, `onComposingChange` facoltativo), `FluidComposerChip(label, onClick)` (30 dp, con freccia), `FluidComposerPill(icon, label, onClick, accent, removable,
 trailingLink)` (toccarla la toglie; `removable = false` e' un collegamento e al posto della X c'e' una freccia), `FluidGlassRoundButton(icon, description, backdrop, tint, onClick)`
 (40 dp, lo stesso disco per «+», microfono, invio, stop). Dalla 4.0 (F3.2b) `tint` di serie e' `FluidAssistantInk.Default`,
 «l'inchiostro del lato» (sul lato del tema `onSurface`, com'era); un colore dell'app resta il suo. Sulla capsula e' vetro

@@ -73,7 +73,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `object FluidAskAriaDefaults` — Le misure della superficie: quelle del campo di F8.34 e del progetto.
   - `val FieldHeight: Dp` — Il campo a una riga: una capsula alta 52 dp, come il campo della barra (F8.34).
   - `val FieldRadius: Dp` — Il raggio del campo, anche quando cresce: metà della riga, come in F8.34.
-  - `val ActionSize: Dp` — I tasti tondi del campo («+», microfono, Invia, Ferma): dischi da 44 dp a 4 dp dal bordo, col centro a 26 dp.
+  - `val ActionSize: Dp` — I tasti tondi del campo («+», microfono, Invia, Ferma) e della testata: bersaglio tattile da 48 dp (R40 · E-214) a 2 dp dal bordo, col centro a 26 dp.
   - `val ActionInset: Dp`
   - `val SideMargin: Dp` — Il margine del campo dai lati dello schermo.
   - `val KeyboardGap: Dp` — Lo spazio fra il campo e la più alta fra la tastiera e la barra di sistema: 8 dp, sempre.

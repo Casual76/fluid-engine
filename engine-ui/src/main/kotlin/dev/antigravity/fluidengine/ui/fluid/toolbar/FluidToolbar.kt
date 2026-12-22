@@ -1881,14 +1881,16 @@ internal fun FluidToolbarBar(
         // M-211: la dissolvenza ricompone la barra intera, e con lei chiuderebbe il menu aperto da un suo tasto e
         // rifarebbe lo stato dei suoi elementi. Finché quel menu è aperto (o sta uscendo) la barra si aggiorna sul posto.
         val openedMenu = remember { mutableStateOf<FluidGlassModalEntry?>(null) }
-        val turns = remember { intArrayOf(0) }
-        val turn = remember(resolved) {
-          val held = Snapshot.withoutReadObservation { openedMenu.value?.let { it.visible || it.lifted } == true }
-          if (!held) turns[0]++
-          turns[0]
+        // La chiave è il contenuto, come sempre: andando e tornando in fretta (A, B, A) la dissolvenza ritrova la barra che
+        // stava uscendo invece di farne nascere un'altra da trasparente. Solo un menu aperto tiene la chiave di prima.
+        val held = remember { arrayOf<Any>(resolved) }
+        val key = remember(resolved) {
+          val open = Snapshot.withoutReadObservation { openedMenu.value?.let { it.visible || it.lifted } == true }
+          if (!open) held[0] = resolved
+          held[0]
         }
         AnimatedContent(
-          targetState = turn to resolved,
+          targetState = key to resolved,
           contentKey = { it.first },
           transitionSpec = {
             (fadeIn(FluidMotion.crossFade()) togetherWith fadeOut(FluidMotion.crossFade())).using(null)
@@ -2692,6 +2694,13 @@ private fun FluidToolbarSlot(
     null
   }
   val declaredMenu = if (entry?.menu != null && interactive) rememberFluidToolbarMenu() else null
+  // M-211: un tasto che se ne va col suo menu aperto lo lascia andare, o la barra aspetterebbe un'entrata che nessuno chiude.
+  val openedMenu = menuSource.opened
+  if (openedMenu != null && declaredMenu != null) {
+    DisposableEffect(openedMenu, declaredMenu) {
+      onDispose { if (openedMenu.value === declaredMenu.entry) openedMenu.value = null }
+    }
+  }
   val source = rememberFluidToolbarTransitionSource(item.id)
   val sourceCanTravel = declaredMenu != null && groupShared && fluidMenuUsesField()
   val active = menuSource.anchor(glass)

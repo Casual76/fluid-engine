@@ -227,6 +227,42 @@ class M211ToolbarMenuKeepsTest {
     assertEquals(listOf("B", "C"), buttons())
   }
 
+  /** Coppia di M-201 col movimento ridotto: A, B, A in fretta dava fotogrammi quasi vuoti se la terza A nasceva da trasparente. */
+  @Test fun `col movimento ridotto andando e tornando in fretta la barra che esce si ritrova`() {
+    show(reduced = true) { three(if (step % 2 == 0) listOf("a", "b", "c") else listOf("b", "c")) }
+    val first = born.size
+    compose.runOnUiThread { step = 1 }
+    advance(48)
+    val second = born.size
+    assertTrue("senza menu aperto la barra nuova si dissolve sulla vecchia: $first, poi $second", second > first)
+    compose.runOnUiThread { step = 2 }
+    advance(48)
+    assertEquals("la barra di prima stava ancora uscendo: torna lei, non ne nasce un'altra", second, born.size)
+    advance(900)
+    assertEquals(listOf("A", "B", "C"), buttons())
+  }
+
+  @Test fun `col movimento ridotto il tasto del menu aperto se ne va e le dissolvenze dopo tornano`() {
+    val spies = ArrayList<Any>()
+    show(reduced = true) {
+      if (step < 2) tasto("a") else tasto("b")
+      item("spia", label = "Spia", onClick = {}) {
+        remember { Any().also { spies.add(it) } }
+        Box(Modifier.size(24.dp).background(Color(0xFF0A84FF), CircleShape))
+      }
+      if (step == 0) avatar()
+    }
+    openMenu()
+    compose.runOnUiThread { step = 1 }
+    advance(1500)
+    assertTrue("il menu se n'è andato col suo tasto", !menuShown())
+    val before = spies.size
+    compose.runOnUiThread { step = 2 }
+    advance(900)
+    assertTrue("il cambio dopo è di nuovo una dissolvenza: $before, poi ${spies.size}", spies.size > before)
+    assertEquals(listOf("B"), buttons())
+  }
+
   @Test fun `da destra a sinistra`() {
     show(rtl = true) { three(if (step == 0) listOf("a", "b", "c") else listOf("b", "c")) }
     changeWithMenuOpen()

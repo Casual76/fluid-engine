@@ -372,6 +372,9 @@ private fun Modifier.alertTarget(initialFocus: FluidAlertInitialFocus, hasConten
  * @param initialFocus con un contenuto, [FluidAlertInitialFocus.Card] attende il tocco o il Tab.
  *   Per scrivere subito, metti il campo per primo e passa [FluidAlertInitialFocus.FirstControl].
  * @param inHost falso per restare nella finestra di piattaforma anche con l'host. Dalla 3.0.
+ * @param dismissOnClickOutside vero di serie: un tocco fuori dall'avviso chiama [onDismissRequest].
+ *   Con falso il tocco fuori non chiude l'avviso (nella finestra di piattaforma e nell'host), mentre
+ *   Indietro continua sempre a chiamare [onDismissRequest] (R39.2 · P-141).
  */
 @Composable
 fun FluidAlert(
@@ -383,8 +386,10 @@ fun FluidAlert(
   inHost: Boolean = true,
   content: (@Composable ColumnScope.() -> Unit)? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
 ) = FluidAlert(
-  onDismissRequest, title, modifier, message, actions, inHost, source = null, content = content, initialFocus = initialFocus,
+  onDismissRequest, title, modifier, message, actions, inHost, source = null, content = content,
+  initialFocus = initialFocus, dismissOnClickOutside = dismissOnClickOutside,
 )
 
 /** Un avviso che prende il posto di [source] mentre chiede una decisione e vi rientra al congedo. */
@@ -399,6 +404,7 @@ fun FluidAlert(
   source: FluidTransitionSource?,
   content: (@Composable ColumnScope.() -> Unit)? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
 ) = FluidAlert(
   onDismissRequest = onDismissRequest,
   title = title,
@@ -410,6 +416,7 @@ fun FluidAlert(
   source = source,
   content = content,
   initialFocus = initialFocus,
+  dismissOnClickOutside = dismissOnClickOutside,
 )
 
 /** Un avviso moderno con icona opzionale in testa (4.0, F8.136). */
@@ -425,6 +432,7 @@ fun FluidAlert(
   source: FluidTransitionSource? = null,
   content: (@Composable ColumnScope.() -> Unit)? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
 ) {
   val card = modifier.alertTarget(initialFocus, content != null)
   val host = LocalFluidGlassModalHostState.current
@@ -439,12 +447,16 @@ fun FluidAlert(
         content = content,
         modifier = card,
         icon = icon,
+        dismissOnClickOutside = dismissOnClickOutside,
       ),
       source = source,
     )
     return
   }
-  FluidAlertDialog(onDismissRequest, title, card, message, actions, content, icon = icon)
+  FluidAlertDialog(
+    onDismissRequest, title, card, message, actions, content,
+    icon = icon, dismissOnClickOutside = dismissOnClickOutside,
+  )
 }
 
 /** L'avviso compare quando [item] è presente. Il dato mostrato resta disponibile durante l'uscita. */
@@ -460,6 +472,7 @@ fun <T : Any> FluidAlert(
   source: FluidTransitionSource? = null,
   content: (@Composable ColumnScope.(T) -> Unit)? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
 ) {
   var lastItem by remember { mutableStateOf(item) }
   if (item != null) lastItem = item
@@ -467,12 +480,16 @@ fun <T : Any> FluidAlert(
   val spec = FluidAlertSpec(
     title(shown), message?.invoke(shown), actions(shown),
     content?.let { body -> { body(shown) } }, modifier.alertTarget(initialFocus, content != null),
+    dismissOnClickOutside = dismissOnClickOutside,
   )
   val host = LocalFluidGlassModalHostState.current
   if (inHost && host != null) {
     FluidAlertInHost(host, onDismissRequest, spec, source, visible = item != null)
   } else if (item != null) {
-    FluidAlertDialog(onDismissRequest, spec.title, spec.modifier, spec.message, spec.actions, spec.content)
+    FluidAlertDialog(
+      onDismissRequest, spec.title, spec.modifier, spec.message, spec.actions, spec.content,
+      dismissOnClickOutside = dismissOnClickOutside,
+    )
   }
 }
 
@@ -488,9 +505,10 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
   body: (@Composable ColumnScope.() -> Unit),
 ) = FluidAlert(
-  onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus,
+  onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus, dismissOnClickOutside,
 )
 
 @Composable
@@ -504,9 +522,10 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
   body: (@Composable ColumnScope.() -> Unit),
 ) = FluidAlert(
-  onDismissRequest, title, icon, modifier, message, actions, inHost, source, body, initialFocus,
+  onDismissRequest, title, icon, modifier, message, actions, inHost, source, body, initialFocus, dismissOnClickOutside,
 )
 
 @Composable
@@ -520,9 +539,126 @@ fun <T : Any> FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
   body: (@Composable ColumnScope.(T) -> Unit),
 ) = FluidAlert(
-  item, onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus,
+  item, onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus, dismissOnClickOutside,
+)
+
+// Firme R39.1 (senza dismissOnClickOutside) mantenute per i binari gia' compilati.
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+) = FluidAlert(
+  onDismissRequest, title, modifier, message, actions, inHost, content, initialFocus, dismissOnClickOutside = true,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource?,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+) = FluidAlert(
+  onDismissRequest, title, modifier, message, actions, inHost, source, content, initialFocus, dismissOnClickOutside = true,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  icon: ImageVector?,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  content: (@Composable ColumnScope.() -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+) = FluidAlert(
+  onDismissRequest, title, icon, modifier, message, actions, inHost, source, content, initialFocus, dismissOnClickOutside = true,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun <T : Any> FluidAlert(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  title: (T) -> String,
+  modifier: Modifier = Modifier,
+  message: ((T) -> String?)? = null,
+  actions: (T) -> List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  content: (@Composable ColumnScope.(T) -> Unit)? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+) = FluidAlert(
+  item, onDismissRequest, title, modifier, message, actions, inHost, source, content, initialFocus, dismissOnClickOutside = true,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  body: (@Composable ColumnScope.() -> Unit),
+) = FluidAlert(
+  onDismissRequest, title, modifier, message, actions, inHost, source, initialFocus, dismissOnClickOutside = true, body = body,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidAlert(
+  onDismissRequest: () -> Unit,
+  title: String,
+  icon: ImageVector?,
+  modifier: Modifier = Modifier,
+  message: String? = null,
+  actions: List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  body: (@Composable ColumnScope.() -> Unit),
+) = FluidAlert(
+  onDismissRequest, title, icon, modifier, message, actions, inHost, source, initialFocus, dismissOnClickOutside = true, body = body,
+)
+
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun <T : Any> FluidAlert(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  title: (T) -> String,
+  modifier: Modifier = Modifier,
+  message: ((T) -> String?)? = null,
+  actions: (T) -> List<FluidAlertAction>,
+  inHost: Boolean = true,
+  source: FluidTransitionSource? = null,
+  initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  body: (@Composable ColumnScope.(T) -> Unit),
+) = FluidAlert(
+  item, onDismissRequest, title, modifier, message, actions, inHost, source, initialFocus, dismissOnClickOutside = true, body = body,
 )
 
 @Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
@@ -605,6 +741,7 @@ internal fun FluidAlertInHost(
       entry.alert = spec
       entry.paneTitle = spec.title
       entry.source = source
+      entry.dismissOnClickOutside = spec.dismissOnClickOutside
     }
     entry.onDismissRequest = onDismissRequest
     if (visible != null) {
@@ -620,6 +757,7 @@ internal fun FluidAlertInHost(
     entry.presentation = FluidGlassModalPresentation.Popover
     entry.onDismissRequest = onDismissRequest
     entry.paneTitle = spec.title
+    entry.dismissOnClickOutside = spec.dismissOnClickOutside
     entry.retiring = false
     if (visible == null) {
       entry.openedAt = host.nextSequence()
@@ -640,6 +778,7 @@ internal fun FluidAlertDialog(
   content: (@Composable ColumnScope.() -> Unit)?,
   icon: ImageVector? = null,
   forceStackActions: Boolean = false,
+  dismissOnClickOutside: Boolean = true,
 ) {
   val scheme = MaterialTheme.colorScheme
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
@@ -682,7 +821,11 @@ internal fun FluidAlertDialog(
   val seen = remember(page, darkSide) { glassPaintedSeen(page, darkSide) }
   Dialog(
     onDismissRequest = onDismissRequest,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
+    properties = DialogProperties(
+      dismissOnBackPress = true,
+      dismissOnClickOutside = dismissOnClickOutside,
+      usePlatformDefaultWidth = false,
+    ),
   ) {
     ObserveGlassWindow()
     val accessibility = rememberGlassMaterialAccessibility().value

@@ -1147,6 +1147,7 @@ fun FluidAlert(
   inHost: Boolean = true,
   content: (@Composable ColumnScope.() -> Unit)? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
 )
 // lo stesso con `source: FluidTransitionSource?` prima del contenuto, e la forma a dato:
 fun <T : Any> FluidAlert(
@@ -1154,6 +1155,7 @@ fun <T : Any> FluidAlert(
   message: ((T) -> String?)? = null, actions: (T) -> List<FluidAlertAction>, inHost: Boolean = true,
   source: FluidTransitionSource? = null, content: (@Composable ColumnScope.(T) -> Unit)? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
+  dismissOnClickOutside: Boolean = true,
 )
 
 data class FluidAlertAction(
@@ -1205,7 +1207,9 @@ if (mostra) {
   nell'host l'uscita si vede lo stesso, fino in fondo**: la voce si ritira (`retire`) invece di sparire e la toglie il layer
   a uscita finita (`finishExit`). La forma a `item` è aperta quando il dato c'è e lo tiene per l'uscita.
 - **Nessun pulsante chiude da solo**: ogni `onClick` deve togliere l'avviso. Scrim e back chiamano `onDismissRequest`
-  (come il `Dialog`).
+  (come il `Dialog`). Con `dismissOnClickOutside = false` (R39.2 · P-141, su tutte le varianti pubbliche) il tocco
+  fuori non chiama `onDismissRequest` né nella `Dialog` né nell'host (lo scrim resta modale e blocca la pagina sotto),
+  mentre Indietro continua sempre a chiamare `onDismissRequest`.
 - **Nell'host**: vetro vero (`panelOptics`, la pagina rifratta). **Dalla sorgente** il viaggio in tre tempi e il velo
   senza sfocatura di «Presentare dalla sorgente»; **senza** l'arrivo alla iOS di sempre (la sagoma parte dal pannello
   gonfiato dell'8% e si posa con `FluidMotion.snappy()`, il materiale entra in 140 ms, il contenuto la segue in scala

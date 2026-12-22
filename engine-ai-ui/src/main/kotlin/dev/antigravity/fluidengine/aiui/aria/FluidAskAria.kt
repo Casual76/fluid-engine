@@ -1865,13 +1865,16 @@ private const val PampaiName = "PampAI"
 /**
  * «Continua in PampAI», com'è nel prototipo approvato: una capsula con la scritta «PampAI» e la freccia che esce. La
  * scritta dice dove porta; la sola freccia era un «apri fuori» qualunque.
+ *
+ * R39.2 · P-140: altezza minima `32 dp` con margine verticale, cosi' a testo normale resta 32 dp al pixel e al 200%
+ * cresce senza tagliare la scritta.
  */
 @Composable
 private fun AskAriaPampaiChip(backdrop: GlassBackdropState, strings: FluidAskAriaStrings, onClick: () -> Unit) {
   val ink = MaterialTheme.colorScheme.onSurface
   Box(
     Modifier
-      .height(32.dp)
+      .heightIn(min = 32.dp)
       .semantics(mergeDescendants = true) { contentDescription = strings.continueInPampai }
       .fluidPressable(onClick = onClick, role = Role.Button)
       .testTag(FluidAskAriaTags.Continue),
@@ -1881,7 +1884,7 @@ private fun AskAriaPampaiChip(backdrop: GlassBackdropState, strings: FluidAskAri
     // fuori dal ritaglio del pannello. Il testo e l'icona si disegnano nello
     // stesso ramo di Copia e non dipendono dalla registrazione della lente.
     Spacer(Modifier.matchParentSize().glassControlSurface(backdrop = backdrop, shape = FluidCapsuleShape))
-    Row(Modifier.padding(start = 12.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = 12.dp, end = 10.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
       Text(PampaiName, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
       Spacer(Modifier.width(4.dp))
       FluidIcon(FluidIcons.OpenInNew, null, tint = ink, size = 16.dp)

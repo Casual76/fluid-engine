@@ -11,6 +11,7 @@ import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZArchiveEntry
 import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZFile
 import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZMethod
 import dev.antigravity.fluidengine.viewer.archive.sevenz.blocks
+import dev.antigravity.fluidengine.viewer.archive.sevenz.hasSingleFileCrc
 import java.io.IOException
 import java.io.OutputStream
 
@@ -19,10 +20,20 @@ internal object SevenZipAes {
   private const val WorkFactorLimit = "7z AES work factor exceeds supported limit"
   private const val MaxDecoderMemoryKiB = 64 * 1024
 
-  /** R39.2 · E-224 · L'elenco in chiaro permette di riconoscere i blocchi anche prima di chiedere la password. */
+  /**
+   * R39.2 · E-224 · Sull'elenco in chiaro proviamo a riconoscere i blocchi prima di chiedere la password.
+   * Se Commons non legge l'intestazione resta l'elenco di libarchive. Il motivo preciso arriverà all'estrazione.
+   */
   suspend fun inspect(source: FluidViewerSource, index: ArchiveIndex): ArchiveIndex {
     if (!index.sevenZipFallback || index.protection != ArchiveProtection.Entries || index.problem != null) return index
-    return read(source, null) { archive, _ -> index.withBlocks(archive.blocks()) }
+    return try {
+      read(source, null) { archive, _ -> index.withBlocks(archive.blocks()) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      currentCoroutineContext().ensureActive()
+      if (index.blocks == null) index else index.copy(blocks = null)
+    }
   }
 
   /** R39.2 · E-225 · Una password diversa da quella dello sblocco deve riaprire l'elenco cifrato. */
@@ -81,13 +92,13 @@ internal object SevenZipAes {
           throw ArchiveProblem.Changed.error()
         }
         // R39.2 · E-224 · La destinazione può saltare anche una voce illeggibile. Apriamo il flusso solo se la vuole.
-        write(item) { output ->
+        deliver(item, write) { output ->
           if (blocks.unsupported(item)) throw ArchiveProblem.Unsupported.error()
           val block = blocks.block(item)
           var written = 0L
           try {
-            // nextEntry costruisce il decodificatore anche per le voci saltate. Se c'è un salto, andiamo
-            // direttamente alla voce chiesta: Commons riparte dall'inizio del suo blocco, anche solid.
+            // nextEntry costruirebbe il decodificatore anche per le voci saltate. Con getInputStream
+            // Commons prosegue in avanti nello stesso blocco solid e riparte solo quando cambia blocco.
             if (item.ordinal == next) {
               archive.nextEntry ?: throw ArchiveProblem.Changed.error()
             } else archive.getInputStream(entry)
@@ -113,11 +124,37 @@ internal object SevenZipAes {
           }
           if (written != entry.size) throw ArchiveProblem.Broken.error()
           // R39.2 · E-225, E-226b · Una voce troppo corta non prova la password, neppure per il suo blocco.
-          if (written >= ArchivePasswordSampleBytes && entry.hasCrc && entry.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true) {
+          if (written >= ArchivePasswordSampleBytes && (entry.hasCrc || archive.hasSingleFileCrc(block, written)) &&
+            entry.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true) {
             proof.record(block)
           }
         }
       }
+    }
+  }
+
+  /**
+   * R39.2 · E-225 · Il decodificatore legge dentro la chiamata alla destinazione. Solo una sua eccezione può
+   * indicare una password sbagliata o un guasto. Aprire, chiudere o pubblicare l'uscita può fallire anche a disco pieno.
+   */
+  private suspend fun deliver(
+    item: ArchiveItem,
+    write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
+    decode: suspend (OutputStream) -> Unit,
+  ) {
+    var decoderFailure: IOException? = null
+    try {
+      write(item) { output ->
+        try {
+          decode(output)
+        } catch (e: IOException) {
+          decoderFailure = e
+          throw e
+        }
+      }
+    } catch (e: IOException) {
+      if (e === decoderFailure || e is ArchiveReadFailure) throw e
+      throw ArchiveProblem.Unreadable.error(e)
     }
   }
 

@@ -12,6 +12,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 
 /**
  * R39.2 · E-224, E-225 · 7-Zip 26.01. prog.exe contiene solo i byte da 0 a 127 due volte, uno.txt 64 A,
@@ -31,6 +33,10 @@ import java.io.File
  * Per tiny.7z uno.txt contiene una A, unok.bin 1024 B.
  *     7z a -t7z -pprima -mtm=off -mhe=off -ms=off -m0=Copy tiny.7z uno.txt
  *     7z a -t7z -pseconda -mtm=off -mhe=off -ms=off -m0=Copy tiny.7z unok.bin
+ * Per cost.7z big contiene 8 MiB più una B, small sei A.
+ *     7z a -t7z -pseminario -mtm=off -mhe=off -ms=off -m0=LZMA2:d=1m cost.7z big small
+ * commons.7z è scritto da SevenZOutputFile(file, "seminario".toCharArray()) di Commons Compress 1.28.0,
+ * setContentCompression(SevenZMethod.COPY), prima uno.txt con 64 A, poi due.txt con 96 B, senza date.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -49,7 +55,7 @@ class R392MixedSevenZipTest {
       name.endsWith("-on") -> emptyList()
       name.startsWith("five") -> (1..5).map { "f$it" }
       name == "solid-lzma" -> listOf("a.bin", "b.bin")
-      name == "multi" -> texts.reversed()
+      name == "multi" || name == "commons" -> texts.reversed()
       name.startsWith("first") -> listOf("prog.exe") + texts
       else -> texts + "prog.exe"
     }
@@ -236,12 +242,12 @@ class R392MixedSevenZipTest {
     }
   }
 
-  private fun session(name: String, test: (ArchiveSession) -> Unit) {
+  private fun session(name: String, input: File = file(name), target: Target? = null, test: (ArchiveSession) -> Unit) {
     val kit = R38ArchiveKit("r392mix")
     kit.decoder = { _, _ -> R38ListedDecoder(listed(name)) }
-    kit.install(FluidArchiveFamily(FluidArchiveStrings(), onExtract = {}))
+    kit.install(FluidArchiveFamily(FluidArchiveStrings(), onExtract = { if (target != null) it.writeTo(target) }))
     try {
-      val document = kit.open(RuntimeEnvironment.getApplication(), file(name))
+      val document = kit.open(RuntimeEnvironment.getApplication(), input)
       try { test(kit.session(document)) } finally { document.close() }
     } finally { kit.uninstall() }
   }
@@ -292,5 +298,159 @@ class R392MixedSevenZipTest {
     s.requestOpen(a)
     s.r38Settle()
     assertNotNull(s.preview)
+  }
+
+  @Test fun export_retries_the_selected_entry_with_its_own_password() {
+    val target = Target()
+    session("multi", target = target) { s ->
+      val (a, b) = s.index.files
+      s.requestOpen(a)
+      s.submitPassword("prima".toCharArray())
+      s.r38Settle()
+      s.dismissPreview()
+      s.startSelection()
+      s.toggle(b)
+      s.requestExtractSelected()
+      s.r38Settle()
+      assertEquals(uncertain, s.problemText)
+      assertNull(s.pending)
+      s.requestExtractSelected()
+      s.r38Settle()
+      assertTrue(s.pending is ArchiveAction.Export)
+      s.submitPassword("seconda".toCharArray())
+      s.r38Settle()
+      assertNull(s.pending)
+      assertEquals(listOf(b.path), target.done)
+      assertFalse(s.selecting)
+    }
+  }
+
+  @Test fun check_password_does_not_accept_a_proof_for_an_unrelated_block() = runBlocking {
+    archive("multi") { ar ->
+      val first = "prima".toCharArray()
+      assertTrue(ar.checkPassword(first, ar.entries.take(1)))
+      val error = fails(FluidArchiveProblem.Broken) { ar.checkPassword(first, ar.entries.takeLast(1)) }
+      assertEquals(uncertain, error.phrase)
+    }
+    archive("five-off") { ar ->
+      assertTrue(ar.checkPassword(key, ar.entries.take(1)))
+      assertTrue(ar.checkPassword(key, ar.entries.drop(1)))
+    }
+  }
+
+  @Test fun zip_probe_still_reads_only_six_bytes() = runBlocking {
+    val items = listOf(6L, 60L shl 20, 60L shl 20).mapIndexed { i, size ->
+      ArchiveItem(i, "f$i", ArchiveKind.File, size, null, encrypted = true)
+    }
+    val index = ArchiveIndex("ZIP", null, 121L shl 20, items, ArchiveProtection.Entries, null)
+    var bytes = 0L
+    val decoder = object : ArchiveDecoder {
+      override suspend fun index(encoding: ArchiveEncoding) = index
+      override suspend fun extract(items: List<ArchiveItem>, encoding: ArchiveEncoding, password: CharArray?,
+        write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit) {
+        val buffer = ByteArray(65536)
+        for (item in items) write(item) { out ->
+          var left = checkNotNull(item.bytes)
+          while (left > 0) {
+            val n = minOf(left, buffer.size.toLong()).toInt()
+            out.write(buffer, 0, n)
+            bytes += n
+            left -= n
+          }
+        }
+      }
+    }
+    FluidViewerSource.of(file("normal-off")).use { source ->
+      ArchiveExtractor(source, decoder, ArchiveNoLimits).checkPassword(index, items, ArchiveEncoding.Cp437, key)
+      assertEquals(6L, bytes)
+    }
+  }
+
+  @Test fun seven_zip_does_not_prefer_a_probe_above_eight_mib() = runBlocking {
+    val big = ArchiveItem(0, "big", ArchiveKind.File, (8L shl 20) + 1, null, encrypted = true)
+    val small = ArchiveItem(1, "small", ArchiveKind.File, 6, null, encrypted = true)
+    val index = listed("multi").copy(items = listOf(big, small))
+    val sample = checkNotNull(ArchiveExtractor.passwordSample(index, index.items, false))
+    var bytes = 0L
+    FluidViewerSource.of(file("cost")).use { source ->
+      val inspected = SevenZipAes.inspect(source, index)
+      assertEquals(small, ArchiveExtractor.passwordSample(inspected, inspected.items, sequential = true))
+      SevenZipAes.extract(source, listOf(sample), key, ArchiveNoLimits) { _, write ->
+        write(object : OutputStream() {
+          override fun write(b: Int) { bytes++ }
+          override fun write(b: ByteArray, off: Int, len: Int) { bytes += len }
+        })
+      }
+    }
+    assertEquals(6L, bytes)
+    val edge = big.copy(bytes = 8L shl 20)
+    assertEquals(edge, ArchiveExtractor.passwordSample(index, listOf(small, edge), false))
+  }
+
+  @Test fun a_one_byte_entry_cannot_be_the_second_probe() = runBlocking {
+    val items = listOf(ArchiveItem(0, "uno.txt", ArchiveKind.File, 1, null, encrypted = true),
+      ArchiveItem(1, "unok.bin", ArchiveKind.File, 1024, null, encrypted = true))
+    val index = listed("multi").copy(items = items)
+    openArchive(FluidViewerSource.of(file("tiny")), true, ArchiveFormat.SevenZip, R38ListedDecoder(index),
+      null, null, FluidArchiveLimits(), FluidArchiveStrings()).use { ar ->
+      // «prima» apre davvero solo il byte singolo. Dopo il no di unok.bin non va provato quel byte.
+      assertFalse(ar.checkPassword("prima".toCharArray()))
+    }
+  }
+
+  @Test fun commons_single_file_folder_crc_proves_the_password() = runBlocking {
+    val proof = SevenZipPasswordProof()
+    FluidViewerSource.of(file("commons")).use { source ->
+      SevenZipAes.extract(source, listed("commons").files.take(1), key, proof = proof) { _, write ->
+        write(ByteArrayOutputStream())
+      }
+    }
+    assertTrue(proof.certain(0))
+  }
+
+  @Test fun same_password_on_a_damaged_entry_stays_uncertain() {
+    val bytes = file("five-off").readBytes()
+    bytes[96] = (bytes[96].toInt() xor 1).toByte()
+    val input = File(RuntimeEnvironment.getApplication().cacheDir, "damaged.7z").apply { writeBytes(bytes) }
+    try {
+      session("five-off", input) { s ->
+        val (a, b) = s.index.files
+        s.requestOpen(a)
+        s.submitPassword(key.copyOf())
+        s.r38Settle()
+        s.dismissPreview()
+        s.requestOpen(b)
+        s.r38Settle()
+        assertEquals(uncertain, s.problemText)
+        s.requestOpen(b)
+        assertNotNull(s.pending)
+        s.submitPassword(key.copyOf())
+        s.r38Settle()
+        assertEquals(uncertain, s.problemText)
+        assertNull(s.pending)
+      }
+    } finally { input.delete() }
+  }
+
+  @Test fun target_open_failure() = targetFailure("open")
+  @Test fun target_close_failure() = targetFailure("close")
+  @Test fun target_completed_failure() = targetFailure("completed")
+
+  private fun targetFailure(stage: String) = runBlocking {
+    archive("multi") { ar ->
+      var abandoned = 0
+      val target = object : FluidArchiveTarget {
+        override suspend fun open(entry: FluidArchiveEntry): OutputStream {
+          if (stage == "open") throw IOException(stage)
+          return object : ByteArrayOutputStream() {
+            override fun close() { if (stage == "close") throw IOException(stage) }
+          }
+        }
+        override suspend fun completed(entry: FluidArchiveEntry) { if (stage == "completed") throw IOException(stage) }
+        override suspend fun abandoned(entry: FluidArchiveEntry) { abandoned++ }
+      }
+      fails(FluidArchiveProblem.Unreadable) { ar.extract(ar.entries.take(1), "prima".toCharArray(), target) }
+      assertEquals(if (stage == "close") 1 else 0, abandoned)
+    }
   }
 }

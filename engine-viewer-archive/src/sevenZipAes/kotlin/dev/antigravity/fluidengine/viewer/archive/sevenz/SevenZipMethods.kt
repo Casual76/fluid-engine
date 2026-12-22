@@ -14,3 +14,9 @@ internal fun SevenZFile.blocks(): SevenZipBlocks {
   }
   return SevenZipBlocks(archive.streamMap?.fileFolderIndex ?: IntArray(0), unsupported)
 }
+
+/** R39.2 · E-225 · Commons può scrivere il CRC sul blocco soltanto. Deve coprire esattamente questa voce. */
+internal fun SevenZFile.hasSingleFileCrc(block: Int, bytes: Long): Boolean {
+  val folder = archive.folders?.getOrNull(block) ?: return false
+  return folder.hasCrc && folder.numUnpackSubStreams == 1 && folder.getUnpackSize() == bytes
+}

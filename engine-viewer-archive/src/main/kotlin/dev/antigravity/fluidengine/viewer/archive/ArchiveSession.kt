@@ -124,6 +124,7 @@ internal class ArchiveSession(
   }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var password: CharArray? = null
+  private val proofs = if (initialIndex.sevenZipFallback) SevenZipProofCache() else null
   private var passwordProof = SevenZipPasswordProof()
   private val retryPassword = mutableSetOf<Int>()
   private var uncertainOrdinal by mutableStateOf<Int?>(null)
@@ -247,11 +248,6 @@ internal class ArchiveSession(
       return
     }
     if (!canOpen(item)) return
-    if (item.ordinal in retryPassword) {
-      problem = null
-      pending = ArchiveAction.Open(item)
-      return
-    }
     requestAction(ArchiveAction.Open(item), item.encrypted || index.sevenZipFallback)
   }
 
@@ -339,9 +335,25 @@ internal class ArchiveSession(
     }
   }
 
+  /** R39.2 · E-225 · La voce dubbia può essere ritoccata, scelta per l'estrazione o inclusa in «Estrai tutto». */
+  private fun needsRetry(action: ArchiveAction): Boolean {
+    if (retryPassword.isEmpty()) return false
+    return when (action) {
+      ArchiveAction.UnlockHeaders -> false
+      is ArchiveAction.Open -> action.item.ordinal in retryPassword
+      is ArchiveAction.Export -> {
+        val paths = action.paths?.toHashSet()
+        index.tree.extractable.any { it.ordinal in retryPassword && (paths == null || it.path in paths) }
+      }
+    }
+  }
+
   private fun requestAction(action: ArchiveAction, protected: Boolean) {
     if (busy || pending != null) return
-    if (protected && !unlocked) pending = action
+    if (needsRetry(action)) {
+      problem = null
+      pending = action
+    } else if (protected && !unlocked) pending = action
     else run {
       try {
         perform(action, password)
@@ -365,12 +377,11 @@ internal class ArchiveSession(
     }
     pending = null
     run {
-      // R39.2 · E-225 · Il secondo tentativo su una voce dubbia vale per quella sola apertura.
-      // La password delle altre voci rimane disponibile e la seconda non viene trattenuta.
-      val retry = action is ArchiveAction.Open && action.item.ordinal in retryPassword
+      // R39.2 · E-225 · La stessa password conserva la prova. Una diversa vale per questo tentativo soltanto.
+      val retry = needsRetry(action)
       val previousProof = passwordProof
-      passwordProof = SevenZipPasswordProof()
       try {
+        passwordProof = proofs?.forPassword(value, remember = !retry) ?: SevenZipPasswordProof()
         perform(action, value)
         if (!retry && !closed) replacePassword(value.copyOf())
       } catch (failure: ArchiveReadFailure) {
@@ -397,7 +408,10 @@ internal class ArchiveSession(
         rowPreviews.evictAll()
       }
       is ArchiveAction.Export -> export(key, action.paths)
-      is ArchiveAction.Open -> open(action.item, key)
+      is ArchiveAction.Open -> {
+        open(action.item, key)
+        retryPassword.remove(action.item.ordinal)
+      }
     }
   }
 
@@ -527,7 +541,7 @@ internal class ArchiveSession(
     // niente): un RAR protetto, i percorsi, la password che manca.
     // R38 · E-129 (VIS-30/D-40): non più i limiti di peso, rapporto e numero, che decide l'app col suo motore.
     ArchiveGuard.preflight(snapshot, items, key, limits = null)
-    if (key != null && !unlocked) {
+    if (key != null && (!unlocked || key !== password)) {
       // R38 · revisione (minore 3): al più 32 MiB decompressi, sulla voce meno costosa da raggiungere.
       withContext(Dispatchers.IO) {
         locked {
@@ -542,13 +556,18 @@ internal class ArchiveSession(
     val transfer = FluidArchiveExtraction(files, whole, fingerprint, file = request.file, secret = key?.copyOf(),
       fitsWriteTo = ArchiveGuard.fits(snapshot, items, limits)) { target ->
       progress = FluidArchiveProgress(0, files.size, 0)
-      withContext(Dispatchers.IO) {
+      val result = withContext(Dispatchers.IO) {
         locked {
           extractor.run(snapshot, items, encoding, key, target, passwordChecked = true, proof = passwordProof) { step ->
             withContext(Dispatchers.Main.immediate) { progress = step }
           }
         }
       }
+      if (retryPassword.isNotEmpty()) {
+        val completed = result.completed.mapTo(HashSet()) { it.path }
+        for (item in items) if (item.path in completed) retryPassword.remove(item.ordinal)
+      }
+      result
     }
     var taken = false
     try {
@@ -592,7 +611,7 @@ internal class ArchiveSession(
     }
   }
 
-  /** R39.2 · E-225 · Una voce dubbia si riprova solo se la persona la tocca di nuovo. */
+  /** R39.2 · E-225 · Una voce dubbia si riprova solo se la persona la richiede di nuovo. */
   private fun report(reason: ArchiveProblem, ordinal: Int?) {
     problem = reason
     uncertainOrdinal = ordinal
@@ -623,6 +642,7 @@ internal class ArchiveSession(
     dismissPreview()
     sharedArchive?.delete()
     sharedArchive = null
+    proofs?.close()
     replacePassword(null)
   }
 }

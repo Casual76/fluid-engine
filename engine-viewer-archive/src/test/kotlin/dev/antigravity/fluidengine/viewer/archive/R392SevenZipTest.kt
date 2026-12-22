@@ -2,6 +2,7 @@
 
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferFailure
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +16,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
 
 /**
  * R39.2 · E-224, E-225 · 7-Zip 26.01, a.bin = ASCII «0123456789abcdef» quattro volte, b.bin = 80 «Z».
@@ -35,10 +39,48 @@ class R392SevenZipTest {
 
   @Before fun available() = assumeTrue(SevenZipAes.available)
 
+  /** R39.2 · E-224 · L'elenco è valido per 7-Zip, ma il dizionario LZMA supera il tetto di Commons. */
+  @Test fun inspection_keeps_the_listing_and_extraction_reports_the_decoder_limit() = runBlocking<Unit> {
+    val bytes = File("src/test/resources/r392/pair-off.7z").readBytes()
+    val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val header = 32 + data.getLong(12).toInt()
+    // Il dizionario dell'intestazione passa da 4 KiB a 128 MiB. Aggiorniamo entrambi i CRC dell'involucro.
+    assertEquals(4096, data.getInt(header + 19))
+    data.putInt(header + 19, 128 * 1024 * 1024)
+    data.putInt(28, CRC32().apply { update(bytes, header, bytes.size - header) }.value.toInt())
+    data.putInt(8, CRC32().apply { update(bytes, 12, 20) }.value.toInt())
+    val file = File(RuntimeEnvironment.getApplication().cacheDir, "limit.7z").apply { writeBytes(bytes) }
+    try {
+      openArchive(FluidViewerSource.of(file), true, ArchiveFormat.SevenZip, R38ListedDecoder(index),
+        null, null, FluidArchiveLimits(), FluidArchiveStrings()).use { archive ->
+        assertEquals(listOf(a.path, b.path), archive.entries.map { it.path })
+        assertEquals(null, archive.index.blocks)
+        assertEquals(null, archive.problem)
+        try {
+          archive.extract(password = key.toCharArray(), target = FluidArchiveTarget.streams { error("Nessuna uscita") })
+          error("Il dizionario supera il limite")
+        } catch (failure: FluidArchiveException) {
+          assertEquals(FluidArchiveProblem.Limit, failure.problem)
+        }
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test(expected = CancellationException::class)
+  fun inspection_does_not_swallow_cancellation() = runBlocking<Unit> {
+    FluidViewerSource.of(File("src/test/resources/r392/pair-off.7z")).use { source ->
+      SevenZipAes.inspect(object : FluidViewerSource by source {
+        override suspend fun seekable(): Nothing = throw CancellationException()
+      }, index)
+    }
+  }
+
   @Test fun unsupported_reaches_the_app_and_transfers_in_the_chosen_language() = runBlocking<Unit> {
     val english = FluidArchiveStrings.english()
     assertEquals("Questo archivio usa un tipo di compressione che qui non si apre ancora.", FluidArchiveStrings().unsupported)
-    assertEquals("This archive uses a compression method that can't be opened here yet.", english.unsupported)
+    assertEquals("This archive uses a compression method that can’t be opened here yet.", english.unsupported)
     assertEquals("This file is damaged or has a different password.", english.brokenOrDifferentPassword)
     val strings = english.copy(unsupported = "Metodo non disponibile", brokenOrDifferentPassword = "Altra chiave?")
     assertEquals("Altra chiave?", strings.problem(ArchiveProblem.Broken, uncertainOrdinal = 1))

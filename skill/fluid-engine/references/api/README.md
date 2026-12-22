@@ -36,7 +36,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |
 | [engine-security](security.md) | 7 | 83 |
-| [engine-viewer](viewer.md) | 65 | 525 |
+| [engine-viewer](viewer.md) | 65 | 524 |
 | [engine-sync](sync.md) | 13 | 179 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |

@@ -355,11 +355,12 @@ class FluidArchive internal constructor(
   }
 
   /**
-   * R39.2 · E-225, E-226b · Prova [password] senza scrivere, preferendo una voce di almeno 16 byte. Nei 7z basta
-   * aprire l'elenco cifrato. Con l'elenco in chiaro si provano al massimo due voci leggibili, se possibile di blocchi
-   * diversi. Se entrambe sono guaste la risposta resta falsa. La prova vale finché l'archivio è aperto e si usa
-   * la stessa password. Una password diversa riparte da zero, anche con [extract]. Se l'elenco è in chiaro e tutte
-   * le voci sono sotto i 16 byte si può tentare la lettura, ma nessuna dimostra la password per le letture successive.
+   * R39.2 · E-225, E-226b · Prova [password] senza scrivere. Nei 7z basta aver aperto l'elenco cifrato o verificato
+   * il blocco di una delle voci chieste. Altrimenti si preferisce una voce fra 16 byte e 8 MiB e, se cade, se ne prova
+   * una seconda di almeno 16 byte, se possibile di un altro blocco. Sotto i 16 byte la prova non si ricorda.
+   * Se entrambe sono guaste e manca una prova la risposta resta falsa. Se la password ha aperto solo altri blocchi,
+   * [FluidArchiveProblem.Broken] può indicare una password diversa. La prova vale finché l'archivio è aperto e
+   * la password rimane la stessa. Un'altra password riparte da zero, anche con [extract].
    */
   suspend fun checkPassword(password: CharArray, entries: Collection<FluidArchiveEntry> = this.entries): Boolean = try {
     guarded {

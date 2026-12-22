@@ -18,7 +18,7 @@ import java.io.OutputStream
 internal object SevenZipAes {
   const val available = true
   private const val WorkFactorLimit = "7z AES work factor exceeds supported limit"
-  // R39.2 · E-229 · XZ conta anche il decodificatore: con il dizionario da 64 MiB di «Ultra» LZMA2 richiede
+  // R39.2 · E-229 · XZ conta anche il decodificatore: con un dizionario da 64 MiB LZMA2 richiede
   // 65.640 KiB. Riserviamo 1 MiB di margine oltre il dizionario. Quello da 96 MiB resta fuori.
   private const val MaxDecoderMemoryKiB = (64 + 1) * 1024
 

@@ -1,0 +1,72 @@
+// Fluid Glass 4.0 · OP5 · Il banco della sabbia. Usa e getta: serve a misurare sul tablet quanto costa la sabbia prima di costruire
+// l'app, e all'integrazione si butta con la sua riga in settings.gradle. La sabbia vera sta in fluid-glass/src/main/.../world: qui si
+// compilano quegli stessi file, non una copia.
+plugins {
+  id 'com.android.application'
+  id 'org.jetbrains.kotlin.android'
+  id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: "${projectDir}/../../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidglass.sabbia'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    applicationId 'dev.antigravity.fluidglass.sabbia'
+    minSdk engine.minSdk
+    // 35 e non 36: da Android 16, con 36, un'app sul tablet non puo' piu' chiedere lo schermo in piedi, e la scena da telefono ci sta
+    // solo in piedi.
+    targetSdk 35
+    versionCode 1
+    versionName '1'
+  }
+
+  buildTypes {
+    debug { minifyEnabled false }
+    release {
+      minifyEnabled true
+      shrinkResources = true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+      signingConfig = signingConfigs.debug
+    }
+    // Come quella di :sample: non debuggabile, R8, leggibile da Perfetto (`profileable` nel manifest).
+    bench {
+      initWith release
+      signingConfig = signingConfigs.debug
+      debuggable = false
+      matchingFallbacks = ['release']
+    }
+  }
+
+  buildFeatures { compose = true }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions { jvmTarget = engine.jvmTarget }
+
+  sourceSets {
+    main.java.srcDir '../src/main/kotlin/dev/antigravity/fluidglass/world'
+    main.assets.srcDir '../src/main/assets'
+  }
+
+  // Le prove sono logica pura: i tipi di Android qui devono solo non esplodere.
+  testOptions { unitTests { returnDefaultValues = true } }
+
+  lint {
+    checkReleaseBuilds = false
+    abortOnError = false
+  }
+}
+
+dependencies {
+  implementation project(':engine-ui')
+  implementation project(':engine-foundation')
+  implementation "androidx.activity:activity-compose:${engine.activityCompose}"
+
+  testImplementation "junit:junit:${engine.junit}"
+}

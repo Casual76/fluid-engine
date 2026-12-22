@@ -909,7 +909,8 @@ internal fun physicsLiquidRecipe(
   /**
    * La variante del vetro (F3.2c, piano 3.6): [GlassLiquidVariant.Clear] è il limpido vero della ricetta (la mescola a
    * nitido col raggio che resta, lo scurimento, niente velo né adattività), lo stesso di una lastra ferma. Di serie
-   * [GlassLiquidVariant.Regular], cioè la ricetta di prima, al bit.
+   * [GlassLiquidVariant.Regular], cioè la ricetta di prima, al bit. Un limpido con la lente scelta dall'app
+   * ([GlassLiquidVariant.ownsLens], R40 · E1) non prende la lente in moto: la sua ricetta non dipende da [motion].
    */
   variant: GlassLiquidVariant = GlassLiquidVariant.Regular,
   /**
@@ -978,7 +979,8 @@ internal fun physicsLiquidRecipe(
     lerpGlassRecipe(scratch.from, recipe, blend, recipe)
   }
   recipe.dispersion = if (quality > 0.75f) GlassLiquidDispersion * clampGlassUnit(material.dispersion) else 0f
-  glassTravelRecipe(recipe, profile.travel, motion, quality)
+  // R40 · E1: la lente che l'app ha scelto per il suo limpido è la stessa in viaggio e da ferma.
+  if (!variant.ownsLens) glassTravelRecipe(recipe, profile.travel, motion, quality)
   if (accessibility.reduceTransparency || accessibility.contrast > 0f || accessibility.receded) return recipe
   // Dopo il vetro in viaggio, e prima della comparsa per lente (che il chiamante applica dopo): in un campo per lente
   // il livello è zero e il carattere non tocca niente. Il lato corto dà la geometria dell'alone (F3.12b).

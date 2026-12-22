@@ -3,7 +3,7 @@
 Come costruire in parallelo l'app descritta in [design.md](design.md), con file che non si toccano fra loro.
 
 - **Stato:** la direzione è decisa (22/12/2026): **Sabbia, con la luce e i colori di Carta, in otto passi**. Si parte quando Alessio ha
-  rivisto le schermate e quando E1 ed E2 (design 8.2) sono unite nella R40.
+  rivisto le schermate (terzo giro, dopo i tre critici) e quando E1 ed E2 (design 8.2) sono unite nella R40. Non serve altro dall'engine.
 - **Il riferimento** è la pagina `D:\fluid-engine-archivio\fluid-glass-4\sabbia\index.html`: colori, tempi, misure e frasi si
   prendono da lì. I sorgenti leggibili sono accanto, nella cartella `sorgenti`.
 - **Base:** `r40/base`, oggi `0738b4a2b`.
@@ -269,20 +269,24 @@ per i passi 1, 3 e 4.
 ### OP2 · Il tocco e le gocce (passi 1, 4, 5)
 
 - **Prima il 4**, perché tutto il percorso si regge su come si divide e si unisce il vetro.
-- Il passo 1 è il primo fotogramma di tutta l'app: dev'essere completo subito, senza attese né dissolvenze.
+- Il passo 1 è il primo fotogramma di tutta l'app: dev'essere completo subito, senza attese né dissolvenze. La goccia è una **lente sulle
+  lettere**: ingrandimento 0,19 e rifrazione al 62% (E1). Si trascina; solo il tocco fa avanzare.
 - Nel passo 5 il vetro è una testa e quattro pezzi che la inseguono; il solco è un'immagine che cresce, non una lista ridisegnata.
 - Alla fine accorda gli otto passaggi: stessa durata percepita, stesso peso, nessun cambio di materiale a metà.
 
 **Fatto quando:** si tira, si stacca e si riattacca senza salti, e le gocce ferme restano fuse; un tratto qualsiasi scava; l'apertura parte entro un fotogramma
-dal tocco; sotto Android 13 tutto funziona senza ponti.
+dal tocco; «Fluid Glass» si legge con la goccia in qualunque punto della corsa iniziale; sotto Android 13 tutto funziona senza ponti.
 
 ### OP5 · La sabbia
 
 - Uno shader AGSL solo, con le scene di `sabbia.js` e i colori di `mondi.js`. Prima l'altezza in un'immagine a metà risoluzione, poi
   l'illuminazione che la legge.
+- **Lo strato d'oro nei solchi** (passi 4, 6 e poco nell'1) nasce dalla distanza dal vetro: vicino affiora, lontano no. Vale anche sotto il vetro.
+- Sotto le scritte e in alto solchi, grana e luci si abbassano insieme: è quello che tiene il contrasto nel punto peggiore.
+- I colori delle ore saltano la fascia di luminanza 0,15–0,28 (design 5.3).
 - Il fronte sceglie **per pixel** la scena di prima o quella nuova: mai tutte e due.
 - Cifre e titolo sono distanze dal bordo calcolate una volta, all'avvio, fuori dal filo principale (nella pagina circa 0,3 s).
-- Una schermata di prova con un cursore per ogni ingresso, e le nove immagini della consegna accanto per il confronto.
+- Una schermata di prova con un cursore per ogni ingresso, e le immagini della consegna accanto per il confronto.
 - Le immagini per Android 12 e precedenti le produce lui, dalla stessa resa.
 
 **Fatto quando:** sull'S25 e sul Tab S9 ogni scena sta sotto **4 ms** di GPU mentre il vetro si muove e sotto 5 ms durante un fronte
@@ -294,6 +298,7 @@ teso. Se i tempi non ci stanno, si ferma e lo dice **prima** che partano gli alt
 - Nel passo 2 la luce arriva dalla goccia: le ombre della cifra girano con lei.
 - L'ora cambia la sabbia solo in fase di disegno: niente ricomposizioni mentre si trascina.
 - Risponde solo chi tocca la goccia o la pista, non tutto lo schermo.
+- La cifra si scosta di 14 dp quando il sole le passa di lato.
 - Nel passo 3 la scritta cambia **insieme** all'inchiostro, non prima: si ascolta il lato deciso dall'engine.
 
 **Fatto quando:** un giro intero senza un fotogramma lungo, senza salti a mezzanotte; la targa gira una volta sola per attraversamento, a
@@ -315,24 +320,33 @@ tablet a metà volo; l'invito sparisce al primo tocco e fra un invito e l'altro 
 - I luoghi si disegnano nella registrazione dello sfondo, sotto il vetro: mai un vetro che contiene un altro vetro.
 - Nel passo 8 la misura della goccia segue il dito; lasciata a metà torna su con la sua velocità. Dopo la raccolta il gesto non si
   ripete: si muove solo il comando.
-- Il comando è un componente dell'app con un `FluidSlider` dentro: lo stesso nel passo 8 e nella fine.
+- Il comando è un componente dell'app: `fluidGlass(FluidGlass.Clear)` attorno a un `FluidSlider` e all'ora. È lo stesso nel passo 8 e nella fine,
+  e sta **tutto sopra il paesaggio**: a cavallo con la sabbia diventa marrone.
+- Nel passo 7 goccia e nome sono un bersaglio solo. Sul tablet le tre gocce non devono mai toccarsi: niente ponte fra loro.
 
 **Fatto quando:** entrare e uscire funziona anche interrotto; dieci trascinamenti a caso dopo la raccolta non rompono niente; l'ora cambia
 la luce senza un fotogramma lungo; il luogo scelto è quello che si ritrova nella fine.
 
 ### SO3 · La fine, Aspetto, icona, testi
 
-- La schermata dell'engine (design 4), in quest'ordine: il comando nella scheda del luogo, Codice, Fotogrammi, Componenti, GitHub e
-  Pampa Store, gli otto passi con il nome.
-- GitHub e Pampa Store aprono davvero; per lo store si usa `PampaStoreLinks.DOWNLOAD_PAGE`, senza ricopiare l'indirizzo.
-- Codice: il frammento è la funzione vera del comando; una prova confronta il testo mostrato con quello compilato.
-- Fotogrammi: misura con `Window.addOnFrameMetricsAvailableListener`, al massimo due aggiornamenti al secondo, e lo zero scritto una
-  volta sola: non deve essere lui a tenere sveglio lo schermo.
-- Componenti: il numero, l'interruttore che fa scorrere il giorno, e dietro il numero sei esempi vivi, uno alla volta.
-- Aspetto dietro un tasto solo; licenze e aggiornamento. Due o tre varianti dell'icona per Alessio.
+- La schermata dell'engine (design 4), in quest'ordine: la foto (scheda del luogo, comando, tasto per scattare), la frase per tutti e le app,
+  Pampa Store, poi «Per chi crea app» con Codice, Installa, Elenco e Misura, i due indirizzi, gli otto passi.
+- **Niente numeri scritti a mano.** Un task Gradle legge `docs/riferimento/api/*.md` e scrive famiglie e nomi dei componenti in una risorsa, a
+  ogni build; versione, Android minimo e licenza vengono da `ENGINE_VERSION`, `engine.minSdk` e `LICENSE`. Nella pagina lo fa già
+  `sorgenti/componenti.py`: è il modello. Una prova cade se il catalogo cambia e la risorsa no.
+- **Codice:** il frammento mostrato e copiato è la funzione vera del comando; una prova confronta il testo con quello compilato. È testo
+  selezionabile, non un'immagine.
+- **Misura:** `Window.addOnFrameMetricsAvailableListener` per due secondi, solo a richiesta, col nome del dispositivo. Prima di misurare non
+  mostra numeri. Al massimo due aggiornamenti al secondo: non deve essere lei a tenere sveglio lo schermo.
+- **Le app citate** si leggono dal catalogo del Pampa Store il giorno dell'uscita: solo quelle che montano `engine-ui`.
+- **Le foto** sono immagini piccole (150 px) prese dalla resa del luogo; al massimo tre, quattro sul tablet.
+- GitHub, documentazione e Pampa Store aprono davvero; per lo store si usa `PampaStoreLinks.DOWNLOAD_PAGE`, senza ricopiare l'indirizzo.
+- I pannelli nascono insieme al loro contenuto: mai una sagoma vuota.
+- Aspetto dietro un tasto solo; licenze e aggiornamento.
+- **Icona:** tre livelli da 108 dp (strati, goccia, tinta unica) a partire da `sabbia/icona/`; provarla nelle forme di Android e a 24 px.
 
-**Fatto quando:** da qui si torna a ogni passo e ritorno; da fermo il contatore dice zero; le licenze ci sono; i testi inglesi di tutto
-il percorso sono riletti.
+**Fatto quando:** da qui si torna a ogni passo e ritorno; da fermo zero fotogrammi; il codice incollato in un progetto vuoto, seguendo «Installa»,
+compila e mostra la barra; le licenze ci sono; i testi inglesi di tutto il percorso sono riletti.
 
 ### SO4 · Le prove
 
@@ -357,10 +371,17 @@ Non serve ogni combinazione: si parte da un caso di base e si cambia un asse all
 - `pose` di ogni passo nelle tre finestre: tutto dentro lo schermo, comandi compresi;
 - `done()` arriva col gesto giusto e non con uno a caso;
 - la ripresa: chiusa e riaperta, l'app è allo stesso passo;
-- contrasto della frase, del numero e delle scritte sul vetro in ogni passo, e a sei ore diverse nei passi 2 e 8;
+- **contrasto nel punto peggiore**, non in media: per ogni scritta si prende lo sfondo senza scritte e si cerca, attorno a ogni pixel delle
+  lettere, il rapporto più basso (riquadri 3×3). Piccole 4,5:1, grandi 3:1. Dodici ore nel passo 2, i tre luoghi, la targa del passo 3 a
+  cavallo del confine, la fine scorsa a metà. Il metodo è in `sorgenti/prove/peggio.mjs`;
+- nessuna scritta appare con l'inchiostro del passo prima: catture ogni 80 ms durante gli otto passaggi;
+- nessuna superficie di vetro vuota in vista in nessun fotogramma dell'ultimo passaggio;
+- bersagli da 48 dp ovunque, freccia e schede comprese; un tocco sul nome del luogo lo apre;
+- una griglia sola: bordo sinistro di titoli, frasi, schede e pannelli uguale entro 1 dp;
 - nessun testo tagliato al 200%; ogni passo ha un nome, uno stato e un'azione per TalkBack;
 - movimento ridotto: il percorso si fa tutto, e da fermo zero fotogrammi;
-- **gli errori della prima versione**, uno per uno: «avanti» non salta la scelta del luogo; tornare indietro non conta come gesto
+- **gli errori delle prime due versioni**, uno per uno: sole e luna non toccano mai le cifre, neanche alle 6 e alle 23:58; le tre gocce del tablet
+  non si saldano; aprendo un luogo non restano pezzi del nome sul bordo; le scritte scorse sotto la barra di stato sfumano; «avanti» non salta la scelta del luogo; tornare indietro non conta come gesto
   riuscito; un secondo trascinamento nel passo 8 non rompe la composizione; l'ora scelta resta quella nella goccia e nella fine;
   tornando a un passo dalla fine lo scorrimento si azzera;
 - le chiavi di `values/` e `values-it/` sono le stesse; `Step.key` non cambia.
@@ -393,7 +414,9 @@ interface Regia {
 | `film.phrases` | `0` nasconde le frasi |
 | `film.hour` | da 0 a 24 |
 | `film.touch` | `1` mostra il cerchio |
-| `film.play` | da `v1` a `v9`, oppure `all`: rifà i gesti da sola dopo 1 secondo |
+| `film.play` | da `v1` a `v9`, oppure `all`: rifà i gesti da sola dopo 1 secondo, nell'ordine del video (design 11.1) |
+| `film.nudo` | `1` toglie barra di stato, freccia, contatore: per video e immagini dello store |
+| `film.store` | da `1` a `6`: le composizioni dello store (design 11.2) |
 
 **I gesti automatici** partono da dentro l'app: a ogni fotogramma dello schermo un punto di una curva diventa un tocco
 consegnato alla finestra. Guidare il telefono dal PC non va bene: fra un comando e l'altro passano da 0,3 a 9 secondi.
@@ -442,6 +465,7 @@ Tre critici guardano **lo stesso materiale, ognuno per conto suo**: Opus 5.6, GP
 | giro | materiale | domanda |
 |---|---|---|
 | 1. Direzioni (**fatto**, 22/12) | la pagina con le tre direzioni | tutti e tre hanno scelto Sabbia; le correzioni sono nel design |
+| 1 bis. Sabbia in otto passi (**fatto**, 22/12) | la pagina, le immagini, il video | 7,6 · 7,6 · 6,8: sì dopo le correzioni, che ora sono nel design |
 | 2. App integrata, dopo i dispositivi | design, albero dei sorgenti, APK `film`, catture, misure | l'elenco qui sotto |
 | 3. Dopo le correzioni | lo stesso, aggiornato | i difetti gravi sono chiusi, e ce ne sono di nuovi |
 
@@ -493,6 +517,7 @@ Solo con l'ok esplicito di Alessio, dopo R40 e riprese.
 | **La sabbia costa troppo** | OP5 misura sopra 4 ms sull'S25 | nell'ordine: altezza a un terzo di risoluzione, meno passi d'ombra (da nove a cinque), un solo livello di rumore; per ultima cosa solchi pre-disegnati |
 | Vetro e sabbia sfasati di un fotogramma | i solchi inseguono la goccia lanciata | tutti e due leggono la posizione nella stessa fase di disegno; lo si prova con un lancio ripreso a 120 Hz |
 | Un passo non si capisce | alla prova dei tre secondi si sbaglia gesto | si cambia la posa iniziale, non si aggiunge testo |
+| Il vetro non si nota | in una foto da 124 px non si vede il bordo della goccia | si aumenta la differenza fra i due colori sotto, non il riflesso |
 | Un colore dà fastidio al sole o a luminosità minima | sul dispositivo si perde un solco o una scritta | si cambia la tavolozza in `K/world/`, non le scene |
 | La R40 cambia un pezzo usato qui | la compilazione cade allineando | si aggiorna chi possiede il file; nessuna copia dell'engine nell'app |
 | Limite dell'account secondario | Opus e Sonnet fermi | si usa l'altro secondario (PC o VM), poi si aspetta o si chiede ad Alessio; mai il primario da soli. Astra e Neon non prendono i pacchetti grandi al loro posto |

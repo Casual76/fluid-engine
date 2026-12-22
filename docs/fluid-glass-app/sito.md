@@ -6,19 +6,21 @@ L'indirizzo che chiude il video di [Fluid Glass 4.0](design.md). Una pagina sola
 - **La direzione è la stessa dell'app:** stessa sabbia a strati, stessa goccia, stesso carattere (Gabarito).
 
 **Che cosa si vede.** Sabbia chiara a tutto schermo e il nome *Fluid Glass* scavato, con sotto *Il vetro di Fluid Engine, per le app
-Android.* È un'immagine ferma, già bella da sola: la stessa preparata per lo store. Se il dispositivo può, la goccia si tocca e parte
-l'onda di colore, come nel primo passo dell'app. Sotto, tre azioni e nient'altro:
+Android.* La goccia sta sulla fine del nome e ne piega le lettere.
+È un'immagine ferma, già bella da sola: la stessa preparata per lo store (`13-store-grande.png`). Se il dispositivo può, la goccia si trascina sulle
+lettere; toccata, parte l'onda di colore, come nel primo passo dell'app. Sotto, tre azioni e nient'altro:
 
 | azione | dove porta |
 |---|---|
 | **Guarda** | il video, nella pagina, solo quando si tocca |
 | **GitHub** | `github.com/Casual76/fluid-engine` |
-| **Scarica Pampa Store** | la pagina di scaricamento. Oggi è `PampaStoreLinks.DOWNLOAD_PAGE`: le app Pampa usano già quella costante, e l'indirizzo dev'essere uno solo |
+| **Scarica Pampa Store** | la pagina di scaricamento, con scritto sotto a che cosa serve: *Da lì installi le app Pampa.* Oggi è `PampaStoreLinks.DOWNLOAD_PAGE`: le app Pampa usano già quella costante, e l'indirizzo dev'essere uno solo |
 
-Più giù gli otto passi, ognuno sul suo colore come nella pagina di prova, una riga per chi sviluppa, licenze e fonti. Da un
+Più giù gli otto passi, ognuno sul suo colore come nella pagina di prova, poi «Per chi crea app»: il codice della
+barra da copiare, i due comandi per aggiungere l'engine, Android minimo e licenza, letti dal repository come nell'app. In fondo licenze e fonti. Da un
 computer «Scarica» spiega in una riga che serve un telefono Android, senza codice QR finché Alessio non lo decide.
 
-**Leggera.** La pagina di prova intera, con tutti i passi che si toccano, pesa 240 KB. Qui: sotto 200 KB per il primo schermo e
+**Leggera.** La pagina di prova intera, con tutti i passi che si toccano, pesa 270 KB. Qui: sotto 200 KB per il primo schermo e
 sotto 1 secondo e mezzo su 4G; il vetro in WebGL si carica dopo, solo se serve, e non parte con il movimento ridotto o il
 risparmio dati. Le tre azioni funzionano senza JavaScript. Italiano e inglese. Nessun cookie, nessun tracciamento, nessun
 carattere o script da altri siti.

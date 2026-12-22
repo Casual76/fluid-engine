@@ -23,7 +23,7 @@ uniform float4 uS0a, uS1a, uS2a, uS3a, uS4a;
 uniform float4 uS0b, uS1b, uS2b, uS3b, uS4b;
 uniform float4 uFr;
 #fine
-uniform float2 uGamma, uCalma, uCalmaSu;
+uniform float2 uGamma, uCalma, uCalmaSu, uGiu;
 uniform float uN;
 uniform float4 uP[8], uQ[8];
 float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
@@ -98,7 +98,9 @@ float gradini(float d, float lw, float prof) {
   float x = clamp(-d / lw, 0., 1.) * 2.;
   return -prof * min(ss(-.5, 1.1, -d) + floor(x) + ss(.70, 1., fract(x)), 3.) / 3.;
 }
-float2 scena(float2 p, float4 A, float4 B, float4 C, float4 S3, float4 D) {
+float2 scena(float2 v0, float giu, float4 A, float4 B, float4 C, float4 S3, float4 D) {
+  // La sabbia puo' scorrere sotto la finestra (la fine): i vetri e le onde restano in coordinate di finestra.
+  float2 p = v0 + float2(0., giu);
   float t = A.x, T = A.y, E = 0., h = 0., scavata = 0., quieta = 1.;
   float3 n1 = rum(p * .031);
   float2 w = n1.rb - .5, qc = p + w * 1.2, q = p + w * 3.2;
@@ -110,7 +112,7 @@ float2 scena(float2 p, float4 A, float4 B, float4 C, float4 S3, float4 D) {
 #se UNO
   float forza = (.84 + .32 * n1.g) * 2.75, grana = 0.;
 #fine
-  float2 s = sassi(q);
+  float2 s = sassi(q - float2(0., giu));
 #se LUOGO
   if (t > 3.5) {
     float3 zz = quota(qc);
@@ -181,16 +183,16 @@ float2 scena(float2 p, float4 A, float4 B, float4 C, float4 S3, float4 D) {
 #se TRACCIA
   if (t < .5) { float2 x = tratto(qc); if (x.x > .01) { h = mix(h, -B.w * x.x / 3., x.y); scavata = 1.; } }
 #fine
-  float giu = ss(uCalma.x - uCalma.y, uCalma.x + uCalma.y, p.y), su = ss(uCalmaSu.x + uCalmaSu.y, uCalmaSu.x - uCalmaSu.y, p.y);
-  if (t < 3.5) h = mix(h, h * S3.w, max(giu, su * step(.5, s.x)) * (1. - scavata) * quieta);
-  if (t < 1.5) E *= 1. - max(giu, su);
+  float sotto = ss(uCalma.x - uCalma.y, uCalma.x + uCalma.y, p.y), su = ss(uCalmaSu.x + uCalmaSu.y, uCalmaSu.x - uCalmaSu.y, p.y);
+  if (t < 3.5) h = mix(h, h * S3.w, max(sotto, su * step(.5, s.x)) * (1. - scavata) * quieta);
+  if (t < 1.5) E *= 1. - max(sotto, su);
   h += grana;
 #se ONDE
   float on = 0.;
   for (int i = 0; i < 6; i++) {
     float4 O = uOnde[i];
     if (O.w <= 0.) continue;
-    float d = length(p - O.xy), e = (d - O.z * 300.) / 34.;
+    float d = length(v0 - O.xy), e = (d - O.z * 300.) / 34.;
     if (abs(e) < 2.4) {
       float am = O.w * exp(-e * e * 1.1 - O.z * 1.15) * ss(0., 14., d), cr = solco(e * 1.30507);
       h = mix(h, h * .2, min(am * 1.5, 1.) * step(1., s.x)) + am * cr * 8.;
@@ -205,11 +207,11 @@ half4 main(float2 xy) {
   float2 p = xy * uTex + uOri;
 #se FRONTE
   float f = fronte(p), g = f / 7., k = (f - 16.) / 9.;
-  float2 r = f > 0. ? scena(p, uS0b, uS1b, uS2b, uS3b, uS4b) : scena(p, uS0a, uS1a, uS2a, uS3a, uS4a);
+  float2 r = f > 0. ? scena(p, uGiu.y, uS0b, uS1b, uS2b, uS3b, uS4b) : scena(p, uGiu.x, uS0a, uS1a, uS2a, uS3a, uS4a);
   r.x += uFr.w * (6.5 * exp(-g * g) - 2. * exp(-k * k));
 #fine
 #se SOLA
-  float2 r = scena(p, uS0a, uS1a, uS2a, uS3a, uS4a);
+  float2 r = scena(p, uGiu.x, uS0a, uS1a, uS2a, uS3a, uS4a);
 #fine
   float v = floor(clamp((r.x - uGamma.x) / uGamma.y, 0., 1.) * 65535. + .5), hi = floor(v / 256.);
   return half4(half(hi / 255.), half((v - hi * 256.) / 255.), half(clamp(r.y, 0., 1.)), 1.);
@@ -250,10 +252,11 @@ float gradino(float d, float lw) {
 half4 main(float2 xy) {
   float2 p = xy * uPx + uOriPx;
   float4 A = uS0a, C = uS2a, S3 = uS3a, D = uS4a;
+  float giu = uGiu.x;
   half3 base = half3(uCol0a), ombr = half3(uCol1a), s1 = half3(uCol2a), s2 = half3(uCol3a), fo = half3(uCol4a), lu = half3(uCol5a), ex = half3(uCol6a);
 #se FRONTE
   if (fronte(p) > 0.) {
-    A = uS0b; C = uS2b; S3 = uS3b; D = uS4b;
+    giu = uGiu.y; A = uS0b; C = uS2b; S3 = uS3b; D = uS4b;
     base = half3(uCol0b); ombr = half3(uCol1b); s1 = half3(uCol2b); s2 = half3(uCol3b); fo = half3(uCol4b); lu = half3(uCol5b); ex = half3(uCol6b);
   }
 #fine
@@ -262,7 +265,7 @@ half4 main(float2 xy) {
   float h = sedici(qui.rg) * uGamma.y + uGamma.x;
   float2 e = uTex * .5;
   float2 g = float2(H(p + float2(e.x, 0.)) - H(p - float2(e.x, 0.)), H(p + float2(0., e.y)) - H(p - float2(0., e.y))) / uTex;
-  half3 gr = grana.eval(xy + uSchermo).rgb;
+  half3 gr = grana.eval(xy + uSchermo + float2(0., floor(giu / uPx.y + .5))).rgb;
   float vicino = uBox.z > 0. ? max(abs(p.x - uBox.x) - uBox.z, abs(p.y - uBox.y) - uBox.w) : 1e3;
   float3 S = float3(1e3, 0., 0.);
   if (vicino < 40.) S = sassi(p);
@@ -280,8 +283,9 @@ half4 main(float2 xy) {
   half3 B = base;
   float du = 0., X = 0., ma = 0., z = 0.;
 #se SCRITTE
-  float3 n1 = rum(p * .031);
-  float2 qc = p + (n1.rb - .5) * 1.2;
+  float2 ps = p + float2(0., giu);
+  float3 n1 = rum(ps * .031);
+  float2 qc = ps + (n1.rb - .5) * 1.2;
 #fine
 #se DUNA
   if (t > 2.5 && t < 3.5) {
@@ -311,11 +315,11 @@ half4 main(float2 xy) {
     B = mix(B, mix(ex, fo, half(ss(0., .17, D.z - z))), half(ma));
   }
 #fine
-  half cal = half(max(ss(uCalma.x - uCalma.y, uCalma.x + uCalma.y, p.y), ss(uCalmaSu.x + uCalmaSu.y, uCalmaSu.x - uCalmaSu.y, p.y)));
+  half cal = half(max(ss(uCalma.x - uCalma.y, uCalma.x + uCalma.y, p.y + giu), ss(uCalmaSu.x + uCalmaSu.y, uCalmaSu.x - uCalmaSu.y, p.y + giu)));
   half mica = half(step(.998, gr.b));
   B *= mix(half(.93) + half(.14) * gr.b, half(1.), cal * half(.6));
 #se DUE
-  B *= half(.95 + .10 * rum(p * .05).r);
+  B *= half(.95 + .10 * rum((p + float2(0., giu)) * .05).r);
 #fine
   half luce = half(1. - om) * half(1. - du);
   half k = max(dot(n, l), half(0.)) / l.z * luce;

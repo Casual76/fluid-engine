@@ -197,7 +197,7 @@ def rendi(v, d, altezza=2, ombre=9, livelli=2, pietre=True, cifre_json=None, tit
     if sa:
         x0, y0 = (p[:len(sa), :2] - p[:len(sa), 2:]).min(0); x1, y1 = (p[:len(sa), :2] + p[:len(sa), 2:]).max(0); u["uBox"] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2]
     else: u["uBox"] = [0] * 4
-    u["uFr"] = fr or [0] * 4; u["uCalma"] = v.get("calma") or [1e5, 1]; u["uCalmaSu"] = v.get("calmaSu") or [-1e5, 1]; u["uDu"] = v.get("du") or [300, 60, .0145, 0]; u["uEl"] = v.get("ell") or [0, 0, 100, 100]
+    u["uGiu"] = [0, 0]; u["uFr"] = fr or [0] * 4; u["uCalma"] = v.get("calma") or [1e5, 1]; u["uCalmaSu"] = v.get("calmaSu") or [-1e5, 1]; u["uDu"] = v.get("du") or [300, 60, .0145, 0]; u["uEl"] = v.get("ell") or [0, 0, 100, 100]
     on_ = np.zeros((6, 4)); 
     for i, o in enumerate(v["onde"][-6:]): on_[i] = o
     u["uOnde"] = on_; u["uPunto"] = v.get("punto") or [0, 0]; u["uLc"], u["uLr"], u["uOmV"], u["uFumo"] = v["lc"], v["lr"], v["ombra"] if pietre else 0, v.get("grana") or .42

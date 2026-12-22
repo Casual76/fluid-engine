@@ -44,6 +44,7 @@ internal class SandPainter(private val store: SandStore) {
   private val places = List(3) { SandNode("luogo $it") }
   private val warm = SandNode("sabbia, prova")
   private var stillKey: Any? = null
+  private var lastHour = Float.NaN; private var lastScroll = Float.NaN
 
   private val stones = FloatArray(32); private val stoneShapes = FloatArray(32); private val stoneBox = FloatArray(4); private var stoneCount = 0
   private val ripples = FloatArray(24)
@@ -66,7 +67,7 @@ internal class SandPainter(private val store: SandStore) {
       if (before != null) add(key(before, step, true, options))
       if (step == Step.Place || step == Step.Collect || step == Step.Engine) add(placeKey(options))
     }
-    keys.forEach { k -> if (k !in programs) { programs.computeIfAbsent(k) { SandProgram(it) }; cold.add(k) } }
+    keys.forEach { k -> if (!programs.containsKey(k)) { programs.computeIfAbsent(k) { SandProgram(it) }; cold.add(k) } }
   }
 
   private fun key(from: Step, to: Step, front: Boolean, o: SandOptions): SandProgramKey {
@@ -88,17 +89,18 @@ internal class SandPainter(private val store: SandStore) {
     val w = layout.widthPx; val h = layout.heightPx
     warmOne(canvas, layout, o)
     val views = input.place?.views.orEmpty()
-    val covered = views.any { it.alpha >= 1f && it.bounds.left + it.corner <= 0f && it.bounds.top + it.corner <= 0f && it.bounds.right - it.corner >= w && it.bounds.bottom - it.corner >= h }
+    val covered = views.any { covers(it, w, h) }
     if (!covered) {
       readStones(layout, from, to, front, input)
       val p = program(key(from, to, front != null, o))
-      val area = if (o.patchOnly && front == null && input.trace == null && input.ripples.isEmpty() && to != Step.Sun && to != Step.Collect) patchArea(layout, to) else null
+      val area = if (o.patchOnly && front == null && input.trace == null && input.ripples.isEmpty() && steady(to, input)) patchArea(layout, to) else null
+      lastHour = input.hour; lastScroll = input.scroll
       if (area == null) {
         bind(p, layout, from, to, front, input, true)
         whole.record(p, 0, 0, w, h, 0f, 0f, 1f / layout.pxPerDp, o, layout.pxPerDp)
         whole.drawOn(canvas)
       } else {
-        val k = listOf(layout, to, o)
+        val k = listOf(layout, to, o, if (to == Step.Collect) input.hour else 0f, if (to == Step.Engine) input.scroll else 0f)
         if (k != stillKey) {
           stillKey = k
           bind(p, layout, from, to, null, input, false)
@@ -117,13 +119,30 @@ internal class SandPainter(private val store: SandStore) {
     views.take(places.size).forEachIndexed { i, v -> drawPlace(canvas, places[i], layout, o, v) }
   }
 
-  /** Il riquadro dove il vetro cambia la sabbia, allineato alla griglia dell'altezza; nullo se conviene rifare tutto. */
+  /**
+   * Vero se il luogo copre tutta la finestra: allora la sabbia sotto non si calcola. Un angolo tondo di raggio r lascia scoperto l'angolo della
+   * finestra solo se sporge meno di r * (1 - 1/radice di 2), cioe' 0,293 r.
+   */
+  internal fun covers(v: PlaceView, w: Int, h: Int): Boolean {
+    val c = v.corner * .293f; val b = v.bounds
+    return v.alpha >= 1f && b.left + c <= 0f && b.top + c <= 0f && b.right - c >= w && b.bottom - c >= h
+  }
+
+  /** Vero se attorno al vetro la sabbia non cambia: col sole cambia sempre, col comando solo finche' l'ora si muove, nella fine finche' si scorre. */
+  private fun steady(step: Step, input: WorldInput): Boolean = when (step) {
+    Step.Sun -> false
+    Step.Collect -> input.hour == lastHour
+    Step.Engine -> input.scroll == lastScroll
+    else -> true
+  }
+
+  /** Il riquadro dove il vetro cambia la sabbia, allineato alla griglia dell'altezza (anche a tre quarti di risoluzione); nullo se conviene rifare tutto. */
   private fun patchArea(layout: SandLayout, step: Step): IntArray? {
     if (stoneCount == 0) return IntArray(4)
     // Oltre l'ultimo solco ad anello, l'ombra e la luce raccolta non cambia niente. Nel titolo i solchi del vetro e delle lettere si legano.
     val ring = SandPalette.ringOf(step) * layout.ringScale
     val margin = if (step == Step.Drop) ring + 62f else max(ring, 40f) + 14f
-    val grid = 6; val d = layout.pxPerDp
+    val grid = 24; val d = layout.pxPerDp
     fun low(v: Float) = max(0, floor((v - margin) * d / grid).toInt() * grid)
     fun high(v: Float, top: Int) = min(top, ceil((v + margin) * d / grid).toInt() * grid)
     val a = intArrayOf(
@@ -170,6 +189,7 @@ internal class SandPainter(private val store: SandStore) {
         s.set("uFr", x, y, r, (1.15f - r / far).coerceIn(0f, 1f) * .999f + .001f)
       } else s.set("uFr", 0f, 0f, -1e4f, 0f)
       s.set("uGamma", -16f, 72f)
+      s.set("uGiu", if (front != null && from == Step.Engine || front == null && to == Step.Engine) input.scroll / d else 0f, if (to == Step.Engine) input.scroll / d else 0f)
       s.set("uN", if (glass) stoneCount.toFloat() else 0f); s.set("uP", stones); s.set("uQ", stoneShapes)
       s.set("uCalma", layout.calmBelow); s.set("uCalmaSu", layout.calmAbove); s.set("uDu", layout.dune)
       s.set("uEl", layout.orbitX, layout.orbitY, layout.orbitA, layout.orbitB)
@@ -218,7 +238,7 @@ internal class SandPainter(private val store: SandStore) {
       val cover = max(layout.width / SandTables.baseWidth(land), layout.height / SandTables.baseHeight(land))
       for (s in arrayOf(p.height, p.light)) {
         s.look(look, "a"); s.set("uGamma", -16f, 28f + look.relief); s.set("uN", 0f); s.set("uP", stones); s.set("uQ", stoneShapes)
-        s.set("uCalma", 1e5f, 1f); s.set("uCalmaSu", -1e5f, 1f)
+        s.set("uGiu", 0f, 0f); s.set("uCalma", 1e5f, 1f); s.set("uCalmaSu", -1e5f, 1f)
         s.set("rilievo", relief.bitmap); s.set("uZT", relief.bitmap.width.toFloat(), relief.bitmap.height.toFloat()); s.set("uZk", SandTables.SlopeSpan / cover)
         s.set("uZR", layout.width / 2f - relief.width / 2f * cover, layout.height * SandTables.focusY(land) - (SandTables.baseHeight(land) * SandTables.focusY(land) + (relief.height - SandTables.baseHeight(land)) / 2f) * cover,
           relief.width * cover, relief.height * cover)

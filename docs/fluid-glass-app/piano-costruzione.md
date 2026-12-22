@@ -2,11 +2,12 @@
 
 Come costruire in parallelo l'app descritta in [design.md](design.md), con file che non si toccano fra loro.
 
-- **Stato:** la direzione è decisa (22/12/2026): **Sabbia, con la luce e i colori di Carta, in otto passi**. Si parte quando Alessio ha
-  rivisto le schermate (terzo giro, dopo i tre critici) e quando E1 ed E2 (design 8.2) sono unite nella R40. Non serve altro dall'engine.
+- **Stato (22/12/2026):** schermate e icona **approvate da Alessio**, si costruisce. **OP5, E1 ed E2 sono partiti.** OP1 parte quando E1 ed E2
+  (design 8.2) sono unite; gli altri dopo OP1. Dall'engine non serve altro.
 - **Il riferimento** è la pagina `D:\fluid-engine-archivio\fluid-glass-4\sabbia\index.html`: colori, tempi, misure e frasi si
   prendono da lì. I sorgenti leggibili sono accanto, nella cartella `sorgenti`.
-- **Base:** `r40/base`, oggi `0738b4a2b`.
+- **Base:** `fg4/base`, oggi `54e7f5fb1`: è `r40/base` a `40ef2a80b` più questi documenti. I rami dei pacchetti partono da lì.
+- **Dispositivo di misura:** il **Galaxy Tab S9**. L'S25 non si usa finché non lo dice Alessio; intanto si stima dal tablet (OP5, sezione 5).
 - **Regola di fondo:** chi costruisce l'app **non modifica l'engine**. E1 ed E2 sono due pacchetti della R40, fatti prima e
   altrove. Chi trova un difetto lo scrive nel rapporto e va avanti col ripiego.
 
@@ -34,20 +35,20 @@ disponibili.
 E1, E2 (R40) ─┬─ OP1 base e vetro-guida ─┬── OP2 passi 1, 4, 5 ───┐
               │                          ├── SO1 passi 2, 3 ──────┤
               └─ OP5 la sabbia ──────────┼── SO2 passo 6 ─────────┼── integrazione ── gli otto passaggi ── dispositivi
-                 (misura sull'S25)       ├── OP4 passi 7, 8 ──────┤                                            │
+                 (misura sul Tab S9)     ├── OP4 passi 7, 8 ──────┤                                            │
                                          ├── SO3 la fine ─────────┤                        tre critici ciechi ─┘
                                          └── SO4 prove ───────────┘                                │
                                                                                  correzioni ── OP3 Regia ── riprese ── uscita
 ```
 
-0. **OP5 parte appena le schermate sono approvate**, senza aspettare OP1, E1 ed E2: la sabbia è uno shader con la sua schermata di prova. È il rischio più
-   grande del progetto e si toglie per primo: **se sull'S25 non sta nei tempi, si cambia la sabbia, non si scopre alla fine.**
-1. **OP1 da solo.** Finché il modulo non compila e i contratti non sono fermi, nessun altro parte, OP5 a parte.
+0. **OP5 è già partito**, senza aspettare OP1, E1 ed E2: la sabbia è uno shader con la sua schermata di prova. È il rischio più grande
+   del progetto e si toglie per primo: **se sul Tab S9 non sta nei tempi, si cambia la sabbia, non si scopre alla fine.**
+1. **OP1 da solo, quando E1 ed E2 sono unite.** Finché il modulo non compila e i contratti non sono fermi, nessun altro parte, OP5 a parte.
 2. **Sei pacchetti in parallelo**, ognuno nel suo worktree e nel suo ramo, partendo dal commit di OP1.
 3. **Integrazione**, nell'ordine dei passi: OP5, SO1, OP2, SO2, OP4, SO3, SO4. Non ci devono essere conflitti: se ce n'è uno, qualcuno è
    uscito dai suoi file. Poi **OP2 guarda i passaggi tutti insieme**, avanti e indietro, e li accorda: è l'unico momento in cui un
    pacchetto può chiedere modifiche ai passi degli altri.
-4. **Giro sui dispositivi:** Galaxy S25 e Galaxy Tab S9.
+4. **Giro sui dispositivi:** Galaxy Tab S9; Galaxy S25 appena Alessio lo rende disponibile.
 5. **Revisione cieca** di Opus, Astra e Neon (sezione 8), correzioni, secondo giro.
 6. **OP3 Regia e uscita** quando la R40 è completa. La Regia si può scrivere prima, le riprese no.
 
@@ -289,9 +290,28 @@ dal tocco; «Fluid Glass» si legge con la goccia in qualunque punto della corsa
 - Una schermata di prova con un cursore per ogni ingresso, e le immagini della consegna accanto per il confronto.
 - Le immagini per Android 12 e precedenti le produce lui, dalla stessa resa.
 
-**Fatto quando:** sull'S25 e sul Tab S9 ogni scena sta sotto **4 ms** di GPU mentre il vetro si muove e sotto 5 ms durante un fronte
-(metà del fotogramma resta al vetro); da fermo zero fotogrammi; accanto alle immagini della pagina la differenza non si vede a braccio
-teso. Se i tempi non ci stanno, si ferma e lo dice **prima** che partano gli altri.
+**Fatto quando:** sul **Tab S9**, a schermo intero, ogni scena sta sotto **4 ms** di GPU mentre il vetro si muove e sotto **5 ms** durante un
+fronte (metà del fotogramma resta al vetro), anche dopo cinque minuti di uso continuo; da fermo zero fotogrammi; accanto alle immagini della
+pagina la differenza non si vede a braccio teso. Se i tempi non ci stanno, si ferma e lo dice **prima** che partano gli altri.
+
+**L'S25 si stima, non si dà per misurato.** La sabbia costa quasi solo pixel, e il telefono ne ha meno:
+
+| | schermo | pixel | rispetto al Tab S9 |
+|---|---|---|---|
+| Tab S9 | 2560×1600 | 4,10 milioni | 1 |
+| S25 | 2340×1080 | 2,53 milioni | **0,62** |
+
+- **La misura che conta:** la schermata di prova disegna sul Tab S9 anche la scena **da telefono, a 1080×2340 px veri** (360×780 dp, densità 3).
+  Quel tempo è la stima dell'S25. Serve più del solo rapporto: se esce sopra 0,62 volte lo schermo intero, c'è una parte di costo fissa.
+- **È una stima prudente:** la GPU dell'S25 (Adreno 830) è più nuova di quella del tablet (Adreno 740), e questo non si conta.
+- **Che cosa non dice:** il processore, il driver, il calore di un telefono piccolo dopo qualche minuto. Per quello serve l'S25 vero, e
+  **prima dell'uscita va misurato**.
+
+| Tab S9, schermo intero | scena da telefono sul tablet | che cosa si fa |
+|---|---|---|
+| fino a 4 ms | — | si va avanti |
+| fra 4 e 6,5 ms | fino a 4 ms | si abbassa la risoluzione della sabbia **solo sul tablet** |
+| oltre | oltre 4 ms | si cambia la sabbia, nell'ordine della sezione 10 |
 
 ### SO1 · Il sole e l'ombra (passi 2, 3)
 
@@ -343,7 +363,8 @@ la luce senza un fotogramma lungo; il luogo scelto è quello che si ritrova nell
 - GitHub, documentazione e Pampa Store aprono davvero; per lo store si usa `PampaStoreLinks.DOWNLOAD_PAGE`, senza ricopiare l'indirizzo.
 - I pannelli nascono insieme al loro contenuto: mai una sagoma vuota.
 - Aspetto dietro un tasto solo; licenze e aggiornamento.
-- **Icona:** tre livelli da 108 dp (strati, goccia, tinta unica) a partire da `sabbia/icona/`; provarla nelle forme di Android e a 24 px.
+- **Icona:** quella scelta, in `sabbia/icona/vetro-A/` (design 11.3): `davanti` è già completo, `sfondo` sono i soli strati, `una-tinta` è il
+  livello per i temi. Si ricavano le densità da `intera-2048.png`; provarla nelle forme di Android. Non si ridisegna.
 
 **Fatto quando:** da qui si torna a ogni passo e ritorno; da fermo zero fotogrammi; il codice incollato in un progetto vuoto, seguendo «Installa»,
 compila e mostra la barra; le licenze ci sono; i testi inglesi di tutto il percorso sono riletti.
@@ -432,7 +453,8 @@ Chi coordina unisce i rami, senza riscrivere. Dopo ogni unione: compilazione e p
 costruttore lancia solo le prove del suo pacchetto; la suite intera e quella di `:sample` si lanciano una volta sola, dopo
 l'integrazione.
 
-**Giro sui dispositivi**, con la build `film`:
+**Giro sui dispositivi**, con la build `film`. Prima il Tab S9; la colonna dell'S25 resta aperta finché Alessio non lo rende disponibile, e
+va chiusa prima dell'uscita:
 
 | | S25 | Tab S9 |
 |---|---|---|
@@ -514,13 +536,14 @@ Solo con l'ok esplicito di Alessio, dopo R40 e riprese.
 | La rinomina rompe qualcosa in `:sample` | una prova che prima passava cade | piano B di 4.1; nessun altro parte finché non è verde |
 | E1 o E2 arrivano tardi | OP1 non riesce ad avere il vetro limpido, o le gocce ferme si separano | i ripieghi del design 8.2; si perde un po' di trasparenza, non il percorso |
 | `morphTo` fra gruppi con pezzi in numero diverso non convince | nei passaggi il vetro scatta o si accartoccia | sempre otto pezzi: quelli che non servono stanno dentro agli altri |
-| **La sabbia costa troppo** | OP5 misura sopra 4 ms sull'S25 | nell'ordine: altezza a un terzo di risoluzione, meno passi d'ombra (da nove a cinque), un solo livello di rumore; per ultima cosa solchi pre-disegnati |
+| **La sabbia costa troppo** | OP5 misura sopra 4 ms sul Tab S9, o la scena da telefono supera i 4 ms | nell'ordine: altezza a un terzo di risoluzione, meno passi d'ombra (da nove a cinque), un solo livello di rumore; per ultima cosa solchi pre-disegnati |
 | Vetro e sabbia sfasati di un fotogramma | i solchi inseguono la goccia lanciata | tutti e due leggono la posizione nella stessa fase di disegno; lo si prova con un lancio ripreso a 120 Hz |
 | Un passo non si capisce | alla prova dei tre secondi si sbaglia gesto | si cambia la posa iniziale, non si aggiunge testo |
 | Il vetro non si nota | in una foto da 124 px non si vede il bordo della goccia | si aumenta la differenza fra i due colori sotto, non il riflesso |
 | Un colore dà fastidio al sole o a luminosità minima | sul dispositivo si perde un solco o una scritta | si cambia la tavolozza in `K/world/`, non le scene |
 | La R40 cambia un pezzo usato qui | la compilazione cade allineando | si aggiorna chi possiede il file; nessuna copia dell'engine nell'app |
 | Limite dell'account secondario | Opus e Sonnet fermi | si usa l'altro secondario (PC o VM), poi si aspetta o si chiede ad Alessio; mai il primario da soli. Astra e Neon non prendono i pacchetti grandi al loro posto |
+| **L'S25 non rispetta la stima** | il primo giro sul telefono vero dà più di 4 ms, o i tempi salgono col calore | stessi rimedi della sabbia, solo sul telefono; per questo l'S25 va provato appena c'è, non il giorno dell'uscita |
 | I critici non sono davvero ciechi | un rapporto cita un pacchetto, un ramo o un altro critico | quel rapporto si butta e si rifà con un critico nuovo |
 
 ## 11. Il compito da dare a ciascuno

@@ -1,6 +1,7 @@
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
@@ -18,7 +19,7 @@ buildscript {
 
 // Keep the guard private to the viewer. The app can still use the ordinary Commons Compress artifact elsewhere.
 // Commons Compress 1.28.0 has no reader-side bound on the 7z AES work factor. Backport the upstream cap of 2^24
-// to our private copy of the sevenz package. Drop this script when a released artifact includes that fix.
+// to our private copy of the sevenz package. R39.2 also uses this copy to inspect the parsed coder IDs.
 def sourceJar = configurations.detachedConfiguration(dependencies.create('org.apache.commons:commons-compress:1.28.0') {
   transitive = false
 })
@@ -36,6 +37,7 @@ def patch = tasks.register('prepareGuardedSevenZip') {
       }
     }
     def patched = false
+    def archiveVisible = false
     def destination = isolatedJar.get().asFile
     destination.parentFile.mkdirs()
     new ZipFile(sourceJar.singleFile).withCloseable { input ->
@@ -48,7 +50,18 @@ def patch = tasks.register('prepareGuardedSevenZip') {
             def reader = new ClassReader(bytes)
             def writer = new ClassWriter(0)
             ClassVisitor sink = writer
-            if (reader.className == sourcePackage + 'AES256SHA256Decoder') {
+            if (reader.className == sourcePackage + 'SevenZFile') {
+              // R39.2 · E-224 · Solo nel pacchetto isolato: leggi i metodi già analizzati da Commons Compress.
+              sink = new ClassVisitor(Opcodes.ASM9, writer) {
+                @Override FieldVisitor visitField(int access, String fieldName, String descriptor, String signature, Object value) {
+                  if (fieldName == 'archive' && descriptor == 'L' + isolatedPackage + 'Archive;') {
+                    archiveVisible = true
+                    access = access & ~Opcodes.ACC_PRIVATE
+                  }
+                  return super.visitField(access, fieldName, descriptor, signature, value)
+                }
+              }
+            } else if (reader.className == sourcePackage + 'AES256SHA256Decoder') {
               sink = new ClassVisitor(Opcodes.ASM9, writer) {
                 @Override MethodVisitor visitMethod(int access, String methodName, String descriptor,
                   String signature, String[] exceptions) {
@@ -91,6 +104,7 @@ def patch = tasks.register('prepareGuardedSevenZip') {
       }
     }
     if (!patched) throw new GradleException('Missing Commons Compress 1.28.0 AES work-factor guard target')
+    if (!archiveVisible) throw new GradleException('Missing Commons Compress 1.28.0 SevenZFile.archive')
   }
 }
 dependencies.add('implementation', files(isolatedJar).builtBy(patch))

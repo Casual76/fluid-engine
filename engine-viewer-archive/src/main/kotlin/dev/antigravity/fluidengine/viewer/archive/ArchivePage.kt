@@ -296,7 +296,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
           if (folder.isNotEmpty()) ArchiveBreadcrumbs(folder, strings.root, { folder = it })
         }
       }
-      if (!searching) item("archive-status") { ArchiveStatus(session) }
+      if (!searching || index.problem == ArchiveProblem.Unsupported) item("archive-status") { ArchiveStatus(session) }
       if (!searching) items(folders.chunked(columns), key = { "folder:${it.first().path}" }) { tiles ->
         Row(Modifier.fillMaxWidth().padding(bottom = if (tiles.last() == folders.last()) 18.dp else 10.dp),
           horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -524,7 +524,7 @@ private fun ArchiveStatus(session: ArchiveSession) {
         val label = if (rar) strings.rarProtected else if (locked) strings.protectedArchive
         else incomplete?.let { strings.problem(it) } ?: strings.ignoredPaths
         val note = when {
-          locked -> strings.protectedArchiveDetail
+          locked || incomplete == ArchiveProblem.Unsupported -> strings.protectedArchiveDetail
           // R38 · E-129: con l'estrazione dell'app i limiti del visore non fermano l'elenco; un `Limit` è il tetto della
           // memoria, cioè un elenco letto in parte.
           incomplete == ArchiveProblem.Limit && !session.appExtracts -> strings.limitDetail
@@ -535,9 +535,10 @@ private fun ArchiveStatus(session: ArchiveSession) {
       }
     }
     // R38 · E-140 (revisione C4): niente «Apri con…» che copierebbe l'archivio intero quando le voci non escono.
-    if ((locked || incomplete == ArchiveProblem.Limit) && session.canOpenOriginal) FluidButton(strings.openWith, session::requestOpenOriginal,
-
-      modifier = Modifier.padding(bottom = 8.dp), style = FluidButtonStyle.Tinted, enabled = !session.busy)
+    if ((locked || incomplete == ArchiveProblem.Limit || incomplete == ArchiveProblem.Unsupported) && session.canOpenOriginal) {
+      FluidButton(strings.openWith, session::requestOpenOriginal, modifier = Modifier.padding(bottom = 8.dp),
+        style = FluidButtonStyle.Tinted, enabled = !session.busy)
+    }
     if (session.canUnlockHeaders) FluidButton(strings.enterPassword, session::requestUnlock, enabled = !session.busy)
     if (session.selecting) {
       val chosen = session.selectedItems

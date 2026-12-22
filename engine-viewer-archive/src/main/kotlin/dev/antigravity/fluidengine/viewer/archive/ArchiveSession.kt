@@ -124,6 +124,7 @@ internal class ArchiveSession(
   }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var password: CharArray? = null
+  private var passwordProof = SevenZipPasswordProof()
   private var sharedArchive: File? = null
   @Volatile private var closed = false
 
@@ -165,8 +166,10 @@ internal class ArchiveSession(
   val selectedItems: List<ArchiveItem> get() = choice.let { chosen -> index.tree.extractable.filter { it in chosen } }
   /** R6-C1 · Quante voci sono scelte, senza scorrere l'elenco (la scelta contiene solo voci di [ArchiveTree.extractable]). */
   val selectedCount: Int get() = choice.count
-  val canUnlockHeaders: Boolean get() = index.protection == ArchiveProtection.SevenZipHeaders && SevenZipAes.available
-  private val canRead: Boolean get() = !index.streamedZip && index.protection != ArchiveProtection.Rar &&
+  val canUnlockHeaders: Boolean get() = index.problem != ArchiveProblem.Unsupported &&
+    index.protection == ArchiveProtection.SevenZipHeaders && SevenZipAes.available
+  private val canRead: Boolean get() = index.problem != ArchiveProblem.Unsupported &&
+    !index.streamedZip && index.protection != ArchiveProtection.Rar &&
     (!index.sevenZipFallback || SevenZipAes.available)
 
   fun canOpen(item: ArchiveItem): Boolean =
@@ -343,6 +346,7 @@ internal class ArchiveSession(
     }
     pending = null
     run {
+      passwordProof = SevenZipPasswordProof()
       try {
         perform(action, value)
         replacePassword(value.copyOf())
@@ -391,7 +395,7 @@ internal class ArchiveSession(
           // al primo byte oltre il peso per voce o il rapporto, come una bomba senza peso dichiarato.
           val budget = ArchiveBudget(index.compressedSize, limits)
           locked {
-            unbound.copy(index, listOf(item), encoding, key) { _, write ->
+            unbound.copy(index, listOf(item), encoding, key, passwordProof) { _, write ->
               output.outputStream().use { write(GuardedOutput(it, item.bytes, budget)) }
             }
           }
@@ -503,7 +507,7 @@ internal class ArchiveSession(
       withContext(Dispatchers.IO) {
         locked {
           unbound.checkPassword(snapshot, items, encoding, key, probeLimit = ArchivePasswordProbeBytes,
-            sequential = format != ArchiveFormat.Zip)
+            sequential = format != ArchiveFormat.Zip, proof = passwordProof)
         }
       }
     }
@@ -515,7 +519,7 @@ internal class ArchiveSession(
       progress = FluidArchiveProgress(0, files.size, 0)
       withContext(Dispatchers.IO) {
         locked {
-          extractor.run(snapshot, items, encoding, key, target, passwordChecked = true) { step ->
+          extractor.run(snapshot, items, encoding, key, target, passwordChecked = true, proof = passwordProof) { step ->
             withContext(Dispatchers.Main.immediate) { progress = step }
           }
         }
@@ -549,11 +553,9 @@ internal class ArchiveSession(
       try {
         block()
       } catch (failure: ArchiveReadFailure) {
-        problem = failure.problem
-        if (pending == null && failure.problem == ArchiveProblem.WrongPassword) replacePassword(null)
+        report(failure.problem)
       } catch (failure: FluidArchiveException) {
-        problem = failure.reason
-        if (pending == null && failure.reason == ArchiveProblem.WrongPassword) replacePassword(null)
+        report(failure.reason)
       } catch (_: IOException) {
         problem = ArchiveProblem.Unreadable
       } catch (_: SecurityException) {
@@ -561,6 +563,19 @@ internal class ArchiveSession(
       } finally {
         busy = false
       }
+    }
+  }
+
+  /** R39.2 · E-224 · Il metodo mancante resta nell'elenco anche dopo «Apri con…». Riprovare la password non serve. */
+  private fun report(reason: ArchiveProblem) {
+    if (reason == ArchiveProblem.Unsupported) {
+      pending = null
+      endSelection()
+      replacePassword(null)
+      index = index.copy(problem = reason)
+    } else {
+      problem = reason
+      if (pending == null && reason == ArchiveProblem.WrongPassword) replacePassword(null)
     }
   }
 

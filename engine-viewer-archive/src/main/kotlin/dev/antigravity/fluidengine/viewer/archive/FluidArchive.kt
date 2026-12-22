@@ -71,6 +71,12 @@ class FluidArchiveProblem private constructor(val name: String) {
 
     /** Nella destinazione c'è già un elemento con quel nome e la regola ([FluidArchiveConflict]) non lo sostituisce. */
     val Conflict: FluidArchiveProblem = FluidArchiveProblem("conflict")
+
+    /**
+     * R39.2 · E-224 · Il lettore dei 7z protetti non sa aprire questo metodo di compressione.
+     * Con l'elenco cifrato la password ha già aperto l'elenco. Con l'elenco in chiaro può non essere stata provata.
+     */
+    val Unsupported: FluidArchiveProblem = FluidArchiveProblem("unsupported")
   }
 }
 
@@ -88,7 +94,8 @@ class FluidArchiveException internal constructor(
   /** Lo stesso motivo per una riga della pagina «Trasferimenti» (un'estrazione dell'app), con la frase per la persona. */
   fun transferFailure(): FluidTransferFailure = when (problem) {
     FluidArchiveProblem.PasswordNeeded, FluidArchiveProblem.WrongPassword -> FluidTransferFailure.password(phrase)
-    FluidArchiveProblem.RarProtected, FluidArchiveProblem.Unsafe -> FluidTransferFailure.unsupported(phrase)
+    FluidArchiveProblem.RarProtected, FluidArchiveProblem.Unsafe,
+    FluidArchiveProblem.Unsupported -> FluidTransferFailure.unsupported(phrase)
     FluidArchiveProblem.Broken -> FluidTransferFailure.damaged(phrase)
     FluidArchiveProblem.Changed -> FluidTransferFailure.changed(phrase)
     FluidArchiveProblem.Limit -> FluidTransferFailure.limit(phrase)
@@ -107,6 +114,7 @@ internal fun ArchiveProblem.public(): FluidArchiveProblem = when (this) {
   ArchiveProblem.Unreadable, ArchiveProblem.NoApp -> FluidArchiveProblem.Unreadable
   ArchiveProblem.RarProtected -> FluidArchiveProblem.RarProtected
   ArchiveProblem.Conflict -> FluidArchiveProblem.Conflict
+  ArchiveProblem.Unsupported -> FluidArchiveProblem.Unsupported
 }
 
 /** Un errore interno nella forma pubblica, con la frase delle parole dell'app. */
@@ -266,7 +274,7 @@ data class FluidArchiveResult(
  *   si copia.
  * - **Niente a metà.** Tutto ciò che si può controllare prima si controlla prima della prima uscita: un RAR protetto
  *   ([FluidArchiveProblem.RarProtected], «Questo archivio RAR protetto non si apre qui»: il decodificatore non è verificato
- *   per la sua cifratura), la password che manca o non è giusta (si prova su una voce cifrata, la più piccola), i limiti,
+ *   per la sua cifratura), la password che manca o non è giusta (si prova su una voce cifrata), i limiti,
  *   le voci che non ci sono più. Una voce che si rompe a metà è tolta dalla destinazione ([FluidArchiveTarget.abandoned]).
  * - **Le password** non si salvano: le passa chi chiama, e l'array resta suo.
  *
@@ -333,7 +341,7 @@ class FluidArchive internal constructor(
     }
   }
 
-  /** Vero se [password] apre le voci cifrate di [entries] (si prova sulla più piccola, senza scrivere niente). */
+  /** R39.2 · E-226b · Prova [password] senza scrivere, sulla più piccola voce cifrata di almeno 16 byte se c'è. */
   suspend fun checkPassword(password: CharArray, entries: Collection<FluidArchiveEntry> = this.entries): Boolean = try {
     guarded { ArchiveExtractor(source, decoder, limits).checkPassword(index, items(entries), ArchiveEncoding.Cp437, password) }
     true

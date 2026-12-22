@@ -173,7 +173,9 @@ internal enum class ArchiveProblem {
   /** F8.33 · Un RAR protetto: il decodificatore non è verificato per la sua cifratura, quindi non si estrae niente. */
   RarProtected,
   /** F8.33 · Nella destinazione c'è già un elemento con quel nome e la regola dice di non sostituirlo. */
-  Conflict;
+  Conflict,
+  /** R39.2 · E-224 · Un metodo di compressione che il lettore dei 7z protetti non sa aprire. */
+  Unsupported;
 
   fun error(cause: Throwable? = null) = ArchiveReadFailure(this, cause)
 }

@@ -9,6 +9,8 @@ import org.apache.commons.compress.MemoryLimitException
 import org.apache.commons.compress.PasswordRequiredException
 import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZArchiveEntry
 import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZFile
+import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZMethod
+import dev.antigravity.fluidengine.viewer.archive.sevenz.hasUnsupportedMethod
 import java.io.IOException
 import java.io.OutputStream
 
@@ -34,6 +36,7 @@ internal object SevenZipAes {
         guard.skipped(entry.kind, entry.size)
         if (item == null) hidden++ else items += item
       }
+      if (archive.hasUnsupportedMethod()) throw ArchiveProblem.Unsupported.error()
       index.copy(items = items, hiddenPaths = hidden, compressedSize = compressedSize,
         protection = ArchiveProtection.Entries, problem = null, sevenZipFallback = true)
     }
@@ -43,16 +46,18 @@ internal object SevenZipAes {
     items: List<ArchiveItem>,
     password: CharArray,
     limits: FluidArchiveLimits = FluidArchiveLimits(),
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ) {
     if (items.isEmpty()) return
-    read(source, password) { archive, compressedSize ->
+    read(source, password, proof) { archive, compressedSize ->
       val budget = ArchiveBudget(compressedSize, limits)
       val metadata = archive.entries.toList()
       // Validate the cumulative size before traversing solid blocks, including entries not being extracted.
       for (entry in metadata) {
         if (entry.kind == ArchiveKind.File) budget.addEntry(entry.size)
       }
+      if (archive.hasUnsupportedMethod()) throw ArchiveProblem.Unsupported.error()
       val targets = items.associateBy { it.ordinal }
       val buffer = ByteArray(ArchiveBufferSize)
       for (ordinal in 0..items.maxOf { it.ordinal }) {
@@ -73,6 +78,10 @@ internal object SevenZipAes {
             output.write(buffer, 0, count)
           }
           if (written != entry.size) throw ArchiveProblem.Broken.error()
+          // R39.2 · E-225 · Commons ha verificato il CRC. Una voce vuota o in chiaro non prova la password.
+          if (written > 0 && entry.hasCrc && entry.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true) {
+            proof.verified = true
+          }
         }
       }
     }
@@ -81,13 +90,18 @@ internal object SevenZipAes {
   private suspend fun <T> read(
     source: FluidViewerSource,
     password: CharArray,
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     use: suspend (SevenZFile, Long) -> T,
   ): T {
+    var opened = false
     return try {
       ParcelFileDescriptor.AutoCloseInputStream(source.seekable()).use { input ->
         val size = input.channel.size()
         SevenZFile.builder().setSeekableByteChannel(input.channel).setMaxMemoryLimitKiB(MaxDecoderMemoryKiB)
-          .setPassword(password).get().use { use(it, size) }
+          .setPassword(password).get().use {
+            opened = true
+            use(it, size)
+          }
       }
     } catch (e: ArchiveReadFailure) {
       throw e
@@ -98,21 +112,17 @@ internal object SevenZipAes {
     } catch (e: IOException) {
       throw when {
         e.message == "7z AES work factor exceeds supported limit" -> ArchiveProblem.Limit.error(e)
-        // R2 · Commons Compress non dice mai «password sbagliata»: con la password sbagliata dà «Compressed data is
-        // corrupt» o «no Header», con un file tronco «nextHeaderOffset is out of bounds». Se l'archivio non si legge
-        // nemmeno senza password è rotto, e lo si dice invece di richiedere la password all'infinito. Un errore dentro
-        // i dati cifrati resta «password sbagliata», come per 7-Zip («Wrong password?»): i due casi non si separano.
-        brokenWithoutPassword(source) -> ArchiveProblem.Broken.error(e)
+        proof.verified || brokenWithoutPassword(source, opened) -> ArchiveProblem.Broken.error(e)
         else -> ArchiveProblem.WrongPassword.error(e)
       }
     }
   }
 
   /**
-   * R2 · Vero se l'archivio non si apre nemmeno senza password: firma, intestazione in coda o suo CRC rotti, file tronco.
-   * Un'intestazione cifrata che chiede la password vuol dire che fin lì l'archivio è sano.
+   * R39.2 · E-225 · Se l'elenco si è aperto con la password ([opened]) e senza la richiede, la password è giusta:
+   * sono i dati a essere rotti. Come in R2, se neanche senza password si legge la struttura, è rotto l'archivio.
    */
-  private suspend fun brokenWithoutPassword(source: FluidViewerSource): Boolean = try {
+  private suspend fun brokenWithoutPassword(source: FluidViewerSource, opened: Boolean): Boolean = try {
     ParcelFileDescriptor.AutoCloseInputStream(source.seekable()).use { input ->
       SevenZFile.builder().setSeekableByteChannel(input.channel).setMaxMemoryLimitKiB(MaxDecoderMemoryKiB).get().close()
     }
@@ -120,7 +130,7 @@ internal object SevenZipAes {
   } catch (e: CancellationException) {
     throw e
   } catch (_: PasswordRequiredException) {
-    false
+    opened
   } catch (_: MemoryLimitException) {
     false
   } catch (_: IOException) {

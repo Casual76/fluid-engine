@@ -20,6 +20,7 @@ internal object SevenZipAes {
     items: List<ArchiveItem>,
     password: CharArray,
     limits: FluidArchiveLimits = FluidArchiveLimits(),
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ): Unit = throw ArchiveProblem.Locked.error()
 }

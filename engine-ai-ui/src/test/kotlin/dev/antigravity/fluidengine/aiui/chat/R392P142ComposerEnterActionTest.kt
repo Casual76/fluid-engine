@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import dev.antigravity.fluidengine.aiui.strings.FluidChatStrings
 import dev.antigravity.fluidengine.foundation.EngineSettings
@@ -38,7 +39,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -234,5 +234,31 @@ class R392P142ComposerEnterActionTest {
     field.performImeAction()
     compose.waitForIdle()
     assertEquals(1, sent)
+  }
+
+  @Test fun `il campo tiene il cursore se l'app corregge il testo mentre si scrive`() {
+    var text by mutableStateOf("abcde")
+    lateinit var hostView: View
+    setThemed {
+      val view = LocalView.current
+      SideEffect { hostView = view }
+      FluidComposerField(
+        value = text,
+        onValueChange = { text = it.uppercase() },
+        placeholder = "Scrivi",
+        onSend = {},
+        modifier = Modifier.testTag("serie"),
+      )
+    }
+    val field = compose.onNodeWithTag("serie")
+    field.performClick()
+    compose.waitForIdle()
+    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
+    compose.runOnIdle { ic.setSelection(1, 1) }
+    compose.waitForIdle()
+    compose.runOnIdle { ic.commitText("x", 1) }
+    compose.waitForIdle()
+    assertEquals("AXBCDE", text)
+    assertEquals(TextRange(2, 2), field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange))
   }
 }

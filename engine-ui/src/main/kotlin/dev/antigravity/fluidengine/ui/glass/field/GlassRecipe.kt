@@ -15,6 +15,7 @@
  */
 package dev.antigravity.fluidengine.ui.glass.field
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
@@ -42,16 +43,45 @@ import kotlin.math.pow
  * La variante di vetro, nel senso di Apple. Il tipo pubblico (`FluidGlass.Regular` / `Clear` / `Identity`)
  * nasce in F2.2 e si traduce in questo; `Identity` è `intensity` zero.
  */
-internal enum class GlassLiquidVariant {
-  /** Il materiale del profilo: smerigliato, col suo velo. */
-  Regular,
+@Immutable
+internal data class GlassLiquidVariant(
+  /** Vero per il limpido; i tre numeri che seguono contano solo per lui. */
+  val isClear: Boolean,
+  /** Lo scurimento sotto il vetro, 0..1. Di serie [GlassLiquidClearDim]. */
+  val dimming: Float = GlassLiquidClearDim,
+  /** L'ingrandimento attorno al centro del pezzo, in viaggio come da fermo (`magnify` del corpo). Di serie zero. */
+  val magnification: Float = 0f,
+  /** Quanta della rifrazione del profilo resta. Di serie uno. */
+  val refraction: Float = 1f,
+) {
+  /**
+   * R40 · E1 · Quanto la lastra è un limpido **nudo**, 0..1: zero con lo scurimento di serie (o più), uno senza
+   * scurimento, in linea in mezzo. È il peso con cui entra [GlassLiquidBareClear], cioè luce, filo e velo che fanno
+   * leggere il vetro quando non c'è più lo scurimento a staccarlo dal fondo.
+   */
+  val bareShare: Float = if (isClear) clampGlassUnit(1f - dimming / GlassLiquidClearDim) else 0f
 
   /**
-   * Limpido: nessuna smerigliatura (la mescola `w` va a uno, **il raggio resta**: così fra le due varianti si
-   * può animare senza rifare la cattura, piano 3.6), nessun velo, e sotto il vetro lo scurimento
-   * [GlassLiquidClearDim] che tiene leggibile il contenuto. Lente, bordo e ombra restano.
+   * R40 · E1 · Vero se l'app ha scelto lei il limpido: allora la lente è quella che ha chiesto, e il viaggio non la
+   * ritocca ([glassTravelRecipe]). Il limpido di serie viaggia come sempre.
    */
-  Clear,
+  val ownsLens: Boolean =
+    isClear && (dimming != GlassLiquidClearDim || magnification != 0f || refraction != 1f)
+
+  companion object {
+    /** Il materiale del profilo: smerigliato, col suo velo. */
+    val Regular: GlassLiquidVariant = GlassLiquidVariant(isClear = false)
+
+    /**
+     * Limpido: nessuna smerigliatura (la mescola `w` va a uno, **il raggio resta**: così fra le due varianti si
+     * può animare senza rifare la cattura, piano 3.6), nessun velo, e sotto il vetro lo scurimento
+     * [GlassLiquidClearDim] che tiene leggibile il contenuto. Lente, bordo e ombra restano.
+     */
+    val Clear: GlassLiquidVariant = GlassLiquidVariant(isClear = true)
+
+    /** Le due varianti di serie. */
+    val entries: List<GlassLiquidVariant> = listOf(Regular, Clear)
+  }
 }
 
 /**
@@ -873,7 +903,7 @@ private fun glassRecipeSide(
   val press = clampGlassUnit(pressed)
   val short = finiteSide(min(widthDp, heightDp))
   val gain = glassSizeGain(short) * clampGlassUnit(optics.sizeResponse)
-  val clear = variant == GlassLiquidVariant.Clear
+  val clear = variant.isClear
   // Ciò che la sonda chiede al corpo, all'ombra e al velo: niente per la variante limpida, che non ha comportamento
   // adattivo (R1 M2) salvo il suo scurimento.
   val adapt = profile.adaptive
@@ -1473,7 +1503,7 @@ internal fun glassJourneyRecipe(
   val e = if (level.isFinite()) clampGlassUnit(level) else 0f
   if (e <= 0f) return recipe
   val side = if (darkSide) clampGlassUnit(journey.darkLight) else 1f
-  val regular = variant == GlassLiquidVariant.Regular
+  val regular = !variant.isClear
   val lit = clampGlassUnit(journey.light) * side * e
   if (regular && lit > 0f) {
     val veil = recipe.veilColor

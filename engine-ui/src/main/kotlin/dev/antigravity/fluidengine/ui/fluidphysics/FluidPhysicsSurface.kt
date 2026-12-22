@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.FluidPressState
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
@@ -64,7 +65,9 @@ import dev.antigravity.fluidengine.ui.fluid.GlassInk
 import dev.antigravity.fluidengine.ui.fluid.GlassAdaptiveState
 import dev.antigravity.fluidengine.ui.fluid.GlassTintMode
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassAdaptiveHost
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassTint
 import dev.antigravity.fluidengine.ui.fluid.glassTintLiquidMode
+import dev.antigravity.fluidengine.ui.fluid.liquidVariant
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassAdaptiveState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassMaterialAccessibility
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
@@ -176,7 +179,57 @@ fun Modifier.fluidPhysicsSurface(
    * risposta, come prima della 3.0.
    */
   pressState: FluidPressState? = null,
+  /**
+   * R40 · E1 · Quale vetro: [FluidGlass.Regular] di serie, il limpido ([FluidGlass.Clear], o [FluidGlass.clear] con lo
+   * scurimento e la lente scelti dall'app), o nessuno ([FluidGlass.Identity]). È lo stesso materiale di
+   * `Modifier.fluidGlass`, in viaggio come da fermo. Una tinta in [glass] prende il posto di [tint]; [tintFrom] resta la
+   * partenza. La risposta al dito qui la dà [pressState]: `interactive()` da solo non basta. Dove il materiale nuovo non
+   * può esistere (Android 12 e precedenti, il vetro di prima) il limpido è il vetro di serie, col ripiego di [tint].
+   */
+  glass: FluidGlass = FluidGlass.Regular,
+  /**
+   * R40 · E1 · L'inchiostro automatico: con [rememberFluidPhysicsInk] la superficie legge lo sfondo sotto la sagoma e le
+   * scritte dentro [FluidPhysicsInkContent] passano da scure a chiare quando serve. Null (di serie): nessuna sonda.
+   */
+  ink: FluidPhysicsInk? = null,
 ): Modifier = fluidPhysicsSurfaceInked(
+  state = state,
+  backdrop = backdrop,
+  tint = fluidGlassTint(glass, tint),
+  role = role,
+  optics = optics,
+  tier = tier,
+  intensity = if (glass.isIdentity) NoGlassIntensity else intensity,
+  tintFrom = tintFrom,
+  tintBlend = tintBlend,
+  opticsFrom = opticsFrom,
+  opticsBlend = opticsBlend,
+  sampleOnce = sampleOnce,
+  exports = exports,
+  pressState = pressState,
+  ink = ink?.glass,
+  variant = glass.liquidVariant,
+)
+
+/** La firma di prima della R40 (E1), senza `glass` e `ink`: mantenuta per la compatibilita' binaria. */
+@Deprecated("Firma mantenuta per la compatibilita' binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun Modifier.fluidPhysicsSurface(
+  state: FluidPhysicsState,
+  backdrop: GlassBackdropState,
+  tint: GlassTint,
+  role: GlassRole = GlassRole.Floating,
+  optics: GlassOptics = GlassDefaults.optics(role),
+  tier: FluidPhysicsTier? = null,
+  intensity: () -> Float = { 1f },
+  tintFrom: GlassTint? = null,
+  tintBlend: () -> Float = { 1f },
+  opticsFrom: GlassOptics? = null,
+  opticsBlend: () -> Float = { 1f },
+  sampleOnce: Boolean = false,
+  exports: GlassBackdropState? = null,
+  pressState: FluidPressState? = null,
+): Modifier = fluidPhysicsSurface(
   state = state,
   backdrop = backdrop,
   tint = tint,
@@ -191,8 +244,12 @@ fun Modifier.fluidPhysicsSurface(
   sampleOnce = sampleOnce,
   exports = exports,
   pressState = pressState,
+  glass = FluidGlass.Regular,
   ink = null,
 )
+
+/** [FluidGlass.Identity]: il vetro non c'è. */
+private val NoGlassIntensity: () -> Float = { 0f }
 
 /**
  * [fluidPhysicsSurface] per i componenti dell'engine che possiedono il loro contenuto (4.0, F2.3b): i menu, il

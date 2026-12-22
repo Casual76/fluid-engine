@@ -493,8 +493,9 @@ private fun composerTint(): GlassTint {
  *   [FluidComposerEnterAction.Send] di serie, [FluidComposerEnterAction.NewLine] per andare a capo
  *   senza chiamare [onSend] dalla tastiera.
  * @param onComposingChange avvisa quando l'IME ha una parola o un accento in composizione (`true`) e quando
- *   si chiude o [value] cambia da fuori (`false`) (R39.2 · P-142). Con `null` (di serie) usa direttamente
- *   `BasicTextField(value: String)` senza stato ne' ricomposizioni in piu'.
+ *   si chiude, [value] cambia da fuori o il campo si spegne (`false`) (R39.2 · P-142). Con `null` (di serie) usa
+ *   direttamente `BasicTextField(value: String)` senza stato ne' ricomposizioni in piu'. Decidilo una volta sola: passando
+ *   da `null` a un osservatore a campo aperto il campo rinasce, e cursore e parola in composizione si perdono.
  */
 @Composable
 fun FluidComposerField(
@@ -609,15 +610,16 @@ private fun FluidComposerTrackedField(
 ) {
   val currentOnComposingChange by rememberUpdatedState(onComposingChange)
   var fieldValue by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
-  // Se il testo cambia da fuori (es. composer.sent() o composer.fill(...)), si azzera la composizione IME.
-  val current = if (fieldValue.text == value) {
-    fieldValue
-  } else {
-    TextFieldValue(text = value, selection = TextRange(value.length))
+  // Se il testo cambia da fuori (es. composer.sent(), o un'app che lo corregge mentre si scrive) la composizione IME si
+  // chiude e il cursore resta dov'e', se ci sta: come fa il campo di serie. Un campo spento non compone.
+  val current = when {
+    fieldValue.text != value -> fieldValue.copy(text = value, composition = null)
+    !enabled && fieldValue.composition != null -> fieldValue.copy(composition = null)
+    else -> fieldValue
   }
   var lastText by remember(value) { mutableStateOf(value) }
   var lastReportedComposing by remember { mutableStateOf(false) }
-  val composing = isTextComposing(current)
+  val composing = enabled && isTextComposing(current)
   SideEffect {
     if (current != fieldValue) fieldValue = current
     if (lastText != value) lastText = value
@@ -638,7 +640,7 @@ private fun FluidComposerTrackedField(
     value = current,
     onValueChange = { next ->
       fieldValue = next
-      val nextComposing = isTextComposing(next)
+      val nextComposing = enabled && isTextComposing(next)
       if (lastReportedComposing != nextComposing) {
         lastReportedComposing = nextComposing
         currentOnComposingChange(nextComposing)

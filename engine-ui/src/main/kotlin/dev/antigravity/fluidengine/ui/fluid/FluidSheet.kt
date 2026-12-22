@@ -495,6 +495,8 @@ fun <T : Any> FluidAlert(
 
 // Anche FluidAlert(…) { … } resta valido. Il corpo è obbligatorio qui, così le chiamate
 // senza contenuto e quelle con content = … scelgono sempre le firme sopra.
+// R39.2 · P-141: qui dismissOnClickOutside non ha un valore di serie. Chi non lo scrive usa le firme di sempre, più sotto,
+// e una chiamata per posizione già scritta non cambia significato.
 @Composable
 fun FluidAlert(
   onDismissRequest: () -> Unit,
@@ -505,7 +507,7 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
-  dismissOnClickOutside: Boolean = true,
+  dismissOnClickOutside: Boolean,
   body: (@Composable ColumnScope.() -> Unit),
 ) = FluidAlert(
   onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus, dismissOnClickOutside,
@@ -522,7 +524,7 @@ fun FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
-  dismissOnClickOutside: Boolean = true,
+  dismissOnClickOutside: Boolean,
   body: (@Composable ColumnScope.() -> Unit),
 ) = FluidAlert(
   onDismissRequest, title, icon, modifier, message, actions, inHost, source, body, initialFocus, dismissOnClickOutside,
@@ -539,7 +541,7 @@ fun <T : Any> FluidAlert(
   inHost: Boolean = true,
   source: FluidTransitionSource? = null,
   initialFocus: FluidAlertInitialFocus = FluidAlertInitialFocus.Card,
-  dismissOnClickOutside: Boolean = true,
+  dismissOnClickOutside: Boolean,
   body: (@Composable ColumnScope.(T) -> Unit),
 ) = FluidAlert(
   item, onDismissRequest, title, modifier, message, actions, inHost, source, body, initialFocus, dismissOnClickOutside,
@@ -611,7 +613,6 @@ fun <T : Any> FluidAlert(
   item, onDismissRequest, title, modifier, message, actions, inHost, source, content, initialFocus, dismissOnClickOutside = true,
 )
 
-@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidAlert(
   onDismissRequest: () -> Unit,
@@ -627,7 +628,6 @@ fun FluidAlert(
   onDismissRequest, title, modifier, message, actions, inHost, source, initialFocus, dismissOnClickOutside = true, body = body,
 )
 
-@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun FluidAlert(
   onDismissRequest: () -> Unit,
@@ -644,7 +644,6 @@ fun FluidAlert(
   onDismissRequest, title, icon, modifier, message, actions, inHost, source, initialFocus, dismissOnClickOutside = true, body = body,
 )
 
-@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
 @Composable
 fun <T : Any> FluidAlert(
   item: T?,

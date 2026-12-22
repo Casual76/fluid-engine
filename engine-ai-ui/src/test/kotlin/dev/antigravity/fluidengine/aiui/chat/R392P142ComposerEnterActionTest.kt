@@ -377,4 +377,69 @@ class R392P142ComposerEnterActionTest {
     assertEquals(listOf(true, false, true, false), composingEvents)
     assertEquals("Suggerimento", field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
   }
+
+  @Test fun `spegnere il campo a meta' accento chiude la composizione una volta sola`() {
+    var text by mutableStateOf("ab")
+    var enabled by mutableStateOf(true)
+    val composingEvents = mutableListOf<Boolean>()
+    lateinit var hostView: View
+    setThemed {
+      val view = LocalView.current
+      SideEffect { hostView = view }
+      FluidComposerField(
+        value = text, onValueChange = { text = it }, placeholder = "Scrivi", onSend = {},
+        modifier = Modifier.testTag("spento"), enabled = enabled, onComposingChange = { composingEvents += it },
+      )
+    }
+    compose.onNodeWithTag("spento").performClick()
+    compose.waitForIdle()
+    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
+    compose.runOnIdle { ic.setComposingText("`", 1) }
+    compose.waitForIdle()
+    assertEquals(listOf(true), composingEvents)
+    compose.runOnIdle { enabled = false }
+    compose.waitForIdle()
+    assertEquals("un campo spento non compone, e non lo ridice", listOf(true, false), composingEvents)
+  }
+
+  @Test fun `un testo corretto dall'app mentre si scrive lascia il cursore dov'e'`() {
+    var text by mutableStateOf("abcde")
+    lateinit var hostView: View
+    setThemed {
+      val view = LocalView.current
+      SideEffect { hostView = view }
+      FluidComposerField(value = text, onValueChange = { text = it.uppercase() }, placeholder = "Scrivi", onSend = {},
+        modifier = Modifier.testTag("maiuscole"), onComposingChange = {})
+    }
+    val field = compose.onNodeWithTag("maiuscole")
+    field.performClick()
+    compose.waitForIdle()
+    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
+    compose.runOnIdle { ic.setSelection(1, 1) }
+    compose.waitForIdle()
+    compose.runOnIdle { ic.commitText("x", 1) }
+    compose.waitForIdle()
+    assertEquals("AXBCDE", field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
+    assertEquals(TextRange(2, 2), field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange))
+  }
+
+  @Test fun `il campo di serie tiene il cursore allo stesso modo`() {
+    var text by mutableStateOf("abcde")
+    lateinit var hostView: View
+    setThemed {
+      val view = LocalView.current
+      SideEffect { hostView = view }
+      FluidComposerField(value = text, onValueChange = { text = it.uppercase() }, placeholder = "Scrivi", onSend = {},
+        modifier = Modifier.testTag("serie"))
+    }
+    val field = compose.onNodeWithTag("serie")
+    field.performClick()
+    compose.waitForIdle()
+    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
+    compose.runOnIdle { ic.setSelection(1, 1) }
+    compose.waitForIdle()
+    compose.runOnIdle { ic.commitText("x", 1) }
+    compose.waitForIdle()
+    assertEquals(TextRange(2, 2), field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange))
+  }
 }

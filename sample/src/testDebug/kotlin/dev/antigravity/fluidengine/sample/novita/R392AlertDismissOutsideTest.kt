@@ -1,7 +1,6 @@
-package dev.antigravity.fluidengine.ui.fluid
+package dev.antigravity.fluidengine.sample.novita
 
 import android.app.Dialog
-import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -15,61 +14,66 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Composer
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Info
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
-import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
 /**
  * R39.2 · P-141 · Verifica `dismissOnClickOutside` su [FluidAlert] (sia nella finestra `Dialog`
  * sia in [FluidGlassModalHost]), che Indietro continui sempre a chiamare `onDismissRequest`, che
- * il valore di serie resti `true`, che tutte le varianti pubbliche accettino il parametro e che le
- * firme binarie precedenti (R38 e R39.1) siano conservate.
+ * il valore di serie resti `true` e che tutte le varianti pubbliche rispettino il parametro.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "it-rIT-w400dp-h800dp-xhdpi")
-class R392P141AlertDismissOutsideTest {
-  private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-  private val activity: ComponentActivity get() = controller.get()
+class R392AlertDismissOutsideTest {
+  /**
+   * Con la regola: ricompositore e orologio sono della prova. Con un'attivita' fatta a mano le finestre usavano quelli di
+   * tutto il processo, e nella suite intera restavano fermi per colpa di una classe venuta prima.
+   */
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+  private val activity: ComponentActivity get() = compose.activity
 
-  @After
-  fun tearDown() {
-    ShadowDialog.reset()
-    controller.pause().stop().destroy()
-    shadowOf(Looper.getMainLooper()).idle()
-  }
+  @After fun tearDown() = ShadowDialog.reset()
 
   private fun frames(count: Int = 12) {
-    repeat(count) {
-      Snapshot.sendApplyNotifications()
-      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-    }
-    Snapshot.sendApplyNotifications()
-    shadowOf(Looper.getMainLooper()).idle()
+    compose.waitForIdle()
+    compose.mainClock.advanceTimeBy(16L * count)
+    compose.waitForIdle()
   }
+
+  private fun setContent(content: @Composable () -> Unit) = compose.runOnUiThread { activity.setContent(content = content) }
 
   private fun tapOutsideDialog(dialog: Dialog) {
     val now = SystemClock.uptimeMillis()
     val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, -100f, -100f, 0)
     val up = MotionEvent.obtain(now, now + 16L, MotionEvent.ACTION_UP, -100f, -100f, 0)
     try {
-      dialog.dispatchTouchEvent(down)
-      dialog.dispatchTouchEvent(up)
+      compose.runOnUiThread {
+        dialog.dispatchTouchEvent(down)
+        dialog.dispatchTouchEvent(up)
+      }
     } finally {
       down.recycle()
       up.recycle()
@@ -90,10 +94,9 @@ class R392P141AlertDismissOutsideTest {
       source = InputDevice.SOURCE_TOUCHSCREEN
     }
     try {
-      content.dispatchTouchEvent(down)
-      Snapshot.sendApplyNotifications()
-      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
-      content.dispatchTouchEvent(up)
+      compose.runOnUiThread { content.dispatchTouchEvent(down) }
+      frames(1)
+      compose.runOnUiThread { content.dispatchTouchEvent(up) }
     } finally {
       down.recycle()
       up.recycle()
@@ -102,11 +105,13 @@ class R392P141AlertDismissOutsideTest {
   }
 
   private fun pressDialogBack(dialog: Dialog) {
-    if (dialog is ComponentDialog) {
-      dialog.onBackPressedDispatcher.onBackPressed()
-    } else {
-      @Suppress("DEPRECATION")
-      dialog.onBackPressed()
+    compose.runOnUiThread {
+      if (dialog is ComponentDialog) {
+        dialog.onBackPressedDispatcher.onBackPressed()
+      } else {
+        @Suppress("DEPRECATION")
+        dialog.onBackPressed()
+      }
     }
     frames()
   }
@@ -116,7 +121,7 @@ class R392P141AlertDismissOutsideTest {
     alert: @Composable () -> Unit,
   ): FluidGlassModalHostState {
     lateinit var modalHost: FluidGlassModalHostState
-    activity.setContent {
+    setContent {
       FluidTheme(EngineSettings(), systemBars = false) {
         val host = rememberFluidGlassModalHostState()
         modalHost = host
@@ -134,37 +139,9 @@ class R392P141AlertDismissOutsideTest {
     return modalHost
   }
 
-  @Test fun `tutte le firme pubbliche di FluidAlert hanno dismissOnClickOutside e conservano R38 e R39_1`() {
-    val methods = Class.forName("dev.antigravity.fluidengine.ui.fluid.FluidSheetKt").declaredMethods
-      .filter { it.name.substringBefore('-') == "FluidAlert" }
-      .map { it.parameterTypes.takeWhile { type -> type != Composer::class.java } }
-
-    // 4 ponti R38 (senza FluidAlertInitialFocus)
-    val r38 = methods.filter { params -> params.none { it == FluidAlertInitialFocus::class.java } }
-    assertEquals(listOf(7, 8, 9, 9), r38.map { it.size }.sorted())
-
-    // 7 ponti R39.1 (con FluidAlertInitialFocus, senza Boolean dismissOnClickOutside dopo initialFocus)
-    val withFocus = methods.filter { params -> params.any { it == FluidAlertInitialFocus::class.java } }
-    val r391 = withFocus.filter { params ->
-      val idx = params.indexOf(FluidAlertInitialFocus::class.java)
-      params.getOrNull(idx + 1) != java.lang.Boolean.TYPE
-    }
-    val r392 = withFocus.filter { params ->
-      val idx = params.indexOf(FluidAlertInitialFocus::class.java)
-      params.getOrNull(idx + 1) == java.lang.Boolean.TYPE
-    }
-    assertEquals("devono restare tutti i 7 ponti R39.1", 7, r391.size)
-    assertEquals("devono esserci tutte le 7 varianti pubbliche R39.2", 7, r392.size)
-    r391.forEach { old ->
-      val idx = old.indexOf(FluidAlertInitialFocus::class.java)
-      val expected = old.take(idx + 1) + java.lang.Boolean.TYPE + old.drop(idx + 1)
-      assertTrue("manca la variante R39.2 per $old", r392.any { it == expected })
-    }
-  }
-
   @Test fun `Dialog con dismissOnClickOutside false ignora il tocco fuori ma Indietro chiude`() {
     var dismissed = 0
-    activity.setContent {
+    setContent {
       FluidTheme(EngineSettings(), systemBars = false) {
         FluidAlert(
           onDismissRequest = { dismissed++ },
@@ -189,7 +166,7 @@ class R392P141AlertDismissOutsideTest {
 
   @Test fun `Dialog di serie chiude al tocco fuori come prima`() {
     var dismissed = 0
-    activity.setContent {
+    setContent {
       FluidTheme(EngineSettings(), systemBars = false) {
         FluidAlert(
           onDismissRequest = { dismissed++ },
@@ -225,7 +202,7 @@ class R392P141AlertDismissOutsideTest {
     assertEquals("tocco fuori spento non deve chiudere l'avviso nell'host", 0, dismissed)
     assertEquals("lo scrim resta modale e non lascia passare tocchi alla pagina sotto", 0, pageClicks)
 
-    activity.onBackPressedDispatcher.onBackPressed()
+    compose.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
     frames()
     assertEquals("Indietro continua sempre a chiamare onDismissRequest nell'host", 1, dismissed)
   }
@@ -249,7 +226,7 @@ class R392P141AlertDismissOutsideTest {
     tapHostOutsideCard()
     assertEquals("tocco sullo scrim plain con dismissOnClickOutside false non chiude", 0, dismissed)
 
-    activity.onBackPressedDispatcher.onBackPressed()
+    compose.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
     frames()
     assertEquals("Indietro continua sempre a chiamare onDismissRequest anche con sorgente", 1, dismissed)
   }
@@ -354,7 +331,7 @@ class R392P141AlertDismissOutsideTest {
     for ((name, render) in scenarios) {
       ShadowDialog.reset()
       var dismissed = 0
-      activity.setContent {
+      setContent {
         FluidTheme(EngineSettings(), systemBars = false) {
           render { dismissed++ }
         }

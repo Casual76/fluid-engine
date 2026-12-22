@@ -1,6 +1,10 @@
 package dev.antigravity.fluidengine.viewer.archive
 
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -289,12 +293,14 @@ class R392MixedSevenZipTest {
     assertNull(s.pending)
     assertEquals(ArchiveProblem.Broken, s.problem)
     assertEquals(uncertain, s.problemText)
-    s.requestOpen(b)
-    assertNotNull(s.pending)
-    s.submitPassword("seconda".toCharArray())
-    s.r38Settle()
-    assertNotNull(s.preview)
-    s.dismissPreview()
+    repeat(3) {
+      s.requestOpen(b)
+      assertTrue(s.pending is ArchiveAction.Open)
+      s.submitPassword("seconda".toCharArray())
+      s.r38Settle()
+      assertNotNull(s.preview)
+      s.dismissPreview()
+    }
     s.requestOpen(a)
     s.r38Settle()
     assertNotNull(s.preview)
@@ -322,6 +328,10 @@ class R392MixedSevenZipTest {
       assertNull(s.pending)
       assertEquals(listOf(b.path), target.done)
       assertFalse(s.selecting)
+      s.startSelection()
+      s.toggle(b)
+      s.requestExtractSelected()
+      assertTrue(s.pending is ArchiveAction.Export)
     }
   }
 
@@ -435,6 +445,49 @@ class R392MixedSevenZipTest {
   @Test fun target_open_failure() = targetFailure("open")
   @Test fun target_close_failure() = targetFailure("close")
   @Test fun target_completed_failure() = targetFailure("completed")
+
+  @Test fun cancellation_wins_on_open() = cancelAndFail("open")
+  @Test fun cancellation_wins_on_write() = cancelAndFail("write")
+  @Test fun cancellation_wins_on_close() = cancelAndFail("close")
+  @Test fun cancellation_wins_on_completed() = cancelAndFail("completed")
+
+  /** R39.2 · E-225 · L'uscita annulla il lavoro e lancia nello stesso istante. Osserviamo l'errore nel lavoro stesso. */
+  private fun cancelAndFail(stage: String) = runBlocking {
+    val index = listed("multi")
+    var failure: Exception? = null
+    FluidViewerSource.of(file("multi")).use { source ->
+      val extractor = ArchiveExtractor(source, R38ListedDecoder(index), FluidArchiveLimits())
+      launch {
+        val job = currentCoroutineContext().job
+        fun stop(at: String) {
+          if (at == stage) {
+            job.cancel()
+            throw IOException(at)
+          }
+        }
+        val target = object : FluidArchiveTarget {
+          override suspend fun open(entry: FluidArchiveEntry): OutputStream {
+            stop("open")
+            return object : ByteArrayOutputStream() {
+              override fun write(b: ByteArray, off: Int, len: Int) {
+                stop("write")
+                super.write(b, off, len)
+              }
+              override fun close() = stop("close")
+            }
+          }
+          override suspend fun completed(entry: FluidArchiveEntry) = stop("completed")
+        }
+        try {
+          extractor.run(index, index.files.take(1), ArchiveEncoding.Cp437, "prima".toCharArray(), target,
+            passwordChecked = true)
+        } catch (e: Exception) {
+          failure = e
+        }
+      }.join()
+    }
+    assertTrue("$stage: $failure", failure is CancellationException)
+  }
 
   private fun targetFailure(stage: String) = runBlocking {
     archive("multi") { ar ->

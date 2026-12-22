@@ -39,6 +39,20 @@ class R392SevenZipTest {
 
   @Before fun available() = assumeTrue(SevenZipAes.available)
 
+  /**
+   * R39.2 · E-229 · Lo stesso a.bin da 64 byte, letto dallo standard input per non ridurre il dizionario.
+   * Per D = 64 e 96, H = off e on, con 7-Zip 26.01:
+   *     7z a -sia.bin -t7z -mx=9 -m0=LZMA2:d=Dm -mmt=1 -mtm=off -pseminario -mhe=H dictD-H.7z < a.bin
+   * Con `7z l -slt -pseminario` il metodo è LZMA2:26 o LZMA2:96m.
+   */
+  @Test fun ultra_dictionary_fits_but_96_mib_still_exceeds_the_limit() = runBlocking {
+    for (headers in listOf(false, true)) {
+      assertEquals("OK", read("dict64", headers, key))
+      assertEquals("WrongPassword", read("dict64", headers, "errata"))
+      assertEquals("Limit", read("dict96", headers, key))
+    }
+  }
+
   /** R39.2 · E-224 · L'elenco è valido per 7-Zip, ma il dizionario LZMA supera il tetto di Commons. */
   @Test fun inspection_keeps_the_listing_and_extraction_reports_the_decoder_limit() = runBlocking<Unit> {
     val bytes = File("src/test/resources/r392/pair-off.7z").readBytes()

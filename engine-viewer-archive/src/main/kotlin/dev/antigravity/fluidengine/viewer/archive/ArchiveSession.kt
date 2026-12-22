@@ -410,7 +410,8 @@ internal class ArchiveSession(
       is ArchiveAction.Export -> export(key, action.paths)
       is ArchiveAction.Open -> {
         open(action.item, key)
-        retryPassword.remove(action.item.ordinal)
+        // La seconda password vale per una sola apertura. Al tocco dopo chiediamola subito.
+        if (key.contentEquals(password)) retryPassword.remove(action.item.ordinal)
       }
     }
   }
@@ -563,7 +564,7 @@ internal class ArchiveSession(
           }
         }
       }
-      if (retryPassword.isNotEmpty()) {
+      if (retryPassword.isNotEmpty() && key.contentEquals(password)) {
         val completed = result.completed.mapTo(HashSet()) { it.path }
         for (item in items) if (item.path in completed) retryPassword.remove(item.ordinal)
       }

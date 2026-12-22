@@ -18,7 +18,9 @@ import java.io.OutputStream
 internal object SevenZipAes {
   const val available = true
   private const val WorkFactorLimit = "7z AES work factor exceeds supported limit"
-  private const val MaxDecoderMemoryKiB = 64 * 1024
+  // R39.2 · E-229 · XZ conta anche il decodificatore: con il dizionario da 64 MiB di «Ultra» LZMA2 richiede
+  // 65.640 KiB. Riserviamo 1 MiB di margine oltre il dizionario. Quello da 96 MiB resta fuori.
+  private const val MaxDecoderMemoryKiB = (64 + 1) * 1024
 
   /**
    * R39.2 · E-224 · Sull'elenco in chiaro proviamo a riconoscere i blocchi prima di chiedere la password.
@@ -114,6 +116,7 @@ internal object SevenZipAes {
               } catch (e: ArchiveReadFailure) {
                 throw e
               } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
                 throw ArchiveProblem.Unreadable.error(e)
               }
             }
@@ -153,6 +156,7 @@ internal object SevenZipAes {
         }
       }
     } catch (e: IOException) {
+      currentCoroutineContext().ensureActive()
       if (e === decoderFailure || e is ArchiveReadFailure) throw e
       throw ArchiveProblem.Unreadable.error(e)
     }

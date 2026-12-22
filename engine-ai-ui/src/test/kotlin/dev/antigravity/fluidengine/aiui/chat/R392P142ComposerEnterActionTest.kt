@@ -28,9 +28,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import dev.antigravity.fluidengine.aiui.strings.FluidChatStrings
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
@@ -50,8 +48,7 @@ import org.robolectric.annotation.Config
 
 /**
  * R39.2 · P-142 · Verifica `enterAction` (`Send` di serie e `NewLine`) in [FluidComposer] e
- * [FluidComposerField], la variante [TextFieldValue], `onComposingChange` e la compatibilita'
- * binaria con le firme R39.1.
+ * [FluidComposerField] e la compatibilita' binaria con le firme R39.1.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -82,10 +79,8 @@ class R392P142ComposerEnterActionTest {
       .map { it.parameterTypes.takeWhile { type -> type != Composer::class.java } }
     assertTrue("firma R39.1 di FluidComposer a 24 parametri", composerMethods.any { it.size == 24 })
     assertTrue(
-      "firma R39.2 di FluidComposer a 26 parametri con enterAction e onComposingChange",
-      composerMethods.any {
-        it.size == 26 && it[24] == FluidComposerEnterAction::class.java && it[25] == Function1::class.java
-      },
+      "firma R39.2 di FluidComposer a 25 parametri con enterAction",
+      composerMethods.any { it.size == 25 && it[24] == FluidComposerEnterAction::class.java },
     )
 
     val fieldMethods = cls.declaredMethods
@@ -93,16 +88,10 @@ class R392P142ComposerEnterActionTest {
       .map { it.parameterTypes.takeWhile { type -> type != Composer::class.java } }
     assertTrue("firma R39.1 di FluidComposerField(String) a 7 parametri", fieldMethods.any { it.size == 7 && it[0] == String::class.java })
     assertTrue(
-      "firma R39.2 di FluidComposerField(String) a 9 parametri con enterAction e onComposingChange",
-      fieldMethods.any {
-        it.size == 9 && it[0] == String::class.java &&
-          it[7] == FluidComposerEnterAction::class.java && it[8] == Function1::class.java
-      },
+      "firma R39.2 di FluidComposerField a 8 parametri con enterAction",
+      fieldMethods.any { it.size == 8 && it[0] == String::class.java && it[7] == FluidComposerEnterAction::class.java },
     )
-    assertTrue(
-      "nuova variante FluidComposerField(TextFieldValue) a 8 parametri con enterAction",
-      fieldMethods.any { it.size == 8 && it[0] == TextFieldValue::class.java && it[7] == FluidComposerEnterAction::class.java },
-    )
+    assertEquals("una firma pubblica sola, oltre al ponte", 2, fieldMethods.size)
   }
 
   @Test fun `FluidComposerField con NewLine non usa ImeAction Send, va a capo e non chiama mai onSend`() {
@@ -245,201 +234,5 @@ class R392P142ComposerEnterActionTest {
     field.performImeAction()
     compose.waitForIdle()
     assertEquals(1, sent)
-  }
-
-  @Test fun `FluidComposerField TextFieldValue espone la composizione IME e rispetta NewLine`() {
-    var fieldValue by mutableStateOf(TextFieldValue(""))
-    var sent = 0
-    lateinit var hostView: View
-    setThemed {
-      val view = LocalView.current
-      SideEffect { hostView = view }
-      FluidComposerField(
-        value = fieldValue,
-        onValueChange = { fieldValue = it },
-        placeholder = "Scrivi",
-        onSend = { sent++ },
-        modifier = Modifier.testTag("tfv-field"),
-        enterAction = FluidComposerEnterAction.NewLine,
-      )
-    }
-
-    val field = compose.onNodeWithTag("tfv-field")
-    assertEquals(ImeAction.Default, field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ImeAction))
-    field.performClick()
-    compose.waitForIdle()
-
-    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
-    compose.runOnIdle { ic.setComposingText("e", 1) }
-    compose.waitForIdle()
-    assertNotNull("composizione IME visibile in TextFieldValue.composition", fieldValue.composition)
-    assertFalse(fieldValue.composition!!.collapsed)
-
-    compose.runOnIdle { ic.finishComposingText() }
-    compose.waitForIdle()
-    assertNull("composizione azzerata alla conferma", fieldValue.composition)
-
-    compose.runOnIdle { ic.performEditorAction(EditorInfo.IME_ACTION_SEND) }
-    field.performSemanticsAction(SemanticsActions.OnImeAction)
-    compose.waitForIdle()
-    assertEquals(0, sent)
-  }
-
-  @Test fun `FluidComposer onComposingChange segnala inizio, fine e svuotamento esterno`() {
-    var text by mutableStateOf("")
-    val composingEvents = mutableListOf<Boolean>()
-    lateinit var hostView: View
-    setThemed {
-      val view = LocalView.current
-      SideEffect { hostView = view }
-      val backdrop = rememberGlassBackdrop()
-      FluidComposer(
-        value = text,
-        onValueChange = { text = it },
-        backdrop = backdrop,
-        action = FluidComposerAction.Send,
-        onSend = {},
-        enterAction = FluidComposerEnterAction.NewLine,
-        onComposingChange = { composingEvents += it },
-      )
-    }
-
-    assertTrue("nessun evento prima di iniziare a comporre", composingEvents.isEmpty())
-    compose.onNode(hasSetTextAction()).performClick()
-    compose.waitForIdle()
-
-    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
-    compose.runOnIdle { ic.setComposingText("caff", 1) }
-    compose.waitForIdle()
-    assertEquals(listOf(true), composingEvents)
-
-    compose.runOnIdle { ic.finishComposingText() }
-    compose.waitForIdle()
-    assertEquals(listOf(true, false), composingEvents)
-
-    // Anche se l'app svuota il campo dall'esterno durante la composizione, lo stato torna falso.
-    compose.runOnIdle { ic.setComposingText("è", 1) }
-    compose.waitForIdle()
-    assertEquals(listOf(true, false, true), composingEvents)
-    compose.runOnIdle { text = "" }
-    compose.waitForIdle()
-    assertEquals(listOf(true, false, true, false), composingEvents)
-  }
-
-  @Test fun `FluidComposerField onComposingChange segue InputConnection, preserva il cursore e chiude su cambio esterno`() {
-    var text by mutableStateOf("ab")
-    val composingEvents = mutableListOf<Boolean>()
-    lateinit var hostView: View
-    setThemed {
-      val view = LocalView.current
-      SideEffect { hostView = view }
-      FluidComposerField(
-        value = text,
-        onValueChange = { text = it },
-        placeholder = "Scrivi",
-        onSend = {},
-        modifier = Modifier.testTag("tracked-field"),
-        enterAction = FluidComposerEnterAction.NewLine,
-        onComposingChange = { composingEvents += it },
-      )
-    }
-
-    val field = compose.onNodeWithTag("tracked-field")
-    field.performClick()
-    compose.waitForIdle()
-    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
-
-    // Cursore in mezzo alla parola: digitare lascia il cursore al posto giusto (non salta in fondo).
-    compose.runOnIdle { ic.setSelection(1, 1) }
-    compose.waitForIdle()
-    compose.runOnIdle { ic.commitText("X", 1) }
-    compose.waitForIdle()
-    assertEquals("aXb", text)
-    assertEquals(
-      TextRange(2, 2),
-      field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange),
-    )
-
-    // Composizione vera dalla InputConnection: setComposingText -> true, finishComposingText -> false.
-    compose.runOnIdle { ic.setComposingText("e", 1) }
-    compose.waitForIdle()
-    assertEquals(listOf(true), composingEvents)
-    compose.runOnIdle { ic.finishComposingText() }
-    compose.waitForIdle()
-    assertEquals(listOf(true, false), composingEvents)
-
-    // Cambio da fuori (es. suggerimento): il testo segue e la composizione aperta si chiude.
-    compose.runOnIdle { ic.setComposingText("caff", 1) }
-    compose.waitForIdle()
-    assertEquals(listOf(true, false, true), composingEvents)
-    compose.runOnIdle { text = "Suggerimento" }
-    compose.waitForIdle()
-    assertEquals(listOf(true, false, true, false), composingEvents)
-    assertEquals("Suggerimento", field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
-  }
-
-  @Test fun `spegnere il campo a meta' accento chiude la composizione una volta sola`() {
-    var text by mutableStateOf("ab")
-    var enabled by mutableStateOf(true)
-    val composingEvents = mutableListOf<Boolean>()
-    lateinit var hostView: View
-    setThemed {
-      val view = LocalView.current
-      SideEffect { hostView = view }
-      FluidComposerField(
-        value = text, onValueChange = { text = it }, placeholder = "Scrivi", onSend = {},
-        modifier = Modifier.testTag("spento"), enabled = enabled, onComposingChange = { composingEvents += it },
-      )
-    }
-    compose.onNodeWithTag("spento").performClick()
-    compose.waitForIdle()
-    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
-    compose.runOnIdle { ic.setComposingText("`", 1) }
-    compose.waitForIdle()
-    assertEquals(listOf(true), composingEvents)
-    compose.runOnIdle { enabled = false }
-    compose.waitForIdle()
-    assertEquals("un campo spento non compone, e non lo ridice", listOf(true, false), composingEvents)
-  }
-
-  @Test fun `un testo corretto dall'app mentre si scrive lascia il cursore dov'e'`() {
-    var text by mutableStateOf("abcde")
-    lateinit var hostView: View
-    setThemed {
-      val view = LocalView.current
-      SideEffect { hostView = view }
-      FluidComposerField(value = text, onValueChange = { text = it.uppercase() }, placeholder = "Scrivi", onSend = {},
-        modifier = Modifier.testTag("maiuscole"), onComposingChange = {})
-    }
-    val field = compose.onNodeWithTag("maiuscole")
-    field.performClick()
-    compose.waitForIdle()
-    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
-    compose.runOnIdle { ic.setSelection(1, 1) }
-    compose.waitForIdle()
-    compose.runOnIdle { ic.commitText("x", 1) }
-    compose.waitForIdle()
-    assertEquals("AXBCDE", field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
-    assertEquals(TextRange(2, 2), field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange))
-  }
-
-  @Test fun `il campo di serie tiene il cursore allo stesso modo`() {
-    var text by mutableStateOf("abcde")
-    lateinit var hostView: View
-    setThemed {
-      val view = LocalView.current
-      SideEffect { hostView = view }
-      FluidComposerField(value = text, onValueChange = { text = it.uppercase() }, placeholder = "Scrivi", onSend = {},
-        modifier = Modifier.testTag("serie"))
-    }
-    val field = compose.onNodeWithTag("serie")
-    field.performClick()
-    compose.waitForIdle()
-    val ic = requireNotNull(compose.runOnIdle { hostView.onCreateInputConnection(EditorInfo()) })
-    compose.runOnIdle { ic.setSelection(1, 1) }
-    compose.waitForIdle()
-    compose.runOnIdle { ic.commitText("x", 1) }
-    compose.waitForIdle()
-    assertEquals(TextRange(2, 2), field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.TextSelectionRange))
   }
 }

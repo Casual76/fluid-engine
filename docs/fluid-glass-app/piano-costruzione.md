@@ -210,7 +210,31 @@ interface WorldInput {
   val ripples: List<Ripple>                 // al massimo sei
   val trace: ImageBitmap?                   // il solco disegnato nel passo 5
   val place: PlaceFrame?                    // il luogo dentro una goccia, in una scheda o a tutto schermo
+  val scroll: Float                         // pixel: di quanto e' scorsa la fine. La sabbia della fine sale con lei
 }
+
+/** Un vetro posato sulla sabbia. [blend] e' il raggio del ponte col pezzo prima, [presence] va da 0 (non c'e') a 1. */
+@Immutable
+data class Stone(val center: Offset, val size: Size, val corner: Float, val blend: Float = 0f, val presence: Float = 1f)
+
+/** Un'onda: dove e' nata, da quanti secondi, quanto e' forte (0..1). Dopo 2,6 secondi non si vede piu'. */
+@Immutable
+data class Ripple(val center: Offset, val age: Float, val strength: Float)
+
+/** I luoghi in vista: tre nel passo 7, uno nel passo 8 e nella fine. */
+@Immutable
+data class PlaceFrame(val views: List<PlaceView>)
+
+/** Un luogo (`duna`, `cratere`, `costa`) in un riquadro arrotondato, che puo' essere piu' grande della finestra. */
+@Immutable
+data class PlaceView(
+  val place: String, val hour: Float, val bounds: Rect, val corner: Float,
+  val alpha: Float = 1f, val zoom: Float = 1f, val veil: PlaceVeil? = null,
+)
+
+/** Il velo del colore dell'ombra, solo dove passano le scritte: altezza in alto e in basso, e quanto copre. */
+@Immutable
+data class PlaceVeil(val top: Float, val topAlpha: Float, val bottom: Float, val bottomAlpha: Float)
 
 /** Il fronte: il colore nuovo che si allarga da dove si e' toccato. */
 @Immutable
@@ -244,6 +268,10 @@ interface StepScope {
 - Quando un passaggio comincia, OP1 chiama `settle(pose)` del passo che arriva. Una scena può accompagnarlo, non sostituirlo.
 - `done()` si può chiamare più volte e non torna indietro.
 - Vetro e sabbia leggono **le stesse** posizioni nello stesso fotogramma: se la sabbia è in ritardo di uno, i solchi inseguono il vetro.
+- Tutte le misure di `WorldInput` sono **pixel della finestra**. Nella fine chi scorre sposta vetri e luogo; la sabbia si sposta da sola con
+  `scroll`, letto solo in fase di disegno. `scroll` torna a zero quando il passaggio che lascia la fine è finito, non prima.
+- `trace` va da nero (sabbia intatta) a bianco (fondo), a **un pixel per dp**. Chi la disegna aggiunge **solo l'ultimo tratto** alla stessa
+  immagine: rifarla intera, o farla più fitta, costa a ogni fotogramma senza che si veda.
 
 ### 4.4 Il guscio
 
@@ -258,7 +286,9 @@ interface StepScope {
 Non servono barra delle schede, `FluidNavHost` né barra in alto: Indietro è un `BackHandler` che torna al passo prima, e al primo passo
 lascia l'app.
 
-**La preparazione.** Appena un passo è fermo, OP1 chiama `World.prepare` per il successivo e compone la sua scena senza mostrarla.
+**La preparazione.** Appena un passo è fermo, OP1 chiama `World.prepare` per il successivo e compone la sua scena senza mostrarla. Il primo
+passo si prepara **prima del primo fotogramma**: senza, il titolo si calcola sul filo principale. Le posizioni di pista, cifre, duna e titolo si
+prendono da `SandWorld.layout`, non si ricalcolano: così il vetro cade dove la sabbia lo aspetta.
 **La ripresa.** Si salva il passo a ogni arrivo; chi ha finito riparte dal primo.
 
 **Fatto quando:** il percorso segnaposto si fa tutto, avanti e indietro, su telefono e tablet; un passaggio interrotto a metà non fa
@@ -272,7 +302,9 @@ per i passi 1, 3 e 4.
 - **Prima il 4**, perché tutto il percorso si regge su come si divide e si unisce il vetro.
 - Il passo 1 è il primo fotogramma di tutta l'app: dev'essere completo subito, senza attese né dissolvenze. La goccia è una **lente sulle
   lettere**: ingrandimento 0,19 e rifrazione al 62% (E1). Si trascina; solo il tocco fa avanzare.
-- Nel passo 5 il vetro è una testa e quattro pezzi che la inseguono; il solco è un'immagine che cresce, non una lista ridisegnata.
+- Nel passo 5 il vetro è una testa e quattro pezzi che la inseguono; il solco è un'immagine che cresce, non una lista ridisegnata: un pixel
+  per dp, e a ogni movimento si aggiunge solo l'ultimo tratto, tenendo il tono più chiaro dove passa sopra al vecchio (`LIGHTEN`). Larghezze e
+  toni dei tre strati: 46 dp a un terzo, 32 a due terzi, 17 pieno; sul tablet sdraiato per 1,2.
 - Alla fine accorda gli otto passaggi: stessa durata percepita, stesso peso, nessun cambio di materiale a metà.
 
 **Fatto quando:** si tira, si stacca e si riattacca senza salti, e le gocce ferme restano fuse; un tratto qualsiasi scava; l'apertura parte entro un fotogramma
@@ -288,7 +320,9 @@ dal tocco; «Fluid Glass» si legge con la goccia in qualunque punto della corsa
 - Il fronte sceglie **per pixel** la scena di prima o quella nuova: mai tutte e due.
 - Cifre e titolo sono distanze dal bordo calcolate una volta, all'avvio, fuori dal filo principale (nella pagina circa 0,3 s).
 - Una schermata di prova con un cursore per ogni ingresso, e le immagini della consegna accanto per il confronto.
-- Le immagini per Android 12 e precedenti le produce lui, dalla stessa resa.
+- Le immagini per Android 12 e precedenti le produce lui, dalla stessa resa: **una per passo**, in piedi e sdraiata. Titolo, cifre e pista si
+  disegnano sopra; i passi col colore dell'ora usano una sabbia grigia, colorata quando si disegna. Solo i **luoghi** ne hanno tre (mattino,
+  sera, notte), che si mescolano con l'ora. In tutto 34 immagini, 1,9 MB, in `src/main/assets/sabbia`.
 
 **Fatto quando:** sul **Tab S9**, a schermo intero, ogni scena sta sotto **4 ms** di GPU mentre il vetro si muove e sotto **5 ms** durante un
 fronte (metà del fotogramma resta al vetro), anche dopo cinque minuti di uso continuo; da fermo zero fotogrammi; accanto alle immagini della

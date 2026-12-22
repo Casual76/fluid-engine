@@ -209,7 +209,7 @@ pesante di tutta l'app: dodici letture dell'altezza per pixel, ognuna con rumore
 
 **Peso nell'APK:** quasi niente. Caratteri e distanze delle lettere, circa 150 KB; i luoghi sono formule, non immagini.
 
-**Android 12 e precedenti** non hanno AGSL: ogni passo ha tre immagini già pronte che si mescolano, circa 2 MB in tutto. Gli shader
+**Android 12 e precedenti** non hanno AGSL: ogni passo ha un'immagine già pronta, i luoghi tre che si mescolano con l'ora, circa 2 MB in tutto. Gli shader
 stanno nell'app, non nell'engine: è un'eccezione alla regola di `FluidLiveBackground` che vale solo qui.
 
 ### 5.3 Le regole che vengono dalle misure

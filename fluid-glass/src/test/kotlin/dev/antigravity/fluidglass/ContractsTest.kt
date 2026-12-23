@@ -1,14 +1,17 @@
 package dev.antigravity.fluidglass
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import dev.antigravity.fluidglass.contract.InviteGesture
 import dev.antigravity.fluidglass.contract.PlaceKeys
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.sceneOf
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,6 +26,13 @@ class ContractsTest {
     Step.entries.forEach { assertEquals(it, Step.of(it.key)) }
     assertEquals(listOf("duna", "cratere", "costa"), PlaceKeys)
     assertEquals(8, Step.Collect.number)
+  }
+
+  @Test fun `l'invito avvisa chi vuole sapere quando il dito si posa, e gli altri non se ne accorgono`() {
+    var touches = 0
+    assertNull(InviteGesture { Offset.Zero }.onTouch); assertNull(InviteGesture(false) { Offset.Zero }.onTouch)
+    InviteGesture(onTouch = { touches++ }) { Offset(it, 0f) }.let { it.onTouch!!(); assertTrue(it.accompanies); assertEquals(Offset(1f, 0f), it.path(1f)) }
+    assertEquals(1, touches)
   }
 
   @Test fun `la posa di ogni passo e' una funzione pura e sta dentro lo schermo`() {

@@ -1,0 +1,132 @@
+// Fluid Glass 4.0, l'app del Pampa Store che presenta Fluid Engine: un percorso di otto passi con un solo vetro-guida.
+// Il design sta in docs/fluid-glass-app/design.md, chi possiede quali file in piano-costruzione.md. Il laboratorio
+// completo dell'engine resta :sample.
+plugins {
+  id 'com.android.application'
+  id 'org.jetbrains.kotlin.android'
+  id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+// La chiave vera vive fuori dal repo, in local.properties (git-ignorato): le stesse voci `pampa.*` di sample/build.gradle.
+// Senza chiave la release si firma di debug e lo dice: compila ovunque, ma non e' pubblicabile.
+def keystoreProps = new Properties()
+def localPropsFile = new File(project.projectDir.parentFile, 'local.properties')
+if (localPropsFile.exists()) {
+  localPropsFile.withInputStream { keystoreProps.load(it) }
+}
+def hasReleaseKey = keystoreProps.getProperty('pampa.storeFile') != null
+
+android {
+  namespace = 'dev.antigravity.fluidglass'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    // Letterali tutti e tre: il publisher dello store legge queste righe come testo.
+    applicationId 'dev.antigravity.fluidglass'
+    versionCode 40000
+    versionName '4.0.0'
+    minSdk engine.minSdk
+    targetSdk engine.compileSdk
+  }
+
+  // Le lingue dell'app: quelle dell'engine e delle librerie che non ci sono qui restano fuori dall'APK.
+  androidResources { localeFilters += ['en', 'it'] }
+
+  signingConfigs {
+    if (hasReleaseKey) {
+      release {
+        storeFile file(keystoreProps.getProperty('pampa.storeFile'))
+        storePassword keystoreProps.getProperty('pampa.storePassword')
+        keyAlias keystoreProps.getProperty('pampa.keyAlias', 'pampa')
+        keyPassword keystoreProps.getProperty('pampa.keyPassword')
+        // La v1 va accesa a mano: con minSdk 26 Gradle la toglie, e il publisher la cerca.
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
+      }
+    }
+  }
+
+  buildTypes {
+    debug {
+      // Mai `.debug`: e' del laboratorio (:sample), e altre app si fidano di quell'id.
+      applicationIdSuffix '.preview'
+      minifyEnabled false
+    }
+    release {
+      minifyEnabled true
+      shrinkResources = true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      if (hasReleaseKey) {
+        signingConfig = signingConfigs.release
+      } else {
+        signingConfig = signingConfigs.debug
+        println 'Fluid Glass 4.0: nessuna chiave in local.properties, la release e\' firmata DEBUG e non si pubblica.'
+      }
+    }
+    // Per le riprese e le misure sul dispositivo: come la release (R8, non debuggabile), con la Regia dentro e la firma di
+    // debug. NON si pubblica mai. Dopo `release`, perche' `initWith` copia quello che trova.
+    film {
+      initWith release
+      signingConfig = signingConfigs.debug
+      applicationIdSuffix '.film'
+      matchingFallbacks = ['release']
+    }
+  }
+
+  buildFeatures {
+    compose = true
+    buildConfig = true
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions { jvmTarget = engine.jvmTarget }
+
+  // La Regia sta solo dove serve a girare e a misurare. La release ne ha una vuota: nessuna sua classe finisce nell'APK.
+  sourceSets {
+    debug.java.srcDir 'src/regia/kotlin'
+    film.java.srcDir 'src/regia/kotlin'
+    release.java.srcDir 'src/senzaRegia/kotlin'
+  }
+
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+      all { test ->
+        test.maxHeapSize = '2g'
+        test.forkEvery = 40
+        // Una prova che resta in attesa per sempre non deve tenere occupata la coda delle build.
+        test.timeout = java.time.Duration.ofMinutes(25)
+        // Dove finiscono le fotografie delle prove: `-Pfg4Out=<cartella>`. Senza, in build/.
+        def out = project.findProperty('fg4Out')
+        if (out) test.systemProperty 'fg4.out', out
+      }
+    }
+  }
+
+  lint {
+    lintConfig = file('lint.xml')
+  }
+}
+
+// Nient'altro (piano, 4.2): il peso dell'app e' quello dell'engine che si vede.
+dependencies {
+  implementation project(':engine-ui')
+  implementation project(':engine-foundation')
+  implementation project(':engine-storage')
+  implementation project(':engine-update')
+  implementation "androidx.activity:activity-compose:${engine.activityCompose}"
+
+  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+  testImplementation "junit:junit:${engine.junit}"
+  testDebugImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testDebugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testDebugImplementation 'androidx.compose.ui:ui-test-junit4'
+}

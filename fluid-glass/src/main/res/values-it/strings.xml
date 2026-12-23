@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le stesse chiavi di values/strings.xml, che spiega le regole. -->
+<resources>
+  <string name="step_drop">Tocca\nla goccia.</string>
+  <string name="step_sun">Trascina\nil sole.</string>
+  <string name="step_shade">Trascinalo\nall’ombra.</string>
+  <string name="step_split">Stacca\nuna goccia.</string>
+  <string name="step_draw">Disegna\ncon il dito.</string>
+  <string name="step_throw">Lancia\nla goccia.</string>
+  <string name="step_place">Scegli\nun luogo.</string>
+  <string name="step_collect">Trascina giù\ne raccoglilo.</string>
+  <string name="step_collected">Ecco il tuo\ncomando.</string>
+
+  <string name="drop_line">Il vetro di Fluid Engine, per le app Android.</string>
+  <string name="shade_sun">Al sole</string>
+  <string name="shade_shade">All’ombra</string>
+  <string name="place_dune">Duna</string>
+  <string name="place_crater">Cratere</string>
+  <string name="place_coast">Costa</string>
+
+  <string name="name_drop">Goccia</string>
+  <string name="name_sun">Giorno</string>
+  <string name="name_shade">Ombra</string>
+  <string name="name_split">Gocce</string>
+  <string name="name_draw">Disegno</string>
+  <string name="name_throw">Lancio</string>
+  <string name="name_place">Luoghi</string>
+  <string name="name_collect">Comando</string>
+
+  <string name="step_count">%1$d di %2$d</string>
+  <string name="next">Avanti</string>
+  <string name="back">Indietro</string>
+
+  <string name="a11y_step">%1$s Passo %2$d di %3$d.</string>
+  <string name="a11y_count">Passo %1$d di %2$d</string>
+  <string name="a11y_done">Fatto. %1$s.</string>
+  <string name="action_drop">Tocca la goccia</string>
+  <string name="action_sun">Ora del giorno</string>
+  <string name="action_shade">Porta la targa all’ombra</string>
+  <string name="action_split">Stacca una goccia</string>
+  <string name="action_draw">Disegna una linea</string>
+  <string name="action_throw">Lancia la goccia</string>
+  <string name="action_place">Apri %1$s</string>
+  <string name="action_collect">Raccogli il luogo</string>
+  <string name="action_hour">Ora del luogo</string>
+</resources>

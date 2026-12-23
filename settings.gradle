@@ -171,6 +171,9 @@ project(':engine-scan-prova').projectDir = file('engine-scan/prova')
 include ':fluid-glass-sabbia'
 project(':fluid-glass-sabbia').projectDir = file('fluid-glass/prova-sabbia')
 
+// Fluid Glass 4.0, l'app del Pampa Store che presenta l'engine (docs/fluid-glass-app). Solo nel build dell'engine.
+include ':fluid-glass'
+
 // The gallery. Only exists in this build: a host app includes the engine-* modules by path and
 // never reads this file, so nothing an app compiles is affected by it.
 include ':sample'

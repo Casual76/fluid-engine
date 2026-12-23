@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tutte le frasi del percorso, scritte da OP1 (design 3.4). La fine e Aspetto hanno le loro in strings_fine.xml (SO3).
+     L'a capo dentro una frase e' voluto: sono due righe su ogni schermo. Le stesse chiavi in values-it. -->
+<resources>
+  <string name="app_name" translatable="false">Fluid Glass</string>
+
+  <!-- Le frasi grandi, una per passo. -->
+  <string name="step_drop">Tap\nthe drop.</string>
+  <string name="step_sun">Drag\nthe sun.</string>
+  <string name="step_shade">Drag it\ninto the shade.</string>
+  <string name="step_split">Pull\na drop away.</string>
+  <string name="step_draw">Draw\nwith your finger.</string>
+  <string name="step_throw">Throw\nthe drop.</string>
+  <string name="step_place">Choose\na place.</string>
+  <string name="step_collect">Drag down\nto pick it up.</string>
+  <string name="step_collected">Here is\nyour control.</string>
+
+  <!-- Le altre scritte dei passi. -->
+  <string name="drop_line">The glass of Fluid Engine, for Android apps.</string>
+  <string name="shade_sun">In the sun</string>
+  <string name="shade_shade">In the shade</string>
+  <string name="place_dune">Dune</string>
+  <string name="place_crater">Crater</string>
+  <string name="place_coast">Coast</string>
+
+  <!-- Come si chiamano i passi: «Rivedi un passo» nella fine, e quello che dice il lettore di schermo. -->
+  <string name="name_drop">Drop</string>
+  <string name="name_sun">Day</string>
+  <string name="name_shade">Shade</string>
+  <string name="name_split">Drops</string>
+  <string name="name_draw">Drawing</string>
+  <string name="name_throw">Throw</string>
+  <string name="name_place">Places</string>
+  <string name="name_collect">Control</string>
+  <string name="name_engine" translatable="false">Fluid Engine</string>
+
+  <!-- Il guscio. -->
+  <string name="step_count">%1$d of %2$d</string>
+  <string name="next">Next</string>
+  <string name="back">Back</string>
+
+  <!-- Per il lettore di schermo: ogni passo si annuncia con la frase e il numero, e ogni gesto ha un'azione. -->
+  <string name="a11y_step">%1$s Step %2$d of %3$d.</string>
+  <string name="a11y_count">Step %1$d of %2$d</string>
+  <string name="a11y_done">Done. %1$s.</string>
+  <string name="action_drop">Tap the drop</string>
+  <string name="action_sun">Time of day</string>
+  <string name="action_shade">Move the plate into the shade</string>
+  <string name="action_split">Pull a drop away</string>
+  <string name="action_draw">Draw a line</string>
+  <string name="action_throw">Throw the drop</string>
+  <string name="action_place">Open %1$s</string>
+  <string name="action_collect">Pick up the place</string>
+  <string name="action_hour">Time in the place</string>
+</resources>

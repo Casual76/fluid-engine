@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+  <!-- Nessun permesso scritto qui: internet e l'installazione degli aggiornamenti li porta engine-update, la vibrazione
+       engine-ui. -->
+  <!-- supportsRtl="false": le posizioni sono quelle della sabbia, che non si specchia, e le lingue sono italiano e inglese. -->
+  <application
+      android:allowBackup="false"
+      android:dataExtractionRules="@xml/data_extraction_rules"
+      android:enableOnBackInvokedCallback="true"
+      android:fullBackupContent="@xml/backup_rules"
+      android:icon="@mipmap/ic_launcher"
+      android:label="@string/app_name"
+      android:localeConfig="@xml/locales_config"
+      android:supportsRtl="false"
+      android:theme="@style/Theme.Fluid"
+      tools:targetApi="33">
+    <!-- configChanges come la galleria: girare il tablet, dividere lo schermo o cambiare tema non deve far ripartire il passo. -->
+    <activity
+        android:name=".MainActivity"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|keyboard|keyboardHidden"
+        android:exported="true"
+        android:launchMode="singleTask">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

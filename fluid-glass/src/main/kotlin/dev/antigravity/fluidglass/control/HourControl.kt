@@ -1,5 +1,6 @@
 package dev.antigravity.fluidglass.control
 
+import android.os.Build
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -84,7 +85,7 @@ internal fun HourControl(hour: () -> Float, onHourChange: (Float) -> Unit, modif
   val shown: () -> Float = { smooth(.62f, .98f, born()) }; val ink = LocalHourInk.current
   Layout(
     content = {
-      Box(Modifier.fluidGlass(Glass))
+      Box(Modifier.fluidGlass(Glass).then(Shade))
       HourSlider(hour, onHourChange, Modifier.graphicsLayer { alpha = shown() }) { focused = it }
       Spacer(Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = shown() }.drawBehind { with(clock) { draw(hour(), ink) } })
     },
@@ -148,6 +149,11 @@ fun clockText(hour: Float): String = minutesOf(hour).let { String.format(Locale.
 
 /** Il limpido di serie, che scurisce del 35% e protegge le scritte; appena lente (design 8.2). */
 private val Glass = FluidGlass.clear(magnification = .04f)
+/**
+ * Prima di Android 13 il limpido dell'engine e' una sfocatura e basta: gli manca lo scurimento che protegge le scritte, e sulla sabbia chiara l'ora
+ * bianca stava a 2,5:1. Qui lo si rimette. Dove il vetro e' quello vero non c'e' niente.
+ */
+private val Shade: Modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Modifier else Modifier.drawBehind { drawRoundRect(Color.Black, cornerRadius = CornerRadius(size.height / 2f), alpha = .42f) }
 private val Whole = { 1f }
 /** Il colore dell'ora scritta: bianco. Lo toglie solo la prova del contrasto, per guardare che cosa c'e' sotto. */
 internal val LocalHourInk = staticCompositionLocalOf { Color.White }

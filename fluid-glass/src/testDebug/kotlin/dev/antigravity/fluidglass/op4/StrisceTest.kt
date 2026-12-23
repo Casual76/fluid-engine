@@ -110,8 +110,8 @@ class StrisceTest {
   private fun gather(folder: String, place: String, height: Int = 520) {
     show(Step.Collect, place); val w = journey.stage.size.width.toFloat(); val h = journey.stage.size.height.toFloat(); val from = Offset(w * .5f, h * .13f); val to = Offset(w * .56f, h * .60f)
     compose.onRoot().performTouchInput { down(from) }; frame()
-    var at = from; strip("$folder/raccolta-tirando.png", 9, 0, height) { k -> val next = from + (to - from) * ((k + 1) / 9f); drag(at, next, 6); at = next }
-    compose.onRoot().performTouchInput { advanceEventTime(120); up() }; strip("$folder/raccolta-posandosi.png", 10, 5, height); settle(); shot("$folder/8-comando.png")
+    var at = from; val n = if (height < 500 || w > 700f) 6 else 9; strip("$folder/raccolta-tirando.png", n, 0, height) { k -> val next = from + (to - from) * ((k + 1f) / n); drag(at, next, 54 / n); at = next }
+    compose.onRoot().performTouchInput { advanceEventTime(120); up() }; strip("$folder/raccolta-posandosi.png", if (n < 9) 6 else 10, 5, height); settle(); shot("$folder/8-comando.png")
   }
 
   @Test fun raccolta() = gather("telefono", "cratere")
@@ -124,15 +124,16 @@ class StrisceTest {
     compose.onRoot().performTouchInput { advanceEventTime(8); up() }; strip("telefono/lasciato-a-meta.png", 9, 4)
   }
 
+  /** I tre luoghi raccolti a cinque ore del giorno: si guarda la luce, e il colore della sabbia attorno. */
   @Test fun ore() {
     show(Step.Collect, "costa", 12f); compose.runOnUiThread { journey.next() }; settle()
     for (place in listOf("duna", "cratere", "costa")) {
       compose.runOnUiThread { journey.story.place = place }
-      val taken = listOf(0f, 5f, 6.5f, 9f, 12f, 15f, 17.4f, 19f, 21f, 23f).map { hour -> turn(hour); Banco.look(compose.activity.window, compose.mainClock) }
+      val taken = listOf(0f, 6.5f, 12f, 17.4f, 21f).map { hour -> turn(hour); Banco.shot(compose.activity.window) }
       Banco.strip(taken, "telefono/ore-$place.png"); taken.forEach { it.recycle() }
     }
-    turn(18.6f); compose.runOnUiThread { set(20.6f) }; strip("telefono/tramonto.png", 10, 3)
   }
+  @Test fun tramonto() { show(Step.Collect, "duna", 18.6f); compose.runOnUiThread { journey.next() }; settle(); set(20.6f); strip("telefono/tramonto.png", 8, 4) }
   private fun set(hour: Float) { compose.runOnUiThread { nodeOfHour()(hour) } }
   private fun turn(hour: Float) { set(hour); frames(70) }
   /** Il comando si muove come lo muove il lettore di schermo: dall'azione del cursore. */

@@ -8,6 +8,7 @@ import dev.antigravity.fluidglass.world.SandKind
 import dev.antigravity.fluidglass.world.SandLayout
 import dev.antigravity.fluidglass.world.SandLightAgsl
 import dev.antigravity.fluidglass.world.SandOptions
+import dev.antigravity.fluidglass.world.SandPace
 import dev.antigravity.fluidglass.world.SandPalette
 import dev.antigravity.fluidglass.world.SandProgramKey
 import dev.antigravity.fluidglass.world.SandSource
@@ -92,12 +93,58 @@ class SabbiaTest {
     assertFalse(covers(PlaceView("duna", 9f, Rect(-85f, -85f, 445f, 865f), 120f, alpha = .5f), 360, 780))
   }
 
+  // --- la discesa automatica, su tempi finti
+
+  /** Fa scorrere una fila di intervalli in millisecondi e dice la scelta e dopo quanti secondi e' arrivata. */
+  private fun discesa(hz: Float, now: Float = 1f, intervallo: (Int) -> Float): Pair<Float?, Float> {
+    val p = SandPace({ hz }); var t = 1_000_000_000L; var i = 0
+    while (p.scale == null && i < 5000) { p.frame(t, now); t += (intervallo(i++) * 1e6f).toLong() }
+    return p.scale to (t - 1_000_000_000L) / 1e9f
+  }
+
+  @Test fun chiTieneIlRitmoRestaPieno() {
+    val (scelta, quando) = discesa(120f) { 8.333f }
+    assertEquals(1f, scelta!!, 0f); assertTrue("$quando", quando < 2f)
+    assertEquals(1f, discesa(60f) { 16.667f }.first!!, 0f)
+    // Tab S9 nel suo momento peggiore: un fotogramma perso ogni quaranta.
+    assertEquals(1f, discesa(120f) { if (it % 40 == 39) 16.667f else 8.333f }.first!!, 0f)
+    assertEquals(.75f, discesa(120f, now = .75f) { 8.333f }.first!!, 0f)
+  }
+
+  @Test fun unaSchedaLentaScendeQuantoServe() {
+    // Lavoro di 10 ms a 120: un fotogramma ogni cinque arriva doppio.
+    assertEquals(.75f, discesa(120f) { if (it % 5 == 4) 16.667f else 8.333f }.first!!, 0f)
+    assertEquals(.5f, discesa(120f) { 16.667f }.first!!, 0f)
+    assertEquals(.5f, discesa(60f) { 50f }.first!!, 0f)
+    assertEquals(.5f, discesa(120f, now = .75f) { 14f }.first!!, 0f)
+  }
+
+  @Test fun ilDitoCheSiFermaNonSembraUnaSchedaLenta() {
+    // Un quarto di secondo di movimento, poi una pausa corta (120 ms) o lunga (800 ms).
+    assertEquals(1f, discesa(120f) { if (it % 30 == 29) 120f else 8.333f }.first!!, 0f)
+    assertEquals(1f, discesa(120f) { if (it % 30 == 29) 800f else 8.333f }.first!!, 0f)
+  }
+
+  @Test fun lAvvioLentoNonConta() {
+    // Trecento millisecondi di compilazioni, poi tutto regolare.
+    assertEquals(1f, discesa(120f) { if (it < 5) 60f else 8.333f }.first!!, 0f)
+  }
+
+  @Test fun siDecideUnaVoltaSola() {
+    var scelte = 0; val p = SandPace({ 120f }, onDecision = { scelte++ }); var t = 1L
+    repeat(400) { p.frame(t, 1f); t += 8_333_000L }
+    repeat(400) { p.frame(t, 1f); t += 40_000_000L }
+    assertEquals(1, scelte); assertEquals(1f, p.scale!!, 0f)
+    // Chi ha gia' scelto in un avvio precedente non misura piu'.
+    val q = SandPace({ 120f }, known = .5f); repeat(400) { assertFalse(q.frame(t, .5f)); t += 8_333_000L }; assertEquals(.5f, q.scale!!, 0f)
+  }
+
   @Test fun soloLeFinestreGrandiScendonoATreQuarti() {
     assertEquals(1f, SandOptions.forWindow(1080, 2340).scale, 0f); assertEquals(.75f, SandOptions.forWindow(2560, 1600).scale, 0f); assertEquals(.75f, SandOptions.forWindow(1600, 2560).scale, 0f)
   }
 
-  @Test fun ilGiroDelTabletStaNeiDodiciMinuti() {
-    val secondi = Casi.giri("tablet").sumOf { g -> 5.5 + g.casi.size * (if (g.carico != null) 5.8 else 5.5 + 2.3) }
+  @Test fun ilGiroDelDispositivoStaNeiDodiciMinuti() {
+    val secondi = Casi.giri("dispositivo").sumOf { g -> 5.5 + g.casi.size * (if (g.carico) 5.5 + .6 else 5.5 + 2.3) }
     assertTrue("$secondi", secondi in 300.0..600.0)
   }
 

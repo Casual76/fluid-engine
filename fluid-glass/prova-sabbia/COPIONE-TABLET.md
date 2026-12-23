@@ -57,31 +57,31 @@ Per finire, dieci minuti con Alessio: si apre dall'icona, cursore «Pagina a sin
 - **`gpu_*` non e' il lavoro della scheda grafica.** E' `GPU_DURATION`, che comprende l'attesa di un fotogramma fermo in coda: puo' valere un
   periodo intero (8,3 ms) e restare per secondi. Il 22/12 la stessa scena ha dato 9,6 e 15,4 ms in due giri. Non si confronta con i 4 ms.
 - **Il lavoro vero** e' la colonna `lavoro_ms` di `sabbia-<ora>-carico.csv`, solo dove `vale` dice «si». La' la scheda deve stare alla velocita'
-  massima (719 MHz sul Tab S9): si controlla con le colonne `inizio_1`, `fine_1`, `inizio_2`, `fine_2`, che sono secondi dal 1970, lo stesso orologio di
+  massima (719 MHz sul Tab S9, 1200 sull'S25): si controlla con le colonne `inizio_1`, `fine_1`, `inizio_2`, `fine_2`, che sono secondi dal 1970, lo stesso orologio di
   `EPOCHREALTIME`.
 - **La fluidita'** e' la colonna `saltati`: fotogrammi persi davvero.
 - `python strumenti/leggi_misure.py <csv> <velocita> 719` da' un tetto del lavoro anche alle corse normali.
 - `avvio_massimo` e' il fotogramma piu' lungo del primo mezzo secondo: se supera 16 ms qualcosa si e' compilato in vista.
 - «NON MISURATO» dice perche': finestra, schermo in piedi, qualcosa davanti.
 
-## La misura che manca (dal 22/12): nove minuti
+## Un lancio per dispositivo: nove minuti, uguale su Tab S9 e S25
 
 Dice il lavoro vero di ogni scena, piena e a tre quarti, quello delle tre scorciatoie rimaste, e se le correzioni di entrata e raccolta hanno
-tolto i fotogrammi persi. Il tablet e' sdraiato per tutto il tempo e l'app resta in vista: chiudere la sessione di agent-device la chiuderebbe.
+tolto i fotogrammi persi. Il tablet si misura sdraiato e il telefono in piedi: l'app gira lo schermo da sola. Deve restare in vista: chiudere la sessione di agent-device la chiuderebbe.
 
-1. Prima si avvia il campionatore: `./campiona_gpu.sh $S velocita-tablet.txt 620`
-2. Poi l'app: `adb -s $S shell am start -S -W -n $P/.SabbiaActivity --es misura tablet`
+1. Prima si avvia il campionatore: `./campiona_gpu.sh $S velocita-<dispositivo>.txt 700`
+2. Poi l'app: `adb -s $S shell am start -S -W -n $P/.SabbiaActivity --es misura dispositivo`
 3. Finito quando c'e' `FINE.txt`. Con `--ei calore 3` in coda si aggiungono tre minuti di una scena sola: in tutto dodici.
 
 | che cosa | casi | durata |
 |---|---|---|
-| `carico piena`, `carico tre quarti` | dodici scene | 2 min e mezzo |
+| `carico piena`, `carico tre quarti` | dodici scene. Quante volte ripeterle lo trova da solo | 2 min e mezzo |
 | `carico cinque ombre`, `un terzo`, `un rumore` | quattro scene | 1 min e mezzo |
 | `piena`: titolo, 5>6, entrata e raccolta tre volte | otto | 1 min |
 | `tre quarti`: tutte le scene | venti | 2 min e 40 |
 | `tre quarti e goccia`: come `piena`, col vetro vero sopra | otto | 1 min |
 
-**Va bene se**, a tre quarti: `lavoro_ms` sotto 4 in ogni scena e sotto 5 nei fronti, zero `saltati` in entrata e raccolta anche con la goccia.
+**Va bene se**, a tre quarti sul tablet e a risoluzione piena sul telefono: `lavoro_ms` sotto 4 in ogni scena e sotto 5 nei fronti, zero `saltati` in entrata e raccolta anche con la goccia.
 
 ## Alla fine
 

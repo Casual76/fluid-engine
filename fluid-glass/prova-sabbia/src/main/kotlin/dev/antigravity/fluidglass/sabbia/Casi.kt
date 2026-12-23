@@ -9,12 +9,12 @@ enum class Moto { Vetro, Fronte, Ingresso, Raccolta, Luogo, Vuoto, Nero }
 /** Una scena da misurare. [picco] e' il secondo in cui costa di piu': la prova di carico resta li' attorno. */
 data class Caso(val nome: String, val da: Step, val a: Step, val moto: Moto, val picco: Float? = null)
 
-/** La finestra: tutto lo schermo, oppure 360 x 780 dp a densita' 3 (1080 x 2340 pixel veri) in mezzo allo schermo in piedi. */
+/** La finestra: tutto lo schermo nel suo verso (telefono in piedi, tablet sdraiato), oppure 360 x 780 dp a densita' 3 (1080 x 2340 pixel veri) in mezzo allo schermo in piedi. */
 enum class Formato { Intero, Telefono }
 
 /** Un giro di misure: gli stessi casi, con una resa, una finestra, con o senza la goccia vera dell'engine. Prima, [pausa] secondi a schermo nero.
- * Con [carico] ogni scena si disegna prima tante volte quante il primo numero, poi il secondo: la differenza dice il lavoro di una. */
-class Giro(val nome: String, val formato: Formato, val opzioni: SandOptions, val vetro: Boolean, val casi: List<Caso>, val secondi: Float = 5f, val pausa: Int = 0, val carico: Pair<Int, Int>? = null)
+ * Con [carico] ogni scena si disegna molte volte una sopra l'altra, prima poche e poi di piu': la differenza dice il lavoro di una. */
+class Giro(val nome: String, val formato: Formato, val opzioni: SandOptions, val vetro: Boolean, val casi: List<Caso>, val secondi: Float = 5f, val pausa: Int = 0, val carico: Boolean = false)
 
 object Casi {
   val vuoto = Caso("vuoto", Step.Drop, Step.Drop, Moto.Vuoto)
@@ -43,18 +43,23 @@ object Casi {
 
   private const val Pausa = 120
 
+  /** Le volte da provare finche' la scheda non sta piu' dietro allo schermo: un telefono veloce ne vuole molte, un tablet tre. */
+  val volte = intArrayOf(3, 6, 10, 16)
+  /** Il secondo carico: il doppio, o la meta' in piu' quando sono gia' tante e la memoria conta. */
+  fun seconda(k: Int) = if (k <= 6) k * 2 else k + k / 2
+
   /**
-   * La misura che manca sul tablet, nove minuti: il lavoro vero di ogni scena (piena e a tre quarti), quello di ogni scorciatoia su quattro scene, e
+   * Un lancio per dispositivo, uguale su telefono e tablet, nove minuti: il lavoro vero di ogni scena (piena e a tre quarti), quello di ogni scorciatoia su quattro scene, e
    * i fotogrammi persi dopo le due correzioni di entrata e raccolta.
    */
-  private fun tablet(): List<Giro> {
+  private fun dispositivo(): List<Giro> {
     val pieni = tutti.filter { it.nome in setOf("1 titolo", "2 sole", "3 ombra", "4 gocce", "6 lancio", "7 luoghi", "7 luogo aperto", "8 comando", "1>2", "5>6", "7 si entra", "8 si raccoglie") }
     val quattro = pieni.filter { it.nome in setOf("1 titolo", "4 gocce", "7 luogo aperto", "1>2") }
     val persi = pieni.filter { it.nome in setOf("1 titolo", "5>6") } + listOf("", " b", " c").flatMap { s -> pieni.filter { it.picco != null }.map { it.copy(nome = it.nome + s) } }
     val treQuarti = SandOptions(scale = .75f)
-    fun carico(nome: String, o: SandOptions, casi: List<Caso>, volte: Pair<Int, Int> = 3 to 6) = Giro(nome, Formato.Intero, o, false, casi, carico = volte)
+    fun carico(nome: String, o: SandOptions, casi: List<Caso>) = Giro(nome, Formato.Intero, o, false, casi, carico = true)
     return listOf(
-      carico("carico piena", SandOptions(), pieni), carico("carico tre quarti", treQuarti, pieni, 5 to 9),
+      carico("carico piena", SandOptions(), pieni), carico("carico tre quarti", treQuarti, pieni),
       carico("carico cinque ombre", SandOptions(shadowSteps = 5), quattro), carico("carico un terzo", SandOptions(heightDivisor = 3), quattro), carico("carico un rumore", SandOptions(noiseLevels = 1), quattro),
       Giro("piena", Formato.Intero, SandOptions(), false, persi), Giro("tre quarti", Formato.Intero, treQuarti, false, tutti), Giro("tre quarti e goccia", Formato.Intero, treQuarti, true, persi),
     )
@@ -69,7 +74,7 @@ object Casi {
   fun giri(quali: String): List<Giro> = quali.split(',').flatMap { q ->
     when (q.trim()) {
       "sessione" -> sessione()
-      "tablet" -> tablet()
+      "dispositivo", "tablet" -> dispositivo()
       "base" -> listOf(Giro("base", Formato.Intero, SandOptions(), false, tutti))
       "telefono" -> listOf(Giro("telefono", Formato.Telefono, SandOptions(), false, tutti))
       "vetro" -> listOf(Giro("vetro", Formato.Intero, SandOptions(), true, tutti))

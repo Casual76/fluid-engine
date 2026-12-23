@@ -44,7 +44,8 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     if (qui != tutto) return "la finestra e' $qui, lo schermo $tutto"
     val r = activity.resources.displayMetrics; val modo = activity.display?.mode
     if (modo != null && minOf(modo.physicalWidth, modo.physicalHeight) != minOf(qui.width(), qui.height())) return "lo schermo disegna a ${qui.width()}x${qui.height()}, il pannello e' ${modo.physicalWidth}x${modo.physicalHeight}"
-    if (formato == Formato.Intero && qui.width() < qui.height()) return "lo schermo e' in piedi: serve sdraiato"
+    val largo = SabbiaActivity.largo(activity)
+    if (formato == Formato.Intero && largo != qui.width() > qui.height()) return if (largo) "lo schermo e' in piedi: serve sdraiato" else "lo schermo e' sdraiato: serve in piedi"
     if (formato == Formato.Telefono && (qui.width() < 1080 || qui.height() < 2340)) return "1080x2340 non ci sta in ${qui.width()}x${qui.height()} (densita' ${r.density})"
     if (!activity.hasWindowFocus()) return "qualcosa copre l'app"
     return null
@@ -75,7 +76,11 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     } finally { metri.chiudi(); velocita.chiudi() }
   }
 
+  /** Da quale carico partire: quello che e' bastato alla scena prima. */
+  private var indice = 0
+
   private suspend fun prepara(g: Giro) {
+    indice = 0
     // Serve la sabbia in vista, non il caso vuoto: e' lei che compila i programmi preparati, uno per fotogramma.
     banco.caso = Casi.tutti[1]; banco.t = 0f; banco.opzioni = g.opzioni; banco.formato = g.formato; banco.vetro = g.vetro
     SabbiaActivity.orienta(activity, g.formato)
@@ -90,7 +95,7 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     for (c in g.casi) {
       val no = impedimento(g.formato)
       if (no != null) { riga("${g.nome};${c.nome};NON MISURATO: $no"); continue }
-      if (g.carico != null) carico(g, c, g.carico) else caso(g, c)
+      if (g.carico) carico(g, c) else caso(g, c)
     }
   }
 
@@ -101,28 +106,33 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
 
   /**
    * Il lavoro vero di una scena. Disegnata molte volte di fila, la scheda non riposa mai e Android la porta alla velocita' massima: allora il tempo
-   * fra un fotogramma e l'altro e' tutto lavoro. Fra tre e sei volte la differenza e' tre scene esatte, e quello che non e' sabbia si cancella.
+   * fra un fotogramma e l'altro e' tutto lavoro. Nella differenza fra due carichi quello che non e' sabbia si cancella. Quante volte serva
+   * dipende dal dispositivo: si parte da poche e si sale finche' lo schermo non rallenta.
    * Vale solo se gia' il primo carico rallenta lo schermo.
    */
-  private suspend fun carico(g: Giro, c: Caso, volte: Pair<Int, Int>) {
+  private suspend fun carico(g: Giro, c: Caso) {
     if (!carichi.exists()) carichi.appendText("giro;caso;resa;pixel;volte;passo_ms;volte_2;passo_2_ms;lavoro_ms;vale;inizio_1;fine_1;inizio_2;fine_2;nota\n")
-    val size = mondo()?.second ?: IntSize.Zero; var coperta = false; val passi = ArrayList<Float>(); val quando = ArrayList<String>()
-    for (k in listOf(volte.first, volte.second)) {
+    val size = mondo()?.second ?: IntSize.Zero; val periodo = 1000f / (activity.display?.refreshRate ?: 120f); val quando = ArrayList<String>(); var coperta = false
+    /** Quanto dura un fotogramma con la scena disegnata [k] volte, dopo [attesa] secondi per far accelerare la scheda. */
+    suspend fun passo(k: Int, attesa: Float, secondi: Float, segna: Boolean): Float {
       mondo()?.first?.load(k); banco.t = c.picco ?: 0f; banco.caso = c
-      val inizio = withFrameNanos { it }; val via = inizio + 900_000_000L; val stop = via + 1_700_000_000L
+      val inizio = withFrameNanos { it }; val via = inizio + (attesa * 1e9f).toLong(); val stop = via + (secondi * 1e9f).toLong()
       while (true) {
         val n = withFrameNanos { it }; if (n >= stop) break
         val t = (n - inizio) / 1e9f; banco.t = if (c.picco == null) t else c.picco + .03f * kotlin.math.sin(t * 9f)
         if (!activity.hasWindowFocus()) coperta = true
       }
-      mondo()?.first?.load(1); delay(250)
+      delay(250)
+      if (segna) { quando += epoca(via); quando += epoca(stop) }
       val v = metri.fra(via, stop).map { it.vsync }.sorted()
-      passi += if (v.size > 2) (v.last() - v.first()) / 1e6f / (v.size - 1) else 0f
-      quando += epoca(via); quando += epoca(stop)
+      return if (v.size > 2) (v.last() - v.first()) / 1e6f / (v.size - 1) else 0f
     }
-    val periodo = 1000f / (activity.display?.refreshRate ?: 120f); val lavoro = (passi[1] - passi[0]) / (volte.second - volte.first)
-    val s = listOf(g.nome, c.nome, opzioni(g.opzioni), "${size.width}x${size.height}", volte.first, passi[0].testo(), volte.second, passi[1].testo(), lavoro.testo(), if (passi[0] > periodo * 1.15f) "si" else "no: schermo ancora pieno", quando.joinToString(";"), nota(coperta)).joinToString(";")
+    while (indice < Casi.volte.lastIndex && passo(Casi.volte[indice], .35f, .35f, false) < periodo * 1.3f) indice++
+    val k1 = Casi.volte[indice]; val k2 = Casi.seconda(k1)
+    val uno = passo(k1, .9f, 1.7f, true); val due = passo(k2, .5f, 1.9f, true); mondo()?.first?.load(1)
+    val s = listOf(g.nome, c.nome, opzioni(g.opzioni), "${size.width}x${size.height}", k1, uno.testo(), k2, due.testo(), ((due - uno) / (k2 - k1)).testo(), if (uno > periodo * 1.15f) "si" else "no: schermo ancora pieno", quando.joinToString(";"), nota(coperta)).joinToString(";")
     carichi.appendText(s + "\n"); Log.i(Etichetta, s); metri.dimentica(Long.MAX_VALUE)
+    if (uno > periodo * 4f && indice > 0) indice--
   }
 
   private suspend fun caso(g: Giro, c: Caso) {
@@ -139,7 +149,7 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     riga(listOf(g.nome, c.nome, opzioni(g.opzioni), if (g.vetro) "si" else "no", "${size.width}x${size.height}", hz.testo(1), ritmo.hz.testo(1), mossi.size,
       gpu.mediana.testo(), gpu.p95.testo(), gpu.massimo.testo(), gpu.oltre(4f), gpu.oltre(5f), gpu.oltre(8.3f),
       p.mediana.testo(), p.p95.testo(), p.massimo.testo(), r.mediana.testo(), r.p95.testo(), r.massimo.testo(), t.mediana.testo(), t.p95.testo(), t.massimo.testo(), t.oltre(8.3f),
-      ritmo.saltati, (avvio.maxOfOrNull { it.totale } ?: 0f).testo(), fermi.size, caldo, calore(), nota(coperta), epoca(via), epoca(fineMoto)).joinToString(";"))
+      ritmo.saltati, (avvio.maxOfOrNull { it.totale } ?: 0f).testo(), fermi.size, caldo, calore(), nota(coperta), epoca(via), epoca(fineMoto), fermi.joinToString(" ") { ((it.vsync - fineMoto) / 1_000_000L).toString() }).joinToString(";"))
     crudi.appendText(mossi.joinToString("") { "${g.nome};${c.nome};${it.vsync};${it.gpu.testo(3)};${it.principale.testo(3)};${it.resa.testo(3)};${it.totale.testo(3)}\n" })
     metri.dimentica(fineMoto + 2_300_000_000L)
   }
@@ -169,6 +179,6 @@ class Misura(private val activity: Activity, private val banco: Banco, private v
     const val Etichetta = "SabbiaMisura"
     const val Testata = "giro;caso;resa;goccia;pixel;hz;hz_veri;fotogrammi;gpu_mediana;gpu_95;gpu_massimo;gpu_oltre_4;gpu_oltre_5;gpu_oltre_8,3;" +
       "principale_mediana;principale_95;principale_massimo;resa_mediana;resa_95;resa_massimo;totale_mediana;totale_95;totale_massimo;totale_oltre_8,3;" +
-      "saltati;avvio_massimo;fermi;gradi_prima;stato_prima;margine_prima;gradi_dopo;stato_dopo;margine_dopo;nota;inizio;fine"
+      "saltati;avvio_massimo;fermi;gradi_prima;stato_prima;margine_prima;gradi_dopo;stato_dopo;margine_dopo;nota;inizio;fine;fermi_dopo_ms"
   }
 }

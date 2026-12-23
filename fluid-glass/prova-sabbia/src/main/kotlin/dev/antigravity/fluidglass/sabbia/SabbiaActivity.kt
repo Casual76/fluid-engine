@@ -90,7 +90,7 @@ import kotlinx.coroutines.withContext
  *
  * | extra | valori |
  * |---|---|
- * | `misura` | `sessione` (tutto, con le pause), `tablet` (il lavoro vero, nove minuti), oppure `base`, `telefono`, `vetro`, `vetrotelefono`, `scorciatoie`, `prova`, anche piu' d'uno con la virgola |
+ * | `misura` | `sessione` (tutto, con le pause), `dispositivo` (il lavoro vero, nove minuti, uguale su telefono e tablet), oppure `base`, `telefono`, `vetro`, `vetrotelefono`, `scorciatoie`, `prova`, anche piu' d'uno con la virgola |
  * | `calore` | minuti di fila di una scena sola, dopo i giri |
  * | `finestraPiena` | `true`: misura anche dentro una finestra, se e' grande quanto lo schermo; lo scrive nella nota |
  * | `scena` | quale, per `calore`: il nome di un caso, di serie `2 sole` |
@@ -140,8 +140,11 @@ class SabbiaActivity : ComponentActivity() {
   }
 
   companion object {
+    /** Un tablet si misura sdraiato, un telefono in piedi: e' il verso in cui si guarda l'app. */
+    fun largo(a: Activity) = a.resources.configuration.smallestScreenWidthDp >= 600
+
     fun orienta(a: Activity, f: Formato) {
-      a.requestedOrientation = if (f == Formato.Intero) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      a.requestedOrientation = if (f == Formato.Intero && largo(a)) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
   }
 }

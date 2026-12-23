@@ -40,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.aiui.fluidAiDimmed
+import dev.antigravity.fluidengine.aiui.fluidAiLit
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.sample.CV05GroupShaders
@@ -54,6 +55,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.wear.fluidWearLit
 import java.time.Duration
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -299,4 +301,53 @@ class R40B4bFadeRulesTest {
 
   @Test fun `il movimento ridotto acceso a meta' chiude la dissolvenza, in engine-ai-ui`() =
     cut("fluidAiDimmed") { fluidAiDimmed(it, 0.38f) }
+
+  /**
+   * Il movimento ridotto acceso e tolto in fretta a meta' di una dissolvenza: il controllo e' gia' arrivato, e quando il
+   * movimento torna non riprende niente. Tutti i modi con cui l'engine sfuma, telefono, AI e orologio.
+   */
+  @Test fun `il movimento ridotto acceso e tolto in fretta non riaccende niente`() {
+    val ways = listOf("fluidDimmed", "fluidAiDimmed", "fluidDimDriver", "fluidEnabledAmount", "fluidAiLit", "fluidWearLit")
+    var reduced by mutableStateOf(false)
+    val wrong = ArrayList<String>()
+    on = true
+    bench(ThemeMode.LIGHT, Color.White, body = {
+      CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(if (reduced) 0f else 1f)) {
+        Column {
+          for (way in ways) {
+            val dimmed = when (way) {
+              "fluidDimmed" -> Modifier.fluidDimmed(on, 0.38f)
+              "fluidAiDimmed" -> Modifier.fluidAiDimmed(on, 0.38f)
+              "fluidDimDriver" -> rememberFluidDim(on, 0.38f).let { Modifier.fluidDimDriver(it, on).fluidDimmed(it) }
+              "fluidEnabledAmount" -> Modifier.alpha(0.38f + 0.62f * fluidEnabledAmount(on))
+              "fluidAiLit" -> Modifier.alpha(0.38f + 0.62f * fluidAiLit(on).value)
+              else -> Modifier.alpha(0.38f + 0.62f * fluidWearLit(on).value)
+            }
+            Box(Modifier.size(40.dp).at(way).then(dimmed).background(Color.Black))
+          }
+        }
+      }
+    }) {
+      // Verso lo spento e verso l'acceso; il movimento ridotto dura uno, tre o sei fotogrammi.
+      for (target in listOf(false, true)) for ((from, to) in listOf(4 to 7, 4 to 5, 3 to 9)) {
+        on = !target
+        repeat(20) { step() }
+        on = target
+        val seen = ways.associateWith { ArrayList<Int>() }
+        for (i in 0 until 18) {
+          if (i == from) reduced = true
+          if (i == to) reduced = false
+          val b = shot()
+          for (way in ways) seen.getValue(way) += gray(b, way)
+          b.recycle()
+        }
+        val end = if (target) 0 else 158
+        for ((way, values) in seen) {
+          println("B4B movimento ridotto a colpi $way acceso=$target $from-$to | " + values.joinToString(" "))
+          if (values.drop(from + 1).any { abs(it - end) > 3 }) wrong += "$way acceso=$target $from-$to: $values"
+        }
+      }
+    }
+    assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+  }
 }

@@ -42,6 +42,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.antigravity.fluidengine.wear.fluidWearLit
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
 import kotlin.math.roundToInt
 
@@ -105,17 +106,12 @@ fun FluidWearToggleRow(
     label = "fluid wear switch",
   )
   // Si spegne e si accende con la dissolvenza breve di tutti i controlli (R40): letta nel layer, senza ricomporre.
-  val opacity = animateFloatAsState(
-    targetValue = if (enabled) 1f else DisabledAlpha,
-    animationSpec = if (reducedMotion) snap() else FluidMotion.fadeOut(EnabledFadeMillis),
-    label = "fluid wear enabled",
-  )
+  val lit = fluidWearLit(enabled)
   Row(
     modifier = modifier
       .fillMaxWidth()
       .heightIn(min = FluidWearDimens.MinTouchTarget)
-      // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
-      .graphicsLayer { alpha = if (!reducedMotion) opacity.value else if (enabled) 1f else DisabledAlpha }
+      .graphicsLayer { alpha = DisabledAlpha + (1f - DisabledAlpha) * lit.value }
       // Il suono è dell'interruttore (`ToggleOn`/`ToggleOff`) e non del `Tap` della riga: `haptic = null` spegne i colpi del
       // contatto e del rilascio, e `onClick` suona il suo.
       .fluidPressable(
@@ -329,6 +325,3 @@ private val ThumbSize = 18.dp
 private val ThumbInset = 3.dp
 private const val TrackOffAlpha = 0.28f
 private const val DisabledAlpha = 0.38f
-
-/** Quanto dura la dissolvenza di un controllo che si spegne o si accende: come in tutto l'engine (`FluidDimMillis`). */
-private const val EnabledFadeMillis = 150

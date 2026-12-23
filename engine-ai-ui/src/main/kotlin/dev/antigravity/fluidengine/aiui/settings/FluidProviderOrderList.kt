@@ -1,7 +1,5 @@
 package dev.antigravity.fluidengine.aiui.settings
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,10 +23,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.aiui.fluidAiLit
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.FluidMotion
-import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.DragHandle
@@ -180,15 +177,8 @@ private const val ArrowDisabledAlpha = 0.38f
 @Composable
 private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
   // La dissolvenza breve di tutti i controlli che si spengono o si accendono (R40).
-  val still = LocalFluidMotionPolicy.current.reducedMotion
-  val lit = if (enabled) 0.8f else ArrowDisabledAlpha
-  val fading by animateFloatAsState(
-    targetValue = lit,
-    animationSpec = if (still) snap() else FluidMotion.fadeOut(150),
-    label = "fluid provider arrow",
-  )
-  // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
-  val opacity = if (still) lit else fading
+  val lit by fluidAiLit(enabled)
+  val opacity = ArrowDisabledAlpha + (0.8f - ArrowDisabledAlpha) * lit
   Box(
     modifier = Modifier
       .size(36.dp)

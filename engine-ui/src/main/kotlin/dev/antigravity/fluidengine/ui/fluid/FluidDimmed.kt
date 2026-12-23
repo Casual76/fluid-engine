@@ -2,10 +2,9 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -382,11 +381,17 @@ internal fun rememberFluidDim(enabled: Boolean, disabledAlpha: Float): FluidDim 
 @Composable
 internal fun fluidEnabledAmount(enabled: Boolean): Float {
   val scale = LocalFluidMotionPolicy.current.specScale
-  val amount by animateFloatAsState(
-    if (enabled) 1f else 0f,
-    if (scale <= 0f) snap() else tween((FluidDimMillis * scale).roundToInt(), easing = LinearEasing),
-    label = "fluid enabled",
-  )
-  // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
-  return if (scale > 0f) amount else if (enabled) 1f else 0f
+  val goal = if (enabled) 1f else 0f
+  val amount = remember { mutableFloatStateOf(goal) }
+  // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita: è il valore che arriva, non solo quello
+  // mostrato, così se il movimento torna subito dopo non c'è niente da riprendere.
+  if (scale <= 0f) amount.floatValue = goal
+  LaunchedEffect(goal, scale) {
+    if (scale > 0f && amount.floatValue != goal) {
+      animate(amount.floatValue, goal, animationSpec = tween((FluidDimMillis * scale).roundToInt(), easing = LinearEasing)) { value, _ ->
+        amount.floatValue = value
+      }
+    }
+  }
+  return amount.floatValue
 }

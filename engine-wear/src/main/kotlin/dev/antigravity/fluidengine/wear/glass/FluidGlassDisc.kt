@@ -1,7 +1,5 @@
 package dev.antigravity.fluidengine.wear.glass
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -25,17 +23,16 @@ import androidx.compose.ui.unit.max
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
-import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassOptics
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
-import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
+import dev.antigravity.fluidengine.wear.fluidWearLit
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.wear.ambient.LocalFluidWearAmbient
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
@@ -150,14 +147,7 @@ fun FluidGlassDisc(
       contentAlignment = Alignment.Center,
     ) {
       // A disc that cannot be pressed says so with its glyph; the glass itself stays the same pane.
-      val still = LocalFluidMotionPolicy.current.reducedMotion
-      val fading by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0f,
-        animationSpec = if (still) snap() else FluidMotion.fadeOut(EnabledFadeMillis),
-        label = "fluid disc enabled",
-      )
-      // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
-      val lit = if (!still) fading else if (enabled) 1f else 0f
+      val lit by fluidWearLit(enabled)
       val quiet = contentColor.copy(alpha = DisabledContentAlpha)
       CompositionLocalProvider(LocalContentColor provides if (lit >= 1f) contentColor else lerp(quiet, contentColor, lit)) {
         content()
@@ -167,6 +157,3 @@ fun FluidGlassDisc(
 }
 
 private const val DisabledContentAlpha = 0.38f
-
-/** Quanto dura la dissolvenza di un controllo che si spegne o si accende: come in tutto l'engine (`FluidDimMillis`). */
-private const val EnabledFadeMillis = 150

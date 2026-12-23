@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import kotlinx.coroutines.Job
@@ -61,7 +63,9 @@ import kotlinx.coroutines.launch
  *   modo.
  * - **Tenuto premuto ripete**, come `UIStepper.autorepeat` (di serie in Apple): dopo il click lungo un passo ogni 150
  *   ms, poi ogni 100 e, dopo venti passi, ogni 50 (i tempi sono a occhio: Apple non li documenta). Ogni passo ripetuto e'
- *   un `Tick`; il primo e' il click del tasto.
+ *   un `Tick`; il primo e' il click del tasto. La ripetizione e' del dito e del segno che l'hanno cominciata: finisce se il
+ *   dito si alza, esce dal suo segno (piu' 16 dp) o lo prende una lista, e se lo stepper si spegne. Rientrare o riaccendere
+ *   non la riprende: serve una pressione nuova.
  * - **Ai capi** la meta' che non puo' andare oltre si spegne (il segno al 30%, come la meta' disabilitata di Apple) e
  *   non fa niente.
  * - **Per chi legge lo schermo** e' un nodo solo: il nome ([label]), il valore come stato ([valueText]) e due azioni,
@@ -103,6 +107,10 @@ fun FluidStepper(
   require(step > 0) { "il passo dello stepper deve essere positivo: era $step" }
   val current by rememberUpdatedState(value)
   val onChange by rememberUpdatedState(onValueChange)
+  // Letti dal gesto e dalla ripetizione, che durano piu' di una composizione.
+  val lit by rememberUpdatedState(enabled)
+  val limits by rememberUpdatedState(range)
+  val stride by rememberUpdatedState(step)
   val haptics = LocalFluidHaptics.current
   val labels = LocalFluidLabels.current
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -116,24 +124,21 @@ fun FluidStepper(
     if (next != current) onChange(next)
     next != current
   }
-  // Spento col dito ancora giù: la ripetizione smette con lui, e quel dito non conta più nemmeno se lo stepper si riaccende
-  // prima che si alzi. La metà toccata la scrive il prossimo contatto.
-  if (!enabled) SideEffect {
-    touch.repeat?.cancel()
-    touch.side = null
+  // Spento col dito ancora giù: quella pressione è finita, anche se lo stepper si riaccende prima che il dito si alzi.
+  if (!enabled) SideEffect { touch.press?.end() }
+  val onClick: () -> Unit = {
+    touch.press?.takeIf { it.counts }?.let { stepOnce(it.side == FluidStepperSide.Increment) }
   }
-  val onClick: () -> Unit = { touch.side?.let { stepOnce(it == FluidStepperSide.Increment) } }
   val onLongClick: (() -> Unit)? = if (!repeatOnHold) {
     null
   } else {
     val hold: () -> Unit = hold@{
-      val up = (touch.side ?: return@hold) == FluidStepperSide.Increment
-      touch.repeat?.cancel()
-      touch.repeat = scope.launch {
+      val press = touch.press?.takeIf { it.held } ?: return@hold
+      press.repeat = scope.launch {
         var shown = current
         var count = 0
-        while (touch.held) {
-          val next = fluidStepperNext(shown, step, range, up)
+        while (press.held) {
+          val next = fluidStepperNext(shown, stride, limits, up = press.side == FluidStepperSide.Increment)
           if (next == shown) break
           shown = next
           onChange(next)
@@ -158,24 +163,29 @@ fun FluidStepper(
       if (canDecrement) add(CustomAccessibilityAction(labels.dateTimeDecrease) { stepOnce(false) })
     }
   }
-  // La meta' toccata e il dito ancora giu', letti prima di chiunque altro e senza consumare niente: il click e il
-  // click lungo del tasto sanno cosi' quale meta' e' stata premuta, e la ripetizione sa quando smettere.
+  // La pressione comincia qui, prima di chiunque altro e senza consumare niente: il click e il click lungo del tasto sanno
+  // cosi' quale segno e' stato premuto, e se vale ancora. Una sola per volta: `awaitEachGesture` ne riapre una quando tutte
+  // le dita si sono alzate, quindi un secondo dito non ne comincia e non ne eredita.
   val sideTracking = Modifier.pointerInput(rtl) {
     awaitEachGesture {
       val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-      touch.side = fluidStepperSide(down.position.x, size.width.toFloat(), rtl)
-      touch.held = true
+      val press = FluidStepperPress(fluidStepperSide(down.position.x, size.width.toFloat(), rtl), lit)
+      touch.press?.end()
+      touch.press = press
       try {
         while (true) {
           // Nel passaggio Final, che arriva per ultimo: se la lista ha preso il dito (ha consumato uno spostamento per
-          // scorrere), la ripetizione smette anche se il dito e' ancora giu'. Il primo Final e' quello del down stesso,
+          // scorrere), la pressione finisce anche se il dito e' ancora giu'. Il primo Final e' quello del down stesso,
           // che il `clickable` ha gia' consumato: non e' una lista, e `fluidStepperFingerLost` lo sa.
           val event = awaitPointerEvent(PointerEventPass.Final)
           val change = event.changes.firstOrNull { it.id == down.id } ?: break
+          if (!change.pressed) press.lift()
           if (fluidStepperFingerLost(change.pressed, change.previousPressed, change.isConsumed)) break
+          if (!fluidStepperOnSide(change.position, size.toSize(), press.side, rtl, FluidPressClickSlack.toPx())) break
         }
       } finally {
-        touch.held = false
+        // Preso da una lista, uscito dal suo segno, annullato: non si riprende, nemmeno se il dito rientra.
+        if (press.held) press.end()
       }
     }
   }
@@ -281,11 +291,41 @@ private fun FluidStepperGlyph(plus: Boolean, color: Color, can: Boolean) {
   }
 }
 
-/** La meta' toccata e il dito giu': scritti dal gesto, letti dal click e dalla ripetizione, mai dal disegno. */
+/** L'ultima pressione: la scrive il gesto, la leggono il click e la ripetizione, mai il disegno. */
 private class FluidStepperTouch {
-  var side: FluidStepperSide? = null
-  var held: Boolean = false
+  var press: FluidStepperPress? = null
+}
+
+/**
+ * Una pressione dello stepper, dal dito che scende a quando finisce. E' tutto cio' che click e ripetizione guardano: il
+ * segno e' quello sotto il dito al contatto ([side]) e la ripetizione e' sua ([repeat]), quindi non puo' passare al dito o
+ * al segno dopo. Vale solo se lo stepper era acceso al contatto e lo e' rimasto: chi la chiude ([end]) la chiude per sempre.
+ */
+internal class FluidStepperPress(val side: FluidStepperSide, enabled: Boolean) {
+  private enum class Phase { Held, Lifted, Over }
+
+  private var phase = if (enabled) Phase.Held else Phase.Over
+
+  /** La ripetizione partita da questa pressione. */
   var repeat: Job? = null
+
+  /** Il dito e' ancora giu' sul suo segno: si puo' ripetere. */
+  val held: Boolean get() = phase == Phase.Held
+
+  /** Un click di questa pressione fa un passo. */
+  val counts: Boolean get() = phase != Phase.Over
+
+  /** Il dito si e' alzato dov'era: la ripetizione smette, il click vale. */
+  fun lift() {
+    if (phase == Phase.Held) phase = Phase.Lifted
+    repeat?.cancel()
+  }
+
+  /** Lo stepper si e' spento, o il dito non e' piu' suo: niente ripetizione e niente click. */
+  fun end() {
+    phase = Phase.Over
+    repeat?.cancel()
+  }
 }
 
 /** Quale meta' dello stepper. */
@@ -314,6 +354,16 @@ internal const val FluidStepperDisabledAlpha = 0.38f
 internal fun fluidStepperSide(x: Float, width: Float, rtl: Boolean): FluidStepperSide {
   val left = x < width / 2f
   return if (left != rtl) FluidStepperSide.Decrement else FluidStepperSide.Increment
+}
+
+/**
+ * Se il dito in [position] e' ancora sul segno [side] di uno stepper grande [size]: la sua meta' piu' [slack] per lato, lo
+ * stesso margine entro cui un tasto dell'engine conta un dito come suo ([FluidPressClickSlack]).
+ */
+internal fun fluidStepperOnSide(position: Offset, size: Size, side: FluidStepperSide, rtl: Boolean, slack: Float): Boolean {
+  val half = Size(size.width / 2f, size.height)
+  val start = if ((side == FluidStepperSide.Decrement) != rtl) 0f else half.width
+  return fluidPressInside(Offset(position.x - start, position.y), half, Size(slack, slack))
 }
 
 /**

@@ -1,8 +1,12 @@
 package dev.antigravity.fluidengine.aiui
 
 import androidx.compose.animation.core.animate
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -107,4 +111,24 @@ private class FluidAiDimmedNode(private var enabled: Boolean, private var disabl
       }
     }
   }
+}
+
+/**
+ * Quanto è acceso un controllo, uno o zero con la stessa dissolvenza in mezzo, per chi cambia un **colore** e non
+ * l'opacità (le frecce dell'ordine dei fornitori): la `fluidEnabledAmount` di engine-ui, che è interna al suo modulo.
+ */
+@Composable
+internal fun fluidAiLit(enabled: Boolean): State<Float> {
+  val still = LocalFluidMotionPolicy.current.reducedMotion
+  val goal = if (enabled) 1f else 0f
+  val lit = remember { mutableFloatStateOf(goal) }
+  // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita: è il valore che arriva, non solo quello
+  // mostrato, così se il movimento torna subito dopo non c'è niente da riprendere.
+  if (still) lit.floatValue = goal
+  LaunchedEffect(goal, still) {
+    if (!still && lit.floatValue != goal) {
+      animate(lit.floatValue, goal, animationSpec = FluidMotion.fadeOut(EnabledFadeMillis)) { value, _ -> lit.floatValue = value }
+    }
+  }
+  return lit
 }

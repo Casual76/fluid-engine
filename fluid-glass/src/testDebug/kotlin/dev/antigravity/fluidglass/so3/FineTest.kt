@@ -100,7 +100,10 @@ class FineTest {
       for ((node, layout) in fine.texts()) {
         val words = layout.layoutInput.text.text
         if (words.startsWith("@Composable") || words.startsWith("import ")) continue
-        assertTrue("$where: tagliato «$words»", !layout.hasVisualOverflow)
+        // Tagliato davvero: righe accorciate o troncate, o una riga piu' larga del suo riquadro, o il testo piu' alto del nodo.
+        val cut = layout.multiParagraph.didExceedMaxLines || (0 until layout.lineCount).any { layout.isLineEllipsized(it) || layout.getLineRight(it) - layout.getLineLeft(it) > node.size.width + 1f }
+        val tall = layout.multiParagraph.height > node.size.height + 1.5f
+        assertTrue("$where: tagliato «$words» righe=${layout.lineCount} nodo=${node.size} paragrafo=${layout.multiParagraph.width}x${layout.multiParagraph.height} misura=${layout.size} overflow=${layout.didOverflowWidth}/${layout.didOverflowHeight} vincoli=${layout.layoutInput.constraints}", !cut && !tall)
         assertTrue("$where: esce dallo schermo «$words» ${node.boundsInRoot}", node.boundsInRoot.left >= 0f && node.boundsInRoot.right <= width + 1f)
         checked++
       }

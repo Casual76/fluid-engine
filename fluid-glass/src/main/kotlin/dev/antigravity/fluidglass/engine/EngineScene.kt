@@ -278,7 +278,8 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
       val storeY = max(gap(geometry.linksTop), gainY + gain.height + gap(16f))
       val titleY = gap(geometry.makersBaseline) - makersTitle[FirstBaseline]
       val linksY = max(gap(geometry.linksTop), panelTop + panel.height + gap(14f))
-      val stepsY = max(gap(geometry.stepsTop), max(storeY + store.height, linksY + links.height) + gap(14f))
+      // Fra la riga dello Store e «Rivedi un passo» la pagina lascia 8 dp: con di piu' non sta in uno schermo.
+      val stepsY = max(gap(geometry.stepsTop), max(storeY + store.height, linksY + links.height) + gap(8f))
       layout(constraints.maxWidth, stepsY + steps.height + gap(20f) + s.insets.bottom) {
         gain.place(x, gainY); store.place(x, storeY)
         makersTitle.place(rx, titleY); tabs.place(rx, gap(geometry.tabsTop)); panel.place(rx, panelTop); links.place(rx, linksY)

@@ -282,7 +282,7 @@ internal fun BoxScope.FluidAnchoredBar(
   val withdrawn = barSpec?.minimize?.hidden == true
   val declaration = if (withdrawn) FluidPageBarEmpty else registeredDeclaration
   val swap = remember(state) { FluidBarTitleSwap() }
-  val birth = rememberBarBirthRegion(state)
+  val birth = rememberBarBirthRegion(state, if (awaited) null else barSpec != null)
   val finger = remember(state) { FluidBarFingerMorph(state) }
   val followFinger = FluidPageBarDiagnostics.gestureFollowsFinger
   val policy = LocalFluidMotionPolicy.current
@@ -843,15 +843,32 @@ internal fun BoxScope.FluidAnchoredBar(
  * contenitore mostra vetro e contenuto dal suo primo passo d'orologio, cioè dal fotogramma dopo: la barra restava vuota per
  * un fotogramma, avatar compreso. Col vetro di nascita di M-147 c'è tutto dal primo. La zona va data **sotto** il contesto
  * della pagina, che ne porta una sua (di solito nessuna). Costa solo alla nascita di un contenitore; da ferma niente.
+ *
+ * R40 · Fa eccezione la barra che **arriva con la sua pagina** dove prima non ce n'era nessuna (da «Nessuna mail aperta» alla
+ * mail): la copre la transizione, e il vetro di nascita costerebbe una cattura per tasto proprio nel fotogramma
+ * dell'entrata (M-147). [present]: se la pagina della barra ne ha una; null finché non l'ha ancora detto.
  */
 @Composable
-private fun rememberBarBirthRegion(state: FluidPageHostState): FluidGlassBirthRegion {
-  val region = remember(state) { FluidGlassBirthRegion(parent = null) }
-  LaunchedEffect(region) {
+private fun rememberBarBirthRegion(state: FluidPageHostState, present: Boolean?): FluidGlassBirthRegion {
+  val host = remember(state) { FluidGlassBirthRegion(parent = null) }
+  LaunchedEffect(host) {
     withFrameNanos { }
-    region.shown = true
+    host.shown = true
   }
-  return region
+  val seen = remember(state) { FluidBarSeen() }
+  LaunchedEffect(seen, present) {
+    if (present == null) return@LaunchedEffect
+    if (present) withFrameNanos { }
+    seen.bar = present
+  }
+  return remember(host, seen) {
+    FluidGlassBirthRegion(host, gate = { seen.bar || Snapshot.withoutReadObservation { !state.isMoving } })
+  }
+}
+
+/** Se la barra dell'host era già in vista nel fotogramma prima. Non è stato: si legge una volta, quando nasce un contenitore. */
+private class FluidBarSeen {
+  var bar: Boolean = false
 }
 
 /** F8.128 · Un campo in alto che la barra dell'host compone: di [page], con la barra [spec]. */

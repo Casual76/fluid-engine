@@ -14,10 +14,12 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.s03.ShadeScene
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -139,6 +141,34 @@ class OmbraGestoTest {
       scena.rest()
       scena.ui { scena.journey.go(Step.Shade, null, seamless = false) }; scena.rest()
     }
+  }
+
+  /** Ripensandoci a meta' del passaggio 2>3 e' la targa, il passo «d'arrivo», che se ne va, e il vetro torna goccia. */
+  @Test fun `tornando indietro a meta' del passaggio dal sole la scritta non si taglia`() {
+    show()
+    fun width() = compose.onNodeWithTag(ShadeScene.WordsTag, useUnmergedTree = true).fetchSemanticsNode().size.width
+    val whole = width()
+    scena.ui { scena.journey.go(Step.Sun, null, seamless = false) }; scena.rest()
+    scena.ui { scena.journey.go(Step.Shade, null, seamless = false) }; scena.frames(34)
+    val shade = scena.journey.slots.first { it.step == Step.Shade }
+    scena.ui { scena.journey.commitBack() }
+    var seen = 0
+    repeat(12) { scena.frame(); if (shade.presence > .05f) { assertEquals("fotogramma $it", whole, width()); seen++ } }
+    assertTrue("il passaggio non si e' visto: $seen", seen > 0)
+  }
+
+  // Prima di Android 13 l'engine non legge lo sfondo: il lato lo da' il guscio dalla duna, e il passo si completa col gesto.
+  @Test @Config(sdk = [32]) fun `su Android 12 la scritta segue la duna e il passo si riesce`() = turnsOn()
+  @Test @Config(sdk = [28]) fun `su Android 9 la scritta segue la duna e il passo si riesce`() = turnsOn()
+
+  private fun turnsOn() {
+    show()
+    assertEquals("Al sole", scena.said(Targa)); assertFalse(scena.journey.current.isDone)
+    dragTo(Offset(180f, 515f))
+    assertEquals("All’ombra", scena.said(Targa)); assertTrue("il passo non si riesce col gesto", scena.journey.current.isDone)
+    assertEquals(1, scena.haptics.played.count { it == FluidHapticEvent.Threshold })
+    dragTo(Offset(180f, 199f))
+    assertEquals("Al sole", scena.said(Targa)); assertEquals(2, scena.haptics.played.count { it == FluidHapticEvent.Threshold })
   }
 
   @Test fun `girando il tablet la targa resta dal suo lato`() {

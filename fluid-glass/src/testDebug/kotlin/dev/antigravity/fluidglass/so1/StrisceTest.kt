@@ -177,6 +177,7 @@ class StrisceTest {
   @Test @Config(qualifiers = "en-w360dp-h780dp-port-mdpi", fontScale = 2f) fun `testo al 200 per cento in inglese`() = both("testo-200-inglese")
   @Test fun `tema scuro`() { settings = EngineSettings(themeMode = ThemeMode.DARK); both("tema-scuro") }
   @Test @Config(sdk = [32]) fun `android 12`() = both("android-12")
+  @Test @Config(sdk = [28]) fun `android 9`() = both("android-9")
 
   // --- il contrasto nel punto peggiore
 

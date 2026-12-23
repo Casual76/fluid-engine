@@ -44,7 +44,7 @@ Apache-2.0 di Kyant (`LICENSES/AndroidLiquidGlass.md`).
 allocazione per cambio di progresso è l'istantanea di `shape`, voluta. Contiene: `mode` (`PlanModeSlabs` 0 o `PlanModePoly` 1), fino a
 8 pezzi (6 fino alla 3.x; rettangolo come centro+mezze misure, quattro raggi, raggio di fusione per pezzo; per il materiale
 nuovo anche i raggi e il raccordo che il campo vede, `fieldRadii` e `fieldSmooth`, cioè la regola forma → piano di
-`glassSurface`, e quanto il collo è vivo, `fusion`, zero a riposo), fino a 96 vertici di un anello, `soften`
+`glassSurface`, e quanto il collo è vivo, `fusion`, di serie zero a riposo), fino a 96 vertici di un anello, `soften`
 (erosione del campo poligonale: `PolySoftenPx` 3 px, per sciogliere le faccette del campionamento), `silhouette` (il `Path` condiviso da tinta,
 bordo e maschera: *per costruzione raccontano la stessa sagoma*), i riquadri `bounds` (quello del corpo) e `contentBounds`
 (dove posare il contenuto), `contentClipRect`, `dropRest`/`dropReach`, `silhouetteRoundRect` (un `RoundRect` solo se la forma è davvero una
@@ -143,10 +143,17 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
 - **Il margine della cattura** è uno per tutta la vita della superficie (`glassTravelPaddingDp`: la sfocatura piena del
   ruolo alla crescita massima dei grandi), e la cattura è a risoluzione piena (`PhysicsLiquidCaptureScale` = 1): filo e
   riflesso sono nella cattura, e a risoluzione ridotta uscirebbero più molli della lastra a cui la superficie passa il posto.
-- **Il collo** esiste solo in viaggio (`travelFusion`, la durata in `GlassLiquidTravel.neck`): a riposo i pezzi sono
+- **Il collo** di serie esiste solo in viaggio (`travelFusion`, la durata in `GlassLiquidTravel.neck`): a riposo i pezzi sono
   staccati del tutto; nel collo un contorno solo, senza piega (la cupola si spegne sull'asse fra due pezzi). Dove più
   pezzi si fondono in uno, normale e centro si pesano dove i pezzi si sovrappongono (`pieceSoft`): niente cuciture nella
   lente. Mentre la goccia si calma il campo dell'anello va verso quello della lastra che la sostituirà (`restBlend`).
+
+- Con `FluidForm.Group.restFused`, il collo sale come in viaggio e poi segue la distanza tra i pezzi.
+  `fuseByDistance` applica al piano il limite del varco minimo (`physicsNeckReachCoordinate`, codificato
+  con `physicsNeckEncode`). Ogni raccordo si restringe poi sul proprio varco. Il piano della posa usa
+  la stessa regola. `trackDetachedPairs` ricorda le coppie separate per evitare riagganci al tremolio
+  del dito. `GlassFieldKernel8` e `GlassShadowMask8` leggono lo stesso `pieceBlend`. Il percorso separato
+  di `FluidPhysicsShadow.kt` serve al vetro di prima.
 
 **Come si verifica.** `GlassRecipeParityTest` (ferma = la `glassSurface` della stessa forma; i capi di un viaggio = la
 superficie ferma; la tabella dei percorsi), `PhysicsLiquidTest`, `F1b2GeometryTest`, e sul banco le scene

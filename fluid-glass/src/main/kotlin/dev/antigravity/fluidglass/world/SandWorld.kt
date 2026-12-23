@@ -27,12 +27,14 @@ import kotlinx.coroutines.withContext
  * Si usa dal filo principale, salvo [prepare]. [draw] su un passo mai preparato funziona, ma fa i conti li' per li'.
  *
  * @param options la resa; nullo, quella di serie per la finestra ([SandOptions.forWindow]).
+ * @param pace decide se questo dispositivo ha bisogno di meno pixel ([SandPace]); nullo, la resa non cambia mai. Non vale quando c'e' [options].
  * @param density pixel per dp della finestra. @param largeText il testo di sistema e' al 200%: il titolo sale, come nella pagina.
  */
 class SandWorld(
   private val density: Float,
   private val largeText: Boolean = false,
   private val assets: AssetManager? = null,
+  private val pace: SandPace? = null,
   private val options: () -> SandOptions? = { null },
 ) : World {
   private val store = SandStore()
@@ -40,7 +42,25 @@ class SandWorld(
   private val images = SandImages(assets)
   private var prepared by mutableIntStateOf(0)
 
-  private fun chosen(layout: SandLayout): SandOptions = options() ?: SandOptions.forWindow(layout.widthPx, layout.heightPx)
+  /** La risoluzione scelta da [pace] e gia' in uso. Diversa da quella scelta solo fra la decisione e il passaggio dopo. */
+  @Volatile private var adopted: Float? = pace?.scale
+  private var inPassage = false
+
+  private fun chosen(layout: SandLayout): SandOptions = options() ?: SandOptions.forWindow(layout.widthPx, layout.heightPx).let { o -> adopted?.let { o.copy(scale = minOf(it, o.scale)) } ?: o }
+
+  /** Ascolta il ritmo, e adotta la scelta quando un passaggio comincia: il fronte la nasconde. */
+  private fun follow(layout: SandLayout, passage: Boolean) {
+    val pace = pace ?: return
+    if (options() != null) return
+    val starts = passage && !inPassage; inPassage = passage
+    if (starts && pace.scale != adopted && painter != null && store.hasGrain(layout.pxPerDp * (pace.scale ?: 1f))) adopted = pace.scale
+    val now = chosen(layout).scale
+    if (pace.frame(System.nanoTime(), now)) {
+      // La grana di quella risoluzione si calcola adesso, su un altro filo: al passaggio dopo e' pronta.
+      val density = layout.pxPerDp * (pace.scale ?: 1f)
+      kotlin.concurrent.thread(name = "grana") { store.grain(density) }
+    }
+  }
 
   /** Solo per il banco: quante volte si disegna tutto ([SandPainter.load]). */
   internal fun load(times: Int) { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) painter?.load = times }
@@ -63,7 +83,7 @@ class SandWorld(
     val canvas = drawContext.canvas.nativeCanvas
     if (painter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated) {
       painter.draw(canvas, layout, chosen(layout), from, to, front, input)
-      if (painter.isCold) prepared++
+      if (painter.isCold) { prepared++; pace?.skip() } else follow(layout, front != null && from != to)
     } else {
       images.draw(canvas, layout, from, to, front, input)
     }
@@ -81,6 +101,7 @@ internal class SandStore {
 
   fun noise(): Bitmap = bitmaps.getOrCompute("rumore") { SandTables.noise() }
   fun grain(pxPerDp: Float): Bitmap = ((pxPerDp * 64f).roundToInt()).let { k -> bitmaps.getOrCompute("grana" to k) { SandTables.grain(k / 64f) } }
+  fun hasGrain(pxPerDp: Float): Boolean = ("grana" to (pxPerDp * 64f).roundToInt()) in bitmaps.keys
   fun digit(d: Int): Bitmap = bitmaps.getOrCompute("cifra" to d) { SandTables.digit(d) }
   fun relief(place: SandPlace, landscape: Boolean): SandTables.Relief = reliefs.getOrCompute(place to landscape) { SandTables.relief(place, landscape) }
 

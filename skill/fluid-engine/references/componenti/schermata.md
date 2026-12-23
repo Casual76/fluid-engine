@@ -246,8 +246,9 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   trentina di px più a destra e 17 px più in basso, sopra i chip. Ora anche la cima si aggiorna al suo posto e il titolo è
   uno solo, fermo sopra i chip. La scena è in «Elementi nuovi» → R39 · Titolo grande e fascia del tablet.
   **Anche con l'host dentro la navigazione** (R39.3, E-155): con un `FluidNavHost` dentro la `FluidAdaptiveNavigation`, per
-  esempio uno per scheda, aprendo o chiudendo la barra laterale il titolo restava ingrandito e fuori posto, o spariva, fino al
-  cambio di scheda. Ora resta sopra il primo elemento, della sua misura, durante la corsa e da fermo. L'app non cambia niente.
+  esempio uno per scheda, aprendo o chiudendo la barra laterale, o ruotando il tablet, il titolo restava ingrandito e fuori
+  posto, o spariva, fino al cambio di scheda. Ora resta sopra il primo elemento, della sua misura, durante la corsa e da
+  fermo. L'app non cambia niente.
 - *Col telefono in orizzontale il titolo parte agganciato* (F8.107, M-111 di Pampa Mail, scelta D-92 di Alessio). Con la
   finestra **più bassa di 480 dp e più larga che alta** (il confine dell'altezza compatta: un telefono in orizzontale; il
   Tab S9 in orizzontale, alto 753 dp, e un pieghevole aperto no) il titolo grande non si mostra: il titolo sta nella barra

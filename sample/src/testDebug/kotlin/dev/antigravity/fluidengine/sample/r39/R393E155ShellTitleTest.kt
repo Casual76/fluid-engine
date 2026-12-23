@@ -60,6 +60,7 @@ import java.io.File
 import java.time.Duration
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -99,7 +100,8 @@ class R393E155ShellTitleTest {
     val label: String,
     val tab: String,
     val shell: Shell,
-    val healthyGlass: Boolean = true,
+    /** Il vetro nuovo. Di serie quello di riserva: qui il titolo si comporta allo stesso modo, e ogni disegno costa molto meno. */
+    val healthyGlass: Boolean = false,
     val jump: Boolean = false,
     /** Un fotogramma guardato ogni tanti. */
     val every: Int = 1,
@@ -184,7 +186,8 @@ class R393E155ShellTitleTest {
     override fun toString() = "x $left..$right, y $top..$bottom"
   }
 
-  private fun look(name: String, save: Boolean): Place? {
+  /** [within]: guarda solo dove il titolo sta a riposo, per il fotogramma in cui sopra la pagina passano pezzi della navigazione. */
+  private fun look(name: String, save: Boolean, within: Place? = null): Place? {
     val image = R39Pixels.copyWindow(compose.activity) ?: error("$name: la finestra non si copia")
     val field = compose.onAllNodes(hasSetTextAction(), useUnmergedTree = true).fetchSemanticsNodes()
       .maxOfOrNull { it.boundsInRoot.bottom } ?: 0f
@@ -205,6 +208,11 @@ class R393E155ShellTitleTest {
       val top = max(field + 8, chips.top - 140 * case.fontScale)
       area = if (case.rtl) R39Pixels.rect(0f, top, chips.right + 60, chips.top - 1, image)
       else R39Pixels.rect(chips.left - 60, top, image.width.toFloat(), chips.top - 1, image)
+    }
+    if (within != null) {
+      area.left = max(area.left, x + within.left - 4)
+      area.right = min(area.right, x + within.right + 4)
+      area.top = max(area.top, y + within.top - 4)
     }
     val ink = R39Pixels.ink(image, area, 240)
     if (save) File(out, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -238,6 +246,14 @@ class R393E155ShellTitleTest {
   private fun away(rest: Place, now: Place?): Boolean = now == null || abs(now.left - rest.left) > MaxShiftPx ||
     abs(now.right - rest.right) > MaxShiftPx || abs(now.top - rest.top) > MaxShiftPx || abs(now.bottom - rest.bottom) > MaxShiftPx
 
+  /**
+   * Il titolo al suo posto, tagliato da un lato dal pannello laterale che si disegna ancora intero sopra la pagina: al primo
+   * fotogramma della chiusura, col vetro di riserva. Non è il titolo che si sposta (come in `R39E155TitleBandTest`).
+   */
+  private fun covered(rest: Place, now: Place): Boolean = abs(now.bottom - rest.bottom) <= MaxShiftPx &&
+    now.top >= rest.top - MaxShiftPx && now.left >= rest.left - MaxShiftPx && now.right <= rest.right + MaxShiftPx &&
+    (abs(now.left - rest.left) <= MaxShiftPx) != (abs(now.right - rest.right) <= MaxShiftPx)
+
   private fun show(case: Case): Place {
     this.case = case
     // Il vetro nuovo senza i programmi a otto lastre, che il compilatore di Robolectric rifiuta (R39E155TitleBandTest).
@@ -267,8 +283,10 @@ class R393E155ShellTitleTest {
   private fun journey(case: Case) {
     val rest = show(case)
     val bad = ArrayList<String>()
+    val hidden = ArrayList<String>()
     fun check(name: String, now: Place?) {
-      if (away(rest, now)) bad += "$name: ${now ?: "il titolo non si vede"}"
+      if (now != null && !name.endsWith("fine") && covered(rest, now)) hidden += "$name: $now"
+      else if (away(rest, now)) bad += "$name: ${now ?: "il titolo non si vede"}"
     }
     fun turn(name: String, open: Boolean, frames: Boolean) {
       if (case.jump) pace.scaleFactor = 0.02f
@@ -279,7 +297,10 @@ class R393E155ShellTitleTest {
           compose.mainClock.advanceTimeByFrame()
           shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         }
-        "$name-%02d".format(i).let { check(it, look(it, case.jump || i % 8 == 1)) }
+        // Col vetro di riserva, al primo fotogramma della chiusura, il pannello è ancora intero sopra la pagina e il suo tasto e
+        // la riga scelta si disegnano già verso la capsula, all'altezza del titolo: lì si guarda solo il posto del titolo.
+        val crossing = !open && i == 1 && !case.healthyGlass
+        "$name-%02d".format(i).let { check(it, look(it, case.jump || i % 8 == 1, rest.takeIf { crossing })) }
       }
       pace.scaleFactor = 1f
       R39Pixels.settle(compose, 1_500)
@@ -296,34 +317,37 @@ class R393E155ShellTitleTest {
     check("4-ritorno", atRest("4-ritorno"))
     turn("5-richiude", open = false, frames = false)
     turn("6-riapre", open = true, frames = false)
+    assertTrue("${case.label}: il titolo resta coperto in ${hidden.size} fotogrammi:\n" + hidden.joinToString("\n"),
+      hidden.size <= MaxCoveredFrames)
     assertTrue("${case.label}: riposo $rest, fuori posto ${bad.size} volte:\n" + bad.joinToString("\n"), bad.isEmpty())
   }
 
   @Test fun `Cerca col campo, a ogni fotogramma`() = journey(Case("cerca-passo", "cerca", Shell.TabsWithHosts))
 
-  @Test fun `Cerca col campo, a salti`() = journey(Case("cerca-salto", "cerca", Shell.TabsWithHosts, jump = true))
+  @Test fun `Cerca col campo, a salti, vetro nuovo`() =
+    journey(Case("cerca-salto-nuovo", "cerca", Shell.TabsWithHosts, healthyGlass = true, jump = true))
 
   @Test fun `Cerca col campo, quindici fotogrammi fra un disegno e l'altro`() =
     journey(Case("cerca-radi", "cerca", Shell.TabsWithHosts, every = 15))
 
-  @Test fun `Cerca col campo, vetro di riserva`() =
-    journey(Case("cerca-riserva", "cerca", Shell.TabsWithHosts, healthyGlass = false, every = 15))
+  @Test fun `senza campo, schede con gli host`() = journey(Case("recenti-schede-host", "recenti", Shell.TabsWithHosts))
 
-  @Test fun `senza campo, schede con gli host`() = journey(Case("recenti-schede-host", "recenti", Shell.TabsWithHosts, every = 4))
+  @Test fun `senza campo, solo un host`() = journey(Case("recenti-host", "recenti", Shell.Host))
 
-  @Test fun `senza campo, solo un host`() = journey(Case("recenti-host", "recenti", Shell.Host, every = 4))
+  @Test fun `senza campo, solo un host, vetro nuovo`() =
+    journey(Case("recenti-host-nuovo", "recenti", Shell.Host, healthyGlass = true, every = 4))
 
-  @Test fun `senza campo, schede senza host`() = journey(Case("recenti-schede", "recenti", Shell.Tabs, every = 4))
+  @Test fun `senza campo, schede senza host`() = journey(Case("recenti-schede", "recenti", Shell.Tabs))
 
-  @Test fun `senza campo, pagina da sola`() = journey(Case("recenti-sola", "recenti", Shell.Bare, every = 4))
+  @Test fun `senza campo, pagina da sola`() = journey(Case("recenti-sola", "recenti", Shell.Bare))
 
-  @Test fun `barra dichiarata nell'host`() = journey(Case("dichiarata-host", "recenti", Shell.Host, every = 4, toolbar = true))
+  @Test fun `barra dichiarata nell'host`() = journey(Case("dichiarata-host", "recenti", Shell.Host, toolbar = true))
 
-  @Test fun `barra dichiarata nella pagina`() = journey(Case("dichiarata-sola", "recenti", Shell.Bare, every = 4, toolbar = true))
+  @Test fun `barra dichiarata nella pagina`() = journey(Case("dichiarata-sola", "recenti", Shell.Bare, toolbar = true))
 
-  @Test fun `da destra a sinistra`() = journey(Case("rtl-host", "recenti", Shell.Host, every = 4, rtl = true))
+  @Test fun `da destra a sinistra`() = journey(Case("rtl-host", "recenti", Shell.Host, rtl = true))
 
-  @Test fun `testo grande`() = journey(Case("testo-grande-host", "recenti", Shell.Host, every = 4, fontScale = 1.5f))
+  @Test fun `testo grande`() = journey(Case("testo-grande-host", "recenti", Shell.Host, fontScale = 1.5f))
 
   @Test fun `pagina già scorsa`() = journey(Case("scorsa-host", "recenti", Shell.Host, scrolled = true))
 
@@ -349,5 +373,8 @@ class R393E155ShellTitleTest {
   private companion object {
     /** Lo scarto concesso: un dp. */
     const val MaxShiftPx = 2
+
+    /** Quanti fotogrammi il pannello che si ritira può coprire il titolo, che sta al suo posto. */
+    const val MaxCoveredFrames = 2
   }
 }

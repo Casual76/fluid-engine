@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La fine e Aspetto (SO3). Le stesse chiavi in values-it. Nessun numero scritto a mano: conteggi, versioni e
+     licenza arrivano da fine.gradle come argomenti. -->
+<resources>
+  <!-- La foto. -->
+  <string name="fine_title">Now it’s an app.</string>
+  <string name="fine_subtitle">Pick the time of the photo, then shoot.</string>
+  <string name="fine_shoot">Take the photo</string>
+  <string name="fine_photo">Photo at %1$s</string>
+  <string name="fine_photo_taken">Photo taken at %1$s.</string>
+
+  <!-- Per tutti. -->
+  <string name="fine_gain">Glass controls you can always read, that let you see what’s underneath.</string>
+  <string name="fine_apps">Already in %1$s, %2$s, %3$s and %4$s.</string>
+  <string name="fine_store">Get Pampa Store</string>
+  <string name="fine_store_line">Install the Pampa apps from there.</string>
+
+  <!-- Le app citate: nel catalogo di Pampa Store e con engine-ui (controllate il 23/12/2026). Da ricontrollare
+       il giorno dell'uscita. -->
+  <string name="fine_app_1" translatable="false">FluidWeather</string>
+  <string name="fine_app_2" translatable="false">Fluidify</string>
+  <string name="fine_app_3" translatable="false">Fluid Transit</string>
+  <string name="fine_app_4" translatable="false">Pampa Notes</string>
+
+  <!-- Per chi crea app. -->
+  <string name="fine_makers">For app makers</string>
+  <string name="fine_tab_code">Code</string>
+  <string name="fine_tab_install">Install</string>
+  <string name="fine_tab_list">List</string>
+  <string name="fine_tab_measure">Measure</string>
+
+  <string name="fine_code_language" translatable="false">Kotlin</string>
+  <string name="fine_copy">Copy</string>
+  <string name="fine_copied">Copied</string>
+  <string name="fine_imports_show">import… (%1$d lines)</string>
+  <string name="fine_imports_hide">Hide imports</string>
+  <string name="fine_code_note">This is the bar you just used. It goes inside FluidTheme(EngineSettings()); what’s behind it is up to you. Copy includes the imports.</string>
+  <string name="fine_code_a11y">The code of the hour bar</string>
+
+  <string name="fine_install_add">1. Add the engine</string>
+  <string name="fine_install_wire">2. Wire up the modules</string>
+  <string name="fine_install_note">The script runs in PowerShell (pwsh on macOS and Linux). It updates settings.gradle and prints the dependency lines for your app’s build.gradle.</string>
+  <string name="fine_fact_android">Android</string>
+  <string name="fine_fact_android_value">%1$s or later. The full glass needs Android 13; older versions get a simpler one.</string>
+  <string name="fine_fact_ui">UI</string>
+  <string name="fine_fact_ui_value" translatable="false">Jetpack Compose</string>
+  <string name="fine_fact_licence">License</string>
+  <string name="fine_fact_licence_value">%1$s, which also applies to the app that uses it.</string>
+  <string name="fine_fact_engine" translatable="false">Fluid Engine</string>
+
+  <string name="fine_count">%1$d components in Fluid Engine %2$s, counted from its API catalog.</string>
+  <string name="fine_family_a11y">%1$s, %2$d components</string>
+  <string name="fine_open">Expanded</string>
+  <string name="fine_closed">Collapsed</string>
+  <string name="fine_list_missing">This build doesn’t include the catalog.</string>
+
+  <string name="fine_family_screens">Screens</string>
+  <string name="fine_family_bars">Bars</string>
+  <string name="fine_family_content">Rows, cards and text</string>
+  <string name="fine_family_charts">Charts</string>
+  <string name="fine_family_sharing">Sharing</string>
+  <string name="fine_family_controls">Controls</string>
+  <string name="fine_family_menus">Menus, sheets and alerts</string>
+  <string name="fine_family_firstrun">First run</string>
+  <string name="fine_family_motion">Motion</string>
+  <string name="fine_family_voiceglow">Live voice</string>
+  <string name="fine_family_glass">Glass</string>
+  <string name="fine_family_settings">Settings</string>
+  <string name="fine_family_theme">Theme</string>
+  <string name="fine_family_physics" translatable="false">Fluid-physics</string>
+  <string name="fine_family_pages">Pages</string>
+  <string name="fine_family_tutorial">Tutorials</string>
+  <string name="fine_family_web">Web content</string>
+  <string name="fine_family_icons">Icons</string>
+
+  <string name="fine_measure_about">How long each frame takes on your %1$s, as timed by Android (FrameMetrics).</string>
+  <string name="fine_measure_hint">Tap Measure, then scroll the page or move the hour for two seconds. When nothing moves, nothing is drawn.</string>
+  <string name="fine_measure">Measure</string>
+  <string name="fine_measure_again">Measure again</string>
+  <string name="fine_measuring">Measuring for two seconds: scroll, or move the hour.</string>
+  <string name="fine_measure_none">No frames: when nothing moves, the app draws nothing. Try again and move something while it measures.</string>
+  <string name="fine_measure_typical">Typical frame %1$s ms. 95 in 100 within %2$s ms.</string>
+  <string name="fine_measure_frames">%1$d frames in two seconds on a %2$d Hz screen.</string>
+  <string name="fine_measure_late">Past Android’s deadline: %1$d.</string>
+  <string name="fine_measure_ontime">None past Android’s deadline.</string>
+  <string name="fine_measure_line">The line is the deadline, %1$s ms.</string>
+  <string name="fine_measure_chart">Chart of the frame times</string>
+
+  <string name="fine_github" translatable="false">GitHub</string>
+  <string name="fine_docs">Documentation</string>
+  <string name="fine_replay">Replay a step</string>
+  <string name="fine_no_app">No app can open this link.</string>
+
+  <!-- Aspetto. -->
+  <string name="aspetto_open">Appearance, licenses and updates</string>
+  <string name="aspetto_title">Appearance</string>
+  <string name="aspetto_licenses">Licenses and credits</string>
+  <string name="aspetto_updates">Updates</string>
+  <string name="licence_engine_role">The engine of this app. The app is distributed under GPL-3.0.</string>
+  <string name="licence_gabarito_role">The typeface of the name, the headings and the hours.</string>
+  <string name="licence_liquidglass_role">Design reference for the motion of some of the glass controls. No code was taken.</string>
+  <!-- Le righe di crediti dell'engine sono in italiano: queste sono le stesse in inglese, per nome dell'opera. -->
+  <string name="licence_role_backdrop">The glass: capture of the background, refracting lens, specular edge, thickness.</string>
+  <string name="licence_role_librepods">The buttons (how they grow under your finger, follow it and vibrate) and the pages (how they open, and the back gesture that holds them).</string>
+  <string name="licence_role_symbols">The engine’s icons (FluidIcons): Material Symbols Rounded, weight 500.</string>
+  <string name="licence_role_haze">The edge of a scrolling page: a blur that grows toward the edge.</string>
+  <string name="licence_role_thumbhash">The blurred placeholder of an image that is still loading.</string>
+  <string name="licence_role_librariesdev">Palettes, tuning and visual models for Voice Glow and Distortion Waves.</string>
+  <string name="licence_role_inter">The typeface of the whole interface.</string>
+  <string name="licence_role_square">Where we learned how to really bring this glass to Android.</string>
+</resources>

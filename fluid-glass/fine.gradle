@@ -1,0 +1,119 @@
+// Fluid Glass 4.0 · SO3 · I dati della fine, letti dal repository a ogni build (design 4: «niente numeri scritti a mano»).
+//
+// Scrive `assets/fine/dati.json` con:
+//   - famiglie e nomi dei componenti, contati da `docs/riferimento/api/*.md`;
+//   - versione (ENGINE_VERSION), Android minimo (engine.minSdk) e licenza (LICENSE, o la dichiarazione del README);
+//   - GitHub, documentazione e manifest dell'aggiornamento, da `manifest.json`;
+//   - la pagina di Pampa Store, dalla costante `PampaStoreLinks.DOWNLOAD_PAGE` (letta dal suo sorgente: l'app non
+//     dipende da engine-account, e l'indirizzo resta scritto in un posto solo);
+//   - il frammento della scheda Codice, preso dal file che compila insieme all'app.
+// Se una di queste cose non si trova, la build si ferma: meglio di un pannello vuoto o di un numero sbagliato.
+//
+// Si applica da `fluid-glass/build.gradle` con: apply from: "${projectDir}/fine.gradle"
+
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+abstract class GeneraDatiFine extends DefaultTask {
+  @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getCatalogo()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getVersione()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getLicenza()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getManifesto()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getCollegamentiStore()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getFrammento()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getGuida()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getInstallatore()
+  @Input abstract Property<Integer> getSdkMinimo()
+  @OutputDirectory abstract DirectoryProperty getUscita()
+
+  private static String testo(File file) { file.getText('UTF-8').replace('\r\n', '\n') }
+
+  private static List famiglie(File cartella) {
+    def visti = [] as Set
+    def famiglie = []
+    cartella.listFiles().findAll { it.name.endsWith('.md') }.sort { it.name }.each { file ->
+      def dentro = false
+      def nomi = []
+      def titolo = null
+      testo(file).split('\n').each { riga ->
+        if (titolo == null && riga.startsWith('# API · ')) titolo = riga.substring('# API · '.length()).trim()
+        if (riga.startsWith('## ')) dentro = riga.contains('`engine-ui/')
+        def trovato = riga =~ /^- `@Composable fun (?:<[^>]*> ?)?(Fluid[A-Z]\w*)\(/
+        if (dentro && trovato.find() && visti.add(trovato.group(1))) nomi << trovato.group(1)
+      }
+      if (!nomi.isEmpty()) {
+        if (titolo == null) throw new GradleException("fine.gradle: ${file.name} non ha il titolo «# API · …»")
+        famiglie << [chiave: file.name - '.md', titolo: titolo, componenti: nomi.sort()]
+      }
+    }
+    if (famiglie.isEmpty()) throw new GradleException("fine.gradle: nessun componente in ${cartella}: e' cambiato il formato del catalogo?")
+    famiglie.sort { a, b -> b.componenti.size() <=> a.componenti.size() ?: a.chiave <=> b.chiave }
+  }
+
+  private static Map frammento(File file) {
+    def righe = testo(file).split('\n') as List
+    def importazioni = righe.findAll { it.startsWith('import ') }
+    def ultimo = righe.findLastIndexOf { it.startsWith('import ') }
+    if (ultimo < 0) throw new GradleException("fine.gradle: nessun import in ${file.name}")
+    def corpo = righe.drop(ultimo + 1).join('\n').trim()
+    if (corpo.isEmpty()) throw new GradleException("fine.gradle: nessun codice in ${file.name}")
+    [import: importazioni.join('\n'), codice: corpo]
+  }
+
+  @TaskAction
+  void genera() {
+    def sdk = sdkMinimo.get()
+    def android = [26: '8', 27: '8.1', 28: '9', 29: '10', 30: '11', 31: '12', 32: '12L', 33: '13', 34: '14', 35: '15', 36: '16'][sdk]
+    if (android == null) throw new GradleException("fine.gradle: a quale Android corrisponde minSdk ${sdk}?")
+
+    def dichiarazione = testo(licenza.get().asFile)
+    def gpl = dichiarazione =~ /GNU GENERAL PUBLIC LICENSE\s+Version 3|distribuita sotto\s+GPL-3\.0/
+    if (!gpl.find()) throw new GradleException("fine.gradle: in ${licenza.get().asFile.name} non si legge la licenza GPL-3.0")
+
+    def app = new JsonSlurper().parse(manifesto.get().asFile, 'UTF-8').app
+    def deposito = app.repository
+    def radice = "https://github.com/${deposito.repoOwner}/${deposito.repoName}"
+
+    def pagina = testo(collegamentiStore.get().asFile) =~ /const val DOWNLOAD_PAGE: String = "([^"]+)"/
+    if (!pagina.find()) throw new GradleException('fine.gradle: PampaStoreLinks.DOWNLOAD_PAGE non si trova')
+
+    def guidaRelativa = 'docs/01-integrazione.md'
+    def dati = [
+      versione: testo(versione.get().asFile).trim(),
+      sdkMinimo: sdk,
+      android: android,
+      licenza: 'GPL-3.0',
+      deposito: radice,
+      clona: "git submodule add ${radice} engine".toString(),
+      collega: 'powershell -ExecutionPolicy Bypass -File engine/tools/' + installatore.get().asFile.name + ' -AppRoot .',
+      documentazione: "${radice}/blob/${deposito.ref}/${guidaRelativa}".toString(),
+      aggiornamenti: "https://raw.githubusercontent.com/${deposito.repoOwner}/${deposito.repoName}/${deposito.ref}/${deposito.manifestPath}".toString(),
+      store: pagina.group(1),
+      famiglie: famiglie(catalogo.get().asFile),
+      frammento: frammento(frammento.get().asFile),
+    ]
+    def cartella = new File(uscita.get().asFile, 'fine')
+    cartella.mkdirs()
+    new File(cartella, 'dati.json').setText(JsonOutput.toJson(dati), 'UTF-8')
+  }
+}
+
+def radiceEngine = project.projectDir.parentFile
+
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    def genera = tasks.register("genera${variant.name.capitalize()}DatiFine", GeneraDatiFine) { task ->
+      task.catalogo.set(new File(radiceEngine, 'docs/riferimento/api'))
+      task.versione.set(new File(radiceEngine, 'ENGINE_VERSION'))
+      def licenza = new File(radiceEngine, 'LICENSE')
+      task.licenza.set(licenza.exists() ? licenza : new File(radiceEngine, 'README.md'))
+      task.manifesto.set(new File(radiceEngine, 'manifest.json'))
+      task.collegamentiStore.set(new File(radiceEngine, 'engine-account/src/main/kotlin/dev/antigravity/fluidengine/account/PampaStoreLinks.kt'))
+      task.frammento.set(new File(project.projectDir, 'src/main/kotlin/dev/antigravity/fluidglass/engine/frammento/BarraOra.kt'))
+      task.guida.set(new File(radiceEngine, 'docs/01-integrazione.md'))
+      task.installatore.set(new File(radiceEngine, 'tools/engine-install.ps1'))
+      task.sdkMinimo.set(project.engine.minSdk as Integer)
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(genera, { it.uscita })
+  }
+}

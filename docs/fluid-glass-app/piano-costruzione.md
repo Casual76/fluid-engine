@@ -162,7 +162,7 @@ Il namespace Kotlin di `:sample` (`dev.antigravity.fluidengine.sample`) non camb
 | dipendenze | `:engine-ui`, `:engine-foundation`, `:engine-storage`, `:engine-update`, `activity-compose`. **Nient'altro** |
 | `debug` | suffisso `.preview`: mai `.debug`, che è del laboratorio |
 | `release` | R8, `shrinkResources`, chiave da `local.properties` con firme v1, v2 e v3, come `:sample` |
-| `film` | `initWith release`, firma di debug, suffisso `.film`, `matchingFallbacks = ['release']`. Mai pubblicata |
+| `film` | `initWith release`, firma di debug, suffisso `.film`, `matchingFallbacks = ['release']`, leggibile da Perfetto. Mai pubblicata: è anche la build delle misure |
 | `sourceSets` | `src/regia/kotlin` in `debug` e `film`; `src/senzaRegia/kotlin` in `release` |
 
 La firma v1 va accesa a mano: con `minSdk` 26 Gradle la toglie, e il publisher la cerca. Nessuna password nei file del repo.
@@ -173,105 +173,56 @@ microfono, notifiche, widget.
 
 ### 4.3 I contratti
 
-Sono le uniche cose che i pacchetti condividono. OP1 li consegna con nove passi segnaposto: il percorso si fa già tutto, con forme
-semplici su un mondo finto, dal primo giorno.
+Sono le uniche cose che i pacchetti condividono. **Vale il codice** in `K/contract/`, commentato riga per riga: qui c'è solo la mappa. OP1 li
+consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indietro.
 
-```kotlin
-package dev.antigravity.fluidglass.contract
+| file | che cosa c'è |
+|---|---|
+| `Contracts.kt` | `Step`, `Chapter`; quello che la sabbia legge (`WorldInput`, `Stone`, `Ripple`, `PlaceFrame`, `PlaceView`, `PlaceVeil`, `Front`, `World`) e la parte che un passo scrive (`MutableWorldInput`) |
+| `Stage.kt` | la finestra coi dp della pagina: `circle`, `slab`, `type`, `inside`, e `sand` (`SandLayout`: pista, cifre, duna, titolo) |
+| `Guide.kt` | il vetro-guida: `GuidePose`, `GuideMaterial`, `GuideSpring`, `GuideGlass` |
+| `Scene.kt` | un passo (`StepScene`), quello che può chiedere al guscio (`StepScope`), l'invito (`InviteGesture`), il luogo e la sua ora (`Story`) |
+| `Regia.kt` | la Regia e come comincia una ripresa |
 
-enum class Chapter { Light, Matter, World, Engine }
+**Che cosa è cambiato rispetto alla prima stesura, e perché.**
 
-/** I passi. [key] serve a prove, Regia e ripresa: non cambia mai. */
-enum class Step(val key: String, val chapter: Chapter) {
-  Drop("drop", Chapter.Light), Sun("sun", Chapter.Light), Shade("shade", Chapter.Light),
-  Split("split", Chapter.Matter), Draw("draw", Chapter.Matter), Throw("throw", Chapter.Matter),
-  Place("place", Chapter.World), Collect("collect", Chapter.World),
-  Engine("engine", Chapter.Engine),
-}
-
-/** Com'e' fatto il vetro-guida quando un passo e' fermo. Le misure sono pixel della finestra. */
-@Immutable
-data class GuidePose(val pieces: List<FluidForm.Slab>, val glass: FluidGlass, val blendRadius: Dp = 22.dp)
-
-/** L'unico vetro del percorso. Vive sopra le scene: una scena lo guida, non lo disegna. */
-@Stable
-interface GuideGlass {
-  val pieces: List<FluidForm.Slab>          // adesso, per lo sfondo che lo segue
-  fun hold(piece: Int, center: Offset)      // sotto il dito: subito
-  suspend fun settle(pose: GuidePose, velocity: Offset = Offset.Zero)   // al rilascio: con la molla
-}
-
-/** Quello che la sabbia deve sapere a ogni fotogramma. Si legge solo in fase di disegno. */
-@Stable
-interface WorldInput {
-  val stones: List<Stone>                   // i vetri, uno per pezzo: i solchi ci girano attorno
-  val hour: Float                           // 0..24: colore e luce dei passi 2 e 8, e del luogo
-  val light: Offset?                        // da dove viene la luce, se viene dalla goccia (passo 2)
-  val ripples: List<Ripple>                 // al massimo sei
-  val trace: ImageBitmap?                   // il solco disegnato nel passo 5
-  val place: PlaceFrame?                    // il luogo dentro una goccia, in una scheda o a tutto schermo
-  val scroll: Float                         // pixel: di quanto e' scorsa la fine. La sabbia della fine sale con lei
-}
-
-/** Un vetro posato sulla sabbia. [blend] e' il raggio del ponte col pezzo prima, [presence] va da 0 (non c'e') a 1. */
-@Immutable
-data class Stone(val center: Offset, val size: Size, val corner: Float, val blend: Float = 0f, val presence: Float = 1f)
-
-/** Un'onda: dove e' nata, da quanti secondi, quanto e' forte (0..1). Dopo 2,6 secondi non si vede piu'. */
-@Immutable
-data class Ripple(val center: Offset, val age: Float, val strength: Float)
-
-/** I luoghi in vista: tre nel passo 7, uno nel passo 8 e nella fine. */
-@Immutable
-data class PlaceFrame(val views: List<PlaceView>)
-
-/** Un luogo (`duna`, `cratere`, `costa`) in un riquadro arrotondato, che puo' essere piu' grande della finestra. */
-@Immutable
-data class PlaceView(
-  val place: String, val hour: Float, val bounds: Rect, val corner: Float,
-  val alpha: Float = 1f, val zoom: Float = 1f, val veil: PlaceVeil? = null,
-)
-
-/** Il velo del colore dell'ombra, solo dove passano le scritte: altezza in alto e in basso, e quanto copre. */
-@Immutable
-data class PlaceVeil(val top: Float, val topAlpha: Float, val bottom: Float, val bottomAlpha: Float)
-
-/** Il fronte: il colore nuovo che si allarga da dove si e' toccato. */
-@Immutable
-data class Front(val center: Offset, val progress: Float)
-
-/** La sabbia. Con [front] nullo si disegna solo [to]. */
-interface World {
-  suspend fun prepare(step: Step, size: IntSize)
-  fun DrawScope.draw(from: Step, to: Step, front: Front?, input: WorldInput)
-}
-
-/** Un passo. Esiste solo mentre si vede e durante il passaggio. */
-interface StepScene {
-  val step: Step
-  fun pose(size: IntSize, density: Density): GuidePose
-  @Composable fun Content(scope: StepScope)  // gesti, scritte sul vetro, azioni di TalkBack
-}
-
-@Stable
-interface StepScope {
-  val guide: GuideGlass
-  val input: MutableWorldInput
-  fun done()                                 // il gesto e' riuscito: il segno avanti si accende
-  fun next(from: Offset? = null)             // solo per i passi 1 e 7, che vanno avanti da soli; da dove parte il fronte
-}
-```
+| cambio | motivo |
+|---|---|
+| `pose(stage)` al posto di `pose(size, density)` | le misure della pagina sono in dp della sabbia, e sul tablet in piedi un dp vale 1,3 volte |
+| `GuideMaterial` al posto di `FluidGlass` | fra due passi il vetro cambia a poco a poco: servono i numeri, e `FluidGlass` non li dice |
+| `steer` accanto a `settle` | chi insegue il dito non può aspettare la fine del moto a ogni evento |
+| `press`, `bump`, `lead`, `hold(pose)`, `pieceAt` | il vetro che cede, gli urti del lancio, il luogo scelto che diventa il primo pezzo, il passo 8 sotto il dito, chi c'è sotto il dito |
+| `poseNow`, `startHour`, `arrive` | chi ci ripensa a metà passaggio continua da dov'era; la sabbia nuova ha l'ora giusta dal primo fotogramma |
+| `isActive`, `presence`, `arriving()` | il passo dopo è già composto mentre si guarda quello di prima |
+| `phrase`, `lightInk`, `onNext` | il nome del luogo, «Ecco il tuo comando», «avanti» che nel passo 8 prima raccoglie |
+| `OnGlass`, `onPiece`, `action` | scritte sul vetro del colore che sceglie l'engine, bersagli e azioni che seguono il pezzo, per il lettore di schermo e per la tastiera |
 
 **Le regole del contratto.**
-- Una scena **non crea** superfici di vetro sue. Se ne serve un'altra, la chiede a OP1.
-- `pose` è una funzione pura: stessa misura, stessa posa. È quella che le prove confrontano.
-- Quando un passaggio comincia, OP1 chiama `settle(pose)` del passo che arriva. Una scena può accompagnarlo, non sostituirlo.
+- Una scena **non crea** superfici di vetro sue. Fanno eccezione il comando (`K/control/`) e il contenitore dei pannelli della fine.
+- `pose` è una funzione pura: stessa finestra, stessa posa. È quella che le prove confrontano.
+- Quando un passaggio comincia il guscio porta il vetro alla posa del passo che arriva. Una scena può accompagnarlo, non sostituirlo.
+- Chi non è il passo di adesso non muove il vetro: le sue chiamate non fanno niente. Gli effetti partono quando `isActive` diventa vero.
 - `done()` si può chiamare più volte e non torna indietro.
-- Vetro e sabbia leggono **le stesse** posizioni nello stesso fotogramma: se la sabbia è in ritardo di uno, i solchi inseguono il vetro.
-- Tutte le misure di `WorldInput` sono **pixel della finestra**. Nella fine chi scorre sposta vetri e luogo; la sabbia si sposta da sola con
-  `scroll`, letto solo in fase di disegno. `scroll` torna a zero quando il passaggio che lascia la fine è finito, non prima.
+- Vetro e sabbia ricevono la geometria in un posto solo (`GuideState.publish`), quindi non possono sfasarsi. Il luogo dentro un pezzo si
+  calcola in `input.showPlaces { … }`, che gira in fase di disegno; il sole prende la luce dal primo pezzo da solo.
+- Tutte le misure di `WorldInput` sono **pixel della finestra**. Nella fine si scrive `input.scroll` e basta: sabbia e vetro si spostano insieme.
+  Si scrive da `rememberScrollableState`, non da un effetto che osserva uno stato. Torna a zero da solo a passaggio finito.
 - `trace` va da nero (sabbia intatta) a bianco (fondo), a **un pixel per dp**. Chi la disegna aggiunge **solo l'ultimo tratto** alla stessa
-  immagine: rifarla intera, o farla più fitta, costa a ogni fotogramma senza che si veda.
+  immagine e la riassegna: rifarla intera, o farla più fitta, costa a ogni fotogramma senza che si veda.
+- **Un vetro non lascia vedere il vetro che ha sotto.** Ridisegna da sé la sabbia, e `intensity` a zero è sabbia nuda, non trasparenza. Il comando
+  sta quindi tutto dentro il luogo, lontano dal bordo del vetro-guida. Per questo, fra goccia e targa (2>3 e 3>4), la targa svanisce con una
+  trasparenza vera (`Modifier.fading`): per circa un terzo di secondo i vetri sono due.
+- Il tasto Indietro in alto e il gesto di Android fanno la stessa strada. Una scena con qualcosa di aperto (il luogo del passo 7) mette un
+  `FluidBackHandler` nel suo `Content`, e viene prima del guscio.
+
+**Perché il vetro-guida non usa `morphTo`.** È un solo `FluidPhysicsState`, come da design, ma mosso con `snapTo` a ogni fotogramma da molle
+dell'app (una per pezzo e per misura, quelle della pagina). Con `morphTo` la geometria in viaggio resta dentro l'engine: la sabbia non saprebbe
+dove sta il vetro, e i solchi lo inseguirebbero. In più muoverebbe tutti i pezzi con una molla sola. La forma è sempre un `Group` con
+`restFused`, anche con un pezzo: una lastra sola avrebbe la goccia elastica dell'engine, che lontano resta indietro.
+
+**Nomi già pronti per chi lavora in parallelo** (firme ferme, corpo segnaposto): `HourControl` e `clockText` in `K/control/`, `placeName` e
+`placeIn` in `K/places/`, `Invite` in `K/invite/`, `AspettoSheet` in `K/aspetto/`, `StepIcons` in `K/guide/` (i simboli dei passi, sole e
+luna). `K/steps/Segnaposto.kt` si cancella quando nessun passo lo usa più.
 
 ### 4.4 Il guscio
 
@@ -283,8 +234,8 @@ interface StepScope {
 5. il vetro-guida, avanti, indietro, il numero del passo, l'invito (design 2.1);
 6. `FluidGlassModalHost` per il solo foglio Aspetto.
 
-Non servono barra delle schede, `FluidNavHost` né barra in alto: Indietro è un `BackHandler` che torna al passo prima, e al primo passo
-lascia l'app.
+Non servono barra delle schede, `FluidNavHost` né barra in alto: Indietro è quello predittivo di Android (il passo prima si intravede sotto il
+dito, e ci si può ripensare), e al primo passo lascia l'app.
 
 **La preparazione.** Appena un passo è fermo, OP1 chiama `World.prepare` per il successivo e compone la sua scena senza mostrarla. Il primo
 passo si prepara **prima del primo fotogramma**: senza, il titolo si calcola sul filo principale. Le posizioni di pista, cifre, duna e titolo si
@@ -463,9 +414,9 @@ package dev.antigravity.fluidglass.contract
 
 interface Regia {
   fun start(intent: Intent?): RegiaStart?              // null: avvio normale
-  @Composable fun Overlay()                            // cerchio del dito
+  @Composable fun Overlay(start: RegiaStart)           // cerchio del dito e gesti, sopra tutto
 }
-@Immutable data class RegiaStart(val step: Step, val hour: Float?, val place: String?, val phrases: Boolean, val script: String?)
+// RegiaStart: step, hour, place, phrases, script, bare (nudo), touch, store. Una voce per extra: vale il codice.
 ```
 
 `src/regia/` e `src/senzaRegia/` definiscono tutte e due `val regia: Regia`; la seconda non fa niente.
@@ -602,6 +553,4 @@ Da copiare, riempiendo le parti fra parentesi quadre.
 ## 12. Che cosa non è verificato in questo piano
 
 - Nessuna build è stata lanciata: la rinomina di `:sample`, il modulo nuovo e i contratti sono scritti a tavolino.
-- Il vetro-guida unico (un `FluidPhysicsState` che attraversa nove scene) è provato nella pagina, non con l'engine.
-- Che l'id impostato per variante passi anche all'APK delle prove su dispositivo va controllato in OP1.
 - Che gli account rispondano viene da chi coordina, non da un controllo fatto qui.

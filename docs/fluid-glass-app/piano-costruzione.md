@@ -293,8 +293,9 @@ prendono da `SandWorld.layout`, non si ricalcolano: così il vetro cade dove la 
 `SandWorld` un `SandPace({ display.refreshRate }, known = <la scelta salvata>, onDecision = <la salva>)`: guarda il primo secondo di movimento, sceglie
 una volta sola fra piena, tre quarti e metà, e la sabbia cambia al passaggio dopo, sotto il fronte. La scelta salvata si dimentica quando cambia
 la versione dell'app o quella di Android.
-**La goccia da ferma.** Con un vetro dell'engine sopra la sabbia restano da 1 a 13 fotogrammi nei due secondi dopo il movimento; la sabbia da sola ne
-fa zero. Si riproduce così: `glassBackdropSource` sulla sabbia, sopra un `Box` spostato con `offset { }` e
+**La sabbia in un foglio solo:** costi, uso, prove e che cosa si butta stanno in `sabbia-per-op1.md`, accanto a questo piano.
+**La goccia da ferma.** Con un vetro dell'engine sopra la sabbia resta una coda di fotogrammi, finita 433 ms dopo lo stop (23/12); la sabbia da sola ne
+fa zero. È il vetro che si assesta: OP1 non corregge niente, conta gli zero da un secondo dopo lo stop. Si riproduce così: `glassBackdropSource` sulla sabbia, sopra un `Box` spostato con `offset { }` e
 `fluidGlass(FluidGlass.Clear, FluidCapsuleShape, fondale)`, cinque secondi di movimento e poi niente. Il banco: `--es misura vetro`.
 **La ripresa.** Si salva il passo a ogni arrivo; chi ha finito riparte dal primo.
 

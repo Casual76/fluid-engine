@@ -61,6 +61,8 @@ class FotoTest {
       }
     }
     settle(step)
+    // La goccia del passo 1 parte quando la finestra si disegna davvero: la si fa partire, e si aspetta che arrivi.
+    if (step == Step.Drop) { Banco.shot(compose.activity.window).recycle(); repeat(10) { frame() }; settle(step) }
   }
 
   private fun frame() = Banco.frame(compose.mainClock)
@@ -94,7 +96,7 @@ class FotoTest {
       go(to, folder, to in strips)
       // Due passi si guardano anche a gesto fatto: la targa all'ombra e il comando raccolto.
       if (to == Step.Collect) { compose.runOnUiThread { journey.next() }; settle(to); shot("$folder/8-collect-raccolto.png") }
-      if (to == Step.Shade && strips.isNotEmpty()) { click(R.string.action_shade); settle(to); shot("$folder/3-shade-ombra.png") }
+      if (to == Step.Shade && (strips.isNotEmpty() || Build.VERSION.SDK_INT < 33)) { click(R.string.action_shade); settle(to); shot("$folder/3-shade-ombra.png") }
     }
   }
 
@@ -127,6 +129,12 @@ class FotoTest {
       style = android.graphics.Paint.Style.STROKE; strokeWidth = width; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND; color = android.graphics.Color.rgb(level, level, level)
     })
   }.asImageBitmap()
+
+  /** Lasciando la targa all'ombra la scritta svanisce com'e': stessa misura, stesso colore, niente a capo. */
+  @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun lasciandoLaTarga() {
+    // Il vetro legge lo sfondo quando la finestra si disegna: senza, la targa all'ombra direbbe ancora «Al sole».
+    show(Step.Shade); click(R.string.action_shade); settle(Step.Shade); Banco.look(compose.activity.window, compose.mainClock).recycle(); settle(Step.Shade); go(Step.Split, "telefono", true)
+  }
 
   // Ogni fotografia costa qualche secondo (la sabbia la disegna il processore): una prova per finestra, da lanciare a gruppi.
   @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun telefono() = all("telefono", Step.entries.toSet())

@@ -37,6 +37,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -55,6 +56,7 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.JourneyApp
+import dev.antigravity.fluidglass.R
 import dev.antigravity.fluidglass.contract.Front
 import dev.antigravity.fluidglass.contract.RegiaStart
 import dev.antigravity.fluidglass.contract.Step
@@ -232,6 +234,14 @@ class PercorsoTest {
       physicsFieldPlan(journey.guide.physics.ensurePlan(), 1f, field)
       journey.input.stones.forEachIndexed { n, s -> assertEquals("raccordo del pezzo $n, passo $i", field.blend[n], s.blend, .1f) }
     }
+  }
+
+  @Test @Config(sdk = [28, 32]) fun `la targa sa di essere all'ombra anche prima di Android 13`() {
+    show(Step.Shade)
+    fun reads(text: Int) = compose.onAllNodes(hasText(compose.activity.getString(text))).fetchSemanticsNodes().isNotEmpty()
+    assertFalse(journey.guide.isOnDark); assertTrue(reads(R.string.shade_sun)); assertFalse(journey.current.isDone)
+    click(compose.activity.getString(R.string.action_shade)); rest()
+    assertTrue(journey.guide.isOnDark); assertTrue(reads(R.string.shade_shade)); assertTrue("riuscito", journey.current.isDone)
   }
 
   @Test fun `il disegno del passo 5 resta nella sua sabbia, non in quella che arriva`() {

@@ -10,7 +10,10 @@ velocita' massima, e si prende il piu' basso:
   coda   il livello piu' basso a cui la scena resta per un quarto di secondo con la velocita' ferma: li' in coda non c'era niente;
   ritmo  se escono tutti i fotogrammi, la scheda non puo' aver lavorato piu' di un periodo per ciascuno, alla velocita' media di quel caso.
 
-Sono tetti, non misure: il lavoro vero sta sotto.
+Sono tetti, non misure: il lavoro vero sta sotto. Con due avvertenze:
+
+- dove il lavoro cambia durante la scena (l'entrata e la raccolta) «coda» sceglie il momento piu' leggero, quindi li' vale solo «ritmo»;
+- a velocita' bassa il riporto puo' restare corto: sul Tab S9 «7 luoghi» e «8 comando» danno il 13% meno del fondo della prova di carico.
 
 La prova di carico NON si legge dalla colonna `lavoro_ms`. Quella sottrae due tempi come se la scheda andasse sempre al massimo e lavorasse senza
 pause: sul Tab S9 invece sotto carico scende (fino a 475 MHz su 719), e i fotogrammi aspettano il battito dello schermo. Una differenza fra due tempi
@@ -20,7 +23,7 @@ cosi' puo' sbagliare del doppio, nei due versi. Qui ogni passo, con la velocita'
   fondo  se la scheda avesse aspettato un battito:    (passo - 8,33) * velocita' / volte
 
 e si tiene il fondo piu' alto e il tetto piu' basso dei due passi. Se il fondo supera il tetto, per quella scena il modello non regge: la differenza
-dice di quanto. Il riporto alla velocita' massima e' una proporzione semplice, la memoria non la segue del tutto.
+dice di quanto. «peggio» e' il tetto piu' alto dei due passi: il numero da usare quando il modello non regge. Il riporto alla velocita' massima e' una proporzione semplice, la memoria non la segue del tutto.
 
 L'aggancio fra fotogrammi e velocita' usa le colonne `inizio` e `fine` del banco. Le corse piu' vecchie non le hanno: si usa il registro, dove la riga
 di una scena esce 2,3 secondi DOPO il suo ultimo fotogramma.
@@ -29,6 +32,7 @@ import collections, csv, datetime, re, sys
 import numpy as np
 
 ATTESA = 2.3
+CAMBIANO = ("7 si entra", "8 si raccoglie")
 
 def tabella(f):
     r = [l.rstrip("\n").split(";") for l in open(f, encoding="utf-8") if ";" in l and l[0] != "#"]
@@ -58,15 +62,15 @@ def campioni(vel):
 
 def carico(f, vel, massimo, battito=1000 / 120):
     V = campioni(vel); massimo = float(massimo)
-    print("%-20s %-16s | %5s - %5s | %s" % ("giro", "caso", "fondo", "tetto", "volte: passo, MHz medi (minimi-massimi)"))
+    print("%-20s %-16s | %5s - %5s | %6s | %s" % ("giro", "caso", "fondo", "tetto", "peggio", "volte: passo, MHz medi (minimi-massimi)"))
     for r in csv.DictReader(open(f, encoding="utf-8"), delimiter=";"):
         L = []; note = []
         for k, p, a, b in ((r["volte"], r["passo_ms"], r["inizio_1"], r["fine_1"]), (r["volte_2"], r["passo_2_ms"], r["inizio_2"], r["fine_2"])):
             q = V[(V[:, 0] >= float(a)) & (V[:, 0] <= float(b)), 1]; k, p = int(k), float(p)
             if not len(q): sys.exit("nessuna velocita' per %s, %s" % (r["giro"], r["caso"]))
             v = q.mean() / massimo; L.append(((p - battito) * v / k, p * v / k)); note.append("%d: %.1f ms, %.0f (%.0f-%.0f)" % (k, p, q.mean(), q.min(), q.max()))
-        fondo, tetto = max(x[0] for x in L), min(x[1] for x in L)
-        print("%-20s %-16s | %5.2f - %5.2f | %s%s" % (r["giro"].replace("carico ", ""), r["caso"], fondo, tetto, "   ".join(note), "   NON REGGE di %.2f" % (fondo - tetto) if fondo > tetto else ""))
+        fondo, tetto, peggio = max(x[0] for x in L), min(x[1] for x in L), max(x[1] for x in L)
+        print("%-20s %-16s | %5.2f - %5.2f | %6.2f | %s%s" % (r["giro"].replace("carico ", ""), r["caso"], fondo, tetto, peggio, "   ".join(note), "   NON REGGE di %.2f" % (fondo - tetto) if fondo > tetto else ""))
 
 def main(f, vel, massimo, registro=None):
     V = campioni(vel); massimo = float(massimo)
@@ -79,7 +83,7 @@ def main(f, vel, massimo, registro=None):
         for j in range(0, len(t) - 30, 10):
             q = V[(V[:, 0] > t[j] - .35) & (V[:, 0] < t[j + 29] + .2), 1]
             if len(q) and q.max() - q.min() < 5: L.append(np.median(r[j:j + 30]))
-        coda = min(L) if L else np.inf; ritmo = V[w, 1].mean() / massimo * (t[-1] - t[0]) / (len(t) - 1) * 1000
+        coda = min(L) if L and not k[1].startswith(CAMBIANO) else np.inf; ritmo = V[w, 1].mean() / massimo * (t[-1] - t[0]) / (len(t) - 1) * 1000
         print("%-22s %-16s %7.1f %6.0f | %6.2f %6.2f | %6.2f  %s" % (k[0][:22], k[1], np.median(v[:, 1]), V[w, 1].mean(), coda, ritmo, min(coda, ritmo), tab.get(k, {}).get("saltati", "?")) + ("  in coda" if np.median(v[:, 1]) > 8 else "") + ("  CALORE stato %s" % c if (c := tab.get(k, {}).get("stato_dopo", "0")) != "0" else ""))
 
 if __name__ == "__main__": carico(*sys.argv[2:]) if sys.argv[1] == "carico" else main(*sys.argv[1:])

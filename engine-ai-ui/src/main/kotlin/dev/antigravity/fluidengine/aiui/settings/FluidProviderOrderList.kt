@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.aiui.fluidAiLit
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
@@ -175,6 +176,9 @@ private const val ArrowDisabledAlpha = 0.38f
 
 @Composable
 private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+  // La dissolvenza breve di tutti i controlli che si spengono o si accendono (R40).
+  val lit by fluidAiLit(enabled)
+  val opacity = ArrowDisabledAlpha + (0.8f - ArrowDisabledAlpha) * lit
   Box(
     modifier = Modifier
       .size(36.dp)
@@ -184,7 +188,7 @@ private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean
     Icon(
       imageVector = icon,
       contentDescription = description,
-      tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.8f else ArrowDisabledAlpha),
+      tint = MaterialTheme.colorScheme.onSurface.copy(alpha = opacity),
       modifier = Modifier.size(20.dp),
     )
   }

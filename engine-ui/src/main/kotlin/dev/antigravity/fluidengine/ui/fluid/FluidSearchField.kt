@@ -58,8 +58,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.constrainWidth
-import kotlin.math.roundToInt
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidSearchReadingSurface
 import dev.antigravity.fluidengine.ui.fluid.toolbar.ToolbarSearchTiming
 import dev.antigravity.fluidengine.ui.fluid.toolbar.ToolbarSearchAnimation
@@ -733,11 +731,7 @@ private fun SearchFieldSurface(
       val lens = FluidMetrics.GlassButtonLens
       val field = FluidSearchFieldDefaults.BarFieldHeight
       val surface = if (plane != null) {
-        Modifier.layout { measurable, constraints ->
-          val row = measurable.measure(constraints)
-          val visible = plane.flightOf(id)?.bounds?.width ?: plane.restFields.singleOrNull()?.node?.width
-          layout(constraints.constrainWidth(visible?.roundToInt() ?: row.width), row.height) { row.place(0, 0) }
-        }.fluidSearchWidth({ if (open) 1f else 0f }, lens)
+        Modifier.fluidGlassFlightFootprint(plane, id).fluidSearchWidth({ if (open) 1f else 0f }, lens)
           .heightIn(min = if (open) field else lens)
           .fluidGlassId(id.id, namespace).fluidGlassContentAnchor(FluidGlassContentAnchor.Start)
           .fluidGlassPanel(backdrop, tint, FluidCapsuleShape)

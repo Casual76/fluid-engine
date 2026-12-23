@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -30,6 +32,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassTint
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
+import dev.antigravity.fluidengine.wear.fluidWearLit
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.wear.ambient.LocalFluidWearAmbient
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
@@ -144,7 +147,9 @@ fun FluidGlassDisc(
       contentAlignment = Alignment.Center,
     ) {
       // A disc that cannot be pressed says so with its glyph; the glass itself stays the same pane.
-      CompositionLocalProvider(LocalContentColor provides if (enabled) contentColor else contentColor.copy(alpha = DisabledContentAlpha)) {
+      val lit by fluidWearLit(enabled)
+      val quiet = contentColor.copy(alpha = DisabledContentAlpha)
+      CompositionLocalProvider(LocalContentColor provides if (lit >= 1f) contentColor else lerp(quiet, contentColor, lit)) {
         content()
       }
     }

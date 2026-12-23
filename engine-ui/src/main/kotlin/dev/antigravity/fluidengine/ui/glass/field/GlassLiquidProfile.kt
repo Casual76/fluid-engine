@@ -1009,6 +1009,17 @@ internal const val GlassJourneyLightHold: Float = 0.5f
  */
 internal const val GlassJourneyLightSettle: Float = 0.9f
 
+/**
+ * Fase a cui il **filo del bordo** ha ceduto alla luce (CV-21): il colmo del rigonfiamento, quando il vetro è più luce che
+ * bordo. Il filo cede quanto la luce chiede (nel render di Apple al colmo non c'è un contorno), ma **non col suo passo**:
+ * fino alla R39 seguiva la luce, che sale in [GlassJourneyLightRiseMinMs], e perdeva metà della sua forza in due
+ * fotogrammi (sul banco 69 → 36 livelli, 20,7 in un fotogramma): una linea sottile che cala così sembra spenta di colpo.
+ */
+internal const val GlassJourneyWireYield: Float = 0.45f
+
+/** Fase a cui il filo è tornato tutto: l'arrivo, non prima (la luce finisce a [GlassJourneyLightSettle]). */
+internal const val GlassJourneyWireBack: Float = 1f
+
 /** Fase del colmo del rigonfiamento: 40–50% nella barra a 16:02 e al 45% nel render 4:48 (classe B, media). */
 internal const val GlassJourneySwellPeak: Float = 0.45f
 
@@ -1234,6 +1245,14 @@ internal data class GlassLiquidJourney(
    */
   fun glowLevel(phase: Float, entry: Float = 0f, settleMs: Float = Float.NaN): Float =
     journeyEnvelope(phase, entry, journeyLightRise(settleMs), GlassJourneyGlowHold, GlassJourneyGlowSettle)
+
+  /**
+   * Quanto il **filo del bordo** ha ceduto alla luce alla [phase] del viaggio, 0..1 (CV-21): sale piano fino a
+   * [GlassJourneyWireYield] e torna a zero a [GlassJourneyWireBack], con `smoothstep`. La luce ([light]) e l'alone
+   * ([glowLevel]) non cambiano; la profondità al colmo è la stessa. [entry] come in [light].
+   */
+  fun wire(phase: Float, entry: Float = 0f): Float =
+    journeyEnvelope(phase, entry, GlassJourneyWireYield, GlassJourneyWireYield, GlassJourneyWireBack)
 
   /** Il livello del rigonfiamento alla [phase] del viaggio, 0..1; [entry] come in [light]. */
   fun swell(phase: Float, entry: Float = 0f): Float =

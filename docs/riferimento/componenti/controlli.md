@@ -201,11 +201,20 @@ inchiostro che ha già la sua opacità). **Un valore da spento nuovo, o uno camb
 `R7c5DisabledOpacityTableTest` (`engine-ui`) legge i sorgenti di tutti i moduli `engine-*` e cade se ne trova uno che qui
 non c'è (R7-C5).
 
+**Si spegne e si accende in una dissolvenza breve (R40, scelta di Alessio del 21/12/2026).** Quando `enabled` cambia
+l'aspetto passa da uno stato all'altro in 150 ms, in tutte le app e senza scrivere niente: i controlli della tabella, i tasti
+di `FluidToolbar`, i vetri dentro un `FluidGlassContainer`. Cambia **solo** l'aspetto: il controllo risponde (o smette) e lo dice
+a TalkBack subito (uno stepper tenuto premuto si ferma). Al primo disegno non c'è dissolvenza, nemmeno per una riga nuova
+di una lista pigra, e col movimento ridotto il cambio è di colpo, anche se si accende a dissolvenza già partita. Non animare
+`enabled` dall'app. Le voci di un menu aperto, quelle di una lista di scelta e lo scatto dello scanner cambiano ancora di colpo.
+
 **Si spegne senza un fotogramma vuoto (F8.85).** Questi controlli, e con loro `FluidRangeSlider`, `FluidRulerDial`,
 `FluidWheelPicker`, `FluidStepper`, `FluidSegmentedControl`, `FluidCapsuleAction`, il contenuto di una `FluidCard` spenta, la barra di un
 trasferimento fermo, `FluidSmallAction`, `FluidPillAction`, `FluidAskAriaHomeMark` e le voci dell'archivio che non si
 scelgono, **non** sbiadiscono con `Modifier.alpha`: da spenti il loro disegno sta fra un `saveLayer` con l'opacità e il
-suo `restore` (`fluidDimmed`, interna), senza un livello di disegno suo; da accesi non c'è niente. Con `Modifier.alpha`,
+suo `restore` (`fluidDimmed`, interna), senza un livello di disegno suo, anche durante la dissolvenza; da accesi non c'è
+niente. Un controllo di vetro sbiadisce **nella sua sagoma** (`fluidDimmedInShape`: tasti, chip, gruppo di tasti,
+stepper): un rettangolo tagliava la sua ombra in un alone dritto (ST-05). Con `Modifier.alpha`,
 dentro una `FluidScreen`, il controllo che si spegneva spariva per un fotogramma, e diversi controlli già spenti
 sparivano o perdevano un pezzo al cambio di tema. Da spenti si vedono come prima.
 

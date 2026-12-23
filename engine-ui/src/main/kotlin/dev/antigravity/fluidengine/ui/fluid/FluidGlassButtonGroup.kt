@@ -357,27 +357,28 @@ fun FluidGlassButtonGroup(
   }
   val planeAttributes = fluidGlassAttributesOf(modifier)
 
-  val surfaced = modifier
-    .fluidDimmed(enabled, GroupDisabledAlpha)
+  // Il vetro sta nella stessa catena: dentro un `FluidGlassContainer` legge da lì se il gruppo è spento (FW-27).
+  val framed = modifier
+    // ST-05: nella sagoma del gruppo, non nel suo riquadro.
+    .fluidDimmedInShape(enabled, GroupDisabledAlpha, shape)
     .onPlaced { host.glassCoordinates = it }
-    .then(
-      if (look.glassless) {
-        Modifier.filledButtonFill(look, shape)
-      } else {
-        Modifier.glassButtonSurface(
-          look = look,
-          backdrop = backdrop,
-          shape = shape,
-          selected = false,
-          interactive = enabled,
-          press = press,
-          ink = ink,
-          forwardedAttributes = planeAttributes,
-          labelAnchor = null,
-          blurIcon = false,
-        )
-      },
+  val glassed = if (look.glassless) {
+    framed.filledButtonFill(look, shape)
+  } else {
+    framed.glassButtonSurface(
+      look = look,
+      backdrop = backdrop,
+      shape = shape,
+      selected = false,
+      interactive = enabled,
+      press = press,
+      ink = ink,
+      forwardedAttributes = planeAttributes,
+      labelAnchor = null,
+      blurIcon = false,
     )
+  }
+  val surfaced = glassed
     .padding(bodyPadding)
     .semantics {
       isTraversalGroup = true

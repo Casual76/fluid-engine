@@ -42,6 +42,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.antigravity.fluidengine.wear.fluidWearLit
 import dev.antigravity.fluidengine.wear.theme.FluidWearDimens
 import kotlin.math.roundToInt
 
@@ -104,11 +105,13 @@ fun FluidWearToggleRow(
     animationSpec = if (reducedMotion) snap() else FluidMotion.snappy(),
     label = "fluid wear switch",
   )
+  // Si spegne e si accende con la dissolvenza breve di tutti i controlli (R40): letta nel layer, senza ricomporre.
+  val lit = fluidWearLit(enabled)
   Row(
     modifier = modifier
       .fillMaxWidth()
       .heightIn(min = FluidWearDimens.MinTouchTarget)
-      .graphicsLayer { alpha = if (enabled) 1f else DisabledAlpha }
+      .graphicsLayer { alpha = DisabledAlpha + (1f - DisabledAlpha) * lit.value }
       // Il suono è dell'interruttore (`ToggleOn`/`ToggleOff`) e non del `Tap` della riga: `haptic = null` spegne i colpi del
       // contatto e del rilascio, e `onClick` suona il suo.
       .fluidPressable(

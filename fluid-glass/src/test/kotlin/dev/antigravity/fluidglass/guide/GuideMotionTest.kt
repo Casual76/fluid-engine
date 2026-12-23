@@ -10,8 +10,12 @@ import dev.antigravity.fluidglass.contract.GuideSpring
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.sceneOf
+import dev.antigravity.fluidglass.world.SandPalette
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -131,6 +135,38 @@ class GuideMotionTest {
     assertEquals(1f, m.plateShare, .001f)
     m.go(GuidePose(pose(Step.Drop, phone).pieces, GuideMaterial.Letters, 0.dp)); m.run(2f)
     assertEquals(GuideMaterial.Letters, m.lens)
+  }
+
+  @Test fun `prima di Android 13 una scritta grande o un'icona sulla goccia si legge su ogni sabbia, a ogni ora`() {
+    fun light(c: List<Float>) = .2126f * c[0] + .7152f * c[1] + .0722f * c[2]
+    for (step in Step.entries) for (i in 0..96) {
+      val hour = i / 4f; val sand = SandPalette.look(step, hour).colors.take(3)
+      // Il velo si mescola coi colori come li ha lo schermo, non con la luce.
+      val drop = light(sand.map { ((it.coerceIn(0f, 1f).pow(1 / 2.2f)) * (1f - DropVeil) + DropVeil).pow(2.2f) })
+      val ink = if (SandInk.of(step, hour).phrase) 1f else light(listOf(DarkInk.red, DarkInk.green, DarkInk.blue).map { it.pow(2.2f) })
+      // Nella duna sulla targa le scritte vanno coi colori della targa.
+      val contrast = (max(drop, ink) + .05f) / (min(drop, ink) + .05f)
+      if (step != Step.Shade) assertTrue("$step alle $hour: $contrast", contrast >= 3f)
+    }
+  }
+
+  @Test fun `si lascia un pezzo solo, e l'altro resta sotto il suo dito`() {
+    val m = GuideMotion(phone); val rest = pose(Step.Split, phone); m.snap(rest)
+    fun at(i: Int) = m.slabs()[i].frame.center
+    fun near(what: String, a: Offset, b: Offset) = assertTrue("$what: $a invece di $b", (a - b).getDistance() < .5f)
+    val home = List(2) { rest.pieces[it].frame.center }; val here = home[1] + Offset(-60f, 150f)
+    m.hold(0, home[0] + Offset(120f, -90f)); m.hold(1, here); m.advance(1f / 120)
+    m.steer(rest, Offset(300f, 0f), GuideSpring.Release, only = 0)
+    m.run(1.5f) { near("in mano", at(1), here) }
+    near("lasciato, torna", at(0), home[0])
+    m.hold(1, here + Offset(40f, 0f)); near("il dito lo muove ancora", at(1), here + Offset(40f, 0f))
+    m.steer(rest, Offset.Zero, GuideSpring.Release); m.run(1.5f); near("lasciato anche lui", at(1), home[1])
+  }
+
+  @Test fun `un pezzo che si muove sotto il dito non e' fermo, a dito fermo si'`() {
+    val m = GuideMotion(phone); val rest = pose(Step.Split, phone); m.snap(rest); assertFalse(m.isMoving)
+    m.hold(1, rest.pieces[1].frame.center + Offset(30f, 0f)); assertTrue("spostato in questo fotogramma", m.isMoving)
+    m.run(.5f); assertFalse("a dito fermo non si chiedono fotogrammi", m.isMoving)
   }
 
   @Test fun `una velocita' qualunque resta dentro la finestra o ci torna`() {

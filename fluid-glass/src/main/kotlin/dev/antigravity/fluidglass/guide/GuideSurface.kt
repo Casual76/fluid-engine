@@ -1,11 +1,20 @@
 package dev.antigravity.fluidglass.guide
 
+import android.os.Build
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -13,6 +22,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
+import dev.antigravity.fluidengine.ui.fluid.GlassTint
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurface
 
@@ -27,7 +37,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurface
  */
 @Composable
 internal fun GuideSurface(guide: GuideState, backdrop: GlassBackdropState) {
-  if (guide.needsClear) ClearGuide(guide, backdrop)
+  if (guide.needsClear) { if (RealGlass) ClearGuide(guide, backdrop) else PlainGuide(guide) }
   if (guide.needsPlate) PlateGuide(guide, backdrop)
 }
 
@@ -41,10 +51,27 @@ private fun ClearGuide(guide: GuideState, backdrop: GlassBackdropState) {
   ))
 }
 
+/**
+ * La goccia prima di Android 13. L'engine li' ha solo una sfocatura, o sotto Android 12 una tinta quasi piena: servono a tenere leggibile una scritta, e
+ * qui nasconderebbero le lettere del titolo e i luoghi. Una goccia limpida senza lente e' un velo leggero col suo filo, chiaro dentro e scuro fuori,
+ * perche' si veda su ogni sabbia. Le gocce che si toccano hanno un filo solo.
+ */
+@Composable
+private fun PlainGuide(guide: GuideState) {
+  val all = remember { Path() }; val one = remember { Path() }
+  Spacer(Modifier.fillMaxSize().drawBehind {
+    all.reset()
+    for (p in guide.pieces) { one.reset(); one.addRoundRect(RoundRect(p.frame, CornerRadius(p.cornerRadii.topLeft))); all.op(all, one, PathOperation.Union) }
+    val a = guide.strength; val line = 1.dp.toPx()
+    drawPath(all, Color.White.copy(alpha = DropVeil * a))
+    drawPath(all, Color.Black.copy(alpha = .22f * a), style = Stroke(3f * line)); drawPath(all, Color.White.copy(alpha = .85f * a), style = Stroke(1.4f * line))
+  })
+}
+
 @Composable
 private fun PlateGuide(guide: GuideState, backdrop: GlassBackdropState) {
   Box(Modifier.fillMaxSize().fading({ guide.plateCover }) { guide.pieces }.fluidPhysicsSurface(
-    state = guide.physics, backdrop = backdrop, tint = GlassDefaults.controlTint(), role = GlassRole.Interactive,
+    state = guide.physics, backdrop = backdrop, tint = if (RealGlass) GlassDefaults.controlTint() else if (guide.isShaded) ShadeTint else SunTint, role = GlassRole.Interactive,
     intensity = { guide.plateShare * guide.strength }, glass = FluidGlass.Regular, ink = guide.plateInk,
   ))
 }
@@ -60,6 +87,16 @@ internal fun Modifier.fading(cover: () -> Float, pieces: () -> List<FluidForm.Sl
     this@drawWithContent.drawContent()
   }
 }.graphicsLayer { alpha = cover() }
+
+/** Da Android 13 il vetro e' quello vero: ha la lente e legge che cosa ha sotto. Prima no, e il guscio fa da se' ([PlainGuide], [GuideState.isShaded]). */
+internal val RealGlass: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+/** Quanto e' bianca una goccia prima di Android 13. Di piu' e le scritte chiare che ci stanno sopra non si leggono: una prova lo controlla. */
+internal const val DropVeil = .16f
+
+/** La targa prima di Android 13, al sole e all'ombra: con quelle dell'engine seguirebbe il tema, non la sabbia. */
+private val SunTint = GlassTint(overlay = Color.White.copy(alpha = .38f), fallback = Color(0xFFFFFBF0).copy(alpha = .92f), hairline = Color.Black.copy(alpha = .18f))
+private val ShadeTint = GlassTint(overlay = Color(0xFF120C1C).copy(alpha = .34f), fallback = Color(0xFF2A2140).copy(alpha = .92f), hairline = Color.White.copy(alpha = .18f))
 
 /** Fin dove arriva l'ombra del vetro attorno alla sagoma, con un po' di margine. */
 private val GlassReach = 48.dp

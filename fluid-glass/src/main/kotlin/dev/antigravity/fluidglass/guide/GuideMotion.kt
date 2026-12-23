@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
+import dev.antigravity.fluidglass.contract.GuideGlass
 import dev.antigravity.fluidglass.contract.GuideMaterial
 import dev.antigravity.fluidglass.contract.GuidePose
 import dev.antigravity.fluidglass.contract.GuideSpring
@@ -34,7 +35,7 @@ internal class GuideMotion(stage: Stage) {
     /** In mano: la posizione la scrive il dito, e qui si misura solo a che velocita' va. */
     var held = false; var seen = center; var speed = Offset.Zero
 
-    val moving get() = !(x.isResting && y.isResting && w.isResting && h.isResting && corner.isResting && smooth.isResting && presence.isResting && press.isResting) || held && speed != Offset.Zero
+    val moving get() = !(x.isResting && y.isResting && w.isResting && h.isResting && corner.isResting && smooth.isResting && presence.isResting && press.isResting) || held && (speed != Offset.Zero || center != seen)
     val center get() = Offset(x.value, y.value)
 
     fun tune(spec: GuideSpring) {
@@ -44,9 +45,11 @@ internal class GuideMotion(stage: Stage) {
       corner.spec = GuideSpring(spec.response + stagger, min(1f, spec.damping + .10f)); smooth.spec = corner.spec
     }
 
+    /** Le misure sempre; il posto solo se non lo tiene il dito. */
     fun aim(s: FluidForm.Slab) {
       val f = s.frame
-      x.aim(f.center.x); y.aim(f.center.y); w.aim(f.width); h.aim(f.height); corner.aim(s.cornerRadii.topLeft); smooth.aim(s.smoothing)
+      if (!held) { x.aim(f.center.x); y.aim(f.center.y) }
+      w.aim(f.width); h.aim(f.height); corner.aim(s.cornerRadii.topLeft); smooth.aim(s.smoothing)
     }
 
     fun snap(s: FluidForm.Slab) {
@@ -97,17 +100,19 @@ internal class GuideMotion(stage: Stage) {
     wear(pose, true)
   }
 
-  fun steer(pose: GuidePose, velocity: Offset, spec: GuideSpring) {
+  /** Con [only] il dito lascia quel pezzo e basta: gli altri che ha in mano restano dove sono, a meno che la posa nuova non li abbia piu'. */
+  fun steer(pose: GuidePose, velocity: Offset, spec: GuideSpring, only: Int = GuideGlass.AllPieces) {
     val alive = pieces.filter { it.presence.target > .5f }
     pieces.forEachIndexed { i, p ->
       val goal = pose.pieces.getOrNull(i)
       if (goal != null) {
         // Uno che stava rientrando e si vede ancora torna indietro da dov'e': rinascere sarebbe un salto.
         if (p.presence.target < .5f && p.presence.value <= Gone) p.bornFrom(alive.nearest(goal.frame.center, p), goal)
-        release(p, velocity); p.tune(spec); p.aim(goal); p.presence.aim(1f)
+        if (only == GuideGlass.AllPieces || only == i) release(p, velocity)
+        p.tune(spec); p.aim(goal); p.presence.aim(1f)
       } else if (p.presence.target > .5f || p.presence.value > 0f) {
         if (p.presence.target > .5f) {
-          release(p, velocity); p.tune(spec)
+          release(p, if (only == GuideGlass.AllPieces || only == i) velocity else Offset.Unspecified); p.tune(spec)
           // Rientra nel pezzo piu' vicino, senza inseguire un luogo aperto piu' grande della finestra.
           pose.pieces.filter { it.frame.width <= stage.size.width }.minByOrNull { (it.frame.center - p.center).getDistance() }?.let { host ->
             val side = min(host.frame.width, host.frame.height) * .5f

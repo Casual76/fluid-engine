@@ -3,8 +3,11 @@ package dev.antigravity.fluidglass.guide
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -65,6 +68,11 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
    */
   private var material: GuideMaterial by mutableStateOf(scene.pose(journey.stage).material)
   private val glassInk get() = journey.guide.inkOf(material)
+  private val sandInk by derivedStateOf { ink(journey.input.hour).phrase }
+  /** Se le scritte sopra il vetro sono chiare. Prima di Android 13 la goccia e' quasi solo sabbia: ha lo stesso inchiostro della frase, non quello del tema. */
+  private val lightOnGlass: Boolean get() = if (!RealGlass && material.clear) sandInk else journey.guide.isOnDark(material)
+  /** Quanto erano grandi i pezzi l'ultima volta che erano di questo passo. */
+  private val sizes = HashMap<Int, Size>()
   /** L'azione che ha il fuoco della tastiera. */
   private var focused: String? by mutableStateOf(null)
 
@@ -91,7 +99,8 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   override fun Modifier.arriving(): Modifier = graphicsLayer { alpha = presence; compositingStrategy = CompositingStrategy.ModulateAlpha }
 
   override fun Modifier.onPiece(piece: Int, minimum: Dp): Modifier = layout { measurable, _ ->
-    val goal = journey.guide.goalSize(piece); val low = minimum.roundToPx()
+    // Chi se ne va tiene la misura che aveva: il pezzo sta gia' diventando quello del passo dopo, e la scritta andrebbe a capo.
+    val now = journey.guide.goalSize(piece); val goal = if (journey.passage?.from == step) sizes[piece] ?: now else now.also { sizes[piece] = it }; val low = minimum.roundToPx()
     val placeable = measurable.measure(Constraints.fixed(max(low, goal.width.within(stage.size.width)), max(low, goal.height.within(stage.size.height))))
     // Non occupa posto: si posa e basta. La misura e' quella d'arrivo, cosi' la scritta non cambia mentre il pezzo viaggia.
     layout(0, 0) { journey.guide.pieces.getOrNull(piece)?.frame?.center?.let { placeable.place((it.x - placeable.width / 2f).roundToInt(), (it.y - placeable.height / 2f).roundToInt()) } }
@@ -117,7 +126,9 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   @Composable
   override fun OnGlass(piece: Int, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     FluidPhysicsInkContent(glassInk, Modifier.onPiece(piece)) {
-      Box(modifier.matchParentSize().arriving(), Alignment.Center, content = content)
+      Box(modifier.matchParentSize().arriving(), Alignment.Center) {
+        if (RealGlass) content() else CompositionLocalProvider(LocalContentColor provides if (lightOnGlass) LightInk else DarkInk) { content() }
+      }
     }
   }
 
@@ -127,10 +138,10 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
 
   /** Il vetro, che ascolta solo il passo di adesso. */
   private inner class Guarded(private val real: GuideState) : GuideGlass by real {
-    override val isOnDark: Boolean get() = glassInk.isOnDark
+    override val isOnDark: Boolean get() = lightOnGlass
     override fun hold(piece: Int, center: Offset) { if (isActive) real.hold(piece, center) }
     override fun hold(pose: GuidePose) { if (isActive) { material = pose.material; real.hold(pose) } }
-    override fun steer(pose: GuidePose, velocity: Offset, spring: GuideSpring) { if (isActive) { material = pose.material; real.steer(pose, velocity, spring) } }
+    override fun steer(pose: GuidePose, velocity: Offset, spring: GuideSpring, release: Int) { if (isActive) { material = pose.material; real.steer(pose, velocity, spring, release) } }
     override suspend fun settle(pose: GuidePose, velocity: Offset, spring: GuideSpring) { if (isActive) { material = pose.material; real.settle(pose, velocity, spring) } }
     override fun press(piece: Int, pressed: Boolean) { if (isActive || !pressed) real.press(piece, pressed) }
     override fun bump(piece: Int, size: Offset) { if (isActive) real.bump(piece, size) }

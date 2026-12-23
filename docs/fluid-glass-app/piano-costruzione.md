@@ -289,6 +289,13 @@ lascia l'app.
 **La preparazione.** Appena un passo è fermo, OP1 chiama `World.prepare` per il successivo e compone la sua scena senza mostrarla. Il primo
 passo si prepara **prima del primo fotogramma**: senza, il titolo si calcola sul filo principale. Le posizioni di pista, cifre, duna e titolo si
 prendono da `SandWorld.layout`, non si ricalcolano: così il vetro cade dove la sabbia lo aspetta.
+**La risoluzione della sabbia** la decide la sabbia: piena fino a 3,2 milioni di pixel, tre quarti oltre. Per i dispositivi lenti OP1 passa a
+`SandWorld` un `SandPace({ display.refreshRate }, known = <la scelta salvata>, onDecision = <la salva>)`: guarda il primo secondo di movimento, sceglie
+una volta sola fra piena, tre quarti e metà, e la sabbia cambia al passaggio dopo, sotto il fronte. La scelta salvata si dimentica quando cambia
+la versione dell'app o quella di Android.
+**La goccia da ferma.** Con un vetro dell'engine sopra la sabbia restano da 1 a 13 fotogrammi nei due secondi dopo il movimento; la sabbia da sola ne
+fa zero. Si riproduce così: `glassBackdropSource` sulla sabbia, sopra un `Box` spostato con `offset { }` e
+`fluidGlass(FluidGlass.Clear, FluidCapsuleShape, fondale)`, cinque secondi di movimento e poi niente. Il banco: `--es misura vetro`.
 **La ripresa.** Si salva il passo a ogni arrivo; chi ha finito riparte dal primo.
 
 **Fatto quando:** il percorso segnaposto si fa tutto, avanti e indietro, su telefono e tablet; un passaggio interrotto a metà non fa

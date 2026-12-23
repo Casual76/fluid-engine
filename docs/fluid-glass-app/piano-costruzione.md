@@ -401,7 +401,10 @@ Non serve ogni combinazione: si parte da un caso di base e si cambia un asse all
 - le chiavi di `values/` e `values-it/` sono le stesse; `Step.key` non cambia.
 
 Vetro nuovo in Robolectric: SDK 35, `@GraphicsMode(NATIVE)` e
-`FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)`. I ripieghi con `@Config(sdk = [32])` e simili.
+`FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)`. I ripieghi con `@Config(sdk = [32])` e simili. Il banco c'è già,
+`src/testDebug/…/op1/Banco.kt`, e risolve quattro trappole: il programma a otto pezzi non entra in Skia sul PC (se ne vedono due); la sonda che decide fra
+vetro chiaro e scuro vuole un lettore di prova; una fotografia si prende al **secondo** disegno, il primo ha ancora gli strati di prima; chi lancia un'Activity vera
+senza banco di Compose lo fa una volta sola per classe. Una fotografia del telefono costa circa 4 secondi, una del tablet 13.
 
 **Una prova vale se sa diventare rossa:** per ogni famiglia SO4 rompe la cosa apposta una volta e lo scrive nel rapporto.
 
@@ -552,5 +555,7 @@ Da copiare, riempiendo le parti fra parentesi quadre.
 
 ## 12. Che cosa non è verificato in questo piano
 
-- Nessuna build è stata lanciata: la rinomina di `:sample`, il modulo nuovo e i contratti sono scritti a tavolino.
+- La base (OP1) compila e ha le sue prove, ma **niente è stato provato su un dispositivo**: 120 Hz, tatto, TalkBack vero, i due vetri del
+  passaggio fra goccia e targa. Il copione per il Tab S9 è in `D:/fluid-engine-archivio/fluid-glass-4/op1/copione-tab-s9.md`.
+- Sul PC di un vetro a più pezzi se ne disegnano solo due: le cinque gocce del passo 4 e i tre luoghi interi si giudicano sul dispositivo.
 - Che gli account rispondano viene da chi coordina, non da un controllo fatto qui.
